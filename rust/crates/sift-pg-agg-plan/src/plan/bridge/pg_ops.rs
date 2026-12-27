@@ -157,8 +157,25 @@ pub fn pg_equal(a: u64, b: u64) -> Result<bool, SiftError> {
 
 #[inline]
 pub fn expr_type_mod_coll(n: u64) -> Result<(u32, i32, u32), SiftError> {
-    let o = pg_try(68, &[n])?;
-    Ok((o[0] as u32, o[1] as i64 as i32, o[2] as u32))
+    use ap_host::read;
+    let layout = sift_pg_sys::pg_layout();
+    let tag = read::node_tag(n) as i32;
+    if tag == layout.t_var {
+        return Ok((
+            read::var_type(n) as u32,
+            read::var_typmod(n) as i32,
+            read::var_collid(n) as u32,
+        ));
+    }
+    if tag == layout.t_const {
+        return Ok((
+            read::const_type(n) as u32,
+            read::const_typmod(n) as i32,
+            read::const_collid(n) as u32,
+        ));
+    }
+    let info = pg_leaf::expression_info(u2p(n))?;
+    Ok((info.ty as u32, info.typmod as i32, info.collation as u32))
 }
 
 #[inline]

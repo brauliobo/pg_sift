@@ -51,6 +51,17 @@ impl TreeHost for IleSafetyHost {
         pg_op(9, node, 0, 0)
     }
     fn children(&self, node: u64) -> Result<Vec<u64>, SiftError> {
+        use crate::plan::host::client::{ptr_list_vec, read};
+        let tag = read::node_tag(node) as i32;
+        let layout = sift_pg_sys::pg_layout();
+        if tag == layout.t_var || tag == layout.t_const || tag == layout.t_param {
+            return Ok(Vec::new());
+        }
+        if tag == layout.t_list {
+            let mut items = ptr_list_vec(node as *const _);
+            items.retain(|&item| item != 0);
+            return Ok(items);
+        }
         pg_children(node, 0, 0, true)
     }
     fn query_children(&self, query: u64, walk: QueryWalk) -> Result<Vec<u64>, SiftError> {

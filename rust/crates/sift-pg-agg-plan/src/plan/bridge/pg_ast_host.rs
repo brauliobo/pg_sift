@@ -19,16 +19,16 @@ use crate::plan::cte::leaf::{
     FD_RTE_CTENAME, FD_RTE_FUNCS, FD_RTE_INH, FD_RTE_JOINALIASVARS, FD_RTE_JTYPE, FD_RTE_LATERAL,
     FD_RTE_RELKIND, FD_RTE_SEC_BARRIER, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_SUBQUERY,
     FD_RTE_TABLESAMPLE, FD_RTR_RTI, FD_SETOP_ALL, FD_SETOP_LARG, FD_SETOP_OP, FD_SETOP_RARG,
-    FD_SGC_REF, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_WC_PART, NK_FROM, NK_JOIN, NK_QUERY, NK_RTR,
-    NK_SETOP, NK_SUBLINK, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI,
-    PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN,
+    FD_SGC_REF, FD_SL_SUBSELECT, FD_WC_PART, NK_FROM, NK_JOIN, NK_QUERY, NK_RTR, NK_SETOP,
+    NK_SUBLINK, PG_CMD_SELECT, PG_CTE_MAT_ALWAYS, PG_CTE_MAT_NEVER, PG_JOIN_ANTI, PG_JOIN_FULL,
+    PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PG_JOIN_SEMI, PG_RELKIND_FOREIGN,
     PG_RELKIND_PARTITIONED, PG_RTE_CTE, PG_RTE_FUNCTION, PG_RTE_GROUP, PG_RTE_JOIN,
     PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SETOP_UNION, QTW_IGNORE_CTE_SUBQUERIES,
     QTW_IGNORE_RT_SUBQUERIES, cstr_u64, fd_get, node_tags, p_bms_add, p_bms_empty, p_bms_member,
     p_bms_members, p_lappend, p_list_append_unique_ptr, p_list_len, p_list_nth, p_list_nth_int,
     p_list_nth_oid, pred,
 };
-use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
+use crate::plan::cte::tree::{WalkCtrl, walk_query};
 use crate::plan::host::client::read;
 
 /// Pointers extracted from a PostgreSQL `Query` node.
@@ -363,42 +363,25 @@ pub fn pg_contain_volatile(node: PgPtr) -> Result<bool, SiftError> {
 
 pub fn collect_sublink_queries(q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
     let mut out = Vec::new();
+    if read::query_has_sub_links(q.0) == 0 {
+        return Ok(out);
+    }
     walk_query(
         q.0,
         QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
         true,
         &mut |n| {
-            let (_, k, _) = node_tags(n);
-            if k == NK_SUBLINK {
+            let (_, kind, _) = node_tags(n);
+            if kind == NK_QUERY {
+                return Ok(WalkCtrl::Skip);
+            }
+            if kind == NK_SUBLINK {
                 let sub = fd_get(n, FD_SL_SUBSELECT);
                 if sub != 0 && node_tags(sub).1 == NK_QUERY {
                     out.push(PgPtr(sub));
                 }
-                let te = fd_get(n, FD_SL_TESTEXPR);
-                let mut inner = Vec::new();
-                walk_expr(te, true, &mut |x| {
-                    let (_, xk, _) = node_tags(x);
-                    if xk == NK_SUBLINK {
-                        let s2 = fd_get(x, FD_SL_SUBSELECT);
-                        if s2 != 0 && node_tags(s2).1 == NK_QUERY {
-                            inner.push(PgPtr(s2));
-                        }
-                        return Ok(WalkCtrl::Recurse);
-                    }
-                    Ok(if xk == NK_QUERY {
-                        WalkCtrl::Skip
-                    } else {
-                        WalkCtrl::Recurse
-                    })
-                })?;
-                out.extend(inner);
-                return Ok(WalkCtrl::Skip);
             }
-            Ok(if k == NK_QUERY {
-                WalkCtrl::Skip
-            } else {
-                WalkCtrl::Recurse
-            })
+            Ok(WalkCtrl::Recurse)
         },
     )?;
     Ok(out)

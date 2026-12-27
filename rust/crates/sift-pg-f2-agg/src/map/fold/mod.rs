@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_agg_map_cell_passes(
     grp: *const CSiftPreaggGroupHdr,
 ) -> bool {
     // SAFETY: same cell and binding contract.
-    unsafe { map_cell_weight(m, o, cd, grp) != 0 }
+    unsafe { !m.is_null() && map_cell_weight(m, o, cd, grp, (*(*m).u).ps.npred) != 0 }
 }
 
 #[inline(always)]
@@ -150,11 +150,9 @@ unsafe fn map_cell_weight(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
+    npred: c_int,
 ) -> u32 {
-    if m.is_null() {
-        return 0;
-    }
-    // SAFETY: `m` checked non-null.
+    // SAFETY: the caller supplies the live binding and its predicate prefix.
     unsafe {
         let mr = &*m;
         if !mr.list_ext.is_null() {
@@ -193,7 +191,7 @@ unsafe fn map_cell_weight(
             && elem_cell_passes_inner(
                 o,
                 (*mr.u).ps.pred.cast(),
-                (*mr.u).ps.npred,
+                npred,
                 cd,
                 mr.pb.dict.as_ptr(),
                 grp,

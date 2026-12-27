@@ -837,6 +837,77 @@ pub unsafe extern "C" fn sift_agg_preagg_preds_unusable_in_part(
     }
 }
 
+pub(crate) struct CellRanges {
+    bounds: [(i64, i64); SIFT_PREAGG_MAX_DIMS],
+    mask: u16,
+    pub(crate) remaining: c_int,
+}
+
+impl CellRanges {
+    pub(crate) unsafe fn bind(
+        cd: &CSiftPreaggCubeDesc,
+        preds: *const SiftColPred,
+        dims: &[c_int],
+    ) -> Self {
+        let mut ranges = Self {
+            bounds: [(i64::MIN, i64::MAX); SIFT_PREAGG_MAX_DIMS],
+            mask: 0,
+            remaining: 0,
+        };
+        for (k, &d) in dims.iter().enumerate().rev() {
+            if d < 0 {
+                continue;
+            }
+            let dim = d as usize;
+            // SAFETY: each bound dimension corresponds to a validated predicate.
+            let pred = unsafe { &*preds.add(k) };
+            let kind = cd.dim_kind[dim];
+            if !(kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)))
+                || !matches!(
+                    pred.op,
+                    SIFT_COLOP_EQ | SIFT_COLOP_LE | SIFT_COLOP_GE | SIFT_COLOP_GT | SIFT_COLOP_LT
+                )
+            {
+                ranges.remaining = (k + 1) as c_int;
+                break;
+            }
+            // SAFETY: scalar comparisons have one non-null integer constant.
+            let v = unsafe { (*pred.vals).v.i };
+            let (lo, hi) = &mut ranges.bounds[dim];
+            match pred.op {
+                SIFT_COLOP_EQ => {
+                    *lo = (*lo).max(v);
+                    *hi = (*hi).min(v);
+                }
+                SIFT_COLOP_LE => *hi = (*hi).min(v),
+                SIFT_COLOP_GE => *lo = (*lo).max(v),
+                SIFT_COLOP_GT if v < i64::MAX => *lo = (*lo).max(v + 1),
+                SIFT_COLOP_LT if v > i64::MIN => *hi = (*hi).min(v - 1),
+                _ => (*lo, *hi) = (1, 0),
+            }
+            ranges.mask |= 1 << dim;
+        }
+        ranges
+    }
+
+    #[inline]
+    pub(crate) fn passes(&self, group: &CSiftPreaggGroupHdr) -> bool {
+        let mut mask = self.mask;
+        if mask & group.dim_null_mask != 0 {
+            return false;
+        }
+        while mask != 0 {
+            let d = mask.trailing_zeros() as usize;
+            let (lo, hi) = self.bounds[d];
+            if !(lo..=hi).contains(&group.keys[d]) {
+                return false;
+            }
+            mask &= mask - 1;
+        }
+        true
+    }
+}
+
 /// Fast inline helper for `sift_agg_preagg_cell_preds_pass`.
 ///
 /// # Safety

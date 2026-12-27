@@ -612,6 +612,7 @@ fn decode_block_aos(
         assert!(layout.fact_meas_off + layout.nmeas * PreaggMeasure::WIRE_SIZE <= csize);
     }
 
+    aos_blk.fill(0);
     let mut flags_or = 0u64;
     let rows_sl = &scratch.rows[..n];
     let flags_sl = &scratch.flags[..n];
@@ -621,7 +622,6 @@ fn decode_block_aos(
     {
         put_u64_le(cell, 0, rv);
         put_u64_le(cell, 8, fv & 0x00ff_ffff);
-        cell[16..].fill(0);
         flags_or |= fv;
         for &(off, df) in &unproj_default_flags[..n_unproj_def] {
             put_u32_le(cell, off, df);

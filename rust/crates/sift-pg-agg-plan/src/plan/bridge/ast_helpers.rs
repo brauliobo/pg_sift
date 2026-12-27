@@ -2,6 +2,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
 use crate::plan::host::invoke;
 use core::ffi::{CStr, c_char, c_int, c_void};
 
@@ -36,7 +37,10 @@ use crate::plan::host::rewrite::throwing::pg_try;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 
 pub fn base_type_oid(oid: u32) -> Result<u32, SiftError> {
-    let bt = pg_try(78, &[u64::from(oid), 0, 0, 0, 0])?[0] as u32;
+    if oid == 0 {
+        return Ok(0);
+    }
+    let bt = crate::plan::host::pg_leaf::type_base(oid)? as u32;
     Ok(if bt == 0 { oid } else { bt })
 }
 
@@ -181,65 +185,35 @@ pub fn plain_var_impl(mut n: u64) -> u64 {
 }
 
 pub fn has_outer_vars_impl(n: u64, allowed: i32) -> Result<bool, SiftError> {
-    fn walk(n: u64, depth: &mut i32) -> Result<bool, SiftError> {
-        if n == 0 {
-            return Ok(false);
-        }
-        let _ = pg_try(96, &[])?;
-        if pg_try(55, &[n, 10, 0])?[0] != 0 {
-            return Ok(false);
-        }
-        let t = tag_of(n);
-        if t == TAG_VAR {
-            return Ok((node_get(11, n, 0)[2] as u32 as i32) > *depth);
-        }
-        if t == TAG_AGGREF {
-            if (node_get(20, n, 1)[3] as u16 as i32) > *depth {
-                return Ok(true);
-            }
-        } else if t == TAG_GROUPING_FUNC {
-            if (node_get(45, n, 0)[1] as u32 as i32) > *depth {
-                return Ok(true);
-            }
-        } else if t == TAG_PHV {
-            if (node_get(38, n, 0)[3] as u32 as i32) > *depth {
-                return Ok(true);
-            }
-        } else if t == TAG_QUERY {
-            *depth += 1;
-            let kids = query_kids(n, false, QTW_IGNORE_JOINALIASES)?;
-            let mut found = false;
-            for k in kids {
-                if walk(k, depth)? {
-                    found = true;
-                    break;
+    fn walk(n: u64, depth: i32, query: bool) -> Result<bool, SiftError> {
+        let mut visit = |node| {
+            let found = match tag_of(node) {
+                TAG_VAR => crate::plan::host::client::read::var_levelsup(node) as i32 > depth,
+                TAG_AGGREF => crate::plan::host::client::read::agg_levelsup(node) as i32 > depth,
+                TAG_GROUPING_FUNC => node_get(45, node, 0)[1] as i32 > depth,
+                TAG_PHV => node_get(38, node, 0)[3] as i32 > depth,
+                TAG_QUERY => {
+                    return Ok(if walk(node, depth + 1, true)? {
+                        WalkCtrl::Stop
+                    } else {
+                        WalkCtrl::Skip
+                    });
                 }
-            }
-            *depth -= 1;
-            return Ok(found);
+                _ => false,
+            };
+            Ok(if found {
+                WalkCtrl::Stop
+            } else {
+                WalkCtrl::Recurse
+            })
+        };
+        if query {
+            walk_query(n, QTW_IGNORE_JOINALIASES as u64, true, &mut visit)
+        } else {
+            walk_expr(n, true, &mut visit)
         }
-        for k in expr_kids(n, false)? {
-            if walk(k, depth)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
     }
-
-    if n == 0 {
-        return Ok(false);
-    }
-    let mut depth = allowed;
-    if tag_of(n) == TAG_QUERY {
-        for k in query_kids(n, false, QTW_IGNORE_JOINALIASES)? {
-            if walk(k, &mut depth)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    } else {
-        walk(n, &mut depth)
-    }
+    walk(n, allowed, tag_of(n) == TAG_QUERY)
 }
 
 pub fn query_is_simple_arm_impl(q: u64, expect_aggs: bool, allow_sublinks: bool) -> bool {
@@ -588,31 +562,28 @@ pub fn stmt_walk_impl(
     Ok(false)
 }
 
-fn collect_node_tag_walker(
+pub(super) fn collect_node_tag(
     n: u64,
-    target_tag: u64,
-    stop_on_query: bool,
+    target: u64,
+    query_flags: Option<i32>,
     out: &mut u64,
 ) -> Result<(), SiftError> {
-    if n == 0 {
-        return Ok(());
-    }
-    if !stop_on_query {
-        let _ = pg_try(96, &[])?;
-    }
-    if pg_try(55, &[n, 10, 0])?[0] != 0 {
-        return Ok(());
-    }
-    let t = tag_of(n);
-    if t == target_tag {
-        *out = lappend(*out, n)?;
-        return Ok(());
-    }
-    if stop_on_query && t == TAG_QUERY {
-        return Ok(());
-    }
-    for k in expr_kids(n, false)? {
-        collect_node_tag_walker(k, target_tag, stop_on_query, out)?;
+    let mut visit = |node| {
+        let tag = tag_of(node);
+        if tag == target {
+            *out = lappend(*out, node)?;
+            return Ok(WalkCtrl::Skip);
+        }
+        Ok(if tag == TAG_QUERY {
+            WalkCtrl::Skip
+        } else {
+            WalkCtrl::Recurse
+        })
+    };
+    if let Some(flags) = query_flags {
+        walk_query(n, flags as u64, true, &mut visit)?;
+    } else {
+        walk_expr(n, true, &mut visit)?;
     }
     Ok(())
 }
@@ -771,7 +742,7 @@ pub unsafe extern "C" fn sift_agg_collect_queries_walker(
     unsafe {
         run_pg(false, || {
             let mut l = p2u(*out);
-            collect_node_tag_walker(p2u(n), TAG_QUERY, false, &mut l)?;
+            collect_node_tag(p2u(n), TAG_QUERY, None, &mut l)?;
             *out = u2p(l);
             Ok(false)
         })
@@ -781,15 +752,14 @@ pub unsafe extern "C" fn sift_agg_collect_queries_walker(
 pub fn collect_sublinks_impl(n: u64, mode: i32) -> Result<u64, SiftError> {
     let mut out = 0u64;
     if mode == 1 {
-        for k in query_kids(n, false, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES)? {
-            collect_node_tag_walker(k, TAG_SUBLINK, true, &mut out)?;
-        }
+        let flags = QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES;
+        collect_node_tag(n, TAG_SUBLINK, Some(flags), &mut out)?;
     } else if mode == 2 {
         for k in rte_kids(n, QTW_IGNORE_RT_SUBQUERIES)? {
-            collect_node_tag_walker(k, TAG_SUBLINK, true, &mut out)?;
+            collect_node_tag(k, TAG_SUBLINK, None, &mut out)?;
         }
     } else {
-        collect_node_tag_walker(n, TAG_SUBLINK, true, &mut out)?;
+        collect_node_tag(n, TAG_SUBLINK, None, &mut out)?;
     }
     Ok(out)
 }

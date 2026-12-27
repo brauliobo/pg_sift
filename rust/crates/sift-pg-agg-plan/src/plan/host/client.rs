@@ -174,9 +174,13 @@ pub fn fd_addr(p: *mut c_void, id: u16) -> *mut c_void {
     pg::pg_ap_field(id).addr(p)
 }
 
-#[inline]
+#[inline(always)]
 pub fn fd_batch<const N: usize>(p: *const c_void, ids: [u16; N]) -> [u64; N] {
-    core::array::from_fn(|i| fd_get(p, ids[i]))
+    let mut values = [0; N];
+    for (value, id) in values.iter_mut().zip(ids) {
+        *value = fd_get(p, id);
+    }
+    values
 }
 
 #[inline]

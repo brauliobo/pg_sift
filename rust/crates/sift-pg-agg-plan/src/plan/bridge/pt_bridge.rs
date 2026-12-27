@@ -29,11 +29,11 @@ use crate::plan::abi::rewrite::{
     agg_class,
 };
 use crate::plan::bridge::pg_ops::{
-    bms_make_singleton, copy_object, cstr_eq, expr_kids, expr_replace_kids, expr_type_mod_coll,
-    lappend, list_make1, list_make2, list_nth_oid, make_and_qual, make_ands_explicit,
-    make_ands_implicit, make_arg_list, make_bool_const, make_int4_const, make_int8_const,
-    make_null_const, make_null_test, make_opclause, make_orclause, make_tlist_entry, make_var,
-    pfree, pg_equal, pstrdup_bytes, query_kids, tag_of,
+    bms_make_singleton, copy_object, cstr_eq, expr_replace_kids, expr_type_mod_coll, lappend,
+    list_make1, list_make2, list_nth_oid, make_and_qual, make_ands_explicit, make_ands_implicit,
+    make_arg_list, make_bool_const, make_int4_const, make_int8_const, make_null_const,
+    make_null_test, make_opclause, make_orclause, make_tlist_entry, make_var, pfree, pg_equal,
+    pstrdup_bytes, tag_of,
 };
 use crate::plan::bridge::rewrite_host::{p2u, u2p};
 use crate::plan::consts::{F_COUNT_ANY, PG_CATALOG_NAMESPACE};
@@ -118,27 +118,7 @@ pub fn plan_bridge_dispatch(
             _ => {}
         },
         501 => {
-            fn walk_collect(n: u64, m: u64, acc: &mut u64) -> Result<(), SiftError> {
-                if n == 0 {
-                    return Ok(());
-                }
-                let _ = pg_try(96, &[])?;
-                if pg_try(55, &[n, 10, 0])?[0] != 0 {
-                    return Ok(());
-                }
-                let t = tag_of(n);
-                if (m == 0 && t == TAG_QUERY)
-                    || (m == 1 && t == TAG_AGGREF)
-                    || (m == 2 && t == TAG_VAR)
-                {
-                    *acc = lappend(*acc, n)?;
-                    return Ok(());
-                }
-                for k in expr_kids(n, false)? {
-                    walk_collect(k, m, acc)?;
-                }
-                Ok(())
-            }
+            use super::ast_helpers::collect_node_tag;
             let mut acc = 0u64;
             if b == 0 {
                 let fl = if c != 0 {
@@ -146,17 +126,15 @@ pub fn plan_bridge_dispatch(
                 } else {
                     0
                 };
-                for k in query_kids(a, false, fl)? {
-                    walk_collect(k, 0, &mut acc)?;
-                }
+                collect_node_tag(a, TAG_QUERY, Some(fl), &mut acc)?;
             } else if b == 3 {
                 acc = pg_try(49, &[a, 0, 0])?[0];
             } else if b == 4 {
                 let flags =
                     PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS;
                 acc = pg_try(51, &[a, flags as u64, 0, 0])?[0];
-            } else {
-                walk_collect(a, b, &mut acc)?;
+            } else if b == 1 || b == 2 {
+                collect_node_tag(a, if b == 1 { TAG_AGGREF } else { TAG_VAR }, None, &mut acc)?;
             }
             out[0] = acc;
         }

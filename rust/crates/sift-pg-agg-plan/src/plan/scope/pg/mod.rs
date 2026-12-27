@@ -26,7 +26,7 @@ use sift_host::SiftError;
 use crate::ffi_guard;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
-    SiftApArgs, fd_batch, fd_get, fd_set, list_length, list_ptr, node_tags,
+    SiftApArgs, fd_batch, fd_get, fd_set, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
 
@@ -239,151 +239,101 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
         6 => out[0] = scope_expr(a, b, c, &mut out)?,
         7 => scope_node(a, b, c, &mut out),
         8 => {
-            let q = u2p(a);
-            match c {
+            out = match c {
                 0 => {
-                    let [cmd, ha, hw, hs, hm, gc, gs, hv] = fd_batch(q, QUERY_GROUPING_FIELDS);
-                    let [dc, sc, lc, lo, rm, hdo, hsl, hrs] = fd_batch(q, QUERY_OPTIONS_FIELDS);
-                    let [so, ct, jt, rt, tl] = fd_batch(q, SCOPE_QUERY_TREE_FIELDS);
-                    let base = cmd == 1
-                        && ha == 0
-                        && hw == 0
-                        && hs == 0
-                        && hm == 0
-                        && gc == 0
-                        && gs == 0
-                        && hv == 0
-                        && dc == 0
-                        && sc == 0
-                        && lc == 0
-                        && lo == 0
-                        && rm == 0;
-                    let jt_q = if jt != 0 {
-                        fd_get(u2p(jt), FD_FROMEXPR_QUALS)
-                    } else {
-                        1
-                    };
+                    let select = read::query_command_type(a) == 1;
+                    let jt = read::query_jointree(a);
+                    let base = select
+                        && read::query_has_aggs(a) == 0
+                        && read::query_has_window_funcs(a) == 0
+                        && read::query_has_target_srfs(a) == 0
+                        && read::query_has_modifying_cte(a) == 0
+                        && read::query_group_clause(a) == 0
+                        && read::query_grouping_sets(a) == 0
+                        && read::query_having_qual(a) == 0
+                        && read::query_distinct_clause(a) == 0
+                        && read::query_sort_clause(a) == 0
+                        && read::query_limit_count(a) == 0
+                        && read::query_limit_offset(a) == 0
+                        && read::query_row_marks(a) == 0;
                     let vshape = base
-                        && hdo == 0
-                        && hsl == 0
-                        && hrs == 0
-                        && so == 0
-                        && ct == 0
+                        && read::query_has_distinct_on(a) == 0
+                        && read::query_has_sub_links(a) == 0
+                        && read::query_has_row_security(a) == 0
+                        && read::query_set_operations(a) == 0
+                        && read::query_cte_list(a) == 0
                         && jt != 0
-                        && jt_q == 0;
-                    out = [
-                        u64::from(cmd == 1) | (u64::from(vshape) << 1) | (u64::from(base) << 2),
-                        rt,
+                        && fd_get(u2p(jt), FD_FROMEXPR_QUALS) == 0;
+                    [
+                        u64::from(select) | (u64::from(vshape) << 1) | (u64::from(base) << 2),
+                        read::query_rtable(a),
                         jt,
-                        tl,
-                    ];
+                        read::query_target_list(a),
+                    ]
                 }
-                1 => {
-                    out = fd_batch(
-                        q,
-                        [
-                            FD_QUERY_SETOPERATIONS,
-                            FD_QUERY_CTELIST,
-                            FD_QUERY_HAVINGQUAL,
-                            FD_QUERY_SORTCLAUSE,
-                        ],
-                    )
-                }
-                2 => {
-                    read_fields!(
-                        q,
-                        ha = FD_QUERY_HASAGGS,
-                        hw = FD_QUERY_HASWINDOWFUNCS,
-                        hs = FD_QUERY_HASTARGETSRFS,
-                        hrs = FD_QUERY_HASROWSECURITY,
-                        hdo = FD_QUERY_HASDISTINCTON,
-                        hsl = FD_QUERY_HASSUBLINKS,
-                        hm = FD_QUERY_HASMODIFYINGCTE
-                    );
-                    read_fields!(
-                        q,
-                        gc = FD_QUERY_GROUPCLAUSE,
-                        gs = FD_QUERY_GROUPINGSETS,
-                        dc = FD_QUERY_DISTINCTCLAUSE
-                    );
-                    out = [
-                        u64::from(ha != 0)
-                            | (u64::from(hw != 0) << 1)
-                            | (u64::from(hs != 0) << 2)
-                            | (u64::from(hrs != 0) << 3)
-                            | (u64::from(hdo != 0) << 4)
-                            | (u64::from(hsl != 0) << 5)
-                            | (u64::from(hm != 0) << 6),
-                        gc,
-                        gs,
-                        dc,
-                    ];
-                }
-                _ => {
-                    read_fields!(
-                        q,
-                        lc = FD_QUERY_LIMITCOUNT,
-                        lo = FD_QUERY_LIMITOFFSET,
-                        lopt = FD_QUERY_LIMITOPTION,
-                        rm = FD_QUERY_ROWMARKS
-                    );
-                    out = [lc, lo, u64::from(lopt == LIMIT_OPTION_COUNT), rm];
-                }
-            }
+                1 => [
+                    read::query_set_operations(a),
+                    read::query_cte_list(a),
+                    read::query_having_qual(a),
+                    read::query_sort_clause(a),
+                ],
+                2 => [
+                    read::query_has_aggs(a)
+                        | (read::query_has_window_funcs(a) << 1)
+                        | (read::query_has_target_srfs(a) << 2)
+                        | (read::query_has_row_security(a) << 3)
+                        | (read::query_has_distinct_on(a) << 4)
+                        | (read::query_has_sub_links(a) << 5)
+                        | (read::query_has_modifying_cte(a) << 6),
+                    read::query_group_clause(a),
+                    read::query_grouping_sets(a),
+                    read::query_distinct_clause(a),
+                ],
+                _ => [
+                    read::query_limit_count(a),
+                    read::query_limit_offset(a),
+                    u64::from(read::query_limit_option(a) == LIMIT_OPTION_COUNT),
+                    read::query_row_marks(a),
+                ],
+            };
         }
         9 => {
-            let r = u2p(a);
-            read_fields!(
-                r,
-                rk_raw = FD_RANGETBLENTRY_RTEKIND,
-                lat = FD_RANGETBLENTRY_LATERAL,
-                sqs = FD_RANGETBLENTRY_SECURITYQUALS,
-                sr = FD_RANGETBLENTRY_SELF_REFERENCE,
-                sb = FD_RANGETBLENTRY_SECURITY_BARRIER,
-                vl = FD_RANGETBLENTRY_VALUES_LISTS,
-                subq = FD_RANGETBLENTRY_SUBQUERY,
-                clvl = FD_RANGETBLENTRY_CTELEVELSUP
-            );
-            let k = match rk_raw {
-                5 => 1,
-                1 => 2,
-                6 => 3,
-                3 => 4,
-                0 => 5,
-                2 => 6,
-                _ => 0,
+            out = match c {
+                0 => {
+                    let k = match read::rte_kind(a) {
+                        5 => 1,
+                        1 => 2,
+                        6 => 3,
+                        3 => 4,
+                        0 => 5,
+                        2 => 6,
+                        _ => 0,
+                    };
+                    [
+                        k | (read::rte_lateral(a) << 4)
+                            | (u64::from(read::rte_security_quals(a) != 0) << 5)
+                            | (read::rte_self_reference(a) << 6)
+                            | (read::rte_security_barrier(a) << 8),
+                        match k {
+                            1 => read::rte_values_lists(a),
+                            2 => read::rte_subquery(a),
+                            _ => 0,
+                        },
+                        read::rte_ctelevelsup(a),
+                        0,
+                    ]
+                }
+                1 => [read::rte_relid(a), read::rte_relkind(a) & 0xFF, 0, 0],
+                _ => [
+                    read::rte_inh(a)
+                        | (u64::from(read::rte_tablesample(a) != 0) << 1)
+                        | (read::rte_funcordinality(a) << 2)
+                        | ((read::rte_jointype(a) & 0xFFFF_FFFF) << 8),
+                    read::rte_functions(a),
+                    read::rte_ctename(a),
+                    read::rte_joinaliasvars(a),
+                ],
             };
-            if c == 0 {
-                out = [
-                    k | (u64::from(lat != 0) << 4)
-                        | (u64::from(sqs != 0) << 5)
-                        | (u64::from(sr != 0) << 6)
-                        | (u64::from(sb != 0) << 8),
-                    if k == 1 {
-                        vl
-                    } else if k == 2 {
-                        subq
-                    } else {
-                        0
-                    },
-                    clvl,
-                    0,
-                ];
-            } else if c == 1 {
-                let [rid, rkd] = fd_batch(r, [FD_RANGETBLENTRY_RELID, FD_RANGETBLENTRY_RELKIND]);
-                out = [rid, rkd & 0xFF, 0, 0];
-            } else {
-                let [inh, ts, fo, jt, fns, cn, jav] = fd_batch(r, RTE_JOINS_FIELDS);
-                out = [
-                    u64::from(inh != 0)
-                        | (u64::from(ts != 0) << 1)
-                        | (u64::from(fo != 0) << 2)
-                        | ((jt & 0xFFFF_FFFF) << 8),
-                    fns,
-                    cn,
-                    jav,
-                ];
-            }
         }
         10 => {
             let p = u2p(a);
@@ -574,40 +524,3 @@ pub unsafe extern "C" fn sift_scope_pg_cb(
         Ok(())
     })
 }
-
-const QUERY_GROUPING_FIELDS: [u16; 8] = [
-    FD_QUERY_COMMANDTYPE,
-    FD_QUERY_HASAGGS,
-    FD_QUERY_HASWINDOWFUNCS,
-    FD_QUERY_HASTARGETSRFS,
-    FD_QUERY_HASMODIFYINGCTE,
-    FD_QUERY_GROUPCLAUSE,
-    FD_QUERY_GROUPINGSETS,
-    FD_QUERY_HAVINGQUAL,
-];
-const QUERY_OPTIONS_FIELDS: [u16; 8] = [
-    FD_QUERY_DISTINCTCLAUSE,
-    FD_QUERY_SORTCLAUSE,
-    FD_QUERY_LIMITCOUNT,
-    FD_QUERY_LIMITOFFSET,
-    FD_QUERY_ROWMARKS,
-    FD_QUERY_HASDISTINCTON,
-    FD_QUERY_HASSUBLINKS,
-    FD_QUERY_HASROWSECURITY,
-];
-const SCOPE_QUERY_TREE_FIELDS: [u16; 5] = [
-    FD_QUERY_SETOPERATIONS,
-    FD_QUERY_CTELIST,
-    FD_QUERY_JOINTREE,
-    FD_QUERY_RTABLE,
-    FD_QUERY_TARGETLIST,
-];
-const RTE_JOINS_FIELDS: [u16; 7] = [
-    FD_RANGETBLENTRY_INH,
-    FD_RANGETBLENTRY_TABLESAMPLE,
-    FD_RANGETBLENTRY_FUNCORDINALITY,
-    FD_RANGETBLENTRY_JOINTYPE,
-    FD_RANGETBLENTRY_FUNCTIONS,
-    FD_RANGETBLENTRY_CTENAME,
-    FD_RANGETBLENTRY_JOINALIASVARS,
-];
