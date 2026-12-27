@@ -343,7 +343,7 @@ unsafe extern "C" fn vm_recycle_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
             s.pools.as_mut_ptr().cast(),
             s.tranche,
             12,
-            24 + 128 * 8 + 64 * 16,
+            size_of::<CSiftVblkRelPool>() as u32,
         )
     };
 }
@@ -360,7 +360,7 @@ unsafe fn vm_dsm_attach(which: c_int, create: bool, ctrl_out: *mut *mut c_void) 
     let mut eb = SiftErrBuf::zeroed();
     if which == 0 {
         let name = c"sift_vblk_recycle_2".as_ptr();
-        let raw = crate::pg_leaf::dsm_attach_or_create(
+        raw = crate::pg_leaf::dsm_attach_or_create(
             name,
             size_of::<F2VmRecycleShm>(),
             vm_recycle_shm_init,

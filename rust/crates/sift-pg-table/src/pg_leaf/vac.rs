@@ -349,15 +349,8 @@ fn vc_chain_old(
             return Err(e);
         }
         let data = unsafe { page.add(SIFT_PAGE_HDR_SIZE) };
-        let (min_x, next_b) = if tp == SIFT_PT_L0_SLAB {
-            (unsafe { *data.add(16).cast::<u64>() }, unsafe {
-                *data.add(12).cast::<u32>()
-            })
-        } else {
-            (unsafe { *data.add(16).cast::<u64>() }, unsafe {
-                *data.add(12).cast::<u32>()
-            })
-        };
+        let min_x = unsafe { chain_min_xid(data.cast(), tp) };
+        let next_b = unsafe { *data.add(12).cast::<u32>() };
         unsafe { sift_f2_pg_buf_unlock_release(buf) };
         lo = fx_older(lo, min_x);
         blk = next_b;
@@ -365,15 +358,19 @@ fn vc_chain_old(
     Ok(lo)
 }
 
+unsafe fn chain_min_xid(data: *const u8, page_type: u16) -> u64 {
+    let offset = if page_type == SIFT_PT_L0_SLAB { 24 } else { 16 };
+    unsafe { *data.add(offset).cast::<u64>() }
+}
+
 unsafe extern "C" fn vc_dir_old_cb(ctx: *mut c_void, _b: u32, pg: *const c_char) {
     let p = pg.cast::<u8>();
-    let pd_special = unsafe { *p.add(16).cast::<u16>() } as usize;
-    let pt = unsafe { *p.add(pd_special + 12) } as u16;
+    let pt = sift_f2_wire::page::SiftPageOpaque::decode(unsafe { &*p.cast() }).page_type;
     let data = unsafe { p.add(SIFT_PAGE_HDR_SIZE) };
     let flags = unsafe { *data.add(4).cast::<u16>() };
     let lo = unsafe { &mut *ctx.cast::<u64>() };
     if (pt == SIFT_PT_L0_SLAB && (flags & (1 << 1)) == 0) || pt == SIFT_PT_PEND_DEL {
-        let min_x = unsafe { *data.add(16).cast::<u64>() };
+        let min_x = unsafe { chain_min_xid(data, pt) };
         *lo = fx_older(*lo, min_x);
     }
 }

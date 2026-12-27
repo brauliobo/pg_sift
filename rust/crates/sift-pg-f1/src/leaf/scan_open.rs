@@ -673,6 +673,7 @@ pub(crate) unsafe fn open_pg_try(
             pg::raw::quarantine_net(index.cast(), u64::from(meta_flags), err)
         });
         crate::try_status!(unsafe { sift_rs_col_hf_open(src_ptr.cast(), err) });
+        #[cfg(feature = "testing")]
         crate::pg_value!(unsafe { pg::raw::open_gate(err) });
         let dc = crate::pg_value!(unsafe {
             pg::raw::lane_layout_error(false, src.dir.cast(), u64::from((*src.schema).hash), err)

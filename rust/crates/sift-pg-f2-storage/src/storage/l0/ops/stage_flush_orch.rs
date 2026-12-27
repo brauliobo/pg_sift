@@ -887,20 +887,11 @@ pub(super) unsafe fn write_stage_rust(
             unsafe { reroute_stage_parts(rel, st, err)? };
             let written = unsafe { flush_parts_rust(rel, st, at_end, &mut fl, err)? };
             if !written {
-                let msg =
-                    b"sift: partition ownership changed while splits and merges were locked out\0";
-                if !err.is_null() {
-                    unsafe {
-                        (*err).status = SiftStatus::ErrCorruptIndex as u32;
-                        (*err).msg_len = (msg.len() - 1) as u32;
-                        ptr::copy_nonoverlapping(
-                            msg.as_ptr(),
-                            (*err).msg.as_mut_ptr().cast(),
-                            msg.len(),
-                        );
-                    }
-                }
-                return Err(SiftStatus::ErrCorruptIndex);
+                let name = crate::f2::manifest::mf_state::rel_name_str(rel);
+                let failure = crate::f2::storage::common::corrupt_err(format!(
+                    "sift index \"{name}\": partition ownership changed while splits and merges were locked out"
+                ));
+                return Err(unsafe { sift_pg_base::guard::write_error(err, &failure) });
             }
         }
         Ok(())

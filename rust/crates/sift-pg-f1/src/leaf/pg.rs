@@ -519,7 +519,8 @@ leaves! {
     status pg_class_aclcheck = sift_pg_f1_pg_class_aclcheck(ptr: *mut c_void, flags: u64) -> ();
     status test_read_fail = sift_pg_f1_test_read_fail(col: i64) -> ();
     status test_order_fail = sift_pg_f1_test_order_fail() -> ();
-    status open_gate = sift_pg_f1_open_gate() -> ();
+    #[cfg(feature = "testing")]
+    result open_gate = sift_pg_f1_open_gate() -> ();
     #[cfg(feature = "testing")]
     status paranoid_read = sift_pg_f1_paranoid_read(ptr: *mut c_void, ptr2: *mut c_void, blk: u64, off: u64) -> ();
     status memory_context_alloc_aligned = sift_pg_f1_memory_context_alloc_aligned(ptr: *mut c_void, ptr2: *mut c_void, store: *mut c_void, value: u64, ptr3: *mut c_void) -> (out_result: u64);

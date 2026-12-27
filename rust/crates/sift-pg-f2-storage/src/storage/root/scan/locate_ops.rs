@@ -1,5 +1,6 @@
 //! Format 2 granule interval lookup, TID scan, and point-locate execution.
 
+use super::loc_host::GranuleVisitor;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -174,8 +175,7 @@ unsafe fn visit_desc(
     hi: u64,
     one_block: bool,
     load_fn: *const c_void,
-    cb_fn: *const c_void,
-    arg: *mut c_void,
+    visitor: GranuleVisitor<'_>,
     range: *const c_void,
     packed_fn: *const c_void,
     packed_arg: *mut c_void,
@@ -248,8 +248,7 @@ unsafe fn visit_desc(
                     hi,
                     one_block,
                     load_fn,
-                    cb_fn,
-                    arg,
+                    visitor,
                     &mut stop,
                 )
             }?;
@@ -310,7 +309,7 @@ unsafe fn visit_desc(
             for g in gids {
                 unsafe {
                     sift_f2s3_loc_visit_gran_try(
-                        rel, store, pin, entry, tail, g, lo, hi, one_block, load_fn, cb_fn, arg,
+                        rel, store, pin, entry, tail, g, lo, hi, one_block, load_fn, visitor,
                         &mut stop,
                     )
                 }?;
@@ -322,7 +321,7 @@ unsafe fn visit_desc(
             for g in 0..ng {
                 unsafe {
                     sift_f2s3_loc_visit_gran_try(
-                        rel, store, pin, entry, tail, g, lo, hi, one_block, load_fn, cb_fn, arg,
+                        rel, store, pin, entry, tail, g, lo, hi, one_block, load_fn, visitor,
                         &mut stop,
                     )
                 }?;
@@ -427,8 +426,7 @@ pub unsafe fn tid_scan_visit_res(
                     hi,
                     one_block,
                     load,
-                    cb,
-                    arg,
+                    GranuleVisitor::Scan { callback: cb, arg },
                     ptr::null(),
                     ptr::null(),
                     ptr::null_mut(),
@@ -588,15 +586,14 @@ pub unsafe extern "C" fn sift_f2_locate_order(
 /// # Safety
 /// All pointers match `sift_f2_locate_*` caller contracts.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_f2s3_loc_indexed_probe_rs(
+pub(super) unsafe fn sift_f2s3_loc_indexed_probe_rs(
     rel: *mut HostRel,
     store: *mut c_void,
     v: *const CSiftPlanSnapshot,
     pins: *mut c_void,
     tid: u64,
     load_fn: *const c_void,
-    cb_fn: *const c_void,
-    arg: *mut c_void,
+    visitor: GranuleVisitor<'_>,
     packed_fn: *const c_void,
     packed_arg: *mut c_void,
     stable: bool,
@@ -627,8 +624,7 @@ pub(crate) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                     tid,
                     true,
                     load_fn,
-                    cb_fn,
-                    arg,
+                    visitor,
                     ptr::null(),
                     packed_fn,
                     packed_arg,
@@ -664,8 +660,7 @@ pub(crate) unsafe fn sift_f2s3_loc_indexed_probe_rs(
                             tid,
                             true,
                             load_fn,
-                            cb_fn,
-                            arg,
+                            visitor,
                             ptr::null(),
                             packed_fn,
                             packed_arg,

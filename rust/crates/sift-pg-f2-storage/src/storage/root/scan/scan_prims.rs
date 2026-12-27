@@ -1,3 +1,4 @@
+use super::loc_host::GranuleVisitor;
 use core::ffi::{c_int, c_void};
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -410,8 +411,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
     hi: u64,
     one_block: bool,
     load_fn: *const c_void,
-    cb_fn: *const c_void,
-    arg: *mut c_void,
+    visitor: GranuleVisitor<'_>,
     stop_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -452,20 +452,23 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
             }
         }
         let _gd = GbufDrop(gb);
-        if cb_fn == (super::loc_host::loc_cb_sentinel as *const c_void) {
-            *stop_out = super::loc_host::loc_cb_inner(gb, pin.cast(), g, entry, arg)?;
-        } else {
-            crate::guard::host_try(|eb| {
-                f2e_loc_visit(
-                    gb,
-                    entry.cast_mut().cast(),
-                    tail.cast_mut(),
-                    arg,
-                    cb_fn.cast_mut(),
-                    stop_out,
-                    eb,
-                )
-            })?;
+        match visitor {
+            GranuleVisitor::Point(arg) => {
+                *stop_out = super::loc_host::loc_cb_inner(gb, pin.cast(), g, entry, arg)?;
+            }
+            GranuleVisitor::Scan { callback, arg } => {
+                crate::guard::host_try(|eb| {
+                    f2e_loc_visit(
+                        gb,
+                        entry.cast_mut().cast(),
+                        tail.cast_mut(),
+                        arg,
+                        callback.cast_mut(),
+                        stop_out,
+                        eb,
+                    )
+                })?;
+            }
         }
         Ok(())
     }

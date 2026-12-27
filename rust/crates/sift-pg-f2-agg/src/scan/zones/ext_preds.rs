@@ -349,11 +349,7 @@ unsafe fn extract_iin_pred(
     pred: *mut SiftColPred,
     err: *mut SiftErrBuf,
 ) -> bool {
-    if (ci.kind != 1 && ci.kind != 2)
-        || ci.opno != TEXT_EQUAL_OPERATOR
-        || !ci.use_or
-        || ci.lower_side == 0
-    {
+    if (ci.kind != 1 && ci.kind != 2) || ci.opno != TEXT_EQUAL_OPERATOR || !ci.use_or {
         return false;
     }
     let is_arr = ci.kind == 2;
@@ -823,11 +819,13 @@ unsafe fn agg_ext_preds(
             sift_pg_zones_unpack_clause(clause, &mut ci, err);
             return_on_error!(err);
             let dst = preds.add(n as usize);
-            if extract_iin_pred(spec, sch, first, in_p, natts, &ci, dst, err)
-                || (!err_failed(err)
-                    && extract_column_pred(spec, sch, first, in_p, desc, natts, &ci, dst, err))
-                || (!err_failed(err) && extract_json_leaf_pred(spec, sch, &ci, dst, err))
-            {
+            let extracted = if ci.lower_side != 0 {
+                extract_iin_pred(spec, sch, first, in_p, natts, &ci, dst, err)
+            } else {
+                extract_column_pred(spec, sch, first, in_p, desc, natts, &ci, dst, err)
+                    || (!err_failed(err) && extract_json_leaf_pred(spec, sch, &ci, dst, err))
+            };
+            if extracted {
                 n += 1;
             }
             return_on_error!(err);

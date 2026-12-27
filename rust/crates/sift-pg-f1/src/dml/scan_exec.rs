@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_tbl_parallelscan_initialize(
             let next_p = ptr_at(pscan, scan_off::par(scan_off::PAR_NEXT)).cast::<AtomicU64>();
             (*next_p).store(0, Ordering::Relaxed);
             #[cfg(feature = "testing")]
-            crate::table::f2::pg::phase_wait(0)?;
+            crate::leaf::pg::open_gate()?;
             Ok(len)
         })
     }

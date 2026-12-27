@@ -497,7 +497,7 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_open(
             MemoryContextSwitchTo(old);
             #[cfg(feature = "testing")]
             if open_res.is_ok() {
-                crate::table::f2::pg::phase_wait(0)?;
+                crate::leaf::pg::open_gate()?;
             }
             open_res
         })

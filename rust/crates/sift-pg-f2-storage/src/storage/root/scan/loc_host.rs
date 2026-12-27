@@ -179,13 +179,13 @@ pub(super) struct LocCbArg {
     pub arg: *mut c_void,
 }
 
-pub(super) unsafe extern "C" fn loc_cb_sentinel(
-    _gb: *mut c_void,
-    _entry: *const CSiftPartitionEntry,
-    _tail: *const c_void,
-    _arg: *mut c_void,
-) -> bool {
-    false
+#[derive(Clone, Copy)]
+pub(super) enum GranuleVisitor<'a> {
+    Point(&'a LocCbArg),
+    Scan {
+        callback: *const c_void,
+        arg: *mut c_void,
+    },
 }
 
 pub(super) unsafe fn loc_cb_inner(
@@ -193,10 +193,9 @@ pub(super) unsafe fn loc_cb_inner(
     pin_p: *mut c_void,
     gran_id: u32,
     entry: *const CSiftPartitionEntry,
-    arg: *mut c_void,
+    a: &LocCbArg,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let a = &*arg.cast::<LocCbArg>();
         let mut row: c_int = -1;
         if a.live_only {
             let mut r: c_int = -1;
@@ -288,8 +287,7 @@ pub(super) unsafe fn loc_point_rs(
 
             let is_index = is_index;
             let gcache_get_fn = crate::host::sift_f2_gcache_get as *const c_void;
-            let loc_cb_fn = loc_cb_sentinel as *const c_void;
-            let mut loc_arg = LocCbArg {
+            let loc_arg = LocCbArg {
                 rel,
                 tid,
                 loc,
@@ -298,7 +296,7 @@ pub(super) unsafe fn loc_point_rs(
                 accept,
                 arg,
             };
-            let loc_arg_ptr = (&raw mut loc_arg).cast::<c_void>();
+            let visitor = GranuleVisitor::Point(&loc_arg);
             let mut outer = LocOuterGuard {
                 rel,
                 pins,
@@ -329,8 +327,7 @@ pub(super) unsafe fn loc_point_rs(
                     pins,
                     tid,
                     ptr::null(),
-                    ptr::null(),
-                    ptr::null_mut(),
+                    visitor,
                     hit_out,
                     arg_out,
                     false,
@@ -436,8 +433,7 @@ pub(super) unsafe fn loc_point_rs(
                                             tid,
                                             true,
                                             gcache_get_fn,
-                                            loc_cb_fn,
-                                            loc_arg_ptr,
+                                            visitor,
                                             &mut found,
                                         )?;
                                     }
@@ -452,8 +448,7 @@ pub(super) unsafe fn loc_point_rs(
                             pins,
                             tid,
                             gcache_get_fn,
-                            loc_cb_fn,
-                            loc_arg_ptr,
+                            visitor,
                             ptr::null(),
                             ptr::null_mut(),
                             att != 0,

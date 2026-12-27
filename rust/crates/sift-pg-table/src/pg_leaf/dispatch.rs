@@ -34,7 +34,6 @@ use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 
-use crate::common::INVALID_BLOCK_NUMBER;
 use crate::f2::api_slot_vac::sift_f2_slot_getattr_single;
 use crate::f2::slot_fetch::sift_rs_f2_slot_patch_datum;
 use crate::host::{
@@ -56,6 +55,7 @@ use crate::pg_leaf::{
 use crate::types::{
     CSiftF2Store, CSiftManifestPublish, CSiftNewPageLog, CSiftXlog, sift_manifest_publish_unlock,
 };
+use sift_pg_base::abi::consts::MAX_BLOCK_NUMBER;
 use sift_pg_base::c_host::{
     sift_host_alloc, sift_host_buffile_close, sift_host_buffile_create_temp,
     sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_buffile_write, sift_host_free,
@@ -285,7 +285,7 @@ unsafe extern "C" fn dml_vb_chunk_cb(arg: *mut c_void, want: u64, got: *mut u64)
     let mut take = 0u64;
     let res = col_meta_update_raw(c.rel, |m| {
         first = m.next_vblock;
-        let lim = u64::from(INVALID_BLOCK_NUMBER);
+        let lim = u64::from(MAX_BLOCK_NUMBER);
         take = if first < lim {
             want.min(lim - first)
         } else {

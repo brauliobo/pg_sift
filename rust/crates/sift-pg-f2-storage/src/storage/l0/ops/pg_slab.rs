@@ -271,7 +271,7 @@ unsafe fn slab_place_or_add(
         buf = b;
         pg_ptr = p;
     }
-    if buf > 0
+    if buf != 0
         && (unsafe { sift_r3_pf_page_get_used(pg_ptr) } as usize) + (b_bytes as usize)
             <= SIFT_PAGE_PAYLOAD
     {
@@ -311,7 +311,7 @@ unsafe fn slab_place_or_add(
             unsafe { *committed = true };
         }
     } else {
-        if buf > 0 {
+        if buf != 0 {
             unsafe { bl_unlock_rel_buf(buf) };
         }
         unsafe {
