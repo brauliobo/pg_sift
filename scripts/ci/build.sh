@@ -59,7 +59,7 @@ rust_flavor() { # FLAVOR
 	esac
 	# the includes of the root Makefile that decide the flags of the archive, without PostgreSQL
 	# shellcheck disable=SC2086  # the words of vars are assignments
-	env $vars "${extra[@]}" make -C "$REPO" -f - <<-'EOF'
+	env $vars ${extra[@]+"${extra[@]}"} make -C "$REPO" -f - <<-'EOF'
 		CC ?= cc
 		.DEFAULT_GOAL := rust-lib
 		.PHONY: rust-lib FORCE
