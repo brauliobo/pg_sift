@@ -397,7 +397,11 @@ pub(crate) unsafe fn r3_a_col_scan_note_try(
     cs: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::raw::scans_note(index, cs, err).0 }
+    let settings = unsafe { pg::maintenance_settings(index, 0, 0) };
+    if settings.8 && settings.9 {
+        return unsafe { pg::raw::scans_note(index, cs, err).0 };
+    }
+    SiftStatus::Ok
 }
 
 pub(crate) unsafe fn r3_a_col_view_export_try(

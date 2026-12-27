@@ -495,7 +495,6 @@ unsafe fn jsonb_key_leaf_impl(
                 && l.parent < 0
                 && l.kind == SCL_SCALAR
                 && !l.lossy
-                && l.name[0] != 0
                 && l.name[0] != b'#' as c_char
                 && typed_leaf(l.typid)
             {

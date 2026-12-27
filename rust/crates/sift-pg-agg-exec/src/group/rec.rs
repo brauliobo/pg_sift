@@ -60,7 +60,7 @@ pub struct RsAggBulk {
 }
 
 #[inline]
-fn fsum_of_double(sum: f64, count: i64) -> CAggAcc {
+pub fn fsum_of_double(sum: f64, count: i64) -> CAggAcc {
     let (n, v0, v1, aux) = safe_fsum_of_double(sum, count);
     CAggAcc { n, v0, v1, aux }
 }

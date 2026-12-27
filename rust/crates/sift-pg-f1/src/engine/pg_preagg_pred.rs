@@ -7,6 +7,8 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
 use sift_host::SiftError;
+use sift_pg_agg_exec::group::rec::fsum_of_double;
+use sift_pg_agg_exec::misc::sift_agg_exact_float;
 
 use crate::abi::pg_req::{SiftF1APgReq, f1a2_try};
 use crate::abi::ws::SiftF1ScanC;
@@ -373,7 +375,9 @@ pub(crate) unsafe fn sift_f1_sum_acc(
     if n == 0 {
         return;
     }
-    if is_float {
+    if is_float && !sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed) {
+        *o = fsum_of_double(fsum, n);
+    } else if is_float {
         o.v0 = fsum.to_bits();
         o.v1 = 0;
     } else {

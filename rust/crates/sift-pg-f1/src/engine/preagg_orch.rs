@@ -23,17 +23,8 @@ const SF1P_CAL: c_int = 6;
 const SF1P_ANY: c_int = 3;
 use crate::consts::{SF1V_SOME, SIFT_SRC_MAX_MEAS};
 
-/// C-ABI mirror of `AggAcc` (`src/agg/acc_type.h`, 32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct AggAccC {
-    pub n: i64,
-    pub v0: u64,
-    pub v1: i64,
-    pub aux: i64,
-}
-
 pub use crate::abi::ws::SiftStrViewC;
+pub use sift_pg_base::abi::sift_types::CAggAcc as AggAccC;
 
 /// Flat descriptor for one `CubeAgg` entry passed from C to Rust cube folding.
 #[repr(C)]

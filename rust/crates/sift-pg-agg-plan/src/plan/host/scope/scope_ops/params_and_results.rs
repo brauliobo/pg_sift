@@ -607,7 +607,7 @@ pub fn plan_hooks(a: &mut SiftApArgs) -> Result<bool, SiftError> {
                 p2u(item.as_mut_ptr().cast())
             )?;
             let hdr = unsafe { &*item.as_ptr().cast::<SiftAggPgItemHdr>() };
-            let qc = pg_leaf::qual_cost(a.p[0], hdr.expr, 1)?;
+            let qc = pg_leaf::qual_cost(hdr.expr, a.p[0], 0)?;
             let mut rd = a.p[2];
             let fliha = i64::from(crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT);
             let col_sz = struct_size(SZ_SIFTAGGCOL) as usize;

@@ -11,6 +11,7 @@ CREATE FUNCTION pg_temp.cte_qual_result(q text, enabled bool) RETURNS text LANGU
 DECLARE result record; results text[];
 BEGIN
 	PERFORM set_config('sift.enable_agg', enabled::text, true);
+	PERFORM set_config('sift.enable_col_scan', enabled::text, true);
 	FOR result IN EXECUTE q LOOP
 		results := array_append(results, result::text);
 	END LOOP;

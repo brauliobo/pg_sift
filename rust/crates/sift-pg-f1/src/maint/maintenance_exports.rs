@@ -4,6 +4,7 @@
 //! `f1_pg_maint_fold.c`.
 
 use crate::leaf::pg;
+use crate::leaf::reader_hooks::r3_a_col_scan_note_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::pg_rs_call_out;
@@ -265,11 +266,7 @@ pub unsafe extern "C" fn sift_col_stats(index: *mut c_void, st: *mut c_void) {
 pub unsafe extern "C" fn sift_col_scan_note(index: *mut c_void, src: *const c_void) {
     unsafe {
         pg_rs_call(index, |eb| {
-            let q = pg::maintenance_settings(index, 0, 0);
-            if q.8 && q.9 {
-                return pg::raw::scans_note(index, src.cast_mut(), eb).0;
-            }
-            SiftStatus::Ok
+            r3_a_col_scan_note_try(index, src.cast_mut(), eb)
         });
     }
 }
