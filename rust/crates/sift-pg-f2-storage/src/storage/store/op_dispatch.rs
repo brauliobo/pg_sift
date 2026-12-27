@@ -141,7 +141,7 @@ unsafe fn sift_part_read_granule_into(
     };
 }
 #[inline]
-unsafe fn sift_exc_reader_open(v: *const CSiftGranuleView, col: c_int, er: *mut c_void) {
+unsafe fn sift_exc_reader_open(v: &CSiftGranuleView, col: c_int, er: *mut c_void) {
     unsafe { crate::host::sift_exc_reader_open(v, col, er.cast()) };
 }
 #[inline]
@@ -184,7 +184,7 @@ pub fn f64_order_i64(mut d: f64) -> i64 {
     if s < 0 { s ^ i64::MAX } else { s }
 }
 #[inline]
-pub unsafe fn zone_ordered_range(z: *const SiftZone, lo: *mut i64, hi: *mut i64) -> bool {
+pub unsafe fn zone_ordered_range(z: *const SiftZone, lo: &mut i64, hi: &mut i64) -> bool {
     if z.is_null() {
         return false;
     }

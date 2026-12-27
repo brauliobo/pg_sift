@@ -15,6 +15,8 @@ use core::ptr;
 use sift_abi::hash::SIFT_FIB64;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
 use sift_shm::RelFileLocator;
 use std::collections::{HashMap, VecDeque};
@@ -423,7 +425,11 @@ pub unsafe fn sift_rs_col_delta_point(
             let _og = OwnedGuard(owned_ent, owned_cov);
             head_blk = (*ent.add((nent - 1) as usize)).blkno;
             if cov_complete {
-                if !sift_cddir_cov_granule_dirty(cov, ncov, target.part_gen, target.granule_id) {
+                if !sift_cddir_cov_granule_dirty(
+                    opt_slice(cov, ncov as usize),
+                    target.part_gen,
+                    target.granule_id,
+                ) {
                     cdp_inc_v2_neg();
                     handled = true;
                 } else {
@@ -437,13 +443,12 @@ pub unsafe fn sift_rs_col_delta_point(
                     let mut wanted = vec![0u8; nent as usize];
                     {
                         let _ = sift_cddir_cov_mark_pages(
-                            cov,
-                            ncov,
+                            opt_slice(cov, ncov as usize),
                             target.part_gen,
                             true,
                             target.granule_id,
                             target.granule_id,
-                            wanted.as_mut_ptr(),
+                            opt_slice_mut(wanted.as_mut_ptr(), nent as usize),
                             nent,
                         );
                     }

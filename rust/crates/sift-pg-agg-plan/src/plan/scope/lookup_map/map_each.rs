@@ -429,7 +429,7 @@ pub fn expected_path(
 pub fn map_prepare_cands(
     p: *mut CScopePlan,
     cands_out: *mut SiftRsMapMeasCand,
-    ncands_out: *mut c_int,
+    ncands_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
         let pl = &mut *p;
@@ -508,8 +508,8 @@ pub fn map_slot_passes_quals(p: *const CScopePlan, slot_m: i32) -> Result<bool, 
     }
     Ok(true)
 }
-pub fn map_eval_slot_row(p: *const CScopePlan, slot_m: i32) -> Result<*mut c_void, SiftError> {
-    let pl = unsafe { &*p };
+pub fn map_eval_slot_row(p: &CScopePlan, slot_m: i32) -> Result<*mut c_void, SiftError> {
+    let pl = p;
     let m_id = scope_pg::relation(p2u(pl.map_rel), 0)?[0] as u32;
     let key_ptr = pl.layout.meas_key[slot_m as usize].as_ptr();
     let mut row = 0u64;
@@ -696,7 +696,7 @@ pub fn map_inspect_bin_node(
 }
 #[allow(clippy::too_many_arguments)]
 pub fn map_agg_inspect(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     written_raw: *const c_void,
     a_raw: *const c_void,
     is_star_out: &mut bool,
@@ -708,7 +708,7 @@ pub fn map_agg_inspect(
     arg_typid_out: &mut u32,
     plain_valid_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let pl = unsafe { &*p };
+    let pl = p;
     let wr = scope_pg::node_fields(p2u(written_raw), 0, 17)?;
     *restype_out = wr[2] as u32;
     *kind_out = 0;

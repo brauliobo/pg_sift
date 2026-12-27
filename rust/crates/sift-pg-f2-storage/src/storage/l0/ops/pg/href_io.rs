@@ -49,7 +49,7 @@ fn bl_buf_blkno(buf: c_int) -> u32 {
     unsafe { bl_fast(2, &mut r) };
     r.u32s[0]
 }
-unsafe fn bl_flag(mut r: SiftF2BlReq, out: &mut bool, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn bl_flag(mut r: SiftF2BlReq, out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     let st = unsafe { bl_op(4, &mut r, err) };
     if st == SiftStatus::Ok {
         *out = r.i32s[2] != 0;
@@ -285,7 +285,7 @@ pub unsafe fn sift_r3_l0h_request_flush_try(
     part_id: u64,
     key_lo: *const u8,
     wake_backoff: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default();
     r.i32s[0] = 0;
@@ -384,7 +384,7 @@ pub unsafe fn sift_r3_l0h_io_alloc_try(
 }
 pub unsafe fn sift_r3_l0h_io_rec_begin_try(
     io: *const CL0PageIO,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([4, 8]).p(0, io.cast_mut());
     unsafe { bl_op(4, &mut r, err) }
@@ -395,7 +395,7 @@ pub unsafe fn sift_r3_l0h_io_rec_page_try(
     ptype: u16,
     full: bool,
     out: &mut *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl::bl_req(4, 9, io.cast_mut().cast(), ptr::null_mut());
     r.i32s[2] = i32::from(full);
@@ -409,7 +409,7 @@ pub unsafe fn sift_r3_l0h_io_rec_page_try(
 }
 pub unsafe fn sift_r3_l0h_io_rec_done_try(
     io: *const CL0PageIO,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 10])
@@ -421,7 +421,7 @@ pub unsafe fn sift_r3_l0h_io_rdlock_try(
     blk: u32,
     ptype: u16,
     out: &mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 12])

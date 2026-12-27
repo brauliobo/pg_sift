@@ -26,6 +26,7 @@ use crate::shared::{
 use core::ffi::{CStr, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 const MONTH_BIN_FIRST_DAY: i64 =
     sift_pg_agg_plan::plan::abi::unnest::SIFT_DATEBIN_MONTH_DAY_MIN as i64;
 const MONTH_BIN_LAST_DAY: i64 =
@@ -412,7 +413,10 @@ pub(crate) unsafe fn two_stream_date_key(
         u_pg_const_extract(
             u_node, 0, &mut sp, &mut slen, &mut im, &mut id, &mut it, &mut fin,
         );
-        if !(sift_rs_two_stream_trunc_unit_ok(sp.cast::<u8>(), slen as usize)) {
+        if !(sift_rs_two_stream_trunc_unit_ok(
+            opt_slice(sp.cast::<u8>(), slen as usize),
+            slen as usize,
+        )) {
             return false;
         }
         for d in 0..(x.ndims.max(0) as usize) {
@@ -534,7 +538,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
                 return false;
             }
         }
-        for ag in sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) {
+        for ag in opt_slice(spec.agg, spec.naggs as usize) {
             let ok = ag.kind == sift_abi::agg::SAGG_COUNT
                 || ag.kind == sift_abi::agg::SAGG_COUNT_STAR
                 || (ag.kind == sift_abi::agg::SAGG_AVG
@@ -544,7 +548,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
                 return false;
             }
         }
-        for c in sift_pg_base::guard::opt_slice(spec.key, spec.nkeys.max(0) as usize) {
+        for c in opt_slice(spec.key, spec.nkeys.max(0) as usize) {
             let t = c.typid;
             let det = t_pg_node_pred(c.collid as usize as *const c_void, ptr::null(), 8);
             if !det
@@ -693,7 +697,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
     id_attno: i32,
     nout: i32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         u_pg_phase_visit(4);
@@ -759,7 +763,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
             return SiftStatus::Ok;
         }
         let id = &*spec.key.add(arm.id as usize);
-        for ag in sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) {
+        for ag in opt_slice(spec.agg, spec.naggs as usize) {
             if ag.kind == sift_abi::agg::SAGG_COUNT && !agg_col_same(&ag.arg, id) {
                 return SiftStatus::Ok;
             }

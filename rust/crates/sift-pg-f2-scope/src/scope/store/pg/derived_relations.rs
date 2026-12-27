@@ -17,7 +17,7 @@ pub(crate) unsafe fn sift_pg_derived_ledger_write_below<L>(
     prev: *const L,
     guard: *mut sift_abi::HostBuildGuard,
     cut: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -36,7 +36,7 @@ pub(crate) unsafe fn sift_pg_w6a_derived_identity(
     store: *mut sift_pg_table::types::CSiftF2Store,
     summary: *mut c_void,
     out: *mut CDerivedLinkHeader,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { storage::sift_f2s_pg_derived_identity(base_rel, store, summary, out.cast(), err) }
 }
@@ -46,7 +46,7 @@ pub(crate) unsafe fn sift_pg_w6a_derived_scope_root(
     hdr: *mut CDerivedLinkHeader,
     root: *mut CDerivedRecord,
     found_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_pg_w6a_derived_note_unusable(
     base_rel: *mut c_void,
     store: *mut sift_pg_table::types::CSiftF2Store,
     hdr: *const CDerivedLinkHeader,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -85,7 +85,7 @@ pub(crate) unsafe fn sift_pg_w6a_derived_ledger_read(
     cm: *const SiftColMetaPageData,
     ledger: *mut CDerivedLedger,
     read_all: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_pg_source_next(
     c: *mut c_void,
     pg: *mut CSourcePage,
     has_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *has_out = false;
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_pg_source_next(
 pub(crate) unsafe fn sift_pg_w4_table_open_fact(
     rel: *mut HostRel,
     heap_out: &mut *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p1 = core::ptr::null_mut();
     let st = unsafe {
@@ -129,7 +129,7 @@ pub(crate) unsafe fn sift_pg_w4_table_open_fact(
 pub(crate) unsafe fn sift_pg_w6b_table_open_fact_nowait(
     rel: *mut HostRel,
     heap_out: &mut *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p1 = core::ptr::null_mut();
     let st =
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_pg_w6a_lock_heap_nowait(
     heap_oid_out: &mut u32,
     heap_out: &mut *mut HostRel,
     locked_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p1 = core::ptr::null_mut();
     let mut a_u1: u64 = 0;
@@ -164,7 +164,7 @@ pub(crate) unsafe fn sift_pg_w6a_lock_heap_nowait(
 pub(crate) unsafe fn sift_pg_w6b_index_open_share(
     oid: u32,
     out: &mut *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p0 = core::ptr::null_mut();
     let st = unsafe { storage::sift_f2s_pg_index_open(u64::from(oid), &raw mut a_p0, err) };
@@ -174,7 +174,7 @@ pub(crate) unsafe fn sift_pg_w6b_index_open_share(
 pub(crate) unsafe fn sift_pg_w4_try_index_open(
     oid: u32,
     out: &mut *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p0 = core::ptr::null_mut();
     let st =
@@ -186,19 +186,19 @@ pub(crate) unsafe fn sift_pg_w6a_scope_resolve_start(
     heap: *mut HostRel,
     index: *mut HostRel,
     concurrent: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         storage::sift_f2s_pg_scope_resolve(heap.cast(), index.cast(), u64::from(concurrent), err)
     }
 }
-pub(crate) unsafe fn sift_pg_w6a_journals_validate(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_pg_w6a_journals_validate(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { storage::sift_f2s_pg_scope_journals_validate(err) }
 }
 pub(crate) unsafe fn sift_pg_w6b_scope_keystores(
     heap: *mut HostRel,
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { storage::sift_f2s_pg_scope_keystores(heap.cast(), rel.cast(), err) }
 }
@@ -207,8 +207,8 @@ pub(crate) unsafe fn sift_pg_w6a_scope_take(
     ord: i32,
     snap: *mut sift_abi::HostSnap,
     stamps: *mut c_void,
-    why_out: *mut i32,
-    err: *mut SiftErrBuf,
+    why_out: &mut i32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_i1: i64 = 0;
     let st = unsafe {
@@ -221,7 +221,7 @@ pub(crate) unsafe fn sift_pg_w6a_scope_take(
             err,
         )
     };
-    unsafe { *why_out = a_i1 as i32 };
+    *why_out = a_i1 as i32;
     st
 }
 pub(crate) unsafe fn sift_pg_w5b_scope_changed<K>(
@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_pg_w5b_scope_changed<K>(
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     changed: *mut K,
     why_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
         {
@@ -269,11 +269,11 @@ unsafe fn scope_rel_or_hop_index(
     index: *mut HostRel,
     spec: *const CScopeKeyDecl,
     hop: i32,
-    rel_out: *mut *mut HostRel,
+    rel_out: &mut *mut HostRel,
     a_out: &mut i16,
-    b_out: *mut i16,
-    btree_out: *mut u32,
-    err: *mut SiftErrBuf,
+    b_out: &mut i16,
+    btree_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_i1: i64 = 0;
     let mut a_i2: i64 = 0;
@@ -305,12 +305,12 @@ unsafe fn scope_rel_or_hop_index(
             _ => unreachable!(),
         }
     };
-    unsafe {
-        *rel_out = a_p3.cast();
-        *a_out = a_i1 as i16;
-        *b_out = a_i2 as i16;
-        *btree_out = a_u1 as u32;
-    }
+
+    *rel_out = a_p3.cast();
+    *a_out = a_i1 as i16;
+    *b_out = a_i2 as i16;
+    *btree_out = a_u1 as u32;
+
     st
 }
 pub(crate) unsafe fn sift_pg_w5b_rel_index(
@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_pg_w5b_rel_index(
     m_out: &mut i16,
     k_out: &mut i16,
     btree_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         scope_rel_or_hop_index(
@@ -343,11 +343,11 @@ pub(crate) unsafe fn sift_pg_w5b_hop_index(
     index: *mut HostRel,
     spec: *const CScopeKeyDecl,
     hop: i32,
-    rel_out: *mut *mut HostRel,
+    rel_out: &mut *mut HostRel,
     a_out: &mut i16,
     b_out: &mut i16,
     btree_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         scope_rel_or_hop_index(
@@ -367,14 +367,14 @@ pub(crate) unsafe fn sift_pg_w5b_hop_index(
 pub(crate) unsafe fn sift_pg_list_append_int(
     list: *mut *mut sift_abi::PgList,
     val: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { storage::sift_f2s_pg_lappend_int(i64::from(val), list.cast(), err) }
 }
 pub(crate) unsafe fn sift_pg_list_append_ptr(
     list: *mut *mut sift_abi::PgList,
     ptr: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { storage::sift_f2s_pg_lappend(list.cast(), ptr, err) }
 }
@@ -382,7 +382,7 @@ pub(crate) unsafe fn sift_pg_split_ident(
     val: *const c_char,
     out: &mut *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p1 = core::ptr::null_mut();
     let mut a_u1: u64 = 0;
@@ -402,7 +402,7 @@ pub(crate) unsafe fn sift_pg_split_ident(
 }
 pub(crate) unsafe fn sift_pg_register_latest_snap(
     out: &mut *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p0 = core::ptr::null_mut();
     unsafe {
@@ -413,17 +413,17 @@ pub(crate) unsafe fn sift_pg_register_latest_snap(
     }
 }
 pub(crate) unsafe fn sift_pg_w5a_latest_snap(
-    out: *mut *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+    out: &mut *mut sift_abi::HostSnap,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p0 = core::ptr::null_mut();
     let st = unsafe { storage::sift_f2s_pg_get_latest_snapshot(&raw mut a_p0, err) };
-    unsafe { *out = a_p0 };
+    *out = a_p0;
     st
 }
 pub(crate) unsafe fn sift_pg_w6b_latest_snapshot(
     out: &mut *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p0 = core::ptr::null_mut();
     let st =
@@ -443,7 +443,7 @@ pub(crate) unsafe fn sift_pg_w6b_tx_snapshot(
 pub(crate) unsafe fn sift_pg_w5b_maint_snap(
     reg: bool,
     out: &mut *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p0 = core::ptr::null_mut();
     let st = unsafe { storage::sift_f2s_pg_vacuum_maint_snap(u64::from(reg), &raw mut a_p0, err) };
@@ -454,7 +454,7 @@ pub(crate) unsafe fn sift_pg_w5b_maint_snap(
 pub(crate) unsafe fn sift_pg_plan_cache_get<T>(
     rel: *mut HostRel,
     out: &mut *const T,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null();
@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_pg_plan_cache_get<T>(
 pub(crate) unsafe fn sift_pg_plan_cache_get_plan(
     rel: *mut HostRel,
     out: &mut *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null();
@@ -481,8 +481,8 @@ pub(crate) unsafe fn sift_pg_w5b_plan_get(
     rel: *mut HostRel,
     cx: *mut sift_abi::HostMemCtx,
     hydrated: bool,
-    out: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *const c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -497,7 +497,7 @@ pub(crate) unsafe fn sift_pg_w5b_plan_get(
 pub(crate) unsafe fn sift_pg_plan_ensure_inputs<T>(
     base: *mut c_void,
     plan_io: *mut *const T,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mcxt = crate::scope::store::pg::pg_cur_mcxt();
     unsafe {
@@ -509,7 +509,7 @@ pub(crate) unsafe fn sift_pg_plan_ensure_inputs<T>(
 pub(crate) unsafe fn sift_pg_w6a_plan_ensure_hydrated(
     rel: *mut HostRel,
     plan_io: *mut *const CPlanSnapshot,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mcxt = crate::scope::store::pg::pg_cur_mcxt();
     unsafe {
@@ -522,7 +522,7 @@ pub(crate) unsafe fn sift_pg_w6a_plan_has_l0(
     base: *mut c_void,
     plan_io: *mut *const CPlanSnapshot,
     has_l0_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mcxt = unsafe { sift_pg_base::pg::mcxt::mcxt_current() };
     unsafe {
@@ -540,7 +540,7 @@ pub(crate) unsafe fn sift_pg_w4_plan_map_put(
     lay: *const CScopeLayoutFull,
     has_bb: bool,
     bb: *const crate::f2::cube::abi::SiftScopeBaseBinsC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -571,7 +571,7 @@ pub(crate) unsafe fn sift_pg_leaf_store_kind(
     rel: *mut HostRel,
     leaf: i32,
     kind_out: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut st_ptr = ptr::null_mut();
@@ -588,19 +588,19 @@ pub(crate) unsafe fn sift_pg_leaf_store_kind(
 pub(crate) unsafe fn sift_pg_base_readiness_eval(
     base: *mut c_void,
     snap: *mut sift_abi::HostSnap,
-    st_out: *mut i32,
-    err: *mut SiftErrBuf,
+    st_out: &mut i32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_i0: i64 = 0;
     let st = unsafe { storage::sift_f2s_pg_stage_has_pending(base, snap, &raw mut a_i0, err) };
-    unsafe { *st_out = a_i0 as i32 };
+    *st_out = a_i0 as i32;
     st
 }
 pub(crate) unsafe fn sift_pg_maint_request_scope(
     rel: *mut HostRel,
     urgent: bool,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -617,7 +617,7 @@ pub(crate) unsafe fn sift_pg_maint_request_scope(
 }
 pub(crate) unsafe fn sift_pg_w6b_maint_request_refresh(
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -628,7 +628,7 @@ pub(crate) unsafe fn sift_pg_w6b_maint_request_refresh(
 pub(crate) unsafe fn sift_pg_w5b_refresh_for_edits(
     rel: *mut HostRel,
     p1_tier: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if crate::scope::store::pg::phase_stats::sift_pg_w5b_rel_is_scope_am(rel) {
@@ -654,7 +654,7 @@ pub(crate) unsafe fn sift_pg_w5b_refresh_for_edits(
 pub(crate) unsafe fn sift_pg_w6b_tbl_flush_and_fold(
     heap: *mut HostRel,
     fold: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { storage::sift_f2s_pg_tbl_f2_fold_col_deltas(heap.cast(), u64::from(fold), err) }
 }
@@ -663,7 +663,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_granule_dir(
     rel: *mut HostRel,
     part: *mut sift_pg_col::host::types::CSiftPart,
     out: *mut *const CSiftGranuleDesc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p2 = core::ptr::null_mut();
     let st = unsafe { storage::sift_f2s_pg_part_granule_dir(rel.cast(), part, &raw mut a_p2, err) };
@@ -677,7 +677,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_granule_into(
     want: *const bool,
     gd: &CSiftGranuleDesc,
     rec: *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         storage::sift_f2s_pg_part_read_granule_into(rel, part, want, gd, rec, u64::from(g), err)

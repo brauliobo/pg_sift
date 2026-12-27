@@ -35,6 +35,7 @@ use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const SIFT_XFORM_F_EXACT_RUNS: u16 = 1u16 << 3;
@@ -555,7 +556,7 @@ pub unsafe fn sift_transform_draft_capture_generic(
         sift_transform_draft_add_folds(d, fold_buf);
     }
 }
-pub unsafe fn sift_transform_draft_clone(src: *const CSiftTransformDraft) -> CSiftTransformDraft {
+pub unsafe fn sift_transform_draft_clone(src: &CSiftTransformDraft) -> CSiftTransformDraft {
     unsafe {
         sift_xform_pg_visit(13);
         pg_global::result_out(zeroed(), |dst| sift_rs_xform_draft_clone(src, dst))
@@ -611,7 +612,13 @@ pub unsafe fn sift_transform_collect_inline_inputs(
         };
         let n = pg_result_out(rel, 0, |n_out| {
             sift_rs_xform_collect_inline_inputs(
-                rel, inputs, stride, nold, out_idx, nout_idx, out_drafts, n_out,
+                rel,
+                inputs,
+                stride,
+                nold,
+                opt_slice(out_idx, nout_idx as usize),
+                out_drafts,
+                n_out,
             )
         });
         sift_transform_root_free(&mut rv);

@@ -7,6 +7,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::slice;
+use sift_pg_base::guard::opt_slice;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{
@@ -306,7 +307,13 @@ fn bm25_analyze_config_tokenize_doc_and_prefixes() {
         assert_eq!(dl, 4);
         assert!(nterms > 4);
         let mut fdl = [0u16; 2];
-        sift_rs_field_dl(terms, nterms, 2, fdl.as_mut_ptr(), u32::from(u16::MAX));
+        sift_rs_field_dl(
+            opt_slice(terms, nterms as usize),
+            nterms,
+            2,
+            fdl.as_mut_ptr(),
+            u32::from(u16::MAX),
+        );
         assert_eq!(fdl, [2, 2]);
         let mut enc_buf: [c_char; 255] = [0; 255];
         let elen =

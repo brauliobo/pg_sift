@@ -100,7 +100,7 @@ pub(crate) fn fetch_shmem_ptrs(m: *mut sift_abi::HostMaintTable) -> ShmemPtrs {
 }
 #[inline]
 pub(crate) fn pg_call(f: impl FnOnce() -> Result<(), SiftError>) {
-    let body = |eb| {
+    let body = |eb: &mut sift_abi::SiftErrBuf| {
         let _f = || f();
         unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
     };

@@ -23,7 +23,7 @@ pub unsafe fn sift_apc_bsort_alloc(
     cx: *mut c_void,
     bytes: usize,
     zero: bool,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { mcxt_alloc(cx.cast(), bytes, zero, out, err) }
@@ -126,7 +126,7 @@ pub unsafe fn sift_apc_bsort_put_slot_extract(
     flags_out: *mut u32,
     mt_out: *mut *mut u8,
     len_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_tgv_bsort_put_slot_extract(
@@ -166,7 +166,7 @@ pub unsafe fn sift_apc_bsort_phase_visit(which: u32) {
 pub unsafe fn sift_apc_bsort_buffile_create(
     cx: *mut c_void,
     out: *mut *mut HostBufFile,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { ord_buffile_create(cx, out, err) }
 }
@@ -175,8 +175,8 @@ pub use sift_pg_agg_exec::shared::externs::sift_apc_rank_cxt_new;
 pub unsafe fn sift_apc_rank_cxt_alloc(
     cxt: *mut c_void,
     bytes: usize,
-    out: *mut *mut u8,
-    err: *mut SiftErrBuf,
+    out: &mut *mut u8,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut raw = ptr::null_mut();

@@ -554,7 +554,7 @@ pub fn sift_rs_maint_pool_name(pid: i32, live_pool: u8, tier: u32) -> *const c_c
         HEAVY.as_ptr()
     }
 }
-pub unsafe fn sift_rs_maint_rebuild_reasons(mask: u16, buf: *mut c_char, buf_len: usize) -> usize {
+pub fn sift_rs_maint_rebuild_reasons(mask: u16, buf: *mut c_char, buf_len: usize) -> usize {
     write_opt_cstr(format_rebuild_reasons(mask), buf, buf_len)
 }
 fn mode_from_u32(v: u32) -> MaintMode {
@@ -581,7 +581,7 @@ fn write_opt_cstr(msg: Option<String>, buf: *mut c_char, buf_len: usize) -> usiz
     copy_len
 }
 type BlockerFmtFn = fn(c_int, c_int, MaintMode, bool, bool, c_int, c_int, c_int) -> Option<String>;
-unsafe fn format_diag_blocker(
+fn format_diag_blocker(
     d: &CMaintDiag,
     in_recovery: bool,
     max_worker_processes: c_int,
@@ -601,39 +601,35 @@ unsafe fn format_diag_blocker(
     );
     write_opt_cstr(msg, buf, buf_len)
 }
-pub unsafe fn sift_rs_maint_capacity_blocker(
-    diag: *const CMaintDiag,
+pub fn sift_rs_maint_capacity_blocker(
+    diag: &CMaintDiag,
     in_recovery: bool,
     max_worker_processes: c_int,
     buf: *mut c_char,
     buf_len: usize,
 ) -> usize {
-    unsafe {
-        format_diag_blocker(
-            &*diag,
-            in_recovery,
-            max_worker_processes,
-            buf,
-            buf_len,
-            capacity_blocker_message,
-        )
-    }
+    format_diag_blocker(
+        diag,
+        in_recovery,
+        max_worker_processes,
+        buf,
+        buf_len,
+        capacity_blocker_message,
+    )
 }
-pub unsafe fn sift_rs_maint_worker_blocker_fmt(
-    diag: *const CMaintDiag,
+pub fn sift_rs_maint_worker_blocker_fmt(
+    diag: &CMaintDiag,
     in_recovery: bool,
     max_worker_processes: c_int,
     buf: *mut c_char,
     buf_len: usize,
 ) -> usize {
-    unsafe {
-        format_diag_blocker(
-            &*diag,
-            in_recovery,
-            max_worker_processes,
-            buf,
-            buf_len,
-            worker_blocker_message,
-        )
-    }
+    format_diag_blocker(
+        diag,
+        in_recovery,
+        max_worker_processes,
+        buf,
+        buf_len,
+        worker_blocker_message,
+    )
 }

@@ -331,14 +331,12 @@ fn par_claim_next(sh: &mut DerivedParallelC, limit: u32) -> Option<u32> {
         if at >= limit { None } else { Some(at) }
     }
 }
-unsafe fn par_init_build(sh: &mut DerivedParallelC, build: *mut SiftDerivedBuildPrefix) -> bool {
-    unsafe {
-        let is_worker = sift_host_preagg_is_parallel_worker();
-        (*build).budget = sh.budget;
-        (*build).report_progress = sh.report_progress && !is_worker;
-        (*build).no_yield = true;
-        is_worker
-    }
+fn par_init_build(sh: &mut DerivedParallelC, build: &mut SiftDerivedBuildPrefix) -> bool {
+    let is_worker = sift_host_preagg_is_parallel_worker();
+    build.budget = sh.budget;
+    build.report_progress = sh.report_progress && !is_worker;
+    build.no_yield = true;
+    is_worker
 }
 pub unsafe fn sift_rs_derived_par_build_parts(
     sh: *mut DerivedParallelC,
@@ -358,7 +356,7 @@ pub unsafe fn sift_rs_derived_par_build_parts(
             c"sift derived parallel part".as_ptr(),
         );
         let saved_no_yield = (*build).no_yield;
-        let is_worker = par_init_build(&mut *(sh), build);
+        let is_worker = par_init_build(&mut *(sh), &mut *build);
         while let Some(at) = par_claim_next(&mut *(sh), (*sh).n as u32) {
             let before_rescanned = (*build).base_rows_rescanned;
             let before_progress = (*build).progress_rows;
@@ -413,7 +411,7 @@ pub unsafe fn sift_rs_derived_par_build_dirty_ranges(
         } else {
             ptr::null_mut()
         };
-        let is_worker = par_init_build(&mut *(sh), build);
+        let is_worker = par_init_build(&mut *(sh), &mut *build);
         while let Some(at) = par_claim_next(&mut *(sh), (*sh).ndirty as u32) {
             let r = &*dirty.add(at as usize);
             let part = parts.add(r.part_idx as usize);

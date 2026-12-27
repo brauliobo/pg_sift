@@ -59,7 +59,7 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
     n: u16,
     miss_rows: *mut u16,
     miss_slots: *mut *mut CSiftAggSlot64,
-    n_miss_out: *mut u16,
+    n_miss_out: &mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

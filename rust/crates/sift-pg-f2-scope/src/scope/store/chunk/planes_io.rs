@@ -68,7 +68,7 @@ fn footer_span_sec(
 pub(crate) unsafe fn sift_rs_f2b_plane_spans(
     obj: *const CSiftScopeSection,
     spans: *mut CScopePlaneSpan,
-    count_out: *mut i32,
+    count_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let obj_len = (*obj).len;

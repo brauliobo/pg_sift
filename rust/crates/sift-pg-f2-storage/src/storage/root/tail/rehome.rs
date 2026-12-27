@@ -248,9 +248,7 @@ impl Host for RehomeHost {
     fn rehome_owners(&mut self, cut: u32, cursor: &mut u64) -> Result<(bool, i32), SiftError> {
         let mut moved: c_int = 0;
         let mut done = false;
-        unsafe {
-            sift_f2s3_tail_mf_rehome_owners_try(self.rel, cut, cursor, &mut moved, &mut done)
-        }?;
+        sift_f2s3_tail_mf_rehome_owners_try(self.rel, cut, cursor, &mut moved, &mut done)?;
         Ok((done, moved))
     }
 

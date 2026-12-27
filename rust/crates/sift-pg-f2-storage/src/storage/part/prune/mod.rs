@@ -287,7 +287,7 @@ pub unsafe fn sift_rs_f2_key_set(
     npreds: c_int,
     ks: *mut CF2KeySet,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

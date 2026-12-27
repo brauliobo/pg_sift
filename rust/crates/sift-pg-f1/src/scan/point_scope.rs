@@ -24,6 +24,7 @@ use sift_abi::col::{
 };
 use sift_abi::ffi::{CItemPointerData, CSiftScopePair};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 pub unsafe fn scan_ptid_merge_runs(a: *mut u64, n: u32) {
     let len = n as usize;
@@ -57,7 +58,7 @@ pub unsafe fn sift_col_wbuf_lookup_ok(def: *const SiftColDef, p: *const SiftColP
             || d.lanes != 0
             || d.lane != 0
             || (d.flags & (SIFT_COLD_LOSSY | SIFT_COLD_ASTEXT)) != 0
-            || def_has_kinds(def)
+            || def_has_kinds(&*def)
         {
             return false;
         }
@@ -78,8 +79,8 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
     src: *mut crate::abi::src::SiftColSourceC,
     p: *const SiftColPredC,
     mcxt: *mut HostMemCtx,
-    n_out: *mut u32,
-    out: *mut *mut CItemPointerData,
+    n_out: &mut u32,
+    out: &mut *mut CItemPointerData,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *n_out = 0;
@@ -102,7 +103,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
         };
         let mut all = Vec::<CItemPointerData>::new();
         let mut rows = 0u64;
-        for seg in sift_pg_base::guard::opt_slice(segs, nsegs) {
+        for seg in opt_slice(segs, nsegs) {
             if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
                 continue;
             }
@@ -233,8 +234,8 @@ pub(crate) unsafe fn sift_rs_col_point_next(
 pub unsafe fn sift_rs_col_point_sel(
     unit: *const SiftColUnitC,
     sel: *mut SiftColSelC,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
+    out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -289,7 +290,13 @@ pub(crate) unsafe fn sift_rs_col_point_narrow(
             }
         } else {
             let mut rows = vec![0u32; (cu.nptid as usize).max(1)];
-            let n = sift_cunit_find_rows(&cu.v, cu.sb, cu.ptid, cu.nptid, rows.as_mut_ptr());
+            let n = sift_cunit_find_rows(
+                &cu.v,
+                cu.sb,
+                sift_pg_base::guard::opt_slice(cu.ptid, cu.nptid as usize),
+                cu.nptid,
+                &mut rows,
+            );
             for &row in rows.iter().take(n as usize) {
                 if row < sel_ref.n && bit_test(sel_ref.bits, row) {
                     bit_set(keep, row);
@@ -304,12 +311,12 @@ pub(crate) unsafe fn sift_rs_col_point_narrow(
         Ok(())
     }
 }
-pub unsafe fn sift_scope_pairs_distinct(p: *mut CSiftScopePair, n: u64) -> u64 {
+pub fn sift_scope_pairs_distinct(p: &mut [CSiftScopePair], n: u64) -> u64 {
     let len = n as usize;
     if len == 0 {
         return 0;
     }
-    let sl = unsafe { core::slice::from_raw_parts_mut(p, len) };
+    let sl = p;
     sl.sort_unstable();
     let mut k = 0usize;
     for i in 0..len {
@@ -373,7 +380,7 @@ pub unsafe fn sift_rs_scope_key_pairs(
     snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
-    n: *mut u32,
+    n: &mut u32,
     out: *mut *mut CSiftScopePair,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

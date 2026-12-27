@@ -326,7 +326,7 @@ pub unsafe extern "C" fn sift_col_stmt_cid() -> u32 {
 pub(crate) unsafe fn sift_rs_col_ends_rows(
     heapoid: u32,
     out: *mut bool,
-    eb: *mut sift_abi::SiftErrBuf,
+    eb: &mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
     unsafe {
         {

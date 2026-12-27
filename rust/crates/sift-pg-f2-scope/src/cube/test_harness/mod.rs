@@ -405,7 +405,7 @@ fn scenario_probed(t: &mut TCheck) {
                         let _ =
                             super::pairmap::sift_rs_f2a_spm_key_of(held, hord, &mut hk, &mut eb);
                         let _ = super::pairmap::sift_rs_f2a_spm_ordinal_at(
-                            probed,
+                            &*probed,
                             plo + q,
                             &mut pord,
                             &mut eb,

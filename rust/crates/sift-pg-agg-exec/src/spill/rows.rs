@@ -85,7 +85,7 @@ unsafe fn rows_of(
         Ok(())
     }
 }
-unsafe fn put_bytes(b: *mut SiftHugeBytes, bytes: &[u8], err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn put_bytes(b: *mut SiftHugeBytes, bytes: &[u8], err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_r3_sp_hbytes_put(b.cast(), bytes.as_ptr().cast(), bytes.len(), err) }
 }
 unsafe fn put_slot(
@@ -105,32 +105,41 @@ unsafe fn put_slot(
         let flags =
             (if valid { ROW_VALID } else { 0 }) | (if vec_nan_at(v, r) { ROW_NAN } else { 0 });
         let header = (tag << ROW_TAG_SHIFT) | flags;
-        crate::try_status!(put_bytes(b, &header.to_ne_bytes(), err));
-        crate::try_status!(put_bytes(b, &vv.scale.to_ne_bytes(), err));
+        crate::try_status!(put_bytes(b, &header.to_ne_bytes(), &mut *err));
+        crate::try_status!(put_bytes(b, &vv.scale.to_ne_bytes(), &mut *err));
         if vv.vtype == (SVEC_DATUM as i32) {
-            crate::try_status!(put_bytes(b, &vv.typid.to_ne_bytes(), err));
-            crate::try_status!(put_bytes(b, &vv.typlen.to_ne_bytes(), err));
-            crate::try_status!(put_bytes(b, &u8::from(vv.typbyval).to_ne_bytes(), err));
+            crate::try_status!(put_bytes(b, &vv.typid.to_ne_bytes(), &mut *err));
+            crate::try_status!(put_bytes(b, &vv.typlen.to_ne_bytes(), &mut *err));
+            crate::try_status!(put_bytes(
+                b,
+                &u8::from(vv.typbyval).to_ne_bytes(),
+                &mut *err
+            ));
         }
         if !valid {
             return SiftStatus::Ok;
         }
         if type_is_string(vv.vtype) {
             let (p, len) = string_of(&*v, r);
-            crate::try_status!(put_bytes(b, &len.to_ne_bytes(), err));
-            return sift_r3_sp_hbytes_put(b.cast(), p.cast(), len as usize, err);
+            crate::try_status!(put_bytes(b, &len.to_ne_bytes(), &mut *err));
+            return sift_r3_sp_hbytes_put(b.cast(), p.cast(), len as usize, &mut *err);
         }
         if vv.vtype == (SVEC_DATUM as i32) {
             let d = *vv.data.cast::<usize>().add(r as usize);
             if vv.typbyval {
                 let len = core::mem::size_of::<usize>() as u32;
-                crate::try_status!(put_bytes(b, &len.to_ne_bytes(), err));
-                return sift_r3_sp_hbytes_put(b.cast(), (&raw const d).cast(), len as usize, err);
+                crate::try_status!(put_bytes(b, &len.to_ne_bytes(), &mut *err));
+                return sift_r3_sp_hbytes_put(
+                    b.cast(),
+                    (&raw const d).cast(),
+                    len as usize,
+                    &mut *err,
+                );
             }
-            return sift_r3_rw_put_datum_byref(b.cast(), d, vv.typlen, err);
+            return sift_r3_rw_put_datum_byref(b.cast(), d, vv.typlen, &mut *err);
         }
         let csz = vec_cell_size(vv.vtype);
-        sift_r3_sp_hbytes_put(b.cast(), vv.data.byte_add(r as usize * csz), csz, err)
+        sift_r3_sp_hbytes_put(b.cast(), vv.data.byte_add(r as usize * csz), csz, &mut *err)
     }
 }
 #[inline]
@@ -138,19 +147,19 @@ fn part_of(hash: u64, level: u32, nparts: u32) -> usize {
     ((fmix64(hash.wrapping_add((level as u64).wrapping_mul(SIFT_FIB64))) >> 32) as u32
         & (nparts - 1)) as usize
 }
-pub unsafe fn stage_flush(rs: *mut AggRows, part: usize, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn stage_flush(rs: &mut AggRows, part: usize, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let used = (*rs).used[part];
+        let used = rs.used[part];
         if used == 0 {
             return SiftStatus::Ok;
         }
         crate::try_status!(sift_host_buffile_write(
-            (*rs).out[part].file.cast(),
-            (*rs).stage[part],
+            rs.out[part].file.cast(),
+            rs.stage[part],
             used as usize,
             err,
         ));
-        (*rs).used[part] = 0;
+        rs.used[part] = 0;
         SiftStatus::Ok
     }
 }
@@ -159,7 +168,7 @@ unsafe fn row_write(
     part: usize,
     rec: *const u8,
     len: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if (*rs).out[part].file.is_null() {
@@ -182,7 +191,7 @@ unsafe fn row_write(
             (*rs).stage[part] = stg;
         }
         if (*rs).used[part] as u64 + len as u64 > (*rs).stage_bytes as u64 {
-            crate::try_status!(stage_flush(rs, part, err));
+            crate::try_status!(stage_flush(&mut *rs, part, err));
         }
         if len > (*rs).stage_bytes {
             crate::try_status!(sift_host_buffile_write(
@@ -219,9 +228,9 @@ unsafe fn put_row(
         let part = part_of(hash, (*rs).level, (*rs).nparts);
         let rec = &raw mut (*rs).rec;
         (*rec).len = 0;
-        crate::try_status!(put_bytes(rec, &0u32.to_ne_bytes(), err));
-        crate::try_status!(put_bytes(rec, &s.to_ne_bytes(), err));
-        crate::try_status!(put_bytes(rec, &hash.to_ne_bytes(), err));
+        crate::try_status!(put_bytes(rec, &0u32.to_ne_bytes(), &mut *err));
+        crate::try_status!(put_bytes(rec, &s.to_ne_bytes(), &mut *err));
+        crate::try_status!(put_bytes(rec, &hash.to_ne_bytes(), &mut *err));
         let spec = g.spec;
         let nkeys = (*spec).nkeys;
         for i in 0..(*rs).nslots {
@@ -231,7 +240,7 @@ unsafe fn put_row(
                 *argvec.add((i - nkeys) as usize)
             };
             crate::try_status!(if v.is_null() {
-                put_bytes(rec, &0u8.to_ne_bytes(), err)
+                put_bytes(rec, &0u8.to_ne_bytes(), &mut *err)
             } else {
                 put_slot(rec, v.cast(), r, err)
             });
@@ -249,7 +258,7 @@ unsafe fn put_row(
         }
         let len = (*rec).len as u32;
         ptr::copy_nonoverlapping((&raw const len).cast::<u8>(), (*rec).buf, 4);
-        crate::try_status!(row_write(rs, part, (*rec).buf, len, err));
+        crate::try_status!(row_write(rs, part, (*rec).buf, len, &mut *err));
         (*rs).puts += 1;
         (*rs).bytes += len as u64;
         SiftStatus::Ok
@@ -309,7 +318,7 @@ pub unsafe fn sift_rs_group_rows_split(
     hash: *const u64,
     n: u16,
     out_kept: *mut u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
@@ -429,7 +438,7 @@ pub unsafe fn rows_unlock(g: *mut CSiftAggGroup) {
 }
 pub unsafe fn sift_rs_group_rows_spill_if_grown(
     g: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {

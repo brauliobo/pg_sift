@@ -112,10 +112,10 @@ unsafe extern "C" {
 }
 pub unsafe fn sift_r3_opt_register_one_try(
     kind: u32,
-    desc: *const CReloptDesc,
-    err: *mut SiftErrBuf,
+    desc: &CReloptDesc,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let d = unsafe { &*desc };
+    let d = desc;
     unsafe {
         access::sift_cm_register_option(
             d.lockmode == 1,
@@ -143,7 +143,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
     validator_id: c_int,
     v: *const c_char,
     out_err: &mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut e: *const c_char = ptr::null();
     match validator_id {
@@ -292,7 +292,7 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
     desc: *mut c_void,
     name: *const c_char,
     out_status: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = unsafe { &mut *(r.cast::<CSiftColRel>()) };
     let mut a = 0i32;
@@ -362,7 +362,7 @@ pub unsafe fn sift_r3_opt_untransform_try(
     datum: usize,
     out_pairs: &mut *mut CDefPair,
     out_n: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_i1: i64 = 0;
     let mut c_p0 = ptr::null_mut();
@@ -377,7 +377,7 @@ pub unsafe fn sift_r3_opt_rel_stored_relopts_try(
     index: *mut HostRel,
     out_datum: &mut usize,
     out_isnull: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_b0: bool = false;
     let mut c_u0: u64 = 0;
@@ -392,7 +392,7 @@ pub unsafe fn sift_r3_opt_is_build_fresh_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     out_fresh: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if unsafe { access::sift_cm_reindexing(index.cast()) } {
         *out_fresh = false;
@@ -408,13 +408,13 @@ pub unsafe fn sift_r3_opt_is_build_fresh_try(
 pub unsafe fn sift_r3_opt_alias_notice_try(
     old_name: *const c_char,
     new_name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { access::sift_cm_option_notice(new_name as *mut c_void, old_name as *mut c_void, err) }
 }
 pub unsafe fn sift_r3_opt_removed_notice_try(
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let c_new_name: *mut c_void = ptr::null_mut();
     unsafe { access::sift_cm_option_notice(c_new_name, name as *mut c_void, err) }

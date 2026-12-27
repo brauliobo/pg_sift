@@ -333,7 +333,7 @@ pub unsafe extern "C" fn sift_r3_pin_open(
                 return Ok(());
             }
             let mut pins_cx = ptr::null_mut();
-            crate::guard::host_try_uninit(|eb| sift_r3_gb_pin_cache_cx_try(&mut pins_cx, eb))?;
+            crate::guard::call_host(|eb| sift_r3_gb_pin_cache_cx_try(&mut pins_cx, eb))?;
             let key = pin_key_of(rel, store, d);
             let hit = PIN_CACHE.with(|c| c.borrow().lookup(&key));
             sift_r3_gb_stats_pin(hit.is_some());
@@ -385,7 +385,7 @@ pub unsafe fn sift_r3_gbuf_single_row(
         let ncols = rb.ncols.max(0) as usize;
         let (tid, xmin, cmin) = (*rb.tid.add(row), *rb.xmin.add(row), *rb.cmin.add(row));
         let (mut gb_p, mut old_cx) = (ptr::null_mut(), ptr::null_mut());
-        crate::guard::host_try_uninit(|eb| {
+        crate::guard::call_host(|eb| {
             sift_r3_gb_single_row_init_try(
                 rel,
                 e,

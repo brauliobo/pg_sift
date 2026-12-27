@@ -134,11 +134,11 @@ pub(crate) unsafe fn sift_rs_xform_draft_add_folds(
     }
 }
 pub(crate) unsafe fn sift_rs_xform_draft_clone(
-    src: *const CSiftTransformDraft,
+    src: &CSiftTransformDraft,
     dst_out: *mut CSiftTransformDraft,
 ) -> Result<(), SiftError> {
     unsafe {
-        if src.is_null() || dst_out.is_null() {
+        if dst_out.is_null() {
             return Err(invalid_err("null draft_clone arg"));
         }
         let s = *src;

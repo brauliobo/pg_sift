@@ -299,8 +299,8 @@ unsafe fn stream_and_close_pool(
     }
     st
 }
-pub unsafe fn sift_emit_stream_mem_used(st: *const SiftEmitStreamState) -> u64 {
-    unsafe { sift_f2a_mcxt_mem_allocated((*st).mcxt, true) as u64 }
+pub unsafe fn sift_emit_stream_mem_used(st: &SiftEmitStreamState) -> u64 {
+    unsafe { sift_f2a_mcxt_mem_allocated(st.mcxt, true) as u64 }
 }
 fn stream_pool_share_limit(cap: u64, avail: u64) -> u64 {
     let lim_cap = SIFT_MEM_POOL_MAX_INLINE;
@@ -325,7 +325,7 @@ fn stream_share_room(s: &mut SiftEmitStreamState) {
     }
 }
 pub unsafe fn sift_emit_stream_set_budget(
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
     budget: *mut SiftScopePoolBudgetC,
 ) {
     unsafe {
@@ -340,7 +340,7 @@ pub unsafe fn sift_emit_stream_set_budget(
             }
         }
         if !s.opt.is_null() {
-            sift_opt_writers_set_budget(s.opt, budget.cast::<c_void>());
+            sift_opt_writers_set_budget(&mut *s.opt, budget.cast::<c_void>());
         }
     }
 }
@@ -350,14 +350,12 @@ pub fn sift_emit_stream_share_room(s: &mut SiftEmitStreamState, room: u64) {
     stream_share_room(s);
 }
 pub unsafe fn sift_emit_stream_set_peak(
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
     root_cx: *mut HostMemCtx,
     peak_bytes: *mut u64,
 ) {
-    unsafe {
-        (*st).peak_root = root_cx;
-        (*st).peak_bytes = peak_bytes;
-    }
+    st.peak_root = root_cx;
+    st.peak_bytes = peak_bytes;
 }
 pub unsafe fn sift_emit_stream_opt(st: *mut SiftEmitStreamState) -> *mut SiftOptWritersC {
     if st.is_null() {

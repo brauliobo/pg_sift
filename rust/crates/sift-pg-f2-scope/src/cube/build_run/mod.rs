@@ -145,7 +145,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
 ) -> SiftStatus {
     unsafe {
         let (v, sp) = {
-            let v = bld_view(b);
+            let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             (v, sp)
         };
@@ -232,7 +232,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
             ));
             *v.em_ptr = em;
             if !sp.em_dropped.is_null() {
-                sift_em_share(em, sp.em_dropped, sp.em_hll);
+                sift_em_share(&mut *em, sp.em_dropped, sp.em_hll);
             }
             if sp.key_shard_n > 1 {
                 sift_em_set_shard(em, sp.key_shard_id, sp.key_shard_n);
@@ -248,7 +248,7 @@ pub unsafe fn sift_rs_f2a_scope_build_em_live(b: *const crate::cube::abi::RustSc
         return false;
     }
     unsafe {
-        let v = bld_view(b.cast_mut());
+        let v = bld_view(&mut *b.cast_mut());
         sift_em_live(*v.em_ptr)
     }
 }
@@ -257,7 +257,7 @@ pub unsafe fn sift_rs_f2a_sbld_run_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let v = bld_view(b);
+        let v = bld_view(&mut *b);
         let old = sift_f2a_mcxt_switch(v.acc_cx);
         let st = sift_f2a_bld_run_init_pg(b, err);
         if st.is_ok() {
@@ -317,7 +317,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_new(
 ) -> SiftStatus {
     unsafe {
         let (v, sp) = {
-            let v = bld_view(b.cast_mut());
+            let v = bld_view(&mut *b.cast_mut());
             let sp = bld_spec(&v);
             (v, sp)
         };
@@ -364,7 +364,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
 ) -> SiftStatus {
     unsafe {
         let (v, sp) = {
-            let v = bld_view(b);
+            let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             (v, sp)
         };
@@ -392,7 +392,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_ring_depth(
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
     nkeys: u32,
     ring: u32,
 ) -> u32 {
@@ -451,7 +451,7 @@ pub unsafe fn sift_rs_f2a_scope_build_reports_granule(
     gidx: u32,
 ) -> bool {
     let sp = unsafe {
-        let v = bld_view(b.cast_mut());
+        let v = bld_view(&mut *b.cast_mut());
         bld_spec(&v)
     };
     sp.key_shard_n <= 1 || (gidx % sp.key_shard_n) == sp.key_shard_id
@@ -462,11 +462,11 @@ pub unsafe fn sift_rs_f2a_sbld_cut_if_full(
 ) -> SiftStatus {
     unsafe {
         let (v, sp) = {
-            let v = bld_view(b);
+            let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             (v, sp)
         };
-        if *v.nactive == 0 || !sift_rs_f2a_sbld_runs_allowed(b) {
+        if *v.nactive == 0 || !sift_rs_f2a_sbld_runs_allowed(&*b) {
             return SiftStatus::Ok;
         }
         let need = {
@@ -489,7 +489,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_if_full(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: *const crate::cube::abi::RustScopeBuild) -> bool {
+pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: &crate::cube::abi::RustScopeBuild) -> bool {
     unsafe { sift_f2a_temp_file_limit() != 0 }
 }
 /* ---- Key record serialization & folding ---- */

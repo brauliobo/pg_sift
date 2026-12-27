@@ -32,7 +32,7 @@ unsafe fn read_run_granule(
     r: &mut F2Run,
     cx: *mut HostMemCtx,
     g: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let old = mcxt_switch(cx);
@@ -72,7 +72,7 @@ unsafe fn run_next_granule(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) 
                 (*s).leaves.as_ptr(),
                 (*s).nleaves,
                 ptr::addr_of_mut!((*r).cur),
-                err,
+                &mut *err,
             );
             mcxt_switch(old);
             (*r).live = !err_failed(err) && (*r).cur.n > 0;
@@ -91,14 +91,14 @@ unsafe fn run_next_granule(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) 
                 (*s).skips.granules += 1;
                 continue;
             }
-            (*r).live = read_run_granule(&mut *(s), &mut *(r), (*r).cx, g, err);
+            (*r).live = read_run_granule(&mut *(s), &mut *(r), (*r).cx, g, &mut *err);
             return (*r).live;
         }
         (*r).live = false;
         false
     }
 }
-pub(super) unsafe fn run_close(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) {
+pub(super) unsafe fn run_close(s: *mut CF2Src, r: *mut F2Run, err: &mut SiftErrBuf) {
     unsafe {
         if !(*r).part.is_null() {
             let _ = sift_r3_rs_f2agg_part_close((*r).part.cast(), err);
@@ -135,7 +135,7 @@ unsafe fn run_open(
     r: *mut F2Run,
     owner: *mut HostMemCtx,
     gran_cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let old = mcxt_switch(owner);
@@ -191,7 +191,7 @@ unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                     e,
                     ptr::addr_of!((*s).win).cast(),
                     &mut meets_t,
-                    err,
+                    &mut *err,
                 );
                 return_on_error!(err, false);
             }
@@ -216,8 +216,13 @@ unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
             (*s).heap =
                 host_alloc_in((*s).part_cx, cap * size_of::<c_int>(), 4, false).cast::<c_int>();
             let mut px = ptr::null();
-            let _ =
-                sift_r3_rs_f2agg_pending((*s).c.cast(), (*e).part_id, (*tv).pd_head, &mut px, err);
+            let _ = sift_r3_rs_f2agg_pending(
+                (*s).c.cast(),
+                (*e).part_id,
+                (*tv).pd_head,
+                &mut px,
+                &mut *err,
+            );
             if err_failed(err) {
                 mcxt_switch(old);
                 return false;
@@ -239,7 +244,7 @@ unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                     dj,
                     ptr::addr_of!((*s).win).cast(),
                     &mut pm,
-                    err,
+                    &mut *err,
                 );
                 if err_failed(err) {
                     mcxt_switch(old);
@@ -262,11 +267,11 @@ unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                 for i in 0..((*s).nruns as usize) {
                     let rcx = sift_f2agg_mcxt_create((*s).part_cx, c"sift f2 run".as_ptr(), err);
                     return_on_error!(err, false);
-                    run_open(s, (*s).runs.add(i), (*s).part_cx, rcx, err);
+                    run_open(s, (*s).runs.add(i), (*s).part_cx, rcx, &mut *err);
                     return_on_error!(err, false);
                     if !run_next_granule(s, (*s).runs.add(i), err) {
                         return_on_error!(err, false);
-                        run_close(s, (*s).runs.add(i), err);
+                        run_close(s, (*s).runs.add(i), &mut *err);
                     }
                 }
             }
@@ -318,7 +323,7 @@ pub(super) unsafe fn fill_rows(
                         (*s).batch_cx,
                         &mut d,
                         &mut ok,
-                        err,
+                        &mut *err,
                     );
                     return_on_error!(err);
                     let idx = (k0 as usize) + j;
@@ -455,7 +460,7 @@ pub(super) unsafe fn batch_finish(
             0,
             out.cast(),
             (*s).mask.as_mut_ptr().cast(),
-            err,
+            &mut *err,
         ) as usize as u16;
         return_on_error!(err, false);
         if left > 0 && (*s).batch_vet {
@@ -466,7 +471,7 @@ pub(super) unsafe fn batch_finish(
                 (*s).batch_why,
                 (*s).mask.as_mut_ptr(),
                 &mut left,
-                err,
+                &mut *err,
             );
             return_on_error!(err, false);
         }
@@ -535,7 +540,7 @@ unsafe fn slice_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
                 let _ = sift_host_pg_mcxt_reset((*s).gran_cx, err);
                 let _ = sift_host_pg_mcxt_reset((*s).run_cx, err);
                 return_on_error!(err, 0);
-                run_open(s, r, (*s).run_cx, (*s).gran_cx, err);
+                run_open(s, r, (*s).run_cx, (*s).gran_cx, &mut *err);
                 return_on_error!(err, 0);
                 let _ = run_next_granule(s, r, err);
                 return_on_error!(err, 0);
@@ -543,7 +548,7 @@ unsafe fn slice_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
             if !(*r).live || (*r).pos >= (*r).cur.n {
                 if !(*r).live || !run_next_granule(s, r, err) {
                     return_on_error!(err, 0);
-                    run_close(s, r, err);
+                    run_close(s, r, &mut *err);
                     (*s).cur_run += 1;
                 }
                 continue;
@@ -567,18 +572,23 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
             let mut unit = 0u32;
             let pref = morsel_next_impl(ptr::addr_of_mut!((*s).par_cur), (*s).par, &mut unit);
             if pref.is_null() {
-                run_close(s, r, err);
+                run_close(s, r, &mut *err);
                 return false;
             }
             let pr = &*pref;
             let e = par_part_entry(pr);
             if !(*s).par_have_px || (*s).par_px_part != pr.part_id {
-                run_close(s, r, err);
+                run_close(s, r, &mut *err);
                 let _ = sift_host_pg_mcxt_reset((*s).part_cx, err);
                 let old = mcxt_switch((*s).part_cx);
                 let mut px = ptr::null();
-                let _ =
-                    sift_r3_rs_f2agg_pending((*s).c.cast(), pr.part_id, pr.pd_head, &mut px, err);
+                let _ = sift_r3_rs_f2agg_pending(
+                    (*s).c.cast(),
+                    pr.part_id,
+                    pr.pd_head,
+                    &mut px,
+                    &mut *err,
+                );
                 mcxt_switch(old);
                 return_on_error!(err, false);
                 (*s).par_px = px;
@@ -586,7 +596,7 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                 (*s).par_have_px = true;
             }
             if (pr.hdr.flags & SIFT_PAR_PART_L0_SLAB) != 0 {
-                run_close(s, r, err);
+                run_close(s, r, &mut *err);
                 let _ = sift_host_pg_mcxt_reset((*s).gran_cx, err);
                 let old = mcxt_switch((*s).gran_cx);
                 (*s).par_e = e;
@@ -599,7 +609,7 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                     (*s).leaves.as_ptr(),
                     (*s).nleaves,
                     ptr::addr_of_mut!((*r).cur),
-                    err,
+                    &mut *err,
                 );
                 mcxt_switch(old);
                 return_on_error!(err, false);
@@ -614,7 +624,7 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                 || (*s).par_d.part_gen != pr.desc.part_gen
                 || (*s).par_e.part_id != pr.part_id
             {
-                run_close(s, r, err);
+                run_close(s, r, &mut *err);
                 let _ = sift_host_pg_mcxt_reset((*s).run_cx, err);
                 (*s).par_e = e;
                 (*s).par_d = *(&raw const pr.desc).cast();
@@ -643,7 +653,7 @@ unsafe fn par_next_granule(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
                 continue;
             }
             let _ = sift_host_pg_mcxt_reset((*s).gran_cx, err);
-            if !read_run_granule(&mut *(s), &mut *(r), (*s).gran_cx, g, err) {
+            if !read_run_granule(&mut *(s), &mut *(r), (*s).gran_cx, g, &mut *err) {
                 return false;
             }
             (*r).pos = 0;
@@ -675,7 +685,7 @@ fn cmp_runs(s: &CF2Src, a: c_int, b: c_int) -> bool {
         c < 0 || (c == 0 && a < b)
     }
 }
-unsafe fn run_live_row(s: *mut CF2Src, r: *mut F2Run, err: *mut SiftErrBuf) -> bool {
+unsafe fn run_live_row(s: *mut CF2Src, r: *mut F2Run, err: &mut SiftErrBuf) -> bool {
     unsafe {
         loop {
             while (*r).live && (*r).pos < (*r).cur.n {
@@ -721,13 +731,13 @@ unsafe fn merge_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
         if !(*s).heap_ready {
             (*s).nheap = 0;
             for i in 0..((*s).nruns as usize) {
-                if run_live_row(s, (*s).runs.add(i), err) {
+                if run_live_row(s, (*s).runs.add(i), &mut *err) {
                     let nh = (*s).nheap as usize;
                     *(*s).heap.add(nh) = i as c_int;
                     (*s).nheap += 1;
                 } else {
                     return_on_error!(err, 0);
-                    run_close(s, (*s).runs.add(i), err);
+                    run_close(s, (*s).runs.add(i), &mut *err);
                 }
             }
             let nh = (*s).nheap as usize;
@@ -748,9 +758,9 @@ unsafe fn merge_next(s: *mut CF2Src, err: *mut SiftErrBuf) -> c_int {
             let nu = n as usize;
             (*s).live_mask[nu >> 6] |= 1u64 << (nu & 63);
             n += 1;
-            if !run_live_row(s, best, err) {
+            if !run_live_row(s, best, &mut *err) {
                 return_on_error!(err, 0);
-                run_close(s, best, err);
+                run_close(s, best, &mut *err);
                 (*s).nheap -= 1;
                 *(*s).heap = *(*s).heap.add((*s).nheap as usize);
             }

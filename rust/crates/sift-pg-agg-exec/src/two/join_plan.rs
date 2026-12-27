@@ -32,6 +32,8 @@ use core::ptr;
 use sift_abi::{
     PgBitmapset, PgCustomScanState, PgExecutorState, PgExplainState, SiftErrBuf, SiftStatus,
 };
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn two_fold_pair(
     st_ptr: *mut PgCustomScanState,
@@ -74,7 +76,7 @@ pub unsafe fn two_fold_unmatched(
     st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
     hash: *mut CTwoHash,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
     let arm0 = list_nth_ptr(st.arms, 0);
@@ -115,9 +117,11 @@ pub unsafe fn two_fold_hashed(
         };
         for i in 0..narms {
             let arm = list_nth_ptr(st.arms, i);
-            while let Some(cell) = unsafe { pg_exec_proc_node(arm, eb) }? {
+            while let Some(cell) = unsafe { pg_exec_proc_node(arm, &mut *eb) }? {
                 unsafe {
-                    super::abi::check(super::hash_spill::sift_rs_two_hash_put_cell(hash, cell, eb))
+                    super::abi::check(super::hash_spill::sift_rs_two_hash_put_cell(
+                        hash, cell, &mut *eb,
+                    ))
                 }?;
             }
         }
@@ -142,7 +146,7 @@ pub unsafe fn two_fold_hashed(
     }
     for i in 0..narms {
         let arm = list_nth_ptr(st.arms, i);
-        while let Some(cell) = unsafe { pg_exec_proc_node(arm, eb) }? {
+        while let Some(cell) = unsafe { pg_exec_proc_node(arm, &mut *eb) }? {
             unsafe {
                 pg_hash_probe_each(hash, cell, eb, |sp| {
                     two_fold_pair(st_ptr, fold, cell, sp, eb)
@@ -151,7 +155,7 @@ pub unsafe fn two_fold_hashed(
         }
     }
     if unsafe { sift_two_hash_left(hash) } {
-        unsafe { two_fold_unmatched(st_ptr, fold, hash, eb) }?;
+        unsafe { two_fold_unmatched(st_ptr, fold, hash, &mut *eb) }?;
     }
     Ok(())
 }
@@ -159,7 +163,7 @@ unsafe fn store_dim(
     st: &CTwoStateTail,
     d: c_int,
     sp: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         super::ops_exec::store_dimension(
@@ -177,7 +181,7 @@ unsafe fn probe_dims(
     hashes: &[*mut CTwoHash],
     cell: *mut c_void,
     d: c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
     if d == st.ndims {
@@ -226,7 +230,7 @@ unsafe fn probe_dims(
 pub unsafe fn two_fold_arms(
     st_ptr: *mut PgCustomScanState,
     fold: *mut TwoFold,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -438,7 +442,7 @@ pub unsafe fn two_explain_arms(
     es: *mut PgExplainState,
     text_fmt: bool,
     verbose: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -615,7 +619,7 @@ unsafe extern "C" fn arms_compat_cb(arg: *mut c_void, rep: c_int, arm: c_int) ->
     }
 }
 pub unsafe fn two_partition_cohorts_inner(
-    order: *const c_int,
+    order: &[c_int],
     nord: c_int,
     narms: c_int,
     eligible: *const PgBitmapset,
@@ -630,7 +634,7 @@ pub unsafe fn two_partition_cohorts_inner(
 ) -> Result<c_int, SiftStatus> {
     unsafe {
         let mut elig = vec![false; narms.max(1) as usize];
-        for &a in sift_pg_base::guard::opt_slice(order, nord.max(0) as usize) {
+        for &a in order {
             if !pg_bms_is_member(a, eligible) {
                 continue;
             }
@@ -651,12 +655,12 @@ pub unsafe fn two_partition_cohorts_inner(
             order,
             nord,
             narms,
-            elig.as_ptr(),
+            opt_slice(elig.as_ptr(), narms.max(0) as usize),
             has_pair,
             pair_a0,
             pair_a1,
-            cohort_of,
-            cohort_sz,
+            opt_slice_mut(cohort_of, narms.max(0) as usize),
+            opt_slice_mut(cohort_sz, narms.max(0) as usize),
             (&raw mut ctx).cast(),
             arms_compat_cb,
         ))
@@ -680,8 +684,18 @@ pub unsafe fn sift_two_partition_cohorts(
     unsafe {
         pg_global::call(|eb| {
             match two_partition_cohorts_inner(
-                order, nord, narms, eligible, csss, ists, has_pair, pair_a0, pair_a1, cohort_of,
-                cohort_sz, eb,
+                opt_slice(order, nord.max(0) as usize),
+                nord,
+                narms,
+                eligible,
+                csss,
+                ists,
+                has_pair,
+                pair_a0,
+                pair_a1,
+                cohort_of,
+                cohort_sz,
+                eb,
             ) {
                 Ok(n) => {
                     out = n;
@@ -700,7 +714,7 @@ pub unsafe fn two_pair_rollup_ok(
     p0: *const c_void,
     p1: *const c_void,
     sub_ecol: c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if sub_ecol < 0 || !arms_scan_compatible(ist0, ist1, eb) {
@@ -731,14 +745,14 @@ pub unsafe fn two_pair_rollup_ok(
         let mut map = [0; SIFT_AGG_XELEM_COLS];
         let mut identity = true;
         if !sift_rs_two_pair_elem_check(
-            leaves0,
+            opt_slice(leaves0, n0.max(0) as usize),
             n0,
-            leaves1,
+            opt_slice(leaves1, n1.max(0) as usize),
             n1,
-            map.as_mut_ptr(),
+            opt_slice_mut(map.as_mut_ptr(), n0.max(0) as usize),
             &mut identity,
-            m0.as_ptr(),
-            m1.as_ptr(),
+            opt_slice(m0.as_ptr(), 5.max(0) as usize),
+            opt_slice(m1.as_ptr(), 5.max(0) as usize),
             5,
         ) {
             return Ok(false);

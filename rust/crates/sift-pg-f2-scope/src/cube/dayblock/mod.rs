@@ -269,7 +269,7 @@ unsafe fn sday_add_leaf_row(
 pub unsafe fn sift_rs_f2a_sday_add_rows(
     t: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
-    r: *const SiftScopeRowsC,
+    r: &SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
     _map: *const SiftScopeDictMapC,
@@ -277,8 +277,8 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let rr = &*r;
-        crate::f2::cube::for_each_timed_row(&*r, sel, nsel, |row, ts| {
+        let rr = r;
+        crate::f2::cube::for_each_timed_row(r, sel, nsel, |row, ts| {
             if !day_time_in_range(ts) {
                 return SiftStatus::Ok;
             }

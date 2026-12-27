@@ -160,7 +160,7 @@ pub unsafe fn sift_rs_vm_fractions(
     }
 }
 pub unsafe fn sift_tbl_vm_active(rel: *mut sift_abi::HostRel) -> bool {
-    unsafe { sift_pg_vml_is_active(rel) }
+    sift_pg_vml_is_active(rel)
 }
 pub fn sift_tbl_vm_lease_exit_cb() {
     for l in &drain_lease_queue(false) {
@@ -241,7 +241,7 @@ pub unsafe fn sift_tbl_vm_lease_wake(
         let (mut relid, mut relhash) = (0u32, 0u32);
         let next_vblock = {
             sift_pg_vml_rel_info(rel, &mut loc, &mut relid, &mut relhash);
-            sift_pg_vml_store_next_vblock(store)
+            sift_pg_vml_store_next_vblock(&*store)
         };
         let k = LeaseLocKey::from(loc);
         let wake_info = VM_LEASES.with(|cell| {
@@ -275,7 +275,7 @@ pub unsafe fn sift_tbl_vm_lease_wake(
                 if let Some(l) = VM_LEASES.with(|c| c.borrow_mut().drop_entry(k)) {
                     release_shm(&l);
                 }
-                sift_pg_vml_store_clear_pool(store);
+                sift_pg_vml_store_clear_pool(&*store);
             }
         }
         sync_idle();

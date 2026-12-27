@@ -472,7 +472,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
         let (mut has_mask, mut mask_all_lo, mut mask_all_hi) = (false, 0u32, 0u32);
         let (mut mask_off, mut mask_gidx) = (ptr::null(), ptr::null());
         sift_f2a_sbld_preagg_mask_info(
-            b,
+            &*b,
             &mut has_mask,
             &mut mask_all_lo,
             &mut mask_all_hi,
@@ -499,7 +499,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             return st;
         }
         sift_f2a_mcxt_reset(gran_cx);
-        sift_f2a_sbld_preagg_prepare_part(b, caller_cx, base_gidx);
+        sift_f2a_sbld_preagg_prepare_part(&mut *b, caller_cx, base_gidx);
         let mut heads = [SiftScopeGranHeadC::default(); SIFT_SCOPE_L1_CAP];
         for (g, head) in heads.iter_mut().take(ngranules as usize).enumerate() {
             let st = sift_f2a_sbld_preagg_head(b, src, base_gidx + (g as u32), head, err);
@@ -597,7 +597,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             return SiftStatus::Ok;
         }
         for (g, head) in heads.iter().take(ngranules as usize).enumerate() {
-            let st = sift_f2a_sbld_preagg_mpost_note(b, base_gidx + (g as u32), head, err);
+            let st = sift_f2a_sbld_preagg_mpost_note(&mut *b, base_gidx + (g as u32), head, err);
             if !st.is_ok() {
                 sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
                 sift_f2a_mcxt_switch(caller_cx);
@@ -662,7 +662,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
                 } else {
                     SIFT_SCOPE_INLINE_SCAN
                 };
-                sift_f2a_sbld_preagg_ref_append(k, base_gidx + (g as u32), slice);
+                sift_f2a_sbld_preagg_ref_append(&mut *k, base_gidx + (g as u32), slice);
             }
             if kr.nrefs > 0 {
                 let st = sift_rs_f2a_sbld_flush_l1(b, k, false, err);
@@ -672,7 +672,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
                     return st;
                 }
             }
-            let st = crate::f2::cube::abi::sift_f2a_sbld_preagg_account(b, k, err);
+            let st = crate::f2::cube::abi::sift_f2a_sbld_preagg_account(&mut *b, k, err);
             if !st.is_ok() {
                 sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
                 sift_f2a_mcxt_switch(caller_cx);

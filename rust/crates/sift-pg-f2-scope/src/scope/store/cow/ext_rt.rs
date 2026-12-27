@@ -40,11 +40,12 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 /* ---- Direct Rust implementations of cow_root_ffi hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_cow_obj_init(
     obj: *mut CScopeObjectOutput,
     limit: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let o = &mut *obj;
@@ -62,7 +63,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_obj_init(
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_obj_close(
     obj: *mut CScopeObjectOutput,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let o = &mut *obj;
@@ -74,7 +75,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_obj_append(
     arg: *mut CScopeObjectOutput,
     bytes: *const c_void,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let o = &mut *arg;
@@ -86,7 +87,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_obj_read(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let o = &mut *arg;
@@ -100,7 +101,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reserve_pub(
     st_ptr: *const CScopeStorageFull,
     started: u64,
     ok: &mut bool,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = &*st_ptr;
@@ -126,8 +127,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_publish_borrowed_run(
     sref: *mut CSiftManifestScopeRef,
     sm: *mut c_void,
     started: u64,
-    wr: *mut bool,
-    err: *mut SiftErrBuf,
+    wr: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let old = &*old_ptr;
@@ -171,8 +172,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_read_run(
     sec: *const c_void,
     out: *mut *mut CScopeChunkExtent,
     cnt: *mut u32,
-    bo: *mut u32,
-    err: *mut SiftErrBuf,
+    bo: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match read_root_hdr(rel, pt, sec.cast(), out, err) {
@@ -190,7 +191,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_open_run(
     rel: *mut HostRel,
     ex_ptr: *const CScopeChunkExtent,
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (ex, mut p_ptr) = (&*ex_ptr, ptr::null_mut());
@@ -221,7 +222,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let r = &mut *r_ptr;
@@ -284,7 +285,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_root_hdr_run(
     gen_id: u64,
     nk: u32,
     out: *mut CSiftManifestScopeRef,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (old, tr_r) = (&*old_ptr, &*tr);
@@ -385,8 +386,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
     nto: i32,
     rto: *const CSiftExtent,
     nrto: i32,
-    app_out: *mut bool,
-    err: *mut SiftErrBuf,
+    app_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (cx, old) = match crate::scope::store::types::enter_temp_mcxt_vac(
@@ -411,7 +412,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 &[]
             };
             let rv: u64 = rto_sl.iter().map(|e| u64::from(e.nblocks)).sum();
-            for &cur in sift_pg_base::guard::opt_slice(refs, nrefs.max(0) as usize) {
+            for &cur in opt_slice(refs, nrefs.max(0) as usize) {
                 if i32::from(cur.scope_ord) != ord || (cur.flags & SIFT_SCOPEREF_ACTIVE) == 0 {
                     continue;
                 }
@@ -569,8 +570,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     keep: *const sift_pg_col::host::types::CSiftPart,
     oo: bool,
     n_out: *mut i32,
-    ext_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    ext_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !oo {
@@ -620,10 +621,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
         let (mut drop_idx, mut ndrop) = (ptr::null_mut(), 0u32);
         let st = crate::guard::run_ffi(err, || {
             sift_rs_f2b_cow_unretained_extents(
-                ex,
-                h.nextents,
-                kp,
-                nk,
+                opt_slice(ex, h.nextents as usize),
+                opt_slice(kp, nk as usize),
                 oo,
                 h.owner_gen,
                 part_gen,

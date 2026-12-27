@@ -12,8 +12,8 @@ pub unsafe fn gspill_iter_begin_inner(
     sp: *mut c_void,
     budget: u64,
     consume: bool,
-    it_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    it_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &mut *sp.cast::<RsGroupSpill>();
@@ -62,8 +62,8 @@ pub unsafe fn gspill_iter_drop_mem_inner(p: *mut c_void) {
 }
 pub unsafe fn gspill_iter_next_inner(
     it: *mut c_void,
-    ht_out: *mut *const CSiftSaltedHT,
-    err: *mut SiftErrBuf,
+    ht_out: &mut *const CSiftSaltedHT,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let iter = &mut *it.cast::<RsGroupSpillIter>();

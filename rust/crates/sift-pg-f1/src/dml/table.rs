@@ -1,6 +1,4 @@
 #[cfg(feature = "host-pg")]
-use crate::guard::{opt_slice, opt_slice_mut};
-#[cfg(feature = "host-pg")]
 use core::cell::RefCell;
 #[cfg(feature = "host-pg")]
 use core::ffi::c_void;
@@ -41,31 +39,26 @@ thread_local! {
     static F1_REL_CACHE: RefCell<F1HostRelCache> = RefCell::new(F1HostRelCache::default());
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_f1_relcache_lookup(
+pub(crate) fn sift_rs_f1_relcache_lookup(
     relid: u32,
     relnumber: u32,
     has_amcache: bool,
     tick: u64,
-    st_out: *mut *mut c_void,
+    st_out: &mut *mut c_void,
 ) -> bool {
-    unsafe {
-        if st_out.is_null() {
-            return false;
+    let found = F1_REL_CACHE.with(|c| {
+        c.borrow_mut()
+            .cache
+            .lookup_or_retire(relid, relnumber, has_amcache, tick)
+    });
+    match found {
+        Some(addr) => {
+            *st_out = addr as *mut c_void;
+            true
         }
-        let found = F1_REL_CACHE.with(|c| {
-            c.borrow_mut()
-                .cache
-                .lookup_or_retire(relid, relnumber, has_amcache, tick)
-        });
-        match found {
-            Some(addr) => {
-                *st_out = addr as *mut c_void;
-                true
-            }
-            None => {
-                *st_out = ptr::null_mut();
-                false
-            }
+        None => {
+            *st_out = ptr::null_mut();
+            false
         }
     }
 }
@@ -109,27 +102,24 @@ pub(crate) fn sift_rs_f1_relcache_exit_begin() {
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-unsafe fn write_opt_ptr(next: Option<usize>, out: *mut *mut c_void) -> bool {
-    if out.is_null() {
-        return false;
-    }
+fn write_opt_ptr(next: Option<usize>, out: &mut *mut c_void) -> bool {
     match next {
         Some(addr) => {
-            unsafe { *out = addr as *mut c_void };
+            *out = addr as *mut c_void;
             true
         }
         None => false,
     }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_f1_relcache_pop_delete(cxt_out: &mut *mut c_void) -> bool {
+pub(crate) fn sift_rs_f1_relcache_pop_delete(cxt_out: &mut *mut c_void) -> bool {
     let next = F1_REL_CACHE.with(|c| c.borrow_mut().drain.delete_cxts.pop());
-    unsafe { write_opt_ptr(next, cxt_out) }
+    write_opt_ptr(next, cxt_out)
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_f1_relcache_pop_keep(st_out: &mut *mut c_void) -> bool {
+pub(crate) fn sift_rs_f1_relcache_pop_keep(st_out: &mut *mut c_void) -> bool {
     let next = F1_REL_CACHE.with(|c| c.borrow_mut().drain.keep_states.pop());
-    unsafe { write_opt_ptr(next, st_out) }
+    write_opt_ptr(next, st_out)
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_relcache_oldest(
@@ -147,12 +137,9 @@ pub(crate) fn sift_rs_f1_relcache_oldest(
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_rs_f1_relcache_evict(
     used_in_xact: Option<unsafe extern "C" fn(u64) -> bool>,
-    cxt_out: *mut *mut sift_abi::HostMemCtx,
+    cxt_out: &mut *mut sift_abi::HostMemCtx,
 ) -> bool {
     unsafe {
-        if cxt_out.is_null() {
-            return false;
-        }
         let Some(pred) = used_in_xact else {
             return false;
         };
@@ -171,7 +158,7 @@ pub unsafe fn sift_rs_f1_tbl_page_rec(
     generation: u64,
     off: u32,
     rec_out: *mut *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -196,13 +183,10 @@ pub unsafe fn sift_rs_f1_tbl_page_rec(
 pub unsafe fn sift_rs_f1_vers_rowver(
     vp: *const CSiftTblVerPage,
     off: u32,
-    xmin_out: *mut u32,
-    cmin_out: *mut u32,
+    xmin_out: &mut u32,
+    cmin_out: &mut u32,
 ) {
     unsafe {
-        if xmin_out.is_null() || cmin_out.is_null() {
-            return;
-        }
         *xmin_out = 0;
         *cmin_out = 0;
         if vp.is_null() {
@@ -219,20 +203,14 @@ pub unsafe fn sift_rs_f1_vers_rowver(
     }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_f1_match_wbuf_gens(
-    old_gens: *const u64,
-    nold: usize,
-    new_gens: *const u64,
-    nnew: usize,
-    match_out: *mut i32,
+pub(crate) fn sift_rs_f1_match_wbuf_gens(
+    old_gens: &[u64],
+
+    new_gens: &[u64],
+
+    match_out: &mut [i32],
 ) {
-    let (old_s, new_s, out_s) = unsafe {
-        (
-            opt_slice(old_gens, nold),
-            opt_slice(new_gens, nnew),
-            opt_slice_mut(match_out, nnew),
-        )
-    };
+    let (old_s, new_s, out_s) = (old_gens, new_gens, match_out);
     if out_s.len() < new_s.len() {
         return;
     }

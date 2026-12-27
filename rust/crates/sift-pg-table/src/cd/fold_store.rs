@@ -9,7 +9,7 @@ use sift_pg_base::c::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
     sift_host_buffile_seek, sift_host_buffile_write, sift_host_mem_budget_bytes,
 };
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_table_f2::col_delta::chain::PlacedRow;
 use sift_table_f2::col_delta::fold_btree::{FOLD_PAGE_WIRE_BYTES, FoldBTree, FoldSpillBackend};
 struct PgFoldSpill {
@@ -158,16 +158,11 @@ fn placed_row(p: &CPlaced) -> PlacedRow {
 pub unsafe fn sift_rs_fold_store_leaf_apply(
     ptr: *mut c_void,
     leaf_id: u32,
-    placed: *const CPlaced,
-    nplaced: c_int,
+    placed: &[CPlaced],
+
     twice_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let (Some(store), raw) = (unsafe {
-        (
-            ptr.cast::<PgFoldStore>().as_mut(),
-            opt_slice(placed, nplaced.max(0) as usize),
-        )
-    }) else {
+    let (Some(store), raw) = (unsafe { (ptr.cast::<PgFoldStore>().as_mut(), placed) }) else {
         return Ok(());
     };
     let mut rows: Vec<PlacedRow> = raw.iter().map(placed_row).collect();

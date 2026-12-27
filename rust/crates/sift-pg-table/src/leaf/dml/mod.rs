@@ -1,5 +1,7 @@
 use crate::common::CSiftTblF2Bulk;
 use crate::host::{sift_f2_gbuf_unhold, sift_shm_register_before_exit};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
 mod ops;
 use crate::am::vm_clear_orphan::{
@@ -122,7 +124,7 @@ pub unsafe fn dml_register_tid_cbs() {
     }
 }
 pub unsafe fn sift_tbl_f2_tid_reset(s: *mut c_void) {
-    unsafe { (*tbl_extra(s.cast())).pool = zeroed() };
+    unsafe { (*tbl_extra(&*s.cast::<CSiftF2Store>())).pool = zeroed() };
 }
 fn bi_rbytes(s: &CSiftF2Store) -> u64 {
     let mut ns = 0i32;
@@ -190,7 +192,7 @@ pub unsafe fn bi_bulk_insert_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &mut *store_p;
-        let x = &mut *tbl_extra(store_p);
+        let x = &mut *tbl_extra(&*store_p);
         if x.bulk.is_null() {
             let cx = s.cx;
             let ncols = s.ncols.max(1) as usize;
@@ -356,7 +358,7 @@ pub unsafe fn dml_tid_next_try(
     exh: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = &mut (*tbl_extra(store)).pool;
+        let p = &mut (*tbl_extra(&*store)).pool;
         *exh = false;
         if SIFT_TBL_VM_IDLE_LEASES.load(Ordering::Relaxed) > 0 {
             sift_tbl_vm_lease_wake(rel, store);
@@ -403,7 +405,7 @@ pub unsafe fn dml_tid_ensure_try(
     exh: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = &mut (*tbl_extra(store)).pool;
+        let p = &mut (*tbl_extra(&*store)).pool;
         *exh = false;
         if SIFT_TBL_VM_IDLE_LEASES.load(Ordering::Relaxed) > 0 {
             sift_tbl_vm_lease_wake(rel, store);
@@ -429,7 +431,7 @@ pub unsafe fn dml_tid_ensure_try(
 }
 pub unsafe fn dml_publish_staged_try(
     rel: *mut HostRel,
-    store: *mut crate::types::CSiftF2Store,
+    store: &crate::types::CSiftF2Store,
     tid: u64,
     by_p: *const c_void,
     tok: u32,
@@ -454,7 +456,7 @@ pub unsafe fn dml_finish_bulk_try(rel: *mut HostRel) -> Result<(), sift_host::Si
         sift_r3_stage_flush_with_deletes(rel)?;
         sift_r3_stage_discard(rel)?;
         let s = store_open_impl(rel)?;
-        if (*tbl_extra(s)).has_unique {
+        if (*tbl_extra(&*s)).has_unique {
             sift_tbl_rowlock_staged_written(rel);
         }
         Ok(())
@@ -651,7 +653,7 @@ pub unsafe fn dml_tuple_insert_try(
         &mut k,
     )?;
     let by = stage_by(cur_x, 0)?;
-    unsafe { crate::leaf::dml::dml_publish_staged_try(rel, s, t, ptr::from_ref(&by).cast(), 0) }?;
+    unsafe { crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, ptr::from_ref(&by).cast(), 0) }?;
     if unsafe { sift_tbl_check_publication(rel) } {
         d_op(
             6,
@@ -688,7 +690,7 @@ pub unsafe fn dml_multi_insert_try(
     crate::leaf::ser_insert_check(rel)?;
     if sift_batch_route(n, pub_on, has_tr) == SIFT_BATCH_DIRECT {
         unsafe { crate::leaf::dml::bi_bulk_insert_try(rel, s, sl.cast(), n, cid, fr) }?;
-        let x = unsafe { &*tbl_extra(s) };
+        let x = unsafe { &*tbl_extra(&*s) };
         if x.has_exclusion {
             unsafe { sift_r3_stage_flush(rel) }?;
         }
@@ -704,7 +706,12 @@ pub unsafe fn dml_multi_insert_try(
                 let mut lo = vec![0u64; nu];
                 let mut hi = vec![0u64; nu];
                 let nr = unsafe {
-                    sift_rs_f2_dml_coalesce_tids(ts.as_ptr(), n, lo.as_mut_ptr(), hi.as_mut_ptr())
+                    sift_rs_f2_dml_coalesce_tids(
+                        opt_slice(ts.as_ptr(), n.max(0) as usize),
+                        n,
+                        opt_slice_mut(lo.as_mut_ptr(), n.max(0) as usize),
+                        opt_slice_mut(hi.as_mut_ptr(), n.max(0) as usize),
+                    )
                 };
                 for i in 0..nr.max(0) as usize {
                     if !unsafe {
@@ -731,7 +738,7 @@ pub unsafe fn dml_multi_insert_try(
                 &mut k,
             )?;
             unsafe {
-                crate::leaf::dml::dml_publish_staged_try(rel, s, t, ptr::from_ref(&by0).cast(), 0)
+                crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, ptr::from_ref(&by0).cast(), 0)
             }?;
             if pub_on {
                 d_op(

@@ -171,7 +171,7 @@ pub(crate) fn host_max_derived_workers() -> i32 {
 pub(crate) fn host_workers_limit() -> i32 {
     leaf_q(2, ptr::null(), ptr::null(), 7) as i64 as i32
 }
-pub(crate) unsafe fn host_u64set_has(parts: *const c_void, key: u64) -> bool {
+pub(crate) fn host_u64set_has(parts: *const c_void, key: u64) -> bool {
     leaf_q(4, parts, key as usize as *const c_void, 7) != 0
 }
 pub(crate) unsafe fn host_watch_enqueued(

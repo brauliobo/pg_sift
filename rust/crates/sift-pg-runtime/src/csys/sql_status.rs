@@ -79,7 +79,7 @@ fn put_text_checked(
     row: &mut CStatusResult,
     col: usize,
     s: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut d = 0usize;
     let st = unsafe { sift_sql_host_text_datum(s, &mut d, err) };
@@ -88,7 +88,7 @@ fn put_text_checked(
     }
     st
 }
-fn row_begin(row: &mut CStatusResult, c: &CStatusCandidate, err: *mut SiftErrBuf) -> SiftStatus {
+fn row_begin(row: &mut CStatusResult, c: &CStatusCandidate, err: &mut SiftErrBuf) -> SiftStatus {
     row.reset();
     row.put(ST_RELATION, c.relid as usize);
     row.put(ST_TABLE_NAME, c.heap as usize);
@@ -98,7 +98,7 @@ fn fill_heap_bytes(
     row: &mut CStatusResult,
     c: &CStatusCandidate,
     size: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if c.heap == c.relid {
@@ -130,7 +130,7 @@ fn fill_common(
     c: &CStatusCandidate,
     r: &CApiRel,
     sp: &CApiSpace,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (size, live) = (sp.relation_blocks * (BLCKSZ as i64), sp.rows - sp.dead_rows);
@@ -192,7 +192,7 @@ fn put_format(
     size: i64,
     inspect_note: *const c_char,
     is_scope_journal: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if !r.inspect.is_null() || r.peek.status == SIFT_FMT_OTHER {
         row.put(ST_FORMAT_MAJOR, (r.peek.major as i16) as u16 as usize);
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_rs_status_one(
     cand: &CStatusCandidate,
     row: *mut CStatusResult,
     out_emit: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (c, row) = (cand, &mut *row);
@@ -427,7 +427,7 @@ pub(crate) unsafe fn sift_rs_status_row_unreadable(
     row: *mut CStatusResult,
     cand: &CStatusCandidate,
     msg: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (row, c) = (&mut *row, cand);
@@ -447,7 +447,7 @@ pub(crate) unsafe fn sift_rs_status_run(
     relid: u32,
     with_health: bool,
     rsi: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut cands_ptr, mut ncands) = (ptr::null_mut(), 0usize);
@@ -529,7 +529,7 @@ pub(crate) unsafe fn sift_rs_derived_lag(
     relid: u32,
     out_datum: *mut usize,
     out_isnull: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_datum = 0;
@@ -575,7 +575,7 @@ fn inspect_rel_flag(
     relid: u32,
     which: c_int,
     out_res: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_res = false;
@@ -605,14 +605,14 @@ fn inspect_rel_flag(
 pub(crate) unsafe fn sift_rs_table_options_unapplied(
     relid: u32,
     out_res: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     inspect_rel_flag(relid, 0, unsafe { &mut *(out_res) }, err)
 }
 pub(crate) unsafe fn sift_rs_l0_backlog_due(
     relid: u32,
     out_res: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     inspect_rel_flag(relid, 1, unsafe { &mut *(out_res) }, err)
 }

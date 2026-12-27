@@ -18,6 +18,7 @@ use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_f1_store::enc::{
     SIFT_COL_FORMAT_CALENDAR, SIFT_COL_FORMAT_MEASLEN, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS,
 };
+use sift_pg_base::guard::opt_slice;
 struct OwnedRollupHead {
     list: i32,
     nt: u32,
@@ -204,7 +205,7 @@ fn validate_rollup_owned(s: &SiftColSchema, blob: &[u8]) -> Option<OwnedRollupHe
 }
 pub unsafe fn sift_cpagg_rollup_decode_need(
     s: *const SiftColSchema,
-    blob: *const u8,
+    blob: &[u8],
     len: u32,
     mcxt: *mut HostMemCtx,
     need: *const SiftCRollupNeedC,
@@ -217,14 +218,10 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         ptr::write_bytes(r, 0, 1);
         let rr = &mut *r;
         rr.list = -1;
-        if blob.is_null() || len == 0 {
+        if blob.is_empty() || len == 0 {
             return false;
         }
-        let (sr, raw, need_ref) = (
-            &*s,
-            slice::from_raw_parts(blob, len as usize),
-            need.as_ref(),
-        );
+        let (sr, raw, need_ref) = (&*s, blob, need.as_ref());
         let mut rd = Rd::new(raw);
         let Some(head) = read_rollup_head(sr, &mut rd) else {
             return false;
@@ -453,7 +450,9 @@ pub unsafe fn sift_cpagg_rollup_decode(
     mcxt: *mut HostMemCtx,
     r: *mut SiftCRollupC,
 ) -> bool {
-    unsafe { sift_cpagg_rollup_decode_need(s, blob, len, mcxt, ptr::null(), r) }
+    unsafe {
+        sift_cpagg_rollup_decode_need(s, opt_slice(blob, len as usize), len, mcxt, ptr::null(), r)
+    }
 }
 pub unsafe fn sift_cpagg_rollup_dim(
     _s: *const SiftColSchema,
@@ -587,10 +586,10 @@ pub(crate) fn leaves_inner(
 }
 pub unsafe fn sift_cpagg_leaves(
     s: *const SiftColSchema,
-    blob: *const u8,
-    len: u32,
-    eblob: *const u8,
-    elen: u32,
+    blob: &[u8],
+
+    eblob: &[u8],
+
     need: *mut bool,
 ) -> bool {
     unsafe {
@@ -600,10 +599,7 @@ pub unsafe fn sift_cpagg_leaves(
         let sr = &*s;
         let ncols = sr.ncols.max(0) as usize;
         let ns = slice::from_raw_parts_mut(need, ncols);
-        let (cb, eb) = (
-            crate::guard::opt_slice(blob, len as usize),
-            crate::guard::opt_slice(eblob, elen as usize),
-        );
+        let (cb, eb) = (blob, eblob);
         leaves_inner(sr, cb, eb, ns)
     }
 }

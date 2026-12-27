@@ -107,44 +107,34 @@ unsafe fn dv_stamp_try(rel: *mut HostRel, blk: u32) -> Result<CChainStamp, SiftE
     unsafe { sift_r3_dv_stamp(rel, blk, &mut stamp) }?;
     Ok(stamp)
 }
-unsafe fn alloc_pieces(
+fn alloc_pieces(
     rel: *mut HostRel,
     want: u64,
     cut: u32,
     whole: Option<&Pick>,
     out: &mut [CExtent],
 ) -> Result<usize, SiftError> {
-    unsafe {
-        let mut n: c_int = 0;
-        let max = out.len() as c_int;
-        let first_cut = whole.map_or(cut, |w| w.below_part);
-        let exact = whole.is_none();
-        sift_f2s3_tail_fsm_alloc_below_try(
-            rel,
-            want,
-            first_cut,
-            exact,
-            out.as_mut_ptr(),
-            max,
-            &mut n,
-        )?;
-        if n == 0 {
-            if let Some(w) = whole {
-                if w.below_cut > w.below_part {
-                    sift_f2s3_tail_fsm_alloc_below_try(
-                        rel,
-                        want,
-                        w.below_cut,
-                        false,
-                        out.as_mut_ptr(),
-                        max,
-                        &mut n,
-                    )?;
-                }
+    let mut n: c_int = 0;
+    let max = out.len() as c_int;
+    let first_cut = whole.map_or(cut, |w| w.below_part);
+    let exact = whole.is_none();
+    sift_f2s3_tail_fsm_alloc_below_try(rel, want, first_cut, exact, out.as_mut_ptr(), max, &mut n)?;
+    if n == 0 {
+        if let Some(w) = whole {
+            if w.below_cut > w.below_part {
+                sift_f2s3_tail_fsm_alloc_below_try(
+                    rel,
+                    want,
+                    w.below_cut,
+                    false,
+                    out.as_mut_ptr(),
+                    max,
+                    &mut n,
+                )?;
             }
         }
-        Ok(usize::try_from(n).unwrap_or(0))
     }
+    Ok(usize::try_from(n).unwrap_or(0))
 }
 unsafe fn release_extents(rel: *mut HostRel, exts: &[CExtent]) -> Result<(), SiftError> {
     if exts.is_empty() {
@@ -152,7 +142,14 @@ unsafe fn release_extents(rel: *mut HostRel, exts: &[CExtent]) -> Result<(), Sif
     }
     let mut eb = SiftErrBuf::default();
     check_eb(
-        unsafe { sift_f2s3_tail_fsm_release_try(rel, exts.as_ptr(), exts.len() as c_int, &mut eb) },
+        unsafe {
+            sift_f2s3_tail_fsm_release_try(
+                rel,
+                opt_slice(exts.as_ptr(), (exts.len() as c_int) as usize),
+                exts.len() as c_int,
+                &mut eb,
+            )
+        },
         &eb,
     )
 }

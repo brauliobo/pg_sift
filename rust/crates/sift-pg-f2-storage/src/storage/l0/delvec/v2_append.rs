@@ -434,7 +434,7 @@ pub unsafe fn sift_r3_dv_read_coverage(
         })
     }
 }
-pub unsafe fn sift_r3_dv_prepare_delta(
+pub fn sift_r3_dv_prepare_delta(
     d: *const CPartDesc,
     img: *const c_void,
     marks: *const CDvMark,
@@ -470,7 +470,7 @@ pub unsafe fn sift_r3_dv_stream_untailed(
     dv_blk: u32,
     len_out: *mut u32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {

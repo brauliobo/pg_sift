@@ -14,7 +14,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 const SIFT_L1_ROWBUF_FOLD: usize = 256 * 1024;
 use crate::f2::cube::common::SIFT_L1_ROWBUF_FOLD_SMALL;
 pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     rows: *const SiftScopeRowsC,
     sel: *const u32,
@@ -165,7 +165,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             SIFT_L1_ROWBUF_FOLD
         };
         if (kr.l1_rows.len as usize) >= fold_at {
-            return sift_f2a_sbld_l1_materialize(b, k, err);
+            return sift_f2a_sbld_l1_materialize(b, &mut *k, err);
         }
         SiftStatus::Ok
     }

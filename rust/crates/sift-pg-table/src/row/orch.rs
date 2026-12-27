@@ -393,55 +393,48 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_get_latest_tid(
         });
     }
 }
-pub unsafe fn sift_row_state_result(
-    rs: *const SiftRowStateC,
-    cid: u32,
-    tmfd: *mut c_void,
-    tid: u64,
-) -> c_int {
-    unsafe {
-        let s = *rs;
-        let flags = if s.found {
-            xid_status_flags(s.xmin, s.xmax)
-        } else {
-            0
-        };
-        let xmin_cur = (flags & 1) != 0;
-        let xmin_ip = (flags & 2) != 0;
-        let xmin_com = (flags & 4) != 0;
-        let xmax_cur = (flags & 8) != 0;
-        let xmax_ip = (flags & 16) != 0;
-        let (mut out_xmax, mut out_cmax, mut out_ctid) = (0u32, 0u32, 0u64);
-        let res = sift_rs_row_state_judge(
-            rs,
-            cid,
-            tid,
-            xmin_cur,
-            xmin_ip,
-            xmin_com,
-            xmax_cur,
-            xmax_ip,
-            &mut out_xmax,
-            &mut out_cmax,
-            &mut out_ctid,
+pub fn sift_row_state_result(rs: &SiftRowStateC, cid: u32, tmfd: *mut c_void, tid: u64) -> c_int {
+    let s = *rs;
+    let flags = if s.found {
+        xid_status_flags(s.xmin, s.xmax)
+    } else {
+        0
+    };
+    let xmin_cur = (flags & 1) != 0;
+    let xmin_ip = (flags & 2) != 0;
+    let xmin_com = (flags & 4) != 0;
+    let xmax_cur = (flags & 8) != 0;
+    let xmax_ip = (flags & 16) != 0;
+    let (mut out_xmax, mut out_cmax, mut out_ctid) = (0u32, 0u32, 0u64);
+    let res = sift_rs_row_state_judge(
+        rs,
+        cid,
+        tid,
+        xmin_cur,
+        xmin_ip,
+        xmin_com,
+        xmax_cur,
+        xmax_ip,
+        &mut out_xmax,
+        &mut out_cmax,
+        &mut out_ctid,
+    );
+    if res == PG_TM_SELF_MODIFIED
+        || res == PG_TM_BEING_MODIFIED
+        || res == PG_TM_UPDATED
+        || res == PG_TM_DELETED
+        || (res == PG_TM_INVISIBLE && s.xmax != 0 && xmax_cur)
+    {
+        let set_xid = u64::from(out_xmax != 0);
+        let set_ctid = u64::from(res == PG_TM_UPDATED || (res == PG_TM_DELETED && s.found));
+        let _ = tbl_q(
+            Q_ROW_TMFD_APPLY,
+            tmfd,
+            (u64::from(out_xmax) | (u64::from(out_cmax) << 32)) as usize as *const c_void,
+            ((out_ctid & ((1u64 << 48) - 1)) | ((set_xid | (set_ctid << 1)) << 60)) as i64,
         );
-        if res == PG_TM_SELF_MODIFIED
-            || res == PG_TM_BEING_MODIFIED
-            || res == PG_TM_UPDATED
-            || res == PG_TM_DELETED
-            || (res == PG_TM_INVISIBLE && s.xmax != 0 && xmax_cur)
-        {
-            let set_xid = u64::from(out_xmax != 0);
-            let set_ctid = u64::from(res == PG_TM_UPDATED || (res == PG_TM_DELETED && s.found));
-            let _ = tbl_q(
-                Q_ROW_TMFD_APPLY,
-                tmfd,
-                (u64::from(out_xmax) | (u64::from(out_cmax) << 32)) as usize as *const c_void,
-                ((out_ctid & ((1u64 << 48) - 1)) | ((set_xid | (set_ctid << 1)) << 60)) as i64,
-            );
-        }
-        res
     }
+    res
 }
 pub unsafe fn row_locked_result_inner(
     rel: *mut sift_abi::HostRel,
@@ -491,7 +484,7 @@ pub unsafe fn sift_row_dead_to_all(
     rel: *mut sift_abi::HostRel,
     vistest: *mut c_void,
     tid: u64,
-    xmax: *mut u32,
+    xmax: &mut u32,
 ) -> bool {
     unsafe {
         tbl_pg_val(rel, || {

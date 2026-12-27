@@ -25,6 +25,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 fn cstr_opt(p: *const c_char) -> &'static str {
     if p.is_null() {
@@ -372,7 +373,7 @@ fn derive_all(
             }
         }
         let mut has_wk = false;
-        for def in sift_pg_base::guard::opt_slice(d.defs_cols, d.defs_ncols.max(0) as usize) {
+        for def in opt_slice(d.defs_cols, d.defs_ncols.max(0) as usize) {
             if def.parent >= 0 && cstr_opt(def.path).ends_with("#key") {
                 has_wk = true;
                 break;
@@ -471,9 +472,9 @@ pub(crate) fn choices_say_impl(
         let (mut hneed, mut dneed) = (0usize, 0usize);
         if sift_rs_ch_format_notice(
             name,
-            kbits.as_ptr(),
-            chs.as_ptr(),
-            vals.as_ptr(),
+            opt_slice(kbits.as_ptr(), (found.len() as c_int).max(0) as usize),
+            opt_slice(chs.as_ptr(), (found.len() as c_int).max(0) as usize),
+            opt_slice(vals.as_ptr(), (found.len() as c_int).max(0) as usize),
             found.len() as c_int,
             ptr::null_mut(),
             0,
@@ -486,9 +487,9 @@ pub(crate) fn choices_say_impl(
             let mut detail = vec![0u8; dneed.max(1)];
             sift_rs_ch_format_notice(
                 name,
-                kbits.as_ptr(),
-                chs.as_ptr(),
-                vals.as_ptr(),
+                opt_slice(kbits.as_ptr(), (found.len() as c_int).max(0) as usize),
+                opt_slice(chs.as_ptr(), (found.len() as c_int).max(0) as usize),
+                opt_slice(vals.as_ptr(), (found.len() as c_int).max(0) as usize),
                 found.len() as c_int,
                 head.as_mut_ptr().cast(),
                 head.len(),
@@ -572,8 +573,7 @@ pub(crate) fn help_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
     unsafe {
         sift_rs_ch_help_run(
             rsi,
-            rows_ptr,
-            nrows,
+            opt_slice(rows_ptr, nrows.max(0) as usize),
             all,
             slug,
             sift_agg_refusal_row,

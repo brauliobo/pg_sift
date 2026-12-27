@@ -88,10 +88,10 @@ fn open_facet_idx_rs(oid: u32) -> (*mut c_void, Bm25aIndexInfo) {
 pub(crate) unsafe fn facet_open_check_rs(
     index_oid: u32,
     findex_oid: u32,
-    index_out: *mut *mut HostRel,
-    findex_out: *mut *mut c_void,
-    heap_out: *mut *mut HostRel,
-    err: *mut SiftErrBuf,
+    index_out: &mut *mut HostRel,
+    findex_out: &mut *mut c_void,
+    heap_out: &mut *mut HostRel,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -430,13 +430,13 @@ pub(crate) unsafe fn facet_reduce_op_rs(
     term: *const u8,
     term_len: c_int,
     count: i64,
-    state_slot: *mut *mut c_void,
+    state_slot: &mut *mut c_void,
     out_buf: *mut u8,
     out_cap: c_int,
-    out_len: *mut c_int,
-    out_count: *mut i64,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    out_len: &mut c_int,
+    out_count: &mut i64,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {

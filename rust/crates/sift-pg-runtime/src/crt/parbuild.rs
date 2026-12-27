@@ -111,7 +111,7 @@ pub(crate) fn sift_rs_r3_par_members_exit() {
         unsafe { sift_par_barrier_leave(head) };
     }
 }
-unsafe fn raise_abort(m: *mut CParMember, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn raise_abort(m: *mut CParMember, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let pcxt = (*m).pcxt;
         sift_par_barrier_leave(m);
@@ -129,7 +129,7 @@ pub(crate) unsafe fn sift_rs_r3_par_barrier_await(
     m: *mut CParMember,
     nparticipants: i32,
     wait_event: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let b = (*m).b;
@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_rs_r3_par_barrier_arrive(
     m: *mut CParMember,
     wait_event: u32,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !is_aborted(&*(m)) {
@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_rs_r3_par_barrier_arrive(
 pub(crate) unsafe fn sift_rs_r3_par_barrier_lead(
     m: *mut CParMember,
     wait_event: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ok = false;
@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_rs_r3_par_launch(
     nworkers: i32,
     phase: *mut CParMember,
     out_attached: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut attached = false;

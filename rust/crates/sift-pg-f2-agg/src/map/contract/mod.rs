@@ -84,10 +84,10 @@ unsafe fn load_enum_dict<'a>(
 #[allow(clippy::too_many_arguments)]
 unsafe fn map_plan_match_cubes_rs(
     actx: &PlanAstCtx,
-    cubes: *const CSiftPreaggCubeDesc,
+    cubes: &[CSiftPreaggCubeDesc],
     ncubes: c_int,
     want_kind: u8,
-    elem_leaves: *const i32,
+    elem_leaves: &[i32],
     nelem: c_int,
     dims: u64,
     fonly: u64,
@@ -99,8 +99,8 @@ unsafe fn map_plan_match_cubes_rs(
 ) -> bool {
     unsafe {
         let nc = ncubes.max(0) as usize;
-        let ne = nelem.max(0) as usize;
-        let (cs, eleaves) = (opt_slice(cubes, nc), opt_slice(elem_leaves, ne));
+        let _ne = nelem.max(0) as usize;
+        let (cs, eleaves) = (cubes, elem_leaves);
         let is_map = want_kind == SIFT_PCUBE_ELEMENTS;
         let mut matched = vec![false; nc];
         let mut refuses = vec![AGG_REFUSE_DERIVED_SHAPE; nc];

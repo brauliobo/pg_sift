@@ -34,6 +34,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_preagg::global_finish::SiftGlobalTally;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 const F2C_PV_PREAGG_INDEX_FINISH: c_int = 57;
 const F2C_PV_MARK_INPUTS: c_int = 58;
@@ -203,7 +204,7 @@ pub(crate) unsafe fn sift_preagg_merge_ranges(
         };
         let mut ng = if by_granule { 0u64 } else { 1u64 };
         let mut flags = 0u32;
-        for r in sift_pg_base::guard::opt_slice(ranges, n.max(0) as usize) {
+        for r in opt_slice(ranges, n.max(0) as usize) {
             flags |= r.format_flags;
             if by_granule {
                 ng += u64::from(r.ngranules);
@@ -302,8 +303,7 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
                 info.granularity as u8,
                 link_mode,
                 part.ngranules,
-                ranges,
-                n,
+                opt_slice(ranges, n.max(0) as usize),
                 &mut wp,
             )
         });
@@ -444,7 +444,7 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
             let start = sift_derived_lower(previous, SIFT_DERIVED_CONTRIB_GEN_BASE);
             for i in start..(*previous).n {
                 let r = sift_derived_get(previous, i, &mut item);
-                if !sift_preagg_global_partial_carries(r, keep_root) {
+                if !sift_preagg_global_partial_carries(&*r, keep_root) {
                     continue;
                 }
                 if !appended && !sp.is_null() && sift_spool_spilled(sp) {

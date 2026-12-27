@@ -120,16 +120,16 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
 pub unsafe fn sift_r3_del_write_new_pages_try(
     rel: *mut HostRel,
     part_id: u32,
-    head: *mut u32,
-    pages: *mut c_int,
+    head: &mut u32,
+    pages: &mut c_int,
     count_pages: bool,
     flags: u16,
     recs: *const CPendDelRec,
     n: c_int,
     guard: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut h = unsafe { *head };
+    let mut h = *head;
     let res = unsafe {
         write_new_pages_inner(
             rel,
@@ -148,7 +148,7 @@ pub unsafe fn sift_r3_del_write_new_pages_try(
         unit_to_status(res, err)
     }
 }
-pub unsafe fn sift_r3_del_rel_index_invalid(rel: *mut HostRel) -> bool {
+pub fn sift_r3_del_rel_index_invalid(rel: *mut HostRel) -> bool {
     let mut r = SiftF2DuReq::default().with_i32s([0]).p(0, rel);
     du_fast(1, &mut r);
     r.i32s[1] != 0
@@ -184,7 +184,7 @@ pub unsafe fn sift_r3_del_manifest_find_key_try(
     rel: *mut HostRel,
     key_lo: *const u8,
     out: *mut CPartitionEntryBuf,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let key = if key_lo.is_null() {
@@ -203,7 +203,7 @@ pub unsafe fn sift_r3_del_part_tail_read_try(
     rel: *mut HostRel,
     e: *const CPartitionEntryBuf,
     tv: *mut CPartTailViewBuf,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         unit_to_status(
@@ -217,7 +217,7 @@ pub unsafe fn sift_r3_del_pd_read_page_try(
     blk: u32,
     part_id: u32,
     out_page: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2DuReq::default()
         .with_i32s([1])
@@ -275,7 +275,7 @@ pub unsafe fn sift_r3_del_pd_append_try(
     n: c_int,
     waiting: u16,
     out_pages: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe {
         res_to_status(
@@ -288,7 +288,7 @@ pub unsafe fn sift_r3_del_pd_append_try(
     }
     st
 }
-pub unsafe fn sift_r3_del_gate_finish_try() -> Result<(), SiftError> {
+pub fn sift_r3_del_gate_finish_try() -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default().with_i32s([16, 2]);
     crate::storage::build::du::du_op_res(1, &mut r)
 }
@@ -301,7 +301,7 @@ pub fn sift_r3_pend_global_vis_removable_xid(xid: u32) -> bool {
     du_fast(1, &mut r);
     r.i32s[1] != 0
 }
-pub unsafe fn sift_r3_pend_wal_conflict_try(rel: *mut HostRel, fxid: u64) -> Result<(), SiftError> {
+pub fn sift_r3_pend_wal_conflict_try(rel: *mut HostRel, fxid: u64) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default()
         .with_i32s([7])
         .p(0, rel)
@@ -309,7 +309,7 @@ pub unsafe fn sift_r3_pend_wal_conflict_try(rel: *mut HostRel, fxid: u64) -> Res
         .with_u64s([fxid]);
     crate::storage::build::du::du_op_res(1, &mut r)
 }
-pub unsafe fn sift_r3_pend_clear_prev_try(
+pub fn sift_r3_pend_clear_prev_try(
     rel: *mut HostRel,
     part_id: u32,
     blk: u32,
@@ -324,7 +324,7 @@ pub unsafe fn sift_r3_pend_meta_new_try(
     rel: *mut HostRel,
     guard: *mut c_void,
     out: *mut CMetaNew,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (v, st) = res_to_status(meta_new_inner(rel, guard), err);
@@ -337,7 +337,7 @@ pub unsafe fn sift_r3_pend_meta_new_try(
 pub unsafe fn sift_r3_pend_meta_release_try(
     rel: *mut HostRel,
     blk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { unit_to_status(meta_new_release_inner(rel, blk), err) }
 }
@@ -348,7 +348,7 @@ pub unsafe fn sift_r3_pend_can_place_try(
     recs: *const CPendDelRec,
     n: c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (v, st) = res_to_status(pend_del_can_place_inner(rel, e, tv, recs, n), err);
@@ -562,7 +562,7 @@ pub(crate) unsafe fn sift_r3_del_cdi_remap_load_try(
 pub(crate) unsafe fn sift_r3_del_cdi_remap_free(rm: *mut CSiftCdRemapMap) {
     unsafe { sift_cd_remap_free(rm) };
 }
-pub(crate) unsafe fn sift_r3_del_rel_is_index_appends(
+pub(crate) fn sift_r3_del_rel_is_index_appends(
     rel: *mut HostRel,
     part_id: u64,
     is_idx_out: &mut bool,

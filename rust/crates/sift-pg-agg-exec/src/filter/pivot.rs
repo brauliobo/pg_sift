@@ -67,9 +67,9 @@ pub unsafe fn sift_fmasks_create(cx: *mut HostMemCtx, nfilters: c_int) -> *mut C
 pub unsafe fn sift_fmasks_eval_begin(
     m: *mut CSiftFilterMasks,
     bs: *const CSiftBatchSel,
-    nfilters_out: *mut c_int,
-    active_out: *mut *const u64,
-    bits_out: *mut *mut u64,
+    nfilters_out: &mut c_int,
+    active_out: &mut *const u64,
+    bits_out: &mut *mut u64,
 ) {
     unsafe {
         if m.is_null() || bs.is_null() {
@@ -78,11 +78,11 @@ pub unsafe fn sift_fmasks_eval_begin(
         let fm = &mut *m;
         fm.n_raw = (*bs).n_raw;
         sift_batch_mask_copy(fm.active.as_mut_ptr(), bs);
-        sift_pg_base::guard::write_opt(nfilters_out, fm.nfilters);
-        if !active_out.is_null() {
-            *active_out = fm.active.as_ptr();
-        }
-        sift_pg_base::guard::write_opt(bits_out, fm.bits);
+        *nfilters_out = fm.nfilters;
+
+        *active_out = fm.active.as_ptr();
+
+        *bits_out = fm.bits;
     }
 }
 pub unsafe fn sift_fmasks_eval_end(m: *mut CSiftFilterMasks) {

@@ -15,6 +15,7 @@ pub use buf_granule::*;
 pub use cluster_run::*;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 impl Default for CCell {
     fn default() -> Self {
         Self {
@@ -261,7 +262,7 @@ pub unsafe fn sift_r3_rb_num64_datum_try(
     scale: u8,
     out_ptr: &mut *const c_char,
     out_len: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut d = 0u64;
@@ -298,7 +299,7 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
         let mut cref = CSiftChunkRef::default();
         let st = sift_pg_base::guard::run_ffi(err, || {
             sift_rs_chunk_put_tids(
-                tids,
+                opt_slice(tids, n as usize),
                 n,
                 o.tier,
                 o.alg,

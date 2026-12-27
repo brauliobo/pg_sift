@@ -1,4 +1,5 @@
 use crate::bm25::SiftSegEntry;
+use crate::guard::opt_slice;
 use crate::maint::MAINT_PART_KB;
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -63,7 +64,7 @@ pub(crate) unsafe fn sift_rs_maint_segs_settle(
     nout: c_int,
 ) {
     let cut = current_cut(work_mem_kb);
-    let slice = unsafe { crate::guard::opt_slice(out, nout.max(0) as usize) };
+    let slice = unsafe { opt_slice(out, nout.max(0) as usize) };
     with_settled_state(|st| st.settle(index_oid, cut, slice.iter().map(|e| e.seg_gen)));
 }
 pub(crate) unsafe fn sift_rs_maint_merge_settled(
@@ -73,7 +74,7 @@ pub(crate) unsafe fn sift_rs_maint_merge_settled(
     n: c_int,
 ) -> bool {
     let cut = current_cut(work_mem_kb);
-    let slice = unsafe { crate::guard::opt_slice(sel, n.max(0) as usize) };
+    let slice = unsafe { opt_slice(sel, n.max(0) as usize) };
     with_settled_state(|st| st.is_settled(index_oid, cut, slice.iter().map(|e| e.seg_gen)))
 }
 pub(crate) unsafe fn sift_rs_maint_share_superblock(
@@ -87,8 +88,8 @@ pub(crate) unsafe fn sift_rs_maint_share_superblock(
         }
         let (ar, br) = (&*a, &*b);
         let (sa, sb) = (
-            crate::guard::opt_slice(ar.r, ar.n as usize),
-            crate::guard::opt_slice(br.r, br.n as usize),
+            opt_slice(ar.r, ar.n as usize),
+            opt_slice(br.r, br.n as usize),
         );
         let va: Vec<(u32, u32)> = sa.iter().map(|s| (s.lo, s.hi)).collect();
         let vb: Vec<(u32, u32)> = sb.iter().map(|s| (s.lo, s.hi)).collect();
@@ -108,7 +109,7 @@ pub(crate) unsafe fn sift_rs_maint_spans_apart(
         let ss = core::slice::from_raw_parts(spans, nu);
         let mut iv: Vec<(u32, u32, usize)> = Vec::new();
         for (idx, sp) in ss.iter().enumerate() {
-            let r = crate::guard::opt_slice(sp.r, sp.n as usize);
+            let r = opt_slice(sp.r, sp.n as usize);
             for s in r {
                 iv.push((s.lo, s.hi, idx));
             }
@@ -132,11 +133,11 @@ pub(crate) unsafe fn sift_rs_maint_cheapest_window(
     slice.copy_within(at..(at + fu), 0);
     fu as c_int
 }
-pub(crate) unsafe fn sift_rs_maint_span_cover(sp: *mut KeySpanC, nspan: u64) -> f64 {
-    if nspan == 0 || sp.is_null() {
+pub(crate) fn sift_rs_maint_span_cover(sp: &mut [KeySpanC], nspan: u64) -> f64 {
+    if nspan == 0 || sp.is_empty() {
         return 0.0;
     }
-    let slice = unsafe { core::slice::from_raw_parts_mut(sp, nspan as usize) };
+    let slice = sp;
     let mut pairs: Vec<(i64, i64)> = slice.iter().map(|s| (s.lo, s.hi)).collect();
     let cover = span_cover(&mut pairs);
     for (dst, (lo, hi)) in slice.iter_mut().zip(pairs) {
@@ -156,27 +157,25 @@ impl From<&SiftDvMoveC> for DvMove {
         }
     }
 }
-pub(crate) unsafe fn sift_rs_dv_rekey_target(
-    moves: *const SiftDvMoveC,
-    nmoves: c_int,
+pub(crate) fn sift_rs_dv_rekey_target(
+    moves: &[SiftDvMoveC],
+
     seg_gen: u64,
     unit: u32,
-    gen2_out: *mut u64,
-    unit2_out: *mut u32,
+    gen2_out: &mut u64,
+    unit2_out: &mut u32,
 ) -> bool {
-    unsafe {
-        let ms = crate::guard::opt_slice(moves, nmoves.max(0) as usize);
-        if ms.is_empty() || gen2_out.is_null() || unit2_out.is_null() {
-            return false;
-        }
-        let dm: Vec<DvMove> = ms.iter().map(DvMove::from).collect();
-        let Some((gen2, unit2)) = dv_rekey_lookup(&dm, seg_gen, unit) else {
-            return false;
-        };
-        *gen2_out = gen2;
-        *unit2_out = unit2;
-        true
+    let ms = moves;
+    if ms.is_empty() {
+        return false;
     }
+    let dm: Vec<DvMove> = ms.iter().map(DvMove::from).collect();
+    let Some((gen2, unit2)) = dv_rekey_lookup(&dm, seg_gen, unit) else {
+        return false;
+    };
+    *gen2_out = gen2;
+    *unit2_out = unit2;
+    true
 }
 pub(crate) unsafe fn sift_rs_maint_relocated_moves(
     seg_gen: u64,

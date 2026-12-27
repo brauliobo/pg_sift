@@ -22,6 +22,7 @@ use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_base::guard::opt_slice;
 pub fn range_join_strip_var(mut n: *const c_void) -> *const c_void {
     while !n.is_null() && node_tag(n) == TAG_RELABEL {
         let mi = query::node_fields::relabel_arg(n.cast_mut());
@@ -220,10 +221,10 @@ fn sample_intervals_share(
             nrows.push(samp.nrows);
         }
         Ok(sift_rs_range_join_sample_share(
-            zs.as_ptr(),
-            nrows.as_ptr(),
+            opt_slice(zs.as_ptr(), (ns as u32) as usize),
+            opt_slice(nrows.as_ptr(), (ns as u32) as usize),
             ns as u32,
-            ivs.as_ptr(),
+            &ivs,
             ivs.len() as u32,
             granules,
         ))

@@ -62,10 +62,8 @@ fn ptr_to_ctx(p: *mut c_void) -> Option<CtxId> {
         Some(CtxId(p as usize))
     }
 }
-unsafe fn write_bool(out: *mut bool, val: bool) {
-    if !out.is_null() {
-        unsafe { *out = val };
-    }
+fn write_bool(out: &mut bool, val: bool) {
+    *out = val;
 }
 unsafe fn write_state(out: *mut CPlanViewState, st: SnapViewState) {
     if !out.is_null() {
@@ -76,7 +74,7 @@ unsafe fn write_actions(
     actions: Vec<CtxAction>,
     out: *mut CPlanCtxAction,
     cap: usize,
-    more_out: *mut bool,
+    more_out: &mut bool,
 ) -> usize {
     unsafe {
         let take = if out.is_null() {

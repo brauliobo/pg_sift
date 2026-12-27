@@ -368,8 +368,8 @@ pub unsafe fn sift_rs_two_fold_eval_spine(
     inputs: *const TwoDirectInput,
     input: c_int,
     spine: *mut c_void,
-    out: *mut usize,
-    out_nonnull: *mut bool,
+    out: &mut usize,
+    out_nonnull: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -509,7 +509,7 @@ pub unsafe fn sift_rs_two_fold_cell(
 pub unsafe fn sift_rs_two_fold_finish(
     f: *mut TwoFold,
     out_group: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(flush_fold(&mut *(f), err));
@@ -536,7 +536,7 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
     left_spine: bool,
     cx: *mut c_void,
     out_spec: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut outer_spec, mut outer_aggs) = (ptr::null_mut(), ptr::null_mut());
@@ -570,7 +570,7 @@ pub unsafe fn sift_rs_two_fold_arm(
     fold: *mut TwoFold,
     arm: *mut c_void,
     hash: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         loop {
@@ -616,7 +616,7 @@ pub unsafe fn sift_rs_two_run_raw(
     keys: *mut c_void,
     nkeys: c_int,
     snap: *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_tf_run_raw(ist, src, group, keys, nkeys, snap, err) }
 }

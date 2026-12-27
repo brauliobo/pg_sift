@@ -43,6 +43,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 unsafe extern "C" fn sr_sample_next(at: u64, stride: u32) -> u64 {
     at.wrapping_add(1)
@@ -64,8 +65,8 @@ pub unsafe fn sift_rs_maint_scope_run_begin(
     index: *mut HostRel,
     sf: *mut c_void,
     parent: *mut HostMemCtx,
-    out: *mut *mut c_void,
-    eb: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -112,7 +113,7 @@ pub unsafe fn sift_rs_maint_scope_run_begin(
         run_ffi(eb, _f)
     }
 }
-pub unsafe fn sift_rs_maint_scope_run_end(run_p: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_maint_scope_run_end(run_p: *mut c_void, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             if !run_p.is_null() {
@@ -129,7 +130,7 @@ pub unsafe fn sift_rs_maint_scope_run_end(run_p: *mut c_void, eb: *mut SiftErrBu
 pub unsafe fn sift_rs_maint_scope_run_batch(
     run_p: *mut c_void,
     b: *const SiftColBatchC,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -150,7 +151,7 @@ pub unsafe fn sift_rs_maint_scope_run_add(
     b: *const SiftColBatchC,
     from: u32,
     to: u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -205,8 +206,8 @@ pub unsafe fn sift_rs_maint_scope_run_write_wrap(
     idx_rows: u64,
     fmt: c_int,
     out: *mut SiftSegEntry,
-    n_out: *mut c_int,
-    eb: *mut SiftErrBuf,
+    n_out: &mut c_int,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -295,7 +296,7 @@ fn sout_next_rs(
             (sift_rs_colw_set_preagg(nw, &o.pagg))?;
             sift_rs_colw_set_keyed(nw, o.info.aim_rows, o.cut.as_ptr(), o.ncut)?;
             o.w = nw;
-        } else if sift_rs_maint_out_full(w, o.budget, 0, o.rows_done, o.live_rows, open) {
+        } else if sift_rs_maint_out_full(&mut *w, o.budget, 0, o.rows_done, o.live_rows, open) {
             o.rows_done += sift_colw_rows(&*w);
             sout_finish(o)?;
         }
@@ -309,7 +310,7 @@ unsafe extern "C" fn sr_members_tramp(
     out: *mut *const i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_scope_fill_members(sf.cast(), s, b, out, eb) }
+    unsafe { sift_rs_scope_fill_members(sf.cast(), s, b, out, &mut *eb) }
 }
 pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool, SiftError> {
     unsafe {
@@ -331,7 +332,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
             let mut scopes = Vec::new();
             let mut egen = Vec::new();
             let mut rows = 0u64;
-            for &e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            for &e in opt_slice(segs, nsegs.max(0) as usize) {
                 if (e.flags & SIFT_SEG_SCOPE) != 0 {
                     scopes.push(e);
                 } else if e.kind == SIFT_SEG_IMMUTABLE {
@@ -428,7 +429,10 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                     ob
                 }
             };
-            let roots = sift_rs_maint_segs_roots(ents.as_ptr(), ents.len() as c_int);
+            let roots = sift_rs_maint_segs_roots(
+                opt_slice(ents.as_ptr(), (ents.len() as c_int) as usize),
+                ents.len() as c_int,
+            );
             let fmt = sift_col_format_minor.load(Ordering::Relaxed);
             let mut out_all = Vec::new();
             for s in 0..ns {

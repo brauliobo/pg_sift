@@ -68,14 +68,14 @@ unsafe fn write_pinned_outputs(
     view_out: *mut CSiftTransformRootView,
     ext_out: *mut *mut CExtent,
     next_out: *mut c_int,
-    pin_id_out: *mut u64,
+    pin_id_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         compact_visit(CompactVisit::PinRootEntry);
         if !ref_out.is_null() {
             *ref_out = from_scope_key(pinned.scope_ref);
         }
-        sift_pg_base::guard::write_opt(pin_id_out, pinned.pin_id.0);
+        *pin_id_out = pinned.pin_id.0;
         if !ext_out.is_null() && !next_out.is_null() {
             compact_visit(CompactVisit::CopyExtIfWanted);
             if !pinned.extents.is_empty() {
@@ -293,11 +293,11 @@ pub(crate) unsafe fn sift_rs_rcache_install(
     want_pin: bool,
     view_out: *mut CSiftTransformRootView,
     pin_id_out: &mut u64,
-    rc_out: *mut c_int,
-    ver_out: *mut u16,
+    rc_out: &mut c_int,
+    ver_out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if locator.is_null() || sref.is_null() || rc_out.is_null() || ver_out.is_null() {
+        if locator.is_null() || sref.is_null() {
             return Err(invalid_err("null rcache_install arg"));
         }
         *rc_out = 0;

@@ -29,13 +29,14 @@ use sift_abi::col::{
     SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT8,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 pub(crate) unsafe fn phys_direct_triple(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     a: i32,
     b: i32,
     c: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(i32, i32, i32), SiftStatus> {
     let (mut pa, mut pb, mut pc) = (-1i32, -1i32, -1i32);
     for (lf, dst) in [(a, &mut pa), (b, &mut pb), (c, &mut pc)] {
@@ -49,7 +50,7 @@ pub(crate) unsafe fn map_phys_of(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     m: &CSiftScopeMapMeasure,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<(i32, i32, i32)>, SiftStatus> {
     unsafe {
         let p = &*p_ptr;
@@ -241,15 +242,21 @@ pub(crate) unsafe fn sift_f2b_hook_mm_match(c_ptr: *const c_void, ms_list: *cons
         let bs = base_measures_of(c);
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
-        let _ = sift_pg_mm_match_list(c_ptr.cast(), bs, ms_list, &mut ok, &mut eb);
+        let _ = sift_pg_mm_match_list(
+            &*c_ptr.cast::<CScopeCfgFull>(),
+            bs,
+            ms_list,
+            &mut ok,
+            &mut eb,
+        );
         ok
     }
 }
 pub(crate) use crate::scope::store::cfg::structs::sift_pg_mm_sort_put_rec as sift_f2b_hook_mm_sort_put;
 pub(crate) unsafe fn sift_f2b_hook_mm_sort(
     c_ptr: *const c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let kb = (sift_pg_build_mem(c_ptr) / 8 / 1024) as i32;
@@ -287,16 +294,13 @@ pub(crate) unsafe fn finalize_pick(
             && !c.spec.is_null()
             && !sift_f2s_lists_possible(st_ptr.cast(), c_ptr.cast());
         sift_rs_f2b_mm_rank_finalize(
-            im,
-            ic,
-            nitems,
-            pre_inex,
-            npre,
+            opt_slice(im, nitems as usize),
+            opt_slice(ic, nitems as usize),
+            opt_slice(pre_inex, npre as usize),
             c.shape.nmeas,
             allow_complete,
-            hcut.as_ptr(),
-            cuts.as_ptr(),
-            st.ncols as u32,
+            opt_slice(hcut.as_ptr(), (st.ncols as u32) as usize),
+            opt_slice(cuts.as_ptr(), (st.ncols as u32) as usize),
             ms.entry.as_mut_ptr(),
             &mut ms.n,
             &mut ms.built_n,
@@ -332,8 +336,8 @@ pub(crate) unsafe fn for_each_map_granule(
     pr: i32,
     k: i32,
     cx_name: *const c_char,
-    err: *mut SiftErrBuf,
-    mut body: impl FnMut(u32, &[bool], *mut SiftErrBuf) -> Result<bool, SiftStatus>,
+    err: &mut SiftErrBuf,
+    mut body: impl FnMut(u32, &[bool], &mut SiftErrBuf) -> Result<bool, SiftStatus>,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let (s, part) = (&*s_ptr, &*part_ptr);
@@ -354,7 +358,7 @@ pub(crate) unsafe fn for_each_map_granule(
                 break;
             }
             let old = sift_pg_mcxt_switch(cx);
-            match body(s.phys_first + off, &want, err) {
+            match body(s.phys_first + off, &want, &mut *err) {
                 Ok(cont) => ok = cont,
                 Err(st) => status = st,
             }
@@ -375,7 +379,7 @@ pub(crate) unsafe fn scan_map_granules(
     part_ptr: *mut sift_pg_col::host::types::CSiftPart,
     pr: i32,
     k: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     mut on_granule: impl FnMut(&[CSiftStrCell]) -> bool,
 ) -> Result<bool, SiftStatus> {
     unsafe {

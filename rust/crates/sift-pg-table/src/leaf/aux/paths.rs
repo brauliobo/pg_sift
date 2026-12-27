@@ -1,4 +1,5 @@
 use crate::leaf::aux::*;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 struct PthCollectCtx {
     allowed: Vec<String>,
@@ -100,7 +101,7 @@ pub unsafe fn pth_leaf_count_try(
     rel: *mut sift_abi::HostRel,
     store_p: *mut crate::types::CSiftF2Store,
     paths: *const c_char,
-    on: *mut c_int,
+    on: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let store = unsafe { &mut *store_p };
     let sh: *mut c_void =
@@ -127,7 +128,7 @@ pub unsafe fn pth_leaf_count_try(
             n += unsafe { sift_col_shred_nleaves(sh, a) };
         }
     }
-    unsafe { *on = n };
+    *on = n;
     Ok(())
 }
 pub unsafe fn pth_validate_spec_try(
@@ -183,7 +184,9 @@ pub unsafe fn pth_validate_spec_try(
                         parent: d.parent,
                     });
                 }
-                unsafe { sift_rs_tbl_f2_paths_distinct(rel, metas.as_ptr(), k, nm) }?;
+                unsafe {
+                    sift_rs_tbl_f2_paths_distinct(rel, opt_slice(metas.as_ptr(), k as usize), k, nm)
+                }?;
             }
             n += 1 + k;
         }
@@ -280,7 +283,7 @@ pub unsafe fn pth_ready_try(
         let store = &*store_p;
         let cur = sift_r3_mcxt_current();
         let snap = sift_plan_cache_get(rel, cur);
-        let x = &mut *tbl_extra(store_p);
+        let x = &mut *tbl_extra(&*store_p);
         if x.path_parts.is_null() {
             sift_pg_base::host_result!(sift_host_mcxt_register_cb(
                 store.cx,
@@ -349,7 +352,7 @@ pub unsafe fn blob_read_extents_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut done, target) = (0u64, u64::from(slen));
-        for &ex in sift_pg_base::guard::opt_slice(exts, usize::from(ne)) {
+        for &ex in opt_slice(exts, usize::from(ne)) {
             for b in 0..ex.nblocks {
                 if done >= target {
                     break;

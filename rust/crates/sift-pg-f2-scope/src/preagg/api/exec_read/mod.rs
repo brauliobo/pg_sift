@@ -57,7 +57,7 @@ unsafe fn sift_cdi_walk_group(
 #[inline]
 unsafe fn sift_hybrid_encode_col_dcodes(
     dict: *const SiftDictEnc,
-    col: *const CColIn,
+    col: &CColIn,
     n: c_int,
 ) -> *const u32 {
     unsafe { crate::host::sift_hybrid_encode_col_dcodes(dict.cast(), col, n) }
@@ -851,7 +851,7 @@ unsafe fn encode_dictionaries(
             {
                 sift_preagg_refresh_stats.dict_reverse_lookups += 1;
             }
-            let dc = sift_hybrid_encode_col_dcodes(dict, col, n);
+            let dc = sift_hybrid_encode_col_dcodes(dict, &*col, n);
             (*col).dcode = dc;
             if dc.is_null() {
                 return false;

@@ -84,7 +84,7 @@ pub unsafe extern "C" fn sift_host_free(ptr_arg: *mut c_void) {
 fn f1_tomb_dvec_roundtrip_and_bounds() {
     let rows = [3u32, 7, 15, 64, 200, 1024];
     // SAFETY: `rows` is a valid slice.
-    let expected_slots = unsafe { sift_dv_count(rows.as_ptr(), rows.len() as u32) };
+    let expected_slots = sift_dv_count(&rows, rows.len() as u32);
     assert!(expected_slots >= 3);
 
     let mut out: *mut CSiftTomb = ptr::null_mut();
@@ -101,7 +101,7 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
             7,
             1001,
             3,
-            rows.as_ptr(),
+            &rows,
             rows.len() as u32,
         )
     };

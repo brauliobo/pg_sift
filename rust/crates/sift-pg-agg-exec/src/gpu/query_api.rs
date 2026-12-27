@@ -33,7 +33,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn gpu_format(
     q: &mut CSiftGpuQueryFull,
     is_table: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut supported = false;
     let st = unsafe {
@@ -53,7 +53,7 @@ unsafe fn gpu_format(
 unsafe fn granule_location(
     plan: *const CSiftGpuPlan,
     index: u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<(u64, u32), SiftStatus> {
     let (mut pid, mut generation, mut group) = (0, 0, 0);
     let st = unsafe {
@@ -73,7 +73,7 @@ unsafe fn covered_gens(
     plan: *const CSiftGpuPlan,
     cx: *mut HostMemCtx,
     n_out: &mut c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut u64, SiftStatus> {
     unsafe {
         let ngran = (*plan).ngran;
@@ -89,7 +89,7 @@ unsafe fn covered_gens(
 unsafe fn covered_rows(
     gpu: &mut CSiftAggGpu,
     cx: *mut HostMemCtx,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let (p, retry) = ((*gpu.run).plan.cast::<CSiftGpuPlan>(), (*gpu.run).retry);
@@ -134,7 +134,7 @@ unsafe fn agg_gpu_agg_inner(
     gcx: *mut HostMemCtx,
     desc: *mut c_void,
     gpu: *mut CSiftAggGpu,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         let (sp, gr) = {
@@ -389,7 +389,7 @@ unsafe fn agg_gpu_topn_inner(
     cx: *mut HostMemCtx,
     gpu: *mut CSiftAggGpu,
     dev: &mut CSiftAggTopNDevice,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let gr = {
@@ -474,7 +474,7 @@ pub unsafe fn sift_agg_gpu_topn(
     prunable: bool,
     cx: *mut HostMemCtx,
     gpu: *mut CSiftAggGpu,
-    dev: *mut CSiftAggTopNDevice,
+    dev: &mut CSiftAggTopNDevice,
 ) -> bool {
     let mut ok = false;
     unsafe {

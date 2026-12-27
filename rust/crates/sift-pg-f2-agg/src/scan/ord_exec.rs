@@ -154,7 +154,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                         o_ptr.cast(),
                         b_ptr,
                         r as c_int,
-                        err,
+                        &mut *err,
                     );
                     (*cursor).nrows = 0i32;
                     return_on_error!(err);
@@ -168,7 +168,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                         o_ptr.cast(),
                         b_ptr,
                         r as c_int,
-                        err,
+                        &mut *err,
                     );
                     let sn = (*cursor).slab_nrows;
                     (*cursor).slab_nrows = sn + 1;
@@ -189,7 +189,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                             ret_arr.add(slot as usize),
                             itupdesc.cast(),
                             att - 1,
-                            err,
+                            &mut *err,
                         );
                         return_on_error!(err);
                         if !ok {
@@ -209,7 +209,7 @@ pub(crate) unsafe fn ord_cur_load_impl(
     hi: u16,
     keep: c_int,
     fwd: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let cursor = c.cast::<OrderedCursor>();
     let ordered = os.cast::<OrderedScan>();
@@ -329,7 +329,7 @@ pub(crate) unsafe fn ord_cur_load_impl(
         sift_r3_pg_mcxt_switch(old);
     }
 }
-pub(crate) unsafe fn ord_slab_restore_impl(c: *mut c_void, slab_cursor: i64, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn ord_slab_restore_impl(c: *mut c_void, slab_cursor: i64, err: &mut SiftErrBuf) {
     unsafe {
         let cursor = c.cast::<OrderedCursor>();
         let ssort = (*cursor).slab_sort;
@@ -350,7 +350,7 @@ pub(crate) unsafe fn ord_slab_seek_impl(
     os: *mut c_void,
     c: *mut c_void,
     want: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let cursor = c.cast::<OrderedCursor>();
@@ -373,7 +373,7 @@ pub(crate) unsafe fn ord_end_slabs_impl(os: *mut c_void, err: *mut SiftErrBuf) {
                 let sput = (*cursor).slab_put;
                 let sget = (*cursor).slab_get;
                 {
-                    sift_f2as_pg_scan_sort_end_pg(ssort, sput, sget, err);
+                    sift_f2as_pg_scan_sort_end_pg(ssort, sput, sget, &mut *err);
                     (*cursor).slab_sort = ptr::null_mut::<c_void>();
                 }
                 return_on_error!(err);
@@ -442,14 +442,14 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         let heap = host_alloc_in(pcx, cap * size_of::<c_int>(), 4, false);
         (*ordered).cur = cur.cast();
         (*ordered).heap = heap.cast();
-        crate::leaf::pg::sift_f2as_pg_ord_reg_release(pcx, os, err);
+        crate::leaf::pg::sift_f2as_pg_ord_reg_release(pcx, os, &mut *err);
         if err_failed(err) {
             sift_r3_pg_mcxt_switch(old);
             return;
         }
         let survey = (*state).survey;
         let want_slab =
-            first == 0 && !survey && sift_f2as_pg_slab_wanted(rel.cast(), s, e, tv, err);
+            first == 0 && !survey && sift_f2as_pg_slab_wanted(rel.cast(), s, e, tv, &mut *err);
         if err_failed(err) {
             sift_r3_pg_mcxt_switch(old);
             return;
@@ -496,7 +496,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 if err_failed(err) || pin.is_null() {
                     break;
                 }
-                let nspans = sift_f2as_pg_ord_part_open(os, cursor.cast(), pin, d, pcx, err);
+                let nspans = sift_f2as_pg_ord_part_open(os, cursor.cast(), pin, d, pcx, &mut *err);
                 if err_failed(err) {
                     break;
                 }
@@ -517,7 +517,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                             e,
                             tv,
                             mver,
-                            err,
+                            &mut *err,
                         ));
                 if err_failed(err) {
                     break;
@@ -560,7 +560,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
 pub(crate) unsafe fn ord_begin_init_impl(
     scan: *mut sift_abi::HostF2Scan,
     fwd: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let index_scan = scan.cast::<IndexScanPrefix>();
     unsafe {

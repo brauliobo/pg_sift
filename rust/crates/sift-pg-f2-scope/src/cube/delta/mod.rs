@@ -79,7 +79,7 @@ unsafe fn read_slice_cube_opt(
     m: *const SiftScopeMetaC,
     slice_id: u32,
     q: &SiftScopeQueryNeedsC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<SiftScopeCubeAccC>, SiftStatus> {
     unsafe {
         crate::f2::cube::read_init_opt(|out, ok| {
@@ -88,14 +88,12 @@ unsafe fn read_slice_cube_opt(
     }
 }
 #[inline]
-fn l1_can_serve(m: &SiftScopeMetaC, q: *const SiftScopeQueryNeedsC) -> bool {
+fn l1_can_serve(m: &SiftScopeMetaC, q: &SiftScopeQueryNeedsC) -> bool {
     if (m.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) == 0 {
         return true;
     }
-    if q.is_null() {
-        return false;
-    }
-    let qr = unsafe { &*q };
+
+    let qr = q;
     !qr.distinct && qr.has_need && qr.need.dim_mask == 0
 }
 #[inline]
@@ -145,7 +143,7 @@ unsafe fn fold_gran_cube(
     dst: *mut SiftScopeCubeAccC,
     src: *const SiftScopeCubeAccC,
     map: *const SiftScopeDictMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let dsh = (*dst).shape;
@@ -165,7 +163,7 @@ unsafe fn rows_cube(
     mode: RowMode,
     shape: SiftScopeShapeC,
     out: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mr, month) = (&*m, q.month);
@@ -244,7 +242,7 @@ pub unsafe fn sift_rs_f2a_scope_cube_take_out(
     acc: *mut SiftScopeCubeAccC,
     sub: *const SiftScopeCubeAccC,
     q: *const SiftScopeQueryNeedsC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -267,7 +265,7 @@ unsafe fn granule_gross(
     e: *const HostScopeEntity,
     shape: SiftScopeShapeC,
     out: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let month = q.month;
@@ -332,7 +330,7 @@ unsafe fn replace_granule(
     q: &SiftScopeQueryNeedsC,
     e: *const HostScopeEntity,
     st_out: &mut SiftScopeDeltaStatsC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let shape = (*acc).shape;
@@ -384,7 +382,7 @@ unsafe fn apply_dead(
     q: &SiftScopeQueryNeedsC,
     e: *const HostScopeEntity,
     st_out: &mut SiftScopeDeltaStatsC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let cov = sift_f2a_derived_classify_leaf_full(
@@ -438,7 +436,7 @@ unsafe fn granule_contribution(
     shape: SiftScopeShapeC,
     acc: *mut SiftScopeCubeAccC,
     st_out: &mut SiftScopeDeltaStatsC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let month = q.month;

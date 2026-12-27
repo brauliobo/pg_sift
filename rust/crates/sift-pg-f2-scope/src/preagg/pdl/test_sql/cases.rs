@@ -83,7 +83,7 @@ pub(crate) unsafe fn sift_host_test_list_emit_cell(
         f2t_srf_put_rs(rsi, &v, &n)
     });
 }
-pub(crate) unsafe fn sift_host_test_list_emit_cube(
+pub(crate) fn sift_host_test_list_emit_cube(
     rsi: *mut c_void,
     part_gen: i64,
     ng: i32,

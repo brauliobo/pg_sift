@@ -13,7 +13,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
     index: *mut sift_abi::HostRel,
     base: *const c_void,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    previous: *const SiftDerivedLedger,
+    previous: &SiftDerivedLedger,
     parts: *const SiftDerivedSourcePart,
     n: c_int,
     split: *const SiftPreaggSplitOut,

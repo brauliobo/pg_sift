@@ -4,11 +4,12 @@ use crate::crt::test::f1_dir::{
     BuildState, PublishArg, SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_SHARED,
 };
 use crate::f1::store::host::StoreLock;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 pub(super) fn legacy_dirty_bit_rs(
     l: &CSiftLiveBridge,
     sbidx: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> CtResult<()> {
     unsafe {
         let b = 8u64 + u64::from(sbidx / 8);
@@ -95,7 +96,7 @@ pub(super) fn run_live_repair(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
             _pad: 0,
             nbits: u64::from(nsb),
         };
-        let st = sift_rs_f1_store_new_gen(idx.cast(), &mut l.generation, err);
+        let st = sift_rs_f1_store_new_gen(idx.cast(), &mut l.generation, &mut *err);
         if !st.is_ok() {
             maint_unlock(idx.cast(), true);
             let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
@@ -118,7 +119,7 @@ pub(super) fn run_live_repair(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
             &mut l.first,
             &mut l.npages,
         );
-        let st = crate::f1::store::host::wt_finish_op(wt, err);
+        let st = crate::f1::store::host::wt_finish_op(wt, &mut *err);
         if !st.is_ok() {
             maint_unlock(idx.cast(), true);
             let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
@@ -136,7 +137,7 @@ pub(super) fn run_live_repair(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
             sift_live_clear(&l, sb, &rank, 1);
         }
         for &sb in &sbs {
-            legacy_dirty_bit_rs(&l, sb, err)?;
+            legacy_dirty_bit_rs(&l, sb, &mut *err)?;
         }
         let put_stage =
             |name: &str, a: &CSiftLiveAudit, dr: i32, eb: *mut SiftErrBuf| -> CtResult<()> {
@@ -161,9 +162,13 @@ pub(super) fn run_live_repair(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
                         eb: *mut SiftErrBuf|
          -> CtResult<()> {
             let st = if repair {
-                crate::guard::run_ffi(eb, || sift_rs_f1_live_repair(lp, units.as_ptr(), nsb, aud))
+                crate::guard::run_ffi(eb, || {
+                    sift_rs_f1_live_repair(lp, opt_slice(units.as_ptr(), nsb as usize), aud)
+                })
             } else {
-                crate::guard::run_ffi(eb, || sift_rs_f1_live_audit(lp, units.as_ptr(), nsb, aud))
+                crate::guard::run_ffi(eb, || {
+                    sift_rs_f1_live_audit(lp, opt_slice(units.as_ptr(), nsb as usize), aud)
+                })
             };
             if !st.is_ok() {
                 maint_unlock(idx.cast(), true);
@@ -219,7 +224,7 @@ pub(super) fn wt_begin_meta_finish<F>(
     f: F,
 ) -> CtResult<()>
 where
-    F: FnOnce(*mut c_void, *mut SiftErrBuf) -> CtResult<()>,
+    F: FnOnce(*mut c_void, &mut SiftErrBuf) -> CtResult<()>,
 {
     let mut wa = StoreLock::default();
     wa.n0 = 11;
@@ -228,7 +233,7 @@ where
     let st = unsafe { wa.call(err) };
     st.into_result()?;
     let wt = wa.p1;
-    f(wt, err)?;
+    f(wt, unsafe { &mut *err })?;
     let mut ma = pg_leaf!(TestRelation; n0: 11, p1: index, p0: wt);
     crate::crt::test::checked(unsafe { ma.call(err) })?;
     let mut fa = StoreLock::default();

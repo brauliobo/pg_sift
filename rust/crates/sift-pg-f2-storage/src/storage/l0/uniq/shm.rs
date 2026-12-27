@@ -118,30 +118,28 @@ fn entry_is(e: &CShmUniqEntry, k: &CUniqKey) -> bool {
     k.len == SIFT_UNIQ_LEN_EXTERNAL || e.inline_key[..k.len as usize] == k.bytes[..k.len as usize]
 }
 fn entry_free(u: &mut UniqShm, i: u32) {
-    unsafe {
-        sift_r3_uniq_step_unlink();
-        let e_hash = u.slot[i as usize].key_hash;
-        let prev = u.slot[i as usize].prev_slot;
-        let next = u.slot[i as usize].next_slot;
-        if prev != 0 {
-            u.slot[prev as usize - 1].next_slot = next;
-        } else {
-            u.bucket[bucket_of(e_hash)] = next;
-        }
-        if next != 0 {
-            u.slot[next as usize - 1].prev_slot = prev;
-        }
-        u.slot[i as usize].state = SIFT_UNIQ_FREE;
-        if (i as usize) < SIFT_UNIQ_SHM_SLOTS {
-            let st_idx = (e_hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
-            u.slot[i as usize].next_slot = u.stripe[st_idx].free_head;
-            u.stripe[st_idx].free_head = i + 1;
-        } else {
-            sift_r3_uniq_lwlock_acq(u.spare.lock.as_mut_ptr().cast(), true);
-            u.slot[i as usize].next_slot = u.spare.free_head;
-            u.spare.free_head = i + 1;
-            sift_r3_uniq_lwlock_rel(u.spare.lock.as_mut_ptr().cast());
-        }
+    sift_r3_uniq_step_unlink();
+    let e_hash = u.slot[i as usize].key_hash;
+    let prev = u.slot[i as usize].prev_slot;
+    let next = u.slot[i as usize].next_slot;
+    if prev != 0 {
+        u.slot[prev as usize - 1].next_slot = next;
+    } else {
+        u.bucket[bucket_of(e_hash)] = next;
+    }
+    if next != 0 {
+        u.slot[next as usize - 1].prev_slot = prev;
+    }
+    u.slot[i as usize].state = SIFT_UNIQ_FREE;
+    if (i as usize) < SIFT_UNIQ_SHM_SLOTS {
+        let st_idx = (e_hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);
+        u.slot[i as usize].next_slot = u.stripe[st_idx].free_head;
+        u.stripe[st_idx].free_head = i + 1;
+    } else {
+        sift_r3_uniq_lwlock_acq(u.spare.lock.as_mut_ptr().cast(), true);
+        u.slot[i as usize].next_slot = u.spare.free_head;
+        u.spare.free_head = i + 1;
+        sift_r3_uniq_lwlock_rel(u.spare.lock.as_mut_ptr().cast());
     }
 }
 fn owned_release_where<F: Fn(&Owned) -> bool>(first: usize, pick: F) {
@@ -202,89 +200,83 @@ fn take_free(u: &mut UniqShm, st_idx: usize) -> u32 {
     }
 }
 fn take_spare(u: &mut UniqShm) -> u32 {
-    unsafe {
-        let lock_ptr = u.spare.lock.as_mut_ptr().cast();
-        sift_r3_uniq_lwlock_acq(lock_ptr, true);
-        let i = if u.spare.free_head != 0 {
-            let v = u.spare.free_head;
-            u.spare.free_head = u.slot[v as usize - 1].next_slot;
-            v
-        } else if (u.spare.used as usize) < SIFT_UNIQ_SHM_SPARE {
-            let v = (SIFT_UNIQ_SHM_SLOTS as u32) + u.spare.used + 1;
-            u.spare.used += 1;
-            v
-        } else {
-            0
-        };
-        sift_r3_uniq_lwlock_rel(lock_ptr);
-        i
-    }
+    let lock_ptr = u.spare.lock.as_mut_ptr().cast();
+    sift_r3_uniq_lwlock_acq(lock_ptr, true);
+    let i = if u.spare.free_head != 0 {
+        let v = u.spare.free_head;
+        u.spare.free_head = u.slot[v as usize - 1].next_slot;
+        v
+    } else if (u.spare.used as usize) < SIFT_UNIQ_SHM_SPARE {
+        let v = (SIFT_UNIQ_SHM_SLOTS as u32) + u.spare.used + 1;
+        u.spare.used += 1;
+        v
+    } else {
+        0
+    };
+    sift_r3_uniq_lwlock_rel(lock_ptr);
+    i
 }
 fn sweep_ended(u: &mut UniqShm, st_idx: usize) {
-    unsafe {
-        let at = sift_r3_uniq_completions();
-        let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-        let bbase = st_idx * BUCKETS_PER_STRIPE;
-        let mut xids: Vec<u32> = Vec::new();
-        sift_r3_uniq_lwlock_acq(lock_ptr, false);
+    let at = sift_r3_uniq_completions();
+    let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
+    let bbase = st_idx * BUCKETS_PER_STRIPE;
+    let mut xids: Vec<u32> = Vec::new();
+    sift_r3_uniq_lwlock_acq(lock_ptr, false);
+    for b in 0..BUCKETS_PER_STRIPE {
+        let mut link = u.bucket[bbase + b];
+        while link != 0 {
+            let e = &u.slot[link as usize - 1];
+            if e.state == SIFT_UNIQ_ACTIVE {
+                xids.push(e.xid);
+            }
+            link = e.next_slot;
+        }
+    }
+    sift_r3_uniq_lwlock_rel(lock_ptr);
+    xids.sort_unstable();
+    xids.dedup();
+    xids.retain(|&x| !sift_r3_uniq_xid_runs(x));
+    sift_r3_uniq_lwlock_acq(lock_ptr, true);
+    u.stripe[st_idx].swept_at = at;
+    if !xids.is_empty() {
         for b in 0..BUCKETS_PER_STRIPE {
             let mut link = u.bucket[bbase + b];
             while link != 0 {
-                let e = &u.slot[link as usize - 1];
-                if e.state == SIFT_UNIQ_ACTIVE {
-                    xids.push(e.xid);
+                let next = u.slot[link as usize - 1].next_slot;
+                let st = u.slot[link as usize - 1].state;
+                let x = u.slot[link as usize - 1].xid;
+                if st == SIFT_UNIQ_ACTIVE && xids.binary_search(&x).is_ok() {
+                    entry_free(u, link - 1);
                 }
-                link = e.next_slot;
+                link = next;
             }
         }
-        sift_r3_uniq_lwlock_rel(lock_ptr);
-        xids.sort_unstable();
-        xids.dedup();
-        xids.retain(|&x| !sift_r3_uniq_xid_runs(x));
-        sift_r3_uniq_lwlock_acq(lock_ptr, true);
-        u.stripe[st_idx].swept_at = at;
-        if !xids.is_empty() {
-            for b in 0..BUCKETS_PER_STRIPE {
-                let mut link = u.bucket[bbase + b];
-                while link != 0 {
-                    let next = u.slot[link as usize - 1].next_slot;
-                    let st = u.slot[link as usize - 1].state;
-                    let x = u.slot[link as usize - 1].xid;
-                    if st == SIFT_UNIQ_ACTIVE && xids.binary_search(&x).is_ok() {
-                        entry_free(u, link - 1);
-                    }
-                    link = next;
-                }
-            }
-        }
-        sift_r3_uniq_lwlock_rel(lock_ptr);
     }
+    sift_r3_uniq_lwlock_rel(lock_ptr);
 }
 fn reserve_slot(u: &mut UniqShm, st_idx: usize) -> u32 {
-    unsafe {
-        let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
-        sift_r3_uniq_lwlock_acq(lock_ptr, true);
-        let i = take_free(u, st_idx);
-        if i != 0 {
-            return i;
-        }
-        let comp = sift_r3_uniq_completions();
-        let swept = u.stripe[st_idx].swept_at;
-        if comp.wrapping_sub(swept) < SWEEP_EVERY {
-            let sp = take_spare(u);
-            if sp != 0 {
-                return sp;
-            }
-        }
-        if comp == swept {
-            return 0;
-        }
-        sift_r3_uniq_lwlock_rel(lock_ptr);
-        sweep_ended(u, st_idx);
-        sift_r3_uniq_lwlock_acq(lock_ptr, true);
-        let i = take_free(u, st_idx);
-        if i != 0 { i } else { take_spare(u) }
+    let lock_ptr = u.stripe[st_idx].lock.as_mut_ptr().cast();
+    sift_r3_uniq_lwlock_acq(lock_ptr, true);
+    let i = take_free(u, st_idx);
+    if i != 0 {
+        return i;
     }
+    let comp = sift_r3_uniq_completions();
+    let swept = u.stripe[st_idx].swept_at;
+    if comp.wrapping_sub(swept) < SWEEP_EVERY {
+        let sp = take_spare(u);
+        if sp != 0 {
+            return sp;
+        }
+    }
+    if comp == swept {
+        return 0;
+    }
+    sift_r3_uniq_lwlock_rel(lock_ptr);
+    sweep_ended(u, st_idx);
+    sift_r3_uniq_lwlock_acq(lock_ptr, true);
+    let i = take_free(u, st_idx);
+    if i != 0 { i } else { take_spare(u) }
 }
 pub unsafe fn sift_uniq_key_begin(
     k: *mut CUniqKey,
@@ -503,7 +495,7 @@ pub(crate) fn uniq_shm_reserve_impl(
         Ok(true)
     }
 }
-pub unsafe fn sift_r3_uniq_shm_probe(k: &CUniqKey, hits: &mut CUniqHits) -> Result<(), SiftError> {
+pub fn sift_r3_uniq_shm_probe(k: &CUniqKey, hits: &mut CUniqHits) -> Result<(), SiftError> {
     uniq_shm_probe_impl(k, hits)
 }
 pub unsafe fn sift_r3_uniq_shm_reserve(

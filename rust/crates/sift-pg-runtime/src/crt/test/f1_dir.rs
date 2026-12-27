@@ -277,7 +277,7 @@ pub(crate) fn dir_parts_srf_rs(
     index: *mut sift_abi::HostRel,
     segs: *mut *mut CSiftSegEntry,
     parts: *mut *mut CSiftDirPart,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> CtResult<i32> {
     let mut snap = ptr::null_mut();
     let st = dir_read_rs(index, true, ptr::null(), &mut snap, err);
@@ -493,7 +493,7 @@ pub(super) fn run_dir_parts(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
     unsafe {
         let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
         let (mut parts, mut segs) = (ptr::null_mut(), ptr::null_mut());
-        let np = dir_parts_srf_rs(fc.cast(), idx.cast(), &mut segs, &mut parts, err)?;
+        let np = dir_parts_srf_rs(fc.cast(), idx.cast(), &mut segs, &mut parts, &mut *err)?;
         for &p in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
             let g = (*segs.add(p.first as usize)).generation;
             srf_put(
@@ -531,7 +531,7 @@ pub(super) fn run_dir_part_bounds(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
     unsafe {
         let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
         let (mut parts, mut segs) = (ptr::null_mut(), ptr::null_mut());
-        let np = dir_parts_srf_rs(fc.cast(), idx.cast(), &mut segs, &mut parts, err)?;
+        let np = dir_parts_srf_rs(fc.cast(), idx.cast(), &mut segs, &mut parts, &mut *err)?;
         for &p in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
             let want = part_key((*segs.add(p.first as usize)).generation);
             let mut b: SiftBound = core::mem::zeroed();
@@ -603,7 +603,7 @@ pub(super) fn run_dir_nested(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<
     unsafe {
         let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
         let (mut parts, mut segs) = (ptr::null_mut(), ptr::null_mut());
-        let np = dir_parts_srf_rs(fc.cast(), idx.cast(), &mut segs, &mut parts, err)?;
+        let np = dir_parts_srf_rs(fc.cast(), idx.cast(), &mut segs, &mut parts, &mut *err)?;
         for (i, &p) in (sift_pg_base::guard::opt_slice(parts, np.max(0) as usize))
             .iter()
             .enumerate()

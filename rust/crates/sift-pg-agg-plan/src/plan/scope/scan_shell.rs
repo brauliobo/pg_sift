@@ -177,7 +177,7 @@ pub unsafe fn sift_jpar_guard_push(dsm: *mut c_void, attached: *mut bool, is_bui
         }
     });
 }
-pub unsafe fn sift_jpar_guard_pop() {
+pub fn sift_jpar_guard_pop() {
     JPAR_GUARDS.with(|g| {
         let mut g = g.borrow_mut();
         if g.depth > 0 {
@@ -185,15 +185,15 @@ pub unsafe fn sift_jpar_guard_pop() {
         }
     });
 }
-pub unsafe fn sift_jpar_try_claim_build(dsm: *mut c_void) -> bool {
+pub fn sift_jpar_try_claim_build(dsm: *mut c_void) -> bool {
     !dsm.is_null() && leaf_q(3, dsm, ptr::null(), 1) != 0
 }
-pub unsafe fn sift_jpar_mark_error(dsm: *mut c_void) {
+pub fn sift_jpar_mark_error(dsm: *mut c_void) {
     if !dsm.is_null() {
         let _ = leaf_q(3, dsm, ptr::null(), 2);
     }
 }
-pub unsafe fn sift_jpar_has_error(dsm: *const c_void) -> bool {
+pub fn sift_jpar_has_error(dsm: *const c_void) -> bool {
     !dsm.is_null() && leaf_q(3, dsm, ptr::null(), 3) != 0
 }
 pub unsafe extern "C" fn sift_jpar_buf_append(
@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_jpar_buf_append(
         )
     }
 }
-pub unsafe fn sift_jpar_publish(dsm: *mut c_void, shared_ok: bool) {
+pub fn sift_jpar_publish(dsm: *mut c_void, shared_ok: bool) {
     if !dsm.is_null() {
         let flag = if shared_ok {
             1usize as *const c_void
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn sift_jpar_finish_stats(dsm: *const c_void, out: *mut CS
     }
     let workers = leaf_q(3, dsm, out.cast(), 8) as u32;
     if workers > 0 {
-        unsafe { sift_stat_add(SIFT_STAT_WORKERS, i64::from(workers)) };
+        sift_stat_add(SIFT_STAT_WORKERS, i64::from(workers));
     }
 }
 /* ---- 2. Star Row & Shape ---- */

@@ -57,7 +57,7 @@ fn gord_prefix(s: &[u8]) -> i64 {
     }
     (p ^ 0x8000_0000_0000_0000u64) as i64
 }
-unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn gmem_sort(g: &mut ColGOrdMemC, b: u32, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         if *g.bdone.add(b as usize) {
             return Ok(());
@@ -133,7 +133,7 @@ unsafe fn gmem_sort_range(
     g: *mut ColGOrdMemC,
     from: u32,
     to: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if from >= to || (*g).nb == 0 {
@@ -161,7 +161,7 @@ unsafe fn gmem_rank(
     g: *mut ColGOrdMemC,
     key: i64,
     after: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         if key < (*g).kmin {
@@ -192,7 +192,7 @@ pub(crate) unsafe fn gmem_ranges_impl(
     mcxt: *mut HostMemCtx,
     pv: *mut GOrdPairC,
     nv: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let pairs = sift_pg_base::guard::opt_slice(pv, nv as usize);
@@ -257,7 +257,7 @@ pub(crate) unsafe fn gord_mem_text_impl(
     collid: u32,
     v_idx: usize,
     mc: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let bytes = collate_is_c(collid);
@@ -419,7 +419,7 @@ unsafe fn ensure_src_cx(
     src: *mut crate::abi::src::SiftColSourceC,
     off: usize,
     name: &'static core::ffi::CStr,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut HostMemCtx, SiftStatus> {
     unsafe {
         let cx_p = src_field_mut::<*mut HostMemCtx>(src, off);
@@ -436,13 +436,13 @@ unsafe fn ensure_src_cx(
 }
 pub(crate) unsafe fn gorder_cx_impl(
     src: *mut crate::abi::src::SiftColSourceC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut HostMemCtx, SiftStatus> {
     unsafe { ensure_src_cx(src, CS_OFF_GCX, c"sift col global order", err) }
 }
 unsafe fn gexact_cx_impl(
     src: *mut crate::abi::src::SiftColSourceC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut HostMemCtx, SiftStatus> {
     unsafe { ensure_src_cx(src, CS_OFF_GXCX, c"sift col unit exactness", err) }
 }
@@ -450,7 +450,7 @@ unsafe fn gorder_view(
     cur: *mut ColCursorC,
     col: c_int,
     want: *const SiftCGOrdWantC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let seg = (*cur).seg;
@@ -545,7 +545,7 @@ unsafe fn gorder_all(
     vals: &mut [i64; SIFT_GORD_PIN_MAX],
     nvals: &mut c_int,
     collid: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         *gleaf = -1;
@@ -622,7 +622,7 @@ unsafe fn gorder_all(
 unsafe fn gorder_by_group(
     src: *mut crate::abi::src::SiftColSourceC,
     col: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     unsafe {
         let ncols = (*src_field::<*const SiftColSchema>(src, CS_OFF_SCHEMA)).ncols;
@@ -662,11 +662,11 @@ pub unsafe fn sift_rs_col_gorder_open(
     npin: c_int,
     pinleaf: *const c_int,
     pinval: *const i64,
-    grouped: *mut c_int,
+    grouped: &mut c_int,
     collid: u32,
     want: *const SiftCGOrdWantC,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
+    out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<c_int, SiftStatus> {

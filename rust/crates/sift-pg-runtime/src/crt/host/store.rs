@@ -26,7 +26,7 @@ pub(crate) unsafe fn sift_store_host_mcxt_alloc(
     cx: *mut HostMemCtx,
     bytes: usize,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out, |result| {
@@ -36,14 +36,14 @@ pub(crate) unsafe fn sift_store_host_mcxt_alloc(
 }
 pub(crate) unsafe fn sift_store_host_raise_invariant(
     msg: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let s = unsafe { cstr_or_empty(msg) };
     unsafe { set_invariant(err, s) }
 }
 pub(crate) unsafe fn sift_store_host_raise_no_owner(
     relid: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let lbl = cstr_or_empty(
@@ -67,8 +67,8 @@ pub(crate) unsafe fn sift_store_host_call_owns_rel(
     f: OwnsRelFn,
     relid: u32,
     is_table: bool,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out, |result| {
@@ -92,8 +92,8 @@ pub(crate) unsafe fn sift_qual_host_col_info(
 }
 pub(crate) unsafe fn sift_qual_host_node_expr_type(
     node: *const PgNode,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
+    out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out, |result| {
@@ -141,8 +141,8 @@ pub(crate) unsafe fn sift_qual_host_numeric_exact(
     scale: c_int,
     datum: usize,
     eq: bool,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out, |result| {
@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_qual_host_clause_kind(clause: *const PgNode) -> u32 {
 pub(crate) unsafe fn sift_qual_host_bool_qual(
     clause: *mut PgNode,
     out_op: *mut *mut PgNode,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out_op, |result| {
@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_qual_host_copy_opexpr(
     out_r: &mut *mut PgNode,
     out_opno: &mut u32,
     out_nargs: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
         crate::crt::host::outputs(|(result_p0, result_p1, result_p2, result_u0, result_i0)| {
@@ -215,7 +215,7 @@ pub(crate) unsafe fn sift_qual_host_commute_opexpr(
     lp: *mut *mut PgNode,
     rp: *mut *mut PgNode,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out_ok, |result| {
@@ -275,10 +275,10 @@ pub(crate) fn sift_qual_host_elem_type(arr_type: u32) -> u32 {
 pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(
     arr_datum: usize,
     elemtype: u32,
-    out_el: *mut *mut usize,
-    out_nl: *mut *mut bool,
-    out_n: *mut c_int,
-    err: *mut SiftErrBuf,
+    out_el: &mut *mut usize,
+    out_nl: &mut *mut bool,
+    out_n: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
         crate::crt::host::outputs(|(result_p0, result_p1, result_i0)| {
@@ -295,11 +295,10 @@ pub(crate) unsafe fn sift_qual_host_deconstruct_datum_array(
         })
     } {
         Ok((result_p0, result_p1, result_i0)) => {
-            unsafe {
-                *out_el = result_p0.cast();
-                *out_nl = result_p1.cast();
-                *out_n = result_i0 as c_int;
-            }
+            *out_el = result_p0.cast();
+            *out_nl = result_p1.cast();
+            *out_n = result_i0 as c_int;
+
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -309,7 +308,7 @@ pub(crate) unsafe fn sift_qual_host_copy_saop_strip_lhs(
     sa: *mut PgNode,
     l: *mut PgNode,
     out: *mut *mut PgNode,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out, |result| pg::sift_crt_pg_qual_left(sa, l, result, err))
@@ -328,7 +327,7 @@ pub(crate) unsafe fn sift_qual_host_nulltest_inspect(
 pub(crate) unsafe fn sift_qual_host_copy_nulltest_strip(
     nt: *mut PgNode,
     out: *mut *mut PgNode,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out, |result| pg::sift_crt_pg_qual_right(nt, result, err))

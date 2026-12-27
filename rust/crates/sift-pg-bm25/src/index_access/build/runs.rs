@@ -70,7 +70,7 @@ pub(crate) fn build_scan_left(bs: &mut BuildCtx) -> usize {
         let inv_bytes = if bs.inv.is_null() {
             0
         } else {
-            crate::inv_api::sift_inv_mem_bytes(bs.inv)
+            crate::inv_api::sift_inv_mem_bytes(&*bs.inv)
         };
         bs.scan_bytes = bm25a_mcxt_mem_allocated(bs.cxt, true) + inv_bytes;
         bs.scan_budget.saturating_sub(bs.scan_bytes)
@@ -97,7 +97,7 @@ impl BuildCtx {
         if self.inv.is_null() {
             0
         } else {
-            unsafe { crate::inv_api::sift_inv_spill_space(self.inv) }
+            unsafe { crate::inv_api::sift_inv_spill_space(&*self.inv) }
         }
     }
     fn park_inv(&self) -> Result<(), SiftError> {
@@ -302,7 +302,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
         let inv_empty = bs.inv_empty();
         if bs.runs.is_empty()
             && !inv_empty
-            && !crate::inv_api::sift_inv_write_fits(bs.inv, build_scan_left(bs))
+            && !crate::inv_api::sift_inv_write_fits(&*bs.inv, build_scan_left(bs))
         {
             spill(bs)?;
         }

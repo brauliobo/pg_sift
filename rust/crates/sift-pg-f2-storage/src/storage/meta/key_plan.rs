@@ -209,9 +209,9 @@ unsafe fn add_set(c: &SiftKeyCol, k: &mut ColCon, vals: *const SiftKeyValC, n: i
         }
     }
 }
-unsafe fn starts_with(v: *const SiftKeyValC, pfx: *const SiftKeyValC) -> bool {
+unsafe fn starts_with(v: &SiftKeyValC, pfx: &SiftKeyValC) -> bool {
     unsafe {
-        let (vr, pr) = (&*v, &*pfx);
+        let (vr, pr) = (v, pfx);
         if vr.len < pr.len {
             return false;
         }
@@ -298,7 +298,7 @@ fn settle(c: &SiftKeyCol, k: &mut ColCon) {
                 } else {
                     cmp_val(c, v, k.hi)
                 };
-                let pfx_ok = k.pfx.is_null() || { starts_with(v, k.pfx) };
+                let pfx_ok = k.pfx.is_null() || { starts_with(&*v, &*k.pfx) };
                 if (rl > 0 || (rl == 0 && k.lo_incl))
                     && (rh < 0 || (rh == 0 && k.hi_incl))
                     && pfx_ok

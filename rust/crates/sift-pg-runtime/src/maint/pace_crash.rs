@@ -588,7 +588,7 @@ pub(crate) fn sift_maint_crash_end(worker: c_int) {
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
         let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
-        let rc = unsafe { sift_rs_crash_end(dd, worker, err.as_mut_ptr(), err.len()) };
+        let rc = sift_rs_crash_end(dd, worker, err.as_mut_ptr(), err.len());
         if rc != 0 {
             return crash_raise(rc, &err);
         }
@@ -599,8 +599,7 @@ pub(crate) fn sift_maint_crash_count_delete(db: u32, rel: u32, kind: u8) {
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
         let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
-        let rc =
-            unsafe { sift_rs_crash_count_delete(dd, db, rel, kind, err.as_mut_ptr(), err.len()) };
+        let rc = sift_rs_crash_count_delete(dd, db, rel, kind, err.as_mut_ptr(), err.len());
         if rc != 0 {
             return crash_raise(rc, &err);
         }
@@ -700,7 +699,7 @@ pub(super) unsafe fn sift_maint_crash_reap_leftovers(
         });
     }
 }
-pub(crate) unsafe fn sift_maint_crash_quarantine_reason(
+pub(crate) fn sift_maint_crash_quarantine_reason(
     db: u32,
     rel: u32,
     buf: *mut c_char,
@@ -710,9 +709,7 @@ pub(crate) unsafe fn sift_maint_crash_quarantine_reason(
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
         let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
-        let rc = unsafe {
-            sift_rs_crash_walk_rel(dd, db, rel, false, buf, sz, err.as_mut_ptr(), err.len())
-        };
+        let rc = sift_rs_crash_walk_rel(dd, db, rel, false, buf, sz, err.as_mut_ptr(), err.len());
         if rc < 0 {
             return crash_raise(rc, &err);
         }
@@ -725,18 +722,16 @@ pub(crate) fn sift_maint_crash_clear_count(db: u32, rel: u32) {
     pg_call(|| {
         let mut err: [c_char; 512] = [0; 512];
         let dd = leaf_q(1, ptr::null(), ptr::null(), 16) as usize as *const c_char;
-        let rc = unsafe {
-            sift_rs_crash_walk_rel(
-                dd,
-                db,
-                rel,
-                true,
-                ptr::null_mut(),
-                0,
-                err.as_mut_ptr(),
-                err.len(),
-            )
-        };
+        let rc = sift_rs_crash_walk_rel(
+            dd,
+            db,
+            rel,
+            true,
+            ptr::null_mut(),
+            0,
+            err.as_mut_ptr(),
+            err.len(),
+        );
         if rc < 0 {
             return crash_raise(rc, &err);
         }

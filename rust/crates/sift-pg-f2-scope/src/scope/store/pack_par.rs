@@ -15,6 +15,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SUB_PLANES};
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 pub(crate) const SIFT_SCOPE_PACK_WINDOW_MAX: usize = 64 << 20;
 pub(crate) use super::pg_leaf::{
@@ -142,7 +143,7 @@ fn pack_one(w: &PackWindow, thread: i32, i: u32) {
                 raw_ptr,
                 w.start + u64::from(off),
                 len,
-                w.spans,
+                opt_slice(w.spans, w.nspans as usize),
                 w.nspans,
                 true,
             )
@@ -450,7 +451,7 @@ pub(crate) fn pack_subs_core(
         Ok(si_len)
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_pack_subs_to(
+pub(crate) fn sift_rs_f2b_pack_subs_to(
     raw_obj: *const CSiftScopeSection,
     start: u64,
     raw_len: u64,

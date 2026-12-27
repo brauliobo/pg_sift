@@ -32,6 +32,8 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::posting::tf::{CGroupBounds, CTfPos};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_core::bm25::simd::SiftGrp;
 pub unsafe fn sift_post_bmw128_ub(
     c: *mut CSiftPostingCursor,
@@ -47,7 +49,7 @@ pub unsafe fn sift_post_bmw128_ub(
             let mut out: f32 = -1.0;
             crate::query_api::checked_result(|| {
                 sift_rs_ps_bmw128_ub(
-                    (*c).stream,
+                    &*(*c).stream,
                     c.cast(),
                     &PS_OPS,
                     rank_lo,
@@ -97,7 +99,7 @@ unsafe extern "C" fn list_restart_seek(cur: *mut SiftCur, target: u32) -> *const
             let (mut off, mut prev, mut rr) = (0u64, 0u64, 0u32);
             let tkey = (u64::from(target) << SIFT_GROUP_SHIFT) << (*cur).u.ls.ob;
             let rc = sift_rs_list_restart_seek(
-                (*c).list_restarts,
+                opt_slice((*c).list_restarts, ((*c).nlist_restart as usize) * 24),
                 (*c).nlist_restart,
                 tkey,
                 (*cur).u.ls.i,
@@ -165,7 +167,7 @@ pub unsafe extern "C" fn sift_post_rewind(c: *mut CSiftPostingCursor) {
     unsafe {
         if !(*c).stream.is_null() && sift_rs_ps_is_list(&*(*c).stream) {
             let (mut ob, mut w) = (0u8, 0u32);
-            sift_rs_ps_rewind_list((*c).stream, &mut ob, &mut w);
+            sift_rs_ps_rewind_list(&mut *(*c).stream, &mut ob, &mut w);
             sift_cur_blob(
                 &raw mut (*c).cur,
                 EMPTY_LIST.as_ptr(),
@@ -228,7 +230,13 @@ unsafe fn fill_uniform_bounds_free(c: &mut CSiftPostingCursor, gids: *mut u32, l
             check_r3(st, &eb);
         }
         c.bounds = braw.cast::<CGroupBounds>();
-        sift_rs_post_fill_uniform_bounds(c.bounds, gids, lo, cnt, c.info.max_bound);
+        sift_rs_post_fill_uniform_bounds(
+            opt_slice_mut(c.bounds, cnt as usize),
+            gids,
+            lo,
+            cnt,
+            c.info.max_bound,
+        );
         if !gids.is_null() {
             pg_pfree(gids);
         }
@@ -310,7 +318,13 @@ pub unsafe extern "C" fn sift_post_bounds(
             }
             pg_post_phase(3);
             let keys_ptr = (*c).blob.add(12).cast::<u32>();
-            sift_rs_post_expand_bounds((*c).bounds, keys_ptr, (*c).gs, (*c).blkrows, (*c).ng);
+            sift_rs_post_expand_bounds(
+                (*c).bounds,
+                opt_slice(keys_ptr, (*c).ng as usize),
+                (*c).gs,
+                (*c).blkrows,
+                (*c).ng,
+            );
             if !handle.is_null() {
                 segcache_ready(handle);
             }
@@ -365,7 +379,7 @@ unsafe fn list_tf_seek(c: *const CSiftPostingCursor, r: u32) -> CTfPos {
         if !sift_rs_tf_list_seek(
             &mut pos,
             r,
-            (*c).list_restarts,
+            opt_slice((*c).list_restarts, ((*c).nlist_restart as usize) * 24),
             (*c).nlist_restart,
             (*c).l1,
             (*c).nib,
@@ -524,8 +538,7 @@ pub(crate) unsafe fn sift_post_block_tf(
                 blk_rank,
                 (*c).gs.add((*c).cur.u.gr.i as usize),
                 (*c).cur.u.gr.i,
-                (*c).tf_ckpts,
-                (*c).ntf_ckpts,
+                opt_slice((*c).tf_ckpts, (*c).ntf_ckpts as usize),
                 (*c).l1,
                 (*c).nib,
                 (*c).info.nnib,
@@ -554,11 +567,9 @@ pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor) {
             (*c).ng,
             (*c).gs,
             (*c).blkrows,
-            (*c).tf_ckpts,
-            (*c).ntf_ckpts,
-            (*c).windir,
-            (*c).nwin,
-            (*c).list_restarts,
+            opt_slice((*c).tf_ckpts, (*c).ntf_ckpts as usize),
+            opt_slice((*c).windir, (*c).nwin as usize),
+            opt_slice((*c).list_restarts, ((*c).nlist_restart as usize) * 24),
             (*c).nlist_restart,
             (*c).l1,
             (*c).nib,
@@ -582,7 +593,7 @@ pub(crate) unsafe fn pos_cursor_view(
     nck: &mut u32,
     flags: &mut u8,
     inline_pos: &mut *const u8,
-    sr: *mut *mut c_void,
+    sr: &mut *mut c_void,
     posoff: &mut u64,
     cache_slot: *mut *mut *mut RsPosCache,
     mcxt: &mut *mut sift_abi::HostMemCtx,

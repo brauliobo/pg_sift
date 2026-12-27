@@ -144,7 +144,7 @@ pub fn lrow_cur_xid_try(out: &mut u32) -> Result<(), sift_host::SiftError> {
     *out = io.u0 as u32;
     Ok(())
 }
-pub unsafe fn lrow_latest_snap_try(out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
+pub fn lrow_latest_snap_try(out: &mut *mut c_void) -> Result<(), sift_host::SiftError> {
     let mut io = CSiftF2PgIo {
         a: 5,
         ..Default::default()
@@ -155,7 +155,7 @@ pub unsafe fn lrow_latest_snap_try(out: &mut *mut c_void) -> Result<(), sift_hos
 }
 pub unsafe fn lrow_stage_flush_try(
     rel: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || sift_r3_stage_flush(rel)) }
 }
@@ -307,7 +307,7 @@ pub unsafe fn lrow_fetch_and_ack_try(
         && unsafe { row_delta_ack_inner(rel, pk, cid)? }
         && sift_epq_ack_scope_id() == 0
     {
-        let loc = unsafe { t1_rel_loc(rel) };
+        let loc = t1_rel_loc(rel);
         unsafe { sift_f2_slot_note_epq_ack(slot.cast(), ptr::from_ref(&loc), pk, cid) };
     }
     let mut info = CSiftF2PgIo {
@@ -438,7 +438,7 @@ pub unsafe fn t1_stripe_empty(t: *mut c_void, si: c_int) -> bool {
     fence(Ordering::Acquire);
     empty
 }
-pub unsafe fn t1_stripe_entries(t: *mut c_void, si: c_int, n: *mut u16) -> *mut RowLockEntry {
+pub unsafe fn t1_stripe_entries(t: *mut c_void, si: c_int, n: &mut u16) -> *mut RowLockEntry {
     unsafe {
         let tbl = &mut *t.cast::<CSiftRowLockTable>();
         let idx = si as usize;
@@ -465,7 +465,7 @@ pub unsafe fn t1_grow_lock(t: *mut c_void, si: c_int) -> *mut c_void {
             .cast()
     }
 }
-pub unsafe fn t1_rel_loc(rel: *mut sift_abi::HostRel) -> RelFileLocator {
+pub fn t1_rel_loc(rel: *mut sift_abi::HostRel) -> RelFileLocator {
     let loc = crate::leaf::file_locator(rel);
     RelFileLocator {
         spc_oid: loc.spc_oid,
@@ -537,7 +537,7 @@ pub fn t1_point_prepare_rows() {
     unsafe { sift_f2_pg_point(c"sift-rowlock-prepare-rows".as_ptr()) };
 }
 /* ---- Escalation helpers ---- */
-pub unsafe fn esc_attach_shm(create: bool, pglm_out: *mut bool) -> *mut c_void {
+pub unsafe fn esc_attach_shm(create: bool, pglm_out: &mut bool) -> *mut c_void {
     unsafe {
         let mut raw = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
@@ -640,8 +640,8 @@ pub unsafe fn esc_prepared_epoch_inc(s: *mut c_void) {
 pub unsafe fn esc_rel_ids(
     rel: *mut sift_abi::HostRel,
     loc: *mut RelFileLocator,
-    db: *mut u32,
-    rid: *mut u32,
+    db: &mut u32,
+    rid: &mut u32,
 ) {
     let cloc = crate::leaf::file_locator(rel);
     let lr = unsafe { sift_r3_host_rel_lock_id(rel) };
@@ -667,13 +667,13 @@ pub fn esc_backend_cache_kb() -> c_int {
 pub fn esc_temp_file_limit() -> c_int {
     (fi_gucs().i0 >> 32) as c_int
 }
-pub unsafe fn esc_page_lock_try(
+pub fn esc_page_lock_try(
     db: u32,
     r: u32,
     blk: u32,
     mode: c_int,
     dw: bool,
-    acq: *mut bool,
+    acq: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut io = CSiftF2PgIo {
         a: 3,
@@ -685,7 +685,7 @@ pub unsafe fn esc_page_lock_try(
         ..Default::default()
     };
     lock_op(9, &mut io)?;
-    unsafe { *acq = io.b1 };
+    *acq = io.b1;
     Ok(())
 }
 pub fn esc_page_unlock(db: u32, r: u32, blk: u32, mode: c_int) {

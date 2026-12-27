@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_close(arg: *mut c_void) {
 pub unsafe fn sift_rs_f2a_ent_route_iter_open(
     s: &SiftScopeSectionC,
     out: *mut *mut SiftPairIterC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_pck2(13);
@@ -103,7 +103,7 @@ pub unsafe fn sift_rs_f2a_ent_route_iter_open(
 pub unsafe fn sift_rs_f2a_scope_member_iter_open(
     m: &SiftScopeMetaC,
     out: *mut *mut SiftPairIterC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mr = {
@@ -124,9 +124,9 @@ pub unsafe fn sift_rs_f2a_pair_iter_diff(
     new_it: *mut SiftPairIterC,
     cb: *const c_void,
     cb_arg: *mut c_void,
-    old_pairs: *mut u64,
-    new_pairs: *mut u64,
-    err: *mut SiftErrBuf,
+    old_pairs: &mut u64,
+    new_pairs: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_pck2(14);
@@ -175,8 +175,8 @@ pub unsafe fn sift_rs_f2a_pair_iter_diff(
                 }
             }
         }
-        sift_pg_base::guard::write_opt(old_pairs, op);
-        sift_pg_base::guard::write_opt(new_pairs, np);
+        *old_pairs = op;
+        *new_pairs = np;
         SiftStatus::Ok
     }
 }
@@ -195,7 +195,7 @@ pub(crate) struct Pck2ProbeState {
     raw_buf: Vec<u8>,
 }
 impl Pck2ProbeState {
-    unsafe fn load_block(&mut self, blk_idx: u64, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe fn load_block(&mut self, blk_idx: u64, err: &mut SiftErrBuf) -> SiftStatus {
         unsafe {
             if self.cached_blk == blk_idx {
                 return SiftStatus::Ok;
@@ -276,7 +276,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_lower_bound(
     arg: *mut Pck2ProbeState,
     member: i64,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = {
@@ -300,7 +300,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_member_at(
     arg: *mut Pck2ProbeState,
     pos: u32,
     out: *mut SiftScopeMemberSpanC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = {
@@ -331,7 +331,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_ordinal_at(
     arg: *mut Pck2ProbeState,
     pos: u64,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = {
@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_close(arg: *mut Pck2ProbeState) {
 pub unsafe fn sift_rs_f2a_pck2_pairmap(
     s: *const SiftScopeSectionC,
     out: *mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let Some(h) = (match pck2_begin_open(s, 21, out, err) {

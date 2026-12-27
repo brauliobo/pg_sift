@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 fn append_section(
     sections: &mut [CSecInput],
@@ -19,10 +20,10 @@ fn append_section(
 }
 pub unsafe fn sift_r3_part_stream_finish(
     w_raw: *mut c_void,
-    ended_out: *mut *const CPendDelRec,
+    ended_out: &mut *const CPendDelRec,
     nended_out: &mut c_int,
     desc_out: &mut CPartDesc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let w = CStreamPtr(w_raw.cast());
@@ -52,9 +53,9 @@ pub unsafe fn sift_r3_part_stream_finish(
             };
             let dict_len = if has_dictsec { dictsec.len } else { 0 };
             stream_flush_granule_impl(w)?;
-            if !ended_out.is_null() {
-                *ended_out = *w.ended();
-            }
+
+            *ended_out = *w.ended();
+
             *nended_out = *w.nended();
             let mut schema = CStringInfoData {
                 data: ptr::null_mut(),
@@ -295,7 +296,8 @@ pub unsafe fn sift_r3_part_stream_finish(
                 );
             }
             let mut aux = [0u8; SIFT_AUX_BUDGET_SIZE];
-            let inline_b = sift_r3_bs_part_inline_sec_bytes(secs.as_ptr(), nsec);
+            let inline_b =
+                sift_r3_bs_part_inline_sec_bytes(opt_slice(secs.as_ptr(), nsec.max(0) as usize));
             sift_r3_bs_aux_begin(
                 aux.as_mut_ptr().cast(),
                 *w.gdata_bytes() + dict_len,
@@ -566,7 +568,11 @@ pub unsafe fn sift_r3_part_stream_finish(
                         (*(*w.extents()).add((*w.nextents() - 1) as usize)).nblocks =
                             *w.cur_ext_blk();
                     }
-                    host_result!(sift_r3_bs_fsm_release_try(*w.rel(), &unused, 1))?;
+                    host_result!(sift_r3_bs_fsm_release_try(
+                        *w.rel(),
+                        opt_slice(&unused, 1),
+                        1
+                    ))?;
                 }
                 let ninline = (((SIFT_PAGE_PAYLOAD as u32) - fixed - inline_bytes) / 8)
                     .min(*w.nextents() as u32);

@@ -187,7 +187,7 @@ pub(crate) unsafe fn pjdir_ents_ptr(page: *mut u8, v2: bool) -> *mut CPairJourna
 pub(crate) fn tomb_corrupt_rs(
     rel: *mut sift_abi::HostRel,
     detail: &str,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let rname = rel_name_string(rel);
     let msg = format!("relation \"{rname}\" has a corrupted tombstone log");
@@ -196,7 +196,7 @@ pub(crate) fn tomb_corrupt_rs(
 pub(crate) fn f1lt_tomb_corrupt_cstr(
     rel: *mut sift_abi::HostRel,
     detail: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let d = if detail.is_null() {
         ""
@@ -208,7 +208,7 @@ pub(crate) fn f1lt_tomb_corrupt_cstr(
 pub(crate) fn store_meta_minor_rs(
     idx: *mut sift_abi::HostRel,
     out: &mut u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut nblks = 0u32;
     crate::try_status!(rel_nblocks(idx, &mut nblks, err));
@@ -255,7 +255,7 @@ pub(crate) unsafe extern "C" fn stamp_minor_cb(m: *mut c_void, a: *mut c_void) -
 pub(crate) fn store_meta_upgrade_minor_rs(
     idx: *mut sift_abi::HostRel,
     target: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut nblks = 0u32;
     let st = rel_nblocks(idx, &mut nblks, err);
@@ -273,7 +273,7 @@ pub(crate) unsafe fn f1lt_srun_add_rs(
     s: *mut CTombSortRunSet,
     recs: *const c_void,
     n: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_r3_srun_add(s.cast(), recs, n, err) }
 }
@@ -284,7 +284,7 @@ pub(crate) unsafe fn f1lt_srun_range_rs(
     out: *mut *mut c_void,
     n: *mut u32,
     cap: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_r3_srun_range(s.cast(), lo, hi, out, n, cap, err) }
 }
@@ -294,7 +294,7 @@ pub(crate) unsafe fn f1lt_srun_cur_init_rs(
     run_idx: c_int,
     recsz: u32,
     cxt: *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let run_ptr = if run_idx >= 0 {
@@ -315,7 +315,7 @@ pub(crate) unsafe fn f1lt_srun_cur_seek_rs(
     s: *const CTombSortRunSet,
     run_idx: u32,
     lo: u64,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let run_ptr = (*s).runs.byte_add(run_idx as usize * 32).cast();
@@ -326,13 +326,13 @@ pub(crate) unsafe fn f1lt_srun_cur_seek_rs(
 pub(crate) unsafe fn f1lt_srun_cur_peek_rs(
     c: *mut CTombSortRunCur,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_r3_srun_cur_peek(c.cast(), out, err) }
 }
 pub(crate) unsafe fn f1lt_srun_cur_next_rs(
     c: *mut CTombSortRunCur,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { (*c).pos += 1 };
     SiftStatus::Ok
@@ -340,8 +340,8 @@ pub(crate) unsafe fn f1lt_srun_cur_next_rs(
 pub(crate) unsafe fn f1lt_srun_cur_chunk_rs(
     c: *mut CTombSortRunCur,
     n_out: *mut u32,
-    out: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *const c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_r3_srun_cur_chunk(c.cast(), n_out, out, err) }
 }
@@ -350,7 +350,7 @@ pub(crate) unsafe fn f1lt_hotm_enter_rs(
     cxt: *mut sift_abi::HostMemCtx,
     succ: u64,
     pred: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(StoreTomb; n0: 0, p0: hotm_slot, p1: cxt, u0: succ, u1: pred);
     unsafe { a.call(err) }
@@ -358,7 +358,7 @@ pub(crate) unsafe fn f1lt_hotm_enter_rs(
 pub(crate) unsafe fn f1lt_hotm_spill_rs(
     hotm_slot: *mut *mut c_void,
     hotspilled: *mut CTombSortRunSet,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = pg_leaf!(StoreTomb; n0: 1);
@@ -380,9 +380,9 @@ pub(crate) unsafe fn f1lt_tomb_table_count_rs(
     rel: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
     t: *const CSiftTombLog,
-    n_out: *mut u64,
+    n_out: &mut u64,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (seg, tl) = (&*e, &*t);
@@ -420,7 +420,7 @@ pub(crate) fn read_tomb_head(
     blk: u32,
     mode: u32,
     generation: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(i32, *mut u8), SiftStatus> {
     let ptype = u32::from(SIFT_PT_WBUFHEADER);
     crate::store::host::read_checked_buf(rel, blk, mode, ptype, generation, err)
@@ -429,7 +429,7 @@ pub(crate) unsafe fn f1lt_read_tomb_hdr_rs(
     rel: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
     out: *mut CTombHdrInfo,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let seg = *e;
@@ -468,7 +468,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
     published: bool,
     remaining: u64,
     read_out: *mut CSiftTombPageRead,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut buf = INVALID_BUFFER;
@@ -537,7 +537,7 @@ pub(crate) fn jdir_validate_buf_rs(
     buf: i32,
     generation: u64,
     blk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(check_page_rs(rel, buf, SIFT_PT_WBUFDATA, generation, err));
@@ -566,7 +566,7 @@ pub(crate) unsafe fn f1lt_jdir_read_page_rs(
     ents_out: *mut CPairJournalPageSummaryV1,
     cap_out: u16,
     snap_out: *mut CPjdirPageSnapshot,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut b, mut p) = (INVALID_BUFFER, ptr::null_mut());
@@ -610,7 +610,7 @@ pub(crate) fn jpages_store_rs(
     log: *mut CSiftTombLog,
     generation: u64,
     s: &CPairJournalPageSummaryV1,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if log.is_null() {
         return SiftStatus::Ok;

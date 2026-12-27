@@ -1,14 +1,11 @@
 use core::ffi::CStr;
 use core::sync::atomic::AtomicU64;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
 
-use sift_pg_core::sys::shm::bm25_eval_par::{
-    CEstimate, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob, sift_rs_par_estimate,
-    sift_rs_par_morsel_size, sift_rs_par_next_range, sift_rs_par_next_task, sift_rs_par_next_units,
-    sift_rs_par_units_claimed,
-};
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_hitspill_decode;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_hitspill_encode;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_bytes;
@@ -20,6 +17,11 @@ use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_lookup_pin;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_oldest;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_ready;
 use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_unpin;
+use sift_pg_core::sys::shm::bm25_eval_par::{
+    CEstimate, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob, sift_rs_par_estimate,
+    sift_rs_par_morsel_size, sift_rs_par_next_range, sift_rs_par_next_task, sift_rs_par_next_units,
+    sift_rs_par_units_claimed,
+};
 use sift_pg_core::sys::shm::bm25_runs::{
     CRunSample, CSegReadPlan, CTermCut, runs_choose_cuts, sift_rs_merge_term_bytes,
     sift_rs_run_file_fmt, sift_rs_seg_postings, sift_rs_seg_read_plan_add,
@@ -31,6 +33,7 @@ use sift_pg_core::sys::shm::col_track::sift_rs_ioss_pending_len;
 use sift_pg_core::sys::shm::col_track::sift_rs_ioss_remove;
 use sift_pg_core::sys::shm::col_track::sift_rs_ioss_swap_cur;
 use sift_pg_core::sys::shm::tbl_vac_runs::{CVacKey, sift_rs_vac_key_cmp};
+use sift_pg_runtime::shm::lease::sift_lease_slot_count;
 use sift_pg_runtime::shm::maint::db::sift_maint_mode;
 use sift_pg_runtime::shm::maint::jobs::sift_maint_aged_score;
 use sift_pg_runtime::shm::maint::jobs::sift_maint_job_name;
@@ -53,7 +56,6 @@ use sift_pg_runtime::shm::maint::types::SIFT_TIER_P0;
 use sift_pg_runtime::shm::maint::types::SIFT_TIER_P1;
 use sift_pg_runtime::shm::maint::types::SIFT_TIER_P2;
 use sift_pg_runtime::shm::maint::types::SIFT_TIER_P3;
-use sift_pg_runtime::shm::lease::sift_lease_slot_count;
 use sift_pg_runtime::shm::tbl_vm_lease::sift_rs_vm_fractions;
 use sift_shm::RelFileLocator;
 
@@ -172,7 +174,15 @@ fn bm25_runs_cuts_plan_and_shrink() {
         term: [0; 255],
     }; 4];
     // SAFETY: arrays have exact lengths passed.
-    let ncuts = unsafe { runs_choose_cuts(samples.as_mut_ptr(), 4, 500, 3, cuts.as_mut_ptr()) };
+    let ncuts = unsafe {
+        runs_choose_cuts(
+            opt_slice_mut(samples.as_mut_ptr(), 4),
+            4,
+            500,
+            3,
+            cuts.as_mut_ptr(),
+        )
+    };
     assert_eq!(ncuts, 2);
     assert_eq!(&cuts[0].term[..cuts[0].len as usize], b"cherry");
     assert_eq!(&cuts[1].term[..cuts[1].len as usize], b"date");
@@ -184,7 +194,7 @@ fn bm25_runs_cuts_plan_and_shrink() {
         inputs: 0,
     };
     // SAFETY: `plan` is valid.
-    unsafe {
+    {
         sift_rs_seg_read_plan_add(&mut plan, 0, 10, 1024);
         sift_rs_seg_read_plan_add(&mut plan, 5, 15, 1024);
         sift_rs_seg_read_plan_add(&mut plan, 20, 30, 1024);
@@ -194,7 +204,7 @@ fn bm25_runs_cuts_plan_and_shrink() {
 
     let docs = [10u64, 20, 30, 40];
     // SAFETY: `docs` has 4 elements.
-    let work = unsafe { sift_rs_shrink_work_docs(docs.as_ptr(), 4, 2, 2) };
+    let work = unsafe { sift_rs_shrink_work_docs(opt_slice(docs.as_ptr(), 4), 4, 2, 2) };
     assert_eq!(work, 30 + 60);
     assert_eq!(sift_rs_seg_postings(1000, 0), 100);
     assert_eq!(sift_rs_merge_term_bytes(8192, 0), 1024);
@@ -248,7 +258,7 @@ fn bm25_eval_par_and_pg_caches() {
     let p = unsafe {
         sift_rs_eval_leaf_prob(
             100.0,
-            nterms.as_ptr(),
+            opt_slice(nterms.as_ptr(), 1),
             1,
             ldfs.as_ptr(),
             1.0,

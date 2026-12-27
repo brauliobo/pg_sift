@@ -49,7 +49,7 @@ pub(super) unsafe fn open_inspect(
     relid: u32,
     usage: *const core::ffi::c_char,
     out: &mut *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (status, index) =
         unsafe { pg::raw::inspect_expect(u64::from(relid), usage.cast_mut().cast(), eb) };
@@ -65,7 +65,7 @@ pub(super) unsafe fn prepare_promotion(
     pending: &[usize],
     sealed: Option<usize>,
     pp: *mut PromotePrepC,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut nsegs = 0;
@@ -183,7 +183,7 @@ pub(super) unsafe fn finish_write(
     state: *mut c_void,
     fmt: c_int,
     index_rows: u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ps = &mut *state.cast::<PromoteState>();
@@ -193,7 +193,7 @@ pub(super) unsafe fn finish_write(
                 ps.index, ps.sf, ps.cx, &mut run, eb
             ));
             crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_cwbuf_stream_rewind(
-                ps.st
+                &mut *ps.st
             )));
             loop {
                 let mut got = false;
@@ -236,7 +236,7 @@ pub(super) unsafe fn commit_promotion(
     state: *mut c_void,
     rows: u64,
     success: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ps = Box::from_raw(state.cast::<PromoteState>());
@@ -277,7 +277,7 @@ pub(super) unsafe fn build_merge(
     gap: u32,
     gapn: u32,
     workers: c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     if gapn > 0 {
         let mut ext = SiftExtent {
@@ -312,7 +312,7 @@ pub(super) unsafe fn rebaseline_track(
     index: *mut HostRel,
     heap: *mut HostRel,
     start: i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut done = false;
@@ -377,7 +377,7 @@ pub(super) unsafe fn track_step(
                         step = 1; // SIFT_MSTEP_MORE
                     }
                 } else {
-                    if rebaseline_track(index, heap, start, eb) {
+                    if rebaseline_track(index, heap, start, &mut *eb) {
                         pg::raw::worker_ok(index.cast(), 3, start, eb);
                     }
                     let mut cl = false;
@@ -393,7 +393,7 @@ pub(super) unsafe fn track_step(
         SiftStatus::Ok
     }
 }
-pub(super) unsafe fn run_worker(main_arg: usize, kind: c_int, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn run_worker(main_arg: usize, kind: c_int, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let start = sift_cpg_now_ts();
         let mut errctx = [0u64; 4];
@@ -454,7 +454,7 @@ pub(super) struct Directory {
 pub(super) unsafe fn directory_segments(
     index: *mut HostRel,
     column: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<CpgDirRead, SiftStatus> {
     if !column {
         return unsafe { cpg_dir_read(index, eb) };
@@ -469,7 +469,7 @@ pub(super) unsafe fn read_directory(
     index: *mut HostRel,
     col_dir: bool,
     out: &mut Directory,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let CpgDirRead {
         snap, segs, nsegs, ..

@@ -57,6 +57,7 @@ use sift_abi::format::{
     SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_UNFROZEN,
 };
 use sift_f2_wire::transform_log::SIFT_XFORM_F_COL_LINEAGE;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
 #[inline]
 unsafe fn sift_part_add_tstride_section(
@@ -491,7 +492,7 @@ unsafe fn emit_subpart(
             ng,
             ng as usize,
             1,
-            sp.time_cols.as_ptr(),
+            opt_slice(sp.time_cols.as_ptr(), 2usize),
             tmin.as_mut_ptr(),
             tmax.as_mut_ptr(),
         );
@@ -608,8 +609,7 @@ pub unsafe fn sift_hybrid_emit_side(
                 km_ncols,
                 lead_kind,
                 km_bytes,
-                grans,
-                ng,
+                opt_slice(grans, ng as usize),
                 cuts.as_mut_ptr(),
                 cuts.len() as c_int,
                 &mut ncuts,

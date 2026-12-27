@@ -42,6 +42,7 @@ use sift_abi::{HostMemCtx, HostRel, HostSnap, PgExecutorState};
 use sift_host::SiftError;
 pub use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::guard::opt_slice;
 unsafe fn tournament_rows(params: *mut c_void, spec: &CSiftAggTopNSpec, rows: *mut u64) -> bool {
     let (mut limit, mut offset) = (0i64, 0i64);
     unsafe {
@@ -337,7 +338,7 @@ unsafe fn topn_sort_rows(
             st.npayload = sift_rs_topn_partition_payload(
                 st.attnos.as_ptr(),
                 nattrs as i32,
-                key_att.as_ptr(),
+                opt_slice(key_att.as_ptr(), spec.nkeys.max(0) as usize),
                 spec.nkeys,
                 st.keycol.as_mut_ptr(),
                 st.payload.as_mut_ptr(),
@@ -543,7 +544,7 @@ unsafe fn topn_device(
                 ordered,
                 st.cx,
                 &raw mut st.gpu,
-                &raw mut dev,
+                &mut dev,
             )
         });
         let _ = c_try(|| table_close(heap, 0));

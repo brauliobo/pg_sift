@@ -237,7 +237,7 @@ pub(crate) fn sift_crt_shm_max_mem_assign(newval: c_int) {
         }
     }
 }
-pub unsafe fn sift_shm_budget_define_gucs() {
+pub fn sift_shm_budget_define_gucs() {
     crate::crt::host::leaf::op_par::init_shm_budget();
 }
 pub extern "C" fn sift_shm_server_memory_limit() -> usize {

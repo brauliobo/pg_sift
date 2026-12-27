@@ -111,7 +111,7 @@ impl FbScanState {
                 self.empty = true;
                 return Ok(());
             }
-            let cl = unsafe { fb_clause_new_rs(root, k1, b, utf8, lim)? };
+            let cl = fb_clause_new_rs(root, k1, b, utf8, lim)?;
             self.clauses.push(cl);
         }
         self.op(FallbackOp::BeginPass1 as c_int, 0, keep, 0.0)?;
@@ -374,18 +374,9 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
         })
     }
 }
-pub(crate) unsafe fn sift_rs_bm25a_fb_select_key_index(
-    oids: *const u32,
-    is_full: *const bool,
-    n: c_int,
-) -> u32 {
-    let len = n.max(0) as usize;
-    let (os, fs) = unsafe {
-        (
-            crate::guard::opt_slice(oids, len),
-            crate::guard::opt_slice(is_full, len),
-        )
-    };
+pub(crate) fn sift_rs_bm25a_fb_select_key_index(oids: &[u32], is_full: &[bool], n: c_int) -> u32 {
+    let _len = n.max(0) as usize;
+    let (os, fs) = (oids, is_full);
     let cands: Vec<(u32, bool)> = os.iter().copied().zip(fs.iter().copied()).collect();
     fb_select_key_index(&cands)
 }

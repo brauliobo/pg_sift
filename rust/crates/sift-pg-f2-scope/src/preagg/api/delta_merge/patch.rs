@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn read_rows(
@@ -265,10 +266,8 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
             pg_global::result(|| {
                 sift_rs_preagg_contrib_patch_sections(
                     &prior_in,
-                    added_in,
-                    nadded,
-                    retired_in,
-                    nretired,
+                    opt_slice(added_in, nadded.max(0) as usize),
+                    opt_slice(retired_in, nretired.max(0) as usize),
                     &mut result,
                     out_len,
                 )

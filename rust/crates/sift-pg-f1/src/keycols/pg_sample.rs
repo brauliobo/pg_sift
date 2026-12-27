@@ -6,6 +6,8 @@ use crate::leaf::pg;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 const CUBE_SET_SLOTS: usize = 1024;
@@ -19,7 +21,7 @@ use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 unsafe fn sample_row_mcxt(
     name: &'static core::ffi::CStr,
     small: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut HostMemCtx, SiftStatus> {
     unsafe {
         let cur = crate::abi::bm::sift_r3_mcxt_current();
@@ -43,7 +45,7 @@ unsafe fn open_heap_stretch(
     s: usize,
     nst: usize,
     nblocks: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
     let start = ((s as u64) * u64::from(nblocks) / (nst as u64)) as u32;
     let len = CUBE_STRETCH_BLOCKS.min(nblocks / (nst as u32));
@@ -67,7 +69,7 @@ unsafe fn sample_hash_hatt(
     heap: *mut HostRel,
     slot: *mut c_void,
     hatt: i16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
     let c = pg::checked(unsafe { pg::raw::slot_value(slot, i64::from(hatt), heap, err) })?;
     Ok(c)
@@ -81,7 +83,7 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
     cands: *mut CubeCandC,
     n: c_int,
     nst_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut nblocks = 0u32;
@@ -166,7 +168,7 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
     m: c_int,
     nst: c_int,
     pr_out: *mut RowsPairC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut nblocks = 0u32;
@@ -229,11 +231,10 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
                 for y in (x + 1)..mu {
                     let mut cells = 0u32;
                     if crate::root::scan_sample_exports::sift_rs_kc_rows_pair_count(
-                        keys[x].as_ptr(),
-                        keys[y].as_ptr(),
-                        rows as u32,
+                        opt_slice(keys[x].as_ptr(), (rows as u32) as usize),
+                        opt_slice(keys[y].as_ptr(), (rows as u32) as usize),
                         limit,
-                        tab.as_mut_ptr(),
+                        opt_slice_mut(tab.as_mut_ptr(), (ROWS_SLOTS as u32) as usize),
                         ROWS_SLOTS as u32,
                         &mut cells,
                     ) {
@@ -270,7 +271,7 @@ unsafe fn sample_arr_row(
     els: &mut [Vec<u64>],
     byvals: &[bool],
     row_cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let old = crate::abi::bm::sift_r3_mcxt_switch(row_cx);
@@ -323,7 +324,7 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
     sample: *const c_void,
     cands_out: *mut ArrCandResC,
     n_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (_, q0) = crate::leaf::helpers::index_attribute(index, 0);

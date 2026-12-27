@@ -1,6 +1,7 @@
 use crate::bm25::SiftSegEntry;
 use crate::build::{ColRangesC, sift_r3_bld_init_meta, sift_r3_bld_publish_dir};
 use crate::common::alloc_huge_in;
+use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -39,7 +40,7 @@ pub(crate) unsafe fn sift_rs_colb_ranges_cut(
     unsafe {
         let nr_u = nr.max(1) as usize;
         let (bp, sp) = alloc_range_arrays(cx, nr_u)?;
-        let s_slice = crate::guard::opt_slice(sample, nsample as usize);
+        let s_slice = opt_slice(sample, nsample as usize);
         let mut n = 0usize;
         if !s_slice.is_empty() && nr_u > 1 {
             for i in 0..(nr_u - 1) {
@@ -86,14 +87,14 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
     def: *const c_void,
     nr: c_int,
     entries: u64,
-    ksample: *const i64,
+    ksample: &[i64],
     nksample: u32,
     heavy_rows: u64,
     max_single: c_int,
     out_nsingle: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let samples = crate::guard::opt_slice(ksample, nksample as usize);
+        let samples = ksample;
         let per_key = (entries as f64) / f64::from(nksample.max(1));
         let min_count = ((heavy_rows as f64) / per_key.max(1e-9)).ceil().max(3.0) as u32;
         let mut runs: Vec<KeyRun> = Vec::new();

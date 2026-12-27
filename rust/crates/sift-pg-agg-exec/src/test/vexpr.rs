@@ -71,7 +71,7 @@ impl<'a> VxParser<'a> {
         }
         String::from_utf8_lossy(&self.bytes[start..self.pos]).into_owned()
     }
-    fn parse_expr(&mut self, err: *mut SiftErrBuf) -> TestResult<*mut CSiftVexprNode> {
+    fn parse_expr(&mut self, err: &mut SiftErrBuf) -> TestResult<*mut CSiftVexprNode> {
         self.skip_ws();
         if self.pos < self.bytes.len() && self.bytes[self.pos] == b'(' {
             self.pos += 1;
@@ -87,7 +87,7 @@ impl<'a> VxParser<'a> {
         aux: i32,
         scale: i16,
         prec: u8,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> TestResult<*mut CSiftVexprNode> {
         let n = self.alloc(SVX_COL, ty, err)?;
         unsafe {
@@ -97,7 +97,7 @@ impl<'a> VxParser<'a> {
         }
         Ok(n)
     }
-    fn parse_atom(&mut self, a: &str, err: *mut SiftErrBuf) -> TestResult<*mut CSiftVexprNode> {
+    fn parse_atom(&mut self, a: &str, err: &mut SiftErrBuf) -> TestResult<*mut CSiftVexprNode> {
         match a {
             "i" => self.alloc_col(SVEC_I64, 0, 0, 0, err),
             "j" => self.alloc_col(SVEC_I64, 1, 0, 0, err),
@@ -166,7 +166,7 @@ impl<'a> VxParser<'a> {
             )),
         }
     }
-    fn expect_close(&mut self, msg: &str, err: *mut SiftErrBuf) -> TestResult<()> {
+    fn expect_close(&mut self, msg: &str, err: &mut SiftErrBuf) -> TestResult<()> {
         self.skip_ws();
         if self.pos < self.bytes.len() && self.bytes[self.pos] == b')' {
             self.pos += 1;
@@ -175,7 +175,7 @@ impl<'a> VxParser<'a> {
             Err(pg_raise(ERRCODE_SYNTAX_ERROR, msg, err))
         }
     }
-    fn parse_list(&mut self, err: *mut SiftErrBuf) -> TestResult<*mut CSiftVexprNode> {
+    fn parse_list(&mut self, err: &mut SiftErrBuf) -> TestResult<*mut CSiftVexprNode> {
         let op = self.read_word();
         if op == "when" || op == "else" {
             return Err(pg_raise(
@@ -362,7 +362,7 @@ fn compile_vx_text(
             pool: Vec::new(),
             zone: za.p0,
         };
-        let root = parser.parse_expr(err)?;
+        let root = parser.parse_expr(&mut *err)?;
         let ts_kind = if (*root).kind == SVX_DATE_TRUNC {
             if (*root).zone.is_null() { 1 } else { 2 }
         } else {
@@ -420,11 +420,11 @@ pub fn run_vexpr(
             return Err(pg_raise(0, "at most 2048 rows", err));
         }
         let (c1, n1) = read_i64_arr(fcinfo, 2, err)?;
-        let (c2, n2) = read_i32_arr(fcinfo, 3, err)?;
+        let (c2, n2) = read_i32_arr(fcinfo, 3, &mut *err)?;
         let (c3, n3) = read_f64_arr(fcinfo, 4, err)?;
         let (c4, n4) = read_f64_arr(fcinfo, 5, err)?;
         let (md, mn) = read_bool_arr(fcinfo, 6, err)?;
-        let (dd, dn) = pg_read_jsonb_arr(fcinfo, 7, err)?;
+        let (dd, dn) = pg_read_jsonb_arr(fcinfo, 7, &mut *err)?;
         let opt_read = |idx: i32,
                         f: fn(
             *mut sift_abi::HostCallInfo,
@@ -519,7 +519,7 @@ pub fn run_vexpr(
                     5 => c5.as_ref().map_or(true, |(v, nl)| put_i64(v, nl, i)),
                     6 => match &c6 {
                         Some((v, nl)) => {
-                            if !nl[i] && pg_numeric_is_nan(v[i], err)? {
+                            if !nl[i] && pg_numeric_is_nan(v[i], &mut *err)? {
                                 is_nan = true;
                                 true
                             } else if !nl[i] {
@@ -573,7 +573,7 @@ pub fn run_vexpr(
             if !dn[i] {
                 for (k, name) in [(1usize, "a"), (2usize, "b")] {
                     mvalid[k][i >> 6] |= 1u64 << (i & 63);
-                    if pg_jsonb_exists(dd[i], name, err)? {
+                    if pg_jsonb_exists(dd[i], name, &mut *err)? {
                         bits[k][i >> 6] |= 1u64 << (i & 63);
                     }
                 }

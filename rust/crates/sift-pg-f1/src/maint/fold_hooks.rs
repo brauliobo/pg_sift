@@ -66,7 +66,7 @@ struct Fold {
 pub(crate) fn xid_precedes(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) < 0
 }
-pub(crate) unsafe fn fold_dead_cb_rs(tid: *const CItemPointerData, arg: *mut c_void) -> bool {
+pub(crate) unsafe fn fold_dead_cb_rs(tid: &CItemPointerData, arg: *mut c_void) -> bool {
     unsafe {
         let (f, t) = (&*arg.cast::<Fold>(), *tid);
         let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
@@ -78,7 +78,7 @@ pub(crate) unsafe fn fold_dead_cb_rs(tid: *const CItemPointerData, arg: *mut c_v
 pub(crate) unsafe fn sift_r3_fold_committed(
     xid: u32,
     out: &mut bool,
-    _eb: *mut SiftErrBuf,
+    _eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = sift_cpg_xid_state(xid) == SIFT_XID_COMMITTED as i32 };
     SiftStatus::Ok
@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_r3_marks_next(
     out: *mut LogMark,
     max: u32,
     out_n: &mut u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let m = &mut *marks.cast::<FoldMarks>();
@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_r3_marks_next(
 }
 unsafe fn marks_each_new(
     log: *mut sift_abi::HostF1Log,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         let m = Box::into_raw(Box::new(FoldMarks {
@@ -158,7 +158,7 @@ unsafe fn marks_each_new(
 pub(crate) unsafe fn sift_r3_dv_fold_marks(
     log_p: *mut sift_abi::HostF1Log,
     out: &mut *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ch = crate::track::SiftTombChanC::default();
@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_r3_dv_fold_marks(
         }
     }
 }
-pub(crate) unsafe fn sift_r3_marks_end(marks: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_marks_end(marks: *mut c_void, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let m = Box::from_raw(marks.cast::<FoldMarks>());
         pg::raw::tomb_each_end((&raw const m.each).cast_mut().cast(), eb).0
@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_r3_fold_begin(
     hz: &mut u32,
     cap: &mut u32,
     space: &mut u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_r3_fold_keys(
     st_p: *mut c_void,
     space: u32,
     out: &mut *mut u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let f = &mut *st_p.cast::<Fold>();
@@ -305,7 +305,7 @@ pub(crate) unsafe fn sift_r3_fold_item_dead(
     st_p: *mut c_void,
     key: u64,
     out: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let f = &mut *st_p.cast::<Fold>();
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_r3_fold_item_dead(
 pub(crate) unsafe fn sift_r3_fold_spill(
     st_p: *mut c_void,
     n: u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let f = &mut *st_p.cast::<Fold>();
@@ -348,7 +348,7 @@ pub(crate) unsafe fn sift_r3_fold_spill(
 pub(crate) unsafe fn sift_r3_fold_unspill(
     st_p: *mut c_void,
     n: u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let f = &mut *st_p.cast::<Fold>();
@@ -362,7 +362,7 @@ pub(crate) unsafe fn sift_r3_fold_unspill(
 pub(crate) unsafe fn sift_r3_fold_walked(
     st_p: *mut c_void,
     newest: u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let f = &mut *st_p.cast::<Fold>();
@@ -381,7 +381,7 @@ pub(crate) unsafe fn sift_r3_fold_walked(
 pub(crate) unsafe fn sift_r3_fold_clear(
     st_p: *mut c_void,
     n: u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let f = &mut *st_p.cast::<Fold>();
@@ -473,7 +473,7 @@ pub(crate) unsafe fn sift_r3_fold_end(
     st_p: *mut c_void,
     dropped: bool,
     out_rem: &mut u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut f = Box::from_raw(st_p.cast::<Fold>());
@@ -534,7 +534,7 @@ pub(crate) unsafe fn sift_r3_fold_due_probe(
     foldable_dv: &mut u64,
     rows: &mut u64,
     paid: &mut u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let lc = crate::pg_value!(pg::raw::col_log_header(false, index.cast(), eb));
@@ -587,7 +587,7 @@ pub(crate) unsafe fn sift_r3_fold_due_marks(
     log_p: *mut sift_abi::HostF1Log,
     out: &mut *mut c_void,
     hz: &mut u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let hzc = crate::pg_value!(pg::raw::get_oldest_non_removable_transaction_id(eb));
@@ -606,7 +606,7 @@ pub(crate) unsafe fn sift_r3_fold_due_set(
     foldable: u64,
     foldable_dv: u64,
     due: bool,
-    _eb: *mut SiftErrBuf,
+    _eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::fold_due(log_p, foldable, foldable_dv, due) };
     SiftStatus::Ok

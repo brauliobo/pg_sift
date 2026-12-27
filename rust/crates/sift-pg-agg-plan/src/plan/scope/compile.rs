@@ -106,7 +106,7 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(p: *mut CScopePlan, written: *mut c
             };
             let mut star_buf = [0u64; 32];
             let (a, restype, has_distinct, aggfilter, single_arg) =
-                plan_agg_prep(p, written, star_buf.as_mut_ptr())?;
+                plan_agg_prep(&*p, written, star_buf.as_mut_ptr())?;
             plan.has_distinct_agg |= has_distinct;
             let is_star_folded = a.is_null();
             if !is_star_folded && key_count(p, a)? {
@@ -225,7 +225,7 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
             let fbr = scope_pg::relation(p2u(plan.fact), 0)?[1];
             let n = list_len(fbr)?;
             for i in 0..n {
-                let (clause, skip) = plan_fact_rinfo_clause(p, i)?;
+                let (clause, skip) = plan_fact_rinfo_clause(&*p, i)?;
                 if skip {
                     continue;
                 }
@@ -235,7 +235,7 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                 if clause == p2u(plan.period_or) {
                     continue;
                 }
-                let (is_nt, is_null_op, col, is_op) = plan_inspect_qual(p, clause)?;
+                let (is_nt, is_null_op, col, is_op) = plan_inspect_qual(&*p, clause)?;
                 let q_ok = if is_nt {
                     let mut sd_ok = false;
                     if col > 0

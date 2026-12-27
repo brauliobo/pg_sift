@@ -1,13 +1,15 @@
 use crate::leaf::cd_disk::*;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 /* ---- CDDIR page helpers (`cd_dir_cov.rs`) ---- */
 pub unsafe fn cdd_page_layout_info(
     pg: *const c_char,
     lok: *mut bool,
     pt: *mut u8,
     pf: *mut u8,
-    used: *mut u32,
+    used: &mut u32,
     sok: *mut bool,
-    dp: *mut *const u8,
+    dp: &mut *const u8,
 ) {
     let mut io = CSiftF2PgIo {
         a: 4,
@@ -59,8 +61,8 @@ pub unsafe fn cdd_read_page_try(
     ctx: *mut c_void,
     blk: u32,
     dst: *mut c_char,
-    why: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    why: &mut *const c_char,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::leaf::cd_cb_read_try(fn_ptr as *mut c_void, ctx, blk, dst, why, err) }
 }
@@ -70,12 +72,12 @@ pub unsafe fn cdd_extract_blk_try(
     ord: u16,
     tmp: *mut CSiftCdCoverage,
     cap: u32,
-    k: *mut u32,
+    k: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut buf, mut page) = (0i32, ptr::null_mut());
         (sift_f2_pg_blk_read_try(rel, blk, BUFFER_LOCK_SHARE, &mut buf, &mut page))?;
-        let n = sift_cddir_cov_extract_page(page.cast(), ord, tmp, cap);
+        let n = sift_cddir_cov_extract_page(page.cast(), ord, opt_slice_mut(tmp, cap as usize));
         sift_f2_pg_buf_unlock_release(buf);
         *k = n;
         Ok(())
@@ -227,7 +229,10 @@ pub(super) fn append_in_place_rs(
                     &mut dbuf,
                     &mut dpage,
                 ))?;
-                if !sift_rs_cddir_cov_can_widen_last(dpage.cast(), bre.bytes, bre.nbytes) {
+                if !sift_rs_cddir_cov_can_widen_last(
+                    dpage.cast(),
+                    opt_slice(bre.bytes, bre.nbytes as usize),
+                ) {
                     if ptr::eq(batch, &part) {
                         sift_col_delta_batch_free(ptr::from_mut(&mut part));
                     }
@@ -558,7 +563,7 @@ pub(super) unsafe extern "C" fn dd_op_rs(
                             d.replace_blks.push(a.blk);
                         }
                         if !a.blks.is_null() && a.i32_a > 0 {
-                            for &b in sift_pg_base::guard::opt_slice(a.blks, a.i32_a as usize) {
+                            for &b in opt_slice(a.blks, a.i32_a as usize) {
                                 if b != INVALID_BLOCK_NUMBER {
                                     d.alloc_blks.push(b);
                                 }

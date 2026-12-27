@@ -1,6 +1,6 @@
 use crate::abi::vec::{CSiftBatchSel, CSiftStrView};
+use crate::common::make_strview;
 use crate::common::set_err;
-use crate::common::{make_strview, opt_slice};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
 use core::slice;
@@ -15,23 +15,23 @@ use sift_vec::VEC_WORDS;
 pub unsafe fn sift_rs_un_emit_arith_pairs(
     m: u32,
     obs_mask: *const u64,
-    cval: *const i64,
+    cval: &[i64],
     kconst: f64,
     nin: c_int,
-    in_vecs: *const *const CSiftVec,
-    in_f64: *const bool,
+    in_vecs: &[*const CSiftVec],
+    in_f64: &[bool],
     out_data: *mut f64,
     out_valid: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let m_u = m as usize;
     let nin_u = nin.max(0) as usize;
     let (obs_s, cval_s, f64_s, all_v, valid_s, f64_d, i64_d, out_d, out_v) = unsafe {
         let words = m_u.div_ceil(64);
         let obs_s = slice::from_raw_parts(obs_mask, words);
-        let cval_s = slice::from_raw_parts(cval, 4);
-        let f64_s = slice::from_raw_parts(in_f64, nin_u);
-        let vecs = slice::from_raw_parts(in_vecs, nin_u);
+        let cval_s = cval;
+        let f64_s = in_f64;
+        let vecs = in_vecs;
         let mut all_v = [false; 16];
         let mut valid_s: [Option<&[u64]>; 16] = [None; 16];
         let mut f64_d: [Option<&[f64]>; 16] = [None; 16];
@@ -127,19 +127,15 @@ pub unsafe fn sift_rs_un_slot_raising(
         slot,
     )
 }
-pub unsafe fn sift_rs_un_slot_holds(
+pub fn sift_rs_un_slot_holds(
     ncols: c_int,
     nel: c_int,
     late_elem_mask: u64,
-    on: *const bool,
+    on: &[bool],
     slot: c_int,
     below: c_int,
 ) -> bool {
-    let on_s = if below <= 0 || on.is_null() {
-        &[]
-    } else {
-        unsafe { slice::from_raw_parts(on, below as usize) }
-    };
+    let on_s = on;
     unnest_slot_holds(
         ncols.max(0) as usize,
         nel.max(0) as usize,
@@ -155,14 +151,14 @@ pub unsafe fn sift_rs_un_derive_clear(
     nderive: c_int,
     late_elem_mask: u64,
     has_late_elem: bool,
-    nin: *const c_int,
-    ins: *const *const c_int,
+    nin: &[c_int],
+    ins: &[*const c_int],
     read_ptrs: *const *const c_void,
-    on: *mut bool,
+    on: &mut [bool],
 ) {
     let nc = ncols.max(0) as usize;
     let nd = nderive.max(0) as usize;
-    if nd == 0 || on.is_null() {
+    if nd == 0 || on.is_empty() {
         return;
     }
     let mut read_err = [false; 129];
@@ -174,15 +170,8 @@ pub unsafe fn sift_rs_un_derive_clear(
                 *dst = !p.is_null();
             }
         }
-        let nins = slice::from_raw_parts(nin, nd);
-        let inps = slice::from_raw_parts(ins, nd);
-        for k in 0..nd {
-            let len = nins[k].max(0) as usize;
-            if len > 0 && !inps[k].is_null() {
-                d_ins[k] = slice::from_raw_parts(inps[k], len);
-            }
-        }
-        slice::from_raw_parts_mut(on, nd)
+        derive_inputs(&nin[..nd], ins, &mut d_ins);
+        on
     };
     unnest_derive_clear(
         nc,
@@ -194,29 +183,27 @@ pub unsafe fn sift_rs_un_derive_clear(
         on_s,
     );
 }
+unsafe fn derive_inputs(nin: &[c_int], ins: &[*const c_int], out: &mut [&[i32]; 64]) {
+    for ((dst, &len), &cols) in out.iter_mut().zip(nin).zip(ins) {
+        *dst = unsafe { sift_pg_base::guard::opt_slice(cols, len.max(0) as usize) };
+    }
+}
 pub unsafe fn sift_rs_un_propagate_derive_on(
     ncols: c_int,
     nel: c_int,
     nderive: c_int,
-    nin: *const c_int,
-    ins: *const *const c_int,
-    on: *mut bool,
+    nin: &[c_int],
+    ins: &[*const c_int],
+    on: &mut [bool],
 ) {
     let nd = nderive.max(0) as usize;
-    if nd == 0 || on.is_null() {
+    if nd == 0 || on.is_empty() {
         return;
     }
     let mut d_ins: [&[i32]; 64] = [&[]; 64];
     let on_s = unsafe {
-        let nins = slice::from_raw_parts(nin, nd);
-        let inps = slice::from_raw_parts(ins, nd);
-        for k in 0..nd {
-            let len = nins[k].max(0) as usize;
-            if len > 0 && !inps[k].is_null() {
-                d_ins[k] = slice::from_raw_parts(inps[k], len);
-            }
-        }
-        slice::from_raw_parts_mut(on, nd)
+        derive_inputs(&nin[..nd], ins, &mut d_ins);
+        on
     };
     unnest_propagate_derive_on(
         ncols.max(0) as usize,
@@ -269,7 +256,7 @@ pub unsafe fn sift_rs_un_emit_chunk(
     flush_fn: FlushPairsFn,
     late_fn: LatePairFn,
     count_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (nel_u, cap_u) = (nel as usize, batch_cap as usize);
@@ -328,24 +315,16 @@ type PairFlushFn = unsafe extern "C" fn(
     *mut SiftErrBuf,
 ) -> SiftStatus;
 type PairLateFn = unsafe extern "C" fn(*mut c_void, u32, *mut SiftErrBuf) -> SiftStatus;
-pub unsafe fn sift_rs_un_pair_buf_new(
+pub fn sift_rs_un_pair_buf_new(
     nel: c_int,
-    types: *const u32,
-    widths: *const usize,
-    typids: *const u32,
-    typlen: *const i16,
-    typbyval: *const bool,
+    types: &[u32],
+    widths: &[usize],
+    typids: &[u32],
+    typlen: &[i16],
+    typbyval: &[bool],
 ) -> *mut c_void {
-    let n = nel.max(0) as usize;
-    let (ts, ws, tids, tl, tbv) = unsafe {
-        (
-            opt_slice(types, n),
-            opt_slice(widths, n),
-            opt_slice(typids, n),
-            opt_slice(typlen, n),
-            opt_slice(typbyval, n),
-        )
-    };
+    let _n = nel.max(0) as usize;
+    let (ts, ws, tids, tl, tbv) = (types, widths, typids, typlen, typbyval);
     Box::into_raw(Box::new(UnnestPairBuf::new(ts, ws, tids, tl, tbv))).cast()
 }
 pub unsafe extern "C" fn sift_rs_un_pair_buf_drop(p: *mut c_void) {
@@ -357,7 +336,7 @@ unsafe fn flush_pair_buf_inner(
     buf: &mut UnnestPairBuf,
     cb_ctx: *mut c_void,
     flush_fn: PairFlushFn,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if buf.n == 0 {
@@ -429,7 +408,7 @@ unsafe fn push_pair_buf_inner(
     cb_ctx: *mut c_void,
     flush_fn: PairFlushFn,
     copy_fn: PairDatumCopyFn,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if buf.is_full() {
@@ -486,7 +465,7 @@ pub unsafe fn sift_rs_un_pair_buf_flush(
     p: *mut c_void,
     cb_ctx: *mut c_void,
     flush_fn: PairFlushFn,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if p.is_null() {
         return SiftStatus::Ok;
@@ -501,7 +480,7 @@ pub unsafe fn sift_rs_un_pair_buf_push(
     cb_ctx: *mut c_void,
     flush_fn: PairFlushFn,
     copy_fn: PairDatumCopyFn,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         push_pair_buf_inner(
@@ -529,7 +508,7 @@ pub unsafe fn sift_rs_un_emit_chunk_batched(
     copy_fn: PairDatumCopyFn,
     late_fn: PairLateFn,
     count_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nel_u = nel as usize;

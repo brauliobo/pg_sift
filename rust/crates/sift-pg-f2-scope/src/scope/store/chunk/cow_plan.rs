@@ -8,7 +8,7 @@ use crate::scope::store::chunk::cow::{
 };
 use crate::scope::store::{SEC_SCOPE_COW_CHUNK, host_palloc};
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
@@ -194,7 +194,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
     rel: *mut HostRel,
     packed: *const c_void,
     old: *mut c_void,
-    spans_ptr: *const CScopeCowSpan,
+    spans_ptr: &[CScopeCowSpan],
     nspans: i32,
     local: *mut c_void,
     cost_out: &mut u64,
@@ -202,11 +202,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = nspans.max(0) as usize;
-        let in_spans = if n == 0 || spans_ptr.is_null() {
-            &[]
-        } else {
-            slice::from_raw_parts(spans_ptr, n)
-        };
+        let in_spans = spans_ptr;
         let prior_ptr = if old.is_null() {
             ptr::null()
         } else {

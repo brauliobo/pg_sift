@@ -53,7 +53,7 @@ unsafe extern "C" {
     ) -> !;
 }
 #[inline]
-pub unsafe fn gran_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(rel: *mut HostRel, f: F) {
+pub unsafe fn gran_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: *mut HostRel, f: F) {
     unsafe {
         let scoped = sift_gran_is_scoped();
         let mut frame = MaybeUninit::<CSiftFfiFrame>::uninit();
@@ -80,7 +80,7 @@ pub unsafe fn gran_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(rel: *mut Host
     }
 }
 #[inline]
-pub unsafe fn gran_ret<T, F: FnOnce(*mut T, *mut SiftErrBuf) -> SiftStatus>(
+pub unsafe fn gran_ret<T, F: FnOnce(*mut T, &mut SiftErrBuf) -> SiftStatus>(
     rel: *mut HostRel,
     init: T,
     f: F,

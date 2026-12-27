@@ -21,6 +21,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::SIFT_FIELDS_BYTES;
+use sift_pg_base::guard::opt_slice;
 const ESTIMATE_MEMO_MAX_KEY: usize = 8192;
 use sift_pg_base::abi::consts::SQ_AND;
 use sift_pg_base::abi::consts::SQ_FUZZY;
@@ -190,7 +191,7 @@ pub unsafe fn sift_estimate_cached_src(
     unsafe {
         let key_opt = build_estimate_key(index, srcs, nqueries);
         let hit = if let Some(ref k) = key_opt {
-            sift_rs_est_cache_find(k.as_ptr(), k.len(), pg_cache_tick(), est.cast())
+            sift_rs_est_cache_find(&k, pg_cache_tick(), est.cast())
         } else {
             false
         };
@@ -232,8 +233,7 @@ pub unsafe fn sift_estimate_cached_src(
                     EST_REG.store(true, Ordering::Relaxed);
                 }
                 sift_rs_est_cache_store(
-                    key_copy,
-                    key_len,
+                    opt_slice(key_copy, key_len),
                     est.cast(),
                     limit,
                     pg_cache_tick(),
@@ -245,7 +245,9 @@ pub unsafe fn sift_estimate_cached_src(
     }
 }
 pub unsafe fn sift_estimate_drop_file(loc: *const CRelFileLocator) {
-    unsafe { sift_rs_est_cache_drop_prefix(loc.cast::<u8>(), size_of::<CRelFileLocator>()) };
+    unsafe {
+        sift_rs_est_cache_drop_prefix(opt_slice(loc.cast::<u8>(), size_of::<CRelFileLocator>()))
+    };
 }
 /* =========================================================================
  * 2. Analyzer Config from PG Index (`bm25/analyze/index.c`)
@@ -295,7 +297,12 @@ pub unsafe extern "C" fn sift_analyzer_config_from_index(
             return;
         }
         let mut names = [0; SIFT_FIELDS_BYTES];
-        sift_rs_bm25_derive_key_fields(attnames.as_ptr(), nkey, names.as_mut_ptr(), names.len());
+        sift_rs_bm25_derive_key_fields(
+            opt_slice(attnames.as_ptr(), nkey.max(0) as usize),
+            nkey,
+            names.as_mut_ptr(),
+            names.len(),
+        );
         sift_analyze_validate_fields(names.as_ptr());
         sift_analyzer_config_with_fields(opts, names.as_ptr(), cfg);
     }

@@ -72,18 +72,14 @@ pub unsafe fn sift_rs_mf_format_delta_page(
 }
 pub(crate) unsafe fn sift_mf_fold_entry(
     e: *mut SiftPartitionEntry,
-    parts: *const SiftPartDesc,
-    n: i32,
+    parts: &[SiftPartDesc],
+    _n: i32,
 ) {
     unsafe {
         let Some(entry) = e.as_mut() else {
             return;
         };
-        let slice = if n <= 0 || parts.is_null() {
-            &[]
-        } else {
-            slice::from_raw_parts(parts, n as usize)
-        };
+        let slice = parts;
         fold_entry(entry, slice);
     }
 }
@@ -158,11 +154,11 @@ pub unsafe fn sift_rs_mf_int_search(keys: *const SiftPartDirKey, n: i32, key: *c
     };
     int_search(slice, k) as i32
 }
-pub unsafe fn sift_rs_mf_dedup_leaves(leaves: *mut i32, n: u32) -> i32 {
-    if leaves.is_null() || n == 0 {
+pub fn sift_rs_mf_dedup_leaves(leaves: &mut [i32], n: u32) -> i32 {
+    if leaves.is_empty() || n == 0 {
         return 0;
     }
-    let slice = unsafe { slice::from_raw_parts_mut(leaves, n as usize) };
+    let slice = leaves;
     dedup_sorted_leaves(slice) as i32
 }
 fn prefix_rel_err(rel_name: *const c_char, err: SiftError) -> SiftError {
@@ -185,8 +181,8 @@ pub unsafe fn sift_rs_mf_split_entry(
     ent: *mut SiftPartitionEntry,
     split_key: *const u8,
     new_id: u64,
-    parts: *const SiftPartDesc,
-    nparts: i32,
+    parts: &[SiftPartDesc],
+    _nparts: i32,
     out_new: *mut SiftPartitionEntry,
     out_retired_tail: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -202,11 +198,7 @@ pub unsafe fn sift_rs_mf_split_entry(
             return Err(SiftError::invalid("sift_rs_mf_split_entry: null split_key"));
         }
         let sk = &*split_key.cast::<BoundBytes>();
-        let part_slice = if nparts <= 0 || parts.is_null() {
-            &[]
-        } else {
-            slice::from_raw_parts(parts, nparts as usize)
-        };
+        let part_slice = parts;
         let (neu, retired_tail) = split_partition_entry(entry, sk, new_id, part_slice)
             .map_err(|e| prefix_rel_err(rel_name, e))?;
         *new_dst = neu;

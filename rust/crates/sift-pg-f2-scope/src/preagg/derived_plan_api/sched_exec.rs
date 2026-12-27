@@ -5,6 +5,8 @@ use crate::f2::preagg::pdl::derived_par::{
 };
 #[cfg(feature = "testing")]
 use crate::host::sift_f2_build_add_derived_temp;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 unsafe fn sift_bsort_begin_raw(
@@ -226,36 +228,32 @@ unsafe fn sift_spool_export(sp: *mut c_void) -> CSpoolRef {
     }
 }
 #[inline]
-unsafe fn sift_host_sched_claim_spool_open(
+fn sift_host_sched_claim_spool_open(
     arena: *mut c_void,
     files: *mut c_void,
     claim_idx: c_int,
     rf: CSpoolRef,
 ) -> *mut c_void {
-    unsafe {
-        crate::f2::preagg::pdl::derived_par::sift_host_sched_claim_spool_open(
-            arena,
-            files,
-            claim_idx,
-            crate::f2::preagg::common::pod_cast(rf),
-        )
-    }
+    crate::f2::preagg::pdl::derived_par::sift_host_sched_claim_spool_open(
+        arena,
+        files,
+        claim_idx,
+        crate::f2::preagg::common::pod_cast(rf),
+    )
 }
 #[inline]
-unsafe fn sift_host_sched_claim_spool_delete(
+fn sift_host_sched_claim_spool_delete(
     arena: *mut c_void,
     files: *mut c_void,
     claim_idx: c_int,
     rf: CSpoolRef,
 ) {
-    unsafe {
-        crate::f2::preagg::pdl::derived_par::sift_host_sched_claim_spool_delete(
-            arena,
-            files,
-            claim_idx,
-            crate::f2::preagg::common::pod_cast(rf),
-        )
-    }
+    crate::f2::preagg::pdl::derived_par::sift_host_sched_claim_spool_delete(
+        arena,
+        files,
+        claim_idx,
+        crate::f2::preagg::common::pod_cast(rf),
+    )
 }
 #[inline]
 unsafe fn window_head(w: *mut CClaimWindow) -> *mut c_int {
@@ -463,7 +461,12 @@ fn least_loaded(s: &CSchedule) -> c_int {
     let mut at: c_int = 0;
     unsafe {
         sift_host_sched_phase_visit(2);
-        pg_global::result(|| sift_rs_derived_least_loaded(s.loads, s.participants, &mut at));
+        pg_global::result(|| {
+            sift_rs_derived_least_loaded(
+                opt_slice(s.loads, s.participants.max(0) as usize),
+                &mut at,
+            )
+        });
     }
     at
 }
@@ -478,15 +481,15 @@ unsafe fn assign_split(s: *mut CSchedule, src: &SiftDerivedSourcePart) {
         pg_global::result(|| {
             sift_rs_derived_plan_split_claims(
                 ng,
-                (*s).loads,
+                opt_slice_mut((*s).loads, (*s).participants.max(0) as usize),
                 (*s).participants,
                 (*s).cap,
                 (*s).vst.split,
-                claims,
+                opt_slice_mut(claims, (*s).participants.max(0) as usize),
                 &mut nclaims,
             )
         });
-        for cl in sift_pg_base::guard::opt_slice(claims, nclaims as usize) {
+        for cl in opt_slice(claims, nclaims as usize) {
             assign_claim(s, src, cl.owner, cl.first, cl.end);
         }
         sift_host_free(claims);

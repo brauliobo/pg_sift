@@ -311,8 +311,8 @@ pub unsafe fn sift_rs_un_ext_elem_slots(x: *const CSiftAggExt) -> u64 {
     }
     mask
 }
-pub unsafe fn sift_rs_un_cells_classify_key(
-    k: *const CSiftAggCol,
+pub fn sift_rs_un_cells_classify_key(
+    k: &CSiftAggCol,
     allow_month: bool,
     rdim: c_int,
     ldim: c_int,
@@ -322,10 +322,7 @@ pub unsafe fn sift_rs_un_cells_classify_key(
     has_bin: bool,
     attr_key_ok: bool,
 ) -> u32 {
-    if k.is_null() {
-        return 3;
-    }
-    let col = unsafe { &*k };
+    let col = k;
     cells_f2_classify_key(
         allow_month,
         rdim,
@@ -358,11 +355,8 @@ pub fn sift_rs_un_exists_types_compat(
 pub fn sift_rs_un_array_elem_type_ok(typid: u32) -> bool {
     array_elem_type_ok(typid)
 }
-pub unsafe fn sift_rs_un_test_dim_rcol_attr_ok(rc: *const CSiftAggCol, is_json_vatt: bool) -> bool {
-    if rc.is_null() {
-        return false;
-    }
-    let c = unsafe { &*rc };
+pub fn sift_rs_un_test_dim_rcol_attr_ok(rc: &CSiftAggCol, is_json_vatt: bool) -> bool {
+    let c = rc;
     test_dim_rcol_attr_ok(
         c.src,
         c.jmember,
@@ -497,20 +491,20 @@ pub unsafe fn sift_rs_topn_tournament_rows(limit: i64, offset: i64, rows_out: *m
 pub unsafe fn sift_rs_topn_partition_payload(
     attnos: *const i16,
     nattrs: c_int,
-    key_att: *const i16,
+    key_att: &[i16],
     nkeys: c_int,
     keycol_out: *mut c_int,
     payload_out: *mut i16,
     payload_pos_out: *mut c_int,
 ) -> c_int {
     let na = nattrs.max(0) as usize;
-    let nk = nkeys.max(0) as usize;
+    let _nk = nkeys.max(0) as usize;
     if na == 0 {
         return 0;
     }
     unsafe {
         let at = slice::from_raw_parts(attnos, na);
-        let ka = opt_slice(key_att, nk);
+        let ka = key_att;
         let kc = slice::from_raw_parts_mut(keycol_out, na);
         let po = slice::from_raw_parts_mut(payload_out, na);
         let pp = slice::from_raw_parts_mut(payload_pos_out, na);

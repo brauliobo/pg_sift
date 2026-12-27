@@ -1,14 +1,13 @@
-use crate::guard::opt_slice;
 use sift_f2_scope_store::refresh_exec::{
     compute_maint_lru_slots, compute_storage_refresh_cap, find_restamp_hdr_offset,
     parse_restamp_trailer, rebuild_smaller_precheck,
 };
-pub(crate) unsafe fn sift_rs_f2b_restamp_parse_trailer(
-    trailer: *const u8,
+pub(crate) fn sift_rs_f2b_restamp_parse_trailer(
+    trailer: &[u8],
     nsec_out: &mut u32,
     dir_off_out: &mut u64,
 ) -> bool {
-    let raw = unsafe { opt_slice(trailer, 16) };
+    let raw = trailer;
     let Some((nsec, dir_off)) = parse_restamp_trailer(raw) else {
         return false;
     };
@@ -16,13 +15,13 @@ pub(crate) unsafe fn sift_rs_f2b_restamp_parse_trailer(
     *dir_off_out = dir_off;
     true
 }
-pub(crate) unsafe fn sift_rs_f2b_restamp_find_hdr(
-    dir_bytes: *const u8,
+pub(crate) fn sift_rs_f2b_restamp_find_hdr(
+    dir_bytes: &[u8],
     nsec: u32,
     min_hdr_len: u64,
     hdr_off_out: &mut u64,
 ) -> bool {
-    let raw = unsafe { opt_slice(dir_bytes, (nsec as usize) * 24) };
+    let raw = dir_bytes;
     let Some(off) = find_restamp_hdr_offset(raw, nsec, min_hdr_len) else {
         return false;
     };

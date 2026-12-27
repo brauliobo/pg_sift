@@ -41,8 +41,8 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
     is_float: bool,
     fvals: *const f64,
     ivals: *const i64,
-    el: *const ListEnumLeafFfi,
-    nel: u32,
+    el: &[ListEnumLeafFfi],
+
     el_of_enum: *const i32,
     enum_vals: *const *const c_char,
     enum_lens: *const u32,
@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
         };
         let fvals_sl = if is_float { opt_slice(fvals, ne) } else { &[] };
         let ivals_sl = if !is_float { opt_slice(ivals, ne) } else { &[] };
-        let el_sl = opt_slice(el, nel as usize);
+        let el_sl = el;
         let el_map = opt_slice(el_of_enum, nen);
         let ev_ptrs = opt_slice(enum_vals, nen);
         let ev_lens = opt_slice(enum_lens, nen);
@@ -158,22 +158,21 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_list_slab_exact(
     nrows: u32,
-    estart: *const u32,
+    estart: &[u32],
     ptags: *const u8,
     vtags: *const u8,
     vnull: *const bool,
     is_float: bool,
     fvals: *const f64,
     row_ok: *const bool,
-    enum_tags: *const *const u8,
-    nenum_tags: u32,
+    enum_tags: &[*const u8],
 ) -> bool {
     let nr = nrows as usize;
-    if nr == 0 || estart.is_null() {
+    if nr == 0 || estart.is_empty() {
         return true;
     }
     unsafe {
-        let es = slice::from_raw_parts(estart, nr + 1);
+        let es = estart;
         let ne = es[nr] as usize;
         let pt = if ptags.is_null() {
             None
@@ -192,7 +191,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_exact(
         } else {
             Some(slice::from_raw_parts(row_ok, nr))
         };
-        let et_ptrs = opt_slice(enum_tags, nenum_tags as usize);
+        let et_ptrs = enum_tags;
         check_list_slab_exact(
             nr,
             es,
@@ -224,7 +223,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_row(
     enum_null: *const bool,
     enum_s: *const *const c_char,
     enum_slen: *const u32,
-    target_val: *const c_char,
+    target_val: &[c_char],
     target_len: u32,
     val_out: *mut i64,
     isnull_out: *mut u8,
@@ -239,7 +238,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_row(
         } else {
             &[]
         };
-        let tgt = opt_slice(target_val.cast::<u8>(), target_len as usize);
+        let tgt = opt_slice(target_val.as_ptr().cast::<u8>(), target_val.len());
         let folded = fold_list_row_range(
             e0 as usize,
             end,

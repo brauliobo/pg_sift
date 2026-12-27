@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_plan_ok(
 ) -> bool {
     call_expr(23, [p2u(root), p2u(e), 0, 0, 0, 0], 0, 0)[0] != 0
 }
-pub unsafe fn sift_agg_pgexpr_plan_ok_bound(
+pub fn sift_agg_pgexpr_plan_ok_bound(
     root: *mut sift_abi::HostPlannerInfo,
     e: *const c_void,
 ) -> bool {
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_sourceless(s: *const c_void, d: *const 
 pub unsafe extern "C" fn sift_agg_derive_vec_type(s: *const c_void, d: *const c_void) -> u32 {
     call_expr(30, [p2u(s), p2u(d), 0, 0, 0, 0], 0, 0)[0] as u32
 }
-pub unsafe fn sift_agg_spec_pg_inputs(s: *const c_void) -> c_int {
+pub fn sift_agg_spec_pg_inputs(s: *const c_void) -> c_int {
     call_expr(31, [p2u(s), 0, 0, 0, 0, 0], 0, 0)[0] as c_int
 }
 pub unsafe extern "C" fn sift_agg_spec_serial_why(
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_eval(
 ) {
     let _ = call_expr(37, [p2u(x), p2u(inp), p2u(bs), 0, 0, 0], 3, 0);
 }
-pub unsafe fn sift_agg_coal_derive(
+pub fn sift_agg_coal_derive(
     x: *mut c_void,
     inp: *const *const c_void,
     bs: *const c_void,
@@ -270,7 +270,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive(
 ) {
     let _ = call_expr(37, [p2u(x), p2u(inp), p2u(bs), p2u(out), 0, 0], 6, 0);
 }
-pub unsafe fn sift_agg_pgexpr_resolve(x: *mut c_void) {
+pub fn sift_agg_pgexpr_resolve(x: *mut c_void) {
     let _ = call_expr(38, [p2u(x), 0, 0, 0, 0, 0], 0, 0);
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_derive_end(
@@ -316,7 +316,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_of(
 pub unsafe extern "C" fn sift_agg_has_float_sum_avg(spec: *const c_void) -> bool {
     call_expr(43, [p2u(spec), 0, 0, 0, 0, 0], 0, 0)[0] != 0
 }
-pub unsafe fn sift_agg_ext_exprs(x: *const c_void) -> *mut c_void {
+pub fn sift_agg_ext_exprs(x: *const c_void) -> *mut c_void {
     call_expr(44, [p2u(x), 0, 0, 0, 0, 0], 0, 0)[0] as usize as *mut c_void
 }
 pub unsafe extern "C" fn sift_vn_derive_of(

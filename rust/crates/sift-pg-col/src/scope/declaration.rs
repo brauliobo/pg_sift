@@ -60,7 +60,7 @@ pub(super) unsafe fn notice(
     msg: &str,
     detail: Option<&str>,
     hint: Option<&str>,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let m = CString::new(msg).unwrap();
     let d = detail.map(|s| CString::new(s).unwrap());
@@ -102,7 +102,7 @@ pub(super) unsafe fn relation_column(
     col_name: *const c_char,
     via: bool,
     key: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<i16, SiftStatus> {
     unsafe {
         let rid = sift_cpg_rel_oid(rel);
@@ -187,7 +187,7 @@ pub(super) unsafe fn open_table_and_cols(
     heap: *mut HostRel,
     spec: *const c_void,
     hop: i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<(*mut HostRel, i16, i16), SiftStatus> {
     unsafe {
         let sv = read_spec(spec, hop);
@@ -259,7 +259,7 @@ pub(super) unsafe fn check_select(
     spec: *const c_void,
     rel: *mut HostRel,
     att: i16,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rc = ffi::ScopeColumn::default();
     let st = unsafe { ffi::sift_sc_column(rel, att, &mut rc, eb) };
@@ -311,7 +311,7 @@ pub(super) unsafe fn check_same_type(
     xa: i16,
     y: *mut c_void,
     ya: i16,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut xc = ffi::ScopeColumn::default();
     crate::try_status!(unsafe { ffi::sift_sc_column(x.cast(), xa, &mut xc, eb) });
@@ -362,7 +362,7 @@ pub unsafe fn scope_relation_rs(
     rel_out: *mut *mut HostRel,
     member_out: *mut i16,
     key_out: *mut i16,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sv = read_spec(spec, 0);
@@ -529,7 +529,7 @@ pub(super) unsafe fn col_is_text(
     index: *mut HostRel,
     spec: *const c_void,
     key: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let sv = unsafe { read_spec(spec, 0) };
     let hoid = unsafe { cm_rel_info(index) }.heap_oid;

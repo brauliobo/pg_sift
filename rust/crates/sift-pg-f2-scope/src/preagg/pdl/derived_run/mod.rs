@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_derived_guard_run_direct(
         Ok(())
     });
 }
-pub(crate) unsafe fn sift_derived_guard_run_subxact(
+pub(crate) fn sift_derived_guard_run_subxact(
     fn_cb: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
     run_cx: *mut sift_abi::HostMemCtx,
@@ -377,7 +377,7 @@ pub(crate) unsafe fn sift_host_derived_tail_page_peek(
         Ok(())
     });
 }
-pub(crate) unsafe fn sift_host_derived_check_run_steps(
+pub(crate) fn sift_host_derived_check_run_steps(
     ck: *mut c_void,
     indexoid: u32,
     storage_fn: unsafe extern "C" fn(*mut c_void),

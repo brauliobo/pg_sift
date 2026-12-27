@@ -163,18 +163,14 @@ unsafe fn keys_label(t: *const CTwoPlan) -> Result<*mut c_void, SiftError> {
     }
     Ok(keys)
 }
-unsafe fn outer_key(
-    t: *const CTwoPlan,
-    a: *const CTwoArm,
-    g: *mut c_void,
-) -> Result<bool, SiftError> {
+unsafe fn outer_key(t: *const CTwoPlan, a: &CTwoArm, g: *mut c_void) -> Result<bool, SiftError> {
     unsafe {
         let nk = (*(*t).spec).nkeys;
         let sg = stripped(g)?;
         for i in 0..nk {
             let te = list_nth_ptr((*t).scan_tlist, i);
             let e = stripped(u64_p(node_fields(8, te)?[0]))?;
-            let c = arm_col(&*(t), &*(a), e)?;
+            let c = arm_col(&*(t), a, e)?;
             if !c.is_null() {
                 let sc = stripped(c)?;
                 if c_try(|| equal(sc.cast(), sg.cast()))? {
@@ -202,7 +198,7 @@ unsafe fn cells_label(t: *const CTwoPlan) -> Result<*mut c_char, SiftError> {
                 let g = c_try(|| get_sortgroupclause_expr(sgc, tlist))?;
                 if c_try(|| list_member((*a).id.cast(), g.cast()))?
                     || node_tag(stripped(g.cast())?.cast()) == PWT_TAG_CONST
-                    || outer_key(t, a, g.cast())?
+                    || outer_key(t, &*a, g.cast())?
                 {
                     continue;
                 }

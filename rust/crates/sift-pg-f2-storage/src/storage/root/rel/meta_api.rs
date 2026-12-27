@@ -162,7 +162,7 @@ unsafe extern "C" fn edit_heard_cb(
     }
     true
 }
-unsafe fn run_meta_edit(
+fn run_meta_edit(
     rel: *mut HostRel,
     cb: unsafe extern "C" fn(*mut SiftColMetaPageData, *const c_void, bool) -> bool,
     arg: *const c_void,
@@ -291,7 +291,7 @@ pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut HostRel, err: *con
     unsafe { leaf::f2r_error_note(err, note.msg.as_mut_ptr(), SIFT_COL_MAINT_ERR_LEN, &mut c) };
     note.errcode = c.sqlstate;
     note.now_ts = c.ts;
-    unsafe { run_meta_edit(rel, edit_fail_cb, (&raw const note).cast(), true, false) };
+    run_meta_edit(rel, edit_fail_cb, (&raw const note).cast(), true, false);
 }
 pub unsafe fn sift_col_meta_inline(page: *const u8) -> *const CSiftPartitionEntry {
     unsafe {

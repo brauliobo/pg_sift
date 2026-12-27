@@ -239,7 +239,7 @@ unsafe fn add_leaves(
     l1_sh: SiftScopeShapeC,
     adds: *const SiftKeySubStateC,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_dirty_sub(0);
@@ -274,7 +274,7 @@ unsafe fn sub_cube_proj(
     src: *const SiftScopeCubeAccC,
     loss: *mut SiftScopeSubLossC,
     as_l1: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     let (dsh, ssh) = unsafe { (&(*dst).shape, &(*src).shape) };
     let mut mask = 0u32;
@@ -301,7 +301,7 @@ unsafe fn sub_month_table(
     loss: &mut SiftScopeSubLossC,
     time_lost: Option<&mut bool>,
     as_l1: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if src.is_null() {
@@ -363,7 +363,7 @@ unsafe fn old_member_owned(
     key: i64,
     member: i64,
     certain: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         *certain = true;
@@ -430,7 +430,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
     map: *const SiftScopeDictMapC,
     bin_cut: *const [f64; 2],
     is_excl: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (dr, rr) = (&mut *dst, &*rows);
@@ -458,7 +458,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
                 months, dr.shape, rows, &r, 1, map, bin_cut, err
             ));
             crate::try_status!(sift_rs_f2a_sday_add_rows(
-                days, dr.l1_sh, rows, &r, 1, map, bin_cut, err
+                days, dr.l1_sh, &*rows, &r, 1, map, bin_cut, err
             ));
         }
         SiftStatus::Ok

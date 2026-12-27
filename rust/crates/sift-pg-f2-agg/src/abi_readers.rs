@@ -4,6 +4,7 @@ use crate::stats::colstat;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
+use sift_pg_base::guard::opt_slice;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn gd_nrows(gd: *const c_void) -> u32 {
@@ -102,12 +103,12 @@ pub(crate) unsafe fn rdim_ord(
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn rdim_disjoint(dim: &sift_pg_agg_plan::plan::abi::star::CSiftStarDim) -> bool {
+pub(crate) fn rdim_disjoint(dim: &sift_pg_agg_plan::plan::abi::star::CSiftStarDim) -> bool {
     dim.rng_disjoint
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn rdim_pcls(
+pub(crate) fn rdim_pcls(
     dim: &sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     pay: core::ffi::c_int,
 ) -> u32 {
@@ -351,7 +352,7 @@ pub(crate) unsafe fn colstat_spec_info(spec_p: *const c_void, out: &mut colstat:
             && s.ext.is_null()
             && !s.constant_groups;
         let mut count_only = true;
-        for a in sift_pg_base::guard::opt_slice(s.agg, s.naggs.max(0) as usize) {
+        for a in opt_slice(s.agg, s.naggs.max(0) as usize) {
             if a.kind != SAGG_COUNT_STAR {
                 count_only = false;
                 break;

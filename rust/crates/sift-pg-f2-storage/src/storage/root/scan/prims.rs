@@ -186,15 +186,13 @@ pub(super) unsafe fn sift_f2s3_par_morsel_run_try(
     unsafe { crate::storage::root::scan::morsel::par_morsel_run_rs(scan, r, first, n) }
 }
 pub(super) unsafe fn sift_f2s3_loc_pin_gidx(
-    pin: *mut CSiftF2PartPin,
+    pin: &mut CSiftF2PartPin,
     set_val: *mut c_void,
 ) -> *mut c_void {
-    unsafe {
-        if !set_val.is_null() {
-            (*pin).gidx = set_val;
-        }
-        (*pin).gidx
+    if !set_val.is_null() {
+        pin.gidx = set_val;
     }
+    pin.gidx
 }
 pub(super) unsafe fn sift_f2s3_loc_pin_meta(
     pin: *const CSiftF2PartPin,
@@ -303,7 +301,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_open_try(
     desc: *const CSiftPartDesc,
     part_id: u32,
     pin_out: &mut *mut CSiftF2PartPin,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut p = core::ptr::null_mut();
     let st = unsafe {

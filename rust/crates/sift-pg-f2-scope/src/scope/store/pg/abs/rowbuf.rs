@@ -22,6 +22,7 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 pub(crate) unsafe fn sift_pg_replace_patch_rb(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
@@ -32,7 +33,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
     rec: *const c_char,
     gd: &CSiftGranuleDesc,
     rb_out: &mut *mut CRowBuf,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rb_out = ptr::null_mut();
@@ -138,8 +139,8 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
                 }
                 *rb.estart.add(c) = es;
                 *rb.nelem.add(c) = crate::scope::store::cfg::hooks::sift_rs_f2b_build_group_estart(
-                    vw.i,
-                    vw.isnull,
+                    opt_slice(vw.i, (rb.n as u32) as usize),
+                    opt_slice(vw.isnull, (rb.n as u32) as usize),
                     rb.n as u32,
                     es,
                 );
@@ -156,10 +157,10 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
     nrows: u64,
     miss: *const u64,
     nmiss: u32,
-    ht_out: *mut *mut u64,
-    hg_out: *mut *mut u32,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    ht_out: &mut *mut u64,
+    hg_out: &mut *mut u32,
+    n_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ht_out = ptr::null_mut();
@@ -171,7 +172,7 @@ pub(crate) unsafe fn sift_pg_tid_hash_find_batch(
         let mut ht = Vec::<u64>::with_capacity(nmiss as usize + 16);
         let mut hg = Vec::<u32>::with_capacity(nmiss as usize + 16);
         let mut hdr = CTidHashHdr::default();
-        for &tid in sift_pg_base::guard::opt_slice(miss, nmiss as usize) {
+        for &tid in opt_slice(miss, nmiss as usize) {
             let mut hits = ptr::null_mut();
             let mut nh = 0i32;
             crate::try_status!(host_try_copy(err, || {
@@ -199,7 +200,7 @@ pub(crate) unsafe fn sift_pg_rowbuf_copy_cells(
     leaves: *const i32,
     nl: i32,
     dst: *mut CSiftF2ScopeCell,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     for j in 0..nl.max(0) as usize {
         crate::try_status!(unsafe {
@@ -221,7 +222,7 @@ pub(crate) unsafe fn sift_pg_w5a_rowbuf_copy_cells(
     nleaves: i32,
     cells: *mut c_void,
     out: *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let old = sift_pg_mcxt_switch(out);
@@ -237,9 +238,9 @@ pub(crate) unsafe fn sift_pg_preagg_gran_step(
     g: u32,
     dict_n: u32,
     counts: *mut u64,
-    inexact: *mut bool,
+    inexact: &mut bool,
     has_cells: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut gran: crate::shared::CPreaggGran = core::mem::zeroed();
@@ -276,7 +277,7 @@ pub(crate) unsafe fn sift_pg_w5a_pag_single_day_check<P>(
     row_count_out: &mut u64,
     leaves: *mut SiftScopeLeafAggC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -343,7 +344,7 @@ pub(crate) unsafe fn sift_pg_granule_read_open(
     want: *const bool,
     gd_out: *mut CSiftGranuleDesc,
     gv_out: *mut CGranuleView,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_p4 = core::ptr::null_mut();
     crate::try_status!(unsafe {
@@ -369,7 +370,7 @@ pub(crate) unsafe fn sift_pg_granule_open_cols(
     nleaves: i32,
     nrows_out: *mut i32,
     v_buf: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ncols = ((*(part)).hdr.ncols) as usize;
@@ -396,7 +397,7 @@ pub(crate) unsafe fn sift_pg_granule_decode_col(
     sv: *mut CSiftStrCell,
     nl: *mut bool,
     tag: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = if !iv.is_null() {
@@ -415,7 +416,7 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
     ph: i32,
     n: u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *ok_out = true;
     let flags = unsafe {
@@ -440,10 +441,10 @@ pub(crate) unsafe fn sift_pg_granule_tags_exact(
 pub(crate) unsafe fn sift_pg_w5a_href_rows(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
-    want_tids: *const u64,
+    want_tids: &[u64],
     count: u32,
     rb: *mut CRowBuf,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut refs = vec![
@@ -456,10 +457,7 @@ pub(crate) unsafe fn sift_pg_w5a_href_rows(
             };
             (count as usize).max(1)
         ];
-        for (q, &tid) in (sift_pg_base::guard::opt_slice(want_tids, count as usize))
-            .iter()
-            .enumerate()
-        {
+        for (q, &tid) in (want_tids).iter().enumerate() {
             let blk = (tid >> 16) as u32;
             refs[q].ctid_hi = (blk >> 16) as u16;
             refs[q].ctid_lo = blk as u16;
@@ -490,10 +488,10 @@ pub(crate) unsafe fn sift_pg_f2_key_set_bounds(
     hhi: bool,
     hi: i64,
     ks: *mut c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *ok_out = false };
+    *ok_out = false;
     let mut vl = [unsafe { core::mem::zeroed::<CColVal>() }; 2];
     let mut pr = [unsafe { core::mem::zeroed::<CColPred>() }; 2];
     let mut np = 0usize;
@@ -535,8 +533,8 @@ pub(crate) unsafe fn sift_pg_f2_key_set_in(
     vals: *const CColVal,
     nvals: u32,
     ks: *mut c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -556,7 +554,7 @@ pub(crate) unsafe fn sift_pg_mc_key_plan(
     keys_out: *mut c_void,
     plan_out: *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -585,7 +583,7 @@ unsafe fn read_group(
     pp: *mut c_void,
     cells: *mut c_void,
     index: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(i64, *mut c_void, u64, u64), SiftStatus> {
     let (mut key, mut group, mut count, mut mask) = (0, core::ptr::null_mut(), 0, 0);
     let status = unsafe {

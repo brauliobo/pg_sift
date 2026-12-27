@@ -206,13 +206,13 @@ pub(crate) unsafe fn u_pg_spec_vatt_col(
 pub(crate) unsafe fn u_pg_pdel_lookup(
     lk: unsafe extern "C" fn(*mut c_void, u64) -> bool,
     arg: *mut c_void,
-    out: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *const c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = leaf::custom_scan::PdelLookup::new(lk as usize as *mut c_void, arg);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = a.arg0 };
+        *out = a.arg0;
     }
     st
 }
@@ -283,7 +283,7 @@ pub(crate) unsafe fn u_pg_star_attach(
     star: *mut c_void,
     pipe: *mut CSiftAggPipe,
     open_raw: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F2AggLeafArgs::ws(0, if open_raw { 29 } else { 31 }).ptrs((star, pipe));
     unsafe { call_c(202, &mut a, err) }
@@ -395,7 +395,7 @@ pub(crate) unsafe fn u_pg_clause_bind<C>(
     exprs: *const sift_abi::PgList,
     spec: *const CSiftAggSpec,
     out: *mut C,
-    ok: *mut bool,
+    ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = leaf::preaggregate::AggClauseBind::new(
@@ -405,7 +405,7 @@ pub(crate) unsafe fn u_pg_clause_bind<C>(
     );
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
-        unsafe { *ok = a.flag0 };
+        *ok = a.flag0;
     }
     st
 }
@@ -415,17 +415,15 @@ pub(crate) unsafe fn u_pg_zone_tests(
     star: *mut c_void,
     nz: &mut c_int,
     stats: *mut CSiftAggScanStats,
-    out: *mut *const CSiftColPrune,
+    out: &mut *const CSiftColPrune,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a =
         leaf::custom_scan::F2AggZoneTests::new(spec.cast_mut().cast(), host, star, stats.cast());
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *nz = a.index1;
-            *out = a.arg0.cast();
-        }
+        *nz = a.index1;
+        *out = a.arg0.cast();
     }
     st
 }
@@ -484,7 +482,7 @@ pub(crate) unsafe fn u_pg_pair_buf_op(
     k: u32,
     late: *const *mut c_void,
     op: c_int,
-    cnt_out: *mut u32,
+    cnt_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -508,7 +506,7 @@ pub(crate) unsafe fn u_pg_pair_buf_op(
             a.w[2] = row;
         }
         let st = call_c(203, &mut a, err);
-        if st == SiftStatus::Ok && op != 0 && op != 1 && !cnt_out.is_null() {
+        if st == SiftStatus::Ok && op != 0 && op != 1 {
             *cnt_out = a.w[0];
         }
         st
@@ -541,7 +539,7 @@ pub(crate) unsafe fn u_pg_un_pairs_new(
     nel: c_int,
     eused: u32,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = leaf::custom_scan::UnPairsNew::new(ncols, nel, eused, pipe.cast());
     let st = unsafe { a.call(err) };

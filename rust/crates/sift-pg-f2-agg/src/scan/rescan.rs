@@ -108,7 +108,7 @@ use crate::leaf::pg_context::{
     sift_r3_pg_bms_next, sift_r3_pg_cache_adopt_in, sift_r3_pg_mcxt_bytes, sift_r3_pg_mcxt_parent,
 };
 use sift_pg_f2_storage::storage::root::plan::cost::sift_f2_integer_leaf;
-unsafe fn rescan_part_drop(pin: *mut c_void, err: *mut SiftErrBuf) {
+unsafe fn rescan_part_drop(pin: *mut c_void, err: &mut SiftErrBuf) {
     let f2_part_pin = pin.cast::<CSiftF2PartPin>();
     unsafe {
         let rp = (*f2_part_pin).rescan.cast::<SiftRescanPart>();
@@ -351,7 +351,7 @@ pub(crate) unsafe fn rescan_begin_impl(
         if unsafe { !sift_f2_integer_leaf(cols.add(leaf as usize).cast()) } {
             return false;
         }
-        sc.leaves = unsafe { sift_r3_pg_bms_add(sc.cx, sc.leaves, leaf, err) };
+        sc.leaves = unsafe { sift_r3_pg_bms_add(sc.cx, sc.leaves, leaf, &mut *err) };
         !err_failed(err)
     };
     for k in 0..bv.npreds.max(0) as usize {
@@ -404,7 +404,7 @@ pub(crate) unsafe fn rescan_begin_impl(
     }
     sc_ptr
 }
-pub(crate) unsafe fn rescan_end_impl(s: *mut c_void, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn rescan_end_impl(s: *mut c_void, err: &mut SiftErrBuf) {
     unsafe {
         let state = s.cast::<ScanState>();
         if s.is_null() {
@@ -436,10 +436,10 @@ pub(crate) unsafe fn rescan_part_ok_impl(
                 e.cast::<CSiftPartitionEntry>(),
                 snap_manifest_ver,
                 &mut local_tv,
-                err,
+                &mut *err,
             )) {
                 if !err_failed(err) {
-                    rescan_part_drop(pin, err);
+                    rescan_part_drop(pin, &mut *err);
                 }
                 return false;
             }
@@ -448,7 +448,7 @@ pub(crate) unsafe fn rescan_part_ok_impl(
             &*tv.cast::<CSiftPartTailView>()
         };
         if use_tv.has_col_delta {
-            rescan_part_drop(pin, err);
+            rescan_part_drop(pin, &mut *err);
             return false;
         }
         let uncached = (*f2_part_pin).uncached;
@@ -463,12 +463,12 @@ pub(crate) unsafe fn rescan_part_ok_impl(
                 || r.tail_seq != use_tv.tail_seq
                 || (snap_manifest_ver != 0 && r.manifest_version != snap_manifest_ver)
             {
-                rescan_part_drop(pin, err);
+                rescan_part_drop(pin, &mut *err);
                 return_on_error!(err, false);
             }
         }
         let mut nexc = 0i32;
-        let _ = sift_f2as_pg_pin_exc(rel, f2_part_pin, &mut nexc, err);
+        let _ = sift_f2as_pg_pin_exc(rel, f2_part_pin, &mut nexc, &mut *err);
         !err_failed(err) && nexc == 0
     }
 }
@@ -494,7 +494,7 @@ unsafe fn fill_granule(
     sc: &SiftRescanScan,
     pin: *mut c_void,
     g: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut RcGranule {
     unsafe {
         let cx = sift_f2agg_mcxt_create(
@@ -638,7 +638,7 @@ pub(crate) unsafe fn rescan_granule_impl(
     g: u32,
     px: *const sift_abi::HostPendingIndex,
     snap: *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let f2_part_pin = pin.cast::<CSiftF2PartPin>();
     unsafe {

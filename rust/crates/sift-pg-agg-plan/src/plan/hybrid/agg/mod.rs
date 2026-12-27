@@ -57,7 +57,7 @@ fn hyb_run_point_fold(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> 
     unsafe {
         let (has_rank, has_mit, p3) = (
             (*ptr).rank != 0,
-            !(*hyb_matches_ptr(ptr)).it.is_null(),
+            !(*hyb_matches_ptr(&*ptr)).it.is_null(),
             (*ptr).plan,
         );
         if !has_rank && !has_mit {
@@ -240,7 +240,7 @@ fn agg_par_publish(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
     let is_worker = s1_exec_6(50, [sh, 3, 0, 0, 0, 0], 28, 0)?[1] != 0;
     unsafe {
         hybrid_par_hdr_publish_core(
-            hdr,
+            &*hdr,
             rs.chunks,
             rs.bridge_tids,
             gs,
@@ -422,7 +422,7 @@ fn agg_par_init_or_reinit(
             (*hdr).blk_step = blk_step;
             (*hdr).nblocks = nblocks;
             (*hdr).dir_dp = dp;
-            hybrid_par_hdr_init_core(hdr);
+            hybrid_par_hdr_init_core(&*hdr);
             if let Some(par) = (*ptr).agg_par.as_mut() {
                 par.hdr = hdr;
                 par.agg_hdr = agg_hdr;

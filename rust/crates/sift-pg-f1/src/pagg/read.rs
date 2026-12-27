@@ -365,7 +365,7 @@ pub(crate) fn decode_cube_owned(s: &SiftColSchema, blob: &[u8]) -> Option<Vec<Ow
 }
 pub unsafe fn sift_cpagg_decode(
     s: *const SiftColSchema,
-    blob: *const u8,
+    blob: &[u8],
     len: u32,
     mcxt: *mut HostMemCtx,
     h: *mut SiftCHistC,
@@ -375,10 +375,10 @@ pub unsafe fn sift_cpagg_decode(
             return false;
         }
         ptr::write_bytes(h, 0, 1);
-        if blob.is_null() || len == 0 {
+        if blob.is_empty() || len == 0 {
             return false;
         }
-        let (sr, raw) = (&*s, slice::from_raw_parts(blob, len as usize));
+        let (sr, raw) = (&*s, blob);
         let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) else {
             return false;
         };
@@ -395,7 +395,7 @@ pub unsafe fn sift_cpagg_decode(
 }
 pub unsafe fn sift_cpagg_decode_dim(
     s: *const SiftColSchema,
-    blob: *const u8,
+    blob: &[u8],
     len: u32,
     mcxt: *mut HostMemCtx,
     leaf: c_int,
@@ -403,10 +403,10 @@ pub unsafe fn sift_cpagg_decode_dim(
     out: *mut SiftCHistDimC,
 ) -> c_int {
     unsafe {
-        if s.is_null() || blob.is_null() || len == 0 || out.is_null() {
+        if s.is_null() || blob.is_empty() || len == 0 || out.is_null() {
             return -1;
         }
-        let (sr, raw) = (&*s, slice::from_raw_parts(blob, len as usize));
+        let (sr, raw) = (&*s, blob);
         let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_MAX_DIMS, true) else {
             return -1;
         };
@@ -430,21 +430,18 @@ pub unsafe fn sift_cpagg_decode_dim(
 }
 pub unsafe fn sift_cpagg_elem_cube(
     s: *const SiftColSchema,
-    eblob: *const u8,
+    eblob: &[u8],
     elen: u32,
     group: c_int,
-    len_out: *mut u32,
+    len_out: &mut u32,
 ) -> *const u8 {
     unsafe {
-        if len_out.is_null() {
-            return ptr::null();
-        }
         *len_out = 0;
-        if s.is_null() || eblob.is_null() || elen == 0 {
+        if s.is_null() || eblob.is_empty() || elen == 0 {
             *len_out = u32::MAX;
             return ptr::null();
         }
-        let (sr, raw) = (&*s, slice::from_raw_parts(eblob, elen as usize));
+        let (sr, raw) = (&*s, eblob);
         let Some((entries, mut p)) = read_dir(sr, raw, SIFT_PAGG_SPEC_DIMS, false) else {
             *len_out = u32::MAX;
             return ptr::null();

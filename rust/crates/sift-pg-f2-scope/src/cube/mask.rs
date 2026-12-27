@@ -30,7 +30,7 @@ unsafe fn mark_months(
     nmonths: u32,
     refs: &[SiftScopeGranRefC],
     words: &mut [u64],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut cap = 0u32;
@@ -57,7 +57,7 @@ unsafe fn mark_months(
                 crate::try_status!(sift_f2a_monthmap_bucket_granules(
                     m,
                     r,
-                    b,
+                    &*b,
                     ords.as_mut_ptr(),
                     cap,
                     &mut n,
@@ -76,7 +76,7 @@ unsafe fn mark_key(
     r: &SiftScopeL2RootC,
     span: ScopeTimeSpan,
     words: &mut [u64],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut nmonths = 0u32;
@@ -135,7 +135,7 @@ unsafe fn mark_changed(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     span: ScopeTimeSpan,
     words: &mut [u64],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         for e in 0..nparts {
@@ -176,13 +176,13 @@ unsafe fn mark_keys(
     keys: &[i64],
     span: ScopeTimeSpan,
     words: &mut [u64],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         for &key in keys {
             let (mut scratch, mut found) = (SiftScopeL2RootC::default(), false);
             crate::try_status!(sift_f2a_scope_l2_find(
-                m,
+                &*m,
                 key,
                 &mut scratch,
                 &mut found,
@@ -223,7 +223,7 @@ pub unsafe fn sift_rs_f2a_scope_rmask_build(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     span: &SiftScopeSpanC,
     out: *mut SiftScopeReadMaskC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ((or, words, meta_nkeys, nparts), sp, ksl, csl) = (
@@ -256,7 +256,7 @@ pub unsafe fn sift_rs_f2a_scope_rmask_members(
     nmembers: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut SiftScopeReadMaskC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let all = ScopeTimeSpan {

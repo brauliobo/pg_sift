@@ -427,7 +427,7 @@ pub(crate) unsafe fn sift_host_lookup_unavailable_status(
 pub unsafe fn sift_host_lookup_unavailable_cache(source: *const CListLookupSource) -> ! {
     unsafe { sift_host_lookup_unavailable_status(source, PDL_LOOKUP_CACHE) }
 }
-pub(crate) unsafe fn sift_host_lookup_validation_room(cache: *mut c_void, bytes: usize) -> bool {
+pub(crate) fn sift_host_lookup_validation_room(cache: *mut c_void, bytes: usize) -> bool {
     sift_pdl_validation_room(cache, bytes) != 0
 }
 pub(crate) unsafe fn sift_host_lookup_locators_match(

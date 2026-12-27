@@ -347,7 +347,7 @@ unsafe fn add_gen(
         let g = (*d).g;
         let set = (*g).set;
         c_try(|| {
-            sift_bytes_reset(&raw mut (*d).key);
+            sift_bytes_reset(&mut (*d).key);
             if (*set).nk > 0 {
                 sift_bytes_put(&raw mut (*d).key, (&raw const pl).cast(), 4);
                 sift_bytes_put(&raw mut (*d).key, p.cast(), pl);

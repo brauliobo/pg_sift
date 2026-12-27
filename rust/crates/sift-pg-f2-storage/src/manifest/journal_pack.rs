@@ -44,56 +44,41 @@ pub unsafe fn sift_f2_journal_init_page(page: *mut u8, h: *const SiftKeyJrnlHead
         }
     }
 }
-pub(crate) unsafe fn sift_rs_journal_read_header(
+pub(crate) fn sift_rs_journal_read_header(
     rel: *mut HostRel,
     out_hdr: &mut SiftKeyJrnlHeader,
-    out_present: *mut bool,
+    out_present: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if out_present.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_journal_read_header: output pointers must not be null",
-            ));
-        }
-        let rel_h = require_rel(rel, "sift_rs_journal_read_header")?;
-        let meta = MetaPage::read(&CAbiHost, rel_h, None, false)?;
-        let blk = BlockNo::new(meta.data.jrnl_blk);
-        if !blk.is_valid() {
-            *out_present = false;
-            return Ok(());
-        }
-        let mut page = [0u8; sift_abi::SIFT_RS_BLCKSZ];
-        CAbiHost.read_page(rel_h, blk.as_u32(), &mut page)?;
-        let pr = PageReader::open(&page)?;
-        pr.expect(SiftPageType::KeyJrnl, KJ_GEN, 0)?;
-        pr.verify_sum()?;
-        if pr.payload().len() != SIFT_KJ_HEADER_SIZE {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {}: invalid key journal slot length.",
-                blk.as_u32()
-            )));
-        }
-        let hdr = SiftKeyJrnlHeader::decode(pr.payload())?;
-        let ver = hdr.version & SIFT_KJ_VER_MASK;
-        if hdr.magic != SIFT_KJ_MAGIC
-            || (ver != SIFT_KJ_VERSION_LEGACY && ver != SIFT_KJ_VERSION_V2)
-        {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {}: the key journal page is damaged.",
-                blk.as_u32()
-            )));
-        }
-        if usize::from(hdr.nslots) != SIFT_KJ_SLOTS || hdr.lineage == 0 {
-            return Err(SiftError::corrupt_index(format!(
+    let rel_h = require_rel(rel, "sift_rs_journal_read_header")?;
+    let meta = MetaPage::read(&CAbiHost, rel_h, None, false)?;
+    let blk = BlockNo::new(meta.data.jrnl_blk);
+    if !blk.is_valid() {
+        *out_present = false;
+        return Ok(());
+    }
+    let mut page = [0u8; sift_abi::SIFT_RS_BLCKSZ];
+    CAbiHost.read_page(rel_h, blk.as_u32(), &mut page)?;
+    let pr = PageReader::open(&page)?;
+    pr.expect(SiftPageType::KeyJrnl, KJ_GEN, 0)?;
+    pr.verify_sum()?;
+    if pr.payload().len() != SIFT_KJ_HEADER_SIZE {
+        return Err(SiftError::corrupt_index(format!("Block {}: invalid key journal slot length.", blk.as_u32())));
+    }
+    let hdr = SiftKeyJrnlHeader::decode(pr.payload())?;
+    let ver = hdr.version & SIFT_KJ_VER_MASK;
+    if hdr.magic != SIFT_KJ_MAGIC || (ver != SIFT_KJ_VERSION_LEGACY && ver != SIFT_KJ_VERSION_V2) {
+        return Err(SiftError::corrupt_index(format!("Block {}: the key journal page is damaged.", blk.as_u32())));
+    }
+    if usize::from(hdr.nslots) != SIFT_KJ_SLOTS || hdr.lineage == 0 {
+        return Err(SiftError::corrupt_index(format!(
                 "Block {}: the key journal header names {} record pages.",
                 blk.as_u32(),
                 hdr.nslots
             )));
-        }
-        *out_hdr = hdr;
-        *out_present = true;
-        Ok(())
     }
+    *out_hdr = hdr;
+    *out_present = true;
+    Ok(())
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pack_assign_bins(

@@ -23,6 +23,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
 #[inline]
 pub(crate) fn seg_has_vers(seg: &SiftColSegmentC) -> bool {
@@ -225,10 +227,10 @@ pub(super) unsafe fn unit_live_rows(
             sift_rs_cunit_find_hits(
                 v,
                 r.id,
-                keys[lo..].as_ptr(),
+                opt_slice(keys[lo..].as_ptr(), ((hi - lo) as u32) as usize),
                 (hi - lo) as u32,
-                rows,
-                at,
+                opt_slice_mut(rows, ((hi - lo) as u32) as usize),
+                opt_slice_mut(at, ((hi - lo) as u32) as usize),
                 &mut nr,
             )?;
         }

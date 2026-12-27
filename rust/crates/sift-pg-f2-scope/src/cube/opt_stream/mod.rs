@@ -176,10 +176,10 @@ unsafe fn writer_set_budget_one(w: &mut SiftOptStreamWriterC, budget: *mut c_voi
         }
     }
 }
-pub unsafe fn sift_opt_writers_set_budget(w: *mut SiftOptWritersC, budget: *mut c_void) {
+pub unsafe fn sift_opt_writers_set_budget(w: &mut SiftOptWritersC, budget: *mut c_void) {
     unsafe {
-        writer_set_budget_one(&mut (*w).dset, budget);
-        writer_set_budget_one(&mut (*w).group, budget);
+        writer_set_budget_one(&mut w.dset, budget);
+        writer_set_budget_one(&mut w.group, budget);
     }
 }
 unsafe fn opt_read_footer(
@@ -399,7 +399,7 @@ pub unsafe fn sift_rs_f2a_opt_stream_emit(
     w: *mut SiftOptStreamWriterC,
     out: *mut crate::cube::abi::SiftScopeWriteC,
     dir: *mut c_void,
-    nsec: *mut u32,
+    nsec: &mut u32,
     tag: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

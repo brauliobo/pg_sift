@@ -298,7 +298,7 @@ pub unsafe fn sift_f2s3_tail_fsm_is_meta_try(
 ) -> SiftStatus {
     unsafe { crate::f2::manifest::fsm::check::sift_rs_fsm_is_meta_block(rel, blk, out, err) }
 }
-pub unsafe fn sift_f2s3_tail_fsm_alloc_below_try(
+pub fn sift_f2s3_tail_fsm_alloc_below_try(
     rel: *mut HostRel,
     want: u64,
     cut: u32,
@@ -313,17 +313,13 @@ pub unsafe fn sift_f2s3_tail_fsm_alloc_below_try(
 }
 pub unsafe fn sift_f2s3_tail_fsm_release_try(
     rel: *mut HostRel,
-    exts: *const CExtent,
-    n: c_int,
+    exts: &[CExtent],
+    _n: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let sl = if n > 0 && !exts.is_null() {
-                core::slice::from_raw_parts(exts, n as usize)
-            } else {
-                &[]
-            };
+            let sl = exts;
             crate::f2::manifest::fsm::rt_release::release_inner(rel, sl, 0)
         })
     }
@@ -495,10 +491,10 @@ pub unsafe fn sift_f2s3_tail_mf_commit_flag_try(
     };
     crate::f2::manifest::mf::rt_write::manifest_commit_inner(rel, &edit).map(|_| ())
 }
-pub unsafe fn sift_f2s3_tail_mf_rehome_owners_try(
+pub fn sift_f2s3_tail_mf_rehome_owners_try(
     rel: *mut HostRel,
     cut: u32,
-    cursor_inout: *mut u64,
+    cursor_inout: &mut u64,
     moved_out: &mut c_int,
     done_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {

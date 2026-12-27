@@ -343,7 +343,7 @@ pub unsafe fn sift_daymask_concat(
     blobs: *const *const c_void,
     lens: *const u64,
     n: i32,
-    len: *mut u64,
+    len: &mut u64,
 ) -> *mut c_void {
     unsafe {
         let Some(slices) = collect_c_blobs(blobs, lens, n, SiftDaymaskHdr::WIRE_SIZE) else {
@@ -356,9 +356,9 @@ pub unsafe fn sift_daymask_concat(
         if out.is_null() {
             return ptr::null_mut();
         }
-        if !len.is_null() {
-            *len = out_vec.len() as u64;
-        }
+
+        *len = out_vec.len() as u64;
+
         out.cast()
     }
 }

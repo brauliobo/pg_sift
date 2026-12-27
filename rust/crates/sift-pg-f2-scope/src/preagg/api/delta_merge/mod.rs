@@ -1,6 +1,7 @@
 pub(crate) use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
 pub(crate) use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 pub(crate) use crate::host::sift_part_read_section;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_part_in_memory(
@@ -136,7 +137,7 @@ pub unsafe extern "C" fn sift_host_preagg_sketch_read_try(
 ) -> sift_abi::SiftStatus {
     unsafe {
         *out_ptr = ptr::null();
-        sift_pg_f2_storage::host::host_try_unit(err, || {
+        sift_pg_f2_storage::host::host_try_unit(&mut *err, || {
             let io = &*ctx.cast::<MergeIoCtx>();
             *out_ptr =
                 sift_preagg_dist_span_read(io.rel, (*io.gran).pp, u64::from(off), u64::from(len));
@@ -154,7 +155,7 @@ pub unsafe extern "C" fn sift_preagg_dist_read_try(
     unsafe {
         *out_ptr = ptr::null();
         *out_need_free = ((*dref).mode & 0x80) == 0;
-        sift_pg_f2_storage::host::host_try_unit(err, || {
+        sift_pg_f2_storage::host::host_try_unit(&mut *err, || {
             let io = &*ctx.cast::<MergeIoCtx>();
             *out_ptr = sift_preagg_gran_dist_read(io.rel, io.gran, dref);
         })
@@ -351,7 +352,13 @@ pub(crate) unsafe fn sift_preagg_v2_subtract_cols(
         if (cdr.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
             max_leaf = max_leaf.max(c_int::from(cdr.enum_leaf) + 1);
         }
-        pg_global::result(|| sift_rs_preagg_v2_subtract_cols(cd, reads, want, max_leaf));
+        pg_global::result(|| {
+            sift_rs_preagg_v2_subtract_cols(
+                cd,
+                reads,
+                opt_slice_mut(want, max_leaf.max(0) as usize),
+            )
+        });
     }
 }
 pub unsafe extern "C" fn sift_preagg_v2_subtract(
@@ -423,7 +430,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             };
             crate::pg_result((*gran).rel, || {
                 sift_rs_preagg_v2_subtract_exec(
-                    cd,
+                    &*cd,
                     work,
                     ncells,
                     (*gran).dist.len as u32,
@@ -561,7 +568,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
     deltas: *const CPreaggDvPart,
     ndeltas: c_int,
     sec: *mut CSecInput,
-    nsections: *mut c_int,
+    nsections: &mut c_int,
 ) -> bool {
     unsafe {
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();

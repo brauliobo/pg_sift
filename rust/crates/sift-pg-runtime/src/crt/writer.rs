@@ -27,11 +27,11 @@ pub use sift_pg_base::abi::engine::{CExtentList, CStreamWriter, CWriteBytesFn, S
 pub(crate) unsafe fn sift_rs_r3_extents_subtract(
     wt: *mut sift_abi::HostWriteTarget,
     a: *mut CExtent,
-    na: *mut i32,
+    na: &mut i32,
     b: *mut CExtent,
     nb: i32,
-    out_ptr: *mut *mut CExtent,
-    err: *mut SiftErrBuf,
+    out_ptr: &mut *mut CExtent,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (n_a, n_b) = ((*na).max(0) as usize, nb.max(0) as usize);
@@ -123,7 +123,7 @@ fn wt_take(
     want: u32,
     min: u32,
     got: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let mut start = 0u32;
@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_rs_r3_wt_reserve(
     wt: *mut sift_abi::HostWriteTarget,
     nblocks: u32,
     out_blk: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut got = 0u32;
     match wt_take(wt, nblocks, nblocks, &mut got, err) {
@@ -215,7 +215,7 @@ fn run_want(sw: &CStreamWriter, min: u32) -> u32 {
     };
     min.max(sw.grow.min(rem))
 }
-fn sw_log_local(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
+fn sw_log_local(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
     let n = sw.nlocal;
     if n <= 0 {
         return SiftStatus::Ok;
@@ -226,7 +226,7 @@ fn sw_log_local(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
     sw.nlocal = 0;
     SiftStatus::Ok
 }
-fn sw_flush(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
+fn sw_flush(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if sw.page.is_null() {
             return SiftStatus::Ok;
@@ -249,7 +249,7 @@ fn sw_flush(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
         sift_r3_host_check_interrupts(err)
     }
 }
-fn sw_start_page(sw: &mut CStreamWriter, err: *mut SiftErrBuf) -> SiftStatus {
+fn sw_start_page(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if sw.run_next == sw.run_end {
             let min = run_min(sw);
@@ -287,14 +287,14 @@ pub unsafe fn sift_rs_r3_sw_write(
     unsafe {
         let sw = &mut *sw_ptr;
         if let Some(emit_fn) = sw.emit {
-            let st = sift_r3_host_sw_call_emit(Some(emit_fn), sw.emit_arg, data, len, err);
+            let st = sift_r3_host_sw_call_emit(Some(emit_fn), sw.emit_arg, data, len, &mut *err);
             if st == SiftStatus::Ok {
                 sw.pos += len as u64;
             }
             return st;
         }
         if !sw.spool.is_null() {
-            let st = sift_r3_host_sw_spool_write(sw.spool, data, len, err);
+            let st = sift_r3_host_sw_spool_write(sw.spool, data, len, &mut *err);
             if st == SiftStatus::Ok {
                 sw.pos += len as u64;
             }
@@ -303,8 +303,8 @@ pub unsafe fn sift_rs_r3_sw_write(
         let mut p = data.cast::<u8>();
         while len > 0 {
             if sw.page.is_null() || sw.used == SIFT_PAGE_PAYLOAD {
-                st_try!(sw_flush(sw, err));
-                st_try!(sw_start_page(sw, err));
+                st_try!(sw_flush(sw, &mut *err));
+                st_try!(sw_start_page(sw, &mut *err));
             }
             let n = len.min(SIFT_PAGE_PAYLOAD - sw.used);
             let dst = sift_r3_host_page_data_ptr(sw.page).add(sw.used);
@@ -325,13 +325,18 @@ pub unsafe fn sift_rs_r3_sw_finish(
 ) -> SiftStatus {
     unsafe {
         let sw = &mut *sw_ptr;
-        st_try!(sw_flush(sw, err));
+        st_try!(sw_flush(sw, &mut *err));
         if sw.nlocal > 0 {
-            st_try!(sw_log_local(sw, err));
+            st_try!(sw_log_local(sw, &mut *err));
         }
         let rem = sw.run_end - sw.run_next;
         if rem > 0 {
-            st_try!(sift_r3_host_wt_spare_push(sw.wt, sw.run_next, rem, err));
+            st_try!(sift_r3_host_wt_spare_push(
+                sw.wt,
+                sw.run_next,
+                rem,
+                &mut *err
+            ));
         }
         sw.run_next = sw.run_end;
         *out_nextents = sw.ext.n;

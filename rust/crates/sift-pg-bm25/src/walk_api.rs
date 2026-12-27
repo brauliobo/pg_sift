@@ -43,6 +43,7 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::posting::tf::CGroupBounds;
+use sift_pg_base::guard::opt_slice;
 const SIFT_DICT_BLOCK: u64 = 32;
 use crate::consts::{
     SIFT_DF_CLASSES, SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD, SIFT_MAX_TERM_BYTES,
@@ -157,11 +158,11 @@ fn walk_docs(w: &mut Walk) {
     let mut eb = SiftErrBuf::default();
     unsafe {
         let (seg, mut dm) = (w.seg, ptr::null_mut());
-        check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
+        check_r3(sift_rs_r3_docmap(&mut *seg, &mut dm, &mut eb), &eb);
         let mut sum = 0u64;
         for i in 0..i64::from((*dm).nsb) {
-            check_r3(sift_rs_r3_load_sb(seg, dm, i, &mut eb), &eb);
-            check_r3(sift_rs_r3_index_sb(seg, dm, &mut eb), &eb);
+            check_r3(sift_rs_r3_load_sb(&mut *seg, &mut *dm, i, &mut eb), &eb);
+            check_r3(sift_rs_r3_index_sb(&mut *seg, &mut *dm, &mut eb), &eb);
             (*w.st).parts.docmap_presence += (*dm).reclen;
             for p in 0..SIFT_SB_PAGES {
                 let ix = &*(*dm).ix;
@@ -183,8 +184,7 @@ fn walk_docs(w: &mut Walk) {
                     (*w.st).parts.docmap_presence -= rb;
                     if !sift_rs_walk_check_dl_row(
                         om,
-                        row,
-                        c_int::from(ix.rowlen[p]),
+                        opt_slice(row, c_int::from(ix.rowlen[p]).max(0) as usize),
                         w.verify,
                         &raw mut w.ndocs,
                         &mut sum,
@@ -270,8 +270,7 @@ unsafe extern "C" fn walk_term_cb(
         if !sift_rs_walk_term_prefix(
             (*w).prev.as_ptr(),
             (*w).prevlen,
-            term.cast::<u8>(),
-            len,
+            opt_slice(term.cast::<u8>(), len.max(0) as usize),
             (*w).verify,
             (*(*w).st).nterms % SIFT_DICT_BLOCK == 0,
             &mut shared,
@@ -330,17 +329,17 @@ unsafe extern "C" fn walk_term_cb(
         let mut nb: c_int = 0;
         let b = sift_post_bounds(c, &mut nb);
         let (mut ng, mut nrows) = (0u32, 0u32);
-        sift_post_group_stats(c, &mut ng, &mut nrows);
+        sift_post_group_stats(&*c, &mut ng, &mut nrows);
         sift_rs_walk_account_term(
-            &raw mut (*(*w).st).parts,
+            &mut (*(*w).st).parts,
             (*seg).fmt >= SIFT_SEGFMT_PACKED,
             (*seg).fmt >= SIFT_SEGFMT_F21,
             shared,
             len,
-            info,
+            &*info,
             ng,
             nrows,
-            sift_post_fmt11_bytes(c),
+            sift_post_fmt11_bytes(&*c),
         );
         let mut bi: c_int = 0;
         let (mut n, mut prev) = (0u32, 0u64);
@@ -384,11 +383,17 @@ unsafe extern "C" fn walk_term_cb(
             }
             let mut docs = ptr::null_mut();
             check_r3(
-                sift_rs_r3_sbdocs_get(&raw mut (*w).dc, (*g).gid, &mut docs, &mut eb),
+                sift_rs_r3_sbdocs_get(&mut (*w).dc, (*g).gid, &mut docs, &mut eb),
                 &eb,
             );
             let mut bad_idx = 0u32;
-            let bad_rc = sift_rs_walk_check_tids((*w).tids, k, (*g).gid, n, prev, &mut bad_idx);
+            let bad_rc = sift_rs_walk_check_tids(
+                opt_slice((*w).tids, k as usize),
+                (*g).gid,
+                n,
+                prev,
+                &mut bad_idx,
+            );
             if bad_rc == 1 {
                 let bt = *(*w).tids.add(bad_idx as usize);
                 walk_corrupt_fmt(
@@ -426,14 +431,7 @@ unsafe extern "C" fn walk_term_cb(
                 let (mut slot, mut dl_v) = (0u32, 0u16);
                 let tid = *(*w).tids.add(j);
                 check_r3(
-                    sift_rs_r3_sbdocs_raw(
-                        &raw mut (*w).dc,
-                        docs,
-                        tid,
-                        &mut slot,
-                        &mut dl_v,
-                        &mut eb,
-                    ),
+                    sift_rs_r3_sbdocs_raw(&mut (*w).dc, &*docs, tid, &mut slot, &mut dl_v, &mut eb),
                     &eb,
                 );
                 *(*w).gdl.add(j) = dl_v;
@@ -544,7 +542,7 @@ unsafe extern "C" fn walk_term_cb(
             }
         }
         let cls_i = sift_rs_df_class((*info).df.max(1)) as usize;
-        sift_rs_walk_account_df_class(&raw mut (*(*w).st).cls[cls_i], n, &*info);
+        sift_rs_walk_account_df_class(&mut (*(*w).st).cls[cls_i], n, &*info);
         (*(*w).st).nterms += 1;
         (*(*w).st).postings += u64::from(n);
         pg_mcxt_switch(old);
@@ -596,7 +594,7 @@ pub unsafe extern "C" fn sift_seg_walk(
         };
         check_r3(
             sift_rs_r3_doccache_init(
-                &raw mut w.dc,
+                &mut w.dc,
                 seg,
                 pg_mcxt_current(),
                 seg_maint_budget() / 2,
@@ -607,7 +605,7 @@ pub unsafe extern "C" fn sift_seg_walk(
         );
         let s = &(*(*seg).hdr).sections;
         let dict = (*seg).dict.cast::<CSiftDict>();
-        let fst_bytes = sift_dict_fst_bytes(dict);
+        let fst_bytes = sift_dict_fst_bytes(&*dict);
         (*st_out).dict_bytes = s[SIFT_SEC_DICT].len
             + s[SIFT_SEC_DICTIDX].len
             + u64::from((*(*seg).hdr).dictroot_n) * (size_of::<u64>() as u64)
@@ -645,7 +643,7 @@ pub unsafe extern "C" fn sift_seg_walk(
             );
         }
         let mut dm = ptr::null_mut();
-        check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
+        check_r3(sift_rs_r3_docmap(&mut *seg, &mut dm, &mut eb), &eb);
         sift_rs_walk_finalize_parts(
             &raw mut (*st_out).parts,
             s[SIFT_SEC_DOCMAP].off,
@@ -655,7 +653,7 @@ pub unsafe extern "C" fn sift_seg_walk(
             s[SIFT_SEC_DICT].len,
             s[SIFT_SEC_DICTIDX].len,
             u64::from((*(*seg).hdr).dictroot_n),
-            sift_dict_fst_bytes(dict),
+            sift_dict_fst_bytes(&*dict),
         );
         if verify && (*seg).fmt >= SIFT_SEGFMT_LIVEROWS {
             verify_dead2(&mut w);

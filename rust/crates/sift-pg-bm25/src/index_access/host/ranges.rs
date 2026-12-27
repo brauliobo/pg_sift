@@ -54,7 +54,7 @@ pub(crate) unsafe fn bm25a_extract_numeric_out_try(
     raw: *const u8,
     len: c_int,
     out_cstr: &mut *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         leaf_try(
@@ -120,7 +120,7 @@ pub(crate) unsafe fn bm25a_ranges_wait_try(
     shared: *mut c_void,
     kind: c_int,
     arg: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = Bm25aCall::new((shared,)).ints([i64::from(kind), i64::from(arg)]);
     unsafe { bm25a_leaf_ranges(1, &mut a, err) }

@@ -26,6 +26,7 @@ use sift_pg_agg_exec::f2_bridge_stream::{sift_f2_stream_next, sift_f2_stream_rew
 use sift_pg_agg_exec::f2_prefetch::{sift_pf_survivor_spans, sift_pf_window_wanted};
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::consts::SEC_ZONES;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
@@ -58,7 +59,7 @@ unsafe fn rescan_replay_impl(
     scankey: *const c_void,
     nscankeys: c_int,
     norderbys: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let index_scan = scan.cast::<IndexScanPrefix>();
@@ -134,7 +135,7 @@ pub(crate) unsafe fn scan_ambeginscan_impl(
     index: *mut HostRel,
     nkeys: c_int,
     norderbys: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe { sift_f2as_pg_am_beginscan(index, nkeys, norderbys, err) }
 }
@@ -150,7 +151,8 @@ pub(crate) unsafe fn scan_amrescan_impl(
         let index_scan = scan.cast::<IndexScanPrefix>();
         let s = (*index_scan).opaque;
         let state = s.cast::<ScanState>();
-        if rescan_replay_impl(scan, s, scankey, nscankeys, norderbys, err) || err_failed(err) {
+        if rescan_replay_impl(scan, s, scankey, nscankeys, norderbys, &mut *err) || err_failed(err)
+        {
             return;
         }
         if nscankeys > 0 {
@@ -195,7 +197,7 @@ pub(crate) unsafe fn scan_sink_run_impl(
     leaves: *const c_int,
     nleaves: c_int,
     maybe: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let index_scan = scan.cast::<IndexScanPrefix>();
@@ -233,7 +235,7 @@ pub(crate) unsafe fn scan_sink_run_impl(
 unsafe fn scan_collected(
     scan: *mut HostF2Scan,
     tbm: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let index_scan = scan.cast::<IndexScanPrefix>();
     unsafe {
@@ -272,7 +274,7 @@ unsafe fn scan_collected(
 pub(crate) unsafe fn scan_amgetbitmap_impl(
     scan: *mut HostF2Scan,
     tbm: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> i64 {
     unsafe {
         let s = scan_collected(scan, tbm, err);
@@ -286,7 +288,7 @@ pub(crate) unsafe fn scan_amgettuple_impl(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let s = scan_collected(scan, ptr::null_mut(), err);
+        let s = scan_collected(scan, ptr::null_mut(), &mut *err);
         let state = s.cast::<ScanState>();
         return_on_error!(err, false);
         let mut t = 0u64;
@@ -296,7 +298,7 @@ pub(crate) unsafe fn scan_amgettuple_impl(
             let sort_ptr = (*state).sort;
             if !sort_ptr.is_null() && dir != 0 {
                 let get = (*state).get;
-                sift_f2as_pg_tuplesort_get_tid(sort_ptr, get, dir > 0, &mut t, err)
+                sift_f2as_pg_tuplesort_get_tid(sort_ptr, get, dir > 0, &mut t, &mut *err)
             } else {
                 false
             }
@@ -304,7 +306,7 @@ pub(crate) unsafe fn scan_amgettuple_impl(
         if err_failed(err) || !got {
             return false;
         }
-        sift_f2as_pg_scan_emit_tid(scan, s, t, err);
+        sift_f2as_pg_scan_emit_tid(scan, s, t, &mut *err);
         !err_failed(err)
     }
 }
@@ -320,10 +322,10 @@ pub(crate) unsafe fn scan_amendscan_impl(scan: *mut c_void, err: *mut SiftErrBuf
         }
         scan_sort_end_impl(s, err);
         return_on_error!(err);
-        rescan_end_impl(s, err);
+        rescan_end_impl(s, &mut *err);
         return_on_error!(err);
         let cx = (*state).cx;
-        sift_f2as_pg_am_endscan_free(s, cx, err);
+        sift_f2as_pg_am_endscan_free(s, cx, &mut *err);
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -343,7 +345,7 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
     offer_exc: *mut bool,
     pend_hit: bool,
     px: *const HostPendingIndex,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let part_preds = pp.cast::<CPartPreds>();
     let state = s.cast::<ScanState>();
@@ -354,10 +356,7 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
             (*part_preds).exc,
             (*part_preds).nexc,
         );
-        for (k, &zk) in sift_pg_base::guard::opt_slice(zones, npreds.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (k, &zk) in opt_slice(zones, npreds.max(0) as usize).iter().enumerate() {
             *offer_zones.add(k) = if !zk.is_null() {
                 zk.add((g - g0) as usize)
             } else {
@@ -416,7 +415,7 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
     leaf: c_int,
     zone_out: *mut SiftZone,
     nrows_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let part_preds = pp.cast::<CPartPreds>();
@@ -464,7 +463,7 @@ pub(crate) unsafe fn pa_deferred_leaf_zone_impl(
     leaf: c_int,
     zone_out: *mut SiftZone,
     nrows_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let load = ctx.cast::<F2DeferredLoadCtx>();
@@ -487,7 +486,7 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
     leaf: c_int,
     elems: *const u16,
     nelems: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         if leaf < 0 || nelems <= 0 {
@@ -602,7 +601,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                 let pgen = (*(*state).part).part_gen;
                 let nrows = c_int::from((*gdir.add(g as usize)).nrows);
                 let empty =
-                    sift_f2as_pg_row_mask_empty(row_mask, pgen, g, nrows, &mut has_mask, err);
+                    sift_f2as_pg_row_mask_empty(row_mask, pgen, g, nrows, &mut has_mask, &mut *err);
                 return_on_error!(err);
                 if empty {
                     if !grans.is_null() {
@@ -637,7 +636,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                     offer_exc,
                     ph,
                     px,
-                    err,
+                    &mut *err,
                 );
                 return_on_error!(err);
                 if ans {
@@ -657,7 +656,12 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
             && !dir.is_null()
             && sift_pf_window_wanted(w_base - g0, dense)
         {
-            let ns = sift_pf_survivor_spans(skipped.as_ptr(), w_base, wn, spans.as_mut_ptr());
+            let ns = sift_pf_survivor_spans(
+                opt_slice(skipped.as_ptr(), wn as usize),
+                w_base,
+                wn,
+                spans.as_mut_ptr(),
+            );
             if ns > 0 {
                 let sch = &*schema;
                 let ncols = sch.ncols.max(1) as usize;
@@ -753,7 +757,7 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
         for j in 0..nsink {
             if *sink_dict.add(j) {
                 let lf = *leaves.add(j);
-                sift_f2as_pg_part_dict_load(rel, pin_ref.part, lf, &mut dicts[j], err);
+                sift_f2as_pg_part_dict_load(rel, pin_ref.part, lf, &mut dicts[j], &mut *err);
                 return_on_error!(err, false);
             }
         }
@@ -761,7 +765,7 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
             s,
             ptr::from_ref(&pin_ref.desc).cast(),
             dicts.as_ptr(),
-            err,
+            &mut *err,
         )
     }
 }
@@ -790,7 +794,7 @@ pub(crate) unsafe fn pa_zones_check_impl(
         }
         let pin_p = pin.cast::<CSiftF2PartPin>();
         let mut nexc = 0i32;
-        let _ = sift_f2as_pg_pin_exc(rel, pin_p, &mut nexc, err);
+        let _ = sift_f2as_pg_pin_exc(rel, pin_p, &mut nexc, &mut *err);
         return_on_error!(err, false);
         *ng_out = (*(*pin_p).part).hdr.ngranules;
         nexc == 0

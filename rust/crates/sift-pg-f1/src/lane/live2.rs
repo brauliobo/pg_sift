@@ -529,7 +529,7 @@ fn live2_write_bhdr(
     l: &CSiftLiveBridge,
     off: u64,
     bytes: &[u8],
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let e = match LiveEdit::begin(
         l,

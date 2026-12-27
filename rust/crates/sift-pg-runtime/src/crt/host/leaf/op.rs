@@ -10,7 +10,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn rescan_one_body(
     relid: u32,
     is_derived: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut oa_ret: u64 = 0;
     let oa_u0: u64 = u64::from(relid);
@@ -151,7 +151,7 @@ pub(crate) unsafe fn mcxt_create_slab(
 pub(crate) unsafe fn prog_phase_inputs(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         st_try!(pg::sift_crt_pg_phase_inputs(a_p0, err));
@@ -165,7 +165,7 @@ pub(crate) unsafe fn prog_res_bound(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
     a_i0: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res_id = a_i0;
@@ -176,7 +176,7 @@ pub(crate) unsafe fn explain_index_stats(
     a_p0: *mut c_void,
     a_u0: u64,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st_ptr = a_p0;
@@ -322,7 +322,7 @@ pub(crate) unsafe fn verify_wbuf_next(
 pub(crate) unsafe fn meta_peek_blk0(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rel = a_p0;
@@ -379,7 +379,7 @@ pub(crate) unsafe fn meta_peek_blk0(
 pub(crate) unsafe fn rescan_begin_scan(
     out_p0: &mut *mut c_void,
     out_u0: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         st_try!(pg::sift_crt_pg_start_tx(err));

@@ -84,14 +84,14 @@ pub(crate) unsafe fn sift_rs_f2b_storage_open(
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_rs_f2b_storage_publish(
-    storage: *const CSiftScopeStorage,
+    storage: &CSiftScopeStorage,
     sref: *mut CSiftManifestScopeRef,
     expected: *const CSiftManifestScopeRef,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let summaries = (*storage).summaries;
+        let summaries = storage.summaries;
         crate::guard::run_ffi(err, || {
             sift_rs_f2b_commit_scopes_cas(summaries.cast(), sref, expected, 1, ok_out)
         })
@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_rs_f2b_commit_scopes_cas(
     refs: *mut CSiftManifestScopeRef,
     expect: *const CSiftManifestScopeRef,
     nrefs: i32,
-    applied_out: *mut bool,
+    applied_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if nrefs == 0 {

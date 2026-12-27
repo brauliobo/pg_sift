@@ -305,7 +305,7 @@ unsafe fn keyed_body(v: &mut SiftCUnitViewC) -> Result<(), SiftError> {
         "sift_col: the directory of a key-cut unit is not read",
     ))
 }
-pub(crate) unsafe fn keyed_load_inner(vr: &mut SiftCUnitViewC) -> Result<(), SiftError> {
+pub(crate) fn keyed_load_inner(vr: &mut SiftCUnitViewC) -> Result<(), SiftError> {
     if !vr.keyed || !vr.blocks.is_null() {
         return Ok(());
     }

@@ -9,12 +9,13 @@ use crate::store::space_relocation::{
     STORE_JOB_REWRITE, StoreMaintenanceResult, StoreStatusRow, cut_say_relocated_rs,
     cut_say_truncated_rs,
 };
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 pub(crate) unsafe fn insp_fill_f1_rs(
     row_p: *mut StoreStatusRow,
     r: *const InspectRelation,
     sp_p: *const CApiSpace,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (row, sp) = (&mut *row_p, &*sp_p);
@@ -214,7 +215,7 @@ pub(crate) unsafe fn insp_maint_tbl_rs(
     r: *const InspectRelation,
     res_p: *mut StoreMaintenanceResult,
     _force: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rel = (*r).rel;
@@ -247,12 +248,16 @@ pub(crate) unsafe fn insp_prog_rs(
     idx: *mut sift_abi::HostRel,
     promote: bool,
     out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut s = ptr::null_mut();
     crate::try_status!(dir_read_rs(idx, true, ptr::null(), &mut s, err));
     unsafe {
-        *out = sift_rs_f1_inspect_progress_total((*s).segs_ptr(), (*s).nsegs, promote);
+        *out = sift_rs_f1_inspect_progress_total(
+            opt_slice((*s).segs_ptr(), (*s).nsegs as usize),
+            (*s).nsegs,
+            promote,
+        );
         sift_dir_free(s);
     }
     SiftStatus::Ok
@@ -268,10 +273,10 @@ pub(crate) unsafe extern "C" fn stamp_q_cb(
         ptr::write_unaligned(p, ptr::read_unaligned(p) | SIFT_META_QUARANTINED);
     }
 }
-pub(crate) unsafe fn insp_q_mark_rs(
+pub(crate) fn insp_q_mark_rs(
     rel: *mut sift_abi::HostRel,
     already: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if already {
         return SiftStatus::Ok;
@@ -286,7 +291,7 @@ pub(crate) unsafe fn insp_q_mark_rs(
 pub(crate) unsafe fn insp_long_words_rs(
     rel: *mut sift_abi::HostRel,
     out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut s = ptr::null_mut();
     crate::try_status!(dir_read_rs(rel, true, ptr::null(), &mut s, err));
@@ -296,7 +301,7 @@ pub(crate) unsafe fn insp_long_words_rs(
     }
     SiftStatus::Ok
 }
-pub unsafe fn sift_cut_say_truncated(
+pub fn sift_cut_say_truncated(
     rel: *mut sift_abi::HostRel,
     what: *const c_char,
     elevel: c_int,
@@ -305,6 +310,6 @@ pub unsafe fn sift_cut_say_truncated(
 ) {
     cut_say_truncated_rs(rel, what, elevel, freed, online);
 }
-pub unsafe fn sift_cut_say_relocated(rel: *mut sift_abi::HostRel, elevel: c_int, bytes: u64) {
+pub fn sift_cut_say_relocated(rel: *mut sift_abi::HostRel, elevel: c_int, bytes: u64) {
     cut_say_relocated_rs(rel, elevel, bytes);
 }

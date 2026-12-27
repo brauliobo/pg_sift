@@ -11,9 +11,9 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 /* ---- Fallible C-ABI entrypoints ---- */
 pub unsafe fn sift_rs_r3_docmap(
-    seg: *mut CSiftSegment,
-    out: *mut *mut CDocMap,
-    err: *mut SiftErrBuf,
+    seg: &mut CSiftSegment,
+    out: &mut *mut CDocMap,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match docmap_rs(&mut *seg, err) {
@@ -26,9 +26,9 @@ pub unsafe fn sift_rs_r3_docmap(
     }
 }
 pub unsafe fn sift_rs_r3_index_sb(
-    seg: *mut CSiftSegment,
-    dm: *mut CDocMap,
-    err: *mut SiftErrBuf,
+    seg: &mut CSiftSegment,
+    dm: &mut CDocMap,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         index_sb_rs(&mut *seg, &mut *dm, err)
@@ -37,10 +37,10 @@ pub unsafe fn sift_rs_r3_index_sb(
     }
 }
 pub unsafe fn sift_rs_r3_load_sb(
-    seg: *mut CSiftSegment,
-    dm: *mut CDocMap,
+    seg: &mut CSiftSegment,
+    dm: &mut CDocMap,
     i: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         load_sb_rs(&mut *seg, &mut *dm, i, err)
@@ -53,7 +53,7 @@ pub unsafe fn sift_rs_r3_docref(
     dm: *mut CDocMap,
     i: u32,
     out: *mut CSiftDocSBRef,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match docref_rs(&mut *seg, &mut *dm, i, err) {
@@ -66,13 +66,13 @@ pub unsafe fn sift_rs_r3_docref(
     }
 }
 pub unsafe fn sift_rs_r3_loaded(
-    seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
-    out: *mut *mut CDocMap,
-    err: *mut SiftErrBuf,
+    seg: &mut CSiftSegment,
+    dc: &CSiftDocChunk,
+    out: &mut *mut CDocMap,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        match loaded_rs(&mut *seg, &*dc, err) {
+        match loaded_rs(&mut *seg, dc, err) {
             Ok(dm) => {
                 *out = dm;
                 SiftStatus::Ok
@@ -83,12 +83,12 @@ pub unsafe fn sift_rs_r3_loaded(
 }
 pub unsafe fn sift_rs_r3_indexed(
     seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
-    out: *mut *mut CDocMap,
-    err: *mut SiftErrBuf,
+    dc: &CSiftDocChunk,
+    out: &mut *mut CDocMap,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        match indexed_rs(&mut *seg, &*dc, err) {
+        match indexed_rs(&mut *seg, dc, err) {
             Ok(dm) => {
                 *out = dm;
                 SiftStatus::Ok
@@ -100,7 +100,7 @@ pub unsafe fn sift_rs_r3_indexed(
 pub unsafe fn sift_rs_r3_expand_row(
     dm: &mut CDocMap,
     page: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         expand_row_rs(dm, page as usize, err)
@@ -126,10 +126,10 @@ pub unsafe extern "C" fn sift_rs_r3_seg_docs_next(
     }
 }
 pub unsafe fn sift_rs_r3_seg_sb_dirty(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     sb: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match seg_sb_dirty_rs(&mut *seg, sb, err) {
@@ -162,14 +162,14 @@ pub unsafe extern "C" fn sift_rs_r3_seg_page(
 }
 pub unsafe fn sift_rs_r3_seg_block_dl(
     seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
+    dc: &CSiftDocChunk,
     block: c_int,
     want: u32,
     rows: *mut *const u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let dm = match indexed_rs(&mut *seg, &*dc, err) {
+        let dm = match indexed_rs(&mut *seg, dc, err) {
             Ok(d) => &mut *d,
             Err(st) => return st,
         };
@@ -214,9 +214,9 @@ pub unsafe fn sift_rs_r3_seg_nfields(
     }
 }
 pub unsafe fn sift_rs_r3_seg_field_sums(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     sum_dl: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match docmap_rs(&mut *seg, err) {
@@ -231,7 +231,7 @@ pub unsafe fn sift_rs_r3_seg_field_sums(
 }
 pub unsafe fn sift_rs_r3_seg_block_field_dl(
     seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
+    dc: &CSiftDocChunk,
     block: c_int,
     want: u32,
     f: c_int,
@@ -239,7 +239,7 @@ pub unsafe fn sift_rs_r3_seg_block_field_dl(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        seg_block_field_dl_rs(&mut *seg, &*dc, block as usize, want, f as usize, rows, err)
+        seg_block_field_dl_rs(&mut *seg, dc, block as usize, want, f as usize, rows, err)
             .err()
             .unwrap_or(SiftStatus::Ok)
     }

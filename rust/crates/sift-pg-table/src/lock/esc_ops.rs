@@ -27,19 +27,17 @@ fn take_page(
     wait_policy: c_int,
     waited: &mut bool,
 ) -> Result<c_int, sift_host::SiftError> {
-    unsafe {
-        let mut acq = false;
-        (sift_r3_esc_page_lock_try(dbid, relid, blkno, mode, true, &mut acq))?;
-        if acq {
-            return Ok(TM_OK);
-        }
-        if wait_policy != LOCK_WAIT_BLOCK {
-            return Ok(TM_BEING_MODIFIED);
-        }
-        (sift_r3_esc_page_lock_try(dbid, relid, blkno, mode, false, &mut acq))?;
-        *waited = true;
-        Ok(TM_OK)
+    let mut acq = false;
+    (sift_r3_esc_page_lock_try(dbid, relid, blkno, mode, true, &mut acq))?;
+    if acq {
+        return Ok(TM_OK);
     }
+    if wait_policy != LOCK_WAIT_BLOCK {
+        return Ok(TM_BEING_MODIFIED);
+    }
+    (sift_r3_esc_page_lock_try(dbid, relid, blkno, mode, false, &mut acq))?;
+    *waited = true;
+    Ok(TM_OK)
 }
 fn take_modes(
     l: &LocalLock,
@@ -201,7 +199,7 @@ pub unsafe fn esc_before_row_lock_impl(
     mode: c_int,
     wait_policy: c_int,
     covered_out: &mut bool,
-    reread_out: *mut bool,
+    reread_out: &mut bool,
     tmfd: *mut c_void,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
@@ -384,7 +382,7 @@ pub unsafe fn esc_promote_impl(
     stripe_full: bool,
     release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
     escalated_out: &mut bool,
-    reread_out: *mut bool,
+    reread_out: &mut bool,
     tmfd: *mut c_void,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {

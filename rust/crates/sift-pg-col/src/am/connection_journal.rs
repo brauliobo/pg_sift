@@ -16,7 +16,7 @@ use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 pub unsafe fn cm_in_service_major(
     idx: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u16, SiftStatus> {
     unsafe {
         let info = cm_rel_info(idx);
@@ -35,7 +35,7 @@ pub unsafe fn cm_in_service_major(
 }
 pub unsafe fn cm_col_ops(
     idx: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const c_void, SiftStatus> {
     unsafe {
         let info = cm_rel_info(idx);
@@ -49,7 +49,7 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     out: &mut CJrnlCoversInfo,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(out, 0, 1);
@@ -125,7 +125,7 @@ pub unsafe fn sift_r3_conn_snap_xmin(snap: *mut HostSnap) -> u32 {
 pub unsafe fn sift_r3_conn_rel_is_f1_index_try(
     rel: *mut HostRel,
     out_is_f1_index: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let is_f1 = if sift_cpg_rel_kind(rel) as u8 != b'i' {
@@ -148,7 +148,7 @@ pub unsafe fn sift_r3_conn_jrnl_changed_try(
     heap_rows: bool,
     out_keys: *mut c_void,
     out_why: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_res = 0i64;
     let st = unsafe {
@@ -175,7 +175,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
     stamp: *const SiftConnStampC,
     snap: *mut HostSnap,
     out_ok: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut c_b0: bool = false;
@@ -250,7 +250,7 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
     key: i16,
     out_cands: &mut *mut CServingCandInfo,
     out_n: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (oids, n) =
@@ -389,18 +389,18 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
 pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
     heap: *mut HostRel,
     index: *mut HostRel,
-    spec: *const CSiftConnSpec,
+    spec: &CSiftConnSpec,
     parent_out: *mut *mut c_void,
-    key_out: *mut i16,
+    key_out: &mut i16,
     err_kind: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let hoid = sift_cpg_rel_oid(heap);
         let poid = match crate::common::resolve_scope_rel(
             hoid,
-            (*spec).parent_schema,
-            (*spec).parent_table,
+            spec.parent_schema,
+            spec.parent_table,
             ACCESS_SHARE_LOCK,
             false,
             err,
@@ -408,7 +408,7 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
             Ok(v) => v,
             Err(st) => return st,
         };
-        let fk = sift_cpg_get_attnum(hoid, (*spec).fk);
+        let fk = sift_cpg_get_attnum(hoid, spec.fk);
         let mut fk_ok = false;
         if fk != 0 {
             let mut ic_res: i64 = fk as i64;
@@ -436,7 +436,7 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
             let plain = cm_rel_info(parent).plain_heap;
             let mut key_ok = false;
             if plain {
-                let k = sift_cpg_get_attnum(poid, (*spec).parent_key);
+                let k = sift_cpg_get_attnum(poid, spec.parent_key);
                 *key_out = k;
                 key_ok = k != 0;
             }
@@ -452,7 +452,7 @@ pub unsafe fn sift_r3_conn_table_close_nolock_try(rel: *mut HostRel) {
 pub unsafe fn sift_r3_conn_major_of_try(
     indexoid: u32,
     out_major: &mut u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut idx = ptr::null_mut();
@@ -480,14 +480,14 @@ pub unsafe fn sift_r3_conn_major_of_try(
 pub unsafe fn sift_r3_conn_rel_name_try(
     oid: u32,
     out: &mut *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_lock_rel_name_try(oid, out, err) }
 }
 pub unsafe fn sift_r3_conn_format_major_try(
     index: *mut HostRel,
     out_major: *mut u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ops = sift_pg_base::try_status!(value, cm_col_ops(index, err));
@@ -500,7 +500,7 @@ pub unsafe fn sift_r3_conn_route_format1_precheck_try(
     heap: *mut HostRel,
     index: *mut HostRel,
     out_f1: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (rk_p, _) = cm_opt_str_raw(index, 21);

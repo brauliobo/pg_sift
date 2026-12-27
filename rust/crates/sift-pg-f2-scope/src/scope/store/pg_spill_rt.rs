@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_init(
     w: *mut c_void,
     f: *mut HostBufFile,
     mcxt: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `sift_pg_spill_op(op=0)`.
     unsafe { sift_pg_spill_op(w, 0, f, mcxt, 0, ptr::null(), ptr::null_mut(), 0, err) }
@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_append(
     w: *mut c_void,
     bytes: *const c_void,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `sift_pg_spill_op(op=1)`.
     unsafe {
@@ -138,7 +138,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_read(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: delegates to `sift_pg_spill_op(op=5)`.
     unsafe {
@@ -156,7 +156,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_read(
     }
 }
 
-pub(crate) unsafe fn sift_f2b_hook_spill_free(w: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_f2b_hook_spill_free(w: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     // SAFETY: delegates to `sift_pg_spill_op(op=6)`.
     unsafe {
         sift_pg_spill_op(
@@ -179,7 +179,7 @@ unsafe fn lz4_write_col(
     buf: *mut u8,
     cap: usize,
     mut left: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -212,7 +212,7 @@ unsafe fn lz4_write_col(
 pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
     w_ptr: *mut c_void,
     total_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
     r_ptr: *mut c_void,
     f: *mut HostBufFile,
     disk_len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {

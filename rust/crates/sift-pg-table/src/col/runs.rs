@@ -187,13 +187,12 @@ const fn crun_key(def: &SiftColDef, key: i64) -> i64 {
         key
     }
 }
-pub unsafe fn sift_crun_head_counts(heads: u8, n: u32, nlo: *mut u32, nhi: *mut u32) {
+pub fn sift_crun_head_counts(heads: u8, n: u32, nlo: &mut u32, nhi: &mut u32) {
     let lo = u32::from(heads).min(n);
     let hi = u32::from(heads).min(n - lo);
-    unsafe {
-        sift_pg_base::guard::write_opt(nlo, lo);
-        sift_pg_base::guard::write_opt(nhi, hi);
-    }
+
+    *nlo = lo;
+    *nhi = hi;
 }
 pub fn sift_crun_bytes(kind: u8, nrows: u32) -> u32 {
     SIFT_CRUN_HDR
@@ -412,14 +411,14 @@ pub unsafe fn sift_crun_head(blob: *const u8, len: u32, nrows: u32, r: *mut Sift
     }
 }
 pub unsafe fn sift_crun_entries(
-    r: *const SiftCRunC,
+    r: &SiftCRunC,
     e: *const u8,
     pos: u32,
     cnt: u32,
     out: *mut u32,
 ) -> bool {
     unsafe {
-        if r.is_null() || (cnt > 0 && out.is_null()) {
+        if cnt > 0 && out.is_null() {
             return false;
         }
         let rr = *r;

@@ -61,24 +61,17 @@ fn part_dict_entries(d: &SiftPartDictC) -> Vec<&[u8]> {
         out
     }
 }
-pub(crate) unsafe fn sift_rs_preagg_validate_col_lineage_grans(
-    grans: *const SiftCompactLineageGranC,
-    gran_att_bloom: *const u64,
+pub(crate) fn sift_rs_preagg_validate_col_lineage_grans(
+    grans: &[SiftCompactLineageGranC],
+    gran_att_bloom: &[u64],
     ng: u32,
     nsources: u32,
     spec_att_bloom: u64,
     out_ok: &mut bool,
     out_src_idx: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let n = ng as usize;
-    let (g_sl, b_sl, ok_p, si_p) = unsafe {
-        (
-            opt_slice(grans, n),
-            opt_slice(gran_att_bloom, n),
-            &mut *out_ok,
-            &mut *out_src_idx,
-        )
-    };
+    let _n = ng as usize;
+    let (g_sl, b_sl, ok_p, si_p) = (grans, gran_att_bloom, &mut *out_ok, &mut *out_src_idx);
     let src_idxs: Vec<u32> = g_sl.iter().map(|g| g.src_idx).collect();
     let src_grans: Vec<u32> = g_sl.iter().map(|g| g.src_granule).collect();
     let flags: Vec<u32> = g_sl.iter().map(|g| g.flags).collect();
@@ -101,22 +94,15 @@ pub(crate) unsafe fn sift_rs_preagg_validate_col_lineage_grans(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_preagg_compose_dict_remap(
-    inner: *const u32,
-    n_inner: u32,
-    outer: *const u32,
-    n_outer: u32,
-    out: *mut u32,
+pub(crate) fn sift_rs_preagg_compose_dict_remap(
+    inner: &[u32],
+
+    outer: &[u32],
+
+    out: &mut [u32],
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (in_sl, out_sl, dst, ok_p) = unsafe {
-        (
-            opt_slice(inner, n_inner as usize),
-            opt_slice(outer, n_outer as usize),
-            opt_slice_mut(out, n_inner as usize),
-            &mut *out_ok,
-        )
-    };
+    let (in_sl, out_sl, dst, ok_p) = (inner, outer, out, &mut *out_ok);
     match compose_dict_remap(in_sl, out_sl) {
         Some(composed) => {
             dst.copy_from_slice(&composed);
@@ -128,15 +114,15 @@ pub(crate) unsafe fn sift_rs_preagg_compose_dict_remap(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_preagg_plan_write_ranges(
+pub(crate) fn sift_rs_preagg_plan_write_ranges(
     granularity: u8,
     link_mode: u8,
     part_ngranules: u32,
-    ranges: *const SiftPreaggRangeC,
-    n: c_int,
+    ranges: &[SiftPreaggRangeC],
+
     out_plan: &mut SiftWriteRangesPlanC,
 ) -> Result<(), sift_host::SiftError> {
-    let (r_sl, op) = unsafe { (opt_slice(ranges, n.max(0) as usize), &mut *out_plan) };
+    let (r_sl, op) = (ranges, &mut *out_plan);
     let metas: Vec<RangeMeta> = r_sl
         .iter()
         .map(|r| RangeMeta {
@@ -205,18 +191,14 @@ fn alloc_dict_enc(unique: &[&[u8]], remap: &[u32]) -> *mut SiftDictEnc {
     }
 }
 pub(crate) unsafe fn sift_rs_preagg_merge_dictionary(
-    sources: *const *const SiftPartDictC,
-    n: c_int,
+    sources: &[*const SiftPartDictC],
+
     max_dict: u32,
     out: *mut *mut SiftDictEnc,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (src_ptrs, out_slot, ok_p) = (
-            opt_slice(sources, n.max(0) as usize),
-            &mut *out,
-            &mut *out_ok,
-        );
+        let (src_ptrs, out_slot, ok_p) = (sources, &mut *out, &mut *out_ok);
         *out_slot = core::ptr::null_mut();
         let mut all_entries: Vec<Vec<&[u8]>> = Vec::with_capacity(src_ptrs.len());
         for &sp in src_ptrs {

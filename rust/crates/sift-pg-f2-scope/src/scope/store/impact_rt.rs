@@ -22,6 +22,8 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftPlanPartList as CPlanPartList};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use std::collections::HashSet;
 /* ---- impact_plan_run pure-Rust orchestration ---- */
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
@@ -68,7 +70,7 @@ unsafe fn plan_base_impact(
     mut plan_ptr: *const c_void,
     meta: &SiftScopeMetaC,
     out: *mut CSiftScopeImpactPlan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut delta_only, mut bloom) = (false, 0u64);
@@ -130,7 +132,7 @@ unsafe fn plan_base_impact(
         let nadded = diff.nadded as usize;
         let mut dirty_part_ids: HashSet<u64> = HashSet::with_capacity(nadded.max(4));
         let mut all_g: Vec<u64> = Vec::with_capacity(nadded);
-        for np in sift_pg_base::guard::opt_slice(diff.added, nadded) {
+        for np in opt_slice(diff.added, nadded) {
             all_g.push(np.part_gen);
             dirty_part_ids.insert(np.part_id);
         }
@@ -194,12 +196,9 @@ unsafe fn plan_base_impact(
             0
         };
         sift_rs_f2b_impact_base(
-            all_g.as_ptr(),
-            all_g.len() as u32,
-            dirty_g.as_ptr(),
-            dirty_g.len() as u32,
-            pinfos.as_ptr(),
-            pinfos.len() as u32,
+            &all_g,
+            &dirty_g,
+            &pinfos,
             have_handoff,
             diff.nretired,
             any_cd,
@@ -225,7 +224,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
     plan: *const c_void,
     out: *mut CSiftScopeImpactPlan,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -283,7 +282,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                     };
                     if !got_edits {
                         sift_rs_f2b_impact_pair(
-                            out,
+                            &mut *out,
                             0,
                             0,
                             ocr_nchunks,
@@ -296,7 +295,10 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                         );
                     } else if nkeys > 0 {
                         if !edits.is_null() && sift_scope_member_keys_exact(&meta) {
-                            let nm = sift_f2s_sorted_members(keys_ptr, nkeys);
+                            let nm = sift_f2s_sorted_members(
+                                opt_slice_mut(keys_ptr, nkeys as usize),
+                                nkeys,
+                            );
                             let (mut dirty, mut nd) = (ptr::null_mut(), 0u32);
                             status = sift_pg_scope_dirty_fast(
                                 (&raw const meta).cast(),
@@ -322,7 +324,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                                     0
                                 };
                                 sift_rs_f2b_impact_pair(
-                                    out,
+                                    &mut *out,
                                     if !ocr.is_null() { 1 } else { 2 },
                                     nkeys,
                                     ocr_nchunks,
@@ -337,7 +339,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                             sift_pg_base::guard::free_opt(dirty);
                         } else {
                             sift_rs_f2b_impact_pair(
-                                out,
+                                &mut *out,
                                 3,
                                 nkeys,
                                 0,

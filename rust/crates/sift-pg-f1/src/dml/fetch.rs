@@ -1,6 +1,5 @@
 use super::scan::F1ScanOp;
 use super::scan::{CF1IndexDelItem, CF1ScanIo, PgF1ScanHost, call_io};
-use crate::guard::opt_slice_mut;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -66,7 +65,7 @@ pub(crate) unsafe fn sift_rs_f1_fetch_visible(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f1_latest_tid(
+pub(crate) fn sift_rs_f1_latest_tid(
     ctx: *mut c_void,
     key: u64,
     out_key: &mut u64,
@@ -82,16 +81,16 @@ pub(crate) unsafe fn sift_rs_f1_latest_tid(
     *out_key = latest;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f1_index_delete_tuples(
+pub(crate) fn sift_rs_f1_index_delete_tuples(
     ctx: *mut c_void,
     bottomup: bool,
     bottomup_freespace: c_int,
-    items: *mut CF1IndexDelItem,
-    nitems: c_int,
+    items: &mut [CF1IndexDelItem],
+
     final_out: &mut c_int,
     horizon_out: &mut u32,
 ) -> Result<(), SiftError> {
-    let slice = unsafe { opt_slice_mut(items, nitems.max(0) as usize) };
+    let slice = items;
     let mut vec: Vec<F1IndexDelItem> = slice
         .iter()
         .map(|d| F1IndexDelItem {
@@ -121,7 +120,7 @@ pub(crate) unsafe fn sift_rs_f1_index_delete_tuples(
     *horizon_out = horizon;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f1_build_chain(
+pub(crate) fn sift_rs_f1_build_chain(
     ctx: *mut c_void,
     start_key: u64,
     kind_out: &mut c_int,

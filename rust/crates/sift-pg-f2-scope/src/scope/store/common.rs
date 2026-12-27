@@ -154,7 +154,7 @@ pub(crate) fn call_eb(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(
 }
 #[inline]
 pub(crate) fn run_eb(
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || call_eb(f)) }
@@ -253,7 +253,7 @@ pub(crate) fn scope_write_try_mark_reused(
     unsafe {
         let mut ok = false;
         call_eb(|eb| {
-            planes_io::sift_f2b_hook_write_mark_reused(out, old_off, len, tag, &mut ok, eb)
+            planes_io::sift_f2b_hook_write_mark_reused(&*out, old_off, len, tag, &mut ok, eb)
         })?;
         if ok {
             planes_io::sift_f2b_hook_write_add_len(out, len);
@@ -352,7 +352,7 @@ pub(crate) unsafe fn host_alloc_cur(bytes: usize, zero: bool, err: *mut SiftErrB
 pub(crate) unsafe fn mcxt_create_child(
     name: &core::ffi::CStr,
     exact: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut HostMemCtx, SiftStatus> {
     let parent = super::pg_leaf::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();

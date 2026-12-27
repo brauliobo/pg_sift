@@ -270,7 +270,7 @@ pub(crate) unsafe fn sift_r3_cd_ops_visible_try(
     xmin: u32,
     cid: u32,
     out_vis: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(Cf2Visible; p0: ops.cast_mut(), n1: cid, n0: xmin);
     unsafe {
@@ -286,7 +286,7 @@ pub(crate) unsafe fn sift_r3_cd_keep_try(
     keep: *const c_void,
     ctx: *mut c_void,
     xmin: u32,
-    out_keep: *mut bool,
+    out_keep: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2XidTest; p1: ctx, p0: keep.cast_mut(), n0: xmin);
     unsafe {
@@ -303,7 +303,7 @@ pub(crate) unsafe fn sift_r3_cd_for_gen_try(
     ctx: *mut c_void,
     part_gen: u64,
     granule_id: u32,
-    out_c: *mut *mut CSiftColDeltaCollector,
+    out_c: &mut *mut CSiftColDeltaCollector,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut a =
@@ -329,7 +329,7 @@ pub(crate) unsafe fn sift_r3_cd_observer_notify_try(
 pub unsafe fn sift_r3_cache_create_context_in_try(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut HostMemCtx {
     let mut a = pg_leaf!(Cf2CacheContext; p1: name.cast_mut(), p0: parent);
     let st = unsafe { a.call(err) };
@@ -473,7 +473,7 @@ pub(crate) unsafe fn sift_r3_extlist_chain_write_try(
     part_id: u32,
     ext: *const CSiftExtent,
     out_head: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut wa = ExtWriteArg {
         part_gen,
@@ -510,7 +510,7 @@ pub(crate) unsafe fn sift_r3_extlist_chain_read_try(
     out_pages: *mut u32,
     out_got: &mut c_int,
     out_np: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ra = ExtReadArg {
         part_gen,
@@ -550,7 +550,7 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
     out_dv_blk: &mut u32,
     out_dv_len: &mut u32,
     out_moved: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let er = &*e.cast::<SiftPartitionEntry>();
@@ -581,7 +581,7 @@ pub(crate) unsafe fn sift_r3_vis_f2_part_try(
 pub(crate) unsafe fn sift_r3_vis_f2_manifest_now_try(
     index: *mut HostRel,
     out_ver: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
     let st = unsafe { sift_f2_pg_col_meta_read_try(index, &mut meta, err) };
@@ -595,7 +595,7 @@ pub(crate) unsafe fn sift_r3_vis_f2_desc_try(
     scan_ver: u64,
     d: *const c_void,
     g: *mut CSiftVisF2Guard,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let dr = &*d.cast::<SiftPartDesc>();
@@ -640,7 +640,7 @@ pub(crate) unsafe fn sift_r3_vis_part_unchanged_try(
     part_gen: u64,
     dv_gen: u64,
     out_same: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_same = false;

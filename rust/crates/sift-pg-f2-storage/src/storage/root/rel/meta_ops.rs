@@ -327,7 +327,7 @@ pub(crate) unsafe fn meta_init_three_pages(
 pub(crate) unsafe fn meta_read_direct_try(
     rel: *mut HostRel,
     out: *mut SiftColMetaPageData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -336,7 +336,7 @@ pub(crate) unsafe fn meta_read_direct_try(
         })
     }
 }
-pub(crate) unsafe fn meta_upgrade_apply_try(
+pub(crate) fn meta_upgrade_apply_try(
     rel: *mut HostRel,
     target_minor: u16,
     add_compat: u64,

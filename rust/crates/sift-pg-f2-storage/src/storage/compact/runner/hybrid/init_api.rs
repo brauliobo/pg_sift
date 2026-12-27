@@ -371,7 +371,7 @@ pub(crate) unsafe fn init_inputs(
                 p_out
             };
             (*inp).part = part;
-            sift_f2c_hyb_set_io_seq(part);
+            sift_f2c_hyb_set_io_seq(&mut *part);
             let ksig_ok = pg_try(move || sift_f2_part_key_sig(rel, part) == spec_ksig)?;
             if ((*part).hdr.flags & SIFT_PART_FLAG_UNKEYED) != 0
                 || c_int::from((*part).hdr.ncols) != nc

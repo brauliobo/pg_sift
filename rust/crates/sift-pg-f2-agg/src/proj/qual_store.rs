@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_f2_num64_cell(
         });
     }
 }
-pub unsafe fn sift_r3_pg_store_num64_datum(k: i64, sc: u8, err: *mut SiftErrBuf) -> u64 {
+pub unsafe fn sift_r3_pg_store_num64_datum(k: i64, sc: u8, err: &mut SiftErrBuf) -> u64 {
     let mut r = SiftF2AsPgReq::default().i(1, i32::from(sc)).i64v(0, k);
     if unsafe { sift_f2as_key_numeric(&mut r, err) } != SiftStatus::Ok {
         return 0;
@@ -215,7 +215,7 @@ pub unsafe fn sift_r3_rs_store_scopes_inner(
                     "scope of table \"{rname}\" names the column \"{fks}\", which it does not have"
                 ))
                 .unwrap_or_default();
-                return crate::leaf::pg_req::f2_err_msg(ERRCODE_UNDEFINED_COLUMN, &msg, eb);
+                return crate::leaf::pg_req::f2_err_msg(ERRCODE_UNDEFINED_COLUMN, &msg, &mut *eb);
             }
             scopes
                 .cast::<sift_pg_table::common::CScopeDecl>()
@@ -296,7 +296,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             } else {
                 SIFT_COLS_STR
             };
-            let sr_p = f2_pstrdup(ptr::null_mut(), ar.p[1], eb);
+            let sr_p = f2_pstrdup(ptr::null_mut(), ar.p[1], &mut *eb);
             let mut sr = SiftF2AsPgReq::default();
             sr.p[1] = sr_p;
             let flags = if kc == SIFT_CELL_STR && !sift_f2_attr_lossless_str(s, ar.p[2]) {
@@ -439,11 +439,11 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
                 let needle = core::slice::from_raw_parts(ns, nl);
                 let mut td_n = 0;
                 if natts > 0 {
-                    let (_, ar0) = f2_attr_info(desc, 0, eb);
+                    let (_, ar0) = f2_attr_info(desc, 0, &mut *eb);
                     td_n = ar0.i32s[5];
                 }
                 for a in 1..=td_n {
-                    let (_, ar) = f2_attr_info(desc, a - 1, eb);
+                    let (_, ar) = f2_attr_info(desc, a - 1, &mut *eb);
                     if !ar.b[1] && *att_first.add(a as usize) >= 0 {
                         let an = CStr::from_ptr(ar.p[1].cast::<c_char>()).to_bytes();
                         if an == needle {
@@ -485,7 +485,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             if *att_first.add(a) < 0 {
                 continue;
             }
-            let (_, ar) = f2_attr_info(desc, (a - 1) as c_int, eb);
+            let (_, ar) = f2_attr_info(desc, (a - 1) as c_int, &mut *eb);
             let mut ocr = SiftF2AsPgReq::default().i(1, 8).u(0, ar.u32s[0]);
             let _ = sift_f2as_type_oid(&mut ocr, eb);
             let oc = ocr.u32s[1];

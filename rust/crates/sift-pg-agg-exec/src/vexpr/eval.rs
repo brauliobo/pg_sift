@@ -168,12 +168,12 @@ fn alloc_bufs(c: &mut CSiftVexprCtx, reg_bytes: usize) -> Result<(), SiftError> 
 }
 pub unsafe fn sift_rs_vexpr_ctx_new(
     cxt: *mut HostMemCtx,
-    out: *mut *mut CSiftVexprCtx,
-    err: *mut SiftErrBuf,
+    out: &mut *mut CSiftVexprCtx,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { new_context(cxt) } {
         Ok(ctx) => {
-            unsafe { *out = ctx };
+            *out = ctx;
             SiftStatus::Ok
         }
         Err(e) => unsafe { crate::guard::write_error(err, &e) },

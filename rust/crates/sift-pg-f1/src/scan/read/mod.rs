@@ -42,7 +42,7 @@ unsafe fn gather_bits(
     src: *const u64,
     idx: *const u32,
     m: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut u64, SiftStatus> {
     unsafe {
         let mut p = ptr::null_mut();
@@ -68,7 +68,7 @@ unsafe fn read_strs(
     idx: *const u32,
     m: u32,
     vec: &mut SiftColVecC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let mut vo_p = ptr::null_mut();
@@ -133,7 +133,7 @@ unsafe fn read_positions(
     arena: *mut HostMemCtx,
     codes_only: bool,
     vec: *mut SiftColVecC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
@@ -249,7 +249,7 @@ unsafe fn read_positions(
 unsafe fn sel_positions(
     cu: *mut ColUnitC,
     sel: &SiftColSelC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const u32, SiftStatus> {
     unsafe {
         let sc = &mut (*cu).selc;
@@ -289,7 +289,7 @@ unsafe fn group_expand(
     offsets: &mut *mut u32,
     pos: &mut *mut u32,
     nelems: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let mut ne = 0u32;
@@ -317,7 +317,7 @@ unsafe fn group_expand(
 unsafe fn ensure_group(
     cu: *mut ColUnitC,
     group: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut ColGroupC, SiftStatus> {
     unsafe {
         let g = (*cu).grp.add(group as usize);
@@ -335,7 +335,7 @@ unsafe fn read_idx_impl(
     arena: *mut HostMemCtx,
     codes_only: bool,
     vec: *mut SiftColVecC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
@@ -374,7 +374,7 @@ unsafe fn read_sel_impl(
     arena: *mut HostMemCtx,
     codes_only: bool,
     vec: *mut SiftColVecC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
@@ -423,7 +423,7 @@ unsafe fn read_sel_impl(
         read_idx_impl(cu, col, idx, m, arena, codes_only, vec, err)
     }
 }
-unsafe fn unit_keys_impl(cu: *mut ColUnitC, err: *mut SiftErrBuf) -> Result<*mut u64, SiftStatus> {
+unsafe fn unit_keys_impl(cu: *mut ColUnitC, err: &mut SiftErrBuf) -> Result<*mut u64, SiftStatus> {
     unsafe {
         if (*cu).keys.is_null() {
             let mut p = ptr::null_mut();
@@ -446,7 +446,7 @@ unsafe fn read_strs_inplace(
     m: u32,
     cx: *mut HostMemCtx,
     vec: *mut SiftColVecC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let mut ord_p = ptr::null_mut();

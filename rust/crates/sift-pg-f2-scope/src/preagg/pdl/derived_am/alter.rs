@@ -69,7 +69,7 @@ pub unsafe extern "C" fn sift_derived_check_base_alter(
         });
     }
 }
-pub unsafe fn sift_derived_flush_requests() {
+pub fn sift_derived_flush_requests() {
     pg_call(|| {
         f2c_phase_visit(156);
         let mut demand = SiftDerivedDemand::default();

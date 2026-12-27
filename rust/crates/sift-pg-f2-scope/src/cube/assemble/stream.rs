@@ -156,7 +156,7 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                 if !oldr.delta_overlay.is_null() {
                     status = unsafe {
                         sift_rs_f2a_scope_l2_find_ord(
-                            oldr.delta_overlay,
+                            &*oldr.delta_overlay,
                             obuf.scope_key,
                             &mut ovbuf,
                             &mut ov_ord,
@@ -253,7 +253,7 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                         status = unsafe {
                             sift_rs_f2a_refresh_join_key_stream(
                                 st_ptr,
-                                job,
+                                &*job,
                                 fresh,
                                 &kp,
                                 if same { o_ord } else { u32::MAX },
@@ -308,7 +308,9 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
                                 if status.is_ok() && has_f {
                                     let mut ford = 0u32;
                                     status = unsafe {
-                                        sift_rs_f2a_scope_root_ordinal(fresh, &fbuf, &mut ford, err)
+                                        sift_rs_f2a_scope_root_ordinal(
+                                            &*fresh, &fbuf, &mut ford, err,
+                                        )
                                     };
                                     if status.is_ok() {
                                         status = unsafe {
@@ -508,7 +510,7 @@ pub(super) fn refresh_run_stream_assembly(args: RefreshStreamArgs<'_>) -> SiftSt
         if own_scratch {
             sift_scpool_close(scratch_pool);
         }
-        sift_f2a_rjob_set_base_order(job, ptr::null_mut());
+        sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
         pfree(base_order);
     }
     status

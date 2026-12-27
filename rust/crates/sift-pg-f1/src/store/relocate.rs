@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
     budget: u64,
     entry_new_out: *mut CSiftSegEntry,
     relocate_page: *const c_void,
-    written_out: *mut u64,
+    written_out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
         {

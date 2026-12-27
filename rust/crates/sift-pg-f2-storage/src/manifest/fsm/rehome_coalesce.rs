@@ -149,7 +149,7 @@ pub unsafe fn sift_rs_fsm_rehome_list_page(
     *out_blk = res;
     Ok(())
 }
-pub unsafe fn sift_rs_fsm_rehome_lists(
+pub fn sift_rs_fsm_rehome_lists(
     rel: *mut HostRel,
     from: u32,
     out_moved: &mut u32,

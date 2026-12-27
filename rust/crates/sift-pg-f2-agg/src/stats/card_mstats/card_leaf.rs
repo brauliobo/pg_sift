@@ -83,7 +83,7 @@ pub(super) unsafe fn sample_unheld(
                 matched_cols.as_mut_ptr().cast(),
                 over.as_mut_ptr().cast(),
                 matched_cols.len() as c_int,
-                err,
+                &mut *err,
             );
             return_on_error!(err);
             let scale = (p.rows as f64) / ((*p.d).nrows.max(1) as f64);
@@ -405,7 +405,7 @@ pub(super) unsafe fn count_and_choose_parts(
     plan: &CSiftPlanSnapshot,
     chosen: &mut [CardPart; SIFT_AGG_CARD_PARTS],
     need_stats: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> (u32, usize, u64) {
     unsafe {
         let mut total_parts = 0u32;
@@ -443,7 +443,7 @@ unsafe fn hydrate_chosen(
             ptr::null_mut(),
             ptr::null_mut(),
             0,
-            err,
+            &mut *err,
         )
         .cast::<CSiftPlanSnapshot>();
         if err_failed(err) || plan_p.is_null() {
@@ -466,8 +466,15 @@ unsafe fn hydrate_chosen(
         }
         let plan = &*plan_p;
         let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
-        let (total_parts, nchosen, _) =
-            count_and_choose_parts(rel, meta.locator, meta.store, plan, &mut chosen, false, err);
+        let (total_parts, nchosen, _) = count_and_choose_parts(
+            rel,
+            meta.locator,
+            meta.store,
+            plan,
+            &mut chosen,
+            false,
+            &mut *err,
+        );
         return_on_error!(err);
         let granules = copy_chosen_parts(fv, &chosen[..nchosen], meta.ncols.max(0) as usize);
         if (*fv).has_shm_key

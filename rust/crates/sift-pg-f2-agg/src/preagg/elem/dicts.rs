@@ -322,7 +322,7 @@ pub unsafe fn sift_agg_preagg_bind_nullflag_preds(
     npred: c_int,
     nf_dim: c_int,
     pb: *mut CSiftPreaggPredBind,
-    nf_covered: *mut c_int,
+    nf_covered: &mut c_int,
 ) {
     unsafe {
         *nf_covered = 0;

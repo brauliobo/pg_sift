@@ -339,7 +339,7 @@ pub unsafe fn sift_rs_group_ext_fold_row(
     acc_raw: *mut CAggAcc,
     v_raw: *const CSiftVec,
     r: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         status(
@@ -416,7 +416,7 @@ pub unsafe fn sift_rs_group_ext_plain(
     v: *const CSiftVec,
     take: *const u64,
     n_raw: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let tx = &mut (*g_raw.cast::<CSiftAggGroup>()).tx;
@@ -452,19 +452,19 @@ unsafe fn merge_text(
 }
 pub(crate) unsafe fn group_ext_merge_text(
     g: *mut CSiftAggGroup,
-    a: *const CSiftAggCall,
+    a: &CSiftAggCall,
     d: *mut CAggAcc,
     s: *const CAggAcc,
     bytes: *const core::ffi::c_char,
 ) -> Result<(), SiftError> {
-    unsafe { merge_text(&mut (*g).tx, &*a, &mut *d, &*s, bytes.cast()) }
+    unsafe { merge_text(&mut (*g).tx, a, &mut *d, &*s, bytes.cast()) }
 }
 pub unsafe fn sift_rs_group_ext_merge(
     g_raw: *mut c_void,
     a_raw: *const c_void,
     d_raw: *mut CAggAcc,
     s_raw: *const CAggAcc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         status(
@@ -517,14 +517,14 @@ pub(crate) unsafe fn group_ext_merge(
 }
 pub unsafe fn sift_rs_group_ext_final(
     a_raw: *const c_void,
-    acc_raw: *const CAggAcc,
-    i_out: *mut i64,
-    f_out: *mut f64,
-    p_out: *mut *const c_char,
-    len_out: *mut u32,
+    acc_raw: &CAggAcc,
+    i_out: &mut i64,
+    f_out: &mut f64,
+    p_out: &mut *const c_char,
+    len_out: &mut u32,
 ) -> c_int {
     unsafe {
-        let (kind, acc) = ((*a_raw.cast::<CSiftAggCall>()).kind, &*acc_raw);
+        let (kind, acc) = ((*a_raw.cast::<CSiftAggCall>()).kind, acc_raw);
         if kind == SAGG_COUNT_ROWS {
             *i_out = acc.n;
             return 1;

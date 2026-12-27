@@ -8,11 +8,8 @@ use sift_f2_agg::scope::exec_ext::{
 };
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP};
-pub unsafe fn sift_f2_scope_window_span(w: *const ScopeMonthWindowC) -> ScopeSpanC {
-    if w.is_null() {
-        return ScopeSpanC::ALL;
-    }
-    window_to_span(unsafe { &*w })
+pub fn sift_f2_scope_window_span(w: &ScopeMonthWindowC) -> ScopeSpanC {
+    window_to_span(w)
 }
 pub unsafe fn sift_f2_scope_ext_bin_ok(cube: *const SiftScopeCubeAccC, attno: i32) -> bool {
     unsafe {

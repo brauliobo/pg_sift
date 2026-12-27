@@ -83,7 +83,7 @@ pub(super) unsafe fn count_single_int_array(
     arr: Datum,
     elem: Oid,
     key_out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     unsafe {
         let (_, elems, nulls, n_d) = deconstruct_array_raw(arr, err)?;
@@ -108,7 +108,7 @@ pub(super) unsafe fn check_inner_joins_common(
     cfg: &CSiftF2ScopeCfg,
     star: *mut c_void,
     mut tp: Option<&mut TwoScopePlan>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let x = &*inner_spec.ext;
@@ -330,7 +330,7 @@ pub(super) fn check_key_plan(
 }
 pub(super) unsafe fn bind_list_and_aggs(
     tp: &mut TwoScopePlan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let (inner, outer, ext, store) = (&*tp.inner_spec, &*tp.outer_spec, &*tp.ext, &*tp.store);
@@ -495,7 +495,7 @@ pub(super) unsafe fn bind_quals_and_dims(
     heap: *mut HostRel,
     keys: *mut c_void,
     nkeys: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     tp.base_spans.clear();
     tp.base_spans.push(DaySpan {
@@ -645,7 +645,7 @@ pub(super) unsafe fn scope_members_match(
     dim: &CSiftStarDim,
     sc: *const c_void,
     key: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if dim.shape.null_safe != 0

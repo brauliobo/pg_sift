@@ -120,7 +120,7 @@ unsafe extern "C" fn lookup_glob_gone(arg: *mut c_void) {
         }
     });
 }
-unsafe fn ensure_glob_slot(glob: usize, cx: *mut c_void, err: *mut SiftErrBuf) -> usize {
+unsafe fn ensure_glob_slot(glob: usize, cx: *mut c_void, err: &mut SiftErrBuf) -> usize {
     let existing = with_caches(|pc| {
         pc.slots
             .iter()
@@ -154,7 +154,7 @@ unsafe fn lookup_level_ensure(
     parse: *const c_void,
     rtable_len: c_int,
     record_covered: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let fresh = with_caches(|pc| {
@@ -206,7 +206,7 @@ pub(super) unsafe fn lookup_rels_match(
         let mut cur = root.cast_const();
         let (mut glob, mut glob_cx) = (0usize, ptr::null_mut());
         while !cur.is_null() {
-            let ri = pg_plan_rel_info(cur.cast_mut().cast(), ptr::null_mut(), err);
+            let ri = pg_plan_rel_info(cur.cast_mut().cast(), ptr::null_mut(), &mut *err);
             return_on_error!(err, false);
             if glob == 0 {
                 glob = ri.glob as usize;
@@ -218,9 +218,9 @@ pub(super) unsafe fn lookup_rels_match(
         let Some(&(top, top_parse, top_rtlen)) = chain.last() else {
             return false;
         };
-        let slot_idx = ensure_glob_slot(glob, glob_cx.cast(), err);
+        let slot_idx = ensure_glob_slot(glob, glob_cx.cast(), &mut *err);
         return_on_error!(err, false);
-        lookup_level_ensure(slot_idx, top, top_parse, top_rtlen, true, err);
+        lookup_level_ensure(slot_idx, top, top_parse, top_rtlen, true, &mut *err);
         return_on_error!(err, false);
         let (mut f0, mut f1) = with_caches(|pc| {
             let s = pc.slots[slot_idx].as_ref().unwrap();
@@ -245,7 +245,7 @@ pub(super) unsafe fn lookup_rels_match(
                 sift_pg_pp_note_stat(2);
                 continue;
             }
-            lookup_level_ensure(slot_idx, level, q, rtlen, false, err);
+            lookup_level_ensure(slot_idx, level, q, rtlen, false, &mut *err);
             return_on_error!(err, false);
             let (h0, h1) = with_caches(|pc| {
                 let s = pc.slots[slot_idx].as_ref().unwrap();
@@ -656,9 +656,9 @@ pub(super) unsafe fn plan_cand_get(
         let (use_memo, slot_opt, cx) = if !memo_cx.is_null() {
             (true, None, memo_cx)
         } else {
-            let ri = pg_plan_rel_info(root, ptr::null_mut(), err);
+            let ri = pg_plan_rel_info(root, ptr::null_mut(), &mut *err);
             return_on_error!(err, (PreaggPlanCand::default(), None, key, true, 0));
-            let si = ensure_glob_slot(ri.glob as usize, ri.glob_cx.cast(), err);
+            let si = ensure_glob_slot(ri.glob as usize, ri.glob_cx.cast(), &mut *err);
             (false, Some(si), ri.glob_cx)
         };
         let existing = with_caches(|pc| {
@@ -726,16 +726,16 @@ pub(super) unsafe fn plan_cand_get(
                     ptr::null_mut(),
                     &mut rbase,
                     ptr::null_mut(),
-                    err,
+                    &mut *err,
                 );
                 if !has_err(err) {
                     entry.resolved_base_oid = rbase;
                     entry.base_resolved = true;
                     if rbase == base_oid {
                         let old = pg_mcxt_switch(cx);
-                        entry.relname = copy_relname(ri.relname, err) as usize;
+                        entry.relname = copy_relname(ri.relname, &mut *err) as usize;
                         if !has_err(err) && ix_has_pred && !ri.indpred.is_null() {
-                            entry.indpred = copy_predicate(ri.indpred, err) as usize;
+                            entry.indpred = copy_predicate(ri.indpred, &mut *err) as usize;
                         }
                         if !has_err(err) && entry.has_unnest {
                             let mut sc = ptr::null();

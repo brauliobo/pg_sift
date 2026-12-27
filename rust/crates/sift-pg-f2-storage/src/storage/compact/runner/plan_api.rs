@@ -14,6 +14,7 @@ use crate::storage::compact::runner::pg_try::{CSiftCompactChain, CSiftCompactGro
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 /// Partial C-ABI mirror of `SiftDerivedListBuildView` (280 bytes; fields accessed here).
@@ -75,7 +76,7 @@ pub unsafe extern "C" fn sift_compact_candidates(
 ) -> *mut u64 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            sift_rs_compact_candidates(parts.cast(), nparts, n, out)
+            sift_rs_compact_candidates(opt_slice(parts.cast(), nparts.max(0) as usize), n, out)
         })
     }
 }
@@ -89,8 +90,7 @@ pub unsafe extern "C" fn sift_compact_plan_cut(
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_compact_plan_groups(
-                parts.cast(),
-                nparts,
+                opt_slice(parts.cast(), nparts.max(0) as usize),
                 ptr::null(),
                 0,
                 false,
@@ -132,8 +132,7 @@ pub unsafe extern "C" fn sift_compact_plan_chained_cut(
         };
         pg_result_out(rel, ptr::null_mut(), |out| {
             sift_rs_compact_plan_groups(
-                parts.cast(),
-                nparts,
+                opt_slice(parts.cast(), nparts.max(0) as usize),
                 ptr::null(),
                 0,
                 false,
@@ -158,8 +157,7 @@ pub unsafe extern "C" fn sift_compact_plan_rewrites_cut(
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             sift_rs_compact_plan_groups(
-                parts.cast(),
-                nparts,
+                opt_slice(parts.cast(), nparts.max(0) as usize),
                 before.cast(),
                 nbefore,
                 true,

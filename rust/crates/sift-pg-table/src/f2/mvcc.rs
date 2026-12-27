@@ -40,7 +40,7 @@ pub unsafe fn sift_rs_tbl_f2_vis_row(
     row: u16,
     pdel: *const c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || vis_row_try(v, gb, row, pdel, ptr::null(), out)) }
 }
@@ -124,7 +124,7 @@ pub unsafe fn sift_rs_tbl_f2_vis_scan_dirty_row(
 pub unsafe fn sift_rs_tbl_f2_predicate_scan(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| predicate_scan_try(rel, snap, eb)) }
 }

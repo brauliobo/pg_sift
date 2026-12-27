@@ -158,8 +158,8 @@ pub(crate) unsafe fn sift_r3_host_cache_create_root(
     }
 }
 pub(crate) unsafe fn sift_r3_host_cache_create_retired(
-    out_cx: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    out_cx: &mut *mut HostMemCtx,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     const NAME: &CStr = c"SiftCacheRetiredContext";
     let top =
@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_r3_host_cache_call_evict_one(
 }
 pub(crate) unsafe fn sift_r3_host_cache_call_evict_all(
     kind: *const CCacheKind,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_evict_all(kind.cast_mut().cast(), err) }
 }
@@ -414,19 +414,19 @@ pub unsafe extern "C" fn sift_cache_commit() -> bool {
 pub unsafe extern "C" fn sift_cache_discard_all() {
     unsafe { pg_global::call(|eb| sift_rs_r3_cache_discard_all(eb)) };
 }
-pub unsafe fn sift_cache_budget_define_gucs() {
+pub fn sift_cache_budget_define_gucs() {
     crate::crt::host::leaf::op_par::init_cache();
 }
-pub(crate) unsafe fn sift_crt_cache_xact_end(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_crt_cache_xact_end(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_rs_r3_cache_xact_end(err) }
 }
-pub(crate) unsafe fn sift_crt_cache_reclaim(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_crt_cache_reclaim(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_rs_r3_cache_reclaim_for_admit(err) }
 }
 pub(crate) unsafe fn sift_crt_cache_assign(
     newval: c_int,
     is_explicit: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_r3_cache_assign(newval, is_explicit, err) }
 }

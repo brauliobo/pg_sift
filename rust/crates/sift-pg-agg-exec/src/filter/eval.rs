@@ -295,7 +295,7 @@ fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> bool {
         false
     }
 }
-pub unsafe fn sift_in_set_has_row(s: &CSiftInSet, vec: &CSiftVec, r: u32) -> bool {
+pub fn sift_in_set_has_row(s: &CSiftInSet, vec: &CSiftVec, r: u32) -> bool {
     {
         let val = pred_value(vec, r as usize, s.kind);
         in_set_has(s, &val)

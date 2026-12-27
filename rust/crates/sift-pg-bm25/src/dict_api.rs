@@ -113,7 +113,7 @@ unsafe extern "C" fn dw_fst_add_cb(
         if (*w).fst.is_null() {
             return SiftStatus::Ok;
         }
-        fst_builder_add_status((*w).fst, term, len, blk, eb)
+        fst_builder_add_status((*w).fst, term, len, blk, &mut *eb)
     }
 }
 static DW_OPS: SiftDictWriteOps = SiftDictWriteOps {
@@ -158,7 +158,7 @@ unsafe fn alloc_dict_spool(
     pool: *mut c_void,
     arena: *mut c_void,
     out: *mut *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !arena.is_null() {
@@ -175,8 +175,8 @@ pub(crate) unsafe fn dict_writer_begin_status(
     fmt64: bool,
     pool: *mut c_void,
     arena: *mut c_void,
-    out: *mut *mut CSiftDictWriter,
-    eb: *mut SiftErrBuf,
+    out: &mut *mut CSiftDictWriter,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let w = match host_alloc_typed::<CSiftDictWriter>(pg_mcxt_current(), 1, true, false, eb) {
@@ -220,7 +220,7 @@ pub(crate) unsafe fn dict_add_status(
     term: *const c_char,
     len: c_int,
     info: *const SiftTermInfo,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
@@ -268,7 +268,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
     w: *mut CSiftDictWriter,
     hdr: *mut CSiftSegHeaderData,
     nslots: &mut u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut nterms: u64 = 0;
     let mut dict_len: u64 = 0;
@@ -325,7 +325,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
                 ));
                 crate::try_status!(seg_sw_write_spool((*w).sw, (*w).fst_spool, eb));
                 (*w).fst_spool = ptr::null_mut();
-            } else if !(*w).fst.is_null() && sift_fst_builder_bytes((*w).fst) <= dict_len {
+            } else if !(*w).fst.is_null() && sift_fst_builder_bytes(&*(*w).fst) <= dict_len {
                 let fb = (*w).fst;
                 (*w).fst = ptr::null_mut();
                 crate::fst::sift_rs_fst_builder_seal((*fb).rs);

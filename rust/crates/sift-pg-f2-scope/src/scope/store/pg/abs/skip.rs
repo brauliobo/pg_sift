@@ -16,7 +16,7 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     sp_buf: *mut c_void,
     items_out: &mut *const [u32; 2],
     n_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mcxt = unsafe { sift_pg_base::pg::mcxt::mcxt_current() };
     unsafe {
@@ -46,7 +46,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
     sk_out: &mut *mut c_void,
     q_out: &mut *mut c_void,
     skip_all_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *sk_out = ptr::null_mut();
@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_pg_mc_skip_probe(
     q: *mut c_void,
     g: u32,
     prune_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     nrows: u16,
     ps_cx: *mut HostMemCtx,
     none_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut pr = CColPred::default();
     pr.col = lf;

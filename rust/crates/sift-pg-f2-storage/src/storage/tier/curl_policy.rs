@@ -327,8 +327,8 @@ unsafe fn drain_multi_info(c: *mut CSiftCurl, st: &mut CurlMultiState) {
         }
     }
 }
-unsafe fn curl_st<'a>(c: *mut CSiftCurl) -> &'a mut CurlMultiState {
-    unsafe { &mut *(*c).rs.cast::<CurlMultiState>() }
+unsafe fn curl_st<'a>(c: &CSiftCurl) -> &'a mut CurlMultiState {
+    unsafe { &mut *c.rs.cast::<CurlMultiState>() }
 }
 unsafe fn curl_state_close_inner(c: *mut CSiftCurl) {
     if c.is_null() {
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
     unsafe {
         out.write(ptr::null_mut());
         req_reset_reply(&mut *r);
-        let (cr, st, req) = (&*c, curl_st(c), &mut *r);
+        let (cr, st, req) = (&*c, curl_st(&*c), &mut *r);
         let easy = easy_acquire(cr, st);
         if easy.is_null() {
             {
@@ -454,11 +454,11 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
     owner_inflight: *mut c_int,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let (cr, st) = (&*c, curl_st(c));
+            let (cr, st) = (&*c, curl_st(&*c));
             drain_multi_info(c, st);
             let (owner_done, any_active) = st.step_scan(owner as usize);
             let mut crc: c_int = 0;
@@ -508,7 +508,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
     unsafe {
         held_out.write(ptr::null_mut());
         found_out.write(false);
-        let (cr, st) = (&*c, curl_st(c));
+        let (cr, st) = (&*c, curl_st(&*c));
         drain_multi_info(c, st);
         let Some(xf) = st.pop_done(owner as usize) else {
             return Ok(());
@@ -555,7 +555,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_cancel(
         if c.is_null() || target.is_null() {
             return Ok(());
         }
-        let (cr, st) = (&*c, curl_st(c));
+        let (cr, st) = (&*c, curl_st(&*c));
         let Some(xf) = st.remove_by_id(target as usize as u64) else {
             return Ok(());
         };

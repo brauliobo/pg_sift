@@ -16,7 +16,7 @@ fn match_dim_cell_check_inex(
     keys: *const i64,
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<bool>, SiftStatus> {
     let mut inex = false;
     let matched = crate::f2::scope::exec::map_dim::match_and_resolve_dim_cell(
@@ -109,7 +109,7 @@ pub unsafe fn sift_f2_scope_ext_cell_matches(
     dx: *const c_void,
     keys: *const i64,
     dim_slot: *const i32,
-    inexact: *mut bool,
+    inexact: &mut bool,
 ) -> bool {
     unsafe {
         let mut info = ScopeSpecInfo::default();
@@ -167,7 +167,7 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
     fc: i32,
     keys: *const i64,
     dim_slot: *const i32,
-    inexact: *mut bool,
+    inexact: &mut bool,
 ) -> bool {
     unsafe {
         let mut info = ScopeSpecInfo::default();
@@ -206,7 +206,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
     dim_slot: *const i32,
     rvals: *mut Datum,
     rnulls: *mut bool,
-    inexact: *mut bool,
+    inexact: &mut bool,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -223,7 +223,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
             if gm.join == -2 {
                 crate::try_status!(pg_scope_eval_derived_dim(
                     sc,
-                    ext,
+                    &*ext,
                     s,
                     keys,
                     dim_slot,
@@ -378,7 +378,7 @@ fn find_or_insert_ext(
     vals: &[Datum],
     nulls: &[bool],
     naggs: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
     let hash = crate::f2::scope::exec::map_dim::hash_group_datums(
         ext,
@@ -429,7 +429,7 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
     emit_fn: *const c_void,
     arg: *mut sift_abi::PgCustomScanState,
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut info = ScopeSpecInfo::default();

@@ -228,17 +228,14 @@ pub(crate) unsafe fn part_zones_time_bounds(
     ng: u32,
     cstride: usize,
     gstride: usize,
-    time_cols: *const c_int,
+    time_cols: &[c_int],
     tmin: *mut i64,
     tmax: *mut i64,
 ) -> u32 {
     let mut flags = 0u32;
     let base = zones.cast::<u8>();
     unsafe {
-        for (s, &tc) in sift_pg_base::guard::opt_slice(time_cols, 2usize)
-            .iter()
-            .enumerate()
-        {
+        for (s, &tc) in time_cols.iter().enumerate() {
             if tc <= 0 {
                 continue;
             }
@@ -297,7 +294,7 @@ pub(crate) unsafe fn part_has_col_delta(rel: *mut HostRel, e: *const CSiftPartit
         tv.has_col_delta
     }
 }
-pub(crate) unsafe fn pg_try_into_err<F: Copy + FnOnce()>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
+pub(crate) unsafe fn pg_try_into_err<F: Copy + FnOnce()>(err: &mut SiftErrBuf, f: F) -> SiftStatus {
     const {
         assert!(!needs_drop::<F>());
     }
@@ -345,7 +342,7 @@ pub(crate) fn pg_try_void<F: Copy + FnOnce()>(f: F) -> Result<(), SiftError> {
 }
 fn guard_res<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
     out: *mut R,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     f: F,
 ) -> SiftStatus {
     unsafe {
@@ -359,7 +356,7 @@ fn guard_res<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
         }
     }
 }
-fn guard_unit<F: FnOnce() -> Result<(), SiftError>>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
+fn guard_unit<F: FnOnce() -> Result<(), SiftError>>(err: &mut SiftErrBuf, f: F) -> SiftStatus {
     {
         let _f = || f();
         unsafe { sift_pg_base::guard::run_ffi(err, _f) }

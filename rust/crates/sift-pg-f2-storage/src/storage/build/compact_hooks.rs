@@ -25,6 +25,7 @@ use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_KEY_MARKS;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 const ROWBUF_MAX_ROWS: i64 = 26_843_545;
 #[repr(C)]
 struct CMemTrackerPrefix {
@@ -95,7 +96,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
     hc: *mut c_void,
     sealed: bool,
     dead: *mut CCompactDead,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let caller_cx = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
@@ -187,7 +188,7 @@ pub unsafe fn sift_f2d_compact_ranges_begin_try(
     parts: *const c_void,
     n: c_int,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_ptr = ptr::null_mut();
@@ -236,7 +237,7 @@ pub unsafe fn sift_f2d_compact_ranges_end(ranges: *mut c_void) {
 unsafe fn range_part_marks<'a>(
     r: &'a mut CompactRanges,
     d: *const CSiftPartDesc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<&'a SiftKeyMarksC>, SiftStatus> {
     unsafe {
         let idx = d.offset_from(r.parts) as usize;
@@ -310,7 +311,7 @@ pub unsafe fn sift_f2d_compact_ranges_overlap_try(
     a: *const c_void,
     b: *const c_void,
     pruning: bool,
-    out_ov: *mut bool,
+    out_ov: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -376,7 +377,7 @@ pub(crate) unsafe fn open_maint_part(
     d: &CSiftPartDesc,
     part_id: u32,
     part_out: &mut *mut CSiftPart,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::f2::storage::part::base::sift_r3_part_open(
@@ -397,9 +398,9 @@ pub unsafe fn sift_f2d_compact_open_input_raw_try(
     rel: *mut HostRel,
     d: *const c_void,
     part_id: u32,
-    cx_out: *mut *mut sift_abi::HostMemCtx,
+    cx_out: &mut *mut sift_abi::HostMemCtx,
     part_out: *mut *mut sift_pg_col::host::types::CSiftPart,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
@@ -433,9 +434,9 @@ pub unsafe fn sift_f2d_compact_adopt_dicts_try(
     d: *const c_void,
     part_id: u32,
     parent: *mut sift_abi::HostMemCtx,
-    cx_out: *mut *mut sift_abi::HostMemCtx,
+    cx_out: &mut *mut sift_abi::HostMemCtx,
     out_ds: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
@@ -462,7 +463,7 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
     part_id: u64,
     out: *mut u8,
     nout: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let out_p = out.cast::<CSiftPartDesc>();
@@ -486,7 +487,7 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
                 )
             });
             sift_pg_base::try_status!(st);
-            let st = sift_f2d_fsm_release_try(rel, blocks, nb, err);
+            let st = sift_f2d_fsm_release_try(rel, opt_slice(blocks, nb as usize), nb, err);
             sift_pg_base::try_status!(st);
             let st = crate::guard::run_ffi(err, || sift_r3_dv_release(rel, (&raw const d).cast()));
             sift_pg_base::try_status!(st);

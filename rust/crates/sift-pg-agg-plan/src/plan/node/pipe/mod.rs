@@ -478,7 +478,7 @@ impl PipeHost for PipeBridge {
             };
             sift_star_apply(dim, match_ptr, ptr::null(), bs.n_raw, bs.mask.as_mut_ptr());
             if !(*dim).matched.is_null() {
-                sift_agg_lookup_mark(&*dim, match_ptr, u32::from(bs.n_raw));
+                sift_agg_lookup_mark(&*dim, opt_slice(match_ptr, u32::from(bs.n_raw) as usize));
             }
             let active = update_bs_count(bs);
             if active == 0 || mode_only_marks((*dim).shape.mode as i32) {
@@ -531,7 +531,7 @@ impl PipeHost for PipeBridge {
                 }
                 if mark_and_skip {
                     if !(*dim).matched.is_null() {
-                        sift_agg_lookup_mark(&*dim, p.dim_row, m);
+                        sift_agg_lookup_mark(&*dim, opt_slice(p.dim_row, m as usize));
                     }
                     if mode_only_marks((*dim).shape.mode as i32) {
                         continue;
@@ -580,7 +580,7 @@ impl PipeHost for PipeBridge {
                 let dr = opt_slice(p.dim_row, m as usize);
                 let om = opt_slice_mut(p.r#match, m as usize);
                 mark_kept_extract(mask, dr, om);
-                sift_agg_lookup_mark(&*p.dim[d], p.r#match, m);
+                sift_agg_lookup_mark(&*p.dim[d], opt_slice(p.r#match, m as usize));
             }
         }
     }

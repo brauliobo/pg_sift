@@ -515,7 +515,7 @@ pub(super) unsafe fn or_empty_zone(
     sch: &CSiftColSchema,
     out: *mut CSiftColPrune,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     for (i, d) in unsafe { sift_pg_base::guard::opt_slice(sch.cols, sch.ncols as usize) }
         .iter()

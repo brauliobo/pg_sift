@@ -162,7 +162,7 @@ pub fn run_store_rows(
         let rsi = init_srf(fcinfo, err)?;
         let relid = fc_oid(fcinfo, 0, err)?;
         let is_table = fc_bool(fcinfo, 1, err)?;
-        let (want, _) = read_i32_arr(fcinfo, 2, err)?;
+        let (want, _) = read_i32_arr(fcinfo, 2, &mut *err)?;
         let (_, q_null, _) = fc_arg(fcinfo, 3, err)?;
         let mut oa = SiftTestPgArgs {
             u0: u64::from(relid),

@@ -3,6 +3,7 @@
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostBufFile, HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
@@ -254,7 +255,7 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
         assert_eq!(sift_card_mean(&cs), 50.5);
         assert!(sift_card_ndv(100.0, 10_000.0, 500.0) > 50.0);
         let ds = [10.0, 20.0];
-        assert!(sift_card_ndv_multi(ds.as_ptr(), 2, 1000.0, 0.0) > 20.0);
+        assert!(sift_card_ndv_multi(opt_slice(ds.as_ptr(), 2), 2, 1000.0, 0.0) > 20.0);
 
         let parts = [SiftCardPartition {
             rows: 10_000,
@@ -346,8 +347,14 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
         assert_eq!(sift_rs_range_join_merge_intervals(ivs.as_mut_ptr(), 3), 2);
         let nr = [1000u16];
         assert!(
-            sift_rs_range_join_sample_share(zones.as_ptr(), nr.as_ptr(), 1, ivs.as_ptr(), 2, 10.0)
-                > 0.0
+            sift_rs_range_join_sample_share(
+                opt_slice(zones.as_ptr(), 1),
+                opt_slice(nr.as_ptr(), 1),
+                1,
+                opt_slice(ivs.as_ptr(), 2),
+                2,
+                10.0
+            ) > 0.0
         );
 
         // Hybrid chooser

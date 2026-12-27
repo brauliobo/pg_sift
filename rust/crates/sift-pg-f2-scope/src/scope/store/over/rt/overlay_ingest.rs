@@ -49,6 +49,7 @@ use core::ptr;
 use sift_abi::SiftStatus;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn added_part_granule(
     a_ptr: *mut CScopeRowSetFull,
@@ -64,7 +65,13 @@ pub(crate) unsafe fn added_part_granule(
     let ngone = unsafe { sift_f2s_granule_excl(p_ptr, s_ptr, g, &mut gone) };
     let nlive = if ngone > 0 {
         let nrows = unsafe { (*sift_f2s_slot_gdir(p_ptr, s_ptr).add(g as usize)).nrows };
-        unsafe { sift_rs_f2b_live_granule_rows(u32::from(nrows), gone, ngone, live.as_mut_ptr()) }
+        unsafe {
+            sift_rs_f2b_live_granule_rows(
+                u32::from(nrows),
+                opt_slice(gone, ngone as usize),
+                live.as_mut_ptr(),
+            )
+        }
     } else {
         0
     };
@@ -114,8 +121,8 @@ pub(crate) unsafe fn added_part_granule(
             }
             crate::guard::run_ffi(eb, || {
                 sift_rs_f2b_filter_added_granule(
-                    r.member,
-                    r.member_null,
+                    opt_slice(r.member, r.n as usize),
+                    opt_slice(r.member_null, r.n as usize),
                     r.excluded,
                     if ngone > 0 {
                         live.as_ptr()
@@ -260,10 +267,9 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             _pad: 0,
         };
         pg_rs_call((*p_ptr).rel, |eb| sift_pg_meta_map(m_ptr, &mut named, eb));
-        for (k, pl) in
-            sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize)
-                .iter()
-                .enumerate()
+        for (k, pl) in opt_slice(plan.partlists, plan.npartitions.max(0) as usize)
+            .iter()
+            .enumerate()
         {
             let pid = (*plan.partitions.add(k)).part_id;
             for j in 0..pl.nparts.max(0) as usize {
@@ -278,7 +284,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
         }
         let mut nbu = 0u32;
         let bu = sift_pg_w5a_bridge_unnamed(p_ptr, &mut nbu);
-        for b in sift_pg_base::guard::opt_slice(bu, nbu as usize) {
+        for b in opt_slice(bu, nbu as usize) {
             if !sift_pg_w5a_bridge_is_replacement(p_ptr, b.desc.part_gen) {
                 add_unnamed_slot(p_ptr, &b.desc, b.part_id, b.dead);
             }

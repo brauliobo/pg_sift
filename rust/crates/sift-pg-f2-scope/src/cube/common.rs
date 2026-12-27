@@ -181,7 +181,7 @@ pub(crate) fn lower_bound_u32(
 pub(crate) unsafe fn scope_node_at_val(
     m: *const crate::cube::abi::SiftScopeMetaC,
     idx: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<abi::SiftScopeL1NodeC, SiftStatus> {
     let mut nd = abi::SiftScopeL1NodeC::default();
     let st = unsafe { abi::sift_f2a_scope_node_at(m, idx, &mut nd, err) };
@@ -198,7 +198,7 @@ pub(crate) unsafe fn resolve_root_ord(
         return Ok(cached_ord);
     }
     let mut ord = u32::MAX;
-    let st = unsafe { object::sift_rs_f2a_scope_root_ordinal(m, root, &mut ord, err) };
+    let st = unsafe { object::sift_rs_f2a_scope_root_ordinal(&*m, root, &mut ord, err) };
     if st.is_ok() { Ok(ord) } else { Err(st) }
 }
 pub(crate) unsafe fn ensure_key_excl(
@@ -243,7 +243,7 @@ pub(crate) unsafe fn free_excl_tables(
 #[inline]
 pub(crate) unsafe fn create_temp_mcxt(
     name: *const core::ffi::c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut HostMemCtx, SiftStatus> {
     let caller_cx = crate::host::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
@@ -323,7 +323,7 @@ pub(crate) unsafe fn write_ok_status(
         Err(st) => st,
     }
 }
-pub(crate) unsafe fn decode_gran_refs(
+pub(crate) fn decode_gran_refs(
     p: *const core::ffi::c_char,
     len: u32,
     nrefs: u32,
@@ -443,11 +443,11 @@ pub(crate) unsafe fn permute_fixed_records(
     }
 }
 #[inline]
-pub(crate) unsafe fn sort_dedup_i64(ptr: *mut i64, n: u32) -> u32 {
+pub(crate) fn sort_dedup_i64(ptr: &mut [i64], n: u32) -> u32 {
     if n <= 1 {
         return n;
     }
-    let s = unsafe { core::slice::from_raw_parts_mut(ptr, n as usize) };
+    let s = ptr;
     s.sort_unstable();
     let mut dst = 1usize;
     for idx in 1..s.len() {

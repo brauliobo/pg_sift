@@ -66,7 +66,7 @@ pub(crate) unsafe fn fsm_reuse_log(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
     a_u0: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let n = (a_u0 as usize).min(64);
@@ -91,7 +91,7 @@ pub(crate) unsafe fn fsm_reuse_log(
         pg::sift_crt_pg_record_reuse(a_p0, (&raw const rec).cast_mut().cast(), wa_u0, err)
     }
 }
-pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut ra_p1 = core::ptr::null_mut();
         let mut ra_u0: u64 = 0;
@@ -128,7 +128,7 @@ pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut c_void, err: *mut SiftErrBuf) -> 
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn scope_refresh_owner(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn scope_refresh_owner(a_p0: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let fc = a_p0;
         if pg::sift_crt_pg_arg_null(fc, 0) != 0 {
@@ -207,7 +207,7 @@ pub(crate) unsafe fn mc_submit(
     a_p2: *mut c_void,
     a_p3: *mut c_void,
     a_u0: u64,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ops = crate::shm::combiner::CCombOps {
@@ -228,7 +228,7 @@ pub(crate) unsafe fn mc_submit(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn part_stripes(out: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn part_stripes(out: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         partition_memory(
             &PART_STRIPES_SHM,
@@ -241,7 +241,7 @@ pub(crate) unsafe fn part_stripes(out: &mut u64, err: *mut SiftErrBuf) -> SiftSt
         )
     }
 }
-pub(crate) unsafe fn part_appends(out: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn part_appends(out: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         partition_memory(
             &PART_APPENDS_SHM,
@@ -261,7 +261,7 @@ pub(crate) unsafe fn part_lock_acq(
     a_i0: i64,
     mut a_i1: i64,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let kind = a_i0;
@@ -274,7 +274,7 @@ pub(crate) unsafe fn check_put_prob(
     a_p0: *mut c_void,
     a_p1: *mut sift_abi::PgErrorData,
     a_u0: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ck = &*a_p0.cast::<CSiftCheck>();
@@ -309,7 +309,7 @@ pub(crate) unsafe fn check_dispatch_rel(
     a_p0: *mut c_void,
     a_u0: u64,
     a_u1: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ck = a_p0;
@@ -336,7 +336,7 @@ pub(crate) unsafe fn check_one_exec(
     a_u0: u64,
     a_u1: u64,
     a_i0: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (fc, relid, heapall, max_problems) = (a_p0, a_u0 as u32, a_u1 != 0, a_i0 as c_int);
@@ -385,7 +385,7 @@ unsafe fn partition_memory(
     init: crate::crt::host::pg_syms::SiftDsmInitFn,
     register: bool,
     out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut aligned = cache.with(Cell::get);
     if aligned.is_null() {

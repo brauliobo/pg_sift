@@ -129,7 +129,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
     max_score_out: &mut f32,
     plan_docs_out: &mut f64,
     stats_out: &mut Bm25aScanStats,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -224,7 +224,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
                         sift_rank_ties(h.rank);
                     }
                     if !h.group_floor.is_null() {
-                        sift_rank_group_floor(h.rank, h.group_floor);
+                        sift_rank_group_floor(&*h.rank, h.group_floor);
                     }
                     if !(*h.par_ptr).sh.is_null() {
                         sift_rank_parallel(h.rank, h.par_ptr.cast());
@@ -454,7 +454,7 @@ pub(crate) unsafe fn cscan_vis_filter_page_rs(
     offmask: *mut u64,
     vm_sb_io: &mut u32,
     allvis: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let h = &*pg_handles.cast::<CScanHead>();
@@ -503,7 +503,7 @@ pub(crate) unsafe fn cscan_rank_next_rs(
 pub(crate) unsafe fn cscan_rank_reopen_rs(pg_handles: *mut c_void) {
     unsafe {
         let h = &*pg_handles.cast::<CScanHead>();
-        sift_rank_reopen(h.rank);
+        sift_rank_reopen(&*h.rank);
     }
 }
 pub(crate) unsafe fn cscan_count_rs(
@@ -585,7 +585,7 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
     out_ptr: &mut *mut c_void,
     out_int: &mut c_int,
     out_bool: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if matches!(op, 0 | 1 | 14 | 15) {

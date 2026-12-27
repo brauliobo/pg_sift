@@ -410,7 +410,7 @@ fn merged_rows_le(srcs: &[SiftMStatsHistSrc], rest: bool, kept: &[u64], x: i64) 
     }
 }
 pub unsafe fn sift_mstats_merge_hists(
-    src: *const SiftMStatsHistSrc,
+    src: &[SiftMStatsHistSrc],
     n: i32,
     kept: *const u64,
     n_kept: i32,
@@ -421,11 +421,11 @@ pub unsafe fn sift_mstats_merge_hists(
         if out_fences.is_null() {
             return false;
         }
-        if n <= 0 || src.is_null() {
+        if n <= 0 || src.is_empty() {
             *rest = false;
             return false;
         }
-        let srcs = slice::from_raw_parts(src, n as usize);
+        let srcs = src;
         let kept_slice = if n_kept <= 0 || kept.is_null() {
             &[][..]
         } else {

@@ -1,4 +1,5 @@
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 
 use sift_abi::SiftErrBuf;
 use sift_pg_f1::core::ctest_run::sift_rs_ccodes_below;
@@ -81,7 +82,7 @@ fn wide_decimal_w128_and_numimg_roundtrip() {
     // SAFETY: all input/output pointers are valid for their declared capacities.
     let kind = unsafe {
         sift_col_numimg_digits(
-            img.as_ptr(),
+            opt_slice(img.as_ptr(), ilen as usize),
             ilen,
             &mut neg,
             &mut exp10,
@@ -137,7 +138,7 @@ fn calendar_super_leaf_and_codes_below_work() {
     ];
     let mut sl = SiftCSuperLeafC::default();
     // SAFETY: `units` has 2 initialized entries and `sl` is valid for writes.
-    assert!(unsafe { sift_cpagg_super_leaf(units.as_ptr(), 2, true, &mut sl) });
+    assert!(unsafe { sift_cpagg_super_leaf(opt_slice(units.as_ptr(), 2), true, &mut sl) });
     assert_eq!(sl.nvals, 15);
     assert_eq!(sl.nnull, 1);
     assert_eq!(sl.min, 2);

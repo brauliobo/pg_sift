@@ -107,15 +107,14 @@ unsafe extern "C" {
     pub fn sift_pg_mxid_precedes(a: u32, b: u32) -> bool;
 }
 #[inline]
-pub unsafe fn sift_hold_mode(e: *const RowLockEntry, idx: c_int) -> c_int {
-    (((unsafe { (*e).holder_modes }) >> (2 * (idx as u32))) & 3) as c_int
+pub fn sift_hold_mode(e: &RowLockEntry, idx: c_int) -> c_int {
+    (((e.holder_modes) >> (2 * (idx as u32))) & 3) as c_int
 }
 #[inline]
-pub unsafe fn sift_hold_set_mode(e: *mut RowLockEntry, idx: c_int, m: c_int) {
+pub fn sift_hold_set_mode(e: &mut RowLockEntry, idx: c_int, m: c_int) {
     let shift = 2 * (idx as u32);
-    unsafe {
-        (*e).holder_modes = ((*e).holder_modes & !(3u32 << shift)) | ((m as u32) << shift);
-    }
+
+    e.holder_modes = (e.holder_modes & !(3u32 << shift)) | ((m as u32) << shift);
 }
 #[inline]
 pub unsafe fn sift_hold_drop(e: *mut RowLockEntry, idx: c_int) {
@@ -123,8 +122,8 @@ pub unsafe fn sift_hold_drop(e: *mut RowLockEntry, idx: c_int) {
         (*e).nholders -= 1;
         let last = usize::from((*e).nholders);
         (*e).holders[idx as usize] = (*e).holders[last];
-        let m = sift_hold_mode(e, last as c_int);
-        sift_hold_set_mode(e, idx, m);
+        let m = sift_hold_mode(&*e, last as c_int);
+        sift_hold_set_mode(&mut *e, idx, m);
     }
 }
 #[inline]

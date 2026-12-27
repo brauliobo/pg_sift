@@ -87,7 +87,7 @@ unsafe fn sift_t1_tomb_find(
 pub fn sift_tbl_xid_aborted(xid: u32) -> bool {
     sift_t1_xid_dirty_status(xid) == DIRTY_XID_ABORTED
 }
-pub unsafe fn sift_tbl_xid_removable(rel: *mut sift_abi::HostRel, xid: u32) -> bool {
+pub fn sift_tbl_xid_removable(rel: *mut sift_abi::HostRel, xid: u32) -> bool {
     if xid < FIRST_NORMAL_XID {
         return true;
     }
@@ -392,16 +392,11 @@ pub(crate) fn sift_rs_f1_tbl_key_ooo_pct(units: i64, point: f64) -> f64 {
         0.0
     }
 }
-pub(crate) unsafe fn sift_rs_f1_tbl_vers_bsearch(
-    sbs: *const u32,
-    nsb: u32,
-    sb: u32,
-    u_out: &mut u32,
-) -> bool {
-    if nsb == 0 || sbs.is_null() {
+pub(crate) fn sift_rs_f1_tbl_vers_bsearch(sbs: &[u32], nsb: u32, sb: u32, u_out: &mut u32) -> bool {
+    if nsb == 0 || sbs.is_empty() {
         return false;
     }
-    let slice = unsafe { slice::from_raw_parts(sbs, nsb as usize) };
+    let slice = sbs;
     if sb < slice[0] || sb > slice[slice.len() - 1] {
         return false;
     }

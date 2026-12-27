@@ -27,6 +27,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
 use sift_table_f1::scan_engine::INVALID_BLOCK_NUMBER;
 #[unsafe(no_mangle)]
@@ -193,12 +194,14 @@ pub unsafe extern "C" fn sift_tbl_index_delete_tuples(
                 (&raw mut fctx).cast(),
                 bottomup,
                 bfree,
-                if n > 0 {
-                    items.as_mut_ptr()
-                } else {
-                    ptr::null_mut()
-                },
-                n as c_int,
+                opt_slice_mut(
+                    if n > 0 {
+                        items.as_mut_ptr()
+                    } else {
+                        ptr::null_mut()
+                    },
+                    (n as c_int).max(0) as usize,
+                ),
                 &mut final_n,
                 &mut horizon,
             )?;

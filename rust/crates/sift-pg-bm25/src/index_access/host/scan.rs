@@ -35,13 +35,13 @@ pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
     estate: *mut sift_abi::PgExecutorState,
     eflags: c_int,
     info_out: *mut Bm25aCScanPlanInfo,
-    pg_handles_out: *mut *mut c_void,
+    pg_handles_out: &mut *mut c_void,
     cols_out: *mut Bm25aColDesc,
     cols_cap: c_int,
     limit_vals_out: *mut i64,
     limit_nulls_out: *mut bool,
     limit_n_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = Bm25aCall::new((
@@ -128,7 +128,7 @@ pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
     pseudo: *mut bool,
     rscore: *mut bool,
     cap: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = Bm25aCall::new((root, rel, best, tlist, clauses, levels, pseudo, rscore));
     a.i[0] = i64::from(cap);
@@ -146,7 +146,7 @@ pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
     rel_rows_out: &mut f64,
     cpu_op_out: &mut f64,
     cpu_tuple_out: &mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         leaf_try(

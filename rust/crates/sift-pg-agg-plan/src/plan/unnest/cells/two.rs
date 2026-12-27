@@ -590,7 +590,7 @@ pub unsafe fn two_inner_ok(
                 if !ext_ptr.is_null()
                     && dead_left_dim >= 0
                     && mapped_rcol >= 0
-                    && dead_jexpr_elem_inner(x_ptr, mapped_rcol, je, &mut elem_slot)?
+                    && dead_jexpr_elem_inner(&*x_ptr, mapped_rcol, je, &mut elem_slot)?
                 {
                     if agg_key_generic(inner_ptr, k)? {
                         return Ok(false);

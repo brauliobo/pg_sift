@@ -13,7 +13,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub unsafe fn sift_r3_col_vacuum_stats_try(
     stats: *mut c_void,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if !stats.is_null() {
         *out = stats;
@@ -30,7 +30,7 @@ pub unsafe fn sift_r3_col_amcostestimate_run_try(
     selectivity: *mut f64,
     correlation: *mut f64,
     pages: *mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         access::sift_cm_estimate_cost(
@@ -58,7 +58,7 @@ pub unsafe fn sift_r3_lock_build_ops_info_try(
     has_journal_ready: &mut bool,
     tracks_addresses: &mut bool,
     ops_out: &mut *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ops = ptr::null();
@@ -77,7 +77,7 @@ pub unsafe fn sift_r3_lock_stmt_idxname(stmt: *const c_void) -> *const c_char {
 pub unsafe fn sift_r3_lock_is_plain_heap_am_try(
     oid: u32,
     out_is_heap: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_res = 0u64;
     let st = unsafe { access::sift_cm_relation_am(oid as u64, &mut c_res, err) };
@@ -185,7 +185,7 @@ pub unsafe fn sift_r3_lock_collect_named_parents_try(
 }
 pub(super) unsafe fn parent_held_strong(
     relid: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let (mut c_i2, mut c_p0) = (0i64, ptr::null_mut());
@@ -213,12 +213,12 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(
         if sift_r3_lock_held_by_me(table, SHARE_LOCK) {
             return SiftStatus::Ok;
         }
-        match parent_held_strong(table, err) {
+        match parent_held_strong(table, &mut *err) {
             Ok(true) => return SiftStatus::Ok,
             Err(st) => return st,
             Ok(false) => {}
         }
-        let parent = match crate::common::try_open_rel_op(table, ACCESS_SHARE_LOCK, err) {
+        let parent = match crate::common::try_open_rel_op(table, ACCESS_SHARE_LOCK, &mut *err) {
             Ok(p) if !p.is_null() => p,
             Ok(_) => return SiftStatus::Ok,
             Err(st) => return st,
@@ -258,14 +258,14 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(
                 }
                 if !rc_res {
                     let lock = || -> Result<(), SiftStatus> {
-                        if parent_held_strong(table, err)? {
+                        if parent_held_strong(table, &mut *err)? {
                             return Ok(());
                         }
                         let mut acquired = false;
                         let st =
                             access::sift_cm_try_lock(parent, SHARE_LOCK as i64, &mut acquired, err);
                         st.into_result()?;
-                        if !acquired && !parent_held_strong(table, err)? {
+                        if !acquired && !parent_held_strong(table, &mut *err)? {
                             let st = access::sift_cm_lock(parent, SHARE_LOCK as i64, err);
                             st.into_result()?;
                         }
@@ -284,9 +284,9 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(
 pub unsafe fn sift_r3_lock_get_conflicts_try(
     relid: u32,
     mode: c_int,
-    out_items: *mut *mut CVxidConflict,
+    out_items: &mut *mut CVxidConflict,
     out_count: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut c_i2, mut c_p0) = (0i64, ptr::null_mut());
@@ -336,7 +336,7 @@ pub unsafe fn sift_r3_lock_get_conflicts_try(
 }
 pub unsafe fn sift_r3_lock_evtrig_parsetree(
     fcinfo: *mut sift_abi::HostCallInfo,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> *mut c_void {
     unsafe {
         let trigger_info = access::sift_cm_trigger_info(fcinfo.cast());
@@ -346,7 +346,7 @@ pub unsafe fn sift_r3_lock_evtrig_parsetree(
 }
 pub unsafe fn cm_peek_format(
     idx: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(u64, u16, u64), SiftStatus> {
     let (mut c_u0, mut c_u1, mut c_u2) = (0u64, 0u64, 0u64);
     let st =

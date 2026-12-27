@@ -329,12 +329,12 @@ fn walk_group(
     Ok(())
 }
 pub unsafe fn sift_rs_cdi_walk_group(
-    p: *const CSiftColDeltaPatch,
+    p: &CSiftColDeltaPatch,
     fn_ptr: SiftCdGroupCellFn,
     ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let payload = group_payload(&*p);
+        let payload = group_payload(p);
         walk_group(payload, |leaf, kind, is_elem, j, count, cell| {
             sift_r3_cdi_group_cb_try(
                 fn_ptr,

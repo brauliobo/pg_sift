@@ -28,38 +28,36 @@ const SIFT_TIER_CNT_SHIFT: u32 = 4;
 fn tiered_tag(acc: &CAggAcc) -> u32 {
     ((acc.n as u64) & SIFT_TIER_TAG_MASK) as u32
 }
-pub unsafe fn sift_r3_dt_tiered_add_nan(acc: *mut CAggAcc) {
-    unsafe { (*acc).n = (((*acc).n as u64) | SIFT_TIER_NAN_BIT) as i64 };
+pub fn sift_r3_dt_tiered_add_nan(acc: &mut CAggAcc) {
+    acc.n = ((acc.n as u64) | SIFT_TIER_NAN_BIT) as i64;
 }
-pub unsafe fn sift_r3_dt_tiered_try_inline(acc: *mut CAggAcc, val: u64) -> bool {
-    unsafe {
-        let w = (*acc).n as u64;
-        let tag = (w & SIFT_TIER_TAG_MASK) as u32;
-        if tag == SIFT_TIER_EMPTY {
-            (*acc).v0 = val;
-            (*acc).n = ((w & SIFT_TIER_NAN_BIT)
-                | u64::from(SIFT_TIER_INLINE)
-                | (1u64 << SIFT_TIER_CNT_SHIFT)) as i64;
-            return true;
-        }
-        if tag == SIFT_TIER_INLINE {
-            let cnt = ((w >> SIFT_TIER_CNT_SHIFT) & 0xF) as u32;
-            if (*acc).v0 == val || (cnt >= 2 && (*acc).v1 as u64 == val) {
-                return true;
-            }
-            if cnt == 3 {
-                return (*acc).aux as u64 == val;
-            }
-            if cnt == 1 {
-                (*acc).v1 = val as i64;
-            } else {
-                (*acc).aux = val as i64;
-            }
-            (*acc).n = ((w & !0xF0u64) | (u64::from(cnt + 1) << SIFT_TIER_CNT_SHIFT)) as i64;
-            return true;
-        }
-        false
+pub fn sift_r3_dt_tiered_try_inline(acc: &mut CAggAcc, val: u64) -> bool {
+    let w = acc.n as u64;
+    let tag = (w & SIFT_TIER_TAG_MASK) as u32;
+    if tag == SIFT_TIER_EMPTY {
+        acc.v0 = val;
+        acc.n = ((w & SIFT_TIER_NAN_BIT)
+            | u64::from(SIFT_TIER_INLINE)
+            | (1u64 << SIFT_TIER_CNT_SHIFT)) as i64;
+        return true;
     }
+    if tag == SIFT_TIER_INLINE {
+        let cnt = ((w >> SIFT_TIER_CNT_SHIFT) & 0xF) as u32;
+        if acc.v0 == val || (cnt >= 2 && acc.v1 as u64 == val) {
+            return true;
+        }
+        if cnt == 3 {
+            return acc.aux as u64 == val;
+        }
+        if cnt == 1 {
+            acc.v1 = val as i64;
+        } else {
+            acc.aux = val as i64;
+        }
+        acc.n = ((w & !0xF0u64) | (u64::from(cnt + 1) << SIFT_TIER_CNT_SHIFT)) as i64;
+        return true;
+    }
+    false
 }
 pub unsafe fn sift_r3_dt_tiered_finalize(acc: *mut CAggAcc) {
     unsafe { sift_tiered_finalize(acc.cast()) }
@@ -72,7 +70,7 @@ pub unsafe fn sift_r3_dt_tiered_add_slow(
     acc: *mut CAggAcc,
     gid: u32,
     val: u64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -248,7 +246,7 @@ unsafe extern "C" fn fused_flush_cb(arg: *mut c_void, gid: u32, val: u64, mut ma
             mask &= mask - 1;
             let dslot = (*c.fg).dslots[bit];
             if (*c.set).nk == 0 {
-                sift_dkey_reset(c.k);
+                sift_dkey_reset(&mut *c.k);
                 let st = crate::distinct::key::integer(&mut *c.k, val as i64);
                 if !st.is_ok() {
                     c.st = st;
@@ -366,7 +364,7 @@ unsafe fn try_run_emit_with_by_gid(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     need_by_gid: bool,
-    by_gid_io: *mut *mut *const CSiftAggSlot64,
+    by_gid_io: &mut *mut *const CSiftAggSlot64,
     op: u32,
     sub_op: u64,
     target: *mut c_void,
@@ -408,7 +406,7 @@ pub(crate) unsafe fn dt_gflat_emit(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     k: i32,
-    by_gid_io: *mut *mut *const CSiftAggSlot64,
+    by_gid_io: &mut *mut *const CSiftAggSlot64,
     avail: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -647,7 +645,7 @@ pub(crate) unsafe fn dt_fused_emit_mask_to_dist(
             mask &= mask - 1;
             let dslot = (*fg).dslots[bit];
             if (*set).nk == 0 {
-                sift_dkey_reset(k);
+                sift_dkey_reset(&mut *k);
                 let st = crate::distinct::key::integer(&mut *k, val as i64);
                 st?;
                 crate::leaf::dist::try_call_dist_put(g, set, dslot, (*k).buf, (*k).len)
@@ -672,7 +670,7 @@ pub(crate) unsafe fn dt_fused_spill_put_pfx(
             return fused_spill_put(fs, ptr::null(), 0, val, mask);
         }
         let k = &raw mut (*g).dkey;
-        sift_dkey_reset(k);
+        sift_dkey_reset(&mut *k);
         crate::leaf::dist::try_bytes_put_raw(
             &mut *k,
             (&raw const plen).cast(),

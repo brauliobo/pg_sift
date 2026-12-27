@@ -272,14 +272,11 @@ impl From<&CScopeDimJoin> for DimJoinPack {
         }
     }
 }
-unsafe fn map_opt_vec<S, T>(p: *const S, n: c_int) -> Vec<T>
+fn map_opt_vec<S, T>(p: &[S]) -> Vec<T>
 where
     for<'a> &'a S: Into<T>,
 {
-    unsafe { opt_slice(p, n.max(0) as usize) }
-        .iter()
-        .map(Into::into)
-        .collect()
+    p.iter().map(Into::into).collect()
 }
 pub unsafe extern "C" fn sift_agg_scope_dim_pack(s: *const CScopeSpec) -> *mut c_void {
     unsafe {
@@ -287,9 +284,14 @@ pub unsafe extern "C" fn sift_agg_scope_dim_pack(s: *const CScopeSpec) -> *mut c
             let Some(spec) = s.as_ref() else {
                 return Ok(ptr::null_mut());
             };
-            let fs: Vec<DimFilterPack> = map_opt_vec(spec.dim_filters, spec.ndim_filters);
-            let gs: Vec<DimGroupPack> = map_opt_vec(spec.dim_groups, spec.ngroup_dims);
-            let js: Vec<DimJoinPack> = map_opt_vec(spec.dim_joins, spec.ndim_joins);
+            let fs: Vec<DimFilterPack> = map_opt_vec(opt_slice(
+                spec.dim_filters,
+                spec.ndim_filters.max(0) as usize,
+            ));
+            let gs: Vec<DimGroupPack> =
+                map_opt_vec(opt_slice(spec.dim_groups, spec.ngroup_dims.max(0) as usize));
+            let js: Vec<DimJoinPack> =
+                map_opt_vec(opt_slice(spec.dim_joins, spec.ndim_joins.max(0) as usize));
             let hdr = DimPackHdr {
                 group_dim: spec.group_dim,
                 group_dim_type: spec.group_dim_type,

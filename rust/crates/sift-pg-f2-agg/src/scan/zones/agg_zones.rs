@@ -147,7 +147,7 @@ unsafe fn net_ways(
             ptr::addr_of_mut!(is_or).cast(),
             ptr::addr_of_mut!(args_or_vals).cast(),
             ptr::addr_of_mut!(nvals).cast(),
-            err,
+            &mut *err,
         ) || err_failed(err)
         {
             return false;
@@ -185,7 +185,7 @@ unsafe fn net_ways(
             ptr::addr_of_mut!(strat).cast(),
             ptr::null_mut(),
             ptr::null_mut(),
-            err,
+            &mut *err,
         );
         return_on_error!(err, false);
         let shop = sift_col_shape_op(def, strat as u16);
@@ -224,7 +224,7 @@ unsafe fn net_test(
     in_r: &CSiftAggInput,
     q: *const c_void,
     out: &mut CSiftColPrune,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut ways = Vec::new();
@@ -281,7 +281,7 @@ pub(crate) unsafe fn star_zone_tests_impl(
             ptr::addr_of_mut!(np).cast(),
             dim.as_mut_ptr().cast(),
             key.as_mut_ptr().cast(),
-            err,
+            &mut *err,
         );
         return_on_error!(err);
         let sch = &*schema;
@@ -384,7 +384,7 @@ pub(crate) unsafe fn zone_tests_impl(
             in_b.as_mut() as *mut CSiftAggInput as *mut c_void,
             ptr::addr_of_mut!(estate).cast(),
             ptr::addr_of_mut!(params).cast(),
-            err,
+            &mut *err,
         );
         return_on_error!(err, ptr::null());
         let mut cr: *const CSiftColRelPrefix = ptr::null();
@@ -406,7 +406,7 @@ pub(crate) unsafe fn zone_tests_impl(
                 ptr::addr_of_mut!(cr).cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                err,
+                &mut *err,
             );
             if err_failed(err) || cr.is_null() {
                 return ptr::null();
@@ -430,7 +430,7 @@ pub(crate) unsafe fn zone_tests_impl(
                 clause,
                 zones.add(*n as usize).cast(),
                 &mut rt_ok,
-                err,
+                &mut *err,
             );
             return_on_error!(err, ptr::null());
             if rt_ok
@@ -441,7 +441,7 @@ pub(crate) unsafe fn zone_tests_impl(
                         in_b.as_ref(),
                         clause,
                         &mut *(zones.add(*n as usize)),
-                        err,
+                        &mut *err,
                     ))
             {
                 return_on_error!(err, ptr::null());
@@ -468,7 +468,7 @@ pub(crate) unsafe fn zone_tests_impl(
                 ptr::addr_of_mut!(z).cast(),
                 ptr::addr_of_mut!(set).cast(),
                 &mut has_or,
-                err,
+                &mut *err,
             );
             return_on_error!(err, ptr::null());
             let mut ok = false;
@@ -511,7 +511,7 @@ pub(crate) unsafe fn zone_tests_impl(
             params,
             zones.cast(),
             n,
-            err,
+            &mut *err,
         );
         return_on_error!(err, ptr::null());
         star_zone_tests_impl(star, schema, first, table, zones, n, err);

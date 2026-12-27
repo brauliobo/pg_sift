@@ -12,8 +12,8 @@ pub(crate) unsafe fn sift_f2a_dayblocks_range_read(
     out: *mut SiftScopeCubeAccC,
     any: *mut bool,
     per_day: bool,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::object::query::sift_rs_f2a_scope_dayblocks_range_read(
@@ -35,10 +35,10 @@ pub(crate) unsafe fn sift_f2a_em_close_parts_mode(a: *mut SiftEntityMonthAccC, u
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_find_entity(
     sec: *const crate::cube::abi::SiftScopeSectionC,
-    hdr: *const SiftScopeEntityMonthHeaderC,
+    hdr: &SiftScopeEntityMonthHeaderC,
     entity_id: i64,
-    at_out: *mut u32,
-    err: *mut SiftErrBuf,
+    at_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::ent_month_read::sift_rs_f2a_em_find_entity(
@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_f2a_em_open_sec_hdr(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: &mut SiftScopeEntityMonthHeaderC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::f2::cube::ent_month_read::sift_rs_f2a_em_open_sec_hdr(sec, hdr, ok_out, err) }
 }
@@ -85,10 +85,10 @@ pub(crate) unsafe fn sift_f2a_em_read_cube_presence(
     e: *const SiftScopeEntityMonthEntryC,
     meas_mask: SiftMeasMaskC,
     whole_month: bool,
-    any_row: *mut bool,
+    any_row: &mut bool,
     present: *mut SiftMeasMaskC,
     skip: *mut SiftMeasMaskC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::ent_month_read::cursor::sift_rs_f2a_em_read_cube_presence(
@@ -111,7 +111,7 @@ pub(crate) use crate::f2::cube::ent_month::spill::sift_rs_f2a_em_spill as sift_f
 pub(crate) unsafe fn sift_f2a_emit_begin_section(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     dir: *mut c_void,
-    nsec: *mut u32,
+    nsec: &mut u32,
     tag: u16,
     off_out: &mut u64,
     err: *mut SiftErrBuf,
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_f2a_fold_node_days(
     excl: bool,
     days: *mut SiftScopeDayTableC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::dirty::repair::sift_rs_f2a_scope_fold_node_days(
@@ -177,13 +177,13 @@ pub(crate) unsafe extern "C" fn sift_f2a_pck2_check(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_check(sec, ok_out, err) }
+    unsafe { crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_check(sec, ok_out, &mut *err) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_pck2_exact(
     sec: *const c_void,
     exact_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(sec.cast(), exact_out, err) }
 }
@@ -193,8 +193,8 @@ pub(crate) unsafe fn sift_f2a_pck2_lookup(
     member: i64,
     keys: *mut i64,
     max: u32,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    n_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_lookup(
@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_f2a_pck2_lookup(
 pub(crate) unsafe fn sift_f2a_pck2_pairmap(
     sec: *const c_void,
     out: *mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_pairmap(sec.cast(), out, err) }
 }

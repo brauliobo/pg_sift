@@ -41,6 +41,7 @@ use sift_abi::pg::{
 };
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 const SIFT_AGG_JTYPE_VATT: c_int = SIFT_AGG_JVIRT_VATT;
 use crate::abi::consts_shared::{SIFT_AGG_JHELD_VATT, SIFT_AGG_JPRES_VATT, SIFT_AGG_JTEXT_VATT};
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
@@ -105,7 +106,7 @@ pub unsafe extern "C" fn sift_f1_att_leaf(
             return ptr::null();
         }
         let mut found: *const SiftSrcLeafC = ptr::null();
-        for l in sift_pg_base::guard::opt_slice(lay_ref.leaf, lay_ref.nleaves as usize) {
+        for l in opt_slice(lay_ref.leaf, lay_ref.nleaves as usize) {
             if l.attno != att || l.typid == 0 || l.scope {
                 continue;
             }
@@ -169,16 +170,14 @@ fn att_typid_impl(lay: &SiftSrcLayoutC, att: c_int) -> Result<u32, SiftError> {
         Ok(base)
     }
 }
-pub unsafe fn sift_rs_f1_att_typid(
+pub fn sift_rs_f1_att_typid(
     lay: &SiftSrcLayoutC,
     att: c_int,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let t = att_typid_impl(lay, att)?;
-        *out = t;
-        Ok(())
-    }
+    let t = att_typid_impl(lay, att)?;
+    *out = t;
+    Ok(())
 }
 #[inline]
 fn is_text_type(typid: u32) -> bool {
@@ -190,7 +189,7 @@ fn elem_list(l: &SiftSrcLeafC) -> bool {
 }
 fn datum_head(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     let mut found: *const SiftSrcLeafC = ptr::null();
-    for l in unsafe { sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize) } {
+    for l in unsafe { opt_slice(lay.leaf, lay.nleaves as usize) } {
         if l.attno != att || l.typid == 0 || l.scope || l.arrlen != 0 || elem_list(l) {
             continue;
         }
@@ -256,7 +255,7 @@ pub unsafe fn sift_rs_f1_owns_rel(
     relid: u32,
     is_table: bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| f1_owns_rel_try(relid, is_table, out, eb)) }
 }
@@ -364,10 +363,7 @@ pub(crate) unsafe fn sift_rs_f1_schema(
             ptr::write_bytes(first, 0xFF, natts + 1);
             (*sc).ncols = lay.nleaves;
             (*sc).cols = cols;
-            for (i, l) in sift_pg_base::guard::opt_slice(lay.leaf, nleaves)
-                .iter()
-                .enumerate()
-            {
+            for (i, l) in opt_slice(lay.leaf, nleaves).iter().enumerate() {
                 let store = if l.wide {
                     SIFT_COLS_STR
                 } else if l.vtype == SCV_F64 {

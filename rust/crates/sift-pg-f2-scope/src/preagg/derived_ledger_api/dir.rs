@@ -7,6 +7,7 @@ pub(crate) use crate::f2::preagg::pdl::test_sql::sift_host_derived_test_add_page
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::preagg::pdl::test_sql::sift_host_derived_test_track_retired;
 pub(crate) use crate::host::sift_maint_page_write_cost;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_bsort_put_raw(
@@ -501,7 +502,13 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
                 let n = (*cursor).branch_n[(level - 1) as usize];
                 let mut lo: c_int = -1;
                 pg_global::result(|| {
-                    sift_rs_derived_v3_branch_bsearch(entries, n, pgen, granule, &mut lo)
+                    sift_rs_derived_v3_branch_bsearch(
+                        opt_slice(entries, n.max(0) as usize),
+                        n,
+                        pgen,
+                        granule,
+                        &mut lo,
+                    )
                 });
                 if lo < 0 {
                     return ptr::null();

@@ -328,7 +328,7 @@ pub unsafe fn sift_r3_dist_add_dkey(
     d: *mut c_void,
     slot: u32,
     k: *const CSiftBytes,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(dist_add_dkey(d, slot, k), err) }
 }
@@ -339,7 +339,7 @@ pub(crate) unsafe fn dist_add_dkey(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { dist_add_raw(d, slot, (*k).buf.cast(), (*k).len) }
 }
-pub unsafe fn sift_r3_dist_finish_d(d: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_dist_finish_d(d: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::common::status(dist_finish_d(d), err) }
 }
 pub(crate) unsafe fn dist_finish_d(d: *mut c_void) -> Result<(), sift_host::SiftError> {
@@ -432,7 +432,7 @@ pub unsafe fn sift_r3_dist_flat_add_u64(
     flat: *mut c_void,
     vals: *const u64,
     n: u32,
-    done_out: *mut u32,
+    done_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

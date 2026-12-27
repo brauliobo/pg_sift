@@ -5,14 +5,14 @@ use super::monthmap::{
 use super::*;
 pub unsafe fn sift_rs_f2a_scope_monthmap_granules(
     m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     month: i32,
     out: *mut u32,
     max: u32,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { monthmap_granules_inner(m, &*r, month, out, max, err) } {
+    match unsafe { monthmap_granules_inner(m, r, month, out, max, err) } {
         Ok(n) => {
             *n_out = n;
             SiftStatus::Ok
@@ -99,7 +99,7 @@ unsafe fn scan_months(
     e: *const sift_abi::HostScopeEntity,
     bound: Option<&SiftScopeNewestC>,
     set: &mut NewestSet<'_>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nb_est = sift_pg_base::try_status!(value, monthmap_nmonths_inner(m, r, err));
@@ -183,7 +183,7 @@ unsafe fn scan_months(
 unsafe fn read_key_refs(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Vec<SiftScopeGranRefC>, SiftStatus> {
     unsafe {
         let mut nrefs = 0u32;
@@ -215,7 +215,7 @@ unsafe fn scan_granule_strides<C>(
     reverse: bool,
     rows: &mut [SiftScopeNewestC],
     ctx: &mut C,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     mut want_stride: impl FnMut(&C, &SiftTimeStrideC) -> bool,
     mut on_row: impl FnMut(&mut C, SiftScopeNewestC),
 ) -> SiftStatus {
@@ -270,7 +270,7 @@ unsafe fn ring_granules(
     lo: i64,
     hi: i64,
     bound: Option<&SiftScopeNewestC>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Vec<RingGran>, SiftStatus> {
     unsafe {
         let refs = read_key_refs(m, r, err)?;
@@ -306,7 +306,7 @@ unsafe fn ring_walk(
     e: *const sift_abi::HostScopeEntity,
     bound: Option<&SiftScopeNewestC>,
     set: &mut NewestSet<'_>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let g = sift_pg_base::try_status!(
@@ -350,7 +350,7 @@ unsafe fn latest_ring_raw(
     e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeNewestC,
     from_ring: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         *from_ring = 0;
@@ -438,17 +438,17 @@ unsafe fn latest_ring_raw(
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub unsafe fn sift_rs_f2a_scope_latest(
     m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     n: u32,
     filtered: bool,
     e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeNewestC,
-    from_ring: *mut u32,
+    from_ring: &mut u32,
     got_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        match latest_ring_raw(m, &*r, 0, n, filtered, e, out, &mut *from_ring, err) {
+        match latest_ring_raw(m, r, 0, n, filtered, e, out, &mut *from_ring, err) {
             Ok(got) => {
                 *got_out = got;
                 SiftStatus::Ok
@@ -460,16 +460,16 @@ pub unsafe fn sift_rs_f2a_scope_latest(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f2a_scope_latest_ring(
     m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     ring: u32,
     n: u32,
     filtered: bool,
     e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeNewestC,
-    from_ring: *mut u32,
+    from_ring: &mut u32,
     tie_at_cut: *mut bool,
     got_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if ring >= meta_topk_info(m).ntopk_rings {
@@ -490,7 +490,7 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
         let mut fr = 0u32;
         let got = match latest_ring_raw(
             m,
-            &*r,
+            r,
             ring,
             want,
             filtered,
@@ -522,7 +522,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
     e: *const sift_abi::HostScopeEntity,
     out: &mut *mut SiftScopeNewestC,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if ring >= meta_topk_info(m).ntopk_rings {
@@ -603,14 +603,14 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
 }
 pub(crate) unsafe fn sift_scope_rings_pick(
     spec: *mut c_void,
-    cand: *const SiftScopeRingCandC,
+    cand: &[SiftScopeRingCandC],
     ncand: u32,
 ) -> u32 {
     unsafe {
         let (mut member_leaf, mut time_leaf) = (0i16, 0i16);
         sift_f2a_spec_rings_info(spec.cast(), &mut member_leaf, &mut time_leaf);
         let mut ok: Vec<SiftScopeRingCandC> = Vec::with_capacity(ncand as usize);
-        for &c in sift_pg_base::guard::opt_slice(cand, ncand.max(0) as usize) {
+        for &c in cand {
             if c.leaf >= 0
                 && c.leaf != member_leaf
                 && c.leaf != time_leaf

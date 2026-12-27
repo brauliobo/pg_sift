@@ -375,7 +375,7 @@ unsafe fn apply_qual_bounds(
     dict: *const CSiftKeyDict,
     qual_dim: *const c_int,
     q: *const CSiftPreaggQual,
-    spec: *mut CSiftPreaggReadSpec,
+    spec: &mut CSiftPreaggReadSpec,
 ) {
     unsafe {
         if q.is_null() {
@@ -415,7 +415,7 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
         sift_f2e_pg_soa_build_read_spec_masks(
             pa,
             pb,
-            o,
+            &*o,
             allow_soa_only,
             spec,
             &mut cd,
@@ -441,7 +441,7 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
             }
         }
         for k in 0..nquals.max(0) as usize {
-            apply_qual_bounds(cd, dict, qual_dim, quals.add(k), spec);
+            apply_qual_bounds(cd, dict, qual_dim, quals.add(k), &mut *spec);
         }
     }
 }

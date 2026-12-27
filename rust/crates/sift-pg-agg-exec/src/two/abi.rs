@@ -189,7 +189,7 @@ pub unsafe fn pg_lappend(
 pub unsafe fn pg_lappend_int(
     l: *mut PgList,
     val: c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut PgList, SiftStatus> {
     let list =
         unsafe { super::ops::append_int(l, val).map_err(|e| crate::guard::write_error(eb, &e)) }?;
@@ -198,7 +198,7 @@ pub unsafe fn pg_lappend_int(
 pub unsafe fn pg_lappend_oid(
     l: *mut PgList,
     val: u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut PgList, SiftStatus> {
     let list =
         unsafe { super::ops::append_oid(l, val).map_err(|e| crate::guard::write_error(eb, &e)) }?;
@@ -271,7 +271,7 @@ pub unsafe fn pg_bms_is_member(x: c_int, a: *const PgBitmapset) -> bool {
 pub unsafe fn pg_bms_add_member(
     a: *mut PgBitmapset,
     x: c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut PgBitmapset, SiftStatus> {
     Ok(unsafe {
         root_call(
@@ -366,7 +366,7 @@ pub unsafe fn pg_equal(
 }
 pub unsafe fn pg_expr_type_info(
     n: *const c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<(u32, u32, i32, u32), SiftStatus> {
     use crate::abi::pg_sys::{exprCollation, exprType, exprTypmod, getBaseType};
     unsafe {
@@ -382,7 +382,7 @@ pub unsafe fn pg_expr_type_info(
 }
 pub unsafe fn pg_strip_relabel(
     n: *const c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*const c_void, SiftStatus> {
     Ok(unsafe {
         root_call(
@@ -396,7 +396,7 @@ pub unsafe fn pg_strip_relabel(
 }
 pub unsafe fn pg_strip_nulling(
     n: *const c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[4]).ptrs((n.cast_mut(),));
     unsafe { two_call(TwoHostOp::Node as u32, &mut io, eb) }?;
@@ -407,7 +407,7 @@ pub unsafe fn pg_cat_op(
     sub: i64,
     u0: u64,
     u1: u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<CTgvIo, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[sub]).unsigned(&[u0, u1]);
     unsafe { two_call(TwoHostOp::Cat as u32, &mut io, eb) }?;
@@ -416,7 +416,7 @@ pub unsafe fn pg_cat_op(
 pub unsafe fn pg_node_op(
     sub: i64,
     n: *const c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<CTgvIo, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[sub]).ptrs((n.cast_mut(),));
     unsafe { two_call(TwoHostOp::Node as u32, &mut io, eb) }?;
@@ -425,7 +425,7 @@ pub unsafe fn pg_node_op(
 pub unsafe fn pg_pull_vars(
     n: *const c_void,
     include_aggs: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut PgList, SiftStatus> {
     let layout = sift_pg_base::sys::pg_layout();
     let flags = layout.pvc_recurse_placeholders
@@ -443,7 +443,7 @@ pub unsafe fn pg_pull_vars(
 }
 pub unsafe fn pg_exec_proc_node(
     arm: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<Option<*mut c_void>, SiftStatus> {
     let mut pio = CTgvIo::default().integers(&[4]).ptrs((arm,));
     unsafe { two_call(crate::shared::pg::TwoHostOp::Exec as u32, &mut pio, eb) }?;
@@ -488,7 +488,7 @@ where
 }
 pub unsafe fn two_pg_ptr_call<F>(f: F) -> *mut c_void
 where
-    F: FnOnce(*mut SiftErrBuf) -> Result<*mut c_void, SiftStatus>,
+    F: FnOnce(&mut SiftErrBuf) -> Result<*mut c_void, SiftStatus>,
 {
     let mut out: *mut c_void = ptr::null_mut();
     unsafe {

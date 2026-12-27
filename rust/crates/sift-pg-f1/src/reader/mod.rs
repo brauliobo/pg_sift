@@ -342,7 +342,7 @@ fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWideC, Sif
         let w = &mut *r.wide.add(idx);
         if *r.wgen.add(idx) != r.ugen {
             let def = crate::scan::source::ops::sift_col_def(r.cs.cast(), leaf);
-            let nlanes = def_value_lanes(def) as usize;
+            let nlanes = def_value_lanes(&*def) as usize;
             let mut v: [SiftColVecC; SIFT_COL_MAX_LANES as usize] = core::mem::zeroed();
             for (k, vk) in v.iter_mut().take(nlanes).enumerate() {
                 srcsel_read_impl(&r.sel, &r.unit, leaf + (k as c_int), vk)?;

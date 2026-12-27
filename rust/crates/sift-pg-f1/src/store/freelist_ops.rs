@@ -81,7 +81,7 @@ pub unsafe fn sift_rs_f1_alloc_extent(
     ptype: u16,
     generation: u64,
     bufs: *mut i32,
-    first_out: *mut u32,
+    first_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if nblocks == 0 || (!bufs.is_null() && nblocks > MAX_LOCKED_ALLOCATION_BLOCKS) {
@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_rs_f1_alloc_page(
     ptype: u16,
     generation: u64,
     buf_out: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         {
@@ -137,17 +137,12 @@ pub(crate) unsafe fn sift_rs_f1_alloc_page(
 pub(crate) unsafe fn sift_rs_f1_prepare_free(
     index: *mut HostRel,
     metabuf: i32,
-    release: *const CSiftExtent,
-    nrelease: i32,
+    release: &[CSiftExtent],
+
     safexid: u64,
     plan: *mut CFreePlan,
 ) -> Result<(), sift_host::SiftError> {
-    let (rel_slice, p) = unsafe {
-        (
-            crate::guard::opt_slice(release, nrelease as usize),
-            &mut *plan,
-        )
-    };
+    let (rel_slice, p) = unsafe { (release, &mut *plan) };
     prepare_free_rs(index, metabuf, rel_slice, safexid, p)
 }
 pub unsafe fn sift_rs_f1_recycle(
@@ -170,7 +165,7 @@ pub unsafe fn sift_rs_f1_recycle(
 }
 pub(crate) unsafe fn sift_rs_f1_store_tail_blocks(
     index: *mut HostRel,
-    tail_out: *mut u32,
+    tail_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let tail = with_locked_meta(index, BUFFER_LOCK_SHARE, |metabuf, hwm, _| {
@@ -192,7 +187,7 @@ pub(crate) unsafe fn sift_rs_f1_store_tail_blocks(
 }
 pub(crate) unsafe fn sift_rs_f1_store_truncate(
     index: *mut HostRel,
-    freed_out: *mut u32,
+    freed_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (hwm, mut newhwm) =

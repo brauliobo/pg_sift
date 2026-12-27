@@ -186,7 +186,7 @@ pub(crate) unsafe fn gord_mem_make_impl(
     nv: u32,
     pn: *mut GOrdPairC,
     nn: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut ColGOrdMemC, SiftStatus> {
     unsafe {
         if nn > 1 {
@@ -211,7 +211,7 @@ pub(crate) unsafe fn gord_mem_make_impl(
 pub(crate) unsafe fn alloc_pair_scratch(
     nv: usize,
     nn: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut GOrdPairC, *mut GOrdPairC), SiftStatus> {
     unsafe {
         let pv = crate::common::palloc_typed::<GOrdPairC>(nv + 1, err)?;
@@ -222,7 +222,7 @@ pub(crate) unsafe fn alloc_pair_scratch(
 pub(crate) unsafe fn copy_wbuf_cov_and_tokens(
     src: *const crate::abi::src::SiftColSourceC,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<
     (
         c_int,
@@ -260,7 +260,7 @@ unsafe fn gord_mem_num(
     gval: i64,
     v: usize,
     mc: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let n = gord_mem_rows_impl(src) as usize;
@@ -310,7 +310,7 @@ fn gpart_used() -> u64 {
         unsafe { (*p).used }
     }
 }
-unsafe fn gkept_drop(k: *mut GOrdKept, _err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn gkept_drop(k: *mut GOrdKept, _err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         for slot in &GKEPT {
             if slot.load(Ordering::Relaxed) == k {
@@ -325,7 +325,7 @@ unsafe fn gkept_drop(k: *mut GOrdKept, _err: *mut SiftErrBuf) -> Result<(), Sift
         Ok(())
     }
 }
-unsafe fn gpart_free(_err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn gpart_free(_err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         let p = GPART.swap(ptr::null_mut(), Ordering::Relaxed);
         if !p.is_null() {
@@ -334,7 +334,7 @@ unsafe fn gpart_free(_err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
         Ok(())
     }
 }
-unsafe fn gkept_context(err: *mut SiftErrBuf) -> Result<*mut HostMemCtx, SiftStatus> {
+unsafe fn gkept_context(err: &mut SiftErrBuf) -> Result<*mut HostMemCtx, SiftStatus> {
     unsafe {
         let mut cxt = GKEPT_CXT.load(Ordering::Relaxed);
         if cxt.is_null() {
@@ -398,7 +398,7 @@ unsafe extern "C" fn gkept_cb_release(arg: *mut c_void) {
 pub(crate) unsafe fn gkept_use_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     k: *mut GOrdKept,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut ColGOrdMemC, SiftStatus> {
     unsafe {
         let gcx = gorder_cx_impl(src, err)?;
@@ -468,7 +468,7 @@ unsafe fn gkept_extend_in(
     src: *mut crate::abi::src::SiftColSourceC,
     k: &mut GOrdKept,
     ncx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let g = k.g;
@@ -592,7 +592,7 @@ unsafe fn gkept_extend_in(
 unsafe fn gkept_extend(
     src: *mut crate::abi::src::SiftColSourceC,
     k: *mut GOrdKept,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let cur = sift_host_current_mcxt();

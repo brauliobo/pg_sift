@@ -13,7 +13,7 @@ pub(crate) unsafe fn sift_pg_v3_probe_pairs(
     fkeys: *const i64,
     nfkeys: u32,
     out: &mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
@@ -32,8 +32,8 @@ pub(crate) unsafe fn sift_pg_v3_probe_pairs(
 }
 pub(crate) unsafe fn sift_pg_v3_probe_edited(
     p: *mut crate::scope::store::structs::CScopeParts,
-    out: *mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    out: &mut *mut SiftScopePairMapC,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
@@ -44,10 +44,10 @@ pub(crate) unsafe fn sift_pg_v3_probe_edited(
 }
 pub(crate) unsafe fn sift_pg_v3_all_pair_edits(
     p: *mut crate::scope::store::structs::CScopeParts,
-    ch_out: *mut *mut i64,
-    n_out: *mut u32,
+    ch_out: &mut *mut i64,
+    n_out: &mut u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -61,9 +61,9 @@ pub(crate) unsafe fn sift_pg_v3_range_resume_start(
     ord: i32,
     old: *const c_void,
     sn: *mut HostSnap,
-    sm_out: *mut i64,
+    sm_out: &mut i64,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_pg_v3_checkpoint_changes(
     sn: *mut HostSnap,
     d: *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_pg_fuse_pm_view(
     h: *mut c_void,
     fs: *const CFuseScope,
     out: &mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -122,8 +122,8 @@ pub(crate) unsafe fn sift_pg_fuse_pm_view(
 pub(crate) unsafe fn sift_pg_pck2_overlay_pm(
     sec: *const c_void,
     nkeys: u32,
-    out: *mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    out: &mut *mut SiftScopePairMapC,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();

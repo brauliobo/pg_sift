@@ -22,6 +22,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 /* ---------- FFI entrypoints for seg/net.c ---------- */
 pub unsafe fn sift_rs_cseg_live_dead(
     seg: *mut SiftColSegmentC,
@@ -51,8 +52,8 @@ pub(crate) unsafe fn sift_rs_cseg_net_blob(
     seg: *mut SiftColSegmentC,
     u: u32,
     kind: c_int,
-    len: *mut u32,
-    out: *mut *const u8,
+    len: &mut u32,
+    out: &mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = net_blob_impl(seg, u, kind, &mut *len)?;
@@ -64,9 +65,9 @@ pub(crate) unsafe fn sift_rs_cseg_net_rollup(
     seg: *mut SiftColSegmentC,
     u: u32,
     list: c_int,
-    len: *mut u32,
-    out: *mut *const u8,
-    err: *mut SiftErrBuf,
+    len: &mut u32,
+    out: &mut *const u8,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -77,7 +78,8 @@ pub(crate) unsafe fn sift_rs_cseg_net_rollup(
                 *out = ptr::null();
                 return Ok(());
             }
-            let r = sift_cpagg_elem_cube((*seg).schema, e, elen, list, len);
+            let r =
+                sift_cpagg_elem_cube((*seg).schema, opt_slice(e, elen as usize), elen, list, len);
             if *len == u32::MAX {
                 return Err(seg_corrupt(format!(
                     "The net rollups of unit {u} do not decode."
@@ -94,7 +96,7 @@ pub(crate) unsafe fn sift_rs_cseg_net_agg(
     col: c_int,
     u: u32,
     a: *mut SiftCAggC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ok = net_agg_impl(seg, col, u, a)?;
@@ -286,7 +288,7 @@ pub unsafe fn sift_rs_cseg_net_build(
 pub unsafe fn sift_rs_cseg_net_finish(
     net: *mut StringInfoDataC,
     at: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

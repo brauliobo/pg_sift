@@ -53,7 +53,7 @@ pub unsafe fn sift_r3_pg_mcxt_child_delta(last_child: *mut *mut c_void) -> usize
 pub unsafe fn sift_r3_pg_mcxt_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut HostMemCtx {
     let mut r = SiftF2AsPgReq::sub(1)
         .i(1, 0)
@@ -118,7 +118,7 @@ pub unsafe fn sift_r3_pg_bms_add(
     cx: *mut HostMemCtx,
     b: *mut sift_abi::PgBitmapset,
     member: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut sift_abi::PgBitmapset {
     let mut r = SiftF2AsPgReq::sub(2).i(1, member).p(0, b).p(3, cx);
     let _ = unsafe { f2_op_err(1, &mut r, err) };
@@ -127,7 +127,7 @@ pub unsafe fn sift_r3_pg_bms_add(
 pub unsafe fn sift_r3_pg_bms_copy(
     cx: *mut HostMemCtx,
     src: *const sift_abi::PgBitmapset,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let mut r = SiftF2AsPgReq::sub(3).p(0, src.cast_mut()).p(3, cx);
     let _ = unsafe { f2_op_err(1, &mut r, err) };
@@ -274,7 +274,7 @@ pub unsafe fn sift_f2as_pg_f2agg_pin_attach(
     pin: *mut CSiftF2PartPin,
     p: *mut c_void,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let part = p.cast::<crate::scan::batch::bridge::CF2AggPart>();
@@ -303,13 +303,13 @@ pub unsafe fn sift_f2as_pg_pin_aux(
 pub unsafe fn sift_f2as_pg_pin_exc(
     rel: *mut HostRel,
     pin: *mut CSiftF2PartPin,
-    nexc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    nexc_out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> *const c_void {
     unsafe {
         let mut r = SiftF2AsPgReq::sub(7).i(1, 6).ptrs((rel, pin));
         let st = f2_op_err(5, &mut r, err);
-        if st == SiftStatus::Ok && !nexc_out.is_null() {
+        if st == SiftStatus::Ok {
             *nexc_out = r.i32s[2];
         }
         r.p[2]
@@ -353,7 +353,7 @@ pub unsafe fn sift_f2as_pg_cdi_patch_granule(
     tid: *mut u64,
     n: c_int,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let mut r = SiftF2AsPgReq::sub(2).i(1, ncols).i(2, n).ptrs((
         gm.cast_mut(),
@@ -682,7 +682,7 @@ pub unsafe fn sift_f2as_pg_store_scan_sink(
     o: *const CSiftStoreScanOpts,
     sink: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let mut r = SiftF2AsPgReq::sub(7).ptrs((o.cast_mut(), sink.cast_mut(), arg));
     let _ = unsafe { f2_op_err(9, &mut r, err) };

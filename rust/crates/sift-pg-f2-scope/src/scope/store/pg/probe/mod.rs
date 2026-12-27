@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
     mut bloom: u64,
     gated: bool,
     clear_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if gated {
         crate::try_status!(unsafe { sift_pg_f2_gate(7, err) });
@@ -196,7 +196,7 @@ pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
 pub(crate) unsafe fn lock_nowait_push(
     oid: u32,
     locks: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut a_u2: u64 = 0;
     crate::check_status(unsafe {
@@ -222,7 +222,7 @@ pub(crate) unsafe fn lock_inputs_vec(
     mut tables: Vec<u32>,
     mut indexes: Vec<u32>,
     locks: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     tables.sort_unstable();
     tables.dedup();
@@ -291,7 +291,7 @@ pub(crate) unsafe fn push_input_table(
     fact: u32,
     schema: *const c_char,
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let mut a_u2: u64 = 0;
     crate::check_status(unsafe {
@@ -313,7 +313,7 @@ pub(crate) unsafe fn lock_scope_tables_inner(
     rel: *mut HostRel,
     ord: i32,
     locks: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let specs = unsafe {
         ({
@@ -353,8 +353,8 @@ pub(crate) unsafe fn sift_pg_w5b_scope_tables_lock_nowait(
     rel: *mut HostRel,
     ord: i32,
     locks: *mut *mut c_void,
-    locked_out: *mut bool,
-    err: *mut SiftErrBuf,
+    locked_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match lock_scope_tables_inner(rel, ord, locks, err) {
@@ -371,7 +371,7 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
     index: *mut HostRel,
     locks: *mut *mut c_void,
     locked_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if sift_pg_w5b_rel_is_scope_am(index) {
@@ -455,7 +455,7 @@ pub(crate) unsafe fn sift_pg_w5b_check_pair_types(
     member: i16,
     key: i16,
     what: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let tm = unsafe { rel_attr_meta(rel, member) }.typid;
     let tk = unsafe { rel_attr_meta(rel, key) }.typid;
@@ -474,8 +474,8 @@ pub(crate) unsafe fn sift_pg_key_map_open_rel(
     ix: *mut c_void,
     spec: *const c_void,
     write: bool,
-    out: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    err: *mut SiftErrBuf,
+    out: &mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let sub = if heap == ix.cast() { 13 } else { 12 };
     unsafe {
@@ -498,7 +498,7 @@ pub(crate) unsafe fn sift_pg_build_pairs_leads(
     sc_ptr: *const CScopeCfgFull,
     leads_out: &mut bool,
     reltuples_out: &mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *leads_out = false;
     *reltuples_out = 0.0;
@@ -540,7 +540,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
     unsafe {
         let key = rel_attr_meta(rel, key_att);
         let mut def = ptr::null_mut();
-        crate::try_status!(sift_pg_w6b_index_open_share(btree, &mut def, err));
+        crate::try_status!(sift_pg_w6b_index_open_share(btree, &mut def, &mut *err));
         let mut sk = [0u64; 9];
         let st_sk = crate::scope::store::pg::storage::sift_f2s_pg_scope_key_eq_init(
             1,
@@ -640,7 +640,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
                     continue;
                 }
                 let mut ix = ptr::null_mut();
-                let st_o = sift_pg_w6b_index_open_share(oid, &mut ix, err);
+                let st_o = sift_pg_w6b_index_open_share(oid, &mut ix, &mut *err);
                 if st_o != SiftStatus::Ok {
                     p_list_free(oids as usize as u64);
                     if !found.is_null() && found != def.cast() {
@@ -726,7 +726,7 @@ pub(crate) unsafe fn open_pair_rel_and_bt(
     heap: *mut HostRel,
     ix: *mut c_void,
     spec: *const CScopeKeyDecl,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void, i16, i16), SiftStatus> {
     let mut rel = ptr::null_mut();
     let mut att_a = 0i16;
@@ -756,7 +756,7 @@ pub(crate) unsafe fn ixscan_key_datum(
     typid: u32,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     id: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
     let mut a_u2: u64 = 0;
     crate::check_status(unsafe {

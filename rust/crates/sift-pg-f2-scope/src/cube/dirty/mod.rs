@@ -164,7 +164,7 @@ fn note_push(
     v: &mut Vec<SiftScopeMemberKeyC>,
     key: i64,
     member: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let max_entries = PG_MAX_ALLOC_SIZE / size_of::<SiftScopeMemberKeyC>();
     if v.len() >= max_entries {
@@ -184,7 +184,7 @@ unsafe fn note_pair_changes(
     member: i64,
     exact_mult: bool,
     c: &mut Vec<SiftScopeMemberKeyC>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let oldr = &*old;
@@ -241,7 +241,7 @@ pub(crate) unsafe fn view_l1_node_span(
 pub(crate) unsafe fn load_member_keys_vec(
     old: *const SiftScopeMetaC,
     member: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Vec<i64>, SiftStatus> {
     unsafe {
         let mut local = [0i64; 16];
@@ -279,7 +279,7 @@ unsafe fn note_owners(
     unsafe {
         sift_f2a_phase_visit_dirty(0);
         crate::f2::cube::pairmap::for_each_owner_key(pm, member, err, |key| {
-            note_push(c, key, member, err)
+            note_push(c, key, member, &mut *err)
         })
     }
 }
@@ -307,9 +307,9 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
     held: *const SiftScopeRowHitsC,
     dirty: *const SiftScopeDirtyC,
     n: u32,
-    off: *mut *mut u32,
-    res_out: *mut *mut u32,
-    _err: *mut SiftErrBuf,
+    off: &mut *mut u32,
+    res_out: &mut *mut u32,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_dirty(3);
@@ -377,7 +377,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
     whole: bool,
     out: *mut *mut SiftScopeDirtyC,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_dirty(6);

@@ -125,10 +125,10 @@ pub unsafe fn sift_cgord_str_head(
     sec: *const u8,
     h: *const SiftCGOrdHdrC,
     nstr: *mut u32,
-    nblk: *mut u32,
+    nblk: &mut u32,
 ) -> bool {
     unsafe {
-        if h.is_null() || nstr.is_null() || nblk.is_null() {
+        if h.is_null() || nstr.is_null() {
             return false;
         }
         let hr = &*h;
@@ -176,10 +176,10 @@ pub unsafe fn sift_cgord_str_get(
     st: *mut SiftCStrPosC,
     idx: u32,
     out: *mut c_char,
-    slen: *mut u32,
+    slen: &mut u32,
 ) -> bool {
     unsafe {
-        if b.is_null() || st.is_null() || out.is_null() || slen.is_null() {
+        if b.is_null() || st.is_null() || out.is_null() {
             return false;
         }
         let (bytes, sr) = (core::slice::from_raw_parts(b, len as usize), &mut *st);
@@ -364,11 +364,8 @@ pub unsafe fn sift_cgord_groups_check(
         true
     }
 }
-pub unsafe fn sift_cgord_groups_done(h: *const SiftCGOrdHdrC, st: *const SiftCGOrdGrpRunC) -> bool {
-    if h.is_null() || st.is_null() {
-        return false;
-    }
-    let (hr, sr) = unsafe { (&*h, &*st) };
+pub fn sift_cgord_groups_done(h: &SiftCGOrdHdrC, st: &SiftCGOrdGrpRunC) -> bool {
+    let (hr, sr) = (h, st);
     sr.vnext == hr.values && sr.nnext == hr.entries
 }
 pub unsafe fn sift_cgord_dirent(
@@ -446,11 +443,8 @@ pub unsafe fn sift_cgord_has_seek(blk: *const u8, h: *const SiftCGOrdHdrC) -> bo
         false
     }
 }
-pub unsafe fn sift_cgord_grp_bytes(h: *const SiftCGOrdHdrC) -> u64 {
-    if h.is_null() {
-        return 0;
-    }
-    let hr = unsafe { &*h };
+pub fn sift_cgord_grp_bytes(h: &SiftCGOrdHdrC) -> u64 {
+    let hr = h;
     grp_bytes(hr.ngroups, u32::from(hr.gbits), u32::from(hr.sbits))
 }
 pub unsafe fn sift_cgord_grp_span(
@@ -458,10 +452,10 @@ pub unsafe fn sift_cgord_grp_span(
     i: u32,
     n: u32,
     off: *mut u64,
-    len: *mut u32,
+    len: &mut u32,
 ) {
     unsafe {
-        if h.is_null() || off.is_null() || len.is_null() {
+        if h.is_null() || off.is_null() {
             return;
         }
         let hr = &*h;
@@ -621,17 +615,14 @@ pub unsafe fn sift_cgord_seek_open(
         at <= alen
     }
 }
-pub unsafe fn sift_cgord_seek_fence(
-    s: *const SiftCGOrdSeekC,
+pub fn sift_cgord_seek_fence(
+    s: &SiftCGOrdSeekC,
     mut lo: u32,
     mut hi: u32,
     key: i64,
     after: bool,
 ) -> u32 {
-    if s.is_null() {
-        return lo;
-    }
-    let sr = unsafe { &*s };
+    let sr = s;
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
         let f = sr.fence[mid as usize];
@@ -732,16 +723,16 @@ pub unsafe fn sift_cgord_seek_decode(
     }
 }
 pub unsafe fn sift_cgord_seek_get(
-    s: *const SiftCGOrdSeekC,
+    s: &SiftCGOrdSeekC,
     i: u32,
     key: *mut i64,
-    addr: *mut u64,
+    addr: &mut u64,
 ) -> bool {
     unsafe {
-        if s.is_null() || key.is_null() || addr.is_null() {
+        if key.is_null() {
             return false;
         }
-        let sr = &*s;
+        let sr = s;
         let mut k = [0i64; SIFT_CGORD_SUB];
         let mut a = [0u64; SIFT_CGORD_SUB];
         let (b, r) = ((i as usize) / SIFT_CGORD_SUB, (i as usize) % SIFT_CGORD_SUB);

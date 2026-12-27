@@ -34,6 +34,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftVxOut;
 use sift_pg_agg_abi::exec_unnest_plan::CSiftUnEmit;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Result<(), SiftError> {
     unsafe {
@@ -48,11 +49,11 @@ pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Resu
         host_result!(sift_rs_un_emit_arith_pairs(
             m,
             (*em.obs).mask.as_ptr(),
-            d.cval.as_ptr(),
+            opt_slice(d.cval.as_ptr(), 4),
             kconst,
             ar.nin,
-            in_vecs.as_ptr(),
-            ar.f64.as_ptr(),
+            opt_slice(in_vecs.as_ptr(), ar.nin.max(0) as usize),
+            opt_slice(ar.f64.as_ptr(), ar.nin.max(0) as usize),
             (*em.out_data.add(slot)).cast(),
             *em.out_valid.add(slot)
         ))?;
@@ -366,7 +367,7 @@ unsafe fn emit_late_pair_inner(
                 off[j as usize] |= !slot_holds(
                     &x.elem,
                     &di,
-                    on.as_ptr(),
+                    opt_slice(on.as_ptr(), di.nderive as usize),
                     pipe.rslot[(vn.i32s[1] - 1) as usize],
                     di.nderive,
                 );
@@ -580,11 +581,11 @@ unsafe fn pair_buf_ensure_init(
         }
         (*buf).rs = sift_rs_un_pair_buf_new(
             em.nel,
-            types.as_ptr(),
-            widths.as_ptr(),
-            typids.as_ptr(),
-            (*buf).typlen.as_ptr(),
-            typbyval.as_ptr(),
+            opt_slice(types.as_ptr(), em.nel.max(0) as usize),
+            opt_slice(widths.as_ptr(), em.nel.max(0) as usize),
+            opt_slice(typids.as_ptr(), em.nel.max(0) as usize),
+            opt_slice((*buf).typlen.as_ptr(), em.nel.max(0) as usize),
+            opt_slice(typbyval.as_ptr(), em.nel.max(0) as usize),
         );
         (*buf).own = rs_own(parent.cast(), (*buf).rs, sift_rs_un_pair_buf_drop)?;
         Ok(())

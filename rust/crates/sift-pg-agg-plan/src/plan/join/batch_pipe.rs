@@ -636,7 +636,7 @@ pub unsafe fn pipe_batch_free(b: *mut CSiftPipeBatch) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_pipe_batch_finalize(b: *mut CSiftPipeBatch) {
+pub unsafe fn sift_pipe_batch_finalize(b: &mut CSiftPipeBatch) {
     unsafe {
         let batch = &mut *b;
         let n = batch.nrows;

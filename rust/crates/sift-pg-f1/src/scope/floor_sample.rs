@@ -106,7 +106,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
         let _f = || {
             let mut dir = ptr::null_mut();
             let meta: *const c_void = host_out(ptr::null(), |output, err| {
-                sift_r3_dir_read_full(index, &mut dir, output, err)
+                sift_r3_dir_read_full(index, &mut dir, output, &mut *err)
             })?;
             let mut nsegs: c_int = 0;
             let segs_ptr = sift_r3_dir_segs(dir, &mut nsegs);

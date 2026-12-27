@@ -16,7 +16,7 @@ use core::ptr;
 use sift_agg_vexpr::group::{Acc, agg_nan_op_index, fsum_add};
 use sift_vec::{SEL_SLACK, VEC_LEN};
 pub unsafe fn sift_rs_group_compact_gid_fold(
-    c_raw: *mut CSiftCompact,
+    c_raw: &CSiftCompact,
     g_raw: *mut c_void,
     cslots: *const *mut u64,
     n: u16,
@@ -29,7 +29,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
     unsafe {
         let (c, g, spec) = {
             let g = &*g_raw.cast::<CSiftAggGroup>();
-            (&*c_raw, g, &*g.spec)
+            (c_raw, g, &*g.spec)
         };
         let (naggs, aggs) = (spec.naggs as usize, spec.agg);
         let gsel = g.sel.as_ptr();

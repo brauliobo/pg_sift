@@ -215,7 +215,7 @@ pub unsafe fn prefix64_avx2(a: &[u32], dst: &mut [i64], first: i64, add: i64) {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn max32_avx2(a: &[u32]) -> u32 {
+pub fn max32_avx2(a: &[u32]) -> u32 {
     use core::arch::x86_64::{
         _mm_cvtsi128_si32, _mm_max_epu32, _mm_srli_si128, _mm256_castsi256_si128,
         _mm256_extracti128_si256, _mm256_max_epu32, _mm256_setzero_si256,
@@ -238,7 +238,7 @@ pub unsafe fn max32_avx2(a: &[u32]) -> u32 {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn i64_stats_delta_avx2(v: &[i64]) -> I64StatsDelta {
+pub fn i64_stats_delta_avx2(v: &[i64]) -> I64StatsDelta {
     use core::arch::x86_64::{
         _mm256_cmpeq_epi64, _mm256_cmpgt_epi64, _mm256_setzero_si256, _mm256_sub_epi64,
     };
@@ -301,7 +301,7 @@ fn low_halves(v: __m256i) -> __m128i {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn sub_base_u32_avx2(v: &[i64], base: i64, dst: &mut [u32]) {
+pub fn sub_base_u32_avx2(v: &[i64], base: i64, dst: &mut [u32]) {
     use core::arch::x86_64::_mm256_sub_epi64;
     let vb = _mm256_set1_epi64x(base);
     let block = |v: &[i64; 8], d: &mut [u32; 8]| {
@@ -316,7 +316,7 @@ pub unsafe fn sub_base_u32_avx2(v: &[i64], base: i64, dst: &mut [u32]) {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn delta_u32_avx2(v: &[i64], dmin: i64, dst: &mut [u32]) {
+pub fn delta_u32_avx2(v: &[i64], dmin: i64, dst: &mut [u32]) {
     use core::arch::x86_64::_mm256_sub_epi64;
     let n = v.len().min(dst.len());
     if n == 0 {
@@ -594,7 +594,7 @@ pub unsafe fn alprd_decode_f8_avx2(
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn alp_f8_from_keys_avx2(a: &mut [i64]) {
+pub fn alp_f8_from_keys_avx2(a: &mut [i64]) {
     use core::arch::x86_64::{
         _mm256_cmpgt_epi64, _mm256_setzero_si256, _mm256_srli_epi64, _mm256_xor_si256,
     };

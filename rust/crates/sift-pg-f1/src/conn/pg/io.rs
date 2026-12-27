@@ -284,14 +284,12 @@ pub(crate) unsafe fn conn_specs_impl(
         } else {
             unsafe { CStr::from_ptr(err_s) }.to_str().unwrap_or("")
         };
-        return unsafe {
-            pg_error(
-                ERRCODE_INVALID_PARAM,
-                &format!("invalid connect option \"{ts}\": {es}"),
-                None,
-                None,
-            )
-        }
+        return pg_error(
+            ERRCODE_INVALID_PARAM,
+            &format!("invalid connect option \"{ts}\": {es}"),
+            None,
+            None,
+        )
         .map(|()| ptr::null_mut());
     }
     Ok(s)

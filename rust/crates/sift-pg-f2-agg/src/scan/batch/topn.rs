@@ -114,7 +114,7 @@ const fn order_match(p_desc: bool, p_nf: bool, w_desc: bool, w_nf: bool) -> u32 
         SF2_ORDER_NONE
     }
 }
-unsafe fn time_flags(s: &TopSrc, e: *const CSiftPartitionEntry, err: *mut SiftErrBuf) -> u32 {
+unsafe fn time_flags(s: &TopSrc, e: *const CSiftPartitionEntry, err: &mut SiftErrBuf) -> u32 {
     let both = CSiftF2TimeWin {
         use_col: [true, true],
         _pad: [0; 6],
@@ -191,7 +191,7 @@ unsafe fn patched(s: &TopSrc, pi: usize, err: *mut SiftErrBuf) -> bool {
                 plan.partitions.add(pi).cast(),
                 ptr::null_mut(),
                 0,
-                err,
+                &mut *err,
             )
         }
     }
@@ -206,7 +206,7 @@ pub(super) unsafe fn pending(
         let part_id = (*plan.partitions.add(pi)).part_id;
         let pd_head = (*plan.tails.add(pi)).pd_head;
         let mut px = ptr::null();
-        let _ = sift_r3_rs_f2agg_pending(s.c.cast(), part_id, pd_head, &mut px, err);
+        let _ = sift_r3_rs_f2agg_pending(s.c.cast(), part_id, pd_head, &mut px, &mut *err);
         px
     }
 }
@@ -214,7 +214,7 @@ pub(super) unsafe fn part_of(
     s: *mut TopSrc,
     pi: u32,
     pj: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut TopPart {
     unsafe {
         let _ = sift_pg_topn_phase_and_cap(1);
@@ -282,7 +282,7 @@ pub(super) unsafe fn part_close(s: *mut TopSrc, stats: *mut CSiftTournStats, err
         let cx_sz = mcxt_allocated((*s).cx);
         (*stats).source_bytes = (*stats).source_bytes.max((*s).metadata + pcx_sz);
         (*stats).source_live = (*stats).source_live.max(cx_sz);
-        let _ = sift_r3_rs_f2agg_part_close((*s).current.part.cast(), err);
+        let _ = sift_r3_rs_f2agg_part_close((*s).current.part.cast(), &mut *err);
         (*s).current.part = ptr::null_mut();
     }
 }
@@ -294,7 +294,7 @@ pub(super) unsafe fn tourn_push(
     idx: u32,
     k0: *const CSiftTournBound,
     k1: *const CSiftTournBound,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let u = [slot, g, idx];
     let kb = [k0, k1];
@@ -316,7 +316,7 @@ pub(super) unsafe fn push_granule(
     pi: u32,
     pj: u32,
     g: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let p = &(*s).current;
@@ -412,7 +412,7 @@ unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
                     let _ = mcxt_switch((*s).pcx);
                     (*s).px = pending(&*s, part.slot as usize, err);
                     if !err_failed(err) {
-                        let _ = part_of(s, part.slot, part.idx, err);
+                        let _ = part_of(s, part.slot, part.idx, &mut *err);
                     }
                     let _ = mcxt_switch((*s).gcx);
                 }
@@ -424,7 +424,7 @@ unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
                         ptr::null(),
                         0,
                         ptr::addr_of_mut!(g),
-                        err,
+                        &mut *err,
                     );
                 }
                 mcxt_switch(old);
@@ -439,7 +439,14 @@ unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
                 row_ord: cr.row as u16,
                 nulls: u8::from(cr.isnull),
             };
-            let _ = sift_pg_topn_op(6, t, ptr::addr_of!(row).cast(), ptr::null_mut(), 0, err);
+            let _ = sift_pg_topn_op(
+                6,
+                t,
+                ptr::addr_of!(row).cast(),
+                ptr::null_mut(),
+                0,
+                &mut *err,
+            );
             return_on_error!(err);
         }
         let _ = sift_host_pg_mcxt_reset((*s).pcx, err);
@@ -592,7 +599,7 @@ pub(super) unsafe fn expand_partition(
         let plan = &*(*(*s).c).plan;
         let list = &*plan.partlists.add(pi as usize);
         let e = plan.partitions.add(pi as usize);
-        let clean = time_flags(&*s, e, err);
+        let clean = time_flags(&*s, e, &mut *err);
         let has_patches = patched(&*s, pi as usize, err);
         return_on_error!(err);
         let nparts = list.nparts.max(0) as u32;
@@ -614,7 +621,7 @@ pub(super) unsafe fn expand_partition(
                     d,
                     ptr::addr_of!((*(*s).ev).win).cast(),
                     &mut meets_t,
-                    err,
+                    &mut *err,
                 );
                 return_on_error!(err);
             }
@@ -670,13 +677,14 @@ pub(super) unsafe fn expand_partition(
                     } else {
                         ptr::null()
                     },
-                    err,
+                    &mut *err,
                 );
                 return_on_error!(err);
                 p += 1;
             }
             if pushed {
-                let _ = sift_pg_topn_op(0, t, ptr::addr_of!(TOP_OPS).cast(), s.cast(), 0, err);
+                let _ =
+                    sift_pg_topn_op(0, t, ptr::addr_of!(TOP_OPS).cast(), s.cast(), 0, &mut *err);
                 return_on_error!(err);
             }
         }

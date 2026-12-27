@@ -22,8 +22,8 @@ pub unsafe fn sift_rs_rawkeys_code(
     m: *mut SiftRsRawKeys,
     p: *const c_void,
     len: u32,
-    out: *mut *mut u32,
-    err: *mut SiftErrBuf,
+    out: &mut *mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         {

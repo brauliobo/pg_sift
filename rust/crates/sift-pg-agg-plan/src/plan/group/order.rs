@@ -44,7 +44,7 @@ pub struct SiftAggOrder {
 unsafe fn expr_of(
     spec: &CSiftAggSpec,
     idx: usize,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     if spec.ord_expr.is_null() {
         return Ok(ptr::null_mut());
@@ -56,7 +56,7 @@ unsafe fn expr_of(
     st.into_result()?;
     Ok(io.p[1])
 }
-unsafe fn sort_begin(o: &mut SiftAggOrder, eb: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn sort_begin(o: &mut SiftAggOrder, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let spec = &*o.spec;
         let nord = (spec.nord.max(0) as usize).min(SIFT_AGG_MAX_TOPK_ITEMS);
@@ -108,7 +108,7 @@ unsafe fn sort_groups(
     next: Option<SiftAggGroupNext>,
     arg: *mut c_void,
     is_band: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         st_try!(sort_begin(o, eb));
@@ -372,7 +372,7 @@ unsafe fn explain_groups_inner(
     o: *const SiftAggOrder,
     mut spills: u64,
     es: *mut PgExplainState,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if o.is_null() {

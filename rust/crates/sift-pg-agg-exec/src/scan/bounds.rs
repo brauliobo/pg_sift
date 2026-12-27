@@ -5,14 +5,14 @@ use sift_agg_exec::bounds::{
     int_op_parse, int_op_range, int_type_range, interval_day_bounds, parse_iso_date,
     trunc_unit_back_days, ts_apply_strat,
 };
-pub unsafe fn sift_rs_int_op_parse(name: *const c_char, op_out: *mut c_int) -> i64 {
+pub unsafe fn sift_rs_int_op_parse(name: *const c_char, op_out: &mut c_int) -> i64 {
     unsafe {
         if name.is_null() {
             return 0;
         }
         let s = CStr::from_ptr(name).to_bytes();
         let (max_val, op) = int_op_parse(s);
-        if max_val != 0 && !op_out.is_null() {
+        if max_val != 0 {
             *op_out = op;
         }
         max_val
@@ -37,14 +37,14 @@ pub unsafe fn sift_rs_int_op_range(
     }
     true
 }
-pub unsafe fn sift_rs_int_type_range(oid: u32, lo_out: *mut i64, hi_out: *mut i64) -> bool {
+pub fn sift_rs_int_type_range(oid: u32, lo_out: &mut i64, hi_out: &mut i64) -> bool {
     let Some((lo, hi)) = int_type_range(oid) else {
         return false;
     };
-    unsafe {
-        *lo_out = lo;
-        *hi_out = hi;
-    }
+
+    *lo_out = lo;
+    *hi_out = hi;
+
     true
 }
 pub unsafe fn sift_rs_int_narrow_by(
@@ -58,7 +58,7 @@ pub unsafe fn sift_rs_int_narrow_by(
     let (lo, hi) = unsafe { (&mut *r_lo, &mut *r_hi) };
     int_narrow_by(op, right, b_lo, b_hi, lo, hi);
 }
-pub unsafe fn sift_rs_parse_iso_date(p: *const u8, len: c_int, out: *mut i32) -> bool {
+pub unsafe fn sift_rs_parse_iso_date(p: *const u8, len: c_int, out: &mut i32) -> bool {
     unsafe {
         if len != 10 || p.is_null() {
             return false;
@@ -67,15 +67,15 @@ pub unsafe fn sift_rs_parse_iso_date(p: *const u8, len: c_int, out: *mut i32) ->
         let Some(day) = parse_iso_date(s) else {
             return false;
         };
-        sift_pg_base::guard::write_opt(out, day);
+        *out = day;
         true
     }
 }
 pub unsafe fn sift_rs_extract_date_field(
     name: *const c_char,
-    lo_out: *mut i64,
-    hi_out: *mut i64,
-    null_on_inf_out: *mut bool,
+    lo_out: &mut i64,
+    hi_out: &mut i64,
+    null_on_inf_out: &mut bool,
 ) -> bool {
     unsafe {
         let s = CStr::from_ptr(name).to_str().unwrap_or("");
@@ -92,62 +92,62 @@ pub unsafe fn sift_rs_trunc_unit_back_days(name: *const c_char) -> c_int {
     let s = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
     trunc_unit_back_days(s)
 }
-pub unsafe fn sift_rs_interval_day_bounds(
+pub fn sift_rs_interval_day_bounds(
     month: i32,
     day: i32,
     time_us: i64,
-    min_out: *mut i64,
-    max_out: *mut i64,
+    min_out: &mut i64,
+    max_out: &mut i64,
 ) -> bool {
     let Some((lo, hi)) = interval_day_bounds(month, day, time_us) else {
         return false;
     };
-    unsafe {
-        *min_out = lo;
-        *max_out = hi;
-    }
+
+    *min_out = lo;
+    *max_out = hi;
+
     true
 }
 pub fn sift_rs_date_or_ts_safe(typid: u32, val: i64, check_hi: bool) -> bool {
     date_or_ts_safe(typid, val, check_hi)
 }
-pub unsafe fn sift_rs_date_apply_strat(
+pub fn sift_rs_date_apply_strat(
     strat: c_int,
     blo: i32,
     bhi: i32,
     has_nb: bool,
     has_ne: bool,
-    no_lo_inf: *mut bool,
-    no_hi_inf: *mut bool,
-    dlo: *mut i32,
-    dhi: *mut i32,
+    no_lo_inf: &mut bool,
+    no_hi_inf: &mut bool,
+    dlo: &mut i32,
+    dhi: &mut i32,
 ) {
-    let (nl, nh, lo, hi) = unsafe { (&mut *no_lo_inf, &mut *no_hi_inf, &mut *dlo, &mut *dhi) };
+    let (nl, nh, lo, hi) = (&mut *no_lo_inf, &mut *no_hi_inf, &mut *dlo, &mut *dhi);
     date_apply_strat(strat, blo, bhi, has_nb, has_ne, nl, nh, lo, hi);
 }
-pub unsafe fn sift_rs_ts_apply_strat(
+pub fn sift_rs_ts_apply_strat(
     strat: c_int,
     ts: i64,
-    no_lo_inf: *mut bool,
-    no_hi_inf: *mut bool,
-    vlo: *mut i64,
-    vhi: *mut i64,
+    no_lo_inf: &mut bool,
+    no_hi_inf: &mut bool,
+    vlo: &mut i64,
+    vhi: &mut i64,
 ) {
-    let (nl, nh, lo, hi) = unsafe { (&mut *no_lo_inf, &mut *no_hi_inf, &mut *vlo, &mut *vhi) };
+    let (nl, nh, lo, hi) = (&mut *no_lo_inf, &mut *no_hi_inf, &mut *vlo, &mut *vhi);
     ts_apply_strat(strat, ts, nl, nh, lo, hi);
 }
-pub unsafe fn sift_rs_date_pli_window(
+pub fn sift_rs_date_pli_window(
     is_mii: bool,
     delta_i32: i32,
-    lo_out: *mut i32,
-    hi_out: *mut i32,
+    lo_out: &mut i32,
+    hi_out: &mut i32,
 ) -> bool {
     let Some((lo, hi)) = date_pli_window(is_mii, delta_i32) else {
         return false;
     };
-    unsafe {
-        *lo_out = lo;
-        *hi_out = hi;
-    }
+
+    *lo_out = lo;
+    *hi_out = hi;
+
     true
 }

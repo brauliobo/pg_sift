@@ -302,10 +302,10 @@ pub(crate) unsafe fn colb_btree_best(
                                             for pi in 0..np {
                                                 let rp =
                                                     pg::item_pointer_get_block_number(rit.1, pi);
-                                                sift_rs_pick_sim_entry(sim, rp);
+                                                sift_rs_pick_sim_entry(&mut *sim, rp);
                                             }
                                         } else {
-                                            sift_rs_pick_sim_entry(sim, rit.4);
+                                            sift_rs_pick_sim_entry(&mut *sim, rit.4);
                                         }
                                     }
                                 }
@@ -336,8 +336,8 @@ pub(crate) unsafe fn colb_btree_best(
                             pg::release_strategy(strat);
                             #[cfg(feature = "testing")]
                             {
-                                let wb =
-                                    mcxt_allocated(cx, true) as usize + sift_rs_pick_sim_bytes(sim);
+                                let wb = mcxt_allocated(cx, true) as usize
+                                    + sift_rs_pick_sim_bytes(&*sim);
                                 crate::build::sift_test_col_pick_walk_bytes
                                     .store(wb as i32, Ordering::Relaxed);
                             }
@@ -665,7 +665,7 @@ pub(crate) unsafe fn colb_btree_scan(
                         )?;
                         let v = &*row.val.add(kleaf as usize);
                         let t = v.isnull || v.overflow;
-                        let kv = if t { 0 } else { sift_rs_colb_key_of(kdef, v) };
+                        let kv = if t { 0 } else { sift_rs_colb_key_of(&*kdef, v) };
                         let same = kstart && t == ktail && kv == kval;
                         let bn = (*b.batch).nrows;
                         let flush = if same {

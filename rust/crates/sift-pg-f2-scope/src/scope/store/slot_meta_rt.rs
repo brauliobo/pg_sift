@@ -42,6 +42,8 @@ use sift_abi::SiftStatus;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_PREAGG, SIFT_PCUBE_KIND, SIFT_ZONE_NONE};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::pg_rs_call;
 #[inline]
 unsafe fn sift_smonth_merge_cube(
@@ -135,7 +137,7 @@ unsafe fn granule_excl_mode(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
     g: u32,
-    rows: *mut *const u16,
+    rows: &mut *const u16,
     for_summary: bool,
 ) -> u32 {
     unsafe {
@@ -191,7 +193,11 @@ unsafe fn granule_excl_mode(
         }
         xn = sift_f2s_unseen_rows(p_ptr, s_ptr, g, out_buf, xn);
         if s.nreplaced > 0 {
-            let nr = sift_rs_f2b_extract_replaced_rows(s.replaced, s.nreplaced, g, dead, gr as u32);
+            let nr = sift_rs_f2b_extract_replaced_rows(
+                opt_slice(s.replaced, s.nreplaced as usize),
+                g,
+                opt_slice_mut(dead, (gr as u32) as usize),
+            );
             xn = union_u16(
                 core::slice::from_raw_parts(out_buf, xn as usize),
                 core::slice::from_raw_parts(dead, nr as usize),
@@ -245,7 +251,7 @@ pub(crate) unsafe fn sift_f2s_granule_gone(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
     g: u32,
-    rows: *mut *const u16,
+    rows: &mut *const u16,
 ) -> u32 {
     unsafe { granule_excl_mode(p, s, g, rows, true) }
 }
@@ -816,12 +822,12 @@ pub(crate) unsafe fn sift_f2s_parts_of_manifest(
         let (p, mr) = (&*p_ptr, mr_ptr);
         let mut base = 0u32;
         pg_rs_call(p.rel, |eb| {
-            for e in sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) {
+            for e in opt_slice(mr.entries, mr.n.max(0) as usize) {
                 let (mut parts, mut np) = (ptr::null_mut::<CSiftPartDesc>(), 0i32);
                 crate::try_status!(sift_pg_manifest_read_parts(
                     p.rel, e, &mut parts, &mut np, eb
                 ));
-                for pd in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
+                for pd in opt_slice(parts, np.max(0) as usize) {
                     let at_wm = (flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;
                     if !at_wm {
                         continue;

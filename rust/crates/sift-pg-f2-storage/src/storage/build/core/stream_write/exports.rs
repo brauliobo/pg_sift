@@ -2,13 +2,13 @@ use super::*;
 pub unsafe fn sift_r3_build_rowbuf_reset(rb: *mut CRowBuf) {
     unsafe { build_rowbuf_reset_impl(&mut *rb) }
 }
-pub unsafe fn sift_r3_stream_flush_granule(w: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_stream_flush_granule(w: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     run_status(err, || stream_flush_granule_impl(CStreamPtr(w.cast())))
 }
 pub unsafe fn sift_r3_part_stream_push_cursor_row(
     w_raw: *mut c_void,
     cur_raw: *mut CStageSliceCursor,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let w = CStreamPtr(w_raw.cast());
@@ -190,7 +190,7 @@ pub unsafe fn sift_r3_part_stream_begin(
     est_rows: u64,
     est_bytes: u64,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let cur_cx = sift_r3_mcxt_current();
@@ -378,7 +378,7 @@ pub unsafe fn sift_r3_part_stream_set_epoch(w_raw: *mut c_void, flags: u32) {
         *w.extra_part_flags() = flags;
     }
 }
-pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     run_status(err, || unsafe {
         if w_raw.is_null() {
             return Ok(());

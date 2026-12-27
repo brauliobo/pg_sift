@@ -86,7 +86,7 @@ pub(crate) unsafe fn facet_eval_chunk_rs(
     page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
     page_arg: *mut c_void,
     total_out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -118,7 +118,7 @@ pub(crate) unsafe fn facet_wbuf_scan_rs(
     fst: *mut c_void,
     cb: unsafe extern "C" fn(*mut c_void, u32, u16, *const u8, c_int) -> SiftStatus,
     ctx: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -178,7 +178,7 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
     br_slot: &mut *mut c_void,
     rc_slot: &mut *mut c_void,
     ntids_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -475,11 +475,11 @@ pub(crate) unsafe fn facet_reduce_spool_op_rs(
     term: *const u8,
     term_len: c_int,
     count: i64,
-    state_slot: *mut *mut c_void,
+    state_slot: &mut *mut c_void,
     out_buf: *mut u8,
-    out_len: *mut c_int,
-    out_count: *mut i64,
-    err: *mut SiftErrBuf,
+    out_len: &mut c_int,
+    out_count: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if op == 6 {

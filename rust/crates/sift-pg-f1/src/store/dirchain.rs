@@ -20,6 +20,7 @@ use sift_f1_store::dir_substrate::wire::{
     SIFT_CHAIN_LEAF_CAP, SIFT_CHAIN_ROOT_CAP, SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SiftPageType,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const SIFT_CHAIN_LEVELS_MAX: u32 = 2;
 use crate::abi::consts::BUFFER_LOCK_SHARE;
@@ -249,7 +250,7 @@ fn chain_read_rs(
         if !keys.is_null() && level > 1 && ntop > z {
             host_result!(sift_f1c_ref_span_try(
                 index,
-                top.as_ptr().add(z as usize),
+                opt_slice(top.as_ptr().add(z as usize), (ntop - z) as usize),
                 ntop - z,
                 keys,
                 &mut pages_from,
@@ -369,7 +370,7 @@ fn chain_read_rs(
         if !keys.is_null() && nrefs > k0 {
             host_result!(sift_f1c_ref_span_try(
                 index,
-                refs.as_ptr().add(k0 as usize),
+                opt_slice(refs.as_ptr().add(k0 as usize), (nrefs - k0) as usize),
                 nrefs - k0,
                 keys,
                 &mut from,
@@ -619,46 +620,44 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f1_dirchain_load(
+pub(crate) fn sift_rs_f1_dirchain_load(
     index: *mut HostRel,
     root: u32,
     version: u64,
-    segs_out: *mut *mut CSiftSegEntry,
-    chain_out: *mut CSiftDirChain,
-    n_out: *mut i32,
+    segs_out: &mut *mut CSiftSegEntry,
+    chain_out: &mut CSiftDirChain,
+    n_out: &mut i32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let cached = memo_find_clone(index, root, version);
-        let (segs, nall, inner, leaf, blocks) = if let Some(s) = cached {
-            s
-        } else {
-            let r = chain_read_rs(index, root, version, ptr::null())?;
-            let _ = memo_keep(
-                index,
-                root,
-                version,
-                r.segs.clone(),
-                r.nall,
-                r.inner.clone(),
-                r.leaf.clone(),
-                r.blocks.clone(),
-            );
-            (r.segs, r.nall, r.inner, r.leaf, r.blocks)
-        };
-        let n = fill_c_chain_outputs(
+    let cached = memo_find_clone(index, root, version);
+    let (segs, nall, inner, leaf, blocks) = if let Some(s) = cached {
+        s
+    } else {
+        let r = chain_read_rs(index, root, version, ptr::null())?;
+        let _ = memo_keep(
+            index,
             root,
-            0,
-            &segs,
-            nall,
-            &inner,
-            &leaf,
-            &blocks,
-            segs_out,
-            &mut *(chain_out),
-        )?;
-        *n_out = n;
-        Ok(())
-    }
+            version,
+            r.segs.clone(),
+            r.nall,
+            r.inner.clone(),
+            r.leaf.clone(),
+            r.blocks.clone(),
+        );
+        (r.segs, r.nall, r.inner, r.leaf, r.blocks)
+    };
+    let n = fill_c_chain_outputs(
+        root,
+        0,
+        &segs,
+        nall,
+        &inner,
+        &leaf,
+        &blocks,
+        segs_out,
+        &mut *(chain_out),
+    )?;
+    *n_out = n;
+    Ok(())
 }
 pub unsafe fn sift_rs_f1_dirchain_read(
     index: *mut HostRel,

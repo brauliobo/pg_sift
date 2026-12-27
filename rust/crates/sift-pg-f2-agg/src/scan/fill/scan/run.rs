@@ -34,7 +34,7 @@ use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
 use sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights;
 use sift_pg_agg_plan::plan::group::driver::sift_agg_spec_count_only;
 use sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter;
-unsafe fn par_pin_win(which: c_int, ptr_a: *mut c_void, err: *mut SiftErrBuf) -> *mut c_void {
+unsafe fn par_pin_win(which: c_int, ptr_a: *mut c_void, err: &mut SiftErrBuf) -> *mut c_void {
     unsafe {
         sift_pg_scan_preagg_par_open(
             which,
@@ -122,7 +122,7 @@ unsafe fn scan_pass(
                 s.cast(),
                 leaves.cast(),
                 nleaves,
-                err,
+                &mut *err,
             )
         } else {
             ptr::null_mut()
@@ -136,7 +136,7 @@ unsafe fn scan_pass(
             ptr::null_mut(),
             ptr::null_mut(),
             nkeys,
-            err,
+            &mut *err,
         );
         return_on_error!(err);
         let spec = &*(*s).spec;
@@ -174,7 +174,7 @@ unsafe fn scan_pass(
                 (*s).router.cast_mut(),
                 keys,
                 nkeys,
-                err,
+                &mut *err,
             );
             return_on_error!(err);
             sift_f2_scan_set_plan(scan, cover);
@@ -185,13 +185,13 @@ unsafe fn scan_pass(
         if spec.tid_range {
             sift_f2_scan_set_tid_range(scan, spec.tid_lo, spec.tid_hi);
         }
-        let _ = sift_r3_rs_agg_scan_set_rows_bound(s.cast(), scan, err);
+        let _ = sift_r3_rs_agg_scan_set_rows_bound(s.cast(), scan, &mut *err);
         return_on_error!(err);
-        attach_preagg_gran_sink(s, scan, err);
+        attach_preagg_gran_sink(s, scan, &mut *err);
         let eff_win = if !(*s).par.is_null() {
-            par_pin_win(5, (*s).par, err)
+            par_pin_win(5, (*s).par, &mut *err)
         } else if !(*s).pin.is_null() {
-            par_pin_win(6, (*s).pin, err)
+            par_pin_win(6, (*s).pin, &mut *err)
         } else {
             window
         };
@@ -204,7 +204,7 @@ unsafe fn scan_pass(
             nzones,
             ptr::null_mut(),
             ptr::null(),
-            err,
+            &mut *err,
         );
         return_on_error!(err);
         sift_pg_scan_exec_op(
@@ -215,7 +215,7 @@ unsafe fn scan_pass(
             ptr::null_mut(),
             ptr::null_mut(),
             nleaves,
-            err,
+            &mut *err,
         );
         return_on_error!(err);
         if !window.is_null() {
@@ -227,22 +227,22 @@ unsafe fn scan_pass(
                 ptr::addr_of_mut!((*(*s).stats).window_batches).cast(),
                 ptr::null_mut(),
                 0,
-                err,
+                &mut *err,
             );
             return_on_error!(err);
         }
         sift_f2_agg_flush_grans(s.cast());
         if !(*s).par.is_null() {
-            pg_exec_simple(10, (*s).par, err);
+            pg_exec_simple(10, (*s).par, &mut *err);
             (*s).par = ptr::null_mut();
             return_on_error!(err);
         }
         if !(*s).pin.is_null() {
-            pg_exec_simple(11, (*s).pin, err);
+            pg_exec_simple(11, (*s).pin, &mut *err);
             (*s).pin = ptr::null_mut();
             return_on_error!(err);
         }
-        pg_exec_simple(14, scan, err);
+        pg_exec_simple(14, scan, &mut *err);
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -341,7 +341,7 @@ pub(crate) unsafe fn scan_run(
             (*s).stats.cast(),
             ptr::null_mut(),
             0,
-            err,
+            &mut *err,
         );
         return_on_error!(err);
         (*s).rows_rel = heap.cast();
@@ -357,7 +357,7 @@ pub(crate) unsafe fn scan_run(
                 nkeys,
                 &mut prefetched_plan,
                 &mut preopened,
-                err,
+                &mut *err,
             );
             return_on_error!(err);
         } else {
@@ -395,7 +395,7 @@ pub(crate) unsafe fn scan_run(
                 ptr::addr_of_mut!((*s).vis).cast(),
                 star,
                 0,
-                err,
+                &mut *err,
             );
             return_on_error!(err);
         }
@@ -407,7 +407,7 @@ pub(crate) unsafe fn scan_run(
             ptr::null_mut(),
             ptr::null_mut(),
             0,
-            err,
+            &mut *err,
         );
         return_on_error!(err);
         if next_chunk.is_null() {
@@ -426,12 +426,12 @@ pub(crate) unsafe fn scan_run(
                     s.cast(),
                     ptr::null_mut(),
                     0,
-                    err,
+                    &mut *err,
                 );
                 return_on_error!(err);
             }
             if ((*s).shortcuts & SC_PIN) != 0 && (*s).par.is_null() {
-                (*s).pin = pin_begin_impl(s, index, meta.first, snap, err);
+                (*s).pin = pin_begin_impl(s, index, meta.first, snap, &mut *err);
                 return_on_error!(err);
             }
             if reads {
@@ -451,7 +451,7 @@ pub(crate) unsafe fn scan_run(
                 );
                 return_on_error!(err);
             } else if !preopened.is_null() {
-                pg_exec_simple(14, preopened, err);
+                pg_exec_simple(14, preopened, &mut *err);
                 return_on_error!(err);
             }
         }
@@ -501,7 +501,7 @@ pub(crate) unsafe fn scan_run(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 0,
-                err,
+                &mut *err,
             );
             return_on_error!(err);
         }
@@ -509,7 +509,7 @@ pub(crate) unsafe fn scan_run(
             colstat_end_impl((*s).stat.cast());
         }
         sift_agg_vis_free(ptr::addr_of_mut!((*s).vis).cast());
-        pg_exec_simple(2, ptr::addr_of_mut!((*s).vet).cast(), err);
+        pg_exec_simple(2, ptr::addr_of_mut!((*s).vet).cast(), &mut *err);
         return_on_error!(err);
         let _ = sift_pg_scan_setup_op(
             4,
@@ -522,7 +522,7 @@ pub(crate) unsafe fn scan_run(
             err,
         );
         return_on_error!(err);
-        scan_end_impl(s, err);
+        scan_end_impl(s, &mut *err);
     }
 }
 pub(crate) unsafe fn set_router_visibility(s: *mut CAggScan, router: *const c_void) {

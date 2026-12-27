@@ -1,4 +1,3 @@
-use crate::guard::opt_slice;
 use crate::hooks::{
     host_check_interrupts_try as sift_maint_host_check_interrupts_try,
     host_claim_wait_try as sift_maint_host_claim_wait_try,
@@ -128,8 +127,8 @@ pub unsafe fn sift_rs_maint_vacuum_merge(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_maint_count_sealed(segs: *const CSiftSegEntry, nsegs: c_int) -> c_int {
-    let sl = unsafe { opt_slice(segs, nsegs.max(0) as usize) };
+pub fn sift_rs_maint_count_sealed(segs: &[CSiftSegEntry]) -> c_int {
+    let sl = segs;
     count_sealed_kinds(sl.iter().map(|s| s.kind))
 }
 pub fn sift_rs_maint_room_segments(dir_cap: c_int, test_room: c_int) -> c_int {

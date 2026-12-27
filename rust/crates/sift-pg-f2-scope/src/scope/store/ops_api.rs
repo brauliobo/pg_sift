@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_f2s_mem_ints(
     leaf: i32,
     at: *const u16,
     n: u32,
-    nulls_out: *mut *const u8,
+    nulls_out: &mut *const u8,
 ) -> *const i64 {
     let mut ret_val = ptr::null();
     unsafe {
@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_f2s_mem_translate_stored(
     changed: &mut *mut i64,
     nchanged: &mut u32,
     limit: u32,
-    all_stored: *mut bool,
+    all_stored: &mut bool,
 ) -> bool {
     let mut ret_val = false;
     unsafe {

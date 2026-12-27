@@ -14,6 +14,8 @@ use crate::scope::store::pg::{
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 #[inline]
 pub(crate) unsafe fn sift_mem_init(
     t: *mut c_void,
@@ -49,9 +51,9 @@ pub(crate) use crate::scope::store::pg::{
 pub(crate) unsafe fn sift_f2b_hook_mem_bytes_run(
     m_ptr: *mut CSiftF2Mem,
     code: i64,
-    len: *mut u32,
-    ptr_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    len: &mut u32,
+    ptr_out: &mut *const c_char,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let m = unsafe { &*m_ptr };
     unsafe { sift_pg_mem_bytes_raw(m.map, m.store, code, len, ptr_out, err) }
@@ -62,7 +64,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_code_lookup(
     len: u32,
     code: &mut i64,
     found: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_mem_code_lookup_raw(m.map, m.store, s, len, code, found, err) }
 }
@@ -86,7 +88,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_open_init(
     map: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
     oid: *mut u32,
     ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *ok = false };
     let sc = unsafe { &*sc_ptr };
@@ -111,7 +113,7 @@ pub(crate) unsafe fn sift_f2b_hook_mem_slab_cell(
     iv: &mut i64,
     sp: &mut *const c_char,
     sl: &mut u32,
-    mem: *mut *mut CSiftF2Mem,
+    mem: &mut *mut CSiftF2Mem,
 ) {
     let (sc, rb) = unsafe { (&*sc_ptr, &*rb_ptr) };
     let ml = sc.member_leaf as usize;
@@ -464,17 +466,16 @@ pub(crate) unsafe fn sift_f2s_replacements(
                         let (mut n, mut bad_row) = (0u32, 0u32);
                         let store = &*p.store.cast::<CF2Store>();
                         if !crate::scope::store::cfg::hooks::sift_rs_f2b_select_delta_patch_rows(
-                            patts,
-                            prows,
+                            opt_slice(patts, npat as usize),
+                            opt_slice(prows, npat as usize),
                             npat,
                             u32::from(gd.nrows),
                             crate::scope::store::cfg::structs::sift_pg_store_is_table(p.store),
-                            store.att_first,
-                            (store.natts + 1) as u32,
+                            opt_slice(store.att_first, ((store.natts + 1) as u32) as usize),
                             store.ncols as u32,
                             !s.px.is_null(),
-                            want.as_ptr(),
-                            *patched_slot,
+                            opt_slice(want.as_ptr(), (store.ncols as u32) as usize),
+                            opt_slice_mut(*patched_slot, (store.ncols as u32) as usize),
                             rows.as_mut_ptr(),
                             &mut n,
                             &mut bad_row,

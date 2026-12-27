@@ -40,6 +40,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 use sift_pg_base::abi::engine::CExplainLine;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::guard::opt_slice;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const SWEEP_PAIR_BYTES: f64 = 32.0;
 #[repr(C)]
@@ -250,7 +251,7 @@ unsafe extern "C" fn sweep_route(
             let n_seen = sift_rs_sweep_route_batch(
                 (*w).rs,
                 bs,
-                v,
+                &*v,
                 (*w).bands_buf.as_mut_ptr(),
                 (*w).masks_buf,
                 (*w).counts_buf.as_mut_ptr(),
@@ -362,7 +363,7 @@ pub unsafe extern "C" fn sift_agg_sweep_begin(
                     (*w).rs = sift_rs_sweep_plan_new(
                         spec.cast(),
                         lead,
-                        zones.cast(),
+                        opt_slice(zones.cast(), n as usize),
                         refs,
                         gs,
                         n,

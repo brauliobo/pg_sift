@@ -263,7 +263,7 @@ pub(crate) unsafe fn f1s_read_checked_page_rs(
     ptype: u16,
     generation: u64,
     page_out: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (b, p) = sift_pg_base::try_status!(
@@ -287,7 +287,7 @@ pub(crate) unsafe fn f1s_remap_page_rs(
     map: *const c_void,
     reloc_cb: *const c_void,
     call_cb: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_unaligned(raw_page.add(SIFT_BLCKSZ - 8).cast::<u64>(), generation);
@@ -460,7 +460,7 @@ pub(crate) fn f1s_note_shrink_rs(
     rel: *mut sift_abi::HostRel,
     why: u16,
     shrunk: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !rel_info(rel).is_index || RecoveryInProgress() {
@@ -489,7 +489,7 @@ pub(crate) fn cut_lock_try_rs(
     nowait: bool,
     got_out: &mut bool,
     waited_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut qa = InspectLimits::default();
@@ -528,10 +528,10 @@ pub(crate) fn cut_lock_try_rs(
 pub(crate) unsafe fn f1s_lock_for_cut_rs(
     rel: *mut sift_abi::HostRel,
     nowait: bool,
-    mode_out: *mut i32,
-    waited_out: *mut i32,
+    mode_out: &mut i32,
+    waited_out: &mut i32,
     standby_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let m = cut_lock_mode(rel);
@@ -560,9 +560,9 @@ pub(crate) unsafe fn f1s_cut_lock_rs(
     rel: *mut sift_abi::HostRel,
     mode: i32,
     nowait: bool,
-    got_out: *mut bool,
+    got_out: &mut bool,
     waited_out: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut got, mut waited) = (false, 0i32);
     let st = cut_lock_try_rs(rel, i64::from(mode), nowait, &mut got, &mut waited, err);

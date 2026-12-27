@@ -52,7 +52,7 @@ pub(super) struct AttrSet {
     pub values: *mut c_void,
 }
 pub(super) fn attr_set(datum: u64) -> Result<AttrSet, SiftError> {
-    pg_try(|| unsafe {
+    pg_try(|| {
         let (mut set, mut any_null) = (ptr::null_mut(), false);
         AttrSet {
             count: i64::from(crate::index_access::doc::sift_attr_array_set(

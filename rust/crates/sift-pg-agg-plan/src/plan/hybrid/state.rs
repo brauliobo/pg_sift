@@ -425,12 +425,12 @@ pub fn hyb_state_detach(sh: u64) -> Result<(), SiftError> {
     Ok(())
 }
 #[inline]
-pub unsafe fn hyb_matches_ptr(ptr: *mut RustHybState) -> *mut CSiftMatchKeys {
-    unsafe { (*ptr).matches_ptr as usize as *mut CSiftMatchKeys }
+pub fn hyb_matches_ptr(ptr: &RustHybState) -> *mut CSiftMatchKeys {
+    ptr.matches_ptr as usize as *mut CSiftMatchKeys
 }
 #[inline]
-pub unsafe fn hyb_pm_ptr(ptr: *mut RustHybState) -> *mut CSiftPageMatch {
-    unsafe { (*ptr).pm_ptr as usize as *mut CSiftPageMatch }
+pub fn hyb_pm_ptr(ptr: &RustHybState) -> *mut CSiftPageMatch {
+    ptr.pm_ptr as usize as *mut CSiftPageMatch
 }
 pub fn hyb_run_stats(sh: u64, run: u64) -> Result<CSiftHybridStats, SiftError> {
     let p = s1_exec_6(50, [sh, 21, run, 0, 0, 0], 29, 0)?[0] as usize as *const CSiftHybridStats;
@@ -548,7 +548,7 @@ pub fn hyb_start_or_tail(
                 (*ptr).agg_it = it;
                 (*ptr).agg_pm_word = sift_planner::hybrid_scan::SIFT_OFFMASK_WORDS as c_int;
             } else {
-                (*hyb_matches_ptr(ptr)).it = it as usize as *mut c_void;
+                (*hyb_matches_ptr(&*ptr)).it = it as usize as *mut c_void;
             }
         }
         Ok(())

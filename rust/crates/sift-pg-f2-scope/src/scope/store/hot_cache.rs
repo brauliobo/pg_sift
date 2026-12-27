@@ -631,10 +631,7 @@ pub(crate) fn hot_hit(
         true
     }
 }
-pub(crate) unsafe fn sift_scope_hot_sub_get(
-    key: *const CScopeHotSubKey,
-    len: &mut u32,
-) -> *const u8 {
+pub(crate) unsafe fn sift_scope_hot_sub_get(key: &CScopeHotSubKey, len: &mut u32) -> *const u8 {
     unsafe {
         let k = *key;
         with_hot(|st| {
@@ -664,7 +661,7 @@ pub(crate) unsafe fn sift_scope_hot_sub_get(
     }
 }
 pub(crate) unsafe fn sift_scope_hot_sub_copy(
-    key: *const CScopeHotSubKey,
+    key: &CScopeHotSubKey,
     off: u32,
     len: u32,
     expect_total: u32,
@@ -683,7 +680,7 @@ pub(crate) unsafe fn sift_scope_hot_sub_copy(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
-    key_ptr: *const CScopeHotSubKey,
+    key_ptr: &CScopeHotSubKey,
     relhash: u32,
     bytes: *const u8,
     len: u32,

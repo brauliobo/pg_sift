@@ -179,7 +179,7 @@ pub(crate) unsafe fn sift_rs_r3_reads_flush(
     wbuf_met: CReadsMetFn,
     marks_met: CReadsMetFn,
     scans: *mut CMetaReads,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let oid = sift_r3_host_rel_oid(index);

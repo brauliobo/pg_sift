@@ -46,6 +46,7 @@ use sift_abi::format::{SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F
 #[cfg(feature = "testing")]
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 const F2B_ROOT_MAGIC: u32 = 0x5343_5232;
 #[repr(C)]
@@ -73,6 +74,18 @@ pub(crate) struct PackedOut {
     pub cap: u32,
 }
 impl PackedOut {
+    unsafe fn physical(&self, off: u64) -> u64 {
+        unsafe {
+            let spans = opt_slice(self.spans, self.nspans as usize);
+            sift_rs_f2b_cow_logical_to_phys(
+                spans,
+                self.span_borrowed,
+                self.nspans,
+                self.borrowed_total,
+                off,
+            )
+        }
+    }
     pub(crate) fn new(
         limit: u64,
         mcxt: *mut sift_abi::HostMemCtx,
@@ -230,9 +243,7 @@ pub(crate) unsafe extern "C" fn pappend_cb(arg: *mut c_void, bs: *const c_void, 
 }
 pub(crate) unsafe extern "C" fn pread_cb(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     let o = unsafe { &mut *arg.cast::<PackedOut>() };
-    let ph = unsafe {
-        sift_rs_f2b_cow_logical_to_phys(o.spans, o.span_borrowed, o.nspans, o.borrowed_total, off)
-    };
+    let ph = unsafe { o.physical(off) };
     if !o.file.is_null() {
         o.file_at_end = false;
         unsafe {
@@ -255,9 +266,7 @@ pub(crate) unsafe extern "C" fn pwrite_at_cb(
     n: u64,
 ) {
     let o = unsafe { &mut *arg.cast::<PackedOut>() };
-    let ph = unsafe {
-        sift_rs_f2b_cow_logical_to_phys(o.spans, o.span_borrowed, o.nspans, o.borrowed_total, off)
-    };
+    let ph = unsafe { o.physical(off) };
     if !o.file.is_null() {
         o.file_at_end = false;
         unsafe {
@@ -314,7 +323,7 @@ unsafe fn ne_cost(rel: *mut HostRel, off: u64, len: u64) -> u64 {
 pub(crate) unsafe fn enable_meas_only(
     rel: *mut HostRel,
     fl: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut add = if (fl & SIFT_SMETA_L1_MEAS_ONLY) != 0 {
         SIFT_F21_L1_MEAS_ONLY
@@ -343,13 +352,13 @@ pub(crate) unsafe fn enable_meas_only(
             };
         if mn < nm || (unsafe { sift_pg_col_meta_compat_flags(rel) } & add) != add {
             unsafe { sift_pg_col_meta_upgrade_minor(rel, nm, add, err) };
-            if unsafe { (*err).status } != SiftStatus::Ok as u32 {
+            if err.status != SiftStatus::Ok as u32 {
                 return SiftStatus::ErrCorruptIndex;
             }
         }
     } else if add != 0 && (unsafe { sift_pg_col_meta_compat_flags(rel) } & add) != add {
         unsafe { sift_pg_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add, err) };
-        if unsafe { (*err).status } != SiftStatus::Ok as u32 {
+        if err.status != SiftStatus::Ok as u32 {
             return SiftStatus::ErrCorruptIndex;
         }
     }
@@ -360,7 +369,7 @@ pub(crate) unsafe fn read_root_hdr(
     part_ptr: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSiftSecDirEntry,
     out: *mut *mut CScopeChunkExtent,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<RootHdr, SiftStatus> {
     unsafe {
         let (part, se) = (&*part_ptr, &*sec);
@@ -473,7 +482,7 @@ unsafe fn store_extent(
     old_ptr: *const CScopeChunkReader,
     off: &mut u64,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if len == 0 {
@@ -635,7 +644,7 @@ pub(crate) unsafe fn write_root_object(
     st_t: u64,
     mut tree: CScopeChunkTreeHdr,
     ref_out: *mut CSiftManifestScopeRef,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nch = usize::from(tree.nchunks);
@@ -725,7 +734,7 @@ pub(crate) unsafe fn write_root_object(
             && (sift_pg_col_meta_compat_flags(rel) & SIFT_F23_PAIR_JOURNAL) == 0
         {
             sift_pg_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_3, SIFT_F23_PAIR_JOURNAL, err);
-            if (*err).status != SiftStatus::Ok as u32 {
+            if err.status != SiftStatus::Ok as u32 {
                 return SiftStatus::ErrCorruptIndex;
             }
         }
@@ -820,7 +829,7 @@ pub(crate) unsafe fn write_root_object(
                 SIFT_F2_FMT_2_4
             };
             sift_pg_col_meta_upgrade_minor(rel, tgt, SIFT_F25_SCOPE_OPT_SPLIT, err);
-            if (*err).status != SiftStatus::Ok as u32 {
+            if err.status != SiftStatus::Ok as u32 {
                 return SiftStatus::ErrCorruptIndex;
             }
         }

@@ -30,7 +30,7 @@ fn dim_flat_bytes(v: &CStarRunParView, d: usize) -> u64 {
         if !(*dim).lazy.is_null() {
             0
         } else {
-            sift_star_dim_flat_bytes(dim)
+            sift_star_dim_flat_bytes(&*dim)
         }
     }
 }
@@ -61,7 +61,7 @@ pub unsafe extern "C" fn sift_agg_star_flat_write(r: *const c_void, dst: *mut c_
                 *off.add(2 * d + 1) = 2;
             } else {
                 *off.add(2 * d + 1) = 0;
-                sift_star_dim_flat_write(dim, dst.add(at as usize));
+                sift_star_dim_flat_write(&*dim, dst.add(at as usize));
                 rows += u64::from((*dim).nrows);
             }
             at += dim_flat_bytes(&v, d);

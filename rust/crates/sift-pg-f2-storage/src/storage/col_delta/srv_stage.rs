@@ -110,7 +110,7 @@ pub(crate) unsafe fn sift_cdi_cache_staged_changed(st: *mut HostTransactionStage
         }
     }
 }
-pub(crate) unsafe fn sift_cdi_cache_sub_aborted(_st: *mut c_void) {
+pub(crate) fn sift_cdi_cache_sub_aborted(_st: *mut c_void) {
     remap_own_end(false);
 }
 pub(crate) unsafe fn sift_cdi_cache_free(st: *mut HostTransactionStage) {

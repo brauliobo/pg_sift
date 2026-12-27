@@ -1,4 +1,4 @@
-pub(crate) unsafe fn decode_ext_tail(
+pub(crate) fn decode_ext_tail(
     tail: *const c_char,
     tail_len: u32,
     flags: u16,

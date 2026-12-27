@@ -282,7 +282,7 @@ pub unsafe fn sift_rs_colk_recorded(
     index: *mut HostRel,
     sel: *const SiftSegEntry,
     n: c_int,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

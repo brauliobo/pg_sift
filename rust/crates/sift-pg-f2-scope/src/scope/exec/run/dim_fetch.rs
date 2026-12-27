@@ -80,7 +80,7 @@ unsafe fn prepare_one_dim_join(
     ext: Option<&mut CSiftScopeDimExt>,
     join_idx: usize,
     retry_active: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     unsafe {
         let is_ext = ext.is_some();
@@ -233,7 +233,7 @@ pub unsafe fn dim_prepare_common(
     retry_active: bool,
     query_cx: *mut sift_abi::HostMemCtx,
     derived_cache: &mut *mut CSiftScopeDerivedDim,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     unsafe {
         let cm = css_meta(css);
@@ -423,7 +423,7 @@ pub unsafe fn collect_active_fks(
     sp: &CScopeSpec,
     cubes: &[SiftScopeCubeAccC],
     ext: &mut CSiftScopeDimExt,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         for k in 0..(sp.ndim_joins.max(0) as usize) {
@@ -627,7 +627,7 @@ pub unsafe fn scope_acc_datum(
 pub unsafe fn scope_agg_datum(
     a: &CSiftAggCall,
     c: &SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(Datum, bool), SiftStatus> {
     unsafe {
         if a.kind == SAGG_COUNT_DISTINCT {
@@ -711,7 +711,7 @@ pub unsafe fn scope_col_check(
     dset1_meas: i32,
     dval_out: &mut u64,
     is_dist: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         *is_dist = false;
@@ -742,7 +742,7 @@ pub unsafe fn window_month_cube(
     month: i32,
     out: *mut SiftScopeCubeAccC,
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if w.ranged && !month_is_whole(w, month) {
@@ -776,7 +776,7 @@ pub unsafe fn read_cube(
     w: &ScopeMonthWindowC,
     out: *mut SiftScopeCubeAccC,
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     check_interrupts(err)?;
     if w.empty {

@@ -29,10 +29,10 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
     cd: *mut CSiftColDeltaStage,
     pressure: bool,
     serializable: bool,
-    ord_out: *mut *mut c_int,
-    nlive_out: *mut c_int,
-    pages_out: *mut *mut u32,
-    npages_out: *mut c_int,
+    ord_out: &mut *mut c_int,
+    nlive_out: &mut c_int,
+    pages_out: &mut *mut u32,
+    npages_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut ord = ptr::null_mut();
@@ -191,7 +191,7 @@ pub unsafe fn sift_rs_cdf_split_fallback(
     lo: c_int,
     hi: c_int,
     rem: u32,
-    sp_out: *mut c_int,
+    sp_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let sp = {
@@ -262,7 +262,7 @@ pub unsafe fn sift_rs_cddir_chain_read_full(
     Ok(())
 }
 unsafe fn collect_page_checked(
-    col: *mut crate::types::CSiftColDeltaCollector,
+    col: &mut crate::types::CSiftColDeltaCollector,
     pg: *const u8,
     from: u32,
     to: u32,
@@ -307,7 +307,7 @@ pub unsafe fn sift_rs_mc_collect_page(
     cut_blk_io: &mut u32,
     cut_used_io: &mut u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         use crate::host::{sift_rs_col_delta_collect_page_by_gen, sift_rs_col_delta_page_cut};
@@ -346,7 +346,7 @@ pub unsafe fn sift_rs_mc_collect_page(
                                 })
                             })?;
                         } else if !collect_page_checked(
-                            c,
+                            &mut *c,
                             pg.cast::<u8>(),
                             from,
                             cut,
@@ -378,7 +378,7 @@ pub unsafe fn sift_rs_mc_collect_page(
                         from = cut;
                     }
                     *ok_out = collect_page_checked(
-                        tail,
+                        &mut *tail,
                         pg.cast::<u8>(),
                         from,
                         used,

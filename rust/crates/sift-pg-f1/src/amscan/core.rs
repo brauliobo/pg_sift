@@ -27,7 +27,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 unsafe fn col_scan_end_impl(
     so: *mut ColScanOpaqueC,
     keep: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         ordered_end_impl(so, err)?;
@@ -71,7 +71,7 @@ unsafe fn col_tomb_keep(
     n: u32,
     unit: *const SiftColUnitC,
     sel: *mut SiftColSelC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         if (*so).log.is_null() {
@@ -116,7 +116,7 @@ unsafe fn col_scan_unit(
     unit: &mut SiftColUnitC,
     sel: &mut SiftColSelC,
     vet: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if (*so).unsat {
@@ -164,7 +164,7 @@ unsafe fn col_scan_unit(
 }
 unsafe fn col_fill_batch(
     scan: *mut sift_abi::HostIndexScan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let so = scan_opaque(scan);
@@ -212,7 +212,7 @@ pub(crate) unsafe fn unordered_batch_impl(
     nulls: &mut *const u64,
     vals2: *mut *const i64,
     nulls2: *mut *const u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let so = scan_opaque(scan);
@@ -243,7 +243,7 @@ pub(crate) unsafe fn unordered_batch_impl(
 }
 unsafe fn col_unordered_next(
     scan: *mut sift_abi::HostIndexScan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let so = scan_opaque(scan);
@@ -301,8 +301,8 @@ unsafe fn col_unordered_next(
 pub unsafe fn sift_rs_col_getbitmap_inner(
     scan: *mut sift_abi::HostIndexScan,
     tbm: *mut c_void,
-    out: *mut i64,
-    err: *mut SiftErrBuf,
+    out: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let so = scan_opaque(scan);
@@ -384,8 +384,8 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
 pub unsafe fn sift_rs_col_gettuple_inner(
     scan: *mut sift_abi::HostIndexScan,
     dir: c_int,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let so = scan_opaque(scan);
@@ -408,7 +408,7 @@ pub unsafe fn sift_rs_col_ambeginscan(
     nkeys: c_int,
     norderbys: c_int,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { ambeginscan_pg_try(index, nkeys, norderbys, out, err) }
 }
@@ -418,7 +418,7 @@ pub unsafe fn sift_rs_col_amrescan(
     _nkeys: c_int,
     _orderbys: *const c_void,
     _norderbys: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let so = scan_opaque(scan);
@@ -431,7 +431,7 @@ pub unsafe fn sift_rs_col_amrescan(
 }
 pub unsafe fn sift_rs_col_amendscan(
     scan: *mut sift_abi::HostIndexScan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let so = scan_opaque(scan);
@@ -463,13 +463,13 @@ pub unsafe fn sift_rs_col_amcanreturn(
     index: *mut HostRel,
     attno: c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { amcanreturn_pg_try(index, attno, out, err) }
 }
 pub unsafe fn sift_rs_col_ammarkpos(
     scan: *mut sift_abi::HostIndexScan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let so = scan_opaque(scan);
@@ -482,14 +482,14 @@ pub unsafe fn sift_rs_col_ammarkpos(
 }
 pub unsafe fn sift_rs_col_amrestrpos(
     scan: *mut sift_abi::HostIndexScan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let so = scan_opaque(scan);
         if !(*so).ordered {
             return invariant_fail_try(c"only ordered scan restores position".as_ptr(), err);
         }
-        sift_col_ordered_restore(so);
+        sift_col_ordered_restore(&*so);
         SiftStatus::Ok
     }
 }

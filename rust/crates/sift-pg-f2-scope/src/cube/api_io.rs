@@ -71,7 +71,7 @@ pub(crate) unsafe fn sift_sday_add_rows(
     unsafe {
         rs_void(|eb| {
             crate::f2::cube::dayblock::sift_rs_f2a_sday_add_rows(
-                t, shape, r, sel, nsel, _map, bin_cut, eb,
+                t, shape, &*r, sel, nsel, _map, bin_cut, eb,
             )
         })
     };
@@ -167,17 +167,14 @@ pub unsafe extern "C" fn sift_spm_key_of(pm: *const SiftScopePairMapC, ord: u32)
         })
     }
 }
-pub(crate) unsafe fn sift_spm_member_at(
-    pm: *const SiftScopePairMapC,
-    pos: u32,
-) -> SiftScopeMemberSpanC {
+pub(crate) unsafe fn sift_spm_member_at(pm: &SiftScopePairMapC, pos: u32) -> SiftScopeMemberSpanC {
     unsafe {
         rs_out(SiftScopeMemberSpanC::default(), |o, eb| {
-            crate::f2::cube::pairmap::sift_rs_f2a_spm_member_at(&*pm, pos, &mut *o, eb)
+            crate::f2::cube::pairmap::sift_rs_f2a_spm_member_at(pm, pos, &mut *o, eb)
         })
     }
 }
-pub(crate) unsafe fn sift_spm_ordinal_at(pm: *const SiftScopePairMapC, pos: u64) -> u32 {
+pub(crate) unsafe fn sift_spm_ordinal_at(pm: &SiftScopePairMapC, pos: u64) -> u32 {
     unsafe {
         rs_out(0u32, |o, eb| {
             crate::f2::cube::pairmap::sift_rs_f2a_spm_ordinal_at(pm, pos, o, eb)

@@ -105,7 +105,7 @@ pub unsafe fn sift_f2as_pg_stride_read_tstride(
     g: u32,
     nrows: c_int,
     n_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut sift_abi::ffi::CSiftTimeStride {
     unsafe {
         let mut r = SiftF2AsPgReq::sub(15).ptrs((rel, part.cast_mut())).u(0, g);
@@ -138,7 +138,7 @@ pub unsafe fn sift_f2as_pg_frontier_unit_call(
     tv: *const CSiftPartTailView,
     mver: u64,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let mut r = SiftF2AsPgReq::default()
         .p(0, fn_cb.cast_mut())
@@ -162,7 +162,7 @@ pub unsafe fn sift_f2as_pg_frontier_scan_span(
     hi: u32,
     px: *const sift_abi::HostPendingIndex,
     snap: *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let mut r = SiftF2AsPgReq::default()
         .p(0, rel)
@@ -187,14 +187,15 @@ pub unsafe fn sift_f2as_pg_store_pf_sel_info(
         let dense = sift_afilt_dense(af);
         let gseen: u32 = (*af).granules_seen;
         *dense_out = dense;
-        *selective_out = sift_store_pred_likely_selective(p.cast()) && (gseen == 0 || !dense);
+        *selective_out = sift_store_pred_likely_selective(&*p.cast::<CSiftStorePart>())
+            && (gseen == 0 || !dense);
     }
 }
 pub unsafe fn sift_f2as_pg_store_pf_remote_op(
     p: *mut c_void,
     cur_g: u32,
     close: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let store_part = p.cast::<CSiftStorePart>();
     unsafe {
@@ -222,7 +223,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_op(
 pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
     p: *mut c_void,
     g: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let store_part = p.cast::<CSiftStorePart>();
     unsafe {
@@ -308,7 +309,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
     p: *mut c_void,
     spans: *const [u32; 2],
     nspans: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let s = (*p.cast::<CSiftStorePart>()).s;
@@ -386,7 +387,7 @@ pub unsafe fn sift_f2as_pg_price_preagg_setup(
     open_cost_out: &mut f64,
     startup_out: &mut f64,
     emit_out: &mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let mut r = SiftF2AsPgReq::sub(7)
         .ptrs((root, rel, spec, scan.cast_mut(), path))
@@ -412,7 +413,7 @@ pub unsafe fn sift_f2as_pg_two_fanout_arm(
     arms: *mut c_void,
     col_idx: *mut c_int,
     view: *const crate::source::small::CSiftF2ExtBatch,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let ctxs = ctxs.cast::<crate::two::core::abi::CTwoPreaggCtx>();
@@ -441,12 +442,12 @@ pub unsafe fn sift_f2as_pg_two_fanout_arm(
 pub unsafe fn sift_f2as_pg_dlp_mvcc_ok(
     dlp: *mut c_void,
     snap: *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let mut r = SiftF2AsPgReq::sub(11).ptrs((dlp, snap));
     unsafe { f2_op_err(12, &mut r, err) == SiftStatus::Ok && r.b[0] }
 }
-pub unsafe fn sift_f2as_pg_dlp_unlock(dlp: *mut c_void, err: *mut SiftErrBuf) {
+pub unsafe fn sift_f2as_pg_dlp_unlock(dlp: *mut c_void, err: &mut SiftErrBuf) {
     let mut r = SiftF2AsPgReq::sub(12).p(0, dlp);
     let _ = unsafe { f2_op_err(12, &mut r, err) };
 }
@@ -457,7 +458,7 @@ pub unsafe fn sift_f2as_pg_agg_scan_plan_op(
     arg_u: usize,
     fn_p: *const c_void,
     ptr_b: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let state = s_p.cast::<CAggScan>();
@@ -544,7 +545,7 @@ pub unsafe fn sift_f2as_pg_inj_pgexpr_inputs(
     drv: *const c_void,
     cols_out: *mut u8,
     nin_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let mut item = Box::<crate::preagg::core::abi::CSiftAggPgItem>::new_uninit();
@@ -573,7 +574,7 @@ pub unsafe fn sift_f2as_pg_inj_elem_eval_batch(
     v0: *const CSiftVec,
     cnt: u32,
     keep: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let mut r = SiftF2AsPgReq::sub(17)
         .i(1, 4)
@@ -586,7 +587,7 @@ pub unsafe fn sift_f2as_pg_inj_run_derive(
     em: *mut c_void,
     k: c_int,
     cnt: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let kind: c_int = (*spec.cast::<sift_pg_agg_exec::abi::spec::CSiftAggSpec>()).derive
@@ -640,7 +641,7 @@ pub unsafe fn sift_f2as_pg_store_from_oid(
     is_table: bool,
     check_trusted: bool,
     trusted_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *const c_void {
     unsafe {
         let mut r = SiftF2AsPgReq::sub(3).u(0, relid);

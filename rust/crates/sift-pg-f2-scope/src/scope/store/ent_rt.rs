@@ -51,6 +51,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) const SIFT_F2S_NEED_DIMS: u32 = 4;
@@ -196,7 +198,7 @@ struct RowSel {
 unsafe fn col_decode_num<T>(
     sel: RowSel,
     nulls: &mut *const u8,
-    f: impl FnOnce(*mut T, *mut bool, *mut sift_abi::SiftErrBuf) -> SiftStatus,
+    f: impl FnOnce(*mut T, *mut bool, &mut sift_abi::SiftErrBuf) -> SiftStatus,
 ) -> *const T {
     let (mut o, mut nl) = (ptr::null_mut::<T>(), ptr::null_mut::<bool>());
     let cap = sel.n.max(1) as usize;
@@ -251,7 +253,7 @@ unsafe fn scaled_ints(
 ) -> *const i64 {
     unsafe {
         let t = col_ints(v, leaf, sel, nulls).cast_mut();
-        sift_rs_f2b_scale_i64_inplace(t, sel.n, unit);
+        sift_rs_f2b_scale_i64_inplace(opt_slice_mut(t, sel.n as usize), sel.n, unit);
         t
     }
 }
@@ -290,8 +292,7 @@ pub(crate) unsafe fn sift_f2s_project_want(
         let part = slot_part_open(p_ptr, s_ptr);
         let ncols = u32::from((*part).hdr.ncols);
         sift_rs_f2b_project_want_base(
-            want,
-            ncols,
+            opt_slice_mut(want, ncols as usize),
             sc.member_leaf,
             sc.time_leaf,
             excl_phys,
@@ -301,8 +302,10 @@ pub(crate) unsafe fn sift_f2s_project_want(
             mask.meas_mask,
             sc.meas_leaf.as_ptr(),
             base_measures_of(sc).max(0) as u32,
-            sc.ring_leaf.as_ptr(),
-            (sc.nrings - 1).max(0) as u32,
+            opt_slice(
+                sc.ring_leaf.as_ptr(),
+                ((sc.nrings - 1).max(0) as u32) as usize,
+            ),
             want_extra,
         );
         if (need & SIFT_F2S_NEED_DIMS) != 0 {
@@ -473,7 +476,11 @@ pub(crate) unsafe fn decode_sel(
                     SiftStatus::Ok
                 }
             });
-            sift_rs_f2b_invert_nulls(enl, sel.n, ex);
+            sift_rs_f2b_invert_nulls(
+                opt_slice(enl, sel.n as usize),
+                sel.n,
+                opt_slice_mut(ex, sel.n as usize),
+            );
             r.excluded = ex;
         } else if dp.want_filter {
             let mut mn = false;
@@ -585,12 +592,11 @@ pub(crate) unsafe fn decode_sel(
                         sift_pg_w4_granule_tags(&gv.v, phys, tag.as_mut_ptr(), eb)
                     });
                     sift_rs_f2b_rewrite_overflow_nulls(
-                        r.meas_null[m],
-                        tag.as_ptr(),
-                        u32::from(gv.gd.nrows),
+                        opt_slice(r.meas_null[m], sel.n as usize),
+                        opt_slice(tag.as_ptr(), u32::from(gv.gd.nrows) as usize),
                         sel.at,
                         sel.n,
-                        un,
+                        opt_slice_mut(un, sel.n as usize),
                     );
                     r.meas_null[m] = un;
                 }

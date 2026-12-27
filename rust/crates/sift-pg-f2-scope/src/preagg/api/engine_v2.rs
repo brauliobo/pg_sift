@@ -29,6 +29,8 @@ use crate::shared::{CPreaggBudget, CPreaggBuild, CPreaggGran, CPreaggPart, pg_rs
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 unsafe extern "C" {
@@ -197,7 +199,7 @@ unsafe fn gran_read_impl(
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
             crate::guard::run_ffi(eb, || {
-                sift_rs_preagg_gran_read(rel, pp, cube, g, borrow, spec, out)
+                sift_rs_preagg_gran_read(rel, &*pp, cube, g, borrow, spec, out)
             })
         });
     }
@@ -321,7 +323,13 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_batch_read(
 ) {
     unsafe {
         pg_result(rel, || {
-            sift_rs_preagg_gran_dist_batch_read(rel, gran, refs, n, out)
+            sift_rs_preagg_gran_dist_batch_read(
+                rel,
+                gran,
+                opt_slice(refs, n as usize),
+                n,
+                opt_slice_mut(out, n as usize),
+            )
         });
     }
 }
@@ -339,7 +347,7 @@ pub unsafe fn sift_preagg_v2_finish_ng(
 pub unsafe fn sift_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) {
     unsafe { pg_global::result(|| sift_rs_preagg_v2_grow(b, new_ng)) };
 }
-pub(crate) unsafe fn sift_preagg_v2_skip_granule(b: *mut CPreaggBuild, g: u32) {
+pub(crate) unsafe fn sift_preagg_v2_skip_granule(b: &mut CPreaggBuild, g: u32) {
     unsafe { pg_global::result(|| sift_rs_preagg_v2_skip_granule(&mut *b, g)) };
 }
 pub unsafe extern "C" fn sift_preagg_v2_add_selected(
@@ -380,7 +388,7 @@ pub unsafe extern "C" fn sift_preagg_v2_add_granule(
     unsafe { sift_preagg_v2_add_selected(b, g, cols, nrows, dicts, ptr::null(), granule_bytes) }
 }
 pub(crate) unsafe fn sift_preagg_v2_remap_images(
-    b: *mut CPreaggBuild,
+    b: &mut CPreaggBuild,
     ng: u32,
     dicts: *const *const SiftDictEnc,
     ndicts: c_int,

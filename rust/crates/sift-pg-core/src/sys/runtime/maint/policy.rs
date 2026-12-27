@@ -303,7 +303,7 @@ fn read_crash_count(dir: &Path, db: u32, rel: u32, kind: u8) -> Result<u32, (i32
             )
         })
 }
-pub unsafe fn sift_rs_crash_begin(
+pub fn sift_rs_crash_begin(
     data_dir: *const c_char,
     worker: i32,
     db: u32,
@@ -331,7 +331,7 @@ pub unsafe fn sift_rs_crash_begin(
     }
     0
 }
-pub unsafe fn sift_rs_crash_end(
+pub fn sift_rs_crash_end(
     data_dir: *const c_char,
     worker: i32,
     err_buf: *mut c_char,
@@ -347,7 +347,7 @@ pub unsafe fn sift_rs_crash_end(
     }
     0
 }
-pub unsafe fn sift_rs_crash_count_delete(
+pub fn sift_rs_crash_count_delete(
     data_dir: *const c_char,
     db: u32,
     rel: u32,
@@ -489,7 +489,7 @@ pub unsafe fn sift_rs_crash_reap_leftovers(
     *count_out = emitted;
     0
 }
-pub unsafe fn sift_rs_crash_walk_rel(
+pub fn sift_rs_crash_walk_rel(
     data_dir: *const c_char,
     db: u32,
     rel: u32,

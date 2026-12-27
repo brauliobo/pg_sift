@@ -46,7 +46,7 @@ pub unsafe fn mcxt_alloc(
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
     zero: bool,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

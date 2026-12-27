@@ -279,8 +279,8 @@ pub unsafe fn par_fill_sum_pair(
     src: *const CParSrc,
     ld: *const CParLoad,
     sc: *mut CSiftArena,
-    sm_out: *mut *mut u64,
-    ct_out: *mut *mut u64,
+    sm_out: &mut *mut u64,
+    ct_out: &mut *mut u64,
     err_msg: *const c_char,
     err: *mut CSiftErr,
 ) -> bool {

@@ -35,7 +35,7 @@ use crate::dispatch::io::pos_sr_read_try;
 use crate::dispatch::sift_bm25_host_fst_block_cb_try;
 pub(crate) unsafe fn fst_flush_chunk_status(
     b: *mut CSiftFstBuilder,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ptr_u8 = ptr::null_mut();
     let mut len: usize = 0;
@@ -70,7 +70,7 @@ pub(crate) unsafe fn fst_builder_add_status(
     term: *const c_char,
     len: c_int,
     val: u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(crate::guard::run_ffi(eb, || sift_rs_fst_builder_add(
@@ -93,8 +93,8 @@ pub unsafe fn sift_fst_builder_add(
 ) {
     unsafe { checked_call(|eb| fst_builder_add_status(b, term, len, val, eb)) };
 }
-pub unsafe fn sift_fst_builder_bytes(b: *const CSiftFstBuilder) -> u64 {
-    unsafe { sift_rs_fst_builder_bytes((*b).rs) }
+pub unsafe fn sift_fst_builder_bytes(b: &CSiftFstBuilder) -> u64 {
+    unsafe { sift_rs_fst_builder_bytes(b.rs) }
 }
 pub(crate) unsafe fn sift_fst_builder_abort(b: *mut CSiftFstBuilder) {
     unsafe {

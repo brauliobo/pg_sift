@@ -570,7 +570,7 @@ pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
                     page_set_used(page, SIFT_META_SIZE as u32);
                 }
                 _ => {
-                    let _ = xlog_abort_safe(&mut xs, err);
+                    let _ = xlog_abort_safe(&mut xs, &mut *err);
                     UnlockReleaseBuffer(buf);
                     let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
                     return Err(ct_err(&format!("sift test: unknown mode \"{mode}\""), err));
@@ -587,7 +587,7 @@ pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
     close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
     if st.is_ok() { Ok(()) } else { Err(st) }
 }
-pub(super) fn xlog_abort_safe(xs: &mut CSiftXlog, err: *mut SiftErrBuf) -> SiftStatus {
+pub(super) fn xlog_abort_safe(xs: &mut CSiftXlog, err: &mut SiftErrBuf) -> SiftStatus {
     crate::f1::store::host::xlog_abort(xs, err)
 }
 pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {

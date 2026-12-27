@@ -26,6 +26,7 @@ use sift_abi::col::{SIFT_COLS_STR, SIFT_COLT_INTERVAL};
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_SEG_IMMUTABLE};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::root::col::abi::SIFT_COL_MAX_LANES;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_cmp, sift_bound_unpack};
 const SIFT_NIMG_DSCALE_MAX: i64 = 16383;
@@ -240,8 +241,8 @@ fn collect_batch(
     }
 }
 pub(crate) unsafe fn vfy_step_part_bounds_impl(
-    parts: *const SiftDirPartC,
-    nparts: c_int,
+    parts: &[SiftDirPartC],
+
     ncut: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -252,10 +253,7 @@ pub(crate) unsafe fn vfy_step_part_bounds_impl(
         } else {
             0
         };
-        for (k, p) in (sift_pg_base::guard::opt_slice(parts, nparts.max(0) as usize))
-            .iter()
-            .enumerate()
-        {
+        for (k, p) in (parts).iter().enumerate() {
             if !sift_bound_unpack(p.lo.as_ptr(), lo.as_mut_ptr()) {
                 return Err(corrupt(format!(
                     "The lower bound of the partition {} is no bound.",
@@ -392,7 +390,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                     ptr::null_mut(),
                     &mut bs,
                 ))?;
-                for &bj in sift_pg_base::guard::opt_slice(bs, n.max(0) as usize) {
+                for &bj in opt_slice(bs, n.max(0) as usize) {
                     collect_batch(
                         cv,
                         index,
@@ -473,12 +471,12 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
     sc: *const SiftColSchema,
     segcx: *mut HostMemCtx,
     batch: *mut SiftColBatchC,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
+
     cb: &VfyHostCbs,
 ) -> Result<(), SiftError> {
     unsafe {
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+        for e in segs {
             if e.kind == SIFT_SEG_TOMB || (e.flags & SIFT_SEG_SCOPE) != 0 {
                 continue;
             }
@@ -508,7 +506,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                     ptr::null_mut(),
                     &mut bs,
                 )?;
-                for &bj in sift_pg_base::guard::opt_slice(bs, n.max(0) as usize) {
+                for &bj in opt_slice(bs, n.max(0) as usize) {
                     let nrows = (*bj).nrows as usize;
                     for r in 0..nrows {
                         let k = *(*bj).keys.add(r);

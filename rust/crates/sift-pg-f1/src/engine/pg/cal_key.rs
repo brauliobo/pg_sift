@@ -222,12 +222,12 @@ pub(crate) unsafe fn sift_cpg_f1_cal_key_fits(ck: *const c_void, hr: &SiftSrcHis
 }
 pub(crate) unsafe fn sift_cpg_f1_cal_key_put(
     ck: *mut c_void,
-    h: *const SiftSrcHistC,
+    h: &SiftSrcHistC,
     r: u32,
     row: c_int,
 ) {
     unsafe {
-        let (k, hr) = (&mut *ck.cast::<SiftF1CalKeyC>(), &*h);
+        let (k, hr) = (&mut *ck.cast::<SiftF1CalKeyC>(), h);
         if cal_null_group(hr, r) {
             return;
         }

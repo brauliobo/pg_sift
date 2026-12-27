@@ -286,7 +286,7 @@ pub unsafe fn recheck_settle_impl(sh: *mut CSiftShred, rc: *mut CSiftShredRechec
 pub unsafe fn sift_rs_shred_recheck_create(
     mcxt: *mut HostMemCtx,
     spec: *const CSiftShredSpec,
-    out: *mut *mut CSiftShredRecheck,
+    out: &mut *mut CSiftShredRecheck,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();

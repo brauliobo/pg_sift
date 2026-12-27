@@ -39,6 +39,7 @@ use sift_f2_agg::preagg::source_rank::{
     partbind_slot_action,
 };
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
     sift_col_delta_gran_map, sift_rs_col_delta_part_map_free,
@@ -47,10 +48,10 @@ use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::compact::exec::CSiftDvGran;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_r3_dv_mask64};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone};
-pub(super) unsafe fn fill_live_checks(parts: *const CLivePart, n: usize) -> Vec<LivePartCheck> {
+pub(super) unsafe fn fill_live_checks(parts: &[CLivePart], n: usize) -> Vec<LivePartCheck> {
     let mut out = Vec::with_capacity(n);
     unsafe {
-        for p in sift_pg_base::guard::opt_slice(parts, n) {
+        for p in parts {
             let (dr, rr) = (&*p.desc, &*p.record);
             out.push(LivePartCheck {
                 part_gen: dr.part_gen,
@@ -80,7 +81,7 @@ unsafe fn eval_granule_live_cov(
     work_cap: *mut u32,
     cost: *mut CSiftDeltaStats,
     direct_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *const c_char {
     unsafe {
         let cov = sift_derived_classify_leaf(&CSiftDerivedLeafInput {
@@ -337,7 +338,7 @@ unsafe fn adjust_part(
                         (*pa).stored.att_bloom,
                         (*pa).stored.inputs,
                         (*pa).stored.binding.store,
-                        err,
+                        &mut *err,
                     );
                     if has_err(err) {
                         break;
@@ -396,7 +397,7 @@ unsafe fn adjust_part(
                 work_cap,
                 cost,
                 &mut direct,
-                err,
+                &mut *err,
             );
             if !prior_cd.is_null() {
                 let mut fe = SiftErrBuf::default();
@@ -506,7 +507,7 @@ pub(super) unsafe fn prepare_live(
                         (*pa).stored.att_bloom,
                         (*pa).stored.inputs,
                         (*pa).stored.binding.store,
-                        err,
+                        &mut *err,
                     );
                     return_on_error!(err, false);
                     has_applied = true;
@@ -537,7 +538,7 @@ pub(super) unsafe fn prepare_live(
                 ptr::null_mut(),
                 cost,
                 &mut direct,
-                err,
+                &mut *err,
             );
             if !prior_cd.is_null() {
                 let mut fe = SiftErrBuf::default();
@@ -588,7 +589,7 @@ pub(super) unsafe fn fold_derived(
                 bound.preds.cast(),
                 bound.npreds,
                 &mut implied,
-                err,
+                &mut *err,
             );
             return_on_error!(err, false);
             if !implied.is_null() {
@@ -689,7 +690,7 @@ pub(super) unsafe fn fold_derived(
                 par.pcx_alt = pg_mcxt_create_exact(
                     pg_mcxt_parent(par.pcx),
                     c"sift agg preagg part".as_ptr(),
-                    err,
+                    &mut *err,
                 );
                 return_on_error!(err, false);
             }
@@ -723,7 +724,7 @@ pub(super) unsafe fn fold_derived(
         return_on_error!(err, false);
         let old = pg_mcxt_switch(par.gcx);
         let need_live = if !parts.is_null() && count > 0 {
-            let chk = fill_live_checks(parts, count as usize);
+            let chk = fill_live_checks(opt_slice(parts, count as usize), count as usize);
             live_parts_need_overlay(&chk, (*record).link.src_gen == SIFT_DERIVED_GLOBAL_GEN)
         } else {
             !(*offer).gd.is_null()

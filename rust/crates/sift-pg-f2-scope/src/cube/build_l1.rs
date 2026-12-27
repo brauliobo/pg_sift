@@ -19,6 +19,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice_mut;
 const SIFT_EXT_TOP2_KEY_ROWS: u64 = 4096;
 #[inline]
 const fn ext_top2_key_min(row_count: u64) -> u32 {
@@ -76,13 +77,13 @@ unsafe fn sbld_l1_info(b: *mut crate::cube::abi::RustScopeBuild) -> SbldL1Info {
         sift_f2a_sbld_l1_info(
             b,
             shape,
-            time_leaf,
-            l1_meas_only,
-            l1_full_shape,
-            no_opt_streams,
-            acc_cx,
-            acc_limit,
-            l1pool,
+            &mut *time_leaf,
+            &mut *l1_meas_only,
+            &mut *l1_full_shape,
+            &mut *no_opt_streams,
+            &mut *acc_cx,
+            &mut *acc_limit,
+            &mut *l1pool,
         );
         info
     }
@@ -136,9 +137,12 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
         nr.d.member_hi = kr.mhi;
         nr.d.member_count = kr.mcount;
         if has_members && kr.nmembers > 0 {
-            kr.nmembers = crate::f2::cube::sort_dedup_i64(kr.members, kr.nmembers);
+            kr.nmembers = crate::f2::cube::sort_dedup_i64(
+                opt_slice_mut(kr.members, kr.nmembers as usize),
+                kr.nmembers,
+            );
         }
-        crate::try_status!(sift_f2a_sbld_l1_materialize(b, k, err));
+        crate::try_status!(sift_f2a_sbld_l1_materialize(&mut *b, &mut *k, err));
         if roll_day_to_month && kr.l1_days.n > 0 {
             crate::try_status!(sift_rs_f2a_smonth_from_days(
                 &mut kr.l1_months,
@@ -200,7 +204,7 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
         nr.first_arrival = kr.first_arrival;
         nr.part_id = kr.open_part_id;
         nr.part_gen = kr.open_part_gen;
-        sift_f2a_sbld_bump_l1_flushes(b);
+        sift_f2a_sbld_bump_l1_flushes(&mut *b);
         kr.member_total += u64::from(nr.d.member_count);
         SiftStatus::Ok
     }

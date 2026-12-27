@@ -102,7 +102,7 @@ pub unsafe fn sift_pin_cache_victim(c: *mut SiftPinCache) -> *mut SiftCacheSlot 
         if dlist_is_empty(elig) {
             ptr::null_mut()
         } else {
-            dlist_head_node(elig).cast::<SiftCacheSlot>()
+            dlist_head_node(&*elig).cast::<SiftCacheSlot>()
         }
     }
 }

@@ -194,7 +194,7 @@ fn build_root_meta<'a>(
     }
 }
 unsafe fn prepare_epoch_read(
-    host: *const SiftDerivedIoHostC,
+    host: &SiftDerivedIoHostC,
     mark: &SiftDerivedWatermark,
     check: *const SiftDerivedEpoch,
 ) -> (CPageHost, WireWatermark, Option<Vec<WireEpoch>>) {
@@ -238,27 +238,27 @@ unsafe fn write_dir_out_result(
     blocks: &[u32],
     reused: u64,
     root_blk: u32,
-    blocks_out: *mut *mut u32,
-    nblocks_out: *mut c_int,
-    reused_out: *mut u64,
-    root_out: *mut u32,
+    blocks_out: &mut *mut u32,
+    nblocks_out: &mut c_int,
+    reused_out: &mut u64,
+    root_out: &mut u32,
 ) {
     unsafe {
         copy_blocks_out(blocks, blocks_out, nblocks_out);
-        sift_pg_base::guard::write_opt(reused_out, reused);
+        *reused_out = reused;
         *root_out = root_blk;
     }
 }
 pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
-    host: *const SiftDerivedIoHostC,
-    mark: *const SiftDerivedWatermark,
+    host: &SiftDerivedIoHostC,
+    mark: &SiftDerivedWatermark,
     check: *const SiftDerivedEpoch,
     ledger: *mut SiftDerivedLedger,
     same_out: &mut bool,
     pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut h, wm, chk) = prepare_epoch_read(host, &*mark, check);
+        let (mut h, wm, chk) = prepare_epoch_read(host, mark, check);
         let collect = !ledger.is_null();
         let res = read_epoch_chain_io(&mut h, &wm, chk.as_deref(), collect)?;
         {
@@ -284,8 +284,8 @@ pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
     }
 }
 pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
-    host: *const SiftDerivedIoHostC,
-    mark: *const SiftDerivedWatermark,
+    host: &SiftDerivedIoHostC,
+    mark: &SiftDerivedWatermark,
     levels: u16,
     expected_pages: u32,
     check: *const SiftDerivedEpoch,
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
     pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut h, wm, chk) = prepare_epoch_read(host, &*mark, check);
+        let (mut h, wm, chk) = prepare_epoch_read(host, mark, check);
         let collect = !ledger.is_null();
         let res = read_epoch_tree_io(
             &mut h,
@@ -333,7 +333,7 @@ pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
         Ok(())
     }
 }
-unsafe fn copy_blocks_out(blocks: &[u32], blocks_out: *mut *mut u32, nblocks_out: *mut c_int) {
+unsafe fn copy_blocks_out(blocks: &[u32], blocks_out: &mut *mut u32, nblocks_out: &mut c_int) {
     unsafe {
         let ptr = host_alloc_bytes(blocks.len().max(1) * size_of::<u32>(), false).cast::<u32>();
         if !blocks.is_empty() {
@@ -350,8 +350,8 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
     stream_next: SiftRecNextTryFn,
     generation: u64,
     allow_lz4: bool,
-    blocks_out: *mut *mut u32,
-    nblocks_out: *mut c_int,
+    blocks_out: &mut *mut u32,
+    nblocks_out: &mut c_int,
     root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -392,7 +392,7 @@ unsafe fn prepare_dir_write_base(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
     host: &SiftDerivedIoHostC,
-    ledger: *const SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
     cur_ctx: *mut c_void,
     cur_get: SiftRecGetTryFn,
@@ -404,14 +404,14 @@ pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
     generation: u64,
     below: u32,
     allow_lz4: bool,
-    blocks_out: *mut *mut u32,
-    nblocks_out: *mut c_int,
+    blocks_out: &mut *mut u32,
+    nblocks_out: &mut c_int,
     reused_out: &mut u64,
     root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, led, epochs, ext_ok, rb_vec) =
-            prepare_dir_write_base(host, &*ledger, root_branches, nroot_branches);
+            prepare_dir_write_base(host, ledger, root_branches, nroot_branches);
         let mut old_ep_vec = Vec::new();
         let old_parts = {
             if let Some(p) = previous.as_ref()
@@ -536,7 +536,7 @@ pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
     host: &SiftDerivedIoHostC,
-    ledger: *const SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
     cur_ctx: *mut c_void,
     cur_get: SiftRecGetTryFn,
@@ -551,14 +551,14 @@ pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
     nroot_branches: c_int,
     generation: u64,
     below: u32,
-    blocks_out: *mut *mut u32,
-    nblocks_out: *mut c_int,
+    blocks_out: &mut *mut u32,
+    nblocks_out: &mut c_int,
     reused_out: &mut u64,
     root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, led, epochs, ext_ok, rb_vec) =
-            prepare_dir_write_base(host, &*ledger, root_branches, nroot_branches);
+            prepare_dir_write_base(host, ledger, root_branches, nroot_branches);
         let mut old_ep_vec = Vec::new();
         let old_parts = {
             if let Some(p) = previous.as_ref()

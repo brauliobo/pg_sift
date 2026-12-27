@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_dw_drop(w: *mut RsDictWriter) {
 pub unsafe fn sift_rs_dw_add(
     w: *mut RsDictWriter,
     ctx: *mut c_void,
-    ops: *const SiftDictWriteOps,
+    ops: &SiftDictWriteOps,
     term: *const c_char,
     len: c_int,
     info: *const SiftTermInfo,
@@ -183,12 +183,12 @@ pub unsafe fn sift_rs_dw_finish(
     ctx: *mut c_void,
     ops: *const SiftDictWriteOps,
     max_block_bytes: u32,
-    nterms_out: *mut u64,
-    nslots_out: *mut u32,
-    dict_len_out: *mut u64,
-    idx_len_out: *mut u64,
-    root_ptr_out: *mut *const u64,
-    root_n_out: *mut u32,
+    nterms_out: &mut u64,
+    nslots_out: &mut u32,
+    dict_len_out: &mut u64,
+    idx_len_out: &mut u64,
+    root_ptr_out: &mut *const u64,
+    root_n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (wr, ops_v) = (&mut (*w).0, *ops);
@@ -210,7 +210,7 @@ pub fn sift_rs_dw_nterms(w: &RsDictWriter) -> u64 {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_dr_open(
     ctx: *mut c_void,
-    ops: *const SiftDictReadOps,
+    ops: &SiftDictReadOps,
     dict_off: u64,
     dict_len: u64,
     idx_off: u64,
@@ -238,20 +238,20 @@ pub unsafe fn sift_rs_dr_drop(d: *mut RsDictReader) {
         drop(unsafe { Box::from_raw(d) });
     }
 }
-pub unsafe fn sift_rs_dr_set_fmt11(d: *mut RsDictReader) {
-    unsafe { (*d).0.fmt11 = true };
+pub fn sift_rs_dr_set_fmt11(d: &mut RsDictReader) {
+    d.0.fmt11 = true;
 }
-pub unsafe fn sift_rs_dr_track_slots(d: *mut RsDictReader) {
-    unsafe { (*d).0.slots = true };
+pub fn sift_rs_dr_track_slots(d: &mut RsDictReader) {
+    d.0.slots = true;
 }
 pub unsafe fn sift_rs_dr_fst_meta(
-    d: *const RsDictReader,
+    d: &RsDictReader,
     fst_off_out: *mut u64,
     fst_len_out: *mut u64,
     nblocks_out: *mut u64,
 ) {
     unsafe {
-        let dr = &(*d).0;
+        let dr = &d.0;
         for (slot, val) in [
             (fst_off_out, dr.fst_off),
             (fst_len_out, dr.fst_len),
@@ -264,7 +264,7 @@ pub unsafe fn sift_rs_dr_fst_meta(
 pub unsafe fn sift_rs_dr_lookup(
     d: *mut RsDictReader,
     ctx: *mut c_void,
-    ops: *const SiftDictReadOps,
+    ops: &SiftDictReadOps,
     term: *const c_char,
     len: c_int,
     info: *mut SiftTermInfo,
@@ -291,7 +291,7 @@ pub unsafe fn sift_rs_dr_lookup(
 pub unsafe fn sift_rs_dr_samples(
     d: *mut RsDictReader,
     ctx: *mut c_void,
-    ops: *const SiftDictReadOps,
+    ops: &SiftDictReadOps,
     max_samples: c_int,
     visit_try: Option<
         unsafe extern "C" fn(
@@ -329,7 +329,7 @@ pub unsafe fn sift_rs_dr_samples(
 pub unsafe fn sift_rs_dr_visit_block(
     d: *const RsDictReader,
     ctx: *mut c_void,
-    ops: *const SiftDictReadOps,
+    ops: &SiftDictReadOps,
     block_id: u64,
     match_try: Option<
         unsafe extern "C" fn(
@@ -351,7 +351,7 @@ pub unsafe fn sift_rs_dr_visit_block(
         ) -> SiftStatus,
     >,
     cb_arg: *mut c_void,
-    cont_out: *mut bool,
+    cont_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -405,7 +405,7 @@ pub unsafe fn sift_rs_dr_visit_block(
 pub unsafe fn sift_rs_di_open(
     d: *mut RsDictReader,
     ctx: *mut c_void,
-    ops: *const SiftDictReadOps,
+    ops: &SiftDictReadOps,
     lo: *const c_char,
     lolen: c_int,
     out: *mut *mut RsDictIter,
@@ -433,7 +433,7 @@ pub unsafe fn sift_rs_di_next(
     it: *mut RsDictIter,
     d: *mut RsDictReader,
     ctx: *mut c_void,
-    ops: *const SiftDictReadOps,
+    ops: &SiftDictReadOps,
     hi: *const c_char,
     hilen: c_int,
     skip_try: Option<
@@ -568,14 +568,14 @@ pub fn sift_rs_tm_skips(m: &RsTermMatcher) -> bool {
     m.0.skips
 }
 pub unsafe fn sift_rs_tm_strip(
-    m: *const RsTermMatcher,
+    m: &RsTermMatcher,
     term: *const c_char,
     len: c_int,
-    stripped_out: *mut *const c_char,
-    slen_out: *mut c_int,
+    stripped_out: &mut *const c_char,
+    slen_out: &mut c_int,
 ) -> bool {
     unsafe {
-        let (tm, tbytes) = (&(*m).0, opt_slice(term.cast::<u8>(), len.max(0) as usize));
+        let (tm, tbytes) = (&m.0, opt_slice(term.cast::<u8>(), len.max(0) as usize));
         match tm.strip_for_match(tbytes) {
             Some(s) => {
                 *stripped_out = s.as_ptr().cast::<c_char>();

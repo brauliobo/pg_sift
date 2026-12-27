@@ -23,7 +23,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use std::collections::HashMap;
 const RANK_SKEW: f32 = 2.5;
 const STAT_INVERTED_SEGS: c_int = 0;
-unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         let p = &mut *r.plan;
         let nl = p.nleaves.max(0) as usize;
@@ -337,7 +337,7 @@ fn choose_mode_fast(r: &Ranker) -> c_int {
         SIFT_RM_BATCH_BMW
     }
 }
-pub(crate) unsafe fn rank_open_rs(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+pub(crate) unsafe fn rank_open_rs(r: &mut Ranker, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         let p = &*r.plan;
         let ns = p.nsegs.max(0) as usize;
@@ -361,7 +361,7 @@ pub(crate) unsafe fn rank_open_rs(r: &mut Ranker, err: *mut SiftErrBuf) -> Resul
 pub(crate) unsafe fn rank_widen_rs(
     r: &mut Ranker,
     theta: f32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         status_ok(sift_rs_r3_plan_widen(r.plan, theta, err))?;
@@ -460,16 +460,22 @@ pub unsafe extern "C" fn sift_rs_r3_rank_begin(
             }
         } else {
             let mut warmed = false;
-            crate::try_status!(sift_rs_r3_plan_warm_begin(plan, k, &raw mut warmed, err));
+            crate::try_status!(sift_rs_r3_plan_warm_begin(
+                plan,
+                k,
+                &raw mut warmed,
+                &mut *err
+            ));
             if !warmed && (k <= 0 || sift_plan_tail_doomed(&*plan)) {
                 crate::try_status!(sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY, err));
             }
         }
         let mut settled = false;
-        let st = sift_rs_r3_plan_tail_settled(&*plan, f32::NEG_INFINITY, &raw mut settled, err);
+        let st =
+            sift_rs_r3_plan_tail_settled(&*plan, f32::NEG_INFINITY, &raw mut settled, &mut *err);
         crate::try_status!(st);
         r.deferred = !settled;
-        if let Err(st) = rank_open_rs(&mut r, err) {
+        if let Err(st) = rank_open_rs(&mut r, &mut *err) {
             return st;
         }
         *out_r = Box::into_raw(r);
@@ -479,7 +485,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_begin(
 pub unsafe fn sift_rs_r3_rank_parallel(
     r: *mut Ranker,
     par: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let r = &mut *r;

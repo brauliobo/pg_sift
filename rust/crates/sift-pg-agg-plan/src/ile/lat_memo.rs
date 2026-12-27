@@ -466,7 +466,7 @@ pub fn lateral_memo_find_dim_impl(
     build_sup: *const c_void,
     sup_arg: *mut c_void,
     out: *mut CLatDimPlan,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<bool, SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
     let res = lat_memo_with_reg(|reg| {
@@ -492,14 +492,14 @@ pub fn lateral_memo_find_dim_impl(
                         subpath: u64_ptr(plan.subpath),
                     };
                 }
-                sift_pg_base::guard::write_opt(ok_out, ok);
+                *ok_out = ok;
             }
             Ok(true)
         }
         None => Ok(false),
     }
 }
-pub unsafe fn sift_agg_lateral_memo_find_dim(
+pub fn sift_agg_lateral_memo_find_dim(
     root: *mut sift_abi::HostPlannerInfo,
     dq: *const c_void,
     ix_oid: u32,
@@ -509,7 +509,7 @@ pub unsafe fn sift_agg_lateral_memo_find_dim(
     build_sup: *const c_void,
     sup_arg: *mut c_void,
     out: *mut CLatDimPlan,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> bool {
     ile_pg_entry!(false, {
         lateral_memo_find_dim_impl(
@@ -525,13 +525,11 @@ pub fn lateral_memo_put_dim_impl(
     unread: bool,
     ranked: bool,
     ok: bool,
-    plan: *const CLatDimPlan,
+    plan: &CLatDimPlan,
 ) -> Result<(), SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
-    let snap = if plan.is_null() {
-        sift_agg_vexpr::lateral_memo::LatDimPlanSnap::default()
-    } else {
-        let p = unsafe { &*plan };
+    let snap = {
+        let p = plan;
         sift_agg_vexpr::lateral_memo::LatDimPlanSnap {
             sub: ptr_u64(p.sub),
             subpath: ptr_u64(p.subpath),
@@ -552,7 +550,7 @@ pub fn lateral_memo_put_dim_impl(
         )
     })
 }
-pub unsafe fn sift_agg_lateral_memo_put_dim(
+pub fn sift_agg_lateral_memo_put_dim(
     root: *mut sift_abi::HostPlannerInfo,
     dq: *const c_void,
     ix_oid: u32,
@@ -560,7 +558,7 @@ pub unsafe fn sift_agg_lateral_memo_put_dim(
     unread: bool,
     ranked: bool,
     ok: bool,
-    plan: *const CLatDimPlan,
+    plan: &CLatDimPlan,
 ) {
     ile_pg_entry!((), {
         lateral_memo_put_dim_impl(root, dq, ix_oid, attrs, unread, ranked, ok, plan)
@@ -606,7 +604,7 @@ pub fn lateral_memo_plan_keyed_impl(
     }
     Ok(true)
 }
-pub unsafe fn sift_agg_lateral_memo_plan_keyed(
+pub fn sift_agg_lateral_memo_plan_keyed(
     root: *mut sift_abi::HostPlannerInfo,
     kq: *mut c_void,
     keys: *const c_void,

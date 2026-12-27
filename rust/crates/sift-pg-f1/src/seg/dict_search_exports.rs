@@ -256,8 +256,8 @@ pub unsafe fn sift_rs_cseg_dict_places(
     col: c_int,
     op: c_int,
     c: *const SiftColValueC,
-    from: *mut u32,
-    to: *mut u32,
+    from: &mut u32,
+    to: &mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
@@ -326,7 +326,7 @@ pub unsafe fn sift_rs_cseg_dict_search(
     seg: *mut SiftColSegmentC,
     col: c_int,
     op: c_int,
-    out: *mut *mut SiftCDictC,
+    out: &mut *mut SiftCDictC,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -415,9 +415,9 @@ pub(crate) unsafe fn sift_rs_cseg_dict_tsig(
     col: c_int,
     needle: *const c_char,
     len: u32,
-    passed: *mut u32,
-    total: *mut u32,
-    out: *mut bool,
+    passed: &mut u32,
+    total: &mut u32,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {

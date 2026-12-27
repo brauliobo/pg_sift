@@ -400,7 +400,7 @@ impl BoundsHost for IleBoundsHost {
     }
     fn int_type_range(&self, oid: u32) -> Option<IRange> {
         let (mut lo, mut hi) = (0i64, 0i64);
-        unsafe { sift_rs_int_type_range(oid, &mut lo, &mut hi) }.then_some(IRange { lo, hi })
+        sift_rs_int_type_range(oid, &mut lo, &mut hi).then_some(IRange { lo, hi })
     }
     fn int_narrow_by(&self, op: i32, right: bool, b: IRange, r: &mut IRange) {
         unsafe { sift_rs_int_narrow_by(op, right, b.lo, b.hi, &mut r.lo, &mut r.hi) };
@@ -417,9 +417,7 @@ impl BoundsHost for IleBoundsHost {
         dlo: &mut i32,
         dhi: &mut i32,
     ) {
-        unsafe {
-            sift_rs_date_apply_strat(strat, blo, bhi, nb, ne, no_lo_inf, no_hi_inf, dlo, dhi);
-        }
+        sift_rs_date_apply_strat(strat, blo, bhi, nb, ne, no_lo_inf, no_hi_inf, dlo, dhi);
     }
     fn ts_apply_strat(
         &self,
@@ -430,14 +428,14 @@ impl BoundsHost for IleBoundsHost {
         vlo: &mut i64,
         vhi: &mut i64,
     ) {
-        unsafe { sift_rs_ts_apply_strat(strat, ts, no_lo_inf, no_hi_inf, vlo, vhi) };
+        sift_rs_ts_apply_strat(strat, ts, no_lo_inf, no_hi_inf, vlo, vhi);
     }
     fn date_or_ts_safe(&self, typid: u32, val: i64, check_hi: bool) -> bool {
         sift_rs_date_or_ts_safe(typid, val, check_hi)
     }
     fn date_pli_window(&self, is_mii: bool, delta: i32) -> Option<(i32, i32)> {
         let (mut lo, mut hi) = (0i32, 0i32);
-        unsafe { sift_rs_date_pli_window(is_mii, delta, &mut lo, &mut hi) }.then_some((lo, hi))
+        sift_rs_date_pli_window(is_mii, delta, &mut lo, &mut hi).then_some((lo, hi))
     }
     fn flatten_and_quals(&self, quals: u64) -> Result<Vec<u64>, SiftError> {
         if quals == 0 {
@@ -607,15 +605,13 @@ impl BoundsHost for IleBoundsHost {
             return Ok(None);
         }
         let (mut lo, mut hi) = (0i64, 0i64);
-        let ok = unsafe {
-            sift_rs_interval_day_bounds(
-                iw[1] as i64 as i32,
-                iw[2] as i64 as i32,
-                iw[3] as i64,
-                &mut lo,
-                &mut hi,
-            )
-        };
+        let ok = sift_rs_interval_day_bounds(
+            iw[1] as i64 as i32,
+            iw[2] as i64 as i32,
+            iw[3] as i64,
+            &mut lo,
+            &mut hi,
+        );
         Ok(ok.then_some((lo, hi)))
     }
     fn trunc_unit_back_days(&self, c: u64) -> Result<i32, SiftError> {

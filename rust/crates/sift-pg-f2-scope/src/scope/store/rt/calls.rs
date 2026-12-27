@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_scpool_copy_blocks(
 }
 #[inline]
 pub(crate) unsafe fn sift_scope_dirty_rows(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     pm: *mut SiftScopePairMapC,
     members: *const i64,
     nmembers: u32,
@@ -205,10 +205,10 @@ pub(crate) unsafe fn sift_scope_dirty_rows(
 }
 #[inline]
 pub(crate) unsafe fn sift_scope_refresh_combined(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     spec: *mut CScopeBuildSpec,
     pm: *mut SiftScopePairMapC,
-    swap: *const SiftScopePartSwapC,
+    swap: &SiftScopePartSwapC,
     dirty: *const c_void,
     nd: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -231,10 +231,10 @@ pub(crate) unsafe fn sift_scope_refresh_combined(
 }
 #[inline]
 pub(crate) unsafe fn sift_scope_refresh_parts(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     spec: *mut CScopeBuildSpec,
     pm: *mut SiftScopePairMapC,
-    swap: *const SiftScopePartSwapC,
+    swap: &SiftScopePartSwapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     out: *mut c_void,
     stats: *mut sift_abi::HostScopeBuildStats,
@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_scope_refresh_parts(
 }
 #[inline]
 pub(crate) unsafe fn sift_scope_refresh_dirty(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     spec: *mut CScopeBuildSpec,
     pm: *mut SiftScopePairMapC,
     dirty: *const c_void,

@@ -87,7 +87,7 @@ unsafe fn ensure_deferred_leaf(
     b: *const F2ScanBatch,
     views: *const CColView,
     mut leaf: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         if (*views.add(leaf as usize)).isnull.is_null()
@@ -149,7 +149,7 @@ unsafe fn fill_map_member(
         let mut match_u16 = [0u16; VEC_LEN];
         let mut raises: *mut u64 = ptr::null_mut();
         if nruns > 0 {
-            ensure_deferred_leaf(b, views, mem.key, err);
+            ensure_deferred_leaf(b, views, mem.key, &mut *err);
             return_on_error!(err, ptr::null_mut());
             let k = &*views.add(mem.key as usize);
             let mut target_code = u32::MAX;
@@ -195,12 +195,12 @@ unsafe fn fill_map_member(
                         match_u16.as_mut_ptr().cast(),
                         (nmatched as usize) as *const c_void,
                         cr.leaf,
-                        err,
+                        &mut *err,
                     );
                     return_on_error!(err, ptr::null_mut());
                     sift_pg_sf_stat_op(0, SIFT_EL_MAP_ELEM_VALUE_DECODES, nmatched as u64, 0);
                 } else {
-                    ensure_deferred_leaf(b, views, cr.leaf, err);
+                    ensure_deferred_leaf(b, views, cr.leaf, &mut *err);
                     return_on_error!(err, ptr::null_mut());
                 }
             }
@@ -218,7 +218,7 @@ unsafe fn fill_map_member(
                 let r = (off as usize) + i;
                 let row_tid = if tid.is_null() { 0 } else { *tid.add(r) };
                 let mut m = if *g.isnull.add(r) {
-                    cut_cell(s, cr, g, r, row_tid, err)
+                    cut_cell(s, cr, g, r, row_tid, &mut *err)
                 } else if nruns == 0 || *(*lay).lengths.add(r) == 0 {
                     if tests_key(cr) {
                         Cell::int(0)
@@ -353,7 +353,7 @@ unsafe fn member_cell_at_row(
     views: *const CColView,
     tid: *const u64,
     r: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Cell {
     unsafe {
         let (cr, ru) = (c, r as usize);
@@ -380,7 +380,7 @@ pub(crate) unsafe fn member_raise_impl(
 ) {
     unsafe {
         let cr = &*c;
-        let m = member_cell_at_row(s, &*c, views, tid, r, err);
+        let m = member_cell_at_row(s, &*c, views, tid, r, &mut *err);
         return_on_error!(err);
         let op = if (*cr.member).length {
             5
@@ -401,7 +401,7 @@ pub(crate) unsafe fn member_raise_impl(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            err,
+            &mut *err,
         );
     }
 }
@@ -415,7 +415,7 @@ pub(crate) unsafe fn member_raise_expr_impl(
 ) -> *mut c_void {
     unsafe {
         let cr = &*c;
-        let m = member_cell_at_row(s, &*c, views, tid, r, err);
+        let m = member_cell_at_row(s, &*c, views, tid, r, &mut *err);
         return_on_error!(err, ptr::null_mut());
         if (*cr.member).length && m.kind == CellKind::Jsonb {
             let mut expr_out = ptr::null_mut();

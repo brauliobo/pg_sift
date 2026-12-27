@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_ca_agg_batch_next(
             if (*out).nrows == 0 {
                 return Ok(false);
             }
-            sift_pipe_batch_finalize(out);
+            sift_pipe_batch_finalize(&mut *out);
             Ok(true)
         })
     }

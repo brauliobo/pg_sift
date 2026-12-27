@@ -51,6 +51,7 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 mod member_router;
@@ -116,7 +117,7 @@ unsafe fn sift_scope_rmask_build(
 }
 #[inline]
 unsafe fn sift_scope_rmask_members(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     keys: *const i64,
     nkeys: u32,
     keyless: *const i64,
@@ -233,7 +234,15 @@ pub(super) unsafe extern "C" fn route_read_sec_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_pg_part_read_sec_bytes(rel, part.cast_mut(), sec.cast(), off, len, dst.cast(), err)
+        sift_pg_part_read_sec_bytes(
+            rel,
+            part.cast_mut(),
+            sec.cast(),
+            off,
+            len,
+            dst.cast(),
+            &mut *err,
+        )
     }
 }
 pub(super) unsafe extern "C" fn route_crc_cb(data: *const u8, len: usize) -> u32 {
@@ -249,7 +258,11 @@ pub(super) unsafe extern "C" fn route_scope_read(
     len: u64,
     out: *mut c_void,
 ) {
-    unsafe { pg_global::result(|| sift_rs_f2b_route_reader_read(arg, off, len, out.cast())) };
+    unsafe {
+        pg_global::result(|| {
+            sift_rs_f2b_route_reader_read(arg, off, len, opt_slice_mut(out.cast(), len as usize))
+        })
+    };
 }
 pub(super) unsafe fn route_bind(slot: &mut RouteMetaSlot, rel: *mut HostRel) {
     unsafe {
@@ -267,7 +280,7 @@ pub(super) unsafe fn route_meta_acquire(
     rel: *mut HostRel,
     sref: &CSiftManifestScopeRef,
     local: *mut RouteMetaSlot,
-    pin_out: *mut *mut SiftCachePin,
+    pin_out: &mut *mut SiftCachePin,
 ) -> *mut RouteMetaSlot {
     let mut loc = CRelFileLocator::default();
     unsafe {

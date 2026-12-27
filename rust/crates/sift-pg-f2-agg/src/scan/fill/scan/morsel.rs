@@ -154,7 +154,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                         stats.cast(),
                         ptr::null_mut(),
                         0,
-                        err,
+                        &mut *err,
                     );
                     return_on_error!(err, Ok(()));
                     (*s).rows_rel = heap.cast();
@@ -187,13 +187,13 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                         ptr::null_mut(),
                         ptr::null_mut(),
                         nkeys,
-                        err,
+                        &mut *err,
                     );
                     return_on_error!(err, Ok(()));
                     sift_f2_scan_set_dict_leaves((*s).scan, sift_f2_agg_dict_leaves(s));
                     sift_f2_scan_set_deferred((*s).scan, true);
                     sift_f2_scan_count_granules((*s).scan, ptr::addr_of_mut!((*s).grans).cast());
-                    let _ = sift_r3_rs_agg_scan_set_rows_bound(s.cast(), (*s).scan, err);
+                    let _ = sift_r3_rs_agg_scan_set_rows_bound(s.cast(), (*s).scan, &mut *err);
                     return_on_error!(err, Ok(()));
                     let mut nzones: c_int = 0;
                     let zones = zone_tests_impl(spec, index.cast(), star, &mut nzones, stats, err);
@@ -201,7 +201,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                     scan_set_zones_impl((*s).scan, zones, nzones);
                     scan_set_ext_impl((*s).scan, spec, index, err);
                     return_on_error!(err, Ok(()));
-                    let _ = sift_r3_rs_agg_scan_set_dyn((*s).scan, spec.cast(), index, err);
+                    let _ = sift_r3_rs_agg_scan_set_dyn((*s).scan, spec.cast(), index, &mut *err);
                     return_on_error!(err, Ok(()));
                     if (*s).emit.is_some() && !(*spec).tid_range && !spec_distinct(&*spec) {
                         (*s).preagg = sift_pg_scan_preagg_par_open(
@@ -218,11 +218,11 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                             ptr::addr_of_mut!((*s).vis).cast(),
                             ptr::null_mut(),
                             0,
-                            err,
+                            &mut *err,
                         );
                         return_on_error!(err, Ok(()));
                     }
-                    attach_preagg_gran_sink(s, (*s).scan, err);
+                    attach_preagg_gran_sink(s, (*s).scan, &mut *err);
                     *out = s;
                 }
                 Ok(())
@@ -255,7 +255,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
                             ptr::null_mut(),
                             ptr::null_mut(),
                             0,
-                            err,
+                            &mut *err,
                         );
                         return_on_error!(err, Ok(()));
                     }
@@ -279,7 +279,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
                             n,
                             sink_fn,
                             s.cast(),
-                            err,
+                            &mut *err,
                         );
                         if !err_failed(err) {
                             sift_f2_agg_flush_grans(s.cast());
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
                         ptr::null_mut(),
                         ptr::null_mut(),
                         n as c_int,
-                        err,
+                        &mut *err,
                     );
                     if !err_failed(err) {
                         sift_f2_agg_flush_grans(s.cast());
@@ -355,17 +355,17 @@ pub unsafe extern "C" fn sift_rs_agg_scan_end(
                             0,
                             ptr::null(),
                             ptr::null_mut(),
-                            err,
+                            &mut *err,
                         );
                     } else {
-                        pg_exec_simple(14, (*s).scan, err);
+                        pg_exec_simple(14, (*s).scan, &mut *err);
                         if !err_failed(err) {
                             sift_agg_vis_free(ptr::addr_of_mut!((*s).vis).cast());
-                            pg_exec_simple(2, ptr::addr_of_mut!((*s).vet).cast(), err);
+                            pg_exec_simple(2, ptr::addr_of_mut!((*s).vet).cast(), &mut *err);
                         }
                     }
                     return_on_error!(err, Ok(()));
-                    scan_end_impl(s, err);
+                    scan_end_impl(s, &mut *err);
                     return_on_error!(err, Ok(()));
                     host_free_ptr((*s).leaves);
                     host_free_ptr(s);

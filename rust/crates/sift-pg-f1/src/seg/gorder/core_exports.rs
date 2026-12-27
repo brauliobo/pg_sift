@@ -19,7 +19,7 @@ pub unsafe fn sift_rs_seg_gord_probe_ok(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
     col: c_int,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ok = seg_gord_probe_ok_impl(seg, g, col)?;
@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_rs_cseg_gorder(
     col: c_int,
     entries: *mut u32,
     values: *mut u32,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
@@ -62,9 +62,9 @@ pub unsafe fn sift_rs_cseg_gorder_ends(
     col: c_int,
     entries: *mut u32,
     values: *mut u32,
-    head: *mut u32,
-    vtotal: *mut u32,
-    out: *mut bool,
+    head: &mut u32,
+    vtotal: &mut u32,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_rs_cseg_gorder_chunk(
     c: u32,
     key: *mut i64,
     addr: *mut u64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = cseg_gorder_head_impl(seg, col, c, u32::MAX, key, addr)?;

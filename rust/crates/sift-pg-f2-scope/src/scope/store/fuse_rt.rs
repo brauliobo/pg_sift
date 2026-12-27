@@ -156,14 +156,19 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
                     fs,
                     nm.as_ptr(),
                     out.files.add(i),
-                    err
+                    &mut *err
                 ));
             } else {
                 *out.files.add(i) = *local.add((s as usize) * st_p + w);
             }
             out.nsrc = (i + 1) as i32;
             let rdr_p = out.readers.byte_add(i * LZ4R_BYTES).cast::<c_void>();
-            crate::try_status!(sift_rs_f2b_lz4r_open(rdr_p, *out.files.add(i), dl, err));
+            crate::try_status!(sift_rs_f2b_lz4r_open(
+                rdr_p,
+                *out.files.add(i),
+                dl,
+                &mut *err
+            ));
             *out.reader_open.add(i) = true;
             let raw_len = *(rdr_p.byte_add(32).cast::<u64>());
             let sec = SiftScopeSectionC {
@@ -184,7 +189,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
             if !opened {
                 return sift_pg_invariant_fail(
                     c"scope fused build: participant object does not open".as_ptr(),
-                    err,
+                    &mut *err,
                 );
             }
             *out.meta_open.add(i) = true;
@@ -194,7 +199,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
                 nparts,
                 gm,
                 out.src.add(i).cast(),
-                err,
+                &mut *err,
             ));
         }
         SiftStatus::Ok
@@ -203,7 +208,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_open_run(
 pub(crate) unsafe fn sift_f2b_hook_fuse_srcs_close_run(
     srcs_ptr: *mut CFuseParSrcs,
     close_file: Option<unsafe extern "C" fn(*mut *mut HostBufFile)>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let srcs = &mut *srcs_ptr;
@@ -240,7 +245,7 @@ unsafe fn fuse_finish_cx(
     prev: *mut HostMemCtx,
     scx: *mut HostMemCtx,
     release_os: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rs = sift_rs_f2b_fuse_srcs_close(srcs, Some(close_bf_normal), err);
@@ -257,7 +262,7 @@ unsafe fn fuse_run_scopes(
     h_ptr: *mut CFuseHdr,
     sfs: *mut PgSharedFileSet,
     dsa: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let h = unsafe { &*h_ptr };
     if !h.phase3_ready || h.merge_nparts == 0 || h.merge_parts_dp == INVALID_DSA_POINTER {
@@ -399,7 +404,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
     rout: *const c_void,
     nranges: i32,
     conc: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let fz = &mut *fz_ptr.cast::<CF2ScopeFuse>();
@@ -597,7 +602,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_worker_run(
     shm: *mut CFuseHdr,
     sfs: *mut PgSharedFileSet,
     dsa: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let h = &mut *shm;
@@ -639,7 +644,7 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_worker_run(
 pub(crate) unsafe fn sift_f2b_hook_fuse_par_cleanup_run(
     shm: *mut CFuseHdr,
     dsa: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if shm.is_null() {

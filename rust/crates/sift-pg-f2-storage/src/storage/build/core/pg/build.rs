@@ -63,7 +63,7 @@ pub unsafe fn sift_r3_bld_manifest_new_gen_try(
     index: *mut HostRel,
     n: c_int,
     out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe { res_to_status(new_gen_inner(index, n as u32), err) };
     if let Some(g) = v {
@@ -76,7 +76,7 @@ pub unsafe fn sift_r3_bld_manifest_split_empty_try(
     bounds: *const [u8; SIFT_BOUND_BYTES],
     nbounds: c_int,
     out_id: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe { res_to_status(split_empty_inner(index, bounds, nbounds), err) };
     if let Some(id) = v {
@@ -238,7 +238,7 @@ pub unsafe fn sift_r3_bld_sample_visit_try(
     plan: *const CColSample,
     sample: *mut CBuildSample,
     sample_cx: *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([2, 2]).ptrs((
         heap,
@@ -253,7 +253,7 @@ pub unsafe fn sift_r3_bld_derived_view_end(view: *mut c_void) {
     let mut r = SiftF2BlReq::default().with_i32s([0, 4]).p(0, view);
     unsafe { bl_fast(1, &mut r) };
 }
-pub unsafe fn sift_r3_bld_forget_file_try(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_bld_forget_file_try(rel: *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let mut loc = crate::f2::storage::abi::base::CRelFileLocator::default();
@@ -320,7 +320,7 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
     outer_out: &mut u32,
     start_out: &mut i64,
     choices_out: *mut [u8; 3],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -547,7 +547,7 @@ pub unsafe fn sift_r3_bld_ambuildempty_try(
     }
 }
 pub use crate::f2::storage::tier::build_anchor::sift_rs_f2_stage_check_unique as sift_r3_bld_stage_check_unique_try;
-pub unsafe fn sift_r3_bld_gate_scan_try(err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_bld_gate_scan_try(err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([4, 0]);
     unsafe { bl_op(1, &mut r, err) }
 }

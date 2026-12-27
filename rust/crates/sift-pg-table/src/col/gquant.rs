@@ -3,6 +3,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_NEON};
 use sift_codec::kernels::bits_of;
+use sift_pg_base::guard::opt_slice;
 const SIFT_GQ_MB: usize = 32;
 const GQ_MAXW: usize = 32;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
@@ -100,12 +101,12 @@ pub fn encode_gq_sh_to_vec(out: &mut Vec<u8>, keys: &[i64], sh: u32) -> u32 {
     }
     (out.len() - start) as u32
 }
-pub unsafe fn sift_gq_encode_sh(key: *const i64, m: u32, sh: u32, out: *mut c_void) -> u32 {
+pub unsafe fn sift_gq_encode_sh(key: &[i64], m: u32, sh: u32, out: *mut c_void) -> u32 {
     unsafe {
-        if key.is_null() || m == 0 || out.is_null() {
+        if key.is_empty() || m == 0 || out.is_null() {
             return 0;
         }
-        let keys = core::slice::from_raw_parts(key, m as usize);
+        let keys = key;
         let mut buf = Vec::new();
         let len = encode_gq_sh_to_vec(&mut buf, keys, sh);
         let _ = si_append(out, &buf);
@@ -130,7 +131,7 @@ pub unsafe extern "C" fn sift_gq_encode(key: *const i64, m: u32, q: u32, out: *m
         } else {
             0
         };
-        sift_gq_encode_sh(key, m, sh, out)
+        sift_gq_encode_sh(opt_slice(key, m as usize), m, sh, out)
     }
 }
 #[inline]

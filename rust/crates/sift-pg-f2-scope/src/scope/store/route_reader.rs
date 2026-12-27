@@ -1,4 +1,3 @@
-use super::state::opt_slice;
 use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -119,16 +118,13 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
     handle: *mut c_void,
     off: u64,
     len: u64,
-    out: *mut u8,
+    out: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if len == 0 {
             return Ok(());
         }
-        let (h, dst) = (
-            &mut *handle.cast::<RouteReaderHandle>(),
-            slice::from_raw_parts_mut(out, len as usize),
-        );
+        let (h, dst) = (&mut *handle.cast::<RouteReaderHandle>(), out);
         let (rel, part, sec, read_sec, zstd_decomp, crc32c) =
             (h.rel, h.part, h.sec, h.read_sec, h.zstd_decomp, h.crc32c);
         match h.inner.read_range(
@@ -179,23 +175,16 @@ pub(crate) unsafe fn sift_rs_f2b_route_sort_parts(parts: *mut CSiftScopeRoutePar
 pub(crate) fn sift_rs_f2b_route_mask_worth(kept: u64, n: u32) -> bool {
     route_mask_worth(kept, n)
 }
-pub(crate) unsafe fn sift_rs_f2b_route_time_safe(
+pub(crate) fn sift_rs_f2b_route_time_safe(
     unit: i64,
-    has_time: *const bool,
-    mins: *const i64,
-    maxs: *const i64,
+    has_time: &[bool],
+    mins: &[i64],
+    maxs: &[i64],
     n: u32,
 ) -> bool {
-    unsafe {
-        let nu = n as usize;
-        route_time_bounds_safe(
-            unit,
-            opt_slice(has_time, nu),
-            opt_slice(mins, nu),
-            opt_slice(maxs, nu),
-        )
-    }
+    let _nu = n as usize;
+    route_time_bounds_safe(unit, has_time, mins, maxs)
 }
-pub(crate) unsafe fn sift_rs_f2b_i64_in_sorted(arr: *const i64, n: u32, val: i64) -> bool {
-    i64_in_sorted(unsafe { opt_slice(arr, n as usize) }, val)
+pub(crate) fn sift_rs_f2b_i64_in_sorted(arr: &[i64], val: i64) -> bool {
+    i64_in_sorted(arr, val)
 }

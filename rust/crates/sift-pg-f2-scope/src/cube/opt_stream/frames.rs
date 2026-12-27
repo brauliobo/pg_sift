@@ -117,7 +117,7 @@ pub unsafe fn sift_rs_f2a_opt_stream_verify(
     sec: *const SiftScopeSectionC,
     expect_magic: u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if (*sec).len == 0 {

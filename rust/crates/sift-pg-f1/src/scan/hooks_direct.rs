@@ -7,7 +7,7 @@ pub unsafe fn cseg_point_stream_open_try(
     keys: *const i64,
     nkeys: c_int,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -27,7 +27,7 @@ pub unsafe fn cseg_point_stream_open_places_try(
     from: u32,
     to: u32,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -50,7 +50,7 @@ pub unsafe fn cseg_point_tids_try(
     tids: &mut *mut u64,
     n: &mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -72,7 +72,7 @@ pub unsafe fn cseg_point_rows_try(
     rows: &mut *mut u32,
     nrows: &mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -92,7 +92,7 @@ pub unsafe fn cseg_dict_places_try(
     from: &mut u32,
     to: &mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -112,7 +112,7 @@ pub unsafe fn cseg_dict_codes_try(
     from: u32,
     to: u32,
     keys: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -133,7 +133,7 @@ pub unsafe fn cseg_gorder_tids_group_range_try(
     tids: *mut *mut u64,
     n: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -158,7 +158,7 @@ pub unsafe fn cseg_gorder_tids_group_try(
     tids: &mut *mut u64,
     n: &mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -181,7 +181,7 @@ pub unsafe fn cseg_gorder_tids_keys_try(
     tids: *mut *mut u64,
     n: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -204,7 +204,7 @@ pub unsafe fn cseg_gorder_tids_groups_try(
     tids: *mut *mut u64,
     n: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -227,7 +227,7 @@ pub unsafe fn cseg_prune_full_try(
     uhi: u32,
     setcut: *mut u64,
     sets: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -247,7 +247,7 @@ pub unsafe fn cseg_prune_sets_try(
     ulo: u32,
     uhi: u32,
     setcut: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -266,7 +266,7 @@ pub unsafe fn cseg_unit_fill_try(
     u: u32,
     off: u32,
     len: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -280,7 +280,7 @@ pub unsafe fn cseg_dict_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     out: &mut *mut SiftCDictC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -295,7 +295,7 @@ pub unsafe fn cseg_dict_search_try(
     col: c_int,
     op: c_int,
     out: &mut *mut SiftCDictC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(

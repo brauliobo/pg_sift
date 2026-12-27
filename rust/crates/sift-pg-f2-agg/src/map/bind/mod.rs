@@ -41,8 +41,8 @@ pub(crate) use sift_pg_f2_scope::scope::unnest::run::host::sift_agg_elem_eval_co
 #[inline]
 unsafe fn col_dim_rs(
     m: &CMapPreagg,
-    o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
+    o: &CSiftF2GranOffer,
+    cd: &CSiftPreaggCubeDesc,
     pb: &CMapBind,
     c: c_int,
 ) -> c_int {
@@ -132,7 +132,7 @@ pub(crate) unsafe fn bind_aggs_rs(
                 -1
             };
             let d = if c >= 0 {
-                col_dim_rs(&*(m), o, cd, &*(pb), c)
+                col_dim_rs(&*(m), &*o, &*cd, &*(pb), c)
             } else {
                 -1
             };
@@ -167,7 +167,7 @@ pub(crate) unsafe fn bind_aggs_rs(
                 }
                 if !sift_agg_preagg_bind_dist_attr(
                     dict,
-                    cd,
+                    &*cd,
                     raw_leaf,
                     leaf,
                     is_str,
@@ -217,8 +217,8 @@ pub(crate) unsafe fn bind_dims_rs(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut CMapBind,
-    nf_covered: *mut c_int,
-    dim_score: *mut c_int,
+    nf_covered: &mut c_int,
+    dim_score: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
     if m.is_null() || o.is_null() || cd.is_null() || pb.is_null() {
@@ -236,8 +236,8 @@ pub(crate) unsafe fn bind_dims_rs(
         let is_map = kind == SIFT_PCUBE_ELEMENTS;
         let mut bound_mask = 0u32;
         let mut nf_dim: c_int = -1;
-        sift_pg_base::guard::write_opt(nf_covered, 0);
-        sift_pg_base::guard::write_opt(dim_score, 0);
+        *nf_covered = 0;
+        *dim_score = 0;
         pbr.key_dim = -1;
         pbr.enum_direct = false;
         pbr.enum_where = false;
@@ -261,7 +261,7 @@ pub(crate) unsafe fn bind_dims_rs(
             } else {
                 SIFT_PDIM_INT64
             };
-            let d = col_dim_rs(&*(m), o, cd, &*(pb), c as c_int);
+            let d = col_dim_rs(&*(m), &*o, &*cd, &*(pb), c as c_int);
             pbr.cdim[c] = d;
             if d < 0 && ((mr.fonly >> c) & 1) != 0 {
                 continue;
@@ -307,7 +307,7 @@ pub(crate) unsafe fn bind_dims_rs(
             return false;
         }
         if is_map {
-            pbr.key_dim = col_dim_rs(&*(m), o, cd, &*(pb), 0);
+            pbr.key_dim = col_dim_rs(&*(m), &*o, &*cd, &*(pb), 0);
             if (mr.has_count_rows || mr.dim_ctx.kdim >= 0)
                 && (pbr.key_dim < 0 || cdr.dim_kind[pbr.key_dim as usize] != SIFT_PDIM_DICT32)
             {
@@ -519,7 +519,7 @@ pub(crate) unsafe fn spec_ring_get_rs(
     base_oid: u32,
     inval: u64,
     cid: u32,
-    group_leaf_out: *mut c_int,
+    group_leaf_out: &mut c_int,
     gran_out: &mut u32,
     layout_out: *mut u8,
 ) -> c_int {
@@ -531,7 +531,7 @@ pub(crate) unsafe fn spec_ring_get_rs(
             return -1;
         }
         unsafe {
-            sift_pg_base::guard::write_opt(group_leaf_out, e.group_leaf);
+            *group_leaf_out = e.group_leaf;
             *gran_out = e.gran;
             if !layout_out.is_null() {
                 ptr::copy_nonoverlapping(e.layout.as_ptr(), layout_out, BIND_LAYOUT_BYTES);

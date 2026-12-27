@@ -47,11 +47,11 @@ pub unsafe fn par_ref(refs: *const c_void, ref_bytes: usize, i: u32) -> *const C
     unsafe { refs.byte_add((i as usize) * ref_bytes).cast() }
 }
 pub unsafe fn sift_agg_par_ops(
-    sp: *const CSiftAggSpec,
+    sp: &CSiftAggSpec,
     ops: *const CSiftStoreOps,
 ) -> *const CSiftStoreParOps {
     unsafe {
-        if !(*sp).ext.is_null() && (*(*sp).ext).unnest {
+        if !sp.ext.is_null() && (*sp.ext).unnest {
             (*(*ops).jsonb).unnest_par
         } else {
             (*ops).par
@@ -59,7 +59,7 @@ pub unsafe fn sift_agg_par_ops(
     }
 }
 pub unsafe fn sift_agg_src_par(src: *const CSiftAggScanSrc) -> *const CSiftStoreParOps {
-    unsafe { sift_agg_par_ops((*src).spec, (*src).ops) }
+    unsafe { sift_agg_par_ops(&*(*src).spec, (*src).ops) }
 }
 pub extern "C" fn sift_agg_par_participants(nw: c_int) -> f64 {
     let lp = unsafe { parallel_leader_participation };

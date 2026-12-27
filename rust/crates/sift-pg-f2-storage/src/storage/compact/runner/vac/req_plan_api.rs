@@ -37,6 +37,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const BUILD_REQUEST_KIND: c_int = 14;
 use crate::abi::consts::SIFT_MAINT_TIER_DEFAULT;
@@ -570,7 +571,14 @@ pub unsafe fn sift_f2_vac_plan_partition(
                 }
             }
             pg_result(rel, || {
-                sift_rs_vac_drop_hopeless_light(mode, compact, groups, ngroups, parts, settled, np)
+                sift_rs_vac_drop_hopeless_light(
+                    mode,
+                    compact,
+                    groups,
+                    ngroups,
+                    opt_slice(parts, np.max(0) as usize),
+                    opt_slice(settled, np.max(0) as usize),
+                )
             });
         }
         pg_free(settled);

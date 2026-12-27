@@ -29,6 +29,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 #[inline]
 fn super_leaf_ok(def: &SiftColDef) -> bool {
     def.store == SIFT_COLS_INT || def.store == SIFT_COLS_STR
@@ -90,8 +91,8 @@ unsafe fn verify_merged_cube_matches(
             || !anycube
             || !sift_cpagg_super_cube(
                 s.schema,
-                ptrs.as_ptr(),
-                lens.as_ptr(),
+                opt_slice(ptrs.as_ptr(), n as usize),
+                opt_slice(lens.as_ptr(), n as usize),
                 n,
                 (&raw mut want).cast(),
             )
@@ -167,14 +168,7 @@ unsafe fn verify_key_cube(
         let mut sleaf = [0i32; SIFT_COL_MAX_COLS];
         let (mut scal, mut ns) = (-1i32, 0i32);
         if (!x.is_empty() || !e.is_empty())
-            && !sift_cpagg_leaves(
-                s.schema,
-                x.as_ptr(),
-                x.len() as u32,
-                e.as_ptr(),
-                e.len() as u32,
-                need.as_mut_ptr(),
-            )
+            && !sift_cpagg_leaves(s.schema, &x, &e, need.as_mut_ptr())
         {
             return Err(seg_corrupt(format!(
                 "The cube of key group {k} does not decode."
@@ -194,14 +188,7 @@ unsafe fn verify_key_cube(
                 )));
             }
         }
-        if !sift_cpagg_leaves(
-            s.schema,
-            dc.as_ptr(),
-            dc.len() as u32,
-            ptr::null(),
-            0,
-            need.as_mut_ptr(),
-        ) {
+        if !sift_cpagg_leaves(s.schema, &dc, &[], need.as_mut_ptr()) {
             return Err(seg_corrupt(format!(
                 "The cells of days of key group {k} do not decode."
             )));
@@ -255,7 +242,7 @@ unsafe fn verify_key_cube(
                 ))?;
                 let words = nrows.div_ceil(64) as usize;
                 for (dst, src) in [(&mut null_vecs[c], ch.nulls), (&mut ovf_vecs[c], ch.ovf)] {
-                    let bitmap = sift_pg_base::guard::opt_slice(src, words);
+                    let bitmap = opt_slice(src, words);
                     crate::common::append_bitmap(dst, at, bitmap, nrows);
                 }
                 let store = def.store;
@@ -396,8 +383,8 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
             let (defs, directory) = {
                 let schema = &*s.schema;
                 (
-                    sift_pg_base::guard::opt_slice(schema.cols, schema.ncols as usize),
-                    sift_pg_base::guard::opt_slice(s.sbdir, s.nsb as usize),
+                    opt_slice(schema.cols, schema.ncols as usize),
+                    opt_slice(s.sbdir, s.nsb as usize),
                 )
             };
             let scope_key = defs
@@ -439,8 +426,7 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                     let mut want_leaf = SiftCSuperLeafC::default();
                     let want_ok = n >= 2
                         && sift_cpagg_super_leaf(
-                            ua.as_ptr(),
-                            n,
+                            opt_slice(ua.as_ptr(), n as usize),
                             def.store == SIFT_COLS_INT,
                             &mut want_leaf,
                         );
@@ -474,9 +460,9 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                     let (nulls, mins, maxs) = {
                         let z = &*zone_arrays_impl(seg, key as c_int)?;
                         (
-                            sift_pg_base::guard::opt_slice(z.nnull, directory.len()),
-                            sift_pg_base::guard::opt_slice(z.min, directory.len()),
-                            sift_pg_base::guard::opt_slice(z.max, directory.len()),
+                            opt_slice(z.nnull, directory.len()),
+                            opt_slice(z.min, directory.len()),
+                            opt_slice(z.max, directory.len()),
                         )
                     };
                     let rows = verify_key_units(k, first, units, nulls, mins, maxs)?;

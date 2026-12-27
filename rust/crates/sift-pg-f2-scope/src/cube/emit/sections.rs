@@ -19,7 +19,7 @@ pub(crate) fn relocate_l1_node_wide(
     blen: u32,
 ) -> (u32, bool) {
     if new_at + u64::from(blen) <= u64::from(u32::MAX) {
-        unsafe { sift_emit_relocate_l1_node(d, old_base, new_at) };
+        sift_emit_relocate_l1_node(d, old_base, new_at);
         (0, false)
     } else {
         d.flags |= SIFT_L1_REL_OFF | SIFT_L1_CELL_REL;
@@ -210,8 +210,8 @@ pub(super) unsafe fn emit_aligned_block(
         sift_rs_f2a_emit_block(out, p, sec, off, len, base, cells, nmonths, delta, err)
     }
 }
-pub unsafe fn sift_emit_relocate_l1_node(d: *mut SiftScopeL1NodeC, old_base: u32, at: u64) {
-    let dr = unsafe { &mut *d };
+pub fn sift_emit_relocate_l1_node(d: &mut SiftScopeL1NodeC, old_base: u32, at: u64) {
+    let dr = &mut *d;
     dr.flags = (dr.flags & !SIFT_L1_REL_OFF) | SIFT_L1_CELL_REL;
     dr.ref_off = at as u32;
     if dr.bloom_len > 0 {
@@ -445,7 +445,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
     }
 }
 pub unsafe fn sift_emit_parts(
-    em: *mut SiftEmitC,
+    em: &mut SiftEmitC,
     source: *const c_void,
     parts: *const SiftScopePartMapEntryC,
     n: u32,

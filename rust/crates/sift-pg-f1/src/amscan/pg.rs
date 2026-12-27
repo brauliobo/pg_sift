@@ -135,7 +135,7 @@ pub(crate) fn gbuf_register() {
 pub(crate) unsafe fn ordm_register_release_try(
     cxt: *mut HostMemCtx,
     g: *mut SiftOrdMergeC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_res(
         unsafe {
@@ -160,7 +160,7 @@ pub(crate) unsafe fn cgord_str_order_try(
     blen: u32,
     collid: u32,
     out: &mut c_int,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = sift_cgord_str_order(a, alen, b, blen, collid) };
     SiftStatus::Ok
@@ -176,7 +176,7 @@ pub(crate) unsafe fn ord_tuples_pg_try(
     out_koff: &mut usize,
     out_goff: &mut usize,
     out_goffn: &mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -235,7 +235,7 @@ pub(crate) unsafe fn ord_tuples_pg_try(
 pub(crate) unsafe fn ord_open_heap_first_pg_try(
     scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -294,7 +294,7 @@ pub(crate) unsafe fn ord_heap_key_pg_try(
     key: &mut i64,
     isnull: &mut bool,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -349,7 +349,7 @@ pub(crate) unsafe fn ord_sort_begin_pg_try(
     sort_out: &mut *mut c_void,
     sput_out: &mut *mut c_void,
     sget_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r: (*mut c_void, *mut c_void, *mut c_void) = Default::default();
     let res = {
@@ -371,7 +371,7 @@ pub(crate) unsafe fn ord_sort_put_pg_try(
     k: i64,
     knull: bool,
     tid: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_res(
         unsafe { pg::ord_sort_put(sput, g, k, tid, knull, sort) },
@@ -380,7 +380,7 @@ pub(crate) unsafe fn ord_sort_put_pg_try(
 }
 pub(crate) unsafe fn ord_sort_perform_pg_try(
     sort: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_res(unsafe { pg::ord_sort_perform(sort) }, err)
 }
@@ -392,7 +392,7 @@ pub(crate) unsafe fn ord_sort_next_pg_try(
     knull: &mut bool,
     tid: &mut CItemPointerData,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r: (bool, i64, bool, i64, u64) = Default::default();
     let res = {
@@ -430,7 +430,7 @@ pub(crate) unsafe fn ord_pair_key_pg_try(
     has_key: &mut bool,
     is_null: &mut bool,
     only: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -465,7 +465,7 @@ pub(crate) unsafe fn ord_pair_key_pg_try(
 pub(crate) unsafe fn ord_check_open_pg_try(
     scan: *mut sift_abi::HostIndexScan,
     ordpair: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (_, _, _, desc, _, nkeys, _, _) = scan_fields(scan);
@@ -534,7 +534,7 @@ pub(crate) unsafe fn ambeginscan_pg_try(
     nkeys: c_int,
     norderbys: c_int,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r: *mut c_void = Default::default();
@@ -574,7 +574,7 @@ pub(crate) unsafe fn amendscan_finish_pg_try(
     scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     dirty_rows: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {

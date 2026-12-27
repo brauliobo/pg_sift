@@ -41,8 +41,7 @@ fn opt_index_read(
         let key = compute_sub_key(r, part_gen_of(r), b.blob_off, b.blob_len, sid, u32::MAX);
         if !r.verify {
             let mut bytes = 0u32;
-            let cached =
-                crate::scope::store::hot_cache::sift_scope_hot_sub_get(&raw const key, &mut bytes);
+            let cached = crate::scope::store::hot_cache::sift_scope_hot_sub_get(&key, &mut bytes);
             if !cached.is_null() {
                 let oc = &mut r.opt_cache[slot];
                 oc.is_var = bytes != 4;
@@ -469,8 +468,8 @@ fn read_plain_aux(
 pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
     r_ptr: *mut CScopeChunkReader,
     packed_len: u64,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

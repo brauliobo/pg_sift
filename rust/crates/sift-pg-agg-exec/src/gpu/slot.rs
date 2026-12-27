@@ -96,7 +96,7 @@ unsafe fn owner_gone(s: *const CSiftGpuSlot, gen_id: u32) -> bool {
         pid != 0 && sift_r3_gpu_pid_gone(pid)
     }
 }
-unsafe fn try_claim(s: *mut CSiftGpuSlot, gen_out: *mut u32) -> bool {
+unsafe fn try_claim(s: *mut CSiftGpuSlot, gen_out: &mut u32) -> bool {
     unsafe {
         let mut w = slot_read(s);
         let st = slot_state(w);
@@ -134,9 +134,9 @@ unsafe fn try_claim(s: *mut CSiftGpuSlot, gen_out: *mut u32) -> bool {
 }
 pub unsafe fn sift_rs_gpu_slot_claim(
     shm: *mut CSiftGpuShm,
-    gen_out: *mut u32,
-    idx_out: *mut i32,
-    err: *mut SiftErrBuf,
+    gen_out: &mut u32,
+    idx_out: &mut i32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut waited = 0;
@@ -159,8 +159,8 @@ pub unsafe fn sift_rs_gpu_slot_wait(
     shm: *mut CSiftGpuShm,
     s: *mut CSiftGpuSlot,
     gen_id: u32,
-    state_out: *mut u32,
-    err: *mut SiftErrBuf,
+    state_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         loop {
@@ -186,8 +186,8 @@ pub unsafe fn sift_rs_gpu_slot_handoff(
     s: *mut CSiftGpuSlot,
     gen_id: u32,
     target_state: u32,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_gpu_slot_set(s, gen_id, target_state);
@@ -231,7 +231,7 @@ unsafe fn stream_part_feed(
     mut len: u64,
     sink: GpuResSink,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rb = u64::from(sp.rec_bytes);
@@ -287,7 +287,7 @@ pub unsafe fn sift_rs_gpu_slot_stream(
     sink: Option<GpuResSink>,
     arg: *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (acc_bytes, cand_bytes, retry_words, mode, naggs, rec_words) = {
@@ -392,7 +392,7 @@ pub unsafe fn sift_rs_gpu_result_feed(
     res: *const CSiftVkResult,
     sink: GpuResSink,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (job, res) = (&*job, &*res);
@@ -429,7 +429,7 @@ pub unsafe fn sift_rs_gpu_slot_result(
     cx: *mut HostMemCtx,
     res: *mut CSiftVkResult,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (acc, cand, retry_words) = ((*s).acc_bytes, (*s).cand_bytes, (*s).res.retry_words);

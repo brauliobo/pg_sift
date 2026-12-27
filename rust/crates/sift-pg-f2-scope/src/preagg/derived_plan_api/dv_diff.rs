@@ -142,7 +142,7 @@ unsafe fn plan_one_part(
     lookup_view: *mut CDerivedListBuildView,
     verdict: *mut c_void,
     lctx: *mut CLookupPlanCtx,
-    budget: *mut SiftPlanBudget,
+    budget: &mut SiftPlanBudget,
     source: *const SiftDerivedSourcePart,
     allow_reuse: bool,
     for_health: bool,
@@ -151,7 +151,7 @@ unsafe fn plan_one_part(
     cursor: SiftDerivedResumeCursor,
     defer_by_cursor: bool,
     pp: *mut SiftDerivedPartPlan,
-    matched_gens: *mut c_int,
+    matched_gens: &mut c_int,
 ) {
     unsafe {
         let sr = &*source;
@@ -429,7 +429,7 @@ pub(super) fn plan_accum_part(
 }
 unsafe fn plan_budget_full(
     out: *const CDerivedDirtyPlan,
-    budget: *const SiftPlanBudget,
+    budget: &SiftPlanBudget,
     scan_cap: u64,
     for_health: bool,
     in_window_done: c_int,
@@ -438,7 +438,7 @@ unsafe fn plan_budget_full(
         if for_health || in_window_done == 0 || !(*out).has_work_after {
             return false;
         }
-        if !budget.is_null() && (*budget).exhausted {
+        if budget.exhausted {
             return true;
         }
         if scan_cap > 0 && scan_cap < u64::MAX && (*out).candidate_bytes >= scan_cap {
@@ -462,7 +462,7 @@ unsafe fn plan_defer_budget_part(
     allow_reuse: bool,
     pp: *mut SiftDerivedPartPlan,
     out: *mut CDerivedDirtyPlan,
-    matched_gens: *mut c_int,
+    matched_gens: &mut c_int,
 ) -> bool {
     unsafe {
         let sr = &*source;

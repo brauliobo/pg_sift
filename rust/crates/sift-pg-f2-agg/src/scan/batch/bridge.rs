@@ -325,7 +325,7 @@ pub(super) unsafe fn load_run_zones(
                 (*r).part.cast(),
                 (*s).bound_leaf[b],
                 &mut zout,
-                err,
+                &mut *err,
             );
             return_on_error!(err);
             *(*r).zones.add(b) = zout.cast();
@@ -337,7 +337,7 @@ pub(super) unsafe fn load_run_zones(
                 (*r).part.cast(),
                 (*s).sip_leaf,
                 &mut zout,
-                err,
+                &mut *err,
             );
             (*r).sip_zones = zout.cast();
         }
@@ -365,7 +365,7 @@ pub(super) unsafe fn granule_skipped(s: *mut CF2Src, r: *const F2Run, g: u32) ->
         false
     }
 }
-unsafe fn key_set_init(s: *mut CF2Src, err: *mut SiftErrBuf) {
+unsafe fn key_set_init(s: *mut CF2Src, err: &mut SiftErrBuf) {
     unsafe {
         let f = &*(*(*s).c).f;
         let mut preds = [SiftColPred {
@@ -572,7 +572,7 @@ pub(crate) unsafe fn eval_new_impl(
     in_p: *const CSiftAggInput,
     quals: *const F2ScanQuals,
     sorted: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut CF2Src {
     unsafe {
         let old = mcxt_switch(cx);

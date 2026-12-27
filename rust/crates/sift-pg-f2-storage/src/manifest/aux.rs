@@ -63,17 +63,15 @@ unsafe fn write_host_vec<T: Copy>(
 pub unsafe fn sift_rs_scopedir_read(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
-    out_refs: *mut *mut SiftManifestScopeRef,
+    out_refs: &mut *mut SiftManifestScopeRef,
     out_nscopes: *mut i32,
     out_blocks: *mut *mut u32,
     out_nblocks: *mut i32,
     out_pages: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if out_refs.is_null() || out_nscopes.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_scopedir_read: output pointers must not be null",
-            ));
+        if out_nscopes.is_null() {
+            return Err(SiftError::invalid("sift_rs_scopedir_read: output pointers must not be null"));
         }
         let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_scopedir_read")?;
         let res = read_scope_dir(&CAbiHost, rel_h, m)?;
@@ -91,16 +89,11 @@ pub unsafe fn sift_rs_scopedir_read(
 pub unsafe fn sift_rs_scopedir_from(
     rel: *mut HostRel,
     lo: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            if out.is_null() {
-                return Err(SiftError::invalid(
-                    "sift_rs_scopedir_from: out pointer must not be null",
-                ));
-            }
             let rel_h = require_rel(rel, "sift_rs_scopedir_from")?;
             let meta = MetaPage::read(&CAbiHost, rel_h, None, false)?;
             let has_high =
@@ -143,15 +136,10 @@ pub unsafe fn sift_rs_scopedir_merge(
     expect: *const SiftManifestScopeRef,
     out_applied: &mut bool,
     out_changed: &mut bool,
-    out_merged: *mut *mut SiftManifestScopeRef,
+    out_merged: &mut *mut SiftManifestScopeRef,
     out_nmerged: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if out_merged.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_scopedir_merge: output pointers must not be null",
-            ));
-        }
         let ex = if nexisting <= 0 || existing.is_null() {
             &[][..]
         } else {
@@ -189,14 +177,12 @@ pub unsafe fn sift_rs_scopedir_merge(
 pub unsafe fn sift_rs_tierdir_read(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
-    out_refs: *mut *mut SiftTierPartRef,
+    out_refs: &mut *mut SiftTierPartRef,
     out_ntier: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if out_refs.is_null() || out_ntier.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_tierdir_read: output pointers must not be null",
-            ));
+        if out_ntier.is_null() {
+            return Err(SiftError::invalid("sift_rs_tierdir_read: output pointers must not be null"));
         }
         let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_read")?;
         let res = read_tier_dir(&CAbiHost, rel_h, m)?;
@@ -206,14 +192,12 @@ pub unsafe fn sift_rs_tierdir_read(
 pub unsafe fn sift_rs_tierdir_blocks(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
-    out_blocks: *mut *mut u32,
+    out_blocks: &mut *mut u32,
     out_nblocks: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if out_blocks.is_null() || out_nblocks.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_tierdir_blocks: output pointers must not be null",
-            ));
+        if out_nblocks.is_null() {
+            return Err(SiftError::invalid("sift_rs_tierdir_blocks: output pointers must not be null"));
         }
         let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_blocks")?;
         let res = read_tier_dir(&CAbiHost, rel_h, m)?;
@@ -226,15 +210,10 @@ pub unsafe fn sift_rs_tierdir_find(
     meta: *const SiftColMetaPageData,
     part_gen: u64,
     out_ref: *mut SiftTierPartRef,
-    out_found: *mut bool,
+    out_found: &mut bool,
     out_pages: *mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if out_found.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_tierdir_find: out_found must not be null",
-            ));
-        }
         let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_find")?;
         let (found, pages) = find_tier(&CAbiHost, rel_h, m, part_gen)?;
         if let Some(p) = out_pages.as_mut() {
@@ -257,14 +236,9 @@ pub unsafe fn sift_rs_tierdir_find_batch(
     out_refs: *mut SiftTierPartRef,
     out_found: *mut bool,
     out_pages: *mut i32,
-    out_hits: *mut i32,
+    out_hits: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if out_hits.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_tierdir_find_batch: out_hits must not be null",
-            ));
-        }
         let (rel_h, m) = require_rel_meta(rel, meta, "sift_rs_tierdir_find_batch")?;
         let gens = if n <= 0 || part_gens.is_null() {
             &[][..]

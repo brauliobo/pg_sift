@@ -356,7 +356,7 @@ pub fn genkeys_presize_res(g_ptr: *mut RsAggGenKeys, est: u64, budget: u64) {
         }
     }
 }
-pub unsafe fn sift_agg_genkeys_presize(g: *mut RsAggGenKeys, est: u64, budget: u64) {
+pub fn sift_agg_genkeys_presize(g: *mut RsAggGenKeys, est: u64, budget: u64) {
     genkeys_presize_res(g, est, budget);
 }
 pub fn genkeys_apply_res(

@@ -26,12 +26,12 @@ pub unsafe fn sift_r3_l0c_note_direct_l1() {
 }
 pub unsafe fn sift_r3_l0c_encode_batches_try(
     rows: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    recs_out: *mut *mut *const c_char,
-    lens_out: *mut *mut u32,
-    sbufs_out: *mut *mut c_void,
-    nrecs_out: *mut c_int,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    recs_out: &mut *mut *const c_char,
+    lens_out: &mut *mut u32,
+    sbufs_out: &mut *mut c_void,
+    nrecs_out: &mut c_int,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *recs_out = ptr::null_mut();
@@ -112,8 +112,8 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
     pages: *const u32,
     npages: c_int,
     started: *const u64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut d: CPartDesc = core::mem::zeroed();

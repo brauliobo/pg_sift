@@ -156,8 +156,8 @@ pub unsafe fn sift_rs_semi_find(
         })
     }
 }
-pub unsafe fn sift_rs_semi_insert(slot: *const CSemiSlot) -> i32 {
-    let fresh = unsafe { *slot };
+pub fn sift_rs_semi_insert(slot: &CSemiSlot) -> i32 {
+    let fresh = *slot;
     SEMI_ENTS.with(|cell| {
         let mut ents = cell.borrow_mut();
         for (i, e) in ents.iter_mut().enumerate() {
@@ -251,8 +251,8 @@ pub unsafe fn sift_rs_segcache_lookup_pin(
     size: usize,
     kind: i32,
     tick: u64,
-    out_obj: *mut *mut c_void,
-    out_ready: *mut bool,
+    out_obj: &mut *mut c_void,
+    out_ready: &mut bool,
 ) -> u64 {
     unsafe {
         let key = make_seg_key(*loc, generation, id, size, kind);

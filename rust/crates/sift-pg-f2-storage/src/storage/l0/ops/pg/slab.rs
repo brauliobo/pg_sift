@@ -58,7 +58,7 @@ pub unsafe fn sift_r3_l0c_manifest_publish_try(
     nrelease: c_int,
     committed_out: &mut bool,
     is_table_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *committed_out = false;
@@ -152,7 +152,7 @@ unsafe fn slab_add_page(
     pid: u64,
     c: &mut SlabChain,
     rec: *const c_char,
-    committed: *mut bool,
+    committed: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let m = crate::f2::storage::l0::del::pg::meta_new_inner(rel, guard.cast())?;
@@ -220,7 +220,7 @@ unsafe fn slab_add_page(
         if !c.reverse {
             crate::f2::storage::build::bl::bl_guard_cmd(guard, ptr::null_mut(), 1, false);
             crate::f2::storage::build::bl::bl_guard_cmd(guard, rel, 0, false);
-            sift_pg_base::guard::write_opt(committed, true);
+            *committed = true;
         }
         crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 4, 0, false)?;
         c.tail = blk;
@@ -236,7 +236,7 @@ unsafe fn slab_place_or_add(
     c: &mut SlabChain,
     rec: *const c_char,
     anchor: u32,
-    committed: *mut bool,
+    committed: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let b_nrows = u32::from(l0_batch_rows(rec));
@@ -279,7 +279,7 @@ unsafe fn slab_place_or_add(
                 slab_place_batch(pg, rec, c.pages, c.rows);
                 crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 2, 0, false)?;
             }
-            if (!c.reverse || c.tail == anchor) && !committed.is_null() {
+            if !c.reverse || c.tail == anchor {
                 *committed = true;
             }
         } else {
@@ -309,8 +309,8 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
     rows_io: *mut u32,
     sealed_io: *mut bool,
     reverse: bool,
-    committed: *mut bool,
-    err: *mut SiftErrBuf,
+    committed: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -459,7 +459,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
     bounds: *const CL0Bounds,
     dels: *const c_void,
     ndel: c_int,
-    committed: *mut bool,
+    committed: &mut bool,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -568,7 +568,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                                     crate::f2::storage::build::bl::bl_xlog_cmd(
                                         rel, x, 2, 0, false,
                                     )?;
-                                    if !edit.set_l0_slab && !committed.is_null() {
+                                    if !edit.set_l0_slab {
                                         *committed = true;
                                     }
                                     if edit.set_l0_slab || edit.set_pend_del {

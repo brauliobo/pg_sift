@@ -17,6 +17,8 @@ use core::mem::size_of;
 use core::ptr;
 pub use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 const SIFT_CDDIR_VER_V2: u16 = 2;
 const SIFT_CDDIR_HAS_COV: u16 = 1 << 1;
 pub const SIFT_CDDIR_MAX_ENTRIES: u32 = 250;
@@ -498,7 +500,7 @@ pub unsafe fn sift_rs_cddir_read_entries(
     prune: *const CSiftColDeltaPrune,
     out: *mut CSiftColDeltaChain,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let count = n.max(0) as usize;
@@ -525,7 +527,7 @@ pub unsafe fn sift_rs_cddir_read_entries_cov(
     prune: *const CSiftColDeltaPrune,
     out: *mut CSiftColDeltaChain,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if prune.is_null() || (*prune).part_gen == 0 {
@@ -535,13 +537,12 @@ pub unsafe fn sift_rs_cddir_read_entries_cov(
         let mut wanted = vec![0u8; count.max(1)];
         let pr = &*prune;
         let _ = sift_cddir_cov_mark_pages(
-            cov,
-            ncov,
+            opt_slice(cov, ncov as usize),
             pr.part_gen,
             pr.by_granule,
             pr.granule_lo,
             pr.granule_hi,
-            wanted.as_mut_ptr(),
+            opt_slice_mut(wanted.as_mut_ptr(), n as usize),
             n,
         );
         let mut keep = 0;
@@ -580,7 +581,7 @@ pub unsafe fn sift_rs_col_delta_chain_extents(
             false,
         )?
         .cast::<CSiftExtent>();
-        for (i, &blk) in sift_pg_base::guard::opt_slice(c.blks, c.npages.max(0) as usize)
+        for (i, &blk) in opt_slice(c.blks, c.npages.max(0) as usize)
             .iter()
             .enumerate()
         {
@@ -590,7 +591,7 @@ pub unsafe fn sift_rs_col_delta_chain_extents(
             };
         }
         let base = c.npages.max(0) as usize;
-        for (i, &blk) in sift_pg_base::guard::opt_slice(c.dir_blks, c.ndir.max(0) as usize)
+        for (i, &blk) in opt_slice(c.dir_blks, c.ndir.max(0) as usize)
             .iter()
             .enumerate()
         {

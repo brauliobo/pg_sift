@@ -216,7 +216,7 @@ unsafe fn vet_granule(
                     why,
                     mask.add(w0),
                     &mut kept,
-                    err,
+                    &mut *err,
                 );
                 return_on_error!(err, 0);
                 total += u32::from(kept);
@@ -268,7 +268,14 @@ unsafe fn offer_rows(
                         };
                     }
                 }
-                let _ = sift_pg_topn_op(6, t, ptr::addr_of!(row).cast(), ptr::null_mut(), 0, err);
+                let _ = sift_pg_topn_op(
+                    6,
+                    t,
+                    ptr::addr_of!(row).cast(),
+                    ptr::null_mut(),
+                    0,
+                    &mut *err,
+                );
                 return_on_error!(err);
             }
         }

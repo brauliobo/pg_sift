@@ -30,7 +30,7 @@ use core::ptr;
 use sift_abi::pg::{JSONBOID, NAMEOID};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::abi::SiftColDef;
-unsafe fn raise_jsonb_needs_paths(att_name: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn raise_jsonb_needs_paths(att_name: *const c_char, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let nm = core::ffi::CStr::from_ptr(att_name).to_string_lossy();
         let msg = std::ffi::CString::new(std::format!(
@@ -48,7 +48,7 @@ pub(super) unsafe fn build_rel_with_inner(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     present: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CSiftColRel, SiftStatus> {
     unsafe {
         let r_ptr: *mut CSiftColRel = alloc_arr(mcxt.cast(), 1, true, err)?;
@@ -249,7 +249,7 @@ pub(super) unsafe fn build_rel_with_inner(
         }
         let schema = sift_rs_cschema_create(mcxt, defs, n, err);
         if schema.is_null() {
-            return Err(SiftStatus::from_u32((*err).status));
+            return Err(SiftStatus::from_u32(err.status));
         }
         r.schema = schema;
         let names: *mut *mut c_char = (alloc_arr(mcxt.cast(), n as usize, false, err))?;
@@ -344,9 +344,9 @@ pub unsafe fn sift_r3_rel_build_with_try(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     present: u32,
-    out_rel: *mut *mut c_void,
+    out_rel: &mut *mut c_void,
     out_hash: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match build_rel_with_rs(index, mcxt, present, err) {
@@ -365,7 +365,7 @@ pub unsafe fn sift_r3_rel_stored_layout_try(
     out_stored: *mut bool,
     out_hash: *mut u32,
     out_flags: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if sift_cpg_rel_oid(index) == sift_col_building {
@@ -394,7 +394,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
     from: *const c_char,
     to: *const c_char,
     out_rekeyed: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut cx = ptr::null_mut();
@@ -498,7 +498,7 @@ pub unsafe fn sift_r3_rel_oid_format_try(
     indexoid: u32,
     serving: bool,
     out_major: &mut u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut amc_b0: bool = false;
@@ -549,7 +549,7 @@ pub unsafe fn sift_r3_rel_oid_format_try(
 }
 pub unsafe fn sift_r3_rel_create_plan_memo_try(
     out_cx: &mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_res = ptr::null_mut();
     let st = unsafe { access::sift_cm_memo_context(false, &mut c_res, err) };
@@ -560,7 +560,7 @@ pub unsafe fn sift_r3_rel_create_plan_memo_try(
 }
 pub unsafe fn sift_r3_rel_create_cache_memo_try(
     out_cx: &mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_res = ptr::null_mut();
     let st = unsafe { access::sift_cm_memo_context(true, &mut c_res, err) };
@@ -570,8 +570,8 @@ pub unsafe fn sift_r3_rel_create_cache_memo_try(
     st
 }
 pub unsafe fn sift_r3_rel_cache_snap_state(
-    inval_out: *mut u64,
-    cid_out: *mut u32,
+    inval_out: &mut u64,
+    cid_out: &mut u32,
     xmin_out: *mut u32,
     xmax_out: *mut u32,
     xcnt_out: *mut u32,
@@ -590,7 +590,7 @@ pub unsafe fn sift_r3_rel_private_try(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     out_rel: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::host::table::sift_rs_col_build_rel(index, mcxt, out_rel, err);

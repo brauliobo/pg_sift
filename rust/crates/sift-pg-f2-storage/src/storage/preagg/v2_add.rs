@@ -51,7 +51,7 @@ unsafe fn sift_r3_preagg_v2_cube_granule_try(
     ncells_out: *mut u32,
     cflags_out: *mut u8,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;

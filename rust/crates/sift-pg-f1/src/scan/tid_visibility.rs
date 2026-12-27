@@ -229,7 +229,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
             if cur.sparse == 0 {
                 cur.sparse = 1;
                 for p in 0..cur.v.npages {
-                    if unsafe { sift_cunit_page_sparse_len(&cur.v, p) } > 0 {
+                    if sift_cunit_page_sparse_len(&cur.v, p) > 0 {
                         cur.sparse = 2;
                         break;
                     }
@@ -271,7 +271,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
                     if unsafe { ((*fs).pages[pg / 64] >> (pg & 63)) & 1 } != 0 {
                         select_page(cur, fs, pg, p, soff, &mut offs, &mut curblk)?;
                     }
-                    soff += unsafe { sift_cunit_page_sparse_len(&cur.v, p) };
+                    soff += sift_cunit_page_sparse_len(&cur.v, p);
                 }
             }
         }
@@ -340,7 +340,7 @@ pub(crate) unsafe fn vet_pg_try(
             let src = cur.src;
             let vis = &*cs_ptr::<SiftColVisibilityC>(src, CS_OFF_VISIBILITY);
             let hf = host_out(false, |output, err| {
-                sift_rs_col_hf_unit(src, cu, output, err)
+                sift_rs_col_hf_unit(src, cu, output, &mut *err)
             })?;
             let scnt = sift_col_sel_count(sel);
             let few = hf && !cur.lane && !cur.v.keyed && !cur.av_ready && scnt <= 32;

@@ -46,6 +46,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 /// Prefix of `SiftScopeMapMeasures` (`uint16 n; uint16 built_n; SiftScopeMapMeasure entry[...]`).
 #[repr(C)]
@@ -112,14 +113,14 @@ pub(crate) unsafe fn sift_f2b_hook_scube_add_row(
     r: *const c_void,
     i: u32,
     bin_cut: *const [f64; 2],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_f2a_scube_add_row(c.cast(), r.cast(), i, ptr::null(), bin_cut, err) }
 }
 pub(crate) unsafe fn sift_f2b_hook_sink_day_invariant(
     at: i64,
     nd: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let msg = format!("scope overlay: a row of day {at} of {nd}");
     let cmsg = CString::new(msg).unwrap_or_default();
@@ -130,7 +131,7 @@ pub(crate) unsafe fn sift_f2b_hook_mcxt_alloc_of(
     bytes: usize,
     zero: bool,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cx = sift_pg_mcxt_of(owner);
@@ -144,9 +145,9 @@ pub(crate) unsafe fn sift_f2b_hook_mcxt_alloc_of(
 }
 pub(crate) unsafe fn sift_f2b_hook_allocset_create(
     name: *const c_char,
-    cx: *mut *mut HostMemCtx,
+    cx: &mut *mut HostMemCtx,
     cur: &mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let c = sift_host_current_mcxt();
     *cur = c;
@@ -158,12 +159,16 @@ pub(crate) unsafe fn sift_f2b_hook_spm_owners(
     it: *mut CSiftScopeOwners,
 ) {
     let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_rs_f2a_spm_owners(pm.cast(), m, it.cast::<SiftScopeOwnersC>(), &mut eb) };
+    let _ = unsafe {
+        sift_rs_f2a_spm_owners(pm.cast(), m, &mut *it.cast::<SiftScopeOwnersC>(), &mut eb)
+    };
 }
 pub(crate) unsafe fn sift_f2b_hook_spm_next(it: *mut CSiftScopeOwners, ord: &mut u32) -> bool {
     let mut has = false;
     let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_rs_f2a_spm_next(it.cast::<SiftScopeOwnersC>(), ord, &mut has, &mut eb) };
+    let _ = unsafe {
+        sift_rs_f2a_spm_next(&mut *it.cast::<SiftScopeOwnersC>(), ord, &mut has, &mut eb)
+    };
     has
 }
 pub(crate) unsafe fn sift_f2b_hook_spm_key_of(pm: *const c_void, ord: u32) -> i64 {
@@ -209,11 +214,11 @@ pub(crate) unsafe fn sift_f2b_hook_gone_cacheable(
         p.pair_gen != 0 && p.nchanged == 0 && sift_pg_over_snap_cacheable(p_ptr)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_gone_rowset(p: *const CScopeParts) -> *mut c_void {
-    unsafe { (*p).gone.cast() }
+pub(crate) fn sift_f2b_hook_gone_rowset(p: &CScopeParts) -> *mut c_void {
+    p.gone.cast()
 }
-pub(crate) unsafe fn sift_f2b_hook_added_rowset(p: *const CScopeParts) -> *mut c_void {
-    unsafe { (*p).added.cast() }
+pub(crate) fn sift_f2b_hook_added_rowset(p: &CScopeParts) -> *mut c_void {
+    p.added.cast()
 }
 pub(crate) unsafe fn sift_f2b_hook_scube_row_count(c: *const SiftScopeCubeAccC) -> u64 {
     unsafe { (*c).row_count }
@@ -224,7 +229,7 @@ pub(crate) unsafe fn sift_f2b_hook_scube_flatten_leaves(c: *mut c_void) {
 pub(crate) unsafe fn sift_f2b_hook_scube_merge(
     dst: *mut c_void,
     src: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_f2a_scube_merge(dst.cast(), src.cast(), ptr::null(), err) }
 }
@@ -248,8 +253,8 @@ pub(crate) unsafe fn sift_f2b_hook_scube_dset_append(
     unsafe { sift_scube_dset_append(out.cast(), d, &id, 1) };
     SiftStatus::Ok
 }
-pub(crate) unsafe fn sift_f2b_hook_gone_set_span(p: *mut CScopeParts, sp: CSiftScopeSpan) {
-    unsafe { (*p).gone_span = sp };
+pub(crate) fn sift_f2b_hook_gone_set_span(p: &mut CScopeParts, sp: CSiftScopeSpan) {
+    p.gone_span = sp;
 }
 pub(crate) fn sift_f2b_hook_gone_mark_clean(p: &mut CScopeParts) {
     p.gone_loaded = CSiftScopeSpan {
@@ -293,7 +298,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_take_out(
     s: *const c_void,
     q: *const CSiftScopeQueryNeeds,
     ok: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_rs_f2a_scope_cube_take_out(
@@ -311,7 +316,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_added_cube_span(
     sp: CSiftScopeSpan,
     out: *mut c_void,
     has: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sc = &*sc_ptr;
@@ -333,7 +338,7 @@ pub(crate) unsafe fn sift_f2b_hook_rowset_index_prep(
     rf: &mut *const u32,
     mem: &mut *const i64,
     pm_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let a = &*a_ptr;
@@ -434,7 +439,7 @@ pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(
                 return true;
             }
         }
-        for s in sift_pg_base::guard::opt_slice(p.s, p.n.max(0) as usize) {
+        for s in opt_slice(p.s, p.n.max(0) as usize) {
             if !(sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), xmin)) {
                 return true;
             }
@@ -442,13 +447,13 @@ pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(
         false
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_keys_mask_lookup_or_slot(
-    p_ptr: *mut CScopeParts,
-    sp_ptr: *const CSiftScopeSpan,
+pub(crate) fn sift_f2b_hook_keys_mask_lookup_or_slot(
+    p_ptr: &mut CScopeParts,
+    sp_ptr: &CSiftScopeSpan,
     found: &mut *const c_void,
     slot: &mut i32,
 ) {
-    let (p, sp) = unsafe { (&mut *p_ptr, &*sp_ptr) };
+    let (p, sp) = (&mut *p_ptr, sp_ptr);
     *found = ptr::null();
     for km in &p.keys_mask {
         let a = km.span;
@@ -468,8 +473,8 @@ pub(crate) unsafe fn sift_f2b_hook_keys_mask_fill(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     slot: i32,
     sp: *const CSiftScopeSpan,
-    out: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *const c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &mut *p_ptr;
@@ -499,7 +504,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_strings_get_or_init(
     n: &mut i32,
     ent: &mut *const CSiftScopeMapMeasure,
     al: &mut *mut CMapDispatch,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &mut *p_ptr;
@@ -534,7 +539,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_part_dict_code(
     m_ptr: *const CSiftScopeMapMeasure,
     key_leaf: i32,
     code_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut part = ptr::null_mut();
@@ -569,7 +574,7 @@ pub(crate) unsafe fn sift_f2b_hook_granule_open_for_cells(
     nleaves: i32,
     nrows_out: *mut i32,
     v_buf: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut part = ptr::null_mut();
@@ -582,7 +587,7 @@ pub(crate) unsafe fn sift_f2b_hook_leaf_store_kind(
     p_ptr: *mut CScopeParts,
     leaf: i32,
     kind: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rel = (*p_ptr).rel;
@@ -598,7 +603,7 @@ pub(crate) unsafe fn sift_f2b_hook_granule_decode_col(
     sv: *mut CSiftStrCell,
     nl: *mut bool,
     tag: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_granule_decode_col(v_buf, leaf, iv, fv, sv, nl, tag, err) }
 }
@@ -607,7 +612,7 @@ pub(crate) unsafe fn sift_f2b_hook_copy_cstr_in(
     src: *const u8,
     len: u32,
     copy_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = (crate::f2::scope::store::common::host_alloc_in(
@@ -639,7 +644,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
     leaves: *const i32,
     nl: i32,
     cells: *mut CSiftF2ScopeCell,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p_ptr = (*sc_ptr).entity.arg;
@@ -663,7 +668,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
 pub(crate) use super::dv_rt::*;
 unsafe fn alloc_map_dispatch(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         let pcx = sift_pg_mcxt_of(p_ptr);

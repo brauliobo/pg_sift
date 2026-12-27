@@ -126,8 +126,8 @@ pub unsafe fn call_group_acc_fn(
     g: *const c_void,
     acc: *const c_void,
     mask: u32,
-    found_out: *mut bool,
-    err: *mut SiftErrBuf,
+    found_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::common::status(
@@ -141,7 +141,7 @@ pub(crate) unsafe fn native_call_group_acc_fn(
     g: *const c_void,
     acc: *const c_void,
     mask: u32,
-    found_out: *mut bool,
+    found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_out(
@@ -163,7 +163,7 @@ pub unsafe fn leaf_sort_put(
     n: i32,
     values: *const u64,
     isnull: *const bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         leaf_void(

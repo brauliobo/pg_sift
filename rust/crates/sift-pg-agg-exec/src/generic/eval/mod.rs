@@ -223,10 +223,10 @@ pub fn gen_advance(
         Ok(())
     }
 }
-pub fn gen_combine(ag: u64, j: c_int, d: *mut CAggAcc, s: *const CAggAcc) -> Result<(), SiftError> {
+pub fn gen_combine(ag: u64, j: c_int, d: *mut CAggAcc, s: &CAggAcc) -> Result<(), SiftError> {
     let (da, sa, ga) = unsafe {
         let ag = &*(ag as usize as *const CAggGen);
-        (&mut *d, &*s, (*ag.agg.add(j as usize)) as usize as u64)
+        (&mut *d, s, (*ag.agg.add(j as usize)) as usize as u64)
     };
     if (sa.n & AGGGEN_INIT) == 0 {
         return Ok(());
@@ -372,10 +372,10 @@ pub fn gen_final(ag: u64, ga: u64, acc: *mut CAggAcc) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn gen_state_put(ag: u64, j: c_int, acc: *const CAggAcc, buf: u64) -> Result<(), SiftError> {
+fn gen_state_put(ag: u64, j: c_int, acc: &CAggAcc, buf: u64) -> Result<(), SiftError> {
     let (a, ga) = unsafe {
         let ag = &*(ag as usize as *const CAggGen);
-        (&*acc, (*ag.agg.add(j as usize)) as usize as u64)
+        (acc, (*ag.agg.add(j as usize)) as usize as u64)
     };
     if !gen_carries_value(a.n) {
         return Ok(());

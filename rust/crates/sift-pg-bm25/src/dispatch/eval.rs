@@ -10,6 +10,8 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+#[cfg(feature = "host-pg")]
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 use std::collections::HashMap;
 #[repr(C)]
@@ -41,7 +43,7 @@ pub(crate) unsafe fn eval_mtab_inc(
     delta: u32,
     set_mode: bool,
     out_ent: *mut *mut CWbufTermEnt,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if (*mtab_slot).is_null() {
@@ -109,7 +111,7 @@ pub(crate) fn eval_limit_plan_expansions() -> c_int {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 0).run() }.i3 as c_int
 }
 #[inline]
-pub(crate) unsafe fn eval_count_gate(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn eval_count_gate(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 0).call(err) }
 }
 #[inline]
@@ -146,7 +148,7 @@ unsafe extern "C" {
 pub(crate) unsafe fn eval_dir_read(
     index: *mut HostRel,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_out(out, err, || {
@@ -178,7 +180,7 @@ pub(crate) unsafe fn eval_index_k1_b(index: *mut HostRel, k1: *mut f32, b: *mut 
     }
 }
 #[inline]
-pub(crate) unsafe fn eval_query_leaves_err(max_leaves: c_int, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn eval_query_leaves_err(max_leaves: c_int, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg_leaf!(crate::dispatch::Bm25Query; i0: 0, i1: i64::from(max_leaves)).call(err) }
 }
 pub(crate) unsafe fn eval_state_open_dir_raw(
@@ -186,7 +188,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
     mcxt: *mut HostMemCtx,
     dir: *const c_void,
     out: *mut *mut CSiftIndexState,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut raw_s = ptr::null_mut();
@@ -320,7 +322,7 @@ pub(crate) unsafe fn eval_vis_sb_mask(
     vis: *mut c_void,
     sb: u32,
     allvis: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
@@ -337,7 +339,7 @@ pub(crate) unsafe fn eval_vis_filter_page(
     blk: u32,
     offmask: *mut u64,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_out(out, err, || {
@@ -381,7 +383,7 @@ pub(crate) unsafe fn eval_call_group_verify(
     keys: *mut i64,
     nullmask: *mut u8,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(arg, tid, need_doc, doc, keys, nullmask)) }
 }
@@ -391,7 +393,7 @@ pub(crate) unsafe fn eval_call_page_fn(
     arg: *mut c_void,
     blk: u32,
     offmask: *const u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_void(err, || cb(arg, blk, offmask)) }
 }
@@ -402,7 +404,7 @@ pub(crate) unsafe fn eval_call_page_step(
     blk: u32,
     offmask: *const u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(arg, blk, offmask)) }
 }
@@ -411,7 +413,9 @@ pub(crate) unsafe fn eval_call_page_step(
 pub(crate) unsafe fn eval_wbuf_bloom_has(bloom: *const u64, nwords: c_int, hash: u32) -> bool {
     #[cfg(feature = "host-pg")]
     {
-        unsafe { crate::entry::helpers::wbuf_bloom_has_rs(bloom, nwords, hash) }
+        unsafe {
+            crate::entry::helpers::wbuf_bloom_has_rs(opt_slice(bloom, nwords.max(0) as usize), hash)
+        }
     }
     #[cfg(not(feature = "host-pg"))]
     {
@@ -469,7 +473,7 @@ pub(crate) unsafe fn eval_wbuf_next(
         #[cfg(feature = "host-pg")]
         {
             crate::guard::run_ffi(err, || {
-                crate::planner_maintenance::wread::wbuf_next_st(r, doc, out)
+                crate::planner_maintenance::wread::wbuf_next_st(r, &mut *doc, out)
             })
         }
         #[cfg(not(feature = "host-pg"))]
@@ -684,7 +688,7 @@ pub(crate) fn runs_visit_finish() {
 pub(crate) unsafe fn runs_test_merge_term(
     nterms: u32,
     df: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 1, u0: u64::from(nterms), u1: df)
@@ -697,7 +701,7 @@ pub(crate) unsafe fn runs_report_progress(
     cb: unsafe extern "C" fn(u64, u64),
     done: u64,
     total: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_void(err, || cb(done, total)) }
 }

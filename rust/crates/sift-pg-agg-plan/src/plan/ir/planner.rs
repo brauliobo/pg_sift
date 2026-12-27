@@ -119,11 +119,11 @@ pub unsafe fn sift_rs_pb_cte_driver_drop(drv: *mut c_void) {
     }
 }
 pub unsafe fn sift_rs_pb_cte_driver_begin(
-    drv: *mut CteDriverWithCsv,
-    ir: *const SiftRsQueryIr,
-    cat: *const SiftRsStoreCatalog,
-    step_out: *mut SiftRsPbCteStep,
-    err: *mut SiftErrBuf,
+    drv: &mut CteDriverWithCsv,
+    ir: &SiftRsQueryIr,
+    cat: &SiftRsStoreCatalog,
+    step_out: &mut SiftRsPbCteStep,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -139,10 +139,10 @@ pub unsafe fn sift_rs_pb_cte_driver_begin(
     }
 }
 pub unsafe fn sift_rs_pb_cte_driver_feed(
-    drv: *mut CteDriverWithCsv,
-    summary: *const SiftRsPbStmtSummary,
-    step_out: *mut SiftRsPbCteStep,
-    err: *mut SiftErrBuf,
+    drv: &mut CteDriverWithCsv,
+    summary: &SiftRsPbStmtSummary,
+    step_out: &mut SiftRsPbCteStep,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

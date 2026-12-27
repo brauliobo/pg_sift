@@ -345,7 +345,7 @@ unsafe fn bind_arm(
     plan: &mut StreamPlan,
     arm_idx: usize,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -613,7 +613,7 @@ unsafe fn bind_arm(
                     return SiftStatus::Ok;
                 }
                 common = sift_r3_pg_list_append_in(cur_cx, common.cast(), q, err).cast();
-                if (*err).status != 0 {
+                if err.status != 0 {
                     return status_from_err(err);
                 }
             }
@@ -629,7 +629,7 @@ unsafe fn bind_arm(
 pub(crate) unsafe fn two_stream_bind_inner(
     plan: &mut StreamPlan,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;

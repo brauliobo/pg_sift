@@ -416,23 +416,18 @@ pub(crate) unsafe fn sift_host_derived_repalloc_records(
     old: *mut SiftDerivedRecord,
     cap: c_int,
 ) -> *mut SiftDerivedRecord {
-    unsafe {
-        sift_host_preagg_repalloc(old.cast(), (cap as usize) * size_of::<SiftDerivedRecord>())
-            .cast()
-    }
+    sift_host_preagg_repalloc(old.cast(), (cap as usize) * size_of::<SiftDerivedRecord>()).cast()
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_repalloc_sources(
     old: *mut SiftDerivedSourcePart,
     cap: c_int,
 ) -> *mut SiftDerivedSourcePart {
-    unsafe {
-        sift_host_preagg_repalloc(
-            old.cast(),
-            (cap as usize) * size_of::<SiftDerivedSourcePart>(),
-        )
-        .cast()
-    }
+    sift_host_preagg_repalloc(
+        old.cast(),
+        (cap as usize) * size_of::<SiftDerivedSourcePart>(),
+    )
+    .cast()
 }
 pub(crate) use sift_pg_agg_exec::abi::pg_sys::pstrdup as sift_host_derived_pstrdup;
 #[inline]
@@ -554,9 +549,9 @@ pub(crate) unsafe fn sift_host_derived_base_is_table_global(
 #[inline]
 pub(crate) unsafe fn sift_host_derived_spec_is_global(
     ops: *const CDerivedOps,
-    spec: *const CPreaggIndexSpec,
+    spec: &CPreaggIndexSpec,
 ) -> bool {
-    unsafe { (*ops).kind == SIFT_AM_PREAGG && (*spec).granularity == SIFT_PREAGG_GLOBAL }
+    unsafe { (*ops).kind == SIFT_AM_PREAGG && spec.granularity == SIFT_PREAGG_GLOBAL }
 }
 #[inline]
 pub(crate) fn sift_host_derived_maint_skip_snapshot() {

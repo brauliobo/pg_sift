@@ -14,7 +14,7 @@ unsafe fn build_end_emit(
         let (v, sp) = {
             sift_f2a_bld_phase_visit(3);
             sift_f2a_bld_phase_visit(4);
-            let v = bld_view(b);
+            let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             (v, sp)
         };
@@ -78,7 +78,7 @@ unsafe fn build_end_emit(
             p.hdr.member_leaf = sp.member_leaf;
             p.hdr.time_leaf = sp.time_leaf;
             p.hdr.topk = u16::from(sp.topk);
-            sift_emit_parts(p, sp.source, *v.parts_ptr, *v.nparts);
+            sift_emit_parts(&mut *p, sp.source, *v.parts_ptr, *v.nparts);
             p.hdr.total_granules = u64::from(*v.total_granules);
             p.hdr.schema_hash = sp.schema_hash;
             p.hdr.meta_epoch = sp.meta_epoch;
@@ -148,9 +148,9 @@ unsafe fn build_end_emit(
             return status_begin;
         }
         *stp = st;
-        sift_emit_stream_set_budget(st, *v.pool_budget_ptr);
+        sift_emit_stream_set_budget(&mut *st, *v.pool_budget_ptr);
         if !sp.end_peak_bytes.is_null() {
-            sift_emit_stream_set_peak(st, v.mcxt, sp.end_peak_bytes);
+            sift_emit_stream_set_peak(&mut *st, v.mcxt, sp.end_peak_bytes);
         }
         sift_scpool_close(v.l0pool);
         sift_scpool_close(v.entries_pool);
@@ -236,7 +236,7 @@ unsafe fn build_end_emit(
             }
         }
         let l1_sec = sift_scpool_section(v.l1pool);
-        update_stream_room(b, &sp, st);
+        update_stream_room(b, &sp, &mut *st);
         let mut key_cx = ptr::null_mut();
         let st_kcx = sift_f2a_allocset_exact_create(
             v.run_cx,
@@ -357,7 +357,7 @@ unsafe fn build_end_emit(
             }
             let raw_n = ev_n + u32::from(has_final);
             if status.is_ok() {
-                status = sift_rs_f2a_emit_stream_key_begin(st, err);
+                status = sift_rs_f2a_emit_stream_key_begin(&mut *st, err);
             }
             if status.is_ok() {
                 if evictions > 0 && raw_n > 1 {
@@ -583,7 +583,7 @@ unsafe fn build_end_emit(
                     }
                 }
                 if status.is_ok() && (ki & 15) == 0 {
-                    update_stream_room(b, &sp, st);
+                    update_stream_room(b, &sp, &mut *st);
                 }
                 if status.is_ok() {
                     status = sift_rs_f2a_emit_stream_key_finish(st, rec, err);

@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_rs_cseg_hll(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
-    len: *mut u32,
+    len: &mut u32,
     out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

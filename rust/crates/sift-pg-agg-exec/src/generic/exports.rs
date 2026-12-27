@@ -234,7 +234,7 @@ fn call_gen(entry: u32, a: [u64; 6], i0: i64, i1: i64) -> [u64; 4] {
         })
     }
 }
-pub unsafe fn sift_agg_spec_has_gen(spec: *const c_void) -> bool {
+pub fn sift_agg_spec_has_gen(spec: *const c_void) -> bool {
     call_gen(60, [p2u(spec), 0, 0, 0, 0, 0], 0, 0)[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_vec_of_gen(spec: *const c_void, v: c_int) -> bool {
@@ -267,10 +267,10 @@ pub unsafe fn sift_agg_gen_serial_why(
 ) -> *const c_char {
     call_gen(64, [p2u(root.cast()), p2u(a), 0, 0, 0, 0], 0, 0)[0] as usize as *const c_char
 }
-pub unsafe fn agg_gen_new(spec: *const c_void, cx: *mut c_void, limit: u64) -> *mut c_void {
+pub fn agg_gen_new(spec: *const c_void, cx: *mut c_void, limit: u64) -> *mut c_void {
     call_gen(65, [p2u(spec), p2u(cx), limit, 0, 0, 0], 0, 0)[0] as usize as *mut c_void
 }
-pub unsafe fn agg_gen_free(ag: *mut c_void) {
+pub fn agg_gen_free(ag: *mut c_void) {
     let _ = call_gen(66, [p2u(ag), 0, 0, 0, 0, 0], 0, 0);
 }
 pub unsafe extern "C" fn agg_gen_fold(
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn agg_gen_fold(
         i64::from(r),
     );
 }
-pub unsafe fn agg_gen_combine(ag: *mut c_void, j: c_int, d: *mut c_void, s: *const c_void) {
+pub fn agg_gen_combine(ag: *mut c_void, j: c_int, d: *mut c_void, s: *const c_void) {
     let _ = call_gen(68, [p2u(ag), p2u(d), p2u(s), 0, 0, 0], i64::from(j), 0);
 }
 pub unsafe extern "C" fn agg_gen_datum(
@@ -300,10 +300,10 @@ pub unsafe extern "C" fn agg_gen_datum(
     unsafe { *isnull = out[1] != 0 };
     out[0] as usize
 }
-pub unsafe fn agg_gen_finish(ag: *mut c_void, g: *mut c_void) {
+pub fn agg_gen_finish(ag: *mut c_void, g: *mut c_void) {
     let _ = call_gen(70, [p2u(ag), p2u(g), 0, 0, 0, 0], 0, 0);
 }
-pub unsafe fn agg_gen_state_stream(
+pub fn agg_gen_state_stream(
     ag: *mut c_void,
     j: c_int,
     acc: *const c_void,
@@ -318,7 +318,7 @@ pub unsafe fn agg_gen_state_stream(
         i64::from(first),
     )[0] != 0
 }
-pub unsafe fn agg_gen_state_put(ag: *mut c_void, j: c_int, acc: *const c_void, buf: *mut c_void) {
+pub fn agg_gen_state_put(ag: *mut c_void, j: c_int, acc: *const c_void, buf: *mut c_void) {
     let _ = call_gen(72, [p2u(ag), p2u(acc), p2u(buf), 0, 0, 0], i64::from(j), 0);
 }
 pub unsafe fn agg_gen_state_take(
@@ -337,22 +337,22 @@ pub unsafe fn agg_gen_state_take(
         )[0] as usize as *const c_char
     }
 }
-pub unsafe fn agg_gen_hold(ag: *mut c_void) {
+pub fn agg_gen_hold(ag: *mut c_void) {
     let _ = call_gen(74, [p2u(ag), 0, 0, 0, 0, 0], 0, 0);
 }
-pub unsafe fn agg_gen_release(ag: *mut c_void) {
+pub fn agg_gen_release(ag: *mut c_void) {
     let _ = call_gen(75, [p2u(ag), 0, 0, 0, 0, 0], 0, 0);
 }
-pub unsafe fn agg_gen_restart(ag: *mut c_void) {
+pub fn agg_gen_restart(ag: *mut c_void) {
     let _ = call_gen(76, [p2u(ag), 0, 0, 0, 0, 0], 0, 0);
 }
-pub unsafe fn agg_gen_unbound(ag: *mut c_void) {
+pub fn agg_gen_unbound(ag: *mut c_void) {
     let _ = call_gen(77, [p2u(ag), 0, 0, 0, 0, 0], 0, 0);
 }
-pub unsafe fn agg_gen_bytes(ag: *const c_void) -> u64 {
+pub fn agg_gen_bytes(ag: *const c_void) -> u64 {
     call_gen(78, [p2u(ag), 0, 0, 0, 0, 0], 0, 0)[0]
 }
-pub unsafe fn agg_gen_can_spill(ag: *const c_void) -> bool {
+pub fn agg_gen_can_spill(ag: *const c_void) -> bool {
     call_gen(79, [p2u(ag), 0, 0, 0, 0, 0], 0, 0)[0] != 0
 }
 #[unsafe(no_mangle)]

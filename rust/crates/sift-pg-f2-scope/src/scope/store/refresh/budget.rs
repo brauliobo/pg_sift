@@ -322,13 +322,13 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
     full: *const c_void,
     mr: *const c_void,
     cap: u64,
-    partial_out: *mut bool,
-    total_out: *mut u32,
+    partial_out: &mut bool,
+    total_out: &mut u32,
     out_ptr: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *partial_out = false;
-        sift_pg_base::guard::write_opt(total_out, 0);
+        *total_out = 0;
         *out_ptr = ptr::null_mut();
         if cap == 0 {
             return Ok(());

@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_tier_cache_slot_gen(
 ) -> u64 {
     let mut gen_out = 0u64;
     unsafe {
-        pg_global::result(|| sift_rs_tier_cache_slot_gen(c, &*ref_p, off, len, &mut gen_out));
+        pg_global::result(|| sift_rs_tier_cache_slot_gen(&*c, &*ref_p, off, len, &mut gen_out));
     }
     gen_out
 }

@@ -28,6 +28,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::{host_result, pg_leaf};
 use sift_pg_table::col_am::rel::am_leaf_plan;
 use std::collections::HashMap;
@@ -275,7 +276,7 @@ pub(super) fn fold_segments(
                             }
                             let nsb = (*seg).nsb;
                             rc_fold_pre_add_rs(
-                                spec, &census, nsb, is_scope, rg, gu, sg, su, pre_out,
+                                &*spec, &census, nsb, is_scope, rg, gu, sg, su, pre_out,
                             );
                         } else {
                             for c in 0..ncols {
@@ -300,7 +301,12 @@ pub(super) fn fold_segments(
                 sift_col_pre_folds[0].fetch_add(1, Ordering::Relaxed);
             }
             if !is_pre {
-                rc_fold_finish_leaf_rs(schema, segs_ptr, nsegs, st_out, zs_out)?;
+                rc_fold_finish_leaf_rs(
+                    schema,
+                    opt_slice(segs_ptr, nsegs.max(0) as usize),
+                    st_out,
+                    zs_out,
+                )?;
             }
             Ok(nfold)
         })();

@@ -27,6 +27,7 @@ use core::{ptr, slice};
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 fn cache_read_staged(
     via: &CTierVia,
     r: &CTierRemote,
@@ -463,7 +464,13 @@ pub(crate) fn remote_read_impl(
                     return Ok(lrc);
                 }
                 let mut first = 0u32;
-                let n = sift_tier_ranges_cover(leaf.cast(), nleaf, at, off + len - at, &mut first);
+                let n = sift_tier_ranges_cover(
+                    opt_slice(leaf.cast(), nleaf as usize),
+                    nleaf,
+                    at,
+                    off + len - at,
+                    &mut first,
+                );
                 if n == 0 || (*leaf.add(first as usize)).off > at {
                     let ks = cstr_str(r.key.as_ptr());
                     return Ok(write_tier_err(
@@ -515,7 +522,13 @@ pub(crate) fn remote_read_impl(
             return Ok(SIFT_TIER_OK);
         }
         let mut first = 0u32;
-        let n = sift_tier_ranges_cover(r.ranges.cast(), r.hdr.nranges, off, len, &mut first);
+        let n = sift_tier_ranges_cover(
+            opt_slice(r.ranges.cast(), r.hdr.nranges as usize),
+            r.hdr.nranges,
+            off,
+            len,
+            &mut first,
+        );
         let (mut at, mut i) = (off, first);
         while i < first + n && at < off + len {
             let ri = *r.ranges.add(i as usize);
@@ -655,8 +668,8 @@ pub unsafe fn sift_rs_tier_remote_open(
     }
 }
 pub unsafe fn sift_rs_tier_remote_read(
-    via: *const CTierVia,
-    r: *mut CTierRemote,
+    via: &CTierVia,
+    r: &mut CTierRemote,
     off: u64,
     len: u64,
     dst: *mut c_void,
@@ -664,7 +677,7 @@ pub unsafe fn sift_rs_tier_remote_read(
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rc = remote_read_impl(&*via, &mut *r, off, len, dst.cast(), tier_err)?;
+        let rc = remote_read_impl(via, &mut *r, off, len, dst.cast(), tier_err)?;
         rc_out.write(rc);
         Ok(())
     }

@@ -31,10 +31,10 @@ pub unsafe fn sift_wal_flush_inserted() {
         });
     }
 }
-pub(crate) unsafe fn dir_pin_rs(
+pub(crate) fn dir_pin_rs(
     index: *mut sift_abi::HostRel,
     out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut b = INVALID_BUFFER;
     let mut _p = ptr::null_mut();
@@ -311,7 +311,7 @@ pub(crate) fn f1c_test_fault_error(after: bool, updates: i32) {
 pub extern "C" fn sift_store_dir_test_chain_point() {
     let mut kind = 0;
     let mut updates = 0;
-    if unsafe { sift_rs_f1_dir_test_chain_point(&mut kind, &mut updates) } {
+    if sift_rs_f1_dir_test_chain_point(&mut kind, &mut updates) {
         f1c_test_sigkill_rs(kind, 1, updates, 0);
     }
 }
@@ -334,7 +334,7 @@ pub extern "C" fn sift_store_dir_test_point(after: bool) {
     let mut kind = 0;
     let mut msg_kind = 0;
     let mut updates = 0;
-    if unsafe { sift_rs_f1_dir_test_point(after, &mut kind, &mut msg_kind, &mut updates) } {
+    if sift_rs_f1_dir_test_point(after, &mut kind, &mut msg_kind, &mut updates) {
         f1c_test_sigkill_rs(kind, msg_kind, updates, 0);
     }
 }

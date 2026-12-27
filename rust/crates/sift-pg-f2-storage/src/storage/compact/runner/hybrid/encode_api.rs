@@ -30,6 +30,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::format::SIFT_F2_FMT_2_4;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
 /// C-ABI mirror of `SiftGranuleIn` (`src/col/granule/granule.h`, 96 bytes).
 #[repr(C)]
@@ -322,10 +323,10 @@ pub unsafe fn sift_hybrid_encode_slice(
         let km_ncols = c_int::from(h.km_spec_ncols);
         pg_result(h.rel, || {
             sift_rs_hyb_encode_zones_and_strides(
-                gcols,
+                opt_slice(gcols, nc.max(0) as usize),
                 nc,
                 cnt,
-                encs,
+                opt_slice(encs, nc.max(0) as usize),
                 sp.sort_cols,
                 km_ncols,
                 sp.time_col,

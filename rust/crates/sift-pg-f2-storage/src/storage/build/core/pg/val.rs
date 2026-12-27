@@ -66,7 +66,7 @@ pub unsafe fn sift_r3_val_cv_broadcast(cv: *mut u8) {
     let mut r = SiftF2BlReq::default().with_i32s([2, 4]).p(0, cv);
     unsafe { bl_fast(1, &mut r) };
 }
-pub unsafe fn sift_r3_val_open_temp_try(out_fd: *mut c_int, err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_val_open_temp_try(out_fd: &mut c_int, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut r = SiftF2BlReq::default().with_i32s([1, 0]);
         let st = bl_op(3, &mut r, err);
@@ -436,7 +436,7 @@ pub unsafe fn sift_r3_val_cands_insert_end_try(
     ins: *mut c_void,
     snap: *mut sift_abi::HostSnap,
     c: *mut CCandidateRows,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {

@@ -35,10 +35,10 @@ unsafe fn explain_reading(
         let phases = phases_slice();
         let resources = resources_slice();
         let phase = &phases[r.phase as usize];
-        st_try!(explain_open(es, c"Resource", None, true, err));
+        st_try!(explain_open(es, c"Resource", None, true, &mut *err));
         if let Some(ri) = m.res_idx {
             let res = &resources[ri];
-            st_try!(explain_resource_inner(es, ri as c_int, err));
+            st_try!(explain_resource_inner(es, ri as c_int, &mut *err));
             st_try!(explain_text(es, c"Action", res.action, err));
             st_try!(explain_text(es, c"Owner ID", res.site, err));
             st_try!(explain_text(es, c"Bound Source", phase.source, err));
@@ -160,7 +160,7 @@ unsafe fn explain_reading(
                 st_try!(explain_text(es, c"Reason", lbl.as_ptr(), err));
             }
         }
-        explain_close(es, c"Resource", None, true, err)
+        explain_close(es, c"Resource", None, true, &mut *err)
     }
 }
 fn emit_reading(

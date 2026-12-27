@@ -24,7 +24,7 @@ unsafe fn entity_scan_pk_eq(
     unsafe {
         for _depth in 0..16 {
             let mut step = CTwoPsStep::default();
-            sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, err);
+            sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, &mut *err);
             return_on_error!(err, false);
             match step.kind {
                 2 => {
@@ -41,7 +41,7 @@ unsafe fn entity_scan_pk_eq(
             }
         }
         let mut step = CTwoPsStep::default();
-        sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, err);
+        sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, &mut *err);
         return_on_error!(err, false);
         if step.kind == 4 {
             if let Some(v) = val_out {
@@ -61,7 +61,7 @@ unsafe fn base_pair_matches(
 ) -> bool {
     unsafe {
         let mut step = CTwoPsStep::default();
-        sift_f2pg_two_ps_inspect(ps, kslot, pslot, h, false, -1, &mut step, err);
+        sift_f2pg_two_ps_inspect(ps, kslot, pslot, h, false, -1, &mut step, &mut *err);
         return_on_error!(err, false);
         match step.kind {
             1 => {
@@ -185,7 +185,7 @@ pub(crate) unsafe fn two_preagg_derived_keys_match(
     ext: &CSiftTwoExtPlan,
     o: &CSiftF2GranOffer,
     h: &SiftDerivedListHdr,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let dl = &ext.dead_lookup;

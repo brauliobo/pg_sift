@@ -25,12 +25,13 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, SIFT_PDIM_DICT32};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 pub(crate) unsafe fn sift_f2b_hook_mm_count(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     sink: Option<unsafe extern "C" fn(*mut c_void, *const CSiftScopeMapMeasure, u64)>,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &*p_ptr;
@@ -233,7 +234,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_pick(
     st_ptr: *const sift_pg_table::types::CSiftF2Store,
     c_ptr: *mut c_void,
     ms_ptr: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut im, mut ic, mut n) = (ptr::null_mut(), ptr::null_mut(), 0u32);
@@ -251,8 +252,8 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
     cd_ptr: *const c_void,
     c_ptr: *mut c_void,
     ms_ptr: *mut c_void,
-    ok_out: *mut bool,
-    _err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(ms_ptr.cast::<CScopeMapMeasures>(), 0, 1);
@@ -295,7 +296,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_from_p1(
             if (*cd.dicts.add(key as usize)).is_null() {
                 continue;
             }
-            for (x, &freq) in sift_pg_base::guard::opt_slice(kc.dict_freq, kc.dict_n as usize)
+            for (x, &freq) in opt_slice(kc.dict_freq, kc.dict_n as usize)
                 .iter()
                 .enumerate()
             {
@@ -338,7 +339,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
     sc_ptr: *mut c_void,
     c_ptr: *mut c_void,
     ms_ptr: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let sc = unsafe { &*sc_ptr.cast::<CScopeCursor>() };
     if !unsafe { sift_f2b_hook_mm_possible(sc.store, c_ptr) } {
@@ -371,7 +372,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_want(
     s_ptr: *mut c_void,
     mm: CSiftMeasMask,
     w: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &*p_ptr;
@@ -399,12 +400,12 @@ pub(crate) unsafe fn sift_f2b_hook_mm_want(
 pub(crate) unsafe fn sift_f2b_hook_mm_part_exact(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
-    m_ptr: *const CSiftScopeMapMeasure,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    m_ptr: &CSiftScopeMapMeasure,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let m = &*m_ptr;
+        let m = m_ptr;
         let Some((pr, k, v)) = (match map_phys_of(p_ptr, s_ptr, m, err) {
             Ok(v) => v,
             Err(e) => return e,
@@ -432,9 +433,9 @@ pub(crate) unsafe fn sift_f2b_hook_mm_granule_elems(
     w: *const bool,
     par: i32,
     ch: i32,
-    no: *mut u32,
-    co: *mut *mut CSiftStrCell,
-    err: *mut SiftErrBuf,
+    no: &mut u32,
+    co: &mut *mut CSiftStrCell,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut gd = CSiftGranuleDesc::default();
@@ -486,8 +487,7 @@ unsafe fn map_key_check_or_append(
                 &mut a.n,
                 a.slot_cut.as_mut_ptr(),
                 rep,
-                s,
-                l,
+                opt_slice(s, l as usize),
                 true,
             );
         }
@@ -498,8 +498,7 @@ unsafe fn map_key_check_or_append(
             &mut n_ro,
             m.slot_cut.as_ptr().cast_mut(),
             rep,
-            s,
-            l,
+            opt_slice(s, l as usize),
             false,
         )
     }
@@ -510,7 +509,7 @@ unsafe fn map_leaf_complete(
     ms: *const CScopeMapMeasures,
     rep: &CSiftScopeMapMeasure,
     ap: *mut CScopeMapMeasures,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let Some((pr, k, v)) = map_phys_of(p_ptr, s_ptr, rep, err)? else {
@@ -550,8 +549,8 @@ unsafe fn map_leaf_complete(
 pub(crate) unsafe fn sift_f2b_hook_mm_slot_complete(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (p, mut ok) = (&*p_ptr, true);
@@ -599,8 +598,8 @@ pub(crate) unsafe fn sift_f2b_hook_mm_slot_complete(
 pub(crate) unsafe fn sift_f2b_hook_mm_append(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     ms_ptr: *mut CScopeMapMeasures,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &*p_ptr;

@@ -126,7 +126,7 @@ fn ord_held(o: &ColOrd) -> usize {
         + o.ncap as usize * size_of::<u64>()
         + o.rcap as usize * size_of::<OrdRow>()
 }
-unsafe fn ord_spill(o: *mut ColOrd, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn ord_spill(o: *mut ColOrd, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         ord_spill_visit();
         let mem_kb = ord_work_mem_kb().saturating_sub(ord_held(&*o) / 1024);
@@ -201,7 +201,7 @@ unsafe fn ord_room(
     arr: *mut *mut c_void,
     cap: &mut u32,
     esize: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let ncap = (*cap * 2).max(1024);
@@ -231,7 +231,7 @@ unsafe fn ord_add(
     k: i64,
     knull: bool,
     tid: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe fn ord_push<T>(
         o: *mut ColOrd,
@@ -239,7 +239,7 @@ unsafe fn ord_add(
         len: *mut u32,
         cap: *mut u32,
         val: T,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
         unsafe {
             if *len < *cap
@@ -300,7 +300,7 @@ unsafe fn ord_add(
 unsafe fn ord_sort(
     scan: *mut sift_abi::HostIndexScan,
     o: *mut ColOrd,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let (mut n, mut tids, mut vals, mut isnull) = (0u32, ptr::null(), ptr::null(), ptr::null());
@@ -356,7 +356,7 @@ unsafe fn ord_sort(
         Ok(())
     }
 }
-unsafe fn ord_next_group(o: *mut ColOrd, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+unsafe fn ord_next_group(o: *mut ColOrd, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     unsafe {
         let prev = (*o).g;
         (*o).g = ptr::null_mut();
@@ -407,7 +407,7 @@ unsafe fn ord_next_group(o: *mut ColOrd, err: *mut SiftErrBuf) -> Result<bool, S
 unsafe fn ord_pair_open(
     scan: *mut sift_abi::HostIndexScan,
     so: &mut ColScanOpaqueC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let o = so.ord as *mut ColOrd;
@@ -468,7 +468,7 @@ unsafe fn ord_open(
     scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     desc: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         check_status(ord_open_heap_first_pg_try(scan, so, err))?;
@@ -545,7 +545,7 @@ unsafe fn ord_remember(
     key: i64,
     isnull: bool,
     tid: &CItemPointerData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let m = OrdMark {
@@ -619,7 +619,7 @@ unsafe fn ord_give(
     key: i64,
     isnull: bool,
     tid: &CItemPointerData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if (*o).marked {
@@ -647,7 +647,7 @@ pub(crate) unsafe fn ordered_next_impl(
     scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
     dir: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut o = (*so).ord as *mut ColOrd;
@@ -821,7 +821,7 @@ pub(crate) unsafe fn ordered_next_impl(
 }
 pub(crate) unsafe fn ordered_end_impl(
     so: *mut ColScanOpaqueC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let o = (*so).ord as *mut ColOrd;
@@ -869,6 +869,6 @@ pub unsafe fn sift_col_ordered_mark(so: *mut ColScanOpaqueC) {
         (*o).marked = true;
     }
 }
-pub unsafe fn sift_col_ordered_restore(so: *mut ColScanOpaqueC) {
-    unsafe { (*((*so).ord as *mut ColOrd)).replay = 0 };
+pub unsafe fn sift_col_ordered_restore(so: &ColScanOpaqueC) {
+    unsafe { (*(so.ord as *mut ColOrd)).replay = 0 };
 }

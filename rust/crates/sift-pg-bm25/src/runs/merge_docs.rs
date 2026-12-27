@@ -12,7 +12,7 @@ use std::collections::BinaryHeap;
 /* ---- Batch & Merge (`runs/merge.c`) ---- */
 pub(super) unsafe fn batch_flush_rs(
     bt: &mut CBatch,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if bt.n > 0 {
@@ -47,7 +47,7 @@ pub(super) unsafe fn put_run_posting_rs(
     dl: u16,
     rec: *const u8,
     len: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let run = &mut *bt.run;
@@ -72,7 +72,7 @@ pub(super) unsafe fn batch_put_rs(
     dl: u16,
     rec: *const u8,
     len: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if !bt.run.is_null() {
@@ -128,7 +128,7 @@ pub(super) unsafe fn batch_put_rs(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_r3_batch_flush(bt: *mut CBatch, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_r3_batch_flush(bt: *mut CBatch, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         match batch_flush_rs(&mut *bt, err) {
             Ok(()) => SiftStatus::Ok,
@@ -143,7 +143,7 @@ pub unsafe fn sift_rs_r3_batch_put(
     dl: u16,
     rec: *const u8,
     len: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match batch_put_rs(&mut *bt, key, tf, dl, rec, len, err) {
@@ -163,7 +163,7 @@ unsafe fn out_docs_rs(
     nulls: &[u8],
     layout: u16,
     n: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if !mo.sw.is_null() {
@@ -204,7 +204,7 @@ unsafe fn out_docs_rs(
 unsafe fn report_merge_docs_rs(
     mo: &CMergeOut,
     done: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     if mo.home.is_null() {
         return Ok(());
@@ -242,7 +242,7 @@ pub(super) unsafe fn runs_merge_docs_rs(
     mo: &mut CMergeOut,
     rd: *mut CRunReader,
     nruns: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let nr = nruns.max(0) as usize;
     unsafe {
@@ -341,10 +341,10 @@ pub(super) unsafe fn runs_merge_docs_rs(
     Ok(())
 }
 pub unsafe fn sift_rs_r3_runs_merge_docs(
-    mo: *mut CMergeOut,
+    mo: &mut CMergeOut,
     rd: *mut CRunReader,
     nruns: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match runs_merge_docs_rs(&mut *mo, rd, nruns, err) {

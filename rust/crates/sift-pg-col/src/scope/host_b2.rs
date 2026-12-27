@@ -40,7 +40,7 @@ pub(super) unsafe fn specs_info(
     out_paths: &mut i64,
     out_joined: &mut bool,
     out_fact: &mut u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (idx, sc_i) = (arg_index, arg_scope);
     let (mut count, mut spec_ptr) = (0, ptr::null_mut());
@@ -75,7 +75,7 @@ pub(super) unsafe fn resolve_hop(
     out_journal: &mut u64,
     out_member: &mut i64,
     out_key: &mut i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (heap, idx) = (arg_heap, arg_index);
     let (mut count, mut spec_ptr) = (0, ptr::null_mut());
@@ -122,7 +122,7 @@ pub(super) unsafe fn tags_make(
     arg_km: *mut c_void,
     arg_count: u64,
     out_tags: &mut *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     if arg_hop == 2 {
         unsafe { ffi::sift_sc_lazy_tags(arg_att as i16, arg_keys, out_tags, eb) }
@@ -149,7 +149,7 @@ pub(super) unsafe fn stale_open(
     out_count: &mut i64,
     out_heap: &mut *mut c_void,
     out_snapshot: &mut *mut sift_abi::HostSnap,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let idx = arg_index;
     if !unsafe { sift_col_is_index(idx.cast()) } {
@@ -195,7 +195,7 @@ pub(super) unsafe fn dir_summary(
     out_entries: &mut u64,
     out_columns: &mut f64,
     out_stored: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (idx, nsc, mask) = (arg_index, arg_count as i32, arg_mask);
@@ -257,7 +257,7 @@ pub(super) unsafe fn scope_floor_get(
     arg_index: *mut c_void,
     arg_stamp: *mut c_void,
     arg_scope: i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
         (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
@@ -283,7 +283,7 @@ pub(super) unsafe fn tagatt(
     arg_heap: *mut c_void,
     arg_index: *mut c_void,
     out_att: &mut i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { resolve_tagatt_rs(arg_owner as u32, arg_heap.cast(), arg_index.cast(), eb) } {
         Ok(a) => {
@@ -296,7 +296,7 @@ pub(super) unsafe fn tagatt(
 pub(super) fn memo_hit() {
     crate::settings::SIFT_CATALOG_MEMO_HITS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 }
-pub(super) unsafe fn step_err(arg_steps: i64, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn step_err(arg_steps: i64, eb: &mut SiftErrBuf) -> SiftStatus {
     let msg = CString::new(format!(
         "injected error before open {} of the journals",
         arg_steps
@@ -323,7 +323,7 @@ pub(super) fn scope_refresh_pct(out_percent: &mut i64) {
 pub(super) unsafe fn journal_managed_precheck(
     arg_index: u64,
     out_pair: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut flags = access::CmIndexFlags::default();
     crate::try_status!(unsafe { access::sift_cm_index_flags(arg_index as u32, 0, &mut flags, eb) });
@@ -335,7 +335,7 @@ pub(super) unsafe fn journal_make_lock_check(
     arg_rel: *mut c_void,
     arg_member: i64,
     arg_key: i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = arg_rel;
     let relid = unsafe { sift_cpg_rel_oid(rel.cast()) };
@@ -377,7 +377,7 @@ pub(super) unsafe fn journal_make_build_and_finish(
     arg_key: i64,
     arg_empty: bool,
     out_journal: &mut u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = arg_rel;
     let relid = unsafe { sift_cpg_rel_oid(rel.cast()) };
@@ -454,7 +454,7 @@ pub(super) unsafe fn journal_make_build_and_finish(
         )
     }
 }
-pub(super) unsafe fn journal_drop_one(arg_index: u64, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn journal_drop_one(arg_index: u64, eb: &mut SiftErrBuf) -> SiftStatus {
     let idx = arg_index as u32;
     let mut edge_heap = 0;
     let st = unsafe { ffi::sift_sc_index_heap(idx, true, &mut edge_heap, eb) };
@@ -486,7 +486,7 @@ pub(super) unsafe fn journal_rel_index_list(
     arg_rel: *mut c_void,
     out_oids: &mut *mut c_void,
     out_count: &mut u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut lc_i1, mut lc_p1) = (0i64, ptr::null_mut());
     let st = unsafe { access::sift_cm_index_oids(arg_rel, &mut lc_p1, &mut lc_i1, eb) };
@@ -507,7 +507,7 @@ pub(super) unsafe fn journal_cand_check(
     out_predicate: &mut *mut c_void,
     out_index: &mut *mut c_void,
     out_valid: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut idx = ptr::null_mut();
     crate::try_status!(unsafe {
@@ -576,7 +576,7 @@ pub(super) unsafe fn journal_cand_rank(
     arg_oid: u64,
     arg_open_index: *mut sift_abi::HostRel,
     out_att: &mut i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (open_here, mut idx) = (arg_open_index.is_null(), arg_open_index);
     if open_here {
@@ -598,7 +598,7 @@ pub(super) unsafe fn journal_close(arg_index: *mut c_void) {
 }
 pub(super) unsafe fn journal_alter_check(
     arg_index: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if crate::am::tramps::sift_col_track_ctid(arg_index.cast()) {

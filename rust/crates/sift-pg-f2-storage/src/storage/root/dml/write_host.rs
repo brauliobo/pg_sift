@@ -23,6 +23,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::probe_write::{GranuleScanRunC, PendDelRecC, ProbeDeadHitC};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 #[repr(C)]
 struct WrApplyCtx {
@@ -529,7 +530,7 @@ unsafe fn wr_offer_part_rs(
             }
             if (*d).tid_max != 0 {
                 crate::f2::manifest::col_vac_sparse::sift_vac_sparse_range(
-                    sparse_tids,
+                    opt_slice(sparse_tids, sparse_ntids as usize),
                     sparse_ntids,
                     (*d).tid_min,
                     (*d).tid_max,
@@ -646,7 +647,7 @@ unsafe fn wr_offer_part_rs(
         let mut runs = vec![GranuleScanRunC { g0: 0, count: 0 }; ng.max(1)];
         let mut skipped = 0u32;
         let nruns = sift_f2s3_write_plan_gran_runs_rs(
-            skip.as_ptr(),
+            opt_slice(skip.as_ptr(), (ng as u32) as usize),
             ng as u32,
             batch_granules,
             runs.as_mut_ptr(),

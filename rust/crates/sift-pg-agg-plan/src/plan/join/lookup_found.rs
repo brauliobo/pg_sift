@@ -1,3 +1,5 @@
+use crate::guard::opt_slice;
+use crate::guard::opt_slice_mut;
 use crate::hooks::{sift_conn_keys_free, sift_conn_why_name};
 use crate::hooks::{sift_explain_begin, sift_explain_end, sift_explain_int};
 use crate::plan::abi::join::SIFT_STAR_MAX_DIMS;
@@ -76,9 +78,9 @@ pub struct CSiftAggResid {
     head: [*mut ResidQual; 1 + SIFT_STAR_MAX_DIMS],
     slot: u64,
 }
-pub unsafe fn sift_agg_lookup_mark(dim: &CSiftStarDim, dim_row: *const u32, n: u32) {
+pub unsafe fn sift_agg_lookup_mark(dim: &CSiftStarDim, dim_row: &[u32]) {
     unsafe {
-        for &dr in sift_pg_base::guard::opt_slice(dim_row, n as usize) {
+        for &dr in dim_row {
             if dr == 0 {
                 continue;
             }
@@ -99,7 +101,7 @@ pub unsafe fn sift_agg_lookup_mark(dim: &CSiftStarDim, dim_row: *const u32, n: u
 }
 pub unsafe fn sift_agg_lookup_unmatched(
     d: &CSiftStarDim,
-    next: *mut u32,
+    next: &mut u32,
     dim_row: *mut u32,
     cap: u32,
 ) -> u32 {
@@ -658,8 +660,8 @@ pub extern "C" fn sift_agg_found_open(
             let ch_n = found.changed.n as usize;
             if why.is_null() {
                 let (ks, kps) = (
-                    crate::guard::opt_slice(found.changed.keys, ch_n),
-                    crate::guard::opt_slice(found.changed.kept, ch_n),
+                    opt_slice(found.changed.keys, ch_n),
+                    opt_slice(found.changed.kept, ch_n),
                 );
                 if found_collect_probes(ks, kps, &mut []).is_none() {
                     why = c"too many keys deleted or changed".as_ptr();
@@ -684,9 +686,9 @@ pub extern "C" fn sift_agg_found_open(
             );
             let np = {
                 let (ks, kps, po) = (
-                    crate::guard::opt_slice(found.changed.keys, ch_n),
-                    crate::guard::opt_slice(found.changed.kept, ch_n),
-                    crate::guard::opt_slice_mut(p_u64::<i64>(probe), alloc_n),
+                    opt_slice(found.changed.keys, ch_n),
+                    opt_slice(found.changed.kept, ch_n),
+                    opt_slice_mut(p_u64::<i64>(probe), alloc_n),
                 );
                 found_collect_probes(ks, kps, po).unwrap_or(0)
             };
@@ -706,10 +708,10 @@ pub extern "C" fn sift_agg_found_open(
             }
             found.present.n = {
                 let (ks, kps, pok, pout) = (
-                    crate::guard::opt_slice(found.changed.keys, ch_n),
-                    crate::guard::opt_slice(found.changed.kept, ch_n),
-                    crate::guard::opt_slice(pc_u64::<bool>(one), np as usize),
-                    crate::guard::opt_slice_mut(found.present.keys, alloc_n),
+                    opt_slice(found.changed.keys, ch_n),
+                    opt_slice(found.changed.kept, ch_n),
+                    opt_slice(pc_u64::<bool>(one), np as usize),
+                    opt_slice_mut(found.present.keys, alloc_n),
                 );
                 found_filter_present(ks, kps, pok, pout)
             };

@@ -62,13 +62,11 @@ fn has_viable_stored(m: &CMapPreagg, rej_mask: u64) -> bool {
     }
 }
 #[inline]
-unsafe fn update_no_cube_flags(mr: &mut CMapPreagg, m: *const CMapPreagg) {
-    unsafe {
-        if !has_viable_stored(&*(m), mr.stored_rejected_mask) {
-            mr.permanent_no_cube = true;
-        } else if !has_viable_stored(&*(m), mr.stored_rejected_mask | mr.part_rejected_mask) {
-            mr.part_no_cube = true;
-        }
+fn update_no_cube_flags(mr: &mut CMapPreagg, m: &CMapPreagg) {
+    if !has_viable_stored(m, mr.stored_rejected_mask) {
+        mr.permanent_no_cube = true;
+    } else if !has_viable_stored(m, mr.stored_rejected_mask | mr.part_rejected_mask) {
+        mr.part_no_cube = true;
     }
 }
 unsafe fn stored_rec_and_budget_rs(
@@ -542,7 +540,7 @@ unsafe fn bind_granule_rs(
                 mr.pb.usable = false;
             }
             if !whole_part && or.phys.is_null() && mr.lazy_stored.is_null() {
-                update_no_cube_flags(mr, m);
+                update_no_cube_flags(mr, &*m);
             }
             return false;
         }
@@ -566,7 +564,7 @@ unsafe fn bind_granule_rs(
                 mr.emb_checked = true;
                 mr.emb_unusable = true;
                 if !or.gd.is_null() && or.phys.is_null() && mr.lazy_stored.is_null() {
-                    update_no_cube_flags(mr, m);
+                    update_no_cube_flags(mr, &*m);
                 }
             }
             return false;

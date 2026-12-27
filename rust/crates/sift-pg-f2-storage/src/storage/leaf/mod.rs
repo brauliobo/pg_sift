@@ -120,7 +120,7 @@ impl F2AggLeafArgs {
         }
     }
     #[inline]
-    pub unsafe fn ptr_b<T>(self, op: u32, err: *mut SiftErrBuf) -> *mut T {
+    pub unsafe fn ptr_b<T>(self, op: u32, err: &mut SiftErrBuf) -> *mut T {
         let (st, a) = unsafe { self.run_b(op, err) };
         if st == SiftStatus::Ok {
             a.p[0].cast()
@@ -129,12 +129,12 @@ impl F2AggLeafArgs {
         }
     }
     #[inline]
-    pub unsafe fn ok_b(self, op: u32, err: *mut SiftErrBuf) -> bool {
+    pub unsafe fn ok_b(self, op: u32, err: &mut SiftErrBuf) -> bool {
         let (st, a) = unsafe { self.run_b(op, err) };
         st == SiftStatus::Ok && a.b[0]
     }
     #[inline]
-    pub unsafe fn ok_c(self, op: u32, err: *mut SiftErrBuf) -> bool {
+    pub unsafe fn ok_c(self, op: u32, err: &mut SiftErrBuf) -> bool {
         let (st, a) = unsafe { self.run_c(op, err) };
         st == SiftStatus::Ok && a.b[0]
     }
@@ -157,7 +157,7 @@ pub unsafe fn la(
     w0: u32,
     s0: i32,
     ps: &[*mut c_void],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> (SiftStatus, F2AggLeafArgs) {
     let mut a = F2AggLeafArgs::ws(w0, s0);
     a.p[..ps.len()].copy_from_slice(ps);
@@ -220,7 +220,7 @@ pub unsafe fn pg_init_expr_at(exprs: *const PgList, idx: i32, ps: *mut c_void) -
 pub unsafe fn pg_create_small_mcxt(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> (SiftStatus, *mut HostMemCtx) {
     let (st, r) = unsafe {
         la(

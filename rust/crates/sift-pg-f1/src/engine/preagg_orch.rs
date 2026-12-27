@@ -94,7 +94,7 @@ pub struct PredHostCbs {
         collid: u32,
     ) -> c_int,
 }
-pub unsafe fn sift_rs_f1_pred_verdict(pr: &SiftF1PredC, z: *const SiftSrcUnitAggC) -> c_int {
+pub unsafe fn sift_rs_f1_pred_verdict(pr: &SiftF1PredC, z: &SiftSrcUnitAggC) -> c_int {
     unsafe {
         if pr.kind == SF1P_AND || pr.kind == SF1P_OR {
             let mut v = if pr.kind == SF1P_AND {
@@ -112,13 +112,12 @@ pub unsafe fn sift_rs_f1_pred_verdict(pr: &SiftF1PredC, z: *const SiftSrcUnitAgg
             }
             return v;
         }
-        let zr = &*z;
+        let zr = z;
         sift_rs_eng_leaf_verdict(
             pr.kind,
             pr.op,
             pr.val,
-            pr.set,
-            pr.n,
+            opt_slice(pr.set, pr.n.max(0) as usize),
             !pr.str_arr.is_null(),
             zr.nvals,
             zr.nnull,
@@ -133,10 +132,10 @@ pub unsafe fn sift_rs_f1_pred_passes(
     p: &SiftF1PredC,
     h: *const SiftSrcHistC,
     r: u32,
-    cbs: *const PredHostCbs,
+    cbs: &PredHostCbs,
 ) -> bool {
     unsafe {
-        let (pr, cb) = (p, &*cbs);
+        let (pr, cb) = (p, cbs);
         if pr.kind == SF1P_AND || pr.kind == SF1P_OR {
             let want_or = pr.kind == SF1P_OR;
             for child in opt_slice(pr.kid, pr.n.max(0) as usize) {
@@ -172,11 +171,10 @@ pub unsafe fn sift_rs_f1_pred_passes(
                 return sift_rs_eng_leaf_passes_str_eq(
                     pr.kind,
                     pr.op,
-                    ptrs.as_ptr(),
-                    lens.as_ptr(),
+                    opt_slice(ptrs.as_ptr(), pr.n.max(0) as usize),
+                    opt_slice(lens.as_ptr(), pr.n.max(0) as usize),
                     pr.n,
-                    val_p,
-                    val_len,
+                    opt_slice(val_p, val_len as usize),
                 );
             }
             let (mut sp, mut sl) = (ptr::null(), 0u32);
@@ -184,7 +182,14 @@ pub unsafe fn sift_rs_f1_pred_passes(
             let cmp = (cb.varstr_cmp)(val_p, val_len as c_int, sp, sl as c_int, pr.collid);
             return sift_rs_eng_cmp_holds(pr.op, cmp);
         }
-        sift_rs_eng_leaf_passes_int(pr.kind, pr.op, pr.val, pr.set, pr.n, false, key_r)
+        sift_rs_eng_leaf_passes_int(
+            pr.kind,
+            pr.op,
+            pr.val,
+            opt_slice(pr.set, pr.n.max(0) as usize),
+            false,
+            key_r,
+        )
     }
 }
 pub unsafe fn sift_rs_f1_pred_cell(
@@ -218,8 +223,8 @@ pub unsafe fn sift_rs_f1_pred_cell(
 }
 pub unsafe fn sift_rs_f1_rollup_kept(
     r: *const SiftSrcRollupC,
-    pred: *const SiftF1PredC,
-    pdim: *const c_int,
+    pred: &[SiftF1PredC],
+    pdim: &[c_int],
     npred: c_int,
     t: u32,
     cbs: *const PredHostCbs,
@@ -229,12 +234,12 @@ pub unsafe fn sift_rs_f1_rollup_kept(
         let mut null_group = crate::engine::cube_abi::zero_hist();
         null_group.ngroups = 1;
         null_group.has_null = true;
-        let n = npred.max(0) as usize;
-        for (predicate, &dim) in opt_slice(pred, n).iter().zip(opt_slice(pdim, n)) {
+        let _n = npred.max(0) as usize;
+        for (predicate, &dim) in pred.iter().zip(pdim) {
             let j = dim as usize;
             let isnull = !rr.isnull[j].is_null() && *rr.isnull[j].add(t as usize) != 0;
             let ok = if isnull {
-                sift_rs_f1_pred_passes(predicate, &null_group, 0, cbs)
+                sift_rs_f1_pred_passes(predicate, &null_group, 0, &*cbs)
             } else {
                 let values = SiftSrcHistC {
                     ngroups: rr.ntuples,
@@ -243,7 +248,7 @@ pub unsafe fn sift_rs_f1_rollup_kept(
                     dict: rr.dict[j],
                     ..crate::engine::cube_abi::zero_hist()
                 };
-                sift_rs_f1_pred_passes(predicate, &values, t, cbs)
+                sift_rs_f1_pred_passes(predicate, &values, t, &*cbs)
             };
             if !ok {
                 return false;
@@ -313,7 +318,7 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
             *o = AggAccC::default();
             if !opt_slice(g.f, g.nf.max(0) as usize)
                 .iter()
-                .all(|f| sift_rs_f1_pred_passes(f, h, r, cbs))
+                .all(|f| sift_rs_f1_pred_passes(f, h, r, &*cbs))
             {
                 continue;
             }
@@ -427,7 +432,7 @@ pub unsafe fn sift_rs_eng_cube_cal_keep(
                 let p = pred.add(i);
                 if (*p).leaf == hist_leaf {
                     let pv = if is_null {
-                        if sift_rs_f1_pred_passes(&*p, h, r, cbs) {
+                        if sift_rs_f1_pred_passes(&*p, h, r, &*cbs) {
                             SF1V_ALL
                         } else {
                             SF1V_NONE

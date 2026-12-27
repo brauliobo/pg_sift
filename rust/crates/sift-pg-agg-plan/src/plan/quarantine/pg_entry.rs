@@ -404,10 +404,10 @@ pub unsafe fn rel_fields(index: *mut HostRel) -> EntryLocator {
 pub unsafe fn quar_host_rel_info(
     index: *mut HostRel,
     key_out: *mut CQuarKey,
-    oid_out: *mut u32,
-    is_temp_out: *mut bool,
-    is_ready_out: *mut bool,
-    is_unique_out: *mut bool,
+    oid_out: &mut u32,
+    is_temp_out: &mut bool,
+    is_ready_out: &mut bool,
+    is_unique_out: &mut bool,
 ) {
     let r = unsafe { rel_fields(index) };
     let (db, spc, rel, oid) = (r.u32s_0, r.u32s_1, r.u32s_2, r.u32s_3);
@@ -421,10 +421,10 @@ pub unsafe fn quar_host_rel_info(
     }
 }
 pub unsafe fn quar_host_env(
-    in_recovery_out: *mut bool,
-    under_pm_out: *mut bool,
-    is_par_out: *mut bool,
-    now_us_out: *mut i64,
+    in_recovery_out: &mut bool,
+    under_pm_out: &mut bool,
+    is_par_out: &mut bool,
+    now_us_out: &mut i64,
 ) {
     unsafe {
         *in_recovery_out = RecoveryInProgress();
@@ -449,7 +449,7 @@ pub unsafe fn sift_quar_is_sift_index(rel: *mut c_void) -> bool {
 pub unsafe fn quar_host_file_current_try(
     e: *const CQuarEntry,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = EntryRelationInfo::default();
     r.u32s_0 = unsafe { (*e).indexoid };
@@ -472,7 +472,7 @@ pub unsafe fn quar_host_file_current_try(
     }
     st
 }
-pub unsafe fn quar_host_db_exists_try(db: u32, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn quar_host_db_exists_try(db: u32, out: *mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = EntryDatabase::default();
     r.u32s_0 = db;
     let st = unsafe { r.call(err) };
@@ -484,7 +484,7 @@ pub unsafe fn quar_host_db_exists_try(db: u32, out: *mut bool, err: *mut SiftErr
 pub unsafe fn quar_host_spill_live_try(
     k: *const CQuarKey,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let key = unsafe { *k };
     if key.db != unsafe { MyDatabaseId } {
@@ -504,7 +504,7 @@ pub unsafe fn quar_host_peek_try(
     status_out: *mut u32,
     flags_out: *mut u32,
     on_write_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = EntryMetaFormat::default();
     r.p0 = index.cast();

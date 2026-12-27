@@ -253,19 +253,19 @@ pub unsafe fn sift_r3_bld_small_allocset_try(
     unsafe { sift_host_pg_mcxt_create_small(parent, name, out, err) }
 }
 #[inline]
-pub unsafe fn sift_r3_bld_lwlock_acquire(lock: *mut c_void) {
-    unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_acq(lock, true) };
+pub fn sift_r3_bld_lwlock_acquire(lock: *mut c_void) {
+    crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_acq(lock, true);
 }
 #[inline]
-pub unsafe fn sift_r3_bld_lwlock_release(lock: *mut c_void) {
-    unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_rel(lock) };
+pub fn sift_r3_bld_lwlock_release(lock: *mut c_void) {
+    crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_rel(lock);
 }
 #[inline]
 pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
     rb: *mut CRowBuf,
     spec: *const CPartSpec,
     tier: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut moved = false;
     unsafe {

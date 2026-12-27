@@ -89,7 +89,7 @@ pub unsafe fn sift_rs_f2a_homes_runs(
     }
 }
 pub unsafe fn sift_rs_f2a_homes_keep_part(
-    s: *mut SiftHomeSetC,
+    s: &mut SiftHomeSetC,
     part_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

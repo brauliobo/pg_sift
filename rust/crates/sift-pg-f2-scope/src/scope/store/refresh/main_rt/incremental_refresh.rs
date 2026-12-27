@@ -1,5 +1,6 @@
 use super::*;
 use crate::f2::scope::store::common::mcxt_create_switch;
+use sift_pg_base::guard::opt_slice;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn refresh_incremental(
     storage: &CScopeStorageFull,
@@ -51,7 +52,7 @@ pub(crate) unsafe fn refresh_incremental(
             };
             let cuts_ok = lists_ok
                 && sift_f2s_map_cuts_match(base.cast(), (&raw const (*old).map_meas).cast());
-            let bkts_ok = lists_ok && sift_f2s_lists_buckets_match(store, base, old);
+            let bkts_ok = lists_ok && sift_f2s_lists_buckets_match(&*store, base, &*old);
             if !sift_rs_f2b_refresh_schema_compatible(
                 hash_eq,
                 bins_ok,
@@ -63,7 +64,7 @@ pub(crate) unsafe fn refresh_incremental(
                 bkts_ok,
                 ((*old).hdr.flags & SIFT_SMETA_DSETS) != 0,
                 cfg.shape.ndsets,
-                sift_scope_dset_filter_meas(old),
+                sift_scope_dset_filter_meas(&*old),
                 cfg.dset_filter_meas,
             ) {
                 note_fallback_reason(fallback_reason_out, c"schema_mismatch".as_ptr());
@@ -112,7 +113,10 @@ pub(crate) unsafe fn refresh_incremental(
             for k in 0..mn {
                 ebytes[k] = *((*mr).entries.byte_add(k * 192 + 136).cast::<u64>());
             }
-            let rebuild_steps = sift_rs_f2b_refresh_rebuild_steps(ebytes.as_ptr(), mn as u32, cap);
+            let rebuild_steps = sift_rs_f2b_refresh_rebuild_steps(
+                opt_slice(ebytes.as_ptr(), (mn as u32) as usize),
+                cap,
+            );
             if !sift_f2s_checkpoint_diff_pairs(
                 core::ptr::from_ref(storage).cast(),
                 heap,
@@ -181,8 +185,8 @@ pub(crate) unsafe fn refresh_incremental(
                     oraw[j].copy_from_slice(&st_row[..16]);
                 }
                 can_restamp = sift_rs_f2b_refresh_stamps_differ(
-                    fresh_stamps.as_ptr(),
-                    oraw.as_ptr(),
+                    opt_slice(fresh_stamps.as_ptr(), (nj as u32) as usize),
+                    opt_slice(oraw.as_ptr(), (nj as u32) as usize),
                     nj as u32,
                 );
             }

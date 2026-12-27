@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_rs_r3_prog_format_reason(
     }
     u64::from(mask.count_ones())
 }
-pub(crate) unsafe fn sift_rs_r3_prog_operation(row: &CProgressRow) -> *const c_char {
+pub(crate) fn sift_rs_r3_prog_operation(row: &CProgressRow) -> *const c_char {
     {
         if row.phase != sift_r3_host_prog_phase_count() {
             return sift_r3_host_prog_phase_op(row.phase);
@@ -202,7 +202,7 @@ pub(crate) fn sift_rs_r3_prog_pages_to_bytes(pages: u64) -> CBoundValue {
 pub(crate) unsafe fn sift_rs_r3_prog_count_workers(
     row: &CProgressRow,
     local: bool,
-    sum: *mut CProgressSample,
+    sum: &mut CProgressSample,
     out_attached: *mut i32,
     out_finished: *mut i32,
 ) {
@@ -220,8 +220,8 @@ pub(crate) unsafe fn sift_rs_r3_prog_count_workers(
         }
         *out_attached = attached;
         *out_finished = finished;
-        if (*sum).loss == 0 && row.launched != finished {
-            (*sum).loss = if local {
+        if sum.loss == 0 && row.launched != finished {
+            sum.loss = if local {
                 super::progress::PROGRESS_MISSING
             } else {
                 super::progress::PROGRESS_PARTIAL

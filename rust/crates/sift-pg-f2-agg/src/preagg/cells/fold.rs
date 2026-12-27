@@ -266,7 +266,7 @@ fn fold_star_stage(
                 let mut rows_out = [0u32; VEC_LEN];
                 let mut nrows = 0u32;
                 let ok = {
-                    let mid = sift_agg_preagg_cell_month(ctx.cd, grp, d);
+                    let mid = sift_agg_preagg_cell_month(&*ctx.cd, &*grp, d);
                     sift_agg_preagg_month_cell_matches(
                         sd.cast(),
                         mid,

@@ -179,7 +179,7 @@ pub(crate) fn inspect_free_inner(rel: *mut sift_abi::HostRel) -> Result<CSiftF2F
         largest_extent: u64::from(largest),
     })
 }
-pub unsafe fn sift_f2_inspect_free(rel: *mut sift_abi::HostRel) -> CSiftF2Free {
+pub fn sift_f2_inspect_free(rel: *mut sift_abi::HostRel) -> CSiftF2Free {
     pg_call_res(rel, || inspect_free_inner(rel))
 }
 pub(crate) fn col_meta_read(rel: *mut sift_abi::HostRel) -> Result<SiftColMetaPageData, SiftError> {

@@ -78,7 +78,7 @@ fn datebin_and_numavg_pg_parity() {
         month: 0,
     };
     // SAFETY: valid pointers.
-    unsafe { sift_datebin_init(&mut db, &iv, 0) };
+    sift_datebin_init(&mut db, &iv, 0);
     assert_eq!(db.stride_status, 0);
     assert_eq!(db.stride_us, 60_000_000);
 
@@ -93,7 +93,7 @@ fn datebin_and_numavg_pg_parity() {
         month: 1,
     };
     // SAFETY: valid pointers.
-    unsafe { sift_datebin_init(&mut db, &bad_iv, 0) };
+    sift_datebin_init(&mut db, &bad_iv, 0);
     assert_eq!(db.stride_status, 2);
     // SAFETY: returns static NUL-terminated C string.
     let msg = unsafe { CStr::from_ptr(sift_datebin_message(db.stride_status)) };

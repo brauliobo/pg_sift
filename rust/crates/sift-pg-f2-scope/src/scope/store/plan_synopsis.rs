@@ -363,11 +363,11 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
     store: *const c_void,
     time_leaf: i32,
     dims_layout: *mut c_void,
-    has_base_bins: *mut bool,
+    has_base_bins: &mut bool,
     base_bins: *mut c_void,
-    summary_gen: *mut u64,
-    topk: *mut i32,
-    rings: *mut *mut c_void,
+    summary_gen: &mut u64,
+    topk: &mut i32,
+    rings: &mut *mut c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

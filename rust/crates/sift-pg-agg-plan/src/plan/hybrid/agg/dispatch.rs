@@ -574,7 +574,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let ptr = hyb_state_ptr(r.a[0])?;
                     let (it, pm_u) = ((*ptr).agg_it, (*ptr).pm_ptr);
                     if s1_exec_6(50, [0, 0, it, pm_u, 0, 0], 29, 0)?[0] != 0 {
-                        let pm_ref = &*hyb_pm_ptr(ptr);
+                        let pm_ref = &*hyb_pm_ptr(&*ptr);
                         *(r.a[1] as usize as *mut u32) = pm_ref.blk;
                         ptr::copy_nonoverlapping(
                             pm_ref.offmask.as_ptr(),

@@ -17,7 +17,7 @@ use sift_pg_base::abi::consts_shared::{SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MA
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch as FmPatch;
 pub use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
 use sift_pg_base::c::sift_host_hash_bytes_ext;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_table_f2::col_delta::watch_exec::{cd_cell_digest, cd_record_cut};
 use sift_table_f2::col_delta::{FoldIdxState, FoldWinProbe, finalize_gran_col_digests};
 /// C-ABI layout matching `SiftColDeltaPatch` (`src/core/f2/ffi.h`, 16 bytes).
@@ -58,14 +58,14 @@ pub unsafe extern "C" fn sift_col_delta_patch_bits(p: *const CSiftColDeltaPatch)
     }
 }
 pub unsafe fn sift_rs_fold_idx_new(
-    gens: *const u64,
+    gens: &[u64],
     ngens: c_int,
     npages: c_int,
     wcx: *mut sift_abi::HostMemCtx,
 ) -> *mut SiftRsFoldIdx {
-    let ng = ngens.max(0) as usize;
+    let _ng = ngens.max(0) as usize;
     let np = npages.max(0) as usize;
-    let gen_slice = unsafe { opt_slice(gens, ng) };
+    let gen_slice = gens;
     Box::into_raw(Box::new(SiftRsFoldIdx {
         inner: FoldIdxState::new(gen_slice, np),
         wcx,
@@ -132,8 +132,8 @@ pub unsafe fn sift_rs_fold_idx_win_probe(
     gen_idx: c_int,
     granule_id: u32,
     tid_remap_only: bool,
-    win_hi_out: *mut u32,
-    win_map_out: *mut *mut c_void,
+    win_hi_out: &mut u32,
+    win_map_out: &mut *mut c_void,
 ) -> c_int {
     unsafe {
         let Some(idx) = x.as_mut() else {
@@ -155,11 +155,11 @@ pub unsafe fn sift_rs_fold_idx_win_probe(
                 2
             }
             FoldWinProbe::Hit => {
-                sift_pg_base::guard::write_opt(win_map_out, idx.win_map);
+                *win_map_out = idx.win_map;
                 1
             }
             FoldWinProbe::Miss { win_hi } => {
-                sift_pg_base::guard::write_opt(win_hi_out, win_hi);
+                *win_hi_out = win_hi;
                 0
             }
         }
@@ -249,7 +249,7 @@ pub unsafe fn sift_rs_fold_idx_gran_collect(
     page_fn: *mut c_void,
     page_ctx: *mut c_void,
     collect_rec_try: FoldCollectRecTryFn,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         {
@@ -432,7 +432,7 @@ pub unsafe fn sift_rs_fold_idx_gran_build(
     page_ctx: *mut c_void,
     collect_rec_try: FoldCollectRecTryFn,
     gm_out: *mut *const CSiftColDeltaGranMap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         use crate::host::{sift_col_delta_collector_free, sift_rs_col_delta_collector_new};

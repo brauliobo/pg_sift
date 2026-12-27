@@ -63,7 +63,7 @@ unsafe fn sift_scope_am_owner(storage: *const CScopeStorageFull) -> *mut c_void 
     unsafe { crate::f2::scope::common::sift_scope_am_owner(storage.cast()) }
 }
 #[inline]
-unsafe fn sift_v3_part_owner_at(m: *const SiftScopeMetaC, i: u32) -> u64 {
+unsafe fn sift_v3_part_owner_at(m: &SiftScopeMetaC, i: u32) -> u64 {
     unsafe { crate::f2::cube::api_io::sift_v3_part_owner_at(m, i) }
 }
 #[inline]
@@ -77,14 +77,14 @@ unsafe fn sift_v3_resolve_local(
     unsafe { crate::f2::cube::api_io::sift_v3_resolve_local(m, owner, base_g, pgen, pgran) }
 }
 #[inline]
-unsafe fn sift_v3_unreachable_bytes(m: *const SiftScopeMetaC) -> u64 {
+unsafe fn sift_v3_unreachable_bytes(m: &SiftScopeMetaC) -> u64 {
     unsafe { crate::f2::cube::api_io::sift_v3_unreachable_bytes(m) }
 }
 #[inline]
 unsafe fn sift_scope_cube_live(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
-    q: *const SiftScopeQueryNeedsC,
+    q: &SiftScopeQueryNeedsC,
     ent: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeCubeAccC,
     st: *mut c_void,
@@ -93,7 +93,7 @@ unsafe fn sift_scope_cube_live(
 }
 #[inline]
 unsafe fn sift_scope_ring_excl_mask(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     ring: u32,
 ) -> u64 {
@@ -375,7 +375,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             let (store, mut cfg) = open_store_and_cfg(&storage, options_ptr);
             cfg.owner = sift_scope_am_owner(storage_ptr);
             let mut built = sift_scope_storage_build(
-                storage_ptr,
+                &*storage_ptr,
                 fact,
                 store.cast(),
                 &cfg,
@@ -431,7 +431,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             );
         }
         let mut ring_buf: [SiftScopeNewestC; 64] = core::mem::zeroed();
-        let topk_got = sift_scope_topk_get(&meta, root, ring_buf.as_mut_ptr());
+        let topk_got = sift_scope_topk_get(&meta, &*root, ring_buf.as_mut_ptr());
         let leaf0 = &*cube.leaf;
         let mm = &*(&raw const meta.map_meas)
             .cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>();
@@ -545,7 +545,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                     {
                         sift_scope_latest_ring(
                             &meta,
-                            root,
+                            &*root,
                             ring,
                             6,
                             true,

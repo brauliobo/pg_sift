@@ -42,14 +42,11 @@ pub unsafe fn sift_cgord_decode_addrs(
     pad: u32,
     m: u32,
     key: *const i64,
-    a0: *mut u32,
+    a0: &mut u32,
     a1: u32,
     addr: *mut u64,
 ) -> bool {
     unsafe {
-        if a0.is_null() {
-            return false;
-        }
         let mut s = *a0;
         if a1 > m || s >= a1 {
             return s >= a1;

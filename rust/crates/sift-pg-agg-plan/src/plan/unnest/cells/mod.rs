@@ -289,7 +289,7 @@ pub unsafe fn sift_agg_cells_attr_input_ok(k: *const CSiftAggCol) -> bool {
 unsafe fn two_key_input(
     col: *const CSiftAggCol,
     lookup_dims: u32,
-    key_lookup_dims: *mut u32,
+    key_lookup_dims: &mut u32,
 ) -> Result<bool, SiftError> {
     unsafe {
         Ok(
@@ -302,7 +302,7 @@ pub unsafe fn cells_jexpr_inputs_ok_inner(
     spec_ptr: *const CSiftAggSpec,
     je: *const c_void,
     lookup_dims: u32,
-    key_lookup_dims: *mut u32,
+    key_lookup_dims: &mut u32,
 ) -> Result<bool, SiftError> {
     unsafe {
         let x = (*spec_ptr).ext;
@@ -360,7 +360,7 @@ pub unsafe fn cells_derive_inputs_ok_inner(
     spec_ptr: *const CSiftAggSpec,
     k: c_int,
     lookup_dims: u32,
-    key_lookup_dims: *mut u32,
+    key_lookup_dims: &mut u32,
 ) -> Result<bool, SiftError> {
     unsafe {
         derive_pgexpr_inputs_ok(spec_ptr, k, |col| {

@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_read_sec(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sec = sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL);
@@ -87,7 +87,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
             hdr.base_header_blk,
             hdr.base_part_gen,
             err,
-            |part| sift_rs_f2b_ctree_open(rel, part, m_ptr, flags, &mut ctree_ok, err),
+            |part| sift_rs_f2b_ctree_open(rel, part, m_ptr, flags, &mut ctree_ok, &mut *err),
         ));
         if !ctree_ok {
             sift_host_free(raw);
@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
     part: *const PartHdrPrefix,
     hdr_ptr: *const CScopeDeltaJournalHdr,
     raw: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let hdr = &*hdr_ptr;
@@ -212,7 +212,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_corrupt(
     rel: *mut HostRel,
     part: *const PartHdrPrefix,
     msg: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pgen = (*part).part_gen;
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
     ref_out: *mut CSiftManifestScopeRef,
     summary: *mut CSiftPartDesc,
     started: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let storage = &*storage_ptr;
@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
 /* ---- unnamed / chunk_part / route_members / ocr pure-Rust hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_unnamed_invariant(
     count: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let msg = format!("scope: summaries of {count} relations unnamed at once");
     let cmsg = CString::new(msg).unwrap_or_default();
@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_f2b_hook_pck2_read_hdr(
     s: *const CSiftScopeSection,
     h_out: *mut CSiftPairCkptV2Hdr,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_rs_f2a_pck2_read_hdr(
@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_f2b_hook_rmask_member_one(
     m_ptr: *const crate::cube::abi::SiftScopeMetaC,
     key: i64,
     mask_out: *mut CSiftScopeReadMask,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_rs_f2a_scope_rmask_members(
@@ -409,7 +409,7 @@ pub(crate) unsafe fn open_active_ref_lazy(
     header_blk: u32,
     meta_gen: u64,
     meta: *mut SiftScopeMetaC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let sref = CSiftManifestScopeRef {
         scope_ord: 0,
@@ -424,7 +424,7 @@ pub(crate) unsafe fn open_desc_lazy(
     index: *mut HostRel,
     header_blk: u32,
     meta_gen: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<SiftScopeMetaC, SiftStatus> {
     unsafe {
         let mut meta: SiftScopeMetaC = core::mem::zeroed();

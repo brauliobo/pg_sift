@@ -197,7 +197,7 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
                         continue;
                     }
                     sift_seg_block_attr(
-                        seg,
+                        &mut *seg,
                         &dc,
                         (page / SIFT_BLK_PAGES) as c_int,
                         1u32 << pg,
@@ -231,8 +231,8 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
     op: c_int,
     pg_handles: *mut c_void,
     key: u64,
-    out_bool: *mut bool,
-    err: *mut SiftErrBuf,
+    out_bool: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {

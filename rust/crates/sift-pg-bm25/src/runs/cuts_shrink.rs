@@ -20,7 +20,7 @@ use super::io::{io_byte_rs, io_get_varint_rs, io_put_rs, io_seek_phys_rs};
 use super::reader::{post_next_rs, reader_next_term_rs};
 use super::{CRunIO, CRunReader, CSiftRun, CSiftTermCut, SIFT_MAX_TERM_BYTES};
 pub unsafe fn sift_rs_r3_runs_shrink(
-    runs: *mut *mut CSiftRun,
+    runs: &mut [*mut CSiftRun],
     nruns: c_int,
     target: c_int,
     fanin: c_int,
@@ -39,7 +39,7 @@ pub unsafe fn sift_rs_r3_runs_shrink(
         if n <= tgt || tgt == 0 {
             return Ok(());
         }
-        let rslice = opt_slice_mut(runs, n);
+        let rslice = runs;
         let mut slots: Vec<*mut CSiftRun> = rslice.to_vec();
         let docs: Vec<u64> = slots.iter().map(|&p| (*p).ndocs).collect();
         let (steps, final_order) = plan_shrink_runs(&docs, tgt, fanin.max(2) as usize);
@@ -143,10 +143,10 @@ pub unsafe fn sift_rs_r3_runs_cuts(
     target: c_int,
     offsets_spool: *mut c_void,
     cuts_out: *mut CSiftTermCut,
-    ncuts_out: *mut c_int,
-    samples_out: *mut u64,
-    comparisons_out: *mut u64,
-    live_out: *mut c_int,
+    ncuts_out: &mut c_int,
+    samples_out: &mut u64,
+    comparisons_out: &mut u64,
+    live_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = nruns.max(0) as usize;
@@ -164,24 +164,24 @@ pub unsafe fn sift_rs_r3_runs_cuts(
             slot.len = len as c_int;
             slot.term[..len].copy_from_slice(&term[..len]);
         }
-        if !ncuts_out.is_null() {
-            *ncuts_out = res.cuts.len() as c_int;
-        }
-        sift_pg_base::guard::write_opt(samples_out, res.total_samples);
-        sift_pg_base::guard::write_opt(comparisons_out, res.comparisons);
-        sift_pg_base::guard::write_opt(live_out, res.live_cursors);
+
+        *ncuts_out = res.cuts.len() as c_int;
+
+        *samples_out = res.total_samples;
+        *comparisons_out = res.comparisons;
+        *live_out = res.live_cursors;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_r3_runs_seek_range(
-    rd: *mut CRunReader,
+    rd: &mut [CRunReader],
     nruns: c_int,
-    starts: *const u64,
+    starts: &[u64],
     lo: *const CSiftTermCut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = nruns.max(0) as usize;
-        let (readers, st_slice) = (opt_slice_mut(rd, n), opt_slice(starts, n));
+        let (readers, st_slice) = (rd, starts);
         let lo_term = lo
             .as_ref()
             .map(|c| &c.term[..(c.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)]);
@@ -224,34 +224,27 @@ fn put_encoded_to_io(io: *mut CRunIO, bytes: &[u8]) -> Result<(), SiftError> {
 pub unsafe fn sift_rs_r3_dump_docs(
     io: *mut CRunIO,
     prev_io: *mut u64,
-    keys: *const u64,
-    dl: *const u16,
-    fdl: *const u16,
+    keys: &[u64],
+    dl: &[u16],
+    fdl: &[u16],
     nf: c_int,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
     let count = n.max(0) as usize;
     let fields = nf.max(0) as usize;
-    let (ks, dls, fdls, prev) = unsafe {
-        (
-            opt_slice(keys, count),
-            opt_slice(dl, count),
-            opt_slice(fdl, count * fields),
-            &mut *prev_io,
-        )
-    };
+    let (ks, dls, fdls, prev) = unsafe { (keys, dl, fdl, &mut *prev_io) };
     let mut buf = Vec::with_capacity(count * (12 + fields * 3));
     encode_dump_docs(prev, ks, dls, fdls, fields, &mut buf);
     put_encoded_to_io(io, &buf)
 }
-pub unsafe fn sift_rs_r3_dump_term(
+pub fn sift_rs_r3_dump_term(
     io: *mut CRunIO,
-    term: *const u8,
-    len: c_int,
+    term: &[u8],
+
     df: u64,
     haspos: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let t = unsafe { opt_slice(term, len.max(0) as usize) };
+    let t = term;
     let mut buf = Vec::with_capacity(t.len() + 24);
     encode_dump_term(t, df, haspos, &mut buf);
     put_encoded_to_io(io, &buf)
@@ -259,21 +252,16 @@ pub unsafe fn sift_rs_r3_dump_term(
 pub unsafe fn sift_rs_r3_dump_postings(
     io: *mut CRunIO,
     prev_io: *mut u64,
-    keys: *const u64,
-    tf: *const u8,
-    dl: *const u16,
+    keys: &[u64],
+    tf: &[u8],
+    dl: &[u16],
     pos: *const u8,
     poslen: *const u32,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let count = n.max(0) as usize;
-        let (prev, ks, tfs, dls) = (
-            &mut *prev_io,
-            opt_slice(keys, count),
-            opt_slice(tf, count),
-            opt_slice(dl, count),
-        );
+        let (prev, ks, tfs, dls) = (&mut *prev_io, keys, tf, dl);
         let (pos_opt, plens) = if !pos.is_null() {
             let pl = opt_slice(poslen, count);
             let total_pos: usize = pl.iter().map(|&x| x as usize).sum();

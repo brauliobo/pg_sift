@@ -52,7 +52,7 @@ pub(crate) fn du_req(k: i32, s: i32, p0: *mut c_void, p1: *mut c_void) -> SiftF2
     SiftF2DuReq::default().with_i32s([k, s]).ptrs((p0, p1))
 }
 #[inline(always)]
-pub(crate) unsafe fn du_op(op: u32, r: &mut SiftF2DuReq, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn du_op(op: u32, r: &mut SiftF2DuReq, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         match op {
             1 => match r.i32s[0] {
@@ -149,7 +149,7 @@ pub(crate) unsafe fn alloc_small_cx(
     du_op_res(1, &mut r)?;
     Ok(r.p[1])
 }
-pub(crate) unsafe fn reset_mcxt(cx: *mut sift_abi::HostMemCtx) {
+pub(crate) fn reset_mcxt(cx: *mut sift_abi::HostMemCtx) {
     let mut r = SiftF2DuReq::default().with_i32s([0]).p(0, cx);
     du_fast(4, &mut r);
 }

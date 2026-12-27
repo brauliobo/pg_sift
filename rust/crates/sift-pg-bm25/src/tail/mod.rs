@@ -54,7 +54,7 @@ pub unsafe fn sift_rs_r3_plan_tail_settled(
     plan: &CSiftPlan,
     theta: f32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if plan.ndeferred == 0 {
@@ -119,7 +119,7 @@ pub unsafe fn sift_rs_r3_plan_warm_begin(
     p: *mut CSiftPlan,
     k: i64,
     out_widened: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let plan = &mut *p;

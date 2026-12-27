@@ -1,5 +1,7 @@
 use super::blob::{sift_blob_check, sift_blob_kind, sift_rs_blob_n};
 use super::{SIFT_GROUPED, SIFT_LIST, SIFT_LIST_BLOCK, SIFT_LIST_OB_MAX, SiftTermInfo, ld32};
+use crate::guard::opt_slice;
+use crate::guard::opt_slice_mut;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_bm25::SIFT_BLKS_PER_SB;
@@ -50,7 +52,7 @@ pub unsafe fn sift_rs_post_attach_parse(
     bloblen: u64,
     verify: bool,
     out: *mut SiftPostSidecar,
-    detail_out: *mut *const c_char,
+    detail_out: &mut *const c_char,
 ) -> c_int {
     unsafe {
         *detail_out = ptr::null();
@@ -236,7 +238,7 @@ fn decode_list_restarts(raw: &[u8], count: usize) -> Vec<SiftListRestart> {
 pub(crate) unsafe fn sift_rs_tf_list_seek(
     pos_io: &mut sift_bm25::posting::tf::CTfPos,
     r: u32,
-    list_restarts: *const u8,
+    list_restarts: &[u8],
     nlist_restart: u32,
     l1: *const u8,
     nib: *const u8,
@@ -245,9 +247,9 @@ pub(crate) unsafe fn sift_rs_tf_list_seek(
     let (pos, l1_s, nib_s, lr_raw) = unsafe {
         (
             &mut *pos_io,
-            crate::guard::opt_slice(l1, (r as usize).div_ceil(8)),
-            crate::guard::opt_slice(nib, (nnib as usize).div_ceil(2)),
-            crate::guard::opt_slice(list_restarts, (nlist_restart as usize) * 24),
+            opt_slice(l1, (r as usize).div_ceil(8)),
+            opt_slice(nib, (nnib as usize).div_ceil(2)),
+            list_restarts,
         )
     };
     let restarts = decode_list_restarts(lr_raw, nlist_restart as usize);
@@ -270,8 +272,8 @@ pub(crate) unsafe fn sift_rs_tf_check_bounds(
     let l1_bytes = ((pos.rank as usize) + (n as usize)).div_ceil(8);
     let (l1_s, nib_s) = unsafe {
         (
-            crate::guard::opt_slice(l1, l1_bytes),
-            crate::guard::opt_slice(nib, (nnib as usize).div_ceil(2)),
+            opt_slice(l1, l1_bytes),
+            opt_slice(nib, (nnib as usize).div_ceil(2)),
         )
     };
     sift_bm25::posting::tf::tf_check_bounds(l1_s, nib_s, nnib, elen, pos, n)
@@ -283,8 +285,8 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
     blk_rank: u32,
     gs: *const SiftGroupScore,
     gidx: u32,
-    tf_ckpts: *const SiftTfCkpt,
-    ntf_ckpts: u32,
+    tf_ckpts: &[SiftTfCkpt],
+
     l1: *const u8,
     nib: *const u8,
     nnib: u32,
@@ -294,9 +296,9 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
     let (gs_ref, cks, l1_s, nib_s) = unsafe {
         (
             &*gs,
-            crate::guard::opt_slice(tf_ckpts, ntf_ckpts as usize),
-            crate::guard::opt_slice(l1, l1_bytes),
-            crate::guard::opt_slice(nib, (nnib as usize).div_ceil(2)),
+            tf_ckpts,
+            opt_slice(l1, l1_bytes),
+            opt_slice(nib, (nnib as usize).div_ceil(2)),
         )
     };
     match sift_bm25::posting::tf::grouped_block_tf_seek(
@@ -309,8 +311,8 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
         Err(_) => false,
     }
 }
-pub(crate) unsafe fn sift_rs_list_restart_seek(
-    list_restarts: *const u8,
+pub(crate) fn sift_rs_list_restart_seek(
+    list_restarts: &[u8],
     nlist_restart: u32,
     tkey: u64,
     cur_i: u32,
@@ -319,7 +321,7 @@ pub(crate) unsafe fn sift_rs_list_restart_seek(
     prev_key_out: &mut u64,
     rr_out: &mut u32,
 ) -> c_int {
-    let raw = unsafe { crate::guard::opt_slice(list_restarts, (nlist_restart as usize) * 24) };
+    let raw = list_restarts;
     let restarts = decode_list_restarts(raw, nlist_restart as usize);
     match sift_bm25::posting::tf::list_restart_seek_plan(&restarts, tkey, cur_i, codec_len) {
         Ok(Some((off, prev, rr))) => {
@@ -334,23 +336,19 @@ pub(crate) unsafe fn sift_rs_list_restart_seek(
 }
 pub(crate) unsafe fn sift_rs_post_expand_bounds(
     bounds: *mut sift_bm25::posting::tf::CGroupBounds,
-    keys: *const u32,
+    keys: &[u32],
     score: *const SiftGroupScore,
     rows: *const u8,
     n: u32,
 ) {
     unsafe {
         let nu = n as usize;
-        let (bs, ks, scs) = (
-            crate::guard::opt_slice_mut(bounds, nu),
-            crate::guard::opt_slice(keys, nu),
-            crate::guard::opt_slice(score, nu),
-        );
+        let (bs, ks, scs) = (opt_slice_mut(bounds, nu), keys, opt_slice(score, nu));
         let nrows = scs
             .iter()
             .filter(|s| (s.flags & SIFT_GS_BLKBOUND) != 0)
             .count();
-        let rs = crate::guard::opt_slice(rows, nrows * SIFT_BLKS_PER_SB);
+        let rs = opt_slice(rows, nrows * SIFT_BLKS_PER_SB);
         sift_bm25::posting::tf::expand_bounds(ks, scs, rs, bs);
     }
 }
@@ -362,11 +360,11 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
     ng: u32,
     gs: *const SiftGroupScore,
     blkrows: *const u8,
-    tf_ckpts: *const SiftTfCkpt,
-    ntf_ckpts: u32,
-    windir: *const SiftWinDirEnt,
-    nwin: u32,
-    list_restarts: *const u8,
+    tf_ckpts: &[SiftTfCkpt],
+
+    windir: &[SiftWinDirEnt],
+
+    list_restarts: &[u8],
     nlist_restart: u32,
     l1: *const u8,
     nib: *const u8,
@@ -377,12 +375,12 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
         let blob_opt = if blob.is_null() {
             None
         } else {
-            Some(crate::guard::opt_slice(blob, bloblen))
+            Some(opt_slice(blob, bloblen))
         };
         let gs_opt = if gs.is_null() {
             None
         } else {
-            Some(crate::guard::opt_slice(gs, ng as usize))
+            Some(opt_slice(gs, ng as usize))
         };
         let nrows = gs_opt.map_or(0, |s| {
             s.iter()
@@ -390,10 +388,10 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
                 .count()
         });
         let (br, cks, wd, lr_raw) = (
-            crate::guard::opt_slice(blkrows, nrows * SIFT_BLKS_PER_SB),
-            crate::guard::opt_slice(tf_ckpts, ntf_ckpts as usize),
-            crate::guard::opt_slice(windir, nwin as usize),
-            crate::guard::opt_slice(list_restarts, (nlist_restart as usize) * 24),
+            opt_slice(blkrows, nrows * SIFT_BLKS_PER_SB),
+            tf_ckpts,
+            windir,
+            list_restarts,
         );
         let restarts = decode_list_restarts(lr_raw, nlist_restart as usize);
         let [l1_start, nib_start, esc_start] = [l1, nib, esc]
@@ -419,7 +417,7 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
     }
 }
 pub unsafe fn sift_rs_post_fill_uniform_bounds(
-    bounds: *mut sift_bm25::posting::tf::CGroupBounds,
+    bounds: &mut [sift_bm25::posting::tf::CGroupBounds],
     gids: *const u32,
     lo: u32,
     n: u32,
@@ -428,11 +426,11 @@ pub unsafe fn sift_rs_post_fill_uniform_bounds(
     let nu = n as usize;
     let (bs, gs) = unsafe {
         (
-            crate::guard::opt_slice_mut(bounds, nu),
+            bounds,
             if gids.is_null() {
                 None
             } else {
-                Some(crate::guard::opt_slice(gids, nu))
+                Some(opt_slice(gids, nu))
             },
         )
     };

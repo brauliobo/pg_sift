@@ -34,14 +34,14 @@ pub unsafe fn sift_col_delta_chain_out_begin(
 }
 pub unsafe fn sift_col_delta_chain_out_feed(
     o: *mut c_void,
-    p: *const CSiftColDeltaCompactPlan,
+    p: &CSiftColDeltaCompactPlan,
     s: *const CSiftColDeltaPageSource,
     next: CFullTransactionId,
     rm: *const CSiftColDeltaRemap,
 ) {
     unsafe {
         let carry = cd_chain_out_prep_feed(o, (*s).npages, next).cast::<SiftColDeltaCarryRs>();
-        sift_col_delta_carry_feed(carry, p, s, next, rm);
+        sift_col_delta_carry_feed(carry, p, &*s, next, rm);
     }
 }
 pub unsafe fn sift_col_delta_chain_out_seal(o: *mut c_void) {

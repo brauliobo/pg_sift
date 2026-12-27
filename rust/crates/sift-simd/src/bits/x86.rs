@@ -152,7 +152,7 @@ pub unsafe fn bits_count_avx2(words: &[u64]) -> u64 {
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-pub unsafe fn bits_count_avx512(words: &[u64]) -> u64 {
+pub fn bits_count_avx512(words: &[u64]) -> u64 {
     use core::arch::x86_64::{
         _mm512_add_epi64, _mm512_popcnt_epi64, _mm512_reduce_add_epi64, _mm512_setzero_si512,
     };
@@ -169,7 +169,7 @@ pub unsafe fn bits_count_avx512(words: &[u64]) -> u64 {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn bits_and_count_avx2(a: &[u64], b: &[u64]) -> u64 {
+pub fn bits_and_count_avx2(a: &[u64], b: &[u64]) -> u64 {
     a.iter()
         .zip(b)
         .map(|(a, b)| u64::from((a & b).count_ones()))
@@ -182,7 +182,7 @@ pub unsafe fn bits_and_count_avx2(a: &[u64], b: &[u64]) -> u64 {
 #[target_feature(
     enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx512vpopcntdq,avx2,bmi1,bmi2,popcnt"
 )]
-pub unsafe fn bits_and_count_avx512(a: &[u64], b: &[u64]) -> u64 {
+pub fn bits_and_count_avx512(a: &[u64], b: &[u64]) -> u64 {
     use core::arch::x86_64::{
         _mm512_add_epi64, _mm512_popcnt_epi64, _mm512_reduce_add_epi64, _mm512_setzero_si512,
     };
@@ -207,7 +207,7 @@ pub unsafe fn bits_and_count_avx512(a: &[u64], b: &[u64]) -> u64 {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn bits_to_idx_avx2(bits: &[u64], base: u32, out: &mut [u32]) -> usize {
+pub fn bits_to_idx_avx2(bits: &[u64], base: u32, out: &mut [u32]) -> usize {
     use core::arch::x86_64::{_mm256_add_epi32, _mm256_cvtepu8_epi32, _mm256_set1_epi32};
     select_bits(
         bits.iter().copied(),
@@ -255,7 +255,7 @@ pub unsafe fn bits_to_idx_avx512(bits: &[u64], base: u32, out: &mut [u32]) -> us
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn bits_to_flags_avx2(bits: &[u64], n: usize, flags: &mut [u8]) {
+pub fn bits_to_flags_avx2(bits: &[u64], n: usize, flags: &mut [u8]) {
     use core::arch::x86_64::{
         _mm256_cmpeq_epi8, _mm256_set1_epi8, _mm256_set1_epi32, _mm256_setr_epi8,
         _mm256_shuffle_epi8,
@@ -280,7 +280,7 @@ pub unsafe fn bits_to_flags_avx2(bits: &[u64], n: usize, flags: &mut [u8]) {
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn bits_to_flags_avx512(bits: &[u64], n: usize, flags: &mut [u8]) {
+pub fn bits_to_flags_avx512(bits: &[u64], n: usize, flags: &mut [u8]) {
     use core::arch::x86_64::_mm512_maskz_set1_epi8;
     flags_by(bits, n, flags, |word, out: &mut [u8; 64]| {
         store512(out, _mm512_maskz_set1_epi8(word, 1))
@@ -291,7 +291,7 @@ pub unsafe fn bits_to_flags_avx512(bits: &[u64], n: usize, flags: &mut [u8]) {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn bytes_to_bits_avx2(flags: &[u8], invert: bool, out: &mut [u8]) {
+pub fn bytes_to_bits_avx2(flags: &[u8], invert: bool, out: &mut [u8]) {
     use core::arch::x86_64::{_mm256_cmpeq_epi8, _mm256_movemask_epi8, _mm256_setzero_si256};
     let zero = _mm256_setzero_si256();
     bytes_to_bits_by(flags, invert, out, |f: &[u8; 32]| {
@@ -304,7 +304,7 @@ pub unsafe fn bytes_to_bits_avx2(flags: &[u8], invert: bool, out: &mut [u8]) {
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn bytes_to_bits_avx512(flags: &[u8], invert: bool, out: &mut [u8]) {
+pub fn bytes_to_bits_avx512(flags: &[u8], invert: bool, out: &mut [u8]) {
     use core::arch::x86_64::{
         _mm512_cmpeq_epi8_mask, _mm512_cmpneq_epi8_mask, _mm512_setzero_si512,
     };
@@ -324,7 +324,7 @@ pub unsafe fn bytes_to_bits_avx512(flags: &[u8], invert: bool, out: &mut [u8]) {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn count_nonzero_u8_avx2(a: &[u8]) -> u32 {
+pub fn count_nonzero_u8_avx2(a: &[u8]) -> u32 {
     use core::arch::x86_64::{_mm256_cmpeq_epi8, _mm256_movemask_epi8, _mm256_setzero_si256};
     let zero = _mm256_setzero_si256();
     let block = |v: &[u8; 32]| {
@@ -337,7 +337,7 @@ pub unsafe fn count_nonzero_u8_avx2(a: &[u8]) -> u32 {
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn count_nonzero_u8_avx512(a: &[u8]) -> u32 {
+pub fn count_nonzero_u8_avx512(a: &[u8]) -> u32 {
     use core::arch::x86_64::{_mm512_cmpneq_epi8_mask, _mm512_setzero_si512};
     let zero = _mm512_setzero_si512();
     sum_chunks(
@@ -351,7 +351,7 @@ pub unsafe fn count_nonzero_u8_avx512(a: &[u8]) -> u32 {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn mask_to_sel16_avx2(sel: &mut [u16], mask: &[u64], n: u16) -> u16 {
+pub fn mask_to_sel16_avx2(sel: &mut [u16], mask: &[u64], n: u16) -> u16 {
     use core::arch::x86_64::{_mm_add_epi16, _mm_cvtepu8_epi16, _mm_set1_epi16};
     select_bits(
         masked_words(mask, usize::from(n)),
@@ -404,7 +404,7 @@ pub unsafe fn mask_to_sel16_avx512(sel: &mut [u16], mask: &[u64], n: u16) -> u16
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn bitscatter_valid_avx2(
+pub fn bitscatter_valid_avx2(
     row_bits: &mut [u64],
     dense_bits: &[u64],
     valid_bits: &[u64],

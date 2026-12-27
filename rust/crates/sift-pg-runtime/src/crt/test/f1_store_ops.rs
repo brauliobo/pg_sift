@@ -53,7 +53,7 @@ pub(crate) fn seg_write_rs(
     unsafe {
         maint_lock(index, false, err)?;
         let mut generation = 0u64;
-        let st = sift_rs_f1_store_new_gen(index, &mut generation, err);
+        let st = sift_rs_f1_store_new_gen(index, &mut generation, &mut *err);
         if !st.is_ok() {
             maint_unlock(index, false);
             return Err(st);
@@ -66,9 +66,9 @@ pub(crate) fn seg_write_rs(
             }
         };
         let mut entry = CSiftSegEntry::default();
-        if let Err(st) =
-            write_test_segment_rs(wt, generation, nbytes, seed, piece, align, &mut entry, err)
-        {
+        if let Err(st) = write_test_segment_rs(
+            wt, generation, nbytes, seed, piece, align, &mut entry, &mut *err,
+        ) {
             maint_unlock(index, false);
             return Err(st);
         }
@@ -181,7 +181,7 @@ pub(crate) fn alloc_many_rs(
     unsafe {
         maint_lock(index, false, err)?;
         let mut generation = 0u64;
-        let st = sift_rs_f1_store_new_gen(index, &mut generation, err);
+        let st = sift_rs_f1_store_new_gen(index, &mut generation, &mut *err);
         if !st.is_ok() {
             maint_unlock(index, false);
             return Err(st);

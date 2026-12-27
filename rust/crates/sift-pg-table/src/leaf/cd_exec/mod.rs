@@ -1,4 +1,5 @@
 use crate::host::sift_part_appends;
+use sift_pg_base::guard::opt_slice;
 mod ops;
 mod stage;
 use crate::cd::api::sift_cddir_chain_entries_cov;
@@ -189,7 +190,7 @@ pub fn cdp_work_mem_kb() -> usize {
     let _ = cd_op(1, &mut io);
     io.u0 as usize
 }
-pub unsafe fn cdp_rel_loc(rel: *mut HostRel) -> RelFileLocator {
+pub fn cdp_rel_loc(rel: *mut HostRel) -> RelFileLocator {
     crate::leaf::rel_locator(rel)
 }
 pub fn cdp_note_build_run() {
@@ -284,7 +285,7 @@ unsafe extern "C" fn cdp_vis_try_cb(
             x,
             cid,
             vis_out,
-            err,
+            &mut *err,
         )
     }
 }
@@ -308,7 +309,7 @@ pub unsafe fn cdp_visit_page_try(
     t: *mut CSiftColDeltaTarget,
     ops: *const c_void,
     col: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut stats = crate::cd::exec::CVisitPageStats::default();
     let _ = cd_op(
@@ -533,7 +534,11 @@ pub unsafe fn cds_entry_pin_info(
                 tv.has_col_delta,
                 tv.cd_cov_complete
                     && pgen != 0
-                    && !sift_cddir_cov_granule_dirty(tv.cd_cov.cast(), tv.ncd_cov, pgen, g),
+                    && !sift_cddir_cov_granule_dirty(
+                        opt_slice(tv.cd_cov.cast(), tv.ncd_cov as usize),
+                        pgen,
+                        g,
+                    ),
             )
         } else {
             (false, false)

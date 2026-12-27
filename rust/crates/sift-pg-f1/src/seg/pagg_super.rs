@@ -218,7 +218,7 @@ pub(crate) unsafe fn super_blob(
     seg: *mut SiftColSegmentC,
     k: u32,
     part: SuperPart,
-    len_out: *mut u32,
+    len_out: &mut u32,
 ) -> Result<*const u8, SiftError> {
     unsafe {
         *len_out = 0;
@@ -313,7 +313,7 @@ pub(crate) unsafe fn super_has_rollup_impl(
 pub(crate) unsafe fn super_sets_part(
     seg: *mut SiftColSegmentC,
     k: u32,
-    len_out: *mut u32,
+    len_out: &mut u32,
 ) -> Result<*const u8, SiftError> {
     unsafe {
         let pv = &mut *(*seg).priv_ptr;
@@ -412,7 +412,7 @@ pub(crate) unsafe fn super_at_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     skip: u32,
-    k_out: *mut u32,
+    k_out: &mut u32,
 ) -> Result<bool, SiftError> {
     unsafe {
         let h = super_header(seg)?;
@@ -434,7 +434,7 @@ pub(crate) unsafe fn super_at_impl(
 pub(crate) unsafe fn super_range_impl(
     seg: *mut SiftColSegmentC,
     k: u32,
-    first: *mut u32,
+    first: &mut u32,
     n: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {

@@ -62,7 +62,7 @@ impl ScopeMatchHost for DirectMatchHost {
     fn shape_inputs(&self) -> (bool, bool, bool, bool, i32) {
         unsafe {
             let pl = &*self.p;
-            let pairs_tbl = match_pairs_table_oid(self.p).unwrap_or(0);
+            let pairs_tbl = match_pairs_table_oid(&*self.p).unwrap_or(0);
             let raw_len = if pl.pairs_raw.is_null() {
                 0
             } else {
@@ -158,7 +158,7 @@ pub unsafe fn sift_agg_scope_matches(p: *mut CScopePlan, ord: c_int) -> bool {
     let mut host = DirectMatchHost { p, legs };
     drive_scope_matches(&mut host, ord)
 }
-pub unsafe fn sift_agg_scope_rel_is_semi(root: *mut sift_abi::HostPlannerInfo, rti: u32) -> bool {
+pub fn sift_agg_scope_rel_is_semi(root: *mut sift_abi::HostPlannerInfo, rti: u32) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
         ok = match_is_semi_or_written(p2u(root), rti)?;
@@ -166,10 +166,7 @@ pub unsafe fn sift_agg_scope_rel_is_semi(root: *mut sift_abi::HostPlannerInfo, r
     })();
     ok
 }
-pub unsafe fn sift_agg_scope_folded_semi(
-    root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut c_void,
-) -> u32 {
+pub fn sift_agg_scope_folded_semi(root: *mut sift_abi::HostPlannerInfo, rels: *mut c_void) -> u32 {
     let mut found = 0u32;
     let _: Result<(), sift_host::SiftError> = (|| {
         let (semi, m) = match_folded_semi_target(p2u(root), p2u(rels))?;

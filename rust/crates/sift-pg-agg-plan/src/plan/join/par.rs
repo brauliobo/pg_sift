@@ -33,10 +33,10 @@ pub unsafe fn sift_rs_jpar_next_rec(
     data_base: *const u8,
     buf_used: u64,
     off_io: &mut u64,
-    key_out: *mut *const u8,
+    key_out: &mut *const u8,
     klen_out: &mut u32,
     key_null_out: &mut bool,
-    pay_out: *mut *const u8,
+    pay_out: &mut *const u8,
     plen_out: &mut u32,
 ) -> bool {
     unsafe {

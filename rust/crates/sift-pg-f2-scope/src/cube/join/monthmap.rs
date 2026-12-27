@@ -325,7 +325,9 @@ unsafe fn join_ring(
                 s.root_ord
             } else {
                 let mut o = 0u32;
-                crate::try_status!(sift_rs_f2a_scope_root_ordinal(s.meta, s.root, &mut o, err));
+                crate::try_status!(sift_rs_f2a_scope_root_ordinal(
+                    &*s.meta, s.root, &mut o, err
+                ));
                 o
             };
             let mut excl = 0u64;
@@ -480,12 +482,12 @@ unsafe fn map_months(
             return SiftStatus::Ok;
         }
         let mut ngrans = 0u32;
-        let st = sift_rs_f2a_scope_monthmap_ngranules(m, r, &mut ngrans, err);
+        let st = sift_rs_f2a_scope_monthmap_ngranules(m, &*r, &mut ngrans, err);
         if !st.is_ok() || ngrans == 0 {
             return st;
         }
         let mut nb = 0u32;
-        let st = sift_rs_f2a_scope_monthmap_nmonths(m, r, &mut nb, err);
+        let st = sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nb, err);
         if !st.is_ok() || nb == 0 {
             return st;
         }
@@ -494,7 +496,7 @@ unsafe fn map_months(
         let mut got_nb = 0u32;
         crate::try_status!(sift_rs_f2a_scope_monthmap_buckets(
             m,
-            r,
+            &*r,
             bk.as_mut_ptr(),
             nb,
             &mut got_nb,
@@ -504,8 +506,8 @@ unsafe fn map_months(
             let mut ng = 0u32;
             crate::try_status!(sift_rs_f2a_scope_monthmap_bucket_granules(
                 m,
-                r,
-                b,
+                &*r,
+                &*b,
                 ords.as_mut_ptr(),
                 map.len() as u32,
                 &mut ng,

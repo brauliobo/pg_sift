@@ -184,7 +184,7 @@ pub(crate) type LeafFn = unsafe extern "C" fn(c_int, *mut Bm25aCall, *mut SiftEr
 pub(crate) unsafe fn leaf_try(
     f: LeafFn,
     op: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     init: impl FnOnce(&mut Bm25aCall),
     extract: impl FnOnce(&Bm25aCall),
 ) -> SiftStatus {
@@ -216,7 +216,7 @@ pub(crate) unsafe fn bm25a_mcxt_create_try(
     name: *const c_char,
     tracked: bool,
     out: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = Bm25aCall::new((parent, name.cast_mut())).flags([tracked]);
@@ -254,7 +254,7 @@ pub(crate) unsafe fn bm25a_budget_check_try(
     op: *const c_char,
     guc: *const c_char,
     hint: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let lim = (limit_kb.max(0) as usize).saturating_mul(1024);
@@ -369,7 +369,7 @@ pub(crate) unsafe fn bm25a_text_slice(
 pub(crate) unsafe fn bm25a_datum_detoast_text_try(
     d: u64,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = Bm25aCall::new(()).uints([d]);
@@ -384,7 +384,7 @@ pub(crate) unsafe fn bm25a_cstring_to_text_try(
     s: *const u8,
     len: c_int,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !s.is_null() {
@@ -528,7 +528,7 @@ pub(crate) unsafe fn bm25a_am_build_query_try(
     attno: i16,
     arg: u64,
     out_q: *mut *mut SiftQuery,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::index_access::build::progress::scan_compile_query_rs(

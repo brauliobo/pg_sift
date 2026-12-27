@@ -24,6 +24,7 @@ use sift_f2_scope_store::chunk_wire::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 #[inline]
 pub(crate) fn part_gen_of(r: &CScopeChunkReader) -> u64 {
@@ -383,7 +384,7 @@ fn decode_sub_raw(
                     planes.as_ptr(),
                     plane_off,
                     raw_len,
-                    r.spans.as_ptr(),
+                    opt_slice(r.spans.as_ptr(), r.nspans as usize),
                     r.nspans,
                     false,
                 );
@@ -399,7 +400,7 @@ fn decode_sub_raw(
                     plane_off,
                     raw_len,
                     r.cold_end,
-                    r.spans.as_ptr(),
+                    opt_slice(r.spans.as_ptr(), r.nspans as usize),
                     r.nspans,
                     false,
                 );
@@ -652,7 +653,7 @@ pub(crate) fn read_em_ranges(
                         r.em_entries = cx_alloc(r.cx, SIFT_SCOPE_CHUNK_BYTES)?;
                     }
                     let ok = sift_scope_em_decode(
-                        &raw const s,
+                        &s,
                         encoded.as_ptr(),
                         r.em_entries.cast::<CSiftScopeEntityMonthEntry>(),
                     );

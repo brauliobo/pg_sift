@@ -47,8 +47,8 @@ pub(crate) unsafe fn sift_r3_rs_sort_ios_fill(
     store: *const sift_pg_table::types::CSiftF2Store,
     row: *const CSiftCell,
     cx: *mut HostMemCtx,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: bool = (|| -> bool {
@@ -74,8 +74,8 @@ pub(crate) unsafe fn sift_r3_rs_sort_ios_answers(
     rel: *mut HostRel,
     addr: u64,
     vmbuf: *mut c_int,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: bool = (|| -> bool {
@@ -108,7 +108,7 @@ pub(crate) unsafe fn sift_r3_rs_vet_cache_put(
                 }
             }
             if cache.slot.is_null() {
-                cache.slot = sift_r3_pg_vet_cache_make_slot(cx, src, err);
+                cache.slot = sift_r3_pg_vet_cache_make_slot(cx, src, &mut *err);
                 if err_failed(err) || cache.slot.is_null() {
                     return;
                 }
@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_r3_rs_vet_cache_put(
                 ent.tup = ptr::null_mut();
                 ent.valid = false;
             }
-            let tup = sift_r3_pg_vet_cache_copy_minimal(cx, src, err);
+            let tup = sift_r3_pg_vet_cache_copy_minimal(cx, src, &mut *err);
             return_on_error!(err);
             ent.tid = tid;
             ent.tup = tup;
@@ -133,8 +133,8 @@ pub(crate) unsafe fn sift_r3_rs_vet_cache_take(
     c: *mut CSiftProjVetCache,
     tid: u64,
     dst: *mut c_void,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: bool = (|| -> bool {
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_r3_rs_vet_cache_take(
 }
 pub(crate) unsafe fn sift_r3_rs_vet_cache_end(
     c: *mut CSiftProjVetCache,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         (|| {
@@ -181,8 +181,8 @@ pub(crate) unsafe fn sift_r3_rs_vet_cache_end(
 }
 pub(crate) unsafe fn sift_r3_rs_sort_bound_fixed(
     e: *const c_void,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: bool = (|| -> bool {
@@ -198,13 +198,13 @@ pub(crate) unsafe fn sift_r3_rs_sort_plan_limit(
     root: *mut sift_abi::HostPlannerInfo,
     q: *const c_void,
     guess: i64,
-    out: *mut c_int,
+    out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: c_int = (|| -> c_int {
             let (mut n, mut off) = (guess, 0i64);
-            sift_r3_pg_sort_plan_limit_vals(root, q, guess, &mut n, &mut off, err);
+            sift_r3_pg_sort_plan_limit_vals(root, q, guess, &mut n, &mut off, &mut *err);
             return_on_error!(err, -1);
             limit_rows(n, off)
         })();
@@ -215,8 +215,8 @@ pub(crate) unsafe fn sift_r3_rs_sort_exec_limit(
     limit_expr: *mut c_void,
     offset_expr: *mut c_void,
     econtext: *mut sift_abi::PgExprContext,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
+    out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: c_int = (|| -> c_int {

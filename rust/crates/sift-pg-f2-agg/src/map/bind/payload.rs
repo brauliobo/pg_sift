@@ -32,6 +32,7 @@ use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
@@ -247,7 +248,10 @@ unsafe fn bind_cubes_rs(
                     ok
                 };
                 if inj_ok {
-                    let df = sift_agg_preagg_dist_score(try_pb.dist_mode, (*mr.spec).naggs);
+                    let df = sift_agg_preagg_dist_score(
+                        opt_slice(try_pb.dist_mode, (*mr.spec).naggs as usize),
+                        (*mr.spec).naggs,
+                    );
                     let cost = base_cost + map_fallback_work(0, false, df, part_rows);
                     if cand_miss > best_miss || (cand_miss == best_miss && cost >= best) {
                         continue;

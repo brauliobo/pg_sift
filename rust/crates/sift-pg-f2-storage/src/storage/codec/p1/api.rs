@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_p1_summary_begin(
 ) -> *mut CP1WorkerSummary {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |sum| {
-            sift_r3_p1_summary_begin(f, budget, seed, sum)
+            sift_r3_p1_summary_begin(&*f, budget, seed, sum)
         })
     }
 }
@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_p1_build_shared_codecs(
 ) -> *mut CBuildSharedCodecs {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |sc| {
-            sift_r3_p1_build_shared_codecs(f, tier, local_sums, blobs, blob_lens, n, sc)
+            sift_r3_p1_build_shared_codecs(&*f, tier, local_sums, blobs, blob_lens, n, sc)
         })
     }
 }
@@ -96,7 +96,7 @@ pub unsafe extern "C" fn sift_shared_codecs_deserialize(
 ) -> *mut CBuildSharedCodecs {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |sc| {
-            sift_r3_shared_codecs_deserialize(f, blob, len, sc)
+            sift_r3_shared_codecs_deserialize(&*f, blob, len, sc)
         })
     }
 }

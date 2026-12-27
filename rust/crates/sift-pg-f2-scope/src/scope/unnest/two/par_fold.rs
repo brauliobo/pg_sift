@@ -12,6 +12,8 @@ pub(crate) use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64};
 use sift_f2_agg::unnest::parallel_streams::{hash_words_key, two_stream_mix64, words_equal_mask};
 use sift_pg_base::abi::sift_types::CAggAcc;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
 pub(crate) const STREAM_PAR_OVERFLOW: u32 = u32::MAX;
@@ -565,10 +567,10 @@ fn finalize_cell_acc(
 ) {
     unsafe {
         pg_two_par_finalize(
-            acc.as_ptr(),
+            opt_slice(acc.as_ptr(), info.naggs.max(0) as usize),
             info.naggs,
             info.averages,
-            agg_out.as_mut_ptr(),
+            opt_slice_mut(agg_out.as_mut_ptr(), info.naggs.max(0) as usize),
             valid_out,
         );
     }

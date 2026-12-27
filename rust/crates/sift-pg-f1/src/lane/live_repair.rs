@@ -3,7 +3,6 @@ use crate::common::host_out;
 use crate::consts::{
     SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_SIZE,
 };
-use crate::guard::opt_slice;
 use crate::store::shims::{sift_f1c_live_rewrite_page_try, sift_f1c_read_page_raw_try};
 use crate::store::store::rel_name;
 use sift_abi::align::align8;
@@ -271,12 +270,12 @@ fn run_live_walk<'a>(
 }
 pub unsafe fn sift_rs_f1_live_audit(
     l: *const CSiftLive,
-    units: *const CSiftLiveUnit,
-    nunits: u32,
+    units: &[CSiftLiveUnit],
+
     a_out: *mut CSiftLiveAudit,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (lv, us) = (&*l, opt_slice(units, nunits as usize));
+        let (lv, us) = (&*l, units);
         let w = run_live_walk(lv, us)?;
         *a_out = w.audit;
         Ok(())
@@ -284,13 +283,13 @@ pub unsafe fn sift_rs_f1_live_audit(
 }
 pub unsafe fn sift_rs_f1_live_repair(
     l: *const CSiftLive,
-    units: *const CSiftLiveUnit,
-    nunits: u32,
+    units: &[CSiftLiveUnit],
+
     a_out: *mut CSiftLiveAudit,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         {
-            let (lv, us) = (&*l, opt_slice(units, nunits as usize));
+            let (lv, us) = (&*l, units);
             let mut w = run_live_walk(lv, us)?;
             let s = live_start(lv.nsb) as u64;
             for i in 0..lv.npages {

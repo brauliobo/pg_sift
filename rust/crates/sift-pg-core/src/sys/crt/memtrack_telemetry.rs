@@ -27,9 +27,9 @@ pub unsafe fn sift_rs_memt_kinds_add(k: *mut c_void, name: *const c_char, bytes:
         }
     }
 }
-pub unsafe fn sift_rs_memt_kinds_top(k: *const c_void, buf: *mut c_char, cap: usize) {
+pub unsafe fn sift_rs_memt_kinds_top(k: *const c_void, buf: &mut [c_char]) {
     unsafe {
-        let dst = opt_slice_mut(buf, cap);
+        let dst = buf;
         if let Some(mk) = k.cast::<MemKinds>().as_ref() {
             let _ = copy_cstr(dst, &mk.format_top());
         } else if !dst.is_empty() {
@@ -146,7 +146,7 @@ pub unsafe fn sift_rs_memt_dump_trace(
         u64,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -180,7 +180,7 @@ pub unsafe fn sift_rs_memt_dump_kinds(
         u64,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

@@ -423,11 +423,10 @@ unsafe fn cd_remap_build(
     entry: &CSiftPartitionEntry,
     tv: &CSiftPartTailView,
     ver: u64,
-    rebuilt: *mut bool,
+    rebuilt: &mut bool,
 ) -> Result<RemapBuild, SiftError> {
-    if !rebuilt.is_null() {
-        unsafe { *rebuilt = true };
-    }
+    *rebuilt = true;
+
     let cur = unsafe { sift_cd_pg_mcxt_op(0, ptr::null_mut()) };
     let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
@@ -493,10 +492,10 @@ pub(crate) unsafe fn remap_lookup_impl(
     ver: u64,
     tid: u64,
     tail_out: *mut CSiftPartTailView,
-    rebuilt: *mut bool,
+    rebuilt: &mut bool,
 ) -> Result<CSiftCdRemap, SiftError> {
     unsafe {
-        sift_pg_base::guard::write_opt(rebuilt, false);
+        *rebuilt = false;
         let e = &*entry;
         let (loc, relhash) = rel_loc_and_hash(rel);
         let cd_appends = sift_part_cd_appends(&loc, e.part_id as u32);
@@ -562,10 +561,10 @@ pub(crate) unsafe fn remap_is_current_impl(
     row: u16,
     raw_tid: u64,
     tail_out: *mut CSiftPartTailView,
-    rebuilt: *mut bool,
+    rebuilt: &mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        sift_pg_base::guard::write_opt(rebuilt, false);
+        *rebuilt = false;
         let e = &*entry;
         let (loc, relhash) = rel_loc_and_hash(rel);
         let cd_appends = sift_part_cd_appends(&loc, e.part_id as u32);

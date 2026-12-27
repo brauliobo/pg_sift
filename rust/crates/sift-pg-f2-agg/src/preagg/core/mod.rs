@@ -296,8 +296,8 @@ pub(crate) unsafe fn preagg_begin_inner(
             dist |= a.kind == SAGG_COUNT_DISTINCT;
         }
         let cur_cx = sift_host_current_mcxt();
-        par.pcx = pg_mcxt_create_exact(cur_cx, c"sift agg preagg part".as_ptr(), err);
-        par.gcx = pg_mcxt_create_exact(cur_cx, c"sift agg preagg granule".as_ptr(), err);
+        par.pcx = pg_mcxt_create_exact(cur_cx, c"sift agg preagg part".as_ptr(), &mut *err);
+        par.gcx = pg_mcxt_create_exact(cur_cx, c"sift agg preagg granule".as_ptr(), &mut *err);
         return_on_error!(err, ptr::null_mut());
         par.kb = pg_alloc_cur(10792, true).cast(); // sizeof(KeyBatch) == 10792, data@2312
         let kb_data = par.kb.byte_add(2312).cast::<*mut c_void>();
@@ -445,7 +445,7 @@ pub(crate) unsafe fn bind_cube(
     sketches: *const CSiftPreaggSketchSpec,
     allow_residual: bool,
     pb: *mut CPartBind,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> c_int {
     unsafe {
         let par = &*pa;
@@ -660,7 +660,7 @@ pub(crate) unsafe fn bind_cube(
             if !sift_agg_preagg_bind_agg_filter(
                 pa.cast(),
                 o,
-                cd,
+                &*cd,
                 pb.cast(),
                 j as c_int,
                 bound,

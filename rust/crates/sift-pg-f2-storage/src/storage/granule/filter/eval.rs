@@ -285,7 +285,7 @@ pub(super) fn dict_dense(
     live_nn: u32,
     dense: *mut u64,
     recheck_dense: *mut u64,
-    has_recheck: *mut bool,
+    has_recheck: &mut bool,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let mut d = granule_dict_zeroed();
@@ -325,7 +325,7 @@ pub(super) fn dict_dense(
                     } else if recheck_dense.is_null() {
                         Ok(SIFT_CFILT_UNSUPPORTED)
                     } else {
-                        sift_pg_base::guard::write_opt(has_recheck, true);
+                        *has_recheck = true;
                         sift_r3_cfilt_stat_add(SIFT_CFSTAT_DICT_RECHECK_EMITTED, 1);
                         if dict_eval_matches(cc_rs, dc, live, nn, live_nn, dense)?
                             == SIFT_CFILT_ALL_FALSE

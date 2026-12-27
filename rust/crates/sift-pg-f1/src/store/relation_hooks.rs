@@ -5,7 +5,7 @@ use sift_pg_base::pg_leaf;
 pub(crate) unsafe fn sift_f1s_free_stats_try(
     rel: *mut sift_abi::HostRel,
     out: *mut CFreeStats,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut fs = CFreeStats::default();
     let st = store_free_stats_rs(rel, &mut fs, err);
@@ -19,7 +19,7 @@ pub(crate) unsafe fn sift_f1s_free_below_try(
     limit: u32,
     min_run: u32,
     out: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut v = 0i64;
     let st = store_free_below_rs(rel, limit, min_run, &mut v, err);
@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_f1s_free_profile_try(
     rel: *mut sift_abi::HostRel,
     min_run: u32,
     fp_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut fp = ptr::null_mut();
     let st = store_free_profile_rs(rel, min_run, &mut fp, err);
@@ -44,7 +44,7 @@ pub(crate) unsafe fn sift_f1s_free_profile_try(
 pub(crate) unsafe fn sift_f1s_rel_nblocks_try(
     rel: *mut sift_abi::HostRel,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_f1c_rel_nblocks_try(rel, n_out, err) }
 }
@@ -77,7 +77,7 @@ pub(crate) use crate::store::shims::prelude::{
 };
 pub(crate) unsafe fn sift_f1s_recycle_try(
     rel: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = 0;
     unsafe { crate::guard::run_ffi(err, || sift_rs_f1_recycle(rel, &mut r)) }
@@ -99,7 +99,7 @@ pub(crate) use crate::store::shims::prelude::page_set_used as sift_f1lt_set_page
 pub(crate) unsafe fn sift_f1lt_rel_nblocks_try(
     index: *mut sift_abi::HostRel,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_f1c_rel_nblocks_try(index, n_out, err) }
 }
@@ -107,19 +107,19 @@ pub(crate) use crate::store::shims::prelude::check_interrupts as sift_f1lt_check
 pub(crate) unsafe fn sift_f1lt_read_wbuf_hdr_try(
     index: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
-    hdr_out: *mut CSiftWbufHeaderData,
-    err: *mut SiftErrBuf,
+    hdr_out: &mut CSiftWbufHeaderData,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { lane_read_header_rs(index, &*e, &mut *hdr_out, err) }
 }
-pub(crate) unsafe fn sift_f1lt_read_next_blk_try(
+pub(crate) fn sift_f1lt_read_next_blk_try(
     index: *mut sift_abi::HostRel,
     blk: u32,
     generation: u64,
-    next_out: *mut u32,
-    err: *mut SiftErrBuf,
+    next_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    f1lt_read_next_blk_rs(index, blk, generation, unsafe { &mut *next_out }, err)
+    f1lt_read_next_blk_rs(index, blk, generation, &mut *next_out, err)
 }
 pub(crate) fn sift_f1lt_copy_data_page_try(
     index: *mut sift_abi::HostRel,
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_f1lt_flag_chains_try(
     index: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
     whole: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     f1lt_flag_chains_rs(index, unsafe { &*entry }, whole, err)
 }

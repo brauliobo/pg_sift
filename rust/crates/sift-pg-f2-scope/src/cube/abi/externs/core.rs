@@ -57,7 +57,7 @@ pub unsafe fn sift_f2a_call_keep_part(
     arg: *mut c_void,
     part_gen: u64,
     res_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a =
         SiftF2aPgArgs::new(&[], &[(keep as usize) as *mut c_void, arg]).unsigned(&[part_gen]);
@@ -109,7 +109,7 @@ pub unsafe fn sift_f2a_probe_member_at(
 pub unsafe fn sift_f2a_probe_ordinal_at(
     probe: *const c_void,
     pos: u64,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -125,7 +125,7 @@ pub unsafe fn sift_f2a_probe_ordinal_at(
 pub unsafe fn sift_f2a_probe_key_at(
     probe: *const c_void,
     pos: u32,
-    out: *mut i64,
+    out: &mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -141,7 +141,7 @@ pub unsafe fn sift_f2a_probe_key_at(
 pub unsafe fn sift_f2a_probe_lower_bound(
     probe: *const c_void,
     member: i64,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -188,7 +188,7 @@ pub unsafe fn sift_f2a_probe_range_hits(
     unsafe { f2a_op_bool(7, a, hit_out, err) }
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_close(probe: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_f2a_probe_close(probe: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[6], &[probe]);
     unsafe { f2a_op(7, &mut a, err) }
 }
@@ -214,7 +214,7 @@ pub unsafe fn sift_f2a_opt_stream_verify_ranges(
     pay_end: u64,
     off_out: *mut u64,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = SiftF2aPgArgs {
@@ -265,7 +265,7 @@ pub unsafe fn sift_f2a_scope_excl_year_cube_mask(
     need: SiftScopeNeedMaskC,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
@@ -314,15 +314,15 @@ unsafe extern "C" fn v3_collect_append(arg: *mut c_void, bytes: *const c_void, n
 pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
     em_v: *const SiftEmitC,
     hdr_v: *const SiftScopeMetaHeaderC,
-    parts_out: *mut *const SiftScopePartMapEntryC,
-    owners_out: *mut *const u64,
-    phys_first_out: *mut *const u32,
-    nparts_out: *mut u32,
-    max_part_gen_out: *mut u64,
-    meta_epoch_out: *mut u64,
-    pcontrib_sec_out: *mut *const crate::cube::abi::SiftScopeSectionC,
-    owned_parts_out: *mut *mut SiftScopePartMapEntryC,
-    owned_owners_out: *mut *mut u64,
+    parts_out: &mut *const SiftScopePartMapEntryC,
+    owners_out: &mut *const u64,
+    phys_first_out: &mut *const u32,
+    nparts_out: &mut u32,
+    max_part_gen_out: &mut u64,
+    meta_epoch_out: &mut u64,
+    pcontrib_sec_out: &mut *const crate::cube::abi::SiftScopeSectionC,
+    owned_parts_out: &mut *mut SiftScopePartMapEntryC,
+    owned_owners_out: &mut *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -509,7 +509,7 @@ pub unsafe fn sift_f2a_ent_added_cube(
     span: SiftScopeSpanC,
     out: *mut SiftScopeCubeAccC,
     has_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(
         &[0],
@@ -530,7 +530,7 @@ pub unsafe fn sift_f2a_ent_dead_count(
     gidx: u32,
     nrows: *mut u32,
     dead_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[1, gidx], &[e.cast_mut().cast(), nrows.cast()]);
     let st = unsafe { f2a_op(13, &mut a, err) };
@@ -544,7 +544,7 @@ pub unsafe fn sift_f2a_ent_granule_rows(
     rows: *mut SiftScopeRowsFullC,
     dead_out: *mut *const u8,
     map_out: *mut *const SiftScopeDictMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::granule_rows(e, gidx, rows, dead_out, map_out);
     unsafe { f2a_op(13, &mut a, err) }
@@ -557,7 +557,7 @@ pub unsafe fn sift_f2a_ent_member_cubes(
     span: SiftScopeSpanC,
     out: *mut SiftScopeCubeAccC,
     has: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(
         &[3, nmembers],
@@ -606,7 +606,7 @@ pub unsafe fn sift_f2a_ent_part_dirty(
     e: *const sift_abi::HostScopeEntity,
     part_gen: u64,
     dirty_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[6], &[e.cast_mut().cast()]).unsigned(&[part_gen]);
     let st = unsafe { f2a_op(13, &mut a, err) };
@@ -619,7 +619,7 @@ pub unsafe fn sift_f2a_ent_strides(
     gidx: u32,
     st_out: *mut *const SiftTimeStrideC,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftF2aPgArgs::new(&[7, gidx], &[e.cast_mut().cast(), st_out.cast()]);
     unsafe {

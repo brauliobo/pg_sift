@@ -12,14 +12,14 @@ use sift_f2_scope_store::hooks_exec2::{
     select_delta_patch_rows,
 };
 pub(crate) unsafe fn sift_rs_f2b_build_group_estart(
-    counts: *const i64,
-    isnull: *const bool,
+    counts: &[i64],
+    isnull: &[bool],
     nrows: u32,
     estart_out: *mut u32,
 ) -> u32 {
     unsafe {
-        let nr = nrows as usize;
-        let (cs, nl) = (opt_slice(counts, nr), opt_slice(isnull, nr));
+        let _nr = nrows as usize;
+        let (cs, nl) = (counts, isnull);
         let est = build_group_estart(cs, nl);
         let last = *est.last().unwrap_or(&0);
         opt_slice_mut(estart_out, est.len()).copy_from_slice(&est);
@@ -28,30 +28,24 @@ pub(crate) unsafe fn sift_rs_f2b_build_group_estart(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_select_delta_patch_rows(
-    patch_atts: *const i16,
-    patch_rows: *const u32,
+    patch_atts: &[i16],
+    patch_rows: &[u32],
     npatches: u32,
     nrows: u32,
     is_table: bool,
-    att_first: *const i32,
-    natt_first: u32,
+    att_first: &[i32],
+
     ncols: u32,
     has_px: bool,
-    want: *const bool,
-    patched_leaves: *mut bool,
+    want: &[bool],
+    patched_leaves: &mut [bool],
     rows_out: *mut u16,
     nrows_out: &mut u32,
     bad_row_out: &mut u32,
 ) -> bool {
     unsafe {
-        let np = npatches as usize;
-        let (atts, prows, af, w, pl) = (
-            opt_slice(patch_atts, np),
-            opt_slice(patch_rows, np),
-            opt_slice(att_first, natt_first as usize),
-            opt_slice(want, ncols as usize),
-            opt_slice_mut(patched_leaves, ncols as usize),
-        );
+        let _np = npatches as usize;
+        let (atts, prows, af, w, pl) = (patch_atts, patch_rows, att_first, want, patched_leaves);
         let pairs: Vec<(i16, u32)> = atts.iter().copied().zip(prows.iter().copied()).collect();
         match select_delta_patch_rows(&pairs, nrows, is_table, af, ncols as usize, has_px, w, pl) {
             Ok(rows) => {
@@ -144,43 +138,26 @@ pub(crate) unsafe fn sift_rs_f2b_cow_dir_patch_headers(
     span_gens: *const u64,
     span_blks: *mut u32,
     nspans: u32,
-    moved_gens: *const u64,
-    moved_blks: *const u32,
-    nmoved: u32,
+    moved_gens: &[u64],
+    moved_blks: &[u32],
 ) -> bool {
     let (sg, sb, mg, mb) = unsafe {
         (
             opt_slice(span_gens, nspans as usize),
             opt_slice_mut(span_blks, nspans as usize),
-            opt_slice(moved_gens, nmoved as usize),
-            opt_slice(moved_blks, nmoved as usize),
+            moved_gens,
+            moved_blks,
         )
     };
     cow_dir_patch_headers(sg, sb, mg, mb)
 }
-pub(crate) unsafe fn sift_rs_f2b_cow_dir_any_moved(
-    span_gens: *const u64,
-    nspans: u32,
-    moved_gens: *const u64,
-    nmoved: u32,
-) -> bool {
-    let (sg, mg) = unsafe {
-        (
-            opt_slice(span_gens, nspans as usize),
-            opt_slice(moved_gens, nmoved as usize),
-        )
-    };
+pub(crate) fn sift_rs_f2b_cow_dir_any_moved(span_gens: &[u64], moved_gens: &[u64]) -> bool {
+    let (sg, mg) = (span_gens, moved_gens);
     cow_dir_any_moved(sg, mg)
 }
-pub(crate) unsafe fn sift_rs_f2b_merge_unique_i64(
-    a: *const i64,
-    na: u32,
-    b: *const i64,
-    nb: u32,
-    out: *mut i64,
-) -> u32 {
+pub(crate) unsafe fn sift_rs_f2b_merge_unique_i64(a: &[i64], b: &[i64], out: *mut i64) -> u32 {
     unsafe {
-        let (sa, sb) = (opt_slice(a, na as usize), opt_slice(b, nb as usize));
+        let (sa, sb) = (a, b);
         let merged = merge_unique_i64(sa, sb);
         if !merged.is_empty() {
             opt_slice_mut(out, merged.len()).copy_from_slice(&merged);
@@ -346,10 +323,10 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_null_filter_rows(
     is_table: bool,
     want_null: bool,
     prev_excluded: *const u8,
-    row_valid: *const bool,
+    row_valid: &[bool],
     row_tags: *const u8,
     nrows: u32,
-    excluded_out: *mut u8,
+    excluded_out: &mut [u8],
 ) -> i32 {
     let nr = nrows as usize;
     let (prev, valid, tags, out) = unsafe {
@@ -359,13 +336,13 @@ pub(crate) unsafe fn sift_rs_f2b_cfg_null_filter_rows(
             } else {
                 Some(opt_slice(prev_excluded, nr))
             },
-            opt_slice(row_valid, nr),
+            row_valid,
             if row_tags.is_null() {
                 None
             } else {
                 Some(opt_slice(row_tags, nr))
             },
-            opt_slice_mut(excluded_out, nr),
+            excluded_out,
         )
     };
     match apply_null_filter_rows(col_type, is_table, want_null, prev, valid, tags, out) {

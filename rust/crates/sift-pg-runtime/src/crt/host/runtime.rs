@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_r3_host_mc_submit(
     adapter: *mut CMcAdapter,
     req: *mut CCombHdr,
     used: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::leaf::op_rt::mc_submit(
@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_mc_commit(
 }
 pub(crate) unsafe fn sift_r3_host_part_stripes(
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out, |result| {
@@ -133,8 +133,8 @@ pub(crate) unsafe fn sift_r3_host_part_stripes(
     }
 }
 pub(crate) unsafe fn sift_r3_host_part_append_slots(
-    out: *mut *mut CAppendSlot,
-    err: *mut SiftErrBuf,
+    out: &mut *mut CAppendSlot,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out, |result| {
@@ -145,7 +145,7 @@ pub(crate) unsafe fn sift_r3_host_part_append_slots(
 pub(crate) unsafe fn sift_r3_host_lwlock_acquire(
     lock: *mut c_void,
     mode: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_lwlock_acquire(lock, i64::from(mode), err) }
 }
@@ -164,7 +164,7 @@ pub(crate) unsafe fn sift_r3_host_part_lock_acquire(
     mode: i32,
     nowait: bool,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_ok, |result| {
@@ -308,8 +308,8 @@ pub(crate) unsafe fn sift_r3_host_meta_reads_get(meta: *const c_void, kind: i32)
 pub(crate) unsafe fn sift_r3_host_call_met(
     fn_ptr: unsafe extern "C" fn(*mut c_void) -> bool,
     index: *mut HostRel,
-    out_met: *mut bool,
-    err: *mut SiftErrBuf,
+    out_met: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_met, |result| {
@@ -322,7 +322,7 @@ pub(crate) unsafe fn sift_r3_host_reads_meta_update(
     items: *const CReadsPendingItem,
     n: i32,
     scans: *mut CMetaReads,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg::sift_crt_pg_update_reads(
@@ -370,7 +370,7 @@ pub unsafe fn sift_r3_host_horizon_removable(
 pub(crate) unsafe fn sift_r3_host_horizon_compute(
     index: *mut HostRel,
     out_fxid: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_fxid, |result| {
@@ -390,7 +390,7 @@ pub(crate) fn sift_r3_host_vac_lock_held(lr: CLockRelId) -> bool {
 }
 pub(crate) unsafe fn sift_r3_host_vac_lock_share(
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_lock_vacuum(index.cast(), err) }
 }

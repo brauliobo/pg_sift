@@ -49,7 +49,7 @@ pub(crate) unsafe fn may_inspect_rel_inner(
 }
 pub(crate) unsafe fn inspect_require_ready_inner(
     index: *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !(pg::sift_crt_pg_index_ready(index.cast()) != 0) {
@@ -194,7 +194,7 @@ pub(crate) unsafe fn set_rel_priv_denied(
     relid: u32,
     heap: u32,
     maintain_only: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rel_name = |oid: u32| {
@@ -226,7 +226,7 @@ pub unsafe fn require_inspect_access(relid: u32) {
         }
     }
 }
-pub(crate) unsafe fn check_inspect_inner(relid: u32, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn check_inspect_inner(relid: u32, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let heap = crate::crt::host::leaf::q_rt::heap_of_rel(relid);
         match may_inspect_inner(heap, eb) {
@@ -260,7 +260,7 @@ pub(crate) unsafe fn inspect_expect_inner(
     relid: u32,
     want: *const c_char,
     use_fn: *const c_char,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (name_p, am_p, is_idx, part) = match crate::crt::host::outputs(
@@ -290,9 +290,9 @@ pub(crate) unsafe fn inspect_expect_inner(
             Err(st) => return st,
         };
         let st = sift_rs_r3_inspect_expect_check(name_p, am_p, is_idx, part, want, use_fn, eb);
-        if st != SiftStatus::Ok && !eb.is_null() {
-            (*eb).status = SiftStatus::ErrHostPropagate as u32;
-            (*eb).arg0 = ERRCODE_WRONG_OBJECT_TYPE;
+        if st != SiftStatus::Ok {
+            eb.status = SiftStatus::ErrHostPropagate as u32;
+            eb.arg0 = ERRCODE_WRONG_OBJECT_TYPE;
             return SiftStatus::ErrHostPropagate;
         }
         st
@@ -425,7 +425,7 @@ pub(crate) unsafe fn sift_crt_json_build_object(
 ) -> SiftStatus {
     unsafe {
         match crate::crt::host::outputs(|(result_ret, result_u0)| {
-            actions::jsonb_build_obj(fcinfo.cast(), result_ret, result_u0, err)
+            actions::jsonb_build_obj(fcinfo.cast(), result_ret, result_u0, &mut *err)
         }) {
             Ok((result_ret, result_u0)) => {
                 *out_datum = result_ret as usize;
@@ -493,12 +493,12 @@ pub(crate) unsafe fn sift_crt_argext_trans(
                     err,
                 )
             }));
-            s = match argext_alloc_state(cx, meta, err) {
+            s = match argext_alloc_state(cx, meta, &mut *err) {
                 Ok(p) => p,
                 Err(st) => return st,
             };
         } else if (*s).has {
-            match argext_is_better(s, cmp_arg, dir, err) {
+            match argext_is_better(s, cmp_arg, dir, &mut *err) {
                 Ok(true) => {}
                 Ok(false) => {
                     *out_isnull = false;
@@ -555,7 +555,7 @@ pub(crate) unsafe fn sift_crt_argext_combine(
             return SiftStatus::Ok;
         }
         if a.is_null() {
-            a = match argext_alloc_state(cx, (*b).m, err) {
+            a = match argext_alloc_state(cx, (*b).m, &mut *err) {
                 Ok(p) => p,
                 Err(st) => return st,
             };
@@ -563,7 +563,7 @@ pub(crate) unsafe fn sift_crt_argext_combine(
         let take_b = if !(*a).has {
             true
         } else {
-            match argext_is_better(a, (*b).cmp as u64, dir, err) {
+            match argext_is_better(a, (*b).cmp as u64, dir, &mut *err) {
                 Ok(v) => v,
                 Err(st) => return st,
             }
@@ -586,7 +586,7 @@ pub(crate) unsafe fn sift_crt_argext_combine(
 unsafe fn argext_alloc_state(
     cx: *mut HostMemCtx,
     meta: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CSiftArgState, SiftStatus> {
     let mut raw: *mut c_void = ptr::null_mut();
     let st = unsafe {
@@ -608,7 +608,7 @@ unsafe fn argext_is_better(
     s: *mut CSiftArgState,
     cmp_arg: u64,
     dir: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut cmp_res: i32 = 0;
     let st = unsafe {
@@ -627,7 +627,7 @@ pub(crate) unsafe fn sift_crt_argext_serial(
     let mut d = 0u64;
     st_try!(unsafe {
         return_value(&mut d, |result| {
-            actions::argext_serial(fcinfo.cast(), result, err)
+            actions::argext_serial(fcinfo.cast(), result, &mut *err)
         })
     });
     unsafe { *out_datum = d as usize };
@@ -641,7 +641,7 @@ pub(crate) unsafe fn sift_crt_argext_deserial(
     let mut d = 0u64;
     st_try!(unsafe {
         return_value(&mut d, |result| {
-            actions::argext_deserial(fcinfo.cast(), result, err)
+            actions::argext_deserial(fcinfo.cast(), result, &mut *err)
         })
     });
     unsafe { *out_datum = d as usize };
@@ -665,7 +665,7 @@ pub(crate) unsafe fn sift_crt_argext_final(
     let mut d = 0u64;
     st_try!(unsafe {
         return_value(&mut d, |result| {
-            actions::argext_datum_copy(s.cast(), result, err)
+            actions::argext_datum_copy(s.cast(), result, &mut *err)
         })
     });
     unsafe {
@@ -699,7 +699,7 @@ pub(crate) unsafe fn sift_crt_tokenize(
     fcinfo: *mut HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { actions::tokenize_exec(fcinfo.cast(), err) }
+    unsafe { actions::tokenize_exec(fcinfo.cast(), &mut *err) }
 }
 pub unsafe extern "C" fn sift_facet_recheck_begin(
     r: *mut c_void,

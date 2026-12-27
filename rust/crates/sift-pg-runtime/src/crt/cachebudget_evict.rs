@@ -265,7 +265,7 @@ pub unsafe fn sift_rs_r3_cache_commit(out_ok: *mut bool, err: *mut SiftErrBuf) -
         Err(st) => st,
     }
 }
-fn evict_all_kinds(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+fn evict_all_kinds(err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     let _ = cache_sync_fast(err)?;
     let (before, nkinds, kinds_snap) = CACHE.with(|c| {
         let s = c.borrow();
@@ -279,7 +279,7 @@ fn evict_all_kinds(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     note_reclaimed(before, after);
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_r3_cache_xact_end(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_r3_cache_xact_end(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let limit = sift_cache_limit_bytes();
         sift_colz_cctx_release();
@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_xact_end(err: *mut SiftErrBuf) -> SiftStat
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn sift_rs_r3_cache_reclaim_for_admit(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_r3_cache_reclaim_for_admit(err: &mut SiftErrBuf) -> SiftStatus {
     let keep = CACHE.with(|c| {
         let mut s = c.borrow_mut();
         if s.cache_root.is_null() || s.evicting {
@@ -361,7 +361,7 @@ pub unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus {
             let _ = sift_shm_backend_cache_reserve(0);
             return SiftStatus::Ok;
         }
-        if let Err(st) = evict_all_kinds(err) {
+        if let Err(st) = evict_all_kinds(&mut *err) {
             return st;
         }
         compact_tracking();
@@ -378,7 +378,7 @@ pub unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus {
 pub(crate) unsafe fn sift_rs_r3_cache_assign(
     newval: i32,
     is_explicit: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         CACHE.with(|c| c.borrow_mut().backend_cache_explicit = is_explicit);

@@ -22,7 +22,7 @@ use sift_abi::agg::{SAGG_GEN_PG, SAGG_MAX, SAGG_MIN};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::consts::{AGG_REFUSE_AGGREGATE, AGG_REFUSE_KEY, SIFT_AGG_SCALE_DATUM};
 pub const AGG_REFUSE_TWO_ARMS: u32 = 13;
-unsafe fn pg_strdup_msg(s: &str, eb: *mut SiftErrBuf) -> Result<*mut c_char, SiftStatus> {
+unsafe fn pg_strdup_msg(s: &str, eb: &mut SiftErrBuf) -> Result<*mut c_char, SiftStatus> {
     unsafe {
         let raw = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), s.len() + 1, 0, false, eb);
         if raw.is_null() {
@@ -36,7 +36,7 @@ pub unsafe fn refused(
     t: &mut CTwoPlan,
     code: u32,
     msg: &str,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     if t.why.is_null() {
         t.why_code = code;
@@ -47,7 +47,7 @@ pub unsafe fn refused(
 pub unsafe fn two_phvs(
     n: *mut c_void,
     t: &mut CTwoPlan,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut io = CTgvIo::default()
         .integers(&[18])
@@ -60,7 +60,7 @@ unsafe fn add_arm(
     t: &mut CTwoPlan,
     rel: *mut c_void,
     vars: *mut sift_abi::PgList,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut io = CTgvIo::default().integers(&[19]).ptrs((rel,));
@@ -183,7 +183,7 @@ unsafe fn collect_arms(
     parent_rti: u32,
     parent_vars: *mut c_void,
     visited: &mut *mut sift_abi::PgBitmapset,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if pg_bms_is_member(parent_rti as c_int, *visited) {
@@ -238,7 +238,7 @@ unsafe fn collect_arms(
         Ok(found && t.narms > 0)
     }
 }
-pub unsafe fn arms_of(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+pub unsafe fn arms_of(t: &mut CTwoPlan, eb: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     let mut io = CTgvIo::default()
         .integers(&[24])
         .ptrs((t.root, t.rel))
@@ -261,7 +261,7 @@ pub unsafe fn arms_of(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, Sif
 unsafe fn input_of(
     t: &mut CTwoPlan,
     e: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     unsafe {
         let e2 = two_phvs(e, t, eb)?;
@@ -279,7 +279,7 @@ unsafe fn input_of(
 unsafe fn cell_expr_ok(
     t: &mut CTwoPlan,
     e: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let e2 = two_phvs(e, t, eb)?;
@@ -300,7 +300,7 @@ unsafe fn cell_expr_ok(
 unsafe fn input_col(
     t: &mut CTwoPlan,
     e: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<CSiftAggCol, SiftStatus> {
     unsafe {
         let e2 = two_phvs(e, t, eb)?;
@@ -315,7 +315,7 @@ unsafe fn input_col(
         Ok(col)
     }
 }
-pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     unsafe {
         let mut io = CTgvIo::default().integers(&[25]).ptrs((t.root,));
         two_call(TwoHostOp::Plan as u32, &mut io, eb)?;
@@ -395,14 +395,14 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
         Ok(true)
     }
 }
-unsafe fn key_index_of(t: &CTwoPlan, sref: u32, eb: *mut SiftErrBuf) -> Result<c_int, SiftStatus> {
+unsafe fn key_index_of(t: &CTwoPlan, sref: u32, eb: &mut SiftErrBuf) -> Result<c_int, SiftStatus> {
     let group_position = unsafe {
         super::ops::group_index(t.root.cast(), u64::from(sref))
             .map_err(|e| crate::guard::write_error(eb, &e))
     }?;
     Ok(group_position as c_int)
 }
-pub unsafe fn compile_sets(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+pub unsafe fn compile_sets(t: &mut CTwoPlan, eb: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     unsafe {
         let mut io = CTgvIo::default().integers(&[28]).ptrs((t.root,));
         two_call(TwoHostOp::Plan as u32, &mut io, eb)?;
@@ -503,11 +503,11 @@ unsafe fn compile_agg(
     let [_, argument, ..] = aio.p;
     let arg = argument;
     if !arg.is_null() {
-        let (_, _, _, coll) = unsafe { pg_expr_type_info(arg, eb) }?;
-        if !unsafe { cell_expr_ok(t, arg, eb) }? {
+        let (_, _, _, coll) = unsafe { pg_expr_type_info(arg, &mut *eb) }?;
+        if !unsafe { cell_expr_ok(t, arg, &mut *eb) }? {
             return Ok(false);
         }
-        g.arg = unsafe { input_col(t, arg, eb) }?;
+        g.arg = unsafe { input_col(t, arg, &mut *eb) }?;
         let (takes, order_ok, native) = unsafe {
             super::ops::aggregate_support(
                 g.kind,
@@ -556,7 +556,7 @@ unsafe fn compile_agg(
 pub unsafe fn compile_aggs(
     t: &mut CTwoPlan,
     exprs: *mut sift_abi::PgList,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let all = pg_pull_vars(exprs.cast(), true, eb)?;

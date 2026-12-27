@@ -23,7 +23,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub(super) unsafe fn flush_sb(
     w: &mut CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     if w.sb_ndocs == 0 {
         return Ok(());
@@ -127,7 +127,7 @@ pub(super) unsafe fn flush_sb(
 pub(super) unsafe fn reserve_slots(
     w: &mut CSiftSegmentWriter,
     need: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     if need <= w.slotcap {
         return Ok(());
@@ -172,7 +172,7 @@ pub(super) unsafe fn reserve_slots(
 }
 pub(super) unsafe fn postw_open(
     w: &mut CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let mut pw = ptr::null_mut();
     status_ok(unsafe {
@@ -191,7 +191,7 @@ pub(super) unsafe fn postw_open(
 }
 unsafe fn write_trailer(
     w: &mut CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let recs_end = seg_sw_tell(w.sw);
@@ -287,7 +287,7 @@ pub(super) fn score_ref_of(w: &CSiftSegmentWriter) -> CSiftScoreRef {
 }
 pub(super) unsafe fn finish_docs_rs(
     w: &mut CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let old = pg_mcxt_switch(w.mcxt);
@@ -338,7 +338,7 @@ pub(super) unsafe fn finish_docs_rs(
 }
 pub(super) unsafe fn start_terms(
     w: &mut CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let old = pg_mcxt_switch(w.mcxt);

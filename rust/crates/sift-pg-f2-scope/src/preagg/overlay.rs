@@ -94,9 +94,8 @@ pub(crate) unsafe fn sift_preagg_merge_excluded(
     };
     merge_excluded(a, b, nrows, out).map_or(-1, |n| n as c_int)
 }
-pub(crate) unsafe fn sift_preagg_mask_rows(rows: *const u16, n: c_int, dead: *mut u64) {
+pub(crate) unsafe fn sift_preagg_mask_rows(rows: &[u16], dead: *mut u64) {
     unsafe {
-        let rows = opt_slice(rows, n.max(0) as usize);
         let words = rows.iter().max().map_or(0, |&r| usize::from(r) / 64 + 1);
         mask_rows(rows, opt_slice_mut(dead, words));
     }
@@ -172,11 +171,8 @@ pub(crate) fn sift_preagg_global_keep_root(
 ) -> bool {
     keep_root(missing, invalidated, repacked, deltas)
 }
-pub(crate) unsafe fn sift_preagg_global_partial_carries(
-    record: *const SiftDerivedRecord,
-    keep: bool,
-) -> bool {
-    let link = unsafe { &(*record).link };
+pub(crate) fn sift_preagg_global_partial_carries(record: &SiftDerivedRecord, keep: bool) -> bool {
+    let link = &record.link;
     carried_by_partial_step(link.src_gen, link.flags, keep)
 }
 pub(crate) unsafe fn sift_preagg_global_tally_add(

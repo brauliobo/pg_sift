@@ -49,7 +49,7 @@ use crate::f2::cube::part_contrib::shape_needs_pcontrib;
 unsafe fn count_dirty_granules(
     old: *const SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
     if p.old.is_null() || p.dirty_node.is_null() {
         return Ok(0);
@@ -89,7 +89,7 @@ unsafe fn estimate_part_local(
     retired: &[SiftScopeGranRangeC],
     part_live_out: &mut u64,
     ncold_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let (l1_first, n) = ((*p.old).l1_first, (*p.old).l1_count);
@@ -158,7 +158,7 @@ unsafe fn plan_meas_only_repair(
     exact_grans: u64,
     exact_live: u64,
     after_part_grans: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pr = &mut *p;
@@ -187,7 +187,9 @@ unsafe fn plan_meas_only_repair(
         let mut try_repair = |force_part: Option<bool>| -> Result<bool, SiftStatus> {
             let mut ok = false;
             crate::check_status(match force_part {
-                Some(force) => sift_f2a_plan_drops_part_local(old, spec, p, force, &mut ok, err),
+                Some(force) => {
+                    sift_f2a_plan_drops_part_local(old, spec, &mut *p, force, &mut ok, err)
+                }
                 None => sift_rs_f2a_scope_subtract_key(
                     old,
                     spec,
@@ -254,7 +256,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
     sub_granules: *mut u64,
     exact_grans_out: &mut u64,
     after_part_grans_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (oldr, pr) = (&*old, &mut *p);
@@ -337,7 +339,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
             } else if ndirty_nodes == l1_count && ndirty_nodes > 0 {
                 let mut dummy = false;
                 crate::try_status!(sift_f2a_plan_drops_part_local(
-                    old, spec, p, true, &mut dummy, err
+                    old, spec, &mut *p, true, &mut dummy, err
                 ));
             }
         }
@@ -372,7 +374,7 @@ unsafe fn sub_cube_dsets_exact(
     month: i32,
     part_id: u64,
     loss: &mut SiftScopeSubLossC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if loss.dsets == 0 {
         return SiftStatus::Ok;

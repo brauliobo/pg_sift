@@ -238,7 +238,7 @@ pub unsafe fn sift_scope_hop_journal(r: *mut c_void, h: c_int, a: i16, b: i16, b
 }
 pub unsafe fn scope_users_vec(
     index: u32,
-    eb: *mut sift_abi::SiftErrBuf,
+    eb: &mut sift_abi::SiftErrBuf,
 ) -> Result<std::vec::Vec<u32>, SiftStatus> {
     let (arr, n) = match unsafe { crate::ks::ks_dep_scan(index, true, b'n', true, false, eb) } {
         Ok(v) => v,

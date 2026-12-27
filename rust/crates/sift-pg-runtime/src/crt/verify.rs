@@ -366,7 +366,7 @@ pub unsafe fn sift_rs_r3_store_immutable_extents(
             ext.cast(),
             new_bytes,
             &mut grown,
-            err
+            &mut *err
         ));
         let ext = grown.cast::<CExtent>();
         let mut count = n as usize;
@@ -391,7 +391,7 @@ pub(crate) unsafe fn sift_rs_r3_store_extent_map(
     index: *mut HostRel,
     visit: CExtentVisitFn,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut snap = core::ptr::null_mut();
@@ -478,7 +478,7 @@ pub unsafe fn sift_rs_r3_store_orphans(
 ) -> SiftStatus {
     unsafe {
         let mut snap = core::ptr::null_mut();
-        crate::try_status!(sift_r3_host_verify_dir_read(index, &mut snap, err));
+        crate::try_status!(sift_r3_host_verify_dir_read(index, &mut snap, &mut *err));
         let ref_set = match referenced_blocks(index, snap, None, core::ptr::null_mut(), err) {
             Ok(s) => s,
             Err(st) => {
@@ -505,8 +505,9 @@ pub unsafe fn sift_rs_r3_store_orphans(
                 continue;
             }
             let (mut ok, mut ptype, mut pgen) = (false, 0u16, 0u64);
-            let st_p =
-                sift_r3_host_verify_page_in_flight(index, b, &mut ok, &mut ptype, &mut pgen, err);
+            let st_p = sift_r3_host_verify_page_in_flight(
+                index, b, &mut ok, &mut ptype, &mut pgen, &mut *err,
+            );
             if st_p != SiftStatus::Ok {
                 sift_r3_host_verify_dir_free(snap.cast());
                 return st_p;
@@ -600,7 +601,7 @@ pub unsafe fn sift_rs_r3_store_block_extents(
         }
         let mut raw = core::ptr::null_mut();
         let bytes = (exts.len() + 1) * core::mem::size_of::<CExtent>();
-        st_try!(sift_r3_host_palloc(bytes, &mut raw, err));
+        st_try!(sift_r3_host_palloc(bytes, &mut raw, &mut *err));
         let dst = raw.cast::<CExtent>();
         for (i, &e) in exts.iter().enumerate() {
             *dst.add(i) = e;
@@ -612,7 +613,7 @@ pub unsafe fn sift_rs_r3_store_block_extents(
 }
 pub(crate) unsafe fn sift_rs_r3_store_verify(
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut snap = core::ptr::null_mut();

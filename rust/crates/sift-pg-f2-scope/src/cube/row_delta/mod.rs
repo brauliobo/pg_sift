@@ -40,7 +40,7 @@ pub(super) unsafe fn load_node_refs_and_pid(
     old: *const SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     psub: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<([SiftScopeGranRefC; SIFT_SCOPE_L1_CAP], u32, u64), SiftStatus> {
     unsafe {
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
@@ -62,7 +62,7 @@ pub(super) unsafe fn load_node_refs_and_pid(
 pub(super) unsafe fn init_sub_state_plain(
     shape: SiftScopeShapeC,
     has_time: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<SiftKeySubStateC, SiftStatus> {
     unsafe {
         let mut st_out = SiftKeySubStateC::default();
@@ -88,7 +88,7 @@ pub(super) unsafe fn apply_node_patch_and_sub(
     patched: *mut SiftKeyNodeRecC,
     status: &mut SiftStatus,
     ok: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let ng = grans.len();
@@ -195,7 +195,7 @@ impl Delta {
     unsafe fn delta_part(
         &mut self,
         part_id: u64,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> Result<usize, SiftStatus> {
         unsafe {
             sift_f2a_phase_visit_row_delta(0);
@@ -311,7 +311,7 @@ unsafe fn fold_granule(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gref: SiftScopeGranRefC,
     f: &GranuleFold,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_row_delta(2);
@@ -397,7 +397,7 @@ unsafe fn put_slice_swap(
     slice_id: u32,
     gidx: u32,
     cube: *const SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut sb = crate::f2::cube::stringinfo_new(1024);
@@ -427,7 +427,7 @@ unsafe fn swap_slice(
     dl: &mut Delta,
     gref: SiftScopeGranRefC,
     cube: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         sift_f2a_phase_visit_row_delta(3);
@@ -468,7 +468,7 @@ unsafe fn take_node(
     found: &mut u32,
     loss: &mut [SiftScopeSubLossC; 4],
     time_lost: &mut [bool; 4],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         sift_f2a_phase_visit_row_delta(6);

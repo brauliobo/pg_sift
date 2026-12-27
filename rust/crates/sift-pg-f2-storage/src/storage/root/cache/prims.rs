@@ -168,11 +168,11 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_get(
     header_blk: u32,
     schema_hash: u32,
     nphys: c_int,
-    ncubes: *mut c_int,
-    cubes: *mut *const c_void,
-    phys: *mut *const i16,
-    cov_loaded: *mut u64,
-    cov: *mut *const f64,
+    ncubes: &mut c_int,
+    cubes: &mut *const c_void,
+    phys: &mut *const i16,
+    cov_loaded: &mut u64,
+    cov: &mut *const f64,
 ) -> bool {
     unsafe {
         if pa.is_null() {
@@ -205,7 +205,7 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
     nphys: c_int,
     cov_loaded: u64,
     cov: *const f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sc = leaf::f2r_cube_size();

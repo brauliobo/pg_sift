@@ -313,11 +313,8 @@ pub unsafe extern "C" fn sift_rs_cunit_page_block(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_cunit_page_sparse_len(v: *const SiftCUnitViewC, p: u32) -> u32 {
-    if v.is_null() {
-        return 0;
-    }
-    page_sparse_len_inner(unsafe { &*v }, p)
+pub fn sift_cunit_page_sparse_len(v: &SiftCUnitViewC, p: u32) -> u32 {
+    page_sparse_len_inner(v, p)
 }
 pub unsafe fn sift_rs_cunit_page_offmask_at(
     v: *const SiftCUnitViewC,
@@ -525,48 +522,37 @@ fn find_rows_plain(
         found as u32
     }
 }
-pub unsafe fn sift_cunit_find_rows(
-    v: *const SiftCUnitViewC,
+pub fn sift_cunit_find_rows(
+    v: &SiftCUnitViewC,
     sb: u32,
-    keys: *const u64,
+    keys: &[u64],
     n: u32,
-    rows: *mut u32,
+    rows: &mut [u32],
 ) -> u32 {
-    if v.is_null() || keys.is_null() || rows.is_null() || n == 0 {
+    if keys.is_empty() || rows.is_empty() || n == 0 {
         return 0;
     }
-    let (vr, ks, rs) = unsafe {
-        (
-            &*v,
-            slice::from_raw_parts(keys, n as usize),
-            slice::from_raw_parts_mut(rows, n as usize),
-        )
-    };
+    let (vr, ks, rs) = (v, keys, rows);
     find_rows_plain(vr, sb, ks, rs, None)
 }
 pub unsafe fn sift_rs_cunit_find_hits(
     v: *const SiftCUnitViewC,
     sb: u32,
-    keys: *const u64,
+    keys: &[u64],
     n: u32,
-    rows: *mut u32,
-    at: *mut u64,
+    rows: &mut [u32],
+    at: &mut [u64],
     found_out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         if v.is_null() {
             return Ok(());
         }
-        if n == 0 || keys.is_null() || rows.is_null() || at.is_null() {
+        if n == 0 || keys.is_empty() || rows.is_empty() || at.is_empty() {
             *found_out = 0;
             return Ok(());
         }
-        let (vr, ks, rs, ats) = (
-            &*v,
-            slice::from_raw_parts(keys, n as usize),
-            slice::from_raw_parts_mut(rows, n as usize),
-            slice::from_raw_parts_mut(at, n as usize),
-        );
+        let (vr, ks, rs, ats) = (&*v, keys, rows, at);
         let found = if vr.keyed {
             find_keyed_inner(v.cast_mut(), ks, rs, ats)?
         } else {
@@ -601,7 +587,7 @@ pub unsafe fn sift_rs_cunit_row_keys(
     ords: *const u32,
     n: u32,
     out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

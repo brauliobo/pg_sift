@@ -275,7 +275,7 @@ unsafe fn fused_prepare_multi(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     fg: &CAggFusedGroup,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*const CSiftAggCall, usize), SiftStatus> {
     unsafe {
         let st = ensure_fused_arrays(g, set, err);
@@ -327,7 +327,7 @@ pub unsafe fn sift_rs_group_dist_fused_group(
     f: i32,
     argvec: *const *mut CSiftVec,
     n: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let fg = &*(*g).fused_plan.add(f as usize);
@@ -372,7 +372,7 @@ pub unsafe fn sift_rs_group_dist_fused_plain(
     f: i32,
     bs: *const CSiftBatchSel,
     argvec: *const *mut CSiftVec,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let fg = &*(*g).fused_plan.add(f as usize);

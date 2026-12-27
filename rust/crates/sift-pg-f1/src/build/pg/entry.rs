@@ -70,16 +70,14 @@ impl F1IndexBuild {
             sift_cwbuf_lookup_forget(index);
         }
         if !rh.1 {
-            return unsafe {
-                pg_error(
-                    ERRCODE_FEATURE_NOT_SUPPORTED,
-                    "sift_col indexes require a heap table",
-                    None,
-                    Some(
-                        "Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT.",
-                    ),
-                )
-            };
+            return pg_error(
+                ERRCODE_FEATURE_NOT_SUPPORTED,
+                "sift_col indexes require a heap table",
+                None,
+                Some(
+                    "Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT.",
+                ),
+            );
         }
         unsafe { pg::list_lookup_format1(index.cast()) }?;
         let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
@@ -153,7 +151,7 @@ impl F1IndexBuild {
         }
         if unsafe { sift_col_track_on(index) } {
             check_host_st(unsafe { sift_rs_col_log_create(index, &mut eb2) }, &eb2)?;
-            unsafe { sift_rs_col_track_install(heap, index, self.concurrent) }?;
+            sift_rs_col_track_install(heap, index, self.concurrent)?;
             unsafe { conn_build_impl(heap, index)? };
         } else {
             unsafe { pg::col_track_reconcile(index.cast()) }?;
@@ -166,7 +164,7 @@ impl F1IndexBuild {
         if self.chosen {
             unsafe { sift_rs_col_auto_keys_report(index) }?;
         }
-        unsafe { sift_rs_col_choices_say(heap, index, choices, true) }?;
+        sift_rs_col_choices_say(heap, index, choices, true)?;
         #[cfg(feature = "testing")]
         {
             let rh = unsafe { pg::get_heapam_table_am_routine(heap) };

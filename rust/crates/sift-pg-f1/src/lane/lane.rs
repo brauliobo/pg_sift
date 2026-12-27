@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_blocks(
         let _f = || {
             let e = &*entry;
             let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| {
-                sift_f1lt_read_wbuf_hdr_try(index, e, output, err)
+                sift_f1lt_read_wbuf_hdr_try(index, e, &mut *output, &mut *err)
             })?;
             let mut blks: Vec<u32> = Vec::with_capacity(64);
             let mut steps = 0u32;
@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_verify(
         {
             let e = &*entry;
             let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| {
-                sift_f1lt_read_wbuf_hdr_try(index, e, output, err)
+                sift_f1lt_read_wbuf_hdr_try(index, e, &mut *output, err)
             })?;
             if hdr.generation != e.generation {
                 return Err(corrupt_index_err(
@@ -346,7 +346,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_flag_chains(
     index: *mut HostRel,
     entry: *const CSiftSegEntry,
     whole: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| sift_f1lt_flag_chains_try(index, entry, whole, eb))
@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_seal_open(
     has_records: *const c_void,
     sealed_out: *mut CSiftSegEntry,
     gen_out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
@@ -397,7 +397,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_refresh(
     hdr_blk_out: *mut u32,
     seg_format_out: *mut u16,
     tail_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {

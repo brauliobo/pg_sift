@@ -30,6 +30,7 @@ use crate::leaf::cd_fold::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::common::CFullTransactionId;
 /* =========================================================================
@@ -54,16 +55,16 @@ pub unsafe fn sift_col_delta_compact_stream(
     }
 }
 pub unsafe fn sift_col_delta_freeze_plan(
-    src: *const CSiftColDeltaPageSource,
+    src: &CSiftColDeltaPageSource,
     live: *const u64,
     nlive: c_int,
-    hz: *const CSiftColDeltaHorizon,
+    hz: &CSiftColDeltaHorizon,
     plan: *mut CSiftColDeltaCompactPlan,
 ) {
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
             sift_rs_col_delta_compact_stream(
-                &*src,
+                src,
                 ptr::null(),
                 0,
                 live,
@@ -71,21 +72,21 @@ pub unsafe fn sift_col_delta_freeze_plan(
                 hz,
                 u32::MAX,
                 true,
-                plan,
+                &mut *plan,
             )
         });
     }
 }
 pub unsafe fn sift_col_delta_carry_feed(
     c: *mut SiftColDeltaCarryRs,
-    p: *const CSiftColDeltaCompactPlan,
-    s: *const CSiftColDeltaPageSource,
+    p: &CSiftColDeltaCompactPlan,
+    s: &CSiftColDeltaPageSource,
     next: CFullTransactionId,
     rm: *const CSiftColDeltaRemap,
 ) {
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
-            sift_rs_col_delta_carry_feed(&mut *c, &*p, &*s, next.value, rm)
+            sift_rs_col_delta_carry_feed(&mut *c, p, s, next.value, rm)
         });
     }
 }
@@ -93,8 +94,8 @@ pub unsafe fn sift_col_delta_carry_end(c: *mut SiftColDeltaCarryRs) {
     unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_carry_end(c)) };
 }
 pub unsafe fn sift_col_delta_compact_carry(
-    p: *const CSiftColDeltaCompactPlan,
-    s: *const CSiftColDeltaPageSource,
+    p: &CSiftColDeltaCompactPlan,
+    s: &CSiftColDeltaPageSource,
     next: CFullTransactionId,
     rm: *const CSiftColDeltaRemap,
     emit: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
@@ -327,7 +328,7 @@ pub unsafe fn sift_cddir_cov_page_widen_last(p: *mut c_char, b: *const CSiftColD
         if !sift_cddir_page_is_v2(p) || (*b).nbytes == 0 {
             return;
         }
-        if !sift_rs_cddir_cov_page_widen_last(p, (*b).bytes, (*b).nbytes) {
+        if !sift_rs_cddir_cov_page_widen_last(p, opt_slice((*b).bytes, (*b).nbytes as usize)) {
             cd_invariant_fail(c"CDDIR v2 widen_last overflowed page".as_ptr());
         }
         cd_page_init_seal(p, 0, 0, true);

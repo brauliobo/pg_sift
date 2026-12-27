@@ -40,6 +40,7 @@ use sift_abi::pg::{
 use sift_agg_exec::unnest::path::{PathAtomSpec, PathExprNode, PathPredTerm};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
+use sift_pg_base::guard::opt_slice;
 fn lit_datum(typid: u32, lit: Option<&CLit>, iv: i64, fv: f64) -> Result<u64, SiftError> {
     match typid {
         TEXTOID => {
@@ -442,10 +443,8 @@ unsafe fn path_clauses(c: &mut PathCtx<'_>, e: *const c_void) -> Result<*mut c_v
         if !c.ok
             || root < 0
             || !sift_rs_un_path_compile_cnf(
-                nodes.as_ptr(),
-                nodes.len() as i32,
-                atoms.as_ptr(),
-                atoms.len() as i32,
+                &nodes,
+                &atoms,
                 root,
                 c.strict,
                 offs.as_mut_ptr(),
@@ -748,5 +747,14 @@ pub unsafe fn sift_agg_unnest_path_recheck_rows(
     offsets: *const u32,
     bound: f64,
 ) {
-    unsafe { sift_rs_un_path_recheck_rows(held, nrows, values, valid, offsets, bound) };
+    unsafe {
+        sift_rs_un_path_recheck_rows(
+            held,
+            nrows,
+            values,
+            valid,
+            opt_slice(offsets, (nrows as usize) + 1),
+            bound,
+        )
+    };
 }

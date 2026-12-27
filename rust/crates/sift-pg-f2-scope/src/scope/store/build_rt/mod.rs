@@ -1,3 +1,4 @@
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 mod summary_build;
 pub use self::summary_build::*;
@@ -297,7 +298,7 @@ pub(super) fn pick_rings(
         }
         cfg.nrings = (sift_scope_rings_pick(
             core::ptr::from_mut(spec).cast(),
-            cand.as_ptr(),
+            opt_slice(cand.as_ptr(), (cand.len() as u32).max(0) as usize),
             cand.len() as u32,
         )) as i32;
         for q in 1..cfg.nrings.clamp(0, 4) as usize {
@@ -617,7 +618,7 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
         let n = p.n.max(0) as usize;
         let mut slots = Vec::<CPartRunSlot>::with_capacity(n.max(1));
         let raw = p.s.cast::<CScopeSlotFull>();
-        for (i, s) in sift_pg_base::guard::opt_slice(raw, n).iter().enumerate() {
+        for (i, s) in opt_slice(raw, n).iter().enumerate() {
             slots.push(CPartRunSlot {
                 part_gen: s.part_gen,
                 slot_idx: i as u32,
@@ -629,8 +630,7 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p_ptr: *mut CScopeParts) -> u64 {
         let mut rows = 0u64;
         pg_global::result(|| {
             sift_rs_f2b_sum_part_runs_rows(
-                slots.as_ptr(),
-                n as u32,
+                opt_slice(slots.as_ptr(), (n as u32) as usize),
                 part_run_shape_cb,
                 part_run_gran_cb,
                 p_ptr.cast(),

@@ -16,7 +16,7 @@ pub(super) unsafe fn sc_attnames2(
     relid: u32,
     a1: i16,
     a2: i16,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<(*mut c_char, *mut c_char), SiftStatus> {
     unsafe {
         let (mut m, mut k) = (ptr::null_mut(), ptr::null_mut());
@@ -39,7 +39,7 @@ pub(super) unsafe fn jstmt_str(
     m: *const c_char,
     k: *const c_char,
     conc: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<std::string::String, SiftStatus> {
     unsafe {
         let mut qtbl = ptr::null_mut();
@@ -67,7 +67,7 @@ pub(super) unsafe fn resolve_tagatt_rs(
     owner: u32,
     heap: *mut HostRel,
     index: *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<i16, SiftStatus> {
     unsafe {
         if !crate::am::tramps::sift_col_track_ctid(index) {
@@ -89,7 +89,7 @@ unsafe fn journal_tagatt(
     owner: u32,
     heap: *mut HostRel,
     index: *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<i16, SiftStatus> {
     unsafe {
         let (mut specs, mut fact, mut count) = (ptr::null_mut(), 0, 0);

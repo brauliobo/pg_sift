@@ -236,8 +236,8 @@ pub unsafe extern "C" fn sift_agg_sip_emit_row(
     })
 }
 /* ---- SIP CustomScan executor callbacks ---- */
-fn sip_hash_text(data: *const u8, len: usize) -> u64 {
-    let bytes = unsafe { opt_slice(data, len) };
+fn sip_hash_text(data: &[u8]) -> u64 {
+    let bytes = data;
     let h = sift_ht::hash_lenpfx(bytes);
     sift_ht::hash1(h)
 }
@@ -292,7 +292,7 @@ fn sip_build(
                     let d = gw[0];
                     if typid == TEXTOID || typid == VARCHAROID {
                         let tw = native::packed_raw(d)?;
-                        let h = sip_hash_text(u64_ptr(tw[0]), tw[1] as usize);
+                        let h = sip_hash_text(opt_slice(u64_ptr(tw[0]), tw[1] as usize));
                         sift_sip_insert_hash(sip, h);
                     } else if typid == UUIDOID {
                         let up = native::uuid_ptr(d)?.cast::<u8>();

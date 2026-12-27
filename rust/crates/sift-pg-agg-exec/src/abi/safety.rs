@@ -45,14 +45,14 @@ thread_local! {
 pub unsafe fn sift_rs_rls_memo_get(
     root: *const c_void,
     parse: *const c_void,
-    out: *mut bool,
+    out: &mut bool,
 ) -> bool {
     let (r, p) = (root as usize, parse as usize);
     RLS_MEMO.with(|cell| {
         let m = cell.borrow();
         for s in &m.slots {
             if s.root == r && s.parse == p && r != 0 {
-                unsafe { *out = s.has_rls };
+                *out = s.has_rls;
                 return true;
             }
         }

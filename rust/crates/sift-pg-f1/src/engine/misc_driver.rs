@@ -644,7 +644,7 @@ pub(crate) unsafe fn sift_rs_f1_src_bridge_narrow(
     score_dst: *mut f64,
     score_valid: *mut u64,
     out_kept: *mut c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

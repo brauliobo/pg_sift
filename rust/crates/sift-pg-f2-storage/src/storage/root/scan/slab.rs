@@ -88,9 +88,9 @@ pub(super) unsafe fn slab_read_rs(
     head: u32,
     limit: c_int,
     tid: u64,
-    rb_out: *mut *mut c_void,
-    nrows_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    rb_out: &mut *mut c_void,
+    nrows_out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -155,7 +155,7 @@ pub(super) unsafe fn slab_build_part_rs(
     copy_first: bool,
     d_out: *mut CSiftPartDesc,
     part_out: *mut *mut CSiftPart,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -266,8 +266,8 @@ pub(super) unsafe fn slab_hydrated_rs(
     match_fn: *const c_void,
     arg: *mut c_void,
     flush_stage: bool,
-    snap_out: *mut *const CSiftPlanSnapshot,
-    err: *mut SiftErrBuf,
+    snap_out: &mut *const CSiftPlanSnapshot,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -286,8 +286,8 @@ pub(super) unsafe fn slab_flush_part_rs(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     e: *const CSiftPartitionEntry,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {

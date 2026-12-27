@@ -108,9 +108,9 @@ pub extern "C" fn sift_rs_f1_dir_memo_evict() -> bool {
         }
     })
 }
-pub unsafe fn sift_dir_memo_drop(index: *mut HostRel) {
+pub fn sift_dir_memo_drop(index: *mut HostRel) {
     let (mut oid, mut file) = (0u32, 0u32);
-    unsafe { sift_f1c_rel_oid_file(index, &mut oid, &mut file) };
+    sift_f1c_rel_oid_file(index, &mut oid, &mut file);
     DIR_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();
         for slot in &mut c.slots {
@@ -255,15 +255,15 @@ pub(crate) unsafe fn sift_rs_f1_dir_corpus_stats(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
-    segs_ptr: *const CSiftSegEntry,
-    nsegs: i32,
+    segs_ptr: &[CSiftSegEntry],
+
     ranges_out: *mut *mut CSiftSbRange,
     nranges_out: *mut i32,
-    listed_out: *mut u64,
+    listed_out: &mut u64,
     shared_out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let segs = opt_slice(segs_ptr, nsegs.max(0) as usize);
+        let segs = segs_ptr;
         let mut edges: Vec<(u64, i32)> = Vec::with_capacity(segs.len() * 2);
         for s in segs {
             if s.kind == SiftSegKind::Immutable as u8 {
@@ -310,7 +310,7 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
         if !nranges_out.is_null() {
             *nranges_out = ranges.len() as i32;
         }
-        sift_pg_base::guard::write_opt(listed_out, listed);
+        *listed_out = listed;
         *shared_out = shared;
         Ok(())
     }
@@ -424,7 +424,7 @@ pub unsafe fn sift_rs_f1_check_dir_payload(
     index: *mut HostRel,
     page: *const u8,
     used: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -472,12 +472,12 @@ pub unsafe extern "C" fn sift_dir_cap(meta: *const c_void) -> i32 {
         sift_f1c_limit_max_segments(SIFT_DIR_POLICY_MAX as i64) as i32
     }
 }
-pub(crate) unsafe fn sift_rs_f1_dir_reload(
+pub(crate) fn sift_rs_f1_dir_reload(
     index: *mut HostRel,
     slot: *mut *mut c_void,
     cxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_f1c_dir_reload_try(index, slot, cxt)) }
+    host_result!(sift_f1c_dir_reload_try(index, slot, cxt))
 }
 pub(crate) unsafe fn sift_rs_f1_store_meta_peek(
     index: *mut HostRel,
@@ -507,7 +507,7 @@ pub(crate) unsafe fn sift_rs_f1_store_meta_upgrade_bm25_f21(
         ))
     }
 }
-pub(crate) unsafe fn sift_rs_f1_store_rekey_layout(
+pub(crate) fn sift_rs_f1_store_rekey_layout(
     index: *mut HostRel,
     hash: u32,
 ) -> Result<(), SiftError> {
@@ -516,7 +516,7 @@ pub(crate) unsafe fn sift_rs_f1_store_rekey_layout(
 pub unsafe fn sift_rs_f1_store_new_gen(
     index: *mut HostRel,
     gen_out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || host_result!(sift_f1c_new_gen_try(index, gen_out));

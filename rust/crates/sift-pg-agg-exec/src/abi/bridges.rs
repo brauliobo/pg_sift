@@ -188,7 +188,7 @@ pub unsafe fn sift_rs_two_xdim_keys_match(
 pub unsafe fn sift_rs_two_remap_cov_masks(
     entries: *mut CSiftTwoGranCov,
     nentries: c_int,
-    stream_pos: *const c_int,
+    stream_pos: &[c_int],
     ncohort: c_int,
     nstream: c_int,
     all_mask_out: *mut u32,
@@ -196,10 +196,10 @@ pub unsafe fn sift_rs_two_remap_cov_masks(
 ) -> SiftStatus {
     unsafe {
         run_ffi(core::ptr::null_mut::<SiftErrBuf>(), || {
-            if nstream <= 0 || nstream > 32 || stream_pos.is_null() || ncohort <= 0 {
+            if nstream <= 0 || nstream > 32 || stream_pos.is_empty() || ncohort <= 0 {
                 return Ok(());
             }
-            let pos = slice::from_raw_parts(stream_pos, ncohort as usize);
+            let pos = stream_pos;
             let ents = if entries.is_null() || nentries <= 0 {
                 &mut [][..]
             } else {

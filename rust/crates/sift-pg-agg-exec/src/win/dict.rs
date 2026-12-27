@@ -37,8 +37,8 @@ unsafe fn varlena_meta(t: *const u8) -> (usize, usize) {
         }
     }
 }
-pub unsafe fn sift_win_dict_reset(d: *mut CSiftWinDict) {
-    let dict = unsafe { &mut *d };
+pub fn sift_win_dict_reset(d: &mut CSiftWinDict) {
+    let dict = &mut *d;
     dict.vals = ptr::null_mut();
     dict.len = ptr::null_mut();
     dict.hashes = ptr::null_mut();
@@ -69,7 +69,7 @@ fn dict_find(d: &CSiftWinDict, needle: &[u8], h: u64) -> Option<u32> {
         })
     }
 }
-pub unsafe fn sift_win_dict_extra_bytes(d: *const CSiftWinDict, p: *const u8, len: u32) -> u64 {
+pub unsafe fn sift_win_dict_extra_bytes(d: &CSiftWinDict, p: *const u8, len: u32) -> u64 {
     unsafe {
         let bytes = if len > 0 {
             slice::from_raw_parts(p, len as usize)
@@ -77,7 +77,7 @@ pub unsafe fn sift_win_dict_extra_bytes(d: *const CSiftWinDict, p: *const u8, le
             &[]
         };
         let h = hash_bytes(bytes);
-        if (dict_find(&*d, bytes, h)).is_some() {
+        if (dict_find(d, bytes, h)).is_some() {
             0
         } else {
             (VARHDRSZ as u64)
@@ -87,13 +87,13 @@ pub unsafe fn sift_win_dict_extra_bytes(d: *const CSiftWinDict, p: *const u8, le
     }
 }
 pub unsafe fn sift_rs_win_dict_intern_prep(
-    d_ptr: *mut CSiftWinDict,
+    d_ptr: &mut CSiftWinDict,
     cx: *mut HostMemCtx,
     p: *const u8,
     len: u32,
-    code_out: *mut u32,
-    added_out: *mut u64,
-    found_out: *mut bool,
+    code_out: &mut u32,
+    added_out: &mut u64,
+    found_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -193,7 +193,7 @@ pub unsafe fn sift_rs_win_dict_spill(
     d: &CSiftWinDict,
     cx: *mut HostMemCtx,
     var_spill: *mut HostBufFile,
-    var_off: *mut i64,
+    var_off: &mut i64,
     locs_out: *mut *mut CSiftWinVarLoc,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

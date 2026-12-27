@@ -37,11 +37,9 @@ pub(crate) unsafe fn part_gen_of(part: *const sift_pg_col::host::types::CSiftPar
     unsafe { (*part.cast::<CPart>()).hdr.part_gen }
 }
 #[inline]
-pub(crate) unsafe fn derived_part_share(rec: *const SiftDerivedRecord) -> f64 {
-    unsafe {
-        let r = &*rec;
-        f64::from(record_granule_span(r)) / f64::from(r.part.ngranules.max(1))
-    }
+pub(crate) fn derived_part_share(rec: &SiftDerivedRecord) -> f64 {
+    let r = rec;
+    f64::from(record_granule_span(r)) / f64::from(r.part.ngranules.max(1))
 }
 #[inline]
 pub(crate) unsafe fn derived_list_link_flags(section: *const CDerivedListHdr) -> u32 {
@@ -65,14 +63,14 @@ pub(crate) const fn preagg_part_delta_ok(nrows: u64, ndead: u64) -> bool {
 }
 #[inline]
 pub(crate) unsafe fn preagg_cost_synopsis_may_carry(
-    ledger: *const SiftDerivedLedger,
+    ledger: &SiftDerivedLedger,
     previous: *const SiftDerivedLedger,
 ) -> bool {
     if previous.is_null() {
         return false;
     }
     unsafe {
-        let (l, p) = (&*ledger, &*previous);
+        let (l, p) = (ledger, &*previous);
         if l.n <= 64
             || p.header.total_derived_bytes == 0
             || p.header.base_relnumber != l.header.base_relnumber
@@ -311,25 +309,25 @@ pub(crate) unsafe fn excl_union_u16(
         n as u16
     }
 }
-pub(crate) unsafe fn tail_blocks_from(ext: *const SiftExtentC, n: u32, cut: u32) -> u64 {
+pub(crate) fn tail_blocks_from(ext: &[SiftExtentC], cut: u32) -> u64 {
     let mut blocks = 0u64;
-    unsafe {
-        for e in sift_pg_base::guard::opt_slice(ext, n as usize) {
-            let end = u64::from(e.start) + u64::from(e.nblocks);
-            if end > u64::from(cut) {
-                blocks += end - u64::from(e.start.max(cut));
-            }
+
+    for e in ext {
+        let end = u64::from(e.start) + u64::from(e.nblocks);
+        if end > u64::from(cut) {
+            blocks += end - u64::from(e.start.max(cut));
         }
     }
+
     blocks
 }
-pub(crate) unsafe fn tail_stream_hi(stream: *const SiftExtentC, nstream: u32) -> u32 {
+pub(crate) fn tail_stream_hi(stream: &[SiftExtentC]) -> u32 {
     let mut hi = 0u32;
-    unsafe {
-        for e in sift_pg_base::guard::opt_slice(stream, nstream as usize) {
-            hi = hi.max(e.start + e.nblocks);
-        }
+
+    for e in stream {
+        hi = hi.max(e.start + e.nblocks);
     }
+
     hi
 }
 #[inline]

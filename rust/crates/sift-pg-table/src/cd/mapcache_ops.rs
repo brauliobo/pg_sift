@@ -210,8 +210,8 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
     scope: u32,
     vis: *mut c_void,
     attnum_bloom: u64,
-    map_out: *mut *mut c_void,
-    settled_out: *mut bool,
+    map_out: &mut *mut c_void,
+    settled_out: &mut bool,
     hit_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

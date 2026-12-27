@@ -186,7 +186,7 @@ pub(crate) fn cube_info(cd: &CSiftPreaggCubeDesc) -> PlanCubeInfo<'_> {
     }
 }
 #[inline]
-pub(crate) unsafe fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
+pub(crate) fn make_str_view(p: *const u8, len: u32) -> CSiftStrView {
     if p.is_null() {
         return CSiftStrView::empty();
     }

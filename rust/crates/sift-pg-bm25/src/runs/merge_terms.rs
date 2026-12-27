@@ -15,7 +15,7 @@ unsafe fn out_begin_term_rs(
     bt: &mut CBatch,
     term: &[u8],
     df: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     bt.n = 0;
     bt.termpos = 0;
@@ -82,7 +82,7 @@ unsafe fn merge_posting_rs(
     bt: &mut CBatch,
     r: &mut CRunReader,
     buf: &mut [u8],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if !r.sc.is_null() || !bt.haspos {
@@ -126,7 +126,7 @@ unsafe fn merge_postings_rs(
     act: &mut [*mut CRunReader],
     term: &[u8],
     df: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let (mut wrote, mut live, mut next) = (false, 0usize, 0usize);
     let mut pos = [0u8; BLCKSZ];
@@ -221,7 +221,7 @@ unsafe fn runs_merge_terms_rs(
     positions: bool,
     mo: &mut CMergeOut,
     hi: *const CSiftTermCut,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let nr = nruns.max(0) as usize;
     unsafe {
@@ -314,9 +314,9 @@ pub unsafe fn sift_rs_r3_runs_merge_terms(
     rd: *mut CRunReader,
     nruns: c_int,
     positions: bool,
-    mo: *mut CMergeOut,
+    mo: &mut CMergeOut,
     hi: *const CSiftTermCut,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match runs_merge_terms_rs(rd, nruns, positions, &mut *mo, hi, err) {
@@ -329,8 +329,8 @@ pub unsafe fn sift_rs_r3_runs_merge_readers(
     rd: *mut CRunReader,
     nruns: c_int,
     positions: bool,
-    mo: *mut CMergeOut,
-    err: *mut SiftErrBuf,
+    mo: &mut CMergeOut,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if let Err(st) = runs_merge_docs_rs(&mut *mo, rd, nruns, err) {

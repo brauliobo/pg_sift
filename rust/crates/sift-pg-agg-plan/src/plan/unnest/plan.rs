@@ -85,7 +85,7 @@ pub unsafe extern "C" fn sift_agg_quals_in_order(
     pg_call_ret(ptr::null_mut(), || quals_in_order_inner(root, infos))
 }
 fn table_datum(c: &CSiftAggCol) -> bool {
-    unsafe { sift_rs_un_col_pred(0, c, col_class(c), false) }
+    sift_rs_un_col_pred(0, c, col_class(c), false)
 }
 unsafe fn table_rows_ok(p: *mut c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;
@@ -210,7 +210,7 @@ unsafe fn any_col(
 }
 fn is_type_tag(pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
     let ex = pv.jb_unnest_keys() && pv.jb_exact_values();
-    unsafe { sift_rs_un_col_pred(1, c, 0, ex) }
+    sift_rs_un_col_pred(1, c, 0, ex)
 }
 fn is_untyped(pv: &crate::plan::unnest::host_plan::AggPlanView, col: &CSiftAggCol) -> bool {
     if col.src != SAGG_SRC_ATTR || col.derive != 0 || col_is_flag(col) {
@@ -222,13 +222,13 @@ fn is_untyped(pv: &crate::plan::unnest::host_plan::AggPlanView, col: &CSiftAggCo
         *col
     };
     let ex = pv.jb_unnest_keys() && pv.jb_exact_values();
-    unsafe { sift_rs_un_col_pred(2, &c, col_class(&c), ex) }
+    sift_rs_un_col_pred(2, &c, col_class(&c), ex)
 }
 fn is_non_native(_pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
-    unsafe { sift_rs_un_col_pred(3, c, 0, false) }
+    sift_rs_un_col_pred(3, c, 0, false)
 }
 fn is_non_native_qual(_pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
-    unsafe { sift_rs_un_col_pred(4, c, 0, false) }
+    sift_rs_un_col_pred(4, c, 0, false)
 }
 unsafe fn store_reads_cols(p: *mut c_void) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p)?;

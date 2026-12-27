@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_tier_remote_read(
 ) -> c_int {
     unsafe {
         pg_global::result_out(SIFT_TIER_OK, |rc| {
-            sift_rs_tier_remote_read(via, r, off, len, dst, err, rc)
+            sift_rs_tier_remote_read(&*via, &mut *r, off, len, dst, err, rc)
         })
     }
 }
@@ -161,12 +161,12 @@ pub(crate) unsafe fn sift_tier_sweep_key(
     refs: *const SiftTierPartRefC,
     n: c_int,
     gate: &CTierSweepGate,
-    tally: *mut CTierSweepTally,
+    tally: &mut CTierSweepTally,
     err: *mut SiftTierErrC,
 ) -> c_int {
     unsafe {
         pg_global::result_out(SIFT_TIER_OK, |rc| {
-            sift_rs_tier_sweep_key(be, scope, key, refs, n, gate, tally, err, rc)
+            sift_rs_tier_sweep_key(be, scope, key, refs, n, gate, &mut *tally, err, rc)
         })
     }
 }

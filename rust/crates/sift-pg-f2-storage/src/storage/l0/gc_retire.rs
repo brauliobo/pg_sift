@@ -62,7 +62,7 @@ pub unsafe fn sift_l0_gc_lock_shards(
         let mut stripes = [0u32; SIFT_L0_GC_MAX_SHARDS];
         let ns = (nshards as usize).min(SIFT_L0_GC_MAX_SHARDS);
         for (s, slot) in stripes.iter_mut().enumerate().take(ns) {
-            *slot = sift_f2d_part_shard_stripe(loc, part_id, s as u32);
+            *slot = sift_f2d_part_shard_stripe(&*loc, part_id, s as u32);
         }
         stripes[..ns].sort_unstable();
         let mut n = 0usize;

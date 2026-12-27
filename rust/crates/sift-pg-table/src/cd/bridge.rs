@@ -1,6 +1,6 @@
 pub use crate::cd::xlog::CSiftColDeltaAnchor;
 use core::ffi::{c_int, c_void};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_table_f2::col_delta::chain;
 use sift_table_f2::col_delta::chain::McGenTracker;
 #[repr(C)]
@@ -66,18 +66,8 @@ pub fn sift_rs_replace_segment_release_valid(
         dir_blk_at_ndir,
     )
 }
-pub unsafe fn sift_rs_all_gens_present_sorted(
-    pre_live: *const u64,
-    npre: c_int,
-    live: *const u64,
-    nlive: c_int,
-) -> bool {
-    let (pre, lv) = unsafe {
-        (
-            opt_slice(pre_live, npre.max(0) as usize),
-            opt_slice(live, nlive.max(0) as usize),
-        )
-    };
+pub fn sift_rs_all_gens_present_sorted(pre_live: &[u64], live: &[u64]) -> bool {
+    let (pre, lv) = (pre_live, live);
     chain::all_gens_present_sorted(pre, lv)
 }
 pub fn sift_rs_stage_plan_record_flags(plan_flags: u8, nest_level: c_int, nchanged: c_int) -> u8 {
@@ -110,18 +100,18 @@ pub unsafe fn sift_rs_mc_gens_insert(
 }
 pub unsafe fn sift_rs_mc_gens_snapshot(
     ptr: *const c_void,
-    pg_out: *mut u64,
+    pg_out: &mut [u64],
     col_out: *mut *mut c_void,
-    mg_out: *mut u32,
+    mg_out: &mut [u32],
     cap: c_int,
 ) -> c_int {
     let cap_n = cap.max(0) as usize;
     let (Some(tr), pgs, cols, mgs) = (unsafe {
         (
             ptr.cast::<McGenTracker<*mut c_void>>().as_ref(),
-            opt_slice_mut(pg_out, cap_n),
+            pg_out,
             opt_slice_mut(col_out, cap_n),
-            opt_slice_mut(mg_out, cap_n),
+            mg_out,
         )
     }) else {
         return 0;

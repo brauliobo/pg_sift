@@ -211,7 +211,7 @@ fn reserve_parts(g: &mut CSiftUncommittedGuard, n: c_int) -> Result<(), SiftErro
 pub unsafe fn sift_rs_uncommitted_guard_alloc_meta(
     g: *mut CSiftUncommittedGuard,
     rel: *mut HostRel,
-    out_blk: *mut u32,
+    out_blk: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !g.is_null() {

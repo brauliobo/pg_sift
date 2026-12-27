@@ -6,6 +6,8 @@ pub(crate) use crate::host::{
     sift_fsm_reclaim_maintenance, sift_fsm_rehome_cut, sift_fsm_reusable_blocks,
     sift_fsm_slab_rehome_start, sift_maint_standby_blocks_tail,
 };
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_fsm_alloc_below(
@@ -139,10 +141,8 @@ unsafe fn live_tail_part(
             pgen,
             skip_gen_from,
             hw,
-            (*previous).blocks,
-            (*previous).nblocks,
-            rgens,
-            pn,
+            opt_slice((*previous).blocks, (*previous).nblocks.max(0) as usize),
+            opt_slice(rgens, pn.max(0) as usize),
             &mut rec_idx,
         );
         sift_pg_base::guard::free_opt(rgens);
@@ -153,7 +153,7 @@ unsafe fn live_tail_part(
         if act == 2 {
             let mut item = SiftDerivedRecord::default();
             let rec = sift_derived_get(previous, rec_idx, &raw mut item);
-            let part = sift_host_derived_open_part_rec(index, rec);
+            let part = sift_host_derived_open_part_rec(index, &*rec);
             let mut pi = CPartTailInfo::default();
             sift_host_derived_part_tail_info(part.cast(), &mut pi);
             if sift_derived_live_tail_part_owns_hw(
@@ -163,8 +163,7 @@ unsafe fn live_tail_part(
                 pi.is_remote,
                 pi.stream_hi,
                 pi.header_blk,
-                pi.extlist_pages,
-                pi.nextlist_pages,
+                opt_slice(pi.extlist_pages, pi.nextlist_pages.max(0) as usize),
             ) {
                 return part;
             }
@@ -190,15 +189,17 @@ pub(crate) unsafe fn sift_derived_part_touches_tail(
     let mut pi = CPartTailInfo::default();
     unsafe {
         sift_host_derived_part_tail_info(p.cast(), &mut pi);
-        let want = sift_host_derived_tail_blocks_from(pi.extents, pi.total_extents, cut);
+        let want = sift_host_derived_tail_blocks_from(
+            opt_slice(pi.extents, pi.total_extents as usize),
+            cut,
+        );
         if !pwant.is_null() {
             pwant.write(want);
         }
         sift_derived_part_touches_tail_rs(
             pi.header_blk,
             want,
-            pi.extlist_pages,
-            pi.nextlist_pages,
+            opt_slice(pi.extlist_pages, pi.nextlist_pages.max(0) as usize),
             cut,
         )
     }
@@ -206,8 +207,8 @@ pub(crate) unsafe fn sift_derived_part_touches_tail(
 pub(crate) unsafe fn sift_derived_tail_take_extents(
     to: *const SiftExtentC,
     nto: c_int,
-    to_at: *mut c_int,
-    to_used: *mut u32,
+    to_at: &mut c_int,
+    to_used: &mut u32,
     pwant: u64,
     pnto: *mut c_int,
 ) -> *mut SiftExtentC {
@@ -219,13 +220,11 @@ pub(crate) unsafe fn sift_derived_tail_take_extents(
             pto = host_alloc_bytes(cap * size_of::<SiftExtentC>(), false).cast::<SiftExtentC>();
             pg_global::result(|| {
                 sift_rs_derived_tail_take_extents(
-                    to,
-                    nto,
+                    opt_slice(to, nto.max(0) as usize),
                     to_at,
                     to_used,
                     pwant,
-                    pto,
-                    cap as c_int,
+                    opt_slice_mut(pto, (cap as c_int).max(0) as usize),
                     &mut n,
                 )
             });
@@ -244,8 +243,7 @@ pub(crate) unsafe fn sift_derived_part_hi_block(
             sift_rs_derived_part_hi_block(
                 pi.header_blk,
                 pi.stream_hi,
-                pi.extlist_pages,
-                pi.nextlist_pages,
+                opt_slice(pi.extlist_pages, pi.nextlist_pages.max(0) as usize),
                 &mut hi,
             )
         });
@@ -269,7 +267,7 @@ pub(crate) unsafe fn sift_derived_tail_cut(
     index: *mut sift_abi::HostRel,
     _previous: *const SiftDerivedLedger,
     hw: u32,
-    cut_out: *mut u32,
+    cut_out: &mut u32,
 ) -> bool {
     unsafe {
         let mut nblocks = 0u32;
@@ -425,9 +423,9 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                     let mut final_meta = dir_meta;
                     pg_global::result(|| {
                         sift_rs_derived_batch_meta_need(
-                            te,
-                            eo,
-                            il,
+                            opt_slice(te, nparts.max(0) as usize),
+                            opt_slice(eo, nparts.max(0) as usize),
+                            opt_slice(il, nparts.max(0) as usize),
                             nparts,
                             dir_meta,
                             nto as u32,
@@ -524,14 +522,14 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         let mut cands_vec: Vec<SiftIdleTailCandC> = Vec::new();
         let mut cand_parts_vec: Vec<*const sift_pg_col::host::types::CSiftPart> = Vec::new();
         let mut seen = std::collections::HashSet::<u64>::new();
-        for r in sift_pg_base::guard::opt_slice(next.records, next.n as usize) {
+        for r in opt_slice(next.records, next.n as usize) {
             if r.link.derived_gen == 0 || !seen.insert(r.link.derived_gen) {
                 continue;
             }
             let p = if !part.is_null() && r.link.derived_gen == live_info.part_gen {
                 part
             } else {
-                sift_host_derived_open_part_rec(index, r)
+                sift_host_derived_open_part_rec(index, &*r)
             };
             if !sift_derived_part_touches_tail(p, cut, ptr::null_mut()) {
                 continue;
@@ -551,7 +549,10 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         }
         drop(seen);
         let live_blocks = if !part.is_null() && live_info.total_extents > 0 {
-            sift_host_derived_tail_blocks_from(live_info.extents, live_info.total_extents, cut)
+            sift_host_derived_tail_blocks_from(
+                opt_slice(live_info.extents, live_info.total_extents as usize),
+                cut,
+            )
         } else {
             0
         };
@@ -559,7 +560,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         let mut kept_idx = vec![0; nc.max(1)];
         let mut nparts: c_int = 0;
         let ok = sift_derived_plan_idle_tail_cands(
-            cands_vec.as_ptr(),
+            opt_slice(cands_vec.as_ptr(), (nc as c_int).max(0) as usize),
             nc as c_int,
             live_blocks,
             &mut cut,

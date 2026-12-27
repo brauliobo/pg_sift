@@ -24,13 +24,14 @@ use core::ptr;
 use sift_abi::pg::INVALID_OID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 pub unsafe fn sift_rs_col_hear_apply(
     heap: *mut HostRel,
     index: *mut HostRel,
     plan: *const CHearPlan,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         {
@@ -264,7 +265,7 @@ pub unsafe fn sift_rs_col_track_awaits_update(out: *mut bool) -> Result<(), Sift
 }
 pub unsafe fn sift_rs_col_track_legacy_trigger_index(
     trigger: u32,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| sift_r3_th_depend_index(trigger, true, out, eb)) }
@@ -272,7 +273,7 @@ pub unsafe fn sift_rs_col_track_legacy_trigger_index(
 pub unsafe fn sift_rs_col_track_trigger_index(
     trigger: u32,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         {
@@ -305,7 +306,7 @@ pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError
         sift_r3_th_ric_find_origin(
             copy,
             am,
-            seen.as_ptr(),
+            opt_slice(seen.as_ptr(), (seen.len() as c_int) as usize),
             seen.len() as c_int,
             output,
             need_cb,
@@ -395,7 +396,7 @@ pub unsafe fn sift_rs_col_swap_origin(
     index: *mut HostRel,
     triggered: bool,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         {

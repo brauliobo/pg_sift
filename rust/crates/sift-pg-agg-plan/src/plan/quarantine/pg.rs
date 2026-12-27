@@ -41,7 +41,7 @@ pub unsafe fn quar_host_meta_flagged_try(
     index: *mut HostRel,
     live_now: bool,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !live_now {
@@ -101,7 +101,7 @@ pub unsafe fn quar_host_meta_info_try(
     reason_out: *mut c_char,
     cap: usize,
     has_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = EntryQuarantineInfo::default();
@@ -116,7 +116,7 @@ pub unsafe fn quar_host_meta_info_try(
         st
     }
 }
-unsafe fn flag_index_core(index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn flag_index_core(index: *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut code = 0i32;
         let mut reason = [0u8; C_QUAR_REASON_LEN];
@@ -157,7 +157,7 @@ pub unsafe fn quar_host_flag_index_try(
     index: *mut HostRel,
     damage_mode: c_int,
     key: *const CQuarKey,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = flag_index_core(index, err);
@@ -244,7 +244,7 @@ pub unsafe fn quar_host_warn_skip_try(
     index: *mut HostRel,
     kind: u32,
     is_error: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rf = rel_fields(index);
@@ -278,16 +278,15 @@ pub unsafe fn quar_host_warn_skip_try(
 }
 pub unsafe fn quar_host_pstrdup_try(
     src: *const c_char,
-    out: *mut *mut c_char,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_char,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let bytes = CStr::from_ptr(src).to_bytes_with_nul();
         let p = host_alloc_in(ptr::null_mut(), bytes.len(), 1, false);
         if p.is_null() {
-            if !err.is_null() {
-                (*err).set(SiftStatus::ErrOom, "out of memory", "", "");
-            }
+            (*err).set(SiftStatus::ErrOom, "out of memory", "", "");
+
             return SiftStatus::ErrOom;
         }
         sift_pg_base::guard::write_slice(p.cast::<u8>(), bytes.as_ref());
@@ -383,7 +382,7 @@ pub unsafe fn test_quarantine_active_rs(fcinfo: *mut HostCallInfo) -> u64 {
     let mut here = 0i32;
     let mut matches = true;
     if !q.is_null() {
-        let mut v = unsafe { crate::plan::quarantine::orch::shm_view_zero() };
+        let mut v = crate::plan::quarantine::orch::shm_view_zero();
         unsafe {
             quar_host_lock(q, false, &mut v);
             crate::plan::quarantine::sql::sift_rs_quar_active_audit(

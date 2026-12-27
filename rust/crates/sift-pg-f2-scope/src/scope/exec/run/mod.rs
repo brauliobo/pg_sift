@@ -81,7 +81,7 @@ unsafe fn open_nth_source(
     idx: i32,
     span: ScopeSpanC,
     os: &mut OpenSource,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -225,7 +225,7 @@ unsafe fn read_one_source(
     st_ptr: *mut PgCustomScanState,
     w: &ScopeMonthWindowC,
     os: &mut OpenSource,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -376,7 +376,7 @@ unsafe fn read_open_sources(
     spec: *const c_void,
     opened: &mut [OpenSource],
     w: &ScopeMonthWindowC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -634,7 +634,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                 st.hi.add(p * spec.nhi as usize),
                 st.hi_type.add(p * spec.nhi as usize),
             );
-            match month_window(cm.ec, spec, lo_p, lo_t, hi_p, hi_t, win, err) {
+            match month_window(cm.ec, spec, lo_p, lo_t, hi_p, hi_t, win, &mut *err) {
                 Ok(true) => {}
                 Ok(false) => {
                     fallback = c"the time window has a NULL or infinite bound, or spans more months than the cubes are worth".as_ptr();
@@ -661,7 +661,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
             switch_cx(open_cx);
             for (idx, os) in opened.iter_mut().enumerate() {
                 nopened = idx + 1;
-                match open_nth_source(st_ptr, estate, saved, idx as i32, span, os, err) {
+                match open_nth_source(st_ptr, estate, saved, idx as i32, span, os, &mut *err) {
                     Ok(true) => {}
                     Ok(false) => {
                         from_summary = false;
@@ -685,7 +685,7 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                     spec_p.cast(),
                     &mut st.lookup,
                     &mut lk_ok,
-                    err,
+                    &mut *err,
                 );
                 if status != SiftStatus::Ok {
                     ret_status = status;
@@ -703,8 +703,13 @@ pub unsafe extern "C" fn sift_rs_scope_run(
                     }
                     st.period = p as i32;
                     apply_period_shift(st.scopes, st.spec, p as i32);
-                    match read_open_sources(st_ptr, spec_p.cast(), &mut opened[..nopened], win, err)
-                    {
+                    match read_open_sources(
+                        st_ptr,
+                        spec_p.cast(),
+                        &mut opened[..nopened],
+                        win,
+                        &mut *err,
+                    ) {
                         Ok(ok) => from_summary = ok,
                         Err(s) => {
                             ret_status = s;

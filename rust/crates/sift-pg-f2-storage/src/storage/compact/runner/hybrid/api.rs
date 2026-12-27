@@ -56,6 +56,8 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_core::sys::root::extent::{sift_ext_append, sift_ext_vec_drain};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -351,7 +353,7 @@ unsafe fn interleave_side(
                 );
             }
             let mut rk = [0u8; SIFT_KEY_BYTES_MAX];
-            for it in sift_pg_base::guard::opt_slice(items, total as usize) {
+            for it in opt_slice(items, total as usize) {
                 if it.rewrite || it.epoch_id != epoch_id {
                     continue;
                 }
@@ -412,12 +414,10 @@ unsafe fn interleave_side(
         })?;
         sift_f2c_compact_visit(44);
         sift_rs_hyb_match_rew_lineage(
-            items,
-            total,
+            opt_slice(items, total as usize),
             epoch_id,
             kb as u8,
-            out,
-            ng,
+            opt_slice_mut(out, ng as usize),
             (*res).aborted_dropped,
             cross_granule,
         )?;
@@ -529,7 +529,7 @@ pub unsafe fn sift_compact_hybrid_write(
                 sift_rs_hyb_classify_granules(
                     hx_ptr.cast(),
                     rel,
-                    (*hx_ptr).in_parts,
+                    opt_slice((*hx_ptr).in_parts, ngens.max(0) as usize),
                     ngens,
                     (*hx_ptr).dp.dominant,
                     spec,
@@ -557,12 +557,10 @@ pub unsafe fn sift_compact_hybrid_write(
             let mut dom_has_pass = false;
             let st = crate::guard::run_ffi(&mut eb, || {
                 sift_rs_hyb_mark_pass_epochs(
-                    items,
-                    total_g,
+                    opt_slice(items, total_g as usize),
                     (*hx_ptr).dp.dominant,
                     (&raw mut he).cast(),
-                    part_has_pass,
-                    ngens,
+                    opt_slice_mut(part_has_pass, ngens.max(0) as usize),
                     &mut dom_has_pass,
                 )
             });

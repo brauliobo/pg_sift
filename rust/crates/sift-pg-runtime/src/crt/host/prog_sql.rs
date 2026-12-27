@@ -189,7 +189,7 @@ pub(super) unsafe fn explain_open(
     gtype: &CStr,
     label: Option<&CStr>,
     labeled: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let lp = label.map_or(ptr::null_mut(), |l| l.as_ptr().cast_mut().cast());
     unsafe {
@@ -207,7 +207,7 @@ pub(super) unsafe fn explain_close(
     gtype: &CStr,
     label: Option<&CStr>,
     labeled: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let lp = label.map_or(ptr::null_mut(), |l| l.as_ptr().cast_mut().cast());
     unsafe {
@@ -223,7 +223,7 @@ pub(super) unsafe fn explain_close(
 pub(crate) unsafe fn explain_resource_inner(
     es: *mut PgExplainState,
     id: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = &resources_slice()[id as usize];
@@ -243,7 +243,7 @@ pub(crate) unsafe fn resource_identity_inner(
     id: c_int,
     schema: *mut usize,
     identity: *mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const CSiftPhase, SiftStatus> {
     let res = &resources_slice()[id as usize];
     let ph = &phases_slice()[res.phase as usize];
@@ -274,7 +274,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
         st_try!(crate::crt::host::leaf::op::prog_phase_inputs(
             inputs.as_mut_ptr().cast(),
             defaults.as_mut_ptr().cast(),
-            err,
+            &mut *err,
         ));
         let resources = resources_slice();
         let labels = res_labels_slice();
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
                 inputs.as_ptr().cast_mut().cast(),
                 (&raw mut b).cast(),
                 i as i64,
-                err,
+                &mut *err,
             ));
             let mut v = [0usize; 19];
             let mut nulls = [false; 19];
@@ -292,7 +292,7 @@ pub(crate) unsafe fn sift_crt_resource_bounds(
                 i as c_int,
                 v.as_mut_ptr(),
                 v.as_mut_ptr().add(4),
-                err,
+                &mut *err,
             ) {
                 Ok(p) => &*p,
                 Err(st) => return st,

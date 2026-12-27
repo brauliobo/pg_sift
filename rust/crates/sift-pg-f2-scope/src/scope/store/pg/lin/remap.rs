@@ -27,7 +27,7 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
     read_bloom: u64,
     ok_out: *mut bool,
     out: *mut CSiftHandoffRemap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut part_to_aff = CGenMap::default();
@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
     heap: *mut HostRel,
     oids_out: &mut *mut u32,
     n_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut oids: *mut c_void = ptr::null_mut();
@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     derived: *mut c_void,
     scope_pred: *const c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut pa_p1 = core::ptr::null_mut();
     crate::try_status!(unsafe {
@@ -195,7 +195,7 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
     max_attnos: i32,
     nattnos_out: &mut i32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *nattnos_out = 0;
@@ -286,7 +286,7 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_add(
     hdr: u32,
     gen_val: u64,
     vec: &mut CExtVec,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cp = ptr::null_mut();
     crate::try_status!(unsafe { sift_pg_part_open(index, hdr, gen_val, 0, &mut cp, err) });
@@ -307,7 +307,7 @@ pub(crate) unsafe fn sift_pg_w6a_part_blocks_init(
     _index: *mut c_void,
     part: *mut sift_pg_col::host::types::CSiftPart,
     vec: &mut CExtVec,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut nb, mut base) = (0i32, ptr::null_mut());
     let st = unsafe { sift_pg_part_blocks(part, &mut nb, &mut base, err) };
@@ -323,7 +323,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_rel_flags(
     is_col_or_tbl_out: &mut bool,
     is_scoped_out: &mut bool,
     has_deps_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let ok = unsafe {
         crate::scope::store::pg::reads::sift_f2s_pg_w6a_bridge_rel_flags(rel.cast()) != 0

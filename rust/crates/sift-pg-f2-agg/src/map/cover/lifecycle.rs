@@ -96,7 +96,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                     mr.fonly = if is_list_lookup {
                         0
                     } else {
-                        sift_pg_map_elem_filter_only(spec, eev)
+                        sift_pg_map_elem_filter_only(&*spec, eev)
                     };
                     mr.eev = eev;
                     mr.nn_col = nn_col;

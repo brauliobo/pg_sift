@@ -13,14 +13,12 @@ unsafe fn sift_derived_guard_run_direct(
     }
 }
 #[inline]
-unsafe fn sift_derived_guard_run_subxact(
+fn sift_derived_guard_run_subxact(
     fn_cb: SiftSubxactFn,
     arg: *mut c_void,
     run_cx: *mut sift_abi::HostMemCtx,
 ) -> *mut sift_abi::PgErrorData {
-    unsafe {
-        crate::f2::preagg::pdl::derived_run::sift_derived_guard_run_subxact(fn_cb, arg, run_cx)
-    }
+    crate::f2::preagg::pdl::derived_run::sift_derived_guard_run_subxact(fn_cb, arg, run_cx)
 }
 use crate::c::sift_host_colz_available;
 use crate::f2::preagg::trampoline::{sift_derived_bsort_next_try, sift_derived_rec_get_try};
@@ -87,8 +85,8 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
     previous: *const SiftDerivedLedger,
     generation: u64,
     guard: *mut c_void,
-    blocks: *mut *mut u32,
-    nblocks: *mut c_int,
+    blocks: &mut *mut u32,
+    nblocks: &mut c_int,
     below: u32,
 ) -> u32 {
     unsafe {
@@ -161,7 +159,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
         crate::pg_result(index, || {
             sift_rs_derived_v4_dir_write_cow(
                 &host,
-                ledger,
+                &*ledger,
                 previous,
                 ledger.cast_mut().cast::<c_void>(),
                 sift_derived_rec_get_try,

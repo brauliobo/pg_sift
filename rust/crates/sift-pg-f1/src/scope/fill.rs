@@ -439,7 +439,7 @@ pub unsafe extern "C" fn sift_rs_scope_fill_begin_rel(
         let _f = || {
             let mut snap = ptr::null_mut();
             let is_par = host_out(false, |output, err| {
-                sift_r3_scope_snap_begin(&mut snap, output, err)
+                sift_r3_scope_snap_begin(&mut snap, output, &mut *err)
             })?;
             let src = ScopeSrcC {
                 rel,
@@ -579,7 +579,7 @@ pub unsafe fn sift_rs_scope_fill_member(
     scope: c_int,
     ty: u32,
     datum: usize,
-    out: *mut i64,
+    out: &mut i64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let st = &*(*f).state.cast::<ScopeFillState>();
@@ -592,7 +592,7 @@ pub unsafe fn sift_rs_scope_fill_members(
     scope: c_int,
     b: *const SiftColBatchC,
     out: *mut *const i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

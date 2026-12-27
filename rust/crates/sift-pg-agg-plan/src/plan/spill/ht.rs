@@ -435,7 +435,7 @@ pub unsafe fn bsort_next_raw(
         st
     }
 }
-pub unsafe fn spill_phase_visit(is_read: bool) {
+pub fn spill_phase_visit(is_read: bool) {
     let mut a = ca::Phase::default();
     a.index0 = if is_read { 1 } else { 2 };
     let _ = a.execute();

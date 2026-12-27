@@ -62,7 +62,7 @@ unsafe fn fill_typed_vec<T: Copy>(
             (*c).vec.data = src.cast::<c_void>().cast_mut();
             return true;
         }
-        let buf = ensure_col_buf(s, c, err);
+        let buf = ensure_col_buf(s, c, &mut *err);
         return_on_error!(err, false);
         (*c).vec.data = buf;
         ptr::copy_nonoverlapping(src, buf.cast::<T>(), n);
@@ -159,7 +159,7 @@ unsafe fn fill_exceptions_impl(
                     &mut iv,
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    err,
+                    &mut *err,
                 ) != 0;
                 return_on_error!(err, ptr::null_mut());
                 if ok {
@@ -190,7 +190,7 @@ unsafe fn fill_exceptions_impl(
                 &mut iv,
                 &mut fv,
                 &mut sv,
-                err,
+                &mut *err,
             );
             return_on_error!(err, ptr::null_mut());
             if res == SAGG_JX_RAISES as i32 {
@@ -217,7 +217,7 @@ pub(crate) unsafe fn raise_row_impl(
     views: *const CColView,
     tid: *const u64,
     r: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         if (*c).jmember > 0 {
@@ -297,7 +297,7 @@ unsafe fn fill_col_impl(
                     }
                 } else {
                     cr.vec.r#type = SVEC_STRVIEW;
-                    let buf = ensure_col_buf(s, c, err);
+                    let buf = ensure_col_buf(s, c, &mut *err);
                     return_on_error!(err);
                     cr.vec.data = buf;
                     let out = opt_slice_mut(buf.cast::<CSiftStrView>(), n);
@@ -444,7 +444,7 @@ pub(crate) unsafe fn raise_at_impl(
     r: *const CAggRaises,
     off: c_int,
     i: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         if s.is_null() || r.is_null() || i < 0 {
@@ -497,7 +497,7 @@ unsafe fn promote_vec_stage(s: &mut CAggScan, v: *const CSiftVec, stage: u8) {
         }
     }
 }
-pub(crate) unsafe fn cols_setup_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn cols_setup_impl(s: *mut CAggScan, err: &mut SiftErrBuf) {
     if s.is_null() {
         return;
     }
@@ -533,7 +533,7 @@ pub(crate) unsafe fn cols_setup_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
         if !any_only && (!any_gated || spec.nfilters == 0) {
             return;
         }
-        if sift_pg_sf_bind_gates(s, any_only, err) && !err_failed(err) {
+        if sift_pg_sf_bind_gates(&mut *s, any_only, err) && !err_failed(err) {
             (*s).has_gated_args = any_gated;
         }
     }
@@ -543,7 +543,7 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
     i: c_int,
     mask: *const u64,
     count_payload: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     if s.is_null() || i < 0 {
         return;
@@ -647,7 +647,7 @@ pub(crate) unsafe fn fill_one_col_impl(
         }
         let (nu, offu) = (n as usize, off as usize);
         if cr.attno == SIFT_AGG_SCORE_ATTNO {
-            let buf = ensure_col_buf(s, c, err);
+            let buf = ensure_col_buf(s, c, &mut *err);
             return_on_error!(err);
             cr.vec.data = buf;
             widen_scores_f32_to_f64(
@@ -662,12 +662,12 @@ pub(crate) unsafe fn fill_one_col_impl(
             cr.vec.dense = true;
             cr.vec.sel = ptr::null_mut();
         } else if cr.jtype {
-            let buf = ensure_col_buf(s, c, err);
+            let buf = ensure_col_buf(s, c, &mut *err);
             return_on_error!(err);
             cr.vec.data = buf;
             fill_type_impl(cr, &*views.add(cr.leaf as usize), offu, nu);
         } else if cr.cls == SAGG_C_DATUM && cr.jmember == 0 {
-            let buf = ensure_col_buf(s, c, err);
+            let buf = ensure_col_buf(s, c, &mut *err);
             return_on_error!(err);
             cr.vec.data = buf;
             let head = &*views.add(cr.leaf as usize);
@@ -675,7 +675,7 @@ pub(crate) unsafe fn fill_one_col_impl(
             let _ = sift_r3_rs_f2_agg_fill_datum(cr, head, off, n, sr.batch_cx, words, err);
         } else {
             let rows = if cr.jmember > 0 {
-                let buf = ensure_col_buf(s, c, err);
+                let buf = ensure_col_buf(s, c, &mut *err);
                 return_on_error!(err);
                 cr.vec.data = buf;
                 fill_member_impl(s, c, views, tid, off, n, mask, err)

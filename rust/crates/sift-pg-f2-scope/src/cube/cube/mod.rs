@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_scube_sort(a: *const SiftScopeCubeAccC) {
         let ar = &*a;
         let sh = &ar.shape as *const SiftScopeShapeC;
         for i in 0..ndim_all(ar) {
-            sift_sdim_sort(sh, dim_at_ptr(a.cast_mut(), i));
+            sift_sdim_sort(&*sh, dim_at_ptr(a.cast_mut(), i));
         }
     }
 }

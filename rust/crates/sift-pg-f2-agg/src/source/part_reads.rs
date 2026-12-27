@@ -26,7 +26,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
     leaves: *const c_int,
     nleaves: c_int,
     out: *mut CF2AggGran,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let ctx = c.cast::<CF2AggCtx>();
 
@@ -119,8 +119,8 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
     c: *mut c_void,
     p: *const c_void,
     leaf: c_int,
-    out: *mut *mut CZone,
-    err: *mut SiftErrBuf,
+    out: &mut *mut CZone,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let part_state = p.cast::<CF2AggPart>();
 
@@ -156,8 +156,8 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_vet(
     n: c_int,
     why: c_int,
     mask: *mut u64,
-    out: *mut u16,
-    err: *mut SiftErrBuf,
+    out: &mut u16,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast::<c_void>();
@@ -191,8 +191,8 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_fetch(
     n: c_int,
     values: *mut u64,
     isnull: *mut bool,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast::<c_void>();

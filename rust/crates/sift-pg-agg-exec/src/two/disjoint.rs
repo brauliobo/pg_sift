@@ -26,7 +26,7 @@ use sift_abi::{PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_OPEN_F2_PART_OPS: f64 = 1000.0;
 const SIFT_SCOPE_PAGE_OPS: f64 = 200.0;
-pub unsafe fn two_row_id(sub: *mut c_void, eb: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
+pub unsafe fn two_row_id(sub: *mut c_void, eb: &mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[14]).ptrs((sub,));
     unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;
     let [_, row_id, ..] = io.p;
@@ -40,7 +40,7 @@ unsafe fn spine_key_in_common_inputs(
     sk_type: u32,
     sk_coll: Option<u32>,
     sk_norm: *const c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         for k in 0..spec.nkeys {
@@ -81,7 +81,7 @@ unsafe fn spine_join_keys_in_common(
     t: &CTwoPlan,
     d: &CTwoDim,
     common_mask: u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if !d.match_quals.is_null() || !t.post_quals.is_null() || d.spine_keys.is_null() {
@@ -131,7 +131,7 @@ unsafe fn spine_join_keys_in_common(
 unsafe fn arm_id_attno(
     t: &CTwoPlan,
     arm_idx: c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     if arm_idx < 0 || arm_idx >= t.narms {
         return Ok(0);
@@ -162,7 +162,7 @@ unsafe fn arm_id_attno(
 pub unsafe fn two_disjoint_arms(
     t: &CTwoPlan,
     arm_id_attnos: &mut *mut PgList,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut PgBitmapset, SiftStatus> {
     unsafe {
         *arm_id_attnos = ptr::null_mut();
@@ -292,7 +292,7 @@ unsafe fn exec_spine_keys_in_common(
     ndims: c_int,
     dim_kind: &c_int,
     common_mask: u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if ndims == 0 {
@@ -349,7 +349,7 @@ pub unsafe fn two_find_per_gran_pair(
     a0_out: &mut c_int,
     a1_out: &mut c_int,
     sub_ecol_out: &mut c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let sp = &*spec;
@@ -410,7 +410,7 @@ pub unsafe fn two_arm_read_inner(
     has_row_id: bool,
     group_out: *mut *const c_void,
     ispec_out: *mut *mut CSiftAggSpec,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let (group_path, inner_spec, arm_kind) =
@@ -450,7 +450,7 @@ pub unsafe fn two_arm_cost(
     memo: *mut CTwoSummaryMemo,
     summary_oid_out: Option<&mut u32>,
     summary_read_out: Option<&mut f64>,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<f64, SiftStatus> {
     unsafe {
         let (arm_rows, arm_total) = super::ops::path_costs(arm_path);
@@ -542,7 +542,7 @@ pub unsafe fn two_arm_cost(
 pub unsafe fn two_arms_stream(
     specs: &[*const CSiftAggSpec],
     narms: c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     if specs.len() as c_int != narms || specs.is_empty() {
         return Ok(false);

@@ -226,8 +226,8 @@ pub unsafe fn sift_rs_ib_drop(b: *mut RsInvBuf) {
         drop(unsafe { Box::from_raw(b) });
     }
 }
-pub unsafe fn sift_rs_ib_f21(b: *mut RsInvBuf, f21: bool, seg_postings: u64, blob_max: u64) {
-    unsafe { (*b).0.set_f21(f21, seg_postings, blob_max) };
+pub fn sift_rs_ib_f21(b: &mut RsInvBuf, f21: bool, seg_postings: u64, blob_max: u64) {
+    b.0.set_f21(f21, seg_postings, blob_max);
 }
 pub unsafe fn sift_rs_ib_fields(
     b: *mut RsInvBuf,
@@ -263,8 +263,8 @@ pub unsafe fn sift_rs_ib_fits(
 ) -> bool {
     unsafe { (*b).0.fits(nterms, textlen, pool_max) }
 }
-pub unsafe fn sift_rs_ib_stat(b: *const RsInvBuf, which: c_int) -> usize {
-    let d = unsafe { &(*b).0 };
+pub fn sift_rs_ib_stat(b: &RsInvBuf, which: c_int) -> usize {
+    let d = &b.0;
     match which {
         0 => d.small_doc,
         1 => d.spill_space(),
@@ -286,14 +286,14 @@ pub unsafe fn sift_rs_ib_write_fits(b: *const RsInvBuf, available: usize) -> boo
 }
 pub unsafe fn sift_rs_ib_admit(
     b: *const RsInvBuf,
-    terms: *mut SiftTermFreq,
+    terms: &mut [SiftTermFreq],
     nterms: c_int,
     pool_max: u32,
     small_overhead: usize,
     available: usize,
 ) -> bool {
-    let nu = nterms.max(0) as usize;
-    let (d, tslice) = unsafe { (&(*b).0, crate::guard::opt_slice_mut(terms, nu)) };
+    let _nu = nterms.max(0) as usize;
+    let (d, tslice) = unsafe { (&(*b).0, terms) };
     let (ok, refs) = {
         let mut inputs = build_inputs(tslice);
         let ok = d.admit(&mut inputs, pool_max, small_overhead, available);
@@ -309,9 +309,9 @@ pub unsafe fn sift_rs_ib_admit(
 pub unsafe fn sift_rs_ib_add(
     b: *mut RsInvBuf,
     ctx: *mut c_void,
-    ops: *const SiftInvHostOps,
+    ops: &SiftInvHostOps,
     key: u64,
-    terms: *mut SiftTermFreq,
+    terms: &mut [SiftTermFreq],
     nterms: c_int,
     dl: u32,
     attrs: *const i64,
@@ -320,11 +320,11 @@ pub unsafe fn sift_rs_ib_add(
     pool_max: u32,
     run_docs_limit: u32,
     dict_max: u64,
-    full_out: *mut bool,
+    full_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let nu = nterms.max(0) as usize;
-        let (d, ops_v, tslice) = (&mut (*b).0, *ops, crate::guard::opt_slice_mut(terms, nu));
+        let _nu = nterms.max(0) as usize;
+        let (d, ops_v, tslice) = (&mut (*b).0, *ops, terms);
         let na = d.nattrs();
         let attr_s = opt_slice(attrs, na);
         let (full, refs) = {
@@ -357,7 +357,7 @@ pub unsafe fn sift_rs_ib_add(
 pub unsafe fn sift_rs_ib_write(
     b: *mut RsInvBuf,
     ctx: *mut c_void,
-    ops: *const SiftInvHostOps,
+    ops: &SiftInvHostOps,
 ) -> Result<(), sift_host::SiftError> {
     let (d, ops_v) = unsafe { (&mut (*b).0, *ops) };
     let mut host = InvHostAdapter { ctx, ops: ops_v };
@@ -366,7 +366,7 @@ pub unsafe fn sift_rs_ib_write(
 pub unsafe fn sift_rs_ib_spill(
     b: *mut RsInvBuf,
     ctx: *mut c_void,
-    ops: *const SiftInvHostOps,
+    ops: &SiftInvHostOps,
     meta_out: *mut SiftSpillMetaC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

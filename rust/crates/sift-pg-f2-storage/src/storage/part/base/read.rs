@@ -387,7 +387,7 @@ pub unsafe extern "C" fn sift_part_slice_ranges(
         nreqs
     }
 }
-pub unsafe fn sift_r3_part_read_bytes(
+pub fn sift_r3_part_read_bytes(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
@@ -615,7 +615,7 @@ pub unsafe fn sift_r3_part_read_section_kept(
     off: u64,
     len: u64,
     cx: *mut sift_abi::HostMemCtx,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();

@@ -1,5 +1,4 @@
 pub use crate::f2::storage::abi::CTierReadReq;
-use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use sift_f2_compact::vacuum::{
@@ -60,12 +59,12 @@ pub(crate) unsafe fn sift_rs_vac_index_fold_due(
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_vac_fsm_reusable(
-    class_blocks: *const u64,
-    nclasses: c_int,
+    class_blocks: &[u64],
+
     total_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let s = opt_slice(class_blocks, nclasses.max(0) as usize);
+        let s = class_blocks;
         total_out.write(vac_fsm_reusable_total(s));
         Ok(())
     }

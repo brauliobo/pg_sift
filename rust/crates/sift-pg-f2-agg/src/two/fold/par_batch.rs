@@ -378,6 +378,9 @@ pub unsafe extern "C" fn sift_rs_two_preagg_batch_flush(
         err_status(err)
     }
 }
+unsafe fn batch_alloc<T>(n: usize, err: &mut SiftErrBuf) -> *mut T {
+    unsafe { crate::two::core::abi::alloc_typed_mcxt(ptr::null_mut(), n, 0, false, err) }
+}
 pub(crate) unsafe fn two_preagg_batch_add(
     ctx: &mut CTwoPreaggCtx,
     offer: &CSiftF2GranOffer,
@@ -474,7 +477,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             for k in 0..(f.nsets as usize) {
                 f.shared_dist[k] = two_preagg_shared_dist_get(
                     ctx,
-                    cd,
+                    &*cd,
                     gran,
                     read_rel.cast(),
                     read_gen,
@@ -496,7 +499,15 @@ pub(crate) unsafe fn two_preagg_batch_add(
             f.month_stride = (*(*(*ctx.u).pipe).dim[ctx.range_dim as usize]).nrng;
         }
         let nmonth = u64::from(gran.ncells) * u64::from(f.month_stride);
-        two_preagg_shared_attach_dims(ctx, &mut f, cd, read_rel.cast(), read_gen, read_slot, err);
+        two_preagg_shared_attach_dims(
+            ctx,
+            &mut f,
+            cd,
+            read_rel.cast(),
+            read_gen,
+            read_slot,
+            &mut *err,
+        );
         return_on_error!(err, false);
         let nkeys = u64::from(gran.ncells) * (f.nkeys as u64);
         let nacc = u64::from(gran.ncells) * ((*ctx.outer_spec).naggs as u64);
@@ -601,38 +612,27 @@ pub(crate) unsafe fn two_preagg_batch_add(
         .cast::<CAggAcc>();
         f.acc_ok = sift_f2pg_two_mcxt_alloc(ptr::null_mut(), gran.ncells as usize, 0, false, err)
             .cast::<bool>();
-        use crate::two::core::abi::alloc_typed_mcxt;
         if lookup {
-            f.lookup = alloc_typed_mcxt::<[u32; TWO_STAR_MAX_DIMS]>(
-                ptr::null_mut(),
-                gran.ncells as usize,
-                0,
-                false,
-                err,
-            );
+            f.lookup = batch_alloc::<[u32; TWO_STAR_MAX_DIMS]>(gran.ncells as usize, &mut *err);
         }
         if nmonth != 0 {
-            f.month_rows = alloc_typed_mcxt::<u32>(ptr::null_mut(), nmonth as usize, 0, false, err);
-            f.month_count =
-                alloc_typed_mcxt::<u32>(ptr::null_mut(), gran.ncells as usize, 0, false, err);
+            f.month_rows = batch_alloc::<u32>(nmonth as usize, &mut *err);
+            f.month_count = batch_alloc::<u32>(gran.ncells as usize, &mut *err);
         }
         if nkeys != 0 {
-            f.keys = alloc_typed_mcxt::<CTwoKeyValue>(
+            f.keys = crate::two::core::abi::alloc_typed_mcxt::<CTwoKeyValue>(
                 ptr::null_mut(),
                 nkeys as usize,
                 align_of::<CTwoKeyValue>(),
                 false,
-                err,
+                &mut *err,
             );
-            f.key_valid =
-                alloc_typed_mcxt::<u32>(ptr::null_mut(), gran.ncells as usize, 0, false, err);
-            f.key_ok =
-                alloc_typed_mcxt::<bool>(ptr::null_mut(), gran.ncells as usize, 0, false, err);
+            f.key_valid = batch_alloc::<u32>(gran.ncells as usize, &mut *err);
+            f.key_ok = batch_alloc::<bool>(gran.ncells as usize, &mut *err);
         }
         if nsets != 0 {
-            f.sets = alloc_typed_mcxt::<TwoDistSet>(ptr::null_mut(), nsets as usize, 0, false, err);
-            f.values =
-                alloc_typed_mcxt::<i64>(ptr::null_mut(), nvalues.max(1) as usize, 0, false, err);
+            f.sets = batch_alloc::<TwoDistSet>(nsets as usize, &mut *err);
+            f.values = batch_alloc::<i64>(nvalues.max(1) as usize, &mut *err);
         }
         if err_failed(err) {
             release_gran(Box::into_raw(f), err);

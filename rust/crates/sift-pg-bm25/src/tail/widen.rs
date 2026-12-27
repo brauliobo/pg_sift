@@ -46,7 +46,7 @@ pub(crate) fn tail_wide_key_rs(n: &CSiftQNode, key: &mut [u8; SIFT_PREFIX_KEY_MA
 pub(super) unsafe fn tail_wide_names_rs(
     p: &CSiftPlan,
     l: &mut CEvalLeaf,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let n = &*l.node;
@@ -257,7 +257,7 @@ unsafe fn union_seg(
 pub(crate) unsafe fn tail_widen_leaf_rs(
     p: &CSiftPlan,
     l: &mut CEvalLeaf,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         tail_wide_names_rs(p, l, err)?;
@@ -272,7 +272,7 @@ pub(crate) unsafe fn tail_widen_leaf_rs(
 pub(crate) unsafe fn tail_defer_leaf_rs(
     p: &mut CSiftPlan,
     l: &mut CEvalLeaf,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         tail_wide_names_rs(p, l, err)?;

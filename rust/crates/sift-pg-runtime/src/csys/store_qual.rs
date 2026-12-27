@@ -68,7 +68,7 @@ fn table_value_exact(
     datum: usize,
     eq: bool,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match typid {
         FLOAT4OID => {
@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_rs_store_table_operand_exact(
     operand: *const sift_abi::PgNode,
     eq: bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut typid = 0u32;
@@ -138,7 +138,7 @@ fn table_compare(
     schema: *const c_void,
     op: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
@@ -197,7 +197,7 @@ fn table_in_list(
     schema: *const c_void,
     sa: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
@@ -248,7 +248,7 @@ fn table_null_test(
     schema: *const c_void,
     nt: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_rs_store_table_qual(
     schema: *const c_void,
     clause: *mut sift_abi::PgNode,
     out: *mut *mut sift_abi::PgNode,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();

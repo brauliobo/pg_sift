@@ -41,14 +41,14 @@ pub unsafe fn sstr_upsert(c: &mut CSiftCompact, h32: u32, bytes: &[u8]) -> *mut 
         c.tab.add(base)
     }
 }
-pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: *const CSiftVec, n: u16) {
+pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: &CSiftVec, n: u16) {
     unsafe {
         let n_u = usize::from(n);
         let (t, vec, sel, hashes) = {
             let g_base = g_raw.cast::<u8>();
             (
                 &mut *c,
-                &*kv,
+                kv,
                 slice::from_raw_parts(g_base.add(1472).cast::<u16>(), n_u),
                 slice::from_raw_parts_mut(g_base.add(5584).cast::<u64>(), n_u),
             )

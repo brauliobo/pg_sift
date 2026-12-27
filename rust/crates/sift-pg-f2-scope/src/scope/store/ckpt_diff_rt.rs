@@ -115,8 +115,8 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
     wr: bool,
     lim: u32,
     out_ptr: *mut c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -237,15 +237,15 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
     rs_steps: u64,
     ch_ptr: *mut CConnKeys,
     eo: *mut *mut c_void,
-    rg: *mut bool,
-    fb: *mut *const c_char,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    rg: &mut bool,
+    fb: &mut *const c_char,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let ow = sift_pg_scope_am_owner(st_ptr);
-        sift_pg_base::guard::write_opt(fb, ptr::null());
+        *fb = ptr::null();
         *ok_out = false;
         let cfg = &mut *cfg_ptr.cast::<CScopeCfgFull>();
         let mut mem_p = ptr::null_mut();
@@ -307,7 +307,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
                 for q in sp.first..(sp.first + w) {
                     let mut ord = 0u32;
                     let mut key = 0i64;
-                    let rs = sift_rs_f2a_spm_ordinal_at(d.live, q, &mut ord, err);
+                    let rs = sift_rs_f2a_spm_ordinal_at(&*d.live, q, &mut ord, err);
                     if rs != SiftStatus::Ok {
                         sift_f2b_hook_checkpoint_diff_free(&raw mut d);
                         return rs;
@@ -348,9 +348,9 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
                     let _ = sift_rs_f2a_spm_free(ed, err);
                 }
                 sift_f2b_hook_checkpoint_diff_free(&raw mut d);
-                if !fb.is_null() {
-                    *fb = c"reconcile_cost".as_ptr();
-                }
+
+                *fb = c"reconcile_cost".as_ptr();
+
                 return SiftStatus::Ok;
             }
         }

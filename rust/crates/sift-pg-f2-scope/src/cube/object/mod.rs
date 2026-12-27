@@ -188,7 +188,7 @@ unsafe fn slice_at(
     m: &SiftScopeMetaC,
     idx: u32,
     scratch: &mut SiftScopeL0SliceEntryC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const SiftScopeL0SliceEntryC, SiftStatus> {
     unsafe {
         table_entry_at(
@@ -252,7 +252,7 @@ pub unsafe fn sift_rs_f2a_scope_l0_cube_off(
     m: *const SiftScopeMetaC,
     slice_id: u32,
     slice: *const SiftScopeL0SliceEntryC,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -420,8 +420,8 @@ fn filter_valid(h: &SiftScopeMetaHeaderC) -> bool {
         h.dset_filter_meas_p1 == 0
     }
 }
-pub(crate) unsafe fn sift_scope_null_filter_leaf(m: *const SiftScopeMetaC) -> i32 {
-    let mr = unsafe { &*m };
+pub(crate) fn sift_scope_null_filter_leaf(m: &SiftScopeMetaC) -> i32 {
+    let mr = m;
     if (mr.hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 {
         mr.hdr.reserved[1] as i32
     } else {
@@ -430,13 +430,13 @@ pub(crate) unsafe fn sift_scope_null_filter_leaf(m: *const SiftScopeMetaC) -> i3
 }
 pub(crate) fn sift_scope_serves_null_filter(m: &SiftScopeMetaC, is_null_leaf: i32) -> bool {
     let mr = &*m;
-    let nfl = unsafe { sift_scope_null_filter_leaf(m) };
+    let nfl = sift_scope_null_filter_leaf(m);
     (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0
         || (mr.hdr.flags & SIFT_SMETA_NULL_FILTERED) == 0
         || is_null_leaf == nfl
 }
-pub(crate) unsafe fn sift_scope_dset_filter_meas(m: *const SiftScopeMetaC) -> i32 {
-    let mr = unsafe { &*m };
+pub(crate) fn sift_scope_dset_filter_meas(m: &SiftScopeMetaC) -> i32 {
+    let mr = m;
     if (mr.hdr.flags & SIFT_SMETA_DSETS) != 0
         && mr.hdr.dset_filter_meas_p1 > 0
         && u32::from(mr.hdr.dset_filter_meas_p1) <= SIFT_SCOPE_MEAS_CAP
@@ -540,7 +540,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_trim(
     unsafe {
         let mr = &*m;
         if !mr.chunk_trim.is_null() && !mr.chunk_reader.is_null() {
-            return sift_f2a_call_void_cb(mr.chunk_trim, mr.chunk_reader, err);
+            return sift_f2a_call_void_cb(mr.chunk_trim, mr.chunk_reader, &mut *err);
         }
         SiftStatus::Ok
     }
@@ -558,7 +558,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_close(
         }
         let close_cb = |cb: *const c_void, arg: *mut c_void| -> SiftStatus {
             if !cb.is_null() && !arg.is_null() {
-                sift_f2a_call_void_cb(cb, arg, err)
+                sift_f2a_call_void_cb(cb, arg, &mut *err)
             } else {
                 SiftStatus::Ok
             }

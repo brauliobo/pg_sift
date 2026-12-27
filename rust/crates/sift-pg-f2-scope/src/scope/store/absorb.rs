@@ -65,7 +65,7 @@ pub(crate) unsafe fn sift_rs_f2b_without_absorbed(
 ) -> u32 {
     unsafe {
         let mut na = 0u32;
-        let a = sift_f2b_hook_absorbed_rows_get(p, s.cast(), g, &mut na);
+        let a = sift_f2b_hook_absorbed_rows_get(&*p, s.cast(), g, &mut na);
         let (mut w, mut j) = (0usize, 0usize);
         let na_usize = na as usize;
         for i in 0..(n as usize) {
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_f2s_absorbed_count(
 ) -> u32 {
     let mut n = 0u32;
     unsafe {
-        let _ = sift_f2b_hook_absorbed_rows_get(p, s.cast(), g, &mut n);
+        let _ = sift_f2b_hook_absorbed_rows_get(&*p, s.cast(), g, &mut n);
     }
     n
 }

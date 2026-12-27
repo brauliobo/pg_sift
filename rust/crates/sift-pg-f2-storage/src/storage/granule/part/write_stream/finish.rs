@@ -721,7 +721,7 @@ pub(crate) fn part_rows_writer_finish_impl(
     }
     res.map(|()| desc)
 }
-pub unsafe fn sift_r3_part_rows_writer_open(
+pub fn sift_r3_part_rows_writer_open(
     rel: *mut sift_abi::HostRel,
     part_id: u32,
     part_gen: u64,
@@ -739,7 +739,7 @@ pub unsafe fn sift_r3_part_rows_writer_append(
 ) -> Result<(), sift_host::SiftError> {
     part_rows_writer_append_impl(w, unsafe { &*rows.cast::<CRows>() })
 }
-pub unsafe fn sift_r3_part_rows_writer_finish(
+pub fn sift_r3_part_rows_writer_finish(
     w: *mut CPartRowsWriter,
     out: &mut CPartDesc,
 ) -> Result<(), sift_host::SiftError> {

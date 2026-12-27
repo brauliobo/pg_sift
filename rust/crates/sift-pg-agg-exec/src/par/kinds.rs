@@ -31,6 +31,7 @@ use crate::shared::plan::par_compute::CParSizes;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -253,14 +254,14 @@ unsafe extern "C" fn dist_emit(arg: *mut c_void, row: *const CSiftParDistinctRow
         let mut kinds = [0u32; SIFT_PAR_GROUP_MAX_SUM as usize];
         let nl = sift_rs_par_decode_dkeys(
             p.sh.nk,
-            p.sh.ktext.as_ptr(),
+            opt_slice(p.sh.ktext.as_ptr(), p.sh.nk.max(0) as usize),
             p.sh.dist_knulls,
             c_int::from(p.sh.ds.kw),
             row.key.as_ptr(),
             row.str_p,
             row.len,
             key.as_mut_ptr(),
-            str_in.as_mut_ptr(),
+            opt_slice_mut(str_in.as_mut_ptr(), p.sh.nk.max(0) as usize),
         );
         let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
         for (j, a) in aggs.iter().enumerate() {
@@ -268,14 +269,14 @@ unsafe extern "C" fn dist_emit(arg: *mut c_void, row: *const CSiftParDistinctRow
         }
         sift_rs_par_unpack_dist_accs(
             sp.naggs,
-            kinds.as_ptr(),
+            opt_slice(kinds.as_ptr(), sp.naggs.max(0) as usize),
             row.rows,
             row.distinct,
-            row.sum.as_ptr(),
+            opt_slice(row.sum.as_ptr(), p.sh.nsum.max(0) as usize),
             p.sh.nsum,
-            row.mm.as_ptr(),
+            opt_slice(row.mm.as_ptr(), c_int::from(p.sh.ds.nmm).max(0) as usize),
             c_int::from(p.sh.ds.nmm),
-            p.acc,
+            opt_slice_mut(p.acc, sp.naggs.max(0) as usize),
         );
         sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
     }
@@ -300,14 +301,14 @@ unsafe extern "C" fn dist_val(
         }; SIFT_AGG_MAX_KEYS];
         let nl = sift_rs_par_decode_dkeys(
             p.sh.nk,
-            p.sh.ktext.as_ptr(),
+            opt_slice(p.sh.ktext.as_ptr(), p.sh.nk.max(0) as usize),
             p.sh.dist_knulls,
             c_int::from(p.sh.ds.kw),
             ks,
             ks_s.p,
             ks_s.len,
             wd.as_mut_ptr(),
-            str_in.as_mut_ptr(),
+            opt_slice_mut(str_in.as_mut_ptr(), p.sh.nk.max(0) as usize),
         );
         let mut sl = 0u32;
         let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);

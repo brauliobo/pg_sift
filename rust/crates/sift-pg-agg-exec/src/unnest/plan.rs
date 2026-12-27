@@ -26,6 +26,7 @@ use sift_agg_exec::unnest::plan_exec::{
     unnest_pairs_cost, unnest_reread_cost,
 };
 use sift_pg_base::abi::consts::SAGG_SRC_ELEM;
+use sift_pg_base::guard::opt_slice_mut;
 const SAGG_E_MEMBERS: u32 = 6;
 const SAGG_E_EACH: u32 = 7;
 use sift_abi::agg::{SAGG_V_INT2, SAGG_V_RAW};
@@ -146,12 +147,12 @@ pub unsafe fn sift_agg_elem_int_bits(e: *const crate::abi::spec::CSiftAggXElem, 
         64
     }
 }
-pub unsafe fn sift_agg_elem_read_type(e: *const crate::abi::spec::CSiftAggXElem, c: c_int) -> u32 {
+pub unsafe fn sift_agg_elem_read_type(e: &crate::abi::spec::CSiftAggXElem, c: c_int) -> u32 {
     unsafe {
-        if e.is_null() || c < 0 || (c as usize) >= 16 {
+        if c < 0 || (c as usize) >= 16 {
             return 0;
         }
-        let (el, cu) = (&*e, c as usize);
+        let (el, cu) = (e, c as usize);
         if el.col_valid_type[cu] != 0 {
             el.col_valid_type[cu]
         } else {
@@ -203,10 +204,10 @@ pub unsafe fn sift_un_derive_clear(
             d.nderive,
             late_mask,
             !d.late_elem.is_null(),
-            d.nin.as_ptr(),
-            d.r#in.as_ptr(),
+            opt_slice(d.nin.as_ptr(), d.nderive.max(0) as usize),
+            opt_slice(d.r#in.as_ptr(), d.nderive.max(0) as usize),
             read,
-            on,
+            opt_slice_mut(on, d.nderive.max(0) as usize),
         );
     }
 }
@@ -355,16 +356,13 @@ pub unsafe fn sift_rs_un_computes_only_months(spec: *const CSiftAggSpec) -> bool
         true
     }
 }
-pub unsafe fn sift_rs_un_col_pred(
+pub fn sift_rs_un_col_pred(
     pred_kind: u32,
-    col: *const CSiftAggCol,
+    col: &CSiftAggCol,
     col_class: u32,
     exact_unnest_keys: bool,
 ) -> bool {
-    if col.is_null() {
-        return false;
-    }
-    let c = unsafe { &*col };
+    let c = col;
     unnest_col_pred(
         pred_kind,
         c.src,
@@ -484,21 +482,12 @@ pub unsafe fn sift_rs_un_cells_f2_input_ok(
     base_typid: u32,
     max_pay: c_int,
     attr_input_ok: bool,
-    dims_io: *mut u64,
+    dims_io: &mut u64,
 ) -> bool {
     if rc.is_null() {
         return false;
     }
-    let (c, dims_opt) = unsafe {
-        (
-            &*rc,
-            if dims_io.is_null() {
-                None
-            } else {
-                Some(&mut *dims_io)
-            },
-        )
-    };
+    let (c, dims_opt) = unsafe { (&*rc, { Some(&mut *dims_io) }) };
     cells_f2_input_ok(
         c.src,
         c.derive,
@@ -634,12 +623,12 @@ pub unsafe fn sift_rs_exec_has_count_rows(spec: *const CSiftAggSpec) -> bool {
         exec_has_count_rows(&kinds)
     }
 }
-pub unsafe fn sift_rs_exec_rewrite_count_rows(aggs: *mut CSiftAggCall, naggs: c_int) {
+pub fn sift_rs_exec_rewrite_count_rows(aggs: &mut [CSiftAggCall], naggs: c_int) {
     let n = naggs.max(0) as usize;
-    if aggs.is_null() || n == 0 {
+    if aggs.is_empty() || n == 0 {
         return;
     }
-    let slice = unsafe { slice::from_raw_parts_mut(aggs, n) };
+    let slice = aggs;
     let mut kinds: Vec<u32> = slice.iter().map(|a| a.kind).collect();
     exec_rewrite_count_rows(&mut kinds);
     for (a, k) in slice.iter_mut().zip(kinds) {
@@ -691,25 +680,18 @@ pub unsafe fn sift_rs_exec_init_path_avg_probe(
         n as c_int
     }
 }
-pub unsafe fn sift_rs_exec_path_avg_bounds_ok(
-    n: c_int,
-    nulls: *const bool,
-    vals: *const f64,
-) -> bool {
-    let len = n.max(0) as usize;
-    let (ns, vs) = unsafe { (opt_slice(nulls, len), opt_slice(vals, len)) };
+pub fn sift_rs_exec_path_avg_bounds_ok(n: c_int, nulls: &[bool], vals: &[f64]) -> bool {
+    let _len = n.max(0) as usize;
+    let (ns, vs) = (nulls, vals);
     exec_path_avg_bounds_ok(ns, vs)
 }
 pub unsafe fn sift_rs_un_matches_native(
-    x: *const CSiftAggExt,
+    x: &CSiftAggExt,
     base_rcol: *const u32,
     base_dim: *const u32,
 ) -> bool {
-    if x.is_null() {
-        return false;
-    }
     unsafe {
-        let xe = &*x;
+        let xe = x;
         let nr = xe.nrcol.max(0) as usize;
         let br = opt_slice(base_rcol, nr);
         for (i, &bt) in br.iter().enumerate() {
@@ -740,32 +722,27 @@ pub unsafe fn sift_rs_un_matches_native(
         true
     }
 }
-pub unsafe fn sift_rs_un_key_leaf(
-    k: *const CSiftAggCol,
-    elem: *const crate::abi::spec::CSiftAggXElem,
+pub fn sift_rs_un_key_leaf(
+    k: &CSiftAggCol,
+    elem: &crate::abi::spec::CSiftAggXElem,
     index_card_leaf: c_int,
 ) -> c_int {
-    if k.is_null() {
+    let c = k;
+    if c.derive > 0 || c.jmember > 0 || c.jtype {
         return -1;
     }
-    unsafe {
-        let c = &*k;
-        if c.derive > 0 || c.jmember > 0 || c.jtype {
-            return -1;
-        }
-        if c.jleaf > 0 {
-            return c.jleaf - 1;
-        }
-        if c.src == SAGG_SRC_ELEM && !elem.is_null() {
-            let e = &*elem;
-            if c.slot >= 0 && c.slot < e.ncols && e.image == 0 {
-                return e.col_leaf[c.slot as usize];
-            }
-            return -1;
-        }
-        if c.src == SAGG_SRC_ATTR {
-            return index_card_leaf;
-        }
-        -1
+    if c.jleaf > 0 {
+        return c.jleaf - 1;
     }
+    if c.src == SAGG_SRC_ELEM {
+        let e = elem;
+        if c.slot >= 0 && c.slot < e.ncols && e.image == 0 {
+            return e.col_leaf[c.slot as usize];
+        }
+        return -1;
+    }
+    if c.src == SAGG_SRC_ATTR {
+        return index_card_leaf;
+    }
+    -1
 }

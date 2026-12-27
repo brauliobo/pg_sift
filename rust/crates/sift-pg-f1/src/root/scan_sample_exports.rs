@@ -1,4 +1,6 @@
 use crate::bm25::SiftSegEntry;
+use crate::guard::opt_slice;
+use crate::guard::opt_slice_mut;
 use crate::root::c_logic_exports::RollupReqC;
 use core::ffi::{CStr, c_char, c_int};
 use core::slice;
@@ -24,25 +26,19 @@ pub unsafe fn sift_rs_kc_cube_set_insert(
     let (s, sr) = unsafe { (slice::from_raw_parts_mut(set, slots as usize), &mut *seen) };
     cube_set_insert(s, sr, k)
 }
-pub(crate) unsafe fn sift_rs_kc_rows_pair_count(
-    kx: *const u64,
-    ky: *const u64,
-    rows: u32,
+pub(crate) fn sift_rs_kc_rows_pair_count(
+    kx: &[u64],
+    ky: &[u64],
+
     limit: u32,
-    tab: *mut u64,
+    tab: &mut [u64],
     slots: u32,
     cells_out: &mut u32,
 ) -> bool {
-    if tab.is_null() || slots == 0 {
+    if tab.is_empty() || slots == 0 {
         return false;
     }
-    let (sx, sy, st) = unsafe {
-        (
-            crate::guard::opt_slice(kx, rows as usize),
-            crate::guard::opt_slice(ky, rows as usize),
-            slice::from_raw_parts_mut(tab, slots as usize),
-        )
-    };
+    let (sx, sy, st) = (kx, ky, tab);
     let Some(cells) = rows_pair_count_cells(sx, sy, limit, st) else {
         return false;
     };
@@ -67,8 +63,8 @@ pub unsafe fn sift_rs_col_rollup_new_gen(
 ) -> u64 {
     let (bs, as_) = unsafe {
         (
-            crate::guard::opt_slice(before, nb.max(0) as usize),
-            crate::guard::opt_slice(after, na.max(0) as usize),
+            opt_slice(before, nb.max(0) as usize),
+            opt_slice(after, na.max(0) as usize),
         )
     };
     let bg: Vec<u64> = bs.iter().map(|s| s.seg_gen).collect();
@@ -78,20 +74,18 @@ pub unsafe fn sift_rs_col_rollup_new_gen(
         .collect();
     rollup_new_gen(&bg, &ag)
 }
-pub(crate) unsafe fn sift_rs_col_rollup_count_db(
-    reqs: *const RollupReqC,
-    nreq: c_int,
+pub(crate) fn sift_rs_col_rollup_count_db(
+    reqs: &[RollupReqC],
+
     db: u32,
-    waiting_out: *mut c_int,
-    busy_out: *mut c_int,
+    waiting_out: &mut c_int,
+    busy_out: &mut c_int,
 ) {
-    unsafe {
-        let s = crate::guard::opt_slice(reqs, nreq.max(0) as usize);
-        let pairs: Vec<(u32, bool)> = s.iter().map(|r| (r.db, r.busy)).collect();
-        let (w, b) = rollup_count_db_reqs(&pairs, db);
-        sift_pg_base::guard::write_opt(waiting_out, w);
-        sift_pg_base::guard::write_opt(busy_out, b);
-    }
+    let s = reqs;
+    let pairs: Vec<(u32, bool)> = s.iter().map(|r| (r.db, r.busy)).collect();
+    let (w, b) = rollup_count_db_reqs(&pairs, db);
+    *waiting_out = w;
+    *busy_out = b;
 }
 pub(crate) unsafe fn sift_rs_col_rollup_drop_busy(
     reqs: *mut RollupReqC,
@@ -148,37 +142,20 @@ pub unsafe fn sift_rs_eng_dc_cmp_op(name: *const c_char, is_c_collate: bool) -> 
     }
     dict_count_cmp_op(unsafe { CStr::from_ptr(name) }.to_bytes(), is_c_collate)
 }
-pub unsafe fn sift_rs_eng_filter_json_types(
-    bits: *mut u64,
-    nw: u32,
-    tags: *const u8,
-    nrow: u32,
-    test_masks: *const u32,
-    nmasks: u32,
+pub fn sift_rs_eng_filter_json_types(
+    bits: &mut [u64],
+
+    tags: &[u8],
+
+    test_masks: &[u32],
+
     types: u32,
 ) -> bool {
-    let (bs, ts, ms) = unsafe {
-        (
-            crate::guard::opt_slice_mut(bits, nw as usize),
-            crate::guard::opt_slice(tags, nrow as usize),
-            crate::guard::opt_slice(test_masks, nmasks as usize),
-        )
-    };
+    let (bs, ts, ms) = (bits, tags, test_masks);
     filter_json_type_bits(bs, ts, ms, types)
 }
-pub unsafe fn sift_rs_eng_scatter_json_tag(
-    bits: *const u64,
-    nw: u32,
-    jtag: *mut u8,
-    nrow: u32,
-    tag_val: u8,
-) {
-    let (bs, jt) = unsafe {
-        (
-            crate::guard::opt_slice(bits, nw as usize),
-            crate::guard::opt_slice_mut(jtag, nrow as usize),
-        )
-    };
+pub fn sift_rs_eng_scatter_json_tag(bits: &[u64], jtag: &mut [u8], tag_val: u8) {
+    let (bs, jt) = (bits, jtag);
     scatter_json_type_tag(bs, jt, tag_val);
 }
 pub unsafe fn sift_rs_eng_init_batch_mask(mask: *mut u64, n: c_int, prev_mask: *const u64) {
@@ -186,7 +163,7 @@ pub unsafe fn sift_rs_eng_init_batch_mask(mask: *mut u64, n: c_int, prev_mask: *
     let words = nu.div_ceil(64);
     let (ms, ps) = unsafe {
         (
-            crate::guard::opt_slice_mut(mask, words),
+            opt_slice_mut(mask, words),
             if prev_mask.is_null() {
                 None
             } else {
@@ -215,8 +192,8 @@ pub unsafe fn sift_rs_eng_rollup_covers(
         let mut r_refs = Vec::with_capacity(rs.len());
         for r in rs {
             let (ds, ms) = (
-                crate::guard::opt_slice(r.dims, r.ndims.max(0) as usize),
-                crate::guard::opt_slice(r.meas, r.nmeas.max(0) as usize),
+                opt_slice(r.dims, r.ndims.max(0) as usize),
+                opt_slice(r.meas, r.nmeas.max(0) as usize),
             );
             r_refs.push(RollupMetaRef {
                 list: r.list,

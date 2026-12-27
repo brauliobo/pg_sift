@@ -63,7 +63,7 @@ struct F2sBtreeCtx {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f2s_pg_btree_op(
-    ctx_io: *mut *mut c_void,
+    ctx_io: &mut *mut c_void,
     op: i32,
     uix_oid: u32,
     f0: bool,
@@ -76,11 +76,7 @@ pub(crate) unsafe fn f2s_pg_btree_op(
     b_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let bc: *mut F2sBtreeCtx = if ctx_io.is_null() {
-        ptr::null_mut()
-    } else {
-        unsafe { (*ctx_io).cast() }
-    };
+    let bc: *mut F2sBtreeCtx = { (*ctx_io).cast() };
     if op == 4 {
         if !bc.is_null() {
             let r = unsafe { &*bc };
@@ -378,7 +374,7 @@ pub(crate) unsafe fn f2s_pg_two_op(
             crate::try_status!(unsafe {
                 crate::f2::scope::unnest::where_eval::sift_rs_unnest_parse_quals(
                     a0,
-                    &raw const r,
+                    &r,
                     where_l.cast(),
                     *p_out.add(3),
                     i0,

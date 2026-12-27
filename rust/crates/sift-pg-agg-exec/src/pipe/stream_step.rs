@@ -181,7 +181,7 @@ fn finish_one(se: &mut CSiftStreamExec) {
         se.done = true;
     }
 }
-unsafe fn group_close(se: &mut CSiftStreamExec, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn group_close(se: &mut CSiftStreamExec, err: &mut SiftErrBuf) -> SiftStatus {
     if !se.has_cur_group {
         return SiftStatus::Ok;
     }
@@ -297,13 +297,13 @@ unsafe fn feed(
             if se.emitted >= se.offset_count
                 && let Some(emit_fn) = se.emit_row
             {
-                crate::try_status!(sift_r3_stream_call_emit_row(emit_fn, se.arg, r, err));
+                crate::try_status!(sift_r3_stream_call_emit_row(emit_fn, se.arg, r, &mut *err));
             }
             finish_one(se);
             return SiftStatus::Ok;
         }
         if se.has_cur_group && !group_is(se, r) {
-            crate::try_status!(group_close(se, err));
+            crate::try_status!(group_close(se, &mut *err));
         }
         if se.done {
             return SiftStatus::Ok;
@@ -321,7 +321,7 @@ unsafe fn cursor_head(
     c: &mut CSiftPartCursor,
     head: &mut CSiftStreamRow,
     found_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     while c.live {
         while c.pos < c.batch.n && !row_active(&c.batch, usize::from(c.pos)) {
@@ -352,7 +352,7 @@ unsafe fn cursor_consume(
     c_idx: usize,
     bound: Option<&CSiftStreamRow>,
     row: &mut CSiftStreamRow,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nkeys = se.nkeys as usize;
@@ -453,7 +453,7 @@ pub unsafe fn sift_rs_stream_add_source(
     se: *mut CSiftStreamExec,
     next: Option<unsafe extern "C" fn(*mut c_void, *mut CSiftStreamBatch) -> bool>,
     src: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &mut *se;
@@ -503,7 +503,7 @@ pub unsafe extern "C" fn sift_stream_free(se: *mut CSiftStreamExec) {
 pub unsafe fn sift_rs_stream_step(
     s: &mut CSiftStreamExec,
     more_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if s.done {

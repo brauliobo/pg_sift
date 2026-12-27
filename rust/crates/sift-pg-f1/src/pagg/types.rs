@@ -542,11 +542,11 @@ pub unsafe fn sift_cdsets_leaves(
     s: *const SiftColSchema,
     b: *const u8,
     len: u32,
-    cal: *mut c_int,
+    cal: &mut c_int,
     leaf: *mut c_int,
 ) -> c_int {
     unsafe {
-        if s.is_null() || b.is_null() || cal.is_null() || leaf.is_null() || len < 16 {
+        if s.is_null() || b.is_null() || leaf.is_null() || len < 16 {
             return -1;
         }
         let (sr, raw) = (&*s, slice::from_raw_parts(b, len as usize));

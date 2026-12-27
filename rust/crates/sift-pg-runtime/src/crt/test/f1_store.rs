@@ -215,7 +215,7 @@ pub(crate) fn write_test_segment_rs(
     piece: u32,
     align: u32,
     entry: &mut CSiftSegEntry,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> CtResult<()> {
     let mut a = pg_leaf!(TestRelation; n0: 4, p0: wt, u0: generation);
     crate::crt::test::checked(unsafe { a.call(err) })?;

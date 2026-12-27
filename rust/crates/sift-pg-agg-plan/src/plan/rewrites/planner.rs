@@ -250,9 +250,9 @@ pub unsafe fn remap_parent_schema_rs(
     own_first: *const c_int,
     own_nleaves: *const c_int,
     own_opfamily: *const u32,
-    out_first: *mut *mut c_int,
-    out_nleaves: *mut *mut c_int,
-    out_opfamily: *mut *mut u32,
+    out_first: &mut *mut c_int,
+    out_nleaves: &mut *mut c_int,
+    out_opfamily: &mut *mut u32,
 ) {
     unsafe {
         let n = usize::try_from(natts).unwrap_or(0);
@@ -294,9 +294,9 @@ pub unsafe fn remap_parent_schema_rs(
                 }
             }
         }
-        sift_pg_base::guard::write_opt(out_first, pf);
-        sift_pg_base::guard::write_opt(out_nleaves, pnl);
-        sift_pg_base::guard::write_opt(out_opfamily, pof);
+        *out_first = pf;
+        *out_nleaves = pnl;
+        *out_opfamily = pof;
     }
 }
 pub unsafe fn write_derive_rs(d: *mut CSiftAggDerive, u: &[u64], else_bytes: &[u8], n_cond: c_int) {

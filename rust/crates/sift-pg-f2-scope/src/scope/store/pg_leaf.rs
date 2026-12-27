@@ -110,7 +110,7 @@ pub(crate) unsafe fn sift_pg_rel_locator_hash(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_handoff_gate(kind: i32, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_pg_handoff_gate(kind: i32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::scope::store::types::sift_pg_f2_gate(if kind == 0 { 3 } else { 4 }, err) }
 }
 use crate::f2::scope::common::sift_f2_rel_hash;
@@ -188,7 +188,7 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_read(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if len == 0 {
@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_view(
     len: u64,
     owned_out: &mut *mut u8,
     view_out: &mut *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *owned_out = ptr::null_mut();
@@ -241,7 +241,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_write(
     out: *mut SiftScopeWriteC,
     data: *const c_void,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if len == 0 {
@@ -273,8 +273,8 @@ pub(crate) unsafe fn sift_f2b_hook_write_meta(
 pub(crate) unsafe fn sift_f2b_hook_write_add_len(out: *mut SiftScopeWriteC, delta: u64) {
     unsafe { (*out).len += delta };
 }
-pub(crate) unsafe fn sift_f2b_hook_write_stopped(out: *const SiftScopeWriteC) -> bool {
-    unsafe { sift_pg_call_write_stop((*out).stop) }
+pub(crate) unsafe fn sift_f2b_hook_write_stopped(out: &SiftScopeWriteC) -> bool {
+    unsafe { sift_pg_call_write_stop(out.stop) }
 }
 pub(crate) unsafe fn sift_f2b_hook_write_mark(
     out: *mut SiftScopeWriteC,
@@ -291,16 +291,16 @@ pub(crate) unsafe fn sift_f2b_hook_write_mark(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_write_mark_reused(
-    out: *mut SiftScopeWriteC,
+    out: &SiftScopeWriteC,
     old_off: u64,
     len: u64,
     tag: u16,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
-        let w = &*out;
+        let w = out;
         if w.mark_reused.is_null() {
             return SiftStatus::Ok;
         }
@@ -312,7 +312,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_at_or_si(
     off: u64,
     data: *const c_void,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let w = &*out;
@@ -343,7 +343,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_packed_read(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let r = &*r_ptr.cast::<CScopeChunkReader>();
@@ -400,7 +400,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_has_range(
     len: u64,
     tag: u16,
     ok_out: &mut bool,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cow = (*r).cow;
@@ -423,12 +423,12 @@ pub(crate) unsafe fn sift_f2b_hook_mem_info(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_pool_refs(
-    obj: *const CSiftScopeSection,
+    obj: &CSiftScopeSection,
     refs_out: &mut *const u8,
     nrefs_out: &mut u32,
 ) {
     unsafe {
-        let p = &*(*obj).arg.cast::<SiftScopePoolC>();
+        let p = &*obj.arg.cast::<SiftScopePoolC>();
         *refs_out = p.refs.cast::<u8>();
         *nrefs_out = p.nrefs;
     }
@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_route_opt_info(
 }
 pub(crate) unsafe fn create_temp_mcxt(
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
     let cur = sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
@@ -479,7 +479,7 @@ pub(crate) unsafe fn create_temp_mcxt(
 }
 pub(crate) unsafe fn enter_temp_mcxt(
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
     unsafe {
         let cx = create_temp_mcxt(name, err)?;

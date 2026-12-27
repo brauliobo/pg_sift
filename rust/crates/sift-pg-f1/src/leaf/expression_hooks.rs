@@ -18,7 +18,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn lane_entry_rs(
     p: &SiftColPredC,
     out: &mut SiftSrcPruneC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let v = if p.nvals > 0 { (*p.vals).v as i64 } else { 0 };
@@ -92,7 +92,7 @@ pub(crate) unsafe fn shape_ways_rs(
     lay: *const SiftSrcLayoutC,
     q: *const c_void,
     ways: &mut Vec<SiftSrcPruneC>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if pg::is_orclause(q.cast_mut()) != 0 {
@@ -215,7 +215,7 @@ pub(crate) unsafe fn shape_qual_try(
     q: *const c_void,
     out: *mut SiftSrcPruneC,
     ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ways = Vec::new();
@@ -274,7 +274,7 @@ pub(crate) unsafe fn expr_type_try(
     e: *const c_void,
     base_out: &mut u32,
     typmod_out: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::expr_type_info(e.cast_mut(), err);
@@ -316,7 +316,7 @@ pub(crate) unsafe fn f1_owns_rel_try(
     relid: u32,
     is_table: bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::get_rel_relkind(u64::from(relid), is_table, err);
@@ -440,7 +440,7 @@ pub(crate) unsafe fn src_put_f8_int_try(
     i: c_int,
     n: c_int,
     f: f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::f1_src_put_f8_int(s, i64::from(i), i64::from(n), f, err).0 }
 }
@@ -509,7 +509,7 @@ pub(crate) unsafe fn src_fetch_row_try(
     values: *mut usize,
     isnull: *mut bool,
     ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::f1_src_fetch_row(
@@ -552,7 +552,7 @@ pub(crate) unsafe fn open_reader_key_range_try(
     s: *const c_void,
     keys_out: *mut SiftKeyRangeC,
     has_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut k = SrcKeysC {
@@ -576,8 +576,8 @@ pub(crate) unsafe fn f1_init_source_base(s: *mut c_void) {
 #[inline]
 pub(crate) unsafe fn f1_open_estate(
     estate: *const sift_abi::PgExecutorState,
-    cx_out: *mut *mut HostMemCtx,
-    snap_out: *mut *mut sift_abi::HostSnap,
+    cx_out: &mut *mut HostMemCtx,
+    snap_out: &mut *mut sift_abi::HostSnap,
 ) {
     unsafe {
         let q = pg::es_snapshot(estate.cast_mut());

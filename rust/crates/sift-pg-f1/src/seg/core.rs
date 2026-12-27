@@ -570,8 +570,8 @@ pub(crate) unsafe fn cseg_unit_fill_impl(
 pub(crate) unsafe fn cseg_unit_head_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
-    len_out: *mut u32,
-    avail_out: *mut u32,
+    len_out: &mut u32,
+    avail_out: &mut u32,
 ) -> Result<*const u8, SiftError> {
     unsafe {
         let s = &*seg;

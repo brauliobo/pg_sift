@@ -364,7 +364,7 @@ pub unsafe fn sift_rs_col_hear_tables(
     heapoid: u32,
     row: bool,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -383,7 +383,7 @@ pub unsafe fn sift_rs_col_hear_find(
     index: *mut HostRel,
     row: bool,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -394,7 +394,7 @@ pub unsafe fn sift_rs_col_hear_find(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_col_hear_witness(
+pub fn sift_rs_col_hear_witness(
     trigs: *const c_void,
     event: c_int,
     out: &mut u32,
@@ -425,7 +425,7 @@ pub unsafe fn sift_rs_col_hear_read(
     index: *mut HostRel,
     trigs: *const c_void,
     h_out: *mut CHear,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -492,7 +492,7 @@ pub unsafe fn sift_rs_col_hear_create(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_hear_drop_all(index: *mut HostRel) -> Result<(), SiftError> {
+pub fn sift_rs_col_hear_drop_all(index: *mut HostRel) -> Result<(), SiftError> {
     let tlist = find_trigs_list(index, false)?;
     let trigs = extract_trigs(tlist)?;
     drop_triggers_and_cci(index, &trigs)
@@ -502,7 +502,7 @@ pub unsafe fn sift_rs_col_hear_plan(
     index: *mut HostRel,
     trigs: *const c_void,
     out_plan: *mut CHearPlan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

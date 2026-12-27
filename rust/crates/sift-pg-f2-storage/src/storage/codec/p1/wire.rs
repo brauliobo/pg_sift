@@ -323,12 +323,12 @@ pub unsafe fn sift_r3_shared_codecs_serialize(
     Ok(())
 }
 pub unsafe fn sift_r3_shared_codecs_deserialize(
-    f: *const CF2Rel,
+    f: &CF2Rel,
     blob: *const c_void,
     len: usize,
     out: *mut *mut CBuildSharedCodecs,
 ) -> Result<(), sift_host::SiftError> {
-    let sc = shared_codecs_deserialize_impl(unsafe { &*f }, blob, len)?;
+    let sc = shared_codecs_deserialize_impl(f, blob, len)?;
     unsafe { *out = sc };
     Ok(())
 }

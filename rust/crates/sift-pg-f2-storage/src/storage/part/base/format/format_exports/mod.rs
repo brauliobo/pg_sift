@@ -105,7 +105,7 @@ pub unsafe fn sift_part_build_desc(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_r3_part_write_header_page(
+pub fn sift_r3_part_write_header_page(
     rel: *mut sift_abi::HostRel,
     hdr_blk: u32,
     hdr_ver: u16,
@@ -138,12 +138,12 @@ pub unsafe fn sift_r3_part_write_header_page(
         inline_stream,
     )
 }
-pub unsafe fn sift_r3_part_write_version(
+pub fn sift_r3_part_write_version(
     rel: *mut sift_abi::HostRel,
     fmt21_flags: u32,
-    out: *mut u16,
+    out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { *out = part_write_version_impl(rel, fmt21_flags)? };
+    *out = part_write_version_impl(rel, fmt21_flags)?;
     Ok(())
 }
 pub unsafe fn sift_part_write_cost(p_0: *mut sift_abi::HostRel, p_1: u64, p_2: u32) -> u64 {

@@ -234,7 +234,7 @@ unsafe fn stage_for_target(
     if is_update {
         let mut by = CStageBy::default();
         let mut queued = false;
-        unsafe { sift_r3_stage_take_update(t.stage, next_tid_u64, &mut by, &mut queued) }?;
+        sift_r3_stage_take_update(t.stage, next_tid_u64, &mut by, &mut queued)?;
         let kept = if queued {
             by.unchanged
         } else {
@@ -348,7 +348,7 @@ impl Drop for BusyGuard {
 pub(super) unsafe fn trk_trigger_rust(
     fcinfo: *mut sift_abi::HostCallInfo,
     datum_out: *mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *datum_out = 0;

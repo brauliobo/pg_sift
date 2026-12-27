@@ -39,7 +39,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
     mr: *const c_void,
     f: *const c_void,
     ks: *mut c_void,
-    empty: *mut bool,
+    empty: &mut bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -197,7 +197,7 @@ pub unsafe fn sift_rs_f2b_added_null_time(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = sift_f2b_hook_sc_parts(sc.cast());
-        let added = sift_f2b_hook_added_rowset(p);
+        let added = sift_f2b_hook_added_rowset(&*p);
         if added.is_null() {
             *has_null_out = false;
             return Ok(());
@@ -234,7 +234,7 @@ pub unsafe fn sift_rs_f2b_added_null_time(
     }
 }
 fn read_added_keys_info(
-    p: *const crate::scope::store::structs::CScopeParts,
+    p: &crate::scope::store::structs::CScopeParts,
 ) -> (u32, usize, *const u8, u32, *const i64, *const u32) {
     let mut out = (
         0u32,
@@ -246,7 +246,7 @@ fn read_added_keys_info(
     );
     unsafe {
         sift_f2b_hook_added_keys_info(
-            &*p, &mut out.0, &mut out.1, &mut out.2, &mut out.3, &mut out.4, &mut out.5,
+            p, &mut out.0, &mut out.1, &mut out.2, &mut out.3, &mut out.4, &mut out.5,
         );
     }
     out
@@ -255,14 +255,15 @@ pub unsafe fn sift_rs_f2b_added_keys(
     sc: *const HostScope,
     keys: &mut *mut i64,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
             *keys = ptr::null_mut();
             *n_out = 0;
             let p = sift_f2b_hook_sc_parts(sc.cast());
-            let (nkey_edits, stride, edits_ptr, ankeys, key_val, key_off) = read_added_keys_info(p);
+            let (nkey_edits, stride, edits_ptr, ankeys, key_val, key_off) =
+                read_added_keys_info(&*p);
             let count = nkey_edits as usize + ankeys as usize;
             if count == 0 {
                 return Ok(());
@@ -308,7 +309,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         *out = ptr::null_mut();
         *count_out = 0;
         let p = sift_f2b_hook_sc_parts(sc.cast());
-        let a = sift_f2b_hook_added_rowset(p);
+        let a = sift_f2b_hook_added_rowset(&*p);
         if a.is_null() || n == 0 {
             return Ok(());
         }

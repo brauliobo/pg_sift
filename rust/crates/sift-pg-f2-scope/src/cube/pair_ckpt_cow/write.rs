@@ -2,7 +2,7 @@ use super::*;
 pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
     arg: *mut CowOverlayState,
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &*arg;
@@ -196,7 +196,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
 pub unsafe fn sift_rs_f2a_cow_materialize(
     arg: *mut c_void,
     out: *mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &mut *arg.cast::<CowOverlayState>();
@@ -245,7 +245,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
     nchanged: u32,
     hint_nkeys: u32,
     out: *mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
@@ -330,7 +330,7 @@ unsafe fn collect_cow_touched_keys(
     };
     let ts_ptr = ptr::from_mut(&mut ts).cast::<c_void>();
     let st = unsafe {
-        let w = sift_f2a_cow_walk_touched(pm, src, lo, hi, ts_ptr, err);
+        let w = sift_f2a_cow_walk_touched(pm, src, lo, hi, ts_ptr, &mut *err);
         crate::f2::cube::finish_cb_status(w, ts.status, &ts.err, err)
     };
     if st.is_ok() {
@@ -346,7 +346,7 @@ pub unsafe fn sift_rs_f2a_pck2_keys_touched(
     hi: u32,
     n: &mut u32,
     keys_out: &mut *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *n = 0;
@@ -434,7 +434,7 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
             ndr.member_hi,
             ptr::from_mut(&mut c).cast::<c_void>(),
             &mut used_lazy,
-            err,
+            &mut *err,
         ));
         if used_lazy {
             if !c.status.is_ok() {

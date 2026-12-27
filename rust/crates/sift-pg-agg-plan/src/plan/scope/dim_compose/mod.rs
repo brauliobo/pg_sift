@@ -616,7 +616,7 @@ pub fn add_dim_rel(
     drel: *mut c_void,
     out: *mut c_void,
     extra: *mut sift_abi::PgGroupPathExtra,
-    dim_relids: *mut *mut c_void,
+    dim_relids: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
         if drel.is_null() {
@@ -693,8 +693,8 @@ pub fn add_dim_rel(
 pub fn dim_compose_setup(
     root: *mut sift_abi::HostPlannerInfo,
     in_rel: *mut c_void,
-    rtis_out: *mut *mut c_int,
-    nr_out: *mut c_int,
+    rtis_out: &mut *mut c_int,
+    nr_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     let rels = bms_intersect(
         scope_pg::relation(p2u(in_rel), 3)?[1],

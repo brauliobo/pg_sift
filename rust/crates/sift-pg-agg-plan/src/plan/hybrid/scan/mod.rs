@@ -451,7 +451,7 @@ fn fill_chunk(sh: u64, ptr: *mut RustHybState, ranked: bool) -> Result<(), SiftE
             if !(*ptr).chunk_buf.empty_and_active() {
                 break;
             }
-            let has_mit = !(*hyb_matches_ptr(ptr)).it.is_null();
+            let has_mit = !(*hyb_matches_ptr(&*ptr)).it.is_null();
             let got = if has_mit {
                 if hyb_plan_recheck_needed(plan) {
                     s1_exec_6(50, [sh, run, 0, 0, 0, 0], 15, 0)?[0] != 0

@@ -211,8 +211,8 @@ pub(crate) unsafe fn u_pg_json_exc(
     fin: f64,
     res_out: &mut c_int,
     iout: *mut i64,
-    fout: *mut f64,
-    tout: *mut *const c_char,
+    fout: &mut f64,
+    tout: &mut *const c_char,
     tlen: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -230,12 +230,11 @@ pub(crate) unsafe fn u_pg_json_exc(
                 if mode == 2 && !iout.is_null() {
                     *iout = a.i[0];
                 } else if mode == 0 {
-                    if cls == SAGG_C_F64 as c_int && !fout.is_null() {
+                    if cls == SAGG_C_F64 as c_int {
                         *fout = a.f[0];
                     } else if cls == SAGG_C_TEXT as c_int {
-                        if !tout.is_null() {
-                            *tout = a.p[2].cast();
-                        }
+                        *tout = a.p[2].cast();
+
                         *tlen = a.w[3];
                     } else if !iout.is_null() {
                         *iout = a.i[0];
@@ -285,7 +284,7 @@ pub(crate) unsafe fn u_pg_doc_payload(
     i: c_int,
     tid: u64,
     from_slot: bool,
-    pay_out: *mut *const c_char,
+    pay_out: &mut *const c_char,
     len_out: &mut u32,
     found_out: &mut bool,
     err: *mut SiftErrBuf,
@@ -334,10 +333,9 @@ pub(crate) unsafe fn u_pg_doc_payload(
         st = unsafe { pm.call(err) };
         if st == SiftStatus::Ok && pm.flag0 {
             found = true;
-            unsafe {
-                *pay_out = pm.arg3.cast();
-                *len_out = pm.oid2;
-            }
+
+            *pay_out = pm.arg3.cast();
+            *len_out = pm.oid2;
         }
     }
     unsafe {

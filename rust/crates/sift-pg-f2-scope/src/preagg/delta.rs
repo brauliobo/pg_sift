@@ -184,10 +184,9 @@ fn encode_aos_cells(
 pub unsafe fn sift_rs_preagg_v2_subtract_cols(
     cd: *const SiftPreaggCubeDesc,
     reads: *const SiftPreaggReadsC,
-    want: *mut bool,
-    ncols: c_int,
+    want: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
-    let (c_cd, rd, w_sl) = unsafe { (&*cd, &*reads, opt_slice_mut(want, ncols.max(0) as usize)) };
+    let (c_cd, rd, w_sl) = unsafe { (&*cd, &*reads, want) };
     let sr = SubtractReads {
         meas: rd.meas,
         minmax: rd.minmax,
@@ -201,7 +200,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_cols(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_v2_subtract_exec(
-    cd: *const SiftPreaggCubeDesc,
+    cd: &SiftPreaggCubeDesc,
     cells_raw: *mut u8,
     ncells: u32,
     dist_base: u32,
@@ -223,7 +222,7 @@ pub unsafe fn sift_rs_preagg_v2_subtract_exec(
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (c_cd, rv_ref, rd_ref, ok_p) = (&*cd, &*rv_c, &*reads, &mut *out_ok);
+        let (c_cd, rv_ref, rd_ref, ok_p) = (cd, &*rv_c, &*reads, &mut *out_ok);
         *ok_p = false;
         let csize = c_cd.cell_size();
         let nc = ncells as usize;
@@ -354,28 +353,26 @@ pub unsafe fn sift_rs_preagg_v2_repatch_exec(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_preagg_dv_granule_newly_dead(
-    prior_rows: *const u16,
-    nprior: c_int,
-    cur_rows: *const u16,
-    ncur: c_int,
+pub fn sift_rs_preagg_dv_granule_newly_dead(
+    prior_rows: &[u16],
+
+    cur_rows: &[u16],
+
     nrows: u16,
     dead_max: c_int,
     dead_pct: u32,
-    diff_buf: *mut u16,
-    ndiff_out: *mut u16,
+    diff_buf: &mut [u16],
+    ndiff_out: &mut u16,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let dmax = dead_max.max(0) as usize;
-    let (pr, cr, dst, nd, ok_p) = unsafe {
-        (
-            opt_slice(prior_rows, nprior.max(0) as usize),
-            opt_slice(cur_rows, ncur.max(0) as usize),
-            opt_slice_mut(diff_buf, dmax),
-            &mut *ndiff_out,
-            &mut *out_ok,
-        )
-    };
+    let (pr, cr, dst, nd, ok_p) = (
+        prior_rows,
+        cur_rows,
+        diff_buf,
+        &mut *ndiff_out,
+        &mut *out_ok,
+    );
     *nd = 0;
     *ok_p = false;
     if let Some(diff) = dv_granule_newly_dead(pr, cr, nrows, dmax, dead_pct) {
@@ -387,19 +384,19 @@ pub unsafe fn sift_rs_preagg_dv_granule_newly_dead(
     Ok(())
 }
 pub unsafe fn sift_rs_preagg_physical_columns(
-    want: *const bool,
+    want: &[bool],
     ncols: c_int,
     remap: *const i16,
     part_ncols: c_int,
-    phys_want: *mut bool,
+    phys_want: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
     let nc = ncols.max(0) as usize;
     let pnc = part_ncols.max(0) as usize;
     let (w_sl, rm_opt, pw_sl) = unsafe {
         (
-            opt_slice(want, nc),
+            want,
             (!remap.is_null()).then(|| opt_slice(remap, nc)),
-            opt_slice_mut(phys_want, pnc),
+            phys_want,
         )
     };
     let mapped = map_physical_columns(w_sl, rm_opt, pnc);

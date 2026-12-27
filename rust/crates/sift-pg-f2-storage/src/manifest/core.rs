@@ -7,7 +7,7 @@ use sift_f2_manifest::check::check_manifest_directory;
 use sift_f2_manifest::partdir::build_initial_partdir_root;
 use sift_f2_manifest::partlist::format_partlist_checkpoint_page;
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc};
-use sift_host::{BlockNo, SiftError};
+use sift_host::BlockNo;
 pub unsafe fn sift_partdir_build_root(page: *mut u8, tail_backed: bool) {
     if let Ok(buf) = unsafe { page_mut(page, "sift_partdir_build_root") } {
         let _ = build_initial_partdir_root(buf, tail_backed);
@@ -44,15 +44,10 @@ pub unsafe extern "C" fn sift_manifest_overlaps(
 }
 pub unsafe fn sift_rs_manifest_check(
     rel: *mut HostRel,
-    out_nparts: *mut u64,
+    out_nparts: &mut u64,
     out_owner_visits: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if out_nparts.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_manifest_check: out_nparts must not be null",
-            ));
-        }
         let rel_h = require_rel(rel, "sift_rs_manifest_check")?;
         let (_meta, report) = check_manifest_directory(&CAbiHost, rel_h, false)?;
         *out_nparts = report.total_parts;

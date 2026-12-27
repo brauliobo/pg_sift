@@ -388,20 +388,19 @@ pub unsafe extern "C" fn sift_cseg_dict_cached(
         sift_rs_cseg_dict_keep(seg, col, cx, loaded)
     }
 }
-pub unsafe fn sift_flip7_types_interval_to_lanes(
+pub fn sift_flip7_types_interval_to_lanes(
     time: i64,
     day: i32,
     month: i32,
-    hi: *mut i64,
-    lo: *mut i64,
-    md: *mut i64,
+    hi: &mut i64,
+    lo: &mut i64,
+    md: &mut i64,
 ) {
     let total = (time as i128) + ((day as i128) + (month as i128) * 30) * USECS_PER_DAY_I128;
-    unsafe {
-        *hi = (total >> 64) as i64;
-        *lo = ((total as u64) ^ (1u64 << 63)) as i64;
-        *md = ((month as i64) << 32) | ((day as u32) as i64);
-    }
+
+    *hi = (total >> 64) as i64;
+    *lo = ((total as u64) ^ (1u64 << 63)) as i64;
+    *md = ((month as i64) << 32) | ((day as u32) as i64);
 }
 pub unsafe fn sift_flip7_types_lanes_to_interval(
     hi: i64,

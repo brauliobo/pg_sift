@@ -502,32 +502,30 @@ pub(crate) unsafe fn sift_f2_scope_mode(sc: *const HostScope) -> i32 {
         SIFT_SERVE_CLEAN_CUBE
     }
 }
-pub unsafe fn sift_rs_f2b_scope_key_cube(
+pub fn sift_rs_f2b_scope_key_cube(
     sc: *mut HostScope,
     key: i64,
-    q: *const CSiftScopeQueryNeeds,
+    q: &CSiftScopeQueryNeeds,
     out: *mut c_void,
-    exact: *mut bool,
+    exact: &mut bool,
     has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (qv, mut ex) = (&*q, true);
-        let has = key_cube_impl(sc, key, qv, out, &mut ex)?;
-        *exact = ex;
-        *has_out = has;
-        Ok(())
-    }
+    let (qv, mut ex) = (q, true);
+    let has = key_cube_impl(sc, key, qv, out, &mut ex)?;
+    *exact = ex;
+    *has_out = has;
+    Ok(())
 }
-pub unsafe fn sift_rs_f2b_scope_window_cube(
+pub fn sift_rs_f2b_scope_window_cube(
     sc: *mut HostScope,
     key: i64,
-    q: *const CSiftScopeQueryNeeds,
+    q: &CSiftScopeQueryNeeds,
     lo: i64,
     hi: i64,
     out: *mut c_void,
     has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let qv = unsafe { &*q };
+    let qv = q;
     let has = window_cube_impl(sc, key, qv, lo, hi, out)?;
     *has_out = has;
     Ok(())

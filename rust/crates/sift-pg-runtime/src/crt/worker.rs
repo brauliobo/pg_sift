@@ -313,7 +313,7 @@ pub(crate) unsafe fn sift_rs_r3_worker_register(
     subject: *const c_char,
     main_arg: usize,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let desc = &WORKER_KINDS[kind as usize];

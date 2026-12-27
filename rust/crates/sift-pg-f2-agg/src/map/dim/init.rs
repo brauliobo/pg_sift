@@ -41,7 +41,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 use sift_pg_f2_storage::storage::store::op_dispatch_scan::list_free;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
-unsafe fn sift_agg_cells_attr_input_ok(col: *const CSiftAggCol) -> bool {
+unsafe fn sift_agg_cells_attr_input_ok(col: &CSiftAggCol) -> bool {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_cells_attr_input_ok(col) }
 }
 #[inline]
@@ -49,7 +49,7 @@ unsafe fn sift_agg_pgexpr_exec(node: *const c_void) -> bool {
     unsafe { sift_pg_agg_plan::plan::s1::exports::sift_agg_pgexpr_exec(node) }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_map_cells_attr_input_ok(col: *const CSiftAggCol) -> bool {
+pub(crate) unsafe fn sift_pg_map_cells_attr_input_ok(col: &CSiftAggCol) -> bool {
     unsafe { sift_agg_cells_attr_input_ok(col) }
 }
 #[inline]
@@ -401,7 +401,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             .iter()
             .enumerate()
         {
-            let bin = map_key_bin(mr.spec, i as c_int);
+            let bin = map_key_bin(&*mr.spec, i as c_int);
             if !bin.is_null() {
                 let ks = *(*u.pipe).key_slot.add(i) as usize;
                 mr.month_key_idx = i as c_int;

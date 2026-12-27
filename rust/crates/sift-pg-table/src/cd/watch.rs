@@ -506,7 +506,7 @@ impl WalkReverseHost for PgWalkReverseHost {
     }
 }
 pub unsafe fn sift_rs_walk_reverse_run(
-    anchor: *const CSiftColDeltaAnchor,
+    anchor: &CSiftColDeltaAnchor,
     reader: *const CSiftColDeltaPageReader,
     read_try: WalkReadTryFn,
     visit_try: WalkRevVisitTryFn,
@@ -517,7 +517,7 @@ pub unsafe fn sift_rs_walk_reverse_run(
     unsafe {
         let anc = {
             *why_out = ptr::null();
-            to_walk_anchor(&*anchor)
+            to_walk_anchor(anchor)
         };
         let mut host = PgWalkReverseHost {
             reader,

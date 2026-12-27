@@ -165,8 +165,8 @@ unsafe fn frontier_part_ngranules(plan: *const c_void, pi: c_int, pj: c_int) -> 
 }
 pub(crate) unsafe fn sift_r3_rs_scan_survey(
     scan: *mut sift_abi::HostF2Scan,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
+    out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: u64 = if scan.is_null() {
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
                 }
             }
             let part = (*pin_p).part;
-            let km = sift_f2as_pg_part_key_marks(rel, part, f, err);
+            let km = sift_f2as_pg_part_key_marks(rel, part, f, &mut *err);
             return_on_error!(err);
             if !km.is_null() && (*km.cast::<SiftKeyMarksC>()).has_sub {
                 (*part_preds).sub_km = km;
@@ -279,7 +279,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(
     g: u32,
     nrows: c_int,
     active: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let part_preds = pp.cast::<CPartPreds>();
     unsafe {
@@ -411,8 +411,8 @@ pub(crate) unsafe fn sift_r3_rs_scan_point(
     pin: *mut c_void,
     patched: bool,
     cands: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let state = s.cast::<ScanState>();
     unsafe {
@@ -507,7 +507,7 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
     nstaged: c_int,
     fn_cb: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut wv = CFrontierWalkView {

@@ -61,6 +61,7 @@ use core::ffi::{CStr, c_char, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 const L1_MEMBERS_CAP: u32 = 4096;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 #[inline]
@@ -164,7 +165,7 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
         };
         let mut b = ptr::null_mut();
         crate::try_status!(sift_f2a_bld_alloc_build(spec, pm, budget, &mut b, err));
-        let v = bld_view(b);
+        let v = bld_view(&mut *b);
         *v.multi_part_ids = sp.multi_part_ids;
         if !sp.source.is_null() {
             *v.total_granules = sp.source_granules;
@@ -174,7 +175,7 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
         *v.nrings = nrings;
         let pm_nkeys = (*pm).nkeys;
         for r in 0..nrings {
-            *v.depth.add(r as usize) = sift_rs_f2a_scope_ring_depth(spec, pm_nkeys, r);
+            *v.depth.add(r as usize) = sift_rs_f2a_scope_ring_depth(&*spec, pm_nkeys, r);
         }
         *v.spec_flags = if nrings > 1 {
             sp.flags | SIFT_SMETA_MULTI_TOPK
@@ -193,7 +194,7 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     part_gen: u64,
     ngranules: u32,
     part_id: u64,
@@ -262,7 +263,7 @@ pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_f2a_scope_build_set_last_phys_first(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     phys_first: u32,
 ) {
     unsafe {
@@ -279,7 +280,7 @@ pub unsafe fn sift_rs_f2a_scope_build_set_list_cube(
 ) {
     if !b.is_null() && !data.is_null() && len > 0 {
         unsafe {
-            let v = bld_view(b);
+            let v = bld_view(&mut *b);
             *v.list_cube = SiftScopeSectionC {
                 p: data,
                 len,
@@ -295,12 +296,12 @@ pub unsafe fn sift_rs_f2a_scope_build_ring_order(
     order: *const c_void,
 ) {
     unsafe {
-        let v = bld_view(b);
+        let v = bld_view(&mut *b);
         *v.ring_order_ptr = order;
     }
 }
 pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     strs: *const *const c_char,
     lens: *const u32,
     n: u32,
@@ -308,10 +309,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
 ) -> SiftStatus {
     unsafe {
         let v = bld_view(b);
-        for (i, &s) in sift_pg_base::guard::opt_slice(strs, n as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &s) in opt_slice(strs, n as usize).iter().enumerate() {
             let len = if !lens.is_null() {
                 *lens.add(i)
             } else {
@@ -323,7 +321,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     old: *const SiftScopeMetaC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -391,7 +389,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_build_set_mask(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     mask: *const SiftScopeGranMaskC,
 ) {
     unsafe {
@@ -488,8 +486,8 @@ pub unsafe fn sift_rs_f2a_sbld_member_note(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_rs_f2a_sbld_ref_append(k: *mut KeyAccC, gidx: u32, slice_id: u32) {
-    let kr = unsafe { &mut *k };
+pub fn sift_rs_f2a_sbld_ref_append(k: &mut KeyAccC, gidx: u32, slice_id: u32) {
+    let kr = &mut *k;
     if kr.nrefs == 0 {
         kr.first_arrival = kr.narrivals;
     }

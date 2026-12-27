@@ -34,7 +34,7 @@ use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn enter_mcxt(
     name: *const c_char,
     small: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftStatus> {
     unsafe {
         let mut cx = ptr::null_mut();
@@ -55,7 +55,7 @@ unsafe fn cow_payload_sec(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     span: &CScopeCowSpan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const CSiftSecDirEntry, SiftStatus> {
     unsafe {
         let sec = sift_pg_part_section(part, span.tag);
@@ -87,7 +87,7 @@ unsafe fn cow_payload_sec(
 unsafe fn cow_span_part(
     r: &mut CScopeChunkReader,
     s: &CScopeCowSpan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftStatus> {
     unsafe {
         let slot = &mut *r.cow_parts.add(s.part_slot as usize);
@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_open_raw(
     data_len_out: &mut u64,
     sec_len_out: &mut u64,
     raw_out: &mut *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *raw_out = ptr::null_mut();
@@ -156,7 +156,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_reader_read(
     mut off: u64,
     mut len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         Phase::SpanIndex.visit();
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_plan_read_packed(
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let w = &*packed;
@@ -245,8 +245,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
     s_ptr: *const CScopeCowSpan,
     packed: *const c_void,
     packed_off: u64,
-    same_out: *mut bool,
-    err: *mut SiftErrBuf,
+    same_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *same_out = true;
@@ -309,7 +309,7 @@ unsafe fn read_batch_into(
     mut off: u64,
     mut len: u64,
     mut to: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if off < b.cur_off {
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
     idxs: *const u32,
     nb: u32,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut part_gen = 0u64;
@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
     publication_cost: u64,
     started: u64,
     done_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *done_out = true;
@@ -595,7 +595,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
     root: *const c_void,
     staging: *const c_void,
     build: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut p1 = ptr::null_mut();
@@ -690,7 +690,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_open_dir(
     dir_out: &mut *const CScopeCowDir,
     cx_out: &mut *mut HostMemCtx,
     prev_out: &mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *dir_out = ptr::null();

@@ -8,6 +8,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_f1_store::live::{SIFT_LIVE2_BOUNDS_MAGIC, SIFT_LIVE2_BOUNDS_MAX};
 use sift_pg_base::abi::consts::SIFT_SEG_SCOPE;
+use sift_pg_base::guard::opt_slice;
 pub const SIFT_LIVE2_BOUND_ENTRY_SIZE: usize = (16 + SIFT_BLKS_PER_SB + 7) & !7;
 use sift_pg_base::abi::consts_shared::SIFT_SEG_TOMB;
 pub use sift_pg_base::abi::engine::{SiftLive2BoundsHdrC, SiftLive2HeaderDataC};
@@ -31,18 +32,14 @@ pub unsafe extern "C" fn sift_rs_dir_clear_order(
     nsegs: c_int,
     order: *mut c_int,
 ) -> c_int {
-    unsafe { dir_clear_order_rs(segs, nsegs, order) }
+    unsafe { dir_clear_order_rs(opt_slice(segs, nsegs as usize), nsegs, order) }
 }
-pub unsafe fn dir_clear_order_rs(
-    segs: *const SiftSegEntryC,
-    nsegs: c_int,
-    order: *mut c_int,
-) -> c_int {
+pub unsafe fn dir_clear_order_rs(segs: &[SiftSegEntryC], nsegs: c_int, order: *mut c_int) -> c_int {
     unsafe {
-        if segs.is_null() || order.is_null() || nsegs <= 0 {
+        if segs.is_empty() || order.is_null() || nsegs <= 0 {
             return 0;
         }
-        let slice = core::slice::from_raw_parts(segs, nsegs as usize);
+        let slice = segs;
         let mut n = 0usize;
         for want_scope in [true, false] {
             for (i, seg) in slice.iter().enumerate() {
@@ -214,7 +211,7 @@ pub unsafe extern "C" fn sift_rs_live2_region_check(
             return SiftStatus::ErrCorruptIndex;
         }
         let (mut start, mut len) = (0u64, 0u64);
-        let st = live2_region_check_rs(&*h, sbidx, reg0, reg1, &mut start, &mut len, err);
+        let st = live2_region_check_rs(&*h, sbidx, reg0, reg1, &mut start, &mut len, &mut *err);
         if st.is_ok() {
             sift_pg_base::guard::write_opt(start_out, start);
             sift_pg_base::guard::write_opt(len_out, len);
@@ -229,7 +226,7 @@ pub fn live2_region_check_rs(
     reg1: u64,
     start_out: &mut u64,
     len_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let hr = *h_ref;
     if reg1 < reg0 || hr.rows_off + reg1 > hr.tbl_off {

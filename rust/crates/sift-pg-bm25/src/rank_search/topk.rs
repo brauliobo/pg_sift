@@ -132,7 +132,7 @@ pub(super) fn rank_spill_end_rs(r: &mut Ranker) {
 }
 pub(super) unsafe fn rank_spill_head(
     r: &mut Ranker,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<SiftHit, SiftStatus> {
     if !r.spill_ready {
         let (mut key, mut root, mut score, mut ok) = (0u64, 0u64, 0.0f32, false);

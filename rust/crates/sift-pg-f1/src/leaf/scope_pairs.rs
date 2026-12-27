@@ -19,6 +19,8 @@ use core::ptr;
 use sift_abi::col::SIFT_COLD_DERIVED;
 use sift_abi::ffi::CSiftScopePair;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use std::ffi::CString;
 #[repr(C)]
 struct SiftScopeSpecsC {
@@ -76,7 +78,7 @@ unsafe fn sc_ord(sp: *const SiftScopeSpecsC, kn: *const c_char) -> c_int {
         -1
     }
 }
-unsafe fn sc_leads(bt: u32, att: i16, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+unsafe fn sc_leads(bt: u32, att: i16, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     unsafe {
         let mut rel = ptr::null_mut();
         let st = sift_cpg_index_open(bt, ACCESS_SHARE_LOCK, &mut rel, err);
@@ -110,7 +112,7 @@ unsafe extern "C" fn sc_probe_key_cb(arg: *mut c_void, slot: *mut c_void) -> boo
         true
     }
 }
-unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let use_probe = if ps.has_keys {
             match sc_leads(ps.btree, ps.skey, err) {
@@ -137,7 +139,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
             if !ps.km.is_null() {
                 conn_probe_codec_rs(p, ps.km, err);
             }
-            conn_probe_reads_rs(p, ps.member, ps.skey);
+            conn_probe_reads_rs(&mut *p, ps.member, ps.skey);
             let mut scan = SiftConnProbeScanC::default();
             let st = conn_probe_open_rs(p, &mut scan, err);
             sift_pg_base::try_status!(st);
@@ -185,7 +187,10 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: *mut SiftErrBuf) -> SiftSta
         }
         let n = ps.out.len() as c_int;
         if n > 0 {
-            let new_n = sift_scope_pairs_distinct(ps.out.as_mut_ptr(), n as u64) as c_int;
+            let new_n = sift_scope_pairs_distinct(
+                opt_slice_mut(ps.out.as_mut_ptr(), (n as u64) as usize),
+                n as u64,
+            ) as c_int;
             ps.out.truncate(new_n.max(0) as usize);
         }
         SiftStatus::Ok
@@ -199,7 +204,7 @@ unsafe fn sc_hop(
     ps: &mut PairScanRs,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     mm: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let c = crate::pg_value!(unsafe {
         pg::raw::scope_relation_index(i64::from(hop), heap, idx.cast(), spec, err)
@@ -221,7 +226,7 @@ unsafe fn sc_pair_vals_palloc(
     pairs: &[CSiftScopePair],
     key: bool,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut i64, SiftStatus> {
     unsafe {
         let (cnt, mut raw) = (pairs.len(), ptr::null_mut());
@@ -237,7 +242,7 @@ unsafe fn sc_pair_vals_palloc(
         for (i, p) in pairs.iter().enumerate() {
             *v.add(i) = if key { p.key } else { p.member };
         }
-        let uniq = sift_conn_keys_sort_unique(v, cnt as u32);
+        let uniq = sift_conn_keys_sort_unique(opt_slice_mut(v, (cnt as u32) as usize), cnt as u32);
         *n_out = uniq;
         Ok(v)
     }
@@ -250,7 +255,7 @@ unsafe fn sc_key_pairs(
     snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Vec<CSiftScopePair>, SiftStatus> {
     unsafe {
         let (st, sc) = pg::raw::scope_specs(idx.cast(), err);
@@ -330,7 +335,10 @@ unsafe fn sc_key_pairs(
             }
             let n = ps.out.len() as c_int;
             if n > 0 {
-                let new_n = sift_scope_pairs_distinct(ps.out.as_mut_ptr(), n as u64) as c_int;
+                let new_n = sift_scope_pairs_distinct(
+                    opt_slice_mut(ps.out.as_mut_ptr(), (n as u64) as usize),
+                    n as u64,
+                ) as c_int;
                 ps.out.truncate(new_n.max(0) as usize);
             }
         }
@@ -343,7 +351,7 @@ pub(crate) unsafe fn scope_columns_try(
     key_name: *const c_char,
     kept: *mut c_int,
     all: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sc = crate::pg_value!(pg::raw::scope_specs(index.cast(), err));
@@ -364,10 +372,7 @@ pub(crate) unsafe fn scope_columns_try(
         if scope >= 0 {
             let row = &*scope_cols.add(scope as usize);
             for a in 1..=natts {
-                for (i, d) in sift_pg_base::guard::opt_slice(cols, ncols)
-                    .iter()
-                    .enumerate()
-                {
+                for (i, d) in opt_slice(cols, ncols).iter().enumerate() {
                     if i32::from(d.attno) == a && (d.flags & SIFT_COLD_DERIVED) == 0 && row[i] {
                         k += 1;
                         break;
@@ -391,7 +396,7 @@ pub(crate) unsafe fn scope_groups_try(
     nkeys: u32,
     n: *mut u32,
     out: *mut *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sc = crate::pg_value!(pg::raw::scope_specs(index.cast(), err));
@@ -436,7 +441,7 @@ pub(crate) unsafe fn scope_members_try(
     nkeys: c_int,
     n: *mut u32,
     out: *mut *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pairs = sift_pg_base::try_status!(
@@ -461,9 +466,9 @@ pub(crate) unsafe fn scope_key_pairs_try(
     snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
-    n: *mut u32,
+    n: &mut u32,
     out: *mut *mut CSiftScopePair,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pairs = sift_pg_base::try_status!(

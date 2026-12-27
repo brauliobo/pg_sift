@@ -51,6 +51,7 @@ use sift_bm25::{SIFT_DEFAULT_B, SIFT_DEFAULT_K1};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_XI_KEEP;
 use sift_pg_base::abi::engine::CSiftVis;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::sys::pg_layout;
 const SIFT_XI_SUB: c_int = 2;
 #[inline]
@@ -491,7 +492,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
     max_score: f32,
     ok_out: &mut bool,
     ptr_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if matches!(op, 0 | 1 | 2 | 4 | 6 | 9) {
@@ -589,8 +590,8 @@ pub(crate) unsafe fn fb_plan_build_rs(
                     let mut ix = a.u[0] as u32;
                     if ix == 0 && !a.p[5].is_null() {
                         ix = sift_rs_bm25a_fb_select_key_index(
-                            a.p[5].cast(),
-                            a.p[6].cast(),
+                            opt_slice(a.p[5].cast(), (a.i[1] as c_int).max(0) as usize),
+                            opt_slice(a.p[6].cast(), (a.i[1] as c_int).max(0) as usize),
                             a.i[1] as c_int,
                         );
                         pfree(a.p[5]);
@@ -736,7 +737,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
                 true
             } else if !wd
                 && !h.rank.is_null()
-                && sift_rank_tied(h.rank)
+                && sift_rank_tied(&*h.rank)
                 && h.quals.is_null()
                 && (*h.vis_ptr.cast::<CSiftVis>()).use_vm
                 && h.heap_is_pg_heap
@@ -780,7 +781,7 @@ pub(crate) unsafe fn cscan_epq_finish_rs(
     score: f32,
     max_score: f32,
     slot_out: &mut *mut HostSlot,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut q = Bm25aCall::new((pg_handles,)).ints([3]);

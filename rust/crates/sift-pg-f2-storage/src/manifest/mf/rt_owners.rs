@@ -51,6 +51,8 @@ use sift_f2_manifest::wire::{
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::{Host, SiftError};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
 /* ---- PackOwners host adapters ---- */
 struct RsOwnerRewriteHost<'a> {
@@ -398,7 +400,9 @@ unsafe extern "C" fn publish_batch_cb(
                     unsafe { ptr::read_unaligned(d.entry.as_ptr().cast()) };
                 leaves.push(find_leaf(&t, ent.key_lo.as_ptr()) as i32);
             }
-            let nleaves = unsafe { sift_rs_mf_dedup_leaves(leaves.as_mut_ptr(), n) } as usize;
+            let nleaves = unsafe {
+                sift_rs_mf_dedup_leaves(opt_slice_mut(leaves.as_mut_ptr(), n as usize), n)
+            } as usize;
             leaves.truncate(nleaves);
             let mut ch = MfChange {
                 committed: &raw mut batch_committed,
@@ -830,7 +834,7 @@ pub unsafe extern "C" fn sift_manifest_batch_end(b: *mut c_void) {
                 let mut one = 1i32;
                 sift_fsm_release_unpublished_blocks_quiet(rel, &pending, &mut one);
             }
-            for &blk in sift_pg_base::guard::opt_slice(created, n) {
+            for &blk in opt_slice(created, n) {
                 let mut one = 1i32;
                 sift_fsm_release_unpublished_blocks_quiet(rel, &blk, &mut one);
             }

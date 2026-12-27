@@ -409,7 +409,7 @@ pub(crate) unsafe fn count_only_reader_impl(
 }
 pub unsafe fn sift_f1_zone_tests_preds(
     t: *const SiftF1ZoneTestsC,
-    n: *mut c_int,
+    n: &mut c_int,
 ) -> *const SiftF1PredC {
     unsafe {
         if t.is_null() {

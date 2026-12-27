@@ -221,7 +221,7 @@ unsafe fn explain_doc_reads_inner(
         Ok(())
     }
 }
-unsafe fn explain_parts_inner(sp: &CSiftAggSpec, es: *mut PgExplainState) -> Result<(), SiftError> {
+fn explain_parts_inner(sp: &CSiftAggSpec, es: *mut PgExplainState) -> Result<(), SiftError> {
     if sp.nparts == 0 {
         return Ok(());
     }

@@ -129,26 +129,19 @@ impl PosIoHost for PosAdapter {
 /* ---- KeySpool FFI ---- */
 pub unsafe fn sift_rs_ks_add(
     ctx: *mut c_void,
-    ops: *const SiftKeySpoolOps,
-    keys: *const u64,
-    n: u32,
+    ops: &SiftKeySpoolOps,
+    keys: &[u64],
+
     last_io: *mut u64,
     maxoff_io: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let (ops_v, ks, last, maxoff) = unsafe {
-        (
-            *ops,
-            opt_slice(keys, n as usize),
-            &mut *last_io,
-            &mut *maxoff_io,
-        )
-    };
+    let (ops_v, ks, last, maxoff) = unsafe { (*ops, keys, &mut *last_io, &mut *maxoff_io) };
     let mut host = KsAdapter { ctx, ops: ops_v };
     keyspool_add_all(&mut host, ks, last, maxoff)
 }
 pub unsafe fn sift_rs_ks_read_open(
     ctx: *mut c_void,
-    ops: *const SiftKeySpoolOps,
+    ops: &SiftKeySpoolOps,
     n: u32,
     out: *mut *mut RsKeySpoolRead,
 ) -> Result<(), sift_host::SiftError> {
@@ -166,28 +159,22 @@ pub unsafe fn sift_rs_ks_read_drop(r: *mut RsKeySpoolRead) {
     }
 }
 pub unsafe fn sift_rs_ks_read_group(
-    r: *mut RsKeySpoolRead,
+    r: &mut RsKeySpoolRead,
     ctx: *mut c_void,
-    ops: *const SiftKeySpoolOps,
-    keys_out: *mut u64,
-    keys_cap: u32,
-    n_out: *mut u32,
+    ops: &SiftKeySpoolOps,
+    keys_out: &mut [u64],
+
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (rdr, ops_v, out_s) = (
-            &mut (*r).0,
-            *ops,
-            opt_slice_mut(keys_out, keys_cap as usize),
-        );
-        let mut host = KsAdapter { ctx, ops: ops_v };
-        let k = rdr.next_group(&mut host, out_s)?;
-        *n_out = k as u32;
-        Ok(())
-    }
+    let (rdr, ops_v, out_s) = (&mut r.0, *ops, keys_out);
+    let mut host = KsAdapter { ctx, ops: ops_v };
+    let k = rdr.next_group(&mut host, out_s)?;
+    *n_out = k as u32;
+    Ok(())
 }
 pub unsafe fn sift_rs_ks_encode_list(
     ctx: *mut c_void,
-    ops: *const SiftKeySpoolOps,
+    ops: &SiftKeySpoolOps,
     n: u32,
     maxoff: u32,
     write_sw: bool,
@@ -220,17 +207,17 @@ pub unsafe fn sift_rs_pos_cache_drop(c: *mut RsPosCache) {
     }
 }
 pub unsafe fn sift_rs_pos_get(
-    cache: *mut RsPosCache,
+    cache: &mut RsPosCache,
     ctx: *mut c_void,
-    ops: *const SiftPosIoOps,
-    meta: *const SiftPosMetaC,
+    ops: &SiftPosIoOps,
+    meta: &SiftPosMetaC,
     inline_pos: *const u8,
     rank: u32,
     reserve_cb: Option<unsafe extern "C" fn(*mut c_void, u32) -> *mut u32>,
     out_arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (pc, ops_v, m) = (&mut (*cache).0, *ops, PosMeta::from(*meta));
+        let (pc, ops_v, m) = (&mut cache.0, *ops, PosMeta::from(*meta));
         let inl = if (m.flags & 0x02) != 0 {
             opt_slice(inline_pos, m.poslen as usize)
         } else {
@@ -247,10 +234,7 @@ pub unsafe fn sift_rs_pos_get(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_pr_open(
-    meta: *const SiftPosMetaC,
-    inline_pos: *const u8,
-) -> *mut RsPosReader {
+pub unsafe fn sift_rs_pr_open(meta: &SiftPosMetaC, inline_pos: *const u8) -> *mut RsPosReader {
     unsafe {
         let m = PosMeta::from(*meta);
         let inl = if (m.flags & 0x02) != 0 {
@@ -269,8 +253,8 @@ pub unsafe fn sift_rs_pr_drop(r: *mut RsPosReader) {
 pub unsafe fn sift_rs_pr_next(
     r: *mut RsPosReader,
     ctx: *mut c_void,
-    ops: *const SiftPosIoOps,
-    ptr_out: *mut *const u8,
+    ops: &SiftPosIoOps,
+    ptr_out: &mut *const u8,
     len_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -285,9 +269,9 @@ pub unsafe fn sift_rs_pr_next(
 pub unsafe fn sift_rs_pr_record(
     r: *mut RsPosReader,
     ctx: *mut c_void,
-    ops: *const SiftPosIoOps,
+    ops: &SiftPosIoOps,
     rank: u32,
-    ptr_out: *mut *const u8,
+    ptr_out: &mut *const u8,
     len_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -300,19 +284,17 @@ pub unsafe fn sift_rs_pr_record(
     }
 }
 pub unsafe fn sift_rs_pr_ckpt_ok(
-    r: *const RsPosReader,
+    r: &RsPosReader,
     ctx: *mut c_void,
-    ops: *const SiftPosIoOps,
+    ops: &SiftPosIoOps,
     rank: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (pr, ops_v) = (&(*r).0, *ops);
-        let mut host = PosAdapter { ctx, ops: ops_v };
-        let ok = pr.ckpt_ok(&mut host, rank)?;
-        *ok_out = ok;
-        Ok(())
-    }
+    let (pr, ops_v) = (&r.0, *ops);
+    let mut host = PosAdapter { ctx, ops: ops_v };
+    let ok = pr.ckpt_ok(&mut host, rank)?;
+    *ok_out = ok;
+    Ok(())
 }
 pub fn sift_rs_pr_rest(r: &RsPosReader) -> u64 {
     r.0.rest()
@@ -374,7 +356,7 @@ pub unsafe fn sift_rs_phrase_match_eval(
             *mut SiftErrBuf,
         ) -> SiftStatus,
     >,
-    matched_out: *mut bool,
+    matched_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cb = get_pos_try.ok_or_else(|| SiftError::invariant("missing get_pos_try"))?;

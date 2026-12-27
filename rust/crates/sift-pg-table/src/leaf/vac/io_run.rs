@@ -1,4 +1,5 @@
 use crate::leaf::vac::*;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(), SiftError> {
     unsafe {
@@ -516,7 +517,11 @@ pub unsafe fn vac_dead_tids_try(
                 );
                 break;
             }
-            i += sift_rs_f2_vac_batch_push(vc.rs_batch, tids.add(i as usize), nt - i, mx);
+            i += sift_rs_f2_vac_batch_push(
+                vc.rs_batch,
+                opt_slice(tids.add(i as usize), (nt - i) as usize),
+                mx,
+            );
             if i < nt {
                 if !vc_flush(vc, ptr::null())? {
                     break;
@@ -609,14 +614,15 @@ pub unsafe fn vac_compact_chunks_try(
             err: None,
         };
         sift_rs_f2_vac_plan_chunks(
-            if inp.is_empty() {
-                ptr::null()
-            } else {
-                inp.as_ptr()
-            },
-            np,
-            gens,
-            ng,
+            opt_slice(
+                if inp.is_empty() {
+                    ptr::null()
+                } else {
+                    inp.as_ptr()
+                },
+                np.max(0) as usize,
+            ),
+            opt_slice(gens, ng.max(0) as usize),
             sift_f2_vac_output_budget(),
             sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2) as u64,
             Some(vc_chunk_run_cb),

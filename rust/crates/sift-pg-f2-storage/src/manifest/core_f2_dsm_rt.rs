@@ -223,8 +223,8 @@ pub(crate) unsafe fn combine_submit_try(
     d: *const CSiftManifestEntryDelta,
     publish: SiftMcPublishFn,
     ctx: *mut c_void,
-    out_ver: *mut u64,
-    err: *mut SiftErrBuf,
+    out_ver: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_ver = 0;

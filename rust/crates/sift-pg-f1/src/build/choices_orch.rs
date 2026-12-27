@@ -9,6 +9,7 @@ use core::fmt::Write;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 /// C-ABI mirror of `SiftMsgRow` (`src/col/f1/build/choices_gen.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -93,9 +94,9 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
         index: *mut HostRel,
         col: *const c_char,
     ) -> *const c_char,
-    out_val: *mut *mut c_char,
-    out_cost: *mut *mut c_char,
-    out_minor: *mut c_int,
+    out_val: &mut *mut c_char,
+    out_cost: &mut *mut c_char,
+    out_minor: &mut c_int,
 ) -> bool {
     unsafe {
         let nc = ncols.max(0) as usize;
@@ -103,7 +104,7 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_arrays(
         let (mut rows, mut bytes) = (0.0f64, 0.0f64);
         let (mut n, mut ne) = (0usize, 0usize);
         let (mut has_seek, mut has_perm, mut has_compact) = (false, false, false);
-        for (c, s) in sift_pg_base::guard::opt_slice(ls, nc).iter().enumerate() {
+        for (c, s) in opt_slice(ls, nc).iter().enumerate() {
             if s.gord_rows > 0.0 {
                 rows += s.gord_rows;
                 bytes += s.gord_bytes;
@@ -179,14 +180,14 @@ pub(crate) unsafe fn sift_rs_ch_derive_order_layout(
         def: *const SiftColDef,
     ) -> *const c_char,
     chunks_cb: unsafe extern "C" fn(index: *mut HostRel, col: c_int, flags: u32, any: bool) -> u64,
-    out_val: *mut *mut c_char,
-    out_cost: *mut *mut c_char,
-    out_minor: *mut c_int,
+    out_val: &mut *mut c_char,
+    out_cost: &mut *mut c_char,
+    out_minor: &mut c_int,
 ) -> bool {
     unsafe {
         let nc = ncols.max(0) as usize;
         let (mut out, mut cost, mut any) = (String::new(), String::new(), false);
-        for (c, s) in sift_pg_base::guard::opt_slice(ls, nc).iter().enumerate() {
+        for (c, s) in opt_slice(ls, nc).iter().enumerate() {
             if s.gord_rows <= 0.0 {
                 continue;
             }
@@ -228,12 +229,12 @@ pub(crate) unsafe fn sift_rs_ch_derive_key_overflow(
     defs: *const SiftColDef,
     ncols: c_int,
     ls: *const SiftColLeafStatsC,
-    out_val: *mut *mut c_char,
+    out_val: &mut *mut c_char,
 ) -> bool {
     unsafe {
         let nc = ncols.max(0) as usize;
         let mut nm = String::new();
-        for (c, d) in sift_pg_base::guard::opt_slice(defs, nc).iter().enumerate() {
+        for (c, d) in opt_slice(defs, nc).iter().enumerate() {
             if d.parent < 0 {
                 continue;
             }
@@ -260,8 +261,8 @@ pub(crate) unsafe fn sift_rs_ch_derive_key_overflow(
 }
 pub(crate) unsafe fn sift_rs_ch_help_run(
     rsi: *mut c_void,
-    rows: *const SiftMsgRowC,
-    nrows: c_int,
+    rows: &[SiftMsgRowC],
+
     all: bool,
     slug: *const c_char,
     refusal_cb: unsafe fn(
@@ -276,7 +277,7 @@ pub(crate) unsafe fn sift_rs_ch_help_run(
     unsafe {
         let want = cstr(slug);
         let mut found = all;
-        for r in sift_pg_base::guard::opt_slice(rows, nrows.max(0) as usize) {
+        for r in rows {
             if !all && cstr(r.id) != want {
                 continue;
             }

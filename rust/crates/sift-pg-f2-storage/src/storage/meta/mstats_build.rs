@@ -527,7 +527,7 @@ pub unsafe extern "C" fn sift_mstats_merge(
                 false
             } else {
                 sift_mstats_merge_hists(
-                    hs.as_ptr(),
+                    &hs,
                     hs.len() as i32,
                     kept.as_ptr(),
                     keep as i32,

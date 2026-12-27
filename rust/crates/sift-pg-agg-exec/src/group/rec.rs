@@ -240,7 +240,7 @@ pub unsafe fn sift_rs_group_bulk_view(
     g_raw: *const c_void,
     key_out: *mut *const i64,
     nulls_out: *mut *const u64,
-    acc_out: *mut *const CAggAcc,
+    acc_out: &mut *const CAggAcc,
 ) -> u64 {
     unsafe {
         let b_ptr = (*g_raw.cast::<CSiftAggGroup>()).bulk.cast::<RsAggBulk>();
@@ -254,17 +254,17 @@ pub unsafe fn sift_rs_group_bulk_view(
         if !nulls_out.is_null() {
             *nulls_out = b.nulls.as_ptr();
         }
-        if !acc_out.is_null() {
-            *acc_out = b.acc.as_ptr();
-        }
+
+        *acc_out = b.acc.as_ptr();
+
         b.n as u64
     }
 }
 pub unsafe fn sift_rs_group_bulk_pop(
     g_raw: *mut c_void,
-    key_out: *mut *const i64,
-    nulls_out: *mut u64,
-    acc_out: *mut *const CAggAcc,
+    key_out: &mut *const i64,
+    nulls_out: &mut u64,
+    acc_out: &mut *const CAggAcc,
 ) -> bool {
     unsafe {
         let b_ptr = (*g_raw.cast::<CSiftAggGroup>()).bulk.cast::<RsAggBulk>();

@@ -550,7 +550,7 @@ pub(super) unsafe fn sift_f2s3_order_collect_try(
     heap: *mut HostRel,
     sample: *mut CSiftColSample,
     budget: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { leaf::f2r_copy_sample(heap, sample, budget, err) }
 }

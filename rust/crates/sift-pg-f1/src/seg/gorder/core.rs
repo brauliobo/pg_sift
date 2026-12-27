@@ -291,7 +291,7 @@ pub(crate) unsafe fn cseg_gorder_head_impl(
         }
         if (d.pad & SIFT_CGORD_POS) != 0 {
             let mut out_n = 0u32;
-            sift_rs_seg_gord_pos_head(seg, g, col, c, &d, w, key, addr, &mut out_n)?;
+            sift_rs_seg_gord_pos_head(seg, &*g, col, c, &d, w, key, addr, &mut out_n)?;
             return Ok(out_n);
         }
         let klen8 = align8(d.klen as usize);

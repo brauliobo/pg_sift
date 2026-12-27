@@ -46,6 +46,8 @@ use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLTAG_JNULL};
 use sift_abi::pg::INVALID_OID;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -81,7 +83,7 @@ unsafe extern "C" fn tv_step_dir_cb(arg: *mut c_void) {
             let segs: *const CSiftSegEntry = ptr_at(dir.cast_mut(), dir_off::SEGS).cast();
             tv.segs.clear();
             tv.segs.extend(
-                sift_pg_base::guard::opt_slice(segs, nsegs)
+                opt_slice(segs, nsegs)
                     .iter()
                     .filter(|s| s.kind == SIFT_SEG_IMMUTABLE)
                     .copied(),
@@ -320,10 +322,7 @@ pub(crate) fn key_state_rs(
         let mut pt = 0.0f64;
         let res: Result<(), SiftError> = (|| {
             let dir_segs: *const CSiftSegEntry = ptr_at(dir.cast_mut(), dir_off::SEGS).cast();
-            for (i, e) in sift_pg_base::guard::opt_slice(dir_segs, nsegs)
-                .iter()
-                .enumerate()
-            {
+            for (i, e) in opt_slice(dir_segs, nsegs).iter().enumerate() {
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
@@ -459,7 +458,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                     let dir: *const c_void = rd_at(st, rel_off::DIR);
                     let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
                     let segs: *const CSiftSegEntry = ptr_at(dir.cast_mut(), dir_off::SEGS).cast();
-                    for &e in sift_pg_base::guard::opt_slice(segs, nsegs) {
+                    for &e in opt_slice(segs, nsegs) {
                         let mut v = [0usize; 12];
                         let mut nl = [false; 12];
                         v[0] = e.generation as usize;
@@ -872,21 +871,29 @@ pub(crate) fn path_stats_rs(
                         seg.gen_id,
                         p,
                         nr,
-                        povf.as_ptr(),
-                        pjnull.as_ptr(),
+                        opt_slice(povf.as_ptr(), (nc as c_int).max(0) as usize),
+                        opt_slice(pjnull.as_ptr(), (nc as c_int).max(0) as usize),
                         nc as c_int,
                     );
                 }
-                sift_rs_f1_pwb_merge(st, seg.gen_id, wovf, wjnull, nc as c_int);
+                sift_rs_f1_pwb_merge(
+                    st,
+                    seg.gen_id,
+                    opt_slice_mut(wovf, (nc as c_int).max(0) as usize),
+                    opt_slice_mut(wjnull, (nc as c_int).max(0) as usize),
+                    nc as c_int,
+                );
             }
             sift_rs_f1_pwb_retain(
                 st,
-                if live.is_empty() {
-                    ptr::null()
-                } else {
-                    live.as_ptr()
-                },
-                live.len() as c_int,
+                opt_slice(
+                    if live.is_empty() {
+                        ptr::null()
+                    } else {
+                        live.as_ptr()
+                    },
+                    (live.len() as c_int).max(0) as usize,
+                ),
             );
             Ok(())
         })();

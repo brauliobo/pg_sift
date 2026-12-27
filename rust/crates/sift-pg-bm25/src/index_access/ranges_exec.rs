@@ -58,6 +58,7 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_MEM_MIN_MAINT_BYTES;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::shm::bm25_runs::CSegReadPlan;
 const RANGE_MESSAGE_BYTES: usize = RANGE_QUEUE_BYTES / 2;
 const RANGE_BYTES: u64 = 512 * 1024;
@@ -364,7 +365,7 @@ pub(crate) unsafe fn ranges_write_one_rs(
             let ent = open_range_spool(arena, fs, g, i, 'e', &mut eb);
             let rw =
                 sift_segw_begin_range(sift_sw_begin_spool(post), ent, ref_p.cast(), cx.cast(), f21);
-            sift_segw_spool(rw, sift_merge_term_bytes(budget));
+            sift_segw_spool(&mut *rw, sift_merge_term_bytes(budget));
             rwrite_terms(sh, idx, i, rw, budget);
             let (mut post_ref, mut ent_ref) = (CSiftSpoolRef::default(), CSiftSpoolRef::default());
             check_st(runs_spool_export(post, &mut post_ref, &mut eb), &eb);
@@ -454,7 +455,7 @@ pub(crate) unsafe fn ranges_write_fst_rs(sh: *mut c_void, g: c_int) -> Result<()
                 }
                 rclose_ent(sh, g, i, ent);
             }
-            let est = sift_fst_builder_bytes(fst);
+            let est = sift_fst_builder_bytes(&*fst);
             sift_fst_builder_finish_stream(fst);
             let mut fref = CSiftSpoolRef::default();
             check_st(runs_spool_export(out, &mut fref, &mut eb), &eb);
@@ -644,7 +645,7 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
     unsafe {
         guarded_call(|| {
             let rs = runs.cast::<*mut CSiftRun>();
-            let spl = sift_runs_splittable(rs, nruns);
+            let spl = sift_runs_splittable(opt_slice(rs, nruns as usize));
             let rmem = sift_runs_reader_mem(nruns);
             *splittable_out = spl;
             *reader_mem_out = rmem;
@@ -717,7 +718,7 @@ pub(crate) unsafe fn ranges_exec_write_rs(
     pcb: unsafe extern "C" fn(*mut c_void, u64),
     parg: *mut c_void,
     entry: *mut SiftSegEntry,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {

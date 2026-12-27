@@ -38,7 +38,7 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
     read_rel: *mut c_void,
     read_gen: u64,
     read_slot: u32,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> *mut TwoSharedSel {
     if ctx.shared.is_null()
         || !ctx.eev.is_null()
@@ -98,12 +98,12 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
 }
 pub(crate) unsafe fn two_preagg_shared_comp_get(
     ctx: &CTwoPreaggCtx,
-    _o: *const CSiftF2GranOffer,
+    _o: &CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     read_rel: *mut c_void,
     read_gen: u64,
     read_slot: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut TwoSharedComp {
     if ctx.shared.is_null() {
         return ptr::null_mut();
@@ -293,7 +293,7 @@ unsafe fn two_preagg_shared_dim_get(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn two_preagg_shared_dist_get(
     ctx: &CTwoPreaggCtx,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     gran: &CPreaggGran,
     read_rel: *mut c_void,
     read_gen: u64,
@@ -329,7 +329,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
             sift_f2pg_two_rstat_inc(14, 1);
             return p as *mut TwoSharedDist;
         }
-        let cdr = &*cd;
+        let cdr = cd;
         let mut lo = u64::MAX;
         let (mut hi, mut used, mut nvalues) = (0u64, 0u64, 0u64);
         for si in 0..(sselr.nsel as usize) {
@@ -357,7 +357,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         }
         let mut bytes: *mut u8 = ptr::null_mut();
         if used > 0 {
-            bytes = sift_f2pg_two_dist_span_read(gran.rel.cast(), gran.pp, lo, span, err);
+            bytes = sift_f2pg_two_dist_span_read(gran.rel.cast(), gran.pp, lo, span, &mut *err);
             return_on_error!(err, ptr::null_mut());
         }
         let mut sets = vec![TwoDistSet::default(); gran.ncells as usize];
@@ -394,7 +394,7 @@ pub(crate) unsafe fn two_preagg_shared_attach_dims(
     read_rel: *mut c_void,
     read_gen: u64,
     read_slot: u32,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) {
     if ctx.shared.is_null() || f.nsel == 0 || f.shared_sel.is_null() {
         return;

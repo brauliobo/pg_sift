@@ -19,10 +19,10 @@ pub(crate) unsafe fn sift_crt_sr_page_block(
 }
 pub(crate) unsafe fn sift_r3_host_sr_init_env(
     nextents: i32,
-    out_mcxt: *mut *mut sift_abi::HostMemCtx,
-    out_bas: *mut *mut c_void,
-    out_pagestart: *mut *mut u32,
-    err: *mut SiftErrBuf,
+    out_mcxt: &mut *mut sift_abi::HostMemCtx,
+    out_bas: &mut *mut c_void,
+    out_pagestart: &mut *mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match super::outputs(|(result_p0, result_p1, result_p2)| {
@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_r3_host_sr_stream_begin(
     first: u32,
     end: u32,
     full: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::leaf::op_io::sr_stream_begin(
@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_r3_host_sr_stream_next(
     sr: *mut CStreamReader,
     out_buf: &mut i32,
     out_page: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
         super::outputs(|(result_i0, result_u0)| {
@@ -121,7 +121,7 @@ pub(crate) unsafe fn sift_r3_host_sr_read_range(
     sr: *const CStreamReader,
     first: u32,
     end: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::leaf::op_io::sr_read_range(
@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_r3_host_sr_copy_stream(
     in_off: usize,
     dst: *mut u8,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::leaf::op_io::sr_copy_stream(
@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_r3_host_sr_read_buf(
     timed: bool,
     out_buf: &mut i32,
     out_us: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::pg::sift_crt_pg_read_buffer(index, blk, timed, out_us, out_buf, err) }
 }
@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_r3_host_sr_lock_check_bytes(
     in_off: usize,
     len: usize,
     out_ptr: &mut *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_ptr, |result| {
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_r3_host_sr_read_ranges(
     r: *const CSrRange,
     n: i32,
     out_reads: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_reads, |result| {
@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_r3_host_sr_multi_wave(
     sr: *const CStreamReader,
     blks: *const u32,
     n: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::leaf::op_io::sr_multi_wave(

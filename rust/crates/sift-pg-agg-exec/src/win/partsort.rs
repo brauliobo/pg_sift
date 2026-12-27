@@ -341,7 +341,7 @@ pub unsafe fn arena_copy(
     p: *const u8,
     len: u32,
     out: &mut *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let len_u = len as usize;
     unsafe {

@@ -342,7 +342,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_plan_info(plan: *const c_void, out: &mut CS
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
     rel: *mut HostRel,
-    syn: *const CSiftColPlanSynopsis,
+    syn: &CSiftColPlanSynopsis,
     _parts: *const c_void,
     npartitions: c_int,
     live: u64,
@@ -371,7 +371,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
         return ptr::null_mut();
     }
     let fv = al.arg0;
-    let sr = unsafe { &*syn };
+    let sr = syn;
     let mut wr = leaf::preaggregate::View {
         oid0: 8,
         oid1: ncols,

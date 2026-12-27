@@ -40,7 +40,7 @@ pub(crate) unsafe fn pg_spool_read(
     unsafe { host_try_void(err, || sift_spool_read(s, dst, bytes)) }
 }
 #[inline]
-pub(crate) unsafe fn pg_spool_seek(s: *mut c_void, off: u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn pg_spool_seek(s: *mut c_void, off: u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { host_try_void(err, || sift_spool_seek(s, off)) }
 }
 #[inline]
@@ -60,7 +60,7 @@ pub(crate) unsafe fn pg_spool_shared_named(
     fileset: *mut c_void,
     name: *const c_char,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || sift_spool_shared(arena, fileset, name)) }
 }
@@ -76,7 +76,7 @@ pub(crate) unsafe fn pg_spool_open(
     name: *const c_char,
     storage: CSiftSpoolRef,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || sift_spool_open(arena, fileset, name, storage)) }
 }
@@ -98,7 +98,7 @@ pub(crate) unsafe fn pg_spool_delete(
 pub(crate) unsafe fn seg_spool_pool(
     pool: *mut CSiftSpoolPool,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || sift_spool_pool(pool)) }
 }
@@ -106,7 +106,7 @@ pub(crate) unsafe fn seg_spool_pool(
 pub(crate) unsafe fn seg_spool_shared(
     arena: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg_spool_shared_named(arena, ptr::null_mut(), ptr::null(), out, err) }
 }
@@ -114,7 +114,7 @@ pub(crate) unsafe fn seg_spool_shared(
 pub(crate) unsafe fn runs_spool_export(
     sp: *mut c_void,
     out: *mut CSiftSpoolRef,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || sift_spool_export(sp)) }
 }
@@ -248,7 +248,7 @@ pub(crate) unsafe fn pg_call_mostly_dead_try(
     index: *mut HostRel,
     e: *const SiftSegEntry,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(index.cast(), e)) }
 }
@@ -258,7 +258,7 @@ pub(crate) unsafe fn pos_sr_read_try(
     off: u64,
     dst: *mut u8,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { seg_sr_read(sr.cast(), off, len, dst.cast(), err) }
 }

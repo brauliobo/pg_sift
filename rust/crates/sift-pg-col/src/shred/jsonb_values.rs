@@ -32,7 +32,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn sift_r3_recheck_value_text(
     v: *const CR3JsonbVal,
     out: &mut *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_res = ptr::null_mut();
     let st = unsafe { values::sift_cm_recheck_value_text(v as *mut c_void, &mut c_res, err) };
@@ -68,7 +68,7 @@ pub unsafe fn sift_flip7_jsonb_spec_parse(
     cleaned: *const c_char,
     ncols_out: &mut c_int,
     ngroups_out: &mut c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         let old = sift_cpg_mcxt_switch(mcxt);
@@ -406,7 +406,7 @@ pub unsafe fn col_shred_create_for_try(
     natts: c_int,
     paths: *const c_char,
     out: *mut *mut SiftColShredAdapter,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut bad_key = [0; 256];
@@ -440,7 +440,7 @@ pub unsafe fn col_shred_create_try(
     index: *const c_void,
     present: u32,
     out: &mut *mut SiftColShredAdapter,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut desc, mut natts) = (ptr::null(), 0);

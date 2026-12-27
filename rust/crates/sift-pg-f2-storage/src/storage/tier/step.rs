@@ -31,6 +31,7 @@ use sift_abi::format::{
 use sift_f2_tier::fc_shm::{SecRangeSpec, build_object_ranges, strip_object_image_extents};
 use sift_f2_tier::step::{TierMove, TierPartitions, TtlPartitions, ttl_step};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use std::collections::HashMap;
 const SIFT_PART_DESC_F21_WIDE: u32 = 512;
 use crate::f2::storage::abi::consts::{SIFT_PART_F21_WIDE, SIFT_PARTHDR_VERSION_2_1};
@@ -249,14 +250,14 @@ fn ttl_commit(
         let _rg = RelExclGuard(s.rel.cast(), locked_rel);
         let by_gen: HashMap<u64, &CSiftPartDesc> = parts.iter().map(|p| (p.part_gen, p)).collect();
         let mut upd = Vec::with_capacity((plan.nmark + plan.nunmark).max(0) as usize);
-        for &g in sift_pg_base::guard::opt_slice(plan.mark_gens, plan.nmark.max(0) as usize) {
+        for &g in opt_slice(plan.mark_gens, plan.nmark.max(0) as usize) {
             if let Some(&d) = by_gen.get(&g) {
                 let mut copy = *d;
                 copy.ext_flags |= SIFT_PART_EXT_EXPIRED;
                 upd.push(copy);
             }
         }
-        for &g in sift_pg_base::guard::opt_slice(plan.unmark_gens, plan.nunmark.max(0) as usize) {
+        for &g in opt_slice(plan.unmark_gens, plan.nunmark.max(0) as usize) {
             if let Some(&d) = by_gen.get(&g) {
                 let mut copy = *d;
                 copy.ext_flags &= !SIFT_PART_EXT_EXPIRED;
@@ -343,7 +344,7 @@ pub(crate) fn ttl_cut(
                 let (parts_raw, np) = mf_read_parts(s.rel, e)?;
                 gens.resize(np.max(1) as usize, 0u64);
                 let ncut = sift_ttl_cut_gens(
-                    parts_raw.cast(),
+                    opt_slice(parts_raw.cast(), np as usize),
                     np,
                     slot,
                     cutoff,

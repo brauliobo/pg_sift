@@ -41,7 +41,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_ts_begin(
 pub(crate) unsafe fn sift_r3_sort_pg_ts_end(
     pg_ts: *mut c_void,
     count_stats: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::sort_end(pg_ts, count_stats, err).0 }
 }
@@ -69,7 +69,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
     row: &SiftColRowC,
     k: *const SortKeysC,
     buf: &mut StringInfoDataC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pack_sort_row(schema, row, &*(k), buf);
@@ -103,7 +103,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
     in_row: &mut SiftColRowC,
     b: *mut SiftColBatchC,
     got_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = crate::pg_value!(pg::raw::sort_next(pg_ts, err));
@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_r3_sort_row_init(
     cx: *mut HostMemCtx,
     ncols: c_int,
     row: &mut SiftColRowC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let n = ncols.max(0) as usize;
     let val_sz = n.max(1) * core::mem::size_of::<SiftColValueC>();

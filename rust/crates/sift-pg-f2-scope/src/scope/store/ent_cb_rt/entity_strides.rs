@@ -1,4 +1,6 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 pub(super) unsafe fn stride_rows(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
@@ -232,7 +234,7 @@ unsafe extern "C" fn ent_dead_rows(
             crate::pg_result(p.rel, || {
                 sift_rs_f2b_gather_dead_rows(
                     (&raw const all).cast(),
-                    ords,
+                    opt_slice(ords, nd as usize),
                     nd,
                     few,
                     sc.shape.ndims,
@@ -283,7 +285,11 @@ unsafe extern "C" fn ent_granule_rows(
                             SiftStatus::Ok
                         }
                     });
-                    sift_rs_f2b_mark_dead_flags(ords, nd, flags, (*r_ptr).n);
+                    sift_rs_f2b_mark_dead_flags(
+                        opt_slice(ords, nd as usize),
+                        opt_slice_mut(flags, (*r_ptr).n as usize),
+                        (*r_ptr).n,
+                    );
                     *dead = flags;
                 }
             }
@@ -313,9 +319,9 @@ unsafe extern "C" fn ent_granule_cube(
             r.n,
             month,
             r.excluded,
-            r.time,
-            r.time_null,
-            sel.as_mut_ptr(),
+            opt_slice(r.time, r.n as usize),
+            opt_slice(r.time_null, r.n as usize),
+            opt_slice_mut(sel.as_mut_ptr(), r.n as usize),
         );
         sift_scube_init(out, sc.shape);
         for &idx in sel.iter().take(nsel as usize) {

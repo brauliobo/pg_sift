@@ -228,11 +228,11 @@ pub use crate::host::{
     sift_comb_queue_init, sift_mc_init, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init,
 };
 #[inline]
-pub(crate) unsafe fn sift_xlog_abort(x: *mut CSiftXlog) {
+pub(crate) unsafe fn sift_xlog_abort(x: &mut CSiftXlog) {
     unsafe {
-        if !(*x).state.is_null() {
-            GenericXLogAbort((*x).state);
-            (*x).state = ptr::null_mut();
+        if !x.state.is_null() {
+            GenericXLogAbort(x.state);
+            x.state = ptr::null_mut();
         }
     }
 }
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_xlog_release(x: *mut CSiftXlog) {
 #[inline]
 pub(crate) unsafe fn sift_xlog_abort_release(x: *mut CSiftXlog) {
     unsafe {
-        sift_xlog_abort(x);
+        sift_xlog_abort(&mut *x);
         sift_xlog_release(x);
     }
 }

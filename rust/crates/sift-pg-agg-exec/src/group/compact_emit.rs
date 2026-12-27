@@ -80,7 +80,7 @@ pub unsafe fn sift_rs_compact_slot_key(
     c: &CSiftCompact,
     slot: *const u64,
     i: c_int,
-    x: *mut i64,
+    x: &mut i64,
 ) -> bool {
     unsafe {
         if c.kw == 1 {
@@ -112,8 +112,8 @@ pub unsafe fn sift_rs_compact_slot_text(
     c: &CSiftCompact,
     slot: *const u64,
     id: i64,
-    p_out: *mut *const c_char,
-    len_out: *mut u32,
+    p_out: &mut *const c_char,
+    len_out: &mut u32,
 ) {
     unsafe {
         if c.strm {
@@ -174,7 +174,7 @@ pub(crate) unsafe fn compact_upsert(
 pub unsafe fn group_compact_bytes(set_raw: *const c_void) -> u64 {
     unsafe {
         let c = (*set_raw.cast::<CAggSet>()).cmp;
-        if c.is_null() { 0 } else { cmp_bytes(c) }
+        if c.is_null() { 0 } else { cmp_bytes(&*c) }
     }
 }
 pub unsafe fn group_compact_free(set_raw: *mut c_void) {

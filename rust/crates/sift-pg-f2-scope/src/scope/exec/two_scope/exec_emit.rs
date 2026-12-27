@@ -234,7 +234,7 @@ unsafe fn put_dim_val(
     dim: i32,
     gkey: i64,
     v: &mut CSiftVec,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let sv = scope_view(sc);
@@ -311,7 +311,7 @@ unsafe fn build_probe_slot(
     slot: *mut sift_abi::HostSlot,
     arm_desc: *mut c_void,
     cx: *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let old = switch_cx(cx);
@@ -380,7 +380,7 @@ unsafe fn emit_one_target(
     argvec: &mut [*mut CSiftVec],
     acc: &[AggAccC],
     batch_cx: *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_TARGET);
@@ -525,7 +525,7 @@ pub unsafe fn two_scope_emit_groups(
     outer_group: *mut c_void,
     spine_hash: *mut c_void,
     arm_desc: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_EMIT);

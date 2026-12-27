@@ -1,5 +1,6 @@
 use super::*;
 use sift_granule::enc::{F8Pick, choose_f8_picks};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 struct F8Plan {
     primary: F8Pick,
@@ -109,12 +110,12 @@ fn put_rd_bits(dst: *mut u8, at: u64, v: u64, w: i32) {
 }
 fn put_alp_rd(
     s: &mut CStringInfoData,
-    vals: *const f64,
+    vals: &[f64],
     nn: c_int,
     tz: i32,
     raw_cap: u64,
 ) -> Result<bool, SiftError> {
-    let val_slice = unsafe { core::slice::from_raw_parts(vals, nn as usize) };
+    let val_slice = vals;
     let Some(sel) = sift_codec::float::alprd_select_best(val_slice, tz as u8) else {
         return Ok(false);
     };
@@ -256,7 +257,13 @@ fn put_f8_pick(
                 Ok(true)
             }
             F8Pick::AlpRd => {
-                if !put_alp_rd(s, vals, nn, plan.tz as i32, plan.raw_cap)? {
+                if !put_alp_rd(
+                    s,
+                    opt_slice(vals, nn as usize),
+                    nn,
+                    plan.tz as i32,
+                    plan.raw_cap,
+                )? {
                     return Ok(false);
                 }
                 rf.enc |= SIFT_CENC_ALP_RD;
@@ -576,7 +583,7 @@ pub unsafe fn sift_r3_put_cc_ints(
         }
     }
 }
-pub(crate) unsafe fn sift_r3_chunk_put_int(
+pub(crate) fn sift_r3_chunk_put_int(
     s: &mut CStringInfoData,
     col: &CColIn,
     n: c_int,

@@ -124,7 +124,7 @@ unsafe fn monthmap_header(
 ) -> Result<(*const SiftScopeSectionC, u64, SiftScopeMonthMapHeaderC), SiftStatus> {
     unsafe {
         let sec = meta_topk_info(m).monthmap_sec;
-        let base = sift_f2a_monthmap_offset(m, r);
+        let base = sift_f2a_monthmap_offset(&*m, r);
         let h: SiftScopeMonthMapHeaderC = crate::f2::cube::read_pod(sec, base, err)?;
         Ok((sec, base, h))
     }
@@ -143,7 +143,7 @@ unsafe fn monthmap_implicit_months(
             (r.flags & SIFT_L2_HAS_MONTHS) != 0 && mdir_off + u64::from(r.nmonths) * csz <= l2_len;
         let nc = if cells { u32::from(r.nmonths) } else { 0 };
         let mut ord = u32::MAX;
-        let st = sift_f2a_scope_root_ordinal(m, ptr::from_ref(r).cast::<c_void>(), &mut ord, err);
+        let st = sift_f2a_scope_root_ordinal(&*m, ptr::from_ref(r).cast::<c_void>(), &mut ord, err);
         st.into_result()?;
         let mut excl = ptr::null_mut();
         let mut ne = 0u32;
@@ -209,11 +209,11 @@ pub(super) unsafe fn monthmap_nmonths_inner(
 }
 pub unsafe fn sift_rs_f2a_scope_monthmap_nmonths(
     m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { monthmap_nmonths_inner(m, &*r, err) } {
+    match unsafe { monthmap_nmonths_inner(m, r, err) } {
         Ok(v) => {
             unsafe { *out = v };
             SiftStatus::Ok
@@ -235,11 +235,11 @@ pub(super) unsafe fn monthmap_ngranules_inner(
 }
 pub unsafe fn sift_rs_f2a_scope_monthmap_ngranules(
     m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { monthmap_ngranules_inner(m, &*r, err) } {
+    match unsafe { monthmap_ngranules_inner(m, r, err) } {
         Ok(v) => {
             unsafe { *out = v };
             SiftStatus::Ok
@@ -260,7 +260,7 @@ pub(super) unsafe fn monthmap_buckets_inner(
             if n > 0 {
                 let monthmap_sec = meta_topk_info(m).monthmap_sec;
                 let off =
-                    sift_f2a_monthmap_offset(m, r) + size_of::<SiftScopeMonthMapHeaderC>() as u64;
+                    sift_f2a_monthmap_offset(&*m, r) + size_of::<SiftScopeMonthMapHeaderC>() as u64;
                 crate::f2::cube::read_bytes(
                     monthmap_sec,
                     off,
@@ -286,13 +286,13 @@ pub(super) unsafe fn monthmap_buckets_inner(
 }
 pub unsafe fn sift_rs_f2a_scope_monthmap_buckets(
     m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     out: *mut SiftScopeMonthBucketC,
     max: u32,
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { monthmap_buckets_inner(m, &*r, out, max, err) } {
+    match unsafe { monthmap_buckets_inner(m, r, out, max, err) } {
         Ok(n) => {
             unsafe { *n_out = n };
             SiftStatus::Ok
@@ -382,14 +382,14 @@ pub(super) unsafe fn monthmap_bucket_granules_inner(
 }
 pub unsafe fn sift_rs_f2a_scope_monthmap_bucket_granules(
     m: *const crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    b: *const SiftScopeMonthBucketC,
+    r: &SiftScopeL2RootC,
+    b: &SiftScopeMonthBucketC,
     out: *mut u32,
     max: u32,
     n_out: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe { monthmap_bucket_granules_inner(m, &*r, &*b, out, max, err) } {
+    match unsafe { monthmap_bucket_granules_inner(m, r, b, out, max, err) } {
         Ok(n) => {
             unsafe { *n_out = n };
             SiftStatus::Ok
@@ -403,7 +403,7 @@ pub(super) unsafe fn monthmap_granules_inner(
     month: i32,
     out: *mut u32,
     max: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         if monthmap_implicit(m, r, err)? {

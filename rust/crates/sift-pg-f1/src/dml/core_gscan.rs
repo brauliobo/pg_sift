@@ -97,33 +97,23 @@ pub(crate) fn sift_rs_f1_gscan_win_bounds(
     *lo_out = lo;
     *n_out = n;
 }
-pub(crate) unsafe fn sift_rs_f1_gscan_src_map(
+pub(crate) fn sift_rs_f1_gscan_src_map(
     natts: c_int,
-    attnos: *const c_int,
-    has_path: *const bool,
+    attnos: &[c_int],
+    has_path: &[bool],
     ncols: c_int,
-    leaf_out: *mut c_int,
+    leaf_out: &mut [c_int],
 ) -> c_int {
     let na = natts.max(0) as usize;
-    let nc = ncols.max(0) as usize;
-    let (atts, hp, out) = unsafe {
-        (
-            opt_slice(attnos, nc),
-            opt_slice(has_path, nc),
-            opt_slice_mut(leaf_out, na + 1),
-        )
-    };
+    let _nc = ncols.max(0) as usize;
+    let (atts, hp, out) = (attnos, has_path, leaf_out);
     let (leaf, exc) = build_gscan_src_map(na, atts, hp);
     out.copy_from_slice(&leaf);
     exc
 }
-pub(crate) unsafe fn sift_rs_f1_reader_pick_part(
-    have: *const bool,
-    sbs: *const u32,
-    nparts: c_int,
-) -> c_int {
-    let n = nparts.max(0) as usize;
-    let (hs, ss) = unsafe { (opt_slice(have, n), opt_slice(sbs, n)) };
+pub(crate) fn sift_rs_f1_reader_pick_part(have: &[bool], sbs: &[u32], nparts: c_int) -> c_int {
+    let _n = nparts.max(0) as usize;
+    let (hs, ss) = (have, sbs);
     reader_pick_min_sb_part(hs, ss).map_or(-1, |k| k as c_int)
 }
 #[repr(C)]

@@ -29,7 +29,7 @@ pub unsafe fn sift_r3_pg_proj_ctx_open_parts(
     c: *mut crate::proj::ctx_key::CSiftAggProjCtx,
     h_p: *const c_void,
     flush: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let h = &*h_p.cast::<CSiftAggProjHost>();
@@ -133,7 +133,7 @@ pub unsafe fn sift_r3_pg_proj_rest_stage_and_slabs(
     c: *const crate::proj::ctx_key::CSiftAggProjCtx,
     rows_io: &mut f64,
     bytes_io: &mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let h: *const CSiftAggProjHost = (*c).h.cast();
@@ -184,7 +184,7 @@ pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
     h_in: *const c_void,
     name: *const c_char,
     all: f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> f64 {
     unsafe {
         let mut h = *h_in.cast::<CSiftAggProjHost>();
@@ -241,7 +241,7 @@ pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
 pub unsafe fn sift_r3_pg_proj_part_missing_err(
     name: *const c_char,
     gen_val: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let n = CStr::from_ptr(name).to_string_lossy();
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_r3_pg_proj_key_meta(
     td: *mut c_void,
     sk: *const c_void,
     out: &mut CKeyScanMeta,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let scan_key = sk.cast::<sift_pg_f2_scope::scope::unnest::run::abi::CScanKeyData>();
 
@@ -322,7 +322,7 @@ fn f2as_excl_int_val(t: u32, d: u64) -> i64 {
         _ => d as i64,
     }
 }
-unsafe fn f2as_excl_bytes_val(kc: u32, d: u64, err: *mut SiftErrBuf) -> CSiftProjConst {
+unsafe fn f2as_excl_bytes_val(kc: u32, d: u64, err: &mut SiftErrBuf) -> CSiftProjConst {
     unsafe {
         let mut out = core::mem::zeroed::<CSiftProjConst>();
         if kc == 6 {
@@ -349,7 +349,7 @@ pub unsafe fn sift_r3_pg_proj_key_fill_vals(
     out_pred: *mut CSiftProjPred,
     vals: *mut CSiftProjConst,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let old = f2_mcxt_switch(cx);

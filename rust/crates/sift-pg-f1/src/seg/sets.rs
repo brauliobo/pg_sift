@@ -206,7 +206,7 @@ pub(super) unsafe fn read_sets_unit_blob(
     dir_slot: *mut *mut u64,
     buf: &mut *mut u8,
     cap: &mut usize,
-    len_out: *mut u32,
+    len_out: &mut u32,
     label: &str,
 ) -> Result<*const u8, SiftError> {
     unsafe {

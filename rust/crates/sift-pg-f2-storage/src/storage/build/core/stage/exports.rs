@@ -17,7 +17,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
     shared_pool_used: *mut u64,
     stats: *mut c_void,
     out: &mut *mut CF2Stage,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::default();
@@ -147,7 +147,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
             }
             sb_init(&mut st.slice_buf)?;
             let mut p1 = ptr::null_mut();
-            sift_r3_p1_summary_begin(f, budget, (worker_id as u64) + 1, &mut p1)?;
+            sift_r3_p1_summary_begin(&*f, budget, (worker_id as u64) + 1, &mut p1)?;
             st.p1 = p1.cast();
             Ok(st_ptr)
         })();
@@ -181,7 +181,7 @@ pub unsafe fn sift_r3_f2_stage_claim_order(st: &CF2Stage, order: *mut u32, rem: 
 pub unsafe fn sift_r3_f2_stage_plan_claims(
     st: *const CF2Stage,
     claims: *mut CStageClaims,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let s = &*st;
@@ -217,7 +217,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
     rb_ptr: *mut CRowBuf,
     ended: *const CPendDelRec,
     nended: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let st = &mut *st_ptr;
@@ -426,7 +426,7 @@ pub unsafe fn sift_r3_stage_next(
     st: *const CF2Stage,
     it: *mut CStageSliceIter,
     out: *mut *const CStageSlice,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         *out = stage_next_impl(&*st, &mut *it)?;

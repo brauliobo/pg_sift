@@ -118,10 +118,10 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
     e: *const SiftScopeEntityMonthEntryC,
     meas_mask: SiftMeasMaskC,
     require_rows: bool,
-    any_io: *mut bool,
+    any_io: &mut bool,
     present_io: *mut SiftMeasMaskC,
     skip_io: *mut SiftMeasMaskC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mr, hr, er) = (&*m, &*hdr, &*e);
@@ -314,7 +314,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_presence(
                     &mut any,
                     &mut present,
                     &mut skip,
-                    err,
+                    &mut *err,
                 ))?;
                 if mm_any(mm_and(skip, meas_mask))
                     || sift_em_presence_done(present, meas_mask, grp_masks, ngrps)
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_month_presence(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_entity_months(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     entity_id: i64,
     include_live: bool,
     include_excl: bool,
@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_entity_months(
     unsafe {
         let mr = {
             *n_out = 0;
-            &*m
+            m
         };
         let mut n = 0u32;
         let mut last_month = SIFT_SCOPE_NO_MONTH;

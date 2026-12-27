@@ -288,7 +288,7 @@ pub fn hyb_fold_sink_impl(
 pub fn check_interrupts() -> Result<(), SiftError> {
     sift_pg_base::pg::check_interrupts()
 }
-fn pull_point_row(sh: u64, ptr: *mut RustHybState) -> Result<Option<(u64, f32)>, SiftError> {
+fn pull_point_row(sh: u64, ptr: &RustHybState) -> Result<Option<(u64, f32)>, SiftError> {
     let has_mit = unsafe { !(*hyb_matches_ptr(ptr)).it.is_null() };
     loop {
         check_interrupts()?;
@@ -328,7 +328,7 @@ fn pull_or_match_row(sh: u64, ptr: *mut RustHybState) -> Result<Option<u64>, Sif
             }
             loop {
                 let got =
-                    sift_match_page_next(hyb_pm_ptr(ptr), &raw mut (*ptr).agg_pm_word, &mut key);
+                    sift_match_page_next(hyb_pm_ptr(&*ptr), &raw mut (*ptr).agg_pm_word, &mut key);
                 if got {
                     break;
                 }
@@ -474,7 +474,7 @@ pub fn hyb_point_fold_loop_impl(
             let got = if is_or_matches {
                 pull_or_match_row(sh, ptr)?.map(|k| (k, 0.0f32))
             } else {
-                pull_point_row(sh, ptr)?
+                pull_point_row(sh, &*ptr)?
             };
             let Some((key, score)) = got else {
                 break;
@@ -516,7 +516,7 @@ pub unsafe fn hyb_par_iter_hit_impl(
         loop {
             let k = loop {
                 let hit = {
-                    let pm_ref = &mut *hyb_pm_ptr(ptr);
+                    let pm_ref = &mut *hyb_pm_ptr(&*ptr);
                     hybrid_match_page_next(&mut pm_ref.offmask, pm_ref.blk, &mut (*ptr).agg_pm_word)
                 };
                 if let Some(hit) = hit {
@@ -525,7 +525,7 @@ pub unsafe fn hyb_par_iter_hit_impl(
                 if s1_exec_6(50, [0, 0, it, pm_u, 0, 0], 29, 0)?[0] == 0 {
                     return Ok(false);
                 }
-                let blk = (*hyb_pm_ptr(ptr)).blk;
+                let blk = (*hyb_pm_ptr(&*ptr)).blk;
                 if blk < blk_lo {
                     continue;
                 }
@@ -536,7 +536,7 @@ pub unsafe fn hyb_par_iter_hit_impl(
             };
             let off = (k & 0xFFFF) as usize;
             let sure = {
-                let pm_ref = &*hyb_pm_ptr(ptr);
+                let pm_ref = &*hyb_pm_ptr(&*ptr);
                 !pm_ref.recheck
                     || (off > 0 && ((pm_ref.sure[(off - 1) >> 6] >> ((off - 1) & 63)) & 1) != 0)
             };

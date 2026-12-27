@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_f2a_scope_shift_u32(
 pub unsafe fn sift_rs_f2a_sdict_write(
     dr: &SiftScopeDictC,
     out: *mut StringInfoDataC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut off = 0u64;
@@ -182,7 +182,7 @@ pub unsafe fn sift_rs_f2a_sdict_write(
 pub unsafe fn sift_rs_f2a_sdict_write_stream(
     out: *mut SiftScopeWriteC,
     d: *const SiftScopeDictC,
-    wide: *mut bool,
+    wide: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -444,7 +444,7 @@ pub unsafe fn sift_rs_f2a_scope_write_flat(
     arg: *mut c_void,
     bytes: *const c_void,
     n: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_emit(1);

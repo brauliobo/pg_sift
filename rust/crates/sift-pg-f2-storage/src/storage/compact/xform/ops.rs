@@ -565,8 +565,8 @@ pub unsafe fn sift_rs_xform_to_scope_log(
 }
 pub unsafe fn sift_rs_xform_has_folded(
     rel: *mut HostRel,
-    retired: *const u64,
-    nretired: u32,
+    retired: &[u64],
+
     deltas_only: bool,
     rows_inout: *mut u64,
     folded_out: *mut bool,
@@ -574,7 +574,7 @@ pub unsafe fn sift_rs_xform_has_folded(
     if folded_out.is_null() {
         return Err(invalid_err("null folded_out"));
     }
-    let ret_slice = unsafe { opt_slice(retired, nretired as usize) };
+    let ret_slice = retired;
     let mut host = PgResolveHost {
         rel,
         part: ptr::null(),
@@ -629,8 +629,8 @@ pub unsafe fn sift_rs_xform_read_preagg_corrs(
     }
 }
 pub(crate) unsafe fn sift_rs_xform_max_seq_at_ver(
-    dir: *const CSiftTransformDirEntry,
-    ndir: u32,
+    dir: &[CSiftTransformDirEntry],
+
     max_manifest_version: u64,
     seq_out: *mut u64,
 ) -> Result<(), SiftError> {
@@ -638,10 +638,7 @@ pub(crate) unsafe fn sift_rs_xform_max_seq_at_ver(
         if seq_out.is_null() {
             return Err(invalid_err("null seq_out"));
         }
-        let entries: Vec<SiftTransformDirEntry> = (opt_slice(dir, ndir as usize))
-            .iter()
-            .map(c_dir_to_rust)
-            .collect();
+        let entries: Vec<SiftTransformDirEntry> = (dir).iter().map(c_dir_to_rust).collect();
         *seq_out = max_seq_at_manifest_version(&entries, max_manifest_version);
         Ok(())
     }

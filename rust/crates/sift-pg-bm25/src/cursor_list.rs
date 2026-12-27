@@ -184,7 +184,7 @@ fn ls_at(
 pub unsafe fn sift_rs_ls_seek(
     c: *mut SiftCur,
     target: u32,
-    err_out: *mut *const c_char,
+    err_out: &mut *const c_char,
 ) -> *const SiftGrp {
     unsafe {
         set_err(err_out, ptr::null());
@@ -214,7 +214,7 @@ pub unsafe fn sift_rs_ls_seek(
             i += 1;
         }
         if i >= n {
-            return cur_ended(c);
+            return cur_ended(&mut *c);
         }
         let base = i;
         let first_tid = match ls_at(ls, no_tf, &mut i, target) {
@@ -265,7 +265,7 @@ pub unsafe fn sift_rs_ls_seek(
         cur_found(c, gid, b.w, b.pages, (*c).buf, base, i - base)
     }
 }
-pub unsafe fn sift_rs_cur_gids(c: *mut SiftCur, out: *mut u32, err_out: *mut *const c_char) -> u32 {
+pub unsafe fn sift_rs_cur_gids(c: *mut SiftCur, out: *mut u32, err_out: &mut *const c_char) -> u32 {
     unsafe {
         set_err(err_out, ptr::null());
         let (mut ng, n) = (0u32, (*c).u.ls.n);
@@ -316,7 +316,7 @@ unsafe fn read_ef_blk(
     prev: u64,
     cnt: u32,
     no_tf: bool,
-    err_out: *mut *const c_char,
+    err_out: &mut *const c_char,
 ) -> Option<EfBlk> {
     unsafe {
         let mut b = EfBlk {
@@ -338,9 +338,9 @@ unsafe fn read_ef_blk(
 }
 pub unsafe fn sift_rs_cur_gid_span(
     c: *const SiftCur,
-    lo: *mut u32,
-    hi: *mut u32,
-    err_out: *mut *const c_char,
+    lo: &mut u32,
+    hi: &mut u32,
+    err_out: &mut *const c_char,
 ) {
     unsafe {
         set_err(err_out, ptr::null());
@@ -382,7 +382,7 @@ pub unsafe fn sift_rs_cur_grouped_init(
     buf: *mut u8,
     read: Option<unsafe extern "C" fn(*mut SiftCur, u64, u32) -> *const u8>,
     gr_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
-    err_out: *mut *const c_char,
+    err_out: &mut *const c_char,
 ) {
     unsafe {
         set_err(err_out, ptr::null());
@@ -460,7 +460,7 @@ pub unsafe fn sift_rs_cur_blob_init(
     buf: *mut u8,
     ls_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
     gr_seek_fn: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
-    err_out: *mut *const c_char,
+    err_out: &mut *const c_char,
 ) {
     unsafe {
         set_err(err_out, ptr::null());
@@ -584,9 +584,9 @@ pub unsafe fn sift_rs_cur_tids_init(
         (*c).u.ls.w = sift_w_for(maxoff);
     }
 }
-pub unsafe fn sift_rs_sort_and_kids(kid: *mut *mut SiftCur, est: *mut u64, k: c_int) {
+pub fn sift_rs_sort_and_kids(kid: &mut [*mut SiftCur], est: &mut [u64], k: c_int) {
     let ku = k.max(0) as usize;
-    let (kids, estimates) = unsafe { (opt_slice_mut(kid, ku), opt_slice_mut(est, ku)) };
+    let (kids, estimates) = (kid, est);
     for i in 1..ku {
         let pos = estimates[..i].partition_point(|&e| e <= estimates[i]);
         if pos < i {
@@ -679,7 +679,7 @@ pub unsafe fn sift_rs_or_merge_at(c: *mut SiftCur, mg: u32, hlen: c_int) {
         (*c).state = 1;
     }
 }
-pub unsafe fn sift_rs_gr_peek_off(cr: &SiftCur, off_out: *mut u64) -> c_int {
+pub unsafe fn sift_rs_gr_peek_off(cr: &SiftCur, off_out: &mut u64) -> c_int {
     unsafe {
         let i = cr.u.gr.pi - cr.u.gr.first;
         let key = *cr.u.gr.key.add(i as usize);

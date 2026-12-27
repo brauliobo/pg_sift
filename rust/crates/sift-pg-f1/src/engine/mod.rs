@@ -126,7 +126,7 @@ pub(crate) fn sift_rs_eng_strat_range(strat: c_int, v: i64, lo: &mut i64, hi: &m
     *hi = rhi;
     true
 }
-pub unsafe fn sift_rs_eng_walk_budget_calc(
+pub fn sift_rs_eng_walk_budget_calc(
     rows: f64,
     relpages: f64,
     vis: f64,
@@ -134,7 +134,7 @@ pub unsafe fn sift_rs_eng_walk_budget_calc(
     cur_rows: u64,
     skip_rows: u64,
     uquals: bool,
-    out_budget: *mut u64,
+    out_budget: &mut u64,
 ) -> bool {
     let denom = 1.0 - corr * corr * (1.0 - GORD_NEXT_FETCH);
     let fetches = (rows / GORD_UNIT_FETCH
@@ -145,7 +145,7 @@ pub unsafe fn sift_rs_eng_walk_budget_calc(
     if fetches < winners {
         return false;
     }
-    unsafe { *out_budget = (fetches - winners) as u64 };
+    *out_budget = (fetches - winners) as u64;
     true
 }
 pub(crate) fn sift_rs_eng_walk_rows_est(
@@ -373,11 +373,11 @@ pub(crate) fn sift_agg_stream_joined(
     any
 }
 #[inline]
-pub(crate) unsafe fn sift_agg_ext_stream(
-    x: *const crate::execution_kernels::agg_abi::CSiftAggExt,
+pub(crate) fn sift_agg_ext_stream(
+    x: &crate::execution_kernels::agg_abi::CSiftAggExt,
     s: c_int,
 ) -> *const crate::execution_kernels::agg_abi::CSiftAggXElem {
-    let xr = unsafe { &*x };
+    let xr = x;
     if s == 0 {
         core::ptr::addr_of!(xr.elem)
     } else {
@@ -386,11 +386,11 @@ pub(crate) unsafe fn sift_agg_ext_stream(
 }
 #[inline]
 pub(crate) unsafe fn sift_agg_ext_stream_names(
-    x: *const crate::execution_kernels::agg_abi::CSiftAggExt,
+    x: &crate::execution_kernels::agg_abi::CSiftAggExt,
     s: c_int,
 ) -> *mut core::ffi::c_void {
     unsafe {
-        let xr = &*x;
+        let xr = x;
         if s == 0 {
             xr.elem_names
         } else {
@@ -400,11 +400,11 @@ pub(crate) unsafe fn sift_agg_ext_stream_names(
 }
 #[inline]
 pub(crate) unsafe fn sift_agg_ext_stream_array(
-    x: *const crate::execution_kernels::agg_abi::CSiftAggExt,
+    x: &crate::execution_kernels::agg_abi::CSiftAggExt,
     s: c_int,
 ) -> *mut core::ffi::c_void {
     unsafe {
-        let xr = &*x;
+        let xr = x;
         if s == 0 {
             if xr.elem_array.is_null() {
                 core::ptr::null_mut()
@@ -438,10 +438,10 @@ pub(crate) fn sift_agg_key_bin_ptr(
 #[inline]
 pub(crate) unsafe fn sift_agg_unnest_cardinality_input(
     e: *const crate::execution_kernels::agg_abi::CSiftAggXElem,
-    c: *const crate::abi::src::SiftAggInColC,
+    c: &crate::abi::src::SiftAggInColC,
 ) -> bool {
     use sift_abi::pg::INT4OID;
-    let (er, cr) = unsafe { (&*e, &*c) };
+    let (er, cr) = unsafe { (&*e, c) };
     er.r#fn == ELEM_UNNEST
         && er.group_leaf >= 0
         && cr.typid == INT4OID

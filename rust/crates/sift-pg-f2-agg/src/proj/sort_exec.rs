@@ -173,7 +173,7 @@ unsafe fn needs_vet(
     }
     unsafe { !sift_proj_preds_decidable(preds, npreds, row) }
 }
-pub(crate) unsafe fn stream_close(p: &mut CPartStream, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn stream_close(p: &mut CPartStream, err: &mut SiftErrBuf) {
     if p.cur.is_null() {
         return;
     }
@@ -195,7 +195,8 @@ pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
             let p = &mut *p_ptr.cast::<CPartStream>();
             while !p.cur.is_null() {
                 let mut tid = 0u64;
-                let got = sift_r3_pg_sort_cursor_step(p.cur, p.pps, p.ncols, p.row, &mut tid, err);
+                let got =
+                    sift_r3_pg_sort_cursor_step(p.cur, p.pps, p.ncols, p.row, &mut tid, &mut *err);
                 if err_failed(err) || !got {
                     break;
                 }
@@ -203,7 +204,7 @@ pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
                 if v == SRV_END {
                     break;
                 }
-                let dead = sift_r3_pg_sort_row_dead(p.dead, tid, err);
+                let dead = sift_r3_pg_sort_row_dead(p.dead, tid, &mut *err);
                 if err_failed(err) {
                     break;
                 }
@@ -227,7 +228,7 @@ pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
                     }
                 }
             }
-            stream_close(p, err);
+            stream_close(p, &mut *err);
             false
         })();
         finish_out(out, err, _res)
@@ -271,7 +272,7 @@ fn query_with_preds(hv: &CProjHostView, rq: &CSiftAggProjQuery) -> CSiftAggProjQ
         q.npred = 0;
         for k in 0..hv.npreds.max(0) as usize {
             let pred = hv.preds.add(k);
-            q.pred[q.npred as usize] = sift_agg_proj_query_pred(pred);
+            q.pred[q.npred as usize] = sift_agg_proj_query_pred(&*pred);
             q.npred += 1;
             let (leaf, mut seen) = ((*pred).leaf, false);
             for i in 0..q.nread.max(0) as usize {
@@ -377,7 +378,7 @@ pub(crate) unsafe fn init_stream(
             s.hv.npreds,
             s.seek_cx,
             &mut seeked,
-            err,
+            &mut *err,
         );
         return_on_error!(err);
         if seeked {
@@ -422,8 +423,8 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
     vet_arg: *mut c_void,
     vet_all: bool,
     cx: *mut HostMemCtx,
-    out: *mut *mut SiftAggSortScan,
-    err: *mut SiftErrBuf,
+    out: &mut *mut SiftAggSortScan,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: *mut SiftAggSortScan = (|| -> *mut SiftAggSortScan {
@@ -575,7 +576,7 @@ pub(crate) unsafe fn sift_agg_proj_sort_stats(s: *const SiftAggSortScan) -> CSif
 }
 pub(crate) unsafe fn sift_r3_rs_proj_sort_end(
     s: *mut SiftAggSortScan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         (|| {

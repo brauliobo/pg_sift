@@ -34,6 +34,7 @@ use core::ptr;
 use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 pub const SIFT_L0_SLAB_NOCRC_OPEN: u16 = 16;
 pub const SIFT_L0_HREF_MIDTXN: u16 = 1;
 pub const SIFT_L0_HREF_UPDATE_NEW: u16 = 2;
@@ -60,8 +61,8 @@ pub use crate::f2::storage::l0::ops::pg::slab::{
 pub(crate) unsafe fn sift_r3_l0h_slab_is_href_try(
     rel: *mut HostRel,
     blk: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut buf = HostBuf::INVALID;
     sift_pg_base::try_status!(unsafe {
@@ -78,8 +79,8 @@ pub(crate) unsafe fn sift_r3_l0h_chain_takes_try(
     part_id: u64,
     tail: u32,
     n: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut buf = HostBuf::INVALID;
@@ -118,9 +119,9 @@ pub(crate) unsafe fn sift_r3_l0h_chain_takes_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_l0h_hot_result(hot: u32, out: *mut c_int) -> bool {
+pub(crate) fn sift_r3_l0h_hot_result(hot: u32, out: &mut c_int) -> bool {
     if let Some(r) = sift_f2_l0::l0_wire::l0_hot_result(hot) {
-        unsafe { *out = r };
+        *out = r;
         true
     } else {
         false
@@ -200,7 +201,7 @@ pub unsafe fn sift_l0_href_add(pg: *mut c_char, refs: *const CL0HeapRef, k: u32)
         ptr::copy_nonoverlapping(refs, dst, k as usize);
         let mut lo = 0u64;
         let mut hi = 0u64;
-        for entry in sift_pg_base::guard::opt_slice(refs, k as usize) {
+        for entry in opt_slice(refs, k as usize) {
             let xmin = entry.xmin;
             if !xid_is_normal(xmin) {
                 continue;

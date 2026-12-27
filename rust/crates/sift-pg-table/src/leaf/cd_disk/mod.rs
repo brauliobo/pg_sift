@@ -283,14 +283,14 @@ pub unsafe fn cdc_fate_free(plan: *mut CSiftColDeltaCompactPlan) {
     }
 }
 pub unsafe fn cdc_page_recs_begin_try(
-    src: *const CSiftColDeltaPageSource,
+    src: &CSiftColDeltaPageSource,
     idx: c_int,
     recs_out: &mut *mut u8,
     offs_out: &mut *mut u32,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let s = unsafe { &*src };
+    let s = src;
     let mut io = CSiftF2PgIo {
         a: 5,
         p1: s.page as *mut c_void,
@@ -367,7 +367,7 @@ pub unsafe fn cdc_emit_try(
     emit: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
     ctx: *mut c_void,
     pg: *mut CSiftColDeltaBatch,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::leaf::sift_f2_pg_cd_op_try(
@@ -573,9 +573,9 @@ pub unsafe fn sift_col_delta_safe_cddir_entries(
     pid: u64,
     smv: u64,
     a: *const CSiftColDeltaAnchor,
-    e: *mut *mut CSiftColDeltaDirEntry,
-    db: *mut *mut u32,
-    nd: *mut c_int,
+    e: &mut *mut CSiftColDeltaDirEntry,
+    db: &mut *mut u32,
+    nd: &mut c_int,
 ) -> *const c_char {
     unsafe {
         let mut d = CSiftColDeltaDiskReader {

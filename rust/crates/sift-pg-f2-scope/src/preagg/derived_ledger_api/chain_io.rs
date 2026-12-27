@@ -592,7 +592,7 @@ unsafe extern "C" fn ledger_write_body(arg: *mut c_void) {
             sift_f2_chain_write(index, &spec)
         };
         let carry_syn =
-            !c.reuse_syn && !is_scope && sift_preagg_cost_synopsis_may_carry(ledger, previous);
+            !c.reuse_syn && !is_scope && sift_preagg_cost_synopsis_may_carry(&*ledger, previous);
         let mut synopsis = MaybeUninit::<SiftPreaggCostSynopsisC>::zeroed().assume_init();
         let mut scope_syn = MaybeUninit::<CScopePlanSynopsisBuf>::zeroed().assume_init();
         let (mut has_synopsis, mut has_scope_syn) = (false, false);

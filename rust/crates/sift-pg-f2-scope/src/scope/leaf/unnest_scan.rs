@@ -38,14 +38,14 @@ pub(crate) unsafe fn u_pg_try_col_read(
     unsafe { a.call(err) }
 }
 pub(crate) unsafe fn u_pg_heap_open(
-    u: *mut CUnRun,
+    u: &CUnRun,
     s: c_int,
     h: *mut CUHeapIter,
     catch_err: bool,
     ferr: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let ur = unsafe { &*u };
+    let ur = u;
     let ust = &ur.st[s as usize];
     let (d, isnull) = if !ust.arr.is_null() {
         let mut ev = leaf::custom_scan::ExecEvalExprSwitchContext::new(ust.arr, ur.econtext.cast());
@@ -90,13 +90,13 @@ pub(crate) unsafe fn u_pg_heap_open(
     SiftStatus::Ok
 }
 pub(crate) unsafe fn u_pg_heap_next(
-    u: *mut CUnRun,
-    h: *mut CUHeapIter,
+    u: &CUnRun,
+    h: &CUHeapIter,
     ev: *mut CSiftVec,
     n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let (ur, hr) = unsafe { (&*u, &*h) };
+    let (ur, hr) = (u, h);
     let ust = unsafe { &*hr.st };
     if !ust.rec.is_null() {
         let mut rn = leaf::custom_scan::AggRecfnNext::new(ust.rec, ur.ccx.cast(), ev.cast());
@@ -283,22 +283,20 @@ pub(crate) unsafe fn u_pg_row_test_one(
 pub(crate) unsafe fn u_pg_eval_param(
     es: *mut c_void,
     rhs: *const c_void,
-    typid: *mut u32,
-    val: *mut usize,
-    isnull: *mut bool,
-    ok_out: *mut bool,
+    typid: &mut u32,
+    val: &mut usize,
+    isnull: &mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = leaf::custom_scan::ExecEvalExpr::new(2, es, rhs.cast_mut());
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *ok_out = a.flag0;
-            if a.flag0 {
-                *typid = a.oid0;
-                *val = a.value0 as usize;
-                *isnull = a.flag1;
-            }
+        *ok_out = a.flag0;
+        if a.flag0 {
+            *typid = a.oid0;
+            *val = a.value0 as usize;
+            *isnull = a.flag1;
         }
     }
     st
@@ -400,8 +398,8 @@ pub(crate) unsafe fn u_pg_where_array_ops(
     vals_in: *mut usize,
     nvals_in: c_int,
     et_out: &mut u32,
-    vals_out: *mut *mut usize,
-    nulls_out: *mut *mut bool,
+    vals_out: &mut *mut usize,
+    nulls_out: &mut *mut bool,
     n_out: &mut c_int,
     arr_out: &mut usize,
     at_out: &mut u32,
@@ -422,12 +420,10 @@ pub(crate) unsafe fn u_pg_where_array_ops(
             a.u[0] = arr_in as u64;
             let st = unsafe { call_a(A_ARRAY_OP, &mut a, err) };
             if st == SiftStatus::Ok {
-                unsafe {
-                    *vals_out = a.p[0].cast();
-                    *nulls_out = a.p[1].cast();
-                    *n_out = a.s[0];
-                    *et_out = a.w[0];
-                }
+                *vals_out = a.p[0].cast();
+                *nulls_out = a.p[1].cast();
+                *n_out = a.s[0];
+                *et_out = a.w[0];
             }
             st
         }
@@ -501,12 +497,12 @@ pub(crate) unsafe fn u_pg_where_estate(u: *const CUnRun) -> *mut c_void {
 pub(crate) unsafe fn u_pg_elem_pushes<D>(
     x: *const CSiftAggExt,
     star: *mut c_void,
-    eqs_out: *mut *const c_void,
+    eqs_out: &mut *const c_void,
     elem: *mut c_int,
     dim: *mut *const D,
     key: *mut c_int,
     push: *mut CSiftStarPush,
-    npush_out: *mut c_int,
+    npush_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = leaf::custom_scan::AggStarElemPushes::new(
@@ -519,10 +515,8 @@ pub(crate) unsafe fn u_pg_elem_pushes<D>(
     );
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *eqs_out = a.arg0;
-            *npush_out = a.index1;
-        }
+        *eqs_out = a.arg0;
+        *npush_out = a.index1;
     }
     st
 }
@@ -633,7 +627,7 @@ pub(crate) unsafe fn u_pg_par_plan_scan(
     emit: *const c_void,
     arg: *mut c_void,
     out: *mut CSiftParPlan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut is = leaf::custom_scan::IndexBeginscan {
         arg0: heap.cast(),

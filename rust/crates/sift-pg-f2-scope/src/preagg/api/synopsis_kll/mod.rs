@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_preagg_summary_open(
         if sift_part_section_length(rel, part, sec) < size_of::<CDerivedListHdr>() as u64 {
             sift_host_derived_seg_corrupt(
                 rel,
-                sift_part_gen_of(part),
+                sift_part_gen_of(&*part),
                 c"The derived list header is truncated.".as_ptr(),
             );
         }

@@ -28,6 +28,7 @@ use core::ptr;
 use core::sync::atomic::AtomicBool;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct MemoPart {
@@ -133,7 +134,7 @@ pub(crate) unsafe fn sift_wide_memo_check(
         let mut eb = SiftErrBuf::default();
         let st = memo_name_key(&*(p), key, keylen, &mut len, &mut name, &mut eb);
         check_r3(st, &eb);
-        let hit = sift_rs_wmemo_check(name, len, lim as u64);
+        let hit = sift_rs_wmemo_check(opt_slice(name, len), lim as u64);
         pg_pfree(name);
         hit
     }
@@ -202,7 +203,11 @@ pub(crate) unsafe fn sift_wide_memo_hint(
     k: i64,
     theta: f32,
 ) {
-    unsafe { with_memo_name(p, l, |name, len| sift_rs_wmemo_hint(name, len, k, theta)) };
+    unsafe {
+        with_memo_name(p, l, |name, len| {
+            sift_rs_wmemo_hint(opt_slice(name, len), k, theta)
+        })
+    };
 }
 pub(crate) unsafe fn sift_wide_memo_warm(
     p: *mut CSiftPlan,
@@ -232,7 +237,7 @@ pub(crate) unsafe fn sift_wide_memo_warm(
             check_r3(st1, &eb);
         }
         let mut m = SiftWideMemo::default();
-        let hit = sift_rs_wmemo_find(name, len, nsegs, &mut m, mb, pg_cache_tick())
+        let hit = sift_rs_wmemo_find(opt_slice(name, len), nsegs, &mut m, mb, pg_cache_tick())
             && m.theta > f32::NEG_INFINITY;
         if hit {
             let (mut t1, mut t2) = (ptr::null_mut(), ptr::null_mut());
@@ -296,7 +301,7 @@ pub(crate) unsafe fn sift_prefix_cache_has(
         }
         let mut live_ndocs = 0u64;
         let mut eb = SiftErrBuf::default();
-        let st = seg_live_ndocs_status(seg.cast_mut(), &mut live_ndocs, &mut eb);
+        let st = seg_live_ndocs_status(&mut *seg.cast_mut(), &mut live_ndocs, &mut eb);
         check_r3(st, &eb);
         let probe = make_prefix_probe(
             &*(seg),
@@ -340,8 +345,8 @@ unsafe fn make_prefix_probe(
     }
 }
 unsafe fn seg_live_ndocs_status(
-    seg: *mut CSiftSegment,
-    out_ndocs: *mut u64,
+    seg: &mut CSiftSegment,
+    out_ndocs: &mut u64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut sum_dl = 0u64;
@@ -381,7 +386,7 @@ pub(crate) unsafe fn prefix_union_status(
         }
         if cached {
             let mut live_ndocs = 0u64;
-            crate::try_status!(seg_live_ndocs_status(seg, &mut live_ndocs, eb));
+            crate::try_status!(seg_live_ndocs_status(&mut *seg, &mut live_ndocs, eb));
             let mut cached_blob = ptr::null();
             let probe = make_prefix_probe(
                 &*(seg),
@@ -419,7 +424,7 @@ pub(crate) unsafe fn prefix_union_status(
         ));
         if cached {
             let mut live_ndocs = 0u64;
-            crate::try_status!(seg_live_ndocs_status(seg, &mut live_ndocs, eb));
+            crate::try_status!(seg_live_ndocs_status(&mut *seg, &mut live_ndocs, eb));
             pg_cache_lock();
             ensure_cache_reg(
                 &PREFIX_REG,

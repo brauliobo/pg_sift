@@ -188,7 +188,7 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
             ptr::null_mut(),
             &mut plan_base,
             ptr::null_mut(),
-            err,
+            &mut *err,
         );
         if has_err(err) || plan_base != base_oid {
             sr.rejected = true;
@@ -207,7 +207,7 @@ pub(crate) unsafe fn stored_ensure_ledger_inner(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            err,
+            &mut *err,
         );
         pg_mcxt_switch(old);
         if has_err(err) || full.rel.is_null() {
@@ -271,7 +271,7 @@ unsafe fn stored_cov_misses(
                 rr.preds.cast(),
                 rr.npred,
                 &mut implied,
-                err,
+                &mut *err,
             );
             return_on_error!(err, best);
         }
@@ -438,11 +438,11 @@ pub(crate) unsafe fn stored_residual_inner(
         let n = pg_list_len((*spec).vqual.cast());
         for i in 0..n {
             let clause = pg_list_nth((*spec).vqual.cast(), i);
-            let imp = pg_pred_implied(clause, ri.indpred, true, err);
+            let imp = pg_pred_implied(clause, ri.indpred, true, &mut *err);
             return_on_error!(err, spec);
             if !imp {
                 (*residual).vqual =
-                    pg_list_append_ptr((*residual).vqual.cast(), clause, err).cast();
+                    pg_list_append_ptr((*residual).vqual.cast(), clause, &mut *err).cast();
                 return_on_error!(err, spec);
                 if i < (*spec).vqual_prune_n {
                     (*residual).vqual_prune_n += 1;
@@ -462,7 +462,7 @@ pub unsafe fn sift_preagg_stored_residual(
         })
     }
 }
-pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored, err: &mut SiftErrBuf) {
     if stored.is_null() {
         return;
     }
@@ -494,7 +494,7 @@ pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored, err: *mu
 pub unsafe extern "C" fn sift_preagg_stored_close(stored: *mut CSiftPreaggStored) {
     unsafe { run_pg_ret(ptr::null_mut(), (), |eb| stored_close_inner(stored, eb)) }
 }
-pub(crate) unsafe fn stored_close_list_inner(stored: *mut c_void, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn stored_close_list_inner(stored: *mut c_void, err: &mut SiftErrBuf) {
     unsafe {
         let n = pg_list_len(stored.cast());
         for i in 0..n {

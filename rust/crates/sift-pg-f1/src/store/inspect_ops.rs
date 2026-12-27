@@ -14,7 +14,7 @@ use sift_pg_base::pg_leaf;
 pub(crate) unsafe fn f1s_orphan_sweep_rs(
     index: *mut sift_abi::HostRel,
     freed_out: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut seen, mut cand) = (ptr::null_mut(), ptr::null_mut());
     crate::try_status!(unsafe { sift_rs_r3_store_orphans(index, &mut seen, &mut cand, err) });
@@ -116,7 +116,7 @@ pub(crate) unsafe fn f1i_verify_run_rs(
     cxt_out: *mut *mut c_void,
     snap_out: *mut *mut sift_abi::HostSnap,
     errctx: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let ops = unsafe { &*(ops_ptr.cast::<CSiftF1VerifyOps>()) };
     let old_cx = current_mcxt();
@@ -221,7 +221,7 @@ pub(crate) fn part_set(row: &mut SegmentPartRow, col: usize, d: u64) {
 pub(crate) fn part_begin(
     row: &mut SegmentPartRow,
     kind: &CStr,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     row.v.fill(0);
     row.nulls.fill(true);
@@ -232,7 +232,7 @@ pub(crate) fn part_begin(
     }
     st
 }
-pub(crate) fn part_emit(row: &mut SegmentPartRow, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn part_emit(row: &mut SegmentPartRow, err: &mut SiftErrBuf) -> SiftStatus {
     let mut a = pg_leaf!(StoreColumn; n0: 1, p0: ptr::from_mut(row));
     unsafe { a.call(err) }
 }
@@ -289,7 +289,7 @@ pub(crate) unsafe fn insp_cb_dispatch(
 pub(crate) unsafe fn insp_space_dir_rs(
     r: *const InspectRelation,
     s_ptr: *mut CApiSpace,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (rel, am) = unsafe { ((*r).rel, (*r).am) };
     let mut snap = ptr::null_mut();
@@ -351,7 +351,7 @@ pub(crate) unsafe fn insp_space_dir_rs(
 pub(crate) unsafe fn insp_space_tbl_rs(
     r: *const InspectRelation,
     s_ptr: *mut CApiSpace,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = unsafe { (*r).rel };
     let st_rel = unsafe { sift_tbl_rel(rel) };
@@ -403,7 +403,7 @@ pub(crate) unsafe fn insp_space_tbl_rs(
 pub(crate) unsafe fn insp_parts_col_rs(
     row_p: *mut SegmentPartRow,
     rel: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let row = unsafe { &mut *row_p };
     let mut snap = ptr::null_mut();
@@ -449,7 +449,7 @@ pub(crate) unsafe fn insp_parts_col_rs(
 pub(crate) unsafe fn insp_parts_tbl_rs(
     row_p: *mut SegmentPartRow,
     rel: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let row = unsafe { &mut *row_p };
     let st_rel = unsafe { sift_tbl_rel(rel) };

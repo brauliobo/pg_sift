@@ -52,17 +52,17 @@ pub unsafe fn sift_key_val_encodable(c: *const SiftKeyCol, v: *const SiftKeyValC
     key_val_encodable(col, w)
 }
 pub unsafe fn sift_key_enc_val(
-    c: *const SiftKeyCol,
+    c: &SiftKeyCol,
     v: *const SiftKeyValC,
     out: *mut u8,
     cap: u32,
     truncated: *mut bool,
 ) -> u32 {
     unsafe {
-        if c.is_null() || v.is_null() || (cap > 0 && out.is_null()) {
+        if v.is_null() || (cap > 0 && out.is_null()) {
             return 0;
         }
-        let (col, val) = (&*c, &*v);
+        let (col, val) = (c, &*v);
         let Some(w) = c_val_to_wire(col, val) else {
             return 0;
         };
@@ -87,7 +87,7 @@ pub unsafe fn sift_key_enc_tuple(
     vals: *const SiftKeyValC,
     n: i32,
     out: *mut u8,
-    truncated: *mut bool,
+    truncated: &mut bool,
 ) -> u32 {
     unsafe {
         if s.is_null() || out.is_null() {
@@ -112,7 +112,7 @@ pub unsafe fn sift_key_enc_tuple(
         }
         match encode_key_tuple(spec, &wire_vals[..count], dst) {
             Ok((written, trunc)) => {
-                if trunc && !truncated.is_null() {
+                if trunc {
                     *truncated = true;
                 }
                 written as u32
@@ -125,14 +125,14 @@ pub unsafe fn sift_key_enc_tuple(
     }
 }
 pub unsafe fn sift_key_val_cmp(
-    c: *const SiftKeyCol,
+    c: &SiftKeyCol,
     a: *const SiftKeyValC,
     b: *const SiftKeyValC,
 ) -> i32 {
-    if c.is_null() || a.is_null() || b.is_null() {
+    if a.is_null() || b.is_null() {
         return 0;
     }
-    let (col, va, vb) = unsafe { (&*c, &*a, &*b) };
+    let (col, va, vb) = unsafe { (c, &*a, &*b) };
     let (Some(wa), Some(wb)) = (c_val_to_wire(col, va), c_val_to_wire(col, vb)) else {
         return 0;
     };

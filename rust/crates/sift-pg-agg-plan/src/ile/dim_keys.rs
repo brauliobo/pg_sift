@@ -260,7 +260,7 @@ pub unsafe extern "C" fn sift_agg_dim_path(
                     let is_uniq_1 = (ix5[0] & 1) != 0 && ix5[1] == 1;
                     let entries = if count > 0 && !is_uniq_1 {
                         let (mut samples, mut lim) = (0i32, 0.0f64);
-                        unsafe { sift_rs_dim_sample_params(count, cutoff, &mut samples, &mut lim) };
+                        sift_rs_dim_sample_params(count, cutoff, &mut samples, &mut lim);
                         native::join_path_f64(
                             6,
                             u64::from(relid),

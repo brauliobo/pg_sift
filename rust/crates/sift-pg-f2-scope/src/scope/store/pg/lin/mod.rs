@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_pg_dim_plan_write_fs(
     fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
     plan: *const CSiftScopeDimPlan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut f = ptr::null_mut();
@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_pg_dim_plan_read_fs(
     n: u32,
     dbytes: usize,
     plan: *mut CSiftScopeDimPlan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut f = ptr::null_mut();
@@ -195,10 +195,10 @@ pub(crate) unsafe fn sift_pg_transform_part_blocks(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     keep: *const sift_pg_col::host::types::CSiftPart,
-    ext_out: *mut *mut CSiftExtent,
-    n_out: *mut i32,
+    ext_out: &mut *mut CSiftExtent,
+    n_out: &mut i32,
     handled_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ext_out = ptr::null_mut();
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_pg_transform_to_scope_log(
     rel: *mut HostRel,
     log: *mut CSiftLineageLog,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_pg_transform_find_lineage_ref(
     rel: *mut HostRel,
     sref: *mut CSiftManifestScopeRef,
     found_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u1: u64 = 0;
     unsafe {
@@ -256,7 +256,7 @@ pub(crate) unsafe fn sift_pg_transform_prepare_generic(
     fd: bool,
     fb: *const CSiftLineageFoldBuf,
     pr: *mut ScopeLineagePrepared,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
     no: i32,
     fb: *const CSiftLineageFoldBuf,
     pr: *mut ScopeLineagePrepared,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let dr = dr_raw.cast::<crate::shared::CSiftTransformDraft>();
@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_pg_transform_attach_draft(
 pub(crate) unsafe fn sift_pg_transform_abort(
     rel: *mut HostRel,
     pr: *mut ScopeLineagePrepared,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_pg_transform_has_folded_check(
     rows: *mut u64,
     has_root_out: &mut bool,
     res_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *has_root_out = false;
@@ -386,7 +386,7 @@ pub(crate) unsafe fn sift_pg_transform_has_folded_check(
 pub(crate) unsafe fn sift_pg_transform_root_exists(
     rel: *mut HostRel,
     exists_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *exists_out = false;
@@ -397,10 +397,10 @@ pub(crate) unsafe fn sift_pg_transform_read_part_ev(
     rel: *mut HostRel,
     pt: *mut sift_pg_col::host::types::CSiftPart,
     flags_out: &mut u32,
-    srcs_out: *mut *mut u64,
+    srcs_out: &mut *mut u64,
     nsrc_out: &mut u32,
     found_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut found, mut ev) = (false, core::mem::zeroed::<TransformEventView>());
@@ -441,7 +441,7 @@ pub(crate) unsafe fn sift_pg_transform_prune_gens(
     ngens: u32,
     mver: u64,
     mack: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut named = [0u64; 135]; // SiftU64Set (1080 bytes)
@@ -478,7 +478,7 @@ pub(crate) unsafe fn sift_pg_w6b_transform_repoint(
     rel: *mut HostRel,
     cur: &CSiftManifestScopeRef,
     upd: &CSiftManifestScopeRef,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -489,7 +489,7 @@ pub(crate) unsafe fn sift_pg_w6b_transform_repoint(
 pub(crate) unsafe fn collect_derived_vec(
     rel: *mut HostRel,
     preagg: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Vec<u32>, SiftStatus> {
     let mut ca_u1: u64 = 0;
     let mut ca_u2: u64 = 0;

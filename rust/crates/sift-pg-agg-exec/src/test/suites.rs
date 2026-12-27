@@ -704,7 +704,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
         let (keys, _) = if k_isnull {
             (Vec::new(), Vec::new())
         } else {
-            read_i32_arr(fcinfo, 1, err)?
+            read_i32_arr(fcinfo, 1, &mut *err)?
         };
         let batch = (fc_i32(fcinfo, 2, err)? as usize).min(SIFT_VEC_LEN).max(1);
         let fused = fc_bool(fcinfo, 3, err)?;

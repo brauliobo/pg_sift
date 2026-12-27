@@ -30,7 +30,7 @@ pub unsafe fn sift_rs_tbl_f2_index_validate_scan(
     info: *mut c_void,
     snap: *mut sift_abi::HostSnap,
     state: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {

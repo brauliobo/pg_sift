@@ -53,7 +53,7 @@ pub unsafe fn sift_f2a_probe_box_new(
     nkeys: u32,
     npairs: u64,
     out: *mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a =
@@ -272,7 +272,7 @@ pub(crate) unsafe fn sift_f2a_pck2_init_probe(
     has_multi: bool,
     first_multi: i64,
     out: *mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let vt = indexed_probe_vt(
         pck2_pr_lb as *const c_void,
@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_f2a_cow_init_probe(
     npairs: u64,
     repeat: bool,
     out: *mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let vt = F2aProbeVtableC {
         lookup_member: cow_pr_lookup as *const c_void,
@@ -321,7 +321,7 @@ pub(crate) unsafe fn sift_f2a_route_init_probe(
     has_multi: bool,
     first_multi: i64,
     out: *mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let view = crate::f2::cube::palloc(core::mem::size_of::<SiftRouteViewC>(), false);

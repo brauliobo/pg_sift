@@ -356,7 +356,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
         let mut months = months.assume_init();
         let rr = &*r;
         if has_time && rr.nmonths > 0 {
-            let dir_off = sift_f2a_l2_month_dir_off(r);
+            let dir_off = sift_f2a_l2_month_dir_off(&*r);
             let csz = size_of::<SiftScopeMonthCellC>() as u64;
             for j in 0..u32::from(rr.nmonths) {
                 let mut cell = SiftScopeMonthCellC::default();

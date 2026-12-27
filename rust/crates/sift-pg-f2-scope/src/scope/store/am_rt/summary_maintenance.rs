@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
 #[inline]
 pub(super) unsafe fn note_scope_full_build(
     kind: *const c_char,
@@ -532,8 +533,8 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
             };
         open_part(old_root.header_blk, old_root.part_gen, &mut old_p);
         open_part(new_root.header_blk, new_root.part_gen, &mut new_p);
-        let old_is_dj = sift_scope_dj_read_hdr(index, old_p, &raw mut old_dj);
-        let new_is_dj = sift_scope_dj_read_hdr(index, new_p, &raw mut new_dj);
+        let old_is_dj = sift_scope_dj_read_hdr(index, old_p, &mut old_dj);
+        let new_is_dj = sift_scope_dj_read_hdr(index, new_p, &mut new_dj);
         if new_is_dj && !old_is_dj && new_dj.base_header_blk == old_root.header_blk {
             let _ = sift_pg_mcxt_switch(old_cx);
             delete_mcxt(index, cx.cast());
@@ -604,10 +605,7 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                 let spans = (old_dir as *const CScopeCowDir)
                     .add(1)
                     .cast::<CScopeCowSpan>();
-                for (i, sp) in sift_pg_base::guard::opt_slice(spans, old_n as usize)
-                    .iter()
-                    .enumerate()
-                {
+                for (i, sp) in opt_slice(spans, old_n as usize).iter().enumerate() {
                     *old_refs.add(i) = CCowBlockRef {
                         header_blk: sp.header_blk,
                         pad: 0,
@@ -636,16 +634,14 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
             let (mut drop_refs, mut ndrop) = (ptr::null_mut(), 0u32);
             crate::pg_result(index, || {
                 sift_rs_f2b_diff_cow_superseded(
-                    old_refs,
-                    old_n,
-                    new_blks,
-                    new_n,
+                    opt_slice(old_refs, old_n as usize),
+                    opt_slice(new_blks, new_n as usize),
                     INVALID_BLOCK_NUMBER,
                     &mut drop_refs,
                     &mut ndrop,
                 )
             });
-            for &dr in sift_pg_base::guard::opt_slice(drop_refs, ndrop as usize) {
+            for &dr in opt_slice(drop_refs, ndrop as usize) {
                 pg_rs_call(index, |eb| {
                     sift_pg_w6a_part_blocks_add(index, dr.header_blk, dr.part_gen, &mut vec, eb)
                 });

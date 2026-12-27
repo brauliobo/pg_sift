@@ -135,7 +135,7 @@ unsafe fn run_fuse_entry(
     bool_out: *mut bool,
     bool2_out: *mut bool,
     u8_out: *mut u8,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {

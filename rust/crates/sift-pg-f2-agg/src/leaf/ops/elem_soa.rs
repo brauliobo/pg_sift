@@ -48,11 +48,11 @@ pub(crate) unsafe fn sift_f2e_pg_part_dict_load(
 pub(crate) unsafe fn sift_f2e_pg_gran_hdr_chunk_no_overflow(
     o: *const CSiftF2GranOffer,
     phys: c_int,
-    hdr_io: *mut *const c_void,
-    rec_io: *mut *mut c_void,
+    hdr_io: &mut *const c_void,
+    rec_io: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut hdr = unsafe { *hdr_io };
+    let mut hdr = *hdr_io;
     if hdr.is_null() {
         let mut oa = leaf::preaggregate::Rel1064::new(4, o.cast_mut().cast());
         unsafe { oa.call(err) };
@@ -61,10 +61,10 @@ pub(crate) unsafe fn sift_f2e_pg_gran_hdr_chunk_no_overflow(
         if unsafe { op.call(err) } != SiftStatus::Ok {
             return false;
         }
-        unsafe {
-            *rec_io = op.arg0;
-            *hdr_io = op.arg1;
-        }
+
+        *rec_io = op.arg0;
+        *hdr_io = op.arg1;
+
         hdr = op.arg1;
     }
     let mut ov = leaf::preaggregate::Chunks::new(phys, hdr.cast_mut());
@@ -346,7 +346,7 @@ static SOA_HAS_BIN: [AtomicBool; SIFT_AGG_MAX_KEYS] =
 pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(
     pa: *const c_void,
     pb: *const c_void,
-    _o: *const CSiftF2GranOffer,
+    _o: &CSiftF2GranOffer,
     allow_soa_only: bool,
     spec: *mut CSiftPreaggReadSpec,
     cd_out: &mut *const CSiftPreaggCubeDesc,

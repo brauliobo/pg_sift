@@ -27,9 +27,9 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
     idx: c_int,
     skip: u32,
     mut count: u32,
-    recs_out: *mut *mut u8,
-    offs_out: *mut *mut u32,
-    n_out: *mut u32,
+    recs_out: &mut *mut u8,
+    offs_out: &mut *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     if page.is_null() {
         return Err(SiftError::corrupt_data(

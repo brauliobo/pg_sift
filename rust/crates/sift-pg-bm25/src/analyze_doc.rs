@@ -259,14 +259,13 @@ pub unsafe fn sift_rs_analyze_emit_word(
     max_term_bytes: c_int,
     out_terms: *mut SiftSourceTerm,
     out_cap: c_int,
-    out_count: *mut c_int,
+    out_count: &mut c_int,
 ) {
     unsafe {
         let Some(an) = a.as_mut() else {
             return;
         };
-        if word.is_null() || wlen <= 0 || out_terms.is_null() || out_count.is_null() || out_cap <= 0
-        {
+        if word.is_null() || wlen <= 0 || out_terms.is_null() || out_cap <= 0 {
             return;
         }
         let wbytes = slice::from_raw_parts(word.cast::<u8>(), wlen as usize);

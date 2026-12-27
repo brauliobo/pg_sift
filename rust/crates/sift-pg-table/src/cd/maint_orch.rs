@@ -13,6 +13,7 @@ use crate::cd::watch::{
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::SIFT_CD_ATT_TID_REMAP;
+use crate::guard::opt_slice;
 use crate::host::{sift_col_delta_collected, sift_col_delta_collector_free};
 use crate::types::CSiftColDeltaCollector;
 use core::ffi::{c_char, c_int, c_void};
@@ -21,6 +22,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::call_host;
+use sift_pg_base::guard::opt_slice_mut;
 #[repr(C)]
 struct McNews {
     vis: *mut c_void,
@@ -136,7 +138,7 @@ pub unsafe fn mc_build_slot_rs(
     oown: &mut bool,
     osm: &mut *mut c_void,
     oadv: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _ = (sift_col_delta_watch_read, cd_vt_entries);
@@ -233,9 +235,9 @@ pub unsafe fn mc_build_slot_rs(
                     {
                         let _ = sift_rs_mc_gens_snapshot(
                             mc_gens,
-                            g_pgs.as_mut_ptr(),
+                            opt_slice_mut(g_pgs.as_mut_ptr(), (n_gens as c_int).max(0) as usize),
                             g_cols.as_mut_ptr(),
-                            g_mgs.as_mut_ptr(),
+                            opt_slice_mut(g_mgs.as_mut_ptr(), (n_gens as c_int).max(0) as usize),
                             n_gens as c_int,
                         );
                     }
@@ -302,7 +304,7 @@ pub unsafe fn mc_build_slot_rs(
                             )
                             .cast::<CMapGenResult>()
                         };
-                        let bg_slice = crate::guard::opt_slice(bgens, nbgens.max(0) as usize);
+                        let bg_slice = opt_slice(bgens, nbgens.max(0) as usize);
                         *og = arr;
                         *ong = n_gens as c_int;
                         for i in 0..n_gens {

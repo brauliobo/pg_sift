@@ -180,18 +180,19 @@ pub(crate) unsafe fn setup_pipe(
             for k in 0..(xd.nkeys.max(0) as usize) {
                 if xd.kx[k] == 0 {
                     let key = sift_agg_xdim_key_col(ptr::from_ref(xd).cast(), k as c_int);
-                    pr.fslot[d][k] = slot_of(s, first, &key, false, headerless, err);
+                    pr.fslot[d][k] = slot_of(s, first, &key, false, headerless, &mut *err);
                     return_on_error!(err);
                 }
             }
         }
         for i in 0..(x.nrcol.max(0) as usize) {
-            pr.rslot[i] = slot_of(s, first, &x.rcol[i], false, headerless, err);
+            pr.rslot[i] = slot_of(s, first, &x.rcol[i], false, headerless, &mut *err);
             return_on_error!(err);
         }
         for i in 0..(spec.nkeys.max(0) as usize) {
             let takes = sift_agg_key_takes_nan(spec, i as c_int);
-            *pr.key_slot.add(i) = slot_of(s, first, &*spec.key.add(i), takes, headerless, err);
+            *pr.key_slot.add(i) =
+                slot_of(s, first, &*spec.key.add(i), takes, headerless, &mut *err);
             return_on_error!(err);
         }
         for b in 0..((*s).nbins.max(0) as usize) {
@@ -208,7 +209,7 @@ pub(crate) unsafe fn setup_pipe(
                     &*vc,
                     vec_takes_nan(spec, v as c_int),
                     headerless,
-                    err,
+                    &mut *err,
                 )
             };
             return_on_error!(err);
@@ -242,7 +243,7 @@ pub(crate) unsafe fn setup_pipe(
 pub(crate) unsafe fn planned_col_slots(
     s: &CAggScan,
     first: *const c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> c_int {
     unsafe {
         let spec = &*s.spec;

@@ -167,7 +167,7 @@ unsafe fn commit_partition(
     slot: c_int,
     cutoff: i64,
     horizon: u64,
-    res: *mut SiftDropResult,
+    res: &mut SiftDropResult,
     e: &CSiftPartitionEntry,
 ) {
     unsafe {

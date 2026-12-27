@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
                 r,
                 cx,
                 out.add(i),
-                err,
+                &mut *err,
             );
             return_on_error!(err, false);
             if ok {
@@ -346,7 +346,7 @@ pub(crate) unsafe fn sift_f2_agg_can_part_dict(s: *const c_void) -> bool {
 pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
     arg: *mut c_void,
     b_ptr: *const CF2Batch,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (s, b) = (arg, &*b_ptr);
@@ -403,9 +403,9 @@ pub unsafe fn sift_r3_rs_f2_index_datum(
     head: *const CColView,
     r: c_int,
     cx: *mut HostMemCtx,
-    d_out: *mut usize,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    d_out: &mut usize,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = sift_f2as_pg_datum_one(0, def, typid, typlen, typbyval, head, r, cx, d_out, err);
@@ -421,9 +421,9 @@ pub unsafe fn sift_r3_rs_f2_table_datum(
     cv: *const CColView,
     r: c_int,
     cx: *mut HostMemCtx,
-    d_out: *mut usize,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    d_out: &mut usize,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = sift_f2as_pg_datum_one(1, def, typid, typlen, bare, cv, r, cx, d_out, err);

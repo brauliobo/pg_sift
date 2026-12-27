@@ -22,6 +22,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 pub(crate) const NET_MAGIC: u32 = 0x5445_474E;
 pub(crate) const NET_TRAILER: u64 = 16;
@@ -369,10 +370,7 @@ pub(crate) unsafe fn net_unit(
         let mut val_vecs: Vec<Vec<i64>> = Vec::with_capacity(ncols);
         let mut null_vecs: Vec<Vec<u64>> = Vec::with_capacity(ncols);
         let allnull = vec![u64::MAX; col_nwords(r.nrows) + 1];
-        for (c, def) in sift_pg_base::guard::opt_slice(sc.cols, ncols)
-            .iter()
-            .enumerate()
-        {
+        for (c, def) in opt_slice(sc.cols, ncols).iter().enumerate() {
             let mut ch = SiftCChunkC::default();
             let ok_ch = host_out(false, |output, err| {
                 sift_r3_cunit_chunk(&v, c as c_int, &mut ch, output, err)
@@ -442,7 +440,7 @@ pub(crate) unsafe fn net_unit(
             } else {
                 let mut z = SiftCZoneC::default();
                 sift_cchunk_zone_keys(
-                    vals.as_ptr(),
+                    opt_slice(vals.as_ptr(), nl as usize),
                     nulls_ptr,
                     ptr::null(),
                     nl,

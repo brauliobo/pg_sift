@@ -15,6 +15,7 @@ use sift_abi::ffi::CSiftExtent;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 #[derive(Debug)]
 pub struct DvSettleRs {
@@ -88,7 +89,7 @@ pub unsafe fn sift_rs_dv_settle_new(
     });
     Box::into_raw(st).cast()
 }
-pub unsafe fn sift_rs_dv_settle_free(st: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_dv_settle_free(st: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             if !st.is_null() {
@@ -229,8 +230,8 @@ pub(crate) unsafe fn sift_rs_dv_settle_fold_rec(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_net_split_extents(
-    old_ext: *const CSiftExtent,
-    nold: u32,
+    old_ext: &[CSiftExtent],
+
     keep_pages: u32,
     add_ext: *const CSiftExtent,
     nadd: c_int,
@@ -243,7 +244,7 @@ pub unsafe fn sift_rs_net_split_extents(
     unsafe {
         let mut left = keep_pages;
         let (mut nlist, mut nrel) = (0usize, 0usize);
-        for &ex in sift_pg_base::guard::opt_slice(old_ext, nold as usize) {
+        for &ex in old_ext {
             let n = ex.nblocks.min(left);
             left -= n;
             if n > 0 {
@@ -262,7 +263,7 @@ pub unsafe fn sift_rs_net_split_extents(
             }
         }
         let mut blocks = 0u64;
-        for &ex in sift_pg_base::guard::opt_slice(add_ext, nadd.max(0) as usize) {
+        for &ex in opt_slice(add_ext, nadd.max(0) as usize) {
             *list_out.add(nlist) = ex;
             nlist += 1;
             blocks += u64::from(ex.nblocks);
@@ -276,7 +277,7 @@ pub unsafe fn sift_rs_net_split_extents(
 pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
     index: *mut HostRel,
     scx: *mut HostMemCtx,
-    segs: *const SiftSegEntry,
+    segs: &[SiftSegEntry],
     nsegs: c_int,
     write_cb: unsafe extern "C" fn(
         index: *mut HostRel,
@@ -286,14 +287,14 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
     ) -> SiftStatus,
 ) -> Result<(), SiftError> {
     unsafe {
-        let n = nsegs.max(0) as usize;
+        let _n = nsegs.max(0) as usize;
         let mut largest = 0u64;
-        for e in sift_pg_base::guard::opt_slice(segs, n) {
+        for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 largest = largest.max(e.ndocs);
             }
         }
-        for e in sift_pg_base::guard::opt_slice(segs, n) {
+        for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE
                 || (e.flags & SIFT_SEG_DIRTY) == 0
                 || e.ndocs.saturating_mul(2) < largest
@@ -327,21 +328,27 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
     }
 }
 pub(crate) unsafe fn sift_rs_dv_rekey_plan(
-    old_gens: *const u64,
-    nold: c_int,
+    old_gens: &[u64],
+
     moves: *const SiftDvMoveC,
     nmoves: c_int,
     seg_gen: u64,
     part: u32,
-    gen2_out: *mut u64,
-    unit2_out: *mut u32,
+    gen2_out: &mut u64,
+    unit2_out: &mut u32,
 ) -> c_int {
     unsafe {
-        let ng = crate::guard::opt_slice(old_gens, nold.max(0) as usize);
+        let ng = old_gens;
         if ng.binary_search(&seg_gen).is_err() {
             return 0;
         }
-        if sift_rs_dv_rekey_target(moves, nmoves, seg_gen, part, gen2_out, unit2_out) {
+        if sift_rs_dv_rekey_target(
+            opt_slice(moves, nmoves.max(0) as usize),
+            seg_gen,
+            part,
+            gen2_out,
+            unit2_out,
+        ) {
             2
         } else {
             1

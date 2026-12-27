@@ -18,7 +18,7 @@ const PROJ_PART_ID: u32 = 1;
 unsafe fn sift_r3_pa_rowbuf_new_try(
     layout: *const c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut rb = ptr::null_mut();
@@ -107,7 +107,7 @@ struct SpilledRun {
 impl SpilledRun {
     fn close(&mut self) {
         if !self.spool.is_null() {
-            unsafe { sift_r3_pa_spool_close(self.spool) };
+            sift_r3_pa_spool_close(self.spool);
             self.spool = ptr::null_mut();
         }
         self.str_bufs.clear();

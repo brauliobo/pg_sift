@@ -38,10 +38,10 @@ unsafe fn walk_folded_trail_recs(
     ngens: c_int,
     live: *const u64,
     nlive: c_int,
-    hz: *const CSiftColDeltaHorizon,
+    hz: &CSiftColDeltaHorizon,
     read_fn: TrailReadBlkTryFn,
     read_ctx: *mut c_void,
-    why_out: *mut *const c_char,
+    why_out: &mut *const c_char,
     mut on_page: impl FnMut() -> Result<(), SiftError>,
     mut on_fold: impl FnMut(
         c_int,
@@ -92,13 +92,13 @@ unsafe fn walk_folded_trail_recs(
 }
 pub unsafe fn sift_rs_cdfo_fold_gens_collect(
     trail: *mut c_void,
-    parts: *const CPartDensityIn,
+    parts: &[CPartDensityIn],
     nparts: c_int,
-    hz: *const CSiftColDeltaHorizon,
+    hz: &CSiftColDeltaHorizon,
     read_fn: TrailReadBlkTryFn,
     read_ctx: *mut c_void,
     rank_out: &mut *mut CFoldDensity,
-    nrank_out: *mut c_int,
+    nrank_out: &mut c_int,
     why_out: &mut *const c_char,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -107,7 +107,7 @@ pub unsafe fn sift_rs_cdfo_fold_gens_collect(
             *why_out = ptr::null();
             *rank_out = ptr::null_mut();
             *nrank_out = 0;
-            opt_slice(parts, np)
+            parts
                 .iter()
                 .map(|p| (p.part_gen, p.nbytes, p.is_remote))
                 .collect()
@@ -194,7 +194,7 @@ pub unsafe fn sift_rs_fold_open_scan(
     ngens: c_int,
     live: *const u64,
     nlive: c_int,
-    hz: *const CSiftColDeltaHorizon,
+    hz: &CSiftColDeltaHorizon,
     idx: *mut SiftRsFoldIdx,
     folded_leaf: *mut bool,
     ncols: c_int,

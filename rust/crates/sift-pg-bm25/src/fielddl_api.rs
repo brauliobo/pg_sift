@@ -35,6 +35,8 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 const SIFT_SEGCACHE_FIELDDEAD: c_int = 4;
 pub unsafe fn sift_seg_index_nfields(seg: *mut CSiftSegment) -> c_int {
     #[cfg(feature = "host-embed")]
@@ -149,15 +151,7 @@ unsafe extern "C" fn fdl_load_blk(
 ) -> SiftStatus {
     let f = c.cast::<FdlCtx>();
     unsafe {
-        sift_rs_r3_seg_block_field_dl(
-            (*f).seg,
-            &raw const (*f).dc,
-            b,
-            want,
-            fi,
-            (*f).rows.as_mut_ptr(),
-            eb,
-        )
+        sift_rs_r3_seg_block_field_dl((*f).seg, &(*f).dc, b, want, fi, (*f).rows.as_mut_ptr(), eb)
     }
 }
 unsafe extern "C" fn fdl_row(c: *mut c_void, pg: c_int) -> *const u16 {
@@ -173,7 +167,7 @@ unsafe extern "C" fn fdl_doc_rank(
     let f = c.cast::<FdlCtx>();
     let mut dm = ptr::null_mut();
     unsafe {
-        let st = sift_rs_r3_indexed((*f).seg, &raw const (*f).dc, &mut dm, eb);
+        let st = sift_rs_r3_indexed((*f).seg, &(*f).dc, &mut dm, &mut *eb);
         if st == SiftStatus::Ok {
             *out = doc_rank_local(&raw const (*f).dc, dm, p, off);
         }
@@ -215,14 +209,14 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
     let mut eb = SiftErrBuf::default();
     unsafe {
         check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
-        check_r3(sift_rs_r3_seg_field_sums(seg, sum_dl, &mut eb), &eb);
+        check_r3(sift_rs_r3_seg_field_sums(&mut *seg, sum_dl, &mut eb), &eb);
         if ((*seg).entry.flags & SIFT_SEG_DIRTY) == 0 {
             return;
         }
         if (*seg).fmt >= SIFT_SEGFMT_LIVEROWS {
-            let l = seg_live_of(seg);
+            let l = seg_live_of(&*seg);
             let mut l2 = ptr::null_mut();
-            check_r3(sift_rs_r3_live2(seg, &mut l2, &mut eb), &eb);
+            check_r3(sift_rs_r3_live2(&mut *seg, &mut l2, &mut eb), &eb);
             let mut dead = [0u64; SIFT_MAX_FIELDS];
             let mut ok = false;
             check_r3(
@@ -269,7 +263,7 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
                         nf,
                         (*(*seg).hdr).sb_lo,
                         (*(*seg).hdr).sb_hi,
-                        dead,
+                        opt_slice_mut(dead, nf.max(0) as usize),
                     )
                 });
                 check_r3(st, &eb);
@@ -419,7 +413,7 @@ pub(crate) unsafe fn sift_seg_field_avgdl_ref(seg: *mut CSiftSegment, field: c_i
     let mut dm = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
     unsafe {
-        check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
+        check_r3(sift_rs_r3_docmap(&mut *seg, &mut dm, &mut eb), &eb);
         let ft = (*dm).ft;
         if ft.is_null() || (field as u32) >= (*ft).nfields {
             return (*(*seg).hdr).avgdl_ref;
@@ -440,7 +434,7 @@ pub(crate) unsafe fn sift_seg_doc_field_dl(
     unsafe {
         if !legacy.is_null() {
             let mut dm = ptr::null_mut();
-            check_r3(sift_rs_r3_indexed(seg, dc, &mut dm, &mut eb), &eb);
+            check_r3(sift_rs_r3_indexed(seg, &*dc, &mut dm, &mut eb), &eb);
             let rank = doc_rank_local(dc, dm, page, off) as usize;
             return *legacy.add(rank * (nf as usize) + (field as usize));
         }
@@ -450,7 +444,7 @@ pub(crate) unsafe fn sift_seg_doc_field_dl(
         check_r3(
             sift_rs_r3_seg_block_field_dl(
                 seg,
-                dc,
+                &*dc,
                 blk,
                 1u32 << pg,
                 field,
@@ -475,7 +469,7 @@ pub(crate) unsafe fn sift_seg_doc_fields(
     unsafe {
         if !legacy.is_null() {
             let mut dm = ptr::null_mut();
-            check_r3(sift_rs_r3_indexed(seg, dc, &mut dm, &mut eb), &eb);
+            check_r3(sift_rs_r3_indexed(seg, &*dc, &mut dm, &mut eb), &eb);
             let rank = doc_rank_local(dc, dm, page, off) as usize;
             ptr::copy_nonoverlapping(legacy.add(rank * (nf as usize)), out, nf as usize);
             return;
@@ -487,7 +481,7 @@ pub(crate) unsafe fn sift_seg_doc_fields(
             check_r3(
                 sift_rs_r3_seg_block_field_dl(
                     seg,
-                    dc,
+                    &*dc,
                     blk,
                     1u32 << pg,
                     f,
@@ -508,11 +502,11 @@ pub(crate) unsafe fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
         let want = sift_seg_legacy_field_dl(seg, nf, pg_mcxt_current());
         let mut stored = [0u64; SIFT_MAX_FIELDS];
         check_r3(
-            sift_rs_r3_seg_field_sums(seg, stored.as_mut_ptr(), &mut eb),
+            sift_rs_r3_seg_field_sums(&mut *seg, stored.as_mut_ptr(), &mut eb),
             &eb,
         );
         let mut dm = ptr::null_mut();
-        check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
+        check_r3(sift_rs_r3_docmap(&mut *seg, &mut dm, &mut eb), &eb);
         let mut fctx = FdlCtx::new(seg, nf);
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_fdl_verify(
@@ -521,10 +515,9 @@ pub(crate) unsafe fn sift_seg_verify_fields(seg: *mut CSiftSegment) {
                 nf,
                 (*(*seg).hdr).sb_lo,
                 (*(*seg).hdr).sb_hi,
-                want,
-                ((*(*seg).hdr).ndocs as usize) * (nf as usize),
-                stored.as_ptr(),
-                (*(*dm).ft).ndocs_nz.as_ptr(),
+                opt_slice(want, ((*(*seg).hdr).ndocs as usize) * (nf as usize)),
+                opt_slice(stored.as_ptr(), nf.max(0) as usize),
+                opt_slice((*(*dm).ft).ndocs_nz.as_ptr(), nf.max(0) as usize),
             )
         });
         pg_pfree(want);

@@ -48,7 +48,7 @@ unsafe fn input_add(
     scan: &mut CScopeCursor,
     d: &CSiftPartDesc,
     part_id: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let inp = &mut *scan.input;
@@ -147,7 +147,7 @@ unsafe fn capture_entry(
     scan: &mut CScopeCursor,
     entry: &CSiftPartitionEntry,
     flags: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut c_buf = [0u64; SIFT_SOURCE_CURSOR_BYTES / 8];
@@ -198,7 +198,7 @@ unsafe extern "C" fn capture_part_cb(
 unsafe fn input_at(
     scan: &mut CScopeCursor,
     i: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<CScopeInputPart, SiftStatus> {
     unsafe {
         let inp = &mut *scan.input;
@@ -279,9 +279,9 @@ unsafe extern "C" fn write_owners_cb(arg: *mut c_void, out: *mut c_void) {
 }
 pub(crate) unsafe fn sift_f2b_hook_snapshot_run(
     rel: *mut HostRel,
-    version: *mut u64,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    version: &mut u64,
+    out_ptr: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         Phase::Snapshot.visit();
@@ -325,7 +325,7 @@ pub(crate) unsafe fn sift_f2b_hook_capture_run(
     scan_ptr: *mut CScopeCursor,
     mr_ptr: *const CManifestRead,
     flags: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         Phase::Capture.visit();
@@ -363,7 +363,7 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_source(scan_ptr: *mut c_void) {
         };
     }
 }
-unsafe fn release_cursor_part(s: &mut CScopeCursor, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn release_cursor_part(s: &mut CScopeCursor, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if !s.part.is_null() {
             #[cfg(feature = "testing")]
@@ -380,7 +380,7 @@ unsafe fn release_cursor_part(s: &mut CScopeCursor, err: *mut SiftErrBuf) -> Sif
 }
 pub(crate) unsafe fn sift_f2b_hook_cursor_close_run(
     s_ptr: *mut CScopeCursor,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &mut *s_ptr;
@@ -390,7 +390,7 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_close_run(
 }
 pub(crate) unsafe fn sift_f2b_hook_cursor_begin_pass_run(
     s_ptr: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &mut *s_ptr.cast::<CScopeCursor>();
@@ -408,7 +408,7 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_part_run(
     s_ptr: *mut c_void,
     i: u32,
     out: &mut *mut crate::scope::store::structs::CScopeParts,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &mut *s_ptr.cast::<CScopeCursor>();
@@ -463,7 +463,7 @@ pub(crate) unsafe fn sift_f2b_hook_cursor_find_run(
     s_ptr: *mut CScopeCursor,
     g: u32,
     idx_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &mut *s_ptr;
@@ -490,7 +490,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
     first: u32,
     end: u32,
     mem: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let scan = unsafe { &mut *scan_ptr.cast::<CScopeCursor>() };
     Phase::Scan.visit();

@@ -19,10 +19,10 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe fn sift_pg_collect_derived_list(
     rel: *mut HostRel,
     preagg: bool,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = ptr::null_mut() };
+    *out = ptr::null_mut();
     let v = match unsafe { collect_derived_vec(rel, preagg, err) } {
         Ok(v) => v,
         Err(st) => return st,
@@ -37,20 +37,19 @@ pub(crate) unsafe fn sift_pg_collect_derived_list(
             )
         });
     }
-    unsafe { *out = list };
+    *out = list;
     SiftStatus::Ok
 }
 pub(crate) unsafe fn sift_pg_collect_derived_oids(
     rel: *mut HostRel,
     preagg: bool,
-    oids_out: *mut *mut u32,
+    oids_out: &mut *mut u32,
     n_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *oids_out = ptr::null_mut();
-        *n_out = 0;
-    }
+    *oids_out = ptr::null_mut();
+    *n_out = 0;
+
     let v = match unsafe { collect_derived_vec(rel, preagg, err) } {
         Ok(v) => v,
         Err(st) => return st,
@@ -118,7 +117,7 @@ pub(crate) unsafe fn sift_pg_visit_derived_summary(
     func: Option<unsafe extern "C" fn(*const crate::cube::abi::SiftScopeMetaC, *mut c_void)>,
     arg: *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *ok_out = false;
     let mut ctx = LinVisitCtx {
@@ -199,7 +198,7 @@ pub(crate) unsafe fn sift_pg_probe_preagg_floor(
     q_out: &mut bool,
     ok_out: &mut bool,
     err_warn_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *sv_out = 0;
     *ack_out = 0;
@@ -242,7 +241,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
     member_type: u32,
     by_key: bool,
     out: *mut CScopeMemberArrays,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut store = ptr::null_mut();
@@ -366,7 +365,7 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
     plan: *const c_void,
     delta_only_out: &mut bool,
     bloom_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *delta_only_out = false;
@@ -413,7 +412,7 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
     ok_out: &mut bool,
     extra_gens_out: &mut *mut u64,
     nextra_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut ok, mut hplan) = (false, core::mem::zeroed::<HandoffPlanPrefix>());
@@ -463,7 +462,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
     keys_out: &mut *mut i64,
     nkeys_out: &mut u32,
     edits_out: &mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *busy_out = false;
@@ -541,7 +540,7 @@ pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
     rel: *mut HostRel,
     ord: i32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let spec = crate::scope::store::pg::phase_stats::sift_pg_scope_spec_at(rel, ord);
@@ -583,7 +582,7 @@ unsafe fn run_lineage_subxact(
     base: *mut c_void,
     floor: u64,
     oid: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> (SiftStatus, u64) {
     let mut warned = 0;
     let status = unsafe {

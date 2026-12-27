@@ -24,6 +24,8 @@ use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result;
 #[inline]
@@ -37,7 +39,7 @@ fn xid_resolved(page: *const u8) -> bool {
         let rec_sz = core::mem::size_of::<CPendDelRec>();
         let n = used.saturating_sub(hdr_sz) / rec_sz;
         let recs = page.add(24 + hdr_sz).cast::<CPendDelRec>();
-        for &r in sift_pg_base::guard::opt_slice(recs, n) {
+        for &r in opt_slice(recs, n) {
             if (r.tid & SIFT_PD_TID_SUCC) == 0
                 && (!xid_is_normal(r.xmax) || !sift_r3_del_xid_in_progress(r.xmax))
             {
@@ -290,7 +292,7 @@ fn route_finish_impl(
 }
 pub unsafe extern "C" fn sift_pend_del_wait_reason(rel: *mut HostRel, slab_busy: bool) -> u16 {
     let mut flags = SIFT_PEND_DEL_WAITING;
-    if unsafe { sift_r3_del_rel_index_invalid(rel) } {
+    if sift_r3_del_rel_index_invalid(rel) {
         flags |= SIFT_PEND_DEL_WAIT_INDEX;
     }
     if slab_busy {
@@ -358,7 +360,7 @@ pub unsafe fn sift_r3_pend_del_foldable(
 pub unsafe extern "C" fn sift_pend_del_request_ready(p_0: *mut HostRel, p_1: u64, p_2: *const u8) {
     unsafe { pg_result(p_0, || sift_r3_pend_del_request_ready(p_0, p_1, p_2)) };
 }
-pub unsafe fn sift_r3_pend_del_request_ready(
+pub fn sift_r3_pend_del_request_ready(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
@@ -591,7 +593,7 @@ pub unsafe fn sift_del_route_finish(
 ) {
     unsafe { pg_result(p_0, || sift_r3_del_route_finish(p_0, p_1, p_2, p_3, p_4)) };
 }
-pub unsafe fn sift_r3_del_route_finish(
+pub fn sift_r3_del_route_finish(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
@@ -615,7 +617,18 @@ pub unsafe fn sift_r3_del_slab_flush(
         *out = -1;
         return Ok(());
     }
-    let r = unsafe { del_slab_flush_impl(rel, part_id, key_lo, spec, tail, recs, n, done)? };
+    let r = unsafe {
+        del_slab_flush_impl(
+            rel,
+            part_id,
+            key_lo,
+            spec,
+            tail,
+            opt_slice(recs, n.max(0) as usize),
+            n,
+            opt_slice_mut(done, n.max(0) as usize),
+        )?
+    };
     *out = r;
     Ok(())
 }

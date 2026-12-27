@@ -108,8 +108,8 @@ pub(crate) fn sift_rs_f2b_single_day_time(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_project_want_base(
-    want: *mut bool,
-    ncols: u32,
+    want: &mut [bool],
+
     member_leaf: i32,
     time_leaf: i32,
     excl_phys: i32,
@@ -119,15 +119,15 @@ pub(crate) unsafe fn sift_rs_f2b_project_want_base(
     meas_mask: SiftMeasMaskC,
     base_meas_leaves: *const i32,
     nbase_meas: u32,
-    ring_leaves: *const i32,
-    nextra_rings: u32,
+    ring_leaves: &[i32],
+
     want_extra: u8,
 ) {
     let (w, bml, rl) = unsafe {
         (
-            opt_slice_mut(want, ncols as usize),
+            want,
             opt_slice(base_meas_leaves, nbase_meas as usize),
-            opt_slice(ring_leaves, nextra_rings as usize),
+            ring_leaves,
         )
     };
     mark_project_want_base(
@@ -279,9 +279,9 @@ pub(crate) unsafe fn sift_rs_f2b_select_granule_cube_rows(
     n: u32,
     month: i32,
     excluded: *const u8,
-    times: *const i64,
-    time_null: *const u8,
-    out_rows: *mut u32,
+    times: &[i64],
+    time_null: &[u8],
+    out_rows: &mut [u32],
 ) -> u32 {
     let nu = n as usize;
     let (ex, ts, tn, out) = unsafe {
@@ -291,9 +291,9 @@ pub(crate) unsafe fn sift_rs_f2b_select_granule_cube_rows(
             } else {
                 Some(opt_slice(excluded, nu))
             },
-            opt_slice(times, nu),
-            opt_slice(time_null, nu),
-            opt_slice_mut(out_rows, nu),
+            times,
+            time_null,
+            out_rows,
         )
     };
     let sel = select_granule_cube_rows(nu, month, ex, ts, tn);
@@ -339,7 +339,7 @@ fn gather_col<T: Copy>(
 }
 pub(crate) unsafe fn sift_rs_f2b_gather_dead_rows(
     all: *const SiftScopeRowsFullC,
-    ords: *const u16,
+    ords: &[u16],
     nd: u32,
     few: bool,
     ndims: u16,
@@ -348,7 +348,7 @@ pub(crate) unsafe fn sift_rs_f2b_gather_dead_rows(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nd_u = nd as usize;
-        let (src, ord_sl) = (&*all, opt_slice(ords, nd_u));
+        let (src, ord_sl) = (&*all, ords);
         let r_ptr =
             host_palloc(size_of::<SiftScopeRowsFullC>(), true)?.cast::<SiftScopeRowsFullC>();
         let r = &mut *r_ptr;
@@ -441,36 +441,28 @@ pub(crate) fn sift_rs_f2b_plan_decode_sel(i: &F2bDecodeSelInC, out: &mut F2bDeco
         pad: [0; 3],
     };
 }
-pub(crate) unsafe fn sift_rs_f2b_invert_nulls(enl: *const u8, n: u32, out: *mut u8) {
-    let nu = n as usize;
-    let (s, d) = unsafe { (opt_slice(enl, nu), opt_slice_mut(out, nu)) };
+pub(crate) fn sift_rs_f2b_invert_nulls(enl: &[u8], n: u32, out: &mut [u8]) {
+    let _nu = n as usize;
+    let (s, d) = (enl, out);
     invert_nulls_to_excluded(s, d);
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_ent_owns_count_mem(
-    member_ids: *const i64,
+pub(crate) fn sift_rs_f2b_ent_owns_count_mem(
+    member_ids: &[i64],
     nmembers: u32,
-    offsets: *const u64,
-    key_ordinals: *const u32,
-    npairs: u64,
-    scope_keys: *const i64,
-    nscope_keys: u32,
+    offsets: &[u64],
+    key_ordinals: &[u32],
+
+    scope_keys: &[i64],
+
     member: i64,
-    keys: *const i64,
+    keys: &[i64],
     nkeys: u32,
     semi: bool,
 ) -> u32 {
     if nmembers == 0 || nkeys == 0 {
         return 0;
     }
-    let (mids, offs, ords, sks, ks) = unsafe {
-        (
-            opt_slice(member_ids, nmembers as usize),
-            opt_slice(offsets, nmembers as usize + 1),
-            opt_slice(key_ordinals, npairs as usize),
-            opt_slice(scope_keys, nscope_keys as usize),
-            opt_slice(keys, nkeys as usize),
-        )
-    };
+    let (mids, offs, ords, sks, ks) = (member_ids, offsets, key_ordinals, scope_keys, keys);
     ent_owns_count_mem(mids, offs, ords, sks, member, ks, semi)
 }

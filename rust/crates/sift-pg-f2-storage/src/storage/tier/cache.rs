@@ -131,8 +131,8 @@ pub(crate) fn c_dir_str(dir: &[c_char; 480]) -> String {
         .collect();
     String::from_utf8_lossy(&bytes).into_owned()
 }
-pub(crate) unsafe fn host_mut<'a>(c: *mut CSiftTierCache) -> &'a mut TierCacheHost {
-    unsafe { &mut *(*c).engine.cast::<TierCacheHost>() }
+pub(crate) unsafe fn host_mut<'a>(c: &CSiftTierCache) -> &'a mut TierCacheHost {
+    unsafe { &mut *c.engine.cast::<TierCacheHost>() }
 }
 pub(crate) fn sync_stats(c: &mut CSiftTierCache, engine: &TierCacheEngine) {
     c.st.hits = engine.stats.hits;

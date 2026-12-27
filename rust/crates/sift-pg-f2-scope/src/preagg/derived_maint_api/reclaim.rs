@@ -21,6 +21,7 @@ use crate::host::host_alloc_bytes;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe fn derived_reclaim_due(index: *mut sift_abi::HostRel) -> bool {
     unsafe { derived_reclaim_at_pct(index, SIFT_TAIL_SHRINK_FREE_PCT) }
@@ -128,10 +129,9 @@ unsafe fn derived_tail_pinned(
         let mut ncheck: c_int = 0;
         let mut pinned = sift_derived_precheck_tail_pinned(
             previous.header.derived_state,
-            previous.blocks,
-            previous.nblocks,
-            rgens,
-            rhdrs,
+            opt_slice(previous.blocks, previous.nblocks.max(0) as usize),
+            opt_slice(rgens, pn.max(0) as usize),
+            opt_slice(rhdrs, pn.max(0) as usize),
             pn,
             cut,
             cidx,
@@ -143,7 +143,7 @@ unsafe fn derived_tail_pinned(
                 break;
             }
             let rec = sift_derived_get(&previous, *cidx.add(k as usize), &raw mut r);
-            let p = sift_host_derived_open_part_rec(index, rec);
+            let p = sift_host_derived_open_part_rec(index, &*rec);
             pinned = sift_derived_part_touches_tail(p, cut, ptr::null_mut());
         }
         if !rgens.is_null() {

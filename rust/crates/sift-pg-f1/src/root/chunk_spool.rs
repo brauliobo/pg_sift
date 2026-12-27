@@ -554,7 +554,7 @@ pub unsafe fn sift_rs_chunkplan_make(
     n: u32,
     nspools: c_int,
     share: usize,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let (ncols, caller) = ((*sc).ncols as usize, sift_cpg_mcxt_current());
@@ -717,7 +717,7 @@ pub(crate) unsafe fn sift_rs_chunkspool_bytes(s: *const c_void) -> u64 {
 pub(crate) unsafe fn sift_rs_chunkspool_read_into(
     s: *mut c_void,
     dst: *mut SiftColBatchC,
-    got_out: *mut bool,
+    got_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let sp = &mut *s.cast::<SiftChunkSpoolRs>();

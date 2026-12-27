@@ -22,8 +22,8 @@ pub unsafe fn sift_rs_r3_segw_begin(
     mcxt: *mut sift_abi::HostMemCtx,
     positions: bool,
     budget: usize,
-    out_w: *mut *mut CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    out_w: &mut *mut CSiftSegmentWriter,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let old = pg_mcxt_switch(mcxt);
@@ -77,7 +77,7 @@ pub unsafe fn sift_rs_r3_segw_begin(
 pub unsafe fn sift_rs_r3_segw_fields(
     w: *mut CSiftSegmentWriter,
     nfields: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let w = &mut *w;
@@ -120,7 +120,7 @@ pub unsafe fn sift_rs_r3_segw_fields(
 pub unsafe fn sift_rs_r3_segw_attrs(
     w: *mut CSiftSegmentWriter,
     src: *const CSiftAttrSrc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let w = &mut *w;
@@ -148,7 +148,7 @@ pub unsafe fn sift_rs_r3_segw_attrs(
 pub unsafe fn sift_rs_r3_segw_captured_attrs(
     w: *mut CSiftSegmentWriter,
     layout: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let ncols = i32::from(layout & 0xff);
     let mask = (layout >> 8) as u8;
@@ -172,7 +172,7 @@ pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
     values: *const i64,
     nulls: *const u8,
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let w = &mut *w;
@@ -268,7 +268,7 @@ pub unsafe fn sift_rs_r3_segw_add_docs_attrs(
 }
 pub unsafe fn sift_rs_r3_segw_finish_docs(
     w: &mut CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { finish_docs_rs(w, err).err().unwrap_or(SiftStatus::Ok) }
 }

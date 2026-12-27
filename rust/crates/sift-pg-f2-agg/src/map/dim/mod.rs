@@ -131,8 +131,8 @@ pub(crate) unsafe fn sift_agg_map_budget_note_reject(
 pub(crate) unsafe fn sift_agg_map_in_zone_bounds(
     p: *const SiftColPred,
     z: *const SiftZone,
-    lo_out: *mut i64,
-    hi_out: *mut i64,
+    lo_out: &mut i64,
+    hi_out: &mut i64,
 ) -> bool {
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
@@ -147,8 +147,8 @@ pub(crate) unsafe fn sift_agg_map_in_zone_bounds(
             let nv = pr.nvals.max(0) as usize;
             let vals: Vec<i64> = opt_slice(pr.vals, nv).iter().map(|v| v.v.i).collect();
             let (lo, hi) = in_zone_bounds(&vals, (*z).min_bits as i64, (*z).max_bits as i64);
-            sift_pg_base::guard::write_opt(lo_out, lo);
-            sift_pg_base::guard::write_opt(hi_out, hi);
+            *lo_out = lo;
+            *hi_out = hi;
             ok = true;
         }
         Ok(())
@@ -157,40 +157,39 @@ pub(crate) unsafe fn sift_agg_map_in_zone_bounds(
 }
 pub(crate) unsafe fn sift_agg_map_mem_exact_keys(
     m: *const CMapPreagg,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> *const i64 {
     unsafe {
         if m.is_null() {
-            sift_pg_base::guard::write_opt(n_out, 0);
+            *n_out = 0;
             return ptr::null();
         }
         let mr = &*m;
         if mr.dim_ctx.ldim >= 0 {
             let ldim = (*(*mr.u).pipe).dim[mr.dim_ctx.ldim as usize].cast::<CSiftStarDim>();
             if !ldim.is_null() && !(*ldim).exact.is_null() && (*ldim).nexact > 0 {
-                if !n_out.is_null() {
-                    *n_out = (*ldim).nexact;
-                }
+                *n_out = (*ldim).nexact;
+
                 return (*ldim).exact;
             }
         }
         if !mr.dim_ctx.mem_in_vals.is_null() && mr.dim_ctx.mem_in_nvals > 0 {
-            sift_pg_base::guard::write_opt(n_out, mr.dim_ctx.mem_in_nvals);
+            *n_out = mr.dim_ctx.mem_in_nvals;
             return mr.dim_ctx.mem_in_vals;
         }
-        sift_pg_base::guard::write_opt(n_out, 0);
+        *n_out = 0;
         ptr::null()
     }
 }
-pub(crate) unsafe fn sift_agg_map_i64_zone_slice(
-    vals: *const i64,
-    nvals: u32,
+pub(crate) fn sift_agg_map_i64_zone_slice(
+    vals: &[i64],
+
     zlo: i64,
     zhi: i64,
     first_out: &mut u32,
     count_out: &mut u32,
 ) -> bool {
-    let (first, cnt) = i64_zone_slice(unsafe { opt_slice(vals, nvals as usize) }, zlo, zhi);
+    let (first, cnt) = i64_zone_slice(vals, zlo, zhi);
     *first_out = first;
     *count_out = cnt;
     cnt > 0
@@ -209,8 +208,7 @@ pub(crate) unsafe fn sift_agg_map_apply_exact_spans(
     unsafe {
         if !z.is_null()
             && !sift_agg_map_i64_zone_slice(
-                vals,
-                nvals,
+                opt_slice(vals, nvals as usize),
                 (*z).min_bits as i64,
                 (*z).max_bits as i64,
                 &mut first,
@@ -242,39 +240,34 @@ pub(crate) unsafe fn sift_agg_map_dim_part_init(m: *const CMapPreagg, db: &mut C
         db.req_zones_done = host_alloc_in(ptr::null_mut::<HostMemCtx>(), n, 1, true).cast::<bool>();
     }
 }
-pub(crate) unsafe fn map_add_req_leaf_rs(
-    dc: *mut CMapDimCtx,
+pub(crate) fn map_add_req_leaf_rs(
+    dc: &mut CMapDimCtx,
     raw_leaf: c_int,
     is_str: bool,
     month_inv: bool,
 ) -> c_int {
-    if dc.is_null() {
-        return -1;
+    let dcr = &mut *dc;
+    let mut rls = [0i32; MAP_REQ_CAP];
+    let mut strs = [false; MAP_REQ_CAP];
+    let mut minvs = [false; MAP_REQ_CAP];
+    let mut n = dcr.nreq.max(0) as usize;
+    for i in 0..n.min(MAP_REQ_CAP) {
+        rls[i] = dcr.req[i].raw_leaf;
+        strs[i] = dcr.req[i].is_str;
+        minvs[i] = dcr.req[i].month_inv;
     }
-    unsafe {
-        let dcr = &mut *dc;
-        let mut rls = [0i32; MAP_REQ_CAP];
-        let mut strs = [false; MAP_REQ_CAP];
-        let mut minvs = [false; MAP_REQ_CAP];
-        let mut n = dcr.nreq.max(0) as usize;
+    let idx = dim_add_req_leaf(
+        &mut rls, &mut strs, &mut minvs, &mut n, raw_leaf, is_str, month_inv,
+    );
+    if idx >= 0 {
+        dcr.nreq = n as c_int;
         for i in 0..n.min(MAP_REQ_CAP) {
-            rls[i] = dcr.req[i].raw_leaf;
-            strs[i] = dcr.req[i].is_str;
-            minvs[i] = dcr.req[i].month_inv;
+            dcr.req[i].raw_leaf = rls[i];
+            dcr.req[i].is_str = strs[i];
+            dcr.req[i].month_inv = minvs[i];
         }
-        let idx = dim_add_req_leaf(
-            &mut rls, &mut strs, &mut minvs, &mut n, raw_leaf, is_str, month_inv,
-        );
-        if idx >= 0 {
-            dcr.nreq = n as c_int;
-            for i in 0..n.min(MAP_REQ_CAP) {
-                dcr.req[i].raw_leaf = rls[i];
-                dcr.req[i].is_str = strs[i];
-                dcr.req[i].month_inv = minvs[i];
-            }
-        }
-        idx
     }
+    idx
 }
 pub(crate) unsafe fn map_select_in_pred_rs(
     m: *mut CMapPreagg,
@@ -341,7 +334,7 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
     cd: *const CSiftPreaggCubeDesc,
     db: *mut CMapDimBind,
     bound_mask: &mut u32,
-    score_io: *mut c_int,
+    score_io: &mut c_int,
 ) -> bool {
     if m.is_null() || o.is_null() || cd.is_null() || db.is_null() {
         return false;
@@ -388,9 +381,7 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
             if d >= 0 {
                 *bound_mask |= 1u32 << (d as u32);
             } else if !dc.req[i].is_str && sift_agg_preagg_zone_const_col_ok(o, raw, phys) {
-                if !score_io.is_null() {
-                    *score_io += 50;
-                }
+                *score_io += 50;
             } else {
                 return false;
             }
@@ -511,9 +502,9 @@ pub(crate) unsafe fn sift_agg_map_cell_month_matches(
     m: *mut CMapPreagg,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
-    cmatch: *mut u32,
+    cmatch: &mut u32,
 ) -> bool {
-    if m.is_null() || cd.is_null() || grp.is_null() || cmatch.is_null() {
+    if m.is_null() || cd.is_null() || grp.is_null() {
         return false;
     }
     unsafe {

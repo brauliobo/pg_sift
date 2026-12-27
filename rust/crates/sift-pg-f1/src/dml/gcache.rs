@@ -147,15 +147,11 @@ pub unsafe fn sift_rs_f1_gcache_vg_put(
     };
     with_gcache(st as usize, |gc| gc.insert_ver_group(vg));
 }
-pub unsafe fn sift_rs_f1_gcache_vg_retain(
-    st: *const sift_abi::HostTableState,
-    live_gens: *const u64,
-    n: c_int,
-) {
+pub unsafe fn sift_rs_f1_gcache_vg_retain(st: *const sift_abi::HostTableState, live_gens: &[u64]) {
     if st.is_null() {
         return;
     }
-    let gens = unsafe { opt_slice(live_gens, n.max(0) as usize) };
+    let gens = live_gens;
     with_gcache(st as usize, |gc| gc.retain_ver_groups(gens));
 }
 pub fn sift_rs_f1_pwb_needs_page(
@@ -177,15 +173,15 @@ pub unsafe fn sift_rs_f1_pwb_finish_page(
     gen_id: u64,
     page_idx: u32,
     nrows: u16,
-    ovf: *const bool,
-    jnull: *const bool,
+    ovf: &[bool],
+    jnull: &[bool],
     ncols: c_int,
 ) {
     if st.is_null() {
         return;
     }
-    let n = ncols.max(0) as usize;
-    let (ovf_s, jn_s) = unsafe { (opt_slice(ovf, n), opt_slice(jnull, n)) };
+    let _n = ncols.max(0) as usize;
+    let (ovf_s, jn_s) = (ovf, jnull);
     with_gcache(st as usize, |gc| {
         gc.path_wbuf_finish_page(gen_id, page_idx as usize, nrows, ovf_s, jn_s);
     });
@@ -193,28 +189,24 @@ pub unsafe fn sift_rs_f1_pwb_finish_page(
 pub unsafe fn sift_rs_f1_pwb_merge(
     st: *const sift_abi::HostTableState,
     gen_id: u64,
-    wovf: *mut bool,
-    wjnull: *mut bool,
+    wovf: &mut [bool],
+    wjnull: &mut [bool],
     ncols: c_int,
 ) {
     if st.is_null() {
         return;
     }
-    let n = ncols.max(0) as usize;
-    let (ovf_s, jn_s) = unsafe { (opt_slice_mut(wovf, n), opt_slice_mut(wjnull, n)) };
+    let _n = ncols.max(0) as usize;
+    let (ovf_s, jn_s) = (wovf, wjnull);
     with_gcache(st as usize, |gc| {
         gc.path_wbuf_merge_into(gen_id, ovf_s, jn_s);
     });
 }
-pub unsafe fn sift_rs_f1_pwb_retain(
-    st: *const sift_abi::HostTableState,
-    live_gens: *const u64,
-    n: c_int,
-) {
+pub unsafe fn sift_rs_f1_pwb_retain(st: *const sift_abi::HostTableState, live_gens: &[u64]) {
     if st.is_null() {
         return;
     }
-    let gens = unsafe { opt_slice(live_gens, n.max(0) as usize) };
+    let gens = live_gens;
     with_gcache(st as usize, |gc| gc.retain_path_wbuf(gens));
 }
 pub unsafe fn sift_rs_f1_fcache_valid(

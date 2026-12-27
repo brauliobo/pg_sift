@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_agg(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
     leaf: c_int,
-    agg: *mut SiftSrcUnitAggC,
+    agg: &mut SiftSrcUnitAggC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {

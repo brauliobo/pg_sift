@@ -369,7 +369,7 @@ pub(crate) unsafe fn sift_f2s_lineage_prune(rel: *mut sift_abi::HostRel) {
 pub(crate) unsafe fn sift_f2s_lazy_slot_load(
     p: *mut crate::scope::store::structs::CScopeParts,
     gidx: u32,
-    g: *mut u32,
+    g: &mut u32,
 ) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
     unsafe {

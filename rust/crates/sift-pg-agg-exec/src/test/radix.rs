@@ -62,7 +62,7 @@ unsafe fn sift_radix_leave(c: *mut c_void) {
     unsafe { crate::par::radix::sift_radix_leave(c.cast()) }
 }
 #[inline]
-unsafe fn sift_radix_local_new(c: *mut c_void, sh: *const CSiftRadixShape) -> *mut c_void {
+unsafe fn sift_radix_local_new(c: *mut c_void, sh: &CSiftRadixShape) -> *mut c_void {
     unsafe { crate::par::radix_io::sift_radix_local_new(c.cast(), sh) }.cast()
 }
 #[inline]

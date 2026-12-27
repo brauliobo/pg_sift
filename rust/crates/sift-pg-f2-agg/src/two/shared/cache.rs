@@ -311,7 +311,7 @@ pub(crate) unsafe fn two_preagg_read_dist(
         if span == 0 {
             return 0;
         }
-        let bytes = sift_f2pg_two_dist_span_read(f.gran.rel.cast(), f.gran.pp, lo, span, err);
+        let bytes = sift_f2pg_two_dist_span_read(f.gran.rel.cast(), f.gran.pp, lo, span, &mut *err);
         return_on_error!(err, 0);
         f.dist_off = lo;
         f.dist_bytes = bytes;
@@ -396,7 +396,7 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
             let pr = &mut *part;
             pr.read_page = rp;
             pr.read_page_mask = 0;
-            dlp = sift_f2pg_two_derived_open_query(rel.cast(), part.cast::<c_void>(), err);
+            dlp = sift_f2pg_two_derived_open_query(rel.cast(), part.cast::<c_void>(), &mut *err);
             if !err_failed(err)
                 && !dlp.is_null()
                 && !check_derived_mvcc(
@@ -406,7 +406,7 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
                     stored,
                     record,
                     (*o).snap,
-                    err,
+                    &mut *err,
                 )
             {
                 if !err_failed(err) {
@@ -456,7 +456,7 @@ pub(crate) unsafe fn two_preagg_shared_read_gran(
     spec: *const CSiftPreaggReadSpec,
     spec_key: u64,
     out: &mut CPreaggGran,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let sh = &mut *shared_p.cast::<TwoSharedScanState>();

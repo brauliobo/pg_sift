@@ -463,20 +463,15 @@ pub unsafe fn sift_rs_disk_dir_add(
     blks: *const u32,
     parts: *const CSiftColDeltaBatch,
     n: c_int,
-    alloc_blks: *const u32,
-    nalloc: c_int,
+    alloc_blks: &[u32],
+
     has_capture: bool,
     tail_blk: u32,
     head_out: &mut u32,
 ) -> Result<(), SiftError> {
     let count = n.max(0) as usize;
-    let (blk_slice, part_slice, allocs) = unsafe {
-        (
-            opt_slice(blks, count),
-            opt_slice(parts, count),
-            opt_slice(alloc_blks, nalloc.max(0) as usize),
-        )
-    };
+    let (blk_slice, part_slice, allocs) =
+        unsafe { (opt_slice(blks, count), opt_slice(parts, count), alloc_blks) };
     let summaries: Vec<BatchDirSummary> = blk_slice
         .iter()
         .zip(part_slice.iter())

@@ -18,18 +18,15 @@ pub unsafe fn sift_rs_walk_verify_live_legacy(
     ndocs: u64,
     lh_nsb: u32,
     lh_ndead: u32,
-    dirty_bytes: *const u8,
-    dirty_len: usize,
+    dirty_bytes: &[u8],
+
     live_bytes: *const u8,
     live_len: usize,
     dirty_flag: bool,
     live_out: *mut u64,
 ) -> c_int {
     unsafe {
-        let (db, lb) = (
-            opt_slice(dirty_bytes, dirty_len),
-            opt_slice(live_bytes, live_len),
-        );
+        let (db, lb) = (dirty_bytes, opt_slice(live_bytes, live_len));
         let res = verify_live_legacy(
             nsb,
             live_npages,
@@ -77,7 +74,7 @@ pub unsafe fn sift_rs_walk_verify_group_bounds(
     max_bound: u8,
     grp_bound: u8,
     blk_bound: *const u8,
-    bad_idx_out: *mut u32,
+    bad_idx_out: &mut u32,
     bad_ub_out: *mut u8,
 ) -> bool {
     unsafe {
@@ -100,7 +97,7 @@ pub unsafe fn sift_rs_walk_verify_group_bounds(
         match res {
             Ok(()) => true,
             Err((idx, ub)) => {
-                sift_pg_base::guard::write_opt(bad_idx_out, idx as u32);
+                *bad_idx_out = idx as u32;
                 sift_pg_base::guard::write_opt(bad_ub_out, ub);
                 false
             }
@@ -133,7 +130,7 @@ pub unsafe fn sift_rs_walk_finalize_parts(
     }
 }
 /* ---- bm25/bridge/posting.c ---- */
-pub unsafe fn sift_rs_post_blob_len(flags: u8, post_len: u64, pos_len: u64, out: *mut u64) -> bool {
+pub unsafe fn sift_rs_post_blob_len(flags: u8, post_len: u64, pos_len: u64, out: &mut u64) -> bool {
     let Some(len) = post_blob_len(flags, post_len, pos_len) else {
         return false;
     };
@@ -152,16 +149,16 @@ pub fn sift_rs_post_stream_preferred(
 pub fn sift_rs_post_cursor_buf_size(flags: u8, df: u32) -> usize {
     post_cursor_buf_size(flags, df)
 }
-pub unsafe fn sift_rs_post_validate_inline(flags: u8, df: u32, inline_keys: *const u64) -> bool {
-    let keys = unsafe { opt_slice(inline_keys, (df as usize).min(2)) };
+pub fn sift_rs_post_validate_inline(flags: u8, df: u32, inline_keys: &[u64]) -> bool {
+    let keys = inline_keys;
     post_validate_inline(flags, df, keys)
 }
-pub unsafe fn sift_rs_post_count_blkbound(gs: *const CGroupScore, ng: u32) -> u32 {
-    let slice = unsafe { opt_slice(gs, ng as usize) };
+pub fn sift_rs_post_count_blkbound(gs: &[CGroupScore]) -> u32 {
+    let slice = gs;
     post_count_blkbound_rows(slice)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_post_bmw128_ub_params(
+pub fn sift_rs_post_bmw128_ub_params(
     rank_lo: u32,
     rank_hi: u32,
     df: u32,
@@ -169,22 +166,22 @@ pub unsafe fn sift_rs_post_bmw128_ub_params(
     k1: f32,
     b: f32,
     avgdl: f32,
-    blo_out: *mut u32,
-    cnt_out: *mut u32,
-    k1_1mb_out: *mut f32,
-    k1_b_inv_out: *mut f32,
+    blo_out: &mut u32,
+    cnt_out: &mut u32,
+    k1_1mb_out: &mut f32,
+    k1_b_inv_out: &mut f32,
 ) -> bool {
     let Some((blo, cnt, k1_1mb, k1_b_inv)) =
         post_bmw128_ub_params(rank_lo, rank_hi, df, nbmw, k1, b, avgdl)
     else {
         return false;
     };
-    unsafe {
-        sift_pg_base::guard::write_opt(blo_out, blo);
-        sift_pg_base::guard::write_opt(cnt_out, cnt);
-        sift_pg_base::guard::write_opt(k1_1mb_out, k1_1mb);
-        sift_pg_base::guard::write_opt(k1_b_inv_out, k1_b_inv);
-    }
+
+    *blo_out = blo;
+    *cnt_out = cnt;
+    *k1_1mb_out = k1_1mb;
+    *k1_b_inv_out = k1_b_inv;
+
     true
 }
 pub unsafe fn sift_rs_post_bounds_span_plan(
@@ -192,7 +189,7 @@ pub unsafe fn sift_rs_post_bounds_span_plan(
     df: u32,
     lo: u32,
     hi: u32,
-    count_out: *mut usize,
+    count_out: &mut usize,
 ) -> c_int {
     let (mode, cnt) = post_bounds_span_plan(has_blob, df, lo, hi);
     unsafe { sift_pg_base::guard::write_opt(count_out, cnt) };

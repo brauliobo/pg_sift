@@ -62,7 +62,7 @@ pub unsafe fn sift_rs_late_gates(
     n: *const c_void,
     ctx: *mut c_void,
     cb: CLateGateCb,
-    gates: *mut bool,
+    gates: &mut bool,
 ) -> Result<(), SiftError> {
     let found = gates_late(&mut PgLateGates { cb, ctx }, n as PgPtr)?;
     unsafe { write_opt(gates, found) };

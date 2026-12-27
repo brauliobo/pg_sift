@@ -200,8 +200,8 @@ pub(crate) unsafe fn sift_rs_xform_read_event_full(
     e: *const CSiftTransformDirEntry,
     load_corrs: bool,
     out: *mut CSiftTransformEventView,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -288,7 +288,7 @@ pub(crate) unsafe fn sift_rs_xform_read_part_ev(
     part: *const CSiftPart,
     out: *mut CSiftTransformEventView,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

@@ -1,4 +1,6 @@
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 
 use sift_f2_agg::scope::exec::{
     GRAIN_QUARTER, LcAggDescC, LcCellC, LcFilterDescC, SLC_FLT_EQ, TopRowC,
@@ -44,7 +46,7 @@ pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
 fn ffi_two_scope_and_scope_core() {
     let mut sp = [DaySpan { lo: 5, hi: 10 }, DaySpan { lo: 1, hi: 4 }];
     // SAFETY: stack-allocated slice of 2 `DaySpan`s.
-    let n = unsafe { sift_rs_two_scope_merge_day_spans(sp.as_mut_ptr(), 2) };
+    let n = unsafe { sift_rs_two_scope_merge_day_spans(opt_slice_mut(sp.as_mut_ptr(), 2), 2) };
     assert_eq!(n, 1);
     assert_eq!(sp[0], DaySpan { lo: 1, hi: 10 });
 
@@ -52,7 +54,14 @@ fn ffi_two_scope_and_scope_core() {
     let b = [DaySpan { lo: 8, hi: 20 }];
     // SAFETY: valid stack buffers.
     let ni = unsafe {
-        sift_rs_two_scope_intersect_day_spans(sp.as_ptr(), n, b.as_ptr(), 1, isect.as_mut_ptr(), 4)
+        sift_rs_two_scope_intersect_day_spans(
+            opt_slice(sp.as_ptr(), n as usize),
+            n,
+            opt_slice(b.as_ptr(), 1),
+            1,
+            isect.as_mut_ptr(),
+            4,
+        )
     };
     assert_eq!(ni, 1);
     assert_eq!(isect[0], DaySpan { lo: 8, hi: 10 });
@@ -94,7 +103,7 @@ fn ffi_two_scope_and_scope_core() {
     let mut acc = AggAccC::default();
     // SAFETY: valid stack pointers.
     unsafe {
-        sift_rs_two_scope_build_group_acc(&plan, 1, &g, &mut acc);
+        sift_rs_two_scope_build_group_acc(opt_slice(&plan, 1), 1, &g, opt_slice_mut(&mut acc, 1));
     }
     assert_eq!(acc.n & ((1i64 << 48) - 1), 4);
 
@@ -102,7 +111,7 @@ fn ffi_two_scope_and_scope_core() {
     assert!(sift_scope_quarter_end(0) > 0);
     let mut vals = [10i64, 2, 10, 5];
     // SAFETY: valid stack array.
-    let nu = unsafe { sift_rs_scope_sort_dedup_i64(vals.as_mut_ptr(), 4) };
+    let nu = unsafe { sift_rs_scope_sort_dedup_i64(opt_slice_mut(vals.as_mut_ptr(), 4), 4) };
     assert_eq!(nu, 3);
     let set = SiftScopeDimSetC {
         vals: vals.as_mut_ptr(),
@@ -119,14 +128,19 @@ fn ffi_two_scope_and_scope_core() {
     let bb = unsafe { sift_rs_scope_bin_band_rows([1, 2, 3, 4, 5].as_ptr(), 7, 0x21) };
     assert_eq!(bb, 8);
     // SAFETY: valid sorted slices.
-    assert!(unsafe { sift_rs_scope_subset_sorted([2, 10].as_ptr(), 2, vals.as_ptr(), nu) });
+    assert!(unsafe {
+        sift_rs_scope_subset_sorted(
+            opt_slice([2, 10].as_ptr(), 2),
+            opt_slice(vals.as_ptr(), nu as usize),
+        )
+    });
     let mut out_k = [0i64; 3];
     // SAFETY: valid slices.
     let nk = unsafe {
         sift_rs_scope_intersect_keys(
-            [1, 2, 5].as_ptr(),
+            opt_slice([1, 2, 5].as_ptr(), 3),
             3,
-            vals.as_ptr(),
+            opt_slice(vals.as_ptr(), (nu as u32) as usize),
             nu as u32,
             out_k.as_mut_ptr(),
             ptr::null_mut(),
@@ -138,8 +152,14 @@ fn ffi_two_scope_and_scope_core() {
     let offs = [0u32, 2, 5];
     let data = b"abxyz";
     // SAFETY: valid slices.
-    let found =
-        unsafe { sift_rs_scope_lc_dict_find(2, offs.as_ptr(), data.as_ptr(), b"xyz".as_ptr(), 3) };
+    let found = unsafe {
+        sift_rs_scope_lc_dict_find(
+            2,
+            opt_slice(offs.as_ptr(), 2 + 1),
+            data.as_ptr(),
+            opt_slice(b"xyz".as_ptr(), 3),
+        )
+    };
     assert_eq!(found, 1);
     let tab = sift_rs_scope_lc_table_new(1);
     let cell = LcCellC {
@@ -170,7 +190,7 @@ fn ffi_two_scope_and_scope_core() {
         sift_rs_scope_lc_table_fold(
             tab,
             7,
-            &cell,
+            opt_slice(&cell, 1),
             1,
             0,
             false,
@@ -183,8 +203,7 @@ fn ffi_two_scope_and_scope_core() {
             1,
             &flt,
             1,
-            &agg,
-            1,
+            opt_slice(&agg, 1),
         );
         let mut kp = ptr::null();
         let mut ap = ptr::null();
@@ -218,8 +237,8 @@ fn ffi_two_scope_and_scope_core() {
         let ptrs = [rows.as_ptr()];
         let lens = [2i32];
         let got = sift_rs_scope_topn_merge(
-            ptrs.as_ptr(),
-            lens.as_ptr(),
+            opt_slice(ptrs.as_ptr(), 1),
+            opt_slice(lens.as_ptr(), 1),
             1,
             2,
             false,
@@ -231,7 +250,7 @@ fn ffi_two_scope_and_scope_core() {
 
     // Scope ext FFI
     // SAFETY: valid window pointer.
-    let sp_all = unsafe { sift_f2_scope_window_span(&ScopeMonthWindowC::default()) };
+    let sp_all = sift_f2_scope_window_span(&ScopeMonthWindowC::default());
     assert_eq!(sp_all, ScopeSpanC::ALL);
     let mut dp = DistWindowPartsC::default();
     // SAFETY: valid pointers.
@@ -267,7 +286,7 @@ fn ffi_unnest_core_and_two_stream() {
     );
     assert_eq!((act, bs[0]), (1, 0b01));
     // SAFETY: valid string pointer.
-    assert!(unsafe { sift_rs_two_stream_trunc_unit_ok(b"week".as_ptr(), 4) });
+    assert!(unsafe { sift_rs_two_stream_trunc_unit_ok(opt_slice(b"week".as_ptr(), 4), 4) });
     let mut at = 0u32;
     // SAFETY: valid slices.
     assert!(unsafe {

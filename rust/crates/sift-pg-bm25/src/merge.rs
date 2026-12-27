@@ -1,5 +1,7 @@
 use super::SiftSegEntry;
 use crate::consts::SIFT_SEG_DIRTY;
+use crate::guard::opt_slice;
+use crate::guard::opt_slice_mut;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
@@ -59,19 +61,15 @@ unsafe fn candidate_cmp(
 }
 fn update_reducible(q: &mut SiftMergeQueue) {
     unsafe {
-        let order = crate::guard::opt_slice(q.order, q.n.max(0) as usize);
+        let order = opt_slice(q.order, q.n.max(0) as usize);
         let sorted_bytes: Vec<u64> = order.iter().map(|&p| (*p).bytes).collect();
         let (eligible, irreducible) = merge_reducible_counts(&sorted_bytes, q.cap);
         q.eligible = eligible as c_int;
         q.irreducible = irreducible as c_int;
     }
 }
-pub unsafe fn sift_rs_merge_irreducible(
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
-    max_merge_bytes: u64,
-) -> c_int {
-    let slice = unsafe { crate::guard::opt_slice(segs, nsegs.max(0) as usize) };
+pub fn sift_rs_merge_irreducible(segs: &[SiftSegEntry], max_merge_bytes: u64) -> c_int {
+    let slice = segs;
     let mut sizes: Vec<u64> = slice
         .iter()
         .filter(|e| e.kind == SIFT_SEG_IMMUTABLE)
@@ -80,11 +78,11 @@ pub unsafe fn sift_rs_merge_irreducible(
     merge_irreducible_count(&mut sizes, max_merge_bytes) as c_int
 }
 pub unsafe fn sift_rs_merge_immutables(
-    segs: *const SiftSegEntry,
+    segs: &[SiftSegEntry],
     nsegs: c_int,
     max_merge_bytes: u64,
     qr: &mut SiftMergeQueue,
-    comps_out: *mut i64,
+    comps_out: &mut i64,
 ) {
     unsafe {
         qr.cap = if max_merge_bytes != 0 {
@@ -95,10 +93,7 @@ pub unsafe fn sift_rs_merge_immutables(
         qr.count = nsegs;
         qr.n = 0;
         let n_u = nsegs.max(0) as usize;
-        let (seg_slice, order_all) = (
-            crate::guard::opt_slice(segs, n_u),
-            crate::guard::opt_slice_mut(qr.order, n_u),
-        );
+        let (seg_slice, order_all) = (segs, opt_slice_mut(qr.order, n_u));
         let mut cnt = 0usize;
         for s in seg_slice {
             if s.kind == SIFT_SEG_IMMUTABLE {
@@ -114,7 +109,7 @@ pub unsafe fn sift_rs_merge_immutables(
             });
         }
         update_reducible(qr);
-        sift_pg_base::guard::write_opt(comps_out, comps);
+        *comps_out = comps;
     }
 }
 pub unsafe fn sift_merge_exclude(qr: &mut SiftMergeQueue, i: c_int) {
@@ -132,7 +127,7 @@ pub unsafe fn sift_rs_merge_replace(
     segs: *mut SiftSegEntry,
     n: c_int,
     out: *const SiftSegEntry,
-    comps_out: *mut i64,
+    comps_out: &mut i64,
 ) {
     unsafe {
         let (first_idx, n_u, mut comps) = (qr.first as usize, n as usize, 0i64);
@@ -174,7 +169,7 @@ pub unsafe fn sift_rs_merge_replace(
             }
             update_reducible(qr);
         }
-        sift_pg_base::guard::write_opt(comps_out, comps);
+        *comps_out = comps;
     }
 }
 pub unsafe fn sift_rs_merge_pick_plan(
@@ -185,7 +180,7 @@ pub unsafe fn sift_rs_merge_pick_plan(
 ) -> c_int {
     unsafe {
         let (pol, qr) = (&*pol, q);
-        let order = crate::guard::opt_slice(qr.order, qr.n.max(0) as usize);
+        let order = opt_slice(qr.order, qr.n.max(0) as usize);
         let ordered: Vec<MergePlanSeg> = order
             .iter()
             .map(|&p| {

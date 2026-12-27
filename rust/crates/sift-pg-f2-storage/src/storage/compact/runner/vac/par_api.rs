@@ -18,6 +18,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::guard::opt_slice;
 const SIFT_VM_MAPSIZE: usize = 8192 - 24;
 const SIFT_VM_BLOCKS_PER_PAGE: u32 = (SIFT_VM_MAPSIZE as u32) * 4;
 use crate::f2::consts::VISIBILITYMAP_ALL_VISIBLE;
@@ -78,7 +79,12 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
                     *w >>= 1;
                 }
             }
-            sift_vm_dirty_scan_words(ds.cast(), base, words.as_ptr(), nwords as c_int);
+            sift_vm_dirty_scan_words(
+                ds.cast(),
+                base,
+                opt_slice(words.as_ptr(), (nwords as c_int) as usize),
+                nwords as c_int,
+            );
             m += 1;
         }
         u64::from(nblocks).min(u64::from(nvm) * u64::from(SIFT_VM_BLOCKS_PER_PAGE)) as u32

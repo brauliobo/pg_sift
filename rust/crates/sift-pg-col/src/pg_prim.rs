@@ -27,7 +27,7 @@ pub unsafe fn palloc_cur<T>(
 pub unsafe fn cstr_to_text_z(
     s: *const c_char,
     out: *mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let len = if s.is_null() {

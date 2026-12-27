@@ -38,6 +38,7 @@ use sift_abi::pg::INVALID_XID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const SIFT_ROWS_COUNT: c_int = 0;
 use crate::order::crun_key;
@@ -157,7 +158,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
             })?;
             let mut row = SiftColRowC::default();
             let step = (|| -> Result<(), SiftError> {
-                for &ba in sift_pg_base::guard::opt_slice(batches, nbatches.max(0) as usize) {
+                for &ba in opt_slice(batches, nbatches.max(0) as usize) {
                     let nrows = (*ba).nrows;
                     for r in 0..nrows {
                         let cur = seen;
@@ -340,13 +341,13 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
 pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
+
     out_bytes: &mut f64,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut bytes = 0.0f64;
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+        for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
@@ -367,8 +368,8 @@ pub unsafe fn sift_rs_colb_old_check_segs(
     view: *mut c_void,
     sc: *const SiftColSchema,
     seg_cx: *mut HostMemCtx,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
+
     track: bool,
     key_cut: bool,
     cut: *const c_int,
@@ -389,7 +390,7 @@ pub unsafe fn sift_rs_colb_old_check_segs(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut nin, mut nbufs, mut rows) = (0usize, 0usize, 0u64);
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+        for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 *in_out.add(nin) = *e;
                 nin += 1;

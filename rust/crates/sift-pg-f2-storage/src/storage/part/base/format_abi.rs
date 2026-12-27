@@ -267,15 +267,15 @@ pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(
     secs: *mut CSecInput,
     nsec: c_int,
     hdr_ver: u16,
-    fmt21_flags: *mut u32,
-    req_compat: *mut u64,
-    cx_out: *mut *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    fmt21_flags: &mut u32,
+    req_compat: &mut u64,
+    cx_out: &mut *mut sift_abi::HostMemCtx,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             sift_rs_part_prepare_sections(
-                secs.cast(),
+                opt_slice_mut(secs.cast(), nsec as usize),
                 nsec,
                 hdr_ver,
                 fmt21_flags,
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_r3_pf_extlist_write_try(
     ext: *const CExtent,
     n: c_int,
     guard: *mut sift_abi::HostBuildGuard,
-    out: *mut u32,
+    out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -312,7 +312,7 @@ pub(crate) unsafe fn sift_r3_pf_extlist_read_try(
     n: c_int,
     pages_out: *mut *mut u32,
     npages_out: *mut c_int,
-    out: *mut *mut CExtent,
+    out: &mut *mut CExtent,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -346,7 +346,7 @@ pub(crate) unsafe fn sift_r3_pf_blk_copy_try(
     rel: *mut HostRel,
     blk: u32,
     dst: *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_host_pg_blk_read_copy(rel, blk, core::ptr::null_mut(), dst.cast(), err) }
 }

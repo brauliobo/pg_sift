@@ -805,7 +805,7 @@ fn compile_bin(p: *mut CAggPlan, e: u64, k: *mut CSiftAggCol) -> Result<bool, Si
             day: shape.stride.day,
             month: shape.stride.month,
         };
-        unsafe { sift_datebin_init(&raw mut cbin, &raw const stride, shape.origin) };
+        sift_datebin_init(&mut cbin, &stride, shape.origin);
         (cbin.stride_us, cbin.origin, cbin.stride_status)
     } else {
         (bin.stride_us, bin.origin, bin.stride_status as u32)

@@ -6,8 +6,9 @@ use super::rank::{
 };
 use crate::hooks::{explain_group, explain_int, explain_text, explain_uint};
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostSlot, PgExecutorState, PgExplainState, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::st_try;
 use sift_planner::sort_layout::RANK_MAX_KEYS;
@@ -65,10 +66,10 @@ pub unsafe fn sift_rs_rank_new(
     child: *mut c_void,
     scan_slot: *mut c_void,
     random: bool,
-    nkeys: c_int,
-    keys_init: *const CRankKeyInit,
+
+    keys_init: &[CRankKeyInit],
 ) -> *mut RankState {
-    let init_slice = unsafe { slice::from_raw_parts(keys_init, nkeys as usize) };
+    let init_slice = keys_init;
     let mut keys = Vec::with_capacity(init_slice.len());
     for ki in init_slice {
         let ik = kind_from_u32(ki.init_kind);
@@ -139,7 +140,7 @@ pub unsafe extern "C" fn sift_rs_rank_drop(ptr: *mut c_void) {
 pub unsafe fn sift_rs_rank_exec(
     st: *mut RankState,
     forward: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ex = &mut *st;
@@ -194,8 +195,8 @@ pub unsafe fn sift_rs_rank_end_bsort(st: *mut RankState) {
 pub unsafe fn sift_rs_rank_rescan(
     st: *mut RankState,
     can_reuse: bool,
-    rewound_out: *mut bool,
-    err: *mut SiftErrBuf,
+    rewound_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ex = &mut *st;
@@ -220,7 +221,7 @@ pub unsafe fn sift_rs_rank_rescan(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_rs_rank_mark(st: *mut RankState) {
+pub unsafe fn sift_rs_rank_mark(st: &mut RankState) {
     unsafe {
         let ex = &mut *st;
         if !ex.ts.is_null() {
@@ -230,7 +231,7 @@ pub unsafe fn sift_rs_rank_mark(st: *mut RankState) {
         ex.mark_eof = ex.eof;
     }
 }
-pub unsafe fn sift_rs_rank_restore(st: *mut RankState) {
+pub unsafe fn sift_rs_rank_restore(st: &mut RankState) {
     unsafe {
         let ex = &mut *st;
         if !ex.ts.is_null() {
@@ -321,8 +322,7 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(
                 inputs.child,
                 inputs.slot,
                 inputs.random,
-                inputs.nkeys,
-                init.as_ptr(),
+                opt_slice(init.as_ptr(), inputs.nkeys as usize),
             );
             sift_rank_own(node, inputs.parent, rs.cast(), sift_rs_rank_drop, eb)
         });
@@ -366,16 +366,16 @@ pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut c_void) {
     }
 }
 pub unsafe extern "C" fn sift_tgv_rank_mark(node: *mut c_void) {
-    unsafe { sift_rs_rank_mark(sift_rank_state(node).cast()) };
+    unsafe { sift_rs_rank_mark(&mut *sift_rank_state(node).cast::<RankState>()) };
 }
 pub unsafe extern "C" fn sift_tgv_rank_restore(node: *mut c_void) {
-    unsafe { sift_rs_rank_restore(sift_rank_state(node).cast()) };
+    unsafe { sift_rs_rank_restore(&mut *sift_rank_state(node).cast::<RankState>()) };
 }
 unsafe fn rank_explain_inner(
     node: *mut c_void,
     ancestors: *mut c_void,
     es: *mut PgExplainState,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut analyze, mut text_fmt) = (false, false);

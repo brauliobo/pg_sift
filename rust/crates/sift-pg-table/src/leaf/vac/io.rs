@@ -2,11 +2,11 @@ use crate::leaf::vac::*;
 pub unsafe fn vac_io_try(
     ctx: *mut c_void,
     op: c_int,
-    io_p: *mut CVacIo,
+    io_p: &mut CVacIo,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        let io = unsafe { &mut *io_p };
+        let io = &mut *io_p;
         if op <= 9 {
             let vs = unsafe { &mut *ctx.cast::<VacStageCtx>() };
             match op {

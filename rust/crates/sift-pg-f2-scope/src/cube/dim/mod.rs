@@ -122,9 +122,9 @@ pub unsafe fn sift_sdim_release(d: *mut SiftScopeDimC) {
         dr.unsorted = false;
     }
 }
-pub unsafe fn sift_sdim_sort(s: *const SiftScopeShapeC, d: *mut SiftScopeDimC) {
+pub unsafe fn sift_sdim_sort(s: &SiftScopeShapeC, d: *mut SiftScopeDimC) {
     unsafe {
-        let (sr, dr) = (&*s, &mut *d);
+        let (sr, dr) = (s, &mut *d);
         if !dr.unsorted {
             return;
         }

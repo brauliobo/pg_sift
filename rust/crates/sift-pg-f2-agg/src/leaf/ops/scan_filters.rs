@@ -62,11 +62,11 @@ pub(crate) unsafe fn sift_pg_sf_quals_read(s: *const CAggScan, c: *const CAggCol
     a.flag0
 }
 pub(crate) unsafe fn sift_pg_sf_bind_gates(
-    s: *mut CAggScan,
+    s: &mut CAggScan,
     any_only: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
-    let sr = unsafe { &mut *s };
+    let sr = &mut *s;
     let mut a9 = leaf::preaggregate::AggSpecNvec::new(
         9,
         ptr::null_mut::<core::ffi::c_void>(),
@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_pg_sf_batch_op(
     b0: *mut c_void,
     c0: *const c_void,
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let mut a = F2AggLeafArgs::default()
         .ss_arr([op + 1, n])
@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
     i_out: *mut i64,
     f_out: *mut f64,
     s_out: *mut CSiftStrView,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> c_int {
     let mut a = F2AggLeafArgs::default();
     match op {
@@ -229,12 +229,12 @@ pub(crate) unsafe fn sift_pg_sf_json_op(
     }
 }
 pub(crate) unsafe fn sift_pg_mem_init_info(
-    s: *const CAggScan,
-    c: *const CSiftAggCol,
-    m: *mut CAggMember,
+    s: &CAggScan,
+    c: &CSiftAggCol,
+    m: &mut CAggMember,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let (sr, cr, mr) = unsafe { (&*s, &*c, &mut *m) };
+    let (sr, cr, mr) = (s, c, &mut *m);
     let mut mp =
         leaf::preaggregate::AggMemberPath::new(i32::from(cr.jmember), sr.spec.cast_mut().cast());
     if unsafe { mp.call(err) } != SiftStatus::Ok {
@@ -283,7 +283,7 @@ pub(crate) unsafe fn sift_pg_mem_fetch_jsonb(
     tid: u64,
     need_fetch: bool,
     isnull_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     if need_fetch {
         let mut ft = leaf::preaggregate::AggVetFetch::new(tid, vet);
@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_pg_sflt_pipe_op(
     c0: *const c_void,
     cb_i: *const c_void,
     cb_e: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     match op {
         0..=2 => {

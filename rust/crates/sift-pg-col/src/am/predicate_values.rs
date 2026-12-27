@@ -89,7 +89,7 @@ pub unsafe fn sift_r3_pred_numeric_fits_try(
     scale: c_int,
     val: usize,
     out_fits: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_res: bool = false;
     let st =
@@ -104,7 +104,7 @@ pub unsafe fn sift_r3_pred_numeric_key_try(
     val: usize,
     round: c_int,
     out_key: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut key = 0i64;
@@ -132,7 +132,7 @@ pub unsafe fn sift_r3_pred_shape_test_try(
     op: c_int,
     arg: usize,
     out_test: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut buf = ptr::null_mut();
@@ -164,9 +164,9 @@ pub unsafe fn sift_r3_pred_shape_test_try(
 }
 pub unsafe fn sift_r3_pred_text_datum_bytes_try(
     d: usize,
-    out_ptr: *mut *const c_char,
+    out_ptr: &mut *const c_char,
     out_len: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
@@ -184,7 +184,7 @@ pub unsafe fn sift_r3_pred_or_consts_try(
     vals: *mut *mut usize,
     nvals: *mut c_int,
     out_var: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut c_b0: bool = false;
@@ -245,7 +245,7 @@ pub unsafe fn sift_r3_pred_key_leaf_try(
     key: *const c_char,
     len: c_int,
     out_leaf: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut c_res = 0i64;
@@ -279,7 +279,7 @@ pub(super) unsafe fn alloc_arr<T>(
     cx: *mut c_void,
     count: usize,
     zero: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
     let mut p = ptr::null_mut();
     let st = unsafe { sift_cpg_palloc(cx, count * core::mem::size_of::<T>(), zero, &mut p, err) };
@@ -293,7 +293,7 @@ pub unsafe fn build_rel_with_rs(
     index: *mut HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
     present: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CSiftColRel, SiftStatus> {
     unsafe {
         let old = sift_cpg_mcxt_switch(mcxt);

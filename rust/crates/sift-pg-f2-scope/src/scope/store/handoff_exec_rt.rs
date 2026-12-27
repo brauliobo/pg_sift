@@ -128,7 +128,7 @@ unsafe extern "C" fn lh_map_holds_cb(
 ) -> SiftStatus {
     unsafe {
         Phase::MapsHold.visit();
-        *ok_out = sift_f2s_lineage_map_holds(ev.cast(), gm, absorbed, read_bloom);
+        *ok_out = sift_f2s_lineage_map_holds(ev.cast(), &*gm, absorbed, read_bloom);
     }
     SiftStatus::Ok
 }
@@ -141,7 +141,14 @@ unsafe extern "C" fn lh_v3_find_part_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_rs_f2a_v3_part_dir_find_at(old_v, part_id, pidx_out, pdir_out.cast(), found_out, err)
+        sift_rs_f2a_v3_part_dir_find_at(
+            old_v,
+            part_id,
+            pidx_out,
+            pdir_out.cast(),
+            found_out,
+            &mut *err,
+        )
     }
 }
 unsafe extern "C" fn lh_v3_remap_cb(
@@ -159,7 +166,7 @@ unsafe extern "C" fn lh_v3_remap_cb(
 ) -> SiftStatus {
     unsafe {
         sift_pg_w4_v3_remap_run(
-            old_v, diff, log, aff, naff, naff_runs, runs, read_bloom, ok_out, out, err,
+            old_v, diff, log, aff, naff, naff_runs, runs, read_bloom, ok_out, out, &mut *err,
         )
     }
 }

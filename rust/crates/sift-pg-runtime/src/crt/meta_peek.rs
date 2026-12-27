@@ -203,7 +203,7 @@ fn resolve_version(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<(u16, u16)
             return Ok(pair);
         }
         let mut peek = CMetaPeek::default();
-        check_status(sift_r3_host_meta_peek_block0(rel, &mut peek, err))?;
+        check_status(sift_r3_host_meta_peek_block0(rel, &mut peek, &mut *err))?;
         match peek.status {
             SIFT_FMT_EMPTY => {
                 let major = if rk != b'i' as c_char && has_storage && pers != b't' as c_char {
@@ -288,7 +288,7 @@ pub unsafe fn sift_rs_r3_meta_resolve_minor(
         Err(st) => st,
     }
 }
-fn is_f2_storage(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+fn is_f2_storage(rel: *mut HostRel, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     let (mut oid, mut loc, mut rk, mut pers, mut hs): (u32, CRelFileLocator, c_char, c_char, bool) =
         (0, CRelFileLocator::default(), 0, 0, false);
     unsafe { sift_r3_host_meta_rel_info(rel, &mut oid, &mut loc, &mut rk, &mut pers, &mut hs) };
@@ -306,7 +306,7 @@ fn is_f2_storage(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<bool, SiftSt
 pub(crate) unsafe fn sift_rs_r3_maint_storage_failed(
     rel: *mut HostRel,
     ed: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match is_f2_storage(rel, err) {
         Ok(true) => unsafe { sift_r3_host_col_meta_note_failure(rel, ed, err) },
@@ -319,7 +319,7 @@ pub(crate) unsafe fn sift_rs_r3_maint_storage_step(
     claim: *const c_void,
     is_track_seal: bool,
     out_step: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let is_f2 = sift_pg_base::try_status!(value, is_f2_storage(rel, err));
@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_rs_r3_quar_meta_info(
     reason: *mut c_char,
     reason_len: usize,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut peek = CMetaPeek::default();

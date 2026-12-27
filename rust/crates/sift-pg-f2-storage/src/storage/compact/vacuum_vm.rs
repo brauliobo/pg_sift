@@ -2,7 +2,7 @@ use crate::c::sift_host_free;
 use crate::f2::storage::common::pg_alloc_cur;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_compact::vm::{SIFT_VM_ALL_VISIBLE_BITS, SIFT_VM_BLOCKS_PER_WORD, vm_blk_bit};
 use sift_pg_base::pg::frame::global as pg_global;
 /// C-ABI mirror of `SiftVmDirtySet` in `src/col/granule/filter.h` (32 bytes).
@@ -85,7 +85,7 @@ fn overlaps_impl(ds: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
 }
 pub unsafe fn sift_vm_dirty_init(ds: *mut CVmDirtySet, nheap_blocks: u32) {
     unsafe {
-        let init = |err| {
+        let init = |err: &mut sift_abi::SiftErrBuf| {
             let _f = || {
                 let nwords = vm_words(u64::from(nheap_blocks));
                 let ne_words = vm_words(nwords as u64);
@@ -118,13 +118,13 @@ pub(crate) unsafe fn sift_vm_dirty_mark_tail(ds: *mut CVmDirtySet, from_blk: u32
 pub unsafe fn sift_vm_dirty_scan_words(
     ds: *mut CVmDirtySet,
     base: u32,
-    words: *const u64,
+    words: &[u64],
     nwords: c_int,
 ) {
-    if nwords <= 0 || words.is_null() {
+    if nwords <= 0 || words.is_empty() {
         return;
     }
-    let (d, ws) = unsafe { (&mut *ds, slice::from_raw_parts(words, nwords as usize)) };
+    let (d, ws) = unsafe { (&mut *ds, words) };
     for (w, &word) in ws.iter().enumerate() {
         let b = u64::from(base) + (w as u64) * u64::from(SIFT_VM_BLOCKS_PER_WORD);
         if b >= u64::from(d.nheap_blocks) {

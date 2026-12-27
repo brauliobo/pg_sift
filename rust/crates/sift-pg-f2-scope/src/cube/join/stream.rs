@@ -218,7 +218,7 @@ unsafe fn coalesce_run(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
     st: *mut SiftEmitStreamState,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
     key: i64,
     src_ptr: *const SiftJoinSrcC,
     nsrc: u32,
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
     coalesce_nodes: bool,
     ref_fn: *const c_void,
     ref_arg: *mut c_void,
-    emitted_out: *mut bool,
+    emitted_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         let mut next = NodeLoaded::new();
         let (mut out_nnodes, mut members) = (0u32, 0u64);
         if status.is_ok() {
-            status = sift_rs_f2a_emit_stream_key_begin(st, err);
+            status = sift_rs_f2a_emit_stream_key_begin(&mut *st, err);
         }
         let mut i = 0usize;
         let indep = independent_slices(spec_flags, spec_time_leaf);

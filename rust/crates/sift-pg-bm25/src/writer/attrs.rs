@@ -35,7 +35,7 @@ pub(super) fn write_segfmt(f21: bool) -> u8 {
 }
 pub(super) unsafe fn report_write(
     w: &CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     if let Some(cb) = w.progress {
         status_ok(unsafe { seg_call_progress(cb, w.progress_arg, w.ndocs, err) })?;
@@ -44,7 +44,7 @@ pub(super) unsafe fn report_write(
 }
 pub(super) unsafe fn sw_pad4(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let pos = seg_sw_tell(sw);
@@ -84,7 +84,7 @@ pub(super) unsafe fn write_region(
     w: &mut CSiftSegmentWriter,
     om: *const u64,
     np: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let mut r = CSiftLive2RegionData {
         w: 0,
@@ -127,7 +127,7 @@ pub(super) unsafe fn write_region(
 }
 pub(super) unsafe fn flush_fields(
     w: &mut CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let cap = w.slotcap as usize;
     unsafe {
@@ -181,7 +181,7 @@ pub(super) unsafe fn flush_fields(
 }
 pub(super) unsafe fn attr_spool(
     w: &mut CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut sp = ptr::null_mut();
     status_ok(unsafe {
@@ -198,7 +198,7 @@ pub(super) unsafe fn take_attr(
     col: usize,
     value: i64,
     state: u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if w.ain[col].rows.is_null() {
@@ -228,7 +228,7 @@ pub(super) unsafe fn take_attr(
     }
     Ok(())
 }
-unsafe fn fetch_attrs(w: &mut CSiftSegmentWriter, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn fetch_attrs(w: &mut CSiftSegmentWriter, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     let Some(fetch_cb) = w.attr.fetch else {
         return Ok(());
     };
@@ -302,7 +302,7 @@ unsafe fn write_attr_page(
     hdr: &CSiftAttrColHdr,
     mask: *const u64,
     maxoff: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let len = attr_row_bytes(maxoff, hdr.width) as usize;
     let mut row = [0u8; SIFT_MAX_OFFSET * 9 + 8];
@@ -344,7 +344,7 @@ unsafe fn write_attr_page(
 }
 pub(super) unsafe fn flush_attr(
     w: &mut CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if w.attr.fetch.is_some() {

@@ -24,7 +24,7 @@ pub fn sift_rs_col_ambuildphasename(phase: i64) -> *const c_char {
 
 /// # Safety
 /// `heap`, `index`, `info`, `out_res`, `eb` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_col_ambuild(
+pub fn sift_rs_col_ambuild(
     heap: *mut HostRel,
     index: *mut HostRel,
     info: *mut sift_abi::PgIndexInfo,
@@ -70,7 +70,7 @@ pub unsafe fn sift_rs_colb_compact_pick(
     maxruns: c_int,
     budget: usize,
     pick_out: *mut c_int,
-    level_out: *mut c_int,
+    level_out: &mut c_int,
 ) -> c_int {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -149,21 +149,16 @@ pub unsafe fn sift_rs_colb_compact_pick(
 /// `cx_ptrs`, `bytes` must be valid per the C-ABI contract.
 pub unsafe fn sift_rs_colb_open_victim(
     cx_ptrs: *const *mut c_void,
-    bytes: *const usize,
+    bytes: &[usize],
     n: c_int,
 ) -> c_int {
     let nu = n.max(0) as usize;
-    if nu == 0 || cx_ptrs.is_null() || bytes.is_null() {
+    if nu == 0 || cx_ptrs.is_null() || bytes.is_empty() {
         return -1;
     }
     // SAFETY: slices have length `nu`.
     // SAFETY: slice has length `nu`.
-    let (cxs, bts) = unsafe {
-        (
-            core::slice::from_raw_parts(cx_ptrs, nu),
-            core::slice::from_raw_parts(bytes, nu),
-        )
-    };
+    let (cxs, bts) = unsafe { (core::slice::from_raw_parts(cx_ptrs, nu), bytes) };
     let mut v: c_int = -1;
     for i in 0..nu {
         if !cxs[i].is_null() && (v < 0 || bts[i] > bts[v as usize]) {

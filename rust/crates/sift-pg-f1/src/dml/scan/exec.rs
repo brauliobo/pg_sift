@@ -607,7 +607,7 @@ pub(crate) fn fetch_version_rs(
             let mut del = CSiftTblDel::default();
             unsafe { sift_tbl_del_state(st, rv.key, &mut del) };
             dead = (del.state == SIFT_TBL_DEL_DELETED || del.state == SIFT_TBL_DEL_UPDATED)
-                && unsafe { sift_tbl_xid_removable(rel, del.xid) };
+                && sift_tbl_xid_removable(rel, del.xid);
         }
         free_row_rs(&mut rv);
         return Ok((false, dead));
@@ -739,12 +739,12 @@ unsafe extern "C" fn vblock_tid_visible_cb(arg: *mut c_void, tid: *mut CItemPoin
 }
 pub(crate) fn filter_page_vers_rs(
     rel: *mut sift_abi::HostRel,
-    ss: *const CSiftTblScanState,
+    ss: &CSiftTblScanState,
     vblock: u32,
     offmask: *mut u64,
     chain: bool,
 ) -> Result<c_int, SiftError> {
-    let s = unsafe { &*ss };
+    let s = ss;
     let mut copy = [0u8; BLCKSZ];
     let loaded =
         crate::table::f2::pg::load_vblock(rel, s.wbuf, copy.as_mut_ptr().cast(), vblock, s.nwbuf)?;
@@ -858,7 +858,7 @@ pub unsafe extern "C" fn sift_tbl_filter_page(
 }
 pub unsafe fn sift_tbl_filter_page_vers(
     rel: *mut sift_abi::HostRel,
-    ss: *const CSiftTblScanState,
+    ss: &CSiftTblScanState,
     vblock: u32,
     offmask: *mut u64,
     chain: bool,

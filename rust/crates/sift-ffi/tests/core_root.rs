@@ -520,13 +520,13 @@ fn pg_only_pure_algorithms() {
     unsafe {
         let tree = sift_rs_suggest_new(0, 0);
         for _ in 0..10 {
-            let r = sift_rs_suggest_begin_doc(tree, true);
-            let k = sift_rs_suggest_kid(tree, r, c"id".as_ptr(), 2, false);
-            sift_rs_suggest_hit(tree, k, 3, 0, c"42".as_ptr());
+            let r = sift_rs_suggest_begin_doc(&mut *tree, true);
+            let k = sift_rs_suggest_kid(&mut *tree, r, c"id".as_ptr(), 2, false);
+            sift_rs_suggest_hit(&mut *tree, k, 3, 0, c"42".as_ptr());
         }
         let mut nc = 0;
         let mut ng = 0;
-        let spec = sift_rs_suggest_emit(tree, c"doc".as_ptr(), &mut nc, &mut ng);
+        let spec = sift_rs_suggest_emit(&mut *tree, c"doc".as_ptr(), &mut nc, &mut ng);
         assert!(!spec.is_null());
         assert_eq!(CStr::from_ptr(spec).to_str().unwrap(), "doc.id int4");
         sift_host_free(spec.cast());

@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
     pd_head: u32,
     out_tids: &mut *mut u64,
     out_n: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_tids = ptr::null_mut();
@@ -235,7 +235,7 @@ unsafe fn part_dirty_granules_rs(
     ng: u32,
     pend_px: *const c_void,
     out_dirty: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_dirty = 0;
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_f2i_pg_part_open_inspect_try(
     out_stream_bytes: &mut u64,
     out_ngranules: &mut u32,
     out_dirty_granules: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(Cf2OpenDesc; p1: d.cast_mut(), p0: rel, n0: part_id);
     unsafe {
@@ -349,7 +349,7 @@ pub(crate) unsafe fn sift_f2i_pg_part_dirty_remote_try(
     d: *const SiftPartDesc,
     pend_px: *const c_void,
     out_dirty: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         part_dirty_granules_rs(
@@ -407,7 +407,7 @@ pub(crate) unsafe fn sift_f2i_pg_col_meta_read_now_try(
     rel: *mut HostRel,
     out_meta: *mut SiftColMetaPageData,
     out_ok: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(Cf2MetaNow; p1: out_meta, p0: rel);
     let st = unsafe { a.call(err) };

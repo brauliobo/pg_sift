@@ -82,7 +82,7 @@ pub(crate) const fn shape_needs_pcontrib(shape: SiftScopeShapeC) -> bool {
 pub unsafe fn sift_rs_f2a_scope_part_owner_at(
     m: *const SiftScopeMetaC,
     i: u32,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -173,7 +173,7 @@ pub unsafe fn sift_scope_part_id_in(
 pub unsafe fn sift_rs_f2a_scope_granule_part_id(
     m: *const SiftScopeMetaC,
     gidx: u32,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -210,7 +210,7 @@ pub unsafe fn sift_rs_f2a_scope_granule_part_id(
 pub unsafe fn sift_rs_f2a_scope_node_part_id(
     m: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -314,7 +314,7 @@ pub unsafe fn sift_rs_f2a_pcw_init_budget(
 }
 pub unsafe fn sift_rs_f2a_pcw_close(
     w: *mut SiftPartContribWriterC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let wr = &mut *w;

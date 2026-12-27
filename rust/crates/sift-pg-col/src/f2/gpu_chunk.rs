@@ -196,14 +196,14 @@ unsafe fn unwrap_chunk(out: &mut CSiftVkChunk, body_off: u32, why: *mut *const c
         true
     }
 }
-pub unsafe fn sift_gpu_chunk_key(
-    loc: *const CRelFileLocator,
+pub fn sift_gpu_chunk_key(
+    loc: &CRelFileLocator,
     part_id: u32,
     part_gen: u64,
     phys: u32,
     granule: u32,
 ) -> SiftVkKey {
-    let l = unsafe { &*loc };
+    let l = loc;
     gpu_chunk_key_rs(
         l.spc_oid,
         l.db_oid,

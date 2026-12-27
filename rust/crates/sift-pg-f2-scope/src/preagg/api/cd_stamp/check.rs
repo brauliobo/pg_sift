@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn cd_check_record_granules(
     index: *mut sift_abi::HostRel,
@@ -359,10 +360,8 @@ pub(crate) unsafe fn sift_preagg_image_deletes_preserved(
                 let mut sub_ok = false;
                 pg_global::result(|| {
                     sift_rs_preagg_sorted_u16_subset(
-                        dg.rows,
-                        dg.ndead,
-                        (*bg).rows,
-                        (*bg).ndead,
+                        opt_slice(dg.rows, dg.ndead.max(0) as usize),
+                        opt_slice((*bg).rows, (*bg).ndead.max(0) as usize),
                         &mut sub_ok,
                     )
                 });

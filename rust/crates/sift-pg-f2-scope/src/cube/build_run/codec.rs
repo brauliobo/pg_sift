@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
 unsafe fn len_open(out: *mut StringInfoDataC, at_out: &mut u32) {
     unsafe {
         let at = ((*out).len) as u32;
@@ -45,7 +46,7 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
         crate::try_status!(put_cube(out, all, err));
         let mr = &*months;
         put_u32(out, mr.n);
-        for entry in sift_pg_base::guard::opt_slice(mr.e, mr.n as usize) {
+        for entry in opt_slice(mr.e, mr.n as usize) {
             put_u32(out, entry.month_id as u32);
             crate::try_status!(put_cube(out, &entry.cube, err));
         }
@@ -58,9 +59,9 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
         st
     }
 }
-unsafe fn put_rings(out: *mut StringInfoDataC, ring: *const SiftTopKHeapC, nrings: u32) {
+unsafe fn put_rings(out: *mut StringInfoDataC, ring: &[SiftTopKHeapC]) {
     unsafe {
-        for rq in sift_pg_base::guard::opt_slice(ring, nrings as usize) {
+        for rq in ring {
             let dropped = u8::from(rq.dropped);
             put_u32(out, rq.n);
             strinfo_append(out, ptr::from_ref(&dropped).cast::<c_void>(), 1);
@@ -78,7 +79,7 @@ unsafe fn put_rings(out: *mut StringInfoDataC, ring: *const SiftTopKHeapC, nring
 unsafe fn put_mmap(out: *mut StringInfoDataC, mr: &SiftMonthMapAccC) {
     unsafe {
         put_u32(out, mr.n);
-        for entry in sift_pg_base::guard::opt_slice(mr.e, mr.n as usize) {
+        for entry in opt_slice(mr.e, mr.n as usize) {
             put_u32(out, entry.month_id as u32);
             put_u32(out, entry.n);
             if entry.n > 0 {
@@ -140,7 +141,7 @@ pub(super) unsafe fn put_key(
                 out, &er.all, &er.months, &er.days, err
             ));
         }
-        put_rings(out, kr.ring, *v.nrings);
+        put_rings(out, opt_slice(kr.ring, (*v.nrings) as usize));
         put_mmap(out, &kr.mmap);
         SiftStatus::Ok
     }
@@ -274,7 +275,7 @@ pub unsafe fn sift_rs_f2a_key_tables_fold(
     all: *mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
-    next_out: *mut *const c_char,
+    next_out: &mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -442,7 +443,7 @@ pub(super) unsafe fn fold_key(
         }
         if rk.l2_from_l1 {
             crate::try_status!(sift_rs_f2a_sbld_l2_from_nodes(
-                b, k, l1_sec, &run_nodes, rk.nnodes, err
+                b, k, &*l1_sec, &run_nodes, rk.nnodes, err
             ));
         }
         let narr = (*k).narrivals;

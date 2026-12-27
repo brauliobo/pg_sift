@@ -7,6 +7,7 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::c::{sift_host_free, sift_host_hash_bytes, sift_host_limit_get};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_table_am::dispatch::{
     PathHashIssue, check_path_hashes_distinct, explicit_paths_opt, path_identity_parts,
@@ -91,19 +92,15 @@ pub fn compute_path_hash(meta: &CR3PathDefMeta) -> u32 {
 }
 pub unsafe fn sift_rs_tbl_f2_paths_distinct(
     rel: *mut HostRel,
-    defs: *const CR3PathDefMeta,
+    defs: &[CR3PathDefMeta],
     k: c_int,
     name: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if k <= 0 || defs.is_null() {
+        if k <= 0 || defs.is_empty() {
             return Ok(());
         }
-        let (slice, col_name, rname) = (
-            core::slice::from_raw_parts(defs, k as usize),
-            cstr_str(name),
-            cstr_str(sift_r3_host_rel_name(rel)),
-        );
+        let (slice, col_name, rname) = (defs, cstr_str(name), cstr_str(sift_r3_host_rel_name(rel)));
         let hashes: Vec<u32> = slice.iter().map(compute_path_hash).collect();
         match check_path_hashes_distinct(&hashes) {
             None => Ok(()),
@@ -132,7 +129,7 @@ pub unsafe fn sift_rs_tbl_f2_paths_distinct(
         }
     }
 }
-pub unsafe fn sift_rs_tbl_f2_declared_paths(
+pub fn sift_rs_tbl_f2_declared_paths(
     rel: *mut HostRel,
     paths_relid: u32,
     attno: i16,
@@ -242,7 +239,7 @@ fn validate_paths_spec(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_tbl_f2_paths_check(
+pub fn sift_rs_tbl_f2_paths_check(
     rel: *mut HostRel,
     relid: u32,
     attno: i16,
@@ -317,7 +314,7 @@ pub unsafe fn sift_rs_tbl_f2_add_path_leaves(
                 pth_leaf_meta(&*store, n + i, &mut is_path, &mut meta);
                 defs.push(meta);
             }
-            sift_rs_tbl_f2_paths_distinct(rel, defs.as_ptr(), k, attname)?;
+            sift_rs_tbl_f2_paths_distinct(rel, opt_slice(defs.as_ptr(), k as usize), k, attname)?;
         }
         *out_next = n + k;
         Ok(())

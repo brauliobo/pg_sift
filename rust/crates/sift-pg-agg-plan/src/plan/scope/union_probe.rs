@@ -21,26 +21,26 @@ pub fn union_ix_cache_inval() {
 }
 unsafe fn write_union_match_outs(
     e: &UnionProbeMemoEntry,
-    scope_ix_out: *mut u32,
-    scope_ord_out: *mut i32,
-    key_out: *mut i64,
-    key_type_out: *mut u32,
+    scope_ix_out: &mut u32,
+    scope_ord_out: &mut i32,
+    key_out: &mut i64,
+    key_type_out: &mut u32,
     via_rel_out: *mut u32,
 ) {
     unsafe {
-        write_opt(scope_ix_out, e.scope_ix);
-        write_opt(scope_ord_out, e.scope_ord);
-        write_opt(key_out, e.target_key);
-        write_opt(key_type_out, e.key_type);
+        *scope_ix_out = e.scope_ix;
+        *scope_ord_out = e.scope_ord;
+        *key_out = e.target_key;
+        *key_type_out = e.key_type;
         write_opt(via_rel_out, e.via_rel);
     }
 }
 pub unsafe fn sift_agg_scope_match_union_probe(
     subq: *const c_void,
-    scope_ix_out: *mut u32,
-    scope_ord_out: *mut i32,
-    key_out: *mut i64,
-    key_type_out: *mut u32,
+    scope_ix_out: &mut u32,
+    scope_ord_out: &mut i32,
+    key_out: &mut i64,
+    key_type_out: &mut u32,
     via_rel_out: *mut u32,
 ) -> bool {
     unsafe {

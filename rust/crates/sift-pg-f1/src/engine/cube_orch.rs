@@ -27,6 +27,7 @@ use sift_abi::agg::{
 };
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const SF1P_NOTNULL: c_int = 1;
 #[repr(C)]
@@ -158,7 +159,7 @@ impl CubeState {
         }
         let cbs = sift_f1_pred_cbs_ptr();
         for p in &self.preds {
-            if p.leaf == self.hist_leaf && !unsafe { sift_rs_f1_pred_passes(&*p, h, r, cbs) } {
+            if p.leaf == self.hist_leaf && !unsafe { sift_rs_f1_pred_passes(&*p, h, r, &*cbs) } {
                 return false;
             }
         }
@@ -183,8 +184,8 @@ impl CubeState {
         };
         let v = unsafe {
             sift_rs_eng_cube_unit_verdict(
-                kinds.as_ptr(),
-                leaves.as_ptr(),
+                opt_slice(kinds.as_ptr(), (self.preds.len() as c_int).max(0) as usize),
+                opt_slice(leaves.as_ptr(), (self.preds.len() as c_int).max(0) as usize),
                 self.preds.len() as c_int,
                 self.hist_leaf,
                 Some(cube_zone_verdict_cb),
@@ -395,14 +396,14 @@ impl CubeState {
         }
         let ok = unsafe {
             sift_rs_eng_cube_bind_hist(
-                metas.as_ptr(),
+                opt_slice(metas.as_ptr(), (self.aggs.len() as c_int).max(0) as usize),
                 self.aggs.len() as c_int,
                 self.key_leaf[0],
                 self.hist_leaf,
-                h.meas.as_ptr(),
-                hs.as_ptr(),
-                hsf.as_ptr(),
-                hmm.as_ptr(),
+                opt_slice(h.meas.as_ptr(), h.nmeas.max(0) as usize),
+                opt_slice(hs.as_ptr(), h.nmeas.max(0) as usize),
+                opt_slice(hsf.as_ptr(), h.nmeas.max(0) as usize),
+                opt_slice(hmm.as_ptr(), h.nmeas.max(0) as usize),
                 h.nmeas,
                 slots.as_mut_ptr(),
             )
@@ -895,12 +896,12 @@ pub(crate) unsafe fn sift_rs_f1_cube_offer(
     arg: *mut c_void,
     rd: *const c_void,
     src: *mut c_void,
-    unit: *const SiftSrcUnitC,
+    unit: &SiftSrcUnitC,
     out_done: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let c = &mut *arg.cast::<CubeState>();
-        let done = c.offer(rd, src, &*unit)?;
+        let done = c.offer(rd, src, unit)?;
         *out_done = done;
         Ok(())
     }

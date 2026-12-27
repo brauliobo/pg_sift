@@ -329,7 +329,7 @@ unsafe fn sources_par(sp: *const CSiftAggSpec) -> Result<bool, SiftError> {
             )
             .cast::<crate::abi::win_topn::CSiftStoreOps>();
             let par = if !ops.is_null() {
-                sift_agg_par_ops(sp, ops)
+                sift_agg_par_ops(&*sp, ops)
             } else {
                 ptr::null()
             };

@@ -43,6 +43,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::pg_rs_call;
 pub mod pair_currency;
 pub use self::pair_currency::*;
@@ -88,7 +90,7 @@ pub(super) unsafe fn sift_pg_w5b_scope_take(
     snap: *mut sift_abi::HostSnap,
     st: *mut u8,
     why_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_w6a_scope_take(rel, ord, snap, st.cast(), why_out, err) }
 }
@@ -126,7 +128,7 @@ pub(super) unsafe fn object_flagged(
             crate::scope::store::types::sift_pg_manifest_read_scopes(rel, &mut refs, &mut n, eb)
         })
     };
-    for r in unsafe { sift_pg_base::guard::opt_slice(refs, n.max(0) as usize) } {
+    for r in unsafe { opt_slice(refs, n.max(0) as usize) } {
         if i32::from(r.scope_ord) == ord && (r.flags & flag) != 0 {
             unsafe { sift_f2_scope_open_ref(rel, r, m.cast(), open_flags) };
             return true;
@@ -230,8 +232,8 @@ pub(crate) unsafe fn sift_f2s_named_rows(
         };
         sift_f2s_meta_map(m, &mut gm);
         let mut rows = 0u64;
-        for pl in sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize) {
-            for pd in sift_pg_base::guard::opt_slice(pl.parts, pl.nparts.max(0) as usize) {
+        for pl in opt_slice(plan.partlists, plan.npartitions.max(0) as usize) {
+            for pd in opt_slice(pl.parts, pl.nparts.max(0) as usize) {
                 let mut at = 0u32;
                 if sift_f2s_gen_map_find(&gm, pd.part_gen, &mut at) {
                     rows += pd.nrows;
@@ -412,9 +414,9 @@ pub(crate) unsafe fn sift_f2s_delta_only(
     }
 }
 #[inline]
-pub(super) unsafe fn meta_part_gen(m: *const SiftScopeMetaC) -> u64 {
+pub(super) unsafe fn meta_part_gen(m: &SiftScopeMetaC) -> u64 {
     unsafe {
-        let reader = (*m).chunk_reader.cast::<CScopeChunkReader>();
+        let reader = m.chunk_reader.cast::<CScopeChunkReader>();
         if reader.is_null() {
             0
         } else {
@@ -433,7 +435,7 @@ pub(super) unsafe fn journal_stamps(
         sift_pg_rel_locator_copy(rel, &mut loc);
         sift_rs_f2b_watermark_resolve(
             loc,
-            meta_part_gen(m),
+            meta_part_gen(&*m),
             (*m).hdr.stamps.as_ptr().cast(),
             crate::scope::store::rt::sift_pg_scope_njournals(
                 crate::scope::store::cfg::structs::sift_pg_scope_spec_at(rel, ord).cast(),
@@ -478,8 +480,8 @@ pub(super) unsafe fn pair_changes(
 }
 pub(crate) unsafe fn sift_f2s_all_pair_edits(
     p_ptr: *mut CScopeParts,
-    out: *mut *mut i64,
-    nout: *mut u32,
+    out: &mut *mut i64,
+    nout: &mut u32,
 ) -> bool {
     unsafe {
         let p = &*p_ptr;
@@ -674,7 +676,8 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
         if (old.hdr.flags & SIFT_SMETA_CODED_MEM) != 0 {
             let mut words = vec![0i64; ch.n as usize];
             ptr::copy_nonoverlapping(ch.keys, words.as_mut_ptr(), ch.n as usize);
-            let nwords = sift_f2s_sorted_members(words.as_mut_ptr(), ch.n);
+            let nwords =
+                sift_f2s_sorted_members(opt_slice_mut(words.as_mut_ptr(), ch.n as usize), ch.n);
             let cap = sift_pg_w5b_maint_mem_cap();
             cfg.mem = sift_f2s_mem_open(
                 heap,
@@ -706,7 +709,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
             p.pair_changed = codes;
             p.npair_changed = ncodes;
         } else {
-            ch.n = sift_f2s_sorted_members(ch.keys, ch.n);
+            ch.n = sift_f2s_sorted_members(opt_slice_mut(ch.keys, ch.n as usize), ch.n);
             p.pair_changed = ch.keys;
             p.npair_changed = ch.n;
         }

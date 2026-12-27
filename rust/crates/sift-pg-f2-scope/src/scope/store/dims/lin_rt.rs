@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_pg_cdict_find(seen: *mut c_void, s: *const c_char, len
     unsafe { crate::host::sift_cdict_find(seen.cast(), s, len) }
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_gen_map_find(gm: *const c_void, key: u64, val: *mut u32) -> bool {
+pub(crate) unsafe fn sift_pg_gen_map_find(gm: *const c_void, key: u64, val: &mut u32) -> bool {
     unsafe { crate::scope::store::slot_rt::sift_f2s_gen_map_find(gm.cast(), key, val) }
 }
 #[inline]
@@ -118,7 +118,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_plan_init(
     ab_buf: *mut c_void,
     mg: &mut u64,
     nev: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         const _: () = assert!(size_of::<SiftScopeAbsorbedC>() <= 128);
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_aff_read_runs(
     runs: *mut CScopeGenerationRunV3,
     rcnt: &mut u32,
     loff: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (old, aff) = (&*old_ptr, &*aff_ptr.add(a as usize));
@@ -206,7 +206,7 @@ pub(crate) unsafe fn sift_f2b_hook_cdict_intern(
     seen: *mut c_void,
     s: *const c_char,
     len: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_cdict_intern(seen, s, len, ptr::null_mut(), err) }
 }
@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_f2b_hook_dim_repalloc(
     old_ptr: *mut c_void,
     bytes: usize,
     out_ptr: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let p = unsafe { sift_host_realloc(old_ptr, ptr::null_mut(), bytes.max(1), err) };
     if p.is_null() {
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_f2b_hook_dim_repalloc(
 pub(crate) unsafe fn sift_f2b_hook_dims_cfg_explicit(cfg: *const CScopeCfgFull) -> bool {
     unsafe { (*cfg).explicit_dims }
 }
-pub(crate) unsafe fn sift_f2b_hook_dims_flag_invariant(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_f2b_hook_dims_flag_invariant(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_invariant_fail(
             c"scope dims: flag string missing from canonical dict".as_ptr(),
@@ -286,8 +286,8 @@ pub(crate) unsafe fn sift_f2b_hook_dims_from_p1_run(
     excl_leaf: i32,
     spec_ptr: *mut c_void,
     plan: *mut CSiftScopeDimPlan,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(sift_pg_dims_reset(cfg_ptr, spec_ptr, plan, err));
@@ -366,8 +366,8 @@ pub(crate) unsafe fn sift_f2b_hook_dims_hold_run(
     p_ptr: *mut c_void,
     cfg_ptr: *const CScopeCfgFull,
     spec_ptr: *const CScopeBuildSpec,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &*p_ptr.cast::<CScopeParts>();
@@ -426,7 +426,7 @@ pub(crate) unsafe fn sift_f2b_hook_dims_layout_run(
     st_ptr: *const CF2Store,
     meta_ptr: *const c_void,
     out_ptr: *mut CSiftF2ScopeLayout,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, meta, out) = (&*st_ptr, &*meta_ptr.cast::<SiftScopeMetaC>(), &mut *out_ptr);

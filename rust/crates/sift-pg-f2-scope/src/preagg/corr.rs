@@ -216,8 +216,8 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
     corrs: *const CSiftTransformPreaggCorrs,
     filters: *const SiftPreaggCorrFilterC,
     nfilters: c_int,
-    out_data: *mut *mut c_void,
-    out_len: *mut u64,
+    out_data: &mut *mut c_void,
+    out_len: &mut u64,
 ) -> bool {
     unsafe {
         let group_leaf: c_int = {
@@ -237,19 +237,18 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
         let mut ok = false;
         pg_global::result(|| {
             sift_rs_preagg_apply_corrections(
-                pa_data.cast::<u8>(),
-                pa_len,
+                opt_slice(pa_data.cast::<u8>(), pa_len as usize),
                 group_leaf,
                 dicts,
                 ncols,
                 ngranules,
                 by_granule,
-                cr.corrs.cast::<SiftTransformCorrectionC>(),
-                cr.ncorrs,
-                cr.payload,
-                cr.payload_bytes,
-                filters,
-                nfilters,
+                opt_slice(
+                    cr.corrs.cast::<SiftTransformCorrectionC>(),
+                    cr.ncorrs as usize,
+                ),
+                opt_slice(cr.payload, cr.payload_bytes as usize),
+                opt_slice(filters, nfilters.max(0) as usize),
                 out_data,
                 out_len,
                 &mut ok,
@@ -260,29 +259,29 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_preagg_apply_corrections(
-    pa_data: *const u8,
-    pa_len: u64,
+    pa_data: &[u8],
+
     group_leaf: c_int,
     dicts: *const *const SiftDictEnc,
     ncols: c_int,
     ngranules: u32,
     by_granule: bool,
-    corrs: *const SiftTransformCorrectionC,
-    ncorrs: u32,
-    payload: *const u8,
-    payload_bytes: u32,
-    filters: *const SiftPreaggCorrFilterC,
-    nfilters: c_int,
-    out_data: *mut *mut c_void,
-    out_len: *mut u64,
+    corrs: &[SiftTransformCorrectionC],
+
+    payload: &[u8],
+
+    filters: &[SiftPreaggCorrFilterC],
+
+    out_data: &mut *mut c_void,
+    out_len: &mut u64,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (pa_sl, corr_sl, pay_sl, flt_sl, od, ol, ok_p) = (
-            opt_slice(pa_data, pa_len as usize),
-            opt_slice(corrs, ncorrs as usize),
-            opt_slice(payload, payload_bytes as usize),
-            opt_slice(filters, nfilters.max(0) as usize),
+            pa_data,
+            corrs,
+            payload,
+            filters,
             &mut *out_data,
             &mut *out_len,
             &mut *out_ok,
@@ -316,21 +315,16 @@ pub(crate) unsafe fn sift_rs_preagg_apply_corrections(
 }
 pub(crate) unsafe fn sift_rs_preagg_contrib_patch_sections(
     prior: &SiftContribPatchInputC,
-    added: *const SiftContribPatchInputC,
-    nadded: c_int,
-    retired: *const SiftContribPatchInputC,
-    nretired: c_int,
+    added: &[SiftContribPatchInputC],
+
+    retired: &[SiftContribPatchInputC],
+
     out_data: &mut *mut c_void,
     out_len: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (pr_ref, add_sl, ret_sl, od, ol) = (
-            &*prior,
-            opt_slice(added, nadded.max(0) as usize),
-            opt_slice(retired, nretired.max(0) as usize),
-            &mut *out_data,
-            &mut *out_len,
-        );
+        let (pr_ref, add_sl, ret_sl, od, ol) =
+            (&*prior, added, retired, &mut *out_data, &mut *out_len);
         *od = ptr::null_mut();
         *ol = 0;
         let to_part = |inp: &SiftContribPatchInputC| -> ContribPatchPart<'_> {

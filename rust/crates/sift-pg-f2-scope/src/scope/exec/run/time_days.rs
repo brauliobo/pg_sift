@@ -53,10 +53,10 @@ pub(super) unsafe fn read_days_or_weeks<F>(
     grain: u32,
     inexact: &mut bool,
     emit: &mut F,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus>
 where
-    F: FnMut(&SiftScopeCubeAccC, i64, i32, *mut SiftErrBuf) -> Result<(), SiftStatus>,
+    F: FnMut(&SiftScopeCubeAccC, i64, i32, &mut SiftErrBuf) -> Result<(), SiftStatus>,
 {
     unsafe {
         const SAFE_MIN: i64 = -200_000_000_000_000_000;
@@ -156,8 +156,8 @@ where
         let ndays = (d_hi - d_lo + 1) as u32;
         let cfg = (*sv.parts).sc;
         let collect = || -> Result<_, sift_host::SiftError> {
-            let mut gone = SinkGuard(CSiftF2sSink::days(cfg, d_lo, ndays)?);
-            let mut added = SinkGuard(CSiftF2sSink::days(cfg, d_lo, ndays)?);
+            let mut gone = SinkGuard(CSiftF2sSink::days(&*cfg, d_lo, ndays)?);
+            let mut added = SinkGuard(CSiftF2sSink::days(&*cfg, d_lo, ndays)?);
             let span = to_f2b_span(span);
             let ok = !sv.any_dirty()
                 || crate::scope::store::over::dv::sift_rs_f2b_gone_sink(
@@ -363,7 +363,8 @@ where
                                     }
                                 } else {
                                     if has_pend {
-                                        if let Err(s) = emit(&pend_acc, key, pend_bucket, err) {
+                                        if let Err(s) = emit(&pend_acc, key, pend_bucket, &mut *err)
+                                        {
                                             scube_free(&mut acc);
                                             ret_st = s;
                                             break 'outer;
@@ -378,7 +379,7 @@ where
                                 }
                             }
                         }
-                    } else if let Err(s) = emit(&acc, key, d, err) {
+                    } else if let Err(s) = emit(&acc, key, d, &mut *err) {
                         scube_free(&mut acc);
                         ret_st = s;
                         break 'outer;
@@ -402,7 +403,7 @@ where
         }
         if has_pend {
             if ret_st == SiftStatus::Ok && ok {
-                if let Err(s) = emit(&pend_acc, key, pend_bucket, err) {
+                if let Err(s) = emit(&pend_acc, key, pend_bucket, &mut *err) {
                     ret_st = s;
                 }
             }
@@ -432,7 +433,7 @@ pub unsafe fn dist_check(
     c: &SiftScopeCubeAccC,
     dset1_meas: i32,
     val_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let m = a.arg.attno;

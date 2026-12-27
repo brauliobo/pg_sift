@@ -28,7 +28,7 @@ pub unsafe fn sift_r3_f2_stage_cursor_open(
     owns_file: bool,
     comp_scratch: *mut CStringInfoData,
     out: *mut *mut CStageSliceCursor,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         *out = stage_cursor_open_impl(
@@ -50,7 +50,7 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_close(p_0: *mut CStageSliceCursor)
 }
 pub unsafe fn sift_r3_f2_stage_cursor_close(
     cur: *mut CStageSliceCursor,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe { stage_cursor_close_impl(cur) })
 }
@@ -130,7 +130,7 @@ pub unsafe fn sift_r3_f2_stage_cursor_emit(
     dst_rb: *mut CRowBuf,
     del_out: *mut CSliceStageDel,
     has_del_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         stage_cursor_emit_impl(cur, dst_rb, del_out, has_del_out)
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_advance(p_0: *mut CStageSliceCurso
 pub unsafe fn sift_r3_f2_stage_cursor_advance(
     cur_ptr: *mut CStageSliceCursor,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let cur = &mut *cur_ptr;

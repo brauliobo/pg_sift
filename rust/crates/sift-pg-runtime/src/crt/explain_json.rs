@@ -5,7 +5,6 @@ pub(crate) use crate::crt::host::misc::{
     sift_r3_host_explain_is_verbose, sift_r3_host_explain_prop_float,
     sift_r3_host_explain_prop_int, sift_r3_host_explain_prop_text,
 };
-use crate::guard::opt_slice_mut;
 use core::ffi::{c_char, c_void};
 pub use sift_abi::ffi::CStringInfoData;
 use sift_maint::explain::{
@@ -115,8 +114,7 @@ pub(crate) unsafe fn sift_rs_r3_explain_format_refusal(
     scan_cost: f64,
     slug: *const c_char,
     reason: *const c_char,
-    out: *mut c_char,
-    cap: usize,
+    out: &mut [c_char],
 ) {
     let (cand, cname, cam, slug_s, reason_s, slice) = unsafe {
         (
@@ -125,7 +123,7 @@ pub(crate) unsafe fn sift_rs_r3_explain_format_refusal(
             (!candidate_am.is_null()).then(|| cstr_or_empty(candidate_am)),
             cstr_or_empty(slug),
             cstr_or_empty(reason),
-            opt_slice_mut(out, cap),
+            out,
         )
     };
     let line = format_explain_refusal(

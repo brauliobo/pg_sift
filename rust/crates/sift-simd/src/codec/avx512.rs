@@ -67,7 +67,7 @@ for_i64_kernel!(
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn max32_avx512(a: &[u32]) -> u32 {
+pub fn max32_avx512(a: &[u32]) -> u32 {
     use core::arch::x86_64::{_mm512_max_epu32, _mm512_reduce_max_epu32, _mm512_setzero_si512};
     let (blocks, rest) = a.as_chunks::<16>();
     let vmax = blocks.iter().fold(_mm512_setzero_si512(), |m, v| {
@@ -81,7 +81,7 @@ pub unsafe fn max32_avx512(a: &[u32]) -> u32 {
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn alp_f8_from_keys_avx512(a: &mut [i64]) {
+pub fn alp_f8_from_keys_avx512(a: &mut [i64]) {
     use core::arch::x86_64::{_mm512_srai_epi64, _mm512_srli_epi64, _mm512_xor_si512};
     let (blocks, rest) = a.as_chunks_mut::<8>();
     for block in blocks {
@@ -165,7 +165,7 @@ range_avx512!(
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn zone_range_avx512(mn: &[i64], mx: &[i64], lo: i64, hi: i64, keep: &mut [u64]) {
+pub fn zone_range_avx512(mn: &[i64], mx: &[i64], lo: i64, hi: i64, keep: &mut [u64]) {
     use core::arch::x86_64::{_mm512_cmpge_epi64_mask, _mm512_cmple_epi64_mask, _mm512_set1_epi64};
     let vlo = _mm512_set1_epi64(lo);
     let vhi = _mm512_set1_epi64(hi);
@@ -182,7 +182,7 @@ pub unsafe fn zone_range_avx512(mn: &[i64], mx: &[i64], lo: i64, hi: i64, keep: 
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn zone_notnull_avx512(nnull: &[u32], nvals: &[u32], keep: &mut [u64]) {
+pub fn zone_notnull_avx512(nnull: &[u32], nvals: &[u32], keep: &mut [u64]) {
     use core::arch::x86_64::_mm512_cmpneq_epu32_mask;
     let some =
         |n: &[u32; 16], v: &[u32; 16]| u64::from(_mm512_cmpneq_epu32_mask(load512(n), load512(v)));

@@ -48,13 +48,13 @@ pub unsafe fn sift_rs_vm_recycle_pool_confirm(p: *mut CSiftVblkRelPool, token: u
 pub unsafe fn sift_rs_vm_recycle_pool_push_batch(
     p: *mut CSiftVblkRelPool,
     pop_gen_start: u64,
-    gaps: *const CSiftVmClearRange,
+    gaps: &[CSiftVmClearRange],
     ngaps: c_int,
 ) {
     if ngaps <= 0 {
         return;
     }
-    let (Some(pool), slice) = (unsafe { (p.as_mut(), opt_slice(gaps, ngaps as usize)) }) else {
+    let (Some(pool), slice) = (unsafe { (p.as_mut(), gaps) }) else {
         return;
     };
     pool.push_batch(pop_gen_start, slice);
@@ -66,14 +66,14 @@ pub unsafe fn sift_rs_vm_recycle_resv_floor_snap(snap: *const CSiftVblkRelPool, 
 }
 pub unsafe fn sift_rs_vm_recycle_compute_gaps(
     limit: u64,
-    occ: *const CSiftVmClearRange,
-    nocc: c_int,
+    occ: &[CSiftVmClearRange],
+
     snap: *const CSiftVblkRelPool,
     flush_ctx: *mut c_void,
     flush_cb: unsafe extern "C" fn(ctx: *mut c_void, gaps: *mut CSiftVmClearRange, ngaps: c_int),
 ) {
     unsafe {
-        let (occ_slice, snap_ref) = (opt_slice(occ, nocc.max(0) as usize), snap.as_ref());
+        let (occ_slice, snap_ref) = (occ, snap.as_ref());
         vm_recycle_compute_gaps(limit, occ_slice, snap_ref, |batch| {
             flush_cb(flush_ctx, batch.as_mut_ptr(), batch.len() as c_int);
         });
@@ -134,7 +134,12 @@ struct PushBatchArg {
 unsafe extern "C" fn push_batch_mutate_cb(val: *mut c_void, _created: bool, arg: *mut c_void) {
     unsafe {
         let a = &*arg.cast::<PushBatchArg>();
-        sift_rs_vm_recycle_pool_push_batch(val.cast(), a.pop_gen_start, a.gaps, a.ngaps);
+        sift_rs_vm_recycle_pool_push_batch(
+            val.cast(),
+            a.pop_gen_start,
+            opt_slice(a.gaps, a.ngaps as usize),
+            a.ngaps,
+        );
     }
 }
 pub fn sift_tbl_vm_recycle_exit_cb() {
@@ -256,9 +261,7 @@ pub extern "C" fn sift_tbl_vm_recycle_drop_db(db: u32) {
     }
 }
 pub fn sift_tbl_vm_recycle_init() {
-    unsafe {
-        vmr_register_invalidators(sift_tbl_vm_recycle_drop_rel, sift_tbl_vm_recycle_drop_db);
-    }
+    vmr_register_invalidators(sift_tbl_vm_recycle_drop_rel, sift_tbl_vm_recycle_drop_db);
 }
 pub unsafe fn sift_tbl_vm_recycle_sweep(
     rel: *mut sift_abi::HostRel,

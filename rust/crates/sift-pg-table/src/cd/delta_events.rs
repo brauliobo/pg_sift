@@ -33,6 +33,7 @@ use crate::leaf::cd_fold::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_shm::RelFileLocator;
@@ -140,7 +141,7 @@ pub unsafe fn sift_col_delta_walk_reverse(
     unsafe {
         pg_global::result_out(ptr::null(), |why| {
             sift_rs_walk_reverse_run(
-                anchor,
+                &*anchor,
                 reader,
                 sift_pg_cd_walk_rev_read_try,
                 sift_pg_cd_walk_rev_visit_try,
@@ -158,7 +159,12 @@ pub unsafe fn sift_col_delta_fold_idx_new(
 ) -> *mut SiftRsFoldIdx {
     unsafe {
         let wcx = cd_fold_idx_alloc_cx();
-        let x = sift_rs_fold_idx_new(gens, ngens, npages, wcx.cast());
+        let x = sift_rs_fold_idx_new(
+            opt_slice(gens, ngens.max(0) as usize),
+            ngens,
+            npages,
+            wcx.cast(),
+        );
         sift_pg_cd_own(x.cast(), sift_rs_fold_idx_drop);
         x
     }
@@ -340,7 +346,7 @@ struct ForeignWriterEmit {
 unsafe extern "C" fn foreign_emit_writer_cb(ctx: *mut c_void, h: *const ForeignEntryHdr) -> bool {
     unsafe {
         let e = &*ctx.cast::<ForeignWriterEmit>();
-        cd_foreign_emit_one(e.t, e.ops, e.w, h)
+        cd_foreign_emit_one(&*e.t, e.ops, e.w, &*h)
     }
 }
 pub unsafe fn sift_tbl_cd_foreign_writers_into(

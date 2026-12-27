@@ -51,6 +51,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftError> {
     let arr: Vec<*mut SiftColBatchC> = core::mem::take(&mut b.held);
@@ -590,10 +591,16 @@ pub(crate) fn colb_end(b: &mut ColBuild) -> Result<c_int, SiftError> {
         }
         pg::conn_fill_end(b.fill)?;
         for s in 0..b.scopes.len() {
-            let rows = segs_sum(b.segs, b.nsegs, false);
-            let entries = segs_sum(b.scopes[s].segs, b.scopes[s].nsegs, false);
-            let before = segs_sum(b.segs, b.nsegs, true);
-            let added = segs_sum(b.scopes[s].segs, b.scopes[s].nsegs, true);
+            let rows = segs_sum(opt_slice(b.segs, b.nsegs as usize), false);
+            let entries = segs_sum(
+                opt_slice(b.scopes[s].segs, b.scopes[s].nsegs as usize),
+                false,
+            );
+            let before = segs_sum(opt_slice(b.segs, b.nsegs as usize), true);
+            let added = segs_sum(
+                opt_slice(b.scopes[s].segs, b.scopes[s].nsegs as usize),
+                true,
+            );
             sift_rs_scope_report(b.index, b.r.cr, s as c_int, rows, entries, before, added)?;
         }
         for s in 0..b.scopes.len() {

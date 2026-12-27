@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
     off: u64,
     mut len: u64,
     dst: *mut SiftScopeL0SliceEntryC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let l0 = {
@@ -163,7 +163,7 @@ unsafe fn merge_slices(
     out: *mut SiftScopeWriteC,
     base: &mut [u32],
     l0: &mut MergeL0,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_merge(1);
@@ -234,7 +234,7 @@ fn stream_l0_run(
     m: &SiftScopeMetaC,
     start: u64,
     bytes: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if bytes == 0 {
         return SiftStatus::Ok;
@@ -261,7 +261,7 @@ unsafe fn find_first_root_ge(
     m: &SiftScopeMetaC,
     target: i64,
     pos_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (nkeys, mut rbuf) = ((*m).hdr.nkeys, SiftScopeL2RootC::default());
     let lo = match crate::f2::cube::lower_bound_u32(nkeys, |mid| {
@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
     abs_off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let w = {
@@ -402,7 +402,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_l1_read(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sw = {
@@ -423,7 +423,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sw = {

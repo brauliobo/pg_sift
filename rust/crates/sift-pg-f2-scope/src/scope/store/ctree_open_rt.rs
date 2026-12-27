@@ -28,6 +28,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 /* ---- pack & chunk_tree_open ---- */
 unsafe extern "C" fn ctree_close_cb(_arg: *mut c_void) {}
@@ -70,7 +71,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
     m: *mut c_void,
     flags: u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -112,7 +113,7 @@ pub(crate) unsafe fn open_part_then(
     opener: impl FnOnce(*const sift_pg_col::host::types::CSiftPart) -> SiftStatus,
 ) -> SiftStatus {
     let mut part = ptr::null_mut();
-    crate::try_status!(unsafe { sift_pg_part_open(rel, blk, gen_id, 0, &mut part, err) });
+    crate::try_status!(unsafe { sift_pg_part_open(rel, blk, gen_id, 0, &mut part, &mut *err) });
     opener(part)
 }
 pub(crate) unsafe fn sift_f2b_hook_scope_open_ref_run(
@@ -129,7 +130,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_ref_run(
             sref.header_blk,
             sref.meta_gen,
             err,
-            |part| { sift_f2b_hook_scope_open_part_run(rel, part, m, flags, &mut ok, err) }
+            |part| { sift_f2b_hook_scope_open_part_run(rel, part, m, flags, &mut ok, &mut *err) }
         ));
         if !ok {
             let msg = format!("The summary of scope {} is damaged.", sref.scope_ord);
@@ -145,7 +146,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
     m_ptr: *mut c_void,
     flags: u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -238,7 +239,7 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
         ));
         let (mut hdr, mut nspans_i) = (CScopeChunkTreeHdr::default(), 0u32);
         if !sift_rs_f2b_ctree_validate_hdr(
-            first.as_ptr(),
+            opt_slice(first.as_ptr(), 64),
             packed_len,
             !cow.is_null(),
             nextents,

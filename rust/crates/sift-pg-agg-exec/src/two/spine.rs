@@ -19,7 +19,7 @@ pub unsafe fn vars_side(
     t: &CTwoPlan,
     e: *mut c_void,
     split_dim: c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     unsafe {
         let vars = pg_pull_vars(e, false, eb)?;
@@ -63,7 +63,7 @@ pub unsafe fn vars_side(
 pub unsafe fn two_side(
     t: &CTwoPlan,
     e: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     unsafe { vars_side(t, e, -1, eb) }
 }
@@ -71,7 +71,7 @@ unsafe fn in_step_rels(
     t: &CTwoPlan,
     dim_idx: c_int,
     e: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let hio = pg_node_op(7, e, eb)?;
@@ -103,7 +103,7 @@ unsafe fn dim_pair(
     t: &mut CTwoPlan,
     dim_idx: c_int,
     ri: *const c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut io = CTgvIo::default().integers(&[0]).ptrs((ri.cast_mut(),));
@@ -169,7 +169,7 @@ unsafe fn decompose_join(
     t: &CTwoPlan,
     mut p: *const c_void,
     steps: &mut Vec<JoinStep>,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut depth = 0usize;
     while depth < 256 {
@@ -221,7 +221,7 @@ unsafe fn dim_join(
     t: &mut CTwoPlan,
     dim_idx: c_int,
     restrictlist: *const PgList,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let n = list_len(restrictlist);
     let dkind = unsafe { (*t.dim.add(dim_idx as usize)).kind };
@@ -253,7 +253,7 @@ unsafe fn dim_join(
 unsafe fn try_join_path(
     t: &mut CTwoPlan,
     p: *const c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut steps = Vec::new();
@@ -314,7 +314,7 @@ unsafe fn try_join_path(
 pub unsafe fn two_candidates(
     root: *mut c_void,
     input: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[6]).ptrs((root, input));
     unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;
@@ -357,7 +357,7 @@ pub unsafe fn two_candidates(
 pub unsafe fn two_from(
     t: &mut CTwoPlan,
     cand: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[8]).ptrs((cand, t.input));
     unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;
@@ -421,7 +421,7 @@ pub unsafe fn two_pack_dims(
         let nil = list_len(il.cast());
         for k in 0..nil {
             let m = list_nth_i32(il.cast(), k);
-            r = unsafe { pg_bms_add_member(r, m, eb) }?;
+            r = unsafe { pg_bms_add_member(r, m, &mut *eb) }?;
         }
         let dp = list_nth_ptr(custom_plans, narms + d);
         let mut tio = CTgvIo::default().integers(&[10]).ptrs((dp,));
@@ -474,7 +474,7 @@ pub unsafe fn two_outer_parallel_safe(
     t: &CTwoPlan,
     output_rel: *mut c_void,
     having: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[12]).ptrs((
         t.root,

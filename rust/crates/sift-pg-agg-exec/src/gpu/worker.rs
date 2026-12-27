@@ -303,7 +303,7 @@ pub unsafe fn sift_rs_gpu_worker_read_wire(
     stage: *const c_char,
     dst_buf: *mut c_char,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if s.is_null() || stage.is_null() || dst_buf.is_null() {
         return SiftStatus::ErrInvalidParam;
@@ -341,7 +341,7 @@ pub unsafe fn sift_rs_gpu_worker_write_result(
     res: &CSiftVkResult,
     status: u32,
     vk_err: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if s.is_null() || stage.is_null() {
         return SiftStatus::ErrInvalidParam;
@@ -490,7 +490,7 @@ pub unsafe fn sift_rs_gpu_submit(
     err_buf: *mut c_char,
     err_cap: usize,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if shm.is_null() || slot_idx < 0 || (slot_idx as usize) >= SIFT_GPU_SLOTS {
         return SiftStatus::ErrInvalidParam;
@@ -519,7 +519,7 @@ pub unsafe fn sift_rs_gpu_submit_paged(
     err_buf: *mut c_char,
     err_cap: usize,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if shm.is_null() || job.is_null() || slot_idx < 0 || (slot_idx as usize) >= SIFT_GPU_SLOTS {
         return SiftStatus::ErrInvalidParam;

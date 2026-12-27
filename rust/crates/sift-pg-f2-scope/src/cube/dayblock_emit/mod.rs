@@ -333,7 +333,7 @@ unsafe fn write_dir_tail<T>(
     base: u64,
     dir: *mut T,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let f = [n, 0u32];
@@ -379,7 +379,7 @@ unsafe fn emit_dir_section<T>(
                 return st;
             }
         }
-        write_dir_tail(out, base, dir, n, err)
+        write_dir_tail(out, base, dir, n, &mut *err)
     }
 }
 pub unsafe extern "C" fn sift_rs_f2a_emit_years(

@@ -308,8 +308,8 @@ pub unsafe fn sift_agg_totals_validate(
     sec: *const c_void,
     len: u64,
     ngranules: u32,
-    hdr_out: *mut *const AggTotalsHdr,
-    cols_out: *mut *const AggTotalsCol,
+    hdr_out: &mut *const AggTotalsHdr,
+    cols_out: &mut *const AggTotalsCol,
 ) -> bool {
     unsafe {
         f2d_phase_visit(7);
@@ -345,8 +345,8 @@ pub unsafe fn sift_agg_totals_validate(
                 return false;
             }
         }
-        sift_pg_base::guard::write_opt(hdr_out, hdr);
-        sift_pg_base::guard::write_opt(cols_out, cols_ptr);
+        *hdr_out = hdr;
+        *cols_out = cols_ptr;
         true
     }
 }
@@ -436,8 +436,8 @@ pub unsafe fn sift_rs_part_agg_totals_join(
     src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     total_ng: u32,
-    len_out: *mut u64,
-    out_ptr: *mut *mut c_void,
+    len_out: &mut u64,
+    out_ptr: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         f2d_phase_visit(10);

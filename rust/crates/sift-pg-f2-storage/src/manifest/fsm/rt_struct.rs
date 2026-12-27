@@ -53,6 +53,7 @@ use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 const SIFT_F24_FSM_STRUCT_HEAD: u64 = 1 << 51;
 use crate::f2::manifest::fsm::rt_slab::{fsm_struct_mut, root_slabs_hdr};
 #[inline]
@@ -142,7 +143,10 @@ pub(crate) unsafe fn walk_struct_queue_inner(
         ));
     }
     unsafe {
-        sift_rs_fsm_validate_struct_entries((*out).v.add(first), (*out).n - first, q.struct_epoch)
+        sift_rs_fsm_validate_struct_entries(
+            opt_slice((*out).v.add(first), (*out).n - first),
+            q.struct_epoch,
+        )
     }
 }
 pub(crate) fn struct_release_room_inner(

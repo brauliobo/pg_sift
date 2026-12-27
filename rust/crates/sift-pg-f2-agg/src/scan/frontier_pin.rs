@@ -19,7 +19,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
     nspans: c_int,
     px: *const sift_abi::HostPendingIndex,
     snap: *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let f2_part_pin = pin.cast::<CSiftF2PartPin>();
     unsafe {

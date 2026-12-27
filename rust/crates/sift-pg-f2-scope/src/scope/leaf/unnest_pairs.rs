@@ -179,8 +179,8 @@ pub(crate) unsafe fn t_pg_unique_id(
     sr: &CSiftAggScanSrc,
     attno: c_int,
     typid: u32,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let att = if !sr.index.is_null() {
         let mut ik = leaf::primitives::RdIndex::new(attno, sr.index.cast());
@@ -190,7 +190,7 @@ pub(crate) unsafe fn t_pg_unique_id(
         attno
     };
     if att <= 0 {
-        unsafe { *ok_out = false };
+        *ok_out = false;
         return SiftStatus::Ok;
     }
     let (st, rm) =
@@ -201,7 +201,7 @@ pub(crate) unsafe fn t_pg_unique_id(
     let (st, uq) =
         unsafe { leaf::custom_scan::AggUniqueColumn::new(rm.oid0, tc.oid0, att).with_status(err) };
     if st == SiftStatus::Ok {
-        unsafe { *ok_out = uq.flag0 };
+        *ok_out = uq.flag0;
     }
     st
 }
@@ -228,17 +228,15 @@ pub(crate) unsafe fn t_pg_ast_meta(
 }
 pub(crate) unsafe fn t_pg_detoast_str(
     d: usize,
-    ptr_out: *mut *const c_char,
+    ptr_out: &mut *const c_char,
     len_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = leaf::primitives::PgDetoastDatumPacked::new(3, d as u64);
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *ptr_out = a.arg0.cast();
-            *len_out = a.oid0;
-        }
+        *ptr_out = a.arg0.cast();
+        *len_out = a.oid0;
     }
     st
 }
@@ -246,7 +244,7 @@ pub(crate) unsafe fn t_pg_fold_direct_inputs(
     inputs: *mut c_void,
     nout: c_int,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = leaf::custom_scan::TwoFoldDirectInputs::new(nout, inputs);
     let st = unsafe { a.call(err) };
@@ -262,7 +260,7 @@ pub(crate) unsafe fn t_pg_fold_new(
     pcx: *mut HostMemCtx,
     desc: *mut c_void,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a =
         leaf::custom_scan::TwoFoldNew::new(spec.cast_mut().cast(), inputs, fcx, pcx.cast(), desc);
@@ -323,7 +321,7 @@ pub(crate) unsafe fn t_pg_slot_ops(
     }
     SiftStatus::Ok
 }
-pub(crate) unsafe fn t_pg_spine_rescan(spine: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn t_pg_spine_rescan(spine: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     let mut a = leaf::custom_scan::ExecReScan::new(spine);
     unsafe { a.call(err) }
 }
@@ -359,7 +357,7 @@ pub(crate) unsafe fn t_pg_genkeys_slice_apply(
     rem: u64,
     bs: *const CSiftBatchSel,
     keys: *const *mut CSiftVec,
-    keys_out: *mut *const *mut CSiftVec,
+    keys_out: &mut *const *mut CSiftVec,
     ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -375,11 +373,9 @@ pub(crate) unsafe fn t_pg_genkeys_slice_apply(
     );
     let st = unsafe { a.call(err) };
     if st == SiftStatus::Ok {
-        unsafe {
-            *ok_out = a.flag0;
-            if a.flag0 {
-                *keys_out = a.arg0.cast();
-            }
+        *ok_out = a.flag0;
+        if a.flag0 {
+            *keys_out = a.arg0.cast();
         }
     }
     st
@@ -387,7 +383,7 @@ pub(crate) unsafe fn t_pg_genkeys_slice_apply(
 pub(crate) unsafe fn t_pg_star_open_route(
     ast: *mut CSiftAggState,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = leaf::custom_scan::AggStarOpen::new(ast.cast());
     let st = unsafe { a.call(err) };

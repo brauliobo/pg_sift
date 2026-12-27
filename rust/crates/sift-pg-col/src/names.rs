@@ -334,7 +334,7 @@ pub unsafe fn rewrite_expr_try(
     from: *const c_char,
     to: *const c_char,
     out: *mut *mut c_char,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut c_i0: i64 = 0;
     let mut c_p2 = ptr::null_mut();
@@ -380,7 +380,7 @@ pub unsafe fn suggest_spec_try(
     ngroups: *mut c_int,
     sample: *const c_void,
     out: *mut *mut c_char,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let tree = sift_rs_suggest_new(unsafe { *ncols }, unsafe { *ngroups });
     let st = unsafe {
@@ -398,7 +398,7 @@ pub unsafe fn suggest_spec_try(
     let mut result = ptr::null_mut();
     let mut final_st = st;
     if final_st == SiftStatus::Ok {
-        result = unsafe { sift_rs_suggest_emit(tree, col, ncols, ngroups) };
+        result = unsafe { sift_rs_suggest_emit(&mut *tree, col, ncols, ngroups) };
         if !result.is_null() {
             let mut spec = ptr::null_mut();
             final_st = unsafe { sift_rs_shred_spec_parse(result, false, &mut spec, eb) };
@@ -435,7 +435,7 @@ unsafe fn require_names_args(
     fcinfo: *mut sift_abi::HostCallInfo,
     function: &str,
     args: &[(i32, &str)],
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     for &(i, name) in args {
         if unsafe { sift_cpg_arg_isnull(fcinfo, i) } {
@@ -453,7 +453,7 @@ pub unsafe fn names_sql_dispatch(
     fcinfo: *mut sift_abi::HostCallInfo,
     out: *mut usize,
     isnull: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match id {
@@ -673,7 +673,7 @@ pub(crate) unsafe fn sift_cm_names_rekey_attribute(
         crate::try_status!(sift_r3_proj_source_qualname(
             crate::am::relation_access::sift_cpg_rel_oid(idx.cast()),
             &mut qname,
-            eb,
+            &mut *eb,
         ));
         let (iname, from, to, qn) = (
             cstr_lossy(sift_cpg_rel_name(idx.cast())),

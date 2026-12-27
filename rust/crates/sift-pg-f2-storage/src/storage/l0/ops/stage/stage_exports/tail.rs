@@ -13,7 +13,7 @@ pub unsafe fn sift_r3_stage_add_batch(
     unsafe {
         {
             let _f = || {
-                let nc = spec_ncols(st_spec(st)) as usize;
+                let nc = spec_ncols(&*st_spec(st)) as usize;
                 for i in 0..n as usize {
                     let key = keys.add(i).cast::<u8>();
                     let mut p = ptr::null_mut();
@@ -102,13 +102,13 @@ pub unsafe fn sift_r3_stage_cancel_tid(
             let p = (*st_parts_slot(st)).add(first as usize);
             let rb = (*p).rb;
             let last = (rb_n(rb) - 1) as u32;
-            let moved = *rb_tid(rb).add(last as usize);
-            let slot = tid_htab_find(st, *rb_tid(rb).add(row_idx as usize), first, row_idx);
+            let moved = *rb_tid(&*rb).add(last as usize);
+            let slot = tid_htab_find(st, *rb_tid(&*rb).add(row_idx as usize), first, row_idx);
             if !slot.is_null() {
                 (*slot).part_idx = SIFT_STG_TID_TOMB;
             }
             *st_tid_htab_live_mut(st) -= 1;
-            let move_last = sift_r3_stg_rowbuf_drops_move_last(rb);
+            let move_last = sift_r3_stg_rowbuf_drops_move_last(&*rb);
             let sx = rb_subxid(rb);
             if !move_last
                 || (!(*p).sub_disordered && *sx.add(row_idx as usize) != *sx.add(last as usize))

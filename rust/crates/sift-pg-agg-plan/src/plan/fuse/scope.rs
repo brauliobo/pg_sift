@@ -119,7 +119,7 @@ pub fn fuse_union_time_rs(a: &CSiftF2TimeWin, b: &CSiftF2TimeWin) -> Option<CSif
         None
     }
 }
-pub unsafe fn sift_agg_fuse_parts_sig(spec: *const c_void, nsources: c_int) -> u64 {
+pub fn sift_agg_fuse_parts_sig(spec: *const c_void, nsources: c_int) -> u64 {
     let mut sig = 0u64;
     crate::plan::bridge::support::pg_call(|| {
         for k in 0..nsources {
@@ -132,12 +132,7 @@ pub unsafe fn sift_agg_fuse_parts_sig(spec: *const c_void, nsources: c_int) -> u
     });
     sig
 }
-pub unsafe fn sift_agg_fuse_same_parts(
-    a: *const c_void,
-    na: c_int,
-    b: *const c_void,
-    nb: c_int,
-) -> bool {
+pub fn sift_agg_fuse_same_parts(a: *const c_void, na: c_int, b: *const c_void, nb: c_int) -> bool {
     if na != nb {
         return false;
     }

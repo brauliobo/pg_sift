@@ -1,6 +1,7 @@
 use crate::common::CSiftVacItem;
 use crate::f2::engines::CVacPartInput;
 use crate::host::{sift_f2_pin_unhold, sift_f2s_lineage_has_consumers};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_col::gran::chunk_api::sift_part_read_vers;
 use sift_pg_core::sys::runtime::spool::{
@@ -710,12 +711,15 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                         frz,
                                         sgl,
                                         sab,
-                                        dv_rows,
-                                        if dvg.is_null() {
-                                            ptr::null()
-                                        } else {
-                                            dvx.as_ptr()
-                                        },
+                                        opt_slice(dv_rows, dv_n.max(0) as usize),
+                                        opt_slice(
+                                            if dvg.is_null() {
+                                                ptr::null()
+                                            } else {
+                                                dvx.as_ptr()
+                                            },
+                                            dv_n.max(0) as usize,
+                                        ),
                                         dv_n,
                                         if vrw.is_null() {
                                             ptr::null()

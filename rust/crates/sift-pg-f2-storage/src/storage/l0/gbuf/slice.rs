@@ -9,7 +9,7 @@ use crate::f2::storage::l0::gbuf::{
     sift_r3_gb_part_read_bytes_no_page_try, sift_r3_gb_part_read_ranges_no_page_try,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
-use crate::guard::{err_from_uninit, host_try_uninit};
+use crate::guard::{call_host, err_from_uninit};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -64,7 +64,7 @@ fn read_slice_batch(
             let mut total_read = 0u64;
             if have < r.len {
                 let rem = r.len - have;
-                host_try_uninit(|eb| {
+                call_host(|eb| {
                     if maint {
                         let one = CByteRange {
                             off: gran_base + r.off as u64 + have as u64,
@@ -129,7 +129,7 @@ fn read_slice_batch(
             } else {
                 SIFT_IOS_SELECTIVE
             };
-            host_try_uninit(|eb| {
+            call_host(|eb| {
                 sift_r3_gb_part_read_ranges_no_page_try(
                     rel,
                     part,
@@ -316,7 +316,7 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
             hdrlen
         };
         let hdr_buf = alloc_in(gb.cx().cast(), prefix as usize, false)?;
-        host_try_uninit(|eb| {
+        call_host(|eb| {
             sift_r3_gb_part_read_bytes_no_page_try(
                 rel,
                 part.cast(),
@@ -333,7 +333,7 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
         )?
         .cast::<*mut c_char>();
         let mut view = core::mem::zeroed::<CGranuleView>();
-        host_try_uninit(|eb| {
+        call_host(|eb| {
             crate::guard::run_ffi(eb, || {
                 sift_r3_gb_granule_open_part_try(
                     rel,

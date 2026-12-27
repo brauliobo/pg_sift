@@ -495,8 +495,8 @@ pub unsafe fn sift_rs_f2_vac_select_dead(
     frz: bool,
     sgl: bool,
     sab: bool,
-    dv_rows: *const u16,
-    dv_xmaxs: *const u32,
+    dv_rows: &[u16],
+    dv_xmaxs: &[u32],
     ndv: c_int,
     row_xmins: *const u32,
     old_x: u32,
@@ -506,12 +506,8 @@ pub unsafe fn sift_rs_f2_vac_select_dead(
     out_rows: *mut u16,
 ) -> u32 {
     unsafe {
-        let nd = ndv.max(0) as usize;
-        let (dvr, dvx, xmins) = (
-            opt_slice(dv_rows, nd),
-            opt_slice(dv_xmaxs, nd),
-            opt_slice(row_xmins, usize::from(nrows)),
-        );
+        let _nd = ndv.max(0) as usize;
+        let (dvr, dvx, xmins) = (dv_rows, dv_xmaxs, opt_slice(row_xmins, usize::from(nrows)));
         let dead = select_granule_dead_rows(
             nrows,
             frz,

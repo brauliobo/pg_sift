@@ -127,14 +127,14 @@ pub(crate) unsafe fn sift_rs_r3_horizon_removable(
     index: *mut HostRel,
     xid: u64,
     out_rem: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_host_horizon_removable(index, xid, out_rem, err) }
 }
 pub(crate) unsafe fn sift_rs_r3_horizon(
     index: *mut HostRel,
     out_fxid: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_host_horizon_compute(index, out_fxid, err) }
 }
@@ -153,7 +153,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
                 }
             });
         }
-        st_try!(sift_r3_host_vac_lock_share(index, err));
+        st_try!(sift_r3_host_vac_lock_share(index, &mut *err));
         sift_r3_host_xact_touch();
         if HORIZON
             .with(|cell| !core::mem::replace(&mut cell.borrow_mut().callbacks_registered, true))
@@ -173,7 +173,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
         };
         let mut fence = 0u64;
         if want_fence {
-            st_try!(sift_r3_host_horizon_compute(index, &mut fence, err));
+            st_try!(sift_r3_host_horizon_compute(index, &mut fence, &mut *err));
         }
         let subxid = sift_r3_host_current_subxid();
         HORIZON.with(|cell| {

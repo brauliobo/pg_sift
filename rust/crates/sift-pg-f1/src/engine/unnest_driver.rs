@@ -21,6 +21,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::SIFT_AGG_XELEM_COLS;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const SIFT_F1_ZONE_READ: c_int = -2;
 #[derive(Debug)]
@@ -263,8 +264,10 @@ impl UnCubeState {
             let mut ke = false;
             if !done && !self.row_preds.is_empty() {
                 sift_rs_f1_zone_tests_keep_except(
-                    self.row_preds.as_ptr(),
-                    self.row_preds.len() as c_int,
+                    opt_slice(
+                        self.row_preds.as_ptr(),
+                        (self.row_preds.len() as c_int).max(0) as usize,
+                    ),
                     rd,
                     src,
                     unit,
@@ -336,12 +339,12 @@ pub unsafe fn sift_rs_f1_un_cube_offer(
     arg: *mut c_void,
     rd: *const c_void,
     src: *mut c_void,
-    unit: *const SiftSrcUnitC,
+    unit: &SiftSrcUnitC,
     out_done: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let c = &mut *arg.cast::<UnCubeState>();
-        let done = c.offer(rd, src, &*unit)?;
+        let done = c.offer(rd, src, unit)?;
         *out_done = done;
         Ok(())
     }

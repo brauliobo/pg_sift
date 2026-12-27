@@ -90,13 +90,11 @@ pub fn sift_path_disabled(p: *const c_void) -> bool {
     fast(11, p_u64(p), 1, 0) != 0
 }
 #[inline]
-pub unsafe fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) {
-    unsafe {
-        pwt_pg_entry(|| {
-            let _ = pg_op(13, &[0, p_u64(td)])?;
-            Ok(())
-        });
-    }
+pub fn sift_tupdesc_finalize(td: *mut sift_abi::PgTupleDesc) {
+    pwt_pg_entry(|| {
+        let _ = pg_op(13, &[0, p_u64(td)])?;
+        Ok(())
+    });
 }
 #[inline]
 pub unsafe fn sift_collate_is_c(collid: u32) -> bool {
@@ -162,8 +160,8 @@ pub unsafe fn sift_hbytes_free(b: *mut CSiftHugeBytes) {
     }
 }
 #[inline]
-pub unsafe fn sift_hbytes_reset(b: *mut CSiftHugeBytes) {
-    unsafe { (*b).len = 0 };
+pub fn sift_hbytes_reset(b: &mut CSiftHugeBytes) {
+    b.len = 0;
 }
 #[inline]
 pub unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
@@ -221,8 +219,8 @@ pub unsafe fn sift_bytes_init(b: *mut CSiftBytes, cx: *mut HostMemCtx) {
     }
 }
 #[inline]
-pub unsafe fn sift_bytes_reset(b: *mut CSiftBytes) {
-    unsafe { (*b).len = 0 };
+pub fn sift_bytes_reset(b: &mut CSiftBytes) {
+    b.len = 0;
 }
 #[inline]
 pub unsafe fn sift_bytes_room(b: *mut CSiftBytes, more: u32) -> *mut u8 {
@@ -331,13 +329,11 @@ pub unsafe fn sift_rec_table_init(ht: *mut CSiftSaltedHT, slots: u32, s: &CSiftR
     }
 }
 #[inline]
-pub unsafe fn sift_ht_bytes(ht: *const CSiftSaltedHT) -> usize {
-    unsafe {
-        let h = &*ht;
-        (h.capacity as usize) * (size_of::<CSiftAggSlot64>() + 1)
-            + (h.ext_cap as usize) * (h.ext_stride as usize)
-            + (h.arena_cap as usize)
-    }
+pub fn sift_ht_bytes(ht: &CSiftSaltedHT) -> usize {
+    let h = ht;
+    (h.capacity as usize) * (size_of::<CSiftAggSlot64>() + 1)
+        + (h.ext_cap as usize) * (h.ext_stride as usize)
+        + (h.arena_cap as usize)
 }
 #[inline]
 pub unsafe fn sift_ht_ext(ht: *const CSiftSaltedHT, slot: *const CSiftAggSlot64) -> *mut u8 {

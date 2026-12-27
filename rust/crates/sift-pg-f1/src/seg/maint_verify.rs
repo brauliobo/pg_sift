@@ -45,6 +45,7 @@ use crate::table::col::runs::{SiftCPaggColC, SiftCRunC};
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 unsafe fn verify_unit(
     seg: *mut SiftColSegmentC,
@@ -71,7 +72,12 @@ unsafe fn verify_unit(
             )));
         }
         let mut need = [false; SIFT_COL_MAX_COLS];
-        if !sift_cpagg_leaves(sc, cube, clen, ecube, elen, need.as_mut_ptr()) {
+        if !sift_cpagg_leaves(
+            sc,
+            opt_slice(cube, clen as usize),
+            opt_slice(ecube, elen as usize),
+            need.as_mut_ptr(),
+        ) {
             return Err(seg_corrupt(format!(
                 "The cube or the element cubes of the unit of SB {} do not decode.",
                 r.id

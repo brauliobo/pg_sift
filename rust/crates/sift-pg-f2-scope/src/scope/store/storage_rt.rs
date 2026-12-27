@@ -37,13 +37,15 @@ use core::{ptr, slice};
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 /* ---- 3. Storage / commit / readiness hooks (replaces f2_scope_pg_storage.c part 2) ---- */
 pub(crate) unsafe fn sift_f2b_hook_storage_ref_run(
     st_ptr: *const CSiftScopeStorage,
     base: *const c_void,
     ord: i32,
     out: &mut *const CSiftManifestScopeRef,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = &*st_ptr;
@@ -87,7 +89,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_sections_run(
     nkeys: u32,
     part: *mut CSiftPartDesc,
     out: *mut CSiftManifestScopeRef,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sec0 = &*sec;
@@ -117,7 +119,7 @@ unsafe fn refs_extents(
     rel: *mut HostRel,
     refs: &[CSiftManifestScopeRef],
     keep: Option<&[CSiftManifestScopeRef]>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Vec<CSiftExtent>, SiftStatus> {
     unsafe {
         let mut out = Vec::new();
@@ -170,16 +172,12 @@ unsafe fn refs_extents(
 }
 unsafe fn release_made_inner(
     rel: *mut HostRel,
-    refs: *mut CSiftManifestScopeRef,
-    nr: i32,
-    err: *mut SiftErrBuf,
+    refs: &mut [CSiftManifestScopeRef],
+    _nr: i32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let sl = if nr > 0 && !refs.is_null() {
-            slice::from_raw_parts_mut(refs, nr as usize)
-        } else {
-            &mut []
-        };
+        let sl = refs;
         let made = sift_pg_base::try_status!(value, refs_extents(rel, sl, None, err));
         for r in sl.iter_mut() {
             r.flags = 0;
@@ -197,7 +195,8 @@ pub(crate) unsafe fn sift_f2b_hook_release_made_quiet(
 ) {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        if release_made_inner(rel, refs, nr, &mut eb) != SiftStatus::Ok {
+        if release_made_inner(rel, opt_slice_mut(refs, nr as usize), nr, &mut eb) != SiftStatus::Ok
+        {
             sift_pg_fsm_note_orphans(rel);
         }
     }
@@ -218,8 +217,8 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_run(
     refs: *mut CSiftManifestScopeRef,
     nrefs: i32,
     committed: *mut bool,
-    rel_out: *mut bool,
-    err: *mut SiftErrBuf,
+    rel_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut old, mut nold) = (ptr::null_mut(), 0i32);
@@ -296,8 +295,8 @@ pub(crate) unsafe fn sift_f2b_hook_commit_scopes_cas_run(
     refs: *mut CSiftManifestScopeRef,
     expect: *const CSiftManifestScopeRef,
     nrefs: i32,
-    app_out: *mut bool,
-    err: *mut SiftErrBuf,
+    app_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut applied, mut committed) = (false, false);
@@ -324,7 +323,7 @@ unsafe fn commit_scopes_cas_inner(
     nrefs: i32,
     applied: &mut bool,
     committed: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = sift_pg_horizon_vac_begin(rel, err);
@@ -371,7 +370,7 @@ unsafe fn commit_scopes_cas_inner(
             ));
         }
         if !*applied {
-            return release_made_inner(rel, refs, nrefs, err);
+            return release_made_inner(rel, opt_slice_mut(refs, nrefs as usize), nrefs, err);
         }
         SiftStatus::Ok
     }
@@ -400,7 +399,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
     sum: *mut c_void,
     snap: *mut HostSnap,
     st_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if sum.is_null() {
@@ -468,7 +467,7 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
             if m.hdr.nparts > 0 {
                 let nparts_base = pl.npartitions.max(0) as usize;
                 let mut lg = Vec::new();
-                for list in sift_pg_base::guard::opt_slice(pl.partlists, nparts_base) {
+                for list in opt_slice(pl.partlists, nparts_base) {
                     for j in 0..(list.nparts.max(0) as usize) {
                         lg.push((*list.parts.add(j)).part_gen);
                     }
@@ -486,10 +485,8 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                     let mut ret = vec![0u64; m.hdr.nparts as usize];
                     let mut nret = 0u32;
                     let has_ret = sift_rs_f2b_readiness_retired(
-                        lg.as_ptr(),
-                        lg.len() as u32,
-                        mg.as_ptr(),
-                        m.hdr.nparts,
+                        &lg,
+                        opt_slice(mg.as_ptr(), m.hdr.nparts as usize),
                         pl.npartitions,
                         ret.as_mut_ptr(),
                         &mut nret,

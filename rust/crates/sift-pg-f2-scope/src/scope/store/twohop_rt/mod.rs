@@ -115,12 +115,12 @@ pub(super) unsafe fn spool_map(
     multiset: bool,
 ) -> *mut SiftScopePairMapC {
     unsafe {
-        let pm = if sift_scope_spool_spilled(pairs) {
+        let pm = if sift_scope_spool_spilled(&*pairs) {
             let keys = sift_scope_spool_sort(pairs);
             sift_f2s_pair_pages(pairs.cast(), keys.cast(), multiset).cast()
         } else {
             let mut n = 0u32;
-            let rows = sift_scope_spool_rows(pairs, &mut n);
+            let rows = sift_scope_spool_rows(&*pairs, &mut n);
             sift_spm_build(rows.cast(), u64::from(n), multiset)
         };
         {
@@ -233,10 +233,10 @@ pub(crate) unsafe fn sift_f2s_load_pairs(
         let mut pairs = sift_scope_spool_new(mem.as_mut_ptr().cast(), run_kind);
         {
             if intern && !mm.is_null() {
-                pg_rs_call(index, |eb| sift_pg_w5b_keymap_collect_begin(mm, eb));
+                pg_rs_call(index, |eb| sift_pg_w5b_keymap_collect_begin(&mut *mm, eb));
             }
             if intern && !km.is_null() {
-                pg_rs_call(index, |eb| sift_pg_w5b_keymap_collect_begin(km, eb));
+                pg_rs_call(index, |eb| sift_pg_w5b_keymap_collect_begin(&mut *km, eb));
             }
             let mut out_p = pairs;
             pg_rs_call(index, |eb| {
@@ -700,7 +700,7 @@ pub(crate) unsafe fn sift_f2s_probe_edited(p_ptr: *mut CScopeParts) -> *mut Sift
                 let mut gids: Vec<i64> = Vec::new();
                 let (mut g, mut m) = (0i64, 0i64);
                 sift_scope_spool_sort(groups);
-                while sift_scope_spool_next(groups, &mut g, &mut m) {
+                while sift_scope_spool_next(&mut *groups, &mut g, &mut m) {
                     if gids.last() != Some(&g) {
                         gids.push(g);
                     }

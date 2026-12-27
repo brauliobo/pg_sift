@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut pk = CGonePartsKey::default();
-        sift_f2b_hook_gone_parts_key(p, &mut pk);
+        sift_f2b_hook_gone_parts_key(&*p, &mut pk);
         let need_bytes = if cube.is_null() {
             size_of::<GoneEntry>()
         } else {
@@ -388,7 +388,7 @@ pub(crate) unsafe fn sift_f2s_gone_cache_has(
 ) -> bool {
     unsafe {
         let mut pk = CGonePartsKey::default();
-        sift_f2b_hook_gone_parts_key(p, &mut pk);
+        sift_f2b_hook_gone_parts_key(&*p, &mut pk);
         let gk = GoneKey::from_span(key, span);
         with_gone(|st| {
             let pool = &raw mut *st.pool;
@@ -416,7 +416,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut pk = CGonePartsKey::default();
-        sift_f2b_hook_gone_parts_key(p, &mut pk);
+        sift_f2b_hook_gone_parts_key(&*p, &mut pk);
         let gk = GoneKey::from_span(key, span);
         let hit_cube: Option<*mut c_void> = with_gone(|st| {
             let pool = &raw mut *st.pool;
@@ -539,8 +539,8 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
     b_att: i16,
     key: i64,
     snap: *const HostSnap,
-    vals_out: *mut *const i64,
-    n_out: *mut u32,
+    vals_out: &mut *const i64,
+    n_out: &mut u32,
     pin_out: *mut *mut c_void,
     hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {

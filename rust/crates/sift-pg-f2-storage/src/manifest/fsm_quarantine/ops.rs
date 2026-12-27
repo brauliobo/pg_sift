@@ -138,7 +138,7 @@ pub unsafe fn sift_rs_fsm_quarantine_refresh(
         Ok(())
     }
 }
-pub(crate) unsafe fn quarantine_lag_inner(
+pub(crate) fn quarantine_lag_inner(
     rel: *mut sift_abi::HostRel,
     held: u64,
     standby_lag: u64,
@@ -146,13 +146,13 @@ pub(crate) unsafe fn quarantine_lag_inner(
     let nblocks = rel_nblocks(rel)?;
     Ok(fsm_quarantine_lag(nblocks, held, standby_lag))
 }
-pub unsafe fn sift_rs_fsm_quarantine_lag(
+pub fn sift_rs_fsm_quarantine_lag(
     rel: *mut sift_abi::HostRel,
     held: u64,
     standby_lag: u64,
     out_lag: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let lag = unsafe { quarantine_lag_inner(rel, held, standby_lag)? };
+    let lag = quarantine_lag_inner(rel, held, standby_lag)?;
     *out_lag = lag;
     Ok(())
 }
@@ -225,7 +225,7 @@ fn to_fsm_peek(p: &CSiftFsmQuarantinePeek) -> QuarantinePeek {
         struct_replay_blocked: p.struct_replay_blocked,
     }
 }
-pub(super) unsafe fn reclaim_blocker_inner(
+pub(super) fn reclaim_blocker_inner(
     rel: *mut sift_abi::HostRel,
     p: &CSiftFsmQuarantinePeek,
 ) -> Result<&'static core::ffi::CStr, SiftError> {
@@ -240,12 +240,12 @@ pub(super) unsafe fn reclaim_blocker_inner(
         _ => c"none",
     })
 }
-pub unsafe fn sift_rs_fsm_reclaim_blocker(
+pub fn sift_rs_fsm_reclaim_blocker(
     rel: *mut sift_abi::HostRel,
     p: &CSiftFsmQuarantinePeek,
     out_str: &mut *const c_char,
 ) -> Result<(), SiftError> {
-    let s = unsafe { reclaim_blocker_inner(rel, p)? };
+    let s = reclaim_blocker_inner(rel, p)?;
     *out_str = s.as_ptr();
     Ok(())
 }

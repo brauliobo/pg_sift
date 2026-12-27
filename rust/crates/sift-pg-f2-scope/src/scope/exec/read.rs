@@ -23,7 +23,7 @@ pub unsafe fn sift_rs_scope_read_months(
     inexact: &mut bool,
     fallback: &mut *const core::ffi::c_char,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let win = &*w;
@@ -46,7 +46,7 @@ pub unsafe fn sift_rs_scope_read_months(
                 root,
                 key,
                 q.cast(),
-                w,
+                &*w,
                 add_row,
                 add_arg,
                 inexact,
@@ -170,14 +170,14 @@ pub unsafe fn sift_rs_scope_read_merged(
     keys: *const i64,
     nkeys: u32,
     q: *const c_void,
-    w: *const ScopeMonthWindowC,
+    w: &ScopeMonthWindowC,
     add_row: *const c_void,
     add_arg: *mut sift_abi::PgCustomScanState,
     keys_read: &mut u64,
     merged_keys: &mut i64,
     inexact: &mut bool,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ak_ptr = ptr::null_mut();
@@ -336,7 +336,7 @@ fn lookup_root_checked(
     any: bool,
     all: &mut SiftScopeCubeAccC,
     ak_ptr: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = pg_scope_root_at_or_find(sc, by_ord, arg, scratch, r_key, r_found, err);

@@ -2,6 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -40,12 +41,12 @@ use sift_abi::agg::SVEC_STRVIEW;
 use sift_pg_base::abi::sift_types::CAggAcc;
 
 pub(crate) unsafe fn two_outer_plan_meta(
-    p_raw: *const StreamOuterPlan,
+    p_raw: &StreamOuterPlan,
     meta: &mut COuterPlanMeta,
     key_map: &mut [[i8; SIFT_AGG_MAX_KEYS]; 32],
     const_word: &mut [[i64; SIFT_AGG_MAX_KEYS]; 32],
 ) {
-    let p = unsafe { &*p_raw };
+    let p = p_raw;
     let plan = unsafe { &*p.plan };
     let spec = unsafe { &*plan.outer };
     *meta = COuterPlanMeta::default();
@@ -73,7 +74,7 @@ pub(crate) unsafe fn two_outer_plan_meta(
         meta.outer_key_type[k] = unsafe { (*spec.key.add(k)).typid };
         meta.key_source[k] = p.key_source[k];
     }
-    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize) }
+    for (j, a) in unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }
         .iter()
         .enumerate()
     {
@@ -89,14 +90,14 @@ pub(crate) unsafe fn two_outer_plan_meta(
 }
 
 pub(crate) unsafe fn two_outer_spine_probe(
-    p_raw: *const StreamOuterPlan,
+    p_raw: &StreamOuterPlan,
     arm: u8,
     words: *const *mut CSiftVec,
     row: u16,
     dw: *const i64,
     kv: u32,
 ) -> i64 {
-    unsafe { spine_probe(&*p_raw, arm, words, row, dw, kv) }
+    unsafe { spine_probe(p_raw, arm, words, row, dw, kv) }
 }
 
 #[derive(Debug)]
@@ -135,7 +136,7 @@ impl OuterOutputs {
 }
 
 pub(crate) unsafe fn two_outer_fill_outputs(
-    p_raw: *const StreamOuterPlan,
+    p_raw: &StreamOuterPlan,
     arm_idx: u8,
     words: *const *mut CSiftVec,
     row: u16,
@@ -145,7 +146,7 @@ pub(crate) unsafe fn two_outer_fill_outputs(
     av_valid: u32,
     out: &mut OuterOutputs,
 ) {
-    let p = unsafe { &*p_raw };
+    let p = p_raw;
     let plan = unsafe { &*p.plan };
     let arm = &plan.arms[usize::from(arm_idx)];
     let nkeys_arm = unsafe { (*(*arm.state).spec).nkeys };
@@ -183,13 +184,13 @@ pub(crate) unsafe fn two_outer_fill_outputs(
 }
 
 pub(crate) unsafe fn two_outer_direct_val(
-    p_raw: *const StreamOuterPlan,
+    p_raw: &StreamOuterPlan,
     att_idx: i32,
     vals: *const Datum,
     nulls: *const bool,
     out_v: &mut Datum,
 ) -> bool {
-    let p = unsafe { &*p_raw };
+    let p = p_raw;
     unsafe { sift_rs_two_fold_direct_value(p.inputs.cast(), att_idx, vals, nulls, out_v) }
 }
 
@@ -641,8 +642,8 @@ pub(crate) unsafe fn two_par_plan_info(
     }
 }
 
-pub(crate) unsafe fn two_par_clone_outer_plan(op_raw: *const StreamOuterPlan) -> *mut c_void {
-    let cp = unsafe { (*op_raw).clone() };
+pub(crate) fn two_par_clone_outer_plan(op_raw: &StreamOuterPlan) -> *mut c_void {
+    let cp = (*op_raw).clone();
     Box::into_raw(Box::new(cp)).cast()
 }
 
@@ -787,12 +788,13 @@ pub(crate) unsafe fn two_par_eval_filters(
 
 pub(crate) unsafe fn pg_two_par_clone_outer_plan(
     outer_plan: *const c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *out =
-            crate::f2::scope::unnest::two_plan::helpers::two_par_clone_outer_plan(outer_plan.cast())
+        *out = crate::f2::scope::unnest::two_plan::helpers::two_par_clone_outer_plan(
+            &*outer_plan.cast::<StreamOuterPlan>(),
+        )
     };
     SiftStatus::Ok
 }
@@ -855,20 +857,20 @@ pub(crate) unsafe fn pg_two_par_eval_filters(
     }
     SiftStatus::Ok
 }
-pub(crate) unsafe fn pg_two_par_finalize(
-    acc: *const CAggAcc,
+pub(crate) fn pg_two_par_finalize(
+    acc: &[CAggAcc],
     naggs: i32,
     averages: u32,
-    out_agg: *mut CStreamParValue,
-    out_valid: *mut u32,
+    out_agg: &mut [CStreamParValue],
+    out_valid: &mut u32,
 ) {
     let na = naggs.max(0) as usize;
     crate::f2::scope::unnest::two_plan::helpers::two_par_finalize(
-        unsafe { core::slice::from_raw_parts(acc, na) },
+        acc,
         na,
         averages,
-        unsafe { core::slice::from_raw_parts_mut(out_agg, na) },
-        unsafe { &mut *out_valid },
+        out_agg,
+        &mut *out_valid,
     );
 }
 #[allow(clippy::too_many_arguments)]

@@ -25,6 +25,7 @@ use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 mod sibling_cube_fold;
@@ -142,7 +143,7 @@ pub(super) unsafe fn match_cube(
     map_val_leaf: i32,
     map_slot_mask: CSiftMeasMask,
     cand: &mut SiblingPreaggCand,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let cols = (*store.schema).cols;
@@ -278,11 +279,14 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
             dim_kinds.as_ptr(),
             sc.shape.ndims,
             store.ncols,
-            if col_parents.is_empty() {
-                ptr::null()
-            } else {
-                col_parents.as_ptr()
-            },
+            opt_slice(
+                if col_parents.is_empty() {
+                    ptr::null()
+                } else {
+                    col_parents.as_ptr()
+                },
+                store.ncols.max(0) as usize,
+            ),
             map_val_leaves.as_ptr(),
             map_key_leaves.as_ptr(),
             map_slots.as_ptr(),
@@ -348,7 +352,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 sp.map_slot_mask = map_slot_mask;
                 sp.cands = cands_raw.cast();
                 let status = (|| -> SiftStatus {
-                    for &oid in sift_pg_base::guard::opt_slice(oids, n_oids as usize) {
+                    for &oid in opt_slice(oids, n_oids as usize) {
                         let mut cand: SiblingPreaggCand = core::mem::zeroed();
                         let mut opened = false;
                         crate::try_status!(sift_pg_w4_preagg_open(
@@ -504,8 +508,7 @@ pub(crate) unsafe fn sift_f2s_preagg_measures_to_leaves(
         let csz = sift_pg_w4_pag_cell_size(cd);
         pg_global::result(|| {
             sift_rs_f2b_preagg_measures_to_leaves(
-                grp,
-                csz,
+                opt_slice(grp, csz as usize),
                 meas_map,
                 sh.nmeas,
                 sh.float_meas,

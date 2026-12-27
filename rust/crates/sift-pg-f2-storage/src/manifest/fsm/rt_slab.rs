@@ -183,15 +183,15 @@ pub(crate) fn claim_slab_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
 }
 pub(crate) unsafe fn adopt_slabs_inner(
     ctx: &mut CFsmCtx,
-    ext: *const CSiftExtent,
+    ext: &[CSiftExtent],
     n: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        if n <= 0 || ext.is_null() {
+        if n <= 0 || ext.is_empty() {
             return Ok(());
         }
         let rel = ctx.rel;
-        for &e in sift_pg_base::guard::opt_slice(ext, n as usize) {
+        for &e in ext {
             let mut x = PgXlog::start(rel, ctx.buf0)?;
             let _ = x.register_borrowed(ctx.buf0, 0)?;
             let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
@@ -261,8 +261,8 @@ pub(crate) unsafe fn slab_take_window_inner(
     x: *mut CSiftXlog,
     root: *mut u8,
     n: c_int,
-    lo: *mut u32,
-    mask: *mut u32,
+    lo: &mut u32,
+    mask: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut page = ptr::null_mut();

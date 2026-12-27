@@ -42,16 +42,14 @@ pub unsafe fn sift_f2a_mpost_write_v2() -> bool {
     unsafe { sift_format_version >= core::ffi::c_int::from(sift_abi::format::SIFT_F2_FMT_2_4) }
 }
 #[inline]
-pub unsafe fn sift_f2a_scpool_meta(
-    p: *const SiftScopePoolC,
+pub fn sift_f2a_scpool_meta(
+    p: &SiftScopePoolC,
     limit_out: &mut u64,
     shared_out: &mut *mut SiftScopePoolBudgetC,
 ) {
-    unsafe {
-        let pr = &*p;
-        *limit_out = pr.limit;
-        *shared_out = pr.shared;
-    }
+    let pr = p;
+    *limit_out = pr.limit;
+    *shared_out = pr.shared;
 }
 #[inline]
 pub unsafe fn sift_f2a_scpool_set_len(p: *mut SiftScopePoolC, len: u64) {
@@ -59,10 +57,10 @@ pub unsafe fn sift_f2a_scpool_set_len(p: *mut SiftScopePoolC, len: u64) {
 }
 pub unsafe fn sift_f2a_mpost_collect_source_parts(
     src_v: *const c_void,
-    parts_out: *mut *mut SiftScopePartMapEntryC,
-    owners_out: *mut *mut u64,
-    nparts_out: *mut u32,
-    has_src_out: *mut bool,
+    parts_out: &mut *mut SiftScopePartMapEntryC,
+    owners_out: &mut *mut u64,
+    nparts_out: &mut u32,
+    has_src_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -111,7 +109,7 @@ pub unsafe fn sift_f2a_mpost_rdep_lookup(
     len: u64,
     member: i64,
     ctx: *mut c_void,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _ = crate::host::sift_rdep_lookup_i64(
@@ -144,7 +142,7 @@ pub unsafe fn sift_f2a_mpost_call_hit_cb(
     cb_arg: *mut c_void,
     member: i64,
     gidx: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[3, gidx], &[cb.cast_mut(), cb_arg]).signed(&[member]);
     unsafe { f2a_op(15, &mut a, err) }
@@ -158,15 +156,15 @@ pub unsafe fn sift_f2a_mpost_map_gidx(msrc: *const SiftScopeMergeSrcC, gidx: u32
 }
 pub unsafe fn sift_f2a_merge_job_mpost_info(
     job_v: *const SiftScopeMergeJobC,
-    nsrc: *mut u32,
-    srcs_out: *mut *const *const c_void,
-    metas_out: *mut *const *const SiftScopeMetaC,
-    part_source: *mut *const c_void,
-    has_part_source: *mut bool,
-    parts: *mut *const SiftScopePartMapEntryC,
-    part_ids: *mut *const u64,
-    nparts: *mut u32,
-    err: *mut SiftErrBuf,
+    nsrc: &mut u32,
+    srcs_out: &mut *const *const c_void,
+    metas_out: &mut *const *const SiftScopeMetaC,
+    part_source: &mut *const c_void,
+    has_part_source: &mut bool,
+    parts: &mut *const SiftScopePartMapEntryC,
+    part_ids: &mut *const u64,
+    nparts: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let job = &*job_v;
@@ -199,18 +197,16 @@ pub unsafe fn sift_f2a_merge_job_mpost_info(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_refresh_job_mpost_info(
-    job_v: *const RustRefreshJob,
-    parts: *mut *const SiftScopePartMapEntryC,
-    part_ids: *mut *const u64,
+pub fn sift_f2a_refresh_job_mpost_info(
+    job_v: &RustRefreshJob,
+    parts: &mut *const SiftScopePartMapEntryC,
+    part_ids: &mut *const u64,
     nparts: &mut u32,
 ) {
-    unsafe {
-        let j = &*job_v;
-        *parts = j.parts.cast_const();
-        *part_ids = j.part_ids.cast_const();
-        *nparts = j.nparts;
-    }
+    let j = job_v;
+    *parts = j.parts.cast_const();
+    *part_ids = j.part_ids.cast_const();
+    *nparts = j.nparts;
 }
 #[inline]
 pub unsafe fn sift_f2a_pair_iter_next(
@@ -241,7 +237,7 @@ pub unsafe fn sift_f2a_pair_diff_cb(
     key: i64,
     old_mult: u64,
     new_mult: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[4], &[cb.cast_mut(), cb_arg])
         .unsigned(&[old_mult, new_mult])
@@ -270,7 +266,7 @@ pub unsafe fn sift_f2a_cow_call_scan_cb(
     ctx: *mut c_void,
     member: i64,
     key: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[5], &[cb.cast_mut(), ctx]).signed(&[member, key]);
     unsafe { f2a_op(15, &mut a, err) }
@@ -282,7 +278,7 @@ pub unsafe fn sift_f2a_cow_walk_touched(
     lo: u32,
     hi: u32,
     ts_ctx: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(
         &[10, lo, hi],
@@ -297,8 +293,8 @@ pub unsafe fn sift_f2a_cow_probe_scan_range(
     lo: i64,
     hi: i64,
     ctx: *mut c_void,
-    used_lazy_out: *mut bool,
-    err: *mut SiftErrBuf,
+    used_lazy_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = SiftF2aPgArgs::new(&[9], &[(*pm).probe, ctx]).signed(&[lo, hi]);
@@ -433,7 +429,7 @@ pub unsafe fn sift_f2a_spill_copy_block(
     src: *mut SiftScopeSpillC,
     blk_idx: u32,
     buf: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[4, blk_idx], &[dst.cast(), src.cast(), buf]);
     unsafe { f2a_op(14, &mut a, err) }

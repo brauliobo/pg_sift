@@ -264,7 +264,7 @@ pub(crate) fn sift_r3_conn_xid_aborted(xid: u32, out: &mut bool) {
 pub(crate) unsafe fn sift_r3_conn_tags_fill_cb(
     tags: *mut SiftConnTagsC,
     _index: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 7, p0: tags);
     status_from_res(unsafe { r.try_call() }, err)
@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_r3_conn_scan_keys(
     snap: *mut sift_abi::HostSnap,
     cb: unsafe extern "C" fn(*mut c_void, i64, i64),
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: parent, i32s_3: i32::from(key), p1: snap, p2: cb as usize as *mut c_void, p3: arg);
     status_from_res(unsafe { r.try_call() }, err)

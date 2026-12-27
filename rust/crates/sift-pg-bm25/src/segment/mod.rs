@@ -162,7 +162,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_open(
                     index,
                     ent.format,
                     SIFT_BM25_SEGFMT_MAX,
-                    err,
+                    &mut *err,
                 ));
             }
             status_ok(seg_read_header(index, entry, &raw mut seg.hdr, err))?;
@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_open(
                     h.sb_lo,
                     h.sb_hi,
                     h.avgdl_ref,
-                    err,
+                    &mut *err,
                 ));
             }
             let ext_ptr = (&raw const (*seg.hdr).nextents).add(1).cast();
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_open(
                 ext_ptr,
                 h.nextents as c_int,
                 ent.seg_gen,
-                err,
+                &mut *err,
             ))?;
             let (size, s) = (
                 u64::from(seg.sr.npages) * (SIFT_PAGE_PAYLOAD as u64),
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_open(
                 seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
                 mcxt,
                 &raw mut seg.dict,
-                err,
+                &mut *err,
             ))?;
             seg_sr_release(&raw mut seg.sr);
             Ok(raw)

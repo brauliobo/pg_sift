@@ -19,6 +19,8 @@ use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COL_CMP_CONTAINS;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
 #[derive(Copy, Clone)]
 pub(super) enum GroupRef {
@@ -133,7 +135,10 @@ impl RollupState {
                 &key[..nkeys],
                 &pl,
                 SIFT_SRC_MAX_RDIMS as c_int,
-                n.dim.as_mut_ptr(),
+                opt_slice_mut(
+                    n.dim.as_mut_ptr(),
+                    (SIFT_SRC_MAX_RDIMS as c_int).max(0) as usize,
+                ),
             )
         };
         if n.ndims < 2 {
@@ -215,8 +220,14 @@ impl RollupState {
         unsafe {
             sift_rs_f1_rollup_kept(
                 &self.r,
-                self.preds.as_ptr(),
-                self.pdim.as_ptr(),
+                opt_slice(
+                    self.preds.as_ptr(),
+                    (self.preds.len() as c_int).max(0) as usize,
+                ),
+                opt_slice(
+                    self.pdim.as_ptr(),
+                    (self.preds.len() as c_int).max(0) as usize,
+                ),
                 self.preds.len() as c_int,
                 t,
                 sift_f1_pred_cbs_ptr(),
@@ -371,8 +382,7 @@ pub(super) fn presence_merge_dist(
     };
     unsafe {
         sift_rs_eng_presence_chunks(
-            p.keys,
-            p.nkeys,
+            opt_slice(p.keys, p.nkeys as usize),
             p.wbase,
             p.words,
             p.nwords,
@@ -449,7 +459,7 @@ pub(crate) unsafe fn sift_rs_f1_ktab_begin(
         *mut c_void,
         *const SiftSrcUnitC,
     ) -> bool,
-    out_sink: *mut *mut c_void,
+    out_sink: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out_sink = cube;
@@ -608,8 +618,8 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_net(
             err: None,
         };
         let res = sift_rs_eng_zone_tests_net(
-            kinds.as_ptr(),
-            leaves.as_ptr(),
+            opt_slice(kinds.as_ptr(), npred.max(0) as usize),
+            opt_slice(leaves.as_ptr(), npred.max(0) as usize),
             npred,
             Some(cube_zone_verdict_cb),
             (&raw mut ctx).cast(),
@@ -622,8 +632,8 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_net(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_zone_tests_keep_except(
-    preds: *const SiftF1PredC,
-    npred: c_int,
+    preds: &[SiftF1PredC],
+
     rd: *const c_void,
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
@@ -631,7 +641,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_keep_except(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut keep = false;
-        for p in sift_pg_base::guard::opt_slice(preds, npred.max(0) as usize) {
+        for p in preds {
             if p.kind == SF1P_NULL {
                 let k = host_out(false, |output, err| {
                     sift_cpg_f1rd_unit_keeps_except(rd, src, unit, p.leaf, output, err)

@@ -417,7 +417,7 @@ unsafe fn common_shape(root: *mut HostPlannerInfo) -> Result<bool, SiftError> {
     let en = agg_enabled();
     Ok(en && qf[0] == PG_CMD_SELECT && (fl & (1 | 16 | 32 | 4 | 128 | 256)) == 0)
 }
-unsafe fn find_wc(wcs: *const PgList, winref: u32) -> Result<*mut c_void, SiftError> {
+fn find_wc(wcs: *const PgList, winref: u32) -> Result<*mut c_void, SiftError> {
     let n = list_len(wcs);
     for i in 0..n {
         let wc = list_nth_ptr(wcs, i);

@@ -384,7 +384,7 @@ pub fn exec_rebind_vqual_res(
     Ok(())
 }
 
-pub unsafe fn sift_agg_exec_rebind_vqual(spec: *mut CSiftAggSpec, cx: *mut HostMemCtx) {
+pub fn sift_agg_exec_rebind_vqual(spec: *mut CSiftAggSpec, cx: *mut HostMemCtx) {
     rs_void(|| exec_rebind_vqual_res(spec, cx));
 }
 

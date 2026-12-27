@@ -151,7 +151,7 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     de: *mut c_void,
     dd: *mut CSiftScopeDerivedDim,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut iv: F2sVarFind = unsafe { zeroed() };
     let mut w = leaf::custom_scan::F2SFindVarWalk::new(de, (&raw mut iv).cast());
@@ -228,7 +228,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
     out: &mut *mut i64,
     nout: &mut i32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();

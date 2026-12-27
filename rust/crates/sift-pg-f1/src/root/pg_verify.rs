@@ -26,6 +26,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_core::sys::root::col::abi::SIFT_COL_MAX_LANES;
@@ -403,7 +404,7 @@ pub(super) unsafe fn vfy_step_part_bounds(sh: *mut c_void) -> Result<(), SiftErr
     unsafe {
         let info = read_shell(sh)?;
         let cv = &*info.cv;
-        vfy_step_part_bounds_impl(cv.parts, cv.nparts, cv.ncut)
+        vfy_step_part_bounds_impl(opt_slice(cv.parts, cv.nparts.max(0) as usize), cv.ncut)
     }
 }
 pub(super) unsafe fn vfy_step_duplicates(sh: *mut c_void) -> Result<(), SiftError> {
@@ -424,8 +425,7 @@ pub(super) unsafe fn vfy_step_duplicates(sh: *mut c_void) -> Result<(), SiftErro
                 cv.schema,
                 cv.segcx,
                 cv.batch,
-                segs,
-                nsegs,
+                opt_slice(segs, nsegs.max(0) as usize),
                 &VFY_CBS,
             );
             crate::execution_kernels::sift_dir_free(view);

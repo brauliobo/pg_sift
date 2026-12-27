@@ -490,7 +490,7 @@ pub unsafe fn sift_wide_batch_init(wb: *mut CSiftWideBatch, cx: *mut HostMemCtx,
     unsafe { crate::common::pg_run_void(|| wide_batch_init(wb, cx, rows)) };
 }
 pub unsafe fn sift_wide_batch_build(
-    wb: *mut CSiftWideBatch,
+    wb: &mut CSiftWideBatch,
     ki: *const c_int,
     nk: c_int,
     kv: *const *mut CSiftVec,
@@ -639,7 +639,7 @@ pub unsafe fn group_key_datums(
     want: u32,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_rs_group_key_datums(g, s, ht, sl, v, n, want, eb));
+        pg_global::call(|eb| sift_rs_group_key_datums(g, s, ht, &*sl, v, n, want, eb));
     }
 }
 pub unsafe extern "C" fn group_ht_any(

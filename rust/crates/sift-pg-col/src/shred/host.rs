@@ -106,7 +106,7 @@ pub unsafe fn sift_r3_shred_ctx_create(
     cached: bool,
     small: bool,
     out: &mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *out = ptr::null_mut();
     let mut c_res = ptr::null_mut();
@@ -134,7 +134,7 @@ pub unsafe fn sift_r3_shred_call_pay_fn(
     ev: *const c_void,
     len_out: &mut u32,
     bytes_out: &mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *len_out = 0;
     *bytes_out = ptr::null();
@@ -302,7 +302,7 @@ pub unsafe fn sift_r3_jb_get_key(
     jbv_buf: *mut c_void,
     out: *mut CR3JsonbVal,
     found_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *found_out = false;
@@ -366,7 +366,7 @@ pub unsafe fn sift_r3_jb_get_key(
 pub unsafe fn sift_r3_jb_iter_init(
     cont: *const c_void,
     it_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *it_out = ptr::null_mut();
@@ -435,7 +435,7 @@ pub unsafe fn sift_r3_jb_iter_next(
     jbv_buf: *mut c_void,
     out: *mut CR3JsonbVal,
     tok_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let raw = unsafe { *it_io };
     if !raw.is_null() {
@@ -545,7 +545,7 @@ pub unsafe fn sift_r3_jb_iter_free(it: *mut c_void) {
 pub unsafe fn sift_r3_numeric_scale(
     num: *const c_void,
     out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let b0 = unsafe { *num.cast::<u8>() };
     let data = if (b0 & 1) != 0 && b0 != 1 {

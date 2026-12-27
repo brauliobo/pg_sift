@@ -45,7 +45,7 @@ use crate::preagg::core::pred::{vatt_is_json, vatt_is_member, vatt_leaf};
 unsafe fn eval_const_pg(
     spec: *const CSiftAggSpec,
     node: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Option<(u64, bool)> {
     let (mut d, mut isnull) = (0u64, false);
     let ok = unsafe {
@@ -73,7 +73,7 @@ unsafe fn eval_const_pg(
 #[inline]
 unsafe fn deconstruct_arr_pg(
     d: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Option<(u32, *mut u64, *mut bool, c_int)> {
     let mut et = 0u32;
     let mut el: *mut u64 = ptr::null_mut();
@@ -105,7 +105,7 @@ unsafe fn deconstruct_arr_pg(
 unsafe fn text_datum_pg(
     d: u64,
     unambig_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Option<(*const c_char, u32)> {
     let mut sptr: *const c_char = ptr::null();
     let mut slen = 0u32;
@@ -132,7 +132,7 @@ unsafe fn text_datum_pg(
     }
 }
 #[inline]
-unsafe fn collation_eq_ok(collid: u32, err: *mut SiftErrBuf) -> bool {
+unsafe fn collation_eq_ok(collid: u32, err: &mut SiftErrBuf) -> bool {
     unsafe {
         sift_pg_zones_eval_op(
             4,
@@ -155,7 +155,7 @@ unsafe fn lookup_btree_op(
     typid: u32,
     opno: u32,
     allow_ne: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Option<(c_int, u32, u32)> {
     let mut strategy: c_int = 0;
     let (mut lt, mut rt) = (0u32, 0u32);
@@ -262,10 +262,10 @@ unsafe fn extract_arr_pred<F>(
     mut fill_one: F,
 ) -> bool
 where
-    F: FnMut(u32, u64, *mut SiftColValue, *mut SiftErrBuf) -> Option<bool>,
+    F: FnMut(u32, u64, *mut SiftColValue, &mut SiftErrBuf) -> Option<bool>,
 {
     unsafe {
-        let Some((et, el, nulls, n)) = deconstruct_arr_pg(d, err) else {
+        let Some((et, el, nulls, n)) = deconstruct_arr_pg(d, &mut *err) else {
             return false;
         };
         let vals = host_alloc_in(
@@ -280,7 +280,7 @@ where
             if *nulls.add(i) {
                 continue;
             }
-            match fill_one(et, *el.add(i), vals.add(m as usize), err) {
+            match fill_one(et, *el.add(i), vals.add(m as usize), &mut *err) {
                 None => return false,
                 Some(true) => m += 1,
                 Some(false) => {}
@@ -345,7 +345,7 @@ unsafe fn extract_iin_pred(
         {
             return false;
         }
-        let Some((d, isnull)) = eval_const_pg(spec, r_node, err) else {
+        let Some((d, isnull)) = eval_const_pg(spec, r_node, &mut *err) else {
             return false;
         };
         if isnull {
@@ -360,7 +360,7 @@ unsafe fn extract_iin_pred(
             return true;
         }
         if !is_arr {
-            let Some((sptr, slen)) = text_datum_pg(d, ptr::null_mut(), err) else {
+            let Some((sptr, slen)) = text_datum_pg(d, ptr::null_mut(), &mut *err) else {
                 return false;
             };
             let bytes = core::slice::from_raw_parts(sptr.cast::<u8>(), slen as usize);
@@ -405,7 +405,7 @@ unsafe fn extract_iin_pred(
             pred,
             err,
             |_et, elem, dst, err| {
-                let (sptr, slen) = text_datum_pg(elem, ptr::null_mut(), err)?;
+                let (sptr, slen) = text_datum_pg(elem, ptr::null_mut(), &mut *err)?;
                 let bytes = core::slice::from_raw_parts(sptr.cast::<u8>(), slen as usize);
                 let (up, hi) = str_has_upper_or_high(bytes);
                 if hi {
@@ -471,9 +471,12 @@ unsafe fn extract_column_pred(
             return false;
         }
         let is_txt = is_text_type(ci.v_ty[v_idx]);
-        let Some((mut strategy, lt, rt)) =
-            lookup_btree_op(if is_txt { TEXTOID } else { NUMERICOID }, opno, false, err)
-        else {
+        let Some((mut strategy, lt, rt)) = lookup_btree_op(
+            if is_txt { TEXTOID } else { NUMERICOID },
+            opno,
+            false,
+            &mut *err,
+        ) else {
             return false;
         };
         if lt != rt
@@ -485,7 +488,7 @@ unsafe fn extract_column_pred(
         }
         if is_txt {
             let ok_coll = if strategy == BT_EQUAL_STRATEGY {
-                collation_eq_ok(ci.collid, err)
+                collation_eq_ok(ci.collid, &mut *err)
             } else {
                 ci.collid != 0 && sift_f2e_pg_collate_is_c(ci.collid)
             };
@@ -493,7 +496,7 @@ unsafe fn extract_column_pred(
                 return false;
             }
         }
-        let Some((d, isnull)) = eval_const_pg(spec, r_node, err) else {
+        let Some((d, isnull)) = eval_const_pg(spec, r_node, &mut *err) else {
             return false;
         };
         if isnull {
@@ -512,7 +515,7 @@ unsafe fn extract_column_pred(
             pred.cast(),
             ptr::addr_of_mut!(att16).cast(),
             ptr::addr_of_mut!(strategy).cast(),
-            err,
+            &mut *err,
         ) {
             return_on_error!(err, false);
             *pred = SiftColPred {
@@ -543,11 +546,14 @@ unsafe fn json_leaf_value(
 ) -> bool {
     unsafe {
         if base == SIFT_AGG_JTEXT_VATT && vartype == TEXTOID && d.store == SIFT_COLS_STR {
-            if ctype != TEXTOID || strategy != BT_EQUAL_STRATEGY || !collation_eq_ok(collid, err) {
+            if ctype != TEXTOID
+                || strategy != BT_EQUAL_STRATEGY
+                || !collation_eq_ok(collid, &mut *err)
+            {
                 return false;
             }
             let mut unambig = false;
-            let Some((copy, len)) = text_datum_pg(c_datum, &mut unambig, err) else {
+            let Some((copy, len)) = text_datum_pg(c_datum, &mut unambig, &mut *err) else {
                 return false;
             };
             (*out).v = SiftColValUnion { s: copy };
@@ -682,7 +688,7 @@ unsafe fn extract_json_leaf_pred(
         let d = &*d_ptr;
         let base = c_int::from(ci.v_att[v_idx]) - leaf;
         let vtype = ci.v_ty[v_idx];
-        let Some((strategy, _lt, _rt)) = lookup_btree_op(vtype, opno, !arr, err) else {
+        let Some((strategy, _lt, _rt)) = lookup_btree_op(vtype, opno, !arr, &mut *err) else {
             return false;
         };
         if strategy <= 0
@@ -691,7 +697,7 @@ unsafe fn extract_json_leaf_pred(
         {
             return false;
         }
-        let Some((val, isnull)) = eval_const_pg(spec, r_node, err) else {
+        let Some((val, isnull)) = eval_const_pg(spec, r_node, &mut *err) else {
             return false;
         };
         if isnull {
@@ -838,7 +844,7 @@ pub(crate) unsafe fn scan_set_ext_impl(
             in_b.as_mut() as *mut CSiftAggInput as *mut c_void,
             ptr::null_mut(),
             ptr::null_mut(),
-            err,
+            &mut *err,
         );
         return_on_error!(err);
         let mut meta = CF2ScanRelMeta::default();

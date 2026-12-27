@@ -167,7 +167,7 @@ pub fn read_i64_arr(
 pub fn read_i32_arr(
     fcinfo: *mut sift_abi::HostCallInfo,
     idx: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> TestResult<(Vec<i32>, Vec<bool>)> {
     read_arr(fcinfo, idx, INT4OID, |v| Ok(v as i32), err)
 }
@@ -350,7 +350,7 @@ pub fn pg_datum_fmt(
         .to_string_lossy()
         .into_owned())
 }
-pub fn pg_jsonb_exists(datum: u64, key: &str, err: *mut SiftErrBuf) -> TestResult<bool> {
+pub fn pg_jsonb_exists(datum: u64, key: &str, err: &mut SiftErrBuf) -> TestResult<bool> {
     let cs = CString::new(key).unwrap_or_else(|_| CString::new("").unwrap_or_default());
     let mut a = SiftTestPgArgs {
         n0: 5,
@@ -361,7 +361,7 @@ pub fn pg_jsonb_exists(datum: u64, key: &str, err: *mut SiftErrBuf) -> TestResul
     pg_op(8, &mut a, err)?;
     Ok(a.b0)
 }
-pub fn pg_numeric_is_nan(datum: u64, err: *mut SiftErrBuf) -> TestResult<bool> {
+pub fn pg_numeric_is_nan(datum: u64, err: &mut SiftErrBuf) -> TestResult<bool> {
     let mut a = SiftTestPgArgs {
         n0: 6,
         u0: datum,
@@ -373,7 +373,7 @@ pub fn pg_numeric_is_nan(datum: u64, err: *mut SiftErrBuf) -> TestResult<bool> {
 pub fn pg_read_jsonb_arr(
     fcinfo: *mut sift_abi::HostCallInfo,
     idx: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> TestResult<(Vec<u64>, Vec<bool>)> {
     read_raw_arr(fcinfo, idx, JSONBOID, err)
 }

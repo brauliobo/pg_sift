@@ -152,16 +152,14 @@ fn decode_l1_refs(
     out: &mut [SiftScopeGranRefC; SIFT_SCOPE_L1_CAP],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::decode_gran_refs(
-            blk,
-            ref_len,
-            nrefs,
-            out,
-            "scope build: damaged L1 ref list",
-            err,
-        )
-    }
+    crate::f2::cube::decode_gran_refs(
+        blk,
+        ref_len,
+        nrefs,
+        out,
+        "scope build: damaged L1 ref list",
+        err,
+    )
 }
 fn end_node_section(
     l1_sec: &SiftScopeSectionC,
@@ -449,15 +447,15 @@ unsafe fn decode_end_block(
 pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
-    l1_sec: *const SiftScopeSectionC,
+    l1_sec: &SiftScopeSectionC,
     nodes: *const SiftScopeSectionC,
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (sp, l1r) = {
-            let v = bld_view(b);
-            (bld_spec(&v), &*l1_sec)
+            let v = bld_view(&mut *b);
+            (bld_spec(&v), l1_sec)
         };
         for j in 0..n {
             let mut node = MaybeUninit::<NodeRecC>::zeroed();

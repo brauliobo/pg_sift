@@ -26,6 +26,7 @@ use sift_abi::format::{
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::shared::externs::bms_del_member;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -239,7 +240,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
             }
         }
         if !has_measures_opt {
-            for &leaf in sift_pg_base::guard::opt_slice(include_leaves, ninclude as usize) {
+            for &leaf in opt_slice(include_leaves, ninclude as usize) {
                 let kind = sift_rs_preagg_spec_measure_kind(schema.cols.add(leaf as usize));
                 if !sift_rs_preagg_spec_add_measure(s, leaf, kind, 0) {
                     return c"INCLUDE columns must be supported numeric measures.".as_ptr();
@@ -362,8 +363,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
                 sift_rs_preagg_per_fact_rollups(
                     s.plan.cube.as_mut_ptr(),
                     &mut s.plan.ncubes,
-                    elem_dims,
-                    nelem_dims,
+                    opt_slice(elem_dims, nelem_dims.max(0) as usize),
                 )
             });
             for k in prev..(s.plan.ncubes as usize) {
@@ -405,7 +405,7 @@ pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
             sift_rs_preagg_build_grouping_set_cubes(
                 &tmpl,
                 nbase_dims,
-                set_ndims,
+                opt_slice(set_ndims, nsets.max(0) as usize),
                 set_idx,
                 nsets,
                 dist_leaves.as_ptr(),

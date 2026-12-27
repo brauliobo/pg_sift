@@ -9,7 +9,7 @@ pub unsafe fn sift_f2a_scope_write_borrow(
     sec: *const SiftScopeSectionC,
     off: u64,
     len: u64,
-    borrowed_out: *mut bool,
+    borrowed_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -244,7 +244,7 @@ pub unsafe fn sift_f2a_src_map_gidx(
 }
 #[inline]
 pub unsafe fn sift_f2a_spec_join_full_info(
-    spec: *const SiftScopeBuildSpecC,
+    spec: &SiftScopeBuildSpecC,
     shape_out: *mut SiftScopeShapeC,
     flags_out: &mut u32,
     time_leaf_out: &mut i16,
@@ -252,7 +252,7 @@ pub unsafe fn sift_f2a_spec_join_full_info(
     legacy_f2_out: &mut bool,
 ) {
     unsafe {
-        let sp = &*spec;
+        let sp = spec;
         *shape_out = sp.shape;
         *flags_out = sp.flags;
         *time_leaf_out = sp.time_leaf;
@@ -335,7 +335,7 @@ pub unsafe fn sift_f2a_merge_call_keys_fn(
     st: *mut c_void,
     root_cx: *mut HostMemCtx,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(
         &[8],
@@ -356,7 +356,7 @@ pub unsafe fn sift_f2a_merge_call_months_fn(
     months_fn: *const c_void,
     out: *mut SiftScopeWriteC,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[9], &[months_fn.cast_mut(), out.cast(), arg]);
     unsafe { f2a_op(15, &mut a, err) }
@@ -367,7 +367,7 @@ pub unsafe fn sift_f2a_slc_merge(
     nsrc: u32,
     buf: *mut StringInfoDataC,
     has_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[7, nsrc], &[srcs.cast_mut().cast(), buf.cast()]);
     let st = unsafe { f2a_op(16, &mut a, err) };
@@ -447,11 +447,11 @@ pub unsafe fn sift_f2a_par_worker_budgets(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_handoff_write_cb() -> *const c_void {
+pub fn sift_f2a_handoff_write_cb() -> *const c_void {
     f2a_cb_ptr(4)
 }
 #[inline]
-pub unsafe fn sift_f2a_handoff_read_cb() -> *const c_void {
+pub fn sift_f2a_handoff_read_cb() -> *const c_void {
     f2a_cb_ptr(5)
 }
 #[inline]
@@ -462,7 +462,7 @@ pub unsafe fn sift_f2a_handoff_writer_init(
     fs: *mut sift_abi::PgSharedFileSet,
     name: *const c_char,
     wcx: *mut HostMemCtx,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::scope::store::spill_handoff::sift_handoff_writer_init(
@@ -480,7 +480,7 @@ pub unsafe fn sift_f2a_handoff_writer_init(
 pub unsafe fn sift_f2a_handoff_finish(
     hw: *mut c_void,
     len_out: *mut SiftHandoffLenC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[12], &[hw, len_out.cast()]);
     unsafe { f2a_op(16, &mut a, err) }
@@ -519,7 +519,7 @@ pub unsafe fn sift_f2a_handoff_read(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[14], &[hr, dst]).unsigned(&[off, len]);
     unsafe { f2a_op(16, &mut a, err) }
@@ -540,7 +540,7 @@ pub unsafe fn sift_f2a_handoff_delete_file(
 #[inline]
 pub unsafe fn sift_f2a_merge_job_range_done(
     job: *const SiftScopeMergeJobC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[10], &[job.cast_mut().cast()]);
     unsafe { f2a_op(15, &mut a, err) }
@@ -548,7 +548,7 @@ pub unsafe fn sift_f2a_merge_job_range_done(
 #[inline]
 pub unsafe fn sift_f2a_merge_job_await_ranges(
     job: *const SiftScopeMergeJobC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[11], &[job.cast_mut().cast()]);
     unsafe { f2a_op(15, &mut a, err) }
@@ -557,7 +557,7 @@ pub unsafe fn sift_f2a_merge_job_await_ranges(
 pub unsafe fn sift_f2a_par_stitch_hook(
     idx: u32,
     info: *const SiftEmitStreamStitchC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[16, idx], &[info.cast_mut().cast()]);
     unsafe { f2a_op(15, &mut a, err) }

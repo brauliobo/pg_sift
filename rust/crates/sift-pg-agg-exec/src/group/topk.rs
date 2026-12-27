@@ -393,7 +393,7 @@ pub unsafe fn sift_rs_gtopk_wants_compare(
     compare: TopKCompareFn,
     ctx: *mut c_void,
     wants_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         gtopk_wants_with(t_ptr, wants_out, |i, val, isnull, ord, cmp| {
@@ -406,7 +406,7 @@ pub unsafe fn sift_rs_gtopk_wants(
     value: TopKValueFn,
     ctx: *mut c_void,
     wants_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         gtopk_wants_with(t_ptr, wants_out, |i, val, isnull, ord, cmp| {
@@ -488,8 +488,8 @@ pub unsafe fn sift_rs_gtopk_finish(t: &mut CSiftGTopK) -> Result<(), SiftError> 
 pub unsafe fn sift_gtopk_worst(
     t: &CSiftGTopK,
     item: i32,
-    value: *mut u64,
-    isnull: *mut bool,
+    value: &mut u64,
+    isnull: &mut bool,
 ) -> bool {
     unsafe {
         let Some(worst) = worst_row(t) else {

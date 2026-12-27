@@ -179,7 +179,7 @@ pub unsafe fn sift_r3_l0_xlog_desc_try(buf: *mut c_void, xr: *mut c_void) -> Res
 }
 pub unsafe fn sift_r3_l0_stage_row_source_try(
     rel: *mut HostRel,
-    out: *mut c_int,
+    out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut r = SiftF2BlReq::default().with_i32s([1, 0]).p(0, rel);
@@ -195,7 +195,7 @@ pub unsafe fn sift_r3_l0_manifest_route_try(
     part_id_out: &mut u64,
     key_lo_out: *mut u8,
     key_hi_out: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = SiftF2BlReq::default()
@@ -301,7 +301,7 @@ pub unsafe fn sift_r3_l0_spool_read_try(
         .with_u64s([len as u64]);
     unsafe { st_op(4, &mut r, err) }
 }
-pub unsafe fn sift_r3_l0_spool_close(sp: *mut c_void) {
+pub fn sift_r3_l0_spool_close(sp: *mut c_void) {
     let mut r = SiftF2StorReq::default().with_i32s([8, 7]).p(0, sp);
     st_fast(2, &mut r);
 }
@@ -315,10 +315,10 @@ pub unsafe fn sift_r3_l0_cdi_restore_updates_try(
 pub unsafe fn sift_r3_l0_part_tail_read_try(
     rel: *mut HostRel,
     entry: *const c_void,
-    l0_head_out: *mut u32,
+    l0_head_out: &mut u32,
     bounds_out: *mut CL0Bounds,
     tv_buf: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = part_tail_read_inner(
@@ -344,7 +344,7 @@ pub unsafe fn sift_r3_l0_part_lock_acquire_try(
     kind: c_int,
     nowait: bool,
     got_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let k = if kind == 0 { 20986 } else { 20987 }; // SIFT_PART_CHANGE=0x51FA, SIFT_PART_FLUSH=0x51FB
     unsafe {
@@ -376,10 +376,10 @@ pub unsafe fn sift_r3_l0_slab_flush_at_prep_try(
 }
 pub unsafe fn sift_r3_l0_manifest_lock_part_try(
     rel: *mut HostRel,
-    part_id: *mut u64,
+    part_id: &mut u64,
     key_lo: &mut *const u8,
     entry_buf: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = SiftF2BlReq::default();
@@ -403,7 +403,7 @@ pub unsafe fn sift_r3_l0_note_slab_flush(href: bool) {
 }
 pub unsafe fn sift_r3_l0_pace_pay_try(err: *mut SiftErrBuf) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([2, 1]);
-    unsafe { bl_op(4, &mut r, err) }
+    unsafe { bl_op(4, &mut r, &mut *err) }
 }
 pub unsafe fn sift_r3_l0_post_flush_try(
     rel: *mut HostRel,
@@ -422,7 +422,7 @@ pub unsafe fn sift_r3_l0_manifest_route_check_try(
     key_hi: *const u8,
     entry_buf: *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl::bl_req(1, 2, rel.cast(), key_lo.cast_mut().cast());
     r.u64s[0] = part_id;
@@ -578,7 +578,7 @@ pub unsafe fn sift_r3_l0s_call_anchor_try(
     ctx: *mut c_void,
     anchor: u32,
     totals: CL0Totals,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([4, 5])

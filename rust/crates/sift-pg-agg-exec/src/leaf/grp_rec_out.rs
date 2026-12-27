@@ -36,7 +36,7 @@ pub unsafe fn group_key_datums_rs(
     g: *const CSiftAggGroup,
     set: *const CAggSet,
     ht: *const CSiftSaltedHT,
-    s: *const CSiftAggSlot64,
+    s: &CSiftAggSlot64,
     values: *mut u64,
     isnull: *mut bool,
     want: u32,
@@ -96,7 +96,7 @@ pub(crate) unsafe fn agg_datum(
             }
             _ if agg_is_ext(kind, (*a).arg.typid) => {
                 let (mut iv, mut fv, mut p, mut len) = (0i64, 0.0f64, ptr::null(), 0u32);
-                match sift_rs_group_ext_final(a.cast(), acc, &mut iv, &mut fv, &mut p, &mut len) {
+                match sift_rs_group_ext_final(a.cast(), &*acc, &mut iv, &mut fv, &mut p, &mut len) {
                     tag if tag < 0 => return Err(SiftError::range("value out of range: overflow")),
                     0 => return Ok((0, true)),
                     1 => iv as u64,
@@ -128,7 +128,7 @@ pub unsafe fn sift_rs_group_tlht_next(
     values: *mut u64,
     isnull: *mut bool,
     acc_out: *mut *const CAggAcc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut bht, mut s) = (ptr::null(), ptr::null());
@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_group_tlht_next(
             g,
             set,
             bht,
-            s,
+            &*s,
             values,
             isnull,
             AGG_KEYS_ALL,
@@ -156,7 +156,7 @@ unsafe fn rec_state_rs(
     str_in: *const CSiftAggStrIn,
     key_nulls: u64,
     out: &mut *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if (*(*g).set).nk > 0 {
@@ -168,7 +168,7 @@ unsafe fn rec_state_rs(
         )
     }
 }
-pub unsafe fn sift_rs_group_bulk_settle(g: *mut CSiftAggGroup, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_group_bulk_settle(g: *mut CSiftAggGroup, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if !sift_rs_group_bulk_needs_flush(g.cast()) {
             return SiftStatus::Ok;
@@ -224,7 +224,7 @@ pub unsafe fn sift_rs_group_bulk_next(
     values: *mut u64,
     isnull: *mut bool,
     got_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let spec = &*(*g).spec;
@@ -267,7 +267,7 @@ pub unsafe fn sift_rs_group_bulk_any(
     g: *const CSiftAggGroup,
     fn_cb: *mut c_void,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut accs = ptr::null();
@@ -299,7 +299,7 @@ pub unsafe fn sift_rs_group_fold_rec(
     str_in: *const CSiftAggStrIn,
     key_nulls: u64,
     acc: *const CSiftAggAccIn,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if (*g).frozen {
@@ -388,11 +388,11 @@ pub unsafe fn sift_rs_group_key_datums(
     g: *const CSiftAggGroup,
     set: *const CAggSet,
     ht: *const CSiftSaltedHT,
-    s: *const CSiftAggSlot64,
+    s: &CSiftAggSlot64,
     values: *mut u64,
     isnull: *mut bool,
     want: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::common::status(
@@ -408,7 +408,7 @@ pub unsafe fn sift_rs_group_agg_datum(
     mask: u32,
     val_out: *mut u64,
     isnull_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::common::status(
@@ -421,7 +421,7 @@ pub unsafe fn sift_rs_group_raise_overflow(
     g: *const CSiftAggGroup,
     mask: u32,
     acc: *const CAggAcc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let spec = &*(*g).spec;
@@ -443,7 +443,7 @@ pub unsafe fn sift_rs_group_ht_any(
     ht: *const CSiftSaltedHT,
     fn_cb: *mut c_void,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(native_group_ht_any(g, mask, ht, fn_cb, found_out), err) }
 }

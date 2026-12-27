@@ -33,7 +33,7 @@ pub unsafe fn sift_rs_text_recheck_page(
         *mut bool,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let page = &mut *pm;
@@ -67,8 +67,8 @@ pub unsafe fn sift_rs_text_union_pick(
     has: *const bool,
     pms: *const CSiftPageMatch,
     out_page: *mut CSiftPageMatch,
-    matched_indices: *mut c_int,
-    nmatched_out: *mut c_int,
+    matched_indices: &mut [c_int],
+    nmatched_out: &mut c_int,
 ) -> bool {
     let n = narms.max(0) as usize;
     if n == 0 || has.is_null() || pms.is_null() || out_page.is_null() {
@@ -79,7 +79,7 @@ pub unsafe fn sift_rs_text_union_pick(
             slice::from_raw_parts(has, n),
             slice::from_raw_parts(pms, n),
             &mut *out_page,
-            slice::from_raw_parts_mut(matched_indices, n),
+            matched_indices,
             &mut *nmatched_out,
         )
     };

@@ -80,28 +80,23 @@ fn map_entry_to_c(m: MapMeasureEntry) -> CSiftScopeMapMeasure {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_mm_rank_finalize(
-    items_m: *const CSiftScopeMapMeasure,
-    items_cnt: *const u64,
-    nitems: u32,
-    pre_inexact: *const u16,
-    npre: u32,
+    items_m: &[CSiftScopeMapMeasure],
+    items_cnt: &[u64],
+
+    pre_inexact: &[u16],
+
     base_nmeas: u16,
     allow_spare: bool,
-    leaf_has_cut: *const bool,
-    leaf_cuts: *const [f64; 2],
-    nleaves: u32,
+    leaf_has_cut: &[bool],
+    leaf_cuts: &[[f64; 2]],
+
     out_entries: *mut CSiftScopeMapMeasure,
     out_n: &mut u16,
     out_built_n: &mut u16,
 ) {
     unsafe {
-        let (ms, cnts, pre, hcut, cuts) = (
-            opt_slice(items_m, nitems as usize),
-            opt_slice(items_cnt, nitems as usize),
-            opt_slice(pre_inexact, npre as usize),
-            opt_slice(leaf_has_cut, nleaves as usize),
-            opt_slice(leaf_cuts, nleaves as usize),
-        );
+        let (ms, cnts, pre, hcut, cuts) =
+            (items_m, items_cnt, pre_inexact, leaf_has_cut, leaf_cuts);
         let mut cands = Vec::with_capacity(ms.len());
         for i in 0..ms.len() {
             cands.push(MapKeyCount {
@@ -174,8 +169,8 @@ pub(crate) unsafe fn sift_rs_f2b_mm_key_append(
     n_io: &mut u16,
     slot_cuts: *mut [f64; 2],
     rep: *const CSiftScopeMapMeasure,
-    key_ptr: *const u8,
-    key_len: u32,
+    key_ptr: &[u8],
+
     allow_append: bool,
 ) -> bool {
     let (ent_sl, n_cur, cuts_sl, rep_val, kb) = unsafe {
@@ -185,7 +180,7 @@ pub(crate) unsafe fn sift_rs_f2b_mm_key_append(
             nc,
             opt_slice_mut(slot_cuts, SIFT_SCOPE_MEAS_CAP),
             c_to_map_entry(*rep),
-            opt_slice(key_ptr, key_len as usize),
+            key_ptr,
         )
     };
     let mut vec: Vec<MapMeasureEntry> = ent_sl[..n_cur]
@@ -205,8 +200,8 @@ pub(crate) unsafe fn sift_rs_f2b_mm_key_append(
     }
     ok
 }
-pub(crate) unsafe fn sift_rs_f2b_handoff_patch_l1_node(
-    node: *mut SiftScopeL1NodeC,
+pub(crate) fn sift_rs_f2b_handoff_patch_l1_node(
+    node: &mut SiftScopeL1NodeC,
     blk: &mut [u8],
     orig_slen: u32,
     orig_ref_len: u32,
@@ -214,7 +209,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_patch_l1_node(
     hi_out: &mut u32,
     is64_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (nd, blk_sl) = unsafe { (&mut *node, blk) };
+    let (nd, blk_sl) = (&mut *node, blk);
     let mut sh = L1NodeShift {
         flags: nd.flags,
         nmonths: nd.nmonths,
@@ -249,18 +244,8 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_patch_l1_node(
     *is64_out = is64;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_handoff_remap_l0_slices(
-    entries: *mut u8,
-    nentries: u32,
-    remap: *const u32,
-    nremap: u32,
-) {
-    let (ent_sl, rm_sl) = unsafe {
-        (
-            opt_slice_mut(entries, (nentries as usize) * 32),
-            opt_slice(remap, nremap as usize),
-        )
-    };
+pub(crate) fn sift_rs_f2b_handoff_remap_l0_slices(entries: &mut [u8], remap: &[u32]) {
+    let (ent_sl, rm_sl) = (entries, remap);
     handoff_remap_l0_slices_bytes(ent_sl, rm_sl);
 }
 fn ffi_to_dim_col(c: DimColMetaFfi) -> DimColMeta {
@@ -329,8 +314,8 @@ pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
     time_leaf: i32,
     excl_leaf: i32,
     out_cands: *mut CSiftDimCand,
-    out_n: *mut u32,
-    err: *mut SiftErrBuf,
+    out_n: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -412,19 +397,16 @@ pub(crate) unsafe fn sift_rs_f2b_dims_from_p1_select(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_lineage_eval_folded(
-    retired: *const u64,
-    nret: u32,
-    events: *const CSiftLineageEvent,
-    nev: u32,
+    retired: &[u64],
+
+    events: &[CSiftLineageEvent],
+
     flag_mask: u32,
     count_rows: bool,
     rows_out: *mut u64,
 ) -> bool {
     unsafe {
-        let (ret_sl, ev_sl) = (
-            opt_slice(retired, nret as usize),
-            opt_slice(events, nev as usize),
-        );
+        let (ret_sl, ev_sl) = (retired, events);
         let mut flags = Vec::with_capacity(ev_sl.len());
         let mut old_vecs: Vec<Vec<u64>> = Vec::with_capacity(ev_sl.len());
         let mut frows = Vec::with_capacity(ev_sl.len());
@@ -445,30 +427,29 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_eval_folded(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_lineage_eval_lossless(
-    retired: *const u64,
-    nret: u32,
-    added: *const u64,
-    nadd: u32,
-    xform_flags: *const u32,
-    xform_src_offs: *const u32,
-    xform_src_lens: *const u32,
-    xform_srcs: *const u64,
-    nxform: u32,
-    nxform_srcs: u32,
+    retired: &[u64],
+
+    added: &[u64],
+
+    xform_flags: &[u32],
+    xform_src_offs: &[u32],
+    xform_src_lens: &[u32],
+    xform_srcs: &[u64],
+
     xform_bad_mask: u32,
-    legacy_events: *const CSiftLineageEvent,
-    nlegacy: u32,
+    legacy_events: &[CSiftLineageEvent],
+
     legacy_bad_mask: u32,
 ) -> bool {
     unsafe {
         let (ret_sl, add_sl, xf_fl, xf_off, xf_len, xf_sr, leg_sl) = (
-            opt_slice(retired, nret as usize),
-            opt_slice(added, nadd as usize),
-            opt_slice(xform_flags, nxform as usize),
-            opt_slice(xform_src_offs, nxform as usize),
-            opt_slice(xform_src_lens, nxform as usize),
-            opt_slice(xform_srcs, nxform_srcs as usize),
-            opt_slice(legacy_events, nlegacy as usize),
+            retired,
+            added,
+            xform_flags,
+            xform_src_offs,
+            xform_src_lens,
+            xform_srcs,
+            legacy_events,
         );
         let mut xf_slices: Vec<&[u64]> = Vec::with_capacity(xf_fl.len());
         for i in 0..xf_fl.len() {
@@ -502,23 +483,19 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_eval_lossless(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_lineage_prune_encode(
-    named: *const u64,
-    nnamed: u32,
-    hdr: *const CSiftLineageLogHdr,
+    named: &[u64],
+
+    hdr: &CSiftLineageLogHdr,
     events: *const CSiftLineageEvent,
     nev: u32,
-    buf_out: *mut *mut u8,
+    buf_out: &mut *mut u8,
     len_out: &mut u32,
-    kept_out: *mut u32,
-    err: *mut SiftErrBuf,
+    kept_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let (named_sl, log_hdr, ev_sl) = (
-                opt_slice(named, nnamed as usize),
-                *hdr,
-                opt_slice(events, nev as usize),
-            );
+            let (named_sl, log_hdr, ev_sl) = (named, *hdr, opt_slice(events, nev as usize));
             let mut old_v: Vec<Vec<u64>> = Vec::with_capacity(ev_sl.len());
             let mut new_v: Vec<Vec<u64>> = Vec::with_capacity(ev_sl.len());
             for ev in ev_sl {

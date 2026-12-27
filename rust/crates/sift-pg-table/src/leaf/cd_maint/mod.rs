@@ -163,7 +163,7 @@ pub unsafe fn mc_xid_settled_status(
         }
     }
 }
-pub unsafe fn mc_map_ref_checked(pm: *mut c_void, ng: u32, o: *mut *mut c_void) -> bool {
+pub unsafe fn mc_map_ref_checked(pm: *mut c_void, ng: u32, o: &mut *mut c_void) -> bool {
     if !pm.is_null() {
         let mut p_ng = 0u32;
         let mut _b = 0usize;
@@ -285,7 +285,7 @@ pub unsafe fn cd_mc_map_with_try(
     c: *mut c_void,
     pg: u64,
     ng: u32,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     if unsafe { sift_col_delta_collected(c.cast()) } == 0 {
         unsafe { *out = crate::leaf::col_delta_part_map_ref(base) };
@@ -349,7 +349,7 @@ pub unsafe fn cd_mc_watch_read_try(
     v: unsafe extern "C" fn(*mut c_void, u32, *const c_char, u32) -> bool,
     arg: *mut c_void,
     r: *mut CSiftColDeltaWatchRead,
-    out_adv: *mut bool,
+    out_adv: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let use_direct = !vt.is_null()

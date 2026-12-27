@@ -176,10 +176,10 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
     ng: u32,
     out_nrows: u64,
     out_ptr: *mut *mut u8,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        if spec.is_null() || out_ptr.is_null() || len_out.is_null() {
+        if spec.is_null() || out_ptr.is_null() {
             return Err(invalid_err("null lineage_build_from_inputs arg"));
         }
         *out_ptr = ptr::null_mut();
@@ -531,13 +531,13 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
     inputs: *const c_char,
     stride: usize,
     nold: c_int,
-    out_idx: *const CSiftTransformOutEntry,
-    nout_idx: u32,
-    out_drafts: *mut *mut CSiftTransformDraft,
+    out_idx: &[CSiftTransformOutEntry],
+
+    out_drafts: &mut *mut CSiftTransformDraft,
     nout_out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        if out_drafts.is_null() || nout_out.is_null() {
+        if nout_out.is_null() {
             return Err(invalid_err("null collect_inline_inputs arg"));
         }
         *out_drafts = ptr::null_mut();
@@ -546,10 +546,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
         if n == 0 || inputs.is_null() {
             return Ok(());
         }
-        let oi: Vec<OutIdxEntry> = opt_slice(out_idx, nout_idx as usize)
-            .iter()
-            .map(c_out_to_rust)
-            .collect();
+        let oi: Vec<OutIdxEntry> = out_idx.iter().map(c_out_to_rust).collect();
         let mut list: Vec<CSiftTransformDraft> = Vec::new();
         for i in 0..n {
             let d = &*inputs.add(i * stride).cast::<CSiftPartDesc>();

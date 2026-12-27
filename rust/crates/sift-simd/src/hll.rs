@@ -178,7 +178,7 @@ fn unpack6_neon(p: &[u8; 16]) -> core::arch::aarch64::uint8x16_t {
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn hll_merge_max_avx2(dst: &mut [u8], src: &[u8]) {
+pub fn hll_merge_max_avx2(dst: &mut [u8], src: &[u8]) {
     use core::arch::x86_64::_mm256_max_epu8;
     let block =
         |s: &[u8; 32], d: &mut [u8; 32]| store256(d, _mm256_max_epu8(load256(d), load256(s)));
@@ -190,7 +190,7 @@ pub unsafe fn hll_merge_max_avx2(dst: &mut [u8], src: &[u8]) {
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn hll_merge_max_avx512(dst: &mut [u8], src: &[u8]) {
+pub fn hll_merge_max_avx512(dst: &mut [u8], src: &[u8]) {
     use core::arch::x86_64::_mm512_max_epu8;
     let block =
         |s: &[u8; 64], d: &mut [u8; 64]| store512(d, _mm512_max_epu8(load512(d), load512(s)));
@@ -202,7 +202,7 @@ pub unsafe fn hll_merge_max_avx512(dst: &mut [u8], src: &[u8]) {
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn hll_count_zeros_avx2(regs: &[u8]) -> u32 {
+pub fn hll_count_zeros_avx2(regs: &[u8]) -> u32 {
     use core::arch::x86_64::{_mm256_cmpeq_epi8, _mm256_movemask_epi8, _mm256_setzero_si256};
     let zero = _mm256_setzero_si256();
     let block = |v: &[u8; 32]| {
@@ -216,7 +216,7 @@ pub unsafe fn hll_count_zeros_avx2(regs: &[u8]) -> u32 {
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn hll_count_zeros_avx512(regs: &[u8]) -> u32 {
+pub fn hll_count_zeros_avx512(regs: &[u8]) -> u32 {
     use core::arch::x86_64::{_mm512_cmpeq_epi8_mask, _mm512_setzero_si512};
     let zero = _mm512_setzero_si512();
     sum_chunks(
@@ -283,7 +283,7 @@ pub unsafe fn hll_pack_6bit_avx2(dst: &mut [u8], src: &[u8]) {
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn hll_unpack_6bit_avx2(dst: &mut [u8], packed: &[u8]) {
+pub fn hll_unpack_6bit_avx2(dst: &mut [u8], packed: &[u8]) {
     packed6_blocks(
         dst,
         packed,
@@ -297,7 +297,7 @@ pub unsafe fn hll_unpack_6bit_avx2(dst: &mut [u8], packed: &[u8]) {
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn hll_merge_packed6_avx2(dst: &mut [u8], packed: &[u8]) {
+pub fn hll_merge_packed6_avx2(dst: &mut [u8], packed: &[u8]) {
     use core::arch::x86_64::_mm256_max_epu8;
     let block =
         |d: &mut [u8; 32], p: &[u8; 24]| store256(d, _mm256_max_epu8(load256(d), unpack6_avx2(p)));
@@ -313,7 +313,7 @@ pub unsafe fn hll_merge_packed6_avx2(dst: &mut [u8], packed: &[u8]) {
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn hll_merge_max_neon(dst: &mut [u8], src: &[u8]) {
+pub fn hll_merge_max_neon(dst: &mut [u8], src: &[u8]) {
     use core::arch::aarch64::vmaxq_u8;
     let block = |s: &[u8; 16], d: &mut [u8; 16]| store_u8(d, vmaxq_u8(load_u8(d), load_u8(s)));
     map_chunks(src, dst, block, |s, d| hll_merge_max_scalar(d, s));
@@ -324,7 +324,7 @@ pub unsafe fn hll_merge_max_neon(dst: &mut [u8], src: &[u8]) {
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn hll_count_zeros_neon(regs: &[u8]) -> u32 {
+pub fn hll_count_zeros_neon(regs: &[u8]) -> u32 {
     use core::arch::aarch64::{vceqq_u8, vdupq_n_u8};
     let zero = vdupq_n_u8(0);
     let (blocks, rest) = regs.as_chunks::<16>();
@@ -379,7 +379,7 @@ pub unsafe fn hll_pack_6bit_neon(dst: &mut [u8], src: &[u8]) {
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn hll_unpack_6bit_neon(dst: &mut [u8], packed: &[u8]) {
+pub fn hll_unpack_6bit_neon(dst: &mut [u8], packed: &[u8]) {
     packed6_blocks(
         dst,
         packed,
@@ -393,7 +393,7 @@ pub unsafe fn hll_unpack_6bit_neon(dst: &mut [u8], packed: &[u8]) {
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn hll_merge_packed6_neon(dst: &mut [u8], packed: &[u8]) {
+pub fn hll_merge_packed6_neon(dst: &mut [u8], packed: &[u8]) {
     use core::arch::aarch64::vmaxq_u8;
     let block = |d: &mut [u8; 16], p: &[u8; 16]| store_u8(d, vmaxq_u8(load_u8(d), unpack6_neon(p)));
     packed6_blocks(dst, packed, block, hll_merge_packed6_scalar);

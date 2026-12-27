@@ -39,6 +39,8 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 const BLOB_COPY: usize = 65_536;
 use crate::abi::consts::SEEK_SET;
 #[inline]
@@ -390,7 +392,7 @@ unsafe extern "C" fn sift_esrc_read_trampoline(
     out: *mut crate::table::col::gorder::SiftEntC,
     m: u32,
 ) -> u32 {
-    unsafe { sift_esrc_read(src.cast(), out, m) }
+    unsafe { sift_esrc_read(src.cast(), opt_slice_mut(out, m as usize), m) }
 }
 pub(crate) fn segw_drop_spool(a: &mut PointAcc) {
     unsafe {
@@ -420,7 +422,7 @@ pub(crate) fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftError> {
         let mut mt = super::add::init_writer_sub_tracker(w, c"col_writer_order")?;
         let ncols = (*w.schema).ncols as usize;
         let fine = sift_cgord_rows() == SIFT_CGORD_ROWS_FINE;
-        for a in sift_pg_base::guard::opt_slice(w.pt, ncols) {
+        for a in opt_slice(w.pt, ncols) {
             w.wantord |= a.ord && !a.bad && (a.n + a.nn) > 0 && fine;
         }
         for c in 0..ncols {
@@ -566,7 +568,7 @@ pub(crate) fn segw_write_points(
         };
         let mut hdr = [SIFT_CPOINT_MAGIC, ver, 0u32, 0u32];
         let mut npacked = 0u32;
-        for a in sift_pg_base::guard::opt_slice(w.pt, ncols) {
+        for a in opt_slice(w.pt, ncols) {
             if a.nslots > 0 {
                 hdr[2] += 1;
             }
@@ -591,10 +593,7 @@ pub(crate) fn segw_write_points(
         };
         let mut recs: Vec<u8> = Vec::new();
         let mut pars: Vec<u8> = Vec::new();
-        for (c, a) in sift_pg_base::guard::opt_slice(w.pt, ncols)
-            .iter()
-            .enumerate()
-        {
+        for (c, a) in opt_slice(w.pt, ncols).iter().enumerate() {
             if a.nslots == 0 {
                 continue;
             }
@@ -655,7 +654,7 @@ pub(crate) fn segw_write_points(
             segw_write_mirrored(w, MirrorPrio::Points, &recs)?;
             segw_write_mirrored(w, MirrorPrio::Points, &pars)?;
         }
-        for a in sift_pg_base::guard::opt_slice(w.pt, ncols) {
+        for a in opt_slice(w.pt, ncols) {
             if a.nslots > 0 && a.tab.len > 0 {
                 sift_r3_sw_write(w.sw, a.tab.data.cast(), a.tab.len as usize)?;
             }

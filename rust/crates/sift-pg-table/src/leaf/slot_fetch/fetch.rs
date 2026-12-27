@@ -72,7 +72,7 @@ fn ft_new(
     held: bool,
 ) -> Result<*mut c_void, SiftError> {
     let store = store_open_impl(rel)?;
-    let natts = unsafe { crate::leaf::aux::def_natts(rel) }.max(1) as usize;
+    let natts = crate::leaf::aux::def_natts(rel).max(1) as usize;
     let rowcx = crate::leaf::alloc_mcxt(par.cast(), c"sift f2 fetch row")?;
     let rs = Box::into_raw(Box::new(FetchStateRs {
         rel,
@@ -509,7 +509,7 @@ pub unsafe fn ft_index_begin_try(
     unsafe { *o = ft_new(rel, cx, true)? };
     Ok(())
 }
-pub unsafe fn ft_index_reset_try(d: *mut c_void) -> Result<(), sift_host::SiftError> {
+pub fn ft_index_reset_try(d: *mut c_void) -> Result<(), sift_host::SiftError> {
     let f = fetch_rs_mut(d);
     f.drop_gb();
     f.drop_pd();
@@ -597,7 +597,7 @@ pub unsafe fn ft_prepare_one_try(
     }
     Ok(())
 }
-pub unsafe fn ft_attempt_try(
+pub fn ft_attempt_try(
     f_sh: *mut c_void,
     tid: u64,
     s: *mut c_void,

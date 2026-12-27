@@ -1,4 +1,4 @@
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice_mut;
 use core::ffi::c_int;
 use sift_f2_derived::schedule_exec::{
     IdleTailPartMeta, ScheduleVisitState, clamp_refresh_telemetry, classify_live_tail_page,
@@ -132,14 +132,14 @@ pub(crate) fn sift_derived_clamp_telemetry(
     *dg_out = t.decoded_granules;
     *defer_out = t.defer_reasons;
 }
-pub(crate) unsafe fn sift_derived_part_touches_tail_rs(
+pub(crate) fn sift_derived_part_touches_tail_rs(
     header_blk: u32,
     stream_tail_blocks: u64,
-    extlist_pages: *const u32,
-    nextlist_pages: c_int,
+    extlist_pages: &[u32],
+
     cut: u32,
 ) -> bool {
-    let pages = unsafe { opt_slice(extlist_pages, nextlist_pages.max(0) as usize) };
+    let pages = extlist_pages;
     part_touches_tail(header_blk, stream_tail_blocks, pages, cut)
 }
 pub(crate) fn sift_derived_tail_cut_precheck(
@@ -187,7 +187,7 @@ pub struct SiftIdleTailCandC {
     pub pad: [u8; 2],
 }
 pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
-    cands: *const SiftIdleTailCandC,
+    cands: &[SiftIdleTailCandC],
     ncands: c_int,
     live_part_tail_blocks: u64,
     cut_io: &mut u32,
@@ -197,8 +197,8 @@ pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
     nkept_out: &mut c_int,
 ) -> bool {
     unsafe {
-        let n = ncands.max(0) as usize;
-        let (raw, cur_cut) = (opt_slice(cands, n), *cut_io);
+        let _n = ncands.max(0) as usize;
+        let (raw, cur_cut) = (cands, *cut_io);
         let metas: Vec<IdleTailPartMeta> = raw
             .iter()
             .map(|c| IdleTailPartMeta {
@@ -244,60 +244,50 @@ pub(crate) fn sift_derived_tail_attempt_write_pages(
 ) -> u64 {
     tail_attempt_write_pages(want_data, nparts, dir_meta)
 }
-pub(crate) unsafe fn sift_derived_classify_live_tail_page(
+pub(crate) fn sift_derived_classify_live_tail_page(
     ptype: u16,
     page_gen: u64,
     skip_gen_from: u64,
     hw: u32,
-    dir_blocks: *const u32,
-    ndir: c_int,
-    rec_gens: *const u64,
-    nrecs: c_int,
+    dir_blocks: &[u32],
+
+    rec_gens: &[u64],
+
     rec_idx_out: &mut c_int,
 ) -> u8 {
-    let (db, rg) = unsafe {
-        (
-            opt_slice(dir_blocks, ndir.max(0) as usize),
-            opt_slice(rec_gens, nrecs.max(0) as usize),
-        )
-    };
+    let (db, rg) = (dir_blocks, rec_gens);
     let (action, idx) = classify_live_tail_page(ptype, page_gen, skip_gen_from, hw, db, rg);
     *rec_idx_out = idx as c_int;
     action as u8
 }
-pub(crate) unsafe fn sift_derived_live_tail_part_owns_hw(
+pub(crate) fn sift_derived_live_tail_part_owns_hw(
     ptype: u16,
     hw: u32,
     is_packed: bool,
     is_remote: bool,
     stream_hi: u32,
     header_blk: u32,
-    extlist_pages: *const u32,
-    nextlist_pages: c_int,
+    extlist_pages: &[u32],
 ) -> bool {
-    let pages = unsafe { opt_slice(extlist_pages, nextlist_pages.max(0) as usize) };
+    let pages = extlist_pages;
     live_tail_part_owns_hw(
         ptype, hw, is_packed, is_remote, stream_hi, header_blk, pages,
     )
 }
 pub(crate) unsafe fn sift_derived_precheck_tail_pinned(
     derived_state: u8,
-    dir_blocks: *const u32,
-    ndir: c_int,
-    rec_gens: *const u64,
-    rec_hdrs: *const u32,
+    dir_blocks: &[u32],
+
+    rec_gens: &[u64],
+    rec_hdrs: &[u32],
     nrecs: c_int,
     cut: u32,
     check_idx_out: *mut c_int,
     ncheck_out: &mut c_int,
 ) -> bool {
     unsafe {
-        let nr = nrecs.max(0) as usize;
-        let (db, rg, rh) = (
-            opt_slice(dir_blocks, ndir.max(0) as usize),
-            opt_slice(rec_gens, nr),
-            opt_slice(rec_hdrs, nr),
-        );
+        let _nr = nrecs.max(0) as usize;
+        let (db, rg, rh) = (dir_blocks, rec_gens, rec_hdrs);
         let res = precheck_tail_pinned(derived_state, db, rg, rh, cut);
         let co = opt_slice_mut(check_idx_out, res.check_indices.len());
         for (dst, &idx) in co.iter_mut().zip(res.check_indices.iter()) {

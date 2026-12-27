@@ -474,7 +474,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_filter_add_page(
     f: *mut c_void,
     blk: u32,
     offmask: *const u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 7, p0: f, u32s_0: blk, p1: offmask.cast_mut(), b0: false);
     status_from_res(unsafe { r.try_call() }, eb)

@@ -3,7 +3,7 @@ use super::*;
 pub(super) unsafe fn handoff_read_pod<T: Default>(
     hr: *mut c_void,
     off: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<T, SiftStatus> {
     let mut v = T::default();
     let st = unsafe {
@@ -36,7 +36,7 @@ pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
                 base_off + u64::from(done) * esz,
                 u64::from(take) * esz,
                 buf.as_mut_ptr().cast::<c_void>(),
-                err,
+                &mut *err,
             ));
             crate::try_status!(on_batch(done, &mut buf[..take as usize]));
             done += take;
@@ -62,7 +62,7 @@ pub(super) unsafe fn stitch_l1_nodes(
         crate::try_status!(sift_f2a_scope_write_pad(info.out, err));
         let l1_byte_base = (*info.out).len - info.l1_start;
         crate::try_status!(shard_copy_to_write(
-            hr, ft.l1_off, ft.l1_len, info.out, io_buf, err
+            hr, ft.l1_off, ft.l1_len, info.out, io_buf, &mut *err
         ));
         let mut nodes = [SiftScopeL1NodeC::default(); SHARD_DESC_BATCH];
         let mut his = [0u32; SHARD_DESC_BATCH];
@@ -80,7 +80,7 @@ pub(super) unsafe fn stitch_l1_nodes(
                         ft.l1_hi_off + u64::from(done) * 4,
                         (take * 4) as u64,
                         his.as_mut_ptr().cast::<c_void>(),
-                        err,
+                        &mut *err,
                     ));
                 }
                 for (i, d_in) in batch.iter().enumerate() {
@@ -144,7 +144,7 @@ pub(super) unsafe fn stitch_roots_and_topk(
                     ft.topk_off + topk_pos,
                     u64::from(batch_topk),
                     topk_buf.as_mut_ptr().cast::<c_void>(),
-                    err,
+                    &mut *err,
                 ));
                 topk_pos += u64::from(batch_topk);
             }
@@ -199,7 +199,7 @@ pub(super) unsafe fn stitch_roots_and_topk(
                     ptr::null()
                 };
                 crate::try_status!(sift_rs_f2a_emit_stream_stitch_root(
-                    st, &mut r, tp, tlens[i], need_off64, err
+                    st, &mut r, tp, tlens[i], need_off64, &mut *err
                 ));
                 toff += tlens[i] as usize;
             }
@@ -225,7 +225,7 @@ pub(super) unsafe fn stitch_descs<T>(
     dst_count: *mut u32,
     key_ord_base: u32,
     byte_base: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let elem = size_of::<T>();
@@ -284,7 +284,7 @@ pub(super) unsafe fn stitch_excl(
             ft.excl_len,
             info.excl_wr,
             io_buf,
-            err
+            &mut *err
         ));
         if ft.nexcl_keys > 0 {
             let ksz = size_of::<SiftScopeExclKeyC>() as u64;
@@ -322,7 +322,7 @@ pub(super) unsafe fn stitch_excl(
             info.nexcl_years,
             key_ord_base,
             excl_base,
-            err,
+            &mut *err,
         ));
         if ft.nexcl_months > 0 {
             let msz = size_of::<SiftScopeExclMonthCellC>() as u64;
@@ -336,7 +336,7 @@ pub(super) unsafe fn stitch_excl(
                     ft.excl_month_off + u64::from(done) * msz,
                     u64::from(take) * msz,
                     cells.as_mut_ptr().cast::<c_void>(),
-                    err,
+                    &mut *err,
                 ));
                 for c in cells.iter_mut().take(take as usize) {
                     c.cube_off += excl_base;
@@ -360,7 +360,7 @@ pub(super) unsafe fn stitch_excl(
             info.nexcl_dbs,
             key_ord_base,
             excl_base,
-            err,
+            &mut *err,
         )
     }
 }
@@ -371,7 +371,7 @@ pub(super) unsafe fn rebind_one_cube(
     dst: *mut crate::cube::abi::SiftScopeWriteC,
     opt: *mut SiftOptWritersC,
     len_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *len_out = 0;
@@ -412,7 +412,7 @@ pub(super) unsafe fn rebind_l2_root(
     l2_wr: *mut crate::cube::abi::SiftScopeWriteC,
     opt: *mut SiftOptWritersC,
     need_off64: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let src_lo = l2_sec_off + scope_l2_base(r);
@@ -517,7 +517,7 @@ pub(super) unsafe fn opt_drain_year_cells(
     want_k: u32,
     end_pos: u32,
     by_key: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ysz = size_of::<SiftScopeYearCellC>() as u64;

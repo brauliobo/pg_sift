@@ -4,7 +4,7 @@ use crate::crt::test::store::truncate_tail_rs;
 use crate::crt::test::store::{ERRCODE_INVALID_PARAMETER_VALUE, SIFT_EDIT_HEAD, SIFT_WRITE_SHARED};
 use crate::f1::store::host::StoreLock;
 use sift_pg_base::pg_leaf;
-fn open_shared_writer(idx: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> CtResult<*mut c_void> {
+fn open_shared_writer(idx: *mut sift_abi::HostRel, err: &mut SiftErrBuf) -> CtResult<*mut c_void> {
     crate::f1::store::host::wt_open_op(idx, SIFT_WRITE_SHARED as u32, err).inspect_err(|_| {
         maint_unlock(idx, false);
         let _ = close_rel(idx, PG_ROW_EXCLUSIVE_LOCK, err);
@@ -35,13 +35,13 @@ pub(super) fn run_live_clear(fc: *mut c_void, is_v2: bool, err: *mut SiftErrBuf)
             nbits: 64,
         };
         maint_lock(idx.cast(), false, err)?;
-        let st = sift_rs_f1_store_new_gen(idx.cast(), &mut l.generation, err);
+        let st = sift_rs_f1_store_new_gen(idx.cast(), &mut l.generation, &mut *err);
         if !st.is_ok() {
             maint_unlock(idx.cast(), false);
             let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
             return Err(st);
         }
-        let wt = open_shared_writer(idx.cast(), err)?;
+        let wt = open_shared_writer(idx.cast(), &mut *err)?;
         let mut h = SiftLive2HeaderDataC::default();
         if is_v2 {
             let mut s1 = pg_leaf!(TestRelation; n0: 24);
@@ -209,7 +209,7 @@ pub(super) fn run_test_seghdr(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult
     let mut h = [0u8; 136];
     maint_lock(idx.cast(), false, err)?;
     let mut g = 0u64;
-    let st = unsafe { sift_rs_f1_store_new_gen(idx.cast(), &mut g, err) };
+    let st = unsafe { sift_rs_f1_store_new_gen(idx.cast(), &mut g, &mut *err) };
     if !st.is_ok() {
         maint_unlock(idx.cast(), false);
         let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);

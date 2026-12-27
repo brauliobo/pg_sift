@@ -198,7 +198,7 @@ pub use sift_pg_base::pg::frame::{pg_rs_call, pg_rs_call_out};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::mcxt::{pg_mcxt_delete, pg_mcxt_reset};
 #[cfg(feature = "host-pg")]
-pub unsafe fn pg_rs_seg_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
+pub unsafe fn pg_rs_seg_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     f: F,

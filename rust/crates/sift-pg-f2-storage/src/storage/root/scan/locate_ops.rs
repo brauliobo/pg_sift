@@ -82,7 +82,7 @@ unsafe fn try_tid_dir_grans(
 }
 unsafe fn gran_index(pin: *mut CSiftF2PartPin) -> Result<*const CGranIntervalIdx, SiftError> {
     unsafe {
-        let cur = sift_f2s3_loc_pin_gidx(pin, ptr::null_mut());
+        let cur = sift_f2s3_loc_pin_gidx(&mut *pin, ptr::null_mut());
         if !cur.is_null() {
             return Ok(cur.cast());
         }
@@ -114,7 +114,7 @@ unsafe fn gran_index(pin: *mut CSiftF2PartPin) -> Result<*const CGranIntervalIdx
                 leaves,
                 max: mx_p.cast(),
             };
-            let _ = sift_f2s3_loc_pin_gidx(pin, ix.cast());
+            let _ = sift_f2s3_loc_pin_gidx(&mut *pin, ix.cast());
             sift_f2s3_loc_pin_uncache_if_over(pin);
         }
         Ok(ix)

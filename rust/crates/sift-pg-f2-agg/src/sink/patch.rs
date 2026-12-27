@@ -735,7 +735,7 @@ pub(crate) unsafe fn pull_patch_col(
                 err,
             };
             let _ = crate::guard::run_ffi(err, || {
-                sift_rs_cdi_walk_group(pt, patch_col_grp_cb, ptr::from_mut(&mut ctx).cast())
+                sift_rs_cdi_walk_group(&*pt, patch_col_grp_cb, ptr::from_mut(&mut ctx).cast())
             });
             !err_failed(err)
         });
@@ -839,7 +839,7 @@ pub(crate) unsafe fn pull_patch_mask(
                 bit: 1u64 << (j & 63),
             };
             let _ = crate::guard::run_ffi(err, || {
-                sift_rs_cdi_walk_group(pt, patch_mask_grp_cb, ptr::from_mut(&mut ctx).cast())
+                sift_rs_cdi_walk_group(&*pt, patch_mask_grp_cb, ptr::from_mut(&mut ctx).cast())
             });
             !err_failed(err)
         });

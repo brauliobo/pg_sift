@@ -44,7 +44,7 @@ pub unsafe fn sift_rs_cseg_dict(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut *mut SiftCDictC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -132,7 +132,7 @@ pub unsafe fn sift_rs_cseg_dict_release(
 pub unsafe fn sift_rs_seg_dict_look(
     seg: *mut SiftColSegmentC,
     col: c_int,
-    out: *mut *mut DictLookC,
+    out: &mut *mut DictLookC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let l = seg_dict_look_impl(seg, col)?;
@@ -230,7 +230,7 @@ pub(crate) unsafe fn sift_rs_cseg_dict_view_lazy(
     seg: *mut SiftColSegmentC,
     col: c_int,
     view: *mut SiftColDictC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let l = match dict_peek_or_look(seg, col)? {
@@ -249,7 +249,7 @@ pub unsafe fn sift_rs_cseg_dict_get(
     seg: *mut SiftColSegmentC,
     col: c_int,
     code: u32,
-    len: *mut u32,
+    len: &mut u32,
     buf: *mut c_char,
     out: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {

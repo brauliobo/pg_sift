@@ -37,8 +37,8 @@ pub unsafe fn sift_rs_cseg_gorder_str(
     seg: *mut SiftColSegmentC,
     col: c_int,
     r: u32,
-    len: *mut u32,
-    out: *mut *const c_char,
+    len: &mut u32,
+    out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = cseg_gorder_str_impl(seg, col, r, &mut *len)?;
@@ -115,8 +115,8 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group(
     lo: i64,
     hi: i64,
     limit: u32,
-    tids: *mut *mut u64,
-    ntids: *mut u32,
+    tids: &mut *mut u64,
+    ntids: &mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -415,7 +415,7 @@ pub unsafe fn sift_rs_seg_gord_seek_before(
     v: i64,
     desc: bool,
     memo: *mut SiftCGOrdBufC,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let d = seg_gord_dirent_impl(seg, g, col, c)?;
@@ -439,7 +439,7 @@ pub unsafe fn sift_rs_seg_gord_seek_before(
 }
 pub unsafe fn sift_rs_seg_gord_pos_head(
     seg: *mut SiftColSegmentC,
-    g: *mut GOrdLeafC,
+    g: &GOrdLeafC,
     col: c_int,
     c: u32,
     d: &SiftCGOrdDirC,
@@ -450,7 +450,7 @@ pub unsafe fn sift_rs_seg_gord_pos_head(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut s: SiftCGOrdSeekC = core::mem::zeroed();
-        let _raw = seek_load(seg, &*g, col, c, &*d, &mut s, false)?;
+        let _raw = seek_load(seg, g, col, c, &*d, &mut s, false)?;
         let take = w.min(s.m);
         pos_resolve(seg, col, &s, 0, take, key, addr)?;
         *out = take;

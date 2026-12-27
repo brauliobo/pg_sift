@@ -1,6 +1,5 @@
 use crate::abi::pg_leaves::c_try;
 use crate::abi::win_topn::CSiftTopNWinRow;
-use crate::common::opt_slice;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::topn::tourn::{sift_tourn_offer, sift_tourn_theta};
 use core::ffi::{c_int, c_void};
@@ -12,10 +11,10 @@ use sift_host::SiftError;
 pub unsafe fn scan_batch(
     n: u32,
     mask: *const u64,
-    tags: *const u64,
+    tags: &[u64],
     nkeys: c_int,
-    key_vecs: *const *const CSiftVec,
-    key_typids: *const u32,
+    key_vecs: &[*const CSiftVec],
+    key_typids: &[u32],
     desc0: bool,
     nulls_first0: bool,
     allow_tie: bool,
@@ -30,9 +29,9 @@ pub unsafe fn scan_batch(
         let nwords = nu.div_ceil(64);
         let (mask_s, tag_s, kv_ptrs, ktyps) = (
             (!mask.is_null()).then(|| slice::from_raw_parts(mask, nwords)),
-            slice::from_raw_parts(tags, nu),
-            slice::from_raw_parts(key_vecs, nku),
-            opt_slice(key_typids, nku),
+            tags,
+            key_vecs,
+            key_typids,
         );
         let mut cols: Vec<TopnColView<'_>> = Vec::with_capacity(nku);
         for k in 0..nku {

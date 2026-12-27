@@ -88,7 +88,7 @@ pub unsafe fn sift_rs_un_elem_eval_chunks(
     keep: *mut u64,
     cb_ctx: *mut c_void,
     step_cb: EvalStepCb,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if lo >= hi || keep.is_null() {
@@ -195,7 +195,7 @@ unsafe fn eval_keep_cmps(
     hi: u32,
     cb_ctx: *mut c_void,
     or_cb: EvalOrArmCb,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let xt = &x.test[k as usize];
@@ -266,7 +266,7 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
     part_cb: EvalPartCb,
     or_cb: EvalOrArmCb,
     dim_cb: EvalDimCb,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if buf_ptr.is_null() || x_ptr.is_null() {
@@ -419,7 +419,7 @@ pub unsafe fn sift_rs_un_row_test_one(
     dim_cb: EvalDimCb,
     passed_out: &mut bool,
     late_err_idx_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *passed_out = false;
@@ -508,7 +508,7 @@ pub unsafe fn sift_rs_un_dim_filter_on(
     dim_nrows: u32,
     cb_ctx: *mut c_void,
     eval_cb: DimOnPredCb,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let words = (cnt as usize).div_ceil(64).min(VEC_WORDS);

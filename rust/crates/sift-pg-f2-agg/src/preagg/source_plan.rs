@@ -158,16 +158,13 @@ pub(crate) fn sift_preagg_fallback_slug(reason: u32) -> *const c_char {
 /// # Safety
 /// `cd` must be valid when non-null.
 pub unsafe fn sift_preagg_cube_has_cal_leaf(
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     leaf: c_int,
     target_stride: i64,
     date_source: bool,
 ) -> bool {
-    if cd.is_null() {
-        return false;
-    }
     // SAFETY: `cd` is non-null.
-    let cdr = unsafe { &*cd };
+    let cdr = cd;
     let nd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
     cube_has_cal_leaf(
         &cdr.dim_leaf[..nd],

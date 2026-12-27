@@ -14,7 +14,7 @@ use sift_f1_col::fold_marks::{
     FoldHost, FoldKeys, LogMark, MarkSource, count_foldable, fold_pays, newest_record_xid,
 };
 use sift_host::SiftError;
-fn host(call: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+fn host(call: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
     check_host_st(call(&mut eb), &eb)
 }

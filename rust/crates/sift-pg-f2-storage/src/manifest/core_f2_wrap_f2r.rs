@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_open_part_try(
     out_packed_blk: &mut u32,
     out_ext: &mut *mut CSiftExtent,
     out_n: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(Cf2StoreContext; p2: d.cast_mut(), p1: open_cx, p0: rel, n2: part_id, n1: header_blk, n0: kind, u0: part_gen);
     unsafe {
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_slab_try(
     out_bad: &mut bool,
     out_wide: &mut *mut CSiftExtent,
     out_nwide: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_is_dir = false;
@@ -194,7 +194,7 @@ pub(crate) unsafe fn sift_f2r_pg_walk_derived_try(
     emit_ctx: *mut c_void,
     on_emit: unsafe extern "C" fn(*mut c_void, u32, u64, u32, u32),
     on_packed: unsafe extern "C" fn(*mut c_void, u32),
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = pg_leaf!(Cf2Ledger; p1: meta.cast_mut(), p0: rel);
@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_f2r_pg_bulk_rel_flags(
     *out_relid = rf.n1;
 }
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_test_disk_full_try(end: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_f2r_pg_test_disk_full_try(end: u32, err: &mut SiftErrBuf) -> SiftStatus {
     let mut a = Cf2DiskFull { n0: end };
     unsafe { a.call(err) }
 }
@@ -360,7 +360,7 @@ pub(crate) unsafe fn sift_f2r_pg_smgr_extend_gap_and_run_try(
     end: u32,
     out_fresh_start: &mut u32,
     out_fresh_n: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_fresh_start = 0;
@@ -422,7 +422,7 @@ pub(crate) unsafe fn sift_f2r_pg_smgr_bulk_write_try(
 pub(crate) unsafe fn sift_f2r_pg_smgr_bulk_finish_try(
     state: *mut c_void,
     quiet: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = Cf2BulkFinish {
         p0: state,
@@ -442,7 +442,7 @@ pub(crate) unsafe fn sift_f2r_pg_ext_lock_zero_try(
     hw: u32,
     want: u32,
     out_eof: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_eof = 0;
@@ -657,7 +657,7 @@ pub(crate) unsafe fn sift_f2r_pg_blk_new_raw_try(
     rel: *mut HostRel,
     blk: u32,
     out_buf: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_buf = INVALID_BUFFER;
@@ -707,7 +707,7 @@ pub(crate) unsafe fn sift_f2r_pg_meta_version_now_try(
     held: i32,
     out_ver: &mut u64,
     out_got: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_ver = 0;
@@ -766,11 +766,11 @@ pub(crate) unsafe fn sift_f2r_pg_rel_meta_ident(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_xlog_catch_rel(x: *mut CSiftXlog, holdoff: u32, extra: i32) {
+pub(crate) unsafe fn sift_f2r_pg_xlog_catch_rel(x: &mut CSiftXlog, holdoff: u32, extra: i32) {
     unsafe {
         let mut held = 0u32;
-        for i in 0..(*x).n.max(0) as usize {
-            held += sift_cf2_rt_blk_holdoff((*x).buf[i]);
+        for i in 0..x.n.max(0) as usize {
+            held += sift_cf2_rt_blk_holdoff(x.buf[i]);
         }
         let want = holdoff + held + sift_cf2_rt_blk_holdoff(extra);
         if InterruptHoldoffCount < want {

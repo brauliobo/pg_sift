@@ -632,8 +632,8 @@ pub unsafe fn hold_do_try(
     o.answer = false;
     Ok(())
 }
-pub unsafe fn hold_done(o_p: *mut CSiftHoldOutside) {
-    let o = unsafe { &mut *o_p };
+pub unsafe fn hold_done(o_p: &mut CSiftHoldOutside) {
+    let o = &mut *o_p;
     if !o.grow_lock.is_null() {
         unsafe { sift_shm_host_lwlock_rel(o.grow_lock) };
         o.grow_lock = ptr::null_mut();

@@ -385,7 +385,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let slots = fc_i32(fc.cast(), 0, err)? as u32;
             let steps = fc_i32(fc.cast(), 1, err)? as u32;
             let mut ok = false;
-            let st = unsafe { sift_rs_ring_test_walk(slots, steps, &mut ok, err) };
+            let st = unsafe { sift_rs_ring_test_walk(slots, steps, &mut ok, &mut *err) };
             if st.is_ok() {
                 Ok(Some(u64::from(ok)))
             } else {

@@ -44,7 +44,7 @@ fn pack_aux_subs(
     if raw_len == 0 {
         return Ok(true);
     }
-    if unsafe { sift_f2b_hook_write_stopped(out) } {
+    if unsafe { sift_f2b_hook_write_stopped(&*out) } {
         return Ok(false);
     }
     *out_off = out_len_of(out);
@@ -165,7 +165,7 @@ pub(crate) fn pack_tail_and_patch(
         let mut em_len = 0u64;
         let mut dict_off = 0u64;
         let mut dict_len = 0u64;
-        let stopped = || sift_f2b_hook_write_stopped(out);
+        let stopped = || sift_f2b_hook_write_stopped(&*out);
         if route_raw_len > 0 && has_mark && !stopped() {
             let r_lvl = if !small_stream(route_raw_len) {
                 SIFT_SCOPE_DERIVED_LEVEL
@@ -368,7 +368,7 @@ pub(crate) fn pack_tail_and_patch(
                     if same {
                         let ok = sift_pg_base::guard::host_out(false, |output, eb| {
                             sift_f2b_hook_write_mark_reused(
-                                out,
+                                &*out,
                                 oct.monthmap.blob_off,
                                 oct.monthmap.blob_len,
                                 SEC_SCOPE_COW_MM,

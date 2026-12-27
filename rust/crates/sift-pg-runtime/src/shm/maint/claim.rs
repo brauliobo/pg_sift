@@ -520,7 +520,7 @@ pub unsafe fn sift_maint_note_derived_building(
         sift_maint_end(m);
     }
 }
-unsafe fn vacuum_covers(
+fn vacuum_covers(
     kind: u32,
     part: u64,
     req_seq: u64,
@@ -540,7 +540,7 @@ unsafe fn vacuum_covers(
     if kind != SIFT_MK_COMPACT_PART {
         return false;
     }
-    unsafe { sift_maint_host_u64set_has(parts, part) }
+    sift_maint_host_u64set_has(parts, part)
 }
 unsafe fn purge_impl(
     m: *mut sift_abi::HostMaintTable,

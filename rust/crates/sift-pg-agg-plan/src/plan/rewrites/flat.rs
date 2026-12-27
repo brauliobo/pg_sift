@@ -864,20 +864,17 @@ pub fn run_split_ties_fn(s: u64) -> Result<(bool, u64, u64), SiftError> {
 
 pub unsafe fn sift_agg_key_equality(
     c: *mut c_void,
-    in_v: *mut *mut c_void,
-    out_v: *mut *mut c_void,
+    in_v: &mut *mut c_void,
+    out_v: &mut *mut c_void,
 ) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             let (ok, i, o) = run_key_eq(p2u(c))?;
             if ok {
-                if !in_v.is_null() {
-                    *in_v = u2p(i);
-                }
-                if !out_v.is_null() {
-                    *out_v = u2p(o);
-                }
+                *in_v = u2p(i);
+
+                *out_v = u2p(o);
             }
             Ok(ok)
         })
@@ -891,19 +888,18 @@ pub unsafe extern "C" fn sift_agg_one_table(s: *const c_void) -> bool {
 
 pub unsafe fn sift_agg_split_ties(
     s: *const c_void,
-    eqs: *mut *mut c_void,
-    rest: *mut *mut c_void,
+    eqs: &mut *mut c_void,
+    rest: &mut *mut c_void,
 ) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             let (ok, e, r) = run_split_ties_fn(p2u(s))?;
-            if !eqs.is_null() {
-                *eqs = u2p(e);
-            }
-            if !rest.is_null() {
-                *rest = u2p(r);
-            }
+
+            *eqs = u2p(e);
+
+            *rest = u2p(r);
+
             Ok(ok)
         })
     }

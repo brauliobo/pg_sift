@@ -44,7 +44,7 @@ pub(crate) use crate::store::shims::prelude::{
 pub(crate) fn sift_f1lt_hotm_destroy(hotm: *mut c_void) {
     unsafe { hash_destroy(hotm) };
 }
-pub(crate) unsafe fn sift_f1lt_hotm_find(hotm: *mut c_void, key: u64, pred_out: *mut u64) -> bool {
+pub(crate) unsafe fn sift_f1lt_hotm_find(hotm: *mut c_void, key: u64, pred_out: &mut u64) -> bool {
     unsafe {
         let mut a = pg_leaf!(InspectRuntime; n0: 9, p0: hotm, u0: key);
         a.read();
@@ -217,7 +217,7 @@ pub(crate) use crate::store::shims::prelude::{
 pub(crate) fn sift_f1tw_lock_try(
     rel: *mut sift_abi::HostRel,
     excl: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     lock_page(rel, SIFT_TOMB_LOCK_BLKNO, excl, err)
 }

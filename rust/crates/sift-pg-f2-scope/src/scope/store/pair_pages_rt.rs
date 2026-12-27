@@ -21,6 +21,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 const F2B_FAN: usize = 128;
 const F2B_LVL: usize = 5;
@@ -151,7 +152,7 @@ pub(crate) unsafe fn sift_f2s_pair_share(
         r
     }
 }
-unsafe fn pwb(p: &mut PPages, col: &mut PCol, d: &PBlk, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn pwb(p: &mut PPages, col: &mut PCol, d: &PBlk, err: &mut SiftErrBuf) -> SiftStatus {
     let _ = &p;
     Phase::WriteBlock.visit();
     let rs = unsafe {
@@ -179,7 +180,7 @@ unsafe fn prb(
     b: u64,
     last: &mut u64,
     dst: &mut PBlk,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let _ = &p;
     Phase::ReadBlock.visit();
@@ -213,7 +214,7 @@ unsafe fn prcb(
     p: *mut PPages,
     col: *mut PCol,
     b: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const PBlk, SiftStatus> {
     unsafe {
         let s = (b as usize) & (F2B_PCC - 1);
@@ -243,7 +244,7 @@ unsafe fn read_cached_elem<T: Copy>(p: *mut PPages, col: *mut PCol, blk: u64, id
 }
 unsafe fn alloc_ppages_in_cx(
     name: &'static core::ffi::CStr,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut PPages), SiftStatus> {
     unsafe {
         let parent_cx = sift_host_current_mcxt();
@@ -270,7 +271,7 @@ unsafe fn flush_col0(p: &mut PPages, col_off: usize, err: *mut SiftErrBuf) -> Si
             _ => &raw mut p.ords,
         };
         let blk = (*col).data[0];
-        pwb(p, &mut *col, &blk, err)
+        pwb(p, &mut *col, &blk, &mut *err)
     }
 }
 unsafe extern "C" fn pmat_cb(a: *mut c_void, pos: u32) -> SiftScopeMemberSpanC {
@@ -488,7 +489,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_attach_run(
     ref_ptr: *const CPairRef,
     page: *const c_void,
     out: *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (_cx, p_ptr) = match alloc_ppages_in_cx(c"scope pair reader", err) {
@@ -528,7 +529,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_share_run(
     pm_ptr: *const c_void,
     page: *mut c_void,
     out: *mut c_void,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         Phase::PairShare.visit();
@@ -557,10 +558,8 @@ pub(crate) unsafe fn sift_f2b_hook_pair_share_run(
                 ptr::copy_nonoverlapping(pm.key_ordinals, or, pm.npairs as usize);
             }
             sift_rs_f2b_pair_share_stats(
-                pm.offsets,
-                pm.nmembers,
-                pm.key_ordinals,
-                pm.npairs,
+                opt_slice(pm.offsets, pm.nmembers as usize + 1),
+                opt_slice(pm.key_ordinals, pm.npairs as usize),
                 &mut r.nsingle,
                 &mut r.repeat,
             );
@@ -598,7 +597,7 @@ unsafe fn emit_member_span(
         if (p.sref.nmembers as usize).is_multiple_of(F2B_FAN) {
             let blk = p.mem.data[0];
             let mem_ptr = &raw mut p.mem;
-            return pwb(p, &mut *mem_ptr, &blk, err);
+            return pwb(p, &mut *mem_ptr, &blk, &mut *err);
         }
         SiftStatus::Ok
     }
@@ -611,7 +610,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (cx, p_ptr) = match alloc_ppages_in_cx(c"scope pair pages", err) {
+        let (cx, p_ptr) = match alloc_ppages_in_cx(c"scope pair pages", &mut *err) {
             Ok(v) => v,
             Err(st) => return st,
         };
@@ -624,7 +623,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
             &mut p.mem.file,
             &mut p.keys.file,
             &mut p.ords.file,
-            err,
+            &mut *err,
         ));
         let pm_raw = crate::f2::scope::store::common::host_alloc_cur(
             size_of::<SiftScopePairMapC>(),
@@ -682,11 +681,11 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
             }
             prev = key;
             let mut ord = -1i32;
-            crate::try_status!(sift_rs_f2a_spm_key_ordinal(pm, key, &mut ord, err));
+            crate::try_status!(sift_rs_f2a_spm_key_ordinal(&*pm, key, &mut ord, err));
             if ord < 0 {
                 return sift_pg_invariant_fail(
                     c"scope pair missing from key directory".as_ptr(),
-                    err,
+                    &mut *err,
                 );
             }
             let oslot = (p.sref.npairs as usize) % F2B_ORDS_PER_BLK;
@@ -721,7 +720,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
                     base_prev + u64::from(i),
                     &mut ls,
                     &mut tmp,
-                    err
+                    &mut *err
                 ));
                 let last_id = (*tmp
                     .raw
@@ -736,7 +735,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
                 .id = last_id;
                 if ((i + 1) as usize) % F2B_FAN == 0 || i + 1 == cnt_lv {
                     let mptr = &raw mut p.mem;
-                    crate::try_status!(pwb(p, &mut *mptr, &ob, err));
+                    crate::try_status!(pwb(p, &mut *mptr, &ob, &mut *err));
                 }
             }
             p.fences[lv] = ob;
@@ -756,8 +755,8 @@ pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
     sc: *const c_void,
     snap: *mut sift_abi::HostSnap,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         #[cfg(feature = "testing")]

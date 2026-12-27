@@ -104,13 +104,13 @@ pub(crate) fn sift_f2s3_write_should_probe_part_rs(
     )
 }
 pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
-    skip: *const bool,
+    skip: &[bool],
     ng: u32,
     batch_granules: u32,
     runs_out: *mut GranuleScanRunC,
     skipped_out: &mut u32,
 ) -> c_int {
-    let sl = unsafe { opt_slice(skip, ng as usize) };
+    let sl = skip;
     let (runs, skipped) = plan_granule_scan_runs(sl, batch_granules);
     let cnt = runs.len().min(ng as usize);
     for (i, r) in runs.iter().take(cnt).enumerate() {
@@ -342,7 +342,7 @@ pub unsafe fn sift_f2_settled_manifest(
 pub(crate) unsafe fn track_probe_heap_try(
     rel: *mut HostRel,
     heap: *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(eb, || {

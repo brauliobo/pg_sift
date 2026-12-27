@@ -475,7 +475,7 @@ where
     unsafe {
         let mut out = default;
         let out_ptr = &raw mut out;
-        let cb = move |eb| {
+        let cb = move |eb: &mut sift_abi::SiftErrBuf| {
             let _f = || {
                 *out_ptr = f()?;
                 Ok(())

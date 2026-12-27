@@ -269,7 +269,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                             index,
                             reuse,
                             spec,
-                            build,
+                            &mut *build,
                             input.local_dicts,
                             dicts,
                             false,
@@ -535,7 +535,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         index,
                         r,
                         spec,
-                        build,
+                        &mut *build,
                         input.local_dicts,
                         dicts,
                         !images.is_null(),
@@ -730,7 +730,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 && (complete || by_granule)
                 && images_ok
                 && (images.is_null()
-                    || sift_preagg_v2_remap_images(pa, g - start, dicts, (*spec).plan.ncols))
+                    || sift_preagg_v2_remap_images(&mut *pa, g - start, dicts, (*spec).plan.ncols))
             {
                 let emit_part_partials = part_partials
                     && (!sink.is_null() || (start == 0 && g == (*desc).ngranules && g - start > 1));

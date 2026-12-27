@@ -123,7 +123,7 @@ pub unsafe fn sift_scube_dset_append(
 pub(crate) unsafe fn sift_scube_dset_ids(
     a: *const SiftScopeCubeAccC,
     d: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> *const i64 {
     unsafe {
         let sp = (*a).dset[d as usize];

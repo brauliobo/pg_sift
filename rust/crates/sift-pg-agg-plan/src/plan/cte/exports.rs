@@ -15,18 +15,13 @@ fn pl_call(op: u16, args: &[u64]) -> u64 {
 pub unsafe fn sift_agg_adaptive_branch(r: *mut c_void) -> u32 {
     pl_call(1, &[p2u(r)]) as u32
 }
-pub unsafe fn sift_agg_derived_col(
-    p: *mut c_void,
-    e: *mut c_void,
-    k: bool,
-    c: *mut c_void,
-) -> bool {
+pub fn sift_agg_derived_col(p: *mut c_void, e: *mut c_void, k: bool, c: *mut c_void) -> bool {
     pl_call(10, &[p2u(p), p2u(e), u64::from(k), p2u(c)]) != 0
 }
-pub unsafe fn sift_agg_doc_nulls_as_presence(p: *mut c_void, e: *mut c_void) -> *mut c_void {
+pub fn sift_agg_doc_nulls_as_presence(p: *mut c_void, e: *mut c_void) -> *mut c_void {
     pl_call(11, &[p2u(p), p2u(e)]) as usize as *mut c_void
 }
-pub unsafe fn sift_agg_gen_raises(a: *mut c_void) -> bool {
+pub fn sift_agg_gen_raises(a: *mut c_void) -> bool {
     pl_call(12, &[p2u(a)]) != 0
 }
 pub unsafe extern "C" fn sift_agg_pg_derived_col(
@@ -37,15 +32,10 @@ pub unsafe extern "C" fn sift_agg_pg_derived_col(
 ) -> bool {
     pl_call(13, &[p2u(p), p2u(e), u64::from(k), p2u(c)]) != 0
 }
-pub unsafe fn sift_agg_piped_keeps_fact(p: *mut c_void) -> bool {
+pub fn sift_agg_piped_keeps_fact(p: *mut c_void) -> bool {
     pl_call(14, &[p2u(p)]) != 0
 }
-pub unsafe fn sift_agg_plan_column(
-    p: *mut c_void,
-    e: *mut c_void,
-    n: bool,
-    o: *mut c_void,
-) -> bool {
+pub fn sift_agg_plan_column(p: *mut c_void, e: *mut c_void, n: bool, o: *mut c_void) -> bool {
     pl_call(15, &[p2u(p), p2u(e), u64::from(n), p2u(o)]) != 0
 }
 pub unsafe extern "C" fn sift_agg_plan_doc_column(
@@ -55,13 +45,13 @@ pub unsafe extern "C" fn sift_agg_plan_doc_column(
 ) -> bool {
     pl_call(16, &[p2u(p), p2u(e), p2u(o)]) != 0
 }
-pub unsafe fn sift_agg_plan_expr_column(p: *mut c_void, e: *mut c_void, o: *mut c_void) -> bool {
+pub fn sift_agg_plan_expr_column(p: *mut c_void, e: *mut c_void, o: *mut c_void) -> bool {
     pl_call(17, &[p2u(p), p2u(e), p2u(o)]) != 0
 }
 pub unsafe extern "C" fn sift_agg_plan_index(p: *mut c_void, r: *mut c_void) {
     let _ = pl_call(18, &[p2u(p), p2u(r)]);
 }
-pub unsafe fn sift_agg_plan_json_test(p: *mut c_void, t: *mut c_void, v: bool) -> *mut c_void {
+pub fn sift_agg_plan_json_test(p: *mut c_void, t: *mut c_void, v: bool) -> *mut c_void {
     pl_call(19, &[p2u(p), p2u(t), u64::from(v), 1]) as usize as *mut c_void
 }
 #[unsafe(no_mangle)]
@@ -72,7 +62,7 @@ pub unsafe extern "C" fn sift_agg_plan_json_vars(
 ) -> *mut c_void {
     pl_call(19, &[p2u(p), p2u(e), u64::from(v), 0]) as usize as *mut c_void
 }
-pub unsafe fn sift_agg_plan_opfamily(p: *mut c_void, att: c_int) -> u32 {
+pub fn sift_agg_plan_opfamily(p: *mut c_void, att: c_int) -> u32 {
     pl_call(20, &[p2u(p), att as i64 as u64]) as u32
 }
 pub unsafe extern "C" fn sift_agg_plan_read_column(
@@ -83,7 +73,7 @@ pub unsafe extern "C" fn sift_agg_plan_read_column(
 ) -> bool {
     pl_call(21, &[p2u(p), p2u(e), u64::from(n), p2u(o)]) != 0
 }
-pub unsafe fn sift_agg_plan_rows_notnull(p: *mut c_void) -> *mut c_void {
+pub fn sift_agg_plan_rows_notnull(p: *mut c_void) -> *mut c_void {
     pl_call(22, &[p2u(p)]) as usize as *mut c_void
 }
 pub unsafe extern "C" fn sift_agg_plan_table(p: *mut c_void, r: u32) -> bool {
@@ -92,7 +82,7 @@ pub unsafe extern "C" fn sift_agg_plan_table(p: *mut c_void, r: u32) -> bool {
 pub unsafe extern "C" fn sift_agg_plan_unnest_keys(p: *mut c_void) -> bool {
     pl_call(24, &[p2u(p)]) != 0
 }
-pub unsafe fn sift_agg_read_numeric_path(p: *mut c_void, e: *mut c_void, o: *mut c_void) -> bool {
+pub fn sift_agg_read_numeric_path(p: *mut c_void, e: *mut c_void, o: *mut c_void) -> bool {
     pl_call(25, &[p2u(p), p2u(e), p2u(o)]) != 0
 }
 pub unsafe extern "C" fn sift_agg_read_of(
@@ -111,7 +101,7 @@ pub unsafe extern "C" fn sift_agg_resolve_column(
 ) -> bool {
     pl_call(27, &[p2u(c), p2u(e), u64::from(n), p2u(o)]) != 0
 }
-pub unsafe fn sift_agg_single_refused(p: *mut c_void) {
+pub fn sift_agg_single_refused(p: *mut c_void) {
     let _ = pl_call(28, &[p2u(p)]);
 }
 pub unsafe extern "C" fn sift_agg_drop_unused_laterals(q: *mut c_void) {
@@ -222,7 +212,7 @@ pub unsafe extern "C" fn sift_cte_needs_materialization(
 ) -> bool {
     pl_call(59, &[p2u(b), p2u(d), u64::from(sm)]) != 0
 }
-pub unsafe fn sift_cte_plan_has_repeated_lateral_work(s: *mut c_void, m: *mut c_void) -> bool {
+pub fn sift_cte_plan_has_repeated_lateral_work(s: *mut c_void, m: *mut c_void) -> bool {
     pl_call(60, &[p2u(s), p2u(m)]) != 0
 }
 pub unsafe extern "C" fn sift_cte_planner_replaces(n: *mut c_void, cx: *mut c_void) -> bool {
@@ -255,7 +245,7 @@ pub unsafe extern "C" fn sift_cte_prepare_safe_queries(
         ],
     ) != 0
 }
-pub unsafe fn sift_cte_probe_once_begin() -> bool {
+pub fn sift_cte_probe_once_begin() -> bool {
     pl_call(64, &[0]) != 0
 }
 pub unsafe extern "C" fn sift_cte_probe_once_end(ob: bool) {

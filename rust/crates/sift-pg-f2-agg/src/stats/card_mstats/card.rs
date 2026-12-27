@@ -232,7 +232,7 @@ pub(super) unsafe fn card_open_part(
             cx.cast(),
             ptr::null_mut(),
             0,
-            err,
+            &mut *err,
         );
         if !err_failed(err) {
             CARD_PART_MEMO.with(|m| {
@@ -310,7 +310,7 @@ pub(super) unsafe fn choose_parts(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,
-                    err,
+                    &mut *err,
                 )
                 .cast();
                 return_on_error!(err, 0);
@@ -406,7 +406,7 @@ unsafe fn build_view(
             plan,
             &mut chosen,
             true,
-            err,
+            &mut *err,
         );
         if err_failed(err) {
             mcxt_switch(old);

@@ -101,7 +101,7 @@ unsafe fn pg_tsort_get_bytes(
     sort: *mut c_void,
     dst: *mut u8,
     len: usize,
-    ok: *mut bool,
+    ok: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ptr_out = ptr::null();
@@ -115,7 +115,7 @@ unsafe fn pg_tsort_get_bytes(
             err,
         )
     };
-    if st == SiftStatus::Ok && unsafe { *ok } && len_out >= len {
+    if st == SiftStatus::Ok && (*ok) && len_out >= len {
         unsafe { ptr::copy_nonoverlapping(ptr_out, dst, len) };
     }
     st
@@ -292,7 +292,7 @@ pub(crate) unsafe fn sift_hitspill_next_pair(
     s: *mut CSiftHitSpill,
     key: *mut u64,
     root: *mut u64,
-    score: *mut f32,
+    score: &mut f32,
 ) -> bool {
     let mut ok = false;
     unsafe { checked_call(|eb| hitspill_next_pair_st(s, key, root, score, &mut ok, eb)) };
@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_hitspill_next_pair(
 pub(crate) unsafe fn sift_hitspill_next(
     s: *mut CSiftHitSpill,
     key: *mut u64,
-    score: *mut f32,
+    score: &mut f32,
 ) -> bool {
     unsafe { sift_hitspill_next_pair(s, ptr::null_mut(), key, score) }
 }

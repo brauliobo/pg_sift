@@ -113,7 +113,7 @@ pub unsafe fn sift_rs_two_arm_scope_cost(
     stored: f64,
     read_cost: f64,
     stream_cost: f64,
-    fold_cells_out: *mut f64,
+    fold_cells_out: &mut f64,
 ) -> f64 {
     let (fc, cost) = two_arm_scope_cost(arm_rows, stored, read_cost, stream_cost);
     unsafe { sift_pg_base::guard::write_opt(fold_cells_out, fc) };
@@ -230,15 +230,15 @@ pub unsafe fn sift_rs_two_bin_op_of(name: *const c_char, swapped: bool, op_out: 
     *op_out = op;
     true
 }
-pub unsafe fn sift_rs_two_is_mapped_pres_rcol(x: *const CSiftAggExt, rcol: c_int) -> bool {
+pub fn sift_rs_two_is_mapped_pres_rcol(x: &CSiftAggExt, rcol: c_int) -> bool {
     use crate::consts::SIFT_AGG_XFLAG_VATT;
     use crate::consts::SIFT_AGG_XTESTS;
     use sift_abi::pg::BOOLOID;
     use sift_pg_base::abi::consts::SAGG_SRC_ATTR;
-    if x.is_null() || rcol < 0 {
+    if rcol < 0 {
         return false;
     }
-    let xe = unsafe { &*x };
+    let xe = x;
     if rcol >= xe.nrcol {
         return false;
     }
@@ -398,16 +398,13 @@ pub unsafe fn sift_rs_two_plan_header_ok(
         o.lock_k as i32,
     )
 }
-pub unsafe fn sift_rs_two_map_inner_elem_agg(
-    oa: *const CSiftAggCall,
-    ia: *const CSiftAggCall,
+pub fn sift_rs_two_map_inner_elem_agg(
+    oa: &CSiftAggCall,
+    ia: &CSiftAggCall,
     src_out: &mut u32,
     ecol_out: &mut c_int,
 ) -> bool {
-    if oa.is_null() || ia.is_null() {
-        return false;
-    }
-    let (o, i) = unsafe { (&*oa, &*ia) };
+    let (o, i) = (oa, ia);
     let (src, ecol) = two_map_inner_elem_agg(
         o.kind,
         o.arg.typid,
@@ -482,8 +479,8 @@ pub unsafe fn sift_rs_two_cohort_xdims_match(x: *const CSiftAggExt, y: *const CS
         true
     }
 }
-pub unsafe fn sift_rs_two_add_group_stats(
-    ex: *mut CSiftAggExplainStats,
+pub fn sift_rs_two_add_group_stats(
+    ex: &mut CSiftAggExplainStats,
     puts: u64,
     bytes: u64,
     parts: u64,
@@ -491,10 +488,7 @@ pub unsafe fn sift_rs_two_add_group_stats(
     budget: u64,
     sum_peak: bool,
 ) {
-    if ex.is_null() {
-        return;
-    }
-    let e = unsafe { &mut *ex };
+    let e = &mut *ex;
     e.spill_count = e.spill_count.wrapping_add(puts);
     e.spill_bytes = e.spill_bytes.wrapping_add(bytes);
     e.spill_partitions = e.spill_partitions.wrapping_add(parts);

@@ -1,6 +1,7 @@
 use crate::common::{err_from_buf, limit_err};
 use crate::consts::MAX_GENERIC_XLOG_PAGES;
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
+use crate::guard::opt_slice;
 use crate::store::dirchain::{leaf_cap, root_cap};
 use crate::store::freelist::{alloc_blocks_below_rs, alloc_blocks_rs, free_blocks_below_rs};
 use crate::store::shims::{
@@ -532,10 +533,10 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
     version: u64,
     old: *const CSiftDirChain,
     oldsegs: *const CSiftSegEntry,
-    segs: *const CSiftSegEntry,
-    n: i32,
-    parts: *const CSiftDirPart,
-    nparts: i32,
+    segs: &[CSiftSegEntry],
+
+    parts: &[CSiftDirPart],
+
     below: u32,
     below_mode: i32,
     release: *mut CSiftExtent,
@@ -543,19 +544,16 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
     root_out: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (seg_slice, part_slice) = (
-            crate::guard::opt_slice(segs, n as usize),
-            crate::guard::opt_slice(parts, nparts as usize),
-        );
+        let (seg_slice, part_slice) = (segs, parts);
         let (old_ref, old_leaves, old_inner, old_blocks, old_segs) = if !old.is_null() {
             let oc = &*old;
             let (ol, oi, ob) = (
-                crate::guard::opt_slice(oc.leaf, oc.nleaves as usize),
-                crate::guard::opt_slice(oc.inner, oc.ninner as usize),
-                crate::guard::opt_slice(oc.blocks, oc.nblocks as usize),
+                opt_slice(oc.leaf, oc.nleaves as usize),
+                opt_slice(oc.inner, oc.ninner as usize),
+                opt_slice(oc.blocks, oc.nblocks as usize),
             );
             let total_old: usize = ol.iter().map(|r| usize::from(r.n)).sum();
-            let os = crate::guard::opt_slice(oldsegs, total_old);
+            let os = opt_slice(oldsegs, total_old);
             (Some(oc), ol, oi, ob, os)
         } else {
             (None, &[][..], &[][..], &[][..], &[][..])

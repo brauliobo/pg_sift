@@ -36,6 +36,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::FROZEN_XID;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 const MIN_XID_ATTNUM: c_int = -2;
 const MIN_CID_ATTNUM: c_int = -3;
 const MAX_XID_ATTNUM: c_int = -4;
@@ -153,7 +154,7 @@ fn slot_getsomeattrs_impl(sl: *mut sift_abi::HostSlot, natts_req: c_int) -> Resu
                         ),
                     ));
                 };
-                gscan_ref_rs(ng);
+                gscan_ref_rs(&mut *ng);
                 slot_lazy_drop(sl);
                 ss.g = ng;
                 ss.token = ntok;
@@ -362,7 +363,7 @@ pub(crate) fn slot_store_group_rs(
             wr_at(sl, scan_off::SLOT_FLAGS, fl & !TTS_FLAG_EMPTY);
             wr_at::<i16>(sl, scan_off::SLOT_NVALID, 0);
         }
-        gscan_ref_rs(g);
+        gscan_ref_rs(&mut *g);
         Ok(())
     }
 }
@@ -517,7 +518,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_multi_ins(
         tbl_pg_void(rel, || {
             let _ = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 100 | (1 << 8));
             let res: Result<(), SiftError> = (|| {
-                for &sl in sift_pg_base::guard::opt_slice(slots, n.max(0) as usize) {
+                for &sl in opt_slice(slots, n.max(0) as usize) {
                     if !insert_bulk_rs(rel, sl, cid, opt, bi)? {
                         insert_one_rs(rel, sl, cid, opt, 0)?;
                     }
@@ -660,8 +661,8 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                         let segs = ptr_at(dir, dir_off::SEGS).cast::<CSiftSegEntry>();
                         unsafe fn walk_imm_segs<F>(
                             rel: *mut sift_abi::HostRel,
-                            segs: *const CSiftSegEntry,
-                            nsegs: usize,
+                            segs: &[CSiftSegEntry],
+
                             mut f: F,
                         ) -> Result<(), SiftError>
                         where
@@ -669,28 +670,27 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                                 *mut sift_pg_col::host::types::SiftColSegmentC,
                             ) -> Result<(), SiftError>,
                         {
-                            unsafe {
-                                for e in sift_pg_base::guard::opt_slice(segs, nsegs) {
-                                    if e.kind != SIFT_SEG_IMMUTABLE {
-                                        continue;
-                                    }
-                                    let seg = crate::dml::stor_direct::cseg_open(
-                                        rel.cast(),
-                                        (e as *const CSiftSegEntry).cast_mut().cast(),
-                                        ptr::null_mut(),
-                                    )?;
-                                    let step = f(seg);
-                                    let _ = crate::dml::stor_direct::cseg_close(seg);
-                                    step?;
+                            for e in segs {
+                                if e.kind != SIFT_SEG_IMMUTABLE {
+                                    continue;
                                 }
+                                let seg = crate::dml::stor_direct::cseg_open(
+                                    rel.cast(),
+                                    (e as *const CSiftSegEntry).cast_mut().cast(),
+                                    ptr::null_mut(),
+                                )?;
+                                let step = f(seg);
+                                let _ = crate::dml::stor_direct::cseg_close(seg);
+                                step?;
                             }
+
                             Ok(())
                         }
                         if which == 3 || which == 4 {
                             let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
                             let mut grains = [0i64; 4];
                             let mut damage = sift_pg_col::host::types::SiftTestDamageC::default();
-                            let wr = walk_imm_segs(rel, segs, nsegs, |seg| {
+                            let wr = walk_imm_segs(rel, opt_slice(segs, nsegs), |seg| {
                                 let nsb: u32 = rd_at(seg, col_off::SEG_NSB);
                                 let sc: *mut c_void = rd_at(seg, col_off::SEG_SCHEMA);
                                 for u in 0..nsb {
@@ -716,7 +716,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                                     if cb.data.is_null()
                                         || !sift_cpagg_decode(
                                             sc.cast(),
-                                            cb.data.cast(),
+                                            opt_slice(cb.data.cast(), (cb.length as u32) as usize),
                                             cb.length as u32,
                                             cx.cast(),
                                             h.as_mut_ptr().cast(),
@@ -762,14 +762,14 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                             )? as i64)
                         } else if which == 5 {
                             let mut bytes = 0i64;
-                            walk_imm_segs(rel, segs, nsegs, |seg| {
+                            walk_imm_segs(rel, opt_slice(segs, nsegs), |seg| {
                                 bytes += crate::dml::stor_direct::cseg_preagg_bytes(seg)? as i64;
                                 Ok(())
                             })?;
                             Ok(bytes)
                         } else {
                             let mut n = 0i64;
-                            for e in sift_pg_base::guard::opt_slice(segs, nsegs) {
+                            for e in opt_slice(segs, nsegs) {
                                 if seg_is_unfrozen(
                                     u32::from(e.kind),
                                     u32::from(e.flags),

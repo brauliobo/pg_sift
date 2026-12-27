@@ -52,8 +52,8 @@ pub(super) unsafe fn pack_commit_batch_rs(
     n: c_int,
     groups: *const PackGroupC,
     ng: c_int,
-    swapped_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    swapped_out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -242,8 +242,8 @@ pub(super) unsafe fn insp_pages_exact_rs(
     rel: *mut HostRel,
     nblocks: u32,
     bytes: *mut u64,
-    data_pages_out: *mut u64,
-    err: *mut SiftErrBuf,
+    data_pages_out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -307,8 +307,8 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
     part: *const crate::f2::storage::abi::structs::CSiftPart,
     lc: *mut sift_f2_part::rel_view::LeafCensusC,
     ncols: c_int,
-    has_cs_out: *mut bool,
-    err: *mut SiftErrBuf,
+    has_cs_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -348,8 +348,8 @@ pub(super) unsafe fn insp_gran_exact_rs(
     leaf: *mut u64,
     nleaf: c_int,
     bytes: *mut u64,
-    covered_out: *mut u64,
-    err: *mut SiftErrBuf,
+    covered_out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::storage::abi::base::CGranuleDesc;
     use crate::f2::storage::abi::granule::{CChunk, CGranuleView};
@@ -401,11 +401,11 @@ pub(super) unsafe fn insp_gran_exact_rs(
 pub(super) unsafe fn insp_col_stats_rs(
     rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
-    has_out: *mut bool,
+    has_out: &mut bool,
     encs_out: *mut u16,
     lens_out: *mut u64,
     ncols: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {

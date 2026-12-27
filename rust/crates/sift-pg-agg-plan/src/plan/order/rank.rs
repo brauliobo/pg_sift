@@ -185,7 +185,7 @@ unsafe fn rank_intern(
     key_bytes: &mut usize,
     k: &mut RankKeyState,
     mut d: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         if k.byval {
@@ -248,7 +248,7 @@ struct IdVal {
 unsafe fn rank_of(
     rowcxt: *mut c_void,
     k: &RankKeyState,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(Vec<u32>, u32), SiftStatus> {
     unsafe {
         if k.nd == 0 {
@@ -349,7 +349,7 @@ unsafe fn rank_sort(st: &mut RankState, err: *mut SiftErrBuf) -> Result<(), Sift
             if st.keys[i].kind != RankKeyKind::Ranked {
                 continue;
             }
-            let (rank, max_rank) = rank_of(st.rowcxt, &st.keys[i], err)?;
+            let (rank, max_rank) = rank_of(st.rowcxt, &st.keys[i], &mut *err)?;
             if !rank.is_empty() {
                 let ids = &mut st.keys[i].ids;
                 for (r, id) in ids.iter_mut().take(n).enumerate() {
@@ -438,7 +438,7 @@ unsafe fn rank_sort(st: &mut RankState, err: *mut SiftErrBuf) -> Result<(), Sift
             st.perm.extend(rows.iter().map(|x| x.row));
             pk128 = Some(rows);
         } else {
-            rank_prefix_sort(st, p, err)?;
+            rank_prefix_sort(st, p, &mut *err)?;
         }
         if p < nkeys {
             rank_tie_sort(st, p, pk.as_deref(), pk128.as_deref(), err)?;
@@ -481,7 +481,7 @@ pub unsafe fn rank_free(st: &mut RankState) {
 unsafe fn rank_to_bsort(
     st: &mut RankState,
     why_code: u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let nkeys = st.keys.len();
@@ -534,7 +534,7 @@ unsafe fn rank_put(
     vals: &[usize],
     nulls: &[bool],
     max_rows: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let row = st.nrows as usize;
@@ -601,7 +601,7 @@ unsafe fn rank_put(
         Ok(())
     }
 }
-unsafe fn rank_is_sorted(st: &RankState, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+unsafe fn rank_is_sorted(st: &RankState, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     for k in &st.keys {
         if k.kind == RankKeyKind::Raw {
             return Ok(false);
@@ -645,7 +645,7 @@ unsafe fn rank_is_sorted(st: &RankState, err: *mut SiftErrBuf) -> Result<bool, S
     }
     Ok(true)
 }
-pub unsafe fn rank_fill(st: &mut RankState, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+pub unsafe fn rank_fill(st: &mut RankState, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         let nkeys = st.keys.len();
         let row_width = size_of::<PackedRow128>()

@@ -80,7 +80,7 @@ pub(super) unsafe extern "C" fn delta_forget(arg: *mut c_void) {
 pub(super) unsafe fn delta_of(
     rel: *mut HostRel,
     ord: i32,
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     snap: *mut sift_abi::HostSnap,
 ) -> *mut PairDelta {
     unsafe {
@@ -127,7 +127,7 @@ pub(super) unsafe fn delta_park(
     written: bool,
 ) -> *mut PairDelta {
     unsafe {
-        let cur = delta_of(rel, ord, m, snap);
+        let cur = delta_of(rel, ord, &*m, snap);
         if !cur.is_null() && (*cur).written == written {
             return cur;
         }
@@ -141,7 +141,7 @@ pub(super) unsafe fn delta_park(
                 let _ = sift_host_pg_mcxt_delete((*prev).cx, &mut eb);
             }
         }
-        let mg = meta_part_gen(m);
+        let mg = meta_part_gen(&*m);
         if mg == 0 {
             return ptr::null_mut();
         }
@@ -217,7 +217,7 @@ pub(super) unsafe fn refresh_edits_read(
     snap: *mut sift_abi::HostSnap,
     cap: u32,
     changed: *mut CConnKeysFull,
-    edits: *mut *mut SiftScopePairMapC,
+    edits: &mut *mut SiftScopePairMapC,
     allow_write: bool,
     fb: *mut *const c_char,
     why_out: &mut i32,
@@ -245,7 +245,7 @@ pub(super) unsafe fn refresh_edits_read(
             ptr::null_mut()
         };
         *edits = ed;
-        let mg = meta_part_gen(m);
+        let mg = meta_part_gen(&*m);
         if !ed.is_null() && (*changed).n == 0 && mg != 0 && !sift_pg_w5a_in_xact_xid() {
             let mut st = [0u8; 48];
             let mut tw = 0i32;
@@ -269,7 +269,7 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
     snap: *mut sift_abi::HostSnap,
     cap: u32,
     changed: &mut CConnKeysFull,
-    edits: *mut *mut SiftScopePairMapC,
+    edits: &mut *mut SiftScopePairMapC,
     allow_write: bool,
     fb: *mut *const c_char,
     journal_lagged: *mut bool,
@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
     unsafe {
         sift_pg_base::guard::write_opt(fb, ptr::null());
         let wm_ahead = watermark_ahead_for(rel, ord, m);
-        let d_ptr = delta_of(rel, ord, m, snap);
+        let d_ptr = delta_of(rel, ord, &*m, snap);
         let hit = if !d_ptr.is_null() {
             let d = &*d_ptr;
             let mut stamp = [0u8; 48];
@@ -455,7 +455,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changes(
     unsafe {
         let parkable = ((*old).hdr.flags & SIFT_SMETA_CODED_MEM) == 0;
         let d_ptr = if parkable {
-            delta_of(owner.cast(), (*cfg_ptr).ord, old, snap)
+            delta_of(owner.cast(), (*cfg_ptr).ord, &*old, snap)
         } else {
             ptr::null_mut()
         };
@@ -510,7 +510,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
     ord: i32,
     old: *const SiftScopeMetaC,
     snap: *mut sift_abi::HostSnap,
-    start_out: *mut i64,
+    start_out: &mut i64,
 ) -> bool {
     unsafe {
         let mut loc = CRelFileLocator::default();
@@ -520,7 +520,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
         if !(sift_rs_f2b_range_resume_match(
             loc,
             ord,
-            meta_part_gen(old),
+            meta_part_gen(&*old),
             &mut start,
             st.as_mut_ptr(),
         )) {
@@ -598,7 +598,7 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
                     );
                     ok = sift_f2s_schema_matches(store, &m)
                         && sift_f2s_base_bins_match(&cfg, &m)
-                        && sift_f2s_lists_buckets_match(store, &cfg, &m)
+                        && sift_f2s_lists_buckets_match(&*store, &cfg, &m)
                         && sift_f2s_map_cuts_match(
                             (&raw const cfg).cast(),
                             (&raw const m.map_meas).cast(),
@@ -690,7 +690,7 @@ unsafe fn watermark_ahead_for(rel: *mut HostRel, ord: i32, m: *const SiftScopeMe
     unsafe {
         let mut loc = CRelFileLocator::default();
         sift_pg_rel_locator_copy(rel, &mut loc);
-        let mg = meta_part_gen(m);
+        let mg = meta_part_gen(&*m);
         mg != 0
             && sift_rs_f2b_watermark_ahead(
                 loc,

@@ -142,7 +142,7 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
             if plan.spec.nmap_groups > 0 {
                 for i in 0..nactive {
                     let m = i32::from(plan.spec.map_slots[i]);
-                    let row = map_eval_slot_row(p, m)?;
+                    let row = map_eval_slot_row(&*p, m)?;
                     plan.spec.map_slot_vals = u2p(lappend(p2u(plan.spec.map_slot_vals), p2u(row))?);
                 }
             }

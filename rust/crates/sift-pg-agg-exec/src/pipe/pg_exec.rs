@@ -424,7 +424,7 @@ unsafe fn du64g_emit_u32_u64(
 pub unsafe fn sift_du64g_groups(d: *mut CSiftDu64G, func: *const c_void, arg: *mut c_void) {
     unsafe { du64g_emit_u32_u64(&mut *(d), func, arg, false) };
 }
-pub unsafe fn sift_du64g_pairs(d: *mut CSiftDu64G, func: *const c_void, arg: *mut c_void) {
+pub unsafe fn sift_du64g_pairs(d: &mut CSiftDu64G, func: *const c_void, arg: *mut c_void) {
     unsafe { du64g_emit_u32_u64(&mut *(d), func, arg, true) };
 }
 pub unsafe fn sift_du64g_free(d: *mut CSiftDu64G) {

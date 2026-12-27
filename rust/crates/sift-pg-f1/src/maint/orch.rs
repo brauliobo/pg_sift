@@ -26,6 +26,8 @@ use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
 use sift_pg_core::sys::root::range::{SiftBound, SiftRange, sift_range_apart};
 #[derive(Debug)]
@@ -186,7 +188,7 @@ pub(crate) unsafe fn sift_rs_maint_keycut_spans(
 pub(crate) unsafe fn sift_rs_maint_scope_chained(
     index: *mut HostRel,
     scx: *mut HostMemCtx,
-    sel: *const SiftSegEntry,
+    sel: &[SiftSegEntry],
     n: c_int,
     leaf: c_int,
     bytes_out: &mut u64,
@@ -200,7 +202,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_chained(
         let mut hi = vec![0i64; nu.max(1)];
         let (mut bytes, mut rows) = (0u64, 0u64);
         let mut ch = true;
-        for (i, e) in sift_pg_base::guard::opt_slice(sel, nu).iter().enumerate() {
+        for (i, e) in sel.iter().enumerate() {
             if (e.flags & SIFT_SEG_DIRTY) != 0 {
                 ch = false;
                 break;
@@ -228,15 +230,15 @@ pub(crate) unsafe fn sift_rs_maint_scope_chained(
 pub(crate) unsafe fn sift_rs_maint_wbuf_read_due(
     index: *mut HostRel,
     meta: *const c_void,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
+
     least: f64,
     decoded_cb: unsafe extern "C" fn(index: *mut HostRel, meta: *const c_void, seg_gen: u64) -> u64,
-    due_out: *mut bool,
+    due_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut due = false;
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+        for e in segs {
             if e.kind != SIFT_SEG_WBUF_OPEN {
                 continue;
             }
@@ -267,7 +269,7 @@ pub(crate) unsafe fn sift_rs_maint_clean_apart(
     unsafe {
         let nu = n.max(0) as usize;
         let mut bytes = 0u64;
-        for e in sift_pg_base::guard::opt_slice(sel, nu) {
+        for e in opt_slice(sel, nu) {
             if (e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS)) != 0 {
                 *out_apart = false;
                 return Ok(());
@@ -318,7 +320,7 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
     ) -> SiftStatus,
     idx_out: *mut c_int,
     lo_out: *mut SiftBound,
-    np_out: *mut c_int,
+    np_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let nu = nsegs.max(0) as usize;
@@ -326,7 +328,7 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
         let mut ranges: Vec<SiftRange> = Vec::with_capacity(nu);
         let mut bytes: Vec<u64> = Vec::with_capacity(nu);
         let mut idx: Vec<c_int> = Vec::with_capacity(nu);
-        for (i, e) in sift_pg_base::guard::opt_slice(segs, nu).iter().enumerate() {
+        for (i, e) in opt_slice(segs, nu).iter().enumerate() {
             if e.kind != SIFT_SEG_IMMUTABLE
                 || (e.flags & SIFT_SEG_SCOPE) != 0
                 || (e.flags & SIFT_SEG_BYKEY) == 0
@@ -379,13 +381,13 @@ pub(crate) unsafe fn sift_rs_maint_adopt_scan(
 pub(crate) unsafe fn sift_rs_maint_view_match_parts(
     vr: &mut RewriteViewC,
     entries: *const SiftSegEntry,
-    parts: *const SiftDirPartC,
-    nrec: c_int,
-    bad_lineage_out: *mut u64,
+    parts: &[SiftDirPartC],
+
+    bad_lineage_out: &mut u64,
 ) -> bool {
     unsafe {
         let n = vr.n.max(0) as usize;
-        for pk in sift_pg_base::guard::opt_slice(parts, nrec.max(0) as usize) {
+        for pk in parts {
             let mut sized = false;
             for e in pk.first..(pk.first + pk.n) {
                 sized |= sift_rs_maint_is_partition(entries.add(e as usize));
@@ -395,7 +397,7 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
             }
             let dst = vr.lo.add(vr.np as usize);
             if !sift_pg_core::sys::root::range::sift_bound_unpack(pk.lo.as_ptr(), dst) {
-                sift_pg_base::guard::write_opt(bad_lineage_out, pk.lineage);
+                *bad_lineage_out = pk.lineage;
                 return false;
             }
             for e in pk.first..(pk.first + pk.n) {
@@ -414,7 +416,7 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
 pub(crate) unsafe fn sift_rs_maint_keep_overlays(segs: *mut SiftSegEntry, nsegs_io: *mut c_int) {
     unsafe {
         let n = (*nsegs_io).max(0) as usize;
-        let entries = sift_pg_base::guard::opt_slice_mut(segs, n);
+        let entries = opt_slice_mut(segs, n);
         *nsegs_io = sift_pg_base::guard::retain_prefix(entries, |e| {
             e.kind != 1 || !sift_rs_maint_is_partition(e)
         }) as c_int;
@@ -422,12 +424,12 @@ pub(crate) unsafe fn sift_rs_maint_keep_overlays(segs: *mut SiftSegEntry, nsegs_
 }
 pub(crate) unsafe fn sift_rs_maint_merge_filter_snap(
     segs: *mut SiftSegEntry,
-    nsegs_io: *mut c_int,
+    nsegs_io: &mut c_int,
     force: bool,
 ) -> c_int {
     unsafe {
         let total = (*nsegs_io).max(0) as usize;
-        let entries = sift_pg_base::guard::opt_slice_mut(segs, total);
+        let entries = opt_slice_mut(segs, total);
         let mut nimm = 0;
         *nsegs_io = sift_pg_base::guard::retain_prefix(entries, |e| {
             let live = e.flags & 0x0008 == 0;
@@ -438,9 +440,9 @@ pub(crate) unsafe fn sift_rs_maint_merge_filter_snap(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_maint_merge_par_plan(
-    sel: *const SiftSegEntry,
-    n: c_int,
+pub(crate) fn sift_rs_maint_merge_par_plan(
+    sel: &[SiftSegEntry],
+
     cut: bool,
     wk_in: c_int,
     after_build: bool,
@@ -448,60 +450,55 @@ pub(crate) unsafe fn sift_rs_maint_merge_par_plan(
     par_bytes: u64,
     dir_wide_max: u64,
     cpoint_build_rows: u64,
-    wk_out: *mut c_int,
-    ns_out: *mut c_int,
+    wk_out: &mut c_int,
+    ns_out: &mut c_int,
 ) -> bool {
-    unsafe {
-        let (mut b, mut rw) = (0u64, 0u64);
-        for e in sift_pg_base::guard::opt_slice(sel, n.max(0) as usize) {
-            b += e.bytes;
-            rw += e.ndocs;
-        }
-        let sh = (part_kb * 1024 / 4 * 3).max(1);
-        let mut ns = if cut {
-            ((b + sh - 1) / sh).clamp(1, dir_wide_max) as c_int
-        } else {
-            wk_in.min(2) + 1
-        };
-        let ok = if cut {
-            ns >= if after_build { 3 } else { 2 }
-        } else {
-            b >= par_bytes
-        };
-        if !ok {
-            return false;
-        }
-        let wk = if cut && !after_build {
-            wk_in.min(ns - 1)
-        } else if !cut {
-            wk_in.min(2)
-        } else {
-            wk_in
-        };
-        let row_ns = ((rw + cpoint_build_rows - 1) / cpoint_build_rows).min(dir_wide_max) as c_int;
-        ns = ns.max(row_ns);
-        *wk_out = wk;
-        *ns_out = ns;
-        true
+    let (mut b, mut rw) = (0u64, 0u64);
+    for e in sel {
+        b += e.bytes;
+        rw += e.ndocs;
     }
+    let sh = (part_kb * 1024 / 4 * 3).max(1);
+    let mut ns = if cut {
+        ((b + sh - 1) / sh).clamp(1, dir_wide_max) as c_int
+    } else {
+        wk_in.min(2) + 1
+    };
+    let ok = if cut {
+        ns >= if after_build { 3 } else { 2 }
+    } else {
+        b >= par_bytes
+    };
+    if !ok {
+        return false;
+    }
+    let wk = if cut && !after_build {
+        wk_in.min(ns - 1)
+    } else if !cut {
+        wk_in.min(2)
+    } else {
+        wk_in
+    };
+    let row_ns = ((rw + cpoint_build_rows - 1) / cpoint_build_rows).min(dir_wide_max) as c_int;
+    ns = ns.max(row_ns);
+    *wk_out = wk;
+    *ns_out = ns;
+    true
 }
 pub(crate) unsafe fn sift_rs_maint_rewrite_due_tally(
     vr: &RewriteViewC,
     part: bool,
     key_cut: bool,
-    rows_out: *mut u64,
-    listed_out: *mut u64,
-    dirty_out: *mut u64,
-    over_listed_out: *mut u64,
-    stale_out: *mut bool,
+    rows_out: &mut u64,
+    listed_out: &mut u64,
+    dirty_out: &mut u64,
+    over_listed_out: &mut u64,
+    stale_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut rows, mut listed, mut dirty, mut over_listed) = (0u64, 0u64, 0u64, 0u64);
         let mut stale = false;
-        for (i, e) in (sift_pg_base::guard::opt_slice(vr.imm, vr.n.max(0) as usize))
-            .iter()
-            .enumerate()
-        {
+        for (i, e) in (opt_slice(vr.imm, vr.n.max(0) as usize)).iter().enumerate() {
             let seg = *vr.seg.add(i);
             rows += e.ndocs;
             let nsb = u64::from((*seg).nsb);

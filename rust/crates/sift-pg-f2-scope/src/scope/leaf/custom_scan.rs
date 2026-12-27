@@ -136,7 +136,7 @@ pub(crate) unsafe fn f2s_pg_state_op(
     SiftStatus::Ok
 }
 pub(crate) unsafe fn f2s_pg_merge_op(
-    ptr_io: *mut *mut c_void,
+    ptr_io: &mut *mut c_void,
     op: i32,
     flag: bool,
     key_type: u32,
@@ -146,11 +146,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
     sz_out: *mut usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mc: *mut F2sMergePgCtx = if ptr_io.is_null() {
-        ptr::null_mut()
-    } else {
-        unsafe { (*ptr_io).cast() }
-    };
+    let mc: *mut F2sMergePgCtx = { (*ptr_io).cast() };
     if op == 0 {
         if !mc.is_null() {
             let r = unsafe { &*mc };
@@ -215,7 +211,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
                 *key_byval = ti.flag0;
             }
         }
-        unsafe { *ptr_io = m.cast() };
+        *ptr_io = m.cast();
         return SiftStatus::Ok;
     }
     if op == 3 {
@@ -298,16 +294,16 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
     ptr_in: *mut F2sMergePgCtx,
     is_put: bool,
     has_key: bool,
-    key_io: *mut Datum,
-    mo_io: *mut i32,
-    pay_io: *mut *const u8,
-    pay_len_io: *mut usize,
-    got_out: *mut bool,
-    err: *mut SiftErrBuf,
+    key_io: &mut Datum,
+    mo_io: &mut i32,
+    pay_io: &mut *const u8,
+    pay_len_io: &mut usize,
+    got_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mc = unsafe { &*ptr_in };
     if is_put {
-        let plen = unsafe { *pay_len_io };
+        let plen = *pay_len_io;
         let b = unsafe { pg_mcxt_alloc(mc.cx, 4 + plen, 0, false, err) };
         if b.is_null() {
             return SiftStatus::ErrOom;
@@ -347,21 +343,21 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
     let mut gt = leaf::custom_scan::TuplesortGettupleslot::new(mc.sort, mc.get);
     let st = unsafe { gt.call(err) };
     sift_pg_base::try_status!(st);
-    unsafe { *got_out = gt.flag0 };
+    *got_out = gt.flag0;
     if gt.flag0 {
         let mut c = 0i32;
         if has_key {
             c += 1;
             let (st, val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
             sift_pg_base::try_status!(st);
-            unsafe { *key_io = val as usize };
+            *key_io = val as usize;
         } else {
-            unsafe { *key_io = 0 };
+            *key_io = 0;
         }
         c += 1;
         let (st, mo_val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
         sift_pg_base::try_status!(st);
-        unsafe { *mo_io = mo_val as i32 };
+        *mo_io = mo_val as i32;
         c += 1;
         let (st, pay_val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
         sift_pg_base::try_status!(st);
@@ -369,10 +365,9 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
         g3.u[0] = pay_val;
         let mut dt = leaf::primitives::PgDetoastDatumPacked::new(3, g3.u[0]);
         crate::try_status!(unsafe { dt.call(err) });
-        unsafe {
-            *pay_io = dt.arg0.cast();
-            *pay_len_io = dt.oid0 as usize;
-        }
+
+        *pay_io = dt.arg0.cast();
+        *pay_len_io = dt.oid0 as usize;
     }
     SiftStatus::Ok
 }

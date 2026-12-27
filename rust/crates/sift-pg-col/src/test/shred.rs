@@ -255,7 +255,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_payloads(
                     sift_rs_shred_begin(sh)?;
                     let mut entered = false;
                     (sift_rs_shred_enter(sh, false, &mut entered))?;
-                    sift_shred_in_row(sh);
+                    sift_shred_in_row(&mut *sh);
                     (*sh).ev = ptr::null();
                     let att_len = CStr::from_ptr(attname).to_bytes().len() as c_int;
                     let mut key_res = SIFT_SHRED_SKIP;
@@ -601,7 +601,7 @@ pub unsafe fn sift_rs_test_dyn_jsonb_roundtrip(
     nulls: *const bool,
     nelems: c_int,
     jsonb_eq_cb: unsafe extern "C" fn(orig: *const u8, got: *const u8, got_len: usize) -> bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         use crate::host::f2_store::{

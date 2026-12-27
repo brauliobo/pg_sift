@@ -1,5 +1,4 @@
 use super::impact_members::CSiftScopeImpactPlan;
-use crate::guard::opt_slice;
 use sift_f2_scope_store::hooks_exec::{
     ImpactPartInfo, InputSliceSummary, apply_pair_impact, compute_base_impact,
     input_slice_accum_part, plan_input_slice_take,
@@ -33,12 +32,12 @@ pub struct InputSliceAccC {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_impact_base(
-    all_added: *const u64,
-    nall: u32,
-    dirty_added: *const u64,
-    ndirty: u32,
-    parts: *const ImpactPartInfoC,
-    nparts: u32,
+    all_added: &[u64],
+
+    dirty_added: &[u64],
+
+    parts: &[ImpactPartInfoC],
+
     have_handoff: bool,
     nretired: u32,
     any_col_delta: bool,
@@ -48,11 +47,7 @@ pub(crate) unsafe fn sift_rs_f2b_impact_base(
     out: *mut CSiftScopeImpactPlan,
 ) {
     unsafe {
-        let (all_sl, dirty_sl, p_sl) = (
-            opt_slice(all_added, nall as usize),
-            opt_slice(dirty_added, ndirty as usize),
-            opt_slice(parts, nparts as usize),
-        );
+        let (all_sl, dirty_sl, p_sl) = (all_added, dirty_added, parts);
         let infos: Vec<ImpactPartInfo> = p_sl
             .iter()
             .map(
@@ -98,8 +93,8 @@ pub(crate) unsafe fn sift_rs_f2b_impact_base(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_impact_pair(
-    out: *mut CSiftScopeImpactPlan,
+pub(crate) fn sift_rs_f2b_impact_pair(
+    out: &mut CSiftScopeImpactPlan,
     kind: u8,
     changed_n: u32,
     ocr_nchunks: u32,
@@ -110,44 +105,42 @@ pub(crate) unsafe fn sift_rs_f2b_impact_pair(
     total_linked_rows: u64,
     total_derived_bytes: u64,
 ) {
-    unsafe {
-        let o = &mut *out;
-        o.pairs_dirty = true;
-        o.metadata_only_handoff = false;
-        if kind != 0 {
-            o.changed_members = changed_n;
-        }
-        let (tc, dc, dg, dr, eb) = apply_pair_impact(
-            o.dirty_granules,
-            o.dirty_rows,
-            o.est_rewrite_bytes,
-            kind,
-            changed_n,
-            ocr_nchunks,
-            marked_dirty_chunks,
-            marked_est_bytes,
-            ndirty_keys,
-            meta_nkeys,
-            total_linked_rows,
-            total_derived_bytes,
-        );
-        if tc > 0 {
-            o.total_chunks = tc;
-        }
-        o.dirty_chunks = dc;
-        o.dirty_granules = dg;
-        o.dirty_rows = dr;
-        o.est_rewrite_bytes = eb;
+    let o = &mut *out;
+    o.pairs_dirty = true;
+    o.metadata_only_handoff = false;
+    if kind != 0 {
+        o.changed_members = changed_n;
     }
+    let (tc, dc, dg, dr, eb) = apply_pair_impact(
+        o.dirty_granules,
+        o.dirty_rows,
+        o.est_rewrite_bytes,
+        kind,
+        changed_n,
+        ocr_nchunks,
+        marked_dirty_chunks,
+        marked_est_bytes,
+        ndirty_keys,
+        meta_nkeys,
+        total_linked_rows,
+        total_derived_bytes,
+    );
+    if tc > 0 {
+        o.total_chunks = tc;
+    }
+    o.dirty_chunks = dc;
+    o.dirty_granules = dg;
+    o.dirty_rows = dr;
+    o.est_rewrite_bytes = eb;
 }
-pub(crate) unsafe fn sift_rs_f2b_input_slice_take(
-    nbytes: *const u64,
-    nparts: u32,
+pub(crate) fn sift_rs_f2b_input_slice_take(
+    nbytes: &[u64],
+
     blcksz: u64,
     cap: u64,
     bytes_out: &mut u64,
 ) -> u32 {
-    let sl = unsafe { opt_slice(nbytes, nparts as usize) };
+    let sl = nbytes;
     let (take, bytes) = plan_input_slice_take(sl, blcksz, cap);
     *bytes_out = bytes;
     take

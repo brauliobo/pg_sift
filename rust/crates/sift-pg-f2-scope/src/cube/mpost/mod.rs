@@ -76,7 +76,7 @@ pub unsafe fn sift_rs_f2a_mpost_init(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_rs_f2a_mpost_close(a: *mut SiftMpostAccC, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_f2a_mpost_close(a: *mut SiftMpostAccC, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let ar = &mut *a;
         if !ar.active {
@@ -113,7 +113,7 @@ pub unsafe fn sift_rs_f2a_mpost_note(
         )
     }
 }
-pub unsafe fn sift_mpost_note_coarse(a: *mut SiftMpostAccC, part_id: u64, lo: i64, hi: i64) {
+pub unsafe fn sift_mpost_note_coarse(a: &mut SiftMpostAccC, part_id: u64, lo: i64, hi: i64) {
     unsafe {
         let ar = {
             sift_f2a_phase_visit_mpost(0);
@@ -170,7 +170,7 @@ fn mpost_can_fit(a: &SiftMpostAccC, extra: u32) -> bool {
         true
     }
 }
-unsafe fn mpost_degrade_granule(a: *mut SiftMpostAccC, part_id: u64, h: &SiftScopeGranHeadC) {
+unsafe fn mpost_degrade_granule(a: &mut SiftMpostAccC, part_id: u64, h: &SiftScopeGranHeadC) {
     unsafe {
         if h.member.has_min_max {
             sift_mpost_note_coarse(a, part_id, h.member.min, h.member.max);
@@ -180,7 +180,7 @@ unsafe fn mpost_degrade_granule(a: *mut SiftMpostAccC, part_id: u64, h: &SiftSco
     }
 }
 unsafe fn mpost_begin_granule(
-    a: *mut SiftMpostAccC,
+    a: &mut SiftMpostAccC,
     part_id: u64,
     h: &SiftScopeGranHeadC,
     has_rows: bool,
@@ -211,7 +211,12 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        if !mpost_begin_granule(a, part_id, hr, hr.nrows > 0 && hr.member.nnull != hr.nrows) {
+        if !mpost_begin_granule(
+            &mut *a,
+            part_id,
+            hr,
+            hr.nrows > 0 && hr.member.nnull != hr.nrows,
+        ) {
             return SiftStatus::Ok;
         }
         if hr.member.has_min_max && hr.member.nnull == 0 && hr.member.min == hr.member.max {
@@ -221,7 +226,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
             let hsr = &*homes;
             if hsr.nruns > 0 {
                 if !mpost_can_fit(&*a, hsr.nruns) {
-                    mpost_degrade_granule(a, part_id, hr);
+                    mpost_degrade_granule(&mut *a, part_id, hr);
                     return SiftStatus::Ok;
                 }
                 for i in 0..(hsr.nruns as usize) {
@@ -250,7 +255,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
                 return SiftStatus::Ok;
             }
         }
-        mpost_degrade_granule(a, part_id, hr);
+        mpost_degrade_granule(&mut *a, part_id, hr);
         SiftStatus::Ok
     }
 }
@@ -266,7 +271,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
 ) -> SiftStatus {
     unsafe {
         let hr = &*h;
-        if !mpost_begin_granule(a, part_id, hr, n > 0 && !members.is_null()) {
+        if !mpost_begin_granule(&mut *a, part_id, hr, n > 0 && !members.is_null()) {
             return SiftStatus::Ok;
         }
         let mut uniq = Vec::with_capacity(n as usize);
@@ -283,9 +288,9 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
         uniq.dedup();
         if !mpost_can_fit(&*a, uniq.len() as u32) {
             if hr.member.has_min_max {
-                sift_mpost_note_coarse(a, part_id, hr.member.min, hr.member.max);
+                sift_mpost_note_coarse(&mut *a, part_id, hr.member.min, hr.member.max);
             } else {
-                sift_mpost_note_coarse(a, part_id, uniq[0], uniq[uniq.len() - 1]);
+                sift_mpost_note_coarse(&mut *a, part_id, uniq[0], uniq[uniq.len() - 1]);
             }
             return SiftStatus::Ok;
         }

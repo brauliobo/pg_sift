@@ -396,10 +396,10 @@ pub fn list_hash_impl(l: *const sift_abi::PgList) -> Result<u64, SiftError> {
     }
     Ok(h)
 }
-pub unsafe fn sift_node_hash(n: *const c_void) -> u64 {
+pub fn sift_node_hash(n: *const c_void) -> u64 {
     ile_pg_entry!(0, { node_hash_impl(n) })
 }
-pub unsafe fn sift_list_hash(l: *const sift_abi::PgList) -> u64 {
+pub fn sift_list_hash(l: *const sift_abi::PgList) -> u64 {
     ile_pg_entry!(0, { list_hash_impl(l) })
 }
 /* ---- jsonb/jsonpath literal leaves ---- */

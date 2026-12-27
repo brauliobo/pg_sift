@@ -371,7 +371,7 @@ fn key_of_batch_row(
         any_null |= isnull;
     }
     if any_null {
-        unsafe { sift_dkey_reset(&mut st.kb) };
+        sift_dkey_reset(&mut st.kb);
         join_host::ext::tail::distinct(u64_pm(&mut st.kb), 0, 1, &[])?[0];
     } else {
         join_host::ext::tail::distinct(

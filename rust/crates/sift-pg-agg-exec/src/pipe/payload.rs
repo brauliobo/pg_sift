@@ -58,7 +58,7 @@ pub unsafe fn sift_rs_agg_pipe_level_of(
     p: *mut CSiftAggPipe,
     l: i32,
     out: *mut *mut CSiftAggPipeBatch,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(level_of(p, l).map(|batch| *out = batch), err) }
 }

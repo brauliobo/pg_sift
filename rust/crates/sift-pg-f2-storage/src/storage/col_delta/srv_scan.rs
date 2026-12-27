@@ -382,7 +382,7 @@ unsafe fn point_map_impl(
     pin: *mut CSiftF2PartPin,
     snap: *mut sift_abi::HostSnap,
     g: u32,
-    map_out: *mut *const CSiftColDeltaPartMap,
+    map_out: &mut *const CSiftColDeltaPartMap,
 ) -> Result<bool, SiftError> {
     unsafe {
         let p = sift_cdi_point_pred(rel, s);
@@ -439,7 +439,7 @@ unsafe fn point_map_impl(
         sift_col_delta_collector_free(collector);
         sift_pg_base::pg::error::check_status(tst, &teb)?;
         (*dst).map = map;
-        sift_pg_base::guard::write_opt(map_out, map);
+        *map_out = map;
         Ok(true)
     }
 }
@@ -551,7 +551,7 @@ pub(crate) unsafe fn sift_cdi_map_exceptions(
     map: *const CSiftColDeltaPartMap,
     schema: *const CSiftColSchema,
     exc: *const CVariantExcSummary,
-    nexc: *mut c_int,
+    nexc: &mut c_int,
 ) -> *const CVariantExcSummary {
     run_pg_out(ptr::null_mut(), exc, || unsafe {
         map_exceptions_impl(s, map, schema, exc, nexc)
@@ -570,7 +570,7 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions(
     snap: *mut sift_abi::HostSnap,
     only_g: u32,
     nexc: *mut c_int,
-    map_out: *mut *const CSiftColDeltaPartMap,
+    map_out: &mut *const CSiftColDeltaPartMap,
 ) -> *const CVariantExcSummary {
     unsafe {
         let exc = sift_f2_pin_exc(rel, pin.cast(), nexc);
@@ -584,11 +584,11 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions(
                     s, slot, rel, schema, e, tv, ver, pin, snap, only_g, &mut map,
                 )?
             {
-                sift_pg_base::guard::write_opt(map_out, map);
+                *map_out = map;
                 return map_exceptions_impl(s, map, schema, exc, nexc);
             }
             map = scan_begin_part_impl(s, slot, rel, schema, e, tv, ver, (*pin).part, snap)?;
-            sift_pg_base::guard::write_opt(map_out, map);
+            *map_out = map;
             map_exceptions_impl(s, map, schema, exc, nexc)
         })
     }

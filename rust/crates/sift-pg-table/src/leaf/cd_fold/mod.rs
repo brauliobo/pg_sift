@@ -176,13 +176,13 @@ pub fn cd_phase_visit(id: u32) {
     );
 }
 pub unsafe fn cd_trail_read_blk_try(
-    r: *const CSiftColDeltaPageReader,
+    r: &CSiftColDeltaPageReader,
     blk: u32,
     dst: *mut c_char,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let rd = unsafe { &*r };
+    let rd = r;
     unsafe { crate::leaf::cd_cb_read_try(rd.read as *mut c_void, rd.ctx, blk, dst, why_out, err) }
 }
 pub unsafe fn cd_entry_part_id(e: *const c_void) -> u64 {
@@ -194,13 +194,13 @@ pub unsafe fn cd_fo_env_open(
     parts: *const c_void,
     np: c_int,
     hz_u64: u64,
-    out_store: *mut *mut c_void,
-    out_ncols: *mut c_int,
-    out_cx: *mut *mut sift_abi::HostMemCtx,
-    out_hc: *mut *mut c_void,
+    out_store: &mut *mut c_void,
+    out_ncols: &mut c_int,
+    out_cx: &mut *mut sift_abi::HostMemCtx,
+    out_hc: &mut *mut c_void,
     out_hz: *mut CSiftColDeltaHorizon,
-    out_parts: *mut *mut c_void,
-    out_pe: *mut *mut c_void,
+    out_parts: &mut *mut c_void,
+    out_pe: &mut *mut c_void,
 ) {
     unsafe {
         crate::common::tbl_pg_void(rel, || {
@@ -325,7 +325,7 @@ pub unsafe fn cd_fo_apply_gran(
     part_id: u64,
     pg: u64,
     r0: u32,
-    it: *mut CSiftColDeltaPatchIter,
+    it: &mut CSiftColDeltaPatchIter,
     rows_p: *mut c_void,
     rel_ext: *mut *mut CSiftExtent,
     nrel: *mut c_int,
@@ -474,9 +474,9 @@ pub unsafe fn cd_fo_place_leaf(
     nout: c_int,
     want: *const u64,
     nwant: c_int,
-    out_pl: *mut *mut c_void,
-    out_npl: *mut c_int,
-    out_twice: *mut bool,
+    out_pl: &mut *mut c_void,
+    out_npl: &mut c_int,
+    out_twice: &mut bool,
 ) {
     let mut eb = SiftErrBuf::default();
     let v = unsafe {

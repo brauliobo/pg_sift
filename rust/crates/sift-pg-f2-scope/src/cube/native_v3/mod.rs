@@ -187,7 +187,7 @@ unsafe fn build_part_dir_raw(
 pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     dir: *mut c_void,
-    nsec: *mut u32,
+    nsec: &mut u32,
     em: *const c_void,
     hdr: *const c_void,
     err: *mut SiftErrBuf,
@@ -272,7 +272,7 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
 pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     dir: *mut c_void,
-    nsec: *mut u32,
+    nsec: &mut u32,
     pcontrib: *const crate::cube::abi::SiftScopeSectionC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -425,7 +425,7 @@ pub(crate) unsafe fn v3_route_read_hdr_inner(
 pub unsafe fn sift_rs_f2a_v3_meta_open(
     m: *mut crate::cube::abi::SiftScopeMetaC,
     lazy: bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -441,7 +441,7 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
             Ok(v) => v,
             Err(st) => return st,
         };
-        sift_f2a_meta_v3_set_root(m, &root);
+        sift_f2a_meta_v3_set_root(&mut *m, &root);
         let p_sz = size_of::<ScopePartitionV3C>() as u64;
         let run_sz = size_of::<ScopeGenerationRunV3C>() as u64;
         let st_sz = size_of::<ScopeStreamV3C>() as u64;

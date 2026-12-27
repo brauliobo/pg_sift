@@ -28,7 +28,7 @@ thread_local! {
 unsafe fn tuple_map_hash(
     heap: *mut HostRel,
     tup: *mut c_void,
-    spec: *const JournalMapSpec,
+    spec: &JournalMapSpec,
 ) -> Result<(i64, bool), SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(18, 1);
@@ -133,15 +133,15 @@ unsafe fn capture_maps(
             let mut h_old = 0i64;
             let mut h_new = 0i64;
             if mode == 1 {
-                (h_old, has_old) = tuple_map_hash(heap, old, spec)?;
+                (h_old, has_old) = tuple_map_hash(heap, old, &*spec)?;
                 has_new = has_old;
                 h_new = h_old;
             } else if mode == 2 {
                 if !old.is_null() {
-                    (h_old, has_old) = tuple_map_hash(heap, old, spec)?;
+                    (h_old, has_old) = tuple_map_hash(heap, old, &*spec)?;
                 }
                 if !repl.is_null() {
-                    (h_new, has_new) = tuple_map_hash(heap, repl, spec)?;
+                    (h_new, has_new) = tuple_map_hash(heap, repl, &*spec)?;
                 }
             }
             let (kind, eflags) =

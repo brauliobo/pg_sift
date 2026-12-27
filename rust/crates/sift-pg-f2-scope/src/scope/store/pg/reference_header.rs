@@ -5,9 +5,9 @@ pub(crate) unsafe fn sift_pg_scope_am_ref_header(
     st: *const CSiftScopeStorage,
     sref: *mut CSiftManifestScopeRef,
     hdr: *mut sift_f2_wire::caps::SiftDerivedLinkHeader,
-    found_out: *mut bool,
+    found_out: &mut bool,
     has_ref_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *has_ref_out = false;

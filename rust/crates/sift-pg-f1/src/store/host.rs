@@ -108,7 +108,7 @@ pub unsafe fn sift_tbl_seg_unfrozen(e: *const c_void) -> bool {
     unsafe { a.read() };
     a.b0
 }
-pub fn relid_is_sift_table_op(relid: u32, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+pub fn relid_is_sift_table_op(relid: u32, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     let mut a = pg_leaf!(StoreColumn; n0: 19, n1: relid);
     let st = unsafe { a.call(err) };
     if st.is_ok() { Ok(a.b0) } else { Err(st) }
@@ -218,7 +218,7 @@ pub fn lock_buf_op(
     buf: i32,
     lock_mode: u32,
     cond_ok: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut b, mut pg) = (buf, ptr::null_mut());
     read_buf_op(
@@ -291,7 +291,7 @@ pub fn cond_lock_page(
     blk: u32,
     excl: bool,
     got: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(StoreLock; p0: rel, n0: 1, n1: blk, b0: excl);
     let st = unsafe { a.call(err) };
@@ -335,7 +335,7 @@ pub fn raise_damage_data(
     rel: *mut HostRel,
     msg: &str,
     detail: Option<&str>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     raise_damage_op(0, rel, msg, detail, None, err)
 }
@@ -401,7 +401,7 @@ pub fn raise_ereport(
 pub fn quote_ident_str(
     rel: *mut HostRel,
     qualified: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<String, SiftStatus> {
     unsafe {
         let mut a = pg_leaf!(StoreReport; p0: rel);
@@ -522,7 +522,7 @@ pub(crate) fn cseg_open_op(
     rel: *mut HostRel,
     entry: *const c_void,
     mcxt: *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut oa = pg_leaf!(StoreCatalog; n0: 4, p0: rel, p1: entry.cast_mut(), p3: mcxt);
     let st = unsafe { oa.call(err) };
@@ -534,7 +534,7 @@ pub(crate) fn edit_page_bytes_op(
     off: usize,
     src: *const u8,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(StoreWal; p0: rel, p1: src.cast_mut(), i0: i64::from(buf), u0: off as u64, u1: len as u64, n0: 9);
     unsafe { a.call(err) }
@@ -590,7 +590,7 @@ pub(crate) fn xlog_edit_one<F>(
     rel: *mut HostRel,
     buf: i32,
     flags: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     f: F,
 ) -> SiftStatus
 where
@@ -612,7 +612,7 @@ pub(crate) fn check_page_loop_bound(
     vis: u32,
     buf: i32,
     msg: &str,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if vis > 4096 {
@@ -634,7 +634,7 @@ pub(crate) fn tbl_refresh_dir_op(
     rel: *mut HostRel,
     st_rel: *mut c_void,
     full: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const c_void, SiftStatus> {
     unsafe {
         let mut ra = StoreCatalog::default();
@@ -679,7 +679,7 @@ pub fn wt_open_op(
     let st = unsafe { wa.call(err) };
     if st.is_ok() { Ok(wa.p1) } else { Err(st) }
 }
-pub fn wt_finish_op(wt: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub fn wt_finish_op(wt: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     let mut fa = pg_leaf!(StoreLock; n0: 9, p0: wt);
     unsafe { fa.call(err) }
 }
@@ -687,7 +687,7 @@ pub(crate) fn xlog_edit_two<F>(
     rel: *mut HostRel,
     b0: i32,
     b1: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     f: F,
 ) -> SiftStatus
 where

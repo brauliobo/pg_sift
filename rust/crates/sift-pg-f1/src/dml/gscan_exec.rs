@@ -30,6 +30,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 const SB_KEYS: u64 = (SIFT_SB_PAGES as u64) << 16;
 #[repr(C)]
 struct VisArg {
@@ -120,7 +122,7 @@ unsafe extern "C" fn gscan_vis_sb(arg: *mut c_void, sb: u32, pm: *mut u64) {
 unsafe extern "C" fn gscan_vis_pg(arg: *mut c_void, blk: u32, om: *mut u64) -> c_int {
     unsafe {
         let v = &*arg.cast::<VisArg>();
-        sift_tbl_filter_page_vers(v.rel, (&raw const v.ss), blk, om, false)
+        sift_tbl_filter_page_vers(v.rel, &v.ss, blk, om, false)
     }
 }
 fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, SiftError> {
@@ -411,8 +413,11 @@ pub(crate) fn find_tid_rs(
                 }
                 continue;
             }
-            let start =
-                sift_rs_f1_gscan_block_start(u.tid.as_ptr().cast::<CItemPointer>(), u.n, vb);
+            let start = sift_rs_f1_gscan_block_start(
+                opt_slice(u.tid.as_ptr().cast::<CItemPointer>(), u.n as usize),
+                u.n,
+                vb,
+            );
             let mut j = start as usize;
             while j < u.n as usize && u.tid[j].block() == vb {
                 if u.tid[j].ip_posid == tid.ip_posid {
@@ -425,8 +430,8 @@ pub(crate) fn find_tid_rs(
     }
 }
 /* ---- Public Rust API for F1 scan/core/slot modules ---- */
-pub(crate) fn gscan_rel_nav_rs(g: *mut GscanState) -> (*mut sift_abi::HostRel, *mut c_void) {
-    let gs = unsafe { &*g };
+pub(crate) fn gscan_rel_nav_rs(g: &GscanState) -> (*mut sift_abi::HostRel, *mut c_void) {
+    let gs = g;
     (gs.rel, gs.nav)
 }
 pub(crate) fn gscan_begin_rs(
@@ -446,7 +451,7 @@ pub(crate) fn gscan_begin_rs(
             let segs_p: *const CSiftSegEntry = ptr_at(dir.cast_mut(), dir_off::SEGS).cast();
             let own = if point {
                 let mut n = 0i64;
-                for s in sift_pg_base::guard::opt_slice(segs_p, nsegs.max(0) as usize) {
+                for s in opt_slice(segs_p, nsegs.max(0) as usize) {
                     if s.kind == SIFT_SEG_IMMUTABLE && s.sb_lo <= fetch_sb && s.sb_hi >= fetch_sb {
                         n += 1;
                     }
@@ -456,7 +461,7 @@ pub(crate) fn gscan_begin_rs(
                 wr_at::<c_int>(d, dir_off::NSEGS, 0);
                 let out_segs: *mut CSiftSegEntry = ptr_at(d, dir_off::SEGS).cast();
                 let mut out_n = 0usize;
-                for s in sift_pg_base::guard::opt_slice(segs_p, nsegs.max(0) as usize) {
+                for s in opt_slice(segs_p, nsegs.max(0) as usize) {
                     if s.kind == SIFT_SEG_IMMUTABLE && s.sb_lo <= fetch_sb && s.sb_hi >= fetch_sb {
                         *out_segs.add(out_n) = *s;
                         out_n += 1;
@@ -504,10 +509,7 @@ pub(crate) fn gscan_begin_rs(
             let mut schemas: Vec<*const c_void> = Vec::new();
             let mut layouts: Vec<*const c_void> = vec![ptr::null(); own_n.max(1)];
             let mut ncols = 0usize;
-            for (i, s) in sift_pg_base::guard::opt_slice(own_segs, own_n)
-                .iter()
-                .enumerate()
-            {
+            for (i, s) in opt_slice(own_segs, own_n).iter().enumerate() {
                 if s.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
@@ -545,10 +547,16 @@ pub(crate) fn gscan_begin_rs(
                 let mut leaf = vec![-1; natts + 1];
                 let exc = sift_rs_f1_gscan_src_map(
                     natts as c_int,
-                    if nc > 0 { atts.as_ptr() } else { ptr::null() },
-                    if nc > 0 { hp.as_ptr() } else { ptr::null() },
+                    opt_slice(
+                        if nc > 0 { atts.as_ptr() } else { ptr::null() },
+                        (nc as c_int).max(0) as usize,
+                    ),
+                    opt_slice(
+                        if nc > 0 { hp.as_ptr() } else { ptr::null() },
+                        (nc as c_int).max(0) as usize,
+                    ),
                     nc as c_int,
-                    leaf.as_mut_ptr(),
+                    opt_slice_mut(leaf.as_mut_ptr(), ((natts as c_int).max(0) as usize) + 1),
                 );
                 sources.push(GroupSrc {
                     src,
@@ -624,8 +632,8 @@ pub(crate) fn gscan_end_rs(g: *mut GscanState) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) fn gscan_ref_rs(g: *mut GscanState) {
-    unsafe { (*g).refs += 1 };
+pub(crate) fn gscan_ref_rs(g: &mut GscanState) {
+    g.refs += 1;
 }
 pub(crate) fn gscan_unref_rs(g: *mut GscanState) {
     let gs = unsafe { &mut *g };
@@ -715,7 +723,10 @@ pub(crate) fn gscan_block_rs(
         for k in 0..gs.cu.len() {
             let n = gs.cu[k].n as usize;
             let first = sift_rs_f1_gscan_block_start(
-                gs.cu[k].tid.as_ptr().cast::<CItemPointer>(),
+                opt_slice(
+                    gs.cu[k].tid.as_ptr().cast::<CItemPointer>(),
+                    (n as u32) as usize,
+                ),
                 n as u32,
                 vblock,
             ) as usize;

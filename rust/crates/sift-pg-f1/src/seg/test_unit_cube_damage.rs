@@ -26,6 +26,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLTAG_JNULL;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const DAMAGE_POSITIONS: u32 = 600;
 use crate::seg::test_set_damage::TEST_VALS;
@@ -94,7 +95,7 @@ pub unsafe extern "C" fn sift_test_cube_damage(
         let mut eb = SiftErrBuf::uninit_header();
         r.blobs += 1;
         let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
-        if sift_cpagg_decode(sc, blob, len, cx, h.as_mut_ptr()) {
+        if sift_cpagg_decode(sc, opt_slice(blob, len as usize), len, cx, h.as_mut_ptr()) {
             let hv = h.assume_init();
             r.intact += 1;
             r.minmax += i64::from(hv.dim[0].minmax);
@@ -110,7 +111,13 @@ pub unsafe extern "C" fn sift_test_cube_damage(
             let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
             copy[..l as usize].copy_from_slice(&orig[..l as usize]);
             r.cut += 1;
-            if sift_cpagg_decode(sc, copy.as_ptr(), l, cx, h.as_mut_ptr()) {
+            if sift_cpagg_decode(
+                sc,
+                opt_slice(copy.as_ptr(), l as usize),
+                l,
+                cx,
+                h.as_mut_ptr(),
+            ) {
                 r.cut_accepted += 1;
             }
             if !spec.is_null() {
@@ -129,7 +136,13 @@ pub unsafe extern "C" fn sift_test_cube_damage(
                 if !spec.is_null() {
                     r.census_odd += census_odd_units(sc, spec, copy.as_ptr(), len, eblob, eff_elen);
                 }
-                if sift_cpagg_decode(sc, copy.as_ptr(), len, cx, h.as_mut_ptr()) {
+                if sift_cpagg_decode(
+                    sc,
+                    opt_slice(copy.as_ptr(), len as usize),
+                    len,
+                    cx,
+                    h.as_mut_ptr(),
+                ) {
                     let hv = h.assume_init();
                     r.accepted += 1;
                     if !cube_sound(&*(sc), &hv) {

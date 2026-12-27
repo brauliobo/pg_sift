@@ -1,5 +1,6 @@
 use crate::common::host_out;
 use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS};
+use crate::guard::opt_slice;
 use crate::store::relocate::{
     RsShrinkLayout, SPACE_MIN_RUN_BLOCKS, ShiftPiece, ShrinkSeg, load_free_extents,
     load_shift_pieces, pack_shift_pieces, relocation_leaves_spare, relocation_pick, shift_finish,
@@ -15,7 +16,7 @@ use sift_f1_store::dir_substrate::wire::SiftSegKind;
 pub(crate) unsafe fn sift_rs_f1_store_shrink(
     rel: *mut HostRel,
     wt: *mut c_void,
-    entry_ptr: *const CSiftSegEntry,
+    entry_ptr: &CSiftSegEntry,
     keep: u32,
     budget: u64,
     entry_new_out: *mut CSiftSegEntry,
@@ -24,7 +25,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
     written_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let entry = &*entry_ptr;
+        let entry = entry_ptr;
         let mut hdrcopy = [0u8; SIFT_BLCKSZ];
         let (nextents, orig_ext, pieces) = load_shift_pieces(rel, entry, keep, &mut hdrcopy)?;
         let maxblocks = (budget / (SIFT_BLCKSZ as u64)).saturating_sub(1);
@@ -87,7 +88,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
             &mut chain_ptr,
             &mut nchain,
         );
-        let segs_slice = crate::guard::opt_slice(segs_ptr, nsegs as usize);
+        let segs_slice = opt_slice(segs_ptr, nsegs as usize);
         let mut segs = Vec::new();
         for s in segs_slice {
             if s.kind != SiftSegKind::Immutable as u8 {
@@ -199,12 +200,8 @@ fn shrink_seg_fits(free: &mut [CSiftFreeExtent], s: &ShrinkSeg, keep: u32) -> bo
     }
     relocation_leaves_spare(free, nparts + 1, 0)
 }
-pub(crate) unsafe fn sift_store_shrink_fits(
-    l: *const RsShrinkLayout,
-    keep: u32,
-    chain_spare: u32,
-) -> bool {
-    let lay = unsafe { &*l };
+pub(crate) fn sift_store_shrink_fits(l: &RsShrinkLayout, keep: u32, chain_spare: u32) -> bool {
+    let lay = l;
     let mut free = lay.free.clone();
     for s in &lay.segs {
         if s.end <= keep {

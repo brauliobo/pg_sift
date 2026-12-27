@@ -56,7 +56,7 @@ unsafe fn bound_entry(
     }
 }
 unsafe fn set_entry(
-    s: *const SiftF1SrcC,
+    s: &SiftF1SrcC,
     quals: *const c_void,
     set: c_int,
     out: &mut SiftSrcPruneC,
@@ -80,7 +80,7 @@ unsafe fn set_entry(
             )? as *mut SiftSrcPruneC;
             let mut n: c_int = 0;
             for b in bd.iter().take(nb.max(0) as usize) {
-                let l = int_leaf(&*(s), b.slot);
+                let l = int_leaf(s, b.slot);
                 if !l.is_null() {
                     let lr = &*l;
                     let item = if b.isnull {
@@ -195,7 +195,7 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
         if !quals.is_null() {
             let nsets = sift_srcfold_nsets(quals);
             for i in 0..nsets {
-                if set_entry(sp, quals, i, &mut *prune.add(np as usize))? {
+                if set_entry(&*sp, quals, i, &mut *prune.add(np as usize))? {
                     np += 1;
                 }
             }
@@ -250,8 +250,8 @@ pub(crate) unsafe fn f1_source_range_impl(
 }
 pub(crate) unsafe fn sift_rs_f1_source_range(
     base: *mut c_void,
-    range: *const SiftF1RangeC,
+    range: &SiftF1RangeC,
     cube: *const c_void,
 ) -> Result<(), SiftError> {
-    unsafe { f1_source_range_impl(base, &*range, cube) }
+    unsafe { f1_source_range_impl(base, range, cube) }
 }

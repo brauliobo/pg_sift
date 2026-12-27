@@ -33,6 +33,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PCUBE_ELEMENTS;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 /* ---- 2. V2 builder & streaming API replacing col/f2/preagg/v2.c ---- */
 #[unsafe(no_mangle)]
@@ -214,7 +216,7 @@ unsafe fn stream_section(
                 max_groups = u64::from(ncells[k]);
             }
         }
-        if !images.is_null() && !sift_preagg_v2_remap_images(b, 1, images, sr.plan.ncols) {
+        if !images.is_null() && !sift_preagg_v2_remap_images(&mut *b, 1, images, sr.plan.ncols) {
             return ptr::null_mut();
         }
         let mut bytes = (*b).dist.len;
@@ -435,7 +437,11 @@ pub(crate) unsafe fn sift_preagg_images_begin(
             *dicts.add(c) = (*images).provisional.add(c);
         }
         pg_global::result(|| {
-            sift_rs_preagg_images_new(ncols, active, nactive, &raw mut (*images).rs)
+            sift_rs_preagg_images_new(
+                ncols,
+                opt_slice(active, nactive.max(0) as usize),
+                &raw mut (*images).rs,
+            )
         });
         sift_host_free(active);
         (*images).reset_cb = PgMcxtCallback {
@@ -534,7 +540,7 @@ pub(crate) unsafe fn sift_preagg_image_codes(
                 selected,
                 strip_header,
                 dict,
-                codes,
+                opt_slice_mut(codes, nrows.max(0) as usize),
                 prov,
                 &mut ok,
             )

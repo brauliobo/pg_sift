@@ -14,7 +14,7 @@ use crate::f2::storage::abi::granule::{
 };
 use crate::f2::storage::common::{corrupt_err, oom_err, unsupported_err};
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
@@ -163,7 +163,7 @@ pub(crate) unsafe fn sift_rs_frame_strs(
     }
 }
 pub(crate) unsafe fn sift_rs_frames_strs(
-    c: *const CChunk,
+    c: &CChunk,
     k0: c_int,
     k1: c_int,
     p: *mut *const c_char,
@@ -174,7 +174,7 @@ pub(crate) unsafe fn sift_rs_frames_strs(
         if k1 <= k0 {
             return Ok(());
         }
-        let cr = &*c;
+        let cr = c;
         let f0 = (k0 as u32) / GRANULE_FRAME_ROWS;
         let f1 = ((k1 - 1) as u32) / GRANULE_FRAME_ROWS;
         let mut total = 0u64;
@@ -229,8 +229,8 @@ pub(crate) unsafe fn sift_rs_frames_strs(
     }
 }
 pub(crate) unsafe fn sift_rs_frames_strs_sel(
-    c: *const CChunk,
-    idx: *const u32,
+    c: &CChunk,
+    idx: &[u32],
     n: c_int,
     p: *mut *const c_char,
     len: *mut u32,
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
         if cnt_n == 0 {
             return Ok(());
         }
-        let islice = slice::from_raw_parts(idx, cnt_n);
+        let islice = idx;
         let mut i = 0usize;
         while i < cnt_n {
             let frame = islice[i] / GRANULE_FRAME_ROWS;
@@ -250,7 +250,7 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
             let mut fcnt: c_int = 0;
             let mut eb = SiftErrBuf::default();
             let st = crate::guard::run_ffi(&mut eb, || {
-                sift_rs_frame_strs(&*c, frame, &mut off, &mut bytes, &mut fcnt)
+                sift_rs_frame_strs(c, frame, &mut off, &mut bytes, &mut fcnt)
             });
             sift_pg_base::pg::error::check_status(st, &eb)?;
             let res = (|| -> Result<(), sift_host::SiftError> {
@@ -275,8 +275,8 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
 }
 pub(crate) unsafe fn sift_rs_frames_block_strs(
     c: *const CChunk,
-    offs: *mut *mut u32,
-    bytes: *mut *mut c_char,
+    offs: &mut *mut u32,
+    bytes: &mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nn = (*c).nnonnull as usize;
@@ -290,7 +290,7 @@ pub(crate) unsafe fn sift_rs_frames_block_strs(
         let mut all = ptr::null_mut();
         if nn > 0 {
             sift_rs_frames_strs(
-                c,
+                &*c,
                 0,
                 nn as c_int,
                 p_arr.as_mut_ptr(),
@@ -357,7 +357,7 @@ pub(crate) unsafe fn sift_rs_frame_f8_put(
         crate::guard::run_ffi(err, _f)
     }
 }
-unsafe fn for_each_frame_slice(
+fn for_each_frame_slice(
     cr: &CChunk,
     k0: c_int,
     k1: c_int,
@@ -445,7 +445,7 @@ pub(crate) unsafe fn sift_rs_frames_f8(
 }
 pub(crate) unsafe fn sift_rs_frames_f8_sel(
     c: *const CChunk,
-    idx: *const u32,
+    idx: &[u32],
     m: c_int,
     out: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
@@ -454,7 +454,7 @@ pub(crate) unsafe fn sift_rs_frames_f8_sel(
         if cnt_m == 0 {
             return Ok(());
         }
-        let (nn, islice) = ((*c).nnonnull, slice::from_raw_parts(idx, cnt_m));
+        let (nn, islice) = ((*c).nnonnull, idx);
         let mut fbuf = [0.0f64; GRANULE_FRAME_ROWS as usize];
         let mut i = 0usize;
         while i < cnt_m {
@@ -496,8 +496,8 @@ pub(crate) unsafe fn sift_rs_frames_ints(
     }
 }
 pub(crate) unsafe fn sift_rs_frames_ints_sel(
-    c: *const CChunk,
-    idx: *const u32,
+    c: &CChunk,
+    idx: &[u32],
     m: c_int,
     out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
@@ -505,7 +505,7 @@ pub(crate) unsafe fn sift_rs_frames_ints_sel(
     if cnt_m == 0 {
         return Ok(());
     }
-    let (cr, islice) = unsafe { (&*c, slice::from_raw_parts(idx, cnt_m)) };
+    let (cr, islice) = (c, idx);
     let mut fbuf = [0i64; GRANULE_FRAME_ROWS as usize];
     let mut i = 0usize;
     while i < cnt_m {

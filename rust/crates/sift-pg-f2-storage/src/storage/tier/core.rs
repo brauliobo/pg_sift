@@ -79,19 +79,16 @@ pub struct SiftTierPlanRangeC {
     pub gap_bytes: u64,
 }
 pub unsafe fn sift_tier_plan_ranges(
-    input: *const SiftTierRawRangeC,
+    input: &[SiftTierRawRangeC],
     nin: i32,
-    out: *mut *mut SiftTierPlanRangeC,
+    out: &mut *mut SiftTierPlanRangeC,
 ) -> i32 {
     unsafe {
-        if out.is_null() {
-            return 0;
-        }
         *out = ptr::null_mut();
-        if nin <= 0 || input.is_null() {
+        if nin <= 0 || input.is_empty() {
             return 0;
         }
-        let raw_c = slice::from_raw_parts(input, nin as usize);
+        let raw_c = input;
         let raw: Vec<RawRange> = raw_c.iter().map(|r| RawRange::new(r.off, r.len)).collect();
         let plan = PrefetchPlan::plan_default(&raw);
         if plan.ranges.is_empty() {

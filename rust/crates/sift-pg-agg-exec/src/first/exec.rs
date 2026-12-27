@@ -98,7 +98,7 @@ unsafe fn pass_new(
     f: &mut CSiftAggFirst,
     level: i32,
     out: &mut *mut FirstPass,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p_ptr = alloc_pg_bytes(f.cx, size_of::<FirstPass>(), 8, true, err).cast::<FirstPass>();
@@ -143,7 +143,7 @@ unsafe fn tab_insert(tab: *mut FirstEntry, cap: u32, e: FirstEntry) {
         *tab.add(i as usize) = e;
     }
 }
-unsafe fn tab_grow(p: &mut FirstPass, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn tab_grow(p: &mut FirstPass, err: &mut SiftErrBuf) -> SiftStatus {
     let ncap = (p.cap * 2).max(FIRST_MIN_CAP);
     unsafe {
         let n = alloc_pg_bytes(
@@ -174,7 +174,7 @@ unsafe fn hash_offer(
     f: &mut CSiftAggFirst,
     p: &mut FirstPass,
     slot: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut hash = 0u32;
@@ -245,7 +245,7 @@ unsafe fn pass_offer(
     f: &mut CSiftAggFirst,
     p: &mut FirstPass,
     slot: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = if !p.sort.is_null() {
@@ -262,7 +262,7 @@ unsafe fn pass_offer(
 unsafe fn pass_park_partitions(
     f: &mut CSiftAggFirst,
     p: &mut FirstPass,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         for i in 0..FIRST_PARTS {
@@ -298,7 +298,7 @@ pub unsafe fn sift_rs_agg_first_new(
     keys: *const CSiftAggFirstKeys,
     budget: u64,
     out: *mut *mut CSiftAggFirst,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let f_ptr =
@@ -325,7 +325,7 @@ pub unsafe fn sift_rs_agg_first_new(
 pub unsafe fn sift_rs_agg_first_offer(
     f_ptr: *mut CSiftAggFirst,
     slot: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let f = &mut *f_ptr;
@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_agg_first_next(
     f_ptr: *mut CSiftAggFirst,
     slot: *mut c_void,
     got_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let f = &mut *f_ptr;

@@ -172,7 +172,7 @@ pub unsafe fn sift_col_delta_pass_begin(
     ngens: c_int,
     live: *const u64,
     nlive: c_int,
-    hz: *const CSiftColDeltaHorizon,
+    hz: &CSiftColDeltaHorizon,
     fold_limit: u32,
 ) -> *mut SiftColDeltaPassRs {
     unsafe {
@@ -265,7 +265,7 @@ fn stream_records_impl(
     ngens: c_int,
     live: *const u64,
     nlive: c_int,
-    hz: *const CSiftColDeltaHorizon,
+    hz: &CSiftColDeltaHorizon,
     fold_limit: u32,
     freeze: bool,
     plan: &mut CSiftColDeltaCompactPlan,
@@ -389,22 +389,20 @@ fn stream_records_impl(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_delta_compact_stream(
+pub fn sift_rs_col_delta_compact_stream(
     src: &CSiftColDeltaPageSource,
     gens: *const u64,
     ngens: c_int,
     live: *const u64,
     nlive: c_int,
-    hz: *const CSiftColDeltaHorizon,
+    hz: &CSiftColDeltaHorizon,
     fold_limit: u32,
     freeze: bool,
-    plan: *mut CSiftColDeltaCompactPlan,
+    plan: &mut CSiftColDeltaCompactPlan,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        stream_records_impl(
-            src, gens, ngens, live, nlive, hz, fold_limit, freeze, &mut *plan,
-        )
-    }
+    stream_records_impl(
+        src, gens, ngens, live, nlive, hz, fold_limit, freeze, &mut *plan,
+    )
 }
 pub unsafe fn sift_col_delta_compact_plan_free(plan: *mut CSiftColDeltaCompactPlan) {
     unsafe {

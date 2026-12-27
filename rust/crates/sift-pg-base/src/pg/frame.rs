@@ -22,50 +22,30 @@ unsafe extern "C" {
     pub fn sift_ffi_frame_pop(f: *mut CSiftFfiFrame);
 }
 
-/// Initializes only the 24-byte header and leading NUL bytes in-place,
-/// avoiding a 1,304-byte stack copy on every `pg_rs_call_raw` / `pg_result_raw`.
-#[inline(always)]
-fn init_err_header(
-    slot: &mut core::mem::MaybeUninit<sift_abi::SiftErrBufUninit>,
-) -> *mut SiftErrBuf {
-    let base = slot.as_mut_ptr();
-    // SAFETY: `base` points to valid, aligned stack storage for `SiftErrBufUninit`.
-    unsafe {
-        core::ptr::addr_of_mut!((*base).status).write(SiftStatus::Ok as u32);
-        core::ptr::addr_of_mut!((*base).arg0).write(0);
-        core::ptr::addr_of_mut!((*base).arg1).write(0);
-        core::ptr::addr_of_mut!((*base).msg_len).write(0);
-        core::ptr::addr_of_mut!((*base).detail_len).write(0);
-        core::ptr::addr_of_mut!((*base).hint_len).write(0);
-        core::ptr::addr_of_mut!((*base).msg).cast::<u8>().write(0);
-        core::ptr::addr_of_mut!((*base).detail)
-            .cast::<u8>()
-            .write(0);
-        core::ptr::addr_of_mut!((*base).hint).cast::<u8>().write(0);
-    }
-    base.cast::<SiftErrBuf>()
-}
-
 #[inline(never)]
 unsafe fn pg_rs_call_raw(
     rel: *mut HostRel,
     data: *mut c_void,
-    call: unsafe fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
+    call: unsafe fn(*mut c_void, &mut SiftErrBuf) -> SiftStatus,
 ) {
     let mut frame = CSiftFfiFrame::default();
-    let mut eb_slot = core::mem::MaybeUninit::<sift_abi::SiftErrBufUninit>::uninit();
-    let eb_ptr = init_err_header(&mut eb_slot);
-    // SAFETY: pushes and pops the stack `SiftFfiFrame` around `call`.
-    let st = unsafe {
-        sift_ffi_frame_push(&mut frame, rel);
-        let st = call(data, eb_ptr);
-        sift_ffi_frame_pop(&mut frame);
-        st
-    };
-    if st != SiftStatus::Ok {
-        // SAFETY: `call` has returned and dropped all Rust locals; `sift_pg_raise_status` diverges
-        // and only reads initialized header/NUL-terminated string fields of `eb`.
-        unsafe { sift_pg_raise_status((&raw mut frame).cast::<c_void>(), st, eb_ptr) };
+    let failed = crate::guard::with_err_buf(|eb| {
+        // SAFETY: pushes and pops the stack `SiftFfiFrame` around `call`.
+        let st = unsafe {
+            sift_ffi_frame_push(&mut frame, rel);
+            let st = call(data, eb);
+            sift_ffi_frame_pop(&mut frame);
+            st
+        };
+        (st != SiftStatus::Ok).then(|| {
+            let raised = *eb;
+            eb.clear_header();
+            (st, raised)
+        })
+    });
+    if let Some((st, eb)) = failed {
+        // SAFETY: `call` has returned and dropped all Rust locals; `sift_pg_raise_status` diverges.
+        unsafe { sift_pg_raise_status((&raw mut frame).cast::<c_void>(), st, &eb) };
     }
 }
 
@@ -98,7 +78,7 @@ unsafe fn pg_result_raw(
 /// Must be called from a PostgreSQL thread with zero live Rust `Drop` values on the stack.
 pub unsafe fn pg_rs_call_or<F, R>(rel: *mut HostRel, f: F, before_raise: R)
 where
-    F: FnOnce(*mut SiftErrBuf) -> SiftStatus,
+    F: FnOnce(&mut SiftErrBuf) -> SiftStatus,
     R: FnOnce(SiftStatus, &SiftErrBuf),
 {
     let mut frame = CSiftFfiFrame::default();
@@ -122,10 +102,10 @@ where
 /// # Safety
 /// As [`pg_rs_call_or`].
 #[inline]
-pub unsafe fn pg_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(rel: *mut HostRel, f: F) {
-    unsafe fn invoke<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
+pub unsafe fn pg_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: *mut HostRel, f: F) {
+    unsafe fn invoke<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
         data: *mut c_void,
-        eb: *mut SiftErrBuf,
+        eb: &mut SiftErrBuf,
     ) -> SiftStatus {
         // SAFETY: `data` points to an initialized `ManuallyDrop<F>` invoked once.
         let func = unsafe { ptr::read(data.cast::<F>()) };
@@ -146,14 +126,14 @@ struct OutCall<T, F> {
 /// # Safety
 /// As [`pg_rs_call_or`].
 #[inline]
-pub unsafe fn pg_rs_call_out<T, F: FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus>(
+pub unsafe fn pg_rs_call_out<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus>(
     rel: *mut HostRel,
     out: T,
     f: F,
 ) -> T {
-    unsafe fn invoke<T, F: FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus>(
+    unsafe fn invoke<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus>(
         data: *mut c_void,
-        eb: *mut SiftErrBuf,
+        eb: &mut SiftErrBuf,
     ) -> SiftStatus {
         // SAFETY: `data` points to a live `OutCall<T, F>` invoked once.
         let ctx = unsafe { &mut *data.cast::<OutCall<T, F>>() };
@@ -220,14 +200,14 @@ pub mod global {
     /// # Safety
     /// As [`super::pg_rs_call_or`].
     #[inline]
-    pub unsafe fn call(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) {
+    pub unsafe fn call(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
         unsafe { super::pg_rs_call(ptr::null_mut(), f) }
     }
 
     /// # Safety
     /// As [`super::pg_rs_call_or`].
     #[inline]
-    pub unsafe fn call_out<T>(out: T, f: impl FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus) -> T {
+    pub unsafe fn call_out<T>(out: T, f: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus) -> T {
         unsafe { super::pg_rs_call_out(ptr::null_mut(), out, f) }
     }
 

@@ -4,6 +4,7 @@ use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64};
+use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 
 use sift_pg_runtime::runtime::maint::pick::{CAdmission, CDeferDbs};
@@ -479,7 +480,7 @@ fn quarantine_registry_spill_fsm_and_qset_cutover() {
             indexoid: 102,
             ..CQuarEntry::default()
         }];
-        sift_rs_quar_reap(&view, local.as_mut_ptr(), gone.as_ptr(), 1);
+        sift_rs_quar_reap(&view, local.as_mut_ptr(), opt_slice(gone.as_ptr(), 1), 1);
         assert_eq!(sift_rs_quar_find(&view, &k2), -1);
     }
 
@@ -498,7 +499,7 @@ fn quarantine_registry_spill_fsm_and_qset_cutover() {
     let l2 = RelFileLocator::new(1663, 5, 43);
     // SAFETY: valid test slices.
     unsafe {
-        sift_rs_qset_hash_rebuild(rel.as_ptr(), 0, at.as_mut_ptr(), 16);
+        sift_rs_qset_hash_rebuild(opt_slice(rel.as_ptr(), 0), 0, at.as_mut_ptr(), 16);
         assert!(sift_rs_qset_hash_add(
             rel.as_mut_ptr(),
             at.as_mut_ptr(),
@@ -520,8 +521,11 @@ fn quarantine_registry_spill_fsm_and_qset_cutover() {
             16,
             &l2
         ));
-        assert_eq!(sift_rs_qset_inline_find(rel.as_ptr(), n, &l2), 1);
-        sift_rs_qset_mirror_replace(9, rel.as_ptr(), n);
+        assert_eq!(
+            sift_rs_qset_inline_find(opt_slice(rel.as_ptr(), n as usize), n, &l2),
+            1
+        );
+        sift_rs_qset_mirror_replace(9, opt_slice(rel.as_ptr(), n as usize));
         assert_eq!(sift_rs_qset_mirror_gen(), 9);
         assert_eq!(sift_rs_qset_mirror_count(), 2);
         assert!(sift_rs_qset_mirror_has(&l1));

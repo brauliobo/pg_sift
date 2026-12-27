@@ -320,7 +320,7 @@ pub unsafe fn sift_ks_own_view(
     cx: *mut HostMemCtx,
     ptr_v: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut slot = ptr::null_mut();
     unsafe { crate::pg_prim::sift_cpg_mcxt_register_drop(cx, ptr_v, drop_fn, &mut slot, err) }
@@ -354,7 +354,7 @@ pub unsafe fn sift_ks_dir_read_try(
     rel: *mut HostRel,
     empty: bool,
     out: &mut CDirSnapView,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
@@ -395,7 +395,7 @@ pub unsafe fn sift_ks_write_run_try(
     nold: i32,
     format_minor: u8,
     meta_flag: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut out = sift_pg_base::try_status!(value, crate::common::init_strinfo(err));
@@ -520,7 +520,7 @@ pub unsafe fn sift_ks_write_run_try(
 pub unsafe fn sift_ks_unlock_merge_lock(rel: *mut HostRel) {
     unsafe { sift_cpg_unlock_page(rel, SIFT_KEYSTORE_MERGE_LOCK_BLKNO, EXCLUSIVE_LOCK) };
 }
-pub unsafe fn sift_ks_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_ks_check_interrupts_try(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_cpg_check_interrupts(err) }
 }
 pub(super) unsafe fn vs_refuse_rel(rel: *mut HostRel) {

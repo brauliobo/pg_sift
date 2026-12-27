@@ -12,7 +12,7 @@ use sift_pg_base::pg_leaf;
 pub(crate) fn tbl_seg_load_rs(
     rel: *mut sift_abi::HostRel,
     seg: &mut CSiftTblSeg,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     seg.npages = 0;
     let mut a = pg_leaf!(StoreCatalog; n0: 9, p0: rel, p1: ptr::from_mut(seg), n2: 0);
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_f1_idx_key_leaf(index: *mut sift_abi::HostRel) -> 
 }
 fn with_open_card_idx<F>(relid: u32, f: F)
 where
-    F: FnOnce(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
+    F: FnOnce(*mut c_void, &mut SiftErrBuf) -> SiftStatus,
 {
     unsafe {
         pg_global::call(|eb| {
@@ -467,7 +467,7 @@ pub extern "C" fn sift_rs_f1_tbl_cost_cb(
         0 => sift_rs_f1_tbl_window_distinct(a, b, flag),
         1 | 2 => {
             let (mut bu, mut fu) = (c, d);
-            unsafe { sift_rs_f1_tbl_add_col_price(a as u8, b, &mut bu, &mut fu) };
+            sift_rs_f1_tbl_add_col_price(a as u8, b, &mut bu, &mut fu);
             if id == 1 { bu } else { fu }
         }
         3 => sift_rs_f1_tbl_index_price(flag, a, b, c, d, e, f),

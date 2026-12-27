@@ -345,7 +345,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
                     nrings,
                     wide,
                     &mut topk_flags,
-                    err,
+                    &mut *err,
                 );
                 if st.is_ok() {
                     dir[nsec as usize].flags = topk_flags as u16;

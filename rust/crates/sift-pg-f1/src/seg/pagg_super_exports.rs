@@ -19,7 +19,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 pub unsafe fn sift_rs_cseg_super_fan(
     seg: *mut SiftColSegmentC,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -42,7 +42,7 @@ pub unsafe fn sift_rs_cseg_super_keyed(
 }
 pub unsafe fn sift_rs_cseg_super_count(
     seg: *mut SiftColSegmentC,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = cseg_super_count_impl(seg)?;
@@ -53,7 +53,7 @@ pub unsafe fn sift_rs_cseg_super_count(
 pub unsafe fn sift_rs_cseg_super_range(
     seg: *mut SiftColSegmentC,
     k: u32,
-    first: *mut u32,
+    first: &mut u32,
     n: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { super_range_impl(seg, k, first, n) }
@@ -62,7 +62,7 @@ pub unsafe fn sift_rs_cseg_super_at(
     seg: *mut SiftColSegmentC,
     u: u32,
     skip: u32,
-    k: *mut u32,
+    k: &mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -75,7 +75,7 @@ pub unsafe fn sift_rs_cseg_super_of(
     seg: *mut SiftColSegmentC,
     first: u32,
     n: u32,
-    k: *mut u32,
+    k: &mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -109,7 +109,7 @@ pub unsafe fn sift_rs_cseg_unit_pagemask(
     seg: *mut SiftColSegmentC,
     u: u32,
     pm: *mut u64,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = super_header(seg)?;
@@ -124,7 +124,7 @@ pub unsafe fn sift_rs_cseg_unit_pagemask(
 }
 pub unsafe fn sift_rs_cseg_sb_spans(
     seg: *mut SiftColSegmentC,
-    spans: *mut *const SiftCSbSpanC,
+    spans: &mut *const SiftCSbSpanC,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -277,9 +277,9 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
 pub(crate) unsafe fn sift_rs_cseg_super_cube(
     seg: *mut SiftColSegmentC,
     k: u32,
-    len: *mut u32,
+    len: &mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -293,9 +293,9 @@ pub(crate) unsafe fn sift_rs_cseg_super_cube(
 pub(crate) unsafe fn sift_rs_cseg_super_extra(
     seg: *mut SiftColSegmentC,
     k: u32,
-    len: *mut u32,
+    len: &mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -309,7 +309,7 @@ pub(crate) unsafe fn sift_rs_cseg_super_extra(
 pub unsafe fn sift_rs_cseg_super_rollup(
     seg: *mut SiftColSegmentC,
     k: u32,
-    len: *mut u32,
+    len: &mut u32,
     out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -321,7 +321,7 @@ pub unsafe fn sift_rs_cseg_super_rollup(
 pub unsafe fn sift_rs_cseg_super_days(
     seg: *mut SiftColSegmentC,
     k: u32,
-    len: *mut u32,
+    len: &mut u32,
     out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -339,7 +339,7 @@ pub unsafe fn sift_rs_cseg_super_days(
 pub unsafe fn sift_rs_cseg_super_sets(
     seg: *mut SiftColSegmentC,
     k: u32,
-    len: *mut u32,
+    len: &mut u32,
     out: *mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -358,7 +358,7 @@ pub unsafe fn sift_rs_cseg_super_sets(
 pub unsafe fn sift_rs_cseg_super_has_sets(
     seg: *mut SiftColSegmentC,
     k: u32,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let has = super_dset_mask_impl(seg, k)? != 0;
@@ -369,7 +369,7 @@ pub unsafe fn sift_rs_cseg_super_has_sets(
 pub unsafe fn sift_rs_cseg_super_dset_mask(
     seg: *mut SiftColSegmentC,
     k: u32,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mask = super_dset_mask_impl(seg, k)?;
@@ -380,7 +380,7 @@ pub unsafe fn sift_rs_cseg_super_dset_mask(
 pub unsafe fn sift_rs_cseg_super_has_rollup(
     seg: *mut SiftColSegmentC,
     k: u32,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let has = super_has_rollup_impl(seg, k)?;

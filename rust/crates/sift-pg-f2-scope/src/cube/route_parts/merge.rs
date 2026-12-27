@@ -404,17 +404,17 @@ unsafe fn stream_and_close_one_pool(
 }
 pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    old_sec: *const SiftScopeSectionC,
-    new_sec: *const SiftScopeSectionC,
+    old_sec: &SiftScopeSectionC,
+    new_sec: &SiftScopeSectionC,
     retired_gens: *const u64,
     nretired: u32,
     max_part_gen: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let empty = crate::f2::cube::empty_section();
-        let s0 = if old_sec.is_null() { empty } else { *old_sec };
-        let s1 = if new_sec.is_null() { empty } else { *new_sec };
+        let _empty = crate::f2::cube::empty_section();
+        let s0 = { *old_sec };
+        let s1 = { *new_sec };
         let secs = [s0, s1];
         route_merge_parts(
             out,

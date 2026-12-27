@@ -149,7 +149,7 @@ pub(crate) unsafe fn pin_slot_detach(s: *mut CGbufPinSlot) {
     }
 }
 #[inline]
-unsafe fn resowner_op(obj: *mut c_void, is_gbuf: bool, kind: i32) {
+fn resowner_op(obj: *mut c_void, is_gbuf: bool, kind: i32) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([10, i32::from(is_gbuf), kind])
         .p(0, obj);
@@ -394,8 +394,8 @@ pub(crate) unsafe fn sift_r3_gbuf_gone_cb(arg: *mut c_void) {
 }
 /* ---- Rust-only gbuf_ffi hooks ---- */
 pub unsafe fn sift_r3_gb_pin_cache_cx_try(
-    cx_out: *mut *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    cx_out: &mut *mut sift_abi::HostMemCtx,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = SiftF2StorReq::default().with_i32s([0]);
@@ -411,10 +411,10 @@ pub unsafe fn sift_r3_gb_pin_build_try(
     store: *mut sift_pg_table::types::CSiftF2Store,
     d: *const CPartDesc,
     part_id: u32,
-    pin_out: *mut *mut c_void,
-    relid_out: *mut u32,
-    relhash_out: *mut u32,
-    err: *mut SiftErrBuf,
+    pin_out: &mut *mut c_void,
+    relid_out: &mut u32,
+    relhash_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(*mut c_void, u32, u32), SiftError> {
@@ -524,7 +524,7 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
     ncols: u16,
     gb_out: &mut *mut c_void,
     old_cx_out: &mut *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(*mut c_void, *mut c_void), SiftError> {
@@ -601,7 +601,7 @@ pub unsafe fn sift_r3_gb_patch_try(
         .ptrs((patch as *mut c_void, gb));
     crate::storage::root::stor::st_op_res(6, &mut r)
 }
-pub unsafe fn sift_r3_gb_lru_hold(hold: *mut c_void) {
+pub fn sift_r3_gb_lru_hold(hold: *mut c_void) {
     let mut r = SiftF2StorReq::default().with_i32s([8, 13]).p(0, hold);
     st_fast(2, &mut r);
 }

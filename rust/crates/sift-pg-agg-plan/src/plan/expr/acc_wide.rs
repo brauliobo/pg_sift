@@ -18,7 +18,7 @@ pub unsafe fn sift_rs_acc_wide_add(
     l0: u64,
     l1: u64,
     l2: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -41,7 +41,7 @@ pub unsafe fn sift_rs_acc_wide_add(
 pub unsafe fn sift_rs_acc_wide_combine(
     dst: *mut SiftAggAcc,
     src: *const SiftAggAcc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

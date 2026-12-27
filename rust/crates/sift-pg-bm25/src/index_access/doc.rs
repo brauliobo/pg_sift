@@ -172,9 +172,9 @@ pub(crate) fn row_terms_impl(
     values: *const u64,
     isnull: *const bool,
     terms_out: *mut *mut SiftTermFreq,
-    nterms_out: *mut c_int,
-    dl_out: *mut u32,
-    len_out: *mut c_int,
+    nterms_out: &mut c_int,
+    dl_out: &mut u32,
+    len_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
         let cur_cx = bm25a_mcxt_current();
@@ -202,8 +202,8 @@ pub(crate) fn row_terms_impl(
 pub(crate) fn attr_array_set_impl(
     d: u64,
     max_n: c_int,
-    out_set: *mut *mut i64,
-    any_null: *mut bool,
+    out_set: &mut *mut i64,
+    any_null: &mut bool,
 ) -> Result<c_int, SiftError> {
     unsafe {
         *out_set = ptr::null_mut();
@@ -614,9 +614,9 @@ fn doctext_terms_impl(
     blk: u32,
     off: u16,
     terms_out: *mut *mut SiftTermFreq,
-    nterms_out: *mut c_int,
-    dl_out: *mut u32,
-    len_out: *mut c_int,
+    nterms_out: &mut c_int,
+    dl_out: &mut u32,
+    len_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut st = Bm25aDocTextState::default();
@@ -784,7 +784,7 @@ pub unsafe fn sift_bm25_keys_unique(
         }
     })
 }
-pub unsafe fn sift_attr_array_set(
+pub fn sift_attr_array_set(
     d: u64,
     max_n: c_int,
     out_set: &mut *mut i64,
@@ -801,10 +801,10 @@ pub unsafe extern "C" fn sift_attr_src(
 ) -> *mut CSiftAttrSrc {
     pg_call(ptr::null_mut(), || attr_src_impl(wt, mcxt))
 }
-pub unsafe fn sift_doc_next(c: *mut c_void) -> bool {
+pub fn sift_doc_next(c: *mut c_void) -> bool {
     pg_call(ptr::null_mut(), || doc_next_impl(c))
 }
-pub unsafe fn sift_doctext_writers_busy(index: *mut HostRel) -> bool {
+pub fn sift_doctext_writers_busy(index: *mut HostRel) -> bool {
     pg_call(index, || doctext_writers_busy_impl(index))
 }
 pub unsafe fn sift_doctext_open(index: *mut HostRel, settle: bool, windowed: bool) -> *mut c_void {
@@ -836,7 +836,7 @@ pub unsafe fn sift_doctext_exists(dt: *mut c_void, tid: *const c_void) -> bool {
         })
     }
 }
-pub unsafe fn sift_doctext_prime(dt: *mut c_void, c: *mut c_void) {
+pub fn sift_doctext_prime(dt: *mut c_void, c: *mut c_void) {
     pg_call(ptr::null_mut(), || doctext_prime_impl(dt, c));
 }
 pub unsafe fn sift_doctext_terms(

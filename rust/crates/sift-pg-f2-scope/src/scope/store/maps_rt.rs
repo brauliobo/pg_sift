@@ -133,7 +133,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_parent_phys(
     val_out: &mut i32,
     pd_out: &mut bool,
     hp_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &*p_ptr;
@@ -191,7 +191,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_decode_group_prep(
     keys_o: &mut *mut CSiftStrCell,
     gd: &mut CSiftGranuleDict,
     pd: &mut *const CMapDispatch,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let v = &*v_ptr;
@@ -271,7 +271,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_decode_val_col(
     flt: bool,
     vals: *mut i64,
     nl: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if flt {
@@ -457,7 +457,7 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
     first: u32,
     ng: u32,
     keep: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &*p_ptr;
@@ -481,7 +481,7 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
         let mut rs = sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err);
         if rs == SiftStatus::Ok {
             rs = super::members_scan_rt::member_mask_probe_rust(
-                p_ptr, part, leaf, local, ng, members, n, keep, err,
+                &*p_ptr, part, leaf, local, ng, members, n, keep, err,
             );
         }
         let _ = sift_pg_mcxt_switch(old.cast());
@@ -492,7 +492,7 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
 unsafe fn route_want_slots(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     members: &[i64],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<Vec<bool>>, SiftStatus> {
     unsafe {
         let p = &*p_ptr;
@@ -561,7 +561,7 @@ unsafe fn route_want_slots(
             for &hk in &all {
                 let (mut sc_buf, mut r_ptr) = (SiftScopeL2RootC::default(), ptr::null());
                 crate::check_status(sift_rs_f2a_scope_l2_find_ord(
-                    p.meta,
+                    &*p.meta,
                     hk,
                     &mut sc_buf,
                     ptr::null_mut(),
@@ -585,7 +585,7 @@ unsafe fn route_want_slots(
                     crate::check_status(sift_rs_f2a_scope_node_hits_any(
                         p.meta,
                         nd_ptr,
-                        sm.as_ptr(),
+                        &sm,
                         sm.len() as u32,
                         &mut hits,
                         err,
@@ -632,7 +632,7 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
     handled_out: &mut bool,
     ws_out: &mut Vec<bool>,
     has_ws_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *handled_out = false;
@@ -703,7 +703,7 @@ pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_time(
     tn: &mut u32,
     tm: &mut *const i64,
     tnl: &mut *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut t = SiftScopeRowsFullC::default();
@@ -734,7 +734,7 @@ pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_rest(
     n: u32,
     time: *mut i64,
     time_null: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let r = &mut *r_ptr.cast::<SiftScopeRowsFullC>();

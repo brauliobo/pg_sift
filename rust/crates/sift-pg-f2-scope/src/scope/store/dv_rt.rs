@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
     missing: *const u16,
     nmissing: u32,
     out_ptr: *mut CScopeDvDeltaEntry,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut prior = SiftScopeRowsFullC::default();
@@ -183,8 +183,8 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
 pub(crate) unsafe fn sift_f2b_hook_slot_dirty_run(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
-    dirty_out: *mut bool,
-    err: *mut SiftErrBuf,
+    dirty_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlot>());
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_begin(
     nparts: &mut i32,
     max_out: &mut u64,
     mask_out: &mut *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &mut *p_ptr;
@@ -278,7 +278,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
     mask_ptr: *const SiftScopeReadMaskC,
     grans: &mut *mut u32,
     ng_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *grans = ptr::null_mut();
@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
     rowset: &mut *mut c_void,
     page: &mut *mut c_void,
     old_cx: &mut *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let gone_cx = (*p_ptr).gone_cx;
@@ -425,7 +425,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
     g: u32,
     rows: *const u16,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &*p_ptr;
@@ -495,7 +495,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
     kf: &mut bool,
     nm: &mut u32,
     ms: &mut *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *hm = !p.meta.is_null();
@@ -506,13 +506,14 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
             return SiftStatus::Ok;
         }
         let (mut sc, mut r) = (SiftScopeL2RootC::default(), ptr::null());
-        let st = sift_rs_f2a_scope_l2_find_ord(p.meta, key, &mut sc, ptr::null_mut(), &mut r, err);
+        let st =
+            sift_rs_f2a_scope_l2_find_ord(&*p.meta, key, &mut sc, ptr::null_mut(), &mut r, err);
         if st != SiftStatus::Ok || r.is_null() {
             return st;
         }
         *kf = true;
         let mut nmonths = 0u32;
-        let st = sift_rs_f2a_scope_monthmap_nmonths(p.meta, r, &mut nmonths, err);
+        let st = sift_rs_f2a_scope_monthmap_nmonths(p.meta, &*r, &mut nmonths, err);
         if st != SiftStatus::Ok || nmonths == 0 {
             return st;
         }
@@ -520,7 +521,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_meta_key_months(
         let mut got = 0u32;
         crate::try_status!(sift_rs_f2a_scope_monthmap_buckets(
             p.meta,
-            r,
+            &*r,
             bk.as_mut_ptr(),
             nmonths,
             &mut got,
@@ -545,7 +546,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
     nk: &mut u32,
     ks: &mut *mut i64,
     ok: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *nk = 0;

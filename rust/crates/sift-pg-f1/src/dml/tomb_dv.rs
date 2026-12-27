@@ -69,30 +69,30 @@ fn to_rs_dv_rec(c: &CSiftDvRec) -> RsDvRec {
         data: c.data[..bytes].to_vec(),
     }
 }
-pub unsafe fn sift_dv_count(rows: *const u32, n: u32) -> u32 {
-    if n == 0 || rows.is_null() {
+pub fn sift_dv_count(rows: &[u32], n: u32) -> u32 {
+    if n == 0 || rows.is_empty() {
         return 0;
     }
-    let slice = unsafe { slice::from_raw_parts(rows, n as usize) };
+    let slice = rows;
     dv_count_slots(slice) as u32
 }
 pub unsafe fn sift_dv_encode(
     out: *mut *mut CSiftTomb,
-    nout: *mut u32,
-    cap: *mut u32,
+    nout: &mut u32,
+    cap: &mut u32,
     cxt: *mut HostMemCtx,
     generation: u64,
     part: u32,
     xid: u32,
     cid: u32,
-    rows: *const u32,
+    rows: &[u32],
     n: u32,
 ) -> u32 {
     unsafe {
-        if n == 0 || rows.is_null() || out.is_null() || nout.is_null() || cap.is_null() {
+        if n == 0 || rows.is_empty() || out.is_null() {
             return 0;
         }
-        let row_slice = slice::from_raw_parts(rows, n as usize);
+        let row_slice = rows;
         let Ok(encoded) = dv_encode(generation, part, xid, cid, row_slice) else {
             return 0;
         };

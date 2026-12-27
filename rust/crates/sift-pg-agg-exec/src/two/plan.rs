@@ -23,7 +23,7 @@ use sift_agg_two::plan_cost::{TwoArmCostEntry, TwoArmCostSummary, TwoDimCostEntr
 use sift_pg_base::abi::consts::{AGG_REFUSE_GROUP_MEMORY, AGG_REFUSE_NONE};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::sys::pg_layout;
-unsafe fn spine_private(t: &CTwoPlan, eb: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
+unsafe fn spine_private(t: &CTwoPlan, eb: &mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
     if t.ndims == 0 {
         return Ok(ptr::null_mut());
     }
@@ -64,7 +64,7 @@ unsafe fn build_two_path(
     output_rel: *mut HostRelOptInfo,
     having: *mut c_void,
     groups: f64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         super::labels::sift_two_plan_sort(t).map_err(|e| crate::guard::write_error(eb, &e))?;
@@ -271,7 +271,7 @@ unsafe fn compile_two_path(
     output_rel: *mut HostRelOptInfo,
     having: *mut c_void,
     groups: f64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         let mut spec: CSiftAggSpec = core::mem::zeroed();
@@ -397,7 +397,7 @@ unsafe fn two_plan_path_inner(
     best: *mut c_void,
     tlist: *mut c_void,
     custom_plans: *mut PgList,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut io = CTgvIo::default().integers(&[34]).ptrs((root, best));
     unsafe { two_call(TwoHostOp::Plan as u32, &mut io, eb) }?;

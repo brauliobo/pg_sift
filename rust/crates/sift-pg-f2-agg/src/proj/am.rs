@@ -128,7 +128,7 @@ pub(crate) unsafe fn f2as_proj_src_cb_rs(arg: *mut c_void) {
         c.ready = lr.b[0];
     }
 }
-unsafe fn f2_rel_index_list(rel: *const c_void, err: *mut SiftErrBuf) -> *mut sift_abi::PgList {
+unsafe fn f2_rel_index_list(rel: *const c_void, err: &mut SiftErrBuf) -> *mut sift_abi::PgList {
     let (st, rr) = unsafe { f2_ext1(sift_f2as_rel_info, rel.cast_mut(), err) };
     if st == SiftStatus::Ok {
         rr.p[1].cast()
@@ -136,7 +136,7 @@ unsafe fn f2_rel_index_list(rel: *const c_void, err: *mut SiftErrBuf) -> *mut si
         ptr::null_mut()
     }
 }
-pub unsafe fn sift_r3_pg_proj_am_indexes(rel: *const c_void, err: *mut SiftErrBuf) -> *mut c_void {
+pub unsafe fn sift_r3_pg_proj_am_indexes(rel: *const c_void, err: &mut SiftErrBuf) -> *mut c_void {
     unsafe {
         let mut idxs = ptr::null_mut();
         let am = (*(crate::host().sift_catalog)()).proj_am;
@@ -184,7 +184,7 @@ pub unsafe fn sift_r3_pg_proj_am_base_index(
     rel: *const c_void,
     heap: *mut HostRel,
     base: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         if base.is_null() || base == heap.cast() {
@@ -218,7 +218,7 @@ unsafe fn proj_quar_guard(
     cb_slot: usize,
     ctx: *mut c_void,
     why: &'static core::ffi::CStr,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let mut gr =
         SiftF2AsPgReq::default().ptrs((idx, cbs_ext().p[cb_slot], ctx, why.as_ptr().cast_mut()));
@@ -231,7 +231,7 @@ pub unsafe fn sift_r3_pg_proj_am_pick(
     spec: *mut c_void,
     all: f64,
     rest: *mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut qr = SiftF2AsPgReq::default().p(0, idx);
@@ -272,7 +272,7 @@ pub unsafe fn sift_r3_pg_proj_am_pick(
 pub(crate) unsafe fn f2_proj_am_source_err(
     ctx: *mut c_void,
     src: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let proj_ctx = ctx.cast::<crate::proj::ctx_key::CSiftAggProjCtx>();
 
@@ -469,7 +469,7 @@ pub unsafe extern "C" fn sift_agg_proj_am_explain(
 unsafe fn f2as_cov_proj_base(
     rel: *mut HostRel,
     req: *mut PgBitmapset,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *const c_char {
     unsafe {
         let col_am = (*(crate::host().sift_catalog)()).col_am;
@@ -509,7 +509,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
     root: *mut c_void,
     rel: *mut HostRel,
     table: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let mut rtr = SiftF2AsPgReq::default().p(0, root);

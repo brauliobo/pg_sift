@@ -97,7 +97,7 @@ unsafe fn sec_key_bound(
 pub(super) unsafe fn patch_desc_section(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
-    nsec: *mut u32,
+    nsec: &mut u32,
     tag: u16,
     old_sec: *const SiftScopeSectionC,
     pat_sec: *const SiftScopeSectionC,
@@ -253,7 +253,7 @@ unsafe fn patch_copy_rec<T: Default>(
 pub(super) unsafe fn begin_concat_sec(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
-    nsec: *mut u32,
+    nsec: &mut u32,
     tag: u16,
     a: *const SiftScopeSectionC,
     a_len: u64,

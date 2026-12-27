@@ -30,7 +30,7 @@ fn tid_span(
     g: u32,
     end: u32,
 ) -> Result<u32, SiftError> {
-    if !unsafe { sift_part_granule_fits(part, gs, gd) } {
+    if !sift_part_granule_fits(part, gs, gd) {
         return Err(corrupt_err(format!(
             "Granule {g} of the part is outside its section."
         )));

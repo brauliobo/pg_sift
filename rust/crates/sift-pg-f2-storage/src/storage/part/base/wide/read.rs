@@ -273,7 +273,7 @@ pub unsafe fn sift_r3_wide_open(
         Ok(())
     }
 }
-pub unsafe fn sift_r3_wide_read_bytes(
+pub fn sift_r3_wide_read_bytes(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
@@ -289,7 +289,7 @@ pub unsafe fn sift_r3_wide_read_ranges(
     n: c_int,
     dst_base: *mut c_char,
     mode: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {

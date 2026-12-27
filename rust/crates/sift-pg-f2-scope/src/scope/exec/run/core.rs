@@ -61,7 +61,7 @@ pub unsafe fn scope_key_code(
     typid: Oid,
     km: *mut c_void,
     d: Datum,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     let mut out = 0i64;
     let st = unsafe {
@@ -93,7 +93,7 @@ pub unsafe fn scope_key_datum(
     typid: Oid,
     km: *mut c_void,
     code: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Datum, SiftStatus> {
     let mut out = 0usize;
     let st = unsafe {
@@ -129,7 +129,7 @@ unsafe fn prepare_set(
     funcid: Oid,
     collid: Oid,
     set: &mut SiftScopeDimSetC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let (arr, isnull, _) = init_and_eval_expr(ps, expr, ec, err)?;
@@ -226,7 +226,7 @@ pub unsafe fn dim_sets_prepare(
     sp: &CScopeSpec,
     sc: *const sift_abi::HostScope,
     dx: &mut CSiftScopeDimExec,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let cm = unsafe { css_meta(css) };
     let layout = unsafe { crate::scope::exec::run::abi::scope_input_layout(sp, -1, cm.nexprs) };
@@ -259,7 +259,7 @@ pub unsafe fn dim_set_init_preds(
     pr: &crate::shared::SiftColPred,
     sc: *const sift_abi::HostScope,
     is_str: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<SiftScopeDimSetC, SiftStatus> {
     unsafe {
         let mut out = SiftScopeDimSetC {
@@ -302,7 +302,7 @@ pub unsafe fn meta_topk_in_reach_impl(
     nkeys: i32,
     hi: i64,
     want: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let hi_month = scope_month_of(hi);
@@ -310,7 +310,7 @@ pub unsafe fn meta_topk_in_reach_impl(
         for i in 0..(nkeys.max(0) as usize) {
             let key = *keys.add(i);
             let mut scratch = SiftScopeL2RootC::default();
-            let r = scope_l2_find(meta, key, &mut scratch, err)?;
+            let r = scope_l2_find(&*meta, key, &mut scratch, err)?;
             if r.is_null() {
                 continue;
             }
@@ -336,7 +336,7 @@ pub unsafe fn meta_topk_in_reach_impl(
             }
             let mut nb = 0u32;
             crate::check_status(crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_nmonths(
-                meta, r, &mut nb, err,
+                meta, &*r, &mut nb, err,
             ))?;
             if nb == 0 {
                 continue;
@@ -345,7 +345,7 @@ pub unsafe fn meta_topk_in_reach_impl(
             let mut got_nb = 0u32;
             crate::check_status(crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_buckets(
                 meta,
-                r,
+                &*r,
                 bk.as_mut_ptr(),
                 nb,
                 &mut got_nb,
@@ -417,7 +417,7 @@ unsafe fn members_covered_impl(
     key: i64,
     vals: *const i64,
     nvals: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let base = rel_open(base_oid, true, true, err)?;
@@ -501,7 +501,7 @@ pub unsafe fn verify_member_cover(
     member_cover_type: Oid,
     keys: &[i64],
     fallback: &mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if !sp.has_member_cover && !sp.has_member_rel && !sp.has_cover_probe {
@@ -746,7 +746,7 @@ unsafe fn fetch_live_key_members(
     snap: *mut sift_abi::HostSnap,
     km: *mut c_void,
     key: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut i64, i32, bool), SiftStatus> {
     unsafe {
         let (mut live, mut nlive, mut got) = (ptr::null_mut::<i64>(), 0i32, false);

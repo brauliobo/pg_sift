@@ -7,7 +7,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
     out: *mut SiftScopeCubeAccC,
     st_in: *mut SiftScopeDeltaStatsC,
     has_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut local = SiftScopeDeltaStatsC::default();
@@ -59,14 +59,14 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
     m: *const SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
     e: *const sift_abi::HostScopeEntity,
-    months: *mut *mut i32,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    months: &mut *mut i32,
+    n_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mr, rr) = (&*m, &*r);
         let mut nm = 0u32;
-        crate::try_status!(sift_rs_f2a_scope_monthmap_nmonths(m, r, &mut nm, err));
+        crate::try_status!(sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nm, err));
         let (mut more, mut nmore) = (ptr::null(), 0u32);
         crate::try_status!(sift_f2a_ent_added_months(
             e,
@@ -78,7 +78,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         let (mut excl_m, mut nexcl) = (ptr::null_mut(), 0u32);
         if (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len > 0 {
             let mut ord = u32::MAX;
-            crate::try_status!(sift_rs_f2a_scope_root_ordinal(m, r, &mut ord, err));
+            crate::try_status!(sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord, err));
             if ord != u32::MAX {
                 crate::try_status!(sift_rs_f2a_scope_excl_months(
                     m,
@@ -92,7 +92,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         let mut bk = vec![SiftScopeMonthBucketC::default(); (nm as usize).max(1)];
         if nm > 0 {
             let mut got = 0u32;
-            let st = sift_rs_f2a_scope_monthmap_buckets(m, r, bk.as_mut_ptr(), nm, &mut got, err);
+            let st = sift_rs_f2a_scope_monthmap_buckets(m, &*r, bk.as_mut_ptr(), nm, &mut got, err);
             if !st.is_ok() {
                 pfree(excl_m);
                 return st;
@@ -127,8 +127,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
     nadded: u32,
     removed: *const i64,
     nremoved: u32,
-    rc_out: *mut u32,
-    err: *mut SiftErrBuf,
+    rc_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if nadded + nremoved > SIFT_SCOPE_PATCH_MEMBERS {
@@ -200,7 +200,7 @@ pub(crate) unsafe fn fetch_member_cubes(
     e: *const sift_abi::HostScopeEntity,
     ids: &[i64],
     month: SiftScopeSpanC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut SiftScopeCubeAccC, Vec<bool>), SiftStatus> {
     unsafe {
         let n = ids.len();
@@ -238,7 +238,7 @@ unsafe fn free_member_cubes(cubes: *mut SiftScopeCubeAccC, has: &[bool], n: usiz
 pub(crate) unsafe fn sift_rs_f2a_inspect_roots_with_ring(
     m: *const SiftScopeMetaC,
     out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mr, mut n) = (&*m, 0i32);

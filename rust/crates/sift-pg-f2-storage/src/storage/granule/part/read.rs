@@ -570,7 +570,7 @@ pub(super) fn read_granule_into_impl(
     rec: *mut c_char,
 ) -> Result<(), SiftError> {
     let gs = unsafe { sift_r3_del_part_section(part, SEC_GRANULES) };
-    if !unsafe { sift_part_granule_fits(part, gs, d) } {
+    if !sift_part_granule_fits(part, gs, d) {
         return Err(corrupt_err(format!(
             "Granule {g} of the part is outside its section."
         )));
@@ -652,7 +652,7 @@ pub(super) fn read_granule_into_impl(
     }
     Ok(())
 }
-pub unsafe fn sift_part_granule_fits(
+pub fn sift_part_granule_fits(
     part: *const sift_pg_col::host::types::CSiftPart,
     gs: *const c_void,
     gd: *const CGranuleDesc,

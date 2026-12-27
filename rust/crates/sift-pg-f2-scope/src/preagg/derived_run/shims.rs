@@ -68,8 +68,8 @@ pub(super) unsafe fn sift_part_blocks(
 pub(super) use crate::f2::preagg::api::build_cube::sift_part_view_section;
 pub(super) use crate::f2::preagg::api::engine_v2::sift_part_section_length;
 #[inline]
-pub(super) unsafe fn sift_f2_inspect_free(rel: *mut sift_abi::HostRel) -> CF2Free {
-    unsafe { crate::f2::preagg::common::pod_cast(crate::host::sift_f2_inspect_free(rel)) }
+pub(super) fn sift_f2_inspect_free(rel: *mut sift_abi::HostRel) -> CF2Free {
+    crate::f2::preagg::common::pod_cast(crate::host::sift_f2_inspect_free(rel))
 }
 #[inline]
 pub(super) unsafe fn sift_f2_reclaimable_blocks(

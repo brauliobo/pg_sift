@@ -24,7 +24,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
     md: *mut bool,
     lr: u64,
     scap: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (p, mr) = (&mut *p_ptr, &*mr_ptr);
@@ -71,8 +71,8 @@ pub(crate) unsafe fn sift_f2b_hook_refresh_parts_run(
     mr_ptr: *const c_void,
     old_ptr: *const crate::cube::abi::SiftScopeMetaC,
     diff_ptr: *const CSiftF2PartDiff,
-    out_ptr: *mut *mut crate::scope::store::structs::CScopeParts,
-    err: *mut SiftErrBuf,
+    out_ptr: &mut *mut crate::scope::store::structs::CScopeParts,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cx = match crate::f2::scope::store::common::mcxt_create_child(
@@ -100,8 +100,8 @@ pub(super) unsafe fn refresh_parts_in_cx(
     mr_ptr: *const c_void,
     old_ptr: *const crate::cube::abi::SiftScopeMetaC,
     diff_ptr: *const CSiftF2PartDiff,
-    out_ptr: *mut *mut crate::scope::store::structs::CScopeParts,
-    err: *mut SiftErrBuf,
+    out_ptr: &mut *mut crate::scope::store::structs::CScopeParts,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mr = &*mr_ptr.cast::<CManifestRead>();

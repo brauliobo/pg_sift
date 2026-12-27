@@ -37,12 +37,12 @@ pub(crate) fn sift_derived_par_dirty_layout(
 ) -> SiftDerivedDirtyLayout {
     dirty_layout(n, record_cap, ndirty, npriors)
 }
-pub(crate) unsafe fn sift_derived_par_dirty_record_cap(
-    dirty: *const SiftPreaggDirtyRange,
-    ndirty: c_int,
+pub(crate) fn sift_derived_par_dirty_record_cap(
+    dirty: &[SiftPreaggDirtyRange],
+
     cap: &mut u32,
 ) -> bool {
-    let ranges = unsafe { opt_slice(dirty, ndirty.max(0) as usize) };
+    let ranges = dirty;
     let found = dirty_record_cap(ranges.iter().map(|r| (r.first, r.end)));
     *cap = found.unwrap_or(0);
     found.is_some()
@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_derived_par_scan_part(
     scan: &mut SiftDerivedRefreshScan,
     pp: *const SiftDerivedPartPlan,
     disp: *mut u8,
-    defer_reasons: *mut u16,
+    defer_reasons: &mut u16,
 ) -> c_int {
     let (scan, pp, disp, reasons) = unsafe { (&mut *scan, &*pp, &mut *disp, &mut *defer_reasons) };
     let part = ScanPart {

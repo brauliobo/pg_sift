@@ -41,6 +41,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::tomb::SIFT_TOMB_HOT;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 pub(crate) use sift_pg_col::host::types::SIFT_TOMB_DELETE;
 pub(crate) use sift_table_f1::core_gscan_engine::{TM_DELETED, TM_OK, TM_UPDATED};
 pub(crate) const SIFT_SB_PAGES: u32 = crate::core::SIFT_SB_PAGES as u32;
@@ -92,14 +93,13 @@ pub(super) fn core_op(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftError> {
 static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
 fn drain_f1_delete_queue() {
     let mut p = ptr::null_mut();
-    unsafe {
-        while sift_rs_f1_relcache_pop_delete(&mut p) {
-            let mut io = CF1CoreOp {
-                p0: p,
-                ..Default::default()
-            };
-            let _ = core_op(1, &mut io);
-        }
+
+    while sift_rs_f1_relcache_pop_delete(&mut p) {
+        let mut io = CF1CoreOp {
+            p0: p,
+            ..Default::default()
+        };
+        let _ = core_op(1, &mut io);
     }
 }
 pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut c_void) {
@@ -108,15 +108,14 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut 
     }
     sift_rs_f1_relcache_xact_begin();
     let mut p = ptr::null_mut();
-    unsafe {
-        drain_f1_delete_queue();
-        while sift_rs_f1_relcache_pop_keep(&mut p) {
-            let mut io = CF1CoreOp {
-                p0: p,
-                ..Default::default()
-            };
-            let _ = core_op(2, &mut io);
-        }
+
+    drain_f1_delete_queue();
+    while sift_rs_f1_relcache_pop_keep(&mut p) {
+        let mut io = CF1CoreOp {
+            p0: p,
+            ..Default::default()
+        };
+        let _ = core_op(2, &mut io);
     }
 }
 pub(crate) extern "C" fn sift_f1_tbl_cache_exit_cb(_code: c_int, _arg: usize) {
@@ -357,7 +356,7 @@ pub unsafe fn sift_tbl_vers_build(
                 groups.push(F1VerGroup { sbs, sums });
                 seg_indices.push(i as i32);
             }
-            sift_rs_f1_gcache_vg_retain(st, live_ptr, n_live);
+            sift_rs_f1_gcache_vg_retain(st, opt_slice(live_ptr, n_live.max(0) as usize));
             if !gens_ptr.is_null() {
                 crate::c::sift_host_free(gens_ptr);
             }
@@ -396,9 +395,7 @@ pub unsafe fn sift_tbl_vers_build(
 fn vers_find(v: &F1TblVersRs, sb: u32) -> Option<(usize, u32)> {
     for (i, grp) in v.groups.iter().enumerate() {
         let mut u = 0u32;
-        if unsafe {
-            sift_rs_f1_tbl_vers_bsearch(grp.sbs.as_ptr(), grp.sbs.len() as u32, sb, &mut u)
-        } {
+        if sift_rs_f1_tbl_vers_bsearch(&grp.sbs, grp.sbs.len() as u32, sb, &mut u) {
             return Some((i, u));
         }
     }

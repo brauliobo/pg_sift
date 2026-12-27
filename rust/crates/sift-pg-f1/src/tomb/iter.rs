@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_key_begin(
     t: *const CSiftTombLog,
     key: u64,
     cxt: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

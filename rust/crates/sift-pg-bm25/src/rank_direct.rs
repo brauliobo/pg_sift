@@ -192,7 +192,7 @@ pub(crate) unsafe fn rank_deadkeys_clear(
     seg: *mut CSiftSegment,
     sb: u32,
     b: c_int,
-    res: *mut BlockMask,
+    res: &mut BlockMask,
 ) -> bool {
     unsafe { sift_deadkeys_clear(seg, sb, b, (*res).as_mut_ptr()) }
 }
@@ -206,7 +206,7 @@ pub(crate) unsafe fn rank_deadkeys_tighten(
     bf: f32,
     field: c_int,
     cur_bound: u8,
-    tm: *const BlockMask,
+    tm: &BlockMask,
     tmc: *mut BlockMask,
     tf: *const u8,
     zero: *const u16,

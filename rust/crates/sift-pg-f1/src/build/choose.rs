@@ -160,14 +160,14 @@ pub struct PickSimResultC {
 pub fn sift_rs_pick_sim_new(cache_blocks: u32) -> *mut PickSimRs {
     Box::into_raw(Box::new(PickSimRs::new(cache_blocks)))
 }
-pub unsafe fn sift_rs_pick_sim_entry(sim: *mut PickSimRs, blk: u32) {
-    unsafe { (*sim).entry(blk) };
+pub fn sift_rs_pick_sim_entry(sim: &mut PickSimRs, blk: u32) {
+    (*sim).entry(blk);
 }
 pub fn sift_rs_pick_sim_entries(sim: &PickSimRs) -> u64 {
     sim.entries
 }
-pub unsafe fn sift_rs_pick_sim_bytes(sim: *const PickSimRs) -> usize {
-    let s = unsafe { &*sim };
+pub fn sift_rs_pick_sim_bytes(sim: &PickSimRs) -> usize {
+    let s = sim;
     core::mem::size_of::<PickSimRs>()
         + s.nodes.capacity() * core::mem::size_of::<LruNode>()
         + s.map.capacity() * (core::mem::size_of::<u32>() + core::mem::size_of::<usize>() + 1)

@@ -125,7 +125,7 @@ pub unsafe fn sift_r3_par_barrier_lead_try(
 pub unsafe fn sift_r3_par_barrier_arrive_try(
     member: *mut CParMember,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::build::bl::bl_op_bool(
@@ -238,7 +238,7 @@ pub unsafe fn sift_r3_par_beginscan_parallel_try(
 pub unsafe fn sift_r3_par_enter_try(
     concurrent: bool,
     out: &mut *mut CParLeader,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([3, 0, i32::from(concurrent)]);
     let st = unsafe { bl_op(2, &mut r, err) };
@@ -277,7 +277,7 @@ pub unsafe fn sift_r3_par_launch_try(
     *ok_out = r.i32s[3] != 0;
     Ok(())
 }
-pub unsafe fn sift_r3_par_wait_try(ldr: *mut CParLeader, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_par_wait_try(ldr: *mut CParLeader, err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([3, 3]).p(0, ldr);
     unsafe { bl_op(2, &mut r, err) }
 }
@@ -325,7 +325,7 @@ pub unsafe fn sift_r3_par_fuse_par_cleanup_try(
 pub unsafe fn sift_r3_par_worker_begin_try(
     w: *mut CParWorker,
     toc: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([3, 4]).ptrs((w, toc));
     unsafe { bl_op(2, &mut r, err) }

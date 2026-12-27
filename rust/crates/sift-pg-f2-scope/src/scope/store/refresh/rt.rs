@@ -45,6 +45,7 @@ use core::{ptr, slice};
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice;
 /// Exact C ABI mirror of `SiftScopeBuildSpec` budget fields (offsets 2192..2216).
 #[repr(C)]
 pub(crate) struct BuildSpecBudgetPrefix {
@@ -72,7 +73,7 @@ pub(crate) unsafe fn sift_f2b_hook_budget_attach(
     obj_ptr: *mut c_void,
     pl: u64,
     pb: *mut CSiftScopePoolBudget,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(sift_f2b_hook_cow_obj_init(obj_ptr.cast(), pl, err));
@@ -114,7 +115,7 @@ unsafe fn read_input_part(
     inp: &CScopeInput,
     file: &mut *mut sift_abi::HostBufFile,
     i: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<CScopeInputPart, SiftStatus> {
     unsafe {
         if inp.nparts <= inp.local.len() as u32 {
@@ -144,10 +145,10 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
     full: *const c_void,
     mr: *const c_void,
     cap: u64,
-    partial_out: *mut bool,
-    total_out: *mut u32,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    partial_out: &mut bool,
+    total_out: &mut u32,
+    out_ptr: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut src = full.cast::<CScopeInput>();
@@ -168,7 +169,7 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
             return SiftStatus::Ok;
         }
         let sref = &*src;
-        sift_pg_base::guard::write_opt(total_out, sref.nparts);
+        *total_out = sref.nparts;
         if sref.nparts <= 1 {
             return SiftStatus::Ok;
         }
@@ -186,8 +187,12 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
         }
         crate::try_status!(sift_pg_buffile_close(&mut inf, false, err));
         let mut bytes = 0u64;
-        let take =
-            sift_rs_f2b_input_slice_take(nbs.as_ptr(), sref.nparts, BLCKSZ as u64, cap, &mut bytes);
+        let take = sift_rs_f2b_input_slice_take(
+            opt_slice(nbs.as_ptr(), sref.nparts as usize),
+            BLCKSZ as u64,
+            cap,
+            &mut bytes,
+        );
         if take >= sref.nparts {
             return SiftStatus::Ok;
         }
@@ -274,8 +279,8 @@ pub(crate) unsafe fn sift_f2b_hook_input_slice_budget_run(
 }
 pub(crate) unsafe fn sift_f2b_hook_request_refresh_run(
     rel: *mut HostRel,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut store = ptr::null_mut();
@@ -376,7 +381,7 @@ pub(crate) unsafe fn sift_f2b_hook_part_shape_run(
     part_id: u32,
     ng: *mut u32,
     nr: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let d = &*d_ptr.cast::<CSiftPartDesc>();
@@ -422,15 +427,15 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
     mr_ptr: *const c_void,
     allow_v3_skip: bool,
     d_ptr: *mut CSiftF2PartDiff,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (old, mr, d) = (&*old_ptr, &*mr_ptr.cast::<CManifestRead>(), &mut *d_ptr);
         let mut v3p: CV3DiffPlan = core::mem::zeroed();
         let mut v3f = false;
         crate::try_status!(sift_rs_f2b_v3_plan_diff(
-            old_ptr,
-            mr_ptr.cast(),
+            &*old_ptr,
+            &*mr_ptr.cast::<CManifestRead>(),
             allow_v3_skip,
             &raw mut v3p,
             d_ptr,
@@ -560,7 +565,7 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
                     d.nkept += 1;
                     let ab_r = if av_on {
                         sift_f2b_hook_absorbable_rows(
-                            pd as *const CSiftPartDesc,
+                            &*(pd as *const CSiftPartDesc),
                             (&raw const av_rows).cast(),
                             av_hz,
                         )

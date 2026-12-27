@@ -636,16 +636,8 @@ impl PickCtx<'_> {
         if aged >= 0 { aged } else { best }
     }
 }
-pub unsafe fn sift_maint_runnable(
-    s: *const CMaintSlot,
-    db: u32,
-    allow_cold: bool,
-    now: i64,
-) -> bool {
-    if s.is_null() {
-        return false;
-    }
-    unsafe { slot_runnable(&*s, db, allow_cold, now) }
+pub fn sift_maint_runnable(s: &CMaintSlot, db: u32, allow_cold: bool, now: i64) -> bool {
+    slot_runnable(s, db, allow_cold, now)
 }
 pub unsafe fn sift_rs_maint_pick(
     v: *const CMaintShmemView,

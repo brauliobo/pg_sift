@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_rs_b2_fold_dead_cb(
     tid: *mut sift_abi::ffi::CItemPointerData,
     arg: *mut c_void,
 ) -> bool {
-    unsafe { fold_dead_cb_rs(tid, arg) }
+    unsafe { fold_dead_cb_rs(&*tid, arg) }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_bd_wbuf(
     index: *mut HostRel,

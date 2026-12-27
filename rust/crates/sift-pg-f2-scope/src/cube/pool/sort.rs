@@ -246,8 +246,8 @@ pub(crate) unsafe fn sift_scpool_close_unwind(pr: &mut SiftScopePoolC) {
 pub unsafe fn sift_rs_f2a_scope_sections_equal(
     a: *const SiftScopeSectionC,
     b: *const SiftScopeSectionC,
-    eq_out: *mut bool,
-    err: *mut SiftErrBuf,
+    eq_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (ar, br) = (&*a, &*b);

@@ -40,7 +40,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 tid,
                 maybe,
                 false,
-                err,
+                &mut *err,
             );
             return;
         }
@@ -60,7 +60,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 tid,
                 maybe,
                 true,
-                err,
+                &mut *err,
             );
             return;
         }
@@ -154,7 +154,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                     views,
                     nrows,
                     rowcx,
-                    err,
+                    &mut *err,
                 );
             }
             let itupdesc = (*state).itupdesc;
@@ -174,7 +174,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                     &mut vals[att],
                     itupdesc.cast(),
                     att as c_int,
-                    err,
+                    &mut *err,
                 );
                 nulls[att] = !ok;
             }
@@ -190,7 +190,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
             tid,
             maybe,
             false,
-            err,
+            &mut *err,
         );
     }
 }
@@ -206,7 +206,7 @@ pub(crate) unsafe fn scan_sort_end_impl(s: *mut c_void, err: *mut SiftErrBuf) {
         if !sort_ptr.is_null() {
             let put = (*state).put;
             let get = (*state).get;
-            sift_f2as_pg_scan_sort_end_pg(sort_ptr, put, get, err);
+            sift_f2as_pg_scan_sort_end_pg(sort_ptr, put, get, &mut *err);
         }
     }
 }
@@ -231,16 +231,16 @@ pub(crate) unsafe fn scan_sort_put_impl(
             return;
         }
         if sort_ptr.is_null() {
-            sift_f2as_pg_scan_sort_drain_begin(s, err);
+            sift_f2as_pg_scan_sort_drain_begin(s, &mut *err);
             return_on_error!(err);
         }
-        sift_f2as_pg_scan_sort_put_row(s, schema, key, views, r, err);
+        sift_f2as_pg_scan_sort_put_row(s, schema, key, views, r, &mut *err);
     }
 }
 pub(crate) unsafe fn ord_sorted_gettuple_impl(
     scan: *mut HostF2Scan,
     dir: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let index_scan = scan.cast::<IndexScanPrefix>();
     let s = unsafe { (*index_scan).opaque };

@@ -56,7 +56,7 @@ pub(crate) unsafe fn sift_f2d_granule_state_serialize_cols_try(
     ncols: u32,
     hdr_flags: u16,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::build::pruning_hooks::sift_f2d_granule_state_serialize_cols_try(

@@ -259,13 +259,13 @@ fn export_groups_to_pg(
     }
 }
 pub(crate) unsafe fn sift_rs_compact_candidates(
-    parts: *const SiftPartDesc,
-    nparts: c_int,
+    parts: &[SiftPartDesc],
+
     n_out: *mut c_int,
     out_ptr: *mut *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let slice = opt_slice(parts, nparts.max(0) as usize);
+        let slice = parts;
         let mparts: Vec<ManifestPartDesc> = slice.iter().map(to_manifest_desc).collect();
         let pct = sift_dead_rewrite_pct.max(0) as u64;
         let cands = compact_candidates(&mparts, pct);
@@ -278,8 +278,8 @@ pub(crate) unsafe fn sift_rs_compact_candidates(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_compact_plan_groups(
-    parts: *const SiftPartDesc,
-    nparts: c_int,
+    parts: &[SiftPartDesc],
+
     before: *const SiftPartDesc,
     nbefore: c_int,
     has_before: bool,
@@ -290,7 +290,7 @@ pub(crate) unsafe fn sift_rs_compact_plan_groups(
     out_ptr: *mut *mut CCompactGroup,
 ) -> Result<(), SiftError> {
     unsafe {
-        let parts_s = opt_slice(parts, nparts.max(0) as usize);
+        let parts_s = parts;
         let mparts: Vec<ManifestPartDesc> = parts_s.iter().map(to_manifest_desc).collect();
         let mbefore: Option<Vec<ManifestPartDesc>> = if has_before {
             let bs = opt_slice(before, nbefore.max(0) as usize);
@@ -333,7 +333,7 @@ pub(crate) unsafe fn sift_rs_compact_plan_all_cut(
     cut: *const CCompactCut,
     ngroups: *mut c_int,
     out_ptr: *mut *mut CCompactGroup,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         f2c_phase_visit(F2C_PV_CMP_PLAN_ALL_CUT);

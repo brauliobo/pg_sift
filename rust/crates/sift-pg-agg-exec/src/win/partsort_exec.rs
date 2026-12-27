@@ -63,7 +63,7 @@ fn over_budget(ps: &CPartSort) -> bool {
 unsafe fn same_partition(
     ps: &CPartSort,
     r: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let np = ps.spec.n_part as usize;
     unsafe {
@@ -126,7 +126,7 @@ unsafe fn same_partition(
     }
     Ok(true)
 }
-unsafe fn put_batch_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn put_batch_row(ps: &mut CPartSort, r: usize, err: &mut SiftErrBuf) -> SiftStatus {
     let mut state = [0u8; SIFT_AGG_MAX_COLS];
     let mut cell = [ptr::null::<u8>(); SIFT_AGG_MAX_COLS];
     let nc = ps.spec.ncols as usize;
@@ -146,7 +146,7 @@ unsafe fn put_batch_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> S
         sift_r3_ps_spill_put(ps.sp, tag, state.as_ptr(), cell.as_ptr(), err)
     }
 }
-unsafe fn put_held_row(ps: &mut CPartSort, i: usize, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn put_held_row(ps: &mut CPartSort, i: usize, err: &mut SiftErrBuf) -> SiftStatus {
     let mut state = [0u8; SIFT_AGG_MAX_COLS];
     let mut cell = [ptr::null::<u8>(); SIFT_AGG_MAX_COLS];
     let nc = ps.spec.ncols as usize;
@@ -158,7 +158,7 @@ unsafe fn put_held_row(ps: &mut CPartSort, i: usize, err: *mut SiftErrBuf) -> Si
         sift_r3_ps_spill_put(ps.sp, *ps.tag.add(i), state.as_ptr(), cell.as_ptr(), err)
     }
 }
-unsafe fn retain(ps: &mut CPartSort, take: &[u8], err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn retain(ps: &mut CPartSort, take: &[u8], err: &mut SiftErrBuf) -> SiftStatus {
     let (old, nc) = (ps.chunks, ps.spec.ncols as usize);
     let (mut o, mut strings) = (0usize, 0u64);
     ps.chunks = ptr::null_mut();
@@ -207,7 +207,7 @@ unsafe fn retain(ps: &mut CPartSort, take: &[u8], err: *mut SiftErrBuf) -> SiftS
     }
     SiftStatus::Ok
 }
-unsafe fn start_spill(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn start_spill(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let take = alloc_pg_bytes(ps.cx, ps.n as usize, 1, true, err).cast::<u8>();
         if take.is_null() {
@@ -241,7 +241,7 @@ unsafe fn start_spill(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
     }
     SiftStatus::Ok
 }
-unsafe fn add_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn add_row(ps: &mut CPartSort, r: usize, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if !ps.sp.is_null() {
             return put_batch_row(ps, r, err);
@@ -307,7 +307,7 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize, err: *mut SiftErrBuf) -> SiftSta
         SiftStatus::Ok
     }
 }
-unsafe fn sort_rows(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn sort_rows(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatus {
     let n = ps.n as usize;
     unsafe {
         let perm = core::slice::from_raw_parts_mut(ps.perm, n);
@@ -351,7 +351,7 @@ unsafe fn compact(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
         if take.is_null() {
             return SiftStatus::ErrOom;
         }
-        let st = sort_rows(ps, err);
+        let st = sort_rows(ps, &mut *err);
         if !st.is_ok() {
             sift_host_free(take);
             return st;
@@ -360,12 +360,12 @@ unsafe fn compact(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
         for &row in slice::from_raw_parts(ps.perm, ps.spec.keep as usize) {
             selected[row as usize] = 1;
         }
-        let st = retain(ps, selected, err);
+        let st = retain(ps, selected, &mut *err);
         sift_host_free(take);
         st
     }
 }
-unsafe fn limit_partition(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn limit_partition(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if !ps.sp.is_null() {
             return SiftStatus::Ok;
@@ -392,7 +392,7 @@ unsafe fn limit_partition(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatu
 unsafe fn fill_partition(
     ps: &mut CPartSort,
     got_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ps.n = 0;
@@ -437,7 +437,7 @@ unsafe fn fill_partition(
         SiftStatus::Ok
     }
 }
-unsafe fn peers_of(ps: &mut CPartSort, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn peers_of(ps: &mut CPartSort, err: &mut SiftErrBuf) -> SiftStatus {
     let (n_ord, n) = (ps.spec.n_ord as usize, ps.n as usize);
     unsafe {
         for k in 0..n_ord {
@@ -564,7 +564,7 @@ fn memory_batch(ps: &mut CPartSort) -> u16 {
     }
     m
 }
-unsafe fn spill_batch(ps: &mut CPartSort, m_out: &mut u16, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn spill_batch(ps: &mut CPartSort, m_out: &mut u16, err: &mut SiftErrBuf) -> SiftStatus {
     let (nc, no) = (ps.spec.ncols as usize, ps.spec.n_ord as usize);
     unsafe {
         sift_r3_mcxt_reset(ps.bcx);
@@ -611,7 +611,7 @@ pub unsafe extern "C" fn sift_rs_ps_next(
         let m = loop {
             if !ps.sp.is_null() {
                 let mut m = 0u16;
-                let st = spill_batch(ps, &mut m, err);
+                let st = spill_batch(ps, &mut m, &mut *err);
                 sift_pg_base::try_status!(st);
                 if m > 0 {
                     break m;
@@ -624,19 +624,19 @@ pub unsafe extern "C" fn sift_rs_ps_next(
                 break memory_batch(ps);
             }
             let mut has_part = false;
-            let st = fill_partition(ps, &mut has_part, err);
+            let st = fill_partition(ps, &mut has_part, &mut *err);
             sift_pg_base::try_status!(st);
             if !has_part {
                 *got_out = false;
                 return SiftStatus::Ok;
             }
             if !ps.sp.is_null() {
-                let st = sift_r3_ps_spill_sort(ps.sp, err);
+                let st = sift_r3_ps_spill_sort(ps.sp, &mut *err);
                 sift_pg_base::try_status!(st);
             } else {
-                let st = sort_rows(ps, err);
+                let st = sort_rows(ps, &mut *err);
                 sift_pg_base::try_status!(st);
-                let st = peers_of(ps, err);
+                let st = peers_of(ps, &mut *err);
                 sift_pg_base::try_status!(st);
             }
             ps.part_no += 1;

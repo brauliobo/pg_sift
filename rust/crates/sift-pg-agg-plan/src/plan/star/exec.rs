@@ -64,8 +64,8 @@ pub unsafe extern "C" fn sift_star_dim_init(
         d.hull_max = i64::MIN;
     }
 }
-pub unsafe fn sift_star_min_hash_bytes(sh_ptr: *const CSiftStarShape) -> u64 {
-    let sh = unsafe { &*sh_ptr };
+pub fn sift_star_min_hash_bytes(sh_ptr: &CSiftStarShape) -> u64 {
+    let sh = sh_ptr;
     star_min_hash_bytes_calc(
         sh.nkeys as usize,
         sh.npay as usize,
@@ -74,12 +74,8 @@ pub unsafe fn sift_star_min_hash_bytes(sh_ptr: *const CSiftStarShape) -> u64 {
         star_period(sh.mode),
     )
 }
-pub unsafe fn sift_star_table_est(
-    sh_ptr: *const CSiftStarShape,
-    nrows: f64,
-    str_bytes: f64,
-) -> f64 {
-    let sh = unsafe { &*sh_ptr };
+pub fn sift_star_table_est(sh_ptr: &CSiftStarShape, nrows: f64, str_bytes: f64) -> f64 {
+    let sh = sh_ptr;
     star_table_est_calc(
         sh.nkeys as usize,
         sh.npay as usize,
@@ -504,7 +500,7 @@ pub unsafe extern "C" fn sift_star_dim_add_key(
 }
 pub unsafe fn sift_rs_star_dim_finish(
     d_ptr: *mut CSiftStarDim,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let d = &mut *d_ptr;

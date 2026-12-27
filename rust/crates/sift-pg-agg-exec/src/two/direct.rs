@@ -305,21 +305,19 @@ pub unsafe extern "C" fn sift_two_fold_direct_inputs(
 }
 /* ---- 2. sift_two_fold_arm_projection_raises ---- */
 pub unsafe extern "C" fn sift_two_fold_arm_projection_raises(arm: *mut c_void) -> bool {
-    unsafe {
-        pwt_pg_entry(|| {
-            let plan = plan_field(p_u64(arm), 2)?;
-            let tl = plan_field(plan, 0)?;
-            if host_op(8, tl, 0, 3)? != 0 {
-                return Ok(true);
-            }
-            if node_tag(plan)? == HTAG_SUBQUERY_SCAN {
-                let sub = plan_field(plan, 1)?;
-                let stl = plan_field(sub, 0)?;
-                return Ok(host_op(8, stl, 0, 3)? != 0);
-            }
-            Ok(false)
-        })
-    }
+    pwt_pg_entry(|| {
+        let plan = plan_field(p_u64(arm), 2)?;
+        let tl = plan_field(plan, 0)?;
+        if host_op(8, tl, 0, 3)? != 0 {
+            return Ok(true);
+        }
+        if node_tag(plan)? == HTAG_SUBQUERY_SCAN {
+            let sub = plan_field(plan, 1)?;
+            let stl = plan_field(sub, 0)?;
+            return Ok(host_op(8, stl, 0, 3)? != 0);
+        }
+        Ok(false)
+    })
 }
 /* ---- 3. sift_agg_pct_cont_of, sift_agg_pct_disc_of ---- */
 fn pct_frac_ok(a: u64) -> Result<bool, SiftError> {

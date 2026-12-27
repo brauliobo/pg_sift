@@ -36,10 +36,10 @@ pub unsafe fn sift_rs_un_path_expand_atom(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_un_path_compile_cnf(
-    nodes: *const PathExprNode,
-    nnodes: i32,
-    atoms: *const PathAtomSpec,
-    natoms: i32,
+    nodes: &[PathExprNode],
+
+    atoms: &[PathAtomSpec],
+
     root_idx: i32,
     strict: bool,
     clause_offs_out: *mut i32,
@@ -57,7 +57,7 @@ pub unsafe fn sift_rs_un_path_compile_cnf(
         {
             return false;
         }
-        let (rnodes, ratoms) = (opt_slice(nodes, nnodes), opt_slice(atoms, natoms));
+        let (rnodes, ratoms) = (nodes, atoms);
         let Some(clauses) = compile_path_filter_cnf(rnodes, ratoms, root_idx as usize, strict)
         else {
             return false;
@@ -106,16 +106,16 @@ pub unsafe fn sift_rs_un_path_recheck_rows(
     nrows: u32,
     values: *const f64,
     valid: *const u64,
-    offsets: *const u32,
+    offsets: &[u32],
     bound: f64,
 ) {
     unsafe {
-        if held.is_null() || values.is_null() || valid.is_null() || offsets.is_null() || nrows == 0
+        if held.is_null() || values.is_null() || valid.is_null() || offsets.is_empty() || nrows == 0
         {
             return;
         }
         let nwords = (nrows as usize).div_ceil(64);
-        let offs = slice::from_raw_parts(offsets, (nrows as usize) + 1);
+        let offs = offsets;
         let nelems = offs[nrows as usize] as usize;
         let vwords = nelems.div_ceil(64);
         let h = slice::from_raw_parts_mut(held, nwords);
@@ -162,18 +162,12 @@ pub fn sift_rs_un_exists_subplan_flags_ok(
         has_cte_list,
     )
 }
-pub unsafe fn sift_rs_un_exists_cmp_op(
-    op_strats: &[i32],
-    neg_strats: &[i32],
-    op_out: *mut i32,
-) -> bool {
-    unsafe {
-        let Some(op) = cmp_op_from_strategies(op_strats, neg_strats) else {
-            return false;
-        };
-        sift_pg_base::guard::write_opt(op_out, op);
-        true
-    }
+pub fn sift_rs_un_exists_cmp_op(op_strats: &[i32], neg_strats: &[i32], op_out: &mut i32) -> bool {
+    let Some(op) = cmp_op_from_strategies(op_strats, neg_strats) else {
+        return false;
+    };
+    *op_out = op;
+    true
 }
 pub fn sift_rs_un_exists_outer_cmp_types_ok(elem_type: u32, outer_type: u32) -> bool {
     outer_cmp_types_ok(elem_type, outer_type)

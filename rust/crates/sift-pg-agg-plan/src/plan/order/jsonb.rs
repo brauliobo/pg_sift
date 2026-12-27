@@ -87,7 +87,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 struct OrderBridge(PgAstBridge);
-fn read<T: Default>(f: impl FnOnce(*mut T, *mut SiftErrBuf) -> SiftStatus) -> Result<T, SiftError> {
+fn read<T: Default>(f: impl FnOnce(*mut T, &mut SiftErrBuf) -> SiftStatus) -> Result<T, SiftError> {
     Ok(sift_pg_base::guard::host_out(
         T::default(),
         |output, err| f(output, err),

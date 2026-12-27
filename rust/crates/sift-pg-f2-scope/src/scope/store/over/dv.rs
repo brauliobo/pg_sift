@@ -255,7 +255,7 @@ fn gone_cover(
     if gs.gone_read && span_covers(gs.gone_loaded, span) {
         return Ok(());
     }
-    unsafe { sift_f2b_hook_gone_set_span(p, span_union(gs.gone_span, span)) };
+    unsafe { sift_f2b_hook_gone_set_span(&mut *p, span_union(gs.gone_span, span)) };
     gone_open(p)
 }
 fn cache_has_key_span(
@@ -372,22 +372,20 @@ fn cache_covers_exclusions(
     }
 }
 pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_slot_dirty_run as sift_rs_f2b_slot_dirty;
-pub unsafe fn sift_rs_f2b_prepare_gone(
+pub fn sift_rs_f2b_prepare_gone(
     p: *mut crate::scope::store::structs::CScopeParts,
     span: CSiftScopeSpan,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let gs = read_gone_state(p);
-        if !gs.any_dirty {
-            *ok_out = true;
-            return Ok(());
-        }
-        gone_cover(p, span)?;
-        let after = read_gone_state(p);
-        *ok_out = !after.gone_many;
-        Ok(())
+    let gs = read_gone_state(p);
+    if !gs.any_dirty {
+        *ok_out = true;
+        return Ok(());
     }
+    gone_cover(p, span)?;
+    let after = read_gone_state(p);
+    *ok_out = !after.gone_many;
+    Ok(())
 }
 pub unsafe fn sift_rs_f2b_prepare_exclusions(
     sc: *mut sift_abi::HostScope,
@@ -396,7 +394,7 @@ pub unsafe fn sift_rs_f2b_prepare_exclusions(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = sift_f2b_hook_sc_parts(sc.cast());
-        sift_f2b_hook_gone_set_span(p, span);
+        sift_f2b_hook_gone_set_span(&mut *p, span);
         let gs = read_gone_state(p);
         if !gs.any_dirty {
             sift_f2b_hook_gone_mark_clean(&mut *p);
@@ -433,7 +431,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_sink(
         if read_gone_state(p).gone_many {
             return Ok(SIFT_GONE_ABORT as i32);
         }
-        let gone = sift_f2b_hook_gone_rowset(p);
+        let gone = sift_f2b_hook_gone_rowset(&*p);
         if !gone.is_null() {
             sift_rs_f2b_rowset_sink(p, gone, scope_key, span, sink)?;
         }
@@ -484,7 +482,7 @@ fn gone_one(
         Ok(what)
     }
 }
-pub unsafe fn sift_rs_f2b_gone_span_cube(
+pub fn sift_rs_f2b_gone_span_cube(
     p: *mut crate::scope::store::structs::CScopeParts,
     scope_key: i64,
     span: CSiftScopeSpan,
@@ -499,7 +497,7 @@ pub unsafe fn sift_rs_f2b_gone_span_cube(
     *what_out = what;
     Ok(())
 }
-pub unsafe fn sift_rs_f2b_gone_cube(
+pub fn sift_rs_f2b_gone_cube(
     arg: *mut crate::scope::store::structs::CScopeParts,
     scope_key: i64,
     month: i32,

@@ -125,7 +125,7 @@ pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
     off: u64,
     len: u64,
     out: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_unit(err, || {
@@ -140,7 +140,7 @@ unsafe fn sift_r3_part_sec_len_try(
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const c_void,
     out_len: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_len = 0;

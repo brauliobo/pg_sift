@@ -13,12 +13,12 @@ pub(crate) unsafe fn sift_r3_proj_unown(slot: *mut c_void) {
 pub(crate) unsafe fn sift_r3_proj_rowbuf_free(rb: *mut c_void) {
     unsafe { crate::f2::storage::l0::rowbuf::sift_rowbuf_free(rb.cast()) };
 }
-pub(crate) unsafe fn sift_r3_proj_check_interrupts_try(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_proj_check_interrupts_try(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::c::sift_host_check_interrupts(err) }
 }
 pub(crate) unsafe fn sift_r3_proj_assert_no_arrays_try(
     spec: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sp = &*spec.cast::<crate::f2::storage::l0::rowbuf::CPartSpec>();

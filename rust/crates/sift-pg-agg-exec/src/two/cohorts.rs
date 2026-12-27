@@ -15,6 +15,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::guard::opt_slice;
 /// C-ABI mirror of `SiftTwoCoverage` (`src/agg/two/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -606,10 +607,7 @@ unsafe fn run_one_cohort(
         let mut bailed_arr = vec![false; ncohort];
         let mut used_fb_arr = vec![false; ncohort];
         let mut has_l0_arr = vec![false; ncohort];
-        for (i, sa) in sift_pg_base::guard::opt_slice(sarms, ncohort)
-            .iter()
-            .enumerate()
-        {
+        for (i, sa) in opt_slice(sarms, ncohort).iter().enumerate() {
             handled_arr[i] = sa.handled;
             nstream_arr[i] = sa.needs_stream;
             bailed_arr[i] = sa.bailed;
@@ -665,7 +663,7 @@ unsafe fn run_one_cohort(
                 let _ = sift_rs_two_remap_cov_masks(
                     c.entries,
                     c.nentries,
-                    stream_pos.as_ptr(),
+                    opt_slice(stream_pos.as_ptr(), (ncohort as c_int) as usize),
                     ncohort as c_int,
                     nstream,
                     &mut c.all_arms_mask,

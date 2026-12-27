@@ -126,8 +126,8 @@ pub unsafe fn sift_rs_fsm_apply_promoted(
     v2: *mut SiftFsmRootV2,
     q_extents: *mut SiftFsmExtent,
     q_nentries: u32,
-    slots: *const i32,
-    pieces: *const SiftFsmExtent,
+    slots: &[i32],
+    pieces: &[SiftFsmExtent],
     n: i32,
 ) {
     if n <= 0 || meta.is_null() || v2.is_null() || q_extents.is_null() {
@@ -135,21 +135,15 @@ pub unsafe fn sift_rs_fsm_apply_promoted(
     }
     unsafe {
         let q = slice::from_raw_parts_mut(q_extents, q_nentries as usize);
-        let sl: Vec<usize> = slice::from_raw_parts(slots, n as usize)
-            .iter()
-            .map(|&s| s as usize)
-            .collect();
-        let blks: Vec<u32> = slice::from_raw_parts(pieces, n as usize)
-            .iter()
-            .map(|p| p.nblocks)
-            .collect();
+        let sl: Vec<usize> = slots.iter().map(|&s| s as usize).collect();
+        let blks: Vec<u32> = pieces.iter().map(|p| p.nblocks).collect();
         apply_promoted_to_root(&mut *meta, &mut *v2, q, &sl, &blks);
     }
 }
 pub unsafe fn sift_rs_fsm_index_slabs(
     slabs: *mut *mut SiftFsmSlab,
     on: *mut i32,
-    chain_hosts: *const bool,
+    chain_hosts: &[bool],
     n: u32,
     has_free_bits: *mut u64,
     has_partial_bits: *mut u64,
@@ -165,7 +159,7 @@ pub unsafe fn sift_rs_fsm_index_slabs(
     unsafe {
         let slab_ptrs = slice::from_raw_parts_mut(slabs, n as usize);
         let on_s = slice::from_raw_parts_mut(on, n as usize);
-        let host_s = slice::from_raw_parts(chain_hosts, n as usize);
+        let host_s = chain_hosts;
         let input: Vec<(SiftFsmSlab, i32, bool)> = (0..n as usize)
             .map(|i| (*slab_ptrs[i], on_s[i], host_s[i]))
             .collect();
@@ -183,12 +177,12 @@ pub unsafe fn sift_rs_fsm_index_slabs(
         *out_lowest_partial = low_p;
     }
 }
-pub unsafe fn sift_rs_fsm_dir_find(slab_ptrs: *const *const SiftFsmSlab, n: u32, blk: u32) -> i32 {
-    if slab_ptrs.is_null() || n == 0 {
+pub unsafe fn sift_rs_fsm_dir_find(slab_ptrs: &[*const SiftFsmSlab], n: u32, blk: u32) -> i32 {
+    if slab_ptrs.is_empty() || n == 0 {
         return -1;
     }
     let ranges: Vec<(u32, u32)> = unsafe {
-        slice::from_raw_parts(slab_ptrs, n as usize)
+        slab_ptrs
             .iter()
             .map(|&p| ((*p).start, (*p).nblocks))
             .collect()

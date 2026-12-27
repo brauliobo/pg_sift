@@ -5,7 +5,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_mpost_read(6);
@@ -244,7 +244,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             }
         }
         let (mut parts, mut part_ids, mut nparts) = (ptr::null(), ptr::null(), 0u32);
-        sift_f2a_refresh_job_mpost_info(job, &mut parts, &mut part_ids, &mut nparts);
+        sift_f2a_refresh_job_mpost_info(&*job, &mut parts, &mut part_ids, &mut nparts);
         if (!has_old && !has_fresh) || nparts == 0 {
             *ok_out = true;
             return SiftStatus::Ok;
@@ -255,7 +255,7 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             return SiftStatus::Ok;
         }
         let (mut out_limit, mut out_shared) = (0u64, ptr::null_mut());
-        sift_f2a_scpool_meta(out_pool, &mut out_limit, &mut out_shared);
+        sift_f2a_scpool_meta(&*out_pool, &mut out_limit, &mut out_shared);
         let mut w = MaybeUninit::<SiftMpostWriterC>::zeroed();
         let mcxt = sift_host_current_mcxt();
         crate::try_status!(sift_rs_f2a_mpost_mw_init(

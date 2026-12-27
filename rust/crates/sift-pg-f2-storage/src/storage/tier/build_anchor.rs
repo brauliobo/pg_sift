@@ -181,12 +181,12 @@ pub unsafe fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c_void {
         }
     }
 }
-pub unsafe fn sift_loser_tree_advance(p_0: *mut CLoserTree, p_1: *mut c_int) {
+pub unsafe fn sift_loser_tree_advance(p_0: &mut CLoserTree, p_1: &mut c_int) {
     unsafe { pg_global::result(|| sift_rs_loser_tree_advance(&mut *p_0, p_1)) };
 }
 pub unsafe fn sift_rs_loser_tree_advance(
     ltr: &mut CLoserTree,
-    exhausted_idx: *mut c_int,
+    exhausted_idx: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let idx = (*ltr.tree).cursor_idx;
@@ -410,14 +410,14 @@ pub unsafe fn sift_rs_tier_host_read_ranges(
     unsafe { sift_f2d_tier_host_read_ranges_try(rel, remote, ranges, n, dst_base) }?;
     Ok(())
 }
-pub unsafe fn sift_tier_lock_compaction(rel: *mut HostRel, part_id: u64) -> bool {
-    unsafe { sift_f2d_part_lock_acquire(rel, part_id, 0, true) }
+pub fn sift_tier_lock_compaction(rel: *mut HostRel, part_id: u64) -> bool {
+    sift_f2d_part_lock_acquire(rel, part_id, 0, true)
 }
 pub unsafe fn sift_tier_unlock_compaction(rel: *mut HostRel, part_id: u64) {
     unsafe { sift_f2d_part_lock_release(rel, part_id, 0) };
 }
-pub unsafe fn sift_tier_lock_part(rel: *mut HostRel, part_id: u64) {
-    let _ = unsafe { sift_f2d_part_lock_acquire(rel, part_id, 1, false) };
+pub fn sift_tier_lock_part(rel: *mut HostRel, part_id: u64) {
+    let _ = sift_f2d_part_lock_acquire(rel, part_id, 1, false);
 }
 pub unsafe fn sift_tier_unlock_part(rel: *mut HostRel, part_id: u64) {
     unsafe { sift_f2d_part_lock_release(rel, part_id, 1) };
@@ -446,7 +446,7 @@ pub unsafe fn sift_rs_tier_release_extents(
     gens: *const u64,
     ngens: c_int,
     dropped: bool,
-    out_ptr: *mut *mut CExtent,
+    out_ptr: &mut *mut CExtent,
     n_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

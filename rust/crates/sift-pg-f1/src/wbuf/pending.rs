@@ -514,7 +514,7 @@ pub unsafe fn sift_rs_wbuf_count_rows(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
     first_only: bool,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
         let n = wbuf_count_rows_impl(index, &*entry, first_only)?;
@@ -592,7 +592,7 @@ pub unsafe fn sift_rs_cwbuf_seal_vacuum(
 pub unsafe fn sift_rs_cwbuf_flag_sealed(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| lane_flag_sealed_try(index, entry, eb)) }
 }

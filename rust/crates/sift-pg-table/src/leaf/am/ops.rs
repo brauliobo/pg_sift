@@ -464,9 +464,9 @@ pub unsafe fn sift_vac_runs_finish(runs_p: *mut CSiftVacRuns) -> *mut c_void {
 pub unsafe fn vac_spool_io_try(
     pool: *mut c_void,
     op: c_int,
-    io_p: *mut CVacSpoolIo,
+    io_p: &mut CVacSpoolIo,
 ) -> Result<(), sift_host::SiftError> {
-    let io = unsafe { &mut *io_p };
+    let io = &mut *io_p;
     match op {
         1 => io.p0 = unsafe { sift_spool_pool(pool.cast()) },
         2 => unsafe { sift_spool_close(io.p0) },

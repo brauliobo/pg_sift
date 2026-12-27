@@ -32,6 +32,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_compact::sink::SettledRows;
 use sift_f2_compact::write_outputs::{Deletes, OnlineHost, OnlinePlan};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::common::CFullTransactionId;
 impl PgCompact<'_> {
     fn collect_dead_rows(
@@ -154,7 +155,12 @@ impl OnlineHost for PgCompact<'_> {
                     s.ngens,
                     run.horizon,
                 );
-                s.slack = sift_compact_preagg_slack(parts.cast(), nparts, run.gens, s.ngens);
+                s.slack = sift_compact_preagg_slack(
+                    parts.cast(),
+                    nparts,
+                    opt_slice(run.gens, s.ngens as usize),
+                    s.ngens,
+                );
                 pg_free(parts);
                 let dv = sift_derived_list_prepare(rel);
                 ptr::copy_nonoverlapping(
@@ -398,9 +404,7 @@ impl OnlineHost for PgCompact<'_> {
             pg_try_void(move || {
                 let run = &mut *run_ptr;
                 (*run.job.res).promoted = run.nout > 0;
-                for ins in
-                    sift_pg_base::guard::opt_slice(run.job.ins, run.job.ngens.max(0) as usize)
-                {
+                for ins in opt_slice(run.job.ins, run.job.ngens.max(0) as usize) {
                     (*run.job.res).promoted =
                         (*run.job.res).promoted && (*run.out).level > ins.d.level;
                     sift_dv_extents_push(

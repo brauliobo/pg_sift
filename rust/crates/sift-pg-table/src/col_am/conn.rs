@@ -310,7 +310,9 @@ fn serving_parent_impl(
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let err_kind: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-            sift_r3_conn_resolve_parent_rel_try(heap, index, spec, parent_out, key_out, output, eb)
+            sift_r3_conn_resolve_parent_rel_try(
+                heap, index, &*spec, parent_out, key_out, output, eb,
+            )
         })?;
         let s = &*spec;
         let (fk, ptable, pkey) = (

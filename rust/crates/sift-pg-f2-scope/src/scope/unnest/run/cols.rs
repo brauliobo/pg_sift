@@ -10,6 +10,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SVEC_F64, SVEC_I64};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 #[inline]
 pub(crate) fn nan_col(c: &CUnCol) -> bool {
     c.typid == UN_OID_NUMERIC && !c.json && !c.member && c.mask == 0 && !c.month
@@ -77,7 +78,7 @@ pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
                     u32::from(b.n),
                     es.child_data[pc as usize].cast::<f64>(),
                     es.child_valid[pc as usize],
-                    es.layout.offsets,
+                    opt_slice(es.layout.offsets, (u32::from(b.n) as usize) + 1),
                     pb.value,
                 );
             }
@@ -160,10 +161,7 @@ pub(crate) unsafe fn col_index(
         let jint = c.jint || vatt_is_int_cast(c.attno);
         let sch = &*r.schema;
         if vatt_is_presence(c.attno) || (c.jtype && c.typid == UN_OID_BOOL) {
-            for (i, uc) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize)
-                .iter()
-                .enumerate()
-            {
+            for (i, uc) in opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
                 if uc.mask > 0 && uc.leaf == leaf {
                     *out_idx = i as c_int;
                     return SiftStatus::Ok;
@@ -193,10 +191,7 @@ pub(crate) unsafe fn col_index(
             *out_idx = idx;
             return SiftStatus::Ok;
         }
-        for (i, uc) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, uc) in opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
             if uc.leaf == leaf
                 && !uc.member
                 && uc.mask == 0
@@ -292,7 +287,7 @@ unsafe fn add_col(
 pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let (spec, x) = (&*u.spec, &*u.x);
-        for (i, k) in sift_pg_base::guard::opt_slice(spec.key, spec.nkeys.max(0) as usize)
+        for (i, k) in opt_slice(spec.key, spec.nkeys.max(0) as usize)
             .iter()
             .enumerate()
         {

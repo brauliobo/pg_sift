@@ -45,17 +45,14 @@ pub(crate) unsafe fn sift_rs_hyb_choose_splits(
     nkey_cols: u8,
     lead_kind: u8,
     key_bytes: u8,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
+    grans: &[CSiftHybridOutGran],
+
     cuts_out: *mut u32,
     max_cuts: c_int,
-    ncuts_out: *mut c_int,
+    ncuts_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if ncuts_out.is_null() {
-            return Err(invalid_err("null ncuts_out"));
-        }
-        let gs = opt_slice(grans, ng as usize);
+        let gs = grans;
         let lens: Vec<u32> = gs.iter().map(|g| g.gd.data_len).collect();
         let los: Vec<[u8; SIFT_KEY_BYTES_MAX]> = gs.iter().map(|g| g.key_lo).collect();
         let his: Vec<[u8; SIFT_KEY_BYTES_MAX]> = gs.iter().map(|g| g.key_hi).collect();
@@ -110,15 +107,11 @@ pub(crate) unsafe fn sift_rs_hyb_fill_plan(
     off: u64,
     n: u64,
     reset_out: *mut bool,
-    steps_out: *mut *mut CHybFillStep,
-    nsteps_out: *mut u32,
+    steps_out: &mut *mut CHybFillStep,
+    nsteps_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if cur_at_inout.is_null()
-            || reset_out.is_null()
-            || steps_out.is_null()
-            || nsteps_out.is_null()
-        {
+        if cur_at_inout.is_null() || reset_out.is_null() {
             return Err(invalid_err("null hyb_fill_plan arg"));
         }
         let ds = opt_slice(dir, ng as usize);
@@ -144,22 +137,17 @@ pub(crate) unsafe fn sift_rs_hyb_fill_plan(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_hyb_match_rew_lineage(
-    items: *const CSiftHybClassItem,
-    total: u32,
+pub(crate) fn sift_rs_hyb_match_rew_lineage(
+    items: &[CSiftHybClassItem],
+
     epoch_id: i64,
     key_bytes: u8,
-    out: *mut CSiftHybridOutGran,
-    ng: u32,
+    out: &mut [CSiftHybridOutGran],
+
     aborted_dropped: u64,
     cross_granule: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (c_items, outs) = unsafe {
-        (
-            opt_slice(items, total as usize),
-            opt_slice_mut(out, ng as usize),
-        )
-    };
+    let (c_items, outs) = (items, out);
     let mut li = Vec::with_capacity(c_items.len());
     for it in c_items {
         li.push(HybLineageItem {
@@ -233,10 +221,10 @@ pub(crate) unsafe fn sift_rs_hyb_classify_xids(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
-    gcols: *const CColIn,
+    gcols: &[CColIn],
     nc: c_int,
     cnt: c_int,
-    chunk_encs: *const u16,
+    chunk_encs: &[u16],
     sort_cols: *const u16,
     nsort_km: c_int,
     time_col: c_int,
@@ -251,7 +239,7 @@ pub(crate) unsafe fn sift_rs_hyb_encode_zones_and_strides(
         }
         let ncols = nc.max(0) as usize;
         let nrows = cnt.max(0) as usize;
-        let (cols, encs) = (opt_slice(gcols, ncols), opt_slice(chunk_encs, ncols));
+        let (cols, encs) = (gcols, chunk_encs);
         let mut zones = vec![CSiftZone::default(); ncols.max(1)];
         for c in 0..ncols {
             let col = &cols[c];
@@ -386,25 +374,16 @@ pub(crate) unsafe fn sift_rs_hyb_emit_dir_layout(
     dir_out: *mut CGranuleDesc,
     tix_out: *mut [u64; 3],
     tid_end_out: *mut u32,
-    gtotal_out: *mut u64,
-    nrows_out: *mut u64,
-    pmin_out: *mut u64,
-    pmax_out: *mut u64,
-    unfrozen_out: *mut bool,
-    all_concat_out: *mut bool,
+    gtotal_out: &mut u64,
+    nrows_out: &mut u64,
+    pmin_out: &mut u64,
+    pmax_out: &mut u64,
+    unfrozen_out: &mut bool,
+    all_concat_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            if gtotal_out.is_null()
-                || nrows_out.is_null()
-                || pmin_out.is_null()
-                || pmax_out.is_null()
-                || unfrozen_out.is_null()
-                || all_concat_out.is_null()
-            {
-                return Err(invalid_err("null emit_dir_layout out"));
-            }
             let n = ng as usize;
             let (gs, ing) = (
                 opt_slice(grans, n),

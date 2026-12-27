@@ -432,7 +432,7 @@ pub unsafe fn sift_rs_test_wbuf_rows(
                 loop {
                     let mut row = SiftColRowC::default();
                     let (mut deleted, mut more) = (false, false);
-                    (sift_rs_cwbuf_next(r, &raw mut row, &mut deleted, &mut more))?;
+                    (sift_rs_cwbuf_next(&mut *r, &mut row, &mut deleted, &mut more))?;
                     if !more {
                         break;
                     }
@@ -733,7 +733,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_delete(
                         (&raw mut m).cast(),
                         stats,
                         output,
-                        err,
+                        &mut *err,
                     )
                 })?;
                 removed += r;

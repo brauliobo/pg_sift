@@ -123,13 +123,10 @@ pub(crate) use crate::tomb::shims::{
 use sift_pg_base::pg_leaf;
 /* ---- Store / Dirchain / Freelist (`sift_f1c_*`) ---- */
 pub(crate) use crate::store::shims::prelude::rel_name_into as sift_f1c_rel_name;
-pub(crate) unsafe fn sift_f1c_rel_locator(
-    index: *mut sift_abi::HostRel,
-    out: &mut CRelFileLocator,
-) {
+pub(crate) fn sift_f1c_rel_locator(index: *mut sift_abi::HostRel, out: &mut CRelFileLocator) {
     *out = rel_locator(index);
 }
-pub(crate) unsafe fn sift_f1c_rel_oid_file(
+pub(crate) fn sift_f1c_rel_oid_file(
     index: *mut sift_abi::HostRel,
     oid_out: &mut u32,
     file_out: &mut u32,
@@ -172,7 +169,7 @@ pub(crate) use crate::store::shims::prelude::f1c_lock_meta_rs as sift_f1c_lock_m
 pub(crate) unsafe fn sift_f1c_rel_nblocks_try(
     index: *mut sift_abi::HostRel,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut n = 0u32;
     let st = rel_nblocks(index, &mut n, err);
@@ -183,7 +180,7 @@ pub(crate) unsafe fn sift_f1c_rel_nblocks_try(
 }
 pub(crate) unsafe fn sift_f1c_horizon_try(
     index: *mut sift_abi::HostRel,
-    horizon_out: *mut u64,
+    horizon_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut a = pg_leaf!(StoreLock; n0: 12, p0: index);
@@ -207,7 +204,7 @@ pub(crate) use crate::store::shims::prelude::{
     f1c_take_free_rs as sift_f1c_take_free_try,
     f1c_write_fl_chain_rs as sift_f1c_write_fl_chain_try,
 };
-pub(crate) unsafe fn sift_f1c_read_locked_try(
+pub(crate) fn sift_f1c_read_locked_try(
     index: *mut sift_abi::HostRel,
     blk: u32,
     mode: i32,
@@ -247,7 +244,7 @@ pub(crate) unsafe fn sift_f1c_read_page_raw_try(
     index: *mut sift_abi::HostRel,
     blk: u32,
     page_out: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match crate::store::host::read_buf_mode(index, blk, 0, PG_BUF_SHARE, err) {
         Ok((b, p)) => {
@@ -282,7 +279,7 @@ pub(crate) use crate::store::shims::prelude::f1c_err_format_newer_rs as sift_f1c
 pub(crate) unsafe fn sift_f1c_dir_version_pin_peek_try(
     index: *mut sift_abi::HostRel,
     ver_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut b = INVALID_BUFFER;
     let (mut _p, mut cond) = (ptr::null_mut(), false);
@@ -313,7 +310,7 @@ pub(crate) unsafe fn sift_f1c_dir_read_raw_try(
     bytes_out: &mut usize,
     ver_out: &mut u32,
     cacheable_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut s = ptr::null_mut();
     let st = dir_read_rs(index, with_meta, keys, &mut s, err);
@@ -332,7 +329,7 @@ pub(crate) unsafe fn sift_f1c_dir_snap_copy_bytes_try(
     raw: *const u8,
     len: usize,
     snap_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = sift_host_alloc(ptr::null_mut(), ptr::null_mut(), len, 8, false, err);
@@ -350,11 +347,11 @@ pub(crate) unsafe fn sift_f1c_dir_snap_copy_bytes_try(
     }
 }
 pub(crate) use crate::store::shims::prelude::f1c_dir_has_page_rs as sift_f1c_dir_has_page_try;
-pub(crate) unsafe fn sift_f1c_dir_reload_try(
+pub(crate) fn sift_f1c_dir_reload_try(
     index: *mut sift_abi::HostRel,
     slot: *mut *mut c_void,
     cxt: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     dir_reload_rs(index, slot, cxt, err)
 }
@@ -379,7 +376,7 @@ pub(crate) use crate::store::store::sift_rs_f1_store_new_gen as sift_f1s_new_gen
 pub(crate) unsafe fn sift_f1s_wt_reserve_try(
     wt: *mut c_void,
     nblocks: u32,
-    blk_out: *mut u32,
+    blk_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut a = pg_leaf!(StoreLock; n0: 5, p0: wt, n2: nblocks);
@@ -395,8 +392,8 @@ pub(crate) unsafe fn sift_f1s_wt_reserve_below_try(
     want: u32,
     min_blocks: u32,
     limit: u32,
-    got_out: *mut u32,
-    blk_out: *mut u32,
+    got_out: &mut u32,
+    blk_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut a =
@@ -442,7 +439,7 @@ pub unsafe fn sift_f1s_imm_extents_try(
     e: *const CSiftSegEntry,
     ext_out: &mut *mut CSiftExtent,
     n_out: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut raw = ptr::null_mut();
     let st = unsafe { sift_rs_r3_store_immutable_extents(rel, e.cast(), n_out, &mut raw, err) };
@@ -491,7 +488,7 @@ pub(crate) unsafe fn sift_f1s_dir_read_try(
     nsegs_out: &mut i32,
     chain_out: &mut *const u32,
     nchain_out: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut s = ptr::null_mut();

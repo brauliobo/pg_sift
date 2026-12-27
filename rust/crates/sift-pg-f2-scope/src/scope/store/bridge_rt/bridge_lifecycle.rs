@@ -24,6 +24,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn sift_f2s_bridge_prune_shm(rel: *mut HostRel) {
     let prev = BRIDGE_SKIP_LINEAGE.with(|c| c.replace(true));
@@ -40,12 +41,12 @@ pub(crate) unsafe fn sift_f2s_bridge_lookup(
     rel: *mut HostRel,
     old_gen: u64,
     out_desc: *mut SiftPartDesc,
-    out_part_id: *mut u64,
+    out_part_id: &mut u64,
     out_old_parts: *mut SiftPartDesc,
-    out_nold: *mut u32,
+    out_nold: &mut u32,
     out_new_gens: *mut u64,
     out_new_dv_sigs: *mut u64,
-    out_nnew: *mut u32,
+    out_nnew: &mut u32,
 ) -> bool {
     unsafe {
         let s = bridge_get(false);
@@ -153,19 +154,16 @@ pub(crate) unsafe fn sift_f2s_bridge_coverage(
     live: &CGenMap,
     named: &CGenMap,
     covered: *mut CGenMap,
-    unnamed_rows: *mut u64,
+    unnamed_rows: &mut u64,
 ) -> bool {
     unsafe {
         let (mut cov_gens, mut ncov, mut added_unnamed) = (ptr::null_mut(), 0u32, 0u64);
         let mut ok = false;
         crate::pg_result(rel, || {
             sift_rs_f2b_bridge_coverage_walk(
-                retired,
-                nretired,
-                live.gen_arr,
-                live.mask + 1,
-                named.gen_arr,
-                named.mask + 1,
+                opt_slice(retired, nretired as usize),
+                opt_slice(live.gen_arr, (live.mask + 1) as usize),
+                opt_slice(named.gen_arr, (named.mask + 1) as usize),
                 SIFT_BRIDGE_MAX_HOPS,
                 rel.cast(),
                 bridge_cov_lookup_cb,
@@ -402,7 +400,7 @@ pub(crate) unsafe fn sift_f2s_bridge_build_begin(rel: *mut HostRel) -> i32 {
         slot
     }
 }
-pub(crate) unsafe fn sift_f2s_bridge_build_end(slot: i32, defer_to_xact: bool) {
+pub(crate) fn sift_f2s_bridge_build_end(slot: i32, defer_to_xact: bool) {
     Phase::BuildEnd.visit();
     if slot < 0 {
         return;

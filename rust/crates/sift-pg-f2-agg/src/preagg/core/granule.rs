@@ -45,6 +45,7 @@ use sift_f2_agg::preagg::core_bind::{
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_f2_scope::preagg::delta::sift_rs_preagg_v2_subtract_cols;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_excl_rows;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
@@ -135,7 +136,7 @@ pub(crate) unsafe fn preagg_matches_inner(
                 dr.plan.sketches[k].as_ptr(),
                 hybrid_range,
                 &mut pb,
-                err,
+                &mut *err,
             );
             let mut cube_hybrid = false;
             let mut ok = score == c_int::from(cd.ndims);
@@ -345,7 +346,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                     pp.sketches[pinned as usize].as_ptr(),
                     allow_residual,
                     pb_ptr,
-                    err,
+                    &mut *err,
                 ) >= 0
             {
                 best = pinned;
@@ -365,7 +366,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                     pp.sketches[k].as_ptr(),
                     allow_residual,
                     pb_ptr,
-                    err,
+                    &mut *err,
                 );
                 if score >= 0 {
                     let has_res = (*pb_ptr).residual_fclause_mask != 0;
@@ -409,7 +410,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                 pp.sketches[best as usize].as_ptr(),
                 allow_residual,
                 pb_ptr,
-                err,
+                &mut *err,
             );
             (*pb_ptr).usable = true;
             let mut len = 0u64;
@@ -459,7 +460,7 @@ unsafe fn paths_exact(
     pa: *const CSiftAggPreagg,
     pb: *const CPartBind,
     o: *const CSiftF2GranOffer,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         if (*pb).nexc == 0 {
@@ -510,8 +511,7 @@ unsafe fn correct_cells(
             sift_rs_preagg_v2_subtract_cols(
                 ptr::from_ref(cd),
                 ptr::addr_of!(pbr.reads).cast(),
-                want,
-                ncols as c_int,
+                opt_slice_mut(want, (ncols as c_int).max(0) as usize),
             )
         });
         return_on_error!(err, false);
@@ -665,7 +665,7 @@ unsafe fn read_and_fold_inner(
                 false,
             );
             false
-        } else if !paths_exact(pa, pb_ptr, o, err) {
+        } else if !paths_exact(pa, pb_ptr, o, &mut *err) {
             if !has_err(err) {
                 sift_preagg_note_miss(
                     &mut par.misses,

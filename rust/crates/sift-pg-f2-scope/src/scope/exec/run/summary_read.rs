@@ -36,7 +36,7 @@ const SCOPE_COL_LC_STR: i32 = 7;
 unsafe fn lc_float_to_datum(
     val: f64,
     restype: Oid,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Datum, SiftStatus> {
     unsafe {
         match restype {
@@ -60,7 +60,7 @@ unsafe fn lc_emit_group(
     aggs: &[LcAggAccC],
     dict_offs: &[u32],
     dict_data: *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -149,7 +149,7 @@ pub unsafe fn list_cube_run(
     sc: *mut sift_abi::HostScope,
     w: &ScopeMonthWindowC,
     keys: &[i64],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -367,7 +367,7 @@ unsafe fn read_key(
     key: i64,
     q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -394,7 +394,7 @@ unsafe fn read_scope_op(
     q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
     op: ScopeReadOp,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -459,7 +459,7 @@ unsafe fn read_months_for(
     key: i64,
     q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe { read_scope_op(st_ptr, sc, q, w, ScopeReadOp::Months(root, key), err) }
 }
@@ -471,7 +471,7 @@ unsafe fn read_merged_call(
     nkeys: u32,
     q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe { read_scope_op(st_ptr, sc, q, w, ScopeReadOp::Merged(keys_ptr, nkeys), err) }
 }
@@ -480,7 +480,7 @@ pub unsafe fn read_summary(
     sc: *mut sift_abi::HostScope,
     w: &ScopeMonthWindowC,
     keys: &[i64],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -551,9 +551,10 @@ pub unsafe fn read_summary(
             let ok = if keys.is_empty() {
                 true
             } else {
-                let mut cb = |c: &SiftScopeCubeAccC, k: i64, mo: i32, eb: *mut SiftErrBuf| {
-                    add_row(st_ptr, c, k, mo, eb)
-                };
+                let mut cb =
+                    |c: &SiftScopeCubeAccC, k: i64, mo: i32, eb: &mut sift_abi::SiftErrBuf| {
+                        add_row(st_ptr, c, k, mo, eb)
+                    };
                 read_member(
                     sc,
                     sp,
@@ -627,7 +628,7 @@ pub unsafe fn read_summary(
                             break;
                         }
                         let mut rbuf = SiftScopeL2RootC::default();
-                        let r = match scope_l2_find(sv.meta, k, &mut rbuf, err) {
+                        let r = match scope_l2_find(&*sv.meta, k, &mut rbuf, err) {
                             Ok(p) => p,
                             Err(s) => {
                                 st.kr_mt = ptr::null_mut();
@@ -677,7 +678,7 @@ pub unsafe fn read_summary(
                             break;
                         }
                         let mut rbuf = SiftScopeL2RootC::default();
-                        let r = match scope_l2_find(sv.meta, k, &mut rbuf, err) {
+                        let r = match scope_l2_find(&*sv.meta, k, &mut rbuf, err) {
                             Ok(p) => p,
                             Err(s) => {
                                 st.merge = saved;
@@ -729,7 +730,7 @@ pub unsafe fn read_summary(
             let mut ok = true;
             for (i, &k) in keys.iter().enumerate() {
                 let mut rbuf = SiftScopeL2RootC::default();
-                let root = scope_l2_find(sv.meta, k, &mut rbuf, err)?;
+                let root = scope_l2_find(&*sv.meta, k, &mut rbuf, err)?;
                 if !st.kr_vals.is_null() {
                     let (kv, kn) = (*st.kr_vals.add(i), *st.kr_nulls.add(i));
                     st.cur_kr_vals = kv;

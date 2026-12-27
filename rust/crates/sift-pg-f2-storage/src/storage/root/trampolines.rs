@@ -35,6 +35,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_part::granule_state::{GranuleColDigest, GranuleState};
 use sift_f2_part::tid::TidHashHdr;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub unsafe fn sift_granule_state_serialize_cols(
@@ -142,7 +143,16 @@ pub unsafe fn sift_f2_exc_blocks_part_pred(
 ) -> bool {
     unsafe {
         pg_result_out(rel, false, |out| {
-            sift_rs_f2_exc_blocks_part_pred(rel, part, def, pred, ex, nex, col, out)
+            sift_rs_f2_exc_blocks_part_pred(
+                rel,
+                part,
+                def,
+                pred,
+                opt_slice(ex, nex as usize),
+                nex,
+                col,
+                out,
+            )
         })
     }
 }

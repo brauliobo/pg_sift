@@ -30,6 +30,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -44,7 +45,7 @@ const _: () = assert!(core::mem::size_of::<CColVal>() == 48);
 const _: () = assert!(core::mem::size_of::<CColVal>() == 48);
 use crate::f2::scope::store::ent_cb_rt::{sift_scube_add_row, sift_scube_init};
 pub(crate) unsafe fn member_mask_probe_rust(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     part: *mut sift_pg_col::host::types::CSiftPart,
     leaf: i32,
     local: u32,
@@ -52,9 +53,9 @@ pub(crate) unsafe fn member_mask_probe_rust(
     members: *const i64,
     n: u32,
     keep: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let p = unsafe { &*p_ptr };
+    let p = p_ptr;
     let (sc, store) = unsafe { (&*p.sc.cast::<CScopeCfgFull>(), &*p.store.cast::<CF2Store>()) };
     let def = unsafe { (*store.schema).cols.add(sc.member_leaf as usize) }.cast::<c_void>();
     let mem = sc.mem;
@@ -69,7 +70,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
             err,
         )
     });
-    let rs = unsafe { sift_rs_f2b_mem_hold(mem.cast(), err) };
+    let rs = sift_rs_f2b_mem_hold(mem.cast(), err);
     if rs != SiftStatus::Ok {
         let mut eb2 = SiftErrBuf::default();
         let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb2) };
@@ -145,7 +146,7 @@ pub(crate) unsafe fn member_mask_probe_rust(
         at += chunk;
     }
     let mut eb_rel = SiftErrBuf::default();
-    let _ = unsafe { sift_rs_f2b_mem_release(mem.cast(), &mut eb_rel) };
+    let _ = sift_rs_f2b_mem_release(mem.cast(), &mut eb_rel);
     let mut eb_del = SiftErrBuf::default();
     let _ = unsafe { sift_host_pg_mcxt_delete(batch, &mut eb_del) };
     status
@@ -298,7 +299,7 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                             } else {
                                 ptr::null()
                             };
-                            for &seg in sift_pg_base::guard::opt_slice(items, ns as usize) {
+                            for &seg in opt_slice(items, ns as usize) {
                                 let lo = seg[0].max(s.phys_first);
                                 let hi = seg[1].min(s.phys_first + s.ng);
                                 for g in lo..hi {
@@ -379,14 +380,12 @@ pub(crate) unsafe fn members_cubes_scan_rust(
                                     let mut rw = [0u16; SIFT_GRANULE_ROWS];
                                     let mut ow = [0u16; SIFT_GRANULE_ROWS];
                                     let nr = sift_rs_f2b_match_member_batch(
-                                        members,
-                                        n,
-                                        r.member,
-                                        r.member_null,
+                                        opt_slice(members, n as usize),
+                                        opt_slice(r.member, r.n as usize),
+                                        opt_slice(r.member_null, r.n as usize),
                                         r.excluded,
                                         r.n,
-                                        gn,
-                                        ngn,
+                                        opt_slice(gn, ngn as usize),
                                         sm.as_mut_ptr(),
                                         rw.as_mut_ptr(),
                                         ow.as_mut_ptr(),

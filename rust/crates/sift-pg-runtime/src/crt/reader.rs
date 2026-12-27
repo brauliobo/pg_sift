@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_r3_sr_init(
             &mut mcxt,
             &mut bas,
             &mut pagestart,
-            err
+            &mut *err
         ));
         core::ptr::write_bytes(sr_ptr, 0, 1);
         let sr = &mut *sr_ptr;
@@ -130,7 +130,7 @@ fn sr_fetch(
     sr: &mut CStreamReader,
     lpage: u32,
     blk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     unsafe {
         if sr.stream.is_null() && sr.cold && sr.ahead.is_some() {
@@ -208,7 +208,7 @@ fn sr_pinned(
     sr: &mut CStreamReader,
     lpage: u32,
     blk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     let mut i = 0usize;
     while i < SIFT_SR_PINS && sr.pin[i] != 0 && sr.pin_blk[i] != blk {
@@ -237,7 +237,7 @@ fn sr_bytes(
     lpage: u32,
     in_off: usize,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const u8, SiftStatus> {
     let mut cur = sr.cur;
     let blk = page_block(sr, lpage, &mut cur);
@@ -282,7 +282,7 @@ pub unsafe fn sift_rs_r3_sr_get(
         let in_off = (off % (SIFT_PAGE_PAYLOAD as u64)) as usize;
         let last = ((off + len as u64 - 1) / (SIFT_PAGE_PAYLOAD as u64)) as u32 + 1;
         if in_off + len <= SIFT_PAGE_PAYLOAD {
-            match sr_bytes(sr, lpage, in_off, len, err) {
+            match sr_bytes(sr, lpage, in_off, len, &mut *err) {
                 Ok(p) => {
                     *out_ptr = p.cast::<c_void>();
                     return SiftStatus::Ok;
@@ -292,7 +292,7 @@ pub unsafe fn sift_rs_r3_sr_get(
         }
         let reads = sift_r3_host_sr_shared_blks_read();
         let first_n = SIFT_PAGE_PAYLOAD - in_off;
-        let p0 = sift_pg_base::try_status!(value, sr_bytes(sr, lpage, in_off, first_n, err));
+        let p0 = sift_pg_base::try_status!(value, sr_bytes(sr, lpage, in_off, first_n, &mut *err));
         lpage += 1;
         let mut dst = scratch.cast::<u8>();
         core::ptr::copy_nonoverlapping(p0, dst, first_n);
@@ -302,7 +302,7 @@ pub unsafe fn sift_rs_r3_sr_get(
         let reads_after = sift_r3_host_sr_shared_blks_read();
         if sr.stream.is_null() && (reads != reads_after || last - lpage >= 3) {
             st_try!(sift_r3_host_sr_copy_stream(
-                sr, lpage, last, 0, dst, len, err
+                sr, lpage, last, 0, dst, len, &mut *err
             ));
             sr.miss_page = i64::from(last) - 1;
             sr.ra = 0;
@@ -311,7 +311,7 @@ pub unsafe fn sift_rs_r3_sr_get(
         }
         while len > 0 {
             let n = len.min(SIFT_PAGE_PAYLOAD);
-            let p = sift_pg_base::try_status!(value, sr_bytes(sr, lpage, 0, n, err));
+            let p = sift_pg_base::try_status!(value, sr_bytes(sr, lpage, 0, n, &mut *err));
             lpage += 1;
             core::ptr::copy_nonoverlapping(p, dst, n);
             dst = dst.add(n);
@@ -358,7 +358,7 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch(
     sr_ptr: *mut CStreamReader,
     off: u64,
     mut len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_sr_ahead(sr_ptr, None, core::ptr::null_mut(), 0);
@@ -408,14 +408,14 @@ pub unsafe fn sift_rs_r3_sr_read_ranges(
             *out_reads = 0;
             return SiftStatus::Ok;
         }
-        sift_r3_host_sr_read_ranges(sr, r, n, out_reads, err)
+        sift_r3_host_sr_read_ranges(sr, r, n, out_reads, &mut *err)
     }
 }
 pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
     ranges: *const CMultiRange,
     n: i32,
     out_reads: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (reads0, max_blks) = unsafe {
         let cap = crate::c::sift_host_limit_get(

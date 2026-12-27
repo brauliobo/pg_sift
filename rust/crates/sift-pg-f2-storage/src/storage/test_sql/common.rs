@@ -373,7 +373,7 @@ pub fn part_tid_ends_rs(
     part: *const CSiftPart,
 ) -> Result<*const u32, SiftError> {
     let mut out = ptr::null();
-    unsafe { sift_r3_part_tid_ends(rel, part, &mut out) }?;
+    sift_r3_part_tid_ends(rel, part, &mut out)?;
     Ok(out)
 }
 fn part_read_raw_rs(

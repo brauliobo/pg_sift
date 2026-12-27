@@ -651,7 +651,7 @@ pub unsafe extern "C" fn sift_dvb_gran(p_0: *mut CDvBuilder, p_1: *const CDvGran
 pub fn sift_r3_dvb_gran(b: &mut CDvBuilder, g: &CDvGran) -> Result<(), SiftError> {
     dvb_gran_impl(b, g)
 }
-pub unsafe fn sift_r3_dvb_raw(
+pub fn sift_r3_dvb_raw(
     b: &mut CDvBuilder,
     src: &CDvGranuleEntry,
     bytes: *const c_char,
@@ -719,7 +719,7 @@ pub unsafe extern "C" fn sift_dv_write_streams_body(
         })
     };
 }
-pub unsafe fn sift_r3_dv_write_streams_body(
+pub fn sift_r3_dv_write_streams_body(
     rel: *mut HostRel,
     part_id: u32,
     streams: *const CDvStream,

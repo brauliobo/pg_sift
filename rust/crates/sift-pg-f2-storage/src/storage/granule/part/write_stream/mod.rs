@@ -21,6 +21,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 pub use sift_pg_col::host::types::CPartRowsWriter;
 fn source_granules_match(rows: &CRows, start: *const c_int, ng: c_int) -> bool {
     unsafe {
@@ -31,7 +32,7 @@ fn source_granules_match(rows: &CRows, start: *const c_int, ng: c_int) -> bool {
         let mut g: c_int = 0;
         let nsrc = rows.nsource_gens as usize;
         let srcs = rows.sources.cast::<CGranuleSource>();
-        for s in sift_pg_base::guard::opt_slice(srcs, nsrc) {
+        for s in opt_slice(srcs, nsrc) {
             for j in 0..s.count as usize {
                 if g >= ng
                     || (*start.add(g as usize + 1) - *start.add(g as usize))
@@ -368,7 +369,10 @@ pub(crate) fn part_rows_writer_append_impl(
                         && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
                     _pad2: [0; 6],
                 };
-                sift_granule_xid_bounds(rows.xmin.add(from as usize), cnt, &mut gi);
+                sift_granule_xid_bounds(
+                    opt_slice(rows.xmin.add(from as usize), cnt as usize),
+                    &mut gi,
+                );
                 let gold = sift_r3_mcxt_switch(w.granule_cx);
                 sift_r3_gpw_buf_reset(&mut w.granule);
                 let rc = sift_r3_gpw_granule_encode_buf_try(

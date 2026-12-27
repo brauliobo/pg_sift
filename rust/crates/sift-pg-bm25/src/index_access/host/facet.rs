@@ -18,7 +18,7 @@ pub(crate) unsafe fn bm25a_facet_open_check_try(
     index_out: &mut *mut HostRel,
     findex_out: &mut *mut c_void,
     heap_out: &mut *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::index_access::facet_access::facet_open_check_rs(
@@ -72,13 +72,13 @@ pub(crate) unsafe fn bm25a_facet_reduce_op_try(
     term: *const u8,
     term_len: c_int,
     count: i64,
-    state_slot: *mut *mut c_void,
+    state_slot: &mut *mut c_void,
     out_buf: *mut u8,
     out_cap: c_int,
     out_len: &mut c_int,
     out_count: &mut i64,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if op >= 6 {
@@ -104,7 +104,7 @@ pub(crate) unsafe fn bm25a_facet_f2_find_store_try(
     ops_out: &mut *const c_void,
     tquals_out: &mut *mut c_void,
     fan_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         leaf_try(

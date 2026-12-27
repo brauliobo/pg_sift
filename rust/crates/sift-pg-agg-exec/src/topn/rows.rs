@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_rs_rows_datum_value_cb(
         *c.values.add(pos)
     }
 }
-unsafe fn rows_keep(r: &mut CSiftAggRows, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn rows_keep(r: &mut CSiftAggRows, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if r.sort.is_null() {
             return sift_rs_topk_run_put(&mut *r.run, r.values.as_ptr(), r.isnull.as_ptr(), err);
@@ -215,7 +215,7 @@ pub unsafe fn sift_rs_agg_rows_new(
     cx: *mut HostMemCtx,
     spec: *const CSiftAggSpec,
     out: *mut *mut CSiftAggRows,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let r_ptr =
@@ -277,7 +277,7 @@ pub unsafe fn sift_rs_agg_rows_put(
     values: *const u64,
     isnull: *const bool,
     tid: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let r = &mut *r_ptr;
@@ -289,7 +289,7 @@ pub unsafe fn sift_rs_agg_rows_put(
         if r.sort.is_null() {
             let mut wants = false;
             let st = sift_rs_topk_run_wants(
-                r.run,
+                &mut *r.run,
                 sift_r3_rows_datum_value_fn(),
                 (&raw mut c).cast(),
                 &mut wants,
@@ -312,7 +312,7 @@ pub unsafe fn sift_rs_agg_rows_update(
     bs_ptr: *const CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
     tid: *const u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let r = &mut *r_ptr;
@@ -361,7 +361,7 @@ pub unsafe fn sift_rs_agg_rows_update(
                     };
                     let mut wants = false;
                     let st = sift_rs_topk_run_wants_compare(
-                        r.run,
+                        &mut *r.run,
                         cmp_fn,
                         (&raw mut c).cast(),
                         &mut wants,
@@ -436,7 +436,7 @@ pub unsafe fn sift_rs_agg_rows_put_raw(
     slen: *const u32,
     isnull: *const bool,
     tid: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let r = &mut *r_ptr;
@@ -477,7 +477,7 @@ pub unsafe fn sift_rs_agg_rows_put_raw(
                     isnull: r.isnull.as_ptr(),
                 };
                 st = sift_rs_topk_run_wants(
-                    r.run,
+                    &mut *r.run,
                     sift_r3_rows_datum_value_fn(),
                     (&raw mut c).cast(),
                     &mut keep,
@@ -493,7 +493,7 @@ pub unsafe fn sift_rs_agg_rows_put_raw(
         st
     }
 }
-pub unsafe fn sift_rs_agg_rows_finish(r: &mut CSiftAggRows, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_agg_rows_finish(r: &mut CSiftAggRows, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if !r.sort.is_null() {
             sift_r3_rows_sort_finish(r.sort, err)
@@ -521,7 +521,7 @@ pub unsafe fn sift_rs_agg_rows_next(
     source: *mut u32,
     tid: *mut u64,
     got_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (nkeys, mut got) = ((*r.spec).nkeys as usize, false);
@@ -556,7 +556,7 @@ pub unsafe fn sift_rs_agg_rows_next(
 pub unsafe fn sift_rs_agg_rows_skip(
     r: &mut CSiftAggRows,
     mut n: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !r.sort.is_null() {

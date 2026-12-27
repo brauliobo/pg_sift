@@ -8,6 +8,7 @@ use core::ffi::{c_int, c_void};
 use core::slice;
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_plan::plan::cost::model::{sift_card_ndv, sift_card_ndv_multi};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::meta::mstats::{
     SIFT_MCOL_IS_HASH, SIFT_MCOL_NDV_EXACT, SIFT_MSTATS_HIST_BINS, SIFT_MSTATS_MCV_MAX,
     SiftMStatsC, SiftMStatsHistSrc, SiftMStatsMcv, SiftMStatsNdv, sift_mstats_col_get,
@@ -258,7 +259,7 @@ fn fold_mstats_col(
         let mut rest = false;
         if nh > 0 {
             let ok = sift_mstats_merge_hists(
-                hs.as_ptr(),
+                opt_slice(hs.as_ptr(), (nh as c_int) as usize),
                 nh as c_int,
                 kept.as_ptr(),
                 c_int::from(cs.n_mcv),
@@ -470,7 +471,12 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
                 }
             }
         }
-        let multi = sift_card_ndv_multi(d.as_ptr(), nk_usize as c_int, g_rows, 0.0);
+        let multi = sift_card_ndv_multi(
+            opt_slice(d.as_ptr(), (nk_usize as c_int) as usize),
+            nk_usize as c_int,
+            g_rows,
+            0.0,
+        );
         multi.min(g_rows).max(1.0)
     }
 }

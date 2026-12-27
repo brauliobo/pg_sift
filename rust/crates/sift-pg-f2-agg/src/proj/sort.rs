@@ -45,7 +45,7 @@ pub unsafe fn sift_r3_pg_sort_ios_fill_slot(
     store: *const sift_pg_table::types::CSiftF2Store,
     row: *const CSiftCell,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut sinfo = SiftF2AsPgReq::default().p(0, slot);
@@ -96,7 +96,7 @@ pub unsafe fn sift_r3_pg_sort_ios_answers(
     rel: *mut HostRel,
     addr: u64,
     vmbuf: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let visibility = guard.cast::<CSiftVisF2Guard>();
 
@@ -129,7 +129,7 @@ pub unsafe fn sift_r3_pg_sort_ios_answers(
 pub unsafe fn sift_r3_pg_vet_cache_make_slot(
     cx: *mut HostMemCtx,
     src: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         let mut sinfo = SiftF2AsPgReq::default().p(0, src);
@@ -150,7 +150,7 @@ pub unsafe fn sift_r3_pg_vet_cache_make_slot(
 pub unsafe fn sift_r3_pg_vet_cache_copy_minimal(
     cx: *mut HostMemCtx,
     src: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         let old = f2_mcxt_switch(cx);
@@ -168,7 +168,7 @@ pub unsafe fn sift_r3_pg_vet_cache_copy_out(
     slot: *mut c_void,
     tup: *mut c_void,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let mut r = SiftF2AsPgReq::default().i(1, 2).p(0, slot).p(1, tup);
@@ -186,11 +186,11 @@ pub unsafe fn sift_r3_pg_vet_cache_copy_out(
         let _ = sift_f2as_slot_action(&mut r, err);
     }
 }
-pub unsafe fn sift_r3_pg_drop_slot(slot: *mut HostSlot, err: *mut SiftErrBuf) {
+pub unsafe fn sift_r3_pg_drop_slot(slot: *mut HostSlot, err: &mut SiftErrBuf) {
     let mut r = SiftF2AsPgReq::default().p(0, slot);
     let _ = unsafe { sift_f2as_slot_drop(&mut r, err) };
 }
-pub unsafe fn sift_r3_pg_sort_bound_fixed(e: *const c_void, err: *mut SiftErrBuf) -> bool {
+pub unsafe fn sift_r3_pg_sort_bound_fixed(e: *const c_void, err: &mut SiftErrBuf) -> bool {
     let mut r = SiftF2AsPgReq::default().p(0, e.cast_mut());
     unsafe { sift_f2as_immutable(&mut r, err) == SiftStatus::Ok && r.b[0] }
 }
@@ -200,7 +200,7 @@ pub unsafe fn sift_r3_pg_sort_plan_limit_vals(
     guess: i64,
     n_out: &mut i64,
     off_out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let mut qr = SiftF2AsPgReq::default().p(0, q.cast_mut());
@@ -246,7 +246,7 @@ pub unsafe fn sift_r3_pg_sort_exec_limit_vals(
     has_limit_out: &mut bool,
     n_out: &mut i64,
     off_out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let mut ir = SiftF2AsPgReq::default().p(0, limit_expr);
@@ -287,7 +287,7 @@ pub unsafe fn sift_r3_pg_sort_cursor_step(
     ncols: c_int,
     row_out: *mut CSiftCell,
     tid_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let part_spec = pps.cast::<sift_pg_agg_exec::f2_proj::CSiftProjPartSpec>();
 
@@ -317,11 +317,11 @@ pub unsafe fn sift_r3_pg_sort_cursor_step(
         true
     }
 }
-pub unsafe fn sift_r3_pg_sort_cursor_close(cur: *mut c_void, err: *mut SiftErrBuf) {
+pub unsafe fn sift_r3_pg_sort_cursor_close(cur: *mut c_void, err: &mut SiftErrBuf) {
     let mut r = SiftF2AsPgReq::default().p(0, cur);
     let _ = unsafe { sift_f2as_cursor_close(&mut r, err) };
 }
-pub unsafe fn sift_r3_pg_sort_row_dead(d: *const c_void, tid: u64, err: *mut SiftErrBuf) -> bool {
+pub unsafe fn sift_r3_pg_sort_row_dead(d: *const c_void, tid: u64, err: &mut SiftErrBuf) -> bool {
     let part_dead = d.cast::<PartDead>();
     unsafe {
         let mut r = SiftF2AsPgReq::default()
@@ -383,7 +383,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
     ch_out: &mut sift_pg_agg_exec::f2_proj::CSiftAggProjChoice,
     src_out: &mut *const c_void,
     sv_out: &mut CProjSrcView,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let ctx = f2_palloc_in(ptr::null_mut(), 152, true, err);
@@ -439,7 +439,7 @@ pub unsafe fn sift_r3_pg_sort_served_gens(
     ctx: *const c_void,
     src: *const c_void,
     nskip: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut u64 {
     let mut r = SiftF2AsPgReq::default()
         .p(0, ctx.cast_mut())
@@ -456,7 +456,7 @@ pub unsafe fn sift_r3_pg_sort_part_spec_new(
     cols: *const sift_pg_agg_exec::f2_proj::CSiftProjColumns,
     nlay_out: &mut c_int,
     first_kind_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         let pps = f2_palloc_in(ptr::null_mut(), 2536, false, err);
@@ -502,7 +502,7 @@ pub unsafe fn sift_r3_pg_sort_part_dead_new(
     serve: u8,
     link: *const sift_pg_agg_exec::f2_proj::CSiftProjLink,
     guard_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let proj_ctx = ctx.cast::<crate::proj::ctx_key::CSiftAggProjCtx>();
 
@@ -556,7 +556,7 @@ pub unsafe fn sift_r3_pg_sort_part_dead_new(
 pub unsafe fn sift_r3_pg_sort_open_read(
     src: *const c_void,
     proj_gen: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         let mut part = ptr::null();
@@ -585,7 +585,7 @@ pub unsafe fn sift_r3_pg_sort_cursor_on_seek(
     npreds: c_int,
     seek_cx: *mut HostMemCtx,
     seeked_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         let mut cr = SiftF2AsPgReq::default().p(0, read).p(1, pps.cast_mut());
@@ -642,7 +642,7 @@ pub unsafe fn sift_r3_pg_sort_scan_rest(
     nleaves: c_int,
     cb: unsafe extern "C" fn(*mut c_void, u64, *const CSiftCell),
     cb_arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut gr = SiftF2AsPgReq::default();

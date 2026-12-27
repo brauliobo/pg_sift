@@ -40,6 +40,8 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 const TBL_WBUF_HDR_USED: u32 = 4224;
 use crate::store::host::SIFT_DIRECTORY_BLKNO;
 const REL_TGT_GEN: usize = 440;
@@ -174,10 +176,7 @@ fn is_wbuf_seg(kind: u32, flags: u32) -> bool {
 pub(super) fn find_open_wbuf(dir: *const c_void) -> Option<(usize, u64, u32, u32)> {
     let nsegs = unsafe { rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize };
     let segs: *const CSiftSegEntry = unsafe { ptr_at(dir.cast_mut(), dir_off::SEGS).cast() };
-    for (i, s) in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs) }
-        .iter()
-        .enumerate()
-    {
+    for (i, s) in unsafe { opt_slice(segs, nsegs) }.iter().enumerate() {
         if u32::from(s.kind) == SIFT_SEG_WBUF_OPEN as u32
             && is_wbuf_seg(u32::from(s.kind), u32::from(s.flags))
         {
@@ -279,10 +278,7 @@ pub(crate) fn refresh_full_rs(
     let segs_p: *const CSiftSegEntry = unsafe { ptr_at(dir.cast_mut(), dir_off::SEGS).cast() };
     let mut new_indices = Vec::new();
     let mut new_gens = Vec::new();
-    for (i, s) in unsafe { sift_pg_base::guard::opt_slice(segs_p, nsegs) }
-        .iter()
-        .enumerate()
-    {
+    for (i, s) in unsafe { opt_slice(segs_p, nsegs) }.iter().enumerate() {
         if is_wbuf_seg(u32::from(s.kind), u32::from(s.flags)) {
             new_indices.push(i);
             new_gens.push(s.generation);
@@ -299,15 +295,16 @@ pub(crate) fn refresh_full_rs(
         let mut matched = vec![-1i32; n];
         unsafe {
             sift_rs_f1_match_wbuf_gens(
-                if nold > 0 {
-                    old_gens.as_ptr()
-                } else {
-                    ptr::null()
-                },
-                nold,
-                new_gens.as_ptr(),
-                n,
-                matched.as_mut_ptr(),
+                opt_slice(
+                    if nold > 0 {
+                        old_gens.as_ptr()
+                    } else {
+                        ptr::null()
+                    },
+                    nold,
+                ),
+                opt_slice(new_gens.as_ptr(), n),
+                opt_slice_mut(matched.as_mut_ptr(), n),
             );
         }
         for (k, &seg_idx) in new_indices.iter().enumerate() {

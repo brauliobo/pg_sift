@@ -198,7 +198,7 @@ unsafe extern "C" fn cd_subxact_cb_rs(
 }
 pub(crate) unsafe fn sift_cd_pg_remap_init_try(
     cx_out: *mut *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
     skip_out: *mut *const c_char,
     tslice_out: *mut *const c_char,
     track_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
 pub(crate) unsafe fn sift_cd_pg_horizon_pinned_try(
     rel: *mut HostRel,
     pinned_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let xid = sift_cd_pg_top_xid();
@@ -251,7 +251,7 @@ pub(crate) unsafe fn sift_cd_pg_serial_err_try(
     rel: *mut HostRel,
     recycled: bool,
     part_id: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rname = CStr::from_ptr(sift_cd_pg_rel_name(rel)).to_string_lossy();

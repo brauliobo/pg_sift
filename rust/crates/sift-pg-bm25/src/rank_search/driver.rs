@@ -433,7 +433,7 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
     }
     Ok(())
 }
-unsafe fn rank_search_rs(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn rank_search_rs(r: &mut Ranker, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         (*r.plan).stats.searches += 1;
         rank_search_once(r, err)?;
@@ -465,7 +465,7 @@ unsafe fn rank_search_rs(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), Sif
     }
     Ok(())
 }
-unsafe fn rank_ensure(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn rank_ensure(r: &mut Ranker, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     if !r.searched {
         r.big_k = if r.k > 0 { r.k } else { i64::MAX };
     } else if r.pos >= r.nhit && !r.complete {
@@ -510,7 +510,7 @@ pub fn sift_rs_r3_rank_feedback(rk: &mut Ranker, read: i64, kept: i64, want: i64
 pub unsafe fn sift_rs_r3_rank_dead_tid(
     r: *mut Ranker,
     tid: *mut CItemPointerData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rk = &*r;
@@ -544,7 +544,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_next(
 ) -> SiftStatus {
     unsafe {
         let rk = &mut *r;
-        if let Err(st) = rank_ensure(rk, err) {
+        if let Err(st) = rank_ensure(rk, &mut *err) {
             return st;
         }
         if rk.pos >= rk.nhit {
@@ -552,7 +552,7 @@ pub unsafe extern "C" fn sift_rs_r3_rank_next(
             return SiftStatus::Ok;
         }
         let hit = if !rk.spill.is_null() {
-            match rank_spill_head(rk, err) {
+            match rank_spill_head(rk, &mut *err) {
                 Ok(h) => h,
                 Err(st) => return st,
             }
@@ -574,8 +574,8 @@ pub unsafe extern "C" fn sift_rs_r3_rank_next(
 }
 pub unsafe fn sift_rs_r3_rank_max_score(
     rk: &mut Ranker,
-    out_score: *mut f32,
-    err: *mut SiftErrBuf,
+    out_score: &mut f32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if let Err(st) = rank_ensure(rk, err) {

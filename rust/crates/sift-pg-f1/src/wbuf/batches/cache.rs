@@ -487,10 +487,10 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
     schema: *const SiftColSchema,
     dirver: u32,
     mcxt: *mut HostMemCtx,
-    n: *mut c_int,
+    n: &mut c_int,
     tok: *mut SiftCWbufTokenC,
     stamp: *mut u32,
-    out: *mut *mut *mut SiftColBatchC,
+    out: &mut *mut *mut SiftColBatchC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let b = cwbuf_batches_shared_impl(index, entry, schema, dirver, mcxt, &mut *n, tok, stamp)?;
@@ -510,7 +510,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
     tok: *mut SiftCWbufTokenC,
     stamp: *mut u32,
     partial: &mut bool,
-    out: *mut *mut *mut SiftColBatchC,
+    out: &mut *mut *mut SiftColBatchC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *partial = false;

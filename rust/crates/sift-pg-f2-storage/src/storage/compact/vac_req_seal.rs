@@ -278,25 +278,24 @@ fn seal_one_partition(
 #[allow(clippy::too_many_arguments)]
 fn settle_or_seal_parts_entry(
     rel: *mut HostRel,
-    cand: *const CSiftPartitionEntry,
+    cand: &CSiftPartitionEntry,
     all: bool,
     gens: *const u64,
     ngens: c_int,
     settle_dv: bool,
     dv_horizon: u64,
     seal_hc: *mut c_void,
-    prechecked: *const CSiftVacSealable,
-    nprechecked: c_int,
+    prechecked: &[CSiftVacSealable],
 ) -> Result<(), SiftError> {
     let (c, gs, pcs) = unsafe {
         (
-            &*cand,
+            cand,
             if all {
                 &[]
             } else {
                 opt_slice(gens, ngens.max(0) as usize)
             },
-            opt_slice(prechecked, nprechecked.max(0) as usize),
+            prechecked,
         )
     };
     let pre_pairs: Vec<(u64, u32)> = pcs.iter().map(|s| (s.part_gen, s.header_blk)).collect();
@@ -360,15 +359,14 @@ pub unsafe fn sift_f2_vac_settle_or_seal_parts(
         pg_result(rel, || {
             settle_or_seal_parts_entry(
                 rel,
-                cand,
+                &*cand,
                 all,
                 gens,
                 ngens,
                 settle_dv,
                 dv_horizon,
                 seal_hc,
-                prechecked,
-                nprechecked,
+                opt_slice(prechecked, nprechecked.max(0) as usize),
             )
         });
     }
@@ -431,24 +429,16 @@ pub(crate) unsafe fn sift_rs_vac_drop_hopeless_light(
     mode: c_int,
     compact_flags: u8,
     groups: *mut CSiftCompactGroup,
-    ngroups_inout: *mut c_int,
-    parts: *const CSiftPartDesc,
-    settled: *const bool,
-    np: c_int,
+    ngroups_inout: &mut c_int,
+    parts: &[CSiftPartDesc],
+    settled: &[bool],
 ) -> Result<(), SiftError> {
     unsafe {
-        if ngroups_inout.is_null() {
-            return Err(invalid_err("null ngroups_inout"));
-        }
         let ng = (*ngroups_inout).max(0) as usize;
         if ng == 0 {
             return Ok(());
         }
-        let (gs, ps, ss) = (
-            opt_slice_mut(groups, ng),
-            opt_slice(parts, np.max(0) as usize),
-            opt_slice(settled, np.max(0) as usize),
-        );
+        let (gs, ps, ss) = (opt_slice_mut(groups, ng), parts, settled);
         let g_sums: Vec<(bool, usize, u64)> = gs
             .iter()
             .map(|g| {

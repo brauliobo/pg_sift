@@ -43,13 +43,14 @@ use sift_abi::col::{
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::shape::scope_month_of;
+use sift_pg_base::guard::opt_slice;
 unsafe fn tags_exact_or_invalidate(
     v: &CGranuleView,
     ph: i32,
     n: u32,
     lcb: *mut c_void,
     gi: u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut tok = false;
@@ -65,7 +66,7 @@ unsafe fn mark_want_leaf(
     s_ptr: *mut c_void,
     leaf: u16,
     want: &mut [bool],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut phys = -1i32;
     let rs = unsafe {
@@ -165,7 +166,7 @@ unsafe fn slc_scan_grp(
     ex: *const u8,
     ksid: u32,
     ksn: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut pp = -1i32;
@@ -338,7 +339,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
     ksid: u32,
     ksn: u32,
     buf: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rs = sift_pg_stringinfo_init(buf, err);
@@ -354,7 +355,10 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         if ng == 0 {
             return SiftStatus::Ok;
         }
-        let lcb = sift_rs_slc_builder_new(groups.as_ptr().cast::<CListCubeGroup>(), ng);
+        let lcb = sift_rs_slc_builder_new(
+            opt_slice(groups.as_ptr().cast::<CListCubeGroup>(), ng as usize),
+            ng,
+        );
         let parent_cx = sift_host_current_mcxt();
         let mut gcx = ptr::null_mut();
         let rs = sift_pg_mcxt_create(
@@ -597,7 +601,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_clean(sc_ptr: *const CScopeHandle) 
 pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(
     meta_ptr: *const SiftScopeMetaC,
     out_ptr: *mut CSiftF2ScopeLayout,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (meta, out) = unsafe { (&*meta_ptr, &mut *out_ptr) };
     out.nlist_cubes = 0;
@@ -613,7 +617,12 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(
     let mut lch = CListCubeHdr::default();
     let mut lcg = [CListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
     if unsafe {
-        sift_rs_slc_read_header(raw.as_ptr(), raw.len() as u64, &mut lch, lcg.as_mut_ptr())
+        sift_rs_slc_read_header(
+            opt_slice(raw.as_ptr(), (raw.len() as u64) as usize),
+            raw.len() as u64,
+            &mut lch,
+            lcg.as_mut_ptr(),
+        )
     } {
         let n = usize::from(lch.ngroups).min(4);
         out.nlist_cubes = n as u8;

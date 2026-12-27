@@ -17,6 +17,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_cost::hybrid_cost::{HybridDir, HybridEst, HybridHost, hybrid_pick};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_planner::hybrid_scan::{hybrid_key_set_scale, hybrid_runtime_route_decide};
 const SIFT_HYB_TABLE_ROW: f64 = 0.2;
 use crate::abi::consts::SK_ISNULL;
@@ -256,7 +257,7 @@ pub fn hybrid_bind_candidates(sh: u64, bridge: u64, scored: bool) -> Result<(), 
         }
         if !scored {
             let it = s1_exec_6(50, [sh, plan, 0, 0, 0, 0], 12, 0)?[0];
-            (*hyb_matches_ptr(ptr)).it = it as usize as *mut c_void;
+            (*hyb_matches_ptr(&*ptr)).it = it as usize as *mut c_void;
         }
         Ok(())
     }
@@ -296,11 +297,11 @@ pub fn hybrid_finish(sh: u64) -> Result<(), SiftError> {
         if ist != 0 {
             let _ = s1_exec_6(50, [sh, 16, ist, 0, 0, 0], 29, 0)?;
         }
-        let mit = (*hyb_matches_ptr(ptr)).it as usize as u64;
+        let mit = (*hyb_matches_ptr(&*ptr)).it as usize as u64;
         if mit != 0 {
             let _ = s1_exec_6(50, [sh, 15, mit, 0, 0, 0], 29, 0)?;
         }
-        *hyb_matches_ptr(ptr) = core::mem::zeroed();
+        *hyb_matches_ptr(&*ptr) = core::mem::zeroed();
         if or_rows != 0 {
             let _ = s1_exec_6(50, [sh, 8, or_rows, 0, 0, 0], 29, 0)?;
             let _ = s1_exec_q(2, or_slot, 0, 0, 0, 5)?;
@@ -823,7 +824,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 );
                 hybrid_visible_batch_impl(
                     vis,
-                    b.tid,
+                    opt_slice(b.tid, b.n.max(0) as usize),
                     b.n,
                     b.vm_trusted.map_or(0, |trusted| trusted as usize as u64),
                     b.vm_arg as usize as u64,

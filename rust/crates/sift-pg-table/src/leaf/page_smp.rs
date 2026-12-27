@@ -755,7 +755,7 @@ pub unsafe fn smp_bitmap_next_try(
     let mut offs = [0u16; 291];
     loop {
         let mut emitted = false;
-        unsafe { sift_rs_tbl_f2_scan_page_emit(scan, slot, &mut emitted) }?;
+        sift_rs_tbl_f2_scan_page_emit(scan, slot, &mut emitted)?;
         if emitted {
             unsafe { *found = true };
             break;
@@ -771,10 +771,10 @@ pub unsafe fn smp_bitmap_next_try(
         }
         crate::leaf::check_interrupts()?;
         if io.b1 {
-            unsafe { sift_rs_tbl_f2_scan_page_load(scan, io.a, ptr::null(), -1) }?;
+            sift_rs_tbl_f2_scan_page_load(scan, io.a, ptr::null(), -1)?;
             unsafe { *lp += 1 };
         } else {
-            unsafe { sift_rs_tbl_f2_scan_page_load(scan, io.a, offs.as_ptr(), io.b as c_int) }?;
+            sift_rs_tbl_f2_scan_page_load(scan, io.a, offs.as_ptr(), io.b as c_int)?;
             unsafe { *ep += 1 };
         }
         unsafe { *rc = io.b2 };

@@ -78,12 +78,12 @@ pub unsafe fn sift_rs_fst_builder_seal(b: *mut RsFstBuilder) {
 }
 pub unsafe fn sift_rs_fst_builder_take_chunk(
     b: *mut RsFstBuilder,
-    out_ptr: *mut *mut u8,
+    out_ptr: &mut *mut u8,
     out_len: *mut usize,
-    out_cap: *mut usize,
+    out_cap: &mut usize,
 ) {
     unsafe {
-        if out_ptr.is_null() || out_len.is_null() || out_cap.is_null() {
+        if out_len.is_null() {
             return;
         }
         let Some(builder) = b.as_mut() else {
@@ -99,7 +99,7 @@ pub unsafe fn sift_rs_fst_open_mem(
     data: *const u8,
     len: u64,
     out: *mut SiftFst,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -127,13 +127,13 @@ unsafe fn fst_as_view<'a>(fst: *const SiftFst) -> Option<FstView<'a>> {
     }
 }
 pub unsafe fn sift_fst_lookup(
-    fst: *const SiftFst,
+    fst: &SiftFst,
     term: *const c_char,
     len: c_int,
-    val: *mut u64,
+    val: &mut u64,
 ) -> bool {
     unsafe {
-        if len < 0 || val.is_null() {
+        if len < 0 {
             return false;
         }
         let Some(view) = fst_as_view(fst) else {
@@ -151,18 +151,13 @@ pub unsafe fn sift_rs_fst_scan_collect(
     fst: *const SiftFst,
     leaf: *const SiftQNode,
     field: c_char,
-    out_blocks: *mut *mut u64,
-    out_count: *mut usize,
-    handled: *mut bool,
-    err: *mut SiftErrBuf,
+    out_blocks: &mut *mut u64,
+    out_count: &mut usize,
+    handled: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            if out_blocks.is_null() || out_count.is_null() || handled.is_null() {
-                return Err(SiftError::invalid(
-                    "sift_rs_fst_scan_collect: null output pointer",
-                ));
-            }
             *out_blocks = core::ptr::null_mut();
             *out_count = 0;
             *handled = false;

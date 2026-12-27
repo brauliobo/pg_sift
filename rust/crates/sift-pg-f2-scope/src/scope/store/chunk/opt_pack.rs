@@ -75,7 +75,7 @@ fn try_mark_opt_reused(
         let mut ok = false;
         crate::scope::store::call_eb(|eb| {
             sift_f2b_hook_write_mark_reused(
-                out,
+                &*out,
                 old_blob_off + oe.blob_off,
                 u64::from(clen),
                 SEC_SCOPE_COW_CHUNK,

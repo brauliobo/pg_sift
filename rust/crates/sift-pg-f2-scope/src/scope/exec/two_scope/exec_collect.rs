@@ -170,7 +170,7 @@ unsafe fn stage_members(
     tp: &mut TwoScopePlan,
     g: &mut TwoEmitGroupC,
     mut ids: &[i64],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_STAGE);
@@ -216,7 +216,7 @@ unsafe fn collect_dim_groups(
     spans: &[DaySpan],
     period_row: u32,
     month_bucket: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_DIM);
@@ -400,7 +400,7 @@ unsafe fn collect_flat_group(
     spans: &[DaySpan],
     period_row: u32,
     month_bucket: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_FLAT);
@@ -475,7 +475,7 @@ unsafe fn collect_span_cube(
     spans: &[DaySpan],
     period_row: u32,
     month_bucket: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_SPAN);
@@ -551,7 +551,7 @@ pub(super) unsafe fn collect_period(
     q: &CSiftScopeQueryNeeds,
     spans: &[DaySpan],
     period_row: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_PERIOD);

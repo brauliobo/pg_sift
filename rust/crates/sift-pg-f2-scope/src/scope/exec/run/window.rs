@@ -48,7 +48,7 @@ pub unsafe fn scope_key_list(
     km: *mut c_void,
     ec: *mut c_void,
     n_group_cols: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<ScopeKeyListOut>, SiftStatus> {
     unsafe {
         let mut named: Vec<i64> = Vec::new();
@@ -164,7 +164,7 @@ pub unsafe fn scope_group_kr(
     keys: &[i64],
     kr_vals: &[*mut Datum],
     kr_nulls: &[*mut bool],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Vec<KrGroup>, SiftStatus> {
     unsafe {
         if keys.is_empty() {
@@ -299,7 +299,7 @@ unsafe fn eval_bound(
     upper: bool,
     out: &mut i64,
     hi_max: Option<&mut bool>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     unsafe {
         if (strat & UTC_ONLY_BOUND) != 0 {
@@ -545,7 +545,7 @@ pub unsafe fn month_window(
     hi: *const *mut c_void,
     hi_type: *const Oid,
     w: &mut ScopeMonthWindowC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         *w = ScopeMonthWindowC {

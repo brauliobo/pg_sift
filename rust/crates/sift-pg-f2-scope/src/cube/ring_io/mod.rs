@@ -53,7 +53,7 @@ unsafe fn put_ring_as(
     rec: &SiftKeyRecC,
     wide: bool,
     nrings: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let si_data = palloc(1024, false).cast::<c_char>();
@@ -128,7 +128,7 @@ unsafe fn put_ring_as(
 fn pack_block_vec(
     block: &mut Vec<u8>,
     legacy: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let raw_len = block.len() as u64;
     if raw_len > u64::from(u32::MAX) {
@@ -162,7 +162,7 @@ unsafe fn write_block_vec(
     recs: &mut [SiftKeyRecC],
     nrings: u32,
     wide: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         for rec in recs.iter_mut() {
@@ -205,7 +205,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
     nrings: u32,
     wide: bool,
     flags_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let n = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);

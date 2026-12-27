@@ -167,12 +167,12 @@ pub(crate) unsafe fn sift_rs_xform_part_blocks_full(
     rel: *mut HostRel,
     part: *const CSiftPart,
     keep: *const CSiftPart,
-    out_ext: *mut *mut CExtent,
-    out_n: *mut c_int,
+    out_ext: &mut *mut CExtent,
+    out_n: &mut c_int,
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        if out_ext.is_null() || out_n.is_null() || ok_out.is_null() {
+        if ok_out.is_null() {
             return Err(invalid_err("null part_blocks_full arg"));
         }
         *ok_out = false;
@@ -422,7 +422,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         }
         if !moved {
             if nto > 0 {
-                let st = sift_f2d_fsm_release_try(rel, to, nto, &mut eb);
+                let st = sift_f2d_fsm_release_try(rel, opt_slice(to, nto as usize), nto, &mut eb);
                 sift_pg_base::pg::error::check_status(st, &eb)?;
             }
             return Ok(());
@@ -470,12 +470,20 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         };
         if !applied {
             if mv.nmade > 0 && !mv.made.is_null() {
-                let _ = sift_f2d_fsm_release_try(rel, mv.made, mv.nmade, &mut eb);
+                let _ = sift_f2d_fsm_release_try(
+                    rel,
+                    opt_slice(mv.made, mv.nmade as usize),
+                    mv.nmade,
+                    &mut eb,
+                );
             }
             if !new_root_ext.is_empty() {
                 let _ = sift_f2d_fsm_release_try(
                     rel,
-                    new_root_ext.as_ptr(),
+                    opt_slice(
+                        new_root_ext.as_ptr(),
+                        (new_root_ext.len() as c_int) as usize,
+                    ),
                     new_root_ext.len() as c_int,
                     &mut eb,
                 );

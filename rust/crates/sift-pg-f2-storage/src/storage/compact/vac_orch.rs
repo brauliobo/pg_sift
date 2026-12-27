@@ -569,17 +569,14 @@ impl MaintStepHost for PgMaintHost {
 pub(crate) unsafe fn sift_rs_vac_maint_step(
     host_ctx: *mut c_void,
     in_ctx: *const CW14MaintStepIn,
-    step_out: *mut c_int,
-    job_out: *mut c_int,
-    standby_out: *mut bool,
-    note_ok_out: *mut bool,
+    step_out: &mut c_int,
+    job_out: &mut c_int,
+    standby_out: &mut bool,
+    note_ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let c = in_ctx.as_ref().ok_or_else(|| invalid_err("null in_ctx"))?;
-        if step_out.is_null() || job_out.is_null() || standby_out.is_null() || note_ok_out.is_null()
-        {
-            return Err(invalid_err("null maint_step out"));
-        }
+
         let ctx = MaintStepCtx {
             kind: c.kind,
             tier: c.tier,
@@ -609,90 +606,85 @@ pub(crate) unsafe fn sift_rs_vac_maint_step(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_vac_note_flushes(
+pub(crate) fn sift_rs_vac_note_flushes(
     host_ctx: *mut c_void,
-    entries: *const CSiftPartitionEntry,
-    n: c_int,
+    entries: &[CSiftPartitionEntry],
+
     l0_threshold: u32,
     settle_min: u32,
-    waits_out: *mut bool,
+    waits_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if waits_out.is_null() {
-            return Err(invalid_err("null waits_out"));
-        }
-        let es = opt_slice(entries, n.max(0) as usize);
-        let infos: Vec<VacPartInfo> = es.iter().map(entry_to_info).collect();
-        let waits = run_note_flushes(
-            &infos,
-            l0_threshold,
-            settle_min,
-            |i| {
-                call_maint(
-                    host_ctx,
-                    40,
-                    CW14VacOp {
-                        i0: i as i32,
-                        ..Default::default()
-                    },
-                )?;
-                Ok(())
-            },
-            |i| {
-                Ok(call_maint(
-                    host_ctx,
-                    41,
-                    CW14VacOp {
-                        i0: i as i32,
-                        ..Default::default()
-                    },
-                )?
-                .b0)
-            },
-            |i| {
-                let r = call_maint(
-                    host_ctx,
-                    42,
-                    CW14VacOp {
-                        i0: i as i32,
-                        ..Default::default()
-                    },
-                )?;
-                Ok(r.b0.then_some((r.i0, r.u0)))
-            },
-            |i, kind, tier, urg, hor| {
-                call_maint(
-                    host_ctx,
-                    43,
-                    CW14VacOp {
-                        i0: i as i32,
-                        i1: kind,
-                        u32_0: urg,
-                        u0: hor,
-                        i64_0: i64::from(tier),
-                        b0: true,
-                        ..Default::default()
-                    },
-                )?;
-                Ok(())
-            },
-            |i, kind| {
-                call_maint(
-                    host_ctx,
-                    43,
-                    CW14VacOp {
-                        i0: i as i32,
-                        i1: kind,
-                        b0: false,
-                        ..Default::default()
-                    },
-                )?;
-                Ok(())
-            },
-        )?;
-        *waits_out = waits;
-        Ok(())
-    }
+    let es = entries;
+    let infos: Vec<VacPartInfo> = es.iter().map(entry_to_info).collect();
+    let waits = run_note_flushes(
+        &infos,
+        l0_threshold,
+        settle_min,
+        |i| {
+            call_maint(
+                host_ctx,
+                40,
+                CW14VacOp {
+                    i0: i as i32,
+                    ..Default::default()
+                },
+            )?;
+            Ok(())
+        },
+        |i| {
+            Ok(call_maint(
+                host_ctx,
+                41,
+                CW14VacOp {
+                    i0: i as i32,
+                    ..Default::default()
+                },
+            )?
+            .b0)
+        },
+        |i| {
+            let r = call_maint(
+                host_ctx,
+                42,
+                CW14VacOp {
+                    i0: i as i32,
+                    ..Default::default()
+                },
+            )?;
+            Ok(r.b0.then_some((r.i0, r.u0)))
+        },
+        |i, kind, tier, urg, hor| {
+            call_maint(
+                host_ctx,
+                43,
+                CW14VacOp {
+                    i0: i as i32,
+                    i1: kind,
+                    u32_0: urg,
+                    u0: hor,
+                    i64_0: i64::from(tier),
+                    b0: true,
+                    ..Default::default()
+                },
+            )?;
+            Ok(())
+        },
+        |i, kind| {
+            call_maint(
+                host_ctx,
+                43,
+                CW14VacOp {
+                    i0: i as i32,
+                    i1: kind,
+                    b0: false,
+                    ..Default::default()
+                },
+            )?;
+            Ok(())
+        },
+    )?;
+    *waits_out = waits;
+    Ok(())
 }
 pub(crate) unsafe fn sift_rs_vac_policy_and_job(
     raw_l0_threshold: c_int,

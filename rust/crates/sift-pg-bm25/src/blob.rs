@@ -31,7 +31,7 @@ pub extern "C" fn sift_tf_quant(tf: u32) -> u32 {
 pub unsafe extern "C" fn sift_blob_kind(blob: *const u8) -> c_int {
     c_int::from(unsafe { *blob } & 0x0f)
 }
-pub unsafe fn sift_rs_blob_n(blob: *const u8, err_out: *mut *const c_char) -> u32 {
+pub unsafe fn sift_rs_blob_n(blob: *const u8, err_out: &mut *const c_char) -> u32 {
     unsafe {
         *err_out = ptr::null();
         if sift_blob_kind(blob) == SIFT_GROUPED {

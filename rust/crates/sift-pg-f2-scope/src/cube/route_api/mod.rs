@@ -16,13 +16,13 @@ use super::topk::{
 use core::ptr;
 use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
 #[inline]
-pub(super) unsafe fn rs_void(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) {
+pub(super) unsafe fn rs_void(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
     unsafe { pg_global::call(f) };
 }
 #[inline]
 pub(super) unsafe fn rs_out<T: Copy>(
     init: T,
-    f: impl FnOnce(*mut T, *mut SiftErrBuf) -> SiftStatus,
+    f: impl FnOnce(*mut T, &mut SiftErrBuf) -> SiftStatus,
 ) -> T {
     let mut out = init;
     unsafe { pg_global::call(|eb| f(&mut out, eb)) };
@@ -60,7 +60,7 @@ pub(crate) unsafe fn sift_scope_overlay_classify(
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_topk_get_ring(
     m: *const SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     ring: u32,
     out: *mut SiftScopeNewestC,
 ) -> u32 {
@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_scope_topk_get_ring(
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_topk_get(
     m: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     out: *mut SiftScopeNewestC,
 ) -> u32 {
     unsafe { sift_scope_topk_get_ring(m, r, 0, out) }
@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_scope_topk_get(
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_monthmap_nmonths(
     m: *const SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
 ) -> u32 {
     unsafe {
         rs_out(0u32, |o, eb| {
@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_scope_monthmap_nmonths(
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_monthmap_ngranules(
     m: *const SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
 ) -> u32 {
     unsafe {
         rs_out(0u32, |o, eb| {
@@ -103,7 +103,7 @@ pub(crate) unsafe fn sift_scope_monthmap_ngranules(
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_monthmap_buckets(
     m: *const SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     out: *mut SiftScopeMonthBucketC,
     max: u32,
 ) -> u32 {
@@ -116,7 +116,7 @@ pub(crate) unsafe fn sift_scope_monthmap_buckets(
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_monthmap_bucket_granules(
     m: *const SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     b: &SiftScopeMonthBucketC,
     out: *mut u32,
     max: u32,
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_scope_monthmap_bucket_granules(
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_latest(
     m: *const SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     n: u32,
     filtered: bool,
     e: *const HostScopeEntity,
@@ -146,7 +146,7 @@ pub(crate) unsafe fn sift_scope_latest(
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_latest_ring(
     m: *const SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     ring: u32,
     n: u32,
     filtered: bool,

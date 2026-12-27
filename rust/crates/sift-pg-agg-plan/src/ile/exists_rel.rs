@@ -484,14 +484,14 @@ pub fn exists_plain_rel_dim_impl(
     }
     Ok(true)
 }
-pub unsafe fn sift_agg_exists_plain_rel_dim(
+pub fn sift_agg_exists_plain_rel_dim(
     root: *mut sift_abi::HostPlannerInfo,
     sub_home: *mut c_void,
     rel: *mut c_void,
     relid: u32,
     on_clauses: *mut sift_abi::PgList,
     base_clauses: *mut sift_abi::PgList,
-    resid_out: *mut *mut sift_abi::PgList,
+    resid_out: &mut *mut sift_abi::PgList,
     sh: *mut CSiftAggJoinShape,
     at: c_int,
     is_left: bool,

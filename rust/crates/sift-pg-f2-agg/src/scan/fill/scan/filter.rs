@@ -40,7 +40,7 @@ unsafe fn pred_zone_all_true(
     s: &CAggScan,
     b: *const F2ScanBatch,
     pred: *const CSiftPred,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut leaf: c_int = 0;
@@ -83,7 +83,7 @@ unsafe fn pred_zone_all_true(
     }
 }
 unsafe fn clause_zone_all_true(
-    s: *const CAggScan,
+    s: &CAggScan,
     b: *const F2ScanBatch,
     cl: &CSiftClause,
     err: *mut SiftErrBuf,
@@ -96,7 +96,7 @@ unsafe fn clause_zone_all_true(
     let mut ok = [false; CLAUSE_MAX_PREDS];
     for p in 0..n {
         groups[p] = cl.pred[p].group;
-        ok[p] = unsafe { pred_zone_all_true(&*(s), b, ptr::addr_of!(cl.pred[p]), err) };
+        ok[p] = unsafe { pred_zone_all_true(s, b, ptr::addr_of!(cl.pred[p]), &mut *err) };
         return_on_error!(err, false);
     }
     clause_groups_all_true(&groups[..n], &ok[..n])
@@ -136,7 +136,7 @@ unsafe fn mark_vec_non_filter(s: *mut CAggScan, v: *const CSiftVec) {
         }
     }
 }
-pub(crate) unsafe fn filter_proof_setup_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn filter_proof_setup_impl(s: *mut CAggScan, err: &mut SiftErrBuf) {
     unsafe {
         let sr = &mut *s;
         let spec = &*sr.spec;
@@ -170,7 +170,9 @@ pub(crate) unsafe fn filter_proof_setup_impl(s: *mut CAggScan, err: *mut SiftErr
         for k in 0..(sr.nderived.max(0) as usize) {
             mark_vec_non_filter(s, ptr::addr_of!((*sr.derived.add(k)).out_vec));
         }
-        if sr.gate_clause.is_null() && (!sift_pg_sf_bind_gates(s, false, err) || err_failed(err)) {
+        if sr.gate_clause.is_null()
+            && (!sift_pg_sf_bind_gates(&mut *s, false, err) || err_failed(err))
+        {
             return;
         }
         let mut any_provable = false;
@@ -248,7 +250,7 @@ pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan, b: *c
             while rem != 0 {
                 let f = rem.trailing_zeros() as usize;
                 rem &= rem - 1;
-                if clause_zone_all_true(s, b, &*(*s).gate_clause.add(f), eb) {
+                if clause_zone_all_true(&*s, b, &*(*s).gate_clause.add(f), eb) {
                     mask |= 1u64 << f;
                 }
                 sift_pg_base::try_status!(err_status(eb));
@@ -420,7 +422,7 @@ unsafe fn conds_raising(
             atts.as_mut_ptr().cast(),
             ptr::null(),
             ptr::null(),
-            err,
+            &mut *err,
         ) as usize;
         return_on_error!(err, -1);
         {
@@ -556,7 +558,7 @@ unsafe fn derive_joined(s: *mut CAggScan, r: *const CAggRaises, i: c_int, err: *
             } else {
                 ptr::addr_of_mut!(none)
             };
-            let _ = sift_pg_sf_batch_op(1, dv.cast(), bs_ptr.cast(), ptr::null(), 0, err);
+            let _ = sift_pg_sf_batch_op(1, dv.cast(), bs_ptr.cast(), ptr::null(), 0, &mut *err);
             return_on_error!(err);
         }
         bin_keys_impl(s, &none, err);
@@ -582,7 +584,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
             i,
         };
         if (((*r).r#where[(i as usize) >> 6] >> ((i as usize) & 63)) & 1) != 0 {
-            raise_at_impl(s, views, tid, r, off, i, err);
+            raise_at_impl(s, views, tid, r, off, i, &mut *err);
             return_on_error!(err, false);
         }
         let spec = &*(*s).spec;
@@ -594,7 +596,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
             let k = conds_raising(s, r, lo_e, hi_e, i, err);
             return_on_error!(err, false);
             if k >= 0 {
-                raise_row_impl(s, (*s).cols.add(k as usize), views, tid, off + i, err);
+                raise_row_impl(s, (*s).cols.add(k as usize), views, tid, off + i, &mut *err);
                 return false;
             }
         }
@@ -648,7 +650,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 atts.as_mut_ptr().cast(),
                 ptr::null(),
                 ptr::null(),
-                err,
+                &mut *err,
             ) as usize;
             return_on_error!(err, false);
             for &att in &atts[..na.min(atts.len())] {
@@ -704,7 +706,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 ptr::null(),
                 scan_slot_raising_cb as *const c_void,
                 ptr::null(),
-                err,
+                &mut *err,
             )
             .cast::<c_int>();
             return_on_error!(err, false);
@@ -729,7 +731,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 ptr::addr_of!(g).cast(),
                 ptr::null(),
                 ptr::null(),
-                err,
+                &mut *err,
             );
         }
         host_free_ptr(fcol_ptr);
@@ -781,7 +783,7 @@ pub(crate) unsafe fn cut_equi_filter_impl(
                 ptr::null(),
                 ptr::null(),
                 ptr::null(),
-                err,
+                &mut *err,
             );
             return_on_error!(err, false);
             sift_star_apply(

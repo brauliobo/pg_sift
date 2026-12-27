@@ -13,6 +13,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_col::settings::SIFT_COL_DEAD_SEGMENTS;
 const DV_ROW_INSTR: u64 = 31;
@@ -94,7 +95,7 @@ unsafe extern "C" fn found_unit_cb(
         if f.err.is_some() || nrows == 0 {
             return;
         }
-        let dv_slots = crate::dml::tomb_dv::sift_dv_count(rows, nrows);
+        let dv_slots = crate::dml::tomb_dv::sift_dv_count(opt_slice(rows, nrows as usize), nrows);
         if dv_slots >= nrows {
             return;
         }

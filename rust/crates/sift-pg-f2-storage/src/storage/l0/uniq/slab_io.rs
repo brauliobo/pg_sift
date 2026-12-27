@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
     index: *mut HostRel,
     part_id: u64,
     tail: u32,
-    href: *mut bool,
+    href: &mut bool,
     rev: *mut bool,
     dir: *mut CL0ShardDirData,
     want_dir: bool,
@@ -59,7 +59,7 @@ pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
             _pad: 0,
             max_xid: 0,
         };
-        write_opt(href, (hdr.flags & SIFT_L0_SLAB_HEAPREF) != 0);
+        *href = (hdr.flags & SIFT_L0_SLAB_HEAPREF) != 0;
         write_opt(rev, (hdr.flags & SIFT_L0_SLAB_REV) != 0);
         if want_dir && sift_l0_page_is_dir(page.as_ptr().cast()) {
             if pay.len() < SIFT_L0_SLAB_HDR_SIZE + SIFT_L0_SHARD_DIR_SIZE {

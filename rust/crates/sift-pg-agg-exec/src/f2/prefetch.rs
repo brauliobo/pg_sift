@@ -2,7 +2,7 @@ use crate::abi::vec::{host_alloc_huge, host_realloc_huge, sift_host_current_mcxt
 use crate::c::{sift_host_free, sift_host_limit_get};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_pg_base::abi::consts::SIFT_PF_MAX_GAP_PAGES;
 use sift_pg_base::abi::consts::SIFT_PF_MIN_PAGES;
 use sift_pg_base::abi::consts::SIFT_PF_SINGLE_MIN_PAGES;
@@ -11,17 +11,17 @@ pub use sift_pg_col::host::types::agg::{CSiftPfPlan, CSiftPfRun};
 pub type SiftPfRangeFn =
     unsafe extern "C" fn(ctx: *mut c_void, g: u32, off: *mut u64, len: *mut u32) -> bool;
 pub unsafe fn sift_pf_survivor_spans(
-    skipped: *const bool,
+    skipped: &[bool],
     g0: u32,
     n: u32,
     spans: *mut [u32; 2],
 ) -> c_int {
     unsafe {
         let mut ns = 0usize;
-        if n == 0 || skipped.is_null() || spans.is_null() {
+        if n == 0 || skipped.is_empty() || spans.is_null() {
             return 0;
         }
-        let sk = slice::from_raw_parts(skipped, n as usize);
+        let sk = skipped;
         for (i, &is_skip) in sk.iter().enumerate() {
             if is_skip {
                 continue;

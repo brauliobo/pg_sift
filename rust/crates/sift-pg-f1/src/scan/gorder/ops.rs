@@ -6,9 +6,9 @@ pub unsafe fn sift_rs_col_gorder_str(
     i: c_int,
     col: c_int,
     key: i64,
-    len: *mut u32,
-    out: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    len: &mut u32,
+    out: &mut *const c_char,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (j, v) = gorder_src(src, i);
@@ -29,8 +29,8 @@ pub unsafe fn sift_rs_col_gorder_strrank(
     s: *const c_char,
     len: u32,
     after: bool,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
+    out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (j, v) = gorder_src(src, i);
@@ -140,8 +140,8 @@ pub unsafe fn sift_rs_col_gorder_info(
     col: c_int,
     entries: *mut u32,
     values: *mut u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (j, v) = gorder_src(src, i);
@@ -184,7 +184,7 @@ pub unsafe fn sift_rs_col_gorder_range(
     ve: *mut u32,
     ns: *mut u32,
     ne: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (j, v) = gorder_src(src, i);
@@ -244,7 +244,7 @@ pub unsafe fn sift_rs_col_gorder_group_at(
     ve: *mut u32,
     ns: *mut u32,
     ne: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (j, _) = gorder_src(src, i);
@@ -287,8 +287,8 @@ pub unsafe fn sift_rs_col_gorder_seek(
     key: i64,
     after: bool,
     keep: *mut c_void,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
+    out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let g = match gorder_seg_slot(src, i, col) {
@@ -333,11 +333,11 @@ pub unsafe fn sift_rs_col_gorder_before(
     ve: u32,
     v: i64,
     desc: bool,
-    clo: *mut u32,
-    chi: *mut u32,
+    clo: &mut u32,
+    chi: &mut u32,
     memo: *mut c_void,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let g = match gorder_seg_slot(src, i, col) {
@@ -379,7 +379,7 @@ pub unsafe fn sift_rs_col_gorder_head(
     p: u32,
     w: u32,
     buf: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (j, v) = gorder_src(src, i);
@@ -415,7 +415,7 @@ pub unsafe fn sift_rs_col_gorder_head(
 unsafe fn gorder_clean_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     c: *mut ColCursorC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let seg = (*c).seg;
@@ -479,8 +479,8 @@ unsafe fn gorder_clean_impl(
 pub unsafe fn sift_rs_col_gorder_clean(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if i >= src_field::<c_int>(src, CS_OFF_NSEG)
@@ -504,8 +504,8 @@ pub unsafe fn sift_rs_col_gorder_exact(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
     tid: u64,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
+    out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<c_int, SiftStatus> {
@@ -633,7 +633,7 @@ pub unsafe fn sift_rs_col_gorder_exact(
             }
             let mut av = [0u64; SIFT_PAGEMASK_WORDS];
             let pg = if keyed {
-                if !vis_has_heap(src) {
+                if !vis_has_heap(&*src) {
                     return Ok(-2);
                 }
                 col_blocks_allvisible_impl(src, seg, &blk, 1, av.as_mut_ptr(), err)?;
@@ -677,7 +677,7 @@ unsafe fn unit_values(
     m: u32,
     val: *mut i64,
     st_arr: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if (*(*seg_schema(seg)).cols.add(col as usize)).store != SIFT_COLS_INT {
@@ -698,7 +698,13 @@ unsafe fn unit_values(
         let rows = rp as *mut u32;
         let body = (|| -> Result<bool, SiftStatus> {
             let sb = ((*keys >> 16) as u32) / sb_pages();
-            let found = crate::core::unit_read::sift_cunit_find_rows(&v, sb, keys, m, rows);
+            let found = crate::core::unit_read::sift_cunit_find_rows(
+                &v,
+                sb,
+                sift_pg_base::guard::opt_slice(keys, m as usize),
+                m,
+                sift_pg_base::guard::opt_slice_mut(rows, m as usize),
+            );
             if found != m {
                 return Ok(false);
             }
@@ -742,7 +748,7 @@ pub unsafe fn sift_rs_col_gorder_values(
     n: u32,
     val: *mut i64,
     st_arr: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(st_arr, 0, n as usize);

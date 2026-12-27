@@ -401,7 +401,7 @@ unsafe fn stage_merge_batch(
                         || sift_r3_st_rowbuf_at_cap(dst_rb, 0)
                     {
                         let (freed, mut cw) = ((*dst_rb).mem_bytes as usize, 0usize);
-                        sift_r3_stage_stream_chunk(dst_rb, dels, ndels, reduce_out, &mut cw)?;
+                        sift_r3_stage_stream_chunk(&*dst_rb, dels, ndels, reduce_out, &mut cw)?;
                         sift_r3_st_stats_add_spill(st, cw as u64, 0, 0, true);
                         build_rowbuf_reset_impl(&mut *dst_rb);
                         if freed > (*dst_rb).mem_bytes as usize {
@@ -411,7 +411,7 @@ unsafe fn stage_merge_batch(
                     }
                 }
                 let mut exhausted: c_int = -1;
-                sift_r3_st_loser_advance_try(lt, &mut exhausted)?;
+                sift_r3_st_loser_advance_try(&mut *lt, &mut exhausted)?;
                 if exhausted >= 0 {
                     let ex = exhausted as usize;
                     let done_slice = *((*cursors[ex]).slice.cast::<CStageSlice>());
@@ -425,7 +425,7 @@ unsafe fn stage_merge_batch(
             if !reduced_out.is_null() {
                 let freed = (*dst_rb).mem_bytes as usize;
                 let (mut cw, mut ew) = (0usize, 0usize);
-                sift_r3_stage_stream_chunk(dst_rb, dels, ndels, reduce_out, &mut cw)?;
+                sift_r3_stage_stream_chunk(&*dst_rb, dels, ndels, reduce_out, &mut cw)?;
                 sift_r3_stage_stream_end(reduce_out, &mut ew)?;
                 sift_r3_st_stats_add_spill(st, (cw + ew) as u64, 0, 1, true);
                 let (out_fileno, out_offset) = ((*reduced_out).fileno, (*reduced_out).offset);

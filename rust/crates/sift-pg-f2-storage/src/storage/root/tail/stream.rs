@@ -177,7 +177,7 @@ pub unsafe fn tail_dv_copy_rs(
     to: *const crate::f2::storage::abi::base::CExtent,
     n: c_int,
     dv_gen: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::manifest::mf::io::SIFT_PART_ID_ANY;
     use crate::f2::manifest::pg_io::{

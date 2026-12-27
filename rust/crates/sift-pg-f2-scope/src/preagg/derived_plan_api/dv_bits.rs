@@ -489,7 +489,7 @@ pub(super) unsafe fn diff_preagg_dv_bits(
     dg_out: &mut u32,
     cand_rows_out: &mut u64,
     cand_bytes_out: &mut u64,
-    budget: *mut SiftPlanBudget,
+    budget: &mut SiftPlanBudget,
 ) {
     unsafe {
         let base_rel = sift_host_derived_base_rel(base.cast());

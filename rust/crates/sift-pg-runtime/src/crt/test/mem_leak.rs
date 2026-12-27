@@ -57,7 +57,7 @@ fn mcxt_info(
     };
     Ok((a.p1, a.p2, name, a.b0, a.u0, a.p4))
 }
-fn report_contexts_rs(parent: *mut c_void, parent_name: &str, err: *mut SiftErrBuf) {
+fn report_contexts_rs(parent: *mut c_void, parent_name: &str, err: &mut SiftErrBuf) {
     let Ok((mut cx, _, _, _, _, _)) = mcxt_info(parent.cast(), false, err) else {
         return;
     };
@@ -113,13 +113,13 @@ pub(crate) fn log_marks_exit_cb() {
         }
     }
 }
-fn ensure_exit_hook(err: *mut SiftErrBuf) {
+fn ensure_exit_hook(err: &mut SiftErrBuf) {
     if !EXIT_HOOK_REG.swap(true, Ordering::Relaxed) {
         let mut a = pg_leaf!(TestMemory; n1: 1, n0: 0);
         let _ = crate::crt::test::checked(unsafe { a.call(err) });
     }
 }
-fn walk_kinds_rs(cx: *mut c_void, k: *mut c_void, err: *mut SiftErrBuf) {
+fn walk_kinds_rs(cx: *mut c_void, k: *mut c_void, err: &mut SiftErrBuf) {
     let Ok((mut child, _, name, _, alloc_self, _)) = mcxt_info(cx.cast(), false, err) else {
         return;
     };
@@ -141,7 +141,7 @@ fn my_pid(err: *mut SiftErrBuf) -> i32 {
     let _ = crate::crt::test::checked(unsafe { a.call(err) });
     a.n2 as i32
 }
-fn serial_tracker(t: &CMemTracker, err: *mut SiftErrBuf) -> bool {
+fn serial_tracker(t: &CMemTracker, err: &mut SiftErrBuf) -> bool {
     if phase_gate_val() == 0 || t.name.is_null() || t.root_cx.is_null() {
         return false;
     }
@@ -161,7 +161,7 @@ pub(crate) fn serial_release_cb(arg: *mut c_void) {
     );
     let _ = raise_ereport(PG_ELEVEL_LOG, 0, &msg, None, None, &mut eb);
 }
-fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: *mut SiftErrBuf) -> CtResult<()> {
+fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: &mut SiftErrBuf) -> CtResult<()> {
     let parent_name = if t.parent.is_null() {
         "none".to_owned()
     } else {
@@ -195,7 +195,7 @@ fn note_tree_rs(
     used: usize,
     budget: usize,
     census_only: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let kinds_on = unsafe { *sift_core_test_guc_var(47).cast::<bool>() };
     let trace_on = unsafe { *sift_core_test_guc_var(48).cast::<bool>() };
@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
                 let k = sift_rs_memt_kinds_new();
                 let mut top: [c_char; 512] = [0; 512];
                 walk_kinds_rs(t.root_cx.cast(), k, eb);
-                sift_rs_memt_kinds_top(k, top.as_mut_ptr(), top.len());
+                sift_rs_memt_kinds_top(k, &mut top);
                 sift_rs_memt_kinds_drop(k);
                 let top_s = CStr::from_ptr(top.as_ptr()).to_string_lossy();
                 let msg = format!("sift memory budget exceeded: {tname}: {used} > {limit} bytes");
@@ -458,9 +458,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             srf_init(fc.cast(), err)?;
             let old = switch_mcxt(srf_per_query_mcxt(fc.cast(), err)?.cast());
             let st = if id == 56 {
-                unsafe { sift_rs_memt_dump_kinds(fc, emit_kind_cb, err) }
+                unsafe { sift_rs_memt_dump_kinds(fc, emit_kind_cb, &mut *err) }
             } else {
-                unsafe { sift_rs_memt_dump_trace(fc, emit_trace_cb, err) }
+                unsafe { sift_rs_memt_dump_trace(fc, emit_trace_cb, &mut *err) }
             };
             switch_mcxt(old);
             if st.is_ok() { Ok(Some(0)) } else { Err(st) }

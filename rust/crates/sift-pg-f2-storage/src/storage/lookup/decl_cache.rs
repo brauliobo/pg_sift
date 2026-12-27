@@ -1,5 +1,5 @@
 use crate::f2::storage::common::pg_alloc_cur;
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -152,17 +152,14 @@ pub unsafe fn sift_rs_lookup_match_leaf(
 }
 /* ---- Base zone pruning (`f2_lookup_pg.c`) ---- */
 pub unsafe fn sift_rs_deps_base_zones_pruned(
-    zones: *const CZone,
-    ng: u32,
-    dirty_ids: *const i64,
-    ndirty: u32,
+    zones: &[CZone],
+
+    dirty_ids: &[i64],
+
     pruned_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (zs, ids) = (
-            opt_slice(zones, ng as usize),
-            opt_slice(dirty_ids, ndirty as usize),
-        );
+        let (zs, ids) = (zones, dirty_ids);
         let tuples: Vec<(u32, i64, i64)> = zs.iter().map(|z| (z.flags, z.min, z.max)).collect();
         pruned_out.write(base_part_zones_pruned(&tuples, ids));
         Ok(())
@@ -187,13 +184,13 @@ pub unsafe fn sift_rs_lookup_cache_new(out: *mut *mut c_void) -> Result<(), sift
 }
 pub unsafe fn sift_rs_dirty_view_probe(
     h: *mut c_void,
-    key32: *const u8,
+    key32: &[u8],
     budget: usize,
     entry_out: *mut *mut c_void,
     reset_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (host, ksl) = (&mut *h.cast::<LookupCacheHost>(), opt_slice(key32, 32));
+        let (host, ksl) = (&mut *h.cast::<LookupCacheHost>(), key32);
         let mut key = [0u8; 32];
         key.copy_from_slice(ksl);
         let found = host.dirty.find(&key);
@@ -210,11 +207,11 @@ pub unsafe fn sift_rs_dirty_view_probe(
 }
 pub unsafe fn sift_rs_dirty_view_insert(
     h: *mut c_void,
-    key32: *const u8,
+    key32: &[u8],
     entry: *mut c_void,
     entry_bytes: usize,
 ) -> Result<(), sift_host::SiftError> {
-    let (host, ksl) = unsafe { (&mut *h.cast::<LookupCacheHost>(), opt_slice(key32, 32)) };
+    let (host, ksl) = unsafe { (&mut *h.cast::<LookupCacheHost>(), key32) };
     let mut key = [0u8; 32];
     key.copy_from_slice(ksl);
     host.dirty.insert(key, entry as usize, entry_bytes);
@@ -288,17 +285,14 @@ pub unsafe fn sift_rs_entity_cache_erase(
 }
 pub unsafe fn sift_rs_entity_filter_missing_fks(
     h: *const c_void,
-    fks: *mut i64,
-    nfks: c_int,
+    fks: &mut [i64],
+
     has_last: bool,
     last_fk: i64,
     out_n: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (host, sl) = (
-            &*h.cast::<LookupCacheHost>(),
-            opt_slice_mut(fks, nfks.max(0) as usize),
-        );
+        let (host, sl) = (&*h.cast::<LookupCacheHost>(), fks);
         let n = host
             .entity
             .filter_missing_fks(sl, has_last.then_some(last_fk));

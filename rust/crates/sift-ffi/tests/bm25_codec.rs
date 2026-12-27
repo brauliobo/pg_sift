@@ -1,4 +1,5 @@
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta: i64) {}
@@ -55,7 +56,8 @@ fn blob_keylist_and_chunk_ffi_roundtrip() {
         assert_eq!(sift_rs_blob_n(buf.as_ptr(), &mut err), tids.len() as u32);
         assert!(err.is_null());
         let mut decoded = [0u64; 5];
-        let n = sift_rs_keylist_decode(buf.as_ptr(), len, decoded.as_mut_ptr(), &mut err);
+        let n =
+            sift_rs_keylist_decode(opt_slice(buf.as_ptr(), len), decoded.as_mut_ptr(), &mut err);
         assert!(err.is_null());
         assert_eq!(n, 5);
         assert_eq!(decoded, tids);
@@ -70,7 +72,7 @@ fn blob_keylist_and_chunk_ffi_roundtrip() {
         let clen = sift_chunk_encode(pm.as_ptr(), om.as_ptr(), SIFT_CT_AUTO, chunk.as_mut_ptr());
         assert!(sift_chunk_check(chunk.as_ptr(), clen as u32).is_null());
         assert_eq!(sift_chunk_count(chunk.as_ptr()), 4);
-        assert_eq!(sift_chunk_width(chunk.as_ptr()), 1);
+        assert_eq!(sift_chunk_width(opt_slice(chunk.as_ptr(), 4)), 1);
         let mut out_pm = [0u64; 4];
         sift_chunk_pagemask(chunk.as_ptr(), out_pm.as_mut_ptr());
         assert_eq!(out_pm, pm);
@@ -106,7 +108,7 @@ fn merge_pos_and_livebounds_ffi() {
         },
     ];
     // SAFETY: `segs` is valid.
-    let irred = unsafe { sift_rs_merge_irreducible(segs.as_ptr(), 3, 1000) };
+    let irred = unsafe { sift_rs_merge_irreducible(opt_slice(segs.as_ptr(), 3), 1000) };
     assert_eq!(irred, 1);
 
     // LEB128 position record: first=5, count=3 (gaps 1, 2 -> positions 5, 7, 10)
@@ -137,7 +139,7 @@ fn merge_pos_and_livebounds_ffi() {
         ];
         let mut reason = 0;
         assert_eq!(
-            sift_rs_verify_live2_bounds(out.as_ptr(), 2, 0, 10, &mut reason),
+            sift_rs_verify_live2_bounds(opt_slice(out.as_ptr(), 2), 0, 10, &mut reason),
             -1
         );
 

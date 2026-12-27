@@ -83,9 +83,9 @@ pub(crate) unsafe fn sift_rs_cseg_unit(
 pub(crate) unsafe fn sift_rs_cseg_unit_head(
     seg: *mut SiftColSegmentC,
     u: u32,
-    len: *mut u32,
-    avail: *mut u32,
-    out: *mut *const u8,
+    len: &mut u32,
+    avail: &mut u32,
+    out: &mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = cseg_unit_head_impl(seg, u, len, avail)?;
@@ -98,7 +98,7 @@ pub unsafe fn sift_rs_cseg_unit_fill(
     u: u32,
     off: u32,
     len: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         {
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_rs_cseg_unit_plan(
     v: &SiftCUnitViewC,
     want: *const u8,
     next: u32,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &*seg;
@@ -214,7 +214,7 @@ pub unsafe fn sift_rs_col_dir_read(
         {
             let _f = || {
                 let snap: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-                    sift_r3_dir_read(index, kind, keys, output, err)
+                    sift_r3_dir_read(index, kind, keys, output, &mut *err)
                 })?;
                 if kind != 2 {
                     sift_cdict_retire(index.cast(), snap.cast());
@@ -286,7 +286,7 @@ pub unsafe fn sift_rs_cseg_dirty_any(
                     }
                 }
                 let any = host_out(false, |output, err| {
-                    sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut(), output, err)
+                    sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut(), output, &mut *err)
                 })?;
                 *out = any;
                 Ok(())

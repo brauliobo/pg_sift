@@ -170,7 +170,7 @@ pub(crate) unsafe fn read_granule_exec(
     dicts: *const *const SiftDictEnc,
     images: *mut c_void,
     cols: *mut CColIn,
-    selection: *mut *const bool,
+    selection: &mut *const bool,
     nrows_out: *mut c_int,
     rem_want_cb: unsafe extern "C" fn(
         *const bool,

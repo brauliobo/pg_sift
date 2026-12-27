@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_pg_w5b_part_open(
     blk: u32,
     part_gen: u64,
     out: *mut *mut sift_pg_col::host::types::CSiftPart,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::scope::store::pg_leaf::sift_pg_part_open(rel, blk, part_gen, 0, out, err) }
 }
@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_pg_w6a_fsm_release(
     index: *mut HostRel,
     ext: *const c_void,
     n: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::scope::store::types::sift_pg_fsm_release(index, ext.cast(), n, 0, err) }
 }
@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_barrier_leave(m: *mut c_void) {
 pub(crate) unsafe fn sift_pg_w6a_derived_append(
     build: *mut CDerivedBuild,
     rec: *const CDerivedRecord,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_derived_append(build.cast(), rec.cast(), err) }
 }
@@ -391,7 +391,7 @@ pub(crate) unsafe fn sift_pg_w5b_unregister_snapshot(snap: *mut sift_abi::HostSn
 pub(crate) unsafe fn sift_pg_w6a_uncommitted_track(
     guard: *mut sift_abi::HostBuildGuard,
     part: *const SiftPartDesc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_uncommitted_track_part_guard(guard, part.cast(), err) }
 }

@@ -69,8 +69,8 @@ pub unsafe fn sift_l0_bounds_from_cells(
         if spec_nsort(spec) > 0 && !key.is_null() {
             sift_l0_bounds_set_keys(&mut b, sift_f2_spec_key_sig(spec), key, key);
         }
-        let nc = spec_ncols(spec);
-        let kinds = spec_kinds(spec);
+        let nc = spec_ncols(&*spec);
+        let kinds = spec_kinds(&*spec);
         let tc = spec_time_cols(spec);
         for (s, bit) in [(0usize, SIFT_L0B_HAS_TIME0), (1usize, SIFT_L0B_HAS_TIME1)] {
             let c = tc[s] - 1;
@@ -97,7 +97,7 @@ pub unsafe fn sift_l0_bounds_from_cells(
 pub unsafe fn sift_r3_l0_slab_flush_available(
     rel: *mut HostRel,
     entry: *const c_void,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::default());

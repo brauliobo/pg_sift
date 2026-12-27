@@ -30,7 +30,7 @@ pub unsafe fn cd_part_unlock(rel: *mut sift_abi::HostRel, pid: u64, kind: c_int,
     let lm = if excl { EXCLUSIVE_LOCK } else { SHARE_LOCK };
     unsafe { sift_part_lock_release(rel, pid as u32, lk, lm) };
 }
-pub unsafe fn cd_rel_is_index(rel: *mut sift_abi::HostRel) -> bool {
+pub fn cd_rel_is_index(rel: *mut sift_abi::HostRel) -> bool {
     let rfl = crate::leaf::rel_flags(rel);
     (rfl & (1 << 4)) != 0
 }
@@ -64,8 +64,8 @@ pub unsafe fn cd_gc_replace_segment(
     e_p: *const c_void,
     t_rs: *mut c_void,
     src: *const CSiftColDeltaPageSource,
-    plan: *const CSiftColDeltaCompactPlan,
-    pfx: *const CSiftColDeltaAnchor,
+    plan: &CSiftColDeltaCompactPlan,
+    pfx: &CSiftColDeltaAnchor,
 ) {
     let _ = cd_op(
         2,
@@ -79,7 +79,7 @@ pub unsafe fn cd_gc_replace_segment(
     let mut out_a = cd_anchor_none();
     let co = unsafe { sift_col_delta_chain_out_begin(rel.cast(), e_p, &mut out_a) };
     let cd_p = unsafe { sift_col_delta_chain_out_disk(co) };
-    let pfx_a = unsafe { *pfx };
+    let pfx_a = *pfx;
     if cd_anchor_has_chain(&pfx_a) {
         out_a = pfx_a;
     }
@@ -542,7 +542,7 @@ pub unsafe fn cd_snap_mvcc_cid(snap: *mut sift_abi::HostSnap, out_cid: &mut u32)
     *out_cid = cid;
     true
 }
-pub unsafe fn cd_rel_loc(rel: *mut sift_abi::HostRel) -> RelFileLocator {
+pub fn cd_rel_loc(rel: *mut sift_abi::HostRel) -> RelFileLocator {
     crate::leaf::rel_locator(rel)
 }
 pub unsafe fn cd_entry_watch_fields(
@@ -565,7 +565,7 @@ pub unsafe extern "C" fn cd_watch_read_page_try(
     why_out: *mut *const c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { cd_trail_read_blk_try(r, blk, dst, why_out, err) }
+    unsafe { cd_trail_read_blk_try(&*r, blk, dst, why_out, &mut *err) }
 }
 pub unsafe extern "C" fn cd_watch_visit_try(
     fn_p: *mut c_void,
@@ -576,7 +576,9 @@ pub unsafe extern "C" fn cd_watch_visit_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::leaf::cd_cb_bool_try(2, fn_p, arg, pg.cast(), blk, from_used, ok_out, err) }
+    unsafe {
+        crate::leaf::cd_cb_bool_try(2, fn_p, arg, pg.cast(), blk, from_used, ok_out, &mut *err)
+    }
 }
 pub unsafe extern "C" fn cd_walk_rev_read_try(
     r: *const CSiftColDeltaPageReader,
@@ -588,7 +590,7 @@ pub unsafe extern "C" fn cd_walk_rev_read_try(
 ) -> SiftStatus {
     let rd = unsafe { &*r };
     let f = if is_dir { rd.read_dir } else { rd.read };
-    unsafe { crate::leaf::cd_cb_read_try(f as *mut c_void, rd.ctx, blk, dst, why_out, err) }
+    unsafe { crate::leaf::cd_cb_read_try(f as *mut c_void, rd.ctx, blk, dst, why_out, &mut *err) }
 }
 pub unsafe extern "C" fn cd_walk_rev_visit_try(
     fn_p: *mut c_void,
@@ -608,7 +610,7 @@ pub unsafe extern "C" fn cd_walk_rev_visit_try(
                 i0: i64::from(depth),
                 ..Default::default()
             },
-            err,
+            &mut *err,
         )
     }
 }
@@ -647,7 +649,7 @@ pub unsafe extern "C" fn cd_fold_page_read_try(
         i0: i64::from(i),
         ..Default::default()
     };
-    let st = unsafe { crate::leaf::sift_f2_pg_cd_op_try(3, &mut io, err) };
+    let st = unsafe { crate::leaf::sift_f2_pg_cd_op_try(3, &mut io, &mut *err) };
     if st == SiftStatus::Ok {
         unsafe {
             *fs = io.b;
@@ -708,7 +710,7 @@ pub unsafe fn cd_foreign_visit_hooks(_pg: *const c_char, _from: u32, _gen: u64, 
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
 }
-pub unsafe fn cd_corrupt_chain(rel: *mut sift_abi::HostRel, part_id: u64) -> ! {
+pub fn cd_corrupt_chain(rel: *mut sift_abi::HostRel, part_id: u64) -> ! {
     cd_corrupt_raise(
         rel,
         &format!("the column delta chain of partition {part_id} cannot be read."),
@@ -722,15 +724,15 @@ pub extern "C" fn cd_xid_precedes(a: u32, b: u32) -> bool {
     (a.wrapping_sub(b) as i32) < 0
 }
 pub unsafe fn cd_foreign_emit_one(
-    t: *const CSiftColDeltaTarget,
+    t: &CSiftColDeltaTarget,
     ops: *const c_void,
     w: *mut c_void,
-    h: *const ForeignEntryHdr,
+    h: &ForeignEntryHdr,
 ) -> bool {
     let (hdr, tgt, wr, op) = unsafe {
         (
-            &*h,
-            &*t,
+            h,
+            t,
             &mut *w.cast::<CSiftColDeltaWriters>(),
             &*ops.cast::<CSiftColDeltaOps>(),
         )

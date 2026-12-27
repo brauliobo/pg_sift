@@ -25,9 +25,10 @@ use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::root::range::SiftBound;
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_col_merge_switch_idx(
+pub fn sift_rs_col_merge_switch_idx(
     index: *mut HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
@@ -103,7 +104,7 @@ pub unsafe fn sift_rs_maint_merge_next(
             if goal != MERGE_GOAL_REWRITE {
                 cut = MAINT_PART_KB.load(Ordering::Relaxed) > 0;
             }
-            for &e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+            for &e in unsafe { opt_slice(segs, nsegs.max(0) as usize) } {
                 if e.kind == SIFT_SEG_IMMUTABLE {
                     all.push(e);
                 }
@@ -195,8 +196,7 @@ pub unsafe fn sift_rs_maint_merge_next(
                             let pkb = MAINT_PART_KB.load(Ordering::Relaxed) as u64;
                             if unsafe {
                                 sift_rs_maint_merge_par_plan(
-                                    sel.as_ptr(),
-                                    n,
+                                    opt_slice(sel.as_ptr(), n.max(0) as usize),
                                     cut,
                                     wk,
                                     after_b,

@@ -153,14 +153,14 @@ pub unsafe fn sift_rs_group_decode_keys(
     g_raw: *const c_void,
     set_raw: *const c_void,
     ht: *const CSiftSaltedHT,
-    s: *const CSiftAggSlot64,
+    s: &CSiftAggSlot64,
     want: u32,
     cols_out: *mut CGroupKeyCol,
 ) -> usize {
     unsafe {
         let (spec, set, slot) = {
             let g = &*g_raw.cast::<CSiftAggGroup>();
-            (&*g.spec, &*set_raw.cast::<CAggSet>(), &*s)
+            (&*g.spec, &*set_raw.cast::<CAggSet>(), s)
         };
         let (keys, packed, wide, nk) = (spec.key, set.packed, set.wide, set.nk as usize);
         let mut out_n = 0usize;

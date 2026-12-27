@@ -320,7 +320,7 @@ pub(crate) unsafe fn build_unique_part_read_rs(
     part: c_int,
     cb: unsafe extern "C" fn(*mut c_void, u64, u32, u16) -> SiftStatus,
     cb_ctx: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {

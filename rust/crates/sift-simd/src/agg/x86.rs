@@ -58,7 +58,7 @@ unsafe fn crc32c_tail_lt8(mut crc: u32, p: *const u8, rem: usize) -> u32 {
 /// Caller must ensure SSE4.2 is supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "sse4.2")]
-unsafe fn crc32c_update_sse42_long(crc: u32, data: &[u8]) -> u32 {
+fn crc32c_update_sse42_long(crc: u32, data: &[u8]) -> u32 {
     use core::arch::x86_64::{_mm_crc32_u8, _mm_crc32_u16, _mm_crc32_u32, _mm_crc32_u64};
     crc32c_hw(
         crc,
@@ -106,7 +106,7 @@ pub unsafe fn crc32c_update_sse42(crc: u32, data: &[u8]) -> u32 {
         };
     }
     // SAFETY: SSE4.2 is enabled in this function.
-    unsafe { crc32c_update_sse42_long(crc, data) }
+    crc32c_update_sse42_long(crc, data)
 }
 
 /// 3-lane CRC32C hash core using inline SSE4.2 `_mm_crc32_u64` instructions.
@@ -444,7 +444,7 @@ cmp_f64!(
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn in_set_i64_avx2(out: &mut [u64], v: &[i64], set: &[i64]) {
+pub fn in_set_i64_avx2(out: &mut [u64], v: &[i64], set: &[i64]) {
     use core::arch::x86_64::{
         _mm256_cmpeq_epi64, _mm256_or_si256, _mm256_set1_epi64x, _mm256_setzero_si256,
     };
@@ -471,7 +471,7 @@ pub unsafe fn in_set_i64_avx2(out: &mut [u64], v: &[i64], set: &[i64]) {
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn in_set_i64_avx512(out: &mut [u64], v: &[i64], set: &[i64]) {
+pub fn in_set_i64_avx512(out: &mut [u64], v: &[i64], set: &[i64]) {
     use core::arch::x86_64::{_mm512_cmpeq_epi64_mask, _mm512_set1_epi64};
     if set.is_empty() {
         return in_set_i64_scalar(out, v, set);
@@ -536,7 +536,7 @@ fn sum_i64_limbs<const L: usize>(
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn sum_i64_avx2(v: &[i64], mask: Option<&[u64]>) -> i128 {
+pub fn sum_i64_avx2(v: &[i64], mask: Option<&[u64]>) -> i128 {
     use core::arch::x86_64::{
         _mm256_add_epi64, _mm256_and_si256, _mm256_set1_epi64x, _mm256_setzero_si256,
         _mm256_srli_epi64,
@@ -594,7 +594,7 @@ pub unsafe fn sum_i64_avx512(v: &[i64], mask: Option<&[u64]>) -> i128 {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn sum_f64_avx2(v: &[f64], mask: Option<&[u64]>, init: f64) -> f64 {
+pub fn sum_f64_avx2(v: &[f64], mask: Option<&[u64]>, init: f64) -> f64 {
     use core::arch::x86_64::{
         _mm256_add_pd, _mm256_and_pd, _mm256_castsi256_pd, _mm256_setzero_pd,
     };
@@ -764,7 +764,7 @@ fn mul64_const_avx2(a: __m256i, c_lo: __m256i, c_hi: __m256i) -> __m256i {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn hash_i64_avx2(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool) {
+pub fn hash_i64_avx2(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool) {
     use core::arch::x86_64::{
         _mm256_or_si256, _mm256_set1_epi64x, _mm256_slli_epi64, _mm256_srli_epi64, _mm256_xor_si256,
     };
@@ -799,7 +799,7 @@ pub unsafe fn hash_i64_avx2(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: 
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn hash_i64_avx512(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool) {
+pub fn hash_i64_avx512(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool) {
     use core::arch::x86_64::{
         _mm512_mullo_epi64, _mm512_rol_epi64, _mm512_set1_epi64, _mm512_srli_epi64,
         _mm512_xor_si512,
@@ -882,7 +882,7 @@ pub unsafe fn ht_next_occupied_avx512(ctrl: &[u8], mut pos: usize) -> usize {
 }
 
 #[target_feature(enable = "sse4.2")]
-pub(super) unsafe fn key_lanes_sse42(seeds: [u32; 3], first: u64, rest: &[u8]) -> [u32; 3] {
+pub(super) fn key_lanes_sse42(seeds: [u32; 3], first: u64, rest: &[u8]) -> [u32; 3] {
     super::key_lanes(seeds, first, rest, |c, w| {
         core::arch::x86_64::_mm_crc32_u64(u64::from(c), w) as u32
     })

@@ -60,7 +60,7 @@ pub unsafe fn ordm_buf_put(b: *mut c_void) {
         GBUF_USED.store(crate::host::sift_cache_tick(), Ordering::Relaxed);
     }
 }
-pub(crate) unsafe fn ordm_buf_get_impl(err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
+pub(crate) unsafe fn ordm_buf_get_impl(err: &mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         let n = NGBUF_SPARE.load(Ordering::Relaxed);
         let b = if n > 0 {
@@ -123,7 +123,7 @@ pub(crate) unsafe fn ordm_cur_fill_impl(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
     p: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let b = (*c).buf;
@@ -154,7 +154,7 @@ pub(crate) unsafe fn cur_at_impl(
     p: u32,
     key: &mut i64,
     addr: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let b = (*c).buf;
@@ -179,7 +179,7 @@ pub(crate) unsafe fn cur_at_impl(
 unsafe fn cur_group(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if (*c).ge <= (*c).vs {
@@ -206,25 +206,23 @@ unsafe fn cur_group(
     }
 }
 #[inline]
-unsafe fn cur_cut(g: &SiftOrdMergeC, c: *const OrdMergeCurC, nulls: bool) -> bool {
-    unsafe {
-        if !(*c).ends {
-            return false;
-        }
-        if nulls {
-            return (*c).cuts.null_cut;
-        }
-        if g.desc {
-            (*c).cuts.lo_cut && (*c).vs <= (*c).cuts.lo
-        } else {
-            (*c).cuts.hi_cut && (*c).ve >= (*c).cuts.hi
-        }
+fn cur_cut(g: &SiftOrdMergeC, c: &OrdMergeCurC, nulls: bool) -> bool {
+    if !c.ends {
+        return false;
+    }
+    if nulls {
+        return c.cuts.null_cut;
+    }
+    if g.desc {
+        c.cuts.lo_cut && c.vs <= c.cuts.lo
+    } else {
+        c.cuts.hi_cut && c.ve >= c.cuts.hi
     }
 }
 unsafe fn cur_enter(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let nulls = ((*c).region == 0) == (*g).nulls_first;
@@ -247,7 +245,7 @@ pub(super) unsafe fn copy_gorder_str(
     c: *mut OrdMergeCurC,
     k: i64,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let (mut len, mut s) = (0u32, ptr::null());
@@ -270,7 +268,7 @@ unsafe fn cur_str(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
     k: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if (*c).skey == k {
@@ -284,7 +282,7 @@ unsafe fn cur_str(
 unsafe fn cur_next(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if (*c).gm {
@@ -328,7 +326,7 @@ unsafe fn cur_next(
                     continue;
                 }
             }
-            if cur_cut(&*(g), c, nulls) {
+            if cur_cut(&*(g), &*c, nulls) {
                 (*g).short_ = true;
                 (*c).region = 2;
                 continue;
@@ -343,7 +341,7 @@ unsafe fn cur_next(
 unsafe fn cur_start(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         (*c).region = 0;
@@ -365,7 +363,7 @@ unsafe fn cur_window(
     g: *mut SiftOrdMergeC,
     c: *mut OrdMergeCurC,
     b: *const SiftOrdBoundC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let has_lo = (*g).bounded && (*b).has_lo;
@@ -415,7 +413,7 @@ unsafe fn cur_window(
 unsafe fn gord_in_window(
     g: *mut SiftOrdMergeC,
     j: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let idx = if (*g).desc { (*g).nin - 1 - j } else { j } as usize;
@@ -433,7 +431,7 @@ unsafe fn gord_in_window(
         Ok(())
     }
 }
-unsafe fn gord_in_advance(g: *mut SiftOrdMergeC, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+unsafe fn gord_in_advance(g: *mut SiftOrdMergeC, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     unsafe {
         if (*g).in_arr.is_null() || (*g).iin + 1 >= (*g).nin {
             return Ok(false);
@@ -492,12 +490,12 @@ pub(crate) unsafe fn ordm_open_from_impl(
             collid,
             &want,
             &mut n,
-            err,
+            &mut *err,
         ))?;
         if n < 0 {
             return Ok(ptr::null_mut());
         }
-        let g = crate::common::alloc_zero_in_typed::<SiftOrdMergeC>(cxt, 1, err)?;
+        let g = crate::common::alloc_zero_in_typed::<SiftOrdMergeC>(cxt, 1, &mut *err)?;
         (*g).src = src;
         (*g).cxt = cxt;
         (*g).leaf = leaf;
@@ -515,14 +513,15 @@ pub(crate) unsafe fn ordm_open_from_impl(
         };
         if !b.is_null() && collid == 0 && (*b).nin > 1 {
             (*g).nin = (*b).nin;
-            let inp = crate::common::alloc_in_typed::<i64>(cxt, (*b).nin as usize, err)?;
+            let inp = crate::common::alloc_in_typed::<i64>(cxt, (*b).nin as usize, &mut *err)?;
             ptr::copy_nonoverlapping((*b).in_arr, inp, (*b).nin as usize);
             (*g).in_arr = inp;
         }
-        (*g).cur = crate::common::alloc_in_typed::<*mut OrdMergeCurC>(cxt, n.max(1) as usize, err)?;
-        check_status(ordm_register_release_try(cxt, g, err))?;
+        (*g).cur =
+            crate::common::alloc_in_typed::<*mut OrdMergeCurC>(cxt, n.max(1) as usize, &mut *err)?;
+        check_status(ordm_register_release_try(cxt, g, &mut *err))?;
         for i in 0..n {
-            let c = crate::common::alloc_in_typed::<OrdMergeCurC>(cxt, 1, err)?;
+            let c = crate::common::alloc_in_typed::<OrdMergeCurC>(cxt, 1, &mut *err)?;
             ptr::write_bytes(c as *mut u8, 0, offset_of!(OrdMergeCurC, str_buf));
             (*c).src = i;
             (*c).skey = -1;
@@ -534,12 +533,12 @@ pub(crate) unsafe fn ordm_open_from_impl(
                 &mut (*c).entries,
                 &mut (*c).values,
                 &mut has,
-                err,
+                &mut *err,
             ))?;
             if !has || (*c).entries == 0 {
                 continue;
             }
-            (*c).buf = ordm_buf_get_impl(err)?;
+            (*c).buf = ordm_buf_get_impl(&mut *err)?;
             gbuf_write((*c).buf, GBUF_OFF_DESC, desc);
             (*c).slot = (*g).ncur;
             *(*g).cur.add((*g).ncur as usize) = c;
@@ -559,7 +558,7 @@ pub(crate) unsafe fn ordm_open_from_impl(
                 &mut (*c).rve,
                 &mut (*c).ns,
                 &mut (*c).ne,
-                err,
+                &mut *err,
             ))?;
             if (*g).bounded && collid != 0 {
                 let (rvs, rve, cbuf) = ((*c).rvs, (*c).rve, (*c).buf);
@@ -575,11 +574,11 @@ pub(crate) unsafe fn ordm_open_from_impl(
                     }
                     let mut r = 0u32;
                     check_status(sift_rs_col_gorder_strrank(
-                        src, i, leaf, s_ptr, s_len, excl, &mut r, err,
+                        src, i, leaf, s_ptr, s_len, excl, &mut r, &mut *err,
                     ))?;
                     let mut out = 0u32;
                     check_status(sift_rs_col_gorder_seek(
-                        src, i, leaf, rvs, rve, r as i64, false, buf_use, &mut out, err,
+                        src, i, leaf, rvs, rve, r as i64, false, buf_use, &mut out, &mut *err,
                     ))?;
                     Ok(out)
                 };
@@ -600,7 +599,7 @@ pub(crate) unsafe fn ordm_open_from_impl(
                     rve,
                 )?;
             } else if (*g).in_arr.is_null() {
-                cur_window(g, c, b, err)?;
+                cur_window(g, c, b, &mut *err)?;
             }
             let bad_range =
                 (*g).bounded && collid == 0 && (*b).has_lo && (*b).has_hi && (*b).lo > (*b).hi;
@@ -608,7 +607,7 @@ pub(crate) unsafe fn ordm_open_from_impl(
                 && (bad_range || ((*c).vs >= (*c).ve && ((*g).bounded || (*c).ns >= (*c).ne)))
             {
                 (*g).short_ |= !bad_range
-                    && (cur_cut(&*(g), c, false) || (!(*g).bounded && cur_cut(&*(g), c, true)));
+                    && (cur_cut(&*(g), &*c, false) || (!(*g).bounded && cur_cut(&*(g), &*c, true)));
                 (*g).ncur -= 1;
                 ordm_buf_put((*c).buf);
                 continue;
@@ -637,7 +636,7 @@ pub(crate) unsafe fn ordm_open_from_impl(
             }
         }
         if !(*g).in_arr.is_null() {
-            gord_in_window(g, 0, err)?;
+            gord_in_window(g, 0, &mut *err)?;
         }
         let share = if (*g).ncur > 0 {
             5u32.saturating_mul(rows.max(0) as u32) / (4 * (*g).ncur as u32)

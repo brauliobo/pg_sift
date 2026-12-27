@@ -56,7 +56,7 @@ pub unsafe fn sift_colz_decompress(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_r3_f1bm_colz_decompress(alg, what, src, slen, dst, dlen, ok_out, err) }
+    unsafe { sift_r3_f1bm_colz_decompress(alg, what, src, slen, dst, dlen, ok_out, &mut *err) }
 }
 unsafe extern "C" {
     #[cfg(feature = "testing")]
@@ -86,7 +86,7 @@ pub unsafe fn sift_r3_keystore_open_epoch(
     oid: u32,
     epoch: u32,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::ks::run::sift_rs_ks_open_epoch(oid, ACCESS_SHARE_LOCK, u64::from(epoch), out, err)
@@ -98,7 +98,7 @@ pub unsafe fn sift_r3_cseg_super_meta(
     fan: &mut u32,
     count: &mut u32,
     keyed: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use super::pagg_super_exports::{
         sift_rs_cseg_super_count, sift_rs_cseg_super_fan, sift_rs_cseg_super_keyed,
@@ -123,7 +123,7 @@ pub unsafe fn sift_r3_cseg_super_blob(
     which: c_int,
     len: &mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use super::pagg_super_exports::{
         sift_rs_cseg_super_cube, sift_rs_cseg_super_days, sift_rs_cseg_super_extra,
@@ -146,7 +146,7 @@ pub unsafe fn sift_r3_cseg_super_flags(
     has_rollup: &mut bool,
     has_sets: &mut bool,
     dset_mask: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use super::pagg_super_exports::{
         sift_rs_cseg_super_dset_mask, sift_rs_cseg_super_has_rollup, sift_rs_cseg_super_has_sets,

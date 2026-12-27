@@ -210,14 +210,14 @@ pub(crate) unsafe fn seg_cursor_rs(
 }
 /* ---- C-ABI entrypoints ---- */
 pub unsafe fn sift_rs_r3_eval_seg_cursor(
-    p: *mut CSiftPlan,
+    p: &mut CSiftPlan,
     s: c_int,
     n: *const CEvalNode,
     cs: *mut CSegCurs,
     ic: *const CIterCurs,
     cx: *mut HostMemCtx,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match seg_cursor_rs(&mut *p, s as usize, n, cs, ic, cx, err) {
@@ -236,7 +236,7 @@ pub unsafe fn sift_rs_r3_seg_rank_cursor(
     ic: *const CIterCurs,
     cx: *mut HostMemCtx,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let plan = &mut *p;

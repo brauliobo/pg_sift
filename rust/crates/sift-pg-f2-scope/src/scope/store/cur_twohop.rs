@@ -187,14 +187,14 @@ pub(crate) unsafe fn sift_rs_f2b_am_root_cache_put(
     nlinks: u32,
     link_gen: u64,
     found: bool,
-    header: *const u8,
-    hdr_len: usize,
+    header: &[u8],
+
     root: *const u8,
     root_len: usize,
 ) {
     let (h, r) = unsafe {
         (
-            opt_slice(header, hdr_len),
+            header,
             if found {
                 opt_slice(root, root_len)
             } else {
@@ -237,12 +237,12 @@ pub type BridgeCovLookupFn = unsafe extern "C" fn(
 ) -> SiftStatus;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_bridge_coverage_walk(
-    retired: *const u64,
-    nretired: u32,
-    live_gens: *const u64,
-    nlive: u32,
-    named_gens: *const u64,
-    nnamed: u32,
+    retired: &[u64],
+
+    live_gens: &[u64],
+
+    named_gens: &[u64],
+
     max_hops: u32,
     ctx: *mut c_void,
     lookup_cb: BridgeCovLookupFn,
@@ -252,11 +252,7 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_coverage_walk(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (ret, live_sl, named_sl) = (
-            opt_slice(retired, nretired as usize),
-            opt_slice(live_gens, nlive as usize),
-            opt_slice(named_gens, nnamed as usize),
-        );
+        let (ret, live_sl, named_sl) = (retired, live_gens, named_gens);
         let live: HashSet<u64> = live_sl.iter().copied().filter(|&g| g != 0).collect();
         let named: HashSet<u64> = named_sl.iter().copied().filter(|&g| g != 0).collect();
         let res = walk_bridge_coverage::<SiftError>(ret, &live, &named, max_hops, |gen_id| {

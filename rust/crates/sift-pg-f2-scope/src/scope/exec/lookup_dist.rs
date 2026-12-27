@@ -430,7 +430,7 @@ impl LookupAccum {
             let ls = &*pg_scope_ext_lookup_ptr(ext).cast::<LookupState>();
             let w_cur = pg_scope_ext_w_cur(ext);
             let Some(prep) = crate::f2::scope::exec::map_dim::query_ent_month_dist(
-                sp, sc, w_cur, grain, bucket, cube, err,
+                sp, sc, w_cur, grain, bucket, cube, &mut *err,
             )?
             else {
                 *inexact = true;
@@ -450,8 +450,9 @@ impl LookupAccum {
                     return Ok(false);
                 }
             }
-            if !crate::f2::scope::exec::map_dim::prepare_gone_checked(sc, prep.span, inexact, err)?
-            {
+            if !crate::f2::scope::exec::map_dim::prepare_gone_checked(
+                sc, prep.span, inexact, &mut *err,
+            )? {
                 return Ok(false);
             }
             let mut rvals = vec![0usize; info.ngroup_dims.max(0) as usize];
@@ -497,7 +498,7 @@ impl LookupAccum {
                                     &mut rvals,
                                     &mut rnulls,
                                     inexact,
-                                    err,
+                                    &mut *err,
                                 )?
                             {
                                 continue;

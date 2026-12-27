@@ -36,14 +36,14 @@ fn plan_keep_rollups(plan: &SiftPreaggPlan) -> u64 {
     plan.keep_rollups
 }
 unsafe fn borrow_dicts<'a>(
-    dicts: *const *const SiftDictEnc,
+    dicts: &[*const SiftDictEnc],
     ncols: usize,
 ) -> Vec<Option<Vec<&'a [u8]>>> {
     unsafe {
-        if dicts.is_null() || ncols == 0 {
+        if dicts.is_empty() || ncols == 0 {
             return vec![None; ncols];
         }
-        let ptrs = opt_slice(dicts, ncols);
+        let ptrs = dicts;
         ptrs.iter()
             .map(|&dp| {
                 if dp.is_null() {
@@ -199,7 +199,7 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
                 nan_next: nn,
             };
             let cols_r = borrow_cols(cols, nc, nr);
-            let dict_storage = borrow_dicts(dicts, nc);
+            let dict_storage = borrow_dicts(opt_slice(dicts, nc), nc);
             let sel_opt = (!selected.is_null()).then(|| opt_slice(selected, nr));
             let dist_base = (*dist).len as u32;
             (
@@ -315,7 +315,7 @@ unsafe fn with_stream_inputs<R>(
     let (cols_r, dict_storage, sel_opt) = unsafe {
         (
             borrow_cols(cols, nc, nr),
-            borrow_dicts(dicts, nc),
+            borrow_dicts(opt_slice(dicts, nc), nc),
             (!selected.is_null()).then(|| opt_slice(selected, nr)),
         )
     };
@@ -448,12 +448,12 @@ pub unsafe fn sift_rs_preagg_stream_emit_run(
 }
 pub unsafe fn sift_rs_preagg_images_new(
     ncols: c_int,
-    active_leaves: *const c_int,
-    nactive: c_int,
+    active_leaves: &[c_int],
+
     out_handle: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let leaves: Vec<usize> = opt_slice(active_leaves, nactive.max(0) as usize)
+        let leaves: Vec<usize> = active_leaves
             .iter()
             .filter_map(|&c| usize::try_from(c).ok())
             .collect();
@@ -476,7 +476,7 @@ pub unsafe fn sift_rs_preagg_image_intern(
     leaf: c_int,
     bytes: *const c_char,
     len: u32,
-    code_out: *mut u32,
+    code_out: &mut u32,
     prov_n_out: *mut u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -512,7 +512,7 @@ pub unsafe fn sift_rs_preagg_image_codes(
     selected: *const bool,
     strip_header: bool,
     dict: *const SiftDictEnc,
-    codes_out: *mut u32,
+    codes_out: &mut [u32],
     prov_out: *mut SiftDictEnc,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -531,7 +531,7 @@ pub unsafe fn sift_rs_preagg_image_codes(
         } else {
             opt_slice(c.slen, nr)
         };
-        let codes = opt_slice_mut(codes_out, nr);
+        let codes = codes_out;
         let mut encode_rows = |lookup: &mut dyn FnMut(&[u8]) -> Option<u32>| -> bool {
             for r in 0..nr {
                 if sel.is_some_and(|s| !s[r])
@@ -590,7 +590,7 @@ pub unsafe fn sift_rs_preagg_image_codes(
                 }
             }
         } else {
-            let d_entries = borrow_dicts(&dict, 1);
+            let d_entries = borrow_dicts(opt_slice(&dict, 1), 1);
             let Some(entries) = d_entries.first().and_then(|o| o.as_deref()) else {
                 *ok_out = false;
                 return Ok(());

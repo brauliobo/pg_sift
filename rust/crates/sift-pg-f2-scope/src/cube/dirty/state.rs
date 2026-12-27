@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_f2a_scope_sub_state_init(
     has_time: bool,
     dual_excl: bool,
     null_filt: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = {
@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
     ord: u32,
     l2: *mut SiftKeySubStateC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (oldr, rr) = {
@@ -471,7 +471,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             };
             let nm = rr.nmonths as usize;
             let mut cells = vec![SiftScopeMonthCellC::default(); nm];
-            let mdoff = sift_f2a_l2_month_dir_off(r);
+            let mdoff = sift_f2a_l2_month_dir_off(&*r);
             crate::try_status!(sift_f2a_bytes_read(
                 ptr::from_ref(&oldr.l2),
                 mdoff,

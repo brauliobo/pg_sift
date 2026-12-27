@@ -23,7 +23,7 @@ pub(crate) unsafe fn sift_rs_f2b_read_footer_meta(
     recs_off: &mut u64,
     pool_len: &mut u64,
     off64: *mut bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ent = *e;
@@ -44,8 +44,8 @@ pub(crate) unsafe fn sift_rs_f2b_read_footer_meta(
 }
 pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
     kl_ptr: *const CScopeKeyLayout,
-    dir_ptr: *const CSiftScopeSecEntry,
-    nsec: u32,
+    dir_ptr: &[CSiftScopeSecEntry],
+    _nsec: u32,
     stream_start: u64,
     stream_end: u64,
     target: u16,
@@ -61,11 +61,7 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
             return Ok(());
         }
         let kl = *kl_ptr;
-        let dir = if nsec == 0 || dir_ptr.is_null() {
-            &[]
-        } else {
-            slice::from_raw_parts(dir_ptr, nsec as usize)
-        };
+        let dir = dir_ptr;
         let segs = slice::from_raw_parts_mut(segs_ptr, SIFT_SCOPE_CTREE_MAX_CHUNKS);
         let (chunk_b, stream_len) = (SIFT_SCOPE_CHUNK_BYTES as u64, stream_end - stream_start);
         let cap_limit = (u64::from(u32::MAX) - (16u64 << 20)) & !(chunk_b - 1);

@@ -29,6 +29,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::shm::bm25_eval_par::{
     CEstimate, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob,
 };
@@ -62,7 +63,7 @@ pub unsafe extern "C" fn sift_iter_begin(plan: *mut CSiftPlan) -> *mut CSiftMatc
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_iter_next(it: *mut CSiftMatchIter, out: *mut CSiftPageMatch) -> bool {
     let mut ok = false;
-    unsafe { checked_call(|eb| sift_rs_r3_iter_next(it, out, &mut ok, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_iter_next(&mut *it, out, &mut ok, eb)) };
     ok
 }
 pub unsafe extern "C" fn sift_eval_pages(
@@ -188,7 +189,7 @@ pub unsafe fn sift_eval_count_grouped(
             sift_rs_r3_eval_count_grouped(
                 plan,
                 vis,
-                gcols,
+                opt_slice(gcols, ngcols.max(0) as usize),
                 ngcols,
                 verify,
                 arg,
@@ -339,7 +340,7 @@ pub unsafe extern "C" fn sift_state_open_shared(
 pub(crate) unsafe fn bind_field_totals_rs(
     p: *mut CSiftPlan,
     shared: *const c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !(*p).scoring || (*p).fmask == 0 {
@@ -453,7 +454,7 @@ unsafe fn leaf_prob(p: *const CSiftPlan, l: *const CEvalLeaf, est: *mut CEstimat
         }
         let res = sift_rs_eval_leaf_prob(
             (*p).stats.ndocs,
-            (*l).nterms,
+            opt_slice((*l).nterms, (*p).nsegs as usize),
             (*p).nsegs,
             ldfs,
             (*l).tail_none,
@@ -531,10 +532,7 @@ pub unsafe fn sift_eval_estimate_src(
                 false,
                 false,
             );
-            for (i, src) in sift_pg_base::guard::opt_slice(srcs, nqueries as usize)
-                .iter()
-                .enumerate()
-            {
+            for (i, src) in opt_slice(srcs, nqueries as usize).iter().enumerate() {
                 *q.add(i) = if src.any {
                     sift_state_query_any(st, src.texts, src.ntexts)
                 } else {

@@ -109,13 +109,13 @@ pub unsafe fn sift_rs_mops_of(
 }
 pub unsafe fn sift_rs_maint_inputs(
     index: *mut sift_abi::HostRel,
-    segs: *const CSiftSegEntry,
+    segs: &[CSiftSegEntry],
     n: c_int,
     out: *mut CSiftMaintInputs,
 ) -> Result<(), SiftError> {
     unsafe {
         let n_u = n.max(0) as usize;
-        let sl = opt_slice(segs, n_u);
+        let sl = segs;
         let gens_ptr =
             pg_alloc(ptr::null_mut(), n_u.max(1) * size_of::<u64>(), false)?.cast::<u64>();
         let mut release_vec: Vec<CSiftExtent> = Vec::new();

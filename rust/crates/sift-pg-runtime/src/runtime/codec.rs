@@ -164,7 +164,7 @@ unsafe fn sb_append_try(
 unsafe fn encode_and_append(
     out: *mut c_void,
     append_when: bool,
-    encode_fn: impl FnOnce(*mut *mut u8, *mut usize, *mut usize, *mut SiftErrBuf) -> (SiftStatus, bool),
+    encode_fn: impl FnOnce(*mut *mut u8, *mut usize, *mut usize, &mut SiftErrBuf) -> (SiftStatus, bool),
 ) -> bool {
     unsafe {
         let (mut ptr_out, mut len, mut cap) = (ptr::null_mut(), 0usize, 0usize);
@@ -216,7 +216,7 @@ unsafe fn cc_acquire_try(
     }
 }
 #[inline]
-unsafe fn cc_call_rs(c: *const c_void, f: impl FnOnce(*mut c_void, *mut SiftErrBuf) -> SiftStatus) {
+unsafe fn cc_call_rs(c: *const c_void, f: impl FnOnce(*mut c_void, &mut SiftErrBuf) -> SiftStatus) {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let (rs, eph) = match cc_acquire_try(c, &mut eb) {
@@ -256,7 +256,7 @@ pub(crate) unsafe fn cc_call_a(
     a: *mut CShmArena,
     err: *mut CShmErr,
     c: *const c_void,
-    f: impl FnOnce(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
+    f: impl FnOnce(*mut c_void, &mut SiftErrBuf) -> SiftStatus,
 ) -> bool {
     unsafe {
         let mark = {

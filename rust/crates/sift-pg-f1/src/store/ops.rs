@@ -240,14 +240,14 @@ pub(crate) fn lock_dir_rs(
         mode,
         buf_out,
         err,
-        |p, used| unsafe { sift_rs_f1_check_dir_payload(index, p, used, err) },
+        |p, used| unsafe { sift_rs_f1_check_dir_payload(index, p, used, &mut *err) },
     )
 }
 pub(crate) fn lock_dir_alone_rs(
     index: *mut sift_abi::HostRel,
     mode: i32,
     buf_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut nblks = 0u32;
@@ -293,9 +293,9 @@ pub(crate) fn lock_dir_alone_rs(
 fn promote_corrupt_index(
     index: *mut sift_abi::HostRel,
     st: SiftStatus,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    if st != SiftStatus::ErrCorruptIndex || err.is_null() {
+    if st != SiftStatus::ErrCorruptIndex {
         return st;
     }
     let (msg, detail) = unsafe {
@@ -370,7 +370,7 @@ pub fn dir_read_rs(
                 if !st.is_ok() {
                     UnlockReleaseBuffer(db);
                     UnlockReleaseBuffer(mb);
-                    return promote_corrupt_index(index, st, err);
+                    return promote_corrupt_index(index, st, &mut *err);
                 }
                 if !chain.leaf.is_null() {
                     sift_host_free(chain.leaf);
@@ -397,7 +397,7 @@ pub fn dir_read_rs(
                 if !st.is_ok() {
                     UnlockReleaseBuffer(db);
                     UnlockReleaseBuffer(mb);
-                    return promote_corrupt_index(index, st, err);
+                    return promote_corrupt_index(index, st, &mut *err);
                 }
             }
         }
@@ -447,7 +447,7 @@ pub(crate) fn dir_reload_rs(
     index: *mut sift_abi::HostRel,
     slot: *mut *mut c_void,
     cxt: *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cur = (*slot).cast::<CSiftDirSnapshot>();
@@ -535,7 +535,7 @@ pub fn meta_update_rs(
         st
     }
 }
-pub(crate) fn inval_mapping_rs(index: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn inval_mapping_rs(index: *mut sift_abi::HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     let mut a = pg_leaf!(StoreWal; p0: index, n0: 7, b1: true);
     unsafe { a.call(err) }
 }

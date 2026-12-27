@@ -92,19 +92,19 @@ thread_local! {
     static F2_SNAP_KEYS: RefCell<HashMap<usize, F2SnapKey>> = RefCell::new(HashMap::new());
 }
 pub unsafe fn sift_rs_f2_ddl_col_map_plan(
-    ids: *const CPartColId,
+    ids: &[CPartColId],
     nids: c_int,
-    cur: *const CCurColSpec,
-    ncur: c_int,
-    entries_out: *mut CColMapEntry,
+    cur: &[CCurColSpec],
+
+    entries_out: &mut [CColMapEntry],
     leaf_of_phys_out: *mut i16,
     has_missing_out: *mut bool,
 ) {
     unsafe {
         let (ids_s, cur_s, ent_out, lop_out) = (
-            opt_slice(ids, nids.max(0) as usize),
-            opt_slice(cur, ncur.max(0) as usize),
-            opt_slice_mut(entries_out, ncur.max(0) as usize),
+            ids,
+            cur,
+            entries_out,
             opt_slice_mut(leaf_of_phys_out, nids.max(0) as usize),
         );
         let pids: Vec<PartColId> = ids_s.iter().map(PartColId::from).collect();
@@ -145,21 +145,11 @@ pub unsafe fn sift_rs_f2_vac_batch_free(b: *mut c_void) {
         let _ = unsafe { Box::from_raw(b.cast::<F2VacDeadBatch>()) };
     }
 }
-pub unsafe fn sift_rs_f2_vac_batch_push(
-    b: *mut c_void,
-    tids: *const u64,
-    n: u32,
-    max_tids: u32,
-) -> u32 {
+pub unsafe fn sift_rs_f2_vac_batch_push(b: *mut c_void, tids: &[u64], max_tids: u32) -> u32 {
     if b.is_null() {
         return 0;
     }
-    let (batch, slice) = unsafe {
-        (
-            &mut *b.cast::<F2VacDeadBatch>(),
-            opt_slice(tids, n as usize),
-        )
-    };
+    let (batch, slice) = unsafe { (&mut *b.cast::<F2VacDeadBatch>(), tids) };
     batch.push_slice(slice, max_tids as usize) as u32
 }
 pub unsafe fn sift_rs_f2_vac_batch_stats(
@@ -200,20 +190,17 @@ pub unsafe extern "C" fn sift_rs_f2_vac_batch_drain(
     }
 }
 pub unsafe fn sift_rs_f2_vac_plan_chunks(
-    parts: *const CVacPartInput,
-    np: c_int,
-    wanted: *const u64,
-    nw: c_int,
+    parts: &[CVacPartInput],
+
+    wanted: &[u64],
+
     out_budget: u64,
     mem_budget: u64,
     run_grp: Option<unsafe extern "C" fn(*mut c_void, *const u64, c_int, u64) -> bool>,
     ctx: *mut c_void,
 ) {
     unsafe {
-        let (ps, ws) = (
-            opt_slice(parts, np.max(0) as usize),
-            opt_slice(wanted, nw.max(0) as usize),
-        );
+        let (ps, ws) = (parts, wanted);
         let inputs: Vec<VacPartInput> = ps.iter().map(VacPartInput::from).collect();
         let groups = plan_compact_chunks(&inputs, ws, out_budget, mem_budget);
         if let Some(cb) = run_grp {
@@ -342,14 +329,14 @@ pub unsafe fn sift_rs_f2_page_filter_rows(
     }
     hits.len() as c_int
 }
-pub unsafe fn sift_rs_f2_blob_slice_extents(
+pub fn sift_rs_f2_blob_slice_extents(
     ext: &[CExtent],
-    ei: *mut c_int,
-    off: *mut u32,
+    ei: &mut c_int,
+    off: &mut u32,
     need: u64,
     cut_out: &mut [CExtent],
 ) -> c_int {
-    let (es, ei_r, off_r, out) = unsafe { (ext, &mut *ei, &mut *off, cut_out) };
+    let (es, ei_r, off_r, out) = (ext, &mut *ei, &mut *off, cut_out);
     let pairs: Vec<(u32, u32)> = es.iter().map(|e| (e.start, e.nblocks)).collect();
     let mut ei_u = (*ei_r).max(0) as usize;
     let sliced = slice_blob_extents(&pairs, &mut ei_u, off_r, need);
@@ -360,20 +347,14 @@ pub unsafe fn sift_rs_f2_blob_slice_extents(
     }
     n as c_int
 }
-pub unsafe fn sift_rs_f2_dml_coalesce_tids(
-    tids: *const u64,
+pub fn sift_rs_f2_dml_coalesce_tids(
+    tids: &[u64],
     n: c_int,
-    lo_out: *mut u64,
-    hi_out: *mut u64,
+    lo_out: &mut [u64],
+    hi_out: &mut [u64],
 ) -> c_int {
-    let nu = n.max(0) as usize;
-    let (ts, lo, hi) = unsafe {
-        (
-            opt_slice(tids, nu),
-            opt_slice_mut(lo_out, nu),
-            opt_slice_mut(hi_out, nu),
-        )
-    };
+    let _nu = n.max(0) as usize;
+    let (ts, lo, hi) = (tids, lo_out, hi_out);
     let runs = coalesce_tid_block_runs(ts);
     for (i, &(l, h)) in runs.iter().enumerate() {
         lo[i] = l;

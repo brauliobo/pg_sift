@@ -170,7 +170,7 @@ pub unsafe extern "C" fn sift_col_meta_preagg_extrema(rel: *mut HostRel) -> bool
         })
     }
 }
-pub(crate) unsafe fn upgrade_minor_inner(
+pub(crate) fn upgrade_minor_inner(
     rel: *mut HostRel,
     target_minor: u16,
     add_compat_flags: u64,
@@ -192,7 +192,7 @@ pub(crate) unsafe fn upgrade_minor_inner(
             "Pass only capability bits supported by this pg_sift release.",
         ));
     }
-    unsafe { sift_f2s3_meta_upgrade_apply_try(rel, target_minor, add_compat_flags) }?;
+    sift_f2s3_meta_upgrade_apply_try(rel, target_minor, add_compat_flags)?;
     Ok(())
 }
 pub unsafe extern "C" fn sift_col_meta_upgrade_minor(

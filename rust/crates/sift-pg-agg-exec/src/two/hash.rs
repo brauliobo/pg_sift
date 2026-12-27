@@ -90,7 +90,7 @@ pub fn two_spill_nparts(expect: u64, budget: u64) -> u32 {
     let cap = u64::from(SIFT_SPILL_MIN_PARTS).max(budget / (2 * 8192)) as u32;
     n.min(cap)
 }
-pub unsafe fn build_buckets(h: &mut CTwoHash, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn build_buckets(h: &mut CTwoHash, err: &mut SiftErrBuf) -> SiftStatus {
     let nb = ((h.nrows.max(1) as u64) * 2).next_power_of_two();
     h.mask = nb - 1;
     h.unique_keys = true;
@@ -124,7 +124,7 @@ unsafe fn spill_begin(
     h: &mut CTwoHash,
     budget: u64,
     ps: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let row_bytes = if h.nrows > 0 {
@@ -154,7 +154,7 @@ pub unsafe fn sift_rs_two_hash_new(
     cx: *mut HostMemCtx,
     allow_spill: bool,
     out: *mut *mut CTwoHash,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let h_ptr = alloc_pg_bytes(cx, size_of::<CTwoHash>(), 8, true, err).cast::<CTwoHash>();
@@ -419,17 +419,16 @@ pub unsafe fn sift_two_hash_unmatched(h_ptr: *mut CTwoHash) -> *mut c_void {
 pub unsafe fn sift_two_hash_row_at(
     h: *mut CTwoHash,
     idx: i64,
-    keys_out: *mut *const u64,
-    nulls_out: *mut *const bool,
+    keys_out: &mut *const u64,
+    nulls_out: &mut *const bool,
 ) -> *mut c_void {
     unsafe {
         let r = &*(*h).row.add(idx as usize);
-        if !keys_out.is_null() {
-            *keys_out = r.key;
-        }
-        if !nulls_out.is_null() {
-            *nulls_out = r.isnull;
-        }
+
+        *keys_out = r.key;
+
+        *nulls_out = r.isnull;
+
         sift_r3_th_store_slot(h, r.tuple)
     }
 }

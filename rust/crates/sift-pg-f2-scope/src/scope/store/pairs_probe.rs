@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
     nparts: u32,
     gm: *const c_void,
     out: *mut CSiftScopeMergeSrc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -83,7 +83,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
                 pad1: 0,
             };
             let mut np = 0u32;
-            sift_f2b_hook_meta_nparts_part_at(m, &mut np);
+            sift_f2b_hook_meta_nparts_part_at(&*m, &mut np);
             if np == 0 {
                 return Ok(());
             }

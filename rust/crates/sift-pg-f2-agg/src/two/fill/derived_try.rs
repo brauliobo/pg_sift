@@ -86,7 +86,7 @@ unsafe fn bind_payload(
             two_preagg_batch_flush_rs(ctx, err);
         }
         return_on_error!(err, false);
-        detach_derived_cubes(ctx, false, err);
+        detach_derived_cubes(ctx, false, &mut *err);
         let _ = sift_host_pg_mcxt_reset(ctx.payload_cx, err);
         return_on_error!(err, false);
         let offer = &*o;
@@ -122,7 +122,7 @@ unsafe fn bind_payload(
                     offer,
                     rel.cast(),
                     &*derived,
-                    err,
+                    &mut *err,
                 )
             {
                 derived = ptr::null_mut();
@@ -163,7 +163,7 @@ unsafe fn bind_payload(
                     part,
                     stored,
                     record,
-                    err,
+                    &mut *err,
                 );
             }
             if !err_failed(err) {
@@ -311,7 +311,7 @@ unsafe fn bind_payload_cb(
     stored: *mut CSiftPreaggStored,
     rec: *const SiftDerivedRecord,
     incompat: Option<&mut bool>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     if ctx.gran_no_months {
         return false;
@@ -458,7 +458,7 @@ unsafe fn two_try_combine_month_day(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     try_fn: Option<unsafe fn(&mut CTwoPreaggCtx, *const CSiftF2GranOffer, *mut SiftErrBuf) -> bool>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     if try_fn.is_none() || ctx.range_dim >= 0 {
         return false;
@@ -563,9 +563,11 @@ unsafe fn try_stored_elem(
     let fast_tried = ctx.bound && ctx.pb.usable && !cached_stored.is_null();
     unsafe {
         if fast_tried {
-            let rec = sift_f2pg_two_stored_elem_record(cached_stored, o, err);
+            let rec = sift_f2pg_two_stored_elem_record(cached_stored, o, &mut *err);
             return_on_error!(err, false);
-            if !rec.is_null() && bind_payload_cb(ctx, try_fn, o, cached_stored, rec, None, err) {
+            if !rec.is_null()
+                && bind_payload_cb(ctx, try_fn, o, cached_stored, rec, None, &mut *err)
+            {
                 return true;
             }
             return_on_error!(err, false);
@@ -577,13 +579,13 @@ unsafe fn try_stored_elem(
             if arm_rej || (fast_tried && stored == cached_stored) {
                 continue;
             }
-            let rec = sift_f2pg_two_stored_elem_record(stored, o, err);
+            let rec = sift_f2pg_two_stored_elem_record(stored, o, &mut *err);
             return_on_error!(err, false);
             if rec.is_null() {
                 continue;
             }
             let mut incompat = false;
-            if bind_payload_cb(ctx, try_fn, o, stored, rec, Some(&mut incompat), err) {
+            if bind_payload_cb(ctx, try_fn, o, stored, rec, Some(&mut incompat), &mut *err) {
                 return true;
             }
             return_on_error!(err, false);
@@ -610,7 +612,7 @@ pub(crate) unsafe fn two_preagg_bind_or_try_granule(
             two_preagg_bind_part(ctx, o, err);
             return_on_error!(err, false);
         }
-        if offer.phys.is_null() && two_try_combine_month_day(ctx, o, try_fn, err) {
+        if offer.phys.is_null() && two_try_combine_month_day(ctx, o, try_fn, &mut *err) {
             return true;
         }
         return_on_error!(err, false);
@@ -653,7 +655,7 @@ pub(crate) unsafe fn two_preagg_bind_or_try_granule(
 pub(crate) unsafe fn two_preagg_bind_granule(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let _ = unsafe { two_preagg_bind_or_try_granule(ctx, o, None, err) };
 }

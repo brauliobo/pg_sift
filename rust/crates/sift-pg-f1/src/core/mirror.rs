@@ -70,7 +70,7 @@ pub unsafe fn sift_rs_mirror_validate(
     room: usize,
     stream_size: u64,
     out_hdr: *mut MirrorHeaderC,
-    out_bad_idx: *mut u32,
+    out_bad_idx: &mut u32,
 ) -> i32 {
     unsafe {
         if blk.is_null() || room < MIRROR_HDR_SIZE {
@@ -95,7 +95,7 @@ pub unsafe fn sift_rs_mirror_validate(
                 || r.off + rlen > stream_size
                 || (i > 0 && r.off < prev_end)
             {
-                sift_pg_base::guard::write_opt(out_bad_idx, i);
+                *out_bad_idx = i;
                 return -2;
             }
             prev_end = r.off + rlen;

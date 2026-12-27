@@ -27,6 +27,7 @@ use core::ptr;
 use core::sync::atomic::Ordering as AtomOrd;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::bm25::simd::SiftGrp;
 fn attr_code(ab: &CSiftAttrBlock, v: i64) -> u64 {
     if v < ab.base {
@@ -81,7 +82,7 @@ fn attr_codes(at: &CSiftAttrTest, ab: &CSiftAttrBlock, wk: &mut RankWork) -> Opt
                     wk.attab[0] = 0;
                     wk.attab[ab.unk as usize] = 1;
                     unsafe {
-                        for &sv in sift_pg_base::guard::opt_slice(at.set, at.nset as usize) {
+                        for &sv in opt_slice(at.set, at.nset as usize) {
                             if sv >= ab.base {
                                 let code = attr_code(ab, sv);
                                 if code <= top {
@@ -131,7 +132,7 @@ unsafe fn tighten_dirty_block(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let seg = *p.seg.add(rs.s);
-        let leaves = sift_pg_base::guard::opt_slice(p.leaves, p.nleaves as usize);
+        let leaves = opt_slice(p.leaves, p.nleaves as usize);
         for (l, &first) in leaves.iter().zip(&rs.first) {
             if !l.scoring {
                 continue;
@@ -166,7 +167,7 @@ unsafe fn tighten_dirty_block(
                         p.bm.b,
                         c_int::from(l.field),
                         eff_b,
-                        &raw const wk.tm,
+                        &wk.tm,
                         &raw mut wk.tmc,
                         tf_ptr,
                         wk.zero.as_ptr(),
@@ -293,7 +294,7 @@ pub(crate) unsafe fn score_block_rs(
                 wk.res[pg] = [0; SIFT_OFFMASK_WORDS];
             }
         }
-        let dead_hit = rank_deadkeys_clear(seg, dc.sb, b as c_int, &raw mut wk.res);
+        let dead_hit = rank_deadkeys_clear(seg, dc.sb, b as c_int, &mut wk.res);
         if !fs.is_null() {
             sift_pg_core::sys::root::filter::sift_filter_block(
                 p.filter.cast(),
@@ -705,12 +706,12 @@ pub unsafe fn sift_rs_r3_rank_end(r: *mut Ranker) {
         sift_rs_r3_rank_drop(r);
     }
 }
-pub unsafe fn sift_rs_r3_rank_ties(r: *mut Ranker) {
-    unsafe { (*r).ties = true };
+pub fn sift_rs_r3_rank_ties(r: &mut Ranker) {
+    r.ties = true;
 }
 pub fn sift_rs_r3_rank_tied(r: &Ranker) -> bool {
     r.ties
 }
-pub unsafe fn sift_rs_r3_rank_group_floor(r: *mut Ranker, cell: *mut f32) {
-    unsafe { (*r).group_floor = cell };
+pub unsafe fn sift_rs_r3_rank_group_floor(r: &mut Ranker, cell: *mut f32) {
+    r.group_floor = cell;
 }

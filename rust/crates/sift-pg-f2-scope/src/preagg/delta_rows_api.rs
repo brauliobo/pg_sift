@@ -2,6 +2,7 @@ use crate::f2::preagg::pdl::preagg::{
     sift_preagg_host_pending_mask_visit, sift_preagg_host_pending_rows,
     sift_preagg_host_unseen_rows,
 };
+use sift_pg_base::guard::opt_slice;
 #[inline]
 unsafe fn sift_dv_visible_rows(
     g: *const c_void,
@@ -102,7 +103,10 @@ pub unsafe fn sift_preagg_pending_mask(o: *const c_void, dead: *mut u64) -> bool
         if usize::from(n) > PREAGG_DEAD_MAX {
             return false;
         }
-        sift_preagg_mask_rows(rows.as_ptr(), c_int::from(n), dead);
+        sift_preagg_mask_rows(
+            opt_slice(rows.as_ptr(), c_int::from(n).max(0) as usize),
+            dead,
+        );
         true
     }
 }

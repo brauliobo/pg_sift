@@ -1,4 +1,5 @@
 use crate::common::host_out;
+use crate::guard::opt_slice;
 use crate::track::{
     INVALID_OID, INVALID_XID, TrackTriggerC, oid_is_valid, sift_r3_trk_now_us,
     sift_r3_trk_recovery_in_progress, xid_is_valid,
@@ -84,7 +85,7 @@ pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
     }
 }
 unsafe fn take_triggers(arr: *mut TrackTriggerC, n: c_int) -> Vec<TrackTriggerC> {
-    let out = unsafe { crate::guard::opt_slice(arr, n.max(0) as usize) }.to_vec();
+    let out = unsafe { opt_slice(arr, n.max(0) as usize) }.to_vec();
     unsafe { crate::c::sift_host_free(arr) };
     out
 }
@@ -147,7 +148,7 @@ pub unsafe fn sift_rs_col_track_orphan_fired() -> Result<(), SiftError> {
     }
     unsafe { host_result!(sift_r3_drop_ask_orphans(INVALID_XID)) }
 }
-pub unsafe fn sift_rs_col_track_clean_orphans(
+pub fn sift_rs_col_track_clean_orphans(
     heapoid: u32,
     out_clean: &mut bool,
 ) -> Result<(), sift_host::SiftError> {

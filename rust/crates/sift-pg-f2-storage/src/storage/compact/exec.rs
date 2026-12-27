@@ -96,11 +96,11 @@ pub(crate) unsafe fn sift_rs_par_collect_slot_outputs(
     nout_off: usize,
     out_off: usize,
     nshares: u32,
-    out_ptr: *mut *mut CSiftPartDesc,
+    out_ptr: &mut *mut CSiftPartDesc,
     nout_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if out_ptr.is_null() || nout_out.is_null() {
+        if nout_out.is_null() {
             return Err(invalid_err("null collect_slot_outputs arg"));
         }
         let mut all: Vec<CSiftPartDesc> = Vec::new();

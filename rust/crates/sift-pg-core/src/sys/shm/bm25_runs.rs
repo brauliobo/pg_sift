@@ -36,17 +36,17 @@ fn cmp_terms(a: &[u8], b: &[u8]) -> Ordering {
     a.cmp(b)
 }
 pub unsafe fn runs_choose_cuts(
-    all: *mut CRunSample,
+    all: &mut [CRunSample],
     nall: i32,
     min_bytes: u64,
     target: i32,
     cuts: *mut CTermCut,
 ) -> i32 {
-    if nall <= 0 || target < 2 || all.is_null() || cuts.is_null() {
+    if nall <= 0 || target < 2 || all.is_empty() || cuts.is_null() {
         return 0;
     }
     unsafe {
-        let samples = slice::from_raw_parts_mut(all, nall as usize);
+        let samples = all;
         let mut total = 0u64;
         for s in samples.iter() {
             total = total.wrapping_add(s.vol);
@@ -99,13 +99,13 @@ fn read_plan_edge(plan: &mut CSegReadPlan, edge: u64) {
     }
     plan.edges[i] = edge;
 }
-pub unsafe fn sift_rs_seg_read_plan_add(
-    plan: *mut CSegReadPlan,
+pub fn sift_rs_seg_read_plan_add(
+    plan: &mut CSegReadPlan,
     sb_lo: u32,
     sb_hi: u32,
     seg_input_bytes: usize,
 ) {
-    let p = unsafe { &mut *plan };
+    let p = &mut *plan;
     read_plan_edge(p, u64::from(sb_lo) * 2);
     read_plan_edge(p, u64::from(sb_hi) * 2 + 1);
     let mut active = 0i32;
@@ -125,13 +125,13 @@ pub unsafe fn sift_rs_seg_read_plan_add(
 fn merge_reader_bytes(budget: usize) -> usize {
     budget / 2
 }
-pub unsafe fn sift_rs_seg_read_plan_fits(
-    plan: *const CSegReadPlan,
+pub fn sift_rs_seg_read_plan_fits(
+    plan: &CSegReadPlan,
     budget: usize,
     seg_term_bytes: usize,
     seg_sb_bytes: usize,
 ) -> bool {
-    let p = unsafe { &*plan };
+    let p = plan;
     let reader = merge_reader_bytes(budget);
     let room = reader - reader / 4;
     let plan_bytes = p
@@ -155,16 +155,16 @@ pub fn sift_rs_seg_read_plan_docs(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_seg_read_plan_admit(
-    sb_los: *const u32,
-    sb_his: *const u32,
+    sb_los: &[u32],
+    sb_his: &[u32],
     n: i32,
     max_workers: i32,
     seg_input_bytes: usize,
     seg_term_bytes: usize,
     seg_sb_bytes: usize,
     budget_for: unsafe extern "C" fn(i32) -> usize,
-    out_workers: *mut i32,
-    out_stream: *mut bool,
+    out_workers: &mut i32,
+    out_stream: &mut bool,
 ) -> i32 {
     unsafe {
         if n <= 0 {
@@ -173,8 +173,8 @@ pub unsafe fn sift_rs_seg_read_plan_admit(
             return 0;
         }
         let nu = n as usize;
-        let los = slice::from_raw_parts(sb_los, nu);
-        let his = slice::from_raw_parts(sb_his, nu);
+        let los = sb_los;
+        let his = sb_his;
         let mut full = CSegReadPlan {
             inputs: 0,
             depth: 0,
@@ -251,16 +251,11 @@ pub fn sift_rs_merge_term_bytes(budget: usize, test_knob: i32) -> usize {
         base
     }
 }
-pub unsafe fn sift_rs_shrink_work_docs(
-    docs: *const u64,
-    nruns: i32,
-    target: i32,
-    fanin: i32,
-) -> u64 {
-    if nruns <= target || nruns <= 0 || target <= 0 || fanin < 2 || docs.is_null() {
+pub fn sift_rs_shrink_work_docs(docs: &[u64], nruns: i32, target: i32, fanin: i32) -> u64 {
+    if nruns <= target || nruns <= 0 || target <= 0 || fanin < 2 || docs.is_empty() {
         return 0;
     }
-    let slice = unsafe { slice::from_raw_parts(docs, nruns as usize) };
+    let slice = docs;
     let mut heap = std::collections::BinaryHeap::with_capacity(slice.len());
     for &d in slice {
         heap.push(core::cmp::Reverse(d));

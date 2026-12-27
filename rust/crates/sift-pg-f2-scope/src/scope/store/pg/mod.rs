@@ -55,7 +55,7 @@ pub(crate) unsafe fn host_try_copy<F: FnOnce()>(err: *mut SiftErrBuf, f: F) -> S
 }
 #[cfg(feature = "testing")]
 #[inline]
-pub(crate) unsafe fn pg_t(op: u32, a: &mut TestArgs, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn pg_t(op: u32, a: &mut TestArgs, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::scope::store::pg::test_sql::invoke(op, a, err) }
 }
 #[inline]
@@ -70,7 +70,7 @@ pub(crate) unsafe fn pg_close_share(rel: *mut HostRel) {
 pub(crate) unsafe fn pg_alloc_raw<T>(
     n: usize,
     zero: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
     let bytes = n.max(1) * core::mem::size_of::<T>();
     let out =
@@ -85,7 +85,7 @@ pub(crate) unsafe fn pg_alloc_raw<T>(
 #[inline]
 pub(crate) unsafe fn pg_alloc_copy<T: Copy>(
     src: &[T],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
     unsafe {
         let out = (pg_alloc_raw::<T>(src.len(), false, err))?;
@@ -97,10 +97,10 @@ pub(crate) unsafe fn pg_alloc_copy<T: Copy>(
 pub(crate) unsafe fn pg_alloc_pair_copy<A: Copy, B: Copy>(
     a: &[A],
     b: &[B],
-    a_out: *mut *mut A,
-    b_out: *mut *mut B,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    a_out: &mut *mut A,
+    b_out: &mut *mut B,
+    n_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let pa = match unsafe { pg_alloc_copy(a, err) } {
         Ok(p) => p,
@@ -113,18 +113,18 @@ pub(crate) unsafe fn pg_alloc_pair_copy<A: Copy, B: Copy>(
             return st;
         }
     };
-    unsafe {
-        *a_out = pa;
-        *b_out = pb;
-        *n_out = a.len() as u32;
-    }
+
+    *a_out = pa;
+    *b_out = pb;
+    *n_out = a.len() as u32;
+
     SiftStatus::Ok
 }
 #[inline]
 pub(crate) unsafe fn pg_cd_iter_init(
     it: &mut [u64; 9],
     gm: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -141,7 +141,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
     write: bool,
     out: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
     oid_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();
@@ -205,9 +205,9 @@ pub(crate) unsafe fn pg_copy_val<T>(val: &T, dst: *mut c_void) {
 #[inline]
 pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
     src: &[T],
-    ptr_out: *mut *mut T,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    ptr_out: &mut *mut T,
+    n_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if src.is_empty() {
@@ -223,7 +223,7 @@ pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
 pub(crate) unsafe fn pg_mcxt_enter(
     parent: *mut HostMemCtx,
     name: *const core::ffi::c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftStatus> {
     let mut scx = ptr::null_mut();
     crate::check_status(unsafe {

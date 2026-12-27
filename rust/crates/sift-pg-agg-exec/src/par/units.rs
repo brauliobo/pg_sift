@@ -23,6 +23,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::runtime::shm_morsel::{
     sift_morsel_lane_plan_add, sift_morsel_lane_plan_finish, sift_morsel_lane_plan_init,
     sift_morsel_set_lanes,
@@ -192,8 +193,7 @@ unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
                     if c_try(|| zones_fn(sc, &raw const one, att, zb.cast()))? {
                         let mut best = 0i64;
                         if sift_rs_par_reduce_unit_zones(
-                            zb.cast(),
-                            h.ngranules,
+                            opt_slice(zb.cast(), h.ngranules as usize),
                             w.desc,
                             w.nulls_first,
                             &raw mut best,

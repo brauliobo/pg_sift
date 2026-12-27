@@ -132,7 +132,7 @@ pub unsafe fn sift_tier_obj_parse_v2_root(
 unsafe fn publish_idx_items<S, T: Copy + From<S>>(
     src: Vec<S>,
     nentries: *mut u32,
-    items_out: *mut *mut c_void,
+    items_out: &mut *mut c_void,
     err: *mut SiftTierErrC,
 ) -> i32 {
     unsafe {
@@ -153,13 +153,13 @@ pub unsafe fn sift_tier_obj_parse_v2_idx_block(
     expected_crc: u32,
     stream_len: u64,
     nentries: *mut u32,
-    items_out: *mut *mut c_void,
+    items_out: &mut *mut c_void,
     err: *mut SiftTierErrC,
 ) -> i32 {
     unsafe {
         sift_pg_base::guard::write_opt(nentries, 0);
-        sift_pg_base::guard::write_opt(items_out, ptr::null_mut());
-        if buf.is_null() || nentries.is_null() || items_out.is_null() {
+        *items_out = ptr::null_mut();
+        if buf.is_null() || nentries.is_null() {
             return write_tier_err(err, SIFT_TIER_E_ARG, "null v2 idx block argument");
         }
         let raw = slice::from_raw_parts(buf.cast::<u8>(), len as usize);
@@ -174,28 +174,28 @@ pub unsafe fn sift_tier_obj_parse_v2_idx_block(
         }
     }
 }
-pub unsafe fn sift_tier_ranges_cover(
-    ranges: *const SiftRemoteRangeC,
+fn wire_range(r: &SiftRemoteRangeC) -> RemoteRange {
+    RemoteRange {
+        col: r.col,
+        granule: r.granule,
+        off: r.off,
+        len: r.len,
+        crc32c: r.crc32c,
+    }
+}
+pub fn sift_tier_ranges_cover(
+    ranges: &[SiftRemoteRangeC],
     n: u32,
     off: u64,
     len: u64,
     first: &mut u32,
 ) -> u32 {
-    if n == 0 || ranges.is_null() {
+    if n == 0 || ranges.is_empty() {
         *first = 0;
         return 0;
     }
-    let raw = unsafe { slice::from_raw_parts(ranges, n as usize) };
-    let wire: Vec<RemoteRange> = raw
-        .iter()
-        .map(|r| RemoteRange {
-            col: r.col,
-            granule: r.granule,
-            off: r.off,
-            len: r.len,
-            crc32c: r.crc32c,
-        })
-        .collect();
+    let raw = ranges;
+    let wire: Vec<RemoteRange> = raw.iter().map(wire_range).collect();
     let (start, count) = ranges_cover(&wire, off, len);
     *first = start as u32;
     count as u32

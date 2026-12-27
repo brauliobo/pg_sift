@@ -109,7 +109,7 @@ unsafe fn sift_pg_v3_validate_compat(
     cfg_ptr: *mut c_void,
     old_ptr: *const c_void,
     then_out: &mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *then_out = ptr::null_mut();
@@ -133,7 +133,9 @@ unsafe fn sift_pg_v3_validate_compat(
                 cfg.dset_filter_meas
             } else {
                 -1
-            }) == crate::f2::cube::object::sift_scope_dset_filter_meas(old_ptr.cast())
+            }) == crate::f2::cube::object::sift_scope_dset_filter_meas(
+                &*old_ptr.cast::<SiftScopeMetaC>(),
+            )
             && (old.hdr.flags & ((1u32 << 1) | 32)) == 0;
         if ok {
             crate::f2::cube::route::sift_rs_f2a_scope_member_pairmap(old_ptr, then_out, err)
@@ -144,8 +146,8 @@ unsafe fn sift_pg_v3_validate_compat(
 }
 pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
     rel: *mut HostRel,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut st_ptr = ptr::null_mut();
@@ -231,7 +233,7 @@ unsafe fn fast_flip_inplace(
     nl: u32,
     nkeys: u32,
     sref: &mut CSiftManifestScopeRef,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if r.part.is_null() || r.sec.is_null() {
@@ -250,7 +252,7 @@ unsafe fn fast_flip_inplace(
         let inl = (pt.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0;
         let mut hsp = 0u64;
         if !(sift_rs_f2b_fast_flip_inplace_check(
-            r as *const CScopeChunkReader,
+            &*(r as *const CScopeChunkReader),
             sec.off,
             sec.len,
             (sec.flags & SIFT_SEC_FLAG_INLINE) != 0,
@@ -264,7 +266,7 @@ unsafe fn fast_flip_inplace(
         }
         crate::check_status(sift_pg_fast_flip_xlog_patch(
             rel,
-            r as *const CScopeChunkReader,
+            &*(r as *const CScopeChunkReader),
             cth,
             nd,
             nl,
@@ -306,7 +308,7 @@ unsafe fn fast_flip_write(
     gen_id: u64,
     nkeys: u32,
     sref: &mut CSiftManifestScopeRef,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if old.chunk_reader.is_null() {
@@ -538,7 +540,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
     mr: *const c_void,
     snap: *mut sift_abi::HostSnap,
     ref_out: *mut CSiftManifestScopeRef,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut cfg: CScopeCfgFull = ptr::read(base_ptr.cast::<CScopeCfgFull>());
@@ -600,7 +602,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         }
         let (mut dirty, mut nd) = (ptr::null_mut(), 0u32);
         if rs == SiftStatus::Ok {
-            rs = sift_rs_f2a_spm_diff(then_pm, pm, &mut dirty, &mut nd, err);
+            rs = sift_rs_f2a_spm_diff(&*then_pm, pm, &mut dirty, &mut nd, err);
         }
         if rs != SiftStatus::Ok {
             let _ = sift_rs_f2a_spm_free(then_pm, err);

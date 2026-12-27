@@ -149,7 +149,7 @@ pub fn hybrid_usable_output_core(
 }
 pub unsafe fn hybrid_visible_batch_impl(
     vis: u64,
-    tid: *const u64,
+    tid: &[u64],
     n: c_int,
     vm_trusted: u64,
     vm_arg: u64,
@@ -160,12 +160,7 @@ pub unsafe fn hybrid_visible_batch_impl(
         return Ok(());
     }
     let nwords = n_u.div_ceil(64);
-    let (tids, live_s) = unsafe {
-        (
-            slice::from_raw_parts(tid, n_u),
-            slice::from_raw_parts_mut(live, nwords),
-        )
-    };
+    let (tids, live_s) = unsafe { (tid, slice::from_raw_parts_mut(live, nwords)) };
     let mut blocks: Vec<u32> = Vec::with_capacity(n_u);
     let mut rows: Vec<usize> = Vec::with_capacity(n_u);
     for (i, &t) in tids.iter().enumerate() {
@@ -253,8 +248,8 @@ pub unsafe fn hybrid_visible_batch_impl(
     }
     Ok(())
 }
-pub unsafe fn hybrid_par_hdr_init_core(hdr: *mut CHybridParHdr) {
-    let h = unsafe { &*hdr };
+pub fn hybrid_par_hdr_init_core(hdr: &CHybridParHdr) {
+    let h = hdr;
     h.chunks.store(0, Ordering::Relaxed);
     h.bridge_tids.store(0, Ordering::Relaxed);
     h.grans_seen.store(0, Ordering::Relaxed);
@@ -263,8 +258,8 @@ pub unsafe fn hybrid_par_hdr_init_core(hdr: *mut CHybridParHdr) {
     h.heap_vet_rows.store(0, Ordering::Relaxed);
     h.workers_ran.store(0, Ordering::Relaxed);
 }
-pub unsafe fn hybrid_par_hdr_publish_core(
-    hdr: *mut CHybridParHdr,
+pub fn hybrid_par_hdr_publish_core(
+    hdr: &CHybridParHdr,
     chunks: u64,
     bridge_tids: u64,
     grans_seen: u64,
@@ -273,7 +268,7 @@ pub unsafe fn hybrid_par_hdr_publish_core(
     heap_vet_rows: u64,
     is_worker: bool,
 ) {
-    let h = unsafe { &*hdr };
+    let h = hdr;
     h.chunks.fetch_add(chunks, Ordering::Relaxed);
     h.bridge_tids.fetch_add(bridge_tids, Ordering::Relaxed);
     h.grans_seen.fetch_add(grans_seen, Ordering::Relaxed);

@@ -29,7 +29,7 @@ pub unsafe fn try_thunk<T: Copy, F: FnOnce() -> T + Copy>(
     }
 }
 #[inline]
-pub unsafe fn host_try_unit<F: FnOnce() + Copy>(err: *mut SiftErrBuf, f: F) -> SiftStatus {
+pub unsafe fn host_try_unit<F: FnOnce() + Copy>(err: &mut SiftErrBuf, f: F) -> SiftStatus {
     match unsafe { try_thunk(err, f) } {
         Ok(()) => SiftStatus::Ok,
         Err(st) => st,

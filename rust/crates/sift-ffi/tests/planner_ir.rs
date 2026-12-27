@@ -3,6 +3,7 @@
 
 use core::ffi::c_char;
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_plan_ir::{QueryFlags, pg_oid};
@@ -381,7 +382,7 @@ fn cte_driver_fuse_cost_refusal_and_jsonb_ffi() {
         ];
         let (mut st_out, mut tot_out, mut r_out) = (0.0, 0.0, 0.0);
         assert!(sift_rs_price_partitioned_scan(
-            leaves.as_ptr(),
+            opt_slice(leaves.as_ptr(), 2),
             2,
             true,
             false,

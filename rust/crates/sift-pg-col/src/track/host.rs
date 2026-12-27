@@ -19,12 +19,13 @@ use crate::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn sift_r3_th_direct_parents(
     relid: u32,
     out_oids: &mut *mut u32,
     out_n: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *out_oids = ptr::null_mut();
     *out_n = 0;
@@ -40,7 +41,7 @@ unsafe fn th_list_to_ptr_array(
     list: *const c_void,
     out_ptrs: *mut *mut *mut c_void,
     out_n: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_ptrs = ptr::null_mut();
@@ -59,7 +60,7 @@ pub unsafe extern "C" fn sift_r3_th_list_to_trigs(
     out_n: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { th_list_to_ptr_array(list, out_ptrs.cast(), &mut *(out_n), err) }
+    unsafe { th_list_to_ptr_array(list, out_ptrs.cast(), &mut *(out_n), &mut *err) }
 }
 pub unsafe extern "C" fn sift_r3_th_list_to_wants(
     list: *const c_void,
@@ -67,13 +68,13 @@ pub unsafe extern "C" fn sift_r3_th_list_to_wants(
     out_n: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { th_list_to_ptr_array(list, out_ptrs.cast(), &mut *(out_n), err) }
+    unsafe { th_list_to_ptr_array(list, out_ptrs.cast(), &mut *(out_n), &mut *err) }
 }
 pub unsafe fn sift_r3_th_alloc_want(
     relid: u32,
     events: c_int,
     out_want: *mut *mut CHearWant,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_want = ptr::null_mut();
@@ -95,7 +96,7 @@ pub unsafe fn sift_r3_th_alloc_want(
 pub unsafe fn sift_r3_th_tracks_addresses(
     index: *mut HostRel,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = false;
@@ -108,7 +109,7 @@ pub unsafe fn sift_r3_th_tracks_addresses(
 pub unsafe fn sift_r3_th_track_ctid(
     index: *mut HostRel,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ops = sift_pg_base::try_status!(value, cm_col_ops(index, err));
@@ -127,18 +128,18 @@ pub unsafe fn sift_r3_th_cond_lock_rel(
     relid: u32,
     mode: c_int,
     got_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_lock_conditional_oid_try(relid, mode, got_out, err) }
 }
 pub unsafe fn sift_r3_th_table_open_nolock(
     relid: u32,
     out_rel: *mut *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_cpg_table_open(relid, NO_LOCK, out_rel, err) }
 }
-pub unsafe fn sift_r3_th_cci(err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_th_cci(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::ks::sift_ks_advance_command(err) }
 }
 pub unsafe fn sift_r3_th_may_make_heap_check(
@@ -146,7 +147,7 @@ pub unsafe fn sift_r3_th_may_make_heap_check(
     index: *mut HostRel,
     concurrent: bool,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let iinfo = crate::am::relation_access::cm_rel_info(index);
@@ -167,7 +168,7 @@ pub unsafe fn sift_r3_th_may_make_heap_check(
 pub unsafe fn sift_r3_th_get_rel_name(
     relid: u32,
     out: *mut *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_lock_rel_name_try(relid, out, err) }
 }
@@ -181,7 +182,7 @@ pub unsafe fn sift_r3_th_depend_index(
     trigger: u32,
     legacy: bool,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = 0;
@@ -198,7 +199,7 @@ pub unsafe fn sift_r3_th_depend_index(
             &mut n,
             err,
         ));
-        for &oid in sift_pg_base::guard::opt_slice(arr, n as usize) {
+        for &oid in opt_slice(arr, n as usize) {
             let mut qk = crate::ks::KsRelation::default();
             crate::try_status!(crate::ks::sift_ks_relation(oid, &mut qk, err));
             if qk.found && qk.kind == b'i' {
@@ -215,11 +216,11 @@ pub unsafe fn sift_r3_th_depend_index(
 pub unsafe fn sift_r3_th_ric_find_origin(
     copy: u32,
     am: u32,
-    seen: *const u32,
-    nseen: c_int,
+    seen: &[u32],
+    _nseen: c_int,
     origin_out: &mut u32,
     register_cleanup: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *origin_out = 0;
@@ -239,13 +240,9 @@ pub unsafe fn sift_r3_th_ric_find_origin(
             Err(st) => return st,
         };
         let mut origin = 0u32;
-        let seen_slice = if !seen.is_null() && nseen > 0 {
-            core::slice::from_raw_parts(seen, nseen as usize)
-        } else {
-            &[]
-        };
+        let seen_slice = seen;
         let mut run_st = SiftStatus::Ok;
-        for &oid in sift_pg_base::guard::opt_slice(oids, n) {
+        for &oid in opt_slice(oids, n) {
             if oid == copy || seen_slice.contains(&oid) {
                 continue;
             }
@@ -289,7 +286,7 @@ pub unsafe fn sift_r3_th_ric_find_origin(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_r3_th_repack_origin_oid(index: *mut HostRel, out: *mut u32) {
+pub unsafe fn sift_r3_th_repack_origin_oid(index: *mut HostRel, out: &mut u32) {
     unsafe {
         let nm = sift_cpg_rel_name(index);
         *out = crate::host::table::sift_col_repack_index_oid(nm);
@@ -301,7 +298,7 @@ pub unsafe fn sift_r3_th_close_rel_share(rel: *mut HostRel) {
 pub unsafe fn sift_r3_th_out_of_service(
     rel: *mut HostRel,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if crate::host::agg::sift_index_quarantined(rel) {

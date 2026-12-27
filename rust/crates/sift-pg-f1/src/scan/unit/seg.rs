@@ -3,7 +3,7 @@ use crate::scan::source::seg_nsb;
 unsafe fn table_allvisible_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let nsb = seg_nsb(&*seg);
@@ -26,7 +26,7 @@ unsafe fn table_allvisible_impl(
 unsafe fn seg_exact_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let nsb = seg_nsb(&*seg);
@@ -80,7 +80,7 @@ unsafe fn seg_exact_impl(
 unsafe fn seg_overflows_impl(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let nsb = seg_nsb(&*seg);
@@ -99,7 +99,7 @@ unsafe fn units_allvisible_impl(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     first: u32,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut pm = [0u64; SIFT_SUPER_MAX_FAN * SIFT_PAGEMASK_WORDS];
@@ -141,7 +141,7 @@ pub(crate) unsafe fn col_super_take_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     c: *mut ColCursorC,
     cu: *mut ColUnitC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let seg = (*c).seg;
@@ -195,7 +195,7 @@ pub(crate) unsafe fn sift_rs_unit_chunk_sel(
     m: u32,
     c: *mut SiftCChunkC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match unit_chunk_sel_impl(cu, col, idx, m, c, err) {
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_rs_unit_chunk_sel(
 pub unsafe fn sift_rs_segments_pin(
     src: *mut crate::abi::src::SiftColSourceC,
     flags: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match segments_pin_impl(src, flags, err) {
@@ -219,14 +219,14 @@ pub unsafe fn sift_rs_segments_pin(
         }
     }
 }
-pub unsafe fn sift_rs_col_hf_open(src: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_hf_open(src: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { hf_open_pg_try(src, err) }
 }
 pub(crate) unsafe fn sift_rs_col_hf_unit(
     src: *mut crate::abi::src::SiftColSourceC,
     cu: *const ColUnitC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match col_hf_unit_impl(src, cu, err) {
@@ -243,8 +243,8 @@ pub(crate) unsafe fn sift_rs_col_hf_filter_page(
     blk: u32,
     offmask: *mut u64,
     left: *mut c_int,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match col_hf_filter_page_impl(src, blk, offmask, left, err) {
@@ -258,8 +258,8 @@ pub(crate) unsafe fn sift_rs_col_hf_filter_page(
 }
 pub(crate) unsafe fn sift_rs_unit_allvisible(
     cu: *mut ColUnitC,
-    out: *mut *const u64,
-    err: *mut SiftErrBuf,
+    out: &mut *const u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match unit_allvisible_impl(cu, err) {
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn sift_rs_unit_allvisible_vm(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        match unit_allvisible_vm_impl(cu, err) {
+        match unit_allvisible_vm_impl(cu, &mut *err) {
             Ok(v) => {
                 *out = v;
                 SiftStatus::Ok
@@ -290,7 +290,7 @@ pub(crate) unsafe fn sift_rs_col_zone(
     unit: *const SiftColUnitC,
     col: c_int,
     zone: *mut SiftColZoneC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (cu, mut z) = ((*unit).priv_ptr as *mut ColUnitC, SiftCZoneC::default());
@@ -317,7 +317,7 @@ pub(crate) unsafe fn sift_rs_col_zone(
 pub(crate) unsafe fn sift_rs_unit_pages_allvisible(
     cu: *mut ColUnitC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match unit_pages_allvisible_impl(cu, err) {
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_rs_unit_pages_allvisible(
 pub unsafe fn sift_rs_col_unit_allvisible(
     unit: *const SiftColUnitC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -359,7 +359,7 @@ pub unsafe fn sift_rs_col_unit_seg_count(
     c: *const SiftColValueC,
     rows: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -383,7 +383,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_elems(
     p: *const SiftColPredC,
     rows: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -422,7 +422,7 @@ pub unsafe fn sift_rs_col_unit_seg_ktab(
     unit: *const SiftColUnitC,
     col: c_int,
     out: *mut *const SiftCHistDimC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -457,7 +457,7 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
     rows: *mut u64,
     read_bms: *mut *mut c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *read_bms = ptr::null_mut();

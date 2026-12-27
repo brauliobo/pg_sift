@@ -96,7 +96,7 @@ unsafe extern "C" fn sort_run_cmp(
 fn write_index_page(
     index: &mut *mut HostBufFile,
     page: &[SpillChunk],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if index.is_null() {
@@ -117,7 +117,7 @@ fn read_index_page(
     pages: i64,
     pages_per_block: i64,
     page: &mut [SpillChunk],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         st_try!(sift_r3_buffile_seek_block(
@@ -157,7 +157,7 @@ impl RsGroupSpillIter {
     fn split_partitions(&self, depth: u32, open: u64) -> u32 {
         spill_split_partitions(depth, self.budget, open)
     }
-    fn over_budget(&self, m: &CSiftRecMerge, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+    fn over_budget(&self, m: &CSiftRecMerge, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
         let mut held = 0u64;
         check_status(unsafe { sift_r3_shape_held(m.shape, &mut held, err) })?;
         let ht_bytes = ht_peak_bytes(unsafe { &*m.ht }) + m.dist_bytes + held;
@@ -167,7 +167,7 @@ impl RsGroupSpillIter {
     fn values_release(&self, err: *mut SiftErrBuf) -> SiftStatus {
         unsafe { sift_r3_shape_part_begin((*self.sp).shape, err) }
     }
-    fn table_init(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+    fn table_init(&mut self, err: &mut SiftErrBuf) -> SiftStatus {
         st_try!(self.values_release(err));
         unsafe { sift_r3_rec_table_init(&mut self.ht, SIFT_HT_MIN_SLOTS, (*self.sp).shape, err) }
     }
@@ -262,7 +262,7 @@ impl RsGroupSpillIter {
             unsafe { sift_r3_bsort_end(run.sort.cast()) };
         }
     }
-    fn sort_read(&mut self, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+    fn sort_read(&mut self, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
         let sort = unsafe { (*self.sp).run.as_ref().map_or(ptr::null_mut(), |r| r.sort) };
         let (mut rec_ptr, mut len, mut found) = (ptr::null(), 0u32, false);
         check_status(unsafe {
@@ -278,7 +278,7 @@ impl RsGroupSpillIter {
     }
     fn init_sort_merge(
         &mut self,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> Result<(*const CSiftRadixShape, CSiftRecMerge), SiftStatus> {
         check_status(self.table_init(err))?;
         let shape = unsafe { (*self.sp).shape };
@@ -292,7 +292,7 @@ impl RsGroupSpillIter {
             },
         ))
     }
-    pub fn sort_load_distinct(&mut self, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+    pub fn sort_load_distinct(&mut self, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
         unsafe {
             let (shape, mut m) = self.init_sort_merge(err)?;
             let mut slot: *mut CSiftAggSlot64 = ptr::null_mut();
@@ -321,7 +321,10 @@ impl RsGroupSpillIter {
                     break;
                 }
                 let rec_ptr = self.rec.as_ptr();
-                let (next, k) = (rec_hash(rec_ptr), sift_rec_order_key(&*shape, rec_ptr));
+                let (next, k) = (
+                    rec_hash(opt_slice(rec_ptr, 16)),
+                    sift_rec_order_key(&*shape, rec_ptr),
+                );
                 let k_bytes = if k.klen > 0 {
                     slice::from_raw_parts(k.key, k.klen as usize)
                 } else {
@@ -381,7 +384,7 @@ impl RsGroupSpillIter {
             Ok(false)
         }
     }
-    pub fn sort_load(&mut self, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+    pub fn sort_load(&mut self, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
         unsafe {
             let (_shape, mut m) = self.init_sort_merge(err)?;
             let (mut hash, mut n, mut yielded) = (0u64, 0u32, false);
@@ -403,7 +406,7 @@ impl RsGroupSpillIter {
                     break;
                 }
                 let rec_ptr = self.rec.as_ptr();
-                let next = rec_hash(rec_ptr);
+                let next = rec_hash(opt_slice(rec_ptr, 16));
                 if n > 0 && next != hash {
                     match self.over_budget(&m, err) {
                         Ok(true) => {
@@ -459,7 +462,7 @@ impl RsGroupSpillIter {
         skew: bool,
         sub: &mut *mut SpillSet,
         bytes: &mut u64,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus {
         let open = self.open_bytes();
         let nparts = self.split_partitions(depth, open);
@@ -491,7 +494,7 @@ impl RsGroupSpillIter {
         n: &mut u32,
         rec_bytes: &mut u64,
         rec: &[u8],
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus {
         unsafe {
             *n += 1;
@@ -500,11 +503,11 @@ impl RsGroupSpillIter {
             }
             let run_sort = (*self.sp).run.as_ref().map_or(ptr::null_mut(), |r| r.sort);
             if !run_sort.is_null() {
-                let h = rec_hash(rec.as_ptr());
+                let h = rec_hash(opt_slice(rec.as_ptr(), 16));
                 return sift_r3_bsort_put_raw(run_sort, h, rec.as_ptr(), rec.len() as u32, err);
             }
             if !sub.is_null() {
-                let h = rec_hash(rec.as_ptr());
+                let h = rec_hash(opt_slice(rec.as_ptr(), 16));
                 return (**sub).put(h, rec, &mut (*self.sp).open_files, bytes, err);
             }
             crate::try_status!(sift_r3_rec_merge(m, rec.as_ptr(), err));
@@ -524,7 +527,7 @@ impl RsGroupSpillIter {
         &mut self,
         set_ptr: *mut SpillSet,
         part: usize,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
         unsafe {
             let (depth, records, parent_records, per_part, pf, shared_f, tail_fn, tail_off) = {
@@ -689,7 +692,8 @@ impl RsGroupSpillIter {
                             let chunk_buf = core::mem::take(&mut self.chunk);
                             let mut pos = 0usize;
                             while pos < chunk_buf.len() {
-                                let rlen = rec_len(chunk_buf.as_ptr().add(pos)) as usize;
+                                let rlen =
+                                    rec_len(opt_slice(chunk_buf.as_ptr().add(pos), 4)) as usize;
                                 let rec = &chunk_buf[pos..pos + rlen];
                                 pos += rlen;
                                 let st = self.fold_rec(

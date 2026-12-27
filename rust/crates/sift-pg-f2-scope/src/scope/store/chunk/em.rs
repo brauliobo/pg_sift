@@ -496,12 +496,12 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
     }
 }
 pub unsafe fn sift_scope_em_decode(
-    s: *const CScopeEmSpan,
+    s: &CScopeEmSpan,
     encoded: *const u8,
     entries: *mut CSiftScopeEntityMonthEntry,
 ) -> bool {
     unsafe {
-        if s.is_null() || (encoded.is_null() && entries.is_null()) {
+        if encoded.is_null() && entries.is_null() {
             return false;
         }
         let cs = *s;

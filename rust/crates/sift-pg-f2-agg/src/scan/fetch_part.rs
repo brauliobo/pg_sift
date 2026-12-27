@@ -200,8 +200,8 @@ pub(crate) unsafe fn sift_r3_rs_ambeginscan(
     index: *mut HostRel,
     nkeys: c_int,
     norderbys: c_int,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res = scan_ambeginscan_impl(index, nkeys, norderbys, err);
@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_r3_rs_amrescan(
     nscankeys: c_int,
     orderbys: *mut c_void,
     norderbys: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { scan_amrescan_impl(scan, scankey, nscankeys, orderbys, norderbys, err) };
     err_status(err)
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_sink_run(
     leaves: *const c_int,
     nleaves: c_int,
     maybe: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { scan_sink_run_impl(scan, sink, arg, leaves, nleaves, maybe, err) };
     err_status(err)
@@ -234,15 +234,15 @@ pub(crate) unsafe fn sift_r3_rs_scan_sink_run(
 pub(crate) unsafe fn sift_r3_rs_amgetbitmap(
     scan: *mut HostF2Scan,
     tbm: *mut c_void,
-    out: *mut i64,
-    err: *mut SiftErrBuf,
+    out: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res = scan_amgetbitmap_impl(scan, tbm, err);
         finish_out(out, err, _res)
     }
 }
-pub(crate) unsafe fn sift_r3_rs_amendscan(scan: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_rs_amendscan(scan: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { scan_amendscan_impl(scan, err) };
     err_status(err)
 }
@@ -251,8 +251,8 @@ pub(crate) unsafe fn sift_r3_rs_pa_deferred_leaf_zone(
     leaf: c_int,
     zone_out: *mut SiftZone,
     nrows_out: *mut u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res = pa_deferred_leaf_zone_impl(ctx, leaf, zone_out, nrows_out, err);
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_r3_rs_pa_deferred_load_elems(
     leaf: c_int,
     elems: *const u16,
     nelems: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pa_deferred_load_elems_impl(ctx, leaf, elems, nelems, err) };
     err_status(err)
@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_r3_rs_pa_prefetch_window(
     offer_zones: *mut *const SiftZone,
     offer_exc: *mut bool,
     px: *const HostPendingIndex,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pa_prefetch_window_impl(
@@ -315,8 +315,8 @@ pub(crate) unsafe fn sift_r3_rs_pa_part_dicts_answer(
     has_col_delta: bool,
     pin: *mut c_void,
     px: *const HostPendingIndex,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res = pa_part_dicts_answer_impl(rel, s, has_col_delta, pin, px, err);
@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_r3_rs_pa_zones_answer(
     has_col_delta: bool,
     d: *const CSiftPartDesc,
     px: *const HostPendingIndex,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -375,7 +375,7 @@ pub(crate) unsafe fn sift_r3_rs_pa_zones_answer(
         finish_out(
             out,
             err,
-            sift_f2as_pg_pa_call_zone_sink(s, d.cast(), zbuf.cast(), err),
+            sift_f2as_pg_pa_call_zone_sink(s, d.cast(), zbuf.cast(), &mut *err),
         )
     }
 }

@@ -116,7 +116,7 @@ pub unsafe fn sift_stage_delete_sub(st: *const HostTransactionStage, tid: u64) -
         unsafe { (*st_dels(st).add(i as usize)).subxid }
     }
 }
-pub unsafe fn sift_r3_stage_del_index_reset(
+pub fn sift_r3_stage_del_index_reset(
     st: *mut HostTransactionStage,
 ) -> Result<(), sift_host::SiftError> {
     stage_del_index_reset_impl(st)

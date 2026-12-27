@@ -65,11 +65,11 @@ unsafe fn sift_agg_elem_null_cast_raises(el: *const c_void, kind: c_int) -> bool
     }
 }
 #[inline]
-unsafe fn sift_agg_cells_vqual_ok(spec: *const CSiftAggSpec, rdim: c_int) -> bool {
+unsafe fn sift_agg_cells_vqual_ok(spec: &CSiftAggSpec, rdim: c_int) -> bool {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_cells_vqual_ok(spec, rdim) }
 }
 #[inline]
-unsafe fn sift_agg_cells_may_raise(spec: *const CSiftAggSpec) -> bool {
+unsafe fn sift_agg_cells_may_raise(spec: &CSiftAggSpec) -> bool {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_cells_may_raise(spec) }
 }
 #[inline]
@@ -97,7 +97,7 @@ unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, k: *const CSiftAggCol)
     unsafe { sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic(spec, k) }
 }
 #[inline]
-unsafe fn sift_agg_raw_elem_cols(spec: *const CSiftAggSpec, eev: *const c_void) -> u64 {
+unsafe fn sift_agg_raw_elem_cols(spec: &CSiftAggSpec, eev: *const c_void) -> u64 {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_raw_elem_cols(spec, eev) }
 }
 pub(crate) unsafe fn map_materialize_lazy_stored_rs(
@@ -367,7 +367,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
     u: *mut CMapUnRun,
     spec: *const CSiftAggSpec,
     eev: *const c_void,
-    dims_out: *mut u64,
+    dims_out: &mut u64,
     ext_out: *mut CMapTwoExtPlan,
     err: *mut SiftErrBuf,
 ) -> bool {
@@ -406,8 +406,8 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
             || xr.elem.left
             || xr.elem.semi
             || sift_agg_elem_null_cast_raises(ptr::addr_of!(xr.elem).cast(), 1)
-            || (!sr.vqual.is_null() && !sift_agg_cells_vqual_ok(spec, rdim))
-            || sift_agg_cells_may_raise(spec)
+            || (!sr.vqual.is_null() && !sift_agg_cells_vqual_ok(&*spec, rdim))
+            || sift_agg_cells_may_raise(&*spec)
         {
             return false;
         }
@@ -486,7 +486,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
         let (mut key_lookup_dims, mut has_month) = (0u32, false);
         for i in 0..(sr.nkeys.max(0) as usize) {
             let k = &*sr.key.add(i);
-            let no_bin = map_key_bin(spec, i as c_int).is_null();
+            let no_bin = map_key_bin(&*spec, i as c_int).is_null();
             if rdim >= 0
                 && k.derive == 0
                 && k.src == SAGG_SRC_DIM
@@ -542,11 +542,11 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
             }
             return false;
         }
-        ext.dead_lookup_raw_elem_cols |= sift_agg_raw_elem_cols(spec, eev);
+        ext.dead_lookup_raw_elem_cols |= sift_agg_raw_elem_cols(&*spec, eev);
         if sr.nbins > 0 && !has_month {
             return false;
         }
-        dims |= sift_pg_map_elem_filter_only(spec, eev);
+        dims |= sift_pg_map_elem_filter_only(&*spec, eev);
         sift_pg_map_two_finish_dead_lookup(u, spec, dead_left, key_lookup_dims, &mut ext, err);
         if err_failed(err) || ext.dead_lookup_relid == 0 {
             return false;

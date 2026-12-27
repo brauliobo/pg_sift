@@ -379,16 +379,16 @@ pub fn sift_agg_arg_list(expr: *mut c_void) -> Result<*mut c_void, SiftError> {
     Ok(pg::list1(node)?)
 }
 pub fn sift_agg_tlist_add(
-    tlist_pp: *mut *mut c_void,
+    tlist_pp: &mut *mut c_void,
     expr: *mut c_void,
     name: *mut c_void,
     resjunk: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let cur = unsafe { *tlist_pp };
+    let cur = *tlist_pp;
     let len = list_length(cur.cast()) as i64;
     let node = pg::target_entry(expr, len + 1, name, 0, i64::from(resjunk))?;
     let nl = pg::append(cur, node)?;
-    unsafe { *tlist_pp = nl };
+    *tlist_pp = nl;
     Ok(node)
 }
 pub fn sift_agg_budget_room(b: *const c_void, self_bytes: u64) -> u64 {
@@ -648,7 +648,7 @@ fn rti_pool_add(
 pub fn sift_scope_pack_sjs(
     list: *const sift_abi::PgList,
     pool: *mut c_void,
-    nsjs_out: *mut c_int,
+    nsjs_out: &mut c_int,
 ) -> Result<*mut c_void, SiftError> {
     let n = list_length(list) as i64;
     let sjs = if n > 0 {
@@ -680,7 +680,7 @@ pub fn sift_scope_pack_sjs(
         };
         unsafe { *sjs.add(i as usize) = entry };
     }
-    unsafe { *nsjs_out = n as c_int };
+    *nsjs_out = n as c_int;
     Ok(sjs.cast())
 }
 pub fn sift_star_dense_shape(sh: *const c_void) -> bool {

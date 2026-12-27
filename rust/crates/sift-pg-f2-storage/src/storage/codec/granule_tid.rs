@@ -19,8 +19,8 @@ fn tier_from_c(t: c_int) -> CompressTier {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_chunk_put_tids(
-    tid: *const u64,
-    n: c_int,
+    tid: &[u64],
+    _n: c_int,
     tier: c_int,
     alg: c_int,
     framed: bool,
@@ -31,11 +31,7 @@ pub(crate) unsafe fn sift_rs_chunk_put_tids(
     out_cap: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let tids = if n <= 0 || tid.is_null() {
-            &[]
-        } else {
-            slice::from_raw_parts(tid, n as usize)
-        };
+        let tids = tid;
         let mut r = if cref.is_null() {
             ChunkRef::default()
         } else {

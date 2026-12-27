@@ -202,7 +202,7 @@ pub(crate) unsafe fn vis_host_own_cache(
     mcxt: *mut HostMemCtx,
     ptr_val: *mut c_void,
     drop_fn: unsafe extern "C" fn(*mut c_void),
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let _ = unsafe {
         sift_pg_agg_exec::compat::agg_pwt_ffi::sift_externs::sift_rs_own(mcxt, ptr_val, drop_fn)
@@ -258,7 +258,7 @@ unsafe fn create_seg_raw(
     why_out: *mut c_char,
     why_cap: usize,
     shortage_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     *shortage_out = false;
     let mut own = EntryOwnerState::default();
@@ -314,11 +314,11 @@ unsafe fn create_seg_raw(
 }
 
 pub(crate) unsafe fn dsm_host_dir_segment(
-    out_dir: *mut *mut DsmDir,
+    out_dir: &mut *mut DsmDir,
     why_out: *mut c_char,
     why_cap: usize,
-    shortage_out: *mut bool,
-    err: *mut SiftErrBuf,
+    shortage_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -427,14 +427,14 @@ pub(crate) fn dsm_host_unpin_segment(handle: u32) {
 
 pub(crate) unsafe fn dsm_host_map_entry(
     e: *mut DsmDirEnt,
-    out_seg: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out_seg: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out_seg = ptr::null_mut() };
+    *out_seg = ptr::null_mut();
     let handle = unsafe { (*e).handle };
     let existing = unsafe { dsm_find_mapping(handle) };
     if !existing.is_null() {
-        unsafe { *out_seg = existing };
+        *out_seg = existing;
         return SiftStatus::Ok;
     }
     let mut r = EntrySegmentOpen::default();
@@ -459,7 +459,7 @@ pub(crate) unsafe fn dsm_host_map_entry(
         }
         return st2;
     }
-    unsafe { *out_seg = r.p4 };
+    *out_seg = r.p4;
     SiftStatus::Ok
 }
 
@@ -468,16 +468,15 @@ pub(crate) unsafe fn dsm_host_create_entry(
     name: *const c_char,
     size: usize,
     init: SiftDsmInitFn,
-    out_seg: *mut *mut c_void,
+    out_seg: &mut *mut c_void,
     why_out: *mut c_char,
     why_cap: usize,
-    shortage_out: *mut bool,
-    err: *mut SiftErrBuf,
+    shortage_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        *out_seg = ptr::null_mut();
-        *shortage_out = false;
-    }
+    *out_seg = ptr::null_mut();
+    *shortage_out = false;
+
     let seg =
         match unsafe { create_seg_raw(name, size, why_out, why_cap, &mut *(shortage_out), err) } {
             Ok(s) if s.is_null() => return SiftStatus::Ok,
@@ -495,7 +494,7 @@ pub(crate) unsafe fn dsm_host_create_entry(
         unsafe { dsm_detach(seg) };
         return st;
     }
-    unsafe { *out_seg = seg };
+    *out_seg = seg;
     SiftStatus::Ok
 }
 
@@ -503,7 +502,7 @@ pub(crate) unsafe fn dsm_host_reap_warm(
     d: *mut DsmDir,
     indices: *const usize,
     n: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut areas = [ptr::null_mut::<c_void>(); DSM_DIR_ENTRIES];
     let mut st = SiftStatus::Ok;
@@ -676,13 +675,13 @@ pub(crate) unsafe fn dsm_host_run_attach_subxact(
     what: *const c_char,
     test_fail: bool,
     _first_size: bool,
-    out_ptr: *mut *mut c_void,
-    failed_out: *mut bool,
+    out_ptr: &mut *mut c_void,
+    failed_out: &mut bool,
     msg_out: *mut c_char,
     msg_cap: usize,
     hint_out: *mut c_char,
     hint_cap: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -740,7 +739,7 @@ pub(crate) fn dsm_host_test_fail_spec() -> *const c_char {
 pub(crate) unsafe fn dsm_host_raise_invariant(
     msg: *const c_char,
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = EntryInitLock::default();
     r.i32s_0 = 2;

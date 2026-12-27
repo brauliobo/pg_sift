@@ -45,11 +45,11 @@ pub fn sift_maint_space_worth(blocks: i64, nblocks: u32) -> bool {
 pub(crate) unsafe fn sift_rs_f1_orphan_sweep(
     index: *mut HostRel,
     freed_out: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| sift_f1s_orphan_sweep_try(index, freed_out, eb)) }
 }
-pub(crate) unsafe fn sift_rs_f1_report_fallback(
+pub(crate) fn sift_rs_f1_report_fallback(
     index: *mut HostRel,
     elevel: i32,
     moved: u64,
@@ -249,7 +249,7 @@ pub(crate) unsafe fn sift_rs_f1_cut_released(
     unsafe { *freed_out = freed };
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f1_space_rounds(
+pub(crate) fn sift_rs_f1_space_rounds(
     rel: *mut HostRel,
     relocate_page: *const c_void,
     elevel: i32,

@@ -198,7 +198,7 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_mask(
     out: *mut SiftScopeCubeAccC,
     any: *mut bool,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match day_walk_inner(
@@ -228,7 +228,7 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_days(
     day: *mut SiftScopeCubeAccC,
     has: *mut bool,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match day_walk_inner(

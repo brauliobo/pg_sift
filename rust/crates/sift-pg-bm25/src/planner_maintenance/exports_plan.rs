@@ -288,7 +288,7 @@ pub unsafe extern "C" fn bm25_v_step_heap(arg: *mut c_void) {
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe fn mem_track(shared: *mut c_void, slot: c_int) {
+pub fn mem_track(shared: *mut c_void, slot: c_int) {
     seg_test::mem_track_rs(shared, slot);
 }
 #[cfg(feature = "testing")]

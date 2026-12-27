@@ -182,9 +182,7 @@ impl Trimmer for PgJournal<'_> {
 pub(crate) fn is_trimmed(trim: u32, xmin: u32) -> bool {
     xid_is_normal(trim) && xid_precedes(xmin, trim)
 }
-pub(crate) unsafe fn read_header(
-    index: *mut HostRel,
-) -> Result<Option<SiftKeyJrnlHeader>, SiftError> {
+pub(crate) fn read_header(index: *mut HostRel) -> Result<Option<SiftKeyJrnlHeader>, SiftError> {
     let mut hdr = SiftKeyJrnlHeader {
         magic: 0,
         version: 0,
@@ -198,7 +196,7 @@ pub(crate) unsafe fn read_header(
         slot_blk: [0; SIFT_KJ_SLOTS],
     };
     let mut present = false;
-    unsafe { sift_rs_journal_read_header(index, &mut hdr, &mut present) }?;
+    sift_rs_journal_read_header(index, &mut hdr, &mut present)?;
     Ok(present.then_some(hdr))
 }
 pub(crate) unsafe fn track_state(
@@ -285,7 +283,7 @@ pub(crate) unsafe fn triggers_match(
     let (trackable, ok, witness) = unsafe { track_state(heap, index, kj_hdr_key_att(h.flags))? };
     Ok(trackable && ok[0] && ok[1] && witness[0] == h.witness[0] && witness[1] == h.witness[1])
 }
-pub(crate) unsafe fn journal_trim_xid(
+pub(crate) fn journal_trim_xid(
     index: *mut HostRel,
     h: &SiftKeyJrnlHeader,
 ) -> Result<u32, SiftError> {

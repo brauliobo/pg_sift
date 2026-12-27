@@ -94,7 +94,7 @@ pub unsafe fn key_months(
     q: &CSiftScopeQueryNeeds,
     w: Option<&ScopeMonthWindowC>,
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Vec<i32>, SiftStatus> {
     unsafe {
         let sv = scope_view(sc);
@@ -122,7 +122,7 @@ pub unsafe fn key_months(
             if em_len > 0 {
                 {
                     let st = crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_months(
-                        sv.meta,
+                        &*sv.meta,
                         eid,
                         true,
                         q.unfiltered_excl,
@@ -244,10 +244,10 @@ pub unsafe fn read_non_month_grain<F>(
     w: &ScopeMonthWindowC,
     inexact: &mut bool,
     emit: &mut F,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus>
 where
-    F: FnMut(&SiftScopeCubeAccC, i64, i32, *mut SiftErrBuf) -> Result<(), SiftStatus>,
+    F: FnMut(&SiftScopeCubeAccC, i64, i32, &mut SiftErrBuf) -> Result<(), SiftStatus>,
 {
     unsafe {
         if grain == GRAIN_YEAR || grain == GRAIN_QUARTER {
@@ -265,7 +265,7 @@ unsafe fn read_year_stored_into(
     is_excl: bool,
     flatten: bool,
     acc: &mut AccGuard,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let (mut c, mut got) = (SiftScopeCubeAccC::default(), false);
@@ -295,10 +295,10 @@ unsafe fn read_month_rollup<F>(
     grain: u32,
     inexact: &mut bool,
     emit: &mut F,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus>
 where
-    F: FnMut(&SiftScopeCubeAccC, i64, i32, *mut SiftErrBuf) -> Result<(), SiftStatus>,
+    F: FnMut(&SiftScopeCubeAccC, i64, i32, &mut SiftErrBuf) -> Result<(), SiftStatus>,
 {
     unsafe {
         if w.empty {
@@ -448,7 +448,7 @@ where
             }
             if acc.have && acc.acc.row_count > 0 {
                 in_buckets = in_buckets.wrapping_add(acc.acc.row_count);
-                emit(&acc.acc, key, bk, err)?;
+                emit(&acc.acc, key, bk, &mut *err)?;
             }
             drop(acc);
             i = j;

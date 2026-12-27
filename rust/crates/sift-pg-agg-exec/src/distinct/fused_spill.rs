@@ -424,9 +424,9 @@ pub(crate) unsafe fn fused_spill_finish_part(
 }
 pub unsafe fn sift_rs_fused_spill_next_emit(
     p: *mut c_void,
-    prefix_out: *mut *const u8,
-    plen_out: *mut u32,
-    mask_out: *mut u64,
+    prefix_out: &mut *const u8,
+    plen_out: &mut u32,
+    mask_out: &mut u64,
 ) -> bool {
     unsafe {
         let fs = &mut *p.cast::<RsFusedSpill>();

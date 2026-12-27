@@ -144,11 +144,9 @@ pub unsafe fn sift_rs_f2a_em_begin(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_em_share(a: *mut SiftEntityMonthAccC, flag: *mut u32, hll: *mut u8) {
-    unsafe {
-        (*a).abort_flag = flag;
-        (*a).shared_hll = hll;
-    }
+pub unsafe fn sift_em_share(a: &mut SiftEntityMonthAccC, flag: *mut u32, hll: *mut u8) {
+    a.abort_flag = flag;
+    a.shared_hll = hll;
 }
 pub unsafe fn sift_em_set_shard(a: *mut SiftEntityMonthAccC, shard_id: u32, shard_n: u32) {
     if !a.is_null() {

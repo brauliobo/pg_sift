@@ -339,8 +339,8 @@ pub unsafe extern "C" fn sift_col_primary_key(heap: *mut sift_abi::HostRel, pk: 
 }
 pub(crate) unsafe fn sift_rs_col_repack_origin(
     rel: *mut sift_abi::HostRel,
-    out: *mut u32,
-    eb: *mut sift_abi::SiftErrBuf,
+    out: &mut u32,
+    eb: &mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
     unsafe {
         let _f = || {

@@ -361,7 +361,7 @@ pub unsafe fn sift_rs_f2_marks_join(
     src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     secs: *mut CCrcSecInput,
-    nsec: *mut c_int,
+    nsec: &mut c_int,
     ext_flags: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

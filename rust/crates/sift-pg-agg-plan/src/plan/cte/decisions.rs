@@ -213,7 +213,7 @@ pub unsafe fn sift_rs_f6_bin_band_arm_eff(pm: u8, map_mode: bool, seen: *mut u8)
 pub fn sift_rs_f6_bin_band_remainder(map_mode: bool, seen: u8) -> u8 {
     bin_band_remainder(map_mode, seen)
 }
-pub unsafe fn sift_rs_f6_bin_band_finalize(
+pub fn sift_rs_f6_bin_band_finalize(
     nbin_bands: u32,
     bin_qual_meas: i32,
     bin_band_meas: i32,
@@ -224,21 +224,14 @@ pub unsafe fn sift_rs_f6_bin_band_finalize(
     has_distinct_agg: bool,
     has_keys_col: bool,
     map_agg_mask: u32,
-    agg_kinds: *const u32,
-    agg_fclauses: *const i32,
-    agg_attnos: *const i32,
+    agg_kinds: &[u32],
+    agg_fclauses: &[i32],
+    agg_attnos: &[i32],
     naggs: u32,
-    band_masks: *mut u8,
+    band_masks: &mut [u8],
 ) -> bool {
-    let (n, nb) = (naggs as usize, nbin_bands as usize);
-    let (kinds, fclauses, attnos, masks) = unsafe {
-        (
-            crate::guard::opt_slice(agg_kinds, n),
-            crate::guard::opt_slice(agg_fclauses, n),
-            crate::guard::opt_slice(agg_attnos, n),
-            crate::guard::opt_slice_mut(band_masks, nb),
-        )
-    };
+    let (_n, nb) = (naggs as usize, nbin_bands as usize);
+    let (kinds, fclauses, attnos, masks) = (agg_kinds, agg_fclauses, agg_attnos, band_masks);
     bin_band_finalize(
         nb,
         bin_qual_meas,

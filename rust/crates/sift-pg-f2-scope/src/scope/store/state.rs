@@ -137,25 +137,20 @@ pub(crate) unsafe fn sift_rs_f2b_gen_map_put(
     };
     gen_map_put(gs, vs, mask, gen_val, val)
 }
-pub(crate) unsafe fn sift_rs_f2b_gen_map_find(
-    gens: *const u64,
-    vals: *const u32,
+pub(crate) fn sift_rs_f2b_gen_map_find(
+    gens: &[u64],
+    vals: &[u32],
     mask: u32,
     gen_val: u64,
-    val_out: *mut u32,
+    val_out: &mut u32,
 ) -> bool {
-    unsafe {
-        let cap = (mask as usize) + 1;
-        let (gs, vs) = (
-            slice::from_raw_parts(gens, cap),
-            slice::from_raw_parts(vals, cap),
-        );
-        if let Some(v) = gen_map_find(gs, vs, mask, gen_val) {
-            *val_out = v;
-            true
-        } else {
-            false
-        }
+    let _cap = (mask as usize) + 1;
+    let (gs, vs) = (gens, vals);
+    if let Some(v) = gen_map_find(gs, vs, mask, gen_val) {
+        *val_out = v;
+        true
+    } else {
+        false
     }
 }
 pub(crate) fn sift_rs_f2b_exact_mask(exc_cols: &[u32], phys: u32, mask_out: &mut u64) -> bool {
@@ -164,18 +159,18 @@ pub(crate) fn sift_rs_f2b_exact_mask(exc_cols: &[u32], phys: u32, mask_out: &mut
     exact
 }
 pub(crate) unsafe fn sift_rs_f2b_plan_dict_find(
-    strs: *const *const c_char,
-    lens: *const u32,
+    strs: &[*const c_char],
+    lens: &[u32],
     n: u32,
     target: *const c_char,
     tlen: u32,
 ) -> i64 {
-    if n == 0 || strs.is_null() || lens.is_null() {
+    if n == 0 || strs.is_empty() || lens.is_empty() {
         return -1;
     }
     unsafe {
-        let s_sl = slice::from_raw_parts(strs, n as usize);
-        let l_sl = slice::from_raw_parts(lens, n as usize);
+        let s_sl = strs;
+        let l_sl = lens;
         let tgt = opt_slice(target.cast::<u8>(), tlen as usize);
         plan_dict_binary_search(
             n as usize,

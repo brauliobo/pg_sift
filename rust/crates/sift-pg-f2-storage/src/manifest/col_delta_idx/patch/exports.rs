@@ -1,4 +1,6 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 pub(super) unsafe fn walk_group_collect_leaves(
     patch: &CSiftColDeltaPatch,
     parent: *const i16,
@@ -7,7 +9,7 @@ pub(super) unsafe fn walk_group_collect_leaves(
     n: &mut usize,
 ) -> Result<(), SiftError> {
     let payload = group_payload(patch);
-    let parents = unsafe { sift_pg_base::guard::opt_slice(parent, seen.len()) };
+    let parents = unsafe { opt_slice(parent, seen.len()) };
     let mut note = |index: usize| {
         if let Some(hit) = seen.get_mut(index)
             && !*hit
@@ -57,7 +59,7 @@ pub(crate) unsafe fn sift_cdi_gran_group_leaves(
     gm: *const CSiftColDeltaGranMap,
     parent: *const i16,
     ncols: c_int,
-    out: *mut c_int,
+    out: &mut [c_int],
     max_out: c_int,
 ) -> c_int {
     unsafe {
@@ -65,7 +67,7 @@ pub(crate) unsafe fn sift_cdi_gran_group_leaves(
             return 0;
         }
         let nc = ncols as usize;
-        let out_slice = slice::from_raw_parts_mut(out, max_out as usize);
+        let out_slice = out;
         let mut seen: Vec<bool> = Vec::new();
         let mut n = 0usize;
         let _ = for_each_gran_patch(gm, |pr| {
@@ -125,7 +127,13 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
         let mut orig_views: Vec<CColView> = Vec::new();
         if !load_leaves.is_null() && !gm.is_null() && ncols > 0 {
             let mut extra = vec![0i32; nc];
-            let nextra = sift_cdi_gran_group_leaves(gm, parent, ncols, extra.as_mut_ptr(), ncols);
+            let nextra = sift_cdi_gran_group_leaves(
+                gm,
+                parent,
+                ncols,
+                opt_slice_mut(extra.as_mut_ptr(), ncols as usize),
+                ncols,
+            );
             if nextra > 0 {
                 sift_r3_cdi_load_leaves_try(load_leaves, load_ctx, extra.as_ptr(), nextra)?;
             }
@@ -158,7 +166,7 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
                     for (c, ov) in orig_views.iter_mut().enumerate().take(nc) {
                         *ov = *views.add(c);
                     }
-                    for &pc in sift_pg_base::guard::opt_slice(parent, nc) {
+                    for &pc in opt_slice(parent, nc) {
                         if pc >= 0 && (pc as usize) < nc {
                             let pci = pc as usize;
                             let v_pc = &*views.add(pci);

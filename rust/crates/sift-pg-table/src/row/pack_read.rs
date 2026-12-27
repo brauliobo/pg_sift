@@ -24,7 +24,7 @@ pub unsafe fn sift_rs_row_pack_validate_head(
     ncols: c_int,
     sec_len: u64,
     blk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if head.is_null() || ncols <= 0 || head_len < 32 {
@@ -132,17 +132,17 @@ pub unsafe fn sift_rs_row_pack_validate_head(
 pub unsafe fn sift_rs_row_pack_decode_block(
     ncols: c_int,
     cols_bytes: *const u8,
-    entry: *const SiftRowPackBlockEntryV2C,
+    entry: &SiftRowPackBlockEntryV2C,
     v2: bool,
     data_off: u64,
     sec_len: u64,
     payload: *const u8,
     out_blk: &mut *mut SiftRowPackBlkC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_blk = ptr::null_mut();
-        if entry.is_null() || cols_bytes.is_null() || ncols <= 0 {
+        if cols_bytes.is_null() || ncols <= 0 {
             return SiftStatus::ErrCorruptData;
         }
         let e2 = *entry;
@@ -259,7 +259,7 @@ pub unsafe fn sift_rs_row_pack_holds(
     row: u32,
     tid: u64,
     holds_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *holds_out = false;
@@ -288,7 +288,7 @@ pub unsafe fn sift_rs_row_pack_row(
     b: *const SiftRowPackBlkC,
     row: u32,
     row_out: *mut *mut SiftRowPackRowC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *row_out = ptr::null_mut();

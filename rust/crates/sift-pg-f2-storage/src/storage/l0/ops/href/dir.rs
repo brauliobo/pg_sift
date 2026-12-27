@@ -13,11 +13,11 @@ pub(super) unsafe extern "C" fn dir_refs_cb(ctx: *mut c_void, refs: *const CL0He
 pub(crate) fn href_chain_read_impl(
     io: *const CL0PageIO,
     tail: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
     pages_out: *mut *mut u32,
     npages_out: *mut u32,
-    why_out: *mut *const c_char,
-    bad_blk_out: *mut u32,
+    why_out: &mut *const c_char,
+    bad_blk_out: &mut u32,
 ) -> Result<*mut CL0HeapRef, SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
@@ -124,16 +124,16 @@ pub(crate) fn href_chain_read_impl(
 pub unsafe fn sift_r3_l0_href_chain_read(
     io: *const CL0PageIO,
     tail: u32,
-    n: *mut u32,
-    pages: *mut *mut u32,
-    npages: *mut u32,
-    why: *mut *const c_char,
-    bad_blk: *mut u32,
-    out: *mut *mut CL0HeapRef,
-    err: *mut SiftErrBuf,
+    n: &mut u32,
+    pages: &mut *mut u32,
+    npages: &mut u32,
+    why: &mut *const c_char,
+    bad_blk: &mut u32,
+    out: &mut *mut CL0HeapRef,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        unsafe { *out = href_chain_read_impl(io, tail, n, pages, npages, why, bad_blk)? };
+        *out = href_chain_read_impl(io, tail, n, pages, npages, why, bad_blk)?;
         Ok(())
     };
     unsafe { crate::guard::run_ffi(err, _f) }

@@ -27,7 +27,7 @@ pub(crate) unsafe fn sift_crt_index_format(
             relid,
             v.as_mut_ptr(),
             nulls.as_mut_ptr(),
-            err
+            &mut *err
         ));
         let mut d = 0u64;
         st_try!(super::return_value(&mut d, |result| {
@@ -60,13 +60,13 @@ pub(crate) unsafe fn sift_crt_parts(
             pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
         }));
         let desc = pg::sift_crt_pg_set_desc(rsi) as usize as *mut c_void;
-        st_try!(check_desc_inner(desc, &PART_TYPES, 14, 14, err));
+        st_try!(check_desc_inner(desc, &PART_TYPES, 14, 14, &mut *err));
         let mut row = CPartResult {
             rsi,
             v: [0; 14],
             nulls: [false; 14],
         };
-        sift_rs_parts_exec(relid, (&raw mut row).cast(), err)
+        sift_rs_parts_exec(relid, (&raw mut row).cast(), &mut *err)
     }
 }
 pub(crate) unsafe fn sift_crt_space(
@@ -80,14 +80,14 @@ pub(crate) unsafe fn sift_crt_space(
             pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
         }));
         let desc = pg::sift_crt_pg_set_desc(rsi) as usize as *mut c_void;
-        st_try!(check_desc_inner(desc, &SPACE_TYPES, 17, 18, err));
+        st_try!(check_desc_inner(desc, &SPACE_TYPES, 17, 18, &mut *err));
         let mut v = [0usize; 18];
         let mut nulls = [false; 18];
         st_try!(sift_rs_space_exec(
             relid,
             v.as_mut_ptr(),
             nulls.as_mut_ptr(),
-            err
+            &mut *err
         ));
         pg::sift_crt_pg_put_values(
             rsi,
@@ -105,14 +105,14 @@ pub(crate) unsafe fn sift_crt_maintain(
     unsafe {
         st_try!(sift_sql_host_prevent_ro_or_recovery(
             c"sift.maintain()".as_ptr(),
-            err
+            &mut *err
         ));
         let mut rsi = ptr::null_mut();
         st_try!(super::return_value(&mut rsi, |result| {
             pg::sift_crt_pg_init_srf(fcinfo.cast(), result, err)
         }));
         let desc = pg::sift_crt_pg_set_desc(rsi) as usize as *mut c_void;
-        st_try!(check_desc_inner(desc, &MAINTAIN_TYPES, 6, 7, err));
+        st_try!(check_desc_inner(desc, &MAINTAIN_TYPES, 6, 7, &mut *err));
         let mut res = CMaintainResult {
             busy: false,
             dead_rows: 0,
@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_crt_maintain(
             step: 0,
             shrink_blocked: 0,
         };
-        st_try!(sift_rs_maintain_exec(relid, &mut res, err));
+        st_try!(sift_rs_maintain_exec(relid, &mut res, &mut *err));
         let mut v = [0usize; 7];
         let nulls = [false; 7];
         v[0] = usize::from(res.busy);
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_crt_maintain(
         v[5] = res.blocks_after as usize;
         if pg::sift_crt_pg_attr_types(desc, ptr::null()) > 6 {
             let name = sift_rs_maintain_status_name(res.step, res.busy);
-            st_try!(sift_sql_host_text_datum(name, &mut v[6], err));
+            st_try!(sift_sql_host_text_datum(name, &mut v[6], &mut *err));
         }
         pg::sift_crt_pg_put_values(
             rsi,
@@ -163,8 +163,14 @@ pub(crate) unsafe fn sift_crt_status(
             ST_NCOLS as c_int
         };
         let nmin = if with_health { expected } else { 44 };
-        st_try!(check_desc_inner(desc, &STATUS_TYPES, nmin, expected, err));
-        sift_rs_status_run(has_relid, relid, with_health, rsi, err)
+        st_try!(check_desc_inner(
+            desc,
+            &STATUS_TYPES,
+            nmin,
+            expected,
+            &mut *err
+        ));
+        sift_rs_status_run(has_relid, relid, with_health, rsi, &mut *err)
     }
 }
 pub(crate) unsafe fn sift_crt_derived_lag(
@@ -173,19 +179,19 @@ pub(crate) unsafe fn sift_crt_derived_lag(
     out_isnull: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_derived_lag(relid, out_datum, out_isnull, err) }
+    unsafe { sift_rs_derived_lag(relid, out_datum, out_isnull, &mut *err) }
 }
 pub(crate) unsafe fn sift_crt_table_options_unapplied(
     relid: u32,
     out_res: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_table_options_unapplied(relid, out_res, err) }
+    unsafe { sift_rs_table_options_unapplied(relid, out_res, &mut *err) }
 }
 pub(crate) unsafe fn sift_crt_l0_backlog_due(
     relid: u32,
     out_res: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_l0_backlog_due(relid, out_res, err) }
+    unsafe { sift_rs_l0_backlog_due(relid, out_res, &mut *err) }
 }

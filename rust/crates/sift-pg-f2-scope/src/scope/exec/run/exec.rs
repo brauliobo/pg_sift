@@ -108,7 +108,7 @@ unsafe fn emit_dim_bucket_row(
     on: &[bool],
     has_rows: bool,
     aggs: &[ScopeAggAccC],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let ncols = sp.ncols.max(0) as usize;
@@ -188,7 +188,7 @@ pub unsafe fn emit_row_ext(
     on: &[bool],
     has_rows: bool,
     aggs: &[ScopeAggAccC],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         emit_dim_bucket_row(
@@ -209,7 +209,7 @@ pub unsafe fn emit_map_dim_bucket(
     ov: &[Datum],
     on: &[bool],
     aggs: &[ScopeAggAccC],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         emit_dim_bucket_row(
@@ -322,7 +322,7 @@ unsafe fn fill_common_col(
     member_key_datum: Datum,
     ci: i32,
     v: &mut Datum,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     if ci == SCOPE_COL_KEY {
         *v = if sp.by_member { member_key_datum } else { key };
@@ -347,7 +347,7 @@ pub unsafe fn bin_band_emit_leaf(
     kr_vals: *const Datum,
     kr_nulls: *const bool,
     member_key_datum: Datum,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut emitted = false;
@@ -429,7 +429,7 @@ pub unsafe fn emit_map_each_group(
     merged_keys: i64,
     member_key_datum: Datum,
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if sp.nbin_bands > 0 {
@@ -587,7 +587,7 @@ pub unsafe fn emit_row(
                 ptr::null(),
                 st_ptr,
                 &mut st.inexact,
-                err,
+                &mut *err,
             );
             return if status != SiftStatus::Ok {
                 Err(status)
@@ -621,7 +621,7 @@ pub unsafe fn emit_row(
                 st.cur_kr_vals,
                 st.cur_kr_nulls,
                 st.member_key_datum,
-                err,
+                &mut *err,
             )?;
             return Ok(());
         }
@@ -649,7 +649,7 @@ pub unsafe fn emit_row(
                     d1m,
                     &mut dval,
                     &mut is_dist,
-                    err,
+                    &mut *err,
                 ) {
                     Ok(true) => {}
                     Ok(false) => {
@@ -702,7 +702,7 @@ pub unsafe fn emit_row(
                 v[i] = row_keys(st, sp, c) as Datum;
             } else if ci >= 0 {
                 let call = &*sp.agg.add(ci as usize);
-                match scope_agg_datum(call, c, err) {
+                match scope_agg_datum(call, c, &mut *err) {
                     Ok((dv, dn)) => {
                         v[i] = dv;
                         n[i] = dn;
@@ -729,7 +729,7 @@ pub unsafe fn add_row(
     c: &SiftScopeCubeAccC,
     key: i64,
     month: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);

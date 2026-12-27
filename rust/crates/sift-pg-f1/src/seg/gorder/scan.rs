@@ -328,8 +328,8 @@ pub unsafe fn sift_rs_seg_gord_seek(
     ve: u32,
     key: i64,
     after: bool,
-    memo: *mut SiftCGOrdBufC,
-    out: *mut u32,
+    memo: &mut SiftCGOrdBufC,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let p = seg_gord_seek_impl(seg, col, vs, ve, key, after, &mut *memo)?;
@@ -345,7 +345,7 @@ pub unsafe fn sift_rs_cseg_gorder_seek(
     key: i64,
     after: bool,
     keep: *mut SiftCGOrdBufC,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = if !keep.is_null() {
@@ -369,9 +369,9 @@ pub unsafe fn sift_rs_cseg_gorder_strkeys(
     hi: *const c_char,
     hilen: u32,
     hi_excl: bool,
-    klo: *mut i64,
-    khi: *mut i64,
-    out: *mut bool,
+    klo: &mut i64,
+    khi: &mut i64,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
@@ -408,7 +408,7 @@ pub unsafe fn sift_rs_cseg_gorder_count(
     group: bool,
     lo: i64,
     hi: i64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut memo: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
@@ -424,7 +424,7 @@ pub unsafe fn sift_rs_seg_gord_addrs(
     col: c_int,
     a: u32,
     b: u32,
-    memo: *mut SiftCGOrdBufC,
+    memo: &mut SiftCGOrdBufC,
     t: *mut u64,
     n: *mut u32,
 ) -> Result<(), SiftError> {
@@ -511,7 +511,7 @@ pub unsafe fn sift_rs_cseg_gorder_each(
     limit: u32,
     fn_ptr: *const c_void,
     arg: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut memo: Box<SiftCGOrdBufC> = Box::new(core::mem::zeroed());
@@ -546,10 +546,10 @@ pub unsafe fn sift_rs_cseg_gorder_before(
     ve: u32,
     v: i64,
     desc: bool,
-    clo: *mut u32,
-    chi: *mut u32,
+    clo: &mut u32,
+    chi: &mut u32,
     memo: *mut SiftCGOrdBufC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;

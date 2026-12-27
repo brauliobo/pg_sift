@@ -84,7 +84,7 @@ pub(super) unsafe fn preopen_prep_rs(
     rec: *const SiftDerivedRecord,
     need_live_out: &mut bool,
     slot_out: &mut u32,
-    cubes_out: *mut *const CSiftPreaggCubeDesc,
+    cubes_out: &mut *const CSiftPreaggCubeDesc,
     ncubes_out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> bool {

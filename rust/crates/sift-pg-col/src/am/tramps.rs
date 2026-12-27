@@ -25,6 +25,7 @@ use crate::host::table::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::JSONBOID;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub(super) unsafe extern "C" fn route_ambuild(
@@ -328,7 +329,15 @@ pub unsafe extern "C" fn sift_ixscan_init(
 ) {
     unsafe {
         pg_result(ix.cast(), || {
-            sift_rs_ixscan_init(s, rel, ix, snap, nkeys, atts, natts)
+            sift_rs_ixscan_init(
+                s,
+                rel,
+                ix,
+                snap,
+                nkeys,
+                opt_slice(atts, natts.max(0) as usize),
+                natts,
+            )
         })
     };
 }

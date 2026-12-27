@@ -26,15 +26,15 @@ unsafe fn merge_gran_tables(
 pub unsafe fn sift_rs_f2a_sbld_fold_gran_l1_meas(
     b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
-    gc: *const SiftScopeGranCubeC,
+    gc: &SiftScopeGranCubeC,
     all_excl: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (v, sp, gcr) = {
-            let v = bld_view(b.cast_mut());
+            let v = bld_view(&mut *b.cast_mut());
             let sp = bld_spec(&v);
-            (v, sp, &*gc)
+            (v, sp, gc)
         };
         let sh = sp.shape;
         let l1_sh = sbld_l1_shape(&sp);
@@ -94,7 +94,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, sp, gcr) = unsafe {
-        let v = bld_view(b.cast_mut());
+        let v = bld_view(&mut *b.cast_mut());
         let sp = bld_spec(&v);
         (v, sp, &*gc)
     };
@@ -106,7 +106,9 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
         if all_excl {
             crate::try_status!(unsafe { ensure_l1_excl(&v, &sp, k, err) });
         }
-        crate::try_status!(unsafe { sift_rs_f2a_sbld_fold_gran_l1_meas(b, k, gc, all_excl, err) });
+        crate::try_status!(unsafe {
+            sift_rs_f2a_sbld_fold_gran_l1_meas(b, k, &*gc, all_excl, err)
+        });
     } else if all_excl {
         crate::try_status!(unsafe { ensure_l1_excl(&v, &sp, k, err) });
         let l1e = unsafe { (*k).l1_excl };
@@ -187,7 +189,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_f2a_sbld_fold_members(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     rows: *const SiftScopeRowsC,
     map: *const SiftScopeDictMapC,
     runs: *const SiftMemberRunC,
@@ -288,7 +290,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
                         }
                     }
                     status =
-                        sift_rs_f2a_sday_add_rows(dy, sh, rows, &r, 1, map, sp.bin_cut_ptr, err);
+                        sift_rs_f2a_sday_add_rows(dy, sh, &*rows, &r, 1, map, sp.bin_cut_ptr, err);
                     if !status.is_ok() {
                         break;
                     }
@@ -312,7 +314,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
 }
 pub unsafe fn sift_rs_f2a_sbld_free_member_folds(b: *mut crate::cube::abi::RustScopeBuild) {
     unsafe {
-        let v = bld_view(b);
+        let v = bld_view(&mut *b);
         let fold_cx = *v.fold_cx_ptr;
         if !fold_cx.is_null() {
             sift_f2a_mcxt_reset(fold_cx);
@@ -330,7 +332,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
 ) -> SiftStatus {
     unsafe {
         let (v, sp, rr) = {
-            let v = bld_view(b.cast_mut());
+            let v = bld_view(&mut *b.cast_mut());
             let sp = bld_spec(&v);
             (v, sp, &*rows)
         };
@@ -374,7 +376,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
                 crate::try_status!(sift_rs_f2a_sday_add_rows(
                     &mut (*l1e).days,
                     sp.shape,
-                    rows,
+                    &*rows,
                     rids.as_ptr(),
                     len,
                     map,
@@ -411,7 +413,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
 ) -> SiftStatus {
     unsafe {
         let (sp, rr) = {
-            let v = bld_view(b.cast_mut());
+            let v = bld_view(&mut *b.cast_mut());
             (bld_spec(&v), &*rows)
         };
         let sh = sp.shape;
@@ -450,7 +452,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
             crate::try_status!(sift_rs_f2a_sday_add_rows(
                 &mut (*l1e).days,
                 l1_sh,
-                rows,
+                &*rows,
                 sel,
                 nsel,
                 ptr::null(),
@@ -490,8 +492,8 @@ fn meas_mask_from_ne_bytes(b: [u8; size_of::<SiftMeasMaskC>()]) -> SiftMeasMaskC
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    k: *mut KeyAccC,
+    b: &mut crate::cube::abi::RustScopeBuild,
+    k: &mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -621,7 +623,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_materialize(
                 crate::try_status!(sift_rs_f2a_sday_add_rows(
                     &mut kr.l1_days,
                     l1_sh,
-                    sr,
+                    &*sr,
                     ptr::null(),
                     1,
                     ptr::null(),

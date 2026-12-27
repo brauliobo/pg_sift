@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_agg_estimate_cost(
     unsafe {
         sift_rs_agg_estimate_cost(
             in_ptr,
-            &raw const p,
+            &p,
             selectivity,
             is_preagg,
             is_streaming,
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_agg_choose_workers(
     unsafe {
         sift_rs_agg_choose_workers(
             in_ptr,
-            &raw const p,
+            &p,
             selectivity,
             is_preagg,
             is_streaming,
@@ -161,7 +161,7 @@ pub fn card_estimate_rs(
 }
 pub fn card_sample_kept_rs(
     s: *const SiftCardStatsView,
-    q: *const SiftCardQuery,
+    q: &SiftCardQuery,
     kept: *mut bool,
 ) -> Result<(), SiftError> {
     card_ensure_query_cols(s, q)?;
@@ -417,7 +417,7 @@ pub fn scope_parse_rs(
     unsafe {
         let mut eb = sift_abi::SiftErrBuf::default();
         let mut parsed = ptr::null_mut();
-        let st = sift_rs_scope_parse(text, &raw mut parsed, &raw mut eb);
+        let st = sift_rs_scope_parse(text, &raw mut parsed, &mut eb);
         if st != sift_abi::SiftStatus::Ok || parsed.is_null() {
             let msg = if eb.msg[0] != 0 {
                 let len = (eb.msg_len as usize).min(eb.msg.len());

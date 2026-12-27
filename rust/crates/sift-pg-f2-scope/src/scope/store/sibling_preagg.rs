@@ -54,8 +54,8 @@ fn to_c_leaf(l: &DecodedLeafAgg) -> SiftScopeLeafAggC {
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
-    grp_bytes: *const u8,
-    grp_len: u32,
+    grp_bytes: &[u8],
+
     meas_map: *const i32,
     nmeas: u16,
     float_meas: SiftMeasMaskC,
@@ -64,7 +64,7 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
 ) -> Result<(), sift_host::SiftError> {
     let (raw, mmap, out) = unsafe {
         (
-            opt_slice(grp_bytes, grp_len as usize),
+            grp_bytes,
             opt_slice(meas_map, usize::from(nmeas)),
             opt_slice_mut(leaves_out, usize::from(nmeas)),
         )
@@ -165,7 +165,7 @@ pub(crate) unsafe fn sift_rs_f2b_sibling_scope_eligible(
     dim_kinds: *const u8,
     ndims: u16,
     ncols: i32,
-    col_parents: *const i32,
+    col_parents: &[i32],
     map_val_leaves: *const u16,
     map_key_leaves: *const u16,
     map_slots: *const u16,
@@ -179,7 +179,7 @@ pub(crate) unsafe fn sift_rs_f2b_sibling_scope_eligible(
     let (dk, cp, mvl, mkl, ms) = unsafe {
         (
             opt_slice(dim_kinds, usize::from(ndims)),
-            opt_slice(col_parents, ncols.max(0) as usize),
+            col_parents,
             opt_slice(map_val_leaves, usize::from(nmaps)),
             opt_slice(map_key_leaves, usize::from(nmaps)),
             opt_slice(map_slots, usize::from(nmaps)),

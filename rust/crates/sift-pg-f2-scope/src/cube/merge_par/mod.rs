@@ -95,7 +95,7 @@ unsafe fn shard_copy_to_write(
     mut len: u64,
     dst: *mut crate::cube::abi::SiftScopeWriteC,
     buf: &mut [u8],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cap = buf.len() as u64;
@@ -127,7 +127,7 @@ unsafe fn key_weight(
     cursor: &mut [u32],
     rbuf: &mut [SiftScopeL2RootC],
     w_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut key = 0i64;
@@ -154,7 +154,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
     np: i32,
     plan: *mut SiftScopeParMergePlanC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pr = {
@@ -193,7 +193,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         pr.nrings = m0.ntopk_rings;
         pr.wide = total_grans > SIFT_TOPK_COMPACT_GRANS as u32;
         for r in 0..pr.nrings {
-            pr.depth[r as usize] = sift_f2a_scope_ring_depth(jr.spec, nkeys, r);
+            pr.depth[r as usize] = sift_f2a_scope_ring_depth(&*jr.spec, nkeys, r);
         }
         let max_items = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS as u32).min(nkeys);
         let target_items = max_items.min(12 * (np as u32));
@@ -354,7 +354,7 @@ unsafe fn merge_members(
     wr: *mut SiftScopeWriteC,
     pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_merge_par(0);
@@ -390,7 +390,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
     fs: *mut sift_abi::PgSharedFileSet,
     prefix: *const c_char,
     shm: *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (jr, pr, m0) = (&*job, &mut *plan, &*(*(*job).src).meta);
@@ -478,10 +478,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                         err,
                     );
                     if item_st.is_ok() {
-                        sift_emit_stream_set_budget(st_ptr, pb);
+                        sift_emit_stream_set_budget(&mut *st_ptr, pb);
                         sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
                         item_st = sift_rs_f2a_scope_merge_key_range(
-                            job,
+                            &*job,
                             pr.slice_base.as_ptr(),
                             pr.depth.as_ptr(),
                             pr.nrings,

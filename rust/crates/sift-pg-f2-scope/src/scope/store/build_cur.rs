@@ -49,9 +49,17 @@ pub struct CPartRunSlot {
     pub ng: u32,
     pub pad: u32,
 }
+fn run_slot(s: &CPartRunSlot) -> PartRunSlot {
+    PartRunSlot {
+        slot_idx: s.slot_idx,
+        part_gen: s.part_gen,
+        phys_first: s.phys_first,
+        ng: s.ng,
+    }
+}
 pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
-    slots: *const CPartRunSlot,
-    n: u32,
+    slots: &[CPartRunSlot],
+
     shape_cb: unsafe extern "C" fn(
         *mut c_void,
         u32,
@@ -64,15 +72,7 @@ pub(crate) unsafe fn sift_rs_f2b_sum_part_runs_rows(
     rows_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let list: Vec<PartRunSlot> = opt_slice(slots, n as usize)
-            .iter()
-            .map(|s| PartRunSlot {
-                slot_idx: s.slot_idx,
-                part_gen: s.part_gen,
-                phys_first: s.phys_first,
-                ng: s.ng,
-            })
-            .collect();
+        let list: Vec<PartRunSlot> = slots.iter().map(run_slot).collect();
         let first_err: RefCell<Option<sift_host::SiftError>> = RefCell::new(None);
         let total = sum_part_runs_rows(
             &list,
@@ -194,24 +194,21 @@ pub(crate) fn sift_rs_f2b_part_dv_sig(
 ) -> u64 {
     part_dv_signature(part_gen, dv_blk, stream_len, dv_gen, ndead)
 }
-pub(crate) unsafe fn sift_rs_f2b_extents_overlap(
-    extents_pairs: *const [u32; 2],
-    n: u32,
+pub(crate) fn sift_rs_f2b_extents_overlap(
+    extents_pairs: &[[u32; 2]],
+
     start: u32,
     nblocks: u32,
 ) -> bool {
-    let pairs: Vec<(u32, u32)> = unsafe { opt_slice(extents_pairs, n as usize) }
-        .iter()
-        .map(|p| (p[0], p[1]))
-        .collect();
+    let pairs: Vec<(u32, u32)> = extents_pairs.iter().map(|p| (p[0], p[1])).collect();
     extents_overlap_range(&pairs, start, nblocks)
 }
 pub(crate) unsafe fn sift_rs_f2b_bridge_propagate_named(
-    old_ptrs: *const *const u64,
-    old_lens: *const u32,
-    new_ptrs: *const *const u64,
-    new_lens: *const u32,
-    named: *mut bool,
+    old_ptrs: &[*const u64],
+    old_lens: &[u32],
+    new_ptrs: &[*const u64],
+    new_lens: &[u32],
+    named: &mut [bool],
     n: u32,
     max_hops: u32,
 ) {
@@ -220,17 +217,17 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_propagate_named(
         return;
     }
     unsafe {
-        let ops = slice::from_raw_parts(old_ptrs, nu);
-        let ols = slice::from_raw_parts(old_lens, nu);
-        let nps = slice::from_raw_parts(new_ptrs, nu);
-        let nls = slice::from_raw_parts(new_lens, nu);
+        let ops = old_ptrs;
+        let ols = old_lens;
+        let nps = new_ptrs;
+        let nls = new_lens;
         let old_slices: Vec<&[u64]> = (0..nu)
             .map(|i| opt_slice(ops[i], ols[i] as usize))
             .collect();
         let new_slices: Vec<&[u64]> = (0..nu)
             .map(|i| opt_slice(nps[i], nls[i] as usize))
             .collect();
-        let named_s = slice::from_raw_parts_mut(named, nu);
+        let named_s = named;
         propagate_bridge_named(&old_slices, &new_slices, named_s, max_hops as usize);
     }
 }
@@ -285,21 +282,16 @@ pub struct CCowBlockRef {
     pub pad: u32,
     pub part_gen: u64,
 }
-pub(crate) unsafe fn sift_rs_f2b_diff_cow_superseded(
-    old_spans: *const CCowBlockRef,
-    nold: u32,
-    new_blks: *const u32,
-    nnew: u32,
+pub(crate) fn sift_rs_f2b_diff_cow_superseded(
+    old_spans: &[CCowBlockRef],
+
+    new_blks: &[u32],
+
     invalid_blk: u32,
     out_refs: &mut *mut CCowBlockRef,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let (os, nb) = unsafe {
-        (
-            opt_slice(old_spans, nold as usize),
-            opt_slice(new_blks, nnew as usize),
-        )
-    };
+    let (os, nb) = (old_spans, new_blks);
     let pairs: Vec<(u32, u64)> = os.iter().map(|r| (r.header_blk, r.part_gen)).collect();
     let diff: Vec<CCowBlockRef> = diff_superseded_cow_spans(&pairs, nb, invalid_blk)
         .into_iter()

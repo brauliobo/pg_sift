@@ -557,7 +557,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         let mcxt = sift_host_current_mcxt();
         crate::try_status!(sift_f2a_scpool_init_entries(dir_pool, mcxt, err));
         if sift_f2a_temp_file_limit() == 0 {
-            sift_f2a_scpool_set_limit(dir_pool, budget as u64);
+            sift_f2a_scpool_set_limit(&mut *dir_pool, budget as u64);
         }
         sift_f2a_scpool_attach_budget(dir_pool, pool_budget);
         crate::try_status!(sift_f2a_scpool_init_blk(
@@ -637,7 +637,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         let mut blk_sec = crate::f2::cube::empty_section();
         sift_f2a_scpool_section(blk_pool, &mut blk_sec);
         let final_len = sift_f2a_write_len(block_wr_ptr.cast()) as u32;
-        sift_f2a_sbld_key_rec_set_l2(rec, &blk_sec, final_len);
+        sift_f2a_sbld_key_rec_set_l2(&mut *rec, &blk_sec, final_len);
         crate::try_status!(sift_f2a_scpool_close(dir_pool, false, err));
         crate::try_status!(sift_f2a_scpool_close(cubes_pool, false, err));
         sift_f2a_scsort_close(order_sort, err)

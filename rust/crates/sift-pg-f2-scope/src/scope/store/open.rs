@@ -105,7 +105,7 @@ struct Host(*mut F2bScopeOpen);
 impl Host {
     fn call(
         &self,
-        f: impl FnOnce(*mut F2bScopeOpen, *mut SiftErrBuf) -> SiftStatus,
+        f: impl FnOnce(*mut F2bScopeOpen, &mut SiftErrBuf) -> SiftStatus,
     ) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::default();
         let st = f(self.0, &mut eb);
@@ -129,7 +129,7 @@ impl Host {
 impl ScopeOpenHost for Host {
     type Error = SiftError;
     fn has_reference(&mut self) -> bool {
-        unsafe { sift_f2b_open_has_reference(self.0) }
+        unsafe { sift_f2b_open_has_reference(&*self.0) }
     }
     fn open_summary(&mut self) -> Result<bool, SiftError> {
         self.ask(sift_f2b_open_summary)
@@ -150,7 +150,7 @@ impl ScopeOpenHost for Host {
     }
     fn set_dsets(&mut self, filter: Option<u32>, ndsets: u32) {
         let filter = filter.map_or(-1, |m| m as i32);
-        unsafe { sift_f2b_open_set_dsets(self.0, filter, ndsets) };
+        unsafe { sift_f2b_open_set_dsets(&mut *self.0, filter, ndsets) };
     }
     fn mask_inputs(&mut self) -> MaskInputs {
         let mut c = COpenMaskInputs {
@@ -165,7 +165,7 @@ impl ScopeOpenHost for Host {
             rollup_nd: [0; ROLLUPS_CAP],
             rollup_dims: [[0; DIMS_CAP]; ROLLUPS_CAP],
         };
-        unsafe { sift_f2b_open_mask_inputs(self.0, &mut c) };
+        unsafe { sift_f2b_open_mask_inputs(&*self.0, &mut c) };
         let rollups = c.rollup_dims.iter().zip(c.rollup_nd);
         MaskInputs {
             base_measures: c.base_measures,
@@ -193,7 +193,7 @@ impl ScopeOpenHost for Host {
         Ok(has.then_some(base))
     }
     fn summary_keys(&mut self) -> u32 {
-        unsafe { sift_f2b_open_summary_keys(self.0) }
+        unsafe { sift_f2b_open_summary_keys(&*self.0) }
     }
     fn incomplete_maps(&mut self) -> Option<MeasMask> {
         let mut bad = CSiftMeasMask::ZERO;
@@ -236,10 +236,10 @@ impl ScopeOpenHost for Host {
         Ok(told.then_some(n))
     }
     fn stamp_generation(&mut self) {
-        unsafe { sift_f2b_open_stamp(self.0) };
+        unsafe { sift_f2b_open_stamp(&mut *self.0) };
     }
     fn take_edits(&mut self) -> bool {
-        unsafe { sift_f2b_open_take_edits(self.0) }
+        unsafe { sift_f2b_open_take_edits(&mut *self.0) }
     }
     fn translate_stored(&mut self) -> Result<Option<(u32, bool)>, SiftError> {
         let (mut fits, mut all, mut n) = (false, false, 0);
@@ -261,7 +261,7 @@ impl ScopeOpenHost for Host {
     }
     fn key_unmoved(&mut self, key: u32) -> Result<bool, SiftError> {
         let mut unmoved = false;
-        self.call(|o, e| unsafe { sift_f2b_open_key_unmoved(o, key, &mut unmoved, e) })?;
+        self.call(|o, e| unsafe { sift_f2b_open_key_unmoved(&mut *o, key, &mut unmoved, e) })?;
         Ok(unmoved)
     }
     fn drop_edits(&mut self) {

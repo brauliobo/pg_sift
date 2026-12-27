@@ -483,7 +483,7 @@ unsafe fn register_setting(
     name: &'static CStr,
     short: &'static CStr,
     long: Option<&'static CStr>,
-    register: impl FnOnce(*const c_char, *const c_char, *const c_char, *mut SiftErrBuf) -> SiftStatus,
+    register: impl FnOnce(*const c_char, *const c_char, *const c_char, &mut SiftErrBuf) -> SiftStatus,
 ) {
     unsafe {
         pg_global::call(|err| {

@@ -1,4 +1,6 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(super) fn cursor_bytes(spec: &CPartSpec, s: &CStageSlice) -> usize {
     let rows = s.nrows.min(SIFT_STAGE_CHUNK_ROWS as u32);
@@ -7,14 +9,14 @@ pub(super) fn cursor_bytes(spec: &CPartSpec, s: &CStageSlice) -> usize {
 }
 pub(crate) unsafe fn stage_merge_fanin_impl(
     st: &CF2Stage,
-    slices: *const CStageSlice,
+    slices: &[CStageSlice],
     k: c_int,
     any_spilled: bool,
 ) -> c_int {
     unsafe {
         let mut bytes = 0u64;
         let full_spec = &*f2rel_spec(st.f);
-        for s in sift_pg_base::guard::opt_slice(slices, k as usize) {
+        for s in slices {
             let sp = if s.keys_only { &st.key_spec } else { full_spec };
             bytes += cursor_bytes(sp, s) as u64;
         }
@@ -70,7 +72,12 @@ pub(crate) unsafe fn stage_reduce_impl(
                 off += take;
             }
             k = next_k;
-            fanin = fanin.min(stage_merge_fanin_impl(st, slices, k, true));
+            fanin = fanin.min(stage_merge_fanin_impl(
+                st,
+                opt_slice(slices, k as usize),
+                k,
+                true,
+            ));
             for i in 0..k as usize {
                 if k <= fanin {
                     break;
@@ -373,14 +380,14 @@ pub(super) unsafe fn merge_slices(
                 &mut est_bytes,
             )?;
             if validate {
-                for run in sift_pg_base::guard::opt_slice_mut(slices, k0 as usize) {
+                for run in opt_slice_mut(slices, k0 as usize) {
                     project_key_slice(run);
                 }
             }
             let fanin = if tfl == 0 {
                 k0
             } else {
-                stage_merge_fanin_impl(st, slices, k0, false)
+                stage_merge_fanin_impl(st, opt_slice(slices, k0 as usize), k0, false)
             };
             if k0 > fanin {
                 k0 = stage_reduce_impl(st, merge_cx, slices, k0, fanin, is_group_parent, rd)?;
@@ -476,7 +483,7 @@ pub unsafe fn sift_r3_f2_stage_merge_fanin(
     k: c_int,
     any_spilled: bool,
 ) -> c_int {
-    unsafe { stage_merge_fanin_impl(st, slices, k, any_spilled) }
+    unsafe { stage_merge_fanin_impl(st, opt_slice(slices, k as usize), k, any_spilled) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_stage_reduce(
@@ -503,7 +510,7 @@ pub unsafe fn sift_r3_f2_stage_reduce(
     is_group_parent: *const bool,
     rd: *mut CStageReduce,
     k_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         *k_out = stage_reduce_impl(
@@ -523,7 +530,7 @@ pub unsafe fn sift_r3_f2_stage_merge_partition(
     bs: *mut sift_abi::HostF2Build,
     part_idx: c_int,
     unique: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         stage_merge_partition_impl(&mut *st, bs, part_idx, unique)
@@ -532,7 +539,7 @@ pub unsafe fn sift_r3_f2_stage_merge_partition(
 pub unsafe fn sift_r3_f2_stage_merge_serial(
     st_ptr: *mut CF2Stage,
     bs: *mut sift_abi::HostF2Build,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let st = &mut *st_ptr;
@@ -561,7 +568,7 @@ pub unsafe fn sift_r3_f2_stage_merge_parallel(
     st_ptr: *mut CF2Stage,
     bs: *mut sift_abi::HostF2Build,
     claims: *mut CStageClaims,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let st = &mut *st_ptr;

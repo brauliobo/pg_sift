@@ -31,6 +31,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftColDeltaPatch as FmPatch;
 use sift_pg_base::c::sift_host_free;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -131,7 +132,7 @@ pub unsafe extern "C" fn trail_read_blk_cb(
 ) -> SiftStatus {
     unsafe {
         let t = &*ctx.cast::<Trail>();
-        sift_pg_cd_trail_read_blk_try(&t.reader, blk, dst, why_out, err)
+        sift_pg_cd_trail_read_blk_try(&t.reader, blk, dst, why_out, &mut *err)
     }
 }
 pub unsafe fn trail_free(t: &mut Trail) {
@@ -171,7 +172,7 @@ unsafe fn trail_finish(
         pg_result(rel, || {
             sift_rs_trail_open(
                 pid,
-                (&raw const a),
+                &a,
                 ent,
                 dir_blks,
                 ndir,
@@ -364,7 +365,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
                     f.gens.len() as c_int,
                     live,
                     np,
-                    (&raw const f.hz),
+                    &f.hz,
                     f.idx,
                     f.folded_leaf.as_mut_ptr(),
                     ncols,
@@ -625,7 +626,12 @@ pub unsafe fn fo_carry_plan(
                 );
                 let mut leaf_dup = false;
                 pg_result(f.rel, || {
-                    sift_rs_fold_store_leaf_apply(plan.want, id, pl.cast(), npl, &mut leaf_dup)
+                    sift_rs_fold_store_leaf_apply(
+                        plan.want,
+                        id,
+                        opt_slice(pl.cast(), npl.max(0) as usize),
+                        &mut leaf_dup,
+                    )
                 });
                 sift_pg_base::guard::free_opt(pl);
                 if twice || leaf_dup {

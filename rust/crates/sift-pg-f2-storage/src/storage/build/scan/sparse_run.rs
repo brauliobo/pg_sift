@@ -30,6 +30,7 @@ use crate::f2::storage::common::{pg_alloc_cur, scope_free};
 use crate::f2::storage::l0::ops::hot::sift_r3_l0_slab_is_dir;
 use crate::f2::storage::l0::ops::href_fetch::{sift_r3_l0_href_refs, sift_r3_l0_slab_is_href};
 use crate::f2::storage::part::prune::{sift_f2_l0_bounds_wanted, sift_f2_part_overlaps};
+use crate::guard::opt_slice;
 use crate::host::{sift_f2_colview_decoded_bytes, sift_f2_scan_rows_to};
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
@@ -42,6 +43,7 @@ use sift_f2_l0::scan_algo::{
     extract_mask_rows, slab_batch_page_has_overlap, slab_href_any_wanted,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_tid;
 unsafe fn slab_href_wanted(
     rel: *mut HostRel,
@@ -52,7 +54,7 @@ unsafe fn slab_href_wanted(
     unsafe {
         let (mut n, mut refs_ptr) = (0u32, ptr::null_mut());
         (sift_r3_l0_href_refs(rel, e.part_id, l0_head, &mut n, &mut refs_ptr))?;
-        let refs = crate::guard::opt_slice(refs_ptr, n as usize);
+        let refs = opt_slice(refs_ptr, n as usize);
         let tids: Vec<u64> = refs.iter().map(|r| r.ctid.to_u64()).collect();
         let blks: Vec<u32> = refs
             .iter()
@@ -189,8 +191,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
             }
             let _mg = McxtRestoreGuard::switch_to(d.gcx);
             let nc_sch = (*d.schema).ncols.max(0) as usize;
-            let mut leaf_vec: Vec<c_int> =
-                crate::guard::opt_slice(leaves, nleaves as usize).to_vec();
+            let mut leaf_vec: Vec<c_int> = opt_slice(leaves, nleaves as usize).to_vec();
             let mut full_decode = false;
             if d.has_cdi {
                 let gm = sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g);
@@ -202,7 +203,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                         gm,
                         parent,
                         nc_sch as c_int,
-                        extra.as_mut_ptr(),
+                        opt_slice_mut(extra.as_mut_ptr(), (nc_sch as c_int) as usize),
                         nc_sch as c_int,
                     );
                     if nextra > 0 {
@@ -217,19 +218,19 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                 let nu = d.n.max(0) as usize;
                 let nw = nu.div_ceil(64);
                 let m_opt = if !mask.is_null() && n == d.n {
-                    Some(crate::guard::opt_slice(mask, nw))
+                    Some(opt_slice(mask, nw))
                 } else {
                     None
                 };
                 let l_opt = if d.live.is_null() {
                     None
                 } else {
-                    Some(crate::guard::opt_slice(d.live, nw))
+                    Some(opt_slice(d.live, nw))
                 };
                 let mb_opt = if d.maybe.is_null() {
                     None
                 } else {
-                    Some(crate::guard::opt_slice(d.maybe, nw))
+                    Some(opt_slice(d.maybe, nw))
                 };
                 let mut active = [0u64; 130];
                 let (has_m, any_set, cnt) =
@@ -244,7 +245,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
             } else {
                 ptr::null()
             };
-            let loaded = crate::guard::opt_slice((*d.lg).loaded, nc_sch + 1);
+            let loaded = opt_slice((*d.lg).loaded, nc_sch + 1);
             let chunks = collect_unloaded_leaf_chunks(
                 &leaf_vec,
                 |leaf| leaf < nc_sch && !(*d.views.add(leaf)).isnull.is_null(),
@@ -346,7 +347,7 @@ pub(crate) unsafe fn sift_rs_scan_group_load_leaves(
         let g = &*ctx.cast::<F2GroupLoadCtx>();
         run_pg(g.rel, || {
             let nc = (*g.schema).ncols;
-            let ls = crate::guard::opt_slice(leaves, nleaves.max(0) as usize);
+            let ls = opt_slice(leaves, nleaves.max(0) as usize);
             let mut chunks = Vec::new();
             for &leaf in ls {
                 if leaf >= 0
@@ -557,7 +558,7 @@ pub(crate) unsafe fn emit_rows_mask(
     s: *mut sift_abi::HostF2Scan,
     schema: *const CSiftColSchema,
     views: *const CColView,
-    tids: *const u64,
+    tids: &[u64],
     mask: &[u64],
     live_mask: Option<&[u64]>,
     n: c_int,
@@ -566,7 +567,7 @@ pub(crate) unsafe fn emit_rows_mask(
 ) -> Result<(), SiftError> {
     unsafe {
         let nr = n.max(0) as usize;
-        let ts = crate::guard::opt_slice(tids, nr);
+        let ts = tids;
         let mut rows = [0u16; SIFT_GRANULE_ROWS];
         let mut yes = [false; SIFT_GRANULE_ROWS];
         let cnt = extract_mask_rows(

@@ -13,34 +13,29 @@ use sift_f2_scope_store::over_exec::{
 pub(crate) unsafe fn sift_rs_f2b_rowset_run_of(
     members: *const i64,
     nrows: u32,
-    run_first: *const u32,
+    run_first: &[u32],
     nruns: u32,
     member: i64,
 ) -> u32 {
-    if nruns == 0 || members.is_null() || run_first.is_null() {
+    if nruns == 0 || members.is_null() || run_first.is_empty() {
         return u32::MAX;
     }
-    let (ms, rf) = unsafe {
-        (
-            opt_slice(members, nrows as usize),
-            slice::from_raw_parts(run_first, (nruns as usize) + 1),
-        )
-    };
+    let (ms, rf) = unsafe { (opt_slice(members, nrows as usize), run_first) };
     find_member_run(ms, rf, member).unwrap_or(u32::MAX)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_key_runs(
-    key_val: *const i64,
+    key_val: &[i64],
     key_off: *const u32,
     nkeys: u32,
-    key_run: *const u32,
-    nkey_run: u32,
-    members: *const i64,
-    nrows: u32,
+    key_run: &[u32],
+
+    members: &[i64],
+
     run_first: *const u32,
     nruns: u32,
-    pair_changed: *const i64,
-    npair_changed: u32,
+    pair_changed: &[i64],
+
     key: i64,
     owns_cb: unsafe extern "C" fn(*mut c_void, i64, i64, *mut bool, *mut SiftErrBuf) -> SiftStatus,
     owns_arg: *mut c_void,
@@ -48,20 +43,20 @@ pub(crate) unsafe fn sift_rs_f2b_key_runs(
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let runs = unsafe {
-        let kv = opt_slice(key_val, nkeys as usize);
+        let kv = key_val;
         let ko = if key_off.is_null() || nkeys == 0 {
             &[][..]
         } else {
             slice::from_raw_parts(key_off, (nkeys as usize) + 1)
         };
-        let kr = opt_slice(key_run, nkey_run as usize);
-        let ms = opt_slice(members, nrows as usize);
+        let kr = key_run;
+        let ms = members;
         let rf = if run_first.is_null() || nruns == 0 {
             &[][..]
         } else {
             slice::from_raw_parts(run_first, (nruns as usize) + 1)
         };
-        let pc = opt_slice(pair_changed, npair_changed as usize);
+        let pc = pair_changed;
         select_key_runs(kv, ko, kr, ms, rf, pc, key, |m| {
             let mut owns = false;
             let mut eb = SiftErrBuf::default();
@@ -109,12 +104,12 @@ pub(crate) fn sift_rs_f2b_overlay_rows(object_rows: u64) -> u64 {
 }
 pub(crate) unsafe fn sift_rs_f2b_live_granule_rows(
     nrows: u32,
-    gone: *const u16,
-    ngone: u32,
+    gone: &[u16],
+
     live_out: *mut u16,
 ) -> u32 {
     unsafe {
-        let g = opt_slice(gone, ngone as usize);
+        let g = gone;
         let live = live_granule_rows(nrows, g);
         sift_pg_base::guard::write_slice(live_out, live.as_ref());
         live.len() as u32
@@ -238,8 +233,8 @@ pub(crate) fn sift_rs_f2b_slab_row_in_span(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
-    members: *const i64,
-    member_null: *const u8,
+    members: &[i64],
+    member_null: &[u8],
     excluded: *const u8,
     live: *const u16,
     nrows: u32,
@@ -255,8 +250,8 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
     unsafe {
         let nr = nrows as usize;
         let (ms, mn, ex, lv) = (
-            opt_slice(members, nr),
-            opt_slice(member_null, nr),
+            members,
+            member_null,
             if excluded.is_null() {
                 None
             } else {

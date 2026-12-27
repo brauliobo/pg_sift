@@ -26,7 +26,7 @@ pub(super) unsafe fn journal_on_impl(index: *mut HostRel) -> Result<bool, SiftEr
     let st = unsafe { sift_f2s3_jrnl_col_rel_get_try(index, false, &mut has, &mut rc, &mut eb) };
     sift_pg_base::pg::error::check_status(st, &eb)?;
     if !rc.known {
-        let hdr = unsafe { read_header(index)? };
+        let hdr = read_header(index)?;
         let (lin, att) = match hdr {
             Some(h) => (h.lineage, kj_hdr_key_att(h.flags)),
             None => (0, 0),
@@ -64,7 +64,7 @@ unsafe fn journal_for(
     if !rmeta.track_on {
         return Ok((SIFT_CONN_NO_JOURNAL, None, sinfo.xmin, xinfo.next_xid));
     }
-    let Some(h) = (unsafe { read_header(index)? }) else {
+    let Some(h) = read_header(index)? else {
         return Ok((SIFT_CONN_NO_JOURNAL, None, sinfo.xmin, xinfo.next_xid));
     };
     let horizon = age_horizon_from(xinfo.next_xid);

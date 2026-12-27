@@ -63,33 +63,21 @@ impl CdCovItem for CSiftCdCoverage {
 pub fn sift_cddir_cov_sort_merge(cov: &mut [CSiftCdCoverage]) -> u32 {
     dir_cov::cov_sort_merge(cov) as u32
 }
-pub unsafe fn sift_cddir_cov_extract_records(
-    bytes: *const u8,
-    nbytes: u32,
+pub fn sift_cddir_cov_extract_records(
+    bytes: &[u8],
+
     page_ordinal: u16,
-    out: *mut CSiftCdCoverage,
-    cap: u32,
+    out: &mut [CSiftCdCoverage],
 ) -> u32 {
-    let (buf, dst) = unsafe {
-        (
-            opt_slice(bytes, nbytes as usize),
-            opt_slice_mut(out, cap as usize),
-        )
-    };
+    let (buf, dst) = (bytes, out);
     dir_cov::cov_extract_records(buf, page_ordinal, dst) as u32
 }
 pub unsafe fn sift_cddir_cov_extract_page(
     page: *const c_char,
     page_ordinal: u16,
-    out: *mut CSiftCdCoverage,
-    cap: u32,
+    out: &mut [CSiftCdCoverage],
 ) -> u32 {
-    let (buf, dst) = unsafe {
-        (
-            opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ),
-            opt_slice_mut(out, cap as usize),
-        )
-    };
+    let (buf, dst) = unsafe { (opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ), out) };
     dir_cov::cov_extract_page(buf, page_ordinal, dst) as u32
 }
 pub unsafe fn sift_cddir_page_is_v2(page: *const c_char) -> bool {
@@ -129,28 +117,15 @@ pub unsafe fn sift_cddir_cov_page_room(
     let buf = unsafe { opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ) };
     dir_cov::cov_page_room(buf, add_entries, add_cov)
 }
-pub unsafe fn sift_rs_cddir_cov_can_widen_last(
-    page: *const c_char,
-    batch_bytes: *const u8,
-    nbytes: u32,
-) -> bool {
-    let (buf, batch) = unsafe {
-        (
-            opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ),
-            opt_slice(batch_bytes, nbytes as usize),
-        )
-    };
+pub unsafe fn sift_rs_cddir_cov_can_widen_last(page: *const c_char, batch_bytes: &[u8]) -> bool {
+    let (buf, batch) = unsafe { (opt_slice(page.cast::<u8>(), SIFT_RS_BLCKSZ), batch_bytes) };
     dir_cov::cov_can_widen_last(buf, batch)
 }
-pub unsafe fn sift_rs_cddir_cov_page_widen_last(
-    page: *mut c_char,
-    batch_bytes: *const u8,
-    nbytes: u32,
-) -> bool {
+pub unsafe fn sift_rs_cddir_cov_page_widen_last(page: *mut c_char, batch_bytes: &[u8]) -> bool {
     let (buf, batch) = unsafe {
         (
             opt_slice_mut(page.cast::<u8>(), SIFT_RS_BLCKSZ),
-            opt_slice(batch_bytes, nbytes as usize),
+            batch_bytes,
         )
     };
     dir_cov::cov_page_widen_last(buf, batch)
@@ -183,14 +158,14 @@ pub unsafe fn sift_cddir_cov_for_gen(
     cov: *const CSiftCdCoverage,
     ncov: u32,
     part_gen: u64,
-    count_out: *mut u32,
+    count_out: &mut u32,
 ) -> *const CSiftCdCoverage {
     unsafe {
         let slice = opt_slice(cov, ncov as usize);
         let range = dir_cov::cov_for_gen_range(slice, part_gen);
-        if !count_out.is_null() {
-            *count_out = range.len() as u32;
-        }
+
+        *count_out = range.len() as u32;
+
         if range.is_empty() {
             ptr::null()
         } else {
@@ -198,34 +173,29 @@ pub unsafe fn sift_cddir_cov_for_gen(
         }
     }
 }
-pub unsafe fn sift_cddir_cov_granule_dirty(
-    cov: *const CSiftCdCoverage,
-    ncov: u32,
+pub fn sift_cddir_cov_granule_dirty(
+    cov: &[CSiftCdCoverage],
+
     part_gen: u64,
     granule_id: u32,
 ) -> bool {
-    let slice = unsafe { opt_slice(cov, ncov as usize) };
+    let slice = cov;
     dir_cov::cov_granule_dirty(slice, part_gen, granule_id)
 }
-pub unsafe fn sift_cddir_cov_mark_pages(
-    cov: *const CSiftCdCoverage,
-    ncov: u32,
+pub fn sift_cddir_cov_mark_pages(
+    cov: &[CSiftCdCoverage],
+
     part_gen: u64,
     by_granule: bool,
     granule_lo: u32,
     granule_hi: u32,
-    page_wanted: *mut u8,
+    page_wanted: &mut [u8],
     npages: c_int,
 ) -> c_int {
     if npages <= 0 {
         return 0;
     }
-    let (slice, wanted) = unsafe {
-        (
-            opt_slice(cov, ncov as usize),
-            opt_slice_mut(page_wanted, npages as usize),
-        )
-    };
+    let (slice, wanted) = (cov, page_wanted);
     dir_cov::cov_mark_pages(slice, part_gen, by_granule, granule_lo, granule_hi, wanted) as c_int
 }
 pub unsafe fn sift_rs_par_cdview_append(
@@ -259,12 +229,12 @@ pub unsafe fn sift_rs_par_cdview_append(
 pub unsafe fn sift_rs_par_cdview_decode(
     base: *const c_void,
     off: u32,
-    entries_out: *mut *const CSiftColDeltaDirEntry,
-    nentries_out: *mut c_int,
-    cov_out: *mut *const CSiftCdCoverage,
-    ncov_out: *mut u32,
-    cov_complete_out: *mut bool,
-    magic_out: *mut u32,
+    entries_out: &mut *const CSiftColDeltaDirEntry,
+    nentries_out: &mut c_int,
+    cov_out: &mut *const CSiftCdCoverage,
+    ncov_out: &mut u32,
+    cov_complete_out: &mut bool,
+    magic_out: &mut u32,
 ) -> bool {
     if base.is_null() {
         return true;
@@ -274,11 +244,11 @@ pub unsafe fn sift_rs_par_cdview_decode(
         let hdr_bytes = core::slice::from_raw_parts(p, size_of::<CSiftParCdViewHdr>());
         match dir_cov::par_cdview_decode_hdr(hdr_bytes) {
             Err(magic) => {
-                sift_pg_base::guard::write_opt(magic_out, magic);
+                *magic_out = magic;
                 false
             }
             Ok(layout) => {
-                sift_pg_base::guard::write_opt(magic_out, dir_cov::SIFT_PAR_CDVIEW_MAGIC);
+                *magic_out = dir_cov::SIFT_PAR_CDVIEW_MAGIC;
                 *entries_out = p.add(layout.entries_off).cast::<CSiftColDeltaDirEntry>();
                 *nentries_out = layout.nentries as c_int;
                 *cov_complete_out = layout.cov_complete;

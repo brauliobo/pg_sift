@@ -21,6 +21,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 /* ---- 2. Partitioned Scan Pricing ---- */
 fn leaves_alike(
@@ -177,7 +178,7 @@ fn sum_leaves_rs(
     let mut rows = 0.0f64;
     let _ = unsafe {
         sift_rs_price_partitioned_scan(
-            leaves.as_ptr(),
+            opt_slice(leaves.as_ptr(), (n as u32) as usize),
             n as u32,
             alike,
             start_prune,
@@ -353,10 +354,7 @@ pub unsafe extern "C" fn sift_agg_star_dim_bytes(
         sh.lo_inc = true;
         sh.hi_inc = true;
         sh.kcls[0] = sift_star_cls_of_type(ktype);
-        for (c, &pt) in sift_pg_base::guard::opt_slice(ptypes, npay as usize)
-            .iter()
-            .enumerate()
-        {
+        for (c, &pt) in opt_slice(ptypes, npay as usize).iter().enumerate() {
             sh.pcls[c] = sift_star_cls_of_type(pt);
             sh.pwidth[c] = sift_star_int_width(pt);
         }

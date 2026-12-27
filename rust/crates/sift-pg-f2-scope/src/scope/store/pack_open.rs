@@ -33,7 +33,7 @@ pub(crate) unsafe fn sift_f2_scope_ref(
 pub(crate) unsafe fn sift_rs_f2b_scope_file_seek(
     file: *mut sift_abi::HostBufFile,
     off: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let fileno = (off / (1u64 << 30)) as i32;
     let offset = (off % (1u64 << 30)) as i64;
@@ -71,7 +71,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_open(
     m: *mut c_void,
     flags: u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

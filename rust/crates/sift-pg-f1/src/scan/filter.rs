@@ -42,15 +42,15 @@ unsafe fn range_any(bits: *const u64, lo: u32, hi: u32) -> bool {
     }
 }
 pub(crate) unsafe fn make_test_impl(
-    src: *mut crate::abi::src::SiftColSourceC,
+    src: &mut crate::abi::src::SiftColSourceC,
     def: *const SiftColDef,
     dict: *mut SiftCDictC,
     p: *const SiftColPredC,
     t: *mut SiftCTestC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        (*src).cnt.tests_made += 1;
+        src.cnt.tests_made += 1;
         check_status(ctest_make_try(def, dict as *mut c_void, p, t, err))
     }
 }
@@ -61,7 +61,7 @@ unsafe fn chunk_filter_impl(
     sel: *mut SiftColSelC,
     ovf: *mut u64,
     merged: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let src = (*cu).src;
@@ -83,7 +83,7 @@ unsafe fn chunk_filter_impl(
                 } else {
                     unit_dict_impl(cu, (*p).col, err)?
                 };
-                make_test_impl(src, def, d, p, &mut t, err)?;
+                make_test_impl(&mut *src, def, d, p, &mut t, err)?;
             }
             let mut c = core::mem::zeroed::<SiftCChunkC>();
             let has = if inl {
@@ -119,7 +119,7 @@ unsafe fn chunk_filter_impl(
                     if !p2.is_null() && !inl {
                         let mut t2 = core::mem::zeroed::<SiftCTestC>();
                         let d2 = unit_dict_impl(cu, (*p2).col, err)?;
-                        make_test_impl(src, def, d2, p2, &mut t2, err)?;
+                        make_test_impl(&mut *src, def, d2, p2, &mut t2, err)?;
                         if t2.kind == COL_TEST_RANGE {
                             m.lo = t.lo.max(t2.lo);
                             m.hi = t.hi.min(t2.hi);
@@ -165,7 +165,7 @@ pub(crate) unsafe fn filter_impl(
     preds: *const SiftColPredC,
     npreds: c_int,
     sel: *mut SiftColSelC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -227,12 +227,12 @@ fn unit_kinds(cu: &ColUnitC) -> bool {
     }
 }
 unsafe fn types_known(
-    cu: *const ColUnitC,
+    cu: &ColUnitC,
     c: *const SiftCChunkC,
     mask: u32,
     mixed: bool,
     sel: *const u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let nw = (*c).n.div_ceil(64);
@@ -271,7 +271,7 @@ unsafe fn types_known(
             vals_in |= !nul & inc;
         }
         let _ = pfree_try(tp, err);
-        if unit_kinds(&*(cu)) {
+        if unit_kinds(cu) {
             return Ok(unknown == 0);
         }
         let none_bit = (mask >> SIFT_COLTAG_NONE) & 1;
@@ -290,7 +290,7 @@ pub unsafe fn sift_rs_col_filter(
     npreds: c_int,
     sel: *mut SiftColSelC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match filter_impl(unit, preds, npreds, sel, err) {
@@ -313,17 +313,17 @@ pub unsafe extern "C" fn sift_rs_col_filter_points(
 ) -> SiftStatus {
     unsafe {
         let mut skip = -1;
-        crate::try_status!(sift_rs_col_point_sel(unit, sel, &mut skip, err));
+        crate::try_status!(sift_rs_col_point_sel(unit, sel, &mut skip, &mut *err));
         *used = skip >= 0;
         if skip < 0 {
-            return sift_rs_col_filter(unit, preds, npreds, sel, out, err);
+            return sift_rs_col_filter(unit, preds, npreds, sel, out, &mut *err);
         }
         let mut rp = ptr::null_mut();
         crate::try_status!(alloc_in_try(
             src_field((*unit).src.cast(), CS_OFF_ARENA),
             npreds.max(1) as usize * size_of::<SiftColPredC>(),
             &mut rp,
-            err,
+            &mut *err,
         ));
         let (rest, mut n) = (rp as *mut SiftColPredC, 0);
         for i in 0..npreds {
@@ -332,7 +332,7 @@ pub unsafe extern "C" fn sift_rs_col_filter_points(
                 n += 1;
             }
         }
-        sift_rs_col_filter(unit, rest, n, sel, out, err)
+        sift_rs_col_filter(unit, rest, n, sel, out, &mut *err)
     }
 }
 pub(crate) unsafe fn sift_rs_col_filter_lane(
@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_rs_col_filter_lane(
     p: *const SiftColPredC,
     sel: *mut SiftColSelC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut merged = false;
@@ -368,9 +368,9 @@ pub(crate) unsafe fn sift_rs_col_filter_types(
     deftag: u8,
     mixed: bool,
     sel: *mut SiftColSelC,
-    known: *mut bool,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    known: &mut bool,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -444,7 +444,7 @@ pub(crate) unsafe fn sift_rs_col_filter_types(
                     }
                     *keep.add(w) |= extra;
                 }
-                *known = types_known(cu, &c, tagmask, mixed, (*sel).bits, err)?;
+                *known = types_known(&*cu, &c, tagmask, mixed, (*sel).bits, err)?;
             }
             for w in 0..(*sel).nwords as usize {
                 *(*sel).bits.add(w) &= *keep.add(w);
@@ -468,8 +468,8 @@ pub(crate) unsafe fn sift_rs_col_ovf_bits(
     unit: *const SiftColUnitC,
     col: c_int,
     bits: *mut u64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -511,14 +511,14 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
                 check_status(unit_group_pg_try(cu, (*gp).group, err))?;
             }
             let mut el = core::mem::zeroed::<SiftColSelC>();
-            sel_alloc_impl((*cu).src, (*g).nelems, &mut el, err)?;
+            sel_alloc_impl((*cu).src, (*g).nelems, &mut el, &mut *err)?;
             set_ones(el.bits, (*g).nelems);
             let mut up = ptr::null_mut();
             check_status(alloc_zero_in_try(
                 src_field((*cu).src, CS_OFF_ARENA),
                 el.nwords as usize * size_of::<u64>(),
                 &mut up,
-                err,
+                &mut *err,
             ))?;
             let unknown = up as *mut u64;
             let schema: *const SiftColSchema = src_field((*cu).src, CS_OFF_SCHEMA);
@@ -527,11 +527,19 @@ pub unsafe extern "C" fn sift_rs_col_filter_group(
                 if i32::from((*(*schema).cols.add((*pi).col as usize)).parent) != (*gp).group {
                     return Err(invariant_fail_try(
                         c"sift_col: leaf is not an element of group".as_ptr(),
-                        err,
+                        &mut *err,
                     ));
                 }
                 let mut merged = false;
-                if !chunk_filter_impl(cu, pi, ptr::null(), &mut el, unknown, &mut merged, err)? {
+                if !chunk_filter_impl(
+                    cu,
+                    pi,
+                    ptr::null(),
+                    &mut el,
+                    unknown,
+                    &mut merged,
+                    &mut *err,
+                )? {
                     break;
                 }
             }
@@ -568,7 +576,7 @@ pub unsafe fn sift_rs_col_filter_tids(
     filter: *const c_void,
     sel: *mut SiftColSelC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { filter_tids_pg_try((*unit).priv_ptr as *mut ColUnitC, filter, sel, out, err) }
 }

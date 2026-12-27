@@ -44,6 +44,7 @@ use crate::shared::SiftPartDesc;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_part(
@@ -146,7 +147,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
             return;
         }
         let nscopes = (*fz.h).nscopes;
-        for &s in sift_pg_base::guard::opt_slice(fz.flush_order, nscopes.max(0) as usize) {
+        for &s in opt_slice(fz.flush_order, nscopes.max(0) as usize) {
             let wb = &mut *fz.wb.add(s as usize);
             if wb.b.is_null() {
                 continue;
@@ -271,11 +272,11 @@ pub(super) fn parts_covered(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> b
             }
         }
         ok && sift_rs_f2b_fuse_parts_covered(
-            mg.as_ptr(),
-            mn.as_ptr(),
+            opt_slice(mg.as_ptr(), (pn as u32) as usize),
+            opt_slice(mn.as_ptr(), (pn as u32) as usize),
             pn as u32,
-            sg.as_ptr(),
-            sn.as_ptr(),
+            opt_slice(sg.as_ptr(), (nseen as u32) as usize),
+            opt_slice(sn.as_ptr(), (nseen as u32) as usize),
             nseen as u32,
         )
     }
@@ -478,7 +479,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_finish(fz_ptr: *mut CF2ScopeFuse, fl
             let mut parts: Vec<SiftScopePartMapEntryC> = Vec::with_capacity(pn.max(1));
             let mut part_ids = Vec::<u64>::with_capacity(pn.max(1));
             let slots = (*p).s.cast::<CScopeSlotFull>();
-            for sl in sift_pg_base::guard::opt_slice(slots, pn) {
+            for sl in opt_slice(slots, pn) {
                 parts.push(SiftScopePartMapEntryC {
                     part_gen: sl.part_gen,
                     base_granule_idx: sl.base,

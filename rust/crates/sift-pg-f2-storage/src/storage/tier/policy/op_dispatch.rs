@@ -101,7 +101,7 @@ pub(crate) unsafe fn sift_r3_tier_src_read_try(
     off: u64,
     n: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st_int = sift_f2_pg_check_interrupts_try(err);
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_r3_tier_src_read_try(
 pub(crate) unsafe fn sift_r3_tier_pf_register_cb(
     owner_cx: *mut sift_abi::HostMemCtx,
     pf_slot: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::col_delta::sift_host_mcxt_register_cb(
@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_r3_tier_host_pf_open_try(
     rel: *mut HostRel,
     remote: *mut c_void,
     out_pf: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_pf = ptr::null_mut();
@@ -145,7 +145,7 @@ pub(crate) unsafe fn sift_r3_tier_obj_digest_try(
     obj: *mut CTierObj,
     crc: *mut u32,
     sha: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg_try_into_err(err, move || {
@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_r3_be_head_try(
     info: *mut CTierObjInfo,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_r3_be_get_try(
     dst: *mut c_void,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_r3_be_get_batch_try(
     n: c_int,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -223,7 +223,7 @@ pub(crate) unsafe fn sift_r3_be_del_try(
     key: *const c_char,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_r3_be_list_try(
     page: *mut CTierListing,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_r3_be_put_empty_try(
     info: *mut CTierObjInfo,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -289,7 +289,7 @@ pub(crate) unsafe fn sift_r3_be_upload_try(
     info: *mut CTierObjInfo,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_r3_cache_read_staged_try(
     stage: *mut CTierReadStage,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -348,7 +348,7 @@ pub(crate) unsafe fn sift_r3_cache_read_batch_staged_try(
     stage: *mut CTierReadStage,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;
@@ -375,7 +375,7 @@ pub(crate) unsafe fn sift_r3_pf_read_try(
     handled: *mut bool,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rc_out = SIFT_TIER_OK;

@@ -444,7 +444,7 @@ pub unsafe fn sift_compact_collect_unsettled_dead(
             };
             let mut w: CDvWalk = zeroed();
             let w_ptr = &raw mut w;
-            pg_try_void(move || sift_dv_walk_begin(w_ptr, rel, d.cast(), grows))?;
+            pg_try_void(move || sift_dv_walk_begin(&mut *w_ptr, rel, d.cast(), grows))?;
             let gr = opt_slice(grows, ngranules as usize);
             let walk_res = (|| -> Result<(), SiftError> {
                 loop {

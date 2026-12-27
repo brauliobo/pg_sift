@@ -176,7 +176,7 @@ unsafe fn alloc_cache_blob(
     cx_out: *mut *mut HostMemCtx,
     copy_out: *mut *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<(*mut HostMemCtx, *mut c_void)>, SiftStatus> {
     unsafe {
         *ok_out = false;
@@ -212,7 +212,7 @@ pub(crate) unsafe fn sift_f2b_hook_dv_delta_copy_in(
             cx_out,
             copy_out,
             &mut *(ok_out),
-            err,
+            &mut *err,
         )
     } {
         Ok(Some(v)) => v,
@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_f2b_hook_slab_entry_copy_in(
             cx_out,
             copy_out,
             &mut *(ok_out),
-            err,
+            &mut *err,
         );
         let Ok(Some((cx, raw))) = res else {
             return res.err().unwrap_or(SiftStatus::Ok);
@@ -293,12 +293,13 @@ pub(crate) unsafe fn sift_f2b_hook_live_cube_copy_in(
         return SiftStatus::Ok;
     }
     let mut cx = ptr::null_mut();
-    let st =
-        unsafe { sift_pg_cache_create_cx(c"sift cache scope live cube".as_ptr(), &mut cx, err) };
+    let st = unsafe {
+        sift_pg_cache_create_cx(c"sift cache scope live cube".as_ptr(), &mut cx, &mut *err)
+    };
     sift_pg_base::try_status!(st);
     let mut c_ptr: *mut c_void = ptr::null_mut();
     if !cube.is_null() {
-        c_ptr = match unsafe { copy_cube_in_cx(cx, cube, err) } {
+        c_ptr = match unsafe { copy_cube_in_cx(cx, cube, &mut *err) } {
             Ok(p) => p,
             Err(st) => return st,
         };
@@ -316,7 +317,7 @@ pub(crate) unsafe fn sift_f2b_hook_scube_bytes(cube: *const c_void) -> usize {
 unsafe fn copy_cube_in_cx(
     cx: *mut HostMemCtx,
     cube: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         let old = sift_pg_mcxt_switch(cx);
@@ -341,7 +342,7 @@ pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
     cube: *const c_void,
     cx_out: &mut *mut HostMemCtx,
     copy_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cx = ptr::null_mut();
     let st = unsafe { sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx, err) };
@@ -356,13 +357,13 @@ pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
 }
 /* ---- 2. tid_memo & gone_parts_key ---- */
 pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
-    p_ptr: *mut CScopeParts,
+    p_ptr: &CScopeParts,
     s_ptr: *mut CScopeSlot,
     loc_out: *mut CRelFileLocator,
     part_gen_out: &mut u64,
     ng_out: &mut u32,
 ) {
-    let (p, s) = unsafe { (&*p_ptr, &*s_ptr) };
+    let (p, s) = unsafe { (p_ptr, &*s_ptr) };
     let mut hash = 0u32;
     unsafe {
         sift_pg_rel_locator_hash(p.rel, loc_out, &mut hash);
@@ -375,11 +376,11 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
     s_ptr: *mut c_void,
     miss: *const u64,
     nmiss: u32,
-    hits_tid_out: *mut *mut u64,
-    hits_gran_out: *mut *mut u32,
-    nhits_out: *mut u32,
+    hits_tid_out: &mut *mut u64,
+    hits_gran_out: &mut *mut u32,
+    nhits_out: &mut u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -411,11 +412,8 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
         st
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(
-    p_ptr: *const CScopeParts,
-    out: &mut CGonePartsKey,
-) {
-    let p = unsafe { &*p_ptr };
+pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(p_ptr: &CScopeParts, out: &mut CGonePartsKey) {
+    let p = p_ptr;
     let sc = unsafe { &*p.sc };
     let mut loc = CRelFileLocator::default();
     let mut hash = 0u32;

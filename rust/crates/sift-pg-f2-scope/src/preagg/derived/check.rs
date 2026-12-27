@@ -204,13 +204,13 @@ pub(crate) fn sift_derived_is_packed_dv_root(derived_gen: u64, granule: u32, fla
     is_packed_dv_root(derived_gen, granule, flags)
 }
 pub(crate) unsafe fn sift_derived_packed_dv_src_gens(
-    records: *const SiftDerivedRecord,
+    records: &[SiftDerivedRecord],
     n: c_int,
     out_gens: *mut u64,
 ) -> c_int {
     unsafe {
-        let nu = n.max(0) as usize;
-        let recs = opt_slice(records, nu);
+        let _nu = n.max(0) as usize;
+        let recs = records;
         let tuples: Vec<(u64, u64, u32, u32)> = recs
             .iter()
             .map(|r| (r.link.src_gen, r.link.derived_gen, r.granule, r.link.flags))

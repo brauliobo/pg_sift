@@ -78,7 +78,7 @@ unsafe fn open_patch_page(
     blk: u32,
     orig_out: &mut *mut c_void,
     wk_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         for i in 0..*x_n {
@@ -128,7 +128,7 @@ unsafe fn checked_patch_page(
     part: *const CSiftPart,
     blk: u32,
     ptype: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void), SiftStatus> {
     let mut orig = ptr::null_mut();
     let mut wk = ptr::null_mut();
@@ -158,7 +158,7 @@ unsafe fn patch_range(
     len: u64,
     zt: u64,
     delta_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let tot = len + zt;
     if tot == 0 {
@@ -239,15 +239,15 @@ unsafe fn patch_range(
 }
 pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
     rel: *mut HostRel,
-    r_raw: *const CScopeChunkReader,
+    r_raw: &CScopeChunkReader,
     cth: *const CScopeChunkTreeHdr,
     nd: *const c_char,
     nl: u32,
     hsp: u64,
     inl: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let r = unsafe { &*r_raw };
+    let r = r_raw;
     let pt = r.part;
     let sec = unsafe { &*r.sec.cast::<CSiftSecDirEntry>() };
     let x = unsafe { crate::f2::scope::store::common::host_alloc_cur(80, true, err) };
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_verify_crc(
     blk: u32,
     part_gen: u64,
     expect_len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         storage::sift_f2s_pg_mem_allocset_create(
@@ -400,7 +400,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
     held_out: &mut bool,
     pl_io: &mut *mut CSiftScopePartMapEntry,
     npl_io: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *held_out = false;
@@ -578,7 +578,7 @@ pub(crate) unsafe fn sift_pg_pck2_iter_diff_live(
     op_out: &mut u64,
     np_out: &mut u64,
     has_iter_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *has_iter_out = false;
@@ -629,7 +629,7 @@ pub(crate) unsafe fn sift_pg_fileset_init_files(
     mem_out: *mut i32,
     keys_out: *mut i32,
     ords_out: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_palloc_object(fs, cb, cx, 1, err)
@@ -657,7 +657,7 @@ pub(crate) unsafe fn sift_pg_fileset_open_files(
     mem_out: *mut i32,
     keys_out: *mut i32,
     ords_out: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let names = [c"members".as_ptr(), c"keys".as_ptr(), c"ordinals".as_ptr()];
@@ -693,7 +693,7 @@ pub(crate) unsafe fn sift_pg_file_rw(
     len: usize,
     off: i64,
     is_write: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_check_for_interrupts(

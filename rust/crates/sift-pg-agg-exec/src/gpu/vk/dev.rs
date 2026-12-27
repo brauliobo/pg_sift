@@ -10,6 +10,7 @@ use crate::gpu::vk::pipe::{free_pipelines, free_slots, make_pipelines, make_slot
 use crate::gpu::vk::run::{settle_all, wait_slot};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
+use sift_pg_base::guard::opt_slice_mut;
 macro_rules! load_dev_fn {
     ($gdpa:expr, $dev:expr, $name:literal, $ty:ty) => {{ unsafe { $gdpa($dev, $name.as_ptr().cast::<c_char>()).map(|p| cast_vk_fn::<$ty>(p)) } }};
 }
@@ -455,7 +456,7 @@ pub unsafe extern "C" fn sift_vk_open(
         if !ok {
             let msg = cstr_to_str(&vk.err);
             write_cstr_ptr(
-                err,
+                opt_slice_mut(err, errlen),
                 errlen,
                 if msg.is_empty() {
                     "the Vulkan device cannot be opened"

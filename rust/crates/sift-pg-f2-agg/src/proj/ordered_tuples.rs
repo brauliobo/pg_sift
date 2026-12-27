@@ -34,7 +34,7 @@ unsafe fn f2_sort_put_slot_row(
     key0: u64,
     nkey: c_int,
     row: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let state = s.cast::<ScanState>();
     unsafe {
@@ -90,7 +90,7 @@ pub unsafe fn sift_f2as_pg_ord_sort_slot_put(
     row: *const c_void,
     b: *const CF2Batch,
     r_idx: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let cursor = c.cast::<OrderedCursor>();
     let ordered = os.cast::<OrderedScan>();
@@ -146,7 +146,7 @@ pub unsafe fn sift_f2as_pg_ord_slab_seek(
     os: *mut c_void,
     c: *mut c_void,
     want: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let cursor = c.cast::<OrderedCursor>();
@@ -275,7 +275,7 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
     tid: u64,
     maybe: bool,
     from_slab: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let cursor = c.cast::<OrderedCursor>();
     let ordered = os.cast::<OrderedScan>();
@@ -348,7 +348,7 @@ pub unsafe fn sift_f2as_pg_scan_sort_put_row(
     key: u64,
     views: *const c_void,
     r_idx: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let state = s.cast::<ScanState>();
     unsafe {
@@ -420,7 +420,7 @@ pub unsafe extern "C" fn sift_f2_call_part_sink(
 pub unsafe fn sift_r3_pg_scan_col_keys(
     index: *mut HostRel,
     out: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let mut cr = SiftF2AsPgReq::sub(1).p(0, index);
@@ -524,7 +524,7 @@ pub unsafe extern "C" fn sift_f2_scan_lead_range(
 pub(crate) unsafe fn f2_amcanreturn_err(
     index: *mut HostRel,
     attno: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         if sift_index_known_out(index) {

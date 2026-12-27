@@ -5,7 +5,7 @@ pub unsafe fn sift_rs_f2a_em_get(
     a: *mut SiftEntityMonthAccC,
     mut k: EmKeyC,
     part_ok: bool,
-    slot_out: *mut *mut c_char,
+    slot_out: &mut *mut c_char,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -275,7 +275,7 @@ pub unsafe fn sift_rs_f2a_em_add_cube(
     month_id: i32,
     is_excl: u8,
     src: *const SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_f2a_em_add_cube_map(a, entity_id, month_id, is_excl, src, ptr::null(), err) }
 }

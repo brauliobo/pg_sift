@@ -51,7 +51,7 @@ unsafe fn sift_r3_part_read_section_try(
     tag: u16,
     len_out: *mut u64,
     data_out: *mut *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *len_out = 0;
@@ -68,7 +68,7 @@ unsafe fn sift_r3_preagg_copy_key_try(
     leaf: c_int,
     key: *mut i64,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;

@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_rs_ks_drop_unused(err: *mut SiftErrBuf) -> SiftSta
             let _f = || {
                 let mut heaps_ptr = ptr::null_mut();
                 let nheaps: usize = host_out(0, |output, err| {
-                    sift_ks_collect_all_drop_heaps_try(&mut heaps_ptr, output, err)
+                    sift_ks_collect_all_drop_heaps_try(&mut heaps_ptr, output, &mut *err)
                 })?;
                 if nheaps == 0 || heaps_ptr.is_null() {
                     return Ok(());

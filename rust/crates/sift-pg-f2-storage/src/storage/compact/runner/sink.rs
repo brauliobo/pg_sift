@@ -55,7 +55,9 @@ impl SinkHost for PgCompact<'_> {
     }
     fn rows_stat(&self, rows: Self::Rows) -> RowsStat {
         let mut st = RowsStat::default();
-        unsafe { sift_compact_rows_stat(rows.cast(), &mut st.n, &mut st.mem_bytes) };
+        unsafe {
+            sift_compact_rows_stat(&*rows.cast::<CSiftRowBuf>(), &mut st.n, &mut st.mem_bytes)
+        };
         st
     }
     fn at_cap(&mut self, rows: Self::Rows, incoming_rows: i32) -> Result<bool, SiftError> {
@@ -334,7 +336,7 @@ impl GranuleHost for PgCompact<'_> {
                     0,
                     nrows,
                 );
-                let bytes = sift_compact_row_bytes_of(probe.cast());
+                let bytes = sift_compact_row_bytes_of(&*probe.cast::<CSiftRowBuf>());
                 sift_rowbuf_free(probe);
                 bytes
             })
@@ -412,7 +414,7 @@ impl GranuleHost for PgCompact<'_> {
                     r0 as u32,
                     dead,
                 );
-                let bytes = sift_compact_row_bytes_of(one.cast());
+                let bytes = sift_compact_row_bytes_of(&*one.cast::<CSiftRowBuf>());
                 (one.cast(), bytes)
             })
         }

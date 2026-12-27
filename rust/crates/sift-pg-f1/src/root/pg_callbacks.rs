@@ -38,7 +38,7 @@ pub(crate) fn pg_notice(
 ) -> Result<(), SiftError> {
     pg_emit_msg(false, 0, msg, detail, hint)
 }
-pub unsafe fn pg_error(
+pub fn pg_error(
     code: u32,
     msg: &str,
     detail: Option<&str>,

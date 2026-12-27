@@ -24,6 +24,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 const SIFT_MERGE_DEAD_PCT: c_int = 25;
 use crate::consts::SIFT_BLK_PAGES;
 pub(super) use crate::dispatch::eval::eval_mtab_count;
@@ -44,7 +45,7 @@ unsafe fn merge_mostly_dead(
     e: *const SiftSegEntry,
     dead_pct: c_int,
     out: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if ((*e).flags & SIFT_SEG_DIRTY) == 0 {
@@ -83,7 +84,7 @@ pub unsafe fn sift_merge_irreducible(
     let mut nsegs: c_int = 0;
     unsafe {
         let segs = pg_dir_segs(snap, &mut nsegs);
-        sift_rs_merge_irreducible(segs, nsegs, max_merge_bytes)
+        sift_rs_merge_irreducible(opt_slice(segs, nsegs.max(0) as usize), max_merge_bytes)
     }
 }
 unsafe fn merge_immutables(
@@ -108,7 +109,13 @@ unsafe fn merge_immutables(
             eb
         ));
         (*q).order = raw.cast::<*const SiftSegEntry>();
-        sift_rs_merge_immutables(segs, nsegs, pol.max_merge_bytes, &mut *q, &mut comps);
+        sift_rs_merge_immutables(
+            opt_slice(segs, nsegs.max(0) as usize),
+            nsegs,
+            pol.max_merge_bytes,
+            &mut *q,
+            &mut comps,
+        );
         #[cfg(all(feature = "testing", feature = "host-pg"))]
         update_merge_work(|m| {
             m.visits += i64::from(nsegs);
@@ -383,7 +390,7 @@ pub(crate) unsafe fn deadkeys_live_block_status(
                 let mut live_cnt: c_int = 0;
                 crate::try_status!(sift_rs_r3_seg_page_mask_live(
                     seg,
-                    dc,
+                    &*dc,
                     b * (SIFT_BLK_PAGES as c_int) + (pg as c_int),
                     row.as_mut_ptr(),
                     &mut live_cnt,
@@ -444,7 +451,7 @@ pub(crate) unsafe fn deadkeys_tighten_bound_status(
             r.avgdl = sift_seg_field_avgdl_ref(seg, c_int::from(field) - 1);
             crate::try_status!(sift_rs_r3_seg_block_field_dl(
                 seg,
-                dc,
+                &*dc,
                 b,
                 live_pages,
                 c_int::from(field) - 1,
@@ -454,7 +461,7 @@ pub(crate) unsafe fn deadkeys_tighten_bound_status(
         } else {
             crate::try_status!(sift_rs_r3_seg_block_dl(
                 seg,
-                dc,
+                &*dc,
                 b,
                 live_pages,
                 dl.as_mut_ptr(),

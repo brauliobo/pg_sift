@@ -26,6 +26,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CByteRange;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 const SIFT_RETENTION_ACL: u64 = 24;
 const POLICY_NO_LOCK: c_int = 0;
@@ -797,7 +798,8 @@ pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(
             })
             .collect();
         let mut plan = ptr::null_mut();
-        let nplan = unsafe { sift_tier_plan_ranges(raw.as_ptr(), n, &mut plan) };
+        let nplan =
+            unsafe { sift_tier_plan_ranges(opt_slice(raw.as_ptr(), n as usize), n, &mut plan) };
         let mut out = String::new();
         for i in 0..nplan.max(0) as usize {
             if i > 0 {

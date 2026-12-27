@@ -144,7 +144,7 @@ pub(crate) unsafe fn member_new_impl(
             (*m).group = c_int::from(def.parent);
             (*m).length = false;
         }
-        if !sift_pg_mem_init_info(s, c, m, err) || err_failed(err) {
+        if !sift_pg_mem_init_info(&*s, &*c, &mut *m, err) || err_failed(err) {
             return ptr::null_mut();
         }
         if !(*m).length && (*m).group >= 0 {
@@ -161,7 +161,7 @@ pub(crate) unsafe fn member_new_impl(
         m
     }
 }
-pub(crate) unsafe fn member_end_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn member_end_impl(s: *mut CAggScan, err: &mut SiftErrBuf) {
     unsafe {
         if !(*s).reread.heap.is_null() {
             pg_exec_simple(2, ptr::addr_of_mut!((*s).reread).cast(), err);
@@ -195,7 +195,8 @@ pub(crate) unsafe fn doc_cache_get_impl(
         }
         let need_fetch = !*has_tid || *last_tid != tid;
         let mut isnull = false;
-        let jb = sift_pg_mem_fetch_jsonb(vet, batch_cx, att, tid, need_fetch, &mut isnull, err);
+        let jb =
+            sift_pg_mem_fetch_jsonb(vet, batch_cx, att, tid, need_fetch, &mut isnull, &mut *err);
         return_on_error!(err, ptr::null_mut());
         if need_fetch {
             *last_tid = tid;
@@ -291,7 +292,7 @@ unsafe fn row_doc(s: &mut CAggScan, c: &CAggCol, tid: u64, err: *mut SiftErrBuf)
                 s.stats.cast(),
                 ptr::null_mut(),
                 0,
-                err,
+                &mut *err,
             );
             mcxt_switch(old);
             return_on_error!(err, ptr::null_mut());
@@ -316,7 +317,7 @@ unsafe fn jsonb_cell(
     payload: *const c_char,
     len: u32,
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Cell {
     let (mut pay_out, mut plen_out) = (name, 0u32);
     let ok = unsafe {
@@ -417,7 +418,7 @@ pub(super) unsafe fn cut_cell(
     g: &CColView,
     r: usize,
     tid: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Cell {
     unsafe {
         if g.tag.is_null() || *g.tag.add(r) != SIFT_COLTAG_OBJECT {
@@ -469,7 +470,7 @@ pub(super) fn leaf_cell(s: &CAggScan, v: &CColView, i: usize) -> Cell {
         }
     }
 }
-unsafe fn not_array_cell(s: &mut CAggScan, tag: u8, err: *mut SiftErrBuf) -> Cell {
+unsafe fn not_array_cell(s: &mut CAggScan, tag: u8, err: &mut SiftErrBuf) -> Cell {
     let mut is_obj = i64::from(tag == SIFT_COLTAG_OBJECT);
     let (mut pay_out, mut plen_out) = (ptr::null(), 0u32);
     let _ = unsafe {
@@ -495,7 +496,7 @@ unsafe fn length_cell(
     g: &CColView,
     r: usize,
     tid: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Cell {
     unsafe {
         let tag = if g.tag.is_null() {
@@ -527,7 +528,7 @@ unsafe fn leaves_cell(
     first: u32,
     n: u32,
     tid: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Cell {
     unsafe {
         let m = &*c.member;
@@ -572,6 +573,32 @@ unsafe fn leaves_cell(
         }
     }
 }
+unsafe fn jsonb_integer(
+    s: *mut CAggScan,
+    op: c_int,
+    cell: &Cell,
+    out: &mut i64,
+    err: &mut SiftErrBuf,
+) -> bool {
+    let none = ptr::null_mut();
+    unsafe {
+        let cx = (*s).batch_cx;
+        sift_pg_sf_json_op(
+            op,
+            0,
+            false,
+            0,
+            cell.pay,
+            cell.plen,
+            0.0,
+            cx,
+            out,
+            none,
+            ptr::null_mut(),
+            err,
+        ) != 0
+    }
+}
 pub(super) unsafe fn finish_member_cell(
     s: *mut CAggScan,
     c: &CAggCol,
@@ -608,20 +635,7 @@ pub(super) unsafe fn finish_member_cell(
             let mut equal = value.kind == CellKind::Float && value.f == wanted as f64;
             if value.kind == CellKind::Jsonb {
                 let mut number = 0i64;
-                let ok = sift_pg_sf_json_op(
-                    0,
-                    0,
-                    false,
-                    0,
-                    value.pay,
-                    value.plen,
-                    0.0,
-                    (*s).batch_cx,
-                    &mut number,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    err,
-                ) != 0;
+                let ok = jsonb_integer(s, 0, &value, &mut number, &mut *err);
                 equal = ok && number == wanted;
             }
             return Cell::int(i64::from(equal));
@@ -646,7 +660,7 @@ pub(super) unsafe fn finish_member_cell(
                 &mut iv,
                 &mut fv,
                 ptr::null_mut(),
-                err,
+                &mut *err,
             );
             if res == SAGG_JX_INEXACT {
                 return row_cell(s, c, tid, err);
@@ -666,7 +680,7 @@ pub(super) unsafe fn member_cell(
     err: *mut SiftErrBuf,
 ) -> Cell {
     unsafe {
-        let cell = leaves_cell(s, c, views, r, first, n, tid, err);
+        let cell = leaves_cell(s, c, views, r, first, n, tid, &mut *err);
         return_on_error!(err, Cell::NULL);
         finish_member_cell(s, c, cell, tid, err)
     }
@@ -685,20 +699,7 @@ pub(super) unsafe fn put_cell(
         if (*c.member).length && m.kind != CellKind::Null {
             let mut nval = m.i;
             if m.kind == CellKind::Jsonb {
-                let ok = sift_pg_sf_json_op(
-                    3,
-                    0,
-                    false,
-                    0,
-                    m.pay,
-                    m.plen,
-                    0.0,
-                    (*s).batch_cx,
-                    &mut nval,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    err,
-                ) != 0;
+                let ok = jsonb_integer(s, 3, m, &mut nval, &mut *err);
                 if err_failed(err) || !ok {
                     return false;
                 }
@@ -745,7 +746,7 @@ pub(super) unsafe fn put_cell(
                 &mut iv,
                 &mut fv,
                 ptr::null_mut(),
-                err,
+                &mut *err,
             )
         } else if m.kind == CellKind::Jsonb {
             sift_pg_sf_json_op(
@@ -760,7 +761,7 @@ pub(super) unsafe fn put_cell(
                 &mut iv,
                 &mut fv,
                 &mut sv,
-                err,
+                &mut *err,
             )
         } else {
             0

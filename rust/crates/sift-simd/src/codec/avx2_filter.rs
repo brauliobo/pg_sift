@@ -12,7 +12,7 @@ use crate::words::pack_word;
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn range_u8_avx2(a: &[u8], lo: u8, span: u8, bits: &mut [u64]) {
+pub fn range_u8_avx2(a: &[u8], lo: u8, span: u8, bits: &mut [u64]) {
     use core::arch::x86_64::{
         _mm256_cmpgt_epi8, _mm256_movemask_epi8, _mm256_set1_epi8, _mm256_sub_epi8,
     };
@@ -36,7 +36,7 @@ pub unsafe fn range_u8_avx2(a: &[u8], lo: u8, span: u8, bits: &mut [u64]) {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn range_u16_avx2(a: &[u16], lo: u16, span: u16, bits: &mut [u64]) {
+pub fn range_u16_avx2(a: &[u16], lo: u16, span: u16, bits: &mut [u64]) {
     use core::arch::x86_64::{
         _mm256_cmpgt_epi16, _mm256_movemask_epi8, _mm256_packs_epi16, _mm256_permute4x64_epi64,
         _mm256_set1_epi16, _mm256_sub_epi16,
@@ -62,7 +62,7 @@ pub unsafe fn range_u16_avx2(a: &[u16], lo: u16, span: u16, bits: &mut [u64]) {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn range_u32_avx2(a: &[u32], lo: u32, span: u32, bits: &mut [u64]) {
+pub fn range_u32_avx2(a: &[u32], lo: u32, span: u32, bits: &mut [u64]) {
     use core::arch::x86_64::{
         _mm256_cmpgt_epi32, _mm256_movemask_epi8, _mm256_packs_epi16, _mm256_packs_epi32,
         _mm256_permutevar8x32_epi32, _mm256_set1_epi32, _mm256_setr_epi32, _mm256_sub_epi32,
@@ -94,7 +94,7 @@ pub unsafe fn range_u32_avx2(a: &[u32], lo: u32, span: u32, bits: &mut [u64]) {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn range_u64_avx2(a: &[u64], lo: u64, span: u64, bits: &mut [u64]) {
+pub fn range_u64_avx2(a: &[u64], lo: u64, span: u64, bits: &mut [u64]) {
     use core::arch::x86_64::{_mm256_cmpgt_epi64, _mm256_set1_epi64x, _mm256_sub_epi64};
     let vlo = _mm256_set1_epi64x(lo.wrapping_add(1u64 << 63) as i64);
     let vspan = _mm256_set1_epi64x((span ^ (1u64 << 63)) as i64);
@@ -144,7 +144,7 @@ pub unsafe fn lut_u32_avx2(a: &[u32], lutbits: &[u64], bits: &mut [u64]) {
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn zone_range_avx2(mn: &[i64], mx: &[i64], lo: i64, hi: i64, keep: &mut [u64]) {
+pub fn zone_range_avx2(mn: &[i64], mx: &[i64], lo: i64, hi: i64, keep: &mut [u64]) {
     use core::arch::x86_64::{_mm256_cmpgt_epi64, _mm256_or_si256, _mm256_set1_epi64x};
     let vlo = _mm256_set1_epi64x(lo);
     let vhi = _mm256_set1_epi64x(hi);
@@ -162,7 +162,7 @@ pub unsafe fn zone_range_avx2(mn: &[i64], mx: &[i64], lo: i64, hi: i64, keep: &m
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn zone_notnull_avx2(nnull: &[u32], nvals: &[u32], keep: &mut [u64]) {
+pub fn zone_notnull_avx2(nnull: &[u32], nvals: &[u32], keep: &mut [u64]) {
     use core::arch::x86_64::_mm256_cmpeq_epi32;
     let all_null =
         |n: &[u32; 8], v: &[u32; 8]| movemask32(_mm256_cmpeq_epi32(load256(n), load256(v)));

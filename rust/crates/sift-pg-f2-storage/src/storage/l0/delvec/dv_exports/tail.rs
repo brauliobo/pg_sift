@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
 pub unsafe fn sift_r3_dv_extents(
     rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
@@ -18,7 +19,7 @@ pub unsafe fn sift_r3_dv_release(
         let n = dv_extents_impl(rel, d, &mut exts)?;
         if n > 0 {
             let mut eb = SiftErrBuf::default();
-            let st = sift_r3_dv_fsm_release_try(rel, exts, n, &mut eb);
+            let st = sift_r3_dv_fsm_release_try(rel, opt_slice(exts, n as usize), n, &mut eb);
             scope_free(exts);
             sift_pg_base::pg::error::check_status(st, &eb)?;
         }
@@ -77,14 +78,14 @@ pub unsafe fn sift_r3_dv_gran_bits(
         let g = &*g;
         let words = (g.granule_rows as usize).div_ceil(64);
         let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
-        for &r in sift_pg_base::guard::opt_slice(g.rows, g.ndead as usize) {
+        for &r in opt_slice(g.rows, g.ndead as usize) {
             *bits.add((r >> 6) as usize) |= 1u64 << (r & 63);
         }
         *out = bits;
         Ok(())
     }
 }
-pub unsafe fn sift_r3_dv_walk_begin(
+pub fn sift_r3_dv_walk_begin(
     w: &mut CDvWalk,
     rel: *mut sift_abi::HostRel,
     desc: *const CPartDesc,
@@ -144,7 +145,7 @@ pub unsafe fn sift_r3_dv_read_masks(
                     }
                     let words = (g.granule_rows as usize).div_ceil(64);
                     let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
-                    for &r in sift_pg_base::guard::opt_slice(g.rows, g.ndead as usize) {
+                    for &r in opt_slice(g.rows, g.ndead as usize) {
                         *bits.add((r >> 6) as usize) |= 1u64 << (r & 63);
                     }
                     {
@@ -174,7 +175,7 @@ pub unsafe fn sift_r3_dv_image_read(
     rel: *mut sift_abi::HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,
-    unaborted: *mut bool,
+    unaborted: &mut bool,
     out: *mut *mut CDvImage,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -232,7 +233,7 @@ pub unsafe fn sift_r3_dv_image_merge(
     dv_gen: u64,
     ngranules: u32,
     granule_rows: *const u16,
-    len: *mut u32,
+    len: &mut u32,
     out: *mut *mut c_char,
 ) -> Result<(), SiftError> {
     unsafe {

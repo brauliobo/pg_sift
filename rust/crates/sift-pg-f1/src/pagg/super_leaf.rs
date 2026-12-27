@@ -1,5 +1,4 @@
 use crate::core::{SIFT_COLZ_CONST, SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW};
-use crate::guard::opt_slice;
 use crate::pagg::read::decode_cube_owned;
 use crate::pagg::types::{
     PAGG_MINMAX, PAGG_NULLGROUP, SIFT_CAGG_SUMSQ_OVF, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS,
@@ -11,8 +10,8 @@ use core::ffi::c_void;
 use core::{ptr, slice};
 use sift_abi::varint::put_varint;
 pub unsafe fn sift_cpagg_super_leaf(
-    u: *const SiftCAggC,
-    n: u32,
+    u: &[SiftCAggC],
+
     sums: bool,
     out: *mut SiftCSuperLeafC,
 ) -> bool {
@@ -21,7 +20,7 @@ pub unsafe fn sift_cpagg_super_leaf(
             return false;
         }
         ptr::write_bytes(out, 0, 1);
-        let units = opt_slice(u, n as usize);
+        let units = u;
         let (mut sum, mut sumsq, mut nvals, mut nnull) = (0i128, 0i128, 0u64, 0u64);
         let (mut mn, mut mx, mut any, mut cst) = (0i64, 0i64, false, true);
         let mut sq_ovf = false;
@@ -77,20 +76,16 @@ pub unsafe fn sift_cpagg_super_leaf(
 }
 pub unsafe fn sift_cpagg_super_cube(
     s: *const SiftColSchema,
-    blob: *const *const u8,
-    len: *const u32,
+    blob: &[*const u8],
+    len: &[u32],
     n: u32,
     out: *mut c_void,
 ) -> bool {
     unsafe {
-        if s.is_null() || blob.is_null() || len.is_null() || out.is_null() || n == 0 {
+        if s.is_null() || blob.is_empty() || len.is_empty() || out.is_null() || n == 0 {
             return false;
         }
-        let (sr, blobs, lens) = (
-            &*s,
-            slice::from_raw_parts(blob, n as usize),
-            slice::from_raw_parts(len, n as usize),
-        );
+        let (sr, blobs, lens) = (&*s, blob, len);
         let mut units = Vec::with_capacity(n as usize);
         for i in 0..(n as usize) {
             if lens[i] == 0 {

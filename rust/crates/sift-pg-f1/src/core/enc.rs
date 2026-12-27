@@ -99,7 +99,7 @@ fn zone_keys_inner(
     }
 }
 pub unsafe fn sift_cchunk_zone_keys(
-    key: *const i64,
+    key: &[i64],
     nulls: *const u64,
     ovf: *const u64,
     n: u32,
@@ -110,7 +110,7 @@ pub unsafe fn sift_cchunk_zone_keys(
         if z.is_null() {
             return;
         }
-        let ks = opt_slice(key, n as usize);
+        let ks = key;
         let out = zone_keys_inner(ks, nulls, ovf, n, store as u8);
         *z = out;
     }

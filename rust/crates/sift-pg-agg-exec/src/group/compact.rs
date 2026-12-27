@@ -24,6 +24,7 @@ use core::{ptr, slice};
 use sift_abi::pg::NUMERICOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_ht::hash::{hash_bytes, hash1};
+use sift_pg_base::guard::opt_slice;
 use sift_vec::VEC_LEN;
 const CMP_FIRST_CAP: u64 = 1024;
 const CMP_ROWS_MAX: u64 = 1u64 << 31;
@@ -173,7 +174,7 @@ unsafe fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, c: &mut CSiftCompact) -
         return false;
     }
     let naggs = spec.naggs as usize;
-    for a in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs) } {
+    for a in unsafe { opt_slice(spec.agg, naggs) } {
         let words = state_words(a);
         if words < 0 {
             return false;
@@ -181,8 +182,7 @@ unsafe fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, c: &mut CSiftCompact) -
         c.nsum += words;
         c.sum32 |= words == 2 && (a.kind == SAGG_SUM || a.kind == SAGG_AVG);
     }
-    if !unsafe { key_plan(spec, set, c) } || !unsafe { cmp_layout(c, false, CMP_MAX_WORDS as i32) }
-    {
+    if !unsafe { key_plan(spec, set, c) } || !cmp_layout(c, false, CMP_MAX_WORDS as i32) {
         return false;
     }
     let groups_est = u64::from(spec.groups_est);
@@ -219,7 +219,7 @@ unsafe fn cap_for(g: &CSiftAggGroup, sw: i32) -> u64 {
 unsafe fn compact_new(
     g: &CSiftAggGroup,
     set: &CAggSet,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CSiftCompact, SiftStatus> {
     if g.spilled || set.ht.count != 0 || !set.tlht.is_null() || !set.spill.is_null() {
         return Ok(ptr::null_mut());
@@ -272,7 +272,7 @@ unsafe fn codes_of_part(
     c: &mut CSiftCompact,
     g: &CSiftAggGroup,
     kd: &CSiftKeyDict,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if kd.gen_id != 0 && kd.gen_id == c.map_gen && kd.d.n == c.map_n {
         return SiftStatus::Ok;
@@ -345,7 +345,7 @@ unsafe fn compact_str_fits(
     kv: &CSiftVec,
     n: usize,
     budget: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let d_ptr = if kv.r#type == SVEC_DICT32 {
         kv.dict.cast::<CSiftKeyDict>()
@@ -467,9 +467,9 @@ pub unsafe fn sift_rs_group_compact_batch(
     bs: *const CSiftBatchSel,
     keyvec: *const *mut CSiftVec,
     cslots_out: *mut *mut u64,
-    n_out: *mut u16,
+    n_out: &mut u16,
     action_out: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (g, set) = unsafe {
         (
@@ -515,7 +515,7 @@ pub unsafe fn sift_rs_group_compact_batch(
     } else {
         u64::from(n)
     };
-    let reserve_ok = unsafe { cmp_reserve(c, groups, budget) };
+    let reserve_ok = cmp_reserve(c, groups, budget);
     let str_ok = if !reserve_ok {
         false
     } else if c.strk >= 0 {

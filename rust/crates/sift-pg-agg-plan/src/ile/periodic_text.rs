@@ -29,6 +29,8 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet, PeriodicHostOps};
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 const F_TO_CHAR_TIMESTAMPTZ_TEXT: u32 = 1770;
 const F_TO_CHAR_TIMESTAMP_TEXT: u32 = 2049;
@@ -63,7 +65,7 @@ unsafe fn per_win_step(
     val: i64,
     next: u64,
     out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &*ctx.cast::<PeriodicStep>();
@@ -89,7 +91,7 @@ unsafe extern "C" fn per_wstart_cb(
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { per_win_step(ctx, win, x, 0, &mut *(out), err) }
+    unsafe { per_win_step(ctx, win, x, 0, &mut *(out), &mut *err) }
 }
 unsafe extern "C" fn per_wnext_cb(
     ctx: *mut c_void,
@@ -98,7 +100,7 @@ unsafe extern "C" fn per_wnext_cb(
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { per_win_step(ctx, win, ws, 1, &mut *(out), err) }
+    unsafe { per_win_step(ctx, win, ws, 1, &mut *(out), &mut *err) }
 }
 unsafe extern "C" fn per_reset_cb(ctx: *mut c_void) {
     let s = unsafe { &*ctx.cast::<PeriodicStep>() };
@@ -314,11 +316,14 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 slot,
                 min_i64,
                 max_i64,
-                if cuts.is_empty() {
-                    ptr::null()
-                } else {
-                    cuts.as_ptr()
-                },
+                opt_slice(
+                    if cuts.is_empty() {
+                        ptr::null()
+                    } else {
+                        cuts.as_ptr()
+                    },
+                    (cuts.len() as c_int) as usize
+                ),
                 cuts.len() as c_int,
                 out,
                 &mut ok
@@ -350,7 +355,7 @@ fn text_query_given(q: *const c_void) -> Result<bool, SiftError> {
         _ => Ok(false),
     }
 }
-pub unsafe fn sift_agg_text_index(ix: *const c_void) -> bool {
+pub fn sift_agg_text_index(ix: *const c_void) -> bool {
     ile_pg_entry!(false, { text_index_ok(ix) })
 }
 pub unsafe extern "C" fn sift_agg_text_match(
@@ -683,7 +688,7 @@ unsafe extern "C" fn text_union_next(arg: *mut c_void, key: *mut u64, score: *mu
                     t.arm_has.as_ptr(),
                     t.arm_pm.as_ptr(),
                     &mut t.page,
-                    matched.as_mut_ptr(),
+                    opt_slice_mut(matched.as_mut_ptr(), (n as c_int).max(0) as usize),
                     &mut nm,
                 );
                 if !ok {

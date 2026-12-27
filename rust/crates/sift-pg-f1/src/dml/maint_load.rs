@@ -81,17 +81,17 @@ pub(crate) fn sift_rs_f1_freeze_dead_better(
     d * 100 > n * pct_u && d * (best_docs as u128) > (best_dead as u128) * n
 }
 pub(crate) unsafe fn sift_rs_f1_freeze_pick_adjacent(
-    all: *mut CSiftSegEntry,
+    all: &mut [CSiftSegEntry],
     na: i32,
     small: u64,
     sel: *mut CSiftSegEntry,
     n: i32,
 ) -> i32 {
     unsafe {
-        if na <= 0 || all.is_null() || sel.is_null() {
+        if na <= 0 || all.is_empty() || sel.is_null() {
             return n;
         }
-        let sl = slice::from_raw_parts_mut(all, na as usize);
+        let sl = all;
         sift_host::sort::sort_by_key(&mut sl[..], |e| e.sb_lo);
         let target_gen = if n == 1 { (*sel).generation } else { 0 };
         let mut lo: Option<usize> = None;
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_rs_f1_freeze_pick_adjacent(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_vac_group_final_unit(
-    xm: *const u32,
+    xm: &[u32],
     live: *const u64,
     nrows: u32,
     oldest: u32,
@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_rs_f1_vac_group_final_unit(
         if n == 0 {
             return true;
         }
-        let xms = slice::from_raw_parts(xm, n);
+        let xms = xm;
         let bm = slice::from_raw_parts(live, n.div_ceil(64));
         let (mut memo_xid, mut memo_final) = (0u32, false);
         for i in 0..n {
@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_rs_f1_vac_group_final_unit(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_vac_unit_has_aborted(
-    xm: *const u32,
+    xm: &[u32],
     live: *const u64,
     nrows: u32,
 ) -> bool {
@@ -179,7 +179,7 @@ pub(crate) unsafe fn sift_rs_f1_vac_unit_has_aborted(
         if n == 0 {
             return false;
         }
-        let xms = slice::from_raw_parts(xm, n);
+        let xms = xm;
         let bm = slice::from_raw_parts(live, n.div_ceil(64));
         let (mut memo_xid, mut memo_aborted) = (0u32, false);
         for i in 0..n {
@@ -198,9 +198,9 @@ pub(crate) unsafe fn sift_rs_f1_vac_unit_has_aborted(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_vac_unit_collect_aborted(
-    xm: *const u32,
+    xm: &[u32],
     live: *const u64,
-    keys: *const u64,
+    keys: &[u64],
     nrows: u32,
     out_runs: *mut CKeyRun,
     max_runs: usize,
@@ -211,9 +211,9 @@ pub(crate) unsafe fn sift_rs_f1_vac_unit_collect_aborted(
     }
     let (xms, bm, ks, out) = unsafe {
         (
-            slice::from_raw_parts(xm, n),
+            xm,
             slice::from_raw_parts(live, n.div_ceil(64)),
-            slice::from_raw_parts(keys, n),
+            keys,
             slice::from_raw_parts_mut(out_runs, max_runs),
         )
     };

@@ -12,6 +12,8 @@ use crate::vexpr::ordered_set_scan::open_scan_run_inner;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum ScanExecOp {
@@ -74,7 +76,10 @@ unsafe fn rewrite_count_rows_spec(
         let aggs = pg_alloc_in::<CSiftAggCall>(cx, naggs, 0, false)?;
         *copy = *src;
         ptr::copy_nonoverlapping(src.agg, aggs, naggs);
-        sift_rs_exec_rewrite_count_rows(aggs, (*copy).naggs);
+        sift_rs_exec_rewrite_count_rows(
+            opt_slice_mut(aggs, (*copy).naggs.max(0) as usize),
+            (*copy).naggs,
+        );
         (*copy).agg = aggs;
         Ok(copy)
     }
@@ -229,7 +234,13 @@ unsafe fn exec_agg_path_avgs_ok_inner(
             ..SiftCoreBArgs::default()
         };
         cb_scan(ScanExecOp::PathAvgBoundProbe as u32, &mut pa)?;
-        safe = unsafe { sift_rs_exec_path_avg_bounds_ok(n, nulls.as_ptr(), fvals.as_ptr()) };
+        safe = unsafe {
+            sift_rs_exec_path_avg_bounds_ok(
+                n,
+                opt_slice(nulls.as_ptr(), n.max(0) as usize),
+                opt_slice(fvals.as_ptr(), n.max(0) as usize),
+            )
+        };
     }
     let mut set_a = SiftCoreBArgs {
         p0: st,

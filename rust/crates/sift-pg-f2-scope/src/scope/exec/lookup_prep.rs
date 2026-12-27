@@ -162,7 +162,7 @@ fn table_insert(
     tk: &[Datum],
     vals: &[Datum],
     nulls: &[bool],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let (nk, no) = (tbl.nkeys, tbl.nout);
     if tbl.nrows * 2 >= tbl.cap {
@@ -249,7 +249,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     sp: *const c_void,
     out: &mut *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2_scope_lookup_free(out);

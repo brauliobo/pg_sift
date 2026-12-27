@@ -137,7 +137,7 @@ pub(crate) unsafe fn stor_rel_info(rel: *mut HostRel, loc_out: *mut c_void) -> S
     r
 }
 #[inline]
-pub(crate) unsafe fn stor_rel_att(rel: *mut HostRel, idx: i32) -> SiftF2StorReq {
+pub(crate) fn stor_rel_att(rel: *mut HostRel, idx: i32) -> SiftF2StorReq {
     let mut r = SiftF2StorReq::default().with_i32s([8, idx]).p(0, rel);
     st_fast(1, &mut r);
     r

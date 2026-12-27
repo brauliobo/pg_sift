@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_struct_epoch_floor(rel: *mut HostRel) -> u64 {
 }
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_crt_test_f2_epoch_leave(relid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::crt::host::leaf::actions::shm_test_epoch_leave(u64::from(relid), err) }
+    unsafe { crate::crt::host::leaf::actions::shm_test_epoch_leave(u64::from(relid), &mut *err) }
 }
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_crt_test_f2_epoch_stats(
@@ -256,7 +256,7 @@ pub(crate) unsafe fn sift_crt_test_f2_epoch_stats(
                 fcinfo.cast(),
                 &mut vals,
                 result_ret,
-                err,
+                &mut *err,
             )
         })
     } {
@@ -483,7 +483,7 @@ pub unsafe extern "C" fn sift_comb_submit(
         let mut force_lead = false;
         loop {
             let mut err_ptr = ptr::null_mut();
-            let rc = sift_rs_comb_submit(a, q, ops, ctx, req, used, force_lead, &mut err_ptr);
+            let rc = sift_rs_comb_submit(a, q, &*ops, ctx, req, used, force_lead, &mut err_ptr);
             if rc == 0 {
                 return;
             }

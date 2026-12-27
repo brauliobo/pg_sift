@@ -1,4 +1,6 @@
 use crate::preagg::pdl::lookup::*;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
     entry: *mut CLookupDirtyView,
     r: *const CPdlListLookupResolved,
@@ -26,7 +28,12 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
             if do_bloom {
                 let (keys_p, keys_n) =
                     unsafe { (*(dst.cast::<*const i64>()), *(dst.add(24).cast::<u32>())) };
-                unsafe { crate::host::sift_rs_lookup_bloom_union(keys_p, keys_n, bloom) }?;
+                unsafe {
+                    crate::host::sift_rs_lookup_bloom_union(
+                        opt_slice(keys_p, keys_n as usize),
+                        bloom,
+                    )
+                }?;
             }
             Ok(())
         };
@@ -227,10 +234,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
                 let card = palloc_pg(ncols.max(1) as usize, true)?.cast::<u8>();
                 let indkey = sift_pdl_indkey(index.cast());
                 let (pk, cols) = ((*cache).fact_pk, (*source.schema).cols.cast::<CPdlColDef>());
-                for (c, d) in sift_pg_base::guard::opt_slice(cols, ncols as usize)
-                    .iter()
-                    .enumerate()
-                {
+                for (c, d) in opt_slice(cols, ncols as usize).iter().enumerate() {
                     let att = i32::from(*indkey.add((d.attno - 1) as usize));
                     let is_wide = d.lanes > 1;
                     let is_der = (d.flags & 96) != 0; // SIFT_COLD_DERIVED
@@ -352,8 +356,7 @@ pub unsafe fn sift_derived_cache_prefetch_fks(
             let mut m = 0i32;
             (crate::host::sift_rs_entity_filter_missing_fks(
                 (*c).rs_cache,
-                fks,
-                nfks,
+                opt_slice_mut(fks, nfks.max(0) as usize),
                 last_fk_valid,
                 last_fk,
                 &mut m,

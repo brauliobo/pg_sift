@@ -272,7 +272,7 @@ pub unsafe fn sift_rs_pb_walk_step(
 pub unsafe fn sift_rs_pb_mut_step(
     ctx: *mut c_void,
     node: *mut c_void,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let m = &mut *ctx.cast::<MutCtx<'_>>();

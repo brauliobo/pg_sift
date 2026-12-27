@@ -91,7 +91,7 @@ impl NamedPartsHostState {
             _ => ptr::null(),
         }
     }
-    fn call(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+    fn call(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::default();
         let st = f(&mut eb);
         status_to_err(st, &eb)

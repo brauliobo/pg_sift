@@ -222,7 +222,7 @@ unsafe fn slab_owner_inner(
                 loc,
                 head,
                 stamp,
-                starts.as_ptr(),
+                &starts,
                 ends.as_ptr(),
                 owners.as_ptr(),
                 starts.len() as u32,

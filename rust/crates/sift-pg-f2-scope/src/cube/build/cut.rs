@@ -414,7 +414,7 @@ pub(super) unsafe fn granule_cut(
         let mut seen_gen = 0u32;
         if fold_members {
             status = sift_rs_f2a_sbld_fold_members(
-                b, rows, map, mset.runs, mset.nruns, mset.nuniq, &mut folds, err,
+                &mut *b, rows, map, mset.runs, mset.nruns, mset.nuniq, &mut folds, err,
             );
             if status.is_ok() {
                 seen = palloc_in(v.gran_cx, size_of::<u32>() * (mset.nuniq as usize), true)
@@ -462,7 +462,7 @@ pub(super) unsafe fn granule_cut(
                 }
             }
             if (mset.head >> 32) != u64::from(ord) {
-                sift_rs_f2a_sbld_ref_append(k, gidx, SIFT_SCOPE_INLINE_SCAN);
+                sift_rs_f2a_sbld_ref_append(&mut *k, gidx, SIFT_SCOPE_INLINE_SCAN);
                 status = close_ref(b, v, k, err);
                 continue;
             }
@@ -552,7 +552,7 @@ pub(super) unsafe fn granule_cut(
                             }
                         }
                         status = sift_rs_f2a_sbld_l1_push_rows(
-                            b,
+                            &mut *b,
                             k,
                             rows,
                             rids.as_ptr(),
@@ -596,7 +596,7 @@ pub(super) unsafe fn granule_cut(
                 }
             }
             if status.is_ok() {
-                sift_rs_f2a_sbld_ref_append(k, gidx, slice);
+                sift_rs_f2a_sbld_ref_append(&mut *k, gidx, slice);
                 if independent {
                     status = sift_rs_f2a_sbld_flush_l1(b, k, false, err);
                 }

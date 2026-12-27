@@ -61,11 +61,11 @@ pub(crate) unsafe fn sift_manifest_find_entry(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_manifest_read_leaf_from(
+pub(crate) fn sift_manifest_read_leaf_from(
     rel: *mut sift_abi::HostRel,
     key: *const u8,
 ) -> CSiftManifestRead {
-    let r = unsafe { crate::f2::manifest::mf::rt_read::sift_manifest_read_leaf_from(rel, key) };
+    let r = crate::f2::manifest::mf::rt_read::sift_manifest_read_leaf_from(rel, key);
     CSiftManifestRead {
         entries: r.entries,
         n: r.n,

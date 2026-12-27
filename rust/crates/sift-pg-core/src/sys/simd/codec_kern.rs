@@ -1,5 +1,6 @@
 use core::ffi::c_void;
 use core::slice;
+use sift_pg_base::guard::opt_slice;
 use sift_simd::bits::{bytes_to_bits_scalar, count_nonzero_u8_scalar};
 use sift_simd::codec::{
     I64StatsDelta, alp_f8_from_keys_scalar, alprd_decode_f8_scalar, bss_decode_f8_scalar,
@@ -252,10 +253,10 @@ pub(crate) unsafe fn call_for_i64_u<T>(
 #[allow(clippy::too_many_arguments)]
 #[inline(always)]
 pub(crate) unsafe fn call_alprd_f8(
-    codes: *const u8,
-    clen: u64,
-    rights: *const u8,
-    rlen: u64,
+    codes: &[u8],
+
+    rights: &[u8],
+
     dict: *const u16,
     nd: u8,
     rb: u8,
@@ -274,8 +275,8 @@ pub(crate) unsafe fn call_alprd_f8(
         if !dict.is_null() {
             d[..nd_clamped].copy_from_slice(slice::from_raw_parts(dict, nd_clamped));
         }
-        let cs = crate::guard::opt_slice(codes, clen as usize);
-        let rs = crate::guard::opt_slice(rights, rlen as usize);
+        let cs = codes;
+        let rs = rights;
         f(
             cs,
             rs,
@@ -679,10 +680,8 @@ pub unsafe extern "C" fn cc_alprd_decode_f8_sc(
 ) -> bool {
     unsafe {
         call_alprd_f8(
-            codes,
-            clen,
-            rights,
-            rlen,
+            opt_slice(codes, clen as usize),
+            opt_slice(rights, rlen as usize),
             dict,
             nd,
             rb,

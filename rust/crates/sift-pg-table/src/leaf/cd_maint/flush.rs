@@ -1,4 +1,5 @@
 use crate::leaf::cd_maint::*;
+use sift_pg_base::guard::opt_slice;
 /* ---- Flush / Relocate / Fallback (`cd_flush.rs` + `sift_delta_writer`) ---- */
 pub unsafe fn cdf_item_part_id(cd_p: *const c_void, ord: *const c_int, idx: c_int) -> u64 {
     unsafe {
@@ -81,7 +82,10 @@ fn cdf_relocate_stale(
                 let oi = *ord.add(k as usize);
                 let it = &mut *cd.items.add(oi as usize);
                 let mut h: CSiftColDeltaEntryHdr = core::ptr::read(it.rec.cast());
-                if sift_rs_all_gens_present_sorted(&h.part_gen, 1, live, parts.len() as c_int) {
+                if sift_rs_all_gens_present_sorted(
+                    opt_slice(&h.part_gen, 1.max(0) as usize),
+                    opt_slice(live, (parts.len() as c_int).max(0) as usize),
+                ) {
                     it.manifest_gen = mgen;
                     continue;
                 }
@@ -542,9 +546,9 @@ pub unsafe fn cdf_flush_part_try(
     mut lo: c_int,
     hi: c_int,
     next_u64: u64,
-    mo: *mut c_int,
-    re: *mut u64,
-    pr: *mut u64,
+    mo: &mut c_int,
+    re: &mut u64,
+    pr: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

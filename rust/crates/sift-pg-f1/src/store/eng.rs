@@ -1,3 +1,5 @@
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) mod prelude {
     pub(crate) use crate::abi::src::SiftF1SrcC;
@@ -212,12 +214,20 @@ pub(crate) unsafe fn dirpart_arrange_rs(
     e: *const c_void,
     segs: *mut CSiftSegEntry,
     n: c_int,
-    parts: *mut *mut CSiftDirPart,
+    parts: &mut *mut CSiftDirPart,
     ng_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let cap = sift_dirchain_leaf_cap();
-    let ng = unsafe { sift_rs_dirpart_arrange(e.cast(), segs.cast(), n, cap, parts) };
+    let ng = unsafe {
+        sift_rs_dirpart_arrange(
+            e.cast(),
+            opt_slice_mut(segs.cast(), n as usize),
+            n,
+            cap,
+            parts,
+        )
+    };
     if ng < 0 {
         let rname = rel_name_string(index);
         let msg = format!(
@@ -277,7 +287,7 @@ pub(crate) fn cseg_zone_rs(
     col: i32,
     u: u32,
     z: &mut CSiftCZone,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a =
         pg_leaf!(StoreCatalog; n0: 3, p0: seg, p1: ptr::from_mut(z), i0: i64::from(col), n1: u);
@@ -405,7 +415,7 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
             }
             let zl = ((*ctx).nleaf.max(0) as usize).min(2);
             let mut cnt = 0usize;
-            for &seg in sift_pg_base::guard::opt_slice(segs, ns) {
+            for &seg in opt_slice(segs, ns) {
                 let (schema, _, nsb, _, _) = cseg_meta_query(seg);
                 for u in 0..nsb {
                     let mut ra = pg_leaf!(InspectRuntime; n0: 16, p0: seg, n2: u);

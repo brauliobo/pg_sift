@@ -153,7 +153,7 @@ pub unsafe fn ops_leaf_top_key(
     }
 }
 /* ---- Upgrade host hooks ---- */
-pub unsafe fn upg_open_try(relid: u32, ro: *mut *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn upg_open_try(relid: u32, ro: *mut *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_f2_pg_upg_op_try(
             1,
@@ -329,7 +329,7 @@ fn rel_natts(rel: *mut HostRel) -> Result<c_int, SiftError> {
     })?;
     Ok(n as c_int)
 }
-pub unsafe fn def_natts(rel: *mut HostRel) -> c_int {
+pub fn def_natts(rel: *mut HostRel) -> c_int {
     rel_natts(rel).unwrap_or(0)
 }
 fn leaf_is_path(s: &CSiftF2Store, leaf: c_int) -> bool {
@@ -443,7 +443,7 @@ pub unsafe fn def_attach_scan_try(
                     *enc_fail = true;
                     sift_defaults_free(d);
                 } else {
-                    (*tbl_extra(store_p)).defaults = d.cast();
+                    (*tbl_extra(&*store_p)).defaults = d.cast();
                     store.spec.defaults = bytes.cast();
                     store.spec.defaults_len = len;
                     store.spec.defaults_stamp = dr.stamp;
@@ -572,7 +572,9 @@ pub unsafe fn def_build_col_remap_try(
                 sift_pg_base::guard::free_opt(num_ptr);
             }
             let none: CSiftSchemaDefaults = zeroed();
-            let cat = (*tbl_extra(store_p)).defaults.cast::<CSiftSchemaDefaults>();
+            let cat = (*tbl_extra(&*store_p))
+                .defaults
+                .cast::<CSiftSchemaDefaults>();
             let mut bad = 0i16;
             let chk = sift_defaults_check(pd, if cat.is_null() { &none } else { cat }, &mut bad);
             sift_defaults_free(pd);

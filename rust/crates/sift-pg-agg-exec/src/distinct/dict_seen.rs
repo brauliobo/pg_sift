@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_dictseen_part(d: *mut SiftRsDictSeen, src: *const CSiftDic
         st.pending_lens = tmp_lens;
     }
 }
-pub unsafe fn sift_rs_dictseen_exact(d: *mut SiftRsDictSeen, count: *mut u64) -> bool {
+pub unsafe fn sift_rs_dictseen_exact(d: *mut SiftRsDictSeen, count: &mut u64) -> bool {
     unsafe {
         let Some(st) = d.as_mut() else {
             return false;
@@ -156,7 +156,7 @@ pub unsafe fn sift_rs_dictseen_exact(d: *mut SiftRsDictSeen, count: *mut u64) ->
         st.pending_data = tmp_data;
         st.pending_lens = tmp_lens;
         let cnt = exact.unwrap_or_else(|| st.inner.count());
-        sift_pg_base::guard::write_opt(count, cnt);
+        *count = cnt;
         exact.is_some()
     }
 }
@@ -176,8 +176,8 @@ pub unsafe fn sift_rs_dictseen_drain(d: *mut SiftRsDictSeen) {
 }
 pub unsafe fn sift_rs_dictseen_next_emit(
     d: *mut SiftRsDictSeen,
-    bytes_out: *mut *const u8,
-    len_out: *mut u32,
+    bytes_out: &mut *const u8,
+    len_out: &mut u32,
 ) -> bool {
     unsafe {
         let Some(st) = d.as_mut() else {
@@ -196,8 +196,8 @@ pub unsafe fn sift_rs_dictseen_next_emit(
         } else {
             st.pending_data.as_ptr().add(off)
         };
-        sift_pg_base::guard::write_opt(bytes_out, ptr_val);
-        sift_pg_base::guard::write_opt(len_out, len);
+        *bytes_out = ptr_val;
+        *len_out = len;
         true
     }
 }

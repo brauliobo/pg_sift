@@ -52,7 +52,7 @@ binary_kernel!(
 /// Caller must ensure the required AArch64 NEON/CRC features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn bits_count_neon(words: &[u64]) -> u64 {
+pub fn bits_count_neon(words: &[u64]) -> u64 {
     use core::arch::aarch64::{vaddvq_u64, vdupq_n_u64, vreinterpretq_u8_u64};
     let (blocks, rest) = words.as_chunks::<2>();
     let mut acc = vdupq_n_u64(0);
@@ -66,7 +66,7 @@ pub unsafe fn bits_count_neon(words: &[u64]) -> u64 {
 /// Caller must ensure the required AArch64 NEON/CRC features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn bits_and_count_neon(a: &[u64], b: &[u64]) -> u64 {
+pub fn bits_and_count_neon(a: &[u64], b: &[u64]) -> u64 {
     use core::arch::aarch64::{vaddvq_u64, vdupq_n_u64, vreinterpretq_u8_u64};
     let n = a.len().min(b.len());
     let ((a, a_rest), (b, b_rest)) = (a[..n].as_chunks::<2>(), b[..n].as_chunks::<2>());
@@ -84,7 +84,7 @@ pub unsafe fn bits_and_count_neon(a: &[u64], b: &[u64]) -> u64 {
 /// Caller must ensure the required AArch64 NEON/CRC features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn count_nonzero_u8_neon(a: &[u8]) -> u32 {
+pub fn count_nonzero_u8_neon(a: &[u8]) -> u32 {
     use core::arch::aarch64::{vceqq_u8, vdupq_n_u8, vmvnq_u8};
     let zero = vdupq_n_u8(0);
     let (blocks, rest) = a.as_chunks::<16>();
@@ -95,7 +95,7 @@ pub unsafe fn count_nonzero_u8_neon(a: &[u8]) -> u32 {
 /// Caller must ensure the required AArch64 NEON/CRC features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn bytes_to_bits_neon(flags: &[u8], invert: bool, out: &mut [u8]) {
+pub fn bytes_to_bits_neon(flags: &[u8], invert: bool, out: &mut [u8]) {
     use core::arch::aarch64::{vceqq_u8, vdupq_n_u8, vmvnq_u8};
     let zero = vdupq_n_u8(0);
     bytes_to_bits_by(flags, invert, out, |f: &[u8; 16]| {
@@ -108,7 +108,7 @@ pub unsafe fn bytes_to_bits_neon(flags: &[u8], invert: bool, out: &mut [u8]) {
 /// Caller must ensure the required AArch64 NEON/CRC features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn bits_to_flags_neon(bits: &[u64], n: usize, flags: &mut [u8]) {
+pub fn bits_to_flags_neon(bits: &[u64], n: usize, flags: &mut [u8]) {
     use core::arch::aarch64::{vandq_u8, vceqq_u8, vdupq_n_u8, vqtbl1q_u8};
     const SHUF: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1];
     const BMASK: [u8; 16] = [1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128];

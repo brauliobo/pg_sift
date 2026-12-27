@@ -2,7 +2,7 @@ use super::*;
 unsafe fn emit_sec_with(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
-    nsec: *mut u32,
+    nsec: &mut u32,
     tag: u16,
     err: *mut SiftErrBuf,
     body: impl FnOnce() -> SiftStatus,
@@ -20,7 +20,7 @@ unsafe fn emit_sec_with(
 unsafe fn emit_stream_sec(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
-    nsec: *mut u32,
+    nsec: &mut u32,
     tag: u16,
     sec: *const SiftScopeSectionC,
     err: *mut SiftErrBuf,

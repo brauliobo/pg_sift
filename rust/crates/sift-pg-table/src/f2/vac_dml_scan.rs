@@ -299,7 +299,7 @@ pub unsafe fn sift_rs_f2_bound_key_inc(key: *mut u8) -> bool {
 pub unsafe fn sift_rs_f2_val_bmp_new(
     nb: u64,
     budget_bytes: usize,
-    step_out: *mut u64,
+    step_out: &mut u64,
 ) -> *mut c_void {
     let bmp = F2ValidateBitmap::new(nb, budget_bytes);
     unsafe { sift_pg_base::guard::write_opt(step_out, bmp.step) };

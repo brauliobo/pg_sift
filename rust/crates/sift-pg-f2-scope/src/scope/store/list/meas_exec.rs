@@ -118,15 +118,11 @@ fn write_inferred_lists(dst: &mut CSiftScopeListMeasures, items: &[InferredListM
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_list_value_leaf(
-    cols: *const ListColMetaFfi,
-    ncols: u32,
-    leaf: i32,
-) -> bool {
+pub(crate) fn sift_rs_f2b_list_value_leaf(cols: &[ListColMetaFfi], leaf: i32) -> bool {
     if leaf < 0 {
         return false;
     }
-    let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
+    let cs = to_col_metas(cols);
     list_value_leaf(&cs, leaf as usize)
 }
 pub(crate) fn sift_rs_f2b_lists_possible(
@@ -137,16 +133,11 @@ pub(crate) fn sift_rs_f2b_lists_possible(
     let cs = to_col_metas(cols);
     lists_possible(has_parent, usize::from(cur_nmeas), &cs)
 }
-pub(crate) unsafe fn sift_rs_f2b_list_reads(
-    has_parent: bool,
-    cols: *const ListColMetaFfi,
-    ncols: u32,
-    leaf: i32,
-) -> bool {
+pub(crate) fn sift_rs_f2b_list_reads(has_parent: bool, cols: &[ListColMetaFfi], leaf: i32) -> bool {
     if leaf < 0 {
         return false;
     }
-    let cs = to_col_metas(unsafe { opt_slice(cols, ncols as usize) });
+    let cs = to_col_metas(cols);
     list_reads(has_parent, &cs, leaf as usize)
 }
 pub(crate) unsafe fn sift_rs_f2b_lists_validate_bind(
@@ -297,14 +288,14 @@ pub(crate) unsafe fn sift_rs_f2b_lists_infer(
     has_parent: bool,
     base_nmeas: u16,
     nparts: u32,
-    cols: *const ListColMetaFfi,
-    ncols: u32,
+    cols: &[ListColMetaFfi],
+
     scan_ctx: *mut c_void,
     scan_cb: ListScanPartCb,
     lists_out: *mut CSiftScopeListMeasures,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let cs = to_col_metas(opt_slice(cols, ncols as usize));
+        let cs = to_col_metas(cols);
         let mut host = PgListInferHost {
             ctx: scan_ctx,
             scan_cb,

@@ -300,17 +300,17 @@ pub unsafe fn sift_store_partition_dirty(tv: *const CSiftPartTailView, dirty: *m
     }
 }
 pub unsafe fn sift_store_partition_in_window(
-    s: *const CSiftStoreScan,
+    s: &CSiftStoreScan,
     tv: *const CSiftPartTailView,
     e: *const CSiftPartitionEntry,
     dirty: *const bool,
 ) -> bool {
     unsafe {
         let d = [*dirty, *dirty.add(1)];
-        store_partition_in_window_impl(&*s, &*tv, &*e, &d)
+        store_partition_in_window_impl(s, &*tv, &*e, &d)
     }
 }
-pub(crate) unsafe fn sift_f2_dyn_prune_granule(
+pub(crate) fn sift_f2_dyn_prune_granule(
     rel: *mut sift_abi::HostRel,
     schema: *const CSiftColSchema,
     pin: *mut CSiftF2PartPin,
@@ -344,10 +344,10 @@ pub unsafe extern "C" fn sift_store_granule_prune(
         store_granule_prune_impl(p, g, count_stats, out_decided, out_exceptions)
     })
 }
-pub unsafe fn sift_store_pred_likely_selective(p: *const CSiftStorePart) -> bool {
+pub unsafe fn sift_store_pred_likely_selective(p: &CSiftStorePart) -> bool {
     unsafe {
-        let o = &*(*(*p).s).o;
-        let has_out_only = (*(*p).r).has_out_only;
+        let o = &*(*p.s).o;
+        let has_out_only = (*p.r).has_out_only;
         let preds = crate::guard::opt_slice(o.preds, o.npreds.max(0) as usize);
         let ops: Vec<c_int> = preds.iter().map(|pr| pr.op).collect();
         pred_ops_likely_selective(has_out_only, &ops)

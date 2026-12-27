@@ -119,13 +119,10 @@ fn quarantine_backpressure_inner(
         })
     }
 }
-pub unsafe fn sift_fsm_quarantine_backpressure_min(
-    rel: *mut sift_abi::HostRel,
-    min_blocks: u64,
-) -> bool {
+pub fn sift_fsm_quarantine_backpressure_min(rel: *mut sift_abi::HostRel, min_blocks: u64) -> bool {
     pg_call_res(rel, || quarantine_backpressure_inner(rel, min_blocks, 0))
 }
-pub(crate) unsafe fn sift_fsm_quarantine_backpressure_for(
+pub(crate) fn sift_fsm_quarantine_backpressure_for(
     rel: *mut sift_abi::HostRel,
     extra_blocks: u64,
 ) -> bool {
@@ -133,7 +130,7 @@ pub(crate) unsafe fn sift_fsm_quarantine_backpressure_for(
         quarantine_backpressure_inner(rel, SIFT_FSM_PIN_MIN_BLOCKS, extra_blocks)
     })
 }
-pub(crate) unsafe fn sift_fsm_quarantine_backpressure(rel: *mut sift_abi::HostRel) -> bool {
+pub(crate) fn sift_fsm_quarantine_backpressure(rel: *mut sift_abi::HostRel) -> bool {
     pg_call_res(rel, || {
         quarantine_backpressure_inner(rel, SIFT_FSM_PIN_MIN_BLOCKS, 0)
     })

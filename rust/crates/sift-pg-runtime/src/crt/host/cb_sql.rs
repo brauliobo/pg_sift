@@ -64,7 +64,7 @@ pub(crate) unsafe extern "C" fn sift_crt_rescan_relation(
     is_derived: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::crt::host::leaf::op::rescan_one_body(relid, is_derived, err) }
+    unsafe { crate::crt::host::leaf::op::rescan_one_body(relid, is_derived, &mut *err) }
 }
 pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
     candidate: *mut c_void,
@@ -72,7 +72,7 @@ pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
     emit: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sql::sift_crt_status_one(candidate.cast(), row.cast(), emit, err) }
+    unsafe { sql::sift_crt_status_one(candidate.cast(), row.cast(), emit, &mut *err) }
 }
 #[inline]
 unsafe fn fc_relid(fc: *mut c_void) -> u32 {

@@ -290,21 +290,15 @@ pub unsafe fn sift_rs_vx_str_substr(
         }
     }
 }
-pub unsafe fn sift_rs_vx_like_ascii_ic(
+pub fn sift_rs_vx_like_ascii_ic(
     shape: u32,
     c_ctype: bool,
     has_ik: bool,
-    needle: *const u8,
-    nlen: u32,
-    s: *const u8,
-    slen: u32,
+    needle: &[u8],
+
+    s: &[u8],
 ) -> i32 {
-    let (nd, sb) = unsafe {
-        (
-            opt_slice(needle, nlen as usize),
-            opt_slice(s, slen as usize),
-        )
-    };
+    let (nd, sb) = (needle, s);
     like_ascii_ic(shape, c_ctype, has_ik, nd, sb)
 }
 pub unsafe fn sift_rs_vx_concat_valid(
@@ -334,7 +328,7 @@ pub unsafe fn sift_rs_vx_concat_valid(
         }
     }
 }
-pub unsafe fn sift_rs_vx_vword(v: &CSiftVec, w: c_int, n: u16) -> u64 {
+pub fn sift_rs_vx_vword(v: &CSiftVec, w: c_int, n: u16) -> u64 {
     let nw = words_for_rows(n);
     let tail = tail_mask_u16(n);
     let v_opt = vec_valid_opt(v, nw);

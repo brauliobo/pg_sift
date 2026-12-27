@@ -36,7 +36,7 @@ pub(super) fn term_close(c: &mut CSiftSegCursor) {
 }
 pub(super) unsafe fn term_open(
     c: &mut CSiftSegCursor,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let pool = &mut *c.pool;
@@ -79,7 +79,7 @@ pub unsafe fn sift_rs_r3_seg_cursor(
     lo: *const u8,
     lolen: c_int,
     out: *mut *mut CSiftSegCursor,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut cxt = ptr::null_mut();
@@ -139,7 +139,7 @@ pub unsafe fn sift_rs_r3_seg_cursor_doc(
     dl: *mut u16,
     fdl: *mut *const u16,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = &mut *c;
@@ -246,8 +246,8 @@ pub unsafe fn sift_rs_r3_seg_cursor_term(
     term: *mut *const u8,
     len: *mut c_int,
     info: *mut SiftTermInfo,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    out_ok: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = &mut *c;
@@ -303,7 +303,7 @@ pub unsafe fn sift_rs_r3_seg_cursor_posting(
     rec: *mut *const u8,
     len: *mut u32,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = &mut *c;
@@ -406,7 +406,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_stats(
             ptr::null(),
             0,
             &raw mut c,
-            err
+            &mut *err
         ));
         let (mut n, mut sum) = (0u64, 0u64);
         loop {
@@ -417,7 +417,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_live_stats(
                 &raw mut dl,
                 &raw mut fdl,
                 &raw mut ok,
-                err,
+                &mut *err,
             );
             if st != SiftStatus::Ok {
                 sift_seg_cursor_close(c);

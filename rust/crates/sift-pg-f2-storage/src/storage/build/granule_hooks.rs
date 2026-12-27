@@ -258,7 +258,7 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
     to_out: &mut c_int,
     si_out: &mut *mut c_void,
     wide_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *wide_out = false;
@@ -352,7 +352,7 @@ unsafe fn open_l0_granule_batch(
     _rel: *mut c_void,
     b: *const u8,
     v_out: &mut CGranuleView,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(u32, u32, u32), SiftStatus> {
     unsafe {
         let hdr = &*b.cast::<CL0BatchKeyHeader>();
@@ -386,7 +386,7 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
     b: *const u8,
     tid: u64,
     want_cols: *const bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut v: CGranuleView = zeroed();
@@ -460,7 +460,7 @@ pub unsafe fn sift_f2d_l0_granule_batch_tids_try(
     rel: *mut HostRel,
     b: *const u8,
     tids: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut v: CGranuleView = zeroed();
@@ -621,7 +621,7 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
     est_rows: u64,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_ptr = ptr::null_mut();
@@ -688,7 +688,7 @@ pub unsafe fn sift_f2d_uniq_filter_add_cols_try(
     cols: *const c_void,
     ncols: c_int,
     nrows: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let br = &mut *b.cast::<UniqFilterBuild>();

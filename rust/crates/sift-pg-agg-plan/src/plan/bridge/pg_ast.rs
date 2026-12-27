@@ -330,7 +330,7 @@ pub fn bms_members(bms: PgPtr) -> Vec<u32> {
     }
     members
 }
-pub unsafe fn guard_bool<F>(out_b: *mut bool, err: *mut SiftErrBuf, f: F) -> SiftStatus
+pub unsafe fn guard_bool<F>(out_b: &mut bool, err: &mut SiftErrBuf, f: F) -> SiftStatus
 where
     F: FnOnce(&mut PgCteHost) -> Result<bool, SiftError>,
 {

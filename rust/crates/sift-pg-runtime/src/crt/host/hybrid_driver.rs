@@ -426,7 +426,7 @@ unsafe fn finish_tidbridge_chunk(
     count: u64,
     chunk: &str,
     unit: &str,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if count == 0 {

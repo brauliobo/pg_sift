@@ -52,8 +52,8 @@ pub unsafe fn sift_dkey_init(k: *mut CSiftBytes, cx: *mut sift_abi::HostMemCtx) 
         };
     }
 }
-pub unsafe fn sift_dkey_reset(k: *mut CSiftBytes) {
-    unsafe { (*k).len = 0 };
+pub fn sift_dkey_reset(k: &mut CSiftBytes) {
+    k.len = 0;
 }
 pub unsafe fn sift_dkey_free(k: *mut CSiftBytes) {
     unsafe {

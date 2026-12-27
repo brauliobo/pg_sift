@@ -429,7 +429,7 @@ pub(crate) unsafe fn seg_points_read_impl(
 }
 pub(crate) unsafe fn sift_rs_seg_points_read(
     seg: *mut SiftColSegmentC,
-    out: *mut *const PointLeafC,
+    out: &mut *const PointLeafC,
 ) -> Result<(), SiftError> {
     unsafe {
         let p = seg_points_read_impl(seg)?;

@@ -1,6 +1,8 @@
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 pub(crate) use crate::f2::preagg::pdl::derived_par::sift_derived_refresh_max_workers;
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_derived_ops(index: *mut sift_abi::HostRel) -> *const c_void {
@@ -582,7 +584,7 @@ pub(super) unsafe fn build_parts_cb(
             sift_host_derived_ops_has_finish(ops.cast()),
             run.more,
             building,
-            sift_host_derived_spec_is_global(ops.cast(), spec),
+            sift_host_derived_spec_is_global(ops.cast(), &*spec),
         ) {
             sift_host_derived_ops_finish(ops.cast(), index, spec, previous, build.cast());
         }
@@ -696,13 +698,10 @@ pub(super) unsafe fn unchanged_sources_cb(
             kept = host_alloc_bytes((fcount as usize) * size_of::<u64>(), false).cast::<u64>();
             pg_global::result(|| {
                 sift_rs_derived_unchanged_sources(
-                    (*previous).epochs,
-                    (*previous).validated.count,
-                    (*fresh).epochs,
-                    fcount,
-                    cd_parts,
-                    ncd,
-                    kept,
+                    opt_slice((*previous).epochs, (*previous).validated.count as usize),
+                    opt_slice((*fresh).epochs, fcount as usize),
+                    opt_slice(cd_parts, ncd.max(0) as usize),
+                    opt_slice_mut(kept, fcount as usize),
                     &mut nkept,
                 )
             });

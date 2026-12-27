@@ -1,3 +1,4 @@
+use crate::guard::opt_slice;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -80,7 +81,7 @@ unsafe fn same_bytes_opt(a: *const u8, b: *const u8, n: usize) -> bool {
     if a.is_null() || b.is_null() {
         return false;
     }
-    unsafe { crate::guard::opt_slice(a, n) == crate::guard::opt_slice(b, n) }
+    unsafe { opt_slice(a, n) == opt_slice(b, n) }
 }
 pub(crate) unsafe fn same_part_spec(
     a_ptr: *const sift_pg_base::abi::CSiftPartSpec,
@@ -130,8 +131,8 @@ pub unsafe fn sift_r3_stg_rowbuf_drop_sub_try(
     sub: u32,
     parent: u32,
     ordered: bool,
-    out: *mut c_int,
-    _err: *mut SiftErrBuf,
+    out: &mut c_int,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out =
@@ -196,8 +197,8 @@ pub unsafe fn sift_r3_stg_cdi_changed(st: *mut HostTransactionStage) {
     unsafe { sift_cdi_cache_staged_changed(st) };
 }
 #[inline]
-pub unsafe fn sift_r3_stg_cdi_sub_aborted(st: *mut c_void) {
-    unsafe { sift_cdi_cache_sub_aborted(st) };
+pub fn sift_r3_stg_cdi_sub_aborted(st: *mut c_void) {
+    sift_cdi_cache_sub_aborted(st);
 }
 use crate::f2::storage::col_delta::srv_stage::{
     sift_cdi_cache_free, sift_cdi_cache_staged_changed, sift_cdi_cache_sub_aborted,
@@ -417,7 +418,7 @@ fn tid_htab_build(st: *mut HostTransactionStage) -> Result<(), SiftError> {
             let parts = raw_slice(*st_parts_slot(st), (*st_nparts_mut(st)).max(0) as usize);
             for (i, p) in parts.iter().enumerate() {
                 let nr = rb_n(p.rb).max(0) as usize;
-                let tids = raw_slice(rb_tid(p.rb), nr);
+                let tids = raw_slice(rb_tid(&*p.rb), nr);
                 for (r, &tid) in tids.iter().enumerate() {
                     if !sift_r3_l0_bms_is_member(p.dropped, r as c_int) {
                         tid_htab_put(st, tid, i as u32, r as u32);
@@ -475,7 +476,7 @@ fn part_holds_in(p: &CStagePart, lo: u64, hi: u64) -> bool {
         return false;
     }
     unsafe {
-        let tids = raw_slice(rb_tid(p.rb), nr);
+        let tids = raw_slice(rb_tid(&*p.rb), nr);
         for (r, &t) in tids.iter().enumerate() {
             if t >= lo && t <= hi && !sift_r3_l0_bms_is_member(p.dropped, r as c_int) {
                 return true;

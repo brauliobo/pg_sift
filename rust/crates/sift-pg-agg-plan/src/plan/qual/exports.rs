@@ -137,11 +137,7 @@ pub unsafe extern "C" fn sift_agg_bq_limit_text_pruning(
         i64::from(nquals),
     );
 }
-pub unsafe fn sift_agg_bq_text(
-    bq: *const c_void,
-    next: *mut c_int,
-    attno: *mut i16,
-) -> *const c_void {
+pub fn sift_agg_bq_text(bq: *const c_void, next: *mut c_int, attno: *mut i16) -> *const c_void {
     call_q(106, [p2u(bq), p2u(next), p2u(attno), 0, 0, 0], 0, 0)[0] as usize as *const c_void
 }
 pub unsafe extern "C" fn sift_agg_qual_private_strategy(opno: u32, opfamily: u32) -> c_int {

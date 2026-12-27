@@ -227,7 +227,7 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                             && (!hit.external
                                 || unsafe { row_has_key(&u.k, &u.row, slot, values, isnull)? })
                         {
-                            unsafe { judge(c, dirty.as_mut_ptr().cast(), at, true) };
+                            judge(c, dirty.as_mut_ptr().cast(), at, true);
                         }
                         if fr.i32s[2] == 0 {
                             break;
@@ -312,7 +312,7 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                         if !item_ptr_eq(self_t, tid)
                             && unsafe { row_has_key(&u.k, &u.row, slot, values, isnull)? }
                         {
-                            unsafe { judge(c, dirty.as_mut_ptr().cast(), tid, false) };
+                            judge(c, dirty.as_mut_ptr().cast(), tid, false);
                         }
                     }
                     Ok(())
@@ -335,7 +335,7 @@ pub unsafe fn sift_r3_uniq_key_violation_try(
     values: *const usize,
     isnull: *const bool,
     building: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2DuReq::default()
         .with_i32s([4, i32::from(building)])
@@ -698,9 +698,9 @@ pub unsafe fn sift_r3_uniq_check_live_self_try(
         st
     }
 }
-pub unsafe fn sift_r3_uniq_index_nkeyatts(index: *mut HostRel) -> c_int {
-    unsafe { index_meta(index, -1).i32s[1] }
+pub fn sift_r3_uniq_index_nkeyatts(index: *mut HostRel) -> c_int {
+    index_meta(index, -1).i32s[1]
 }
-pub unsafe fn sift_r3_uniq_index_nulls_not_distinct(index: *mut HostRel) -> bool {
-    unsafe { index_meta(index, -1).i32s[2] != 0 }
+pub fn sift_r3_uniq_index_nulls_not_distinct(index: *mut HostRel) -> bool {
+    index_meta(index, -1).i32s[2] != 0
 }

@@ -189,7 +189,7 @@ where
 pub unsafe fn rank_prefix_sort(
     st: &mut RankState,
     p: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let n = st.nrows as usize;
@@ -230,7 +230,7 @@ unsafe fn compare_raw_key(
     na: bool,
     db: usize,
     nb: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     unsafe {
         if na != nb {
@@ -464,7 +464,7 @@ pub unsafe fn rank_tie_sort(
                                 &mut nb,
                                 err,
                             ))?;
-                            compare_raw_key(rowcxt, key, da, na, db, nb, err)
+                            compare_raw_key(rowcxt, key, da, na, db, nb, &mut *err)
                         };
                         if !kp_pre {
                             let c = cmp_raw_slot(kp)?;

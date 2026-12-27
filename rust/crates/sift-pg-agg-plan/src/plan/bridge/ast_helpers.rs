@@ -685,7 +685,7 @@ pub unsafe fn sift_agg_stmt_has_node(
     }
 }
 
-pub unsafe fn sift_agg_query_is_simple_arm(
+pub fn sift_agg_query_is_simple_arm(
     q: *const c_void,
     expect_aggs: bool,
     allow_sublinks: bool,
@@ -701,16 +701,12 @@ pub unsafe fn sift_agg_collect_union_arms(
     max_arms: c_int,
     arm_ok: *mut c_void,
     arg: *mut c_void,
-    refs_out: *mut *mut c_void,
+    refs_out: &mut *mut c_void,
 ) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
-            let mut refs = if refs_out.is_null() {
-                0
-            } else {
-                p2u(*refs_out)
-            };
+            let mut refs = { p2u(*refs_out) };
             let ok = collect_union_arms_impl(
                 p2u(sq),
                 p2u(node),
@@ -721,9 +717,9 @@ pub unsafe fn sift_agg_collect_union_arms(
                 p2u(arg),
                 &mut refs,
             )?;
-            if !refs_out.is_null() {
-                *refs_out = u2p(refs);
-            }
+
+            *refs_out = u2p(refs);
+
             Ok(ok)
         })
     }

@@ -90,11 +90,11 @@ use super::dj_rt::{
     sift_pg_spool_write_row as sift_f2b_hook_spool_write_row,
 };
 use super::pg_leaf::sift_f2b_hook_log_dirty_chunks;
-pub(crate) unsafe fn sift_f2s_sorted_members(v: *mut i64, n: u32) -> u32 {
-    if n == 0 || v.is_null() {
+pub(crate) fn sift_f2s_sorted_members(v: &mut [i64], n: u32) -> u32 {
+    if n == 0 || v.is_empty() {
         return 0;
     }
-    let s = unsafe { slice::from_raw_parts_mut(v, n as usize) };
+    let s = v;
     s.sort_unstable();
     let mut dst = 0usize;
     let mut prev: Option<i64> = None;
@@ -391,7 +391,7 @@ pub(crate) unsafe fn sift_rs_f2b_key_members(
     member_type: u32,
     by_key: bool,
     out: *mut CScopeMemberArrays,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     super::run_eb(err, |eb| unsafe {
         sift_f2b_hook_key_members_exec(

@@ -262,7 +262,7 @@ pub unsafe fn sift_r3_p1_preagg_v2_plan_try(
     ng: c_int,
     plan_out: *mut c_void,
     ok_out: &mut bool,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = crate::host::sift_preagg_v2_plan(

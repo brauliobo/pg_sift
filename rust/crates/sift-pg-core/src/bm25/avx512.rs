@@ -416,7 +416,7 @@ unsafe extern "C" fn bm25_and2_avx512(
                 _ => {}
             }
         }
-        grp_and2_inline(a, b, m, o, buf, |d, x, y, w| {
+        grp_and2_inline(&*a, &*b, m, o, buf, |d, x, y, w| {
             and_wide_inline_avx512(d, x, y, w)
         });
     }
@@ -441,7 +441,7 @@ unsafe extern "C" fn bm25_or2_avx512(
                 _ => {}
             }
         }
-        grp_or2_inline(a, b, o, buf, |d, x, wx, y, wy, w| {
+        grp_or2_inline(&*a, &*b, o, buf, |d, x, wx, y, wy, w| {
             or_wide_inline_avx512(d, x, wx, y, wy, w);
         });
     }
@@ -466,7 +466,7 @@ unsafe extern "C" fn bm25_andnot_avx512(
                 _ => {}
             }
         }
-        grp_andnot_inline(a, b, o, buf, |d, x, y, wy, w| {
+        grp_andnot_inline(&*a, &*b, o, buf, |d, x, y, wy, w| {
             andnot_wide_inline_avx512(d, x, y, wy, w)
         });
     }
@@ -493,7 +493,7 @@ unsafe extern "C" fn bm25_and_count_avx512(a: *const SiftGrp, b: *const SiftGrp)
                 _ => {}
             }
         }
-        grp_and_count_inline(a, b)
+        grp_and_count_inline(&*a, &*b)
     }
 }
 #[inline(never)]

@@ -133,7 +133,7 @@ pub fn query_sorts_raise_impl(q: *const c_void) -> Result<bool, SiftError> {
         || sort_raises_impl(srt.cast(), tl.cast())?
         || set_op_sorts_raise(sop)?)
 }
-pub unsafe fn agg_query_sorts_raise(q: *const c_void) -> bool {
+pub fn agg_query_sorts_raise(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_sorts_raise_impl(q) })
 }
 pub fn aggref_raises_impl(a: *const c_void) -> Result<bool, SiftError> {
@@ -244,7 +244,7 @@ pub fn rte_has_rls_impl(
     }
     Ok(invoker_too && owner != 0 && leaf::row_security(rw[1], 0)? == RLS_ENABLED as u64)
 }
-pub unsafe fn agg_query_rte_has_rls(q: *const c_void, rte: *const c_void) -> bool {
+pub fn agg_query_rte_has_rls(q: *const c_void, rte: *const c_void) -> bool {
     ile_pg_entry!(true, { rte_has_rls_impl(q, rte, false) })
 }
 pub fn root_rte_has_rls_impl(
@@ -313,7 +313,7 @@ pub unsafe extern "C" fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo)
 pub(crate) fn query_reads_rls_impl(q: *const c_void) -> Result<bool, SiftError> {
     query_has_rls(&IleSafetyHost, ptr_u64(q))
 }
-pub unsafe fn agg_query_reads_rls(q: *const c_void) -> bool {
+pub fn agg_query_reads_rls(q: *const c_void) -> bool {
     ile_pg_entry!(true, { query_reads_rls_impl(q) })
 }
 pub unsafe extern "C" fn agg_relid_has_rls(relid: u32) -> bool {

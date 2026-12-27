@@ -1,6 +1,8 @@
 //! Split submodule of `pdl_pg::test_sql`.
 
 use crate::preagg::pdl::test_sql::*;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 
 pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Result<u64, SiftError> {
     let (nargs, args, isnull) = fc_args(fcinfo);
@@ -190,8 +192,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let mut next = ledger;
             next.links_base_rows = false;
             next.header.total_linked_rows = 0;
-            for rec in unsafe { sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize) }
-            {
+            for rec in unsafe { opt_slice(ledger.records, ledger.n as usize) } {
                 if rec.link.src_gen < SIFT_DERIVED_CONTRIB_GEN_BASE {
                     next.header.total_linked_rows += rec.part.nrows;
                 }
@@ -336,7 +337,13 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let mut vals = [0i64; 7];
             let fb = unsafe { sift_preagg_refresh_stats.contrib_tree_fallbacks };
-            unsafe { sift_rs_test_preagg_contrib_tree_state(rel.cast(), fb, vals.as_mut_ptr()) };
+            unsafe {
+                sift_rs_test_preagg_contrib_tree_state(
+                    rel.cast(),
+                    fb,
+                    opt_slice_mut(vals.as_mut_ptr(), 7),
+                )
+            };
             sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
             return_i64_row_rs(fcinfo, &vals)
         }
@@ -344,7 +351,11 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
             let mut vals = [0i64; 6];
             unsafe {
-                sift_rs_test_derived_granule_coverage(rel.cast(), args[1], vals.as_mut_ptr())
+                sift_rs_test_derived_granule_coverage(
+                    rel.cast(),
+                    args[1],
+                    opt_slice_mut(vals.as_mut_ptr(), 6),
+                )
             };
             sift_pdl_pg_index_close(rel, PDL_ACCESS_SHARE_LOCK)?;
             return_i64_row_rs(fcinfo, &vals)
@@ -652,7 +663,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let mut entry = [0u8; 192];
             let (parts, n) = f2t_find_parts_rs(rel.cast(), fcinfo, &mut entry)?;
             let mut by_level = [0i64; 8];
-            for p in unsafe { sift_pg_base::guard::opt_slice(parts, n as usize) } {
+            for p in unsafe { opt_slice(parts, n as usize) } {
                 let lv = (p.level as usize).min(7);
                 by_level[lv] += p.nbytes as i64;
             }

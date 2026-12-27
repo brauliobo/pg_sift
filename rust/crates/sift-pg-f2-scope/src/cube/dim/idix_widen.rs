@@ -347,7 +347,7 @@ pub(crate) unsafe fn scube_widen_inner(
 pub unsafe fn sift_rs_f2a_scube_widen(
     a: &mut SiftScopeCubeAccC,
     to: &SiftScopeShapeC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { scube_widen_inner(a, to, err) }
 }

@@ -502,8 +502,8 @@ pub(crate) unsafe fn err_to_status(e: sift_host::SiftError, err: *mut SiftErrBuf
 pub(crate) unsafe fn alloc_in_try(
     cx: *mut HostMemCtx,
     bytes: usize,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match crate::common::pg_alloc_aligned(cx, bytes, 8, false) {
@@ -519,8 +519,8 @@ pub(crate) unsafe fn alloc_in_try(
 pub(crate) unsafe fn alloc_zero_in_try(
     cx: *mut HostMemCtx,
     bytes: usize,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match crate::common::pg_alloc_aligned(cx, bytes, 8, true) {
@@ -536,7 +536,7 @@ pub(crate) unsafe fn alloc_zero_in_try(
 pub(crate) unsafe fn palloc_try(
     bytes: usize,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { alloc_in_try(core::ptr::null_mut(), bytes, out, err) }
 }
@@ -544,7 +544,7 @@ pub(crate) unsafe fn palloc_try(
 pub(crate) unsafe fn palloc0_try(
     bytes: usize,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { alloc_zero_in_try(core::ptr::null_mut(), bytes, out, err) }
 }
@@ -553,7 +553,7 @@ pub(crate) unsafe fn repalloc_try(
     p: *mut c_void,
     bytes: usize,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match crate::common::pg_realloc(p, bytes) {
@@ -566,7 +566,7 @@ pub(crate) unsafe fn repalloc_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn pfree_try(p: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn pfree_try(p: *mut c_void, _err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::common::pg_free(p) };
     SiftStatus::Ok
 }

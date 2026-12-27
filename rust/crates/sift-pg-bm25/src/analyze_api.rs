@@ -23,6 +23,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
+use sift_pg_base::guard::opt_slice;
 const SIFT_FIELD_GAP: u32 = 65536;
 const SIFT_MAX_PREFIX_INDEX: usize = 15;
 pub type SiftTextReadFn = Option<unsafe extern "C" fn(*mut c_void, c_int, *mut u8, c_int)>;
@@ -176,7 +177,15 @@ pub unsafe extern "C" fn sift_field_dl(
     dl: *mut u16,
 ) {
     let lim = read_bm25_limits();
-    unsafe { sift_rs_field_dl(terms, nterms, nfields, dl, lim.doc_length) };
+    unsafe {
+        sift_rs_field_dl(
+            opt_slice(terms, nterms as usize),
+            nterms,
+            nfields,
+            dl,
+            lim.doc_length,
+        )
+    };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_term_encode_field(
@@ -241,7 +250,7 @@ pub unsafe extern "C" fn sift_analyze_doc(
     nterms
 }
 pub unsafe fn sift_analyzer_expand_prefixes(
-    a: *mut RsAnalyzer,
+    a: &mut RsAnalyzer,
     in_terms: *const SiftTermFreq,
     nterms: c_int,
     out: &mut *mut SiftTermFreq,

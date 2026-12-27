@@ -423,10 +423,7 @@ pub unsafe fn sift_proj_host_fill_col(
     }
 }
 /* ---- `proj_ffi/am.rs` hooks ---- */
-pub unsafe fn sift_r3_pa_spool_new_try(
-    budget: u64,
-    out: &mut *mut c_void,
-) -> Result<(), SiftError> {
+pub fn sift_r3_pa_spool_new_try(budget: u64, out: &mut *mut c_void) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default()
         .with_i32s([14, 0])
         .with_u64s([budget]);
@@ -456,11 +453,11 @@ pub unsafe fn sift_r3_pa_spool_read_try(
         .with_u64s([len as u64]);
     crate::storage::root::stor::st_op_res(4, &mut r)
 }
-pub unsafe fn sift_r3_pa_spool_rewind_try(sp: *mut c_void) -> Result<(), SiftError> {
+pub fn sift_r3_pa_spool_rewind_try(sp: *mut c_void) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default().with_i32s([14, 3]).p(0, sp);
     crate::storage::root::stor::st_op_res(4, &mut r)
 }
-pub unsafe fn sift_r3_pa_spool_close(sp: *mut c_void) {
+pub fn sift_r3_pa_spool_close(sp: *mut c_void) {
     let mut r = SiftF2StorReq::default().with_i32s([8, 7]).p(0, sp);
     st_fast(2, &mut r);
 }

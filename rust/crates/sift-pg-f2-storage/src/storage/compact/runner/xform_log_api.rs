@@ -26,6 +26,7 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 thread_local! {
@@ -69,7 +70,7 @@ pub unsafe fn sift_transform_read_part_event(
 pub unsafe fn sift_transform_encode_inline(
     d: *mut CSiftTransformDraft,
     ngranules: u32,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> *mut c_void {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |raw| {
@@ -113,8 +114,8 @@ pub unsafe fn sift_transform_part_blocks(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
     keep: *const CSiftPart,
-    out_ext: *mut *mut CExtent,
-    out_n: *mut c_int,
+    out_ext: &mut *mut CExtent,
+    out_n: &mut c_int,
 ) -> bool {
     unsafe {
         sift_xform_pg_visit(18);
@@ -134,7 +135,11 @@ pub unsafe fn sift_transform_max_seq_at_version(
             return 0;
         }
         let max_seq = pg_result_out(rel, 0u64, |seq| {
-            sift_rs_xform_max_seq_at_ver(rv.dir, rv.dir_hdr.ndir, max_manifest_version, seq)
+            sift_rs_xform_max_seq_at_ver(
+                opt_slice(rv.dir, rv.dir_hdr.ndir as usize),
+                max_manifest_version,
+                seq,
+            )
         });
         sift_transform_root_free(&mut rv);
         max_seq

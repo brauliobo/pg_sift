@@ -30,7 +30,7 @@ pub(crate) fn wt_publish_switch(
     nrelease: i32,
     chain_below: u32,
     chain_below_mode: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut sw = SiftMaintSwitch::one(&old_gen, fresh);
     let chg = CSiftDirChange {
@@ -51,7 +51,7 @@ pub(crate) unsafe fn space_move_rs(
     rel: *mut sift_abi::HostRel,
     wt: *mut c_void,
     move_p: *mut CSpaceMove,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mv = &mut *move_p;
@@ -136,7 +136,7 @@ pub(crate) unsafe fn space_shift_rs(
     rel: *mut sift_abi::HostRel,
     wt: *mut c_void,
     shift_p: *mut CSpaceShift,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sh = &mut *shift_p;
@@ -175,7 +175,7 @@ pub(crate) unsafe fn space_shrink_rs(
     rel: *mut sift_abi::HostRel,
     wt: *mut c_void,
     sh_p: *mut SpaceShrinkArg,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sh = &mut *sh_p;
@@ -184,7 +184,7 @@ pub(crate) unsafe fn space_shrink_rs(
             sift_rs_f1_store_shrink(
                 rel,
                 wt,
-                sh.entry,
+                &*sh.entry,
                 sh.keep,
                 sh.budget,
                 &mut fresh,
@@ -218,7 +218,7 @@ pub(crate) unsafe fn space_shrink_rs(
 pub(crate) unsafe fn space_chain_rs(
     wt: *mut c_void,
     sc_p: *mut SpaceChainArg,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sc = &mut *sc_p;
@@ -289,9 +289,9 @@ fn run_step_with_written(
     step_id: u32,
     arg: *mut c_void,
     written: &u64,
-    done_out: *mut bool,
+    done_out: &mut bool,
     written_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(run_step_pg_op(rel, step_id, arg, done_out, err));
     *written_out = *written;
@@ -301,9 +301,9 @@ pub unsafe fn f1s_run_shift_step_rs(
     rel: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
     budget: u64,
-    done_out: *mut bool,
+    done_out: &mut bool,
     written_out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut sh = CSpaceShift {
         entry,
@@ -323,9 +323,9 @@ pub unsafe fn f1s_run_shrink_step_rs(
     entry: *const CSiftSegEntry,
     keep: u32,
     budget: u64,
-    done_out: *mut bool,
+    done_out: &mut bool,
     written_out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut sh = SpaceShrinkArg {
@@ -351,9 +351,9 @@ pub unsafe fn f1s_run_shrink_step_rs(
 pub unsafe fn f1s_run_chain_step_rs(
     rel: *mut sift_abi::HostRel,
     keep: u32,
-    done_out: *mut bool,
+    done_out: &mut bool,
     deferred_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut sc = SpaceChainArg {
         keep,
@@ -365,7 +365,7 @@ pub unsafe fn f1s_run_chain_step_rs(
     }
     st
 }
-pub fn f1s_test_space_error_rs(old_hdr: u32, new_hdr: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub fn f1s_test_space_error_rs(old_hdr: u32, new_hdr: u32, err: &mut SiftErrBuf) -> SiftStatus {
     let mut qa = pg_leaf!(InspectRuntime; n0: 12);
     unsafe { qa.read() };
     if qa.b1 {

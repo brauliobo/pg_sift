@@ -242,11 +242,11 @@ pub(crate) unsafe fn sift_rs_vac_run_compact_part(
     ngroups: c_int,
     written_inout: *mut u64,
     progress_inout: *mut bool,
-    step_out: *mut c_int,
+    step_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let pc = pctx.as_ref().ok_or_else(|| invalid_err("null pctx"))?;
-        if written_inout.is_null() || progress_inout.is_null() || step_out.is_null() {
+        if written_inout.is_null() || progress_inout.is_null() {
             return Err(invalid_err("null run_compact_part out"));
         }
         let ctx = VacCompactPartCtx {
@@ -296,10 +296,10 @@ pub(crate) unsafe fn sift_rs_vac_fold_high_cd(
     worker_paced: bool,
     written_inout: *mut u64,
     progress_inout: *mut bool,
-    step_out: *mut c_int,
+    step_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        if written_inout.is_null() || progress_inout.is_null() || step_out.is_null() {
+        if written_inout.is_null() || progress_inout.is_null() {
             return Err(invalid_err("null fold_high_cd arg"));
         }
         let (mut written, mut progress) = (*written_inout, *progress_inout);
@@ -345,47 +345,42 @@ pub(crate) unsafe fn sift_rs_vac_fold_high_cd(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_vac_hand_off(
+pub(crate) fn sift_rs_vac_hand_off(
     host_ctx: *mut c_void,
-    entries: *const CSiftPartitionEntry,
-    n: c_int,
+    entries: &[CSiftPartitionEntry],
+
     backpressure: bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if ok_out.is_null() {
-            return Err(invalid_err("null ok_out"));
-        }
-        let es = opt_slice(entries, n.max(0) as usize);
-        let infos: Vec<VacPartInfo> = es.iter().map(entry_to_info).collect();
-        let ok = run_hand_off(
-            &infos,
-            backpressure,
-            |i, bg| {
-                let r = call_run(
-                    host_ctx,
-                    20,
-                    CW14VacOp {
-                        i0: i as i32,
-                        b0: bg,
-                        ..Default::default()
-                    },
-                )?;
-                Ok((r.i0, r.b0))
-            },
-            |i| Ok(call_run_idx(host_ctx, 21, i)?.i0),
-            |i| Ok(call_run_idx(host_ctx, 22, i)?.b0),
-            |i| Ok(call_run_idx(host_ctx, 23, i)?.b0),
-            |i| Ok(call_run_idx(host_ctx, 24, i)?.b0),
-            |i| {
-                call_run_idx(host_ctx, 25, i)?;
-                Ok(())
-            },
-            || Ok(call_run(host_ctx, 26, CW14VacOp::default())?.b0),
-        )?;
-        *ok_out = ok;
-        Ok(())
-    }
+    let es = entries;
+    let infos: Vec<VacPartInfo> = es.iter().map(entry_to_info).collect();
+    let ok = run_hand_off(
+        &infos,
+        backpressure,
+        |i, bg| {
+            let r = call_run(
+                host_ctx,
+                20,
+                CW14VacOp {
+                    i0: i as i32,
+                    b0: bg,
+                    ..Default::default()
+                },
+            )?;
+            Ok((r.i0, r.b0))
+        },
+        |i| Ok(call_run_idx(host_ctx, 21, i)?.i0),
+        |i| Ok(call_run_idx(host_ctx, 22, i)?.b0),
+        |i| Ok(call_run_idx(host_ctx, 23, i)?.b0),
+        |i| Ok(call_run_idx(host_ctx, 24, i)?.b0),
+        |i| {
+            call_run_idx(host_ctx, 25, i)?;
+            Ok(())
+        },
+        || Ok(call_run(host_ctx, 26, CW14VacOp::default())?.b0),
+    )?;
+    *ok_out = ok;
+    Ok(())
 }
 struct PgVacMainHost {
     ctx: *mut c_void,
@@ -648,20 +643,17 @@ pub(crate) unsafe fn sift_rs_vac_run_step_body(
     mode: c_int,
     changed: bool,
     budget: u64,
-    step_out: *mut c_int,
-    vac_done_out: *mut bool,
-    vac_owed_out: *mut bool,
+    step_out: &mut c_int,
+    vac_done_out: &mut bool,
+    vac_owed_out: &mut bool,
 ) -> Result<(), SiftError> {
-    if step_out.is_null() || vac_done_out.is_null() || vac_owed_out.is_null() {
-        return Err(invalid_err("null run_step_body arg"));
-    }
     let mut host = PgVacMainHost { ctx: host_ctx };
     let (rstep, vdone, vowed) = run_vacuum_step_body(&mut host, mode, changed, budget)?;
-    unsafe {
-        *step_out = rstep;
-        *vac_done_out = vdone;
-        *vac_owed_out = vowed;
-    }
+
+    *step_out = rstep;
+    *vac_done_out = vdone;
+    *vac_owed_out = vowed;
+
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_vac_clean_and_reloc(

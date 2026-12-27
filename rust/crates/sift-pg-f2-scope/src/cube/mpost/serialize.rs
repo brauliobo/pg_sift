@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         let nrecs = sorted.len / rsz;
         let mut out_limit = 0u64;
         let mut out_shared = ptr::null_mut();
-        sift_f2a_scpool_meta(out_pool, &mut out_limit, &mut out_shared);
+        sift_f2a_scpool_meta(&*out_pool, &mut out_limit, &mut out_shared);
         let budget = if !ar.budget.is_null() {
             ar.budget
         } else {

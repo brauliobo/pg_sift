@@ -287,7 +287,7 @@ impl StreamOuterBatchState {
             let mut srow = -1i64;
             if self.meta.has_spine {
                 srow = two_outer_spine_probe(
-                    self.plan_ptr.cast(),
+                    &*self.plan_ptr.cast::<StreamOuterPlan>(),
                     arm_idx,
                     words,
                     row,
@@ -349,7 +349,7 @@ impl StreamOuterBatchState {
                 return;
             }
             two_outer_fill_outputs(
-                self.plan_ptr.cast(),
+                &*self.plan_ptr.cast::<StreamOuterPlan>(),
                 arm_idx,
                 words,
                 row,
@@ -383,7 +383,7 @@ impl StreamOuterBatchState {
             let out_vals = self.outputs.get_unchecked(a).values.as_ptr();
             let out_nulls = self.outputs.get_unchecked(a).nulls.as_ptr();
             let acc_ptr = self.acc.as_mut_ptr().add(group * naggs);
-            let plan_ptr = self.plan_ptr.cast();
+            let plan_ptr: *const StreamOuterPlan = self.plan_ptr.cast();
             for j in 0..naggs {
                 let bit = 1u32 << j;
                 if (counts_mask & bit) != 0 {
@@ -392,7 +392,7 @@ impl StreamOuterBatchState {
                 }
                 let mut v: Datum = 0;
                 let has_v = two_outer_direct_val(
-                    plan_ptr,
+                    &*plan_ptr,
                     *self.meta.outer_agg_arg_attno.get_unchecked(j) - 1,
                     out_vals,
                     out_nulls,
@@ -431,7 +431,14 @@ pub unsafe fn sift_two_stream_outer_size(p: *const c_void) -> usize {
     let mut meta = COuterPlanMeta::default();
     let mut kmap = [[0i8; SIFT_AGG_MAX_KEYS]; 32];
     let mut cword = [[0i64; SIFT_AGG_MAX_KEYS]; 32];
-    unsafe { two_outer_plan_meta(p.cast(), &mut meta, &mut kmap, &mut cword) };
+    unsafe {
+        two_outer_plan_meta(
+            &*p.cast::<StreamOuterPlan>(),
+            &mut meta,
+            &mut kmap,
+            &mut cword,
+        )
+    };
     let spine_bytes = if meta.has_spine && meta.spine_nrows > 0 {
         (meta.spine_nrows as usize).div_ceil(64) * size_of::<u64>()
     } else {
@@ -454,7 +461,12 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
         let mut meta = COuterPlanMeta::default();
         let mut key_map = [[0i8; SIFT_AGG_MAX_KEYS]; 32];
         let mut const_word = [[0i64; SIFT_AGG_MAX_KEYS]; 32];
-        two_outer_plan_meta(p.cast(), &mut meta, &mut key_map, &mut const_word);
+        two_outer_plan_meta(
+            &*p.cast::<StreamOuterPlan>(),
+            &mut meta,
+            &mut key_map,
+            &mut const_word,
+        );
         let mut const_valid = [0; 32];
         let mut dynamic_keys = [0; 32];
         for k in 0..meta.outer_nkeys as usize {
@@ -579,10 +591,10 @@ pub unsafe fn sift_two_stream_outer_begin_fact(b: *mut StreamOuterBatchState, es
 pub unsafe fn sift_two_stream_outer_add(
     b: *mut StreamOuterBatchState,
     words: *const *mut CSiftVec,
-    row: *const CStreamParResult,
+    row: &CStreamParResult,
     fact: u16,
 ) {
-    let (st, r) = unsafe { (&mut *b, &*row) };
+    let (st, r) = unsafe { (&mut *b, row) };
     st.add_common(
         r.arm,
         words,

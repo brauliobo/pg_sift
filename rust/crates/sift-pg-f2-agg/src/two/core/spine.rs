@@ -66,7 +66,13 @@ pub unsafe extern "C" fn sift_rs_two_preagg_alloc_key_vec(
                 }
                 {
                     let (mut base, mut typlen, mut typbyval) = (0u32, 0i16, false);
-                    sift_f2pg_two_type_info(typid, &mut base, &mut typlen, &mut typbyval, err);
+                    sift_f2pg_two_type_info(
+                        typid,
+                        &mut base,
+                        &mut typlen,
+                        &mut typbyval,
+                        &mut *err,
+                    );
                     return_on_error!(err, Ok(()));
                     let vt = sift_agg_vec_type_of(base);
                     let datum = vt == TWO_SVEC_DATUM;
@@ -313,7 +319,7 @@ fn bind_two_jexpr_in(
 unsafe fn init_one_two_jexpr(
     ctx: &mut CTwoPreaggCtx,
     kp: &CSiftTwoKeyPlan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> c_int {
     unsafe {
         let is_jx = kp.kind == TWO_KEY_JEXPR;
@@ -440,7 +446,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                                     kept,
                                     q,
                                     false,
-                                    err,
+                                    &mut *err,
                                 );
                                 return_on_error!(err, Ok(()));
                             }
@@ -449,7 +455,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                             kept,
                             ext.mapped_elem_quals.cast(),
                             &mut cr.eev_cols,
-                            err,
+                            &mut *err,
                         );
                         return_on_error!(err, Ok(()));
                     }
@@ -460,8 +466,8 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                     let ext = &*cr.ext;
                     cr.sp.hash = ext.spine_hash;
                     if !cr.sp.hash.is_null() {
-                        cr.sp.probe_slot = sift_f2pg_two_make_slot(ext.arm_desc, err).cast();
-                        cr.sp.spine_cx = sift_f2pg_two_make_ecxt(err).cast();
+                        cr.sp.probe_slot = sift_f2pg_two_make_slot(ext.arm_desc, &mut *err).cast();
+                        cr.sp.spine_cx = sift_f2pg_two_make_ecxt(&mut *err).cast();
                         cr.sp.batch_cx = sift_f2agg_mcxt_create(
                             ptr::null_mut(),
                             c"sift two preagg spine batch".as_ptr(),
@@ -474,7 +480,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                                 cr.sp.spine_expr[i] = sift_f2pg_two_init_expr(
                                     ext.outer_inputs.cast(),
                                     ext.keys[i].idx,
-                                    err,
+                                    &mut *err,
                                 );
                                 return_on_error!(err, Ok(()));
                             }
@@ -581,7 +587,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                             *raw_leaf =
                                 (*ur.cols.add((*pipe.key_slot.add(kp.idx as usize)) as usize)).leaf;
                         } else if kp.kind == TWO_KEY_JEXPR || kp.kind == TWO_KEY_DERIVE {
-                            let ji = init_one_two_jexpr(cr, &kp, err);
+                            let ji = init_one_two_jexpr(cr, &kp, &mut *err);
                             if ji < 0 || err_failed(err) {
                                 return false;
                             }
@@ -622,7 +628,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                             if ext.agg_fclause[j] <= 0 {
                                 continue;
                             }
-                            if !sift_f2pg_two_bind_filter_clause(cr, j as c_int, err)
+                            if !sift_f2pg_two_bind_filter_clause(cr, j as c_int, &mut *err)
                                 || err_failed(err)
                             {
                                 return Ok(());
@@ -657,7 +663,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_close(
                                 ptr::null_mut(),
                                 ptr::null_mut(),
                                 je.pg,
-                                err,
+                                &mut *err,
                             );
                         }
                     }
@@ -665,7 +671,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_close(
                         cr.sp.probe_slot,
                         cr.sp.spine_cx,
                         ptr::null_mut(),
-                        err,
+                        &mut *err,
                     );
                     if !cr.sp.batch_cx.is_null() {
                         let _ = sift_host_pg_mcxt_delete(cr.sp.batch_cx, err);

@@ -49,7 +49,7 @@ pub(crate) unsafe fn ts_can_add_inner(
     cand_id: i32,
     cx: *mut HostMemCtx,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -158,7 +158,7 @@ pub(crate) unsafe fn ts_cov_inner(
         *mut SiftErrBuf,
     ) -> SiftStatus,
     fold_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *fold_out = ptr::null_mut();

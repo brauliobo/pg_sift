@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
 pub(crate) fn chunk_close_impl(c: &mut CChunk) {
     unsafe {
         if (c.owned & SIFT_CHUNK_OWN_EXC) != 0 {
@@ -422,7 +423,7 @@ pub(crate) fn chunk_ints_sel_impl(
             SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE
         ) && chunk_framed(c)
         {
-            return sift_rs_frames_ints_sel(c, idx, m, out);
+            return sift_rs_frames_ints_sel(c, opt_slice(idx, m.max(0) as usize), m, out);
         }
         if let Some(cc) = chunk_cc_open_stack(c)? {
             let count = m.max(0) as usize;
@@ -435,10 +436,7 @@ pub(crate) fn chunk_ints_sel_impl(
             );
             return cc.decode_sel(idxs, dst);
         }
-        for (i, &ix) in sift_pg_base::guard::opt_slice(idx, m as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &ix) in opt_slice(idx, m as usize).iter().enumerate() {
             values_hold(c, ix as i64, ix as i64 + 1)?;
             chunk_ints_impl(c, ix as c_int, ix as c_int + 1, out.add(i))?;
         }
@@ -552,12 +550,11 @@ pub(crate) fn chunk_f8_sel_impl(
                 m as u32,
                 out,
             ),
-            FLOAT_BYTE_STREAM_SPLIT if chunk_framed(c) => sift_rs_frames_f8_sel(c, idx, m, out),
+            FLOAT_BYTE_STREAM_SPLIT if chunk_framed(c) => {
+                sift_rs_frames_f8_sel(c, opt_slice(idx, m.max(0) as usize), m, out)
+            }
             _ => {
-                for (i, &ix) in sift_pg_base::guard::opt_slice(idx, m as usize)
-                    .iter()
-                    .enumerate()
-                {
+                for (i, &ix) in opt_slice(idx, m as usize).iter().enumerate() {
                     values_hold(c, ix as i64, ix as i64 + 1)?;
                     chunk_f8_impl(c, ix as c_int, ix as c_int + 1, out.add(i))?;
                 }

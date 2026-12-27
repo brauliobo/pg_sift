@@ -36,6 +36,7 @@ use sift_abi::pg::{
     TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 const SIFT_COL_PRED_SIZE: usize = 32;
 #[repr(C)]
@@ -677,7 +678,11 @@ pub unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut c_void, unit: *mut c
                     have.push(p.have);
                     sbs.push(p.unit.sb);
                 }
-                let bk = sift_rs_f1_reader_pick_part(have.as_ptr(), sbs.as_ptr(), nparts as c_int);
+                let bk = sift_rs_f1_reader_pick_part(
+                    opt_slice(have.as_ptr(), (nparts as c_int).max(0) as usize),
+                    opt_slice(sbs.as_ptr(), (nparts as c_int).max(0) as usize),
+                    nparts as c_int,
+                );
                 if bk < 0 {
                     if t.win_hi < t.range_hi {
                         begin_window_rs(t, t.win_hi)?;

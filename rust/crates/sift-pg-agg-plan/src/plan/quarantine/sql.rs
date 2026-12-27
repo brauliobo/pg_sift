@@ -20,7 +20,7 @@ pub unsafe fn sift_rs_quar_collect_rows(
     my_db: u32,
     copy: *mut CQuarEntry,
     foreign: *mut CQuarEntry,
-    nforeign_out: *mut c_int,
+    nforeign_out: &mut c_int,
     spill: *mut CQuarKey,
     nspill_out: *mut c_int,
 ) -> c_int {
@@ -81,7 +81,7 @@ pub unsafe fn sift_rs_quar_collect_rows(
                 *dst = CQuarKey::from_rs(src);
             }
         }
-        sift_pg_base::guard::write_opt(nforeign_out, nforeign as c_int);
+        *nforeign_out = nforeign as c_int;
         sift_pg_base::guard::write_opt(nspill_out, nspill as c_int);
         n as c_int
     }

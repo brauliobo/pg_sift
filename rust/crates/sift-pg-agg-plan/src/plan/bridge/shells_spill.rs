@@ -64,7 +64,7 @@ pub unsafe extern "C" fn sift_gjoin_set_filter(
     unsafe {
         (*j).match_fn = fn_cb;
         (*j).match_ctx = ctx;
-        sift_rs_gjoin_set_has_filter((*j).rs, !fn_cb.is_null());
+        sift_rs_gjoin_set_has_filter(&mut *(*j).rs, !fn_cb.is_null());
     }
 }
 pub unsafe extern "C" fn sift_gjoin_build(
@@ -221,7 +221,7 @@ pub unsafe extern "C" fn sift_star_radix_put(
     row: *const CSiftStarRow,
     is_null: bool,
 ) {
-    unsafe { pg_global::call(|eb| sift_rs_star_radix_put(rx, sh, row, is_null, eb)) };
+    unsafe { pg_global::call(|eb| sift_rs_star_radix_put(rx, &*sh, row, is_null, eb)) };
 }
 pub unsafe extern "C" fn sift_star_radix_spill_dim(
     rx: *mut CSiftStarRadix,
@@ -266,7 +266,8 @@ pub unsafe extern "C" fn sift_star_radix_fit(
     unsafe {
         pg_global::call(|eb| {
             sift_rs_star_radix_fit(
-                rx, part, &*sh, dim, max_parts, can_repart, nparts_io, chunk_more, &mut fits, eb,
+                rx, part, &*sh, &mut *dim, max_parts, can_repart, nparts_io, chunk_more, &mut fits,
+                eb,
             )
         });
     }

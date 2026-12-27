@@ -285,23 +285,21 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_mark_unnamed(
 }
 pub(crate) unsafe fn sift_f2s_bridge_unnamed(
     owner: *const c_void,
-    n: *mut u32,
+    n: &mut u32,
 ) -> *const CSiftBridgeUnnamed {
-    unsafe {
-        let key = owner as usize;
-        SKIP_LIST.with(|cell| {
-            let list = cell.borrow();
-            if let Some(e) = list.iter().find(|e| e.owner == key) {
-                *n = e.unnamed.len() as u32;
-                if e.unnamed.is_empty() {
-                    ptr::null()
-                } else {
-                    e.unnamed.as_ptr()
-                }
-            } else {
-                *n = 0;
+    let key = owner as usize;
+    SKIP_LIST.with(|cell| {
+        let list = cell.borrow();
+        if let Some(e) = list.iter().find(|e| e.owner == key) {
+            *n = e.unnamed.len() as u32;
+            if e.unnamed.is_empty() {
                 ptr::null()
+            } else {
+                e.unnamed.as_ptr()
             }
-        })
-    }
+        } else {
+            *n = 0;
+            ptr::null()
+        }
+    })
 }

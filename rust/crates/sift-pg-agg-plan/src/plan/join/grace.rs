@@ -15,6 +15,7 @@ use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_ht::hash::hash_bytes;
+use sift_pg_base::guard::opt_slice;
 pub const SIFT_GJOIN_MAX_LEVEL: u32 = 4;
 pub const GJ_NO_PART: u32 = u32::MAX;
 const GJ_MIN_BUDGET: u64 = 32 * 1024;
@@ -261,8 +262,8 @@ pub fn gj_tab_bytes(t: &GjTab) -> u64 {
     u64::from(t.rcap) * (size_of::<GjRow>() as u64) + u64::from(t.hcap) * 4 + t.arena_bytes
 }
 #[inline]
-pub fn gj_hash(level: u32, key: *const u8, klen: u32) -> u64 {
-    let bytes = unsafe { crate::guard::opt_slice(key, klen as usize) };
+pub fn gj_hash(level: u32, key: &[u8]) -> u64 {
+    let bytes = key;
     let seed = (u64::from(level) + 1000).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let mut h = (hash_bytes(bytes) ^ seed).wrapping_mul(0xD6E8_FEB8_6659_FD93);
     h ^= h >> 32;
@@ -279,7 +280,7 @@ pub fn check_interrupt(err: *mut SiftErrBuf) -> SiftStatus {
         }
     }
 }
-fn gj_check_row(klen: u32, plen: u32, err: *mut SiftErrBuf) -> SiftStatus {
+fn gj_check_row(klen: u32, plen: u32, err: &mut SiftErrBuf) -> SiftStatus {
     let hdr_max = size_of::<GjChunkHdr>().max(size_of::<GjRecHdr>()) as u64;
     let need = u64::from(klen) + u64::from(plen) + hdr_max;
     if need > MAX_ALLOC_SIZE {
@@ -483,7 +484,7 @@ impl GraceJoin {
         klen: u32,
         payload: *const u8,
         plen: u32,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus {
         unsafe {
             self.rec.clear();
@@ -505,7 +506,7 @@ impl GraceJoin {
         s: *mut c_void,
         part: u32,
         sc: &mut GjScan,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> Result<Option<(u64, GjRecHdr, *const u8, *const u8)>, SiftStatus> {
         unsafe {
             let st = check_interrupt(err);
@@ -532,7 +533,7 @@ impl GraceJoin {
     pub unsafe fn probe_step(
         &mut self,
         pair_out: *mut CSiftJoinPair,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> c_int {
         unsafe {
             while self.cursor.next != 0 {
@@ -672,8 +673,8 @@ pub unsafe extern "C" fn sift_rs_gjoin_drop(p: *mut c_void) {
         drop(unsafe { Box::from_raw(p.cast::<GraceJoinHandle>()) });
     }
 }
-pub unsafe fn sift_rs_gjoin_set_has_filter(h: *mut GraceJoinHandle, has_filter: bool) {
-    unsafe { (*h).inner.has_filter = has_filter };
+pub fn sift_rs_gjoin_set_has_filter(h: &mut GraceJoinHandle, has_filter: bool) {
+    h.inner.has_filter = has_filter;
 }
 pub unsafe fn sift_rs_gjoin_build(
     h: *mut GraceJoinHandle,
@@ -682,7 +683,7 @@ pub unsafe fn sift_rs_gjoin_build(
     key_null: bool,
     payload: *const u8,
     plen: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let j = &mut *(*h).inner;
@@ -707,7 +708,7 @@ pub unsafe fn sift_rs_gjoin_build(
         }
         crate::try_status!(gj_check_row(klen, plen, err));
         j.st.build_rows += 1;
-        let hash = gj_hash(j.level, key, klen);
+        let hash = gj_hash(j.level, opt_slice(key, klen as usize));
         loop {
             if !j.bset.is_null() {
                 let part = spill_part_of(hash, sift_spill_nparts_of(j.bset));
@@ -733,7 +734,7 @@ pub unsafe fn sift_rs_gjoin_build(
 }
 pub unsafe fn sift_rs_gjoin_build_done(
     h: *mut GraceJoinHandle,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let j = &mut *(*h).inner;
@@ -752,7 +753,7 @@ pub unsafe fn sift_rs_gjoin_probe(
     key_null: bool,
     payload: *const u8,
     plen: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let j = &mut *(*h).inner;
@@ -779,7 +780,7 @@ pub unsafe fn sift_rs_gjoin_probe(
             );
         }
         crate::try_status!(gj_check_row(klen, plen, err));
-        let hash = gj_hash(j.level, key, klen);
+        let hash = gj_hash(j.level, opt_slice(key, klen as usize));
         if !j.pset.is_null() {
             let part = spill_part_of(hash, sift_spill_nparts_of(j.pset));
             if part != j.resident {

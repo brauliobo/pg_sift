@@ -1,4 +1,3 @@
-use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -194,27 +193,27 @@ fn dir_metas_from_c(raw: &[CF1DirSegMeta]) -> Vec<F1DirSegMeta> {
 }
 pub(crate) unsafe fn sift_rs_f1_promote_sealed(
     ctx: *mut c_void,
-    segs: *const CF1DirSegMeta,
-    nsegs: c_int,
+    segs: &[CF1DirSegMeta],
+
     oldest: u32,
     vacuum: bool,
     pressure: bool,
     promoted_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    let metas = dir_metas_from_c(unsafe { opt_slice(segs, nsegs.max(0) as usize) });
+    let metas = dir_metas_from_c(segs);
     let mut host = PgAuxHost { ctx };
     let n = run_promote_sealed(&mut host, &metas, oldest, vacuum, pressure)?;
     *promoted_out = n;
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f1_plan_imm_segs(
-    segs: *const CF1DirSegMeta,
+pub(crate) fn sift_rs_f1_plan_imm_segs(
+    segs: &[CF1DirSegMeta],
     nsegs: c_int,
     sort_by_sb: bool,
-    idx_out: *mut c_int,
+    idx_out: &mut [c_int],
 ) -> c_int {
-    let n = nsegs.max(0) as usize;
-    let (raw, out) = unsafe { (opt_slice(segs, n), opt_slice_mut(idx_out, n)) };
+    let _n = nsegs.max(0) as usize;
+    let (raw, out) = (segs, idx_out);
     let metas = dir_metas_from_c(raw);
     if sort_by_sb {
         let planned = plan_bulk_copy_segments(&metas);

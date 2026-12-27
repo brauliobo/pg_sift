@@ -137,7 +137,7 @@ unsafe extern "C" {
     pub fn sift_host_log(level: u8, msg: *const u8, len: usize);
 }
 #[inline]
-fn c_try(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+fn c_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
     let st = f(&mut eb);
     if st.is_ok() {

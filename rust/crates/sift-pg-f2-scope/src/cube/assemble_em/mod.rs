@@ -55,6 +55,7 @@ use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 const EM_AFFECTED_CAP: usize = 4096;
 const EM_UNMAPPED_SCAN_MAX: u64 = 1024;
 use crate::f2::consts::SIFT_ROUTE_NONE;
@@ -74,7 +75,7 @@ use crate::host::set_meets_i64;
 unsafe fn em_collect_section_ents(
     sec: *const SiftScopeSectionC,
     out: &mut Vec<i64>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let slen = (*sec).len;
@@ -117,14 +118,14 @@ unsafe fn em_collect_section_ents(
     }
 }
 pub unsafe fn sift_rs_f2a_refresh_job_changed(
-    job: *mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut v: Vec<i64> = Vec::new();
-        for dr in sift_pg_base::guard::opt_slice(dirty, ndirty as usize) {
+        for dr in opt_slice(dirty, ndirty as usize) {
             if dr.nmembers > 0 && !dr.members.is_null() {
                 v.extend_from_slice(core::slice::from_raw_parts(
                     dr.members,
@@ -141,7 +142,7 @@ pub unsafe fn sift_rs_f2a_refresh_job_changed(
             sift_pg_base::guard::write_slice(p, v.as_ref());
             p
         };
-        sift_f2a_rjob_set_changed(job, ptr, v.len() as u32);
+        sift_f2a_rjob_set_changed(&mut *job, ptr, v.len() as u32);
         SiftStatus::Ok
     }
 }
@@ -150,7 +151,7 @@ unsafe fn em_old_keys(
     e: i64,
     keys: &mut Vec<i64>,
     added_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (oldr, before) = (&*snap.old, keys.len());
@@ -247,7 +248,7 @@ unsafe fn em_collect_affected_ents(
     added_grans: u64,
     out: &mut Vec<i64>,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -344,13 +345,13 @@ unsafe fn em_mark_affected_granules(
     live_old_grans: u64,
     scan_bits: &mut [u64],
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
         let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
         let mut live_bits = vec![0u64; nwords];
-        for pe in sift_pg_base::guard::opt_slice(snap.parts, snap.nparts as usize) {
+        for pe in opt_slice(snap.parts, snap.nparts as usize) {
             if pe.part_gen == 0 || pe.base_granule_idx >= snap.all_lo {
                 continue;
             }
@@ -373,7 +374,7 @@ unsafe fn em_mark_affected_granules(
             let mut rbuf = SiftScopeL2RootC::default();
             let (mut _ord, mut found_p) = (0u32, ptr::null());
             crate::try_status!(sift_rs_f2a_scope_l2_find_ord(
-                snap.old,
+                &*snap.old,
                 k,
                 &mut rbuf,
                 &mut _ord,
@@ -395,7 +396,7 @@ unsafe fn em_mark_affected_granules(
                 crate::try_status!(sift_rs_f2a_scope_node_hits_any(
                     snap.old,
                     &nd,
-                    affected.as_ptr(),
+                    &affected,
                     affected.len() as u32,
                     &mut hits,
                     err,
@@ -474,7 +475,7 @@ unsafe fn em_fold_whole(
     is_excl: u8,
     has_rows: bool,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;

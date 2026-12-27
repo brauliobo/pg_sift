@@ -8,6 +8,7 @@ use sift_abi::pg::{
 };
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::{c::sift_host_alloc, c::sift_host_free};
@@ -72,7 +73,7 @@ unsafe fn sift_r3_kll_granule_read_col(
     is_f8: bool,
     values: *mut c_void,
     isnull: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if is_f8 {
@@ -113,7 +114,7 @@ unsafe fn sift_r3_kll_part_read_section(
     data_out: &mut *mut u8,
     len_out: &mut u64,
     part_gen_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *data_out = ptr::null_mut();
@@ -167,7 +168,7 @@ fn parse_kll_spec_cols(
 pub unsafe extern "C" fn sift_f2_kll_validate(value: *const c_char) {
     unsafe { pg_global::result(|| sift_rs_f2_kll_validate(value)) };
 }
-pub unsafe fn sift_rs_f2_kll_validate(value: *const c_char) -> Result<(), SiftError> {
+pub fn sift_rs_f2_kll_validate(value: *const c_char) -> Result<(), SiftError> {
     if !value.is_null() {
         let _ = parse_kll_spec_cols(value)?;
     }
@@ -428,7 +429,12 @@ pub unsafe fn sift_rs_f2_kll_add_section(
             });
         }
         let mut len = 0u32;
-        let sec = sift_kll_sec_build(inputs.as_ptr(), n as u32, br.cxt, &mut len);
+        let sec = sift_kll_sec_build(
+            opt_slice(inputs.as_ptr(), (n as u32) as usize),
+            n as u32,
+            br.cxt,
+            &mut len,
+        );
         if !sec.is_null() {
             sift_r3_kll_part_add_section(secs, nsec, sec, len);
         }

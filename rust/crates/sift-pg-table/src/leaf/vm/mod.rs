@@ -141,11 +141,11 @@ fn to_shm_loc(a: CRelFileLocator) -> RelFileLocator {
     }
 }
 /* ---- VM Lease host helpers ---- */
-pub unsafe fn vml_is_active(rel: *mut HostRel) -> bool {
+pub fn vml_is_active(rel: *mut HostRel) -> bool {
     let flags = crate::leaf::rel_flags(rel);
     (flags & (1 << 5)) != 0 && (flags & ((1 << 0) | (1 << 1))) == 0
 }
-pub unsafe fn vml_is_temp_or_recovery(rel: *mut HostRel) -> bool {
+pub fn vml_is_temp_or_recovery(rel: *mut HostRel) -> bool {
     let flags = crate::leaf::rel_flags(rel);
     (flags & ((1 << 0) | (1 << 1))) != 0
 }
@@ -163,10 +163,10 @@ pub unsafe fn vml_rel_info(
         }
     }
 }
-pub unsafe fn vml_store_next_vblock(store: *mut crate::types::CSiftF2Store) -> u64 {
+pub unsafe fn vml_store_next_vblock(store: &crate::types::CSiftF2Store) -> u64 {
     unsafe { (*tbl_extra(store)).pool.next_vblock }
 }
-pub unsafe fn vml_store_clear_pool(store: *mut crate::types::CSiftF2Store) {
+pub unsafe fn vml_store_clear_pool(store: &crate::types::CSiftF2Store) {
     let p = unsafe { &mut (*tbl_extra(store)).pool };
     p.next_vblock = 0;
     p.end_vblock = 0;
@@ -187,7 +187,7 @@ pub unsafe fn vml_run_left(relid: u32, loc: *const RelFileLocator) -> bool {
         if s.is_null() || !rel_loc_eq((*s).locator, *loc) {
             return false;
         }
-        let p = &(*tbl_extra(s)).pool;
+        let p = &(*tbl_extra(&*s)).pool;
         p.next_vblock < p.end_vblock
     }
 }
@@ -251,20 +251,20 @@ pub unsafe fn vml_rel_gone_try(
     relid: u32,
     rnum: u32,
     out_gone: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_f2_pg_sys_rel_gone_try(relid, rnum, out_gone, err) }
 }
 pub unsafe fn vml_meta_counts_try(
     rel: *mut HostRel,
-    act: *mut bool,
-    tot: *mut u64,
-    vis: *mut u32,
-    frz: *mut u32,
+    act: &mut bool,
+    tot: &mut u64,
+    vis: &mut u32,
+    frz: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let flags = crate::leaf::rel_flags(rel);
     let active = (flags & (1 << 5)) != 0;
-    unsafe { *act = active };
+    *act = active;
     if active {
         unsafe { host_result!(sift_f2_pg_col_meta_shm_try(rel, tot, vis, frz)) }?;
     }
@@ -395,7 +395,7 @@ pub unsafe fn vmr_register_exit() {
         }
     });
 }
-pub unsafe fn vmr_register_invalidators(
+pub fn vmr_register_invalidators(
     dr: unsafe extern "C" fn(*const RelFileLocator),
     dd: extern "C" fn(u32),
 ) {
@@ -454,7 +454,7 @@ pub unsafe fn vmr_delete_db(mut db: u32) {
     });
 }
 /* ---- VM Clear / Orphan / Store / CD Newest helpers ---- */
-pub unsafe fn vmc_can_clear_try(
+pub fn vmc_can_clear_try(
     rel: *mut HostRel,
     out_st: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -648,7 +648,7 @@ unsafe extern "C" fn orphan_make_cb(val: *mut c_void, created: bool, raw_shm: *m
 pub unsafe fn vmo_my_db() -> u32 {
     unsafe { sift_f2_pg_my_db() }
 }
-pub unsafe fn vmo_relid(rel: *mut HostRel) -> u32 {
+pub fn vmo_relid(rel: *mut HostRel) -> u32 {
     let rid = crate::leaf::rel_id(rel);
     rid
 }
@@ -700,7 +700,7 @@ pub unsafe fn vmo_visit(
         unsafe { sift_shm_dhash_visit(&mut s.loc, (&raw const k).cast(), h, Some(cb), arg) }
     })
 }
-pub unsafe fn vm_store_try(
+pub fn vm_store_try(
     rel: *mut HostRel,
     en: bool,
     cnt: bool,

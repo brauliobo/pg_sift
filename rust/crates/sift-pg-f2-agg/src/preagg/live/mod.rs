@@ -67,6 +67,7 @@ use sift_f2_agg::preagg::live_engine::{
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_f2_scope::preagg::delta::sift_rs_preagg_v2_subtract_cols;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_pending_mask;
 pub(crate) use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
@@ -427,7 +428,7 @@ pub(crate) unsafe fn live_row_changed(
 }
 pub(crate) unsafe fn live_open_view(
     o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     reads: *const CLiveReads,
     partial_inputs: *const sift_abi::PgBitmapset,
     view_out: *mut c_void,
@@ -437,7 +438,11 @@ pub(crate) unsafe fn live_open_view(
         let (ncols, _) = part_hdr_dims((*o).part.cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
         crate::guard::run_ffi(err, || {
-            sift_rs_preagg_v2_subtract_cols(cd, reads.cast(), want, ncols as c_int)
+            sift_rs_preagg_v2_subtract_cols(
+                cd,
+                reads.cast(),
+                opt_slice_mut(want, (ncols as c_int).max(0) as usize),
+            )
         });
         return_on_error!(err);
         if !partial_inputs.is_null() {

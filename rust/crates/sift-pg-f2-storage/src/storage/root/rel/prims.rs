@@ -118,7 +118,7 @@ pub(super) unsafe fn sift_f2s3_relops_init_rel_try(
     index: *mut HostRel,
     r: *mut c_void,
     names: *mut *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { leaf::f2r_parse_options(index, r, names, err) }
 }
@@ -215,7 +215,7 @@ pub(super) unsafe fn sift_f2s3_relops_inval_try(
 pub(super) unsafe fn sift_f2s3_relops_alter_check_try(
     index: *mut HostRel,
     before: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { leaf::f2r_reconcile(index, before, err) }
 }
@@ -293,7 +293,7 @@ pub(super) unsafe fn sift_f2s3_rel_scope_key_order_try(
     index: *mut HostRel,
     r: *const c_void,
     out: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { leaf::f2r_scope_order(index, r, out, err) }
 }
@@ -338,7 +338,7 @@ pub(super) unsafe fn sift_f2s3_rel_key_of_try(
     values: *const c_void,
     isnull: *const bool,
     key: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut vals = [core::mem::zeroed::<CColValueWire>(); sift_abi::format::SIFT_KEY_ORDER_MAX];
@@ -383,7 +383,7 @@ pub(super) unsafe fn sift_f2s3_rel_make_row_try(
     elem: *mut *mut CSiftCell,
     key: *mut u8,
     writing: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut c = leaf::RootMakeRow::default();
@@ -513,7 +513,7 @@ pub(super) unsafe fn sift_f2s3_rel_href_bounds_try(
     key: *const u8,
     row_b: *mut c_void,
     from_tuple: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rb = &mut *row_b.cast::<crate::f2::storage::l0::ops::CL0Bounds>();

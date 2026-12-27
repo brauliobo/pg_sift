@@ -129,7 +129,7 @@ pub unsafe fn scope_months_live_vec(
     meta: *const SiftScopeMetaC,
     root: *const SiftScopeL2RootC,
     entity: *const HostScopeEntity,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Vec<i32>, SiftStatus> {
     unsafe {
         let (mut m_ptr, mut nm) = (ptr::null_mut::<i32>(), 0u32);
@@ -173,14 +173,14 @@ pub unsafe fn scope_overlay_classify_checked(
 pub unsafe fn scope_root_ordinal_checked(
     meta: *const SiftScopeMetaC,
     root: *const SiftScopeL2RootC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     if root.is_null() {
         return Ok(u32::MAX);
     }
     let mut ord = u32::MAX;
     let st = unsafe {
-        crate::f2::cube::object::sift_rs_f2a_scope_root_ordinal(meta, root, &mut ord, err)
+        crate::f2::cube::object::sift_rs_f2a_scope_root_ordinal(&*meta, root, &mut ord, err)
     };
     if st != SiftStatus::Ok {
         Err(st)
@@ -194,7 +194,7 @@ pub unsafe fn scope_excl_cube_checked(
     mo_or_yr: i32,
     is_year: bool,
     out: &mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut got = false;
@@ -259,7 +259,7 @@ pub unsafe fn scope_dict_find(
     meta: *const SiftScopeMetaC,
     s: *const c_char,
     len: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     let mut code = -1i64;
     let st = unsafe {
@@ -273,7 +273,7 @@ pub unsafe fn scope_dict_find(
 }
 pub unsafe fn scope_dict_count(
     meta: *const SiftScopeMetaC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     let mut n = 0u32;
     let st =
@@ -286,7 +286,7 @@ pub unsafe fn scope_key_cube(
     q: &CSiftScopeQueryNeeds,
     out: *mut SiftScopeCubeAccC,
     exact_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut got = false;
     let st = unsafe {
@@ -314,7 +314,7 @@ pub unsafe fn scope_window_cube(
     lo: i64,
     hi: i64,
     out: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut got = false;
     let st = unsafe {
@@ -369,7 +369,7 @@ pub unsafe fn scope_entity_month_cube(
     }
 }
 pub unsafe fn scope_entity_months_vec(
-    meta: *const SiftScopeMetaC,
+    meta: &SiftScopeMetaC,
     eid: i64,
     incl_excl: bool,
     err: *mut SiftErrBuf,
@@ -411,7 +411,7 @@ pub unsafe fn scope_entity_months_vec(
     }
 }
 pub unsafe fn scope_l2_find(
-    meta: *const SiftScopeMetaC,
+    meta: &SiftScopeMetaC,
     key: i64,
     scratch: *mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
@@ -451,14 +451,14 @@ pub unsafe fn scope_root_at_or_find(
     by_idx: bool,
     arg: i64,
     scratch: *mut SiftScopeL2RootC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<i64>, SiftStatus> {
     unsafe {
         let sv = scope_view(sc);
         let got = if by_idx {
             scope_root_at(sv.meta, arg as u32, scratch, err)?
         } else {
-            scope_l2_find(sv.meta, arg, scratch, err)?
+            scope_l2_find(&*sv.meta, arg, scratch, err)?
         };
         if got.is_null() {
             return Ok(None);

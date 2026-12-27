@@ -6,7 +6,7 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
     n: c_int,
     mut nn: c_int,
     ref_: *mut CChunkRef,
-    opt: *const CChunkOpts,
+    opt: &CChunkOpts,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

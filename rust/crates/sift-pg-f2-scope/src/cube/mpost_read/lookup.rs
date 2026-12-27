@@ -62,7 +62,7 @@ pub unsafe extern "C" fn sift_f2a_mpost_rdep_part_cb(arg: *mut c_void, pi: u32) 
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
     nparts: u32,
@@ -72,13 +72,13 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
     cb: *const c_void,
     cb_arg: *mut c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let oldr = {
             sift_f2a_phase_visit_mpost_read(3);
             *ok_out = true;
-            &*old
+            old
         };
         if oldr.member_postings.len == 0 {
             return SiftStatus::Ok;
@@ -231,9 +231,8 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                     }
                 }
                 if status.is_ok() && !rctx.status.is_ok() {
-                    if !err.is_null() {
-                        *err = rctx.err;
-                    }
+                    *err = rctx.err;
+
                     status = rctx.status;
                 }
                 ok = rctx.ok;
@@ -412,7 +411,7 @@ pub(super) unsafe fn decode_part_to_acc(
     unsafe {
         sift_f2a_phase_visit_mpost_read(5);
         if (sp.flags & SIFT_MPOST_PART_COARSE) != 0 {
-            sift_mpost_note_coarse(acc, sp.part_id, sp.member_lo, sp.member_hi);
+            sift_mpost_note_coarse(&mut *acc, sp.part_id, sp.member_lo, sp.member_hi);
             return Ok(true);
         }
         let is_v2 = sh.version == SIFT_MPOST_V2_VER;

@@ -32,7 +32,7 @@ thread_local! {
 }
 pub fn rel_locator(index: *mut sift_abi::HostRel) -> CRelFileLocator {
     let mut loc = CRelFileLocator::default();
-    unsafe { sift_f1c_rel_locator(index, &mut loc) };
+    sift_f1c_rel_locator(index, &mut loc);
     loc
 }
 fn memo_bytes(segs_len: usize, leaf_len: usize, inner_len: usize, blocks_len: usize) -> usize {
@@ -61,7 +61,7 @@ pub extern "C" fn sift_rs_f1_dirchain_memo_evict() -> bool {
         false
     })
 }
-pub unsafe fn sift_dirchain_memo_drop(index: *mut sift_abi::HostRel) {
+pub fn sift_dirchain_memo_drop(index: *mut sift_abi::HostRel) {
     let loc = rel_locator(index);
     CHAIN_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();
@@ -83,7 +83,7 @@ pub(crate) fn memo_keep(
     blocks: Vec<u32>,
 ) -> bool {
     let loc = rel_locator(index);
-    unsafe { sift_dirchain_memo_drop(index) };
+    sift_dirchain_memo_drop(index);
     let bytes = memo_bytes(segs.len(), leaf.len(), inner.len(), blocks.len());
     if !sift_cache_room(bytes) {
         return false;

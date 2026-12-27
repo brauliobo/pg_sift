@@ -84,7 +84,7 @@ fn slot_begin(sl: &mut RowSlot, h: &RowHead) {
     sl.all_valid = true;
     sl.any_nan = false;
 }
-unsafe fn slot_add(sl: &mut RowSlot, r: u16, inp: &RowInput, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn slot_add(sl: &mut RowSlot, r: u16, inp: &RowInput, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let (flags, p, len) = (inp.head.flags, inp.payload, inp.len);
         let t = (sl.tag as i32) - 1;
@@ -169,7 +169,7 @@ fn slot_end(sl: &mut RowSlot, n: u16) {
         }
     }
 }
-unsafe fn batch_run(g: *mut CSiftAggGroup, rs: &mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn batch_run(g: *mut CSiftAggGroup, rs: &mut AggRows, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if rs.n == 0 {
             return SiftStatus::Ok;
@@ -230,7 +230,7 @@ unsafe fn batch_add(
                 || (*rs).batch_bytes + len as u64 > replay_cap
                 || !same)
         {
-            crate::try_status!(batch_run(g, &mut *(rs), err));
+            crate::try_status!(batch_run(g, &mut *(rs), &mut *err));
             (*rs).batch_bytes = 0;
         }
         if (*rs).n == 0 {
@@ -249,7 +249,7 @@ unsafe fn batch_add(
                     &mut *(*rs).slot.add(i as usize),
                     (*rs).n,
                     inp,
-                    err
+                    &mut *err
                 ));
             }
         }
@@ -273,7 +273,7 @@ unsafe fn rewind_and_walk_recs(
                 (&raw mut (*rs).in_buf).cast(),
                 &mut got,
                 &mut len,
-                err,
+                &mut *err,
             ));
             if !got {
                 break;
@@ -295,7 +295,7 @@ unsafe fn file_replay(
             sift_pg_base::try_status!(st);
             sift_host_check_interrupts(err)
         }));
-        crate::try_status!(batch_run(g, &mut *(rs), err));
+        crate::try_status!(batch_run(g, &mut *(rs), &mut *err));
         (*rs).batch_bytes = 0;
         SiftStatus::Ok
     }
@@ -309,7 +309,12 @@ unsafe fn row_sort_begin(
     unsafe {
         let work_kb = (g.budget / 1024).max(64) as c_int;
         let mut sort = ptr::null_mut();
-        crate::try_status!(sift_r3_rw_sort_begin((*rs).cx, work_kb, &mut sort, err));
+        crate::try_status!(sift_r3_rw_sort_begin(
+            (*rs).cx,
+            work_kb,
+            &mut sort,
+            &mut *err
+        ));
         (*rs).sort = sort;
         let mut ord = 0u64;
         crate::try_status!(rewind_and_walk_recs(rs, f, err, |buf, len| {
@@ -319,12 +324,12 @@ unsafe fn row_sort_begin(
             ord += 1;
             let rec = &raw mut (*rs).rec;
             (*rec).len = 0;
-            let st = sift_r3_sp_hbytes_room_zero(rec.cast(), 4, err);
+            let st = sift_r3_sp_hbytes_room_zero(rec.cast(), 4, &mut *err);
             sift_pg_base::try_status!(st);
             (*rec).len = 4;
-            let st = sift_r3_sp_hbytes_put(rec.cast(), header.as_ptr().cast(), 16, err);
+            let st = sift_r3_sp_hbytes_put(rec.cast(), header.as_ptr().cast(), 16, &mut *err);
             sift_pg_base::try_status!(st);
-            let st = sift_r3_sp_hbytes_put(rec.cast(), buf.cast(), len as usize, err);
+            let st = sift_r3_sp_hbytes_put(rec.cast(), buf.cast(), len as usize, &mut *err);
             sift_pg_base::try_status!(st);
             if (*rec).len > MAX_ALLOC_SIZE {
                 let msg = format!("a spilled row of {} bytes is over 1 GB", (*rec).len);
@@ -337,17 +342,18 @@ unsafe fn row_sort_begin(
                 );
                 return SiftStatus::ErrLimit;
             }
-            let st = sift_r3_rw_sort_put_bytea((*rs).sort, (*rec).buf, (*rec).len as u32, err);
+            let st =
+                sift_r3_rw_sort_put_bytea((*rs).sort, (*rec).buf, (*rec).len as u32, &mut *err);
             sift_pg_base::try_status!(st);
             sift_host_check_interrupts(err)
         }));
-        sift_r3_rw_sort_perform((*rs).sort, err)
+        sift_r3_rw_sort_perform((*rs).sort, &mut *err)
     }
 }
 unsafe fn row_sort_replay(
     g: *mut CSiftAggGroup,
     rs: *mut AggRows,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut row = (*rs).next_sorted;
@@ -387,7 +393,7 @@ pub unsafe fn group_rows_sorting(g: *const c_void) -> bool {
         !rs.is_null() && !(*rs).sort.is_null()
     }
 }
-unsafe fn pending_push(rs: &mut AggRows, file: RowFile, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn pending_push(rs: &mut AggRows, file: RowFile, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if rs.npending == rs.cap {
             let new_cap = (rs.cap * 2).max(32);
@@ -408,7 +414,7 @@ unsafe fn pending_push(rs: &mut AggRows, file: RowFile, err: *mut SiftErrBuf) ->
         SiftStatus::Ok
     }
 }
-unsafe fn out_seal(rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn out_seal(rs: *mut AggRows, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut input_rows = (*rs).input_rows;
         if input_rows == 0 {
@@ -419,7 +425,7 @@ unsafe fn out_seal(rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
         for p in (0..(*rs).nparts as usize).rev() {
             if !(*rs).out[p].file.is_null() {
                 let mut file = (*rs).out[p];
-                crate::try_status!(stage_flush(rs, p, err));
+                crate::try_status!(stage_flush(&mut *rs, p, err));
                 sift_host_free((*rs).stage[p]);
                 (*rs).stage[p] = ptr::null_mut();
                 file.level = (*rs).level + 1;
@@ -431,7 +437,7 @@ unsafe fn out_seal(rs: *mut AggRows, err: *mut SiftErrBuf) -> SiftStatus {
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_rs_group_rows_drain(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_group_rows_drain(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         let rs: *mut AggRows = (*g).rows.cast();
@@ -451,7 +457,7 @@ pub unsafe fn sift_rs_group_rows_drain(g: *mut c_void, err: *mut SiftErrBuf) -> 
 pub unsafe fn sift_rs_group_rows_replay(
     g: *mut c_void,
     out_more: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
@@ -514,7 +520,7 @@ pub unsafe fn sift_rs_group_rows_hold(
     values: *mut usize,
     isnull: *mut bool,
     out_held: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
@@ -550,7 +556,7 @@ pub unsafe fn sift_rs_group_rows_held_next(
     values: *mut usize,
     isnull: *mut bool,
     out_got: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
@@ -565,7 +571,7 @@ pub unsafe fn sift_rs_group_rows_held_next(
         )
     }
 }
-pub unsafe fn sift_rs_group_rows_free(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_group_rows_free(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         let rs: *mut AggRows = (*g).rows.cast();

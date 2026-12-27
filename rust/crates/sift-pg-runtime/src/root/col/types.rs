@@ -150,7 +150,7 @@ pub unsafe extern "C" fn sift_col_def_typid(desc: *const c_void, def: *const Sif
         let Some(d) = def.as_ref() else {
             return 0;
         };
-        if def_arrlen_lane(d) {
+        if def_arrlen_lane(&*d) {
             return INT4OID;
         }
         if (d.flags & SIFT_COLD_DERIVED) != 0 {
@@ -466,7 +466,7 @@ pub unsafe extern "C" fn sift_col_interval_lanes(
             return;
         }
         let iv = &*iv;
-        sift_flip7_types_interval_to_lanes(iv.time, iv.day, iv.month, hi, lo, md);
+        sift_flip7_types_interval_to_lanes(iv.time, iv.day, iv.month, &mut *hi, &mut *lo, &mut *md);
     }
 }
 pub extern "C" fn sift_col_lanes_interval(hi: i64, lo: i64, md: i64) -> *mut PgInterval {

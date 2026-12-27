@@ -15,6 +15,7 @@ use sift_f1_col::wide_num::{
     wide_join, wide_key_hash,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 const INTERVAL_BYTES: usize = 16;
 fn rows_room(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
     unsafe {
@@ -143,7 +144,7 @@ fn numeric_entry(
             let (mut neg, mut exp10, mut nd) = (false, 0i32, 0u32);
             let mut dig = [0u8; IMG_DIGITS_MAX];
             let kind = sift_col_numimg_digits(
-                img_ptr,
+                opt_slice(img_ptr, ilen as usize),
                 ilen,
                 &mut neg,
                 &mut exp10,

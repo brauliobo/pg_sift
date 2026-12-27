@@ -308,14 +308,13 @@ pub(crate) fn t1_xid_follows(a: u32, b: u32) -> bool {
 #[inline]
 pub(crate) unsafe fn t1_snap_info(
     snap: *mut sift_abi::HostSnap,
-    stype_out: *mut i32,
-    curcid_out: *mut u32,
+    stype_out: &mut i32,
+    curcid_out: &mut u32,
 ) {
     let packed = crate::table::f2::leaf::tbl_q(Q_F1_SNAP_OP, snap.cast(), core::ptr::null(), 0);
-    unsafe {
-        *stype_out = (packed & 0xFFFF_FFFF) as i32;
-        *curcid_out = (packed >> 32) as u32;
-    }
+
+    *stype_out = (packed & 0xFFFF_FFFF) as i32;
+    *curcid_out = (packed >> 32) as u32;
 }
 #[inline]
 pub(crate) fn t1_snap_set_dirty(snap: *mut c_void, xmin: u32, xmax: u32, spec_token: u32) {
@@ -342,17 +341,16 @@ pub(crate) fn t1_serial_conflict_out(
 #[inline]
 pub(crate) unsafe fn t1_rel_id_tomb_gen(
     st: *const sift_abi::HostTableState,
-    relid_out: *mut u32,
-    relnum_out: *mut u32,
-    tomb_gen_out: *mut u64,
+    relid_out: &mut u32,
+    relnum_out: &mut u32,
+    tomb_gen_out: &mut u64,
 ) {
     let ids = crate::table::f2::leaf::tbl_q(Q_F1_REL_FIELDS, st.cast(), core::ptr::null(), 13);
     let tg = crate::table::f2::leaf::tbl_q(Q_F1_REL_FIELDS, st.cast(), core::ptr::null(), 14);
-    unsafe {
-        *relid_out = (ids & 0xFFFF_FFFF) as u32;
-        *relnum_out = (ids >> 32) as u32;
-        *tomb_gen_out = tg;
-    }
+
+    *relid_out = (ids & 0xFFFF_FFFF) as u32;
+    *relnum_out = (ids >> 32) as u32;
+    *tomb_gen_out = tg;
 }
 #[inline]
 pub(crate) fn t1_invariant_fail(msg: *const c_char) -> ! {
@@ -363,7 +361,7 @@ pub(crate) fn t1_invariant_fail(msg: *const c_char) -> ! {
 pub(crate) fn t1_xact_wait_try(
     rel: *mut sift_abi::HostRel,
     xid: u32,
-    err: *mut sift_abi::SiftErrBuf,
+    err: &mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
     unsafe {
         crate::table::f2::pg::sift_table_pg_wait_xact(rel, core::ptr::null_mut(), xid, 0, err)

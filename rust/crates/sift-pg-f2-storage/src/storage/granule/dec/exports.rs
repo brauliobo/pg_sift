@@ -9,13 +9,13 @@ pub unsafe fn sift_chunk_release_strs(c: *mut CChunk) {
         chunk_release_strs_impl(unsafe { &mut *c });
     }
 }
-pub unsafe fn sift_chunk_rank_advance(
-    c: *const CChunk,
+pub fn sift_chunk_rank_advance(
+    c: &CChunk,
     cur_word: &mut c_int,
     cur_rank: &mut c_int,
     target_row: c_int,
 ) -> c_int {
-    chunk_rank_advance_impl(unsafe { &*c }, &mut *cur_word, &mut *cur_rank, target_row)
+    chunk_rank_advance_impl(c, &mut *cur_word, &mut *cur_rank, target_row)
 }
 pub fn sift_chunk_rank(c: &CChunk, row: c_int) -> c_int {
     chunk_rank_impl(c, row)
@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_r3_cc_blob_open(
     avail: u32,
     nvals: u32,
     whole: *mut u32,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut w = 0u32;
     let cc = cc_blob_open_impl(p, avail, nvals, Some(&mut w))?;
@@ -119,7 +119,7 @@ pub unsafe fn sift_r3_cc_blob_ints(
 ) -> Result<(), sift_host::SiftError> {
     cc_blob_ints_impl(p, avail, nvals, k0, k1, out)
 }
-pub unsafe fn sift_r3_chunk_ints(
+pub fn sift_r3_chunk_ints(
     c: &CChunk,
     k0: c_int,
     k1: c_int,
@@ -127,7 +127,7 @@ pub unsafe fn sift_r3_chunk_ints(
 ) -> Result<(), sift_host::SiftError> {
     chunk_ints_impl(c, k0, k1, out)
 }
-pub(crate) unsafe fn sift_r3_chunk_ints_sel(
+pub(crate) fn sift_r3_chunk_ints_sel(
     c: &CChunk,
     idx: *const u32,
     m: c_int,
@@ -175,7 +175,7 @@ pub unsafe fn sift_r3_chunk_strs_own(
 ) -> Result<(), sift_host::SiftError> {
     chunk_strs_own_impl(unsafe { &*c }, k0, k1, p, len, own)
 }
-pub(crate) unsafe fn sift_r3_chunk_fixed16_sel(
+pub(crate) fn sift_r3_chunk_fixed16_sel(
     c: &CChunk,
     idx: *const u32,
     n: c_int,
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_r3_chunk_fixed16_sel(
 ) -> Result<(), sift_host::SiftError> {
     chunk_fixed16_sel_impl(c, idx, n, p, len)
 }
-pub(crate) unsafe fn sift_r3_chunk_str_one(
+pub(crate) fn sift_r3_chunk_str_one(
     c: &CChunk,
     k: c_int,
     p: *mut *const c_char,

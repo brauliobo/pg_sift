@@ -10,7 +10,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
         let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
         let (mut snap, sinfo) = {
-            sift_f2a_rjob_get(job, snap.as_mut_ptr());
+            sift_f2a_rjob_get(&*job, snap.as_mut_ptr());
             sift_f2a_rjob_spec_info(job, sinfo.as_mut_ptr());
             (snap.assume_init(), sinfo.assume_init())
         };
@@ -24,7 +24,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             return set_err(err, SiftStatus::ErrInvariant, &msg);
         }
         let nf_mask = SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL;
-        let old_nfl = sift_scope_null_filter_leaf(old);
+        let old_nfl = sift_scope_null_filter_leaf(&*old);
         if (sinfo.flags & nf_mask) != (oldr.hdr.flags & nf_mask)
             || ((sinfo.flags & nf_mask) != 0 && i32::from(sinfo.null_filter_leaf) != old_nfl)
         {
@@ -35,7 +35,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             );
         }
         let base_order = sift_scope_parts_base_order(snap.parts, snap.nparts);
-        sift_f2a_rjob_set_base_order(job, base_order);
+        sift_f2a_rjob_set_base_order(&mut *job, base_order);
         snap.base_order = base_order;
         let mut live_granules = 0u64;
         for pe in sift_pg_base::guard::opt_slice(snap.parts, snap.nparts as usize) {
@@ -132,7 +132,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             all_lo: snap.all_lo,
             all_hi: snap.all_hi,
         };
-        let pool_inline = sift_refresh_pool_inline(snap.spec_ptr);
+        let pool_inline = sift_refresh_pool_inline(&*snap.spec_ptr);
         let own_scratch = sinfo.scratch.is_null();
         let mut scratch_pool = MaybeUninit::<SiftScopePoolC>::zeroed();
         let mut rebuilt = crate::f2::cube::empty_section();
@@ -153,7 +153,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if own_scratch {
                 sift_scpool_close(scratch_pool.as_mut_ptr());
             }
-            sift_f2a_rjob_set_base_order(job, ptr::null_mut());
+            sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
             pfree(base_order);
             return st;
         }
@@ -166,7 +166,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if own_scratch {
                 sift_scpool_close(scratch_pool.as_mut_ptr());
             }
-            sift_f2a_rjob_set_base_order(job, ptr::null_mut());
+            sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
             pfree(base_order);
             return if !st.is_ok() {
                 st
@@ -420,7 +420,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if own_scratch {
                 sift_scpool_close(scratch_pool.as_mut_ptr());
             }
-            sift_f2a_rjob_set_base_order(job, ptr::null_mut());
+            sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
             pfree(base_order);
             return SiftStatus::Ok;
         }

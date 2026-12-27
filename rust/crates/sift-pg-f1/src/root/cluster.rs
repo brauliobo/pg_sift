@@ -18,6 +18,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 pub static SIFT_CLUSTER_ADVICE: AtomicBool = AtomicBool::new(true);
@@ -83,14 +84,14 @@ fn verdict_is_scattered(v: *const c_char) -> bool {
     }
     unsafe { CStr::from_ptr(v) }.to_bytes() == b"scattered"
 }
-unsafe fn col_zone_point_impl(
-    segs_ptr: *const *mut SiftColSegmentC,
-    nseg: c_int,
+fn col_zone_point_impl(
+    segs_ptr: &[*mut SiftColSegmentC],
+
     c: c_int,
     units: i64,
     point_out: &mut f64,
 ) -> Result<bool, SiftError> {
-    let segs = unsafe { crate::guard::opt_slice(segs_ptr, nseg as usize) };
+    let segs = segs_ptr;
     let lc = leaf_clustering_impl(segs, c, units, 0.01)?;
     if lc.has_range {
         *point_out = lc.point;
@@ -107,7 +108,14 @@ pub(crate) unsafe fn sift_rs_col_zone_point(
     point_out: &mut f64,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let ok = unsafe { col_zone_point_impl(segs_ptr, nseg, c, units, &mut *(point_out))? };
+    let ok = unsafe {
+        col_zone_point_impl(
+            opt_slice(segs_ptr, nseg as usize),
+            c,
+            units,
+            &mut *(point_out),
+        )?
+    };
     *ok_out = ok;
     Ok(())
 }
@@ -138,10 +146,7 @@ unsafe fn col_f1_clustering_impl(
         }
         let sc = unsafe { &*sc_ptr };
         let ncols = sc.ncols as usize;
-        for (c, def) in unsafe { sift_pg_base::guard::opt_slice(sc.cols, ncols) }
-            .iter()
-            .enumerate()
-        {
+        for (c, def) in unsafe { opt_slice(sc.cols, ncols) }.iter().enumerate() {
             let scored = def.store == SIFT_COLS_INT
                 && def.kind == SIFT_COLK_SCALAR
                 && def.lane == 0

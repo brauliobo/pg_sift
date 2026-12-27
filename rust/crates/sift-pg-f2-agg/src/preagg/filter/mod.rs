@@ -239,7 +239,7 @@ pub unsafe fn sift_agg_preagg_fcols_bind_clause(
     f: *const SiftPreaggFcols,
     first: *const c_int,
     o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     fclause: c_int,
     fcol_dim_of: *mut c_int,
 ) -> bool {
@@ -250,7 +250,7 @@ pub unsafe fn sift_agg_preagg_fcols_bind_clause(
         let npred = sift_f2e_pg_clause_npred(fr.clauses, fidx);
         let mut bound = [0i32; SIFT_CLAUSE_MAX_PREDS];
         let mut vecs = [0i32; SIFT_CLAUSE_MAX_PREDS];
-        let (oref, cdref) = (&*o, &*cd);
+        let (oref, cdref) = (&*o, cd);
         for p in 0..npred {
             let mut pred_ptr = ptr::null();
             let mut _grp: c_int = 0;
@@ -325,7 +325,7 @@ pub unsafe fn sift_agg_preagg_bind_cond_agg(
 pub unsafe fn sift_agg_preagg_bind_agg_filter(
     pa: *const c_void,
     o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     pb: *mut sift_abi::HostPreaggBlock,
     j: c_int,
     bound: bool,

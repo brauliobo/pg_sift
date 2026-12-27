@@ -138,7 +138,7 @@ unsafe fn sift_r3_derived_gran_rec_try(
     src_gen: u64,
     g: u32,
     out_rec: *mut *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_rec = ptr::null();
@@ -152,7 +152,7 @@ unsafe fn sift_r3_derived_rec_try(
     previous: *const c_void,
     src_gen: u64,
     out_rec: *mut *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_rec = ptr::null();
@@ -168,7 +168,7 @@ unsafe fn sift_r3_derived_open_part_dir_try(
     part_id: u32,
     out_part: *mut *const sift_pg_col::host::types::CSiftPart,
     out_dir: *mut *const CGranuleDesc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_part = ptr::null();
@@ -189,7 +189,7 @@ unsafe fn sift_r3_derived_read_lineage_try(
     previous: *const c_void,
     lin_out: *mut u8,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -210,7 +210,7 @@ unsafe fn sift_r3_derived_dv_read_try(
     part_id: u32,
     dir: *const CGranuleDesc,
     out_dv: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_dv = ptr::null_mut();
@@ -240,7 +240,7 @@ unsafe fn sift_r3_derived_range_iter_init_try(
     it: *mut u8,
     previous: *const c_void,
     src_gen: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_unit(err, || {
@@ -260,7 +260,7 @@ unsafe fn sift_r3_derived_range_iter_init_try(
 unsafe fn sift_r3_derived_range_iter_next_try(
     it: *mut u8,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -597,7 +597,7 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
     part_idx: c_int,
     previous: *const c_void,
     att_bloom: u64,
-    out: *mut CPreaggSplitOut,
+    out: &mut CPreaggSplitOut,
 ) -> Result<(), SiftError> {
     unsafe {
         let (desc, part_id, dirty_bits, out_ref) = {
@@ -815,7 +815,7 @@ pub unsafe fn sift_rs_derived_split_add_part(
     pp: *const c_void,
     part_idx: c_int,
     previous: *const c_void,
-    out: *mut CPreaggSplitOut,
+    out: &mut CPreaggSplitOut,
 ) -> Result<(), SiftError> {
     unsafe {
         let (has_old, part_gen, ngranules, out_ref) = {

@@ -46,6 +46,7 @@ use crate::wbuf::stream::SiftCWbufStreamC;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::{CString, c_char, c_int, c_void};
 pub(super) const B2_SEG_ROOTS: u16 = 0x0004;
@@ -162,13 +163,13 @@ pub(super) struct PromoteState {
 pub(crate) unsafe fn maint_adopt_switch_rs(
     dir: *mut c_void,
     arg: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let a = &*arg.cast::<Adopt>();
         let mut nsegs = 0;
         let segs = sift_r3_dir_segs_raw_ptr(dir, &mut nsegs);
-        for &g in sift_pg_base::guard::opt_slice(a.gens, a.n as usize) {
+        for &g in opt_slice(a.gens, a.n as usize) {
             let mut found = false;
             for i in 0..(nsegs as usize) {
                 if (*segs.add(i)).seg_gen == g {
@@ -209,7 +210,7 @@ pub(crate) unsafe fn maint_refill_switch_rs(
     meta: *mut c_void,
     dir: *mut c_void,
     arg: *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rf = &*arg.cast::<RefillArg>();
@@ -291,7 +292,12 @@ pub(crate) unsafe fn maint_use_partitions_rs(
     let cap = qc.1;
     let lim = qc.4 as c_int;
     unsafe {
-        crate::maint::merge::orch::sift_rs_maint_use_partitions(segs, nsegs, cap, lim, budget);
+        crate::maint::merge::orch::sift_rs_maint_use_partitions(
+            opt_slice(segs, nsegs.max(0) as usize),
+            cap,
+            lim,
+            budget,
+        );
     }
     let _ = eb;
     SiftStatus::Ok
@@ -299,7 +305,7 @@ pub(crate) unsafe fn maint_use_partitions_rs(
 pub(crate) unsafe fn maint_floor_rows_rs(
     index: *mut HostRel,
     out: &mut u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let floor = SIFT_COL_UNIT_FLOOR.load(core::sync::atomic::Ordering::Relaxed);
@@ -322,7 +328,7 @@ pub(crate) unsafe fn maint_floor_rows_rs(
 pub(crate) unsafe fn dv_settle_begin_rs(
     index: *mut HostRel,
     out: *mut *mut DvSettleC,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cur = sift_cpg_mcxt_current();
@@ -375,7 +381,7 @@ pub(crate) unsafe fn dv_settle_begin_rs(
 pub(crate) unsafe fn dv_settle_end_rs(st_p: *mut DvSettleC, eb: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let (rs, cxt) = ((*st_p).rs, (*st_p).cxt);
-        crate::try_status!(sift_rs_dv_settle_free(rs, eb));
+        crate::try_status!(sift_rs_dv_settle_free(rs, &mut *eb));
         sift_host_pg_mcxt_delete(cxt, eb)
     }
 }
@@ -386,7 +392,7 @@ pub(crate) unsafe fn col_net_write_rs(
     net: *mut StringInfoDataC,
     nextents: *mut c_int,
     out_blocks: *mut u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut at, mut net_pages) = (0u64, 0u32);
@@ -428,8 +434,7 @@ pub(crate) unsafe fn col_net_write_rs(
         ));
         let (mut nlist, mut nrel, mut blocks) = (0, 0, 0u64);
         let ok = sift_rs_net_split_extents(
-            old_exts.cast(),
-            old_next as u32,
+            opt_slice(old_exts.cast(), (old_next as u32) as usize),
             keep_pages,
             add.cast(),
             nadd,
@@ -537,7 +542,7 @@ pub(crate) unsafe fn sift_cpg_mnt_pagg_rewrite_cb(
     in_segs: *const SiftSegEntry,
     nin: c_int,
     rw: *mut SiftCPaggSpecC,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(eb, || sift_rs_col_pagg_rewrite(idx, in_segs, nin, rw)) }
 }
@@ -584,8 +589,8 @@ pub(super) unsafe fn rebaseline_step_rs(
     indexoid: u32,
     cx: *mut HostMemCtx,
     name: *mut *const c_char,
-    rearmed_out: *mut bool,
-    eb: *mut SiftErrBuf,
+    rearmed_out: &mut bool,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rearmed_out = false;

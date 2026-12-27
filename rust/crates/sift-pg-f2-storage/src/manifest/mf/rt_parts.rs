@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_rs_manifest_read_parts_impl(
 pub(crate) fn read_parts_bounded_inner(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
-    nparts: *mut c_int,
+    nparts: &mut c_int,
     left: *mut c_int,
     highest: *mut u32,
 ) -> Result<*mut SiftPartDesc, SiftError> {

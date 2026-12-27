@@ -51,7 +51,7 @@ pub(crate) unsafe fn sift_f2_pg_blk_new_try(
     blk: u32,
     out_buf: &mut i32,
     out_page: *mut *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_buf = INVALID_BUFFER;
@@ -303,7 +303,7 @@ pub(crate) unsafe fn sift_f2_pg_horizon_try(
     out_h: &mut u64,
     out_vac: &mut bool,
     out_stby_lag: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_h = 0;
@@ -542,7 +542,7 @@ pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
     out_slabs: &mut CSiftFsmSlabDir,
     out_why: &mut *const c_char,
     out_ok: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_ok = false;

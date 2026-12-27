@@ -26,6 +26,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 const ROLLUP_QUEUE: usize = 64;
@@ -166,8 +167,7 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
                     let idx_oid = sift_cpg_rel_oid(p0.cast());
                     b3_spin(sh.cast(), true);
                     done = sift_rs_col_rollup_is_done(
-                        (*sh).done.as_ptr(),
-                        (*sh).ndone,
+                        opt_slice((*sh).done.as_ptr(), (*sh).ndone.max(0) as usize),
                         idx_oid,
                         a,
                         b as u32,
@@ -469,8 +469,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
         let (req, refr, skip, drop) = {
             b3_spin(sh.cast(), true);
             sift_rs_col_rollup_count_db(
-                (*sh).req.as_ptr(),
-                (*sh).nreq,
+                opt_slice((*sh).req.as_ptr(), (*sh).nreq.max(0) as usize),
                 db,
                 &mut waiting,
                 &mut busy,
@@ -570,7 +569,7 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
 ) -> SiftStatus {
     unsafe {
         let mut vals = [0i64; 9];
-        crate::try_status!(sift_rs_col_arena_status_vals(vals.as_mut_ptr(), eb));
+        crate::try_status!(sift_rs_col_arena_status_vals(vals.as_mut_ptr(), &mut *eb));
         let v: [usize; 9] = [
             vals[0] as i32 as u32 as usize,
             vals[1] as i32 as u32 as usize,

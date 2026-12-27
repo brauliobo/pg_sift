@@ -68,7 +68,7 @@ pub(crate) const fn part_whole(s: &CAggScan) -> bool {
     let spec = unsafe { &*s.spec };
     s.scope_member.is_null() && s.router.is_null() && spec.cpu_rows.is_null() && !spec.tid_range
 }
-pub(crate) unsafe fn derive_columns_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn derive_columns_impl(s: *mut CAggScan, err: &mut SiftErrBuf) {
     unsafe {
         let g = if !(*s).pipe.is_null() {
             ptr::null_mut()
@@ -555,7 +555,7 @@ pub(crate) unsafe fn pin_begin_impl(
     index: *mut HostRel,
     first: *const c_int,
     snap: *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         let nc = (*s).ncols.max(0) as usize;
@@ -600,7 +600,7 @@ pub(crate) unsafe fn pin_begin_impl(
 pub(crate) unsafe fn attach_preagg_gran_sink(
     s: *mut CAggScan,
     scan: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         if !(*s).preagg.is_null() {
@@ -626,7 +626,7 @@ pub(crate) unsafe fn configure_scan_impl(
     nzones: c_int,
     dict_leaves: *mut bool,
     part_sink: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         sift_f2_scan_set_scope_router(scan, (*s).router);

@@ -9,6 +9,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_f2_wire::caps::{SIFT_META_FLAG_VM_ORPHANS, SIFT_ROCOMPAT_TABLE_VM};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_shm::RelFileLocator;
 use sift_table_f2::vm::state::{VmClearTracker, vm_counts_stored, vm_merge_ranges, vm_orphan_hash};
@@ -37,11 +38,11 @@ use crate::leaf::vm::{
 };
 use sift_pg_base::pg::externs::sift_pg_tbl_rel_name;
 /* ---- Plain Rust helpers (also used by `tests/table_f2_ffi.rs`) ---- */
-pub unsafe fn sift_rs_vm_merge_ranges(ranges: *mut CSiftVmClearRange, n: c_int) -> c_int {
+pub fn sift_rs_vm_merge_ranges(ranges: &mut [CSiftVmClearRange], n: c_int) -> c_int {
     if n <= 0 {
         return 0;
     }
-    let slice = unsafe { opt_slice_mut(ranges, n as usize) };
+    let slice = ranges;
     vm_merge_ranges(slice) as c_int
 }
 pub unsafe fn sift_rs_vm_record_locked(locator: *const RelFileLocator, stripe: u32) -> bool {
@@ -222,8 +223,9 @@ pub unsafe fn sift_tbl_vm_clear_ranges(
             if !vm_can_clear(rel)? {
                 return Ok(());
             }
-            let merged = sift_rs_vm_merge_ranges(ranges, n);
-            let smask = sift_rs_f2_vm_clear_stripes(ranges.cast(), merged);
+            let merged = sift_rs_vm_merge_ranges(opt_slice_mut(ranges, n as usize), n);
+            let smask =
+                sift_rs_f2_vm_clear_stripes(opt_slice(ranges.cast(), merged.max(0) as usize));
             for s in 0..SIFT_VM_LOCK_SLOTS {
                 if (smask & (1u32 << s)) != 0 {
                     vm_lock_writer(rel, s)?;
@@ -231,7 +233,11 @@ pub unsafe fn sift_tbl_vm_clear_ranges(
             }
             let mut ctx = ptr::null_mut();
             vmc_clear_ranges_begin_try(rel, &mut ctx)?;
-            sift_rs_f2_vm_clear_pages(ranges.cast(), merged, Some(vmc_clear_page_cb), ctx);
+            sift_rs_f2_vm_clear_pages(
+                opt_slice(ranges.cast(), merged.max(0) as usize),
+                Some(vmc_clear_page_cb),
+                ctx,
+            );
             vmc_clear_ranges_end(ctx);
             Ok(())
         });

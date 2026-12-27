@@ -208,13 +208,13 @@ pub unsafe fn pr_granule_try(
     pin_raw: *mut c_void,
     g: u32,
     gm_raw: *const c_void,
-    o: *mut bool,
+    o: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let pm = unsafe { &mut *p_raw.cast_mut().cast::<PruneStateRs>() };
     if !gm_raw.is_null()
         && (unsafe { (*gm_raw.cast::<CSiftColDeltaGranMap>()).attnum_bloom } & pm.attnum_bloom) != 0
     {
-        unsafe { *o = false };
+        *o = false;
         return Ok(());
     }
     if unsafe {
@@ -228,7 +228,7 @@ pub unsafe fn pr_granule_try(
             pm.psets,
         )
     } {
-        unsafe { *o = true };
+        *o = true;
         return Ok(());
     }
     let st = unsafe { &*st_raw.cast::<CSiftF2Store>() };
@@ -337,14 +337,14 @@ pub unsafe fn pr_granule_try(
             }
         }
     }
-    unsafe { *o = ex };
+    *o = ex;
     Ok(())
 }
 pub unsafe fn pr_rows_try(
     p_raw: *const c_void,
     gb_raw: *mut c_void,
     sel: *mut u64,
-    o: *mut u16,
+    o: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (p, gb, st) = (

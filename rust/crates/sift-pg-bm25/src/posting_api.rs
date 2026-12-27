@@ -30,6 +30,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::posting::postw_logic::{CGroupScore, CTfCkpt, CWinDirEnt};
 use sift_bm25::posting::tf::{CGroupBounds, CTfPos};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::bm25::simd::SiftGrp;
 const BLOB_KEEP_MIN: i64 = 8192;
 pub(super) const BOUNDS_CACHE_MIN_NG: u32 = 64;
@@ -182,7 +183,7 @@ unsafe fn post_read_status(
     off: u64,
     bytes: usize,
     out: *mut u8,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = seg_sr_read(sr, off, bytes, out.cast(), eb);
@@ -201,7 +202,7 @@ unsafe extern "C" fn ps_read_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let c = ctx.cast::<CSiftPostingCursor>();
-    unsafe { post_read_status((*c).sr, off, len, dst, eb) }
+    unsafe { post_read_status((*c).sr, off, len, dst, &mut *eb) }
 }
 unsafe extern "C" fn ps_on_phase_cb(code: c_int) {
     pg_post_phase(code);
@@ -288,7 +289,7 @@ unsafe fn post_attach(
             if !sift_rs_post_validate_inline(
                 (*info).flags,
                 (*info).df,
-                (*info).inline_keys.as_ptr(),
+                opt_slice((*info).inline_keys.as_ptr(), ((*info).df as usize).min(2)),
             ) {
                 raise_corrupt_blob(info);
             }
@@ -489,7 +490,7 @@ pub(crate) unsafe fn sift_post_window_max_bound(c: *const CSiftPostingCursor, wi
         }
         let mut out: c_int = -1;
         crate::query_api::checked_result(|| {
-            sift_rs_ps_window_max_bound((*c).stream, c.cast_mut().cast(), &PS_OPS, win, &mut out)
+            sift_rs_ps_window_max_bound(&*(*c).stream, c.cast_mut().cast(), &PS_OPS, win, &mut out)
         });
         out
     }
@@ -643,27 +644,22 @@ pub(crate) unsafe fn sift_post_has_bmw128(c: *const CSiftPostingCursor) -> bool 
 pub(crate) unsafe fn sift_post_max_bound(c: *const CSiftPostingCursor) -> u8 {
     unsafe { (*c).info.max_bound }
 }
-pub unsafe fn sift_post_group_stats(c: *const CSiftPostingCursor, ng: &mut u32, nrows: &mut u32) {
+pub unsafe fn sift_post_group_stats(c: &CSiftPostingCursor, ng: &mut u32, nrows: &mut u32) {
     unsafe {
-        *ng = (*c).ng;
-        *nrows = if !(*c).stream.is_null() {
-            sift_rs_ps_nrows(&*(*c).stream)
+        *ng = c.ng;
+        *nrows = if !c.stream.is_null() {
+            sift_rs_ps_nrows(&*c.stream)
         } else {
-            sift_rs_post_count_blkbound((*c).gs, (*c).ng)
+            sift_rs_post_count_blkbound(opt_slice(c.gs, c.ng as usize))
         };
     }
 }
-pub(crate) unsafe fn sift_post_fmt11_bytes(c: *const CSiftPostingCursor) -> u64 {
+pub(crate) unsafe fn sift_post_fmt11_bytes(c: &CSiftPostingCursor) -> u64 {
     unsafe {
-        if !(*c).stream.is_null() {
-            sift_rs_ps_fmt11_bytes(&*(*c).stream)
+        if !c.stream.is_null() {
+            sift_rs_ps_fmt11_bytes(&*c.stream)
         } else {
-            sift_rs_post_fmt11_bytes(
-                (*c).info.flags,
-                (*c).nlist_restart,
-                (*c).nwin,
-                (*c).ntf_ckpts,
-            )
+            sift_rs_post_fmt11_bytes(c.info.flags, c.nlist_restart, c.nwin, c.ntf_ckpts)
         }
     }
 }

@@ -36,6 +36,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::c::sift_host_free;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::common::CFullTransactionId;
 /* ---- GC, min_xid, fold_gens_collect, test_delta_maintenance ---- */
 struct GcHostCtx {
@@ -241,7 +242,7 @@ pub unsafe fn cdfo_gc_run_rs(
     klo: *const u8,
     ofx: u64,
     out: *mut CSiftColDeltaGc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut g = GcHostCtx {
@@ -281,7 +282,7 @@ pub unsafe fn cdfo_gc_run_rs(
 pub unsafe fn cdfo_min_xid_rs(
     rel: *mut HostRel,
     entry: *const c_void,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut t = crate::cd::fold_orch::Trail::default();
@@ -341,9 +342,9 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
             let (mut why, mut rank_eng) = (ptr::null(), ptr::null_mut());
             sift_rs_cdfo_fold_gens_collect(
                 t.rs,
-                pin.as_ptr(),
+                opt_slice(pin.as_ptr(), np.max(0) as usize),
                 np,
-                (&raw const hz),
+                &hz,
                 trail_read_blk_cb,
                 (&raw mut t).cast(),
                 &mut rank_eng,
@@ -470,7 +471,11 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             &mut prefix_held,
         );
         if !f.out.is_null()
-            && (!prefix_held || !sift_rs_all_gens_present_sorted(f.pre_live, f.pre_nlive, live, np))
+            && (!prefix_held
+                || !sift_rs_all_gens_present_sorted(
+                    opt_slice(f.pre_live, f.pre_nlive.max(0) as usize),
+                    opt_slice(live, np.max(0) as usize),
+                ))
         {
             sift_tbl_cd_fo_finish(fold, false, sift_pg_cd_holdoff());
         }

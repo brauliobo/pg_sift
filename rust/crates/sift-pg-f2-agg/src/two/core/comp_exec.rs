@@ -105,7 +105,7 @@ pub(crate) unsafe fn two_preagg_build_comp_index(
     cd: &CSiftPreaggCubeDesc,
     comp_gran: *const CPreaggGran,
     out: &mut CTwoCompIndex,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let ccd_ptr =
@@ -365,7 +365,7 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
         }
         if has_null_sub
             && !two_preagg_pair_verify_null_sub(
-                ctx, o, cd, gran, sel, nsel, sub_dim, subtract, star, err,
+                ctx, o, cd, gran, sel, nsel, sub_dim, subtract, star, &mut *err,
             )
         {
             return false;
@@ -379,7 +379,9 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
             };
             let read_slot = stored_slot(ctx.pb.record, offer.g);
             if !ctx.shared.is_null() {
-                let sc = two_preagg_shared_comp_get(ctx, o, cd, read_rel, read_gen, read_slot, err);
+                let sc = two_preagg_shared_comp_get(
+                    ctx, &*o, cd, read_rel, read_gen, read_slot, &mut *err,
+                );
                 if sc.is_null() || err_failed(err) {
                     return false;
                 }
@@ -405,13 +407,13 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
                     true,
                     ptr::null(),
                     comp_gran,
-                    err,
+                    &mut *err,
                 );
                 if err_failed(err) || (*comp_gran).ncells == 0 {
                     return false;
                 }
                 let pb_copy = ctx.pb;
-                two_preagg_build_comp_index(&pb_copy, cdr, comp_gran, &mut ctx.comp_ix, err);
+                two_preagg_build_comp_index(&pb_copy, cdr, comp_gran, &mut ctx.comp_ix, &mut *err);
                 return_on_error!(err, false);
             }
         } else {

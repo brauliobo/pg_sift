@@ -8,7 +8,7 @@ use sift_scope_plan::decl::parse_scope_option_strict;
 pub unsafe fn sift_rs_scope_parse(
     text: *const c_char,
     out: *mut *mut SiftRsScopeParsed,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

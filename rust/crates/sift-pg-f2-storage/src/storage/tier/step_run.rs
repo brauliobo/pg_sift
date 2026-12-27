@@ -25,6 +25,7 @@ use sift_abi::pg::USECS_PER_SEC;
 use sift_f2_tier::fc_shm::estimate_tier_backlog;
 use sift_f2_tier::step::{SweepEnd, SweepListing, sweep_listing, tier_out, ttl_step};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 fn tier_readers_active(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let mut op = CTierPgOp {
@@ -46,7 +47,7 @@ fn delete_due(s: &Step) -> Result<(), SiftError> {
             return Ok(());
         }
         let mut due = vec![0u64; n as usize];
-        let nd = sift_ttl_due_deletes(refs, n, s.now, due.as_mut_ptr());
+        let nd = sift_ttl_due_deletes(opt_slice(refs, n as usize), n, s.now, due.as_mut_ptr());
         if nd > 0 && !tier_readers_active(s.rel)? {
             let all = mf_read_range(s.rel, ptr::null(), ptr::null())?;
             if all.n > 0 {
@@ -166,7 +167,7 @@ impl SweepListing for SweepRunner<'_> {
                 self.refs,
                 self.nrefs,
                 &gate,
-                self.tally,
+                &mut *self.tally,
                 self.err,
             )
         };
@@ -220,7 +221,7 @@ fn sweep_store(
 }
 pub(crate) unsafe fn tier_reclaim_impl(
     rel: *mut sift_abi::HostRel,
-    pol: *const CSiftTierPolicy,
+    pol: &CSiftTierPolicy,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let pr = *pol;

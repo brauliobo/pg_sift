@@ -102,7 +102,7 @@ pub(super) unsafe fn peek_merge_step(
 }
 pub(crate) unsafe fn join_key_plain(
     dst: *mut SiftEmitStreamState,
-    job: *mut crate::cube::abi::RustRefreshJob,
+    job: &crate::cube::abi::RustRefreshJob,
     fresh: *const SiftScopeMetaC,
     kp: &SiftCubeKeyPlanC,
     old_ord: u32,
@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
     job: *mut crate::cube::abi::RustRefreshJob,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pr = &mut *p;
@@ -390,7 +390,13 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             core::slice::from_raw_parts_mut(pr.drop, pr.ndrop as usize).sort_unstable();
         }
         if !job.is_null() {
-            sift_f2a_rjob_add_stats(job, exact_grans, after_part_grans, u64::from(pr.ndrop), 0);
+            sift_f2a_rjob_add_stats(
+                &mut *job,
+                exact_grans,
+                after_part_grans,
+                u64::from(pr.ndrop),
+                0,
+            );
         }
         SiftStatus::Ok
     }
@@ -445,7 +451,7 @@ pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
     mut off: u64,
     mut len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = &mut *arg;
@@ -498,7 +504,7 @@ pub(crate) unsafe fn sift_rs_f2a_sec_cursor_read(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     st: *mut SiftEmitStreamState,
-    job: *const crate::cube::abi::RustRefreshJob,
+    job: &crate::cube::abi::RustRefreshJob,
     fresh: *const SiftScopeMetaC,
     plan: *const SiftCubeKeyPlanC,
     o_ord: u32,
@@ -506,7 +512,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     wide: bool,
     ref_fn: *const c_void,
     ref_arg: *mut c_void,
-    emitted_out: *mut bool,
+    emitted_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -555,11 +561,11 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
         ];
         let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
         for r in 0..oldr.ntopk_rings {
-            depth[r as usize] = sift_f2a_scope_ring_depth(snap.spec_ptr, sub_nkeys, r);
+            depth[r as usize] = sift_f2a_scope_ring_depth(&*snap.spec_ptr, sub_nkeys, r);
         }
         sift_rs_f2a_join_key_stream(
             st,
-            snap.spec_ptr,
+            &*snap.spec_ptr,
             pl.key,
             src.as_ptr(),
             2,

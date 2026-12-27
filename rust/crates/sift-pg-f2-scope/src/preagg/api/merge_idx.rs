@@ -7,7 +7,7 @@ use crate::host::sift_granule_state_read;
 unsafe fn sift_part_decoded_size(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const crate::shared::CSecDirEntry,
+    sec: &crate::shared::CSecDirEntry,
 ) -> u64 {
     unsafe { crate::host::sift_part_decoded_size(rel, part, sec) }
 }
@@ -395,7 +395,7 @@ pub unsafe fn sift_preagg_global_merge(
                     if !sec.is_null()
                         && ((*sec).flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0
                     {
-                        charge += sift_part_decoded_size(index, parts[i].cast(), sec);
+                        charge += sift_part_decoded_size(index, parts[i].cast(), &*sec);
                         if charge > limit {
                             ok = false;
                             break;

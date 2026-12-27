@@ -223,7 +223,7 @@ pub(crate) fn has_nn_enum(pb: &CTwoPartBind, cd: &CSiftPreaggCubeDesc) -> bool {
 }
 unsafe fn bind_attr_key(
     o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     raw_leaf: c_int,
     typid: u32,
     require_const: bool,
@@ -321,7 +321,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
     cd: *const CSiftPreaggCubeDesc,
     pb: &mut CTwoPartBind,
     score_io: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     pb.entity_key.dim = -1;
     pb.entity_key.zleaf = -1;
@@ -373,7 +373,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             if ext.keys[i].kind == TWO_KEY_ATTR
                 && !bind_attr_key(
                     o,
-                    cd,
+                    &*cd,
                     ctx.sp.attr_raw_leaf[i],
                     (*(*ctx.outer_spec).key.add(i)).typid,
                     true,
@@ -390,7 +390,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                 let typid = sift_f2pg_two_list_expr_type(ext.spine_cell_keys.cast(), s as c_int);
                 if !bind_attr_key(
                     o,
-                    cd,
+                    &*cd,
                     ctx.sp.spine_attr_raw_leaf[s],
                     typid,
                     true,
@@ -411,7 +411,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             if ctx.sp.lookup_leaf[d] >= 0
                 && !bind_attr_key(
                     o,
-                    cd,
+                    &*cd,
                     ctx.sp.lookup_leaf[d],
                     (*(*ctx.u).x).dim[d].ftype[0],
                     true,
@@ -427,7 +427,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             && ctx.sp.entity_raw_leaf >= 0
             && !bind_attr_key(
                 o,
-                cd,
+                &*cd,
                 ctx.sp.entity_raw_leaf,
                 (*(*ctx.u).x).dim[ext.mapping_entity_dim as usize].ftype[0],
                 ctx.sp.entity_star.is_null(),

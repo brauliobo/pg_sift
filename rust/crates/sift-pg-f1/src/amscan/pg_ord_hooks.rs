@@ -192,7 +192,7 @@ unsafe fn add_pair_paths(
 pub(crate) unsafe fn add_ordered_paths_pg_try(
     root: *mut HostPlannerInfo,
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {

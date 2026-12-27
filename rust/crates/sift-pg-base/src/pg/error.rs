@@ -17,10 +17,10 @@ pub fn check_status(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
     st.into_result().map_err(|err| err_from_buf(err, eb))
 }
 #[inline]
-pub fn pg_try(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+pub fn pg_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     #[cfg(feature = "host-pg")]
     {
-        crate::guard::call_host(|eb| f(eb as *mut SiftErrBuf))
+        crate::guard::call_host(f)
     }
     #[cfg(not(feature = "host-pg"))]
     {

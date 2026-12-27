@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_l0_encode_batches(
 pub unsafe fn sift_rs_l0_encode_batches(
     rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     recs: *mut *mut c_void,
-    nrecs: *mut c_int,
+    nrecs: &mut c_int,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

@@ -37,6 +37,7 @@ use sift_abi::pg::NUMERICOID;
 use sift_agg_exec::topn_scan::datum_order_i64;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::guard::opt_slice;
 const BT_LESS_STRAT: i32 = 1;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER as BT_EQUAL_STRAT;
 const BT_GREATER_STRAT: i32 = 5;
@@ -212,10 +213,10 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
                 super::scan::scan_batch(
                     u32::from(b.n),
                     b.mask,
-                    b.tag,
+                    opt_slice(b.tag, u32::from(b.n) as usize),
                     spec.nkeys,
-                    kvecs.as_ptr(),
-                    ktyps.as_ptr(),
+                    opt_slice(kvecs.as_ptr(), spec.nkeys.max(0) as usize),
+                    opt_slice(ktyps.as_ptr(), spec.nkeys.max(0) as usize),
                     spec.order[0].desc,
                     spec.order[0].nulls_first,
                     allow_tie,

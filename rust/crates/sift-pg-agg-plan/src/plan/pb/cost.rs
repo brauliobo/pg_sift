@@ -22,6 +22,7 @@ use sift_cost::card_stats::{card_ndv, card_ndv_multi};
 use sift_cost::group_spill_cost_exact;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_base::guard::opt_slice;
 use sift_plan_ir::PgCostParams;
 const STATS_EXT_NDISTINCT: u64 = b'd' as u64;
 pub fn card_leaf_value_rs(typid: u32, raw_i64: i64) -> Option<i64> {
@@ -120,7 +121,7 @@ pub fn group_spill_cost_rs(
             let mut ndvs = Vec::with_capacity(nkeys as usize);
             let mut all_ok = true;
             let sp_ref = &*spec.cast::<CSiftAggSpec>();
-            for &k in sift_pg_base::guard::opt_slice(sp_ref.key, nkeys.max(0) as usize) {
+            for &k in opt_slice(sp_ref.key, nkeys.max(0) as usize) {
                 if k.src != 0 || k.derive != 0 || (k.attno <= 0 && k.jleaf <= 0) {
                     all_ok = false;
                     break;
@@ -435,8 +436,8 @@ pub fn lookups_guess_rs(
         }
         let ri = query::rel_info(rel.cast());
         Ok(sift_rs_f6_lookups_guess(
-            att_s.as_ptr(),
-            g.as_ptr(),
+            opt_slice(att_s.as_ptr(), (n as u32) as usize),
+            opt_slice(g.as_ptr(), (n as u32) as usize),
             n as u32,
             ri.rows,
             input_rows,

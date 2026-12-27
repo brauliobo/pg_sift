@@ -24,6 +24,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 thread_local! {
     static BULK_BUILDING_RELID: Cell<u32> = const { Cell::new(0) };
@@ -97,7 +98,7 @@ pub unsafe fn bulk_extend_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut end = 0u32;
-        for &e in sift_pg_base::guard::opt_slice(ext, next.max(0) as usize) {
+        for &e in opt_slice(ext, next.max(0) as usize) {
             end = end.max(e.start.wrapping_add(e.nblocks));
         }
         if end > rel_nblocks(rel)? {
@@ -392,7 +393,7 @@ pub unsafe fn bulk_run_begin_inner(
 pub unsafe extern "C" fn sift_bulk_run_fresh(run: *const CSiftBulkRun, blk: u32) -> bool {
     unsafe {
         let r = &*run;
-        sift_rs_bulk_run_fresh(r.fresh, r.nfresh, blk)
+        sift_rs_bulk_run_fresh(opt_slice(r.fresh, r.nfresh as usize), r.nfresh, blk)
     }
 }
 #[unsafe(no_mangle)]

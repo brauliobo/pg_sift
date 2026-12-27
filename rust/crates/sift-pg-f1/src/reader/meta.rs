@@ -34,7 +34,7 @@ thread_local! {
 }
 #[inline]
 fn leaf_wide(def: &SiftColDef) -> bool {
-    def.lane == 0 && (def.lanes > 0 || unsafe { def_is_image(def) })
+    def.lane == 0 && (def.lanes > 0 || def_is_image(def))
 }
 fn leaf_vtype(def: &SiftColDef) -> Result<c_int, SiftError> {
     if leaf_wide(def) {
@@ -62,7 +62,7 @@ fn leaf_vtype(def: &SiftColDef) -> Result<c_int, SiftError> {
 }
 #[inline]
 fn leaf_hidden(def: &SiftColDef) -> bool {
-    (def.lane > 0 && !unsafe { def_arrlen_lane(def) }) || (def.flags & SIFT_COLD_FOUND) != 0
+    (def.lane > 0 && !def_arrlen_lane(def)) || (def.flags & SIFT_COLD_FOUND) != 0
 }
 unsafe fn path_below(
     path_ptr: *const c_char,

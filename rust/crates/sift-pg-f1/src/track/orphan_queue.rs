@@ -66,7 +66,7 @@ pub(crate) unsafe fn still_orphan_rs(
     trigger: u32,
     funcoid: u32,
     out: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = crate::pg_value!(pg::raw::host_oid_scan_begin(
@@ -90,21 +90,21 @@ pub(crate) unsafe fn still_orphan_rs(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn sift_r3_drop_delete_trigger(trigger: u32, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_drop_delete_trigger(trigger: u32, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::object_address_set(u64::from(trigger), eb) }.0
 }
 pub(crate) unsafe fn sift_r3_drop_on_dropping(
     indexoid: u32,
     heapoid: u32,
     concurrent: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(crate::wbuf::arena::sift_rs_cwbuf_arena_forget(indexoid, eb));
         pg::raw::phase_visit(concurrent, u64::from(heapoid), eb).0
     }
 }
-pub(crate) unsafe fn sift_r3_drop_ask_orphans(xid: u32, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_drop_ask_orphans(xid: u32, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let env = pg::worker_env();
         let mydb = env.0 as u32;
@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_r3_drop_ask_orphans(xid: u32, eb: *mut SiftErrBuf) -> 
 pub(crate) unsafe fn sift_r3_drop_track_func(
     missing_ok: bool,
     out_oid: &mut u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_col_track_function(missing_ok, out_oid, eb) }
 }
@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_r3_drop_list_orphans(
     heapoid_filter: u32,
     out_arr: &mut *mut TrackTriggerC,
     out_n: *mut c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::host_oid_scan_begin(
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_r3_drop_list_orphans(
 unsafe fn drop_cond_lock_rel(
     relid: u32,
     out_flag: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let (st, lc) = unsafe {
         pg::raw::conditional_lock_relation_oid(
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_r3_drop_clean_heap_orphans(
     oids: *const u32,
     n: c_int,
     out_clean: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !crate::keycols::sift_catalog_write_ok() {
@@ -280,7 +280,7 @@ pub(crate) unsafe fn sift_r3_drop_cond_lock_delete(
     trig_oid: u32,
     funcoid: u32,
     out_locked: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match drop_cond_lock_rel(relid, &mut *(out_locked), eb) {
@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_r3_drop_cond_lock_delete(
         sift_r3_drop_delete_trigger(trig_oid, eb)
     }
 }
-pub(crate) unsafe fn sift_r3_drop_cci(eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_drop_cci(eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::command_counter_increment(eb).0 }
 }
 pub(crate) fn sift_r3_drop_top_xid() -> Result<u32, sift_host::SiftError> {
@@ -334,7 +334,7 @@ pub(crate) fn sift_r3_drop_test_gate_and_mutant() -> Result<bool, sift_host::Sif
 pub(crate) unsafe fn sift_r3_drop_init_callbacks(
     out_in_xact: &mut bool,
     out_stmt_ts: *mut i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::xact_callback(eb);
@@ -350,7 +350,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_enter(
     out_run: &mut bool,
     out_funcoid: &mut u32,
     out_slot: *mut *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cur_cx = crate::col::pg_prim::sift_cpg_mcxt_current();

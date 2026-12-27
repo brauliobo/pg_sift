@@ -78,29 +78,27 @@ pub unsafe extern "C" fn sift_agg_topn_desc(
     }
 }
 pub unsafe extern "C" fn sift_agg_topn_bound(limit: *const c_void, offset: *const c_void) -> i64 {
-    unsafe {
-        pwt_pg_entry(|| {
-            if limit.is_null() || node_tag(limit.cast()) != PWT_TAG_CONST {
+    pwt_pg_entry(|| {
+        if limit.is_null() || node_tag(limit.cast()) != PWT_TAG_CONST {
+            return Ok(-1);
+        }
+        let lf = node_fields(1, limit)?;
+        if lf[1] != 0 {
+            return Ok(-1);
+        }
+        let ov = if offset.is_null() {
+            0i64
+        } else if node_tag(offset.cast()) == PWT_TAG_CONST {
+            let of = node_fields(1, offset)?;
+            if of[1] != 0 {
                 return Ok(-1);
             }
-            let lf = node_fields(1, limit)?;
-            if lf[1] != 0 {
-                return Ok(-1);
-            }
-            let ov = if offset.is_null() {
-                0i64
-            } else if node_tag(offset.cast()) == PWT_TAG_CONST {
-                let of = node_fields(1, offset)?;
-                if of[1] != 0 {
-                    return Ok(-1);
-                }
-                of[2] as i64
-            } else {
-                return Ok(-1);
-            };
-            Ok((lf[2] as i64).checked_add(ov).unwrap_or(-1))
-        })
-    }
+            of[2] as i64
+        } else {
+            return Ok(-1);
+        };
+        Ok((lf[2] as i64).checked_add(ov).unwrap_or(-1))
+    })
 }
 pub unsafe extern "C" fn sift_agg_topn_explain(
     es: *mut sift_abi::PgExplainState,

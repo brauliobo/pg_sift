@@ -50,7 +50,7 @@ pub(crate) fn root_context(err: *mut SiftErrBuf) -> Result<*mut HostMemCtx, Sift
 }
 pub(crate) unsafe fn sift_rs_r3_cache_root_context(
     out_cx: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match root_context(err) {
         Ok(cx) => {
@@ -230,7 +230,7 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
 }
 pub(crate) unsafe fn sift_rs_r3_cache_retire_context(
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if cx.is_null() {
@@ -350,7 +350,7 @@ pub unsafe extern "C" fn sift_cache_delete_context(cx: *mut HostMemCtx) {
         });
     }
 }
-pub(crate) unsafe fn sift_rs_r3_cache_free(ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_r3_cache_free(ptr: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         resolve_resets();
         let cx = sift_r3_host_mcxt_chunk_ctx(ptr);
@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_free(ptr: *mut c_void, err: *mut SiftErrBu
 }
 pub(crate) unsafe fn sift_rs_r3_cache_destroy_hash(
     hash: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         resolve_resets();

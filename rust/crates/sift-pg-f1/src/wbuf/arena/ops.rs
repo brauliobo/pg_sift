@@ -76,7 +76,7 @@ pub unsafe fn sift_rs_wbuf_arena_put(
     vals: *const u8,
     len: usize,
     limit: usize,
-    out: *mut c_int,
+    out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let r = wbuf_arena_put_impl(index, seg_gen, tid, xmin, vals, len, limit)?;
@@ -88,7 +88,7 @@ pub unsafe fn sift_rs_wbuf_arena_full(
     index: *mut sift_abi::HostRel,
     seg_gen: u64,
     limit: usize,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let a = arena_get()?;
@@ -115,7 +115,7 @@ pub unsafe fn sift_rs_wbuf_arena_full(
 }
 pub unsafe fn sift_rs_cwbuf_arena_asked_back(
     index: *mut sift_abi::HostRel,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let a = arena_get()?;
@@ -164,7 +164,7 @@ pub unsafe fn sift_rs_cwbuf_arena_drop(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_cwbuf_arena_forget(indexoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_cwbuf_arena_forget(indexoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let a = arena_get()?;
@@ -495,7 +495,7 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             let a = arena_get()?;

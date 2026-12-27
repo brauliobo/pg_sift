@@ -54,7 +54,7 @@ pub(crate) unsafe fn b1_close_heap(heap: *mut HostRel) {
 #[inline]
 pub(crate) unsafe fn b1_open_rel(
     relid: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let c = pg::checked(unsafe { pg::raw::table_open(u64::from(relid), err) })?;
     Ok(c)
@@ -64,7 +64,7 @@ pub(crate) unsafe fn cpg_palloc_typed<T>(
     cx: *mut HostMemCtx,
     count: usize,
     zero: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
     let mut raw = ptr::null_mut();
     let st = unsafe {
@@ -103,7 +103,7 @@ pub(crate) unsafe fn cpg_mcxt_create_child(
 pub(crate) unsafe fn cpg_grow_huge(
     cur: *mut c_void,
     bytes: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         if cur.is_null() {

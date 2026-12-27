@@ -11,7 +11,7 @@ pub fn freelist_walk_rs<F>(
     err: *mut SiftErrBuf,
 ) -> SiftStatus
 where
-    F: FnMut(u32, &[CSiftFreeExtent], *mut SiftErrBuf) -> Result<bool, SiftStatus>,
+    F: FnMut(u32, &[CSiftFreeExtent], &mut SiftErrBuf) -> Result<bool, SiftStatus>,
 {
     unsafe {
         let mpage = buf_page_info(metabuf).page;
@@ -66,7 +66,7 @@ where
                     return raise_store_corrupt(index, &msg, err);
                 }
             }
-            let res = visit(blk, exts, err);
+            let res = visit(blk, exts, &mut *err);
             UnlockReleaseBuffer(buf);
             match res {
                 Ok(true) => {}
@@ -119,7 +119,7 @@ pub fn store_free_below_rs(
     limit: u32,
     min_run: u32,
     out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut blocks, mut mb) = (0i64, INVALID_BUFFER);
     crate::try_status!(lock_meta_rs(index, PG_BUF_SHARE as i32, &mut mb, err));
@@ -153,7 +153,7 @@ pub fn store_free_profile_rs(
     index: *mut sift_abi::HostRel,
     min_run: u32,
     fp_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut exts = Vec::<CSiftFreeExtent>::new();
@@ -182,7 +182,7 @@ pub fn store_free_profile_rs(
     }
 }
 /* ---- `sift_f1c_*` compatibility ops called by `core_{freelist,dirchain*,live_repair,store}.rs` ---- */
-pub unsafe fn f1c_meta_hwm_head(metabuf: i32, hwm_out: *mut u32, fl_head_out: *mut u32) {
+pub unsafe fn f1c_meta_hwm_head(metabuf: i32, hwm_out: &mut u32, fl_head_out: *mut u32) {
     unsafe {
         let m = meta_ptr(buf_page_info(metabuf).page);
         *hwm_out = ptr::read_unaligned(m.add(SIFT_META_OFF_HWM).cast::<u32>());
@@ -192,10 +192,10 @@ pub unsafe fn f1c_meta_hwm_head(metabuf: i32, hwm_out: *mut u32, fl_head_out: *m
 pub unsafe fn f1c_lock_meta_rs(
     index: *mut sift_abi::HostRel,
     mode: i32,
-    buf_out: *mut i32,
-    hwm_out: *mut u32,
+    buf_out: &mut i32,
+    hwm_out: &mut u32,
     fl_head_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut b = INVALID_BUFFER;
     let st = lock_meta_rs(index, mode, &mut b, err);
@@ -236,7 +236,7 @@ pub unsafe fn f1c_take_free_rs(
     idx: i32,
     n: u32,
     start_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (buf, _p) = sift_pg_base::try_status!(
@@ -269,9 +269,9 @@ pub unsafe fn f1c_extend_rs(
     n: u32,
     ptype: u16,
     generation: u64,
-    first_out: *mut u32,
+    first_out: &mut u32,
     buf_out: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let first = ptr::read_unaligned(

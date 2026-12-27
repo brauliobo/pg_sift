@@ -55,6 +55,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_col::merge_plan::merge_by_superblock;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 pub(crate) const DIR_ENTRY_LIMIT: usize = crate::consts::SIFT_DIR_WIDE_MAX;
 /// C-ABI mirror of `MergeSlice` in `src/col/f1/maint/int.h`.
@@ -279,7 +280,7 @@ pub(crate) fn merge_segments_rs(
                 keyed: false,
                 lo_known: true,
                 first_ok: false,
-                roots: info.is_index && sift_rs_maint_segs_roots(in_segs, n),
+                roots: info.is_index && sift_rs_maint_segs_roots(opt_slice(in_segs, n as usize), n),
                 budget: merge_writer_budget(np),
                 held: 0,
                 fill: ptr::null_mut(),
@@ -323,7 +324,7 @@ pub(crate) fn merge_segments_rs(
             let (d_segs, d_n) = (dc.arg1.cast::<SiftSegEntry>(), dc.number0 as c_int);
             let mut largest = 0u64;
             let mut nimm: c_int = 0;
-            for &e in sift_pg_base::guard::opt_slice(d_segs, d_n.max(0) as usize) {
+            for &e in opt_slice(d_segs, d_n.max(0) as usize) {
                 if e.kind == SIFT_SEG_IMMUTABLE {
                     o.index_rows += e.ndocs;
                     largest = largest.max(e.ndocs);
@@ -332,7 +333,12 @@ pub(crate) fn merge_segments_rs(
                     }
                 }
             }
-            let ovr = sift_rs_maint_overlay_rows(d_segs, d_n, in_segs, n);
+            let ovr = sift_rs_maint_overlay_rows(
+                opt_slice(d_segs, d_n as usize),
+                d_n,
+                opt_slice(in_segs, n as usize),
+                n,
+            );
             sift_cpg_dir_free(dir_snap);
             let mut seg = vec![ptr::null_mut::<SiftColSegmentC>(); n.max(1) as usize];
             let (mut exact, mut lb, mut lu, mut lr) = (true, 0u64, 0u64, 0u64);

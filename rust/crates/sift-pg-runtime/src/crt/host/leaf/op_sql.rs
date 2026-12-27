@@ -15,7 +15,7 @@ use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn sql_inspect_space(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a_ret: u64 = 0;
@@ -26,7 +26,7 @@ pub(crate) unsafe fn sql_inspect_maint(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
     a_u0: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a_ret: u64 = 0;
@@ -37,7 +37,7 @@ pub(crate) unsafe fn sql_inspect_status(
     mut a_p0: *mut c_void,
     mut a_p1: *mut c_void,
     mut a_p2: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a_ret: u64 = 0;
@@ -53,14 +53,14 @@ pub(crate) unsafe fn sql_inspect_status(
 pub(crate) unsafe fn sql_fg_pace_enter(
     a_u0: u64,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_pace_enter(a_u0, 0, out_ret, err) }
 }
 pub(crate) unsafe fn sql_tbl_opts_unapp(
     a_p0: *mut c_void,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !crate::crt::host::pg_syms::sift_tbl_is_table(a_p0.cast()) {
@@ -79,7 +79,7 @@ pub(crate) unsafe fn sql_tbl_opts_unapp(
 pub(crate) unsafe fn sql_l0_backlog_due(
     mut a_p0: *mut c_void,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rel = a_p0;
@@ -93,7 +93,7 @@ pub(crate) unsafe fn sql_l0_backlog_due(
         pg::sift_crt_pg_backlog(a_p0, out_ret, err)
     }
 }
-unsafe fn inspectable_relation(relid: u32, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
+unsafe fn inspectable_relation(relid: u32, err: &mut SiftErrBuf) -> Result<u32, SiftStatus> {
     unsafe {
         let mut oid = 0;
         let st = pg::sift_crt_pg_must_exist(u64::from(relid), &mut oid, err);
@@ -108,7 +108,7 @@ pub(crate) unsafe fn sql_api_open(
     a_p0: *mut c_void,
     a_u0: u64,
     a_i0: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let out = &mut *a_p0.cast::<CApiRel>();
@@ -191,7 +191,7 @@ pub(crate) unsafe fn sql_api_open(
 pub(crate) unsafe fn sql_maint_f2_probe(
     a_u0: u64,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let relid = sift_pg_base::try_status!(value, inspectable_relation(a_u0 as u32, err));
@@ -216,7 +216,7 @@ pub(crate) unsafe fn sql_maint_f2_probe(
 pub(crate) unsafe fn sql_relid_is_der(
     a_u0: u64,
     out_ret: &mut u64,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let am = crate::crt::host::leaf::queries::relid_relam(a_u0 as u32);
@@ -231,7 +231,7 @@ pub(crate) unsafe fn sql_status_peek_ops(
     out_u0: &mut u64,
     out_u1: &mut u64,
     out_u2: &mut u64,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let r = &mut *a_p0.cast::<CApiRel>();
@@ -363,7 +363,7 @@ pub(crate) unsafe fn sql_collect_cands(
 pub(crate) unsafe fn sql_active_idxs(
     out_p0: &mut *mut c_void,
     out_u0: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut oids = Vec::new();
@@ -416,7 +416,7 @@ pub(crate) unsafe fn sql_status_guarded(
     a_p1: *mut c_void,
     a_p2: *mut sift_abi::HostMemCtx,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cand = a_p0;
@@ -438,7 +438,7 @@ pub(crate) unsafe fn sql_status_guarded(
             };
             let _ = crate::crt::host::sql::sift_crt_status_row_unreadable(
                 row.cast(),
-                cand.cast(),
+                &*cand.cast::<CStatusCandidate>(),
                 msg,
                 err,
             );
@@ -454,7 +454,7 @@ pub(crate) unsafe fn sql_status_emit(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
     a_u0: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rsi = a_p0;
@@ -490,7 +490,7 @@ pub(crate) unsafe fn sql_status_emit(
         }
     }
 }
-pub(crate) unsafe fn sql_maint_tbl_acl(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sql_maint_tbl_acl(a_p0: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let rel = a_p0;
         let relid = crate::crt::host::sift_r3_host_rel_oid(rel.cast());
@@ -515,7 +515,7 @@ pub(crate) unsafe fn qual_copy_opexpr(
     out_p1: &mut *mut PgNode,
     out_p2: &mut *mut PgNode,
     out_u0: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a_i1: i64 = 0;
@@ -536,7 +536,7 @@ pub(crate) unsafe fn qual_deconstruct_arr(
     out_i0: &mut i64,
     out_p0: &mut *mut c_void,
     out_p1: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_p0 = a_p0;

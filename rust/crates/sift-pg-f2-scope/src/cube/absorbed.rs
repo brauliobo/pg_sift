@@ -80,7 +80,7 @@ unsafe fn alloc_read_pair<A, B>(
     off: u64,
     (n_a, n_b): (u64, u64),
     (out_a, out_b): (&mut *mut A, &mut *mut B),
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let a_bytes = n_a * (size_of::<A>() as u64);
     let b_bytes = n_b * (size_of::<B>() as u64);
@@ -113,7 +113,7 @@ unsafe fn read_and_validate_pair<A, B>(
     off: u64,
     counts: (u64, u64),
     outs: (&mut *mut A, &mut *mut B),
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     validate: impl FnOnce(&[A], &[B]) -> Result<(), &'static str>,
 ) -> SiftStatus {
     let (sl_a, sl_b) = unsafe {
@@ -159,7 +159,7 @@ unsafe fn read_deltas(
     slen: u64,
     at: u64,
     out: &mut SiftScopeAbsorbedC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut h = SiftScopeAbsorbedDeltasHdrC::default();
@@ -216,7 +216,7 @@ unsafe fn compact_kept<E: Copy, V>(
     vals: *mut V,
     keep: SiftKeepPartFnC,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     get_meta: fn(&E) -> (u64, u64, u64),
     set_off: fn(&mut E, u64),
 ) -> Result<(u32, u64), SiftStatus> {
@@ -256,7 +256,7 @@ unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
 pub unsafe fn sift_rs_f2a_scope_absorbed_read(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     out: *mut SiftScopeAbsorbedC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut h = SiftScopeAbsorbedHdrC::default();
@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_scope_absorbed_rows(
     a: *const SiftScopeAbsorbedC,
     part_gen: u64,
     granule: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> *const u16 {
     unsafe {
         *n_out = 0;
@@ -465,7 +465,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_keep(
     a: *mut SiftScopeAbsorbedC,
     keep: SiftKeepPartFnC,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_row_delta(12);
@@ -608,7 +608,7 @@ pub(crate) unsafe fn sift_scope_absorbed_cells(
     a: *const SiftScopeAbsorbedC,
     part_gen: u64,
     granule: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> *const SiftScopeAbsorbedCellC {
     unsafe {
         sift_f2a_phase_visit_row_delta(17);

@@ -158,7 +158,7 @@ pub(crate) unsafe fn seg_live_write(
     nbits: u64,
     first: *mut u32,
     npages: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
@@ -181,7 +181,7 @@ pub(crate) unsafe fn seg_live2_write(
     fields: bool,
     first: *mut u32,
     npages: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
@@ -249,7 +249,7 @@ pub(crate) unsafe fn seg_live_clear(
     sbidx: u32,
     dead: *const u64,
     nd: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
@@ -321,7 +321,7 @@ pub(crate) unsafe fn seg_live2_clear(
     bits: *const u64,
     nd: c_int,
     dead: *mut CSiftLive2Dead,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
@@ -360,7 +360,7 @@ pub(crate) unsafe fn seg_live2_set_dead(
     slot: u32,
     nslots: u32,
     dead: *const u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {

@@ -42,7 +42,7 @@ pub(crate) fn host_alloc_copy<T: Copy>(src: &[T]) -> *mut T {
     }
 }
 pub(crate) unsafe fn sift_preagg_soa_gran_inspect(
-    _cd: *const SiftPreaggCubeDesc,
+    _cd: &SiftPreaggCubeDesc,
     wire: *const c_void,
     wlen: u64,
     nblocks_out: *mut u32,
@@ -168,23 +168,20 @@ pub fn record_soa_decode_phase(c_cd: &SiftPreaggCubeDesc, slice_kind: u8, ncells
     }
 }
 pub(crate) unsafe fn sift_preagg_soa_gran_lead_keys(
-    cd: *const SiftPreaggCubeDesc,
+    cd: &SiftPreaggCubeDesc,
     wire: *const c_void,
     wlen: u64,
     nblocks_out: &mut u64,
     lead_keys_out: &mut u64,
 ) -> bool {
     unsafe {
-        if cd.is_null() {
-            return false;
-        }
         if wlen == 0 {
             return true;
         }
         let Some(bytes) = parse_wire_slice(wire, wlen) else {
             return false;
         };
-        let r_cd = &*cd;
+        let r_cd = cd;
         let Ok((nblocks, lead_keys)) = soa_gran_lead_keys(r_cd, bytes) else {
             return false;
         };

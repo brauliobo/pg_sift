@@ -18,6 +18,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::range::SiftBound;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 static ADOPT_TRIED_INDEX: AtomicU32 = AtomicU32::new(0);
 static ADOPT_TRIED_VER: AtomicU64 = AtomicU64::new(0);
 pub(crate) use super::maintenance_hooks::{
@@ -71,8 +72,7 @@ fn dv_rekey_impl(
                 let count = nc.value4 as u32;
                 let (mut g2, mut u2) = (0u64, 0u32);
                 let plan = sift_rs_dv_rekey_plan(
-                    ng.as_ptr(),
-                    ng.len() as c_int,
+                    opt_slice(ng.as_ptr(), (ng.len() as c_int).max(0) as usize),
                     bu.as_ptr(),
                     bu.len() as c_int,
                     seg_gen,
@@ -263,7 +263,7 @@ pub unsafe fn sift_rs_col_adopt_partitions(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_build_merge(
+pub fn sift_rs_col_build_merge(
     index: *mut HostRel,
     gap: u32,
     gapn: u32,
@@ -279,7 +279,7 @@ pub unsafe fn sift_rs_col_f1_track_step(
     unsafe { *out_step = s };
     Ok(())
 }
-pub unsafe fn sift_rs_col_maint_worker(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
+pub fn sift_rs_col_maint_worker(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
     worker_main_impl(main_arg, kind)
 }
 pub unsafe extern "C" fn sift_rs_maint_worker_step(
@@ -316,7 +316,7 @@ pub unsafe extern "C" fn sift_rs_col_maint_sql(
         }
     }
 }
-pub unsafe fn sift_rs_col_stats(index: *mut HostRel, st: *mut c_void) -> Result<(), SiftError> {
+pub fn sift_rs_col_stats(index: *mut HostRel, st: *mut c_void) -> Result<(), SiftError> {
     col_stats_impl(index, st)
 }
 pub unsafe fn sift_rs_col_dv_rekey(
@@ -360,7 +360,10 @@ pub unsafe fn sift_rs_maint_net_refresh(index: *mut HostRel) -> Result<(), SiftE
         let res = sift_rs_maint_net_refresh_scan(
             index,
             scx,
-            bc.arg1.cast::<SiftSegEntry>(),
+            opt_slice(
+                bc.arg1.cast::<SiftSegEntry>(),
+                (bc.number0 as c_int).max(0) as usize,
+            ),
             bc.number0 as c_int,
             sift_cpg_mnt_net_write_cb,
         );
@@ -402,7 +405,7 @@ pub unsafe fn sift_rs_maint_reap_overflow(
     res?;
     end_res
 }
-pub unsafe fn sift_rs_maint_roots_verify(
+pub fn sift_rs_maint_roots_verify(
     index: *mut HostRel,
     heap: *mut HostRel,
 ) -> Result<(), SiftError> {
@@ -418,7 +421,7 @@ pub unsafe fn sift_rs_maint_promote_next(
 }
 pub unsafe fn sift_rs_scope_stamp_concurrent(
     index: *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     {
         let _f = || {

@@ -31,15 +31,12 @@ pub fn sift_rs_f1_tbl_window_distinct(stadistinct: f64, tuples: f64, has_stat: b
         nd * (1.0 - (1.0 - 1.0 / nd).powf(window))
     }
 }
-pub unsafe fn sift_rs_f1_tbl_add_col_price(
+pub fn sift_rs_f1_tbl_add_col_price(
     kind: u8,
     distinct: f64,
-    block_us: *mut f64,
-    fetch_us: *mut f64,
+    block_us: &mut f64,
+    fetch_us: &mut f64,
 ) {
-    if block_us.is_null() || fetch_us.is_null() {
-        return;
-    }
     let (db, df) = match kind {
         0 => (SIFT_TBL_F1_NUMBER_US, SIFT_TBL_F1_NUMBER_US),
         1 => {
@@ -48,10 +45,9 @@ pub unsafe fn sift_rs_f1_tbl_add_col_price(
         }
         _ => (SIFT_TBL_F1_UNIT_BLOCK_US, SIFT_TBL_F1_UNIT_FETCH_US),
     };
-    unsafe {
-        *block_us += db;
-        *fetch_us += df;
-    }
+
+    *block_us += db;
+    *fetch_us += df;
 }
 pub fn sift_rs_f1_tbl_index_price(
     is_ios: bool,

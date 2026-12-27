@@ -192,6 +192,10 @@ fn next_gap_in_place(bk: &mut SiftPosBlk, bytes: &[u8], rbp: &mut u64) -> Option
         None
     }
 }
+unsafe fn record_bytes<'a>(bk: &SiftPosBlk, idx: usize) -> Option<&'a [u8]> {
+    (idx < bk.k as usize && !bk.b.is_null())
+        .then(|| unsafe { slice::from_raw_parts(bk.b, (bk.nbits / 8) as usize) })
+}
 pub unsafe fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u32) -> bool {
     unsafe {
         if bk.is_null() || v.is_null() {
@@ -199,11 +203,9 @@ pub unsafe fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u32) -> bool 
         }
         let bk = &mut *bk;
         let idx = i as usize;
-        if idx >= bk.k as usize || bk.b.is_null() {
+        let Some(bytes) = record_bytes(bk, idx) else {
             return false;
-        }
-        let byte_len = (bk.nbits / 8) as usize;
-        let bytes = slice::from_raw_parts(bk.b, byte_len);
+        };
         let n = bk.cnt[idx] as usize;
         let out = slice::from_raw_parts_mut(v, n);
         if (bytes[0] & BLK_RAW) != 0 {
@@ -254,13 +256,13 @@ pub unsafe fn sift_rs_posblk_encode(
     len: usize,
     k: u32,
     out_vec: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
-    err: *mut SiftErrBuf,
+    out_len: &mut usize,
+    out_cap: &mut usize,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            if p.is_null() || out_vec.is_null() || out_len.is_null() || out_cap.is_null() {
+            if p.is_null() || out_vec.is_null() {
                 return Err(SiftError::invalid("sift_rs_posblk_encode: null pointer"));
             }
             let raw = slice::from_raw_parts(p, len);
@@ -287,20 +289,18 @@ pub unsafe fn sift_rs_posblk_record_vec(
     bk: *mut SiftPosBlk,
     i: u32,
     out_vec: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
+    out_len: &mut usize,
+    out_cap: &mut usize,
 ) -> bool {
     unsafe {
-        if bk.is_null() || out_vec.is_null() || out_len.is_null() || out_cap.is_null() {
+        if bk.is_null() || out_vec.is_null() {
             return false;
         }
         let bk = &mut *bk;
         let idx = i as usize;
-        if idx >= bk.k as usize || bk.b.is_null() {
+        let Some(bytes) = record_bytes(bk, idx) else {
             return false;
-        }
-        let byte_len = (bk.nbits / 8) as usize;
-        let bytes = slice::from_raw_parts(bk.b, byte_len);
+        };
         let mut rec = Vec::new();
         if (bytes[0] & BLK_RAW) != 0 {
             let start = bk.gofs[idx] as usize;

@@ -134,13 +134,13 @@ pub unsafe extern "C" fn sift_vis_deleted(xmax: u32, cmax: u32, snap: *const Hos
     !xid_is_normal(xmax) || unsafe { sift_f2d_xid_snapshot_sees(snap, xmax, cmax, false) }
 }
 pub unsafe extern "C" fn sift_vis_inserted_cached(c: *mut c_void, xmin: u32, cmin: u32) -> bool {
-    !xid_is_normal(xmin) || unsafe { sift_f2d_xid_visible_cached(c, xmin, cmin, true) }
+    !xid_is_normal(xmin) || sift_f2d_xid_visible_cached(c, xmin, cmin, true)
 }
 pub unsafe extern "C" fn sift_vis_deleted_cached(c: *mut c_void, xmax: u32, cmax: u32) -> bool {
     if unsafe { sift_f2d_xid_cache_snap_type(c) } == SNAPSHOT_ANY {
         return false;
     }
-    !xid_is_normal(xmax) || unsafe { sift_f2d_xid_visible_cached(c, xmax, cmax, false) }
+    !xid_is_normal(xmax) || sift_f2d_xid_visible_cached(c, xmax, cmax, false)
 }
 pub unsafe fn sift_part_seal_due(d: *const CPartDesc, horizon: u64) -> bool {
     if d.is_null() {

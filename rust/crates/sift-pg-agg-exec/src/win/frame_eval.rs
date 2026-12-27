@@ -330,7 +330,7 @@ pub unsafe fn sift_rs_win_frame_finish(
 pub unsafe fn sift_rs_win_frame_next(
     fb_ptr: *mut CSiftWinFrameBuf,
     out_row: *mut u8,
-    got_out: *mut bool,
+    got_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

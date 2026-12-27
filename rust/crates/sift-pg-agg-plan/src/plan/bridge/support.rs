@@ -156,11 +156,11 @@ pub fn sift_star_chunks(mode: u32, on_pairs: bool) -> bool {
         && !(on_pairs && (star_filters(mode) || star_keeps_fact(mode)))
 }
 #[inline]
-pub unsafe fn sift_strip_relabel_const(n: *const c_void) -> *const c_void {
+pub fn sift_strip_relabel_const(n: *const c_void) -> *const c_void {
     strip_relabel_node(n)
 }
 #[inline]
-pub unsafe fn sift_stat_add(stat: c_int, delta: i64) {
+pub fn sift_stat_add(stat: c_int, delta: i64) {
     let _ = leaf_q(
         3,
         stat as usize as *const c_void,
@@ -175,7 +175,7 @@ pub fn sift_plan_disabled_rs(plan: *const c_void) -> (i32, f64) {
     (out[0] as i64 as i32, f64::from_bits(out[1]))
 }
 #[inline]
-pub unsafe fn sift_agg_key_bin(spec: *const c_void, key_idx: c_int) -> Option<(i32, i64, bool)> {
+pub fn sift_agg_key_bin(spec: *const c_void, key_idx: c_int) -> Option<(i32, i64, bool)> {
     let mut out = [0u64; 4];
     if leaf_q(6, spec, out.as_mut_ptr().cast(), 10 + i64::from(key_idx)) == 0 {
         None

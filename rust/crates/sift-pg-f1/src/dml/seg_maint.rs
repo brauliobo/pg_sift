@@ -29,6 +29,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 const NWORDS_UNIT: usize = SIFT_COL_UNIT_MAX_ROWS.div_ceil(512) * 8;
 use crate::dml::load_ring::CDirChange;
 use crate::table::lock::tier1_settle::sift_pg_xid_precedes;
@@ -73,10 +75,7 @@ unsafe extern "C" fn freeze_swap_cb(
         let mut sfmts = vec![0u32; nsegs];
         let mut sflgs = vec![0u32; nsegs];
         let mut sresv = vec![0u32; nsegs];
-        for (i, e) in sift_pg_base::guard::opt_slice(segs, nsegs)
-            .iter()
-            .enumerate()
-        {
+        for (i, e) in opt_slice(segs, nsegs).iter().enumerate() {
             sgens[i] = e.generation;
             sfmts[i] = u32::from(e.format);
             sflgs[i] = u32::from(e.flags);
@@ -295,7 +294,7 @@ pub(crate) fn freeze_groups_rs(
                         }
                         unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
                         fin = sift_rs_f1_vac_group_final_unit(
-                            xm.as_ptr(),
+                            opt_slice(xm.as_ptr(), nrows as usize),
                             live.as_ptr(),
                             nrows,
                             oldest,
@@ -376,7 +375,7 @@ pub(crate) fn aborted_runs_rs(
                                     rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM), 4);
                                 unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
                                 if sift_rs_f1_vac_unit_has_aborted(
-                                    xm.as_ptr(),
+                                    opt_slice(xm.as_ptr(), nrows as usize),
                                     live.as_ptr(),
                                     nrows,
                                 ) {
@@ -386,9 +385,9 @@ pub(crate) fn aborted_runs_rs(
                                         u64::from(u),
                                     )?;
                                     let nr = sift_rs_f1_vac_unit_collect_aborted(
-                                        xm.as_ptr(),
+                                        opt_slice(xm.as_ptr(), nrows as usize),
                                         live.as_ptr(),
-                                        keys.as_ptr(),
+                                        opt_slice(keys.as_ptr(), nrows as usize),
                                         nrows,
                                         tmp.as_mut_ptr(),
                                         tmp.len(),
@@ -613,7 +612,7 @@ pub(crate) fn merge_rs(
             let mut all = collect_matching(&segs)?;
             if !all.is_empty() {
                 n = sift_rs_f1_freeze_pick_adjacent(
-                    all.as_mut_ptr(),
+                    opt_slice_mut(all.as_mut_ptr(), (all.len() as c_int) as usize),
                     all.len() as c_int,
                     (wbuf_kb as u64) * 1024 / 2,
                     sel.as_mut_ptr(),

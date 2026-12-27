@@ -25,13 +25,15 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 unsafe fn open_samples(
     io: &mut CRunIO,
     win: *mut u8,
     run: *mut CSiftRun,
     pool: *mut c_void,
     plan: *mut CSiftRunPlan,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (_, mut sp) = (plan, ptr::null_mut());
@@ -110,7 +112,7 @@ pub unsafe fn sift_runs_cuts(
                 ));
                 let ios = ios_raw.cast::<CRunIO>();
                 let wins = wins_raw.cast::<u8>();
-                let run_list = sift_pg_base::guard::opt_slice(runs, nruns as usize);
+                let run_list = opt_slice(runs, nruns as usize);
                 for (i, &run) in run_list.iter().enumerate() {
                     crate::try_status!(open_samples(
                         &mut *(ios.add(i)),
@@ -147,10 +149,7 @@ pub unsafe fn sift_runs_cuts(
                     mp
                 };
                 #[cfg(feature = "testing")]
-                for (&r, ioi) in run_list
-                    .iter()
-                    .zip(sift_pg_base::guard::opt_slice(ios, run_list.len()))
-                {
+                for (&r, ioi) in run_list.iter().zip(opt_slice(ios, run_list.len())) {
                     let bytes = (*r).storage.len - (*r).trailer;
                     if ioi.nsmp > 0
                         && (*r).storage.mem <= (*r).trailer
@@ -248,7 +247,12 @@ pub unsafe fn sift_runs_write_range(
                     &mut eb,
                 ));
                 crate::try_status!(crate::guard::run_ffi(&mut eb, || {
-                    sift_rs_r3_runs_seek_range(rd, nruns, starts, lo)
+                    sift_rs_r3_runs_seek_range(
+                        opt_slice_mut(rd, nruns.max(0) as usize),
+                        nruns,
+                        opt_slice(starts, nruns.max(0) as usize),
+                        lo,
+                    )
                 }));
                 let mut mo = CMergeOut::default();
                 mo.sw = rw.cast();

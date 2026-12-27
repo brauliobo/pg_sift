@@ -83,7 +83,7 @@ pub unsafe fn sift_rs_vn_derive(
     nprefix: c_int,
     bs: *const CSiftBatchSel,
     o: *mut CSiftVxOut,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (dr, bsel, out) = (&*d, &*bs, &mut *o);

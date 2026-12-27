@@ -15,7 +15,7 @@ fn read_jdir_locked(
     rel: *mut sift_abi::HostRel,
     blk: u32,
     generation: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(i32, *mut u8), SiftStatus> {
     let (b, p) = crate::store::host::read_checked_buf(
         rel,
@@ -32,7 +32,7 @@ fn read_jdir_locked(
     }
     Ok((b, p))
 }
-fn prepare_pjdir_v2(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+fn prepare_pjdir_v2(rel: *mut sift_abi::HostRel, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     let mut qa = InspectLimits::default();
     unsafe { qa.read() };
     if qa.n0 >= u32::from(SIFT_F2_FMT_2_4) {
@@ -50,7 +50,7 @@ pub(crate) fn tomb_jdir_append_rs(
     generation: u64,
     header_blk: u32,
     sum: &CPairJournalPageSummaryV1,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     visit_phase(5);
     let (mut hb, mut hp) = sift_pg_base::try_status!(
@@ -160,7 +160,7 @@ pub(crate) fn tomb_lock_seg_rs(
     rel: *mut sift_abi::HostRel,
     t: *mut CSiftTombLog,
     seg_out: &mut CSiftSegEntry,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(lock_page(rel, SIFT_TOMB_LOCK_BLKNO, false, err));
@@ -187,7 +187,7 @@ pub(crate) unsafe fn tomb_prep_rs(
     ents: *const CSiftTomb,
     n: c_int,
     ap_out: &mut CSiftTombAppend,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if tail == INVALID_BLOCK_NUMBER {
@@ -294,7 +294,7 @@ pub(crate) unsafe fn tomb_append_seg_rs(
     mut ents: *const CSiftTomb,
     mut n: c_int,
     tail_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     while n > 0 {
         let mut ap = CSiftTombAppend {
@@ -323,7 +323,7 @@ pub(crate) unsafe fn f1tw_prepare_dv2_rs(
     rel: *mut sift_abi::HostRel,
     has_lineage: bool,
     out_dv2: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out_dv2 = false };
     if has_lineage {
@@ -343,7 +343,7 @@ pub(crate) unsafe fn f1tw_rewrite_alloc_hdr_rs(
     rel: *mut sift_abi::HostRel,
     generation: u64,
     s: *mut CRewriteState,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFHEADER, generation, &raw mut (*s).hb, err) }
 }
@@ -353,13 +353,13 @@ pub(crate) unsafe fn f1tw_rewrite_keep_rs(
     ent: *mut CSiftTomb,
     nrec: u32,
     arg: *mut c_void,
-    out_keep: *mut bool,
-    err: *mut SiftErrBuf,
+    out_keep: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(StoreCallback; n0: 8, n1: nrec, p0: keep as *mut c_void, p1: keep_dv.map_or(ptr::null_mut(), |f| f as *mut c_void), p2: ent, p3: arg);
     let st = unsafe { a.call(err) };
     if st.is_ok() {
-        unsafe { *out_keep = a.b0 };
+        *out_keep = a.b0;
     }
     st
 }
@@ -370,10 +370,10 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
     dv2: bool,
     ents: *const CSiftTomb,
     nent: u32,
-    s_ptr: *mut CRewriteState,
-    err: *mut SiftErrBuf,
+    s_ptr: &mut CRewriteState,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let s = unsafe { &mut *s_ptr };
+    let s = &mut *s_ptr;
     let mut nb = INVALID_BUFFER;
     crate::try_status!(unsafe {
         sift_rs_f1_alloc_page(rel, SIFT_PT_WBUFDATA, generation, &mut nb, err)
@@ -495,7 +495,7 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
     kept: u64,
     s_ptr: *mut CRewriteState,
     fresh_out: *mut CSiftSegEntry,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let s = unsafe { &mut *s_ptr };
     if s.prev == INVALID_BUFFER {
@@ -609,7 +609,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
         let mut from = init_from;
         if tb == INVALID_BLOCK_NUMBER {
             let mut hdr2 = CSiftWbufHeaderData::default();
-            crate::try_status!(lane_read_header_rs(rel, &old_seg, &mut hdr2, err));
+            crate::try_status!(lane_read_header_rs(rel, &old_seg, &mut hdr2, &mut *err));
             tb = hdr2.lanes[0].head;
             from = 0;
         }
@@ -637,7 +637,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
                     "Tombstone page {tb} lists {} entries, {SIFT_TOMB_CAP} fit.",
                     tp.nent
                 );
-                return tomb_corrupt_rs(rel, &msg, err);
+                return tomb_corrupt_rs(rel, &msg, &mut *err);
             }
             vis += 1;
             crate::try_status!(crate::store::host::check_page_loop_bound(
@@ -645,7 +645,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
                 vis,
                 b,
                 "The tombstone pages form a loop.",
-                err,
+                &mut *err,
             ));
             if tb != known {
                 text.push(CSiftExtent {
@@ -671,14 +671,14 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
                 pg_buf.as_ptr(),
                 m as c_int,
                 &mut ttail,
-                err,
+                &mut *err,
             ));
             ntail += m as u32;
             from = 0;
         }
         visit_phase(7);
         let mut hdr2 = CSiftWbufHeaderData::default();
-        crate::try_status!(lane_read_header_rs(rel, &old_seg, &mut hdr2, err));
+        crate::try_status!(lane_read_header_rs(rel, &old_seg, &mut hdr2, &mut *err));
         let mut db2 = hdr2.lanes[SIFT_TOMB_DIR_LANE].head;
         if db2 != INVALID_BLOCK_NUMBER {
             let cap2 = text.len() + hdr2.lanes[SIFT_TOMB_DIR_LANE].npages as usize;
@@ -691,14 +691,14 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
                     dv,
                     b,
                     "The pair journal directory pages form a loop.",
-                    err,
+                    &mut *err,
                 ));
                 if text.len() >= cap2 {
                     UnlockReleaseBuffer(b);
                     return tomb_corrupt_rs(
                         rel,
                         "Pair journal directory page count exceeds its header.",
-                        err,
+                        &mut *err,
                     );
                 }
                 text.push(CSiftExtent {

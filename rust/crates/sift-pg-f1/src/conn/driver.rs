@@ -210,7 +210,7 @@ pub unsafe fn sift_rs_conn_find(
     fk: i16,
     parent_relid: u32,
     parent_key: i16,
-    found_out: *mut c_int,
+    found_out: &mut c_int,
     pidx_out: *mut u32,
     out_c: *mut c_int,
 ) -> Result<(), SiftError> {
@@ -234,7 +234,7 @@ pub unsafe fn sift_rs_conn_find(
         unsafe { q.execute() }?;
         if q.flag0 {
             if q.number2 >= 0 {
-                unsafe { *found_out = q.number2 as c_int };
+                *found_out = q.number2 as c_int;
             }
             let pidx = q.value1 as u32;
             unsafe {

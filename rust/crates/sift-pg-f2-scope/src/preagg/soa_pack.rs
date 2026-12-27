@@ -116,17 +116,17 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_pack(
     }
 }
 pub(crate) unsafe fn sift_preagg_soa_cube_pack(
-    cd: *const SiftPreaggCubeDesc,
+    cd: &SiftPreaggCubeDesc,
     ng: u32,
     first: *const u32,
     cells: *const SiftPartBuf,
     wdir: *mut u32,
     packed: *mut SiftPartBuf,
 ) {
-    if cd.is_null() || first.is_null() || cells.is_null() || wdir.is_null() || packed.is_null() {
+    if first.is_null() || cells.is_null() || wdir.is_null() || packed.is_null() {
         return;
     }
-    let c_cd = unsafe { &*cd };
+    let c_cd = cd;
     let csize = c_cd.cell_size();
     let ng_u = ng as usize;
     let (first_s, wdir_s, cells_ref, packed_ref) = unsafe {

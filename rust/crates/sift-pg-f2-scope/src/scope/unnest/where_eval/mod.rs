@@ -605,7 +605,7 @@ pub unsafe fn sift_rs_agg_or_zone_test(
     or_expr: *const c_void,
     out: *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sch = &*schema.cast::<CSiftColSchema>();
@@ -686,12 +686,12 @@ pub unsafe fn sift_rs_agg_or_zone_test(
 }
 pub(crate) unsafe fn sift_rs_unnest_parse_quals(
     host: *mut c_void,
-    r: *const CUnLeaves,
+    r: &CUnLeaves,
     where_list: *const sift_abi::PgList,
     star: *mut c_void,
     nstar: i32,
     preds_out: *mut *const c_void,
-    npred_out: *mut i32,
+    npred_out: &mut i32,
     state_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -701,7 +701,7 @@ pub(crate) unsafe fn sift_rs_unnest_parse_quals(
             host,
             None,
             ptr::null_mut(),
-            &*r,
+            r,
             where_list.cast(),
             ptr::null(),
             0,

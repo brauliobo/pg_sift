@@ -37,6 +37,7 @@ use sift_agg_exec::win::regroup::{CELL_VALUE, VEC_STRVIEW};
 use sift_agg_exec::win::spill_codec::{INLINE_STR_MAX, WinSpillCodec};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::guard::opt_slice;
 const KEY_TEXT: u8 = 2;
 const KEY_NUMERIC: u8 = 3;
 const KEY_DATUM: u8 = 4;
@@ -94,7 +95,7 @@ unsafe extern "C" fn compare_fixed_row_cb(
         )
     }
 }
-unsafe fn bytes_datum(p: *const u8, len: usize) -> Result<u64, SiftError> {
+fn bytes_datum(p: *const u8, len: usize) -> Result<u64, SiftError> {
     let r = pg_op(5, &[0, p_u64(p), len as u64])?;
     Ok(r[0])
 }
@@ -239,7 +240,7 @@ pub unsafe fn sift_win_spill_begin(
                     (*sp).esz.as_ptr(),
                     (*sp).typbyval.as_ptr(),
                     (*spec).n_ord,
-                    oslots.as_ptr(),
+                    opt_slice(oslots.as_ptr(), (*spec).n_ord.max(0) as usize),
                     odesc.as_ptr(),
                     onf.as_ptr(),
                     true,

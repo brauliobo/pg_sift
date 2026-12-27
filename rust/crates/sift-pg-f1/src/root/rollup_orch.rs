@@ -21,6 +21,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 pub type ChoiceFn = unsafe extern "C" fn(ctx: *mut c_void, id: *const c_char, val: *const c_char);
 pub type LeafLabelFn =
     unsafe extern "C" fn(index: *mut sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
@@ -35,7 +36,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
     opt_hash: u32,
     is_done_fn: IsDoneFn,
     gens_out: *mut u64,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let cur = sift_cpg_mcxt_current();
@@ -47,7 +48,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
         };
         let mut n = 0usize;
         let res = (|| -> Result<(), SiftError> {
-            for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            for e in opt_slice(segs, nsegs.max(0) as usize) {
                 if e.kind != SIFT_SEG_IMMUTABLE
                     || (e.flags & SIFT_SEG_SCOPE) != 0
                     || e.format > max_fmt
@@ -142,7 +143,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
         let mut no_set = [0u32; SIFT_COL_MAX_COLS];
         let mut no_pres = [0u32; SIFT_COL_MAX_COLS];
         let res = (|| -> Result<(), SiftError> {
-            for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+            for e in opt_slice(segs, nsegs.max(0) as usize) {
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
@@ -254,18 +255,18 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     sp.fixed,
                     sp.keyauto,
                     sp.ndims,
-                    dim_lbls.as_ptr(),
-                    with_dim.as_ptr(),
+                    opt_slice(dim_lbls.as_ptr(), sp.ndims.max(0) as usize),
+                    opt_slice(with_dim.as_ptr(), sp.ndims.max(0) as usize),
                     ncols as c_int,
-                    col_lbls.as_ptr(),
-                    sp.pres.as_ptr(),
-                    bloom.as_ptr(),
-                    no_set.as_ptr(),
-                    no_pres.as_ptr(),
+                    opt_slice(col_lbls.as_ptr(), (ncols as c_int).max(0) as usize),
+                    opt_slice(sp.pres.as_ptr(), (ncols as c_int).max(0) as usize),
+                    opt_slice(bloom.as_ptr(), (ncols as c_int).max(0) as usize),
+                    opt_slice(no_set.as_ptr(), (ncols as c_int).max(0) as usize),
+                    opt_slice(no_pres.as_ptr(), (ncols as c_int).max(0) as usize),
                     sp.nrollups,
-                    roll_lbls.as_ptr(),
-                    roll_is_rows.as_ptr(),
-                    with_roll.as_ptr(),
+                    opt_slice(roll_lbls.as_ptr(), sp.nrollups.max(0) as usize),
+                    opt_slice(roll_is_rows.as_ptr(), sp.nrollups.max(0) as usize),
+                    opt_slice(with_roll.as_ptr(), sp.nrollups.max(0) as usize),
                     dst,
                     cap,
                 )

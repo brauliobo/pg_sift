@@ -47,6 +47,7 @@ use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_SEG_IMMUTABLE};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
 const SCOPE_RUN_SLICE: u32 = 1024;
@@ -71,26 +72,24 @@ pub unsafe fn sift_rs_maint_set_unordered(
             && overlay_rows <= cap;
     }
 }
-pub unsafe fn sift_rs_maint_use_partitions(
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+pub fn sift_rs_maint_use_partitions(
+    segs: &[SiftSegEntry],
+
     vac_cap: u64,
     vac_limit_mb: c_int,
     maint_mem_bytes: usize,
 ) {
-    unsafe {
-        let mut bytes = 0u64;
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
-            if e.kind == SIFT_SEG_IMMUTABLE {
-                bytes += e.bytes;
-            }
+    let mut bytes = 0u64;
+    for e in segs {
+        if e.kind == SIFT_SEG_IMMUTABLE {
+            bytes += e.bytes;
         }
-        let kb = sift_rs_maint_part_kb_for(bytes, vac_cap, vac_limit_mb, maint_mem_bytes);
-        MAINT_PART_KB.store(kb, Ordering::Relaxed);
     }
+    let kb = sift_rs_maint_part_kb_for(bytes, vac_cap, vac_limit_mb, maint_mem_bytes);
+    MAINT_PART_KB.store(kb, Ordering::Relaxed);
 }
 pub(crate) unsafe fn sift_rs_maint_out_full(
-    w: *mut ColSegWriter,
+    w: &mut ColSegWriter,
     budget: usize,
     held: usize,
     done: u64,
@@ -175,7 +174,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_ov_runs(
 }
 pub(crate) unsafe fn sift_rs_maint_force_min_ok(
     index: *mut HostRel,
-    sel: *const SiftSegEntry,
+    sel: &[SiftSegEntry],
     n: c_int,
     cut: u64,
     kc: bool,
@@ -186,7 +185,7 @@ pub(crate) unsafe fn sift_rs_maint_force_min_ok(
             return false;
         }
         let (mut bytes, mut rows) = (0u64, 0u64);
-        for e in sift_pg_base::guard::opt_slice(sel, n as usize) {
+        for e in sel {
             if e.bytes < cut / 2
                 || e.bytes > (cut / 2) * 3
                 || (e.flags & (SIFT_SEG_DIRTY | SIFT_SEG_VERS)) != 0
@@ -350,8 +349,8 @@ pub(crate) unsafe fn sift_rs_maint_roll_merge(
 pub(crate) unsafe fn sift_rs_maint_view_open_segs(
     index: *mut HostRel,
     cx: *mut HostMemCtx,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
+
     v: *mut RewriteViewC,
     units: *mut u32,
     key_cut: bool,
@@ -381,7 +380,7 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let vr = &mut *v;
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+        for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
@@ -409,7 +408,12 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
         sift_rs_col_view_overlays(vr.imm, units, vr.span, vr.n, vr.over);
         if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && key_cut {
             let mut bad_lin = 0u64;
-            if !(sift_rs_maint_view_match_parts(&mut *v, entries, parts, nrec, &mut bad_lin)) {
+            if !(sift_rs_maint_view_match_parts(
+                &mut *v,
+                entries,
+                opt_slice(parts, nrec.max(0) as usize),
+                &mut bad_lin,
+            )) {
                 return Err(SiftError::corrupt_index(format!(
                     "The lower bound of the partition {bad_lin} is no bound."
                 )));
@@ -566,16 +570,13 @@ pub(crate) unsafe fn sift_rs_maint_scope_run_write(
     aim: u32,
     budget: usize,
     out: *mut SiftSegEntry,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let old = sift_cpg_mcxt_switch(cx);
         let mut n = 0i32;
         let step = (|| -> Result<(), SiftError> {
-            for (s, &rb) in (sift_pg_base::guard::opt_slice(rep, nscope.max(0) as usize))
-                .iter()
-                .enumerate()
-            {
+            for (s, &rb) in (opt_slice(rep, nscope.max(0) as usize)).iter().enumerate() {
                 if (*rb).nrows == 0 {
                     continue;
                 }

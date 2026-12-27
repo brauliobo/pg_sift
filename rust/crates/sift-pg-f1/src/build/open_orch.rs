@@ -42,6 +42,7 @@ use sift_abi::col::{
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_core::sys::root::extent::SiftExtent;
 const SIFT_BLKSZ: u64 = 8192;
@@ -63,8 +64,8 @@ fn col_def_value_lanes(def: &SiftColDef) -> c_int {
     }
 }
 use crate::order::crun_key;
-pub unsafe fn sift_rs_colb_key_of(def: *const SiftColDef, v: *const SiftColValueC) -> i64 {
-    let (d, vr) = unsafe { (&*def, &*v) };
+pub fn sift_rs_colb_key_of(def: &SiftColDef, v: &SiftColValueC) -> i64 {
+    let (d, vr) = (def, v);
     if d.store == SIFT_COLS_INT {
         vr.v as i64
     } else {
@@ -77,7 +78,7 @@ pub(crate) unsafe fn sift_rs_colb_range_of_val(g: &ColRangesC, v: *const SiftCol
         if vr.isnull || vr.overflow {
             gr.n - 1
         } else {
-            let k = sift_rs_colb_key_of(gr.def.cast(), v);
+            let k = sift_rs_colb_key_of(&*gr.def.cast::<SiftColDef>(), &*v);
             sift_rs_colb_range_of_key(g, k)
         }
     }
@@ -458,7 +459,7 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
             def_ptr,
             nranges,
             entries,
-            ksample,
+            opt_slice(ksample, nksample as usize),
             nksample,
             u64::from(unit_rows) * 8,
             max_single / 2,
@@ -678,8 +679,11 @@ pub(crate) unsafe fn open_take_inner(
         let lim = if open_mut(4) { 8 * o.cap } else { o.cap };
         while o.total > lim {
             o.evictions += 1;
-            let vic =
-                sift_rs_colb_open_victim(o.cx.as_ptr().cast(), o.bytes.as_ptr(), o.g.n) as usize;
+            let vic = sift_rs_colb_open_victim(
+                o.cx.as_ptr().cast(),
+                opt_slice(o.bytes.as_ptr(), o.g.n.max(0) as usize),
+                o.g.n,
+            ) as usize;
             open_append(env, o, vic)?;
         }
         host_result!(sift_cpg_mem_assert(c"col_build_open".as_ptr(), o.pcx, b1))?;
@@ -698,7 +702,7 @@ pub(crate) unsafe fn sift_rs_colb_open_take_held(
         let mut row = SiftColRowC::default();
         let row_p = &raw mut row;
         let step = (|| -> Result<(), SiftError> {
-            for &ba in sift_pg_base::guard::opt_slice(batches, nbatches.max(0) as usize) {
+            for &ba in opt_slice(batches, nbatches.max(0) as usize) {
                 let nr = (*ba).nrows;
                 for r in 0..nr {
                     sift_cbatch_row(ba, r, row_p);

@@ -407,8 +407,8 @@ pub(crate) unsafe fn point_tids_impl(
     keep: *const u64,
     limit: u32,
     seen: *mut u64,
-    tids_out: *mut *mut u64,
-    ntids_out: *mut u32,
+    tids_out: &mut *mut u64,
+    ntids_out: &mut u32,
 ) -> Result<bool, SiftError> {
     unsafe {
         let pl_arr = seg_points_read_impl(seg)?;
@@ -516,20 +516,20 @@ pub(crate) unsafe fn point_tids_impl(
 pub unsafe fn sift_rs_seg_point_list_read(
     seg: *mut SiftColSegmentC,
     col: c_int,
-    pl: *const PointLeafC,
+    pl: &PointLeafC,
     off: u32,
     max: u64,
     room: u32,
-    cnt: *mut u32,
-    nwords: *mut u32,
-    out: *mut *mut u64,
+    cnt: &mut u32,
+    nwords: &mut u32,
+    out: &mut *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut c, mut nw) = (0u32, 0u32);
-        let vec = seg_point_list_read_vec(seg, col, &*pl, off, max, room, &mut c, Some(&mut nw))?;
+        let vec = seg_point_list_read_vec(seg, col, pl, off, max, room, &mut c, Some(&mut nw))?;
         {
             *cnt = c;
-            sift_pg_base::guard::write_opt(nwords, nw);
+            *nwords = nw;
             if let Some(v) = vec {
                 let cx = sift_r3_mcxt_current();
                 let dst: *mut u64 =
@@ -546,26 +546,26 @@ pub unsafe fn sift_rs_seg_point_list_read(
 pub unsafe fn sift_rs_seg_point_list_count(
     seg: *mut SiftColSegmentC,
     col: c_int,
-    pl: *const PointLeafC,
+    pl: &PointLeafC,
     off: u32,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let c = seg_point_list_count_impl(seg, col, &*pl, off)?;
+        let c = seg_point_list_count_impl(seg, col, pl, off)?;
         *out = c;
         Ok(())
     }
 }
-pub unsafe fn sift_rs_seg_tid_slot_read(a: *mut TidAccC, slot: u64) -> Result<(), SiftError> {
-    unsafe { seg_tid_slot_read_impl(&mut *a, slot) }
+pub fn sift_rs_seg_tid_slot_read(a: &mut TidAccC, slot: u64) -> Result<(), SiftError> {
+    seg_tid_slot_read_impl(&mut *a, slot)
 }
 pub(crate) unsafe fn sift_rs_cseg_point_rows(
     seg: *mut SiftColSegmentC,
     col: c_int,
     keys: *const i64,
     nkeys: c_int,
-    rows_out: *mut *mut u32,
-    nrows_out: *mut u32,
+    rows_out: &mut *mut u32,
+    nrows_out: &mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -675,7 +675,7 @@ pub(super) unsafe fn point_leaf_field(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     field: fn(&PointLeafC) -> u32,
 ) -> SiftStatus {
     unsafe {
@@ -708,7 +708,7 @@ pub unsafe fn sift_rs_cseg_point_ndense(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { point_leaf_field(seg, col, out, err, |pl| pl.ndense) }
 }
@@ -806,8 +806,8 @@ pub(crate) unsafe fn sift_rs_cseg_point_tids(
     keys: *const i64,
     nkeys: c_int,
     keep: *const u64,
-    tids: *mut *mut u64,
-    ntids: *mut u32,
+    tids: &mut *mut u64,
+    ntids: &mut u32,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

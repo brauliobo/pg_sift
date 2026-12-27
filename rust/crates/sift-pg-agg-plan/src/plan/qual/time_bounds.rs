@@ -22,12 +22,8 @@ pub struct CSiftTimeBound {
     pub safe_lo: i64,
     pub safe_hi: i64,
 }
-pub unsafe fn sift_agg_time_bound_zone_safe(
-    tb_ptr: *const CSiftTimeBound,
-    zmin: i64,
-    zmax: i64,
-) -> bool {
-    let tb = unsafe { &*tb_ptr };
+pub fn sift_agg_time_bound_zone_safe(tb_ptr: &CSiftTimeBound, zmin: i64, zmax: i64) -> bool {
+    let tb = tb_ptr;
     time_bound_zone_safe(
         tb.vartype,
         tb.may_raise,

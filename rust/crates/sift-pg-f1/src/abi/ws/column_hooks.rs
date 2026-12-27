@@ -21,7 +21,7 @@ pub(crate) use crate::scan::view_mem::sift_col_view_size;
 pub unsafe fn col_vet_try(
     cu: *const SiftColUnitC,
     sel: *mut SiftColSelC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut dummy = false;
     unsafe { crate::scan::filter::sift_rs_col_vet(cu, sel, &mut dummy, err) }
@@ -35,7 +35,7 @@ pub unsafe fn col_filter_types_try(
     astext: bool,
     sel: *mut SiftColSelC,
     known: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut dummy = false;
     unsafe {
@@ -52,18 +52,18 @@ pub(crate) use crate::wbuf::core_wbuf::sift_rs_cwbuf_invalidate_plans;
 pub unsafe fn cseg_prune_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
-    t: *const SiftCTestC,
+    t: &SiftCTestC,
     keep: *mut u64,
     from: u32,
     to: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::guard::run_ffi(err, || {
             crate::seg::prune::sift_rs_cseg_prune(
                 seg,
                 col,
-                &*t,
+                t,
                 keep,
                 from,
                 to,
@@ -80,7 +80,7 @@ pub unsafe fn cseg_zone_try(
     col: c_int,
     u: u32,
     z: *mut SiftCZoneC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::guard::run_ffi(err, || {
@@ -97,7 +97,7 @@ pub unsafe fn cseg_run_try(
     r: *mut SiftCRunC,
     at: &mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::guard::run_ffi(err, || {
@@ -110,13 +110,13 @@ pub unsafe fn cseg_run_try(
 pub unsafe fn cseg_run_heads_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     at: u64,
-    r: *const SiftCRunC,
+    r: &SiftCRunC,
     e: *mut SiftCHeadEntC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::guard::run_ffi(err, || {
-            crate::seg::sets_exports::sift_rs_cseg_run_heads(seg, at, &*r, e)
+            crate::seg::sets_exports::sift_rs_cseg_run_heads(seg, at, r, e)
         });
         crate::seg::hooks::seg_direct_status(seg, st)
     }

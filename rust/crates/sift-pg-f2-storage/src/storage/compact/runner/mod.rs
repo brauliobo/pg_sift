@@ -29,7 +29,7 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::{
     SIFT_BOUND_BYTES, SIFT_PART_EXT_KEY_MARKS, SIFT_PART_FLAG_PACKED_SLOT,
     SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNKEYED,

@@ -132,7 +132,7 @@ pub(super) fn query_ent_month_dist(
     grain: u32,
     bucket: i32,
     cube: *const SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<EntMonthDistPrep>, SiftStatus> {
     let (mut mo_lo, mut mo_hi, mut ids_ptr, mut nent) = (0i32, 0i32, ptr::null(), 0u32);
     let mut can_em = false;
@@ -177,7 +177,7 @@ pub(super) fn prepare_gone_checked(
     sc: *mut HostScope,
     span: ScopeSpanC,
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut gone_ok = false;
     crate::check_status(unsafe { pg_scope_prepare_gone(sc, span, &mut gone_ok, err) })?;
@@ -204,7 +204,12 @@ pub(super) fn for_each_ent_month_cube(
         };
         let mut scratch_cx = ptr::null_mut();
         let mut old_cx = ptr::null_mut();
-        let st = pg_scope_scratch_enter(scratch_name.as_ptr(), &mut scratch_cx, &mut old_cx, err);
+        let st = pg_scope_scratch_enter(
+            scratch_name.as_ptr(),
+            &mut scratch_cx,
+            &mut old_cx,
+            &mut *err,
+        );
         st.into_result()?;
         let mut ret_st = SiftStatus::Ok;
         for (ei, &id) in ids.iter().enumerate() {
@@ -226,7 +231,7 @@ pub(super) fn for_each_ent_month_cube(
                 prep.span,
                 cube,
                 &mut ec,
-                err,
+                &mut *err,
             );
             if st != SiftStatus::Ok {
                 ret_st = st;
@@ -259,7 +264,7 @@ pub(super) fn match_and_resolve_dim_cell(
     rvals: &mut [Datum],
     rnulls: &mut [bool],
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let matched = sift_f2_scope_ext_cell_matches(sp, sc, dx, keys, dim_slot.as_ptr(), inexact);
@@ -443,11 +448,12 @@ fn count_dim_distinct(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let w_cur = pg_scope_ext_w_cur(ext);
-        let Some(prep) = query_ent_month_dist(sp, sc, w_cur, grain, bucket, cube, err)? else {
+        let Some(prep) = query_ent_month_dist(sp, sc, w_cur, grain, bucket, cube, &mut *err)?
+        else {
             *inexact = true;
             return Ok(false);
         };
-        if !prepare_gone_checked(sc, prep.span, inexact, err)? {
+        if !prepare_gone_checked(sc, prep.span, inexact, &mut *err)? {
             return Ok(false);
         }
         let ngd = info.ngroup_dims.max(0) as usize;
@@ -493,7 +499,7 @@ fn count_dim_distinct(
                             &mut rvals,
                             &mut rnulls,
                             inexact,
-                            err,
+                            &mut *err,
                         )?
                     {
                         continue;
@@ -581,7 +587,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
         read_spec_info(sp, sc, &mut info);
         let c = &*cube;
         if info.nmap_active == 0 || c.row_count == 0 {
-            return emit_empty_map(sp.cast(), key, emit_fn, arg, err);
+            return emit_empty_map(sp.cast(), key, emit_fn, arg, &mut *err);
         }
         let Some((sd_ptr, nk, dim_slot, has_dist)) = setup_dim_view(sp, ext, cube) else {
             *inexact = true;
@@ -625,7 +631,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                     return Ok(None);
                 }
                 let ok = match_and_resolve_dim_cell(
-                    sp, sc, dx, ext, rv.keys, &dim_slot, true, rvals, rnulls, inex, err,
+                    sp, sc, dx, ext, rv.keys, &dim_slot, true, rvals, rnulls, inex, &mut *err,
                 )?;
                 Ok(ok.then_some(rv))
             };
@@ -763,7 +769,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
             }
         }
         if buckets.is_empty() {
-            return emit_empty_map(sp.cast(), key, emit_fn, arg, err);
+            return emit_empty_map(sp.cast(), key, emit_fn, arg, &mut *err);
         }
         for b in &buckets {
             if !b.has_rows {
@@ -782,7 +788,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                 b.aggs.as_ptr(),
                 emit_fn,
                 arg,
-                err,
+                &mut *err,
             ));
         }
         SiftStatus::Ok

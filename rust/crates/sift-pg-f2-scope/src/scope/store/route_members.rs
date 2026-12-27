@@ -487,7 +487,7 @@ pub(crate) unsafe fn sift_scope_pck2_cursor_close(c: *mut CSiftScopePck2Cursor) 
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_pck2_cursor_lookup(
+pub(crate) fn sift_rs_f2b_pck2_cursor_lookup(
     cur: &mut CSiftScopePck2Cursor,
     member: i64,
     keys: *mut i64,
@@ -519,22 +519,18 @@ fn read_i64_le(s: *const CSiftScopeSection, off: u64) -> Result<i64, SiftError> 
 }
 pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
     m: *const c_void,
-    members_ptr: *const i64,
+    members_ptr: &[i64],
     nmembers: u32,
-    keys_out: *mut *mut i64,
-    nkeys_out: *mut u32,
+    keys_out: &mut *mut i64,
+    nkeys_out: &mut u32,
     multi_out: *mut CSiftScopeMultiKeyList,
-    keyless_out: *mut *mut i64,
-    nkeyless_out: *mut u32,
+    keyless_out: &mut *mut i64,
+    nkeyless_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut s_ptr, mut pck2_ptr) = (ptr::null(), ptr::null());
         sift_f2b_hook_meta_route_secs(m.cast(), &mut s_ptr, &mut pck2_ptr);
-        let members = if nmembers == 0 || members_ptr.is_null() {
-            &[]
-        } else {
-            slice::from_raw_parts(members_ptr, nmembers as usize)
-        };
+        let members = members_ptr;
         ptr::write_bytes(multi_out, 0, 1);
         if nmembers == 0 {
             let (kbuf, klbuf) = (

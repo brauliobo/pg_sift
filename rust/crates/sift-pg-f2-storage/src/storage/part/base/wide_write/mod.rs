@@ -388,14 +388,14 @@ fn insert_wide_sec(
 }
 pub unsafe fn sift_wide_should_write(
     _rel: *mut c_void,
-    pin_ptr: *const CPartIn,
+    pin_ptr: &CPartIn,
     secs: *const CSecInput,
     nsec: c_int,
     hdr_ver: u16,
     inline_stream: bool,
     stream_bytes: u64,
 ) -> bool {
-    let pin = unsafe { &*pin_ptr };
+    let pin = pin_ptr;
     if hdr_ver < SIFT_PARTHDR_VERSION_2_1 || inline_stream || stream_bytes == 0 {
         return false;
     }

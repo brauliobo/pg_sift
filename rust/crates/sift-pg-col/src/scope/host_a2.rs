@@ -20,7 +20,7 @@ pub(super) unsafe fn check_readable_notice(
     arg_hop: i64,
     arg_a: i64,
     arg_b: i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(unsafe { check_select(arg_spec, arg_rel.cast(), arg_a as i16, eb) });
     crate::try_status!(unsafe { check_select(arg_spec, arg_rel.cast(), arg_b as i16, eb) });
@@ -73,9 +73,9 @@ pub(super) unsafe fn pair_btree_cands(
         let rel = arg_rel;
         let sv = read_spec(arg_spec, arg_hop);
         let (oids, n) =
-            sift_pg_base::try_status!(value, crate::common::rel_index_oids(rel.cast(), eb));
+            sift_pg_base::try_status!(value, crate::common::rel_index_oids(rel.cast(), &mut *eb));
         let arr = if n > 0 {
-            match crate::common::palloc_array::<PairBtreeCand>(n, false, eb) {
+            match crate::common::palloc_array::<PairBtreeCand>(n, false, &mut *eb) {
                 Ok(p) => p.cast::<c_void>(),
                 Err(st) => {
                     sift_cpg_pfree(oids.cast());
@@ -130,7 +130,7 @@ pub(super) unsafe fn pair_btree_err(
     arg_spec: *mut c_void,
     arg_hop: i64,
     arg_reason: i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sv = read_spec(arg_spec, arg_hop);
@@ -180,7 +180,7 @@ pub(super) unsafe fn find_recorded_btree(
     arg_member: i64,
     arg_key: i64,
     out_btree: &mut u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = arg_rel;
     let roid = unsafe { sift_cpg_rel_oid(rel.cast()) };
@@ -230,7 +230,7 @@ pub(super) unsafe fn table_pairs_btree(
     out_a: &mut i64,
     out_b: &mut i64,
     out_btree: &mut u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let fact = arg_fact;
     let foid = unsafe { sift_cpg_rel_oid(fact.cast()) };
@@ -306,7 +306,7 @@ pub(super) unsafe fn no_recorded_err(
     arg_index: *mut c_void,
     arg_spec: *mut c_void,
     arg_hop: i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sv = read_spec(arg_spec, arg_hop);
@@ -336,7 +336,7 @@ pub(super) unsafe fn choose_err_or_notice(
     arg_rel: *mut c_void,
     arg_btree: u64,
     arg_reason: i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sv = read_spec(arg_spec, arg_hop);
@@ -431,7 +431,7 @@ pub(super) unsafe fn check_join_types(
     spec: *mut c_void,
     rels: &[*mut c_void; 3],
     atts: &[[i16; 2]; 3],
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     for (label, left, latt, right, ratt) in [
         ("via", 1, 0, 2, 0),
@@ -456,7 +456,7 @@ pub(super) unsafe fn check_predicate(
     arg_spec: *mut c_void,
     arg_direct: *mut c_void,
     arg_btree: u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut attrs = [0i16; 32];
     let mut n = 0;

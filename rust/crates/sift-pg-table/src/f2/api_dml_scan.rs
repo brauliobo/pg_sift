@@ -159,7 +159,13 @@ pub unsafe fn sift_tbl_f2_publish_staged(
 ) {
     unsafe {
         crate::common::tbl_pg_void(rel, || {
-            crate::leaf::dml::dml_publish_staged_try(rel, store, tid, (&raw const by).cast(), token)
+            crate::leaf::dml::dml_publish_staged_try(
+                rel,
+                &*store,
+                tid,
+                (&raw const by).cast(),
+                token,
+            )
         })
     }
 }

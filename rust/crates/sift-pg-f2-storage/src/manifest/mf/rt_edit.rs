@@ -549,7 +549,7 @@ pub unsafe extern "C" fn sift_manifest_split(
                     &mut ch.ents[idx],
                     split_key,
                     new_id,
-                    parts.as_ptr(),
+                    &parts,
                     parts.len() as i32,
                     &mut neu,
                     &mut retired_tail,
@@ -668,7 +668,11 @@ pub unsafe extern "C" fn sift_manifest_merge(
                     let before_k = ch.ents[ki];
                     let drop_e = ch.ents[di];
                     ch.account(&drop_e, &SiftPartitionEntry::default());
-                    sift_mf_fold_entry(&mut ch.ents[ki], parts.as_ptr(), parts.len() as c_int);
+                    sift_mf_fold_entry(
+                        &mut ch.ents[ki],
+                        opt_slice(parts.as_ptr(), (parts.len() as c_int) as usize),
+                        parts.len() as c_int,
+                    );
                     ch.ents[ki].manifest_gen = new_gen_inner(rel.cast(), 1)?;
                     ch.ents[ki].manifest_blk = write_partlist_inner(
                         rel.cast(),

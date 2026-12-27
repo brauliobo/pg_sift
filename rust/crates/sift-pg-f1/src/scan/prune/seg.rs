@@ -293,7 +293,7 @@ pub(crate) unsafe fn scan_prune_segment_impl(
 }
 pub unsafe fn sift_rs_scan_prune_segment(
     src: *mut crate::abi::src::SiftColSourceC,
-    c: *mut ColCursorC,
+    c: &mut ColCursorC,
     preds: *const SiftColPredC,
     npreds: c_int,
     zones: *const SiftColPruneC,

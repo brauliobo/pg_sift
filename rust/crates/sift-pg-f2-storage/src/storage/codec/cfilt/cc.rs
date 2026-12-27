@@ -79,7 +79,7 @@ pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
 pub unsafe fn sift_cf_set_i64_keys(
     keys: *const i64,
     nn: u32,
-    set: *const i64,
+    set: &[i64],
     nset: u32,
     live: *const u64,
     out: *mut u64,
@@ -91,14 +91,11 @@ pub unsafe fn sift_cf_set_i64_keys(
         let total_w = col_nwords(nn);
         let used_w = bit_words(nn);
         let dst = slice::from_raw_parts_mut(out, total_w);
-        if keys.is_null() || set.is_null() || nset == 0 {
+        if keys.is_null() || set.is_empty() || nset == 0 {
             dst.fill(0);
             return;
         }
-        let (key_s, set_s) = (
-            slice::from_raw_parts(keys, nn as usize),
-            slice::from_raw_parts(set, nset as usize),
-        );
+        let (key_s, set_s) = (slice::from_raw_parts(keys, nn as usize), set);
         let live_s = if live.is_null() {
             None
         } else {

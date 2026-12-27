@@ -116,7 +116,7 @@ pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
     e: *const CSiftPartitionEntry,
     recs: *const PendDelRecC,
     nrecs: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = 0;

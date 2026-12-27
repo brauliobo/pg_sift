@@ -39,7 +39,7 @@ pub(crate) unsafe fn f1c_write_fl_chain_rs(
     ext: *const CSiftFreeExtent,
     n: i32,
     tail: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut imgs = vec![0u8; MAX_GENERIC_XLOG_PAGES * SIFT_BLCKSZ];
     let mut bufs = [INVALID_BUFFER; MAX_GENERIC_XLOG_PAGES];
@@ -91,12 +91,12 @@ pub(crate) unsafe fn f1c_write_fl_chain_rs(
     }
     SiftStatus::Ok
 }
-pub(crate) unsafe fn f1c_fl_walk_rs(
+pub(crate) fn f1c_fl_walk_rs(
     index: *mut sift_abi::HostRel,
     metabuf: i32,
     cb: extern "C" fn(*const CFreePageView, *mut c_void) -> bool,
     ctx: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     freelist_walk_rs(
         index,
@@ -118,7 +118,7 @@ pub(crate) unsafe fn f1c_meta_set_fl_hwm_rs(
     new_head: u32,
     set_hwm: bool,
     new_hwm: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut xs = CSiftXlog::default();
     let mut mp = ptr::null_mut();
@@ -146,7 +146,7 @@ pub(crate) unsafe fn f1c_live_rewrite_page_rs(
     head_slice: *const u8,
     head_len: usize,
     written_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (buf, page) = sift_pg_base::try_status!(
         value,
@@ -213,22 +213,19 @@ pub(crate) unsafe extern "C" fn f1c_bound_of(
 }
 pub(crate) unsafe fn f1c_ref_span_rs(
     index: *mut sift_abi::HostRel,
-    refs: *const CSiftChainRef,
+    refs: &[CSiftChainRef],
     n: u32,
     keys: *const c_void,
-    from_out: *mut u32,
-    to_out: *mut u32,
-    err: *mut SiftErrBuf,
+    from_out: &mut u32,
+    to_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut bounds =
         vec![
             unsafe { core::mem::zeroed::<sift_pg_core::sys::root::range::SiftBound>() };
             n.max(1) as usize
         ];
-    for (i, r) in unsafe { sift_pg_base::guard::opt_slice(refs, n as usize) }
-        .iter()
-        .enumerate()
-    {
+    for (i, r) in refs.iter().enumerate() {
         if !unsafe { sift_bound_unpack(r.lo.as_ptr(), &mut bounds[i]) } {
             let msg = format!("The lower bound of directory reference {i} is no bound.");
             return raise_store_corrupt(index, &msg, err);
@@ -253,7 +250,7 @@ pub(crate) unsafe fn f1c_write_new_pages_rs(
     blks: *const u32,
     images: *const u8,
     n: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut bufs = [INVALID_BUFFER; MAX_GENERIC_XLOG_PAGES];
     let mut pages = [ptr::null_mut::<u8>(); MAX_GENERIC_XLOG_PAGES];
@@ -281,7 +278,7 @@ pub(crate) unsafe fn f1c_write_new_pages_rs(
 pub(crate) fn f1c_err_no_free_below_rs(
     index: *mut sift_abi::HostRel,
     below: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let rname = rel_name_string(index);
     let msg =
@@ -300,7 +297,7 @@ pub(crate) fn f1c_err_no_free_below_rs(
 pub(crate) fn f1c_err_live_corrupt_rs(
     index: *mut sift_abi::HostRel,
     detail: &str,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let rname = rel_name_string(index);
     let msg = format!("sift index \"{rname}\" is corrupted");
@@ -311,7 +308,7 @@ pub(crate) fn f1c_err_format_newer_rs(
     index: *mut sift_abi::HostRel,
     major: u16,
     minor: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let rname = rel_name_string(index);
     let msg = format!(
@@ -333,7 +330,7 @@ pub(crate) unsafe fn f1c_dir_has_page_rs(
     ptype: u16,
     blk: u32,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut snap = ptr::null_mut();
     crate::try_status!(dir_read_segs_rs(index, &mut snap, err));
@@ -386,7 +383,7 @@ pub(crate) unsafe fn f1c_dir_has_page_rs(
 pub(crate) fn dir_read_segs_rs(
     index: *mut sift_abi::HostRel,
     snap_out: &mut *mut CSiftDirSnapshot,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut b = INVALID_BUFFER;
     crate::try_status!(lock_dir_alone_rs(index, PG_BUF_SHARE as i32, &mut b, err));
@@ -424,7 +421,7 @@ pub(crate) unsafe fn f1c_meta_peek_rs(
     hash: *mut u32,
     flags: *mut u32,
     written: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut nblks = 0u32;
     if !rel_info(index).is_partitioned_index {
@@ -474,7 +471,7 @@ pub(crate) unsafe fn f1c_meta_upgrade_bm25_f21_rs(
     flag: u32,
     minor: u16,
     changed: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = F21Arg {
         flag,
@@ -503,7 +500,7 @@ pub(crate) unsafe extern "C" fn rekey_cb(
 pub(crate) fn f1c_rekey_layout_rs(
     index: *mut sift_abi::HostRel,
     mut hash: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let chg = CSiftDirChange {
         fn_cb: Some(rekey_cb),
@@ -516,7 +513,7 @@ pub(crate) fn f1c_rekey_layout_rs(
 pub(crate) unsafe fn f1c_new_gen_rs(
     index: *mut sift_abi::HostRel,
     gen_out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut mb = INVALID_BUFFER;
     crate::try_status!(lock_meta_rs(index, PG_BUF_EXCL as i32, &mut mb, err));

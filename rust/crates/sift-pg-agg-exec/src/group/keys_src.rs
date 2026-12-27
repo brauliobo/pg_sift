@@ -2,11 +2,11 @@ use core::ffi::c_int;
 const KEYED_TUPLE_COST: f64 = 2.1;
 const KEYED_SAMPLE_KEYS: c_int = 16;
 const KEYED_SAMPLE_ENTRIES: f64 = 1024.0;
-pub unsafe fn sift_rs_dim_sample_params(
+pub fn sift_rs_dim_sample_params(
     nkeys: c_int,
     cutoff: f64,
-    samples_out: *mut c_int,
-    limit_out: *mut f64,
+    samples_out: &mut c_int,
+    limit_out: &mut f64,
 ) {
     let samples = nkeys.min(KEYED_SAMPLE_KEYS);
     let limit = if nkeys > 0 {
@@ -14,10 +14,9 @@ pub unsafe fn sift_rs_dim_sample_params(
     } else {
         0.0
     };
-    unsafe {
-        *samples_out = samples;
-        *limit_out = limit;
-    }
+
+    *samples_out = samples;
+    *limit_out = limit;
 }
 pub fn sift_rs_dim_key_path_cost(
     startup: f64,

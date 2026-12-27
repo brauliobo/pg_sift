@@ -113,7 +113,7 @@ pub unsafe fn tail_build(
             }
             tc.first = false;
         }
-        c_try(|| sift_hbytes_reset(buf))?;
+        c_try(|| sift_hbytes_reset(&mut *buf))?;
         while tc.j < naggs {
             let j = tc.j as usize;
             let a = &*sp.agg.add(j);
@@ -196,7 +196,7 @@ pub unsafe fn combine_accs(
                     } else {
                         tail
                     };
-                    group_ext_merge_text(g, a, dj, sj, bytes)?;
+                    group_ext_merge_text(g, &*a, dj, sj, bytes)?;
                     if !inl {
                         tail = tail.add(ts.v1 as usize);
                     }
@@ -692,7 +692,7 @@ pub unsafe extern "C" fn par_lload(loc: *const c_void) -> u64 {
         for s in 0..(g.nsets as usize) {
             let set = &*g.set.add(s);
             if set.nk > 0 {
-                b += (sift_ht_bytes(&raw const set.ht) as u64)
+                b += (sift_ht_bytes(&set.ht) as u64)
                     + group_compact_bytes(core::ptr::from_ref(set).cast());
             }
         }

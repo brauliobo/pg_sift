@@ -4,8 +4,8 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
     n: *const SiftScopeL1NodeC,
     q: *const SiftScopeQueryNeedsC,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mr, nr, qr) = (&*m, &*n, &*q);
@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -120,7 +120,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
         ));
         if qr.unfiltered_excl && (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len > 0 {
             let mut ord = u32::MAX;
-            let st = sift_rs_f2a_scope_root_ordinal(m, r, &mut ord, err);
+            let st = sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord, err);
             if !st.is_ok() {
                 if have {
                     sift_scube_free(out);
@@ -178,7 +178,7 @@ unsafe fn node_live(
     e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeCubeAccC,
     st_out: &mut SiftScopeDeltaStatsC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut have = false;
@@ -249,7 +249,7 @@ unsafe fn sum_nodes(
     e: *const sift_abi::HostScopeEntity,
     sum: *mut SiftScopeCubeAccC,
     st_out: &mut SiftScopeDeltaStatsC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mr = &*m;
@@ -351,7 +351,7 @@ unsafe fn gone_taken_out(
     e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeCubeAccC,
     st_out: &mut SiftScopeDeltaStatsC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut gone = SiftScopeCubeAccC::default();
@@ -396,7 +396,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
     out: *mut SiftScopeCubeAccC,
     st_out: *mut SiftScopeDeltaStatsC,
     has_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (rr, qr, str_mut) = {
@@ -460,7 +460,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
         let mut nwant = nr_usize;
         if qr.month != SIFT_SCOPE_NO_MONTH && nrefs > 0 {
             let mut nm = 0u32;
-            let st = sift_rs_f2a_scope_monthmap_nmonths(m, r, &mut nm, err);
+            let st = sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nm, err);
             if !st.is_ok() {
                 sift_scube_free(out);
                 return st;
@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
                 let mut nw = 0u32;
                 let st = sift_rs_f2a_scope_monthmap_granules(
                     m,
-                    r,
+                    &*r,
                     qr.month,
                     ovec.as_mut_ptr(),
                     nrefs,

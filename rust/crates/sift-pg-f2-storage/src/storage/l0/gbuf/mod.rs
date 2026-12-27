@@ -75,7 +75,7 @@ pub unsafe fn sift_r3_gb_part_read_bytes_no_page_try(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut pcopy = *part;
@@ -100,7 +100,7 @@ pub unsafe fn sift_r3_gb_part_read_ranges_no_page_try(
     nr: c_int,
     dst: *mut c_void,
     mode: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut pcopy = *part;

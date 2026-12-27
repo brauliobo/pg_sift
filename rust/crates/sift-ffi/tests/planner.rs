@@ -1,4 +1,6 @@
 use core::ffi::CStr;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
@@ -123,15 +125,30 @@ fn cost_and_cardinality_ffi_parity() {
     let atts = [1i16, 1i16, 2i16];
     let per_dim = [2.0, 5.0, 3.0];
     // SAFETY: both arrays have 3 elements.
-    let comb =
-        unsafe { sift_rs_f6_lookups_guess(atts.as_ptr(), per_dim.as_ptr(), 3, 1000.0, 10.0) };
+    let comb = unsafe {
+        sift_rs_f6_lookups_guess(
+            opt_slice(atts.as_ptr(), 3),
+            opt_slice(per_dim.as_ptr(), 3),
+            3,
+            1000.0,
+            10.0,
+        )
+    };
     assert!((comb - 15.0).abs() < 1e-9);
 
     assert!(sift_rs_f6_clause_share(0.1, 1.0, 8192.0) < 0.11);
     let mins = [1u64 << 16, 10u64 << 16];
     let maxs = [5u64 << 16, 20u64 << 16];
     // SAFETY: both slices have 2 elements.
-    let ts = unsafe { sift_rs_f6_tid_share(mins.as_ptr(), maxs.as_ptr(), 2, 2 << 16, 4 << 16) };
+    let ts = unsafe {
+        sift_rs_f6_tid_share(
+            opt_slice(mins.as_ptr(), 2),
+            opt_slice(maxs.as_ptr(), 2),
+            2,
+            2 << 16,
+            4 << 16,
+        )
+    };
     assert!((ts - 0.5).abs() < 1e-9);
     assert!(sift_rs_f6_block_share(100.0, 0, 10 << 16, false, 8192.0) > 0.0);
     assert!((sift_rs_f6_in_test_ops(16.0, true, 0, 1000, 0.1, 10.0) - 1.0).abs() < 1e-9);
@@ -160,7 +177,13 @@ fn cost_and_cardinality_ffi_parity() {
     let pg_est = [110.0, 190.0];
     // SAFETY: both arrays have 2 elements.
     assert!(unsafe {
-        sift_rs_f6_card_mstats_pg_fresh(10_000.0, 10_000, d_est.as_ptr(), pg_est.as_ptr(), 2)
+        sift_rs_f6_card_mstats_pg_fresh(
+            10_000.0,
+            10_000,
+            opt_slice(d_est.as_ptr(), 2),
+            opt_slice(pg_est.as_ptr(), 2),
+            2,
+        )
     });
 }
 
@@ -329,9 +352,10 @@ fn granule_sel_and_rules_ffi_parity() {
 
     let sm = [0b11u32, 0b01u32];
     // SAFETY: `sm` has 2 elements.
-    let all_have = unsafe { sift_rs_f6_const_key_all_sets_have(sm.as_ptr(), 2, 0) };
+    let all_have = unsafe { sift_rs_f6_const_key_all_sets_have(opt_slice(sm.as_ptr(), 2), 2, 0) };
     // SAFETY: `sm` has 2 elements.
-    let same_pres = unsafe { sift_rs_f6_const_key_same_set_presence(sm.as_ptr(), 2, 0, 1) };
+    let same_pres =
+        unsafe { sift_rs_f6_const_key_same_set_presence(opt_slice(sm.as_ptr(), 2), 2, 0, 1) };
     assert!(all_have && !same_pres);
     assert!((sift_rs_f6_path_cost_at_k(10.0, 110.0, 100.0, 25.0) - 35.0).abs() < 1e-9);
 
@@ -433,11 +457,11 @@ fn cte_gsets_scope_star_unnest_ffi_parity() {
             false,
             false,
             0,
-            kinds.as_ptr(),
-            fclauses.as_ptr(),
-            attnos.as_ptr(),
+            opt_slice(kinds.as_ptr(), 1),
+            opt_slice(fclauses.as_ptr(), 1),
+            opt_slice(attnos.as_ptr(), 1),
             1,
-            masks.as_mut_ptr(),
+            opt_slice_mut(masks.as_mut_ptr(), 2),
         )
     });
     assert_eq!(masks, [0b111, 0]);

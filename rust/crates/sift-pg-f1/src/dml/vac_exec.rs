@@ -51,6 +51,7 @@ use crate::tomb::tomb::{sift_tomb_over, sift_tomb_pressure};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 const SIFT_WORKER_LOCK_BLKNO: u64 = 3;
 const SIFT_WK_TBL_MAINT: i64 = 7;
@@ -189,12 +190,14 @@ fn group_dead_rs(
                     batch,
                     st,
                     e,
-                    if spans.is_empty() {
-                        ptr::null()
-                    } else {
-                        spans.as_ptr()
-                    },
-                    nwbuf as c_int,
+                    opt_slice(
+                        if spans.is_empty() {
+                            ptr::null()
+                        } else {
+                            spans.as_ptr()
+                        },
+                        (nwbuf as c_int).max(0) as usize,
+                    ),
                 );
             }
             Ok(())
@@ -338,8 +341,7 @@ fn relation_vacuum_rs(
                     if tmp_runs.n > 0 {
                         sift_rs_f1_vac_batch_add_runs(
                             batch,
-                            tmp_runs.run,
-                            tmp_runs.n,
+                            opt_slice(tmp_runs.run, tmp_runs.n.max(0) as usize),
                             sb_lo,
                             sb_hi,
                         );
@@ -705,7 +707,7 @@ pub(crate) fn auto_defrag_tick_rs(
             let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
             let segs: *const CSiftSegEntry = ptr_at(dir, dir_off::SEGS).cast();
             let mut due = false;
-            for s in sift_pg_base::guard::opt_slice(segs, nsegs) {
+            for s in opt_slice(segs, nsegs) {
                 if u32::from(s.kind) == SIFT_SEG_WBUF_SEALED as u32
                     && (u32::from(s.flags) & SIFT_TBL_SEG_WBUF as u32) != 0
                 {

@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_r3_del_part_read_sec_bytes_try(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::part::base::read::sift_r3_part_read_section_bytes(
@@ -588,7 +588,7 @@ pub unsafe fn sift_r3_del_locate(
     recs: *const CPendDelRec,
     n: c_int,
     done: *mut bool,
-    marks_out: *mut *mut CDvMark,
+    marks_out: &mut *mut CDvMark,
     base: *const CDvImage,
     rm: *const c_void,
     out_n: *mut c_int,

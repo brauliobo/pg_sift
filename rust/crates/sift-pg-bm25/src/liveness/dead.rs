@@ -289,8 +289,8 @@ unsafe fn scan_dead_rs(
 pub unsafe fn sift_rs_r3_seg_delete_key(
     seg: *mut CSiftSegment,
     key: u64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &mut *seg;
@@ -396,7 +396,7 @@ pub unsafe fn sift_rs_r3_count_dead(
     seg: &mut CSiftSegment,
     h: &CSiftLive2HeaderData,
     dead: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         scan_dead_rs(seg, h, save_dead_count, dead.cast(), err)
@@ -427,7 +427,7 @@ unsafe fn write_dead_count(
                 slot + 1 - n,
                 n,
                 w.counts.as_ptr(),
-                err,
+                &mut *err,
             ))?;
         }
     }
@@ -443,7 +443,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_refresh_dead(
         if s.fmt < SIFT_SEGFMT_LIVEROWS {
             return SiftStatus::Ok;
         }
-        crate::try_status!(seg_refresh_bounds(s, rf, err));
+        crate::try_status!(seg_refresh_bounds(s, rf, &mut *err));
         let l = seg_live_of(s);
         let mut h = CSiftLive2HeaderData::default();
         let st = seg_live2_header(&raw const l, &raw mut h, err);
@@ -469,7 +469,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_refresh_dead(
                 0,
                 0,
                 ptr::null(),
-                err
+                &mut *err
             ));
         }
         seg_sr_release(&raw mut s.sr);
@@ -541,7 +541,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
                                     &raw mut tid,
                                     cbstate,
                                     &raw mut is_dead,
-                                    err,
+                                    &mut *err,
                                 ))?;
                                 if is_dead {
                                     dead.push(
@@ -559,7 +559,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
                                             0,
                                             f as c_int,
                                             &raw mut fv,
-                                            err,
+                                            &mut *err,
                                         ))?;
                                         sums.fdl[f] += u64::from(fv);
                                     }
@@ -572,7 +572,14 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
                         k += 1;
                     }
                     if !dead.is_empty() {
-                        delete_bits2(s, dc.sb, dead.as_ptr(), dead.len() as c_int, &mut sums, err)?;
+                        delete_bits2(
+                            s,
+                            dc.sb,
+                            dead.as_ptr(),
+                            dead.len() as c_int,
+                            &mut sums,
+                            &mut *err,
+                        )?;
                     }
                 } else {
                     let dm = docmap_rs(s, err)?;
@@ -600,7 +607,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
                                         &raw mut tid,
                                         cbstate,
                                         &raw mut is_dead,
-                                        err,
+                                        &mut *err,
                                     ))?;
                                     if is_dead {
                                         dead.push(r);
@@ -614,7 +621,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_bulkdelete(
                         }
                     }
                     if !dead.is_empty() {
-                        delete_ranks(s, dc.sb, dead.as_ptr(), dead.len() as c_int, err)?;
+                        delete_ranks(s, dc.sb, dead.as_ptr(), dead.len() as c_int, &mut *err)?;
                     }
                 }
                 removed += dead.len() as i64;

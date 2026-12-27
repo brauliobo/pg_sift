@@ -463,7 +463,7 @@ pub unsafe fn cdi_plan_try(
             &mut *plan_p.cast::<CSiftColDeltaPlan>(),
         );
         *plan = zeroed();
-        let x = tbl_extra(store_p);
+        let x = tbl_extra(&*store_p);
         let mut ts = ptr::null_mut();
         sift_r3_stage_get(rel, ptr::from_ref(&store.spec).cast(), &mut ts)?;
         let stg = crate::leaf::cd_stage_get_cd(ts)?;

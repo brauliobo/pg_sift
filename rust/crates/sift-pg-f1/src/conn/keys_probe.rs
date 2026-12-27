@@ -72,11 +72,11 @@ unsafe extern "C" fn set_bit_cb(arg: *mut c_void, k: i64, _k2: i64) {
 unsafe extern "C" fn add_key_cb(arg: *mut c_void, k: i64, _k2: i64) {
     unsafe { (*arg.cast::<Vec<i64>>()).push(k) };
 }
-pub unsafe fn sift_conn_keys_sort_unique(a: *mut i64, n: u32) -> u32 {
+pub fn sift_conn_keys_sort_unique(a: &mut [i64], n: u32) -> u32 {
     if n == 0 {
         return 0;
     }
-    let sl = unsafe { core::slice::from_raw_parts_mut(a, n as usize) };
+    let sl = a;
     sl.sort_unstable();
     let mut k = 0usize;
     for i in 0..sl.len() {
@@ -93,7 +93,7 @@ pub unsafe fn sift_rs_conn_keyset_load(
     key: i16,
     snap: *mut sift_abi::HostSnap,
     limit: usize,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut st = KeyStats {
@@ -216,8 +216,8 @@ pub unsafe extern "C" fn sift_conn_keyset_has_one(set: *const c_void, k: i64) ->
 }
 pub unsafe fn sift_rs_probe_seen_new(
     cx: *mut HostMemCtx,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -259,7 +259,7 @@ pub unsafe fn sift_rs_conn_probe_batch_loop(
                     cached
                 } else {
                     let found = host_out(false, |output, err| {
-                        sift_r3_conn_probe_seen_one(probe, scan, key, output, err)
+                        sift_r3_conn_probe_seen_one(probe, scan, key, output, &mut *err)
                     })?;
                     if seen.len() >= PROBE_SEEN_MAX {
                         seen.clear();

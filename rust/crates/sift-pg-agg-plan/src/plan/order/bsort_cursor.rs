@@ -17,7 +17,7 @@ use sift_pg_core::st_try;
 use sift_planner::sort_layout::BSORT_LEN_MASK;
 unsafe fn read_random_row(
     s: &mut CSiftBlockSort,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*const u8, u32), SiftStatus> {
     unsafe {
         sift_apc_bsort_phase_visit(BSORT_PHASE_READ_RANDOM_ROW);
@@ -57,7 +57,7 @@ unsafe fn read_random_row(
 unsafe fn next_row_dir(
     s: &mut CSiftBlockSort,
     forward: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<(*const u8, u32)>, SiftStatus> {
     unsafe {
         if s.bound == 0 || s.total_rows == 0 {
@@ -138,7 +138,7 @@ pub unsafe fn sift_rs_bsort_next_raw(
 ) -> SiftStatus {
     unsafe {
         let sr = &mut *s;
-        match next_row_dir(sr, true, err) {
+        match next_row_dir(sr, true, &mut *err) {
             Ok(Some((ptr, len))) => {
                 *out = ptr;
                 *out_len = len;
@@ -158,7 +158,7 @@ pub unsafe fn sift_rs_bsort_get_slot(
     forward: bool,
     slot: *mut HostSlot,
     has_row_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_apc_bsort_clear_slot(slot);
@@ -193,7 +193,7 @@ pub unsafe fn sift_rs_bsort_skip(
     s: *mut CSiftBlockSort,
     n: i64,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if n <= 0 {
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_bsort_skip(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_rs_bsort_rescan(s: *mut CSiftBlockSort, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_bsort_rescan(s: *mut CSiftBlockSort, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let sr = &mut *s;
         sr.emitted = 0;

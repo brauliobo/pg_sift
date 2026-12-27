@@ -191,15 +191,15 @@ pub unsafe fn sift_rs_tier_sweep_key(
     key: *const c_char,
     refs: *const SiftTierPartRefC,
     n: c_int,
-    gate: *const CTierSweepGate,
-    tally: *mut CTierSweepTally,
+    gate: &CTierSweepGate,
+    tally: &mut CTierSweepTally,
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (g, t) = {
             rc_out.write(SIFT_TIER_OK);
-            (&*gate, &mut *tally)
+            (gate, &mut *tally)
         };
         let Some(ks) = opt_cstr(key) else {
             return Ok(());

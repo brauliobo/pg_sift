@@ -241,7 +241,7 @@ pub(crate) unsafe fn sift_rs_r3_mem_commit(
     grant: *mut CMemGrant,
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let max_srv = sift_r3_host_guc_max_server_mem_kb();
@@ -366,7 +366,7 @@ pub(crate) unsafe fn sift_rs_r3_mem_alloc(
     cx: *mut c_void,
     bytes: usize,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let tr = &mut *t;

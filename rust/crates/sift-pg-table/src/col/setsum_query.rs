@@ -221,9 +221,9 @@ pub unsafe fn sift_cset_may_hold(s: *const SiftCSetC, lo: i64, hi: i64) -> bool 
         }
     }
 }
-pub unsafe fn sift_cset_span(s: *const SiftCSetC, lo: *mut i64, hi: *mut i64) -> bool {
+pub unsafe fn sift_cset_span(s: *const SiftCSetC, lo: *mut i64, hi: &mut i64) -> bool {
     unsafe {
-        if s.is_null() || lo.is_null() || hi.is_null() {
+        if s.is_null() || lo.is_null() {
             return false;
         }
         let sr = &*s;

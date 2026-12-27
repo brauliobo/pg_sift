@@ -286,7 +286,7 @@ unsafe fn kll_index_column(idx: *mut HostRel, heap_att: i16) -> Result<c_int, Si
         Ok(-1)
     }
 }
-unsafe fn kll_rel_close_op(rel: *mut HostRel, sub: i32) {
+fn kll_rel_close_op(rel: *mut HostRel, sub: i32) {
     let mut cr = SiftF2StorReq::default().with_i32s([2, sub]).p(0, rel);
     let _ = st_op_res(7, &mut cr);
 }
@@ -311,7 +311,7 @@ fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<bool, Si
         }
         Ok(())
     })();
-    unsafe { kll_rel_close_op(idx.cast(), 6) };
+    kll_rel_close_op(idx.cast(), 6);
     step?;
     Ok(ok)
 }

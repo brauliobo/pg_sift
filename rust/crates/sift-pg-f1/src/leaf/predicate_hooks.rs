@@ -209,7 +209,7 @@ pub(crate) unsafe fn rd_open_try(
     cx: *mut HostMemCtx,
     view: *const c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::reader_open(
@@ -263,7 +263,7 @@ pub(crate) unsafe fn rd_zone_try(
     unit: *const SiftSrcUnitC,
     leaf: c_int,
     z: *mut SiftSrcZoneC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg::raw::reader_zone(
@@ -328,7 +328,7 @@ pub(crate) unsafe fn rd_read_try(
     unit: *const SiftSrcUnitC,
     leaf: c_int,
     vec: *mut SiftSrcVecC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg::raw::reader_read(
@@ -385,7 +385,7 @@ pub(crate) unsafe fn par_morsel_begin_try(
     s: *mut c_void,
     view: *const u64,
     nview: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::fold_begin(s, u64::from(nview), view.cast_mut().cast(), err) }.0
 }
@@ -394,14 +394,14 @@ pub(crate) unsafe fn par_morsel_try(
     into: *mut c_void,
     first: u32,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::fold_range(s, u64::from(first), u64::from(n), into, err) }.0
 }
-pub(crate) unsafe fn par_unmatched_try(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn par_unmatched_try(s: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::fold_unmatched(s, err) }.0
 }
-pub(crate) unsafe fn par_end_try(s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn par_end_try(s: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::fold_close(s, err) }.0
 }
 pub(crate) unsafe fn zone_compile_quals_try(
@@ -409,7 +409,7 @@ pub(crate) unsafe fn zone_compile_quals_try(
     indexqual: *mut c_void,
     cx: *mut HostMemCtx,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::parallel_open(cx.cast(), heap, indexqual, err);
@@ -434,7 +434,7 @@ pub(crate) unsafe fn zone_fold_run_try(
     keys: *const SiftF1ScanC,
     next_chunk: *const c_void,
     chunk_arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut args: [*mut c_void; 11] = [
         spec.cast_mut(),
@@ -508,7 +508,7 @@ pub(crate) unsafe fn text_datum_slice_try(
     d: usize,
     ptr_out: &mut *const c_char,
     len_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::datum_get_text_pp(d as u64, err);

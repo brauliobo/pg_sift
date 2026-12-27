@@ -32,7 +32,7 @@ use crate::f2::storage::l0::ops::{
 use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
 use crate::f2::storage::l0::uniq::CChainStamp;
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
@@ -159,13 +159,13 @@ pub(crate) unsafe fn del_slab_flush_impl(
     key_lo: *const u8,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     tail: u32,
-    recs_ptr: *const CPendDelRec,
+    recs_ptr: &[CPendDelRec],
     n: c_int,
-    done_ptr: *mut bool,
+    done_ptr: &mut [bool],
 ) -> Result<c_int, SiftError> {
     unsafe {
         let nu = n.max(0) as usize;
-        let (recs, done) = (opt_slice(recs_ptr, nu), opt_slice_mut(done_ptr, nu));
+        let (recs, done) = (recs_ptr, done_ptr);
         let pd_recs: Vec<PendDelRec> = recs
             .iter()
             .map(|r| PendDelRec {
@@ -369,11 +369,11 @@ pub(crate) unsafe fn l0_slab_due_impl(
 }
 pub(crate) unsafe fn next_forced_blocker_impl(
     rel: *mut HostRel,
-    part_id: *mut u64,
+    part_id: &mut u64,
     key_lo: *mut u8,
-    blocked_slab: *mut u32,
-    out_more: *mut bool,
-    err: *mut SiftErrBuf,
+    blocked_slab: &mut u32,
+    out_more: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut e = CPartitionEntryBuf([0; 192]);

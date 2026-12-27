@@ -49,6 +49,8 @@ use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct CMemberPostHdr {
@@ -101,7 +103,7 @@ const _: () = {
 /* ---- 1. lineage_handoff_rewrite hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_scope_write_pad(
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let cur_len = unsafe { (*out.cast::<CScopeWrite>()).len };
     let pad = (8 - (cur_len & 7)) & 7;
@@ -130,7 +132,7 @@ pub(crate) unsafe fn sift_f2b_hook_ent_route_rewrite_hdr(
     bl: &mut u64,
     hp: &mut bool,
     hs: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *hs = 0;
@@ -164,7 +166,7 @@ unsafe fn copy_stream_bytes(
     src: *const CSiftScopeSection,
     mut off: u64,
     mut len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut buf = vec![0u8; 32768];
     while len > 0 {
@@ -182,7 +184,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     old_ptr: *const c_void,
     plan_ptr: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let old = &*old_ptr.cast::<SiftScopeMetaC>();
@@ -215,11 +217,13 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
             pids_vec.resize(n, 0u64);
             {
                 let _ = sift_rs_f2b_mpost_extract_v3(
-                    plan.v3_part_dir.data.cast(),
-                    plan.v3_part_dir.len as u32,
+                    opt_slice(
+                        plan.v3_part_dir.data.cast(),
+                        (plan.v3_part_dir.len as u32) as usize,
+                    ),
                     plan.new_nparts,
-                    np_vec.as_mut_ptr().cast(),
-                    pids_vec.as_mut_ptr(),
+                    opt_slice_mut(np_vec.as_mut_ptr().cast(), plan.new_nparts as usize),
+                    opt_slice_mut(pids_vec.as_mut_ptr(), plan.new_nparts as usize),
                 );
             }
             (np_vec.as_ptr().cast::<c_void>(), pids_vec.as_ptr())
@@ -281,7 +285,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
 }
 unsafe extern "C" fn gen_stays_cb(arg: *mut c_void, gen_id: u64) -> bool {
     let p = unsafe { &*arg.cast::<CScopeHandoffPlan>() };
-    unsafe { sift_rs_f2b_handoff_gen_stays(p.gen_swaps, p.ngen_swaps, gen_id) }
+    unsafe { sift_rs_f2b_handoff_gen_stays(opt_slice(p.gen_swaps, p.ngen_swaps as usize), gen_id) }
 }
 pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
     old_ptr: *const c_void,
@@ -290,7 +294,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
     sw: *mut crate::cube::abi::SiftScopeWriteC,
     nh_out: *mut c_void,
     nr_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let old = &*old_ptr.cast::<SiftScopeMetaC>();
@@ -447,10 +451,8 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
                         );
                         if r1 == SiftStatus::Ok {
                             sift_rs_f2b_handoff_remap_l0_slices(
-                                sb.as_mut_ptr(),
-                                old.hdr.nl0_slices,
-                                plan.remap,
-                                old.hdr.total_granules as u32,
+                                opt_slice_mut(sb.as_mut_ptr(), (old.hdr.nl0_slices as usize) * 32),
+                                opt_slice(plan.remap, (old.hdr.total_granules as u32) as usize),
                             );
                             r1 = sift_f2b_hook_scope_write(sw, sb.as_ptr().cast(), nb, err);
                         }
@@ -520,7 +522,7 @@ unsafe fn rewrite_l1_section(
     sw: *mut crate::cube::abi::SiftScopeWriteC,
     sec_start: u64,
     l1_64: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nn = old.hdr.nl1_nodes as usize;
@@ -590,7 +592,7 @@ unsafe fn rewrite_l1_section(
             let mut is64 = false;
             status = crate::guard::run_ffi(err, || {
                 sift_rs_f2b_handoff_patch_l1_node(
-                    &raw mut nd,
+                    &mut nd,
                     &mut merged,
                     slen,
                     orl,
@@ -644,7 +646,7 @@ unsafe fn rewrite_topk_section(
     roots: &mut [SiftScopeL2RootC],
     wn: bool,
     flags_out: &mut u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nk = old.hdr.nkeys as usize;
@@ -729,7 +731,7 @@ pub(crate) unsafe fn sift_f2b_hook_gen_map_init_put(
     gm: *mut CGenMap,
     pts_ptr: *const CSiftScopePartMapEntry,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(unsafe { sift_pg_gen_map_init(gm, n.max(1), err) });
     let pts = pts_ptr.cast::<CScopePartMapEntry>();
@@ -741,21 +743,21 @@ pub(crate) unsafe fn sift_f2b_hook_gen_map_init_put(
     }
     SiftStatus::Ok
 }
-pub(crate) unsafe fn sift_f2b_hook_meta_nparts_part_at(m: *const SiftScopeMetaC, np: &mut u32) {
-    unsafe { *np = (*m).hdr.nparts };
+pub(crate) fn sift_f2b_hook_meta_nparts_part_at(m: &SiftScopeMetaC, np: &mut u32) {
+    *np = m.hdr.nparts;
 }
 pub(crate) unsafe fn sift_f2b_hook_meta_part_at(
     m: *const crate::cube::abi::SiftScopeMetaC,
     j: u32,
     e: *mut CSiftScopePartMapEntry,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_f2a_scope_part_at(m, j, e.cast::<SiftScopePartMapEntryC>(), err) }
 }
 pub(crate) unsafe fn sift_f2b_hook_fuse_part_missing_inv(
     _pg: u64,
     _ng: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_pg_invariant_fail(

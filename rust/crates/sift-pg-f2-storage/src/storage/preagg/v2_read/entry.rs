@@ -7,7 +7,7 @@ use crate::f2::storage::preagg::v2_wire::{
 };
 use crate::host::SiftPreaggGranNulls;
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_preagg::wire::{SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PDIST_PATCHED};
 /* ---- SIFT_RS_CALL Entrypoints ---- */
@@ -38,14 +38,14 @@ pub unsafe fn sift_rs_preagg_gran_nulls_read(
 }
 pub unsafe fn sift_rs_preagg_gran_read(
     rel: *mut HostRel,
-    pp: *const CPreaggPart,
+    pp: &CPreaggPart,
     cube: c_int,
     g: u32,
     borrow: bool,
     spec: *const c_void,
     out: *mut CPreaggGran,
 ) -> Result<(), sift_host::SiftError> {
-    let (p, o) = unsafe { (&*pp, &mut *out) };
+    let (p, o) = unsafe { (pp, &mut *out) };
     if cube > 0 && (p.cube[cube as usize].flags & SIFT_PCUBE_ROLLUP_ELIDED) != 0 {
         gran_read_filled(rel, p, cube, g, borrow, spec, o)
     } else {
@@ -108,20 +108,16 @@ pub unsafe fn sift_rs_preagg_dist_span_read(
 pub unsafe fn sift_rs_preagg_gran_dist_batch_read(
     rel: *mut HostRel,
     gran: *const CPreaggGran,
-    refs: *const *const SiftPreaggDistRef,
+    refs: &[*const SiftPreaggDistRef],
     n: c_int,
-    out: *mut *const u8,
+    out: &mut [*const u8],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if n <= 0 {
             return Ok(());
         }
         let nu = n as usize;
-        let (gr, ref_s, out_s) = (
-            &*gran,
-            slice::from_raw_parts(refs, nu),
-            slice::from_raw_parts_mut(out, nu),
-        );
+        let (gr, ref_s, out_s) = (&*gran, refs, out);
         let mut min_off = u64::MAX;
         let (mut max_end, mut n_disk) = (0u64, 0usize);
         for i in 0..nu {

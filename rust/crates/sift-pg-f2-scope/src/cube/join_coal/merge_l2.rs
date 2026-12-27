@@ -263,7 +263,7 @@ unsafe fn merge_excl_into(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
     src: *const SiftJoinSrcC,
     nsrc: u32,
     all: *mut SiftScopeCubeAccC,
@@ -375,7 +375,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
             sift_scube_free(&raw mut c);
             crate::try_status!(st);
             if rr.nmonths > 0 {
-                let dir_off = sift_f2a_l2_month_dir_off(sr.root);
+                let dir_off = sift_f2a_l2_month_dir_off(&*sr.root);
                 let cbase = if (rr.flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 {
                     ((rr.reserved1[1] >> 32) << 32) | u64::from(rr.all_cube_off)
                 } else {
@@ -427,7 +427,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                 sr.root_ord
             } else {
                 let mut o = u32::MAX;
-                crate::try_status!(sift_rs_f2a_scope_root_ordinal(m, sr.root, &mut o, err));
+                crate::try_status!(sift_rs_f2a_scope_root_ordinal(&*m, sr.root, &mut o, err));
                 o
             };
             if !days.is_null() && mr.dayblocks.len > 0 && ord != u32::MAX {

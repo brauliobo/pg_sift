@@ -42,30 +42,30 @@ pub unsafe fn sift_rs_par_unpack_grp_emit(
     strs_mask: u32,
     has_knulls: bool,
     naggs: c_int,
-    agg_kinds: *const u32,
+    agg_kinds: &[u32],
     float_sums: u64,
     wide_sums: u64,
     row_keys: *const u64,
-    row_strs: *const CSiftStrRef,
+    row_strs: &[CSiftStrRef],
     row_count: u64,
-    row_sums: *const u64,
+    row_sums: &[u64],
     nsum: c_int,
     key_out: *mut i64,
-    str_out: *mut CSiftAggStrIn,
-    acc_out: *mut CSiftAggAccIn,
+    str_out: &mut [CSiftAggStrIn],
+    acc_out: &mut [CSiftAggAccIn],
 ) -> u64 {
     let nku = nk.max(0) as usize;
     let nau = naggs.max(0) as usize;
-    let nsu = nsum.max(0) as usize;
+    let _nsu = nsum.max(0) as usize;
     let (rk, rs, ak, rsum, ko, so, ao) = unsafe {
         (
             opt_slice(row_keys, nku + usize::from(has_knulls)),
-            opt_slice(row_strs, nku),
-            opt_slice(agg_kinds, nau),
-            opt_slice(row_sums, nsu),
+            row_strs,
+            agg_kinds,
+            row_sums,
             slice::from_raw_parts_mut(key_out, nku),
-            slice::from_raw_parts_mut(str_out, nku),
-            slice::from_raw_parts_mut(acc_out, nau),
+            str_out,
+            acc_out,
         )
     };
     let slens = copy_str_keys(nku, strs_mask, rs, so);
@@ -89,23 +89,23 @@ pub unsafe fn sift_rs_par_unpack_grp_emit(
 }
 pub unsafe fn sift_rs_par_decode_dkeys(
     nk: c_int,
-    ktext: *const bool,
+    ktext: &[bool],
     dist_knulls: bool,
     ds_kw: c_int,
     rk: *const u64,
     str_ptr: *const u8,
     str_len: u32,
     key_out: *mut i64,
-    str_out: *mut CSiftAggStrIn,
+    str_out: &mut [CSiftAggStrIn],
 ) -> u64 {
     let nku = nk.max(0) as usize;
     let kwu = ds_kw.max(0) as usize;
     let (kt, rks, ko, so) = unsafe {
         (
-            opt_slice(ktext, nku),
+            ktext,
             opt_slice(rk, kwu),
             slice::from_raw_parts_mut(key_out, nku),
-            slice::from_raw_parts_mut(str_out, nku),
+            str_out,
         )
     };
     let (nl, text_slot) = decode_dist_keys(kt, dist_knulls, kwu, rks, str_len, ko);
@@ -121,28 +121,21 @@ pub unsafe fn sift_rs_par_decode_dkeys(
     }
     nl
 }
-pub unsafe fn sift_rs_par_unpack_dist_accs(
+pub fn sift_rs_par_unpack_dist_accs(
     naggs: c_int,
-    agg_kinds: *const u32,
+    agg_kinds: &[u32],
     row_rows: u64,
     row_distinct: u64,
-    row_sums: *const u64,
+    row_sums: &[u64],
     nsum: c_int,
-    row_mm: *const CSiftStrRef,
+    row_mm: &[CSiftStrRef],
     nmm: c_int,
-    acc_out: *mut CSiftAggAccIn,
+    acc_out: &mut [CSiftAggAccIn],
 ) {
     let nau = naggs.max(0) as usize;
-    let nsu = nsum.max(0) as usize;
-    let nmu = nmm.max(0) as usize;
-    let (ak, rsum, rmm, ao) = unsafe {
-        (
-            opt_slice(agg_kinds, nau),
-            opt_slice(row_sums, nsu),
-            opt_slice(row_mm, nmu),
-            slice::from_raw_parts_mut(acc_out, nau),
-        )
-    };
+    let _nsu = nsum.max(0) as usize;
+    let _nmu = nmm.max(0) as usize;
+    let (ak, rsum, rmm, ao) = (agg_kinds, row_sums, row_mm, acc_out);
     let mut tmp = [UnpackedAcc::default(); 64];
     unpack_dist_accs(ak, row_rows, row_distinct, rsum, &mut tmp[..nau]);
     for j in 0..nau {
@@ -196,23 +189,23 @@ pub unsafe fn sift_rs_par_add_leaf(
 }
 pub unsafe fn sift_rs_par_pin_fold_accs(
     naggs: c_int,
-    agg_kinds: *const u32,
+    agg_kinds: &[u32],
     n_slots: *const i8,
     v_slots: *const i8,
     row_count: u64,
-    row_sums: *const u64,
+    row_sums: &[u64],
     nsum: c_int,
-    acc_out: *mut CSiftAggAccIn,
+    acc_out: &mut [CSiftAggAccIn],
 ) {
     let nau = naggs.max(0) as usize;
-    let nsu = nsum.max(0) as usize;
+    let _nsu = nsum.max(0) as usize;
     let (ak, ns, vs, rs, ao) = unsafe {
         (
-            opt_slice(agg_kinds, nau),
+            agg_kinds,
             (!n_slots.is_null()).then(|| slice::from_raw_parts(n_slots, nau)),
             (!v_slots.is_null()).then(|| slice::from_raw_parts(v_slots, nau)),
-            opt_slice(row_sums, nsu),
-            slice::from_raw_parts_mut(acc_out, nau),
+            row_sums,
+            acc_out,
         )
     };
     let mut tmp = [UnpackedAcc::default(); 64];
@@ -235,17 +228,17 @@ pub unsafe fn sift_rs_par_pin_fold_word_keys(
     nk: c_int,
     strs_mask: u32,
     row_keys: *const u64,
-    row_strs: *const CSiftStrRef,
+    row_strs: &[CSiftStrRef],
     key_out: *mut i64,
-    str_out: *mut CSiftAggStrIn,
+    str_out: &mut [CSiftAggStrIn],
 ) -> u64 {
     let nku = nk.max(0) as usize;
     let (rk, rs, ko, so) = unsafe {
         (
             opt_slice(row_keys, nku),
-            opt_slice(row_strs, nku),
+            row_strs,
             slice::from_raw_parts_mut(key_out, nku),
-            slice::from_raw_parts_mut(str_out, nku),
+            str_out,
         )
     };
     let slens = copy_str_keys(nku, strs_mask, rs, so);

@@ -1,9 +1,8 @@
 use super::*;
 use crate::seg::hooks::seg_direct_status;
 #[inline]
-fn direct_out<T>(init: T, call: impl FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus) -> T {
-    let (mut out, mut eb) = (init, SiftErrBuf::uninit_header());
-    let _ = call(&mut out, eb.as_mut_ptr());
+fn direct_out<T>(mut out: T, call: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus) -> T {
+    let _ = sift_pg_base::guard::call_host(|eb| call(&mut out, eb));
     out
 }
 #[inline]
@@ -12,7 +11,7 @@ pub unsafe fn cseg_dirty_any_try(
     from: u32,
     n: u32,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -27,7 +26,7 @@ pub unsafe fn cseg_unit_pagemask_try(
     u: u32,
     pm: *mut u64,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -44,7 +43,7 @@ pub unsafe fn cseg_unit_pagemasks_try(
     first: u32,
     n: u32,
     pm: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -63,7 +62,7 @@ pub unsafe fn cseg_dict_count_try(
     c: *const SiftColValueC,
     rows: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -78,8 +77,8 @@ pub unsafe fn cseg_dict_count_try(
 pub unsafe fn cseg_ktab_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
-    out: *mut *const SiftCHistDimC,
-    err: *mut SiftErrBuf,
+    out: &mut *const SiftCHistDimC,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -96,8 +95,8 @@ pub unsafe fn cseg_gorder_info_try(
     col: c_int,
     entries: *mut u32,
     values: *mut u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -116,7 +115,7 @@ pub unsafe fn cseg_dict_view_lazy_try(
     col: c_int,
     d: *mut SiftColDictC,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -135,7 +134,7 @@ pub unsafe fn cseg_dict_get_try(
     len: &mut u32,
     buf: *mut c_char,
     out: &mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -151,7 +150,7 @@ pub unsafe fn cseg_live_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
     bits: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -172,7 +171,7 @@ pub unsafe fn cseg_gorder_group_at_try(
     ve: *mut u32,
     ns: *mut u32,
     ne: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -193,8 +192,8 @@ pub unsafe fn cseg_gorder_ends_try(
     values: *mut u32,
     head: &mut u32,
     vtotal: &mut u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -216,7 +215,7 @@ pub unsafe fn cseg_gorder_range_try(
     ve: *mut u32,
     ns: *mut u32,
     ne: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -238,8 +237,8 @@ pub unsafe fn cseg_gorder_seek_try(
     key: i64,
     after: bool,
     keep: *mut c_void,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
+    out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -267,11 +266,11 @@ pub unsafe fn cseg_gorder_before_try(
     ve: u32,
     v: i64,
     desc: bool,
-    clo: *mut u32,
-    chi: *mut u32,
+    clo: &mut u32,
+    chi: &mut u32,
     memo: *mut c_void,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -300,7 +299,7 @@ pub unsafe fn cseg_gorder_fill_try(
     p: u32,
     w: u32,
     buf: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -322,9 +321,9 @@ pub unsafe fn cseg_gorder_str_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     slot: c_int,
     key: u32,
-    len: *mut u32,
-    out: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    len: &mut u32,
+    out: &mut *const c_char,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -342,8 +341,8 @@ pub unsafe fn cseg_gorder_strrank_try(
     s: *const c_char,
     len: u32,
     after: bool,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
+    out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -362,7 +361,7 @@ pub unsafe fn cseg_unit_view_try(
     u: u32,
     v: &mut SiftCUnitViewC,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -375,7 +374,7 @@ pub unsafe fn cseg_unit_view_try(
 pub unsafe fn cseg_live_rows_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -390,7 +389,7 @@ pub unsafe fn cseg_live_rows_try(
 pub unsafe fn cseg_dirty_units_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     dirty: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -410,7 +409,7 @@ pub unsafe fn cseg_unit_dead_try(
     ndead: &mut u32,
     room: &mut u32,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -533,7 +532,7 @@ pub unsafe fn cseg_super_of(
     seg: *const sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
     nsu: u32,
-    k: *mut u32,
+    k: &mut u32,
 ) -> bool {
     direct_out(false, |out, eb| unsafe {
         crate::guard::run_ffi(eb, || {

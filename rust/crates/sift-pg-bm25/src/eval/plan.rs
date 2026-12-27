@@ -42,7 +42,7 @@ fn distinct_terms(p: &CSiftPlan, l: &CEvalLeaf) -> i64 {
         all.len() as i64
     }
 }
-unsafe fn conj_selective_sibling(p: &CSiftPlan, l_ptr: *const CEvalLeaf) -> bool {
+unsafe fn conj_selective_sibling(p: &CSiftPlan, l_ptr: &CEvalLeaf) -> bool {
     if p.root.is_null() || p.nsegs == 0 {
         return false;
     }
@@ -79,7 +79,7 @@ unsafe fn conj_selective_sibling(p: &CSiftPlan, l_ptr: *const CEvalLeaf) -> bool
 unsafe fn resolve_leaf(
     p: &mut CSiftPlan,
     leaf_idx: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let l_ptr = p.leaves.add(leaf_idx);
@@ -95,7 +95,7 @@ unsafe fn resolve_leaf(
         let conj_narrow = !(*l_ptr).m.is_null()
             && !p.capped
             && (*l_ptr).phrase.is_null()
-            && conj_selective_sibling(p, l_ptr);
+            && conj_selective_sibling(p, &*l_ptr);
         let leaf_lim = if conj_narrow {
             max_exp.min(WIDE_MAX_MAX)
         } else {
@@ -225,7 +225,7 @@ unsafe fn resolve_leaf(
     }
     Ok(())
 }
-unsafe fn phrase_prepare(p: &mut CSiftPlan, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn phrase_prepare(p: &mut CSiftPlan, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     if p.nphr == 0 {
         return Ok(());
     }
@@ -335,7 +335,7 @@ pub unsafe extern "C" fn sift_rs_r3_state_open_dir(
     out: *mut *mut CSiftIndexState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir, out, err) }
+    unsafe { crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir, out, &mut *err) }
 }
 pub unsafe extern "C" fn sift_rs_r3_state_query(
     st: *mut CSiftIndexState,
@@ -344,26 +344,26 @@ pub unsafe extern "C" fn sift_rs_r3_state_query(
     out: *mut *mut CSiftQuery,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { eval_state_query(st, q, len, out, err) }
+    unsafe { eval_state_query(st, q, len, out, &mut *err) }
 }
 pub unsafe fn sift_rs_r3_state_query_any(
     st: *mut CSiftIndexState,
     texts: *const *mut c_void,
     n: c_int,
-    out: *mut *mut CSiftQuery,
-    err: *mut SiftErrBuf,
+    out: &mut *mut CSiftQuery,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { eval_state_query_any(st, texts, n, out, err) }
 }
 pub unsafe fn sift_rs_r3_expand_tail(
     p: *mut CSiftPlan,
-    l: *mut CEvalLeaf,
+    l: &mut CEvalLeaf,
     s: c_int,
     limit: c_int,
     min_bound: c_int,
     left_out: *mut u8,
-    out_over: *mut bool,
-    err: *mut SiftErrBuf,
+    out_over: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let dirty = ((*(*(*p).seg.add(s as usize))).entry.flags & SIFT_SEG_DIRTY) != 0;
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
         for i in 0..(nqueries as usize) {
             total_q_leaves += (*(*queries.add(i))).nleaves;
             if total_q_leaves > max_leaves {
-                return eval_query_leaves_err(max_leaves, err);
+                return eval_query_leaves_err(max_leaves, &mut *err);
             }
         }
         let mcxt = (*st).mcxt;
@@ -465,7 +465,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
         for s in 0..(p.nsegs as usize) {
             let seg = sift_pg_base::try_status!(
                 value,
-                state_segment(&mut *st, *p.segno.add(s) as usize, err)
+                state_segment(&mut *st, *p.segno.add(s) as usize, &mut *err)
             );
             *p.seg.add(s) = seg;
         }
@@ -498,7 +498,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
                     required: true,
                 },
                 false,
-                err,
+                &mut *err,
             ) {
                 Ok(r) => r,
                 Err(status) => return status,
@@ -517,11 +517,11 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
                 return SiftStatus::Ok;
             }
         }
-        p.root = match en_make(p, EN_AND, nqueries, roots, err) {
+        p.root = match en_make(p, EN_AND, nqueries, roots, &mut *err) {
             Ok(r) => r,
             Err(status) => return status,
         };
-        p.complement = match complement_branch(p.root, err) {
+        p.complement = match complement_branch(p.root, &mut *err) {
             Ok(b) => b,
             Err(status) => return status,
         };
@@ -548,7 +548,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
                         required: true,
                     },
                     true,
-                    err,
+                    &mut *err,
                 ) {
                     Ok(r) => r,
                     Err(status) => return status,
@@ -558,7 +558,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
             }
             p.rescore = saved_rescore;
             if any {
-                p.sure = match en_make(p, EN_AND, nqueries, sroots, err) {
+                p.sure = match en_make(p, EN_AND, nqueries, sroots, &mut *err) {
                     Ok(r) => r,
                     Err(status) => return status,
                 };
@@ -566,28 +566,28 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
         }
         for i in 0..(p.nleaves as usize) {
             if (*(*p.leaves.add(i)).node).kind == SQ_TERM as i32
-                && let Err(status) = resolve_leaf(p, i, err)
+                && let Err(status) = resolve_leaf(p, i, &mut *err)
             {
                 return status;
             }
         }
         for i in 0..(p.nleaves as usize) {
             if (*(*p.leaves.add(i)).node).kind != SQ_TERM as i32
-                && let Err(status) = resolve_leaf(p, i, err)
+                && let Err(status) = resolve_leaf(p, i, &mut *err)
             {
                 return status;
             }
         }
-        let status = crate::eval_api::bind_field_totals_rs(p, shared, err);
+        let status = crate::eval_api::bind_field_totals_rs(p, shared, &mut *err);
         crate::try_status!(status);
         if !shared.is_null() {
-            if let Err(status) = import_wbuf_rs(p, &*shared.cast::<CSharedBind>(), err) {
+            if let Err(status) = import_wbuf_rs(p, &*shared.cast::<CSharedBind>(), &mut *err) {
                 return status;
             }
-        } else if let Err(status) = bind_wbuf_rs(p, err) {
+        } else if let Err(status) = bind_wbuf_rs(p, &mut *err) {
             return status;
         }
-        if let Err(status) = phrase_prepare(p, err) {
+        if let Err(status) = phrase_prepare(p, &mut *err) {
             return status;
         }
         if p.scoring && p.complement {
@@ -610,7 +610,7 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
                 if l.scoring && (*l.node).boost > 0.0 {
                     let node = sift_pg_base::try_status!(
                         value,
-                        en_make(p, EN_LEAF, 0, ptr::null_mut(), err)
+                        en_make(p, EN_LEAF, 0, ptr::null_mut(), &mut *err)
                     );
                     (*node).leaf = i as c_int;
                     *pos.add(n) = node;
@@ -618,14 +618,14 @@ pub unsafe extern "C" fn sift_rs_r3_plan_bind(
                 }
             }
             if n > 0 {
-                p.score_root = match en_make(p, EN_OR, n as c_int, pos, err) {
+                p.score_root = match en_make(p, EN_OR, n as c_int, pos, &mut *err) {
                     Ok(r) => r,
                     Err(status) => return status,
                 };
             }
         }
         if p.scoring {
-            if let Err(status) = bind_scoring_rs(p, err) {
+            if let Err(status) = bind_scoring_rs(p, &mut *err) {
                 return status;
             }
             if shared.is_null() {

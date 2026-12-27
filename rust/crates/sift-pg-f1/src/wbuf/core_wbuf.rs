@@ -162,8 +162,8 @@ pub unsafe fn sift_rs_wbuf_encode_row(
     buf: *mut StringInfoDataC,
     schema: &SiftColSchema,
     row: &SiftColRowC,
-    jnull: *mut u32,
-    out: *mut u32,
+    jnull: &mut u32,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut tmp = Vec::<u8>::with_capacity(128);
@@ -282,7 +282,7 @@ pub unsafe fn sift_cwbuf_overflow(dir: *const c_void) -> u32 {
 pub unsafe fn sift_cwbuf_jnull(dir: *const c_void) -> u32 {
     unsafe { wbuf_mask(dir, |e| e.sum_dl as u32) }
 }
-pub unsafe fn sift_rs_cwbuf_invalidate_plans(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_cwbuf_invalidate_plans(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| invalidate_plans_try(heapoid, eb)) }
 }
 pub(crate) unsafe fn wbuf_flag_overflow_impl(

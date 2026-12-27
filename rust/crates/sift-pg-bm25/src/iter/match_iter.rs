@@ -206,7 +206,7 @@ unsafe fn iter_merge(
                             let col = (*p.attrs.add(t)).col;
                             if col < ncols {
                                 crate::count::grouped::load_seg_attr_col(
-                                    seg,
+                                    &mut *seg,
                                     &dc,
                                     b,
                                     col,
@@ -636,8 +636,8 @@ pub(crate) unsafe fn iter_next_rs(
 pub unsafe fn sift_rs_r3_iter_begin(
     plan: *mut CSiftPlan,
     zero: bool,
-    out: *mut *mut CSiftMatchIter,
-    err: *mut SiftErrBuf,
+    out: &mut *mut CSiftMatchIter,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match iter_begin_rs(plan, zero, err) {
@@ -650,10 +650,10 @@ pub unsafe fn sift_rs_r3_iter_begin(
     }
 }
 pub unsafe fn sift_rs_r3_iter_find_sb(
-    it: *mut CSiftMatchIter,
-    sbp: *mut u32,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    it: &mut CSiftMatchIter,
+    sbp: &mut u32,
+    out_ok: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut sb = 0u32;
@@ -670,10 +670,10 @@ pub unsafe fn sift_rs_r3_iter_find_sb(
     }
 }
 pub unsafe fn sift_rs_r3_iter_next(
-    it: *mut CSiftMatchIter,
+    it: &mut CSiftMatchIter,
     out: *mut CSiftPageMatch,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    out_ok: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match iter_next_rs(&mut *it, &mut *out, err) {

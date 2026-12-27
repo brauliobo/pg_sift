@@ -76,10 +76,10 @@ pub unsafe fn sift_agg_preagg_elem_post_vis_ok(
     use_month_cells: *mut bool,
     has_const_month: *mut bool,
     const_month: *mut i64,
-    pruned: *mut bool,
+    pruned: &mut bool,
     match_rows: *mut *mut u32,
     match_cap: *mut u32,
-    nmatch: *mut u32,
+    nmatch: &mut u32,
 ) -> bool {
     unsafe {
         *use_vq_cells = false;

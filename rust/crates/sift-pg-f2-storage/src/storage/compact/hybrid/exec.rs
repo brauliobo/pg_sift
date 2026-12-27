@@ -19,7 +19,7 @@ use crate::f2::storage::compact::runner::hybrid::dict_api::{
 use crate::f2::storage::part::tid::{
     CTidHashBuild, sift_tid_hash_build_add, sift_tid_hash_build_begin, sift_tid_hash_build_end,
 };
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -51,7 +51,7 @@ fn hyb_class_helper(
 pub(crate) unsafe fn sift_rs_hyb_classify_granules(
     hx_opaque: *const c_void,
     rel: *mut HostRel,
-    in_parts: *const CSiftHybridIn,
+    in_parts: &[CSiftHybridIn],
     ngens: c_int,
     dom: c_int,
     spec: *const CSiftPartSpec,
@@ -60,17 +60,17 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
     has_tstride: bool,
     has_fold: bool,
     items_out: *mut *mut CSiftHybClassItem,
-    total_out: *mut u32,
-    npass_out: *mut u32,
+    total_out: &mut u32,
+    npass_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if spec.is_null() || items_out.is_null() || total_out.is_null() || npass_out.is_null() {
+        if spec.is_null() || items_out.is_null() {
             return Err(invalid_err("null classify_granules arg"));
         }
         let np = ngens.max(0) as usize;
         let sp = &*spec;
         let nc = sp.ncols.max(0) as usize;
-        let (kinds, cins) = (opt_slice(sp.kinds, nc), opt_slice(in_parts, np));
+        let (kinds, cins) = (opt_slice(sp.kinds, nc), in_parts);
         let mut total = 0usize;
         let mut codec_diff = vec![0u8; np * nc];
         let mut any_cdiff = vec![false; np];
@@ -269,22 +269,19 @@ pub(crate) unsafe fn sift_rs_hyb_classify_granules(
     }
 }
 pub(crate) unsafe fn sift_rs_hyb_mark_pass_epochs(
-    items: *const CSiftHybClassItem,
-    total: u32,
+    items: &[CSiftHybClassItem],
+
     dom: c_int,
     he: *mut CSiftHybEpochs,
-    part_has_pass: *mut bool,
-    ngens: c_int,
+    part_has_pass: &mut [bool],
+
     dom_has_pass_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if he.is_null() || dom_has_pass_out.is_null() {
             return Err(invalid_err("null mark_pass_epochs arg"));
         }
-        let (its, php) = (
-            opt_slice(items, total as usize),
-            opt_slice_mut(part_has_pass, ngens.max(0) as usize),
-        );
+        let (its, php) = (items, part_has_pass);
         let mut dom_pass = false;
         for it in its {
             if !it.rewrite {
@@ -465,7 +462,7 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
     len: &mut u64,
 ) -> *mut c_char {
     unsafe {
-        let build = |out: &mut *mut c_char, err| {
+        let build = |out: &mut *mut c_char, err: &mut sift_abi::SiftErrBuf| {
             let _f = || {
                 let (cins, cgrs, cdir) = (
                     opt_slice(h.in_parts, h.ngens.max(0) as usize),
@@ -507,7 +504,7 @@ pub unsafe fn sift_dicts_section(
     codecs: *const CSiftHybridDictPlan,
 ) -> CPartBuf {
     unsafe {
-        let encode = |sec_out: &mut CPartBuf, err| {
+        let encode = |sec_out: &mut CPartBuf, err: &mut sift_abi::SiftErrBuf| {
             let _f = || {
                 let ncols = nc.max(0) as usize;
                 let ds = opt_slice(dicts, ncols);

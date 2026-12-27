@@ -220,13 +220,13 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
     dv_settled: bool,
     start: u32,
     ng: u32,
-    has_delta: *mut bool,
+    has_delta: &mut bool,
     len: &mut u64,
 ) -> *mut c_void {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_SERIALIZE);
     unsafe {
         *len = 0;
-        sift_pg_base::guard::write_opt(has_delta, false);
+        *has_delta = false;
         if ng == 0 || (digests.is_null() && dv.is_null()) {
             return ptr::null_mut();
         }

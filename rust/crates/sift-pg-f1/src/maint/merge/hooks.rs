@@ -35,6 +35,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::root::range::SiftBound;
 pub(crate) unsafe fn maint_scope_fill_begin_rs(
     index: *mut HostRel,
@@ -66,7 +67,7 @@ pub(crate) unsafe fn maint_scope_fill_begin_rs(
 pub(crate) unsafe fn seg_spans_rs(
     seg: *mut SiftColSegmentC,
     out: *mut SbSpansC,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let idx = unsafe { (*seg).index };
     let q = unsafe { crate::leaf::helpers::maintenance_index_info(idx) };
@@ -100,7 +101,7 @@ unsafe extern "C" fn vo_spans_cb(
     out: *mut SbSpansC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { seg_spans_rs(seg, out, eb) }
+    unsafe { seg_spans_rs(seg, out, &mut *eb) }
 }
 unsafe extern "C" fn vo_conn_cb(
     c: *mut c_void,
@@ -108,7 +109,7 @@ unsafe extern "C" fn vo_conn_cb(
     out: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { conn_stale_rs(c.cast(), &*seg, out, eb) }
+    unsafe { conn_stale_rs(c.cast(), &*seg, out, &mut *eb) }
 }
 unsafe extern "C" fn vo_scope_cb(
     s: *mut c_void,
@@ -125,8 +126,8 @@ pub(crate) unsafe fn view_open_rs(
     index: *mut HostRel,
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     cx: *mut HostMemCtx,
-    out: *mut *mut RewriteViewC,
-    eb: *mut SiftErrBuf,
+    out: &mut *mut RewriteViewC,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut raw = ptr::null_mut();
     crate::try_status!(unsafe {
@@ -190,8 +191,7 @@ pub(crate) unsafe fn view_open_rs(
             sift_rs_maint_view_open_segs(
                 index,
                 cx,
-                segs,
-                nsegs,
+                opt_slice(segs, nsegs.max(0) as usize),
                 v,
                 units,
                 kc,
@@ -216,7 +216,7 @@ pub(crate) unsafe fn view_open_rs(
         let _ = unsafe { pg::raw::scope_stale_end(scope, &mut eb2).0 };
     }
     if st == SiftStatus::Ok {
-        unsafe { *out = v };
+        *out = v;
     }
     st
 }
@@ -224,7 +224,7 @@ pub(crate) unsafe fn mrg_mostly_dead_rs(
     index: *mut HostRel,
     e: *const SiftSegEntry,
     out: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(eb, || sift_rs_maint_mostly_dead_idx(index, e, out)) }
 }
@@ -236,7 +236,7 @@ pub(crate) unsafe fn maint_wbuf_read_due_rs(
 }
 pub(crate) unsafe fn maint_buffer_request_rs(
     index: *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let env = pg::worker_env();
@@ -319,7 +319,7 @@ pub(crate) unsafe fn sift_cpg_mrg_rel_info(
     idx: *mut HostRel,
     cx: *mut HostMemCtx,
     out: *mut MergeRelInfoC,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = MergeRelInfoC::default();

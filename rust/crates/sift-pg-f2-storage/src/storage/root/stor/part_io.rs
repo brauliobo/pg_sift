@@ -201,7 +201,7 @@ pub unsafe fn sift_r3_part_read_single_req_try(
     req: *const CBlockReq,
     slices: *const CCopySlice,
     dst_base: *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut scratch = [0u8; SIFT_PAGE_PAYLOAD];
@@ -230,7 +230,7 @@ pub unsafe fn sift_r3_part_ios_exec_slices_try(
     part_gen: u64,
     part_id: u32,
     mode: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r =
         crate::f2::storage::root::stor::st_req(10, mode, rel.cast(), reqs.cast_mut().cast());
@@ -251,7 +251,7 @@ pub fn sift_r3_wide_note_disk(bytes: u64) {
         .with_u64s([bytes]);
     st_fast(2, &mut r);
 }
-pub unsafe fn sift_r3_wide_colz_require_try(alg: c_int) -> Result<(), SiftError> {
+pub fn sift_r3_wide_colz_require_try(alg: c_int) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default().with_i32s([12, alg]);
     crate::storage::root::stor::st_op_res(3, &mut r)
 }
@@ -324,7 +324,7 @@ pub unsafe fn sift_r3_pf_relname(rel: *mut HostRel) -> *const c_char {
 pub fn sift_r3_pf_holdoff_count() -> u32 {
     stor_globals().u32s[2]
 }
-pub unsafe fn sift_r3_pf_point_hit_try(name: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_pf_point_hit_try(name: *const c_char, err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([0])
         .p(0, name.cast_mut());
@@ -336,7 +336,7 @@ pub unsafe fn sift_r3_pf_call_fill_try(
     off: u64,
     len: u64,
     dst: *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([1])
@@ -359,7 +359,7 @@ pub unsafe fn sift_r3_pf_write_hdr_xlog_try(
 pub unsafe fn sift_r3_pf_meta_minor_try(
     rel: *mut HostRel,
     out: &mut u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_r3_meta_resolve_minor(rel, out, err) }
 }
@@ -379,7 +379,7 @@ pub unsafe fn sift_r3_pf_admission_accept_try(
     rel: *mut HostRel,
     adm: *const CPartAdmission,
     bytes: u64,
-    out: *mut bool,
+    out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -412,7 +412,7 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
     chunk: u64,
     ext: *mut CExtent,
     next_out: *mut c_int,
-    taken_out: *mut c_int,
+    taken_out: &mut c_int,
     pre_ext_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -469,7 +469,7 @@ pub unsafe fn sift_r3_pf_preagg_cell_counts_try(
     hdr_ver: u16,
     secs: *mut CSecInput,
     nsec: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([3])
@@ -597,7 +597,7 @@ pub unsafe fn sift_r3_pf_bulk_page_try(
     blk: u32,
     fresh_out: &mut bool,
     page_out: &mut *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([7])
@@ -632,7 +632,7 @@ pub unsafe fn sift_r3_pf_bulk_n(bw: *const c_void) -> c_int {
 pub unsafe fn sift_r3_pf_bulk_finish_try(
     bw: *mut c_void,
     run: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default().with_i32s([9]).ptrs((bw, run));
     unsafe { st_op(4, &mut r, err) }
@@ -660,7 +660,7 @@ pub unsafe fn sift_r3_pf_page_expect_try(
     ptype: u16,
     part_gen: u64,
     part_id: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([10])
@@ -674,11 +674,11 @@ pub unsafe fn sift_r3_pf_page_expect_try(
 pub unsafe fn sift_r3_pf_tier_host_open_try(
     rel: *mut HostRel,
     d: *const CPartDesc,
-    img_out: *mut *mut c_char,
-    len_out: *mut u32,
-    remote_out: *mut *mut c_void,
-    part_id_out: *mut u32,
-    err: *mut SiftErrBuf,
+    img_out: &mut *mut c_char,
+    len_out: &mut u32,
+    remote_out: &mut *mut c_void,
+    part_id_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = SiftF2StorReq::default()
@@ -713,7 +713,7 @@ pub unsafe fn sift_r3_pf_buffile_write_try(
     len: usize,
     fileno: &mut c_int,
     off: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([11])

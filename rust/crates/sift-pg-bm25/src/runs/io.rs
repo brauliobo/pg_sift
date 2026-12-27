@@ -66,7 +66,7 @@ pub(super) unsafe fn io_write_rs(
     io: &mut CRunIO,
     src: *const u8,
     bytes: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     if bytes == 0 {
         return Ok(());
@@ -79,7 +79,7 @@ pub(super) unsafe fn io_read_rs(
     io: &mut CRunIO,
     dst: *mut u8,
     bytes: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
     unsafe {
         let total = sift_pg_core::sys::runtime::spool::sift_spool_len(io.spool);
@@ -96,7 +96,7 @@ pub(super) unsafe fn io_read_exact_rs(
     io: &mut CRunIO,
     dst: *mut u8,
     bytes: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let got = unsafe { io_read_rs(io, dst, bytes, err)? };
     if got != bytes {
@@ -108,7 +108,7 @@ pub(super) unsafe fn io_read_exact_rs(
     }
     Ok(())
 }
-pub(super) unsafe fn io_flush_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+pub(super) unsafe fn io_flush_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     if io.len == 0 {
         return Ok(());
     }
@@ -140,7 +140,7 @@ pub(crate) unsafe fn io_put_rs(
     io: &mut CRunIO,
     mut src: *const u8,
     mut n: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         while n > 0 {
@@ -164,7 +164,7 @@ pub(crate) unsafe fn io_put_rs(
 pub(crate) unsafe fn io_varint_rs(
     io: &mut CRunIO,
     v: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if io.len > io.cap - 10 {
@@ -180,7 +180,7 @@ pub(crate) unsafe fn io_put_attrs_rs(
     layout: u16,
     values: *const i64,
     nulls: u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         io_varint_rs(io, u64::from(nulls), err)?;
@@ -196,7 +196,7 @@ pub(crate) unsafe fn io_put_attrs_rs(
 pub(super) unsafe fn io_seek_phys_rs(
     io: &mut CRunIO,
     phys_off: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     status_ok(unsafe { pg_spool_seek(io.spool, phys_off, err) })?;
     io.pos = 0;
@@ -204,7 +204,7 @@ pub(super) unsafe fn io_seek_phys_rs(
     io.phys_off = phys_off;
     Ok(())
 }
-pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Result<u8, SiftStatus> {
+pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Result<u8, SiftStatus> {
     unsafe {
         if io.lz4 && pg_lz4_supported() {
             let mut hdr = [0u32; 2];
@@ -262,7 +262,7 @@ pub(super) unsafe fn io_refill_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Resu
     }
 }
 #[inline]
-pub(super) unsafe fn io_byte_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Result<u8, SiftStatus> {
+pub(super) unsafe fn io_byte_rs(io: &mut CRunIO, err: &mut SiftErrBuf) -> Result<u8, SiftStatus> {
     unsafe {
         if io.pos == io.len {
             return io_refill_rs(io, err);
@@ -275,7 +275,7 @@ pub(super) unsafe fn io_byte_rs(io: &mut CRunIO, err: *mut SiftErrBuf) -> Result
 #[inline]
 pub(super) unsafe fn io_get_varint_rs(
     io: &mut CRunIO,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
     let (mut x, mut s) = (0u64, 0u32);
     loop {
@@ -291,7 +291,7 @@ pub unsafe fn sift_rs_r3_io_init_write(
     io: *mut CRunIO,
     run: *mut CSiftRun,
     budget: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(io, 0, 1);
@@ -338,7 +338,7 @@ pub unsafe fn sift_rs_r3_io_write(
     io: *mut CRunIO,
     src: *const u8,
     bytes: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match io_write_rs(&mut *io, src, bytes, err) {
@@ -347,7 +347,7 @@ pub unsafe fn sift_rs_r3_io_write(
         }
     }
 }
-pub unsafe fn sift_rs_r3_io_flush(io: *mut CRunIO, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_r3_io_flush(io: *mut CRunIO, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         match io_flush_rs(&mut *io, err) {
             Ok(()) => SiftStatus::Ok,
@@ -358,7 +358,7 @@ pub unsafe fn sift_rs_r3_io_flush(io: *mut CRunIO, err: *mut SiftErrBuf) -> Sift
 pub unsafe fn sift_rs_r3_io_seek_phys(
     io: *mut CRunIO,
     phys_off: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match io_seek_phys_rs(&mut *io, phys_off, err) {
@@ -370,7 +370,7 @@ pub unsafe fn sift_rs_r3_io_seek_phys(
 pub unsafe fn sift_rs_r3_io_refill(
     io: *mut CRunIO,
     out_byte: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match io_refill_rs(&mut *io, err) {

@@ -198,7 +198,7 @@ pub(crate) fn read_tree_paths_inner(
     Ok(MfTree { meta, state })
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_rs_test_f2_middle_leaf(rel: *mut sift_abi::HostRel) -> u32 {
+pub(crate) fn sift_rs_test_f2_middle_leaf(rel: *mut sift_abi::HostRel) -> u32 {
     pg_call_res(rel, || {
         let t = read_tree_paths_inner(rel, &[])?;
         Ok(t.state.leaves[t.state.leaves.len() / 2].child_blk)
@@ -363,7 +363,7 @@ pub(crate) fn manifest_pack_due_inner(rel: *mut sift_abi::HostRel) -> Result<boo
     let _ = visited;
     Ok(due)
 }
-pub(crate) unsafe fn sift_manifest_pack_due(rel: *mut sift_abi::HostRel) -> bool {
+pub(crate) fn sift_manifest_pack_due(rel: *mut sift_abi::HostRel) -> bool {
     pg_call_res(rel, || manifest_pack_due_inner(rel))
 }
 pub(crate) fn read_leaf_from_inner(
@@ -396,7 +396,7 @@ pub(crate) fn read_leaf_from_inner(
         _pad0: 0,
     })
 }
-pub(crate) unsafe fn sift_manifest_read_leaf_from(
+pub(crate) fn sift_manifest_read_leaf_from(
     rel: *mut sift_abi::HostRel,
     lo: *const u8,
 ) -> CSiftManifestRead {
@@ -693,12 +693,12 @@ pub(crate) fn walk_entries_inner(
     Ok(false)
 }
 pub(crate) unsafe fn sift_manifest_walk_matching_partitions(
-    walk: *const CSiftManifestWalk,
+    walk: &CSiftManifestWalk,
     match_cb: *const c_void,
     visit_cb: *const c_void,
     arg: *mut sift_abi::HostF2Scan,
 ) -> bool {
-    let w = unsafe { &*walk };
+    let w = walk;
     pg_call_res(w.rel, || {
         walk_entries_inner(w, |ent| {
             pg_check_interrupts()?;
@@ -724,7 +724,7 @@ pub unsafe extern "C" fn sift_manifest_walk_partitions(
     visit_cb: *const c_void,
     arg: *mut sift_abi::HostF2Scan,
 ) -> bool {
-    unsafe { sift_manifest_walk_matching_partitions(walk, ptr::null(), visit_cb, arg) }
+    unsafe { sift_manifest_walk_matching_partitions(&*walk, ptr::null(), visit_cb, arg) }
 }
 pub unsafe extern "C" fn sift_manifest_walk_close(walk: *mut CSiftManifestWalk) {
     if !walk.is_null() {

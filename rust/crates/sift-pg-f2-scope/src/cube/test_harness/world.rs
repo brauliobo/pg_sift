@@ -55,7 +55,7 @@ fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: &mut SiftErrBuf) -> S
             let mut pb = 0u32;
             crate::try_status!(
                 crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
-                    b,
+                    &mut *b,
                     u64::from(p) + 1,
                     r.granules_per_part,
                     u64::from(p) + 1,

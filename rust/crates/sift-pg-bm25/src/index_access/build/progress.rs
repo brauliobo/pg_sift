@@ -76,7 +76,7 @@ pub(crate) unsafe fn scan_compile_query_rs(
     is_col: bool,
     attno: c_int,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -127,7 +127,7 @@ pub(crate) unsafe fn attr_src_close_rs(heap: *mut HostRel, slot: *mut HostSlot) 
         })
     };
 }
-pub(crate) unsafe fn doctext_snap_swap_rs(pop_first: bool, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn doctext_snap_swap_rs(pop_first: bool, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
             if pop_first {
@@ -142,7 +142,7 @@ pub(crate) unsafe fn extract_buffile_read_at_rs(
     off: i64,
     dst: *mut u8,
     len: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -275,7 +275,7 @@ pub(crate) unsafe fn build_progress_merge_rs(
     done: u64,
     total: u64,
     is_worker: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if is_worker || total == 0 {
         return SiftStatus::Ok;
@@ -310,7 +310,7 @@ pub(crate) unsafe fn build_progress_write_rs(
     write_blocks: u64,
     step_docs: u64,
     is_init: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if !scanned || is_worker {
         return SiftStatus::Ok;
@@ -393,7 +393,7 @@ pub(crate) unsafe fn build_home_init_rs(
     worker: c_int,
     resident_budget: usize,
     out_home: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -493,7 +493,7 @@ pub(crate) unsafe fn unique_raise_dup_rs(
     values: *const u64,
     isnull: *const bool,
     is_build: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut hinfo, mut iinfo) = (Bm25aIndexInfo::default(), Bm25aIndexInfo::default());

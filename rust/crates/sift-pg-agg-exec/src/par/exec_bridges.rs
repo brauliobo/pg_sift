@@ -36,29 +36,28 @@ pub struct CRadixOutRec {
     pub dist: u64,
     pub key_ok: bool,
 }
-pub unsafe fn sift_rs_radix_test_gen_row(
+pub fn sift_rs_radix_test_gen_row(
     seed: u64,
     groups: u32,
     mode: u32,
     r: u64,
-    id_out: *mut u64,
-    v_out: *mut i64,
-    d_out: *mut u64,
+    id_out: &mut u64,
+    v_out: &mut i64,
+    d_out: &mut u64,
 ) {
     let row = radix_test_gen_row(seed, groups, mode, r);
-    unsafe {
-        sift_pg_base::guard::write_opt(id_out, row.id);
-        sift_pg_base::guard::write_opt(v_out, row.v);
-        sift_pg_base::guard::write_opt(d_out, row.d);
-    }
+
+    *id_out = row.id;
+    *v_out = row.v;
+    *d_out = row.d;
 }
-pub unsafe fn sift_rs_radix_test_wide_key(id: u64, buf_out: *mut u8, nulls_out: *mut u64) {
+pub unsafe fn sift_rs_radix_test_wide_key(id: u64, buf_out: *mut u8, nulls_out: &mut u64) {
     let (buf, nulls) = radix_test_wide_key(id);
     unsafe {
         if !buf_out.is_null() {
             slice::from_raw_parts_mut(buf_out, 24).copy_from_slice(&buf);
         }
-        sift_pg_base::guard::write_opt(nulls_out, nulls);
+        *nulls_out = nulls;
     }
 }
 pub fn sift_rs_radix_test_verify(
@@ -134,14 +133,14 @@ pub fn sift_rs_par_qual_int_types_ok(var_oid: u32, const_oid: u32) -> bool {
     par_qual_int_types_ok(var_oid, const_oid)
 }
 pub unsafe fn sift_rs_par_reduce_unit_zones(
-    zones: *const UnitZoneEntry,
-    ngran: u32,
+    zones: &[UnitZoneEntry],
+
     desc: bool,
     nulls_first: bool,
     best_out: *mut i64,
 ) -> bool {
     unsafe {
-        let entries = opt_slice(zones, ngran as usize);
+        let entries = zones;
         let Some(best) = reduce_unit_zones(entries, desc, nulls_first) else {
             return false;
         };

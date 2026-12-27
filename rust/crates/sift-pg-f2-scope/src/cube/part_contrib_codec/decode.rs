@@ -156,7 +156,7 @@ pub(crate) unsafe fn pcontrib_read_hdr_inner(
 pub unsafe fn sift_rs_f2a_pcontrib_read_hdr(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: *mut SiftScopePartContribHdrC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

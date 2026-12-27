@@ -282,8 +282,7 @@ pub(crate) fn un_col_index_impl(
         || cls as u32 == SAGG_C_DATUM
         || cls as u32 == SAGG_C_NONE
     {
-        return unsafe {
-            pg_error(
+        return pg_error(
                 ERRCODE_FEATURE_NOT_SUPPORTED,
                 &format!(
                     "the aggregate scan of an unnest over Format 1 reads no column of type {}",
@@ -292,7 +291,6 @@ pub(crate) fn un_col_index_impl(
                 None,
                 Some("Group by and aggregate integer, numeric, date, timestamp, float8 or text columns of the table that is unnested."),
             )
-        }
         .map(|()| 0);
     }
     for i in 0..u.ncols as usize {
@@ -301,14 +299,12 @@ pub(crate) fn un_col_index_impl(
         }
     }
     if u.ncols as usize == SIFT_AGG_MAX_COLS {
-        return unsafe {
-            pg_error(
+        return pg_error(
                 ERRCODE_PROGRAM_LIMIT_EXCEEDED,
                 &format!("the aggregate scan of an unnest reads at most {SIFT_AGG_MAX_COLS} columns of the table"),
                 None,
                 Some("Aggregate fewer columns of the table that is unnested."),
             )
-        }
         .map(|()| 0);
     }
     let idx = u.ncols as usize;
@@ -387,7 +383,7 @@ pub(crate) unsafe extern "C" fn un_bq_col_tramp(
                 x
             };
             let nbq = u.nbq as usize;
-            let is_card = sift_agg_unnest_cardinality_input(ptr::addr_of!((*u.x).elem), c_p);
+            let is_card = sift_agg_unnest_cardinality_input(ptr::addr_of!((*u.x).elem), &*c_p);
             u.bqcol[nbq] = if is_card {
                 -1
             } else {
@@ -462,7 +458,11 @@ pub(crate) unsafe extern "C" fn un_cube_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    unsafe { pg_global::result_out(false, |out| sift_rs_f1_un_cube_offer(arg, rd, src, u, out)) }
+    unsafe {
+        pg_global::result_out(false, |out| {
+            sift_rs_f1_un_cube_offer(arg, rd, src, &*u, out)
+        })
+    }
 }
 pub(crate) unsafe extern "C" fn un_cnt_offer_tramp(
     arg: *mut c_void,

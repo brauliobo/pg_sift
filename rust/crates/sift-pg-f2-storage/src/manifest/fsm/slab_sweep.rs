@@ -85,7 +85,7 @@ pub unsafe fn sift_rs_fsm_apply_empty_victim(
     root_page: *mut u8,
     owner_page: *mut u8,
     prev_page: *mut u8,
-    victim: *const CRsEmptyVictim,
+    victim: &CRsEmptyVictim,
     hw: u32,
     truncating: bool,
     out: &mut CRsEmptyDropOut,
@@ -119,7 +119,7 @@ pub unsafe fn sift_rs_fsm_apply_empty_victim(
 pub unsafe fn sift_rs_fsm_apply_suffix_victim(
     root_page: *mut u8,
     owner_page: *mut u8,
-    victim: *const CRsSuffixVictim,
+    victim: &CRsSuffixVictim,
     hw: u32,
     out: &mut CRsSuffixTrimOut,
 ) -> Result<(), sift_host::SiftError> {
@@ -153,7 +153,7 @@ pub unsafe fn sift_rs_fsm_apply_suffix_victim(
 }
 pub unsafe fn sift_rs_fsm_validate_host_move(
     owner_page: *const u8,
-    plan: *const CRsHostMovePlan,
+    plan: &CRsHostMovePlan,
     out_valid: &mut bool,
     out_target_idx: &mut u32,
     out_new_blk: &mut u32,
@@ -184,7 +184,7 @@ pub unsafe fn sift_rs_fsm_apply_host_move(
     owner_page: *const u8,
     prev_page: *mut u8,
     new_page: *mut u8,
-    plan: *const CRsHostMovePlan,
+    plan: &CRsHostMovePlan,
     target_idx: u32,
     new_blk: u32,
     out_ok: &mut bool,
@@ -429,7 +429,7 @@ pub unsafe fn sift_rs_fsm_chain_memo_put(
     loc: *const CRsRelLocator,
     head: u32,
     stamp: u64,
-    starts: *const u32,
+    starts: &[u32],
     ends: *const u32,
     owners: *const u32,
     n: u32,
@@ -440,7 +440,7 @@ pub unsafe fn sift_rs_fsm_chain_memo_put(
         };
         (
             l,
-            opt_slice(starts, n as usize),
+            starts,
             opt_slice(ends, n as usize),
             opt_slice(owners, n as usize),
         )

@@ -48,7 +48,7 @@ unsafe fn stream_sec_recs(
 unsafe fn end_sec_footer(
     out: *mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
-    nsec: *mut u32,
+    nsec: &mut u32,
     s: u64,
     cnt: u32,
     flags: u32,
@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
     track_pcontrib: bool,
     wide: bool,
     pool_inline: u64,
-    patched_out: *mut bool,
+    patched_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let mut snap = MaybeUninit::<SiftRefreshJobSnapC>::zeroed();
         let mut sinfo = MaybeUninit::<SiftRefreshSpecInfoC>::zeroed();
         let (snap, sinfo) = {
-            sift_f2a_rjob_get(job, snap.as_mut_ptr());
+            sift_f2a_rjob_get(&*job, snap.as_mut_ptr());
             sift_f2a_rjob_spec_info(job, sinfo.as_mut_ptr());
             (snap.assume_init(), sinfo.assume_init())
         };
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                     let mut _emitted = false;
                     status = crate::f2::cube::assemble::join_key_plain(
                         pst,
-                        job,
+                        &*job,
                         fresh,
                         &kp,
                         pl.old_ord,

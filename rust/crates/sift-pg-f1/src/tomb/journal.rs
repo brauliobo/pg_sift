@@ -90,7 +90,7 @@ fn jpages_store(pg: &mut CSiftJournalPages, generation: u64, sum: CPairJournalPa
     sl.generation = generation;
     sl.sum = sum;
 }
-pub unsafe fn sift_rs_f1_jdir_validate(
+pub fn sift_rs_f1_jdir_validate(
     rel: *mut HostRel,
     blk: u32,
     used: u32,
@@ -331,7 +331,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_iter_init(
     unsafe {
         let iter = it.as_mut().ok_or_else(|| invariant_err("null lane iter"))?;
         let hdr = host_out(CSiftWbufHeaderData::default(), |output, err| {
-            sift_f1lt_read_wbuf_hdr_try(index, entry, output, err)
+            sift_f1lt_read_wbuf_hdr_try(index, entry, &mut *output, err)
         })?;
         *iter = CSiftLaneIter {
             index,
@@ -420,7 +420,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_bulkdelete(
                 .ok_or_else(|| invariant_err("null seg entry"))?;
             let mut nb: c_int = 0;
             let blks_ptr: *mut u32 = host_out(ptr::null_mut(), |output, err| {
-                sift_f1lt_lane_blocks_try(index, entry, &mut nb, output, err)
+                sift_f1lt_lane_blocks_try(index, entry, &mut nb, output, &mut *err)
             })?;
             let cap = (SIFT_PAGE_PAYLOAD / minrec.max(1)).max(1);
             let mut offs = vec![0usize; cap];

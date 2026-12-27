@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_mpost_lookup_parts(
     unsafe {
         rs_out(false, |o, eb| {
             crate::f2::cube::mpost_read::lookup::sift_rs_f2a_mpost_lookup_parts(
-                old,
+                &*old,
                 parts,
                 part_ids,
                 nparts,
@@ -273,8 +273,8 @@ pub(crate) unsafe fn sift_pair_iter_diff(
     new_it: *mut SiftPairIterC,
     cb: *const c_void,
     cb_arg: *mut c_void,
-    old_pairs: *mut u64,
-    new_pairs: *mut u64,
+    old_pairs: &mut u64,
+    new_pairs: &mut u64,
 ) {
     unsafe {
         rs_void(|eb| {
@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_scope_build_add_part_owned(
     unsafe {
         rs_out(0u32, |o, eb| {
             crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
-                b, part_gen, ngranules, part_id, o, eb,
+                &mut *b, part_gen, ngranules, part_id, o, eb,
             )
         })
     }

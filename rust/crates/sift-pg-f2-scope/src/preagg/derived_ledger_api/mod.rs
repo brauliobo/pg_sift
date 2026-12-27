@@ -131,12 +131,12 @@ pub fn record_range_slice(
     r.payload_slice = (sub_len << 16) | (new_phys & 0xFFFF);
     true
 }
-pub(crate) unsafe fn sift_derived_record_cmp(
-    ledger: *const SiftDerivedLedger,
+pub(crate) fn sift_derived_record_cmp(
+    ledger: &SiftDerivedLedger,
     a: &SiftDerivedRecord,
     b: &SiftDerivedRecord,
 ) -> c_int {
-    let (lm, ra, rb) = unsafe { ((*ledger).header.link_mode, a, &*b) };
+    let (lm, ra, rb) = (ledger.header.link_mode, a, &*b);
     compare_ledger_records(
         lm,
         ra.link.src_gen,

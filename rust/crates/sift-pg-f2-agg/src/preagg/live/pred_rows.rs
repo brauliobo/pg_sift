@@ -105,7 +105,7 @@ unsafe fn eval_pred_row_once(
             atts.as_ptr(),
             leaves.as_ptr(),
             atts.len() as c_int,
-            err,
+            &mut *err,
         );
         if has_err(err) { None } else { Some(pass) }
     }
@@ -141,7 +141,7 @@ unsafe fn eval_predicate_rows(
             ptr::null(),
             ptr::null(),
             0,
-            err,
+            &mut *err,
         );
         return_on_error!(err, false);
         let Some((atts, leaves, kinds)) = collect_pred_attrs(pred.attrs, base, None) else {
@@ -583,7 +583,7 @@ pub(super) unsafe fn live_filter_pred_dead(
             ptr::null(),
             ptr::null(),
             0,
-            err,
+            &mut *err,
         );
         if has_err(err) {
             *pred_ok = false;

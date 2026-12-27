@@ -82,7 +82,7 @@ pub(crate) unsafe fn seg_corrupt_hdr(
     sb_lo: u32,
     sb_hi: u32,
     avgdl_ref: f32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 1, p0: index, u0: seg_gen, u1: h_gen, u2: ndocs, u3: u64::from(sb_lo), u4: u64::from(sb_hi), f0: f64::from(avgdl_ref))
@@ -95,7 +95,7 @@ pub(crate) unsafe fn seg_bad_format_err(
     index: *mut HostRel,
     fmt: u8,
     max_fmt: u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 2, p0: index, u0: u64::from(fmt), u1: u64::from(max_fmt))
@@ -120,7 +120,7 @@ pub(crate) unsafe fn seg_sw_begin(
     wt: *mut sift_abi::HostWriteTarget,
     seg_gen: u64,
     out: *mut *mut sift_pg_base::abi::engine::CStreamWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_out(out, err, || {
@@ -153,7 +153,7 @@ pub(crate) unsafe fn seg_sw_write(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     src: *const c_void,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
@@ -168,7 +168,7 @@ pub(crate) unsafe fn seg_sw_write(
 pub(crate) unsafe fn seg_sw_write_spool(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     sp: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_void(err, || sift_sw_write_spool(sw, sp)) }
 }
@@ -177,7 +177,7 @@ pub(crate) unsafe fn seg_sw_finish(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     out_ext: *mut *mut CSiftExtent,
     out_n: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
@@ -198,7 +198,7 @@ pub(crate) unsafe fn seg_wt_write_seghdr(
     ext: *const CSiftExtent,
     n: c_int,
     out_blk: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_out(out_blk, err, || {
@@ -211,7 +211,7 @@ pub(crate) unsafe fn pg_attr_src_try(
     wt: *mut sift_abi::HostWriteTarget,
     mcxt: *mut sift_abi::HostMemCtx,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_out(out, err, || {
@@ -253,7 +253,7 @@ pub(crate) unsafe fn seg_sr_init(
     extents: *const CSiftExtent,
     nextents: c_int,
     seg_gen: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_void(err, || {
@@ -318,7 +318,7 @@ pub(crate) unsafe fn seg_call_progress(
     cb: unsafe extern "C" fn(*mut c_void, u64),
     arg: *mut c_void,
     ndocs: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_void(err, || cb(arg, ndocs)) }
 }
@@ -331,7 +331,7 @@ pub(crate) unsafe fn seg_call_attr_fetch(
     n: c_int,
     vals: *mut i64,
     st: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_void(err, || cb(arg, blk, offs, n, vals, st)) }
 }
@@ -339,7 +339,7 @@ pub(crate) unsafe fn seg_call_attr_fetch(
 pub(crate) unsafe fn seg_call_attr_close(
     cb: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_void(err, || cb(arg)) }
 }
@@ -349,7 +349,7 @@ pub(crate) unsafe fn seg_call_read_term(
     arg: *mut c_void,
     out: *mut u8,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_void(err, || cb(arg, out.cast(), len)) }
 }
@@ -359,7 +359,7 @@ pub(crate) unsafe fn seg_call_bulkdelete_cb(
     tid: *mut CItemPointerData,
     state: *mut c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(tid, state)) }
 }
@@ -404,7 +404,7 @@ pub(crate) unsafe fn seg_sink_postings(
     pos: *const u8,
     plen: *const u32,
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_void(err, || cb(arg, keys, tf, dl, pos, plen, n)) }
 }

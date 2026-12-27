@@ -44,7 +44,7 @@ pub(crate) unsafe fn sift_r3_kc_is_unique(
 unsafe fn sampled_density(
     heap: *mut HostRel,
     nblocks: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<f64, SiftStatus> {
     unsafe {
         let strat = pg::checked(pg::raw::bulk_strategy(err))?;
@@ -74,7 +74,7 @@ unsafe fn sampled_density(
 pub(crate) unsafe fn sift_r3_kc_heap_rows(
     heap: *mut HostRel,
     out: *mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = crate::pg_value!(pg::raw::table_relation_estimate_size(
@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_r3_kc_col_stats(
     corr: *mut f64,
     width: *mut i32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = crate::pg_value!(pg::raw::attribute_stats(heap.cast(), i64::from(hatt), err));
@@ -143,7 +143,7 @@ fn est_col_bytes_calc(heap_rows: f64, attbyval: bool, d: f64, width: i32) -> f64
 unsafe fn kc_col_stats_or_none(
     heap: *mut HostRel,
     hatt: i16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(f64, f64, i32, bool), SiftStatus> {
     let (mut d, mut corr, mut width, mut ok) = (0.0, 0.0, 0, false);
     if hatt != 0 {
@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_r3_kc_est_index_bytes(
     heap: *mut HostRel,
     index: *mut HostRel,
     out: *mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let info = sift_pg_base::try_status!(value, pg::checked(pg::raw::keycols_info(index, err)));
@@ -183,7 +183,7 @@ pub(crate) unsafe fn sift_r3_kc_est_index_bytes(
 pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(
     heap: *mut HostRel,
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (_, q) = index_attribute(index, 0);
@@ -266,9 +266,9 @@ pub(crate) unsafe fn sift_r3_kc_try_lock_heap(
 pub(crate) unsafe fn sift_r3_kc_open_heap(
     index: *mut HostRel,
     push_snap: bool,
-    heap_out: *mut *mut HostRel,
+    heap_out: &mut *mut HostRel,
     pushed_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::sample_open(index.cast(), push_snap, err);
@@ -305,7 +305,7 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
     buf: *mut c_char,
     cap: usize,
     len_out: *mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (_, q0) = index_attribute(index, 0);
@@ -352,7 +352,7 @@ pub(crate) unsafe fn sift_r3_kc_unique_corr(
     heap: *mut HostRel,
     hatt: i16,
     follows_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::attribute_stats(heap.cast(), i64::from(hatt), err);
@@ -370,7 +370,7 @@ pub(crate) unsafe fn sift_r3_kc_unique_corr(
 pub(crate) unsafe fn sift_r3_kc_heap_nblocks(
     heap: *mut HostRel,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::table_relation_estimate_size(heap.cast(), false, err);
@@ -380,7 +380,7 @@ pub(crate) unsafe fn sift_r3_kc_heap_nblocks(
 pub(crate) unsafe fn sift_r3_kc_arrlen_has_array(
     index: *mut HostRel,
     has_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (_, q0) = index_attribute(index, 0);
@@ -403,7 +403,7 @@ pub(crate) unsafe fn sift_r3_kc_group_btree(
     hatt: i16,
     oid_out: &mut u32,
     name_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let info = sift_pg_base::try_status!(value, pg::checked(pg::raw::keycols_info(index, err)));
@@ -454,7 +454,7 @@ pub(crate) unsafe fn sift_r3_kc_text_loc_cmp(
 unsafe fn int_range_bits(
     heap: *mut HostRel,
     hatt: i16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(i16, f64), SiftStatus> {
     let (st, c) = unsafe { pg::raw::attribute_stats(heap.cast(), i64::from(hatt), err) };
     st.into_result()?;
@@ -470,7 +470,7 @@ pub(crate) unsafe fn sift_r3_kc_int_range_bits(
     hatt: i16,
     attlen_out: &mut i16,
     bits_out: &mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { int_range_bits(heap, hatt, err) } {
         Ok((len, bits)) => {
@@ -485,7 +485,7 @@ pub(crate) unsafe fn sift_r3_kc_point_base_bytes(
     heap: *mut HostRel,
     index: *mut HostRel,
     out: &mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let info = sift_pg_base::try_status!(value, pg::checked(pg::raw::keycols_info(index, err)));

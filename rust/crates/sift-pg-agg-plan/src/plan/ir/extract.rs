@@ -370,7 +370,7 @@ pub fn extract_query_ir_impl(
     rel: *const c_void,
     hook_stage: u8,
     upper_kind: u8,
-    catalog_out: *mut *mut SiftRsCatalog,
+    catalog_out: &mut *mut SiftRsCatalog,
 ) -> Result<*mut SiftRsQueryIr, SiftError> {
     unsafe {
         let caps = sift_pg_plan_caps();
@@ -635,21 +635,19 @@ pub fn extract_query_ir_impl(
             sift_rs_catalog_drop(cat);
             return Err(e);
         }
-        if !catalog_out.is_null() {
+        {
             *catalog_out = cat;
-        } else {
-            sift_rs_catalog_drop(cat);
         }
         Ok(ir)
     }
 }
-pub unsafe fn sift_pg_extract_query_ir(
+pub fn sift_pg_extract_query_ir(
     root: *const sift_abi::HostPlannerInfo,
     parse: *const c_void,
     rel: *const c_void,
     hook_stage: u8,
     upper_kind: u8,
-    catalog_out: *mut *mut SiftRsCatalog,
+    catalog_out: &mut *mut SiftRsCatalog,
 ) -> *mut SiftRsQueryIr {
     let mut out = ptr::null_mut();
     crate::plan::bridge::support::pg_call(|| {

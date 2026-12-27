@@ -29,6 +29,7 @@ use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
 unsafe fn for_each_selected_dim(
     p_ptr: *mut CScopeParts,
@@ -439,10 +440,8 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                                 Err(rs) => return rs,
                             };
                             sift_rs_f2b_decode_arr_flags_cells(
-                                eoff.as_ptr(),
-                                nr,
-                                cells.as_ptr(),
-                                ne,
+                                opt_slice(eoff.as_ptr(), (nr as usize) + 1),
+                                opt_slice(cells.as_ptr(), ne as usize),
                                 fstr.as_ptr(),
                                 flen.as_ptr(),
                                 desc.nflag_codes,
@@ -568,14 +567,20 @@ pub(crate) unsafe fn sift_f2s_dims_slab_exact(
                 && !rb.tag.is_null()
                 && !(*rb.tag.add(leaf)).is_null()
             {
-                sift_rs_f2b_dim_slab_dict_exact(*rb.tag.add(leaf), rb.n as u32)
+                sift_rs_f2b_dim_slab_dict_exact(opt_slice(
+                    *rb.tag.add(leaf),
+                    (rb.n as u32) as usize,
+                ))
             } else if desc.kind == SIFT_SDIM_ARR_FLAGS {
                 let parent = i32::from(col.parent);
                 parent >= 0
                     && sift_pg_rowbuf_is_group(rb_ptr.cast(), parent)
                     && sift_rs_f2b_dim_slab_arr_exact(
                         rb.n as u32,
-                        *rb.estart.add(parent as usize),
+                        opt_slice(
+                            *rb.estart.add(parent as usize),
+                            ((rb.n as u32) as usize) + 1,
+                        ),
                         if !rb.tag.is_null() {
                             *rb.tag.add(parent as usize)
                         } else {
@@ -615,7 +620,7 @@ unsafe fn load_granule_str_codes(
             nl.as_mut_ptr(),
             &mut gd,
             &mut coded,
-            eb,
+            &mut *eb,
         );
         if rs != SiftStatus::Ok {
             Err(rs)
@@ -645,7 +650,7 @@ unsafe fn load_granule_str_cells(
 ) -> Result<Vec<CSiftStrCell>, SiftStatus> {
     unsafe {
         let mut cells = vec![core::mem::zeroed::<CSiftStrCell>(); n];
-        let rs = sift_pg_granule_strs(v, phys, cells.as_mut_ptr(), eb);
+        let rs = sift_pg_granule_strs(v, phys, cells.as_mut_ptr(), &mut *eb);
         if rs != SiftStatus::Ok {
             Err(rs)
         } else {

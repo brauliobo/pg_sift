@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_shred_wants_number(sh: *const CSiftShred) -> bool 
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn sift_shred_target(sh: *const CSiftShred, id: *mut c_int) -> c_int {
+pub unsafe fn sift_shred_target(sh: *const CSiftShred, id: &mut c_int) -> c_int {
     unsafe {
         let sh = &*sh;
         let t = peek_target(sh);
@@ -124,8 +124,8 @@ pub unsafe fn sift_shred_target(sh: *const CSiftShred, id: *mut c_int) -> c_int 
         }
     }
 }
-pub unsafe fn sift_shred_in_row(sh: *mut CSiftShred) {
-    unsafe { (*sh).docdepth = 1 };
+pub fn sift_shred_in_row(sh: &mut CSiftShred) {
+    sh.docdepth = 1;
 }
 pub unsafe fn sift_shred_at_root(sh: *const CSiftShred) -> bool {
     unsafe {
@@ -152,7 +152,7 @@ pub unsafe fn sift_shred_pay(
     doc: *const CSiftShredDoc,
     key: i32,
     slot: u32,
-    len: *mut u32,
+    len: &mut u32,
     tag: *mut u8,
 ) -> *const c_char {
     unsafe {

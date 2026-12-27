@@ -147,8 +147,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_price_preagg(
     input_rows: f64,
     path: *mut c_void,
     scale_out: *mut f64,
-    out: *mut f64,
-    err: *mut SiftErrBuf,
+    out: &mut f64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::write_opt(scale_out, 1.0);
@@ -343,11 +343,11 @@ pub(crate) unsafe fn sift_r3_rs_two_fanout_slab_batch(
     arms: *mut c_void,
     smap: *const CTwoSlabArmMap,
     slab_shared: *const bool,
-    b: *const CSiftF2ExtBatch,
-    err: *mut SiftErrBuf,
+    b: &CSiftF2ExtBatch,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        if ctxs.is_null() || smap.is_null() || slab_shared.is_null() || b.is_null() {
+        if ctxs.is_null() || smap.is_null() || slab_shared.is_null() {
             return err_status(err);
         }
         let batch = *b;
@@ -420,18 +420,18 @@ unsafe fn mvcc_entry_matches(
     unsafe { cstr_opt_eq(e.where_ptr, info.where_ptr) }
 }
 pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
-    cache: *mut *mut c_void,
+    cache: &mut *mut c_void,
     cache_cx: *mut HostMemCtx,
     dlp: *mut c_void,
     snap: *mut sift_abi::HostSnap,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let list_part = dlp.cast::<SiftDerivedListPart>();
 
     unsafe {
         sift_f2as_pg_phase(5);
-        if cache.is_null() || dlp.is_null() || snap.is_null() {
+        if dlp.is_null() || snap.is_null() {
             return finish_out(out, err, false);
         }
         let info = read_dlp_mvcc_info(dlp, snap);
@@ -477,7 +477,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
                 MvccEntryVerdict::NoMatch => {}
             }
         }
-        let ok = sift_f2as_pg_dlp_mvcc_ok(dlp, snap, err);
+        let ok = sift_f2as_pg_dlp_mvcc_ok(dlp, snap, &mut *err);
         if err_failed(err) {
             return finish_out(out, err, false);
         }
@@ -491,7 +491,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
                     ex.lookup_from = lookup_from;
                 }
             }
-            sift_f2as_pg_dlp_unlock(dlp, err);
+            sift_f2as_pg_dlp_unlock(dlp, &mut *err);
             (*list_part).mvcc_cached = true;
             return finish_out(out, err, !err_failed(err));
         }

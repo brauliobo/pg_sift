@@ -3,6 +3,7 @@ use super::host_err_from_buf;
 use super::ops::SiftCompactLineageGranC;
 use super::soa_pack::SiftPreaggSketchSpec;
 use crate::guard::opt_slice;
+use crate::guard::opt_slice_mut;
 use crate::host::part_buf_append;
 use crate::shared::{SiftPartBuf, SiftPreaggCubeDesc, SiftPreaggDistRef};
 use core::ffi::{c_int, c_void};
@@ -444,11 +445,19 @@ impl MergeRunHost for CMergeRunHost {
         Ok(ok.then_some(needs_remap))
     }
 }
+fn lineage_source(s: &SiftCompactLineageSrcC) -> LineageSrcMeta {
+    LineageSrcMeta {
+        src_gen: s.src_gen,
+        dv_gen: s.dv_gen,
+        ndead: s.ndead,
+        ngranules: s.ngranules,
+    }
+}
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_preagg_build_gran_runs(
-    sources: *const SiftCompactLineageSrcC,
-    ns: u32,
-    gmap: *const SiftCompactLineageGranC,
+    sources: &[SiftCompactLineageSrcC],
+
+    gmap: &[SiftCompactLineageGranC],
     ng: u32,
     gran_att_bloom: *const u64,
     folded_flags: *const u16,
@@ -471,16 +480,8 @@ pub unsafe fn sift_rs_preagg_build_gran_runs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (src_vec, gmap_vec, bloom_opt, folded_opt) = {
-            let src_vec: Vec<LineageSrcMeta> = opt_slice(sources, ns as usize)
-                .iter()
-                .map(|s| LineageSrcMeta {
-                    src_gen: s.src_gen,
-                    dv_gen: s.dv_gen,
-                    ndead: s.ndead,
-                    ngranules: s.ngranules,
-                })
-                .collect();
-            let gmap_vec: Vec<LineageGranMeta> = opt_slice(gmap, ng as usize)
+            let src_vec: Vec<LineageSrcMeta> = sources.iter().map(lineage_source).collect();
+            let gmap_vec: Vec<LineageGranMeta> = gmap
                 .iter()
                 .map(|g| LineageGranMeta {
                     src_idx: g.src_idx,
@@ -513,7 +514,7 @@ pub unsafe fn sift_rs_preagg_build_gran_runs(
         let res = build_gran_runs(&mut host, &src_vec, &gmap_vec, bloom_opt, folded_opt, opts)?;
         match res {
             Some((planned, any_rw)) if planned.len() <= runs_cap as usize => {
-                let out = crate::guard::opt_slice_mut(runs_out, planned.len());
+                let out = opt_slice_mut(runs_out, planned.len());
                 for (dst, r) in out.iter_mut().zip(planned.iter()) {
                     *dst = SiftPlannedGranRunC {
                         rec_ptr: r.rec_slot.map_or(core::ptr::null(), |idx| host.recs[idx]),

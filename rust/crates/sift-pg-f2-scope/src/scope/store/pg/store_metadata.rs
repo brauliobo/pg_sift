@@ -327,15 +327,15 @@ pub(crate) unsafe fn sift_pg_readiness_env(
     base: *mut c_void,
     sum: *mut c_void,
     snap: *mut sift_abi::HostSnap,
-    ser: *mut bool,
-    mvcc: *mut bool,
-    hm: *mut bool,
-    ep: *mut u64,
-    bo: *mut u32,
-    so: *mut u32,
-    inv: *mut u64,
-    cid: *mut u32,
-    scid: *mut u32,
+    ser: &mut bool,
+    mvcc: &mut bool,
+    hm: &mut bool,
+    ep: &mut u64,
+    bo: &mut u32,
+    so: &mut u32,
+    inv: &mut u64,
+    cid: &mut u32,
+    scid: &mut u32,
 ) {
     let mut a_u1: u64 = 0;
     let mut a_u2: u64 = 0;
@@ -392,8 +392,8 @@ pub(crate) fn sift_pg_w6a_plan_memo_ctx(
 }
 pub(crate) unsafe fn sift_pg_xs_explain_info(
     es: *mut sift_abi::PgExplainState,
-    details_out: *mut bool,
-    is_text_out: *mut bool,
+    details_out: &mut bool,
+    is_text_out: &mut bool,
 ) {
     let mut a_u1: u64 = 0;
     let mut a_u2: u64 = 0;
@@ -419,7 +419,7 @@ pub(crate) fn sift_pg_unnamed_xact_touch() {
 pub(crate) unsafe fn sift_pg_unnamed_rel_info(
     rel: *mut HostRel,
     loc_out: *mut CRelFileLocator,
-    subid_out: *mut u32,
+    subid_out: &mut u32,
 ) {
     let mut a_u1: u64 = 0;
     unsafe {
@@ -576,7 +576,7 @@ pub(crate) unsafe fn sift_pg_seg_corrupt(
     rel: *mut HostRel,
     part_gen: u64,
     msg: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_seg_corrupt(
@@ -603,7 +603,7 @@ pub(crate) unsafe fn sift_pg_corrupt(
 pub(crate) unsafe fn sift_pg_damage_other_data(
     msg: *const c_char,
     hint: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_damage_other_data(
@@ -615,7 +615,7 @@ pub(crate) unsafe fn sift_pg_damage_other_data(
 }
 pub(crate) unsafe fn sift_pg_invariant_fail(
     msg: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_invariant_fail(
@@ -627,7 +627,7 @@ pub(crate) unsafe fn sift_pg_invariant_fail(
 pub(crate) unsafe fn sift_pg_bad_opt_err(
     opt: *const c_char,
     val: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_bad_opt_err(
@@ -641,7 +641,7 @@ pub(crate) unsafe fn sift_pg_unsupported_member_err(
     key_name: *const c_char,
     is_table: bool,
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_unsupported_member_err(
@@ -655,7 +655,7 @@ pub(crate) unsafe fn sift_pg_unsupported_member_err(
 pub(crate) unsafe fn sift_pg_limit_exceeded_err(
     msg: *const c_char,
     detail: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_limit_exceeded_err(
@@ -673,7 +673,7 @@ pub(crate) unsafe fn sift_pg_w5b_open_stale_err(
     ord: i32,
     state: u8,
     missing: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_w5b_open_stale_err(
@@ -688,7 +688,7 @@ pub(crate) unsafe fn sift_pg_w5b_open_stale_err(
 pub(crate) unsafe fn sift_pg_w6a_err_budget_small(
     budget: u64,
     pub_cost: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_w6a_err_budget_small(
@@ -716,7 +716,7 @@ pub(crate) unsafe fn sift_pg_call_sec_read_raw(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_call_sec_read_raw(
@@ -735,7 +735,7 @@ pub(crate) unsafe fn sift_pg_call_sec_read(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let fp = f.map_or(ptr::null(), |g| g as usize as *const c_void);
     unsafe { sift_pg_call_sec_read_raw(fp, arg, off, len, dst, err) }
@@ -745,7 +745,7 @@ pub(crate) unsafe fn sift_pg_call_write_append(
     arg: *mut c_void,
     data: *const c_void,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_call_write_append(
@@ -763,7 +763,7 @@ pub(crate) unsafe fn sift_pg_call_write_at(
     off: u64,
     data: *const c_void,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_call_write_at(
@@ -782,7 +782,7 @@ pub(crate) unsafe fn sift_pg_call_write_mark(
     off: u64,
     len: u64,
     tag: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_call_write_mark(
@@ -801,8 +801,8 @@ pub(crate) unsafe fn sift_pg_call_write_mark_reused(
     old_off: u64,
     len: u64,
     tag: u16,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u4: u64 = 0;
     unsafe {
@@ -826,8 +826,8 @@ pub(crate) unsafe fn sift_pg_call_added_cube(
     key: i64,
     span: CSiftScopeSpan,
     out: *mut c_void,
-    has_out: *mut bool,
-    err: *mut SiftErrBuf,
+    has_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u1: u64 = 0;
     unsafe {
@@ -849,13 +849,13 @@ pub(crate) unsafe fn sift_pg_call_entity_owns(
     sc: *mut sift_abi::HostScope,
     code: i64,
     key: i64,
-    owns: *mut bool,
-    err: *mut SiftErrBuf,
+    owns: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a_u1: u64 = 0;
     let st = unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_owns(code, key, sc, &raw mut a_u1, err)
     };
-    unsafe { *owns = a_u1 != 0 };
+    *owns = a_u1 != 0;
     st
 }

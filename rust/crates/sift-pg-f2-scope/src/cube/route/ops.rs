@@ -3,7 +3,7 @@ pub unsafe fn sift_rs_f2a_route_member(
     arg: *mut SiftRouteViewC,
     at: u32,
     out: &mut SiftScopeMemberSpanC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { route_member_inner(&*(arg), at, out, err) }
 }
@@ -84,7 +84,7 @@ pub(crate) unsafe fn ent_route_lookup_inner(
     homes: *mut i64,
     max: u32,
     out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = 0;
@@ -151,7 +151,7 @@ pub unsafe fn sift_rs_f2a_scope_ent_route(
     max: u32,
     nhomes: &mut u32,
     kind_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (ent_route, _, _, _) = meta_route_info(m);
@@ -176,7 +176,7 @@ pub unsafe fn sift_rs_f2a_scope_member_keys(
     keys: *mut i64,
     max: u32,
     out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (_, member_keys, pair_ckpt_v2, _) = meta_route_info(m);
@@ -196,7 +196,7 @@ pub unsafe fn sift_rs_f2a_scope_member_keys(
 pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
     m: *const c_void,
     exact_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (_, member_keys, pair_ckpt_v2, flags) = meta_route_info(m);
@@ -222,7 +222,7 @@ pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
     m: *const c_void,
     max_part_gen: &mut u64,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (ent_route, _, _, _) = meta_route_info(m);
@@ -244,7 +244,7 @@ pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
 pub unsafe fn sift_rs_f2a_scope_member_pairmap(
     m: *const c_void,
     out: *mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = ptr::null_mut();

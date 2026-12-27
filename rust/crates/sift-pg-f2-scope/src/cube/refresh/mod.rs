@@ -36,11 +36,12 @@ use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 pub(super) unsafe fn load_node_and_hits(
     key_old: *const SiftScopeMetaC,
     idx: u32,
     d: *const SiftScopeDirtyC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(SiftScopeL1NodeC, bool), SiftStatus> {
     unsafe {
         let nd = crate::f2::cube::scope_node_at_val(key_old, idx, err)?;
@@ -54,7 +55,7 @@ pub(super) unsafe fn load_node_and_hits(
             crate::check_status(sift_rs_f2a_scope_node_hits_any(
                 key_old,
                 &nd,
-                dr.members,
+                opt_slice(dr.members, dr.nmembers as usize),
                 dr.nmembers,
                 &mut hits,
                 err,
@@ -102,7 +103,7 @@ unsafe fn key_pairs(
     keys: &[i64],
     multiset: bool,
     sub_out: &mut *mut SiftScopePairMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pmr = &*pm;
@@ -202,7 +203,7 @@ fn hits_add(hits: &mut [Vec<u32>], last: &mut [u32], k: usize, g: u32) {
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn granules_hit(
-    old: *const SiftScopeMetaC,
+    old: &SiftScopeMetaC,
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
     nparts: u32,
@@ -211,18 +212,15 @@ unsafe fn granules_hit(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     coded: bool,
     hits: &mut [Vec<u32>],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let oldr = {
             sift_f2a_phase_visit_refresh(3);
-            &*old
+            old
         };
         let mut all: Vec<MemberKey> = Vec::new();
-        for (k, dr) in sift_pg_base::guard::opt_slice(dirty, ndirty as usize)
-            .iter()
-            .enumerate()
-        {
+        for (k, dr) in opt_slice(dirty, ndirty as usize).iter().enumerate() {
             for i in 0..(dr.nmembers as usize) {
                 all.push(MemberKey {
                     member: *dr.members.add(i),
@@ -390,7 +388,7 @@ unsafe fn held_granules_hit(
     hits: &mut [Vec<u32>],
     held_out: &mut *mut u32,
     off_out: &mut *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_refresh(4);
@@ -430,7 +428,7 @@ unsafe fn resolve_old_key(
     ord: *mut u32,
     from_ov: *mut bool,
     meta_out: &mut *const SiftScopeMetaC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *meta_out = ptr::null();
@@ -438,7 +436,7 @@ unsafe fn resolve_old_key(
         if !ov.is_null() {
             let mut found_p = ptr::null();
             crate::try_status!(sift_rs_f2a_scope_l2_find_ord(
-                ov,
+                &*ov,
                 key,
                 buf,
                 ord,
@@ -454,7 +452,7 @@ unsafe fn resolve_old_key(
         *from_ov = false;
         let mut found_p = ptr::null();
         crate::try_status!(sift_rs_f2a_scope_l2_find_ord(
-            old,
+            &*old,
             key,
             buf,
             ord,
@@ -480,7 +478,7 @@ unsafe fn plan_dirty_key(
     p: *mut SiftCubeKeyPlanC,
     sub_granules: *mut u64,
     job: *mut crate::cube::abi::RustRefreshJob,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (oldr, dr, pr) = (&*old, &*d, &mut *p);
@@ -513,7 +511,7 @@ unsafe fn plan_dirty_key(
                     key_old,
                     spec,
                     pm,
-                    d,
+                    &*d,
                     src,
                     held,
                     nheld,

@@ -199,7 +199,7 @@ pub(super) unsafe fn maint_leaves_emit_close_rs(
     index: *mut HostRel,
     lc: *const LeafCensusC,
     ncols: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -311,7 +311,7 @@ pub(super) unsafe fn insp_shrink_detail_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
     rel: *mut HostRel,
     is_empty: bool,
-    datum_out: *mut usize,
+    datum_out: &mut usize,
     isnull_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -480,7 +480,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
     fn_id: c_int,
     fcinfo: *mut sift_abi::HostCallInfo,
     datum_out: *mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
@@ -885,7 +885,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
 }
 pub(super) unsafe fn maint_verify_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {

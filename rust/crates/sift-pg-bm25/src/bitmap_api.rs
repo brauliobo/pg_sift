@@ -18,6 +18,7 @@ use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::engine::CSiftCpu;
 use sift_pg_base::cpu::{sift_cpu, sift_cpu_register, sift_simd_level_name};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::bm25::simd::{SiftGrp, SiftKernels, sift_kern_scalar};
 const SIFT_NISA: c_int = 3;
 const SIFT_ISA_SCALAR: c_int = 0;
@@ -176,7 +177,7 @@ pub unsafe extern "C" fn sift_chunk_grp(chunk: *const u8, gid: u32, g: *mut Sift
 pub unsafe extern "C" fn sift_keylist_decode(blob: *const u8, len: usize, out: *mut u64) -> u32 {
     unsafe {
         let mut err = ptr::null();
-        let n = sift_rs_keylist_decode(blob, len, out, &mut err);
+        let n = sift_rs_keylist_decode(opt_slice(blob, len), out, &mut err);
         corrupt_if_err(err);
         n
     }
@@ -189,7 +190,7 @@ pub(crate) unsafe fn sift_cur_gids(c: *mut SiftCur, out: *mut u32) -> u32 {
         ng
     }
 }
-pub(crate) unsafe fn sift_cur_gid_span(c: *const SiftCur, lo: *mut u32, hi: *mut u32) {
+pub(crate) unsafe fn sift_cur_gid_span(c: *const SiftCur, lo: &mut u32, hi: &mut u32) {
     let mut err = ptr::null();
     unsafe {
         sift_rs_cur_gid_span(c, lo, hi, &mut err);

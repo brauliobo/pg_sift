@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_rs_f1_par_morsel_begin(
     scan: *mut c_void,
     view: *const u64,
     nview: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| par_morsel_begin_try(scan, view, nview, eb)) }
 }
@@ -163,7 +163,7 @@ pub(crate) unsafe fn sift_rs_f1_par_morsel(
     into: *mut c_void,
     first: u32,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| par_morsel_try(scan, into, first, n, eb)) }
 }
@@ -238,10 +238,10 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
 }
 pub(crate) unsafe fn sift_rs_f1_par_unmatched(
     scan: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| par_unmatched_try(scan, eb)) }
 }
-pub(crate) unsafe fn sift_rs_f1_par_end(scan: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_f1_par_end(scan: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| par_end_try(scan, eb)) }
 }

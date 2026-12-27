@@ -482,7 +482,7 @@ pub unsafe fn sift_r3_f2_concurrent_build_scan(
     index: *mut HostRel,
     scan: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::default();
@@ -515,7 +515,7 @@ pub unsafe extern "C" fn sift_rs_f2_validate_worker(p_0: *mut c_void, p_1: *mut 
 pub unsafe fn sift_r3_f2_validate_worker(
     seg: *mut c_void,
     toc: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let mut w = CParWorker::default();

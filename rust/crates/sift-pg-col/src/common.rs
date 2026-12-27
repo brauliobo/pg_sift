@@ -45,7 +45,7 @@ pub const WJB_KEY: c_int = 1;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn init_strinfo(
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<sift_pg_core::abi::CStringInfoData, SiftStatus> {
     let mut s = sift_pg_core::abi::CStringInfoData {
         data: ptr::null_mut(),
@@ -69,7 +69,7 @@ pub unsafe fn init_strinfo(
 pub unsafe fn palloc_array<T>(
     count: usize,
     zero: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
     let mut arr = ptr::null_mut();
     // SAFETY: `sift_cpg_palloc` allocates in the active PostgreSQL memory context.
@@ -94,7 +94,7 @@ pub unsafe fn palloc_array<T>(
 pub unsafe fn try_open_rel_op(
     relid: u32,
     lockmode: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut c_res = ptr::null_mut();
     let st =
@@ -114,7 +114,7 @@ pub unsafe fn resolve_scope_rel(
     name: *const c_char,
     lockmode: c_int,
     missing_ok: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     let mut oc_res: u64 = 0;
     let st = unsafe {
@@ -139,7 +139,7 @@ pub unsafe fn resolve_scope_rel(
 #[inline]
 pub unsafe fn rel_index_oids(
     rel: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut u32, usize), SiftStatus> {
     let mut lc_i1: i64 = 0;
     let mut lc_p1 = ptr::null_mut();
@@ -155,7 +155,7 @@ pub unsafe fn rel_index_oids(
 #[inline]
 pub unsafe fn col_ops_for_index(
     index: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const c_void, SiftStatus> {
     let mut c_res: u64 = 0;
     let st = unsafe { access::sift_cm_major(index.cast(), &mut c_res, err) };
@@ -176,7 +176,7 @@ pub unsafe fn col_ops_for_index(
 pub unsafe fn arg_cstr_opt(
     fcinfo: *mut sift_abi::HostCallInfo,
     argno: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_char, SiftStatus> {
     // SAFETY: checks nullness of `argno` in `fcinfo`.
     if unsafe { sift_cpg_arg_isnull(fcinfo, argno) } {

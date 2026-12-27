@@ -650,16 +650,16 @@ fn cfg_from_c(c: &CGpuScanCfg) -> GpuScanCfg {
     }
 }
 pub unsafe fn sift_rs_gpu_drive_agg(
-    cfg: *const CGpuScanCfg,
+    cfg: &CGpuScanCfg,
     translated_why: *const c_char,
     host_ctx: *mut c_void,
     vtbl: &CGpuScanHostVtbl,
     run_out: *mut CSiftGpuRun,
-    diag_out: *mut CGpuDriveDiag,
+    diag_out: &mut CGpuDriveDiag,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (scfg, why_opt, vtbl_ref, run_ref, diag_ref) = unsafe {
-        let sc = cfg_from_c(&*cfg);
+        let sc = cfg_from_c(cfg);
         let w = (!translated_why.is_null()).then(|| cstr_to_string(translated_why));
         (sc, w, &*vtbl, &mut *run_out, &mut *diag_out)
     };
@@ -679,7 +679,7 @@ pub unsafe fn sift_rs_gpu_drive_agg(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_gpu_drive_topn(
-    cfg: *const CGpuScanCfg,
+    cfg: &CGpuScanCfg,
     k: u32,
     desc: bool,
     nulls_first: bool,
@@ -688,14 +688,14 @@ pub unsafe fn sift_rs_gpu_drive_topn(
     host_ctx: *mut c_void,
     vtbl: &CGpuScanHostVtbl,
     run_out: *mut CSiftGpuRun,
-    diag_out: *mut CGpuDriveDiag,
+    diag_out: &mut CGpuDriveDiag,
     cand_out: &mut *mut CSiftGpuCand,
     ncand_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (scfg, why_opt, vtbl_ref, run_ref, diag_ref) = {
-            let sc = cfg_from_c(&*cfg);
+            let sc = cfg_from_c(cfg);
             let w = (!translated_why.is_null()).then(|| cstr_to_string(translated_why));
             (sc, w, &*vtbl, &mut *run_out, &mut *diag_out)
         };
@@ -753,7 +753,7 @@ pub unsafe fn sift_rs_gpu_explain(
     analyze: bool,
     cb_ctx: *mut PgExplainState,
     emit_cb: ExplainEmitFn,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if run.is_null() {

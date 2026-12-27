@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_mf_pg_dv_stream_len_try(
     st
 }
 unsafe fn mf_stream_file_op(
-    write: impl FnOnce(*mut c_void, *mut c_void, u64, u32, *mut SiftErrBuf) -> SiftStatus,
+    write: impl FnOnce(*mut c_void, *mut c_void, u64, u32, &mut SiftErrBuf) -> SiftStatus,
     op: c_int,
     handle: *mut *mut c_void,
     buf: *mut c_void,
@@ -158,7 +158,7 @@ unsafe fn mf_stream_file_op(
             }
             return SiftStatus::Ok;
         }
-        write(handle.cast(), buf, len as u64, op as u32, err)
+        write(handle.cast(), buf, len as u64, op as u32, &mut *err)
     }
 }
 pub(crate) unsafe fn sift_mf_pg_spool_op_try(
@@ -404,7 +404,7 @@ pub(crate) fn sift_mf_pg_log_scope_guarded(guarded: bool) {
 pub(crate) unsafe fn sift_mf_pg_store_open_meta_try(
     rel: *mut HostRel,
     page: *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let am_kind = unsafe {
         (*page
@@ -444,7 +444,7 @@ pub unsafe fn sift_mf_pg_page_expect_snap_try(
     )
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_standby_recycled(
+pub(crate) fn sift_mf_pg_standby_recycled(
     rel: *mut HostRel,
     blk: u32,
     stamp: u64,
@@ -474,7 +474,7 @@ pub(crate) unsafe fn sift_mf_pg_lease_take_gen_try(
     n: u32,
     grow: unsafe extern "C" fn(*mut c_void, u64, *mut u64) -> u64,
     out_gen: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(Cf2Lease; p1: (grow as usize) as *mut c_void, p0: rel, n0: n);
     let st = unsafe { a.call(err) };
@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_mf_pg_write_image_try(
     rel: *mut HostRel,
     blk: u32,
     img: *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = Cf2ManifestWrite {
         p1: img.cast_mut().cast(),
@@ -517,7 +517,7 @@ pub(crate) unsafe fn sift_mf_pg_write_pages_try(
     blks: *const u32,
     imgs: *const u8,
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if n == 1 {
@@ -655,7 +655,7 @@ pub(crate) unsafe fn sift_mf_pg_plan_snap_clone_try(
     tails: *mut CSiftPartTailView,
     mcxt: *mut HostMemCtx,
     out_copy: &mut *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = pg_leaf!(Cf2Alloc; p0: mcxt, u0: 608);
@@ -737,8 +737,8 @@ pub(crate) unsafe fn sift_mf_pg_combine_submit_try(
     d: &CSiftManifestEntryDelta,
     publish: SiftMcPublishFn,
     ctx: *mut c_void,
-    out_ver: *mut u64,
-    err: *mut SiftErrBuf,
+    out_ver: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { core_f2_dsm_rt::combine_submit_try(rel, d, publish, ctx, out_ver, err) }
 }

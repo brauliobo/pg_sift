@@ -225,7 +225,7 @@ impl CursorState {
             self.over = true;
             return Ok(None);
         }
-        let src = unsafe { sift_ordm_src(self.m) };
+        let src = unsafe { sift_ordm_src(&*self.m) };
         let mut slen = 0u32;
         let str_p = if self.is_text && !isnull {
             unsafe { sift_ordm_str(self.m, &mut slen) }
@@ -251,7 +251,7 @@ impl CursorState {
             sift_rs_ordm_skip(self.m, lim, exact, eb)
         })?;
         let mut np = 0u32;
-        let pend = unsafe { sift_ordm_pending(self.m, &mut np) };
+        let pend = unsafe { sift_ordm_pending(&*self.m, &mut np) };
         let mut rows = 0u64;
         for p in unsafe { sift_pg_base::guard::opt_slice(pend, np as usize) } {
             let tid = key_to_tid(p.tid);
@@ -289,12 +289,12 @@ impl CursorState {
 pub(crate) unsafe fn sift_rs_f1_gwalk_run(
     spec: *const GWalkRunSpec,
     host: *mut c_void,
-    cbs: *const GWalkHostCbs,
+    cbs: &GWalkHostCbs,
     out_w: *mut GWalkWinnersOut,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (sp, cb) = (&*spec, &*cbs);
+        let (sp, cb) = (&*spec, cbs);
         let m: *mut SiftOrdMergeC = host_out(ptr::null_mut(), |output, err| {
             sift_rs_ordm_open_from(
                 ptr::null_mut(),

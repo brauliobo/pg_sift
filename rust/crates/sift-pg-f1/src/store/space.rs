@@ -303,7 +303,7 @@ pub(crate) fn shrink_fit(l: *const RsShrinkLayout, hwm: u32) -> u32 {
     let (mut lo, mut hi) = (0u32, hwm);
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        if !unsafe { sift_store_shrink_fits(l, mid, SPACE_CHAIN_SPARE) } {
+        if !unsafe { sift_store_shrink_fits(&*l, mid, SPACE_CHAIN_SPARE) } {
             lo = mid + 1;
         } else {
             hi = mid;

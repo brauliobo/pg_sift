@@ -73,15 +73,15 @@ fn from_pr_wire(p: PackedRangeWire) -> CScopePackedRange {
         blob_len: p.blob_len,
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_ctree_validate_hdr(
-    first: *const u8,
+pub(crate) fn sift_rs_f2b_ctree_validate_hdr(
+    first: &[u8],
     packed_len: u64,
     has_cow: bool,
     nextents: u32,
     hdr_out: &mut CScopeChunkTreeHdr,
     nspans_out: &mut u32,
 ) -> bool {
-    let raw = unsafe { opt_slice(first, 64) };
+    let raw = first;
     let Some((h, nspans)) = validate_ctree_hdr_prefix(raw, packed_len, has_cow, nextents) else {
         return false;
     };
@@ -107,8 +107,8 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
     nspans: u32,
     packed_len: u64,
     has_cow: bool,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_fast_flip_inplace_check(
-    r: *const CScopeChunkReader,
+    r: &CScopeChunkReader,
     sec_off: u64,
     sec_len: u64,
     sec_inline: bool,
@@ -182,7 +182,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_inplace_check(
     hsp_out: &mut u64,
 ) -> bool {
     unsafe {
-        let reader = &*r;
+        let reader = r;
         let hdr = to_hdr_wire(&reader.hdr);
         let c_chunks = opt_slice(reader.chunks, usize::from(reader.hdr.nchunks));
         let chunks: Vec<CtreeChunkWire> = c_chunks.iter().map(to_chunk_wire).collect();
@@ -293,20 +293,14 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_mpost_extract_v3(
-    v3_data: *const u8,
-    v3_len: u32,
+pub(crate) fn sift_rs_f2b_mpost_extract_v3(
+    v3_data: &[u8],
+
     new_nparts: u32,
-    parts_out: *mut CSiftScopePartMapEntry,
-    owners_out: *mut u64,
+    parts_out: &mut [CSiftScopePartMapEntry],
+    owners_out: &mut [u64],
 ) -> bool {
-    let (raw, pout, oout) = unsafe {
-        (
-            opt_slice(v3_data, v3_len as usize),
-            opt_slice_mut(parts_out, new_nparts as usize),
-            opt_slice_mut(owners_out, new_nparts as usize),
-        )
-    };
+    let (raw, pout, oout) = (v3_data, parts_out, owners_out);
     let Some((parts, owners)) = mpost_extract_v3_partmap(raw, new_nparts as usize) else {
         return false;
     };
@@ -320,12 +314,8 @@ pub(crate) unsafe fn sift_rs_f2b_mpost_extract_v3(
     oout.copy_from_slice(&owners);
     true
 }
-pub(crate) unsafe fn sift_rs_f2b_handoff_gen_stays(
-    swaps: *const CSiftScopeGenSwap,
-    nswaps: u32,
-    gen_id: u64,
-) -> bool {
-    let raw = unsafe { opt_slice(swaps, nswaps as usize) };
+pub(crate) fn sift_rs_f2b_handoff_gen_stays(swaps: &[CSiftScopeGenSwap], gen_id: u64) -> bool {
+    let raw = swaps;
     let pairs: Vec<(u64, u64)> = raw.iter().map(|s| (s.old_gen, s.new_gen)).collect();
     handoff_gen_stays(&pairs, gen_id)
 }

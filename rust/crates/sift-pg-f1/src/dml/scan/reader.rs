@@ -64,17 +64,17 @@ fn popcnt_u64(mut x: u64) -> u32 {
     ((x.wrapping_mul(0x0101_0101_0101_0101)) >> 56) as u32
 }
 pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
-    segs: *const CSiftTblScanSeg,
+    segs: &[CSiftTblScanSeg],
     nseg: i32,
     cursor: *mut CSiftTblCursor,
     ordinal: u32,
     seg_idx_out: &mut i32,
     page_idx_out: &mut u32,
 ) -> bool {
-    if nseg <= 0 || segs.is_null() {
+    if nseg <= 0 || segs.is_empty() {
         return false;
     }
-    let (seg_slice, c) = unsafe { (slice::from_raw_parts(segs, nseg as usize), &mut *cursor) };
+    let (seg_slice, c) = unsafe { (segs, &mut *cursor) };
     c.comparisons += 2;
     while ordinal < c.first && c.index > 0 {
         c.index -= 1;
@@ -99,15 +99,15 @@ pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
     *page_idx_out = ordinal - c.first;
     true
 }
-pub(crate) unsafe fn sift_rs_f1_scan_find_vblock_seg(
-    segs: *const CSiftTblScanSeg,
+pub(crate) fn sift_rs_f1_scan_find_vblock_seg(
+    segs: &[CSiftTblScanSeg],
     nseg: i32,
     vblock: u32,
 ) -> i32 {
-    if nseg <= 0 || segs.is_null() {
+    if nseg <= 0 || segs.is_empty() {
         return -1;
     }
-    let seg_slice = unsafe { slice::from_raw_parts(segs, nseg as usize) };
+    let seg_slice = segs;
     let (vb, mut lo) = (vblock as u64, 0usize);
     let mut hi = seg_slice.len();
     while lo < hi {
@@ -129,7 +129,7 @@ pub(crate) unsafe fn sift_rs_f1_analyze_plan(
     next_vblock: u64,
     ndocs: u64,
     stat_target: i32,
-    ranges_out: *mut u64,
+    ranges_out: &mut [u64],
     nranges_out: &mut i32,
     total_v_out: &mut u64,
     keep_out: &mut u32,
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_rs_f1_analyze_plan(
         } else {
             &[]
         };
-        let ranges = slice::from_raw_parts_mut(ranges_out, (n + 1) * 2);
+        let ranges = ranges_out;
         let (mut at, mut nranges, mut total_v) = (0u64, 0usize, 0u64);
         for seg in seg_slice.iter().take(n) {
             let end = seg.vbase;
@@ -166,16 +166,16 @@ pub(crate) unsafe fn sift_rs_f1_analyze_plan(
         *keep_out = keep.max(1) as u32;
     }
 }
-pub(crate) unsafe fn sift_rs_f1_analyze_group_vblock(
-    ranges: *const u64,
+pub(crate) fn sift_rs_f1_analyze_group_vblock(
+    ranges: &[u64],
     nranges: i32,
     mut n: u64,
     vblock_out: &mut u32,
 ) -> bool {
-    if nranges <= 0 || ranges.is_null() {
+    if nranges <= 0 || ranges.is_empty() {
         return false;
     }
-    let sl = unsafe { slice::from_raw_parts(ranges, (nranges as usize) * 2) };
+    let sl = ranges;
     for i in 0..(nranges as usize) {
         let len = sl[2 * i + 1] - sl[2 * i];
         if n < len {
@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_rs_f1_offmask_andnot_count(
 pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
     rel: *mut HostRel,
     st: *const sift_abi::HostTableState,
-    first: *const CSiftTblDel,
+    first: &CSiftTblDel,
     xid_out: &mut u32,
 ) -> bool {
     unsafe {
@@ -293,7 +293,7 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
     mvcc: bool,
     snap: *mut sift_abi::HostSnap,
     verdict_out: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let r = &*rv;
@@ -347,15 +347,11 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn sift_rs_f1_gscan_block_start(
-    tids: *const CItemPointer,
-    n: u32,
-    vblock: u32,
-) -> u32 {
-    if n == 0 || tids.is_null() {
+pub(crate) fn sift_rs_f1_gscan_block_start(tids: &[CItemPointer], n: u32, vblock: u32) -> u32 {
+    if n == 0 || tids.is_empty() {
         return 0;
     }
-    let sl = unsafe { slice::from_raw_parts(tids, n as usize) };
+    let sl = tids;
     let (mut lo, mut hi) = (0usize, sl.len());
     while lo < hi {
         let mid = (lo + hi) / 2;
@@ -507,7 +503,7 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
     len: u32,
     col_name: *const c_char,
     code_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let data = if len == 0 {
@@ -548,7 +544,7 @@ pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn sift_rs_f1_wide_dict_view(
+pub(crate) fn sift_rs_f1_wide_dict_view(
     d: &RsWideDict,
     nd_out: &mut u32,
     off_ptr_out: &mut *const u32,

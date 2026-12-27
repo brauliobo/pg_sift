@@ -20,6 +20,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_core::sys::common::CFullTransactionId;
 /* ---- `l0_ffi/href_fetch.rs` hooks ---- */
 struct RsCurState {
@@ -155,9 +156,9 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
     index: *mut HostRel,
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     staged: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
-    next: *mut c_int,
+    next: &mut c_int,
     budget: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -303,7 +304,7 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
     n_in: u32,
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     want_cols: *const bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -334,7 +335,7 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                 pend_deleted: Some(rs_vis_pend_del_cb),
             };
             let n1 = sift_href_prefilter(refs, n_in, &vis, mvcc);
-            let n = sift_href_sort_dedup(refs, n1);
+            let n = sift_href_sort_dedup(opt_slice_mut(refs, n1 as usize));
             if n > 0 {
                 let mut sr = SiftF2BlReq::default().with_i32s([2, 5]);
                 bl_fast(2, &mut sr);

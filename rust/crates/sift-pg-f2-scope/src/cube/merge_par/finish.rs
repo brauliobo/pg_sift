@@ -35,7 +35,7 @@ unsafe fn copy_and_stitch_descs<T>(
     io_buf: &mut [u8],
     key_ord_base: u32,
     t: StitchTarget,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(unsafe { shard_copy_to_write(hr, t.pay.0, t.pay.1, t.dst_wr, io_buf, err) });
     unsafe {
@@ -56,7 +56,7 @@ unsafe fn append_pod_and_inc<T>(
     pool: *mut SiftScopePoolC,
     val: &T,
     count: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = sift_rs_f2a_scpool_append(
@@ -84,7 +84,7 @@ unsafe fn stitch_opt_shard(
     mm_byte_base: u64,
     topk_buf: &mut Vec<u8>,
     io_buf: &mut [u8],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let hr_sec = SiftScopeSectionC {
@@ -340,14 +340,14 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
     st: *mut SiftEmitStreamState,
     root_cx: *mut HostMemCtx,
     arg: *mut ParStitchCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (ctx, jr) = (&*arg, &*job);
         let plan = &mut *ctx.plan;
         if plan.nitems == 0 {
             crate::try_status!(sift_rs_f2a_scope_merge_key_range(
-                job,
+                &*job,
                 slice_base,
                 plan.depth.as_ptr(),
                 plan.nrings,
@@ -576,7 +576,7 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
     let mut eo = MaybeUninit::<EmOutC>::zeroed();
     crate::try_status!(unsafe { sift_rs_f2a_em_out_init(eo.as_mut_ptr(), out, err) });
     let eo = unsafe { eo.assume_init_mut() };
-    let read_cb = unsafe { sift_f2a_handoff_read_cb() };
+    let read_cb = sift_f2a_handoff_read_cb();
     let mut status = SiftStatus::Ok;
     for i in 0..plan.em_ranges {
         let idx = plan.nitems + i;
@@ -644,7 +644,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
     fs: *mut c_void,
     prefix: *const c_char,
     shm: *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ctx = ParStitchCtx {
@@ -675,7 +675,7 @@ unsafe fn rebind_exclusion(
     len: &mut u32,
     writer: *mut crate::cube::abi::SiftScopeWriteC,
     opt: *mut SiftOptWritersC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let source = base + *offset;
     *offset = unsafe { (*writer).len };

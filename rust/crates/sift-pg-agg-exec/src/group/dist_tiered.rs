@@ -211,7 +211,7 @@ pub unsafe fn row_takes_value(
 }
 pub unsafe fn sift_rs_group_dist_fused_init(
     g: *mut CSiftAggGroup,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let g = &mut *g;
@@ -346,12 +346,12 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
             let acc = sift_ht_ext_ptr(ht, s).add(agg_off).cast::<CAggAcc>();
             if !vec_is_valid(v, usize::from(r)) {
                 if !v.nan.is_null() && ((*v.nan.add(usize::from(r) >> 6) >> (r & 63)) & 1) != 0 {
-                    sift_r3_dt_tiered_add_nan(acc);
+                    sift_r3_dt_tiered_add_nan(&mut *acc);
                 }
                 continue;
             }
             let val = vec_int_at(v, usize::from(r)) as u64;
-            if sift_r3_dt_tiered_try_inline(acc, val) {
+            if sift_r3_dt_tiered_try_inline(&mut *acc, val) {
                 continue;
             }
             let mut added = false;
@@ -454,7 +454,7 @@ pub unsafe fn sift_rs_group_dist_gflat_emit(
     set: *mut CAggSet,
     k: i32,
     by_gid_io: &mut *mut *const CSiftAggSlot64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(group_dist_gflat_emit(g, set, k, by_gid_io), err) }
 }
@@ -462,7 +462,7 @@ pub(crate) unsafe fn group_dist_gflat_emit(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     k: i32,
-    by_gid_io: *mut *mut *const CSiftAggSlot64,
+    by_gid_io: &mut *mut *const CSiftAggSlot64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let gflat = (*set).dstate.gflat;
@@ -481,7 +481,7 @@ pub(crate) unsafe fn group_dist_gflat_emit(
 pub unsafe fn sift_rs_group_dist_tiered_finish(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(group_dist_tiered_finish(g, set), err) }
 }

@@ -4,8 +4,8 @@ use crate::par::group_key::{CSiftParGroupSpec, pgk_parse, pgk_put_to};
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicBool, Ordering};
 const SIFT_AGG_GSINK_STR: u64 = 32;
-pub unsafe fn sift_agg_gsink_record_bytes(gs: *const CSiftParGroupSpec) -> u64 {
-    let s = unsafe { &*gs };
+pub fn sift_agg_gsink_record_bytes(gs: &CSiftParGroupSpec) -> u64 {
+    let s = gs;
     8 * ((s.nk as u64) + (s.nsum as u64) + 1) + u64::from(s.strs.count_ones()) * SIFT_AGG_GSINK_STR
 }
 pub unsafe fn sift_rs_gsink_emit(

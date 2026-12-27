@@ -285,13 +285,13 @@ unsafe fn mapped_elem<'a>(
     }
 }
 pub unsafe fn dead_jexpr_elem_inner(
-    x_ptr: *const CSiftAggExt,
+    x_ptr: &CSiftAggExt,
     mapped_rcol: c_int,
     expr: *const c_void,
     elem_slot_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     let mut other = ptr::null_mut();
-    let Some(col) = (unsafe { mapped_elem(&*x_ptr, mapped_rcol, expr, &mut other, false)? }) else {
+    let Some(col) = (unsafe { mapped_elem(x_ptr, mapped_rcol, expr, &mut other, false)? }) else {
         return Ok(false);
     };
     *elem_slot_out = col.slot;
@@ -304,7 +304,7 @@ pub unsafe fn sift_agg_two_dead_jexpr_elem(
     elem_slot_out: *mut c_int,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        dead_jexpr_elem_inner(x, mapped_rcol, expr, &mut *elem_slot_out)
+        dead_jexpr_elem_inner(&*x, mapped_rcol, expr, &mut *elem_slot_out)
     })
 }
 pub fn coll_det(collid: u32) -> Result<bool, SiftError> {

@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_rs_r3_mc_commit(
     publish: CMcPublishFn,
     ctx: *mut c_void,
     out_version: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let queue_idx = mc_queue_index(&*rel);

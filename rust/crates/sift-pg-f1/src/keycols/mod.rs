@@ -381,7 +381,7 @@ pub unsafe fn sift_rs_col_scope_key(
 pub unsafe fn sift_rs_col_auto_keys(
     heap: *mut HostRel,
     index: *mut HostRel,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed)
@@ -455,7 +455,7 @@ pub unsafe fn sift_rs_col_auto_redecide(index: *mut HostRel, err: *mut SiftErrBu
             }
             let mut heap = ptr::null_mut();
             let pushed = host_out(false, |output, err| {
-                sift_r3_kc_open_heap(index, true, &mut heap, output, err)
+                sift_r3_kc_open_heap(index, true, &mut heap, output, &mut *err)
             })?;
             let res = (|| -> Result<(), SiftError> {
                 let arr = get_opt_string(

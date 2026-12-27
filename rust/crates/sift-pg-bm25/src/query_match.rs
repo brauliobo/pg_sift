@@ -65,7 +65,7 @@ pub unsafe fn sift_rs_query_leaf_match(
     len: c_int,
     utf8: bool,
     out_match: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         {
@@ -336,17 +336,14 @@ pub unsafe fn sift_rs_doc_open(
     text: *const c_char,
     len: c_int,
     lim: *const SiftBm25Limits,
-    out_doc: *mut *mut RsDoc,
+    out_doc: &mut *mut RsDoc,
 ) -> Result<(), sift_host::SiftError> {
-    let an =
-        unsafe { a.as_ref() }.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
-    if out_doc.is_null() {
-        return Err(SiftError::invalid("sift_doc_open: null output"));
-    }
+    let an = unsafe { a.as_ref() }.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
+
     let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
     let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
     let doc = RsDoc::open(an, src, limits)?;
-    unsafe { *out_doc = Box::into_raw(Box::new(doc)) };
+    *out_doc = Box::into_raw(Box::new(doc));
     Ok(())
 }
 pub unsafe extern "C" fn sift_rs_doc_drop(d: *mut c_void) {
@@ -445,7 +442,7 @@ pub unsafe fn sift_rs_doc_leaf_tf(
     leaf: *const SiftQNode,
     max_term_bytes: c_int,
     out_tf: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     {
         let _f = || {
@@ -494,7 +491,7 @@ unsafe fn run_doc_bool<T>(
     arg: *const T,
     max_term_bytes: c_int,
     out_match: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     fn_name: &'static str,
     f: impl FnOnce(&mut RsDoc, &T, usize) -> Result<bool, SiftError>,
 ) -> SiftStatus {
@@ -516,7 +513,7 @@ pub unsafe fn sift_rs_doc_match(
     n: *const SiftQNode,
     max_term_bytes: c_int,
     out_match: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_doc_bool(
@@ -534,8 +531,8 @@ pub unsafe fn sift_rs_doc_recheck(
     q: *const SiftQuery,
     d: *mut RsDoc,
     max_term_bytes: c_int,
-    out_match: *mut bool,
-    err: *mut SiftErrBuf,
+    out_match: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_doc_bool(
@@ -555,19 +552,19 @@ pub unsafe fn sift_rs_query_match_doc(
     text: *const c_char,
     len: c_int,
     lim: *const SiftBm25Limits,
-    out_match: *mut bool,
+    out_match: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (Some(cq), Some(an)) = (q.as_ref(), a.as_ref()) else {
             return Err(SiftError::invalid("sift_query_match_doc: null argument"));
         };
         if cq.root.is_null() {
-            sift_pg_base::guard::write_opt(out_match, false);
+            *out_match = false;
             return Ok(());
         }
         let root = &*cq.root;
         if u32_to_qkind(root.kind) == QKind::Nothing {
-            sift_pg_base::guard::write_opt(out_match, false);
+            *out_match = false;
             return Ok(());
         }
         let limits = lim.as_ref().copied().unwrap_or_default();
@@ -577,7 +574,7 @@ pub unsafe fn sift_rs_query_match_doc(
             root,
             (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES),
         )?;
-        sift_pg_base::guard::write_opt(out_match, m);
+        *out_match = m;
         Ok(())
     }
 }

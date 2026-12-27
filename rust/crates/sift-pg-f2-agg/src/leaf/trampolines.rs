@@ -49,7 +49,7 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
     r
 }
 pub unsafe fn sift_derived_list_mvcc_cached(
-    cache: *mut *mut c_void,
+    cache: &mut *mut c_void,
     cache_cx: *mut HostMemCtx,
     dlp: *mut c_void,
     snap: *mut sift_abi::HostSnap,

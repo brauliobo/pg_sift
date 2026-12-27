@@ -7,7 +7,7 @@ pub unsafe fn cds_map_key_now_try(
     pin_p: *const c_void,
     tv_p: *const c_void,
     k_p: *mut CScanMapKey,
-    ok: *mut bool,
+    ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let v = &*vis_p.cast::<CSiftTblVis>();
@@ -210,7 +210,7 @@ pub unsafe fn cds_view_tail(v: *const c_void, e: *const c_void, ver: &mut u64) -
         sift_col_delta_view_tail(v.cast(), e.cast()).cast()
     }
 }
-pub unsafe fn cds_gb_pin_gran(gb_p: *const c_void, pin: *mut *const c_void, g: &mut u32) {
+pub unsafe fn cds_gb_pin_gran(gb_p: *const c_void, pin: &mut *const c_void, g: &mut u32) {
     unsafe {
         let gb = &*gb_p.cast::<CSiftF2GranuleBuf>();
         *pin = gb.pin.cast();
@@ -284,8 +284,8 @@ pub unsafe fn cds_point_read_try(
     gb_p: *const c_void,
     ver: u64,
     ds: *mut c_void,
-    mo: *mut *const c_void,
-    cur: *mut bool,
+    mo: &mut *const c_void,
+    cur: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *mo = ptr::null();

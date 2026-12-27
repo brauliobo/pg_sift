@@ -85,7 +85,7 @@ fn encode_payload(
 fn take_dset(
     cube: &SiftScopeCubeAccC,
     src_d: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(bool, Vec<i64>), SiftStatus> {
     unsafe {
         if src_d >= u32::from(cube.shape.ndsets) {
@@ -124,7 +124,7 @@ fn fill_cube_dsets(
     ndsets: u8,
     overflow: [bool; 2],
     ids: [&[i64]; 2],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         for d in 0..usize::from(ndsets).min(2) {
@@ -171,7 +171,7 @@ pub(super) fn read_scope_agg_items(spec: *const c_void) -> (ScopeSpecInfo, Vec<S
 pub unsafe fn sift_rs_scope_merge_begin(
     spec: *const c_void,
     out_merge: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (info, aggs) = read_scope_agg_items(spec);
     let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
@@ -230,7 +230,7 @@ pub unsafe fn sift_rs_scope_merge_add(
     spec: *const c_void,
     dset_filter_meas: i32,
     cube: *const SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if merge.is_null() || cube.is_null() {
@@ -401,7 +401,7 @@ fn emit_spilled(
     emit_fn: *const c_void,
     arg: *mut sift_abi::PgCustomScanState,
     nkeys_out: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(pg_merge_sort_perform(m.pg_ctx, err));
@@ -563,7 +563,7 @@ fn build_row_cube(
     shape: SiftScopeShapeC,
     nmeas: usize,
     row: &MergeRow,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<SiftScopeCubeAccC, SiftStatus> {
     unsafe {
         let mut cube = SiftScopeCubeAccC::default();
@@ -591,7 +591,7 @@ fn emit_in_memory(
     emit_fn: *const c_void,
     arg: *mut sift_abi::PgCustomScanState,
     nkeys_out: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let n = m.rows.len();
@@ -687,7 +687,7 @@ pub unsafe fn sift_rs_scope_merge_emit_counted(
     emit_fn: *const c_void,
     arg: *mut sift_abi::PgCustomScanState,
     nkeys_out: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if merge.is_null() {

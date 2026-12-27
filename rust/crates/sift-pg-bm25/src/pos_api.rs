@@ -19,6 +19,8 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftKeySpool {
@@ -146,7 +148,7 @@ unsafe extern "C" fn ks_sw_write(
     n: usize,
     e: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::dispatch::io::seg_sw_write((*c.cast::<KsCtx>()).sw, d.cast(), n, e) }
+    unsafe { crate::dispatch::io::seg_sw_write((*c.cast::<KsCtx>()).sw, d.cast(), n, &mut *e) }
 }
 unsafe extern "C" fn ks_tf_rewind(c: *mut c_void, e: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg_spool_rewind((*c.cast::<KsCtx>()).tf_restarts, e) }
@@ -184,7 +186,7 @@ pub(crate) unsafe fn keyspool_add_status(
     ks: *mut CSiftKeySpool,
     keys: *const u64,
     n: u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe {
         let mut ctx = KsCtx::spool_only((*ks).sp);
@@ -192,8 +194,7 @@ pub(crate) unsafe fn keyspool_add_status(
             sift_rs_ks_add(
                 (&raw mut ctx).cast::<c_void>(),
                 &KS_OPS,
-                keys,
-                n,
+                opt_slice(keys, n as usize),
                 &raw mut (*ks).last,
                 &raw mut (*ks).maxoff,
             )
@@ -207,7 +208,7 @@ pub(crate) unsafe fn keyspool_add_status(
 pub(crate) unsafe fn keyspool_read_status(
     ks: *mut CSiftKeySpool,
     r: *mut CSiftKeyRead,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe {
         let mut ctx = KsCtx::spool_only((*ks).sp);
@@ -233,7 +234,7 @@ pub(crate) unsafe fn keyspool_group_status(
     r: *mut CSiftKeyRead,
     keys: *mut u64,
     k_out: *mut u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let rs = unsafe { (*r).rs };
     if rs.is_null() {
@@ -245,11 +246,10 @@ pub(crate) unsafe fn keyspool_group_status(
         let mut ctx = KsCtx::spool_only((*r).sp);
         crate::guard::run_ffi(eb, || {
             sift_rs_ks_read_group(
-                rs,
+                &mut *rs,
                 (&raw mut ctx).cast::<c_void>(),
                 &KS_OPS,
-                keys,
-                SIFT_GRP_MAXTIDS as u32,
+                opt_slice_mut(keys, (SIFT_GRP_MAXTIDS as u32) as usize),
                 &mut k,
             )
         })
@@ -269,7 +269,7 @@ pub(crate) unsafe fn keyspool_encode_list_status(
     tf_restarts: *mut c_void,
     out_restarts: *mut c_void,
     len_out: *mut u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ctx = KsCtx {
@@ -296,8 +296,8 @@ pub(crate) unsafe fn keyspool_encode_list_status(
 pub(crate) unsafe fn sift_pos_skip(
     p: *const u8,
     end: *const u8,
-    n: *mut u32,
-    last: *mut u32,
+    n: &mut u32,
+    last: &mut u32,
 ) -> *const u8 {
     let q = unsafe { sift_rs_pos_next(p, end, n, last) };
     if q.is_null() {
@@ -321,7 +321,7 @@ unsafe extern "C" fn pos_read_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let view = unsafe { read_cursor_view(ctx) };
-    unsafe { pos_sr_read_try(view.sr, view.posoff.wrapping_add(off), dst, len, err) }
+    unsafe { pos_sr_read_try(view.sr, view.posoff.wrapping_add(off), dst, len, &mut *err) }
 }
 static POS_IO_OPS: SiftPosIoOps = SiftPosIoOps {
     read_pos: Some(pos_read_try),
@@ -337,7 +337,7 @@ unsafe extern "C" fn posbuf_reserve_cb(arg: *mut c_void, n: u32) -> *mut u32 {
     let out = arg.cast::<SiftPosBuf>();
     unsafe {
         if n > (*out).cap {
-            sift_posbuf_grow(out, n);
+            sift_posbuf_grow(&mut *out, n);
         }
         (*out).n = n;
         (*out).v
@@ -347,7 +347,7 @@ pub(super) unsafe fn post_positions_rs(
     c: *mut c_void,
     rank: u32,
     out: *mut SiftPosBuf,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let view = read_cursor_view(c);
@@ -361,7 +361,7 @@ pub(super) unsafe fn post_positions_rs(
         };
         crate::guard::run_ffi(err, || {
             sift_rs_pos_get(
-                cache,
+                &mut *cache,
                 c,
                 &POS_IO_OPS,
                 &view.meta,
@@ -434,7 +434,7 @@ pub(crate) unsafe fn sift_post_pos_ckpt_ok(r: *mut CSiftPosReader, rank: u32) ->
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_pr_ckpt_ok((*r).rs, (*r).c, &POS_IO_OPS, rank, &mut ok)
+            sift_rs_pr_ckpt_ok(&*(*r).rs, (*r).c, &POS_IO_OPS, rank, &mut ok)
         });
         raise_r3_if_err(st, &eb);
         ok

@@ -36,6 +36,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
 mod fused_build_finish;
 pub use self::fused_build_finish::*;
@@ -206,7 +207,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_begin(
             size_of::<CFuseScope>(),
             n,
             max_p as usize,
-            pbytes.as_ptr(),
+            opt_slice(pbytes.as_ptr(), n),
             MAX_ALLOC_HUGE,
             poffs.as_mut_ptr(),
             &mut lens_off,
@@ -286,9 +287,9 @@ pub(super) unsafe extern "C" fn fuse_first_key_cb(
 ) -> SiftStatus {
     unsafe {
         let pm = arg.cast::<SiftScopePairMapC>();
-        let span = sift_spm_member_at(pm, i);
+        let span = sift_spm_member_at(&*pm, i);
         *ord_out = if span.first < span.end {
-            i64::from(sift_spm_ordinal_at(pm, span.first))
+            i64::from(sift_spm_ordinal_at(&*pm, span.first))
         } else {
             -1
         };
@@ -451,8 +452,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_decide(
             if !sift_rs_f2b_fuse_plan_dim_pack(
                 fz.size,
                 n as u32,
-                ndicts.as_ptr(),
-                pbytes.as_ptr(),
+                opt_slice(ndicts.as_ptr(), (n as u32) as usize),
+                opt_slice(pbytes.as_ptr(), (n as u32) as usize),
                 MAX_ALLOC_HUGE,
                 loffs.as_mut_ptr(),
                 doffs.as_mut_ptr(),
@@ -639,7 +640,11 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
             sift_f2s_dims_seed(wb.b.cast(), (&raw const wb.dim_plan).cast());
         }
         {
-            sift_rs_f2b_fuse_flush_order(scope_nkeys.as_ptr(), nscopes as u32, fz.flush_order);
+            sift_rs_f2b_fuse_flush_order(
+                opt_slice(scope_nkeys.as_ptr(), (nscopes as u32) as usize),
+                nscopes as u32,
+                fz.flush_order,
+            );
             let _ = sift_pg_mcxt_switch(old);
         }
     }

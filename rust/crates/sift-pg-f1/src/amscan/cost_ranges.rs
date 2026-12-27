@@ -79,7 +79,7 @@ pub struct CostPlanInC {
 }
 use crate::amscan::pg_cost_paths::{sift_cpg_amcost_extract, sift_cpg_amcost_range_sel};
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_col_cost_combine(
+pub fn sift_rs_col_cost_combine(
     units: f64,
     kept: f64,
     nprobes: c_int,
@@ -101,8 +101,8 @@ pub unsafe fn sift_rs_col_cost_combine(
     nkeycolumns: c_int,
     ios_var_cols: c_int,
     rescan: f64,
-    startup_out: *mut f64,
-    total_out: *mut f64,
+    startup_out: &mut f64,
+    total_out: &mut f64,
 ) {
     let kept_units = kept * units;
     let repeat = loop_count.max(1.0);
@@ -162,10 +162,9 @@ pub unsafe fn sift_rs_col_cost_combine(
         + index_pages * cpu_tuple_cost / repeat
         + fetch_term
         + idx_rows * (scale * emit_per_row + cpu_index_tuple_cost);
-    unsafe {
-        *startup_out = startup;
-        *total_out = total.max(rescan);
-    }
+
+    *startup_out = startup;
+    *total_out = total.max(rescan);
 }
 pub unsafe fn sift_rs_range_meets_i64(
     lo: i64,
@@ -546,8 +545,8 @@ pub unsafe fn sift_rs_col_amcostestimate(
             inp.nkeycolumns,
             inp.ios_var_cols,
             inp.rescan,
-            startup,
-            total,
+            &mut *startup,
+            &mut *total,
         );
         *sel = inp.index_selectivity;
         *corr = if nprobes > 0 { tid } else { 0.0 };

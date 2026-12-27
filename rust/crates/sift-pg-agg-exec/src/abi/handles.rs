@@ -170,7 +170,7 @@ unsafe extern "C" fn winx_drop_cb(p: *mut c_void) {
 }
 pub unsafe fn sift_winx_create(
     cx: *mut HostMemCtx,
-    spec: *const CSiftWinxSpec,
+    spec: &CSiftWinxSpec,
     next: Option<WinxNextFn>,
     src: *mut c_void,
     emit: Option<WinxEmitFn>,
@@ -179,7 +179,7 @@ pub unsafe fn sift_winx_create(
     unsafe {
         pwt_pg_entry(|| {
             let w = mcxt_alloc0(cx, size_of::<CSiftWinx>())?.cast::<CSiftWinx>();
-            let rs = Box::into_raw(crate::win::winx_exports::create(&*spec)?).cast();
+            let rs = Box::into_raw(crate::win::winx_exports::create(spec)?).cast();
             (*w).rs = rs;
             (*w).own = c_try(|| sift_rs_own(cx, rs, winx_drop_cb))?;
             (*w).next = next;
@@ -569,7 +569,7 @@ pub unsafe fn sift_win_carry_open(
                 max_bytes,
             };
             let c = mcxt_alloc(cx, size_of::<CSiftWinCarry>())?.cast::<CSiftWinCarry>();
-            (*c).rs = sift_rs_win_carry_create(&raw const cs);
+            (*c).rs = sift_rs_win_carry_create(&cs);
             (*c).own = c_try(|| sift_rs_own(cx, (*c).rs, sift_rs_win_carry_drop))?;
             Ok(c)
         })

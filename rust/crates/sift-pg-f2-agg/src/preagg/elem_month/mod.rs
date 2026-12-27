@@ -209,9 +209,9 @@ pub unsafe fn sift_agg_preagg_find_date_span(
     preds: *const SiftColPred,
     npred: c_int,
     schema: *const SiftColSchema,
-    lo_idx_out: *mut c_int,
-    hi_idx_out: *mut c_int,
-    date_leaf_out: *mut c_int,
+    lo_idx_out: &mut c_int,
+    hi_idx_out: &mut c_int,
+    date_leaf_out: &mut c_int,
     split_out: *mut CSiftPreaggMonthDaySplit,
 ) -> bool {
     unsafe {
@@ -266,14 +266,8 @@ pub unsafe fn sift_agg_preagg_find_date_span(
         true
     }
 }
-pub unsafe fn sift_agg_preagg_cube_is_month_for_leaf(
-    cd: *const CSiftPreaggCubeDesc,
-    date_leaf: c_int,
-) -> bool {
-    if cd.is_null() {
-        return false;
-    }
-    let cdr = unsafe { &*cd };
+pub fn sift_agg_preagg_cube_is_month_for_leaf(cd: &CSiftPreaggCubeDesc, date_leaf: c_int) -> bool {
+    let cdr = cd;
     let (mut has_month, mut has_day) = (false, false);
     for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
         if c_int::from(cdr.dim_leaf[d]) != date_leaf {
@@ -287,14 +281,8 @@ pub unsafe fn sift_agg_preagg_cube_is_month_for_leaf(
     }
     has_month && !has_day
 }
-pub unsafe fn sift_agg_preagg_cube_is_day_for_leaf(
-    cd: *const CSiftPreaggCubeDesc,
-    date_leaf: c_int,
-) -> bool {
-    if cd.is_null() {
-        return false;
-    }
-    let cdr = unsafe { &*cd };
+pub fn sift_agg_preagg_cube_is_day_for_leaf(cd: &CSiftPreaggCubeDesc, date_leaf: c_int) -> bool {
+    let cdr = cd;
     for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
         if c_int::from(cdr.dim_leaf[d]) == date_leaf && is_date_day_dim(cdr.dim_kind[d]) {
             return true;
@@ -335,7 +323,7 @@ pub unsafe fn sift_agg_preagg_date_bounds_month_viable(
     npred: c_int,
     date_leaf: c_int,
     allow_partial: bool,
-    decided: *mut bool,
+    decided: &mut bool,
 ) -> bool {
     unsafe {
         *decided = false;

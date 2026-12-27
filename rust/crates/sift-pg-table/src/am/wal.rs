@@ -60,7 +60,7 @@ pub unsafe fn sift_rs_tbl_wal_validate(info: u8, data: *const u8, len: u32) -> b
 }
 pub unsafe fn sift_rs_tbl_wal_desc(
     info: u8,
-    data: *const u8,
+    data: &[u8],
     len: u32,
     dst: *mut c_char,
     cap: usize,
@@ -70,7 +70,7 @@ pub unsafe fn sift_rs_tbl_wal_desc(
             return 0;
         }
         let mut text = String::with_capacity(80);
-        let bytes = opt_slice(data, len as usize);
+        let bytes = data;
         let valid = TblWalOp::from_info(info).is_some()
             && bytes.len() >= SIFT_TBL_CHANGE_HDR_SIZE
             && TblChangeHeader::decode(&bytes[..SIFT_TBL_CHANGE_HDR_SIZE])
@@ -118,7 +118,7 @@ pub unsafe fn sift_rs_tbl_wal_check_size(
     relname: *const c_char,
     newlen: u64,
     oldlen: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -240,7 +240,13 @@ pub unsafe extern "C" fn sift_tbl_wal_rm_desc(buf: *mut c_void, record: *mut c_v
         let (info, data, len) = record_info(record);
         let mut tmp: [c_char; 128] = [0; 128];
         {
-            let n = sift_rs_tbl_wal_desc(info, data, len, tmp.as_mut_ptr(), tmp.len());
+            let n = sift_rs_tbl_wal_desc(
+                info,
+                opt_slice(data, len as usize),
+                len,
+                tmp.as_mut_ptr(),
+                tmp.len(),
+            );
             let mut eb = sift_abi::SiftErrBuf::default();
             let _ = sift_host_stringinfo_append(buf, tmp.as_ptr().cast(), n, &mut eb);
         }

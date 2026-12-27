@@ -50,12 +50,8 @@ pub unsafe fn sift_rs_f1_inspect_dir_summary(
         *out = sum;
     }
 }
-pub unsafe fn sift_rs_f1_inspect_progress_total(
-    segs: *const CSiftSegEntry,
-    nsegs: i32,
-    promote: bool,
-) -> i64 {
-    if nsegs <= 0 || segs.is_null() {
+pub fn sift_rs_f1_inspect_progress_total(segs: &[CSiftSegEntry], nsegs: i32, promote: bool) -> i64 {
+    if nsegs <= 0 || segs.is_empty() {
         return 0;
     }
     let want = if promote {
@@ -63,26 +59,25 @@ pub unsafe fn sift_rs_f1_inspect_progress_total(
     } else {
         SiftSegKind::Immutable as u8
     };
-    let slice = unsafe { slice::from_raw_parts(segs, nsegs as usize) };
+    let slice = segs;
     slice.iter().filter(|e| e.kind == want).count() as i64
 }
-pub unsafe fn sift_rs_f1_inspect_status_bytes(
+pub fn sift_rs_f1_inspect_status_bytes(
     relation_blocks: i64,
     free_blocks: i64,
     data_bytes: i64,
-    size_out: *mut i64,
-    meta_out: *mut i64,
-    used_out: *mut i64,
+    size_out: &mut i64,
+    meta_out: &mut i64,
+    used_out: &mut i64,
 ) {
     let size = relation_blocks * (SIFT_BLCKSZ as i64);
     let free = free_blocks * (SIFT_BLCKSZ as i64);
     let meta = (size - data_bytes - free).max(0);
     let used = size - free;
-    unsafe {
-        sift_pg_base::guard::write_opt(size_out, size);
-        sift_pg_base::guard::write_opt(meta_out, meta);
-        sift_pg_base::guard::write_opt(used_out, used);
-    }
+
+    *size_out = size;
+    *meta_out = meta;
+    *used_out = used;
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_verify_run(
@@ -96,7 +91,7 @@ pub(crate) unsafe fn sift_rs_f1_verify_run(
     cxt_out: *mut *mut c_void,
     snap_out: *mut *mut sift_abi::HostSnap,
     errctx: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {

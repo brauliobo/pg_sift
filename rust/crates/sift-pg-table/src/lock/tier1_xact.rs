@@ -83,8 +83,8 @@ unsafe extern "C" fn retag_holder_cb(t: *const CSiftTouched, parent: u32) {
                 if same < 0 {
                     (*e).holders[i as usize].subxid = parent;
                 } else {
-                    let m = sift_hold_mode(e, same).max(sift_hold_mode(e, i));
-                    sift_hold_set_mode(e, same, m);
+                    let m = sift_hold_mode(&*e, same).max(sift_hold_mode(&*e, i));
+                    sift_hold_set_mode(&mut *e, same, m);
                     sift_hold_drop(e, i);
                 }
                 break;

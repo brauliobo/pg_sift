@@ -25,7 +25,11 @@ pub unsafe fn sift_colw_sel_copy(
     unit: *const SiftColUnitC,
     base: *const SiftColSelC,
 ) -> *mut SiftColSelC {
-    unsafe { pg_global::result_out(ptr::null_mut(), |o| sift_rs_colw_sel_copy(unit, &*base, o)) }
+    unsafe {
+        pg_global::result_out(ptr::null_mut(), |o| {
+            sift_rs_colw_sel_copy(&*unit, &*base, o)
+        })
+    }
 }
 pub unsafe fn sift_colw_ovf_rows(
     unit: *const SiftColUnitC,
@@ -130,7 +134,7 @@ pub unsafe extern "C" fn sift_f1_source_range(
     range: *const SiftF1RangeC,
     cube: *const c_void,
 ) {
-    unsafe { pg_global::result(|| sift_rs_f1_source_range(base, range, cube)) };
+    unsafe { pg_global::result(|| sift_rs_f1_source_range(base, &*range, cube)) };
 }
 pub unsafe extern "C" fn sift_f1_par_plan(
     heap: *mut HostRel,

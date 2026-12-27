@@ -8,6 +8,7 @@ use super::codec_kern::{
 use core::arch::x86_64::*;
 use core::ffi::c_void;
 use core::slice;
+use sift_pg_base::guard::opt_slice;
 use sift_simd::bits::{bytes_to_bits_avx2, count_nonzero_u8_avx2};
 use sift_simd::codec::{
     alp_f8_from_keys_avx2, alprd_decode_f8_avx2, bss_decode_f8_avx2, bss_encode_f8_avx2,
@@ -544,10 +545,8 @@ pub(crate) unsafe extern "C" fn cc_alprd_decode_f8_avx2(
 ) -> bool {
     unsafe {
         call_alprd_f8(
-            codes,
-            clen,
-            rights,
-            rlen,
+            opt_slice(codes, clen as usize),
+            opt_slice(rights, rlen as usize),
             dict,
             nd,
             rb,

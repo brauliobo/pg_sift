@@ -71,7 +71,7 @@ fn is_our_cb(cb: &CErrorContextCallback) -> (bool, bool) {
 pub(crate) unsafe fn sift_rs_r3_errctx_name(
     relid: u32,
     out_ptr: *mut *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut tmp: [c_char; SIFT_ERRCTX_NAME_LEN] = [0; SIFT_ERRCTX_NAME_LEN];
@@ -188,7 +188,7 @@ thread_local! {
 static EXTEND_OWNER_MARKER: u8 = 0;
 pub(crate) unsafe fn sift_rs_r3_extension_prepare(
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_errctx_freeze(rel.cast());
@@ -197,8 +197,8 @@ pub(crate) unsafe fn sift_rs_r3_extension_prepare(
 }
 pub unsafe fn sift_rs_r3_extension_lock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        st_try!(sift_rs_r3_extension_prepare(rel, err));
-        st_try!(sift_r3_host_lock_rel_ext(rel, err));
+        st_try!(sift_rs_r3_extension_prepare(rel, &mut *err));
+        st_try!(sift_r3_host_lock_rel_ext(rel, &mut *err));
         let lr = sift_r3_host_rel_lock_id(rel);
         LAST_EXTENSION.with(|c| c.set(lr));
         SiftStatus::Ok
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to_bas(
     nblocks: u32,
     bas: *mut c_void,
     out_buf: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         st_try!(sift_r3_host_test_disk_full(nblocks, err));
@@ -247,7 +247,7 @@ pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to(
     rel: *mut HostRel,
     nblocks: u32,
     out_buf: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let bas = sift_r3_host_maint_ring();
@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_rs_r3_extend_zeroed_locked_to(
     mut eof: u32,
     nblocks: u32,
     out_eof: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         st_try!(sift_r3_host_test_disk_full(nblocks, err));
@@ -287,7 +287,7 @@ pub unsafe fn sift_rs_r3_check_step(
     unsafe {
         st_try!(sift_r3_host_check_interrupts(err));
         if ck.is_null() {
-            let st = sift_r3_host_check_run_direct(step, arg, err);
+            let st = sift_r3_host_check_run_direct(step, arg, &mut *err);
             if st == SiftStatus::Ok {
                 *out_ok = true;
             }
@@ -305,17 +305,17 @@ pub unsafe fn sift_rs_r3_check_step(
             c.cx.cast(),
             &mut edata,
             &mut sqlerrcode,
-            err
+            &mut *err
         ));
         if edata.is_null() {
             *out_ok = true;
             return SiftStatus::Ok;
         }
         if !sift_r3_host_check_is_problem(sqlerrcode) {
-            return sift_r3_host_check_rethrow_edata(edata, err);
+            return sift_r3_host_check_rethrow_edata(edata, &mut *err);
         }
         st_try!(sift_r3_host_check_put_problem_and_free(
-            ck, segment, edata, err
+            ck, segment, edata, &mut *err
         ));
         c.nproblems += 1;
         *out_ok = false;
@@ -328,11 +328,11 @@ pub(crate) unsafe fn sift_rs_r3_check_relation(
     heapallindexed: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_r3_host_check_dispatch_rel(ck, relid, heapallindexed, err) }
+    unsafe { sift_r3_host_check_dispatch_rel(ck, relid, heapallindexed, &mut *err) }
 }
 pub(crate) unsafe fn sift_rs_r3_check_validate_max(
     max_problems: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if max_problems < 1 {
         return unsafe {

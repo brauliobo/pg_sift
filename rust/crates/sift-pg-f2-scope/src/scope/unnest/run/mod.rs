@@ -683,7 +683,7 @@ unsafe fn open_run_with_router(
     router: *const c_void,
     stats: *mut c_void,
     star: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         crate::check_status(unnest_open_run_inner(
@@ -722,7 +722,7 @@ pub unsafe fn sift_rs_agg_unnest_scan_rows(
     snap: *mut sift_abi::HostSnap,
     router: *const c_void,
     stats: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let u = &mut *u_ptr.cast::<CUnRun>();
@@ -785,7 +785,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
             router,
             stats,
             star,
-            err,
+            &mut *err,
         ) {
             Ok(a) => a,
             Err(st) => return st,
@@ -798,7 +798,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
                 st = unnest_pull_begin_inner(u, map, snap, err);
             }
             if st == SiftStatus::Ok && map.is_null() && !star.is_null() {
-                st = u_pg_star_attach(star, u.pipe, true, err);
+                st = u_pg_star_attach(star, u.pipe, true, &mut *err);
             }
             if st == SiftStatus::Ok {
                 let (x, spec) = (&*u.x, &*u.spec);
@@ -831,7 +831,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
                     for c in 0..(u.nel as usize) {
                         eused |= u32::from(u.eused[c]) << c;
                     }
-                    st = u_pg_un_pairs_new(u.pipe, u.ncols, u.nel, eused, &mut u.pairs, err);
+                    st = u_pg_un_pairs_new(u.pipe, u.ncols, u.nel, eused, &mut u.pairs, &mut *err);
                     if st == SiftStatus::Ok {
                         st = agg_unnest_par_inner(u, spec_p.cast(), g, eused, &mut ran_par, err);
                     }
@@ -844,7 +844,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run(
                             break;
                         }
                         if !star.is_null() {
-                            st = u_pg_star_attach(star, u.pipe, true, err);
+                            st = u_pg_star_attach(star, u.pipe, true, &mut *err);
                             if st != SiftStatus::Ok {
                                 break;
                             }

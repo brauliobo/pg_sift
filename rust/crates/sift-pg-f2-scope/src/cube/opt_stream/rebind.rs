@@ -463,7 +463,7 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
     opt: *mut SiftOptWritersC,
     blk: *mut c_void,
     mdir_rel_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut cells = vec![SiftScopeMonthCellC::default(); nmonths as usize];

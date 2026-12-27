@@ -67,7 +67,7 @@ unsafe fn ensure_mtab_ent(
     mcxt: *mut sift_abi::HostMemCtx,
     key: &[u8],
     slot: &mut *mut CWbufTermEnt,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if slot.is_null() {
@@ -307,7 +307,7 @@ unsafe fn wbuf_phrase_holds(
 }
 pub(crate) unsafe fn bind_wbuf_rs(
     p: &mut CSiftPlan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let nl = p.nleaves.max(0) as usize;
@@ -613,7 +613,7 @@ pub(crate) unsafe fn bind_wbuf_rs(
 pub(crate) unsafe fn import_wbuf_rs(
     p: &mut CSiftPlan,
     h: &CSharedBind,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     if h.nleaves != p.nleaves {
         return Err(set_err(

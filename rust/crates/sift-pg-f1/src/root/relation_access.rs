@@ -42,6 +42,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 use std::ffi::CString;
 use std::sync::atomic::Ordering;
@@ -445,7 +446,7 @@ unsafe fn zones_new_rs(
         (*zs).stride = 1;
         (*zs).lo = ptrs;
         (*zs).hi = ptrs.add(nc);
-        for (c, d) in sift_pg_base::guard::opt_slice(defs, nc).iter().enumerate() {
+        for (c, d) in opt_slice(defs, nc).iter().enumerate() {
             if d.store == SIFT_COLS_INT && d.kind != SIFT_COLK_GROUP {
                 *(*zs).lo.add(c) =
                     alloc_huge_in(cx, SIFT_COL_ZONE_SAMPLE as usize * size_of::<i64>(), false)?
@@ -512,13 +513,13 @@ pub(crate) unsafe fn rc_fold_init_leaf_rs(
 }
 pub(crate) unsafe fn rc_fold_finish_leaf_rs(
     schema: *const SiftColSchema,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
+
     st: *mut SiftColLeafStatsC,
     zs_p: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let entries = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
+        let entries = segs;
         let sc = &*schema;
         let nc = sc.ncols.max(0) as usize;
         let (mut total, mut rootless) = (0.0f64, 0.0f64);
@@ -572,7 +573,7 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
     }
 }
 pub(crate) unsafe fn rc_fold_pre_add_rs(
-    spec_p: *const SiftCPaggSpecC,
+    spec_p: &SiftCPaggSpecC,
     census_p: &SiftCPaggCensusC,
     nsb: u32,
     is_scope: bool,
@@ -582,13 +583,7 @@ pub(crate) unsafe fn rc_fold_pre_add_rs(
     su: u32,
     pre_p: *mut c_void,
 ) {
-    let (sp, cen, pre) = unsafe {
-        (
-            &*spec_p,
-            &*census_p,
-            &mut *(pre_p.cast::<SiftColPreStatsC>()),
-        )
-    };
+    let (sp, cen, pre) = unsafe { (spec_p, &*census_p, &mut *(pre_p.cast::<SiftColPreStatsC>())) };
     let w = if cen.units > 0 {
         f64::from(nsb) / f64::from(cen.units)
     } else {

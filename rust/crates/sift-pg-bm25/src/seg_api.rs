@@ -150,7 +150,7 @@ pub unsafe fn sift_segw_receive_term(
     };
 }
 pub unsafe fn sift_segw_adopt_fst(w: *mut CSiftSegmentWriter, sp: *mut c_void, estimate: u64) {
-    unsafe { checked_call(|eb| sift_rs_r3_segw_adopt_fst(w, sp, estimate, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_segw_adopt_fst(&*w, sp, estimate, eb)) };
 }
 pub unsafe fn sift_segw_range_entry(
     ent: *mut c_void,
@@ -199,19 +199,19 @@ pub unsafe fn sift_seg_open_once(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn docmap(seg: *mut CSiftSegment) -> *mut CDocMap {
     let mut dm = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_docmap(seg, &mut dm, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_docmap(&mut *seg, &mut dm, eb)) };
     dm
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loaded(seg: *mut CSiftSegment, dc: *const CSiftDocChunk) -> *mut CDocMap {
     let mut dm = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_loaded(seg, dc, &mut dm, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_loaded(&mut *seg, &*dc, &mut dm, eb)) };
     dm
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn indexed(seg: *mut CSiftSegment, dc: *const CSiftDocChunk) -> *mut CDocMap {
     let mut dm = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_indexed(seg, dc, &mut dm, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_indexed(seg, &*dc, &mut dm, eb)) };
     dm
 }
 pub unsafe extern "C" fn sift_seg_docs_next(
@@ -228,7 +228,7 @@ pub unsafe fn sift_seg_docs(seg: *mut CSiftSegment, sb: u32, dc: &mut CSiftDocCh
 }
 pub unsafe extern "C" fn sift_seg_sb_dirty(seg: *mut CSiftSegment, sb: u32) -> bool {
     let mut ok = false;
-    unsafe { checked_call(|eb| sift_rs_r3_seg_sb_dirty(seg, sb, &mut ok, eb)) };
+    unsafe { checked_call(|eb| sift_rs_r3_seg_sb_dirty(&mut *seg, sb, &mut ok, eb)) };
     ok
 }
 pub unsafe extern "C" fn sift_seg_page(
@@ -248,7 +248,7 @@ pub unsafe fn sift_seg_attr_ncols(seg: *mut CSiftSegment) -> c_int {
     n
 }
 pub unsafe fn sift_seg_block_attr(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
     block: c_int,
     want: u32,

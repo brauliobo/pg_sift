@@ -83,20 +83,19 @@ pub struct CSpillHostOps {
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
 }
-pub unsafe fn sift_rs_esc_eff_caps(
+pub fn sift_rs_esc_eff_caps(
     base_rel_cap: u32,
     mode: c_int,
     backend_cache_kb: c_int,
     temp_file_limit: c_int,
-    part_cap: *mut u32,
-    rel_cap: *mut u32,
+    part_cap: &mut u32,
+    rel_cap: &mut u32,
 ) {
     let lim = host_limit(c"rowlock_escalate_at", SIFT_ROWLOCK_ESCALATE_AT as i64) as u32;
     let (pc, rc) = spill::esc_eff_caps(lim, base_rel_cap, mode, backend_cache_kb, temp_file_limit);
-    unsafe {
-        sift_pg_base::guard::write_opt(part_cap, pc);
-        sift_pg_base::guard::write_opt(rel_cap, rc);
-    }
+
+    *part_cap = pc;
+    *rel_cap = rc;
 }
 pub fn sift_rowlock_spill_can_write() -> bool {
     SPILL.with(|cell| cell.borrow().runs.len() < SIFT_SPILL_MAX_RUNS)

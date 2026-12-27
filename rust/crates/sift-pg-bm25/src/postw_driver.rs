@@ -361,11 +361,11 @@ pub unsafe fn sift_rs_pw_drop(w: *mut RsPostw) {
         drop(unsafe { Box::from_raw(w) });
     }
 }
-pub unsafe fn sift_rs_pw_set_field(w: *mut RsPostw, field: c_int) {
-    unsafe { (*w).0.set_field(field) };
+pub fn sift_rs_pw_set_field(w: &mut RsPostw, field: c_int) {
+    w.0.set_field(field);
 }
-pub unsafe fn sift_rs_pw_set_opt(w: *mut RsPostw, which: c_int, val: u64) {
-    let d = unsafe { &mut (*w).0 };
+pub fn sift_rs_pw_set_opt(w: &mut RsPostw, which: c_int, val: u64) {
+    let d = &mut w.0;
     match which {
         0 => d.posblk = true,
         1 => d.fmt64 = true,
@@ -379,23 +379,17 @@ pub unsafe fn sift_rs_pw_set_opt(w: *mut RsPostw, which: c_int, val: u64) {
 pub unsafe fn sift_rs_pw_add(
     w: *mut RsPostw,
     ctx: *mut c_void,
-    ops: *const SiftPostwHostOps,
-    keys: *const u64,
-    tf: *const u8,
-    dl: *const u16,
+    ops: &SiftPostwHostOps,
+    keys: &[u64],
+    tf: &[u8],
+    dl: &[u16],
     n: c_int,
     pos: *const u8,
     poslen: *const u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nu = n.max(0) as usize;
-        let (d, ops_v, ks, tfs, dls) = (
-            &mut (*w).0,
-            *ops,
-            opt_slice(keys, nu),
-            opt_slice(tf, nu),
-            opt_slice(dl, nu),
-        );
+        let (d, ops_v, ks, tfs, dls) = (&mut (*w).0, *ops, keys, tf, dl);
         let (pos_opt, pl_opt) = if !pos.is_null() && !poslen.is_null() {
             let pls = opt_slice(poslen, nu);
             let total: usize = pls.iter().map(|&x| x as usize).sum();
@@ -411,14 +405,13 @@ pub unsafe fn sift_rs_pw_add(
 pub unsafe fn sift_rs_pw_add_source(
     w: *mut RsPostw,
     ctx: *mut c_void,
-    ops: *const SiftPostwHostOps,
+    ops: &SiftPostwHostOps,
     key: u64,
     tf: u8,
     dl: u16,
-    prefix: *const u8,
-    len: usize,
+    prefix: &[u8],
 ) -> Result<(), sift_host::SiftError> {
-    let (d, ops_v, pfx) = unsafe { (&mut (*w).0, *ops, opt_slice(prefix, len)) };
+    let (d, ops_v, pfx) = unsafe { (&mut (*w).0, *ops, prefix) };
     let mut host = PwHost { ctx, ops: ops_v };
     d.add_source(&mut host, key, tf, dl, pfx)
 }
@@ -427,7 +420,7 @@ pub unsafe fn sift_rs_pw_end_term(
     ctx: *mut c_void,
     ops: *const SiftPostwHostOps,
     info_out: *mut SiftTermInfo,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

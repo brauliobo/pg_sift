@@ -247,7 +247,7 @@ pub unsafe fn sift_store_prefetch_was_offered(r: *mut c_void, g: u32, answered: 
         false
     }
 }
-unsafe fn emit_prefetch_spans(p: *mut c_void, spans: &[[u32; 2]], err: *mut SiftErrBuf) {
+unsafe fn emit_prefetch_spans(p: *mut c_void, spans: &[[u32; 2]], err: &mut SiftErrBuf) {
     let store_part = p.cast::<CSiftStorePart>();
     unsafe {
         let s = (*store_part).s;
@@ -359,7 +359,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
                 lo = sp[0];
             }
             while lo < hi && taken < win {
-                let want = sift_f2as_pg_store_pf_granule_wanted(p, lo, err);
+                let want = sift_f2as_pg_store_pf_granule_wanted(p, lo, &mut *err);
                 return_on_error!(err);
                 if want {
                     spans.push(lo);
@@ -379,7 +379,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
         }
         (*r).pf_span = pf_span;
         (*r).pf_g = pf_g;
-        emit_prefetch_spans(p, &spans.spans[..spans.len], err);
+        emit_prefetch_spans(p, &spans.spans[..spans.len], &mut *err);
     })();
     err_status(err)
 }
@@ -412,7 +412,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(
         let mut taken = 0usize;
         let mut g = g_lo;
         while g < g_hi && taken < win {
-            let want = sift_f2as_pg_store_pf_granule_wanted(p, g, err);
+            let want = sift_f2as_pg_store_pf_granule_wanted(p, g, &mut *err);
             return_on_error!(err);
             if want {
                 spans.push(g);
@@ -420,14 +420,14 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(
             g += 1;
             taken += 1;
         }
-        emit_prefetch_spans(p, &spans.spans[..spans.len], err);
+        emit_prefetch_spans(p, &spans.spans[..spans.len], &mut *err);
     })();
     err_status(err)
 }
 pub(crate) unsafe fn sift_r3_rs_store_prefetch_advance(
     p: *mut c_void,
     cur_g: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let store_part = p.cast::<CSiftStorePart>();
     unsafe {
@@ -439,7 +439,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_advance(
 }
 pub(crate) unsafe fn sift_r3_rs_store_prefetch_close(
     p: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let store_part = p.cast::<CSiftStorePart>();
     unsafe {

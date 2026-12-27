@@ -196,7 +196,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                                 st.as_mut_ptr().cast(),
                                 &raw mut nl,
                             );
-                            c_try(|| sift_hbytes_reset(&raw mut (*l).keys))?;
+                            c_try(|| sift_hbytes_reset(&mut (*l).keys))?;
                             h.hash64 = group_keys_put(
                                 g,
                                 set,
@@ -266,7 +266,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                         }
                     }
                     sift_ht_clear(&raw mut (*set).ht);
-                    if (sift_ht_bytes(&raw const (*set).ht) as u64) >= sift_agg_par_share((*e).hdr)
+                    if (sift_ht_bytes(&(*set).ht) as u64) >= sift_agg_par_share((*e).hdr)
                         && (*set).ht.capacity > SIFT_HT_MIN_SLOTS
                     {
                         let target = ((*set).ht.capacity / 2).max(SIFT_HT_MIN_SLOTS);

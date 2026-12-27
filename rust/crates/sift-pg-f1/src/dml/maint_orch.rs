@@ -13,6 +13,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 #[derive(Copy, Clone, Debug)]
 pub struct CF1MaintOp {
     pub p0: *mut c_void,
@@ -61,7 +62,14 @@ fn promote_sealed_impl(
     let (nsegs, pressure) = (prep.i0, prep.b0);
     let mut promoted: c_int = 0;
     let res = unsafe {
-        sift_rs_f1_promote_sealed(pctx, metas, nsegs, oldest, vacuum, pressure, &mut promoted)
+        sift_rs_f1_promote_sealed(
+            pctx,
+            opt_slice(metas, nsegs.max(0) as usize),
+            oldest,
+            vacuum,
+            pressure,
+            &mut promoted,
+        )
     };
     let mut fin = CF1MaintOp {
         p0: rel.cast(),

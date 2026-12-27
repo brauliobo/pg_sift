@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_read_batch(
     unsafe {
         sift_tier_phase_visit(PHASE_READ_BATCH);
         rc_out.write(SIFT_TIER_OK);
-        let (cache, host, r) = (&mut *c, host_mut(c), &*ref_p);
+        let (cache, host, r) = (&mut *c, host_mut(&*c), &*ref_p);
         let creqs = opt_slice(reqs, nreqs.max(0) as usize);
         let treqs: Vec<TierReadReq> = creqs
             .iter()
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_rs_tier_cache_prime(
         if !sift_r3_be_has_get_batch(be) {
             return Ok(());
         }
-        let (cache, host) = (&mut *c, host_mut(c));
+        let (cache, host) = (&mut *c, host_mut(&*c));
         let count_in = n.max(0) as usize;
         let (kslice, rslice) = (opt_slice(keys, count_in), opt_slice(refs, count_in));
         let mut items: Vec<(usize, u32, u64, u32)> = Vec::new();

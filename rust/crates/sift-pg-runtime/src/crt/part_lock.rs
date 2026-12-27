@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_rs_r3_part_lock_conditional(
     part_id: u32,
     mode: i32,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut base = core::ptr::null_mut();
@@ -58,7 +58,7 @@ pub(crate) unsafe fn sift_rs_r3_part_lock_conditional(
 pub(crate) unsafe fn sift_rs_r3_part_unlock(
     locator: *const CRelFileLocator,
     part_id: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut base = core::ptr::null_mut();
@@ -75,7 +75,7 @@ unsafe fn resolve_stripe_pair(
     locator: *const CRelFileLocator,
     part_a: u32,
     part_b: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut c_void, usize, usize), SiftStatus> {
     unsafe {
         let mut base = core::ptr::null_mut();
@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_rs_r3_part_lock_pair(
     part_a: u32,
     part_b: u32,
     lw_exclusive: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (base, lo, hi) =
@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_rs_r3_part_unlock_pair(
     locator: *const CRelFileLocator,
     part_a: u32,
     part_b: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (base, lo, hi) =
@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_r3_part_lock_acquire(
     out_ok: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_r3_host_part_lock_acquire(rel, part_id, kind, mode, nowait, out_ok, err) }
+    unsafe { sift_r3_host_part_lock_acquire(rel, part_id, kind, mode, nowait, out_ok, &mut *err) }
 }
 pub unsafe extern "C" fn sift_part_lock_release(
     rel: *mut HostRel,
@@ -164,7 +164,7 @@ pub(crate) unsafe fn sift_rs_r3_part_append_counter(
     part_id: u32,
     cd: bool,
     out_ptr: *mut *mut AtomicU64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut slots = core::ptr::null_mut();
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_rs_r3_part_appends_read(
     part_id: u32,
     cd: bool,
     out_val: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ctr = core::ptr::null_mut();

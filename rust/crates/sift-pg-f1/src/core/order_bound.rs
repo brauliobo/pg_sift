@@ -73,16 +73,12 @@ pub unsafe fn sift_colk_bound_pack(ctx: &OrderCtxC, bk: &BoundKeyC, out: *mut Si
     }
     unsafe { *out = bound_to_c(b) };
 }
-pub unsafe fn sift_colk_bound_unpack(
-    ctx: *const OrderCtxC,
-    b: *const SiftBoundC,
-    bk: *mut BoundKeyC,
-) {
+pub unsafe fn sift_colk_bound_unpack(ctx: &OrderCtxC, b: *const SiftBoundC, bk: *mut BoundKeyC) {
     unsafe {
-        if ctx.is_null() || b.is_null() || bk.is_null() {
+        if b.is_null() || bk.is_null() {
             return;
         }
-        let (cr, br) = (&*ctx, &*b);
+        let (cr, br) = (ctx, &*b);
         let sb = bound_from_c(br);
         let mut out = lowest_bound();
         let nb = (cr.nleaf.max(0) as usize).min(SIFT_BOUND_COMPS);

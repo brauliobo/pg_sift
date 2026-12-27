@@ -27,7 +27,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn group_dist_slots_by_gid(
     ht: &CSiftSaltedHT,
-    out: *mut *mut *const CSiftAggSlot64,
+    out: &mut *mut *const CSiftAggSlot64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ht_ref = &*ht;
@@ -245,7 +245,7 @@ pub unsafe fn sift_rs_group_dist_fold_value(
     text: *const u8,
     len: u32,
     is_text: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let set0 = (*g).set;
@@ -311,7 +311,7 @@ unsafe fn dist_state_release(set: *mut CAggSet) {
         group_dist_dict_pairs_free(owner.cast(), set.cast());
     }
 }
-pub unsafe fn alloc_i32_pair(n: usize, err: *mut SiftErrBuf) -> Option<(*mut i32, *mut i32)> {
+pub unsafe fn alloc_i32_pair(n: usize, err: &mut SiftErrBuf) -> Option<(*mut i32, *mut i32)> {
     unsafe {
         let a = alloc_pg_bytes(ptr::null_mut(), n * 4, 4, false, err).cast::<i32>();
         let b = alloc_pg_bytes(ptr::null_mut(), n * 4, 4, false, err).cast::<i32>();
@@ -452,7 +452,7 @@ pub(crate) unsafe fn group_dist_count(
         Ok(sift_distinct_count(dist, k))
     }
 }
-pub unsafe fn sift_rs_group_dist_finish(g: *mut CSiftAggGroup, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_group_dist_finish(g: *mut CSiftAggGroup, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         group_dist_note_peak(g.cast());
         (*g).dist_done = true;

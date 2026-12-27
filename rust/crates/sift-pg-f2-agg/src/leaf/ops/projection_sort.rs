@@ -22,7 +22,7 @@ pub(crate) unsafe fn sift_pg_ps_pack_ints(
     proj: *const c_char,
     lim: *mut c_void,
     off: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let mut ints: *mut c_void = ptr::null_mut();
     for i in 0..n as usize {
@@ -54,7 +54,7 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
     econtext: *mut sift_abi::PgExprContext,
     sk: *mut c_void,
     null_arg: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let a_list = unsafe { pg_list_nth(k.cast(), 0) };
     let arg = unsafe { pg_list_nth(k.cast(), 1) };
@@ -179,7 +179,7 @@ pub(crate) unsafe fn sift_pg_ps_order_key(
     nf_out: &mut bool,
     nn_out: &mut bool,
     opf_ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let mut a = leaf::custom_scan::PathkeySortop::new(1, root, rel.cast(), pk.cast_mut());
     if unsafe { a.call(err) } != SiftStatus::Ok || !a.flag0 {
@@ -223,7 +223,7 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
     d0: *mut c_void,
     f0: *mut f64,
     f1: *mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut a = F2AggLeafArgs::default();
@@ -434,7 +434,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-unsafe fn ps_eval_qual(node: *mut c_void, b: &mut CProjSortBody, err: *mut SiftErrBuf) -> bool {
+unsafe fn ps_eval_qual(node: *mut c_void, b: &mut CProjSortBody, err: &mut SiftErrBuf) -> bool {
     let mut kept = false;
     unsafe {
         sift_f2agg_projection_qual(node, b.vet_slot, &mut kept, err) == SiftStatus::Ok && kept
@@ -446,7 +446,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
     b: *mut CProjSortBody,
     a0: *mut c_void,
     u0: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut ni = leaf::custom_scan::CustomPrivate::new(node);

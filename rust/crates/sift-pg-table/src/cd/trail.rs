@@ -57,7 +57,7 @@ impl TrailHost for PgTrailHost {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_trail_open(
     part_id: u64,
-    anchor: *const CSiftColDeltaAnchor,
+    anchor: &CSiftColDeltaAnchor,
     entries: *const DirEntry,
     dir_blks: *const u32,
     ndir: c_int,

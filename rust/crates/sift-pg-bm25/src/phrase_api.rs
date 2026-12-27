@@ -18,6 +18,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TF};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::bm25::simd::SiftGrp;
 /// C-ABI mirror of `PosCtx` in `src/bm25/runs.h`.
 #[repr(C)]
@@ -120,7 +121,7 @@ unsafe extern "C" fn pm_get_pos_rs(
                 (*c).widx.add(idx),
                 (*c).wrank.add(idx),
             );
-            let st = post_positions_rs(*(*c).pc.add(idx), rank, (*c).pb.add(idx), err);
+            let st = post_positions_rs(*(*c).pc.add(idx), rank, (*c).pb.add(idx), &mut *err);
             crate::try_status!(st);
             *(*c).stamp.add(idx) = (*c).doc;
         }
@@ -134,7 +135,7 @@ unsafe fn phrase_match_rs(
     c: *mut CPosCtx,
     ph: &CPhraseCheck,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if let Err(st) = check_interrupts(err) {
         return st;
@@ -189,7 +190,7 @@ unsafe extern "C" fn phrase_pred_rs(
         (*ctx).page = page;
         (*ctx).off = off;
         let mut matched = false;
-        let st = phrase_match_rs(ctx, &*((*pc).ph), &mut matched, err);
+        let st = phrase_match_rs(ctx, &*((*pc).ph), &mut matched, &mut *err);
         *ok = matched;
         st
     }
@@ -335,7 +336,7 @@ unsafe fn doc_leaf_score(l: &CEvalLeaf, d: *mut RsDoc, kn: f32) -> f32 {
         if !l.wide.is_null() {
             let tf = sift_doc_leaf_tf(d, l.node.cast::<SiftQNode>());
             if tf > 0 {
-                let w = (*leaf_weighed(l, l.wide, l.widelen)).w;
+                let w = (*leaf_weighed(l, opt_slice(l.wide, l.widelen.max(0) as usize))).w;
                 return kern_bm25(w, tf.min(c_int::from(SIFT_MAX_TF)) as u8, kn);
             }
             return 0.0;

@@ -35,7 +35,7 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
         let mut dc = MaybeUninit::<CSiftDocChunk>::zeroed().assume_init();
         let mut sb = target.max((*(*seg).hdr).sb_lo);
         while sift_seg_docs_next(seg, sb, &mut dc) {
-            let g = sift_seg_live_rows(seg, dc.sb, &mut legacy);
+            let g = sift_seg_live_rows(&mut *seg, dc.sb, &mut legacy);
             if !g.is_null() {
                 let len = (swar_pc64((*g).pages[0])
                     + swar_pc64((*g).pages[1])
@@ -77,7 +77,7 @@ pub(crate) unsafe fn seg_live_cursor_new_rs(
 }
 /* ---- Liveness & Livestream C-ABI entrypoints ---- */
 pub unsafe fn sift_seg_live_rows(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     sb: u32,
     legacy: &mut SiftGrp,
 ) -> *const SiftGrp {

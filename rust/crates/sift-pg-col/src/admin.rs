@@ -3,6 +3,7 @@ use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_core::c::sift_host_free;
 const SIFT_DSM_NAME_LEN: usize = 40;
@@ -220,8 +221,8 @@ pub unsafe fn sift_rs_col_projection_index_sql(
     options: *const c_char,
     filter: *const c_char,
     concurrently: bool,
-    out_sql: *mut *mut c_char,
-    err: *mut SiftErrBuf,
+    out_sql: &mut *mut c_char,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -244,7 +245,7 @@ pub unsafe fn sift_rs_col_projection_index_sql(
             sql.push_str(" ON ");
             sql.push_str(&qname_s);
             sql.push_str(" USING sift_col (");
-            for (i, &lp) in sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize)
+            for (i, &lp) in opt_slice(leaves, nleaves.max(0) as usize)
                 .iter()
                 .enumerate()
             {
@@ -325,7 +326,7 @@ pub unsafe fn sift_rs_ixscan_init(
     ix: *mut c_void,
     snap: *mut sift_abi::HostSnap,
     nkeys: c_int,
-    atts: *const i16,
+    atts: &[i16],
     natts: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -343,10 +344,7 @@ pub unsafe fn sift_rs_ixscan_init(
             islot: ptr::null_mut(),
             vmbuf: INVALID_BUFFER,
         };
-        for (i, &a) in sift_pg_base::guard::opt_slice(atts, natts.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &a) in atts.iter().enumerate() {
             (*s).att[i] = a;
             let mut p = 0;
             if a > 0 {

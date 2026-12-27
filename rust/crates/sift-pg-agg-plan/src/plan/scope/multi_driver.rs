@@ -380,7 +380,7 @@ pub unsafe fn sift_agg_scope_map_each_agg(
                 false,
             );
             map_agg_inspect(
-                p,
+                &*p,
                 written,
                 a,
                 &mut is_star,
@@ -529,7 +529,7 @@ pub unsafe fn sift_agg_scope_try_deferred_lookup(
                     let n = rtis.len().saturating_sub(2);
                     (*p).lookup_rels = pg_alloc_typed::<CScopeLookupRel>(n, true)?;
                     if !lookup_try_pair_rels(
-                        p,
+                        &mut *p,
                         semi,
                         map_rel,
                         period_rel,
@@ -564,7 +564,7 @@ pub unsafe fn sift_agg_scope_compile_lookup_group(
                 *slot_ref = existing;
                 return Ok(true);
             }
-            lookup_find_and_reg_group(p, g, slot_ref)
+            lookup_find_and_reg_group(&mut *p, g, slot_ref)
         })
     }
 }

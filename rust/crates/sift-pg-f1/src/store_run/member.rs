@@ -14,6 +14,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftF1MemberC {
@@ -40,7 +41,7 @@ unsafe fn bit_at(bits: *const u64, i: u32) -> bool {
 }
 fn child_of(lay: &SiftSrcLayoutC, group: c_int, name: &[u8]) -> c_int {
     unsafe {
-        for (i, l) in (sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves as usize))
+        for (i, l) in (opt_slice(lay.leaf, lay.nleaves as usize))
             .iter()
             .enumerate()
         {
@@ -89,11 +90,11 @@ pub fn sift_f1_member_text(m: &SiftF1MemberC) -> bool {
 pub fn sift_f1_member_leaf(m: &SiftF1MemberC, part: c_int) -> c_int {
     m.leaf[part as usize]
 }
-pub unsafe fn sift_f1_member_bind(m: *mut SiftF1MemberC, part: c_int, slot: c_int) {
-    unsafe { (*m).slot[part as usize] = slot };
+pub fn sift_f1_member_bind(m: &mut SiftF1MemberC, part: c_int, slot: c_int) {
+    m.slot[part as usize] = slot;
 }
-pub unsafe fn sift_f1_member_batch(m: *mut SiftF1MemberC) {
-    unsafe { (*m).poison = [0; SIFT_VEC_WORDS] };
+pub fn sift_f1_member_batch(m: &mut SiftF1MemberC) {
+    m.poison = [0; SIFT_VEC_WORDS];
 }
 pub unsafe fn sift_f1_member_poison(m: *const SiftF1MemberC) -> *const u64 {
     unsafe { (*m).poison.as_ptr() }
@@ -160,7 +161,7 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
     lay: *const SiftSrcLayoutC,
     att: c_int,
     path: *const c_void,
-    out: *mut c_int,
+    out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let lay_ref = &*lay;
@@ -392,7 +393,7 @@ pub unsafe fn sift_rs_f1_member_doc(
     n: u32,
     raises: *mut u64,
     has_raises: *mut bool,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let mr = &*m;

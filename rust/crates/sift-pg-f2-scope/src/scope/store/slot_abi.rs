@@ -409,7 +409,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_section(
     tag: u16,
     out: *mut *mut c_void,
     len_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_part_read_sec(rel, part, tag, len_out, out.cast(), err) }
 }
@@ -420,7 +420,7 @@ pub(crate) unsafe fn sift_pg_w5a_part_granule_fits(
     gs: *const CSiftSecDirEntry,
     gd: *const CSiftGranuleDesc,
 ) -> bool {
-    unsafe { crate::host::sift_part_granule_fits(part, gs.cast(), gd.cast()) }
+    crate::host::sift_part_granule_fits(part, gs.cast(), gd.cast())
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_granule_head_ok(
@@ -482,7 +482,7 @@ pub(crate) unsafe fn ensure_parts_cx(
     p: *mut CScopeParts,
     slot_off: usize,
     name: &'static core::ffi::CStr,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
     let slot = unsafe { parts_field::<*mut c_void>(p, slot_off) };
     if unsafe { *slot }.is_null() {
@@ -496,7 +496,7 @@ pub(crate) unsafe fn ensure_parts_cx(
 }
 pub(crate) unsafe fn reset_parts_gcx(
     p: *mut CScopeParts,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
     let gcx_slot = unsafe { &mut (*p).gcx };
     if gcx_slot.is_null() {

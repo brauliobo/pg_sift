@@ -429,7 +429,7 @@ pub(crate) fn p1_build_shared_codecs_impl(
     }
 }
 pub unsafe fn sift_r3_p1_build_shared_codecs(
-    f: *const CF2Rel,
+    f: &CF2Rel,
     tier: c_int,
     local_sums: *const *const CP1WorkerSummary,
     blobs: *const *const c_void,
@@ -438,7 +438,7 @@ pub unsafe fn sift_r3_p1_build_shared_codecs(
     out: *mut *mut CBuildSharedCodecs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sc = p1_build_shared_codecs_impl(&*f, tier, local_sums, blobs, blob_lens, n)?;
+        let sc = p1_build_shared_codecs_impl(f, tier, local_sums, blobs, blob_lens, n)?;
         *out = sc;
         Ok(())
     }

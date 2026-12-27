@@ -204,7 +204,7 @@ pub unsafe fn sift_f2_scope_map_dim_acc(
     attno: i32,
     aggs: *mut ScopeAggAccC,
     has_rows: &mut bool,
-    inexact: *mut bool,
+    inexact: &mut bool,
 ) {
     unsafe {
         let mut info = ScopeSpecInfo::default();
@@ -264,7 +264,7 @@ fn read_exact_dset_count(
     c: &SiftScopeCubeAccC,
     slot: u32,
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<u64>, SiftStatus> {
     unsafe {
         let idx = slot as usize;
@@ -331,7 +331,7 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
     ids_out: &mut *const i64,
     nent_out: &mut u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut info = ScopeSpecInfo::default();
@@ -424,12 +424,12 @@ fn compute_map_each_dist(
             if info.by_member {
                 *gdist_slot = 1;
             } else if any_zero_nnull {
-                let Some(n) = read_exact_dset_count(c, 0, inexact, err)? else {
+                let Some(n) = read_exact_dset_count(c, 0, inexact, &mut *err)? else {
                     return Ok(false);
                 };
                 *gdist_slot = n;
             } else if nslots_in_g == 1 && c.shape.ndsets >= 2 && only_attno == d1m {
-                let Some(n) = read_exact_dset_count(c, 1, inexact, err)? else {
+                let Some(n) = read_exact_dset_count(c, 1, inexact, &mut *err)? else {
                     return Ok(false);
                 };
                 *gdist_slot = n;
@@ -447,8 +447,9 @@ fn compute_map_each_dist(
         if ngrps == 0 {
             return Ok(true);
         }
-        let prep =
-            crate::f2::scope::exec::map_dim::query_ent_month_dist(sp, sc, w, grain, month, c, err)?;
+        let prep = crate::f2::scope::exec::map_dim::query_ent_month_dist(
+            sp, sc, w, grain, month, c, &mut *err,
+        )?;
         let Some(prep) = prep else {
             let mut em = EntMonthInfo::default();
             pg_scope_ent_month_info(sc, &mut em);
@@ -472,7 +473,7 @@ fn compute_map_each_dist(
             }
             let (d_lo, d_hi) = drange.unwrap_or((0, 0));
             let (mut ids_ptr, mut nent) = (ptr::null(), 0u32);
-            crate::check_status(pg_scope_dset_ids(c, 0, &mut nent, &mut ids_ptr, err))?;
+            crate::check_status(pg_scope_dset_ids(c, 0, &mut nent, &mut ids_ptr, &mut *err))?;
             let ids = if nent > 0 && !ids_ptr.is_null() {
                 slice::from_raw_parts(ids_ptr, nent as usize)
             } else {
@@ -501,7 +502,7 @@ fn compute_map_each_dist(
                         skip,
                         unknown,
                         hit,
-                        err,
+                        &mut *err,
                     )
                 },
             );
@@ -533,7 +534,7 @@ fn compute_map_each_dist(
                     present,
                     skip,
                     hit,
-                    err,
+                    &mut *err,
                 )
             },
         )
@@ -555,7 +556,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
     emit_fn: *const c_void,
     arg: *mut sift_abi::PgCustomScanState,
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut info = ScopeSpecInfo::default();

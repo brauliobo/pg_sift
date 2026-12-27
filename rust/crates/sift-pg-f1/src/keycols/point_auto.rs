@@ -109,7 +109,7 @@ pub unsafe fn sift_rs_col_group_reason(
     heap: *mut HostRel,
     index: *mut HostRel,
     name: *const c_char,
-    out: *mut *const c_char,
+    out: &mut *const c_char,
 ) -> Result<(), SiftError> {
     unsafe {
         {
@@ -159,7 +159,7 @@ pub unsafe fn sift_rs_col_auto_point(
 pub unsafe fn sift_rs_col_build_gap(
     heap: *mut HostRel,
     index: *mut HostRel,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let rel = crate::leaf::pg::keycols_info(index)?;

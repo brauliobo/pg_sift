@@ -24,8 +24,8 @@ pub const PG_TM_BEING_MODIFIED: c_int = 5;
 const fn xid_is_valid(xid: u32) -> bool {
     xid != 0
 }
-pub unsafe fn sift_rs_row_state_judge(
-    rs: *const SiftRowStateC,
+pub fn sift_rs_row_state_judge(
+    rs: &SiftRowStateC,
     cid: u32,
     tid: u64,
     xmin_is_cur: bool,
@@ -37,10 +37,7 @@ pub unsafe fn sift_rs_row_state_judge(
     out_cmax: &mut u32,
     out_ctid: &mut u64,
 ) -> c_int {
-    if rs.is_null() {
-        return PG_TM_DELETED;
-    }
-    let s = unsafe { *rs };
+    let s = *rs;
     if !s.found {
         return PG_TM_DELETED;
     }

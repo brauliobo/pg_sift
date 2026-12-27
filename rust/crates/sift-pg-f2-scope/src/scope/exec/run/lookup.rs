@@ -38,8 +38,8 @@ pub(crate) unsafe fn pg_lookup_ctx_new(
     css: *mut sift_abi::PgCustomScanState,
     sp: *const CScopeSpec,
     budget: &mut usize,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let cm = unsafe { css_meta(css) };
     let lcx =
@@ -87,7 +87,7 @@ pub(crate) unsafe fn pg_lookup_map_keys_init(
     ptr: *mut LookupPgCtx,
     sp_p: *const CScopeSpec,
     out: *mut Datum,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (ctx, sp) = (&*ptr, &*sp_p);
@@ -114,7 +114,7 @@ pub(crate) unsafe fn pg_lookup_begin_table(
     sp_p: *const CScopeSpec,
     k: i32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (ctx, sp) = unsafe { (&mut *ptr.cast::<LookupPgCtx>(), &*sp_p) };
     let lk = unsafe { &*sp.lookups.add(k as usize) };
@@ -165,7 +165,7 @@ pub(crate) unsafe fn pg_lookup_next_row(
     used_bytes: &mut usize,
     budget: usize,
     status_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (ctx, sp) = (&*ptr, &*sp_p);
@@ -246,7 +246,7 @@ pub(crate) unsafe fn pg_lookup_init_groups(
     nv_out: *mut Datum,
     nn_out: *mut bool,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (ctx, sp) = (&mut *ptr, &*sp_p);
@@ -305,7 +305,7 @@ pub(crate) unsafe fn pg_lookup_eval_map_null(
     _ms: i32,
     v_out: &mut Datum,
     n_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ctx = &mut *ptr;
@@ -483,24 +483,24 @@ pub(crate) unsafe fn pg_scope_read_member_cb(
     sc: *mut sift_abi::HostScope,
     sp: *const CScopeSpec,
     grain: u32,
-    w: *const ScopeMonthWindowC,
+    w: &ScopeMonthWindowC,
     key: i64,
     cb_fn: unsafe extern "C" fn(*mut c_void, *const SiftScopeCubeAccC, i64, i32),
     cb_arg: *mut c_void,
-    keys_read: *mut u64,
-    inexact: *mut bool,
-    fallback: *mut *const c_char,
-    ok_out: *mut bool,
+    keys_read: &mut u64,
+    inexact: &mut bool,
+    fallback: &mut *const c_char,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut kr, mut inex) = (*keys_read, *inexact);
-        let mut cb = |c: &SiftScopeCubeAccC, eid: i64, mo: i32, _eb: *mut SiftErrBuf| {
+        let mut cb = |c: &SiftScopeCubeAccC, eid: i64, mo: i32, _eb: &mut sift_abi::SiftErrBuf| {
             cb_fn(cb_arg, c, eid, mo);
             Ok(())
         };
         let res = read_member(
-            sc, &*sp, grain, &*w, key, None, None, &mut kr, &mut inex, fallback, &mut cb, err,
+            sc, &*sp, grain, w, key, None, None, &mut kr, &mut inex, fallback, &mut cb, err,
         );
         *keys_read = kr;
         *inexact |= inex;

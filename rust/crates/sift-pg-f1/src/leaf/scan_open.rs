@@ -43,7 +43,7 @@ pub(crate) unsafe fn cchunk_decode_try(
     idx: *const u32,
     m: u32,
     dst: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if idx.is_null() {
@@ -58,7 +58,7 @@ pub(crate) unsafe fn cchunk_decode_lane_try(
     lane: c_int,
     ndict: u32,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match lane {
@@ -73,7 +73,7 @@ pub(crate) unsafe fn ccodes_below_try(
     codes: *const u32,
     m: u32,
     limit: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::ccodes_below(codes.cast_mut().cast(), u64::from(m), u64::from(limit), err) }.0
 }
@@ -82,7 +82,7 @@ pub(crate) unsafe fn cdict_match_try(
     op: c_int,
     c_val: *const SiftColValueC,
     lut: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg::raw::cdict_match(
@@ -97,12 +97,12 @@ pub(crate) unsafe fn cdict_match_try(
 }
 pub(crate) unsafe fn sb_append_try(
     cx: *mut HostMemCtx,
-    buf: *mut *mut c_char,
+    buf: &mut *mut c_char,
     len: &mut usize,
     cap: &mut usize,
     s: *const c_char,
     slen: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let cur_len = *len;
     let cur_cap = *cap;
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sb_append_try(
         while ncap < need {
             ncap *= 2;
         }
-        let cur_buf = unsafe { *buf };
+        let cur_buf = *buf;
         let new_p = if cur_buf.is_null() {
             let mut raw = ptr::null_mut();
             crate::try_status!(unsafe { sift_cpg_palloc(cx, ncap, false, &mut raw, err) });
@@ -122,20 +122,19 @@ pub(crate) unsafe fn sb_append_try(
             let p =
                 unsafe { crate::c::sift_host_realloc(cur_buf.cast(), ptr::null_mut(), ncap, err) };
             if p.is_null() {
-                return if unsafe { (*err).status } != 0 {
-                    SiftStatus::from_u32(unsafe { (*err).status })
+                return if err.status != 0 {
+                    SiftStatus::from_u32(err.status)
                 } else {
                     SiftStatus::ErrOom
                 };
             }
             p
         };
-        unsafe {
-            *buf = new_p.cast();
-            *cap = ncap;
-        }
+
+        *buf = new_p.cast();
+        *cap = ncap;
     }
-    let dst = unsafe { *buf };
+    let dst = *buf;
     if sl > 0 {
         unsafe { ptr::copy_nonoverlapping(s.cast::<u8>(), dst.cast::<u8>().add(cur_len), sl) };
     }
@@ -149,7 +148,7 @@ pub(crate) unsafe fn cunit_keys_try(
     v: &SiftCUnitViewC,
     sb: u32,
     keys: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_cunit_keys(v, sb, keys, err) }
 }
@@ -159,7 +158,7 @@ pub(crate) unsafe fn cunit_row_keys_try(
     ords: *const u32,
     n: u32,
     keys: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_cunit_row_keys(v, sb, ords, n, keys, err) }
 }
@@ -170,7 +169,7 @@ pub(crate) unsafe fn cgord_str_order_try(
     blen: u32,
     collid: u32,
     out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::cgord_str_order(
@@ -189,7 +188,7 @@ pub(crate) unsafe fn cseg_decode_unit_leaves_try(
     u: u32,
     want: *const bool,
     b: *mut SiftColBatchC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg::raw::cseg_decode_unit_leaves(seg, u64::from(u), want.cast_mut().cast(), b.cast(), err)
@@ -200,20 +199,20 @@ pub(crate) unsafe fn cache_create_in_try(
     parent: *mut HostMemCtx,
     name: *const c_char,
     out: &mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::cache_create_context_in(parent.cast(), name.cast_mut().cast(), err);
         cpg_out(call, out, |c| c as usize as *mut HostMemCtx)
     }
 }
-pub(crate) unsafe fn gkept_fail_hook_try(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn gkept_fail_hook_try(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::test_order_fail(err) }.0
 }
 pub(crate) unsafe fn check_access_try(
     heap: *mut HostRel,
     flags: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::pg_class_aclcheck(heap.cast(), u64::from(flags), err) }.0
 }
@@ -352,7 +351,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(
         }
     }
 }
-pub(crate) unsafe fn dvec_open_try(src_p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn dvec_open_try(src_p: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let src = &mut *src_p.cast::<SiftColSourceC>();
         let mut skip = src.hflog.is_null();
@@ -455,7 +454,7 @@ unsafe fn col_source_alloc_rs(
     schema: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
     flags: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut SiftColSourceC, SiftStatus> {
     let (st, c) = unsafe {
         pg::raw::memory_context_alloc_aligned(
@@ -479,7 +478,7 @@ pub(crate) unsafe fn open_table_pg_try(
     heap_sbs: u32,
     mcxt: *mut HostMemCtx,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let src_ptr = match col_source_alloc_rs(
@@ -570,7 +569,7 @@ pub(crate) unsafe fn open_pg_try(
     view: *const c_void,
     mut keys: *const SiftKeyRangeC,
     out: *mut *mut crate::abi::src::SiftColSourceC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let schema = crate::pg_value!(pg::raw::buffer_schema(index, err)).cast();
@@ -678,7 +677,7 @@ pub(crate) unsafe fn open_pg_try(
 }
 pub(crate) unsafe fn close_pg_try(
     src_p: *mut crate::abi::src::SiftColSourceC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let src = &mut *src_p;

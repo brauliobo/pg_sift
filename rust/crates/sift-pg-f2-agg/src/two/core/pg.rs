@@ -58,7 +58,7 @@ pub(crate) unsafe fn sift_agg_star_dim_try(
     unsafe { sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_dim_try(star.cast(), d) }
 }
 #[inline]
-pub(crate) unsafe fn sift_agg_cells_attr_input_ok(col: *const CSiftAggCol) -> bool {
+pub(crate) unsafe fn sift_agg_cells_attr_input_ok(col: &CSiftAggCol) -> bool {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_cells_attr_input_ok(col) }
 }
 #[inline]
@@ -103,7 +103,7 @@ pub(crate) unsafe fn sift_preagg_record_section(
 }
 #[inline]
 pub(crate) unsafe fn sift_preagg_bind_same_layout(
-    layout: *const CSiftPreaggBindLayout,
+    layout: &CSiftPreaggBindLayout,
     pp: *const CPreaggPart,
 ) -> bool {
     unsafe { crate::preagg::core::source::sift_preagg_bind_same_layout(layout, pp.cast()) }

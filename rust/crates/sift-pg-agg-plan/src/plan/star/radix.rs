@@ -163,13 +163,13 @@ unsafe fn decode_row(mut p: *const u8, sh: &CSiftStarShape, row: &mut CSiftStarR
 }
 pub unsafe fn sift_rs_star_radix_put(
     rx_ptr: *mut CSiftStarRadix,
-    sh_ptr: *const CSiftStarShape,
+    sh_ptr: &CSiftStarShape,
     row_ptr: *const CSiftStarRow,
     is_null: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (rx, sh, row) = (&mut *rx_ptr, &*sh_ptr, &*row_ptr);
+        let (rx, sh, row) = (&mut *rx_ptr, sh_ptr, &*row_ptr);
         let mut buf = Vec::new();
         encode_row(&mut buf, sh, row);
         if is_null {
@@ -206,7 +206,7 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
     rx: &mut CSiftStarRadix,
     dim: &CSiftStarDim,
     nparts: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sh = &dim.shape;
@@ -397,7 +397,7 @@ pub unsafe fn sift_rs_star_radix_load(
     unsafe {
         let (rx, sh, dim) = (&mut *rx_ptr, &*sh_ptr, &mut *dim_ptr);
         if rewind {
-            crate::try_status!(sift_agg2_spill_rewind(rx.parts, part, err));
+            crate::try_status!(sift_agg2_spill_rewind(rx.parts, part, &mut *err));
             free_pending_strings(rx, sh);
         }
         sift_star_dim_init(dim, sh);
@@ -435,7 +435,7 @@ pub unsafe fn sift_rs_star_radix_load(
                     break;
                 }
             }
-            crate::try_status!(sift_rs_star_dim_finish(dim, err));
+            crate::try_status!(sift_rs_star_dim_finish(dim, &mut *err));
             dim.nnull = rx.nnull;
             *fits_out = true;
             return SiftStatus::Ok;
@@ -455,7 +455,7 @@ pub unsafe fn sift_rs_star_radix_load(
             };
         }
         if fits {
-            crate::try_status!(sift_rs_star_dim_finish(dim, err));
+            crate::try_status!(sift_rs_star_dim_finish(dim, &mut *err));
         }
         dim.nnull = rx.nnull;
         *fits_out = fits;
@@ -466,7 +466,7 @@ unsafe fn radix_repart(
     rx: &mut CSiftStarRadix,
     sh: &CSiftStarShape,
     new_nparts: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (old_parts, old_nparts, mut new_parts) = (rx.parts, rx.nparts, ptr::null_mut());
@@ -522,13 +522,13 @@ pub unsafe fn sift_rs_star_radix_fit(
     rx_ptr: *mut CSiftStarRadix,
     part: u32,
     sh_ptr: &CSiftStarShape,
-    dim_ptr: *mut CSiftStarDim,
+    dim_ptr: &mut CSiftStarDim,
     max_parts: u32,
     can_repart: bool,
     nparts_io: *mut u32,
     chunk_more: *mut bool,
     fits_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (rx, sh, dim) = (&mut *rx_ptr, sh_ptr, &mut *dim_ptr);

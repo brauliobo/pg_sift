@@ -40,6 +40,7 @@ use sift_f2_fsm::wire::{
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 #[inline]
 unsafe fn window_forget(root: *mut u8, cls: c_int) {
     unsafe {
@@ -297,7 +298,7 @@ pub(crate) unsafe fn adopt_below(
     };
     ctx_lock_inner(&mut c)?;
     let mut cg = CtxGuard(c);
-    unsafe { adopt_slabs_inner(&mut cg.0, ext, n) }
+    unsafe { adopt_slabs_inner(&mut cg.0, opt_slice(ext, n as usize), n) }
 }
 pub(crate) fn rehome_list_page(
     c: &mut CFsmCtx,

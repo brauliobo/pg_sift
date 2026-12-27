@@ -47,7 +47,7 @@ unsafe extern "C" fn bm25_and2_neon(
     o: *mut SiftGrp,
     buf: *mut u8,
 ) {
-    unsafe { grp_and2_inline(a, b, m, o, buf, |d, x, y, w| and_wide_gen(d, x, y, w)) };
+    unsafe { grp_and2_inline(&*a, &*b, m, o, buf, |d, x, y, w| and_wide_gen(d, x, y, w)) };
 }
 #[inline(never)]
 unsafe extern "C" fn bm25_or2_neon(
@@ -57,7 +57,7 @@ unsafe extern "C" fn bm25_or2_neon(
     buf: *mut u8,
 ) {
     unsafe {
-        grp_or2_inline(a, b, o, buf, |d, x, wx, y, wy, w| {
+        grp_or2_inline(&*a, &*b, o, buf, |d, x, wx, y, wy, w| {
             or_wide_gen(d, x, wx, y, wy, w);
         });
     }
@@ -70,14 +70,14 @@ unsafe extern "C" fn bm25_andnot_neon(
     buf: *mut u8,
 ) {
     unsafe {
-        grp_andnot_inline(a, b, o, buf, |d, x, y, wy, w| {
+        grp_andnot_inline(&*a, &*b, o, buf, |d, x, y, wy, w| {
             andnot_wide_gen(d, x, y, wy, w)
         });
     }
 }
 #[inline(never)]
 unsafe extern "C" fn bm25_and_count_neon(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
-    unsafe { grp_and_count_inline(a, b) }
+    unsafe { grp_and_count_inline(&*a, &*b) }
 }
 #[inline(never)]
 unsafe extern "C" fn bm25_count_mask_neon(g: *const SiftGrp, m: *const u64) -> u64 {

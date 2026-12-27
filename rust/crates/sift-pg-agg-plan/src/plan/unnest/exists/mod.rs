@@ -654,7 +654,7 @@ fn cmp_op_of(opno: u32, op_out: &mut c_int) -> Result<bool, SiftError> {
             ns[i] = list_nth_int(l2, i as i32)?;
         }
     }
-    Ok(unsafe { sift_rs_un_exists_cmp_op(&os[..no], &ns[..nn], op_out) })
+    Ok(sift_rs_un_exists_cmp_op(&os[..no], &ns[..nn], op_out))
 }
 unsafe fn outer_cmp(
     p: *mut c_void,

@@ -34,6 +34,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostRel, HostSnap, PgIndexInfo, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const PAR_MAX_WORKERS: i64 = 15;
@@ -222,8 +223,12 @@ unsafe fn colp_merge_impl(
         let rent = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 0, b0: false).try_run()?;
         let ldr = rent.p0;
         let rwb = (pg::col_merge_writer_budget(nworkers + 1))?;
-        let nmax =
-            sift_rs_col_merge_slice_room(in_segs, n, rwb, nslices, SIFT_DIR_WIDE_MAX_I32 as u64);
+        let nmax = sift_rs_col_merge_slice_room(
+            opt_slice(in_segs, n.max(0) as usize),
+            rwb,
+            nslices,
+            SIFT_DIR_WIDE_MAX_I32 as u64,
+        );
         let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
         let sh_sz = rsz.u64s_2 as usize + (n as usize) * size_of::<SiftSegEntry>();
         let out_sz = (nslices as usize) * (nmax as usize) * size_of::<SiftSegEntry>();

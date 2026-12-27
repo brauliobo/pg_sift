@@ -63,7 +63,7 @@ pub extern "C" fn sift_rs_col_track_end_xact() {
         }
     }
 }
-pub unsafe fn sift_rs_col_track_get(
+pub fn sift_rs_col_track_get(
     trigger: u32,
     sinval_counter: u64,
     out_needs_refresh: &mut bool,

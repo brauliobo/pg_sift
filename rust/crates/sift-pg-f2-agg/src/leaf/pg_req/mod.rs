@@ -339,7 +339,7 @@ pub(crate) unsafe fn f2_op1(
     op: u32,
     sub: i32,
     p0: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> (SiftStatus, SiftF2AsPgReq) {
     let mut r = SiftF2AsPgReq::default();
     r.i32s[0] = sub;
@@ -363,7 +363,7 @@ pub(crate) unsafe fn f2_rel_open(
     kind: i32,
     oid: u32,
     lock: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut HostRel {
     let mut r = SiftF2AsPgReq::default();
     r.i32s[0] = 0;
@@ -381,7 +381,7 @@ pub(crate) unsafe fn f2_rel_close(
     kind: i32,
     rel: *mut HostRel,
     lock: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2AsPgReq::default();
     r.i32s[0] = 1;
@@ -407,7 +407,7 @@ pub unsafe fn f2_rel_fields(
 pub(crate) unsafe fn f2_attr_info(
     td: *mut c_void,
     idx: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> (SiftStatus, SiftF2AsPgReq) {
     let mut r = SiftF2AsPgReq::default();
     r.i32s[1] = idx;
@@ -419,7 +419,7 @@ pub(crate) unsafe fn f2_attr_info(
 pub(crate) unsafe fn f2_slot_op(
     slot: *mut sift_abi::HostSlot,
     sub: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2AsPgReq::default();
     r.i32s[1] = sub;
@@ -449,7 +449,7 @@ pub(crate) unsafe fn f2_cat_name(
     u0: u32,
     i2: c_int,
     p0: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let mut r = SiftF2AsPgReq::default();
     r.i32s[1] = sub;
@@ -463,7 +463,7 @@ pub(crate) unsafe fn f2_cat_name(
 pub(crate) unsafe fn f2_open_and_op3(
     oid: u32,
     sub: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Option<(*mut c_void, *mut c_void)> {
     unsafe {
         let rel = f2_rel_open(0, oid, 1, err);
@@ -481,7 +481,7 @@ pub(crate) unsafe fn f2_open_and_op3(
 pub(crate) unsafe fn f2_err_msg(
     code: i32,
     msg: &std::ffi::CStr,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut er = SiftF2AsPgReq::default()
         .i(1, code)
@@ -491,7 +491,7 @@ pub(crate) unsafe fn f2_err_msg(
 pub(crate) unsafe fn f2_pstrdup(
     cx: *mut c_void,
     s: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let mut r = SiftF2AsPgReq::default();
     r.i32s[0] = 8;

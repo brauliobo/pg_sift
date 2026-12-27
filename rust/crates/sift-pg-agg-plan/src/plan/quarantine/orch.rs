@@ -31,6 +31,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_core::sys::runtime::quarantine::{
     C_QUAR_REASON_LEN, CQuarEntry, CQuarKey, CQuarShmView,
@@ -61,7 +62,7 @@ fn env_info() -> (bool, bool, bool, i64) {
     unsafe { sift_quar_host_env(&mut rec, &mut pm, &mut par, &mut now) };
     (rec, pm, par, now)
 }
-pub unsafe fn shm_view_zero() -> CQuarShmView {
+pub fn shm_view_zero() -> CQuarShmView {
     CQuarShmView {
         index: ptr::null_mut(),
         nused: ptr::null_mut(),
@@ -161,10 +162,12 @@ pub unsafe fn sift_quar_reap(q: *mut c_void, gone: *const CQuarEntry, n: c_int) 
     unsafe {
         let local = ptr::addr_of_mut!(sift_quar_local).cast::<CQuarEntry>();
         if q.is_null() {
-            sift_rs_quar_reap(ptr::null(), local, gone, n);
+            sift_rs_quar_reap(ptr::null(), local, opt_slice(gone, n as usize), n);
             return;
         }
-        with_shm_lock(q, true, |v| sift_rs_quar_reap(v, local, gone, n));
+        with_shm_lock(q, true, |v| {
+            sift_rs_quar_reap(v, local, opt_slice(gone, n as usize), n)
+        });
     }
 }
 pub unsafe fn sift_quar_publish(q: *mut c_void) {
@@ -294,7 +297,7 @@ pub unsafe fn sift_rs_quar_orch_cost(
     correlation: *mut f64,
     pages: *mut f64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut is_q = false;

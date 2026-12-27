@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_rs_struct_epoch_enter(
     clock: *const AtomicU64,
     stats: *mut CStructEpochStats,
     loc: *const RelFileLocator,
-    out_touch_xact: *mut bool,
+    out_touch_xact: &mut bool,
 ) -> bool {
     unsafe {
         let (m, l) = (mine, *loc);

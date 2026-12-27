@@ -313,7 +313,7 @@ pub(crate) const fn col_dict_ok(c: &CAggCol) -> bool {
 pub(crate) unsafe fn ensure_col_buf(
     s: *mut CAggScan,
     c: *mut CAggCol,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         if (*c).buf.is_null() {
@@ -325,7 +325,7 @@ pub(crate) unsafe fn ensure_col_buf(
             let bytes = VEC_LEN * elem_sz + SIFT_VEC_PAD;
             let p = host_alloc_in((*s).cx, bytes, SIFT_VEC_ALIGN, false);
             if p.is_null() {
-                (*err).status = SiftStatus::ErrOom as u32;
+                err.status = SiftStatus::ErrOom as u32;
                 return ptr::null_mut();
             }
             (*c).buf = p;

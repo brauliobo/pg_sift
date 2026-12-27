@@ -72,7 +72,7 @@ pub(crate) unsafe fn derived_read_epochs(
 ) -> bool {
     unsafe {
         read_epochs(index, |host, same, pages_read| {
-            sift_rs_derived_read_epochs_io(host, mark, check, ledger, same, pages_read)
+            sift_rs_derived_read_epochs_io(&*host, mark, check, ledger, same, pages_read)
         })
     }
 }
@@ -87,7 +87,7 @@ pub(crate) unsafe fn derived_read_epoch_tree(
     unsafe {
         read_epochs(index, |host, same, pages_read| {
             sift_rs_derived_read_epoch_tree_io(
-                host,
+                &*host,
                 mark,
                 levels,
                 expected_pages,
@@ -442,8 +442,8 @@ pub(crate) unsafe fn sift_derived_dir_write(
     previous: *const SiftDerivedLedger,
     pgen: u64,
     guard: *mut c_void,
-    blocks: *mut *mut u32,
-    nblocks: *mut c_int,
+    blocks: &mut *mut u32,
+    nblocks: &mut c_int,
     below: u32,
 ) -> u32 {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_DIR_WRITE);
@@ -533,7 +533,7 @@ pub(crate) unsafe fn sift_derived_dir_write(
         crate::pg_result(index, || {
             sift_rs_derived_v2_v3_dir_write(
                 &host,
-                ledger,
+                &*ledger,
                 previous,
                 ledger.cast_mut().cast(),
                 get_fn,

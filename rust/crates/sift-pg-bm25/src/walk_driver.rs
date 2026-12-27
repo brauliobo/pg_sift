@@ -377,13 +377,13 @@ impl FieldDlHost for FdlAdapter {
 }
 pub unsafe fn sift_rs_lb_collect(
     ctx: *mut c_void,
-    ops: *const SiftLiveBoundsOps,
+    ops: &SiftLiveBoundsOps,
     max_cand: u32,
     nsb_dm: i64,
     sb_lo: u32,
     total_dirty_bytes: u64,
     out: *mut *mut RsBoundSession,
-    ndirty_out: *mut u32,
+    ndirty_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ops_v = *ops;
@@ -409,14 +409,14 @@ pub unsafe fn sift_rs_lb_drop(s: *mut RsBoundSession) {
     }
 }
 pub unsafe fn sift_rs_lb_term(
-    s: *mut RsBoundSession,
+    s: &mut RsBoundSession,
     ctx: *mut c_void,
-    ops: *const SiftLiveBoundsOps,
+    ops: &SiftLiveBoundsOps,
     post_off: u64,
     df: u32,
     field: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let (sess, ops_v) = unsafe { (&mut *s, *ops) };
+    let (sess, ops_v) = (&mut *s, *ops);
     let mut host = LbAdapter {
         ctx,
         ops: ops_v,
@@ -444,36 +444,29 @@ pub unsafe fn sift_rs_lb_drain(
 }
 pub unsafe fn sift_rs_fdl_dead_sums(
     ctx: *mut c_void,
-    ops: *const SiftFieldDlOps,
+    ops: &SiftFieldDlOps,
     nf: c_int,
     sb_lo: u32,
     sb_hi: u32,
-    dead_out: *mut u64,
+    dead_out: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
-    let (ops_v, dead) = unsafe { (*ops, opt_slice_mut(dead_out, nf.max(0) as usize)) };
+    let (ops_v, dead) = (*ops, dead_out);
     let mut host = FdlAdapter { ctx, ops: ops_v };
     compute_dead_field_sums(&mut host, nf.max(0) as usize, sb_lo, sb_hi, dead)
 }
 pub unsafe fn sift_rs_fdl_verify(
     ctx: *mut c_void,
-    ops: *const SiftFieldDlOps,
+    ops: &SiftFieldDlOps,
     nf: c_int,
     sb_lo: u32,
     sb_hi: u32,
-    want: *const u16,
-    want_len: usize,
-    stored: *const u64,
-    stored_nz: *const u64,
+    want: &[u16],
+
+    stored: &[u64],
+    stored_nz: &[u64],
 ) -> Result<(), sift_host::SiftError> {
     let nfu = nf.max(0) as usize;
-    let (ops_v, ws, st, snz) = unsafe {
-        (
-            *ops,
-            opt_slice(want, want_len),
-            opt_slice(stored, nfu),
-            opt_slice(stored_nz, nfu),
-        )
-    };
+    let (ops_v, ws, st, snz) = (*ops, want, stored, stored_nz);
     let mut host = FdlAdapter { ctx, ops: ops_v };
     verify_segment_fields(&mut host, nfu, sb_lo, sb_hi, ws, st, snz)
 }

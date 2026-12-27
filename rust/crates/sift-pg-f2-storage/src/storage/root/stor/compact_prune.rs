@@ -204,7 +204,7 @@ fn can_join_e(
 pub unsafe fn sift_f2d_compact_merge_neighbours_try(
     rel: *mut HostRel,
     merged_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *merged_out = 0;
@@ -334,7 +334,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
 pub unsafe fn sift_f2d_store_open_try(
     rel: *mut HostRel,
     store_out: &mut *const sift_pg_table::types::CSiftF2Store,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe { res_to_status(store_open_impl(rel), err) };
     if let Some(s) = v {
@@ -357,7 +357,7 @@ pub unsafe fn sift_f2d_store_delta_attnum(
         (c + 1) as i16
     }
 }
-pub unsafe fn sift_f2d_fold_folds_granule(fold: *mut c_void, src_gen: u64, granule: u32) -> bool {
+pub fn sift_f2d_fold_folds_granule(fold: *mut c_void, src_gen: u64, granule: u32) -> bool {
     let mut r = SiftF2StorReq::default()
         .with_i32s([5, 4])
         .p(0, fold)
@@ -384,8 +384,8 @@ pub unsafe fn sift_f2d_f2_rel(index: *mut HostRel) -> *const CSiftF2Rel {
 pub unsafe fn sift_f2d_mf_read_col_delta_flags_try(
     index: *mut HostRel,
     e: *const c_void,
-    flags_out: *mut u16,
-    err: *mut SiftErrBuf,
+    flags_out: &mut u16,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ent = &*e.cast::<sift_f2_manifest::wire::SiftPartitionEntry>();
@@ -407,8 +407,8 @@ pub unsafe fn sift_f2d_part_cfilt_try(
     npreds: c_int,
     cf_ok: *const bool,
     part_cf: *mut c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = crate::f2::storage::build::scan::part_cfilt_impl(
@@ -442,7 +442,7 @@ pub unsafe fn sift_f2d_prune_exclude_part_try(
     nrows: u32,
     exc: *const CVariantExcSummary,
     nexc: c_int,
-    out_excl: *mut bool,
+    out_excl: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -543,7 +543,7 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
         st
     }
 }
-pub unsafe fn sift_f2d_tier_refs_try(
+pub fn sift_f2d_tier_refs_try(
     rel: *mut HostRel,
     n_out: &mut c_int,
     refs_out: &mut *const u8,
@@ -704,7 +704,7 @@ pub unsafe fn sift_f2d_tier_host_read_ranges_try(
     ));
     crate::storage::root::stor::st_op_res(5, &mut r)
 }
-pub unsafe fn sift_f2d_part_lock_acquire(
+pub fn sift_f2d_part_lock_acquire(
     rel: *mut HostRel,
     part_id: u64,
     kind: c_int,

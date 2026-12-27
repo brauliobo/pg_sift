@@ -63,7 +63,7 @@ pub(crate) unsafe fn host_grow_typed<T>(
     cap: &mut c_int,
     min_cap: c_int,
     huge: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let ncap = (*cap * 2).max(min_cap);
     let bytes = (ncap as usize) * core::mem::size_of::<T>();
@@ -192,7 +192,7 @@ pub(crate) unsafe fn host_alloc_cur_pair<T>(
 pub(crate) unsafe fn host_in_temp_mcxt<R>(
     name: &'static core::ffi::CStr,
     small: bool,
-    f: impl FnOnce(*mut c_void, *mut SiftErrBuf) -> R,
+    f: impl FnOnce(*mut c_void, &mut SiftErrBuf) -> R,
 ) -> R {
     unsafe {
         let mut eb = SiftErrBuf::default();

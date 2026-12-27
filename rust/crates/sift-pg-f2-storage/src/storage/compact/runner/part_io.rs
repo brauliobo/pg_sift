@@ -1,4 +1,5 @@
 use crate::storage::compact::runner::*;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
@@ -22,7 +23,7 @@ pub unsafe fn sift_rs_compact_open_input(
     rel: *mut sift_abi::HostRel,
     d: *const c_void,
     part_id: u32,
-    cx: *mut *mut sift_abi::HostMemCtx,
+    cx: &mut *mut sift_abi::HostMemCtx,
     part_out: *mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::default();
@@ -48,9 +49,9 @@ pub unsafe fn sift_rs_compact_adopt_part_dicts(
     d: *const c_void,
     part_id: u32,
     parent: *mut sift_abi::HostMemCtx,
-    cx: *mut *mut sift_abi::HostMemCtx,
+    cx: &mut *mut sift_abi::HostMemCtx,
     out_ds: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
@@ -69,7 +70,7 @@ pub unsafe fn sift_rs_compact_release_part(
     part: *const sift_pg_col::host::types::CSiftPart,
     rel_ext: *mut *mut CExtent,
     nrel: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
@@ -80,18 +81,14 @@ pub unsafe fn sift_rs_compact_release_part(
 pub unsafe fn sift_compact_preagg_slack(
     parts: *const u8,
     nparts: c_int,
-    gens: *const u64,
-    ngens: c_int,
+    gens: &[u64],
+    _ngens: c_int,
 ) -> u64 {
     unsafe {
-        let gslice = if ngens <= 0 || gens.is_null() {
-            &[]
-        } else {
-            slice::from_raw_parts(gens, ngens as usize)
-        };
+        let gslice = gens;
         let (mut mine, mut all) = (0u64, 0u64);
         let parts_p = parts.cast::<CSiftPartDesc>();
-        for p in sift_pg_base::guard::opt_slice(parts_p, nparts.max(0) as usize) {
+        for p in opt_slice(parts_p, nparts.max(0) as usize) {
             let live = p.nrows.saturating_sub(p.ndead);
             all += live;
             for &g in gslice {
@@ -116,7 +113,7 @@ pub unsafe fn sift_compact_release_outputs_dv(p_0: *mut sift_abi::HostRel, p_1: 
 pub unsafe fn sift_rs_compact_release_outputs_dv(
     rel: *mut sift_abi::HostRel,
     out: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_host_try(err, |eb| sift_f2d_dv_release_try(rel, out, eb)) }
 }
@@ -137,7 +134,7 @@ pub unsafe fn sift_rs_compact_release_outputs(
     part_id: u64,
     out: *mut u8,
     nout: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
@@ -199,7 +196,7 @@ pub unsafe fn sift_rs_compact_join_outputs(
     bounds_hold: bool,
     horizon: u64,
     res: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
@@ -347,7 +344,7 @@ pub unsafe fn sift_compact_merge_neighbours(p_0: *mut sift_abi::HostRel) -> c_in
 pub unsafe fn sift_rs_compact_merge_neighbours(
     rel: *mut sift_abi::HostRel,
     merged_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
@@ -387,10 +384,7 @@ pub(crate) unsafe fn sift_rs_compact_parts_joinable(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut total_rows, mut total_granules) = (0u64, 0u64);
-        for (i, &sp) in sift_pg_base::guard::opt_slice(src, n.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &sp) in opt_slice(src, n.max(0) as usize).iter().enumerate() {
             if !sift_f2d_part_section(sp, SEC_DERIVED_LIST).is_null() {
                 *ok_out = false;
                 return Ok(());
@@ -479,7 +473,7 @@ pub unsafe fn sift_rs_compact_join_parts(
     res: *mut u8,
     out: *mut u8,
     joined_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {

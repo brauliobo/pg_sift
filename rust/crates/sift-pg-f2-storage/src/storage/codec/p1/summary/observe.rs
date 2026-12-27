@@ -365,12 +365,12 @@ pub unsafe extern "C" fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
     }
 }
 pub unsafe fn sift_r3_p1_summary_begin(
-    f: *const CF2Rel,
+    f: &CF2Rel,
     budget: usize,
     seed: u64,
     out: *mut *mut CP1WorkerSummary,
 ) -> Result<(), sift_host::SiftError> {
-    let sum = p1_summary_begin_impl(unsafe { &*f }, budget, seed)?;
+    let sum = p1_summary_begin_impl(f, budget, seed)?;
     unsafe { *out = sum };
     Ok(())
 }

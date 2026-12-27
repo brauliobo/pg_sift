@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_scube_group(
     unsafe {
         let sh = ptr::addr_of!((*a).shape);
         let d_ptr = dim_at_ptr(a.cast_mut(), dim);
-        sift_sdim_sort(sh, d_ptr);
+        sift_sdim_sort(&*sh, d_ptr);
         if let Ok(at) = sift_sdim_search(&*sh, &*d_ptr, &[key]) {
             dim_rec(&*sh, &*d_ptr, at).cast::<c_void>()
         } else {

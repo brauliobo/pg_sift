@@ -379,7 +379,13 @@ unsafe extern "C" fn src_tail_ring(
                     r.extra_null[(ring - 1) as usize],
                 )
             };
-            sift_rs_f2b_tail_ring_topk(vals, nulls, r.n, max, out.cast())
+            sift_rs_f2b_tail_ring_topk(
+                sift_pg_base::guard::opt_slice(vals, r.n as usize),
+                sift_pg_base::guard::opt_slice(nulls, r.n as usize),
+                r.n,
+                max,
+                out.cast(),
+            )
         })
     }
 }
@@ -471,7 +477,7 @@ unsafe extern "C" fn ent_live(arg: *mut c_void, gidx: u32, row: u32) -> bool {
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         let mut rows = ptr::null();
         let n = sift_f2s_granule_gone(p_ptr, s, g, &mut rows);
-        !sift_f2s_has_row(rows, n, row)
+        !sift_f2s_has_row(sift_pg_base::guard::opt_slice(rows, n as usize), row)
     }
 }
 unsafe extern "C" fn ent_owns(arg: *mut c_void, member: i64, key: i64) -> bool {
@@ -485,7 +491,11 @@ unsafe extern "C" fn ent_old_owns(
 ) -> bool {
     unsafe {
         let p = &*arg.cast::<CScopeParts>();
-        if p.npair_unknown > 0 && sift_rs_f2b_i64_in_sorted(p.pair_unknown, p.npair_unknown, member)
+        if p.npair_unknown > 0
+            && sift_rs_f2b_i64_in_sorted(
+                sift_pg_base::guard::opt_slice(p.pair_unknown, p.npair_unknown as usize),
+                member,
+            )
         {
             return false;
         }
@@ -510,15 +520,13 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
         let pm = &*pm_ptr;
         if pm.probe.is_null() && pm.base.is_null() {
             return sift_rs_f2b_ent_owns_count_mem(
-                pm.member_ids,
+                sift_pg_base::guard::opt_slice(pm.member_ids, pm.nmembers as usize),
                 pm.nmembers,
-                pm.offsets,
-                pm.key_ordinals,
-                pm.npairs,
-                pm.scope_keys,
-                pm.nkeys,
+                sift_pg_base::guard::opt_slice(pm.offsets, pm.nmembers as usize + 1),
+                sift_pg_base::guard::opt_slice(pm.key_ordinals, pm.npairs as usize),
+                sift_pg_base::guard::opt_slice(pm.scope_keys, pm.nkeys as usize),
                 member,
-                keys,
+                sift_pg_base::guard::opt_slice(keys, nkeys as usize),
                 nkeys,
                 semi,
             );
@@ -536,7 +544,10 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
                     }
                     let mut k = 0i64;
                     crate::try_status!(sift_rs_f2a_spm_key_of(pm_ptr, ord, &mut k, eb));
-                    if sift_rs_f2b_i64_in_sorted(keys, nkeys, k) {
+                    if sift_rs_f2b_i64_in_sorted(
+                        sift_pg_base::guard::opt_slice(keys, nkeys as usize),
+                        k,
+                    ) {
                         owners += 1;
                     }
                 }

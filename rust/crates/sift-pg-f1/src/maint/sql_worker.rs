@@ -39,6 +39,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use std::ffi::CString;
 static WORKER_WORKED: AtomicBool = AtomicBool::new(false);
@@ -208,8 +209,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                     sift_rs_maint_repair_scan(
                         index,
                         mcxt,
-                        dc.segments,
-                        dc.nsegs,
+                        opt_slice(dc.segments, dc.nsegs.max(0) as usize),
                         dry,
                         sift_cpg_mnt_repair_gate_cb,
                         rsi,
@@ -252,8 +252,17 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                     let mut nwbuf: c_int = 0;
                     let mcxt = sift_cpg_mcxt_current();
                     sift_rs_maint_index_info_scan(
-                        index, mcxt, segs, nsegs, plain_segs, nplain_ptr, &mut rows, &mut bytes,
-                        &mut units, &mut pb, &mut pu, &mut nwbuf,
+                        index,
+                        mcxt,
+                        opt_slice(segs, nsegs.max(0) as usize),
+                        plain_segs,
+                        nplain_ptr,
+                        &mut rows,
+                        &mut bytes,
+                        &mut units,
+                        &mut pb,
+                        &mut pu,
+                        &mut nwbuf,
                     )?;
                     let mut fc = crate::maint::worker_dispatch::SqlInfoAux {
                         arg0: (plain),
@@ -362,8 +371,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         rsi,
                         index,
                         mcxt,
-                        dc.segments,
-                        dc.nsegs,
+                        opt_slice(dc.segments, dc.nsegs.max(0) as usize),
                         dc.tomb_segment,
                     )
                 })();
@@ -389,8 +397,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         index,
                         mcxt,
                         sc,
-                        dc.segments,
-                        nsegs,
+                        opt_slice(dc.segments, nsegs.max(0) as usize),
                         sift_cpg_mnt_leaves_unit_cb,
                         ch.as_mut_ptr(),
                         by.as_mut_ptr(),
@@ -430,8 +437,7 @@ pub(crate) fn col_stats_impl(index: *mut HostRel, st: *mut c_void) -> Result<(),
         sift_rs_maint_stats_scan(
             index,
             mcxt,
-            dc.segments,
-            dc.nsegs,
+            opt_slice(dc.segments, dc.nsegs.max(0) as usize),
             &mut *st.cast::<SiftIndexStatsC>(),
         )
     }
@@ -446,7 +452,7 @@ pub(crate) fn roots_verify_impl(index: *mut HostRel, heap: *mut HostRel) -> Resu
         let (segs, nsegs) = (dc.segments, dc.nsegs as usize);
         let mut gens: Vec<u64> = Vec::new();
         let mut nd = 0u64;
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs) {
+        for e in opt_slice(segs, nsegs) {
             if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_ROOTS) == 0 {
                 gens.push(e.seg_gen);
                 nd += e.ndocs;
@@ -500,10 +506,7 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
         let mut sealed_idx: Option<usize> = None;
         let mut imm: Vec<SiftSegEntry> = Vec::new();
         let mut xpend: Vec<usize> = Vec::new();
-        for (i, &e) in sift_pg_base::guard::opt_slice(segs, nsegs)
-            .iter()
-            .enumerate()
-        {
+        for (i, &e) in opt_slice(segs, nsegs).iter().enumerate() {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 imm.push(e);
                 if (e.flags & SIFT_SEG_XPENDING) != 0 {
@@ -582,7 +585,12 @@ fn promote_write_impl(
             ))?;
         }
         (*p.pagg).lean = p.is_index && sift_cpg_mnt_is_ov_cb(nbr, largest);
-        let ovr = sift_rs_maint_overlay_rows(imm.as_ptr(), imm.len() as c_int, ptr::null(), 0);
+        let ovr = sift_rs_maint_overlay_rows(
+            opt_slice(imm.as_ptr(), (imm.len() as c_int) as usize),
+            imm.len() as c_int,
+            &[],
+            0,
+        );
         sift_rs_maint_set_unordered(&mut *p.pagg, &*p.schema, nbr + ovr, idx_rows);
         sift_rs_colw_set_preagg(w, p.pagg)?;
         let use_floor =

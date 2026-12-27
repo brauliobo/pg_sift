@@ -163,7 +163,7 @@ fn or_clause_kept(
             return Ok(false);
         }
         let q = aq.as_query();
-        card_sample_kept_rs(view, &raw const q, arm_kept.as_mut_ptr())?;
+        card_sample_kept_rs(view, &q, arm_kept.as_mut_ptr())?;
         for (dst, &src) in out_kept.iter_mut().zip(arm_kept.iter()) {
             *dst |= src;
         }
@@ -227,7 +227,7 @@ pub fn card_prune_rs(
         let mut cq = build_card_query(plain.cast(), relid, ix)?;
         if cq.npreds > 0 {
             let q = cq.as_query();
-            card_sample_kept_rs(view, &raw const q, kept.as_mut_ptr())?;
+            card_sample_kept_rs(view, &q, kept.as_mut_ptr())?;
         }
         let mut rest = cq.rest;
         for i in 0..list_len(ors) {

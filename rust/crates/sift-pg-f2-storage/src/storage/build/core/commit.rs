@@ -192,7 +192,7 @@ pub unsafe fn sift_r3_f2_build_stage_begin(
     slots: *mut c_void,
     shared_pool_used: *mut c_void,
     stats: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -255,7 +255,7 @@ pub unsafe fn sift_r3_f2_build_stage_set_shared_codecs(bs: *mut HostF2Build, sc:
 pub unsafe fn sift_r3_f2_build_stage_plan_claims(
     bs: *const HostF2Build,
     claims: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::default();
@@ -266,7 +266,7 @@ pub unsafe fn sift_r3_f2_build_stage_plan_claims(
 pub unsafe fn sift_r3_f2_build_stage_merge(
     bs: *mut HostF2Build,
     claims: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -307,7 +307,7 @@ pub unsafe fn sift_r3_f2_build_record_part(
     desc: &CPartDesc,
     ended: *const CPendDelRec,
     nended: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -366,7 +366,7 @@ pub unsafe fn sift_r3_f2_build_record_part(
 }
 pub unsafe fn sift_r3_f2_build_fuse_begin(
     bs: *mut HostF2Build,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -403,7 +403,7 @@ pub unsafe fn sift_r3_f2_build_fuse_decide(
     sc: *const c_void,
     nparticipants: c_int,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -455,7 +455,7 @@ pub unsafe fn sift_r3_f2_build_fuse_end(
     bs: *mut HostF2Build,
     leader: bool,
     concurrent: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -485,7 +485,7 @@ pub unsafe fn sift_r3_f2_build_fuse_end(
 pub unsafe fn sift_r3_f2_build_drop(
     bs: *mut HostF2Build,
     unwind: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -502,7 +502,7 @@ pub unsafe fn sift_r3_f2_build_drop(
 }
 pub unsafe fn sift_r3_f2_build_abort_ranged(
     bs: *mut HostF2Build,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         if bs.is_null() {
@@ -534,7 +534,7 @@ pub unsafe fn sift_r3_f2_build_abort_ranged(
 pub unsafe fn sift_r3_f2_build_commit_ranged(
     bs: *mut HostF2Build,
     out_any: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());

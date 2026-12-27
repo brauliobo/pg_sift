@@ -41,7 +41,7 @@ unsafe fn open_dv_walk_state(
 ) -> Result<(*mut DvWalkState, *mut c_void), SiftStatus> {
     unsafe {
         let mut dv_st = ptr::null_mut();
-        let st = dv_settle_begin_rs(index, &mut dv_st, eb);
+        let st = dv_settle_begin_rs(index, &mut dv_st, &mut *eb);
         st.into_result()?;
         let ws = Box::into_raw(Box::new(DvWalkState {
             index,
@@ -433,9 +433,9 @@ pub(crate) unsafe fn run_worker_body_rs(
         let name = name_slot.cast::<*const c_char>();
         if mode == 2 || mode == 0 || mode == 1 {
             let mut r = false;
-            crate::try_status!(rebaseline_step_rs(indexoid, cx, name, &mut r, eb));
+            crate::try_status!(rebaseline_step_rs(indexoid, cx, name, &mut r, &mut *eb));
             if r {
-                crate::try_status!(rebaseline_step_rs(indexoid, cx, name, &mut r, eb));
+                crate::try_status!(rebaseline_step_rs(indexoid, cx, name, &mut r, &mut *eb));
             }
             if mode == 2 {
                 return SiftStatus::Ok;

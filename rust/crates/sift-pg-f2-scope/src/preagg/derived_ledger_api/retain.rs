@@ -19,6 +19,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_f2_derived::ledger_ops::{cmp_epoch, epoch_of_part, merge_settled_epochs};
 use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, is_synthetic_gen};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) unsafe extern "C" fn derived_epoch_cmp_qsort(
     a: *const c_void,
@@ -180,14 +181,12 @@ pub(crate) unsafe fn derived_retain_superseded(
             let mut nkept: c_int = 0;
             pg_global::result(|| {
                 sift_rs_derived_filter_retained(
-                    cur_gens,
-                    (*cur).n,
-                    prev_gens,
+                    opt_slice(cur_gens, (*cur).n.max(0) as usize),
+                    opt_slice(prev_gens, (*previous).n.max(0) as usize),
                     (*previous).n,
-                    ret_gens,
-                    nret,
+                    opt_slice(ret_gens, nret.max(0) as usize),
                     SIFT_DERIVED_CONTRIB_GEN_BASE,
-                    indices,
+                    opt_slice_mut(indices, (*previous).n.max(0) as usize),
                     &mut nkept,
                 )
             });

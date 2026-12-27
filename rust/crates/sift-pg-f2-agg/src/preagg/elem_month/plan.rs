@@ -7,6 +7,7 @@ use core::{ptr, slice};
 use sift_abi::HostMemCtx;
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 unsafe fn match_range_span_month(
@@ -335,17 +336,15 @@ pub(crate) fn cal_start_date_inner(d0: i32, stride: i64) -> Option<i32> {
     }
     cal_start_date_slow(tz, slot, d0, stride).then_some(d0)
 }
-pub unsafe fn sift_agg_preagg_cal_start_date(d0: i32, stride: i64, ok: *mut bool) -> i32 {
-    unsafe {
-        match cal_start_date_inner(d0, stride) {
-            Some(v) => {
-                *ok = true;
-                v
-            }
-            None => {
-                *ok = false;
-                0
-            }
+pub fn sift_agg_preagg_cal_start_date(d0: i32, stride: i64, ok: &mut bool) -> i32 {
+    match cal_start_date_inner(d0, stride) {
+        Some(v) => {
+            *ok = true;
+            v
+        }
+        None => {
+            *ok = false;
+            0
         }
     }
 }
@@ -404,10 +403,7 @@ pub(crate) unsafe fn sift_agg_preagg_range_set_period(
     rvalid: *mut *mut u64,
 ) {
     unsafe {
-        for (i, &pay) in sift_pg_base::guard::opt_slice(rpay, nkeys.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &pay) in opt_slice(rpay, nkeys.max(0) as usize).iter().enumerate() {
             if pay < 0 {
                 continue;
             }
@@ -439,10 +435,7 @@ pub unsafe fn sift_agg_preagg_range_set_period_row(
 ) {
     unsafe {
         let p = pos as usize;
-        for (i, &pay) in sift_pg_base::guard::opt_slice(rpay, nkeys.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &pay) in opt_slice(rpay, nkeys.max(0) as usize).iter().enumerate() {
             if pay < 0 {
                 continue;
             }

@@ -214,7 +214,7 @@ fn out_next(
         out_begin(o)?;
         return Ok(o.w);
     }
-    let wb = unsafe { sift_colw_bytes(w) };
+    let wb = unsafe { sift_colw_bytes(&*w) };
     let nneu = o.neu.len() as c_int;
     let cut_by_parts = nneu + 1 < o.parts
         && sift_colk_cut_near(
@@ -224,7 +224,9 @@ fn out_next(
             open,
         );
     let cut_by_bud = o.by_budget
-        && unsafe { sift_rs_maint_out_full(w, o.budget, o.held, o.rows_done, o.live_rows, open) };
+        && unsafe {
+            sift_rs_maint_out_full(&mut *w, o.budget, o.held, o.rows_done, o.live_rows, open)
+        };
     if cut_by_parts || cut_by_bud {
         o.units_left = o.units_left.saturating_sub(wb);
         o.rows_done += unsafe { sift_colw_rows(&*w) };

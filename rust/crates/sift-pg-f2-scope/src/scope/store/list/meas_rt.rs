@@ -29,6 +29,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 /// Exact C ABI mirror of `SiftScopeRows` (2392 bytes).
@@ -162,7 +163,10 @@ pub unsafe extern "C" fn sift_f2s_list_value_leaf(store_ptr: *const CF2Store, le
     unsafe {
         let store = &*store_ptr;
         let cols = build_col_metas(store, ptr::null());
-        sift_rs_f2b_list_value_leaf(cols.as_ptr(), store.ncols as u32, leaf)
+        sift_rs_f2b_list_value_leaf(
+            opt_slice(cols.as_ptr(), (store.ncols as u32) as usize),
+            leaf,
+        )
     }
 }
 pub unsafe extern "C" fn sift_f2s_lists_possible(
@@ -189,8 +193,7 @@ pub(crate) unsafe fn sift_f2s_list_reads(
         let cols = build_col_metas(store, cfg_ptr);
         sift_rs_f2b_list_reads(
             !store.spec.parent.is_null(),
-            cols.as_ptr(),
-            store.ncols as u32,
+            opt_slice(cols.as_ptr(), (store.ncols as u32) as usize),
             leaf,
         )
     }
@@ -219,11 +222,11 @@ pub(crate) unsafe fn sift_f2s_bind_lists(
     }
 }
 pub(crate) unsafe fn sift_f2s_lists_buckets_match(
-    store_ptr: *const CF2Store,
+    store_ptr: &CF2Store,
     base_ptr: *const CScopeCfgFull,
-    meta_ptr: *const SiftScopeMetaC,
+    meta_ptr: &SiftScopeMetaC,
 ) -> bool {
-    let (store, base, meta) = unsafe { (&*store_ptr, &*base_ptr, &*meta_ptr) };
+    let (store, base, meta) = unsafe { (store_ptr, &*base_ptr, meta_ptr) };
     let cols = unsafe { build_col_metas(store, base_ptr) };
     let map_n = unsafe {
         (*(&raw const meta.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>())
@@ -268,7 +271,7 @@ pub(crate) unsafe fn sift_f2s_lists_from_p1(
         let cols = build_col_metas(store, cfg_ptr);
         let ncols = store.ncols.max(0) as usize;
         let mut p1 = Vec::with_capacity(ncols.max(1));
-        for kc in sift_pg_base::guard::opt_slice(codecs.scope_cols, ncols) {
+        for kc in opt_slice(codecs.scope_cols, ncols) {
             p1.push(ListP1ColFfi {
                 dict_overflow: kc.dict_overflow,
                 has_exc: kc.has_exc,
@@ -302,7 +305,7 @@ pub(crate) unsafe fn phys_direct(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
     leaf: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     let mut ph = -1i32;
     let rs = unsafe { sift_pg_slot_phys_direct(p, s.cast(), leaf, true, &mut ph, err) };
@@ -327,12 +330,19 @@ unsafe extern "C" fn list_scan_part_cb(
 ) -> SiftStatus {
     unsafe {
         let mut p_ptr = ptr::null_mut();
-        crate::try_status!(sift_pg_w4_cursor_part(ctx.cast(), si, &mut p_ptr, err));
+        crate::try_status!(sift_pg_w4_cursor_part(
+            ctx.cast(),
+            si,
+            &mut p_ptr,
+            &mut *err
+        ));
         let p = &*p_ptr;
         let (s, mut part) = (p.s, ptr::null_mut());
-        crate::try_status!(sift_pg_over_slot_part(p_ptr, s, &mut part, err));
-        let pphys = sift_pg_base::try_status!(value, phys_direct(p_ptr, s, i32::from(parent), err));
-        let vphys = sift_pg_base::try_status!(value, phys_direct(p_ptr, s, i32::from(val), err));
+        crate::try_status!(sift_pg_over_slot_part(p_ptr, s, &mut part, &mut *err));
+        let pphys =
+            sift_pg_base::try_status!(value, phys_direct(p_ptr, s, i32::from(parent), &mut *err));
+        let vphys =
+            sift_pg_base::try_status!(value, phys_direct(p_ptr, s, i32::from(val), &mut *err));
         let mut pv_exact = pphys >= 0 && vphys >= 0;
         if pv_exact {
             let (mut pe, mut ve) = (false, false);
@@ -341,14 +351,14 @@ unsafe extern "C" fn list_scan_part_cb(
                 s.cast(),
                 pphys,
                 &mut pe,
-                err
+                &mut *err
             ));
             crate::try_status!(sift_pg_slot_leaf_exact(
                 p_ptr,
                 s.cast(),
                 vphys,
                 &mut ve,
-                err
+                &mut *err
             ));
             pv_exact = pe && ve;
         }
@@ -359,20 +369,27 @@ unsafe extern "C" fn list_scan_part_cb(
             }
             let ephys = sift_pg_base::try_status!(
                 value,
-                phys_direct(p_ptr, s, i32::from(*cand_leaves.add(ci as usize)), err)
+                phys_direct(
+                    p_ptr,
+                    s,
+                    i32::from(*cand_leaves.add(ci as usize)),
+                    &mut *err
+                )
             );
             if pphys < 0 || ephys < 0 {
                 *cand_bad.add(ci as usize) = true;
                 continue;
             }
             let mut e_exact = false;
-            let rs = sift_pg_slot_leaf_exact(p_ptr, s.cast(), ephys, &mut e_exact, err);
+            let rs = sift_pg_slot_leaf_exact(p_ptr, s.cast(), ephys, &mut e_exact, &mut *err);
             sift_pg_base::try_status!(rs);
             if !pv_exact || !e_exact {
                 *cand_exact.add(ci as usize) = false;
             }
             let mut dict = ptr::null();
-            crate::try_status!(sift_pg_part_dict_load(p.rel, part, ephys, &mut dict, err));
+            crate::try_status!(sift_pg_part_dict_load(
+                p.rel, part, ephys, &mut dict, &mut *err
+            ));
             if !dict.is_null() {
                 let d = &*dict;
                 if d.n > SIFT_PAG_ENUM_SLOTS {
@@ -390,7 +407,7 @@ unsafe extern "C" fn list_scan_part_cb(
                 let cx = match crate::f2::scope::store::common::mcxt_create_child(
                     c"sift list enum scan",
                     false,
-                    err,
+                    &mut *err,
                 ) {
                     Ok(c) => c,
                     Err(st) => return st,
@@ -408,10 +425,10 @@ unsafe extern "C" fn list_scan_part_cb(
                         ephys,
                         &mut cells,
                         &mut n,
-                        err,
+                        &mut *err,
                     );
                     if rs == SiftStatus::Ok {
-                        for cell in sift_pg_base::guard::opt_slice(cells, n as usize) {
+                        for cell in opt_slice(cells, n as usize) {
                             if !cell.isnull {
                                 add_fn(add_ctx, ci, cell.p, cell.len);
                             }
@@ -446,8 +463,7 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
                 !store.spec.parent.is_null(),
                 cfg.shape.nmeas,
                 nparts,
-                cols.as_ptr(),
-                store.ncols as u32,
+                opt_slice(cols.as_ptr(), (store.ncols as u32) as usize),
                 scan_ptr.cast(),
                 list_scan_part_cb,
                 lists,
@@ -461,7 +477,7 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
 pub(crate) unsafe fn for_each_matching_list(
     p_ptr: *mut CScopeParts,
     list_mask: CSiftMeasMask,
-    mut f: impl FnMut(&crate::scope::store::state::CSiftScopeListMeasure, *mut SiftErrBuf) -> SiftStatus,
+    mut f: impl FnMut(&crate::scope::store::state::CSiftScopeListMeasure, &mut SiftErrBuf) -> SiftStatus,
 ) {
     let sc = unsafe { &*(*p_ptr).sc.cast::<CScopeCfgFull>() };
     if sc.list_meas.is_null() {

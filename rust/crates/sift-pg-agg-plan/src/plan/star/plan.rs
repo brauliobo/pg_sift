@@ -444,7 +444,7 @@ pub unsafe extern "C" fn sift_agg_compile_snap(p: *const c_void) -> CSiftAggComp
     s
 }
 
-pub unsafe fn sift_agg_compile_restore(p: *mut c_void, s: *const CSiftAggCompileSnap) {
+pub fn sift_agg_compile_restore(p: *mut c_void, s: *const CSiftAggCompileSnap) {
     let _ = call_sp(175, [p2u(p), p2u(s), 0, 0, 0, 0], 0);
 }
 

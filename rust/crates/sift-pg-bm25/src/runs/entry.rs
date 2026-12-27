@@ -22,6 +22,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostWriteTarget, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_core::sys::shm::bm25_runs::{
     sift_rs_merge_term_bytes, sift_rs_run_file_fmt, sift_rs_runs_note_term, sift_rs_seg_postings,
 };
@@ -155,7 +157,7 @@ pub unsafe fn run_new_home(
 pub(crate) unsafe fn run_open_write_status(
     run: *mut CSiftRun,
     out: *mut *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut sp = ptr::null_mut();
@@ -188,7 +190,7 @@ pub unsafe fn run_open_write(run: *mut CSiftRun) -> *mut c_void {
 pub(crate) unsafe fn run_open_read_status(
     run: *mut CSiftRun,
     out: *mut *mut c_void,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if (*run).spool.is_null() {
@@ -229,7 +231,7 @@ unsafe fn merge_to_run_status(
     budget: usize,
     home: *mut CRunHome,
     out_run: *mut *mut CSiftRun,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let out = run_new_home(pg_mcxt_current(), home, (**runs).nfields);
@@ -286,7 +288,7 @@ unsafe fn merge_to_run_status(
             crate::try_status!(sift_rs_r3_run_finish(out, &raw mut mo.io, eb));
             let nf = (*rd).nf as usize;
             let out_fdl = out.add(1).cast::<u64>();
-            for &r in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
+            for &r in opt_slice(runs, nruns as usize) {
                 (*out).sum_dl += (*r).sum_dl;
                 let r_fdl = r.add(1).cast::<u64>();
                 for f in 0..nf {
@@ -336,7 +338,7 @@ unsafe extern "C" fn shrink_merge_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let sc = arg.cast::<ShrinkCtx>();
-    unsafe { merge_to_run_status(sel, n, (*sc).budget, (*sc).home, out, eb) }
+    unsafe { merge_to_run_status(sel, n, (*sc).budget, (*sc).home, out, &mut *eb) }
 }
 pub unsafe fn sift_shrink_work(
     runs: *mut *mut CSiftRun,
@@ -366,7 +368,7 @@ pub unsafe fn sift_shrink_work(
             *docs.add(i) = (**runs.add(i)).ndocs;
         }
         let work = sift_pg_core::sys::shm::bm25_runs::sift_rs_shrink_work_docs(
-            docs,
+            opt_slice(docs, nruns as usize),
             nruns,
             target,
             sift_merge_fanin(budget),
@@ -389,7 +391,7 @@ pub unsafe fn sift_shrink_runs(
     unsafe {
         crate::query_api::checked_result(|| {
             sift_rs_r3_runs_shrink(
-                runs,
+                opt_slice_mut(runs, nruns.max(0) as usize),
                 nruns,
                 target,
                 sift_merge_fanin(budget),
@@ -418,7 +420,7 @@ pub unsafe fn runs_segw_begin(
         if attr_layout == 0 {
             check_r3(pg_attr_src_try(wt, mcxt, &mut attr_src, &mut eb), &eb);
         }
-        sift_segw_use_arena(sw, arena);
+        sift_segw_use_arena(&mut *sw, arena);
         if !attr_src.is_null() {
             sift_segw_attrs(sw, attr_src.cast());
         } else if attr_layout != 0 {
@@ -471,7 +473,7 @@ pub(super) unsafe fn runs_open_and_begin(
         );
         mo.budget = budget;
         mo.sw = sw.cast();
-        sift_segw_track(sw, progress, arg);
+        sift_segw_track(&mut *sw, progress, arg);
         (SiftStatus::Ok, rd, positions, mo)
     }
 }
@@ -502,7 +504,10 @@ pub unsafe fn sift_runs_write_tracked(
                 &mut eb,
             );
             sift_pg_base::try_status!(st1);
-            sift_segw_spool(mo.sw.cast(), sift_merge_term_bytes(budget));
+            sift_segw_spool(
+                &mut *mo.sw.cast::<CSiftSegmentWriter>(),
+                sift_merge_term_bytes(budget),
+            );
             crate::try_status!(sift_rs_r3_runs_merge_readers(
                 rd, nruns, positions, &mut mo, &mut eb
             ));
@@ -547,9 +552,9 @@ pub unsafe fn sift_runs_close(runs: *mut *mut CSiftRun, nruns: c_int) {
         }
     }
 }
-pub unsafe fn sift_runs_splittable(runs: *mut *mut CSiftRun, nruns: c_int) -> bool {
+pub unsafe fn sift_runs_splittable(runs: &[*mut CSiftRun]) -> bool {
     unsafe {
-        for &r in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
+        for &r in runs {
             if (*r).trailer == 0 || (*r).fileset.is_null() {
                 return false;
             }

@@ -171,7 +171,7 @@ pub unsafe fn sift_rs_f2a_sbld_run_cut(
 ) -> SiftStatus {
     unsafe {
         let (v, sp) = {
-            let v = bld_view(b);
+            let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             let ig = *v.in_granule;
             *v.stats_core.add(ST_SPLIT_GRANULES) += u64::from(ig);
@@ -467,7 +467,7 @@ pub unsafe fn sift_rs_f2a_sbld_runs_end(
 ) -> SiftStatus {
     unsafe {
         let (v, sp) = {
-            let v = bld_view(b);
+            let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             (v, sp)
         };
@@ -503,7 +503,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let v = bld_view(b.cast_mut());
+        let v = bld_view(&mut *b.cast_mut());
         let nruns = *v.nruns;
         let mut state = Box::new(SiftSbldRawIterState {
             c: RawCursors {
@@ -520,16 +520,16 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
 }
 pub unsafe fn sift_rs_f2a_sbld_raw_next(
     b: *mut crate::cube::abi::RustScopeBuild,
-    it: *mut SiftSbldRawIterState,
+    it: &mut SiftSbldRawIterState,
     l1_sec: *const SiftScopeSectionC,
     nodes: *mut SiftScopeSectionC,
-    nnodes: *mut u32,
-    out: *mut *mut KeyAccC,
+    nnodes: &mut u32,
+    out: &mut *mut KeyAccC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (v, sp, itr) = {
-            let v = bld_view(b);
+            let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             *nnodes = 0;
             *out = ptr::null_mut();

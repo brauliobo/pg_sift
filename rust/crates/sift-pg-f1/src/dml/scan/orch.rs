@@ -53,7 +53,7 @@ fn scan_host_op(op: c_int, io: &mut CF1ScanHostOp) -> Result<(), SiftError> {
 /* ---- SiftTblGroupScan navigation ---- */
 pub(crate) unsafe fn sift_tbl_gscan_seek_end(g: *mut GscanState) {
     unsafe {
-        let (rel, nav) = gscan_rel_nav_rs(g);
+        let (rel, nav) = gscan_rel_nav_rs(&*g);
         let _ = rs_out(rel, false, |out, eb| {
             crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav, g, 0, ptr::null_mut(), out))
         });
@@ -61,7 +61,7 @@ pub(crate) unsafe fn sift_tbl_gscan_seek_end(g: *mut GscanState) {
 }
 pub(crate) unsafe fn sift_tbl_gscan_next(g: *mut GscanState, rv: *mut c_void) -> bool {
     unsafe {
-        let (rel, nav) = gscan_rel_nav_rs(g);
+        let (rel, nav) = gscan_rel_nav_rs(&*g);
         rs_out(rel, false, |out, eb| {
             crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav, g, 1, rv, out))
         })
@@ -69,7 +69,7 @@ pub(crate) unsafe fn sift_tbl_gscan_next(g: *mut GscanState, rv: *mut c_void) ->
 }
 pub(crate) unsafe fn sift_tbl_gscan_prev(g: *mut GscanState, rv: *mut c_void) -> bool {
     unsafe {
-        let (rel, nav) = gscan_rel_nav_rs(g);
+        let (rel, nav) = gscan_rel_nav_rs(&*g);
         rs_out(rel, false, |out, eb| {
             crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav, g, 2, rv, out))
         })
@@ -123,7 +123,7 @@ unsafe fn run_with_scan_ctx(
     enter_op: c_int,
     leave_op: c_int,
     restore_cxt: bool,
-    f: impl FnOnce(*mut c_void, *mut bool, *mut SiftErrBuf) -> SiftStatus,
+    f: impl FnOnce(*mut c_void, *mut bool, &mut SiftErrBuf) -> SiftStatus,
 ) -> bool {
     unsafe {
         let (rel, rs) = scan_rel_rs(scan);

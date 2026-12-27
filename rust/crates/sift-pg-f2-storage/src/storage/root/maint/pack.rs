@@ -319,7 +319,7 @@ pub(crate) unsafe fn rehome_packed_try(
     rel: *mut HostRel,
     from: u32,
     t: *const CTail,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(eb, || {

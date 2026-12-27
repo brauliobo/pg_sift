@@ -53,11 +53,11 @@ pub(crate) unsafe fn pg_string_value(node: *mut c_void) -> *const c_char {
     let args = F2AggLeafArgs::default().ptrs((node,));
     unsafe { args.qa(A_STR_NODE).p[0].cast() }
 }
-pub(crate) unsafe fn copy_relname(name: *const c_char, err: *mut SiftErrBuf) -> *mut c_char {
+pub(crate) unsafe fn copy_relname(name: *const c_char, err: &mut SiftErrBuf) -> *mut c_char {
     let args = F2AggLeafArgs::ws(2, 0).ptrs((name.cast_mut(),));
     unsafe { args.ptr_a(A_STR_NODE, err) }
 }
-pub(crate) unsafe fn copy_predicate(pred: *mut c_void, err: *mut SiftErrBuf) -> *mut c_void {
+pub(crate) unsafe fn copy_predicate(pred: *mut c_void, err: &mut SiftErrBuf) -> *mut c_void {
     let args = F2AggLeafArgs::ws(4, 0).ptrs((pred,));
     unsafe { args.ptr_a(A_STR_NODE, err) }
 }
@@ -65,7 +65,7 @@ pub(crate) unsafe fn veto_append(
     veto: *mut c_void,
     oid: u32,
     reason: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let args = F2AggLeafArgs::ws(0, 55)
         .ws_arr([0, oid])

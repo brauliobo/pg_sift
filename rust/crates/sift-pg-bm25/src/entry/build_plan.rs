@@ -1,4 +1,4 @@
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice_mut;
 use core::ffi::{CStr, c_char, c_int};
 use sift_bm25::build_plan::{ParallelBuildLayout, count_explicit_fields, derive_key_field_names};
 #[repr(C)]
@@ -39,7 +39,7 @@ pub unsafe fn sift_rs_bm25_count_fields(explicit: *const c_char) -> c_int {
     count_explicit_fields(bytes) as c_int
 }
 pub unsafe fn sift_rs_bm25_derive_key_fields(
-    attnames: *const *const c_char,
+    attnames: &[*const c_char],
     nkey: c_int,
     out: *mut c_char,
     cap: usize,
@@ -49,7 +49,7 @@ pub unsafe fn sift_rs_bm25_derive_key_fields(
             return 0;
         }
         let n = nkey.max(0) as usize;
-        let ptrs = opt_slice(attnames, n);
+        let ptrs = attnames;
         let mut slices: Vec<&[u8]> = Vec::with_capacity(n);
         for &p in ptrs {
             if p.is_null() {

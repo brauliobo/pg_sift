@@ -326,7 +326,7 @@ pub unsafe fn sift_r3_l0_shard_apply(
 ) -> Result<(), SiftError> {
     unsafe { shard_apply_impl(ctx, items, n) }
 }
-pub unsafe fn sift_r3_l0_scan(
+pub fn sift_r3_l0_scan(
     io: *const CL0PageIO,
     anchor: u32,
     v: &CL0ScanVisitor,

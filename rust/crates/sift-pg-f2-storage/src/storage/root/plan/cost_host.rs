@@ -31,7 +31,7 @@ unsafe fn enough_groups(
     path: *mut c_void,
     exprs: &[*mut c_void],
     rows: f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut estimate = 0.0;
     let st = unsafe {
@@ -168,8 +168,8 @@ pub(super) unsafe fn cost_gather_rust(
     path: *mut c_void,
     inp: *mut CAmCostPgInput,
     sin: *mut CScatteredInArg,
-    rel_out: *mut *mut HostRel,
-    err: *mut SiftErrBuf,
+    rel_out: &mut *mut HostRel,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *rel_out = ptr::null_mut();

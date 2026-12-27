@@ -126,10 +126,10 @@ pub unsafe fn group_filter_eval(
         eval_filters_inner(g, bs, argvec, u64::MAX, all_true);
     }
 }
-pub unsafe fn group_filter_cache(g_raw: *mut c_void, bs: *const CSiftBatchSel) {
+pub unsafe fn group_filter_cache(g_raw: *mut c_void, bs: &CSiftBatchSel) {
     unsafe {
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
-        g.filter_n_raw = (*bs).n_raw;
+        g.filter_n_raw = bs.n_raw;
         sift_batch_mask_copy(g.filter_mask.as_mut_ptr(), bs);
         g.filter_cached = true;
         g.filter_sliced = false;
@@ -354,7 +354,7 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
         let gr = g.unwrap();
         let old = mcxt_switch(gr.cx);
         group_filter_eval(g_raw, bs, av);
-        group_filter_cache(g_raw, bs);
+        group_filter_cache(g_raw, &*bs);
         mcxt_switch(old);
         for k in 0..(nd.max(0) as usize) {
             if gr.dclause[k] != 0 {

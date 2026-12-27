@@ -454,7 +454,7 @@ pub unsafe fn sift_rs_scope_resolve(
 pub unsafe fn sift_rs_scope_alter(
     heap: *mut HostRel,
     index: *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
         let mut has_stamp = false;
@@ -586,7 +586,7 @@ pub unsafe fn sift_rs_scope_leaves(
                         &mut kc_has_cols,
                         &mut kc_attrs,
                         output,
-                        eb,
+                        &mut *eb,
                     )
                 })?;
             let row = unsafe {

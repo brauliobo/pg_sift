@@ -335,7 +335,7 @@ pub unsafe fn sift_r3_dv_vis_deleted_cached_try(
     xmax: u32,
     cmax: u32,
     out: &mut bool,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = crate::f2::storage::part::vis::sift_vis_deleted_cached(xc.cast(), xmax, cmax);
@@ -368,7 +368,7 @@ pub unsafe fn sift_r3_dv_horizon_status_try(
     hc: *mut CXidHorizonCacheBuf,
     xid: u32,
     out: &mut c_int,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = crate::host::sift_xid_horizon_status(hc.cast(), xid) };
     SiftStatus::Ok
@@ -389,7 +389,7 @@ pub unsafe fn sift_r3_dv_ext_append_try(
 pub unsafe fn sift_r3_dv_alloc_scratch_cx(
     parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name, err).cast() }
 }
@@ -406,8 +406,8 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
     blk: u32,
     dv_gen: u64,
     out_data: *mut u8,
-    out_used: *mut u32,
-    out_lsn: *mut u64,
+    out_used: &mut u32,
+    out_lsn: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut buf = sift_abi::HostBuf::INVALID;
@@ -447,7 +447,7 @@ pub(crate) unsafe fn sift_r3_dv_read_page_try(
     dv_gen: u64,
     out_data: *mut u8,
     out_used: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut lsn = 0u64;
     unsafe {

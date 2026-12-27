@@ -33,13 +33,13 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 #[inline]
-unsafe fn css_info(css: *mut c_void) -> [u64; 9] {
+fn css_info(css: *mut c_void) -> [u64; 9] {
     let mut info = [0u64; 9];
     let _ = fast(18, p_u64(css), p_u64(info.as_mut_ptr()), 0);
     info
 }
 #[inline]
-unsafe fn slot_desc(slot: *mut sift_abi::HostSlot) -> *mut c_void {
+fn slot_desc(slot: *mut sift_abi::HostSlot) -> *mut c_void {
     let mut info = [0u64; 4];
     let _ = fast(17, p_u64(slot), p_u64(info.as_mut_ptr()), 0);
     u64_p(info[2])

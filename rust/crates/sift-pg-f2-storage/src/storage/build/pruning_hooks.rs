@@ -37,7 +37,7 @@ pub unsafe fn sift_f2d_part_tail_read_try(
     index: *mut HostRel,
     e: *const c_void,
     tv_out: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::l0::del::sift_r3_del_part_tail_read_try(
@@ -92,8 +92,8 @@ pub unsafe fn sift_f2d_pin_zones_try(
     index: *mut HostRel,
     pin: *mut c_void,
     leaf: c_int,
-    out_ptr: *mut *mut CZone,
-    err: *mut SiftErrBuf,
+    out_ptr: &mut *mut CZone,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut out_c = ptr::null();
@@ -108,8 +108,8 @@ pub unsafe fn sift_f2d_pin_zones_try(
 pub unsafe fn sift_f2d_skip_open_try(
     index: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out_ptr: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = ptr::null_mut();
@@ -127,8 +127,8 @@ pub unsafe fn sift_f2d_skip_query_try(
     pred: *const CColPred,
     part_dict: *const c_void,
     pset: *mut c_void,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out_ptr: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut q = ptr::null_mut();
@@ -154,9 +154,9 @@ pub unsafe fn sift_f2d_skip_probe_kind_try(
     sq: *mut c_void,
     g: u32,
     no_nulls: bool,
-    kind_out: *mut c_int,
-    out_res: *mut c_int,
-    err: *mut SiftErrBuf,
+    kind_out: &mut c_int,
+    out_res: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -183,7 +183,7 @@ pub unsafe fn sift_f2d_lazy_granule_load_try(
     lg: *mut c_void,
     chunks: *const c_int,
     nc: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut bytes = 0u64;
     unsafe {
@@ -227,7 +227,7 @@ pub unsafe fn sift_f2d_granule_state_serialize_cols_try(
     ncols: u32,
     hdr_flags: u16,
     out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut len = 0u64;
     unsafe {
@@ -250,7 +250,7 @@ pub unsafe fn sift_f2d_compact_release_part_try(
     part: *const sift_pg_col::host::types::CSiftPart,
     rel_ext: *mut *mut CExtent,
     nrel: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut nb = 0;
@@ -270,7 +270,7 @@ pub unsafe fn sift_f2d_compact_release_part_try(
 pub unsafe fn sift_f2d_dv_release_try(
     rel: *mut HostRel,
     d: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -283,7 +283,7 @@ pub unsafe fn sift_f2d_mf_find_key_try(
     rel: *mut HostRel,
     key: *const u8,
     out_entry: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(
@@ -309,7 +309,7 @@ pub unsafe fn sift_f2d_limit_defaults_total_bytes() -> u64 {
 pub(crate) unsafe fn read_col_meta_page(
     rel: *mut HostRel,
     meta: &mut sift_f2_manifest::wire::SiftColMetaPageData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -343,7 +343,7 @@ pub unsafe fn sift_f2d_part_pd_head_try(
     rel: *mut HostRel,
     entry: *const c_void,
     head_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *head_out = sift_abi::pg::INVALID_BLOCK_NUMBER;
     let mut tv = crate::f2::storage::l0::del::CPartTailViewBuf([0u8; 264]);
@@ -391,7 +391,7 @@ pub unsafe fn sift_f2d_check_l0_try(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     entry: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cx = match TempCxGuard::new(ptr::null_mut(), c"sift f2 check l0".as_ptr(), err) {
@@ -458,7 +458,7 @@ pub unsafe fn sift_f2d_check_l0_try(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
         let st = read_col_meta_page(rel, &mut meta, err);

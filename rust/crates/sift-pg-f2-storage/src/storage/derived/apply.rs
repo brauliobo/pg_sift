@@ -32,7 +32,7 @@ unsafe fn sift_r3_derived_lower_try(
     previous: *const c_void,
     src_gen: u64,
     out_pos: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_pos = 0;
@@ -48,7 +48,7 @@ unsafe fn sift_r3_derived_next_record_try(
     pos: *mut c_int,
     kept: *mut u8,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -61,7 +61,7 @@ unsafe fn sift_r3_derived_next_record_try(
 unsafe fn sift_r3_derived_append_carried_try(
     build: *mut c_void,
     rec: *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_unit(err, || {
@@ -75,7 +75,7 @@ unsafe fn sift_r3_derived_carry_records_try(
     s: *const c_void,
     pos: *mut c_int,
     build: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_unit(err, || {
@@ -89,7 +89,7 @@ unsafe fn sift_r3_derived_spool_write_try(
     budget: u64,
     s: *const c_void,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_unit(err, || {

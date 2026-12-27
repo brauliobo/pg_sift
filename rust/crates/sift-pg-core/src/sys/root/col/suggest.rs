@@ -12,14 +12,14 @@ pub unsafe fn sift_rs_suggest_free(tree: *mut SuggestTree) {
         drop(unsafe { Box::from_raw(tree) });
     }
 }
-pub unsafe fn sift_rs_suggest_begin_doc(tree: *mut SuggestTree, is_obj: bool) -> usize {
-    unsafe { &mut *tree }.begin_doc(is_obj)
+pub fn sift_rs_suggest_begin_doc(tree: &mut SuggestTree, is_obj: bool) -> usize {
+    (&mut *tree).begin_doc(is_obj)
 }
 pub unsafe extern "C" fn sift_rs_suggest_docs(tree: *const SuggestTree) -> u32 {
     unsafe { &*tree }.docs()
 }
 pub unsafe fn sift_rs_suggest_kid(
-    tree: *mut SuggestTree,
+    tree: &mut SuggestTree,
     parent: usize,
     key: *const c_char,
     len: c_int,
@@ -33,7 +33,7 @@ pub unsafe fn sift_rs_suggest_kid(
     t.kid_find(parent, kstr, over_mem)
 }
 pub unsafe fn sift_rs_suggest_hit(
-    tree: *mut SuggestTree,
+    tree: &mut SuggestTree,
     node: usize,
     kind: c_int,
     val_len: u32,
@@ -50,7 +50,7 @@ pub unsafe fn sift_rs_suggest_hit(
     t.record_hit(node, kind, val_len, s);
 }
 pub unsafe fn sift_rs_suggest_emit(
-    tree: *mut SuggestTree,
+    tree: &mut SuggestTree,
     col: *const c_char,
     ncols_io: *mut c_int,
     ngroups_io: *mut c_int,

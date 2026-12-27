@@ -20,7 +20,7 @@ pub unsafe fn sift_f2d_part_read_sec_try(
     tag: u16,
     len_out: &mut u64,
     out_ptr: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::part::base::read::sift_r3_part_read_section(
@@ -36,7 +36,7 @@ pub unsafe fn sift_f2d_part_read_sec_bytes_try(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::part::base::read::sift_r3_part_read_section_bytes(
@@ -67,7 +67,7 @@ pub unsafe fn sift_f2d_part_open_desc_try(
     desc: *const CPartDesc,
     part_id: u32,
     out_part: &mut *mut sift_pg_col::host::types::CSiftPart,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::part::base::sift_r3_part_open_desc(rel, desc, part_id, out_part, err)
@@ -146,7 +146,7 @@ pub unsafe fn sift_f2d_part_buf_append_try(
     buf: *mut CPartBuf,
     src: *const u8,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if len == 0 {
         return SiftStatus::Ok;
@@ -199,7 +199,7 @@ pub unsafe fn sift_f2d_part_granule_dir_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out_ptr: *mut *mut CGranuleDesc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut gdir = ptr::null_mut();
@@ -236,7 +236,7 @@ pub unsafe fn sift_f2d_pin_granule_tids_try(
     pin: *mut c_void,
     g: u32,
     tids: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -254,7 +254,7 @@ pub unsafe fn sift_f2d_point_dir_open_try(
     part: *const sift_pg_col::host::types::CSiftPart,
     cx: *mut HostMemCtx,
     out_ptr: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut pd = ptr::null_mut();
     let st = unsafe {
@@ -285,7 +285,7 @@ pub unsafe fn sift_f2d_dv_read_try(
     _part_id: u32,
     grows: *const u16,
     out_dv: &mut *mut CDv,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut slen, mut dv) = (0u32, ptr::null_mut());
     let st = unsafe {
@@ -444,7 +444,7 @@ pub unsafe fn sift_f2d_col_stats_open(
 #[inline]
 pub unsafe fn sift_f2d_part_add_section(
     secs: *mut crate::f2::storage::abi::base::CCrcSecInput,
-    nsec: *mut c_int,
+    nsec: &mut c_int,
     tag: u16,
     flags: u16,
     data: *const c_void,
@@ -503,7 +503,7 @@ pub unsafe fn sift_f2d_l0_gc_init(gc: *mut c_void) {
 }
 #[inline]
 pub unsafe fn sift_f2d_part_shard_stripe(
-    loc: *const crate::f2::storage::abi::base::CRelFileLocator,
+    loc: &crate::f2::storage::abi::base::CRelFileLocator,
     part_id: u64,
     shard: u32,
 ) -> u32 {
@@ -538,7 +538,7 @@ pub unsafe fn sift_f2d_pend_del_read_live_try(
     pd_head: u32,
     nrecs_out: &mut c_int,
     recs_out: &mut *mut crate::f2::storage::abi::base::CPendDelRec,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut s = sift_abi::pg::INVALID_BLOCK_NUMBER;
     let mut r = ptr::null_mut();
@@ -573,17 +573,15 @@ pub unsafe fn sift_f2d_pdel_idx_chain(
     }
 }
 #[inline]
-pub unsafe fn sift_f2d_part_secdir_of(
-    part: *const sift_pg_col::host::types::CSiftPart,
-) -> *const CSecDirEntry {
-    unsafe { (*part).secdir }
+pub fn sift_f2d_part_secdir_of(part: &sift_pg_col::host::types::CSiftPart) -> *const CSecDirEntry {
+    part.secdir
 }
 #[inline]
 pub unsafe fn sift_f2d_part_sec_len_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     sec: *const CSecDirEntry,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut len = 0u64;
     unsafe {
@@ -650,7 +648,7 @@ pub unsafe fn sift_f2d_part_key_marks_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     f: *const c_void,
-    km_out: *mut *const c_void,
+    km_out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::part::marks::sift_rs_part_key_marks(rel, part.cast_mut(), f, km_out)

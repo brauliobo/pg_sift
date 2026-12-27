@@ -74,7 +74,7 @@ unsafe fn f2_num_exc_datum_err(
     r: c_int,
     cx: *mut HostMemCtx,
     d: &mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let hr = &*cv;
@@ -102,7 +102,7 @@ unsafe fn f2_index_datum_err(
     r: c_int,
     cx: *mut HostMemCtx,
     d: *mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut vals = [SiftColValue::zeroed(); 8];
@@ -139,7 +139,7 @@ unsafe fn f2_table_datum_err(
     r: c_int,
     cx: *mut HostMemCtx,
     d: *mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let (c, ru) = (&*cv, r as usize);
@@ -250,7 +250,7 @@ pub unsafe fn sift_f2as_pg_datum_one(
     r: c_int,
     cx: *mut HostMemCtx,
     d: *mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         if kind == 0 {

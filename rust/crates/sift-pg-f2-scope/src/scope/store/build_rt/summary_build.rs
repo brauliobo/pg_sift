@@ -310,7 +310,7 @@ pub(super) unsafe fn build_storage_summary(
     }
 }
 pub(crate) unsafe fn sift_scope_storage_build(
-    storage_ptr: *const CScopeStorageFull,
+    storage_ptr: &CScopeStorageFull,
     fact: *mut c_void,
     store: *mut CF2Store,
     base: &CScopeCfgFull,
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_scope_storage_build(
     summary: *mut SiftPartDesc,
 ) -> CSiftManifestScopeRef {
     unsafe {
-        let storage = &*storage_ptr;
+        let storage = storage_ptr;
         let (cx, old) = mcxt_create_switch(storage.summaries.cast(), c"sift scope summary", false);
         let mut mem = CMemTracker::default();
         let mut cfg: CScopeCfgFull = ptr::read(base);

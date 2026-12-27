@@ -6,6 +6,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::hash::fmix64;
 use sift_abi::varint::put_varint;
+use sift_pg_base::guard::opt_slice;
 pub const SIFT_CPOINT_TID_LIST: u64 = 0x8000;
 pub const SIFT_CPOINT_EMPTY: u64 = u64::MAX;
 pub const SIFT_CPOINT_LIST: u64 = 1u64 << 31;
@@ -275,7 +276,7 @@ fn delta_list(lists: &mut Vec<u8>, slice: &[(i64, u64)], tid: bool) -> u64 {
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn point_build(
-    key: *const i64,
+    key: &[i64],
     row: *const u32,
     tid: *const u64,
     n: u32,
@@ -287,15 +288,12 @@ unsafe fn point_build(
     nslots_out: &mut u32,
     nkeys_out: &mut u32,
     words_out: &mut u32,
-    nrows_out: *mut u32,
+    nrows_out: &mut u32,
 ) {
     unsafe {
         let is_tid = !tid.is_null();
         let mut e: Vec<(i64, u64)> = Vec::with_capacity(n as usize);
-        for (i, &k) in sift_pg_base::guard::opt_slice(key, n as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &k) in key.iter().enumerate() {
             let v = if is_tid {
                 *tid.add(i)
             } else {
@@ -419,7 +417,7 @@ pub unsafe fn sift_cpoint_build(
 ) {
     unsafe {
         point_build(
-            key,
+            opt_slice(key, n as usize),
             row,
             ptr::null(),
             n,
@@ -451,7 +449,7 @@ pub unsafe fn sift_cpoint_build_tids(
     let mut nrows = 0u32;
     unsafe {
         point_build(
-            key,
+            opt_slice(key, n as usize),
             ptr::null(),
             tid,
             n,

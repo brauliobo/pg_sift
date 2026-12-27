@@ -5,6 +5,7 @@ use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_check_interrupts, sift_host_preagg_repalloc,
 };
 use crate::host::sift_part_read_section;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 unsafe fn sift_part_write(
@@ -202,10 +203,7 @@ unsafe fn merge_contrib_parts(
         )
         .cast::<*mut SiftDictEnc>();
         let nmu = nm as usize;
-        for (i, &sp) in sift_pg_base::guard::opt_slice(src_parts, nmu)
-            .iter()
-            .enumerate()
-        {
+        for (i, &sp) in opt_slice(src_parts, nmu).iter().enumerate() {
             let pp = sift_preagg_part_open(index, sp);
             if pp.is_null() {
                 return false;
@@ -325,10 +323,7 @@ unsafe fn build_contrib_node(
         let mut cur_gens = [0u64; SIFT_CONTRIB_FANOUT];
         let mut child_bytes = [0u64; SIFT_CONTRIB_FANOUT];
         let (mut total_rows, nch) = (0u64, nchildren as usize);
-        for (i, ch) in sift_pg_base::guard::opt_slice(children, nch)
-            .iter()
-            .enumerate()
-        {
+        for (i, ch) in opt_slice(children, nch).iter().enumerate() {
             cur_ids[i] = ch.rec.link.src_gen;
             cur_gens[i] = ch.rec.link.derived_gen;
             child_bytes[i] = ch.rec.part.nbytes;
@@ -337,8 +332,8 @@ unsafe fn build_contrib_node(
         let mut chash = 0u64;
         pg_global::result(|| {
             sift_rs_preagg_contrib_children_hash(
-                cur_ids.as_ptr(),
-                cur_gens.as_ptr(),
+                opt_slice(cur_ids.as_ptr(), nchildren.max(0) as usize),
+                opt_slice(cur_gens.as_ptr(), nchildren.max(0) as usize),
                 nchildren,
                 &mut chash,
             )
@@ -394,11 +389,11 @@ unsafe fn build_contrib_node(
                 let mut dp = SiftContribDiffPlanC::default();
                 pg_global::result(|| {
                     sift_rs_preagg_contrib_diff_children(
-                        pids.as_ptr(),
-                        pgens.as_ptr(),
+                        opt_slice(pids.as_ptr(), pn.max(0) as usize),
+                        opt_slice(pgens.as_ptr(), pn.max(0) as usize),
                         pn,
-                        cur_ids.as_ptr(),
-                        cur_gens.as_ptr(),
+                        opt_slice(cur_ids.as_ptr(), nchildren.max(0) as usize),
+                        opt_slice(cur_gens.as_ptr(), nchildren.max(0) as usize),
                         nchildren,
                         stream_caps,
                         &mut dp,
@@ -499,7 +494,7 @@ unsafe fn build_contrib_node(
             pg_global::result(|| {
                 sift_rs_preagg_contrib_budget_ok(
                     (*build).budget,
-                    child_bytes.as_ptr(),
+                    opt_slice(child_bytes.as_ptr(), nchildren.max(0) as usize),
                     nchildren,
                     fixed,
                     BLCKSZ as u64,
@@ -538,10 +533,7 @@ unsafe fn build_contrib_node(
         if ok {
             let mut cdesc = MaybeUninit::<[SiftPreaggContribChildC; SIFT_CONTRIB_FANOUT]>::zeroed()
                 .assume_init();
-            for (i, ch) in sift_pg_base::guard::opt_slice(children, nch)
-                .iter()
-                .enumerate()
-            {
+            for (i, ch) in opt_slice(children, nch).iter().enumerate() {
                 cdesc[i] = SiftPreaggContribChildC {
                     logical_id: ch.rec.link.src_gen,
                     derived_gen: ch.rec.link.derived_gen,
@@ -573,7 +565,7 @@ unsafe fn build_contrib_node(
                     si.meas_flags,
                     &key_lo,
                     &key_hi,
-                    cdesc.as_ptr(),
+                    opt_slice(cdesc.as_ptr(), nchildren.max(0) as usize),
                     nchildren,
                     &mut contrib_data,
                     &mut contrib_len,

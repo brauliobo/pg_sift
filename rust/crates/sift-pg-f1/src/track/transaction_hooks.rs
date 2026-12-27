@@ -107,10 +107,10 @@ pub(super) unsafe fn ereport_b2(
     }
     .0
 }
-pub(crate) unsafe fn sift_r3_trk_current_xid(out: &mut u32, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_trk_current_xid(out: &mut u32, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_cpg_cur_xid(out, eb) }
 }
-pub(crate) unsafe fn sift_r3_trk_stmt_cid(out: *mut u32, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_trk_stmt_cid(out: &mut u32, eb: &mut SiftErrBuf) -> SiftStatus {
     let call = unsafe { pg::raw::col_stmt_cid(eb) };
     unsafe { cpg_out(call, out, |c| c as u32) }
 }
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_r3_trk_is_heap_am(rel: *mut HostRel) -> bool {
 pub(crate) unsafe fn sift_r3_trk_rel_nblocks(
     rel: *mut HostRel,
     out: *mut u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_cpg_rel_nblocks(rel, out, eb) }
 }
@@ -166,7 +166,7 @@ pub(crate) unsafe fn sift_r3_trk_async_maint_ok(index: *mut HostRel) -> bool {
 pub(crate) unsafe fn sift_r3_trk_track_deaf(
     heap: *mut HostRel,
     out_why: *mut *const c_char,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(eb, || sift_rs_col_track_deaf(heap, out_why)) }
 }
@@ -174,7 +174,7 @@ pub(crate) unsafe fn sift_r3_trk_check_rowkey_valid(
     heap: *mut HostRel,
     index: *mut HostRel,
     out_ok: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let call = unsafe { pg::raw::track_info(index.cast(), heap, eb) };
     unsafe { cpg_out(call, out_ok, |c| c != 0) }
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_r3_trk_log_get(
     header_only: bool,
     out_log: &mut *mut HostF1Log,
     out_chan: *mut SiftTombChanC,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let c = crate::pg_value!(unsafe { pg::raw::col_log_header(header_only, index.cast(), eb) });
     let log = c;
@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_r3_trk_log_set_chan(
     index: *mut HostRel,
     log: *mut HostF1Log,
     chan: *const SiftTombChanC,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_cpg_tomb_set_chan(index, log.cast(), chan.cast(), eb) }
 }
@@ -222,7 +222,7 @@ pub(crate) unsafe fn sift_r3_trk_hear_channel(
     heap: *mut HostRel,
     index: *mut HostRel,
     out_h: *mut HearC,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let ctid = unsafe { crate::track::sift_col_track_ctid(index) };
     let mut trigs = ptr::null_mut();
@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_r3_trk_baseline(
     index: *mut HostRel,
     heap: *mut HostRel,
     log: *mut HostF1Log,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::pg_value!(pg::raw::track_wait(eb));
@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_r3_trk_repack_witness(
     heap: *mut HostRel,
     index: *mut HostRel,
     witness: *mut u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut oheap, mut oindex) = (INVALID_OID, INVALID_OID);
     crate::try_status!(unsafe {
@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_r3_trk_can_reuse_origin(
     heap: *mut HostRel,
     index: *mut HostRel,
     out_ok: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let ctid = unsafe { crate::track::sift_col_track_ctid(index) };
     let mut orig = SwapOriginC::default();
@@ -366,7 +366,7 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
     index: *mut HostRel,
     concurrent: bool,
     out_made: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut may = false;
@@ -447,7 +447,7 @@ unsafe fn trk_index_notice(
     index: *mut HostRel,
     msg_tail: &str,
     hint_tail: impl FnOnce(&str) -> String,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let fc = crate::pg_value!(unsafe { pg::raw::col_final_name(index.cast(), eb) });
     let rc = crate::pg_value!(unsafe { pg::raw::col_index_ref(index.cast(), eb) });
@@ -459,7 +459,7 @@ unsafe fn trk_index_notice(
 }
 pub(crate) unsafe fn sift_r3_trk_notice_concurrent_incomplete(
     index: *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         trk_index_notice(
@@ -476,7 +476,7 @@ pub(crate) unsafe fn sift_r3_trk_notice_concurrent_incomplete(
 }
 pub(crate) unsafe fn sift_r3_trk_notice_ctid_queue(
     index: *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         trk_index_notice(
@@ -493,7 +493,7 @@ pub(crate) unsafe fn sift_r3_trk_notice_ctid_queue(
 }
 pub(crate) unsafe fn sift_r3_trk_request_rearm(
     index: *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     if !unsafe { sift_r3_trk_async_maint_ok(index) } {
         return SiftStatus::Ok;
@@ -504,7 +504,7 @@ pub(crate) unsafe fn sift_r3_trk_rearm_if_missing(
     index: *mut HostRel,
     heap: *mut HostRel,
     out_needed: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     if !unsafe { sift_r3_trk_index_ready(index) && sift_r3_trk_index_is_valid(index) } {
         unsafe { *out_needed = false };
@@ -526,7 +526,7 @@ pub(crate) unsafe fn sift_r3_trk_rearmable(
     index: *mut HostRel,
     heap: *mut HostRel,
     out_ok: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let ctid = unsafe { crate::track::sift_col_track_ctid(index) };
     let mut trigs = ptr::null_mut();
@@ -559,7 +559,7 @@ pub(crate) unsafe fn sift_r3_trk_rearm_apply(
     index: *mut HostRel,
     heap: *mut HostRel,
     out_ok: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let ctid = unsafe { crate::track::sift_col_track_ctid(index) };
     let mut trigs = ptr::null_mut();

@@ -1,7 +1,6 @@
 use super::SiftTermInfo;
 use crate::guard::opt_slice;
 use core::ffi::c_int;
-use core::slice;
 use sift_bm25::walk_verify::{
     CDfClassStats, CLive2BoundEntry, CPartStats, account_df_class, df_class, doc_rank,
     sb_dirty_blocks, verify_live2_bounds, verify_live2_page, walk_account_term, walk_check_dl_row,
@@ -22,18 +21,18 @@ pub unsafe fn sift_rs_doc_rank(
 pub fn sift_rs_df_class(df: u32) -> c_int {
     df_class(df)
 }
-pub unsafe fn sift_rs_walk_account_term(
-    ps: *mut SiftPartStats,
+pub fn sift_rs_walk_account_term(
+    ps: &mut SiftPartStats,
     packed: bool,
     fmt64: bool,
     shared: c_int,
     len: c_int,
-    info: *const SiftTermInfo,
+    info: &SiftTermInfo,
     ng: u32,
     nrows: u32,
     fmt11_bytes: u64,
 ) {
-    let (ps_ref, inf) = unsafe { (&mut *ps, &*info) };
+    let (ps_ref, inf) = (&mut *ps, info);
     walk_account_term(
         ps_ref,
         packed,
@@ -53,12 +52,8 @@ pub unsafe fn sift_rs_walk_account_term(
         fmt11_bytes,
     );
 }
-pub unsafe fn sift_rs_walk_account_df_class(
-    cls: *mut SiftDfClassStats,
-    n: u32,
-    info: &SiftTermInfo,
-) {
-    let (c_ref, inf) = unsafe { (&mut *cls, info) };
+pub fn sift_rs_walk_account_df_class(cls: &mut SiftDfClassStats, n: u32, info: &SiftTermInfo) {
+    let (c_ref, inf) = (&mut *cls, info);
     account_df_class(
         c_ref,
         n,
@@ -68,39 +63,32 @@ pub unsafe fn sift_rs_walk_account_df_class(
         inf.pos_len,
     );
 }
-pub unsafe fn sift_rs_verify_live2_bounds(
-    entries: *const SiftLive2BoundEntry,
-    n: u32,
+pub fn sift_rs_verify_live2_bounds(
+    entries: &[SiftLive2BoundEntry],
+
     sb_lo: u32,
     sb_hi: u32,
-    out_reason: *mut c_int,
+    out_reason: &mut c_int,
 ) -> i64 {
-    unsafe {
-        let es = opt_slice(entries, n as usize);
-        let (bad, reason) = verify_live2_bounds(es, sb_lo, sb_hi);
-        if bad >= 0 && !out_reason.is_null() {
-            *out_reason = reason;
-        }
-        bad
+    let es = entries;
+    let (bad, reason) = verify_live2_bounds(es, sb_lo, sb_hi);
+    if bad >= 0 {
+        *out_reason = reason;
     }
+    bad
 }
 pub unsafe fn sift_rs_walk_check_dl_row(
     om: *const u64,
-    row: *const u16,
-    rowlen: c_int,
+    row: &[u16],
+
     verify: bool,
     ndocs_io: *mut u64,
-    sum_io: *mut u64,
-    bad_off_out: *mut c_int,
-    bad_dl_out: *mut u16,
+    sum_io: &mut u64,
+    bad_off_out: &mut c_int,
+    bad_dl_out: &mut u16,
 ) -> bool {
     unsafe {
-        let (om_ref, rs, nd, sm) = (
-            &*(om.cast::<[u64; 8]>()),
-            opt_slice(row, rowlen.max(0) as usize),
-            &mut *ndocs_io,
-            &mut *sum_io,
-        );
+        let (om_ref, rs, nd, sm) = (&*(om.cast::<[u64; 8]>()), row, &mut *ndocs_io, &mut *sum_io);
         match walk_check_dl_row(om_ref, rs, verify, nd, sm) {
             Ok(()) => true,
             Err((o, dl)) => {
@@ -113,18 +101,18 @@ pub unsafe fn sift_rs_walk_check_dl_row(
 }
 pub unsafe fn sift_rs_verify_live2_page(
     om: *const u64,
-    live_bytes: *const u8,
-    rows_w: usize,
-    dl: *const u16,
-    sbdead_io: *mut u64,
-    dead_dl_io: *mut u64,
-    bad_wd_out: *mut c_int,
+    live_bytes: &[u8],
+
+    dl: &[u16],
+    sbdead_io: &mut u64,
+    dead_dl_io: &mut u64,
+    bad_wd_out: &mut c_int,
 ) -> bool {
     unsafe {
         let (om_ref, lb, dls, sd, ddl) = (
             &*(om.cast::<[u64; 8]>()),
-            opt_slice(live_bytes, rows_w),
-            slice::from_raw_parts(dl, 512),
+            live_bytes,
+            dl,
             &mut *sbdead_io,
             &mut *dead_dl_io,
         );
@@ -140,18 +128,18 @@ pub unsafe fn sift_rs_verify_live2_page(
 pub unsafe fn sift_rs_sb_dirty_blocks(
     has_row: *const bool,
     maskidx: *const u8,
-    om_all: *const u64,
-    om_words: usize,
-    rows_off: *const u8,
-    rows_bytes: usize,
+    om_all: &[u64],
+
+    rows_off: &[u8],
+
     rows_w: usize,
 ) -> u32 {
     let (hr, mi, om, ro) = unsafe {
         (
             &*(has_row.cast::<[bool; 256]>()),
             &*(maskidx.cast::<[u8; 256]>()),
-            opt_slice(om_all, om_words),
-            opt_slice(rows_off, rows_bytes),
+            om_all,
+            rows_off,
         )
     };
     sb_dirty_blocks(hr, mi, om, ro, rows_w)
@@ -159,11 +147,11 @@ pub unsafe fn sift_rs_sb_dirty_blocks(
 pub unsafe fn sift_rs_walk_term_prefix(
     prev: *const u8,
     prevlen: c_int,
-    term: *const u8,
-    len: c_int,
+    term: &[u8],
+
     verify: bool,
     block_start: bool,
-    shared_out: *mut c_int,
+    shared_out: &mut c_int,
 ) -> bool {
     unsafe {
         let (p_opt, t_slice) = (
@@ -172,7 +160,7 @@ pub unsafe fn sift_rs_walk_term_prefix(
             } else {
                 None
             },
-            opt_slice(term, len.max(0) as usize),
+            term,
         );
         match walk_term_prefix(p_opt, t_slice, verify, block_start) {
             Some(sh) => {
@@ -183,22 +171,20 @@ pub unsafe fn sift_rs_walk_term_prefix(
         }
     }
 }
-pub unsafe fn sift_rs_walk_check_tids(
-    tids: *const u64,
-    k: u32,
+pub fn sift_rs_walk_check_tids(
+    tids: &[u64],
+
     gid: u32,
     n_before: u32,
     prev: u64,
-    bad_idx_out: *mut u32,
+    bad_idx_out: &mut u32,
 ) -> c_int {
-    unsafe {
-        let ts = opt_slice(tids, k as usize);
-        match walk_check_tids(ts, gid, n_before, prev) {
-            Ok(()) => 0,
-            Err((idx, reason)) => {
-                *bad_idx_out = idx as u32;
-                reason
-            }
+    let ts = tids;
+    match walk_check_tids(ts, gid, n_before, prev) {
+        Ok(()) => 0,
+        Err((idx, reason)) => {
+            *bad_idx_out = idx as u32;
+            reason
         }
     }
 }

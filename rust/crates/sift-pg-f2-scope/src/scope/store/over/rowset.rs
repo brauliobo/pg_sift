@@ -669,21 +669,15 @@ pub(crate) unsafe fn sift_rs_f2b_dv_entry_alloc(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_f2b_match_slab_tids(
-    want_tids: *const u64,
-    nwant: u32,
-    rb_tids: *const u64,
-    nrb: u32,
-    at_out: *mut u32,
+pub(crate) fn sift_rs_f2b_match_slab_tids(
+    want_tids: &[u64],
+
+    rb_tids: &[u64],
+
+    at_out: &mut [u32],
     missing_tid_out: &mut u64,
 ) -> bool {
-    let (want, rb, out) = unsafe {
-        (
-            opt_slice(want_tids, nwant as usize),
-            opt_slice(rb_tids, nrb as usize),
-            opt_slice_mut(at_out, nwant as usize),
-        )
-    };
+    let (want, rb, out) = (want_tids, rb_tids, at_out);
     match match_cached_slab_tids(want, rb) {
         Ok(indices) => {
             out.copy_from_slice(&indices);
@@ -752,24 +746,19 @@ pub type RouteCkptLookupFn = unsafe extern "C" fn(
 ) -> SiftStatus;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_route_probe_members(
-    keys: *const i64,
-    nkeys: u32,
-    changed: *const i64,
-    nchanged: u32,
-    members: *const i64,
-    nmembers: u32,
+    keys: &[i64],
+
+    changed: &[i64],
+
+    members: &[i64],
+
     cb_ctx: *mut c_void,
     edited_cb: RouteEditedOwnsFn,
     ckpt_cb: RouteCkptLookupFn,
-    keep_out: *mut bool,
+    keep_out: &mut [bool],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (ks, ch, ms, keep) = (
-            opt_slice(keys, nkeys as usize),
-            opt_slice(changed, nchanged as usize),
-            opt_slice(members, nmembers as usize),
-            opt_slice_mut(keep_out, nmembers as usize),
-        );
+        let (ks, ch, ms, keep) = (keys, changed, members, keep_out);
         let mut cbuf: Vec<i64> = vec![0i64; 64];
         let res = probe_members_against_keys::<SiftError, _, _>(
             ks,
@@ -798,7 +787,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_probe_members(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_route_collect_members(
+pub(crate) fn sift_rs_f2b_route_collect_members(
     vs: &[i64],
     nls: &[bool],
     out_ptr: &mut *mut i64,

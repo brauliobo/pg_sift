@@ -20,10 +20,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 const KEPT_TIME: u8 = 1;
 const KEPT_EXCL: u8 = 2;
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-pub unsafe fn sift_refresh_pool_inline(spec: *const crate::cube::abi::SiftScopeBuildSpecC) -> u64 {
+pub unsafe fn sift_refresh_pool_inline(spec: &crate::cube::abi::SiftScopeBuildSpecC) -> u64 {
     let mut pool_limit = 0u64;
     let mut pool_budget = ptr::null_mut();
-    unsafe { sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget) };
+    sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget);
     if pool_limit != 0 {
         pool_limit
     } else {
@@ -33,8 +33,8 @@ pub unsafe fn sift_refresh_pool_inline(spec: *const crate::cube::abi::SiftScopeB
 }
 pub unsafe fn sift_rs_f2a_refresh_kept_init(
     job: *mut crate::cube::abi::RustRefreshJob,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    err: *mut SiftErrBuf,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut pool_limit = 0u64;
@@ -79,7 +79,7 @@ pub unsafe fn sift_plan_free_kept(p: *mut SiftCubeKeyPlanC) {
 pub unsafe fn sift_rs_f2a_refresh_kept_spool(
     job: *mut crate::cube::abi::RustRefreshJob,
     p: *mut SiftCubeKeyPlanC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pr = &mut *p;

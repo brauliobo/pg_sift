@@ -1,22 +1,15 @@
 use core::ffi::c_int;
-pub(crate) unsafe fn sift_rs_eng_unnest_apply_need(
+pub(crate) fn sift_rs_eng_unnest_apply_need(
     need: c_int,
     nullable: bool,
     words: u32,
-    held: *const u64,
-    yes: *const u64,
-    known: *const u64,
-    mask: *mut u64,
+    held: &[u64],
+    yes: &[u64],
+    known: &[u64],
+    mask: &mut [u64],
 ) {
     let w = words as usize;
-    let (h, y, k, m) = unsafe {
-        (
-            core::slice::from_raw_parts(held, w),
-            core::slice::from_raw_parts(yes, w),
-            core::slice::from_raw_parts(known, w),
-            core::slice::from_raw_parts_mut(mask, w),
-        )
-    };
+    let (h, y, k, m) = (held, yes, known, mask);
     for i in 0..w {
         let pass = match need {
             0 => u64::MAX,

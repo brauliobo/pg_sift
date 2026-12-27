@@ -63,19 +63,15 @@ fn c_to_abs_cell(c: CSiftScopeAbsorbedCell) -> AbsorbedCellRec {
 }
 pub(crate) unsafe fn sift_rs_f2b_absorb_fresh_rows(
     dg_rows: *const u16,
-    dg_settled: *const bool,
+    dg_settled: &[bool],
     ndg: u32,
-    absorbed_old: *const u16,
-    na: u32,
+    absorbed_old: &[u16],
+
     inject_live: bool,
     out_rows: *mut u16,
 ) -> u32 {
     unsafe {
-        let (dr, ds, ao) = (
-            opt_slice(dg_rows, ndg as usize),
-            opt_slice(dg_settled, ndg as usize),
-            opt_slice(absorbed_old, na as usize),
-        );
+        let (dr, ds, ao) = (opt_slice(dg_rows, ndg as usize), dg_settled, absorbed_old);
         let fresh = absorb_fresh_dead_rows(dr, ds, ao, inject_live);
         if !fresh.is_empty() {
             opt_slice_mut(out_rows, fresh.len()).copy_from_slice(&fresh);
@@ -83,19 +79,14 @@ pub(crate) unsafe fn sift_rs_f2b_absorb_fresh_rows(
         fresh.len() as u32
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_verify_absorbed_subset(
-    absorbed: *const u16,
-    na: u32,
-    dg_rows: *const u16,
-    ndg: u32,
+pub(crate) fn sift_rs_f2b_verify_absorbed_subset(
+    absorbed: &[u16],
+
+    dg_rows: &[u16],
+
     bad_row_out: &mut u16,
 ) -> bool {
-    let (ab, dg) = unsafe {
-        (
-            opt_slice(absorbed, na as usize),
-            opt_slice(dg_rows, ndg as usize),
-        )
-    };
+    let (ab, dg) = (absorbed, dg_rows);
     match verify_absorbed_subset(ab, dg) {
         None => true,
         Some(bad) => {
@@ -104,20 +95,15 @@ pub(crate) unsafe fn sift_rs_f2b_verify_absorbed_subset(
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_diff_absorbed_cells(
-    old_cells: *const CSiftScopeAbsorbedCell,
-    nold: u32,
-    new_cells: *const CSiftScopeAbsorbedCell,
-    nnew: u32,
+pub(crate) fn sift_rs_f2b_diff_absorbed_cells(
+    old_cells: &[CSiftScopeAbsorbedCell],
+
+    new_cells: &[CSiftScopeAbsorbedCell],
+
     moved_out: &mut *mut u64,
     nmoved_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let (oc, nc) = unsafe {
-        (
-            opt_slice(old_cells, nold as usize),
-            opt_slice(new_cells, nnew as usize),
-        )
-    };
+    let (oc, nc) = (old_cells, new_cells);
     let ov: Vec<AbsorbedCellRec> = oc.iter().copied().map(c_to_abs_cell).collect();
     let nv: Vec<AbsorbedCellRec> = nc.iter().copied().map(c_to_abs_cell).collect();
     let mv = diff_absorbed_cells(&ov, &nv);
@@ -150,11 +136,11 @@ fn ext_slice_to_refs(sl: &[CScopeChunkExtent]) -> Vec<CowExtentRef> {
         .collect()
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f2b_cow_unretained_extents(
-    extents: *const CScopeChunkExtent,
-    nextents: u32,
-    keep: *const CScopeChunkExtent,
-    nkeep: u32,
+pub(crate) fn sift_rs_f2b_cow_unretained_extents(
+    extents: &[CScopeChunkExtent],
+
+    keep: &[CScopeChunkExtent],
+
     owned_only: bool,
     owner_gen: u64,
     part_gen: u64,
@@ -162,12 +148,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_unretained_extents(
     idx_out: &mut *mut u32,
     nidx_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let (ex, kp) = unsafe {
-        (
-            opt_slice(extents, nextents as usize),
-            opt_slice(keep, nkeep as usize),
-        )
-    };
+    let (ex, kp) = (extents, keep);
     let ev = ext_slice_to_refs(ex);
     let kv = ext_slice_to_refs(kp);
     let drop = cow_select_unretained_extents(&ev, &kv, owned_only, owner_gen, part_gen, first_gen);
@@ -261,11 +242,11 @@ pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_sort_dedup_mkeys(pairs: *mut CSiftScopeMemberKey, n: u32) -> u32 {
-    if n == 0 || pairs.is_null() {
+pub(crate) fn sift_rs_f2b_sort_dedup_mkeys(pairs: &mut [CSiftScopeMemberKey], n: u32) -> u32 {
+    if n == 0 || pairs.is_empty() {
         return 0;
     }
-    let sl = unsafe { opt_slice_mut(pairs, n as usize) };
+    let sl = pairs;
     let mut vec: Vec<(i64, i64)> = sl.iter().map(|p| (p.member, p.key)).collect();
     let u = sort_dedup_member_keys(&mut vec);
     for (i, &(m, k)) in vec[..u].iter().enumerate() {
@@ -275,27 +256,27 @@ pub(crate) unsafe fn sift_rs_f2b_sort_dedup_mkeys(pairs: *mut CSiftScopeMemberKe
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_obj_from_meta_flat(
-    live_members: *const i64,
-    nmembers: u32,
-    live_offsets: *const u64,
-    live_ords: *const u32,
-    npairs: u64,
-    live_keys: *const i64,
-    nkeys: u32,
-    changed_sorted: *const i64,
-    nchanged: u32,
-    old_pairs: *const CSiftScopeMemberKey,
-    nold_pairs: u32,
+    live_members: &[i64],
+
+    live_offsets: &[u64],
+    live_ords: &[u32],
+
+    live_keys: &[i64],
+
+    changed_sorted: &[i64],
+
+    old_pairs: &[CSiftScopeMemberKey],
+
     flat_out: *mut CSiftScopeMemberKey,
 ) -> u64 {
     unsafe {
         let (lm, lo, lord, lk, ch, op) = (
-            opt_slice(live_members, nmembers as usize),
-            opt_slice(live_offsets, nmembers as usize + 1),
-            opt_slice(live_ords, npairs as usize),
-            opt_slice(live_keys, nkeys as usize),
-            opt_slice(changed_sorted, nchanged as usize),
-            opt_slice(old_pairs, nold_pairs as usize),
+            live_members,
+            live_offsets,
+            live_ords,
+            live_keys,
+            changed_sorted,
+            old_pairs,
         );
         let op_t: Vec<(i64, i64)> = op.iter().map(|p| (p.member, p.key)).collect();
         let flat = build_obj_from_meta_flat(lm, lo, lord, lk, ch, &op_t);
@@ -322,34 +303,29 @@ pub(crate) unsafe fn sift_rs_f2b_pair_pages_layout(
         opt_slice_mut(base_out, 5).copy_from_slice(&base);
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_pair_share_stats(
-    offsets: *const u64,
-    nmembers: u32,
-    ords: *const u32,
-    npairs: u64,
+pub(crate) fn sift_rs_f2b_pair_share_stats(
+    offsets: &[u64],
+
+    ords: &[u32],
+
     nsingle_out: &mut u32,
     repeat_out: &mut bool,
 ) {
-    let (off, ord) = unsafe {
-        (
-            opt_slice(offsets, nmembers as usize + 1),
-            opt_slice(ords, npairs as usize),
-        )
-    };
+    let (off, ord) = (offsets, ords);
     let (ns, rep) = pair_share_scan_stats(off, ord);
     *nsingle_out = ns;
     *repeat_out = rep;
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_match_member_batch(
-    members_query: *const i64,
-    nquery: u32,
-    r_member: *const i64,
-    r_member_null: *const u8,
+    members_query: &[i64],
+
+    r_member: &[i64],
+    r_member_null: &[u8],
     r_excluded: *const u8,
     nrows: u32,
-    gone_sorted: *const u16,
-    ngone: u32,
+    gone_sorted: &[u16],
+
     sm_out: *mut i64,
     rw_out: *mut u16,
     ow_out: *mut u16,
@@ -357,15 +333,15 @@ pub(crate) unsafe fn sift_rs_f2b_match_member_batch(
     unsafe {
         let nr = nrows as usize;
         let (mq, rm, rmn, rex, gn) = (
-            opt_slice(members_query, nquery as usize),
-            opt_slice(r_member, nr),
-            opt_slice(r_member_null, nr),
+            members_query,
+            r_member,
+            r_member_null,
             if r_excluded.is_null() {
                 None
             } else {
                 Some(opt_slice(r_excluded, nr))
             },
-            opt_slice(gone_sorted, ngone as usize),
+            gone_sorted,
         );
         let (sm, rw, ow) = match_granule_member_batch(mq, rm, rmn, rex, gn);
         if !sm.is_empty() {
@@ -377,19 +353,16 @@ pub(crate) unsafe fn sift_rs_f2b_match_member_batch(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_readiness_retired(
-    live_gens: *const u64,
-    nlive: u32,
-    meta_gens: *const u64,
-    nmeta: u32,
+    live_gens: &[u64],
+
+    meta_gens: &[u64],
+
     npartitions: i32,
     ret_out: *mut u64,
     nret_out: &mut u32,
 ) -> bool {
     unsafe {
-        let (lg, mg) = (
-            opt_slice(live_gens, nlive as usize),
-            opt_slice(meta_gens, nmeta as usize),
-        );
+        let (lg, mg) = (live_gens, meta_gens);
         let (ret, need) = classify_readiness_retired(lg, mg, npartitions);
         if !ret.is_empty() {
             opt_slice_mut(ret_out, ret.len()).copy_from_slice(&ret);

@@ -186,14 +186,12 @@ pub(crate) unsafe fn sift_host_derived_is_preagg_global(index: *mut sift_abi::Ho
     unsafe { sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_backpressure(index: *mut sift_abi::HostRel) -> bool {
-    unsafe {
-        if sift_fsm_quarantine_backpressure_min(index, 1) {
-            sift_maint_skip(SKIP_STORAGE_PRESSURE);
-            return true;
-        }
-        false
+pub(crate) fn sift_host_derived_backpressure(index: *mut sift_abi::HostRel) -> bool {
+    if sift_fsm_quarantine_backpressure_min(index, 1) {
+        sift_maint_skip(SKIP_STORAGE_PRESSURE);
+        return true;
     }
+    false
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_max_transform_seq(base_rel: *mut c_void, ver: u64) -> u64 {

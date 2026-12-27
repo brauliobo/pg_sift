@@ -115,7 +115,7 @@ pub unsafe extern "C" fn sift_distinct_row_key(
     nulls: *const bool,
 ) {
     pg_run_void(|| unsafe {
-        sift_dkey_reset(k);
+        sift_dkey_reset(&mut *k);
         let n = ncols.max(0) as usize;
         for c in 0..n {
             if *nulls.add(c) {

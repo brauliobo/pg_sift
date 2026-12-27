@@ -88,7 +88,7 @@ fn dim_pay_vec_type(typid: u32) -> Result<u32, SiftError> {
         agg_class_of_oid(typid),
     ))
 }
-unsafe fn alloc_dim_pay(
+fn alloc_dim_pay(
     cx: *mut sift_abi::HostMemCtx,
     typid: u32,
     ptype: &mut u32,

@@ -184,7 +184,7 @@ pub unsafe fn sift_rs_f2_gcache_cell_str(
     phys: c_int,
     row: u16,
     keep: *mut c_void,
-    cell_out: *mut CStrCell,
+    cell_out: &mut CStrCell,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -211,7 +211,7 @@ pub unsafe fn sift_rs_f2_gcache_cell_f8(
     phys: c_int,
     row: u16,
     keep: *mut c_void,
-    val_out: *mut f64,
+    val_out: &mut f64,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -305,7 +305,7 @@ pub unsafe fn sift_rs_f2_locate_cached_read(
     tid: u64,
     loc: *mut c_void,
     found_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {

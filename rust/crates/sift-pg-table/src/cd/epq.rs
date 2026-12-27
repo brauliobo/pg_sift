@@ -69,7 +69,7 @@ fn drop_ack_entry(loc: *const RelFileLocator, tid: u64, cid: u32, unscoped: bool
     };
     EPQ.with(|cell| cell.borrow_mut().drop_ack(l, tid, cid, unscoped));
 }
-pub unsafe fn sift_epq_ack_drop(loc: *const RelFileLocator, tid: u64, cid: u32) {
+pub fn sift_epq_ack_drop(loc: *const RelFileLocator, tid: u64, cid: u32) {
     drop_ack_entry(loc, tid, cid, false);
 }
 pub fn sift_epq_ack_drop_unscoped(loc: &RelFileLocator, tid: u64, cid: u32) {

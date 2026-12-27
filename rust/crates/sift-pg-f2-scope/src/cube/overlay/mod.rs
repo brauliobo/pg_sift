@@ -21,11 +21,12 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 pub(super) unsafe fn merge_and_free_cubes(
     dst: *mut SiftScopeCubeAccC,
     cubes: *mut SiftScopeCubeAccC,
     has: &[bool],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut mst = SiftStatus::Ok;
@@ -210,11 +211,11 @@ pub(crate) unsafe fn sift_scope_edit_free(ed: *mut SiftScopeEditC) {
     }
 }
 #[inline]
-fn has_member(v: *const i64, n: u32, x: i64) -> bool {
-    if n == 0 || v.is_null() {
+fn has_member(v: &[i64], n: u32, x: i64) -> bool {
+    if n == 0 || v.is_empty() {
         return false;
     }
-    let sl = unsafe { slice::from_raw_parts(v, n as usize) };
+    let sl = v;
     sl.binary_search(&x).is_ok()
 }
 pub(crate) unsafe fn for_each_node_part_gen(
@@ -231,7 +232,7 @@ pub(crate) unsafe fn for_each_node_part_gen(
             nd,
             refs.as_mut_ptr(),
             &mut n,
-            err,
+            &mut *err,
         ))?;
         for gr in &refs[..n as usize] {
             let (mut gen_val, mut id, mut found) = (0u64, 0u32, false);
@@ -241,7 +242,7 @@ pub(crate) unsafe fn for_each_node_part_gen(
                 &mut gen_val,
                 &mut id,
                 &mut found,
-                err,
+                &mut *err,
             ))?;
             if found && !on_gen(gr.global_granule_idx, gen_val)? {
                 return Ok(false);
@@ -259,12 +260,14 @@ unsafe fn node_has_dead(
     let all_clean = unsafe {
         for_each_node_part_gen(m, nd, err, |gidx, gen_val| {
             let mut dirty = false;
-            crate::check_status(sift_f2a_ent_part_dirty(e, gen_val, &mut dirty, err))?;
+            crate::check_status(sift_f2a_ent_part_dirty(e, gen_val, &mut dirty, &mut *err))?;
             if !dirty {
                 return Ok(true);
             }
             let (mut nrows, mut dead) = (0u32, 0u32);
-            crate::check_status(sift_f2a_ent_dead_count(e, gidx, &mut nrows, &mut dead, err))?;
+            crate::check_status(sift_f2a_ent_dead_count(
+                e, gidx, &mut nrows, &mut dead, &mut *err,
+            ))?;
             Ok(dead == 0)
         })?
     };
@@ -313,7 +316,7 @@ unsafe fn scan_node(
     e: *const HostScopeEntity,
     ed: &SiftScopeEditC,
     sum: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
@@ -353,7 +356,7 @@ unsafe fn scan_node(
                 let mem = *rows.member.add(i as usize);
                 let mut owns = false;
                 crate::try_status!(sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns, err));
-                if !owns || has_member(ed.own, ed.nown, mem) {
+                if !owns || has_member(opt_slice(ed.own, ed.nown as usize), ed.nown, mem) {
                     continue;
                 }
                 crate::try_status!(scube_add_row_inner(sum, rows, i, map, slot_cut, err));
@@ -373,11 +376,11 @@ unsafe fn nodes_cube(
     e: *const HostScopeEntity,
     ed: &SiftScopeEditC,
     out: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let l1_meas = (meta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
-        let l1_ok = sift_f2a_scope_l1_can_serve(m, q);
+        let l1_ok = sift_f2a_scope_l1_can_serve(&*m, q);
         crate::check_status(scube_init_inner(out, shape, err))?;
         if !r.is_null() {
             let rr = &*r;

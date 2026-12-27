@@ -16,6 +16,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_VEC_LEN;
 pub use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM, SVEC_DICT32, SVEC_STRVIEW};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 pub const SIFT_SPILL_LOCAL_CAP: u64 = 4096;
 pub use crate::consts::{
     MAX_ALLOC_SIZE, SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS, SIFT_REC_OWN, SIFT_TWOLEVEL_BUCKETS,
@@ -77,12 +78,12 @@ pub unsafe fn group_rows_cheaper(g: *const CSiftAggGroup) -> bool {
     unsafe { crate::spill::rows::group_rows_cheaper(g.cast()) }
 }
 #[inline]
-pub unsafe fn sift_r3_sp_ht_destroy(ht: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_sp_ht_destroy(ht: *mut c_void, _err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::hash::table::sift_ht_destroy(ht.cast()) };
     SiftStatus::Ok
 }
 #[inline]
-pub unsafe fn sift_r3_sp_group_freeze(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_sp_group_freeze(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::common::status(native_sp_group_freeze(g.cast()), err) }
 }
 pub(crate) unsafe fn native_sp_group_freeze(
@@ -91,7 +92,7 @@ pub(crate) unsafe fn native_sp_group_freeze(
     unsafe { crate::spill::rows::native_group_freeze(g) }
 }
 #[inline]
-pub unsafe fn sift_r3_sp_rows_spill_if_grown(g: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_sp_rows_spill_if_grown(g: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::spill::rows::sift_rs_group_rows_spill_if_grown(g, err) }
 }
 pub use crate::leaf::{
@@ -154,7 +155,7 @@ pub unsafe fn set_at_mut(g: *mut CSiftAggGroup, s: i32) -> *mut CAggSet {
 }
 #[inline]
 pub(super) unsafe fn calls(spec: &CSiftAggSpec) -> &[CSiftAggCall] {
-    unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) }
+    unsafe { opt_slice(spec.agg, spec.naggs as usize) }
 }
 #[inline]
 pub unsafe fn key_typid(spec: *const CSiftAggSpec, k: i32) -> u32 {
@@ -189,32 +190,26 @@ pub unsafe fn budget_room(b: *const c_void, self_bytes: u64) -> u64 {
     }
 }
 #[inline]
-pub unsafe fn spill_avail(g: *const CSiftAggGroup) -> u64 {
+pub unsafe fn spill_avail(g: &CSiftAggGroup) -> u64 {
     unsafe {
-        let (budget, dist_budget) = ((*g).budget, (*g).dist_budget);
+        let (budget, dist_budget) = (g.budget, g.dist_budget);
         let local = budget.saturating_sub(dist_budget);
-        let exec_b: *const c_void = (*g).exec_budget.cast();
-        let tracked = (*g).tracked_group;
+        let exec_b: *const c_void = g.exec_budget.cast();
+        let tracked = g.tracked_group;
         local.min(budget_room(exec_b, tracked))
     }
 }
 #[inline]
-pub unsafe fn spill_active_sets(g: *const CSiftAggGroup) -> i32 {
-    unsafe {
-        let (fold_owed, fold_off) = ((*g).fold_owed, (*g).fold_off);
-        if fold_owed && !fold_off {
-            1
-        } else {
-            (*g).nsets
-        }
-    }
+pub fn spill_active_sets(g: &CSiftAggGroup) -> i32 {
+    let (fold_owed, fold_off) = (g.fold_owed, g.fold_off);
+    if fold_owed && !fold_off { 1 } else { g.nsets }
 }
 #[inline]
-pub unsafe fn spill_io_budget(g: *const CSiftAggGroup) -> u64 {
+pub unsafe fn spill_io_budget(g: &CSiftAggGroup) -> u64 {
     unsafe { spill_avail(g) / 2 / (spill_active_sets(g) as u64) }
 }
 #[inline]
-pub unsafe fn spill_cache_budget(g: *const CSiftAggGroup) -> u64 {
+pub unsafe fn spill_cache_budget(g: &CSiftAggGroup) -> u64 {
     unsafe {
         let avail = spill_avail(g);
         let total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * (spill_active_sets(g) as u64);
@@ -226,10 +221,10 @@ pub unsafe fn spill_cache_budget(g: *const CSiftAggGroup) -> u64 {
     }
 }
 #[inline]
-pub unsafe fn spill_local_cap(g: *const CSiftAggGroup) -> u32 {
+pub unsafe fn spill_local_cap(g: &CSiftAggGroup) -> u32 {
     unsafe {
         let active = spill_active_sets(g) as u64;
-        let stride = (*g).stride;
+        let stride = g.stride;
         let per_slot = SIZEOF_SLOT64 + 1 + stride as u64;
         let avail = spill_avail(g);
         let total_io = sift_gspill_buffer_bytes(spill_io_budget(g)) * active;
@@ -250,16 +245,16 @@ pub unsafe fn spill_local_cap(g: *const CSiftAggGroup) -> u32 {
     }
 }
 #[inline]
-pub unsafe fn batch_chunk_cap_impl(g: *const CSiftAggGroup) -> u16 {
+pub unsafe fn batch_chunk_cap_impl(g: &CSiftAggGroup) -> u16 {
     unsafe {
         let cap = spill_local_cap(g);
         (SIFT_VEC_LEN as u32).min((cap / 2).max(SIFT_HT_MIN_SLOTS / 2)) as u16
     }
 }
 #[inline]
-pub unsafe fn is_generic(g: *const CSiftAggGroup, k: i32) -> bool {
+pub unsafe fn is_generic(g: &CSiftAggGroup, k: i32) -> bool {
     unsafe {
-        let gkeys = (*g).gkeys;
+        let gkeys = g.gkeys;
         !gkeys.is_null() && sift_agg_genkeys_is(gkeys, k)
     }
 }

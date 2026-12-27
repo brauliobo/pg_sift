@@ -38,7 +38,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 unsafe fn eligible_impl(
     inner_spec: *const CSiftAggSpec,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if !two_scope_spec_ok(inner_spec) {
@@ -189,7 +189,7 @@ unsafe fn level_impl(
     spine_hash: *mut c_void,
     arm_desc: *mut c_void,
     delta_mode_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_LEVEL);
@@ -499,7 +499,7 @@ unsafe fn level_impl(
             *delta_mode_out = crate::f2::scope::store::delta::serve::sift_f2_scope_mode(sc)
                 == SIFT_SERVE_DELTA_CUBE;
             let mut rbuf = SiftScopeL2RootC::default();
-            let root = scope_l2_find(sv.meta, scope_key, &mut rbuf, err)?;
+            let root = scope_l2_find(&*sv.meta, scope_key, &mut rbuf, err)?;
             if tp.has_month_key {
                 let mut inex = false;
                 tp.months = key_months(sc, root, scope_key, &q, None, &mut inex, err)?;

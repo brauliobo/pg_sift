@@ -150,7 +150,7 @@ unsafe fn derived_hdr_op(
     index: *mut HostRel,
     binding: &mut CSiftDerivedBase,
     hdr: &mut SiftDerivedLinkHeader,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         sift_pg_pp_derived_op(
@@ -216,9 +216,9 @@ unsafe fn plan_scan_quals(
                 if lhs.kind == 5 && lhs.subkind > 0 {
                     param_atts_out.push(lhs.subkind);
                 }
-                bound = pg_list_append_ptr(bound.cast(), copy, err).cast();
+                bound = pg_list_append_ptr(bound.cast(), copy, &mut *err).cast();
             } else {
-                bound = pg_list_append_ptr(bound.cast(), q, err).cast();
+                bound = pg_list_append_ptr(bound.cast(), q, &mut *err).cast();
             }
             return_on_error!(err, false);
         }
@@ -234,7 +234,7 @@ pub(crate) unsafe fn scan_preds_inner(
 ) -> CSiftStoreQuals {
     unsafe {
         let mut cols = [0u8; 256]; // ColKeys (actual size verified by sift_r3_rs_f2_scan_col_keys)
-        sift_r3_rs_f2_scan_col_keys(base.cast(), cols.as_mut_ptr().cast(), err);
+        sift_r3_rs_f2_scan_col_keys(base.cast(), cols.as_mut_ptr().cast(), &mut *err);
         let mut quals = CSiftStoreQuals::default();
         quals.possible = true;
         if has_err(err) {
@@ -374,7 +374,7 @@ pub(super) unsafe fn bindable_quals(
                     preds.cast(),
                     npreds,
                     &mut implied,
-                    err,
+                    &mut *err,
                 );
                 return_on_error!(err, false);
                 if !implied.is_null() {
@@ -673,7 +673,7 @@ pub(super) unsafe fn catalog_definition(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            err,
+            &mut *err,
         );
         if has_err(err) {
             pg_mcxt_switch(old);
@@ -703,7 +703,7 @@ pub(super) unsafe fn catalog_definition(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            err,
+            &mut *err,
         );
         pg_mcxt_switch(old);
         return_on_error!(err, ptr::null());
@@ -767,7 +767,7 @@ pub(crate) unsafe fn catalog_def_inner(
 ) -> *const CSiftPreaggIndexSpec {
     unsafe {
         let (mut local, mut covered) = (PreaggCostMemo::default(), false);
-        let store = store_open_inner(base.cast(), err);
+        let store = store_open_inner(base.cast(), &mut *err);
         return_on_error!(err, ptr::null());
         catalog_definition(heap, index, base, store, &mut local, &mut covered, err)
     }
@@ -787,16 +787,16 @@ pub(crate) unsafe fn lookup_ready_inner(
     heap: *mut HostRel,
     index: *mut HostRel,
     base: *mut c_void,
-    def_out: *mut *const CSiftPreaggIndexSpec,
+    def_out: &mut *const CSiftPreaggIndexSpec,
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut local = PreaggCostMemo::default();
         let facts = cost_facts(heap, index, base, &mut local, err);
         return_on_error!(err, false);
-        if !def_out.is_null() {
-            *def_out = facts.definition as *const CSiftPreaggIndexSpec;
-        }
+
+        *def_out = facts.definition as *const CSiftPreaggIndexSpec;
+
         facts.ready && facts.definition != 0
     }
 }

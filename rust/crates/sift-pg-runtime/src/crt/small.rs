@@ -36,7 +36,7 @@ pub extern "C" fn sift_wait_event(w: u32) -> u32 {
     WAIT_IDS.with(|c| c.borrow_mut()[idx] = id);
     id
 }
-pub(crate) unsafe fn sift_rs_r3_wait(w: u32, ms: i64, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_r3_wait(w: u32, ms: i64, err: &mut SiftErrBuf) -> SiftStatus {
     let ev = sift_wait_event(w);
     unsafe { sift_r3_host_wait_latch(ev, ms, err) }
 }
@@ -44,7 +44,7 @@ pub(crate) unsafe fn sift_rs_r3_wait(w: u32, ms: i64, err: *mut SiftErrBuf) -> S
 pub(crate) unsafe fn sift_rs_r3_collation_ascii_lower(
     collid: u32,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if collid == INVALID_OID {
@@ -76,7 +76,7 @@ pub(crate) unsafe fn sift_rs_r3_collation_ascii_lower(
 pub(crate) unsafe fn sift_rs_r3_default_btree_opclass(
     type_oid: u32,
     out_opclass: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let gen_id = sift_r3_host_opclass_memo_begin();
@@ -110,7 +110,7 @@ pub(crate) unsafe fn sift_rs_r3_default_btree_opclass(
 pub(crate) unsafe fn sift_rs_r3_default_btree_opfamily(
     type_oid: u32,
     out_opfamily: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut opclass = INVALID_OID;
@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_rs_r3_build_guard_check(
     lib_build: *const c_char,
     other_build: *const c_char,
     max_len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let lib = cstr_or_empty(lib_build);

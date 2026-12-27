@@ -111,7 +111,7 @@ pub(crate) unsafe fn f2a_op_u32(
     op: u32,
     mut a: SiftF2aPgArgs,
     idx: usize,
-    out: *mut u32,
+    out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

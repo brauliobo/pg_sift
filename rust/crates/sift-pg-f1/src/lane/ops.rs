@@ -107,7 +107,7 @@ pub(crate) fn lane_read_header_rs(
     index: *mut sift_abi::HostRel,
     e: &CSiftSegEntry,
     hdr_out: &mut CSiftWbufHeaderData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut buf, mut page) = (INVALID_BUFFER, ptr::null_mut());
@@ -164,7 +164,7 @@ pub(crate) fn f1lt_read_next_blk_rs(
     blk: u32,
     generation: u64,
     next_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (buf, page) = match crate::store::host::read_checked_buf(
@@ -193,7 +193,7 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
     skip_arg: *mut c_void,
     skipped_out: *mut bool,
     next_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let seg = *e;
@@ -265,9 +265,9 @@ pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
     cbstate: *mut c_void,
     offs: *mut usize,
     tids: *mut CItemPointerData,
-    live_added: *mut i64,
-    removed_out: *mut i64,
-    err: *mut SiftErrBuf,
+    live_added: &mut i64,
+    removed_out: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = pg_leaf!(StoreCallback; n0: 2, p0: collect as *mut c_void, p1: arg, p2: scratch, p3: offs, p4: tids);
@@ -327,7 +327,7 @@ pub(crate) fn lane_step_rs(
     index: *mut sift_abi::HostRel,
     generation: u64,
     steps: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(check_interrupts(err));
     *steps = steps.wrapping_add(1);
@@ -348,7 +348,7 @@ pub(crate) fn links_to_rs(
     stop: u32,
     last: &mut u32,
     count_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut n, mut steps) = (0u32, 0u32);
     *last = blk;
@@ -445,7 +445,7 @@ pub(crate) fn new_wbuf_seg_rs(
     format: u16,
     flags: u16,
     out: &mut CSiftSegEntry,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut generation = 0u64;
@@ -548,7 +548,7 @@ pub(crate) fn f1lt_flag_chains_rs(
     index: *mut sift_abi::HostRel,
     entry: &CSiftSegEntry,
     whole: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut hdr = CSiftWbufHeaderData::default();

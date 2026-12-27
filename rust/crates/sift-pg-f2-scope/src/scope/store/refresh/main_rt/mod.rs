@@ -154,7 +154,10 @@ pub(crate) unsafe fn refresh_object(
             if changed.n > 0 {
                 ptr::copy_nonoverlapping(changed.keys, members.as_mut_ptr(), changed.n as usize);
             }
-            nd_members = sift_f2s_sorted_members(members.as_mut_ptr(), changed.n);
+            nd_members = sift_f2s_sorted_members(
+                sift_pg_base::guard::opt_slice_mut(members.as_mut_ptr(), changed.n as usize),
+                changed.n,
+            );
             let held_v = if !spec.held.is_null() {
                 (*spec.held).v.cast()
             } else {
@@ -386,7 +389,10 @@ pub(crate) unsafe fn refresh_write_budgeted(
         )
         .cast();
         if pairs.is_null() && !cfg.mem.is_null() && changed.n > 0 {
-            changed.n = sift_f2s_sorted_members(changed.keys, changed.n);
+            changed.n = sift_f2s_sorted_members(
+                sift_pg_base::guard::opt_slice_mut(changed.keys, changed.n as usize),
+                changed.n,
+            );
             if !sift_f2s_mem_translate(
                 (&raw const cfg).cast(),
                 &mut changed.keys,
@@ -790,7 +796,11 @@ pub(crate) unsafe fn refresh_restamp_only(
             tr_raw.len(),
             tr_raw.as_mut_ptr().cast(),
         );
-        if !sift_rs_f2b_restamp_parse_trailer(tr_raw.as_ptr(), &mut nsec, &mut dir_off) {
+        if !sift_rs_f2b_restamp_parse_trailer(
+            sift_pg_base::guard::opt_slice(tr_raw.as_ptr(), 16),
+            &mut nsec,
+            &mut dir_off,
+        ) {
             return false;
         }
         scope_bytes_read(
@@ -800,7 +810,7 @@ pub(crate) unsafe fn refresh_restamp_only(
             dir.as_mut_ptr().cast(),
         );
         if !sift_rs_f2b_restamp_find_hdr(
-            dir.as_ptr().cast(),
+            sift_pg_base::guard::opt_slice(dir.as_ptr().cast(), (nsec as usize) * 24),
             nsec,
             size_of::<crate::f2::cube::abi::SiftScopeMetaHeaderC>() as u64,
             &mut hdr_off,

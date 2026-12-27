@@ -51,7 +51,7 @@ pub unsafe fn ks_dep_scan(
     deptype: u8,
     zsub: bool,
     zrsub: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut u32, usize), SiftStatus> {
     let mut arr = ptr::null_mut();
     let mut n = 0;
@@ -68,7 +68,7 @@ pub unsafe fn ks_dep_scan(
 }
 pub(super) unsafe fn ks_heap_stores(
     heapoid: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<std::vec::Vec<u32>, SiftStatus> {
     unsafe {
         let (arr, n) = ks_dep_scan(heapoid, true, b'a', true, true, err)?;
@@ -87,7 +87,7 @@ pub(super) unsafe fn ks_heap_stores(
 pub(super) unsafe fn ks_store_of_col(
     relid: u32,
     col: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if !sift_keystore_is_store(relid) {
@@ -105,7 +105,7 @@ pub(super) unsafe fn ks_store_of_col(
         Ok(eq)
     }
 }
-pub unsafe fn ks_init_store(store: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn ks_init_store(store: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut rel = ptr::null_mut();
         crate::try_status!(sift_cpg_table_open(store, 8, &mut rel, err));
@@ -176,7 +176,7 @@ pub unsafe fn sift_ks_ensure_one_try(
     index: *mut HostRel,
     attno: i16,
     pending_store_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *pending_store_out = 0 };
     let hoid = unsafe { sift_cpg_rel_oid(heap) };
@@ -253,7 +253,7 @@ pub unsafe fn sift_ks_ensure_one_try(
     }
     SiftStatus::Ok
 }
-pub unsafe fn sift_ks_init_store_if_exists_try(store: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_ks_init_store_if_exists_try(store: u32, err: &mut SiftErrBuf) -> SiftStatus {
     let mut cq = crate::ks::KsRelation::default();
     crate::try_status!(unsafe { crate::ks::sift_ks_relation(store, &mut cq, err) });
     if cq.found {
@@ -262,7 +262,7 @@ pub unsafe fn sift_ks_init_store_if_exists_try(store: u32, err: *mut SiftErrBuf)
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_ks_follow_owner_try(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_ks_follow_owner_try(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
     let mut cq = crate::ks::KsRelation::default();
     crate::try_status!(unsafe { crate::ks::sift_ks_relation(heapoid, &mut cq, err) });
     if !cq.found {
@@ -282,7 +282,7 @@ pub unsafe fn sift_ks_follow_owner_try(heapoid: u32, err: *mut SiftErrBuf) -> Si
     }
     SiftStatus::Ok
 }
-pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut oc_res = ptr::null_mut();
         let st =
@@ -375,7 +375,7 @@ pub unsafe fn sift_ks_find_try(
     heapoid: u32,
     attno: i16,
     out_oid: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_oid = 0;
@@ -396,9 +396,9 @@ pub unsafe fn sift_ks_find_try(
     }
 }
 pub unsafe fn sift_ks_collect_all_drop_heaps_try(
-    heaps_out: *mut *mut u32,
+    heaps_out: &mut *mut u32,
     n_out: *mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut stores = ptr::null_mut();
     let mut nstores = 0;

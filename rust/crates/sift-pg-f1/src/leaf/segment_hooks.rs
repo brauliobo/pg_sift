@@ -24,6 +24,7 @@ use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 #[inline]
 pub(crate) unsafe fn sift_r3_sr_point(seg: *mut SiftColSegmentC) {
     unsafe { sift_sr_point((&raw mut (*seg).sr).cast()) };
@@ -36,7 +37,7 @@ pub(crate) unsafe fn sift_r3_f1bm_colz_decompress(
     dst: *mut u8,
     dlen: usize,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !sift_colz_available(c_int::from(alg)) {
@@ -50,10 +51,10 @@ pub(crate) unsafe fn sift_r3_f1bm_colz_decompress(
             let msg = format!("codec {alg} unavailable for {name}");
             let bytes = msg.as_bytes();
             let n = bytes.len().min(255);
-            (*err).status = SiftStatus::ErrUnsupported as u32;
-            (*err).msg_len = n as u32;
-            ptr::copy_nonoverlapping(bytes.as_ptr(), (*err).msg.as_mut_ptr(), n);
-            (*err).msg[n] = 0;
+            err.status = SiftStatus::ErrUnsupported as u32;
+            err.msg_len = n as u32;
+            ptr::copy_nonoverlapping(bytes.as_ptr(), err.msg.as_mut_ptr(), n);
+            err.msg[n] = 0;
             return SiftStatus::ErrUnsupported;
         }
         *ok_out = sift_colz_decompress(c_int::from(alg), src.cast(), slen, dst.cast(), dlen);
@@ -67,7 +68,13 @@ pub(crate) unsafe fn sift_r3_live_audit(
     nunits: u32,
     a: *mut SiftLiveAuditC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f1_live_audit((*seg).priv_ptr.cast(), units.cast(), nunits, a.cast()) }
+    unsafe {
+        sift_rs_f1_live_audit(
+            (*seg).priv_ptr.cast(),
+            opt_slice(units.cast(), nunits as usize),
+            a.cast(),
+        )
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_live_repair(
@@ -76,7 +83,13 @@ pub(crate) unsafe fn sift_r3_live_repair(
     nunits: u32,
     a: *mut SiftLiveAuditC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f1_live_repair((*seg).priv_ptr.cast(), units.cast(), nunits, a.cast()) }
+    unsafe {
+        sift_rs_f1_live_repair(
+            (*seg).priv_ptr.cast(),
+            opt_slice(units.cast(), nunits as usize),
+            a.cast(),
+        )
+    }
 }
 pub(crate) unsafe fn sift_r3_live_corrupt_report(
     seg: *mut SiftColSegmentC,
@@ -150,7 +163,7 @@ pub(crate) unsafe fn sift_r3_dead_entry_alloc(
     n: u32,
     cx_out: &mut *mut HostMemCtx,
     buf_out: *mut *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::dead_entry_create(parent.cast(), u64::from(n), err);
@@ -197,7 +210,7 @@ pub(crate) unsafe fn sift_r3_cseg_unit_view(
     u: u32,
     v: &mut SiftCUnitViewC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::seg::core_exports::sift_rs_cseg_unit_view(seg, u, v, ok_out, err) }
 }
@@ -207,7 +220,7 @@ pub(crate) unsafe fn sift_r3_cunit_row_keys(
     ords: *const u32,
     n: u32,
     out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_cunit_row_keys(v, sb, ords, n, out, err) }
 }
@@ -218,7 +231,7 @@ pub(crate) unsafe fn sift_r3_probe_check_heap(
     hatt_out: &mut i16,
     hrel_out: &mut u32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         use sift_abi::{col, pg as oid};
@@ -257,7 +270,7 @@ pub(crate) unsafe fn sift_r3_probe_open_rel(
     hrel: u32,
     rel_out: &mut *mut HostRel,
     nblocks_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::relation_get(u64::from(hrel), 0, err);
@@ -282,7 +295,7 @@ pub(crate) unsafe fn sift_r3_probe_read_key(
     two: bool,
     key_out: *mut i64,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::read_buffer(
@@ -308,7 +321,7 @@ pub(crate) unsafe fn sift_r3_sr_get_copy(
     mut off: u64,
     len: usize,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut p, mut rem) = (dst, len);
@@ -330,7 +343,7 @@ pub(crate) unsafe fn sift_r3_sr_get_copy(
 }
 pub(crate) unsafe fn sift_r3_sr_init(
     seg: *mut SiftColSegmentC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &mut *seg;
@@ -354,7 +367,7 @@ pub(crate) unsafe fn sift_r3_sr_read_ranges(
     r: *const SiftSrRangeC,
     n: c_int,
     out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_r3_sr_read_ranges((&raw mut (*seg).sr).cast(), r.cast(), n, out, err) }
 }
@@ -370,7 +383,7 @@ pub(crate) unsafe fn sift_r3_seg_read_header_used(
     entry: *const SiftSegEntry,
     used: &mut u32,
     out: *mut *mut SiftSegHeaderDataC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut h, mut u) = (ptr::null_mut(), 0u32);
@@ -403,7 +416,7 @@ pub(crate) unsafe fn sift_r3_live_byte_kept(
     seg: *mut SiftColSegmentC,
     byte_off: u32,
     out: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pv = &mut *(*seg).priv_ptr;
@@ -423,7 +436,7 @@ pub(crate) unsafe fn sift_r3_live_dirty_scan(
     n: u32,
     bits_out: *mut u64,
     any_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut buf, mut any) = (0i32, false);
@@ -494,12 +507,12 @@ pub(crate) unsafe fn sift_r3_live_bits(
         )
     }
 }
-pub(crate) unsafe fn sift_r3_dir_read(
+pub(crate) fn sift_r3_dir_read(
     index: *mut HostRel,
     kind: c_int,
     keys: *const c_void,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut snap = ptr::null_mut();
     let st = match kind {
@@ -515,7 +528,7 @@ pub(crate) unsafe fn sift_r3_dir_read(
 pub(crate) unsafe fn sift_r3_dir_copy(
     snap: *const c_void,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::dir_copy(snap.cast_mut(), err);
@@ -603,7 +616,7 @@ pub(crate) unsafe fn sift_r3_mark_dirty_clear(
     sbidx: u32,
     gone: *const u64,
     nd: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::pg_value!(pg::raw::seg_mark_dirty(seg.cast(), err));

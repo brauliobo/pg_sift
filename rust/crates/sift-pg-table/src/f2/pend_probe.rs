@@ -151,19 +151,19 @@ pub unsafe fn sift_rs_f2_orphan_batch_free(b: *mut c_void) {
         let _ = unsafe { Box::from_raw(b.cast::<F2OrphanBatch>()) };
     }
 }
-pub unsafe fn sift_rs_f2_vm_clear_stripes(ranges: *const CClearRange, n: c_int) -> u32 {
-    let rs = unsafe { opt_slice(ranges, n.max(0) as usize) };
+pub fn sift_rs_f2_vm_clear_stripes(ranges: &[CClearRange]) -> u32 {
+    let rs = ranges;
     let pairs: Vec<(u32, u32)> = rs.iter().map(|r| (r.lo, r.hi)).collect();
     vm_clear_ranges_stripe_mask(&pairs)
 }
 pub unsafe fn sift_rs_f2_vm_clear_pages(
-    ranges: *const CClearRange,
-    n: c_int,
+    ranges: &[CClearRange],
+
     apply_cb: Option<unsafe extern "C" fn(*mut c_void, u64, *const u64) -> bool>,
     ctx: *mut c_void,
 ) {
     unsafe {
-        let rs = opt_slice(ranges, n.max(0) as usize);
+        let rs = ranges;
         let pairs: Vec<(u32, u32)> = rs.iter().map(|r| (r.lo, r.hi)).collect();
         let batches = vm_clear_ranges_page_batches(&pairs);
         if let Some(cb) = apply_cb {

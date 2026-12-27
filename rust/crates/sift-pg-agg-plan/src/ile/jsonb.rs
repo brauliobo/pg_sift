@@ -634,16 +634,14 @@ pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(
         })
     }
 }
-pub unsafe fn sift_agg_var_level_rte(v: *const c_void, stack: *mut *mut c_void) -> *const c_void {
-    unsafe {
-        ile_pg_entry!(ptr::null(), {
-            let mut h = PgAstBridge;
-            let mut stk = ptr_u64(*stack);
-            let rte = resolve_var_level_rte(&mut h, ptr_u64(v), &mut stk)?;
-            *stack = u64_ptr(stk);
-            Ok(u64_ptr::<c_void>(rte).cast_const())
-        })
-    }
+pub fn sift_agg_var_level_rte(v: *const c_void, stack: &mut *mut c_void) -> *const c_void {
+    ile_pg_entry!(ptr::null(), {
+        let mut h = PgAstBridge;
+        let mut stk = ptr_u64(*stack);
+        let rte = resolve_var_level_rte(&mut h, ptr_u64(v), &mut stk)?;
+        *stack = u64_ptr(stk);
+        Ok(u64_ptr::<c_void>(rte).cast_const())
+    })
 }
 pub unsafe fn sift_agg_jsonb_rte_path_checked(
     rte: *const c_void,
@@ -690,7 +688,7 @@ pub unsafe extern "C" fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
         query_has_jsonb_srf(&mut h, ptr_u64(q))
     })
 }
-pub unsafe fn sift_agg_strip_checked_jsonb_srfs(
+pub fn sift_agg_strip_checked_jsonb_srfs(
     q: *mut c_void,
     stack: *const c_void,
     owner: *const c_void,

@@ -208,7 +208,7 @@ pub unsafe fn sift_rs_f2a_sbld_part_switch(
         if kr.open_part_id == cur_part_id {
             return SiftStatus::Ok;
         }
-        sift_f2a_sbld_pcontrib_set_ready(b, true, false, false);
+        sift_f2a_sbld_pcontrib_set_ready(&mut *b, true, false, false);
         crate::try_status!(sift_rs_f2a_sbld_flush_l1(b, k, false, err));
         crate::try_status!(sift_rs_f2a_sbld_pcontrib_flush_key(b, k, err));
         kr.open_part_id = cur_part_id;
@@ -273,7 +273,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
         crate::try_status!(sift_rs_f2a_pcontrib_read_hdr(
             pcw_sec, pcw_hdr, &mut ready, err
         ));
-        sift_f2a_sbld_pcontrib_set_ready(b, false, true, ready);
+        sift_f2a_sbld_pcontrib_set_ready(&mut *b, false, true, ready);
         if ready {
             let plim = if sift_f2a_temp_file_limit() == 0 {
                 pool_limit
@@ -290,7 +290,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     pcw: *mut SiftPartContribWriterC,
     pool_limit: u64,
     out_sec: &mut SiftScopeSectionC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(out_sec, 0, 1);
@@ -405,7 +405,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, true, out_sec, err)
     }
 }
-pub unsafe fn sift_refresh_all_parts_dirty(job: *const crate::cube::abi::RustRefreshJob) -> bool {
+pub unsafe fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJob) -> bool {
     unsafe {
         #[derive(Default)]
         struct DirtyPartsInfo {
@@ -461,10 +461,10 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: *const crate::cube::abi::RustRef
 pub unsafe fn sift_rs_f2a_plan_drops_part_local(
     old: *const SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    p: *mut SiftCubeKeyPlanC,
+    p: &mut SiftCubeKeyPlanC,
     force_local: bool,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pr = {
@@ -521,7 +521,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
             }
             let mut shape = SiftScopeShapeC::default();
             let mut sflags = 0u32;
-            sift_f2a_spec_join_info(spec, &mut shape, &mut sflags);
+            sift_f2a_spec_join_info(&*spec, &mut shape, &mut sflags);
             let mut tables = match load_cold(old, pr.old, pr.old_ord, &dparts, shape, err) {
                 Ok(Some(tables)) => tables,
                 Ok(None) => return SiftStatus::Ok,

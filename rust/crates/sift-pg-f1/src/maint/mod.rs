@@ -44,7 +44,7 @@ pub static sift_test_col_rollup_panic_armed: AtomicI32 = AtomicI32::new(0);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_col_refresh_sleep_armed: AtomicI32 = AtomicI32::new(0);
-pub(crate) unsafe fn sift_rs_maint_part_kb_for(
+pub(crate) fn sift_rs_maint_part_kb_for(
     bytes: u64,
     vac_cap: u64,
     vac_limit_mb: c_int,
@@ -72,40 +72,30 @@ pub(crate) unsafe fn sift_rs_maint_is_partition(e: *const SiftSegEntry) -> bool 
     let kb = MAINT_PART_KB.load(Ordering::Relaxed);
     kb > 0 && unsafe { (*e).bytes } >= (kb as u64) * 512
 }
-pub unsafe fn sift_rs_maint_overlay_rows(
-    seg: *const SiftSegEntry,
-    n: c_int,
-    skip: *const SiftSegEntry,
-    nskip: c_int,
+pub fn sift_rs_maint_overlay_rows(
+    seg: &[SiftSegEntry],
+    _n: c_int,
+    skip: &[SiftSegEntry],
+    _nskip: c_int,
 ) -> u64 {
-    unsafe {
-        let segs = if n > 0 && !seg.is_null() {
-            core::slice::from_raw_parts(seg, n as usize)
-        } else {
-            &[]
-        };
-        let skips = if nskip > 0 && !skip.is_null() {
-            core::slice::from_raw_parts(skip, nskip as usize)
-        } else {
-            &[]
-        };
-        let mut largest = 0u64;
-        for s in segs {
-            if s.kind == SIFT_SEG_IMMUTABLE {
-                largest = largest.max(s.ndocs);
-            }
+    let segs = seg;
+    let skips = skip;
+    let mut largest = 0u64;
+    for s in segs {
+        if s.kind == SIFT_SEG_IMMUTABLE {
+            largest = largest.max(s.ndocs);
         }
-        let mut rows = 0u64;
-        for s in segs {
-            if s.kind != SIFT_SEG_IMMUTABLE || skips.iter().any(|k| k.seg_gen == s.seg_gen) {
-                continue;
-            }
-            if s.ndocs.saturating_mul(2) < largest {
-                rows += s.ndocs;
-            }
-        }
-        rows
     }
+    let mut rows = 0u64;
+    for s in segs {
+        if s.kind != SIFT_SEG_IMMUTABLE || skips.iter().any(|k| k.seg_gen == s.seg_gen) {
+            continue;
+        }
+        if s.ndocs.saturating_mul(2) < largest {
+            rows += s.ndocs;
+        }
+    }
+    rows
 }
 pub(crate) fn sift_rs_maint_part_count(live_bytes: u64, part_bytes: u64, key_cut: bool) -> u64 {
     if part_bytes == 0 {
@@ -118,7 +108,7 @@ pub(crate) fn sift_rs_maint_part_count(live_bytes: u64, part_bytes: u64, key_cut
         live_bytes.saturating_add(part_bytes / 2) / part_bytes
     }
 }
-pub(crate) unsafe fn sift_rs_maint_merge_parts(
+pub(crate) fn sift_rs_maint_merge_parts(
     live_bytes: u64,
     live_rows: u64,
     part_bytes: u64,
@@ -150,11 +140,11 @@ pub fn sift_rs_maint_unit_floor_applies(unit: u32, rows: u64, sbs: u64) -> bool 
     }
     sbs >= least && sift_rs_maint_rows_sparse(rows, sbs, unit)
 }
-pub(crate) unsafe fn sift_rs_maint_segs_roots(in_segs: *const SiftSegEntry, n: c_int) -> bool {
-    if n <= 0 || in_segs.is_null() {
+pub(crate) fn sift_rs_maint_segs_roots(in_segs: &[SiftSegEntry], n: c_int) -> bool {
+    if n <= 0 || in_segs.is_empty() {
         return true;
     }
-    let s = unsafe { core::slice::from_raw_parts(in_segs, n as usize) };
+    let s = in_segs;
     s.iter().all(|e| (e.flags & SIFT_SEG_ROOTS) != 0)
 }
 pub unsafe fn sift_rs_maint_rewrite_all(why: *const c_char) -> bool {

@@ -84,8 +84,8 @@ pub use crate::types::CSiftPendDelIndex;
 const _: () = assert!(offset_of!(CSiftPendDelIndex, mask) == 28);
 const _: () = assert!(offset_of!(CSiftPendDelIndex, htab) == 32);
 #[inline]
-pub unsafe fn tbl_extra(store: *const crate::types::CSiftF2Store) -> *mut CSiftTblF2ExtraPrefix {
-    unsafe { (*store).host_data.cast() }
+pub fn tbl_extra(store: &crate::types::CSiftF2Store) -> *mut CSiftTblF2ExtraPrefix {
+    store.host_data.cast()
 }
 #[inline]
 pub fn pdel_idx_may_hit_granule(
@@ -226,7 +226,7 @@ pub unsafe fn cd_cb_read_try(
     blk: u32,
     dst: *mut c_char,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
         a: 0,
@@ -264,7 +264,7 @@ pub unsafe fn cd_cb_bool_try(
     b: u32,
     c: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
         a,
@@ -364,7 +364,7 @@ pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {
 pub unsafe fn sift_f2_pg_cd_op_try(
     op: c_int,
     io_p: *mut CSiftF2PgIo,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if op == 3 {
         return unsafe { sift_f2_pg_lock_op_try(15, io_p, err) };
@@ -466,7 +466,7 @@ pub unsafe fn sift_f2_pg_ser_op_try(
     arg: u64,
     op: c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
         p0: rel.cast(),
@@ -485,7 +485,7 @@ pub unsafe fn sift_f2_pg_sys_rel_gone_try(
     relid: u32,
     rnum: u32,
     out_gone: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
         a: relid,
@@ -500,10 +500,10 @@ pub unsafe fn sift_f2_pg_sys_rel_gone_try(
 }
 pub unsafe fn sift_f2_pg_col_meta_shm_try(
     rel: *mut HostRel,
-    tot: *mut u64,
-    vis: *mut u32,
-    frz: *mut u32,
-    err: *mut SiftErrBuf,
+    tot: &mut u64,
+    vis: &mut u32,
+    frz: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
     crate::try_status!(unsafe { crate::host::sift_f2_pg_col_meta_read_try(rel, &mut meta, err) });
@@ -514,11 +514,9 @@ pub unsafe fn sift_f2_pg_col_meta_shm_try(
     };
     let st2 = unsafe { sift_f2_pg_c_op_try(127, &mut io, err) };
     if st2 == SiftStatus::Ok {
-        unsafe {
-            *tot = io.u0;
-            *vis = io.a;
-            *frz = io.b;
-        }
+        *tot = io.u0;
+        *vis = io.a;
+        *frz = io.b;
     }
     st2
 }
@@ -527,7 +525,7 @@ pub unsafe fn sift_f2_pg_pd_lock_page_try(
     blk: u32,
     pid: u32,
     buf_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
         p0: rel.cast(),
@@ -555,7 +553,7 @@ pub unsafe fn sift_f2_pg_vm_op_try(
     cp1: *const c_void,
     out_u64: *mut u64,
     out_b: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
         p0: rel.cast(),
@@ -588,7 +586,7 @@ pub unsafe fn sift_f2_pg_upg_op_try(
     msg: *const c_char,
     out0: *mut c_void,
     out_u64: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let u0_in = if !out_u64.is_null() { *out_u64 } else { 0 };
@@ -622,7 +620,7 @@ pub unsafe fn sift_f2_pg_def_pth_op_try(
     out1: *mut c_void,
     out_u64: *mut u64,
     out_b: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut io = CSiftF2PgIo {
         p0: rel.cast(),

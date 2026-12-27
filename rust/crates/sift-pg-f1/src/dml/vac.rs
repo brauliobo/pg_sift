@@ -1,7 +1,6 @@
 pub use crate::dml::mvcc::CSiftTblDel;
 pub use crate::dml::scan::CSiftTblRowVer;
 pub use crate::dml::tomb_dv::CSiftTomb;
-use crate::guard::opt_slice;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -131,20 +130,15 @@ pub(crate) unsafe fn sift_rs_f1_vac_batch_is_full(batch: *const c_void) -> bool 
 }
 pub(crate) unsafe fn sift_rs_f1_vac_batch_add_runs(
     batch: *mut c_void,
-    runs: *const [u64; 2],
-    n: c_int,
+    runs: &[[u64; 2]],
+
     sb_lo: u32,
     sb_hi: u32,
 ) {
     if batch.is_null() {
         return;
     }
-    let (b, slice) = unsafe {
-        (
-            &mut *batch.cast::<F1VacBatch>(),
-            opt_slice(runs, n.max(0) as usize),
-        )
-    };
+    let (b, slice) = unsafe { (&mut *batch.cast::<F1VacBatch>(), runs) };
     let pairs: Vec<(u64, u64)> = slice.iter().map(|r| (r[0], r[1])).collect();
     b.push_dead_runs(&pairs, sb_lo, sb_hi);
 }
@@ -224,8 +218,7 @@ pub(crate) unsafe fn sift_rs_f1_vac_group_dead_step(
     batch: *mut c_void,
     st: *const sift_abi::HostTableState,
     e: *const CSiftTomb,
-    wbufs: *const CF1WbufSpan,
-    nwbuf: c_int,
+    wbufs: &[CF1WbufSpan],
 ) {
     if batch.is_null() || st.is_null() || e.is_null() {
         return;
@@ -234,13 +227,7 @@ pub(crate) unsafe fn sift_rs_f1_vac_group_dead_step(
         st,
         tomb: ptr::null(),
     };
-    let (b, tv, spans_c) = unsafe {
-        (
-            &mut *batch.cast::<F1VacBatch>(),
-            tomb_to_view(&*e),
-            opt_slice(wbufs, nwbuf.max(0) as usize),
-        )
-    };
+    let (b, tv, spans_c) = unsafe { (&mut *batch.cast::<F1VacBatch>(), tomb_to_view(&*e), wbufs) };
     let spans: Vec<(u64, u32)> = spans_c.iter().map(|s| (s.vbase, s.vcap)).collect();
     b.eval_group_dead_entry(&mut oracle, &tv, &spans);
 }

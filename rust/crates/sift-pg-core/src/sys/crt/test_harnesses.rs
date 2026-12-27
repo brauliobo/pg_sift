@@ -67,7 +67,7 @@ pub unsafe fn sift_rs_ring_test_walk(
     slots: u32,
     steps: u32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

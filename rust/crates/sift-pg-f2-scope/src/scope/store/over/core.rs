@@ -180,12 +180,12 @@ impl CSiftF2sSink {
             nd: 0,
         })
     }
-    pub(crate) unsafe fn days(
-        sc: *const crate::scope::store::structs::CScopeCfg,
+    pub(crate) fn days(
+        sc: &crate::scope::store::structs::CScopeCfg,
         d_lo: i32,
         nd: u32,
     ) -> Result<Self, sift_host::SiftError> {
-        let cfg = unsafe { &*sc };
+        let cfg = sc;
         let day = host_palloc(nd as usize * size_of::<*mut c_void>(), true)?.cast();
         Ok(Self {
             shape: cfg.shape,
@@ -442,7 +442,7 @@ pub unsafe fn sift_rs_f2b_keys_mask(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut found, mut slot_idx) = (ptr::null(), 0i32);
-        sift_f2b_hook_keys_mask_lookup_or_slot(p, span, &mut found, &mut slot_idx);
+        sift_f2b_hook_keys_mask_lookup_or_slot(&mut *p, &*span, &mut found, &mut slot_idx);
         if !found.is_null() {
             *out = found;
             return Ok(());

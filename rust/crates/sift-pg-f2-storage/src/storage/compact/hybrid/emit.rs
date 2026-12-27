@@ -126,20 +126,16 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
     ng: u32,
     ncols: c_int,
     has_tstride: bool,
-    zones_out: *mut *mut c_void,
+    zones_out: &mut *mut c_void,
     excs_buf: *mut CPartBuf,
     rz_buf: *mut CPartBuf,
-    tstride_off_out: *mut *mut u32,
+    tstride_off_out: &mut *mut u32,
     tstrides_buf: *mut CPartBuf,
     vers_buf: *mut CPartBuf,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let null_out = zones_out.is_null()
-            || excs_buf.is_null()
-            || rz_buf.is_null()
-            || tstride_off_out.is_null()
-            || tstrides_buf.is_null()
-            || vers_buf.is_null();
+        let null_out =
+            excs_buf.is_null() || rz_buf.is_null() || tstrides_buf.is_null() || vers_buf.is_null();
         if null_out {
             return Err(invalid_err("null emit_assemble_meta out"));
         }
@@ -302,38 +298,29 @@ fn splice_marks(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_hyb_splice_skip_full(
-    in_parts: *const CSiftHybridIn,
+    in_parts: &[CSiftHybridIn],
     nparts: c_int,
     dominant: c_int,
-    grans: *const CSiftHybridOutGran,
-    ng: u32,
+    grans: &[CSiftHybridOutGran],
+
     ncols: c_int,
-    dicts: *const *const CDictEnc,
-    code_maps: *const *const u32,
-    map_ns: *const u32,
+    dicts: &[*const CDictEnc],
+    code_maps: &[*const u32],
+    map_ns: &[u32],
     skip_decl: *const u8,
     off_max: u64,
     auto_cap: u64,
     exp_cap: u64,
-    out_ptr: *mut *mut u8,
-    out_len: *mut u64,
-    status_out: *mut c_int,
-    bad_part_out: *mut c_int,
+    out_ptr: &mut *mut u8,
+    out_len: &mut u64,
+    status_out: &mut c_int,
+    bad_part_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if out_ptr.is_null() || out_len.is_null() || status_out.is_null() || bad_part_out.is_null()
-        {
-            return Err(invalid_err("null splice_skip_full arg"));
-        }
         let np = nparts.max(0) as usize;
         let nc = ncols.max(0) as usize;
-        let (cins, cgrs, cdicts, cmaps) = (
-            opt_slice(in_parts, np),
-            opt_slice(grans, ng as usize),
-            opt_slice(dicts, nc),
-            opt_slice(code_maps, np * nc),
-        );
-        let mns = opt_slice(map_ns, np * nc);
+        let (cins, cgrs, cdicts, cmaps) = (in_parts, grans, dicts, code_maps);
+        let mns = map_ns;
         let decl = if skip_decl.is_null() {
             None
         } else {
@@ -534,16 +521,11 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
     secs: *mut CCrcSecInput,
     nsec_inout: *mut c_int,
     ext_flags_inout: *mut u8,
-    skip_status_out: *mut c_int,
-    skip_bad_part_out: *mut c_int,
+    skip_status_out: &mut c_int,
+    skip_bad_part_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if secs.is_null()
-            || nsec_inout.is_null()
-            || ext_flags_inout.is_null()
-            || skip_status_out.is_null()
-            || skip_bad_part_out.is_null()
-        {
+        if secs.is_null() || nsec_inout.is_null() || ext_flags_inout.is_null() {
             return Err(invalid_err("null emit_aux_secs arg"));
         }
         *skip_status_out = 0;
@@ -621,15 +603,20 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
         let exp_cap = sbudget.max(16 << 20).min(agg_cap).max(auto_cap);
         let (mut swire, mut swlen) = (ptr::null_mut(), 0u64);
         sift_rs_hyb_splice_skip_full(
-            in_parts,
+            opt_slice(in_parts, ngens.max(0) as usize),
             ngens,
             dominant,
-            grans,
-            ng,
+            opt_slice(grans, ng as usize),
             c_int::from(ncols),
-            dicts,
-            code_maps,
-            map_ns,
+            opt_slice(dicts, c_int::from(ncols).max(0) as usize),
+            opt_slice(
+                code_maps,
+                (ngens.max(0) as usize) * (c_int::from(ncols).max(0) as usize),
+            ),
+            opt_slice(
+                map_ns,
+                (ngens.max(0) as usize) * (c_int::from(ncols).max(0) as usize),
+            ),
             skip_decl,
             off_max,
             auto_cap,

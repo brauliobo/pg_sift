@@ -555,7 +555,7 @@ pub(crate) unsafe fn sift_agg_preagg_leaf_exact(
     pb: *const CPartBind,
     o: *const CSiftF2GranOffer,
     leaf: c_int,
-    hdr: *mut *const c_void,
+    hdr: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
@@ -600,7 +600,7 @@ unsafe fn qual_exact_node(
     pb: *const CPartBind,
     o: *const CSiftF2GranOffer,
     q: *const CSiftPreaggQual,
-    hdr: *mut *const c_void,
+    hdr: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {

@@ -37,7 +37,7 @@ pub(crate) unsafe fn pg_prng_seed(state: *mut u64, seed: u64) {
 pub(crate) unsafe fn pg_prng_uint64_range(state: *mut u64, lo: u64, hi: u64) -> u64 {
     unsafe { pg::pg_prng_uint64_range(state.cast(), lo, hi) }
 }
-pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
+pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
     rel: *mut HostRel,
     seg_gen: u64,
     f: F,
@@ -57,7 +57,7 @@ pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
     }
 }
 #[inline]
-pub(crate) unsafe fn seg_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
+pub(crate) unsafe fn seg_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
     seg: *const SiftColSegmentC,
     f: F,
 ) {
@@ -67,7 +67,7 @@ pub(crate) unsafe fn seg_rs_call<F: FnOnce(*mut SiftErrBuf) -> SiftStatus>(
     }
 }
 #[inline]
-pub(crate) unsafe fn seg_rs_call_out<T, F: FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus>(
+pub(crate) unsafe fn seg_rs_call_out<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus>(
     seg: *const SiftColSegmentC,
     mut out: T,
     f: F,
@@ -312,7 +312,7 @@ pub(crate) unsafe fn sift_r3_sw_begin(
     wt: *mut c_void,
     seg_gen: u64,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::sw_begin(wt, seg_gen, err);
@@ -340,7 +340,7 @@ pub(crate) unsafe fn sift_r3_sw_finish(
     sw: *mut c_void,
     n_out: &mut c_int,
     ext_out: *mut *mut SiftExtent,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_r3_sw_finish(sw.cast(), n_out, ext_out.cast(), err) }
 }
@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_r3_live_write(
     rows: u64,
     first_out: &mut u32,
     npages_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) = unsafe { pg::raw::live_write(wt, seg_gen, u64::from(nsb_span), rows, err) };
     if st == SiftStatus::Ok {
@@ -368,7 +368,7 @@ pub(crate) unsafe fn sift_r3_wt_write_seghdr(
     extra: *const c_void,
     extralen: u32,
     blk_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::wt_write_seghdr(
@@ -423,7 +423,7 @@ pub(crate) unsafe fn sift_r3_first_unit_cb(
     fn_ptr: SiftColFirstUnitFn,
     arg: *mut c_void,
     batch: *const SiftColBatchC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let Some(f) = fn_ptr else {
         return SiftStatus::Ok;
@@ -436,7 +436,7 @@ pub(crate) unsafe fn sift_r3_ord_add_scoped_rows(
     refs: *const crate::order::RowRefC,
     stride: usize,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_cbatch_add_scoped_rows(dst, refs.cast(), stride, n, -1, 0, ptr::null(), err) }
 }
@@ -477,7 +477,7 @@ pub(crate) unsafe fn sift_r3_ord_slice_bounds(
     nseg: c_int,
     n_out: &mut u64,
     out: *mut *mut crate::order::BoundKeyC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::colk_slice_bounds(

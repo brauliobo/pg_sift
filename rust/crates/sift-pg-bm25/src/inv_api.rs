@@ -36,6 +36,7 @@ use crate::{SiftSegEntry, SiftTermFreq};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostWriteTarget, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice_mut;
 const POOL_MAX_BLOCKS: u32 = 60_000;
 #[cfg(not(feature = "host-embed"))]
 const ALLOCSET_SMALL_MAXSIZE: usize = 8 * 1024;
@@ -113,7 +114,7 @@ unsafe extern "C" fn inv_segw_add_docs_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
-    unsafe { sift_rs_r3_segw_add_docs_attrs((*b).sw, keys, dl, fdl, attrs, nulls, n, eb) }
+    unsafe { sift_rs_r3_segw_add_docs_attrs((*b).sw, keys, dl, fdl, attrs, nulls, n, &mut *eb) }
 }
 unsafe extern "C" fn inv_segw_begin_term_cb(
     ctx: *mut c_void,
@@ -130,7 +131,7 @@ unsafe extern "C" fn inv_segw_begin_term_cb(
             term.cast::<u8>(),
             len,
             &mut pw,
-            eb
+            &mut *eb
         ));
         (*(*b).bt).pw = pw;
         (*(*b).bt).n = 0;
@@ -159,8 +160,15 @@ unsafe extern "C" fn inv_segw_put_postings_cb(
                 pos.add(off)
             };
             let rlen = if plen.is_null() { 0 } else { *plen.add(i) };
-            let st =
-                sift_rs_r3_batch_put((*b).bt, *keys.add(i), *tf.add(i), *dl.add(i), rec, rlen, eb);
+            let st = sift_rs_r3_batch_put(
+                (*b).bt,
+                *keys.add(i),
+                *tf.add(i),
+                *dl.add(i),
+                rec,
+                rlen,
+                &mut *eb,
+            );
             if haspos {
                 off += rlen as usize;
             }
@@ -172,8 +180,8 @@ unsafe extern "C" fn inv_segw_put_postings_cb(
 unsafe extern "C" fn inv_segw_end_term_cb(ctx: *mut c_void, eb: *mut SiftErrBuf) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
     unsafe {
-        crate::try_status!(sift_rs_r3_batch_flush((*b).bt, eb));
-        sift_rs_r3_segw_end_term((*b).sw, eb)
+        crate::try_status!(sift_rs_r3_batch_flush((*b).bt, &mut *eb));
+        sift_rs_r3_segw_end_term((*b).sw, &mut *eb)
     }
 }
 unsafe extern "C" fn inv_run_sample_cb(
@@ -183,7 +191,7 @@ unsafe extern "C" fn inv_run_sample_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
-    unsafe { sift_rs_r3_run_sample((*b).io, term.cast::<u8>(), len, eb) }
+    unsafe { sift_rs_r3_run_sample((*b).io, term.cast::<u8>(), len, &mut *eb) }
 }
 unsafe extern "C" fn inv_run_put_cb(
     ctx: *mut c_void,
@@ -192,7 +200,7 @@ unsafe extern "C" fn inv_run_put_cb(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = ctx.cast::<CSiftInvBuf>();
-    match unsafe { io_put_rs(&mut *(*b).io, data, len.max(0) as usize, eb) } {
+    match unsafe { io_put_rs(&mut *(*b).io, data, len.max(0) as usize, &mut *eb) } {
         Ok(()) => SiftStatus::Ok,
         Err(st) => st,
     }
@@ -244,8 +252,13 @@ pub(crate) unsafe fn sift_inv_free(b: *mut CSiftInvBuf) {
 }
 pub unsafe fn sift_inv_f21(b: *mut CSiftInvBuf, f21: bool) {
     unsafe {
-        let budget = sift_rs_ib_stat((*b).rs, 2);
-        sift_rs_ib_f21((*b).rs, f21, seg_postings_for(budget), pg_blob_max(f21));
+        let budget = sift_rs_ib_stat(&*(*b).rs, 2);
+        sift_rs_ib_f21(
+            &mut *(*b).rs,
+            f21,
+            seg_postings_for(budget),
+            pg_blob_max(f21),
+        );
     }
 }
 pub unsafe fn sift_inv_fields(b: *mut CSiftInvBuf, nfields: c_int) {
@@ -269,7 +282,7 @@ pub(crate) unsafe fn sift_inv_set_build_limit(b: *mut CSiftInvBuf, bytes: usize,
 }
 pub unsafe extern "C" fn sift_inv_full(b: *const CSiftInvBuf) -> bool {
     unsafe {
-        let f21 = sift_rs_ib_stat((*b).rs, 6) != 0;
+        let f21 = sift_rs_ib_stat(&*(*b).rs, 6) != 0;
         sift_rs_ib_full(
             (*b).rs,
             pool_max(),
@@ -281,31 +294,31 @@ pub unsafe extern "C" fn sift_inv_full(b: *const CSiftInvBuf) -> bool {
 pub unsafe fn sift_inv_fits(b: *const CSiftInvBuf, nterms: c_int, textlen: usize) -> bool {
     unsafe { sift_rs_ib_fits((*b).rs, nterms, textlen, pool_max()) }
 }
-pub unsafe fn sift_inv_small_doc(b: *const CSiftInvBuf) -> usize {
-    unsafe { sift_rs_ib_stat((*b).rs, 0) }
+pub unsafe fn sift_inv_small_doc(b: &CSiftInvBuf) -> usize {
+    unsafe { sift_rs_ib_stat(&*b.rs, 0) }
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_after(b: *const CSiftInvBuf, tid: *const CItemPointerData) -> bool {
     unsafe { sift_rs_ib_after(&*(*b).rs, tid_to_key(tid)) }
 }
 pub unsafe extern "C" fn sift_inv_empty(b: *const CSiftInvBuf) -> bool {
-    unsafe { sift_rs_ib_stat((*b).rs, 7) != 0 }
+    unsafe { sift_rs_ib_stat(&*(*b).rs, 7) != 0 }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_mem_bytes(b: *const CSiftInvBuf) -> usize {
-    unsafe { sift_rs_ib_stat((*b).rs, 8) }
+pub(crate) unsafe fn sift_inv_mem_bytes(b: &CSiftInvBuf) -> usize {
+    unsafe { sift_rs_ib_stat(&*b.rs, 8) }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_write_fits(b: *const CSiftInvBuf, available: usize) -> bool {
-    unsafe { sift_rs_ib_write_fits((*b).rs, available) }
+pub(crate) unsafe fn sift_inv_write_fits(b: &CSiftInvBuf, available: usize) -> bool {
+    unsafe { sift_rs_ib_write_fits(b.rs, available) }
 }
 #[cfg(not(feature = "host-embed"))]
 pub(crate) fn sift_inv_build_space(fields: c_int, attrs: u16) -> usize {
     sift_rs_inv_build_space(fields, c_int::from(attrs & 0xff))
 }
 #[cfg(not(feature = "host-embed"))]
-pub(crate) unsafe fn sift_inv_spill_space(b: *const CSiftInvBuf) -> usize {
-    unsafe { sift_rs_ib_stat((*b).rs, 1) }
+pub(crate) unsafe fn sift_inv_spill_space(b: &CSiftInvBuf) -> usize {
+    unsafe { sift_rs_ib_stat(&*b.rs, 1) }
 }
 #[cfg(not(feature = "host-embed"))]
 pub(crate) unsafe fn sift_inv_admit(
@@ -317,7 +330,7 @@ pub(crate) unsafe fn sift_inv_admit(
     unsafe {
         sift_rs_ib_admit(
             (*b).rs,
-            terms,
+            opt_slice_mut(terms, nterms.max(0) as usize),
             nterms,
             pool_max(),
             ALLOCSET_SMALL_MAXSIZE,
@@ -338,14 +351,14 @@ unsafe fn inv_add_common(
     let mut full = false;
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
-        let f21 = sift_rs_ib_stat((*b).rs, 6) != 0;
+        let f21 = sift_rs_ib_stat(&*(*b).rs, 6) != 0;
         crate::guard::run_ffi(&mut eb, || {
             sift_rs_ib_add(
                 (*b).rs,
                 b.cast(),
                 &INV_HOST_OPS,
                 tid_to_key(tid),
-                terms,
+                opt_slice_mut(terms, nterms.max(0) as usize),
                 nterms,
                 dl,
                 attrs,
@@ -403,10 +416,10 @@ unsafe fn inv_write_tracked_inner(
         ));
         let old = pg_mcxt_switch(cxt);
         let res = {
-            let budget = sift_rs_ib_stat((*b).rs, 2);
-            let nf = sift_rs_ib_stat((*b).rs, 3) as c_int;
-            let layout = sift_rs_ib_stat((*b).rs, 4) as u16;
-            let positions = sift_rs_ib_stat((*b).rs, 5) != 0;
+            let budget = sift_rs_ib_stat(&*(*b).rs, 2);
+            let nf = sift_rs_ib_stat(&*(*b).rs, 3) as c_int;
+            let layout = sift_rs_ib_stat(&*(*b).rs, 4) as u16;
+            let positions = sift_rs_ib_stat(&*(*b).rs, 5) != 0;
             let mut sw = ptr::null_mut();
             let st1 =
                 sift_rs_r3_segw_begin(wt, seg_gen, ref_p, cxt, positions, budget, &mut sw, eb);
@@ -446,7 +459,7 @@ unsafe fn inv_write_tracked_inner(
                             st4 = sift_rs_r3_segw_fields(sw, nf, eb);
                         }
                         if st4 == SiftStatus::Ok {
-                            sift_segw_track(sw, progress, arg);
+                            sift_segw_track(&mut *sw, progress, arg);
                             (*b).sw = sw;
                             (*b).bt = bt;
                             st4 = crate::guard::run_ffi(eb, || {
@@ -495,7 +508,7 @@ pub unsafe extern "C" fn sift_inv_write(
 unsafe fn spill_to_inner(
     b: *mut CSiftInvBuf,
     run: *mut CSiftRun,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut cx = ptr::null_mut();
@@ -505,7 +518,7 @@ unsafe fn spill_to_inner(
         let res = {
             let mut io = CRunIO::default();
             let mut meta = SiftSpillMetaC::default();
-            let budget = sift_rs_ib_stat((*b).rs, 2);
+            let budget = sift_rs_ib_stat(&*(*b).rs, 2);
             let st1 = sift_rs_r3_io_init_write(&mut io, run, budget, eb);
             if st1 != SiftStatus::Ok {
                 st1
@@ -546,7 +559,7 @@ unsafe fn spill_to_inner(
 pub unsafe extern "C" fn sift_inv_spill(b: *mut CSiftInvBuf) -> *mut CSiftRun {
     unsafe {
         let run = {
-            let nf = sift_rs_ib_stat((*b).rs, 3) as c_int;
+            let nf = sift_rs_ib_stat(&*(*b).rs, 3) as c_int;
             run_new((*b).parent, ptr::null_mut(), ptr::null_mut(), 0, 0, nf)
         };
         checked_call(|eb| spill_to_inner(b, run, eb));
@@ -560,7 +573,7 @@ pub(crate) unsafe fn sift_inv_spill_fileset(
 ) -> *mut CSiftRun {
     unsafe {
         let run = {
-            let nf = sift_rs_ib_stat((*b).rs, 3) as c_int;
+            let nf = sift_rs_ib_stat(&*(*b).rs, 3) as c_int;
             run_new_home((*b).parent, home.cast(), nf)
         };
         checked_call(|eb| spill_to_inner(b, run, eb));

@@ -362,7 +362,7 @@ pub unsafe fn sift_rs_f2a_scpool_copy_blocks(
     mut off: u64,
     mut len: u64,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (pr, sr) = {
@@ -498,7 +498,7 @@ fn bytes_check(s: &SiftScopeSectionC, off: u64, len: u64, err: *mut SiftErrBuf) 
 }
 pub unsafe fn sift_rs_f2a_scpool_borrow(
     arg: *mut c_void,
-    s: *const SiftScopeSectionC,
+    s: &SiftScopeSectionC,
     mut off: u64,
     mut len: u64,
     ok_out: *mut bool,
@@ -507,7 +507,7 @@ pub unsafe fn sift_rs_f2a_scpool_borrow(
     unsafe {
         let (p, sr) = {
             *ok_out = false;
-            (&mut *arg.cast::<SiftScopePoolC>(), &*s)
+            (&mut *arg.cast::<SiftScopePoolC>(), s)
         };
         if p.borrow_source.is_null() || !sr.p.is_null() || len == 0 {
             return SiftStatus::Ok;

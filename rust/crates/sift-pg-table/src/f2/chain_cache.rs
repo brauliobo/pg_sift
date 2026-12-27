@@ -339,7 +339,7 @@ pub unsafe fn sift_rs_col_delta_log(
     entry: *const c_void,
     tv: *const c_void,
     appends: u64,
-    out: *mut *const c_void,
+    out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (info, tail_seq) = {

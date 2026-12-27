@@ -27,7 +27,7 @@ use crate::abi::handles::sift_r3_agv_work_mem_kb;
 pub unsafe fn sift_rs_agg_inset_index(
     keep: *mut HostMemCtx,
     s: *mut CSiftAggInSet,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let set = &mut *s;

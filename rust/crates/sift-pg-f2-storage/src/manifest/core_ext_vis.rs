@@ -104,7 +104,7 @@ pub unsafe fn sift_rs_extlist_write_guarded(
     ext: *const CSiftExtent,
     n: c_int,
     guard: *mut sift_abi::HostBuildGuard,
-    out_head: *mut u32,
+    out_head: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {

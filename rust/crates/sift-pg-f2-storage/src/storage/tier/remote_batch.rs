@@ -18,6 +18,7 @@ use core::{ptr, slice};
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 fn verify_batch(
     via: &CTierVia,
     r: &mut CTierRemote,
@@ -231,7 +232,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                 }
                 let mut first = 0u32;
                 let nr = sift_tier_ranges_cover(
-                    rem.ranges.cast(),
+                    opt_slice(rem.ranges.cast(), rem.hdr.nranges as usize),
                     rem.hdr.nranges,
                     q.off,
                     u64::from(q.len),

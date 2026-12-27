@@ -89,11 +89,7 @@ impl Drop for BsortGuard {
         }
     }
 }
-pub unsafe fn sift_rs_distinct_create(
-    cx: *mut HostMemCtx,
-    budget: u64,
-    has_emit: bool,
-) -> *mut c_void {
+pub fn sift_rs_distinct_create(cx: *mut HostMemCtx, budget: u64, has_emit: bool) -> *mut c_void {
     Box::into_raw(Box::new(RsDistinct::new(cx, 0, budget, has_emit))).cast()
 }
 pub unsafe extern "C" fn sift_rs_distinct_drop(p: *mut c_void) {
@@ -186,10 +182,10 @@ pub(crate) unsafe fn distinct_finish(p: *mut c_void) -> Result<(), sift_host::Si
 }
 pub unsafe fn sift_rs_distinct_next_group(
     p: *mut c_void,
-    slot_out: *mut u32,
-    prefix_out: *mut *const u8,
-    plen_out: *mut u32,
-    count_out: *mut u64,
+    slot_out: &mut u32,
+    prefix_out: &mut *const u8,
+    plen_out: &mut u32,
+    count_out: &mut u64,
 ) -> bool {
     unsafe {
         let d = &mut *p.cast::<RsDistinct>();
@@ -205,9 +201,9 @@ pub unsafe fn sift_rs_distinct_next_group(
 }
 pub unsafe fn sift_rs_distinct_next_value(
     p: *mut c_void,
-    slot_out: *mut u32,
-    key_out: *mut *const u8,
-    len_out: *mut u32,
+    slot_out: &mut u32,
+    key_out: &mut *const u8,
+    len_out: &mut u32,
 ) -> bool {
     unsafe {
         let d = &mut *p.cast::<RsDistinct>();

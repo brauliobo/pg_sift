@@ -721,10 +721,6 @@ pub(crate) fn cut_free_end_impl(
     r1?;
     r2
 }
-pub unsafe fn cut_free_end(
-    ops: *const sift_abi::HostMaintOps,
-    index: *mut HostRel,
-    released: bool,
-) {
+pub fn cut_free_end(ops: *const sift_abi::HostMaintOps, index: *mut HostRel, released: bool) {
     pg_call(|| cut_free_end_impl(ops, index, released));
 }

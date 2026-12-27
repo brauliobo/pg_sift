@@ -117,11 +117,10 @@ fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {
         (&raw mut (*tbl).slots[idx])
     }
 }
-unsafe fn rel_locator(index: *mut HostRel, in_rec_out: *mut bool) -> CRelFileLocator {
+unsafe fn rel_locator(index: *mut HostRel, in_rec_out: &mut bool) -> CRelFileLocator {
     unsafe {
-        if !in_rec_out.is_null() {
-            *in_rec_out = crate::pg::externs::sift_r3_host_recovery_in_progress();
-        }
+        *in_rec_out = crate::pg::externs::sift_r3_host_recovery_in_progress();
+
         {
             let loc = crate::f2::manifest::pg_io::sift_f2_pg_rel_locator(index);
             core::ptr::read(loc)
@@ -242,7 +241,7 @@ unsafe fn collect_depend_edges(
     objid: u32,
     dependents: bool,
     consumer_heap: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut CDependEdge, usize), SiftStatus> {
     let (mut edges, mut count) = (ptr::null_mut(), 0);
     let st = unsafe {
@@ -265,7 +264,7 @@ pub(crate) fn has_consumer(origin: u32, heap_oid: u32) -> Result<bool, sift_host
 }
 unsafe fn collect_index_oids(
     heap: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut u32, usize), SiftStatus> {
     let (mut oids, mut count) = (ptr::null_mut(), 0);
     let st = unsafe { sift_jrnl_index_oids(heap, &mut oids, &mut count, err) };
@@ -333,7 +332,7 @@ pub unsafe fn sift_f2s3_jrnl_consumer_key_try(
     journal_oid: u32,
     heap: *mut HostRel,
     att_out: &mut i16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *att_out = 0;
@@ -408,7 +407,7 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
         let mut heap = ptr::null_mut();
         sift_pg_base::try_status!(sift_jrnl_heap_open(heap_oid, &mut heap, err));
         let res = (|| -> Result<(), SiftStatus> {
-            let (oids, noids) = collect_index_oids(heap.cast(), err)?;
+            let (oids, noids) = collect_index_oids(heap.cast(), &mut *err)?;
             for i in 0..noids {
                 let ioid = *oids.add(i);
                 let mut key = 0;
@@ -420,7 +419,7 @@ pub unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
                 if key != att {
                     continue;
                 }
-                let (edges, ne) = match collect_depend_edges(ioid, true, 0, err) {
+                let (edges, ne) = match collect_depend_edges(ioid, true, 0, &mut *err) {
                     Ok(v) => v,
                     Err(st) => {
                         pg_free(oids);
@@ -516,7 +515,7 @@ unsafe fn tuple_map_hash_one(
     spec: &JournalMapSpec,
     covered_out: *mut bool,
     hash_out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let atts = [spec.lk_attr, spec.key[0], spec.key[1]];
@@ -575,7 +574,7 @@ pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
     tup: *mut c_void,
     values: *const c_void,
     isnull: *const bool,
-    spec: *const JournalMapSpec,
+    spec: &JournalMapSpec,
     covered_out: *mut bool,
     hash_out: &mut i64,
     ok_out: &mut bool,
@@ -589,7 +588,7 @@ pub unsafe fn sift_f2s3_jrnl_tuple_map_hash_try(
             tup,
             values,
             isnull,
-            &*spec,
+            spec,
             covered_out,
             &mut *(hash_out),
             err,

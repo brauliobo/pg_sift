@@ -633,7 +633,7 @@ pub unsafe extern "C" fn sift_agg_nulled_placeholder(
     }
 }
 
-pub unsafe fn sift_agg_placeholder_below_join(n: *const c_void) -> bool {
+pub fn sift_agg_placeholder_below_join(n: *const c_void) -> bool {
     ph_below_join(p2u(n))
 }
 
@@ -722,17 +722,17 @@ pub unsafe extern "C" fn sift_agg_placeholder_values(
 pub unsafe fn sift_agg_placeholder_key(
     p: *mut CAggPlan,
     n: *mut c_void,
-    out_n: *mut *mut c_void,
-    unmatched: *mut bool,
+    out_n: &mut *mut c_void,
+    unmatched: &mut bool,
 ) -> bool {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(false, || {
             let (ok, res, unm) = placeholder_key_impl(p, p2u(n))?;
-            if !out_n.is_null() {
-                *out_n = u2p(res);
-            }
-            sift_pg_base::guard::write_opt(unmatched, unm);
+
+            *out_n = u2p(res);
+
+            *unmatched = unm;
             Ok(ok)
         })
     }

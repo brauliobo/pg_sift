@@ -13,7 +13,7 @@ pub unsafe fn sift_agg_filter_pred_zone_leaf(
     defs: *const SiftColDef,
     ndefs: c_int,
     pred: *const c_void,
-    leaf_out: *mut c_int,
+    leaf_out: &mut c_int,
 ) -> bool {
     unsafe {
         let mut nfcols: c_int = 0;

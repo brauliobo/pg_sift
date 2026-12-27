@@ -408,7 +408,7 @@ unsafe fn hot_write_guarded(
     bounds: *const CL0Bounds,
     applied: *mut u32,
     out: *mut u32,
-    write_fn: impl FnOnce(*mut c_void, *mut c_void, u32, u32, *mut SiftErrBuf) -> SiftStatus,
+    write_fn: impl FnOnce(*mut c_void, *mut c_void, u32, u32, &mut SiftErrBuf) -> SiftStatus,
 ) -> Result<(), SiftError> {
     unsafe {
         *applied = 0;
@@ -500,7 +500,7 @@ pub unsafe fn sift_r3_l0_hot_batches(
 pub unsafe fn sift_r3_l0_lock_busy(
     rel: *mut HostRel,
     part_id: u64,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut got = false;

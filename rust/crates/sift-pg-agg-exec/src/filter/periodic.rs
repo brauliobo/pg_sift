@@ -49,7 +49,7 @@ pub struct PeriodicHostOps {
         unsafe extern "C" fn(*mut c_void, c_int, i64, *mut i64, *mut SiftErrBuf) -> SiftStatus,
     pub reset_calls: unsafe extern "C" fn(*mut c_void),
 }
-pub unsafe fn sift_rs_periodic_to_char_window(fmt: *const c_char, year4: *mut bool) -> c_int {
+pub unsafe fn sift_rs_periodic_to_char_window(fmt: *const c_char, year4: &mut bool) -> c_int {
     unsafe {
         let bytes = CStr::from_ptr(fmt).to_bytes();
         let (win, is_y4) = periodic_to_char_window(bytes);
@@ -109,7 +109,7 @@ unsafe fn call_cmp(
     ops: &PeriodicHostOps,
     x: i64,
     out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { (ops.step_cmp)(ops.ctx, x, out, err) }
 }
@@ -119,7 +119,7 @@ unsafe fn bisect(
     mut b: i64,
     above: bool,
     out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let thresh = if above { 0 } else { -1 };
     while b - a > 1 {
@@ -144,7 +144,7 @@ unsafe fn window_range(
     max: i64,
     out: &mut CSiftAggRangeSet,
     covered: &mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut lo, mut hi) = (ws, we);
@@ -183,11 +183,11 @@ pub unsafe fn sift_rs_periodic_windows_ranges(
     slot: c_int,
     min: i64,
     max: i64,
-    cuts: *const i64,
+    cuts: &[i64],
     ncut: c_int,
     out: *mut CSiftAggRangeSet,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (h, rs) = (&*ops, &mut *out);
@@ -195,11 +195,7 @@ pub unsafe fn sift_rs_periodic_windows_ranges(
             *ok_out = false;
             return SiftStatus::Ok;
         }
-        let cut_slice = if ncut > 0 && !cuts.is_null() {
-            core::slice::from_raw_parts(cuts, ncut as usize)
-        } else {
-            &[]
-        };
+        let cut_slice = cuts;
         let mut ws = min;
         if win != 0 {
             crate::try_status!((h.window_start)(h.ctx, win, min, &mut ws, err));

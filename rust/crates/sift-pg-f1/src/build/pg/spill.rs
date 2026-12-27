@@ -515,7 +515,7 @@ pub(crate) unsafe fn sample_cb_impl(
                 let v = &*row.val.add(k.leaf as usize);
                 if !v.isnull && !v.overflow && k.n < k.cap {
                     let def = (*b.r.schema).cols.add(k.leaf as usize);
-                    let kv = sift_rs_colb_key_of(def, v);
+                    let kv = sift_rs_colb_key_of(&*def, v);
                     *k.keys.add(k.n as usize) = kv;
                     k.n += 1;
                 }
@@ -723,9 +723,9 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
         sift_rs_colb_scope_report_msg(cwhat.as_ptr(), limit, rows, entries, before, added)
     }
 }
-pub(crate) unsafe fn segs_sum(segs: *const SiftSegEntry, n: c_int, bytes: bool) -> u64 {
+pub(crate) fn segs_sum(segs: &[SiftSegEntry], bytes: bool) -> u64 {
     let mut sum = 0u64;
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, n as usize) } {
+    for e in segs {
         sum += if bytes { e.bytes } else { e.ndocs };
     }
     sum
@@ -759,14 +759,12 @@ pub(crate) fn colb_segs_room(b: &mut ColBuild, n: c_int) -> Result<(), SiftError
     }
     if b.segs_fixed || b.nsegs + n > SIFT_DIR_WIDE_MAX_I32 {
         let lim = b.segcap.min(SIFT_DIR_WIDE_MAX_I32);
-        return unsafe {
-            pg_error(
-                ERRCODE_PROGRAM_LIMIT_EXCEEDED,
-                &format!("sift_col build needs more than {lim} segments"),
-                None,
-                Some("Raise maintenance_work_mem: each segment holds up to half of it."),
-            )
-        };
+        return pg_error(
+            ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+            &format!("sift_col build needs more than {lim} segments"),
+            None,
+            Some("Raise maintenance_work_mem: each segment holds up to half of it."),
+        );
     }
     let ncap = (b.segcap * 2).max(b.nsegs + n).min(SIFT_DIR_WIDE_MAX_I32);
     let np = unsafe { repalloc(b.segs.cast(), ncap as usize * size_of::<SiftSegEntry>())? };

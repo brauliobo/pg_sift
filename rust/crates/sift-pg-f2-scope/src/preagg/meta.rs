@@ -149,10 +149,10 @@ fn cube_dict_domains(cd: &SiftPreaggCubeDesc, base_domains: u16) -> u16 {
 unsafe fn parse_pag_sec_hdr<'a>(
     pag_sec: *const c_void,
     pag_len: u64,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> Option<(&'a [u8], WireLayout, SiftPreaggSecHdr)> {
     unsafe {
-        sift_pg_base::guard::write_opt(len_out, 0);
+        *len_out = 0;
         if pag_sec.is_null() || (pag_len as usize) < size_of::<SiftPreaggSecHdr>() {
             return None;
         }
@@ -166,7 +166,7 @@ unsafe fn parse_pag_sec_hdr<'a>(
 pub(crate) unsafe fn sift_preagg_cell_counts_serialize(
     pag_sec: *const c_void,
     pag_len: u64,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> *mut c_void {
     unsafe {
         let Some((raw, layout, hdr)) = parse_pag_sec_hdr(pag_sec, pag_len, len_out) else {
@@ -235,9 +235,9 @@ pub(crate) unsafe fn sift_preagg_cell_counts_serialize(
         if dst.is_null() {
             return ptr::null_mut();
         }
-        if !len_out.is_null() {
-            *len_out = out.len() as u64;
-        }
+
+        *len_out = out.len() as u64;
+
         dst.cast::<c_void>()
     }
 }
@@ -355,7 +355,7 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
     ncond_preds: u16,
     cube_elems: *const u64,
     member_rows: u64,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> *mut c_void {
     unsafe {
         let Some((raw, layout, hdr)) = parse_pag_sec_hdr(pag_sec, pag_len, len_out) else {
@@ -454,7 +454,7 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
                 member_row_count: if elem_count > 0 { member_rows } else { 0 },
             };
         }
-        sift_pg_base::guard::write_opt(len_out, total_bytes as u64);
+        *len_out = total_bytes as u64;
         buf.cast::<c_void>()
     }
 }

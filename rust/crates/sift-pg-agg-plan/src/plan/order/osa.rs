@@ -18,6 +18,7 @@ use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CAggAcc, CSiftHugeBytes};
 use sift_pg_agg_abi::externs::{sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete};
+use sift_pg_base::guard::opt_slice;
 const F_MODE: u32 = 3984;
 const OSA_RECORD_BYTES: usize = 64 * 1024;
 /* ---- 7. OSA mode & ship (agg/osa/{mode,ship}.h) ---- */
@@ -470,7 +471,12 @@ pub unsafe extern "C" fn agg_osa_take(
             let (tmp_ec, tmp_ptm) = (ginfo.arg2, ginfo.arg3);
             let mut v1 = ((*dst).v1) as u64;
             let (mut nsid, mut sid) = (info.oid5, 0u32);
-            let npairs = osa_ship_take_hdr_inner(tail.cast::<u8>(), &mut v1, &mut nsid, &mut sid);
+            let npairs = osa_ship_take_hdr_inner(
+                opt_slice(tail.cast::<u8>(), 4),
+                &mut v1,
+                &mut nsid,
+                &mut sid,
+            );
             (*dst).v1 = v1 as i64;
             let mut sn = ca::GenInfo::default();
             sn.oid0 = 8;

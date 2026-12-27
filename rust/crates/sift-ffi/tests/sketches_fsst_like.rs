@@ -3,6 +3,7 @@
 use core::ffi::{c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{
@@ -269,7 +270,12 @@ fn kll_ffi_roundtrip_merge_section_and_spec() {
             sketch: a_ptr,
         }];
         let mut sec_len = 0u32;
-        let sec_ptr = sift_kll_sec_build(sec_in.as_ptr(), 1, ptr::null_mut(), &mut sec_len);
+        let sec_ptr = sift_kll_sec_build(
+            opt_slice(sec_in.as_ptr(), 1),
+            1,
+            ptr::null_mut(),
+            &mut sec_len,
+        );
         assert!(!sec_ptr.is_null() && sec_len > 0);
         assert!(sift_kll_sec_check(sec_ptr, sec_len));
         let (mut found_blob, mut found_len, mut found_n) = (ptr::null(), 0u32, 0u64);

@@ -1,4 +1,5 @@
 use crate::preagg::pdl::derived_par::*;
+use sift_pg_base::guard::opt_slice;
 pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
@@ -19,8 +20,10 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
             let lookup_view = (*build).lookup_view;
             let view_bytes = sift_derived_list_view_pack_size(lookup_view);
             let mut record_cap = 0u32;
-            if !sift_derived_par_dirty_record_cap((*split).dirty, (*split).ndirty, &mut record_cap)
-            {
+            if !sift_derived_par_dirty_record_cap(
+                opt_slice((*split).dirty, (*split).ndirty.max(0) as usize),
+                &mut record_cap,
+            ) {
                 return Ok(false);
             }
             let share =
@@ -159,16 +162,16 @@ pub(crate) fn sift_host_sched_phase_visit(which: c_int) {
         f2c_phase_visit(142 + which);
     }
 }
-pub(crate) unsafe fn sift_host_sched_barrier_lead(phase: *mut c_void) {
+pub(crate) fn sift_host_sched_barrier_lead(phase: *mut c_void) {
     pg_call(|| sift_pdl_pg_par_barrier_lead(phase));
 }
-pub(crate) unsafe fn sift_host_sched_barrier_finish(phase: *mut c_void) {
+pub(crate) fn sift_host_sched_barrier_finish(phase: *mut c_void) {
     pg_call(|| sift_pdl_pg_par_barrier_finish(phase));
 }
 pub(crate) fn sift_host_sched_build_gate(_completed: u64) {
     pg_call(|| sift_pdl_pg_f2_gate());
 }
-pub(crate) unsafe fn sift_host_sched_claim_spool_create(
+pub(crate) fn sift_host_sched_claim_spool_create(
     arena: *mut c_void,
     files: *mut c_void,
     claim_idx: c_int,
@@ -204,7 +207,7 @@ fn claim_spool_rf(
     )?;
     Ok(a)
 }
-pub(crate) unsafe fn sift_host_sched_claim_spool_open(
+pub(crate) fn sift_host_sched_claim_spool_open(
     arena: *mut c_void,
     files: *mut c_void,
     claim_idx: c_int,
@@ -212,7 +215,7 @@ pub(crate) unsafe fn sift_host_sched_claim_spool_open(
 ) -> *mut c_void {
     pg_call_val(|| claim_spool_rf(21, arena, files, claim_idx, &rf))
 }
-pub(crate) unsafe fn sift_host_sched_claim_spool_delete(
+pub(crate) fn sift_host_sched_claim_spool_delete(
     arena: *mut c_void,
     files: *mut c_void,
     claim_idx: c_int,

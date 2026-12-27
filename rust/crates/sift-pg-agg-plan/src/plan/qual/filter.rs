@@ -244,7 +244,7 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
         })
     })
 }
-pub unsafe fn sift_agg_index_complete(p: *const CAggPlan) -> bool {
+pub unsafe fn sift_agg_index_complete(p: &CAggPlan) -> bool {
     unsafe { run_pg(false, || index_complete_impl(p)) }
 }
 pub unsafe extern "C" fn sift_agg_index_qual(p: *mut CAggPlan, clause: *mut c_void) -> *mut c_void {

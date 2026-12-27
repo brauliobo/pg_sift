@@ -26,9 +26,9 @@ pub(crate) unsafe fn pg_scope_window_month_cube(
     w: &ScopeMonthWindowC,
     mo: i32,
     out: *mut SiftScopeCubeAccC,
-    inexact: *mut bool,
+    inexact: &mut bool,
     got: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut inex = *inexact;
@@ -49,7 +49,7 @@ pub(crate) unsafe fn pg_scope_add_row_cb(
     cube: *const SiftScopeCubeAccC,
     key: i64,
     mo: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { add_row(arg, &*cube, key, mo, err) } {
         Ok(()) => SiftStatus::Ok,
@@ -63,7 +63,7 @@ pub(crate) unsafe fn pg_scope_key_cube_all(
     out: &mut SiftScopeCubeAccC,
     exact: &mut bool,
     got: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut q2 = *q;
@@ -85,9 +85,9 @@ pub(crate) unsafe fn pg_scope_root_at_or_find(
     by_idx: bool,
     arg: i64,
     scratch: *mut u8,
-    key_out: *mut i64,
-    found: *mut bool,
-    err: *mut SiftErrBuf,
+    key_out: &mut i64,
+    found: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match scope_root_at_or_find(sc, by_idx, arg, scratch.cast::<SiftScopeL2RootC>(), err) {
@@ -109,15 +109,15 @@ pub(crate) unsafe fn pg_scope_read_cube_cb(
     root: *const c_void,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
-    w: *const ScopeMonthWindowC,
+    w: &ScopeMonthWindowC,
     out: &mut SiftScopeCubeAccC,
-    inexact: *mut bool,
+    inexact: &mut bool,
     got: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut inex = *inexact;
-        let res = read_cube(sc, root.cast(), key, *q, &*w, out, &mut inex, err);
+        let res = read_cube(sc, root.cast(), key, *q, w, out, &mut inex, err);
         *inexact |= inex;
         match res {
             Ok(g) => {
@@ -157,7 +157,7 @@ pub(crate) unsafe fn pg_scope_dset_ids(
     d: u32,
     nent: &mut u32,
     ids: &mut *const i64,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut n = 0u32;
     let p = unsafe { scube_dset_ids(cube, d, &mut n) };
@@ -179,7 +179,7 @@ pub(crate) unsafe fn pg_scope_em_day_presence(
     skip: *mut SiftMeasMaskC,
     unk: *mut bool,
     hit: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sv = scope_view(sc);
@@ -216,7 +216,7 @@ pub(crate) unsafe fn pg_scope_em_month_presence(
     pres: *mut SiftMeasMaskC,
     skip: *mut SiftMeasMaskC,
     hit: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sv = scope_view(sc);
@@ -242,7 +242,7 @@ pub(crate) unsafe fn emit_empty_map(
     key: Datum,
     emit_fn: *const c_void,
     arg: *mut PgCustomScanState,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if unsafe { crate::scope::exec::run::abi::spec_is_scalar(sp) } {
         unsafe { pg_scope_emit_zero_map(sp, key, emit_fn, arg, err) }
@@ -255,7 +255,7 @@ pub(crate) unsafe fn pg_scope_emit_zero_map(
     key: Datum,
     _emit_fn: *const c_void,
     arg: *mut PgCustomScanState,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { emit_zero_row(arg, &*sp, key, true, err) } {
         Ok(()) => SiftStatus::Ok,
@@ -284,9 +284,9 @@ pub(crate) unsafe fn pg_scope_emit_map_each_group(
     member_key_datum: Datum,
     _emit_fn: *const c_void,
     arg: *mut PgCustomScanState,
-    inexact: *mut bool,
+    inexact: &mut bool,
     emitted_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut inex = *inexact;
@@ -342,7 +342,7 @@ pub(crate) unsafe fn pg_scope_prepare_gone(
     sc: *mut HostScope,
     span: ScopeSpanC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let sv = unsafe { scope_view(sc) };
     unsafe {
@@ -364,7 +364,7 @@ pub(crate) unsafe fn pg_scope_read_ent_cube_impl(
     span: ScopeSpanC,
     cube: *const SiftScopeCubeAccC,
     ec: &mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe { read_ent_cube(sc, &*sp, id, mo_lo, mo_hi, span, &*cube, ec, err) } {
         Ok(()) => SiftStatus::Ok,
@@ -385,7 +385,7 @@ pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(
     aggs: *const ScopeAggAccC,
     _emit_fn: *const c_void,
     arg: *mut PgCustomScanState,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sp = &*sp_p;

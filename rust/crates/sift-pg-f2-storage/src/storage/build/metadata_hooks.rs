@@ -62,8 +62,8 @@ pub unsafe fn sift_f2d_dict_code(dict: *const CDictEnc, p: *const c_char, len: u
     unsafe { sift_dict_code(dict, p, len) }
 }
 #[inline]
-unsafe fn col_def_shape(d: *const CColDef) -> c_int {
-    let dr = unsafe { &*d };
+fn col_def_shape(d: &CColDef) -> c_int {
+    let dr = d;
     if dr.lane != 0 || dr.r#type != SIFT_COLT_VARLENA || (dr.flags & SIFT_COLD_SHAPE) == 0 {
         return 0;
     }
@@ -86,7 +86,7 @@ pub unsafe fn sift_f2d_col_def_net_lane(d: *const c_void) -> bool {
         let dr = &*p;
         dr.lane > 0
             && (dr.flags & SIFT_COLD_SHAPE) != 0
-            && col_def_shape(p.sub(usize::from(dr.lane))) == SIFT_COL_SHAPE_INET
+            && col_def_shape(&*p.sub(usize::from(dr.lane))) == SIFT_COL_SHAPE_INET
     }
 }
 #[inline]
@@ -112,7 +112,7 @@ pub unsafe fn sift_f2d_col_def_type(def: *const c_void) -> c_int {
 }
 pub unsafe fn sift_f2d_ensure_gstate_compat_try(
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
@@ -137,7 +137,7 @@ pub unsafe fn sift_f2d_meta_read_f2(
     fmt_minor: &mut u16,
     compat_flags: &mut u64,
     f25_allowed: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *is_f2 = false;
@@ -167,7 +167,7 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
     col: c_int,
     tag_mask_out: &mut u16,
     flags_out: &mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *tag_mask_out = 0;
@@ -254,7 +254,7 @@ pub unsafe fn sift_f2d_pin_open_scan_try(
     desc: *const CPartDesc,
     part_id: u32,
     out_pin: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_pin = ptr::null_mut();
@@ -645,8 +645,8 @@ pub unsafe fn sift_f2d_elem_dict_none_try(
     index: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     pred: *const crate::f2::storage::abi::base::CColPred,
-    none_out: *mut bool,
-    err: *mut SiftErrBuf,
+    none_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         use crate::f2::consts::SIFT_DICT_KIND_STR;
@@ -715,7 +715,7 @@ pub unsafe fn sift_f2d_granule_filter_live_try(
     live: *const u64,
     out_mask: *mut u64,
     res_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::granule::filter::sift_r3_granule_filter_compressed_live(

@@ -69,14 +69,14 @@ pub(crate) const fn preagg_dv_current(r: &SiftDerivedRecord, desc: &SiftPartDesc
         && r.link.src_ndead == (desc.ndead as u32)
 }
 pub(crate) fn preagg_record_unit(
-    stored: *const CSiftPreaggStored,
+    stored: &CSiftPreaggStored,
     record: *const SiftDerivedRecord,
     desc: *const SiftPartDesc,
 ) -> u32 {
-    if stored.is_null() || record.is_null() || desc.is_null() {
+    if record.is_null() || desc.is_null() {
         return SIFT_PREAGG_UNIT_NONE;
     }
-    let (sr, rr, dr) = unsafe { (&*stored, &*record, &*desc) };
+    let (sr, rr, dr) = unsafe { (stored, &*record, &*desc) };
     if sr.granularity == SIFT_PREAGG_GRANULE || sr.has_lookup {
         return SIFT_PREAGG_UNIT_PER_GRANULE;
     }
@@ -117,12 +117,12 @@ pub(crate) fn preagg_record_unit(
 }
 #[inline]
 pub(crate) unsafe fn preagg_offer_reads_partials(
-    stored: *const CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
+    stored: &CSiftPreaggStored,
+    record: &SiftDerivedRecord,
     o: &CSiftF2GranOffer,
 ) -> bool {
     unsafe {
-        let (sr, rr, or) = (&*stored, &*record, o);
+        let (sr, rr, or) = (stored, record, o);
         if or.gd.is_null() || sr.has_lookup || (rr.link.flags & SIFT_DERIVED_PART_PARTIALS) == 0 {
             return false;
         }
@@ -137,19 +137,19 @@ pub(crate) unsafe fn preagg_offer_reads_partials(
 }
 #[inline]
 pub(super) unsafe fn preagg_record_covers_offer(
-    stored: *const CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
-    o: *const CSiftF2GranOffer,
+    stored: &CSiftPreaggStored,
+    record: &SiftDerivedRecord,
+    o: &CSiftF2GranOffer,
 ) -> bool {
     unsafe {
-        let unit = preagg_record_unit(stored, record, (*o).desc.cast());
-        if (*o).gd.is_null() {
+        let unit = preagg_record_unit(stored, record, o.desc.cast());
+        if o.gd.is_null() {
             unit == SIFT_PREAGG_UNIT_WHOLE_PART as u32
                 || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN as u32
         } else {
             unit == SIFT_PREAGG_UNIT_PER_GRANULE
                 || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN as u32
-                || preagg_offer_reads_partials(stored, record, &*o)
+                || preagg_offer_reads_partials(stored, record, o)
         }
     }
 }
@@ -299,7 +299,7 @@ pub(crate) unsafe fn stored_candidates_inner(
             }
             let allowed = sift_preagg_stored_oid_allowed(oid, veto);
             if relam == am && allowed {
-                out = pg_list_append_oid(out, oid, err);
+                out = pg_list_append_oid(out, oid, &mut *err);
                 if has_err(err) {
                     pg_list_free(indexes.cast());
                     return ptr::null_mut();
@@ -338,7 +338,7 @@ pub(crate) unsafe fn stored_can_open_inner(
         if !di.indisvalid
             || sift_derived_kind(di.am) != SIFT_AM_PREAGG as u32
             || quar
-            || !pg_pred_implied(di.indpred, fact_quals.cast_mut(), false, err)
+            || !pg_pred_implied(di.indpred, fact_quals.cast_mut(), false, &mut *err)
             || has_err(err)
         {
             if quar && !has_err(err) {
@@ -348,7 +348,7 @@ pub(crate) unsafe fn stored_can_open_inner(
         }
         let mut b = CSiftDerivedBase::default();
         if rel_base_ok(heap, base, err) {
-            let st = store_open_inner(base.cast(), err);
+            let st = store_open_inner(base.cast(), &mut *err);
             return_on_error!(err, false);
             sift_pg_pp_derived_op(
                 0,
@@ -361,7 +361,7 @@ pub(crate) unsafe fn stored_can_open_inner(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                err,
+                &mut *err,
             );
             return_on_error!(err, false);
         }
@@ -378,7 +378,7 @@ pub(crate) unsafe fn stored_can_open_inner(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                err,
+                &mut *err,
             );
             return_on_error!(err, false);
         }
@@ -466,7 +466,7 @@ pub(crate) unsafe fn stored_open_inner(
             ptr::null_mut(),
             ptr::null_mut(),
             &mut gran,
-            err,
+            &mut *err,
         );
         let ri = pg_rel_info(derived.cast(), true, err);
         if has_err(err) {

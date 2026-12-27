@@ -1,4 +1,5 @@
 use crate::leaf::cd_disk::*;
+use sift_pg_base::guard::opt_slice;
 unsafe extern "C" fn disk_append_head_cb(
     ctx: *mut c_void,
     h: u32,
@@ -137,8 +138,10 @@ unsafe extern "C" fn disk_dir_add_cb(
                 blks,
                 parts,
                 n,
-                d.alloc_blks.as_ptr(),
-                d.alloc_blks.len() as c_int,
+                opt_slice(
+                    d.alloc_blks.as_ptr(),
+                    (d.alloc_blks.len() as c_int).max(0) as usize,
+                ),
                 !d.capture.is_null(),
                 d.tail_blk,
                 &mut head,

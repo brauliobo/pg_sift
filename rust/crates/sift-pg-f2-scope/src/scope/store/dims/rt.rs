@@ -47,6 +47,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 const F2B_DIM_PART_SKIP: u8 = 0;
@@ -128,7 +129,7 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
     nulls: &mut *const bool,
     n: &mut u32,
     readable: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *n = 0;
@@ -215,7 +216,7 @@ pub(crate) unsafe fn sift_f2b_dim_part(
     leaf: u32,
     is_child: bool,
     out: &mut CDimPart,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = CDimPart {
@@ -297,7 +298,7 @@ pub(crate) unsafe fn sift_f2b_dim_granule(
     off: u32,
     cells: &mut *const CSiftStrCell,
     n: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *cells = ptr::null();
     *n = 0;
@@ -357,7 +358,7 @@ pub(crate) unsafe fn sift_f2b_dim_stored_str(
     code: u32,
     s: &mut *const u8,
     len: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let r = &mut *r_ptr;
@@ -382,7 +383,7 @@ pub(crate) unsafe fn sift_f2b_dim_stored_str(
 pub(crate) unsafe fn sift_f2b_dim_seen_begin(
     r_ptr: *mut CDimReader,
     seen: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let r = &mut *r_ptr;
@@ -479,7 +480,13 @@ pub(crate) unsafe fn sift_f2s_plan_dict_find(
         if !plan.lookup.is_null() {
             return sift_pg_w4_cdict_find(plan.lookup, s, len);
         }
-        sift_rs_f2b_plan_dict_find(plan.dict_str.cast(), plan.dict_len, plan.ndict, s, len)
+        sift_rs_f2b_plan_dict_find(
+            opt_slice(plan.dict_str.cast(), plan.ndict as usize),
+            opt_slice(plan.dict_len, plan.ndict as usize),
+            plan.ndict,
+            s,
+            len,
+        )
     }
 }
 unsafe fn dim_col_meta_one(
@@ -736,10 +743,7 @@ pub(crate) unsafe fn sift_f2s_dims_append(
             .cast::<*mut c_char>();
             let dl = crate::f2::scope::store::common::host_alloc_cur(n * 4, false, &mut eb)
                 .cast::<u32>();
-            for (c, it) in sift_pg_base::guard::opt_slice(vec.items, vec.n as usize)
-                .iter()
-                .enumerate()
-            {
+            for (c, it) in opt_slice(vec.items, vec.n as usize).iter().enumerate() {
                 *ds.add(c) = it.s;
                 *dl.add(c) = it.len;
             }
@@ -771,7 +775,7 @@ pub(crate) unsafe fn sift_f2s_dims_seed(
         if !plan.is_null() && (*plan).ndict > 0 {
             pg_global::call(|eb| {
                 sift_pg_w4_build_seed_strs(
-                    b,
+                    &mut *b,
                     (*plan).dict_str.cast(),
                     (*plan).dict_len,
                     (*plan).ndict,

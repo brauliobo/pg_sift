@@ -14,6 +14,7 @@ use sift_f2_tier::prefetch::{
     SIFT_TIER_PF_MAX_OUTSTANDING, SIFT_TIER_PF_WINDOW_GRANULES,
 };
 use sift_f2_tier::wire::{RemotePartHeader, SIFT_TIER_OBJ_V2};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const OFF_REMOTE_KEY: usize = 0;
 const OFF_REMOTE_REF: usize = 160;
@@ -532,8 +533,13 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(
                 continue;
             }
             let mut first = 0u32;
-            let nr =
-                sift_tier_ranges_cover(ranges_ptr.cast(), nranges, item.off, item.len, &mut first);
+            let nr = sift_tier_ranges_cover(
+                opt_slice(ranges_ptr.cast(), nranges as usize),
+                nranges,
+                item.off,
+                item.len,
+                &mut first,
+            );
             for g in &ranges[(first as usize)..((first + nr) as usize)] {
                 if !state.range_covered(g.off, u64::from(g.len)) {
                     desired.push(RawRange {
@@ -552,7 +558,13 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(
                 continue;
             }
             let mut first = 0u32;
-            let nr = sift_tier_ranges_cover(ranges_ptr.cast(), nranges, pl.off, pl.len, &mut first);
+            let nr = sift_tier_ranges_cover(
+                opt_slice(ranges_ptr.cast(), nranges as usize),
+                nranges,
+                pl.off,
+                pl.len,
+                &mut first,
+            );
             if nr == 0 {
                 continue;
             }

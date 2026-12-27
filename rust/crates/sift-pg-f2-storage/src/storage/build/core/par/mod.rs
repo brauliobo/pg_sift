@@ -159,7 +159,7 @@ pub unsafe fn sift_r3_par_barrier_leave(member: *mut CParMember) {
 }
 #[inline]
 pub unsafe fn sift_r3_par_lwlock_init(lock: *mut u8, tranche: c_int) {
-    unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_init(lock.cast(), tranche) };
+    crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_init(lock.cast(), tranche);
 }
 #[inline]
 pub unsafe fn sift_r3_par_stop(ldr: *mut CParLeader) {
@@ -170,7 +170,7 @@ pub unsafe fn sift_r3_par_end(ldr: *mut CParLeader) {
     unsafe { sift_par_end(ldr.cast()) };
 }
 #[inline]
-pub unsafe fn sift_r3_par_cv_cancel_sleep() {
+pub fn sift_r3_par_cv_cancel_sleep() {
     cancel_condition_wait();
 }
 #[inline]
@@ -244,7 +244,7 @@ unsafe fn leader_publish_codecs(
         let mut eb = SiftErrBuf::default();
         let mut sc = ptr::null_mut();
         sift_r3_p1_build_shared_codecs(
-            sift_r3_f2_build_rel(leader).cast::<CF2Rel>(),
+            &*sift_r3_f2_build_rel(leader).cast::<CF2Rel>(),
             SIFT_TIER_COLD_L2,
             local_sums.as_ptr(),
             blobs.as_ptr(),
@@ -313,7 +313,7 @@ unsafe fn worker_take_codecs(
         let mut eb = SiftErrBuf::default();
         let mut sc = ptr::null_mut();
         sift_r3_shared_codecs_deserialize(
-            sift_r3_f2_build_rel(bs).cast::<CF2Rel>(),
+            &*sift_r3_f2_build_rel(bs).cast::<CF2Rel>(),
             sift_r3_bs_dsa_get_address(dsa, sh.shared_codecs_dp),
             sh.shared_codecs_len,
             &mut sc,

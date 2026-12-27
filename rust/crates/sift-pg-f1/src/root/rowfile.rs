@@ -290,7 +290,7 @@ pub(crate) unsafe fn order_rowfile_create(
     scratch: *mut StringInfoDataC,
     block: usize,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let old = sift_cpg_mcxt_switch(cx);
@@ -304,7 +304,7 @@ pub(crate) unsafe fn order_rowfile_create(
 pub(crate) unsafe fn order_rowfile_seal(
     rf: *mut c_void,
     rows: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::guard::run_ffi(err, || sift_rs_rowfile_seal(rf));
@@ -328,7 +328,7 @@ pub(crate) unsafe fn order_rowfile_get(
     xmin: *mut u32,
     cmin: *mut u32,
     got_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let old = sift_cpg_mcxt_switch(rcx);

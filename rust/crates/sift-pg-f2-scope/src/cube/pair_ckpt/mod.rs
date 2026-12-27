@@ -35,7 +35,7 @@ pub(super) unsafe fn pck2_begin_open<T>(
     s: *const SiftScopeSectionC,
     phase: u32,
     out: *mut *mut T,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<SiftPairCkptV2HdrC>, SiftStatus> {
     unsafe {
         sift_f2a_phase_visit_pck2(phase);
@@ -45,7 +45,7 @@ pub(super) unsafe fn pck2_begin_open<T>(
 }
 pub(super) unsafe fn pck2_read_hdr_opt(
     s: *const SiftScopeSectionC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<SiftPairCkptV2HdrC>, SiftStatus> {
     unsafe { crate::f2::cube::read_init_opt(|out, ok| sift_rs_f2a_pck2_read_hdr(s, out, ok, err)) }
 }
@@ -75,7 +75,7 @@ pub(crate) unsafe fn pck2_find_block_opt(
     s: *const SiftScopeSectionC,
     h: &SiftPairCkptV2HdrC,
     member: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<u64>, SiftStatus> {
     if h.nblocks == 0 {
         return Ok(None);
@@ -145,7 +145,7 @@ pub unsafe fn sift_rs_f2a_pck2_read_hdr(
     s: *const SiftScopeSectionC,
     h: *mut SiftPairCkptV2HdrC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (sr, hr) = {
@@ -188,7 +188,7 @@ pub(crate) unsafe fn pck2_read_block(
     h: &SiftPairCkptV2HdrC,
     idx: u64,
     blk: &mut SiftPairBlockV2C,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let bsz = size_of::<SiftPairBlockV2C>() as u64;
     unsafe {
@@ -204,7 +204,7 @@ pub(crate) unsafe fn pck2_read_block(
 pub unsafe fn sift_rs_f2a_pck2_check(
     s: *const SiftScopeSectionC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sr = {
@@ -243,7 +243,7 @@ pub unsafe fn sift_rs_f2a_pck2_check(
 pub unsafe fn sift_rs_f2a_pck2_exact(
     s: *const SiftScopeSectionC,
     exact_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut h, mut ok) = (SiftPairCkptV2HdrC::default(), false);
@@ -253,13 +253,13 @@ pub unsafe fn sift_rs_f2a_pck2_exact(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
-    st: *mut SiftPck2StageC,
+    st: &mut SiftPck2StageC,
     pool: *mut crate::cube::abi::SiftScopePoolC,
     buf: *mut StringInfoDataC,
-    blocks: *mut *mut SiftPairBlockV2C,
-    nblocks: *mut u64,
-    bcap: *mut u64,
-    any_mult: *mut bool,
+    blocks: &mut *mut SiftPairBlockV2C,
+    nblocks: &mut u64,
+    bcap: &mut u64,
+    any_mult: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -555,18 +555,18 @@ pub unsafe fn sift_rs_f2a_pck2_write_pairs(
 }
 pub unsafe fn sift_rs_f2a_pck2_find_block(
     s: *const SiftScopeSectionC,
-    h: *const SiftPairCkptV2HdrC,
+    h: &SiftPairCkptV2HdrC,
     member: i64,
     bidx_out: &mut u64,
     blk_out: *mut SiftPairBlockV2C,
     found_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let hr = {
             sift_f2a_phase_visit_pck2(3);
             *found_out = false;
-            &*h
+            h
         };
         let (mut lo, mut hi) = (0u64, hr.nblocks);
         while lo < hi {

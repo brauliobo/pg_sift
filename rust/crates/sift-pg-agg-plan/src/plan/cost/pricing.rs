@@ -105,22 +105,17 @@ pub fn sift_rs_f6_lookup_keys_guess(
     let cap = if has_corr_cap { Some(corr_cap) } else { None };
     lookup_keys_guess(stat.as_ref(), lookup_rows, lookup_counted, cap)
 }
-pub unsafe fn sift_rs_f6_lookups_guess(
-    atts: *const i16,
-    per_dim: *const f64,
+pub fn sift_rs_f6_lookups_guess(
+    atts: &[i16],
+    per_dim: &[f64],
     n: u32,
     fact_rows: f64,
     input_rows: f64,
 ) -> f64 {
-    if atts.is_null() || per_dim.is_null() || n == 0 {
+    if atts.is_empty() || per_dim.is_empty() || n == 0 {
         return 1.0;
     }
-    let (a, g) = unsafe {
-        (
-            slice::from_raw_parts(atts, n as usize),
-            slice::from_raw_parts(per_dim, n as usize),
-        )
-    };
+    let (a, g) = (atts, per_dim);
     lookups_guess(a, g, fact_rows, input_rows)
 }
 pub unsafe fn sift_rs_f6_key_skew(
@@ -166,22 +161,11 @@ pub unsafe fn sift_rs_f6_key_top_excess(
 pub fn sift_rs_f6_clause_share(sel: f64, corr: f64, granule_rows: f64) -> f64 {
     clause_share_exact(sel, corr, granule_rows)
 }
-pub unsafe fn sift_rs_f6_tid_share(
-    tid_mins: *const u64,
-    tid_maxs: *const u64,
-    n: u32,
-    lo: u64,
-    hi: u64,
-) -> f64 {
-    if tid_mins.is_null() || tid_maxs.is_null() || n == 0 {
+pub fn sift_rs_f6_tid_share(tid_mins: &[u64], tid_maxs: &[u64], n: u32, lo: u64, hi: u64) -> f64 {
+    if tid_mins.is_empty() || tid_maxs.is_empty() || n == 0 {
         return -1.0;
     }
-    let (mins, maxs) = unsafe {
-        (
-            slice::from_raw_parts(tid_mins, n as usize),
-            slice::from_raw_parts(tid_maxs, n as usize),
-        )
-    };
+    let (mins, maxs) = (tid_mins, tid_maxs);
     tid_share_exact(mins, maxs, lo, hi)
 }
 pub fn sift_rs_f6_block_share(
@@ -289,21 +273,16 @@ pub fn sift_rs_f6_card_modulo_groups(
 ) -> f64 {
     card_modulo_groups(values, rows, has_range, min_i64, divisor)
 }
-pub unsafe fn sift_rs_f6_card_mstats_pg_fresh(
+pub fn sift_rs_f6_card_mstats_pg_fresh(
     rel_tuples: f64,
     total_live_rows: u64,
-    d_est: *const f64,
-    pg_est: *const f64,
+    d_est: &[f64],
+    pg_est: &[f64],
     n: u32,
 ) -> bool {
-    if d_est.is_null() || pg_est.is_null() || n == 0 {
+    if d_est.is_empty() || pg_est.is_empty() || n == 0 {
         return false;
     }
-    let (d, p) = unsafe {
-        (
-            slice::from_raw_parts(d_est, n as usize),
-            slice::from_raw_parts(pg_est, n as usize),
-        )
-    };
+    let (d, p) = (d_est, pg_est);
     card_mstats_pg_fresh(rel_tuples, total_live_rows, d, p)
 }

@@ -100,7 +100,7 @@ pub unsafe fn sift_em_close_parts(a: *mut SiftEntityMonthAccC, close_file: *cons
 }
 pub unsafe fn sift_rs_f2a_em_part_open(
     a: *mut SiftEntityMonthAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -307,7 +307,7 @@ pub unsafe fn sift_em_hll_estimate(hll: *const u8) -> f64 {
 }
 pub unsafe fn sift_rs_f2a_em_collapse_parts(
     a: *mut SiftEntityMonthAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

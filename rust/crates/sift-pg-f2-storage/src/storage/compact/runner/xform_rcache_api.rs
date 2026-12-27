@@ -202,7 +202,7 @@ pub(crate) fn rcache_install_or_invalidate(
         }
     }
 }
-fn guard_bool<F>(ok_out: *mut bool, err: *mut SiftErrBuf, f: F) -> SiftStatus
+fn guard_bool<F>(ok_out: *mut bool, err: &mut SiftErrBuf, f: F) -> SiftStatus
 where
     F: FnOnce() -> Result<bool, SiftError>,
 {

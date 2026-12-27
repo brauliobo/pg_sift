@@ -59,7 +59,7 @@ pub unsafe fn sift_two_drop_fold(st_ptr: *mut PgCustomScanState) -> *mut TwoFold
 }
 pub unsafe fn two_open_fold_inner(
     st_ptr: *mut PgCustomScanState,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut TwoFold, SiftStatus> {
     let st = unsafe { state_tail(st_ptr) };
     let mut cio = CTgvIo::default().ptrs((st_ptr,));
@@ -131,7 +131,7 @@ pub unsafe fn sift_two_drain_inner_group(
 }
 unsafe fn sort_groups(
     st_ptr: *mut PgCustomScanState,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
@@ -161,7 +161,7 @@ unsafe fn sort_groups(
 unsafe fn two_run(
     st_ptr: *mut PgCustomScanState,
     estate: *mut PgExecutorState,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);

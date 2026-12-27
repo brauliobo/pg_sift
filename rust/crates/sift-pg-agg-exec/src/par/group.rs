@@ -247,7 +247,13 @@ unsafe fn spill_local(g: &mut CSiftParGroup, t: usize, err: *mut CSiftErr) -> bo
         let ok = radix_whole(pa_ptr, &wk, |wk_i, r| {
             let gi = &mut *wk_i.g;
             let wi = &mut *gi.w.add(wk_i.t);
-            pgk_put(wk_i.from, &gi.sp, ptr::from_mut(&mut wi.pa).cast(), true, r)
+            pgk_put(
+                &*wk_i.from,
+                &gi.sp,
+                ptr::from_mut(&mut wi.pa).cast(),
+                true,
+                r,
+            )
         });
         if !ok {
             return fail_mem(
@@ -567,7 +573,13 @@ pub unsafe fn deliver_table(wk: &GroupWalk) -> bool {
         radix_whole(fin_ptr, wk, |wki, r| {
             let gi = &mut *wki.g;
             let wi = &mut *gi.w.add(wki.t);
-            pgk_put(wki.from, &gi.sp, ptr::from_mut(&mut wi.fin).cast(), true, r)
+            pgk_put(
+                &*wki.from,
+                &gi.sp,
+                ptr::from_mut(&mut wi.fin).cast(),
+                true,
+                r,
+            )
         })
     }
 }

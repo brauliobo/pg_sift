@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_raw_cube_source_view(
     }
 }
 pub(crate) unsafe fn sift_raw_cube_map_build(
-    out_cd: *const SiftPreaggCubeDesc,
+    out_cd: &SiftPreaggCubeDesc,
     h: *const c_void,
     base_ncols: c_int,
     raw_cd: *mut SiftPreaggCubeDesc,
@@ -310,7 +310,7 @@ pub(crate) unsafe fn sift_raw_cube_map_build(
 ) -> bool {
     unsafe {
         map_build_typed(
-            &*out_cd,
+            out_cd,
             &*h.cast::<CDerivedListHdr>(),
             base_ncols,
             &mut *raw_cd,

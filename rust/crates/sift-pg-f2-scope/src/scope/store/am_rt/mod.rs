@@ -66,7 +66,7 @@ pub(super) fn summary_ref(record: &CDerivedRecord) -> CSiftManifestScopeRef {
 pub(super) unsafe fn read_col_meta_eb(
     rel: *mut sift_abi::HostRel,
     meta: &mut SiftColMetaPageData,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut tlen = 0usize;
     unsafe {
@@ -124,8 +124,10 @@ pub(super) unsafe fn cached_scope_root(
             meta.nderived_links,
             meta.derived_link_gen,
             found,
-            core::ptr::from_ref(header).cast(),
-            size_of::<CDerivedLinkHeader>(),
+            sift_pg_base::guard::opt_slice(
+                core::ptr::from_ref(header).cast(),
+                size_of::<CDerivedLinkHeader>(),
+            ),
             core::ptr::from_ref(root).cast(),
             size_of::<CDerivedRecord>(),
         );
@@ -334,8 +336,10 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
                         meta.nderived_links,
                         meta.derived_link_gen,
                         found,
-                        (&raw const header).cast(),
-                        size_of::<CDerivedLinkHeader>(),
+                        sift_pg_base::guard::opt_slice(
+                            (&raw const header).cast(),
+                            size_of::<CDerivedLinkHeader>(),
+                        ),
                         (&raw const root).cast(),
                         size_of::<CDerivedRecord>(),
                     );

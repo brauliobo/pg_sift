@@ -127,7 +127,7 @@ pub unsafe fn sift_agg_pin_fold_words(
 #[inline]
 pub unsafe fn sift_un_late_row_gate(
     pipe: *mut CSiftAggPipe,
-    di: *const crate::shared::CSiftUnDeriveIns,
+    di: &crate::shared::CSiftUnDeriveIns,
     read: *const *mut c_void,
     lazy: *const bool,
     gon: *mut bool,

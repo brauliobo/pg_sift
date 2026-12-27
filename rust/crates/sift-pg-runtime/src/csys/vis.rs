@@ -80,7 +80,7 @@ pub unsafe fn sift_rs_vis_count(
     nblocks: u32,
     visible: *mut u32,
     clean: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let relid = sift_vis_host_relid(heap);
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn sift_vis_end(v: *mut CSiftVis) {
 fn vm_map_slice<'a>(
     v: &mut CSiftVis,
     mapblk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<&'a [u8]>, SiftStatus> {
     unsafe {
         if mapblk >= v.vm_nblocks {
@@ -252,7 +252,7 @@ fn vm_map_slice<'a>(
         Ok(Some(core::slice::from_raw_parts(contents, VM_MAPSIZE)))
     }
 }
-fn dir_current(v: &mut CSiftVis, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+fn dir_current(v: &mut CSiftVis, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     if !v.index.is_null() && !v.dir_moved {
         let mut moved = false;
         status_ok(unsafe {
@@ -266,7 +266,7 @@ pub unsafe fn sift_rs_vis_sb_mask(
     v: &mut CSiftVis,
     sb: u32,
     pagemask: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (vis, out) = (
@@ -330,7 +330,7 @@ pub unsafe fn sift_rs_vis_range_allvisible(
         while from < to {
             let mapblk = from / pages_per_map;
             let upto = to.min((mapblk + 1) * pages_per_map);
-            match vm_map_slice(vis, mapblk as u32, err) {
+            match vm_map_slice(vis, mapblk as u32, &mut *err) {
                 Ok(Some(map)) => {
                     if !vm_slice_allvisible(
                         map,
@@ -345,7 +345,7 @@ pub unsafe fn sift_rs_vis_range_allvisible(
             }
             from = upto;
         }
-        match dir_current(vis, err) {
+        match dir_current(vis, &mut *err) {
             Ok(cur) => {
                 *out = cur;
                 SiftStatus::Ok
@@ -384,7 +384,7 @@ pub unsafe fn sift_rs_vis_blocks_allvisible(
             let mapblk = (byteno / (VM_MAPSIZE as u64)) as u32;
             if mapblk != curmap {
                 curmap = mapblk;
-                match vm_map_slice(vis, mapblk, err) {
+                match vm_map_slice(vis, mapblk, &mut *err) {
                     Ok(m) => map_opt = m,
                     Err(st) => return st,
                 }
@@ -398,7 +398,7 @@ pub unsafe fn sift_rs_vis_blocks_allvisible(
             i = j;
         }
         if out.iter().any(|&w| w != 0) {
-            match dir_current(vis, err) {
+            match dir_current(vis, &mut *err) {
                 Ok(true) => {}
                 Ok(false) => out.fill(0),
                 Err(st) => return st,
@@ -412,8 +412,8 @@ pub unsafe fn sift_rs_vis_filter_mask(
     offmask: *mut u64,
     test: SiftTidTestFn,
     arg: *mut c_void,
-    out_left: *mut c_int,
-    err: *mut SiftErrBuf,
+    out_left: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let words = core::slice::from_raw_parts_mut(offmask, SIFT_OFFMASK_WORDS);
@@ -535,7 +535,7 @@ fn ensure_page_cache(
     unsafe {
         if v.pagevis.is_null() {
             let raw = Box::into_raw(Box::new(VisPageCache::default())) as *mut c_void;
-            let st = sift_vis_host_own_cache(v.mcxt, raw, drop_vis_page_cache, err);
+            let st = sift_vis_host_own_cache(v.mcxt, raw, drop_vis_page_cache, &mut *err);
             if st != SiftStatus::Ok {
                 drop(Box::from_raw(raw as *mut VisPageCache));
                 return Err(st);
@@ -545,7 +545,7 @@ fn ensure_page_cache(
         Ok(&mut *(v.pagevis as *mut VisPageCache))
     }
 }
-fn stream_take(v: &mut CSiftVis, err: *mut SiftErrBuf) -> Result<i32, SiftStatus> {
+fn stream_take(v: &mut CSiftVis, err: &mut SiftErrBuf) -> Result<i32, SiftStatus> {
     v.stream_consumed += 1;
     if v.stream_buffer == INVALID_BUFFER && !v.stream_eof {
         let (mut buf, mut seq) = (INVALID_BUFFER, 0u64);
@@ -577,7 +577,7 @@ pub unsafe fn sift_rs_vis_filter_page(
         );
         let mut buf = INVALID_BUFFER;
         if !vis.stream.is_null() {
-            match stream_take(vis, err) {
+            match stream_take(vis, &mut *err) {
                 Ok(b) => buf = b,
                 Err(st) => return st,
             }
@@ -669,11 +669,11 @@ pub unsafe fn sift_rs_vis_filter_page(
     }
 }
 pub unsafe fn sift_rs_vis_fetch(
-    v: *mut CSiftVis,
+    v: &mut CSiftVis,
     tid: *mut c_void,
     slot: *mut sift_abi::HostSlot,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let vis = &mut *v;

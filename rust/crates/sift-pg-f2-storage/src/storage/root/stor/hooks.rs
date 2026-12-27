@@ -23,6 +23,7 @@ use sift_abi::agg::SIFT_CELL_STR;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice_mut;
 const SIFT_CACHE_CLS_ZONE: c_int = 2;
 /* ---- Core f2d hooks (f2_storage_pg_hooks.c) ---- */
 pub unsafe fn sift_f2d_alloc_huge(
@@ -44,7 +45,7 @@ pub unsafe fn sift_f2d_alloc_huge(
 pub unsafe fn sift_f2d_repalloc_huge(
     p: *mut c_void,
     bytes: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let mut r = SiftF2StorReq::default()
         .with_i32s([1])
@@ -56,7 +57,7 @@ pub unsafe fn sift_f2d_repalloc_huge(
         ptr::null_mut()
     }
 }
-pub unsafe fn sift_f2d_top_xact_mcxt() -> *mut HostMemCtx {
+pub fn sift_f2d_top_xact_mcxt() -> *mut HostMemCtx {
     stor_globals().p[0].cast()
 }
 pub unsafe fn sift_f2d_mcxt_create(
@@ -110,7 +111,7 @@ pub unsafe fn sift_f2d_snap_info(
     *snap_type = r.i32s[1];
     *xmin = r.u32s[0];
 }
-pub unsafe fn sift_f2d_register_preferred_cbs(
+pub fn sift_f2d_register_preferred_cbs(
     xact_cb: extern "C" fn(),
     subxact_cb: extern "C" fn(),
 ) -> Result<(), SiftError> {
@@ -133,15 +134,15 @@ pub unsafe fn sift_f2d_xlog_write_packed_try(
 }
 pub unsafe fn sift_f2d_fsm_release_try(
     rel: *mut HostRel,
-    exts: *const CExtent,
+    exts: &[CExtent],
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        if n <= 0 || exts.is_null() {
+        if n <= 0 || exts.is_empty() {
             return SiftStatus::Ok;
         }
-        let slice = core::slice::from_raw_parts(exts, n as usize);
+        let slice = exts;
         unit_to_status(release_inner(rel, slice, 0), err)
     }
 }
@@ -227,12 +228,7 @@ pub unsafe fn sift_f2d_xid_snapshot_sees(
     st_fast(1, &mut r);
     r.i32s[1] != 0
 }
-pub unsafe fn sift_f2d_xid_visible_cached(
-    cache: *mut c_void,
-    xid: u32,
-    cid: u32,
-    is_ins: bool,
-) -> bool {
+pub fn sift_f2d_xid_visible_cached(cache: *mut c_void, xid: u32, cid: u32, is_ins: bool) -> bool {
     let mut r = SiftF2StorReq::default()
         .with_i32s([5, 3, i32::from(is_ins)])
         .p(0, cache)
@@ -256,7 +252,7 @@ pub unsafe fn sift_f2d_mf_write_image_try(
     rel: *mut HostRel,
     blk: u32,
     image: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([7, 0])
@@ -355,7 +351,7 @@ pub unsafe fn sift_r3_vac_record_tid_try(
     record: *const c_void,
     arg: *mut c_void,
     tid: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([1])
@@ -363,7 +359,7 @@ pub unsafe fn sift_r3_vac_record_tid_try(
         .with_u64s([tid]);
     unsafe { st_op(2, &mut r, err) }
 }
-pub unsafe fn sift_r3_diff_varlena_fast_equal(a: usize, b: usize) -> bool {
+pub fn sift_r3_diff_varlena_fast_equal(a: usize, b: usize) -> bool {
     let mut r = SiftF2StorReq::default()
         .with_i32s([6])
         .with_u64s([a as u64, b as u64]);
@@ -537,7 +533,7 @@ pub unsafe fn sift_r3_diff_update_try(
                 let sc = &*schema;
                 let (cols, want) = (
                     sift_pg_base::guard::opt_slice(sc.cols, nc_n),
-                    sift_pg_base::guard::opt_slice_mut(want, nc_n),
+                    opt_slice_mut(want, nc_n),
                 );
                 for (slot, col) in want.iter_mut().zip(cols) {
                     *slot = ((changed >> (col.attno - 1)) & 1) != 0;

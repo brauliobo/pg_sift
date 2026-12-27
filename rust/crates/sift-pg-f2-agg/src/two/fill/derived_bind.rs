@@ -33,10 +33,11 @@ use sift_f2_agg::two_preagg::comp_exec::{
 use sift_f2_agg::two_preagg::derived_bind::{
     BindAggItem, BindDimsInput, NnCheckCubeCand, bind_derived_agg_item, bind_derived_dims,
 };
+use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
-unsafe fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind, err: *mut SiftErrBuf) {
+unsafe fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind, err: &mut SiftErrBuf) {
     unsafe {
         let bind =
             sift_f2pg_two_mcxt_alloc(ptr::null_mut(), size_of::<CTwoPartBind>(), 0, false, err)
@@ -232,7 +233,7 @@ unsafe fn bind_aggs(
                 let col_zone_ok = !uc.month && !uc.json && !uc.member && uc.mask == 0 && !uc.jtype;
                 if !sift_agg_preagg_bind_dist_attr(
                     dict,
-                    cd,
+                    &*cd,
                     uc.leaf,
                     leaf,
                     is_str,
@@ -272,7 +273,7 @@ pub(super) unsafe fn bind_cubes(
             ptr::null()
         };
         let spec = if !stored.is_null() {
-            sift_f2pg_two_stored_residual(stored, ctx.inner_spec, err)
+            sift_f2pg_two_stored_residual(stored, ctx.inner_spec, &mut *err)
         } else {
             ctx.inner_spec
         };
@@ -286,7 +287,7 @@ pub(super) unsafe fn bind_cubes(
                 (*ctx.u).ps.pred.cast::<c_void>(),
                 (*ctx.u).ps.npred,
                 &mut implied,
-                err,
+                &mut *err,
             );
             return_on_error!(err, false);
         }
@@ -366,7 +367,7 @@ pub(super) unsafe fn bind_cubes(
             {
                 continue;
             }
-            if !two_preagg_bind_ext_part(ctx, o, cd, &mut cand, &mut fb, err)
+            if !two_preagg_bind_ext_part(ctx, o, cd, &mut cand, &mut fb, &mut *err)
                 || err_failed(err)
                 || !two_preagg_bind_jexpr_part(ctx, o, cd, &mut cand, &mut fb)
             {
@@ -377,7 +378,8 @@ pub(super) unsafe fn bind_cubes(
             let uncov = if !stored.is_null() || !derived.is_null() {
                 0.0
             } else {
-                let sk = sift_f2pg_two_cube_skipped_grans(offer.rel.cast(), pp, k as c_int, err);
+                let sk =
+                    sift_f2pg_two_cube_skipped_grans(offer.rel.cast(), pp, k as c_int, &mut *err);
                 return_on_error!(err, false);
                 (f64::from(sk) / ng) * gran_rows
             };
@@ -397,7 +399,10 @@ pub(super) unsafe fn bind_cubes(
                 continue;
             }
             schema_ok = true;
-            let dscore = sift_agg_preagg_dist_score(cand.dist_mode.as_ptr(), (*ctx.plan).naggs);
+            let dscore = sift_agg_preagg_dist_score(
+                opt_slice(cand.dist_mode.as_ptr(), (*ctx.plan).naggs as usize),
+                (*ctx.plan).naggs,
+            );
             cand.score += fallback_work(0, false, dscore, gran_rows);
             if (derived.is_null() && two_part_bind_worse(&cand, &ctx.pb))
                 || !sift_agg_preagg_dim_dicts(
@@ -414,7 +419,7 @@ pub(super) unsafe fn bind_cubes(
             cand.pbind.pred_zones = ctx.pb.pbind.pred_zones;
             cand.pbind.pred_zones_done = ctx.pb.pbind.pred_zones_done;
             if !derived.is_null() {
-                add_derived_cube(ctx, &cand, err);
+                add_derived_cube(ctx, &cand, &mut *err);
                 return_on_error!(err, false);
             } else {
                 ctx.pb = cand;

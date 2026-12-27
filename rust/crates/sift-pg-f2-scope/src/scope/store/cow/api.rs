@@ -139,10 +139,10 @@ pub(crate) unsafe fn sift_scope_spool_sort(s: *mut ScopeSpool) -> *mut ScopeSpoo
     unsafe { pg_global::result(|| sift_rs_f2b_spool_sort(s, &mut k)) };
     k
 }
-pub(crate) unsafe fn sift_scope_spool_seek(s: *mut ScopeSpool, row: u64) {
-    unsafe { pg_global::result(|| sift_rs_f2b_spool_seek(s, row)) };
+pub(crate) unsafe fn sift_scope_spool_seek(s: &mut ScopeSpool, row: u64) {
+    unsafe { pg_global::result(|| sift_rs_f2b_spool_seek(&mut *s, row)) };
 }
-pub(crate) unsafe fn sift_scope_spool_next(s: *mut ScopeSpool, a: *mut i64, b: *mut i64) -> bool {
+pub(crate) unsafe fn sift_scope_spool_next(s: &mut ScopeSpool, a: &mut i64, b: &mut i64) -> bool {
     let mut has = false;
     unsafe {
         pg_global::result(|| {
@@ -251,7 +251,7 @@ pub(crate) unsafe fn sift_scope_dv_delta_put(
     }
 }
 pub(crate) unsafe fn sift_scope_slab_cache_put(
-    key: *const CSiftSlabCacheKey,
+    key: &CSiftSlabCacheKey,
     snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
@@ -279,7 +279,7 @@ pub(crate) unsafe fn sift_scope_live_cube_get(
     found
 }
 pub(crate) unsafe fn sift_scope_live_cube_put(
-    key: *const CSiftLiveCubeKey,
+    key: &CSiftLiveCubeKey,
     snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
@@ -298,8 +298,8 @@ pub(crate) unsafe fn sift_f2s_probe_cache_get(
     b_att: i16,
     key: i64,
     snap: *const HostSnap,
-    vals: *mut *const i64,
-    n: *mut u32,
+    vals: &mut *const i64,
+    n: &mut u32,
     pin: *mut *mut c_void,
 ) -> bool {
     let mut hit = false;

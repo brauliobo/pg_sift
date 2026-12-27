@@ -239,7 +239,7 @@ unsafe fn verify_first_payload_identity(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     view: *const CDerivedListBuildView,
-    budget: *mut SiftPlanBudget,
+    budget: &mut SiftPlanBudget,
 ) -> bool {
     let mut item = SiftDerivedRecord::default();
     unsafe {
@@ -746,7 +746,7 @@ pub unsafe fn sift_lookup_plan_part(
                     bail = stop_on_first_dirty;
                 } else {
                     bail = plan_payload_range(
-                        pcache,
+                        &mut *pcache,
                         range.payload_id,
                         phys_ng,
                         dlp,

@@ -50,7 +50,7 @@ pub unsafe fn sift_r3_rs_agg_dyn_preds(
     host: *mut c_void,
     n: &mut c_int,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: *const c_void = sift_f2as_pg_agg_dyn_preds(spec, host, n, err);
@@ -61,7 +61,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_set_dyn(
     scan: *mut c_void,
     spec: *const c_void,
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ndyn = 0;
@@ -145,8 +145,8 @@ pub unsafe fn sift_r3_rs_agg_range_test(
     first: *const c_int,
     q: *const c_void,
     out: *mut c_void,
-    ret_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ret_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = sift_r3_pg_agg_range_test(in_p, schema, first, q, out, err);
@@ -161,7 +161,7 @@ pub unsafe fn sift_r3_rs_agg_time_bound_zones(
     params: *mut c_void,
     zones: *mut c_void,
     n: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_pg_agg_time_bound_zones(spec, in_p, schema, first, params, zones, n, err) };
     err_status(err)
@@ -187,7 +187,7 @@ pub unsafe fn sift_r3_rs_map_dim_open_pgexpr(
     ncache: c_int,
     idx: c_int,
     owned_out: *mut bool,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -203,8 +203,8 @@ pub unsafe fn sift_r3_rs_preagg_stored_implied_preds(
     schema: *const c_void,
     pred: *const c_void,
     npred: c_int,
-    out: *mut *mut sift_abi::PgBitmapset,
-    err: *mut SiftErrBuf,
+    out: &mut *mut sift_abi::PgBitmapset,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = sift_r3_pg_preagg_stored_implied_preds(stored, base, schema, pred, npred, err);

@@ -14,14 +14,14 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_plan_header_layout(
     scope_elem_size: usize,
     n: usize,
     max_p: usize,
-    pair_bytes: *const usize,
+    pair_bytes: &[usize],
     max_alloc: usize,
     pairs_offs_out: *mut usize,
     lens_off_out: &mut usize,
     total_out: &mut usize,
 ) -> bool {
     unsafe {
-        let pbs = opt_slice(pair_bytes, n);
+        let pbs = pair_bytes;
         let Some((offs, lens_off, total)) =
             fuse_header_layout(hdr_base_off, scope_elem_size, n, max_p, pbs, max_alloc)
         else {
@@ -38,8 +38,8 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_plan_header_layout(
 pub(crate) unsafe fn sift_rs_f2b_fuse_plan_dim_pack(
     cur_size: usize,
     n: u32,
-    ndicts: *const u32,
-    plan_bytes: *const usize,
+    ndicts: &[u32],
+    plan_bytes: &[usize],
     max_alloc: usize,
     lens_offs_out: *mut usize,
     data_offs_out: *mut usize,
@@ -47,7 +47,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_plan_dim_pack(
 ) -> bool {
     unsafe {
         let nu = n as usize;
-        let (nds, pbs) = (opt_slice(ndicts, nu), opt_slice(plan_bytes, nu));
+        let (nds, pbs) = (ndicts, plan_bytes);
         let Some((total, offs)) = plan_dim_pack_layout(cur_size, nds, pbs, max_alloc) else {
             return false;
         };
@@ -72,10 +72,10 @@ pub(crate) fn sift_rs_f2b_fuse_builder_budget(
 ) -> u64 {
     fuse_builder_budget(total, header, nparticipants, nscopes, blcksz)
 }
-pub(crate) unsafe fn sift_rs_f2b_fuse_flush_order(nkeys: *const u32, n: u32, order_out: *mut i32) {
+pub(crate) unsafe fn sift_rs_f2b_fuse_flush_order(nkeys: &[u32], n: u32, order_out: *mut i32) {
     unsafe {
-        let nu = n as usize;
-        let ks = opt_slice(nkeys, nu);
+        let _nu = n as usize;
+        let ks = nkeys;
         let ord = compute_flush_order(ks);
         if !ord.is_empty() {
             opt_slice_mut(order_out, ord.len()).copy_from_slice(&ord);
@@ -90,23 +90,16 @@ pub(crate) fn sift_rs_f2b_fuse_part_align(
 ) -> bool {
     fuse_part_align(ngranules, part_align_grans, legacy_f2, nranges)
 }
-pub(crate) unsafe fn sift_rs_f2b_fuse_parts_covered(
-    manifest_gens: *const u64,
-    manifest_ngs: *const u32,
+pub(crate) fn sift_rs_f2b_fuse_parts_covered(
+    manifest_gens: &[u64],
+    manifest_ngs: &[u32],
     nmanifest: u32,
-    seen_gens: *const u64,
-    seen_ngs: *const u32,
+    seen_gens: &[u64],
+    seen_ngs: &[u32],
     nseen: u32,
 ) -> bool {
-    let (nm, ns) = (nmanifest as usize, nseen as usize);
-    let (mg, mn, sg, sn) = unsafe {
-        (
-            opt_slice(manifest_gens, nm),
-            opt_slice(manifest_ngs, nm),
-            opt_slice(seen_gens, ns),
-            opt_slice(seen_ngs, ns),
-        )
-    };
+    let (_nm, _ns) = (nmanifest as usize, nseen as usize);
+    let (mg, mn, sg, sn) = (manifest_gens, manifest_ngs, seen_gens, seen_ngs);
     let seen: Vec<(u64, u32)> = sg.iter().copied().zip(sn.iter().copied()).collect();
     verify_fuse_parts_covered(mg, mn, &seen)
 }
@@ -267,21 +260,17 @@ pub(crate) fn sift_rs_f2b_refresh_schema_compatible(
         cfg_dset_filter,
     )
 }
-pub(crate) unsafe fn sift_rs_f2b_refresh_rebuild_steps(
-    entry_bytes: *const u64,
-    n: u32,
-    cap: u64,
-) -> u64 {
-    let sl = unsafe { opt_slice(entry_bytes, n as usize) };
+pub(crate) fn sift_rs_f2b_refresh_rebuild_steps(entry_bytes: &[u64], cap: u64) -> u64 {
+    let sl = entry_bytes;
     compute_rebuild_steps(sl, cap)
 }
-pub(crate) unsafe fn sift_rs_f2b_refresh_stamps_differ(
-    fresh_raw: *const [u8; 16],
-    old_raw: *const [u8; 16],
+pub(crate) fn sift_rs_f2b_refresh_stamps_differ(
+    fresh_raw: &[[u8; 16]],
+    old_raw: &[[u8; 16]],
     nj: u32,
 ) -> bool {
     let n = nj as usize;
-    let (a, b) = unsafe { (opt_slice(fresh_raw, n), opt_slice(old_raw, n)) };
+    let (a, b) = (fresh_raw, old_raw);
     stamps_differ(a, b, n)
 }
 pub(crate) fn sift_rs_f2b_refresh_overlay_skippable(

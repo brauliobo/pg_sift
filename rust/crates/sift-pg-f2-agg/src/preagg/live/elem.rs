@@ -106,7 +106,13 @@ unsafe fn elem_cd_check(
                     }
                     if (pr.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
                         let mut mg = false;
-                        sift_r3_rs_preagg_elem_patch_matches_group(o, cd, p.cast(), &mut mg, err);
+                        sift_r3_rs_preagg_elem_patch_matches_group(
+                            o,
+                            cd,
+                            p.cast(),
+                            &mut mg,
+                            &mut *err,
+                        );
                         if has_err(err) || !mg {
                             continue;
                         }
@@ -283,7 +289,7 @@ pub(crate) unsafe fn elem_live_subtract_inner(
         let mut view_buf = [0u64; 32];
         live_open_view(
             o,
-            cd,
+            &*cd,
             &reads,
             ptr::null(),
             view_buf.as_mut_ptr().cast(),
@@ -516,7 +522,7 @@ unsafe fn live_dict_code(
     }
 }
 #[inline]
-unsafe fn add_single_i64(a: &mut CSiftPreaggMeasure, x: i64) {
+fn add_single_i64(a: &mut CSiftPreaggMeasure, x: i64) {
     {
         a.count_nonnull = 1;
         a.flags = (1u32 << 8) | (1u32 << 20);
@@ -527,7 +533,7 @@ unsafe fn add_single_i64(a: &mut CSiftPreaggMeasure, x: i64) {
     }
 }
 #[inline]
-unsafe fn add_single_f8(a: &mut CSiftPreaggMeasure, v: f64) {
+fn add_single_f8(a: &mut CSiftPreaggMeasure, v: f64) {
     {
         let neg_zero = v == 0.0 && v.is_sign_negative();
         a.count_nonnull = 1;

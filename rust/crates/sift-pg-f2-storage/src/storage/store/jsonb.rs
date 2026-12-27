@@ -574,7 +574,7 @@ fn sealed_paths(
         paths_covered(&mut host, path_key)
     }
 }
-pub(crate) unsafe fn sift_f2_jsonb_path_leaf(relid: u32, att: c_int, path: *const c_void) -> c_int {
+pub(crate) fn sift_f2_jsonb_path_leaf(relid: u32, att: c_int, path: *const c_void) -> c_int {
     run_store(ptr::null_mut(), -1, || {
         let st = store_from_oid_impl(relid)?;
         resolve_jsonb_leaf(st, att, path, 0)
@@ -690,7 +690,7 @@ pub unsafe extern "C" fn sift_rs_jsonb_key_leaf(
         let lc_length =
             unsafe { super::types::sift_store_strings(path.cast_mut(), core::ptr::null_mut(), 0) };
         if lc_length > 1 {
-            return Ok(unsafe { sift_f2_jsonb_path_leaf(relid, att, path) });
+            return Ok(sift_f2_jsonb_path_leaf(relid, att, path));
         }
         let st = store_from_oid_impl(relid)?;
         let op_leaf = super::op_dispatch_meta::key_leaf(st, path.cast_mut(), att)?;

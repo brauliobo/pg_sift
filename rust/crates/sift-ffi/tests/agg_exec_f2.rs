@@ -180,7 +180,7 @@ fn vexpr_kern_add_div_neg_mul_parity() {
 fn expr_str_utf8_upper_url_host_and_strview() {
     let s = "héllo_world_é".as_bytes();
     // SAFETY: valid slice pointer and length.
-    assert_eq!(unsafe { sift_vx_utf8_len(s.as_ptr(), s.len() as u32) }, 13);
+    assert_eq!(sift_vx_utf8_len(&s,), 13);
 
     let mut buf = *b"abcXYZ123";
     // SAFETY: valid slice pointer and length.
@@ -503,7 +503,7 @@ fn f2_proj_gpu_and_two_bridge() {
     assert!(use_info.in_merge);
 
     // SAFETY: valid pointer.
-    let ord_spec = unsafe { sift_agg_in_seek_order(&q) };
+    let ord_spec = sift_agg_in_seek_order(&q);
     assert_eq!(ord_spec.nkeys, 1);
 
     let vals = [

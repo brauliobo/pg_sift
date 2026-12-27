@@ -6,7 +6,7 @@ pub unsafe fn sift_rs_f2a_sbld_emit(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let v = bld_view(b);
+        let v = bld_view(&mut *b);
         let em_pool = crate::f2::cube::palloc_in(v.run_cx, size_of::<SiftScopePoolC>(), true)
             .cast::<SiftScopePoolC>();
         let (mut st, mut em_pool_inited) = (ptr::null_mut(), false);
@@ -33,7 +33,7 @@ pub unsafe fn sift_rs_f2a_scope_build_end(
 ) -> SiftStatus {
     unsafe {
         let (v, sp) = {
-            let v = bld_view(b);
+            let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             (v, sp)
         };

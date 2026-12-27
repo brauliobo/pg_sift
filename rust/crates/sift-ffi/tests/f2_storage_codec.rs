@@ -3,6 +3,7 @@
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc, realloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
@@ -338,7 +339,7 @@ fn stats_mstats_aux_budget_ux_and_lazy_count() {
         let ms = ms.assume_init();
         let mc0 = sift_mstats_col_get(&ms, 0);
         assert_eq!(mc0.nonnull_rows, 100);
-        let mut ndv = SiftMStatsNdv::zeroed();
+        let mut ndv = SiftMStatsNdv::default();
         assert!(sift_mstats_col_ndv(&ms, 0, &mut ndv));
         assert!(sift_mstats_ndv_estimate(&ndv) >= 20);
         let mut mcvs = [SiftMStatsMcv::default(); 16];
@@ -450,7 +451,7 @@ fn tier_obj_ttl_and_cube_helpers() {
             },
         ];
         let mut planned: *mut SiftTierPlanRangeC = ptr::null_mut();
-        let nplan = sift_tier_plan_ranges(raw_ranges.as_ptr(), 2, &mut planned);
+        let nplan = sift_tier_plan_ranges(opt_slice(raw_ranges.as_ptr(), 2), 2, &mut planned);
         assert_eq!(nplan, 1);
         assert_eq!((*planned).off, 1000);
         assert_eq!((*planned).len, 1100);
@@ -515,7 +516,7 @@ fn tier_obj_ttl_and_cube_helpers() {
         );
         let mut first_r = 0u32;
         assert_eq!(
-            sift_tier_ranges_cover(parsed_ranges, 2, 100, 40, &mut first_r),
+            sift_tier_ranges_cover(opt_slice(parsed_ranges, 2), 2, 100, 40, &mut first_r),
             2
         );
         assert_eq!(first_r, 0);
@@ -563,7 +564,12 @@ fn tier_obj_ttl_and_cube_helpers() {
         let times = [10i64, 5, 20];
         let mut st = [SiftTimeStrideC::default(); 2];
         assert_eq!(
-            sift_tstride_build(times.as_ptr(), ptr::null(), 3, st.as_mut_ptr()),
+            sift_tstride_build(
+                opt_slice(times.as_ptr(), 3),
+                ptr::null(),
+                3,
+                st.as_mut_ptr()
+            ),
             1
         );
         assert_eq!((st[0].time_min, st[0].time_max), (5, 20));

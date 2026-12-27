@@ -23,7 +23,9 @@ pub unsafe fn dml_insert_spec_try(
     let (cur_x, _, _) = cur_xid_sub(ptr::null_mut())?;
     let t = dml_stage_ver(rel, s, sl, cur_x, cid, &mut k)?;
     let by = stage_by(cur_x, 0)?;
-    unsafe { crate::leaf::dml::dml_publish_staged_try(rel, s, t, ptr::from_ref(&by).cast(), tok) }?;
+    unsafe {
+        crate::leaf::dml::dml_publish_staged_try(rel, &*s, t, ptr::from_ref(&by).cast(), tok)
+    }?;
     d_op(
         4,
         &mut CSiftF2PgIo {
@@ -262,7 +264,7 @@ pub unsafe fn dml_tuple_update_try(
         let run_res = (|| -> Result<c_int, SiftError> {
             let mut res;
             let mut wt = false;
-            let key_attrs = (*tbl_extra(s)).key_attrs;
+            let key_attrs = (*tbl_extra(&*s)).key_attrs;
             let mut empty_io = CSiftF2PgIo {
                 cp0: key_attrs,
                 b0: true,
@@ -453,7 +455,7 @@ pub unsafe fn dml_tuple_update_try(
                         sift_tbl_f2_record_update(rel, op, np, cur_x, cid);
                         crate::leaf::dml::dml_publish_staged_try(
                             rel,
-                            s,
+                            &*s,
                             np,
                             ptr::from_ref(&by_0).cast(),
                             0,

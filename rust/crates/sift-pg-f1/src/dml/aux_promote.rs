@@ -36,6 +36,8 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 #[inline]
 fn tbl_col_format_rs(vers: bool) -> c_int {
     let minor = unsafe { sift_col_format_minor };
@@ -72,7 +74,7 @@ unsafe extern "C" fn bulk_pub_cb(
         let mut n: c_int = rd_at(d, 4);
         let segs = ptr_at(d, 8).cast::<CSiftSegEntry>();
         let mut ndocs: u64 = rd_at(m, dir_off::META_NDOCS);
-        for &e in sift_pg_base::guard::opt_slice(p.segs, p.n.max(0) as usize) {
+        for &e in opt_slice(p.segs, p.n.max(0) as usize) {
             *segs.add(n as usize) = e;
             n += 1;
             ndocs += e.ndocs;
@@ -118,7 +120,7 @@ pub(crate) fn dir_seg_metas_vec(dir: *const c_void) -> Vec<CF1DirSegMeta> {
         let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
         let segs: *const CSiftSegEntry = ptr_at(dir.cast_mut(), dir_off::SEGS).cast();
         let mut v = Vec::with_capacity(nsegs);
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs) {
+        for e in opt_slice(segs, nsegs) {
             v.push(CF1DirSegMeta {
                 gen_id: e.generation,
                 flags: u32::from(e.flags),
@@ -558,10 +560,10 @@ pub(crate) fn bulk_copy_rs(
         }
         let mut idxs = vec![0i32; metas.len().max(1)];
         let n = sift_rs_f1_plan_imm_segs(
-            metas.as_ptr(),
+            opt_slice(metas.as_ptr(), (metas.len() as c_int).max(0) as usize),
             metas.len() as c_int,
             true,
-            idxs.as_mut_ptr(),
+            opt_slice_mut(idxs.as_mut_ptr(), (metas.len() as c_int).max(0) as usize),
         ) as usize;
         for &seg_i in &idxs[..n] {
             let cx = mcxt_create_default(ptr::null_mut())?;

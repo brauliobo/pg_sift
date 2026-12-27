@@ -636,8 +636,8 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
     mcxt: *mut sift_abi::HostMemCtx,
     info: *mut SiftTermInfo,
     left_out: *mut u8,
-    nterms_out: *mut u64,
-    out_blob: *mut *const u8,
+    nterms_out: &mut u64,
+    out_blob: &mut *const u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -746,7 +746,7 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
             if !left_out.is_null() {
                 *left_out = u.left_out;
             }
-            sift_pg_base::guard::write_opt(nterms_out, u.nterms);
+            *nterms_out = u.nterms;
             Ok(blob)
         })();
         spill_close_all(&mut u.parts);

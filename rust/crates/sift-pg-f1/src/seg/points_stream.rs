@@ -352,7 +352,7 @@ pub unsafe fn sift_rs_cseg_point_stream_next(
     stream: *mut c_void,
     out_buf: *mut u64,
     max: u32,
-    out_n: *mut u32,
+    out_n: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &mut *stream.cast::<SiftPointStreamC>();
@@ -412,7 +412,7 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
     nulls: *const u64,
     tid: *const u64,
     n: u32,
-    listed: *mut u64,
+    listed: &mut u64,
     out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -492,7 +492,7 @@ pub unsafe fn sift_rs_cseg_point_count(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::points::point_leaf_field(seg, col, out, err, |pl| pl.count) }
 }
@@ -500,7 +500,7 @@ pub unsafe fn sift_rs_cseg_point_nkeys(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::points::point_leaf_field(seg, col, out, err, |pl| pl.nkeys) }
 }

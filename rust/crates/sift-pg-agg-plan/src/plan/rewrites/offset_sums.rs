@@ -394,15 +394,15 @@ pub unsafe fn sift_agg_count_present_vars(
 }
 pub unsafe fn sift_agg_affine_of(
     e: *const c_void,
-    delta: *mut i64,
-    typid: *mut u32,
+    delta: &mut i64,
+    typid: &mut u32,
 ) -> *const c_void {
     u2p(unsafe {
         run_pg(0u64, || {
             let (v, d, t) = affine_of_impl(p2u(e))?;
             if v != 0 {
-                sift_pg_base::guard::write_opt(delta, d);
-                sift_pg_base::guard::write_opt(typid, t);
+                *delta = d;
+                *typid = t;
             }
             Ok(v)
         })
@@ -412,15 +412,15 @@ pub unsafe fn sift_agg_date_trunc_bin(
     rs: *const c_void,
     e: *const c_void,
     src: *mut CSiftAggCol,
-    stride_us: *mut i64,
-    date_source: *mut bool,
+    stride_us: &mut i64,
+    date_source: &mut bool,
 ) -> bool {
     unsafe {
         run_pg(false, || {
             let (ok, us, ds) = date_trunc_bin_impl(p2u(rs), p2u(e), src)?;
             if ok {
-                sift_pg_base::guard::write_opt(stride_us, us);
-                sift_pg_base::guard::write_opt(date_source, ds);
+                *stride_us = us;
+                *date_source = ds;
             }
             Ok(ok)
         })

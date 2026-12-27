@@ -116,7 +116,7 @@ pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int,
 }
 pub unsafe fn sift_rs_f1_unit_rows(
     unit: *mut SiftColUnitC,
-    out: *mut c_int,
+    out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let r = f1_unit_rows_impl(unit)?;
@@ -171,7 +171,7 @@ pub unsafe fn sift_rs_f1_unit_head(
     desc: bool,
     want: u32,
     out_ent: *mut SiftCHeadEntC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let r = f1_unit_head_impl(unit, col, desc, want, out_ent)?;

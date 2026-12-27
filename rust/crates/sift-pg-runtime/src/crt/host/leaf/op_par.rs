@@ -48,7 +48,7 @@ pub(crate) unsafe fn wrk_reg_bgw(
     a_i0: i64,
     a_i1: i64,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         #[repr(C)]
@@ -81,11 +81,11 @@ pub(crate) unsafe fn wrk_reg_bgw(
 pub(crate) unsafe fn wrk_subject(
     a_p0: *mut c_void,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_quote_ident(a_p0, out_ret, err) }
 }
-pub(crate) unsafe fn wrk_subject_db(out_ret: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn wrk_subject_db(out_ret: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let db =
             crate::crt::host::pg_syms::get_database_name(crate::crt::host::pg_syms::MyDatabaseId);
@@ -100,7 +100,7 @@ pub(crate) unsafe fn wrk_subject_db(out_ret: &mut u64, err: *mut SiftErrBuf) -> 
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let concurrent = a_u0 != 0;
         let mut pa_ret: u64 = 0;
@@ -200,7 +200,7 @@ pub(crate) unsafe fn par_setup(
         ));
         if da_ret == 0 {
             crate::crt::progress_ops::sift_progress_launched(0);
-            let _ = crate::crt::host::leaf::op_par::par_end(a_p0, err);
+            let _ = crate::crt::host::leaf::op_par::par_end(a_p0, &mut *err);
             *out_ret = 0;
             return SiftStatus::Ok;
         }
@@ -252,7 +252,7 @@ pub(crate) unsafe fn par_setup(
 pub(crate) unsafe fn par_launch_wrk(
     a_p0: *mut HostParallelLeader,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ldr = &mut *a_p0.cast::<CSiftParLeader>();
@@ -278,7 +278,7 @@ pub(crate) unsafe fn par_launch_core(
     what: *const core::ffi::c_char,
     index: *mut c_void,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         st_try!(crate::crt::host::leaf::op_par::par_launch_wrk(
@@ -293,7 +293,7 @@ pub(crate) unsafe fn par_launch_core(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn par_wait(a_p0: *mut HostParallelLeader, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn par_wait(a_p0: *mut HostParallelLeader, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let ldr = &mut *a_p0.cast::<CSiftParLeader>();
         if !ldr.pcxt.is_null() {
@@ -326,7 +326,7 @@ pub(crate) unsafe fn par_wait(a_p0: *mut HostParallelLeader, err: *mut SiftErrBu
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn par_end(a_p0: *mut HostParallelLeader, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn par_end(a_p0: *mut HostParallelLeader, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let rl = &mut *a_p0.cast::<CR3ParLeader>();
         let s = rl.pub_ldr.snapshot;

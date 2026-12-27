@@ -330,17 +330,14 @@ pub unsafe fn sift_rs_quar_publish(
 pub unsafe fn sift_rs_quar_reap(
     v: *const CQuarShmView,
     local: *mut CQuarEntry,
-    gone: *const CQuarEntry,
+    gone: &[CQuarEntry],
     n: i32,
 ) {
     unsafe {
-        if local.is_null() || gone.is_null() || n <= 0 {
+        if local.is_null() || gone.is_empty() || n <= 0 {
             return;
         }
-        let (loc_slice, gone_slice) = (
-            opt_slice_mut(local, QUAR_LOCAL),
-            opt_slice(gone, n as usize),
-        );
+        let (loc_slice, gone_slice) = (opt_slice_mut(local, QUAR_LOCAL), gone);
         reap_local_slice(loc_slice, gone_slice);
         let Some(view) = v.as_ref() else {
             return;
@@ -392,7 +389,7 @@ pub unsafe fn sift_rs_quar_skip_local(
     now_us: i64,
     kind: u32,
     persisted: bool,
-    out_slot: *mut i32,
+    out_slot: &mut i32,
 ) -> bool {
     unsafe {
         if local.is_null() || key.is_null() {
@@ -420,7 +417,7 @@ pub unsafe fn sift_rs_quar_skip_local(
             1 => e.skipped_vacuums += 1,
             _ => e.refused_scans += 1,
         }
-        sift_pg_base::guard::write_opt(out_slot, idx as i32);
+        *out_slot = idx as i32;
         is_new
     }
 }

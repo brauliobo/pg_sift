@@ -54,8 +54,8 @@ pub(super) unsafe fn dlist_move_tail(head: &mut DListHead, node: *mut DListNode)
     }
 }
 #[inline]
-pub(super) unsafe fn dlist_head_node(head: *mut DListHead) -> *mut DListNode {
-    unsafe { (*head).head.next }
+pub(super) fn dlist_head_node(head: &DListHead) -> *mut DListNode {
+    head.head.next
 }
 #[inline]
 unsafe fn node_of(c: &SiftCacheLru, entry: *mut c_void) -> *mut SiftCacheLruNode {

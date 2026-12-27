@@ -1,5 +1,6 @@
 use crate::abi::vec::host_alloc_in;
 use crate::f2::proj::*;
+use crate::guard::opt_slice;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_uint};
 use core::mem::size_of;
@@ -11,8 +12,8 @@ fn cmp_proj_const(kind: u32, a: &CSiftProjConst, b: &CSiftProjConst) -> Ordering
     if kind == SIFT_CELL_STR {
         let (sa, sb) = unsafe {
             (
-                crate::guard::opt_slice(a.s.cast::<u8>(), a.len as usize),
-                crate::guard::opt_slice(b.s.cast::<u8>(), b.len as usize),
+                opt_slice(a.s.cast::<u8>(), a.len as usize),
+                opt_slice(b.s.cast::<u8>(), b.len as usize),
             )
         };
         return sa.cmp(sb);
@@ -107,7 +108,7 @@ pub unsafe fn sift_agg_in_seek_pred_index(
         -1
     }
 }
-pub unsafe fn sift_agg_in_seek_order(q: *const CSiftAggProjQuery) -> CSiftProjSpec {
+pub fn sift_agg_in_seek_order(q: &CSiftAggProjQuery) -> CSiftProjSpec {
     let mut s = CSiftProjSpec {
         nkeys: 0,
         key: [CSiftProjKey::default(); SIFT_PROJ_MAX_COLS],
@@ -115,10 +116,8 @@ pub unsafe fn sift_agg_in_seek_order(q: *const CSiftAggProjQuery) -> CSiftProjSp
         ninclude: 0,
         include: [0i16; SIFT_PROJ_MAX_COLS],
     };
-    if q.is_null() {
-        return s;
-    }
-    let qr = unsafe { &*q };
+
+    let qr = q;
     let n = qr.norder.clamp(0, SIFT_PROJ_MAX_COLS as c_int) as usize;
     s.nkeys = n as c_int;
     s.key[..n].copy_from_slice(&qr.order[..n]);
@@ -134,8 +133,8 @@ fn compare_cell(p: &CSiftProjPred, c: &CSiftCell, k: &CSiftProjConst) -> i32 {
     }
     let (sc, sk) = unsafe {
         (
-            crate::guard::opt_slice(c.s.cast::<u8>(), c.slen as usize),
-            crate::guard::opt_slice(k.s.cast::<u8>(), k.len as usize),
+            opt_slice(c.s.cast::<u8>(), c.slen as usize),
+            opt_slice(k.s.cast::<u8>(), k.len as usize),
         )
     };
     match sc.cmp(sk) {
@@ -417,11 +416,11 @@ pub unsafe fn sift_f2_agg_lead_range(
     lo: *const u8,
     hi: *const u8,
     flags: c_uint,
-    min: *mut i64,
-    max: *mut i64,
+    min: &mut i64,
+    max: &mut i64,
 ) -> bool {
     unsafe {
-        if lo.is_null() || hi.is_null() || min.is_null() || max.is_null() {
+        if lo.is_null() || hi.is_null() {
             return false;
         }
         let (lo_arr, hi_arr) = (

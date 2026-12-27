@@ -118,7 +118,7 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
 pub unsafe fn sift_rs_f2a_scope_dict_get(
     m: *const c_void,
     code: u32,
-    len_out: *mut u32,
+    len_out: &mut u32,
     owned: &mut *mut c_char,
     out_ptr: &mut *const c_char,
     err: *mut SiftErrBuf,
@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_get(
 pub unsafe fn sift_rs_f2a_scope_dict_count(
     m: *const c_void,
     out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut sec = ptr::null();
     let mut wide = false;
@@ -201,7 +201,7 @@ pub unsafe fn sift_rs_f2a_scope_dict_find(
     s: *const c_char,
     len: u32,
     out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut n = 0u32;
     let target = unsafe {

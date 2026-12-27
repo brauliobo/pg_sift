@@ -17,6 +17,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 type Ptr = *mut c_void;
 pub(crate) fn environment(index: *mut HostRel, workers: i64) -> Result<MrgEnv, SiftError> {
     let p = workers.max(1);
@@ -113,8 +114,7 @@ pub(crate) fn rewrite_stats(
         crate::try_status!(unsafe {
             crate::guard::run_ffi(eb, || {
                 crate::store::store::sift_rs_f1_dir_shared_sbs(
-                    segs.cast(),
-                    nsegs,
+                    opt_slice(segs.cast(), nsegs.max(0) as usize),
                     ptr::null_mut(),
                     ptr::null_mut(),
                     &mut shared_listed,
@@ -362,7 +362,7 @@ pub(crate) fn scope_family(
             let mut fnsegs = 0;
             let fsegs = unsafe { sift_r3_dir_segs(f, &mut fnsegs) };
             let mut n = 0usize;
-            for &e in unsafe { sift_pg_base::guard::opt_slice(asegs, ansegs.max(0) as usize) } {
+            for &e in unsafe { opt_slice(asegs, ansegs.max(0) as usize) } {
                 if (e.flags & SIFT_SEG_SCOPE) != 0 && ((e.flags >> 8) & 3) as usize == s {
                     unsafe { *fsegs.add(n) = e };
                     n += 1;

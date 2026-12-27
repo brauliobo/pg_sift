@@ -252,8 +252,8 @@ fn compile_walk(n: u64, p: *mut CScopePlan) -> Result<bool, SiftError> {
         Ok(false)
     }
 }
-pub fn plan_fact_rinfo_clause(p: *const CScopePlan, idx: i32) -> Result<(u64, bool), SiftError> {
-    let pl = unsafe { &*p };
+pub fn plan_fact_rinfo_clause(p: &CScopePlan, idx: i32) -> Result<(u64, bool), SiftError> {
+    let pl = p;
     let br = scope_pg::relation(p2u(pl.fact), 0)?[1];
     let ri = scope_pg::node_fields(list_nth(br, idx)?, 0, 12)?;
     if ri[1] != 0 {
@@ -275,7 +275,7 @@ pub fn plan_fact_rinfo_clause(p: *const CScopePlan, idx: i32) -> Result<(u64, bo
     Ok((cl, false))
 }
 pub fn plan_inspect_qual(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     clause: u64,
 ) -> Result<(bool, bool, i32, bool), SiftError> {
     let t = tag(clause)?;
@@ -302,11 +302,11 @@ pub fn plan_out_walk_and_exprs(
     Ok((ok, u2p(exprs)))
 }
 pub fn plan_agg_prep(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     written: *mut c_void,
     star_buf: *mut u64,
 ) -> Result<(*mut c_void, u32, bool, *const c_void, *const c_void), SiftError> {
-    let pl = unsafe { &*p };
+    let pl = p;
     let wr = scope_pg::node_fields(p2u(written), 0, 17)?;
     let restype = wr[2] as u32;
     let has_distinct = (wr[3] & 1) != 0;
@@ -658,7 +658,7 @@ fn topk_output(p: *mut CScopePlan, target: u64) -> Result<bool, SiftError> {
                 )?[0]
                     != 0;
             if !is_key && !holds {
-                let dwhat = topk_dim_expr(p, e, &mut dim_needed)?;
+                let dwhat = topk_dim_expr(&mut *p, e, &mut dim_needed)?;
                 if dwhat == -1 {
                     if !is_var {
                         return Ok(false);

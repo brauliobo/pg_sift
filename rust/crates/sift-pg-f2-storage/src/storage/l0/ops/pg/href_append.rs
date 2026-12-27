@@ -68,9 +68,7 @@ pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut c_void) -> Result<(), SiftE
                 h.spare[h.nspare as usize] = page;
                 h.nspare += 1;
             } else {
-                unsafe {
-                    crate::f2::storage::l0::del::pg::meta_new_release_inner(h.rel, page.blk)?;
-                }
+                crate::f2::storage::l0::del::pg::meta_new_release_inner(h.rel, page.blk)?;
             }
         }
         while (h.nspare as usize) < SIFT_L0_FRESH_MAX {
@@ -217,8 +215,8 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
     rel: *mut HostRel,
     part_id: u64,
     tail: u32,
-    watchdog_out: *mut bool,
-    err: *mut SiftErrBuf,
+    watchdog_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -284,8 +282,8 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
     refs: *const CL0HeapRef,
     n: u32,
     bounds: *const CL0Bounds,
-    tail_out: *mut u32,
-    err: *mut SiftErrBuf,
+    tail_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -471,7 +469,7 @@ pub(crate) unsafe fn slab_guard_teardown(
     x: *mut u8,
     ho: u32,
     published: bool,
-    committed: *mut bool,
+    committed: &mut bool,
     failed: bool,
 ) {
     if failed {
@@ -483,8 +481,8 @@ pub(crate) unsafe fn slab_guard_teardown(
         let mut ar = crate::f2::storage::build::bl::bl_req(2, 8, x.cast(), ptr::null_mut());
         unsafe { bl_fast(2, &mut ar) };
     }
-    if published && !committed.is_null() {
-        unsafe { *committed = true };
+    if published {
+        *committed = true;
     }
     unsafe {
         crate::f2::storage::build::bl::bl_guard_cmd(guard, ptr::null_mut(), 2, published);

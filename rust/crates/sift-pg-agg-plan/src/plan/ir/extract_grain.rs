@@ -46,149 +46,147 @@ fn grain_unit_from_const(
     }
 }
 fn grain_chain_of(n: *const c_void, relid: u32) -> Result<Option<GrainChain>, SiftError> {
-    unsafe {
-        let n = strip_relabel_node(n);
-        if n.is_null() {
+    let n = strip_relabel_node(n);
+    if n.is_null() {
+        return Ok(None);
+    }
+    let k = node_kind(n);
+    if k == 3 {
+        let mut fi = [0u64; 5];
+        let _ = leaf_q(2, n, fi.as_mut_ptr().cast(), 1);
+        let fid = fi[0] as u32;
+        let args = fi[4] as usize as *const sift_abi::PgList;
+        let nargs = list_len(args.cast());
+        if nargs == 0 {
             return Ok(None);
         }
-        let k = node_kind(n);
-        if k == 3 {
-            let mut fi = [0u64; 5];
-            let _ = leaf_q(2, n, fi.as_mut_ptr().cast(), 1);
-            let fid = fi[0] as u32;
-            let args = fi[4] as usize as *const sift_abi::PgList;
-            let nargs = list_len(args.cast());
-            if nargs == 0 {
-                return Ok(None);
-            }
-            let mut arg = list_nth(args.cast(), nargs - 1);
-            let in_clock;
-            let mut own = GrainChain {
-                clock: PG_CK_PLAIN,
-                keep: 0,
-                stays: ALL_CELLS,
-            };
-            match fid {
-                F_DATE_TRUNC_TEXT_TIMESTAMP | F_DATE_TRUNC_TEXT_TIMESTAMPTZ => {
-                    in_clock = if fid == F_DATE_TRUNC_TEXT_TIMESTAMP {
-                        PG_CK_PLAIN
-                    } else {
-                        PG_CK_LOCAL
-                    };
-                    own.clock = in_clock;
-                    let Some((kp, st)) = grain_unit_from_const(args.cast(), false)? else {
-                        return Ok(None);
-                    };
-                    own.keep = kp;
-                    own.stays = st;
-                }
-                F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT => {
-                    if nargs < 3 {
-                        return Ok(None);
-                    }
-                    arg = list_nth(args.cast(), 1);
-                    in_clock = PG_CK_UTC;
-                    own.clock = PG_CK_UTC;
-                    if !sift_agg_utc_zone(list_nth(args.cast(), 2)) {
-                        return Ok(None);
-                    }
-                    let Some((kp, st)) = grain_unit_from_const(args.cast(), false)? else {
-                        return Ok(None);
-                    };
-                    own.keep = kp;
-                    own.stays = st;
-                }
-                F_EXTRACT_TEXT_DATE
-                | F_EXTRACT_TEXT_TIMESTAMP
-                | F_DATE_PART_TEXT_DATE
-                | F_DATE_PART_TEXT_TIMESTAMP
-                | F_EXTRACT_TEXT_TIMESTAMPTZ
-                | F_DATE_PART_TEXT_TIMESTAMPTZ => {
-                    in_clock = if matches!(
-                        fid,
-                        F_EXTRACT_TEXT_TIMESTAMPTZ | F_DATE_PART_TEXT_TIMESTAMPTZ
-                    ) {
-                        PG_CK_LOCAL
-                    } else {
-                        PG_CK_PLAIN
-                    };
-                    own.clock = PG_CK_NUMBER;
-                    let Some((kp, st)) = grain_unit_from_const(args.cast(), true)? else {
-                        return Ok(None);
-                    };
-                    own.keep = kp;
-                    own.stays = st;
-                }
-                F_TIMEZONE_TEXT_TIMESTAMPTZ => {
-                    in_clock = PG_CK_UTC;
-                    own.clock = PG_CK_PLAIN;
-                    if nargs != 2 || !sift_agg_utc_zone(list_nth(args.cast(), 0)) {
-                        return Ok(None);
-                    }
-                }
-                F_TIMESTAMP_DATE | F_TIMESTAMPTZ_DATE => {
-                    in_clock = PG_CK_PLAIN;
-                    own.clock = if fid == F_TIMESTAMP_DATE {
-                        PG_CK_PLAIN
-                    } else {
-                        PG_CK_LOCAL
-                    };
-                }
-                F_DATE_TIMESTAMP | F_DATE_TIMESTAMPTZ => {
-                    in_clock = if fid == F_DATE_TIMESTAMP {
-                        PG_CK_PLAIN
-                    } else {
-                        PG_CK_LOCAL
-                    };
-                    own.clock = PG_CK_PLAIN;
-                    own.keep = SIFT_AGG_CELL_DAY;
-                }
-                _ => return Ok(None),
-            }
-            let Some(inner) = grain_chain_of(arg, relid)? else {
-                return Ok(None);
-            };
-            let mut out = GrainChain {
-                clock: 0,
-                keep: 0,
-                stays: 0,
-            };
-            let ok = sift_rs_calendar_grain_step(
-                in_clock,
-                own.clock,
-                own.keep,
-                own.stays,
-                inner.clock,
-                inner.keep,
-                inner.stays,
-                &mut out.clock,
-                &mut out.keep,
-                &mut out.stays,
-            );
-            return Ok(ok.then_some(out));
-        }
-        if k != 1 {
-            return Ok(None);
-        }
-        let mut vi = [0u64; 6];
-        let _ = leaf_q(2, n, vi.as_mut_ptr().cast(), 3);
-        let vartype = vi[3] as u32;
-        if (vi[0] as u32) != relid
-            || (vi[2] as u32) != 0
-            || !matches!(vartype, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
-        {
-            return Ok(None);
-        }
-        Ok(Some(GrainChain {
-            clock: if vartype == TIMESTAMPTZOID {
-                PG_CK_UTC
-            } else {
-                PG_CK_PLAIN
-            },
+        let mut arg = list_nth(args.cast(), nargs - 1);
+        let in_clock;
+        let mut own = GrainChain {
+            clock: PG_CK_PLAIN,
             keep: 0,
             stays: ALL_CELLS,
-        }))
+        };
+        match fid {
+            F_DATE_TRUNC_TEXT_TIMESTAMP | F_DATE_TRUNC_TEXT_TIMESTAMPTZ => {
+                in_clock = if fid == F_DATE_TRUNC_TEXT_TIMESTAMP {
+                    PG_CK_PLAIN
+                } else {
+                    PG_CK_LOCAL
+                };
+                own.clock = in_clock;
+                let Some((kp, st)) = grain_unit_from_const(args.cast(), false)? else {
+                    return Ok(None);
+                };
+                own.keep = kp;
+                own.stays = st;
+            }
+            F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT => {
+                if nargs < 3 {
+                    return Ok(None);
+                }
+                arg = list_nth(args.cast(), 1);
+                in_clock = PG_CK_UTC;
+                own.clock = PG_CK_UTC;
+                if !sift_agg_utc_zone(list_nth(args.cast(), 2)) {
+                    return Ok(None);
+                }
+                let Some((kp, st)) = grain_unit_from_const(args.cast(), false)? else {
+                    return Ok(None);
+                };
+                own.keep = kp;
+                own.stays = st;
+            }
+            F_EXTRACT_TEXT_DATE
+            | F_EXTRACT_TEXT_TIMESTAMP
+            | F_DATE_PART_TEXT_DATE
+            | F_DATE_PART_TEXT_TIMESTAMP
+            | F_EXTRACT_TEXT_TIMESTAMPTZ
+            | F_DATE_PART_TEXT_TIMESTAMPTZ => {
+                in_clock = if matches!(
+                    fid,
+                    F_EXTRACT_TEXT_TIMESTAMPTZ | F_DATE_PART_TEXT_TIMESTAMPTZ
+                ) {
+                    PG_CK_LOCAL
+                } else {
+                    PG_CK_PLAIN
+                };
+                own.clock = PG_CK_NUMBER;
+                let Some((kp, st)) = grain_unit_from_const(args.cast(), true)? else {
+                    return Ok(None);
+                };
+                own.keep = kp;
+                own.stays = st;
+            }
+            F_TIMEZONE_TEXT_TIMESTAMPTZ => {
+                in_clock = PG_CK_UTC;
+                own.clock = PG_CK_PLAIN;
+                if nargs != 2 || !sift_agg_utc_zone(list_nth(args.cast(), 0)) {
+                    return Ok(None);
+                }
+            }
+            F_TIMESTAMP_DATE | F_TIMESTAMPTZ_DATE => {
+                in_clock = PG_CK_PLAIN;
+                own.clock = if fid == F_TIMESTAMP_DATE {
+                    PG_CK_PLAIN
+                } else {
+                    PG_CK_LOCAL
+                };
+            }
+            F_DATE_TIMESTAMP | F_DATE_TIMESTAMPTZ => {
+                in_clock = if fid == F_DATE_TIMESTAMP {
+                    PG_CK_PLAIN
+                } else {
+                    PG_CK_LOCAL
+                };
+                own.clock = PG_CK_PLAIN;
+                own.keep = SIFT_AGG_CELL_DAY;
+            }
+            _ => return Ok(None),
+        }
+        let Some(inner) = grain_chain_of(arg, relid)? else {
+            return Ok(None);
+        };
+        let mut out = GrainChain {
+            clock: 0,
+            keep: 0,
+            stays: 0,
+        };
+        let ok = sift_rs_calendar_grain_step(
+            in_clock,
+            own.clock,
+            own.keep,
+            own.stays,
+            inner.clock,
+            inner.keep,
+            inner.stays,
+            &mut out.clock,
+            &mut out.keep,
+            &mut out.stays,
+        );
+        return Ok(ok.then_some(out));
     }
+    if k != 1 {
+        return Ok(None);
+    }
+    let mut vi = [0u64; 6];
+    let _ = leaf_q(2, n, vi.as_mut_ptr().cast(), 3);
+    let vartype = vi[3] as u32;
+    if (vi[0] as u32) != relid
+        || (vi[2] as u32) != 0
+        || !matches!(vartype, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
+    {
+        return Ok(None);
+    }
+    Ok(Some(GrainChain {
+        clock: if vartype == TIMESTAMPTZOID {
+            PG_CK_UTC
+        } else {
+            PG_CK_PLAIN
+        },
+        keep: 0,
+        stays: ALL_CELLS,
+    }))
 }
 pub unsafe extern "C" fn sift_rs_plan_grain_walker_node(n: *mut c_void, ctx: *mut c_void) -> bool {
     if n.is_null() {

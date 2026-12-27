@@ -31,6 +31,7 @@ use sift_abi::pg::INVALID_OID;
 pub(super) use sift_abi::pg::NUMERICOID;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 pub(super) unsafe fn du_drop_fetch_slot(fetch: *mut c_void, slot: *mut sift_abi::HostSlot) {
     let mut er = SiftF2DuReq::default().with_i32s([2]).ptrs((fetch, slot));
@@ -105,33 +106,31 @@ fn tid_set(dst: &mut CItemPointerData, tid64: u64) {
 fn xid_valid(xid: u32) -> bool {
     xid != 0
 }
-pub(super) unsafe fn index_meta(index: *mut HostRel, k: i32) -> SiftF2DuReq {
+pub(super) fn index_meta(index: *mut HostRel, k: i32) -> SiftF2DuReq {
     let mut r = SiftF2DuReq::default().p(0, index).with_i32s([k]);
     du_fast(5, &mut r);
     r
 }
 pub(super) unsafe fn key_init(k: &mut UniqueKey, index: *mut HostRel) -> Result<(), SiftError> {
-    unsafe {
-        let m0 = index_meta(index, -1);
-        let n = m0.i32s[1];
-        k.n = n;
-        k.nulls_not_distinct = m0.i32s[2] != 0;
-        for i in 0..n as usize {
-            let mi = index_meta(index, i as i32);
-            k.collation[i] = mi.u32s[1];
-            k.typbyval[i] = mi.i32s[5] != 0;
-        }
-        let mut r = SiftF2DuReq::default().with_i32s([0, n]).ptrs((
-            index,
-            k.subtype.as_mut_ptr(),
-            k.lt.as_mut_ptr(),
-            k.eq_fn_oid.as_mut_ptr(),
-            k.typlen.as_mut_ptr(),
-        ));
-        du_op_res(11, &mut r)?;
-        k.fmgr_buf = r.p[5];
-        Ok(())
+    let m0 = index_meta(index, -1);
+    let n = m0.i32s[1];
+    k.n = n;
+    k.nulls_not_distinct = m0.i32s[2] != 0;
+    for i in 0..n as usize {
+        let mi = index_meta(index, i as i32);
+        k.collation[i] = mi.u32s[1];
+        k.typbyval[i] = mi.i32s[5] != 0;
     }
+    let mut r = SiftF2DuReq::default().with_i32s([0, n]).ptrs((
+        index,
+        k.subtype.as_mut_ptr(),
+        k.lt.as_mut_ptr(),
+        k.eq_fn_oid.as_mut_ptr(),
+        k.typlen.as_mut_ptr(),
+    ));
+    du_op_res(11, &mut r)?;
+    k.fmgr_buf = r.p[5];
+    Ok(())
 }
 pub(super) unsafe fn key_has_null(k: &UniqueKey, isnull: *const bool) -> bool {
     for i in 0..k.n as usize {
@@ -149,10 +148,7 @@ pub(super) unsafe fn key_equal(
     bn: *const bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        for (i, &ai) in (sift_pg_base::guard::opt_slice(an, k.n as usize))
-            .iter()
-            .enumerate()
-        {
+        for (i, &ai) in (opt_slice(an, k.n as usize)).iter().enumerate() {
             let bi = *bn.add(i);
             if ai || bi {
                 if ai != bi {
@@ -207,7 +203,7 @@ pub(super) unsafe fn registry_key(
         let loc = sift_r3_uniq_rel_locator(index);
         sift_uniq_key_begin(rk, &loc, hash, k.n);
         let n = k.n as usize;
-        for (i, &nl) in sift_pg_base::guard::opt_slice(isnull, n).iter().enumerate() {
+        for (i, &nl) in opt_slice(isnull, n).iter().enumerate() {
             let val = *values.add(i);
             let h64 = if nl {
                 0
@@ -236,7 +232,7 @@ unsafe fn row_key(
         .ptrs((row.index, row.info, slot, row.estate, values, isnull));
     du_op_res(12, &mut r)
 }
-unsafe fn reset_estate(estate: *mut sift_abi::PgExecutorState) -> Result<(), SiftError> {
+fn reset_estate(estate: *mut sift_abi::PgExecutorState) -> Result<(), SiftError> {
     if estate.is_null() {
         return Ok(());
     }
@@ -300,10 +296,7 @@ pub(super) unsafe fn eq_keys(
     keys_buf: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
-        for (i, &nl) in sift_pg_base::guard::opt_slice(isnull, k.n as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &nl) in opt_slice(isnull, k.n as usize).iter().enumerate() {
             let mut r = SiftF2DuReq::default()
                 .with_i32s([
                     4,
@@ -435,11 +428,11 @@ pub(super) unsafe fn published_plan(
 }
 pub(super) unsafe fn probe_staged(
     index: *mut HostRel,
-    rk: *const CUniqKey,
+    rk: &CUniqKey,
     hits: &mut CUniqHits,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_r3_uniq_shm_probe(&*rk, hits)?;
+        sift_r3_uniq_shm_probe(rk, hits)?;
         let mut own: c_int = 0;
         let h = &*hits;
         for i in 0..h.n as usize {
@@ -452,12 +445,12 @@ pub(super) unsafe fn probe_staged(
             host_result!(sift_r3_uniq_stage_flush_try(index))?;
             let loc = sift_r3_uniq_rel_locator(index);
             sift_uniq_shm_release(&loc);
-            sift_r3_uniq_shm_probe(&*rk, hits)?;
+            sift_r3_uniq_shm_probe(rk, hits)?;
         }
         Ok(())
     }
 }
-pub(super) unsafe fn judge(
+pub(super) fn judge(
     c: &mut CUniqConflict,
     dirty_buf: *mut c_void,
     at: CItemPointerData,
@@ -477,7 +470,7 @@ pub(super) unsafe fn judge(
     c.found = if xid_valid(xwait) { 2 } else { 1 };
 }
 /* ---- Public hook replacements for `uniq_ffi/mod.rs` ---- */
-pub unsafe fn sift_r3_uniq_register_shm_cbs_try() -> Result<(), SiftError> {
+pub fn sift_r3_uniq_register_shm_cbs_try() -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default().with_i32s([0]);
     crate::storage::build::du::du_op_res(10, &mut r)
 }
@@ -515,7 +508,7 @@ pub unsafe fn sift_r3_uniq_lru_enter_try(
     filter: *mut c_void,
     entry_out: *mut *mut c_void,
     used_out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = SiftF2DuReq::default()
@@ -553,7 +546,7 @@ pub unsafe fn sift_r3_uniq_fold_tids_try(
     put: CUniqFpPutFn,
     put_arg: *mut c_void,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<bool, SiftError> {
@@ -710,7 +703,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
                         &mut room
                     ))
                 }?;
-                unsafe { reset_mcxt(cx.cast()) };
+                reset_mcxt(cx.cast());
             }
             Ok(())
         })();

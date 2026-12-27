@@ -4,8 +4,8 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
     member: i64,
     keys: *mut i64,
     max: u32,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    n_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_pck2(4);
@@ -97,7 +97,7 @@ struct Pck2IterState {
     prev_key: i64,
 }
 impl Pck2IterState {
-    unsafe fn fetch_block(&mut self, idx: u64, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe fn fetch_block(&mut self, idx: u64, err: &mut SiftErrBuf) -> SiftStatus {
         unsafe {
             sift_f2a_phase_visit_pck2(5);
             crate::try_status!(pck2_read_block(self.s, &self.h, idx, &mut self.blk, err));
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_next(
                 }
                 let bidx = it.blk_idx;
                 it.blk_idx += 1;
-                crate::try_status!(it.fetch_block(bidx, err));
+                crate::try_status!(it.fetch_block(bidx, &mut *err));
                 it.mem_idx = 0;
                 it.cur_mem = it.blk.first_member;
                 it.keys_rem = 0;
@@ -213,7 +213,7 @@ unsafe fn pck2_iter_open_opt(
     s: *const SiftScopeSectionC,
     start_member: Option<i64>,
     out: *mut *mut SiftPairIterC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let Some(h) = (match pck2_begin_open(s, 8, out, err) {
@@ -290,7 +290,7 @@ unsafe fn pck2_iter_open_opt(
 pub unsafe fn sift_rs_f2a_pck2_iter_open(
     s: *const SiftScopeSectionC,
     out: *mut *mut SiftPairIterC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pck2_iter_open_opt(s, None, out, err) }
 }
@@ -298,7 +298,7 @@ pub unsafe fn sift_rs_f2a_pck2_iter_open_from(
     s: *const SiftScopeSectionC,
     start_member: i64,
     out: *mut *mut SiftPairIterC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pck2_iter_open_opt(s, Some(start_member), out, err) }
 }
@@ -388,7 +388,7 @@ pub unsafe fn sift_rs_f2a_spm_iter_open_from(
     pm: *const SiftScopePairMapC,
     start_member: i64,
     out: *mut *mut SiftPairIterC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_pck2(11);

@@ -38,7 +38,7 @@ unsafe fn put_group_key(
 pub unsafe fn sift_r3_dist_dict_create(
     cx: *mut HostMemCtx,
     budget: u64,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -65,7 +65,7 @@ unsafe fn dict_emit_prep(
     }
     unsafe {
         let g = (*c.ds).g;
-        sift_dkey_reset((&raw mut (*g).dkey));
+        sift_dkey_reset(&mut (*g).dkey);
         let st = crate::distinct::key::bytes(&mut *(&raw mut (*g).dkey), bytes, len);
         if !st.is_ok() {
             c.st = st;
@@ -163,7 +163,7 @@ pub(crate) unsafe fn dist_dict_batch(
     take: *const u64,
     valid: *const u64,
     n_raw: u16,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         try_with_dict(
@@ -189,7 +189,7 @@ pub(crate) unsafe fn dist_dict_batch(
 pub unsafe fn sift_r3_dist_dict_part(
     ds: *mut CAggDictSlot,
     src: *const CSiftDictSrc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(dist_dict_part(ds, src), err) }
 }
@@ -209,16 +209,16 @@ pub(crate) unsafe fn dist_dict_part(
 }
 pub unsafe fn sift_r3_dist_dict_exact(
     ds: *mut CAggDictSlot,
-    ok_out: *mut bool,
-    n_out: *mut u64,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    n_out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(dist_dict_exact(ds, ok_out, n_out), err) }
 }
 pub(crate) unsafe fn dist_dict_exact(
     ds: *mut CAggDictSlot,
-    ok_out: *mut bool,
-    n_out: *mut u64,
+    ok_out: &mut bool,
+    n_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         try_with_dict(
@@ -263,7 +263,7 @@ pub unsafe fn sift_r3_dist_plain_row(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_dkey_reset((&raw mut (*g).dkey));
+        sift_dkey_reset(&mut (*g).dkey);
         crate::try_status!(if row_key {
             dkey_append_row(g, (*(*g).spec).agg.add(j as usize), j, argvec, r, err)
         } else {
@@ -319,7 +319,7 @@ pub(crate) unsafe fn group_dist_put_slot_prefix(
                 &raw mut (*g).kbuf,
             )?;
             let plen = (2 * size_of::<u64>() + (*g).kbuf.len) as u32;
-            sift_dkey_reset(k);
+            sift_dkey_reset(&mut *k);
             let mut hdr = [0u8; 20];
             hdr[..4].copy_from_slice(&plen.to_ne_bytes());
             hdr[4..12].copy_from_slice(&nulls.to_ne_bytes());
@@ -346,7 +346,7 @@ pub(crate) unsafe fn group_dist_put_slot_prefix(
                     sl.key[1],
                 )
             };
-            sift_dkey_reset(k);
+            sift_dkey_reset(&mut *k);
             put_group_key(k, nulls, p, len)
         }
     }
@@ -487,7 +487,7 @@ pub(crate) unsafe fn try_drain_gflat_slot(
                 sift_du64g_set_budget(d, sift_du64g_bytes(d));
             }
             sift_du64g_pairs(
-                d,
+                &mut *d,
                 move_pair_cb as *const () as *const c_void,
                 (&raw mut ctx).cast(),
             );
@@ -543,12 +543,12 @@ pub unsafe fn sift_r3_dist_fold_value_pg(
     text: *const u8,
     len: u32,
     is_text: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let set = (*g).set;
         let k = &raw mut (*g).dkey;
-        sift_dkey_reset(k);
+        sift_dkey_reset(&mut *k);
         if (*set).nk > 0 {
             (*g).kbuf.len = 0;
             if (*set).packed {

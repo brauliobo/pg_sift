@@ -87,20 +87,18 @@ pub struct CSiftSegmentWriter {
 }
 /* ---- Direct C-ABI exports (infallible) ---- */
 pub unsafe fn sift_segw_track(
-    w: *mut CSiftSegmentWriter,
+    w: &mut CSiftSegmentWriter,
     progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
     arg: *mut c_void,
 ) {
-    unsafe {
-        (*w).progress = progress;
-        (*w).progress_arg = arg;
-    }
+    w.progress = progress;
+    w.progress_arg = arg;
 }
-pub unsafe fn sift_segw_spool(w: *mut CSiftSegmentWriter, term_bytes: usize) {
-    unsafe { (*w).spool_bytes = term_bytes };
+pub fn sift_segw_spool(w: &mut CSiftSegmentWriter, term_bytes: usize) {
+    w.spool_bytes = term_bytes;
 }
-pub unsafe fn sift_segw_use_arena(w: *mut CSiftSegmentWriter, arena: *mut c_void) {
-    unsafe { (*w).arena = arena };
+pub unsafe fn sift_segw_use_arena(w: &mut CSiftSegmentWriter, arena: *mut c_void) {
+    w.arena = arena;
 }
 pub fn sift_segw_score_ref(w: &CSiftSegmentWriter) -> CSiftScoreRef {
     score_ref_of(w)

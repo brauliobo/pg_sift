@@ -87,7 +87,7 @@ unsafe fn plan_victims_with_dir<T: Copy, G, P>(
     cap: u32,
     out_n: *mut u32,
     out_scanned: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     fn_name: &str,
     should_scan: G,
     plan_fn: P,
@@ -217,7 +217,7 @@ pub(crate) unsafe fn sift_rs_fsm_plan_empty_slabs(
             cap,
             out_n,
             out_scanned,
-            err,
+            &mut *err,
             "sift_rs_fsm_plan_empty_slabs",
             |root| root.chain != 0 || (root.slabs.len() as u32) > SIFT_FSM_KEEP_SLABS,
             |dir, root, max| {
@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_rs_fsm_plan_suffix_trims(
             cap,
             out_n,
             out_scanned,
-            err,
+            &mut *err,
             "sift_rs_fsm_plan_suffix_trims",
             |root| {
                 let nroot = root.slabs.len() as u32;
@@ -353,12 +353,12 @@ pub unsafe fn sift_rs_fsm_append_queue_entries(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_fsm_validate_struct_entries(
-    entries: *const SiftFsmExtent,
-    n: usize,
+pub fn sift_rs_fsm_validate_struct_entries(
+    entries: &[SiftFsmExtent],
+
     struct_epoch: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let slice = { unsafe { crate::guard::opt_slice(entries, n) } };
+    let slice = { entries };
     validate_struct_queue_entries(slice, struct_epoch)
 }
 #[allow(clippy::too_many_arguments)]

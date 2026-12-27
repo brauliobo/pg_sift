@@ -7,6 +7,7 @@ use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::Ordering;
 pub use sift_pg_agg_abi::sys::shm_quar_qset::CQSetView;
+use sift_pg_base::guard::opt_slice;
 use sift_shm::RelFileLocator;
 const QSET_INLINE: usize = 256;
 pub(crate) use crate::abi::consts::INVALID_DSA_POINTER;
@@ -62,7 +63,7 @@ unsafe fn dsa_grow(v: &CQSetView, a: *mut c_void, need: u32) -> bool {
                 ptr::copy_nonoverlapping(v.inline_rel, new_rel, cur_n as usize);
             }
         }
-        sift_rs_qset_hash_rebuild(new_rel, cur_n, new_at, new_hcap);
+        sift_rs_qset_hash_rebuild(opt_slice(new_rel, cur_n as usize), cur_n, new_at, new_hcap);
         *v.rel_dp = new_rel_dp;
         *v.at_dp = new_at_dp;
         *v.cap = new_cap;
@@ -76,7 +77,9 @@ pub unsafe fn sift_rs_qset_add(loc: *const RelFileLocator) -> bool {
         if (*v.dsa_state).load(Ordering::Relaxed) == 0 {
             sift_shm_host_spin_lock(v.spin_lock);
             if (*v.dsa_state).load(Ordering::Relaxed) == 0 {
-                if sift_rs_qset_inline_find(v.inline_rel, *v.n, loc) >= 0 {
+                if sift_rs_qset_inline_find(opt_slice(v.inline_rel, (*v.n) as usize), *v.n, loc)
+                    >= 0
+                {
                     sift_shm_host_spin_unlock(v.spin_lock);
                     return true;
                 }
@@ -110,7 +113,8 @@ pub unsafe fn sift_qset_remove(loc: *const RelFileLocator) {
         if (*v.dsa_state).load(Ordering::Relaxed) == 0 {
             sift_shm_host_spin_lock(v.spin_lock);
             if (*v.dsa_state).load(Ordering::Relaxed) == 0 {
-                let at = sift_rs_qset_inline_find(v.inline_rel, *v.n, loc);
+                let at =
+                    sift_rs_qset_inline_find(opt_slice(v.inline_rel, (*v.n) as usize), *v.n, loc);
                 if at >= 0 {
                     *v.n -= 1;
                     *v.inline_rel.add(at as usize) = *v.inline_rel.add(*v.n as usize);
@@ -125,7 +129,7 @@ pub unsafe fn sift_qset_remove(loc: *const RelFileLocator) {
         if *v.rel_dp == INVALID_DSA_POINTER {
             sift_shm_host_spin_lock(v.spin_lock);
             sift_shm_host_spin_unlock(v.spin_lock);
-            let at = sift_rs_qset_inline_find(v.inline_rel, *v.n, loc);
+            let at = sift_rs_qset_inline_find(opt_slice(v.inline_rel, (*v.n) as usize), *v.n, loc);
             if at >= 0 {
                 *v.n -= 1;
                 *v.inline_rel.add(at as usize) = *v.inline_rel.add(*v.n as usize);
@@ -157,7 +161,7 @@ fn qset_refresh(v: &CQSetView) {
             }
             sift_shm_host_spin_unlock(v.spin_lock);
             if was_inline {
-                sift_rs_qset_mirror_replace(generation, tmp.as_ptr(), n);
+                sift_rs_qset_mirror_replace(generation, opt_slice(tmp.as_ptr(), n as usize));
                 return;
             }
         }
@@ -171,7 +175,7 @@ fn qset_refresh(v: &CQSetView) {
         };
         let generation = (*v.generation).load(Ordering::Relaxed);
         let n = *v.n;
-        sift_rs_qset_mirror_replace(generation, src, n);
+        sift_rs_qset_mirror_replace(generation, opt_slice(src, n as usize));
         sift_shm_host_lwlock_rel(v.dsa_lock);
     }
 }

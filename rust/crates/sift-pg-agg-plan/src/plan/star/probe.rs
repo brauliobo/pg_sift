@@ -171,7 +171,7 @@ pub const fn dict_cache_valid(gd: &CSiftGranuleDict, dict_gen: u64) -> bool {
     gd.gcx_gen != 0 && gd.gcx_gen == dict_gen
 }
 
-pub unsafe fn dict_hash_in_cache(
+pub fn dict_hash_in_cache(
     cache: &mut StarThreadCache,
     gd: &CSiftGranuleDict,
     code: u32,
@@ -652,13 +652,13 @@ const fn part_of_hash(h: u64, nparts: u32) -> u32 {
 /// # Safety
 /// `sh_ptr` and `row_ptr` must be valid.
 pub unsafe fn sift_star_row_part(
-    sh_ptr: *const CSiftStarShape,
-    row_ptr: *const CSiftStarRow,
+    sh_ptr: &CSiftStarShape,
+    row_ptr: &CSiftStarRow,
     nparts: u32,
 ) -> u32 {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let (sh, row) = (&*sh_ptr, &*row_ptr);
+        let (sh, row) = (sh_ptr, row_ptr);
         if star_period(sh.mode) {
             return 0;
         }

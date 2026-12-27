@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_r3_host_wait_event_new(name: *const c_char) -> u32 {
 pub(crate) unsafe fn sift_r3_host_wait_latch(
     wait_event: u32,
     ms: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_wait_latch(u64::from(wait_event), ms, err) }
 }
@@ -104,8 +104,8 @@ pub(crate) fn sift_r3_host_coll_is_utf8_det(collid: u32) -> bool {
 }
 pub(crate) unsafe fn sift_r3_host_coll_ascii_lower_probe(
     collid: u32,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    out_ok: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out_ok, |result| {
@@ -127,8 +127,8 @@ pub(crate) fn sift_r3_host_opclass_memo_slot() -> usize {
 }
 pub(crate) unsafe fn sift_r3_host_get_default_btree_opclass(
     type_oid: u32,
-    out_opclass: *mut u32,
-    err: *mut SiftErrBuf,
+    out_opclass: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::return_value(out_opclass, |result| {
@@ -333,8 +333,7 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
                         note.scan_cost,
                         note.slug,
                         note.reason,
-                        line.as_mut_ptr(),
-                        line.len(),
+                        &mut line,
                     );
                     st_try!(pg::sift_crt_pg_explain_text(
                         es,
@@ -440,7 +439,7 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
         st
     }
 }
-pub unsafe fn sift_explain_init() {
+pub fn sift_explain_init() {
     crate::crt::host::leaf::op_par::init_explain();
 }
 pub unsafe extern "C" fn sift_wait(w: u32, ms: i64) {
@@ -533,7 +532,8 @@ pub(crate) unsafe fn sift_crt_scope_refresh_as_owner(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let prev = sift_rs_r3_follow_set_refreshing(true);
-    let st = unsafe { crate::crt::host::leaf::op_rt::scope_refresh_owner(fcinfo.cast(), err) };
+    let st =
+        unsafe { crate::crt::host::leaf::op_rt::scope_refresh_owner(fcinfo.cast(), &mut *err) };
     let _ = sift_rs_r3_follow_set_refreshing(prev);
     st
 }
@@ -547,7 +547,7 @@ unsafe fn build_check_raise(other: *const c_char, max_len: usize) {
             .cast::<c_char>();
         pg_global::call(|eb| {
             let st = sift_rs_r3_build_guard_check(lib, other, max_len, eb);
-            if st != SiftStatus::Ok && !eb.is_null() {
+            if st != SiftStatus::Ok {
                 (*eb).status = SiftStatus::ErrHostPropagate as u32;
                 (*eb).arg0 = ERRCODE_OBJECT_NOT_IN_PREREQ as u32;
                 return SiftStatus::ErrHostPropagate;
@@ -578,7 +578,7 @@ pub unsafe extern "C" fn sift_bgw_check_build() {
         )
     };
 }
-pub unsafe fn sift_build_guard_init() {
+pub fn sift_build_guard_init() {
     crate::crt::host::leaf::op_par::init_build_guard();
 }
 pub(crate) extern "C" fn sift_crt_census_stmt_begin() {
@@ -594,11 +594,11 @@ pub(crate) fn sift_crt_census_at_exit(has_top: bool) {
     sift_rs_r3_census_at_exit(has_top);
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_memcensus_init() {
+pub fn sift_memcensus_init() {
     crate::crt::host::leaf::op_par::init_census();
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_limits_init() {
+pub fn sift_limits_init() {
     crate::crt::host::leaf::op_par::init_limits();
 }
 #[cfg(feature = "testing")]

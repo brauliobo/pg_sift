@@ -31,6 +31,7 @@ use sift_abi::format::{
 };
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 const SIFT_F24_COMPAT_LATEST: c_int = 1;
 #[repr(C)]
 struct CCompactResult {
@@ -113,7 +114,7 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
                     core::ptr::from_mut(res_cur).cast(),
                     core::ptr::from_mut(joined_cur).cast(),
                     done_cur,
-                    err,
+                    &mut *err,
                 )
             };
             sift_pg_base::try_status!(try_join(
@@ -140,7 +141,12 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
                 }
             }
             if done {
-                sift_pg_base::try_status!(sift_f2d_fsm_release_try(rel, given, ngiven, err));
+                sift_pg_base::try_status!(sift_f2d_fsm_release_try(
+                    rel,
+                    opt_slice(given, ngiven as usize),
+                    ngiven,
+                    &mut *err
+                ));
             }
         }
         if done {
@@ -204,7 +210,7 @@ unsafe fn w4b_mixed_time_nulls(
     part: *const CSiftPart,
     spec: &CSiftPartSpec,
     cut: &CSiftCompactCut,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let slot = cut.slot as usize;
@@ -248,7 +254,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     res_p: *mut u8,
     out_p: *mut u8,
     joined_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *joined_out = false;
@@ -356,7 +362,11 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         sift_pg_base::try_status!(st);
         if p0_sig != sift_f2_spec_key_sig(spec_p)
             || (spec.preagg && sift_f2d_part_section(src[0].cast(), SEC_PREAGG).is_null())
-            || !sift_dv_join_sparse(nrows.as_ptr(), ndead.as_ptr(), n, sift_dead_rewrite_pct)
+            || !sift_dv_join_sparse(
+                opt_slice(nrows.as_ptr(), n.max(0) as usize),
+                ndead.as_ptr(),
+                sift_dead_rewrite_pct,
+            )
         {
             return SiftStatus::Ok;
         }
@@ -454,7 +464,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         sift_pg_base::try_status!(st);
         let mut stripped = 0u64;
         let dv = sift_dv_concat_shifted(
-            dvin.as_ptr(),
+            opt_slice(dvin.as_ptr(), n as usize),
             n,
             out_desc.part_gen,
             dv_gen,
@@ -493,7 +503,7 @@ pub unsafe fn sift_f2d_part_dict_load_str_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     phys_col: c_int,
-    out_dict: *mut *const crate::f2::storage::compact::dict::CPartDict,
+    out_dict: &mut *const crate::f2::storage::compact::dict::CPartDict,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -529,7 +539,7 @@ pub fn sift_f2d_cd_att_bit(attnum: i16) -> u64 {
 pub unsafe fn sift_f2d_corr_row_enabled_try(
     rel: *mut HostRel,
     enabled_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *enabled_out = false;

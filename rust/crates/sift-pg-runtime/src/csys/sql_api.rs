@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_api_am_of(rel: *mut HostRel, am_out: *mut u32) -> 
 }
 pub(crate) unsafe fn sift_rs_api_check_desc(
     natts: c_int,
-    actual_types: *const u32,
+    actual_types: &[u32],
     expected_types: *const u32,
     nmin: c_int,
     ncols: c_int,
@@ -120,10 +120,7 @@ pub(crate) unsafe fn sift_rs_api_check_desc(
         if natts < nmin || natts > ncols {
             return false;
         }
-        for (i, &a) in (sift_pg_base::guard::opt_slice(actual_types, natts as usize))
-            .iter()
-            .enumerate()
-        {
+        for (i, &a) in (actual_types).iter().enumerate() {
             let b = *expected_types.add(i);
             if a != b {
                 return false;
@@ -182,7 +179,7 @@ pub unsafe fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool) {
 pub unsafe fn sift_rs_api_space(
     r: *const CApiRel,
     out_space: *mut CApiSpace,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (rel_ref, mut sp, mut nblocks) = (&*r, CApiSpace::default(), 0i64);
@@ -221,7 +218,7 @@ pub(crate) unsafe fn sift_rs_index_format(
     relid: u32,
     values: *mut usize,
     nulls: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = CApiRel::default();
@@ -267,7 +264,7 @@ pub(crate) unsafe fn sift_rs_index_format(
 pub(crate) unsafe fn sift_rs_parts_exec(
     relid: u32,
     row: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = CApiRel::default();
@@ -291,7 +288,7 @@ pub(crate) unsafe fn sift_rs_space_exec(
     relid: u32,
     values: *mut usize,
     nulls: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = CApiRel::default();
@@ -359,7 +356,7 @@ pub(crate) unsafe fn sift_rs_maintain_f2(
     promoted: *mut i32,
     merged: *mut i32,
     out_handled: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_handled = false;
@@ -388,8 +385,8 @@ pub(crate) unsafe fn sift_rs_maintain_f2(
 }
 pub(crate) unsafe fn sift_rs_maintain_exec(
     relid: u32,
-    res_out: *mut CMaintainResult,
-    err: *mut SiftErrBuf,
+    res_out: &mut CMaintainResult,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut res = zero_maintain_result();

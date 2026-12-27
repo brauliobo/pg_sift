@@ -154,7 +154,7 @@ pub unsafe fn sift_rs_agg_sip_wrap(
     key_slot: c_int,
     stats: *mut CSiftSipStats,
     out: *mut *mut CSiftAggSource,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let raw = sift_host_alloc(
@@ -266,7 +266,7 @@ pub unsafe fn sift_rs_sip_kept_share(
     kept: f64,
     mut osel: f64,
     has_others: bool,
-    top_excess_out: *mut f64,
+    top_excess_out: &mut f64,
 ) -> f64 {
     let k = keys.max(1.0);
     let per_key = (dim_tuples / k).max(1.0);

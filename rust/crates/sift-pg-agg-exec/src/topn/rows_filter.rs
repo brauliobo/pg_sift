@@ -10,11 +10,12 @@ use crate::topn::rows::{
     rows_worst, sift_r3_rows_datum_f4_wide,
 };
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 use sift_vec::VEC_WORDS;
-unsafe fn dict_search(d: &CSiftGranuleDict, p: *const u8, len: u32, strict: bool) -> u32 {
+unsafe fn dict_search(d: &CSiftGranuleDict, p: &[u8], len: u32, strict: bool) -> u32 {
     let (mut lo, mut hi) = (0u32, d.n);
     unsafe {
-        let needle = core::slice::from_raw_parts(p, len as usize);
+        let needle = p;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let s_off = *d.off.add(mid as usize) as usize;
@@ -46,7 +47,7 @@ unsafe fn dict_search(d: &CSiftGranuleDict, p: *const u8, len: u32, strict: bool
 pub unsafe fn code_range(
     r: &CSiftAggRows,
     k0: &CSiftVec,
-    err: *mut sift_abi::SiftErrBuf,
+    err: &mut sift_abi::SiftErrBuf,
 ) -> Result<(u32, u32), sift_abi::SiftStatus> {
     let (mut worst, mut worst_null) = (0u64, false);
     unsafe {
@@ -59,9 +60,12 @@ pub unsafe fn code_range(
         let d = &*k0.dict.cast::<CSiftGranuleDict>();
         let single = one_key(&*r.spec);
         Ok(if r.desc {
-            (dict_search(d, p, len, single), u32::MAX)
+            (
+                dict_search(d, opt_slice(p, len as usize), len, single),
+                u32::MAX,
+            )
         } else {
-            let hi = dict_search(d, p, len, !single);
+            let hi = dict_search(d, opt_slice(p, len as usize), len, !single);
             if hi == 0 { (1, 0) } else { (0, hi - 1) }
         })
     }

@@ -15,8 +15,19 @@ pub struct SiftRsPartLeafPrice {
     pub rows: f64,
     pub tuples: f64,
 }
+fn leaf_price(l: &SiftRsPartLeafPrice) -> PartitionLeafPrice {
+    PartitionLeafPrice {
+        fixed: l.fixed,
+        open: l.open,
+        run: l.run,
+        emit: l.emit,
+        alone: l.alone,
+        rows: l.rows,
+        tuples: l.tuples,
+    }
+}
 pub unsafe fn sift_rs_price_partitioned_scan(
-    leaves: *const SiftRsPartLeafPrice,
+    leaves: &[SiftRsPartLeafPrice],
     nleaves: u32,
     all_alike: bool,
     has_start_prune: bool,
@@ -27,22 +38,11 @@ pub unsafe fn sift_rs_price_partitioned_scan(
     rows_out: &mut f64,
 ) -> bool {
     unsafe {
-        if leaves.is_null() || nleaves == 0 || startup_out.is_null() || total_out.is_null() {
+        if leaves.is_empty() || nleaves == 0 || startup_out.is_null() || total_out.is_null() {
             return false;
         }
-        let slice_in = slice::from_raw_parts(leaves, nleaves as usize);
-        let rust_leaves: Vec<PartitionLeafPrice> = slice_in
-            .iter()
-            .map(|l| PartitionLeafPrice {
-                fixed: l.fixed,
-                open: l.open,
-                run: l.run,
-                emit: l.emit,
-                alone: l.alone,
-                rows: l.rows,
-                tuples: l.tuples,
-            })
-            .collect();
+        let slice_in = leaves;
+        let rust_leaves: Vec<PartitionLeafPrice> = slice_in.iter().map(leaf_price).collect();
         let params = PgCostParams {
             cpu_operator_cost,
             ..PgCostParams::default()

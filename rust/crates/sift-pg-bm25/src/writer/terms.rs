@@ -20,8 +20,8 @@ pub unsafe fn sift_rs_r3_segw_begin_term(
     w: *mut CSiftSegmentWriter,
     term: *const u8,
     len: c_int,
-    out_pw: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out_pw: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let w = &mut *w;
@@ -61,7 +61,7 @@ unsafe extern "C" fn emit_term_trampoline(arg: *mut c_void, info: *const SiftTer
 }
 pub unsafe fn sift_rs_r3_segw_end_term(
     w: *mut CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let w = &mut *w;
@@ -131,8 +131,8 @@ pub unsafe fn sift_rs_r3_segw_begin_range(
     rf: *const CSiftScoreRef,
     mcxt: *mut sift_abi::HostMemCtx,
     f21: bool,
-    out_w: *mut *mut CSiftSegmentWriter,
-    err: *mut SiftErrBuf,
+    out_w: &mut *mut CSiftSegmentWriter,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let raw =
@@ -160,7 +160,7 @@ pub unsafe fn sift_rs_r3_segw_receive_term(
     info: *mut SiftTermInfo,
     read_cb: unsafe extern "C" fn(*mut c_void, *mut c_void, usize),
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut buf = [0u8; 4096];
     unsafe {
@@ -214,19 +214,19 @@ pub unsafe fn sift_rs_r3_segw_receive_term(
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_segw_adopt_fst(
-    w: *mut CSiftSegmentWriter,
+    w: &CSiftSegmentWriter,
     sp: *mut c_void,
     estimate: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { seg_dictw_adopt_fst((*w).dw, sp, estimate, err) }
+    unsafe { seg_dictw_adopt_fst(w.dw, sp, estimate, err) }
 }
 pub unsafe fn sift_rs_r3_segw_range_entry(
     ent: *mut c_void,
     term: *mut u8,
     info: *mut SiftTermInfo,
     out_len: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut tlen = 0u8;
@@ -248,7 +248,7 @@ pub unsafe fn sift_rs_r3_segw_adopt_range(
     ent: *mut c_void,
     nterms: u64,
     rf: *const CSiftScoreRef,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let w = &mut *w;
@@ -327,7 +327,7 @@ pub unsafe fn sift_rs_r3_segw_adopt_range(
 pub unsafe fn sift_rs_r3_segw_finish(
     w: *mut CSiftSegmentWriter,
     entry: *mut SiftSegEntry,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let w = &mut *w;

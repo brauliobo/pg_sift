@@ -101,15 +101,15 @@ pub extern "C" fn sift_rs_wmemo_bytes(_ctx: *mut c_void) -> usize {
     }
 }
 pub unsafe fn sift_rs_wmemo_find(
-    name: *const u8,
-    len: usize,
+    name: &[u8],
+
     nsegs: usize,
     out: *mut SiftWideMemo,
     all_mb: *mut u8,
     tick: u64,
 ) -> bool {
     unsafe {
-        let key = slice::from_raw_parts(name, len);
+        let key = name;
         let h = fnv1a_64(key);
         let mut cache = match WMEMO.lock() {
             Ok(g) => g,
@@ -129,8 +129,8 @@ pub unsafe fn sift_rs_wmemo_find(
         true
     }
 }
-pub unsafe fn sift_rs_wmemo_check(name: *const u8, len: usize, lim: u64) -> bool {
-    let key = unsafe { slice::from_raw_parts(name, len) };
+pub fn sift_rs_wmemo_check(name: &[u8], lim: u64) -> bool {
+    let key = name;
     let h = fnv1a_64(key);
     let cache = match WMEMO.lock() {
         Ok(g) => g,
@@ -187,8 +187,8 @@ pub unsafe fn sift_rs_wmemo_store(
     );
     cache.total_bytes += entry_bytes;
 }
-pub unsafe fn sift_rs_wmemo_hint(name: *const u8, len: usize, k: i64, theta: f32) {
-    let key = unsafe { slice::from_raw_parts(name, len) };
+pub fn sift_rs_wmemo_hint(name: &[u8], k: i64, theta: f32) {
+    let key = name;
     let h = fnv1a_64(key);
     let mut cache = match WMEMO.lock() {
         Ok(g) => g,

@@ -14,7 +14,7 @@ pub(crate) unsafe fn sift_pg_pp_pred_ctx_op(
     atts: *const c_int,
     leaves: *const c_int,
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let mut a = F2AggLeafArgs::ws(2, op);
@@ -40,7 +40,7 @@ pub(crate) unsafe fn sift_pg_pp_collect_query_rels(
     record_covered: bool,
     mark_cov: unsafe extern "C" fn(*mut c_void, usize, c_int),
     add_rel: unsafe extern "C" fn(*mut c_void, usize, u32),
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let mut a = leaf::preaggregate::LeafBPpWalkQ::new(
         level as u64,

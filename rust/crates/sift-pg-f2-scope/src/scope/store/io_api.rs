@@ -21,6 +21,7 @@ use crate::scope::store::unnamed::{
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 /// Prefix of `SiftPartDesc` for reading `part_gen` (first `u64` field).
@@ -106,7 +107,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_fill_layout(
 pub(crate) unsafe fn sift_scope_dj_read_hdr(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
-    out: *mut CScopeDeltaJournalHdr,
+    out: &mut CScopeDeltaJournalHdr,
 ) -> bool {
     let mut ok = false;
     unsafe {
@@ -165,7 +166,7 @@ pub(crate) unsafe fn sift_scope_pck2_cursor_open(
     unsafe { pg_global::result(|| sift_rs_f2b_pck2_cursor_open(c, s)) };
 }
 pub(crate) unsafe fn sift_scope_pck2_cursor_lookup(
-    c: *mut CSiftScopePck2Cursor,
+    c: &mut CSiftScopePck2Cursor,
     member: i64,
     keys: *mut i64,
     max: u32,
@@ -189,7 +190,14 @@ pub unsafe fn sift_scope_route_members_keys(
     unsafe {
         pg_global::result(|| {
             sift_rs_f2b_route_members_keys(
-                m, members, nmembers, keys, nkeys, multi, keyless, nkeyless,
+                m,
+                opt_slice(members, nmembers as usize),
+                nmembers,
+                keys,
+                nkeys,
+                multi,
+                keyless,
+                nkeyless,
             )
         });
     }

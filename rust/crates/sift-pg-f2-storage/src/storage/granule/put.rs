@@ -267,7 +267,7 @@ pub unsafe fn sift_rs_granule_assemble_buf(
 fn encode_all_chunks<B: Clone>(
     nchunks: usize,
     empty: B,
-    mut put_chunk: impl FnMut(&mut B, &mut CChunkRef, c_int, *mut SiftErrBuf) -> SiftStatus,
+    mut put_chunk: impl FnMut(&mut B, &mut CChunkRef, c_int, &mut SiftErrBuf) -> SiftStatus,
 ) -> (Vec<B>, Vec<CChunkRef>, Result<(), sift_host::SiftError>) {
     let mut bodies = vec![empty; nchunks];
     let mut refs = vec![CChunkRef::default(); nchunks];

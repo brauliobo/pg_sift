@@ -598,7 +598,7 @@ fn lock_for_lead(qv: &CCombQueueView) -> bool {
 pub(crate) unsafe fn sift_rs_comb_submit(
     a: *const CCombArena,
     q: *mut c_void,
-    ops: *const CCombOps,
+    ops: &CCombOps,
     ctx: *mut c_void,
     req: *mut CCombHdr,
     used: usize,
@@ -606,7 +606,7 @@ pub(crate) unsafe fn sift_rs_comb_submit(
     saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> i32 {
     unsafe {
-        let (arena, ops_ref) = (&*a, &*ops);
+        let (arena, ops_ref) = (&*a, ops);
         let qv = qview(q);
         if force_lead {
             if !lock_for_lead(&qv) {

@@ -21,7 +21,7 @@ unsafe fn f2as_dyn_typeof_num(
     clause: *const c_void,
     jatt: i16,
     kout: &mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     if clause.is_null() {
         return false;
@@ -86,7 +86,7 @@ unsafe fn f2as_dyn_typeof_num(
 unsafe fn f2as_dyn_host_att(
     host_rf: &SiftF2AsPgReq,
     doc: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> i16 {
     let mut vr = SiftF2AsPgReq::default().p(0, doc.cast_mut());
     if unsafe { sift_f2as_node_info(&mut vr, err) } != SiftStatus::Ok
@@ -129,9 +129,9 @@ unsafe fn f2as_dyn_member_var(
     n: *const c_void,
     want_str: bool,
     aout: &mut i16,
-    kout: *mut *const c_char,
+    kout: &mut *const c_char,
     lout: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let e = unsafe { sift_f2_agg_strip_relabel_node(n) };
     if e.is_null() {
@@ -188,7 +188,7 @@ unsafe fn f2as_dyn_extract_int(
     kout: &mut *const c_char,
     lout: &mut u32,
     cg: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let mut e = unsafe { sift_f2_agg_strip_relabel_node(n) };
     let mut gk = ptr::null();
@@ -275,7 +275,7 @@ unsafe fn dyn_member_side(
     node: *mut c_void,
     attno: &mut i16,
     key: &mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     if unsafe {
         f2as_dyn_member_var(
@@ -302,8 +302,8 @@ unsafe fn dyn_member_side(
 pub unsafe fn sift_f2as_pg_agg_dyn_preds(
     spec: *const c_void,
     host: *mut c_void,
-    n_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    n_out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> *const c_void {
     let agg_spec = spec.cast::<sift_pg_agg_exec::abi::spec::CSiftAggSpec>();
 

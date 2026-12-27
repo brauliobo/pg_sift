@@ -95,7 +95,7 @@ unsafe fn cow_decode_block(
     bidx: u64,
     raw_buf: &mut Vec<u8>,
     out: &mut CowBlockBuf,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut blk = SiftPairBlockV2C::default();
@@ -155,7 +155,7 @@ unsafe fn cow_decode_block(
     }
 }
 impl CowOverlayState {
-    unsafe fn ensure_cached_blk(&mut self, bidx: u64, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe fn ensure_cached_blk(&mut self, bidx: u64, err: &mut SiftErrBuf) -> SiftStatus {
         if self.cached_blk == bidx {
             return SiftStatus::Ok;
         }
@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
     first: *mut u64,
     end: *mut u64,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = {
@@ -254,18 +254,18 @@ unsafe fn cow_walk_blocks_range(
             &mut bidx,
             ptr::null_mut(),
             &mut found,
-            err,
+            &mut *err,
         ));
         if !found {
             bidx = 0;
         }
         while bidx < p.h.nblocks {
             let mut blk = SiftPairBlockV2C::default();
-            crate::try_status!(pck2_read_block(&p.sec, &p.h, bidx, &mut blk, err));
+            crate::try_status!(pck2_read_block(&p.sec, &p.h, bidx, &mut blk, &mut *err));
             if blk.first_member > hi {
                 return SiftStatus::Ok;
             }
-            crate::try_status!(p.ensure_cached_blk(bidx, err));
+            crate::try_status!(p.ensure_cached_blk(bidx, &mut *err));
             match on_block(p) {
                 Ok(true) => {}
                 Ok(false) => return SiftStatus::Ok,
@@ -281,7 +281,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
     lo: i64,
     hi: i64,
     hit_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = {
@@ -328,7 +328,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
                     crate::try_status!(spm_ordinal_at_res(edr, j, &mut ord, err));
                     let mut kv = 0i64;
                     crate::try_status!(spm_key_of_res(edr, ord, &mut kv, err));
-                    crate::try_status!(sift_f2a_cow_call_scan_cb(cb, ctx, sp.id, kv, err));
+                    crate::try_status!(sift_f2a_cow_call_scan_cb(cb, ctx, sp.id, kv, &mut *err));
                 }
                 SiftStatus::Ok
             });
@@ -349,7 +349,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
                     let k = p.cblk.keys[r];
                     let mult = p.cblk.mults[r];
                     for _ in 0..mult {
-                        crate::check_status(sift_f2a_cow_call_scan_cb(cb, ctx, m, k, err))?;
+                        crate::check_status(sift_f2a_cow_call_scan_cb(cb, ctx, m, k, &mut *err))?;
                     }
                 }
             }
@@ -370,7 +370,7 @@ unsafe fn cow_stage_emit_member(
     any_mult: &mut bool,
     new_members: &mut u64,
     new_pairs: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nr = keys.len() as u32;
@@ -445,7 +445,7 @@ unsafe fn cow_emit_edited_member(
     em: &mut Vec<u64>,
     new_members: &mut u64,
     new_pairs: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if p.edits.is_null() {

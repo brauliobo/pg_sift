@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_scope_merge(job: *const SiftScopeMergeJobC, out: *mut 
     }
 }
 pub(crate) unsafe fn sift_scope_build_seed_strs(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     strs: *const *const c_char,
     lens: *const u32,
     n: u32,
@@ -124,10 +124,10 @@ pub unsafe extern "C" fn sift_scope_entity_month_cube(
 pub unsafe extern "C" fn sift_scope_inline_pool_cap(maint_eighth: u64) -> u64 {
     crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap(maint_eighth)
 }
-pub(crate) unsafe fn sift_scope_member_iter_open(m: *const SiftScopeMetaC) -> *mut SiftPairIterC {
+pub(crate) unsafe fn sift_scope_member_iter_open(m: &SiftScopeMetaC) -> *mut SiftPairIterC {
     unsafe {
         rs_out(ptr::null_mut(), |o, eb| {
-            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_scope_member_iter_open(&*m, o, eb)
+            crate::f2::cube::pair_ckpt::view::sift_rs_f2a_scope_member_iter_open(m, o, eb)
         })
     }
 }
@@ -299,7 +299,7 @@ pub(crate) unsafe extern "C" fn sift_scpool_borrow(
 ) -> bool {
     unsafe {
         rs_out(false, |o, eb| {
-            crate::f2::cube::pool::sift_rs_f2a_scpool_borrow(arg, s, off, len, o, eb)
+            crate::f2::cube::pool::sift_rs_f2a_scpool_borrow(arg, &*s, off, len, o, eb)
         })
     }
 }

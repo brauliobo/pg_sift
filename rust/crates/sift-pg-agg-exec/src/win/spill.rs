@@ -31,7 +31,7 @@ pub unsafe fn sift_rs_win_spill_codec_new(
     esz: *const usize,
     typbyval: *const bool,
     n_ord: c_int,
-    ord_slots: *const c_int,
+    ord_slots: &[c_int],
     ord_desc: *const bool,
     ord_nulls_first: *const bool,
     can_raw_keys: bool,
@@ -41,10 +41,7 @@ pub unsafe fn sift_rs_win_spill_codec_new(
         let nc = ncols.max(0) as usize;
         let no = n_ord.max(0) as usize;
         let codec = {
-            let slots_u: Vec<usize> = opt_slice(ord_slots, no)
-                .iter()
-                .map(|&s| s.max(0) as usize)
-                .collect();
+            let slots_u: Vec<usize> = ord_slots.iter().map(|&s| s.max(0) as usize).collect();
             WinSpillCodec::new(
                 opt_slice(types, nc),
                 opt_slice(esz, nc),

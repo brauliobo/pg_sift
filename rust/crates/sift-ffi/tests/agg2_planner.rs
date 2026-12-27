@@ -393,9 +393,9 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
         safe_hi: 100,
     };
     // SAFETY: valid pointer.
-    assert!(unsafe { sift_agg_time_bound_zone_safe(&tb, -50, 50) });
+    assert!(sift_agg_time_bound_zone_safe(&tb, -50, 50));
     // SAFETY: valid pointer.
-    assert!(!unsafe { sift_agg_time_bound_zone_safe(&tb, -200, 50) });
+    assert!(!sift_agg_time_bound_zone_safe(&tb, -200, 50));
 
     // Unnest rules
     assert!(sift_agg_table_elem_type(25) && !sift_agg_table_elem_type(1700));

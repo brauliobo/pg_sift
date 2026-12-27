@@ -43,6 +43,8 @@ use sift_f2_agg::preagg::source_rank::{collect_global_member_skips, stored_try_p
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_plan::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
@@ -153,8 +155,8 @@ pub(crate) unsafe fn close_stored_inner(pa: *mut CSiftAggPreagg, err: *mut SiftE
                 }
             }
         }
-        stored_close_inner(&mut par.stored, err);
-        stored_close_inner(&mut par.month_stored, err);
+        stored_close_inner(&mut par.stored, &mut *err);
+        stored_close_inner(&mut par.month_stored, &mut *err);
     }
 }
 pub(super) fn merge_delta_stats(dst: &mut CSiftDeltaStats, src: &CSiftDeltaStats) {
@@ -268,7 +270,7 @@ unsafe fn stored_plan_preds_ok(
                 or.preds.cast(),
                 or.npreds,
                 &mut implied,
-                err,
+                &mut *err,
             );
         }
         return_on_error!(err, false);
@@ -374,7 +376,7 @@ unsafe fn row_open_month_partner(
                     found = true;
                     break;
                 }
-                stored_close_inner(&mut st, err);
+                stored_close_inner(&mut st, &mut *err);
                 if has_err(err) {
                     break;
                 }
@@ -610,7 +612,7 @@ pub(crate) unsafe fn try_stored_inner(
             && part_hdr_ngranules(or.part.cast()) != 1
             && preagg_record_unit(&par.stored, record, or.desc.cast())
                 != SIFT_PREAGG_UNIT_PER_GRANULE
-            && !preagg_offer_reads_partials(&par.stored, record, &*o)
+            && !preagg_offer_reads_partials(&par.stored, &*record, &*o)
         {
             record = ptr::null();
             why = SIFT_PREAGG_FB_PART_MULTI_GRANULE;
@@ -666,8 +668,8 @@ unsafe fn fold_global(
         if n <= 0 || members <= 0 || members > n {
             return false;
         }
-        let chk = fill_live_checks(parts, n as usize);
-        let skip_sl = sift_pg_base::guard::opt_slice_mut(skip, n as usize);
+        let chk = fill_live_checks(opt_slice(parts, n as usize), n as usize);
+        let skip_sl = opt_slice_mut(skip, n as usize);
         let Some((ns, ng)) = collect_global_member_skips(&chk, members as usize, skip_sl) else {
             return false;
         };
@@ -721,9 +723,9 @@ pub(crate) unsafe fn preagg_cover_inner(
             );
             return_on_error!(err, ptr::null());
         }
-        let store = store_open_inner(base.cast(), err);
+        let store = store_open_inner(base.cast(), &mut *err);
         let mut plan = if !has_err(err) {
-            pg_plan_cache_get(base.cast(), store, false, heap == base.cast(), err)
+            pg_plan_cache_get(base.cast(), store, false, heap == base.cast(), &mut *err)
         } else {
             ptr::null()
         };
@@ -755,7 +757,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         );
         return_on_error!(err, ptr::null());
         if n > 1 {
-            let sl = sift_pg_base::guard::opt_slice_mut(units, n as usize);
+            let sl = opt_slice_mut(units, n as usize);
             sift_host::sort::sort_by_key(&mut sl[..], |u| (*u.desc).part_gen);
         }
         let skipped = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false).cast::<u64>();

@@ -73,7 +73,7 @@ pub(crate) unsafe fn sift_pg_xid_horizon_settled_batch(
     hz_u64: u64,
     dg: *const CScopeDvGran,
     settled_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_copy(err, || {
@@ -128,7 +128,7 @@ pub(crate) unsafe fn sift_pg_manifest_find_part_descs(
     descs_out: *mut CSiftPartDesc,
     pids_out: *mut u32,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ctx = AbsFindCtx {
         gens,
@@ -150,8 +150,8 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
     d: *const CSiftPartDesc,
     part_id: u32,
     part: *mut sift_pg_col::host::types::CSiftPart,
-    dv_out: *mut *mut CScopeDv,
-    err: *mut SiftErrBuf,
+    dv_out: &mut *mut CScopeDv,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *dv_out = ptr::null_mut();
@@ -182,10 +182,10 @@ pub(crate) unsafe fn sift_pg_gran_counted_check(
     cells: *const SiftScopeAbsorbedCellC,
     nc: u32,
     gm: *const c_void,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *ok_out = false };
+    *ok_out = false;
     if nc == 0 {
         return SiftStatus::Ok;
     }
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_pg_gran_counted_check(
             }
         }
     }
-    unsafe { *ok_out = ok && k == nc };
+    *ok_out = ok && k == nc;
     SiftStatus::Ok
 }
 pub(crate) unsafe fn sift_pg_deltas_unread_part(
@@ -221,7 +221,7 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
     hz_u64: u64,
     bloom: u64,
     unread_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *unread_out = false;
@@ -294,7 +294,7 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
     ng: u32,
     hz_u64: u64,
     map_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *map_out = ptr::null_mut();
@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_pg_cd_gran_cells(
     g: u32,
     cells_out: &mut *mut SiftScopeAbsorbedCellC,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *cells_out = ptr::null_mut();
@@ -368,7 +368,7 @@ pub(crate) unsafe fn sift_pg_cd_gran_cells(
 }
 unsafe fn next_non_remap_patch(
     it: &mut [u64; 9],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<(u16, i16, u8, i64)>, SiftStatus> {
     loop {
         let mut a_i0: i64 = 0;
@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
     m: *const c_void,
     snap: *mut sift_abi::HostSnap,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *n_out = u32::MAX;
@@ -450,7 +450,7 @@ pub(crate) unsafe fn sift_pg_replace_gran_patches(
     patts_out: &mut *mut i16,
     prows_out: &mut *mut u32,
     npat_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = [0u64; 9];
     crate::try_status!(unsafe { crate::scope::store::pg::pg_cd_iter_init(&mut it, gm, err) });

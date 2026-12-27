@@ -117,7 +117,7 @@ pub unsafe fn cc_cd_fits_read_try(
             let r = sift_col_delta_disk_reader(&mut d);
             let (mut rows, mut why) = (0u64, ptr::null());
             (sift_rs_walk_reverse_run(
-                a_p,
+                &*a_p,
                 ptr::from_ref(&r),
                 sift_pg_cd_walk_rev_read_try,
                 sift_pg_cd_walk_rev_visit_try,
@@ -154,7 +154,7 @@ pub unsafe fn cc_cd_fits_read_try(
     }
 }
 /* ---- GCache (Granule / Frame / Row-Pack) host hooks ---- */
-pub unsafe fn gc_g_init() {
+pub fn gc_g_init() {
     let cx = init_cache_kind(c"sift cache f2 table granules", &GC_G_KIND.0, true);
     let mut s = CACHE_CX.get();
     s.gc_g_cx = cx.cast();
@@ -340,7 +340,7 @@ pub unsafe fn gc_g_track_uncached_try(gb: *mut c_void) -> Result<(), sift_host::
     }
 }
 pub unsafe fn gc_g_adopt_and_attach_try(
-    k: *const GKey,
+    k: &GKey,
     gb: *mut c_void,
     eo: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -406,7 +406,7 @@ pub unsafe fn gc_g_release_hold(e_raw: *mut c_void) {
 pub unsafe fn gc_g_refcnt(gb: *const c_void) -> i64 {
     i64::from(unsafe { *gb.byte_add(8).cast::<u32>() })
 }
-pub unsafe fn gc_f_init() {
+pub fn gc_f_init() {
     let cx = init_cache_kind(c"sift cache f2 table frames", &GC_F_KIND.0, true);
     let mut s = CACHE_CX.get();
     s.gc_f_cx = cx.cast();
@@ -418,7 +418,7 @@ pub unsafe fn gc_f_key(
     ph: c_int,
     row: u16,
     k: *mut FKey,
-    wi: *mut u16,
+    wi: &mut u16,
     rh: *mut u32,
 ) -> bool {
     unsafe {
@@ -466,9 +466,9 @@ pub unsafe fn gc_f_inflate_try(
     fr: u32,
     oo: *mut *mut u32,
     bo: *mut *mut c_char,
-    ns: *mut u32,
-    fo: *mut *mut f64,
-    eb_out: *mut usize,
+    ns: &mut u32,
+    fo: &mut *mut f64,
+    eb_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let fcx = CACHE_CX.get().gc_f_cx;
@@ -546,9 +546,9 @@ pub unsafe fn gc_f_install_unkept_try(
     bb: *const c_char,
     ns: u32,
     f8: *const f64,
-    oo: *mut *mut u32,
-    bo: *mut *mut c_char,
-    fo: *mut *mut f64,
+    oo: &mut *mut u32,
+    bo: &mut *mut c_char,
+    fo: &mut *mut f64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         gc_f_drop_unkept();
@@ -600,7 +600,7 @@ pub unsafe fn gc_f_copy_keep_try(
         Ok(())
     }
 }
-pub unsafe fn gc_b_init() {
+pub fn gc_b_init() {
     let cx = init_cache_kind(c"sift cache f2 table row pack blocks", &GC_B_KIND.0, true);
     let mut s = CACHE_CX.get();
     s.gc_b_cx = cx.cast();
@@ -610,7 +610,7 @@ pub unsafe fn gc_b_key(
     rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
     blk: u32,
-    uc: *mut bool,
+    uc: &mut bool,
     rh: *mut u32,
     k: *mut BKey,
 ) {
@@ -670,7 +670,7 @@ pub unsafe fn gc_b_read_cached_try(
     rel: *mut sift_abi::HostRel,
     pin: *mut c_void,
     blk: u32,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let bcx = CACHE_CX.get().gc_b_cx;
@@ -687,7 +687,7 @@ pub unsafe fn gc_locate_checked_try(
     s: *mut c_void,
     tid: u64,
     loc: *mut c_void,
-    ok: *mut bool,
+    ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let found = locate_checked_packed_res(

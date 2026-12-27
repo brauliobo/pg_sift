@@ -44,11 +44,11 @@ pub fn sift_rs_two_stream_date_bounds(
     *lo_out = lo;
     *hi_out = hi;
 }
-pub unsafe fn sift_rs_two_stream_trunc_unit_ok(name: *const u8, len: usize) -> bool {
-    if name.is_null() || len == 0 {
+pub fn sift_rs_two_stream_trunc_unit_ok(name: &[u8], len: usize) -> bool {
+    if name.is_empty() || len == 0 {
         return false;
     }
-    two_stream_trunc_unit_supported(unsafe { slice::from_raw_parts(name, len) })
+    two_stream_trunc_unit_supported(name)
 }
 pub unsafe fn sift_rs_unnest_find_map_dict(
     codes: *const u32,

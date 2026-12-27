@@ -21,7 +21,7 @@ use std::collections::BinaryHeap;
 pub(crate) unsafe fn tail_wbuf_terms_rs(
     l: &CEvalLeaf,
     out: *mut *mut CLeafTerm,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     if l.mtab.is_null() {
         return Ok(0);
@@ -160,7 +160,7 @@ unsafe fn stream_next(
     l: &CEvalLeaf,
     hi: *const u8,
     hilen: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     ts.more = false;
     if ts.seg.is_null() {
@@ -231,7 +231,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
     l: &mut CEvalLeaf,
     tt_opt: Option<&mut CTopTerms>,
     nterms_out: Option<&mut u64>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<f64, SiftStatus> {
     let ns = p.nsegs as usize;
     let mut acc = WideAcc {
@@ -466,7 +466,7 @@ pub(crate) unsafe fn tail_weigh_top_rs(
     l: &mut CEvalLeaf,
     tt: &mut CTopTerms,
     nterms: Option<&mut u64>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<f64, SiftStatus> {
     unsafe {
         tt.e = eval_max_expansions().clamp(1, WIDE_MAX_MAX);
@@ -496,7 +496,7 @@ pub(crate) unsafe fn tail_top_install_rs(
     l: &mut CEvalLeaf,
     tt: &mut CTopTerms,
     w: f32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let nt = tt.n.max(0) as usize;

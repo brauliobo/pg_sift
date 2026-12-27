@@ -38,6 +38,8 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::pg_rs_call;
 use std::collections::HashSet;
 pub(crate) unsafe fn sift_f2s_cached_slab_cells(
@@ -70,18 +72,16 @@ pub(crate) unsafe fn sift_f2s_cached_slab_cells(
                 crate::try_status!(sift_pg_w5a_href_rows(
                     p.rel,
                     p.snap,
-                    want_tids.as_ptr(),
+                    opt_slice(want_tids.as_ptr(), (cnt as u32) as usize),
                     cnt as u32,
                     rb,
                     eb
                 ));
                 let rb_tid = *rb.byte_add(24).cast::<*const u64>();
                 if !sift_rs_f2b_match_slab_tids(
-                    want_tids.as_ptr(),
-                    cnt as u32,
-                    rb_tid,
-                    (*rb).n as u32,
-                    at_arr.as_mut_ptr(),
+                    opt_slice(want_tids.as_ptr(), (cnt as u32) as usize),
+                    opt_slice(rb_tid, ((*rb).n as u32) as usize),
+                    opt_slice_mut(at_arr.as_mut_ptr(), (cnt as u32) as usize),
                     &mut missing_tid,
                 ) {
                     return sift_pg_invariant_fail(
@@ -499,7 +499,7 @@ pub(crate) unsafe fn sift_f2s_live_cube_lookup(
     unfiltered_excl: bool,
     distinct: bool,
     out: *mut SiftScopeCubeAccC,
-    have: *mut bool,
+    have: &mut bool,
 ) -> bool {
     unsafe {
         if !ensure_live_sig(p_ptr) {
@@ -534,7 +534,7 @@ pub(crate) unsafe fn sift_f2s_live_cube_store(
         }
         let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct);
         sift_scope_live_cube_put(
-            &raw const key,
+            &key,
             (*p_ptr).snap,
             *parts_field::<bool>(p_ptr, OFF_PARTS_LIVE_ALL_SETTLED),
             *parts_field::<u64>(p_ptr, OFF_PARTS_LIVE_SETTLED_AFTER),

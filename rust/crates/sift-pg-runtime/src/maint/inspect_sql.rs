@@ -248,7 +248,7 @@ pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_cha
     let mwp = leaf_q(1, ptr::null(), ptr::null(), 11) as i64 as c_int;
     if unsafe {
         sift_rs_maint_worker_blocker_fmt(
-            diag,
+            &*diag,
             recovery_in_progress(),
             mwp,
             buf.as_mut_ptr(),

@@ -548,8 +548,8 @@ pub fn match_planned(
         Ok(q)
     }
 }
-pub fn match_pairs_table_oid(p: *const CScopePlan) -> Result<u32, SiftError> {
-    let pl = unsafe { &*p };
+pub fn match_pairs_table_oid(p: &CScopePlan) -> Result<u32, SiftError> {
+    let pl = p;
     let rte = if !pl.pairs_query.is_null() {
         list_nth(scope_pg::query_fields(p2u(pl.pairs_query), 0)?[1], 0)?
     } else {

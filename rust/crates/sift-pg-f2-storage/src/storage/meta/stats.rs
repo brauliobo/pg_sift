@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
     mblobs: *const *const c_void,
     mlens: *const u64,
     n: i32,
-    len: *mut u64,
+    len: &mut u64,
 ) -> *mut c_void {
     unsafe {
         if n <= 0 || blobs.is_null() || lens.is_null() {
@@ -485,7 +485,7 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
             );
             ptr::write_unaligned(nulls.add(c * 8).cast::<u64>(), acc_nulls[c]);
         }
-        sift_pg_base::guard::write_opt(len, size);
+        *len = size;
         out.cast()
     }
 }

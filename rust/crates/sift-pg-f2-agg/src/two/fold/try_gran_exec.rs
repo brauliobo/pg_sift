@@ -239,7 +239,7 @@ unsafe fn two_preagg_try_cube(
                 ctx.pb.nn_check_cube,
                 read_slot,
                 &mut gn,
-                err,
+                &mut *err,
             );
             if err_failed(err)
                 || !got
@@ -263,7 +263,7 @@ unsafe fn two_preagg_try_cube(
                     ctx.pb.cube,
                     read_slot,
                     &mut gn,
-                    err,
+                    &mut *err,
                 );
                 if err_failed(err)
                     || (got && gran_nulls_all_have(&gn, (*ctx.pb.pp).hdr.flags, sub_dim))
@@ -295,7 +295,7 @@ unsafe fn two_preagg_try_cube(
                 star,
                 spec_key,
                 &mut gran,
-                err,
+                &mut *err,
             );
         } else if !star.is_null() {
             sift_f2pg_two_gran_read(
@@ -306,7 +306,7 @@ unsafe fn two_preagg_try_cube(
                 true,
                 star,
                 &mut gran,
-                err,
+                &mut *err,
             );
             gran.read_key = spec_key;
         } else {
@@ -318,7 +318,7 @@ unsafe fn two_preagg_try_cube(
                 true,
                 ptr::null(),
                 &mut gran,
-                err,
+                &mut *err,
             );
         }
         if !err_failed(err) {
@@ -349,7 +349,7 @@ unsafe fn two_preagg_try_cube(
                     ctx.pb.dict.as_ptr(),
                     &reads,
                     &mut gran,
-                    err,
+                    &mut *err,
                 ) {
                     gran.ncells = 0;
                 }
@@ -379,7 +379,7 @@ unsafe fn two_preagg_try_cube(
                 {
                     let ssel = if !ctx.shared.is_null() {
                         two_preagg_shared_sel_get(
-                            ctx, o, cd, &gran, read_rel, read_gen, read_slot, err,
+                            ctx, o, cd, &gran, read_rel, read_gen, read_slot, &mut *err,
                         )
                     } else {
                         ptr::null_mut()
@@ -525,7 +525,7 @@ unsafe fn two_preagg_try_bound(
 pub(crate) unsafe fn two_preagg_try_granule_rs(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         if !sift_agg_group_takes_cells(ctx.outer_group.cast()) || !two_preagg_pair_gran_ok(ctx, o) {
@@ -577,7 +577,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_try_granule(
         let _ = {
             let _f = || {
                 if !arg.is_null() && !o.is_null() {
-                    ok = two_preagg_try_granule_rs(&mut *arg.cast::<CTwoPreaggCtx>(), o, err);
+                    ok = two_preagg_try_granule_rs(&mut *arg.cast::<CTwoPreaggCtx>(), o, &mut *err);
                 }
                 Ok(())
             };

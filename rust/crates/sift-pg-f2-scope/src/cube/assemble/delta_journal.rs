@@ -61,7 +61,14 @@ pub(super) unsafe fn refresh_try_delta_journal(
             let mut tmp_o = 0u32;
             let mut found_p = ptr::null();
             let st = unsafe {
-                sift_rs_f2a_scope_l2_find_ord(ov, pl.key, &mut tmp_r, &mut tmp_o, &mut found_p, err)
+                sift_rs_f2a_scope_l2_find_ord(
+                    &*ov,
+                    pl.key,
+                    &mut tmp_r,
+                    &mut tmp_o,
+                    &mut found_p,
+                    err,
+                )
             };
             if !st.is_ok() || !found_p.is_null() {
                 return st;
@@ -184,7 +191,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
                     status = unsafe {
                         join_key_plain(
                             dst,
-                            job,
+                            &*job,
                             fresh,
                             &kp,
                             pl.old_ord,
@@ -229,8 +236,9 @@ pub(super) unsafe fn refresh_try_delta_journal(
                     }
                     if status.is_ok() && has_f {
                         let mut ford = 0u32;
-                        status =
-                            unsafe { sift_rs_f2a_scope_root_ordinal(fresh, &fbuf, &mut ford, err) };
+                        status = unsafe {
+                            sift_rs_f2a_scope_root_ordinal(&*fresh, &fbuf, &mut ford, err)
+                        };
                         if status.is_ok() {
                             status = unsafe {
                                 sift_rs_f2a_pcw_copy_key_filtered(

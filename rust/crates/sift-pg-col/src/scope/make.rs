@@ -317,7 +317,7 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_rs_scope_journal_alter(index: *mut HostRel, eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_scope_journal_alter(index: *mut HostRel, eb: &mut SiftErrBuf) -> SiftStatus {
     {
         let _f = || unsafe { host_result!(super::host_b2::journal_alter_check(index.cast())) };
         unsafe { sift_pg_base::guard::run_ffi(eb, _f) }

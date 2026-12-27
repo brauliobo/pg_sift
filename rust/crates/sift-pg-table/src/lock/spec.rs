@@ -3,7 +3,6 @@ pub use crate::common::SIFT_SPEC_ACTIVE;
 use crate::lock::touched::collect_staged_tids_for;
 use core::ffi::c_int;
 pub use sift_pg_base::abi::consts::SIFT_SPEC_NONE;
-use sift_pg_base::guard::opt_slice_mut;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{
     RowLockEntry, SpecProbe, rowlock_dirty_probe_entry, rowlock_peek_entry, rowlock_range_bounds,
@@ -32,8 +31,8 @@ pub unsafe fn sift_spec_aborted(e: *mut RowLockEntry) {
 pub unsafe fn sift_spec_probe(
     e: *mut RowLockEntry,
     inserter_running: bool,
-    xmin: *mut u32,
-    token: *mut u32,
+    xmin: &mut u32,
+    token: &mut u32,
 ) -> c_int {
     unsafe {
         let Some(entry) = e.as_mut() else {
@@ -46,8 +45,8 @@ pub unsafe fn sift_spec_probe(
                 xmin: x,
                 token: tok,
             } => {
-                sift_pg_base::guard::write_opt(xmin, x);
-                sift_pg_base::guard::write_opt(token, tok);
+                *xmin = x;
+                *token = tok;
                 SIFT_SPEC_ACTIVE
             }
         }
@@ -87,11 +86,9 @@ pub unsafe fn sift_rs_rowlock_dirty_probe_entry(
 }
 pub unsafe fn sift_rs_rowlock_staged_collect(
     loc: *const RelFileLocator,
-    out_tids: *mut u64,
-    cap: u32,
+    out_tids: &mut [u64],
 ) -> u32 {
-    let (Some(&loc_ref), dst) = (unsafe { (loc.as_ref(), opt_slice_mut(out_tids, cap as usize)) })
-    else {
+    let (Some(&loc_ref), dst) = (unsafe { (loc.as_ref(), out_tids) }) else {
         return 0;
     };
     if dst.is_empty() {

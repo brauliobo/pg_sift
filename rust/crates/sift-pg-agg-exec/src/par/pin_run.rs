@@ -50,6 +50,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 /* ---- 4. SiftAggPinRun ---- */
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -265,7 +267,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                         (*r).d.gs.strs != 0,
                         u32::from((*r).d.gs.nk) + u32::from((*r).d.gs.nsum),
                         sift_pin_win_rows((*r).win),
-                        sift_agg_gsink_record_bytes(&raw const (*r).d.gs),
+                        sift_agg_gsink_record_bytes(&(*r).d.gs),
                         (*r).d.scratch_bytes,
                         nt,
                         &raw mut state,
@@ -437,13 +439,13 @@ pub unsafe fn sift_agg_pin_fold_row(
             };
             sift_rs_par_pin_fold_accs(
                 naggs as i32,
-                kinds.as_ptr(),
+                opt_slice(kinds.as_ptr(), (naggs as i32).max(0) as usize),
                 n_slots,
                 v_slots,
                 (*row).count,
-                (*row).sum.as_ptr(),
+                opt_slice((*row).sum.as_ptr(), nsum.max(0) as usize),
                 nsum,
-                acc.as_mut_ptr(),
+                opt_slice_mut(acc.as_mut_ptr(), (naggs as i32).max(0) as usize),
             );
             c_try(|| sift_agg_group_fold_rec(g, key, str_in, kn, acc.as_ptr()))
         });
@@ -462,9 +464,9 @@ pub unsafe fn sift_agg_pin_fold_words(
             (*sh).nk,
             (*sh).gs.strs,
             (*row).key.as_ptr(),
-            (*row).str_vals.as_ptr(),
+            opt_slice((*row).str_vals.as_ptr(), (*sh).nk.max(0) as usize),
             key.as_mut_ptr(),
-            str_in.as_mut_ptr(),
+            opt_slice_mut(str_in.as_mut_ptr(), (*sh).nk.max(0) as usize),
         );
         sift_agg_pin_fold_row(g, spec, row, key.as_ptr(), str_in.as_ptr(), nl, sh);
     }

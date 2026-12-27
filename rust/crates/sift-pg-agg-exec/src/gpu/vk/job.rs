@@ -159,8 +159,8 @@ fn size_hash(job: &SiftVkJob, room: u64, p: &mut Plan) -> bool {
     }
     false
 }
-pub unsafe fn sift_vk_job_tables(job: *const SiftVkJob) -> u64 {
-    let j = unsafe { &*job };
+pub fn sift_vk_job_tables(job: &SiftVkJob) -> u64 {
+    let j = job;
     let mut p = Plan::default();
     if j.mode == SIFT_VK_HASH && size_hash(j, u64::MAX, &mut p) {
         hash_bytes(j, &p)

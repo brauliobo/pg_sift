@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_par_host_sigmask_pop(saved_buf: *const u8) {
 }
 pub(crate) unsafe fn sift_par_host_alloc_morsel_queue(
     bytes: usize,
-    out: *mut *mut CMorselQueue,
+    out: &mut *mut CMorselQueue,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

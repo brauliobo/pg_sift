@@ -28,6 +28,8 @@ use core::ptr;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 mod bridge_lifecycle;
@@ -275,7 +277,7 @@ pub(super) unsafe fn bridge_input_extents(
             }
             ok = (ext.n + nblocks + ndv + 1) as usize <= SIFT_BRIDGE_MAX_EXTENTS;
             if ok {
-                for &e in sift_pg_base::guard::opt_slice(blocks, nblocks.max(0) as usize) {
+                for &e in opt_slice(blocks, nblocks.max(0) as usize) {
                     pg_rs_call(rel, |e2| {
                         sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks, e2)
                     });
@@ -285,7 +287,7 @@ pub(super) unsafe fn bridge_input_extents(
                         sift_pg_w6a_ext_vec_add(ext, desc.header_blk, 1, e2)
                     });
                 }
-                for &e in sift_pg_base::guard::opt_slice(dvext, ndv.max(0) as usize) {
+                for &e in opt_slice(dvext, ndv.max(0) as usize) {
                     pg_rs_call(rel, |e2| {
                         sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks, e2)
                     });
@@ -331,10 +333,7 @@ pub unsafe fn sift_f2s_bridge_begin(
             return -1;
         }
         let mut new_sigs = [0u64; SIFT_BRIDGE_MAX_NEW];
-        for (i, out_d) in sift_pg_base::guard::opt_slice(outputs, nnew.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, out_d) in opt_slice(outputs, nnew.max(0) as usize).iter().enumerate() {
             let mut slen = 0u32;
             if out_d.dv_blk != INVALID_BLOCK_NUMBER {
                 pg_rs_call(rel, |eb| {
@@ -442,8 +441,7 @@ pub unsafe extern "C" fn sift_f2s_bridge_fence(
                     continue;
                 }
                 held = sift_rs_f2b_extents_overlap(
-                    e.extents.as_ptr().cast(),
-                    e.nextents,
+                    opt_slice(e.extents.as_ptr().cast(), e.nextents as usize),
                     start,
                     nblocks,
                 );
@@ -637,11 +635,26 @@ pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
         }
         unsafe {
             sift_rs_f2b_bridge_propagate_named(
-                old_ptrs.as_ptr(),
-                old_lens.as_ptr(),
-                new_ptrs.as_ptr(),
-                new_lens.as_ptr(),
-                named.as_mut_ptr(),
+                opt_slice(
+                    old_ptrs.as_ptr(),
+                    (SIFT_BRIDGE_STRIPE_SLOTS as u32) as usize,
+                ),
+                opt_slice(
+                    old_lens.as_ptr(),
+                    (SIFT_BRIDGE_STRIPE_SLOTS as u32) as usize,
+                ),
+                opt_slice(
+                    new_ptrs.as_ptr(),
+                    (SIFT_BRIDGE_STRIPE_SLOTS as u32) as usize,
+                ),
+                opt_slice(
+                    new_lens.as_ptr(),
+                    (SIFT_BRIDGE_STRIPE_SLOTS as u32) as usize,
+                ),
+                opt_slice_mut(
+                    named.as_mut_ptr(),
+                    (SIFT_BRIDGE_STRIPE_SLOTS as u32) as usize,
+                ),
                 SIFT_BRIDGE_STRIPE_SLOTS as u32,
                 SIFT_BRIDGE_MAX_HOPS,
             );

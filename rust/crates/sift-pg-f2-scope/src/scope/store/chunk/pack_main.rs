@@ -38,6 +38,7 @@ use sift_f2_scope_store::chunk_wire::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 const SIFT_SCOPE_COW_SAMPLE_MIN: u64 = 16 * SIFT_SCOPE_COW_TARGET_PACKED;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 struct ScopeColdInput {
@@ -106,7 +107,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
-        if sift_f2b_hook_write_stopped(out) {
+        if sift_f2b_hook_write_stopped(&*out) {
             return Ok(());
         }
         #[cfg(feature = "testing")]
@@ -429,7 +430,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
          -> Result<(), SiftError> {
             sift_rs_f2b_partition_stream_ex(
                 &raw const kl,
-                dir.as_ptr(),
+                opt_slice(dir.as_ptr(), (nsec as u32) as usize),
                 nsec as u32,
                 lo,
                 hi,

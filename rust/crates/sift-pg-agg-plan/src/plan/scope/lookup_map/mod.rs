@@ -569,7 +569,7 @@ pub fn lookup_setup(
     }
 }
 pub fn lookup_try_pair_rels(
-    p: *mut CScopePlan,
+    p: &mut CScopePlan,
     semi: *const CSiftScopeSemi,
     map_rel: *mut c_void,
     period_rel: *mut c_void,
@@ -578,7 +578,7 @@ pub fn lookup_try_pair_rels(
     pi: usize,
     sj: &LookupSjCtx,
 ) -> Result<bool, SiftError> {
-    let pl = unsafe { &mut *p };
+    let pl = &mut *p;
     let root = p2u(pl.root);
     let f_id = scope_pg::relation(p2u(pl.fact), 0)?[0] as u32;
     let p_id = scope_pg::relation(p2u(pl.pairs), 0)?[0] as u32;
@@ -702,11 +702,11 @@ fn find_lookup_for_expr(p: &CScopePlan, n: u64) -> Result<(i32, bool), SiftError
     Ok((-1, false))
 }
 pub fn lookup_find_and_reg_group(
-    p: *mut CScopePlan,
+    p: &mut CScopePlan,
     g: *mut c_void,
     slot_out: &mut i32,
 ) -> Result<bool, SiftError> {
-    let (k, has_map_key) = find_lookup_for_expr(unsafe { &*p }, p2u(g))?;
+    let (k, has_map_key) = find_lookup_for_expr(&*p, p2u(g))?;
     if k < 0 || scope_pg::expression(p2u(g), 0, 16)?[0] == 0 || !expr_hashable_det(p2u(g))? {
         return Ok(false);
     }

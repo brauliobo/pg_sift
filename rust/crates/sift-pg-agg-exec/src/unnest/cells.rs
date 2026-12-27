@@ -129,12 +129,12 @@ pub unsafe fn sift_rs_un_filter_dims_f2(
     x: *const CSiftAggExt,
     ftype_base: *const u32,
     ktype_base: *const u32,
-    ldim_out: *mut c_int,
-    kdim_out: *mut c_int,
+    ldim_out: &mut c_int,
+    kdim_out: &mut c_int,
 ) -> bool {
     unsafe {
-        sift_pg_base::guard::write_opt(ldim_out, -1);
-        sift_pg_base::guard::write_opt(kdim_out, -1);
+        *ldim_out = -1;
+        *kdim_out = -1;
         if x.is_null() {
             return false;
         }
@@ -160,8 +160,8 @@ pub unsafe fn sift_rs_un_filter_dims_f2(
         let Some((ld, kd)) = cells_filter_dims_f2_ok(&metas) else {
             return false;
         };
-        sift_pg_base::guard::write_opt(ldim_out, ld);
-        sift_pg_base::guard::write_opt(kdim_out, kd);
+        *ldim_out = ld;
+        *kdim_out = kd;
         true
     }
 }

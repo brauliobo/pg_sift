@@ -1,5 +1,5 @@
 use crate::dml::store_ks::{CSiftChainRef, CSiftDirPart};
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use crate::table::col::live::SiftSegEntryC;
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 use core::cell::Cell;
@@ -224,7 +224,7 @@ pub unsafe extern "C" fn sift_dir_part_inherit(
 }
 pub unsafe fn sift_rs_dirpart_arrange(
     e: *const SiftDirPartsC,
-    segs: *mut SiftSegEntryC,
+    segs: &mut [SiftSegEntryC],
     n: c_int,
     leaf_cap: u32,
     parts: *mut *mut CSiftDirPart,
@@ -234,7 +234,7 @@ pub unsafe fn sift_rs_dirpart_arrange(
             return 0;
         }
         let (er, nu) = (&*e, n as usize);
-        let seg_slice = opt_slice_mut(segs, nu);
+        let seg_slice = segs;
         let mut refs: Vec<(u64, [u8; SIFT_BOUND_BYTES], usize)> = Vec::new();
         for (i, s) in seg_slice.iter().enumerate() {
             if let Some(idx) = part_find_idx(er, s.r#gen) {

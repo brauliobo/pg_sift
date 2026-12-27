@@ -10,7 +10,7 @@ pub(super) unsafe fn close_ref(
             let release = *v.open_live > *v.acc_room / 2;
             crate::try_status!(sift_rs_f2a_sbld_flush_l1(b, k, release, err));
         }
-        sift_rs_f2a_sbld_account(b, k, err)
+        sift_rs_f2a_sbld_account(&mut *b, k, err)
     }
 }
 fn tail_offer(
@@ -351,7 +351,7 @@ pub(super) unsafe fn granule_whole(
                         break;
                     }
                 }
-                sift_rs_f2a_sbld_ref_append(k, gidx, slice);
+                sift_rs_f2a_sbld_ref_append(&mut *k, gidx, slice);
                 status = close_ref(b, v, k, err);
                 if !status.is_ok() {
                     break;

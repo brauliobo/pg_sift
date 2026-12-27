@@ -113,7 +113,7 @@ unsafe fn pre_checks_rs(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     pruned_out: &mut bool,
-    nmatch_out: *mut u32,
+    nmatch_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> c_int {
     unsafe {
@@ -249,7 +249,7 @@ unsafe fn read_gran_rs(
     gran_out: *mut CLiveGran,
     need_live_out: &mut bool,
     whole_out: &mut bool,
-    old_cx_out: *mut *mut HostMemCtx,
+    old_cx_out: &mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> c_int {
     unsafe {
@@ -319,7 +319,7 @@ unsafe fn verify_and_plan_rs(
     cd: *const CSiftPreaggCubeDesc,
     gran: *const CLiveGran,
     nmatch: u32,
-    plan_out: *mut CMapCellPlan,
+    plan_out: &mut CMapCellPlan,
     err: *mut SiftErrBuf,
 ) -> c_int {
     unsafe {

@@ -31,6 +31,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::format::SIFT_PCUBE_NULL_GROUPS;
 use sift_f2_preagg::wire::{SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 /* ---- 2. Merge & dictionary union replacing col/f2/preagg/merge.c ---- */
@@ -56,7 +57,12 @@ pub unsafe extern "C" fn sift_preagg_merge_dictionary(
         }
         let mut ok = false;
         pg_global::result(|| {
-            sift_rs_preagg_merge_dictionary(source, n, SIFT_DICT_PART_MAX, out, &mut ok)
+            sift_rs_preagg_merge_dictionary(
+                opt_slice(source, n.max(0) as usize),
+                SIFT_DICT_PART_MAX,
+                out,
+                &mut ok,
+            )
         });
         ok
     }

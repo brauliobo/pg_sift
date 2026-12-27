@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_rs_lookup_cache_reset_cb(arg: *mut sift_abi::HostL
         }
     }
 }
-pub(crate) unsafe fn sift_derived_lookup_cache_init(_c: *mut c_void) {}
+pub(crate) fn sift_derived_lookup_cache_init(_c: *mut c_void) {}
 pub unsafe fn sift_rs_lookup_find_entry(
     c: *mut sift_abi::HostLookupCache,
     key: *const CDerivedLookupKey,

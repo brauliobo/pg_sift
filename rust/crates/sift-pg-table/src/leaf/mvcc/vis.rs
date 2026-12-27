@@ -160,7 +160,7 @@ pub unsafe fn gbuf_tid_at(gb: *mut c_void, row: u16) -> u64 {
 pub unsafe fn predicate_scan_try(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_f2_pg_ser_op_try(rel, snap.cast(), 0, 2, ptr::null_mut(), err) }
 }
@@ -343,13 +343,13 @@ unsafe extern "C" fn chk_vis_cb(
 }
 pub unsafe fn locate_visible_res(
     rel: *mut sift_abi::HostRel,
-    store_slot: *mut *mut c_void,
+    store_slot: &mut *mut c_void,
     tid: u64,
     vis: *mut c_void,
     hold_gb: bool,
     loc_p: *mut c_void,
     mver: *mut u64,
-    waiting: *mut bool,
+    waiting: &mut bool,
     packed_p: *mut c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -418,7 +418,7 @@ pub unsafe fn locate_visible_res(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn locate_visible_try(
     rel: *mut sift_abi::HostRel,
-    store: *mut *mut c_void,
+    store: &mut *mut c_void,
     tid: u64,
     vis: *mut c_void,
     hold_gb: bool,

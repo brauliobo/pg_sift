@@ -22,6 +22,8 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::shared::externs::bms_copy;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 #[inline]
 pub(crate) unsafe fn sift_part_dict_load(
@@ -74,7 +76,13 @@ pub(crate) unsafe extern "C" fn sift_preagg_physical_columns(
         };
         let phys_want = host_alloc_bytes(part_ncols.max(1) as usize, true).cast::<bool>();
         pg_global::result(|| {
-            sift_rs_preagg_physical_columns(want, store_ncols, remap_phys, part_ncols, phys_want)
+            sift_rs_preagg_physical_columns(
+                opt_slice(want, store_ncols.max(0) as usize),
+                store_ncols,
+                remap_phys,
+                part_ncols,
+                opt_slice_mut(phys_want, part_ncols.max(0) as usize),
+            )
         });
         phys_want
     }
@@ -111,7 +119,7 @@ pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
     g: u32,
     nrows: u16,
     diff_buf: *mut u16,
-    ndiff_out: *mut u16,
+    ndiff_out: &mut u16,
 ) -> bool {
     unsafe {
         let get = |dv: *const c_void, slot: u32| -> (*const u16, c_int) {
@@ -131,14 +139,12 @@ pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
         let mut ok = false;
         pg_global::result(|| {
             sift_rs_preagg_dv_granule_newly_dead(
-                p_rows,
-                p_ndead,
-                c_rows,
-                c_ndead,
+                opt_slice(p_rows, p_ndead.max(0) as usize),
+                opt_slice(c_rows, c_ndead.max(0) as usize),
                 nrows,
                 SIFT_PREAGG_DEAD_MAX as c_int,
                 SIFT_PREAGG_DEAD_PCT as u32,
-                diff_buf,
+                opt_slice_mut(diff_buf, (SIFT_PREAGG_DEAD_MAX as c_int).max(0) as usize),
                 ndiff_out,
                 &mut ok,
             )
@@ -217,12 +223,12 @@ unsafe extern "C" fn rem_want_cb(
     unsafe {
         pg_global::result(|| {
             sift_rs_preagg_compute_rem_want(
-                want,
-                pred_want,
+                opt_slice(want, ncols.max(0) as usize),
+                opt_slice(pred_want, ncols.max(0) as usize),
                 pass,
                 parent,
                 ncols,
-                rem_out,
+                opt_slice_mut(rem_out, ncols.max(0) as usize),
                 any_rem_out,
             )
         });
@@ -241,7 +247,7 @@ pub(crate) unsafe fn sift_preagg_read_granule(
     dicts: *const *const SiftDictEnc,
     images: *mut CPreaggImage,
     cols: *mut SiftColIn,
-    selection: *mut *const bool,
+    selection: &mut *const bool,
     nrows_out: *mut c_int,
 ) -> bool {
     unsafe {
@@ -400,7 +406,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
         if !lookup.is_null() {
             sift_derived_list_skip_granule(lookup.cast(), slot);
         } else if !pa.is_null() {
-            sift_preagg_v2_skip_granule(pa, slot);
+            sift_preagg_v2_skip_granule(&mut *pa, slot);
         }
         false
     }

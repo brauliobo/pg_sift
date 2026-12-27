@@ -222,7 +222,7 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_unit_agg(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_unit_agg(impl_p, unit, leaf, agg, out)
+            sift_rs_f1_idx_unit_agg(impl_p, unit, leaf, &mut *agg, out)
         })
     }
 }

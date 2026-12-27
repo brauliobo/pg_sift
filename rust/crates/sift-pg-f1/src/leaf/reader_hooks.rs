@@ -28,7 +28,7 @@ pub(crate) unsafe fn allocset_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
     out: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_cpg_mcxt_create(parent, name, false, out, err) }
 }
@@ -86,7 +86,7 @@ pub(crate) unsafe fn ctest_make_try(
     dict: *mut c_void,
     p: *const SiftColPredC,
     t: *mut SiftCTestC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg::raw::ctest_make(
@@ -100,12 +100,12 @@ pub(crate) unsafe fn ctest_make_try(
     .0
 }
 #[inline]
-pub(crate) unsafe fn cseg_meta(
-    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) fn cseg_meta(
+    seg: &sift_pg_col::host::types::SiftColSegmentC,
     schema_out: &mut *const SiftColSchema,
     nsb_out: &mut u32,
 ) {
-    let s = unsafe { &*seg };
+    let s = seg;
     *schema_out = s.schema;
     *nsb_out = s.nsb;
 }
@@ -114,7 +114,7 @@ pub(crate) unsafe fn colw_alts_try(
     alt: *mut *const SiftColPredC,
     npred: *mut c_int,
     out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::colw_alts(t.cast_mut().cast(), alt.cast(), npred.cast(), err);
@@ -173,7 +173,7 @@ pub(crate) unsafe fn shape_test_try(
     d: usize,
     mcxt: *mut HostMemCtx,
     t: *mut SiftColWTestC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg::raw::col_shape_test(
@@ -198,12 +198,12 @@ pub(crate) unsafe fn shape_apply_try(
     Ok(c != 0)
 }
 #[inline]
-pub(crate) unsafe fn def_is_wide(def: *const SiftColDef) -> bool {
-    unsafe { (*def).lanes > 1 }
+pub(crate) fn def_is_wide(def: &SiftColDef) -> bool {
+    def.lanes > 1
 }
 #[inline]
-pub(crate) unsafe fn def_is_image(def: *const SiftColDef) -> bool {
-    let d = unsafe { &*def };
+pub(crate) fn def_is_image(def: &SiftColDef) -> bool {
+    let d = def;
     d.col_type == B3_COLT_VARLENA
         || d.col_type == B3_COLT_MACADDR
         || d.col_type == B3_COLT_MACADDR8
@@ -216,8 +216,8 @@ pub(crate) unsafe fn def_arrlen_head(def: *const SiftColDef) -> bool {
     d.col_type == B3_COLT_VARLENA && d.lanes == 3 && (d.flags & B3_COLD_SHAPE) == 0
 }
 #[inline]
-pub(crate) unsafe fn def_arrlen_lane(def: *const SiftColDef) -> bool {
-    let d = unsafe { &*def };
+pub(crate) fn def_arrlen_lane(def: &SiftColDef) -> bool {
+    let d = def;
     d.col_type == B3_COLT_VARLENA && d.lane > 0 && (d.flags & B3_COLD_SHAPE) == 0
 }
 #[inline]
@@ -234,9 +234,9 @@ pub(crate) unsafe fn def_shape(def: *const SiftColDef) -> c_int {
     }
 }
 #[inline]
-pub(crate) unsafe fn def_value_lanes(def: *const SiftColDef) -> c_int {
+pub(crate) unsafe fn def_value_lanes(def: &SiftColDef) -> c_int {
     unsafe {
-        let d = &*def;
+        let d = def;
         if def_arrlen_head(def) || def_shape(def) != 0 || d.lanes < 2 {
             1
         } else {
@@ -245,14 +245,12 @@ pub(crate) unsafe fn def_value_lanes(def: *const SiftColDef) -> c_int {
     }
 }
 #[inline]
-pub(crate) unsafe fn def_lane_tested(def: *const SiftColDef) -> bool {
-    unsafe {
-        let d = &*def;
-        d.lane == 0
-            && (d.lanes > 0
-                || d.col_type == B3_COLT_MONEY
-                || (def_is_image(def) && d.col_type != B3_COLT_TIMETZ))
-    }
+pub(crate) fn def_lane_tested(def: &SiftColDef) -> bool {
+    let d = def;
+    d.lane == 0
+        && (d.lanes > 0
+            || d.col_type == B3_COLT_MONEY
+            || (def_is_image(def) && d.col_type != B3_COLT_TIMETZ))
 }
 pub(crate) unsafe fn unit_net_rows_try(
     unit: *mut SiftColUnitC,
@@ -304,7 +302,7 @@ pub(crate) unsafe fn index_meta_copy_try(
     ncols: &mut c_int,
     cols: &mut *const SiftColDef,
     tupdesc: *mut *const PgTupleDesc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::col_index_defs(index.cast(), err);
@@ -335,7 +333,7 @@ pub(crate) unsafe fn col_index_meta_try(
     ncols_out: &mut c_int,
     cols_out: &mut *const SiftColDef,
     stats_out: *mut [u8; 80],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, c) =
         unsafe { pg::raw::col_index_meta(index.cast(), memo.cast(), stats_out.cast(), err) };
@@ -348,7 +346,7 @@ pub(crate) unsafe fn col_index_meta_try(
 pub(crate) unsafe fn col_scan_note_try(
     index: *mut HostRel,
     cs: *mut crate::abi::src::SiftColSourceC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let settings = pg::maintenance_settings(index.cast(), 0, 0);
@@ -398,7 +396,7 @@ pub(crate) unsafe fn col_unit_bridge_may_try(
     unit: *const SiftColUnitC,
     bridge: *const c_void,
     out: *mut bool,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = (

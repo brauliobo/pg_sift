@@ -121,7 +121,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                 }
                 let mut dr = SiftF2AsPgReq::sub(22).u(0, n).p(0, *em_out.add(slot));
                 if is_month {
-                    let mon = sift_agg_preagg_cell_month(cd, grp_h, d);
+                    let mon = sift_agg_preagg_cell_month(&*cd, &*grp_h, d);
                     dr.i64s[0] = i64::from(month_first_day(mon));
                 } else {
                     dr.p[1] = (&raw mut (*pb).dict[d as usize]).cast();
@@ -372,7 +372,7 @@ unsafe fn f2as_pred_val_datum(
     typ: u32,
     v: *const CColValue,
     out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let v = v.cast::<SiftColValue>();
@@ -422,7 +422,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
     schema: *const c_void,
     pred: *const c_void,
     npred: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut sift_abi::PgBitmapset {
     let sidx: *mut c_void = unsafe { (*stored.cast::<CMapPreaggStored>()).index.cast() };
     let mut srf = SiftF2AsPgReq::sub(3).p(0, sidx);

@@ -32,6 +32,8 @@ use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggPipeGate, CSiftAggXElem};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
 use sift_pg_agg_abi::exec_unnest_plan::{CSiftUnDeriveIns, CSiftUnEmit};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_vec::VEC_LEN;
 #[repr(C)]
 struct SiftUnMonthVec {
@@ -149,10 +151,7 @@ pub unsafe extern "C" fn sift_un_month_column(
             } else {
                 ptr::write_bytes((*v).valid, 0, SIFT_VEC_WORDS);
                 let nwords = ((n + 63) / 64).max(0) as usize;
-                for (w, &mw) in sift_pg_base::guard::opt_slice(mask, nwords)
-                    .iter()
-                    .enumerate()
-                {
+                for (w, &mw) in opt_slice(mask, nwords).iter().enumerate() {
                     let vw = if (*src).all_valid {
                         mw
                     } else {
@@ -258,10 +257,7 @@ pub unsafe extern "C" fn sift_un_setup(
             false,
         )?
         .cast();
-        for (i, col) in sift_pg_base::guard::opt_slice(layout.cols, em.ncols as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, col) in opt_slice(layout.cols, em.ncols as usize).iter().enumerate() {
             types[i] = col.r#type;
             *em.nan_refused.add(i) = col.nan_refused;
             *em.out_nan.add(i) =
@@ -512,9 +508,9 @@ unsafe fn slot_raising(di: &CSiftUnDeriveIns, slot: c_int, read: *const *mut c_v
 }
 #[inline]
 pub unsafe fn slot_holds(
-    e: *const CSiftAggXElem,
+    e: &CSiftAggXElem,
     di: &CSiftUnDeriveIns,
-    on: *const bool,
+    on: &[bool],
     slot: c_int,
     below: c_int,
 ) -> bool {
@@ -664,9 +660,9 @@ pub unsafe fn late_row_gate_inner(
             di.ncols,
             di.nel,
             di.nderive,
-            di.nin.as_ptr(),
-            di.r#in.as_ptr(),
-            on,
+            opt_slice(di.nin.as_ptr(), di.nderive.max(0) as usize),
+            opt_slice(di.r#in.as_ptr(), di.nderive.max(0) as usize),
+            opt_slice_mut(on, di.nderive.max(0) as usize),
         );
         join_reads(pipe, di, read, &mut g)?;
         sift_un_derive_clear(di_ptr, read.cast(), on);

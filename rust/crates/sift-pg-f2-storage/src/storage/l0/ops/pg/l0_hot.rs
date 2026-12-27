@@ -136,9 +136,9 @@ pub(crate) unsafe fn requeue_draining_flush(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
-    shm: *mut CL0ShardShm,
+    shm: &CL0ShardShm,
 ) {
-    let sh = unsafe { &*shm };
+    let sh = shm;
     let mut cur = sh.flush_wanted.load(Ordering::Relaxed);
     while cur < SIFT_L0_FLUSH_ASYNC {
         match sh.flush_wanted.compare_exchange_weak(
@@ -397,7 +397,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
     is_dir: bool,
     l0_head: u32,
     tv_buf: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -525,9 +525,9 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
     entry: *const c_void,
     part_id: u64,
     href: bool,
-    is_dir_out: *mut bool,
-    other_kind_out: *mut bool,
-    l0_head_out: *mut u32,
+    is_dir_out: &mut bool,
+    other_kind_out: &mut bool,
+    l0_head_out: &mut u32,
     tv_buf: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -572,7 +572,7 @@ unsafe fn hot_write_common<F>(
     shm: *mut c_void,
     committed: *mut bool,
     res_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     submit_fn: F,
 ) -> SiftStatus
 where
@@ -634,7 +634,7 @@ pub unsafe fn sift_r3_l0_hot_write_refs_try(
     n: u32,
     applied: *mut u32,
     res_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         hot_write_common(
@@ -686,7 +686,7 @@ pub unsafe fn sift_r3_l0_hot_write_batches_try(
     applied: *mut u32,
     committed: *mut bool,
     res_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         hot_write_common(

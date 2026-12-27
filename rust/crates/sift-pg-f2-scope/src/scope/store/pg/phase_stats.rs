@@ -266,7 +266,7 @@ pub(crate) unsafe fn sift_pg_bms_add_member(
     bms: *mut c_void,
     x: i32,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {

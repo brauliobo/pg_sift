@@ -312,7 +312,7 @@ pub(super) unsafe fn par_stream_parts_rs(
     visit: *const c_void,
     state: *mut c_void,
     peak_out: *mut usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {

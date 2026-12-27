@@ -28,7 +28,7 @@ pub(crate) unsafe fn sift_r3_host_wt_spare_take(
     want: u32,
     min: u32,
     out_start: &mut u32,
-    out_got: *mut u32,
+    out_got: &mut u32,
 ) -> bool {
     unsafe {
         let wt = &mut *wt.cast::<super::pg_syms::CSiftWriteTarget>();
@@ -72,8 +72,8 @@ pub(crate) unsafe fn sift_r3_host_wt_shared_take(
     want: u32,
     min: u32,
     out_start: &mut u32,
-    out_got: *mut u32,
-    err: *mut SiftErrBuf,
+    out_got: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match unsafe {
         super::outputs(|(result_u2, result_u3)| {
@@ -88,10 +88,9 @@ pub(crate) unsafe fn sift_r3_host_wt_shared_take(
         })
     } {
         Ok((result_u2, result_u3)) => {
-            unsafe {
-                *out_start = result_u2 as u32;
-                *out_got = result_u3 as u32;
-            }
+            *out_start = result_u2 as u32;
+            *out_got = result_u3 as u32;
+
             SiftStatus::Ok
         }
         Err(st) => st,
@@ -101,7 +100,7 @@ pub(crate) unsafe fn sift_r3_host_wt_spare_push(
     wt: *mut c_void,
     start: u32,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::crt::host::leaf::op_io::wt_spare_push(wt, u64::from(start), u64::from(n), err) }
 }
@@ -110,7 +109,7 @@ pub(crate) unsafe fn sift_r3_host_wt_log_batch(
     blknos: *const u32,
     pages_base: *mut u8,
     n: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::leaf::op_io::wt_log_batch(
@@ -126,15 +125,15 @@ pub(crate) unsafe fn sift_r3_host_wt_put_bulk(
     wt: *mut c_void,
     blkno: u32,
     page: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::crt::host::leaf::op_io::wt_put_bulk(wt, page.cast(), u64::from(blkno), err) }
 }
 pub(crate) unsafe fn sift_r3_host_wt_get_page(
     wt: *mut c_void,
     local_slot: *mut u8,
-    out_page: *mut *mut u8,
-    err: *mut SiftErrBuf,
+    out_page: &mut *mut u8,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_page, |result| {
@@ -165,7 +164,7 @@ pub(crate) unsafe fn sift_r3_host_page_data_ptr(page: *mut u8) -> *mut u8 {
 pub(crate) unsafe fn sift_r3_host_extlist_add(
     list: *mut CExtentList,
     blk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_extent_add(list.cast(), u64::from(blk), err) }
 }
@@ -174,7 +173,7 @@ pub(crate) unsafe fn sift_r3_host_sw_call_emit(
     arg: *mut c_void,
     data: *const c_void,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg::sift_crt_pg_write_bytes(
@@ -190,15 +189,15 @@ pub(crate) unsafe fn sift_r3_host_sw_spool_write(
     spool: *mut c_void,
     data: *const c_void,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_spool_write(spool, data.cast_mut(), len as u64, err) }
 }
 pub(crate) unsafe fn sift_r3_host_wt_alloc_in_owner(
     wt: *mut HostWriteTarget,
     bytes: usize,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out_ptr: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_ptr, |result| {
@@ -343,15 +342,15 @@ pub unsafe extern "C" fn sift_wt_put_page(wt: *mut HostWriteTarget, blkno: u32, 
 pub(crate) unsafe fn wt_write_page_try(
     wt: *mut HostWriteTarget,
     page: *mut c_char,
-    out_blk: *mut u32,
-    err: *mut SiftErrBuf,
+    out_blk: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut blk = 0u32;
     st_try!(unsafe { sift_rs_r3_wt_reserve(wt, 1, &mut blk, err) });
     st_try!(unsafe {
         crate::crt::host::leaf::op_io::wt_put_page(wt, page.cast(), u64::from(blk), err)
     });
-    unsafe { *out_blk = blk };
+    *out_blk = blk;
     SiftStatus::Ok
 }
 #[unsafe(no_mangle)]
@@ -418,7 +417,7 @@ pub unsafe extern "C" fn sift_wt_release(wt: *mut HostWriteTarget, ext: *mut CEx
         });
     }
 }
-unsafe fn sw_alloc_zero(eb: *mut SiftErrBuf) -> Result<*mut CStreamWriter, SiftStatus> {
+unsafe fn sw_alloc_zero(eb: &mut SiftErrBuf) -> Result<*mut CStreamWriter, SiftStatus> {
     let mut raw: *mut c_void = ptr::null_mut();
     let st = unsafe {
         super::return_value(&mut raw, |result| {

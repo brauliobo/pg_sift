@@ -453,9 +453,7 @@ pub unsafe fn sift_derived_list_open_plan(
         let (hdr, len) = read_dl_hdr_checked(rel, part, sec, true);
         let mut rc: c_int = 0;
         let ncols = i32::from((*part).hdr.ncols);
-        pg_global::result(|| {
-            sift_rs_derived_list_validate_hdr(&hdr, len, ncols, &mut rc)
-        });
+        pg_global::result(|| sift_rs_derived_list_validate_hdr(&hdr, len, ncols, &mut rc));
         if rc == 1 || rc == 2 {
             let msg = if rc == 1 {
                 c"the derived list header has invalid fields".as_ptr()

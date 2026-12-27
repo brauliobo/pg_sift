@@ -158,7 +158,7 @@ pub unsafe fn sift_rs_f2_scan_pin(
     d: *const CPartDesc,
     part_id: u32,
     out_pin: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
@@ -279,17 +279,17 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
     part: *const sift_pg_col::host::types::CSiftPart,
     def: *const CColDef,
     pred: *const CColPred,
-    ex: *const CVariantExcSummary,
+    ex: &[CVariantExcSummary],
     nex: c_int,
     col: c_int,
     out_blocks: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out_blocks = false;
-        if ex.is_null() || nex <= 0 {
+        if ex.is_empty() || nex <= 0 {
             return Ok(());
         }
-        let eslice = slice::from_raw_parts(ex, nex as usize);
+        let eslice = ex;
         let mut gdir = ptr::null_mut();
         let mut blocked = false;
         let mut res_err: Option<sift_host::SiftError> = None;

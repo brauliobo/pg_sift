@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_encode(
     dir: *const CScopeCowDir,
     len_out: &mut u64,
     ptr_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         {
@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
     root: *const sift_pg_col::host::types::CSiftPart,
     data_sec: *const c_void,
     dir_out: &mut *const CScopeCowDir,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         {

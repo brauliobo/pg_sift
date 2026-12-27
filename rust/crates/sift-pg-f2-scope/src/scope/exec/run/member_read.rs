@@ -218,7 +218,7 @@ pub unsafe fn read_member<F>(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus>
 where
-    F: FnMut(&SiftScopeCubeAccC, i64, i32, *mut SiftErrBuf) -> Result<(), SiftStatus>,
+    F: FnMut(&SiftScopeCubeAccC, i64, i32, &mut SiftErrBuf) -> Result<(), SiftStatus>,
 {
     unsafe {
         if let Some(hr) = has_rollup.as_deref_mut() {
@@ -253,7 +253,7 @@ where
         };
         *keys_read = keys_read.wrapping_add(1);
         let mut rbuf = SiftScopeL2RootC::default();
-        let r = scope_l2_find(sv.meta, key, &mut rbuf, err)?;
+        let r = scope_l2_find(&*sv.meta, key, &mut rbuf, err)?;
         let (mut delta, mut nruns) = (MemberDeltaBuf::default(), 0u32);
         if !sv.added.is_null() {
             crate::check_status(f2s_pg_entity_op(
@@ -553,7 +553,7 @@ where
                         break;
                     }
                     if acc.row_count > 0 {
-                        let emit_res = add_row(&acc, eid, 0, err);
+                        let emit_res = add_row(&acc, eid, 0, &mut *err);
                         if let Err(s) = emit_res {
                             scube_free(&mut acc);
                             return Err(s);
@@ -576,7 +576,7 @@ where
                     }
                     scube_free(&mut acc);
                 } else {
-                    let mut months = scope_entity_months_vec(sv.meta, eid, incl_excl, err)?;
+                    let mut months = scope_entity_months_vec(&*sv.meta, eid, incl_excl, err)?;
                     if !delta.added_months.is_empty() {
                         let am = &delta.added_months[mi];
                         for ai in 0..(am.n as usize) {
@@ -619,7 +619,7 @@ where
                         }
                         if acc.row_count > 0 {
                             in_months = in_months.wrapping_add(acc.row_count);
-                            if let Err(s) = add_row(&acc, eid, mo, err) {
+                            if let Err(s) = add_row(&acc, eid, mo, &mut *err) {
                                 scube_free(&mut acc);
                                 return Err(s);
                             }
@@ -678,7 +678,7 @@ pub unsafe fn read_ent_cube(
     span: ScopeSpanC,
     cube: &SiftScopeCubeAccC,
     ec: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let sv = scope_view(sc);

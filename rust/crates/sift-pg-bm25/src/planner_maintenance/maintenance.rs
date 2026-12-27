@@ -111,7 +111,7 @@ unsafe fn inv_add_one(
 ) {
     unsafe {
         if !dt.is_null()
-            && (len as usize) >= sift_inv_small_doc(h.inv)
+            && (len as usize) >= sift_inv_small_doc(&*h.inv)
             && !sift_inv_empty(h.inv)
             && !sift_inv_fits(h.inv, n, len.max(0) as usize)
         {
@@ -467,7 +467,7 @@ pub(super) fn finish_promotion(
                 continue;
             }
             if !pfx_an.is_null() {
-                nt = sift_analyzer_expand_prefixes(pfx_an, terms, nt, &mut terms);
+                nt = sift_analyzer_expand_prefixes(&mut *pfx_an, terms, nt, &mut terms);
             }
             inv_add_one(
                 &mut h,

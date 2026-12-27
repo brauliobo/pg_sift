@@ -4,6 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLT_NUMERIC};
 use sift_abi::pg::NUMERICOID;
@@ -48,19 +49,19 @@ pub unsafe fn sift_r3_uniq_tranche_reg(tranche: c_int, name: *const c_char) {
     st_fast(2, &mut r);
 }
 
-pub unsafe fn sift_r3_uniq_lwlock_init(lock: *mut c_void, tranche: c_int) {
+pub fn sift_r3_uniq_lwlock_init(lock: *mut c_void, tranche: c_int) {
     let mut r = SiftF2StorReq::default().with_i32s([0, tranche]).p(0, lock);
     st_fast(2, &mut r);
 }
 
-pub unsafe fn sift_r3_uniq_lwlock_acq(lock: *mut c_void, exclusive: bool) {
+pub fn sift_r3_uniq_lwlock_acq(lock: *mut c_void, exclusive: bool) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([1, i32::from(exclusive)])
         .p(0, lock);
     st_fast(2, &mut r);
 }
 
-pub unsafe fn sift_r3_uniq_lwlock_rel(lock: *mut c_void) {
+pub fn sift_r3_uniq_lwlock_rel(lock: *mut c_void) {
     let mut r = SiftF2StorReq::default().with_i32s([2]).p(0, lock);
     st_fast(2, &mut r);
 }
@@ -118,7 +119,7 @@ pub fn sift_r3_uniq_gate_abort() {
     st_fast(2, &mut r);
 }
 
-pub unsafe fn sift_r3_uniq_step_unlink() {
+pub fn sift_r3_uniq_step_unlink() {
     let mut r = SiftF2StorReq::default().with_i32s([6, 4]);
     st_fast(2, &mut r);
 }
@@ -150,7 +151,7 @@ pub unsafe fn sift_r3_uniq_lock_page_try(
     unsafe { st_op(2, &mut r, err) }
 }
 
-pub unsafe fn sift_r3_uniq_unlock_page(index: *mut HostRel, blk: u32) {
+pub fn sift_r3_uniq_unlock_page(index: *mut HostRel, blk: u32) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([6, 0])
         .p(0, index)
@@ -198,7 +199,7 @@ pub unsafe fn sift_f2d_make_strinfo_bytes_try(
     data: *const u8,
     len: c_int,
     out_si: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2StorReq::default()
         .with_i32s([8, len])
@@ -314,14 +315,14 @@ pub unsafe fn sift_f2d_l0_gc_submit_try(
     }
 }
 
-pub unsafe fn sift_f2d_part_stripe_lock(stripe: u32) {
+pub fn sift_f2d_part_stripe_lock(stripe: u32) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([4, 1])
         .with_u32s([stripe]);
     st_fast(2, &mut r);
 }
 
-pub unsafe fn sift_f2d_part_stripe_unlock(stripe: u32) {
+pub fn sift_f2d_part_stripe_unlock(stripe: u32) {
     let mut r = SiftF2StorReq::default()
         .with_i32s([4, 0])
         .with_u32s([stripe]);
@@ -343,7 +344,7 @@ pub unsafe fn sift_f2d_l0_io_release_one_try(
 pub unsafe fn sift_f2d_l0_pd_prev_try(
     io: *const c_void,
     blk: u32,
-    prev_out: *mut u32,
+    prev_out: &mut u32,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default()
         .with_i32s([10, 1])
@@ -351,7 +352,7 @@ pub unsafe fn sift_f2d_l0_pd_prev_try(
         .with_u32s([blk]);
     crate::storage::root::stor::st_op_res(2, &mut r)?;
 
-    unsafe { *prev_out = r.u32s[1] };
+    *prev_out = r.u32s[1];
 
     Ok(())
 }
@@ -359,7 +360,7 @@ pub unsafe fn sift_f2d_l0_pd_prev_try(
 pub unsafe fn sift_f2d_l0_slab_chain_rows_try(
     io: *const c_void,
     blk: u32,
-    rows_out: *mut u64,
+    rows_out: &mut u64,
 ) -> Result<(), SiftError> {
     let mut r = SiftF2StorReq::default()
         .with_i32s([10, 2])
@@ -367,7 +368,7 @@ pub unsafe fn sift_f2d_l0_slab_chain_rows_try(
         .with_u32s([blk]);
     crate::storage::root::stor::st_op_res(2, &mut r)?;
 
-    unsafe { *rows_out = r.u64s[0] };
+    *rows_out = r.u64s[0];
 
     Ok(())
 }
@@ -394,7 +395,7 @@ struct UniqFilterPgInfo {
 }
 
 fn find_key_leaf(schema: &CSiftColSchema, attno: i16) -> c_int {
-    for (c, d) in unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols as usize) }
+    for (c, d) in unsafe { opt_slice(schema.cols, schema.ncols as usize) }
         .iter()
         .enumerate()
     {
@@ -416,7 +417,7 @@ pub unsafe fn sift_f2d_uniq_filter_pg_init_try(
     cx: *mut sift_abi::HostMemCtx,
     out_info: *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *ok_out = false;
     let res = (|| -> Result<bool, SiftError> {
@@ -446,11 +447,11 @@ pub unsafe fn sift_f2d_uniq_filter_pg_init_try(
         let colls = ri.p[3].cast::<u32>();
         let mut ok = true;
         for k in 0..nkeys as usize {
-            let ai = unsafe { stor_rel_att(rel, k as i32) };
+            let ai = stor_rel_att(rel, k as i32);
             let typid = ai.u32s[0];
             let coll = unsafe { *colls.add(k) };
             let c = find_key_leaf(schema, (k as i16) + 1);
-            if c < 0 || !unsafe { sift_f2_unique_key_exact(typid, coll) } {
+            if c < 0 || !sift_f2_unique_key_exact(typid, coll) {
                 ok = false;
                 break;
             }
@@ -504,7 +505,7 @@ pub unsafe fn sift_f2d_uniq_filter_pg_hash_try(
     vals: *const c_void,
     scratch: *mut sift_abi::HostMemCtx,
     hash_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let pgc = unsafe { &*pg_ctx.cast::<UniqFilterPgCtx>() };
     let idx = k as usize;

@@ -131,7 +131,7 @@ unsafe fn refuse_proj_cand(
     why: u32,
     relname: *const c_char,
     is_shape: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         sift_pg_pp_plan_op(
@@ -176,7 +176,7 @@ pub(super) unsafe fn build_sort_keys(
                 econtext,
                 s.key.byte_add((s.nkeys as usize) * SCAN_KEY_SIZE),
                 &mut s.null_arg,
-                err,
+                &mut *err,
             );
             return_on_error!(err);
             s.nkeys += 1;
@@ -206,7 +206,7 @@ pub(super) unsafe fn build_sort_query(
         }
         for k in 0..(s.nkeys.max(0) as usize) {
             let pr = preds.add(k);
-            q.pred[q.npred as usize] = sift_agg_proj_query_pred(pr);
+            q.pred[q.npred as usize] = sift_agg_proj_query_pred(&*pr);
             q.npred += 1;
             q.read[q.nread as usize] = (*pr).leaf;
             q.nread += 1;
@@ -226,16 +226,16 @@ unsafe fn limit_ok(root: *mut c_void, sh: &CPgSortShape, err: *mut SiftErrBuf) -
     }
     unsafe {
         let (mut f1, mut f2) = (false, false);
-        sift_r3_rs_sort_bound_fixed(sh.limit_count, &mut f1, err);
+        sift_r3_rs_sort_bound_fixed(sh.limit_count, &mut f1, &mut *err);
         if has_err(err) || !f1 {
             return false;
         }
-        sift_r3_rs_sort_bound_fixed(sh.limit_offset, &mut f2, err);
+        sift_r3_rs_sort_bound_fixed(sh.limit_offset, &mut f2, &mut *err);
         if has_err(err) || !f2 {
             return false;
         }
         let mut lim: c_int = 0;
-        let ri = pg_plan_rel_info(root.cast(), ptr::null_mut(), err);
+        let ri = pg_plan_rel_info(root.cast(), ptr::null_mut(), &mut *err);
         return_on_error!(err, false);
         sift_r3_rs_sort_plan_limit(
             root.cast(),
@@ -335,7 +335,7 @@ impl SortPlanCtx {
                 &mut nf,
                 &mut nn,
                 &mut opf_ok,
-                err,
+                &mut *err,
             ) || has_err(err)
             {
                 return false;
@@ -400,7 +400,7 @@ impl SortPlanCtx {
             };
             let mut lim = -1;
             if !unbounded {
-                let ri = pg_plan_rel_info(self.root, ptr::null_mut(), err);
+                let ri = pg_plan_rel_info(self.root, ptr::null_mut(), &mut *err);
                 return_on_error!(err, false);
                 sift_r3_rs_sort_plan_limit(
                     self.root,
@@ -423,7 +423,7 @@ impl SortPlanCtx {
                     ptr::null_mut(),
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    err,
+                    &mut *err,
                 );
                 return_on_error!(err, false);
                 zc
@@ -445,7 +445,7 @@ impl SortPlanCtx {
                 self.sh.tuples,
                 &mut self.base_rows,
                 &mut picked,
-                err,
+                &mut *err,
             );
             if has_err(err) || !picked {
                 return false;
@@ -480,7 +480,7 @@ impl SortPlanCtx {
             }
             build_sort_keys(&mut self.spec, self.keys, ptr::null_mut(), err);
             return_on_error!(err, false);
-            let owner_td = rel_descr(self.owner.cast(), err);
+            let owner_td = rel_descr(self.owner.cast(), &mut *err);
             return_on_error!(err, false);
             let mut preds = ptr::null_mut();
             let mut pok = false;
@@ -493,7 +493,7 @@ impl SortPlanCtx {
                 &mut preds,
                 sift_host_current_mcxt(),
                 &mut pok,
-                err,
+                &mut *err,
             );
             if has_err(err) || !pok {
                 return false;
@@ -529,7 +529,7 @@ impl SortPlanCtx {
                     ptr::null_mut(),
                     &mut fetched,
                     &mut spc_random,
-                    err,
+                    &mut *err,
                 );
                 return_on_error!(err);
             }
@@ -545,7 +545,7 @@ impl SortPlanCtx {
                 self.sh.allvisfrac,
                 spc_random,
             );
-            let priv_list = pack_sort_spec(&self.spec, self.keys, err);
+            let priv_list = pack_sort_spec(&self.spec, self.keys, &mut *err);
             return_on_error!(err);
             if !self.derived.is_null() && pg_env().arms_noted {
                 let dri = pg_rel_info(self.derived.cast(), false, err);
@@ -574,7 +574,7 @@ impl SortPlanCtx {
                 costs.as_mut_ptr().cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                err,
+                &mut *err,
             );
         }
     }

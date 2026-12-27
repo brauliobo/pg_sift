@@ -272,7 +272,7 @@ unsafe fn ensure_prior_source(
     index: *mut sift_abi::HostRel,
     r: *const SiftDerivedRecord,
     spec: *const CPreaggIndexSpec,
-    build: *mut SiftDerivedBuildPrefix,
+    build: &mut SiftDerivedBuildPrefix,
     local: *const c_void,
     dicts: *const *const SiftDictEnc,
     remap_local: bool,

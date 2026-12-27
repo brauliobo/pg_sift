@@ -201,15 +201,15 @@ pub unsafe extern "C" fn sift_test_check_disk_full(nblocks: u32) {
         }
     }
 }
-pub(crate) unsafe fn sift_r3_host_test_disk_full(nblocks: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_host_test_disk_full(nblocks: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::sift_crt_pg_disk_limit(u64::from(nblocks), err) }
 }
-pub(crate) unsafe fn sift_r3_host_catalog_prime(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_host_catalog_prime(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::sift_crt_pg_init_catalog(err) }
 }
 pub(crate) unsafe fn sift_r3_host_lock_rel_ext(
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_lock_extension(rel.cast(), err) }
 }
@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_r3_host_extend_zeroed_to_bas(
     nblocks: u32,
     bas: *mut c_void,
     out_buf: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_buf, |result| {
@@ -245,8 +245,8 @@ pub(crate) unsafe fn sift_r3_host_extend_zeroed_to_bas(
 pub(crate) unsafe fn sift_r3_host_extend_by_batch(
     rel: *mut HostRel,
     want: u32,
-    out_got: *mut u32,
-    err: *mut SiftErrBuf,
+    out_got: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         super::return_value(out_got, |result| {
@@ -296,7 +296,7 @@ pub(crate) fn sift_r3_host_check_is_problem(sqlerrcode: i32) -> bool {
 pub(crate) unsafe fn sift_r3_host_check_run_direct(
     step: CCheckStepFn,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_check_direct(step, arg, err) }
 }
@@ -306,7 +306,7 @@ pub(crate) unsafe fn sift_r3_host_check_run_subxact(
     err_cx: *mut HostMemCtx,
     out_edata: *mut *mut PgErrorData,
     out_sqlerrcode: *mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_run_step(step, arg, err_cx.cast(), out_edata, out_sqlerrcode, err) }
 }
@@ -314,13 +314,13 @@ pub(crate) unsafe fn sift_r3_host_check_put_problem_and_free(
     ck: *mut CCheck,
     segment: u64,
     edata: *mut PgErrorData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::crt::host::leaf::op_rt::check_put_prob(ck.cast(), edata, segment, err) }
 }
 pub(crate) unsafe fn sift_r3_host_check_rethrow_edata(
     edata: *mut PgErrorData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_rethrow(edata, err) }
 }
@@ -328,7 +328,7 @@ pub(crate) unsafe fn sift_r3_host_check_dispatch_rel(
     ck: *mut CCheck,
     relid: u32,
     heapallindexed: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::crt::host::leaf::op_rt::check_dispatch_rel(
@@ -377,14 +377,14 @@ pub(crate) unsafe fn sift_crt_check_one(
     max_problems: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    st_try!(unsafe { sift_rs_r3_check_validate_max(max_problems, err) });
+    st_try!(unsafe { sift_rs_r3_check_validate_max(max_problems, &mut *err) });
     unsafe {
         crate::crt::host::leaf::op_rt::check_one_exec(
             fcinfo.cast(),
             u64::from(relid),
             u64::from(heapallindexed),
             i64::from(max_problems),
-            err,
+            &mut *err,
         )
     }
 }

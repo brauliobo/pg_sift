@@ -88,7 +88,7 @@ pub unsafe fn alp_f8_from_keys_neon(a: &mut [i64]) {
 /// Caller must ensure the required AArch64 NEON/CRC features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn range_u8_neon(a: &[u8], lo: u8, span: u8, bits: &mut [u64]) {
+pub fn range_u8_neon(a: &[u8], lo: u8, span: u8, bits: &mut [u64]) {
     use core::arch::aarch64::{vcleq_u8, vdupq_n_u8, vsubq_u8};
     let vlo = vdupq_n_u8(lo);
     let vspan = vdupq_n_u8(span);

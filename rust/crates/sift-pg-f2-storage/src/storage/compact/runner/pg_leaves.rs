@@ -50,7 +50,7 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
     at: *const *const T,
     n: c_int,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let at_d = at.cast::<*const CSiftPartDesc>();
     unsafe {
@@ -209,8 +209,8 @@ pub(crate) unsafe fn sift_f2c_hyb_fold_granule(fold: *mut c_void, part_gen: u64,
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2c_hyb_set_io_seq(part: *mut CSiftPart) {
-    unsafe { (*part).io_mode = SIFT_IOS_MAINT_SEQ };
+pub(crate) fn sift_f2c_hyb_set_io_seq(part: &mut CSiftPart) {
+    part.io_mode = SIFT_IOS_MAINT_SEQ;
 }
 pub(crate) unsafe fn sift_f2c_col_delta_anchor_flags(
     rel: *mut HostRel,

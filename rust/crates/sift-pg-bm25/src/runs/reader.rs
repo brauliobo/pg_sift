@@ -18,7 +18,7 @@ pub(super) unsafe fn run_sample_rs(
     io: &mut CRunIO,
     term: *const u8,
     len: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let at = io.off + (io.len as u64);
     unsafe {
@@ -56,7 +56,7 @@ pub unsafe fn sift_rs_r3_run_sample(
     io: *mut CRunIO,
     term: *const u8,
     len: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match run_sample_rs(&mut *io, term, len, err) {
@@ -68,7 +68,7 @@ pub unsafe fn sift_rs_r3_run_sample(
 pub unsafe fn sift_rs_r3_run_finish(
     run: *mut CSiftRun,
     io: *mut CRunIO,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         runs_visit_finish();
@@ -124,7 +124,7 @@ pub unsafe fn sift_rs_r3_run_finish(
 }
 pub(super) unsafe fn reader_next_term_rs(
     rd: &mut CRunReader,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if !rd.sc.is_null() {
@@ -180,7 +180,7 @@ pub(super) unsafe fn reader_next_term_rs(
 }
 pub unsafe fn sift_rs_r3_runs_reader_next_term(
     rd: *mut CRunReader,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match reader_next_term_rs(&mut *rd, err) {
@@ -191,7 +191,7 @@ pub unsafe fn sift_rs_r3_runs_reader_next_term(
 }
 pub(super) unsafe fn reader_next_doc_rs(
     rd: &mut CRunReader,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if !rd.sc.is_null() {
@@ -235,8 +235,8 @@ pub(super) unsafe fn reader_next_doc_rs(
 }
 pub unsafe fn sift_rs_r3_runs_reader_next_doc(
     rd: *mut CRunReader,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    out_ok: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match reader_next_doc_rs(&mut *rd, err) {
@@ -252,7 +252,7 @@ pub(super) unsafe fn post_read_rs(
     rd: &mut CRunReader,
     dst: *mut u8,
     cap: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
     let mut n = 0usize;
     unsafe {
@@ -295,8 +295,8 @@ pub unsafe fn sift_rs_r3_runs_post_read(
     rd: *mut CRunReader,
     dst: *mut u8,
     cap: usize,
-    out_n: *mut usize,
-    err: *mut SiftErrBuf,
+    out_n: &mut usize,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match post_read_rs(&mut *rd, dst, cap, err) {
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_r3_runs_post_read(
 }
 pub(super) unsafe fn post_next_rs(
     rd: &mut CRunReader,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if !rd.sc.is_null() {
@@ -355,8 +355,8 @@ pub(super) unsafe fn post_next_rs(
 }
 pub unsafe fn sift_rs_r3_runs_post_next(
     rd: *mut CRunReader,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    out_ok: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match post_next_rs(&mut *rd, err) {
@@ -372,10 +372,10 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
     runs: *mut *mut CSiftRun,
     nruns: c_int,
     budget: usize,
-    positions: *mut bool,
+    positions: &mut bool,
     ndocs: *mut u64,
-    out_rd: *mut *mut CRunReader,
-    err: *mut SiftErrBuf,
+    out_rd: &mut *mut CRunReader,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nr = nruns.max(0) as usize;

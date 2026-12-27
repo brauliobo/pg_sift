@@ -37,6 +37,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::root::range::SiftBound;
 const SIFT_MERGE_ENTRIES_FANIN: c_int = 32;
 pub(crate) const MERGE_GOAL_REWRITE: c_int = 3;
@@ -80,7 +81,12 @@ pub(crate) fn dir_free(snap: *mut c_void) {
 }
 fn use_partitions(segs: *const SiftSegEntry, nsegs: c_int, env: &MrgEnv) {
     unsafe {
-        sift_rs_maint_use_partitions(segs, nsegs, env.vac_cap, env.vac_limit_mb, env.maint_mem);
+        sift_rs_maint_use_partitions(
+            opt_slice(segs, nsegs.max(0) as usize),
+            env.vac_cap,
+            env.vac_limit_mb,
+            env.maint_mem,
+        );
     }
 }
 pub(crate) fn par_bytes() -> u64 {
@@ -110,7 +116,7 @@ fn buf_share_due(
     rows: u64,
 ) -> Result<bool, SiftError> {
     let mut buf = 0u64;
-    unsafe { sift_rs_maint_buf_rows(index, segs, nsegs, &mut buf) }?;
+    unsafe { sift_rs_maint_buf_rows(index, opt_slice(segs, nsegs.max(0) as usize), &mut buf) }?;
     let pct = f64::from_bits(SIFT_COL_AUTO_MERGE_BUFFER_PCT.load(Ordering::Relaxed));
     Ok(buf > 0 && (buf as f64) * 100.0 > pct * ((rows + buf) as f64))
 }
@@ -296,7 +302,7 @@ pub(crate) fn pick_merge_impl(
                 };
                 let min_ok = sift_rs_maint_force_min_ok(
                     index,
-                    sel,
+                    opt_slice(sel, n as usize),
                     n,
                     kb * 1024,
                     kc,
@@ -352,7 +358,7 @@ pub(crate) fn pick_merge_impl(
                 sift_rs_maint_keep_overlays(ov_segs, ov_nsegs_p);
             } else {
                 let mut k: c_int = 0;
-                for &e in sift_pg_base::guard::opt_slice(ents, nh.max(0) as usize) {
+                for &e in opt_slice(ents, nh.max(0) as usize) {
                     if is_ov_entry(&e) {
                         *ov_segs.add(k as usize) = e;
                         k += 1;
@@ -508,7 +514,15 @@ fn scope_chained_impl(
         let scx = c.cast::<HostMemCtx>();
         let (mut bytes, mut rows, mut runs, mut ch) = (0u64, 0u64, false, false);
         let res = sift_rs_maint_scope_chained(
-            index, scx, sel, n, leaf, &mut bytes, &mut rows, &mut runs, &mut ch,
+            index,
+            scx,
+            opt_slice(sel, n.max(0) as usize),
+            n,
+            leaf,
+            &mut bytes,
+            &mut rows,
+            &mut runs,
+            &mut ch,
         );
         let _ = host_mcxt_delete(scx);
         res?;
@@ -590,8 +604,7 @@ pub unsafe fn sift_rs_maint_wbuf_read_due_idx(
         let res = sift_rs_maint_wbuf_read_due(
             index,
             meta,
-            segs,
-            nsegs,
+            opt_slice(segs, nsegs.max(0) as usize),
             f64::from(env.unit_limit) / 4.0,
             sift_cpg_mrg_wbuf_decoded_cb,
             &mut due,
@@ -608,7 +621,7 @@ pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
 ) -> Result<(), sift_host::SiftError> {
     let (snap, segs, nsegs, _) = dir_read(index, false)?;
     let mut rows = 0u64;
-    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+    for e in unsafe { opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind == SIFT_SEG_IMMUTABLE {
             rows += e.ndocs;
         }
@@ -622,7 +635,7 @@ pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
 pub unsafe fn sift_rs_maint_mostly_dead_idx(
     index: *mut HostRel,
     e: *const SiftSegEntry,
-    out_dead: *mut bool,
+    out_dead: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let env = read_env(index)?;

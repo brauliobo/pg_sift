@@ -64,7 +64,7 @@ unsafe fn sbdocs_mark_dead(
     dm: &CDocMap,
     sb: u32,
     e: &mut CSBDocs,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut legacy = core::mem::zeroed::<SiftGrp>();
@@ -96,7 +96,7 @@ unsafe fn sbdocs_mark_dead(
 unsafe fn sbdocs_room(
     dc: &mut CDocCache,
     size: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CSBDocs, SiftStatus> {
     unsafe {
         let set = &mut *dc.set;
@@ -121,7 +121,7 @@ unsafe fn sbdocs_room(
 unsafe fn sbdocs_build(
     dc: &mut CDocCache,
     sb: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CSBDocs, SiftStatus> {
     unsafe {
         let seg = &mut *dc.seg;
@@ -184,7 +184,7 @@ pub(super) unsafe fn sbdocs_get_rs(
         if !dc.spare.is_null() && (*dc.spare).sb == sb {
             return Ok(dc.spare);
         }
-        let built = sbdocs_build(dc, sb, err)?;
+        let built = sbdocs_build(dc, sb, &mut *err)?;
         if built != dc.spare {
             (*built).collision = *bucket;
             *bucket = built;
@@ -200,7 +200,7 @@ pub(super) unsafe fn sbdocs_raw_rs(
     e: &CSBDocs,
     key: u64,
     slot_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u16, SiftStatus> {
     let page = (sift_key_block(key) as usize) & (SIFT_SB_PAGES - 1);
     let off = (key & 0xFFFF) as i32 - 1;
@@ -219,7 +219,7 @@ pub(super) unsafe fn sbdocs_dl_rs(
     dc: &CDocCache,
     e: &CSBDocs,
     key: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u16, SiftStatus> {
     unsafe {
         let mut slot = 0u32;
@@ -298,12 +298,12 @@ pub(super) unsafe fn doccache_init_rs(
 }
 /* ---- Fallible C-ABI entrypoints ---- */
 pub unsafe fn sift_rs_r3_doccache_init(
-    dc: *mut CDocCache,
+    dc: &mut CDocCache,
     seg: *mut CSiftSegment,
     mcxt: *mut sift_abi::HostMemCtx,
     budget: usize,
     shared: *mut CDocSet,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         doccache_init_rs(&mut *dc, seg, mcxt, budget, shared, err)
@@ -312,10 +312,10 @@ pub unsafe fn sift_rs_r3_doccache_init(
     }
 }
 pub unsafe fn sift_rs_r3_sbdocs_get(
-    dc: *mut CDocCache,
+    dc: &mut CDocCache,
     sb: u32,
-    out: *mut *mut CSBDocs,
-    err: *mut SiftErrBuf,
+    out: &mut *mut CSBDocs,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match sbdocs_get_rs(&mut *dc, sb, err) {
@@ -328,16 +328,16 @@ pub unsafe fn sift_rs_r3_sbdocs_get(
     }
 }
 pub unsafe fn sift_rs_r3_sbdocs_raw(
-    dc: *mut CDocCache,
-    e: *const CSBDocs,
+    dc: &CDocCache,
+    e: &CSBDocs,
     key: u64,
-    slot: *mut u32,
-    out_dl: *mut u16,
-    err: *mut SiftErrBuf,
+    slot: &mut u32,
+    out_dl: &mut u16,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut sl = 0u32;
-        match sbdocs_raw_rs(&*dc, &*e, key, &mut sl, err) {
+        match sbdocs_raw_rs(dc, e, key, &mut sl, err) {
             Ok(dl) => {
                 *slot = sl;
                 *out_dl = dl;

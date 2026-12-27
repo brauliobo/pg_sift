@@ -461,7 +461,7 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
     vscan: *const c_void,
     vcx: *mut c_void,
     vnext: *mut c_void,
-    out_sink: *mut *mut c_void,
+    out_sink: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let a = &*va.cast::<SiftSrcFoldArgsC>();

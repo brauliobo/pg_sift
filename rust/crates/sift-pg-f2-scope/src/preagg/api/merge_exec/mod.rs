@@ -56,6 +56,8 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 pub(super) struct PreaggMergeInput {
@@ -159,7 +161,7 @@ unsafe extern "C" fn corr_intern_cb(
 ) -> SiftStatus {
     unsafe {
         *ok = false;
-        sift_pg_f2_storage::host::host_try_unit(err, || {
+        sift_pg_f2_storage::host::host_try_unit(&mut *err, || {
             let mut call = CorrInternCall {
                 ctx: arg.cast(),
                 leaf,
@@ -175,7 +177,7 @@ unsafe extern "C" fn corr_intern_cb(
 pub(super) unsafe fn load_lineage_dict_for_leaf<F: FnMut(usize, *const u32)>(
     base_rel: *mut c_void,
     base_part: *const CPart,
-    lin: *const CSiftCompactLineageView,
+    lin: &CSiftCompactLineageView,
     leaf: c_int,
     nsrc: usize,
     dict_slot: *mut *const SiftDictEnc,
@@ -264,12 +266,11 @@ unsafe fn extend_dicts_with_corrs(
         let mut ok = false;
         pg_global::result(|| {
             sift_rs_preagg_scan_corr_missing_dicts(
-                (*corrs).corrs.cast(),
-                (*corrs).ncorrs,
+                opt_slice((*corrs).corrs.cast(), (*corrs).ncorrs as usize),
                 (*corrs).payload,
                 (*corrs).payload_bytes,
-                dicts.cast(),
-                is_dict,
+                opt_slice(dicts.cast(), (*spec).plan.ncols.max(0) as usize),
+                opt_slice(is_dict, (*spec).plan.ncols.max(0) as usize),
                 (*spec).plan.ncols,
                 corr_intern_cb,
                 (&raw mut ctx).cast(),
@@ -316,11 +317,9 @@ unsafe fn extend_dicts_with_corrs(
                             .cast::<u32>();
                     pg_global::result(|| {
                         sift_rs_preagg_compose_dict_remap(
-                            *slot,
-                            (*sd).n,
-                            remap,
-                            (*old_d).n,
-                            composed,
+                            opt_slice(*slot, (*sd).n as usize),
+                            opt_slice(remap, (*old_d).n as usize),
+                            opt_slice_mut(composed, (*sd).n as usize),
                             &mut ok,
                         )
                     });
@@ -426,7 +425,7 @@ pub(super) unsafe fn merge_opened_parts(
                 if !load_lineage_dict_for_leaf(
                     (*base).rel.cast(),
                     base_part,
-                    lin,
+                    &*lin,
                     leaf,
                     nu,
                     dicts.add(ul).cast(),

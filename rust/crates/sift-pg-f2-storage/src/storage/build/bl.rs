@@ -49,7 +49,7 @@ pub unsafe fn bl_fast(op: u32, r: &mut SiftF2BlReq) {
     }
 }
 #[inline(always)]
-pub unsafe fn bl_op(op: u32, r: &mut SiftF2BlReq, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn bl_op(op: u32, r: &mut SiftF2BlReq, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         match op {
             1 => sift_pg_f2_bl_op1(r, err),
@@ -89,7 +89,7 @@ pub unsafe fn bl_op_call(
     i2: i32,
     p0: *mut c_void,
     p1: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = bl_req(k, s, p0, p1);
     r.i32s[2] = i2;
@@ -104,8 +104,8 @@ pub unsafe fn bl_op_bool(
     p0: *mut c_void,
     p1: *mut c_void,
     out_idx: usize,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = bl_req(k, s, p0, p1);
@@ -124,8 +124,8 @@ pub unsafe fn bl_op_i32(
     s: i32,
     p0: *mut c_void,
     out_idx: usize,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
+    out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = bl_req(k, s, p0, ptr::null_mut());

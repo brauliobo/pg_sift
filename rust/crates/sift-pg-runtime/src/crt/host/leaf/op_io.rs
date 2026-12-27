@@ -18,7 +18,7 @@ unsafe fn wt_push_extent(
     n: &mut c_int,
     cap: &mut c_int,
     ext: CSiftExtent,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if *n >= *cap {
@@ -45,7 +45,7 @@ unsafe fn wt_bulk_write_buf(
     bulk: *mut c_void,
     blk: u64,
     page: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     st_try!(unsafe { pg::sift_crt_pg_bulk_write(bulk, page, blk, err) });
     crate::crt::progress_ops::sift_progress_build_pages(1);
@@ -88,8 +88,8 @@ unsafe fn sr_walk_range(
     sr: &mut CSiftStreamReader,
     first: u32,
     end: u32,
-    err: *mut SiftErrBuf,
-    mut on_buf: impl FnMut(c_int, *mut SiftErrBuf) -> SiftStatus,
+    err: &mut SiftErrBuf,
+    mut on_buf: impl FnMut(c_int, &mut SiftErrBuf) -> SiftStatus,
 ) -> SiftStatus {
     let mut st_r = CRangeStream {
         sr: sr as *const CSiftStreamReader,
@@ -127,7 +127,7 @@ unsafe fn sr_walk_range(
             if buf == INVALID_BUFFER {
                 break;
             }
-            let st2 = on_buf(buf, err);
+            let st2 = on_buf(buf, &mut *err);
             if st2 != SiftStatus::Ok {
                 read_stream_end(s);
                 return st2;
@@ -210,7 +210,7 @@ pub(crate) unsafe fn wt_shared_take(
     a_u1: u64,
     out_u2: &mut u64,
     out_u3: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
@@ -260,7 +260,7 @@ pub(crate) unsafe fn wt_reserve_below(
     a_u2: u64,
     out_ret: &mut u64,
     out_u3: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
@@ -285,7 +285,7 @@ pub(crate) unsafe fn wt_spare_push(
     a_p0: *mut c_void,
     a_u0: u64,
     a_u1: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
@@ -308,7 +308,7 @@ pub(crate) unsafe fn wt_log_batch(
     a_p1: *mut c_void,
     a_p2: *mut c_void,
     a_i0: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
@@ -365,7 +365,7 @@ pub(crate) unsafe fn wt_put_bulk(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
     a_u0: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let wt = &*a_p0.cast::<CSiftWriteTarget>();
@@ -376,7 +376,7 @@ pub(crate) unsafe fn wt_get_page(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let wt = &*a_p0.cast::<CSiftWriteTarget>();
@@ -394,7 +394,7 @@ pub(crate) unsafe fn wt_put_page(
     a_p0: *mut sift_abi::HostWriteTarget,
     a_p1: *mut c_void,
     a_u0: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let wt = &*a_p0.cast::<CSiftWriteTarget>();
@@ -418,7 +418,7 @@ pub(crate) unsafe fn wt_put_page(
 }
 pub(crate) unsafe fn wt_finish_layout(
     a_p0: *mut sift_abi::HostWriteTarget,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
@@ -436,7 +436,7 @@ pub(crate) unsafe fn wt_finish_layout(
 }
 pub(crate) unsafe fn wt_finish_bulk(
     a_p0: *mut sift_abi::HostWriteTarget,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
@@ -499,7 +499,7 @@ pub(crate) unsafe fn wt_store_update_rel(
     a_p0: *mut sift_abi::HostWriteTarget,
     a_p1: *mut c_void,
     a_i0: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let wt = &mut *a_p0.cast::<CSiftWriteTarget>();
@@ -528,7 +528,7 @@ pub(crate) unsafe fn sr_init_env(
     out_p0: &mut *mut c_void,
     out_p1: &mut *mut c_void,
     out_p2: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nextents = a_i0 as usize;
@@ -547,7 +547,7 @@ pub(crate) unsafe fn sr_stream_begin(
     a_u0: u64,
     a_u1: u64,
     a_u2: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sr = &mut *a_p0.cast::<CSiftStreamReader>();
@@ -587,7 +587,7 @@ pub(crate) unsafe fn sr_stream_next(
     a_p0: *mut c_void,
     out_i0: &mut i64,
     out_u0: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sr = &mut *a_p0.cast::<CSiftStreamReader>();
@@ -605,7 +605,7 @@ pub(crate) unsafe fn sr_read_range(
     a_p0: *mut c_void,
     a_u0: u64,
     a_u1: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sr = &mut *a_p0.cast::<CSiftStreamReader>();
@@ -622,7 +622,7 @@ pub(crate) unsafe fn sr_copy_stream(
     a_u1: u64,
     a_u2: u64,
     a_u3: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sr = &mut *a_p0.cast::<CSiftStreamReader>();
@@ -654,7 +654,7 @@ pub(crate) unsafe fn sr_lock_check(
     a_u0: u64,
     a_u1: u64,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sr = &mut *a_p0.cast::<CSiftStreamReader>();
@@ -680,7 +680,7 @@ pub(crate) unsafe fn sr_read_ranges(
     a_p1: *mut c_void,
     a_i0: i64,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sr = &*a_p0.cast::<CSiftStreamReader>();
@@ -712,7 +712,7 @@ pub(crate) unsafe fn sr_multi_wave(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
     a_i0: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sr = &*a_p0.cast::<CSiftStreamReader>();
@@ -727,7 +727,7 @@ unsafe fn prefetch_block(
     index: *mut sift_abi::HostRel,
     blk: u32,
     reads: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut buf = 0;

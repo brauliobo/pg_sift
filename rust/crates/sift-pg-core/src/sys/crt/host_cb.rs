@@ -1,4 +1,4 @@
-use crate::guard::host_try_uninit;
+use crate::guard::call_host;
 use core::ffi::{c_int, c_void};
 use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -24,7 +24,7 @@ impl PgHost {
     #[inline]
     pub fn call(&self, op: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
         let mut out = 0u64;
-        host_try_uninit(|eb| unsafe { (self.cb)(self.ctx, op, a, b, c, &mut out, eb) })?;
+        call_host(|eb| unsafe { (self.cb)(self.ctx, op, a, b, c, &mut out, eb) })?;
         Ok(out)
     }
     #[inline]
@@ -175,10 +175,10 @@ unsafe extern "C" {
 }
 #[inline]
 fn ast_result(
-    call: impl FnOnce(*mut u64, *mut SiftErrBuf) -> SiftStatus,
+    call: impl FnOnce(*mut u64, &mut SiftErrBuf) -> SiftStatus,
 ) -> Result<u64, SiftError> {
     let mut out = 0;
-    host_try_uninit(|eb| call(&mut out, eb))?;
+    call_host(|eb| call(&mut out, eb))?;
     Ok(out)
 }
 pub fn pg_op(op: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
@@ -300,7 +300,7 @@ pub fn pg_i64(op: u32, a: u64, b: u64, c: i64) -> Result<i64, SiftError> {
 #[inline]
 pub fn pg_node_list(nodes: &[u64], conjunction: bool) -> Result<u64, SiftError> {
     let mut out = 0;
-    host_try_uninit(|eb| unsafe {
+    call_host(|eb| unsafe {
         sift_agg_node_list(
             nodes.as_ptr(),
             nodes.len() as c_int,
@@ -407,7 +407,7 @@ pub fn pg_children_into(
     buf: &mut [u64],
 ) -> Result<usize, SiftError> {
     let mut n = 0;
-    host_try_uninit(|eb| unsafe {
+    call_host(|eb| unsafe {
         sift_agg_pg_children(
             node,
             kind,

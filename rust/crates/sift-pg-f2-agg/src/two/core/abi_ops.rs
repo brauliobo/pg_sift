@@ -644,7 +644,7 @@ pub unsafe fn call_elem_live_subtract(
     dicts: *const CSiftKeyDict,
     reads: &crate::preagg::core::CSiftPreaggReads,
     gran: &mut sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran,
-    err: *mut sift_abi::SiftErrBuf,
+    err: &mut sift_abi::SiftErrBuf,
 ) -> bool {
     unsafe {
         let (att_bloom, inputs) = if !ctx.pb.stored.is_null() {
@@ -673,7 +673,7 @@ pub unsafe fn alloc_typed_mcxt<T>(
     count: usize,
     align: usize,
     zero: bool,
-    err: *mut sift_abi::SiftErrBuf,
+    err: &mut sift_abi::SiftErrBuf,
 ) -> *mut T {
     unsafe {
         crate::two::core::pg::sift_f2pg_two_mcxt_alloc(
@@ -687,7 +687,7 @@ pub unsafe fn alloc_typed_mcxt<T>(
     }
 }
 pub unsafe fn apply_dlp_lookup_cert(
-    dlp: *mut SiftDerivedListPart,
+    dlp: &mut SiftDerivedListPart,
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
 ) {
@@ -700,8 +700,8 @@ pub unsafe fn apply_dlp_lookup_cert(
         apply_lookup_cert(
             ledger,
             record,
-            &mut *dlh_entity_stamp_mut(&mut (*dlp).hdr),
-            &mut *dlh_lookup_stamp_mut(&mut (*dlp).hdr),
+            &mut *dlh_entity_stamp_mut(&mut dlp.hdr),
+            &mut *dlh_lookup_stamp_mut(&mut dlp.hdr),
         );
     }
 }
@@ -712,10 +712,10 @@ pub unsafe fn check_derived_mvcc(
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
     snap: *mut sift_abi::HostSnap,
-    err: *mut sift_abi::SiftErrBuf,
+    err: &mut sift_abi::SiftErrBuf,
 ) -> bool {
     unsafe {
-        apply_dlp_lookup_cert(dlp, stored, record);
+        apply_dlp_lookup_cert(&mut *dlp, stored, record);
         let mut mvcc_ok = false;
         let _ = crate::source::small::sift_r3_rs_derived_list_mvcc_cached(
             mvcc_cache,

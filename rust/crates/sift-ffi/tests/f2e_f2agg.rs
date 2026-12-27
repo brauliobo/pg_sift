@@ -5,6 +5,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_LE, SIFT_COLS_INT, SIFT_COLT_DATE};
 use sift_f2_agg::pred_ext::iprefix_test;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_table::col::api::SiftColSchema;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
@@ -221,7 +222,7 @@ fn preagg_cube_calendar_and_zone_bounds() {
         DIST_SRC_ZONE_CONST,
     ];
     // SAFETY: `modes` has 4 entries.
-    let score = unsafe { sift_agg_preagg_dist_score(modes.as_ptr(), 4) };
+    let score = unsafe { sift_agg_preagg_dist_score(opt_slice(modes.as_ptr(), 4), 4) };
     assert_eq!(score, 30);
 
     // SAFETY: the schema and column contain only integers, booleans and nullable pointers.

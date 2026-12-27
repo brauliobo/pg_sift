@@ -196,7 +196,7 @@ pub unsafe fn sift_f2s3_jrnl_lock_page_try(
     exclusive: bool,
     buf_out: &mut c_int,
     payload_out: &mut *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::manifest::pg_io::{
         BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, PgBuf, sift_f2_pg_page_expect_try,
@@ -295,13 +295,11 @@ unsafe fn jrnl_write_page_inner(
     }
     x.finish()?;
     if upgrade_v2 {
-        unsafe {
-            crate::f2::storage::root::rel::prims::sift_f2s3_meta_upgrade_apply_try(
-                index,
-                sift_f2_wire::caps::SIFT_F2_FMT_2_3,
-                sift_f2_wire::caps::SIFT_F23_LOOKUP_JOURNAL_V2,
-            )
-        }?;
+        crate::f2::storage::root::rel::prims::sift_f2s3_meta_upgrade_apply_try(
+            index,
+            sift_f2_wire::caps::SIFT_F2_FMT_2_3,
+            sift_f2_wire::caps::SIFT_F23_LOOKUP_JOURNAL_V2,
+        )?;
     }
     Ok(())
 }
@@ -380,7 +378,7 @@ pub unsafe fn sift_f2s3_jrnl_create_pages_try(
         })
     }
 }
-unsafe fn jrnl_meta_blk(index: *mut HostRel, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
+unsafe fn jrnl_meta_blk(index: *mut HostRel, err: &mut SiftErrBuf) -> Result<u32, SiftStatus> {
     let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
     let st = unsafe {
         crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(index, &mut m, err)
@@ -418,7 +416,7 @@ pub unsafe fn sift_f2s3_jrnl_write_hdr_try(
 }
 unsafe fn jrnl_edit_hdr_try(
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     edit: impl FnOnce(&mut SiftKeyJrnlHeader) -> bool,
 ) -> SiftStatus {
     let blk = match unsafe { jrnl_meta_blk(index, err) } {
@@ -452,7 +450,7 @@ unsafe fn jrnl_edit_hdr_try(
 pub unsafe fn sift_f2s3_jrnl_raise_trim_try(
     index: *mut HostRel,
     trim: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         jrnl_edit_hdr_try(index, err, |hdr| {

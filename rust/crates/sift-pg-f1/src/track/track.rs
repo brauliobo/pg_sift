@@ -252,13 +252,10 @@ unsafe fn set_log_chan_current(
         host_result!(sift_r3_trk_log_set_chan(index, log, &chan))
     }
 }
-pub unsafe fn sift_rs_col_track_check(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-) -> Result<(), SiftError> {
+pub fn sift_rs_col_track_check(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     track_check_impl(heap, index)
 }
-pub unsafe fn sift_rs_col_track_install(
+pub fn sift_rs_col_track_install(
     heap: *mut HostRel,
     index: *mut HostRel,
     concurrent: bool,
@@ -353,7 +350,7 @@ pub unsafe fn sift_rs_col_track_rearm(
 pub unsafe fn sift_rs_col_track_ask(
     index: *mut HostRel,
     heap: *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -510,23 +507,23 @@ pub(crate) fn track_ok_log_impl(
         })
     }
 }
-pub unsafe fn sift_rs_col_track_ok_log(
+pub fn sift_rs_col_track_ok_log(
     index: *mut HostRel,
     heap: *mut HostRel,
     snap: *mut HostSnap,
     log: *const HostF1Log,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), SiftError> {
     let ok = track_ok_log_impl(index, heap, snap, log)?;
-    unsafe { *out_ok = ok };
+    *out_ok = ok;
     Ok(())
 }
 pub unsafe fn sift_rs_col_track_ok(
     index: *mut HostRel,
     heap: *mut HostRel,
     snap: *mut HostSnap,
-    out_ok: *mut bool,
-    eb: *mut SiftErrBuf,
+    out_ok: &mut bool,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

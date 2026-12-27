@@ -15,6 +15,7 @@ pub(crate) use crate::dispatch::stats::seg_note_stream_docs;
 use crate::{SIFT_CT_AUTO, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::bm25::simd::SiftGrp;
 /* ---- Direct Rust-to-Rust BM25 calls replacing former `seg_host.c` bounces ---- */
 #[inline]
@@ -23,7 +24,7 @@ pub unsafe fn seg_chunk_encode(
     om: *const u64,
     out_buf: *mut u8,
     out_len: *mut u32,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out_len = crate::chunk::sift_chunk_encode(pm, om, SIFT_CT_AUTO, out_buf) as u32 };
     SiftStatus::Ok
@@ -47,7 +48,7 @@ pub unsafe fn seg_chunk_inspect(
         if (*out_bad).is_null() {
             crate::chunk::sift_chunk_pagemask(chunk, pm_out);
             *out_np = crate::chunk::sift_chunk_offsets(chunk, all.as_ptr(), om_out) as c_int;
-            *out_width = crate::chunk::sift_chunk_width(chunk) as c_int;
+            *out_width = crate::chunk::sift_chunk_width(opt_slice(chunk, 4)) as c_int;
         }
     }
     SiftStatus::Ok
@@ -60,24 +61,24 @@ pub unsafe fn seg_postw_open(
     spool_bytes: usize,
     fmt: u8,
     out_pw: *mut *mut c_void,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pw = crate::postw_api::sift_postw_begin(sw, rf, mcxt);
         if spool_bytes != 0 {
-            crate::postw_api::sift_postw_spool(pw, spool_bytes);
+            crate::postw_api::sift_postw_spool(&*pw, spool_bytes);
         }
         if fmt >= SIFT_SEGFMT_PACKED {
-            crate::postw_api::sift_postw_pack(pw);
+            crate::postw_api::sift_postw_pack(&*pw);
         }
         if fmt >= SIFT_SEGFMT_POSBLK {
-            crate::postw_api::sift_postw_posblk(pw);
+            crate::postw_api::sift_postw_posblk(&*pw);
         }
         if fmt >= SIFT_SEGFMT_F21 {
-            crate::postw_api::sift_postw_f21(pw);
+            crate::postw_api::sift_postw_f21(&*pw);
         }
         if fmt >= SIFT_SEGFMT_FMT11 {
-            crate::postw_api::sift_postw_fmt11(pw);
+            crate::postw_api::sift_postw_fmt11(&*pw);
         }
         *out_pw = pw.cast();
     }
@@ -88,7 +89,7 @@ pub unsafe fn seg_postw_emit_term(
     pw: *mut c_void,
     cb: unsafe extern "C" fn(*mut c_void, *const SiftTermInfo),
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     struct Wrap {
         cb: unsafe extern "C" fn(*mut c_void, *const SiftTermInfo),
@@ -118,7 +119,7 @@ pub unsafe fn seg_dictw_begin(
     arena: *mut c_void,
     external_fst: bool,
     out_dw: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut dw = core::ptr::null_mut();
     unsafe {
@@ -144,7 +145,7 @@ pub unsafe fn seg_dictw_adopt_fst(
     dw: *mut c_void,
     sp: *mut c_void,
     estimate: u64,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::dict_api::sift_dict_writer_adopt_fst(dw.cast(), sp, estimate) };
     SiftStatus::Ok
@@ -158,7 +159,7 @@ pub unsafe fn seg_dict_open(
     track_slots: bool,
     mcxt: *mut HostMemCtx,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut d = core::ptr::null_mut();
     unsafe {
@@ -166,10 +167,10 @@ pub unsafe fn seg_dict_open(
             sr, hdr, f21, mcxt, &mut d, err
         ));
         if fmt11 {
-            crate::dict_read_api::sift_dict_set_fmt11(d);
+            crate::dict_read_api::sift_dict_set_fmt11(&*d);
         }
         if track_slots {
-            crate::dict_read_api::sift_dict_track_slots(d);
+            crate::dict_read_api::sift_dict_track_slots(&*d);
         }
         *out = d.cast();
     }
@@ -203,7 +204,7 @@ pub unsafe fn seg_dict_iter_new(
     lolen: c_int,
     cxt: *mut HostMemCtx,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = core::ptr::null_mut();
     unsafe {
@@ -228,7 +229,7 @@ pub unsafe fn seg_dict_iter_next(
     len: *mut c_int,
     info: *mut SiftTermInfo,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::dict_read_api::dict_iter_next_skipping_status(
@@ -249,7 +250,7 @@ pub unsafe fn seg_dict_iter_next(
 pub unsafe fn seg_refresh_bounds(
     seg: *mut CSiftSegment,
     rf: *const CSiftScoreRef,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::livebounds_api::sift_seg_refresh_bounds(seg, rf) };
     SiftStatus::Ok
@@ -264,7 +265,7 @@ pub unsafe fn seg_doc_field_dl(
     nf: c_int,
     field: c_int,
     out: *mut u16,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = crate::fielddl_api::sift_seg_doc_field_dl(seg, dc, page, off, legacy, nf, field)
@@ -273,7 +274,7 @@ pub unsafe fn seg_doc_field_dl(
 }
 #[inline]
 pub unsafe fn seg_doc_fields(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     dc: *const CSiftDocChunk,
     page: c_int,
     off: c_int,
@@ -348,7 +349,7 @@ pub unsafe fn seg_post_pos_next(
     pr: *mut c_void,
     len: *mut u32,
     out: *mut *const u8,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = crate::pos_api::sift_post_pos_next(pr.cast(), len) };
     SiftStatus::Ok
@@ -359,7 +360,7 @@ pub unsafe fn seg_post_pos_record(
     rank: u32,
     len: *mut u32,
     out: *mut *const u8,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = crate::pos_api::sift_post_pos_record(pr.cast(), rank, len) };
     SiftStatus::Ok

@@ -449,7 +449,7 @@ pub(crate) fn range_cube_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_f2b_scope_range_cube(
+pub fn sift_rs_f2b_scope_range_cube(
     sc: *mut HostScope,
     key: i64,
     qv: &CSiftScopeQueryNeeds,

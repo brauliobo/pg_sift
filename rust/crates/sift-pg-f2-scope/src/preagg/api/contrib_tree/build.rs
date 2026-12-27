@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn tree_out_push(out: *mut CContribTreeOut, rec: &SiftDerivedRecord, carried: bool) {
     unsafe {
@@ -31,10 +32,7 @@ unsafe fn prev_node_matches_bucket(
         let mut src_gens = [0u64; SIFT_CONTRIB_FANOUT];
         let mut derived_gens = [0u64; SIFT_CONTRIB_FANOUT];
         let nu = n as usize;
-        for (i, ch) in sift_pg_base::guard::opt_slice(children, nu)
-            .iter()
-            .enumerate()
-        {
+        for (i, ch) in opt_slice(children, nu).iter().enumerate() {
             src_gens[i] = ch.rec.link.src_gen;
             derived_gens[i] = ch.rec.link.derived_gen;
         }
@@ -45,8 +43,8 @@ unsafe fn prev_node_matches_bucket(
                 (*prev).lookup_stamp[0].lineage,
                 (*prev).lookup_stamp[1].lineage,
                 (*prev).link.src_dv_gen,
-                src_gens.as_ptr(),
-                derived_gens.as_ptr(),
+                opt_slice(src_gens.as_ptr(), n.max(0) as usize),
+                opt_slice(derived_gens.as_ptr(), n.max(0) as usize),
                 n,
                 (*children).src_gen_lo,
                 (*children.add(nu - 1)).src_gen_hi,
@@ -111,10 +109,7 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
         }
         let mut cur = host_alloc_bytes((c.nleaves as usize) * size_of::<ContribNodeRef>(), true)
             .cast::<ContribNodeRef>();
-        for (i, &lv) in sift_pg_base::guard::opt_slice(c.leaves, c.nleaves as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &lv) in opt_slice(c.leaves, c.nleaves as usize).iter().enumerate() {
             (*cur.add(i)).rec = lv;
             (*cur.add(i)).src_gen_lo = lv.link.src_gen;
             (*cur.add(i)).src_gen_hi = lv.link.src_gen;
@@ -150,10 +145,10 @@ unsafe extern "C" fn contrib_tree_try_body(arg: *mut c_void) {
             let mut nbuckets: c_int = 0;
             pg_global::result(|| {
                 sift_rs_preagg_contrib_plan_buckets(
-                    cur_lo,
-                    cur_hi,
+                    opt_slice(cur_lo, ncur.max(0) as usize),
+                    opt_slice(cur_hi, ncur.max(0) as usize),
                     ncur,
-                    prev_hi,
+                    opt_slice(prev_hi, prev_cnt[lvl].max(0) as usize),
                     prev_cnt[lvl],
                     has_prev_root && contrib_node_level(&prev_root) == lvl as u32,
                     buckets,

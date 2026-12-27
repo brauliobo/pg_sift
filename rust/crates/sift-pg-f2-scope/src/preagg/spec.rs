@@ -58,16 +58,12 @@ pub unsafe fn sift_rs_preagg_parse_grouping_sets(
 pub unsafe fn sift_rs_preagg_per_fact_rollups(
     cubes: *mut SiftPreaggCubeDesc,
     ncubes: &mut c_int,
-    elem_dims: *const c_int,
-    nelem: c_int,
+    elem_dims: &[c_int],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cur_n = (*ncubes).max(1) as usize;
         let full = *cubes;
-        let edims: Vec<u16> = opt_slice(elem_dims, nelem.max(0) as usize)
-            .iter()
-            .map(|&x| x as u16)
-            .collect();
+        let edims: Vec<u16> = elem_dims.iter().map(|&x| x as u16).collect();
         let added = build_per_fact_rollups(&full, &edims, cur_n);
         let dst = opt_slice_mut(cubes, SIFT_PREAGG_MAX_CUBES);
         dst[cur_n..cur_n + added.len()].copy_from_slice(&added);
@@ -79,7 +75,7 @@ pub unsafe fn sift_rs_preagg_per_fact_rollups(
 pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
     tmpl: &SiftPreaggCubeDesc,
     nbase_dims: c_int,
-    set_ndims: *const c_int,
+    set_ndims: &[c_int],
     set_base_idx: *const c_int,
     nsets: c_int,
     dist_leaves: *const u16,
@@ -91,7 +87,7 @@ pub unsafe fn sift_rs_preagg_build_grouping_set_cubes(
     unsafe {
         let (tmpl_r, sets_v, dist_v) = {
             let ns = nsets.max(0) as usize;
-            let nd_arr = opt_slice(set_ndims, ns);
+            let nd_arr = set_ndims;
             let idx_arr = opt_slice(set_base_idx, ns * SIFT_PREAGG_MAX_DIMS);
             let mut sv = Vec::with_capacity(ns);
             for k in 0..ns {
@@ -151,14 +147,14 @@ pub fn sift_rs_preagg_synopsis_may_carry(
     Ok(())
 }
 pub unsafe fn sift_rs_preagg_build_concat_gmap(
-    src_ngranules: *const u32,
-    ns: u32,
+    src_ngranules: &[u32],
+
     ng: u32,
     out_gmap: *mut SiftCompactLineageGranC,
     out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sng = opt_slice(src_ngranules, ns as usize);
+        let sng = src_ngranules;
         let res = build_concat_lineage_gmap(sng, ng);
         {
             if let Some(entries) = res {
@@ -180,22 +176,22 @@ pub unsafe fn sift_rs_preagg_build_concat_gmap(
     }
 }
 pub unsafe fn sift_rs_preagg_compute_rem_want(
-    want: *const bool,
-    pred_want: *const bool,
+    want: &[bool],
+    pred_want: &[bool],
     pass: *const bool,
     parent: *const i16,
     ncols: c_int,
-    rem_out: *mut bool,
+    rem_out: &mut [bool],
     any_rem_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let nc = ncols.max(0) as usize;
     unsafe {
-        let w = opt_slice(want, nc);
-        let pw = opt_slice(pred_want, nc);
+        let w = want;
+        let pw = pred_want;
         let p_opt = (!pass.is_null()).then(|| opt_slice(pass, nc));
         let par_opt = (!parent.is_null()).then(|| opt_slice(parent, nc));
         let (rem, any) = compute_rem_want(w, pw, p_opt, par_opt);
-        opt_slice_mut(rem_out, nc).copy_from_slice(&rem);
+        rem_out.copy_from_slice(&rem);
         *any_rem_out = any;
     }
     Ok(())
@@ -233,12 +229,12 @@ fn borrow_one_dict<'a>(d: &SiftDictEnc) -> Vec<&'a [u8]> {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
-    corrs: *const SiftTransformCorrectionC,
-    ncorrs: u32,
+    corrs: &[SiftTransformCorrectionC],
+
     payload: *const u8,
     payload_bytes: u32,
-    dicts: *const *const SiftDictEnc,
-    is_dict_leaf: *const bool,
+    dicts: &[*const SiftDictEnc],
+    is_dict_leaf: &[bool],
     ncols: c_int,
     intern_cb: SiftCorrInternFn,
     cb_ctx: *mut core::ffi::c_void,
@@ -247,7 +243,7 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
     unsafe {
         let nc = ncols.max(0) as usize;
         let (corr_spans, pay_sl, dict_vecs) = {
-            let cs: Vec<(u32, u32)> = opt_slice(corrs, ncorrs as usize)
+            let cs: Vec<(u32, u32)> = corrs
                 .iter()
                 .map(|c| (c.payload_off, c.payload_len))
                 .collect();
@@ -256,8 +252,8 @@ pub(crate) unsafe fn sift_rs_preagg_scan_corr_missing_dicts(
             } else {
                 opt_slice(payload, payload_bytes as usize)
             };
-            let dptrs = opt_slice(dicts, nc);
-            let dl = opt_slice(is_dict_leaf, nc);
+            let dptrs = dicts;
+            let dl = is_dict_leaf;
             let mut dv = Vec::with_capacity(nc);
             for i in 0..nc {
                 if dl[i] && !dptrs[i].is_null() {

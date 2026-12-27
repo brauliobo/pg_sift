@@ -24,7 +24,7 @@ use sift_pg_base::pg::frame::pg_result;
 #[cfg(feature = "host-pg")]
 unsafe fn pg_status(
     rel: *mut sift_abi::HostRel,
-    f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
+    f: impl FnOnce(&mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
 ) {
     unsafe {
         pg::frame::pg_rs_call(rel, |err| {

@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_pg_scan_exec_op(
     d0: *mut c_void,
     e0: *mut c_void,
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let mut a = F2AggLeafArgs::default();
@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_pg_scan_preagg_par_open(
     b0: *mut c_void,
     c0: *mut c_void,
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         if which == 7 {
@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_pg_scan_prefetch_open(
     nkeys: c_int,
     plan_out: &mut *const c_void,
     scan_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let mut a = leaf::preaggregate::StageHasPending::new(
         nkeys,
@@ -285,12 +285,12 @@ pub(crate) unsafe fn sift_pg_zones_unpack_clause(
                 ov.comm_opno = cm.oid0;
             }
             let strip = |n| unsafe {
-                sift_pg_f2_storage::storage::leaf::la(A_NODE_UNPACK, 2, 0, &[n], err)
+                sift_pg_f2_storage::storage::leaf::la(A_NODE_UNPACK, 2, 0, &[n], &mut *err)
                     .1
                     .p[0]
             };
             let etype = |n| unsafe {
-                sift_pg_f2_storage::storage::leaf::la(A_NODE_UNPACK, 3, 0, &[n], err)
+                sift_pg_f2_storage::storage::leaf::la(A_NODE_UNPACK, 3, 0, &[n], &mut *err)
                     .1
                     .w[0]
             };

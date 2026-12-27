@@ -211,14 +211,14 @@ pub(crate) unsafe fn sift_r3_gp_cc_decode_strs_into_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_gp_part_read_bytes_try(
+pub(crate) fn sift_r3_gp_part_read_bytes_try(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     off: u64,
     len: u64,
     dst: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_part_read_bytes(rel, part, off, len, dst) }
+    sift_r3_part_read_bytes(rel, part, off, len, dst)
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_r3_gp_part_read_ranges_try(
     n: c_int,
     dst: *mut c_void,
     mode: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_part_read_ranges(rel, part, ranges, n, dst.cast(), mode, err) }
 }

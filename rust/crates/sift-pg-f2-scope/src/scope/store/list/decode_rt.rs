@@ -31,12 +31,13 @@ use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
 unsafe fn read_chunk_tags(
     v: *const CGranuleView,
     phys: i32,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const u8, SiftStatus> {
     unsafe {
         let chunks_base = (*v).hdr.add(1).cast::<CChunkRef>();
@@ -60,7 +61,7 @@ unsafe fn read_chunk_tags(
 unsafe fn init_list_slot(
     r: &mut CScopeRows,
     slot: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut u8, SiftStatus> {
     unsafe {
         let n = r.n.max(1) as usize;
@@ -83,7 +84,7 @@ unsafe fn decode_one_list(
     list_mask: CSiftMeasMask,
     m: &CSiftScopeListMeasure,
     r: &mut CScopeRows,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pphys = sift_pg_base::try_status!(
@@ -291,8 +292,7 @@ unsafe fn decode_one_list(
                 } else {
                     ivals.as_ptr()
                 },
-                el_ffi.as_ptr(),
-                nel.max(0) as u32,
+                opt_slice(el_ffi.as_ptr(), (nel.max(0) as u32) as usize),
                 el_of_enum.as_ptr(),
                 ev_ptrs.as_ptr(),
                 ev_lens.as_ptr(),
@@ -357,7 +357,7 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(
                 ptr::null_mut::<sift_pg_col::host::types::CSiftPart>(),
                 ptr::null::<c_void>(),
             );
-            for ex_e in sift_pg_base::guard::opt_slice(exc, nexc as usize) {
+            for ex_e in opt_slice(exc, nexc as usize) {
                 if i32::from(ex_e.col) == phys {
                     if part.is_null() {
                         crate::try_status!(sift_pg_over_slot_part(p_ptr, s_ptr, &mut part, eb));
@@ -484,7 +484,7 @@ pub(crate) unsafe fn sift_f2s_lists_slab_exact(
             let ok = sift_pg_rowbuf_is_group(rb_ptr.cast(), pl as i32)
                 && sift_rs_f2b_list_slab_exact(
                     rb.n as u32,
-                    *rb.estart.add(pl),
+                    opt_slice(*rb.estart.add(pl), ((rb.n as u32) as usize) + 1),
                     if !rb.tag.is_null() {
                         *rb.tag.add(pl)
                     } else {
@@ -503,8 +503,7 @@ pub(crate) unsafe fn sift_f2s_lists_slab_exact(
                     } else {
                         row_ok.as_ptr()
                     },
-                    etags.as_ptr(),
-                    netags,
+                    opt_slice(etags.as_ptr(), netags as usize),
                 );
             if !ok {
                 exact = CSiftMeasMask {
@@ -595,7 +594,7 @@ pub(crate) unsafe fn sift_f2s_list_slab(
             enull,
             es_p,
             eslen,
-            eval,
+            opt_slice(eval, evlen as usize),
             evlen,
             value,
             isnull,

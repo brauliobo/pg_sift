@@ -431,7 +431,7 @@ pub fn test_phase_gate() -> i32 {
     }
 }
 #[inline]
-pub unsafe fn mcxt_alloc_zeroed<T>(cx: *mut HostMemCtx) -> Result<*mut T, SiftError> {
+pub fn mcxt_alloc_zeroed<T>(cx: *mut HostMemCtx) -> Result<*mut T, SiftError> {
     Ok(mcxt_alloc_aligned(
         cx,
         core::mem::size_of::<T>(),
@@ -456,6 +456,6 @@ pub fn alloc_null_safe_cstr(s: &str) -> Result<*mut c_char, SiftError> {
     unsafe { c_try(|| pstrdup(cs.as_ptr())) }
 }
 #[inline]
-pub unsafe fn pwt_pg_entry<T: Default + Copy>(f: impl FnOnce() -> Result<T, SiftError>) -> T {
+pub fn pwt_pg_entry<T: Default + Copy>(f: impl FnOnce() -> Result<T, SiftError>) -> T {
     crate::common::pg_run(T::default(), f)
 }

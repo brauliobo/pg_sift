@@ -71,7 +71,7 @@ unsafe fn col_maint_tick_kind(
 ) -> bool {
     unsafe {
         let mut out = false;
-        let tick = |eb| {
+        let tick = |eb: &mut sift_abi::SiftErrBuf| {
             let env = pg::worker_env();
             if !env.5 || {
                 pg::recovery_in_progress() != 0 || pg::relpersistence(index.cast()) != 0

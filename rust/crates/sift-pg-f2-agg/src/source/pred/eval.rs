@@ -23,11 +23,8 @@ pub unsafe fn sift_f2_collation_undecided(p: *const SiftColPred) -> bool {
             || (col_pred_is_bound(pr.op) && !sift_f2e_pg_collate_is_c(pr.collid))
     }
 }
-pub unsafe fn sift_f2_leaf_type(d: *const SiftColDef) -> u8 {
-    if d.is_null() {
-        return SIFT_COLTAG_NUMBER;
-    }
-    let dr = unsafe { &*d };
+pub fn sift_f2_leaf_type(d: &SiftColDef) -> u8 {
+    let dr = d;
     if dr.store == SIFT_COLS_STR {
         SIFT_COLTAG_STRING
     } else if dr.col_type == SIFT_COLT_BOOL {
@@ -39,11 +36,7 @@ pub unsafe fn sift_f2_leaf_type(d: *const SiftColDef) -> u8 {
 #[inline]
 fn json_type(d: &SiftColDef, isnull: bool, tag: u8) -> u8 {
     if !isnull {
-        if tag != 0 {
-            tag
-        } else {
-            unsafe { sift_f2_leaf_type(d) }
-        }
+        if tag != 0 { tag } else { sift_f2_leaf_type(d) }
     } else if (SIFT_COLTAG_STRING..=SIFT_COLTAG_ARRAY).contains(&tag)
         || tag == SIFT_COLTAG_JNULL
         || tag == SIFT_COLTAG_UNSURE

@@ -1,6 +1,8 @@
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU32;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
@@ -254,7 +256,7 @@ fn lock_spec_touched_spill_and_mxid() {
     let mut pcap = 0u32;
     let mut rcap = 0u32;
     // SAFETY: output pointers are valid.
-    unsafe {
+    {
         sift_rs_esc_eff_caps(32768, 2, 16384, -1, &mut pcap, &mut rcap);
         assert_eq!((pcap, rcap), (524_288, 524_288));
         sift_rs_esc_eff_caps(32768, 3, 16384, -1, &mut pcap, &mut rcap);
@@ -375,17 +377,33 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
         let mut cnt = 0u32;
         assert!(!sift_cddir_cov_for_gen(cov.as_ptr(), merged, 7, &mut cnt).is_null());
         assert_eq!(cnt, 1);
-        assert!(sift_cddir_cov_granule_dirty(cov.as_ptr(), merged, 7, 5));
-        assert!(!sift_cddir_cov_granule_dirty(cov.as_ptr(), merged, 7, 3));
+        assert!(sift_cddir_cov_granule_dirty(
+            opt_slice(cov.as_ptr(), merged as usize),
+            7,
+            5
+        ));
+        assert!(!sift_cddir_cov_granule_dirty(
+            opt_slice(cov.as_ptr(), merged as usize),
+            7,
+            3
+        ));
         let mut wanted = [0u8; 4];
         assert_eq!(
-            sift_cddir_cov_mark_pages(cov.as_ptr(), merged, 7, true, 4, 6, wanted.as_mut_ptr(), 4),
+            sift_cddir_cov_mark_pages(
+                opt_slice(cov.as_ptr(), merged as usize),
+                7,
+                true,
+                4,
+                6,
+                opt_slice_mut(wanted.as_mut_ptr(), 4),
+                4
+            ),
             1
         );
         assert_eq!(wanted, [0, 1, 0, 0]);
         let mut empty_out = [CSiftCdCoverage::default(); 4];
         assert_eq!(
-            sift_cddir_cov_extract_records(ptr::null(), 0, 0, empty_out.as_mut_ptr(), 4),
+            sift_cddir_cov_extract_records(&[], 0, opt_slice_mut(empty_out.as_mut_ptr(), 4),),
             0
         );
     }
@@ -394,7 +412,7 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
     let gens = [10u64, 20u64];
     // SAFETY: valid pointers; dropped cleanly at end.
     unsafe {
-        let idx = sift_rs_fold_idx_new(gens.as_ptr(), 2, 4, ptr::null_mut());
+        let idx = sift_rs_fold_idx_new(opt_slice(gens.as_ptr(), 2), 2, 4, ptr::null_mut());
         assert!(!sift_col_delta_fold_idx_has_part(idx, 0));
         sift_rs_fold_idx_add(idx, 0, 1, 3, 10, 5, 2);
         assert!(sift_col_delta_fold_idx_has_part(idx, 0));
@@ -495,7 +513,7 @@ fn vm_vac_col_am_wal_and_utility() {
     // SAFETY: valid pointers.
     unsafe {
         assert_ne!(sift_rs_vm_recycle_hash64(&loc), 0);
-        sift_rs_vm_recycle_pool_push_batch(&mut pool, 0, gaps.as_ptr(), 2);
+        sift_rs_vm_recycle_pool_push_batch(&mut pool, 0, opt_slice(gaps.as_ptr(), 2), 2);
         assert_eq!(pool.nruns, 2);
         let mut out_blk = 0u32;
         let mut take = 0u32;
@@ -523,8 +541,7 @@ fn vm_vac_col_am_wal_and_utility() {
         }
         sift_rs_vm_recycle_compute_gaps(
             10,
-            occ.as_ptr(),
-            1,
+            opt_slice(occ.as_ptr(), 1),
             ptr::null(),
             (&mut total_gaps as *mut i32).cast::<c_void>(),
             gap_cb,
@@ -539,7 +556,10 @@ fn vm_vac_col_am_wal_and_utility() {
     ];
     // SAFETY: valid pointers.
     unsafe {
-        assert_eq!(sift_rs_vm_merge_ranges(ranges.as_mut_ptr(), 2), 1);
+        assert_eq!(
+            sift_rs_vm_merge_ranges(opt_slice_mut(ranges.as_mut_ptr(), 2), 2),
+            1
+        );
         assert_eq!(ranges[0], CSiftVmClearRange { lo: 1, hi: 8 });
         assert!(sift_rs_vm_record_locked(&loc, 3));
         assert!(!sift_rs_vm_record_locked(&loc, 3));
@@ -633,7 +653,7 @@ fn vm_vac_col_am_wal_and_utility() {
         assert!(sift_rs_tbl_wal_validate(0x00, hdr_bytes.as_ptr(), 24));
         let dlen = sift_rs_tbl_wal_desc(
             0x00,
-            hdr_bytes.as_ptr(),
+            opt_slice(hdr_bytes.as_ptr(), 24),
             24,
             desc_buf.as_mut_ptr(),
             desc_buf.len(),

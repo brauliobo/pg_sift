@@ -43,7 +43,7 @@ pub unsafe extern "C" fn sift_dv_visible_rows(
         })
     }
 }
-pub unsafe fn sift_dv_settle(dv: *const CDv, horizon: u64, stripped: *mut u64) -> *mut CDv {
+pub unsafe fn sift_dv_settle(dv: *const CDv, horizon: u64, stripped: &mut u64) -> *mut CDv {
     unsafe {
         let mut s = 0u64;
         let out = pg_global::result_out(ptr::null_mut(), |o| {
@@ -87,7 +87,7 @@ pub unsafe fn sift_dv_read_stream(
     desc: *const CPartDesc,
     _part_id: u32,
     granule_rows: *const u16,
-    stream_len: *mut u32,
+    stream_len: &mut u32,
 ) -> *mut CDv {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |dv| {
@@ -105,7 +105,7 @@ pub unsafe extern "C" fn sift_dv_read(
     unsafe { sift_dv_read_stream(rel, desc, part_id, granule_rows, &mut len) }
 }
 pub unsafe fn sift_dv_walk_begin(
-    w: *mut CDvWalk,
+    w: &mut CDvWalk,
     rel: *mut sift_abi::HostRel,
     desc: *const CPartDesc,
     granule_rows: *const u16,

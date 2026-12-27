@@ -92,7 +92,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
     out: *mut CF2Spans,
     cx: *mut HostMemCtx,
     n_out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

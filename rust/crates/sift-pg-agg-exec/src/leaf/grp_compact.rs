@@ -263,7 +263,7 @@ pub unsafe fn group_compact_flush_rs(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
     spill: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(native_group_compact_flush(g, set, spill), err) }
 }
@@ -316,7 +316,7 @@ unsafe fn compact_state_fold_rs(
     state: *mut u64,
     v: *const CSiftVec,
     r: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if (*v).r#type == SVEC_F64 && ((*a).kind == SAGG_SUM || (*a).kind == SAGG_AVG) {
@@ -348,7 +348,7 @@ unsafe fn fold_two_word_acc(
     st_p: *mut u64,
     v: *const CSiftVec,
     r: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut acc = CAggAcc {
@@ -371,7 +371,7 @@ unsafe fn compact_gid_fold_rs(
     cslots: *const *mut u64,
     n: u16,
     argvec: *const *mut CSiftVec,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut gid_by_row = [0u32; VEC_LEN];
@@ -387,7 +387,7 @@ unsafe fn compact_gid_fold_rs(
             naggs
         ];
         let n_fb = sift_rs_group_compact_gid_fold(
-            c,
+            &*c,
             g.cast(),
             cslots,
             n,
@@ -470,7 +470,7 @@ pub unsafe fn sift_rs_group_compact_batch_run(
     keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
     handled_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut cslots = [ptr::null_mut::<u64>(); VEC_LEN];
@@ -536,7 +536,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
     set: *mut CAggSet,
     n: u16,
     argvec: *const *mut CSiftVec,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let naggs = ((*(*g).spec).naggs as usize).max(1);
@@ -591,7 +591,7 @@ pub unsafe fn sift_rs_group_compact_any(
     set: *const CAggSet,
     fn_cb: *mut c_void,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let naggs = ((*(*g).spec).naggs as usize).max(1);
@@ -633,7 +633,7 @@ pub unsafe fn sift_rs_group_compact_next(
     values: *mut u64,
     isnull: *mut bool,
     acc_out: *mut *const CAggAcc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = (*set).cmp;

@@ -254,13 +254,13 @@ pub(crate) unsafe fn derived_parallel_refresh(
                             i,
                             previous.cast(),
                             if !preagg.is_null() { sm.att_bloom } else { 0 },
-                            &raw mut split,
+                            &mut split,
                         )
                     });
                 }
             } else if act == SIFT_DSCAN_SPLIT_ADD {
                 pg_global::result(|| {
-                    sift_rs_derived_split_add_part(pp.cast(), i, previous.cast(), &raw mut split)
+                    sift_rs_derived_split_add_part(pp.cast(), i, previous.cast(), &mut split)
                 });
             } else if act == SIFT_DSCAN_WHOLE {
                 dirty_parts
@@ -283,7 +283,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     index,
                     base,
                     preagg,
-                    previous,
+                    &*previous,
                     parts,
                     n,
                     &raw const split,

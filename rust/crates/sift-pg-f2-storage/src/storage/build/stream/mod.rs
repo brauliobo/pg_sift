@@ -303,7 +303,7 @@ impl CStreamWriterPtr {
 pub unsafe fn sift_r3_saux_meta_minor(
     rel: *mut HostRel,
     out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut m = 0u16;
     let st = unsafe {
@@ -318,7 +318,7 @@ pub unsafe fn sift_r3_saux_meta_minor(
 pub unsafe fn sift_r3_saux_part_buf_reserve(
     b: *mut CPartBuf,
     extra: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let buf = &mut *b;
@@ -397,7 +397,7 @@ pub unsafe fn sift_r3_saux_skip_write_section(
             if n == 0 {
                 return SiftStatus::Ok;
             }
-            sift_pg_base::try_status!(sift_r3_saux_part_buf_reserve(out, n, err));
+            sift_pg_base::try_status!(sift_r3_saux_part_buf_reserve(out, n, &mut *err));
             core::ptr::copy_nonoverlapping(src, (*out).data.add((*out).len as usize), n as usize);
             (*out).len += n;
             SiftStatus::Ok

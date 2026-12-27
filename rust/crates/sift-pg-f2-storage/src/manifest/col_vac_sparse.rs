@@ -13,6 +13,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
@@ -92,7 +93,7 @@ unsafe fn sift_r3_vac_open_part_masks_try(
     dir_p: *mut *mut CSiftGranuleDesc,
     masks_p: *mut *const c_void,
     out_ngranules: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::storage::abi::structs::CSiftPartitionEntry;
     use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
@@ -146,7 +147,7 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
     out_se_flags: &mut u32,
     out_inline_payload: &mut *const u8,
     out_hdr: *mut CSiftTidHashHdr,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let se = crate::f2::storage::part::base::read::sift_part_section(part, 0x0103);
@@ -170,7 +171,7 @@ unsafe fn sift_r3_vac_part_read_ranges_try(
     ranges: *const CSiftByteRange,
     n: c_int,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::part::base::read::sift_r3_part_read_ranges(
@@ -190,7 +191,7 @@ unsafe fn sift_r3_vac_part_read_tids_try(
     dir: *const CSiftGranuleDesc,
     g: u32,
     out_tids: &mut *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids(
@@ -217,19 +218,15 @@ fn tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
 fn tid_hash_fp(tid: u64) -> u16 {
     (sift_fmix64(tid) & 0xFFFF) as u16
 }
-pub(crate) unsafe fn sift_vac_sparse_range(
-    tids: *const u64,
-    ntids: c_int,
+pub(crate) fn sift_vac_sparse_range(
+    tids: &[u64],
+    _ntids: c_int,
     lo: u64,
     hi: u64,
     from: &mut c_int,
     to: &mut c_int,
 ) {
-    let s = if ntids <= 0 || tids.is_null() {
-        &[]
-    } else {
-        unsafe { slice::from_raw_parts(tids, ntids as usize) }
-    };
+    let s = tids;
     let a = s.partition_point(|&v| v < lo);
     let b = a + s[a..].partition_point(|&v| v <= hi);
     *from = a as c_int;
@@ -259,7 +256,7 @@ pub(crate) unsafe fn sift_vac_sparse_granule_hits(
         let tidx = &*t;
         let (mut from, mut to) = (0, 0);
         sift_vac_sparse_range(
-            part_tids,
+            opt_slice(part_tids, npart_tids as usize),
             npart_tids,
             tidx.tid_min,
             tidx.tid_max,

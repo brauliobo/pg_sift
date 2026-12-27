@@ -458,8 +458,8 @@ pub(super) unsafe fn prune_gorder_tids_with(
     c: &mut ColCursorC,
     i: c_int,
     keep: *mut u64,
-    primary: impl FnOnce(u32, &mut *mut u64, &mut u32, &mut bool, *mut SiftErrBuf) -> SiftStatus,
-    fallback: impl FnOnce(u32, &mut *mut u64, &mut u32, &mut bool, *mut SiftErrBuf) -> SiftStatus,
+    primary: impl FnOnce(u32, &mut *mut u64, &mut u32, &mut bool, &mut SiftErrBuf) -> SiftStatus,
+    fallback: impl FnOnce(u32, &mut *mut u64, &mut u32, &mut bool, &mut SiftErrBuf) -> SiftStatus,
 ) -> Result<bool, SiftError> {
     unsafe {
         let Some(limit) = gorder_tids_ok(src, c, false) else {

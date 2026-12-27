@@ -69,7 +69,7 @@ pub unsafe fn sift_r3_f2_build_workers(
     heap: *mut sift_abi::HostRel,
     info: *mut c_void,
     out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let (mut req, mut blocks, mut tuples) = (0, 0u32, 0.0f64);
@@ -89,8 +89,8 @@ pub unsafe fn sift_r3_f2_build_par(
     info: *mut c_void,
     leader: *mut sift_abi::HostF2Build,
     res: *mut CIndexBuildResult,
-    out_ran: *mut bool,
-    err: *mut SiftErrBuf,
+    out_ran: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let mut is_uniq = false;
@@ -376,7 +376,7 @@ pub unsafe extern "C" fn sift_rs_f2_build_worker(p_0: *mut c_void, p_1: *mut c_v
 pub unsafe fn sift_r3_f2_build_worker(
     seg: *mut c_void,
     toc: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let cx = sift_r3_mcxt_current();

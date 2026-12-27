@@ -98,7 +98,7 @@ unsafe fn am_scan_source(
 pub(crate) unsafe fn scan_begin_pg_try(
     scan: *mut sift_abi::HostIndexScan,
     lazy: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -258,7 +258,7 @@ pub(crate) unsafe fn tomb_hides_pg_try(
     snap: *mut sift_abi::HostSnap,
     tid: *const CItemPointerData,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -286,7 +286,7 @@ pub(crate) unsafe fn tbm_add_tuples_try(
     tids: *const CItemPointerData,
     ntids: c_int,
     recheck: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_res(
         unsafe { pg::tbm_add_tuples(tbm, tids.cast_mut().cast(), ntids, recheck) },
@@ -306,7 +306,7 @@ pub(crate) unsafe fn amcanreturn_pg_try(
     index: *mut HostRel,
     attno: c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -558,7 +558,7 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
     so: *mut ColScanOpaqueC,
     unit: &SiftColUnitC,
     sel: &SiftColSelC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let res = (|| -> Result<(), SiftError> {
         let (_, idx, _, _, _, _, _, _) = unsafe { scan_fields(scan) };
@@ -636,7 +636,7 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
 pub(crate) unsafe fn emit_tuple_pg_try(
     scan: *mut sift_abi::HostIndexScan,
     so: *mut ColScanOpaqueC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
@@ -751,7 +751,7 @@ pub unsafe extern "C" fn sift_col_amrestrpos(scan: *mut sift_abi::HostIndexScan)
 }
 unsafe fn scan_with_context(
     scan: *mut sift_abi::HostIndexScan,
-    run: impl FnOnce(*mut SiftErrBuf) -> SiftStatus,
+    run: impl FnOnce(&mut SiftErrBuf) -> SiftStatus,
 ) {
     unsafe {
         let mut relation = pg_leaf!(RootRelation; p0: ord_index_rel(scan));

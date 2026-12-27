@@ -114,16 +114,14 @@ pub fn sift_rs_vac_holds_set_seq(idx: c_int, seq: u64) {
         REL_HOLDS.with(|t| t.borrow_mut().set_sweep_seq(idx as usize, seq));
     }
 }
-pub unsafe fn sift_rs_vac_holds_get_seq(db: u32, rel: u32, seq_out: *mut u64) -> bool {
+pub fn sift_rs_vac_holds_get_seq(db: u32, rel: u32, seq_out: &mut u64) -> bool {
     REL_HOLDS.with(|t| {
         let tbl = t.borrow();
         let Some(idx) = tbl.find(db, rel) else {
             return false;
         };
-        if let Some(h) = tbl.get(idx)
-            && !seq_out.is_null()
-        {
-            unsafe { *seq_out = h.sweep_seq };
+        if let Some(h) = tbl.get(idx) {
+            *seq_out = h.sweep_seq;
         }
         true
     })
@@ -466,7 +464,7 @@ pub unsafe fn sift_rs_maint_switch_segments(
     segs: *mut CSiftSegEntry,
     cur_len: c_int,
     max_segs: c_int,
-    old_gens: *const u64,
+    old_gens: &[u64],
     nold: c_int,
     neu: *const CSiftSegEntry,
     more: *const CSiftSegEntry,
@@ -478,9 +476,9 @@ pub unsafe fn sift_rs_maint_switch_segments(
 ) -> bool {
     unsafe {
         let cur_n = cur_len.max(0) as usize;
-        let old_n = nold.max(0) as usize;
+        let _old_n = nold.max(0) as usize;
         let more_n = nmore.max(0) as usize;
-        let (cur, old) = (opt_slice(segs, cur_n), opt_slice(old_gens, old_n));
+        let (cur, old) = (opt_slice(segs, cur_n), old_gens);
         let mut new_vec = Vec::with_capacity(usize::from(!neu.is_null()) + more_n);
         if !neu.is_null() {
             new_vec.push(*neu);

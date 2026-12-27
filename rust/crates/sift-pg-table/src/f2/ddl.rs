@@ -69,7 +69,7 @@ pub unsafe fn sift_rs_tbl_f2_build_col_map(
     part: *const sift_pg_col::host::types::CSiftPart,
     cx: *mut sift_abi::HostMemCtx,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {

@@ -2,17 +2,12 @@
 use crate::cube::abi::*;
 use core::ptr;
 #[inline]
-pub unsafe fn sift_f2a_scope_l1_can_serve(
-    meta: *const SiftScopeMetaC,
-    q: *const SiftScopeQueryNeedsC,
-) -> bool {
-    unsafe {
-        let m = &*meta;
-        if (m.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) == 0 {
-            return true;
-        }
-        !q.is_null() && !(*q).distinct && (*q).has_need && (*q).need.dim_mask == 0
+pub fn sift_f2a_scope_l1_can_serve(meta: &SiftScopeMetaC, q: &SiftScopeQueryNeedsC) -> bool {
+    let m = meta;
+    if (m.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) == 0 {
+        return true;
     }
+    !q.distinct && q.has_need && q.need.dim_mask == 0
 }
 #[inline]
 pub unsafe fn sift_f2a_ent_live(
@@ -20,7 +15,7 @@ pub unsafe fn sift_f2a_ent_live(
     gidx: u32,
     row_ord: u32,
     live_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[8, gidx, row_ord], &[e.cast_mut().cast()]);
     let st = unsafe { f2a_op(13, &mut a, err) };
@@ -41,7 +36,7 @@ pub unsafe fn sift_f2a_ent_ring_zone(
     zmin: &mut i64,
     zmax: &mut i64,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[9, gidx, ring], &[e.cast_mut().cast()]);
     let st = unsafe { f2a_op(13, &mut a, err) };
@@ -65,8 +60,8 @@ unsafe fn ent_scan_common(
     lo: i64,
     hi: i64,
     out: *mut SiftScopeNewestC,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    n_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs {
         n: [sub, gidx, slot, 0, 0, 0],
@@ -86,8 +81,8 @@ pub unsafe fn sift_f2a_ent_scan_ring(
     lo: i64,
     hi: i64,
     out: *mut SiftScopeNewestC,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    n_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { ent_scan_common(10, e, gidx, ring, impure, key, lo, hi, out, n_out, err) }
 }
@@ -99,21 +94,21 @@ pub unsafe fn sift_f2a_ent_scan_stride(
     impure: bool,
     key: i64,
     out: *mut SiftScopeNewestC,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    n_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { ent_scan_common(11, e, gidx, stride, impure, key, 0, 0, out, n_out, err) }
 }
 #[inline]
 pub unsafe fn sift_f2a_meta_topk_full(
     meta: *const SiftScopeMetaC,
-    hdr_flags: *mut u32,
-    ntopk_rings: *mut u32,
-    topk_packed: *mut bool,
-    reserved0: *mut u64,
-    topk_sec: *mut *const SiftScopeSectionC,
-    monthmap_sec: *mut *const SiftScopeSectionC,
-    l2_sec: *mut *const SiftScopeSectionC,
+    hdr_flags: &mut u32,
+    ntopk_rings: &mut u32,
+    topk_packed: &mut bool,
+    reserved0: &mut u64,
+    topk_sec: &mut *const SiftScopeSectionC,
+    monthmap_sec: &mut *const SiftScopeSectionC,
+    l2_sec: &mut *const SiftScopeSectionC,
 ) {
     unsafe {
         let m = &*meta;
@@ -127,17 +122,12 @@ pub unsafe fn sift_f2a_meta_topk_full(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_monthmap_offset(
-    meta: *const SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-) -> u64 {
-    unsafe {
-        let (m, rr) = (&*meta, &*r);
-        if (m.hdr.flags & SIFT_SMETA_OFF64) != 0 {
-            (u64::from(rr.reserved1[1] as u32) << 32) | u64::from(rr.monthmap_off)
-        } else {
-            u64::from(rr.monthmap_off)
-        }
+pub fn sift_f2a_monthmap_offset(meta: &SiftScopeMetaC, r: &SiftScopeL2RootC) -> u64 {
+    let (m, rr) = (meta, r);
+    if (m.hdr.flags & SIFT_SMETA_OFF64) != 0 {
+        (u64::from(rr.reserved1[1] as u32) << 32) | u64::from(rr.monthmap_off)
+    } else {
+        u64::from(rr.monthmap_off)
     }
 }
 #[inline]
@@ -165,16 +155,14 @@ pub unsafe fn sift_f2a_spec_rings_set(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_spec_pool_info(
-    spec: *const SiftScopeBuildSpecC,
+pub fn sift_f2a_spec_pool_info(
+    spec: &SiftScopeBuildSpecC,
     pool_limit: &mut u64,
-    pool_budget: *mut *mut c_void,
+    pool_budget: &mut *mut c_void,
 ) {
-    unsafe {
-        let sp = &*spec;
-        *pool_limit = sp.pool_limit;
-        *pool_budget = sp.pool_budget.cast();
-    }
+    let sp = spec;
+    *pool_limit = sp.pool_limit;
+    *pool_budget = sp.pool_budget.cast();
 }
 #[inline]
 pub unsafe fn sift_f2a_member_hash(member: i64) -> u64 {
@@ -184,7 +172,7 @@ pub unsafe fn sift_f2a_member_hash(member: i64) -> u64 {
 pub unsafe fn sift_f2a_call_void_cb(
     cb: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[0], &[cb.cast_mut(), arg]);
     unsafe { f2a_op(15, &mut a, err) }
@@ -193,7 +181,7 @@ pub unsafe fn sift_f2a_call_void_cb(
 pub unsafe fn sift_f2a_map_meas_read(
     map_meas: *mut c_void,
     sec: *const SiftScopeSectionC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -210,7 +198,7 @@ pub unsafe fn sift_f2a_base_bins_read(
     base_bins: *mut c_void,
     map_meas: *const c_void,
     sec: *const SiftScopeSectionC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -229,7 +217,7 @@ pub unsafe fn sift_f2a_base_bins_read(
 pub unsafe fn sift_f2a_list_meas_read(
     meta: *mut SiftScopeMetaC,
     sec: *const SiftScopeSectionC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -272,7 +260,7 @@ pub unsafe fn sift_f2a_scope_node_cube_needs(
     dim_bins: bool,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_cube_needs_stored(
@@ -289,7 +277,7 @@ pub unsafe fn sift_f2a_scope_slice_cube_needs(
     dim_bins: bool,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::f2::cube::object::query::sift_rs_f2a_scope_slice_cube_needs_stored(
@@ -306,7 +294,7 @@ pub unsafe fn sift_f2a_scope_key_year_cube_mask(
     need: SiftScopeNeedMaskC,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = crate::f2::cube::object::query::sift_rs_f2a_scope_key_year_cube_mask_stored(
@@ -344,7 +332,7 @@ pub unsafe fn sift_f2a_ent_dead_rows(
     gidx: u32,
     rows: *mut SiftScopeRowsFullC,
     map_out: *mut *const SiftScopeDictMapC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(
         &[12, gidx],
@@ -360,7 +348,7 @@ pub unsafe fn sift_f2a_ent_granule_cube(
     out: *mut SiftScopeCubeAccC,
     map_out: &mut *const SiftScopeDictMapC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut has_cb = false;
     unsafe { sift_f2a_ent_granule_cube_opt(e, gidx, month, out, map_out, &mut has_cb, ok_out, err) }
@@ -374,7 +362,7 @@ pub unsafe fn sift_f2a_ent_granule_cube_opt(
     map_out: *mut *const SiftScopeDictMapC,
     has_cb_out: &mut bool,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = SiftF2aPgArgs::new(
@@ -394,7 +382,7 @@ pub unsafe fn sift_f2a_ent_gone_cube(
     month: i32,
     out: *mut SiftScopeCubeAccC,
     what_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[14], &[e.cast_mut().cast(), out.cast()])
         .signed(&[key, i64::from(month)]);
@@ -409,7 +397,7 @@ pub unsafe fn sift_f2a_ent_any_dirty(
     e: *const sift_abi::HostScopeEntity,
     has_cb_out: &mut bool,
     dirty_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = SiftF2aPgArgs::new(&[15], &[e.cast_mut().cast()]);
     let st = unsafe { f2a_op(13, &mut a, err) };
@@ -422,8 +410,8 @@ pub unsafe fn sift_f2a_ent_added_months(
     e: *const sift_abi::HostScopeEntity,
     key: i64,
     months_out: *mut *const i32,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    n_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftF2aPgArgs::new(&[16], &[e.cast_mut().cast(), months_out.cast()]).signed(&[key]);
     unsafe {
@@ -527,8 +515,8 @@ pub unsafe fn sift_f2a_call_dset_gone(
     id: i64,
     month: i32,
     part_id: u64,
-    res_out: *mut bool,
-    err: *mut SiftErrBuf,
+    res_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let a = SiftF2aPgArgs::new(&[1, d], &[gone.cast_mut().cast()])
         .unsigned(&[part_id])
@@ -548,17 +536,15 @@ pub unsafe fn sift_f2a_refresh_job_row_delta_info(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_refresh_job_row_delta_update(
-    job: *mut RustRefreshJob,
+pub fn sift_f2a_refresh_job_row_delta_update(
+    job: &mut RustRefreshJob,
     add_exact_hits: u64,
     set_new_l0: bool,
     new_l0_slices: u32,
 ) {
-    unsafe {
-        let j = &mut *job;
-        j.exact_posting_hit_granules += add_exact_hits;
-        if set_new_l0 {
-            j.new_l0_slices = new_l0_slices;
-        }
+    let j = &mut *job;
+    j.exact_posting_hit_granules += add_exact_hits;
+    if set_new_l0 {
+        j.new_l0_slices = new_l0_slices;
     }
 }

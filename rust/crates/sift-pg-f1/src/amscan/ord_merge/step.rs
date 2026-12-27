@@ -5,7 +5,7 @@ unsafe fn cand_cmp(
     a: *const OrdMergeCurC,
     b: &OrdMergeCurC,
     text: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     unsafe {
         if (*a).cls != b.cls {
@@ -41,7 +41,7 @@ unsafe fn text_before(
     g: *const SiftOrdMergeC,
     a: *const OrdMergeCurC,
     b: *const OrdMergeCurC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if !(*a).have {
@@ -56,7 +56,7 @@ unsafe fn text_before(
 unsafe fn text_replay(
     g: *mut SiftOrdMergeC,
     j: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let (k, mut w) = ((*g).ncur, j);
@@ -78,7 +78,7 @@ unsafe fn text_replay(
         Ok(())
     }
 }
-unsafe fn text_tournament(g: *mut SiftOrdMergeC, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn text_tournament(g: *mut SiftOrdMergeC, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         let (k, mut wp) = ((*g).ncur as usize, ptr::null_mut());
         check_status(palloc_try(
@@ -121,7 +121,7 @@ unsafe fn gord_next_tree(
     key: &mut i64,
     isnull: *mut bool,
     tid: *mut CItemPointerData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if !(*g).started {
@@ -184,7 +184,7 @@ unsafe fn gord_next_tree(
 }
 unsafe fn gord_pick(
     g: *mut SiftOrdMergeC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut OrdMergeCurC, SiftStatus> {
     unsafe {
         if (*g).ncur == 2 {
@@ -227,7 +227,7 @@ pub(crate) unsafe fn ordm_next_impl(
     key: *mut i64,
     isnull: *mut bool,
     tid: *mut CItemPointerData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         (*g).repeat = false;
@@ -301,7 +301,7 @@ pub(crate) unsafe fn ordm_next_impl(
 pub(crate) unsafe fn ordm_state_impl(
     g: *const SiftOrdMergeC,
     tid: *const CItemPointerData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     unsafe {
         let c = (*g).prev;
@@ -338,7 +338,7 @@ pub unsafe fn sift_rs_ordm_open_from(
     b: *const SiftOrdBoundC,
     cxt: *mut HostMemCtx,
     out: *mut *mut SiftOrdMergeC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match ordm_open_from_impl(
@@ -363,11 +363,11 @@ pub unsafe fn sift_rs_ordm_open_from(
 }
 pub unsafe fn sift_rs_ordm_next(
     g: *mut SiftOrdMergeC,
-    key: *mut i64,
-    isnull: *mut bool,
+    key: &mut i64,
+    isnull: &mut bool,
     tid: *mut CItemPointerData,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match ordm_next_impl(g, key, isnull, tid, err) {
@@ -383,7 +383,7 @@ pub unsafe fn sift_rs_ordm_state(
     g: *const SiftOrdMergeC,
     tid: *const CItemPointerData,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match ordm_state_impl(g, tid, err) {
@@ -403,7 +403,7 @@ pub unsafe fn sift_rs_ordm_values(
     n: u32,
     val: *mut i64,
     st_arr: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_col_gorder_values((*g).src, leaf, seg, tid, n, val, st_arr, err) }
 }
@@ -420,8 +420,8 @@ pub unsafe fn sift_ordm_compact(g: *const SiftOrdMergeC) -> bool {
 pub fn sift_ordm_repeated(g: &SiftOrdMergeC) -> bool {
     g.repeat
 }
-pub unsafe fn sift_ordm_src(g: *const SiftOrdMergeC) -> c_int {
-    unsafe { (*(*g).prev).src }
+pub unsafe fn sift_ordm_src(g: &SiftOrdMergeC) -> c_int {
+    unsafe { (*g.prev).src }
 }
 pub fn sift_ordm_short(g: &SiftOrdMergeC) -> bool {
     g.short_

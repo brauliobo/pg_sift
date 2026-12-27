@@ -290,7 +290,7 @@ unsafe fn excl_acc_bytes(e: *const KeyExclAccC) -> usize {
     unsafe { excl_base_bytes(e) + excl_l2m_bytes(e) }
 }
 pub unsafe fn sift_rs_f2a_sbld_account(
-    b: *mut crate::cube::abi::RustScopeBuild,
+    b: &mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {

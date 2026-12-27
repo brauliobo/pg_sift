@@ -74,16 +74,16 @@ pub unsafe extern "C" fn sift_rank_parallel(r: *mut RankHandle, par: *mut c_void
     unsafe { checked_call(|eb| sift_rs_r3_rank_parallel((*r).rs, par, eb)) };
 }
 pub unsafe extern "C" fn sift_rank_ties(r: *mut RankHandle) {
-    unsafe { sift_rs_r3_rank_ties((*r).rs) };
+    unsafe { sift_rs_r3_rank_ties(&mut *(*r).rs) };
 }
-pub unsafe fn sift_rank_tied(r: *const RankHandle) -> bool {
-    unsafe { sift_rs_r3_rank_tied(&*(*r).rs) }
+pub unsafe fn sift_rank_tied(r: &RankHandle) -> bool {
+    unsafe { sift_rs_r3_rank_tied(&*r.rs) }
 }
-pub unsafe fn sift_rank_group_floor(r: *mut RankHandle, cell: *mut f32) {
-    unsafe { sift_rs_r3_rank_group_floor((*r).rs, cell) };
+pub unsafe fn sift_rank_group_floor(r: &RankHandle, cell: *mut f32) {
+    unsafe { sift_rs_r3_rank_group_floor(&mut *r.rs, cell) };
 }
-pub unsafe fn sift_rank_reopen(r: *mut RankHandle) {
-    unsafe { sift_rs_r3_rank_reopen(&mut *(*r).rs) };
+pub unsafe fn sift_rank_reopen(r: &RankHandle) {
+    unsafe { sift_rs_r3_rank_reopen(&mut *r.rs) };
 }
 pub unsafe extern "C" fn sift_rank_feedback(r: *mut RankHandle, read: i64, kept: i64, want: i64) {
     unsafe { sift_rs_r3_rank_feedback(&mut *(*r).rs, read, kept, want) };

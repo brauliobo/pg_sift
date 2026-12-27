@@ -23,7 +23,7 @@ fn fsm_engine_for(
 unsafe fn query_fsm_engine<T, F>(
     rel: *mut HostRel,
     out: *mut T,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     fn_name: &str,
     f: F,
 ) -> SiftStatus
@@ -50,7 +50,7 @@ where
 unsafe fn query_slab_dir<T, F>(
     rel: *mut HostRel,
     out: *mut T,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
     fn_name: &str,
     f: F,
 ) -> SiftStatus
@@ -68,8 +68,8 @@ where
 pub unsafe fn sift_rs_fsm_is_meta_block(
     rel: *mut HostRel,
     blk: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         query_slab_dir(rel, out, err, "sift_rs_fsm_is_meta_block", |dir, root| {
@@ -80,8 +80,8 @@ pub unsafe fn sift_rs_fsm_is_meta_block(
 pub unsafe fn sift_rs_fsm_slab_rehome_start(
     rel: *mut HostRel,
     end: u32,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
+    out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         query_slab_dir(
@@ -101,7 +101,7 @@ pub unsafe fn sift_rs_fsm_rehome_cut(
     top: u32,
     end: u32,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         query_slab_dir(rel, out, err, "sift_rs_fsm_rehome_cut", |dir, root| {
@@ -113,8 +113,8 @@ pub unsafe fn sift_rs_fsm_rehome_ready(
     rel: *mut HostRel,
     top: u32,
     cut: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         query_slab_dir(rel, out, err, "sift_rs_fsm_rehome_ready", |dir, root| {
@@ -126,8 +126,8 @@ pub unsafe fn sift_rs_fsm_rehome_ready(
 pub unsafe fn sift_rs_fsm_meta_used_from(
     rel: *mut HostRel,
     from: u32,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
+    out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         query_slab_dir(rel, out, err, "sift_rs_fsm_meta_used_from", |dir, root| {
@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_fsm_meta_short_below(
     from: u32,
     for_move: bool,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         query_slab_dir(
@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_rs_fsm_meta_move_short_below(
     pages: u32,
     exclusive: bool,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         query_slab_dir(
@@ -217,14 +217,9 @@ pub unsafe fn sift_rs_fsm_tail_blocks_and_slab(
     hw: u32,
     nblocks: u32,
     has_end_slab: *mut bool,
-    out: *mut u64,
+    out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        if out.is_null() {
-            return Err(SiftError::invalid(
-                "sift_rs_fsm_tail_blocks_and_slab: out pointer must not be null",
-            ));
-        }
         let mut tail = u64::from(nblocks.saturating_sub(hw));
         let eng = fsm_engine_for(rel, "sift_rs_fsm_tail_blocks_and_slab")?;
         let root = eng.read_root()?;
@@ -258,7 +253,7 @@ pub unsafe fn sift_rs_fsm_effective_high_water(
     hw: u32,
     nblocks: u32,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if hw <= nblocks && !out.is_null() {
@@ -277,7 +272,7 @@ pub unsafe fn sift_rs_fsm_effective_high_water(
 pub unsafe fn sift_rs_fsm_reusable_blocks(
     rel: *mut HostRel,
     out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         query_fsm_engine(rel, out, err, "sift_rs_fsm_reusable_blocks", |eng| {
@@ -289,8 +284,8 @@ pub unsafe fn sift_rs_fsm_tail_coarse(
     rel: *mut HostRel,
     hw: u32,
     nblocks: u32,
-    out: *mut CSiftTailCoarse,
-    err: *mut SiftErrBuf,
+    out: &mut CSiftTailCoarse,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         query_fsm_engine(rel, out, err, "sift_rs_fsm_tail_coarse", |eng| {
@@ -314,7 +309,7 @@ pub unsafe fn sift_rs_fsm_quarantine_backpressure_eval(
     extra_blocks: u64,
     horizon_pinned: bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         query_fsm_engine(

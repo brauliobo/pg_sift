@@ -168,8 +168,8 @@ pub unsafe fn sift_rs_val_cache_hash(is_text: bool, ikey: i64, sptr: *const u8, 
 pub unsafe fn sift_rs_val_cache_extract_text(
     vec: &CSiftVec,
     r: u16,
-    ptr_out: *mut *const u8,
-    len_out: *mut u32,
+    ptr_out: &mut *const u8,
+    len_out: &mut u32,
 ) -> i32 {
     unsafe {
         let idx = r as usize;
@@ -191,13 +191,13 @@ pub unsafe fn sift_rs_val_cache_extract_text(
     }
 }
 pub unsafe fn sift_rs_val_cache_lookup(
-    vc: *mut CSiftValCache,
+    vc: &mut CSiftValCache,
     hash: u64,
     ikey: i64,
     sptr: *const u8,
     slen: u32,
-    val_out: *mut usize,
-    isnull_out: *mut bool,
+    val_out: &mut usize,
+    isnull_out: &mut bool,
 ) -> bool {
     unsafe {
         let (c, slots, key_bytes) = {
@@ -239,10 +239,10 @@ pub unsafe fn sift_rs_val_cache_prepare_insert(
     vc: *mut CSiftValCache,
     sptr: *const u8,
     slen: u32,
-    kcopy_out: *mut *const u8,
-    extra_out: *mut usize,
-    can_insert_out: *mut bool,
-    err: *mut SiftErrBuf,
+    kcopy_out: &mut *const u8,
+    extra_out: &mut usize,
+    can_insert_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = &mut *vc;

@@ -32,7 +32,7 @@ pub unsafe fn sift_r3_gp_fsst_read_table(
     len: u32,
     out_fsst: &mut *mut c_void,
     out_nsym: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut tmp = core::mem::MaybeUninit::<sift_pg_core::codec::SiftFsst>::uninit();
@@ -61,7 +61,7 @@ pub unsafe fn sift_r3_gp_visit_tids_cb_try(
     g: u32,
     tids: *const u64,
     nrows: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         granules::sift_cm_gp_visit_tids_cb(
@@ -81,7 +81,7 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
     n: c_int,
     dst_base: *mut c_char,
     mode: c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if n <= 0 {
@@ -173,12 +173,12 @@ pub unsafe fn sift_r3_gpw_buf_append_try(
     b: *mut CPartBuf,
     data: *const c_void,
     len: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { granules::sift_cm_part_buf_append(b.cast(), data.cast_mut(), len, err) }
 }
 #[inline]
-pub unsafe fn sift_r3_gpw_buf_pad8_try(b: *mut CPartBuf, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_gpw_buf_pad8_try(b: *mut CPartBuf, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { granules::sift_cm_gran_part_buf_pad8(b.cast(), err) }
 }
 #[inline]
@@ -199,7 +199,7 @@ pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
     from: u32,
     cnt: u32,
     pol: *const CCcPolicy,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let de = &*d.cast::<crate::host::types::CR3DictEnc>();

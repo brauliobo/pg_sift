@@ -29,8 +29,8 @@ pub(crate) unsafe fn sift_f2a_scpool_len(p: *const SiftScopePoolC) -> u64 {
     unsafe { (*p).len }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_scpool_set_limit(p: *mut SiftScopePoolC, limit: u64) {
-    unsafe { (*p).limit = limit };
+pub(crate) fn sift_f2a_scpool_set_limit(p: &mut SiftScopePoolC, limit: u64) {
+    p.limit = limit;
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_len(s: *const SiftScopeSortC) -> u64 {
@@ -100,8 +100,8 @@ pub(crate) unsafe fn sift_f2a_meta_dayblock_emit_secs(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_meta_v3_set_root(meta: *mut SiftScopeMetaC, root_v3: &ScopeRootV3C) {
-    unsafe { (*meta).root_v3 = *root_v3 };
+pub(crate) fn sift_f2a_meta_v3_set_root(meta: &mut SiftScopeMetaC, root_v3: &ScopeRootV3C) {
+    meta.root_v3 = *root_v3;
 }
 unsafe extern "C" fn merge_entries_tr(arg: *mut c_void, off: u64, len: u64, dst: *mut c_void) {
     unsafe {
@@ -382,8 +382,8 @@ pub(crate) unsafe fn sift_f2a_meta_topk_set(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_l2_month_dir_off(r: *const SiftScopeL2RootC) -> u64 {
-    let rr = unsafe { &*r };
+pub(crate) fn sift_f2a_l2_month_dir_off(r: &SiftScopeL2RootC) -> u64 {
+    let rr = r;
     if (rr.flags & SIFT_L2_REL_OFF) != 0 {
         let base = ((rr.reserved1[1] >> 32) << 32) | u64::from(rr.all_cube_off);
         base + u64::from(rr.month_dir_off)
@@ -392,8 +392,8 @@ pub(crate) unsafe fn sift_f2a_l2_month_dir_off(r: *const SiftScopeL2RootC) -> u6
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_ring_offset(r: *const SiftScopeL2RootC) -> u64 {
-    let rr = unsafe { &*r };
+pub(crate) fn sift_f2a_ring_offset(r: &SiftScopeL2RootC) -> u64 {
+    let rr = r;
     (u64::from(rr.reserved0) << 32) | u64::from(rr.topk_off)
 }
 #[repr(C)]
@@ -501,7 +501,7 @@ unsafe fn iter_box_alloc(
 pub(crate) unsafe fn sift_f2a_pck2_make_iter(
     state: *mut c_void,
     out: *mut *mut SiftPairIterC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { iter_box_alloc(state, pck2_it_next, pck2_it_close, out, err) }
 }
@@ -517,7 +517,7 @@ pub(crate) unsafe fn sift_f2a_pck2_make_spm_iter(
 pub(crate) unsafe fn sift_f2a_pck2_make_ent_route_iter(
     state: *mut c_void,
     out: *mut *mut SiftPairIterC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { iter_box_alloc(state, route_it_next, route_it_close, out, err) }
 }

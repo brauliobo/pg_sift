@@ -73,7 +73,6 @@ use crate::f2::storage::preagg::v2_stage::{
     CPreaggBudget, CPreaggBuild, sift_preagg_v2_stage_granules,
 };
 use crate::f2::storage::preagg::v2_wire::CPreaggPart;
-use crate::guard::opt_slice;
 pub(super) use crate::host::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::host::sift_host_lookup_begin_open;
 use crate::host::sift_mem_allocset_create;
@@ -177,11 +176,11 @@ unsafe extern "C" {
     pub(super) static sift_test_lookup_reverse_dims: bool;
 }
 pub unsafe fn sift_rs_lookup_bloom_union(
-    keys: *const i64,
-    n: u32,
+    keys: &[i64],
+
     union_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let ks = unsafe { opt_slice(keys, n as usize) };
+    let ks = keys;
     unsafe { union_out.write(lookup_bloom_union(ks)) };
     Ok(())
 }

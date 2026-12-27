@@ -16,15 +16,11 @@ use sift_f2_manifest::vm_page::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
-pub unsafe fn sift_rs_ios_seek_range(
-    pagestart: *const u64,
-    nextents: u32,
-    first_lpage: u64,
-) -> u32 {
-    if pagestart.is_null() || nextents == 0 {
+pub fn sift_rs_ios_seek_range(pagestart: &[u64], nextents: u32, first_lpage: u64) -> u32 {
+    if pagestart.is_empty() || nextents == 0 {
         return 0;
     }
-    let ps = unsafe { slice::from_raw_parts(pagestart, nextents as usize) };
+    let ps = pagestart;
     extent_stream_seek(ps, first_lpage) as u32
 }
 pub unsafe fn sift_rs_ios_next_req(
@@ -128,11 +124,11 @@ pub unsafe fn sift_rs_f2_meta_seal(page: *mut u8, struct_size: usize) {
         meta_seal_buf(buf, struct_size);
     }
 }
-pub unsafe fn sift_rs_f2_max_block_no(blks: *const u32, n: i32) -> u32 {
-    if blks.is_null() || n <= 0 {
+pub fn sift_rs_f2_max_block_no(blks: &[u32], n: i32) -> u32 {
+    if blks.is_empty() || n <= 0 {
         return 0;
     }
-    let slice = unsafe { slice::from_raw_parts(blks, n as usize) };
+    let slice = blks;
     max_block_no(slice)
 }
 pub unsafe fn sift_rs_bulk_run_sort_extents(
@@ -162,11 +158,11 @@ pub unsafe fn sift_rs_bulk_run_sort_extents(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_bulk_run_fresh(extents: *const CSiftExtent, n: i32, blk: u32) -> bool {
-    if extents.is_null() || n <= 0 {
+pub fn sift_rs_bulk_run_fresh(extents: &[CSiftExtent], n: i32, blk: u32) -> bool {
+    if extents.is_empty() || n <= 0 {
         return false;
     }
-    let slice = unsafe { slice::from_raw_parts(extents, n as usize) };
+    let slice = extents;
     let pairs: Vec<(u32, u32)> = slice.iter().map(|e| (e.start, e.nblocks)).collect();
     extents_contain_block(&pairs, blk)
 }

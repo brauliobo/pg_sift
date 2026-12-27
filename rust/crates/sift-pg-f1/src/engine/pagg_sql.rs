@@ -68,10 +68,10 @@ pub unsafe fn sift_rs_col_unit_aggs_sql(
     src: *mut crate::abi::src::SiftColSourceC,
     sc: *const SiftColSchema,
     leaf: c_int,
-    cbs: *const PaggSqlCbs,
+    cbs: &PaggSqlCbs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (cb, def) = (&*cbs, &*(*sc).cols.add(leaf as usize));
+        let (cb, def) = (cbs, &*(*sc).cols.add(leaf as usize));
         let is_float = def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8;
         let mut unit = SiftColUnitC::default();
         while next_unit(src, &mut unit)? {
@@ -140,9 +140,9 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
     sc: *const SiftColSchema,
     dim: c_int,
     meas: c_int,
-    cbs: *const PaggSqlCbs,
+    cbs: &PaggSqlCbs,
 ) -> Result<(), SiftError> {
-    let (cb, dd) = unsafe { (&*cbs, &*(*sc).cols.add(dim as usize)) };
+    let (cb, dd) = unsafe { (cbs, &*(*sc).cols.add(dim as usize)) };
     let md = if meas >= 0 {
         Some(unsafe { &*(*sc).cols.add(meas as usize) })
     } else {

@@ -90,11 +90,11 @@ unsafe fn ensure_l1_hi_pool(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_rs_f2a_emit_stream_key_begin(
-    st: *mut SiftEmitStreamState,
+pub fn sift_rs_f2a_emit_stream_key_begin(
+    st: &mut SiftEmitStreamState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let s = unsafe { &mut *st };
+    let s = &mut *st;
     if s.in_key {
         return set_err(
             err,

@@ -192,7 +192,7 @@ pub(crate) fn srf_per_query_mcxt(
 pub(crate) fn deconstruct_i32_arr(
     fcinfo: *mut sift_abi::HostCallInfo,
     idx: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i32>>> {
     let mut a =
         pg_leaf!(TestArgument; p0: fcinfo, n2: INT4OID, n1: idx, n0: 3, i1: i64::from(b'i'), i0: 4);
@@ -215,7 +215,7 @@ pub(crate) fn deconstruct_i32_arr(
 pub(crate) fn deconstruct_i64_arr(
     fcinfo: *mut sift_abi::HostCallInfo,
     idx: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i64>>> {
     let mut a =
         pg_leaf!(TestArgument; p0: fcinfo, n2: INT8OID, n1: idx, n0: 3, i1: i64::from(b'd'), i0: 8);

@@ -5,6 +5,7 @@ use crate::f2::preagg::pdl::lookup::{
     sift_host_lookup_unavailable_status,
 };
 use crate::f2::preagg::pdl::lookup_ddl::{sift_list_lookup_option, sift_list_lookup_source};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 #[inline]
@@ -59,12 +60,7 @@ unsafe fn sift_host_lookup_locators_match(
 }
 #[inline]
 unsafe fn sift_host_lookup_validation_room(cache: *const CDerivedListCache, bytes: usize) -> bool {
-    unsafe {
-        crate::f2::preagg::pdl::lookup::sift_host_lookup_validation_room(
-            cache.cast_mut().cast(),
-            bytes,
-        )
-    }
+    crate::f2::preagg::pdl::lookup::sift_host_lookup_validation_room(cache.cast_mut().cast(), bytes)
 }
 use crate::f2::preagg::derived_run::shims::sift_part_open_desc;
 use crate::host::sift_col_meta_upgrade_minor;
@@ -298,10 +294,8 @@ pub(crate) unsafe fn sift_deps_base_part_pruned(
         let mut pruned = false;
         pg_result(base_rel.cast(), || {
             sift_rs_deps_base_zones_pruned(
-                zones.cast(),
-                ng,
-                (*dirty).entity_ids.keys,
-                (*dirty).entity_ids.n,
+                opt_slice(zones.cast(), ng as usize),
+                opt_slice((*dirty).entity_ids.keys, (*dirty).entity_ids.n as usize),
                 &mut pruned,
             )
         });
@@ -443,7 +437,7 @@ pub unsafe fn sift_derived_list_dirty_view(
         pg_global::result(|| {
             sift_rs_dirty_view_probe(
                 (*c).rs_cache,
-                dkey.as_ptr().cast(),
+                opt_slice(dkey.as_ptr().cast(), 32),
                 budget,
                 &mut found_p,
                 &mut need_reset,
@@ -471,7 +465,12 @@ pub unsafe fn sift_derived_list_dirty_view(
         let ebytes = size_of::<CLookupDirtyView>()
             + (((*entry).entity_ids.n + (*entry).map_hashes.n) as usize) * size_of::<i64>();
         pg_global::result(|| {
-            sift_rs_dirty_view_insert((*c).rs_cache, dkey.as_ptr().cast(), entry.cast(), ebytes)
+            sift_rs_dirty_view_insert(
+                (*c).rs_cache,
+                opt_slice(dkey.as_ptr().cast(), 32),
+                entry.cast(),
+                ebytes,
+            )
         });
         entry.cast()
     }

@@ -7,7 +7,7 @@ pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
     hi_day: i32,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match v3_days_scan(
@@ -37,8 +37,8 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes(
     hi_day: i32,
     day: *mut SiftScopeCubeAccC,
     has: *mut bool,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match v3_days_scan(
@@ -253,8 +253,8 @@ pub unsafe fn sift_rs_f2a_v3_key_months(
 pub unsafe fn sift_rs_f2a_v3_excl_months(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
-    months_out: *mut *mut i32,
-    n_out: *mut u32,
+    months_out: &mut *mut i32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

@@ -11,7 +11,7 @@ unsafe fn inspect_row(
     base: *mut c_void,
     sref: &SiftManifestScopeRef,
     section_sizes: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut m = MaybeUninit::<SiftScopeMetaC>::zeroed();
@@ -90,7 +90,8 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
         let base_rel = ba.p[3];
         vac_began = !base_rel.is_null();
         if res == SiftStatus::Ok && ba.b[0] {
-            res = unsafe { inspect_row(rsi, rel.cast(), base_rel, &sref, section_sizes, err) };
+            res =
+                unsafe { inspect_row(rsi, rel.cast(), base_rel, &sref, section_sizes, &mut *err) };
         }
     } else if kind == 2 {
         let mut ra = SiftF2aPgArgs::new(&[2], &[api_rel.as_mut_ptr().cast()]);
@@ -101,7 +102,14 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
             for &sref in unsafe { sift_pg_base::guard::opt_slice(refs, nref) } {
                 if (sref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
                     res = unsafe {
-                        inspect_row(rsi, rel.cast(), ptr::null_mut(), &sref, section_sizes, err)
+                        inspect_row(
+                            rsi,
+                            rel.cast(),
+                            ptr::null_mut(),
+                            &sref,
+                            section_sizes,
+                            &mut *err,
+                        )
                     };
                     if res != SiftStatus::Ok {
                         break;

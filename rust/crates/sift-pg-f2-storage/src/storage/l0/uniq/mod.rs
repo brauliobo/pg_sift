@@ -281,7 +281,7 @@ pub unsafe fn sift_r3_uniq_cache_create_cx_try(
     name: *const c_char,
     parent: *mut sift_abi::HostMemCtx,
     out: &mut *mut sift_abi::HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !parent.is_null() {
@@ -325,8 +325,8 @@ pub unsafe fn sift_r3_uniq_varlena_inline(
     }
 }
 #[inline]
-pub unsafe fn sift_r3_uniq_top_xact_cx() -> *mut sift_abi::HostMemCtx {
-    unsafe { crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt() }
+pub fn sift_r3_uniq_top_xact_cx() -> *mut sift_abi::HostMemCtx {
+    crate::f2::storage::abi::base::sift_f2d_top_xact_mcxt()
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_rel_locator(rel: *mut HostRel) -> CRelFileLocator {
@@ -358,7 +358,7 @@ pub unsafe fn sift_r3_uniq_part_overlaps(d: *const CPartDesc, keys: *const CF2Ke
 #[inline]
 pub unsafe fn sift_r3_uniq_stage_flush_try(
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {

@@ -13,6 +13,7 @@ use sift_agg_exec::par::derive::{
     gather_active_i64,
 };
 use sift_agg_exec::win::carry::pg_varlena_header;
+use sift_pg_base::guard::opt_slice;
 /// C-ABI mirror of `ParSrc` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -51,7 +52,7 @@ pub struct CParLoad {
 #[inline]
 unsafe fn vx_strlen(d: &CSiftAggDerive, p: *const u8, len: u32) -> u32 {
     if d.utf8 {
-        unsafe { sift_vx_utf8_len(p, len) }
+        unsafe { sift_vx_utf8_len(opt_slice(p, len as usize)) }
     } else {
         len
     }

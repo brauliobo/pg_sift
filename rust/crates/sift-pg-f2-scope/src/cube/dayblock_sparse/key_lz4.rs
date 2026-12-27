@@ -252,7 +252,7 @@ pub unsafe fn sift_rs_f2a_dayblock_sparse_key_walk(
     per_day: bool,
     dst: *mut SiftScopeDayTableC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match sparse_key_walk_inner(bytes, &*entry, lo_day, hi_day, out, any, per_day, dst, err) {

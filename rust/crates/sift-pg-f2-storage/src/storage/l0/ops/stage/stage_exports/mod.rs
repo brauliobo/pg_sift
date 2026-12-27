@@ -283,14 +283,14 @@ pub unsafe extern "C" fn sift_r3_stage_get(
         }
     }
 }
-pub unsafe fn sift_r3_stage_row_added(
+pub fn sift_r3_stage_row_added(
     st: *mut sift_abi::HostTransactionStage,
     p: *mut CStagePart,
     tid: u64,
 ) -> Result<(), sift_host::SiftError> {
     stage_row_added_impl(st, p, tid)
 }
-pub unsafe fn sift_r3_stage_host_staged(
+pub fn sift_r3_stage_host_staged(
     st: *mut sift_abi::HostTransactionStage,
     bytes: u64,
 ) -> Result<(), SiftError> {

@@ -211,7 +211,7 @@ pub(crate) unsafe fn dim_passes_inner(
             return int_dim_pred(ps, p, day);
         }
         if kind == SIFT_PDIM_MONTH {
-            let m = sift_agg_preagg_cell_month(cd, grp, d);
+            let m = sift_agg_preagg_cell_month(&*cd, &*grp, d);
             return sift_agg_preagg_month_pred_verdict(p, m) == ZoneVerdict::ZAll;
         }
         if kind == SIFT_PDIM_DICT32 && !dicts.is_null() {

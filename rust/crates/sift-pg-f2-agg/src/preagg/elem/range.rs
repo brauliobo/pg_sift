@@ -195,7 +195,7 @@ pub unsafe fn sift_agg_preagg_cell_range_matches(
                 &mut *(nmatch),
             );
         }
-        let mid = sift_agg_preagg_cell_month(cd, grp, range_dim);
+        let mid = sift_agg_preagg_cell_month(&*cd, &*grp, range_dim);
         sift_agg_preagg_month_cell_matches(dim, mid, distinct_pay, rpay, nkeys, match_rows, nmatch)
     }
 }
@@ -226,12 +226,12 @@ pub unsafe fn sift_agg_preagg_load_range_zone(
     phys: c_int,
     pb: *mut CSiftPreaggPredBind,
     part_z: *mut SiftZone,
-    z_out: *mut *const SiftZone,
-    empty_out: *mut bool,
+    z_out: &mut *const SiftZone,
+    empty_out: &mut bool,
 ) -> bool {
     unsafe {
         *empty_out = false;
-        if o.is_null() || pb.is_null() || part_z.is_null() || z_out.is_null() {
+        if o.is_null() || pb.is_null() || part_z.is_null() {
             return false;
         }
         let (or, pbr) = (&*o, &mut *pb);
@@ -338,7 +338,7 @@ pub unsafe fn sift_agg_preagg_range_match_month(
     use_month_cells: *mut bool,
     match_rows: *mut *mut u32,
     match_cap: *mut u32,
-    nmatch: *mut u32,
+    nmatch: &mut u32,
 ) -> bool {
     unsafe {
         *nmatch = 0;

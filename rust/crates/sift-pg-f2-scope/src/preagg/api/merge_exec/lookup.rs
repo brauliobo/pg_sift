@@ -51,7 +51,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                 if !load_lineage_dict_for_leaf(
                     base_rel.cast(),
                     base_part,
-                    lin,
+                    &*lin,
                     leaf,
                     ns,
                     base_dicts.add(ul),

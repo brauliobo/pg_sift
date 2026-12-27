@@ -431,7 +431,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             33 => {
                 let oids = rel_index_oids(io.p0.cast())?;
                 let st = &mut *io.p1.cast::<CSiftF2Store>();
-                let x = &mut *crate::leaf::tbl_extra(io.p1.cast());
+                let x = &mut *crate::leaf::tbl_extra(&*io.p1.cast::<CSiftF2Store>());
                 let old = sift_r3_mcxt_switch(st.cx);
                 let res = (|| -> Result<(), SiftError> {
                     let mut hb = ptr::null_mut();

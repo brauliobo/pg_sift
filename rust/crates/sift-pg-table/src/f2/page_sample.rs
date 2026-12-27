@@ -203,7 +203,7 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_view(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_tbl_f2_scan_page_store(
+pub fn sift_rs_tbl_f2_scan_page_store(
     scan: *mut sift_abi::HostScan,
     store_out: &mut *mut crate::types::CSiftF2Store,
 ) -> Result<(), sift_host::SiftError> {
@@ -211,7 +211,7 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_store(
     *store_out = pg.store;
     Ok(())
 }
-pub unsafe fn sift_rs_tbl_f2_scan_page_load(
+pub fn sift_rs_tbl_f2_scan_page_load(
     scan: *mut sift_abi::HostScan,
     vblock: u32,
     offsets: *const u16,
@@ -220,7 +220,7 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_load(
     let pg = get_scan_page_or_create(scan)?;
     page_load_impl(pg, vblock, offsets, noffsets)
 }
-pub unsafe fn sift_rs_tbl_f2_scan_page_emit(
+pub fn sift_rs_tbl_f2_scan_page_emit(
     scan: *mut sift_abi::HostScan,
     slot: *mut sift_abi::HostSlot,
     emitted_out: &mut bool,

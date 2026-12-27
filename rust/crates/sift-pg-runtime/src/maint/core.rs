@@ -16,6 +16,7 @@ use sift_pg_agg_plan::plan::maint::orch_ext::{
     sift_rs_maint_count_sealed, sift_rs_maint_room_segments,
 };
 use sift_pg_agg_plan::plan::maint::step::{sift_rs_maint_f1_in_backoff, sift_rs_maint_f1_retry_at};
+use sift_pg_base::guard::opt_slice;
 thread_local! {
     static OPTIONS_INDEX: Cell<u32> = const { Cell::new(0) };
     static OPTIONS_XID: Cell<u32> = const { Cell::new(0) };
@@ -168,7 +169,7 @@ pub unsafe fn host_dir_snap_info_try(
         let mut ti = [0u64; 6];
         let _ = leaf_q(3, ptr::null(), ti.as_mut_ptr().cast(), 14);
         let test_room = ti[0] as i64 as c_int;
-        let nsealed = sift_rs_maint_count_sealed(segs, nsegs);
+        let nsealed = sift_rs_maint_count_sealed(opt_slice(segs, nsegs.max(0) as usize));
         let nap = leaf_q(2, ptr::null(), ptr::null(), 1) as i64;
         let bo_lim = leaf_q(2, ptr::null(), ptr::null(), 6) as i64;
         let now = now_ts();

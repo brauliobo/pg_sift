@@ -85,7 +85,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_plan_stream(
     bytes: usize,
     emit: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let agg_scan = s.cast::<CAggScan>();
     unsafe {
@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_stream(
     s: *mut c_void,
     lookup: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let agg_scan = s.cast::<CAggScan>();
     unsafe {
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_set_cdview(
     s: *mut c_void,
     read_fn: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2as_pg_phase(2);
@@ -137,7 +137,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_plan(
     s: *mut c_void,
     router: *const c_void,
     out: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let agg_scan = s.cast::<CAggScan>();
     unsafe {
@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_begin(
     s: *mut c_void,
     staged_dead: *const u64,
     nstaged: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let agg_scan = s.cast::<CAggScan>();
     unsafe {
@@ -224,7 +224,7 @@ unsafe fn mark_slot0_derives(
                 drv.cast(),
                 buf.as_mut_ptr().cast(),
                 &mut nin,
-                err,
+                &mut *err,
             );
             return_on_error!(err);
             for i in 0..nin {
@@ -243,8 +243,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
     dict_ptr: *const CSiftGranuleDict,
     pcx: *mut HostMemCtx,
     keep: *mut u64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let agg_spec = spec.cast::<CSiftAggSpec>();
 
@@ -449,7 +449,7 @@ pub unsafe fn sift_r3_rs_preagg_cover_parts(
     nskip_out: *mut c_int,
     fold_fn: *const c_void,
     arg: *mut c_void,
-    out: *mut *const c_void,
+    out: &mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -503,7 +503,7 @@ pub unsafe fn sift_r3_rs_two_preagg_ctx_init(
     star: *mut c_void,
     shared_stored: *mut c_void,
     shared: *mut c_void,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

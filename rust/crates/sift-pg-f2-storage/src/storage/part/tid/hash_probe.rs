@@ -169,9 +169,9 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
     pin: *mut c_void,
     tid: u64,
     make: bool,
-    gids_out: *mut *mut u32,
-    n_out: *mut c_int,
-    found_out: *mut bool,
+    gids_out: &mut *mut u32,
+    n_out: &mut c_int,
+    found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *found_out = false;

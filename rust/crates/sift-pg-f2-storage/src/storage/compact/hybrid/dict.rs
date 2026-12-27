@@ -243,7 +243,7 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
     der_sketches: *const [SiftPreaggSketchSpec; SIFT_PREAGG_MAX_SKETCHES],
     der_ncubes: c_int,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
         if spec.is_null() || dp.is_null() || he.is_null() || ok_out.is_null() {

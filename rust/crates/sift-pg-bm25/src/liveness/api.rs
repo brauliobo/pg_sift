@@ -18,9 +18,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::bm25::simd::SiftGrp;
 /* ---- C-ABI entrypoints ---- */
 pub unsafe fn sift_rs_r3_live2(
-    seg: *mut CSiftSegment,
-    out: *mut *mut CLive2,
-    err: *mut SiftErrBuf,
+    seg: &mut CSiftSegment,
+    out: &mut *mut CLive2,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match live2_rs(&mut *seg, err) {
@@ -33,10 +33,10 @@ pub unsafe fn sift_rs_r3_live2(
     }
 }
 pub unsafe fn sift_rs_r3_live2_rows(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     sb: u32,
-    out: *mut *const SiftGrp,
-    err: *mut SiftErrBuf,
+    out: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match live2_rows_rs(&mut *seg, sb, err) {
@@ -50,14 +50,14 @@ pub unsafe fn sift_rs_r3_live2_rows(
 }
 pub unsafe fn sift_rs_r3_seg_page_mask_live(
     seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
+    dc: &CSiftDocChunk,
     page: c_int,
     mask: *mut u64,
-    out: *mut c_int,
+    out: &mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        match seg_page_mask_live_rs(&mut *seg, &*dc, page as usize, mask, err) {
+        match seg_page_mask_live_rs(&mut *seg, dc, page as usize, mask, err) {
             Ok(v) => {
                 *out = v;
                 SiftStatus::Ok
@@ -67,11 +67,11 @@ pub unsafe fn sift_rs_r3_seg_page_mask_live(
     }
 }
 pub unsafe fn sift_rs_r3_seg_live_rows(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     sb: u32,
     legacy: *mut SiftGrp,
-    out: *mut *const SiftGrp,
-    err: *mut SiftErrBuf,
+    out: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match seg_live_rows_rs(&mut *seg, sb, legacy, err) {
@@ -92,11 +92,11 @@ pub unsafe fn sift_rs_r3_seg_live_cursor(
     unsafe { crate::seg_live_api::seg_live_cursor_new_rs(seg, cx, out, err) }
 }
 pub unsafe fn sift_rs_r3_seg_live_count(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     g: *const SiftGrp,
     pages: *const u64,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
+    out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match seg_live_count_rs(&mut *seg, &*g, pages, err) {
@@ -191,8 +191,8 @@ pub unsafe extern "C" fn sift_rs_r3_seg_lookup(
 }
 pub unsafe fn sift_rs_r3_seg_live_totals(
     seg: &mut CSiftSegment,
-    ndocs: *mut u64,
-    sum_dl: *mut u64,
+    ndocs: &mut u64,
+    sum_dl: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -204,7 +204,7 @@ pub unsafe fn sift_rs_r3_seg_live_totals(
 pub unsafe fn sift_rs_r3_seg_live_stable(
     seg: *mut CSiftSegment,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &mut *seg;
@@ -285,9 +285,9 @@ pub unsafe fn sift_rs_r3_seg_key_live(
     SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_seg_term_stats(
-    seg: *mut CSiftSegment,
-    info: *mut SiftTermInfo,
-    err: *mut SiftErrBuf,
+    seg: &mut CSiftSegment,
+    info: &mut SiftTermInfo,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_term_stats_rs(&mut *seg, &mut *info, err)
@@ -379,7 +379,7 @@ pub unsafe fn sift_rs_r3_seg_live_rank(
     seg: *mut CSiftSegment,
     key: u64,
     out: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &mut *seg;

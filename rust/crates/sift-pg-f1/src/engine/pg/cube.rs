@@ -42,6 +42,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::sift_collate_is_c;
 use sift_pg_agg_exec::cube_approx::{sift_agg_key_cubeable, sift_agg_spec_cube_aggs};
 use sift_pg_agg_exec::host::sift_agg_agg_linear;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const F1_TEXTLIKE_OID: u32 = 850;
@@ -60,7 +61,7 @@ unsafe extern "C" fn cube_offer_tramp(
     src: *mut c_void,
     u: *const SiftSrcUnitC,
 ) -> bool {
-    unsafe { pg_global::result_out(false, |out| sift_rs_f1_cube_offer(arg, rd, src, u, out)) }
+    unsafe { pg_global::result_out(false, |out| sift_rs_f1_cube_offer(arg, rd, src, &*u, out)) }
 }
 unsafe extern "C" fn ktab_offer_tramp(
     arg: *mut c_void,
@@ -135,7 +136,7 @@ unsafe fn cube_extract_body(
                 return Ok(false);
             }
         } else {
-            for (i, k) in (sift_pg_base::guard::opt_slice(spec.key, spec.nkeys as usize))
+            for (i, k) in (opt_slice(spec.key, spec.nkeys as usize))
                 .iter()
                 .enumerate()
             {
@@ -163,7 +164,7 @@ unsafe fn cube_extract_body(
             let aggs = (palloc_cur(na * size_of::<CubeAggFlatC>(), true)?).cast::<CubeAggFlatC>();
             let agg_text = (palloc_cur(na * size_of::<bool>(), true)?).cast::<bool>();
             let lins = palloc_cur(na * 64, true)?;
-            for (j, ac) in (sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize))
+            for (j, ac) in (opt_slice(spec.agg, spec.naggs as usize))
                 .iter()
                 .enumerate()
             {
@@ -433,12 +434,10 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
                         && sift_rs_eng_dc_implies(
                             out.leaf,
                             out.op,
-                            out.val_ptr,
-                            out.val_len,
+                            opt_slice(out.val_ptr, out.val_len as usize),
                             ol,
                             oop,
-                            ovp,
-                            ovl,
+                            opt_slice(ovp, ovl as usize),
                         );
                 }
             }

@@ -114,7 +114,7 @@ unsafe extern "C" fn cancel_row_cb(
     r: c_int,
     arg: *mut c_void,
 ) -> bool {
-    let (ctx, tid) = unsafe { (&mut *arg.cast::<CancelCtx>(), *rb_tid(rb).add(r as usize)) };
+    let (ctx, tid) = unsafe { (&mut *arg.cast::<CancelCtx>(), *rb_tid(&*rb).add(r as usize)) };
     if let Ok(idx) = ctx.dead.binary_search(&tid) {
         ctx.hit[idx] = true;
         true
@@ -429,7 +429,7 @@ pub unsafe fn sift_r3_stage_queue_update(
         res
     }
 }
-pub unsafe fn sift_r3_stage_take_update(
+pub fn sift_r3_stage_take_update(
     st: *mut HostTransactionStage,
     mut tid: u64,
     by: &mut CStageBy,
@@ -439,7 +439,7 @@ pub unsafe fn sift_r3_stage_take_update(
     *out = ok;
     Ok(())
 }
-pub unsafe fn sift_r3_stage_pop_update(
+pub fn sift_r3_stage_pop_update(
     st: *mut HostTransactionStage,
     tid: &mut u64,
     by: &mut CStageBy,

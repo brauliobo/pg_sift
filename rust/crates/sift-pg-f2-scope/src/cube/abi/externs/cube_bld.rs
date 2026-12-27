@@ -3,6 +3,7 @@ use crate::cube::abi::*;
 use crate::f2::cube::{palloc, set_err};
 use crate::host::sift_mem_end;
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 #[inline]
 pub fn sift_f2a_sbld_evict_l1_info(
     br: &RustScopeBuild,
@@ -18,13 +19,13 @@ pub fn sift_f2a_sbld_evict_l1_info(
 pub unsafe fn sift_f2a_sbld_l1_info(
     b: *mut RustScopeBuild,
     shape: *mut SiftScopeShapeC,
-    time_leaf: *mut i16,
-    l1_meas_only: *mut bool,
-    l1_full_shape: *mut bool,
-    no_opt_streams: *mut bool,
-    acc_cx: *mut *mut HostMemCtx,
-    acc_limit: *mut usize,
-    l1pool: *mut *mut crate::cube::abi::SiftScopePoolC,
+    time_leaf: &mut i16,
+    l1_meas_only: &mut bool,
+    l1_full_shape: &mut bool,
+    no_opt_streams: &mut bool,
+    acc_cx: &mut *mut HostMemCtx,
+    acc_limit: &mut usize,
+    l1pool: &mut *mut crate::cube::abi::SiftScopePoolC,
 ) {
     unsafe {
         let br = &mut *b;
@@ -39,8 +40,8 @@ pub unsafe fn sift_f2a_sbld_l1_info(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_sbld_bump_l1_flushes(b: *mut RustScopeBuild) {
-    unsafe { (*b).stats_core[8] += 1 };
+pub fn sift_f2a_sbld_bump_l1_flushes(b: &mut RustScopeBuild) {
+    b.stats_core[8] += 1;
 }
 pub unsafe fn sift_f2a_sbld_append_node(
     br: &mut RustScopeBuild,
@@ -80,7 +81,7 @@ pub unsafe fn sift_f2a_sbld_time_info(
     b: *mut RustScopeBuild,
     shape: &mut SiftScopeShapeC,
     budget: &mut usize,
-    pool_budget: *mut *mut c_void,
+    pool_budget: &mut *mut c_void,
     order: &mut *mut c_void,
     cubes: &mut *mut crate::cube::abi::SiftScopePoolC,
     directory: &mut *mut crate::cube::abi::SiftScopePoolC,
@@ -110,15 +111,9 @@ pub unsafe fn sift_f2a_scpool_write_init(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_sbld_key_rec_set_l2(
-    rec: *mut SiftKeyRecC,
-    sec: &SiftScopeSectionC,
-    len: u32,
-) {
-    unsafe {
-        (*rec).l2section = *sec;
-        (*rec).l2block_len = len;
-    }
+pub fn sift_f2a_sbld_key_rec_set_l2(rec: &mut SiftKeyRecC, sec: &SiftScopeSectionC, len: u32) {
+    rec.l2section = *sec;
+    rec.l2block_len = len;
 }
 #[inline]
 pub(crate) unsafe fn close_pool_files(p: *mut SiftScopePoolC, fn_ptr: *const c_void) {
@@ -204,7 +199,7 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
     key_shard_n: &mut u32,
     key_shard_id: &mut u32,
     nrings: &mut u32,
-    pm: *mut *const SiftScopePairMapC,
+    pm: &mut *const SiftScopePairMapC,
     acc_cx: &mut *mut HostMemCtx,
     gran_cx: &mut *mut HostMemCtx,
     dset_filter_meas: &mut i32,
@@ -232,7 +227,7 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
 }
 #[inline]
 pub unsafe fn sift_f2a_sbld_preagg_mask_info(
-    b_v: *const RustScopeBuild,
+    b_v: &RustScopeBuild,
     has_mask: &mut bool,
     all_lo: &mut u32,
     all_hi: &mut u32,
@@ -240,7 +235,7 @@ pub unsafe fn sift_f2a_sbld_preagg_mask_info(
     gidx: &mut *const u32,
 ) {
     unsafe {
-        let b = &*b_v;
+        let b = b_v;
         *has_mask = !b.mask.is_null();
         if !b.mask.is_null() {
             let m = &*b.mask;
@@ -300,16 +295,14 @@ pub unsafe fn sift_f2a_sbld_preagg_call(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_spec_join_info(
-    spec: *const SiftScopeBuildSpecC,
+pub fn sift_f2a_spec_join_info(
+    spec: &SiftScopeBuildSpecC,
     shape: &mut SiftScopeShapeC,
     flags: &mut u32,
 ) {
-    unsafe {
-        let sp = &*spec;
-        *shape = sp.shape;
-        *flags = sp.flags;
-    }
+    let sp = spec;
+    *shape = sp.shape;
+    *flags = sp.flags;
 }
 unsafe extern "C" fn pcw_pools_reset_cb(arg: *mut c_void) {
     unsafe { sift_f2a_pcw_pools_abort(arg.cast()) };
@@ -434,31 +427,29 @@ pub unsafe fn sift_f2a_sbld_pcontrib_info(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_sbld_pcontrib_set_ready(
-    b_v: *mut RustScopeBuild,
+pub fn sift_f2a_sbld_pcontrib_set_ready(
+    b_v: &mut RustScopeBuild,
     set_multi: bool,
     set_ready: bool,
     ready: bool,
 ) {
-    unsafe {
-        let b = &mut *b_v;
-        if set_multi {
-            b.multi_part_ids = true;
-        }
-        if set_ready {
-            b.pcw_ready = ready;
-        }
+    let b = &mut *b_v;
+    if set_multi {
+        b.multi_part_ids = true;
+    }
+    if set_ready {
+        b.pcw_ready = ready;
     }
 }
 pub unsafe fn sift_f2a_merge_job_pcontrib_info(
     job_v: *const SiftScopeMergeJobC,
-    nsrc: *mut u32,
-    metas_out: *mut *const *const SiftScopeMetaC,
+    nsrc: &mut u32,
+    metas_out: &mut *const *const SiftScopeMetaC,
     shape: *mut SiftScopeShapeC,
-    time_leaf: *mut i16,
-    has_multi: *mut bool,
-    pool_budget: *mut *mut SiftScopePoolBudgetC,
-    err: *mut SiftErrBuf,
+    time_leaf: &mut i16,
+    has_multi: &mut bool,
+    pool_budget: &mut *mut SiftScopePoolBudgetC,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let job = &*job_v;
@@ -467,10 +458,8 @@ pub unsafe fn sift_f2a_merge_job_pcontrib_info(
         *metas_out = ptr::null();
         *shape = sp.shape;
         *time_leaf = sp.time_leaf;
-        *has_multi = part_ids_has_multi(sift_pg_base::guard::opt_slice(
-            job.part_ids,
-            job.nparts as usize,
-        )) || (!sp.source.is_null() && (*sp.source).multi_part_ids);
+        *has_multi = part_ids_has_multi(opt_slice(job.part_ids, job.nparts as usize))
+            || (!sp.source.is_null() && (*sp.source).multi_part_ids);
         *pool_budget = sp.pool_budget;
         if job.nsrc == 0 {
             return SiftStatus::Ok;
@@ -492,7 +481,7 @@ pub unsafe fn sift_f2a_merge_job_pcontrib_info(
 }
 #[inline]
 pub unsafe fn sift_f2a_refresh_job_dirty_parts_info(
-    job_v: *const RustRefreshJob,
+    job_v: &RustRefreshJob,
     parts: *mut *const SiftScopePartMapEntryC,
     part_ids: *mut *const u64,
     nparts: *mut u32,
@@ -500,7 +489,7 @@ pub unsafe fn sift_f2a_refresh_job_dirty_parts_info(
     ndirty_part_ids: *mut u32,
 ) {
     unsafe {
-        let j = &*job_v;
+        let j = job_v;
         *parts = j.parts.cast_const();
         *part_ids = j.part_ids.cast_const();
         *nparts = j.nparts;

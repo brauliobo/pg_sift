@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_win_frame_create(
     cxt: *mut HostMemCtx,
     spec: *const CSiftWindowSpec,
     max_bytes: u64,
-    out: *mut *mut CSiftWinFrameBuf,
+    out: &mut *mut CSiftWinFrameBuf,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -258,7 +258,7 @@ pub unsafe fn sift_win_frame_reset(fb_ptr: *mut CSiftWinFrameBuf) {
         fb.finished = false;
         fb.emit_pos = 0;
         for f in 0..(fb.spec.n_funcs as usize) {
-            sift_win_dict_reset((&raw mut (*fb.func.add(f)).dict));
+            sift_win_dict_reset(&mut (*fb.func.add(f)).dict);
         }
         sift_r3_mcxt_reset(fb.emit_cx);
         sift_r3_mcxt_reset(fb.part_cx);
@@ -391,7 +391,7 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf, err: *mut SiftErrBuf) -> SiftSt
         fb.mem_bytes = 0;
         fb.spilled = true;
         for f in 0..nf {
-            sift_win_dict_reset((&raw mut (*fb.func.add(f)).dict));
+            sift_win_dict_reset(&mut (*fb.func.add(f)).dict);
         }
         sift_r3_mcxt_reset(fb.part_cx);
     }
@@ -508,7 +508,7 @@ unsafe fn arg_cell_bytes(
             let sv = &*v.data.cast::<CSiftStrView>().add(r);
             let p = sv.as_ptr();
             return Ok(if ff.use_dict {
-                sift_win_dict_extra_bytes(&raw const ff.dict, p, sv.len)
+                sift_win_dict_extra_bytes(&ff.dict, p, sv.len)
             } else {
                 (VARHDRSZ as u64) + u64::from(sv.len)
             });

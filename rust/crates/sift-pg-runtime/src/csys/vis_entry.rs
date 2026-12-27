@@ -96,7 +96,9 @@ pub unsafe extern "C" fn sift_vis_fetch(
 ) -> bool {
     unsafe {
         let (mut ok, heap) = (false, (*v).heap);
-        pg_rs_call(heap, |eb| sift_rs_vis_fetch(v, tid, slot, &mut ok, eb));
+        pg_rs_call(heap, |eb| {
+            sift_rs_vis_fetch(&mut *v, tid, slot, &mut ok, eb)
+        });
         ok
     }
 }

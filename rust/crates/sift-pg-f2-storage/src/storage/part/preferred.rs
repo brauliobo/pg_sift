@@ -7,6 +7,7 @@ use core::cell::RefCell;
 use core::ffi::c_int;
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf};
+use sift_pg_base::guard::opt_slice;
 struct PreferredState {
     ptr: *mut CExtent,
     n: c_int,
@@ -39,7 +40,7 @@ fn rel_matches(rel: *mut HostRel, st: &PreferredState) -> bool {
     unsafe { sift_f2d_rel_locator(rel, &mut loc) };
     loc == st.locator
 }
-pub unsafe fn sift_part_preferred_of(rel: *mut HostRel) -> bool {
+pub fn sift_part_preferred_of(rel: *mut HostRel) -> bool {
     PREFERRED.with(|cell| rel_matches(rel, &cell.borrow()))
 }
 pub unsafe fn sift_rs_part_prefer_extents(
@@ -107,7 +108,8 @@ pub unsafe fn sift_rs_part_release_preferred(
     });
     if let Some((ptr_ext, n)) = held {
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { sift_f2d_fsm_release_try(rel, ptr_ext, n, &mut eb) };
+        let st =
+            unsafe { sift_f2d_fsm_release_try(rel, opt_slice(ptr_ext, n as usize), n, &mut eb) };
         sift_pg_base::pg::error::check_status(st, &eb)?;
     }
     Ok(())

@@ -208,7 +208,7 @@ unsafe fn live2_count(
     seg: &mut CSiftSegment,
     g: &SiftGrp,
     pages: *const u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
     unsafe {
         let rows_ptr = live2_rows_rs(seg, g.gid, err)?;
@@ -302,7 +302,7 @@ unsafe fn live_sb_offsets(
     seg: &mut CSiftSegment,
     dm: &mut CDocMap,
     dc: &CSiftDocChunk,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const u64, SiftStatus> {
     unsafe {
         let bits = live_sb_bits(seg, dm, dc, err)?.cast::<u64>();
@@ -341,7 +341,7 @@ pub(crate) unsafe fn seg_live_rows_rs(
     seg: &mut CSiftSegment,
     sb: u32,
     legacy: *mut SiftGrp,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const SiftGrp, SiftStatus> {
     unsafe {
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
@@ -369,7 +369,7 @@ pub(crate) unsafe fn seg_live_count_rs(
     seg: &mut CSiftSegment,
     g: &SiftGrp,
     pages: *const u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
     unsafe {
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
@@ -514,7 +514,7 @@ pub(super) unsafe fn delete_ranks(
     sb: u32,
     dead: *const u64,
     nd: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let l = seg_live_of(seg);
@@ -539,7 +539,7 @@ pub(super) unsafe fn delete_bits2(
     bits: *const u64,
     nd: c_int,
     dead: &mut CSiftLive2Dead,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let l = seg_live_of(seg);

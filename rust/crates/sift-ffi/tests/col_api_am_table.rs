@@ -289,7 +289,7 @@ fn table_cost_options_and_row_state_verdicts() {
     let mut oc = 0u32;
     let mut ot = 0u64;
     // SAFETY: valid stack pointers.
-    unsafe {
+    {
         assert_eq!(
             sift_rs_row_state_judge(
                 &rs, 1, 100, false, false, true, false, false, &mut ox, &mut oc, &mut ot

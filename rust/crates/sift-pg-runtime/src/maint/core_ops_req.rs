@@ -38,6 +38,7 @@ use sift_pg_agg_plan::plan::maint::step::{
     sift_rs_maint_eval_request_worker, sift_rs_maint_f1_backoff_ms, sift_rs_maint_f1_in_backoff,
     sift_rs_maint_stay_next_nap, sift_rs_maint_switch_segments,
 };
+use sift_pg_base::guard::opt_slice;
 fn step_yields() -> Result<bool, SiftError> {
     let mut a = pg::CheckForInterrupts::default();
     a.execute()?;
@@ -68,7 +69,7 @@ pub unsafe extern "C" fn sift_rs_maint_switch_segments_cb(
                 d.segs.as_mut_ptr(),
                 c_int::from(d.nsegs),
                 SIFT_DIR_WIDE_MAX as c_int,
-                sw.old,
+                opt_slice(sw.old, sw.nold.max(0) as usize),
                 sw.nold,
                 sw.neu,
                 sw.more,
@@ -294,7 +295,12 @@ pub unsafe extern "C" fn sift_maint_f1_has_sealed(index: *mut sift_abi::HostRel)
             ..Default::default()
         };
         a.execute()?;
-        has = unsafe { sift_rs_maint_count_sealed(a.arg2.cast(), a.number1 as c_int) } > 0;
+        has = unsafe {
+            sift_rs_maint_count_sealed(opt_slice(
+                a.arg2.cast(),
+                (a.number1 as c_int).max(0) as usize,
+            ))
+        } > 0;
         unsafe { sift_dir_free(a.arg1) };
         Ok(())
     });
@@ -304,7 +310,7 @@ pub unsafe extern "C" fn sift_mops_cut_free_end(
     ops: *const sift_abi::HostMaintOps,
     index: *mut sift_abi::HostRel,
 ) {
-    unsafe { cut_free_end(ops, index, false) };
+    cut_free_end(ops, index, false);
 }
 /* ---- Index open & worker stay helpers ---- */
 fn open_index_table_first(

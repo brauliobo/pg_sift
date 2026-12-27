@@ -8,6 +8,7 @@ use crate::store::ops::{
     SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN, SIFT_META_SIZE, SIFT_SEG_VERS, dir_is_chained,
     dir_ptr, dir_used, inval_mapping_rs, lock_dir_rs, lock_meta_rs, meta_extended, meta_ptr,
 };
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 fn meta_check_fields(m: &[u8; SIFT_META_SIZE]) -> (u32, u32, u32, u64) {
     let u32_at = |o: usize| u32::from_ne_bytes(m[o..o + 4].try_into().unwrap_or([0; 4]));
@@ -97,8 +98,7 @@ pub fn store_update_rs(
                     sift_rs_f1_prepare_free(
                         index,
                         mb,
-                        chg.release,
-                        chg.nrelease,
+                        opt_slice(chg.release, chg.nrelease as usize),
                         safexid,
                         &mut plan,
                     )
@@ -281,7 +281,7 @@ pub fn store_update_rs(
                         edir_nsegs,
                         &mut dparts,
                         &mut nd,
-                        err,
+                        &mut *err,
                     );
                     if !st.is_ok() {
                         let _ = xlog_abort(&mut xs, err);
@@ -402,10 +402,8 @@ pub fn store_update_rs(
                             ver,
                             if echained { &echain } else { ptr::null() },
                             eold,
-                            edir_segs,
-                            edir_nsegs,
-                            dparts,
-                            ndparts,
+                            opt_slice(edir_segs, edir_nsegs as usize),
+                            opt_slice(dparts, ndparts as usize),
                             below,
                             chg.chain_below_mode as c_int,
                             erel,
@@ -476,7 +474,13 @@ pub fn store_update_rs(
                 ptr::write_unaligned(dpage.cast::<u32>(), ver as u32);
                 if enrel > 0 {
                     let st = crate::guard::run_ffi(err, || {
-                        sift_rs_f1_prepare_free(index, mb, erel, enrel, safexid, &mut plan)
+                        sift_rs_f1_prepare_free(
+                            index,
+                            mb,
+                            opt_slice(erel, enrel as usize),
+                            safexid,
+                            &mut plan,
+                        )
                     });
                     if !st.is_ok() {
                         abort_pub(
@@ -525,7 +529,7 @@ pub fn store_update_rs(
                     page_set_used(mp, SIFT_META_SIZE as u32);
                 }
                 let is_bm25 = rel_info(index).is_bm25_am;
-                for &seg in sift_pg_base::guard::opt_slice(edir_segs, edir_nsegs.max(0) as usize) {
+                for &seg in opt_slice(edir_segs, edir_nsegs.max(0) as usize) {
                     let m = sift_rs_f1_seg_minor(
                         is_bm25,
                         seg.kind,
@@ -587,7 +591,7 @@ pub fn store_update_rs(
         }
         UnlockReleaseBuffer(mb);
         if hold_inval {
-            let _ = inval_mapping_rs(index, err);
+            let _ = inval_mapping_rs(index, &mut *err);
             let mut ra = pg_leaf!(InspectRuntime; n0: 1);
             ra.read();
         }

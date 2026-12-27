@@ -156,7 +156,7 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     zflags_out: *mut u16,
     nmeas_out: &mut u16,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sec = SiftScopeSectionC {
@@ -308,7 +308,7 @@ pub unsafe fn sift_rs_f2a_scube_undump(
     p: *const c_char,
     len: u32,
     a: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

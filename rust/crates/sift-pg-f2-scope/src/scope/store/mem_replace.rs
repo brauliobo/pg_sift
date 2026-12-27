@@ -121,21 +121,20 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
 }
 
 #[inline]
-fn palloc_st(bytes: usize, zero: bool, err: *mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
+fn palloc_st(bytes: usize, zero: bool, err: &mut SiftErrBuf) -> Result<*mut c_void, SiftStatus> {
     match host_palloc(bytes, zero) {
         Ok(p) => Ok(p),
         Err(e) => {
-            if !err.is_null() {
-                // SAFETY: `err` is non-null and writable.
-                e.write_to_buf(unsafe { &mut *err });
-            }
+            // SAFETY: `err` is non-null and writable.
+            e.write_to_buf(&mut *err);
+
             Err(e.status())
         }
     }
 }
 
 #[inline]
-fn mem_hold_st(mem: *mut CSiftF2Mem, err: *mut SiftErrBuf) -> SiftStatus {
+fn mem_hold_st(mem: *mut CSiftF2Mem, err: &mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `mem` is valid.
     let m = unsafe { &mut *mem };
     let prev = m.holds;
@@ -154,7 +153,7 @@ fn mem_hold_st(mem: *mut CSiftF2Mem, err: *mut SiftErrBuf) -> SiftStatus {
 }
 
 #[inline]
-fn mem_release_st(mem: *mut CSiftF2Mem, err: *mut SiftErrBuf) -> SiftStatus {
+fn mem_release_st(mem: *mut CSiftF2Mem, err: &mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `mem` is valid.
     let m = unsafe { &mut *mem };
     let next = m.holds - 1;
@@ -172,10 +171,7 @@ fn mem_release_st(mem: *mut CSiftF2Mem, err: *mut SiftErrBuf) -> SiftStatus {
 ///
 /// # Safety
 /// `mem` and `err` must be valid pointers.
-pub(crate) unsafe fn sift_rs_f2b_mem_hold(
-    mem: *mut CSiftF2Mem,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) fn sift_rs_f2b_mem_hold(mem: *mut CSiftF2Mem, err: &mut SiftErrBuf) -> SiftStatus {
     mem_hold_st(mem, err)
 }
 
@@ -183,10 +179,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_hold(
 ///
 /// # Safety
 /// `mem` and `err` must be valid pointers.
-pub(crate) unsafe fn sift_rs_f2b_mem_release(
-    mem: *mut CSiftF2Mem,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) fn sift_rs_f2b_mem_release(mem: *mut CSiftF2Mem, err: &mut SiftErrBuf) -> SiftStatus {
     mem_release_st(mem, err)
 }
 
@@ -225,7 +218,7 @@ fn mem_code_st(
     mem: *const CSiftF2Mem,
     s: *const c_char,
     len: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(bool, i64), SiftStatus> {
     let mut code = 0i64;
     let mut found = false;
@@ -246,9 +239,9 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
     leaf: i32,
     at: *const u16,
     n: u32,
-    nulls_out: *mut *const u8,
+    nulls_out: &mut *const u8,
     codes_out: &mut *const i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -377,11 +370,11 @@ fn translate_stored_st(
     sc: *const c_void,
     words: *const i64,
     nwords: u32,
-    changed: *mut *mut i64,
+    changed: &mut *mut i64,
     nchanged: &mut u32,
     limit: u32,
-    all_stored: *mut bool,
-    err: *mut SiftErrBuf,
+    all_stored: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
@@ -494,7 +487,7 @@ fn translate_transient_st(
             let mut len = 0u32;
             let mut s_ptr = ptr::null();
             crate::check_status(sift_f2b_hook_keymap_bytes(
-                map, code, &mut len, &mut s_ptr, err,
+                map, code, &mut len, &mut s_ptr, &mut *err,
             ))?;
             let word = sift_member_hash_bytes(s_ptr, len) as i64;
             if word_slice.binary_search(&word).is_ok() {
@@ -548,7 +541,7 @@ fn translate_transient_st(
             combined.sort_unstable();
             combined.dedup();
             let new_m =
-                palloc_st(combined.len().max(1) * size_of::<i64>(), false, err)? as *mut i64;
+                palloc_st(combined.len().max(1) * size_of::<i64>(), false, &mut *err)? as *mut i64;
 
             super::host_pfree(old_m as *mut c_void);
             sift_pg_base::guard::write_slice(new_m, combined.as_ref());
@@ -558,7 +551,7 @@ fn translate_transient_st(
             return Ok(true);
         };
 
-        let new_m = palloc_st(total.max(1) * size_of::<i64>(), false, err)? as *mut i64;
+        let new_m = palloc_st(total.max(1) * size_of::<i64>(), false, &mut *err)? as *mut i64;
 
         sift_pg_base::guard::write_slice(new_m, hits_mut.as_ref());
         if !old_slice.is_empty() {
@@ -580,23 +573,23 @@ fn translate_transient_st(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_mem_translate_stored(
+pub(crate) fn sift_rs_f2b_mem_translate_stored(
     sc: *const c_void,
     words: *const i64,
     nwords: u32,
-    changed: *mut *mut i64,
-    nchanged: *mut u32,
+    changed: &mut *mut i64,
+    nchanged: &mut u32,
     limit: u32,
-    all_stored: *mut bool,
+    all_stored: &mut bool,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     match translate_stored_st(
         sc,
         words,
         nwords,
         changed,
-        unsafe { &mut *(nchanged) },
+        &mut *(nchanged),
         limit,
         all_stored,
         err,
@@ -613,25 +606,17 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate_stored(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe fn sift_rs_f2b_mem_translate_transient(
+pub(crate) fn sift_rs_f2b_mem_translate_transient(
     sc: *const c_void,
     words: *const i64,
     nwords: u32,
-    changed: *mut *mut i64,
-    nchanged: *mut u32,
+    changed: &mut *mut i64,
+    nchanged: &mut u32,
     limit: u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    match translate_transient_st(
-        sc,
-        words,
-        nwords,
-        changed,
-        unsafe { &mut *(nchanged) },
-        limit,
-        err,
-    ) {
+    match translate_transient_st(sc, words, nwords, changed, &mut *(nchanged), limit, err) {
         Ok(ok) => {
             *ok_out = ok;
             SiftStatus::Ok
@@ -650,7 +635,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate(
     nchanged: *mut u32,
     limit: u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -700,9 +685,9 @@ pub(crate) unsafe fn sift_rs_f2b_mem_slab(
     sc: *const c_void,
     rb: *const c_void,
     r: i32,
-    member_out: *mut i64,
+    member_out: &mut i64,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -752,7 +737,7 @@ pub(crate) unsafe fn sift_rs_f2b_owns_cell(
     cell: &CSiftF2ScopeCell,
     key: i64,
     owns_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut code = cell.i;
     let mut known = !cell.isnull;

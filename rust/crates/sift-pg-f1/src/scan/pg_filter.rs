@@ -347,7 +347,7 @@ pub(crate) unsafe fn unit_group_pg_try(
             g.eoff = eoff_raw.cast::<u32>();
             let mut c = SiftCChunkC::default();
             let have = host_out(false, |output, err| {
-                sift_rs_unit_chunk_sel(cu, group, ptr::null(), 0, &raw mut c, output, err)
+                sift_rs_unit_chunk_sel(cu, group, ptr::null(), 0, &raw mut c, output, &mut *err)
             })?;
             let ch = c;
             if !kept.is_null() && have && ch.n == n {

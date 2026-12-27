@@ -11,8 +11,8 @@ use sift_pg_core::bm25::simd::SiftGrp;
 pub(crate) unsafe fn set_err(err_out: *mut *const c_char, msg: *const c_char) {
     unsafe { sift_pg_base::guard::write_opt(err_out, msg) };
 }
-pub unsafe fn sift_rs_gallop32(key: *const u32, n: u32, i: u32, v: u64) -> u32 {
-    let keys = unsafe { opt_slice(key, n as usize) };
+pub fn sift_rs_gallop32(key: &[u32], i: u32, v: u64) -> u32 {
+    let keys = key;
     bitmap::gallop32(keys, i as usize, v) as u32
 }
 pub(crate) unsafe fn gallop_tid(t: *const u64, n: u32, i: u32, gid: u32) -> u32 {
@@ -108,8 +108,8 @@ pub(crate) unsafe fn cur_found(
     }
 }
 #[inline]
-pub(crate) unsafe fn cur_ended(c: *mut SiftCur) -> *const SiftGrp {
-    unsafe { (*c).state = 2 };
+pub(crate) fn cur_ended(c: &mut SiftCur) -> *const SiftGrp {
+    c.state = 2;
     ptr::null()
 }
 #[inline]
@@ -142,7 +142,7 @@ unsafe fn packed_decode(
     len: u32,
     base: u32,
     n: u32,
-    err_out: *mut *const c_char,
+    err_out: &mut *const c_char,
 ) -> *const SiftGrp {
     unsafe {
         let ob = if len != 0 { u32::from(*p) } else { 0 };
@@ -213,9 +213,9 @@ unsafe fn packed_decode(
 }
 pub unsafe fn sift_rs_gr_prep_read(
     c: *const SiftCur,
-    lo_out: *mut u64,
-    len_out: *mut u32,
-    err_out: *mut *const c_char,
+    lo_out: &mut u64,
+    len_out: &mut u32,
+    err_out: &mut *const c_char,
 ) -> bool {
     unsafe {
         set_err(err_out, ptr::null());
@@ -251,7 +251,7 @@ pub unsafe fn sift_rs_gr_decode(
     c: *mut SiftCur,
     p: *const u8,
     len: u32,
-    err_out: *mut *const c_char,
+    err_out: &mut *const c_char,
 ) -> *const SiftGrp {
     unsafe {
         set_err(err_out, ptr::null());
@@ -317,7 +317,7 @@ pub unsafe fn sift_rs_gr_decode(
 pub unsafe fn sift_rs_gr_seek_mem(
     c: *mut SiftCur,
     target: u32,
-    err_out: *mut *const c_char,
+    err_out: &mut *const c_char,
 ) -> *const SiftGrp {
     unsafe {
         set_err(err_out, ptr::null());
@@ -328,10 +328,14 @@ pub unsafe fn sift_rs_gr_seek_mem(
             return &(*c).g;
         }
         let start = if (*c).state != 0 { (*c).u.gr.i + 1 } else { 0 };
-        let idx = sift_rs_gallop32((*c).u.gr.key, (*c).u.gr.ng, start, u64::from(target) << 8);
+        let idx = sift_rs_gallop32(
+            opt_slice((*c).u.gr.key, (*c).u.gr.ng as usize),
+            start,
+            u64::from(target) << 8,
+        );
         (*c).u.gr.i = idx;
         if idx == (*c).u.gr.ng {
-            return cur_ended(c);
+            return cur_ended(&mut *c);
         }
         let (mut lo, mut len) = (0u64, 0u32);
         if !sift_rs_gr_prep_read(c, &mut lo, &mut len, err_out) {

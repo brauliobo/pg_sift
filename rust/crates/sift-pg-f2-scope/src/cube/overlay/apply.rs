@@ -15,7 +15,7 @@ unsafe fn parts_clean(
                     return Ok(true);
                 }
                 let mut dirty = false;
-                crate::check_status(sift_f2a_ent_part_dirty(e, gen_val, &mut dirty, err))?;
+                crate::check_status(sift_f2a_ent_part_dirty(e, gen_val, &mut dirty, &mut *err))?;
                 if dirty {
                     return Ok(false);
                 }
@@ -38,9 +38,9 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
     e: *const sift_abi::HostScopeEntity,
     ed: &SiftScopeEditC,
     out: *mut SiftScopeCubeAccC,
-    exact: *mut bool,
+    exact: &mut bool,
     have_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (qr, edr) = (q, &*ed);
@@ -127,7 +127,7 @@ unsafe fn strides_overlap(
     e: *const sift_abi::HostScopeEntity,
     gidx: u32,
     span: &SiftScopeSpanC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let (mut st_ptr, mut n) = (ptr::null(), 0u32);
@@ -149,7 +149,7 @@ unsafe fn span_granules(
     r: &SiftScopeL2RootC,
     span: &SiftScopeSpanC,
     nrefs: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Vec<u32>, SiftStatus> {
     unsafe {
         let mut ng = 0u32;
@@ -187,7 +187,7 @@ unsafe fn key_granules_slice(
     span: &SiftScopeSpanC,
     skip: &[i64],
     acc: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let mut nrefs = 0u32;
@@ -278,8 +278,8 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
     nchanged: u32,
     span: SiftScopeSpanC,
     acc: *mut SiftScopeCubeAccC,
-    read_out: *mut u32,
-    err: *mut SiftErrBuf,
+    read_out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if span.all {

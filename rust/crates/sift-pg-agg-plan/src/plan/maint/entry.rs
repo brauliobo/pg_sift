@@ -12,6 +12,7 @@ use crate::plan::quarantine::orch::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::abi::engine::CSiftSegEntry;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::pg_rs_call;
 #[repr(C, align(8))]
@@ -29,7 +30,9 @@ pub unsafe extern "C" fn sift_maint_inputs(
 ) -> CSiftMaintInputs {
     unsafe {
         let mut mi = core::mem::zeroed::<CSiftMaintInputs>();
-        pg_result(index, || sift_rs_maint_inputs(index, segs, n, &mut mi));
+        pg_result(index, || {
+            sift_rs_maint_inputs(index, opt_slice(segs, n.max(0) as usize), n, &mut mi)
+        });
         mi
     }
 }

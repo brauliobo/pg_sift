@@ -12,7 +12,7 @@ pub(crate) unsafe extern "C" fn sift_derived_rec_get_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_unit(err, || {
+        host_try_unit(&mut *err, || {
             let mut tmp = MaybeUninit::<crate::preagg::derived::abi::SiftDerivedRecord>::zeroed()
                 .assume_init();
             super::derived_ledger_api::sift_derived_get(arg.cast(), idx, &mut tmp);
@@ -32,7 +32,7 @@ pub(crate) unsafe extern "C" fn sift_derived_bsort_next_try(
 ) -> SiftStatus {
     unsafe {
         *found = false;
-        host_try_unit(err, || {
+        host_try_unit(&mut *err, || {
             let (mut raw, mut len) = (core::ptr::null(), 0u32);
             if sift_bsort_next_raw(arg, &mut raw, &mut len) {
                 core::ptr::copy_nonoverlapping(raw, out, len as usize);
@@ -47,7 +47,7 @@ pub(crate) unsafe extern "C" fn sift_host_derived_dir_spool_put_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_unit(err, || {
+        host_try_unit(&mut *err, || {
             sift_spool_write(
                 arg,
                 raw.cast(),
@@ -64,7 +64,7 @@ pub(crate) unsafe extern "C" fn sift_host_derived_retire_put_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        host_try_unit(err, || {
+        host_try_unit(&mut *err, || {
             sift_bsort_put_raw(arg, key, data.cast(), len);
         })
     }

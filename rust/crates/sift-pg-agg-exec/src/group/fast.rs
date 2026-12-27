@@ -225,7 +225,7 @@ pub unsafe fn sift_pack_get(
     ps: *const CSiftPackSpec,
     k: *const CSiftInlineKey16,
     i: c_int,
-    x: *mut i64,
+    x: &mut i64,
 ) -> bool {
     let idx = i as usize;
     let (spec, key) = unsafe { (&*ps, &*k) };
@@ -238,7 +238,7 @@ pub unsafe fn sift_pack_get(
     ) else {
         return false;
     };
-    unsafe { *x = val };
+    *x = val;
     true
 }
 pub(crate) unsafe fn wide_batch_init(
@@ -342,7 +342,7 @@ unsafe fn upsert_strview_pass(
     }
 }
 #[inline(always)]
-unsafe fn ensure_cached_room(
+fn ensure_cached_room(
     b: &mut CSiftWideBatch,
     buf: &mut *mut u8,
     cap: &mut usize,
@@ -365,7 +365,7 @@ unsafe fn write_len_bytes(
     slen: u32,
 ) -> Result<(), SiftError> {
     let need = *at + 4 + slen as usize;
-    unsafe { ensure_cached_room(b, buf, cap, need) }?;
+    ensure_cached_room(b, buf, cap, need)?;
     unsafe {
         ptr::write_unaligned((*buf).add(*at).cast::<u32>(), slen);
         if slen > 0 {
@@ -413,7 +413,7 @@ pub unsafe fn sift_rs_wide_batch_build(
     keyvec: *const *mut CSiftVec,
     sel: *const u16,
     n: u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(wide_batch_build(&mut *wb, kidx, nk, keyvec, sel, n), err) }
 }
@@ -505,7 +505,7 @@ pub unsafe fn sift_rs_wide_batch_upsert(
     wb: *const CSiftWideBatch,
     n: u16,
     slots: *mut *mut CSiftAggSlot64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(wide_batch_upsert(ht, wb, n, slots), err) }
 }
@@ -559,7 +559,7 @@ pub unsafe fn sift_rs_wide_dict_upsert(
     hash: *mut u64,
     slots: *mut *mut CSiftAggSlot64,
     handled_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::common::status(

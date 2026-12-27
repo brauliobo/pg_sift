@@ -59,13 +59,13 @@ pub unsafe fn sift_agg_preagg_elem_bind_init(
         true
     }
 }
-pub unsafe fn sift_agg_preagg_cell_month(
-    cd: *const CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
+pub fn sift_agg_preagg_cell_month(
+    cd: &CSiftPreaggCubeDesc,
+    grp: &CSiftPreaggGroupHdr,
     dim: c_int,
 ) -> i32 {
     let d = dim as usize;
-    let (key, kind) = unsafe { ((*grp).keys[d], (*cd).dim_kind[d]) };
+    let (key, kind) = (grp.keys[d], cd.dim_kind[d]);
     if kind == SIFT_PDIM_MONTH {
         key as i32
     } else if kind == SIFT_PDIM_INT64 {
@@ -142,10 +142,10 @@ pub(crate) unsafe fn cal_value_inner(
     mut typid: u32,
     date_source: bool,
     check_tz: bool,
-    out: *mut i64,
+    out: &mut i64,
 ) -> bool {
     unsafe {
-        if cd.is_null() || grp.is_null() || out.is_null() || dim < 0 {
+        if cd.is_null() || grp.is_null() || dim < 0 {
             return false;
         }
         let d = dim as usize;
@@ -198,7 +198,7 @@ pub unsafe fn sift_agg_preagg_cal_value(
     typid: u32,
     date_source: bool,
     check_tz: bool,
-    out: *mut i64,
+    out: &mut i64,
 ) -> bool {
     unsafe { cal_value_inner(cd, grp, dim, stride, typid, date_source, check_tz, out) }
 }
@@ -347,10 +347,10 @@ pub unsafe fn sift_agg_preagg_elem_bind_cube(
     range_leaf: c_int,
     month_leaf: c_int,
     eb: *mut CSiftPreaggElemBind,
-    score_io: *mut c_int,
+    score_io: &mut c_int,
 ) {
     unsafe {
-        if o.is_null() || cd.is_null() || pbind.is_null() || eb.is_null() || score_io.is_null() {
+        if o.is_null() || cd.is_null() || pbind.is_null() || eb.is_null() {
             return;
         }
         let (or, cdr, pbr, ebr) = (&*o, &*cd, &*pbind, &mut *eb);

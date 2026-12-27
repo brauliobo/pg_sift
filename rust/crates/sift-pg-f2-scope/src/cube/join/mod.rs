@@ -105,9 +105,7 @@ fn decode_refs_buf(
     out: &mut [SiftScopeGranRefC],
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::f2::cube::decode_gran_refs(p, len, nrefs, out, "scope join: a damaged ref list", err)
-    }
+    crate::f2::cube::decode_gran_refs(p, len, nrefs, out, "scope join: a damaged ref list", err)
 }
 unsafe fn finish_node_refs(
     nr: &mut SiftKeyNodeRecC,
@@ -342,7 +340,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
                 "scope join: level-2 block length overflows",
             );
         }
-        crate::try_status!(sift_rs_f2a_emit_stream_key_begin(st, err));
+        crate::try_status!(sift_rs_f2a_emit_stream_key_begin(&mut *st, err));
         for i in 0..rr.l1_count {
             crate::try_status!(sift_host_check_interrupts(err));
             let mut nd = SiftScopeL1NodeC::default();

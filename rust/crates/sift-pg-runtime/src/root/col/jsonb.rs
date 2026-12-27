@@ -203,7 +203,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
         }
         let cleaned = take_image_marks(mcxt, paths, a.attr, natts);
         let (mut ncols, mut ngroups) = (0i32, 0i32);
-        a.spec = sift_flip7_jsonb_spec_parse(mcxt, cleaned, &mut ncols, &mut ngroups, eb)?;
+        a.spec = sift_flip7_jsonb_spec_parse(mcxt, cleaned, &mut ncols, &mut ngroups, &mut *eb)?;
         if a.spec.is_null() || ngroups < 1 {
             return Ok(ptr::null_mut());
         }

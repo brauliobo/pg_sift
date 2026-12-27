@@ -23,6 +23,7 @@ use crate::lock::touched::sift_rs_touched_add_by;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
@@ -257,7 +258,10 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
         tbl_pg_void(rel, || {
             let loc = sift_r3_t1_rel_loc(rel);
             let mut tids = vec![0u64; ntouched as usize];
-            let n = sift_rs_rowlock_staged_collect(&loc, tids.as_mut_ptr(), ntouched) as usize;
+            let n = sift_rs_rowlock_staged_collect(
+                &loc,
+                opt_slice_mut(tids.as_mut_ptr(), ntouched as usize),
+            ) as usize;
             if n == 0 {
                 return Ok(());
             }
@@ -311,8 +315,8 @@ fn probe_staged_key_rs(
     rel: *mut HostRel,
     key: u64,
     off: u16,
-    xmin: *mut u32,
-    token: *mut u32,
+    xmin: &mut u32,
+    token: &mut u32,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let loc = sift_r3_t1_rel_loc(rel);

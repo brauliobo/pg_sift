@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_r3_bs_allocset_create_try(
     parent: *mut HostMemCtx,
     name: *const c_char,
     out: &mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name, err);
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_r3_bs_str_arena_copy_try(
 pub(crate) unsafe fn sift_r3_bs_rowbuf_new_try(
     spec: *const CPartSpec,
     out: &mut *mut CRowBuf,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_new_named(
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_r3_bs_rowbuf_cluster_gated_try(
     spec: *const CPartSpec,
     tier: c_int,
     gate: *mut CClusterGate,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut moved = false;
     unsafe {
@@ -403,7 +403,7 @@ pub(crate) unsafe fn sift_r3_bs_kll_begin_try(
     cols: *const c_void,
     part_gen: u64,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut b = ptr::null_mut();
     let st = unsafe {
@@ -524,8 +524,8 @@ pub(crate) unsafe fn sift_r3_bs_part_inline_sections(
     unsafe { sift_part_inline_sections(secs, nsec, u64::from(reserve)) };
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_bs_part_secdir_init(de: &mut CSecDirEntry, si: *const CSecInput) {
-    unsafe { sift_part_secdir_init(de, &*si) };
+pub(crate) unsafe fn sift_r3_bs_part_secdir_init(de: &mut CSecDirEntry, si: &CSecInput) {
+    unsafe { sift_part_secdir_init(de, si) };
 }
 #[allow(clippy::too_many_arguments)]
 #[inline]

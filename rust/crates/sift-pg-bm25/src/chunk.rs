@@ -1,6 +1,7 @@
 use super::{
     SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, SIFT_GRP_BYTES, SIFT_MAX_W, active_kernels, ld32,
 };
+use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -77,12 +78,12 @@ pub extern "C" fn sift_chunk_bound(npages: u32) -> usize {
 pub unsafe extern "C" fn sift_chunk_count(chunk: *const u8) -> u32 {
     chunk_count(unsafe { slice::from_raw_parts(chunk, 4) })
 }
-pub unsafe fn sift_chunk_width(chunk: *const u8) -> u32 {
-    chunk_width(unsafe { slice::from_raw_parts(chunk, 4) }) as u32
+pub fn sift_chunk_width(chunk: &[u8]) -> u32 {
+    chunk_width(chunk) as u32
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_check(chunk: *const u8, len: u32) -> *const c_char {
-    let data = unsafe { crate::guard::opt_slice(chunk, len as usize) };
+    let data = unsafe { opt_slice(chunk, len as usize) };
     chunk_check_cstr(data).map_or(ptr::null(), |m| m.as_ptr())
 }
 #[unsafe(no_mangle)]
@@ -97,7 +98,7 @@ pub unsafe extern "C" fn sift_chunk_encode(
         let np = pages_count(&pm_arr);
         let (mut count, mut maxbit) = (0u32, 0u32);
         (active_kernels().om_scan)(om, np * SIFT_OFFMASK_WORDS as u32, &mut count, &mut maxbit);
-        let om_slice = crate::guard::opt_slice(om, (np as usize) * SIFT_OFFMASK_WORDS);
+        let om_slice = opt_slice(om, (np as usize) * SIFT_OFFMASK_WORDS);
         let ct = ctype_from_c(ctype);
         let size = chunk_encode_with_scan(&pm_arr, om_slice, count, maxbit, ct, None);
         if out.is_null() {
@@ -212,14 +213,14 @@ pub unsafe extern "C" fn sift_chunk_offsets(
     }
 }
 pub unsafe fn sift_rs_keylist_decode(
-    blob: *const u8,
-    len: usize,
+    blob: &[u8],
+
     out: *mut u64,
-    err_out: *mut *const c_char,
+    err_out: &mut *const c_char,
 ) -> u32 {
     unsafe {
         *err_out = ptr::null();
-        let data = crate::guard::opt_slice(blob, len);
+        let data = blob;
         let tids = match decode_keylist_cstr(data) {
             Ok(v) => v,
             Err(msg) => {

@@ -136,16 +136,11 @@ pub unsafe fn sift_rs_fsm_coalesce_and_cut(
     n: usize,
     out_ext: *mut SiftFsmExtent,
     out_cap: usize,
-    out_n: *mut usize,
-    err: *mut SiftErrBuf,
+    out_n: &mut usize,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            if out_n.is_null() {
-                return Err(SiftError::invalid(
-                    "sift_rs_fsm_coalesce_and_cut: out_n must not be null",
-                ));
-            }
             if n == 0 {
                 *out_n = 0;
                 return Ok(());

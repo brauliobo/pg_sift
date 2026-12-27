@@ -119,7 +119,7 @@ pub unsafe fn sift_rs_col_delta_stage_event(
     ev: c_int,
     sub: u32,
     parent: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || cdf_stage_event_try(rel, st_ptr, ev, sub, parent)) }
 }

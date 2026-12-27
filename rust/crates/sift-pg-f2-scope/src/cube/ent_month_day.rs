@@ -348,12 +348,12 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
     meas_mask: SiftMeasMaskC,
     grp_masks: *const SiftMeasMaskC,
     ngrps: i32,
-    any_row_out: *mut bool,
+    any_row_out: &mut bool,
     present_mask_out: *mut SiftMeasMaskC,
     skip_mask_out: *mut SiftMeasMaskC,
     unknown_out: *mut bool,
     ret_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *any_row_out = false;

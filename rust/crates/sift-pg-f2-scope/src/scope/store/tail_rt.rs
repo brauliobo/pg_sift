@@ -30,6 +30,7 @@ use core::{ptr, slice};
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice;
 use std::collections::HashSet;
 /* ---- 1. Tail relocation (replaces f2_scope_pg_tail.c, preserves 53bbca638c!) ---- */
 struct CMove {
@@ -102,10 +103,10 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
     prev_ptr: *const c_void,
     guard: *mut sift_abi::HostBuildGuard,
     sg: u64,
-    moved_out: *mut bool,
-    err: *mut SiftErrBuf,
+    moved_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *moved_out = false };
+    *moved_out = false;
     let prev = unsafe { &*prev_ptr.cast::<SiftDerivedLedger>() };
     let mut has_cow = false;
     for i in 0..prev.n {
@@ -139,7 +140,7 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
     let _ = unsafe { sift_pg_mcxt_switch(old_cx.cast()) };
     let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), err) };
     if st == SiftStatus::Ok {
-        unsafe { *moved_out = moved };
+        *moved_out = moved;
     }
     st
 }
@@ -151,7 +152,7 @@ unsafe fn relocate_tail_in_cx(
     hw: u32,
     dm: u32,
     moved_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cut = 0u32;
     let mut ok_cut = false;
@@ -248,7 +249,7 @@ unsafe fn relocate_tail_exec(
     seen: &mut HashSet<u64>,
     mut any: bool,
     moved_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut wd = 0u64;
     let mut wm = dm + 1;
@@ -289,14 +290,7 @@ unsafe fn relocate_tail_exec(
         let dir_n = unsafe { (*dir_ptr).n } as usize;
         let spans = unsafe { slice::from_raw_parts(dir_ptr.add(1).cast::<CScopeCowSpan>(), dir_n) };
         let sgens: Vec<u64> = spans.iter().map(|s| s.part_gen).collect();
-        let cm = unsafe {
-            sift_rs_f2b_cow_dir_any_moved(
-                sgens.as_ptr(),
-                sgens.len() as u32,
-                mgens.as_ptr(),
-                mgens.len() as u32,
-            )
-        };
+        let cm = sift_rs_f2b_cow_dir_any_moved(&sgens, &mgens);
         let rt = unsafe { &*rt_ptr };
         if !cm && seen.insert(rt.hdr.part_gen) {
             ch.push(CMove {
@@ -383,9 +377,8 @@ unsafe fn relocate_tail_exec(
                 &r.part.part_gen,
                 &mut r.part.header_blk,
                 1,
-                mvg.as_ptr(),
-                mvb.as_ptr(),
-                mvg.len() as u32,
+                &mvg,
+                opt_slice(mvb.as_ptr(), (mvg.len() as u32) as usize),
             )
         };
         let mut rt_ptr = ptr::null_mut();
@@ -417,9 +410,8 @@ unsafe fn relocate_tail_exec(
                 sgens.as_ptr(),
                 sblks.as_mut_ptr(),
                 nd_n as u32,
-                mvg.as_ptr(),
-                mvb.as_ptr(),
-                mvg.len() as u32,
+                &mvg,
+                opt_slice(mvb.as_ptr(), (mvg.len() as u32) as usize),
             )
         };
         if chg {

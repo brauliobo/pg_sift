@@ -49,7 +49,7 @@ fn check_rdep_state(
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn plan_payload_range(
-    pcache: *mut PlanPayloadCache,
+    pcache: &mut PlanPayloadCache,
     payload_id: u64,
     phys_ng: u32,
     dlp: *mut SiftDerivedListPart,

@@ -1,5 +1,6 @@
 use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
 use crate::f2::storage::codec::core::export_vec_buf;
+use crate::guard::opt_slice;
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -116,16 +117,15 @@ impl From<SiftScopeListCubeCell> for CListCubeCell {
 struct RsListCubeBuilder {
     inner: Option<ListCubeBuilder>,
 }
-pub unsafe fn sift_rs_slc_builder_new(groups: *const CListCubeGroup, ngroups: u16) -> *mut c_void {
-    if groups.is_null() || ngroups == 0 {
+pub fn sift_rs_slc_builder_new(groups: &[CListCubeGroup], ngroups: u16) -> *mut c_void {
+    if groups.is_empty() || ngroups == 0 {
         return ptr::null_mut();
     }
-    let gs: Vec<SiftScopeListCubeGroup> =
-        unsafe { slice::from_raw_parts(groups, ngroups as usize) }
-            .iter()
-            .copied()
-            .map(SiftScopeListCubeGroup::from)
-            .collect();
+    let gs: Vec<SiftScopeListCubeGroup> = groups
+        .iter()
+        .copied()
+        .map(SiftScopeListCubeGroup::from)
+        .collect();
     Box::into_raw(Box::new(RsListCubeBuilder {
         inner: Some(ListCubeBuilder::new(&gs)),
     }))
@@ -192,13 +192,13 @@ pub unsafe fn sift_rs_slc_builder_add(
 }
 pub unsafe fn sift_rs_slc_builder_finish(
     b: *mut c_void,
-    wrote_out: *mut bool,
+    wrote_out: &mut bool,
     out_ptr: &mut *mut u8,
     out_len: &mut usize,
     out_cap: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::guard::write_opt(wrote_out, false);
+        *wrote_out = false;
         if b.is_null() {
             export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
             return Ok(());
@@ -214,17 +214,17 @@ pub unsafe fn sift_rs_slc_builder_finish(
 }
 unsafe fn export_opt_cube(
     res: Option<Vec<u8>>,
-    wrote_out: *mut bool,
-    out_ptr: *mut *mut u8,
-    out_len: *mut usize,
-    out_cap: *mut usize,
+    wrote_out: &mut bool,
+    out_ptr: &mut *mut u8,
+    out_len: &mut usize,
+    out_cap: &mut usize,
 ) {
     unsafe {
         let (wrote, buf) = match res {
             Some(b) => (true, b),
             None => (false, Vec::new()),
         };
-        if wrote && !wrote_out.is_null() {
+        if wrote {
             *wrote_out = true;
         }
         export_vec_buf(buf, out_ptr, out_len, out_cap);
@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_rs_slc_merge(
     secs: *const *const u8,
     lens: *const u64,
     nsrc: u32,
-    wrote_out: *mut bool,
+    wrote_out: &mut bool,
     out_ptr: &mut *mut u8,
     out_len: &mut usize,
     out_cap: &mut usize,
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_rs_slc_merge(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            sift_pg_base::guard::write_opt(wrote_out, false);
+            *wrote_out = false;
             if nsrc == 0 || secs.is_null() || lens.is_null() {
                 export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
                 return Ok(());
@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_rs_slc_merge(
             );
             let mut slices: Vec<&[u8]> = Vec::with_capacity(nsrc as usize);
             for (&p, &l) in sp.iter().zip(sl.iter()) {
-                slices.push(crate::guard::opt_slice(p, l as usize));
+                slices.push(opt_slice(p, l as usize));
             }
             let buf = merge_list_cubes(&slices, Some(&CAbiHost))?;
             export_opt_cube(buf, wrote_out, out_ptr, out_len, out_cap);
@@ -263,16 +263,16 @@ pub(crate) unsafe fn sift_rs_slc_merge(
     }
 }
 pub unsafe fn sift_rs_slc_read_header(
-    bytes: *const u8,
+    bytes: &[u8],
     len: u64,
     hdr_out: *mut CListCubeHdr,
     groups_out: *mut CListCubeGroup,
 ) -> bool {
     unsafe {
-        if bytes.is_null() || len == 0 || hdr_out.is_null() {
+        if bytes.is_empty() || len == 0 || hdr_out.is_null() {
             return false;
         }
-        let raw = slice::from_raw_parts(bytes, len as usize);
+        let raw = bytes;
         let Ok(r) = ListCubeReader::open(raw) else {
             return false;
         };
@@ -286,16 +286,16 @@ pub unsafe fn sift_rs_slc_read_header(
     }
 }
 pub(crate) unsafe fn sift_rs_slc_read_dict(
-    bytes: *const u8,
+    bytes: &[u8],
     len: u64,
     offs_out: *mut *mut u32,
     data_out: *mut *mut c_char,
 ) -> bool {
     unsafe {
-        if bytes.is_null() || len == 0 || offs_out.is_null() || data_out.is_null() {
+        if bytes.is_empty() || len == 0 || offs_out.is_null() || data_out.is_null() {
             return false;
         }
-        let raw = slice::from_raw_parts(bytes, len as usize);
+        let raw = bytes;
         let Ok(r) = ListCubeReader::open(raw) else {
             return false;
         };
@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_rs_slc_read_dict(
     }
 }
 pub(crate) unsafe fn sift_rs_slc_read_key(
-    bytes: *const u8,
+    bytes: &[u8],
     len: u64,
     scope_key: i64,
     cells_out: *mut *mut CListCubeCell,
@@ -354,10 +354,10 @@ pub(crate) unsafe fn sift_rs_slc_read_key(
     unsafe {
         sift_pg_base::guard::write_opt(cells_out, ptr::null_mut());
         sift_pg_base::guard::write_opt(ncells_out, 0);
-        if bytes.is_null() || len == 0 || cells_out.is_null() || ncells_out.is_null() {
+        if bytes.is_empty() || len == 0 || cells_out.is_null() || ncells_out.is_null() {
             return false;
         }
-        let raw = slice::from_raw_parts(bytes, len as usize);
+        let raw = bytes;
         let Ok(r) = ListCubeReader::open(raw) else {
             return false;
         };

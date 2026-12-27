@@ -26,6 +26,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const KG_ROWS_MIN: u32 = 1024;
 #[inline]
@@ -259,8 +260,8 @@ fn kg_merged(w: &ColSegWriter, first: u32, n: u32, merged: &mut StringInfoDataC)
         let ok = anycube
             && sift_cpagg_super_cube(
                 w.schema,
-                blobs.as_ptr(),
-                lens.as_ptr(),
+                opt_slice(blobs.as_ptr(), n as usize),
+                opt_slice(lens.as_ptr(), n as usize),
                 n,
                 core::ptr::from_mut(merged).cast(),
             );
@@ -345,8 +346,13 @@ fn kg_sets(w: &ColSegWriter, g: &KeyGroups, part: &mut StringInfoDataC) -> Resul
         let mut mask = 0u32;
         if days.len > 0 {
             let mut h: SiftCHistC = core::mem::zeroed();
-            let decoded =
-                sift_cpagg_decode(w.schema, days.data.cast(), days.len as u32, cur, &mut h);
+            let decoded = sift_cpagg_decode(
+                w.schema,
+                opt_slice(days.data.cast(), (days.len as u32) as usize),
+                days.len as u32,
+                cur,
+                &mut h,
+            );
             if decoded
                 && h.ndims == 1
                 && h.dim[0].leaf == i32::from(g.calspec.dim[0].leaf) + SIFT_CAL_DAY * SIFT_PAGG_CAL
@@ -409,8 +415,13 @@ fn kg_extra(
         let mut h: SiftCHistC = core::mem::zeroed();
         let cur = sift_r3_mcxt_current();
         if merged.len > 0 {
-            let ok =
-                sift_cpagg_decode(w.schema, merged.data.cast(), merged.len as u32, cur, &mut h);
+            let ok = sift_cpagg_decode(
+                w.schema,
+                opt_slice(merged.data.cast(), (merged.len as u32) as usize),
+                merged.len as u32,
+                cur,
+                &mut h,
+            );
             if !ok {
                 h.ndims = 0;
             }

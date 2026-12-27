@@ -114,7 +114,7 @@ pub unsafe extern "C" fn sift_agg_fuse_prep_pass(
 pub unsafe extern "C" fn sift_agg_resolve_tz(nm: *mut c_void) -> *mut c_void {
     planner_entry(|| crate::plan::pb::qual_fuse::export_resolve_tz(nm))
 }
-pub unsafe fn sift_agg_utc_zone(e: *mut c_void) -> bool {
+pub fn sift_agg_utc_zone(e: *mut c_void) -> bool {
     planner_entry(|| crate::plan::pb::qual_fuse::utc_zone_rs(e))
 }
 pub unsafe extern "C" fn sift_agg_calendar_step(

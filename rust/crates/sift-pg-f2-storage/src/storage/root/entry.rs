@@ -14,6 +14,7 @@ use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::Crc32cHasher;
 use sift_f2_wire::tags::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_BATCH_STAGED_SMALL: c_int = 1;
@@ -65,7 +66,7 @@ use crate::f2::storage::build::pruning_hooks::{
 use crate::f2::storage::root::stor::sift_f2d_mf_write_image_try;
 /* ---- 1. dv_join.c ---- */
 pub(crate) unsafe fn sift_dv_concat_shifted(
-    in_: *const CDvJoinIn,
+    in_: &[CDvJoinIn],
     n: c_int,
     out_gen: u64,
     out_dv_gen: u64,
@@ -74,10 +75,10 @@ pub(crate) unsafe fn sift_dv_concat_shifted(
 ) -> *mut CDv {
     unsafe {
         *stripped_out = 0;
-        if n <= 0 || in_.is_null() {
+        if n <= 0 || in_.is_empty() {
             return ptr::null_mut();
         }
-        let inputs = slice::from_raw_parts(in_, n as usize);
+        let inputs = in_;
         let mut ndirty = 0usize;
         for inp in inputs {
             if !inp.dv.is_null() {
@@ -130,18 +131,15 @@ pub(crate) unsafe fn sift_dv_concat_shifted(
     }
 }
 pub(crate) unsafe fn sift_dv_join_sparse(
-    nrows: *const u64,
+    nrows: &[u64],
     ndead: *const u64,
-    n: c_int,
+
     dead_pct: c_int,
 ) -> bool {
     unsafe {
         let pct = dead_pct as u64;
         let (mut rows, mut dead) = (0u64, 0u64);
-        for (i, &r) in (sift_pg_base::guard::opt_slice(nrows, n.max(0) as usize))
-            .iter()
-            .enumerate()
-        {
+        for (i, &r) in (nrows).iter().enumerate() {
             let d = *ndead.add(i);
             if d * 100 >= r * pct {
                 return false;
@@ -440,7 +438,7 @@ pub unsafe fn sift_f2_pending_dead_head(
     p_1: u64,
     p_2: u32,
     p_3: *const sift_abi::HostSnap,
-    p_4: *mut c_int,
+    p_4: &mut c_int,
 ) -> *mut u64 {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null_mut(), |out| {
@@ -453,7 +451,7 @@ pub unsafe fn sift_rs_f2_pending_dead_head(
     part_id: u64,
     pd_head: u32,
     snap: *const sift_abi::HostSnap,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     out_ptr: *mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -542,9 +540,9 @@ pub unsafe fn sift_rs_f2_check_section_sums(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nsec = usize::from((*part.cast::<CPartHeaderData>()).nsec);
-        let secdir = sift_f2d_part_secdir_of(part);
+        let secdir = sift_f2d_part_secdir_of(&*part);
         let mut buf = vec![0u8; SUM_WINDOW];
-        for s in sift_pg_base::guard::opt_slice(secdir, nsec) {
+        for s in opt_slice(secdir, nsec) {
             if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
                 sift_rs_part_check_blocked_section(rel, part, s)?;
                 continue;
@@ -643,7 +641,7 @@ pub unsafe fn sift_rs_mf_write_image(
     rel: *mut HostRel,
     blk: u32,
     image: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| sift_f2d_mf_write_image_try(rel, blk, image, eb))

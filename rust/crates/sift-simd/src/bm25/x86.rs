@@ -55,7 +55,7 @@ pub unsafe fn bmw128_ub_avx2(arr: &[Bmw128], k1_1mb: f32, k1_b_inv: f32, w_scale
 /// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn tids_below_avx2(tids: &[u64], lim: u64) -> u32 {
+pub fn tids_below_avx2(tids: &[u64], lim: u64) -> u32 {
     use core::arch::x86_64::{
         _mm256_cmpgt_epi64, _mm256_set1_epi64x, _mm256_setzero_si256, _mm256_sub_epi64,
         _mm256_xor_si256,
@@ -80,7 +80,7 @@ pub unsafe fn tids_below_avx2(tids: &[u64], lim: u64) -> u32 {
 /// Caller must ensure the required AVX-512, AVX2, BMI1, BMI2, and POPCNT features are supported on the current CPU.
 #[inline(never)]
 #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512cd,avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn tids_below_avx512(tids: &[u64], lim: u64) -> u32 {
+pub fn tids_below_avx512(tids: &[u64], lim: u64) -> u32 {
     use core::arch::x86_64::{_mm512_cmplt_epu64_mask, _mm512_set1_epi64};
     let vlim = _mm512_set1_epi64(lim as i64);
     let block = |v: &[u64; 8]| _mm512_cmplt_epu64_mask(load512(v), vlim).count_ones();

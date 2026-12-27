@@ -33,6 +33,7 @@ use sift_f2_l0::scan_algo::{
     filter_pdel_live_only, subtract_dead_mask, time_stride_prune,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 #[repr(C)]
 #[derive(Debug)]
 pub struct F2DeferredLoadCtx {
@@ -374,7 +375,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
                 s,
                 schema,
                 views,
-                tids,
+                opt_slice(tids, n.max(0) as usize),
                 &active[..nwords],
                 None,
                 n,
@@ -515,7 +516,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
             s,
             schema,
             views,
-            tids,
+            opt_slice(tids, n.max(0) as usize),
             &res_active[..nwords],
             Some(&sink_live[..nwords]),
             n,

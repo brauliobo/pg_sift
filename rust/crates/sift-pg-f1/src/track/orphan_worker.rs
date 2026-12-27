@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_take_work(
 pub(crate) unsafe fn sift_r3_drop_worker_wait_xids(
     xids: *const u32,
     nxids: c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(pg::raw::set_current_statement_start_timestamp(eb).0);
@@ -61,7 +61,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_list_orphans_tx(
     funcoid: u32,
     out_arr: &mut *mut TrackTriggerC,
     out_n: *mut c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(pg::raw::set_current_statement_start_timestamp(eb).0);
@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_r3_drop_worker_check_done(
     expired: bool,
     out_done: &mut bool,
     out_rerun: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::try_status!(pg::raw::reset_latch(eb).0);

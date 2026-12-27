@@ -74,7 +74,7 @@ pub unsafe fn sift_agg_par_topk_next(
                 )?;
                 let run = (*t).run;
                 sift_agg_topk_run_finish(run)?;
-                par_run_publish_inner(r);
+                par_run_publish_inner(&*r);
             }
             let run = (*t).run;
             sift_agg_topk_run_next(run, v, nl)
@@ -512,15 +512,15 @@ pub unsafe fn finish_stages_inner(r: *mut CSiftAggParRun) -> Result<(), SiftErro
 pub unsafe fn sift_agg_par_finish_stages(r: *mut CSiftAggParRun) {
     unsafe { pwt_pg_entry(|| finish_stages_inner(r)) };
 }
-pub unsafe fn par_run_publish_inner(r: *const CSiftAggParRun) {
+pub unsafe fn par_run_publish_inner(r: &CSiftAggParRun) {
     unsafe {
-        if (*r).stage == SAGG_S_NEW {
+        if r.stage == SAGG_S_NEW {
             return;
         }
-        let st = (*(*r).hdr).stats((*r).pid);
-        *st = (*r).stats;
-        (*st).topk_dropped = if !(*r).topk.is_null() {
-            sift_agg_topk_run_dropped((*r).topk.cast())
+        let st = (*r.hdr).stats(r.pid);
+        *st = r.stats;
+        (*st).topk_dropped = if !r.topk.is_null() {
+            sift_agg_topk_run_dropped(r.topk.cast())
         } else {
             0
         };
@@ -528,7 +528,7 @@ pub unsafe fn par_run_publish_inner(r: *const CSiftAggParRun) {
         #[cfg(feature = "testing")]
         if is_parallel_worker() {
             let cur = crate::abi::pg_leaves::sift_exec_dict_stats;
-            let z = (*r).dict_stats0;
+            let z = r.dict_stats0;
             (*st).dict_code_u32_decodes = cur.code_u32_decodes - z.code_u32_decodes;
             (*st).dict_code_i64_temps = cur.code_i64_temps - z.code_i64_temps;
             (*st).dict_str_view_allocs = cur.str_view_allocs - z.str_view_allocs;
@@ -561,7 +561,7 @@ pub unsafe extern "C" fn sift_agg_par_run_end(r: *mut CSiftAggParRun) {
                 c_try(|| sift_radix_local_abort(rl))?;
             }
             release_slot_inner(r)?;
-            par_run_publish_inner(r);
+            par_run_publish_inner(&*r);
             if test_phase_gate() != 0 {
                 elog_str(
                     PG_LOG,

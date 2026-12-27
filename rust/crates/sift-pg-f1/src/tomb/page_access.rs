@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_tomb_entries(
 }
 unsafe fn with_locked_tomb_hdr<F>(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog, f: F)
 where
-    F: FnOnce(i32, *mut u8, *mut SiftErrBuf) -> SiftStatus,
+    F: FnOnce(i32, *mut u8, &mut SiftErrBuf) -> SiftStatus,
 {
     unsafe {
         pg_rs_call(rel, |eb| {
@@ -181,10 +181,10 @@ pub(crate) unsafe extern "C" fn set_tomb_fmt_cb(
         }
     }
 }
-pub(crate) unsafe fn tomb_set_format_rs(
+pub(crate) fn tomb_set_format_rs(
     rel: *mut sift_abi::HostRel,
     mut fmt: u8,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let chg = CSiftDirChange {
         fn_cb: Some(set_tomb_fmt_cb),
@@ -201,9 +201,9 @@ pub(crate) unsafe fn tomb_peek_keys_rs(
     rel: *mut sift_abi::HostRel,
     dir: *const CSiftDirSnapshot,
     k: *mut CSiftTombKeys,
-    nentries: *mut u64,
-    cov_out: *mut bool,
-    eb: *mut SiftErrBuf,
+    nentries: &mut u64,
+    cov_out: &mut bool,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *k = CSiftTombKeys::default();

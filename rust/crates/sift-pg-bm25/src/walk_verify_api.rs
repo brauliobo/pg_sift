@@ -23,11 +23,12 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_pg_base::guard::opt_slice;
 pub(super) fn verify_live(w: &mut Walk) {
     let mut eb = SiftErrBuf::default();
     unsafe {
         let seg = w.seg;
-        let l = seg_live_of(seg);
+        let l = seg_live_of(&*seg);
         let nsb = l.nsb;
         let h = &*(*seg).hdr;
         let dlen = (nsb as usize).div_ceil(8);
@@ -49,8 +50,7 @@ pub(super) fn verify_live(w: &mut Walk) {
             h.ndocs,
             lh.nsb,
             lh.ndead,
-            ptr::null(),
-            0,
+            &[],
             ptr::null(),
             0,
             false,
@@ -91,8 +91,7 @@ pub(super) fn verify_live(w: &mut Walk) {
             h.ndocs,
             lh.nsb,
             lh.ndead,
-            d_raw.cast(),
-            dlen,
+            opt_slice(d_raw.cast(), dlen),
             l_raw.cast(),
             llen,
             dirty_flag,
@@ -120,11 +119,11 @@ pub(super) fn verify_live2(w: &mut Walk) {
     let mut eb = SiftErrBuf::default();
     unsafe {
         let seg = (*w).seg;
-        let l = seg_live_of(seg);
+        let l = seg_live_of(&*seg);
         let mut h = CSiftLive2HeaderData::default();
         check_r3(seg_live2_header(&l, &mut h, &mut eb), &eb);
         let mut dm = ptr::null_mut();
-        check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
+        check_r3(sift_rs_r3_docmap(&mut *seg, &mut dm, &mut eb), &eb);
         let dbytes = (h.nsb as usize).div_ceil(8);
         let dirty = host_alloc_arr_checked::<u8>(pg_mcxt_current(), dbytes, false, false);
         let dirty_raw = dirty.cast::<c_void>();
@@ -134,7 +133,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
             anydirty |= *dirty.add(i) != 0;
         }
         let mut l2 = ptr::null_mut();
-        check_r3(sift_rs_r3_live2(seg, &mut l2, &mut eb), &eb);
+        check_r3(sift_rs_r3_live2(&mut *seg, &mut l2, &mut eb), &eb);
         (*l2).rok = false;
         let (mut dead, mut dead_dl, mut rowbytes) = (0u64, 0u64, 0u64);
         for i in 0..i64::from((*dm).nsb) {
@@ -142,11 +141,14 @@ pub(super) fn verify_live2(w: &mut Walk) {
             check_r3(sift_rs_r3_docref(seg, dm, i as u32, &mut r, &mut eb), &eb);
             let sb = r.sb;
             let idx = (sb - (*(*seg).hdr).sb_lo) as usize;
-            check_r3(sift_rs_r3_load_sb(seg, dm, i, &mut eb), &eb);
-            check_r3(sift_rs_r3_index_sb(seg, dm, &mut eb), &eb);
+            check_r3(sift_rs_r3_load_sb(&mut *seg, &mut *dm, i, &mut eb), &eb);
+            check_r3(sift_rs_r3_index_sb(&mut *seg, &mut *dm, &mut eb), &eb);
             (*l2).rok = false;
             let mut rows = ptr::null();
-            check_r3(sift_rs_r3_live2_rows(seg, sb, &mut rows, &mut eb), &eb);
+            check_r3(
+                sift_rs_r3_live2_rows(&mut *seg, sb, &mut rows, &mut eb),
+                &eb,
+            );
             let pages_match = if rows.is_null() {
                 false
             } else {
@@ -173,9 +175,11 @@ pub(super) fn verify_live2(w: &mut Walk) {
                 let dl = dl_row_of(dm, p as c_int, &mut eb);
                 if !sift_rs_verify_live2_page(
                     om,
-                    (*rows).off.add(k * ((*rows).w as usize)),
-                    (*rows).w as usize,
-                    dl,
+                    opt_slice(
+                        (*rows).off.add(k * ((*rows).w as usize)),
+                        (*rows).w as usize,
+                    ),
+                    opt_slice(dl, 512),
                     &mut sbdead,
                     &mut dead_dl,
                     &mut bad_wd,
@@ -253,8 +257,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
             }
             let mut reason: c_int = 0;
             let bad = sift_rs_verify_live2_bounds(
-                entries,
-                bh.nentries,
+                opt_slice(entries, bh.nentries as usize),
                 (*(*seg).hdr).sb_lo,
                 (*(*seg).hdr).sb_hi,
                 &mut reason,
@@ -285,7 +288,7 @@ pub(super) fn verify_dead2(w: &mut Walk) {
     let mut eb = SiftErrBuf::default();
     unsafe {
         let seg = w.seg;
-        let l = seg_live_of(seg);
+        let l = seg_live_of(&*seg);
         let mut h = CSiftLive2HeaderData::default();
         check_r3(seg_live2_header(&l, &mut h, &mut eb), &eb);
         if h.tbl_ndead == h.ndead {

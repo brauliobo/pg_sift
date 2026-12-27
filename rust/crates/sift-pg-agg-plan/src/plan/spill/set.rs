@@ -1,5 +1,4 @@
 use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write};
-use crate::guard::opt_slice;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
@@ -126,12 +125,12 @@ fn part_of(hash: u64, depth: u8, nparts: u32) -> usize {
     spill_part_of(hash, depth, nparts)
 }
 #[inline]
-pub unsafe fn rec_hash(rec: *const u8) -> u64 {
-    spill_rec_hash(unsafe { opt_slice(rec, 16) })
+pub fn rec_hash(rec: &[u8]) -> u64 {
+    spill_rec_hash(rec)
 }
 #[inline]
-pub unsafe fn rec_len(rec: *const u8) -> u32 {
-    spill_rec_len(unsafe { opt_slice(rec, 4) })
+pub fn rec_len(rec: &[u8]) -> u32 {
+    spill_rec_len(rec)
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -453,7 +452,7 @@ unsafe fn flush_ht_into_spill(
 pub unsafe fn gspill_put_ht_inner(
     sp: *mut c_void,
     ht: *const CSiftSaltedHT,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &mut *sp.cast::<RsGroupSpill>();
@@ -466,7 +465,7 @@ pub unsafe fn gspill_put_bucket_ht_inner(
     sp: *mut c_void,
     bucket: u32,
     ht: *const CSiftSaltedHT,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &mut *sp.cast::<RsGroupSpill>();
@@ -483,7 +482,7 @@ pub unsafe fn gspill_put_bucket_ht_inner(
         SiftStatus::Ok
     }
 }
-pub unsafe fn gspill_flush_inner(sp: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn gspill_flush_inner(sp: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     let s = unsafe { &mut *sp.cast::<RsGroupSpill>() };
     s.top.flush(&mut s.open_files, &mut s.bytes, err)
 }

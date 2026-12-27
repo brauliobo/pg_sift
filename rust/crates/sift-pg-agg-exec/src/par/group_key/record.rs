@@ -6,6 +6,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_ht::hash::hash1;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::runtime::shm_par::{CRadixOut, sift_radix_reserve_flush};
 pub fn pgk_word_rec_size(s: &CSiftParGroupSpec, partial: bool) -> u32 {
     let n = i32::from(s.nk) + i32::from(s.nsum);
@@ -19,16 +20,16 @@ pub fn pgk_word_rec_size(s: &CSiftParGroupSpec, partial: bool) -> u32 {
     8 * words
 }
 pub unsafe fn pgk_batch_bytes(
-    sp: *const CSiftParGroupSpec,
+    sp: &CSiftParGroupSpec,
     b: *const CSiftParGroupBatch,
-    strbytes: *mut usize,
+    strbytes: &mut usize,
 ) -> u64 {
     unsafe {
-        let (s, batch) = (&*sp, &*b);
+        let (s, batch) = (sp, &*b);
         let base_rec = if s.strs != 0 {
             8 * (u64::from(s.nk) + u64::from(s.nsum))
         } else {
-            u64::from(pgk_word_rec_size(&*sp, false))
+            u64::from(pgk_word_rec_size(sp, false))
         };
         let (mut bytes, mut sb) = (u64::from(batch.n) * base_rec, 0usize);
         for j in 0..s.nk as usize {
@@ -144,14 +145,14 @@ unsafe fn put_mixed(
     }
 }
 pub unsafe fn pgk_put(
-    c: *const CSiftCompact,
+    c: &CSiftCompact,
     sp: *const CSiftParGroupSpec,
     o: *mut c_void,
     partial: bool,
     r: *const CSiftParGroupRow,
 ) -> bool {
     unsafe {
-        let (t, spec, row) = (&*c, &*sp, &*r);
+        let (t, spec, row) = (c, &*sp, &*r);
         let mut h32 = [0u32; 32];
         let h = if spec.strs == 0 {
             cmp_key_hash_local(t, row.key.as_ptr())
@@ -164,7 +165,7 @@ pub unsafe fn pgk_put(
                 } else if row.str_vals[j].len == SIFT_STR_NULL {
                     0
                 } else {
-                    cmp_str_hash(row.str_vals[j].p, row.str_vals[j].len)
+                    cmp_str_hash(opt_slice(row.str_vals[j].p, row.str_vals[j].len as usize))
                 };
                 if text {
                     *hslot = cmp_h32(x);

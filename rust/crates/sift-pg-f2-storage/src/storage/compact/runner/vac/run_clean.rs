@@ -28,6 +28,7 @@ use core::mem::{size_of, zeroed};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub(crate) unsafe fn settle_due(
@@ -185,7 +186,10 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void
 fn fsm_reusable_from_stats(fs: &CSiftFsmStats) -> u64 {
     unsafe {
         pg_global::result_out(0u64, |reusable| {
-            sift_rs_vac_fsm_reusable(fs.class_blocks.as_ptr(), SIFT_FSM_NCLASSES, reusable)
+            sift_rs_vac_fsm_reusable(
+                opt_slice(fs.class_blocks.as_ptr(), SIFT_FSM_NCLASSES.max(0) as usize),
+                reusable,
+            )
         })
     }
 }
@@ -374,8 +378,7 @@ pub(crate) unsafe fn hand_off_entries(
         pg_result(rel, || {
             sift_rs_vac_hand_off(
                 (&raw mut hctx).cast(),
-                mr.entries,
-                mr.n,
+                opt_slice(mr.entries, mr.n.max(0) as usize),
                 backpressure,
                 &mut ok,
             )

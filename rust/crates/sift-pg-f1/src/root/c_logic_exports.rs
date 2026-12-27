@@ -1,5 +1,7 @@
 use crate::bm25::SiftSegEntry;
 use crate::core::wide::SiftW128C;
+use crate::guard::opt_slice;
+use crate::guard::opt_slice_mut;
 use crate::pagg::types::{SiftCHistDimC, SiftCRollupC};
 use core::ffi::c_int;
 use core::{ptr, slice};
@@ -15,14 +17,14 @@ pub extern "C" fn sift_rs_col_par_participants(
 ) -> c_int {
     par_participants(rows, cols, point_dir, maxp)
 }
-pub unsafe fn sift_rs_col_merge_slice_room(
-    in_segs: *const SiftSegEntry,
-    n: c_int,
+pub fn sift_rs_col_merge_slice_room(
+    in_segs: &[SiftSegEntry],
+
     writer_budget: u64,
     nslices: c_int,
     max_segs: u64,
 ) -> c_int {
-    let segs = unsafe { crate::guard::opt_slice(in_segs, n.max(0) as usize) };
+    let segs = in_segs;
     let bytes: Vec<u64> = segs.iter().map(|s| s.bytes).collect();
     merge_slice_room(&bytes, writer_budget, nslices, max_segs)
 }
@@ -61,7 +63,7 @@ unsafe fn copy_meas_from_c(
     unsafe {
         let mut out = Vec::with_capacity(nmeas);
         for m in 0..nmeas {
-            let nn_v = crate::guard::opt_slice(nn[m], len).to_vec();
+            let nn_v = opt_slice(nn[m], len).to_vec();
             let sum_v = if sum[m].is_null() {
                 None
             } else {
@@ -143,10 +145,10 @@ pub(crate) unsafe fn sift_rs_col_hist_subtract(
         let h_nm = hr.nmeas.max(0) as usize;
         let x_nm = xr.nmeas.max(0) as usize;
         let (h_keys, h_count, x_keys, x_count, mut h_owned, x_owned) = (
-            crate::guard::opt_slice(hr.key, h_len),
-            crate::guard::opt_slice_mut(hr.count, h_len),
-            crate::guard::opt_slice(xr.key, x_len),
-            crate::guard::opt_slice(xr.count, x_len),
+            opt_slice(hr.key, h_len),
+            opt_slice_mut(hr.count, h_len),
+            opt_slice(xr.key, x_len),
+            opt_slice(xr.count, x_len),
             copy_meas_from_c(h_nm, h_len, &hr.nn, &hr.sum, &hr.sumf),
             copy_meas_from_c(x_nm, x_len, &xr.nn, &xr.sum, &xr.sumf),
         );
@@ -192,7 +194,7 @@ unsafe fn rollup_dims_from_c<'a>(
         let mut dims = Vec::with_capacity(nd);
         for k in 0..nd {
             dims.push(RollupDimRef {
-                keys: crate::guard::opt_slice(keys[k], len),
+                keys: opt_slice(keys[k], len),
                 isnull: if isnulls[k].is_null() {
                     None
                 } else {
@@ -220,8 +222,8 @@ pub(crate) unsafe fn sift_rs_col_rollup_subtract(
         let (r_dims, x_dims, r_count, x_count, mut r_owned, x_owned) = (
             rollup_dims_from_c(r_nd, r_len, &rr.key, &rr.isnull),
             rollup_dims_from_c(x_nd, x_len, &xr.key, &xr.isnull),
-            crate::guard::opt_slice_mut(rr.count, r_len),
-            crate::guard::opt_slice(xr.count, x_len),
+            opt_slice_mut(rr.count, r_len),
+            opt_slice(xr.count, x_len),
             copy_meas_from_c(r_nm, r_len, &rr.nn, &rr.sum, &rr.sumf),
             copy_meas_from_c(x_nm, x_len, &xr.nn, &xr.sum, &xr.sumf),
         );
@@ -277,14 +279,14 @@ pub struct RollupReqC {
     pub _pad: [u8; 7],
     pub at: i64,
 }
-pub(crate) unsafe fn sift_rs_col_rollup_is_done(
-    done: *const RollupDoneC,
-    ndone: c_int,
+pub(crate) fn sift_rs_col_rollup_is_done(
+    done: &[RollupDoneC],
+
     index: u32,
     seg_gen: u64,
     hash: u32,
 ) -> bool {
-    let s = unsafe { crate::guard::opt_slice(done, ndone.max(0) as usize) };
+    let s = done;
     let tuples: Vec<(u32, u64, u32)> = s.iter().map(|d| (d.index, d.seg_gen, d.hash)).collect();
     rollup_is_done(&tuples, index, seg_gen, hash)
 }
@@ -294,7 +296,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_find_pop(
     db: u32,
     index: u32,
 ) -> c_int {
-    let s = unsafe { crate::guard::opt_slice(reqs, nreq.max(0) as usize) };
+    let s = unsafe { opt_slice(reqs, nreq.max(0) as usize) };
     let tuples: Vec<(u32, u32, bool)> = s.iter().map(|r| (r.db, r.index, r.busy)).collect();
     rollup_find_pop(&tuples, db, index).map_or(-1, |i| i as c_int)
 }
@@ -305,7 +307,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_find_finish(
     index: u32,
     seg_gen: u64,
 ) -> c_int {
-    let s = unsafe { crate::guard::opt_slice(reqs, nreq.max(0) as usize) };
+    let s = unsafe { opt_slice(reqs, nreq.max(0) as usize) };
     let tuples: Vec<(u32, u32, u64)> = s.iter().map(|r| (r.db, r.index, r.seg_gen)).collect();
     rollup_find_finish(&tuples, db, index, seg_gen).map_or(-1, |i| i as c_int)
 }

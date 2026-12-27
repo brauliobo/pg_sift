@@ -312,12 +312,9 @@ pub unsafe fn sift_rs_query_parse(
     len: c_int,
     lim: *const SiftBm25Limits,
     utf8: bool,
-    out_q: *mut *mut SiftQuery,
+    out_q: &mut *mut SiftQuery,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if out_q.is_null() {
-            return Err(SiftError::invalid("sift_query_parse: null output"));
-        }
         let qlim = lim.as_ref().copied().unwrap_or_default().to_query_limits();
         let bytes = opt_slice(src.cast::<u8>(), len.max(0) as usize);
         let q = parse_query_bytes_with_limits(bytes, 0, qlim, utf8)?;
@@ -331,15 +328,13 @@ pub unsafe fn sift_rs_query_parse_any(
     srcs: *const *const c_char,
     lens: *const c_int,
     n: c_int,
-    lim: *const SiftBm25Limits,
+    lim: &SiftBm25Limits,
     utf8: bool,
-    out_q: *mut *mut SiftQuery,
+    out_q: &mut *mut SiftQuery,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if out_q.is_null() || srcs.is_null() || lens.is_null() || n <= 0 {
-            return Err(SiftError::invalid(
-                "sift_query_parse_any: invalid arguments",
-            ));
+        if srcs.is_null() || lens.is_null() || n <= 0 {
+            return Err(SiftError::invalid("sift_query_parse_any: invalid arguments"));
         }
         let qlim = query_lim_from_ptr(lim);
         let nu = n as usize;
@@ -400,15 +395,13 @@ pub unsafe fn sift_rs_query_analyze(
     raw: *const SiftQuery,
     a: *mut RsAnalyzer,
     lim: *const SiftBm25Limits,
-    out_q: *mut *mut SiftQuery,
+    out_q: &mut *mut SiftQuery,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (Some(raw_q), Some(an)) = (raw.as_ref(), a.as_ref()) else {
             return Err(SiftError::invalid("sift_query_analyze: null input"));
         };
-        if out_q.is_null() {
-            return Err(SiftError::invalid("sift_query_analyze: null output"));
-        }
+
         let limits = lim.as_ref().copied().unwrap_or_default();
         let qlim = limits.to_query_limits();
         let rust_raw = Query {
@@ -479,13 +472,10 @@ pub unsafe fn sift_rs_query_weigh(
 pub unsafe fn sift_rs_query_deparse(
     q: *const SiftQuery,
     utf8: bool,
-    out_str: *mut *mut c_char,
+    out_str: &mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let cq = unsafe { q.as_ref() }
-        .ok_or_else(|| SiftError::invalid("sift_query_deparse: null query"))?;
-    if out_str.is_null() {
-        return Err(SiftError::invalid("sift_query_deparse: null output"));
-    }
+    let cq = unsafe { q.as_ref() }.ok_or_else(|| SiftError::invalid("sift_query_deparse: null query"))?;
+
     let rust_q = Query {
         root: unsafe { c_node_to_rust(cq.root) },
         nleaves: cq.nleaves.max(0) as usize,
@@ -499,6 +489,6 @@ pub unsafe fn sift_rs_query_deparse(
         String::from_utf8_lossy(b).into_owned()
     });
     let ptr = host_pnstrdup(&bytes)?;
-    unsafe { *out_str = ptr };
+    *out_str = ptr;
     Ok(())
 }

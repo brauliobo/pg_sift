@@ -113,12 +113,12 @@ use crate::scope::store::dims::lin_rt::{
 };
 pub(crate) unsafe fn sift_f2s_lineage_map_holds(
     ev: *const c_void,
-    gm: *const CSiftLineageGranMap,
+    gm: &CSiftLineageGranMap,
     absorbed: *const c_void,
     read_bloom: u64,
 ) -> bool {
     let _ = (SIFT_LINEAGE_F_FOLDED_DELTA, SIFT_LINEAGE_GMAP_EXCISED);
-    unsafe { sift_f2b_hook_lineage_map_holds(ev.cast(), &*gm, absorbed.cast(), read_bloom) }
+    unsafe { sift_f2b_hook_lineage_map_holds(ev.cast(), gm, absorbed.cast(), read_bloom) }
 }
 fn find_first_gm(gms: &[EvGm], old_gen: u64, cur: u32) -> usize {
     gms.partition_point(|x| {

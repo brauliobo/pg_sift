@@ -298,8 +298,7 @@ pub fn star_build_dim(r_u64: u64, d: usize, pass: u32) -> Result<(), SiftError> 
                 let maxp = s1_exec_6(23, [0; 6], 6, 11)?[0] as u32;
                 let mut n = 2u32;
                 while n < maxp
-                    && unsafe { sift_star_table_est(rd_shape, er / f64::from(n), avs) }
-                        > (budget as f64)
+                    && sift_star_table_est(rd_shape, er / f64::from(n), avs) > (budget as f64)
                 {
                     n <<= 1;
                 }

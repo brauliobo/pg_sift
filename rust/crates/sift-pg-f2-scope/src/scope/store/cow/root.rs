@@ -32,7 +32,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_root_crc(
     crc32c(&buf)
 }
 pub(crate) unsafe fn sift_rs_f2b_cow_logical_to_phys(
-    spans: *const CScopeCowSpan,
+    spans: &[CScopeCowSpan],
     span_borrowed: *const u64,
     nspans: u32,
     borrowed_total: u64,
@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_logical_to_phys(
         if borrowed_total == 0 || nspans == 0 {
             return off;
         }
-        let sl = slice::from_raw_parts(spans, nspans as usize);
+        let sl = spans;
         let lo = sl.partition_point(|s| s.off + s.len <= off);
         let sub = if lo > 0 {
             *span_borrowed.add(lo - 1)
@@ -75,7 +75,7 @@ pub(crate) unsafe fn sift_rs_f2b_publish_borrowed_object(
     summary: *mut c_void,
     started: u64,
     written_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::scope::store::run_eb(err, |eb| unsafe {
         sift_f2b_hook_cow_publish_borrowed_run(
@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_rs_f2b_move_chunk(
     root_to: *const c_void,
     nroot_to: i32,
     applied_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::scope::store::run_eb(err, |eb| unsafe {
         sift_f2b_hook_cow_move_chunk_run(

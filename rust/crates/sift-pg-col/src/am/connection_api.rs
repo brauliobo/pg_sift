@@ -258,7 +258,7 @@ pub unsafe extern "C" fn sift_col_track_index_live(indexoid: u32) -> bool {
 }
 pub unsafe fn col_track_entry_try(
     trigger: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CColTrackEntry, SiftStatus> {
     let mut hc_res = ptr::null_mut();
     let st = unsafe { access::sift_cm_track_context(&mut hc_res, err) };
@@ -268,14 +268,12 @@ pub unsafe fn col_track_entry_try(
     let sq_snapshot = unsafe { access::sift_cm_snapshot(sq_p0) };
     let mut needs = false;
     let mut generation = 0u64;
-    let entry = unsafe {
-        sift_rs_col_track_get(
-            trigger,
-            sq_snapshot.invalidation,
-            &mut needs,
-            &mut generation,
-        )
-    };
+    let entry = sift_rs_col_track_get(
+        trigger,
+        sq_snapshot.invalidation,
+        &mut needs,
+        &mut generation,
+    );
     if needs {
         let mut idx_oid = 0u32;
         let st = unsafe { sift_rs_col_track_trigger_index(trigger, &mut idx_oid, err) };

@@ -230,7 +230,7 @@ pub unsafe extern "C" fn sift_cdi_walk_group(
     fn_ptr: SiftCdGroupCellFn,
     ctx: *mut c_void,
 ) {
-    unsafe { pg_global::result(|| sift_rs_cdi_walk_group(p, fn_ptr, ctx)) };
+    unsafe { pg_global::result(|| sift_rs_cdi_walk_group(&*p, fn_ptr, ctx)) };
 }
 pub unsafe extern "C" fn sift_cdi_remap_tids(
     gm: *const CSiftColDeltaGranMap,

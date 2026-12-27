@@ -278,7 +278,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
     has_excl: bool,
     pool_limit: u64,
     st_out: &mut *mut SiftEmitStreamState,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let caller = sift_host_current_mcxt();

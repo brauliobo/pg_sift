@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
                             live,
                             a.n_live,
                             &mut raises,
-                            err,
+                            &mut *err,
                         );
                     }
                     return_on_error!(err, 0);
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
                     vectors.as_ptr(),
                     a.n,
                     allowed.as_mut_ptr(),
-                    err,
+                    &mut *err,
                 );
             }
             return_on_error!(err, 0);
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_consume(
         };
         {
             arms_select(a.n, &mut *s.cast(), &*mask.cast(), na);
-            sift_f2as_pg_agg_arms_consume_run(s, b.views, b.tid, pgen, a.off, a.n, err);
+            sift_f2as_pg_agg_arms_consume_run(s, b.views, b.tid, pgen, a.off, a.n, &mut *err);
         }
         err_status(err)
     }
@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
                     b_ptr,
                     true,
                     if i == 0 { &mut vis } else { ptr::null_mut() },
-                    err,
+                    &mut *err,
                 );
             }
             return_on_error!(err);
@@ -209,7 +209,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
             a.n = n;
             a.n_live = unsafe {
                 crate::leaf::pg::sift_f2as_pg_agg_vet_slice(
-                    lead, b.part, b.live, b.tid, why, off, n, err,
+                    lead, b.part, b.live, b.tid, why, off, n, &mut *err,
                 )
             };
             return_on_error!(err);
@@ -220,7 +220,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
                     ptr::from_mut(a).cast(),
                     a.live.as_ptr(),
                     a.n_live,
-                    err,
+                    &mut *err,
                 );
             }
             return_on_error!(err);
@@ -228,7 +228,9 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
         }
         for i in 0..narms {
             let si = unsafe { a.s.add(i).cast::<c_void>() };
-            unsafe { sift_f2as_pg_agg_arms_batch_ctrl(si, b_ptr, false, ptr::null_mut(), err) };
+            unsafe {
+                sift_f2as_pg_agg_arms_batch_ctrl(si, b_ptr, false, ptr::null_mut(), &mut *err)
+            };
             return_on_error!(err);
         }
     })();
@@ -330,7 +332,7 @@ unsafe fn arms_zones(
                 (*s0).stats.cast::<c_void>(),
                 (*agg_scan_arm).star,
             );
-            return sift_f2as_pg_agg_zone_tests(spec0, host, star0, nzones, stats0, err);
+            return sift_f2as_pg_agg_zone_tests(spec0, host, star0, nzones, stats0, &mut *err);
         }
         let per_arm = host_alloc_in(ptr::null_mut(), narms * size_of::<CSiftColPrune>(), 8, true)
             .cast::<CSiftColPrune>();
@@ -343,7 +345,7 @@ unsafe fn arms_zones(
                 (*arm_i).gate,
             );
             let mut nz = 0i32;
-            let az = sift_f2as_pg_agg_zone_tests(spec_i, host, star_i, &mut nz, stats_i, err);
+            let az = sift_f2as_pg_agg_zone_tests(spec_i, host, star_i, &mut nz, stats_i, &mut *err);
             return_on_error!(err, ptr::null());
             let mut pbuf: Vec<CColPred> = Vec::with_capacity(SIFT_CLAUSE_MAX_PREDS);
             let mut kbuf: Vec<CSiftColPrune> = Vec::with_capacity(SIFT_CLAUSE_MAX_PREDS);
@@ -486,7 +488,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                     (*schema).cols,
                     first,
                     (*arm_i).star,
-                    err,
+                    &mut *err,
                 );
                 return_on_error!(err);
                 total_cols += (*state).ncols.max(0) as usize;
@@ -516,7 +518,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                         keys,
                         nkeys,
                         ptr::from_mut(&mut sq).cast(),
-                        err,
+                        &mut *err,
                     );
                     return_on_error!(err);
                 }
@@ -570,7 +572,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                         &o,
                         sift_f2as_pg_arms_sink_fn(),
                         ptr::from_mut(&mut a).cast(),
-                        err,
+                        &mut *err,
                     );
                     if !err_failed(err) {
                         sift_f2_agg_flush_grans(scans.cast());
@@ -579,7 +581,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
             } else {
                 let lead = scans.cast::<c_void>();
                 let spec0 = { (*agg_scan_arm).spec.cast::<c_void>() };
-                let router = sift_f2as_pg_agg_scope_router(spec0, err);
+                let router = sift_f2as_pg_agg_scope_router(spec0, &mut *err);
                 return_on_error!(err);
                 (*lead.cast::<CAggScan>()).router = router;
                 let mut nzones = 0i32;
@@ -599,7 +601,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                     leaves.as_ptr(),
                     nleaves,
                     ptr::from_mut(&mut a).cast(),
-                    err,
+                    &mut *err,
                 );
             }
             if !err_failed(err) {
@@ -607,7 +609,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
                     let si = scans.add(i).cast::<c_void>();
                     let arm_i = agg_scan_arm.add(i);
                     let star_i = (*arm_i).star;
-                    sift_f2as_pg_agg_scan_end(si, star_i, err);
+                    sift_f2as_pg_agg_scan_end(si, star_i, &mut *err);
                     return_on_error!(err);
                 }
             }
@@ -618,7 +620,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
 pub(crate) unsafe fn sift_r3_rs_agg_scan_set_rows_bound(
     s: *const c_void,
     scan: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let col = sift_f2as_pg_agg_rows_bound_leaf(s);

@@ -311,28 +311,20 @@ pub unsafe fn sift_rs_f6_fuse_finalize_spans(
     };
     fuse_finalize_spans(has_array, lo, hi, slo, shi, (n as usize).min(c)) as u32
 }
-pub unsafe fn sift_rs_f6_const_key_all_sets_have(
-    set_masks: *const u32,
-    nsets: u32,
-    bit: i32,
-) -> bool {
-    if set_masks.is_null() || nsets == 0 {
+pub fn sift_rs_f6_const_key_all_sets_have(set_masks: &[u32], nsets: u32, bit: i32) -> bool {
+    if set_masks.is_empty() || nsets == 0 {
         return false;
     }
-    let s = unsafe { slice::from_raw_parts(set_masks, nsets as usize) };
+    let s = set_masks;
     const_key_all_sets_have(s, bit)
 }
-pub unsafe fn sift_rs_f6_const_key_same_set_presence(
-    set_masks: *const u32,
-    nsets: u32,
+pub fn sift_rs_f6_const_key_same_set_presence(
+    set_masks: &[u32],
+    _nsets: u32,
     bit_a: i32,
     bit_b: i32,
 ) -> bool {
-    let s = if set_masks.is_null() || nsets == 0 {
-        &[]
-    } else {
-        unsafe { slice::from_raw_parts(set_masks, nsets as usize) }
-    };
+    let s = set_masks;
     const_key_same_set_presence(s, bit_a, bit_b)
 }
 pub fn sift_rs_f6_path_cost_at_k(startup: f64, total: f64, rows: f64, k: f64) -> f64 {

@@ -23,7 +23,7 @@ pub unsafe fn sift_rs_f2a_em_split(
     cuts: *mut i64,
     np: u32,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_phase_visit_em_read(0);
@@ -410,7 +410,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         em_merge_sections_impl(
@@ -430,7 +430,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
-    old_sec: *const SiftScopeSectionC,
+    old_sec: &SiftScopeSectionC,
     drop_ents: *const i64,
     ndrop: u32,
     drop_parts: *const u64,
@@ -438,14 +438,12 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
     extras: *const SiftScopeSectionC,
     nextras: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut all = Vec::with_capacity((nextras as usize) + 1);
-        if !old_sec.is_null() {
+        {
             all.push(*old_sec);
-        } else {
-            all.push(crate::f2::cube::empty_section());
         }
         for i in 0..(nextras as usize) {
             all.push(*extras.add(i));
@@ -473,7 +471,7 @@ pub unsafe fn sift_rs_f2a_em_merge_filtered(
     extras: *const SiftScopeSectionC,
     nextras: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_rs_f2a_em_merge_filtered_parts(

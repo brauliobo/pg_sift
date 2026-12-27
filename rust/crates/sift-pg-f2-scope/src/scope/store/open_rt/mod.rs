@@ -78,15 +78,15 @@ pub(crate) struct F2bScopeOpen {
 pub(super) unsafe fn sift_pg_w5b_plan_hydrated_get(
     rel: *mut HostRel,
     cx: *mut HostMemCtx,
-    out: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *const c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_w5b_plan_get(rel, cx, true, out, err) }
 }
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_bridge_pin(
     p: *mut CScopeParts,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
     unsafe {
@@ -100,7 +100,7 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_repl(
     p: *mut CScopeParts,
     gens: *const u64,
     n: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
     unsafe {
@@ -115,7 +115,7 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_unnamed(
     d: *const SiftPartDesc,
     part_id: u64,
     dead: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
     unsafe {
@@ -134,7 +134,7 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_unnamed(
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_bridge_unpin(
     p: *mut CScopeParts,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { super::bridge_skip::sift_f2s_bridge_unpin(p.cast()) };
     SiftStatus::Ok
@@ -199,8 +199,8 @@ pub(crate) unsafe fn sift_f2s_close_reader(sc: &mut CScopeHandle) {
     }
 }
 /* ---- 1. Direct Rust callbacks for scope_open_ffi.rs ---- */
-pub(crate) unsafe fn sift_f2b_open_has_reference(o: *const F2bScopeOpen) -> bool {
-    !unsafe { (*o).sref }.is_null()
+pub(crate) fn sift_f2b_open_has_reference(o: &F2bScopeOpen) -> bool {
+    !o.sref.is_null()
 }
 pub(crate) unsafe fn sift_f2b_open_summary(
     o_ptr: *mut F2bScopeOpen,
@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_f2b_open_dset_meas(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn sift_f2b_open_set_dsets(o_ptr: *mut F2bScopeOpen, filter: i32, ndsets: u32) {
+pub(crate) unsafe fn sift_f2b_open_set_dsets(o_ptr: &mut F2bScopeOpen, filter: i32, ndsets: u32) {
     unsafe {
         let o = &mut *o_ptr;
         (*o.cfg).dset_filter_meas = filter;
@@ -283,11 +283,11 @@ pub(crate) unsafe fn sift_f2b_open_set_dsets(o_ptr: *mut F2bScopeOpen, filter: i
     }
 }
 pub(crate) unsafe fn sift_f2b_open_mask_inputs(
-    o_ptr: *const F2bScopeOpen,
+    o_ptr: &F2bScopeOpen,
     out_ptr: &mut COpenMaskInputs,
 ) {
     unsafe {
-        let o = &*o_ptr;
+        let o = o_ptr;
         let cfg = &*o.cfg;
         let m = &(*o.sc).meta;
         let mbb = &*(&raw const m.base_bins).cast::<SiftScopeBaseBinsC>();
@@ -354,8 +354,8 @@ pub(crate) unsafe fn sift_f2b_open_apply_masks(
         }
     }
 }
-pub(crate) unsafe fn sift_f2b_open_summary_keys(o_ptr: *const F2bScopeOpen) -> u32 {
-    unsafe { (*(*o_ptr).sc).meta.hdr.nkeys }
+pub(crate) unsafe fn sift_f2b_open_summary_keys(o_ptr: &F2bScopeOpen) -> u32 {
+    unsafe { (*o_ptr.sc).meta.hdr.nkeys }
 }
 pub(crate) unsafe fn sift_f2b_open_key_bins(
     o_ptr: *mut F2bScopeOpen,
@@ -489,7 +489,7 @@ pub(crate) unsafe fn sift_f2b_open_manifest_moved(
 ) -> SiftStatus {
     unsafe {
         let (o, mut ver) = (&*o_ptr, 0u64);
-        let rs = sift_pg_w5b_col_meta_manifest_ver(o.rel, &mut ver, e);
+        let rs = sift_pg_w5b_col_meta_manifest_ver(o.rel, &mut ver, &mut *e);
         if rs == SiftStatus::Ok {
             *moved = ver != (*o.plan).manifest_version;
         }
@@ -509,7 +509,7 @@ pub(crate) unsafe fn sift_f2b_open_request_refresh(
                 o.rel
             },
             true,
-            e,
+            &mut *e,
         )
     }
 }
@@ -546,7 +546,7 @@ pub(crate) unsafe fn sift_f2b_open_pair_edits(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn sift_f2b_open_stamp(o_ptr: *mut F2bScopeOpen) {
+pub(crate) unsafe fn sift_f2b_open_stamp(o_ptr: &mut F2bScopeOpen) {
     unsafe {
         let o = &mut *o_ptr;
         let m = &(*o.sc).meta;
@@ -559,7 +559,7 @@ pub(crate) unsafe fn sift_f2b_open_stamp(o_ptr: *mut F2bScopeOpen) {
         };
     }
 }
-pub(crate) unsafe fn sift_f2b_open_take_edits(o_ptr: *mut F2bScopeOpen) -> bool {
+pub(crate) unsafe fn sift_f2b_open_take_edits(o_ptr: &mut F2bScopeOpen) -> bool {
     unsafe {
         let o = &mut *o_ptr;
         (*o.p).changed = (*o.sc).changed;
@@ -594,7 +594,7 @@ unsafe fn finish_translate(
     o: &mut F2bScopeOpen,
     ok: bool,
     fits: &mut bool,
-    n: *mut u32,
+    n: &mut u32,
 ) -> SiftStatus {
     unsafe {
         if ok {

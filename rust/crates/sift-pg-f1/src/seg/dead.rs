@@ -154,7 +154,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
     mcxt: *mut HostMemCtx,
     dead: *mut *mut u64,
     ndead: *mut u32,
-    room: *mut u32,
+    room: &mut u32,
 ) -> Result<bool, SiftError> {
     unsafe {
         let dirty =
@@ -281,10 +281,10 @@ pub unsafe fn sift_rs_cseg_unit_dead(
     seg: *mut SiftColSegmentC,
     u: u32,
     mcxt: *mut HostMemCtx,
-    dead: *mut *mut u64,
-    ndead: *mut u32,
-    room: *mut u32,
-    out: *mut bool,
+    dead: &mut *mut u64,
+    ndead: &mut u32,
+    room: &mut u32,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ok = cseg_unit_dead_impl(seg, u, mcxt, dead, ndead, room)?;

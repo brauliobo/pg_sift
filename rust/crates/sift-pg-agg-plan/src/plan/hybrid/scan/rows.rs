@@ -48,7 +48,7 @@ pub fn start_scan(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
             (*ptr).run = run;
             hybrid_open_visibility(sh)?;
             let it = s1_exec_6(50, [sh, plan, 1, 0, 0, 0], 12, 0)?[0];
-            let mk = &mut *hyb_matches_ptr(ptr);
+            let mk = &mut *hyb_matches_ptr(&*ptr);
             mk.it = it as usize as *mut c_void;
             mk.word = SIFT_OFFMASK_WORDS as c_int;
         } else if hybrid_runtime_route(sh, false)? {
@@ -101,7 +101,7 @@ pub fn start_scan(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
                     (*ptr).rank = rk;
                 } else {
                     let it = s1_exec_6(50, [sh, p3, 0, 0, 0, 0], 12, 0)?[0];
-                    (*hyb_matches_ptr(ptr)).it = it as usize as *mut c_void;
+                    (*hyb_matches_ptr(&*ptr)).it = it as usize as *mut c_void;
                 }
             }
         }
@@ -191,7 +191,7 @@ pub fn hybrid_next(sh: u64, slot: u64) -> Result<u64, SiftError> {
             (*ptr).empty,
             (*ptr).dir,
             (*ptr).rank != 0,
-            !(*hyb_matches_ptr(ptr)).it.is_null(),
+            !(*hyb_matches_ptr(&*ptr)).it.is_null(),
             (*ptr).point,
             (*ptr).ranked,
             (*ptr).or_matches,

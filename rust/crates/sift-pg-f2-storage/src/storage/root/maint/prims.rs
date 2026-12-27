@@ -174,7 +174,7 @@ pub(super) unsafe fn sift_f2s3_maint_verify_try(
 ) -> SiftStatus {
     unsafe { crate::storage::root::maint::sql::maint_verify_rs(fcinfo, err) }
 }
-pub(super) unsafe fn sift_f2s3_pack_due_try(
+pub(super) fn sift_f2s3_pack_due_try(
     rel: *mut HostRel,
     due_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -259,7 +259,7 @@ pub(super) fn sift_f2s3_pack_step_budget() -> u64 {
 pub(super) fn sift_f2s3_pack_step_spent(budget: u64) -> bool {
     sift_maint_step_spent(budget)
 }
-pub(super) unsafe fn sift_f2s3_pack_meta_compat_try(
+pub(super) fn sift_f2s3_pack_meta_compat_try(
     rel: *mut HostRel,
     compat_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {

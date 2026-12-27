@@ -4,7 +4,7 @@ unsafe fn sub_months_dsets_exact(
     gone: *const SiftDsetGoneC,
     part_id: u64,
     dsets: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let mut rem = 0u32;
@@ -28,7 +28,7 @@ pub unsafe fn sift_rs_f2a_scope_sub_dsets_exact(
     loss_all: *mut SiftScopeSubLossC,
     loss_mo: *mut SiftScopeSubLossC,
     loss_ex: *mut SiftScopeSubLossC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (sr, la, lm, le) = (&mut *st_in, &mut *loss_all, &mut *loss_mo, &mut *loss_ex);
@@ -101,16 +101,16 @@ pub(crate) struct PartSubCtx {
 }
 pub unsafe fn sift_rs_f2a_psub_begin(
     old: *const SiftScopeMetaC,
-    p: *const SiftCubeKeyPlanC,
+    p: &SiftCubeKeyPlanC,
     ord: u32,
-    l2: *const SiftKeySubStateC,
+    l2: &SiftKeySubStateC,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (pr, l2r) = {
             *out = ptr::null_mut();
-            (&*p, &*l2)
+            (p, l2)
         };
         if !is_part_aligned(old) || !shape_needs_pcontrib(l2r.shape) || pr.old.is_null() {
             return SiftStatus::Ok;
@@ -191,7 +191,7 @@ unsafe fn psub_find_or_load(
                 ctx.has_time,
                 ctx.dual_excl,
                 ctx.null_filt,
-                err,
+                &mut *err,
             ))?;
             let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
             let st = sift_f2a_bytes_view(
@@ -281,7 +281,7 @@ pub unsafe fn sift_rs_f2a_psub_sub_many(
     pid: u64,
     grans: *const SiftKeySubStateC,
     ng: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -301,7 +301,7 @@ pub unsafe fn sift_rs_f2a_psub_sub_many(
                     &mut e.time_ex,
                     e.has_days,
                     &mut sok,
-                    err,
+                    &mut *err,
                 ))?;
                 if !sok {
                     return Ok(false);
@@ -316,14 +316,14 @@ pub unsafe fn sift_rs_f2a_psub_sub(
     pid: u64,
     g: *const SiftKeySubStateC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_f2a_psub_sub_many(ctx_v, pid, g, 1, ok_out, err) }
 }
 pub unsafe fn sift_rs_f2a_scope_add_gran_into(
     dr: &mut SiftKeySubStateC,
     gr: &SiftKeySubStateC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = scube_merge_inner(&mut dr.all, &gr.all, ptr::null(), err);
@@ -355,7 +355,7 @@ pub unsafe fn sift_rs_f2a_psub_add_many(
                 crate::check_status(sift_rs_f2a_scope_add_gran_into(
                     &mut e.st,
                     &*adds.add(i),
-                    err,
+                    &mut *err,
                 ))?;
             }
             Ok(true)
@@ -378,7 +378,7 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
     l2: *const SiftKeySubStateC,
     p: *mut SiftCubeKeyPlanC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if ctx_v.is_null() {

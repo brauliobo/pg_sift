@@ -144,7 +144,7 @@ pub unsafe extern "C" fn sift_agg_arms_restore(
 ) {
     planner_entry(|| crate::plan::pb::refuse::export_arms_restore(sv, ca, pm, sc, nm))
 }
-pub unsafe fn sift_agg_refuse_init() {
+pub fn sift_agg_refuse_init() {
     planner_entry(|| crate::plan::pb::refuse::export_refuse_init())
 }
 pub unsafe extern "C" fn sift_agg_note_preagg_used(oid: u32) {
@@ -238,7 +238,7 @@ pub unsafe extern "C" fn sift_agg_place_date_shift_key(
 ) -> bool {
     planner_entry(|| crate::plan::pb::misc_plan::place_date_shift_key_rs(p, e, g.cast(), hv, av))
 }
-pub unsafe fn sift_cte_window_subquery_props(
+pub fn sift_cte_window_subquery_props(
     q: *mut c_void,
     f: *mut c_void,
     st: *mut c_void,

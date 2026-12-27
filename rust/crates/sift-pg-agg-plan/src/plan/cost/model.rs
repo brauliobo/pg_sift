@@ -107,7 +107,7 @@ unsafe fn eval_cost_or_workers(
 }
 pub unsafe fn sift_rs_agg_estimate_cost(
     inputs: *const SiftCostInputs,
-    params: *const SiftRsPbCostParams,
+    params: &SiftRsPbCostParams,
     selectivity: f64,
     is_preagg: bool,
     is_streaming: bool,
@@ -133,7 +133,7 @@ pub unsafe fn sift_rs_agg_estimate_cost(
 }
 pub unsafe fn sift_rs_agg_choose_workers(
     inputs: *const SiftCostInputs,
-    params: *const SiftRsPbCostParams,
+    params: &SiftRsPbCostParams,
     selectivity: f64,
     is_preagg: bool,
     is_streaming: bool,
@@ -475,11 +475,11 @@ pub unsafe extern "C" fn sift_card_mean(cs: *const SiftColCardStats) -> f64 {
 pub fn sift_card_ndv(d: f64, n: f64, r_out: f64) -> f64 {
     card_ndv(d, n, r_out)
 }
-pub unsafe fn sift_card_ndv_multi(d: *const f64, nkeys: c_int, r_out: f64, cells: f64) -> f64 {
-    if nkeys <= 0 || d.is_null() {
+pub fn sift_card_ndv_multi(d: &[f64], nkeys: c_int, r_out: f64, cells: f64) -> f64 {
+    if nkeys <= 0 || d.is_empty() {
         return 0.0;
     }
-    let s = unsafe { slice::from_raw_parts(d, nkeys as usize) };
+    let s = d;
     card_ndv_multi(s, r_out, cells)
 }
 pub unsafe extern "C" fn sift_card_scope_rows(
@@ -535,30 +535,24 @@ pub unsafe fn sift_rs_range_join_merge_intervals(intervals: *mut SiftRsInterval,
     }
     nr as u32
 }
-pub unsafe fn sift_rs_range_join_sample_share(
-    zones: *const SiftCardZone,
-    nrows: *const u16,
+pub fn sift_rs_range_join_sample_share(
+    zones: &[SiftCardZone],
+    nrows: &[u16],
     n_sample: u32,
-    intervals: *const SiftRsInterval,
+    intervals: &[SiftRsInterval],
     n_intervals: u32,
     granules: f64,
 ) -> f64 {
     let floor_share = 1.0 / granules.max(1.0);
     if n_sample == 0
         || n_intervals == 0
-        || zones.is_null()
-        || nrows.is_null()
-        || intervals.is_null()
+        || zones.is_empty()
+        || nrows.is_empty()
+        || intervals.is_empty()
     {
         return 1.0;
     }
-    let (zs, ns, ivs) = unsafe {
-        (
-            slice::from_raw_parts(zones, n_sample as usize),
-            slice::from_raw_parts(nrows, n_sample as usize),
-            slice::from_raw_parts(intervals, n_intervals as usize),
-        )
-    };
+    let (zs, ns, ivs) = (zones, nrows, intervals);
     let mut keep = 0u32;
     for (z, &nr) in zs.iter().zip(ns.iter()) {
         let nonnull = u32::from(nr).saturating_sub(z.nnull);

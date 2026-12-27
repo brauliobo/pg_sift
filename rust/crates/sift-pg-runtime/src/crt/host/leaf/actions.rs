@@ -14,7 +14,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe fn read_fc_text_arg(
     fc: *mut c_void,
     arg_idx: i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<CStringInfoData, SiftStatus> {
     let mut buf = CStringInfoData {
         data: ptr::null_mut(),
@@ -48,7 +48,7 @@ fn append_str(si: &mut CStringInfoData, s: &[u8]) {
 unsafe fn json_categorize(
     typid: u32,
     finfo: &mut [u64; 8],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(c_int, u32), SiftStatus> {
     let mut cat: c_int = 0;
     let mut outfn_oid: u32 = 0;
@@ -64,7 +64,7 @@ unsafe fn json_categorize(
         Err(st)
     }
 }
-unsafe fn jb_escape(out: &mut CStringInfoData, s: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn jb_escape(out: &mut CStringInfoData, s: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     let esc_p0: *mut c_void = core::ptr::from_mut(out).cast();
     let esc_p1: *mut c_void = s;
     unsafe { pg::sift_crt_pg_escape_json(esc_p0, esc_p1, err) }
@@ -74,7 +74,7 @@ unsafe fn jb_datum_json(
     val: u64,
     cat: c_int,
     out_oid: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let va_p0: *mut c_void = core::ptr::from_mut(out).cast();
     let va_u0: u64 = val;
@@ -82,7 +82,7 @@ unsafe fn jb_datum_json(
     let va_u2: u64 = u64::from(out_oid);
     unsafe { pg::sift_crt_pg_append_json(va_p0, va_u0, va_u1, va_u2, err) }
 }
-pub(crate) unsafe fn inspect_acl_mask(a_u0: u64, a_u1: u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn inspect_acl_mask(a_u0: u64, a_u1: u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut a_ret: u64 = 0;
         let heap = crate::crt::host::leaf::q_rt::heap_of_rel(a_u0 as u32);
@@ -103,7 +103,7 @@ pub(crate) unsafe fn inspect_open_target(
     a_u1: u64,
     a_i0: i64,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let relid = a_u0 as u32;
@@ -144,7 +144,7 @@ pub(crate) unsafe fn inspect_try_open(
     a_u0: u64,
     a_i0: i64,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let relid = a_u0 as u32;
@@ -180,7 +180,7 @@ pub(crate) unsafe fn inspect_expect_lookup(
     out_ret: &mut u64,
     out_u0: &mut u64,
     out_u1: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_u0 = a_u0;
@@ -191,7 +191,7 @@ pub(crate) unsafe fn inspect_cat_trig_chk(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
     a_p2: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let fn_name = crate::crt::cstr_or_empty(a_p1.cast());
@@ -221,7 +221,7 @@ pub(crate) unsafe fn jsonb_build_obj(
     a_p0: *mut c_void,
     out_ret: &mut u64,
     out_u0: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         use crate::abi::consts::UNKNOWNOID;
@@ -435,7 +435,7 @@ pub(crate) unsafe fn argext_state_set(
 pub(crate) unsafe fn argext_datum_copy(
     a_p0: *mut c_void,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = &*a_p0.cast::<CArgState>();
@@ -455,7 +455,7 @@ pub(crate) unsafe fn argext_datum_copy(
 pub(crate) unsafe fn argext_serial(
     a_p0: *mut c_void,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let fc = a_p0;
@@ -531,7 +531,7 @@ pub(crate) unsafe fn argext_serial(
 pub(crate) unsafe fn argext_deserial(
     a_p0: *mut c_void,
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let fc = a_p0;
@@ -596,7 +596,7 @@ pub(crate) unsafe fn argext_deserial(
 pub(crate) unsafe fn analyzer_lookup_idx(
     a_p0: *mut c_void,
     a_u0: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ma_ret: u64 = 0;
@@ -631,7 +631,7 @@ pub(crate) unsafe fn analyzer_lookup_idx(
         st
     }
 }
-pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn tokenize_exec(a_p0: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let fc = a_p0;
         let mut sa_ret: u64 = 0;
@@ -786,7 +786,7 @@ pub(crate) unsafe fn filter_build(
     a_p0: *mut c_void,
     a_p1: *mut c_void,
     a_u0: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (f, tbm, maxbytes) = (a_p0, a_p1, a_u0);
@@ -828,11 +828,11 @@ pub(crate) unsafe fn shm_lease_grow_try(
     a_i0: i64,
     out_ret: &mut u64,
     out_u1: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::sift_crt_pg_grow_lease(a_p0, a_p1, a_p2, a_u0, a_i0, out_u1, out_ret, err) }
 }
-pub(crate) unsafe fn shm_test_epoch_leave(a_u0: u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn shm_test_epoch_leave(a_u0: u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let rel = sift_pg_base::try_status!(
             value,
@@ -847,7 +847,7 @@ pub(crate) unsafe fn shm_test_epoch_stats(
     a_p0: *mut c_void,
     vals: &mut [u64; 9],
     out_ret: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let fc = a_p0;

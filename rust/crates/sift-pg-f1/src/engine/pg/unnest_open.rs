@@ -115,9 +115,9 @@ pub(crate) unsafe fn open_core(
             u.hqual = (*spec.exec.cast::<CSiftAggExec>()).heap_qual;
         }
         for s in 0..u.nst as usize {
-            let el = sift_agg_ext_stream(spec.ext, s as c_int);
+            let el = sift_agg_ext_stream(&*spec.ext, s as c_int);
             let elr = &*el;
-            let arr = sift_agg_ext_stream_array(spec.ext, s as c_int);
+            let arr = sift_agg_ext_stream_array(&*spec.ext, s as c_int);
             u.st[s].el = el;
             for k in 0..elr.ncols as usize {
                 u.st[s].etype[k] = un_vec_type(sift_agg_class(elr.col_type[k]));
@@ -125,7 +125,7 @@ pub(crate) unsafe fn open_core(
             if elr.r#fn == ELEM_UNNEST {
                 u.st[s].typlen = 0;
             } else if !sift_agg_elem_fn_tests_only(elr.r#fn) {
-                let names = sift_agg_ext_stream_names(spec.ext, s as c_int);
+                let names = sift_agg_ext_stream_names(&*spec.ext, s as c_int);
                 let rrf = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 1, p0:  cur_mcxt() , p1: el.cast_mut(), p2: names, b0: true, b4: s == 0 && !x.late_where.is_null()).try_run()?;
                 u.st[s].rec = rrf.p2;
             }

@@ -131,8 +131,8 @@ pub(crate) fn sift_hdr_rings(hr: &SiftScopeMetaHeaderC) -> u32 {
     }
     u32::from(d.ntopk_rings).max(1)
 }
-pub unsafe fn sift_ring_count(r: *const SiftScopeL2RootC, ring: u32) -> u32 {
-    let rr = unsafe { &*r };
+pub fn sift_ring_count(r: &SiftScopeL2RootC, ring: u32) -> u32 {
+    let rr = r;
     if ring == 0 {
         u32::from(rr.topk_count)
     } else {
@@ -142,7 +142,7 @@ pub unsafe fn sift_ring_count(r: *const SiftScopeL2RootC, ring: u32) -> u32 {
 pub unsafe fn sift_ring_start(r: *const SiftScopeL2RootC, ring: u32, wide: bool) -> u32 {
     let mut n = 0u32;
     for j in 0..ring {
-        n += unsafe { sift_ring_count(r, j) };
+        n += unsafe { sift_ring_count(&*r, j) };
     }
     n * topk_entry_size(wide)
 }
@@ -233,13 +233,13 @@ pub(super) unsafe fn meta_topk_info(m: *const crate::cube::abi::SiftScopeMetaC) 
     unsafe {
         sift_f2a_meta_topk_full(
             m,
-            hdr_flags,
-            ntopk_rings,
-            topk_packed,
-            reserved0,
-            topk_sec,
-            monthmap_sec,
-            l2_sec,
+            &mut *hdr_flags,
+            &mut *ntopk_rings,
+            &mut *topk_packed,
+            &mut *reserved0,
+            &mut *topk_sec,
+            &mut *monthmap_sec,
+            &mut *l2_sec,
         );
     }
     info
@@ -374,7 +374,7 @@ pub(crate) unsafe fn sift_scope_ring_present(
         && (rr.flags & SIFT_L2_HAS_TOPK) != 0
         && (ring == 0 || (root_extra(rr).extra_flags & l2x_present(ring)) != 0)
 }
-pub(crate) unsafe fn sift_scope_ring_partial(rr: &SiftScopeL2RootC, ring: u32) -> bool {
+pub(crate) fn sift_scope_ring_partial(rr: &SiftScopeL2RootC, ring: u32) -> bool {
     if ring == 0 {
         (rr.flags & SIFT_L2_TOPK_PARTIAL) != 0
     } else {
@@ -405,8 +405,8 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
         }
         let wide = (info.hdr_flags & SIFT_SMETA_TOPK_WIDE) != 0;
         let esize = topk_entry_size(wide);
-        let n = sift_ring_count(r, ring).min(SIFT_SCOPE_TOPK_CAP as u32);
-        let at = sift_f2a_ring_offset(r) + u64::from(sift_ring_start(r, ring, wide));
+        let n = sift_ring_count(&*r, ring).min(SIFT_SCOPE_TOPK_CAP as u32);
+        let at = sift_f2a_ring_offset(&*r) + u64::from(sift_ring_start(r, ring, wide));
         let tsec = &*info.topk_sec;
         if at + u64::from(n) * u64::from(esize) > tsec.len {
             *n_out = 0;

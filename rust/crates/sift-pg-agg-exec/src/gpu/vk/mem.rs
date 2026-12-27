@@ -27,11 +27,11 @@ pub fn write_cstr(dst: &mut [c_char], msg: &str) {
     }
     dst[n] = 0;
 }
-pub fn write_cstr_ptr(dst: *mut c_char, len: usize, msg: &str) {
-    if dst.is_null() || len == 0 {
+pub fn write_cstr_ptr(dst: &mut [c_char], len: usize, msg: &str) {
+    if dst.is_empty() || len == 0 {
         return;
     }
-    let slice = unsafe { core::slice::from_raw_parts_mut(dst, len) };
+    let slice = dst;
     write_cstr(slice, msg);
 }
 pub fn cstr_to_str(buf: &[c_char]) -> &str {

@@ -92,7 +92,7 @@ pub(super) unsafe fn probe_one(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     no_emb: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let offer = &*o;
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_rs_two_solo_probe_cb(
                 if !arg.is_null() && !o.is_null() {
                     let desc = &*(*o).desc.cast::<CSiftPartDesc>();
                     let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg((*o).rel);
-                    probe_one(&mut *arg.cast::<CTwoPreaggCtx>(), o, no_emb, err);
+                    probe_one(&mut *arg.cast::<CTwoPreaggCtx>(), o, no_emb, &mut *err);
                 }
                 Ok(())
             };
@@ -356,7 +356,7 @@ pub(super) unsafe fn cov_add(
     arm_mask: u32,
     whole_granule: bool,
     mp: *const CSiftPreaggMonthPlan,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     if cov_p.is_null() {
         return;
@@ -499,7 +499,7 @@ pub(super) unsafe fn shared_record_cov(
             ok_mask,
             whole,
             if whole { ptr::null() } else { &first.mplan },
-            err,
+            &mut *err,
         );
         return_on_error!(err);
         (*sh.cov).any_covered = true;
@@ -544,7 +544,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
                         }
                         let ci = &mut *sh.ctxs.add(i);
                         ci.gran_data_rejected = false;
-                        let ok = two_preagg_try_granule_rs(ci, o, err);
+                        let ok = two_preagg_try_granule_rs(ci, o, &mut *err);
                         return_on_error!(err, Ok(()));
                         if ok {
                             if i < 64 {

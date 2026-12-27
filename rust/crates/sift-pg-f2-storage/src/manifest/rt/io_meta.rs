@@ -22,6 +22,7 @@ use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_col_am::am_orch::make_sqlstate;
 use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 thread_local! {
     static TRACKED_METADATA: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
@@ -157,7 +158,13 @@ pub unsafe extern "C" fn sift_ios_begin_range(
         s.extents = extents;
         s.pagestart = pagestart;
         s.nextents = nextents;
-        s.ext_cursor = unsafe { sift_rs_ios_seek_range(pagestart, nextents, first_lpage) };
+        s.ext_cursor = unsafe {
+            sift_rs_ios_seek_range(
+                opt_slice(pagestart, nextents as usize),
+                nextents,
+                first_lpage,
+            )
+        };
         s.cur_lpage = first_lpage;
         s.end_lpage = end_lpage;
         sift_f2r_pg_ios_pace_and_progress(0, 1);
@@ -370,7 +377,7 @@ pub unsafe extern "C" fn sift_blk_covered(
         return true;
     }
     pg_call_res(rel, || {
-        let last = unsafe { sift_rs_f2_max_block_no(blks, n) };
+        let last = unsafe { sift_rs_f2_max_block_no(opt_slice(blks, n as usize), n) };
         Ok(last < rel_nblocks(rel)?)
     })
 }
@@ -379,7 +386,7 @@ pub unsafe extern "C" fn sift_blk_cover(rel: *mut sift_abi::HostRel, blks: *cons
         return;
     }
     pg_call_res(rel, || {
-        let last = unsafe { sift_rs_f2_max_block_no(blks, n) };
+        let last = unsafe { sift_rs_f2_max_block_no(opt_slice(blks, n as usize), n) };
         if last >= rel_nblocks(rel)? {
             unsafe { sift_f2r_pg_extend_zeroed_release_try(rel, last + 1) }?;
         }
@@ -466,7 +473,7 @@ pub(crate) fn page_expect_snap_inner(
         o.ptype, o.part_id, o.generation
     )))
 }
-pub(crate) unsafe fn sift_page_expect_snap(
+pub(crate) fn sift_page_expect_snap(
     rel: *mut sift_abi::HostRel,
     page: *const u8,
     blk: u32,
@@ -496,7 +503,7 @@ pub unsafe extern "C" fn sift_page_expect(
     generation: u64,
     part_id: u32,
 ) {
-    unsafe { sift_page_expect_snap(rel, page, blk, ptype, generation, part_id, 0) };
+    sift_page_expect_snap(rel, page, blk, ptype, generation, part_id, 0);
 }
 pub(crate) fn store_open_meta_inner(
     rel: *mut sift_abi::HostRel,
@@ -581,7 +588,7 @@ pub unsafe extern "C" fn sift_xlog_done(x: *mut CSiftXlog) {
     pg_call_res(xl.index, || xlog_done_inner(xl));
 }
 pub unsafe extern "C" fn sift_xlog_catch_release(x: *mut CSiftXlog, holdoff: u32, extra: i32) {
-    unsafe { sift_f2r_pg_xlog_catch_rel(x, holdoff, extra) };
+    unsafe { sift_f2r_pg_xlog_catch_rel(&mut *x, holdoff, extra) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_newlog_end(l: *mut CSiftNewPageLog) {

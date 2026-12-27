@@ -56,7 +56,7 @@ impl GpuQueryBox {
         ty: u32,
         a: *const CSiftVexprNode,
         b: *const CSiftVexprNode,
-        eb: *mut SiftErrBuf,
+        eb: &mut SiftErrBuf,
     ) -> Result<*mut CSiftVexprNode, SiftStatus> {
         let n = unsafe { pg_alloc_cx(self.cx, size_of::<CSiftVexprNode>(), true, eb) }?
             .cast::<CSiftVexprNode>();
@@ -79,7 +79,7 @@ impl GpuQueryBox {
         typid: u32,
         ty: u32,
         d: u64,
-        eb: *mut SiftErrBuf,
+        eb: &mut SiftErrBuf,
     ) -> Result<*mut CSiftVexprNode, SiftStatus> {
         let n = unsafe { self.node_new(SVX_CONST, ty, ptr::null(), ptr::null(), eb) }?;
         unsafe { sift_vexpr_const_set(n, typid, d) };
@@ -90,7 +90,7 @@ impl GpuQueryBox {
         attno: c_int,
         typid: u32,
         as_ty: u32,
-        eb: *mut SiftErrBuf,
+        eb: &mut SiftErrBuf,
     ) -> Result<*const CSiftVexprNode, SiftStatus> {
         let slot = unsafe { self.slot_of_attno(attno) };
         if slot < 0 {
@@ -112,7 +112,7 @@ impl GpuQueryBox {
         &self,
         opno: u32,
         attno: c_int,
-        eb: *mut SiftErrBuf,
+        eb: &mut SiftErrBuf,
     ) -> Result<c_int, SiftStatus> {
         unsafe {
             let opf = if !self.index.is_null() {
@@ -202,7 +202,7 @@ impl GpuQueryBox {
     unsafe fn compile_compare(
         &mut self,
         op_node: *const c_void,
-        eb: *mut SiftErrBuf,
+        eb: &mut SiftErrBuf,
     ) -> Result<*const CSiftVexprNode, SiftStatus> {
         unsafe {
             let Some((attno, vc)) = self.inspect_var_const(0, op_node)? else {
@@ -297,7 +297,7 @@ impl GpuQueryBox {
     unsafe fn add_in_list(
         &mut self,
         sa_node: *const c_void,
-        eb: *mut SiftErrBuf,
+        eb: &mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
         unsafe {
             let Some((attno, vc)) = self.inspect_var_const(1, sa_node)? else {
@@ -357,7 +357,7 @@ impl GpuQueryBox {
         prog: *mut CSiftVexprProg,
         scan: bool,
         has: &mut bool,
-        eb: *mut SiftErrBuf,
+        eb: &mut SiftErrBuf,
     ) -> Result<bool, SiftStatus> {
         unsafe {
             let mut root: *const CSiftVexprNode = ptr::null();

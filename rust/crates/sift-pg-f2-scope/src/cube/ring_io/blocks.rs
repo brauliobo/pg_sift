@@ -222,7 +222,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
 pub unsafe fn sift_rs_f2a_scope_topk_can_append(
     old: *const crate::cube::abi::SiftScopeMetaC,
     add_len: u64,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -321,8 +321,8 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
     old: *const crate::cube::abi::SiftScopeMetaC,
     pat_topk: *const SiftScopeSectionC,
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    flags_out: *mut u16,
-    delta_out: *mut u64,
+    flags_out: &mut u16,
+    delta_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

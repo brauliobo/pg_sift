@@ -21,7 +21,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
     staged: *const u64,
     nstaged: c_int,
     out: &mut CFrontierWalkView,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> c_int {
     let state = s.cast::<ScanState>();
     let mut fr = SiftF2AsPgReq::sub(0).p(0, rel);
@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
     arg: *mut c_void,
     nparts_out: &mut c_int,
     pinfo_out: &mut *mut CFrontierPartInfo,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> c_int {
     let state = s.cast::<ScanState>();
     unsafe {

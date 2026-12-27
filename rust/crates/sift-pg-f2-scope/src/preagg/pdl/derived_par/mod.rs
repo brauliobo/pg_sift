@@ -72,7 +72,7 @@ pub(crate) unsafe fn sift_host_par_spill_range(
         )
     });
 }
-pub(crate) unsafe fn sift_host_par_read_range_file(
+pub(crate) fn sift_host_par_read_range_file(
     files: *mut c_void,
     at: c_int,
     len: usize,

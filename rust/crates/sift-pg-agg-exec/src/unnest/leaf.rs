@@ -372,31 +372,26 @@ pub unsafe fn sift_rs_un_present_leaf(r: *const CSiftAggLeaves, att: c_int) -> c
 pub fn sift_rs_un_number_cast_read(funcid: u32) -> u32 {
     number_cast_read(funcid)
 }
-pub unsafe fn sift_rs_un_each_kind_slot(el: *mut CSiftAggXElem) -> c_int {
-    if el.is_null() {
+pub fn sift_rs_un_each_kind_slot(el: &mut CSiftAggXElem) -> c_int {
+    let e = &mut *el;
+    if e.group_leaf < 0 {
         return -1;
     }
-    unsafe {
-        let e = &mut *el;
-        if e.group_leaf < 0 {
+    let mut at = 2usize;
+    let nc = e.ncols.max(0) as usize;
+    while at < nc && !e.col_kind[at] {
+        at += 1;
+    }
+    if at == nc {
+        if nc == SIFT_AGG_XELEM_COLS {
             return -1;
         }
-        let mut at = 2usize;
-        let nc = e.ncols.max(0) as usize;
-        while at < nc && !e.col_kind[at] {
-            at += 1;
-        }
-        if at == nc {
-            if nc == SIFT_AGG_XELEM_COLS {
-                return -1;
-            }
-            e.col_leaf[at] = e.col_leaf[1];
-            e.col_type[at] = INT8OID;
-            e.col_kind[at] = true;
-            e.ncols += 1;
-        }
-        at as c_int
+        e.col_leaf[at] = e.col_leaf[1];
+        e.col_type[at] = INT8OID;
+        e.col_kind[at] = true;
+        e.ncols += 1;
     }
+    at as c_int
 }
 pub fn sift_agg_elem_fn_oid(elem_fn: u32) -> u32 {
     elem_fn_oid(elem_fn)
@@ -649,24 +644,22 @@ pub fn sift_rs_win_encode_frame_bits(
 ) -> c_int {
     win_encode_frame_bits(has_frame, mode, start_kind, end_kind, exclude)
 }
-pub unsafe fn sift_rs_win_decode_frame_bits(
+pub fn sift_rs_win_decode_frame_bits(
     fbits: c_int,
     start_off: i64,
     end_off: i64,
-    fr_out: *mut CSiftWinFrame,
+    fr_out: &mut CSiftWinFrame,
 ) -> bool {
     let (has_frame, mode, start_kind, end_kind, exclude) = win_decode_frame_bits(fbits);
-    if has_frame && !fr_out.is_null() {
-        unsafe {
-            *fr_out = CSiftWinFrame {
-                mode,
-                start_kind,
-                end_kind,
-                start_off,
-                end_off,
-                exclude,
-            };
-        }
+    if has_frame {
+        *fr_out = CSiftWinFrame {
+            mode,
+            start_kind,
+            end_kind,
+            start_off,
+            end_off,
+            exclude,
+        };
     }
     has_frame
 }

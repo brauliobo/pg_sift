@@ -1,7 +1,7 @@
 use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
-    job: *const SiftScopeMergeJobC,
+    job: &SiftScopeMergeJobC,
     slice_base: *const u32,
     depth: *const u32,
     nrings: u32,
@@ -10,12 +10,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
     key_hi: u32,
     st: *mut SiftEmitStreamState,
     root_cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let jr = {
             sift_f2a_phase_visit_merge(5);
-            &*job
+            job
         };
         let nsrc = jr.nsrc as usize;
         let mut src_meta: Vec<SiftScopeMetaC> = Vec::with_capacity(nsrc.max(1));
@@ -144,7 +144,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                     let mut _em = false;
                     status = sift_rs_f2a_join_key_stream(
                         st,
-                        jr.spec,
+                        &*jr.spec,
                         key,
                         js.as_ptr(),
                         jr.nsrc,
@@ -229,7 +229,7 @@ unsafe fn merge_entity_months(
     pool: *mut SiftScopePoolC,
     pool_limit: u64,
     res_out: &mut SiftScopeSectionC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut secs = Vec::with_capacity(job.nsrc as usize);
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     keys_fn: *const c_void,
     months_fn: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let jr = unsafe {
         sift_f2a_phase_visit_merge(6);
@@ -378,7 +378,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let em = unsafe {
         let p = em.assume_init_mut();
         p.hdr = m0.hdr;
-        sift_emit_parts(p, spec_source, jr.parts, jr.nparts);
+        sift_emit_parts(&mut *p, spec_source, jr.parts, jr.nparts);
         let mut src_has_owners = false;
         if !spec_source.is_null() {
             let mut _np = 0u32;
@@ -451,9 +451,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     };
     if status.is_ok() {
         unsafe {
-            sift_emit_stream_set_budget(st_ptr, pb);
+            sift_emit_stream_set_budget(&mut *st_ptr, pb);
             sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
-            sift_emit_stream_set_peak(st_ptr, root_cx, jr.peak_bytes);
+            sift_emit_stream_set_peak(&mut *st_ptr, root_cx, jr.peak_bytes);
             merge_sample_peak(jr, root_cx);
         }
         em.l0 = crate::f2::cube::empty_section();
@@ -623,16 +623,16 @@ pub unsafe fn sift_rs_f2a_merge_keys_serial(
     wide: bool,
     st: *mut SiftEmitStreamState,
     root_cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (jr, m0, nkeys) = (&*job, &*(*(*job).src).meta, (*(*job).pm).nkeys);
         let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
         for r in 0..m0.ntopk_rings {
-            depth[r as usize] = sift_f2a_scope_ring_depth(jr.spec, nkeys, r);
+            depth[r as usize] = sift_f2a_scope_ring_depth(&*jr.spec, nkeys, r);
         }
         sift_rs_f2a_scope_merge_key_range(
-            job,
+            &*job,
             slice_base,
             depth.as_ptr(),
             m0.ntopk_rings,

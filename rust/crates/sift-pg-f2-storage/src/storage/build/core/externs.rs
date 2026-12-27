@@ -24,6 +24,8 @@ use crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_grow;
 use crate::f2::storage::preagg::v2_stage::sift_rs_preagg_v2_finish_ng;
 use crate::host::sift_rs_f2_kll_add_section;
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_stage_plan_claims_try(
     st: *const c_void,
@@ -85,7 +87,7 @@ pub(crate) unsafe fn sift_r3_bs_build_part_gen_try(
     bs: *mut sift_abi::HostF2Build,
     range: c_int,
     out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_f2_build_part_gen(bs, range, out, err) }
 }
@@ -110,7 +112,7 @@ pub(crate) unsafe fn sift_r3_bs_part_write_version_try(
     rel: *mut sift_abi::HostRel,
     fmt21_flags: u32,
     out: &mut u16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || sift_r3_part_write_version(rel, fmt21_flags, out)) }
 }
@@ -120,7 +122,7 @@ pub(crate) unsafe fn sift_r3_bs_granule_chunk_put_buf_try(
     cref: *mut CChunkRef,
     gi: *const CGranuleIn,
     c: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_granule_chunk_put_buf(body, cref, gi, c, err) }
 }
@@ -160,28 +162,26 @@ pub(crate) unsafe fn sift_r3_bs_granule_summarize_try(
     dicts: *const *const c_void,
     sum: *mut CGranuleSummaryState,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_r3_granule_summarize(
-            g,
-            cnt,
-            nc,
-            gi,
-            gcols,
-            enc_data.cast(),
-            gdesc.cast_mut(),
-            tix,
-            tid_end,
-            zones,
-            zstride,
-            range_types,
-            time_col,
-            tstride_off,
-            xmin,
-            cmin,
-            dicts,
-            sum,
-        )
-    }
+    sift_r3_granule_summarize(
+        g,
+        cnt,
+        nc,
+        gi,
+        gcols,
+        enc_data.cast(),
+        gdesc.cast_mut(),
+        tix,
+        tid_end,
+        zones,
+        zstride,
+        range_types,
+        time_col,
+        tstride_off,
+        xmin,
+        cmin,
+        dicts,
+        sum,
+    )
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_kll_add_section_try(
@@ -261,7 +261,7 @@ pub(crate) unsafe fn sift_r3_bs_part_write_try(
     rel: *mut sift_abi::HostRel,
     pin: *const CPartIn,
     out: *mut CPartDesc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || sift_r3_part_write(rel, pin, out)) }
 }
@@ -272,10 +272,17 @@ pub(crate) unsafe fn sift_r3_bs_part_prepare_sections_try(
     hdr_ver: u16,
     fmt21_flags: &mut u32,
     req_compat: &mut u64,
-    out: *mut *mut sift_abi::HostMemCtx,
+    out: &mut *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_rs_part_prepare_sections(secs.cast(), nsec, hdr_ver, fmt21_flags, req_compat, out)
+        sift_rs_part_prepare_sections(
+            opt_slice_mut(secs.cast(), nsec as usize),
+            nsec,
+            hdr_ver,
+            fmt21_flags,
+            req_compat,
+            out,
+        )
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -333,10 +340,10 @@ pub unsafe fn sift_r3_bs_bulk_run_abort(run: *mut c_void) {
     unsafe { sift_bulk_run_abort(run) };
 }
 #[inline]
-pub unsafe fn sift_r3_bs_part_inline_sec_bytes(secs: *const CSecInput, nsec: c_int) -> u64 {
+pub fn sift_r3_bs_part_inline_sec_bytes(secs: &[CSecInput]) -> u64 {
     use crate::f2::storage::abi::consts::{SEC_DICTS, SEC_GRANULES};
     let mut bytes = 0u64;
-    for s in unsafe { sift_pg_base::guard::opt_slice(secs, nsec.max(0) as usize) } {
+    for s in secs {
         if s.tag != SEC_GRANULES && s.tag != SEC_DICTS {
             bytes += s.len;
         }
@@ -355,7 +362,7 @@ pub unsafe fn sift_r3_bs_part_zones_time_bounds(
 ) -> u32 {
     unsafe {
         let mut flags = 0u32;
-        for (s, &tc) in sift_pg_base::guard::opt_slice(time_cols, SIFT_MANIFEST_TIME_COLS)
+        for (s, &tc) in opt_slice(time_cols, SIFT_MANIFEST_TIME_COLS)
             .iter()
             .enumerate()
         {
@@ -432,7 +439,7 @@ pub unsafe fn sift_r3_bs_abort_release_quiet(
         if !back.is_empty() {
             let _ = crate::f2::storage::abi::base::sift_f2d_fsm_release_try(
                 rel,
-                back.as_ptr(),
+                opt_slice(back.as_ptr(), (back.len() as c_int) as usize),
                 back.len() as c_int,
                 &mut eb,
             );
@@ -469,8 +476,12 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(
             return;
         }
         if nb > 0 {
-            let _ =
-                crate::f2::storage::abi::base::sift_f2d_fsm_release_try(rel, blocks, nb, &mut eb);
+            let _ = crate::f2::storage::abi::base::sift_f2d_fsm_release_try(
+                rel,
+                opt_slice(blocks, nb as usize),
+                nb,
+                &mut eb,
+            );
         }
         if !blocks.is_null() {
             crate::c::sift_host_free(blocks);

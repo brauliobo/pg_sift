@@ -3,6 +3,7 @@ use crate::gpu::vk::abi::*;
 use crate::gpu::vk::mem::{cstr_to_str, sigs_block, sigs_restore, write_cstr, write_cstr_ptr};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::guard::opt_slice_mut;
 use std::fs;
 pub const MAXDEV: usize = 16;
 #[derive(Debug)]
@@ -158,7 +159,7 @@ pub fn open_instance(vk: &mut SiftVk, err: *mut c_char, errlen: usize) -> bool {
                 }
             };
             write_cstr_ptr(
-                err,
+                opt_slice_mut(err, errlen),
                 errlen,
                 &format!("the Vulkan loader (libvulkan.so.1) cannot be loaded: {dl_msg}"),
             );
@@ -170,7 +171,11 @@ pub fn open_instance(vk: &mut SiftVk, err: *mut c_char, errlen: usize) -> bool {
         let create: Option<PfnCreateInstance> =
             gipa.and_then(|g| load_inst_fn!(g, VK_NULL, b"vkCreateInstance\0", PfnCreateInstance));
         let Some(create_fn) = create else {
-            write_cstr_ptr(err, errlen, "the Vulkan loader has no vkCreateInstance");
+            write_cstr_ptr(
+                opt_slice_mut(err, errlen),
+                errlen,
+                "the Vulkan loader has no vkCreateInstance",
+            );
             close_loader(vk);
             return false;
         };
@@ -201,7 +206,7 @@ pub fn open_instance(vk: &mut SiftVk, err: *mut c_char, errlen: usize) -> bool {
             } else {
                 format!("vkCreateInstance failed (VkResult {r})")
             };
-            write_cstr_ptr(err, errlen, &msg);
+            write_cstr_ptr(opt_slice_mut(err, errlen), errlen, &msg);
         } else if let Some(g) = gipa {
             let inst = vk.inst;
             vk.fns.destroy_instance =
@@ -451,20 +456,24 @@ pub fn choose(pr: &[Probe], sel: &str, allow_software: bool) -> i32 {
 pub fn probe_all(vk: &SiftVk, pr: &mut Vec<Probe>, err: *mut c_char, errlen: usize) -> i32 {
     unsafe {
         let Some(enum_pd) = vk.fns.enum_phys_devs else {
-            write_cstr_ptr(err, errlen, "no Vulkan device");
+            write_cstr_ptr(opt_slice_mut(err, errlen), errlen, "no Vulkan device");
             return -1;
         };
         let mut n = 0u32;
         let r = enum_pd(vk.inst, &mut n, ptr::null_mut());
         if r != VK_SUCCESS || n == 0 {
-            write_cstr_ptr(err, errlen, "no Vulkan device");
+            write_cstr_ptr(opt_slice_mut(err, errlen), errlen, "no Vulkan device");
             return -1;
         }
         let n = n.min(MAXDEV as u32);
         let mut pd = [VK_NULL; MAXDEV];
         let mut cnt = n;
         if enum_pd(vk.inst, &mut cnt, pd.as_mut_ptr()) < 0 {
-            write_cstr_ptr(err, errlen, "vkEnumeratePhysicalDevices failed");
+            write_cstr_ptr(
+                opt_slice_mut(err, errlen),
+                errlen,
+                "vkEnumeratePhysicalDevices failed",
+            );
             return -1;
         }
         pr.clear();

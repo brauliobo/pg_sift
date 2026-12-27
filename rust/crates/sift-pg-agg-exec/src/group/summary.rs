@@ -150,8 +150,8 @@ pub unsafe fn sift_agg_group_mode(g_raw: *const c_void) -> *const c_char {
 }
 pub unsafe fn sift_rs_group_tlht_next_slot(
     set_raw: *mut c_void,
-    bht_out: *mut *const CSiftSaltedHT,
-    slot_out: *mut *const CSiftAggSlot64,
+    bht_out: &mut *const CSiftSaltedHT,
+    slot_out: &mut *const CSiftAggSlot64,
 ) -> bool {
     unsafe {
         let (set, tlht) = {

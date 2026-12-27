@@ -15,7 +15,7 @@ unsafe fn sub_gran_checked(
     src: *const SiftKeySubStateC,
     losses: &mut SubLosses,
     exact: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut sok = false;
     let st = unsafe {
@@ -46,7 +46,7 @@ unsafe fn repair_l2_from_slices(
     l2: *mut SiftKeySubStateC,
     loss_all: &SiftScopeSubLossC,
     loss_mo: &SiftScopeSubLossC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let need_all = sub_loss_any_group(loss_all);
@@ -172,7 +172,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         }
         let mut l2 = MaybeUninit::<SiftKeySubStateC>::zeroed();
         let mut lok = false;
-        let st = sift_rs_f2a_scope_load_l2_state(old, pr.old, ord, l2.as_mut_ptr(), &mut lok, err);
+        let st =
+            sift_rs_f2a_scope_load_l2_state(old, pr.old, ord, l2.as_mut_ptr(), &mut lok, &mut *err);
         if !st.is_ok() || !lok {
             return st;
         }
@@ -208,7 +209,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             &[]
         };
         let mut psub = ptr::null_mut();
-        let st = sift_rs_f2a_psub_begin(old, p, ord, l2, &mut psub, err);
+        let st = sift_rs_f2a_psub_begin(old, &*p, ord, &*l2, &mut psub, &mut *err);
         if !st.is_ok() {
             sift_scope_sub_state_free(l2);
             return st;
@@ -260,7 +261,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     l2.has_time,
                     l2.dual_excl,
                     l2.null_filt,
-                    err,
+                    &mut *err,
                 );
                 if !status.is_ok() {
                     break;
@@ -288,14 +289,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     status = sift_f2a_scope_node_part_id(old, &node, &mut pid, err);
                     if status.is_ok() {
                         let mut pok = false;
-                        status = sift_rs_f2a_psub_sub(psub, pid, node_st, &mut pok, err);
+                        status = sift_rs_f2a_psub_sub(psub, pid, node_st, &mut pok, &mut *err);
                         if status.is_ok() && !pok {
                             exact = false;
                         }
                     }
                 }
                 if status.is_ok() && exact {
-                    status = sub_gran_checked(l2, node_st, &mut losses, &mut exact, err);
+                    status = sub_gran_checked(l2, node_st, &mut losses, &mut exact, &mut *err);
                 }
                 sift_scope_sub_state_free(node_st);
                 continue;
@@ -322,7 +323,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                         pr.key,
                         &raw mut g,
                         sub_granules,
-                        err,
+                        &mut *err,
                     ) {
                         Ok(true) => Ok(Some(g)),
                         Ok(false) => {
@@ -413,7 +414,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             }
             for g in &mut grans {
                 if status.is_ok() && exact {
-                    status = sub_gran_checked(l2, g, &mut losses, &mut exact, err);
+                    status = sub_gran_checked(l2, g, &mut losses, &mut exact, &mut *err);
                 }
                 sift_scope_sub_state_free(g);
             }
@@ -473,12 +474,17 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                         pr.key,
                         &raw mut g,
                         sub_granules,
-                        err,
+                        &mut *err,
                     );
                     match cg_res {
                         Ok(true) => {
-                            status =
-                                sub_gran_checked(l2, &raw const g, &mut losses, &mut exact, err);
+                            status = sub_gran_checked(
+                                l2,
+                                &raw const g,
+                                &mut losses,
+                                &mut exact,
+                                &mut *err,
+                            );
                             if status.is_ok() && exact {
                                 let mut pok = false;
                                 status = sift_rs_f2a_psub_sub(
@@ -486,7 +492,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                                     node_pid,
                                     &raw const g,
                                     &mut pok,
-                                    err,
+                                    &mut *err,
                                 );
                                 if status.is_ok() && !pok {
                                     exact = false;
@@ -512,7 +518,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 &mut losses.all,
                 &mut losses.mo,
                 &mut losses.ex,
-                err,
+                &mut *err,
             );
         }
         if status.is_ok() && exact && lossless_ret {
@@ -524,7 +530,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             losses.ex.groups = mm_zero();
         }
         if status.is_ok() && exact {
-            match repair_l2_from_slices(old, pr, l2, &losses.all, &losses.mo, err) {
+            match repair_l2_from_slices(old, pr, l2, &losses.all, &losses.mo, &mut *err) {
                 Ok(v) => exact = v,
                 Err(st) => status = st,
             }
@@ -544,11 +550,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 &losses.ex,
                 losses.time_ex,
                 &mut exact,
-                err,
+                &mut *err,
             );
         }
         if status.is_ok() && exact {
-            status = sift_rs_f2a_psub_finish(psub.cast(), gone, l2, p, &mut exact, err);
+            status = sift_rs_f2a_psub_finish(psub.cast(), gone, l2, p, &mut exact, &mut *err);
         }
         sift_psub_free(psub.cast());
         if status.is_ok() && exact {

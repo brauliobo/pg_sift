@@ -151,8 +151,8 @@ pub fn sift_cwbuf_stream_rows(s: &SiftCWbufStreamC) -> u64 {
 pub fn sift_cwbuf_stream_kinds_exact(s: &SiftCWbufStreamC) -> bool {
     s.kinds_exact
 }
-pub unsafe fn sift_rs_cwbuf_stream_rewind(s: *mut SiftCWbufStreamC) -> Result<(), SiftError> {
-    unsafe { stream_rewind_impl(&mut *s) }
+pub fn sift_rs_cwbuf_stream_rewind(s: &mut SiftCWbufStreamC) -> Result<(), SiftError> {
+    stream_rewind_impl(&mut *s)
 }
 pub unsafe fn sift_rs_cwbuf_stream_next(
     s: *mut SiftCWbufStreamC,

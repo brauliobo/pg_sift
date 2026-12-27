@@ -169,7 +169,7 @@ pub(super) unsafe fn runs_postw_add_source(
     head: *const u8,
     head_len: usize,
     rd: *mut CRunReader,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::postw_api::postw_add_source_status(
@@ -191,7 +191,7 @@ pub(super) unsafe fn runs_segw_begin_term(
     len: c_int,
     df: u64,
     out_pw: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut pw = core::ptr::null_mut();
@@ -210,7 +210,7 @@ pub(super) unsafe fn runs_seg_cursor_term(
     out_df: *mut u64,
     out_haspos: *mut bool,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut info = core::mem::MaybeUninit::<crate::SiftTermInfo>::zeroed().assume_init();

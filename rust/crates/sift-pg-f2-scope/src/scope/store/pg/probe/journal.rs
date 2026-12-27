@@ -26,7 +26,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
     nfilter: u32,
     reverse: bool,
     visits_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         Phase::ProbeVia.visit();
@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
         let mut st = host_try_copy(err, || {
             crate::scope::store::cow::api::sift_scope_spool_sort(groups);
             more = crate::scope::store::cow::api::sift_scope_spool_next(
-                groups,
+                &mut *groups,
                 &mut cur_grp,
                 &mut cur_key,
             );
@@ -67,7 +67,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
                 end += 1;
                 st = host_try_copy(err, || {
                     more = crate::scope::store::cow::api::sift_scope_spool_next(
-                        groups,
+                        &mut *groups,
                         &mut cur_grp,
                         &mut cur_key,
                     );
@@ -85,7 +85,7 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
                     }
                     Phase::EmitKeys.visit();
                     crate::try_status!(host_try_copy(eb, || {
-                        crate::scope::store::cow::api::sift_scope_spool_seek(groups, start);
+                        crate::scope::store::cow::api::sift_scope_spool_seek(&mut *groups, start);
                     }));
                     let mut prev = 0i64;
                     for i in start..end {
@@ -95,7 +95,9 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
                         let mut ok = false;
                         crate::try_status!(host_try_copy(eb, || {
                             ok = crate::scope::store::cow::api::sift_scope_spool_next(
-                                groups, &mut sg, &mut sk,
+                                &mut *groups,
+                                &mut sg,
+                                &mut sk,
                             );
                         }));
                         if !ok {
@@ -114,7 +116,10 @@ pub(crate) unsafe fn sift_pg_w5b_probe_via(
                     }
                     if has_more {
                         return host_try_copy(eb, || {
-                            crate::scope::store::cow::api::sift_scope_spool_seek(groups, end + 1);
+                            crate::scope::store::cow::api::sift_scope_spool_seek(
+                                &mut *groups,
+                                end + 1,
+                            );
                         });
                     }
                     SiftStatus::Ok
@@ -212,7 +217,7 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
     reverse: bool,
     out: *mut ScopeSpool,
     visits_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(unsafe { keymap_hold_opt(ma, true, err) });
     let st2 = unsafe { keymap_hold_opt(mb, true, err) };
@@ -262,7 +267,7 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
 pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
     p_ptr: *mut CScopeParts,
     obj: *const SiftScopePairMapC,
-    out: *mut *mut SiftScopePairMapC,
+    out: &mut *mut SiftScopePairMapC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -278,7 +283,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
             p.heap,
             ow.cast(),
             sc.spec,
-            err,
+            &mut *err,
         ) {
             Ok(v) => v,
             Err(st) => return st,
@@ -304,20 +309,20 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
             sift_pg_w4_table_close_nolock(prel.cast());
             return crate::scope::store::pg::phase_stats::sift_pg_invariant_fail(
                 c"sift: btree missing col".as_ptr(),
-                err,
+                &mut *err,
             );
         }
         let bm = mp == 1;
         let mm = crate::scope::store::mem_replace::sift_f2s_mem_map(sc.mem.cast());
-        let st_h1 = keymap_hold_opt(mm, true, err);
+        let st_h1 = keymap_hold_opt(mm, true, &mut *err);
         if st_h1 != SiftStatus::Ok {
             sift_pg_w4_index_close_nolock(ix.cast());
             sift_pg_w4_table_close_nolock(prel.cast());
             return st_h1;
         }
-        let st_h2 = keymap_hold_opt(p.km, true, err);
+        let st_h2 = keymap_hold_opt(p.km, true, &mut *err);
         if st_h2 != SiftStatus::Ok {
-            let _ = keymap_hold_opt(mm, false, err);
+            let _ = keymap_hold_opt(mm, false, &mut *err);
             sift_pg_w4_index_close_nolock(ix.cast());
             sift_pg_w4_table_close_nolock(prel.cast());
             return st_h2;
@@ -352,7 +357,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                            id: i64,
                            err: *mut SiftErrBuf|
          -> Result<u64, SiftStatus> {
-            let d = ixscan_key_datum(typid, km, id, err)?;
+            let d = ixscan_key_datum(typid, km, id, &mut *err)?;
             let _ = crate::scope::store::pg::storage::sift_f2s_pg_probe_key(sk_ptr, d, err);
             Ok(d)
         };
@@ -390,7 +395,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                 while ret_st == SiftStatus::Ok {
                     let row = match crate::scope::store::pg::probe::ixscan::ixscan_next_checked(
                         scan.as_mut_ptr().cast(),
-                        err,
+                        &mut *err,
                     ) {
                         Ok(Some(r)) => r,
                         Ok(None) => break,
@@ -401,7 +406,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                     };
                     let (_, _, y, ny) = row;
                     if !ny {
-                        match ixscan_key_code(ka.typid, p.km, y, err) {
+                        match ixscan_key_code(ka.typid, p.km, y, &mut *err) {
                             Ok(k) => {
                                 if filter_allows(p.fkeys, p.nfkeys, k) {
                                     nw.push(SiftScopeMemberKeyC { member: m, key: k });
@@ -433,7 +438,7 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                         )
                     };
                     if ret_st == SiftStatus::Ok {
-                        match ixscan_next_row(scan.as_mut_ptr().cast(), err) {
+                        match ixscan_next_row(scan.as_mut_ptr().cast(), &mut *err) {
                             Ok(Some(_)) => nw.push(SiftScopeMemberKeyC { member: m, key: fk }),
                             Ok(None) => {}
                             Err(e) => ret_st = e,
@@ -453,8 +458,8 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         }
         let _ =
             crate::scope::store::pg::storage::sift_f2s_pg_ixscan_end(scan.as_mut_ptr().cast(), err);
-        let _ = keymap_hold_opt(p.km, false, err);
-        let _ = keymap_hold_opt(mm, false, err);
+        let _ = keymap_hold_opt(p.km, false, &mut *err);
+        let _ = keymap_hold_opt(mm, false, &mut *err);
         sift_pg_w4_index_close_nolock(ix.cast());
         sift_pg_w4_table_close_nolock(prel.cast());
         sift_pg_base::try_status!(ret_st);

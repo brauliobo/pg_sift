@@ -195,14 +195,12 @@ fn fl_walk<T>(
     cb: extern "C" fn(*const CFreePageView, *mut c_void) -> bool,
     ctx: &mut T,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        host_result!(sift_f1c_fl_walk_try(
-            index,
-            metabuf,
-            cb,
-            core::ptr::from_mut(ctx).cast::<c_void>()
-        ))
-    }
+    host_result!(sift_f1c_fl_walk_try(
+        index,
+        metabuf,
+        cb,
+        core::ptr::from_mut(ctx).cast::<c_void>()
+    ))
 }
 fn pick_and_take_free(
     index: *mut sift_abi::HostRel,

@@ -10,27 +10,22 @@ const fn qset_slot(loc: RelFileLocator, mask: usize) -> usize {
     ((x >> 40) as usize) & mask
 }
 pub unsafe fn sift_rs_qset_inline_find(
-    inline_rel: *const RelFileLocator,
+    inline_rel: &[RelFileLocator],
     n: u32,
     loc: *const RelFileLocator,
 ) -> i32 {
-    if inline_rel.is_null() || loc.is_null() || n == 0 {
+    if inline_rel.is_empty() || loc.is_null() || n == 0 {
         return -1;
     }
     unsafe {
-        let arr = slice::from_raw_parts(inline_rel, n as usize);
+        let arr = inline_rel;
         let needle = *loc;
         arr.iter()
             .position(|&x| x == needle)
             .map_or(-1, |idx| idx as i32)
     }
 }
-pub unsafe fn sift_rs_qset_hash_rebuild(
-    rel: *const RelFileLocator,
-    n: u32,
-    at: *mut u32,
-    hcap: u32,
-) {
+pub unsafe fn sift_rs_qset_hash_rebuild(rel: &[RelFileLocator], n: u32, at: *mut u32, hcap: u32) {
     if at.is_null() || hcap == 0 {
         return;
     }
@@ -39,10 +34,10 @@ pub unsafe fn sift_rs_qset_hash_rebuild(
     unsafe {
         let table = slice::from_raw_parts_mut(at, hcap_u);
         table.fill(0);
-        if n == 0 || rel.is_null() {
+        if n == 0 || rel.is_empty() {
             return;
         }
-        let arr = slice::from_raw_parts(rel, n as usize);
+        let arr = rel;
         for (idx, &loc) in arr.iter().enumerate() {
             let mut p = qset_slot(loc, mask);
             while table[p] != 0 {
@@ -162,8 +157,8 @@ pub fn sift_rs_qset_mirror_count() -> i32 {
     QSET_MIRROR.with(|m| m.borrow().members.len() as i32)
 }
 /// Replace backend-local mirror snapshot with `rel[0..n]` at generation `generation`.
-pub unsafe fn sift_rs_qset_mirror_replace(generation: u64, rel: *const RelFileLocator, n: u32) {
-    let items: &[RelFileLocator] = { unsafe { crate::guard::opt_slice(rel, n as usize) } };
+pub fn sift_rs_qset_mirror_replace(generation: u64, rel: &[RelFileLocator]) {
+    let items: &[RelFileLocator] = { rel };
     QSET_MIRROR.with(|cell| {
         let mut mirror = cell.borrow_mut();
         mirror.members.clear();

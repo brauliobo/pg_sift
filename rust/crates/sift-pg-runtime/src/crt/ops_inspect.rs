@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_rs_r3_inspect_expect_check(
     partitioned: bool,
     want: *const c_char,
     use_fn: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (name_s, am_opt, want_opt, use_opt) = (

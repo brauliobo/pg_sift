@@ -354,7 +354,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
 }
 pub(crate) unsafe fn sift_preagg_cond_build_finish(
     cb: *mut SiftPreaggCondBuild,
-    len_out: *mut u64,
+    len_out: &mut u64,
 ) -> *mut c_void {
     unsafe {
         *len_out = 0;

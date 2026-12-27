@@ -104,8 +104,8 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
     layout_ptr: *const c_void,
     source_ptr: *const c_void,
     rows: *mut c_void,
-    writer_slot: *mut *mut c_void,
-    part_gen_slot: *mut u64,
+    writer_slot: &mut *mut c_void,
+    part_gen_slot: &mut u64,
     budget: u64,
     new_rows_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
@@ -496,7 +496,7 @@ pub unsafe fn sift_r3_proj_seek_try(
     nspans_out: &mut c_int,
     ng_out: &mut u32,
     found_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let read = &mut *read_ptr.cast::<SiftProjRead>();
@@ -786,7 +786,7 @@ pub unsafe fn sift_r3_proj_load_window_try(
     use_point: bool,
     rb_out: &mut *mut c_void,
     n_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {

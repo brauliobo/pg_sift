@@ -494,7 +494,7 @@ pub unsafe fn sift_rs_lazy_shared_probe(
     hash: u64,
     ivals: *const i64,
     svals: *const CSiftStrView,
-    ent_out: *mut *mut CLazySharedEnt,
+    ent_out: &mut *mut CLazySharedEnt,
     row_out: *mut CSiftStarRow,
 ) -> c_int {
     unsafe {
@@ -643,7 +643,7 @@ pub unsafe fn sift_rs_lazy_shared_store(
     ivals: *const i64,
     svals: *const CSiftStrView,
     found: bool,
-    row: *const CSiftStarRow,
+    row: &CSiftStarRow,
     tid: *const CItemPointerData,
 ) {
     unsafe {
@@ -709,7 +709,7 @@ pub unsafe fn sift_rs_lazy_shared_store(
             for p in 0..view.npay as usize {
                 let sp = view.shared_pay_map[p] as usize;
                 if ((ent.pay_valid >> sp) & 1) == 0 {
-                    sift_rs_lazy_shared_put_pay(&*v, &mut *ent, p as c_int, &*row);
+                    sift_rs_lazy_shared_put_pay(&*v, &mut *ent, p as c_int, row);
                 }
             }
         }

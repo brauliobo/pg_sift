@@ -47,7 +47,7 @@ pub unsafe fn sift_r3_bs_dsa_alloc_try(
 pub unsafe fn sift_r3_bs_dsa_free_try(
     dsa: *mut PgDsaArea,
     dp: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default()
         .with_i32s([6, 3])
@@ -211,7 +211,7 @@ pub unsafe fn sift_r3_bs_manifest_commit_many_try(
 }
 pub unsafe fn sift_r3_bs_shred_reset_keys_try(
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2BlReq::default().with_i32s([4, 4]).p(0, index);
     unsafe { bl_op(1, &mut r, err) }
@@ -221,7 +221,7 @@ pub unsafe fn sift_r3_bs_preagg_begin_try(
     plan: *const c_void,
     pa_cap: u32,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = SiftF2BlReq::default().with_i32s([4, 6]).p(0, rel);
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_r3_bs_derived_finish_try(
 ) -> SiftStatus {
     let mut r = crate::f2::storage::build::bl::bl_req(4, 10, d, ptr::null_mut());
     r.u32s[0] = ng;
-    let st = unsafe { bl_op(1, &mut r, err) };
+    let st = unsafe { bl_op(1, &mut r, &mut *err) };
     if st == SiftStatus::Ok {
         unsafe { (*len_out, *out) = (r.u64s[0], r.p[1]) };
     }
@@ -308,13 +308,13 @@ pub unsafe fn sift_r3_bs_fsm_alloc_bulk_extent_try(
     unsafe { *run_out = r.p[2] };
     Ok(())
 }
-pub unsafe fn sift_r3_bs_bulk_run_end_try(run: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_bs_bulk_run_end_try(run: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::f2::storage::build::bl::bl_op_call(1, 4, 14, 0, run, ptr::null_mut(), err) }
 }
 pub unsafe fn sift_r3_bs_bulk_begin_try(
     bw: *mut c_void,
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::f2::storage::build::bl::bl_op_call(1, 4, 11, 0, rel.cast(), bw, err) }
 }
@@ -322,7 +322,7 @@ pub unsafe fn sift_r3_bs_bulk_extend_try(
     rel: *mut HostRel,
     ext: *const CExtent,
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::storage::build::bl::bl_op_call(
@@ -336,7 +336,7 @@ pub unsafe fn sift_r3_bs_bulk_extend_try(
         )
     }
 }
-pub unsafe fn sift_r3_bs_bulk_end_try(bw: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_r3_bs_bulk_end_try(bw: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::f2::storage::build::bl::bl_op_call(1, 4, 13, 0, bw, ptr::null_mut(), err) }
 }
 pub unsafe fn sift_r3_bs_bulk_abort(bw: *mut c_void) {
@@ -368,7 +368,7 @@ pub unsafe fn sift_r3_p1_cdict_in(
     len: usize,
     cb_out: &mut *mut c_void,
     cdict_out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *cb_out = ptr::null_mut();
     *cdict_out = ptr::null_mut();
@@ -392,7 +392,7 @@ pub unsafe fn sift_r3_stage_buffile_tell(
     out: *mut sift_abi::HostBufFile,
     fileno: *mut c_int,
     offset: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = SiftF2StorReq::default()

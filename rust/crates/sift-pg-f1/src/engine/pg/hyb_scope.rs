@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_cpg_hyb_next(
     tag_out: &mut *const u64,
     cols_out: &mut *const SiftVecC,
     has_next: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut b = SiftAggBatchC::default();
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_cpg_hyb_call_sink(
     sink: *const c_void,
     arg: *mut c_void,
     hb: *const SiftHybridBatchC,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 6, p0: sink.cast_mut(), p1: arg, p2: hb.cast_mut());
     status_from_res(unsafe { r.try_call() }, eb)
@@ -308,7 +308,7 @@ pub(crate) unsafe fn sift_cpg_hyb_scaled_numeric(
     x: i64,
     scale: c_int,
     out: &mut usize,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 0, i32s_2: 6, i64s_0: x, i32s_3: scale);
     let res = unsafe { r.try_call() };
@@ -324,7 +324,7 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_batch(
     vecs: *mut SiftVecC,
     mask: *const u64,
     tags: *const u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut b = SiftAggBatchC::default();

@@ -14,7 +14,7 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
     snap: *mut HostSnap,
     keep: *mut c_void,
     w_out: *mut GWalkWinnersOut,
-    out_ok: *mut bool,
+    out_ok: &mut bool,
 ) -> Result<(), SiftError> {
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let res = (|| -> Result<bool, SiftError> {
@@ -36,7 +36,7 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
         let cbs = c.arg1.cast::<GWalkHostCbs>();
         let reader = c.arg2;
         let mut answered = false;
-        let run_r = unsafe { sift_rs_f1_gwalk_run(&spec, host, cbs, w_out, &mut answered) };
+        let run_r = unsafe { sift_rs_f1_gwalk_run(&spec, host, &*cbs, w_out, &mut answered) };
         let mut ec = gorder_op::EndWalk {
             arg0: host,
             arg1: reader,
@@ -48,7 +48,7 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
     })();
     unsafe { sift_cpg_mcxt_switch(old) };
     let ok = res?;
-    unsafe { *out_ok = ok };
+    *out_ok = ok;
     Ok(())
 }
 #[allow(clippy::too_many_arguments)]

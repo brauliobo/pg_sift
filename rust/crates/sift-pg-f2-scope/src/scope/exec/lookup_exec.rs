@@ -524,7 +524,7 @@ pub unsafe fn sift_rs_scope_lookup_emit(
     emit_fn: *const c_void,
     arg: *mut PgCustomScanState,
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut info = ScopeSpecInfo::default();
     unsafe { read_spec_info(sp, sc, &mut info) };
@@ -603,7 +603,7 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
     dx: *const c_void,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     grain: u32,
-    w: *const ScopeMonthWindowC,
+    w: &ScopeMonthWindowC,
     key: i64,
     kdatum: Datum,
     nkeys: u32,

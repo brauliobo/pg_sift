@@ -91,7 +91,7 @@ unsafe fn sift_r3_raw_gran_read_try(
     cube: c_int,
     g: u32,
     out: *mut CPreaggGran,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_unit(err, || {
@@ -104,7 +104,7 @@ unsafe fn sift_r3_raw_prefetch_fks_try(
     cache: *mut HostLookupCache,
     fks: *mut i64,
     nfks: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_unit(err, || {
@@ -118,7 +118,7 @@ unsafe fn sift_r3_raw_cache_entity_try(
     fk: i64,
     attr_out: *mut *const c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *attr_out = ptr::null();
@@ -135,7 +135,7 @@ unsafe fn sift_r3_raw_cache_probe_try(
     invalid_out: *mut bool,
     out0: *mut *const c_void,
     out1: *mut *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *invalid_out = false;
@@ -162,7 +162,7 @@ unsafe fn sift_r3_raw_intern_try(
     hash: u32,
     code_out: *mut u32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;
@@ -188,7 +188,7 @@ unsafe fn sift_r3_raw_note_ref_try(
     o0_len: u32,
     o1: *const c_char,
     o1_len: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         host_try_unit(err, || {

@@ -85,7 +85,7 @@ pub unsafe fn sift_r3_dv_ops_committed(
     *out = r.u64s[0] != 0;
     Ok(())
 }
-pub unsafe fn sift_r3_dv_meta_upgrade_v2(rel: *mut HostRel) -> Result<(), SiftError> {
+pub fn sift_r3_dv_meta_upgrade_v2(rel: *mut HostRel) -> Result<(), SiftError> {
     let mut r = SiftF2DuReq::default().with_i32s([2]).p(0, rel);
     crate::storage::build::du::du_op_res(1, &mut r)
 }
@@ -97,7 +97,7 @@ pub fn sift_r3_dv_test_fail_replace(dv_blk: u32) -> bool {
 pub unsafe fn sift_r3_dv_fsm_alloc_meta(
     rel: *mut HostRel,
     out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe { res_to_status(alloc_meta_page_top_inner(rel), err) };
     if let Some(blk) = v {
@@ -109,7 +109,7 @@ pub unsafe fn sift_r3_dv_fsm_alloc(
     rel: *mut HostRel,
     npages: u32,
     out: &mut CExtent,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (v, st) = unsafe { res_to_status(alloc_inner(rel, npages), err) };
     if let Some(ext) = v {
@@ -126,7 +126,7 @@ pub unsafe fn sift_r3_dv_fsm_alloc_stream(
     exts: *mut CExtent,
     cap: c_int,
     out_n: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut n: c_int = 0;
@@ -206,7 +206,7 @@ pub unsafe fn sift_r3_dv_write_delta_try(
     rel: *mut HostRel,
     d: *const CPartDesc,
     append: *const CDvAppend,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2DuReq::default()
         .with_i32s([9])
@@ -248,7 +248,7 @@ pub unsafe fn sift_r3_dv_write_streams_try(
     descs: *mut *mut CPartDesc,
     n: c_int,
     guard: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = SiftF2DuReq::default()
         .with_i32s([4, n])

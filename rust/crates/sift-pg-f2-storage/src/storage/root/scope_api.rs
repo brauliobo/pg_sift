@@ -32,6 +32,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 unsafe fn finish_cc_buf(
     append: AppendFn,
     out: *mut c_void,
@@ -68,7 +69,7 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_chunk_put_tids(
-                tid,
+                opt_slice(tid, n as usize),
                 n,
                 (*opt).tier,
                 (*opt).alg,
@@ -222,7 +223,8 @@ pub unsafe extern "C" fn sift_slc_read_header(
 ) -> bool {
     unsafe {
         let (buf, len) = read_scope_sec_bytes(sec);
-        let ok = !buf.is_null() && sift_rs_slc_read_header(buf, len, hdr, groups);
+        let ok = !buf.is_null()
+            && sift_rs_slc_read_header(opt_slice(buf, len as usize), len, hdr, groups);
         if !buf.is_null() {
             pg_free(buf);
         }
@@ -237,7 +239,8 @@ pub unsafe extern "C" fn sift_slc_read_dict(
 ) -> bool {
     unsafe {
         let (buf, len) = read_scope_sec_bytes(sec);
-        let ok = !buf.is_null() && sift_rs_slc_read_dict(buf, len, offs_out, data_out);
+        let ok = !buf.is_null()
+            && sift_rs_slc_read_dict(opt_slice(buf, len as usize), len, offs_out, data_out);
         if !buf.is_null() {
             pg_free(buf);
         }
@@ -253,7 +256,14 @@ pub unsafe extern "C" fn sift_slc_read_key(
 ) -> bool {
     unsafe {
         let (buf, len) = read_scope_sec_bytes(sec);
-        let ok = !buf.is_null() && sift_rs_slc_read_key(buf, len, scope_key, cells_out, ncells_out);
+        let ok = !buf.is_null()
+            && sift_rs_slc_read_key(
+                opt_slice(buf, len as usize),
+                len,
+                scope_key,
+                cells_out,
+                ncells_out,
+            );
         if !buf.is_null() {
             pg_free(buf);
         }

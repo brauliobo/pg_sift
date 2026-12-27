@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_pg_pp_derived_op(
     hdr_out: *mut SiftDerivedLinkHeader,
     oid_out: *mut u32,
     gran_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         match op {
@@ -413,7 +413,7 @@ pub(crate) unsafe fn sift_f2agg_mcxt_create(
     unsafe { sift_f2agg_mcxt_create_raw(parent, name, err) }
 }
 #[inline]
-pub(crate) unsafe fn run_pg_ret<T, F: FnOnce(*mut SiftErrBuf) -> T>(
+pub(crate) unsafe fn run_pg_ret<T, F: FnOnce(&mut SiftErrBuf) -> T>(
     rel: *mut HostRel,
     default: T,
     f: F,
@@ -495,7 +495,7 @@ pub(crate) unsafe fn pg_bms_free(bms: *mut PgBitmapset) {
 pub(crate) unsafe fn pg_list_append_ptr(
     l: *mut PgList,
     p: *mut c_void,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> *mut PgList {
     pt_list_op(l as usize as u64, p as usize as u64, 0, 7) as usize as *mut PgList
 }
@@ -503,7 +503,7 @@ pub(crate) unsafe fn pg_list_append_ptr(
 pub(crate) unsafe fn pg_list_append_oid(
     l: *mut PgList,
     oid: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut PgList {
     let args = F2AggLeafArgs::default().ws_arr([6, oid]).ptrs((l,));
     let (status, result) = unsafe { args.run_a(A_LIST_OP, err) };
@@ -533,7 +533,7 @@ pub(crate) unsafe fn pg_mcxt_mem(cx: *mut HostMemCtx) -> usize {
 pub(crate) unsafe fn pg_mcxt_create_exact(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut HostMemCtx {
     unsafe {
         F2AggLeafArgs::ws(1, 0)
@@ -554,7 +554,7 @@ pub(crate) unsafe fn pg_pred_implied(
     pred: *mut c_void,
     clauses: *mut c_void,
     single_clause: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         sift_pg_pp_expr_leaf(
@@ -573,7 +573,7 @@ pub(crate) unsafe fn pg_pred_implied(
 pub(crate) unsafe fn pg_plan_rel_info(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> CPgPlanRelInfo {
     let mut o = CPgPlanRelInfo {
         glob: ptr::null(),
@@ -674,7 +674,7 @@ pub(crate) unsafe fn refuse_preagg_cand(
     why: u32,
     relname: *const c_char,
     is_shape: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         sift_pg_pp_plan_op(
@@ -697,7 +697,7 @@ pub(crate) unsafe fn spec_range_days_inner(
     heap: *mut HostRel,
     base: *mut c_void,
     spec: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> (bool, [f64; 3]) {
     let args = [heap, base.cast(), spec.cast_mut().cast()];
     let mut ok = false;
@@ -720,7 +720,7 @@ pub(crate) unsafe fn spec_range_days_inner(
 #[inline]
 pub(crate) unsafe fn store_open_inner(
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut sift_pg_table::types::CSiftF2Store {
     let mut st: *mut sift_pg_table::types::CSiftF2Store = ptr::null_mut();
     unsafe {
@@ -769,7 +769,7 @@ pub(crate) unsafe fn pg_plan_cache_get(
     snap: *mut sift_pg_table::types::CSiftF2Store,
     plan_only: bool,
     slab_view: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *const super::abi::CSiftPlanSnapshot {
     let mut bp: *const super::abi::CSiftPlanSnapshot = ptr::null();
     unsafe {

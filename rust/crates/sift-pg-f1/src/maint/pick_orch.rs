@@ -23,6 +23,8 @@ use core::ffi::c_int;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp};
 const SIFT_COL_DEAD_ROW: u64 = 700;
 const SIFT_COL_DEAD_SCAN_ROW: u64 = 58;
@@ -162,7 +164,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
         }
         let mut idx: Vec<usize> = Vec::with_capacity(n);
         let mut total_u = 0usize;
-        for (i, imm) in sift_pg_base::guard::opt_slice(vr.imm, n).iter().enumerate() {
+        for (i, imm) in opt_slice(vr.imm, n).iter().enumerate() {
             let seg = *vr.seg.add(i);
             total_u += (*seg).nsb as usize;
             let is_cand = (imm.flags & SIFT_SEG_UNIT) == 0
@@ -238,7 +240,10 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
             }
             return Ok(());
         }
-        out_ev.cover = sift_rs_maint_span_cover(sp.as_mut_ptr(), sp.len() as u64);
+        out_ev.cover = sift_rs_maint_span_cover(
+            opt_slice_mut(sp.as_mut_ptr(), (sp.len() as u64) as usize),
+            sp.len() as u64,
+        );
         *ev = out_ev;
         *out_ok = true;
         Ok(())
@@ -314,7 +319,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
         let mut all = cur_pass != 0 && PASS_ALL.load(Ordering::Relaxed);
         let mut newest = vec![0u64; np];
         let mut work = vec![false; np];
-        for (i, imm) in sift_pg_base::guard::opt_slice(vr.imm, n).iter().enumerate() {
+        for (i, imm) in opt_slice(vr.imm, n).iter().enumerate() {
             let d = (imm.flags & SIFT_SEG_DIRTY) != 0 || *vr.stale.add(i);
             if cur_pass == 0 {
                 pass = pass.max(imm.seg_gen);
@@ -362,7 +367,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
         } else {
             i64::MAX
         };
-        for (i, imm) in sift_pg_base::guard::opt_slice(vr.imm, n).iter().enumerate() {
+        for (i, imm) in opt_slice(vr.imm, n).iter().enumerate() {
             let pi = *vr.part.add(i);
             let own = pi == at as c_int;
             let ov = pi < 0;
@@ -422,7 +427,7 @@ pub(crate) unsafe fn sift_rs_maint_mostly_dead(
     e: *const SiftSegEntry,
     mcxt: *mut HostMemCtx,
     dead_rewrite_pct: c_int,
-    out_dead: *mut bool,
+    out_dead: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let ent = &*e;
@@ -489,7 +494,7 @@ pub(crate) unsafe fn sift_rs_maint_all_part(
         let mut sg: Vec<u64> = (0..nu).map(|i| (*sel.add(i)).seg_gen).collect();
         sg.sort_unstable();
         let mut found = 0usize;
-        for pk in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
+        for pk in opt_slice(parts, np.max(0) as usize) {
             for e in pk.first..(pk.first + pk.n) {
                 let g = (*ents.add(e as usize)).seg_gen;
                 if sg.binary_search(&g).is_ok() {
@@ -512,8 +517,8 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
     par_bytes: u64,
     v: *const RewriteViewC,
     sel: *mut SiftSegEntry,
-    cut_out: *mut bool,
-    paced_out: *mut bool,
+    cut_out: &mut bool,
+    paced_out: &mut bool,
     rs: *mut RollStepC,
     nsel_out: &mut c_int,
 ) -> Result<(), SiftError> {
@@ -530,7 +535,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
         let (mut wsh, mut listed, mut dirty_over, mut work) = (0u64, 0u64, false, false);
         let mut cut = keyed && part_kb > 0;
         let mut paced = false;
-        for (i, imm) in sift_pg_base::guard::opt_slice(vr.imm, n).iter().enumerate() {
+        for (i, imm) in opt_slice(vr.imm, n).iter().enumerate() {
             let seg = *vr.seg.add(i);
             let (nsb, stale_i) = ((*seg).nsb, *vr.stale.add(i));
             let d = if stale_i {

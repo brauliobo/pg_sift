@@ -113,7 +113,7 @@ pub unsafe fn dist_set_budget(g: *const CSiftAggGroup, set: *const CAggSet) -> u
         share.min(room).max(32 * 1024)
     }
 }
-pub unsafe fn sift_rs_group_dist_init(g: *mut CSiftAggGroup, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_group_dist_init(g: *mut CSiftAggGroup, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let g_ref = &mut *g;
         let spec = &*g_ref.spec;
@@ -274,7 +274,7 @@ pub unsafe fn sift_rs_group_dist_dist_of(
 pub(crate) unsafe fn group_dist_dist_of(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
-    out: *mut *mut c_void,
+    out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ds = &mut (*set).dstate;
@@ -423,7 +423,7 @@ pub unsafe fn sift_rs_group_dist_dict_part(
     g: *mut CSiftAggGroup,
     attno: i32,
     src: &CSiftDictSrc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let spec = &*(*g).spec;
@@ -442,7 +442,7 @@ pub unsafe fn sift_rs_group_dist_dict_drain(
     g: *mut CSiftAggGroup,
     fn_cb: AggDistKeyFn,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(group_dist_dict_drain(g, fn_cb, arg), err) }
 }

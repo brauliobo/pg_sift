@@ -423,7 +423,7 @@ pub unsafe fn sift_r3_st_loser_winner(lt: *const CLoserTree) -> *mut CStageSlice
 }
 #[inline]
 pub unsafe fn sift_r3_st_loser_advance_try(
-    lt: *mut CLoserTree,
+    lt: &mut CLoserTree,
     exhausted: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::f2::storage::tier::build_anchor::sift_loser_tree_advance(lt, exhausted) };

@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::guard::opt_slice_mut;
 #[allow(clippy::too_many_arguments)]
 unsafe fn coalesce_end_run(
     sp: &SiftBuildSpecSnapC,
@@ -237,7 +238,10 @@ pub(crate) unsafe fn encode_coalesced_l1(
     unsafe {
         sift_smonth_sort(c_months);
         if mode == SIFT_COAL_MEM_EXACT && !cmembers.is_null() && ncmembers > 1 {
-            ncmembers = crate::f2::cube::sort_dedup_i64(cmembers, ncmembers);
+            ncmembers = crate::f2::cube::sort_dedup_i64(
+                opt_slice_mut(cmembers, ncmembers as usize),
+                ncmembers,
+            );
         }
         let (ea, em, ed) = excl;
         let (m_ptr, m_n) = if mode == SIFT_COAL_MEM_EXACT {
@@ -655,12 +659,12 @@ pub unsafe fn sift_rs_f2a_sbld_stream_room(b: *mut crate::cube::abi::RustScopeBu
 pub(super) unsafe fn update_stream_room(
     b: *mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
 ) {
     unsafe {
         let total = sift_f2a_bld_mem_used(b) as u64;
         let room = sift_rs_f2a_sbld_room(b, total as usize) as u64;
-        let st_used = sift_emit_stream_mem_used(st);
+        let st_used = sift_emit_stream_mem_used(&*st);
         let non_st = total.saturating_sub(st_used);
         let mut cap = room.saturating_sub(non_st).min(room / 2);
         if sift_f2a_temp_file_limit() != 0
@@ -687,7 +691,7 @@ pub(super) unsafe fn end_next_key(
 ) -> SiftStatus {
     unsafe {
         if !raw.is_null() {
-            return sift_rs_f2a_sbld_raw_next(b, raw, l1_sec, nodes, nnodes, k_out, err);
+            return sift_rs_f2a_sbld_raw_next(b, &mut *raw, l1_sec, nodes, nnodes, k_out, err);
         }
         let nactive = *v.nactive;
         if ki == nactive {

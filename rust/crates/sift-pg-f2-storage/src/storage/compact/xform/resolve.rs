@@ -8,6 +8,7 @@ use crate::f2::storage::compact::xform::ops::{
 use core::ffi::c_void;
 use core::mem::zeroed;
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result_out;
 pub unsafe fn sift_transform_resolve_preagg(
     base_rel: *mut c_void,
@@ -88,7 +89,13 @@ pub unsafe fn sift_transform_has_folded(
     unsafe {
         sift_f2_pg_xform_visit(4);
         pg_result_out(rel, false, |folded| {
-            sift_rs_xform_has_folded(rel, retired, nretired, deltas_only, rows, folded)
+            sift_rs_xform_has_folded(
+                rel,
+                opt_slice(retired, nretired as usize),
+                deltas_only,
+                rows,
+                folded,
+            )
         })
     }
 }

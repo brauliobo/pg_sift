@@ -383,7 +383,7 @@ pub unsafe fn sift_rs_col_delta_scan_granule_tv(
     granule_id: u32,
     tv: *const c_void,
     ver: u64,
-    out: *mut *const c_void,
+    out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let gm = scan_granule_impl(&mut *ds, entry, pin, granule_id, tv, ver)?;

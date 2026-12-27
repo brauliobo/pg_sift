@@ -140,7 +140,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
             return SiftStatus::Ok;
         }
         u_pg_par_plan_scan(
-            p.heap, p.index, p.u.snap, router, bytes, emit, arg, out, err,
+            p.heap, p.index, p.u.snap, router, bytes, emit, arg, out, &mut *err,
         )
     }
 }
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
                 lookup.unwrap_unchecked(),
                 arg,
                 &mut out,
-                err
+                &mut *err
             ));
             out
         } else {

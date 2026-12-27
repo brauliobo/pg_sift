@@ -43,12 +43,12 @@ pub struct SiftIndexStatsC {
 pub(crate) unsafe fn sift_rs_maint_stats_scan(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
+
     out: &mut SiftIndexStatsC,
 ) -> Result<(), SiftError> {
     unsafe {
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+        for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
                 let seg = cseg_open_impl(index, e, mcxt)?;
                 let mut live = 0u64;
@@ -98,14 +98,14 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
 pub(crate) unsafe fn sift_rs_maint_repair_scan(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
+
     dry: bool,
     gate_cb: unsafe extern "C" fn(gate: c_int),
     rsi: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+        for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
@@ -143,8 +143,8 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
 pub(crate) unsafe fn sift_rs_maint_index_info_scan(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
+
     plain_segs: *mut SiftSegEntry,
     nplain_out: *mut c_int,
     rows_out: &mut i64,
@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
         let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
         let mut nwbuf: c_int = 0;
         let mut nplain: c_int = 0;
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+        for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let seg = cseg_open_impl(index, e, mcxt)?;
                 let (mut s_pb, mut s_pu) = (0u64, 0u32);
@@ -202,8 +202,8 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
     sc: *const SiftColSchema,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
+
     unit_tally_cb: unsafe extern "C" fn(
         rec: *const u8,
         len: u32,
@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
 ) -> Result<(), SiftError> {
     unsafe {
         let ncols = (*sc).ncols.max(0) as usize;
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+        for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
@@ -255,13 +255,13 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
 }
 pub(crate) unsafe fn sift_rs_maint_buf_rows(
     index: *mut HostRel,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
+
     buf_out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut buf = 0u64;
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+        for e in segs {
             if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
                 let (mut nr, mut np) = (0u64, 0u64);
                 (sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np))?;
@@ -276,12 +276,12 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
     rsi: *mut c_void,
     index: *mut HostRel,
     mcxt: *mut HostMemCtx,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
+
     tomb_entries: i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        for e in sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) {
+        for e in segs {
             let mut v = [0usize; 12];
             let mut nl = [false; 12];
             v[0] = e.seg_gen as usize;

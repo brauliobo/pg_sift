@@ -74,7 +74,7 @@ unsafe fn refuse_plan_cand(
     why: u32,
     name: *const c_char,
     of_shape: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe { refuse_preagg_cand(cand, why, name, of_shape, err) };
 }
@@ -89,7 +89,7 @@ unsafe fn refuse_oid_by_name(
         let nm = sift_pg_pp_rel_op(6, oid, ptr::null_mut(), 0, ptr::null(), ptr::null(), err)
             .cast::<c_char>();
         if !has_err(err) {
-            refuse_plan_cand(cand, why, nm, of_shape, err);
+            refuse_plan_cand(cand, why, nm, of_shape, &mut *err);
         }
     }
 }
@@ -97,7 +97,7 @@ unsafe fn price_plan_cand(
     cand: &CSiftRefusalCandidate,
     cand_cost: f64,
     normal: f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         sift_pg_pp_plan_op(

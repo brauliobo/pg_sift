@@ -60,7 +60,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_compile_quals(
     _jsonqual: *mut c_void,
     cx: *mut HostMemCtx,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {

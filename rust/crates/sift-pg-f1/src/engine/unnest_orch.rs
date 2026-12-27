@@ -88,7 +88,15 @@ pub unsafe fn sift_rs_eng_unnest_apply_tests(
             let nullable = nullables[k];
             let yes = yes_arr[k];
             let known = known_arr[k];
-            sift_rs_eng_unnest_apply_need(need, nullable, words, held, yes, known, mask);
+            sift_rs_eng_unnest_apply_need(
+                need,
+                nullable,
+                words,
+                opt_slice(held, words as usize),
+                opt_slice(yes, words as usize),
+                opt_slice(known, words as usize),
+                opt_slice_mut(mask, words as usize),
+            );
             if !flag_needed[k] {
                 continue;
             }
@@ -309,7 +317,7 @@ pub unsafe fn sift_rs_eng_unnest_union_arm(
     arm_ncols: c_int,
     col_map: *mut c_int,
     has_elems: bool,
-    elems_io: *mut bool,
+    elems_io: &mut bool,
     es_io: *mut SiftF1ElemSpecC,
     arm_es: *const SiftF1ElemSpecC,
     child_map: *mut c_int,

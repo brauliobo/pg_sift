@@ -385,7 +385,7 @@ pub(crate) unsafe fn test_scope_latest(fcinfo: *mut HostCallInfo) -> usize {
         } else {
             crate::f2::cube::route_api::sift_scope_latest(
                 &sc_ref.meta,
-                root,
+                &*root,
                 n,
                 false,
                 (&raw const sc_ref.entity).cast(),

@@ -31,6 +31,7 @@ use sift_f2_fsm::wire::{
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 const CHAIN_SLABS_OFF: usize = SIFT_PAGE_DATA_OFFSET + 16;
 const ROOT_SLABS_OFF: usize = SIFT_PAGE_DATA_OFFSET + SIFT_FSM_SLABS_OFF;
 #[inline]
@@ -170,7 +171,7 @@ fn index_slabs_inner(d: &mut CSiftFsmSlabDir) -> Result<(), SiftError> {
         sift_rs_fsm_index_slabs(
             d.slab,
             d.on,
-            hosts.as_ptr(),
+            opt_slice(hosts.as_ptr(), d.n as usize),
             d.n,
             d.has_free_bits,
             d.has_partial_bits,
@@ -321,7 +322,11 @@ pub(crate) unsafe fn sift_fsm_dir_find(d: *const CSiftFsmSlabDir, blk: u32) -> c
         let Some(dir) = d.as_ref() else {
             return -1;
         };
-        sift_rs_fsm_dir_find(dir.slab.cast::<*const SiftFsmSlab>(), dir.n, blk)
+        sift_rs_fsm_dir_find(
+            opt_slice(dir.slab.cast::<*const SiftFsmSlab>(), dir.n as usize),
+            dir.n,
+            blk,
+        )
     }
 }
 pub(crate) unsafe fn sift_fsm_dir_fits(d: *const CSiftFsmSlabDir, blk: u32) -> bool {
@@ -386,7 +391,7 @@ pub(crate) fn dir_take_inner(dir: &mut CSiftFsmSlabDir) -> Result<u32, SiftError
 }
 pub(crate) unsafe fn dir_add_inner(
     dir: &mut CSiftFsmSlabDir,
-    c: *mut CFsmCtx,
+    c: &CFsmCtx,
     start: u32,
     nblocks: u32,
 ) -> Result<(), SiftError> {
@@ -423,7 +428,7 @@ pub(crate) unsafe fn dir_add_inner(
                 (*dir_writable(dir, last)?).chain = start;
                 dir_changed(dir, last);
                 if last == 0 {
-                    set_chain_flag_inner(&*c, dir.x, true)?;
+                    set_chain_flag_inner(c, dir.x, true)?;
                 }
                 fsm_meta_mut(root).meta_free_count += nblocks - 1;
                 add_page_inner(dir, start, page, false)?;

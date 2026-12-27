@@ -41,7 +41,7 @@ pub(super) struct Place {
 pub(super) unsafe fn state_segment(
     st: &mut CSiftIndexState,
     i: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CSiftSegment, SiftStatus> {
     unsafe {
         let slot = st.priv_segs.add(i);
@@ -67,7 +67,7 @@ pub(super) unsafe fn en_make(
     kind: c_int,
     nchild: c_int,
     child: *mut *mut CEvalNode,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CEvalNode, SiftStatus> {
     unsafe {
         if nchild == 1 && kind != EN_NOT {
@@ -98,7 +98,7 @@ unsafe fn en_leaf(
     at: Place,
     phrase: *const CSiftQNode,
     field: u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CEvalNode, SiftStatus> {
     unsafe {
         let n = en_make(p, EN_LEAF, 0, ptr::null_mut(), err)?;
@@ -128,7 +128,7 @@ unsafe fn term_leaf(
     len: c_int,
     at: Place,
     phrase: *const CSiftQNode,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CEvalNode, SiftStatus> {
     unsafe {
         let t = &mut *crate::host::host_alloc_typed::<CSiftQNode>(p.mcxt, 1, true, false, err)?;
@@ -143,7 +143,7 @@ unsafe fn indexed_leaf(
     p: &mut CSiftPlan,
     n: &CSiftQNode,
     at: Place,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CEvalNode, SiftStatus> {
     let cap = ((n.textlen as usize) + 2).max(SIFT_MAX_TERM_BYTES + 1);
     let mut raw = ptr::null_mut();
@@ -181,7 +181,7 @@ unsafe fn relax_phrase(
     at: Place,
     over: bool,
     positions: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CEvalNode, SiftStatus> {
     let nt = n.nterms.max(0) as usize;
     unsafe {
@@ -270,7 +270,7 @@ pub(super) unsafe fn relax(
     over: bool,
     at: Place,
     sure: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CEvalNode, SiftStatus> {
     unsafe {
         status_ok(pg_check_stack(err))?;
@@ -379,7 +379,7 @@ pub(super) unsafe fn relax(
 }
 pub(super) unsafe fn complement_branch(
     n: *const CEvalNode,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         status_ok(pg_check_stack(err))?;

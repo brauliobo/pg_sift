@@ -117,7 +117,7 @@ fn copy_err_to_static(err: &[c_char; 200]) -> *const c_char {
     LOCAL_ERR[199].store(0, Ordering::Relaxed);
     LOCAL_ERR.as_ptr().cast::<c_char>()
 }
-pub unsafe fn sift_gpu_local_open(why: *mut *const c_char) -> *mut SiftVk {
+pub unsafe fn sift_gpu_local_open(why: &mut *const c_char) -> *mut SiftVk {
     unsafe {
         let (wm, mode, dev_name, cache_mb) =
             (work_mem, sift_gpu_mode, sift_gpu_device, sift_gpu_cache_mb);
@@ -129,7 +129,7 @@ pub unsafe fn sift_gpu_local_open(why: *mut *const c_char) -> *mut SiftVk {
             let vk = sift_vk_seat_follow(&mut dev.seat, dev_name, mode == SIFT_GPU_ON, cache_bytes);
             if vk.is_null() {
                 let err_ptr = copy_err_to_static(&dev.seat.err);
-                sift_pg_base::guard::write_opt(why, err_ptr);
+                *why = err_ptr;
                 return ptr::null_mut();
             }
             if dev.seat.opens != opens {

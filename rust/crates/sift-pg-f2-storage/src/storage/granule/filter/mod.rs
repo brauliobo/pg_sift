@@ -66,6 +66,7 @@ pub(crate) use fsst::*;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::granule_algo::{dict_lower_bound, dict_set_code_range, dict_set_equal_codes};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const FSST_SET_MIN: c_int = 4;
 #[inline]
@@ -556,7 +557,7 @@ fn cascade_set(
             return Err(e);
         }
         ptr::write_bytes(dense, 0, SIFT_CFILT_DENSE_WORDS);
-        sift_cf_set_i64_keys(keys, nn, set, nset, live, dense);
+        sift_cf_set_i64_keys(keys, nn, opt_slice(set, nset as usize), nset, live, dense);
         scope_free(keys);
         Ok(())
     }

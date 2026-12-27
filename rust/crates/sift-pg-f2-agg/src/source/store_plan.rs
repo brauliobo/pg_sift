@@ -59,7 +59,7 @@ unsafe fn f2as_excl_add_part_units(
     tv: *const CSiftPartTailView,
     version: u64,
     cd_view_off: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let mut p_ref = MaybeUninit::<CSiftParPartRef>::zeroed();
@@ -169,7 +169,12 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
         let scan = arg.cast::<CSiftStoreScan>();
         let mut dirty = [false; 2];
         sift_store_partition_dirty(tv.cast(), dirty.as_mut_ptr());
-        if !sift_store_partition_in_window(arg.cast(), tv.cast(), e.cast(), dirty.as_ptr()) {
+        if !sift_store_partition_in_window(
+            &*arg.cast::<CSiftStoreScan>(),
+            tv.cast(),
+            e.cast(),
+            dirty.as_ptr(),
+        ) {
             return;
         }
         let mut slab = MaybeUninit::<CSiftPartDesc>::zeroed();
@@ -223,7 +228,7 @@ pub(crate) unsafe fn f2as_excl_store_unit_rs(
         }
     }
 }
-pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: *mut SiftErrBuf) {
+pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &mut SiftErrBuf) {
     unsafe {
         let scan = s.cast::<CSiftStoreScan>();
         let out = out.cast::<CSiftParPlan>();
@@ -313,7 +318,12 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: *
                 let (e, tv) = (parts_arr.add(i), tails.add(i));
                 let mut dirty = [false; 2];
                 sift_store_partition_dirty(tv, dirty.as_mut_ptr());
-                if !sift_store_partition_in_window(s.cast(), tv, e, dirty.as_ptr()) {
+                if !sift_store_partition_in_window(
+                    &*s.cast::<CSiftStoreScan>(),
+                    tv,
+                    e,
+                    dirty.as_ptr(),
+                ) {
                     continue;
                 }
                 let mut cd_view_off = 0u32;
@@ -355,7 +365,7 @@ pub unsafe fn sift_r3_pg_store_par_stream(
     bytes: usize,
     emit: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> usize {
     unsafe {
         let scan = s.cast::<CSiftStoreScan>();

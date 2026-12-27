@@ -313,7 +313,7 @@ pub unsafe extern "C" fn sift_tomb_sync_all(rel: *mut sift_abi::HostRel, t: *mut
         pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir, true));
     }
 }
-pub unsafe fn sift_tomb_find(t: *const CSiftTombLog, key: u64, n: *mut c_int) -> *const CSiftTomb {
+pub unsafe fn sift_tomb_find(t: *const CSiftTombLog, key: u64, n: &mut c_int) -> *const CSiftTomb {
     unsafe { pg_global::result_out(ptr::null(), |res| sift_rs_f1_tomb_find(t, key, n, res)) }
 }
 pub unsafe fn sift_tomb_any(t: *const CSiftTombLog, lo: u64, hi: u64) -> bool {

@@ -40,7 +40,7 @@ unsafe fn group_counts_add(
     gc: &mut CSiftGroupCounts,
     keys: &[i64],
     nullmask: u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let nk = gc.nkeys as usize;
     unsafe {
@@ -161,7 +161,7 @@ unsafe fn attr_group_count_bits(
     out_mask: &mut [u64; SIFT_OFFMASK_WORDS],
     clear_matched: bool,
     gc: &mut CSiftGroupCounts,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     let mut added = 0i64;
     let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
@@ -212,7 +212,7 @@ unsafe fn count_group_grouped(
     verify: GroupVerifyFn,
     arg: *mut c_void,
     gc: &mut CSiftGroupCounts,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     unsafe {
         let plan = &*cc.plan;
@@ -288,7 +288,7 @@ unsafe fn count_group_grouped(
                         for col in 0..seg_ncols {
                             if (need_cols & (1u8 << col)) != 0 {
                                 load_seg_attr_col(
-                                    seg,
+                                    &mut *seg,
                                     &dc,
                                     b,
                                     col,
@@ -367,7 +367,7 @@ unsafe fn count_group_grouped(
     }
 }
 pub(crate) unsafe fn load_seg_attr_col(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
     b: i32,
     col: c_int,
@@ -389,7 +389,7 @@ unsafe fn verify_and_count_group_tid(
     ngcols: usize,
     gc: &mut CSiftGroupCounts,
     total: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
     let (mut nm, mut ok) = (0u8, false);
@@ -416,19 +416,19 @@ unsafe fn verify_and_count_group_tid(
 pub unsafe fn sift_rs_r3_eval_count_grouped(
     plan: *mut CSiftPlan,
     vis: *mut c_void,
-    gcols_ptr: *const c_int,
+    gcols_ptr: &[c_int],
     ngcols: c_int,
     verify: GroupVerifyFn,
     arg: *mut c_void,
     gc: *mut CSiftGroupCounts,
-    out_n: *mut i64,
-    err: *mut SiftErrBuf,
+    out_n: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(gc, 0, 1);
         let gc_ref = &mut *gc;
         gc_ref.nkeys = ngcols;
-        let gcols = core::slice::from_raw_parts(gcols_ptr, ngcols.max(0) as usize);
+        let gcols = gcols_ptr;
         let p = &*plan;
         if !p.heap && p.bridge.is_null() && p.npleaf == 0 {
             let mut cc = CountCtx {

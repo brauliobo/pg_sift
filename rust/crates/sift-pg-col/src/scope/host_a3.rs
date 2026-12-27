@@ -31,7 +31,7 @@ pub(super) unsafe fn resolve_precheck(
     out_count: &mut i64,
     out_owner: &mut u64,
     out_columnar: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (heap, idx) = (arg_heap, arg_index);
     let (mut count, mut spec_ptr) = (0, ptr::null_mut());
@@ -88,7 +88,7 @@ pub(super) unsafe fn sync_edges(
     arg_index: *mut sift_abi::HostRel,
     arg_keep: *mut c_void,
     arg_count: u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let rel = arg_index;
     let idx_oid = unsafe { sift_cpg_rel_oid(rel) };
@@ -176,7 +176,7 @@ pub(super) unsafe fn sync_edges(
 }
 pub(super) unsafe fn record_limits(
     arg_index: *mut sift_abi::HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let idx = arg_index;
     let (mut count, mut spec_ptr) = (0, ptr::null_mut());
@@ -207,7 +207,7 @@ pub(super) unsafe fn record_limits(
 }
 pub(super) unsafe fn alter_check_major(
     arg_index: *mut sift_abi::HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut mc_res = 0u64;
     crate::try_status!(unsafe { access::sift_cm_major(arg_index.cast(), &mut mc_res, eb) });
@@ -227,7 +227,7 @@ pub(super) unsafe fn alter_check_major(
 unsafe fn scope_spec(
     index: *mut sift_abi::HostRel,
     ordinal: i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let mut spec = ptr::null_mut();
     let status = unsafe { ffi::sift_sc_spec(index, ordinal as i32, &mut 0, &mut spec, eb) };
@@ -242,7 +242,7 @@ pub(super) unsafe fn scope_text_columns(
     arg_ordinal: i64,
     out_key_text: &mut bool,
     out_member_text: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let idx = arg_index;
     let s_ptr = match unsafe { scope_spec(idx, arg_ordinal, eb) } {
@@ -263,7 +263,7 @@ pub(super) unsafe fn stamp_key_of(
     arg_index: *mut sift_abi::HostRel,
     arg_ordinal: i64,
     out_stamp: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let idx = arg_index;
@@ -296,7 +296,7 @@ pub(super) unsafe fn init_scope_leaf(
     arg_defs: *mut c_void,
     arg_ordinal: i64,
     arg_column: i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let idx = arg_index;
@@ -357,7 +357,7 @@ pub(super) unsafe fn scope_kept_data(
     out_has_cols: &mut bool,
     out_attrs: &mut *mut c_void,
     out_count: &mut u64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let idx = arg_index;
@@ -417,7 +417,7 @@ pub(super) unsafe fn pairs_multiset_index(
     out_relation: &mut *mut c_void,
     out_member: &mut i64,
     out_key: &mut i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let sv = unsafe { read_spec(arg_spec, 0) };
     let hoid = unsafe { cm_rel_info(arg_index) }.heap_oid;
@@ -439,7 +439,7 @@ pub(super) unsafe fn pairs_multiset_index(
 pub(super) unsafe fn check_dup_hop_err(
     arg_spec: *mut c_void,
     arg_hop: i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sv = read_spec(arg_spec, arg_hop);
@@ -460,7 +460,7 @@ pub(super) unsafe fn check_dup_hop_err(
         )
     }
 }
-pub(super) unsafe fn check_max_cols_err(arg_limit: i64, eb: *mut SiftErrBuf) -> SiftStatus {
+pub(super) unsafe fn check_max_cols_err(arg_limit: i64, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         raise(
             3,
@@ -474,7 +474,7 @@ pub(super) unsafe fn check_max_cols_err(arg_limit: i64, eb: *mut SiftErrBuf) -> 
 pub(super) unsafe fn btree_unique(
     arg_btree: u64,
     out_unique: &mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut idx = ptr::null_mut();
     crate::try_status!(unsafe {

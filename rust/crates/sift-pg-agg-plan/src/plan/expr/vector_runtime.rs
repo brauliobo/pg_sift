@@ -54,8 +54,8 @@ pub struct CSiftVexprPat {
     pub pat_text: *mut c_void,
 }
 #[inline]
-unsafe fn record_data_exception(f: *mut CVexprFail, host_err: *mut c_void) {
-    let fr = unsafe { &mut *f };
+unsafe fn record_data_exception(f: &mut CVexprFail, host_err: *mut c_void) {
+    let fr = &mut *f;
     fr.host = host_err;
     fr.row = fr.at;
     fr.kind = E_HOST;
@@ -119,7 +119,7 @@ pub unsafe extern "C" fn vx_ext_num_arith(
                         eb,
                     ));
                     if !host_err.is_null() {
-                        record_data_exception(f, host_err);
+                        record_data_exception(&mut *f, host_err);
                         break 'outer;
                     }
                 }
@@ -381,8 +381,8 @@ unsafe fn like_pg_fb_row(
     bcx: *mut HostMemCtx,
     pat: &CSiftVexprPat,
     sb: &[u8],
-    f: *mut CVexprFail,
-    eb: *mut SiftErrBuf,
+    f: &mut CVexprFail,
+    eb: &mut SiftErrBuf,
 ) -> Result<Option<bool>, SiftStatus> {
     unsafe {
         let (mut hit, mut host_err) = (false, ptr::null_mut());
@@ -399,7 +399,7 @@ unsafe fn like_pg_fb_row(
         );
         st.into_result()?;
         if !host_err.is_null() {
-            record_data_exception(f, host_err);
+            record_data_exception(&mut *f, host_err);
             return Ok(None);
         }
         Ok(Some(hit))
@@ -414,7 +414,7 @@ unsafe fn run_str_match(
     m_v: *mut u64,
     m_k: *mut u64,
     f: *mut CVexprFail,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nw = words_for_rows(n);
@@ -458,12 +458,12 @@ unsafe fn run_str_match(
                     );
                     sift_pg_base::try_status!(st);
                     if !host_err.is_null() {
-                        record_data_exception(f, host_err);
+                        record_data_exception(&mut *f, host_err);
                         return SiftStatus::Ok;
                     }
                     hit
                 } else if !pat.ascii_fast || pat.shape == SIFT_LIKE_OTHER {
-                    match like_pg_fb_row(bcx, pat, sb, f, eb) {
+                    match like_pg_fb_row(bcx, pat, sb, &mut *f, eb) {
                         Ok(Some(v)) => v,
                         Ok(None) => return SiftStatus::Ok,
                         Err(st) => return st,
@@ -493,7 +493,7 @@ unsafe fn run_str_match(
                     } else if pat.c_ctype {
                         false
                     } else {
-                        match like_pg_fb_row(bcx, pat, sb, f, eb) {
+                        match like_pg_fb_row(bcx, pat, sb, &mut *f, eb) {
                             Ok(Some(v)) => v,
                             Ok(None) => return SiftStatus::Ok,
                             Err(st) => return st,
@@ -504,13 +504,11 @@ unsafe fn run_str_match(
                         pat.shape,
                         pat.c_ctype,
                         pat.nd.has_ik,
-                        pat.nd.bytes.cast_const(),
-                        pat.nd.len,
-                        sb.as_ptr(),
-                        sl,
+                        opt_slice(pat.nd.bytes.cast_const(), pat.nd.len as usize),
+                        opt_slice(sb.as_ptr(), sl as usize),
                     );
                     if rc < 0 {
-                        match like_pg_fb_row(bcx, pat, sb, f, eb) {
+                        match like_pg_fb_row(bcx, pat, sb, &mut *f, eb) {
                             Ok(Some(v)) => v,
                             Ok(None) => return SiftStatus::Ok,
                             Err(st) => return st,
@@ -617,7 +615,7 @@ pub unsafe extern "C" fn vx_ext_op_run(
                             break 'jloop;
                         }
                         if !host_err.is_null() {
-                            record_data_exception(f, host_err);
+                            record_data_exception(&mut *f, host_err);
                             break 'jloop;
                         }
                         if !isnull {
@@ -662,7 +660,7 @@ pub unsafe extern "C" fn vx_ext_op_run(
                         eb,
                     );
                     if s == SiftStatus::Ok && !uctx.host_err.is_null() {
-                        record_data_exception(f, uctx.host_err);
+                        record_data_exception(&mut *f, uctx.host_err);
                     }
                     s
                 } else {

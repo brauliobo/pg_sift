@@ -108,13 +108,13 @@ pub unsafe fn sift_r3_stage_stream_begin(
     Ok(())
 }
 pub unsafe fn sift_r3_stage_stream_chunk(
-    rb: *const CRowBuf,
+    rb: &CRowBuf,
     dels: *const CSliceStageDel,
     ndels: c_int,
     out: *mut sift_abi::HostBufFile,
     written_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    let (rb_ref, del_s) = unsafe { (&*rb, raw_slice(dels, ndels.max(0) as usize)) };
+    let (rb_ref, del_s) = unsafe { (rb, raw_slice(dels, ndels.max(0) as usize)) };
     if rb_ref.n == 0 {
         *written_out = 0;
         return Ok(());
@@ -137,7 +137,7 @@ pub unsafe fn sift_r3_stage_stream_chunk(
     *written_out = hsz + payload.len();
     Ok(())
 }
-pub unsafe fn sift_r3_stage_stream_end(
+pub fn sift_r3_stage_stream_end(
     out: *mut sift_abi::HostBufFile,
     written_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {

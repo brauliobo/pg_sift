@@ -8,7 +8,7 @@ use sift_pg_f2_storage::storage::abi::consts::BTEQUAL_STRATEGY;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 use sift_pg_f2_storage::storage::leaf::{pg_list_len, pg_list_nth};
-unsafe fn two_bt_eq(op: u32, vt: u32, err: *mut SiftErrBuf) -> bool {
+unsafe fn two_bt_eq(op: u32, vt: u32, err: &mut SiftErrBuf) -> bool {
     let mut bf = leaf::primitives::DefaultBtreeOpfamily::new(7, vt, true);
     if unsafe { bf.call(err) } != SiftStatus::Ok || bf.oid0 == 0 {
         return false;
@@ -27,7 +27,7 @@ struct BVar {
     attno: i16,
     vartype: u32,
 }
-unsafe fn two_bvar(tl: *mut c_void, slot: i16, err: *mut SiftErrBuf) -> Option<BVar> {
+unsafe fn two_bvar(tl: *mut c_void, slot: i16, err: &mut SiftErrBuf) -> Option<BVar> {
     let mut te = leaf::primitives::GetTleByResno::new(i32::from(slot), tl);
     if unsafe { te.call(err) } != SiftStatus::Ok || te.arg0.is_null() {
         return None;
@@ -55,7 +55,7 @@ unsafe fn two_op_pk(
     pli: *mut c_void,
     paramno: c_int,
     val_out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let lu = unsafe { node_view(l, true) };
     if lu.kind != 1 {
@@ -114,7 +114,7 @@ unsafe fn two_quals_pk(
     pli: *mut c_void,
     paramno: c_int,
     val_out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let n = pg_list_len(quals.cast());
@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_f2pg_two_ps_inspect<H>(
     pk_mode: bool,
     paramno: c_int,
     out: &mut CTwoPsStep,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe { ptr::write_bytes(out, 0, 1) };
     let ov = &mut *out;

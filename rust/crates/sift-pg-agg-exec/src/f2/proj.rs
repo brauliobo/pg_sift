@@ -8,6 +8,7 @@
 //!
 //! Backed by `sift_f2_agg::proj` and `sift_vec::float_ord::f8_cmp`.
 
+use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int};
 use core::slice;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
@@ -407,20 +408,17 @@ fn proj_match_sort(
 /// `spec` must hold `n` valid `CSiftProjSpec` pointers; `cols` and `q` must be valid.
 #[cfg(feature = "host-pg")]
 pub unsafe fn sift_agg_proj_pick_sort(
-    spec: *const *const CSiftProjSpec,
+    spec: &[*const CSiftProjSpec],
     n: c_int,
     cols_ref: &CSiftProjColumns,
     q_ref: &CSiftAggProjQuery,
 ) -> c_int {
-    if spec.is_null() || n <= 0 {
+    if spec.is_empty() || n <= 0 {
         return -1;
     }
     let mut best: c_int = -1;
     let mut best_use = CSiftAggSortUse::default();
-    for (i, &sp) in unsafe { sift_pg_base::guard::opt_slice(spec, n as usize) }
-        .iter()
-        .enumerate()
-    {
+    for (i, &sp) in spec.iter().enumerate() {
         if sp.is_null() {
             continue;
         }
@@ -546,8 +544,8 @@ fn sort_cost(
         let nparts = parts_hdr.nparts.max(0) as usize;
         let nlinks = parts_hdr.nlinks.max(0) as usize;
         let (parts, links, serve) = (
-            crate::guard::opt_slice(parts_hdr.parts, nparts),
-            crate::guard::opt_slice(parts_hdr.links, nlinks),
+            opt_slice(parts_hdr.parts, nparts),
+            opt_slice(parts_hdr.links, nlinks),
             slice::from_raw_parts(c.serve, base.len()),
         );
 

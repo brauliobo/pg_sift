@@ -53,6 +53,7 @@ use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 mod overlay_ingest;
@@ -496,7 +497,13 @@ pub unsafe extern "C" fn sift_f2s_rowset_member_sink(
             return;
         }
         let a = &*a_ptr;
-        let run = sift_rs_f2b_rowset_run_of(a.member, a.n, a.run_first, a.nruns, member);
+        let run = sift_rs_f2b_rowset_run_of(
+            a.member,
+            a.n,
+            opt_slice(a.run_first, (a.nruns as usize) + 1),
+            a.nruns,
+            member,
+        );
         if run != u32::MAX {
             sift_f2s_rowset_run_sink(a_ptr.cast(), run, span, k.cast());
         }
@@ -518,17 +525,14 @@ pub unsafe extern "C" fn sift_f2s_key_runs(
         let mut runs = ptr::null_mut();
         crate::pg_result(p.rel, || {
             sift_rs_f2b_key_runs(
-                a.key_val,
+                opt_slice(a.key_val, a.nkeys as usize),
                 a.key_off,
                 a.nkeys,
-                a.key_run,
-                nkr,
-                a.member,
-                a.n,
+                opt_slice(a.key_run, nkr as usize),
+                opt_slice(a.member, a.n as usize),
                 a.run_first,
                 a.nruns,
-                p.pair_changed,
-                p.npair_changed,
+                opt_slice(p.pair_changed, p.npair_changed as usize),
                 key,
                 over_owns_cb,
                 p_ptr.cast(),

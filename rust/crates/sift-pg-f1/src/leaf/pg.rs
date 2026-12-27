@@ -14,7 +14,7 @@ pub(crate) fn checked<T>((status, value): (SiftStatus, T)) -> Result<T, SiftStat
 }
 #[inline]
 pub(crate) fn run<T: Default>(
-    call: impl FnOnce(*mut SiftErrBuf) -> (SiftStatus, T),
+    call: impl FnOnce(&mut SiftErrBuf) -> (SiftStatus, T),
 ) -> Result<T, SiftError> {
     crate::common::host_out(T::default(), |out, err| {
         let (status, value) = call(err);

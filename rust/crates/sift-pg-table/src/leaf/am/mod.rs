@@ -90,7 +90,7 @@ pub unsafe fn am_set_new_filelocator_try(
     fx: *mut u32,
     mm: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let natts = unsafe { crate::leaf::aux::def_natts(rel) };
+    let natts = crate::leaf::aux::def_natts(rel);
     let mut live = 0;
     for a in 1..=natts {
         let mut io = CSiftF2PgIo {

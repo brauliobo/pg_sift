@@ -10,12 +10,7 @@ use crate::plan::host::rewrite as nodes;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
 use sift_host::SiftError;
-fn push_bytes(s: &mut Vec<u8>, ptr: *const u8, len: usize) {
-    if len == 0 || ptr.is_null() {
-        return;
-    }
-    s.extend_from_slice(unsafe { core::slice::from_raw_parts(ptr, len) });
-}
+use sift_pg_base::guard::opt_slice;
 fn push_cstr(s: &mut Vec<u8>, p: *const c_char) {
     if p.is_null() {
         s.extend_from_slice(&(-1i32).to_le_bytes());
@@ -60,10 +55,10 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
             for v in [ncolumns, nkeycolumns, pred_ok] {
                 s.extend_from_slice(&v.to_le_bytes());
             }
-            push_bytes(&mut s, u2p(i1[0]), ncolumns as usize * 4);
-            push_bytes(&mut s, u2p(i1[1]), nkeycolumns as usize * 4);
-            push_bytes(&mut s, u2p(i1[2]), nkeycolumns as usize * 4);
-            push_bytes(&mut s, u2p(i1[3]), nkeycolumns as usize * 4);
+            s.extend_from_slice(opt_slice(u2p(i1[0]), ncolumns as usize * 4));
+            s.extend_from_slice(opt_slice(u2p(i1[1]), nkeycolumns as usize * 4));
+            s.extend_from_slice(opt_slice(u2p(i1[2]), nkeycolumns as usize * 4));
+            s.extend_from_slice(opt_slice(u2p(i1[3]), nkeycolumns as usize * 4));
             s.extend_from_slice(&h0.to_le_bytes());
             s.extend_from_slice(&h1.to_le_bytes());
         } else {
@@ -74,14 +69,13 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
             };
             s.extend_from_slice(&nm.to_le_bytes());
             if nm != 0 {
-                push_bytes(&mut s, p.tab_att.cast(), usize::from(nm) * 2);
+                s.extend_from_slice(opt_slice(p.tab_att.cast(), usize::from(nm) * 2));
             }
             if !p.sch.att_opfamily.is_null() && p.sch.natts > 0 {
-                push_bytes(
-                    &mut s,
+                s.extend_from_slice(opt_slice(
                     p.sch.att_opfamily.add(1).cast(),
                     p.sch.natts as usize * 4,
-                );
+                ));
             }
         }
         for i in 0..natts {
@@ -108,14 +102,14 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
         s.extend_from_slice(&fl);
         for (flag, ptr) in [(fl[1], p.sch.att_first), (fl[2], p.sch.att_nleaves)] {
             if flag != 0 && p.sch.natts > 0 {
-                push_bytes(&mut s, ptr.cast(), (p.sch.natts as usize + 1) * 4);
+                s.extend_from_slice(opt_slice(ptr.cast(), (p.sch.natts as usize + 1) * 4));
             }
         }
         if fl[3] != 0 {
-            push_bytes(&mut s, p.sch.leaf_kinds.cast(), ncols * 4);
+            s.extend_from_slice(opt_slice(p.sch.leaf_kinds.cast(), ncols * 4));
         }
         if fl[4] != 0 {
-            push_bytes(&mut s, p.sch.leaf_hints, ncols);
+            s.extend_from_slice(opt_slice(p.sch.leaf_hints, ncols));
         }
         if fl[5] != 0 {
             let n = if !p.colrel.is_null() {
@@ -129,9 +123,9 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
                 && !p.leaves.nleaves.is_null()
                 && !p.leaves.json.is_null()
             {
-                push_bytes(&mut s, p.leaves.first.add(1).cast(), n as usize * 4);
-                push_bytes(&mut s, p.leaves.nleaves.add(1).cast(), n as usize * 4);
-                push_bytes(&mut s, p.leaves.json.add(1).cast(), n as usize);
+                s.extend_from_slice(opt_slice(p.leaves.first.add(1).cast(), n as usize * 4));
+                s.extend_from_slice(opt_slice(p.leaves.nleaves.add(1).cast(), n as usize * 4));
+                s.extend_from_slice(opt_slice(p.leaves.json.add(1).cast(), n as usize));
             }
         }
         if ncols > 0 && sch_info[2] != 0 {
@@ -158,14 +152,14 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
                 let mcol = (&raw const l.member_col).cast::<u8>();
                 let mkey = (&raw const l.meas_key).cast::<u8>();
                 let hdr_len = mkey.offset_from(mcol) as usize;
-                push_bytes(&mut s, mcol, hdr_len);
+                s.extend_from_slice(opt_slice(mcol, hdr_len));
                 for m in 0..l.nmeas as usize {
                     push_cstr(&mut s, l.meas_key[m].as_ptr());
                 }
                 s.extend_from_slice(&l.ndims.to_le_bytes());
                 let dim_hdr = core::mem::offset_of!(CSiftScopeLayoutDim, flags);
                 for k in 0..l.ndims as usize {
-                    push_bytes(&mut s, (&raw const l.dims[k]).cast(), dim_hdr);
+                    s.extend_from_slice(opt_slice((&raw const l.dims[k]).cast(), dim_hdr));
                     for f in 0..l.dims[k].nflags as usize {
                         push_cstr(&mut s, l.dims[k].flags[f].as_ptr());
                     }
@@ -174,13 +168,13 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: u64) -> Result<Vec<u8>, SiftError>
                 for r in 0..l.nrollups as usize {
                     let sz = core::mem::size_of_val(&l.rollups[r].nd) + l.rollups[r].nd as usize;
                     let _ = core::mem::size_of::<CSiftScopeLayoutRollup>();
-                    push_bytes(&mut s, (&raw const l.rollups[r]).cast(), sz);
+                    s.extend_from_slice(opt_slice((&raw const l.rollups[r]).cast(), sz));
                 }
                 let _ = base;
             }
         }
         if d0[2] != 0 && d0[3] > 0 {
-            push_bytes(&mut s, u2p(d0[2]), d0[3] as usize);
+            s.extend_from_slice(opt_slice(u2p(d0[2]), d0[3] as usize));
         }
         Ok(s)
     }

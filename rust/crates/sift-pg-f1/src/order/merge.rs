@@ -730,7 +730,7 @@ pub(crate) unsafe fn sift_rs_colk_merge(
     Ok(())
 }
 #[inline]
-unsafe fn sift_r3_ord_bound_unpack(ctx: *const OrderCtxC, b: *const u8, bk: *mut BoundKeyC) {
+unsafe fn sift_r3_ord_bound_unpack(ctx: &OrderCtxC, b: *const u8, bk: *mut BoundKeyC) {
     unsafe { crate::core::order_bound::sift_colk_bound_unpack(ctx, b.cast(), bk) }
 }
 #[inline]

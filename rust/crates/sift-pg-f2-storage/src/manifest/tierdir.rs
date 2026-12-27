@@ -103,7 +103,7 @@ impl TierEditCtx<'_> {
         self.t.state.pages_read += 1;
         Ok(page)
     }
-    unsafe fn write_tier_pages<T>(
+    fn write_tier_pages<T>(
         &mut self,
         items: &[T],
         cap_per_page: usize,
@@ -142,47 +142,43 @@ impl TierEditCtx<'_> {
         write_pages_inner(self.rel, &blks, &imgs)?;
         Ok(keys)
     }
-    unsafe fn write_leaf_pages(
+    fn write_leaf_pages(
         &mut self,
         refs: &[SiftTierPartRef],
     ) -> Result<Vec<SiftTierDirKey>, SiftError> {
-        unsafe {
-            self.write_tier_pages(
-                refs,
-                SIFT_TIERDIR_CAP,
-                |page_buf, pgen, ver, slice_refs, blk| {
-                    format_tier_leaf(page_buf, pgen, ver, slice_refs)?;
-                    Ok(SiftTierDirKey {
-                        min_gen: slice_refs[0].part_gen,
-                        max_gen: slice_refs[slice_refs.len() - 1].part_gen,
-                        child_blk: blk,
-                        nrefs: slice_refs.len() as u32,
-                    })
-                },
-            )
-        }
+        self.write_tier_pages(
+            refs,
+            SIFT_TIERDIR_CAP,
+            |page_buf, pgen, ver, slice_refs, blk| {
+                format_tier_leaf(page_buf, pgen, ver, slice_refs)?;
+                Ok(SiftTierDirKey {
+                    min_gen: slice_refs[0].part_gen,
+                    max_gen: slice_refs[slice_refs.len() - 1].part_gen,
+                    child_blk: blk,
+                    nrefs: slice_refs.len() as u32,
+                })
+            },
+        )
     }
-    unsafe fn write_int_pages(
+    fn write_int_pages(
         &mut self,
         level: u16,
         children: &[SiftTierDirKey],
     ) -> Result<Vec<SiftTierDirKey>, SiftError> {
-        unsafe {
-            self.write_tier_pages(
-                children,
-                SIFT_TIERDIR_INT_CAP,
-                |page_buf, pgen, ver, slice_kids, blk| {
-                    format_tier_interior(page_buf, pgen, ver, level, slice_kids)?;
-                    let sum: u32 = slice_kids.iter().map(|k| k.nrefs).sum();
-                    Ok(SiftTierDirKey {
-                        min_gen: slice_kids[0].min_gen,
-                        max_gen: slice_kids[slice_kids.len() - 1].max_gen,
-                        child_blk: blk,
-                        nrefs: sum,
-                    })
-                },
-            )
-        }
+        self.write_tier_pages(
+            children,
+            SIFT_TIERDIR_INT_CAP,
+            |page_buf, pgen, ver, slice_kids, blk| {
+                format_tier_interior(page_buf, pgen, ver, level, slice_kids)?;
+                let sum: u32 = slice_kids.iter().map(|k| k.nrefs).sum();
+                Ok(SiftTierDirKey {
+                    min_gen: slice_kids[0].min_gen,
+                    max_gen: slice_kids[slice_kids.len() - 1].max_gen,
+                    child_blk: blk,
+                    nrefs: sum,
+                })
+            },
+        )
     }
     unsafe fn edit_node(
         &mut self,

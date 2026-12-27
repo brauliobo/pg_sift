@@ -1,4 +1,4 @@
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice_mut;
 use core::ffi::{c_char, c_int};
 use sift_f1_col::choices_logic::{
     ChoiceSummaryItem, after_auto, choice_kind_bit, filter_point_tid_list, format_choices_notice,
@@ -31,10 +31,10 @@ pub(crate) unsafe fn sift_rs_ch_split_paths(
     paths: *const c_char,
     js_buf: *mut c_char,
     js_cap: usize,
-    js_need_out: *mut usize,
+    js_need_out: &mut usize,
     ar_buf: *mut c_char,
     ar_cap: usize,
-    ar_need_out: *mut usize,
+    ar_need_out: &mut usize,
 ) {
     unsafe {
         let raw = opt_cstr(paths).unwrap_or("");
@@ -66,25 +66,20 @@ pub(crate) fn sift_rs_ch_order_minor(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_ch_format_notice(
     name: *const c_char,
-    kind_bits: *const c_int,
-    choices: *const *const c_char,
-    values: *const *const c_char,
+    kind_bits: &[c_int],
+    choices: &[*const c_char],
+    values: &[*const c_char],
     n: c_int,
     head_buf: *mut c_char,
     head_cap: usize,
-    head_need_out: *mut usize,
+    head_need_out: &mut usize,
     detail_buf: *mut c_char,
     detail_cap: usize,
-    detail_need_out: *mut usize,
+    detail_need_out: &mut usize,
 ) -> bool {
     unsafe {
         let nu = n.max(0) as usize;
-        let (nm, kbs, chs, vls) = (
-            opt_cstr(name).unwrap_or(""),
-            opt_slice(kind_bits, nu),
-            opt_slice(choices, nu),
-            opt_slice(values, nu),
-        );
+        let (nm, kbs, chs, vls) = (opt_cstr(name).unwrap_or(""), kind_bits, choices, values);
         let mut items = Vec::with_capacity(nu);
         for i in 0..nu {
             let (ch, vl) = (
@@ -114,36 +109,36 @@ pub(crate) unsafe fn sift_rs_col_format_caps(
     fixed: bool,
     keyauto: bool,
     ndims: c_int,
-    dim_labels: *const *const c_char,
-    with_dim: *const u32,
+    dim_labels: &[*const c_char],
+    with_dim: &[u32],
     ncols: c_int,
-    col_labels: *const *const c_char,
-    col_pres: *const bool,
-    bloom: *const u32,
-    no_set: *const u32,
-    no_pres: *const u32,
+    col_labels: &[*const c_char],
+    col_pres: &[bool],
+    bloom: &[u32],
+    no_set: &[u32],
+    no_pres: &[u32],
     nrolls: c_int,
-    roll_labels: *const *const c_char,
-    roll_is_rows: *const bool,
-    with_roll: *const u32,
+    roll_labels: &[*const c_char],
+    roll_is_rows: &[bool],
+    with_roll: &[u32],
     out_buf: *mut c_char,
     out_cap: usize,
 ) -> usize {
     unsafe {
-        let nd = ndims.max(0) as usize;
-        let nc = ncols.max(0) as usize;
-        let nr = nrolls.max(0) as usize;
+        let _nd = ndims.max(0) as usize;
+        let _nc = ncols.max(0) as usize;
+        let _nr = nrolls.max(0) as usize;
         let (dls_p, wd, cls_p, cpr, bl, ns, np, rls_p, rir, wr) = (
-            opt_slice(dim_labels, nd),
-            opt_slice(with_dim, nd),
-            opt_slice(col_labels, nc),
-            opt_slice(col_pres, nc),
-            opt_slice(bloom, nc),
-            opt_slice(no_set, nc),
-            opt_slice(no_pres, nc),
-            opt_slice(roll_labels, nr),
-            opt_slice(roll_is_rows, nr),
-            opt_slice(with_roll, nr),
+            dim_labels,
+            with_dim,
+            col_labels,
+            col_pres,
+            bloom,
+            no_set,
+            no_pres,
+            roll_labels,
+            roll_is_rows,
+            with_roll,
         );
         let to_strs = |ptrs: &[*const c_char]| -> Vec<&str> {
             ptrs.iter().map(|&p| opt_cstr(p).unwrap_or("")).collect()

@@ -357,7 +357,7 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
     h_p: *const c_void,
     b_p: *const c_void,
     i: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         let (h, b) = (
@@ -531,7 +531,7 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut c_void, b_p: *mut c_void) 
         }
     }
 }
-pub unsafe fn sift_r3_pg_host_assert_plan_hydrated(plan: *const c_void, err: *mut SiftErrBuf) {
+pub unsafe fn sift_r3_pg_host_assert_plan_hydrated(plan: *const c_void, err: &mut SiftErrBuf) {
     unsafe {
         if plan.is_null() || { (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).tails }
             .is_null()
@@ -556,7 +556,7 @@ unsafe fn f2as_excl_scan_rest(
     fn_cb: *const c_void,
     arg: *mut c_void,
     is_col: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let h = &*h_p.cast::<CSiftAggProjHost>();
@@ -667,7 +667,7 @@ pub unsafe fn sift_r3_pg_host_scan_rest_col(
     nleaves: c_int,
     fn_cb: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe { f2as_excl_scan_rest(h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, true, err) }
 }
@@ -680,7 +680,7 @@ pub unsafe fn sift_r3_pg_host_scan_rest_table(
     nleaves: c_int,
     fn_cb: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         f2as_excl_scan_rest(

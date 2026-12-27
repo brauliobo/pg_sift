@@ -199,8 +199,7 @@ pub unsafe fn build_window_spec(
         } else {
             (0, 0)
         };
-        (*out).win.has_frame =
-            sift_rs_win_decode_frame_bits(fbits, so, eo, &raw mut (*out).win.frame);
+        (*out).win.has_frame = sift_rs_win_decode_frame_bits(fbits, so, eo, &mut (*out).win.frame);
         if sift_agg_winx_wanted(funcs.cast(), (*out).win.has_frame || !frames.is_null()) {
             (*out).winx = palloc0(size_of::<CSiftAggWinx>())?.cast();
         }

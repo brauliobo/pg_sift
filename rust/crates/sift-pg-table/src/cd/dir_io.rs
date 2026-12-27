@@ -23,6 +23,8 @@ use sift_pg_base::abi::consts_shared::SIFT_CDLA_TID_ONLY;
 use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_SCOPE;
 use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_TIME0;
 use sift_pg_base::abi::consts_shared::SIFT_CDPG_DIRTY_TIME1;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
 #[inline]
 const fn anchor_flags_of(page_flags: u16) -> u16 {
@@ -138,11 +140,9 @@ pub unsafe fn sift_rs_cddir_cov_batches_extract(
             let part = &*parts.add(i as usize);
             let k = if !part.bytes.is_null() {
                 sift_cddir_cov_extract_records(
-                    part.bytes,
-                    part.nbytes,
+                    opt_slice(part.bytes, part.nbytes as usize),
                     ord,
-                    tmp.as_mut_ptr(),
-                    SIFT_CDCOV_PAGE_CAP as u32,
+                    opt_slice_mut(tmp.as_mut_ptr(), (SIFT_CDCOV_PAGE_CAP as u32) as usize),
                 )
             } else {
                 let mut k_blk = 0u32;
@@ -249,8 +249,8 @@ pub unsafe fn sift_rs_cddir_cov_promote_entries(
     n: c_int,
     reader: *const CSiftColDeltaPageReader,
     entries: *mut CSiftColDeltaDirEntry,
-    cov_out: *mut *mut CSiftCdCoverage,
-    ncov_out: *mut u32,
+    cov_out: &mut *mut CSiftCdCoverage,
+    ncov_out: &mut u32,
     min_xid: *mut u64,
     max_xid: *mut u64,
     why_out: *mut *const c_char,
@@ -283,8 +283,7 @@ pub unsafe fn sift_rs_cddir_cov_promote_entries(
             let k = sift_cddir_cov_extract_page(
                 p_ptr,
                 i as u16,
-                tmp.as_mut_ptr(),
-                SIFT_CDCOV_PAGE_CAP as u32,
+                opt_slice_mut(tmp.as_mut_ptr(), (SIFT_CDCOV_PAGE_CAP as u32) as usize),
             );
             *entries.add(i as usize) = sift_cddir_entry_of_page(blk, p_ptr);
             if *min_xid == 0 || (p_min != 0 && p_min < *min_xid) {

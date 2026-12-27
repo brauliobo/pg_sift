@@ -246,7 +246,7 @@ pub fn allocset_create(
 /// `err` must be a valid writable `SiftErrBuf`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn palloc_typed<T>(count: usize, err: *mut SiftErrBuf) -> Result<*mut T, SiftStatus> {
+pub unsafe fn palloc_typed<T>(count: usize, err: &mut SiftErrBuf) -> Result<*mut T, SiftStatus> {
     let mut raw = ptr::null_mut();
     // SAFETY: allocates `count * size_of::<T>()` bytes under `SIFT_HOST_TRY`.
     let st = unsafe { crate::scan::palloc_try(count * core::mem::size_of::<T>(), &mut raw, err) };
@@ -263,7 +263,7 @@ pub unsafe fn palloc_typed<T>(count: usize, err: *mut SiftErrBuf) -> Result<*mut
 /// `err` must be a valid writable `SiftErrBuf`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn palloc0_typed<T>(count: usize, err: *mut SiftErrBuf) -> Result<*mut T, SiftStatus> {
+pub unsafe fn palloc0_typed<T>(count: usize, err: &mut SiftErrBuf) -> Result<*mut T, SiftStatus> {
     let mut raw = ptr::null_mut();
     // SAFETY: allocates `count * size_of::<T>()` zeroed bytes under `SIFT_HOST_TRY`.
     let st = unsafe { crate::scan::palloc0_try(count * core::mem::size_of::<T>(), &mut raw, err) };
@@ -283,7 +283,7 @@ pub unsafe fn palloc0_typed<T>(count: usize, err: *mut SiftErrBuf) -> Result<*mu
 pub unsafe fn alloc_in_typed<T>(
     cx: *mut HostMemCtx,
     count: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
     let mut raw = ptr::null_mut();
     // SAFETY: allocates `count * size_of::<T>()` bytes in `cx` under `SIFT_HOST_TRY`.
@@ -305,7 +305,7 @@ pub unsafe fn alloc_in_typed<T>(
 pub unsafe fn alloc_zero_in_typed<T>(
     cx: *mut HostMemCtx,
     count: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
     let mut raw = ptr::null_mut();
     // SAFETY: allocates `count * size_of::<T>()` zeroed bytes in `cx` under `SIFT_HOST_TRY`.

@@ -164,7 +164,7 @@ unsafe fn route_vacuum_common(
     index: *mut HostRel,
     stats: *mut c_void,
     out: *mut *mut c_void,
-    run_fn: impl FnOnce(*mut *mut c_void, *mut SiftErrBuf) -> SiftStatus,
+    run_fn: impl FnOnce(*mut *mut c_void, &mut SiftErrBuf) -> SiftStatus,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut skip = false;

@@ -236,7 +236,7 @@ pub(crate) unsafe fn sift_f2s_map_part_exact(
     unsafe {
         let rel = crate::scope::store::parts_rel(p.cast());
         crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_map_part_exact(p, s, m, &mut ret_val, eb)
+            sift_rs_f2b_map_part_exact(p, s, &*m, &mut ret_val, eb)
         });
     }
     ret_val
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_f2s_granule_elems(
     want: *const bool,
     parent: i32,
     child: i32,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> *mut CSiftStrCell {
     let mut ret_val = ptr::null_mut();
     unsafe {

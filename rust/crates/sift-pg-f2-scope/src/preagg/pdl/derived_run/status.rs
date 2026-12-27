@@ -188,7 +188,7 @@ pub(crate) unsafe fn sift_host_derived_publish_hooks(
         Ok(())
     });
 }
-pub(crate) unsafe fn sift_host_derived_now_and_io(io_snap_out: *mut c_void) -> i64 {
+pub(crate) fn sift_host_derived_now_and_io(io_snap_out: *mut c_void) -> i64 {
     pg_call_val(|| {
         let a = sift_pdl_pg_get_current_timestamp(io_snap_out)?;
         Ok(a)

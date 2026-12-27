@@ -40,8 +40,8 @@ impl PairMapSource for FfiPairMapSrc<'_> {
 pub unsafe fn sift_rs_f2a_spm_owners(
     pm: *const SiftScopePairMapC,
     member: i64,
-    out: *mut SiftScopeOwnersC,
-    err: *mut SiftErrBuf,
+    out: &mut SiftScopeOwnersC,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { spm_owners_res(pm, member, &mut *out, err) }
 }
@@ -80,10 +80,10 @@ pub(crate) unsafe fn spm_next_res(
     }
 }
 pub unsafe fn sift_rs_f2a_spm_next(
-    it: *mut SiftScopeOwnersC,
-    ord: *mut u32,
+    it: &mut SiftScopeOwnersC,
+    ord: &mut u32,
     has_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { spm_next_res(&mut *it, &mut *ord, &mut *has_out, err) }
 }
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_f2a_spm_owns_key(
     member: i64,
     key: i64,
     owns_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = crate::f2::cube::empty_owners();
     unsafe {
@@ -195,7 +195,7 @@ pub unsafe fn sift_rs_f2a_spm_primary_key(
     member: i64,
     multi: *mut bool,
     key_out: &mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut it = crate::f2::cube::empty_owners();
     unsafe {
@@ -258,14 +258,14 @@ unsafe fn diff_ffi_pairmaps(
     diff_pair_maps(&sa, &sb)
 }
 pub unsafe fn sift_rs_f2a_spm_diff(
-    a: *const SiftScopePairMapC,
+    a: &SiftScopePairMapC,
     b: *const SiftScopePairMapC,
     dirty_out: &mut *mut SiftScopeDirtyC,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let pairs = sift_pg_base::try_status!(value, diff_ffi_pairmaps(&*a, &*b, err));
+        let pairs = sift_pg_base::try_status!(value, diff_ffi_pairmaps(a, &*b, err));
         let groups = group_pairs_by_key(&pairs);
         {
             let members = palloc(pairs.len().max(1) * size_of::<i64>(), false).cast::<i64>();

@@ -14,6 +14,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 #[inline]
 pub(crate) fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {
     let n = nsb as usize;
@@ -244,7 +245,7 @@ pub(crate) unsafe fn cseg_cube_impl(
 pub(crate) unsafe fn cseg_ecube_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
-    len_out: *mut u32,
+    len_out: &mut u32,
 ) -> Result<*const u8, SiftError> {
     unsafe {
         let h = &*seg_pagg_header_impl(seg)?;
@@ -274,7 +275,7 @@ pub(crate) unsafe fn cseg_rollup_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
     list: c_int,
-    len_out: *mut u32,
+    len_out: &mut u32,
 ) -> Result<*const u8, SiftError> {
     unsafe {
         let mut elen = 0u32;
@@ -283,7 +284,13 @@ pub(crate) unsafe fn cseg_rollup_impl(
             *len_out = 0;
             return Ok(ptr::null());
         }
-        let r = sift_cpagg_elem_cube((*seg).schema, e, elen, list, len_out);
+        let r = sift_cpagg_elem_cube(
+            (*seg).schema,
+            opt_slice(e, elen as usize),
+            elen,
+            list,
+            len_out,
+        );
         if *len_out == u32::MAX {
             return Err(seg_corrupt(format!(
                 "The rollups of unit {u} do not decode."
@@ -295,10 +302,10 @@ pub(crate) unsafe fn cseg_rollup_impl(
 /* ---------- FFI entrypoints ---------- */
 pub unsafe fn sift_rs_seg_pagg_header(
     seg: *mut SiftColSegmentC,
-    out: *mut *const PaggHeaderHeadC,
+    out: &mut *const PaggHeaderHeadC,
 ) -> Result<(), SiftError> {
     let p = unsafe { seg_pagg_header_impl(seg)? };
-    unsafe { *out = p };
+    *out = p;
     Ok(())
 }
 pub unsafe fn sift_rs_seg_unit_blob(
@@ -308,10 +315,10 @@ pub unsafe fn sift_rs_seg_unit_blob(
     dir_off: u64,
     bytes: u64,
     dir: *mut *mut u64,
-    buf: *mut *mut u8,
-    cap: *mut usize,
-    len: *mut u32,
-    out: *mut *const u8,
+    buf: &mut *mut u8,
+    cap: &mut usize,
+    len: &mut u32,
+    out: &mut *const u8,
 ) -> Result<(), SiftError> {
     unsafe {
         let p = seg_unit_blob_part(seg, n, u, dir_off, bytes, dir, buf, cap, 0, u64::MAX, len)?;
@@ -393,11 +400,11 @@ pub unsafe fn sift_rs_cseg_cube(
 pub(crate) unsafe fn sift_rs_cseg_ecube(
     seg: *mut SiftColSegmentC,
     u: u32,
-    len: *mut u32,
-    out: *mut *const u8,
+    len: &mut u32,
+    out: &mut *const u8,
 ) -> Result<(), SiftError> {
     let p = unsafe { cseg_ecube_impl(seg, u, len)? };
-    unsafe { *out = p };
+    *out = p;
     Ok(())
 }
 pub(super) unsafe fn read_monotone_u64_dir(
@@ -427,8 +434,8 @@ unsafe fn read_xcube_blob(
     seg: *mut SiftColSegmentC,
     u: u32,
     is_elem: bool,
-    len: *mut u32,
-    out: *mut *const u8,
+    len: &mut u32,
+    out: &mut *const u8,
 ) -> Result<(), SiftError> {
     unsafe {
         let h = &*seg_pagg_header_impl(seg)?;
@@ -462,8 +469,8 @@ pub(crate) unsafe fn sift_rs_cseg_xcube(
 pub(crate) unsafe fn sift_rs_cseg_xecube(
     seg: *mut SiftColSegmentC,
     u: u32,
-    len: *mut u32,
-    out: *mut *const u8,
+    len: &mut u32,
+    out: &mut *const u8,
 ) -> Result<(), SiftError> {
     unsafe { read_xcube_blob(seg, u, true, len, out) }
 }
@@ -471,11 +478,11 @@ pub(crate) unsafe fn sift_rs_cseg_rollup(
     seg: *mut SiftColSegmentC,
     u: u32,
     list: c_int,
-    len: *mut u32,
-    out: *mut *const u8,
+    len: &mut u32,
+    out: &mut *const u8,
 ) -> Result<(), SiftError> {
     let p = unsafe { cseg_rollup_impl(seg, u, list, len)? };
-    unsafe { *out = p };
+    *out = p;
     Ok(())
 }
 pub(crate) unsafe fn sift_rs_cseg_rollup_bytes(
@@ -509,8 +516,8 @@ pub(crate) unsafe fn sift_rs_cseg_dim_cube(
     seg: *mut SiftColSegmentC,
     u: u32,
     dim: c_int,
-    len: *mut u32,
-    out: *mut *const u8,
+    len: &mut u32,
+    out: &mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let list = (*(*(*seg).schema).cols.add(dim as usize)).parent;

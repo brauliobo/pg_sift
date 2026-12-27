@@ -279,7 +279,7 @@ pub unsafe fn sift_rs_f2a_em_out_finish(eo: *mut EmOutC, err: *mut SiftErrBuf) -
 pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
     sec: *const SiftScopeSectionC,
     hdr: *mut SiftScopeEntityMonthHeaderC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -315,8 +315,8 @@ pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
 }
 pub unsafe fn sift_rs_f2a_em_has_parts(
     sec: *const SiftScopeSectionC,
-    has_out: *mut bool,
-    err: *mut SiftErrBuf,
+    has_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut hdr, mut ok) = (SiftScopeEntityMonthHeaderC::default(), false);
@@ -362,7 +362,7 @@ pub unsafe fn sift_rs_f2a_em_has_unowned(
 pub unsafe fn sift_rs_f2a_em_nentries(
     sec: *const SiftScopeSectionC,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut hdr, mut ok) = (SiftScopeEntityMonthHeaderC::default(), false);
@@ -373,15 +373,15 @@ pub unsafe fn sift_rs_f2a_em_nentries(
 }
 pub unsafe fn sift_rs_f2a_em_find_entity(
     sec: *const SiftScopeSectionC,
-    hdr: *const SiftScopeEntityMonthHeaderC,
+    hdr: &SiftScopeEntityMonthHeaderC,
     entity_id: i64,
-    pos_out: *mut u32,
+    pos_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let hr = {
             *pos_out = 0;
-            &*hdr
+            hdr
         };
         if hr.nentries == 0 {
             return SiftStatus::Ok;

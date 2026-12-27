@@ -115,14 +115,14 @@ pub(crate) unsafe fn meta_new_inner(
         gen_id,
     })
 }
-pub(crate) unsafe fn meta_new_release_inner(
+pub(crate) fn meta_new_release_inner(
     rel: *mut sift_abi::HostRel,
     blk: u32,
 ) -> Result<(), SiftError> {
     let mut n: c_int = 1;
     release_unpublished_inner(rel, true, &blk, ptr::null_mut(), &mut n)
 }
-unsafe fn lock_pd_page_buf(
+fn lock_pd_page_buf(
     rel: *mut sift_abi::HostRel,
     blk: u32,
     part_id: u32,

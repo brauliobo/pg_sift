@@ -106,8 +106,8 @@ fn calendar_date_timestamp(day: i64) -> Option<i64> {
         Some(day * USECS_PER_DAY)
     }
 }
-pub unsafe fn sift_datebin_init(b: *mut CSiftDateBin, stride: *const CSiftInterval16, origin: i64) {
-    let (db, iv) = unsafe { (&mut *b, &*stride) };
+pub fn sift_datebin_init(b: &mut CSiftDateBin, stride: &CSiftInterval16, origin: i64) {
+    let (db, iv) = (&mut *b, stride);
     db.origin = origin;
     db.date_source = false;
     db.out_date = false;

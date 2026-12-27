@@ -448,7 +448,7 @@ fn batch_start(sp: &mut SiftF1SrcC) {
             sp.has_unheld[i] = false;
             let mp = sp.col_mem[i];
             if !mp.is_null() {
-                sift_f1_member_batch(mp);
+                sift_f1_member_batch(&mut *mp);
             }
             let up = sp.unheld[i];
             if !up.is_null() {

@@ -607,7 +607,7 @@ pub unsafe fn sift_arr_img_next(
     a: *mut SiftArrImg,
     p: *mut *const u8,
     len: *mut u32,
-    v: *mut i64,
+    v: &mut i64,
 ) -> SiftArrStep {
     unsafe {
         if a.is_null() {

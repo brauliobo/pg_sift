@@ -392,7 +392,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 r.a[0],
                 index as c_int,
                 r.a[1] as usize as *mut CAggAcc,
-                r.a[2] as usize as *const CAggAcc,
+                &*(r.a[2] as usize as *const CAggAcc),
             )?,
             69 => {
                 let (ag_u64, acc_u64) = (r.a[0], r.a[1]);
@@ -533,7 +533,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     };
                 } else {
                     if first {
-                        gen_state_put(ag, j, acc, buf)?;
+                        gen_state_put(ag, j, &*acc, buf)?;
                     }
                     r.out[0] = 0;
                 }
@@ -541,7 +541,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             72 => gen_state_put(
                 r.a[0],
                 index as c_int,
-                r.a[1] as usize as *const CAggAcc,
+                &*(r.a[1] as usize as *const CAggAcc),
                 r.a[2],
             )?,
             73 => {

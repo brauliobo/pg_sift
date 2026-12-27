@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
                         full_days,
                         window_days,
                         span_days,
-                        err,
+                        &mut *err,
                     ) || (!err_failed(err)
                         && sift_f2pg_two_qual_range_days(
                             ptr::null_mut(),
@@ -133,7 +133,7 @@ pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
                             full_days,
                             window_days,
                             span_days,
-                            err,
+                            &mut *err,
                         ))
                         || (!err_failed(err)
                             && !sp.ext.is_null()
@@ -148,7 +148,7 @@ pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
                                 full_days,
                                 window_days,
                                 span_days,
-                                err,
+                                &mut *err,
                             ))
                         || (!err_failed(err)
                             && sift_f2pg_two_qual_range_days(
@@ -162,7 +162,7 @@ pub unsafe extern "C" fn sift_rs_agg_spec_range_days(
                                 full_days,
                                 window_days,
                                 span_days,
-                                err,
+                                &mut *err,
                             ))
                     {
                         ok = !err_failed(err);
@@ -200,7 +200,7 @@ unsafe fn arm_best_stored_candidate(
             &mut total_blocks,
             &mut meta_slab_end,
             &mut compat_flags,
-            err,
+            &mut *err,
         );
         return_on_error!(err, false);
         let mut header = SiftDerivedLinkHeader::default();
@@ -306,7 +306,7 @@ unsafe fn cohort_eval_arm(
             sp.derived_preagg
         };
         let oids_list =
-            sift_f2pg_two_stored_candidates(heap.cast(), pref, sp.derived_list_veto, err);
+            sift_f2pg_two_stored_candidates(heap.cast(), pref, sp.derived_list_veto, &mut *err);
         if oids_list.is_null() || err_failed(err) {
             return false;
         }
@@ -321,7 +321,7 @@ unsafe fn cohort_eval_arm(
         sift_f2pg_two_list_free(oids_list);
         let mut arm_best = -1.0f64;
         for derived in oids {
-            let drel = sift_f2pg_two_rel_open(derived, err);
+            let drel = sift_f2pg_two_rel_open(derived, &mut *err);
             return_on_error!(err, false);
             if !drel.is_null() {
                 if sift_f2pg_two_stored_can_open(
@@ -330,7 +330,7 @@ unsafe fn cohort_eval_arm(
                     drel.cast(),
                     sp.fact_quals,
                     group_leaf,
-                    err,
+                    &mut *err,
                 ) && !err_failed(err)
                 {
                     let _ = arm_best_stored_candidate(
@@ -345,7 +345,7 @@ unsafe fn cohort_eval_arm(
                         err,
                     );
                 }
-                sift_f2pg_two_rel_close(drel, err);
+                sift_f2pg_two_rel_close(drel, &mut *err);
                 return_on_error!(err, false);
             }
         }
@@ -370,16 +370,19 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                         return Ok(());
                     }
                     let s0 = &**specs;
-                    let base = sift_f2pg_two_rel_open(s0.relid, err);
+                    let base = sift_f2pg_two_rel_open(s0.relid, &mut *err);
                     if base.is_null() || err_failed(err) {
                         return Ok(());
                     }
                     let heap = if s0.is_table {
                         base
                     } else {
-                        let h = sift_f2pg_two_rel_open(sift_f2pg_two_rel_index_heap_oid(base), err);
+                        let h = sift_f2pg_two_rel_open(
+                            sift_f2pg_two_rel_index_heap_oid(base),
+                            &mut *err,
+                        );
                         if h.is_null() || err_failed(err) {
-                            sift_f2pg_two_rel_close(base, err);
+                            sift_f2pg_two_rel_close(base, &mut *err);
                             return Ok(());
                         }
                         h
@@ -438,8 +441,9 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                         }
                     }
                     if !err_failed(err) {
-                        let mut stream_blocks =
-                            (sift_f2pg_two_rel_nblocks(target_base, err) * range_share).max(1.0);
+                        let mut stream_blocks = (sift_f2pg_two_rel_nblocks(target_base, &mut *err)
+                            * range_share)
+                            .max(1.0);
                         if !err_failed(err) && !index.is_null() {
                             let mut meta = [0u8; 432];
                             let (mut btotal, mut slab_end) = (0.0f64, 0.0f64);
@@ -452,7 +456,7 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                                 &mut btotal,
                                 &mut slab_end,
                                 ptr::null_mut(),
-                                err,
+                                &mut *err,
                             );
                             if !err_failed(err) {
                                 let bfixed = slab_end.min(btotal);
@@ -478,9 +482,9 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                         }
                     }
                     if heap != base {
-                        sift_f2pg_two_rel_close(heap, err);
+                        sift_f2pg_two_rel_close(heap, &mut *err);
                     }
-                    sift_f2pg_two_rel_close(base, err);
+                    sift_f2pg_two_rel_close(base, &mut *err);
                 }
                 Ok(())
             };

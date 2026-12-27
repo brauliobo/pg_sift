@@ -555,7 +555,7 @@ pub(crate) fn sift_rs_derived_is_fresh_tail(
     Ok(())
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_derived_eval_tail_cut(
+pub(crate) fn sift_rs_derived_eval_tail_cut(
     eff_hw: u32,
     reusable: u64,
     avail2: u64,
@@ -565,7 +565,7 @@ pub(crate) unsafe fn sift_rs_derived_eval_tail_cut(
     pieces_pct: u64,
     free_pct: u64,
     move_blocks: u64,
-    cut_out: *mut u32,
+    cut_out: &mut u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let res = eval_tail_cut_final(
@@ -579,7 +579,7 @@ pub(crate) unsafe fn sift_rs_derived_eval_tail_cut(
         free_pct,
         move_blocks,
     );
-    unsafe {
+    {
         if let Some(c) = res {
             *cut_out = c;
             *ok_out = true;

@@ -316,7 +316,7 @@ pub unsafe extern "C" fn sift_f1_tbl_read(
                 }
                 return Ok(());
             }
-            unsafe fn srcsel_read_col(
+            fn srcsel_read_col(
                 sel: &mut [u8],
                 unit: *mut c_void,
                 col: c_int,

@@ -1,4 +1,4 @@
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use sift_bm25::estimate_cache::{EstimateCache, EstimateVal};
 use sift_bm25::wbuf_codec::wbuf_bloom_has;
 use std::sync::{LazyLock, Mutex};
@@ -52,17 +52,12 @@ pub extern "C" fn sift_rs_est_cache_evict_all(_ctx: *mut c_void) {
 pub extern "C" fn sift_rs_est_cache_bytes(_ctx: *mut c_void) -> usize {
     with_est_cache(|c| c.total_bytes())
 }
-pub unsafe fn sift_rs_est_cache_find(
-    key: *const u8,
-    len: usize,
-    tick: u64,
-    est_out: *mut SiftEstimateC,
-) -> bool {
+pub unsafe fn sift_rs_est_cache_find(key: &[u8], tick: u64, est_out: *mut SiftEstimateC) -> bool {
     unsafe {
         if est_out.is_null() {
             return false;
         }
-        let k = crate::guard::opt_slice(key, len);
+        let k = key;
         let Some(found) = with_est_cache(|c| c.find(k, tick)) else {
             return false;
         };
@@ -71,8 +66,8 @@ pub unsafe fn sift_rs_est_cache_find(
     }
 }
 pub unsafe fn sift_rs_est_cache_store(
-    key: *const u8,
-    len: usize,
+    key: &[u8],
+
     est: *const SiftEstimateC,
     limit_bytes: usize,
     tick: u64,
@@ -81,15 +76,15 @@ pub unsafe fn sift_rs_est_cache_store(
     if est.is_null() {
         return false;
     }
-    let (k, ev) = unsafe { (crate::guard::opt_slice(key, len), EstimateVal::from(*est)) };
+    let (k, ev) = unsafe { (key, EstimateVal::from(*est)) };
     with_est_cache(|c| c.store(k, ev, limit_bytes, tick, stress))
 }
-pub unsafe fn sift_rs_est_cache_drop_prefix(prefix: *const u8, len: usize) {
-    let p = unsafe { crate::guard::opt_slice(prefix, len) };
+pub fn sift_rs_est_cache_drop_prefix(prefix: &[u8]) {
+    let p = prefix;
     let _ = with_est_cache(|c| c.drop_prefix(p));
 }
 /* ---- BM25 wbuf.c helpers ---- */
-pub(crate) unsafe fn wbuf_bloom_has_rs(bloom: *const u64, nwords: c_int, h: u32) -> bool {
-    let words = unsafe { crate::guard::opt_slice(bloom, nwords.max(0) as usize) };
+pub(crate) fn wbuf_bloom_has_rs(bloom: &[u64], h: u32) -> bool {
+    let words = bloom;
     wbuf_bloom_has(words, h)
 }

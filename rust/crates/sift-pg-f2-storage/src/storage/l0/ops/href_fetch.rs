@@ -43,7 +43,7 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
     rel: *mut HostRel,
     part_id: u64,
     tail: u32,
-    out: *mut u32,
+    out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut buf = sift_abi::HostBuf::INVALID;
@@ -85,8 +85,8 @@ fn ref_addr(r: &CL0HeapRef) -> u64 {
 fn ref_blk(r: &CL0HeapRef) -> u32 {
     ((r.ctid.bi_hi as u32) << 16) | (r.ctid.bi_lo as u32)
 }
-pub unsafe fn sift_href_sort_dedup(refs: *mut CL0HeapRef, n: u32) -> u32 {
-    let slice = unsafe { core::slice::from_raw_parts_mut(refs, n as usize) };
+pub fn sift_href_sort_dedup(refs: &mut [CL0HeapRef]) -> u32 {
+    let slice = refs;
     sift_host::sort::sort_unstable_by(&mut slice[..], &mut |a, b| {
         let ax = ref_addr(a);
         let ay = ref_addr(b);
@@ -222,7 +222,7 @@ fn read_chain_impl(
     rel: *mut HostRel,
     part_id: u64,
     tail: u32,
-    n: *mut u32,
+    n: &mut u32,
     pages: *mut *mut u32,
     npages: *mut u32,
 ) -> Result<*mut CL0HeapRef, SiftError> {
@@ -246,7 +246,7 @@ fn read_chain_impl(
         Ok(refs)
     }
 }
-pub unsafe fn sift_r3_l0_href_refs(
+pub fn sift_r3_l0_href_refs(
     rel: *mut HostRel,
     part_id: u64,
     tail: u32,
@@ -260,7 +260,7 @@ pub unsafe fn sift_r3_l0_slab_is_href(
     rel: *mut HostRel,
     _part_id: u64,
     blk: u32,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::default();
     let rc = unsafe { sift_r3_l0h_slab_is_href_try(rel, blk, out, &mut eb) };

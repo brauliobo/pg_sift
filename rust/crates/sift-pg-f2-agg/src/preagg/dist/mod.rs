@@ -21,7 +21,7 @@ use crate::source::pred::CSiftPredSet;
 pub use bind::*;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::SiftErrBuf;
 use sift_abi::col::{
@@ -32,6 +32,7 @@ use sift_abi::col::{
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use sift_abi::pg::DATEOID;
 use sift_pg_agg_exec::CSiftGranuleDict;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_in_dim_keys;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
@@ -183,10 +184,7 @@ pub unsafe fn sift_agg_preagg_row_dim_leaf(o: *const CSiftF2GranOffer, part_leaf
             return false;
         }
         let (ncols, cols) = ((*or.schema).ncols, (*or.schema).cols);
-        for (c, d) in sift_pg_base::guard::opt_slice(cols, ncols.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (c, d) in opt_slice(cols, ncols.max(0) as usize).iter().enumerate() {
             if d.parent < 0 && d.lane == 0 && d.kind == SIFT_COLK_SCALAR && d.lanes <= 1 {
                 if or.offer_leaf(c as c_int) == c_int::from(part_leaf) {
                     return true;
@@ -245,7 +243,7 @@ pub unsafe fn sift_agg_preagg_zone_const_part_ok(
             return false;
         }
         let check_ng = if ng > 1 { ng - 1 } else { ng };
-        for z in sift_pg_base::guard::opt_slice(zones, check_ng as usize) {
+        for z in opt_slice(zones, check_ng as usize) {
             if (z.flags & SIFT_ZONE_NONE) != 0
                 || (z.nnull == 0 && zone_has_int_range(z) && z.min_bits == z.max_bits)
             {
@@ -258,7 +256,7 @@ pub unsafe fn sift_agg_preagg_zone_const_part_ok(
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_agg_preagg_bind_dist_attr(
     o: *const CSiftF2GranOffer,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     raw_leaf: c_int,
     phys_leaf: c_int,
     is_str: bool,
@@ -306,11 +304,11 @@ pub unsafe fn sift_agg_preagg_bind_dist_attr(
         false
     }
 }
-pub unsafe fn sift_agg_preagg_dist_score(dist_mode: *const u8, naggs: c_int) -> c_int {
-    if dist_mode.is_null() || naggs <= 0 {
+pub fn sift_agg_preagg_dist_score(dist_mode: &[u8], naggs: c_int) -> c_int {
+    if dist_mode.is_empty() || naggs <= 0 {
         return 0;
     }
-    let modes = unsafe { slice::from_raw_parts(dist_mode, naggs as usize) };
+    let modes = dist_mode;
     let mut score = 0i32;
     for &m in modes {
         if m == DIST_SRC_LIST {
@@ -356,10 +354,7 @@ pub unsafe fn sift_agg_preagg_dist3_cells_ok(
         let mut ld: Vec<c_int> = Vec::new();
         let mut ls: Vec<bool> = Vec::new();
         let mut lb: Vec<u8> = Vec::new();
-        for (j, &mode) in sift_pg_base::guard::opt_slice(dist_mode, naggs as usize)
-            .iter()
-            .enumerate()
-        {
+        for (j, &mode) in opt_slice(dist_mode, naggs as usize).iter().enumerate() {
             if mode == DIST_SRC_NONE || mode == DIST_SRC_DIM {
                 continue;
             }

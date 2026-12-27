@@ -437,7 +437,7 @@ pub unsafe extern "C" fn sift_analyzer_reset(a: *mut RsAnalyzer) {
     }
 }
 pub unsafe fn sift_rs_field_dl(
-    terms: *const SiftTermFreq,
+    terms: &[SiftTermFreq],
     nterms: c_int,
     nfields: c_int,
     dl: *mut u16,
@@ -450,11 +450,11 @@ pub unsafe fn sift_rs_field_dl(
         let nf = nfields as usize;
         let dl_slice = slice::from_raw_parts_mut(dl, nf);
         dl_slice.fill(0);
-        if nterms <= 0 || terms.is_null() {
+        if nterms <= 0 || terms.is_empty() {
             return;
         }
         let cap_dl = max_dl.min(u32::from(SIFT_MAX_DL));
-        let slice = slice::from_raw_parts(terms, nterms as usize);
+        let slice = terms;
         for t in slice {
             if t.len > 1 && !t.term.is_null() {
                 let b = slice::from_raw_parts(t.term.cast::<u8>(), usize::from(t.len));
@@ -505,7 +505,7 @@ pub unsafe fn sift_rs_analyze_tokens(
     len: c_int,
     lim: *const SiftBm25Limits,
     out: *mut *mut SiftToken,
-    out_ntok: *mut c_int,
+    out_ntok: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let an = a
@@ -544,9 +544,9 @@ pub unsafe fn sift_rs_analyze_tokens(
         if !out.is_null() {
             *out = an.toks.as_mut_ptr();
         }
-        if !out_ntok.is_null() {
-            *out_ntok = an.toks.len() as c_int;
-        }
+
+        *out_ntok = an.toks.len() as c_int;
+
         Ok(())
     }
 }
@@ -555,8 +555,8 @@ pub unsafe fn sift_rs_analyze_next(
     ts: *mut SiftTokenStream,
     tok: *mut SiftToken,
     lim: *const SiftBm25Limits,
-    has_next: *mut bool,
-    err: *mut SiftErrBuf,
+    has_next: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -567,7 +567,7 @@ pub unsafe fn sift_rs_analyze_next(
                 .as_mut()
                 .ok_or_else(|| SiftError::invalid("sift_analyze_next: null stream"))?;
             let limits = lim.as_ref().copied().unwrap_or_default();
-            sift_pg_base::guard::write_opt(has_next, false);
+            *has_next = false;
             an.check_fold_len(st.len, &limits, false)?;
             let src = opt_slice(st.text.cast::<u8>(), st.len.max(0) as usize);
             let prev = st.off.max(0) as usize;
@@ -609,7 +609,7 @@ pub unsafe fn sift_rs_analyze_next(
                 };
             }
             st.pos = st.pos.wrapping_add(1);
-            sift_pg_base::guard::write_opt(has_next, true);
+            *has_next = true;
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -621,7 +621,7 @@ pub unsafe fn sift_rs_analyze_fold(
     len: c_int,
     lim: *const SiftBm25Limits,
     out: *mut *mut c_char,
-    out_len: *mut c_int,
+    out_len: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let an = a
@@ -637,7 +637,7 @@ pub unsafe fn sift_rs_analyze_fold(
         if !out.is_null() {
             *out = an.fold_buf.as_mut_ptr().cast::<c_char>();
         }
-        sift_pg_base::guard::write_opt(out_len, flen as c_int);
+        *out_len = flen as c_int;
         Ok(())
     }
 }

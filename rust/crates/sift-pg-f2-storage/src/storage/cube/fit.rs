@@ -123,7 +123,7 @@ fn bits_get(buf: &[u8], pos: &mut u64, width: u32) -> u64 {
     v
 }
 pub unsafe fn sift_tstride_build(
-    time: *const i64,
+    time: &[i64],
     time_null: *const u8,
     nrows: u32,
     out: *mut SiftTimeStrideC,
@@ -133,7 +133,7 @@ pub unsafe fn sift_tstride_build(
             return 0;
         }
         let ns = nrows.div_ceil(SIFT_TSTRIDE_ROWS as u32);
-        let times = slice::from_raw_parts(time, nrows as usize);
+        let times = time;
         let nulls = if time_null.is_null() {
             None
         } else {

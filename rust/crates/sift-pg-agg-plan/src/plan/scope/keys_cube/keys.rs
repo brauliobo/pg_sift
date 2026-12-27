@@ -420,15 +420,15 @@ pub fn scan_by_key_ok(
     p: *const CScopePlan,
     out: *const c_void,
     extra: *const sift_abi::PgGroupPathExtra,
-    by_key: *mut bool,
-    key_var_out: *mut *mut c_void,
+    by_key: &mut bool,
+    key_var_out: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&keys_ext);
     let (ok, bk, kv) = run_scan_by_key_ok(&h, p2u(p), p2u(out), p2u(extra))?;
-    unsafe {
-        *by_key = bk;
-        *key_var_out = u2p(kv);
-    }
+
+    *by_key = bk;
+    *key_var_out = u2p(kv);
+
     Ok(ok)
 }
 pub unsafe extern "C" fn sift_agg_scope_bin_filter(

@@ -164,13 +164,13 @@ pub unsafe fn osa_ship_drop_inner(ptr: *mut c_void) {
     }
 }
 pub unsafe fn osa_ship_take_hdr_inner(
-    tail: *const u8,
+    tail: &[u8],
     dst_v1_io: *mut u64,
     nsid_io: *mut u32,
     sid_out: *mut u32,
 ) -> u32 {
     unsafe {
-        let hdr = core::slice::from_raw_parts(tail, 4);
+        let hdr = tail;
         let npairs = u32::from_ne_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
         {
             let mut v1 = dst_v1_io.as_ref().copied().unwrap_or(0);

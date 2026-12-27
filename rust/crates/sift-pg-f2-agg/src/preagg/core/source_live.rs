@@ -47,7 +47,7 @@ pub(crate) unsafe fn cd_granule_digest(
     bloom: u64,
     inputs: *const c_void,
     store: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> [u64; 3] {
     let mut d = super::host::CSiftPreaggCdDigest::default();
     unsafe {
@@ -123,7 +123,7 @@ pub(crate) unsafe fn cd_matches_offer_inner(
             eff_bloom,
             eff_inputs,
             (*stored).binding.store,
-            err,
+            &mut *err,
         );
         if has_err(err) || !cd_equal(cur, applied) {
             return false;
@@ -286,13 +286,13 @@ pub(crate) unsafe fn stored_granule_why_inner(
                 set_why(SIFT_PREAGG_FB_PART_NOT_STORED);
                 return ptr::null();
             }
-            if !preagg_record_covers_offer(stored, r, o) {
+            if !preagg_record_covers_offer(&*stored, &*r, &*o) {
                 set_why(SIFT_PREAGG_FB_RECORD_UNCOVERED);
                 return ptr::null();
             }
             if or.gd.is_null()
                 || !(((*r).link.flags & SIFT_DERIVED_BATCH_DV) != 0
-                    || preagg_offer_reads_partials(stored, r, &*o))
+                    || preagg_offer_reads_partials(&*stored, &*r, &*o))
             {
                 if !or.patch.is_null()
                     && ((*or.patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom
@@ -324,7 +324,13 @@ pub(crate) unsafe fn stored_granule_why_inner(
                     & sr.att_bloom)
                     != 0)
         {
-            let cur = cd_granule_digest(or.patch, sr.att_bloom, sr.inputs, sr.binding.store, err);
+            let cur = cd_granule_digest(
+                or.patch,
+                sr.att_bloom,
+                sr.inputs,
+                sr.binding.store,
+                &mut *err,
+            );
             let cd = stored_cd_inner(stored, rec, err);
             return_on_error!(err, ptr::null());
             let applied = cd_slot_digest(cd, derived_payload_slot(rr, or.g));
@@ -360,7 +366,7 @@ pub unsafe fn sift_preagg_record_section(
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
 ) -> u16 {
-    if !record.is_null() && unsafe { preagg_offer_reads_partials(stored, record, &*o) } {
+    if !record.is_null() && unsafe { preagg_offer_reads_partials(&*stored, &*record, &*o) } {
         SEC_PREAGG_ROLLUP
     } else {
         SEC_PREAGG
@@ -528,7 +534,7 @@ pub(crate) unsafe fn live_parts_inner(
             plan.cast(),
             false,
             ptr::addr_of_mut!(parts).cast(),
-            err,
+            &mut *err,
         );
         if has_err(err) {
             *total = 0;

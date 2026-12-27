@@ -568,7 +568,7 @@ pub unsafe fn tbl_pg_cptr<T>(
 /// Must be called from a PostgreSQL backend thread; `rel` is null or a valid `Relation`.
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn rs_void(rel: *mut sift_abi::HostRel, f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) {
+pub unsafe fn rs_void(rel: *mut sift_abi::HostRel, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
     // SAFETY: delegates to `pg_rs_call`.
     unsafe { crate::types::pg_rs_call(rel, f) };
 }
@@ -582,7 +582,7 @@ pub unsafe fn rs_void(rel: *mut sift_abi::HostRel, f: impl FnOnce(*mut SiftErrBu
 pub unsafe fn rs_out<T: Copy>(
     rel: *mut sift_abi::HostRel,
     init: T,
-    f: impl FnOnce(*mut T, *mut SiftErrBuf) -> SiftStatus,
+    f: impl FnOnce(*mut T, &mut SiftErrBuf) -> SiftStatus,
 ) -> T {
     let mut out = init;
     // SAFETY: delegates to `pg_rs_call`.
@@ -656,7 +656,7 @@ pub fn host_call(
 ) -> Result<(), sift_host::SiftError> {
     crate::pg::pg_try(|eb| {
         // SAFETY: `pg_try` passes a valid writable `SiftErrBuf` pointer.
-        f(unsafe { &mut *eb })
+        f(&mut *eb)
     })
 }
 

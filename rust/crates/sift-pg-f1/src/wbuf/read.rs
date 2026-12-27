@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_open(
     entry: &SiftSegEntryC,
     schema: *const SiftColSchema,
     mcxt: *mut HostMemCtx,
-    out: *mut *mut SiftCWbufReaderC,
+    out: &mut *mut SiftCWbufReaderC,
 ) -> Result<(), SiftError> {
     unsafe {
         let r = wbuf_open_impl(index, entry, schema, mcxt)?;
@@ -516,17 +516,15 @@ pub(crate) fn cwbuf_next_impl(
     }
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_rs_cwbuf_next(
-    r: *mut SiftCWbufReaderC,
-    row: *mut SiftColRowC,
-    deleted: *mut bool,
-    out: *mut bool,
+pub(crate) fn sift_rs_cwbuf_next(
+    r: &mut SiftCWbufReaderC,
+    row: &mut SiftColRowC,
+    deleted: &mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let got = cwbuf_next_impl(&mut *r, &mut *row, &mut *deleted)?;
-        *out = got;
-        Ok(())
-    }
+    let got = cwbuf_next_impl(&mut *r, &mut *row, &mut *deleted)?;
+    *out = got;
+    Ok(())
 }
 pub(crate) fn wbuf_read_lane_impl<F>(
     r: &mut SiftCWbufReaderC,

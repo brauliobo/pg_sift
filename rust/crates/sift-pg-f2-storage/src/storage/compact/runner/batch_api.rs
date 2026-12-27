@@ -183,7 +183,7 @@ pub unsafe fn sift_compact_batch_record_xform(
         if !promoted.is_null() {
             pg_free(promoted);
         }
-        let cloned = sift_transform_draft_clone(draft);
+        let cloned = sift_transform_draft_clone(&*draft);
         batch_push_xform(&mut *b, cloned);
         sift_f2d_mcxt_switch(old);
         sift_transform_draft_free(draft);

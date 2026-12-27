@@ -305,7 +305,7 @@ pub unsafe fn sift_hybrid_splice_preagg(
     unsafe {
         let h = &*hx;
         let plan = &h.pa_plan;
-        let splice = |out: &mut *mut c_void, err| {
+        let splice = |out: &mut *mut c_void, err: &mut sift_abi::SiftErrBuf| {
             let _f = || {
                 let nc = (plan.ncubes.max(0) as usize).min(SIFT_PREAGG_MAX_CUBES);
                 let ng_u = ng as usize;
@@ -461,16 +461,12 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
     ng: u32,
     dict_budget: u64,
     out_ptr: *mut *mut c_void,
-    len_out: *mut u64,
-    err: *mut SiftErrBuf,
+    len_out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            if dp.is_null()
-                || derived_hdr.is_null()
-                || derived_cubes.is_null()
-                || out_ptr.is_null()
-                || len_out.is_null()
+            if dp.is_null() || derived_hdr.is_null() || derived_cubes.is_null() || out_ptr.is_null()
             {
                 return Err(invalid_err("null lookup_splice_full arg"));
             }

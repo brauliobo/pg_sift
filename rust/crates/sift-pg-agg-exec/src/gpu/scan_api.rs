@@ -98,7 +98,7 @@ pub unsafe fn pg_alloc_cx(
     cx: *mut HostMemCtx,
     bytes: usize,
     zero: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 0, zero, eb) };
     if p.is_null() {
@@ -274,7 +274,7 @@ unsafe extern "C" fn h_job_metrics(
 ) {
     unsafe {
         let j = &(*a.cast::<ScanHostCtx>()).jobs[w as usize];
-        *tables = sift_vk_job_tables(core::ptr::from_ref(j).cast::<SiftVkJob>());
+        *tables = sift_vk_job_tables(&*core::ptr::from_ref(j).cast::<SiftVkJob>());
         *fast = sift_vk_job_is_fast(core::ptr::from_ref(j).cast::<SiftVkJob>(), sb);
         *wire_oh = wire_job_overhead(j.nops, j.npool);
     }
@@ -331,17 +331,18 @@ unsafe extern "C" fn h_open_conn(
     unsafe {
         let h = &mut *a.cast::<ScanHostCtx>();
         let mut wptr = ptr::null();
-        let conn = sift_pg_base::try_status!(value, gpu_conn_open(allow_local, &mut wptr, err));
+        let conn =
+            sift_pg_base::try_status!(value, gpu_conn_open(allow_local, &mut wptr, &mut *err));
         *why = wptr;
         h.conn = conn;
         if !conn.is_null() {
             {
                 let n = (u64::from((*h.plan).ngran) * u64::from((*h.plan).ncols)).max(1) as usize;
-                let keys = match pg_alloc_cx(h.cx, n * size_of::<SiftVkKey>(), false, err) {
+                let keys = match pg_alloc_cx(h.cx, n * size_of::<SiftVkKey>(), false, &mut *err) {
                     Ok(p) => p.cast::<SiftVkKey>(),
                     Err(st) => return st,
                 };
-                let res = match pg_alloc_cx(h.cx, n, true, err) {
+                let res = match pg_alloc_cx(h.cx, n, true, &mut *err) {
                     Ok(p) => p.cast::<u8>(),
                     Err(st) => return st,
                 };
@@ -350,7 +351,7 @@ unsafe extern "C" fn h_open_conn(
                 try_status!(pg::sift_gpu_pg_keys(h.plan.cast(), keys.cast(), err));
                 *caps_out = gpu_conn_caps(conn);
                 *shared_out = gpu_conn_shared(conn);
-                *batch_out = gpu_conn_batch_bytes(conn);
+                *batch_out = gpu_conn_batch_bytes(&*conn);
             }
         }
         SiftStatus::Ok
@@ -382,7 +383,7 @@ unsafe extern "C" fn h_check_resident(
             h.keys.add(first as usize),
             n,
             h.resident.add(first as usize),
-            err,
+            &mut *err,
         ) {
             return st;
         }
@@ -480,7 +481,7 @@ unsafe extern "C" fn h_run_job_range(
         };
         let sink: Option<crate::gpu::worker_api::GpuResSink> =
             if has_take { Some(h_stream_sink) } else { None };
-        let run_res = gpu_conn_run_stream(h.conn, j, r_out, sink, (&raw mut sw).cast(), err);
+        let run_res = gpu_conn_run_stream(h.conn, j, r_out, sink, (&raw mut sw).cast(), &mut *err);
         let _ = pg::sift_gpu_pg_unload(h.plan.cast(), ptr::null_mut());
         match run_res {
             Ok(vk_st) => {
@@ -554,13 +555,18 @@ unsafe extern "C" fn h_record_retry(
         {
             if (*h.run).retry.is_null() {
                 let ng = (*h.plan).ngran.max(1) as usize;
-                let tab = match pg_alloc_cx(h.cx, ng * size_of::<*const u64>(), true, err) {
+                let tab = match pg_alloc_cx(h.cx, ng * size_of::<*const u64>(), true, &mut *err) {
                     Ok(p) => p.cast::<*const u64>(),
                     Err(st) => return st,
                 };
                 (*h.run).retry = tab;
             }
-            let cp = match pg_alloc_cx(h.cx, SIFT_VK_RETRY_WORDS * size_of::<u64>(), false, err) {
+            let cp = match pg_alloc_cx(
+                h.cx,
+                SIFT_VK_RETRY_WORDS * size_of::<u64>(),
+                false,
+                &mut *err,
+            ) {
                 Ok(p) => p.cast::<u64>(),
                 Err(st) => return st,
             };
@@ -578,7 +584,12 @@ unsafe extern "C" fn h_alloc_cands(
 ) -> SiftStatus {
     unsafe {
         let h = &*a.cast::<ScanHostCtx>();
-        let ptr_p = match pg_alloc_cx(h.cx, (n as usize) * size_of::<CSiftGpuCand>(), false, err) {
+        let ptr_p = match pg_alloc_cx(
+            h.cx,
+            (n as usize) * size_of::<CSiftGpuCand>(),
+            false,
+            &mut *err,
+        ) {
             Ok(p) => p.cast::<CSiftGpuCand>(),
             Err(st) => return st,
         };
@@ -661,7 +672,7 @@ fn fill_cfg(
         }
     }
 }
-unsafe fn report_diag(run: &CSiftGpuRun, d: &CGpuDriveDiag, eb: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn report_diag(run: &CSiftGpuRun, d: &CGpuDriveDiag, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         if d.prog_err_sqlstate != 0 {
             return pg::sift_gpu_pg_error(
@@ -680,8 +691,8 @@ unsafe fn init_scan_host(
     q: *const CSiftGpuQueryFull,
     cx: *mut HostMemCtx,
     desc: *mut c_void,
-    runp: *mut *mut CSiftGpuRun,
-    eb: *mut SiftErrBuf,
+    runp: &mut *mut CSiftGpuRun,
+    eb: &mut SiftErrBuf,
 ) -> Result<ScanHostCtx, SiftStatus> {
     unsafe {
         let run = (pg_alloc_cx(cx, size_of::<CSiftGpuRun>(), true, eb))?.cast::<CSiftGpuRun>();
@@ -720,7 +731,7 @@ where
         let mut diag = CGpuDriveDiag::default();
         let st = drive(&cfg, h, &mut diag);
         st.into_result()?;
-        let dst = report_diag(&*(h.run), &diag, eb);
+        let dst = report_diag(&*(h.run), &diag, &mut *eb);
         if dst != SiftStatus::Ok {
             Err(dst)
         } else {
@@ -736,18 +747,18 @@ pub unsafe fn gpu_agg_run(
     eb: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
-        let mut h = init_scan_host(q, gcx, desc, runp, eb)?;
+        let mut h = init_scan_host(q, gcx, desc, runp, &mut *eb)?;
         if sift_gpu_mode != SIFT_GPU_OFF {
             let why = sift_gpu_emit_agg(h.em, q.cast(), (&raw mut h.jobs[0]).cast());
             run_drive_with_diag(&mut h, eb, |cfg, host, diag| {
                 let run = host.run;
                 sift_rs_gpu_drive_agg(
-                    cfg,
+                    &*cfg,
                     why,
                     (host as *mut ScanHostCtx).cast(),
                     &HOST_VTBL,
                     run,
-                    diag,
+                    &mut *diag,
                     eb,
                 )
             })?;
@@ -783,7 +794,7 @@ pub unsafe fn gpu_topn_run(
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let mut h = init_scan_host(q, cx, ptr::null_mut(), runp, eb)?;
+        let mut h = init_scan_host(q, cx, ptr::null_mut(), runp, &mut *eb)?;
         let (mut cands, mut nc): (*mut CSiftGpuCand, u32) = (ptr::null_mut(), 0);
         if sift_gpu_mode != SIFT_GPU_OFF {
             let why = sift_gpu_emit_topn(
@@ -797,7 +808,7 @@ pub unsafe fn gpu_topn_run(
             run_drive_with_diag(&mut h, eb, |cfg, host, diag| {
                 let run = host.run;
                 sift_rs_gpu_drive_topn(
-                    cfg,
+                    &*cfg,
                     k,
                     desc,
                     nulls_first,
@@ -806,7 +817,7 @@ pub unsafe fn gpu_topn_run(
                     (host as *mut ScanHostCtx).cast(),
                     &HOST_VTBL,
                     run,
-                    diag,
+                    &mut *diag,
                     &mut cands,
                     &mut nc,
                     eb,

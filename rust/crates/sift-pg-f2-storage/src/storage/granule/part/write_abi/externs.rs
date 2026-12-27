@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_r3_gpw_codecs_train_try(
     dicts: *const *mut c_void,
     promos: *const CColPromo,
     adopt: *const CPartDicts,
-    out: *mut *mut CPartCodecs,
+    out: &mut *mut CPartCodecs,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -89,8 +89,8 @@ pub(crate) unsafe fn sift_r3_gpw_agg_totals_join_try(
     src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     ng: u32,
-    len_out: *mut u64,
-    out: *mut *mut c_void,
+    len_out: &mut u64,
+    out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_part_agg_totals_join(rel, src, n, ng, len_out, out) }
 }
@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_r3_gpw_range_zone_join_try(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     goff: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || sift_rs_range_zone_join(buf, rel, part, goff)) }
 }
@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_r3_gpw_preagg_join_try(
     n: c_int,
     dir: *const CGranuleDesc,
     decl: *const c_void,
-    len_out: *mut u64,
+    len_out: &mut u64,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_preagg_v2_join(rel, src, n, dir.cast_mut(), decl, len_out, out) }
@@ -134,9 +134,9 @@ pub(crate) unsafe fn sift_r3_gpw_marks_join_try(
     src: *const *mut sift_pg_col::host::types::CSiftPart,
     n: c_int,
     secs: *mut CSecInput,
-    nsec: *mut c_int,
+    nsec: &mut c_int,
     ext_flags: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_read_section_try(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     tag: u16,
-    len_out: *mut u64,
+    len_out: &mut u64,
     out: &mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_read_granule_try(
     g: u32,
     gd_out: *mut CGranuleDesc,
     out: *mut *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {

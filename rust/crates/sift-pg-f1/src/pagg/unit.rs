@@ -34,13 +34,14 @@ use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 #[inline]
 unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
     unsafe { crate::store::eng::sift_col_unit_net_dead(unit) }
 }
 fn seg_try(
     seg: *mut SiftColSegmentC,
-    f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus,
+    f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus,
 ) -> Result<(), SiftError> {
     call_host(|eb| {
         let st = f(eb);
@@ -129,7 +130,13 @@ unsafe fn x_rollup(
             return Ok(false);
         }
         let mut len = 0u32;
-        let blob = sift_cpagg_elem_cube((*seg).schema, e, elen, list, &mut len);
+        let blob = sift_cpagg_elem_cube(
+            (*seg).schema,
+            opt_slice(e, elen as usize),
+            elen,
+            list,
+            &mut len,
+        );
         if len == u32::MAX {
             return Err(corrupt_cube(seg, u));
         }
@@ -238,7 +245,17 @@ unsafe fn decode_dim_or_corrupt(
     need: *const SiftCRollupNeedC,
     out: *mut SiftCHistDimC,
 ) -> Result<c_int, SiftError> {
-    let found = unsafe { sift_cpagg_decode_dim((*seg).schema, blob, len, mcxt, dim, need, out) };
+    let found = unsafe {
+        sift_cpagg_decode_dim(
+            (*seg).schema,
+            opt_slice(blob, len as usize),
+            len,
+            mcxt,
+            dim,
+            need,
+            out,
+        )
+    };
     if found < 0 {
         return Err(corrupt_cube(seg, u));
     }
@@ -431,7 +448,7 @@ pub unsafe fn sift_rs_col_unit_hist(
     need: *const SiftCRollupNeedC,
     d: *mut SiftCHistDimC,
     dict: *mut SiftColDictC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut seg_raw, mut u) = (ptr::null_mut(), 0u32);
@@ -513,8 +530,14 @@ pub unsafe fn sift_rs_col_unit_rollup(
         } else {
             need
         };
-        if !sift_cpagg_rollup_decode_need((*seg).schema, blob, len, mcxt, eff_need, r)
-            || (*r).list != list
+        if !sift_cpagg_rollup_decode_need(
+            (*seg).schema,
+            opt_slice(blob, len as usize),
+            len,
+            mcxt,
+            eff_need,
+            r,
+        ) || (*r).list != list
         {
             return Err(corrupt_cube(seg, u));
         }

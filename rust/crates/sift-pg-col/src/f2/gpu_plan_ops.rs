@@ -110,7 +110,7 @@ pub unsafe fn sift_r3_gpu_dv_mask(
     snap: *mut sift_abi::HostSnap,
     mask_out: *mut u64,
     has_dg_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut dg = ptr::null();

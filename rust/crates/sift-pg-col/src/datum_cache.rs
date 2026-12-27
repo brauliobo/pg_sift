@@ -221,9 +221,9 @@ unsafe fn dc_alloc_subcx(
     name: &core::ffi::CStr,
     sz: usize,
     zero: bool,
-    cx_out: *mut *mut HostMemCtx,
+    cx_out: &mut *mut HostMemCtx,
 ) -> (*mut HostMemCtx, *mut c_void) {
-    unsafe { *cx_out = ptr::null_mut() };
+    *cx_out = ptr::null_mut();
     let mut cx = ptr::null_mut();
     let mut eb = SiftErrBuf::default();
     if unsafe { sift_cpg_mcxt_create(parent, name.as_ptr(), true, &mut cx, &mut eb) }
@@ -315,7 +315,7 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
     rsi: *mut c_void,
     index: *mut HostRel,
     col_idx: c_int,
-    def: *const SiftColDef,
+    def: &SiftColDef,
     units: i64,
     lc_p: *const SiftLeafClust,
     scored: bool,
@@ -325,7 +325,7 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
     let mut nulls = [
         false, false, false, true, true, true, true, true, true, true, true,
     ];
-    let d = unsafe { &*def };
+    let d = def;
     let nm: *const c_char = if !d.path.is_null() && unsafe { *d.path } != 0 {
         d.path
     } else {

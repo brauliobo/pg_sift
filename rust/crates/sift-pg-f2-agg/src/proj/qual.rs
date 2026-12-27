@@ -64,7 +64,7 @@ unsafe fn f2as_range_col(
     schema: &CSiftColSchema,
     first: *const c_int,
     n: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *const CColDef {
     let agg_input = in_p.cast::<CSiftAggInput>();
     unsafe {
@@ -118,7 +118,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
     first: *const c_int,
     q: *const c_void,
     out: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let out = out.cast::<CSiftColPrune>();
@@ -289,7 +289,7 @@ unsafe fn f2as_sample_admits(
     schema: *const CSiftColSchema,
     test: &CSiftColPrune,
     g: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         for pred in opt_slice(test.preds, test.npreds.max(0) as usize) {
@@ -384,7 +384,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
     params: *mut c_void,
     zones: *mut c_void,
     n_io: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let agg_input = in_p.cast::<CSiftAggInput>();
     let col_schema = schema.cast::<CSiftColSchema>();

@@ -800,11 +800,11 @@ pub fn pext_walk_dim_outs(
     Ok(ok)
 }
 pub fn topk_dim_expr(
-    p: *mut CScopePlan,
+    p: &mut CScopePlan,
     e: u64,
     dim_needed: &mut [bool],
 ) -> Result<i32, SiftError> {
-    let pl = unsafe { &mut *p };
+    let pl = &mut *p;
     if pl.ndim_rels == 0 || e == 0 {
         return Ok(-1);
     }

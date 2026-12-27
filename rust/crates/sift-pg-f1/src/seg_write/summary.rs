@@ -29,6 +29,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 #[inline]
 fn super_leaf_ok(def: &SiftColDef) -> bool {
     def.store == SIFT_COLS_INT || def.store == SIFT_COLS_STR
@@ -86,7 +87,11 @@ fn append_super_leaf_aggs(
                 let ok = if require_multi && count < 2 {
                     false
                 } else {
-                    sift_cpagg_super_leaf(ua.as_ptr(), count as u32, sums, &mut sl)
+                    sift_cpagg_super_leaf(
+                        opt_slice(ua.as_ptr(), (count as u32) as usize),
+                        sums,
+                        &mut sl,
+                    )
                 };
                 if !ok {
                     sl = SiftCSuperLeafC::default();
@@ -219,8 +224,8 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
                     && anycube
                     && !sift_cpagg_super_cube(
                         w.schema,
-                        blobs.as_ptr(),
-                        lens.as_ptr(),
+                        opt_slice(blobs.as_ptr(), n as usize),
+                        opt_slice(lens.as_ptr(), n as usize),
                         n,
                         (&raw mut cubes).cast(),
                     )
@@ -286,10 +291,7 @@ unsafe fn layout_blobs(
         }
         at += size_of::<SetsHeaderC>() + count * size_of::<SetsLeafC>();
         let mut sl = Vec::with_capacity(count);
-        for (c, a) in sift_pg_base::guard::opt_slice(acc, ncols)
-            .iter()
-            .enumerate()
-        {
+        for (c, a) in opt_slice(acc, ncols).iter().enumerate() {
             if a.any {
                 at = align8(at);
                 sl.push(SetsLeafC {
@@ -563,7 +565,7 @@ pub(crate) fn segw_write_zones(
                     let lh = &*w.lst.cast::<LstHeaderC>();
                     let rec = w.lst.add(size_of::<LstHeaderC>()).cast::<LstLeafC>().add(c);
                     let (mut any_ovf, mut any_inl) = (false, false);
-                    for &f in sift_pg_base::guard::opt_slice(flags, nsb) {
+                    for &f in opt_slice(flags, nsb) {
                         any_ovf |= (f & SIFT_COLZ_OVERFLOW) != 0;
                         any_inl |= (f & SIFT_COLZ_INLINE) != 0;
                     }

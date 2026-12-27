@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                             true
                         } else {
                             ci.gran_data_rejected = false;
-                            let r = two_preagg_try_granule_rs(ci, o, err);
+                            let r = two_preagg_try_granule_rs(ci, o, &mut *err);
                             return_on_error!(err, Ok(()));
                             r
                         };
@@ -162,7 +162,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                                 step.ok_mask as u32,
                                 true,
                                 ptr::null(),
-                                err,
+                                &mut *err,
                             );
                             if !err_failed(err) {
                                 (*sh.cov).any_covered = true;
@@ -231,7 +231,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
                             continue;
                         }
                         let ctx = &mut *sh.ctxs.add(i);
-                        probe_one(ctx, o, no_emb, err);
+                        probe_one(ctx, o, no_emb, &mut *err);
                         return_on_error!(err, Ok(()));
                         if (*arms.add(i)).allow_bail && ctx.permanent_no_cube {
                             (*arms.add(i)).bailed = true;
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                         gleaf,
                         vetos.as_ptr(),
                         narms,
-                        err,
+                        &mut *err,
                     );
                     sift_f2pg_two_mcxt_switch(caller_cx);
                     let run_ok = (|| {
@@ -563,7 +563,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                             active_stored,
                                             s,
                                             true,
-                                            err,
+                                            &mut *err,
                                         );
                                         if err_failed(err) {
                                             return false;
@@ -702,7 +702,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                         smap,
                                         slab_shared,
                                         b,
-                                        err,
+                                        &mut *err,
                                     );
                                     if err_failed(err) {
                                         return false;

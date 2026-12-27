@@ -455,7 +455,7 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
     cbstate: *mut c_void,
     stats: *mut c_void,
     out: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -479,8 +479,8 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
 pub unsafe fn sift_rs_cwbuf_pages(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
-    n: *mut c_int,
-    out: *mut *mut c_void,
+    n: &mut c_int,
+    out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         wbuf_flush_for_read_impl(index)?;

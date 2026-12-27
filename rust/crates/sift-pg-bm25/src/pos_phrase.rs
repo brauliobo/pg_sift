@@ -9,8 +9,8 @@ use sift_bm25::posting::posblk_stream::{
 pub unsafe fn sift_rs_pos_next(
     p: *const u8,
     end: *const u8,
-    n_out: *mut u32,
-    last_out: *mut u32,
+    n_out: &mut u32,
+    last_out: &mut u32,
 ) -> *const u8 {
     unsafe {
         if p.is_null() || end.is_null() || p >= end {
@@ -75,18 +75,18 @@ pub unsafe fn sift_rs_posblk_stream_plan(
     sum: u64,
     raw_len: usize,
     header_out: *mut u8,
-    width_out: *mut u32,
-    multi_out: *mut u32,
-    kr_out: *mut c_int,
+    width_out: &mut u32,
+    multi_out: &mut u32,
+    kr_out: &mut c_int,
 ) -> bool {
     unsafe {
         let Some(plan) = posblk_stream_plan(fs, cs, ngaps, sum, raw_len) else {
             return false;
         };
         sift_pg_base::guard::write_opt(header_out, plan.header);
-        sift_pg_base::guard::write_opt(width_out, plan.width);
-        sift_pg_base::guard::write_opt(multi_out, plan.multi);
-        sift_pg_base::guard::write_opt(kr_out, plan.kr as c_int);
+        *width_out = plan.width;
+        *multi_out = plan.multi;
+        *kr_out = plan.kr as c_int;
         true
     }
 }
@@ -104,20 +104,13 @@ pub unsafe fn sift_rs_posblk_bits_preamble(
     width: u32,
     multi: u32,
     kr: c_int,
-    first: *const u32,
-    count: *const u32,
-    k: u32,
+    first: &[u32],
+    count: &[u32],
 ) {
     if w.is_null() {
         return;
     }
-    let (wr, fs, cs) = unsafe {
-        (
-            &mut *w,
-            crate::guard::opt_slice(first, k as usize),
-            crate::guard::opt_slice(count, k as usize),
-        )
-    };
+    let (wr, fs, cs) = unsafe { (&mut *w, first, count) };
     let plan = PosblkStreamPlan {
         header,
         width,
@@ -142,9 +135,9 @@ pub unsafe fn sift_rs_posblk_bits_gap(
 pub unsafe fn sift_rs_posblk_bits_take(
     w: *mut PosStreamBits,
     flush_pad: bool,
-    ptr_out: *mut *mut u8,
-    len_out: *mut usize,
-    cap_out: *mut usize,
+    ptr_out: &mut *mut u8,
+    len_out: &mut usize,
+    cap_out: &mut usize,
 ) {
     unsafe {
         if w.is_null() {

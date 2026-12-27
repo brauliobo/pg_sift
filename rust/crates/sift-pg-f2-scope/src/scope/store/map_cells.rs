@@ -120,7 +120,7 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
     cube: i32,
     dict_n: u32,
     counts: *mut u64,
-    inexact: *mut bool,
+    inexact: &mut bool,
     covered_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

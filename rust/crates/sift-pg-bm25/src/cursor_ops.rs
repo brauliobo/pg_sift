@@ -14,6 +14,8 @@ use sift_bm25::bitmap::combinator::{
     peek_gid_lim, seek_eq,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_core::bm25::simd::SiftGrp;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -89,7 +91,11 @@ impl FfiCurHost {
                 )
             };
             if !has_loc {
-                return Ok(sift_rs_gallop32(key, ng, start, u64::from(target) << 8));
+                return Ok(sift_rs_gallop32(
+                    opt_slice(key, ng as usize),
+                    start,
+                    u64::from(target) << 8,
+                ));
             }
             let mut idx = 0u32;
             let mut eb = SiftErrBuf::default();
@@ -163,7 +169,7 @@ impl CurHost for FfiCurHost {
             let idx = self.locate_gr(c, target)?;
             (*c).u.gr.i = idx;
             if idx == (*c).u.gr.ng {
-                cur_ended(c);
+                cur_ended(&mut *c);
                 return Ok(false);
             }
             let mut lo = 0u64;
@@ -206,7 +212,7 @@ impl CurHost for FfiCurHost {
             }
             let i = self.locate_gr(c, target)?;
             if i == (*c).u.gr.ng {
-                cur_ended(c);
+                cur_ended(&mut *c);
                 return Ok(u32::MAX);
             }
             (*c).u.gr.pi = i;
@@ -438,7 +444,7 @@ pub unsafe fn sift_rs_cur_init_window(
     }
 }
 pub unsafe fn sift_rs_cur_init_and(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *mut SiftCur,
     kid: *mut *mut SiftCur,
     k: c_int,
@@ -464,11 +470,15 @@ pub unsafe fn sift_rs_cur_init_and(
         }
         (*c).u.op.est = min_est;
         (*c).cur_kind = 2;
-        sift_rs_sort_and_kids(kid, ests.as_mut_ptr(), k);
+        sift_rs_sort_and_kids(
+            opt_slice_mut(kid, k.max(0) as usize),
+            opt_slice_mut(ests.as_mut_ptr(), k.max(0) as usize),
+            k,
+        );
     }
 }
 pub unsafe fn sift_rs_cur_init_or(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *mut SiftCur,
     kid: *mut *mut SiftCur,
     k: c_int,
@@ -490,7 +500,7 @@ pub unsafe fn sift_rs_cur_init_or(
     }
 }
 pub unsafe fn sift_rs_cur_init_andnot(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *mut SiftCur,
     kid: *mut *mut SiftCur,
     buf: *mut u8,
@@ -506,10 +516,10 @@ pub unsafe fn sift_rs_cur_init_andnot(
     }
 }
 unsafe fn run_cur_seek<E: Into<SiftError>>(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *mut SiftCur,
-    out_grp: *mut *const SiftGrp,
-    err: *mut SiftErrBuf,
+    out_grp: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
     f: impl FnOnce(&mut FfiCurHost, usize) -> Result<bool, E>,
 ) -> SiftStatus {
     unsafe {
@@ -529,11 +539,11 @@ unsafe fn run_cur_seek<E: Into<SiftError>>(
     }
 }
 pub unsafe fn sift_rs_cur_gr_seek(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *mut SiftCur,
     target: u32,
-    out_grp: *mut *const SiftGrp,
-    err: *mut SiftErrBuf,
+    out_grp: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_cur_seek(ops, c, out_grp, err, |h, id| {
@@ -542,11 +552,11 @@ pub unsafe fn sift_rs_cur_gr_seek(
     }
 }
 pub unsafe fn sift_rs_cur_and_seek(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *mut SiftCur,
     target: u32,
-    out_grp: *mut *const SiftGrp,
-    err: *mut SiftErrBuf,
+    out_grp: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_cur_seek(ops, c, out_grp, err, |h, id| {
@@ -555,11 +565,11 @@ pub unsafe fn sift_rs_cur_and_seek(
     }
 }
 pub unsafe fn sift_rs_cur_or_seek(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *mut SiftCur,
     target: u32,
-    out_grp: *mut *const SiftGrp,
-    err: *mut SiftErrBuf,
+    out_grp: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_cur_seek(ops, c, out_grp, err, |h, id| {
@@ -568,11 +578,11 @@ pub unsafe fn sift_rs_cur_or_seek(
     }
 }
 pub unsafe fn sift_rs_cur_andnot_seek(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *mut SiftCur,
     target: u32,
-    out_grp: *mut *const SiftGrp,
-    err: *mut SiftErrBuf,
+    out_grp: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         run_cur_seek(ops, c, out_grp, err, |h, id| {
@@ -581,36 +591,34 @@ pub unsafe fn sift_rs_cur_andnot_seek(
     }
 }
 pub unsafe fn sift_rs_cur_seek_eq(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *mut SiftCur,
     gid: u32,
-    out_grp: *mut *const SiftGrp,
-    err: *mut SiftErrBuf,
+    out_grp: &mut *const SiftGrp,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { run_cur_seek(ops, c, out_grp, err, |h, id| seek_eq(h, id, gid)) }
 }
 pub unsafe fn sift_rs_cur_peek_gid(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *mut SiftCur,
     target: u32,
-    out_gid: *mut u32,
+    out_gid: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ops_v = *ops;
-        let mut host = FfiCurHost {
-            ops: ops_v,
-            tids_out: ptr::null_mut(),
-        };
-        let gid = peek_gid_lim(&mut host, c as usize, target, u32::MAX).map_err(SiftError::from)?;
-        *out_gid = gid;
-        Ok(())
-    }
+    let ops_v = *ops;
+    let mut host = FfiCurHost {
+        ops: ops_v,
+        tids_out: ptr::null_mut(),
+    };
+    let gid = peek_gid_lim(&mut host, c as usize, target, u32::MAX).map_err(SiftError::from)?;
+    *out_gid = gid;
+    Ok(())
 }
 pub unsafe fn sift_rs_cur_peek_pages(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *const SiftCur,
     pages_out: *mut u64,
-    out_ok: *mut c_int,
+    out_ok: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ops_v = *ops;
@@ -630,35 +638,31 @@ pub unsafe fn sift_rs_cur_peek_pages(
     }
 }
 pub unsafe fn sift_rs_cur_count(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *mut SiftCur,
-    out_cnt: *mut u64,
+    out_cnt: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ops_v = *ops;
-        let mut host = FfiCurHost {
-            ops: ops_v,
-            tids_out: ptr::null_mut(),
-        };
-        let total = cur_count(&mut host, c as usize).map_err(SiftError::from)?;
-        *out_cnt = total;
-        Ok(())
-    }
+    let ops_v = *ops;
+    let mut host = FfiCurHost {
+        ops: ops_v,
+        tids_out: ptr::null_mut(),
+    };
+    let total = cur_count(&mut host, c as usize).map_err(SiftError::from)?;
+    *out_cnt = total;
+    Ok(())
 }
 pub unsafe fn sift_rs_cur_tids(
-    ops: *const SiftCurHostOps,
+    ops: &SiftCurHostOps,
     c: *mut SiftCur,
     out_tids: *mut u64,
-    out_n: *mut usize,
+    out_n: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ops_v = *ops;
-        let mut host = FfiCurHost {
-            ops: ops_v,
-            tids_out: out_tids,
-        };
-        let n = cur_tids(&mut host, c as usize).map_err(SiftError::from)?;
-        *out_n = n;
-        Ok(())
-    }
+    let ops_v = *ops;
+    let mut host = FfiCurHost {
+        ops: ops_v,
+        tids_out: out_tids,
+    };
+    let n = cur_tids(&mut host, c as usize).map_err(SiftError::from)?;
+    *out_n = n;
+    Ok(())
 }

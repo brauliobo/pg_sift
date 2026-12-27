@@ -116,22 +116,14 @@ pub unsafe fn sift_compact_filter_row(one: *mut CSiftRowBuf, r: c_int, arg: *mut
         true
     }
 }
-pub(crate) unsafe fn sift_compact_rows_stat(
-    rb: *const CSiftRowBuf,
-    n: &mut c_int,
-    mem_bytes: &mut usize,
-) {
-    unsafe {
-        *n = (*rb).n;
-        *mem_bytes = (*rb).mem_bytes as usize;
-    }
+pub(crate) fn sift_compact_rows_stat(rb: &CSiftRowBuf, n: &mut c_int, mem_bytes: &mut usize) {
+    *n = rb.n;
+    *mem_bytes = rb.mem_bytes as usize;
 }
-pub(crate) unsafe fn sift_compact_row_bytes_of(rb: *const CSiftRowBuf) -> usize {
-    unsafe {
-        let r = &*rb;
-        let slot = r.row_slot_bytes as usize;
-        let base = (r.max.max(0) as usize).saturating_mul(slot);
-        let extra = (r.mem_bytes as usize).saturating_sub(base);
-        slot + extra / (r.n.max(1) as usize)
-    }
+pub(crate) fn sift_compact_row_bytes_of(rb: &CSiftRowBuf) -> usize {
+    let r = rb;
+    let slot = r.row_slot_bytes as usize;
+    let base = (r.max.max(0) as usize).saturating_mul(slot);
+    let extra = (r.mem_bytes as usize).saturating_sub(base);
+    slot + extra / (r.n.max(1) as usize)
 }

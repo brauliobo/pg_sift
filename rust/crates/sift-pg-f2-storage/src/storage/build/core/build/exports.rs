@@ -3,8 +3,8 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn sift_r3_f2_build_part_gen(
     bs: *mut sift_abi::HostF2Build,
     range: c_int,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
+    out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -45,7 +45,7 @@ pub unsafe fn sift_r3_f2_build_begin(
     index: *mut sift_abi::HostRel,
     nparticipants: c_int,
     out: &mut *mut sift_abi::HostF2Build,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let bs_raw = scope_alloc(8432, true)?.cast::<u8>();
@@ -107,7 +107,7 @@ pub unsafe fn sift_r3_f2_build_scan(
     progress: bool,
     sort: *mut c_void,
     out: &mut f64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(bs.cast());
@@ -215,7 +215,7 @@ pub unsafe fn sift_r3_f2_build_commit_hands(
     leader: *mut sift_abi::HostF2Build,
     hands: *const CBuildHand,
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let b = CBuildPtr(leader.cast());
@@ -290,7 +290,7 @@ pub unsafe fn sift_f2_forget_file(p_0: *mut sift_abi::HostRel) {
 }
 pub unsafe fn sift_r3_f2_forget_file(
     rel: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::default();
@@ -302,7 +302,7 @@ pub unsafe fn sift_r3_f2_ambuild(
     index: *mut sift_abi::HostRel,
     info: *mut c_void,
     out_res: *mut *mut CIndexBuildResult,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let res_ptr = scope_alloc(core::mem::size_of::<CIndexBuildResult>(), true)?
@@ -417,7 +417,7 @@ pub unsafe fn sift_r3_f2_ambuild(
                         .cast::<crate::f2::storage::codec::p1::CP1WorkerSummary>()
                         .cast_const()];
                     sift_r3_p1_build_shared_codecs(
-                        b.f(),
+                        &*b.f(),
                         SIFT_TIER_COLD_L2,
                         p1_arr.as_ptr(),
                         ptr::null(),
@@ -477,7 +477,7 @@ pub unsafe fn sift_r3_f2_ambuild(
 }
 pub(crate) unsafe fn sift_r3_f2_ambuildempty(
     index: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     run_status(err, || unsafe {
         let mut eb = SiftErrBuf::default();

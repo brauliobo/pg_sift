@@ -12,7 +12,7 @@ pub(super) unsafe fn collect_granule_contrib(
     key: i64,
     out: *mut SiftKeySubStateC,
     sub_granules: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let oldr = &*old;
@@ -211,7 +211,7 @@ pub(super) unsafe fn collect_granule_contrib(
                 status = sift_rs_f2a_sday_add_rows(
                     &mut outr.days,
                     outr.l1_sh,
-                    rb,
+                    &*rb,
                     &r,
                     1,
                     map,
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
     time_ex: *mut bool,
     sub_days: bool,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (l2r, gr, la, ta, lm, tm, ld, td, le, te) = {
@@ -345,7 +345,7 @@ unsafe fn sub_cube_time_tables(
     tm: &mut bool,
     ld: &mut SiftScopeSubLossC,
     td: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if dst_all.row_count < src_all.row_count {

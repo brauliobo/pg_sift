@@ -501,7 +501,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                     }
                     if r.verdict.acked {
                         let rloc = rel_locator(io.p0.cast())?;
-                        unsafe { sift_epq_ack_drop((&raw const rloc).cast(), io.u64_0, io.u32_0) };
+                        sift_epq_ack_drop((&raw const rloc).cast(), io.u64_0, io.u32_0);
                     }
                 } else {
                     unsafe { sift_f2_gbuf_unref(loc.gb) };

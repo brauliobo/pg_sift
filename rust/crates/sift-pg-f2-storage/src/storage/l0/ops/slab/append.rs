@@ -515,7 +515,7 @@ pub unsafe fn sift_r3_l0_slab_publish(
     pages: *const u32,
     npages: c_int,
     started: *const u64,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         host_result!(sift_r3_l0c_slab_publish_try(

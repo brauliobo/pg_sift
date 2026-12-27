@@ -128,7 +128,7 @@ pub unsafe fn pg_alloc(
 pub unsafe fn pg_realloc(
     old: *mut c_void,
     bytes: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut u8, SiftStatus> {
     if old.is_null() {
         return unsafe { pg_alloc(bytes, false, err) };
@@ -221,7 +221,7 @@ pub unsafe fn css_meta(css: *mut PgCustomScanState) -> CssMeta {
 unsafe fn child_run(
     child: *mut c_void,
     rescan: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
         let estate = *child.cast::<*mut c_void>().add(2);
@@ -242,11 +242,11 @@ unsafe fn child_run(
 }
 pub unsafe fn child_next(
     child: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe { child_run(child, false, err) }
 }
-pub unsafe fn child_rescan(child: *mut c_void, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+pub unsafe fn child_rescan(child: *mut c_void, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe { child_run(child, true, err) }.map(drop)
 }
 pub(super) unsafe fn output_attrs(
@@ -254,7 +254,7 @@ pub(super) unsafe fn output_attrs(
     skip: i32,
     lengths: &mut [i16],
     byval: &mut [bool],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     let (status, desc) =
         unsafe { leaf::custom_scan::ExecGetResultType::new(plan).with_status(err) };
@@ -276,7 +276,7 @@ pub(super) unsafe fn output_attrs(
 pub unsafe fn slot_col(
     slot: *mut sift_abi::HostSlot,
     attno: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(Datum, bool, u32, i16, bool), SiftStatus> {
     let (status, value) =
         unsafe { leaf::custom_scan::SlotGetattr::new(attno, slot.cast()).with_status(err) };
@@ -333,7 +333,7 @@ pub unsafe fn init_and_eval_expr(
     ps: *mut c_void,
     expr: *mut c_void,
     ec: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(Datum, bool, u32), SiftStatus> {
     unsafe {
         let (es, oid) = init_expr(ps, expr, err)?;
@@ -343,7 +343,7 @@ pub unsafe fn init_and_eval_expr(
 }
 pub unsafe fn type_ops(
     typid: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut c_void, *mut c_void, i16, bool, bool), SiftStatus> {
     let (status, ops) =
         unsafe { leaf::primitives::LookupTypeCache::new(5, typid).with_status(err) };
@@ -385,7 +385,7 @@ pub unsafe fn cmp2_c_coll(
     fmgr: *mut c_void,
     a: Datum,
     b: Datum,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     let args = Args::ws(2, 0).ptrs((fmgr,)).us_arr([a as u64, b as u64]);
     let (status, cmp) = unsafe { args.run_a(A_FUNC_TZ_OP, err) };

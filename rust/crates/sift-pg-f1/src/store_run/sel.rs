@@ -118,7 +118,7 @@ fn compact_idx(a: &mut SiftSrcSelC) -> Result<(), SiftError> {
 pub(crate) unsafe fn srcsel_unit_impl(
     a: &mut SiftSrcSelC,
     cu: *const SiftColUnitC,
-    nrow: *mut u32,
+    nrow: &mut u32,
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_rs_col_sel_all(cu, &mut a.sel))?;
@@ -141,8 +141,8 @@ pub(crate) unsafe fn srcsel_unit_impl(
 pub(crate) unsafe fn sift_rs_srcsel_unit(
     a: *mut SiftSrcSelC,
     cu: *const SiftColUnitC,
-    nrow: *mut u32,
-    out: *mut bool,
+    nrow: &mut u32,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let r = srcsel_unit_impl(&mut *a, cu, nrow)?;
@@ -271,7 +271,7 @@ pub(crate) unsafe fn srcsel_vet_needed_impl(cu: *const SiftColUnitC) -> Result<b
 }
 pub unsafe fn sift_rs_srcsel_vet_needed(
     cu: *const SiftColUnitC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let r = srcsel_vet_needed_impl(cu)?;
@@ -411,7 +411,7 @@ pub(crate) unsafe fn sift_rs_srcsel_ords(
     a: *const SiftSrcSelC,
     rows: *const u32,
     n: c_int,
-    out: *mut *mut u32,
+    out: &mut *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let a_ref = &*a;
@@ -554,7 +554,7 @@ pub(crate) unsafe fn sift_rs_srcsel_filter_types(
     astext: bool,
     types: u32,
     bits: *mut u64,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let known = srcsel_filter_types_impl(&*a, cs, cu, col, typid, astext, types, bits)?;

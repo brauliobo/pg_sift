@@ -301,78 +301,72 @@ pub unsafe fn sift_rs_part_decompress_prefix(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_part_prepare_sections(
-    secs: *mut CCrcSecInput,
-    nsec: c_int,
+pub fn sift_rs_part_prepare_sections(
+    secs: &mut [CCrcSecInput],
+    _nsec: c_int,
     hdr_ver: u16,
-    fmt21_flags: *mut u32,
-    req_compat_out: *mut u64,
-    cx_out: *mut *mut HostMemCtx,
+    fmt21_flags: &mut u32,
+    req_compat_out: &mut u64,
+    cx_out: &mut *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = if nsec <= 0 || secs.is_null() {
-            &mut []
-        } else {
-            slice::from_raw_parts_mut(secs, nsec as usize)
-        };
-        for sec in s.iter_mut() {
-            if hdr_ver < SIFT_PARTHDR_VERSION_2_1 && sec.tag == SEC_GRANULE_SOURCE_GENS {
-                sec.tag = SEC_COMPACT_SOURCE_GENS;
-            }
+    let s = secs;
+    for sec in s.iter_mut() {
+        if hdr_ver < SIFT_PARTHDR_VERSION_2_1 && sec.tag == SEC_GRANULE_SOURCE_GENS {
+            sec.tag = SEC_COMPACT_SOURCE_GENS;
         }
-        sift_host::sort::sort_by_key(&mut s[..], |x| x.tag);
-        let mut req_compat = 0u64;
-        for i in 0..s.len() {
-            if i > 0 && s[i].tag == s[i - 1].tag {
-                return Err(invalid_err(format!(
-                    "sift: section 0x{:04x} given twice",
-                    s[i].tag
-                )));
-            }
-            #[cfg(not(feature = "testing"))]
-            if !section_known(s[i].tag) {
-                return Err(invalid_err(format!(
-                    "sift: unknown section tag 0x{:04x}",
-                    s[i].tag
-                )));
-            }
-            #[cfg(feature = "testing")]
-            let _ = section_known(s[i].tag);
-            if !section_flags_allowed(s[i].tag, s[i].flags) {
-                return Err(invalid_err(format!(
-                    "sift: section 0x{:04x} has invalid flags 0x{:x}",
-                    s[i].tag, s[i].flags
-                )));
-            }
-            match s[i].tag {
-                SEC_GRANULE_SOURCE_GENS => req_compat |= SIFT_F21_GRANULE_SOURCES,
-                SEC_PREAGG | SEC_PREAGG_ROLLUP | SEC_DERIVED_LIST => {
-                    req_compat |= preagg_section_compat(&s[i]);
-                }
-                SEC_MERGEABLE_STATS => req_compat |= SIFT_F24_MERGEABLE_STATS,
-                SEC_PREAGG_CELL_COUNTS => req_compat |= SIFT_F24_PREAGG_CELL_COUNTS,
-                _ => {}
-            }
-        }
-        let mut compressed: *mut HostMemCtx = ptr::null_mut();
-        if hdr_ver >= SIFT_PARTHDR_VERSION_2_1 {
-            let allow_blocked = hdr_ver >= SIFT_PARTHDR_VERSION_2_3;
-            let allow_f24 = hdr_ver >= SIFT_PARTHDR_VERSION_2_4
-                && sift_f2d_format_version() >= c_int::from(SIFT_F2_FMT_2_4);
-            compressed = compress_sections_impl(s, allow_blocked, allow_f24)?;
-            for sec in s.iter() {
-                if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-                    *fmt21_flags |= SIFT_PART_F21_SEC_COMP;
-                }
-                if (sec.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-                    *fmt21_flags |= SIFT_PART_F24_BLOCKED_SEC;
-                }
-            }
-        }
-        sift_pg_base::guard::write_opt(req_compat_out, req_compat);
-        *cx_out = compressed;
-        Ok(())
     }
+    sift_host::sort::sort_by_key(&mut s[..], |x| x.tag);
+    let mut req_compat = 0u64;
+    for i in 0..s.len() {
+        if i > 0 && s[i].tag == s[i - 1].tag {
+            return Err(invalid_err(format!(
+                "sift: section 0x{:04x} given twice",
+                s[i].tag
+            )));
+        }
+        #[cfg(not(feature = "testing"))]
+        if !section_known(s[i].tag) {
+            return Err(invalid_err(format!(
+                "sift: unknown section tag 0x{:04x}",
+                s[i].tag
+            )));
+        }
+        #[cfg(feature = "testing")]
+        let _ = section_known(s[i].tag);
+        if !section_flags_allowed(s[i].tag, s[i].flags) {
+            return Err(invalid_err(format!(
+                "sift: section 0x{:04x} has invalid flags 0x{:x}",
+                s[i].tag, s[i].flags
+            )));
+        }
+        match s[i].tag {
+            SEC_GRANULE_SOURCE_GENS => req_compat |= SIFT_F21_GRANULE_SOURCES,
+            SEC_PREAGG | SEC_PREAGG_ROLLUP | SEC_DERIVED_LIST => {
+                req_compat |= preagg_section_compat(&s[i]);
+            }
+            SEC_MERGEABLE_STATS => req_compat |= SIFT_F24_MERGEABLE_STATS,
+            SEC_PREAGG_CELL_COUNTS => req_compat |= SIFT_F24_PREAGG_CELL_COUNTS,
+            _ => {}
+        }
+    }
+    let mut compressed: *mut HostMemCtx = ptr::null_mut();
+    if hdr_ver >= SIFT_PARTHDR_VERSION_2_1 {
+        let allow_blocked = hdr_ver >= SIFT_PARTHDR_VERSION_2_3;
+        let allow_f24 = hdr_ver >= SIFT_PARTHDR_VERSION_2_4
+            && sift_f2d_format_version() >= c_int::from(SIFT_F2_FMT_2_4);
+        compressed = compress_sections_impl(s, allow_blocked, allow_f24)?;
+        for sec in s.iter() {
+            if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
+                *fmt21_flags |= SIFT_PART_F21_SEC_COMP;
+            }
+            if (sec.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
+                *fmt21_flags |= SIFT_PART_F24_BLOCKED_SEC;
+            }
+        }
+    }
+    *req_compat_out = req_compat;
+    *cx_out = compressed;
+    Ok(())
 }
 pub unsafe fn sift_rs_part_publish_caps(
     rel: *mut sift_abi::HostRel,

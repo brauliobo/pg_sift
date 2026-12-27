@@ -73,7 +73,7 @@ unsafe fn regrow_in<T>(
     ptr_ref: &mut *mut T,
     bytes: usize,
     huge: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let mut nb = ptr::null_mut();
     status_ok(unsafe {
@@ -116,7 +116,7 @@ pub(super) unsafe fn stream_slice_add(
                 &mut sw.tids,
                 (sw.tcap as usize) * size_of::<u64>(),
                 false,
-                err,
+                &mut *err,
             )?;
         }
         let k = crate::chunk::sift_grp_tids(g, mask.as_ptr(), sw.tids);
@@ -129,19 +129,36 @@ pub(super) unsafe fn stream_slice_add(
                 .max(256u32.max(sw.pcap.saturating_mul(2)))
                 .min(STREAM_POSTINGS);
             let cap = sw.pcap as usize;
-            regrow_in(sw.cxt, &mut sw.keys, cap * size_of::<u64>(), false, err)?;
-            regrow_in(sw.cxt, &mut sw.tf, cap, false, err)?;
-            regrow_in(sw.cxt, &mut sw.dl, cap * size_of::<u16>(), false, err)?;
-            regrow_in(sw.cxt, &mut sw.plen, cap * size_of::<u32>(), false, err)?;
+            regrow_in(
+                sw.cxt,
+                &mut sw.keys,
+                cap * size_of::<u64>(),
+                false,
+                &mut *err,
+            )?;
+            regrow_in(sw.cxt, &mut sw.tf, cap, false, &mut *err)?;
+            regrow_in(sw.cxt, &mut sw.dl, cap * size_of::<u16>(), false, &mut *err)?;
+            regrow_in(
+                sw.cxt,
+                &mut sw.plen,
+                cap * size_of::<u32>(),
+                false,
+                &mut *err,
+            )?;
         }
         let mut fdl_row: *const u16 = ptr::null();
         let mut field_page = -1i32;
         for j in 0..k {
             let tid = *sw.tids.add(j as usize);
-            let mut dl = sbdocs_dl_rs(&s.dc, e, tid, err)?;
+            let mut dl = sbdocs_dl_rs(&s.dc, e, tid, &mut *err)?;
             let (mut rlen, mut rec) = (0u32, ptr::null());
             if !pr.is_null() {
-                status_ok(seg_post_pos_next(pr, &raw mut rlen, &raw mut rec, err))?;
+                status_ok(seg_post_pos_next(
+                    pr,
+                    &raw mut rlen,
+                    &raw mut rec,
+                    &mut *err,
+                ))?;
             }
             if dl == 0 {
                 continue;
@@ -150,7 +167,7 @@ pub(super) unsafe fn stream_slice_add(
                 let ulen = rlen as usize;
                 if s.poslen + ulen > sw.poscap {
                     sw.poscap = (s.poslen + ulen).max(1024usize.max(sw.poscap.saturating_mul(2)));
-                    regrow_in(sw.cxt, &mut sw.pos, sw.poscap, true, err)?;
+                    regrow_in(sw.cxt, &mut sw.pos, sw.poscap, true, &mut *err)?;
                 }
                 if ulen > 0 {
                     ptr::copy_nonoverlapping(rec, sw.pos.add(s.poslen), ulen);
@@ -175,7 +192,7 @@ pub(super) unsafe fn stream_slice_add(
                         s.nf,
                         s.field,
                         &raw mut dl,
-                        err,
+                        &mut *err,
                     ))?;
                 } else {
                     if page as i32 != field_page {
@@ -223,7 +240,7 @@ unsafe fn stream_flush_rs(
                     if haspos { sw.pos } else { ptr::null() },
                     if haspos { sw.plen } else { ptr::null() },
                     s.n as c_int,
-                    err,
+                    &mut *err,
                 ))?;
             }
         }
@@ -250,7 +267,7 @@ pub(super) unsafe fn stream_group_tf(
                 &mut sw.gtf,
                 (sw.gcap as usize) + SIFT_KERN_PAD,
                 false,
-                err,
+                &mut *err,
             )?;
         }
         status_ok(seg_post_group_tf(pc, sw.gtf, err))?;
@@ -277,7 +294,7 @@ pub(super) unsafe fn stream_live_count(
         while let Some(g) = cur_next_grp(cur, err)? {
             let gr = &*g;
             live += if seg_sb_dirty_rs(&mut *s.seg, gr.gid, err)? {
-                seg_live_count_rs(&mut *s.seg, gr, gr.pages.as_ptr(), err)?
+                seg_live_count_rs(&mut *s.seg, gr, gr.pages.as_ptr(), &mut *err)?
             } else {
                 u64::from(crate::chunk::sift_grp_count(gr) as u32)
             };
@@ -398,7 +415,7 @@ pub unsafe fn sift_rs_r3_seg_readers(
     budget: usize,
     depth: c_int,
     out: *mut *mut CSiftSegReaders,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cur = pg_mcxt_current();
@@ -489,7 +506,7 @@ pub unsafe extern "C" fn sift_rs_r3_seg_stream(
                                 | ((o + 1) as u64);
                             if s.nf > 0 {
                                 status_ok(seg_doc_fields(
-                                    seg,
+                                    &mut *seg,
                                     &raw const ch,
                                     p as c_int,
                                     o as c_int,

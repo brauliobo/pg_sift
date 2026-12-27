@@ -215,16 +215,16 @@ pub unsafe extern "C" fn sift_kll_decode(
     }
 }
 pub unsafe fn sift_kll_sec_build(
-    input: *const SiftKllSecIn,
+    input: &[SiftKllSecIn],
     n: u32,
     cxt: *mut HostMemCtx,
-    len: *mut u32,
+    len: &mut u32,
 ) -> *mut u8 {
     unsafe {
-        if n == 0 || input.is_null() || len.is_null() {
+        if n == 0 || input.is_empty() {
             return ptr::null_mut();
         }
-        let raw_in = slice::from_raw_parts(input, n as usize);
+        let raw_in = input;
         let mut owned = Vec::with_capacity(raw_in.len());
         for entry in raw_in {
             if entry.sketch.is_null() {

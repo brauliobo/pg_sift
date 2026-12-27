@@ -183,8 +183,8 @@ fn cmp_intern_bytes(intern: &CIntern) -> usize {
         + (intern.str_cap as usize) * size_of::<CIStr>()
         + intern.arena_cap
 }
-pub unsafe fn cmp_layout(c: *mut CSiftCompact, key1_u32: bool, max_words: c_int) -> bool {
-    let t = unsafe { &mut *c };
+pub fn cmp_layout(c: &mut CSiftCompact, key1_u32: bool, max_words: c_int) -> bool {
+    let t = &mut *c;
     let mut need = t.kw + 1 + t.nsum;
     if t.kw < 1 || t.nsum < 0 {
         return false;
@@ -217,8 +217,8 @@ pub unsafe fn cmp_init(c: *mut CSiftCompact, cap: u64) -> bool {
     t.tab = cmp_alloc_raw(t, bytes, SIFT_ARENA_ALIGN, true).cast::<u64>();
     !t.tab.is_null()
 }
-pub unsafe fn cmp_bytes(c: *const CSiftCompact) -> u64 {
-    let t = unsafe { &*c };
+pub fn cmp_bytes(c: &CSiftCompact) -> u64 {
+    let t = c;
     let code_elem = if t.strm {
         size_of::<u64>()
     } else {
@@ -246,7 +246,7 @@ pub unsafe fn cmp_grow_peak(c: *const CSiftCompact, bytes: usize, n: u32) -> usi
         if (n > 0 && (hcap == 0 || scap == 0)) || acap == 0 {
             return usize::MAX;
         }
-        let base = cmp_bytes(c) as usize;
+        let base = cmp_bytes(&*c) as usize;
         base + if hcap != intern.cap {
             (hcap as usize) * size_of::<u32>()
         } else {
@@ -341,7 +341,7 @@ fn cmp_intern_reserve_ref(t: &mut CSiftCompact, n: u32, bytes: usize) -> bool {
         sstr_put_ref(t, ptr::null(), bytes as u32)
     }
 }
-pub unsafe fn cmp_intern_reserve(c: &mut CSiftCompact, n: u32, bytes: usize) -> bool {
+pub fn cmp_intern_reserve(c: &mut CSiftCompact, n: u32, bytes: usize) -> bool {
     cmp_intern_reserve_ref(c, n, bytes)
 }
 pub unsafe fn cmp_intern_h(c: *mut CSiftCompact, h: u64, p: *const c_char, len: u32) -> u32 {
@@ -475,7 +475,7 @@ fn cmp_grow(c: &mut CSiftCompact, budget: u64) -> bool {
         true
     }
 }
-pub unsafe fn cmp_reserve(t: &mut CSiftCompact, n: u64, budget: u64) -> bool {
+pub fn cmp_reserve(t: &mut CSiftCompact, n: u64, budget: u64) -> bool {
     while t.count.saturating_add(n).saturating_mul(8) > t.cap.saturating_mul(5) {
         if !cmp_grow(t, budget) {
             return false;

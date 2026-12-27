@@ -41,19 +41,17 @@ pub fn sift_rs_two_effective_dead_dim(
         lookup_skip_unsafe,
     )
 }
-pub unsafe fn sift_rs_two_cohort_plan_stream(
+pub fn sift_rs_two_cohort_plan_stream(
     ok_multi: bool,
     cohort_stream_ok: bool,
     h: &[bool],
     ns: &[bool],
     sp: &mut [c_int],
-    nstream_out: *mut c_int,
+    nstream_out: &mut c_int,
 ) -> bool {
-    unsafe {
-        let (any, nstream) = cohort_plan_stream(ok_multi, cohort_stream_ok, h, ns, sp);
-        sift_pg_base::guard::write_opt(nstream_out, nstream as c_int);
-        any
-    }
+    let (any, nstream) = cohort_plan_stream(ok_multi, cohort_stream_ok, h, ns, sp);
+    *nstream_out = nstream as c_int;
+    any
 }
 pub fn sift_rs_two_cohort_fold_action(
     fold_was_null: bool,

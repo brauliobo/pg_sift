@@ -351,9 +351,9 @@ pub unsafe fn sift_agg_winx_spec(
             }
             s.func = shape_vec.as_ptr();
             (*out).spec.max_pending =
-                sift_winx_max_pending(&raw const (*out).spec, (work_mem as u64) * 1024 / 4);
+                sift_winx_max_pending(&(*out).spec, (work_mem as u64) * 1024 / 4);
             Ok(sift_shape_winx((&raw const s).cast()) == (SSV_OK as i32)
-                && sift_winx_lead_fits(&raw const (*out).spec))
+                && sift_winx_lead_fits(&(*out).spec))
         })
     }
 }
@@ -570,7 +570,7 @@ pub unsafe fn sift_agg_winx_open(
             (*fd).engine = c_try(|| {
                 sift_winx_create(
                     cx,
-                    &raw const (*w).spec,
+                    &(*w).spec,
                     Some(winx_feed_next_cb),
                     fd.cast(),
                     Some(emit),

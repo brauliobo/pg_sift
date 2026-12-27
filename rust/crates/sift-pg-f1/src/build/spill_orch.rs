@@ -50,6 +50,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::CString;
@@ -91,7 +92,10 @@ pub unsafe fn sift_rs_colb_scope_say_rollup(
             .unwrap_or(opt_s);
         let mut bytes = 0.0f64;
         (crate::build::orch::sift_rs_colb_scope_rollup_bytes(
-            index, mcxt, segs, nsegs, &mut bytes,
+            index,
+            mcxt,
+            opt_slice(segs, nsegs.max(0) as usize),
+            &mut bytes,
         ))?;
         if bytes == 0.0 {
             return Ok(());
@@ -285,7 +289,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                 if nb > 0 {
                     let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
                     let mut br = 0u64;
-                    for &bj in sift_pg_base::guard::opt_slice(bs, nb as usize) {
+                    for &bj in opt_slice(bs, nb as usize) {
                         br += u64::from((*bj).nrows);
                         if !sift_cbatch_kinds_exact(bj) {
                             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
@@ -322,7 +326,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                             )
                         })?;
                     } else {
-                        for &bj in sift_pg_base::guard::opt_slice(bs, nb as usize) {
+                        for &bj in opt_slice(bs, nb as usize) {
                             sift_rs_colw_add(w, bj)?;
                         }
                     }
@@ -532,7 +536,7 @@ allow / 1_048_576.0
     let mut plan = ptr::null_mut();
     if scope_leaf < 0 {
         let mut cnt = vec![0u64; gn.max(1)];
-        for &ba in unsafe { sift_pg_base::guard::opt_slice(held, nheld.max(0) as usize) } {
+        for &ba in unsafe { opt_slice(held, nheld.max(0) as usize) } {
             for r in 0..unsafe { (*ba).nrows } {
                 let rg = unsafe { sift_rs_colb_range_of_row(g_out, ba, r) }.max(0) as usize;
                 cnt[rg] += 1;
@@ -638,7 +642,7 @@ need / 1_048_576.0
         f_res?;
     }
     let b1 = unsafe { sift_rs_colb_budget(1) };
-    for &ba in unsafe { sift_pg_base::guard::opt_slice(held, nheld.max(0) as usize) } {
+    for &ba in unsafe { opt_slice(held, nheld.max(0) as usize) } {
         unsafe {
             sift_rs_colb_spill_batch(
                 g_out,

@@ -52,7 +52,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
 ) -> SiftStatus {
     unsafe {
         let (v, sp) = {
-            let v = bld_view(b);
+            let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             (v, sp)
         };
@@ -70,7 +70,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         sift_f2a_mcxt_reset(v.gran_cx);
         *v.in_granule = true;
         sift_f2a_bld_source_active(
-            b,
+            &*b,
             &mut active_gen,
             &mut active_part_id,
             &mut has_source,
@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 } else {
                     part_gen_in(*v.parts_ptr, *v.nparts, gidx)
                 };
-                status = sift_rs_f2a_homes_keep_part(v.homes, pgen, err);
+                status = sift_rs_f2a_homes_keep_part(&mut *v.homes, pgen, err);
             }
         }
         if status.is_ok()
@@ -274,7 +274,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
 pub unsafe fn sift_rs_f2a_scope_build_pass2(
     b: *mut crate::cube::abi::RustScopeBuild,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { build_pass_common(b, src, None, err) }
 }
@@ -285,7 +285,7 @@ unsafe fn build_pass_common(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let v = bld_view(b);
+        let v = bld_view(&mut *b);
         let total_g = *v.total_granules;
         let count = match gidx {
             Some((_, n)) => n,
@@ -313,7 +313,7 @@ unsafe fn build_pass_common(
             total += u64::from(h.nrows);
         }
         sift_f2a_bld_progress_phase(c"scan".as_ptr(), total);
-        let has_preagg = sift_f2a_bld_src_has_preagg(src);
+        let has_preagg = sift_f2a_bld_src_has_preagg(&*src);
         let mut i = 0u32;
         while i < count {
             let gi = gran_at(i);

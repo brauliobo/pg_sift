@@ -268,7 +268,7 @@ pub(crate) unsafe fn map_spec_nvec(
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn map_stored_slot(
+pub(crate) fn map_stored_slot(
     record: *const sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord,
     g: u32,
 ) -> u32 {
@@ -305,11 +305,11 @@ pub(crate) unsafe fn map_preagg_preferred(
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn map_key_bin(
-    spec: *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
+pub(crate) fn map_key_bin(
+    spec: &sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
     key: core::ffi::c_int,
 ) -> *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggBin {
-    let sr = unsafe { &*spec };
+    let sr = spec;
     for b in 0..(sr.nbins.clamp(0, 32) as usize) {
         if sr.bin[b].key == key {
             return ptr::addr_of!(sr.bin[b]);

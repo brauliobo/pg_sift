@@ -1,3 +1,4 @@
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) mod prelude {
     pub(crate) use crate::bm25::bmw128::sift_live2_bounds_checksum;
@@ -87,7 +88,7 @@ pub(crate) fn seg_read_header_used_rs(
     entry: &CSiftSegEntry,
     used_out: &mut u32,
     copy_out: &mut *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (buf, page) = match crate::store::host::read_buf_mode(
@@ -142,7 +143,7 @@ pub(crate) fn seg_read_header_used_rs(
         SiftStatus::Ok
     }
 }
-fn live_blk_for_byte(l: &CSiftLiveBridge, b: u64, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
+fn live_blk_for_byte(l: &CSiftLiveBridge, b: u64, err: &mut SiftErrBuf) -> Result<u32, SiftStatus> {
     let pg_idx = payload_page(b);
     if pg_idx >= l.npages {
         let msg = format!("Liveness byte {b} lies past {} LIVE pages.", l.npages);
@@ -156,7 +157,7 @@ fn live_read_byte_at(
     blk: u32,
     buf: i32,
     out: &mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let info = buf_page_info(buf);
     let off = payload_off(b);
@@ -172,7 +173,7 @@ fn live_ensure_buf(
     b: u64,
     slot: &mut i32,
     lock_share: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     let blk = live_blk_for_byte(l, b, err)?;
     if *slot == INVALID_BUFFER || buf_page_info(*slot).blk != blk {
@@ -207,7 +208,7 @@ pub(crate) fn live_byte_rs(
     b: u64,
     buf: &mut i32,
     out: &mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let blk = sift_pg_base::try_status!(value, live_ensure_buf(l, b, buf, true, err));
     live_read_byte_at(l, b, blk, *buf, out, err)
@@ -217,7 +218,7 @@ pub(crate) fn live_byte_kept_rs(
     b: u64,
     pin: &mut i32,
     out: &mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let blk = sift_pg_base::try_status!(value, live_ensure_buf(l, b, pin, false, err));
@@ -243,7 +244,7 @@ pub(crate) fn live_copy_rs(
     mut b: u64,
     mut len: u64,
     mut out: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         while len > 0 {
@@ -397,7 +398,7 @@ pub(crate) fn live_clear_rs(
     bit0: u64,
     bits: &[u64],
     dead: Option<&CSiftLive2Dead>,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let fused = payload_page(dirty) == 0;
@@ -469,7 +470,7 @@ impl LiveEmit {
         }
         SiftStatus::Ok
     }
-    pub(crate) fn emit_zeros(&mut self, mut len: u64, err: *mut SiftErrBuf) -> SiftStatus {
+    pub(crate) fn emit_zeros(&mut self, mut len: u64, err: &mut SiftErrBuf) -> SiftStatus {
         const EMPTY_LIVE_BITMAP: [u8; 256] = [0; 256];
         while len > 0 {
             let n = (len as usize).min(EMPTY_LIVE_BITMAP.len());
@@ -482,7 +483,7 @@ impl LiveEmit {
 pub(crate) fn live_written_bytes_rs(
     l: &CSiftLiveBridge,
     out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if l.npages == 0 {
@@ -515,7 +516,7 @@ pub(crate) fn live2_bounds_header_rs(
     h: &SiftLive2HeaderDataC,
     bh: &mut SiftLive2BoundsHdrC,
     has_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if h.nsb == 0 || h.nslots == 0 {
         *has_out = false;
@@ -549,7 +550,7 @@ pub(crate) fn live2_changed_pages_rs(
     hi: u64,
     src: &[u8],
     changed: &mut [bool],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cur = [0u8; SIFT_PAGE_PAYLOAD];
     let p0 = payload_page(lo);
@@ -580,7 +581,7 @@ pub(crate) fn live2_write_run_rs(
     first: u32,
     last: u32,
     tail: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let b0 = lo.max(payload_bytes(first));
     let end = hi.min(payload_bytes(last + 1));
@@ -640,7 +641,11 @@ pub unsafe extern "C" fn sift_seg_read_header(
 pub unsafe fn sift_dir_clear_order(snap: *const CSiftDirSnapshot, order: *mut c_int) -> c_int {
     unsafe {
         let s = &*snap;
-        dir_clear_order_rs(s.segs_ptr().cast::<SiftSegEntryC>(), s.nsegs, order)
+        dir_clear_order_rs(
+            opt_slice(s.segs_ptr().cast::<SiftSegEntryC>(), s.nsegs as usize),
+            s.nsegs,
+            order,
+        )
     }
 }
 #[unsafe(no_mangle)]

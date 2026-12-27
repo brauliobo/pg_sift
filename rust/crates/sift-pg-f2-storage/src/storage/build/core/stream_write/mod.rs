@@ -6,6 +6,7 @@ pub use self::exports::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 pub(super) unsafe fn begin_preagg_with_plan(
     w: CStreamPtr,
@@ -120,7 +121,7 @@ pub(crate) unsafe fn build_rowbuf_reset_impl(r: &mut CRowBuf) {
             let xp = *r.xpay.add(c);
             if !xp.is_null() {
                 let nv = rowbuf_values(r, c) as usize;
-                for &p in sift_pg_base::guard::opt_slice(xp, nv) {
+                for &p in opt_slice(xp, nv) {
                     if !p.is_null() {
                         scope_free(p.cast_mut());
                     }
@@ -351,7 +352,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 framed_large,
                 _pad2: [0; 6],
             };
-            sift_r3_bs_granule_xid_bounds((*rb).xmin, cnt, &mut gi);
+            sift_r3_bs_granule_xid_bounds(opt_slice((*rb).xmin, cnt as usize), &mut gi);
             {
                 let g_old = sift_r3_mcxt_current();
                 sift_r3_mcxt_switch(*w.granule_cx());

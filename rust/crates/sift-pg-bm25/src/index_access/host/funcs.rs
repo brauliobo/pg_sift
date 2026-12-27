@@ -97,7 +97,7 @@ pub(crate) unsafe fn bm25a_key_equal_try(
     va: u64,
     vb: u64,
     out_eq: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = Bm25aCall::default();
     a.u = [u64::from(typid), u64::from(collation), va, vb, 0, 0];

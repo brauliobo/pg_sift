@@ -509,7 +509,7 @@ unsafe fn l2_find_ordinal(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_l2_find_ord(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     scope_key: i64,
     out: *mut SiftScopeL2RootC,
     ord_out: *mut u32,
@@ -517,7 +517,7 @@ pub unsafe fn sift_rs_f2a_scope_l2_find_ord(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mr = &*m;
+        let mr = m;
         let ord = sift_pg_base::try_status!(value, l2_find_ordinal(mr, scope_key, out, err));
         sift_pg_base::guard::write_opt(ord_out, ord);
         if ord == u32::MAX {
@@ -534,13 +534,13 @@ pub unsafe fn sift_rs_f2a_scope_l2_find_ord(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_root_ordinal(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     r: *const SiftScopeL2RootC,
-    ord_out: *mut u32,
+    ord_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (mr, rr) = (&*m, &*r);
+        let (mr, rr) = (m, &*r);
         match l2_find_ordinal(mr, rr.scope_key, ptr::null_mut(), err) {
             Ok(ord) => {
                 *ord_out = ord;

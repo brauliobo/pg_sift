@@ -360,17 +360,15 @@ pub fn cover_ext(
 pub fn nested_arm(
     b: *const c_void,
     leg: *const CSiftScopeLeg,
-    key: *mut *mut c_void,
-    why: *mut *const c_char,
+    key: &mut *mut c_void,
+    why: &mut *const c_char,
 ) -> Result<bool, SiftError> {
     let h = PgScopeHost::new(&cover_ext);
     if let Some(k) = run_nested_arm(&h, p2u(b), p2u(leg))? {
-        unsafe {
-            *key = u2p(k);
-            if !why.is_null() {
-                *why = ptr::null();
-            }
-        }
+        *key = u2p(k);
+
+        *why = ptr::null();
+
         return Ok(true);
     }
     Ok(false)
@@ -397,12 +395,12 @@ pub fn topk_in_reach(p: *const CScopePlan) -> Result<bool, SiftError> {
     run_topk_in_reach(&h, p2u(p))
 }
 pub fn key_state(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     published: &mut bool,
     dirty_members: &mut i32,
     dirty_lookup_pages: &mut f64,
 ) -> Result<bool, SiftError> {
-    let pl = unsafe { &*p };
+    let pl = p;
     if pl.summary_index.is_null() || !pl.spec.key_given || pl.key_expr.is_null() {
         return Ok(false);
     }
@@ -439,7 +437,7 @@ pub fn resolve_semi(
         scope_pg::relation(p2u(input_rel), 3)?[1],
         scope_pg::relation(p2u(root), 6)?[1],
     )?;
-    let mut folded = unsafe { sift_agg_scope_folded_semi(root, u2p(base)) };
+    let mut folded = sift_agg_scope_folded_semi(root, u2p(base));
     let mut folded_att: i16 = 0;
     let has_exec = exec(5, p2u(scope), 4, 1, &[])?[0] != 0;
     if folded == 0 && has_exec {

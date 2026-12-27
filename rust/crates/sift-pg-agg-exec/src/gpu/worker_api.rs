@@ -157,7 +157,7 @@ unsafe extern "C" fn worker_cancelled() -> bool {
 unsafe extern "C" fn shm_init_cb(ptr: *mut c_void, _size: usize) {
     unsafe { sift_rs_gpu_shm_init(ptr.cast::<CSiftGpuShm>()) };
 }
-pub unsafe fn attach_shm(err: *mut SiftErrBuf) -> Result<*mut CSiftGpuShm, SiftStatus> {
+pub unsafe fn attach_shm(err: &mut SiftErrBuf) -> Result<*mut CSiftGpuShm, SiftStatus> {
     let cur = SHM_PTR.with(Cell::get);
     if !cur.is_null() {
         return Ok(cur);
@@ -225,7 +225,7 @@ unsafe fn serve_run(
     w: &mut WorkerState,
     s: *mut CSiftGpuSlot,
     stage: *mut c_char,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sr = &mut *s;
@@ -360,7 +360,7 @@ unsafe extern "C" fn serve_body_cb(arg: *mut c_void, eb: *mut SiftErrBuf) -> Sif
             }
             return SiftStatus::Ok;
         }
-        serve_run(wr, *s, *stage, eb)
+        serve_run(wr, *s, *stage, &mut *eb)
     }
 }
 unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *mut c_char) {

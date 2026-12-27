@@ -51,7 +51,7 @@ pub unsafe extern "C" fn sift_scope_meta_open(
     unsafe { sift_scope_meta_open_ex(m, base, len, 0) }
 }
 pub unsafe fn sift_scope_l2_find_ord(
-    m: *const SiftScopeMetaC,
+    m: &SiftScopeMetaC,
     scope_key: i64,
     out: *mut SiftScopeL2RootC,
     ord_out: *mut u32,
@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_scope_l2_find(
     scope_key: i64,
     out: *mut SiftScopeL2RootC,
 ) -> *const SiftScopeL2RootC {
-    unsafe { sift_scope_l2_find_ord(m, scope_key, out, ptr::null_mut()) }
+    unsafe { sift_scope_l2_find_ord(&*m, scope_key, out, ptr::null_mut()) }
 }
 pub unsafe extern "C" fn sift_scope_gidx_part(
     m: *const SiftScopeMetaC,

@@ -148,7 +148,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_par_cleanup(fuse_shm: *mut c_void, d
 }
 pub(crate) unsafe fn sift_f2s_snapshot(
     rel: *mut sift_abi::HostRel,
-    version: *mut u64,
+    version: &mut u64,
 ) -> *mut c_void {
     let mut ret_val = ptr::null_mut();
     unsafe {
@@ -256,7 +256,7 @@ pub(crate) unsafe fn sift_scope_storage_publish(
     unsafe {
         let rel = super::storage_summaries(storage);
         pg_rs_call(rel.cast(), |eb| {
-            sift_rs_f2b_storage_publish(storage, sref, expected, &mut ret_val, eb)
+            sift_rs_f2b_storage_publish(&*storage, sref, expected, &mut ret_val, eb)
         });
     }
     ret_val
@@ -288,7 +288,7 @@ pub unsafe fn sift_f2s_write_sections(
 }
 unsafe fn call_sref_out(
     rel: *mut sift_abi::HostRel,
-    f: impl FnOnce(*mut CSiftManifestScopeRef, *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
+    f: impl FnOnce(*mut CSiftManifestScopeRef, &mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
 ) -> CSiftManifestScopeRef {
     let mut ret_val = CSiftManifestScopeRef::default();
     unsafe {

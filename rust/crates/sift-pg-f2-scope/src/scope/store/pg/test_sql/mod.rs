@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_pg_w6a_md5_hex(
     data: *const c_char,
     len: usize,
     hex_out: *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = TestArgs::new((data.cast_mut(), hex_out), &[2, len as u64], &[]);
     unsafe { pg_t(2, &mut a, err) }

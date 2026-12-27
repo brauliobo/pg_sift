@@ -23,6 +23,7 @@ use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_PACK_LEVEL, SIFT_SCOPE_SUB_L1_DELTA, SIFT_SCOPE_SUB_PLANES,
 };
 use sift_f2_wire::page::crc32c;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 struct SmallPackJob {
     start: u64,
@@ -66,7 +67,13 @@ unsafe extern "C" fn small_pack_loop_cb(thread: i32, arg: *mut c_void) {
             };
             let transposed = w.nspans > 0 && {
                 sift_scope_chunk_planes(
-                    jb.scratch, zsrc, jb.start, jb.rlen, w.spans, w.nspans, true,
+                    jb.scratch,
+                    zsrc,
+                    jb.start,
+                    jb.rlen,
+                    opt_slice(w.spans, w.nspans as usize),
+                    w.nspans,
+                    true,
                 )
             };
             let eff_level = if jb.cold && transposed {
@@ -210,7 +217,14 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                 let l1_ptr = if delta {
                     let lp = slab.as_mut_ptr().add(off_b);
                     if sift_scope_l1_exact_delta(
-                        lp, raw_ptr, p.off, rlen, cold_end, spans_ptr, nspans, true,
+                        lp,
+                        raw_ptr,
+                        p.off,
+                        rlen,
+                        cold_end,
+                        opt_slice(spans_ptr, nspans as usize),
+                        nspans,
+                        true,
                     ) {
                         lp
                     } else {

@@ -308,7 +308,7 @@ pub(crate) unsafe fn sift_r3_del_l0_slab_flush_at_try(
     key_lo: *const u8,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     blk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut ignored = false;
     unsafe {
@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_r3_del_next_forced_blocker_try(
     key_lo: *mut u8,
     blocked_slab: &mut u32,
     out_more: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::storage::l0::del::slab_flush::next_forced_blocker_impl(

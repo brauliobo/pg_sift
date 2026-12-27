@@ -44,6 +44,8 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_maint::tomb::{SNAPSHOT_DIRTY, SNAPSHOT_SELF};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 const SIFT_TBL_DEL_NONE: c_int = 0;
 unsafe extern "C" {
     static default_statistics_target: c_int;
@@ -135,7 +137,14 @@ pub(crate) fn scan_io_impl(
             let (mut si, mut pi) = (0i32, 0u32);
             let mut ok = false;
             if unsafe {
-                sift_rs_f1_scan_resolve_ordinal(segs, nseg, cur_p.cast(), io.u0, &mut si, &mut pi)
+                sift_rs_f1_scan_resolve_ordinal(
+                    opt_slice(segs, nseg as usize),
+                    nseg,
+                    cur_p.cast(),
+                    io.u0,
+                    &mut si,
+                    &mut pi,
+                )
             } {
                 let seg = unsafe { &*segs.add(si as usize) };
                 let rs: *const c_void = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_RS)) };
@@ -245,7 +254,9 @@ pub(crate) fn scan_io_impl(
             let segs: *const CSiftTblScanSeg =
                 unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_SEG)) };
             let nseg: c_int = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_NSEG)) };
-            let idx = unsafe { sift_rs_f1_scan_find_vblock_seg(segs, nseg, io.u0) };
+            let idx = unsafe {
+                sift_rs_f1_scan_find_vblock_seg(opt_slice(segs, nseg as usize), nseg, io.u0)
+            };
             if idx >= 0 {
                 let rel: *mut sift_abi::HostRel = unsafe { rd_at(ctx, scan_off::BASE_RS_RD) };
                 let map = unsafe {
@@ -439,7 +450,7 @@ pub(crate) fn scan_io_impl(
                     next_vb,
                     ndocs,
                     dst,
-                    ranges,
+                    opt_slice_mut(ranges, ((nseg.max(0) as usize) + 1) * 2),
                     &mut nranges,
                     &mut an_v,
                     &mut an_keep,
@@ -481,7 +492,14 @@ pub(crate) fn scan_io_impl(
             let nranges: c_int = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_AN_NRANGES)) };
             let an_keep: u32 = unsafe { rd_at(ctx, scan_off::scan(scan_off::SCAN_AN_KEEP)) };
             let mut vb = 0u32;
-            if !unsafe { sift_rs_f1_analyze_group_vblock(ranges, nranges, io.a, &mut vb) } {
+            if !unsafe {
+                sift_rs_f1_analyze_group_vblock(
+                    opt_slice(ranges, (nranges as usize) * 2),
+                    nranges,
+                    io.a,
+                    &mut vb,
+                )
+            } {
                 return Err(raise_pg_err(
                     TABLE_ERR_INTERNAL,
                     &format!(
@@ -536,7 +554,7 @@ pub(crate) fn scan_io_impl(
             let mut del = CSiftTblDel::default();
             let mut xid = 0u32;
             unsafe { sift_tbl_del_state(fc.st, io.a, &mut del) };
-            if unsafe { sift_rs_f1_fetch_chain_dead(fc.rel, fc.st, (&raw const del), &mut xid) } {
+            if unsafe { sift_rs_f1_fetch_chain_dead(fc.rel, fc.st, &del, &mut xid) } {
                 io.b0 = true;
                 io.u0 = xid;
             } else if !io.b1 && del.state == SIFT_TBL_DEL_NONE {
@@ -558,7 +576,7 @@ pub(crate) fn scan_io_impl(
                 let e = unsafe { sift_tomb_find(tomb_ptr.cast(), rv.key, &mut n) };
                 let mut succ = 0u64;
                 if !e.is_null() {
-                    for ent in unsafe { sift_pg_base::guard::opt_slice(e, n as usize) } {
+                    for ent in unsafe { opt_slice(e, n as usize) } {
                         if ent.kind == SIFT_TOMB_UPDATE {
                             let is_cur = tbl_q(
                                 Q_F1_XID_OP,

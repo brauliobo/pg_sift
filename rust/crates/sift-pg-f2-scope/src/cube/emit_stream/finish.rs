@@ -271,7 +271,7 @@ unsafe fn dump_shard_pool(
     flag: &mut bool,
     off: &mut u64,
     len: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *off = (*out).len;
@@ -320,7 +320,14 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
         let dump_list =
             |items: &mut [(*mut SiftScopePoolC, *mut bool, &mut u64, &mut u64)]| -> SiftStatus {
                 for (pool, flag, off, len) in items.iter_mut() {
-                    crate::try_status!(dump_shard_pool(out, *pool, &mut **flag, off, len, err));
+                    crate::try_status!(dump_shard_pool(
+                        out,
+                        *pool,
+                        &mut **flag,
+                        off,
+                        len,
+                        &mut *err
+                    ));
                 }
                 SiftStatus::Ok
             };
@@ -461,7 +468,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
     topk_bytes: *const c_char,
     topk_len: u32,
     need_off64: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (s, rr) = (&mut *st, &mut *root);

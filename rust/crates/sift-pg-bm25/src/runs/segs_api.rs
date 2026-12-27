@@ -33,6 +33,8 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_core::sys::shm::bm25_runs::{
     CRunSample, CSegReadPlan, runs_choose_cuts, sift_rs_seg_read_plan_add,
     sift_rs_seg_read_plan_admit, sift_rs_seg_read_plan_docs, sift_rs_seg_read_plan_fits,
@@ -42,8 +44,8 @@ const SEG_SAMPLES: c_int = 256;
 pub unsafe fn sift_seg_read_plan_add(plan: &mut CSegReadPlan, seg: *const SiftSegEntry) {
     unsafe { sift_rs_seg_read_plan_add(plan, (*seg).sb_lo, (*seg).sb_hi, sift_seg_input_bytes()) };
 }
-pub unsafe fn sift_seg_read_plan_fits(plan: &CSegReadPlan, budget: usize) -> bool {
-    unsafe { sift_rs_seg_read_plan_fits(plan, budget, sift_seg_term_bytes(), sift_seg_sb_bytes()) }
+pub fn sift_seg_read_plan_fits(plan: &CSegReadPlan, budget: usize) -> bool {
+    sift_rs_seg_read_plan_fits(plan, budget, sift_seg_term_bytes(), sift_seg_sb_bytes())
 }
 pub unsafe fn sift_seg_read_plan_admit(
     segs: *const SiftSegEntry,
@@ -67,8 +69,8 @@ pub unsafe fn sift_seg_read_plan_admit(
             his[i] = (*segs.add(i)).sb_hi;
         }
         sift_rs_seg_read_plan_admit(
-            los.as_ptr(),
-            his.as_ptr(),
+            opt_slice(los.as_ptr(), (cnt as c_int) as usize),
+            opt_slice(his.as_ptr(), (cnt as c_int) as usize),
             cnt as c_int,
             max_workers,
             sift_seg_input_bytes(),
@@ -118,10 +120,7 @@ unsafe fn open_seg_readers(
             readers = sift_seg_readers(docs_b, plan.depth);
         }
         *positions = true;
-        for (i, &seg) in sift_pg_base::guard::opt_slice(segs, nsegs as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, &seg) in opt_slice(segs, nsegs as usize).iter().enumerate() {
             let r = &mut *rd.add(i);
             r.idx = i as c_int;
             r.klo = (*seg)
@@ -215,7 +214,7 @@ pub unsafe fn sift_segs_cuts(
             let mut all: *mut CRunSample = ptr::null_mut();
             let mut nall: c_int = 0;
             let mut cap: c_int = 0;
-            for &seg in sift_pg_base::guard::opt_slice(segs, nsegs as usize) {
+            for &seg in opt_slice(segs, nsegs as usize) {
                 let post = (*(*seg).hdr).sections[SIFT_SEC_POSTINGS];
                 let first = nall;
                 let mut ss = SegSamples {
@@ -252,7 +251,13 @@ pub unsafe fn sift_segs_cuts(
                 }
                 nall += ss.n;
             }
-            let ncuts = runs_choose_cuts(all, nall, min_bytes, target, cuts.cast());
+            let ncuts = runs_choose_cuts(
+                opt_slice_mut(all, nall as usize),
+                nall,
+                min_bytes,
+                target,
+                cuts.cast(),
+            );
             pg_mem_sample();
             ncuts
         })
@@ -343,7 +348,7 @@ pub unsafe fn sift_segs_write(
     unsafe {
         let cxt = host_mcxt_create_checked(pg_mcxt_current(), c"sift segment write", true);
         let sw = sift_segs_write_docs(segs, nsegs, budget, wt, seg_gen, ref_p, cxt);
-        sift_segw_spool(sw, sift_merge_term_bytes(merge_writer_bytes(budget)));
+        sift_segw_spool(&mut *sw, sift_merge_term_bytes(merge_writer_bytes(budget)));
         sift_segs_write_range(segs, nsegs, budget, ptr::null(), ptr::null(), sw);
         sift_segw_finish(sw, entry);
         pg_mcxt_delete(cxt);
@@ -370,9 +375,9 @@ unsafe extern "C" fn dump_docs_cb(
             sift_rs_r3_dump_docs(
                 &raw mut (*ds).io,
                 &raw mut (*ds).prev,
-                keys,
-                dl,
-                fdl,
+                opt_slice(keys, n.max(0) as usize),
+                opt_slice(dl, n.max(0) as usize),
+                opt_slice(fdl, (n.max(0) as usize) * ((*ds).nf.max(0) as usize)),
                 (*ds).nf,
                 n,
             )
@@ -392,7 +397,12 @@ unsafe extern "C" fn dump_term_cb(
     unsafe {
         let haspos = ((*info).flags & SIFT_TERM_POS) != 0;
         let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_r3_dump_term(&raw mut (*ds).io, term, len, u64::from((*info).df), haspos)
+            sift_rs_r3_dump_term(
+                &raw mut (*ds).io,
+                opt_slice(term, len.max(0) as usize),
+                u64::from((*info).df),
+                haspos,
+            )
         });
         check_r3(st, &eb);
         (*ds).prev = 0;
@@ -419,9 +429,9 @@ unsafe extern "C" fn dump_postings_cb(
             sift_rs_r3_dump_postings(
                 &raw mut (*ds).io,
                 &raw mut (*ds).prev,
-                keys,
-                tf,
-                dl,
+                opt_slice(keys, n.max(0) as usize),
+                opt_slice(tf, n.max(0) as usize),
+                opt_slice(dl, n.max(0) as usize),
                 pos,
                 poslen,
                 n,

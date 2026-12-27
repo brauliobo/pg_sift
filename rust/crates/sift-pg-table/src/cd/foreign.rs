@@ -328,8 +328,8 @@ pub unsafe fn sift_rs_foreign_prepare(
     tick: u64,
     xid_precedes: unsafe extern "C" fn(u32, u32) -> bool,
     watch_out: *mut CSiftColDeltaWatch,
-    need_follow_out: *mut bool,
-    sorted_out: *mut c_int,
+    need_follow_out: &mut bool,
+    sorted_out: &mut c_int,
 ) {
     unsafe {
         let Some(&l) = loc.as_ref() else {
@@ -362,10 +362,9 @@ pub unsafe fn sift_rs_foreign_prepare(
                 log.tick = tick;
                 let need_meta = !primary || !log.counted || log.appends != appends;
                 sift_pg_base::guard::write_opt(watch_out, log.watch);
-                sift_pg_base::guard::write_opt(need_follow_out, need_meta);
-                if !sorted_out.is_null() {
-                    *sorted_out = log.runs.len() as c_int;
-                }
+                *need_follow_out = need_meta;
+
+                *sorted_out = log.runs.len() as c_int;
             }
         });
     }

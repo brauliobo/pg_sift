@@ -11,7 +11,7 @@ use sift_pg_base::pg_leaf;
 fn lock_active_read_dir(
     index: *mut sift_abi::HostRel,
     snap_out: &mut *mut CSiftDirSnapshot,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     crate::try_status!(lock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true, err));
     let st = dir_read_rs(index, true, ptr::null(), snap_out, err);
@@ -28,7 +28,7 @@ fn publish_wbuf_swap(
     flags: u16,
     cb: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void),
     arg: &mut LaneSwapArg,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = new_wbuf_seg_rs(index, hdrsize, format, flags, &mut arg.fresh, err);
@@ -64,7 +64,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
     has_records: *const c_void,
     sealed_out: *mut CSiftSegEntry,
     gen_out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut snap = ptr::null_mut();
@@ -168,7 +168,7 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
     hdr_blk_out: *mut u32,
     seg_format_out: *mut u16,
     tail_out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         loop {
@@ -298,7 +298,7 @@ pub(crate) unsafe fn lane_lock_tail_rs(
     nlanes: i32,
     lane_out: *mut i32,
     buf_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut qa = InspectLimits::default();
@@ -386,7 +386,7 @@ unsafe fn alloc_lane_page_and_hdr(
     generation: u64,
     hdr_blk: u32,
     cond_lock: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(i32, i32, bool), SiftStatus> {
     unsafe {
         let mut nb = INVALID_BUFFER;
@@ -429,7 +429,7 @@ pub(crate) unsafe fn lane_grow_rs(
     arg: *mut c_void,
     crossed: *mut bool,
     nb_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (nb, hb, _) = sift_pg_base::try_status!(
@@ -473,7 +473,7 @@ pub(crate) unsafe fn lane_link_rs(
     arg: *mut c_void,
     crossed: *mut bool,
     nb_out: &mut i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (nb, hb, counted) = match alloc_lane_page_and_hdr(index, generation, hdr_blk, true, err)
@@ -674,9 +674,9 @@ pub unsafe fn sift_lane_link(
 pub(crate) unsafe fn f1lt_lane_blocks_rs(
     index: *mut sift_abi::HostRel,
     entry: *const CSiftSegEntry,
-    n_out: *mut c_int,
+    n_out: &mut c_int,
     blks_out: *mut *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_rs_f1_lane_blocks(index, entry, n_out, blks_out, err) }
 }
@@ -685,7 +685,7 @@ pub(crate) unsafe fn f1lt_lane_verify_cb_rs(
     arg: *mut c_void,
     page: *mut u8,
     blk: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = pg_leaf!(StoreCallback; n0: 1, p0: check.cast_mut(), p1: arg, p2: page, n1: blk);
     unsafe { a.call(err) }

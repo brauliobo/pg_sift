@@ -48,16 +48,16 @@ pub unsafe fn sift_scope_chunk_planes(
     from: *const u8,
     off: u64,
     len: u32,
-    spans_ptr: *const CScopePlaneSpan,
+    spans_ptr: &[CScopePlaneSpan],
     nspans: u32,
     put: bool,
 ) -> bool {
-    if to.is_null() || from.is_null() || spans_ptr.is_null() || nspans == 0 {
+    if to.is_null() || from.is_null() || spans_ptr.is_empty() || nspans == 0 {
         return false;
     }
     let (spans, to_s, from_s) = unsafe {
         (
-            slice::from_raw_parts(spans_ptr, nspans as usize),
+            spans_ptr,
             slice::from_raw_parts_mut(to, len as usize),
             slice::from_raw_parts(from, len as usize),
         )
@@ -191,7 +191,7 @@ pub(crate) fn pack_single_blob(
                 start,
                 rlen,
                 cold_end,
-                spans.as_ptr(),
+                &spans,
                 spans.len() as u32,
                 true,
             );
@@ -202,7 +202,7 @@ pub(crate) fn pack_single_blob(
                 src_for_planes.as_ptr(),
                 start,
                 rlen,
-                spans.as_ptr(),
+                &spans,
                 spans.len() as u32,
                 true,
             );
@@ -594,7 +594,7 @@ pub(crate) fn pack_stream_chunks(
         }
         if nsmall < 2 || !crate::scope::store::pack_par::sift_scope_pack_par_ready(nsmall) {
             for c in 0..usize::from(nchunks) {
-                if sift_f2b_hook_write_stopped(out) {
+                if sift_f2b_hook_write_stopped(&*out) {
                     return Ok(false);
                 }
                 put_planned_chunk(
@@ -615,7 +615,7 @@ pub(crate) fn pack_stream_chunks(
         let mut c0 = 0usize;
         let nc = usize::from(nchunks);
         while c0 < nc {
-            if sift_f2b_hook_write_stopped(out) {
+            if sift_f2b_hook_write_stopped(&*out) {
                 return Ok(false);
             }
             if (plan[c0].rlen as usize) > SIFT_SCOPE_CHUNK_BYTES {

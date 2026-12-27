@@ -1,4 +1,5 @@
 use crate::preagg::derived_run::*;
+use sift_pg_base::guard::opt_slice;
 /* ---- 3. Tail & check helpers ---- */
 pub(crate) unsafe fn sift_host_derived_part_blocks(
     index: *mut sift_abi::HostRel,
@@ -33,7 +34,7 @@ pub(crate) unsafe fn sift_host_derived_part_tail_info(part: *const CPart, out: &
             total_extents: p.hdr.total_extents,
             extents_off: p.hdr.extents_off,
             inline_meta_len: p.hdr.inline_meta_len,
-            stream_hi: sift_tail_stream_hi(tail.stream, tail.nstream),
+            stream_hi: sift_tail_stream_hi(opt_slice(tail.stream, tail.nstream as usize)),
             nextlist_pages: p.nextlist_pages,
             extlist_pages: p.extlist_pages,
             extents: p.extents.cast(),
@@ -44,19 +45,15 @@ pub(crate) unsafe fn sift_host_derived_part_tail_info(part: *const CPart, out: &
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_tail_blocks_from(
-    extents: *const SiftExtentC,
-    n: u32,
-    cut: u32,
-) -> u64 {
-    unsafe { sift_tail_blocks_from(extents, n, cut) }
+pub(crate) fn sift_host_derived_tail_blocks_from(extents: &[SiftExtentC], cut: u32) -> u64 {
+    sift_tail_blocks_from(extents, cut)
 }
 #[inline]
 pub(crate) unsafe fn sift_host_derived_open_part_rec(
     index: *mut sift_abi::HostRel,
-    rec: *const SiftDerivedRecord,
+    rec: &SiftDerivedRecord,
 ) -> *const sift_pg_col::host::types::CSiftPart {
-    unsafe { sift_part_open_desc(index, &(*rec).part, sift_derived_part_id(index)) }
+    unsafe { sift_part_open_desc(index, &rec.part, sift_derived_part_id(index)) }
 }
 pub(crate) unsafe fn sift_host_derived_reclaimable_blocks(
     index: *mut sift_abi::HostRel,
@@ -124,7 +121,10 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
         let mut to_used = 0u32;
         for i in 0..np {
             let p = (*parts.add(i)).cast::<CPart>();
-            let pwant = sift_tail_blocks_from((*p).extents.cast(), (*p).hdr.total_extents, cut);
+            let pwant = sift_tail_blocks_from(
+                opt_slice((*p).extents.cast(), (*p).hdr.total_extents as usize),
+                cut,
+            );
             let mut pnto = 0;
             let pto = crate::preagg::derived_maint_api::tail::sift_derived_tail_take_extents(
                 to,
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
         );
         sift_host_derived_crash_tail_move_post_p2();
         let hz = ReadNextFullTransactionId();
-        for mv in sift_pg_base::guard::opt_slice(moves, np) {
+        for mv in opt_slice(moves, np) {
             sift_fsm_release(index, mv.freed.cast(), mv.nfreed, hz);
         }
     }
@@ -350,7 +350,7 @@ unsafe extern "C" fn collect_base_part_cb(
         let c = &*arg.cast::<CollectBaseCtx>();
         let mut np = 0;
         let parts = sift_manifest_read_parts(base, entry, &mut np);
-        for pd in sift_pg_base::guard::opt_slice(parts, np as usize) {
+        for pd in opt_slice(parts, np as usize) {
             for i in 0..(c.ngens as usize) {
                 if !*c.found.add(i) && *c.gens.add(i) == pd.part_gen {
                     *c.found.add(i) = true;

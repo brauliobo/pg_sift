@@ -178,7 +178,7 @@ unsafe fn v3_part_dir_find_at_inner(
     partition_id: u64,
     pidx_out: *mut u64,
     out: &mut ScopePartitionV3C,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(9);
@@ -212,7 +212,7 @@ pub unsafe fn sift_rs_f2a_v3_part_dir_find_at(
     pidx_out: *mut u64,
     out: *mut ScopePartitionV3C,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         match v3_part_dir_find_at_inner(m, partition_id, pidx_out, &mut *out, err) {
@@ -231,7 +231,7 @@ pub unsafe fn sift_rs_f2a_v3_resolve_local(
     part_gen: *mut u64,
     physical_granule: *mut u32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(10);
@@ -327,7 +327,7 @@ pub unsafe fn sift_rs_f2a_v3_gidx_part(
 pub unsafe fn sift_rs_f2a_v3_granule_part_id(
     m: *const crate::cube::abi::SiftScopeMetaC,
     gidx: u64,
-    out: *mut u64,
+    out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -344,7 +344,7 @@ pub unsafe fn sift_rs_f2a_v3_granule_part_id(
 pub unsafe fn sift_rs_f2a_v3_route_read_hdr(
     m: *const crate::cube::abi::SiftScopeMetaC,
     hdr: *mut ScopeKeyPartRouteHdrC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -405,7 +405,7 @@ unsafe fn sum_entry_cube_lens<T: Default>(
     base_off: u64,
     nentries: u32,
     cube_len_of: fn(&T) -> u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u64, SiftStatus> {
     let e_sz = size_of::<T>() as u64;
     let mut live = 0u64;
@@ -418,7 +418,7 @@ unsafe fn sum_entry_cube_lens<T: Default>(
 pub unsafe fn sift_rs_f2a_v3_unreachable_bytes(
     m: *const crate::cube::abi::SiftScopeMetaC,
     out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(14);

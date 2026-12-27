@@ -18,7 +18,7 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
     out0: *mut c_void,
     out1: *mut c_void,
     out2: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let mut a = F2AggLeafArgs::default();
     match op {
@@ -217,7 +217,7 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
     z_out: *mut c_void,
     set_out: *mut c_void,
     has_or_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     *has_or_out = false;
     let mut io = leaf::primitives::IsOrclause404::new(clause.cast_mut());
@@ -254,7 +254,7 @@ pub(crate) unsafe fn sift_pg_card_op(
     c0: *mut c_void,
     d0: *mut c_void,
     n: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let mut a = F2AggLeafArgs::default();
     match op {
@@ -362,7 +362,7 @@ pub(crate) unsafe fn sift_pg_src_store_op(
     n: u32,
     sink: *const c_void,
     sink_arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
         let mut a = F2AggLeafArgs::default();
@@ -485,7 +485,7 @@ pub(crate) unsafe fn sift_pg_topn_op(
     b0: *const c_void,
     c0: *mut c_void,
     i0: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let mut a = F2AggLeafArgs::default();
     if op == 3 {

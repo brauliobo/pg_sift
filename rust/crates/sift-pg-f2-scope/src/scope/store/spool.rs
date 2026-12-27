@@ -271,17 +271,12 @@ pub(crate) unsafe fn sift_rs_f2b_spool_new(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_scope_spool_spilled(s: *const ScopeSpool) -> bool {
-    !unsafe { (*s).file }.is_null()
+pub(crate) fn sift_scope_spool_spilled(s: &ScopeSpool) -> bool {
+    !s.file.is_null()
 }
-pub(crate) unsafe fn sift_scope_spool_rows(
-    s: *mut ScopeSpool,
-    n: &mut u32,
-) -> *mut CSiftScopeMemberKey {
-    unsafe {
-        *n = (*s).n;
-        (*s).rows
-    }
+pub(crate) fn sift_scope_spool_rows(s: &ScopeSpool, n: &mut u32) -> *mut CSiftScopeMemberKey {
+    *n = s.n;
+    s.rows
 }
 pub(crate) unsafe fn sift_rs_f2b_spool_put(
     s_ptr: *mut ScopeSpool,
@@ -350,11 +345,11 @@ pub(crate) unsafe fn sift_rs_f2b_spool_sort(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_spool_seek(
-    s_ptr: *mut ScopeSpool,
+pub(crate) fn sift_rs_f2b_spool_seek(
+    s_ptr: &mut ScopeSpool,
     row: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let s = unsafe { &mut *s_ptr };
+    let s = &mut *s_ptr;
     if !s.file.is_null() {
         seek_row(s.file, row)?;
     }
@@ -423,13 +418,13 @@ impl sift_f2_scope_store::spill::SpoolStream for SpoolRef {
         unsafe { (*self.0).next_pair() }
     }
     fn seek(&mut self, pos: u64) -> Result<(), SiftError> {
-        unsafe { sift_rs_f2b_spool_seek(self.0, pos) }
+        unsafe { sift_rs_f2b_spool_seek(&mut *self.0, pos) }
     }
     fn put_pair(&mut self, a: i64, b: i64) -> Result<(), SiftError> {
         unsafe { sift_rs_f2b_spool_put(self.0, a, b) }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_spool_join_via(
+pub(crate) fn sift_rs_f2b_spool_join_via(
     groups: *mut ScopeSpool,
     hop: *mut ScopeSpool,
     out: *mut ScopeSpool,
@@ -461,7 +456,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_remap_codes(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pairs = *pairs_io;
-        let spilled = sift_scope_spool_spilled(pairs);
+        let spilled = sift_scope_spool_spilled(&*pairs);
         if spilled {
             let mut mapped = ptr::null_mut();
             sift_rs_f2b_spool_new(mem, 3, &mut mapped)?;
@@ -480,7 +475,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_remap_codes(
             *pairs_io = mapped;
         } else {
             let mut n = 0u32;
-            let rows = sift_scope_spool_rows(pairs, &mut n);
+            let rows = sift_scope_spool_rows(&*pairs, &mut n);
             let sl = if n == 0 || rows.is_null() {
                 &mut [][..]
             } else {

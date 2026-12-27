@@ -40,7 +40,7 @@ pub(crate) unsafe fn eval_state_query(
     q: *const c_char,
     len: c_int,
     out: *mut *mut CSiftQuery,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let parsed = sift_query_parse(q, len);
@@ -52,8 +52,8 @@ pub(crate) unsafe fn eval_state_query_any(
     st: *mut CSiftIndexState,
     texts: *const *mut c_void,
     n: c_int,
-    out: *mut *mut CSiftQuery,
-    err: *mut SiftErrBuf,
+    out: &mut *mut CSiftQuery,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cnt = n.max(0) as usize;
@@ -103,7 +103,7 @@ pub(crate) unsafe fn eval_term_encode_field(
 pub(crate) unsafe fn eval_matcher_create(
     node: *const CSiftQNode,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut m = ptr::null_mut();
@@ -163,7 +163,7 @@ pub(crate) unsafe fn eval_dict_iter_next_skipping(
     len: *mut c_int,
     info: *mut SiftTermInfo,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let skip = if !matcher.is_null() {
         Some(matcher_skip_cb as _)
@@ -449,7 +449,7 @@ pub(crate) unsafe fn eval_doc_pass(
     plan: *mut CSiftPlan,
     doc: *mut c_void,
     out: *mut bool,
-    _err: *mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = doc_pass(plan, doc, ptr::null_mut()) };
     SiftStatus::Ok

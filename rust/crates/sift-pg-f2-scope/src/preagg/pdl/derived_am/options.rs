@@ -443,7 +443,7 @@ pub unsafe extern "C" fn sift_derived_request(index: *mut sift_abi::HostRel) {
 pub unsafe fn sift_derived_options_async_refresh(opts: *const c_void) -> bool {
     opts.is_null() || unsafe { (*opts.cast::<CPdlDerivedOptions>()).refresh == PDL_DERIVED_ASYNC }
 }
-pub unsafe fn sift_derived_allows_async_refresh(index: *mut sift_abi::HostRel) -> bool {
+pub fn sift_derived_allows_async_refresh(index: *mut sift_abi::HostRel) -> bool {
     pg_call_val(|| derived_allows_async_refresh_rs(index))
 }
 pub unsafe extern "C" fn sift_derived_request_delayed(index: *mut sift_abi::HostRel) {

@@ -29,6 +29,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 pub(crate) mod merge_l2;
 use crate::f2::consts::SIFT_SCOPE_L1_MIN;
 pub(crate) use merge_l2::sift_rs_f2a_join_merge_l2_sources;
@@ -126,7 +127,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 let blen = (nb as usize) * 32;
                 let mut bits = vec![0u8; blen];
                 dr.bloom_off = blkr.len as u32;
-                for &mem in sift_pg_base::guard::opt_slice(members, nmembers as usize) {
+                for &mem in opt_slice(members, nmembers as usize) {
                     sift_bloom_add(bits.as_mut_ptr().cast::<c_char>(), nb, mem);
                 }
                 crate::try_status!(si_append(blk.cast::<c_void>(), &bits, err));
@@ -319,7 +320,7 @@ pub fn sift_join_coalescible_state(
     }
     false
 }
-pub unsafe fn sift_join_coalescible_pair(a: &SiftScopeL1NodeC, b: &SiftScopeL1NodeC) -> bool {
+pub fn sift_join_coalescible_pair(a: &SiftScopeL1NodeC, b: &SiftScopeL1NodeC) -> bool {
     let (ar, br) = (&*a, &*b);
     if ((ar.flags | br.flags) & SIFT_L1_FULL_SHAPE) != 0 {
         return false;
@@ -360,7 +361,7 @@ pub unsafe fn sift_rs_f2a_join_bloom_union_fits(
     ndr: &SiftScopeL1NodeC,
     blk: *const c_char,
     blk_len: u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -430,7 +431,7 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
     m: *const SiftScopeMetaC,
     root: *const SiftScopeL2RootC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;

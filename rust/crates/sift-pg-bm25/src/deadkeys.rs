@@ -154,7 +154,7 @@ fn note_seg_map<K: Eq + core::hash::Hash, V>(
         cache.total_bytes += added;
     });
 }
-pub unsafe fn sift_rs_deadkeys_note(
+pub fn sift_rs_deadkeys_note(
     rel: *const CRelFileLocator,
     seg_gen: u64,
     key: u64,
@@ -247,7 +247,7 @@ pub unsafe fn sift_rs_deadkeys_apply_bounds(
         })
     }
 }
-pub unsafe fn sift_rs_deadkeys_note_bound(
+pub fn sift_rs_deadkeys_note_bound(
     rel: *const CRelFileLocator,
     seg_gen: u64,
     term_off: u64,
@@ -296,7 +296,7 @@ pub unsafe fn sift_deadkeys_drop_file(loc: *const CRelFileLocator) {
     cache.total_bytes = cache.total_bytes.saturating_sub(freed);
 }
 pub(crate) unsafe fn sift_bm25_row_max_bound(
-    bm: *const SiftBm25,
+    bm: &SiftBm25,
     all_row: *const u64,
     live_row: *const u64,
     tf: *const u8,

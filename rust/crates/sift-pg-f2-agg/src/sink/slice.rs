@@ -234,24 +234,16 @@ unsafe fn rowbuf_cell_direct(b: &CSiftRowBuf, c: c_int, r: u32) -> CSiftCell {
         out
     }
 }
-pub unsafe fn sift_f2_pull_jtype_view(
-    tag: u8,
-    isnull: bool,
-    jbase: u8,
-    ok: *mut bool,
-) -> CSiftStrView {
-    unsafe {
-        if let Some(name) = jtype_name(tag, isnull, jbase, SIFT_COLTAG_NUMBER, SIFT_COLTAG_BOOLEAN)
-        {
-            sift_pg_base::guard::write_opt(ok, true);
-            make_strview(name.as_ptr().cast::<c_char>(), name.len() as u32)
-        } else {
-            sift_pg_base::guard::write_opt(ok, false);
-            CSiftStrView {
-                len: 0,
-                prefix: [0; 4],
-                u: CSiftStrViewTail { offset: 0 },
-            }
+pub fn sift_f2_pull_jtype_view(tag: u8, isnull: bool, jbase: u8, ok: &mut bool) -> CSiftStrView {
+    if let Some(name) = jtype_name(tag, isnull, jbase, SIFT_COLTAG_NUMBER, SIFT_COLTAG_BOOLEAN) {
+        *ok = true;
+        make_strview(name.as_ptr().cast::<c_char>(), name.len() as u32)
+    } else {
+        *ok = false;
+        CSiftStrView {
+            len: 0,
+            prefix: [0; 4],
+            u: CSiftStrViewTail { offset: 0 },
         }
     }
 }

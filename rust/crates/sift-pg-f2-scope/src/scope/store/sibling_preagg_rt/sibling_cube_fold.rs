@@ -28,7 +28,7 @@ pub(super) unsafe fn leaf_direct_exact(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
     leaf: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut ph = -1i32;
@@ -56,7 +56,7 @@ pub(super) unsafe fn slot_leaves_direct_exact(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
     sp: &CSiblingPreagg,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let sc = &*(*p).sc.cast::<CScopeCfgFull>();
@@ -111,17 +111,19 @@ pub(super) unsafe fn load_dim_maps(
                          base_part: &mut *mut sift_pg_col::host::types::CSiftPart|
          -> Result<*const CPartDict, SiftStatus> {
             let mut dict = ptr::null();
-            crate::check_status(sift_pg_part_dict_load(index, ppart, leaf, &mut dict, err))?;
+            crate::check_status(sift_pg_part_dict_load(
+                index, ppart, leaf, &mut dict, &mut *err,
+            ))?;
             if dict.is_null() {
                 if base_part.is_null() {
-                    crate::check_status(sift_pg_over_slot_part(p, s, base_part, err))?;
+                    crate::check_status(sift_pg_over_slot_part(p, s, base_part, &mut *err))?;
                 }
                 crate::check_status(sift_pg_part_dict_load(
                     (*p).rel,
                     *base_part,
                     leaf,
                     &mut dict,
-                    err,
+                    &mut *err,
                 ))?;
             }
             Ok(dict)
@@ -190,7 +192,7 @@ pub(super) unsafe fn collect_part_records(
     whole_part: bool,
     recs: &mut Vec<PreaggRecSpan>,
     preagg_bytes_out: &mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         recs.clear();

@@ -69,12 +69,9 @@ pub unsafe extern "C" fn sift_shred_dec_parse(
         true
     }
 }
-pub unsafe fn sift_shred_dec_integral(d: *const SiftShredDec, mag: *mut u64) -> bool {
+pub unsafe fn sift_shred_dec_integral(d: &SiftShredDec, mag: &mut u64) -> bool {
     unsafe {
-        if d.is_null() || mag.is_null() {
-            return false;
-        }
-        let dec = to_shred_dec(&*d);
+        let dec = to_shred_dec(d);
         match dec.to_integral_mag() {
             Some(m) => {
                 *mag = m;

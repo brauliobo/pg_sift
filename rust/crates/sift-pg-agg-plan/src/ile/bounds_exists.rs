@@ -132,7 +132,7 @@ pub fn time_in_range_impl(
         ptr_u64(rtable),
     )
 }
-pub unsafe fn agg_time_in_range(
+pub fn agg_time_in_range(
     n: *mut c_void,
     lo_us: i64,
     hi_us: i64,
@@ -174,8 +174,8 @@ pub unsafe fn agg_extract_date_range(
     args: *mut c_void,
     quals: *mut c_void,
     rtable: *mut sift_abi::PgList,
-    lo: *mut i64,
-    hi: *mut i64,
+    lo: &mut i64,
+    hi: &mut i64,
 ) -> bool {
     ile_pg_entry!(false, {
         Ok(unsafe {
@@ -551,7 +551,7 @@ impl ExistsRaiseHost for IleExistsBridge {
         }
     }
 }
-pub unsafe fn sift_agg_keyed_dim_may_raise(
+pub fn sift_agg_keyed_dim_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *mut c_void,
     at: c_int,

@@ -16,7 +16,7 @@ pub(crate) unsafe fn ixscan_key_code(
     typid: u32,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     datum: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     let mut a_i0: i64 = 0;
     crate::check_status(unsafe {
@@ -32,7 +32,7 @@ pub(crate) unsafe fn ixscan_key_code(
 }
 pub(crate) unsafe fn ixscan_next_checked(
     scan: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<(u64, bool, u64, bool)>, SiftStatus> {
     let row = unsafe { ixscan_next_row(scan, err) }?;
     if row.is_some() {
@@ -42,7 +42,7 @@ pub(crate) unsafe fn ixscan_next_checked(
 }
 pub(crate) unsafe fn ixscan_next_row(
     scan: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<(u64, bool, u64, bool)>, SiftStatus> {
     let mut a_u1: u64 = 0;
     let mut a_u2: u64 = 0;
@@ -67,7 +67,7 @@ pub(crate) unsafe fn ixscan_next_row(
 pub(crate) unsafe fn keymap_hold_opt(
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     hold: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if km.is_null() {
         return SiftStatus::Ok;
@@ -158,18 +158,18 @@ impl ProberState {
                 );
                 return Err(st2);
             }
-            crate::check_status(keymap_hold_opt(mb, true, err))?;
-            let st4 = keymap_hold_opt(ma, true, err);
+            crate::check_status(keymap_hold_opt(mb, true, &mut *err))?;
+            let st4 = keymap_hold_opt(ma, true, &mut *err);
             if st4 != SiftStatus::Ok {
-                let _ = keymap_hold_opt(mb, false, err);
+                let _ = keymap_hold_opt(mb, false, &mut *err);
                 return Err(st4);
             }
             Ok(pr)
         }
     }
     pub(crate) unsafe fn end(&mut self, err: *mut SiftErrBuf) {
-        let _ = unsafe { keymap_hold_opt(self.ma, false, err) };
-        let _ = unsafe { keymap_hold_opt(self.mb, false, err) };
+        let _ = unsafe { keymap_hold_opt(self.ma, false, &mut *err) };
+        let _ = unsafe { keymap_hold_opt(self.mb, false, &mut *err) };
         let _ = unsafe {
             crate::scope::store::pg::storage::sift_f2s_pg_ixscan_end(
                 self.scan.as_mut_ptr().cast(),
@@ -181,10 +181,10 @@ impl ProberState {
         &mut self,
         key: i64,
         mut sink: F,
-        err: *mut SiftErrBuf,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus
     where
-        F: FnMut(i64, i64, *mut SiftErrBuf) -> SiftStatus,
+        F: FnMut(i64, i64, &mut SiftErrBuf) -> SiftStatus,
     {
         unsafe {
             if self.cacheable {
@@ -207,7 +207,7 @@ impl ProberState {
                 }));
                 if got {
                     for i in 0..nhit as usize {
-                        let st_s = sink(key, *hit.add(i), err);
+                        let st_s = sink(key, *hit.add(i), &mut *err);
                         if st_s != SiftStatus::Ok {
                             sift_pin_cache_unpin(pin);
                             return st_s;
@@ -282,7 +282,7 @@ impl ProberState {
                         return st;
                     }
                 };
-                let st_s = sink(key, code, err);
+                let st_s = sink(key, code, &mut *err);
                 if st_s != SiftStatus::Ok {
                     if !self.b.byval && arg_d != 0 {
                         sift_host_free(arg_d as usize as *mut c_void);
@@ -343,7 +343,7 @@ pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
     mut out: *mut ScopeSpool,
     read: *mut CMemberRead,
     out_io: &mut *mut ScopeSpool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ix = ptr::null_mut();
@@ -491,8 +491,8 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
     reverse: bool,
     mem: *mut c_void,
     batch: bool,
-    visits_out: *mut u64,
-    err: *mut SiftErrBuf,
+    visits_out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut pr = sift_pg_base::try_status!(

@@ -341,7 +341,7 @@ pub unsafe fn sift_rs_two_solve_disjoint_arms(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_two_find_per_gran_pair(
+pub fn sift_rs_two_find_per_gran_pair(
     x0: i32,
     x1: i32,
     common_mask: u32,
@@ -351,37 +351,35 @@ pub unsafe fn sift_rs_two_find_per_gran_pair(
     k1_kinds: &[u8],
     k1_idx: &[i32],
     k1_null: &[bool],
-    a0_out: *mut i32,
-    a1_out: *mut i32,
-    sub_ecol_out: *mut i32,
+    a0_out: &mut i32,
+    a1_out: &mut i32,
+    sub_ecol_out: &mut i32,
 ) -> bool {
-    unsafe {
-        let res = find_per_gran_pair(
-            x0,
-            x1,
-            common_mask,
-            k0_kinds,
-            k0_idx,
-            k0_null,
-            k1_kinds,
-            k1_idx,
-            k1_null,
-        );
-        let Some((a0, a1, ecol)) = res else {
-            return false;
-        };
-        sift_pg_base::guard::write_opt(a0_out, a0);
-        sift_pg_base::guard::write_opt(a1_out, a1);
-        sift_pg_base::guard::write_opt(sub_ecol_out, ecol);
-        true
-    }
+    let res = find_per_gran_pair(
+        x0,
+        x1,
+        common_mask,
+        k0_kinds,
+        k0_idx,
+        k0_null,
+        k1_kinds,
+        k1_idx,
+        k1_null,
+    );
+    let Some((a0, a1, ecol)) = res else {
+        return false;
+    };
+    *a0_out = a0;
+    *a1_out = a1;
+    *sub_ecol_out = ecol;
+    true
 }
 pub unsafe fn sift_rs_two_arm_stored_cells(
     arm_rows: f64,
     stored: f64,
     gran_rows: f64,
     stored_cells_out: &mut f64,
-    fold_cells_out: *mut f64,
+    fold_cells_out: &mut f64,
 ) {
     let (sc, fc) = two_arm_stored_cells(arm_rows, stored, gran_rows);
     *stored_cells_out = sc;

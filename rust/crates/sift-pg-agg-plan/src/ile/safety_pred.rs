@@ -127,7 +127,7 @@ pub unsafe extern "C" fn agg_node_has_param(n: *const c_void) -> bool {
 pub(crate) fn node_nonstrict_impl(n: *mut c_void) -> Result<bool, SiftError> {
     Ok(native::expression_bool(ptr_u64(n), 3, 0)? || contains_seek(n, Seek::HiddenNonStrict)?)
 }
-pub unsafe fn agg_node_nonstrict(n: *mut c_void) -> bool {
+pub fn agg_node_nonstrict(n: *mut c_void) -> bool {
     ile_pg_entry!(true, { node_nonstrict_impl(n) })
 }
 pub(crate) fn node_null_on_null_impl(n: *mut c_void) -> Result<bool, SiftError> {
@@ -179,7 +179,7 @@ fn outer_refs_impl(
 pub fn outer_refs_node_impl(n: *const c_void, d: c_int) -> Result<bool, SiftError> {
     outer_refs_impl(ptr::null_mut(), d, n, false)
 }
-pub unsafe fn agg_node_has_outer_ref(n: *const c_void, d: c_int) -> bool {
+pub fn agg_node_has_outer_ref(n: *const c_void, d: c_int) -> bool {
     ile_pg_entry!(false, { outer_refs_node_impl(n, d) })
 }
 pub unsafe extern "C" fn agg_query_has_outer_refs(q: *const c_void) -> bool {
@@ -453,7 +453,7 @@ pub fn query_expr_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool,
         n,
     )
 }
-pub unsafe fn agg_query_expr_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
+pub fn agg_query_expr_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
     ile_pg_entry!(true, { query_expr_may_raise_impl(q, n) })
 }
 pub fn query_qual_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool, SiftError> {
@@ -469,10 +469,10 @@ pub fn query_qual_may_raise_impl(q: *mut c_void, n: *mut c_void) -> Result<bool,
         n,
     )
 }
-pub unsafe fn agg_query_qual_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
+pub fn agg_query_qual_may_raise(q: *mut c_void, n: *mut c_void) -> bool {
     ile_pg_entry!(true, { query_qual_may_raise_impl(q, n) })
 }
-pub unsafe fn agg_cte_body_expr_may_raise_stack(
+pub fn agg_cte_body_expr_may_raise_stack(
     ptf: *const sift_abi::PgList,
     body: *mut c_void,
     n: *mut c_void,
@@ -651,10 +651,7 @@ pub unsafe extern "C" fn agg_query_dropped_may_raise(q: *mut c_void, n: *mut c_v
         )
     })
 }
-pub unsafe fn agg_planned_dim_may_raise(
-    root: *mut sift_abi::HostPlannerInfo,
-    n: *mut c_void,
-) -> bool {
+pub fn agg_planned_dim_may_raise(root: *mut sift_abi::HostPlannerInfo, n: *mut c_void) -> bool {
     ile_pg_entry!(true, { planned_dim_may_raise_impl(root, n) })
 }
 pub(crate) fn planned_dim_may_raise_impl(

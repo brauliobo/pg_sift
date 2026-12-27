@@ -23,8 +23,9 @@ use sift_f2_agg::scan::plan::sort_plan_residual_read_rows;
 use sift_pg_agg_exec::f2_proj::{CSiftProjPred, CSiftProjSpec, sift_agg_proj_pick_sort};
 use sift_pg_agg_plan::plan::abi::unnest::{BOOLEAN_EQUAL_OPERATOR, PARAM_EXTERN};
 use sift_pg_agg_plan::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
+use sift_pg_base::guard::opt_slice;
 #[inline]
-pub(super) unsafe fn rel_descr(rel: *mut HostRel, err: *mut SiftErrBuf) -> *const c_void {
+pub(super) unsafe fn rel_descr(rel: *mut HostRel, err: &mut SiftErrBuf) -> *const c_void {
     let mut td: *const c_void = ptr::null();
     unsafe {
         sift_pg_pp_call_c(
@@ -43,7 +44,7 @@ pub(super) unsafe fn rel_descr(rel: *mut HostRel, err: *mut SiftErrBuf) -> *cons
 pub(super) unsafe fn pack_sort_spec(
     s: &CSortSpec,
     keys: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let mut ints =
         Vec::with_capacity(5 + (s.norder as usize) * 7 + 1 + (s.iosc.n as usize) * 2 + 1);
@@ -79,7 +80,7 @@ pub(super) unsafe fn pack_sort_spec(
         )
     }
 }
-pub(super) unsafe fn unpack_sort_spec(l: *const c_void, _err: *mut SiftErrBuf) -> *mut CSortSpec {
+pub(super) unsafe fn unpack_sort_spec(l: *const c_void, _err: &mut SiftErrBuf) -> *mut CSortSpec {
     unsafe {
         let ints = pg_list_nth(l.cast(), 0);
         let s = pg_alloc_cur(size_of::<CSortSpec>(), true).cast::<CSortSpec>();
@@ -159,7 +160,7 @@ unsafe fn qual_key_of(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            err,
+            &mut *err,
         );
         if has_err(err) || !clean {
             return -1;
@@ -191,7 +192,7 @@ unsafe fn qual_key_of(
                 ptr::from_mut(key_out).cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                err,
+                &mut *err,
             );
             return_on_error!(err, -1);
             *att_out = att;
@@ -271,7 +272,7 @@ unsafe fn qual_key_of(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                err,
+                &mut *err,
             );
             return_on_error!(err, -1);
             if !pok {
@@ -292,7 +293,7 @@ unsafe fn qual_key_of(
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            err,
+            &mut *err,
         );
         return_on_error!(err, -1);
         let st = opinfo[1];
@@ -323,7 +324,7 @@ unsafe fn qual_key_of(
             ptr::from_mut(key_out).cast(),
             ptr::null_mut(),
             ptr::null_mut(),
-            err,
+            &mut *err,
         );
         return_on_error!(err, -1);
         *att_out = att;
@@ -335,7 +336,7 @@ impl SortPlanCtx {
     pub(super) unsafe fn compile_quals(&mut self, err: *mut SiftErrBuf) -> bool {
         unsafe {
             let (_, att_first, _, _) = store_fields(self.store);
-            let owner_td = rel_descr(self.owner.cast(), err);
+            let owner_td = rel_descr(self.owner.cast(), &mut *err);
             return_on_error!(err, false);
             let mut residual: *mut c_void = ptr::null_mut();
             let nri = pg_list_len(self.sh.baserestrictinfo.cast());
@@ -357,7 +358,7 @@ impl SortPlanCtx {
                             ptr::null_mut(),
                             sk.as_mut_ptr().cast(),
                             ptr::null_mut(),
-                            err,
+                            &mut *err,
                         );
                         return_on_error!(err, false);
                         let mut pred = CSiftProjPred::default();
@@ -373,7 +374,7 @@ impl SortPlanCtx {
                         );
                         return_on_error!(err, false);
                         if ok_p {
-                            self.keys = pg_list_append_ptr(self.keys.cast(), k, err).cast();
+                            self.keys = pg_list_append_ptr(self.keys.cast(), k, &mut *err).cast();
                             return_on_error!(err, false);
                             accepted = true;
                         }
@@ -388,11 +389,11 @@ impl SortPlanCtx {
                         ptr::null_mut(),
                         ptr::null_mut(),
                         ptr::null_mut(),
-                        err,
+                        &mut *err,
                     );
                     return_on_error!(err, false);
                     if !implied {
-                        residual = pg_list_append_ptr(residual.cast(), ri, err).cast();
+                        residual = pg_list_append_ptr(residual.cast(), ri, &mut *err).cast();
                         return_on_error!(err, false);
                     }
                 }
@@ -411,7 +412,7 @@ impl SortPlanCtx {
                     ptr::null_mut(),
                     &mut res_sel,
                     ptr::null_mut(),
-                    err,
+                    &mut *err,
                 );
                 return_on_error!(err, false);
             }
@@ -445,7 +446,7 @@ impl SortPlanCtx {
                 ptr::addr_of_mut!(rid).cast(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                err,
+                &mut *err,
             );
             return_on_error!(err, false);
             let (_, att_first, _, schema) = store_fields(self.store);
@@ -476,7 +477,7 @@ impl SortPlanCtx {
                         ptr::null_mut(),
                         ptr::null_mut(),
                         ptr::null_mut(),
-                        err,
+                        &mut *err,
                     );
                     if has_err(err) {
                         ok = false;
@@ -523,7 +524,7 @@ impl SortPlanCtx {
                 }
             }
             let sp_ptr: *const CSiftProjSpec = &self.derived_spec;
-            sift_agg_proj_pick_sort(&sp_ptr, 1, &self.cols, &q) == 0
+            sift_agg_proj_pick_sort(opt_slice(&sp_ptr, 1), 1, &self.cols, &q) == 0
         }
     }
 }

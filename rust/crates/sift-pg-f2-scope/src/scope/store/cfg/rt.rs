@@ -313,7 +313,7 @@ unsafe fn cfg_init(
     ml: i32,
     tl: i32,
     sc: &mut CScopeCfgFull,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let st = unsafe { &*st_ptr.cast::<CF2Store>() };
     let m = unsafe { &*(*st.schema).cols.add(ml as usize) };
@@ -413,7 +413,7 @@ unsafe fn parse_leaf_names(
     opt: *const c_char,
     val: *const c_char,
     lim: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     if is_auto_opt(val) {
         return Ok(ptr::null_mut());
@@ -434,7 +434,7 @@ unsafe fn parse_leaf_list(
     lim: i32,
     mok: bool,
     out: &mut *mut sift_abi::PgList,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let nms = unsafe { parse_leaf_names(opt, val, lim, err)? };
     *out = ptr::null_mut();
@@ -458,7 +458,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_build(
     st_ptr: *const sift_pg_table::types::CSiftF2Store,
     ord: i32,
     sc_ptr: *mut CScopeCfgFull,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (st, sc) = unsafe { (&*st_ptr.cast::<CF2Store>(), &mut *sc_ptr) };
     let sp = unsafe { sift_pg_scope_spec_at(rel, ord) };
@@ -477,7 +477,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_build(
 pub(crate) unsafe fn sift_f2b_hook_cfg_validate_opt(
     kind: i32,
     val: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if kind == 0 {
         match unsafe { parse_leaf_names(c"dims".as_ptr(), val, SIFT_SCOPE_DIMS_CAP as i32, err) } {
@@ -525,7 +525,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
         }
         let bad_num = |what: &CStr, n: i32| {
             let s = CString::new(n.to_string()).unwrap();
-            sift_pg_bad_opt_err(what.as_ptr(), s.as_ptr(), err)
+            sift_pg_bad_opt_err(what.as_ptr(), s.as_ptr(), &mut *err)
         };
         if mem < 0 || !member_ok(st_ptr, &*(*st.schema).cols.add(mem as usize)) {
             return bad_num(c"member column", i32::from(opt.member));
@@ -551,7 +551,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
             mem,
             tm,
             sc,
-            err
+            &mut *err
         ));
         sc.topk = if opt.topk > 0 {
             opt.topk
@@ -572,7 +572,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                 SIFT_SCOPE_DIMS_CAP as i32,
                 mok,
                 &mut sc.dims,
-                err,
+                &mut *err,
             ) {
                 Ok(true) => {}
                 Ok(false) => {
@@ -597,7 +597,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                     &mut hb,
                     cut.as_mut_ptr(),
                 ) {
-                    return sift_pg_bad_opt_err(c"measures".as_ptr(), opt.measures, err);
+                    return sift_pg_bad_opt_err(c"measures".as_ptr(), opt.measures, &mut *err);
                 }
                 let nm_bytes = core::slice::from_raw_parts(at.add(ns).cast::<u8>(), nl);
                 let nm_cs = CString::new(nm_bytes).unwrap();
@@ -633,7 +633,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                         !sift_f2b_hook_cfg_measure_leaf((*st.schema).cols.add(lf as usize))
                     };
                 if invalid {
-                    return sift_pg_bad_opt_err(c"measures".as_ptr(), nm_cs.as_ptr(), err);
+                    return sift_pg_bad_opt_err(c"measures".as_ptr(), nm_cs.as_ptr(), &mut *err);
                 }
                 seen.push(lf);
                 if hb
@@ -644,7 +644,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                     )
                     .is_null()
                 {
-                    return sift_pg_bad_opt_err(c"measures".as_ptr(), opt.measures, err);
+                    return sift_pg_bad_opt_err(c"measures".as_ptr(), opt.measures, &mut *err);
                 }
                 if el {
                     let mo = crate::f2::scope::store::common::host_alloc_cur(
@@ -664,7 +664,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                         cut,
                     };
 
-                    let rs = sift_pg_list_append_ptr(&mut sc.measure_options, mo.cast(), err);
+                    let rs = sift_pg_list_append_ptr(&mut sc.measure_options, mo.cast(), &mut *err);
                     sift_pg_base::try_status!(rs);
                 } else {
                     add_cfg_meas(st, sc, lf, if hb { cut.as_ptr() } else { ptr::null() });
@@ -680,7 +680,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
                 SIFT_SCOPE_TOPK_RINGS_CAP as i32 - 1,
                 mok,
                 &mut rgs,
-                err,
+                &mut *err,
             ) {
                 Ok(true) => {}
                 Ok(false) => {
@@ -691,14 +691,14 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_options_run(
             }
             let nr = sift_pg_list_len(rgs);
             if nr > 0 && tm < 0 {
-                return sift_pg_bad_opt_err(c"ring_cols".as_ptr(), opt.ring_cols, err);
+                return sift_pg_bad_opt_err(c"ring_cols".as_ptr(), opt.ring_cols, &mut *err);
             }
             sc.nrings = i32::from(tm >= 0) + nr;
             for q in 0..nr {
                 let lf = sift_pg_list_nth_int(rgs, q);
                 let col = (*st.schema).cols.add(lf as usize);
                 if lf == tm || sift_f2b_hook_cfg_ring_kind(col) == 0 {
-                    return sift_pg_bad_opt_err(c"ring_cols".as_ptr(), opt.ring_cols, err);
+                    return sift_pg_bad_opt_err(c"ring_cols".as_ptr(), opt.ring_cols, &mut *err);
                 }
                 sc.ring_leaf[q as usize] = lf;
                 sc.ring_unit[q as usize] = if (*col).r#type == SIFT_COLT_DATE {
@@ -729,7 +729,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_attrs_run(
     let add_leaf_att = |bms_ref: &mut *mut c_void, leaf: i32| -> SiftStatus {
         let m = i32::from(unsafe { sift_pg_f2_delta_attnum(st_ptr, leaf) })
             - FIRST_LOW_INVALID_HEAP_ATT;
-        unsafe { sift_pg_bms_add_member(*bms_ref, m, bms_ref, err) }
+        unsafe { sift_pg_bms_add_member(*bms_ref, m, bms_ref, &mut *err) }
     };
     if !c.predicate.is_null() {
         let mut atts = ptr::null_mut();
@@ -829,7 +829,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_col(
     };
     if bad {
         let s = CString::new(att.to_string()).unwrap();
-        return unsafe { sift_pg_bad_opt_err(c"WHERE column".as_ptr(), s.as_ptr(), err) };
+        return unsafe { sift_pg_bad_opt_err(c"WHERE column".as_ptr(), s.as_ptr(), &mut *err) };
     }
     *out = l;
     SiftStatus::Ok
@@ -837,8 +837,8 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_col(
 
 pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_init(
     p: *const c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_pred_init(p.cast(), out, err) }
 }
@@ -847,7 +847,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_want(
     p: *mut crate::scope::store::structs::CScopeParts,
     s: *mut c_void,
     want: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_pred_want(p, s.cast(), want, err) }
 }
@@ -856,8 +856,8 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_slab(
     p: *mut c_void,
     rb: *const c_void,
     row: i32,
-    ok: *mut bool,
-    err: *mut SiftErrBuf,
+    ok: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_pred_slab(p.cast(), rb, row, ok, err) }
 }
@@ -869,7 +869,7 @@ pub(crate) unsafe fn sift_f2b_hook_cfg_predicate_filter(
     at: *const u16,
     r: *mut c_void,
     any_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_pg_pred_filter(p, s.cast(), v.cast(), at, r.cast(), any_out, err) }
 }

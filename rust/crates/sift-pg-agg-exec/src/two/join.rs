@@ -1,4 +1,3 @@
-use crate::common::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::slice;
 use sift_agg_two::cohort::{
@@ -34,27 +33,22 @@ pub unsafe fn sift_rs_two_fmt_io_mem(
 type ArmsCompatFn = unsafe extern "C" fn(*mut c_void, c_int, c_int) -> bool;
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_two_partition_arm_cohorts(
-    order: *const c_int,
+    order: &[c_int],
     nord: c_int,
     narms: c_int,
-    eligible: *const bool,
+    eligible: &[bool],
     has_pair: bool,
     pair_a0: c_int,
     pair_a1: c_int,
-    cohort_of: *mut c_int,
-    cohort_sz: *mut c_int,
+    cohort_of: &mut [c_int],
+    cohort_sz: &mut [c_int],
     cb_ctx: *mut c_void,
     compat_fn: ArmsCompatFn,
 ) -> c_int {
     unsafe {
-        let no = nord.max(0) as usize;
+        let _no = nord.max(0) as usize;
         let na = narms.max(0) as usize;
-        let (ord_s, elig_s, cof, csz) = (
-            opt_slice(order, no),
-            opt_slice(eligible, na),
-            slice::from_raw_parts_mut(cohort_of, na),
-            slice::from_raw_parts_mut(cohort_sz, na),
-        );
+        let (ord_s, elig_s, cof, csz) = (order, eligible, cohort_of, cohort_sz);
         partition_arm_cohorts(
             ord_s,
             na,
@@ -68,29 +62,21 @@ pub unsafe fn sift_rs_two_partition_arm_cohorts(
         ) as c_int
     }
 }
-pub unsafe fn sift_rs_two_pair_elem_check(
-    leaves0: *const c_int,
+pub fn sift_rs_two_pair_elem_check(
+    leaves0: &[c_int],
     n0: c_int,
-    leaves1: *const c_int,
+    leaves1: &[c_int],
     n1: c_int,
-    map_out: *mut c_int,
+    map_out: &mut [c_int],
     identity_out: &mut bool,
-    m0: *const u64,
-    m1: *const u64,
+    m0: &[u64],
+    m1: &[u64],
     nmasks: c_int,
 ) -> bool {
-    let n0u = n0.max(0) as usize;
-    let n1u = n1.max(0) as usize;
+    let _n0u = n0.max(0) as usize;
+    let _n1u = n1.max(0) as usize;
     let nmu = nmasks.max(0) as usize;
-    let (l0, l1, map, a, b) = unsafe {
-        (
-            opt_slice(leaves0, n0u),
-            opt_slice(leaves1, n1u),
-            slice::from_raw_parts_mut(map_out, n0u),
-            opt_slice(m0, nmu),
-            opt_slice(m1, nmu),
-        )
-    };
+    let (l0, l1, map, a, b) = (leaves0, leaves1, map_out, m0, m1);
     let id = build_pair_elem_map(l0, l1, map);
     *identity_out = id;
     for i in 0..nmu {

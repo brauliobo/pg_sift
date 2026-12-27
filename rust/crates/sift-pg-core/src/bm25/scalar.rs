@@ -17,7 +17,7 @@ unsafe extern "C" fn and2_sc(
     buf: *mut u8,
 ) {
     unsafe {
-        grp_and2_inline(a, b, m, o, buf, |d, x, y, w| {
+        grp_and2_inline(&*a, &*b, m, o, buf, |d, x, y, w| {
             let mut acc = 0u64;
             let mut q = 0u32;
             while q < w {
@@ -33,7 +33,7 @@ unsafe extern "C" fn and2_sc(
 }
 unsafe extern "C" fn or2_sc(a: *const SiftGrp, b: *const SiftGrp, o: *mut SiftGrp, buf: *mut u8) {
     unsafe {
-        grp_or2_inline(a, b, o, buf, |d, x, wx, y, wy, w| {
+        grp_or2_inline(&*a, &*b, o, buf, |d, x, wx, y, wy, w| {
             or_wide_gen(d, x, wx, y, wy, w);
         });
     }
@@ -45,13 +45,13 @@ unsafe extern "C" fn andnot_sc(
     buf: *mut u8,
 ) {
     unsafe {
-        grp_andnot_inline(a, b, o, buf, |d, x, y, wy, w| {
+        grp_andnot_inline(&*a, &*b, o, buf, |d, x, y, wy, w| {
             andnot_wide_gen(d, x, y, wy, w)
         });
     }
 }
 unsafe extern "C" fn and_count_sc(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
-    unsafe { grp_and_count_inline(a, b) }
+    unsafe { grp_and_count_inline(&*a, &*b) }
 }
 unsafe extern "C" fn count_mask_sc(g: *const SiftGrp, m: *const u64) -> u64 {
     unsafe { grp_count_mask_inline(&*g, m, |p, n| popcount_words_inline(p, n)) }

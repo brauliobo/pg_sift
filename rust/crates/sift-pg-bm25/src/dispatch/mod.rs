@@ -239,7 +239,7 @@ pub(crate) unsafe fn sift_bm25_host_float_shortest(f: f32, buf: *mut c_char) {
 unsafe fn compile_one_regex(
     pat: &[u8],
     loc: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut c_void, bool), SiftStatus> {
     let mut rmsg = [0u8; 128];
     let (st, c) = unsafe {
@@ -350,17 +350,17 @@ pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
     text: *const c_char,
     textlen: c_int,
     re: *mut c_void,
-    out_ptr: *mut *const c_char,
-    out_owned: *mut *mut c_char,
-    out_len: *mut c_int,
-    err: *mut SiftErrBuf,
+    out_ptr: &mut *const c_char,
+    out_owned: &mut *mut c_char,
+    out_len: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use sift_pg_base::abi::consts_shared::{SQ_FUZZY, SQ_REGEX};
-    unsafe {
-        *out_ptr = ptr::null();
-        *out_owned = ptr::null_mut();
-        *out_len = 0;
-    }
+
+    *out_ptr = ptr::null();
+    *out_owned = ptr::null_mut();
+    *out_len = 0;
+
     if kind == SQ_FUZZY {
         let n = if textlen > 0 {
             unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 5, p0: text.cast_mut()).run() }.i1
@@ -368,10 +368,10 @@ pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
         } else {
             0
         };
-        unsafe {
-            *out_ptr = text;
-            *out_len = n;
-        }
+
+        *out_ptr = text;
+        *out_len = n;
+
         return SiftStatus::Ok;
     }
     if kind == SQ_REGEX {
@@ -379,11 +379,9 @@ pub(crate) unsafe fn sift_bm25_host_matcher_raw_pfx(
             unsafe { pg_leaf!(crate::dispatch::Bm25Regex; i0: 1, p0: re).with_status(err) };
         sift_pg_base::try_status!(st);
         if c.b0 {
-            unsafe {
-                *out_owned = c.p1.cast();
-                *out_ptr = c.p1.cast();
-                *out_len = c.i3 as c_int;
-            }
+            *out_owned = c.p1.cast();
+            *out_ptr = c.p1.cast();
+            *out_len = c.i3 as c_int;
         }
     }
     SiftStatus::Ok
@@ -470,7 +468,7 @@ pub(crate) unsafe fn sift_bm25_host_text_read_try(
     offset: c_int,
     dst: *mut u8,
     len: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let Some(f) = cb else {
         return SiftStatus::Ok;
@@ -485,7 +483,7 @@ pub(crate) unsafe fn sift_bm25_host_term_emit_try(
     len: c_int,
     pos: u32,
     positioned: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let Some(f) = cb else {
         return SiftStatus::Ok;
@@ -523,7 +521,7 @@ pub(crate) unsafe fn sift_bm25_host_dict_skip_try(
     next: *mut *const c_char,
     nextlen: *mut c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let Some(f) = cb else {
@@ -541,7 +539,7 @@ pub(crate) unsafe fn sift_bm25_host_dict_sample_try(
     len: c_int,
     post: u64,
     cnt: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let Some(f) = cb else {
         return SiftStatus::Ok;
@@ -558,7 +556,7 @@ pub(crate) unsafe fn sift_bm25_host_dict_visit_try(
     len: c_int,
     info: *const SiftTermInfo,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let Some(f) = cb else {

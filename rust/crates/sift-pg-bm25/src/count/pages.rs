@@ -58,7 +58,7 @@ unsafe fn allvisible(
 ) -> Result<[u64; SIFT_PAGEMASK_WORDS], SiftStatus> {
     if sb != cc.sb {
         cc.sb = sb;
-        status_ok(unsafe { eval_vis_sb_mask(cc.vis, sb, cc.allvis.as_mut_ptr(), err) })?;
+        status_ok(unsafe { eval_vis_sb_mask(cc.vis, sb, cc.allvis.as_mut_ptr(), &mut *err) })?;
     }
     Ok(cc.allvis)
 }
@@ -66,7 +66,7 @@ pub(super) unsafe fn visible_offsets(
     cc: &mut CountCtx,
     blk: u32,
     offmask: &mut [u64; SIFT_OFFMASK_WORDS],
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     let page = (blk as usize) & (SIFT_SB_PAGES - 1);
     unsafe {
@@ -120,7 +120,7 @@ unsafe fn recheck_page(
                     &mut tid,
                     doc_needed,
                     err,
-                    |doc, ok_ref| eval_doc_pass(cc.plan, doc, ok_ref, err),
+                    |doc, ok_ref| eval_doc_pass(cc.plan, doc, ok_ref, &mut *err),
                 )?;
                 if ok {
                     n += 1;
@@ -132,7 +132,7 @@ unsafe fn recheck_page(
         }
         if any != 0 {
             let seen = sure;
-            n += visible_offsets(cc, pm.blk, &mut sure, err)?;
+            n += visible_offsets(cc, pm.blk, &mut sure, &mut *err)?;
             for wd in 0..SIFT_OFFMASK_WORDS {
                 pm.offmask[wd] &= !(seen[wd] & !sure[wd]);
             }
@@ -179,7 +179,7 @@ unsafe fn eval_pages_rs(
     fnarg: *mut c_void,
     next: NextRangeFn,
     next_arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     unsafe {
         let tmpcx = crate::host::host_mcxt_create(pg_mcxt_current(), c"sift count", false, err)?;
@@ -254,7 +254,7 @@ unsafe fn count_group_rs(
     g: &SiftGrp,
     fs: *const CSiftFilterSB,
     delta: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     unsafe {
         let av = allvisible(cc, g.gid, err)?;
@@ -330,7 +330,7 @@ unsafe fn count_group_rs(
         Ok(n)
     }
 }
-unsafe fn count_by_df(plan: &CSiftPlan, err: *mut SiftErrBuf) -> Result<i64, SiftStatus> {
+unsafe fn count_by_df(plan: &CSiftPlan, err: &mut SiftErrBuf) -> Result<i64, SiftStatus> {
     unsafe {
         if (*plan.root).kind != EN_LEAF || !plan.filter.is_null() {
             return Ok(-1);
@@ -363,7 +363,7 @@ unsafe fn count_visible_rs(
     vis: *mut c_void,
     next: NextRangeFn,
     next_arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     unsafe {
         status_ok(eval_count_gate(err))?;
@@ -449,8 +449,8 @@ pub unsafe fn sift_rs_r3_eval_pages(
     next: NextRangeFn,
     next_arg: *mut c_void,
     range_copy: bool,
-    out_n: *mut i64,
-    err: *mut SiftErrBuf,
+    out_n: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if range_copy {
@@ -495,8 +495,8 @@ pub unsafe fn sift_rs_r3_eval_count_ranges(
     arg: *mut c_void,
     next: NextRangeFn,
     next_arg: *mut c_void,
-    out_n: *mut i64,
-    err: *mut SiftErrBuf,
+    out_n: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &*plan;

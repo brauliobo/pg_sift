@@ -155,7 +155,7 @@ pub unsafe fn sift_rs_f2a_topk_order_add(
     cx: *mut HostMemCtx,
     base: u32,
     rank: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let or = &mut *o;
@@ -266,7 +266,7 @@ pub unsafe fn sift_rs_f2a_topk_write(
     h: *const SiftTopKHeapC,
     wide: bool,
     out: *mut c_void,
-    n_out: *mut u32,
+    n_out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -291,7 +291,7 @@ pub unsafe fn sift_rs_f2a_topk_write(
                 err
             ));
         }
-        sift_pg_base::guard::write_opt(n_out, total_n);
+        *n_out = total_n;
         SiftStatus::Ok
     }
 }

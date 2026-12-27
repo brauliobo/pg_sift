@@ -420,7 +420,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_can_add(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { ts_can_add_inner(arms, id_attnos, cand, cand_id, cx, ok_out, err) }
+    unsafe { ts_can_add_inner(arms, id_attnos, cand, cand_id, cx, ok_out, &mut *err) }
 }
 pub unsafe extern "C" fn sift_rs_two_stream_cov(
     spec: *const c_void,
@@ -458,7 +458,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_cov(
             streamed,
             stream_scan_entry,
             fold_out,
-            err,
+            &mut *err,
         )
     }
 }

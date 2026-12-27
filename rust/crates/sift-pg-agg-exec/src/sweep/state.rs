@@ -13,6 +13,7 @@ use crate::win::tseries::sift_datebin_row;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_agg_exec::par::exec::UnitZoneEntry;
+use sift_pg_base::guard::opt_slice;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const SWEEP_ACTIVE: usize = 64;
 const SWEEP_FAR: f64 = 1e30;
@@ -253,7 +254,7 @@ unsafe fn wide_sweep_key(spec: *const u8) -> bool {
 pub unsafe fn sift_rs_sweep_plan_new(
     spec_raw: *const c_void,
     lead_raw: *const CSiftAggSweepLead,
-    zones: *const UnitZoneEntry,
+    zones: &[UnitZoneEntry],
     unit_refs: *const u32,
     unit_gs: *const u32,
     n: u32,
@@ -271,10 +272,7 @@ pub unsafe fn sift_rs_sweep_plan_new(
             tier: if lead.nulls_first { 0 } else { 2 },
             u: 0,
         };
-        for (i, z) in sift_pg_base::guard::opt_slice(zones, n_u)
-            .iter()
-            .enumerate()
-        {
+        for (i, z) in zones.iter().enumerate() {
             let (r, g) = (*unit_refs.add(i), *unit_gs.add(i));
             let nnull = z.nnull.min(z.rows - z.loose.min(z.rows));
             let mut u = SweepUnit {
@@ -386,13 +384,13 @@ pub unsafe extern "C" fn sift_rs_sweep_plan_drop(p: *mut c_void) {
 pub unsafe fn sift_rs_sweep_route_batch(
     p: *mut c_void,
     bs: *const CSiftBatchSel,
-    v: *const CSiftVec,
+    v: &CSiftVec,
     bands_out: *mut u32,
     masks_out: *mut u64,
     counts_out: *mut u16,
 ) -> u32 {
     unsafe {
-        let (plan, sel, vec) = (&mut *p.cast::<RsSweepPlan>(), &*bs, &*v);
+        let (plan, sel, vec) = (&mut *p.cast::<RsSweepPlan>(), &*bs, v);
         let mut n_seen = 0usize;
         let n_words = usize::from(sel.n_raw).div_ceil(64);
         for w in 0..n_words {
@@ -571,10 +569,7 @@ pub unsafe fn sift_rs_sweep_dist_agg(
             }
         }
         let (naggs, mut found) = (spec.naggs as usize, -1i32);
-        for (j, a) in sift_pg_base::guard::opt_slice(spec.agg, naggs)
-            .iter()
-            .enumerate()
-        {
+        for (j, a) in opt_slice(spec.agg, naggs).iter().enumerate() {
             if a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0 && found < 0 {
                 found = j as i32;
             } else {

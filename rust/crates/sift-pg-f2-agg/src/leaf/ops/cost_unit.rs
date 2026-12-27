@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
         sift_pg_f2_storage::storage::leaf::pg_create_small_mcxt(
             old,
             c"sift preagg cost sample".as_ptr(),
-            err,
+            &mut *err,
         )
     };
     sift_pg_base::try_status!(st);
@@ -223,7 +223,7 @@ unsafe fn accum_part_family_meta(
     index: *mut HostRel,
     rec: *const SiftDerivedRecord,
     out: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     if rec.is_null() {
         return Ok(false);
@@ -267,7 +267,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
     is_global: bool,
     fm_out: &mut [u8],
     has_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let fm_out = fm_out.as_mut_ptr();
     let mk = unsafe {

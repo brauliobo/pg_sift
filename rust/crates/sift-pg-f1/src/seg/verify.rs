@@ -612,9 +612,9 @@ pub unsafe extern "C" fn sift_cseg_mirror_for(
 pub unsafe fn sift_cseg_mirror_range(
     seg: *const SiftColSegmentC,
     i: u32,
-    off: *mut u64,
-    len: *mut u32,
-    block: *mut u32,
+    off: &mut u64,
+    len: &mut u32,
+    block: &mut u32,
 ) -> bool {
     unsafe {
         let pv = &*(*seg).priv_ptr;

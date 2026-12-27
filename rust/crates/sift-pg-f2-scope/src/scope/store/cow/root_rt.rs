@@ -34,6 +34,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_CHUNK_MAX_RAW;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::guard::opt_slice;
 const SIFT_SCOPE_COMPACT_BYTES: u64 = 2 * (SIFT_SCOPE_CHUNK_BYTES as u64);
 use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_HDR, SIFT_SMETA_L1_MEAS_ONLY};
 use crate::f2::scope::common::{
@@ -59,7 +60,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
     pt: *mut c_void,
     started: u64,
     ref_out: *mut CSiftManifestScopeRef,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ref_out = CSiftManifestScopeRef::default();
@@ -182,7 +183,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                             rel.cast(),
                             (&raw const pw).cast(),
                             old_ptr.cast(),
-                            pk.spans,
+                            opt_slice(pk.spans, (pk.nspans as i32).max(0) as usize),
                             pk.nspans as i32,
                             (&raw mut lw).cast(),
                             &mut cost,
@@ -251,7 +252,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                                 SIFT_F2_FMT_2_4
                             };
                             sift_pg_col_meta_upgrade_minor(rel.cast(), tgt, cmt, err);
-                            if (*err).status != SiftStatus::Ok as u32 {
+                            if err.status != SiftStatus::Ok as u32 {
                                 op_st = SiftStatus::ErrCorruptIndex;
                             }
                             if op_st == SiftStatus::Ok && gen_id == 0 {
@@ -353,7 +354,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                             SIFT_F25_SCOPE_OPT_SPLIT,
                             err,
                         );
-                        if (*err).status != SiftStatus::Ok as u32 {
+                        if err.status != SiftStatus::Ok as u32 {
                             op_st = SiftStatus::ErrCorruptIndex;
                         }
                     }

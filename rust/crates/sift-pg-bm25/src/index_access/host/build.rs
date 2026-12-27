@@ -191,7 +191,7 @@ pub(crate) unsafe fn bm25a_ranges_exec_write_try(
     progress_cb: unsafe extern "C" fn(*mut c_void, u64),
     progress_arg: *mut c_void,
     entry_out: *mut SiftSegEntry,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::index_access::ranges_exec::ranges_exec_write_rs(

@@ -9,7 +9,7 @@ pub unsafe fn sift_rs_plan_query(
     catalog: *const SiftRsCatalog,
     cfg: *const SiftRsPlannerConfig,
     out: *mut *mut SiftRsPlanDecision,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
         let ir_ref = unsafe { ir.as_ref() }
@@ -31,7 +31,7 @@ pub unsafe fn sift_rs_plan_scope(
     ir: *const SiftRsQueryIr,
     catalog: *const SiftRsCatalog,
     out: *mut *mut SiftRsPlanDecision,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
         let ir_ref = unsafe { ir.as_ref() }

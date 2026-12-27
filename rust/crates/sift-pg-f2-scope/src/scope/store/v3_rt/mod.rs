@@ -80,7 +80,7 @@ pub(super) unsafe fn v3_can_skip(
     old: &SiftScopeMetaC,
     mr: &CManifestRead,
     ask: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if !ask || !is_native_v3(old) || old.hdr.max_part_gen == 0 || old.root_v3.npartitions == 0 {
@@ -114,7 +114,7 @@ pub(super) unsafe fn v3_scan(
     mr: &CManifestRead,
     fp: *const u64,
     nfp: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<V3ScanOut, SiftStatus> {
     unsafe {
         let npd = old.root_v3.npartitions as usize;
@@ -210,17 +210,17 @@ pub(super) unsafe fn v3_scan(
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
-    old_ptr: *const SiftScopeMetaC,
-    mr_ptr: *const CManifestRead,
+    old_ptr: &SiftScopeMetaC,
+    mr_ptr: &CManifestRead,
     ask: bool,
     pl_ptr: *mut CV3DiffPlan,
     d_ptr: *mut CSiftF2PartDiff,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(pl_ptr, 0, 1);
-        let (old, mr) = (&*old_ptr, &*mr_ptr);
+        let (old, mr) = (old_ptr, mr_ptr);
         let ok = sift_pg_base::try_status!(value, v3_can_skip(old, mr, ask, err));
         *ok_out = ok;
         if !ok {
@@ -283,11 +283,11 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
     nfp: u32,
     al: bool,
     idx_ptr: *mut CV3RunIndex,
-    mdo: *mut *mut bool,
-    lro: *mut u64,
-    lpo: *mut u32,
-    zpo: *mut u32,
-    err: *mut SiftErrBuf,
+    mdo: &mut *mut bool,
+    lro: &mut u64,
+    lpo: &mut u32,
+    zpo: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let idx = &mut *idx_ptr;
@@ -345,14 +345,12 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
             *idx.next.add(r as usize) = next_v;
             sift_pg_gen_map_put(&mut idx.head, g, r);
         }
-        if !mdo.is_null() {
+        {
             *mdo = md;
-        } else if !md.is_null() {
-            sift_host_free(md);
         }
-        sift_pg_base::guard::write_opt(lro, lr);
-        sift_pg_base::guard::write_opt(lpo, ld);
-        sift_pg_base::guard::write_opt(zpo, lz);
+        *lro = lr;
+        *lpo = ld;
+        *zpo = lz;
         SiftStatus::Ok
     }
 }
@@ -361,7 +359,7 @@ pub(super) unsafe fn read_v3_run_at(
     m: &SiftScopeMetaC,
     runs_off: u64,
     idx: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<CScopeGenerationRunV3, SiftStatus> {
     let mut rn = CScopeGenerationRunV3::default();
     let rs = unsafe {
@@ -382,9 +380,9 @@ pub(super) unsafe fn read_v3_run_at(
 pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     gidx: u32,
-    g: *mut u32,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    g: &mut u32,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let p = &mut *p_ptr;

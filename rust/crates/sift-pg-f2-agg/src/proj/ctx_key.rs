@@ -150,7 +150,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_ctx_open(
     h: *const c_void,
     flush: bool,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if c.is_null() || h.is_null() {
@@ -226,9 +226,9 @@ pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
 pub(crate) unsafe fn sift_r3_rs_proj_rest_size(
     c: *const CSiftAggProjCtx,
     s: &CSiftAggProjSource,
-    rows: *mut f64,
-    bytes: *mut f64,
-    err: *mut SiftErrBuf,
+    rows: &mut f64,
+    bytes: &mut f64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         {
@@ -242,8 +242,8 @@ pub(crate) unsafe fn sift_r3_rs_proj_rest_size(
                 }
             }
             sift_r3_pg_proj_rest_stage_and_slabs(c, &mut r, &mut b, err);
-            sift_pg_base::guard::write_opt(rows, r);
-            sift_pg_base::guard::write_opt(bytes, b);
+            *rows = r;
+            *bytes = b;
         };
         err_status(err)
     }
@@ -252,8 +252,8 @@ pub(crate) unsafe fn sift_r3_rs_proj_plan_rest_rows(
     h_ptr: *const c_void,
     name: *const c_char,
     all: f64,
-    out: *mut f64,
-    err: *mut SiftErrBuf,
+    out: &mut f64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: f64 = { sift_r3_pg_proj_plan_rest_rows(h_ptr, name, all, err) };
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_part_of(
     s: *const CSiftAggProjSource,
     gen_id: u64,
     out: &mut *const CSiftPartDesc,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if s.is_null() {
@@ -305,8 +305,8 @@ pub unsafe extern "C" fn sift_agg_proj_served_gens(
         gens
     }
 }
-pub(crate) unsafe fn sift_agg_proj_query_pred(p: *const CSiftProjPred) -> CSiftAggProjPred {
-    let pr = unsafe { &*p };
+pub(crate) fn sift_agg_proj_query_pred(p: &CSiftProjPred) -> CSiftAggProjPred {
+    let pr = p;
     let (op, sel) = proj_query_pred_classify(pr.op, pr.nvals);
     CSiftAggProjPred {
         leaf: pr.leaf,
@@ -343,7 +343,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
     sk: *const c_void,
     out: *mut CSiftProjPred,
     cx: *mut HostMemCtx,
-    ret_out: *mut bool,
+    ret_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -359,7 +359,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
             leaf_scale: 0,
             array_nitems: 1,
         };
-        sift_r3_pg_proj_key_meta(store, td, sk, &mut meta, err);
+        sift_r3_pg_proj_key_meta(store, td, sk, &mut meta, &mut *err);
         if err_failed(err) {
             return finish_out(ret_out, err, false);
         }
@@ -450,7 +450,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
                 out,
                 vals,
                 cx,
-                err,
+                &mut *err,
             ),
         )
     }
@@ -461,10 +461,10 @@ pub(crate) unsafe fn sift_r3_rs_proj_preds_of_keys(
     keys: *const c_void,
     nkeys: c_int,
     sk_stride: usize,
-    out: *mut *mut CSiftProjPred,
+    out: &mut *mut CSiftProjPred,
     cx: *mut HostMemCtx,
-    ret_out: *mut bool,
-    err: *mut SiftErrBuf,
+    ret_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let n = nkeys.max(0) as usize;

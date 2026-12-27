@@ -93,7 +93,7 @@ pub(crate) struct CSiftF2ScopeLayout {
 pub(crate) unsafe fn ctree_verify_part(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null() {
@@ -200,7 +200,7 @@ pub(crate) unsafe fn syn_collect(
     index: *mut HostRel,
     ledger_ptr: *const SiftDerivedLedger,
     raw_out: *mut CPlanSynopsisBuildRaw,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(raw_out, 0, 1);
@@ -388,7 +388,7 @@ pub(crate) unsafe fn syn_apply(
     has_syn: bool,
     crc_off: usize,
     crc_from: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if !has_syn {
@@ -468,13 +468,13 @@ pub(crate) unsafe fn syn_fill_layout_apply(
     time_leaf: i32,
     syn_ptr: *const CScopePlanSynopsis,
     dims_layout_ptr: *mut CSiftF2ScopeLayout,
-    has_base_bins: *mut bool,
+    has_base_bins: &mut bool,
     base_bins_ptr: *mut SiftScopeBaseBinsC,
-    summary_gen: *mut u64,
-    topk: *mut i32,
-    rings: *mut *mut c_void,
+    summary_gen: &mut u64,
+    topk: &mut i32,
+    rings: &mut *mut c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok_out = false;

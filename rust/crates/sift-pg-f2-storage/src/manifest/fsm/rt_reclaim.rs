@@ -48,6 +48,7 @@ use sift_f2_fsm::wire::{
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const RECLAIM_BATCH_EXTENTS: usize = 512;
 use crate::f2::consts::SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES;
@@ -302,8 +303,8 @@ fn promote_entries(
             fsm_v2_mut(root),
             ext_base,
             nentries as u32,
-            slots.as_ptr(),
-            pieces.as_ptr(),
+            opt_slice(slots.as_ptr(), (n as i32) as usize),
+            opt_slice(pieces.as_ptr(), (n as i32) as usize),
             n as i32,
         );
         Ok(n)
@@ -508,7 +509,7 @@ pub(crate) fn reclaim_maintenance_inner(rel: *mut sift_abi::HostRel) -> Result<(
         res
     }
 }
-pub unsafe fn sift_fsm_reclaim_maintenance(rel: *mut sift_abi::HostRel) {
+pub fn sift_fsm_reclaim_maintenance(rel: *mut sift_abi::HostRel) {
     pg_call_res(rel, || reclaim_maintenance_inner(rel));
 }
 pub(crate) fn reclaim_locked_inner(c: &mut CFsmCtx, new_hw: *mut u32) -> Result<u64, SiftError> {

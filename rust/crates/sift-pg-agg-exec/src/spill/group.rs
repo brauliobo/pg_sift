@@ -15,7 +15,7 @@ use sift_host::SiftError;
 pub unsafe fn group_group_bytes(g: *const c_void) -> u64 {
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        let chunk = batch_chunk_cap_impl(g) as u32;
+        let chunk = batch_chunk_cap_impl(&*g) as u32;
         let (tx_cap, code_cap, gkeys) = ((*g).tx.cap, (*g).code_cap, (*g).gkeys);
         let wb_cap = (*g).wb.cap as u64;
         let agen = (*g).r#gen;
@@ -306,7 +306,7 @@ pub(crate) unsafe fn group_keys_take(
                 continue;
             }
             let idx = k as usize;
-            if is_generic(g, k) {
+            if is_generic(&*g, k) {
                 key[idx] = c_try(|| crate::host::sift_agg_genkeys_get((*g).gkeys, k, &mut at))?;
             } else if sift_r3_sp_agg_class((*(*(*g).spec).key.add(idx)).typid) == SAGG_C_TEXT as i32
             {
@@ -387,7 +387,7 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
         let naggs = (*(*owner).spec).naggs;
         let mut out_hb = core::mem::MaybeUninit::<CSiftHugeBytes>::uninit();
         let out_ptr = out_hb.as_mut_ptr().cast::<c_void>();
-        crate::try_status!(sift_r3_sp_hbytes_init_cur(out_ptr, err));
+        crate::try_status!(sift_r3_sp_hbytes_init_cur(out_ptr, &mut *err));
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
         let mut str_in = [SiftAggStrIn::default(); SIFT_AGG_MAX_KEYS];
         let (cap, slots) = ((*ht).capacity, (*ht).slots);
@@ -407,13 +407,13 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                 &mut nulls,
             );
             (*out_ptr.cast::<CSiftHugeBytes>()).len = 0;
-            crate::try_status!(sift_r3_sp_hbytes_room_zero(out_ptr, OWN_HDR, err));
+            crate::try_status!(sift_r3_sp_hbytes_room_zero(out_ptr, OWN_HDR, &mut *err));
             (*out_ptr.cast::<CSiftHugeBytes>()).len = OWN_HDR;
             crate::try_status!(sift_r3_sp_hbytes_put(
                 out_ptr,
                 ext.cast(),
                 stride as usize,
-                err
+                &mut *err
             ));
             let hash = match group_keys_put(
                 owner,
@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                         out_ptr,
                         ts.v0 as usize as *const c_void,
                         (ts.v1 as u32) as usize,
-                        err,
+                        &mut *err,
                     ));
                 }
             }
@@ -461,13 +461,13 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                             j,
                             acc.cast(),
                             out_ptr,
-                            err
+                            &mut *err
                         ));
                     }
                 }
             }
             while !(*out_ptr.cast::<CSiftHugeBytes>()).len.is_multiple_of(8) {
-                crate::try_status!(sift_r3_sp_hbytes_put1(out_ptr, 0, err));
+                crate::try_status!(sift_r3_sp_hbytes_put1(out_ptr, 0, &mut *err));
             }
             let out_len: usize = (*out_ptr.cast::<CSiftHugeBytes>()).len;
             if out_len > u32::MAX as usize {
@@ -489,11 +489,11 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
             ptr::copy_nonoverlapping((&raw const hash).cast::<u8>(), out_buf.add(8), 8);
             ptr::copy_nonoverlapping((&raw const nulls).cast::<u8>(), out_buf.add(16), 8);
             crate::try_status!(sift_r3_sp_own_put_cb(
-                put_fn, arg, hash, out_buf, len32, err
+                put_fn, arg, hash, out_buf, len32, &mut *err
             ));
             idx = ht_next_occupied(&*ht, idx + 1);
         }
-        sift_r3_sp_hbytes_free(out_ptr, err)
+        sift_r3_sp_hbytes_free(out_ptr, &mut *err)
     }
 }
 pub unsafe extern "C" fn sift_rs_group_own_merge(
@@ -548,7 +548,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                 crate::try_status!(crate::common::status(
                     crate::group::ext::group_ext_merge_text(
                         owner,
-                        call,
+                        &*call,
                         d_acc.cast(),
                         s_acc.cast(),
                         bytes
@@ -577,7 +577,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                     s_acc.cast(),
                     at,
                     &mut next_at,
-                    err,
+                    &mut *err,
                 ));
                 at = next_at;
             } else {
@@ -588,12 +588,12 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                         call.cast(),
                         d_acc.cast(),
                         s_acc.cast(),
-                        err
+                        &mut *err
                     ));
                 }
             }
         }
-        sift_rs_group_mem_check(owner.cast(), false, err)
+        sift_rs_group_mem_check(owner.cast(), false, &mut *err)
     }
 }
 pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
@@ -638,7 +638,7 @@ pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host
 pub unsafe fn sift_rs_group_reset_state(
     g: *mut c_void,
     mode: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(native_group_reset_state(g.cast(), mode), err) }
 }
@@ -702,7 +702,7 @@ pub(crate) unsafe fn native_group_reset_state(
         }
     }
 }
-pub unsafe fn values_reset(g: *mut CSiftAggGroup, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn values_reset(g: *mut CSiftAggGroup, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::common::status(native_values_reset(g), err) }
 }
 pub(crate) unsafe fn native_values_reset(
@@ -729,7 +729,7 @@ pub unsafe extern "C" fn sift_rs_group_own_begin(
         let set = set_from_shape(sh);
         let owner = (*set).owner;
         let g = owner;
-        values_reset(g, err)
+        values_reset(g, &mut *err)
     }
 }
 pub unsafe extern "C" fn sift_rs_group_own_held(sh: *const c_void) -> u64 {

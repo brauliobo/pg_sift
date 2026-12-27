@@ -48,15 +48,15 @@ pub unsafe fn sift_scope_l1_exact_delta(
     off: u64,
     len: u32,
     cold_end: u64,
-    spans_ptr: *const CScopePlaneSpan,
+    spans_ptr: &[CScopePlaneSpan],
     nspans: u32,
     put: bool,
 ) -> bool {
     unsafe {
-        if to.is_null() || from.is_null() || spans_ptr.is_null() || nspans == 0 {
+        if to.is_null() || from.is_null() || spans_ptr.is_empty() || nspans == 0 {
             return false;
         }
-        let spans = slice::from_raw_parts(spans_ptr, nspans as usize);
+        let spans = spans_ptr;
         let Some(l1_span) = spans
             .iter()
             .find(|s| s.width == L1_NODE_SIZE && u64::from(s.off) < cold_end)
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
         let (mut refs_raw, mut nrefs, mut start_ptr) = (ptr::null(), 0u32, ptr::null());
         let (mut nchunks, mut base, mut chunks_ptr) = (0u16, 0u64, ptr::null());
         let mut cow_ptr = ptr::null();
-        sift_f2b_hook_pool_refs(obj, &mut refs_raw, &mut nrefs);
+        sift_f2b_hook_pool_refs(&*obj, &mut refs_raw, &mut nrefs);
         sift_f2b_hook_ctree_reuse_meta(
             old.cast(),
             hot,

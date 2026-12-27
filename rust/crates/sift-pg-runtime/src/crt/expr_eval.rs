@@ -1,4 +1,4 @@
-use crate::guard::host_try_uninit;
+use crate::guard::call_host;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -398,7 +398,15 @@ impl ExprEvalHost for CExprHost<'_> {
             let hash = sift_rs_val_cache_hash(vc_ref.is_text, ikey, sptr, slen);
             let mut out_val = 0usize;
             let mut out_null = false;
-            if sift_rs_val_cache_lookup(vc, hash, ikey, sptr, slen, &mut out_val, &mut out_null) {
+            if sift_rs_val_cache_lookup(
+                &mut *vc,
+                hash,
+                ikey,
+                sptr,
+                slen,
+                &mut out_val,
+                &mut out_null,
+            ) {
                 self.set_eval_row(r, out_val as u64, out_null);
                 return Ok(());
             }
@@ -409,7 +417,7 @@ impl ExprEvalHost for CExprHost<'_> {
             let mut kcopy = ptr::null();
             let mut extra = 0usize;
             let mut can_ins = false;
-            host_try_uninit(|eb| {
+            call_host(|eb| {
                 sift_rs_val_cache_prepare_insert(
                     vc,
                     sptr,

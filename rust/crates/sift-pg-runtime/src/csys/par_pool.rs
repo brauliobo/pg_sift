@@ -132,9 +132,9 @@ fn lease_get() -> *mut CParLease {
     raw
 }
 #[inline]
-fn lease_total_busy(l: *const CParLease) -> u32 {
+fn lease_total_busy(l: &CParLease) -> u32 {
     let mut sum = 0u32;
-    let lease = unsafe { &*l };
+    let lease = l;
     for sh in &lease.shard {
         sum = sum.wrapping_add(sh.busy.load(Ordering::Relaxed));
     }
@@ -154,7 +154,7 @@ fn lease_take(want: i32) -> (i32, i32) {
         if l.is_null() || mpw <= 0 || want <= 0 {
             return (0, sh as i32);
         }
-        let busy = lease_total_busy(l);
+        let busy = lease_total_busy(&*l);
         let mut got = want.min((mpw - busy as i32).max(0));
         if got <= 0 {
             return (0, sh as i32);
@@ -162,7 +162,7 @@ fn lease_take(want: i32) -> (i32, i32) {
         let lease = &*l;
         lease.shard[sh].busy.fetch_add(got as u32, Ordering::SeqCst);
         fence(Ordering::SeqCst);
-        let busy_after = lease_total_busy(l);
+        let busy_after = lease_total_busy(&*l);
         if busy_after as i32 > mpw {
             let excess = got.min(busy_after as i32 - mpw);
             lease.shard[sh]
@@ -482,7 +482,7 @@ pub unsafe extern "C" fn sift_par_pool_start(
     drop(guard);
     sift_par_host_aux_workers(leased);
 }
-pub(crate) unsafe fn sift_rs_par_pool_wait(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_rs_par_pool_wait(err: *mut SiftErrBuf) -> SiftStatus {
     pool_wait_impl(true, err)
 }
 pub extern "C" fn sift_par_pool_drain() {

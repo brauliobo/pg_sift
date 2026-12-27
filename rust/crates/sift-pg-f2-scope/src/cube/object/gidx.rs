@@ -116,7 +116,7 @@ pub(super) unsafe fn find_overlay_root(
     let mut ov = ptr::null();
     crate::check_status(unsafe {
         sift_rs_f2a_scope_l2_find_ord(
-            mr.delta_overlay,
+            &*mr.delta_overlay,
             scope_key,
             scratch,
             ptr::null_mut(),
@@ -272,7 +272,7 @@ pub unsafe fn sift_rs_f2a_scope_node_has_member(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
     member: i64,
-    has_out: *mut bool,
+    has_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
@@ -332,10 +332,10 @@ pub unsafe fn sift_rs_f2a_scope_node_has_member(
 pub unsafe fn sift_rs_f2a_scope_node_hits_any(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
-    sorted: *const i64,
+    sorted: &[i64],
     nm: u32,
-    hit_out: *mut bool,
-    err: *mut SiftErrBuf,
+    hit_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nr = &*n;
@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_f2a_scope_node_hits_any(
             *hit_out = false;
             return SiftStatus::Ok;
         }
-        let vals = core::slice::from_raw_parts(sorted, nm as usize);
+        let vals = sorted;
         if vals[vals.len() - 1] < nr.member_lo || vals[0] > nr.member_hi {
             *hit_out = false;
             return SiftStatus::Ok;
@@ -436,7 +436,7 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
         }
         if (rr.flags & SIFT_L2_PART_LOCAL) != 0 {
             let mut ord = u32::MAX;
-            crate::try_status!(sift_rs_f2a_scope_root_ordinal(m, r, &mut ord, err));
+            crate::try_status!(sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord, err));
             return sift_f2a_v3_key_cube_needs(
                 m,
                 ord,
@@ -507,7 +507,7 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
     dim_bins: bool,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mr, nr) = (&*m, &*n);

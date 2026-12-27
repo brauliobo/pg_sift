@@ -63,7 +63,7 @@ unsafe fn repair_node_from_days(
     dr: &SiftScopeDayTableC,
     loss_all: &mut SiftScopeSubLossC,
     loss_mo: &mut SiftScopeSubLossC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let dnm = usize::from(dr.shape.nmeas);
@@ -161,6 +161,19 @@ unsafe fn repair_node_from_days(
     }
 }
 #[allow(clippy::too_many_arguments)]
+type TimeTablePair<'a, T> = (&'a mut T, &'a T, &'a mut SiftScopeSubLossC);
+unsafe fn sub_time_tables(
+    months: TimeTablePair<'_, SiftScopeMonthTableC>,
+    days: TimeTablePair<'_, SiftScopeDayTableC>,
+    day_widened: &mut bool,
+    err: &mut SiftErrBuf,
+) -> Result<bool, SiftStatus> {
+    unsafe {
+        let months_fit =
+            sub_month_table(months.0, months.1, months.2, Some(&mut false), true, err)?;
+        Ok(sub_day_table(days.0, days.1, days.2, Some(day_widened), true) && months_fit)
+    }
+}
 pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     old: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
@@ -201,7 +214,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     let mut nd_day = MaybeUninit::<SiftScopeDayTableC>::zeroed();
     let mut nd_ex = MaybeUninit::<SiftKeySubStateC>::zeroed();
     let st = unsafe {
-        sift_rs_f2a_scope_sub_state_init(nd_ex.as_mut_ptr(), l1_sh, has_time, dual_excl, false, err)
+        sift_rs_f2a_scope_sub_state_init(
+            nd_ex.as_mut_ptr(),
+            l1_sh,
+            has_time,
+            dual_excl,
+            false,
+            &mut *err,
+        )
     };
     if !st.is_ok() {
         unsafe { pfree(owned) };
@@ -281,7 +301,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
                 l1_sh,
                 adds,
                 ngrans,
-                err,
+                &mut *err,
             )
         };
         if !st.is_ok() {
@@ -301,31 +321,21 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             nclean = 0;
             break;
         }
-        if let Err(st) = unsafe { sub_cube_proj(nd_all, &gg.all, &mut loss_all, true, err) } {
+        if let Err(st) = unsafe { sub_cube_proj(nd_all, &gg.all, &mut loss_all, true, &mut *err) } {
             cleanup(owned, nd_all, nd_mo, nd_day, nd_ex);
             return st;
         }
         if has_time {
-            let mut dummy = false;
-            let mok = match unsafe {
-                sub_month_table(nd_mo, &gg.months, &mut loss_mo, Some(&mut dummy), true, err)
-            } {
+            let months = (&mut *nd_mo, &gg.months, &mut loss_mo);
+            let days = (&mut *nd_day, &gg.days, &mut loss_day);
+            let fits = match unsafe { sub_time_tables(months, days, &mut day_widened, &mut *err) } {
                 Ok(v) => v,
                 Err(st) => {
                     cleanup(owned, nd_all, nd_mo, nd_day, nd_ex);
                     return st;
                 }
             };
-            let dok = unsafe {
-                sub_day_table(
-                    nd_day,
-                    &gg.days,
-                    &mut loss_day,
-                    Some(&mut day_widened),
-                    true,
-                )
-            };
-            if !mok || !dok {
+            if !fits {
                 nclean = 0;
                 break;
             }
@@ -343,39 +353,24 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
                     break;
                 }
                 if let Err(st) =
-                    unsafe { sub_cube_proj(&mut nex.all, &gex.all, &mut loss_ex, true, err) }
+                    unsafe { sub_cube_proj(&mut nex.all, &gex.all, &mut loss_ex, true, &mut *err) }
                 {
                     cleanup(owned, nd_all, nd_mo, nd_day, nd_ex);
                     return st;
                 }
                 if has_time {
-                    let mut dummy = false;
-                    let mok = match unsafe {
-                        sub_month_table(
-                            &mut nex.months,
-                            &gex.months,
-                            &mut loss_ex_mo,
-                            Some(&mut dummy),
-                            true,
-                            err,
-                        )
-                    } {
-                        Ok(v) => v,
-                        Err(st) => {
-                            cleanup(owned, nd_all, nd_mo, nd_day, nd_ex);
-                            return st;
-                        }
-                    };
-                    let dok = unsafe {
-                        sub_day_table(
-                            &mut nex.days,
-                            &gex.days,
-                            &mut loss_ex_day,
-                            Some(&mut day_widened),
-                            true,
-                        )
-                    };
-                    if !mok || !dok {
+                    let months = (&mut nex.months, &gex.months, &mut loss_ex_mo);
+                    let days = (&mut nex.days, &gex.days, &mut loss_ex_day);
+                    let fits =
+                        match unsafe { sub_time_tables(months, days, &mut day_widened, &mut *err) }
+                        {
+                            Ok(v) => v,
+                            Err(st) => {
+                                cleanup(owned, nd_all, nd_mo, nd_day, nd_ex);
+                                return st;
+                            }
+                        };
+                    if !fits {
                         nclean = 0;
                         break;
                     }
@@ -385,7 +380,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     }
     if nclean > 0 && has_time && !sub_loss_any_leaf(&loss_day) {
         let st = unsafe {
-            repair_node_from_days(nd_all, nd_mo, nd_day, &mut loss_all, &mut loss_mo, err)
+            repair_node_from_days(
+                nd_all,
+                nd_mo,
+                nd_day,
+                &mut loss_all,
+                &mut loss_mo,
+                &mut *err,
+            )
         };
         if !st.is_ok() {
             cleanup(owned, nd_all, nd_mo, nd_day, nd_ex);
@@ -401,7 +403,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
                 &nex.days,
                 &mut loss_ex,
                 &mut loss_ex_mo,
-                err,
+                &mut *err,
             )
         };
         if !st.is_ok() {

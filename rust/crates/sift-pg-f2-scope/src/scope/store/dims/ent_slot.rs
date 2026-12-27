@@ -126,10 +126,10 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_coded(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_cells(
-    eoff: *const u32,
-    nr: u32,
-    cells: *const CSiftStrCell,
-    ne: u32,
+    eoff: &[u32],
+
+    cells: &[CSiftStrCell],
+
     fstr: *const *const u8,
     flen: *const u32,
     nf: u8,
@@ -141,8 +141,8 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_cells(
         return;
     }
     unsafe {
-        let eo = slice::from_raw_parts(eoff, (nr as usize) + 1);
-        let cs = opt_slice(cells, ne as usize);
+        let eo = eoff;
+        let cs = cells;
         let nf_u = usize::from(nf).min(3);
         let mut flags: [Option<&[u8]>; 3] = [None; 3];
         for (b, slot) in flags.iter_mut().take(nf_u).enumerate() {
@@ -168,12 +168,12 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_cells(
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_dim_slab_dict_exact(tags: *const u8, nrows: u32) -> bool {
-    slab_dict_tags_exact(unsafe { opt_slice(tags, nrows as usize) })
+pub(crate) fn sift_rs_f2b_dim_slab_dict_exact(tags: &[u8]) -> bool {
+    slab_dict_tags_exact(tags)
 }
 pub(crate) unsafe fn sift_rs_f2b_dim_slab_arr_exact(
     nrows: u32,
-    estart: *const u32,
+    estart: &[u32],
     ptags: *const u8,
     etags: *const u8,
 ) -> bool {
@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_rs_f2b_dim_slab_arr_exact(
         return true;
     }
     unsafe {
-        let es = slice::from_raw_parts(estart, (nrows as usize) + 1);
+        let es = estart;
         let ne = es[nrows as usize] as usize;
         slab_arr_flags_tags_exact(
             nrows as usize,
@@ -195,8 +195,8 @@ pub(crate) fn sift_rs_f2b_dim_kex_selective(nrows: &[u16], zflags: &[u32]) -> bo
     zones_key_exists_selective(nrows, zflags)
 }
 pub(crate) unsafe fn sift_rs_f2b_tail_ring_topk(
-    vals: *const i64,
-    nulls: *const u8,
+    vals: &[i64],
+    nulls: &[u8],
     nrows: u32,
     max: u32,
     out: *mut SiftScopeTailC,
@@ -205,10 +205,7 @@ pub(crate) unsafe fn sift_rs_f2b_tail_ring_topk(
         if nrows == 0 || max == 0 {
             return 0;
         }
-        let (vs, nls) = (
-            opt_slice(vals, nrows as usize),
-            opt_slice(nulls, nrows as usize),
-        );
+        let (vs, nls) = (vals, nulls);
         let cap = (nrows as usize).min(max as usize);
         let mut tmp = vec![TailRow::default(); cap];
         let n = select_tail_ring_topk(vs, nls, max as usize, &mut tmp);
@@ -238,51 +235,37 @@ pub(crate) unsafe fn sift_rs_f2b_dedup_nonnull_i64(
         uniq.len() as u32
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_scale_i64_inplace(vals: *mut i64, n: u32, unit: i64) {
-    if unit == 1 || n == 0 || vals.is_null() {
+pub(crate) fn sift_rs_f2b_scale_i64_inplace(vals: &mut [i64], n: u32, unit: i64) {
+    if unit == 1 || n == 0 || vals.is_empty() {
         return;
     }
-    for v in unsafe { slice::from_raw_parts_mut(vals, n as usize) } {
+    for v in vals {
         *v = scale_time(*v, unit);
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_has_u16_row(rows: *const u16, n: u32, row: u32) -> bool {
-    u16_in_sorted(unsafe { opt_slice(rows, n as usize) }, row)
+pub(crate) fn sift_rs_f2b_has_u16_row(rows: &[u16], row: u32) -> bool {
+    u16_in_sorted(rows, row)
 }
-pub(crate) unsafe fn sift_rs_f2b_mark_dead_flags(
-    ords: *const u16,
-    nd: u32,
-    flags: *mut u8,
-    nrows: u32,
-) {
+pub(crate) fn sift_rs_f2b_mark_dead_flags(ords: &[u16], flags: &mut [u8], nrows: u32) {
     if nrows == 0 {
         return;
     }
-    unsafe {
-        mark_dead_flags(
-            opt_slice(ords, nd as usize),
-            slice::from_raw_parts_mut(flags, nrows as usize),
-        );
-    }
+
+    mark_dead_flags(ords, flags);
 }
 pub(crate) unsafe fn sift_rs_f2b_rewrite_overflow_nulls(
-    orig_null: *const u8,
-    tags: *const u8,
-    nrows: u32,
+    orig_null: &[u8],
+    tags: &[u8],
+
     at: *const u16,
     nsel: u32,
-    out: *mut u8,
+    out: &mut [u8],
 ) {
     if nsel == 0 {
         return;
     }
     unsafe {
-        rewrite_overflow_nulls(
-            opt_slice(orig_null, nsel as usize),
-            opt_slice(tags, nrows as usize),
-            opt_some_slice(at, nsel as usize),
-            slice::from_raw_parts_mut(out, nsel as usize),
-        );
+        rewrite_overflow_nulls(orig_null, tags, opt_some_slice(at, nsel as usize), out);
     }
 }
 #[derive(Copy, Clone, Debug, Default)]
@@ -351,7 +334,7 @@ pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
     n: u32,
     gidx: u32,
     slot_idx_out: &mut u32,
-    phys_g_out: *mut u32,
+    phys_g_out: &mut u32,
 ) -> bool {
     unsafe {
         if n == 0 || slots_base.is_null() {
@@ -380,20 +363,8 @@ pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
         }
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_extract_replaced_rows(
-    replaced: *const u64,
-    nreplaced: u32,
-    g: u32,
-    out: *mut u16,
-    cap: u32,
-) -> u32 {
-    unsafe {
-        extract_replaced_granule_rows(
-            opt_slice(replaced, nreplaced as usize),
-            g,
-            slice::from_raw_parts_mut(out, cap as usize),
-        ) as u32
-    }
+pub(crate) fn sift_rs_f2b_extract_replaced_rows(replaced: &[u64], g: u32, out: &mut [u16]) -> u32 {
+    extract_replaced_granule_rows(replaced, g, out) as u32
 }
 pub(crate) fn sift_rs_f2b_match_single_day_meas(
     scope_phys: &[i32],

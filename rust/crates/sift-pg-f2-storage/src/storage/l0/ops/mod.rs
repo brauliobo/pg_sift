@@ -116,20 +116,20 @@ pub(crate) fn rb_n(rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) -
     unsafe { (*rb).n }
 }
 #[inline]
-pub(crate) fn rb_tid(rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) -> *const u64 {
-    unsafe { (*rb).tid }
+pub(crate) fn rb_tid(rb: &crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) -> *const u64 {
+    rb.tid
 }
 #[inline]
 pub(crate) fn rb_mem_bytes(rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) -> usize {
     unsafe { (*rb).mem_bytes as usize }
 }
 #[inline]
-pub(crate) fn spec_ncols(s: *const sift_pg_base::abi::CSiftPartSpec) -> c_int {
-    unsafe { (*s).ncols }
+pub(crate) fn spec_ncols(s: &sift_pg_base::abi::CSiftPartSpec) -> c_int {
+    s.ncols
 }
 #[inline]
-pub(crate) fn spec_kinds(s: *const sift_pg_base::abi::CSiftPartSpec) -> *const c_int {
-    unsafe { (*s).kinds }
+pub(crate) fn spec_kinds(s: &sift_pg_base::abi::CSiftPartSpec) -> *const c_int {
+    s.kinds
 }
 #[inline]
 pub(crate) fn spec_nsort(s: *const sift_pg_base::abi::CSiftPartSpec) -> c_int {
@@ -321,8 +321,8 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     head: u32,
     started: *const u64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
     use crate::f2::storage::codec::p1::{sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os};
@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_r3_l0_hot_test_draining_try(
     rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
-    out: *mut u32,
+    out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut hbuf = [0u64; 80];

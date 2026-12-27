@@ -226,7 +226,7 @@ fn put_mvcc_slot<T: MvccPutSlot>(
     settled: bool,
     settled_after: u64,
     val: *const T::Value,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
@@ -296,21 +296,14 @@ fn finish_mvcc_hit<T: MvccPutSlot>(
     hot_hit(st, pool, h, pin)
 }
 pub(crate) unsafe fn sift_rs_f2b_dv_delta_put(
-    key_ptr: *const CSiftDvDeltaKey,
+    key_ptr: &CSiftDvDeltaKey,
     snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
     val: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    put_mvcc_slot::<DvSlot>(
-        unsafe { *key_ptr },
-        snap,
-        settled,
-        settled_after,
-        val.cast(),
-        err,
-    )
+    put_mvcc_slot::<DvSlot>(*key_ptr, snap, settled, settled_after, val.cast(), err)
 }
 fn slab_key_eq(a: &CSiftSlabCacheKey, b: &CSiftSlabCacheKey) -> bool {
     a.locator == b.locator
@@ -374,21 +367,14 @@ pub(crate) unsafe fn sift_scope_slab_cache_get(
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_slab_cache_put(
-    key_ptr: *const CSiftSlabCacheKey,
+    key_ptr: &CSiftSlabCacheKey,
     snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
     val: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    put_mvcc_slot::<SlabSlot>(
-        unsafe { *key_ptr },
-        snap,
-        settled,
-        settled_after,
-        val.cast(),
-        err,
-    )
+    put_mvcc_slot::<SlabSlot>(*key_ptr, snap, settled, settled_after, val.cast(), err)
 }
 fn live_key_base_eq(a: &CSiftLiveCubeKey, b: &CSiftLiveCubeKey) -> bool {
     a.locator == b.locator
@@ -415,7 +401,7 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
     snap: *const HostSnap,
     snap_xmin: u64,
     out: *mut c_void,
-    is_empty: *mut bool,
+    is_empty: &mut bool,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -451,15 +437,15 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_live_cube_put(
-    key_ptr: *const CSiftLiveCubeKey,
+pub(crate) fn sift_rs_f2b_live_cube_put(
+    key_ptr: &CSiftLiveCubeKey,
     snap: *const HostSnap,
     settled: bool,
     settled_after: u64,
     cube: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    put_mvcc_slot::<LiveCubeSlot>(unsafe { *key_ptr }, snap, settled, settled_after, cube, err)
+    put_mvcc_slot::<LiveCubeSlot>(*key_ptr, snap, settled, settled_after, cube, err)
 }
 unsafe extern "C" fn head_of_rel(s: *const SiftCacheSlot, locator: *const c_void) -> bool {
     unsafe { (*(s.cast::<HotHead>())).locator == *(locator.cast::<CRelFileLocator>()) }

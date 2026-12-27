@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_r3_rs_ops_leaf_holds(
     att: c_int,
     cls: c_int,
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut trusted = true;
@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
     is_table: bool,
     atts: &[c_int],
     out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut trusted = true;
@@ -190,7 +190,7 @@ pub unsafe fn sift_r3_rs_num64_datum(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let res = sift_r3_pg_store_num64_datum(key, scale, err);
+        let res = sift_r3_pg_store_num64_datum(key, scale, &mut *err);
         finish_out(out, err, res)
     }
 }
@@ -199,7 +199,7 @@ pub unsafe fn sift_r3_rs_proj_am_base_index(
     heap: *mut HostRel,
     base: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = if base.is_null() || base == heap.cast() {
@@ -212,8 +212,8 @@ pub unsafe fn sift_r3_rs_proj_am_base_index(
 }
 pub unsafe fn sift_r3_rs_proj_am_indexes(
     rel: *const c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = sift_r3_pg_proj_am_indexes(rel, err);
@@ -227,8 +227,8 @@ pub unsafe fn sift_r3_rs_proj_am_pick(
     spec: *mut c_void,
     all: f64,
     rest: *mut f64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let res = sift_r3_pg_proj_am_pick(index, base, cols, spec, all, rest, err);
@@ -239,7 +239,7 @@ pub unsafe fn sift_r3_rs_proj_index_advice(
     root: *mut c_void,
     rel: *mut sift_abi::HostRel,
     table: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_pg_proj_index_advice(root, rel, table, err) };
     crate::common::err_status(err)

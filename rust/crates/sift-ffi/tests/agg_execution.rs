@@ -1,6 +1,7 @@
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 
 #[unsafe(no_mangle)]
 static CurrentMemoryContext: usize = 0;
@@ -204,11 +205,11 @@ fn arena_compact_and_keytab() {
     cmp.strk = -1;
     cmp.nsum = 1;
     // SAFETY: `cmp` is valid.
-    assert!(unsafe { cmp_layout(&mut cmp, false, 32) });
+    assert!(cmp_layout(&mut cmp, false, 32));
     // SAFETY: `cmp` is valid.
     assert!(unsafe { cmp_init(&mut cmp, 64) });
     // SAFETY: `cmp` is valid.
-    assert!(unsafe { cmp_bytes(&cmp) } > 0);
+    assert!(cmp_bytes(&cmp) > 0);
     // SAFETY: interns two strings into arena-backed compact table.
     let id0 = unsafe { cmp_intern_h(&mut cmp, 0x1111, b"alpha".as_ptr().cast(), 5) };
     // SAFETY: re-interns same string.
@@ -276,7 +277,9 @@ fn par_plan_prefetch_and_bridge() {
     let skipped = [false, false, true, false, false, false];
     let mut spans = [[0u32; 2]; 4];
     // SAFETY: `skipped` and `spans` are valid stack arrays.
-    let ns = unsafe { sift_pf_survivor_spans(skipped.as_ptr(), 10, 6, spans.as_mut_ptr()) };
+    let ns = unsafe {
+        sift_pf_survivor_spans(opt_slice(skipped.as_ptr(), 6), 10, 6, spans.as_mut_ptr())
+    };
     assert_eq!(ns, 2);
     assert_eq!(spans[0], [10, 12]);
     assert_eq!(spans[1], [13, 16]);

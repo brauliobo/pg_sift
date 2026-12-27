@@ -1,4 +1,5 @@
 use sift_abi::agg::SIFT_STR_NULL;
+use sift_pg_base::guard::opt_slice;
 mod record;
 use crate::abi::par::SIFT_PAR_GROUP_BY_KEY;
 use crate::c::sift_host_limit_get;
@@ -87,8 +88,8 @@ const fn cmp_h32(h: u64) -> u32 {
     if lo != 0 { lo } else { 1 }
 }
 #[inline]
-unsafe fn cmp_str_hash(p: *const u8, len: u32) -> u64 {
-    let bytes = unsafe { crate::guard::opt_slice(p, len as usize) };
+fn cmp_str_hash(p: &[u8]) -> u64 {
+    let bytes = p;
     hash1(hash_lenpfx(bytes))
 }
 #[inline]
@@ -123,9 +124,9 @@ unsafe fn cmp_find_local(c: &mut CSiftCompact, h: u64, key: *const u64) -> *mut 
     }
 }
 #[inline]
-unsafe fn sstr_upsert_local(c: &mut CSiftCompact, h32: u32, p: *const u8, len: u32) -> *mut u64 {
+unsafe fn sstr_upsert_local(c: &mut CSiftCompact, h32: u32, p: &[u8]) -> *mut u64 {
     unsafe {
-        let probe = crate::guard::opt_slice(p, len as usize);
+        let probe = p;
         crate::group::str_keys::sstr_upsert(c, h32, probe)
     }
 }
@@ -207,7 +208,7 @@ pub unsafe fn pgk_layout(proto: *mut CSiftCompact, s: &CSiftParGroupSpec, rows_b
         (*proto).strk = if alone { 0 } else { -1 };
         (*proto).nsum = c_int::from(s.nsum);
         cmp_layout(
-            proto,
+            &mut *proto,
             key1_u32 && rows_bound < ROWS_HALF_SLOT_MAX,
             1 + (SIFT_PAR_GROUP_KEY_WORDS as c_int) + SIFT_PAR_GROUP_MAX_SUM,
         )
@@ -258,10 +259,7 @@ pub unsafe fn pgk_slot_row(
                 };
             }
         } else {
-            for (j, &w) in sift_pg_base::guard::opt_slice(s, spec.nk as usize)
-                .iter()
-                .enumerate()
-            {
+            for (j, &w) in opt_slice(s, spec.nk as usize).iter().enumerate() {
                 if !is_str(spec, j) {
                     row.key[j] = if j + 1 == spec.nk as usize {
                         w & t.last_mask
@@ -306,9 +304,16 @@ pub unsafe fn pgk_add(
                 let h = if !h32.is_null() {
                     *h32
                 } else {
-                    cmp_h32(cmp_str_hash(row.str_vals[0].p, row.str_vals[0].len))
+                    cmp_h32(cmp_str_hash(opt_slice(
+                        row.str_vals[0].p,
+                        row.str_vals[0].len as usize,
+                    )))
                 };
-                sstr_upsert_local(t, h, row.str_vals[0].p, row.str_vals[0].len)
+                sstr_upsert_local(
+                    t,
+                    h,
+                    opt_slice(row.str_vals[0].p, row.str_vals[0].len as usize),
+                )
             } else {
                 let mut w = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
                 for (j, slot_w) in w.iter_mut().enumerate().take(spec.nk as usize) {
@@ -320,10 +325,10 @@ pub unsafe fn pgk_add(
                         let h = if !h32.is_null() {
                             u64::from(*h32.add(j))
                         } else {
-                            u64::from(cmp_h32(cmp_str_hash(
+                            u64::from(cmp_h32(cmp_str_hash(opt_slice(
                                 row.str_vals[j].p,
-                                row.str_vals[j].len,
-                            )))
+                                row.str_vals[j].len as usize,
+                            ))))
                         };
                         let id = cmp_intern_h(t, h, row.str_vals[j].p.cast(), row.str_vals[j].len);
                         if id == CMP_NO_ID {

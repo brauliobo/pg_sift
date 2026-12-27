@@ -268,7 +268,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
         let mut locator = CRelFileLocator::default();
         let mut part_gen = 0u64;
         let mut ng = 0u32;
-        sift_f2b_hook_tid_slot_info(p, s.cast(), &mut locator, &mut part_gen, &mut ng);
+        sift_f2b_hook_tid_slot_info(&*p, s.cast(), &mut locator, &mut part_gen, &mut ng);
         let mut tids: Vec<u64> = if n_in == 0 || tids_ptr.is_null() {
             Vec::new()
         } else {

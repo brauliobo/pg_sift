@@ -43,6 +43,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLD_FOUND;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 crate::col::build_request!(ReadSpecs {
@@ -58,7 +59,7 @@ crate::col::build_request!(ParentRelations {
     let im = unsafe { rel_meta_info(index.cast())? };
     let hm = unsafe { rel_meta_info(heap.cast())? };
     if !im.is_col_index || !hm.is_heap_am {
-        return unsafe {
+        return
             pg_error(
                 ERRCODE_FEATURE_NOT_SUPPORTED,
                 "connect: the index must be a sift_col index on a heap table",
@@ -67,7 +68,7 @@ crate::col::build_request!(ParentRelations {
                     "Connect a sift_col index of a heap table to a sift_col index of another heap table.",
                 ),
             )
-        };
+        ;
     }
     let mut refs = [CSiftConnParent {
         table: 0,
@@ -216,7 +217,7 @@ crate::col::build_request!(ConnectionKeys {
         let fk_s = unsafe { CStr::from_ptr(s.fk) }.to_str().unwrap_or("");
         let flag_s = format!("{fk_s}#found");
         c.number2 = -1;
-        for (i, d) in unsafe { sift_pg_base::guard::opt_slice(cols_ptr, ncols) }
+        for (i, d) in unsafe { opt_slice(cols_ptr, ncols) }
             .iter()
             .enumerate()
         {

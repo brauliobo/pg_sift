@@ -31,6 +31,8 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_FMT_EMPTY, SIFT_FORMAT_MAJOR};
 use sift_pg_base::abi::sift_types::CSiftCell;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_COMPAT_NATIVE_STRINGS: u64 = 64;
 use sift_pg_base::abi::consts_shared::SIFT_CHINT_F4;
@@ -136,7 +138,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
         } else {
             false
         };
-        let x = &mut *tbl_extra(st_p.cast());
+        let x = &mut *tbl_extra(&*st_p.cast::<CSiftF2Store>());
         let mut n = 0i32;
         for a in 1..=natts {
             *st.att_first.add(a as usize) = -1;
@@ -252,10 +254,7 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut c_void, prid: u32) -> Result<()
             false,
         )?
         .cast::<CSiftPartColIdentity>();
-        for (c, &attno) in sift_pg_base::guard::opt_slice(st.leaf_attno, n as usize)
-            .iter()
-            .enumerate()
-        {
+        for (c, &attno) in opt_slice(st.leaf_attno, n as usize).iter().enumerate() {
             let mut io = CSiftF2PgIo {
                 p0: rel.cast(),
                 a: attno as u32,
@@ -461,11 +460,10 @@ pub unsafe fn ddl_build_col_map_try(
         m.missing_null = alloc_cx(cx, ncols.max(1), true)?.cast();
         m.missing_cell = alloc_cx(cx, ncols.max(1) * size_of::<CSiftCell>(), true)?.cast();
         sift_rs_f2_ddl_col_map_plan(
-            ids.cast(),
+            opt_slice(ids.cast(), nids.max(0) as usize),
             nids,
-            cs.as_ptr(),
-            s.ncols,
-            pe.as_mut_ptr(),
+            opt_slice(cs.as_ptr(), s.ncols.max(0) as usize),
+            opt_slice_mut(pe.as_mut_ptr(), s.ncols.max(0) as usize),
             m.leaf_of_phys,
             &mut m.has_missing,
         );

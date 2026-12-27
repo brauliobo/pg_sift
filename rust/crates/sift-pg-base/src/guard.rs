@@ -255,21 +255,6 @@ pub unsafe fn err_from_uninit(st: SiftStatus, eb: &SiftErrBufUninit) -> SiftErro
     err_from_buf(st, &full)
 }
 
-/// Runs a fallible `SIFT_HOST_TRY` callback with a stack-allocated header-only
-/// `SiftErrBufUninit` (writes only the 24-byte header + 3 NUL bytes).
-#[cfg(feature = "host-pg")]
-#[inline]
-pub fn host_try_uninit(f: impl FnOnce(*mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::uninit_header();
-    let st = f(eb.as_mut_ptr());
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        // SAFETY: `f` returned a non-Ok status after populating only initialized prefixes in `eb`.
-        Err(unsafe { err_from_uninit(st, &eb) })
-    }
-}
-
 const HOST_ERR_POOL_DEPTH: usize = 16;
 
 struct HostErrPool {
@@ -365,6 +350,16 @@ unsafe fn release_err_buf(eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), Sif
     return unsafe { HOST_ERR_POOL.release(eb, st) };
     #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
     HOST_ERR_POOL.with(|pool| unsafe { pool.release(eb, st) })
+}
+
+#[cfg(feature = "host-pg")]
+pub(crate) fn with_err_buf<R>(f: impl FnOnce(&mut SiftErrBuf) -> R) -> R {
+    let eb = acquire_err_buf();
+    // SAFETY: `acquire_err_buf` returns a valid, exclusively leased `SiftErrBuf`.
+    let out = f(unsafe { &mut *eb });
+    // SAFETY: `eb` was returned by the matching `acquire_err_buf`.
+    let _ = unsafe { release_err_buf(eb, SiftStatus::Ok) };
+    out
 }
 
 #[cold]

@@ -116,8 +116,8 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_patch_matches_group(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     p: *const c_void,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: bool = (|| -> bool {
@@ -306,15 +306,15 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
     cd_ptr: *const CSiftPreaggCubeDesc,
     dicts: *const CSiftKeyDict,
     gran_ptr: *mut CSiftPreaggGranPrefix,
-    cell_cap: *mut u32,
+    cell_cap: &mut u32,
     row: u16,
-    out: *mut bool,
+    out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _res: bool = (|| -> bool {
             let (offer, cd, gran, cap) = (&*o, &*cd_ptr, &mut *gran_ptr, &mut *cell_cap);
-            let ncols = sift_r3_pg_live_elem_part_ncols(o).max(0) as usize;
+            let ncols = sift_r3_pg_live_elem_part_ncols(&*o).max(0) as usize;
             let per_fact = (cd.flags & SIFT_PCUBE_PER_FACT) != 0;
             let target_parent = elem_cube_parent(offer, cd);
             let mut leaves: Vec<ElemPatchLeaf> = Vec::with_capacity(ncols);

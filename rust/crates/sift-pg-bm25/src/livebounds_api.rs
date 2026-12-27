@@ -40,6 +40,7 @@ use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::posting::tf::CGroupBounds;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::bm25::simd::SiftGrp;
 /// C-ABI mirror of `SiftLive2BoundsHdr` in `src/core/f1/page.h`.
 #[repr(C)]
@@ -61,12 +62,12 @@ pub(super) use crate::dispatch::io::{
 };
 use crate::dispatch::io::{seg_live_copy, seg_live2_header, seg_sr_release, seg_sr_unlock};
 #[inline]
-pub(crate) unsafe fn seg_live_of(seg: *const CSiftSegment) -> CSiftLive {
+pub(crate) unsafe fn seg_live_of(seg: &CSiftSegment) -> CSiftLive {
     unsafe {
-        let h = &*(*seg).hdr;
+        let h = &*seg.hdr;
         CSiftLive {
-            index: (*seg).index,
-            seg_gen: (*seg).entry.seg_gen,
+            index: seg.index,
+            seg_gen: seg.entry.seg_gen,
             first: h.live_first,
             npages: h.live_npages,
             nsb: h.sb_hi.saturating_sub(h.sb_lo).saturating_add(1),
@@ -108,10 +109,10 @@ pub(crate) unsafe fn sift_seg_has_live_bounds(seg: *mut CSiftSegment) -> bool {
         }
         let mut l2 = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        let st = sift_rs_r3_live2(seg, &mut l2, &mut eb);
+        let st = sift_rs_r3_live2(&mut *seg, &mut l2, &mut eb);
         check_r3(st, &eb);
         if !(*l2).bounds_loaded {
-            let l = seg_live_of(seg);
+            let l = seg_live_of(&*seg);
             let mut n = 0u32;
             let st2 = pg_live2_bounds_read(
                 &l,
@@ -141,7 +142,7 @@ pub(crate) unsafe fn sift_seg_apply_live_bounds(
         }
         let mut l2 = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        let st = sift_rs_r3_live2(seg, &mut l2, &mut eb);
+        let st = sift_rs_r3_live2(&mut *seg, &mut l2, &mut eb);
         check_r3(st, &eb);
         sift_rs_live2_apply_bounds(
             (*l2).bounds.cast::<SiftLive2BoundEntryC>(),
@@ -182,16 +183,16 @@ unsafe fn sb_dirty_blocks_status(
     dm: *mut CDocMap,
     i: i64,
     out: &mut u32,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut r = CSiftDocSBRef::default();
         crate::try_status!(sift_rs_r3_docref(seg, dm, i as u32, &mut r, eb));
         let sb = r.sb;
-        crate::try_status!(sift_rs_r3_load_sb(seg, dm, i, eb));
-        crate::try_status!(sift_rs_r3_index_sb(seg, dm, eb));
+        crate::try_status!(sift_rs_r3_load_sb(&mut *seg, &mut *dm, i, eb));
+        crate::try_status!(sift_rs_r3_index_sb(&mut *seg, &mut *dm, eb));
         let mut rows = ptr::null();
-        crate::try_status!(sift_rs_r3_live2_rows(seg, sb, &mut rows, eb));
+        crate::try_status!(sift_rs_r3_live2_rows(&mut *seg, sb, &mut rows, eb));
         let pages_match = if rows.is_null() {
             false
         } else {
@@ -209,10 +210,8 @@ unsafe fn sb_dirty_blocks_status(
         *out = sift_rs_sb_dirty_blocks(
             has_row.as_ptr(),
             (*(*dm).ix).maskidx.as_ptr(),
-            (*dm).om,
-            SIFT_SB_PAGES * SIFT_OFFMASK_WORDS,
-            (*rows).off,
-            ((*dm).np as usize) * ((*rows).w as usize),
+            opt_slice((*dm).om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS),
+            opt_slice((*rows).off, ((*dm).np as usize) * ((*rows).w as usize)),
             (*rows).w as usize,
         );
         SiftStatus::Ok
@@ -227,7 +226,7 @@ unsafe extern "C" fn lb_docref_sb(
     let b = c.cast::<BoundScan>();
     let mut r = CSiftDocSBRef::default();
     unsafe {
-        let st = sift_rs_r3_docref((*b).seg, (*b).dm, i as u32, &mut r, eb);
+        let st = sift_rs_r3_docref((*b).seg, (*b).dm, i as u32, &mut r, &mut *eb);
         if st == SiftStatus::Ok {
             *out = r.sb;
         }
@@ -259,7 +258,7 @@ unsafe extern "C" fn lb_sb_dirty(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     let b = c.cast::<BoundScan>();
-    unsafe { sb_dirty_blocks_status((*b).seg, (*b).dm, i, &mut *(out), eb) }
+    unsafe { sb_dirty_blocks_status((*b).seg, (*b).dm, i, &mut *(out), &mut *eb) }
 }
 unsafe extern "C" fn lb_release_sr(c: *mut c_void) {
     let b = c.cast::<BoundScan>();
@@ -355,7 +354,7 @@ unsafe extern "C" fn lb_page_mask_live(
     let b = c.cast::<BoundScan>();
     let mut cnt: c_int = 0;
     unsafe {
-        let st = sift_rs_r3_seg_page_mask_live((*b).seg, &raw const (*b).dc, page, m, &mut cnt, eb);
+        let st = sift_rs_r3_seg_page_mask_live((*b).seg, &(*b).dc, page, m, &mut cnt, eb);
         if st == SiftStatus::Ok {
             *out = cnt != 0;
         }
@@ -412,7 +411,7 @@ unsafe extern "C" fn lb_load_dl(
         if field >= 0 {
             sift_rs_r3_seg_block_field_dl(
                 (*b).seg,
-                &raw const (*b).dc,
+                &(*b).dc,
                 blk,
                 live_pages,
                 field,
@@ -422,7 +421,7 @@ unsafe extern "C" fn lb_load_dl(
         } else {
             sift_rs_r3_seg_block_dl(
                 (*b).seg,
-                &raw const (*b).dc,
+                &(*b).dc,
                 blk,
                 live_pages,
                 (*b).dl.as_mut_ptr(),
@@ -449,16 +448,7 @@ unsafe extern "C" fn lb_row_max_bound(
             (*b).zero.as_ptr()
         };
         let tf = if all_tf1 { ptr::null() } else { (*b).blk_tf };
-        sift_bm25_row_max_bound(
-            &raw const (*b).bm,
-            tm,
-            tmc,
-            tf,
-            drow,
-            max_q,
-            cur_bound,
-            rank,
-        )
+        sift_bm25_row_max_bound(&(*b).bm, tm, tmc, tf, drow, max_q, cur_bound, rank)
     }
 }
 static LB_OPS: SiftLiveBoundsOps = SiftLiveBoundsOps {
@@ -513,7 +503,7 @@ unsafe extern "C" fn bound_term_cb(
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_lb_term(
-                (*bs).sess,
+                &mut *(*bs).sess,
                 arg,
                 &LB_OPS,
                 (*info).post_off,
@@ -535,7 +525,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
         if (*seg).fmt < SIFT_SEGFMT_LIVEROWS {
             return;
         }
-        let l = seg_live_of(seg);
+        let l = seg_live_of(&*seg);
         let mut h = CSiftLive2HeaderData::default();
         let mut bh = CSiftLive2BoundsHdr::default();
         let mut has_bh = false;
@@ -562,11 +552,11 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
             check_r3(st_tcx, &eb);
         }
         let mut dm = ptr::null_mut();
-        check_r3(sift_rs_r3_docmap(seg, &mut dm, &mut eb), &eb);
+        check_r3(sift_rs_r3_docmap(&mut *seg, &mut dm, &mut eb), &eb);
         let mut nf: c_int = 0;
         check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
         let mut l2 = ptr::null_mut();
-        check_r3(sift_rs_r3_live2(seg, &mut l2, &mut eb), &eb);
+        check_r3(sift_rs_r3_live2(&mut *seg, &mut l2, &mut eb), &eb);
         (*l2).rok = false;
         let ref_s = if !ref_p.is_null() {
             *ref_p

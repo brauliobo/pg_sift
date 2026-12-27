@@ -360,7 +360,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
                         sift_rs_col_zone(&unit, leaf, output, eb)
                     })?;
                 let exact = host_out(false, |output, err| {
-                    sift_rs_col_unit_allvisible(&unit, output, err)
+                    sift_rs_col_unit_allvisible(&unit, output, &mut *err)
                 })?;
                 put_row(
                     rsi,

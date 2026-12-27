@@ -4,6 +4,7 @@ use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_run_steps, sift_host_derived_corrupt, sift_host_derived_corrupt_fmt,
     sift_host_derived_seg_corrupt,
 };
+use sift_pg_base::guard::opt_slice;
 #[inline]
 unsafe fn sift_host_derived_check_bind_base(
     heap: *mut sift_abi::HostRel,
@@ -244,7 +245,7 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                                 )
                                 .cast::<u64>();
                                 bp_ngens = sift_derived_packed_dv_src_gens(
-                                    ledger.records,
+                                    opt_slice(ledger.records, ledger.n.max(0) as usize),
                                     ledger.n,
                                     bp_gens,
                                 );
@@ -365,5 +366,5 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
     }
 }
 pub unsafe extern "C" fn sift_derived_check(ck: *mut c_void, indexoid: u32) {
-    unsafe { sift_host_derived_check_run_steps(ck, indexoid, check_storage_cb) };
+    sift_host_derived_check_run_steps(ck, indexoid, check_storage_cb);
 }

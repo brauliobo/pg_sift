@@ -116,7 +116,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
     loss_ex: &SiftScopeSubLossC,
     time_ex: bool,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (pr, l2r, la, lm, ld, le) =
@@ -397,7 +397,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_node_days(
     nd: *const SiftScopeL1NodeC,
     excl: bool,
     days: *mut SiftScopeDayTableC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

@@ -116,7 +116,7 @@ pub unsafe fn cm_opt_str_raw(index: *mut HostRel, field_id: i64) -> (*const c_ch
 #[inline]
 pub unsafe fn cm_pstrdup(
     s: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut c_char, SiftStatus> {
     unsafe {
         let len = core::ffi::CStr::from_ptr(s).to_bytes().len();
@@ -135,7 +135,7 @@ pub unsafe fn cm_pstrdup(
 }
 pub unsafe fn sift_r3_cache_stats_init(
     fcinfo: *mut HostCallInfo,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut rsi = ptr::null_mut();
@@ -143,7 +143,7 @@ pub unsafe fn sift_r3_cache_stats_init(
         access::sift_cm_cache_stats_init(fcinfo.cast(), err)
     }
 }
-pub unsafe fn sift_r3_cache_kind_next(idx: c_int, row_out: *mut CR3CacheRow, found_out: *mut bool) {
+pub unsafe fn sift_r3_cache_kind_next(idx: c_int, row_out: *mut CR3CacheRow, found_out: &mut bool) {
     unsafe {
         *found_out = false;
         let mut ev = 0u64;
@@ -177,7 +177,7 @@ pub unsafe fn sift_r3_cache_kind_next(idx: c_int, row_out: *mut CR3CacheRow, fou
 pub unsafe fn sift_r3_cache_stats_put(
     fcinfo: *mut HostCallInfo,
     row: *const CR3CacheRow,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (r, mut s_scope) = (&*row, 0usize);
@@ -210,7 +210,7 @@ pub unsafe fn sift_r3_shm_put_row(
     size: u64,
     shared: bool,
     reason: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut vals = [0usize; 8];
@@ -242,7 +242,7 @@ pub unsafe fn sift_r3_proj_filter_served_pg(
     filter: *const c_char,
     index_oid: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = false;
@@ -288,7 +288,7 @@ pub unsafe fn sift_r3_proj_filter_served_pg(
 pub unsafe fn sift_r3_proj_quote_ident(
     ident: *const c_char,
     out: &mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *out = ptr::null();
     let (mut c_res, c_source) = (ptr::null_mut(), 0u64);
@@ -303,7 +303,7 @@ pub unsafe fn sift_r3_proj_quote_ident(
 pub unsafe fn sift_r3_proj_source_qualname(
     source: u32,
     out: &mut *mut c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *out = ptr::null_mut();
     let c_p0: *mut c_void = ptr::null_mut();
@@ -319,7 +319,7 @@ pub unsafe fn sift_r3_ix_att_pos_pg(
     ix: *mut c_void,
     att: i16,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out = 0;
@@ -346,7 +346,7 @@ pub unsafe fn sift_r3_ix_att_pos_pg(
 pub unsafe fn sift_r3_col_format1_only_try(
     index: *mut HostRel,
     out_only: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let hoid = cm_rel_info(index).heap_oid;

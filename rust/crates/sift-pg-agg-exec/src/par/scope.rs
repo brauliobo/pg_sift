@@ -68,12 +68,10 @@ struct ScopeWtsHdr {
     entries: [CSiftScopeMemberWeight; 0],
 }
 pub unsafe fn sift_agg_scope_member_key(k: *mut c_void, col: i16, m: *mut c_void) {
-    unsafe {
-        pwt_pg_entry(|| {
-            let _ = pg_op(9, &[p_u64(k), col as i64 as u64, p_u64(m)])?;
-            Ok(())
-        });
-    }
+    pwt_pg_entry(|| {
+        let _ = pg_op(9, &[p_u64(k), col as i64 as u64, p_u64(m)])?;
+        Ok(())
+    });
 }
 pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool {
     unsafe {

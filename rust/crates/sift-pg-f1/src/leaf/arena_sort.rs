@@ -23,8 +23,8 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::pg_result;
 pub(crate) unsafe fn tuplesort_begin_try(
     budget_kb: c_int,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::tuplesort_begin_datum(i64::from(budget_kb), err);
@@ -49,7 +49,7 @@ pub(crate) unsafe fn tuplesort_get_try(
     ptr_out: &mut *mut u8,
     len_out: &mut usize,
     got_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::tuplesort_getdatum(ts, err);
@@ -67,14 +67,14 @@ pub(crate) unsafe fn tuplesort_get_try(
 pub(crate) unsafe fn tuplesort_rescan_try(ts: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe { pg::tuplesort_rescan(ts) }
 }
-pub(crate) unsafe fn tuplesort_end_try(ts: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn tuplesort_end_try(ts: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::tuplesort_end(ts, err).0 }
 }
 pub(crate) unsafe fn cbatch_create_try(
     cx: *mut HostMemCtx,
     schema: *const SiftColSchema,
     out: *mut *mut SiftColBatchC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::cbatch_create(cx.cast(), schema.cast_mut().cast(), err);
@@ -93,7 +93,7 @@ pub(crate) unsafe fn cbatch_reset_try(
 pub(crate) unsafe fn cbatch_add_try(
     b: *mut SiftColBatchC,
     row: *const SiftColRowC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { pg::raw::cbatch_add(b.cast(), row.cast_mut().cast(), err).0 }
 }
@@ -107,7 +107,7 @@ pub(crate) unsafe fn cbatch_mark_dead_try(
 pub(crate) unsafe fn cache_create_context_try(
     name: *const c_char,
     out: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::cache_create_context(name.cast_mut().cast(), err);
@@ -136,7 +136,7 @@ pub(crate) unsafe fn allocset_cache_try(
     parent: *mut HostMemCtx,
     name: *const c_char,
     out: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_cpg_mcxt_create(parent, name, true, out, err) }
 }
@@ -185,7 +185,7 @@ pub(crate) unsafe fn lane_bulkdelete_try(
     cbstate: *mut c_void,
     stats: *mut c_void,
     out: *mut i64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut page = ptr::null_mut();
@@ -227,9 +227,9 @@ pub(crate) unsafe fn lane_bulkdelete_try(
 pub(crate) unsafe fn lane_extents_try(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
-    n: *mut c_int,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    n: &mut c_int,
+    out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (mut blks, mut nb) = (ptr::null_mut(), 0);
@@ -261,7 +261,7 @@ pub(crate) unsafe fn lane_npages_try(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
     out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut hdr = core::mem::zeroed();
@@ -277,7 +277,7 @@ pub(crate) unsafe fn lane_verify_try(
     entry: *const SiftSegEntryC,
     hs: usize,
     schema: *const SiftColSchema,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut w = PageWalkC { index, hs, schema };
     unsafe {
@@ -311,7 +311,7 @@ pub(crate) unsafe fn seal_limit_try(
     index: *mut HostRel,
     limit_pages: u32,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let CpgDirRead {
@@ -351,7 +351,7 @@ pub(crate) unsafe fn lane_seal_try(
     limit: u32,
     quarter: bool,
     out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::lane_seal(
@@ -374,7 +374,7 @@ pub(crate) unsafe fn lane_rotate_try(
     hs: usize,
     format: u16,
     out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::lane_rotate(index.cast(), hs as u64, u64::from(format), err);
@@ -387,7 +387,7 @@ pub(crate) unsafe fn lane_rotate_try(
 pub(crate) unsafe fn lane_flag_sealed_try(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::lane::lane::sift_rs_f1_lane_flag_chains(index, entry.cast(), false, err) }
 }
@@ -467,8 +467,8 @@ pub(crate) unsafe fn arena_slot_alive_try(
     indexoid: u32,
     relnum: u32,
     seg_gen: u64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::arena_relation(u64::from(indexoid), u64::from(relnum), err);
@@ -501,7 +501,7 @@ pub(crate) unsafe fn arena_slot_alive_try(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn db_exists_try(db: u32, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn db_exists_try(db: u32, out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::reader_search_sys_cache_exists1(u64::from(db), err);
         if st == SiftStatus::Ok {

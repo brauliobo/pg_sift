@@ -154,7 +154,7 @@ impl HostAdapter {
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ps_open(
     ctx: *mut c_void,
-    ops: *const SiftPostStreamOps,
+    ops: &SiftPostStreamOps,
     post_off: u64,
     blob_len: u64,
     codec_len: u64,
@@ -216,19 +216,19 @@ pub fn sift_rs_ps_plen(s: &RsPostStream) -> u64 {
 pub fn sift_rs_ps_fmt11_bytes(s: &RsPostStream) -> u64 {
     s.0.fmt11_bytes()
 }
-pub unsafe fn sift_rs_ps_rewind_list(s: *mut RsPostStream, ob_out: *mut u8, w_out: *mut u32) {
+pub unsafe fn sift_rs_ps_rewind_list(s: &mut RsPostStream, ob_out: *mut u8, w_out: &mut u32) {
     unsafe {
-        (*s).0.list_span_idx = 0;
-        *ob_out = (*s).0.list_ob;
-        *w_out = (*s).0.list_w;
+        s.0.list_span_idx = 0;
+        *ob_out = s.0.list_ob;
+        *w_out = s.0.list_w;
     }
 }
 pub unsafe fn sift_rs_ps_window_bound(
     s: *mut RsPostStream,
     ctx: *mut c_void,
-    ops: *const SiftPostStreamOps,
+    ops: &SiftPostStreamOps,
     i: u32,
-    out: *mut *const CGroupBounds,
+    out: &mut *const CGroupBounds,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (st, ops_v) = (&mut (*s).0, *ops);
@@ -244,28 +244,26 @@ pub unsafe fn sift_rs_ps_window_bound(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_ps_window_max_bound(
-    s: *const RsPostStream,
+pub fn sift_rs_ps_window_max_bound(
+    s: &RsPostStream,
     ctx: *mut c_void,
-    ops: *const SiftPostStreamOps,
+    ops: &SiftPostStreamOps,
     win: u32,
-    out: *mut c_int,
+    out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (st, ops_v) = (&(*s).0, *ops);
-        let mut host = HostAdapter::new(ctx, ops_v);
-        let v = st.window_max_bound(&mut host, win)?;
-        *out = v;
-        Ok(())
-    }
+    let (st, ops_v) = (&s.0, *ops);
+    let mut host = HostAdapter::new(ctx, ops_v);
+    let v = st.window_max_bound(&mut host, win)?;
+    *out = v;
+    Ok(())
 }
 pub unsafe fn sift_rs_ps_window_seek(
     s: *mut RsPostStream,
     ctx: *mut c_void,
-    ops: *const SiftPostStreamOps,
+    ops: &SiftPostStreamOps,
     start: u32,
     gid: u32,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (st, ops_v) = (&mut (*s).0, *ops);
@@ -283,10 +281,10 @@ pub unsafe fn sift_rs_ps_locate(
     s: *mut RsPostStream,
     cur: *mut SiftCur,
     ctx: *mut c_void,
-    ops: *const SiftPostStreamOps,
+    ops: &SiftPostStreamOps,
     start: u32,
     gid: u32,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (st, ops_v) = (&mut (*s).0, *ops);
@@ -314,10 +312,10 @@ pub unsafe fn sift_rs_ps_locate(
 pub unsafe fn sift_rs_ps_group_read(
     s: *mut RsPostStream,
     ctx: *mut c_void,
-    ops: *const SiftPostStreamOps,
+    ops: &SiftPostStreamOps,
     off: u64,
     len: u32,
-    out: *mut *const u8,
+    out: &mut *const u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (st, ops_v) = (&mut (*s).0, *ops);
@@ -334,9 +332,9 @@ pub unsafe fn sift_rs_ps_group_read(
 pub unsafe fn sift_rs_ps_group_all_tf1(
     s: *mut RsPostStream,
     ctx: *mut c_void,
-    ops: *const SiftPostStreamOps,
+    ops: &SiftPostStreamOps,
     gr_i: u32,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (st, ops_v) = (&mut (*s).0, *ops);
@@ -375,28 +373,26 @@ pub(crate) unsafe fn sift_rs_ps_tf_range(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ps_bmw128_ub(
-    s: *const RsPostStream,
+    s: &RsPostStream,
     ctx: *mut c_void,
-    ops: *const SiftPostStreamOps,
+    ops: &SiftPostStreamOps,
     rank_lo: u32,
     rank_hi: u32,
     k1: f32,
     b: f32,
     avgdl: f32,
     w_scale: f32,
-    out: *mut f32,
+    out: &mut f32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (st, ops_v) = (&(*s).0, *ops);
-        let mut host = HostAdapter {
-            ctx,
-            ops: ops_v,
-            tf_out: core::ptr::null_mut(),
-        };
-        let v = st.bmw128_ub(&mut host, rank_lo, rank_hi, k1, b, avgdl, w_scale)?;
-        *out = v;
-        Ok(())
-    }
+    let (st, ops_v) = (&s.0, *ops);
+    let mut host = HostAdapter {
+        ctx,
+        ops: ops_v,
+        tf_out: core::ptr::null_mut(),
+    };
+    let v = st.bmw128_ub(&mut host, rank_lo, rank_hi, k1, b, avgdl, w_scale)?;
+    *out = v;
+    Ok(())
 }
 pub(crate) unsafe fn sift_rs_ps_list_seek(
     s: *mut RsPostStream,

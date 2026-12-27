@@ -293,7 +293,12 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                         };
                         let _ = hot_shm_load_sync(t, &h.io, shm.cast(), rel, part_id, target);
                         if hf.seal_committed {
-                            requeue_draining_flush(rel, part_id, key_lo, shm.cast());
+                            requeue_draining_flush(
+                                rel,
+                                part_id,
+                                key_lo,
+                                &*shm.cast::<CL0ShardShm>(),
+                            );
                         }
                     }
                     if !rb.is_null() {
@@ -315,7 +320,7 @@ pub unsafe fn sift_r3_l0_hot_flush_post_try(
     part_id: u64,
     has_part: bool,
     part_level: u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut qr = crate::f2::storage::build::bl::bl_req(1, 2, rel.cast(), ptr::null_mut());
     qr.u64s[0] = part_id;

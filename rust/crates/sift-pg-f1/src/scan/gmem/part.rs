@@ -6,7 +6,7 @@ unsafe fn gkept_current(
     gleaf: c_int,
     gval: i64,
     collid: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut GOrdKept, SiftStatus> {
     unsafe {
         let k = gkept_find(src, leaf, gleaf, gval, collid);
@@ -32,7 +32,7 @@ unsafe fn gkept_current(
         Ok(ptr::null_mut())
     }
 }
-unsafe fn gkept_keep(k: *mut GOrdKept, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn gkept_keep(k: *mut GOrdKept, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         let parent = gkept_context(err)?;
         crate::leaf::write_buffer_hooks::MemoryContextSetParent((*k).cx, parent);
@@ -79,7 +79,7 @@ unsafe fn gkept_new(
     gleaf: c_int,
     gval: i64,
     collid: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut GOrdKept, SiftStatus> {
     unsafe {
         let mut kp = ptr::null_mut();
@@ -106,7 +106,7 @@ unsafe fn gkept_store(
     gval: i64,
     collid: u32,
     v: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if !gkept_named(src) || mcxt_mem_allocated(cx) as usize > GKEPT_BYTES {
@@ -168,7 +168,7 @@ pub(crate) unsafe fn gkept_store_free_impl(
     tok: *const GFreeTokC,
     n: c_int,
     v: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let gfmem = src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GFMEM);
@@ -268,7 +268,7 @@ unsafe fn gpart_build(
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut GOrdPart, SiftStatus> {
     unsafe {
         let n = gord_mem_rows_impl(src) as usize;
@@ -417,7 +417,7 @@ unsafe fn gpart_get(
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut GOrdPart, SiftStatus> {
     unsafe {
         if !gkept_named(src) {
@@ -468,7 +468,7 @@ unsafe fn gord_mem_part(
     gval: i64,
     v: usize,
     mc: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let s = gpart_slot(p, gval);
@@ -500,7 +500,7 @@ pub(crate) unsafe fn gord_mem_impl(
     gval: i64,
     v: c_int,
     collid: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let vi = v as usize;

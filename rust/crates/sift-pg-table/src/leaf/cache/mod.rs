@@ -413,7 +413,7 @@ unsafe fn make_unkept_cx(
 unsafe fn pin_key_base(
     rel: *mut HostRel,
     pin: *mut c_void,
-    uc: *mut bool,
+    uc: &mut bool,
     rh: *mut u32,
 ) -> (RelFileLocator, u64, u32) {
     unsafe {

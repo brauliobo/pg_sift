@@ -25,7 +25,7 @@ struct TopkFetchDim {
 unsafe fn copy_slot_col(
     slot: *mut sift_abi::HostSlot,
     att: i32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(Datum, bool), SiftStatus> {
     unsafe {
         let (v, isnull, _, len, byval) = slot_col(slot, att, err)?;
@@ -54,7 +54,7 @@ pub unsafe fn topk_run(
     cap_out: &mut i32,
     heap_fetches: &mut u64,
     fallback: &mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut sp = *sp_in;

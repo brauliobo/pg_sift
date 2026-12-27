@@ -15,12 +15,12 @@ pub struct SiftCubeAggMetaC {
     pub sketch: bool,
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_eng_leaf_verdict(
+pub(crate) fn sift_rs_eng_leaf_verdict(
     kind: c_int,
     op: c_int,
     val: i64,
-    set: *const i64,
-    n: c_int,
+    set: &[i64],
+
     has_str: bool,
     nvals: i64,
     nnull: i64,
@@ -29,39 +29,34 @@ pub(crate) unsafe fn sift_rs_eng_leaf_verdict(
     zmax: i64,
     overflow: bool,
 ) -> c_int {
-    let s = unsafe { opt_slice(set, n.max(0) as usize) };
+    let s = set;
     leaf_pred_verdict(
         kind, op, val, s, has_str, nvals, nnull, has_minmax, zmin, zmax, overflow,
     )
 }
-pub(crate) unsafe fn sift_rs_eng_leaf_passes_int(
+pub(crate) fn sift_rs_eng_leaf_passes_int(
     kind: c_int,
     op: c_int,
     val: i64,
-    set: *const i64,
-    n: c_int,
+    set: &[i64],
+
     is_null: bool,
     key: i64,
 ) -> bool {
-    let s = unsafe { opt_slice(set, n.max(0) as usize) };
+    let s = set;
     leaf_pred_passes_int(kind, op, val, s, is_null, key)
 }
 pub(crate) unsafe fn sift_rs_eng_leaf_passes_str_eq(
     kind: c_int,
     op: c_int,
-    ptrs: *const *const u8,
-    lens: *const u32,
+    ptrs: &[*const u8],
+    lens: &[u32],
     n: c_int,
-    val_bytes: *const u8,
-    val_len: u32,
+    val_bytes: &[u8],
 ) -> bool {
     unsafe {
         let nu = n.max(0) as usize;
-        let (ps, ls, val) = (
-            opt_slice(ptrs, nu),
-            opt_slice(lens, nu),
-            opt_slice(val_bytes, val_len as usize),
-        );
+        let (ps, ls, val) = (ptrs, lens, val_bytes);
         let mut needles = Vec::with_capacity(nu);
         for i in 0..nu {
             needles.push(opt_slice(ps[i], ls[i] as usize));
@@ -70,15 +65,15 @@ pub(crate) unsafe fn sift_rs_eng_leaf_passes_str_eq(
     }
 }
 pub(crate) unsafe fn sift_rs_eng_zone_tests_net(
-    kinds: *const c_int,
-    leaves: *const c_int,
+    kinds: &[c_int],
+    leaves: &[c_int],
     n: c_int,
     verdict_cb: Option<unsafe extern "C" fn(*mut c_void, c_int) -> c_int>,
     arg: *mut c_void,
 ) -> c_int {
     unsafe {
-        let nu = n.max(0) as usize;
-        let (ks, ls) = (opt_slice(kinds, nu), opt_slice(leaves, nu));
+        let _nu = n.max(0) as usize;
+        let (ks, ls) = (kinds, leaves);
         let pairs: Vec<(i32, i32)> = ks.iter().copied().zip(ls.iter().copied()).collect();
         eval_zone_tests_net(&pairs, |i| {
             let cb = verdict_cb?;
@@ -88,19 +83,19 @@ pub(crate) unsafe fn sift_rs_eng_zone_tests_net(
     }
 }
 pub(crate) unsafe fn sift_rs_eng_cube_unit_verdict(
-    kinds: *const c_int,
-    leaves: *const c_int,
+    kinds: &[c_int],
+    leaves: &[c_int],
     n: c_int,
     hist_leaf: c_int,
     verdict_cb: Option<unsafe extern "C" fn(*mut c_void, c_int) -> c_int>,
     arg: *mut c_void,
-    except_out: *mut c_int,
-    alone_out: *mut bool,
+    except_out: &mut c_int,
+    alone_out: &mut bool,
     by_group_out: *mut bool,
 ) -> c_int {
     unsafe {
-        let nu = n.max(0) as usize;
-        let (ks, ls) = (opt_slice(kinds, nu), opt_slice(leaves, nu));
+        let _nu = n.max(0) as usize;
+        let (ks, ls) = (kinds, leaves);
         let pairs: Vec<(i32, i32)> = ks.iter().copied().zip(ls.iter().copied()).collect();
         let (v, exc, alone, by_grp) = eval_cube_unit_verdict(&pairs, hist_leaf, |i| {
             let cb = verdict_cb?;
@@ -126,30 +121,24 @@ impl From<&SiftCubeAggMetaC> for CubeAggMeta {
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_eng_cube_bind_hist(
-    aggs: *const SiftCubeAggMetaC,
+    aggs: &[SiftCubeAggMetaC],
     naggs: c_int,
     key_leaf0: c_int,
     hist_leaf: c_int,
-    hist_meas: *const c_int,
-    has_sum: *const bool,
-    has_sumf: *const bool,
-    has_minmax: *const bool,
+    hist_meas: &[c_int],
+    has_sum: &[bool],
+    has_sumf: &[bool],
+    has_minmax: &[bool],
     nmeas: c_int,
     slots_out: *mut c_int,
 ) -> bool {
     unsafe {
         let na = naggs.max(0) as usize;
-        let nm = nmeas.max(0) as usize;
-        let aslice = opt_slice(aggs, na);
+        let _nm = nmeas.max(0) as usize;
+        let aslice = aggs;
         let metas: Vec<CubeAggMeta> = aslice.iter().map(CubeAggMeta::from).collect();
         let slots_opt = cube_bind_hist_slots(
-            &metas,
-            key_leaf0,
-            hist_leaf,
-            opt_slice(hist_meas, nm),
-            opt_slice(has_sum, nm),
-            opt_slice(has_sumf, nm),
-            opt_slice(has_minmax, nm),
+            &metas, key_leaf0, hist_leaf, hist_meas, has_sum, has_sumf, has_minmax,
         );
         let Some(slots) = slots_opt else {
             return false;
@@ -175,14 +164,14 @@ pub(crate) fn sift_rs_eng_cube_seg_leaf(
         pred_leaves,
     )
 }
-pub(crate) unsafe fn sift_rs_eng_rollup_collect_dims(
+pub(crate) fn sift_rs_eng_rollup_collect_dims(
     key_leaves: &[c_int],
     pred_leaves: &[c_int],
     max_rdims: c_int,
-    dims_out: *mut c_int,
+    dims_out: &mut [c_int],
 ) -> c_int {
     let mr = max_rdims.max(0) as usize;
-    let (ks, ps, out) = unsafe { (key_leaves, pred_leaves, opt_slice_mut(dims_out, mr)) };
+    let (ks, ps, out) = (key_leaves, pred_leaves, dims_out);
     match rollup_collect_dims(ks, ps, mr) {
         Some(dims) => {
             out[..dims.len()].copy_from_slice(&dims);
@@ -226,8 +215,8 @@ pub(crate) unsafe fn sift_rs_eng_rollup_map_dims(
     }
 }
 pub(crate) unsafe fn sift_rs_eng_presence_chunks(
-    keys: *const i64,
-    nkeys: u32,
+    keys: &[i64],
+
     wbase: i64,
     words: *const u8,
     nwords: u64,
@@ -236,10 +225,7 @@ pub(crate) unsafe fn sift_rs_eng_presence_chunks(
     arg: *mut c_void,
 ) {
     unsafe {
-        let (ks, ws) = (
-            opt_slice(keys, nkeys as usize),
-            opt_slice(words, (nwords as usize).saturating_mul(8)),
-        );
+        let (ks, ws) = (keys, opt_slice(words, (nwords as usize).saturating_mul(8)));
         if let Some(cb) = flush_cb {
             expand_presence_chunks(ks, wbase, ws, nwords, chunk_max.max(1) as usize, |chunk| {
                 cb(arg, chunk.as_ptr(), chunk.len() as u32);
@@ -256,21 +242,15 @@ pub(crate) fn sift_rs_eng_range_narrow_int(strat: c_int, x: i64, lo_io: &mut i64
     *lo_io = b.lo;
     *hi_io = b.hi;
 }
-pub(crate) unsafe fn sift_rs_eng_dc_implies(
+pub(crate) fn sift_rs_eng_dc_implies(
     d_leaf: c_int,
     d_op: c_int,
-    d_val: *const u8,
-    d_len: u32,
+    d_val: &[u8],
+
     o_leaf: c_int,
     o_op: c_int,
-    o_val: *const u8,
-    o_len: u32,
+    o_val: &[u8],
 ) -> bool {
-    let (dv, ov) = unsafe {
-        (
-            opt_slice(d_val, d_len as usize),
-            opt_slice(o_val, o_len as usize),
-        )
-    };
+    let (dv, ov) = (d_val, o_val);
     dict_count_implies(d_leaf, d_op, dv, o_leaf, o_op, ov)
 }

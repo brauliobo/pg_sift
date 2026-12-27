@@ -2,6 +2,7 @@ use crate::f2::preagg::pdl::test_sql::{
     sift_host_rel_is_derived, sift_host_test_list_emit_cell, sift_host_test_list_emit_cube,
 };
 use crate::host::{sift_part_read_section, sift_part_read_section_bytes};
+use sift_pg_base::guard::opt_slice;
 #[inline]
 unsafe fn sift_part_open_desc(
     rel: *mut sift_abi::HostRel,
@@ -196,7 +197,7 @@ pub unsafe extern "C" fn sift_test_for_each_part(
             return;
         }
         let mr = sift_manifest_read_range(rel, ptr::null(), ptr::null());
-        for entry in sift_pg_base::guard::opt_slice(mr.entries, mr.n as usize) {
+        for entry in opt_slice(mr.entries, mr.n as usize) {
             let mut np: c_int = 0;
             let pd = sift_manifest_read_parts(rel, entry, &mut np);
             for j in 0..(np as usize) {
@@ -399,15 +400,15 @@ pub unsafe fn sift_rs_test_preagg_soa_info(
 pub unsafe fn sift_rs_test_preagg_contrib_tree_state(
     rel: *mut sift_abi::HostRel,
     fallbacks: i64,
-    vals_out: *mut i64,
+    vals_out: &mut [i64],
 ) {
     unsafe {
-        let vals = core::slice::from_raw_parts_mut(vals_out, 7);
+        let vals = vals_out;
         vals.fill(0);
         let meta = sift_col_meta_read(rel);
         let mut ledger = SiftDerivedLedger::default();
         sift_derived_ledger_read(rel, (&raw const meta).cast(), &mut ledger, false);
-        for r in sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize) {
+        for r in opt_slice(ledger.records, ledger.n as usize) {
             let is_contrib = (r.link.flags & SIFT_DERIVED_CONTRIB_NODE) != 0;
             if r.link.src_gen == SIFT_DERIVED_GLOBAL_GEN {
                 vals[0] = 1;
@@ -433,16 +434,16 @@ pub unsafe fn sift_rs_test_preagg_contrib_tree_state(
 pub unsafe fn sift_rs_test_derived_granule_coverage(
     rel: *mut sift_abi::HostRel,
     target_gen: u64,
-    vals_out: *mut i64,
+    vals_out: &mut [i64],
 ) {
     unsafe {
-        let vals = core::slice::from_raw_parts_mut(vals_out, 6);
+        let vals = vals_out;
         vals.fill(0);
         let meta = sift_col_meta_read(rel);
         let mut ledger = SiftDerivedLedger::default();
         sift_derived_ledger_read(rel, (&raw const meta).cast(), &mut ledger, false);
         let mut max_end = 0u32;
-        for r in sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize) {
+        for r in opt_slice(ledger.records, ledger.n as usize) {
             if r.link.src_gen != target_gen {
                 continue;
             }
@@ -451,7 +452,7 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
         }
         if max_end > 0 {
             let cov = host_alloc_bytes((max_end as usize) * size_of::<u32>(), true).cast::<u32>();
-            for r in sift_pg_base::guard::opt_slice(ledger.records, ledger.n as usize) {
+            for r in opt_slice(ledger.records, ledger.n as usize) {
                 if r.link.src_gen != target_gen {
                     continue;
                 }
@@ -463,7 +464,7 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(
             }
             vals[1] = i64::from(max_end);
             vals[5] = i64::from(*cov);
-            for &c in sift_pg_base::guard::opt_slice(cov, max_end as usize) {
+            for &c in opt_slice(cov, max_end as usize) {
                 if c > 1 {
                     vals[2] += 1;
                 } else if c == 0 {
@@ -660,10 +661,7 @@ pub unsafe fn sift_rs_test_f2_order_scan(
                 let val = host_alloc_bytes(nr.max(1) * size_of::<i64>(), false).cast::<i64>();
                 let isnull = host_alloc_bytes(nr.max(1), false).cast::<bool>();
                 sift_granule_ints(&v, key_col0, val, isnull);
-                for (r, &is_n) in sift_pg_base::guard::opt_slice(isnull, nr)
-                    .iter()
-                    .enumerate()
-                {
+                for (r, &is_n) in opt_slice(isnull, nr).iter().enumerate() {
                     o.rows += 1;
                     if is_n {
                         o.nulls += 1;

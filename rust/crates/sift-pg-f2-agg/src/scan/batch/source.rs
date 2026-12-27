@@ -481,7 +481,7 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                     return_on_error!(err, Ok(()));
                     let mut meta = CF2ScanRelMeta::default();
                     let _ = sift_pg_scan_rel_meta(rel.cast(), true, &mut meta, err);
-                    let (_qcx, snap) = pg_estate_info(estate, err);
+                    let (_qcx, snap) = pg_estate_info(estate, &mut *err);
                     let mut opts = CSiftStoreScanOpts::default();
                     opts.rel = rel.cast();
                     opts.store = meta.store;
@@ -495,10 +495,10 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                         0,
                         ptr::null(),
                         ptr::null_mut(),
-                        err,
+                        &mut *err,
                     );
                     if !err_failed(err) {
-                        let _ = sift_r3_rs_f2_store_par_plan(scan, out, err);
+                        let _ = sift_r3_rs_f2_store_par_plan(scan, out, &mut *err);
                         let _ = sift_pg_src_store_op(
                             5,
                             scan,
@@ -508,7 +508,7 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                             0,
                             ptr::null(),
                             ptr::null_mut(),
-                            err,
+                            &mut *err,
                         );
                     }
                     ScanRelation::Table.close(rel.cast(), false, err);
@@ -528,7 +528,7 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
                             0,
                             out,
                             estate.cast(),
-                            err,
+                            &mut *err,
                         );
                     }
                     ScanRelation::Table.close(heap.cast(), false, err);

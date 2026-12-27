@@ -45,6 +45,7 @@ use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
 pub(crate) use sift_f2_compact::vac::orch::{SIFT_MK_MERGE_PART, SIFT_MK_PEND_DEL_FOLD};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
 pub(crate) const SIFT_MK_TRACK_SEAL: c_int = 9;
 pub(crate) use crate::abi::consts::{SIFT_TIER_P0, SIFT_TIER_P1, SIFT_TIER_P2};
@@ -426,8 +427,7 @@ pub unsafe extern "C" fn sift_f2_maint_note_flushes(
         pg_result(rel, || {
             sift_rs_vac_note_flushes(
                 (&raw mut hctx).cast(),
-                entries,
-                n,
+                opt_slice(entries, n.max(0) as usize),
                 l0_thr,
                 settle_min,
                 &mut waits,

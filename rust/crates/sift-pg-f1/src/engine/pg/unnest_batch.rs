@@ -262,7 +262,7 @@ pub(crate) unsafe fn evaluate_tests(
             let mut sin: [CSiftAggStreamIn; SIFT_AGG_XSTREAMS] =
                 MaybeUninit::zeroed().assume_init();
             for s in 0..u.nst as usize {
-                let el = sift_agg_ext_stream(u.x, s as c_int);
+                let el = sift_agg_ext_stream(&*u.x, s as c_int);
                 let ebs = &*(*eb_arr.add(s));
                 for k in 0..(*el).ncols as usize {
                     ev[s][k] = to_sift_vec(sift_agg_elem_col_vec(

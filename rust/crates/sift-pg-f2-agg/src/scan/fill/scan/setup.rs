@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_agg_derive_vec_type(
 }
 #[inline]
 pub(crate) unsafe fn sift_agg_spec_pg_inputs(spec: *const CSiftAggSpec) -> c_int {
-    unsafe { sift_pg_agg_plan::plan::s1::exports::sift_agg_spec_pg_inputs(spec.cast()) }
+    sift_pg_agg_plan::plan::s1::exports::sift_agg_spec_pg_inputs(spec.cast())
 }
 pub(crate) use sift_pg_f2_scope::scope::unnest::run::host::sift_agg_key_takes_nan;
 #[inline]
@@ -139,7 +139,7 @@ pub(crate) fn vec_takes_nan(spec: &CSiftAggSpec, v: c_int) -> bool {
     }
 }
 #[inline]
-unsafe fn sourceless(s: &CAggScan, c: &CSiftAggCol, err: *mut SiftErrBuf) -> bool {
+unsafe fn sourceless(s: &CAggScan, c: &CSiftAggCol, err: &mut SiftErrBuf) -> bool {
     if c.derive <= 0 {
         return false;
     }
@@ -392,7 +392,7 @@ pub(crate) unsafe fn slot_of(
     c: &CSiftAggCol,
     takes_nan: bool,
     headerless: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> c_int {
     unsafe {
         if c.derive > 0 {
@@ -476,7 +476,7 @@ unsafe fn setup_spec(
         let nvec = spec_nvec(spec);
         for i in 0..(spec.nkeys.max(0) as usize) {
             let kcol = *spec.key.add(i);
-            if reads_fact(&kcol) && !sourceless(&*s, &kcol, err) {
+            if reads_fact(&kcol) && !sourceless(&*s, &kcol, &mut *err) {
                 let k_ok = x.is_null() && (!spec.rows || sift_agg_rows_code_key(spec, i as c_int));
                 let takes_nan = sift_agg_key_takes_nan(spec, i as c_int);
                 let col = col_for(
@@ -496,7 +496,7 @@ unsafe fn setup_spec(
         }
         for v in 0..nvec {
             let vc = sift_agg_vec_col(spec, v as c_int);
-            if !vc.is_null() && reads_fact(&*vc) && !sourceless(&*s, &*vc, err) {
+            if !vc.is_null() && reads_fact(&*vc) && !sourceless(&*s, &*vc, &mut *err) {
                 let gate = if v >= fvec {
                     -1
                 } else {
@@ -665,7 +665,7 @@ pub(crate) unsafe fn col_slots(
     s: &CAggScan,
     first: *const c_int,
     c: &CSiftAggCol,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> c_int {
     unsafe {
         if !reads_fact(c) || sourceless(s, c, err) {
@@ -699,7 +699,7 @@ pub(crate) unsafe fn scan_setup_impl(
         let headerless = meta.headerless;
         let spec = &*(*s).spec;
         let nvec = spec_nvec(spec);
-        let cx = pg_mcxt_create_exact(ptr::null_mut(), c"sift agg scan".as_ptr(), err)
+        let cx = pg_mcxt_create_exact(ptr::null_mut(), c"sift agg scan".as_ptr(), &mut *err)
             .cast::<sift_abi::HostMemCtx>();
         if err_failed(err) || cx.is_null() {
             return;
@@ -714,7 +714,7 @@ pub(crate) unsafe fn scan_setup_impl(
             (*(*s).stats).grans
         };
         (*s).first = first;
-        (*s).cols_cap = planned_col_slots(&*s, first, err);
+        (*s).cols_cap = planned_col_slots(&*s, first, &mut *err);
         if !err_failed(err) {
             (*s).cols = host_alloc_in(
                 ptr::null_mut(),
@@ -775,7 +775,7 @@ pub(crate) unsafe fn scan_setup_impl(
             }
         }
         if !err_failed(err) {
-            cols_setup_impl(s, err);
+            cols_setup_impl(s, &mut *err);
         }
         if !err_failed(err) && !spec.ext.is_null() {
             let x: &CSiftAggExt = &*spec.ext;
@@ -784,7 +784,7 @@ pub(crate) unsafe fn scan_setup_impl(
             }
         }
         if !err_failed(err) {
-            filter_proof_setup_impl(s, err);
+            filter_proof_setup_impl(s, &mut *err);
         }
         mcxt_switch(old);
     }
@@ -802,7 +802,7 @@ pub unsafe extern "C" fn sift_f2_agg_scan_setup(
         });
     }
 }
-pub(crate) unsafe fn scan_end_impl(s: *mut CAggScan, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn scan_end_impl(s: *mut CAggScan, err: &mut SiftErrBuf) {
     unsafe {
         member_end_impl(s, err);
         if !err_failed(err) && !(*s).cx.is_null() {

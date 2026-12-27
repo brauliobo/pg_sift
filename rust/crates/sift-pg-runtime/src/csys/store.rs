@@ -181,7 +181,7 @@ thread_local! {
 }
 pub(crate) unsafe fn sift_rs_store_ops_register(
     ops: *const CStoreOps,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let valid = if ops.is_null() {
@@ -282,7 +282,7 @@ pub(crate) unsafe fn sift_rs_store_ops_for_oid(
     relid: u32,
     is_table: bool,
     out_ops: *mut *const CStoreOps,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_ops = ptr::null();
@@ -317,7 +317,7 @@ pub(crate) unsafe fn sift_rs_store_ops_require(
     relid: u32,
     is_table: bool,
     out_ops: *mut *const CStoreOps,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         try_status!(sift_rs_store_ops_for_oid(relid, is_table, out_ops, err));
@@ -334,7 +334,7 @@ fn both_ptr<T>(a: *const T, b: *const T) -> *const T {
 unsafe fn alloc_copy<T: Copy>(
     cx: *mut c_void,
     val: T,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
     let mut raw = ptr::null_mut();
     status_ok(unsafe {
@@ -348,7 +348,7 @@ unsafe fn order_intersect(
     a: *const COrderOps,
     b: *const COrderOps,
     cx: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const COrderOps, SiftStatus> {
     if a == b || a.is_null() || b.is_null() {
         return Ok(if a == b { a } else { ptr::null() });
@@ -368,7 +368,7 @@ unsafe fn zone_intersect(
     a: *const CZoneOps,
     b: *const CZoneOps,
     cx: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const CZoneOps, SiftStatus> {
     if a == b || a.is_null() || b.is_null() {
         return Ok(if a == b { a } else { ptr::null() });
@@ -395,7 +395,7 @@ unsafe fn jsonb_intersect(
     a: *const CJsonbOps,
     b: *const CJsonbOps,
     cx: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const CJsonbOps, SiftStatus> {
     if a == b || a.is_null() || b.is_null() {
         return Ok(if a == b { a } else { ptr::null() });
@@ -435,7 +435,7 @@ unsafe fn scope_intersect(
     a: *const CScopeOps,
     b: *const CScopeOps,
     cx: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const CScopeOps, SiftStatus> {
     if a == b || a.is_null() || b.is_null() {
         return Ok(if a == b { a } else { ptr::null() });
@@ -468,7 +468,7 @@ unsafe fn hybrid_intersect(
     a: *const CHybridOps,
     b: *const CHybridOps,
     cx: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*const CHybridOps, SiftStatus> {
     if a == b || a.is_null() || b.is_null() {
         return Ok(if a == b { a } else { ptr::null() });
@@ -493,7 +493,7 @@ pub(crate) unsafe fn sift_rs_store_caps_intersect(
     b: *const CStoreOps,
     cx: *mut c_void,
     out_ops: *mut *const CStoreOps,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if a == b || a.is_null() || b.is_null() {

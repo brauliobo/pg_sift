@@ -51,7 +51,7 @@ pub unsafe fn spill_create(
     cx: *mut HostMemCtx,
     nparts: u32,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = planner::SpillCreate {
         value0: u64::from(nparts),
@@ -74,7 +74,7 @@ pub unsafe fn spill_put(
     tag: u64,
     bytes: *const u8,
     len: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = planner::SpillPut::default();
     a.arg0 = s;
@@ -84,7 +84,7 @@ pub unsafe fn spill_put(
     a.value2 = u64::from(len);
     unsafe { a.call(err) }
 }
-pub unsafe fn spill_rewind(s: *mut c_void, part: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn spill_rewind(s: *mut c_void, part: u32, err: &mut SiftErrBuf) -> SiftStatus {
     let mut a = planner::SpillRewind::default();
     a.arg0 = s;
     a.value0 = u64::from(part);
@@ -97,7 +97,7 @@ pub unsafe fn spill_get(
     buf: *mut *mut u8,
     cap: *mut u32,
     len: *mut u32,
-    got: *mut bool,
+    got: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = planner::SpillGet {
@@ -110,9 +110,9 @@ pub unsafe fn spill_get(
         ..Default::default()
     };
     let st = unsafe { a.call(err) };
-    if !got.is_null() {
-        unsafe { *got = st.is_ok() && a.value0 != 0 };
-    }
+
+    *got = st.is_ok() && a.value0 != 0;
+
     st
 }
 pub unsafe fn spill_drop(s: *mut c_void, part: u32) {
@@ -131,7 +131,7 @@ pub unsafe fn spill_free(s: *mut c_void) {
 pub unsafe fn gj_bits_open(
     cx: *mut HostMemCtx,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = planner::GjBitsOpen::default();
@@ -150,16 +150,16 @@ pub unsafe fn gj_bits_open(
 pub unsafe fn gj_bits_get(
     b: *mut c_void,
     ord: u64,
-    val: *mut bool,
-    err: *mut SiftErrBuf,
+    val: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = planner::GjBitsGet::default();
     a.arg0 = b;
     a.value0 = ord;
     let st = unsafe { a.call(err) };
-    if !val.is_null() {
-        unsafe { *val = st.is_ok() && a.value0 != 0 };
-    }
+
+    *val = st.is_ok() && a.value0 != 0;
+
     st
 }
 pub unsafe fn gj_bits_set(b: *mut c_void, ord: u64, err: *mut SiftErrBuf) -> SiftStatus {

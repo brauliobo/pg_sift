@@ -43,6 +43,8 @@ use sift_abi::agg::SIFT_STR_NULL;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 #[inline]
 const fn cmp_slot_words(n: u32) -> u64 {
     (n as u64) + 1
@@ -146,11 +148,9 @@ pub unsafe fn sift_agg_par_wanted(sp: *const CSiftAggSpec) -> bool {
 fn scan_kind(p: &CSiftAggParScan) -> &'static CParKind {
     unsafe { &*p.sh.kind.cast::<CParKind>() }
 }
-unsafe fn op_partial(p: *const CSiftAggParScan) -> bool {
-    unsafe {
-        let k = scan_kind(&*(p));
-        (*p).npending > 0 && (k.drains || k.partial.is_some())
-    }
+fn op_partial(p: &CSiftAggParScan) -> bool {
+    let k = scan_kind(p);
+    p.npending > 0 && (k.drains || k.partial.is_some())
 }
 unsafe extern "C" fn op_feed(vp: *mut c_void, it: u32) -> bool {
     unsafe {
@@ -210,7 +210,7 @@ unsafe extern "C" fn op_seal(vp: *mut c_void, np: *mut u32, e: *mut CSiftErr) ->
     unsafe {
         let p = vp.cast::<CSiftAggParScan>();
         *np = 0;
-        if op_partial(p) {
+        if op_partial(&*p) {
             return true;
         }
         match (*scan_kind(&*(p)).ops).seal {
@@ -238,7 +238,7 @@ unsafe extern "C" fn op_fin(vp: *mut c_void) {
         let p = vp.cast::<CSiftAggParScan>();
         let k = scan_kind(&*(p));
         (*p).finishing = true;
-        if op_partial(p) {
+        if op_partial(&*p) {
             if let Some(part_fn) = k.partial {
                 part_fn(p);
             } else {
@@ -471,7 +471,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     return Ok(());
                 }
                 let folded = if done {
-                    (*p).npending == 0 || op_partial(p)
+                    (*p).npending == 0 || op_partial(&*p)
                 } else {
                     kind.drains
                 };
@@ -735,17 +735,17 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
             sh.gs.strs,
             sh.gs.has_knulls,
             sp.naggs,
-            kinds.as_ptr(),
+            opt_slice(kinds.as_ptr(), sp.naggs.max(0) as usize),
             sh.gs.float_sums,
             sh.gs.wide_sums,
             (*row).key.as_ptr(),
-            (*row).str_vals.as_ptr(),
+            opt_slice((*row).str_vals.as_ptr(), sh.nk.max(0) as usize),
             (*row).count,
-            (*row).sum.as_ptr(),
+            opt_slice((*row).sum.as_ptr(), sh.nsum.max(0) as usize),
             sh.nsum,
             key.as_mut_ptr(),
-            str_in.as_mut_ptr(),
-            p.acc,
+            opt_slice_mut(str_in.as_mut_ptr(), sh.nk.max(0) as usize),
+            opt_slice_mut(p.acc, sp.naggs.max(0) as usize),
         );
         sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
     }

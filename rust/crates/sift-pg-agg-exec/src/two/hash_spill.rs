@@ -19,7 +19,7 @@ use crate::leaf::{
 pub unsafe fn sift_rs_two_hash_put_cell(
     h: *mut CTwoHash,
     cell: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_th_put_cell_pg(h, cell, err) }
 }
@@ -31,7 +31,7 @@ unsafe fn load_spilled_chunk(
     pending_hash: &mut u64,
     pending_len: &mut u32,
     loaded_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut cap = 64i64;
     unsafe {
@@ -100,7 +100,7 @@ unsafe fn spill_next_rec(
     p: u32,
     buf: &mut *mut u8,
     cap: &mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<(u64, u32)>, SiftStatus> {
     let (mut hash, mut len, mut got) = (0u64, 0u32, false);
     let st = unsafe { sift_r3_th_spill_get(sp, p, &mut hash, buf, cap, &mut len, &mut got, err) };
@@ -116,7 +116,7 @@ unsafe fn repartition_stream(
     buf: &mut *mut u8,
     cap: &mut u32,
     filter_sp: *const c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let st = sift_r3_th_spill_rewind(src_sp, p, err);
@@ -153,7 +153,7 @@ unsafe fn emit_unmatched_spilled(
     none_slot: *mut c_void,
     emit: TwoPairFn,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if !h.left {
         return SiftStatus::Ok;
@@ -181,7 +181,7 @@ unsafe fn join_spilled_part_chunks(
     none_slot: *mut c_void,
     emit: TwoPairFn,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut pending, mut pending_hash, mut pending_len) = (false, 0u64, 0u32);
     unsafe {
@@ -253,7 +253,7 @@ unsafe fn repartition_spilled_part(
     none_slot: *mut c_void,
     emit: TwoPairFn,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let nsub = two_spill_nparts(est, h.budget);
     let (mut sp_sub, mut cell_sub) = (ptr::null_mut(), ptr::null_mut());
@@ -351,7 +351,7 @@ unsafe fn join_spilled_set(
     none_slot: *mut c_void,
     emit: TwoPairFn,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nparts = sift_spill_nparts_of(sp);
@@ -405,6 +405,6 @@ pub unsafe extern "C" fn sift_rs_two_hash_join_spilled(
     unsafe {
         let h = &mut *h_ptr;
         let (sp, csp) = (h.spill, h.cell_spill);
-        join_spilled_set(h, sp, csp, 0, cell_slot, none_slot, emit, arg, err)
+        join_spilled_set(h, sp, csp, 0, cell_slot, none_slot, emit, arg, &mut *err)
     }
 }

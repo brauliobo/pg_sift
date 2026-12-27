@@ -128,7 +128,7 @@ impl ScanRelation {
 #[inline]
 pub(crate) unsafe fn pg_estate_info(
     estate: *mut sift_abi::PgExecutorState,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> (*mut HostMemCtx, *mut HostSnap) {
     let mut qcx: *mut HostMemCtx = core::ptr::null_mut();
     let mut snap: *mut HostSnap = core::ptr::null_mut();
@@ -148,7 +148,7 @@ pub(crate) unsafe fn pg_estate_info(
     (qcx, snap)
 }
 #[inline]
-pub(crate) unsafe fn pg_exec_simple(op: c_int, a: *mut c_void, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn pg_exec_simple(op: c_int, a: *mut c_void, err: &mut SiftErrBuf) {
     unsafe {
         sift_pg_scan_exec_op(
             op,

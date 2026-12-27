@@ -85,8 +85,8 @@ pub unsafe fn sift_rs_par_units_claimed(next: *const AtomicU64, nplanned: i32, n
 }
 pub unsafe fn sift_rs_eval_leaf_prob(
     ndocs: f64,
-    seg_nterms: *const i32,
-    nsegs: i32,
+    seg_nterms: &[i32],
+    _nsegs: i32,
     ldfs: *const u32,
     tail_none: f64,
     tail_postings: f64,
@@ -97,11 +97,7 @@ pub unsafe fn sift_rs_eval_leaf_prob(
     let mut none = 1.0f64;
     unsafe {
         let e = &mut *est;
-        let counts = if nsegs > 0 && !seg_nterms.is_null() {
-            slice::from_raw_parts(seg_nterms, nsegs as usize)
-        } else {
-            &[]
-        };
+        let counts = seg_nterms;
         let mut off = 0usize;
         for &nt in counts {
             let ntu = nt.max(0) as usize;

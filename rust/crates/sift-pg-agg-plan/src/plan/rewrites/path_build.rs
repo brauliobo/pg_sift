@@ -649,7 +649,7 @@ pub unsafe extern "C" fn sift_agg_postgres_serial_path(
     })
 }
 
-pub unsafe fn sift_agg_postgres_join_path(p: *mut CAggPlan) -> *mut c_void {
+pub unsafe fn sift_agg_postgres_join_path(p: &mut CAggPlan) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     u2p(unsafe { run_pg(0u64, || postgres_join_path_impl(p)) })
 }

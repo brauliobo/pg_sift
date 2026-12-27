@@ -341,7 +341,7 @@ pub unsafe fn sift_rs_f2a_v3_key_year_cube(
     distinct: bool,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let lo_m = (year - 2000) * 12;
@@ -442,7 +442,7 @@ unsafe fn v3_days_scan(
     single_out: *mut SiftScopeCubeAccC,
     day_arr: *mut SiftScopeCubeAccC,
     has_arr: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(18);

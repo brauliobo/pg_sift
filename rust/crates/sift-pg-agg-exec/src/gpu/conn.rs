@@ -62,7 +62,7 @@ pub struct SiftGpuConn {
     error: [c_char; 200],
     rcx: *mut HostMemCtx,
 }
-unsafe fn register_worker(shm: *mut CSiftGpuShm, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+unsafe fn register_worker(shm: *mut CSiftGpuShm, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     unsafe {
         let mut extra = WorkerExtra {
             cache_mb: sift_gpu_cache_mb as u32,
@@ -98,7 +98,7 @@ unsafe fn register_worker(shm: *mut CSiftGpuShm, err: *mut SiftErrBuf) -> Result
 unsafe fn ensure_worker(
     shm: *mut CSiftGpuShm,
     why: &mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut waited = 0;
@@ -184,7 +184,7 @@ unsafe fn host_has_device(why: &mut *const c_char) -> bool {
 pub unsafe fn gpu_conn_open(
     allow_local: bool,
     why: &mut *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut SiftGpuConn, SiftStatus> {
     unsafe {
         if !sift_tgv_gpu_built() {
@@ -266,7 +266,7 @@ pub unsafe fn gpu_conn_shared(c: *const SiftGpuConn) -> bool {
     !c.is_null() && unsafe { !(*c).shm.is_null() }
 }
 #[inline]
-pub unsafe fn gpu_conn_batch_bytes(c: *const SiftGpuConn) -> u64 {
+pub unsafe fn gpu_conn_batch_bytes(c: &SiftGpuConn) -> u64 {
     if unsafe { gpu_conn_shared(c) } {
         SIFT_GPU_STAGE_BYTES as u64
     } else {
@@ -292,7 +292,7 @@ unsafe fn claim_and_fill_slot(
     kind: u32,
     gen_out: &mut u32,
     slot_out: &mut c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<(*mut CSiftGpuSlot, *mut c_char)>, SiftStatus> {
     unsafe {
         let st = sift_rs_gpu_slot_claim(shm, gen_out, slot_out, err);
@@ -319,7 +319,7 @@ unsafe fn submit_or_abandon(
     gen_id: u32,
     job: *const CSiftVkJob,
     c: &mut SiftGpuConn,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut ok = false;
@@ -358,7 +358,7 @@ unsafe fn remote_run_impl(
     res: *mut CSiftVkResult,
     sink: Option<GpuResSink>,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let shm = c.shm;
@@ -466,7 +466,7 @@ pub unsafe fn gpu_conn_run_stream(
     res: *mut CSiftVkResult,
     sink: Option<GpuResSink>,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let cr = &mut *c;
@@ -498,7 +498,7 @@ unsafe fn resident_remote(
     keys: *const SiftVkKey,
     m: u32,
     out: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let shm = c.shm;
@@ -533,7 +533,7 @@ pub unsafe fn gpu_conn_resident(
     keys: *const SiftVkKey,
     n: u32,
     resident: *mut u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let per = sift_rs_gpu_resident_batch_cap(size_of::<SiftVkKey>());

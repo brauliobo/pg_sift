@@ -28,7 +28,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 #[inline]
-unsafe fn alloc_zmask(ncells: u32, err: *mut SiftErrBuf) -> Option<*mut u64> {
+unsafe fn alloc_zmask(ncells: u32, err: &mut SiftErrBuf) -> Option<*mut u64> {
     let zmask = unsafe {
         crate::two::core::abi::alloc_typed_mcxt::<u64>(
             ptr::null_mut(),
@@ -148,7 +148,7 @@ unsafe fn verify_null_sub_with_bins(
                 ptr::null(),
                 0,
                 &mut rgran,
-                err,
+                &mut *err,
             );
         } else {
             sift_f2pg_two_gran_read(
@@ -159,7 +159,7 @@ unsafe fn verify_null_sub_with_bins(
                 true,
                 ptr::null(),
                 &mut rgran,
-                err,
+                &mut *err,
             );
         }
         return_on_error!(err, false);
@@ -189,7 +189,7 @@ unsafe fn verify_null_sub_with_bins(
                 rdict.as_ptr(),
                 &reads,
                 &mut rgran,
-                err,
+                &mut *err,
             ) {
                 ctx.gran_data_rejected = true;
                 return false;
@@ -200,7 +200,7 @@ unsafe fn verify_null_sub_with_bins(
             return false;
         }
         let gr = &*gran;
-        let Some(zmask) = alloc_zmask(gr.ncells, err) else {
+        let Some(zmask) = alloc_zmask(gr.ncells, &mut *err) else {
             return false;
         };
         let rnd = usize::from(rcd.ndims).min(SIFT_PREAGG_MAX_DIMS);
@@ -301,7 +301,7 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
     sub_dim: c_int,
     subtract: bool,
     star: *const CSiftPreaggReadSpec,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         if ctx.ext.is_null()
@@ -360,7 +360,7 @@ unsafe fn two_preagg_cell_passes(
                 return false;
             }
             let months = opt_slice(ctx.mplan.months, ctx.mplan.nmonths.max(0) as usize);
-            if !month_in_plan(months, sift_agg_preagg_cell_month(cd, grp, md)) {
+            if !month_in_plan(months, sift_agg_preagg_cell_month(&*cd, &*grp, md)) {
                 return false;
             }
         }

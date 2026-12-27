@@ -111,7 +111,7 @@ pub unsafe fn sift_rs_scan_view_load(
     heap: *mut HostRel,
     view: *const c_void,
     keys: *const SiftKeyRangeC,
-    out: *mut bool,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let ends = scan_view_load_impl(src, heap, view, keys)?;

@@ -349,7 +349,7 @@ fn opt_try_cow_reuse(
         }
         let ok = sift_pg_base::guard::host_out(false, |output, eb| {
             sift_f2b_hook_write_mark_reused(
-                out,
+                &*out,
                 old_blob_off + old_ent.blob_off,
                 u64::from(clen),
                 SEC_SCOPE_COW_CHUNK,

@@ -103,7 +103,7 @@ pub(crate) unsafe fn match_selectivity_rs(
 }
 pub(crate) unsafe fn build_info_srf_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = Bm25aCall::new((fcinfo,));
@@ -136,7 +136,7 @@ pub(crate) unsafe fn build_info_srf_rs(
         })
     }
 }
-pub(crate) unsafe fn doctext_wcx_reset_rs(dt: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn doctext_wcx_reset_rs(dt: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut a = Bm25aCall::new((dt,));
         let st = bm25a_leaf_doc(21, &mut a, err);
@@ -229,16 +229,15 @@ pub(crate) unsafe fn build_mem_tracker_rs(
     arg2: *const c_char,
     budget: usize,
     slot: c_int,
-    out_tr: *mut *mut HostMemCtx,
+    out_tr: &mut *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
             if op == 0 && !arg2.is_null() {
                 let tr = memory_context_alloc_zero(arg1.cast(), 256);
                 crate::bm25::sift_mem_init_sub(tr.cast(), arg2, arg1.cast(), false, budget);
-                if !out_tr.is_null() {
-                    *out_tr = tr.cast();
-                }
+
+                *out_tr = tr.cast();
             } else if op == 1 && !arg1.is_null() {
                 #[cfg(feature = "testing")]
                 crate::bm25::sift_mem_assert_within(arg1.cast());

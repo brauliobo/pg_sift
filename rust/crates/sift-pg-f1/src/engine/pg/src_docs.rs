@@ -30,6 +30,8 @@ use sift_host::SiftError;
 pub(crate) use sift_pg_base::abi::consts::{
     RELKIND_INDEX, RELKIND_MATVIEW, RELKIND_RELATION, SIFT_SB_PAGES,
 };
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 const JT_NONE: u8 = 5;
@@ -249,12 +251,9 @@ pub unsafe extern "C" fn sift_f1_src_filter_types(
             let mut tags = vec![0u8; (s.unit.nrow.max(1)) as usize + 64];
             heap_types(s, l, bits, tags.as_mut_ptr())?;
             out = sift_rs_eng_filter_json_types(
-                bits,
-                nw as u32,
-                tags.as_ptr(),
-                s.unit.nrow as u32,
-                SIFT_SRC_JT_MASKS.as_ptr(),
-                SIFT_SRC_JT_MASKS.len() as u32,
+                opt_slice_mut(bits, (nw as u32) as usize),
+                opt_slice(tags.as_ptr(), (s.unit.nrow as u32) as usize),
+                &SIFT_SRC_JT_MASKS,
                 types,
             );
             Ok(())
@@ -286,10 +285,8 @@ pub unsafe extern "C" fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) 
                     return Ok(());
                 }
                 sift_rs_eng_scatter_json_tag(
-                    bits.as_ptr(),
-                    nw as u32,
-                    jtag,
-                    s.unit.nrow as u32,
+                    opt_slice(bits.as_ptr(), (nw as u32) as usize),
+                    opt_slice_mut(jtag, (s.unit.nrow as u32) as usize),
                     t as u8,
                 );
             }

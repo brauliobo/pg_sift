@@ -28,7 +28,7 @@ pub unsafe extern "C" fn sift_rs_col_read(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let arena = src_field((*cu).src, CS_OFF_ARENA);
-        match read_sel_impl(cu, col, sel, arena, false, vec, err) {
+        match read_sel_impl(cu, col, sel, arena, false, vec, &mut *err) {
             Ok(()) => SiftStatus::Ok,
             Err(s) => s,
         }
@@ -44,7 +44,7 @@ pub unsafe fn sift_rs_col_unit_dict_match(
     c: *const SiftColValueC,
     lut: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -94,7 +94,7 @@ pub unsafe fn sift_rs_col_unit_filter_inline_text(
     negate: bool,
     bits: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_col_read_text(
     col: c_int,
     sel: *const SiftColSelC,
     vec: *mut SiftColVecC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -207,7 +207,7 @@ pub unsafe fn sift_rs_col_leaf_windowed(
     unit: *const SiftColUnitC,
     col: c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -236,7 +236,7 @@ pub unsafe fn sift_rs_col_read_rows(
     m: u32,
     vec: *mut SiftColVecC,
     cx: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (cu, mut idx_p) = ((*unit).priv_ptr as *mut ColUnitC, ptr::null_mut());
@@ -267,7 +267,7 @@ pub unsafe fn sift_rs_col_lane_n(
     unit: *const SiftColUnitC,
     col: c_int,
     out: *mut u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -293,7 +293,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
     dst: *mut c_void,
     isnull: *mut u8,
     info: &mut SiftColLaneInfoC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -390,7 +390,7 @@ pub unsafe fn sift_rs_col_group_offsets(
     unit: *const SiftColUnitC,
     col: c_int,
     out: *mut *const u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -428,7 +428,7 @@ pub unsafe fn sift_rs_col_row_tids(
     ords: *const u32,
     n: u32,
     tids: *mut CItemPointerData,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (cu, mut kp) = ((*unit).priv_ptr as *mut ColUnitC, ptr::null_mut());
@@ -462,7 +462,7 @@ pub unsafe extern "C" fn sift_rs_col_tids(
             crate::try_status!(palloc_try(
                 ((*sel).count as usize).max(1) * size_of::<u32>(),
                 &mut op,
-                err,
+                &mut *err,
             ));
             let (ords, mut k) = (op as *mut u32, 0u32);
             for w in 0..nw {
@@ -473,11 +473,11 @@ pub unsafe extern "C" fn sift_rs_col_tids(
                     x &= x - 1;
                 }
             }
-            let st2 = sift_rs_col_row_tids(unit, ords, k, tids, err);
-            let _ = pfree_try(op, err);
+            let st2 = sift_rs_col_row_tids(unit, ords, k, tids, &mut *err);
+            let _ = pfree_try(op, &mut *err);
             return st2;
         }
-        let keys = sift_pg_base::try_status!(value, unit_keys_impl(cu, err));
+        let keys = sift_pg_base::try_status!(value, unit_keys_impl(cu, &mut *err));
         let mut k = 0usize;
         for w in 0..nw {
             let mut x = *(*sel).bits.add(w as usize);
@@ -500,7 +500,7 @@ pub struct SiftColUnitIndexC {
 pub unsafe fn sift_rs_col_unit_index(
     unit: *const SiftColUnitC,
     out: *mut *mut SiftColUnitIndexC,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let v = &(*((*unit).priv_ptr as *const ColUnitC)).v;
@@ -550,8 +550,8 @@ pub unsafe fn sift_rs_col_unit_index(
 }
 /// The row of `key` in the indexed unit, `u32::MAX` when it holds none.
 pub unsafe fn sift_rs_col_unit_index_find(ix: *const SiftColUnitIndexC, sb: u32, key: u64) -> u32 {
-    let mut row = 0u32;
+    let mut row = [0u32; 1];
     let found =
-        unsafe { crate::core::unit_read::sift_cunit_find_rows(&(*ix).v, sb, &key, 1, &mut row) };
-    if found != 0 { row } else { u32::MAX }
+        unsafe { crate::core::unit_read::sift_cunit_find_rows(&(*ix).v, sb, &[key], 1, &mut row) };
+    if found != 0 { row[0] } else { u32::MAX }
 }

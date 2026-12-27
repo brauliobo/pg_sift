@@ -316,7 +316,7 @@ impl LatPlanHost for IleLatHost {
         let subroot = u64_ptr::<c_void>(fields::relation(ptr_u64(self.lateral))[2]);
         let sb = if !any_v && !jb && mode == (SAGG_J_LEFT_EQUI as i32) {
             pg_op(8, ptr_u64(subq), 0, 0)? != 0
-                || unsafe { agg_planned_dim_may_raise(self.home.cast(), subq) }
+                || agg_planned_dim_may_raise(self.home.cast(), subq)
                 || (!subroot.is_null() && planned_query_may_raise_impl(subroot.cast())?)
         } else {
             false
@@ -800,17 +800,15 @@ impl LatPlanHost for IleLatHost {
     fn keyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(true).rel;
         let subroot = u64_ptr::<c_void>(fields::relation(ptr_u64(rel))[2]);
-        Ok(unsafe {
-            sift_agg_keyed_dim_may_raise(
-                self.root,
-                self.sh.cast(),
-                self.at as c_int,
-                self.krels,
-                subroot,
-                self.sp,
-                self.outer_resid_len,
-            )
-        })
+        Ok(sift_agg_keyed_dim_may_raise(
+            self.root,
+            self.sh.cast(),
+            self.at as c_int,
+            self.krels,
+            subroot,
+            self.sp,
+            self.outer_resid_len,
+        ))
     }
     fn unkeyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(false).rel;

@@ -200,7 +200,7 @@ pub(crate) unsafe fn par_set_bind_try(
     area: *mut c_void,
     data: *const c_void,
     len: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let lay = unsafe { par_layout(sh) };
     let (dp, addr) = match unsafe { dsa_alloc_try(area.cast(), len, err) } {
@@ -292,7 +292,7 @@ pub(crate) unsafe fn par_units_grow_try(
     ncap: i64,
     width: usize,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (sh, area) = unsafe { ((*par).sh, (*par).area) };
     let lay = unsafe { par_layout(sh) };
@@ -470,7 +470,7 @@ pub(crate) unsafe fn par_slot_info(
 pub(crate) unsafe fn par_stream_alloc_slot_try(
     par: *mut CSiftPar,
     bytes: usize,
-    addr_out: *mut *mut CSiftParHit,
+    addr_out: &mut *mut CSiftParHit,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {

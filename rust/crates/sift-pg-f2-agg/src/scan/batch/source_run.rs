@@ -47,7 +47,7 @@ unsafe fn vet_row(v: *mut HeapVet, c: *mut Cursor, err: *mut SiftErrBuf) -> bool
         )
     }
 }
-unsafe fn cursor_advance(c: *mut Cursor, err: *mut SiftErrBuf) -> bool {
+unsafe fn cursor_advance(c: *mut Cursor, err: &mut SiftErrBuf) -> bool {
     unsafe {
         loop {
             (*c).row += 1;
@@ -152,7 +152,7 @@ unsafe fn cur_heap_sift_down(
         }
     }
 }
-unsafe fn cursor_start(s: *mut JoinSrc, part: *mut c_void, err: *mut SiftErrBuf) {
+unsafe fn cursor_start(s: *mut JoinSrc, part: *mut c_void, err: &mut SiftErrBuf) {
     unsafe {
         let c = host_alloc_in((*s).run_cx, size_of::<Cursor>(), 8, true).cast::<Cursor>();
         if c.is_null() {
@@ -190,7 +190,7 @@ unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
                 0,
                 ptr::null(),
                 ptr::null_mut(),
-                err,
+                &mut *err,
             );
             return_on_error!(err, false);
             (*s).next_part = 0;
@@ -211,7 +211,7 @@ unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
             let idx = (*s).next_part;
             (*s).next_part += 1;
             let part = pg_list_nth((*s).run.cast(), idx as usize);
-            cursor_start(s, part, err);
+            cursor_start(s, part, &mut *err);
             return_on_error!(err, false);
             if !((*s).sorted && (*s).next_part < rlen) {
                 break;
@@ -220,7 +220,7 @@ unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
         true
     }
 }
-unsafe fn merge_top(s: *mut JoinSrc, err: *mut SiftErrBuf) -> *mut Cursor {
+unsafe fn merge_top(s: *mut JoinSrc, err: &mut SiftErrBuf) -> *mut Cursor {
     unsafe {
         while (*s).nheap == 0 {
             if !run_refill(s, err) || err_failed(err) {
@@ -233,7 +233,7 @@ unsafe fn merge_top(s: *mut JoinSrc, err: *mut SiftErrBuf) -> *mut Cursor {
 unsafe fn merge_pop(s: *mut JoinSrc, err: *mut SiftErrBuf) {
     unsafe {
         let c = *(*s).heap_of;
-        if !cursor_advance(c, err) {
+        if !cursor_advance(c, &mut *err) {
             return_on_error!(err);
             (*s).nheap -= 1;
             *(*s).heap_of = *(*s).heap_of.add((*s).nheap as usize);
@@ -268,7 +268,7 @@ unsafe fn put_col(
                 (*o).cx,
                 &mut d,
                 &mut ok,
-                err,
+                &mut *err,
             );
             return_on_error!(err);
             if ok {
@@ -290,7 +290,7 @@ unsafe fn put_col(
                     0,
                     ptr::null(),
                     ptr::null_mut(),
-                    err,
+                    &mut *err,
                 );
                 return;
             }
@@ -369,7 +369,7 @@ unsafe fn put_row_cols(
         true
     }
 }
-unsafe fn batch_start(s: *mut JoinSrc, err: *mut SiftErrBuf) {
+unsafe fn batch_start(s: *mut JoinSrc, err: &mut SiftErrBuf) {
     unsafe {
         let _ = sift_host_pg_mcxt_reset((*s).out.cx, err);
         for i in 0..((*s).in_r.ncols.max(0) as usize) {
@@ -404,10 +404,10 @@ unsafe fn finish_out_vec(s: *mut JoinSrc, i: usize, n: usize) {
 pub(super) unsafe fn batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int {
     unsafe {
         let mut n = 0usize;
-        batch_start(s, err);
+        batch_start(s, &mut *err);
         return_on_error!(err, 0);
         while n < VEC_LEN {
-            let c = merge_top(s, err);
+            let c = merge_top(s, &mut *err);
             if err_failed(err) || c.is_null() {
                 break;
             }
@@ -488,11 +488,11 @@ pub(super) unsafe fn par_batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_
                 1,
                 par_gran_sink_cb as *const c_void,
                 s.cast(),
-                err,
+                &mut *err,
             );
             return_on_error!(err, 0);
         }
-        batch_start(s, err);
+        batch_start(s, &mut *err);
         return_on_error!(err, 0);
         let p0 = (*s).par_pos as usize;
         let n = VEC_LEN.min(((*s).par_nrows as usize) - p0);

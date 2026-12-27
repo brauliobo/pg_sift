@@ -19,6 +19,7 @@ use crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_select;
 use core::ffi::{c_char, c_int};
 use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::opt_slice;
 pub unsafe extern "C" fn sift_granule_part_dict(
     v: *const CGranuleView,
     col: c_int,
@@ -306,13 +307,13 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                                 }
                             } else {
                                 let k0 = sift_chunk_rank_advance(
-                                    cr,
+                                    &*cr,
                                     &mut cur_word,
                                     &mut cur_rank,
                                     at as c_int,
                                 );
                                 let k1 = sift_chunk_rank_advance(
-                                    cr,
+                                    &*cr,
                                     &mut cur_word,
                                     &mut cur_rank,
                                     (at + cnt) as c_int,
@@ -448,7 +449,7 @@ pub unsafe fn sift_rs_granule_point_strs(
                     sift_pg_base::guard::run_ffi(&mut seb, || {
                         sift_rs_frames_strs_sel(
                             cr,
-                            k.as_ptr(),
+                            opt_slice(k.as_ptr(), (m as c_int).max(0) as usize),
                             m as c_int,
                             p_arr.as_mut_ptr(),
                             l_arr.as_mut_ptr(),
@@ -519,7 +520,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
                     (row, nul)
                 };
                 if !nul {
-                    let rk = sift_chunk_rank_advance(cr, &mut word, &mut rank, row);
+                    let rk = sift_chunk_rank_advance(&*cr, &mut word, &mut rank, row);
                     k.push(rk as u32);
                 }
             }
@@ -544,10 +545,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
                 sift_pg_base::pg::error::check_status(dst, &deb)?;
             }
             let (dn, mut i) = ((*dict).n, 0usize);
-            for (j, &nul) in sift_pg_base::guard::opt_slice(isnull, nr)
-                .iter()
-                .enumerate()
-            {
+            for (j, &nul) in opt_slice(isnull, nr).iter().enumerate() {
                 if nul {
                     *codes.add(j) = 0;
                 } else {

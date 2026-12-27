@@ -57,7 +57,7 @@ unsafe fn f2as_row_bound_err(
     bound: &mut crate::scan::layout::RowBound,
     lead: *mut sift_pg_col::host::types::CColPred,
     lead_val: *mut sift_pg_col::host::types::CColValue,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     let op = unsafe { (*rk).sk_strategy as u16 };
     if op < BTLESS || op > BTGREATER || op == BTEQUAL {
@@ -142,7 +142,7 @@ unsafe fn f2as_row_bound_err(
 pub(crate) unsafe fn f2_scan_prepare_err(
     scan: *mut sift_abi::HostF2Scan,
     s: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     let state = s.cast::<ScanState>();
     let index_scan = scan.cast::<IndexScanPrefix>();
@@ -410,7 +410,7 @@ pub(crate) unsafe fn f2_view_datum_err(
     value: *mut usize,
     att_byval: bool,
     att_len: i16,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let (c, ru, cd) = (&*cv, r as usize, &*d);
@@ -553,7 +553,7 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
     op: *mut u32,
     coll: *mut u32,
     nulls_first: *mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> *mut c_void {
     let ordered = os.cast::<OrderedScan>();
     let state = s.cast::<ScanState>();
@@ -639,7 +639,7 @@ pub(crate) unsafe fn f2_sort_alloc_state(
     os: *const c_void,
     fwd: bool,
     wm_div: c_int,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Option<(*mut c_void, *mut c_void, *mut c_void)> {
     let ordered = os.cast::<OrderedScan>();
     unsafe {
@@ -680,7 +680,7 @@ pub(crate) unsafe fn f2_sort_alloc_state(
         Some((sr1.p[1], sr2.p[1], tr.p[5]))
     }
 }
-pub(crate) unsafe fn f2_sort_begin_err(s: *mut c_void, os: *const c_void, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn f2_sort_begin_err(s: *mut c_void, os: *const c_void, err: &mut SiftErrBuf) {
     let ordered = os.cast::<OrderedScan>();
     let state = s.cast::<ScanState>();
     unsafe {

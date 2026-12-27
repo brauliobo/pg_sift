@@ -450,8 +450,8 @@ unsafe fn ht_upsert_lenpfx_slow(
     hash: u64,
     p: *const c_void,
     len: u32,
-    found: *mut bool,
-    out: *mut *mut CSiftAggSlot64,
+    found: &mut bool,
+    out: &mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
     let len_bytes = len.to_ne_bytes();
     let k = InsertKey::Wide(len_bytes.as_ptr(), 4, p.cast::<u8>(), len, 0);

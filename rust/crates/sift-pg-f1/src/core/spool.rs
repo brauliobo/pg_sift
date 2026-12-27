@@ -7,6 +7,7 @@ use crate::table::host_helpers::{host_alloc, host_free, host_realloc};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf};
+use sift_pg_base::guard::opt_slice;
 pub const SIFT_ESET_ROWS: u32 = 16_384;
 const SIFT_ESET_FANIN: usize = 64;
 const SIFT_ESET_LEVELS: usize = 4;
@@ -281,7 +282,7 @@ fn ecur_open_runs(c: *mut SiftEntCurC, cxt: *mut HostMemCtx, run: *const SiftEnt
         cr.run = run;
         cr.nrun = nrun;
         let mut nfile = 0usize;
-        for ri in sift_pg_base::guard::opt_slice(run, nrun as usize) {
+        for ri in opt_slice(run, nrun as usize) {
             if !ri.file.is_null() && ri.n > 0 {
                 nfile += 1;
             }
@@ -299,10 +300,7 @@ fn ecur_open_runs(c: *mut SiftEntCurC, cxt: *mut HostMemCtx, run: *const SiftEnt
         };
         cr.seq = ecur_order(cr);
         let mut fidx = 0usize;
-        for (i, ri) in sift_pg_base::guard::opt_slice(run, nrun as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, ri) in opt_slice(run, nrun as usize).iter().enumerate() {
             if ri.n == 0 {
                 continue;
             }
@@ -635,12 +633,12 @@ pub unsafe fn sift_esrc_open(
         ecur_open_runs(&raw mut rr.cur, vr.cxt, vr.sealed_run, vr.nsealed);
     }
 }
-pub unsafe fn sift_esrc_read(r: *mut SiftEntSrcC, out: *mut SiftEntC, m: u32) -> u32 {
+pub unsafe fn sift_esrc_read(r: *mut SiftEntSrcC, out: &mut [SiftEntC], m: u32) -> u32 {
     unsafe {
-        if r.is_null() || out.is_null() || m == 0 {
+        if r.is_null() || out.is_empty() || m == 0 {
             return 0;
         }
-        let (rr, dst) = (&mut *r, slice::from_raw_parts_mut(out, m as usize));
+        let (rr, dst) = (&mut *r, out);
         let mut got = ecur_read(&mut rr.cur, dst);
         if got < m && !rr.innulls && !rr.nulls.is_null() {
             ecur_close(&raw mut rr.cur);

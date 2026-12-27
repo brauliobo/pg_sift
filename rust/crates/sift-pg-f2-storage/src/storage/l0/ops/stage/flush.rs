@@ -449,7 +449,7 @@ pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
         }
     }
     let written = {
-        let top_cx = unsafe { sift_r3_uniq_top_xact_cx() };
+        let top_cx = sift_r3_uniq_top_xact_cx();
         let _sc =
             match unsafe { ScratchTopCx::enter(top_cx, c"sift stage bulk flush".as_ptr(), err) } {
                 Ok(s) => s,
@@ -512,13 +512,13 @@ pub(crate) unsafe fn sift_r3_sf_flush_rows_try(
             } else {
                 SIFT_STAGE_FLUSH as i32
             };
-            let rc = sift_r3_stg_host_event_try(rel, st, ev, 0, 0, err);
+            let rc = sift_r3_stg_host_event_try(rel, st, ev, 0, 0, &mut *err);
             sift_pg_base::try_status!(rc);
             if *st_nparts_mut(st) > 0 {
                 sift_pg_base::try_status!(flush_once(err));
             }
         }
-        sift_r3_sf_on_stage_written_try(rel, err)
+        sift_r3_sf_on_stage_written_try(rel, &mut *err)
     }
 }
 pub(crate) unsafe fn disarm_wide(

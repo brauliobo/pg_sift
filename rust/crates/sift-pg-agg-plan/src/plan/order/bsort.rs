@@ -147,7 +147,7 @@ unsafe fn grow_run_buffer(
     old: *mut u8,
     used: usize,
     bytes: usize,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut u8, SiftStatus> {
     unsafe {
         sift_apc_bsort_phase_visit(BSORT_PHASE_GROW_RUN_BUFFER);
@@ -164,7 +164,7 @@ unsafe fn grow_run_buffer(
 unsafe fn run_room(
     s: &mut CSiftBlockSort,
     aligned: u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         sift_apc_bsort_phase_visit(BSORT_PHASE_RUN_ROOM);
@@ -227,7 +227,7 @@ pub unsafe fn bsort_append_row(
     k0: u64,
     len_flags: u32,
     data: *const u8,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let len = len_flags & BSORT_LEN_MASK;
@@ -260,7 +260,7 @@ unsafe fn bsort_alloc_common(
     bound: i64,
     random_access: bool,
     parallel_safe: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut CSiftBlockSort, SiftStatus> {
     unsafe {
         let mut cx = ptr::null_mut();
@@ -312,7 +312,14 @@ pub unsafe fn sift_rs_bsort_begin_raw(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        match bsort_alloc_common(parent, budget, bound, random_access, parallel_safe, err) {
+        match bsort_alloc_common(
+            parent,
+            budget,
+            bound,
+            random_access,
+            parallel_safe,
+            &mut *err,
+        ) {
             Ok(s) => {
                 let sr = &mut *s;
                 sr.is_tuple = false;
@@ -338,7 +345,7 @@ pub unsafe fn sift_rs_bsort_begin_tuple(
     bound: i64,
     random_access: bool,
     out: *mut *mut CSiftBlockSort,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = match bsort_alloc_common(parent, budget, bound, random_access, false, err) {
@@ -379,7 +386,7 @@ pub unsafe fn sift_rs_bsort_put_raw(
 ) -> SiftStatus {
     unsafe {
         let sr = &mut *s;
-        match bsort_append_row(sr, k0, len & BSORT_LEN_MASK, data, err) {
+        match bsort_append_row(sr, k0, len & BSORT_LEN_MASK, data, &mut *err) {
             Ok(()) => SiftStatus::Ok,
             Err(st) => st,
         }
@@ -400,7 +407,7 @@ pub unsafe fn sift_rs_bsort_put_bytes(
 pub unsafe fn sift_rs_bsort_put_slot(
     s: *mut CSiftBlockSort,
     slot: *mut sift_abi::HostSlot,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sr = &mut *s;
@@ -452,7 +459,7 @@ pub unsafe fn sift_rs_bsort_finish(s: *mut CSiftBlockSort, err: *mut SiftErrBuf)
             return SiftStatus::Ok;
         }
         if sr.nrows > 0 {
-            if let Err(st) = bsort_spill_current_run(sr, err) {
+            if let Err(st) = bsort_spill_current_run(sr, &mut *err) {
                 return st;
             }
         }
@@ -471,7 +478,7 @@ pub unsafe fn sift_rs_bsort_finish(s: *mut CSiftBlockSort, err: *mut SiftErrBuf)
             sr.arena_cap = 0;
             sr.arena_used = 0;
         }
-        match bsort_merge_runs(sr, err) {
+        match bsort_merge_runs(sr, &mut *err) {
             Ok(()) => SiftStatus::Ok,
             Err(st) => st,
         }

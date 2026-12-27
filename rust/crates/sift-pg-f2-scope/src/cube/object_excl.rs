@@ -243,7 +243,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube(
     distinct: bool,
     out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_scope_excl_cube_mask(
@@ -289,7 +289,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_year_cube(
     distinct: bool,
     out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_scope_excl_year_cube_mask(
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
     hi_day: i32,
     out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut is_pl = false;
@@ -366,7 +366,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
     day: *mut SiftScopeCubeAccC,
     has: *mut bool,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut is_pl = false;
@@ -499,7 +499,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_excl_mask(
     r: *const c_void,
     ring: u32,
     mask_out: *mut u64,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *mask_out = 0;
@@ -514,7 +514,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_excl_mask(
             return SiftStatus::Ok;
         }
         let mut ord = u32::MAX;
-        crate::try_status!(sift_f2a_scope_root_ordinal(m, r, &mut ord, err));
+        crate::try_status!(sift_f2a_scope_root_ordinal(&*m, r, &mut ord, err));
         sift_rs_f2a_scope_ring_excl_mask_ord(m, ord, ring, mask_out, err)
     }
 }

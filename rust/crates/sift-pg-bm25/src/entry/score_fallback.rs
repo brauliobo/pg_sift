@@ -78,7 +78,7 @@ struct DocAdapter<'a> {
     max_term_bytes: c_int,
 }
 fn call_doc_out<T: Default>(
-    f: impl FnOnce(*mut T, *mut SiftErrBuf) -> SiftStatus,
+    f: impl FnOnce(*mut T, &mut SiftErrBuf) -> SiftStatus,
 ) -> Result<T, SiftError> {
     let mut out = T::default();
     let mut eb = SiftErrBuf::default();
@@ -116,7 +116,7 @@ impl FbDocHost for DocAdapter<'_> {
         })
     }
 }
-pub(crate) unsafe fn fb_clause_new_rs(
+pub(crate) fn fb_clause_new_rs(
     root: *const SiftQNode,
     k1: f32,
     b: f32,

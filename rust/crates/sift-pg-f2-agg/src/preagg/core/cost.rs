@@ -120,7 +120,7 @@ unsafe fn refuse_cand(
     why: u32,
     relname: *const core::ffi::c_char,
     of_shape: bool,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) {
     unsafe { refuse_preagg_cand(cand, why, relname, of_shape, err) };
 }
@@ -168,7 +168,7 @@ unsafe fn price_matched_cube(
         let ri = pg_rel_info(index, false, err);
         return_on_error!(err);
         if env.serializable && def.granularity != SIFT_PREAGG_GRANULE {
-            refuse_cand(cand, AGG_REFUSE_SERIALIZABLE, ri.relname, false, err);
+            refuse_cand(cand, AGG_REFUSE_SERIALIZABLE, ri.relname, false, &mut *err);
             return;
         }
         let bnd = if def.granularity == SIFT_PREAGG_GLOBAL as u32 {
@@ -237,7 +237,7 @@ unsafe fn price_matched_cube(
         }
         cost.cube = matched_cube;
         if cost.rows >= rows {
-            refuse_cand(cand, AGG_REFUSE_COST, ri.relname, false, err);
+            refuse_cand(cand, AGG_REFUSE_COST, ri.relname, false, &mut *err);
         }
     }
 }
@@ -250,7 +250,7 @@ struct PreaggCostWork {
     pre_matched: bool,
     can_prune: bool,
 }
-unsafe fn init_work(index: *mut HostRel, rows: f64, err: *mut SiftErrBuf) -> PreaggCostWork {
+unsafe fn init_work(index: *mut HostRel, rows: f64, err: &mut SiftErrBuf) -> PreaggCostWork {
     let ri = unsafe { pg_rel_info(index, false, err) };
     PreaggCostWork {
         local: PreaggCostMemo::default(),
@@ -323,7 +323,7 @@ unsafe fn prepare_and_match(
     err: *mut SiftErrBuf,
 ) -> Option<PreaggCostMemo> {
     unsafe {
-        let store = store_open_inner(base.cast(), err);
+        let store = store_open_inner(base.cast(), &mut *err);
         return_on_error!(err, None);
         let def = catalog_definition(heap, index, base, store, &mut w.local, &mut w.covered, err);
         return_on_error!(err, None);
@@ -370,7 +370,7 @@ unsafe fn prepare_and_match(
             };
             return_on_error!(err, None);
             if !ok {
-                refuse_cand(&w.cand, refuse_why(map_cov), ri.relname, true, err);
+                refuse_cand(&w.cand, refuse_why(map_cov), ri.relname, true, &mut *err);
                 return None;
             }
             w.pre_matched = true;
@@ -389,7 +389,13 @@ unsafe fn prepare_and_match(
             let star_ok = def.granularity != SIFT_PREAGG_GLOBAL as u32
                 && sift_agg_preagg_star_ok(spec.cast());
             if !star_ok {
-                refuse_cand(&w.cand, AGG_REFUSE_DERIVED_SHAPE, ri.relname, true, err);
+                refuse_cand(
+                    &w.cand,
+                    AGG_REFUSE_DERIVED_SHAPE,
+                    ri.relname,
+                    true,
+                    &mut *err,
+                );
                 return None;
             }
         }
@@ -431,7 +437,7 @@ unsafe fn prepare_and_match(
         if ok {
             return Some(facts);
         }
-        refuse_cand(&w.cand, refuse_why(map_cov), ri.relname, true, err);
+        refuse_cand(&w.cand, refuse_why(map_cov), ri.relname, true, &mut *err);
         None
     }
 }
@@ -449,7 +455,7 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
     err: *mut SiftErrBuf,
 ) -> CSiftDerivedPreaggCost {
     unsafe {
-        let mut w = init_work(index, rows, err);
+        let mut w = init_work(index, rows, &mut *err);
         return_on_error!(err, w.cost);
         let Some(facts) = load_ready_scaled(heap, index, base, &mut w, selectivity, false, err)
         else {
@@ -463,7 +469,7 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
         let is_mo = sift_preagg_plan_is_month_only(ptr::from_ref(def).cast());
         if is_mo {
             let (ok_d, days) =
-                spec_range_days_inner(root.cast(), rel, heap, base, spec.cast(), err);
+                spec_range_days_inner(root.cast(), rel, heap, base, spec.cast(), &mut *err);
             return_on_error!(err, w.cost);
             if ok_d && days[1] > 0.0 {
                 if days[0] <= 0.0 {
@@ -503,7 +509,7 @@ pub(crate) unsafe fn derived_preagg_cost_inner(
     err: *mut SiftErrBuf,
 ) -> CSiftDerivedPreaggCost {
     unsafe {
-        let mut w = init_work(index, rows, err);
+        let mut w = init_work(index, rows, &mut *err);
         return_on_error!(err, w.cost);
         let (mut hybrid_used, mut matched_cube, mut residual_frac) = (false, 0, 0.0);
         if let Some(facts) = prepare_and_match(
@@ -683,7 +689,7 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
     err: *mut SiftErrBuf,
 ) -> CSiftDerivedPreaggCost {
     unsafe {
-        let mut w = init_work(index, rows, err);
+        let mut w = init_work(index, rows, &mut *err);
         return_on_error!(err, w.cost);
         let mut map_cov = CSiftMapCubeCoverage {
             dim_direct: true,
@@ -848,13 +854,19 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
                 w.cost.coverage = cov_frac;
                 w.cand.coverage = cov_frac;
                 w.cost.cost_veto = true;
-                refuse_cand(&w.cand, AGG_REFUSE_COST, ri.relname, false, err);
+                refuse_cand(&w.cand, AGG_REFUSE_COST, ri.relname, false, &mut *err);
                 return w.cost;
             }
         }
         if !map_cov.cal_aligned {
             w.cost.shape_veto = true;
-            refuse_cand(&w.cand, AGG_REFUSE_DERIVED_SHAPE, ri.relname, true, err);
+            refuse_cand(
+                &w.cand,
+                AGG_REFUSE_DERIVED_SHAPE,
+                ri.relname,
+                true,
+                &mut *err,
+            );
             return w.cost;
         }
         price_matched_cube(

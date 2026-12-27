@@ -75,8 +75,8 @@ pub unsafe extern "C" fn sift_rs_unit_release_cb(arg: *mut c_void) {
 pub unsafe fn sift_cseg_unit_release(seg: *mut SiftColSegmentC) {
     unsafe { unit_give_back((*seg).priv_ptr) };
 }
-pub unsafe fn sift_cseg_unit_bytes(seg: *const SiftColSegmentC) -> usize {
-    unsafe { (*(*seg).priv_ptr).unitcap }
+pub unsafe fn sift_cseg_unit_bytes(seg: &SiftColSegmentC) -> usize {
+    unsafe { (*seg.priv_ptr).unitcap }
 }
 pub(crate) unsafe fn cseg_unit_room_impl(
     seg: *mut SiftColSegmentC,

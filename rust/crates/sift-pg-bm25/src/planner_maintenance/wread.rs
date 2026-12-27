@@ -470,7 +470,7 @@ pub(crate) unsafe fn wbuf_open_st(
 }
 pub(crate) unsafe fn wbuf_next_st(
     r: *mut c_void,
-    doc: *mut CSiftWbufDoc,
+    doc: &mut CSiftWbufDoc,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

@@ -21,6 +21,7 @@ use crate::scope::store::pg::{
 };
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 #[unsafe(no_mangle)]
@@ -113,7 +114,7 @@ pub unsafe extern "C" fn sift_f2s_read_members(
         if !pairs.is_null() {
             let (mut m, mut k) = (0i64, 0i64);
             sift_scope_spool_sort(pairs);
-            while sift_scope_spool_next(pairs, &mut m, &mut k) {
+            while sift_scope_spool_next(&mut *pairs, &mut m, &mut k) {
                 pg_rs_call(index, |eb| sift_host_check_interrupts(eb));
                 let sel = sift_f2s_selected_key(r_ptr.cast(), k);
                 if !sift_f2s_member_add(r_ptr.cast(), m, sel) {
@@ -146,13 +147,16 @@ pub(crate) unsafe fn sift_f2s_merge_pairs(
                     crate::try_status!(sift_host_check_interrupts(eb));
                     sift_rs_f2a_spm_member_at(&*pm, i, &mut sp, eb)
                 });
-                if pass == 0 && ch.n > 0 && sift_rs_f2b_i64_in_sorted(ch.keys, ch.n, sp.id) {
+                if pass == 0
+                    && ch.n > 0
+                    && sift_rs_f2b_i64_in_sorted(opt_slice(ch.keys, ch.n as usize), sp.id)
+                {
                     continue;
                 }
                 for j in sp.first..sp.end {
                     let (mut ord, mut key) = (0u32, 0i64);
                     pg_global::call(|eb| {
-                        crate::try_status!(sift_rs_f2a_spm_ordinal_at(pm, j, &mut ord, eb));
+                        crate::try_status!(sift_rs_f2a_spm_ordinal_at(&*pm, j, &mut ord, eb));
                         sift_rs_f2a_spm_key_of(pm, ord, &mut key, eb)
                     });
                     sift_scope_spool_put(pairs, sp.id, key);

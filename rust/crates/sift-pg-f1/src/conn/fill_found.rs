@@ -40,8 +40,8 @@ pub unsafe fn sift_rs_conn_stale_one(
     now_lineage: u64,
     horizon: u32,
     rows: f64,
-    st: *const SiftConnStampC,
-    stale_out: *mut bool,
+    st: &SiftConnStampC,
+    stale_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sr = *st;

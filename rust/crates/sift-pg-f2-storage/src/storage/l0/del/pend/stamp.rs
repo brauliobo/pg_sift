@@ -127,8 +127,8 @@ pub unsafe fn sift_r3_pend_del_unpair(
     recs: *mut CPendDelRec,
     n: c_int,
     spare: c_int,
-    keep: *mut *mut CPendDelRec,
-    nkeep: *mut c_int,
+    keep: &mut *mut CPendDelRec,
+    nkeep: &mut c_int,
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn sift_r3_pend_del_read_chain(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_r3_pend_del_trim_settled(
+pub fn sift_r3_pend_del_trim_settled(
     rel: *mut sift_abi::HostRel,
     part_id: u32,
     head: u32,
@@ -391,7 +391,7 @@ pub unsafe fn sift_r3_pend_del_passthrough(
     a3: *mut c_void,
     a4: c_int,
     a5: u32,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

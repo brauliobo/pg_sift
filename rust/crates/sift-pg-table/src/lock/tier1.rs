@@ -89,7 +89,7 @@ pub unsafe fn tbl_rowlock_acquire_impl(
                 fn drop(&mut self) {
                     sift_rowlock_chunks_release();
                     unsafe {
-                        sift_hold_done(self.o);
+                        sift_hold_done(&mut *self.o);
                         sift_mx_free(&mut self.outside.seen);
                     }
                 }
@@ -190,7 +190,7 @@ pub unsafe fn tbl_rowlock_acquire_impl(
                                 let mut om = -1;
                                 for i in 0..c_int::from((*e).nholders) {
                                     if (*e).holders[i as usize].xid == my_xid {
-                                        om = sift_hold_mode(e, i);
+                                        om = sift_hold_mode(&*e, i);
                                         break;
                                     }
                                 }
@@ -259,7 +259,7 @@ pub unsafe fn sift_tbl_rowlock_lower(rel: *mut sift_abi::HostRel, tid: u64, prev
                     if prev_mode < 0 {
                         sift_hold_drop(e, i);
                     } else {
-                        sift_hold_set_mode(e, i, prev_mode);
+                        sift_hold_set_mode(&mut *e, i, prev_mode);
                     }
                 }
             }
@@ -320,12 +320,12 @@ fn held_entry(
         }
     }
 }
-unsafe fn with_held_entry(
+fn with_held_entry(
     rel: *mut sift_abi::HostRel,
     tid: u64,
     f: impl FnOnce(*mut RowLockEntry),
 ) -> Result<(), sift_host::SiftError> {
-    let k = key_of(unsafe { sift_r3_t1_rel_loc(rel) }, tid);
+    let k = key_of(sift_r3_t1_rel_loc(rel), tid);
     let mut si = 0;
     let e = held_entry(&k, &mut si)?;
     if e.is_null() {
@@ -529,8 +529,8 @@ pub unsafe fn sift_tbl_rowlock_clear_lockers(rel: *mut sift_abi::HostRel) {
         sweep_all(last_locker_in_cb, (&raw mut loc).cast());
     }
 }
-pub unsafe fn sift_tbl_rowlock_is_escalated(rel: *mut sift_abi::HostRel) -> bool {
-    let loc = unsafe { sift_r3_t1_rel_loc(rel) };
+pub fn sift_tbl_rowlock_is_escalated(rel: *mut sift_abi::HostRel) -> bool {
+    let loc = sift_r3_t1_rel_loc(rel);
     sift_esc_rel_is_escalated(&loc)
 }
 pub unsafe extern "C" fn sift_tbl_rowlock_drop_rel(loc: *const RelFileLocator) {

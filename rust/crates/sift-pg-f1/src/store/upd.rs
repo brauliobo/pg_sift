@@ -190,18 +190,15 @@ pub extern "C" fn sift_store_dir_test_enter() {
     }
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_rs_f1_dir_test_chain_point(kind_out: *mut i32, updates_out: *mut i32) -> bool {
+pub fn sift_rs_f1_dir_test_chain_point(kind_out: &mut i32, updates_out: &mut i32) -> bool {
     if !sift_test_crash_chain.load(Ordering::Relaxed) || !dir_fault_match(false) {
         return false;
     }
-    unsafe {
-        if !kind_out.is_null() {
-            *kind_out = sift_test_crash_kind.load(Ordering::Relaxed);
-        }
-        if !updates_out.is_null() {
-            *updates_out = sift_test_dir_updates.load(Ordering::Relaxed);
-        }
-    }
+
+    *kind_out = sift_test_crash_kind.load(Ordering::Relaxed);
+
+    *updates_out = sift_test_dir_updates.load(Ordering::Relaxed);
+
     true
 }
 #[cfg(feature = "testing")]
@@ -241,23 +238,22 @@ pub unsafe fn sift_rs_f1_dir_test_books(updates_out: *mut i32) -> i32 {
     0
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_rs_f1_dir_test_point(
+pub fn sift_rs_f1_dir_test_point(
     after: bool,
-    kind_out: *mut i32,
-    msg_kind_out: *mut i32,
-    updates_out: *mut i32,
+    kind_out: &mut i32,
+    msg_kind_out: &mut i32,
+    updates_out: &mut i32,
 ) -> bool {
     let kind = sift_test_crash_kind.load(Ordering::Relaxed);
     if kind == 2 || (kind == 1 && after) || !dir_fault_here(after) {
         return false;
     }
-    unsafe {
-        sift_pg_base::guard::write_opt(kind_out, kind);
-        sift_pg_base::guard::write_opt(msg_kind_out, if after { 3 } else { 2 });
-        if !updates_out.is_null() {
-            *updates_out = sift_test_dir_updates.load(Ordering::Relaxed);
-        }
-    }
+
+    *kind_out = kind;
+    *msg_kind_out = if after { 3 } else { 2 };
+
+    *updates_out = sift_test_dir_updates.load(Ordering::Relaxed);
+
     true
 }
 #[unsafe(no_mangle)]

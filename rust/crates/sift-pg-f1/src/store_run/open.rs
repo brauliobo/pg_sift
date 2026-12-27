@@ -1,5 +1,6 @@
 use crate::common::host_out;
 use crate::store_run::*;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 pub(crate) unsafe fn sift_rs_f1_close(base: *mut c_void) -> Result<(), SiftError> {
     unsafe {
@@ -192,7 +193,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
                     for part in 0..3 {
                         let lf = sift_f1_member_leaf(&*m, part);
                         let slot = read_slot(&mut *(sp), &*lay.leaf.add(lf as usize));
-                        sift_f1_member_bind(m, part, slot);
+                        sift_f1_member_bind(&mut *m, part, slot);
                     }
                     let gatt = (*lay.leaf.add(sift_f1_member_leaf(&*m, 0) as usize)).attno as i16;
                     (*sp).col_mem[i] = m;
@@ -369,7 +370,7 @@ unsafe fn bind_columns(sp: *mut SiftF1SrcC) -> Result<(), SiftError> {
 }
 unsafe fn bind_elems(
     sp: *mut SiftF1SrcC,
-    spec: *const SiftF1ElemSpecC,
+    spec: &[SiftF1ElemSpecC],
     n: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -377,10 +378,7 @@ unsafe fn bind_elems(
             (*sp).nelem = n;
             ((*sp).cx, &*(*sp).lay)
         };
-        for (a, esp) in sift_pg_base::guard::opt_slice(spec, n.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
+        for (a, esp) in spec.iter().enumerate() {
             let elems = f1_elems_new_impl(cx, esp, lay)?;
             let group = read_slot(&mut *(sp), &*lay.leaf.add(esp.group_leaf as usize));
             let mut se = SiftF1SrcElemsC {
@@ -456,7 +454,11 @@ pub(crate) unsafe fn f1_source_open_impl(
             (*sp).lay = lay;
             src_open_pre_try(s, scan.bridge)?;
             bind_columns(sp)?;
-            bind_elems(sp, scan.elem, scan.nelem)?;
+            bind_elems(
+                sp,
+                opt_slice(scan.elem, scan.nelem.max(0) as usize),
+                scan.nelem,
+            )?;
             src_open_mid_try(s, quals)?;
             (*sp).delta.snapshot = snap;
             (*sp).delta.source = s;

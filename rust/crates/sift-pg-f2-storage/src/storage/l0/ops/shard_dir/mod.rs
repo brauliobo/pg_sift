@@ -127,8 +127,8 @@ pub(crate) unsafe fn sift_r3_l0s_gc_lock_shards(
 }
 pub(crate) use crate::f2::storage::l0::gc_retire::sift_l0_gc_unlock_shards as sift_r3_l0s_gc_unlock_shards;
 #[inline]
-pub unsafe fn sift_r3_l0s_shm_lock_init(lock: *mut c_void, tranche: c_int) {
-    unsafe { crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_init(lock, tranche) };
+pub fn sift_r3_l0s_shm_lock_init(lock: *mut c_void, tranche: c_int) {
+    crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_init(lock, tranche);
 }
 pub use crate::f2::storage::build::core::build::{
     sift_r3_bld_lwlock_acquire as sift_r3_l0s_shm_lock,
@@ -163,7 +163,7 @@ pub unsafe fn sift_r3_l0s_dir_totals_try(
     dir: CL0ShardDirData,
     follow_draining: bool,
     out: *mut CL0Totals,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {

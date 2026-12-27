@@ -319,7 +319,7 @@ pub(crate) fn payload_pages(bytes: u64) -> u64 {
 pub(crate) unsafe fn enter_temp_mcxt_vac(
     rel: *mut HostRel,
     name: *const c_char,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> Result<(*mut sift_abi::HostMemCtx, *mut sift_abi::HostMemCtx), SiftStatus> {
     let (cx, old) = unsafe { crate::scope::store::pg_leaf::enter_temp_mcxt(name, err)? };
     let st = unsafe { sift_pg_horizon_vac_begin(rel, err) };

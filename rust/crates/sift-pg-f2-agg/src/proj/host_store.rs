@@ -54,7 +54,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_base(
     plan_p: *mut *const c_void,
     sort_kind: bool,
     out: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     {
         unsafe { sift_r3_pg_host_base_build(h, plan_p, sort_kind, out, err) };
@@ -74,7 +74,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_r3_pg_host_assert_plan_hydrated(plan, err);
+        sift_r3_pg_host_assert_plan_hydrated(plan, &mut *err);
         if err_failed(err) {
             return finish_out(out, err, false);
         }
@@ -84,11 +84,11 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
             err,
             if !heap.is_null() {
                 sift_r3_pg_host_scan_rest_col(
-                    h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, err,
+                    h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, &mut *err,
                 )
             } else {
                 sift_r3_pg_host_scan_rest_table(
-                    h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, err,
+                    h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, &mut *err,
                 )
             },
         )
@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
 pub(crate) unsafe fn sift_r3_rs_f2_store_par_plan(
     s: *mut c_void,
     out: *mut c_void,
-    err: *mut SiftErrBuf,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     {
         unsafe { sift_r3_pg_store_par_plan(s, out, err) };
@@ -121,7 +121,7 @@ pub(crate) unsafe fn sift_r3_rs_f2_store_par_stream(
         finish_out(
             out,
             err,
-            sift_r3_pg_store_par_stream(s, bytes, emit, arg, err),
+            sift_r3_pg_store_par_stream(s, bytes, emit, arg, &mut *err),
         )
     }
 }

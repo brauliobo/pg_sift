@@ -25,7 +25,8 @@ use crate::track::{INVALID_OID, SIFT_TOMB_CURRENT, SiftTombC, SiftTombChanC, Tra
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32, eb: *mut SiftErrBuf) -> SiftStatus {
+use sift_pg_base::guard::opt_slice;
+pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut tbls = [0u32; 512];
         let lc = crate::pg_value!(pg::raw::maint_relation_get_index_list(
@@ -165,7 +166,7 @@ pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32, eb: *mut SiftErrBuf) ->
 }
 pub(crate) unsafe fn sift_r3_trk_reconcile_remove(
     index: *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut nblocks = 0u32;
@@ -206,7 +207,7 @@ pub(crate) unsafe fn sift_r3_trk_index_open(
     oid: u32,
     lockmode: c_int,
     out_idx: *mut *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_cpg_index_open(oid, lockmode, out_idx, eb) }
 }
@@ -222,7 +223,7 @@ pub(crate) unsafe fn sift_r3_trk_index_close(
 pub(crate) unsafe fn sift_r3_trk_hear_has_any(
     index: *mut HostRel,
     out_has: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut trigs = ptr::null_mut();
@@ -252,7 +253,7 @@ pub(crate) unsafe fn sift_r3_trk_snap_check(
     base_xid: u32,
     own: bool,
     out_ok: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut ends = false;
@@ -281,7 +282,7 @@ pub(crate) unsafe fn sift_r3_trk_check_err(
     heap: *mut HostRel,
     is_ctid: bool,
     why: *const c_char,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let rname = CStr::from_ptr(sift_cpg_rel_name(heap)).to_string_lossy();
@@ -316,7 +317,7 @@ pub(crate) unsafe fn sift_r3_dv_init(
     index: *mut HostRel,
     old_rel: *mut c_void,
     out: *mut DvCutInitC,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut xid = 0u32;
@@ -351,7 +352,7 @@ pub(crate) unsafe fn sift_r3_dv_slot_cut_val(
     cut_name: bool,
     out_isnull: &mut bool,
     out_val: *mut i64,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::slot_getsomeattrs(
@@ -383,7 +384,7 @@ pub(crate) unsafe fn sift_r3_dv_dir_read(
     out_partial: &mut bool,
     out_segs: &mut *mut TrackSegInfoC,
     out_nsegs: *mut c_int,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = crate::pg_value!(pg::raw::col_key_range_by(
@@ -407,10 +408,7 @@ pub(crate) unsafe fn sift_r3_dv_dir_read(
                 return st;
             }
             let dst = arr.cast::<TrackSegInfoC>();
-            for (i, e) in sift_pg_base::guard::opt_slice(segs, nsegs as usize)
-                .iter()
-                .enumerate()
-            {
+            for (i, e) in opt_slice(segs, nsegs as usize).iter().enumerate() {
                 *dst.add(i) = TrackSegInfoC {
                     seg_gen: e.seg_gen,
                     ndocs: e.ndocs,
@@ -453,7 +451,7 @@ pub(crate) unsafe fn sift_r3_dv_append_many(
 pub(crate) unsafe fn sift_r3_dv_lock_tomb(
     index: *mut HostRel,
     lock: bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if lock {
@@ -468,7 +466,7 @@ pub(crate) unsafe fn sift_r3_dv_stamp_format(
     index: *mut HostRel,
     log: *mut HostF1Log,
     fmt: u8,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (cxt, dir_slot) = {
@@ -510,7 +508,7 @@ pub(crate) unsafe fn sift_r3_dv_encode_into(
             unit,
             xid,
             cid,
-            rows,
+            opt_slice(rows, nrows as usize),
             nrows,
         );
     }
@@ -537,14 +535,14 @@ pub(crate) unsafe fn sift_r3_dv_mem_begin(
 }
 pub(crate) unsafe fn sift_r3_dv_mem_check(
     mt: &mut SiftMemTrackerC,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_r3_mem_assert_within(mt, eb) }
 }
-pub(crate) unsafe fn sift_r3_dv_test_phase_wait(eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_dv_test_phase_wait(eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::delete_wait(eb) }.0
 }
-pub(crate) unsafe fn sift_r3_rows_register_hooks(eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_rows_register_hooks(eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::raw::rowmemo_reset(eb).0 }
 }
 pub(crate) fn sift_r3_rows_test_no_track() -> bool {
@@ -561,7 +559,7 @@ pub(crate) unsafe fn sift_r3_rows_trigger_index(
     out_h0: &mut u32,
     out_h1: &mut u32,
     out_live: *mut bool,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut idx = INVALID_OID;
@@ -641,11 +639,11 @@ pub(crate) unsafe fn sift_r3_rows_table_open(
     oid: u32,
     lockmode: c_int,
     out_rel: *mut *mut HostRel,
-    eb: *mut SiftErrBuf,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { sift_cpg_table_open(oid, lockmode, out_rel, eb) }
 }
-pub(crate) unsafe fn sift_r3_rows_trigger_protocol_err(eb: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_rows_trigger_protocol_err(eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         ereport_b2(
             PG_ERROR,
