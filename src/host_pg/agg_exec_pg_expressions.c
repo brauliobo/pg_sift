@@ -164,27 +164,11 @@ sift_ile_copy_list(const List *arg0, uint64 *out, SiftErrBuf *err)
 	return status;
 }
 
-extern SiftStatus sift_ile_nth_int(const List *arg0, uint64 arg1, uint64 *out);
-SiftStatus
-sift_ile_nth_int(const List *arg0, uint64 arg1, uint64 *out)
-{
-	out[0] = ((uint64)(int64)list_nth_int(arg0, (int)arg1));
-	return SIFT_STATUS_OK;
-}
-
 extern SiftStatus sift_ile_set_int(List *arg0, uint64 arg1, uint64 arg2, uint64 *out);
 SiftStatus
 sift_ile_set_int(List *arg0, uint64 arg1, uint64 arg2, uint64 *out)
 {
 	out[0] = (((list_nth_cell(arg0, (int)arg1)->int_value = (int)arg2), 0));
-	return SIFT_STATUS_OK;
-}
-
-extern SiftStatus sift_ile_set_pointer(List *arg0, uint64 arg1, void *arg2, uint64 *out);
-SiftStatus
-sift_ile_set_pointer(List *arg0, uint64 arg1, void *arg2, uint64 *out)
-{
-	out[0] = (((list_nth_cell(arg0, (int)arg1)->ptr_value = arg2), 0));
 	return SIFT_STATUS_OK;
 }
 
@@ -202,17 +186,6 @@ sift_ile_int_list(const int *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 	}
 	SIFT_HOST_CATCH();
 	return status;
-}
-
-extern SiftStatus sift_ile_list_ints(uint64 arg0, int *arg1, uint64 arg2, uint64 *out);
-SiftStatus
-sift_ile_list_ints(uint64 arg0, int *arg1, uint64 arg2, uint64 *out)
-{
-	int n = list_length(P(const List, arg0));
-	for (int i = 0; i < n && i < (int)arg2; i++)
-		arg1[i] = list_nth_int(P(const List, arg0), i);
-	out[0] = ((uint64)n);
-	return SIFT_STATUS_OK;
 }
 
 extern SiftStatus sift_ile_var(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5,
@@ -418,14 +391,6 @@ SiftStatus
 sift_ile_constants(uint64 *out)
 {
 	out[0] = (p2(out, (uint64)(int64)FirstLowInvalidHeapAttributeNumber, (uint64)(int64)INDEX_VAR));
-	return SIFT_STATUS_OK;
-}
-
-extern SiftStatus sift_ile_targets(const Plan *arg0, uint64 *out);
-SiftStatus
-sift_ile_targets(const Plan *arg0, uint64 *out)
-{
-	out[0] = (U(arg0->targetlist));
 	return SIFT_STATUS_OK;
 }
 

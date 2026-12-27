@@ -683,7 +683,6 @@ SiftStatus sift_pg_maint_elog_2_5_2(int64 i_1, uint64 u_1, uint64 u_2, SiftErrBu
 	return status;
 }
 SiftStatus sift_pg_maint_dsm_try(void *p_1, uint64 *u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) sift_dsm_try(p_1, (Size) (*u_0), u_1 == 0 ? pacer_tel_init_cb : table_init_cb)); }
-SiftStatus sift_pg_maint_sift_backend_visit(void *p_0, void *p_1, void *p_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = ((SiftBackendVisit) p_0) (p_1, p_2)); }
 SiftStatus sift_pg_maint_mem_budget_bytes(int64 i_1, int64 i_2, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, (int) i_1, (int) i_2)); }
 SiftStatus sift_pg_maint_horizon(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = U64FromFullTransactionId(sift_horizon(p_0))); }
 SiftStatus
@@ -845,7 +844,6 @@ SiftStatus sift_pg_maint_commit_transaction_command(SiftErrBuf *err) { SIFT_LEAF
 SiftStatus sift_pg_maint_push_active_snapshot(SiftErrBuf *err) { SIFT_LEAF_TRY(PushActiveSnapshot(GetTransactionSnapshot())); }
 SiftStatus sift_pg_maint_pop_active_snapshot(SiftErrBuf *err) { SIFT_LEAF_TRY(PopActiveSnapshot()); }
 SiftStatus sift_pg_maint_maint_storage_failed(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_maint_storage_failed(p_0, p_1)); }
-SiftStatus sift_pg_maint_maint_rescan_db(SiftErrBuf *err) { SIFT_LEAF_TRY(sift_maint_rescan_db()); }
 SiftStatus sift_pg_maint_relation_close(void *p_0, int64 i_1, SiftErrBuf *err) { SIFT_LEAF_TRY(relation_close(p_0, (LOCKMODE) i_1)); }
 SiftStatus sift_pg_maint_index_close(void *p_0, int64 i_1, SiftErrBuf *err) { SIFT_LEAF_TRY(index_close(p_0, (LOCKMODE) i_1)); }
 SiftStatus sift_pg_maint_require_writable(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_require_writable(p_0)); }

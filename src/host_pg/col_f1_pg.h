@@ -75,15 +75,6 @@
 		return _cf_st; \
 	} while (0)
 
-typedef struct CpgCall
-{
-	void	   *p[6];
-	int64		i[6];
-	uint64		u[6];
-	double		d[2];
-	bool		b[4];
-} CpgCall;
-
 #define CF_CALL(rel, expr) SIFT_RS_CALL((rel), (expr))
 
 #define CF_RET(rel, ty, init, expr) \

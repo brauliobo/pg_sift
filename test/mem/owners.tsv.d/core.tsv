@@ -41,7 +41,7 @@ host_pg/agg_exec_pg_distinct.c		sift_tourn_note_add sift_tourn_note_frontier sif
 host_pg/agg_exec_pg_executor.c	allocate	sift_ile_alloc sift_ile_rank sift_ile_visibility
 host_pg/agg_exec_pg_executor.c	loop	sift_ile_slot
 host_pg/agg_exec_pg_expr.c	loop*3	sift_pgexpr_eval_mask
-host_pg/agg_exec_pg_expressions.c	loop	sift_ile_int_list sift_ile_list_ints
+host_pg/agg_exec_pg_expressions.c	loop	sift_ile_int_list
 host_pg/agg_exec_pg_first.c	allocate	sift_pg_ps_init_datum_col
 host_pg/agg_exec_pg_first.c	allocate loop	sift_pg_gtopk_init sift_pg_gtopk_sort_init
 host_pg/agg_exec_pg_first.c	allocate loop*3	sift_pg_first_init
@@ -84,7 +84,8 @@ host_pg/agg_exec_pg_scan.c	allocate	sift_scan_pg_attrs sift_scan_pg_open
 host_pg/agg_exec_pg_scan.c	loop	sift_scan_pg_detach
 host_pg/agg_exec_pg_sort_gpu.c	allocate loop	bsort_copy_row
 host_pg/agg_exec_pg_sort_gpu.c	allocate*4 loop*2	sift_bsort_tuple_init
-host_pg/agg_exec_pg_sort_gpu.c	loop	sift_fuse_derived sift_fuse_params sift_tgv_bsort_tuple_cmp tgv_ints_to_bms
+host_pg/agg_exec_pg_sort_gpu.c	loop	sift_fuse_derived sift_fuse_params tgv_ints_to_bms
+host_pg/agg_exec_pg_sort_gpu.c	loop*2	sift_tgv_bsort_tuple_cmp
 host_pg/agg_exec_pg_sql.c	allocate	sift_sql_pg_hash_init
 host_pg/agg_exec_pg_sql.c	allocate loop	sift_sql_pg_cost sift_sql_pg_open
 host_pg/agg_exec_pg_sql.c	loop	shard_sum

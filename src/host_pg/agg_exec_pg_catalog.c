@@ -136,19 +136,6 @@ sift_ile_relkind(uint64 arg0, uint64 *out, SiftErrBuf *err)
 	return status;
 }
 
-extern SiftStatus sift_ile_relname(uint64 arg0, uint64 *out, SiftErrBuf *err);
-SiftStatus
-sift_ile_relname(uint64 arg0, uint64 *out, SiftErrBuf *err)
-{
-	SiftStatus status;
-	SIFT_HOST_TRY(err, status)
-	{
-		out[0] = (U(get_rel_name((Oid)arg0)));
-	}
-	SIFT_HOST_CATCH();
-	return status;
-}
-
 extern SiftStatus sift_ile_width(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err);
 SiftStatus
 sift_ile_width(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)

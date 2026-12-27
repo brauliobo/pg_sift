@@ -114,8 +114,6 @@ typedef struct SiftBackendActivity
 	TimestampTz activity_at;
 } SiftBackendActivity;
 
-typedef bool (*SiftBackendVisit) (const SiftBackendActivity *s, void *arg);
-
 /* What a maintenance worker last saw (sift_internal.maint_pacer): the running backends it counted, the mode it decided and the delay of a P1 step under it; FULL, 0 and 0 before the first look */
 typedef struct SiftPacerSnapshot
 {

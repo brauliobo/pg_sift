@@ -336,13 +336,6 @@ SiftStatus sift_pg_plan_datum_get_float8(uint64 *u_0, uint64 *u_1, SiftErrBuf *e
 		(*u_0) = isfinite(v) && DatumGetBool(DirectFunctionCall2(numeric_eq, (Datum) (*u_0), DirectFunctionCall1(float8_numeric, Float8GetDatum(v))));
 	);
 }
-SiftStatus sift_pg_plan_barrier_init(void *p_0, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(
-		SiftJoinParDsm *dsm = p_0;
-
-		BarrierInit(&dsm->build_barrier, 0);
-	);
-}
 SiftStatus sift_pg_plan_barrier_attach(void *p_0, int64 *i_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(
 		SiftJoinParDsm *dsm = p_0;
@@ -680,16 +673,6 @@ SiftStatus sift_pg_plan_agg_text_cost(void *p_0, uint64 *u_0, uint64 *u_1, SiftE
 	);
 }
 SiftStatus sift_pg_plan_strip_disable_cost(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = f64_u64(sift_strip_disable_cost(sift_agg_dim_cost(NULL, p_0, NULL)))); }
-SiftStatus sift_pg_plan_agg_text_cost_21_8(void *p_0, uint64 *u_0, uint64 *u_1, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(
-		const AggPlan *p = p_0;
-		{
-			double		touch = 1.0;
-			(*u_1) = f64_u64(sift_agg_text_cost(p->root, p->rel, p->text, p->text_quals, p->text_queries, &touch));
-			(*u_0) = f64_u64(touch);
-		}
-	);
-}
 SiftStatus sift_pg_plan_get_tle_by_resno(void *p_0, int64 i_1, uint64 *u_0, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(
 		const TargetEntry *tle = get_tle_by_resno(((const Plan *) p_0)->targetlist, (AttrNumber) i_1);
