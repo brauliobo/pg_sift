@@ -102,9 +102,9 @@ pub fn key_marks_aux_bytes(buf: &[u8]) -> u64 {
 /// Preserves v2 sub-granule marks only when every input carries v2 with the same `time_col`.
 pub fn concat_key_marks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
     if blobs.is_empty() {
-        return Err(SiftError::InvalidParam {
-            msg: "cannot concatenate empty key marks list".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "cannot concatenate empty key marks list",
+        ));
     }
     let first = SiftKeyMarksHdr::decode(blobs[0])?;
     let has_hi = (first.flags & SIFT_KEY_MARKS_HAS_HI) != 0;
@@ -123,20 +123,16 @@ pub fn concat_key_marks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
             || h.key_bytes != first.key_bytes
             || ((h.flags & SIFT_KEY_MARKS_HAS_HI) != 0) != has_hi
         {
-            return Err(SiftError::CorruptIndex {
-                msg: "incompatible key marks sections in concat".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "incompatible key marks sections in concat",
+            ));
         }
         let base_len = key_marks_base_size(h.ngranules, h.key_bytes, has_hi);
         let i_sub =
             h.version == SIFT_KEY_MARKS_VERSION_V2 && (h.flags & SIFT_KEY_MARKS_SUBGRAN) != 0;
         if !i_sub {
             if (blob.len() as u64) != base_len {
-                return Err(SiftError::CorruptIndex {
-                    msg: "truncated v1 key marks in concat".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index("truncated v1 key marks in concat"));
             }
             all_sub = false;
         } else {
@@ -145,10 +141,7 @@ pub fn concat_key_marks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
                 || (blob.len() as u64)
                     < base_len + (SiftKeySubMarksHdr::WIRE_SIZE as u64) + off_bytes
             {
-                return Err(SiftError::CorruptIndex {
-                    msg: "truncated v2 key marks in concat".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index("truncated v2 key marks in concat"));
             }
             let sh = SiftKeySubMarksHdr::decode(&blob[base_len as usize..])?;
             let stride = key_marks_sub_stride(h.key_bytes, sh.time_col);
@@ -157,10 +150,7 @@ pub fn concat_key_marks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
                 + off_bytes
                 + u64::from(sh.total_sub) * u64::from(stride);
             if sh.frame_rows != SIFT_KEY_SUBGRAN_ROWS || (blob.len() as u64) != expected {
-                return Err(SiftError::CorruptIndex {
-                    msg: "malformed v2 key marks in concat".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index("malformed v2 key marks in concat"));
             }
             if i == 0 {
                 sub_time_col = sh.time_col;
@@ -174,10 +164,11 @@ pub fn concat_key_marks(blobs: &[&[u8]]) -> Result<Vec<u8>, SiftError> {
         total_base += base_len - (SiftKeyMarksHdr::WIRE_SIZE as u64);
     }
 
-    let ng = u32::try_from(total_ng).map_err(|_| SiftError::Limit {
-        msg: "concatenated key marks granule count overflows u32".to_owned(),
-        detail: String::new(),
-        hint: "Reduce part count.".to_owned(),
+    let ng = u32::try_from(total_ng).map_err(|_| {
+        SiftError::limit(
+            "concatenated key marks granule count overflows u32",
+            "Reduce part count.",
+        )
     })?;
     if total_sub > u64::from(u32::MAX) {
         all_sub = false;

@@ -401,10 +401,9 @@ fn renum_step(n: u64, ctx: &RenumCtx) -> Result<u64, SiftError> {
                         return Ok(Some(s1_ast_q(19, x, SIFT_AGG_PGX_RELID, 0, 0, k + 1)?[0]));
                     }
                 }
-                return Err(SiftError::InvalidParam {
-                    msg: "a column of an expression of the aggregate scan is not among its inputs"
-                        .into(),
-                });
+                return Err(SiftError::invalid(
+                    "a column of an expression of the aggregate scan is not among its inputs",
+                ));
             }
         }
         Ok(None)
@@ -880,9 +879,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 r.out[0] = pg_node_list(&out_nodes, false)?;
             }
             _ => {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("s1_expr: unknown entry {entry}"),
-                });
+                return Err(SiftError::invalid(format!(
+                    "s1_expr: unknown entry {entry}"
+                )));
             }
         }
         Ok(())

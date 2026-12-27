@@ -316,9 +316,7 @@ pub unsafe fn sift_rs_query_parse(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if out_q.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_query_parse: null output".to_owned(),
-            });
+            return Err(SiftError::invalid("sift_query_parse: null output"));
         }
         let qlim = lim.as_ref().copied().unwrap_or_default().to_query_limits();
         let bytes = opt_slice(src.cast::<u8>(), len.max(0) as usize);
@@ -339,9 +337,9 @@ pub unsafe fn sift_rs_query_parse_any(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if out_q.is_null() || srcs.is_null() || lens.is_null() || n <= 0 {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_query_parse_any: invalid arguments".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_query_parse_any: invalid arguments",
+            ));
         }
         let qlim = query_lim_from_ptr(lim);
         let nu = n as usize;
@@ -354,14 +352,14 @@ pub unsafe fn sift_rs_query_parse_any(
             let l = len_slice[i].max(0) as usize;
             total_bytes = total_bytes.saturating_add(l as u64);
             if total_bytes > qlim.query_any_bytes as u64 {
-                return Err(SiftError::Limit {
-                    msg: "sift query array is too long".to_owned(),
-                    detail: format!(
-                        "The queries have {total_bytes} bytes, the maximum is {}.",
-                        qlim.query_any_bytes
-                    ),
-                    hint: "Search fewer terms or split the query.".to_owned(),
-                });
+                return Err(SiftError::limit(
+                    "sift query array is too long",
+                    "Search fewer terms or split the query.",
+                )
+                .with_detail(format!(
+                    "The queries have {total_bytes} bytes, the maximum is {}.",
+                    qlim.query_any_bytes
+                )));
             }
             let bytes = opt_slice(src_slice[i].cast::<u8>(), l);
             let q = parse_query_bytes_with_limits(bytes, total_leaves, qlim, utf8)?;
@@ -406,14 +404,10 @@ pub unsafe fn sift_rs_query_analyze(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (Some(raw_q), Some(an)) = (raw.as_ref(), a.as_ref()) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_query_analyze: null input".to_owned(),
-            });
+            return Err(SiftError::invalid("sift_query_analyze: null input"));
         };
         if out_q.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_query_analyze: null output".to_owned(),
-            });
+            return Err(SiftError::invalid("sift_query_analyze: null output"));
         }
         let limits = lim.as_ref().copied().unwrap_or_default();
         let qlim = limits.to_query_limits();
@@ -445,13 +439,13 @@ pub unsafe fn sift_rs_query_weigh(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let raw_q = raw.as_mut().ok_or_else(|| SiftError::InvalidParam {
-                msg: "sift_query_weigh: null query".to_owned(),
-            })?;
+            let raw_q = raw
+                .as_mut()
+                .ok_or_else(|| SiftError::invalid("sift_query_weigh: null query"))?;
             if nf <= 0 || names.is_null() || weights.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_query_weigh: invalid field weights".to_owned(),
-                });
+                return Err(SiftError::invalid(
+                    "sift_query_weigh: invalid field weights",
+                ));
             }
             let qlim = query_lim_from_ptr(lim);
             let nfu = nf as usize;
@@ -487,13 +481,10 @@ pub unsafe fn sift_rs_query_deparse(
     utf8: bool,
     out_str: *mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let cq = unsafe { q.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_query_deparse: null query".to_owned(),
-    })?;
+    let cq = unsafe { q.as_ref() }
+        .ok_or_else(|| SiftError::invalid("sift_query_deparse: null query"))?;
     if out_str.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_query_deparse: null output".to_owned(),
-        });
+        return Err(SiftError::invalid("sift_query_deparse: null output"));
     }
     let rust_q = Query {
         root: unsafe { c_node_to_rust(cq.root) },

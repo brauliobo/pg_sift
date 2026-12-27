@@ -123,10 +123,9 @@ pub fn pop_list_head_in_buf(
 ) -> Result<(SiftFsmExtent, Option<u32>), SiftError> {
     let mut lp = FsmListPage::decode(page, cls)?;
     let Some(ext) = lp.entries.pop() else {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("The allocator has no free extent of class {cls}."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The allocator has no free extent of class {cls}."
+        )));
     };
     let emptied_next = if lp.entries.is_empty() {
         Some(lp.next_blk)
@@ -288,13 +287,10 @@ pub fn append_mvcc_release_in_buf(
     let hdr = SiftFsmPageHeader::decode(&head_buf[SIFT_PAGE_DATA_OFFSET..])?;
     let old_n = hdr.nentries as usize;
     if old_n + extents.len() > SIFT_FSM_QUEUE_CAP {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The queue of released extents has no room for {}: no room was made for them.",
-                extents.len()
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The queue of released extents has no room for {}: no room was made for them.",
+            extents.len()
+        )));
     }
     let dir = if (hdr.flags & SIFT_FSM_PAGE_DIRECTORY) != 0 {
         let dir_off = SIFT_PAGE_DATA_OFFSET + SIFT_FSM_PAGE_HDR_SIZE + old_n * SIFT_FSM_EXTENT_SIZE;

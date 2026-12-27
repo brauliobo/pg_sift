@@ -587,16 +587,12 @@ allow / 1_048_576.0
         } else {
             format!("{:.0} MB", rm / 1_048_576.0)
         };
-        return Err(SiftError::Limit {
-msg: format!(
+        return Err(SiftError::limit(format!(
 "sift_col index \"{fname}\": the rows of the build need about {:.0} MB of temporary files",
 need / 1_048_576.0
-),
-detail: format!(
+), "Raise temp_file_limit, set temp_tablespaces to a disk with more room, or free space on it.").with_detail(format!(
 "temp_file_limit allows {lim_s}, and the temporary tablespaces have room for {rm_s} (half of what they have free)."
-),
-hint: "Raise temp_file_limit, set temp_tablespaces to a disk with more room, or free space on it.".into(),
-});
+)));
     }
     unsafe {
         *spill_run_rows_out = run_rows;

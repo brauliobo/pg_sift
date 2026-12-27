@@ -19,10 +19,7 @@ const SIFT_WBUFPAGE_SPANS: u16 = 0x0002;
 
 #[inline]
 fn corrupt(msg: String) -> SiftError {
-    SiftError::CorruptIndex {
-        msg,
-        detail: String::new(),
-    }
+    SiftError::corrupt_index(msg)
 }
 
 /// Host page-advancement callback for `WbufReaderDriver`.

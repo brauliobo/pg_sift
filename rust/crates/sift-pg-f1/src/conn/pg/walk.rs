@@ -575,12 +575,10 @@ pub unsafe extern "C" fn sift_f1_found_leaf(
             let cr = conn_rel_info(index)?;
             if c < 0 || c >= cr.i32s_4 {
                 let im = rel_meta_info(index)?;
-                return Err(SiftError::Invariant {
-                    msg: format!(
-                        "index {} has no connection {c} to read the found flag of",
-                        im.oid
-                    ),
-                });
+                return Err(SiftError::invariant(format!(
+                    "index {} has no connection {c} to read the found flag of",
+                    im.oid
+                )));
             }
             let idx = *cr.p1.cast::<c_int>().add(c as usize);
             out = (*lay).leaf.add(idx as usize);

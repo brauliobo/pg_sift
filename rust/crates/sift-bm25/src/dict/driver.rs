@@ -32,10 +32,7 @@ pub const SQ_FUZZY: i32 = 4;
 
 #[inline]
 fn corrupt_dict(detail: String) -> SiftError {
-    SiftError::CorruptIndex {
-        msg: "sift dictionary is corrupted".to_owned(),
-        detail,
-    }
+    SiftError::corrupt_index("sift dictionary is corrupted").with_detail(detail)
 }
 
 /// Host I/O hooks for `DictWriterState`.
@@ -98,13 +95,9 @@ impl DictWriterState {
         hlen += used;
         let total = (hlen as u64) + (self.blk.len() as u64);
         if total > u64::from(max_block_bytes) {
-            return Err(SiftError::Limit {
-                msg: format!(
+            return Err(SiftError::limit(format!(
                     "sift: a dictionary block takes {total} bytes, over the {max_block_bytes} that its header holds"
-                ),
-                detail: format!("The block holds {} terms.", self.nblk),
-                hint: String::new(),
-            });
+                ), String::new()).with_detail(format!("The block holds {} terms.", self.nblk)));
         }
         hdr[0] = (total & 0xff) as u8;
         hdr[1] = ((total >> 8) & 0xff) as u8;
@@ -134,20 +127,16 @@ impl DictWriterState {
         max_block_bytes: u32,
     ) -> Result<(), SiftError> {
         if term.is_empty() || term.len() > SIFT_MAX_TERM_BYTES {
-            return Err(SiftError::Invariant {
-                msg: format!(
-                    "sift: dictionary terms must be non-empty, at most {SIFT_MAX_TERM_BYTES} bytes and strictly ascending"
-                ),
-            });
+            return Err(SiftError::invariant(format!(
+                "sift: dictionary terms must be non-empty, at most {SIFT_MAX_TERM_BYTES} bytes and strictly ascending"
+            )));
         }
         let mut shared = 0usize;
         if self.has_prev {
             if self.prev.as_slice().cmp(term) != Ordering::Less {
-                return Err(SiftError::Invariant {
-                    msg: format!(
-                        "sift: dictionary terms must be non-empty, at most {SIFT_MAX_TERM_BYTES} bytes and strictly ascending"
-                    ),
-                });
+                return Err(SiftError::invariant(format!(
+                    "sift: dictionary terms must be non-empty, at most {SIFT_MAX_TERM_BYTES} bytes and strictly ascending"
+                )));
             }
             if self.nblk != 0 {
                 let lim = self.prev.len().min(term.len());
@@ -159,25 +148,21 @@ impl DictWriterState {
         let inl = (meta.flags & SIFT_TERM_INLINE) != 0;
         let expected_off = align4(self.post_end);
         if !inl && meta.post_off != expected_off {
-            return Err(SiftError::Invariant {
-                msg: format!(
-                    "sift: term blob at {}, expected {expected_off}",
-                    meta.post_off
-                ),
-            });
+            return Err(SiftError::invariant(format!(
+                "sift: term blob at {}, expected {expected_off}",
+                meta.post_off
+            )));
         }
         if self.nblk == 0 {
             let pfx = prefix8(term);
             if self.dict_len > dict_max {
-                return Err(SiftError::Limit {
-                    msg: format!(
+                return Err(SiftError::limit(
+                    format!(
                         "sift: segment dictionary exceeds {}",
                         if self.fmt64 { "256 GB" } else { "4 GB" }
                     ),
-                    detail: String::new(),
-                    hint: "Partition the table so that each index holds fewer distinct terms."
-                        .to_owned(),
-                });
+                    "Partition the table so that each index holds fewer distinct terms.".to_owned(),
+                ));
             }
             if self.nidx.is_multiple_of(SIFT_DICT_ROOT_FANOUT as u64) {
                 self.root.push(pfx);
@@ -716,13 +701,11 @@ impl DictIterState {
             host.unlock_stream();
             if let Some(b) = lo {
                 if b.len() > SIFT_MAX_TERM_BYTES + 1 {
-                    return Err(SiftError::Invariant {
-                        msg: format!(
-                            "sift: dictionary iterator lower bound {} exceeds {} bytes",
-                            b.len(),
-                            SIFT_MAX_TERM_BYTES + 1
-                        ),
-                    });
+                    return Err(SiftError::invariant(format!(
+                        "sift: dictionary iterator lower bound {} exceeds {} bytes",
+                        b.len(),
+                        SIFT_MAX_TERM_BYTES + 1
+                    )));
                 }
                 it.lo.extend_from_slice(b);
             }
@@ -774,13 +757,11 @@ impl DictIterState {
                         return Ok(None);
                     }
                     if next_lo.len() > SIFT_MAX_TERM_BYTES + 1 {
-                        return Err(SiftError::Invariant {
-                            msg: format!(
-                                "sift: dictionary iterator skip bound {} exceeds {} bytes",
-                                next_lo.len(),
-                                SIFT_MAX_TERM_BYTES + 1
-                            ),
-                        });
+                        return Err(SiftError::invariant(format!(
+                            "sift: dictionary iterator skip bound {} exceeds {} bytes",
+                            next_lo.len(),
+                            SIFT_MAX_TERM_BYTES + 1
+                        )));
                     }
                     self.lo = next_lo;
                     sought = true;
@@ -872,9 +853,9 @@ impl TermMatcherState {
                 lo = raw_prefix.to_vec();
             }
             _ => {
-                return Err(SiftError::Invariant {
-                    msg: format!("sift: query node kind {kind} has no term matcher"),
-                });
+                return Err(SiftError::invariant(format!(
+                    "sift: query node kind {kind} has no term matcher"
+                )));
             }
         }
         let skips = kind == SQ_FUZZY;

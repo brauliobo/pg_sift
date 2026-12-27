@@ -205,9 +205,9 @@ pub(crate) unsafe fn journal_make(
         while lineage == 0 {
             let rr = pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 1).try_run()?;
             if !rr.b0 {
-                return Err(SiftError::Invariant {
-                    msg: "sift: could not generate a journal id".into(),
-                });
+                return Err(SiftError::invariant(
+                    "sift: could not generate a journal id",
+                ));
             }
             lineage = rr.u64s_0;
         }

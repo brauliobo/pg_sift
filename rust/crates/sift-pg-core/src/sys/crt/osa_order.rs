@@ -75,9 +75,8 @@ pub unsafe fn osa_mode_count_run(
     kept_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let t = (tbl.cast::<ModeTable>().as_mut()).ok_or_else(|| SiftError::InvalidParam {
-            msg: "null ModeTable".into(),
-        })?;
+        let t = (tbl.cast::<ModeTable>().as_mut())
+            .ok_or_else(|| SiftError::invalid("null ModeTable"))?;
         let mut host = CModeHost(PgHost::new(ctx, cb));
         let kept = t.count_pair(&mut host, sid, value, count)?;
         if let Some(p) = kept_out.as_mut() {
@@ -91,9 +90,8 @@ pub unsafe fn osa_mode_spill_run(
     ctx: *mut c_void,
     cb: PgOpCb,
 ) -> Result<(), SiftError> {
-    let t = unsafe { tbl.cast::<ModeTable>().as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "null ModeTable".into(),
-    })?;
+    let t = unsafe { tbl.cast::<ModeTable>().as_ref() }
+        .ok_or_else(|| SiftError::invalid("null ModeTable"))?;
     let mut host = CModeHost(PgHost::new(ctx, cb));
     t.spill(&mut host)
 }
@@ -103,9 +101,8 @@ pub unsafe fn osa_mode_finish_run(
     cb: PgOpCb,
     nsid: u32,
 ) -> Result<(), SiftError> {
-    let t = unsafe { tbl.cast::<ModeTable>().as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "null ModeTable".into(),
-    })?;
+    let t = unsafe { tbl.cast::<ModeTable>().as_ref() }
+        .ok_or_else(|| SiftError::invalid("null ModeTable"))?;
     let mut host = CModeHost(PgHost::new(ctx, cb));
     t.finish(&mut host, nsid)
 }

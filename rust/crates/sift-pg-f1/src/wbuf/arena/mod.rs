@@ -104,11 +104,7 @@ thread_local! {
 }
 #[inline]
 fn limit_err(msg: impl Into<String>) -> SiftError {
-    SiftError::Limit {
-        msg: msg.into(),
-        detail: String::new(),
-        hint: String::new(),
-    }
+    SiftError::limit(msg, String::new())
 }
 fn arena_get() -> Result<*mut ArenaC, SiftError> {
     let cached = ALOCAL.with(|c| c.borrow().arena);

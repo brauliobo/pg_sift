@@ -599,14 +599,18 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
 pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
         if (*g).spilled {
-            return Err(sift_host::SiftError::Invariant {
-                msg: "a state whose tables went to the spill was recycled".into(),
-            });
+            return Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::Invariant {
+                    msg: "a state whose tables went to the spill was recycled".into(),
+                },
+            ));
         }
         if (*g).fold_owed {
-            return Err(sift_host::SiftError::Invariant {
-                msg: "a state was recycled before its grouping sets were summed".into(),
-            });
+            return Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::Invariant {
+                    msg: "a state was recycled before its grouping sets were summed".into(),
+                },
+            ));
         }
         let (nsets, spec) = ((*g).nsets, (*g).spec);
         let naggs = (*spec).naggs;
@@ -645,10 +649,12 @@ pub(crate) unsafe fn native_group_reset_state(
     unsafe {
         let codes_in_flight = (*g).codes_in_flight;
         if mode != AGG_RESET_SPILL && codes_in_flight {
-            return Err(sift_host::SiftError::Invariant {
-                msg: "the values of the groups were given back while a batch holds their codes"
-                    .into(),
-            });
+            return Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::Invariant {
+                    msg: "the values of the groups were given back while a batch holds their codes"
+                        .into(),
+                },
+            ));
         }
         if mode == AGG_RESET_RECYCLE as i32 {
             recycle_sets(g)?;

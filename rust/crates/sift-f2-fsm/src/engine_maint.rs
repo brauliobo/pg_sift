@@ -138,11 +138,10 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         let mut root = FsmRootPage::decode(tx.page(s1))?;
         if root.slabs.len() > SIFT_FSM_ROOT_SLABS {
             tx.abort();
-            return Err(SiftError::Prereq {
-                msg: "root slab table full before replay fence".to_owned(),
-                detail: String::new(),
-                hint: "Spill a root slab first.".to_owned(),
-            });
+            return Err(SiftError::prereq(
+                "root slab table full before replay fence",
+                "Spill a root slab first.",
+            ));
         }
         if record_replay_fence(
             &mut root,
@@ -194,9 +193,9 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
                     break;
                 }
                 if in_slab {
-                    let k = dir.find(&root, blk).ok_or_else(|| SiftError::Invariant {
-                        msg: "slab vanished during struct drain".to_owned(),
-                    })?;
+                    let k = dir
+                        .find(&root, blk)
+                        .ok_or_else(|| SiftError::invariant("slab vanished during struct drain"))?;
                     let owner = dir.owner_blk(k);
                     let new_chain =
                         owner != BlockNo::new(SIFT_FSM_BLKNO) && !touched_chains.contains(&owner);
@@ -218,12 +217,12 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         let can_unlink = unlink_head && actual == hp.entries.len();
         let mut unlinked = false;
         if can_unlink {
-            let k = dir
-                .find(&root, head_blk)
-                .ok_or_else(|| SiftError::CorruptIndex {
-                    msg: format!("structural head block {} outside slabs", head_blk.as_u32()),
-                    detail: String::new(),
-                })?;
+            let k = dir.find(&root, head_blk).ok_or_else(|| {
+                SiftError::corrupt_index(format!(
+                    "structural head block {} outside slabs",
+                    head_blk.as_u32()
+                ))
+            })?;
             let owner = dir.owner_blk(k);
             let new_chain =
                 owner != BlockNo::new(SIFT_FSM_BLKNO) && !touched_chains.contains(&owner);
@@ -410,12 +409,9 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
 
         let mut new_page_blks = Vec::with_capacity(need_pages);
         for _ in 0..need_pages {
-            let blk = self
-                .take_meta_block_tx()?
-                .ok_or_else(|| SiftError::CorruptIndex {
-                    msg: "failed to allocate replacement list page during reclaim".to_owned(),
-                    detail: String::new(),
-                })?;
+            let blk = self.take_meta_block_tx()?.ok_or_else(|| {
+                SiftError::corrupt_index("failed to allocate replacement list page during reclaim")
+            })?;
             new_page_blks.push(blk);
         }
 

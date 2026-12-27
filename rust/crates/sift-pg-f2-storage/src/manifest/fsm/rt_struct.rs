@@ -137,10 +137,9 @@ pub(crate) unsafe fn walk_struct_queue_inner(
         || q.reserved != 0
         || bad_fence
     {
-        return Err(SiftError::CorruptIndex {
-            msg: "The structural queue disagrees with the allocator root.".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(
+            "The structural queue disagrees with the allocator root.",
+        ));
     }
     unsafe {
         sift_rs_fsm_validate_struct_entries((*out).v.add(first), (*out).n - first, q.struct_epoch)
@@ -169,9 +168,9 @@ pub(crate) fn prepare_struct_tail_inner(c: &mut CFsmCtx, n: c_int) -> Result<(),
         let q = fsm_struct_mut(root);
         let blk = slab_take_inner(c.rel, &mut x.raw, root)?;
         if blk == INVALID_BLOCK_NUMBER {
-            return Err(SiftError::Invariant {
-                msg: "the allocator reserves a page for the structural queue".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "the allocator reserves a page for the structural queue",
+            ));
         }
         if q.tail == INVALID_BLOCK_NUMBER {
             q.head = blk;
@@ -591,9 +590,9 @@ pub(crate) fn reclaim_struct_batch_inner(
             ctx_exclusive_inner(c)?;
             claim_slab_inner(c)?;
             if !prepare_replay_fence_inner(c, false)? {
-                return Err(SiftError::Invariant {
-                    msg: "claiming a slab makes room for the structural replay fence".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "claiming a slab makes room for the structural replay fence",
+                ));
             }
         }
         let (mut freed, mut root_lsn) = (0u64, 0u64);

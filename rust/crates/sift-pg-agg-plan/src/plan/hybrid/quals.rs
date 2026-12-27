@@ -104,10 +104,9 @@ pub fn map_var_step(node: u64, ctx: u64) -> Result<u64, SiftError> {
                     None => vatt,
                 };
                 if att < 0 {
-                    return Err(SiftError::InvalidParam {
-                        msg: "sift: a column of a qual of the hybrid scan is not in its store"
-                            .into(),
-                    });
+                    return Err(SiftError::invalid(
+                        "sift: a column of a qual of the hybrid scan is not in its store",
+                    ));
                 }
                 let vt = pg_op(6, v, 0, 0)?;
                 let vtm = pg_op(6, v, 0, 1)? as i32 as i64;
@@ -448,9 +447,9 @@ fn ext_eval(
                 });
                 Ok((false, false))
             }
-            _ => Err(SiftError::InvalidParam {
-                msg: "sift: a standard qual is no extended one".into(),
-            }),
+            _ => Err(SiftError::invalid(
+                "sift: a standard qual is no extended one",
+            )),
         }
     }
 }
@@ -581,9 +580,9 @@ pub fn hybrid_open(sh: u64, estate: u64, heap: u64) -> Result<*mut RustHybState,
             }
             _ => {
                 if is_table {
-                    return Err(SiftError::InvalidParam {
-                        msg: "sift: a sift_table takes only standard quals in a hybrid scan".into(),
-                    });
+                    return Err(SiftError::invalid(
+                        "sift: a sift_table takes only standard quals in a hybrid scan",
+                    ));
                 }
                 // SAFETY: `first_p` covers `col + 1`.
                 let leaf = unsafe { *first_p.add((col + 1) as usize) };

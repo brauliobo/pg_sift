@@ -114,26 +114,25 @@ pub fn parse_and_validate_fields_max(
                 .iter()
                 .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
         {
-            return Err(SiftError::InvalidParam {
-                msg: format!("invalid sift field names \"{names}\""),
-            });
+            return Err(SiftError::invalid(format!(
+                "invalid sift field names \"{names}\""
+            )));
         }
         if out.iter().any(|existing: &String| existing == part) {
-            return Err(SiftError::InvalidParam {
-                msg: format!("duplicate sift field \"{part}\""),
-            });
+            return Err(SiftError::invalid(format!(
+                "duplicate sift field \"{part}\""
+            )));
         }
         out.push(part.to_owned());
     }
     if out.len() > max_fields || names.len() >= SIFT_FIELDS_BYTES {
-        return Err(SiftError::Limit {
-            msg: format!(
+        return Err(SiftError::limit(
+            format!(
                 "a sift index has at most {max_fields} fields of at most {} bytes of names",
                 SIFT_FIELDS_BYTES - 1
             ),
-            detail: String::new(),
-            hint: "Index fewer sections, or give them shorter names; sift.field_query weighs the ones that remain.".to_owned(),
-        });
+            "Index fewer sections, or give them shorter names; sift.field_query weighs the ones that remain.",
+        ));
     }
     Ok(out)
 }

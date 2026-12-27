@@ -108,31 +108,25 @@ pub unsafe fn sift_rs_fsm_release_guard_check_batch(
         return Ok(());
     }
     if ext.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_release_guard_check_batch: ext pointer must not be null".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "sift_rs_fsm_release_guard_check_batch: ext pointer must not be null",
+        ));
     }
     let slice = unsafe { slice::from_raw_parts(ext, n as usize) };
     let mut ranges = Vec::with_capacity(slice.len());
     for e in slice {
         if e.nblocks == 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "A release of {} blocks at block {} is not a range of blocks that can be freed.",
-                    e.nblocks, e.start
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "A release of {} blocks at block {} is not a range of blocks that can be freed.",
+                e.nblocks, e.start
+            )));
         }
         let r = ExtentRange::new(BlockNo::new(e.start), e.nblocks).map_err(|_| {
-                SiftError::CorruptIndex {
-                    msg: format!(
-                        "A release of {} blocks at block {} is not a range of blocks that can be freed.",
-                        e.nblocks, e.start
-                    ),
-                    detail: String::new(),
-                }
-            })?;
+            SiftError::corrupt_index(format!(
+                "A release of {} blocks at block {} is not a range of blocks that can be freed.",
+                e.nblocks, e.start
+            ))
+        })?;
         ranges.push(r);
     }
     release_guard_check_batch(&ranges)
@@ -148,18 +142,18 @@ pub unsafe fn sift_rs_fsm_coalesce_and_cut(
     unsafe {
         let _f = || {
             if out_n.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_rs_fsm_coalesce_and_cut: out_n must not be null".to_owned(),
-                });
+                return Err(SiftError::invalid(
+                    "sift_rs_fsm_coalesce_and_cut: out_n must not be null",
+                ));
             }
             if n == 0 {
                 *out_n = 0;
                 return Ok(());
             }
             if in_ext.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_rs_fsm_coalesce_and_cut: in_ext must not be null".to_owned(),
-                });
+                return Err(SiftError::invalid(
+                    "sift_rs_fsm_coalesce_and_cut: in_ext must not be null",
+                ));
             }
             let src = slice::from_raw_parts(in_ext, n);
             let mut ranges = Vec::with_capacity(n);
@@ -181,19 +175,17 @@ pub unsafe fn sift_rs_fsm_coalesce_and_cut(
             }
             *out_n = pieces.len();
             if pieces.len() > out_cap {
-                return Err(SiftError::Range {
-                    msg: format!(
-                        "coalesced piece count {} exceeds output capacity {}",
-                        pieces.len(),
-                        out_cap
-                    ),
-                });
+                return Err(SiftError::range(format!(
+                    "coalesced piece count {} exceeds output capacity {}",
+                    pieces.len(),
+                    out_cap
+                )));
             }
             if !pieces.is_empty() {
                 if out_ext.is_null() {
-                    return Err(SiftError::InvalidParam {
-                        msg: "sift_rs_fsm_coalesce_and_cut: out_ext must not be null".to_owned(),
-                    });
+                    return Err(SiftError::invalid(
+                        "sift_rs_fsm_coalesce_and_cut: out_ext must not be null",
+                    ));
                 }
                 sift_pg_base::guard::write_slice(out_ext, pieces.as_ref());
             }

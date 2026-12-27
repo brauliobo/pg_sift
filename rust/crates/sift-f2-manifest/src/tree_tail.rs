@@ -92,10 +92,9 @@ impl PartDirTreeState {
     ) -> Result<Self, SiftError> {
         let top = usize::from(root_level);
         if top > SIFT_PARTDIR_MAX_LEVEL as usize {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("invalid partdir level {root_level}"),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "invalid partdir level {root_level}"
+            )));
         }
         let mut lvl: [Vec<OldNode>; SIFT_PARTDIR_MAX_LEVEL as usize + 1] =
             core::array::from_fn(|_| Vec::new());
@@ -248,9 +247,9 @@ impl PartDirTreeState {
                 let hi = offsets[i + 1] as usize;
                 let built = write_leaf_run(&ents[lo..hi])?;
                 if built.len() != 1 {
-                    return Err(SiftError::Invariant {
-                        msg: "combined multi-leaf publish changed leaf count".to_owned(),
-                    });
+                    return Err(SiftError::invariant(
+                        "combined multi-leaf publish changed leaf count",
+                    ));
                 }
                 refs[leaves_idx[i] as usize] = built[0];
             }
@@ -259,9 +258,9 @@ impl PartDirTreeState {
             let built = write_leaf_run(ents)?;
             if self.sparse {
                 if built.len() != span || span != 1 {
-                    return Err(SiftError::Invariant {
-                        msg: "a change that read one path of the partition directory changed the number of its leaves".to_owned(),
-                    });
+                    return Err(SiftError::invariant(
+                        "a change that read one path of the partition directory changed the number of its leaves",
+                    ));
                 }
                 let mut refs = self.leaves.clone();
                 refs[first] = built[0];
@@ -434,13 +433,10 @@ pub fn match_partdir_range(
                 if k.pack_count >= SIFT_PACK_COUNT_BASE
                     && child_pack_count(k) != child_pack.min(SIFT_PACKED_MIN_BATCH)
                 {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "Block {blk}: the packing candidate count for partition directory block {} does not match its entries.",
-                            k.child_blk
-                        ),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "Block {blk}: the packing candidate count for partition directory block {} does not match its entries.",
+                        k.child_blk
+                    )));
                 }
                 found = child_found;
                 if found {
@@ -639,12 +635,10 @@ pub fn plan_tail_edit(
     }
     if set_col_delta {
         if !new_col_delta.is_sane() {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "the column delta anchor of partition {} is not valid",
-                    ent.part_id
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "the column delta anchor of partition {} is not valid",
+                ent.part_id
+            )));
         }
         view.col_delta = new_col_delta;
         view.has_col_delta = new_col_delta.has_chain();
@@ -658,14 +652,13 @@ pub fn plan_tail_edit(
         }
     }
     if view.has_col_delta && ent.nparts == 0 {
-        return Err(SiftError::Prereq {
-            msg: format!(
+        return Err(SiftError::prereq(
+            format!(
                 "partition {} would keep a column delta chain and have no part",
                 ent.part_id
             ),
-            detail: String::new(),
-            hint: "The edit that drops the last part of a partition clears its chain.".to_owned(),
-        });
+            "The edit that drops the last part of a partition clears its chain.",
+        ));
     }
 
     let need = view.l0_head.is_valid() || view.pd_head.is_valid() || view.has_col_delta;
@@ -724,9 +717,9 @@ pub fn eval_fast_add_path(
 ) -> Result<Option<u64>, SiftError> {
     for p in add_parts {
         if (p.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
-            return Err(SiftError::Invariant {
-                msg: "a packed descriptor must replace an existing generation".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "a packed descriptor must replace an existing generation",
+            ));
         }
     }
     let eligible = f21

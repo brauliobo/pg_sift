@@ -61,9 +61,9 @@ pub unsafe extern "C" fn sift_rs_init(cpu: *const SiftRsCpu, err: *mut SiftErrBu
     sift_pg_base::guard::install_panic_hook();
     let f = || {
         if cpu.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_init: cpu pointer must not be null".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_init: cpu pointer must not be null",
+            ));
         }
         #[cfg(feature = "host-embed")]
         sift_rs_register_host();

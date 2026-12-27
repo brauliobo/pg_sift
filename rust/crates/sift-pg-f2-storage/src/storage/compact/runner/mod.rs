@@ -297,13 +297,15 @@ pub unsafe fn sift_rs_compact_read_inputs(
                 match by_gen.binary_search_by_key(&want, |&(g, _)| g) {
                     Ok(pos) => parts.add(by_gen[pos].1 * PART_DESC_SIZE).cast::<c_void>(),
                     Err(_) => {
-                        return Err(sift_host::SiftError::HostPropagate {
-                            msg: format!(
-                                "sift: partition {part_id} has no part of generation {want}"
-                            ),
-                            detail: String::new(),
-                            hint: String::new(),
-                        });
+                        return Err(sift_host::SiftError::new(
+                            sift_host::SiftErrorKind::HostPropagate {
+                                msg: format!(
+                                    "sift: partition {part_id} has no part of generation {want}"
+                                ),
+                                detail: String::new(),
+                                hint: String::new(),
+                            },
+                        ));
                     }
                 }
             };

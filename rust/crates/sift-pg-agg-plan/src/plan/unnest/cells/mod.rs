@@ -140,12 +140,10 @@ pub unsafe fn filter_cols(
                 continue;
             }
             if !bound {
-                return Err(SiftError::Invariant {
-                    msg: format!(
-                        "the FILTER clause {} of the aggregate scan of relation {} is not compiled",
-                        f, spec.relid
-                    ),
-                });
+                return Err(SiftError::invariant(format!(
+                    "the FILTER clause {} of the aggregate scan of relation {} is not compiled",
+                    f, spec.relid
+                )));
             }
             for p in 0..cl.npred as usize {
                 cols |= 1u64 << (cl.pred[p].vec as u32);

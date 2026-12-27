@@ -237,11 +237,10 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                     if adm {
                         hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
                         if bl_dsm_fail(c"l0_hot_flush") {
-                            return Err(SiftError::Limit {
-                            msg: "sift test: the part of a hot flush was written and its publication failed (l0_hot_flush)".to_owned(),
-                            detail: String::new(),
-                            hint: String::new(),
-                        });
+                            return Err(SiftError::limit(
+                                "sift test: the part of a hot flush was written and its publication failed (l0_hot_flush)",
+                                String::new(),
+                            ));
                         }
                         if !shm.is_null() {
                             let _got = sift_pg_base::guard::host_out(false, |output, eb| {

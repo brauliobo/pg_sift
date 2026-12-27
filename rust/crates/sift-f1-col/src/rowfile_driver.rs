@@ -198,9 +198,9 @@ impl<B: RowBuf> RowFileDriver<B> {
         if host.decompress(host.alg(), packed, self.blk.as_mut_slice())? {
             return Ok(());
         }
-        Err(SiftError::Invariant {
-            msg: format!("sift_col build: a block of {what} does not decompress"),
-        })
+        Err(SiftError::invariant(format!(
+            "sift_col build: a block of {what} does not decompress"
+        )))
     }
 
     fn load_next_block<H: RowFileHost<Buf = B>>(

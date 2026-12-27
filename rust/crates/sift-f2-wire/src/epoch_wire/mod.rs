@@ -214,10 +214,10 @@ impl<'a> SortedEpochs<'a> {
     pub fn validate(epochs: &'a [SiftDerivedEpoch]) -> Result<Self, SiftError> {
         for pair in epochs.windows(2) {
             if pair[0].key() >= pair[1].key() {
-                return Err(SiftError::CorruptIndex {
-                    msg: "unordered or duplicate EpochTree entries".to_owned(),
-                    detail: format!("prev={:?} next={:?}", pair[0].key(), pair[1].key()),
-                });
+                return Err(
+                    SiftError::corrupt_index("unordered or duplicate EpochTree entries")
+                        .with_detail(format!("prev={:?} next={:?}", pair[0].key(), pair[1].key())),
+                );
             }
         }
         Ok(Self { epochs })
@@ -335,13 +335,10 @@ crate::impl_wire_codec!(
             || (v.flags & !EPOCH_TREE_FLAG_LZ4) != 0
             || v.reserved != 0
         {
-            return Err(SiftError::CorruptIndex {
-                msg: "invalid Format 2.5 EpochTreePageHdr".to_owned(),
-                detail: format!(
+            return Err(SiftError::corrupt_index("invalid Format 2.5 EpochTreePageHdr").with_detail(format!(
                     "magic=0x{:08x} flags=0x{:x} reserved={}",
                     v.magic, v.flags, v.reserved
-                ),
-            });
+                )));
         }
     }
 );

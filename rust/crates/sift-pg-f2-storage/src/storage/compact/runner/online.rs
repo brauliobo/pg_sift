@@ -178,12 +178,10 @@ impl OnlineHost for PgCompact<'_> {
                 u8::from(packed)
             })?;
             if packed == 2 {
-                return Err(SiftError::InvalidParam {
-                    msg: format!(
-                        "sift: partition {} is not in the manifest",
-                        self.job.part_id
-                    ),
-                });
+                return Err(SiftError::invalid(format!(
+                    "sift: partition {} is not in the manifest",
+                    self.job.part_id
+                )));
             }
             let unsettled: Vec<bool> = (0..self.ninputs)
                 .map(|i| (*self.job.ins.add(i)).dead.unsettled)

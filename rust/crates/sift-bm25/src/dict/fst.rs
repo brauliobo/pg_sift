@@ -244,16 +244,17 @@ impl FstBuilder {
         hash_fn: Option<&F>,
     ) -> Result<(), SiftError> {
         if term.is_empty() || term.len() > SIFT_MAX_TERM_BYTES {
-            return Err(SiftError::InvalidParam {
-                msg: format!("FST term length {} out of bounds", term.len()),
-            });
+            return Err(SiftError::invalid(format!(
+                "FST term length {} out of bounds",
+                term.len()
+            )));
         }
         let mut lcp = 0usize;
         if self.has_terms {
             if term <= self.prev.as_slice() {
-                return Err(SiftError::Invariant {
-                    msg: "FST terms must arrive in strictly ascending byte order".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "FST terms must arrive in strictly ascending byte order",
+                ));
             }
             while lcp < self.prev.len() && lcp < term.len() && self.prev[lcp] == term[lcp] {
                 lcp += 1;
@@ -361,10 +362,10 @@ impl<'a> FstView<'a> {
     /// Opens and validates an FST from raw payload bytes (including trailing 8-byte `root_off`).
     pub fn open_slice(data: &'a [u8]) -> Result<Self, SiftError> {
         if data.len() < 8 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("sift FST payload is truncated ({} bytes)", data.len()),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "sift FST payload is truncated ({} bytes)",
+                data.len()
+            )));
         }
         let body_len = data.len() - 8;
         let root_off = u64::from_le_bytes([
@@ -378,10 +379,9 @@ impl<'a> FstView<'a> {
             data[body_len + 7],
         ]);
         if root_off != u64::MAX && root_off >= body_len as u64 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("sift FST root offset {root_off} exceeds payload {body_len}"),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "sift FST root offset {root_off} exceeds payload {body_len}"
+            )));
         }
         Ok(Self {
             body: &data[..body_len],

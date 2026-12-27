@@ -151,11 +151,10 @@ pub(crate) unsafe fn sift_rs_f2b_lz4_pack(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if len >= MAX_ALLOC_SIZE as u64 {
-            return Err(SiftError::Limit {
-                msg: "scope summary hot header exceeds size limit".to_owned(),
-                detail: String::new(),
-                hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-            });
+            return Err(SiftError::limit(
+                "scope summary hot header exceeds size limit",
+                "Use fewer keys per member or cluster the scope.",
+            ));
         }
         let len_usize = len as usize;
         let has_lz4 = len_usize > 0 && sift_host_colz_available(SIFT_CC_ALG_LZ4);

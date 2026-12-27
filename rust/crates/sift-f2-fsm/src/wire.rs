@@ -145,9 +145,9 @@ pub const fn class_floor(nblocks: u64) -> usize {
 /// Smallest size class `c` whose block count `>= nblocks`, or `Err(Limit)`.
 pub(crate) fn class_ceil(nblocks: u32) -> Result<usize, SiftError> {
     if nblocks == 0 {
-        return Err(SiftError::InvalidParam {
-            msg: "extent allocation size must be non-zero".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "extent allocation size must be non-zero",
+        ));
     }
     for c in 0..SIFT_FSM_NCLASSES {
         if nblocks <= class_blocks(c) {
@@ -261,10 +261,12 @@ impl Default for SiftFsmMetaPageData {
 impl SiftFsmMetaPageData {
     pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
         if buf.len() < SIFT_FSM_META_SIZE {
-            return Err(SiftError::CorruptIndex {
-                msg: "FSM root header truncated".to_owned(),
-                detail: format!("need {SIFT_FSM_META_SIZE} bytes, got {}", buf.len()),
-            });
+            return Err(
+                SiftError::corrupt_index("FSM root header truncated").with_detail(format!(
+                    "need {SIFT_FSM_META_SIZE} bytes, got {}",
+                    buf.len()
+                )),
+            );
         }
         let mut class_head = [0u32; SIFT_FSM_NCLASSES];
         let mut class_free_extents = [0u32; SIFT_FSM_NCLASSES];
@@ -295,9 +297,7 @@ impl SiftFsmMetaPageData {
 
     pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
         if dst.len() < SIFT_FSM_META_SIZE {
-            return Err(SiftError::InvalidParam {
-                msg: "FSM root header destination too short".to_owned(),
-            });
+            return Err(SiftError::invalid("FSM root header destination too short"));
         }
         put_le_u32(dst, 0, self.magic);
         put_le_u16(dst, 4, self.version);
@@ -344,10 +344,12 @@ pub struct SiftFsmSlab {
 impl SiftFsmSlab {
     pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
         if buf.len() < SIFT_FSM_SLAB_SIZE {
-            return Err(SiftError::CorruptIndex {
-                msg: "SiftFsmSlab truncated".to_owned(),
-                detail: format!("need {SIFT_FSM_SLAB_SIZE} bytes, got {}", buf.len()),
-            });
+            return Err(
+                SiftError::corrupt_index("SiftFsmSlab truncated").with_detail(format!(
+                    "need {SIFT_FSM_SLAB_SIZE} bytes, got {}",
+                    buf.len()
+                )),
+            );
         }
         Ok(Self {
             start: le_u32(buf, 0),
@@ -363,9 +365,7 @@ impl SiftFsmSlab {
 
     pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
         if dst.len() < SIFT_FSM_SLAB_SIZE {
-            return Err(SiftError::InvalidParam {
-                msg: "SiftFsmSlab destination too short".to_owned(),
-            });
+            return Err(SiftError::invalid("SiftFsmSlab destination too short"));
         }
         put_le_u32(dst, 0, self.start);
         put_le_u32(dst, 4, self.nblocks);
@@ -398,10 +398,7 @@ impl Default for SiftFsmRootV2 {
 impl SiftFsmRootV2 {
     pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
         if buf.len() < SIFT_FSM_ROOT_V2_SIZE {
-            return Err(SiftError::CorruptIndex {
-                msg: "SiftFsmRootV2 trailer truncated".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index("SiftFsmRootV2 trailer truncated"));
         }
         Ok(Self {
             quarantine_min_safexid: le_u64(buf, 0),
@@ -412,9 +409,7 @@ impl SiftFsmRootV2 {
 
     pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
         if dst.len() < SIFT_FSM_ROOT_V2_SIZE {
-            return Err(SiftError::InvalidParam {
-                msg: "SiftFsmRootV2 destination too short".to_owned(),
-            });
+            return Err(SiftError::invalid("SiftFsmRootV2 destination too short"));
         }
         put_le_u64(dst, 0, self.quarantine_min_safexid);
         put_le_u32(dst, 8, self.quarantine_min_count);
@@ -461,10 +456,7 @@ macro_rules! fsm_wire_codec {
         impl $ty {
             pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
                 if buf.len() < $size {
-                    return Err(SiftError::CorruptIndex {
-                        msg: $trunc.to_owned(),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index($trunc.to_owned()));
                 }
                 Ok(Self {
                     $( $field: $get(buf, $off), )*
@@ -473,9 +465,7 @@ macro_rules! fsm_wire_codec {
 
             pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
                 if dst.len() < $size {
-                    return Err(SiftError::InvalidParam {
-                        msg: $short.to_owned(),
-                    });
+                    return Err(SiftError::invalid($short.to_owned()));
                 }
                 $( $put(dst, $off, self.$field); )*
                 Ok(())
@@ -679,10 +669,10 @@ fsm_wire_codec!(
 pub(crate) fn validate_slab_bounds(slab: &SiftFsmSlab) -> Result<(), SiftError> {
     let end = u64::from(slab.start) + u64::from(slab.nblocks);
     if slab.nblocks == 0 || slab.nblocks > SIFT_FSM_META_SLAB || end > u64::from(u32::MAX) {
-        return Err(SiftError::CorruptIndex {
-            msg: "Metadata slab descriptor has invalid bounds.".to_owned(),
-            detail: format!("start={} nblocks={}", slab.start, slab.nblocks),
-        });
+        return Err(
+            SiftError::corrupt_index("Metadata slab descriptor has invalid bounds.")
+                .with_detail(format!("start={} nblocks={}", slab.start, slab.nblocks)),
+        );
     }
     Ok(())
 }

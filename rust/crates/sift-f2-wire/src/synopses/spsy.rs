@@ -95,10 +95,11 @@ impl SiftScopePlanSynopsisHdr {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
         if bytes.len() < Self::WIRE_SIZE {
-            return Err(SiftError::CorruptIndex {
-                msg: "SiftScopePlanSynopsisHdr truncated".to_owned(),
-                detail: format!("need {} bytes, got {}", Self::WIRE_SIZE, bytes.len()),
-            });
+            return Err(
+                SiftError::corrupt_index("SiftScopePlanSynopsisHdr truncated").with_detail(
+                    format!("need {} bytes, got {}", Self::WIRE_SIZE, bytes.len()),
+                ),
+            );
         }
         let mut stamps = [SiftScopeStampImage::default(); 3];
         for (i, st) in stamps.iter_mut().enumerate() {
@@ -175,9 +176,9 @@ impl SiftScopePlanSynopsisHdr {
 
     pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
         if dst.len() < Self::WIRE_SIZE {
-            return Err(SiftError::InvalidParam {
-                msg: "SiftScopePlanSynopsisHdr output buffer too short".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "SiftScopePlanSynopsisHdr output buffer too short",
+            ));
         }
         le::put_u32_at(dst, 0, self.magic);
         le::put_u16_at(dst, 4, self.version);
@@ -308,9 +309,7 @@ impl SiftScopePlanSynopsis {
             || usize::from(self.hdr.nrollups) > SIFT_SCOPE_LAYOUT_ROLLUPS
             || self.hdr.nrings > SIFT_SCOPE_TOPK_RINGS_CAP
         {
-            return Err(SiftError::InvalidParam {
-                msg: "SPSY header counts exceed wire limits".to_owned(),
-            });
+            return Err(SiftError::invalid("SPSY header counts exceed wire limits"));
         }
         let total = Self::wire_bytes(self.top_keys.len() as u16);
         let mut out = vec![0u8; total];
@@ -338,13 +337,12 @@ impl SiftScopePlanSynopsis {
             || usize::from(hdr.nrollups) > SIFT_SCOPE_LAYOUT_ROLLUPS
             || hdr.nrings > SIFT_SCOPE_TOPK_RINGS_CAP
         {
-            return Err(SiftError::CorruptIndex {
-                msg: "invalid SPSY header".to_owned(),
-                detail: format!(
+            return Err(
+                SiftError::corrupt_index("invalid SPSY header").with_detail(format!(
                     "magic=0x{:08x} version={} ntop_keys={}",
                     hdr.magic, hdr.version, hdr.ntop_keys
-                ),
-            });
+                )),
+            );
         }
         super::check_synopsis_len("SPSY", tail.len(), Self::wire_bytes(hdr.ntop_keys))?;
         super::check_synopsis_crc("SPSY", tail, SPSY_CRC_FROM, hdr.crc32c)?;

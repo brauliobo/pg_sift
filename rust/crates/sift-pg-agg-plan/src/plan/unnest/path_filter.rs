@@ -43,9 +43,7 @@ use sift_pg_agg_abi::agg::CSiftAggExt;
 fn lit_datum(typid: u32, lit: Option<&CLit>, iv: i64, fv: f64) -> Result<u64, SiftError> {
     match typid {
         TEXTOID => {
-            let l = lit.ok_or_else(|| SiftError::Invariant {
-                msg: "missing text literal".to_owned(),
-            })?;
+            let l = lit.ok_or_else(|| SiftError::invariant("missing text literal"))?;
             let mut tr = requests::Datum::default();
             tr.i32s[0] = 3;
             tr.i32s[1] = l.len;

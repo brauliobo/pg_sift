@@ -426,19 +426,20 @@ pub(crate) fn batch_check_key_inner(
     let blk = (key >> 16) as u32;
     let off = (key & 0xFFFF) as u32;
     if !b.keyed && block_sb(blk) != b.sb {
-        return Err(SiftError::InvalidParam {
-            msg: format!("sift_col: row {blk}/{off} is outside superblock {}", b.sb),
-        });
+        return Err(SiftError::invalid(format!(
+            "sift_col: row {blk}/{off} is outside superblock {}",
+            b.sb
+        )));
     }
     if !(1..=MAX_HEAP_TUPLES_PER_PAGE).contains(&off) {
-        return Err(SiftError::InvalidParam {
-            msg: format!("sift_col: row offset {off} is not a heap offset"),
-        });
+        return Err(SiftError::invalid(format!(
+            "sift_col: row offset {off} is not a heap offset"
+        )));
     }
     if !b.unsorted && !first && key <= prev {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_col: rows must be added in ascending TID order".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "sift_col: rows must be added in ascending TID order",
+        ));
     }
     Ok(())
 }

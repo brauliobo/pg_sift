@@ -94,24 +94,20 @@ impl VexprErrKind {
             | Self::FloatOverflow
             | Self::FloatUnderflow
             | Self::TimestampOutOfRange
-            | Self::DateOutOfRange => SiftError::Range {
-                msg: self.message().to_owned(),
-            },
+            | Self::DateOutOfRange => SiftError::range(self.message().to_owned()),
             Self::DivisionByZero
             | Self::FloatDivisionByZero
             | Self::NegativeSubstrLen
-            | Self::InvalidParameterValue(_) => SiftError::InvalidParam {
-                msg: self.message().to_owned(),
-            },
+            | Self::InvalidParameterValue(_) => SiftError::invalid(self.message().to_owned()),
             Self::NumericNanUnsupported => SiftError::unsupported(
                 self.message(),
                 "Run the statement with sift.enable_agg = off.",
             ),
-            Self::Host(h) => SiftError::HostPropagate {
+            Self::Host(h) => SiftError::new(sift_host::SiftErrorKind::HostPropagate {
                 msg: h.message.clone(),
                 detail: h.detail.clone(),
                 hint: h.hint.clone(),
-            },
+            }),
         }
     }
 }

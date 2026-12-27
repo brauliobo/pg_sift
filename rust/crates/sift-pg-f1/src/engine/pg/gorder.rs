@@ -442,12 +442,10 @@ unsafe extern "C" fn gw_fetch_exact(
                 if !found {
                     let im = rel_meta_info(p.index)?;
                     let blk = entry_block(t);
-                    return Err(SiftError::Invariant {
-                        msg: format!(
-                            "the heap holds no row at the address ({blk},{}) of an exact entry of index {}",
-                            t.ip_posid, im.oid
-                        ),
-                    });
+                    return Err(SiftError::invariant(format!(
+                        "the heap holds no row at the address ({blk},{}) of an exact entry of index {}",
+                        t.ip_posid, im.oid
+                    )));
                 }
                 *slot_out = p.xslot.cast();
                 Ok(())

@@ -443,9 +443,9 @@ unsafe fn prepare_tier_ops(
             }
         }
         if let Some(w) = why {
-            return Err(SiftError::InvalidParam {
-                msg: format!("the edit of the tier directory is not valid: {w}"),
-            });
+            return Err(SiftError::invalid(format!(
+                "the edit of the tier directory is not valid: {w}"
+            )));
         }
         let mut ops = Vec::with_capacity(set.len() + drops.len());
         let (mut di, mut si) = (0usize, 0usize);

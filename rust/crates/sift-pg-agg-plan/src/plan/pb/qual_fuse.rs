@@ -370,9 +370,9 @@ pub(super) fn step_text_rs(us: i64) -> Result<*const c_char, SiftError> {
 }
 pub(super) fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32, SiftError> {
     if typid != INT2OID && typid != INT4OID && typid != INT8OID {
-        return Err(SiftError::InvalidParam {
-            msg: "the float8 cast to an integer reads an integer type".to_string(),
-        });
+        return Err(SiftError::invalid(
+            "the float8 cast to an integer reads an integer type".to_string(),
+        ));
     }
     let bits: u8 = if typid == INT2OID {
         16

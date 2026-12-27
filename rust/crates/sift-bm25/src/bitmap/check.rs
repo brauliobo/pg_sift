@@ -52,12 +52,7 @@ fn ef_block_ok(lows: &[u8], highs: &[u8], u: u64, cnt: u32, l: u32) -> bool {
 
 /// Exhaustive posting blob validator (`sift_blob_check` in `src/bm25/blob.c`).
 pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
-    let corrupt = |m: &str| {
-        Err(SiftError::CorruptData {
-            msg: m.to_owned(),
-            detail: String::new(),
-        })
-    };
+    let corrupt = |m: &str| Err(SiftError::corrupt_data(m.to_owned()));
     if blob.len() < 4 || ((blob[0] >> 4) & !(SIFT_F_TF | SIFT_F_POFF64)) != 0 {
         return corrupt("blob header is invalid");
     }
@@ -289,29 +284,18 @@ fn check_packed(p: &[u8], n: u32, w: usize) -> Result<(), SiftError> {
 /// Decodes all TIDs of a `LIST` blob (`sift_keylist_decode`).
 pub(crate) fn decode_keylist(blob: &[u8]) -> Result<Vec<SiftTid>, SiftError> {
     if blob.len() < 3 || blob_kind(blob) != SIFT_BLOB_LIST || blob[1] > SIFT_LIST_OB_MAX {
-        return Err(SiftError::CorruptData {
-            msg: "LIST blob header is invalid".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data("LIST blob header is invalid"));
     }
     let ob = u32::from(blob[1]);
     let lim = 1u64 << (32 + ob);
     let wtf = ((blob[0] >> 4) & SIFT_F_TF) != 0;
-    let (n64, used) = get_varint_n(&blob[2..]).ok_or_else(|| SiftError::CorruptData {
-        msg: "LIST header overruns the blob".to_owned(),
-        detail: String::new(),
-    })?;
-    let n = u32::try_from(n64).map_err(|_| SiftError::CorruptData {
-        msg: "LIST count exceeds u32".to_owned(),
-        detail: String::new(),
-    })?;
+    let (n64, used) = get_varint_n(&blob[2..])
+        .ok_or_else(|| SiftError::corrupt_data("LIST header overruns the blob"))?;
+    let n = u32::try_from(n64).map_err(|_| SiftError::corrupt_data("LIST count exceeds u32"))?;
     let mut pos = 2 + used;
     if wtf {
         if pos >= blob.len() {
-            return Err(SiftError::CorruptData {
-                msg: "LIST header overruns the blob".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data("LIST header overruns the blob"));
         }
         pos += 1;
     }
@@ -320,32 +304,24 @@ pub(crate) fn decode_keylist(blob: &[u8]) -> Result<Vec<SiftTid>, SiftError> {
     let mut i = 0u32;
     while i < n {
         let cnt = (n - i).min(SIFT_LIST_BLOCK as u32);
-        let (d, dlen) = get_varint_n(&blob[pos..]).ok_or_else(|| SiftError::CorruptData {
-            msg: "LIST block header overruns the blob".to_owned(),
-            detail: String::new(),
-        })?;
+        let (d, dlen) = get_varint_n(&blob[pos..])
+            .ok_or_else(|| SiftError::corrupt_data("LIST block header overruns the blob"))?;
         pos += dlen;
-        let (u1, ulen) = get_varint_n(&blob[pos..]).ok_or_else(|| SiftError::CorruptData {
-            msg: "LIST block header overruns the blob".to_owned(),
-            detail: String::new(),
-        })?;
+        let (u1, ulen) = get_varint_n(&blob[pos..])
+            .ok_or_else(|| SiftError::corrupt_data("LIST block header overruns the blob"))?;
         pos += ulen;
         let x0 = prev.saturating_add(d);
         if u1 + 1 < u64::from(cnt) || x0.saturating_add(u1) >= lim {
-            return Err(SiftError::CorruptData {
-                msg: "LIST block header is out of bounds".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(
+                "LIST block header is out of bounds",
+            ));
         }
         let u = u1 + 1;
         let l = ef_l(u, cnt);
         let lows_len = ef_lows(cnt, l);
         let highs_len = ef_highs(u, cnt, l);
         if blob.len() - pos < lows_len + highs_len {
-            return Err(SiftError::CorruptData {
-                msg: "LIST block overruns the blob".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data("LIST block overruns the blob"));
         }
         ef_decode(
             x0,

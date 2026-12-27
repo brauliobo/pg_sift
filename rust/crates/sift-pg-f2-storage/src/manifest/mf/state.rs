@@ -359,12 +359,9 @@ pub fn read_image_inner(
             copy[SIFT_PAGE_DATA_OFFSET + 3],
         ]);
         if got_magic != magic || !sift_page_sum_ok(copy.as_ptr()) {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {blk}: the magic or the checksum of the manifest page is wrong."
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blk}: the magic or the checksum of the manifest page is wrong."
+            )));
         }
         Ok(())
     }

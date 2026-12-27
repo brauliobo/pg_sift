@@ -38,9 +38,11 @@ fn advance_slot(
             .with(|c| {
                 let mut st = c.borrow_mut();
                 let Some(s) = st.slots.get_mut(&key) else {
-                    return Err(sift_host::SiftError::InvalidParam {
-                        msg: "mapcache slot missing".to_owned(),
-                    });
+                    return Err(sift_host::SiftError::new(
+                        sift_host::SiftErrorKind::InvalidParam {
+                            msg: "mapcache slot missing".to_owned(),
+                        },
+                    ));
                 };
                 s.building = true;
                 let bgens: Vec<CMapGenResult> = if key.part_gen == 0 {

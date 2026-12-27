@@ -116,9 +116,9 @@ fn check_chain_page(
         return Ok(());
     }
     if sift_f1c_recovery_in_progress() {
-        return Err(SiftError::Serialization {
+        return Err(SiftError::new(sift_host::SiftErrorKind::Serialization {
             msg: "sift directory recycled during scan, retry".to_owned(),
-        });
+        }));
     }
     Err(corrupt_index_err(
         format!("sift index \"{}\" is corrupted", rel_name(index)),

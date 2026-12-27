@@ -177,8 +177,8 @@ fn bm25_analyze_config_tokenize_doc_and_prefixes() {
     // SAFETY: valid invalid field name.
     let st_bad = unsafe { sift_rs_analyze_validate_fields(c"BadName".as_ptr(), 14) };
     assert!(matches!(
-        st_bad,
-        Err(sift_host::SiftError::InvalidParam { .. })
+        st_bad.as_ref().map_err(sift_host::SiftError::kind),
+        Err(sift_host::SiftErrorKind::InvalidParam { .. })
     ));
 
     // SAFETY: valid pointers.

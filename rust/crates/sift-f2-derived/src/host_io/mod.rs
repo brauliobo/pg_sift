@@ -135,10 +135,7 @@ pub(crate) fn open_derived_page<'a>(
 
 #[inline]
 pub(crate) fn corrupt_blk(blk: u32, what: &str) -> SiftError {
-    SiftError::CorruptIndex {
-        msg: format!("Block {blk} has an invalid {what}."),
-        detail: String::new(),
-    }
+    SiftError::corrupt_index(format!("Block {blk} has an invalid {what}."))
 }
 
 /// Flushes buffered `(blks, images)` through `host.write_pages` and clears both buffers.

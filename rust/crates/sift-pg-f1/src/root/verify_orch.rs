@@ -72,10 +72,7 @@ pub struct VfyHostCbs {
     pub def_is_shape: unsafe extern "C" fn(def: *const SiftColDef) -> bool,
 }
 fn corrupt(msg: String) -> SiftError {
-    SiftError::CorruptIndex {
-        msg,
-        detail: String::new(),
-    }
+    SiftError::corrupt_index(msg)
 }
 fn scope_partial(scope_cols: *const *const bool, s: usize, ncols: usize) -> bool {
     unsafe {

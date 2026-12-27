@@ -27,8 +27,10 @@ pub trait AnalyzeHooks {
     /// Validates a regex leaf; returns `Ok(true)` if valid, `Ok(false)` if it matches nothing
     /// (e.g. mandatory prefix > `SIFT_MAX_TERM_BYTES`), or `Err` on invalid regex syntax.
     fn validate_regex(&mut self, pat: &[u8], loc: usize) -> Result<bool, SiftError> {
-        Nfa::compile_regex(pat).ok_or_else(|| SiftError::Syntax {
-            msg: format!("sift query: invalid regular expression at position {loc}"),
+        Nfa::compile_regex(pat).ok_or_else(|| {
+            SiftError::syntax(format!(
+                "sift query: invalid regular expression at position {loc}"
+            ))
         })?;
         Ok(true)
     }
@@ -91,14 +93,13 @@ fn analyze_words<H: AnalyzeHooks>(
         return Ok(Some(n));
     }
     if toks.len() > lim.max_phrase {
-        return Err(SiftError::Limit {
-            msg: format!(
+        return Err(SiftError::limit(
+            format!(
                 "sift query: phrase longer than {} terms at position {}",
                 lim.max_phrase, raw.loc
             ),
-            detail: String::new(),
-            hint: String::new(),
-        });
+            String::new(),
+        ));
     }
     let mut n = QNode::new(QKind::Phrase, raw.loc);
     n.boost = boost;
@@ -260,18 +261,17 @@ fn qualify(
         return Ok(Some(n));
     }
     let Some(k) = a.config().field_index(name) else {
-        return Err(SiftError::Syntax {
-            msg: format!(
-                "sift query: unknown field \"{name}\" (available fields: {}) at position {}",
-                a.config().fields.join(", "),
-                raw.loc
-            ),
-        });
+        return Err(SiftError::syntax(format!(
+            "sift query: unknown field \"{name}\" (available fields: {}) at position {}",
+            a.config().fields.join(", "),
+            raw.loc
+        )));
     };
     if n.kind == QKind::Regex {
-        return Err(SiftError::Syntax {
-            msg: format!("sift query: {NOT_QUALIFIABLE} at position {}", raw.loc),
-        });
+        return Err(SiftError::syntax(format!(
+            "sift query: {NOT_QUALIFIABLE} at position {}",
+            raw.loc
+        )));
     }
     n.field = k;
     n.fieldname = Some(name.to_owned());
@@ -290,15 +290,14 @@ fn analyze_node<H: AnalyzeHooks>(
     if !neg {
         boost *= f64::from(raw.boost);
         if boost > lim.max_boost {
-            return Err(SiftError::Limit {
-                msg: format!(
+            return Err(SiftError::limit(
+                format!(
                     "sift query: combined boost exceeds {} at position {}",
                     fmt_limit_g(lim.max_boost),
                     raw.loc
                 ),
-                detail: String::new(),
-                hint: String::new(),
-            });
+                String::new(),
+            ));
         }
     }
     let b = if neg { 1.0f32 } else { boost as f32 };
@@ -310,9 +309,10 @@ fn analyze_node<H: AnalyzeHooks>(
         && a.config().nfields() == 0
     {
         if raw.kind == QKind::Regex {
-            return Err(SiftError::Syntax {
-                msg: format!("sift query: {NOT_QUALIFIABLE} at position {}", raw.loc),
-            });
+            return Err(SiftError::syntax(format!(
+                "sift query: {NOT_QUALIFIABLE} at position {}",
+                raw.loc
+            )));
         }
         if raw.kind == QKind::Phrase {
             let mut word = QNode::new(QKind::Term, raw.loc);
@@ -480,14 +480,13 @@ fn assign_leaves(
     }
     if n.children.is_empty() && !matches!(n.kind, QKind::Nothing | QKind::All) {
         if (*next_leaf as usize) >= max_leaves {
-            return Err(SiftError::Limit {
-                msg: format!(
+            return Err(SiftError::limit(
+                format!(
                     "sift query: more than {max_leaves} terms at position {}",
                     n.loc
                 ),
-                detail: String::new(),
-                hint: String::new(),
-            });
+                String::new(),
+            ));
         }
         n.leafno = *next_leaf;
         *next_leaf += 1;
@@ -536,11 +535,10 @@ fn push_field(n: &mut QNode, mut field: Option<String>) {
 }
 
 fn too_many_terms(max_leaves: usize, loc: usize) -> SiftError {
-    SiftError::Limit {
-        msg: format!("sift query: more than {max_leaves} terms at position {loc}"),
-        detail: String::new(),
-        hint: "Search fewer terms or split the query.".to_owned(),
-    }
+    SiftError::limit(
+        format!("sift query: more than {max_leaves} terms at position {loc}"),
+        "Search fewer terms or split the query.",
+    )
 }
 
 fn weigh_node(
@@ -588,15 +586,14 @@ fn weigh_node(
     for &(name, w) in fw {
         let boost = f64::from(n.boost) * w;
         if boost > lim.max_boost {
-            return Err(SiftError::Limit {
-                msg: format!(
+            return Err(SiftError::limit(
+                format!(
                     "sift query: boost over {} at position {}",
                     fmt_limit_g(lim.max_boost),
                     n.loc
                 ),
-                detail: String::new(),
-                hint: "Use a smaller boost value.".to_owned(),
-            });
+                "Use a smaller boost value.",
+            ));
         }
         let mut c = n.clone();
         c.fieldname = Some(name.to_owned());

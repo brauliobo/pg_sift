@@ -219,20 +219,16 @@ pub(crate) fn decode_toast_stream(
             dec.decode_lz4()
         };
         match decoded {
-            Err(st) => Err(
-                saved_err.unwrap_or_else(|| sift_host::SiftError::Invariant {
-                    msg: format!("toast decode error ({st:?})"),
-                }),
-            ),
+            Err(st) => Err(saved_err.unwrap_or_else(|| {
+                sift_host::SiftError::invariant(format!("toast decode error ({st:?})"))
+            })),
             Ok(false) => Ok(false),
             Ok(true) => {
                 let mut extra = 0u8;
                 match (dec.read)(&raw mut extra, 1) {
-                    Err(st) => Err(
-                        saved_err.unwrap_or_else(|| sift_host::SiftError::Invariant {
-                            msg: format!("toast decode error ({st:?})"),
-                        }),
-                    ),
+                    Err(st) => Err(saved_err.unwrap_or_else(|| {
+                        sift_host::SiftError::invariant(format!("toast decode error ({st:?})"))
+                    })),
                     Ok(has_extra) => Ok(!has_extra),
                 }
             }

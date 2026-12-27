@@ -341,10 +341,9 @@ pub(crate) fn osa_mom_tmp(x: f64, n: f64, sx: f64, fused: bool) -> f64 {
 #[inline]
 pub(crate) fn osa_fused_as(got: f64, fused: f64, plain: f64) -> Result<bool, SiftError> {
     if got != fused && got != plain {
-        return Err(SiftError::Invariant {
-            msg: "sift: the percentile interpolation of the server is neither fused nor plain"
-                .into(),
-        });
+        return Err(SiftError::invariant(
+            "sift: the percentile interpolation of the server is neither fused nor plain",
+        ));
     }
     Ok(got == fused && got != plain)
 }
@@ -409,9 +408,9 @@ pub fn osa_accum_fused_cached(
     let fused = osa_mom_tmp(ACCUM_X, ACCUM_N + 1.0, ACCUM_SX + ACCUM_X, true);
     let plain = osa_mom_tmp(ACCUM_X, ACCUM_N + 1.0, ACCUM_SX + ACCUM_X, false);
     if fused == plain {
-        return Err(SiftError::Invariant {
-            msg: "sift: the probe of float8_accum rounds the same either way".into(),
-        });
+        return Err(SiftError::invariant(
+            "sift: the probe of float8_accum rounds the same either way",
+        ));
     }
     let denom = (ACCUM_N + 1.0) * ACCUM_N;
     let res = osa_fused_as(sxx, fused * fused / denom, plain * plain / denom)?;

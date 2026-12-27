@@ -423,9 +423,7 @@ unsafe fn gather_bound_fact_col(
     cnt: u32,
 ) -> Result<(), SiftError> {
     if slot < 0 {
-        return Err(SiftError::Invariant {
-            msg: msg.to_owned(),
-        });
+        return Err(SiftError::invariant(msg.to_owned()));
     }
     unsafe { sift_vec_gather(out, gvalid, gdata, col.add(slot as usize), idx, cnt) };
     Ok(())
@@ -730,9 +728,9 @@ pub unsafe fn dim_test_eval_inner(
                         } else {
                             let kas = lk.key_attr_slot[c];
                             if kas < 0 || lk.gdata[c].is_null() {
-                                return Err(SiftError::Invariant {
-                                    msg: "test_dim key attribute slot is bound".to_owned(),
-                                });
+                                return Err(SiftError::invariant(
+                                    "test_dim key attribute slot is bound",
+                                ));
                             }
                             sift_vec_gather(
                                 &mut kv[c],

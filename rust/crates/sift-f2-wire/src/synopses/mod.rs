@@ -15,10 +15,8 @@ pub(crate) fn check_synopsis_crc(
 ) -> Result<(), SiftError> {
     let computed = crc32c(&tail[crc_from..]);
     if stored != computed {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("{tag} CRC32C mismatch"),
-            detail: format!("stored=0x{stored:08x} computed=0x{computed:08x}"),
-        });
+        return Err(SiftError::corrupt_index(format!("{tag} CRC32C mismatch"))
+            .with_detail(format!("stored=0x{stored:08x} computed=0x{computed:08x}")));
     }
     Ok(())
 }
@@ -29,10 +27,10 @@ pub(crate) fn check_synopsis_len(
     expected: usize,
 ) -> Result<(), SiftError> {
     if actual != expected {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("{tag} byte length mismatch"),
-            detail: format!("got {actual}, expected {expected}"),
-        });
+        return Err(
+            SiftError::corrupt_index(format!("{tag} byte length mismatch"))
+                .with_detail(format!("got {actual}, expected {expected}")),
+        );
     }
     Ok(())
 }

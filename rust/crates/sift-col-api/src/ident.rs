@@ -33,26 +33,22 @@ pub fn ident_take<'a>(input: &'a str, stops: &str) -> Result<(String, &'a str), 
             let ch = after_open[i..]
                 .chars()
                 .next()
-                .ok_or_else(|| SiftError::InvalidParam {
-                    msg: "invalid UTF-8 in quoted identifier".to_owned(),
-                })?;
+                .ok_or_else(|| SiftError::invalid("invalid UTF-8 in quoted identifier"))?;
             name.push(ch);
             i += ch.len_utf8();
         }
         if !closed {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "invalid list of column names: the quote that opens at \"{s}\" is not closed"
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "invalid list of column names: the quote that opens at \"{s}\" is not closed"
+            )));
         }
         let rest = after_open[i..].trim_start_matches(|c: char| c.is_ascii_whitespace());
         if let Some(first) = rest.chars().next()
             && !stops.contains(first)
         {
-            return Err(SiftError::InvalidParam {
-                msg: format!("invalid list of column names: \"{rest}\" follows a quoted name"),
-            });
+            return Err(SiftError::invalid(format!(
+                "invalid list of column names: \"{rest}\" follows a quoted name"
+            )));
         }
         Ok((name, rest))
     } else {

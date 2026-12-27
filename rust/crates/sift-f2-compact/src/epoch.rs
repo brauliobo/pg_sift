@@ -112,35 +112,35 @@ pub fn parse_epoch_spec(spec: &str) -> Result<(EpochKind, u32), SiftError> {
     let mut parts = trimmed.split_whitespace();
     let first = parts.next().unwrap_or("");
     let (mult, unit_str) = if first.bytes().all(|b| b.is_ascii_digit()) {
-        let n: u64 = first.parse().map_err(|_| SiftError::InvalidParam {
-            msg: "time_slice multiplier must be between 1 and 10000".to_owned(),
-        })?;
+        let n: u64 = first
+            .parse()
+            .map_err(|_| SiftError::invalid("time_slice multiplier must be between 1 and 10000"))?;
         if n == 0 {
-            return Err(SiftError::InvalidParam {
-                msg: "time_slice multiplier must be at least 1".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "time_slice multiplier must be at least 1",
+            ));
         }
         if n > u64::from(SIFT_EPOCH_MAX_MULT) {
-            return Err(SiftError::InvalidParam {
-                msg: "time_slice multiplier must be between 1 and 10000".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "time_slice multiplier must be between 1 and 10000",
+            ));
         }
         let Some(u) = parts.next() else {
-            return Err(SiftError::InvalidParam {
-                msg: "time_slice must be 'off' or '[N] day|week|month|quarter|year'".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "time_slice must be 'off' or '[N] day|week|month|quarter|year'",
+            ));
         };
         if parts.next().is_some() {
-            return Err(SiftError::InvalidParam {
-                msg: "time_slice must be 'off' or '[N] day|week|month|quarter|year'".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "time_slice must be 'off' or '[N] day|week|month|quarter|year'",
+            ));
         }
         (n as u32, u)
     } else {
         if parts.next().is_some() {
-            return Err(SiftError::InvalidParam {
-                msg: "time_slice must be 'off' or '[N] day|week|month|quarter|year'".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "time_slice must be 'off' or '[N] day|week|month|quarter|year'",
+            ));
         }
         (1u32, first)
     };
@@ -152,9 +152,9 @@ pub fn parse_epoch_spec(spec: &str) -> Result<(EpochKind, u32), SiftError> {
         "quarter" | "quarters" => EpochKind::Quarter,
         "year" | "years" => EpochKind::Year,
         _ => {
-            return Err(SiftError::InvalidParam {
-                msg: "time_slice must be 'off' or '[N] day|week|month|quarter|year'".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "time_slice must be 'off' or '[N] day|week|month|quarter|year'",
+            ));
         }
     };
     Ok((kind, mult))

@@ -213,13 +213,11 @@ impl MergeSrc {
                         if ref_cmp(&last, &self.inputs_vec[idx].ord[0], &self.ctx)
                             == Ordering::Greater
                         {
-                            return Err(SiftError::CorruptData {
-                                msg: format!(
-                                    "segment {} of a key_cut index is not in the order of the key",
-                                    self.inputs_vec[idx].seg_gen
-                                ),
-                                detail: "REINDEX the index.".to_owned(),
-                            });
+                            return Err(SiftError::corrupt_data(format!(
+                                "segment {} of a key_cut index is not in the order of the key",
+                                self.inputs_vec[idx].seg_gen
+                            ))
+                            .with_detail("REINDEX the index."));
                         }
                     }
                 }

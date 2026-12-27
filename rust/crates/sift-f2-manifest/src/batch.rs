@@ -88,10 +88,9 @@ impl SourceCursorState {
                     if checkpoint && self.offset == 0 {
                         self.steps += 1;
                         if self.steps > max_steps {
-                            return Err(SiftError::CorruptIndex {
-                                msg: format!("The list of a partition loops at block {blk}."),
-                                detail: String::new(),
-                            });
+                            return Err(SiftError::corrupt_index(format!(
+                                "The list of a partition loops at block {blk}."
+                            )));
                         }
                     }
                     let page = read_page(blk, cur_gen)?;
@@ -103,10 +102,9 @@ impl SourceCursorState {
             let is_delta = page_is_delta(img_ref);
             if checkpoint && is_delta {
                 if self.checkpoint || self.depth >= max_deltas {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!("Block {blk} has an invalid delta chain."),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "Block {blk} has an invalid delta chain."
+                    )));
                 }
                 on_delta();
                 let (d, next_blk, prev_gen) = summarize_source_delta(blk, cur_gen, img_ref)?;
@@ -160,10 +158,9 @@ impl SourceCursorState {
             if !parts.is_empty() {
                 let n = parts.len() as u32;
                 if n > entry.nparts.saturating_sub(self.ordinal) {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!("Block {blk} exceeds the part count of the manifest."),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "Block {blk} exceeds the part count of the manifest."
+                    )));
                 }
                 self.ordinal += n;
                 return Ok(Some((first, parts)));
@@ -172,20 +169,17 @@ impl SourceCursorState {
 
         for d in &self.deltas {
             if d.drops != 0 || d.updates != 0 {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("Block {} edits an unknown part.", d.block),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {} edits an unknown part.",
+                    d.block
+                )));
             }
         }
         if self.ordinal != entry.nparts {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The part list holds {} parts, the directory says {}.",
-                    self.ordinal, entry.nparts
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The part list holds {} parts, the directory says {}.",
+                self.ordinal, entry.nparts
+            )));
         }
         Ok(None)
     }
@@ -211,20 +205,14 @@ fn validate_partlist_header(
     let reader = sift_f2_wire::page::PageReader::open(page)?;
     let payload = reader.payload();
     let hdr = crate::wire::SiftPartListPageData::decode(payload).map_err(|_| {
-        SiftError::CorruptIndex {
-            msg: format!(
-                "Block {blk}: the part list of partition {part_id} has mismatched header."
-            ),
-            detail: String::new(),
-        }
+        SiftError::corrupt_index(format!(
+            "Block {blk}: the part list of partition {part_id} has mismatched header."
+        ))
     })?;
     if hdr.part_id != part_id || hdr.manifest_gen != expect_gen {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {blk}: the part list of partition {part_id} has mismatched header."
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {blk}: the part list of partition {part_id} has mismatched header."
+        )));
     }
     Ok(())
 }
@@ -300,8 +288,8 @@ impl ManifestBatchState {
     ) -> Result<(u32, [u8; BLCKSZ]), SiftError> {
         let first = self.current == INVALID_BLK;
         if first {
-            let blk = alloc_first.ok_or_else(|| SiftError::Invariant {
-                msg: "first batch flush requires allocated block".to_owned(),
+            let blk = alloc_first.ok_or_else(|| {
+                SiftError::invariant("first batch flush requires allocated block")
             })?;
             self.after.manifest_blk = blk;
             self.current = blk;
@@ -359,23 +347,23 @@ pub fn split_empty_entries(
     first_id: u64,
 ) -> Result<Vec<SiftPartitionEntry>, SiftError> {
     if manifest_version != 1 || initial.part_id != 1 {
-        return Err(SiftError::Invariant {
-            msg: "sift: expected a newly initialized manifest".to_owned(),
-        });
+        return Err(SiftError::invariant(
+            "sift: expected a newly initialized manifest",
+        ));
     }
     let mut out = Vec::with_capacity(keys.len() + 1);
     out.push(*initial);
     for (i, key) in keys.iter().enumerate() {
         let Some(prev) = out.last_mut() else {
-            return Err(SiftError::Invariant {
-                msg: "split_empty_entries: missing initial partition".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "split_empty_entries: missing initial partition",
+            ));
         };
         if bound_cmp(key, &prev.key_lo) != core::cmp::Ordering::Greater || !bound_inf(&prev.key_hi)
         {
-            return Err(SiftError::Invariant {
-                msg: "sift: invalid initial partition bounds".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "sift: invalid initial partition bounds",
+            ));
         }
         prev.key_hi = *key;
         let mut next = *initial;

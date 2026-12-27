@@ -55,15 +55,12 @@ pub fn read_scope_dir<H: Host>(
             || refs.len() + n > meta.nscopes as usize
             || payload.len() < SIFT_SCOPEDIR_HDR_SIZE + n * SIFT_SCOPEREF_SIZE
         {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {}: the scope directory page holds {} scopes, the metapage says {} in all.",
-                    blk.as_u32(),
-                    hdr.nentries,
-                    meta.nscopes
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {}: the scope directory page holds {} scopes, the metapage says {} in all.",
+                blk.as_u32(),
+                hdr.nentries,
+                meta.nscopes
+            )));
         }
         refs.extend(decode_fixed_entries(
             payload,
@@ -77,24 +74,18 @@ pub fn read_scope_dir<H: Host>(
     })?;
 
     if refs.len() != meta.nscopes as usize {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The scope directory holds {} scopes, the metapage says {}.",
-                refs.len(),
-                meta.nscopes
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The scope directory holds {} scopes, the metapage says {}.",
+            refs.len(),
+            meta.nscopes
+        )));
     }
     for i in 1..refs.len() {
         if refs[i - 1].scope_ord >= refs[i].scope_ord {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The scope directory is not in ascending scope order at scope {}.",
-                    refs[i].scope_ord
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The scope directory is not in ascending scope order at scope {}.",
+                refs[i].scope_ord
+            )));
         }
     }
 
@@ -114,9 +105,10 @@ pub fn format_scope_dir_page(
     refs: &[SiftManifestScopeRef],
 ) -> Result<(), SiftError> {
     if refs.is_empty() || refs.len() > SIFT_SCOPEDIR_CAP {
-        return Err(SiftError::InvalidParam {
-            msg: format!("ScopeDir page entry count {} out of bounds", refs.len()),
-        });
+        return Err(SiftError::invalid(format!(
+            "ScopeDir page entry count {} out of bounds",
+            refs.len()
+        )));
     }
     let hdr = SiftScopeDirPageData {
         magic: SIFT_SCOPEDIR_MAGIC,
@@ -172,9 +164,10 @@ pub fn merge_scope_refs(
     let mut keyed: Vec<(u16, usize, SiftManifestScopeRef)> = Vec::with_capacity(updates.len());
     for (seq, r) in updates.iter().enumerate() {
         if r.scope_ord > SIFT_SCOPE_ORD_MAX {
-            return Err(SiftError::InvalidParam {
-                msg: format!("scope ordinal {} is out of range", r.scope_ord),
-            });
+            return Err(SiftError::invalid(format!(
+                "scope ordinal {} is out of range",
+                r.scope_ord
+            )));
         }
         keyed.push((r.scope_ord, seq, *r));
     }

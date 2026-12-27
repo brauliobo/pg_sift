@@ -360,12 +360,10 @@ pub unsafe extern "C" fn sift_agg_star_dim(
             }
             let (rr, du) = (&*r, d as usize);
             if star_dim_lim(rr, du) {
-                return Err(SiftError::Limit {
-                    msg: "a lookup dimension of an EXISTS exceeded work_mem".into(),
-                    detail: String::new(),
-                    hint: "Increase work_mem or run the statement with sift.enable_agg = off."
-                        .into(),
-                });
+                return Err(SiftError::limit(
+                    "a lookup dimension of an EXISTS exceeded work_mem",
+                    "Increase work_mem or run the statement with sift.enable_agg = off.",
+                ));
             }
             Ok(if rr.have[du] && rr.found[du].is_null() {
                 &raw const rr.dim[du]

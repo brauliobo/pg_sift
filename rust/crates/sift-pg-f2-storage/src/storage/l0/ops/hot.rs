@@ -544,9 +544,9 @@ pub unsafe fn sift_r3_l0_hot_test_hold_fatal(
             ptr::null_mut()
         };
         if shm.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: format!("sift: no entry of the hot partitions for partition {part_id}"),
-            });
+            return Err(SiftError::invalid(format!(
+                "sift: no entry of the hot partitions for partition {part_id}"
+            )));
         }
         sift_r3_l0_hot_test_fatal_try(part_id)?;
         Ok(())

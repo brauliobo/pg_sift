@@ -194,11 +194,10 @@ unsafe fn star_radix_load_checked(
     )?;
     *chunk_more = ld[1] != 0;
     if ld[0] == 0 {
-        return Err(SiftError::Limit {
-            msg: "the keys of a dimension of a star join do not fit work_mem".into(),
-            detail: String::new(),
-            hint: "Increase work_mem.".into(),
-        });
+        return Err(SiftError::limit(
+            "the keys of a dimension of a star join do not fit work_mem",
+            "Increase work_mem.",
+        ));
     }
     Ok(())
 }
@@ -471,11 +470,7 @@ fn star_load_radix(r_u64: u64, d: usize, budget: u64, pass: u32) -> Result<(), S
             1,
         )?;
         if !sift_star_chunks(x.dim[d].mode, !x.on[d].is_null()) {
-            return Err(SiftError::Limit {
-            msg: "a dimension of a star join does not fit work_mem and no chunks of it answer the join".into(),
-            detail: "A range semi or anti join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks.".into(),
-            hint: "Increase work_mem.".into(),
-        });
+            return Err(SiftError::limit("a dimension of a star join does not fit work_mem and no chunks of it answer the join", "Increase work_mem.").with_detail("A range semi or anti join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks."));
         }
         let m = x.dim[d].mode;
         r.pass[d].keyed = m == SAGG_J_SEMI_EQUI || m == SAGG_J_ANTI_EQUI || star_keeps_fact(m);

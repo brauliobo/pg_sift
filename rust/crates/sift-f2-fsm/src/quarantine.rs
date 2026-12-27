@@ -373,12 +373,10 @@ impl QueueForest {
     /// Prepends a new quarantine page `blk` into the skew-binary forest (`sift_fsm_queue_push`).
     pub fn push(&mut self, blk: BlockNo, page: &mut FsmListPage) -> Result<(), SiftError> {
         if page.entries.len() > SIFT_FSM_QUEUE_CAP {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "quarantine page exceeds SIFT_FSM_QUEUE_CAP ({} > {SIFT_FSM_QUEUE_CAP})",
-                    page.entries.len()
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "quarantine page exceeds SIFT_FSM_QUEUE_CAP ({} > {SIFT_FSM_QUEUE_CAP})",
+                page.entries.len()
+            )));
         }
         let mut dir = SiftQueueDirectory {
             after: page.next_blk,
@@ -393,10 +391,9 @@ impl QueueForest {
             self.trees.truncate(n - 2);
         }
         if self.trees.len() >= 32 {
-            return Err(SiftError::CorruptIndex {
-                msg: "skew binary quarantine forest exceeded 32 roots".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "skew binary quarantine forest exceeded 32 roots",
+            ));
         }
         page.flags |= SIFT_FSM_PAGE_DIRECTORY;
         page.directory = Some(dir);

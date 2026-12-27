@@ -260,18 +260,14 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                     let nm_s = CStr::from_ptr(nm_p).to_string_lossy();
                     if found == -2 {
                         let rn = CStr::from_ptr(ctx.rel_name).to_string_lossy();
-                        return Err(SiftError::InvalidParam {
-                            msg: format!(
-                                "key_order column \"{nm_s}\" of index \"{rn}\" is not an integer, date, timestamp, boolean, text, uuid or numeric(p <= 18, s) column"
-                            ),
-                        });
+                        return Err(SiftError::invalid(format!(
+                            "key_order column \"{nm_s}\" of index \"{rn}\" is not an integer, date, timestamp, boolean, text, uuid or numeric(p <= 18, s) column"
+                        )));
                     }
                     if found < 0 {
-                        return Err(SiftError::InvalidParam {
-                            msg: format!(
-                                "invalid key_order option \"{nm_s}\": column \"{nm_s}\" is not a column of the index"
-                            ),
-                        });
+                        return Err(SiftError::invalid(format!(
+                            "invalid key_order option \"{nm_s}\": column \"{nm_s}\" is not a column of the index"
+                        )));
                     }
                     fr.key_cols[k] = found as u16;
                 }
@@ -306,7 +302,11 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                                 sift_pg_base::guard::write_slice(skip_decl, v.as_ref());
                             }
                             Ok(None) => {}
-                            Err(msg) => return Err(SiftError::InvalidParam { msg }),
+                            Err(msg) => {
+                                return Err(SiftError::new(
+                                    sift_host::SiftErrorKind::InvalidParam { msg },
+                                ));
+                            }
                         }
                     }
                 }

@@ -70,7 +70,7 @@ pub unsafe extern "C" fn sift_rs_test_card_est(
                 granules_per_part,
                 sample_want,
             )
-            .map_err(|msg| SiftError::InvalidParam { msg })?;
+            .map_err(|msg| SiftError::invalid(msg))?;
             write_opt(out, SiftRsCardTestOut::from(res));
             Ok(())
         })

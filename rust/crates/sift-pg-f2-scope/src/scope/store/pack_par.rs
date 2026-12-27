@@ -287,11 +287,10 @@ pub(crate) fn pack_subs_core(
             raw_len.div_ceil(chunk_b)
         };
         if nsub64 > (MAX_ALLOC_SIZE / size_of::<CScopeSubChunk>()) as u64 {
-            return Err(SiftError::Limit {
-                msg: "scope summary packed section exceeds sub-chunk limit".to_owned(),
-                detail: String::new(),
-                hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-            });
+            return Err(SiftError::limit(
+                "scope summary packed section exceeds sub-chunk limit",
+                "Use fewer keys per member or cluster the scope.",
+            ));
         }
         let nsub = nsub64 as u32;
         let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES)
@@ -333,11 +332,10 @@ pub(crate) fn pack_subs_core(
             base_off = 0;
             let init_bytes = 4u64 + u64::from(nsub) * (size_of::<CScopeSubChunk>() as u64);
             if init_bytes >= MAX_ALLOC_SIZE as u64 {
-                return Err(SiftError::Limit {
-                    msg: "scope summary packed blob exceeds 1 GiB limit".to_owned(),
-                    detail: String::new(),
-                    hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-                });
+                return Err(SiftError::limit(
+                    "scope summary packed blob exceeds 1 GiB limit",
+                    "Use fewer keys per member or cluster the scope.",
+                ));
             }
             if let Some(v) = vec_out.as_deref_mut() {
                 v.clear();
@@ -402,11 +400,10 @@ pub(crate) fn pack_subs_core(
                     super::scope_write_bytes(wr_out, payload)?;
                 } else {
                     if si_len + u64::from(take) >= MAX_ALLOC_SIZE as u64 {
-                        return Err(SiftError::Limit {
-                            msg: "scope summary packed blob exceeds 1 GiB limit".to_owned(),
-                            detail: String::new(),
-                            hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-                        });
+                        return Err(SiftError::limit(
+                            "scope summary packed blob exceeds 1 GiB limit",
+                            "Use fewer keys per member or cluster the scope.",
+                        ));
                     }
                     if let Some(v) = vec_out.as_deref_mut() {
                         v.extend_from_slice(payload);

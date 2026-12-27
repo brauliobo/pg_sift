@@ -151,9 +151,7 @@ unsafe fn explain_doc_reads_inner(
                     7 => "jsonb_each",
                     8 => "jsonb_each_text",
                     _ => {
-                        return Err(SiftError::Invariant {
-                            msg: "invalid lateral expansion".into(),
-                        });
+                        return Err(SiftError::invariant("invalid lateral expansion"));
                     }
                 };
                 let prefix = if ext.elem.left {
@@ -438,11 +436,9 @@ unsafe extern "C" fn open_scan_bq_col(
         if sl < 0 {
             let oid = os.indexoid;
             pg_run_void(|| {
-                Err(SiftError::Invariant {
-                    msg: format!(
-                        "the aggregate scan of relation {oid} reads more columns than a batch holds"
-                    ),
-                })
+                Err(SiftError::invariant(format!(
+                    "the aggregate scan of relation {oid} reads more columns than a batch holds"
+                )))
             });
             unreachable!();
         }
@@ -484,11 +480,9 @@ pub unsafe fn open_scan_run_inner(
             ptr::null_mut(),
         );
         if !fits0 {
-            return Err(SiftError::Invariant {
-                msg: format!(
-                    "the aggregate scan of relation {indexoid} reads more columns than a batch holds"
-                ),
-            });
+            return Err(SiftError::invariant(format!(
+                "the aggregate scan of relation {indexoid} reads more columns than a batch holds"
+            )));
         }
         let mut bq = ptr::null_mut();
         if !(*spec).vqual.is_null() {
@@ -524,11 +518,9 @@ pub unsafe fn open_scan_run_inner(
             (*pipe).arg_slot,
         );
         if !fits1 {
-            return Err(SiftError::Invariant {
-                msg: format!(
-                    "the aggregate scan of relation {indexoid} reads more columns than a batch holds"
-                ),
-            });
+            return Err(SiftError::invariant(format!(
+                "the aggregate scan of relation {indexoid} reads more columns than a batch holds"
+            )));
         }
         for i in 0..ncols {
             os.fact[i] = &raw mut os.vec[i];

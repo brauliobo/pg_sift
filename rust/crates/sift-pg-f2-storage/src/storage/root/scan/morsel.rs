@@ -102,13 +102,13 @@ pub(super) unsafe fn par_morsel_begin_rs(
         }
         if recheck_out {
             drop(Box::from_raw(raw));
-            return Err(sift_host::SiftError::HostSqlState {
+            return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::HostSqlState {
                 sqlstate: sift_col_am::am_orch::make_sqlstate(b'0', b'A', b'0', b'0', b'0') as u32,
                 msg: "a qual of the aggregate cannot be decided on the stored values".to_owned(),
                 detail: String::new(),
                 hint: "Run the statement with sift.enable_agg = off: the heap decides such a qual."
                     .to_owned(),
-            });
+            }));
         }
         (*raw).part_cx = part_cx_out;
         (*raw).cx_buf = part_out.cast();

@@ -813,9 +813,7 @@ pub fn encode_chunk<H: Host>(
     if let Some(nb) = nulls
         && nb.len() < nw
     {
-        return Err(SiftError::InvalidParam {
-            msg: "null bitmap shorter than row count".to_owned(),
-        });
+        return Err(SiftError::invalid("null bitmap shorter than row count"));
     }
 
     let has_nulls = nulls.is_some_and(|nb| {

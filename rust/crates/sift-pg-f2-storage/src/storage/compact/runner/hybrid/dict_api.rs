@@ -292,9 +292,9 @@ pub unsafe fn sift_hybrid_union_code(
         let nc = (*h.spec).ncols;
         if c < 0 || c >= nc {
             run_pg_call_out(h.rel, 0u32, || {
-                Err(SiftError::InvalidParam {
-                    msg: format!("column {c} of a hybrid compaction is past its {nc} columns"),
-                })
+                Err(SiftError::invalid(format!(
+                    "column {c} of a hybrid compaction is past its {nc} columns"
+                )))
             });
         }
         let k = (p * nc + c) as usize;

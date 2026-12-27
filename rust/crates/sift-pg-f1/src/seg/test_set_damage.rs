@@ -37,9 +37,7 @@ unsafe fn parse_seg_unit_view(
         let rec = cseg_unit_impl(seg, u, &mut rlen)?;
         let mut uv = SiftCUnitViewC::default();
         if !sift_cunit_parse(rec, rlen, sc, &raw mut uv) {
-            return Err(SiftError::Invariant {
-                msg: "unit does not parse".into(),
-            });
+            return Err(SiftError::invariant("unit does not parse"));
         }
         Ok((ncols, uv))
     }
@@ -54,9 +52,7 @@ fn decode_unit_chunk_keys(
             sift_rs_cunit_chunk(uv, c as c_int, ch.as_mut_ptr(), output, err)
         })?;
         if !has_ch {
-            return Err(SiftError::Invariant {
-                msg: "unit has no chunk".into(),
-            });
+            return Err(SiftError::invariant("unit has no chunk"));
         }
         let ch = ch.assume_init();
         let mut keys = vec![0i64; ch.n as usize + SIFT_COL_PAD / 8];

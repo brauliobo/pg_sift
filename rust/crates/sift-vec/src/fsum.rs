@@ -238,9 +238,7 @@ impl FSumState {
     pub fn value(&self) -> Result<f64, SiftError> {
         let s = self.value_unchecked();
         if s.is_infinite() && (self.flags & (FSUM_FLAG_PINF | FSUM_FLAG_NINF)) == 0 {
-            return Err(SiftError::Range {
-                msg: "value out of range: overflow".to_owned(),
-            });
+            return Err(SiftError::range("value out of range: overflow"));
         }
         Ok(s)
     }
@@ -373,9 +371,7 @@ impl NeumaierSum {
         }
         let v = self.sum + self.comp;
         if v.is_infinite() {
-            return Err(SiftError::Range {
-                msg: "value out of range: overflow".to_owned(),
-            });
+            return Err(SiftError::range("value out of range: overflow"));
         }
         if v == 0.0 && (self.flags & FSUM_FLAG_POS_ZERO) == 0 && self.sum == 0.0 && self.comp == 0.0
         {
@@ -450,12 +446,10 @@ impl FloatSumAcc {
             return Ok(());
         }
         if self.mode != other.mode {
-            return Err(SiftError::Invariant {
-                msg: format!(
-                    "cannot combine FloatSumAcc of differing modes ({:?} vs {:?})",
-                    self.mode, other.mode
-                ),
-            });
+            return Err(SiftError::invariant(format!(
+                "cannot combine FloatSumAcc of differing modes ({:?} vs {:?})",
+                self.mode, other.mode
+            )));
         }
         match self.mode {
             FloatSumMode::FSumGrid => {

@@ -30,10 +30,7 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 #[inline]
 pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
-    SiftError::CorruptIndex {
-        msg: msg.into(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_index(msg)
 }
 pub unsafe fn wbuf_limit_pages(index: *mut HostRel) -> u32 {
     let kb = unsafe { write_buffer_limit_kb(index) };

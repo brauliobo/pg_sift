@@ -430,12 +430,10 @@ pub(crate) fn sql_test_blob_op(
                     return Ok(());
                 }
                 None => {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!(
-                            "no segment has a blob for term \"{}\"",
-                            String::from_utf8_lossy(&term)
-                        ),
-                    });
+                    return Err(SiftError::invalid(format!(
+                        "no segment has a blob for term \"{}\"",
+                        String::from_utf8_lossy(&term)
+                    )));
                 }
             }
         }

@@ -272,10 +272,9 @@ pub unsafe extern "C" fn sift_rs_cunit_chunk(
             }
             let coff = *vr.chunk_off.add(col as usize);
             if !sift_cchunk_parse(vr.rec.add(coff as usize), clen, c) {
-                return Err(SiftError::CorruptData {
-                    msg: format!("invalid column unit: the chunk of leaf {col} does not parse"),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_data(format!(
+                    "invalid column unit: the chunk of leaf {col} does not parse"
+                )));
             }
             *present_out = true;
             Ok(())
@@ -302,9 +301,9 @@ pub unsafe extern "C" fn sift_rs_cunit_page_block(
                 *blk_out = blk;
             } else {
                 if p >= vr.npages {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!("sift_col: page index {p} is outside the unit"),
-                    });
+                    return Err(SiftError::invalid(format!(
+                        "sift_col: page index {p} is outside the unit"
+                    )));
                 }
                 let blk = sb * (SIFT_SB_PAGES as u32) + u32::from(vr.page[p as usize]);
                 *blk_out = blk;

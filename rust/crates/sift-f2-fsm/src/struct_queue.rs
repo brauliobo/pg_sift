@@ -214,22 +214,22 @@ pub fn walk_struct_queue<H: Host>(
 ) -> Result<(Vec<SiftFsmExtent>, Vec<BlockNo>), SiftError> {
     let q = &root.struct_queue;
     if root.has_replay_fence && root.fence.epoch > q.struct_epoch {
-        return Err(SiftError::CorruptIndex {
-            msg: "The structural queue disagrees with the allocator root.".to_owned(),
-            detail: format!(
-                "replay fence epoch {} > struct_epoch {}",
-                root.fence.epoch, q.struct_epoch
-            ),
-        });
+        return Err(SiftError::corrupt_index(
+            "The structural queue disagrees with the allocator root.",
+        )
+        .with_detail(format!(
+            "replay fence epoch {} > struct_epoch {}",
+            root.fence.epoch, q.struct_epoch
+        )));
     }
     if q.reserved != 0 || u64::from(q.extents) != q.blocks {
-        return Err(SiftError::CorruptIndex {
-            msg: "The structural queue disagrees with the allocator root.".to_owned(),
-            detail: format!(
-                "extents={} blocks={} reserved={}",
-                q.extents, q.blocks, q.reserved
-            ),
-        });
+        return Err(SiftError::corrupt_index(
+            "The structural queue disagrees with the allocator root.",
+        )
+        .with_detail(format!(
+            "extents={} blocks={} reserved={}",
+            q.extents, q.blocks, q.reserved
+        )));
     }
 
     let mut entries = Vec::new();
@@ -240,10 +240,8 @@ pub fn walk_struct_queue<H: Host>(
 
     while cur.is_valid() {
         if pages.len() >= max_pages {
-            return Err(SiftError::CorruptIndex {
-                msg: "An allocator list loops.".to_owned(),
-                detail: "structural queue exceeded relation block count".to_owned(),
-            });
+            return Err(SiftError::corrupt_index("An allocator list loops.")
+                .with_detail("structural queue exceeded relation block count"));
         }
         host.read_page(rel, cur.as_u32(), &mut buf)?;
         let list = FsmListPage::decode(&buf, SIFT_FSM_CLASS_STRUCT_Q)?;
@@ -254,31 +252,29 @@ pub fn walk_struct_queue<H: Host>(
     }
 
     if tail.as_u32() != q.tail || entries.len() != q.extents as usize {
-        return Err(SiftError::CorruptIndex {
-            msg: "The structural queue disagrees with the allocator root.".to_owned(),
-            detail: format!(
-                "walked tail={} (root {}), entries={} (root {})",
-                tail.as_u32(),
-                q.tail,
-                entries.len(),
-                q.extents
-            ),
-        });
+        return Err(SiftError::corrupt_index(
+            "The structural queue disagrees with the allocator root.",
+        )
+        .with_detail(format!(
+            "walked tail={} (root {}), entries={} (root {})",
+            tail.as_u32(),
+            q.tail,
+            entries.len(),
+            q.extents
+        )));
     }
 
     let mut prev_epoch = 0u64;
     for e in &entries {
         if e.nblocks != 1 || e.fence == 0 || e.fence < prev_epoch || e.fence > q.struct_epoch {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The structural queue entry for block {} is invalid.",
-                    e.start
-                ),
-                detail: format!(
-                    "nblocks={} epoch={} prev={} max={}",
-                    e.nblocks, e.fence, prev_epoch, q.struct_epoch
-                ),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The structural queue entry for block {} is invalid.",
+                e.start
+            ))
+            .with_detail(format!(
+                "nblocks={} epoch={} prev={} max={}",
+                e.nblocks, e.fence, prev_epoch, q.struct_epoch
+            )));
         }
         prev_epoch = e.fence;
     }
@@ -294,16 +290,14 @@ pub fn validate_struct_queue_entries(
     let mut prev_epoch = 0u64;
     for e in entries {
         if e.nblocks != 1 || e.fence == 0 || e.fence < prev_epoch || e.fence > struct_epoch {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The structural queue entry for block {} is invalid.",
-                    e.start
-                ),
-                detail: format!(
-                    "nblocks={} epoch={} prev={} max={struct_epoch}",
-                    e.nblocks, e.fence, prev_epoch
-                ),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The structural queue entry for block {} is invalid.",
+                e.start
+            ))
+            .with_detail(format!(
+                "nblocks={} epoch={} prev={} max={struct_epoch}",
+                e.nblocks, e.fence, prev_epoch
+            )));
         }
         prev_epoch = e.fence;
     }
@@ -329,20 +323,18 @@ pub fn append_entries_to_page_buf(
     let is_queue = hdr.size_class == SIFT_FSM_CLASS_QUEUE;
     let old_n = hdr.nentries as usize;
     if old_n + ext.len() > SIFT_FSM_PAGE_CAP {
-        return Err(SiftError::InvalidParam {
-            msg: format!(
-                "append_entries_to_page_buf: {} + {} exceeds capacity {SIFT_FSM_PAGE_CAP}",
-                old_n,
-                ext.len()
-            ),
-        });
+        return Err(SiftError::invalid(format!(
+            "append_entries_to_page_buf: {} + {} exceeds capacity {SIFT_FSM_PAGE_CAP}",
+            old_n,
+            ext.len()
+        )));
     }
     let old_head = if structural { hdr.pad as usize } else { 0 };
     if old_head + old_n > SIFT_FSM_PAGE_CAP {
-        return Err(SiftError::CorruptIndex {
-            msg: "structural queue head offset exceeds page capacity".to_owned(),
-            detail: format!("head={old_head} nentries={old_n}"),
-        });
+        return Err(
+            SiftError::corrupt_index("structural queue head offset exceeds page capacity")
+                .with_detail(format!("head={old_head} nentries={old_n}")),
+        );
     }
     let mut entries = Vec::with_capacity(old_n + ext.len());
     for i in 0..old_n {
@@ -363,9 +355,10 @@ pub fn append_entries_to_page_buf(
     }
     for &r in ext {
         if structural && r.nblocks != 1 {
-            return Err(SiftError::InvalidParam {
-                msg: format!("structural queue entry must be 1 block, got {}", r.nblocks),
-            });
+            return Err(SiftError::invalid(format!(
+                "structural queue entry must be 1 block, got {}",
+                r.nblocks
+            )));
         }
         entries.push(SiftFsmExtent::new(r.start.as_u32(), r.nblocks, fence));
     }

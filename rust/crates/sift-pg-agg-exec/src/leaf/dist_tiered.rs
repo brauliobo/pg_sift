@@ -171,10 +171,10 @@ unsafe fn ensure_fused_spill(
             if has_gk { set } else { ptr::null() },
         );
         if rs.is_null() {
-            return Err(sift_host::SiftError::Oom {
-                msg: "out of memory creating fused spill".into(),
-                hint: String::new(),
-            });
+            return Err(sift_host::SiftError::oom(
+                "out of memory creating fused spill",
+                String::new(),
+            ));
         }
         let wrap = Box::into_raw(Box::new(FusedSpillWrap {
             cx: (*g).cx,

@@ -21,9 +21,9 @@ pub unsafe extern "C" fn sift_rs_analyze_doc(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let an = a.as_mut().ok_or_else(|| SiftError::InvalidParam {
-                msg: "sift_analyze_doc: null analyzer".to_owned(),
-            })?;
+            let an = a
+                .as_mut()
+                .ok_or_else(|| SiftError::invalid("sift_analyze_doc: null analyzer"))?;
             let limits = lim.as_ref().copied().unwrap_or_default();
             an.check_fold_len(len, &limits, false)?;
             let src = opt_slice(text.cast::<u8>(), len.max(0) as usize);
@@ -160,8 +160,8 @@ pub unsafe extern "C" fn sift_rs_analyzer_expand_prefixes(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let an = a.as_mut().ok_or_else(|| SiftError::InvalidParam {
-                msg: "sift_analyzer_expand_prefixes: null analyzer".to_owned(),
+            let an = a.as_mut().ok_or_else(|| {
+                SiftError::invalid("sift_analyzer_expand_prefixes: null analyzer")
             })?;
             if an.c_cfg.prefix_len == 0 || nterms <= 0 || input.is_null() {
                 if !out.is_null() {
@@ -208,11 +208,10 @@ pub unsafe extern "C" fn sift_rs_analyzer_expand_prefixes(
             }
             let total = kept.len() + pfx_entries.len();
             if total > max_terms {
-                return Err(SiftError::Limit {
-                    msg: format!("sift: document has more than {max_terms} distinct terms"),
-                    detail: String::new(),
-                    hint: "Index smaller documents.".to_owned(),
-                });
+                return Err(SiftError::limit(
+                    format!("sift: document has more than {max_terms} distinct terms"),
+                    "Index smaller documents.",
+                ));
             }
             an.pfx_buf = pfx_buf;
             let base = an.pfx_buf.as_ptr().cast::<c_char>();

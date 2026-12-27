@@ -137,9 +137,9 @@ pub fn compute_runs_cuts<H: SampleStreamHost>(
         samples = samples.saturating_add(left);
         if let Some(head) = first {
             if head.term.is_empty() || head.term.len() > SIFT_MAX_TERM_BYTES {
-                return Err(SiftError::Invariant {
-                    msg: "sift: invalid build run sample length".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "sift: invalid build run sample length",
+                ));
             }
             total = total.saturating_add(end.saturating_sub(head.logical));
             starts[i] = head.physical;
@@ -178,9 +178,9 @@ pub fn compute_runs_cuts<H: SampleStreamHost>(
             starts[ri] = cur.head.physical;
             if let Some(nxt) = host.next_sample(ri)? {
                 if nxt.term.is_empty() || nxt.term.len() > SIFT_MAX_TERM_BYTES {
-                    return Err(SiftError::Invariant {
-                        msg: "sift: invalid build run sample length".to_owned(),
-                    });
+                    return Err(SiftError::invariant(
+                        "sift: invalid build run sample length",
+                    ));
                 }
                 acc = acc.saturating_add(nxt.logical.saturating_sub(at));
                 heap.push(HeapSample {

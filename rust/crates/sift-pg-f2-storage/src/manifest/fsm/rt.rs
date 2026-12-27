@@ -128,10 +128,9 @@ pub(crate) fn read_list_page_inner(
         let buf = PgBuf::read(rel, blk, mode)?;
         sift_f2_pg_page_expect_try(rel, buf.page.cast_const(), blk, SIFT_PT_FSM_PAGE, 0, 0)?;
         if !sift_fsm_list_page_ok(buf.page.cast_const(), size_class) {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {blk}: the allocator list page is damaged."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blk}: the allocator list page is damaged."
+            )));
         }
         if size_class == SIFT_FSM_CLASS_QUEUE {
             sift_f2_pg_point_try(c"sift-fsm-read-quarantine".as_ptr())?;
@@ -213,10 +212,9 @@ pub(crate) unsafe fn pop_class_in_inner(
             return Ok(false);
         }
         if head == INVALID_BLOCK_NUMBER || cnt == 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("The allocator has no free extent of class {cls}."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The allocator has no free extent of class {cls}."
+            )));
         }
         let hbuf = read_list_page_inner(c.rel, head, cls as u16, BUFFER_LOCK_EXCLUSIVE)?;
         let (mut hp, raw_hbuf) = (ptr::null_mut(), hbuf.buf);

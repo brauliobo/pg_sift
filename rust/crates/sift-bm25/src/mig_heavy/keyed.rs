@@ -220,9 +220,9 @@ fn score_rows<H: KeyedHost>(
     h.rank_end()?;
     let kept = rows.len() as u64 + ties;
     if scored != kept {
-        return Err(SiftError::Invariant {
-            msg: format!("sift: the ranker scored {scored} of {kept} kept matches"),
-        });
+        return Err(SiftError::invariant(format!(
+            "sift: the ranker scored {scored} of {kept} kept matches"
+        )));
     }
     Ok(())
 }

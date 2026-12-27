@@ -290,9 +290,9 @@ pub(super) fn run_part_op(
                 }?;
                 let np = pc_i1 as c_int;
                 if k < 0 || k + 1 >= np {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!("sift test: partition {k} has no partition after it ({np})"),
-                    });
+                    return Err(SiftError::invalid(format!(
+                        "sift test: partition {k} has no partition after it ({np})"
+                    )));
                 }
                 let parts = pc_p3.cast::<SiftDirPartC>();
                 let (pk, pn) = unsafe { (*parts.add(k as usize), *parts.add((k + 1) as usize)) };
@@ -342,11 +342,9 @@ pub(super) fn run_part_op(
                     || from < 0
                     || (!same && !high && how != "low")
                 {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!(
-                            "sift test: no partition {k} of one segment to damage as \"{how}\""
-                        ),
-                    });
+                    return Err(SiftError::invalid(format!(
+                        "sift test: no partition {k} of one segment to damage as \"{how}\""
+                    )));
                 }
                 let (pk, pf) = unsafe { (*parts.add(k as usize), *parts.add(from as usize)) };
                 let entry = unsafe { *segs.add(pk.first as usize) };
@@ -371,9 +369,9 @@ pub(super) fn run_part_op(
                     br?;
                     cr?;
                     if !bc_res {
-                        return Err(SiftError::InvalidParam {
-                            msg: format!("sift test: the segment of partition {from} holds no row"),
-                        });
+                        return Err(SiftError::invalid(format!(
+                            "sift test: the segment of partition {from} holds no row"
+                        )));
                     }
                 }
                 unsafe {

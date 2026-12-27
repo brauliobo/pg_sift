@@ -77,10 +77,9 @@ fn read_checked_owner_page(
         0
     };
     if got != magic {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {blk}: the magic or the checksum of the manifest page is wrong."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {blk}: the magic or the checksum of the manifest page is wrong."
+        )));
     }
     Ok(buf)
 }
@@ -170,18 +169,17 @@ pub(crate) fn require_owners_inner(rel: *mut HostRel) -> Result<(), SiftError> {
         })?;
         if (meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) == 0 {
             let is_idx = sift_f2_pg_rel_is_index(rel);
-            return Err(SiftError::Unsupported {
-                msg: format!(
+            return Err(SiftError::unsupported(
+                format!(
                     "sift relation \"{}\" has no packed ownership directory",
                     rel_name_str(rel)
                 ),
-                detail: String::new(),
-                hint: if is_idx {
+                if is_idx {
                     "Rebuild the index with REINDEX before replacing packed parts.".to_owned()
                 } else {
                     "Rewrite the table with VACUUM FULL before replacing packed parts.".to_owned()
                 },
-            });
+            ));
         }
         Ok(())
     }
@@ -411,9 +409,7 @@ unsafe extern "C" fn publish_batch_cb(
             for &lf in &leaves {
                 offsets.push(ch.ents.len() as i32);
                 let Some(Some(ents)) = t.state.leaf_entries.get(lf as usize) else {
-                    return Err(SiftError::Invariant {
-                        msg: format!("missing leaf {lf}"),
-                    });
+                    return Err(SiftError::invariant(format!("missing leaf {lf}")));
                 };
                 ch.ents.extend_from_slice(ents);
             }

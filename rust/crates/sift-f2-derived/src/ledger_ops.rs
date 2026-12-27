@@ -467,26 +467,22 @@ pub fn encode_epoch_leaf_payload<C: Lz4Codec + ?Sized>(
 ) -> Result<(usize, u16), SiftError> {
     if count <= EPOCH_TREE_LEAF_CAP {
         if dst.len() < raw_epochs.len() {
-            return Err(SiftError::InvalidParam {
-                msg: "epoch leaf dst too small".to_owned(),
-            });
+            return Err(SiftError::invalid("epoch leaf dst too small"));
         }
         dst[..raw_epochs.len()].copy_from_slice(raw_epochs);
         return Ok((raw_epochs.len(), 0));
     }
     if !allow_lz4 || count > EPOCH_TREE_LZ4_CAP {
-        return Err(SiftError::Unsupported {
-            msg: "EpochTree leaf exceeds uncompressed capacity without LZ4".to_owned(),
-            detail: String::new(),
-            hint: String::new(),
-        });
+        return Err(SiftError::unsupported(
+            "EpochTree leaf exceeds uncompressed capacity without LZ4",
+            String::new(),
+        ));
     }
     let clen = codec.lz4_compress(raw_epochs, dst)?;
     if clen == 0 || clen > EPOCH_TREE_PAYLOAD {
-        return Err(SiftError::CorruptIndex {
-            msg: "planned LZ4 EpochTree leaf did not fit".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(
+            "planned LZ4 EpochTree leaf did not fit",
+        ));
     }
     Ok((clen, EPOCH_TREE_FLAG_LZ4))
 }
@@ -507,10 +503,9 @@ pub fn decode_epoch_leaf_payload<C: Lz4Codec + ?Sized>(
         buf
     } else {
         if src.len() != raw_bytes {
-            return Err(SiftError::CorruptIndex {
-                msg: "EpochTree leaf byte length mismatch".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "EpochTree leaf byte length mismatch",
+            ));
         }
         src.to_vec()
     };
@@ -527,10 +522,9 @@ pub fn decode_epoch_leaf_payload<C: Lz4Codec + ?Sized>(
         if let Some(p) = prev
             && cmp_epoch(&p, &ep) != Ordering::Less
         {
-            return Err(SiftError::CorruptIndex {
-                msg: "unordered Format 2.5 EpochTree entries".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "unordered Format 2.5 EpochTree entries",
+            ));
         }
         prev = Some(ep);
     }

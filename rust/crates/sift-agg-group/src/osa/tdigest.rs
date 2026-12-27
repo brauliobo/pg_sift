@@ -439,18 +439,17 @@ impl TDigest {
     /// Decodes from wire format produced by [`TDigest::encode`].
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
         if bytes.len() < TD_WIRE_HDR_BYTES {
-            return Err(SiftError::CorruptData {
-                msg: "truncated T-Digest header".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data("truncated T-Digest header"));
         }
         let magic = u32_at(bytes, 0);
         let ncents = u32_at(bytes, 4) as usize;
         if magic != TD_MAGIC || bytes.len() != TD_WIRE_HDR_BYTES + ncents * 16 {
-            return Err(SiftError::CorruptData {
-                msg: "invalid T-Digest wire payload".to_owned(),
-                detail: format!("magic=0x{magic:08x}, ncents={ncents}, len={}", bytes.len()),
-            });
+            return Err(
+                SiftError::corrupt_data("invalid T-Digest wire payload").with_detail(format!(
+                    "magic=0x{magic:08x}, ncents={ncents}, len={}",
+                    bytes.len()
+                )),
+            );
         }
         let rd_u64 = |off: usize| -> u64 { u64_at(bytes, off) };
         let compression = f64::from_bits(rd_u64(8));

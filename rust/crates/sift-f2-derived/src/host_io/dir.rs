@@ -548,10 +548,9 @@ pub fn write_v2_v3_dir_io<
                 if let Some(ref mut st) = stream {
                     for _ in 0..n {
                         let Some(r) = st.next_raw()? else {
-                            return Err(SiftError::CorruptIndex {
-                                msg: "truncated sorted granule directory stream".to_owned(),
-                                detail: String::new(),
-                            });
+                            return Err(SiftError::corrupt_index(
+                                "truncated sorted granule directory stream",
+                            ));
                         };
                         recs.push(r);
                     }

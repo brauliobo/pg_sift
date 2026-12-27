@@ -25,12 +25,10 @@ pub fn check_part_in_partition(
     let in_hi =
         bound_inf(&entry.key_hi) || bound_cmp(&part.key_hi, &entry.key_hi) == Ordering::Less;
     if !(valid_hdr && part.part_gen != 0 && ordered && in_lo && in_hi) {
-        return Err(SiftError::InvalidParam {
-            msg: format!(
-                "part {} does not lie inside partition {}",
-                part.part_gen, entry.part_id
-            ),
-        });
+        return Err(SiftError::invalid(format!(
+            "part {} does not lie inside partition {}",
+            part.part_gen, entry.part_id
+        )));
     }
     Ok(())
 }
@@ -42,12 +40,10 @@ pub fn check_expected_part(now: &SiftPartDesc, expect: &SiftPartDesc) -> Result<
         || now.dv_gen != expect.dv_gen
         || now.col_delta_blk != expect.col_delta_blk
     {
-        return Err(SiftError::Invariant {
-            msg: format!(
-                "the update of part {} was prepared from a descriptor that is not the manifest's (header {}, expected {}; deletion vector {}, expected {})",
-                now.part_gen, now.header_blk, expect.header_blk, now.dv_blk, expect.dv_blk
-            ),
-        });
+        return Err(SiftError::invariant(format!(
+            "the update of part {} was prepared from a descriptor that is not the manifest's (header {}, expected {}; deletion vector {}, expected {})",
+            now.part_gen, now.header_blk, expect.header_blk, now.dv_blk, expect.dv_blk
+        )));
     }
     Ok(())
 }
@@ -103,14 +99,14 @@ pub fn drop_parts_from_slice(
     let mut expired_remote = Vec::new();
     for &g in drop_gens {
         let Some(&at) = gen_idx.get(&g) else {
-            return Err(SiftError::InvalidParam {
-                msg: format!("partition {part_id} has no part of generation {g}"),
-            });
+            return Err(SiftError::invalid(format!(
+                "partition {part_id} has no part of generation {g}"
+            )));
         };
         if gone[at] {
-            return Err(SiftError::InvalidParam {
-                msg: format!("partition {part_id} has no part of generation {g}"),
-            });
+            return Err(SiftError::invalid(format!(
+                "partition {part_id} has no part of generation {g}"
+            )));
         }
         gone[at] = true;
         dropped.push(parts[at]);
@@ -152,9 +148,9 @@ pub fn apply_part_updates_in_place(
     if let Some(exp) = expects
         && exp.len() != updates.len()
     {
-        return Err(SiftError::InvalidParam {
-            msg: "expect_parts length must match update_parts length".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "expect_parts length must match update_parts length",
+        ));
     }
     let mut gen_idx: HashMap<u64, usize> = HashMap::with_capacity(parts.len());
     for (i, p) in parts.iter().enumerate() {
@@ -163,12 +159,10 @@ pub fn apply_part_updates_in_place(
     let mut applied = Vec::with_capacity(updates.len());
     for (i, upd_in) in updates.iter().enumerate() {
         let Some(&at) = gen_idx.get(&upd_in.part_gen) else {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "partition {} has no part of generation {} to update",
-                    ent.part_id, upd_in.part_gen
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "partition {} has no part of generation {} to update",
+                ent.part_id, upd_in.part_gen
+            )));
         };
         check_part_in_partition(ent, upd_in)?;
         if let Some(exp) = expects {
@@ -193,9 +187,10 @@ pub fn split_partition_entry(
     if bound_cmp(split_key, &ent.key_lo) != Ordering::Greater
         || (!bound_inf(&ent.key_hi) && bound_cmp(split_key, &ent.key_hi) != Ordering::Less)
     {
-        return Err(SiftError::InvalidParam {
-            msg: format!("the split key is not inside partition {}", ent.part_id),
-        });
+        return Err(SiftError::invalid(format!(
+            "the split key is not inside partition {}",
+            ent.part_id
+        )));
     }
     for p in parts {
         if bound_cmp(&p.key_hi, split_key) != Ordering::Less {
@@ -261,11 +256,9 @@ pub fn merge_partition_bounds(
         keep.key_lo = drop_ent.key_lo;
         Ok(())
     } else {
-        Err(SiftError::InvalidParam {
-            msg: format!(
-                "partitions {} and {} are not neighbours",
-                keep.part_id, drop_ent.part_id
-            ),
-        })
+        Err(SiftError::invalid(format!(
+            "partitions {} and {} are not neighbours",
+            keep.part_id, drop_ent.part_id
+        )))
     }
 }

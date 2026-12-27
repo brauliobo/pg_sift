@@ -832,9 +832,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             242 => r.out[0] = map_var_step(r.a[0], r.a[1])?,
             _ => {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("s1_hybrid_store: unknown entry {entry}"),
-                });
+                return Err(SiftError::invalid(format!(
+                    "s1_hybrid_store: unknown entry {entry}"
+                )));
             }
         }
         Ok(())

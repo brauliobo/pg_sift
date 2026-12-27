@@ -133,9 +133,7 @@ impl<'a> Parser<'a> {
     }
 
     fn syntax_err(loc: usize, msg: impl core::fmt::Display) -> SiftError {
-        SiftError::Syntax {
-            msg: format!("sift shred paths: {msg} at position {loc}"),
-        }
+        SiftError::syntax(format!("sift shred paths: {msg} at position {loc}"))
     }
 
     fn invalid_err(loc: usize, msg: impl core::fmt::Display) -> SiftError {
@@ -231,11 +229,13 @@ impl<'a> Parser<'a> {
                 if bytes.is_empty() {
                     return Err(Self::syntax_err(self.loc, "empty key"));
                 }
-                let text = String::from_utf8(bytes).map_err(|_| SiftError::Encoding {
-                    msg: format!(
-                        "sift shred paths: invalid UTF-8 in quoted key at position {}",
-                        self.loc
-                    ),
+                let text = String::from_utf8(bytes).map_err(|_| {
+                    SiftError::new(sift_host::SiftErrorKind::Encoding {
+                        msg: format!(
+                            "sift shred paths: invalid UTF-8 in quoted key at position {}",
+                            self.loc
+                        ),
+                    })
                 })?;
                 self.tok = Tok::Word { text, quoted: true };
             }
@@ -251,11 +251,13 @@ impl<'a> Parser<'a> {
                     p += 1;
                 }
                 let text = core::str::from_utf8(&s[start..p])
-                    .map_err(|_| SiftError::Encoding {
-                        msg: format!(
-                            "sift shred paths: invalid UTF-8 key at position {}",
-                            self.loc
-                        ),
+                    .map_err(|_| {
+                        SiftError::new(sift_host::SiftErrorKind::Encoding {
+                            msg: format!(
+                                "sift shred paths: invalid UTF-8 key at position {}",
+                                self.loc
+                            ),
+                        })
                     })?
                     .to_owned();
                 self.tok = Tok::Word {
@@ -653,9 +655,7 @@ fn add_path(
                 cur = cur
                     .elem
                     .as_deref_mut()
-                    .ok_or_else(|| SiftError::Invariant {
-                        msg: "just-inserted list/map elem missing".to_owned(),
-                    })?;
+                    .ok_or_else(|| SiftError::invariant("just-inserted list/map elem missing"))?;
             }
         }
         if cur.kind == NodeKind::Obj {

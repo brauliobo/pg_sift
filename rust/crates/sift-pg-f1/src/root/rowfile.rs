@@ -137,9 +137,9 @@ impl RowFileHost for PgRowFileHost {
             sift_cpg_buffile_seek(self.file, 0, 0, SEEK_SET, output, err)
         })?;
         if rc != 0 {
-            return Err(SiftError::Invariant {
-                msg: "sift_col build: cannot rewind the file of a key range".into(),
-            });
+            return Err(SiftError::invariant(
+                "sift_col build: cannot rewind the file of a key range",
+            ));
         }
         Ok(())
     }

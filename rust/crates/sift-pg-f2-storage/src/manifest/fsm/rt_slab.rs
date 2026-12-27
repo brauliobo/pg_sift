@@ -111,9 +111,9 @@ fn claim_slab_record(c: &mut CFsmCtx, split: bool) -> Result<u32, SiftError> {
         if cls >= 0 {
             let popped = pop_class_in_inner(c, &mut x.raw, root, cls, &mut e, &mut emptied)?;
             if !popped {
-                return Err(SiftError::Invariant {
-                    msg: "the free slab extent exists under the allocator lock".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "the free slab extent exists under the allocator lock",
+                ));
             }
             nblocks = nblocks.min(e.nblocks);
         } else {
@@ -174,10 +174,9 @@ pub(crate) fn claim_slab_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
             slab_mark_inner(c.rel, &emptied, 1, true)?;
         }
         if stats_fast_inner(c.rel)?.meta_free <= before {
-            return Err(SiftError::CorruptIndex {
-                msg: "Claiming an allocator slab did not make metadata pages available.".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "Claiming an allocator slab did not make metadata pages available.",
+            ));
         }
         Ok(())
     }

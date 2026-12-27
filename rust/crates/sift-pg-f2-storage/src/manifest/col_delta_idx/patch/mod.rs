@@ -387,9 +387,9 @@ unsafe fn patch_group_views(
                     (usize::from(patch.row_ordinal), n as usize)
                 };
                 let Some(cell) = cell_opt else {
-                    return Err(SiftError::InvalidParam {
-                        msg: "non-empty group element must carry cell".to_owned(),
-                    });
+                    return Err(SiftError::invalid(
+                        "non-empty group element must carry cell",
+                    ));
                 };
                 let sp = CSiftColDeltaPatch {
                     row_ordinal: idx as u16,

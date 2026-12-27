@@ -166,10 +166,9 @@ pub struct PostStreamState {
 }
 
 pub(crate) fn corrupt_blob(post_off: u64) -> SiftError {
-    SiftError::CorruptIndex {
-        msg: format!("sift: term blob at {post_off} does not match its dictionary entry"),
-        detail: String::new(),
-    }
+    SiftError::corrupt_index(format!(
+        "sift: term blob at {post_off} does not match its dictionary entry"
+    ))
 }
 
 pub(crate) fn read_meta<H: PostStreamHost>(

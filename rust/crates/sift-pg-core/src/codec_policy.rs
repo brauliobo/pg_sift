@@ -55,8 +55,8 @@ const ERR_NONE_COMBINED: &CStr = c"none cannot be combined with other compressio
 const ERR_MORE_THAN_ONE_DEF: &CStr = c"more than one default compression";
 const ERR_EMPTY_COL: &CStr = c"empty column name before '='";
 fn map_policy_err(err: &SiftError) -> *const c_char {
-    let msg = match err {
-        SiftError::InvalidParam { msg } => msg.as_str(),
+    let msg = match err.kind() {
+        sift_host::SiftErrorKind::InvalidParam { msg } => msg.as_str(),
         _ => return ERR_UNKNOWN.as_ptr(),
     };
     match msg {

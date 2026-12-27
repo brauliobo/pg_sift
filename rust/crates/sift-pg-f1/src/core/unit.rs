@@ -15,10 +15,9 @@ pub(crate) const UNIT_HEAD: usize = 16 + SIFT_PAGEMASK_WORDS * 8;
 pub(crate) const SIFT_CKEYED_BATCH: u32 = 64;
 #[inline]
 pub(crate) fn keyed_corrupt_err() -> SiftError {
-    SiftError::CorruptData {
-        msg: "invalid column unit: the TID directory of a key-cut unit does not decode".to_owned(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_data(
+        "invalid column unit: the TID directory of a key-cut unit does not decode",
+    )
 }
 #[inline]
 pub(crate) fn page_sparse_len_inner(v: &SiftCUnitViewC, p: u32) -> u32 {

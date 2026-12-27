@@ -48,9 +48,9 @@ fn un_heap_load(u: &mut UnRun, tag: u64) -> Result<bool, SiftError> {
         pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: u.src, u64s_0: tag, p1: u.heap_atts.as_ptr().cast_mut(), i32s_3: n as i32, p2: u.hval.as_mut_ptr(), p3: u.hnull.as_mut_ptr()).try_run()?
     ;
         if !rft.b3 {
-            return Err(SiftError::Invariant {
-                msg: "a row the aggregate scan keeps is there when it is read from the heap".into(),
-            });
+            return Err(SiftError::invariant(
+                "a row the aggregate scan keeps is there when it is read from the heap",
+            ));
         }
         let st = &mut *u.stats;
         st.heap_reread_rows += 1;

@@ -312,9 +312,7 @@ impl ColDeltaRecord {
                 ColDeltaValue::Int(_) | ColDeltaValue::Float(_) => payload_len += 8,
                 ColDeltaValue::Bytes(b) => {
                     if b.len() > u16::MAX as usize {
-                        return Err(SiftError::InvalidParam {
-                            msg: "ColDelta bytes column exceeds u16::MAX".to_owned(),
-                        });
+                        return Err(SiftError::invalid("ColDelta bytes column exceeds u16::MAX"));
                     }
                     payload_len += 2 + b.len();
                 }
@@ -397,29 +395,26 @@ impl ColDeltaRecord {
             || rec_bytes > bytes.len()
             || (hdr.flags & !SIFT_CDENT_KNOWN) != 0
         {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("ColDelta record header invalid (rec_bytes={rec_bytes})."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "ColDelta record header invalid (rec_bytes={rec_bytes})."
+            )));
         }
         let mut cols = Vec::with_capacity(usize::from(hdr.ncols));
         let mut off = SIFT_COL_DELTA_ENTRY_HDR_SIZE;
         for _ in 0..hdr.ncols {
             if off + SIFT_COL_DELTA_COL_HDR_SIZE > rec_bytes {
-                return Err(SiftError::CorruptIndex {
-                    msg: "ColDelta column header truncated.".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(
+                    "ColDelta column header truncated.",
+                ));
             }
             let attnum = le::i16_at(bytes, off);
             let flags = bytes[off + 2];
             let pad = bytes[off + 3];
             off += SIFT_COL_DELTA_COL_HDR_SIZE;
             if (flags & !SIFT_CDCOL_FLAGS_KNOWN) != 0 {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("ColDelta column flags 0x{flags:02x} invalid."),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "ColDelta column flags 0x{flags:02x} invalid."
+                )));
             }
             let kind = (flags & SIFT_CDCOL_KIND_MASK) >> SIFT_CDCOL_KIND_SHIFT;
             let value = if (flags & SIFT_CDCOL_IS_NULL) != 0 {
@@ -450,10 +445,9 @@ fn take_checked<'a>(
     what: &str,
 ) -> Result<&'a [u8], SiftError> {
     if *off + n > rec.len() {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("ColDelta {what} truncated."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "ColDelta {what} truncated."
+        )));
     }
     let slice = &rec[*off..*off + n];
     *off += n;
@@ -480,10 +474,9 @@ fn decode_col_delta_value(
                 take_checked(rec, off, len, "string bytes")?.to_vec(),
             ))
         }
-        _ => Err(SiftError::CorruptIndex {
-            msg: format!("ColDelta unknown cell kind {kind}."),
-            detail: String::new(),
-        }),
+        _ => Err(SiftError::corrupt_index(format!(
+            "ColDelta unknown cell kind {kind}."
+        ))),
     }
 }
 

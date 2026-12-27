@@ -403,10 +403,9 @@ unsafe fn recfn_next_inner(
                     let nout = nr.execute()?;
                     *rv.jit = nout.arg0;
                     if nout.i32s[0] != WJB_ELEM {
-                        return Err(SiftError::Invariant {
-                            msg: "direct jsonb_array_elements iterator yields an element"
-                                .to_owned(),
-                        });
+                        return Err(SiftError::invariant(
+                            "direct jsonb_array_elements iterator yields an element".to_owned(),
+                        ));
                     }
                     *rv.ord += 1;
                     if ord_slot >= 0 {

@@ -10,9 +10,7 @@ use sift_abi::bits::words_for;
 use sift_host::SiftError;
 
 fn invalid_param(msg: &'static str) -> SiftError {
-    SiftError::InvalidParam {
-        msg: msg.to_owned(),
-    }
+    SiftError::invalid(msg.to_owned())
 }
 
 /// Bitmask for the final 64-bit word of an `nrows`-bit bitmap

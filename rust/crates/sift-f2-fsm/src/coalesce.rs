@@ -17,24 +17,24 @@ pub fn coalesce_extents(mut extents: Vec<ExtentRange>) -> Result<Vec<ExtentRange
             let last_end = u64::from(last.start.as_u32()) + u64::from(last.nblocks);
             let next_start = u64::from(ext.start.as_u32());
             if next_start < last_end {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("Free extents overlap at block {}.", ext.start.as_u32()),
-                    detail: format!(
-                        "previous [{}, +{}) overlaps [{}, +{})",
-                        last.start.as_u32(),
-                        last.nblocks,
-                        ext.start.as_u32(),
-                        ext.nblocks
-                    ),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Free extents overlap at block {}.",
+                    ext.start.as_u32()
+                ))
+                .with_detail(format!(
+                    "previous [{}, +{}) overlaps [{}, +{})",
+                    last.start.as_u32(),
+                    last.nblocks,
+                    ext.start.as_u32(),
+                    ext.nblocks
+                )));
             }
             if next_start == last_end {
                 let merged = last_end
                     .checked_add(u64::from(ext.nblocks))
                     .and_then(|e| u32::try_from(e - u64::from(last.start.as_u32())).ok())
-                    .ok_or_else(|| SiftError::CorruptIndex {
-                        msg: "Coalesced free extent overflows u32".to_owned(),
-                        detail: String::new(),
+                    .ok_or_else(|| {
+                        SiftError::corrupt_index("Coalesced free extent overflows u32")
                     })?;
                 last.nblocks = merged;
                 continue;
@@ -190,14 +190,11 @@ pub fn release_guard_check_batch(extents: &[ExtentRange]) -> Result<(), SiftErro
             || e.start.as_u32() <= SIFT_FSM_BLKNO
             || end > u64::from(SIFT_F2_LOCK_FLOOR)
         {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "A release of {} blocks at block {} is not a range of blocks that can be freed.",
-                    e.nblocks,
-                    e.start.as_u32()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "A release of {} blocks at block {} is not a range of blocks that can be freed.",
+                e.nblocks,
+                e.start.as_u32()
+            )));
         }
     }
     if extents.len() > 1 {
@@ -206,10 +203,10 @@ pub fn release_guard_check_batch(extents: &[ExtentRange]) -> Result<(), SiftErro
         for w in sorted.windows(2) {
             let prev_end = u64::from(w[0].start.as_u32()) + u64::from(w[0].nblocks);
             if prev_end > u64::from(w[1].start.as_u32()) {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("A release names block {} twice.", w[1].start.as_u32()),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "A release names block {} twice.",
+                    w[1].start.as_u32()
+                )));
             }
         }
     }
@@ -235,14 +232,11 @@ pub fn release_guard_check_unheld(
         let idx =
             held.partition_point(|h| u64::from(h.start.as_u32()) + u64::from(h.nblocks) <= e_start);
         if idx < held.len() && u64::from(held[idx].start.as_u32()) < e_end {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "A release of block {} frees a block that is free or queued already (duplicate release of block {}).",
-                    e.start.as_u32(),
-                    held[idx].start.as_u32()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "A release of block {} frees a block that is free or queued already (duplicate release of block {}).",
+                e.start.as_u32(),
+                held[idx].start.as_u32()
+            )));
         }
     }
     Ok(())

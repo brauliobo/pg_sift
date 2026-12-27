@@ -77,13 +77,10 @@ pub struct TblChangeHeader {
 impl TblChangeHeader {
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
         if bytes.len() < SIFT_TBL_CHANGE_HDR_SIZE {
-            return Err(SiftError::CorruptOtherData {
-                msg: format!(
-                    "sift_table WAL header truncated: {} bytes (need {SIFT_TBL_CHANGE_HDR_SIZE})",
-                    bytes.len()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_other_data(format!(
+                "sift_table WAL header truncated: {} bytes (need {SIFT_TBL_CHANGE_HDR_SIZE})",
+                bytes.len()
+            )));
         }
         Ok(Self {
             rlocator: WalRelLocator {
@@ -101,18 +98,14 @@ impl TblChangeHeader {
 pub fn check_log_size_limit(newlen: u64, oldlen: u64) -> Result<(), SiftError> {
     let total = newlen.saturating_add(oldlen).saturating_add(64);
     if total > SIFT_TBL_LOG_MAX_BYTES {
-        return Err(SiftError::Limit {
-            msg: format!(
+        return Err(SiftError::limit(format!(
                 "logical replication WAL record is {total} bytes, exceeding the {SIFT_TBL_LOG_MAX_BYTES}-byte limit"
-            ),
-            detail: format!(
-                "sift_table stores wide rows without TOAST; record must fit within {SIFT_TBL_LOG_MAX_BYTES} bytes (new={newlen}, old={oldlen})."
-            ),
-            hint: format!(
+            ), format!(
                 "Use a primary key REPLICA IDENTITY instead of FULL or keep values above {} MB out of published columns.",
                 SIFT_TBL_LOG_MAX_BYTES / (1024 * 1024)
-            ),
-        });
+            )).with_detail(format!(
+                "sift_table stores wide rows without TOAST; record must fit within {SIFT_TBL_LOG_MAX_BYTES} bytes (new={newlen}, old={oldlen})."
+            )));
     }
     Ok(())
 }

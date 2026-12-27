@@ -65,10 +65,10 @@ impl TouchedStorage for PgTouchedStorage {
                     .cast::<TouchedRowSlot>()
             };
             if p.is_null() {
-                return Err(SiftError::Oom {
-                    msg: "out of memory allocating row-lock touched chunk".to_owned(),
-                    hint: String::new(),
-                });
+                return Err(SiftError::oom(
+                    "out of memory allocating row-lock touched chunk",
+                    String::new(),
+                ));
             }
             ChunkBuf::Pg(p)
         } else {
@@ -116,10 +116,10 @@ impl TouchedStorage for PgTouchedStorage {
                 host_alloc(cx, bytes, align_of::<u32>(), true).cast::<u32>()
             };
             if p.is_null() {
-                return Err(SiftError::Oom {
-                    msg: "out of memory allocating row-lock touched index".to_owned(),
-                    hint: String::new(),
-                });
+                return Err(SiftError::oom(
+                    "out of memory allocating row-lock touched index",
+                    String::new(),
+                ));
             }
             IxBuf::Pg { ptr: p, cap }
         } else {

@@ -84,10 +84,7 @@ impl Default for DecodedDirRoot {
 
 fn decode_raw_root_v3(b: &[u8]) -> Result<RawRootV3, SiftError> {
     if b.len() < 96 {
-        return Err(SiftError::CorruptIndex {
-            msg: "truncated V3 root".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index("truncated V3 root"));
     }
     let u32_at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap_or([0; 4]));
     let u64_at = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap_or([0; 8]));
@@ -515,12 +512,8 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
         if level > 0 && self.root.v3 {
             let bents = decode_branch_entries(entries, n);
             self.host.note_v3_check_branch();
-            check_v3_branch(&bents, is_root, self.nrecords_expected as i32).map_err(|msg| {
-                SiftError::CorruptIndex {
-                    msg: format!("Block {blk}: {msg}"),
-                    detail: String::new(),
-                }
-            })?;
+            check_v3_branch(&bents, is_root, self.nrecords_expected as i32)
+                .map_err(|msg| SiftError::corrupt_index(format!("Block {blk}: {msg}")))?;
         }
         if level == 0 && self.root.keyed && !is_root {
             let first_gen = if self.root.v4 {
@@ -619,10 +612,9 @@ impl<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink> DirWalker<'_, H, C, S> 
             self.slices,
             false,
         ) {
-            return Err(SiftError::CorruptIndex {
-                msg: "An invalid record is in the derived directory.".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "An invalid record is in the derived directory.",
+            ));
         }
         if !is_synthetic_gen(r.link.src_gen)
             && self
@@ -685,10 +677,9 @@ pub fn read_dir_io<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink>(
         if let Some(ref raw0) = w.first_record {
             let r0 = DerivedRecord::decode(raw0)?;
             if !check_dir_record(w.root.link_mode, &r0, None, packed, slices, false) {
-                return Err(SiftError::CorruptIndex {
-                    msg: "An invalid record is in the derived directory.".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(
+                    "An invalid record is in the derived directory.",
+                ));
             }
         }
         return Ok(DirReadOut {
@@ -708,10 +699,9 @@ pub fn read_dir_io<H: DerivedPageHost, C: Lz4Codec, S: DerivedRecSink>(
     }
 
     if w.nread != nrecords {
-        return Err(SiftError::CorruptIndex {
-            msg: "The derived directory record count disagrees with its anchor.".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(
+            "The derived directory record count disagrees with its anchor.",
+        ));
     }
 
     let mut epochs = w.inline_epochs;

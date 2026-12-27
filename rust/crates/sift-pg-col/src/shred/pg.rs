@@ -329,9 +329,9 @@ unsafe fn walk_plain(
                 sift_shred_leave(sh);
                 res
             }
-            other => Err(SiftError::Invariant {
-                msg: format!("sift shred: unexpected jsonb value type {other}"),
-            }),
+            other => Err(SiftError::invariant(format!(
+                "sift shred: unexpected jsonb value type {other}"
+            ))),
         }
     }
 }

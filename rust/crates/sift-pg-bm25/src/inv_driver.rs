@@ -105,9 +105,10 @@ impl InvHost for InvHostAdapter {
         attrs: Option<&[i64]>,
         nulls: Option<&[u8]>,
     ) -> Result<(), SiftError> {
-        let cb = self.ops.segw_add_docs.ok_or_else(|| SiftError::Invariant {
-            msg: "missing segw_add_docs".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .segw_add_docs
+            .ok_or_else(|| SiftError::invariant("missing segw_add_docs"))?;
         let mut eb = SiftErrBuf::default();
         let st = unsafe {
             cb(
@@ -173,15 +174,15 @@ impl InvHost for InvHostAdapter {
         cb_call_term(self.ops.run_sample, self.ctx, term, "run_sample")
     }
     fn run_put(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        let cb = self.ops.run_put.ok_or_else(|| SiftError::Invariant {
-            msg: "missing run_put".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .run_put
+            .ok_or_else(|| crate::bitmap_abi::cb_missing("run_put"))?;
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, data.as_ptr(), data.len() as c_int, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        Ok(())
+        crate::bitmap_abi::cb_status_ok(
+            unsafe { cb(self.ctx, data.as_ptr(), data.len() as c_int, &mut eb) },
+            &eb,
+        )
     }
 }
 fn build_inputs<'a>(terms: &'a [SiftTermFreq]) -> Vec<InvTermInput<'a>> {

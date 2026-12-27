@@ -117,22 +117,22 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                 };
                 cb_sql_stream(PipeSqlOp::StatsPrepare as u32, &mut prep)?;
                 if !local && !prep.b0 {
-                    return Err(SiftError::HostSqlState {
+                    return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
                 sqlstate: ERRCODE_INSUFFICIENT_PRIV,
                 msg: "permission denied to read the counters of the server".into(),
                 detail: "Only roles with the privileges of the \"pg_read_all_stats\" role may read what every session of the server did.".into(),
                 hint: "sift.stats(local => true) returns the counters of this session.".into(),
-            });
+            }));
                 }
                 if !local && prep.p0.is_null() {
                     let why = sift_pg_base::guard::cstr_or_empty(prep.p1.cast::<c_char>());
-                    return Err(SiftError::HostSqlState {
+                    return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
                         sqlstate: ERRCODE_INSUFFICIENT_RES,
                         msg: "sift.stats: the counters of the server need shared memory".into(),
                         detail: why.to_owned(),
                         hint: "sift.stats(local => true) returns the counters of this session."
                             .into(),
-                    });
+                    }));
                 }
                 let tbl = prep.p0;
                 let n_stats = prep.i0.max(0) as usize;
@@ -422,13 +422,10 @@ fn approx_cxt_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<*mut c_void, Sif
     };
     cb_sql_stream(PipeSqlOp::ApproxCxt as u32, &mut cxt)?;
     if !cxt.b0 {
-        return Err(SiftError::Unsupported {
-            msg:
-                "the support functions of sift.approx_count_distinct run only inside the aggregate"
-                    .into(),
-            detail: String::new(),
-            hint: "Call sift.approx_count_distinct(x).".into(),
-        });
+        return Err(SiftError::unsupported(
+            "the support functions of sift.approx_count_distinct run only inside the aggregate",
+            "Call sift.approx_count_distinct(x).",
+        ));
     }
     Ok(cxt.p1)
 }
@@ -476,13 +473,13 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
                         cb_sql_stream(PipeSqlOp::ApproxTransSetup as u32, &mut finish)?;
                         if !finish.b0 {
                             let ty = sift_pg_base::guard::cstr_or_empty(finish.p2.cast::<c_char>());
-                            return Err(SiftError::HostSqlState {
+                            return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
                         sqlstate: ERRCODE_UNDEFINED_FUNC,
                         msg: format!("could not identify an extended hash function for type {ty}"),
                         detail: String::new(),
                         hint: "sift.approx_count_distinct needs a type with a hash operator class."
                             .into(),
-                    });
+                    }));
                         }
                         (k, finish.p1)
                     } else {

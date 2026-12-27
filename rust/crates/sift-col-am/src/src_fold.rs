@@ -103,9 +103,9 @@ impl SrcFoldState {
             }
         }
         if self.cols.len() >= MAX_COLS {
-            return Err(SiftError::Invariant {
-                msg: "the aggregate scan reads more columns than a batch holds".into(),
-            });
+            return Err(SiftError::invariant(
+                "the aggregate scan reads more columns than a batch holds",
+            ));
         }
         let mut entry = FoldColEntry {
             attno,

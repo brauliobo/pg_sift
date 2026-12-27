@@ -155,18 +155,14 @@ pub(super) unsafe fn bind_lock_identity(
             let idx_name = rel_or_att_name(index, 0)?;
             let heap_name = rel_or_att_name(heap, 0)?;
             return Err(match id.status {
-                SIFT_JID_AMBIGUOUS => SiftError::InvalidParam {
-                    msg: format!(
-                        "{context}: table \"{heap_name}\" has multiple eligible unique integer columns for journal index \"{idx_name}\""
-                    ),
-                },
+                SIFT_JID_AMBIGUOUS => SiftError::invalid(format!(
+                    "{context}: table \"{heap_name}\" has multiple eligible unique integer columns for journal index \"{idx_name}\""
+                )),
                 SIFT_JID_CONFLICT => {
                     let col_name = rel_or_att_name(heap, id.bound_attnum)?;
-                    SiftError::InvalidParam {
-                        msg: format!(
-                            "{context}: journal on index \"{idx_name}\" is already bound to column \"{col_name}\""
-                        ),
-                    }
+                    SiftError::invalid(format!(
+                        "{context}: journal on index \"{idx_name}\" is already bound to column \"{col_name}\""
+                    ))
                 }
                 SIFT_JID_NOT_INTEGER => unsupported_err(
                     format!(
@@ -189,11 +185,9 @@ pub(super) unsafe fn bind_lock_identity(
             || recheck.unique_oid != id.unique_oid
         {
             let idx_name = rel_or_att_name(index, 0)?;
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "{context}: journal key of index \"{idx_name}\" changed during binding"
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "{context}: journal key of index \"{idx_name}\" changed during binding"
+            )));
         }
         Ok(id)
     }

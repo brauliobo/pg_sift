@@ -622,9 +622,9 @@ impl FacetSession {
                         break;
                     }
                     if cutoff_sb <= lo_sb {
-                        return Err(SiftError::Invariant {
-                            msg: format!("sift.facets chunk made no progress at sb {lo_sb}"),
-                        });
+                        return Err(SiftError::invariant(format!(
+                            "sift.facets chunk made no progress at sb {lo_sb}"
+                        )));
                     }
                     lo_sb = cutoff_sb;
                     unsafe { bm25a_mcxt_reset(self.chunkcx) };

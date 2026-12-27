@@ -349,10 +349,10 @@ pub unsafe fn sift_rs_watch_read_run(
         }
         let last_buf = host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false).cast::<c_char>();
         if last_buf.is_null() {
-            return Err(SiftError::Oom {
-                msg: "out of memory allocating watch read page buffer".to_owned(),
-                hint: String::new(),
-            });
+            return Err(SiftError::oom(
+                "out of memory allocating watch read page buffer",
+                String::new(),
+            ));
         }
         read_out.last = last_buf;
         let mut host = PgWatchReadHost {

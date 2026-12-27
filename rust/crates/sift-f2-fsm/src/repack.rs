@@ -166,10 +166,10 @@ pub fn merge_runs_and_coalesce(
         };
         let end = u64::from(run.0) + u64::from(run.1);
         if u64::from(next.0) < end {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Free extents overlap at block {}.", next.0),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Free extents overlap at block {}.",
+                next.0
+            )));
         }
         if u64::from(next.0) == end {
             run.1 = run.1.saturating_add(next.1);
@@ -283,10 +283,10 @@ fn load_slab_dir_via<H: RepackHost>(
     let mut cur = root.chain;
     while cur != 0 {
         if page_blks.len() > max_pages {
-            return Err(SiftError::CorruptIndex {
-                msg: "The chain of metadata slabs loops.".to_owned(),
-                detail: format!("visited > {max_pages} chain pages"),
-            });
+            return Err(
+                SiftError::corrupt_index("The chain of metadata slabs loops.")
+                    .with_detail(format!("visited > {max_pages} chain pages")),
+            );
         }
         let blk = BlockNo::new(cur);
         let buf = host.read_chain_page(cur)?;
@@ -321,10 +321,10 @@ fn walk_list_via<H: RepackHost>(
     while blk != INVALID_BLK {
         host.check_interrupts()?;
         if steps >= max_steps {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("The chain of {what} loops."),
-                detail: format!("exceeded {max_steps} pages"),
-            });
+            return Err(
+                SiftError::corrupt_index(format!("The chain of {what} loops."))
+                    .with_detail(format!("exceeded {max_steps} pages")),
+            );
         }
         steps += 1;
         let buf = host.read_list_page(blk, cls)?;
@@ -354,10 +354,7 @@ pub fn walk_list_pages(
     while blk != INVALID_BLK {
         check_interrupts()?;
         if left == 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: "An allocator list loops.".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index("An allocator list loops."));
         }
         left -= 1;
         let buf = read_page(blk)?;
@@ -752,10 +749,9 @@ pub fn repack_lists<H: RepackHost>(
         let mut take_chain = Vec::new();
         for _ in 0..newpages {
             let Some((blk, owner)) = new_dir.take(&mut new_root, env.meta_move_active)? else {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The allocator ran out of metadata pages during repack.".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(
+                    "The allocator ran out of metadata pages during repack.",
+                ));
             };
             taken.push(blk.as_u32());
             if owner.as_u32() != SIFT_FSM_BLKNO {
@@ -776,12 +772,9 @@ pub fn repack_lists<H: RepackHost>(
         }
         for &blk in &pages {
             let Some(k) = new_dir.find(&new_root, BlockNo::new(blk)) else {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Block {blk} is freed or taken as a metadata page and is in no metadata slab."
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {blk} is freed or taken as a metadata page and is in no metadata slab."
+                )));
             };
             if new_dir.index[k].page_idx > 0 {
                 put_chain.push(blk);

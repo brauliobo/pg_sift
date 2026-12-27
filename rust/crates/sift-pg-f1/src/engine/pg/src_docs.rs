@@ -318,9 +318,9 @@ fn fill_docs_impl(s: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError
                 nulls.as_mut_ptr(),
             )?;
             if !found {
-                return Err(SiftError::Invariant {
-                    msg: "a row the aggregate scan keeps is there when its document is read".into(),
-                });
+                return Err(SiftError::invariant(
+                    "a row the aggregate scan keeps is there when its document is read",
+                ));
             }
             let old = mcxt_switch(s.batch_cx);
             let res = (|| -> Result<(), SiftError> {
@@ -345,9 +345,9 @@ fn exception_member(s: &mut SiftF1SrcC, i: usize, tag: u64) -> Result<*const c_v
         let (mut doc, mut isnull) = (0usize, false);
         let l = &*s.col_leaf[i];
         if !src_fetch_doc_impl(s, tag, l.attno, &mut doc, &mut isnull)? {
-            return Err(SiftError::Invariant {
-                msg: "a row the aggregate scan keeps is there when its document is read".into(),
-            });
+            return Err(SiftError::invariant(
+                "a row the aggregate scan keeps is there when its document is read",
+            ));
         }
         if isnull {
             return Ok(ptr::null());
@@ -489,12 +489,10 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut c_void, col: c_int, tag: u
                     let _rr = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 21, u32s_0: exception_type(s, c), u32s_1: mlen, p1: m.cast_mut(), p2: s.batch_cx, b0: true, b1: s.r#in.col[c].jsonb_cast).try_run()?;
                 }
             }
-            Err(SiftError::Invariant {
-                msg: format!(
-                    "row {tag} of relation {} has a value whose cast raises",
-                    s.r#in.indexoid
-                ),
-            })
+            Err(SiftError::invariant(format!(
+                "row {tag} of relation {} has a value whose cast raises",
+                s.r#in.indexoid
+            )))
         });
     }
 }
@@ -543,12 +541,10 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                         let att = (*s.col_leaf[i]).attno as i16;
                         let found = src_fetch_via_base(s, s.tag[r], &att, 1, &mut d, &mut isnull)?;
                         if !found || isnull {
-                            return Err(SiftError::Invariant {
-                                msg: format!(
-                                    "row {} of relation {} has the NaN its leaf holds",
-                                    s.tag[r], s.r#in.indexoid
-                                ),
-                            });
+                            return Err(SiftError::invariant(format!(
+                                "row {} of relation {} has the NaN its leaf holds",
+                                s.tag[r], s.r#in.indexoid
+                            )));
                         }
                         if s.r#in.col[i].r#type == SVEC_F64 as c_int {
                             let fv = if (*s.col_leaf[i]).typid == FLOAT4OID {
@@ -587,10 +583,9 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                 let (mut doc, mut isnull) = (0usize, false);
                 let tag = *b.tag.add(r);
                 if !src_fetch_doc_impl(s, tag, i32::from(s.mem_att[i]), &mut doc, &mut isnull)? {
-                    return Err(SiftError::Invariant {
-                        msg: "a row the aggregate scan keeps is there when its document is read"
-                            .into(),
-                    });
+                    return Err(SiftError::invariant(
+                        "a row the aggregate scan keeps is there when its document is read",
+                    ));
                 }
                 let mut ok_doc = false;
                 if !isnull {

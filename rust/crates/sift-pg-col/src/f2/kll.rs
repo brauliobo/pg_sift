@@ -287,9 +287,9 @@ pub unsafe fn sift_rs_f2_kll_begin(
                 .wrapping_mul(1_000_003)
                 .wrapping_add(u64::from(c.col[i]));
             if !sift_kll_init_seeded(sk_ptr.add(i), c.k[i], seed, cxt) {
-                return Err(SiftError::Invariant {
-                    msg: "sift: sketch parameter k out of range".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "sift: sketch parameter k out of range",
+                ));
             }
         }
         *out = b_ptr;
@@ -553,9 +553,9 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
                         if !sec.data.is_null() {
                             sift_host_free(sec.data);
                         }
-                        return Err(SiftError::Invariant {
-                            msg: "sift: a quantile sketch checked is missing".to_owned(),
-                        });
+                        return Err(SiftError::invariant(
+                            "sift: a quantile sketch checked is missing",
+                        ));
                     }
                 }
             }

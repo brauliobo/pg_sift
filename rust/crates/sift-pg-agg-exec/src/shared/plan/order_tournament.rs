@@ -48,9 +48,11 @@ impl SiftRsTournament {
         if self.core.sched_add(tok) {
             Ok(())
         } else {
-            Err(sift_host::SiftError::Invariant {
-                msg: "Top-N frontier exceeded its token limit".to_owned(),
-            })
+            Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::Invariant {
+                    msg: "Top-N frontier exceeded its token limit".to_owned(),
+                },
+            ))
         }
     }
     pub fn spill_tie_row(&mut self, row: SiftTopNWinRow) -> Result<(), SiftError> {

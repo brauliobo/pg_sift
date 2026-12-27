@@ -107,11 +107,9 @@ impl SaltedHt {
         if let Some(limit) = cfg.max_bytes
             && init_bytes > limit
         {
-            return Err(SiftError::WorkMem {
-                msg: format!(
-                    "SaltedHt initial allocation ({init_bytes} B) exceeds work_mem ({limit} B)"
-                ),
-            });
+            return Err(SiftError::work_mem(format!(
+                "SaltedHt initial allocation ({init_bytes} B) exceeds work_mem ({limit} B)"
+            )));
         }
         Ok(Self::from_config_unchecked(cfg))
     }
@@ -234,11 +232,9 @@ impl SaltedHt {
         if let Some(limit) = self.max_bytes
             && projected_bytes > limit
         {
-            return Err(SiftError::WorkMem {
-                msg: format!(
-                    "SaltedHt memory ({projected_bytes} B) would exceed work_mem ({limit} B)"
-                ),
-            });
+            return Err(SiftError::work_mem(format!(
+                "SaltedHt memory ({projected_bytes} B) would exceed work_mem ({limit} B)"
+            )));
         }
         Ok(())
     }

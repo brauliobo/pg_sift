@@ -386,10 +386,7 @@ pub fn router_ops_or_err(
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn oom_err() -> SiftError {
-    SiftError::Oom {
-        msg: "out of memory".to_owned(),
-        hint: String::new(),
-    }
+    SiftError::oom("out of memory", String::new())
 }
 
 /// PostgreSQL-compatible `hash_combine(a, b)` (`src/include/common/hashfn.h`).

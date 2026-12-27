@@ -21,9 +21,9 @@ pub unsafe fn sift_rs_mf_partlist_anchor(
     unsafe {
         let buf = page_ref(page, "sift_rs_mf_partlist_anchor")?;
         let Some(dst) = out.as_mut() else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_partlist_anchor: out must not be null".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_mf_partlist_anchor: out must not be null",
+            ));
         };
         *dst = decode_partlist_anchor_from_page(buf)?;
         Ok(())
@@ -47,9 +47,9 @@ pub unsafe fn sift_rs_mf_format_delta_page(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if ndrop < 0 || nadd < 0 || nupdate < 0 {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_format_delta_page: negative counts".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_mf_format_delta_page: negative counts",
+            ));
         }
         let buf = page_mut(img, "sift_rs_mf_format_delta_page")?;
         let drops = in_slice(drop_gens, ndrop as usize, "drop_gens")?;
@@ -170,16 +170,14 @@ fn prefix_rel_err(rel_name: *const c_char, err: SiftError) -> SiftError {
         return err;
     }
     let name = unsafe { CStr::from_ptr(rel_name) }.to_string_lossy();
-    match err {
-        SiftError::InvalidParam { msg } => SiftError::InvalidParam {
-            msg: format!("sift index \"{name}\": {msg}"),
-        },
-        SiftError::Prereq { msg, detail, hint } => SiftError::Prereq {
-            msg: format!("sift index \"{name}\": {msg}"),
-            detail,
-            hint,
-        },
-        other => other,
+    match err.into_kind() {
+        sift_host::SiftErrorKind::InvalidParam { msg } => {
+            SiftError::invalid(format!("sift index \"{name}\": {msg}"))
+        }
+        sift_host::SiftErrorKind::Prereq { msg, detail, hint } => {
+            SiftError::prereq(format!("sift index \"{name}\": {msg}"), hint).with_detail(detail)
+        }
+        other => SiftError::new(other),
     }
 }
 pub unsafe fn sift_rs_mf_split_entry(
@@ -196,14 +194,12 @@ pub unsafe fn sift_rs_mf_split_entry(
         let (Some(entry), Some(new_dst), Some(tail_dst)) =
             (ent.as_mut(), out_new.as_mut(), out_retired_tail.as_mut())
         else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_split_entry: null entry or output pointer".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_mf_split_entry: null entry or output pointer",
+            ));
         };
         if split_key.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_split_entry: null split_key".to_owned(),
-            });
+            return Err(SiftError::invalid("sift_rs_mf_split_entry: null split_key"));
         }
         let sk = &*split_key.cast::<BoundBytes>();
         let part_slice = if nparts <= 0 || parts.is_null() {
@@ -226,9 +222,7 @@ pub unsafe fn sift_rs_mf_merge_bounds(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (Some(k), Some(d)) = (keep.as_mut(), drop_ent.as_ref()) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_merge_bounds: null entry".to_owned(),
-            });
+            return Err(SiftError::invalid("sift_rs_mf_merge_bounds: null entry"));
         };
         merge_partition_bounds(k, d, drop_is_right).map_err(|e| prefix_rel_err(rel_name, e))
     }

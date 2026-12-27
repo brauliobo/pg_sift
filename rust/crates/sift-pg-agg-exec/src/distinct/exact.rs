@@ -275,11 +275,10 @@ impl RsDistinct {
             return Ok(());
         }
         if (key.len() as u64) + 4 + DIST_SORT_EXTRA > PG_MAX_ALLOC_SIZE as u64 {
-            return Err(sift_host::SiftError::Limit {
-                msg: "a COUNT(DISTINCT) value is over 1 GB".into(),
-                detail: String::new(),
-                hint: String::new(),
-            });
+            return Err(sift_host::SiftError::limit(
+                "a COUNT(DISTINCT) value is over 1 GB",
+                String::new(),
+            ));
         }
         let n = 4 + key.len();
         self.rec_tmp.clear();

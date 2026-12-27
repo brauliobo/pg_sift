@@ -85,34 +85,28 @@ pub use sift_abi::varint::put_varint;
 
 #[inline]
 pub(crate) fn read_u16(buf: &[u8], off: usize) -> Result<u16, SiftError> {
-    let s = buf
-        .get(off..off + 2)
-        .ok_or_else(|| SiftError::CorruptData {
-            msg: "sift: truncated u16".to_owned(),
-            detail: format!("off={off}, len={}", buf.len()),
-        })?;
+    let s = buf.get(off..off + 2).ok_or_else(|| {
+        SiftError::corrupt_data("sift: truncated u16")
+            .with_detail(format!("off={off}, len={}", buf.len()))
+    })?;
     Ok(u16::from_le_bytes([s[0], s[1]]))
 }
 
 #[inline]
 pub(crate) fn read_u32(buf: &[u8], off: usize) -> Result<u32, SiftError> {
-    let s = buf
-        .get(off..off + 4)
-        .ok_or_else(|| SiftError::CorruptData {
-            msg: "sift: truncated u32".to_owned(),
-            detail: format!("off={off}, len={}", buf.len()),
-        })?;
+    let s = buf.get(off..off + 4).ok_or_else(|| {
+        SiftError::corrupt_data("sift: truncated u32")
+            .with_detail(format!("off={off}, len={}", buf.len()))
+    })?;
     Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
 }
 
 #[inline]
 pub(crate) fn read_u64(buf: &[u8], off: usize) -> Result<u64, SiftError> {
-    let s = buf
-        .get(off..off + 8)
-        .ok_or_else(|| SiftError::CorruptData {
-            msg: "sift: truncated u64".to_owned(),
-            detail: format!("off={off}, len={}", buf.len()),
-        })?;
+    let s = buf.get(off..off + 8).ok_or_else(|| {
+        SiftError::corrupt_data("sift: truncated u64")
+            .with_detail(format!("off={off}, len={}", buf.len()))
+    })?;
     Ok(u64::from_le_bytes([
         s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
     ]))

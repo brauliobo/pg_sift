@@ -30,7 +30,7 @@ pub fn status_from_res(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> Sift
 }
 #[inline]
 pub(super) fn inv_err(msg: &str) -> SiftError {
-    SiftError::Invariant { msg: msg.into() }
+    SiftError::invariant(msg)
 }
 #[inline]
 pub(super) unsafe fn scan_fields(

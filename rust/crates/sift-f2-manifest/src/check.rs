@@ -81,21 +81,18 @@ pub fn check_manifest_directory<H: Host>(
     if let Some(inl) = &meta.inline_entries
         && inl.as_slice() != entries.as_slice()
     {
-        return Err(SiftError::CorruptIndex {
-            msg: "The inline summary of the metapage is not the partition directory.".to_owned(),
-            detail: format!("inline={} vs dir={}", inl.len(), entries.len()),
-        });
+        return Err(SiftError::corrupt_index(
+            "The inline summary of the metapage is not the partition directory.",
+        )
+        .with_detail(format!("inline={} vs dir={}", inl.len(), entries.len())));
     }
 
     if entries.len() as u32 != meta.data.npartitions {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The directory lists {} partitions, the metapage counts {}.",
-                entries.len(),
-                meta.data.npartitions
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The directory lists {} partitions, the metapage counts {}.",
+            entries.len(),
+            meta.data.npartitions
+        )));
     }
 
     let scopes = read_scope_dir(host, rel, &meta.data)?;
@@ -128,56 +125,44 @@ pub fn check_manifest_directory<H: Host>(
         let bad_last = i + 1 == entries.len() && !bound_inf(&e.key_hi);
         if bad_first || bad_mid || bad_last || e.part_id == 0 || e.part_id >= meta.data.next_part_id
         {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Partition {} does not tile the key space.", e.part_id),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Partition {} does not tile the key space.",
+                e.part_id
+            )));
         }
 
         let pl = read_partlist(host, rel, e, max_pages)?;
         max_delta_depth = max_delta_depth.max(pl.delta_depth);
         if pl.parts.len() as u32 != e.nparts {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Partition {} counts {} parts, its list holds {}.",
-                    e.part_id,
-                    e.nparts,
-                    pl.parts.len()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Partition {} counts {} parts, its list holds {}.",
+                e.part_id,
+                e.nparts,
+                pl.parts.len()
+            )));
         }
 
         // Verify PartTail and ColDelta anchor agreement.
         if e.is_tail_backed() {
             if (meta.data.common.compat_flags & SIFT_COMPAT_PART_TAIL) == 0 {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Partition {} uses a tail-backed entry without SIFT_COMPAT_PART_TAIL on the metapage.",
-                        e.part_id
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Partition {} uses a tail-backed entry without SIFT_COMPAT_PART_TAIL on the metapage.",
+                    e.part_id
+                )));
             }
             if BlockNo::new(e.l0_slab_blk).is_valid() {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Tail-backed partition {} retains a legacy l0_slab_blk {}.",
-                        e.part_id, e.l0_slab_blk
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Tail-backed partition {} retains a legacy l0_slab_blk {}.",
+                    e.part_id, e.l0_slab_blk
+                )));
             }
             let tv = read_part_tail(host, rel, e)?;
             let flag_cd = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
             if flag_cd != tv.has_col_delta || (tv.has_col_delta && pl.parts.is_empty()) {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Partition {} and its tail page do not agree on a column delta chain.",
-                        e.part_id
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Partition {} and its tail page do not agree on a column delta chain.",
+                    e.part_id
+                )));
             }
             if tv.has_col_delta && walk_col_deltas {
                 let _ = read_col_delta_chain(
@@ -192,13 +177,10 @@ pub fn check_manifest_directory<H: Host>(
         } else {
             let flag_cd = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
             if flag_cd != pl.anchor.has_chain() || (pl.anchor.has_chain() && pl.parts.is_empty()) {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Partition {} and the anchor in its part list do not agree on a column delta chain.",
-                        e.part_id
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Partition {} and the anchor in its part list do not agree on a column delta chain.",
+                    e.part_id
+                )));
             }
             if pl.anchor.has_chain() && walk_col_deltas {
                 let _ =
@@ -221,13 +203,10 @@ pub fn check_manifest_directory<H: Host>(
                 || folded.l1_count() != e.l1_count()
                 || folded.small_l1_count() != e.small_l1_count())
         {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The L1 count of partition {} does not match its parts.",
-                    e.part_id
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The L1 count of partition {} does not match its parts.",
+                e.part_id
+            )));
         }
         let flag_diff =
             (folded.flags ^ e.flags) & !(SIFT_PARTENTRY_PACK_MASK | SIFT_PARTENTRY_L1_MASK);
@@ -236,22 +215,17 @@ pub fn check_manifest_directory<H: Host>(
             || folded.time_min != e.time_min
             || folded.time_max != e.time_max
         {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The time bounds or flags of partition {} are not those of its parts.",
-                    e.part_id
-                ),
-                detail: format!("flag_diff=0x{flag_diff:x}"),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The time bounds or flags of partition {} are not those of its parts.",
+                e.part_id
+            ))
+            .with_detail(format!("flag_diff=0x{flag_diff:x}")));
         }
         if folded.pack_count() > e.pack_count() {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The packing candidate count of partition {} is too low.",
-                    e.part_id
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The packing candidate count of partition {} is too low.",
+                e.part_id
+            )));
         }
         if folded.total_rows != e.total_rows
             || folded.total_dead != e.total_dead
@@ -260,13 +234,10 @@ pub fn check_manifest_directory<H: Host>(
             || folded.min_xid != e.min_xid
             || folded.max_xid != e.max_xid
         {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The totals of partition {} do not match its parts.",
-                    e.part_id
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The totals of partition {} do not match its parts.",
+                e.part_id
+            )));
         }
 
         // Verify every part lies within partition bounds and check remote/header uniqueness.
@@ -274,10 +245,11 @@ pub fn check_manifest_directory<H: Host>(
             if bound_cmp(&p.key_lo, &e.key_lo) == Ordering::Less
                 || (!bound_inf(&e.key_hi) && bound_cmp(&p.key_hi, &e.key_hi) != Ordering::Less)
             {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("A part of partition {} lies outside its range.", e.part_id),
-                    detail: format!("part_gen={}", p.part_gen),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "A part of partition {} lies outside its range.",
+                    e.part_id
+                ))
+                .with_detail(format!("part_gen={}", p.part_gen)));
             }
             if (p.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
                 let found = tiers
@@ -286,73 +258,55 @@ pub fn check_manifest_directory<H: Host>(
                     .ok()
                     .map(|idx| tiers.refs[idx]);
                 let Some(tref) = found else {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "Part {} is in object storage and the tier directory has no live ref for it.",
-                            p.part_gen
-                        ),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "Part {} is in object storage and the tier directory has no live ref for it.",
+                        p.part_gen
+                    )));
                 };
                 if BlockNo::new(p.header_blk).is_valid()
                     || (tref.flags & SIFT_TIER_REMOTE_ONLY) == 0
                     || (tref.flags & SIFT_TIER_DELETE_PENDING) != 0
                 {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "Part {} is in object storage with inconsistent tier ref.",
-                            p.part_gen
-                        ),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "Part {} is in object storage with inconsistent tier ref.",
+                        p.part_gen
+                    )));
                 }
                 nremote += 1;
             } else {
                 let hblk = BlockNo::new(p.header_blk);
                 if !hblk.is_valid() || hblk.as_u32() >= hw {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "Part {} header block {} is out of range (high_water={hw}).",
-                            p.part_gen, p.header_blk
-                        ),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "Part {} header block {} is out of range (high_water={hw}).",
+                        p.part_gen, p.header_blk
+                    )));
                 }
                 if (p.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
                     if non_packed_headers.contains_key(&hblk) {
-                        return Err(SiftError::CorruptIndex {
-                            msg: format!(
-                                "Block {} is shared between packed and non-packed parts.",
-                                hblk.as_u32()
-                            ),
-                            detail: String::new(),
-                        });
+                        return Err(SiftError::corrupt_index(format!(
+                            "Block {} is shared between packed and non-packed parts.",
+                            hblk.as_u32()
+                        )));
                     }
                     let slot = usize::from(part_pack_slot(p.flags));
                     let slots = packed_slots
                         .entry(hblk)
                         .or_insert([0u64; SIFT_PACKED_MAX_SLOTS]);
                     if slots[slot] != 0 {
-                        return Err(SiftError::CorruptIndex {
-                            msg: format!(
-                                "Block {} packed slot {slot} is claimed by more than one part.",
-                                hblk.as_u32()
-                            ),
-                            detail: String::new(),
-                        });
+                        return Err(SiftError::corrupt_index(format!(
+                            "Block {} packed slot {slot} is claimed by more than one part.",
+                            hblk.as_u32()
+                        )));
                     }
                     slots[slot] = p.part_gen;
                 } else {
                     if packed_slots.contains_key(&hblk)
                         || non_packed_headers.insert(hblk, p.part_gen).is_some()
                     {
-                        return Err(SiftError::CorruptIndex {
-                            msg: format!(
-                                "Block {} is the header of more than one part.",
-                                hblk.as_u32()
-                            ),
-                            detail: String::new(),
-                        });
+                        return Err(SiftError::corrupt_index(format!(
+                            "Block {} is the header of more than one part.",
+                            hblk.as_u32()
+                        )));
                     }
                 }
             }
@@ -370,56 +324,45 @@ pub fn check_manifest_directory<H: Host>(
     let mut owner_nodes_visited = 0u64;
     let mut owner_slots_visited = 0u64;
     if (meta.data.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 {
-        let oroot = meta.owner_root.ok_or_else(|| SiftError::CorruptIndex {
-            msg: "SIFT_COMPAT_PACK_OWNERS set without SiftOwnerRoot.".to_owned(),
-            detail: String::new(),
+        let oroot = meta.owner_root.ok_or_else(|| {
+            SiftError::corrupt_index("SIFT_COMPAT_PACK_OWNERS set without SiftOwnerRoot.")
         })?;
         owner_root_visited = true;
         let (owner_pages, owner_map) = walk_owner_tree(host, rel, &oroot)?;
         owner_nodes_visited = owner_pages.len() as u64;
         owner_slots_visited = owner_map.len() as u64;
         if owner_map != packed_slots {
-            return Err(SiftError::CorruptIndex {
-                msg: "The owner directory and part descriptors disagree on packed blocks."
-                    .to_owned(),
-                detail: format!(
-                    "owner_blocks={} vs descriptor_packed_blocks={}",
-                    owner_map.len(),
-                    packed_slots.len()
-                ),
-            });
+            return Err(SiftError::corrupt_index(
+                "The owner directory and part descriptors disagree on packed blocks.".to_owned(),
+            )
+            .with_detail(format!(
+                "owner_blocks={} vs descriptor_packed_blocks={}",
+                owner_map.len(),
+                packed_slots.len()
+            )));
         }
     }
 
     if nremote != live_tier_refs as u64 {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The tier directory holds {live_tier_refs} live refs, the part lists name {nremote} parts in object storage."
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The tier directory holds {live_tier_refs} live refs, the part lists name {nremote} parts in object storage."
+        )));
     }
 
     if rows != meta.data.total_rows
         || dead != meta.data.total_dead
         || bytes != meta.data.total_bytes
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The totals of the metapage ({} rows, {} dead, {} bytes) are not the sums of the partitions ({rows}, {dead}, {bytes}).",
-                meta.data.total_rows, meta.data.total_dead, meta.data.total_bytes
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The totals of the metapage ({} rows, {} dead, {} bytes) are not the sums of the partitions ({rows}, {dead}, {bytes}).",
+            meta.data.total_rows, meta.data.total_dead, meta.data.total_bytes
+        )));
     }
     if (meta.data.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 && l0 != meta.data.total_l0 {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The L0 count of the metapage ({}) is not the sum of the partitions ({l0}).",
-                meta.data.total_l0
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The L0 count of the metapage ({}) is not the sum of the partitions ({l0}).",
+            meta.data.total_l0
+        )));
     }
 
     let report = CheckReport {

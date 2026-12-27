@@ -344,9 +344,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             r.out[0] = u64::from(take_hyb);
         }
         _ => {
-            return Err(SiftError::InvalidParam {
-                msg: format!("s1_hybrid_plan: unknown entry {entry}"),
-            });
+            return Err(SiftError::invalid(format!(
+                "s1_hybrid_plan: unknown entry {entry}"
+            )));
         }
     }
     Ok(())

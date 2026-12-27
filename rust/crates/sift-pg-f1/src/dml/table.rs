@@ -176,9 +176,9 @@ pub unsafe fn sift_rs_f1_tbl_page_rec(
     unsafe {
         let _f = || {
             if rec_out.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_rs_f1_tbl_page_rec: rec_out must not be null".to_owned(),
-                });
+                return Err(SiftError::invalid(
+                    "sift_rs_f1_tbl_page_rec: rec_out must not be null",
+                ));
             }
             *rec_out = ptr::null();
             if page.is_null() {

@@ -14,9 +14,7 @@ fn key16(id: u64) -> InlineKey16 {
 #[test]
 fn salted_scalar_vs_auto_simd_bit_identical_parity() -> Result<(), SiftError> {
     let Ok(_guard) = SIMD_LOCK.lock() else {
-        return Err(SiftError::Invariant {
-            msg: "SIMD test lock poisoned".to_owned(),
-        });
+        return Err(SiftError::invariant("SIMD test lock poisoned"));
     };
 
     type ParitySnapshot = (Vec<(u64, i64)>, Vec<u64>);

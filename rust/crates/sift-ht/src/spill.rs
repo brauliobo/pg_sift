@@ -43,15 +43,16 @@ impl SpillFile for MemBufFile {
     fn read_exact(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
         let end = self.pos.saturating_add(dst.len());
         if end > self.data.len() {
-            return Err(SiftError::CorruptData {
-                msg: "unexpected EOF reading spill BufFile".to_owned(),
-                detail: format!(
-                    "requested {} bytes at offset {}, file len {}",
-                    dst.len(),
-                    self.pos,
-                    self.data.len()
+            return Err(
+                SiftError::corrupt_data("unexpected EOF reading spill BufFile").with_detail(
+                    format!(
+                        "requested {} bytes at offset {}, file len {}",
+                        dst.len(),
+                        self.pos,
+                        self.data.len()
+                    ),
                 ),
-            });
+            );
         }
         dst.copy_from_slice(&self.data[self.pos..end]);
         self.pos = end;
@@ -64,10 +65,12 @@ impl SpillFile for MemBufFile {
         }
         let avail = self.data.len() - self.pos;
         if avail < dst.len() {
-            return Err(SiftError::CorruptData {
-                msg: "truncated header in spill BufFile".to_owned(),
-                detail: format!("only {avail} bytes remaining, expected {}", dst.len()),
-            });
+            return Err(
+                SiftError::corrupt_data("truncated header in spill BufFile").with_detail(format!(
+                    "only {avail} bytes remaining, expected {}",
+                    dst.len()
+                )),
+            );
         }
         dst.copy_from_slice(&self.data[self.pos..self.pos + dst.len()]);
         self.pos += dst.len();
@@ -75,13 +78,13 @@ impl SpillFile for MemBufFile {
     }
 
     fn seek(&mut self, offset: u64) -> Result<(), SiftError> {
-        let off = usize::try_from(offset).map_err(|_| SiftError::Range {
-            msg: "spill file offset exceeds usize".to_owned(),
-        })?;
+        let off = usize::try_from(offset)
+            .map_err(|_| SiftError::range("spill file offset exceeds usize"))?;
         if off > self.data.len() {
-            return Err(SiftError::Range {
-                msg: format!("spill seek past EOF: {off} > {}", self.data.len()),
-            });
+            return Err(SiftError::range(format!(
+                "spill seek past EOF: {off} > {}",
+                self.data.len()
+            )));
         }
         self.pos = off;
         Ok(())

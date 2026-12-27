@@ -37,13 +37,13 @@ pub unsafe fn sift_rs_fst_builder_add(
     val: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let builder = b.as_mut().ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift fst: null builder".to_owned(),
-        })?;
+        let builder = b
+            .as_mut()
+            .ok_or_else(|| SiftError::invalid("sift fst: null builder"))?;
         if len < 1 || term.is_null() {
-            return Err(SiftError::Invariant {
-                msg: format!("sift fst: invalid term len {len}"),
-            });
+            return Err(SiftError::invariant(format!(
+                "sift fst: invalid term len {len}"
+            )));
         }
         let slice = slice::from_raw_parts(term.cast::<u8>(), len as usize);
         if let Some(hf) = builder.hash_fn {
@@ -104,9 +104,7 @@ pub unsafe fn sift_rs_fst_open_mem(
     unsafe {
         let _f = || {
             if out.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_rs_fst_open_mem: null output".to_owned(),
-                });
+                return Err(SiftError::invalid("sift_rs_fst_open_mem: null output"));
             }
             let bytes = opt_slice(data, len as usize);
             let view = FstView::open_slice(bytes)?;
@@ -161,9 +159,9 @@ pub unsafe fn sift_rs_fst_scan_collect(
     unsafe {
         let _f = || {
             if out_blocks.is_null() || out_count.is_null() || handled.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_rs_fst_scan_collect: null output pointer".to_owned(),
-                });
+                return Err(SiftError::invalid(
+                    "sift_rs_fst_scan_collect: null output pointer",
+                ));
             }
             *out_blocks = core::ptr::null_mut();
             *out_count = 0;

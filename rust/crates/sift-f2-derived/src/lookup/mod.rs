@@ -272,21 +272,22 @@ impl LookupDepsWriter {
     }
 
     pub fn set_granule(&mut self, g: u32, input: GranuleDepsInput) -> Result<(), SiftError> {
-        let slot = self
-            .granules
-            .get_mut(g as usize)
-            .ok_or_else(|| SiftError::InvalidParam {
-                msg: format!("granule {g} out of bounds (ngranules={})", self.ngranules),
-            })?;
+        let slot = self.granules.get_mut(g as usize).ok_or_else(|| {
+            SiftError::invalid(format!(
+                "granule {g} out of bounds (ngranules={})",
+                self.ngranules
+            ))
+        })?;
         *slot = input;
         Ok(())
     }
 
     pub fn finish(&self) -> Result<Vec<u8>, SiftError> {
         if !lookup_spec_valid(self.spec) {
-            return Err(SiftError::InvalidParam {
-                msg: format!("invalid LDEP spec 0x{:016x}", self.spec),
-            });
+            return Err(SiftError::invalid(format!(
+                "invalid LDEP spec 0x{:016x}",
+                self.spec
+            )));
         }
         let dir_end =
             LookupDepsHdr::WIRE_SIZE + (self.ngranules as usize) * LookupDepsSlot::WIRE_SIZE;

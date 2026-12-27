@@ -141,11 +141,10 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
         let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
         let nsub64 = raw_len.div_ceil(chunk_b);
         if nsub64 > (MAX_ALLOC_SIZE / size_of::<CScopeSubChunk>()) as u64 {
-            return Err(SiftError::Limit {
-                msg: "scope summary packed section exceeds sub-chunk limit".to_owned(),
-                detail: String::new(),
-                hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-            });
+            return Err(SiftError::limit(
+                "scope summary packed section exceeds sub-chunk limit",
+                "Use fewer keys per member or cluster the scope.",
+            ));
         }
         let nsub = nsub64 as u32;
         let mut old_idx: Vec<CScopeSubChunk> = Vec::new();

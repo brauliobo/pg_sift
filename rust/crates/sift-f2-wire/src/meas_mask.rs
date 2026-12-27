@@ -24,10 +24,9 @@ pub fn get_varint(src: &[u8]) -> Result<(u64, usize), SiftError> {
     let mut shift = 0u32;
     let mut i = 0usize;
     while shift < 70 {
-        let b = *src.get(i).ok_or_else(|| SiftError::CorruptData {
-            msg: "truncated varint".to_owned(),
-            detail: String::new(),
-        })?;
+        let b = *src
+            .get(i)
+            .ok_or_else(|| SiftError::corrupt_data("truncated varint"))?;
         i += 1;
         if shift < 64 {
             v |= u64::from(b & 0x7F) << shift;
@@ -37,10 +36,7 @@ pub fn get_varint(src: &[u8]) -> Result<(u64, usize), SiftError> {
         }
         shift += 7;
     }
-    Err(SiftError::CorruptData {
-        msg: "varint exceeds 10 bytes".to_owned(),
-        detail: String::new(),
-    })
+    Err(SiftError::corrupt_data("varint exceeds 10 bytes"))
 }
 
 /// Zigzag-encodes a signed 64-bit integer (`sift_zigzag`).

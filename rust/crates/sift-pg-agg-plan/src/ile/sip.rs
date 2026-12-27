@@ -188,9 +188,9 @@ pub fn sip_emit_row_impl(
                 ((*src).fetch)(src, tag, attnos, nattrs, fvals, fnull)
             };
             if !ok {
-                return Err(SiftError::Invariant {
-                    msg: "a row of the filtered scan has no columns to fetch".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "a row of the filtered scan has no columns to fetch",
+                ));
             }
             *fetches += 1;
         }
@@ -423,11 +423,9 @@ fn sip_run(
             );
             let cur_oid = native::close_raw(4, ptr_u64(cur_rel), 0)?[0] as u32;
             if !sip_covered_impl(&mut inp, fact_rti, cur_oid, st.attnos, st.nattrs, st.slots)? {
-                return Err(SiftError::Invariant {
-                    msg: format!(
-                        "relation {src_oid} does not give the columns its plan reads from it"
-                    ),
-                });
+                return Err(SiftError::invariant(format!(
+                    "relation {src_oid} does not give the columns its plan reads from it"
+                )));
             }
             for i in 0..(st.nattrs.max(0) as usize) {
                 let sidx = *st.slots.add(i) as usize;
@@ -446,9 +444,9 @@ fn sip_run(
                 (ptr_u64(quals_buf.as_mut_ptr())) as *mut _,
             )?;
         if !compiled {
-            return Err(SiftError::Invariant {
-                msg: format!("the filtered scan of relation {src_oid} is not compiled"),
-            });
+            return Err(SiftError::invariant(format!(
+                "the filtered scan of relation {src_oid} is not compiled"
+            )));
         }
         if st.dsm.is_null() {
             let budget = leaf::sip_budget()?;
@@ -642,9 +640,9 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(node: *mut c_void, _pcxt: *mu
             let mut inp: SiftAggInputC = unsafe { core::mem::zeroed() };
             let slot = sip_key_input(st, node, estate.cast(), true, &mut inp)?;
             if slot < 0 {
-                return Err(SiftError::Invariant {
-                    msg: "parallel join filter key column missing".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "parallel join filter key column missing",
+                ));
             }
             let budget = leaf::sip_budget()?;
             st.par_sip = sip_build(
@@ -762,11 +760,9 @@ pub unsafe extern "C" fn sift_ile_sip_par_reinit(
             let nb = native::explain_raw(5, ptr_u64(sip), 0, 0, 0)?[0] as u32;
             if nb != sh_blocks {
                 let _ = leaf::delete_context(cx);
-                return Err(SiftError::Invariant {
-                    msg: format!(
-                        "the join filter of a rescan has {nb} blocks, its segment {sh_blocks}"
-                    ),
-                });
+                return Err(SiftError::invariant(format!(
+                    "the join filter of a rescan has {nb} blocks, its segment {sh_blocks}"
+                )));
             }
             let bytes = SIFT_SIP_HDR_BYTES + (nb as usize) * SIFT_SBBF_BLOCK_BYTES;
             ptr::copy_nonoverlapping(sip.cast::<u8>(), shared.cast::<u8>(), bytes);

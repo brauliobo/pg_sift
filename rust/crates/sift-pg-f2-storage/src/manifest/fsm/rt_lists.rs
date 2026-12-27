@@ -350,10 +350,9 @@ unsafe fn slab_set_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         if owner == INVALID_BLOCK_NUMBER {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {blk} is outside the metadata slabs."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blk} is outside the metadata slabs."
+            )));
         }
         let chain_page = if owner == SIFT_FSM_BLKNO {
             ptr::null_mut()

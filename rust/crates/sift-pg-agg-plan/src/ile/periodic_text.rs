@@ -787,9 +787,9 @@ pub unsafe extern "C" fn sift_agg_text_open(
                 tr.own = own;
                 if scored {
                     if narms != 1 {
-                        return Err(SiftError::Invariant {
-                            msg: "sift agg text score requires a single query arm".to_owned(),
-                        });
+                        return Err(SiftError::invariant(
+                            "sift agg text score requires a single query arm",
+                        ));
                     }
                     let arm0 = list_nth(sp.text_queries, 0)?;
                     let plan =

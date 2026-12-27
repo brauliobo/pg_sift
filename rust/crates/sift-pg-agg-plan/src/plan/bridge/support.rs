@@ -253,26 +253,20 @@ pub const fn pg_sqlstate(c: &[u8; 5]) -> u32 {
 }
 #[inline]
 pub fn err_limit(msg: &str, hint: &str) -> SiftError {
-    SiftError::Limit {
-        msg: msg.to_owned(),
-        detail: String::new(),
-        hint: hint.to_owned(),
-    }
+    SiftError::limit(msg.to_owned(), hint.to_owned())
 }
 #[inline]
 pub fn err_internal(msg: &str) -> SiftError {
-    SiftError::Invariant {
-        msg: msg.to_owned(),
-    }
+    SiftError::invariant(msg.to_owned())
 }
 #[inline]
 pub fn err_sqlstate(code: &[u8; 5], msg: String, detail: &str, hint: &str) -> SiftError {
-    SiftError::HostSqlState {
+    SiftError::new(sift_host::SiftErrorKind::HostSqlState {
         sqlstate: pg_sqlstate(code),
         msg,
         detail: detail.to_owned(),
         hint: hint.to_owned(),
-    }
+    })
 }
 #[inline]
 pub fn text_const_datum(node: *const c_void) -> Option<u64> {

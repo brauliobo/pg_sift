@@ -20,7 +20,9 @@ unsafe fn rows_of(
         let nsets = (*g).nsets;
         if nsets > u16::MAX as i32 {
             let msg = format!("agg group rows: {nsets} grouping sets exceeds uint16");
-            return Err(sift_host::SiftError::Invariant { msg });
+            return Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::Invariant { msg },
+            ));
         }
         let spec = (*g).spec;
         let nkeys = (*spec).nkeys;

@@ -73,9 +73,9 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
     unsafe {
         pg_result(ptr::null_mut(), || {
             if index.is_null() {
-                return Err(SiftError::Invariant {
-                    msg: "a parallel unnest reads a sift_col index".into(),
-                });
+                return Err(SiftError::invariant(
+                    "a parallel unnest reads a sift_col index",
+                ));
             }
             let rcx = pg_leaf!(RootMemory; i32s_0: 0, p0: cur_mcxt(), p1: c"sift f1 unnest parallel scan".as_ptr().cast_mut(), b1: true).try_run()?;
             let cx: *mut HostMemCtx = rcx.p2.cast();

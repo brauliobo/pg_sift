@@ -46,14 +46,14 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 fn serialization_err(msg: String, hint: &str) -> SiftError {
     if hint.is_empty() {
-        SiftError::Serialization { msg }
+        SiftError::new(sift_host::SiftErrorKind::Serialization { msg })
     } else {
-        SiftError::HostSqlState {
+        SiftError::new(sift_host::SiftErrorKind::HostSqlState {
             sqlstate: sift_col_am::am_orch::make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
             msg,
             detail: String::new(),
             hint: hint.to_owned(),
-        }
+        })
     }
 }
 pub fn part_tail_page_check_inner(
@@ -117,10 +117,9 @@ fn read_tail_page_inner(
         let why = part_tail_page_check_inner(rel, &pg, blk, part_id, snap_manifest_ver)?;
         if !why.is_null() {
             let w = core::ffi::CStr::from_ptr(why).to_string_lossy();
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {blk}: {w} (partition {part_id})."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blk}: {w} (partition {part_id})."
+            )));
         }
         sift_part_tail_decode_page(pg.as_ptr(), blk, out);
         Ok(())
@@ -353,10 +352,9 @@ pub(crate) unsafe fn cddir_handle_error_inner(
             ));
         }
         let w = core::ffi::CStr::from_ptr(why).to_string_lossy();
-        Err(SiftError::CorruptIndex {
-            msg: format!("{w} (partition {part_id})."),
-            detail: String::new(),
-        })
+        Err(SiftError::corrupt_index(format!(
+            "{w} (partition {part_id})."
+        )))
     }
 }
 pub unsafe fn sift_f2_cddir_handle_error(
@@ -790,10 +788,9 @@ pub(crate) fn update_in_place_inner(
         let why = part_tail_page_check_inner(rel, page_slice, tail_blk, part_id as u32, 0)?;
         if !why.is_null() {
             let w = core::ffi::CStr::from_ptr(why).to_string_lossy();
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {tail_blk}: {w} (partition {part_id})."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {tail_blk}: {w} (partition {part_id})."
+            )));
         }
         let core_rec = build_in_place_tail_xlog_rec(
             page_slice,

@@ -331,41 +331,43 @@ pub(crate) fn sift_f2_check_caps_with_masks(
     for_write: bool,
 ) -> Result<(), SiftError> {
     if format_major != SIFT_FORMAT2_MAJOR {
-        return Err(SiftError::Prereq {
-            msg: format!(
+        return Err(SiftError::prereq(
+            format!(
                 "relation uses on-disk format major {format_major}.{format_minor}, \
                  but this pg_sift requires format major {SIFT_FORMAT2_MAJOR}"
             ),
-            detail: String::new(),
-            hint: format!("Rebuild the relation in format major {SIFT_FORMAT2_MAJOR}."),
-        });
+            format!("Rebuild the relation in format major {SIFT_FORMAT2_MAJOR}."),
+        ));
     }
     if format_minor > SIFT_FORMAT2_MINOR {
-        return Err(SiftError::Unsupported {
-            msg: format!(
+        return Err(SiftError::unsupported(
+            format!(
                 "relation uses on-disk format {format_major}.{format_minor}, \
                  but this pg_sift reads up to {SIFT_FORMAT2_MAJOR}.{SIFT_FORMAT2_MINOR}"
             ),
-            detail: String::new(),
-            hint: "Install the pg_sift release that wrote the relation.".to_owned(),
-        });
+            "Install the pg_sift release that wrote the relation.",
+        ));
     }
     let unknown_compat = compat_flags & !known_compat;
     if unknown_compat != 0 {
-        return Err(SiftError::Unsupported {
-            msg: "sift relation needs features this pg_sift does not have".to_owned(),
-            detail: format!("Required feature bits 0x{unknown_compat:x} are unknown."),
-            hint: "Install the pg_sift release that wrote the index.".to_owned(),
-        });
+        return Err(SiftError::unsupported(
+            "sift relation needs features this pg_sift does not have",
+            "Install the pg_sift release that wrote the index.",
+        )
+        .with_detail(format!(
+            "Required feature bits 0x{unknown_compat:x} are unknown."
+        )));
     }
     if for_write {
         let unknown_ro = ro_compat_flags & !known_ro_compat;
         if unknown_ro != 0 {
-            return Err(SiftError::Unsupported {
-                msg: "sift relation can be read but not written by this pg_sift".to_owned(),
-                detail: format!("Write-protected feature bits 0x{unknown_ro:x} are unknown."),
-                hint: "Install the pg_sift release that wrote the index.".to_owned(),
-            });
+            return Err(SiftError::unsupported(
+                "sift relation can be read but not written by this pg_sift",
+                "Install the pg_sift release that wrote the index.",
+            )
+            .with_detail(format!(
+                "Write-protected feature bits 0x{unknown_ro:x} are unknown."
+            )));
         }
     }
     Ok(())
@@ -401,17 +403,14 @@ pub fn validate_meta_common(
     for_write: bool,
 ) -> Result<SiftMetaCommon, SiftError> {
     if payload.len() < 10 {
-        return Err(SiftError::CorruptIndex {
-            msg: "Block 0 is not a metapage.".to_owned(),
-            detail: format!("payload length {} is truncated", payload.len()),
-        });
+        return Err(SiftError::corrupt_index("Block 0 is not a metapage.")
+            .with_detail(format!("payload length {} is truncated", payload.len())));
     }
     let magic = le::u32_at(payload, 0);
     if magic != SIFT_MAGIC {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("The metapage magic 0x{magic:08x} does not match 0x{SIFT_MAGIC:08x}."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The metapage magic 0x{magic:08x} does not match 0x{SIFT_MAGIC:08x}."
+        )));
     }
     let format_major = le::u16_at(payload, 4);
     let format_minor = le::u16_at(payload, 6);
@@ -420,41 +419,37 @@ pub fn validate_meta_common(
     }
     let am_kind = le::u16_at(payload, 8);
     if am_kind != expected_am as u16 {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The metapage is of access method {am_kind}, not {}.",
-                expected_am as u16
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The metapage is of access method {am_kind}, not {}.",
+            expected_am as u16
+        )));
     }
     let hdr = SiftMetaCommon::decode(payload)?;
     let struct_size = usize::from(hdr.struct_size);
     if payload.len() != struct_size || struct_size < SiftMetaCommon::WIRE_SIZE {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The metapage holds {} bytes in a struct of {struct_size} bytes.",
-                payload.len()
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The metapage holds {} bytes in a struct of {struct_size} bytes.",
+            payload.len()
+        )));
     }
     let computed = crc32c(&payload[SIFT_META_CRC_FROM..struct_size]);
     if hdr.crc32c != computed {
-        return Err(SiftError::CorruptIndex {
-            msg: "The metapage checksum does not match its bytes.".to_owned(),
-            detail: format!("stored 0x{:08x}, computed 0x{computed:08x}", hdr.crc32c),
-        });
+        return Err(
+            SiftError::corrupt_index("The metapage checksum does not match its bytes.")
+                .with_detail(format!(
+                    "stored 0x{:08x}, computed 0x{computed:08x}",
+                    hdr.crc32c
+                )),
+        );
     }
     if struct_size < min_size {
-        return Err(SiftError::Prereq {
-            msg: format!(
+        return Err(SiftError::prereq(
+            format!(
                 "metapage of {struct_size} bytes was written by a pre-release layout; \
                  this pg_sift needs {min_size} bytes"
             ),
-            detail: String::new(),
-            hint: format!("Rebuild the relation in format major {SIFT_FORMAT2_MAJOR}."),
-        });
+            format!("Rebuild the relation in format major {SIFT_FORMAT2_MAJOR}."),
+        ));
     }
     sift_f2_check_caps(
         hdr.format_major,

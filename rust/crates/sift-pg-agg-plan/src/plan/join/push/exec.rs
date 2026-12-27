@@ -40,9 +40,9 @@ pub fn push_plan_path(
         let child_tl = join_host::structs::tail::plan(child_plan)?[1];
         let resno = child_resno(child_tl, dim_var)?;
         if resno == 0 {
-            return Err(SiftError::Invariant {
-                msg: "sift: the small side of the join does not give its join column".into(),
-            });
+            return Err(SiftError::invariant(
+                "sift: the small side of the join does not give its join column",
+            ));
         }
         let rw_tl = join_host::ext::rewrite(tlist, 0, 0, &[])?[0];
         let rw_qual = join_host::ext::rewrite(having, 0, 1, &[])?[0];
@@ -101,9 +101,7 @@ struct PushState {
 fn push_state_ptr(node: u64) -> Result<*mut PushState, SiftError> {
     let raw = join_host::structs::tail::update_state(node, 0, 0)?[2];
     if raw == 0 {
-        return Err(SiftError::Invariant {
-            msg: "sift: missing PushState".into(),
-        });
+        return Err(SiftError::invariant("sift: missing PushState"));
     }
     Ok(p_u64::<PushState>(raw))
 }
@@ -214,12 +212,10 @@ fn small_side(
         if g[1] == 0 {
             let k = join_host::ext::rewrite(u64::from(st.elemtype), g[0], 3, &[])?[0] as i64;
             if !coll.insert(k) {
-                return Err(SiftError::Limit {
-                    msg: "the join keys of the small side of a push exceed half of hash memory"
-                        .into(),
-                    detail: String::new(),
-                    hint: "Raise work_mem or hash_mem_multiplier.".into(),
-                });
+                return Err(SiftError::limit(
+                    "the join keys of the small side of a push exceed half of hash memory",
+                    "Raise work_mem or hash_mem_multiplier.",
+                ));
             }
         }
     }

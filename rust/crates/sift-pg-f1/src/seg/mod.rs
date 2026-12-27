@@ -287,10 +287,7 @@ fn segment_damage(seg: &SiftColSegmentC, detail: String) -> SiftError {
 }
 #[inline]
 pub(crate) fn seg_corrupt(msg: impl Into<String>) -> SiftError {
-    SiftError::CorruptIndex {
-        msg: msg.into(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_index(msg)
 }
 #[inline]
 pub(crate) fn seg_sec_ref(seg: &SiftColSegmentC, s: usize) -> &SiftSectionRefC {

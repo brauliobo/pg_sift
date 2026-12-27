@@ -169,9 +169,7 @@ pub(crate) fn pg_ereport(
         ))
     } {
         Err(e) => e,
-        Ok(()) => SiftError::Invariant {
-            msg: msg.to_owned(),
-        },
+        Ok(()) => SiftError::invariant(msg.to_owned()),
     }
 }
 #[inline]

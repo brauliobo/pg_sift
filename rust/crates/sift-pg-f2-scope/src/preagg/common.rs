@@ -22,12 +22,9 @@ pub(crate) fn host_err_from_buf(
         .unwrap_or("host callback error")
         .to_owned();
     if st == sift_abi::SiftStatus::ErrCorruptIndex {
-        sift_host::SiftError::CorruptIndex {
-            msg,
-            detail: String::new(),
-        }
+        sift_host::SiftError::corrupt_index(msg)
     } else {
-        sift_host::SiftError::InvalidParam { msg }
+        sift_host::SiftError::invalid(msg)
     }
 }
 #[inline]

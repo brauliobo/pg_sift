@@ -21,12 +21,10 @@ pub unsafe extern "C" fn sift_rs_tourn_create(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        let sp = unsafe { spec.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_tourn_create: null spec".to_owned(),
-        })?;
-        let out_slot = unsafe { out.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_tourn_create: null out".to_owned(),
-        })?;
+        let sp = unsafe { spec.as_ref() }
+            .ok_or_else(|| SiftError::invalid("sift_rs_tourn_create: null spec"))?;
+        let out_slot = unsafe { out.as_mut() }
+            .ok_or_else(|| SiftError::invalid("sift_rs_tourn_create: null out"))?;
         if sp.nkeys < 1 || usize::from(sp.nkeys) > TOURN_MAX_KEYS {
             return Err(SiftError::limit(
                 format!(
@@ -68,13 +66,12 @@ pub unsafe fn sift_rs_tourn_page_frontier(
     t: *mut SiftRsTournament,
     capacity: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_rs_tourn_page_frontier: null handle".to_owned(),
-    })?;
+    let tr = unsafe { t.as_mut() }
+        .ok_or_else(|| SiftError::invalid("sift_rs_tourn_page_frontier: null handle"))?;
     if capacity < 4 {
-        return Err(SiftError::InvalidParam {
-            msg: "a Top-N frontier needs at least four tokens".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "a Top-N frontier needs at least four tokens",
+        ));
     }
     tr.sched.reserve_exact(capacity as usize);
     tr.sched_cap_limit = capacity;
@@ -98,9 +95,9 @@ pub unsafe fn sift_rs_tourn_push(
     tokens_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let tr = t.as_mut().ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_tourn_push: null handle".to_owned(),
-        })?;
+        let tr = t
+            .as_mut()
+            .ok_or_else(|| SiftError::invalid("sift_rs_tourn_push: null handle"))?;
         if tr.k == 0 {
             if let Some(a) = accepted_out.as_mut() {
                 *a = false;
@@ -153,12 +150,12 @@ pub unsafe fn sift_rs_tourn_offer(
     win_added_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let tr = t.as_mut().ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_tourn_offer: null handle".to_owned(),
-        })?;
-        let r = row.as_ref().ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_tourn_offer: null row".to_owned(),
-        })?;
+        let tr = t
+            .as_mut()
+            .ok_or_else(|| SiftError::invalid("sift_rs_tourn_offer: null handle"))?;
+        let r = row
+            .as_ref()
+            .ok_or_else(|| SiftError::invalid("sift_rs_tourn_offer: null row"))?;
         let was_filling = (tr.win.len() as u64) < tr.k;
         let (acc, pub_theta) = tr.offer(*r)?;
         if let Some(a) = accepted_out.as_mut() {
@@ -198,12 +195,12 @@ pub unsafe extern "C" fn sift_rs_tourn_merge(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let d = dst.as_mut().ok_or_else(|| SiftError::InvalidParam {
-                msg: "sift_rs_tourn_merge: null dst".to_owned(),
-            })?;
-            let s = src.as_ref().ok_or_else(|| SiftError::InvalidParam {
-                msg: "sift_rs_tourn_merge: null src".to_owned(),
-            })?;
+            let d = dst
+                .as_mut()
+                .ok_or_else(|| SiftError::invalid("sift_rs_tourn_merge: null dst"))?;
+            let s = src
+                .as_ref()
+                .ok_or_else(|| SiftError::invalid("sift_rs_tourn_merge: null src"))?;
             let mut best_th = 0u64;
             for &r in &s.win {
                 if let (_, Some(th)) = d.offer(r)? {
@@ -263,16 +260,14 @@ pub unsafe fn sift_rs_tourn_rewind(
     t: *mut SiftRsTournament,
     skip: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_rs_tourn_rewind: null handle".to_owned(),
-    })?;
+    let tr = unsafe { t.as_mut() }
+        .ok_or_else(|| SiftError::invalid("sift_rs_tourn_rewind: null handle"))?;
     tr.result_at = (tr.win.len() as u64).min(tr.spec.offset.saturating_add(skip));
     seek_ties_start(tr)
 }
 pub unsafe fn sift_rs_tourn_finish(t: *mut SiftRsTournament) -> Result<(), sift_host::SiftError> {
-    let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_rs_tourn_finish: null handle".to_owned(),
-    })?;
+    let tr = unsafe { t.as_mut() }
+        .ok_or_else(|| SiftError::invalid("sift_rs_tourn_finish: null handle"))?;
     let spec = tr.spec;
     if tr.win.len() > 1 {
         tr.win.sort_by(|a, b| row_cmp(&spec, a, b));
@@ -285,15 +280,12 @@ pub unsafe fn sift_rs_tourn_next(
     row: *mut SiftTopNWinRow,
     has_row_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let tr = unsafe { t.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_rs_tourn_next: null handle".to_owned(),
-    })?;
-    let out_row = unsafe { row.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_rs_tourn_next: null row".to_owned(),
-    })?;
-    let has_slot = unsafe { has_row_out.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_rs_tourn_next: null has_row_out".to_owned(),
-    })?;
+    let tr = unsafe { t.as_mut() }
+        .ok_or_else(|| SiftError::invalid("sift_rs_tourn_next: null handle"))?;
+    let out_row = unsafe { row.as_mut() }
+        .ok_or_else(|| SiftError::invalid("sift_rs_tourn_next: null row"))?;
+    let has_slot = unsafe { has_row_out.as_mut() }
+        .ok_or_else(|| SiftError::invalid("sift_rs_tourn_next: null has_row_out"))?;
     let win_len = tr.win.len() as u64;
     let tie_len = tr.tie.len() as u64;
     let at = tr.result_at;

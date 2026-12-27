@@ -87,10 +87,11 @@ fn grow_cap(cur: usize, need: usize) -> Option<usize> {
 #[cold]
 #[inline(never)]
 fn batch_room_grow(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
-    let new_cap = grow_cap(wb.cap, need).ok_or_else(|| SiftError::Limit {
-        msg: "the keys of a batch of groups exceed MaxAllocSize".into(),
-        detail: String::new(),
-        hint: String::new(),
+    let new_cap = grow_cap(wb.cap, need).ok_or_else(|| {
+        SiftError::limit(
+            "the keys of a batch of groups exceed MaxAllocSize",
+            String::new(),
+        )
     })?;
     wb.buf = unsafe { resize(wb.buf.cast(), new_cap)? }.cast();
     wb.cap = new_cap;

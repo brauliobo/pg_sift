@@ -36,10 +36,7 @@ struct MemPageHost {
 impl DerivedPageHost for MemPageHost {
     fn read_page(&mut self, blk: u32, out: &mut [u8; BLCKSZ]) -> Result<(), SiftError> {
         let Some(p) = self.pages.get(&blk) else {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("missing block {blk}"),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!("missing block {blk}")));
         };
         *out = *p;
         Ok(())

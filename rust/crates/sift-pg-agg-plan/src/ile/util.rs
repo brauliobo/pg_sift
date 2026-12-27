@@ -319,9 +319,10 @@ pub fn rel_par_plan_impl(
     let i = unsafe { &*inp };
     let ops = store_ops_for_oid(i.indexoid, i.is_table)?;
     if ops.is_null() || !native::store_stats_bool(6, ptr_u64(ops), 0, 0, 0, 0, 0)? {
-        return Err(SiftError::Invariant {
-            msg: format!("relation {} has no parallel source planner", i.indexoid),
-        });
+        return Err(SiftError::invariant(format!(
+            "relation {} has no parallel source planner",
+            i.indexoid
+        )));
     }
     native::store_stats(
         7,

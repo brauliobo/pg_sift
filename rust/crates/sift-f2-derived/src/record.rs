@@ -237,10 +237,13 @@ impl DerivedRecord {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
         if bytes.len() < Self::WIRE_SIZE {
-            return Err(SiftError::CorruptIndex {
-                msg: "DerivedRecord truncated".to_owned(),
-                detail: format!("need {} bytes, got {}", Self::WIRE_SIZE, bytes.len()),
-            });
+            return Err(
+                SiftError::corrupt_index("DerivedRecord truncated").with_detail(format!(
+                    "need {} bytes, got {}",
+                    Self::WIRE_SIZE,
+                    bytes.len()
+                )),
+            );
         }
         Ok(Self {
             link: SiftDerivedLinkEntry::decode(&bytes[0..32])?,
@@ -256,9 +259,7 @@ impl DerivedRecord {
 
     pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
         if dst.len() < Self::WIRE_SIZE {
-            return Err(SiftError::InvalidParam {
-                msg: "DerivedRecord output buffer too short".to_owned(),
-            });
+            return Err(SiftError::invalid("DerivedRecord output buffer too short"));
         }
         self.link.encode(&mut dst[0..32])?;
         self.part.encode(&mut dst[32..344])?;

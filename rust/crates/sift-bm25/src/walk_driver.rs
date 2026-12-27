@@ -318,15 +318,12 @@ pub fn verify_segment_fields<H: FieldDlHost>(
                         let exp = want[rank * nf + f];
                         if got[f] != exp {
                             let blk = cur_sb * (SIFT_SB_PAGES as u32) + (p as u32);
-                            return Err(SiftError::CorruptIndex {
-                                msg: format!(
-                                    "Doc ({blk},{}) has length {} in field {}, the tf of its words there add up to {exp}.",
-                                    o + 1,
-                                    got[f],
-                                    f + 1
-                                ),
-                                detail: String::new(),
-                            });
+                            return Err(SiftError::corrupt_index(format!(
+                                "Doc ({blk},{}) has length {} in field {}, the tf of its words there add up to {exp}.",
+                                o + 1,
+                                got[f],
+                                f + 1
+                            )));
                         }
                         sum[f] += u64::from(got[f]);
                         if got[f] > 0 {
@@ -341,17 +338,14 @@ pub fn verify_segment_fields<H: FieldDlHost>(
     }
     for f in 0..nf {
         if sum[f] != stored[f] || nz[f] != stored_nz[f] {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Field {} has length {} over {} docs, its trailer {} over {}.",
-                    f + 1,
-                    sum[f],
-                    nz[f],
-                    stored[f],
-                    stored_nz[f]
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Field {} has length {} over {} docs, its trailer {} over {}.",
+                f + 1,
+                sum[f],
+                nz[f],
+                stored[f],
+                stored_nz[f]
+            )));
         }
     }
     Ok(())

@@ -14,7 +14,7 @@ fn nested_host_errors_preserve_outer_buffers() {
             SiftStatus::ErrArenaFull
         });
         assert!(
-            matches!(result, Err(SiftError::ArenaFull { requested, .. }) if requested == level)
+            matches!(result.as_ref().map_err(SiftError::kind), Err(sift_host::SiftErrorKind::ArenaFull { requested, .. }) if *requested == level)
         );
     }
 
@@ -34,10 +34,10 @@ fn host_output_is_returned_only_on_success() {
         });
         assert!(matches!(
             nested,
-            Err(SiftError::ArenaFull {
+            Err(SiftError::new(sift_host::SiftErrorKind::ArenaFull {
                 requested: 12,
                 remaining: 3
-            })
+            }))
         ));
         assert_eq!(eb.arg0, 0);
         SiftStatus::Ok
@@ -49,17 +49,17 @@ fn host_output_is_returned_only_on_success() {
 fn typed_output_preserves_rust_errors() {
     let result = result_out(false, |out| {
         *out = true;
-        Err(SiftError::ArenaFull {
+        Err(SiftError::new(sift_host::SiftErrorKind::ArenaFull {
             requested: 8,
             remaining: 2,
-        })
+        }))
     });
     assert!(matches!(
         result,
-        Err(SiftError::ArenaFull {
+        Err(SiftError::new(sift_host::SiftErrorKind::ArenaFull {
             requested: 8,
             remaining: 2
-        })
+        }))
     ));
 }
 
@@ -112,10 +112,10 @@ fn host_call_evaluates_arguments_once_and_preserves_nested_errors() {
         }));
         assert!(matches!(
             result,
-            Err(SiftError::ArenaFull {
+            Err(SiftError::new(sift_host::SiftErrorKind::ArenaFull {
                 requested: 12,
                 remaining: 3
-            })
+            }))
         ));
         SiftStatus::ErrArenaFull
     }
@@ -125,9 +125,9 @@ fn host_call_evaluates_arguments_once_and_preserves_nested_errors() {
     assert_eq!(calls, 1);
     assert!(matches!(
         result,
-        Err(SiftError::ArenaFull {
+        Err(SiftError::new(sift_host::SiftErrorKind::ArenaFull {
             requested: 23,
             remaining: 7
-        })
+        }))
     ));
 }

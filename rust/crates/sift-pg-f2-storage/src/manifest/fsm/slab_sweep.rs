@@ -504,9 +504,9 @@ pub unsafe fn sift_rs_fsm_stamp_detached_page(
     let (buf, n_dst, next_dst) = unsafe {
         let buf = page_mut(page, "sift_rs_fsm_stamp_detached_page")?;
         let (Some(n), Some(nx)) = (out_n.as_mut(), out_old_next.as_mut()) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_stamp_detached_page: null output".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_fsm_stamp_detached_page: null output",
+            ));
         };
         (buf, n, nx)
     };

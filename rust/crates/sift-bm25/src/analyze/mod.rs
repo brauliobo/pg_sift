@@ -634,18 +634,16 @@ impl Analyzer {
                 return Ok(());
             }
             if bag.len() >= max_terms {
-                return Err(SiftError::Limit {
-                    msg: format!("sift: document has more than {max_terms} distinct terms"),
-                    detail: String::new(),
-                    hint: "Index smaller documents.".to_owned(),
-                });
+                return Err(SiftError::limit(
+                    format!("sift: document has more than {max_terms} distinct terms"),
+                    "Index smaller documents.",
+                ));
             }
             if *term_bytes_total > (u32::MAX as usize).saturating_sub(term.len()) {
-                return Err(SiftError::Limit {
-                    msg: "sift: distinct term bytes of document exceed 4 GB".to_owned(),
-                    detail: String::new(),
-                    hint: "Index smaller documents.".to_owned(),
-                });
+                return Err(SiftError::limit(
+                    "sift: distinct term bytes of document exceed 4 GB",
+                    "Index smaller documents.",
+                ));
             }
             let idx = bag.len();
             let owned = term.to_vec();

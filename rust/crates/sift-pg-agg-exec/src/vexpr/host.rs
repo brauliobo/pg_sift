@@ -211,13 +211,13 @@ pub unsafe fn sift_ht_init_str(
             };
             crate::pipe::callbacks::coll_info(&mut a)?;
             let name = cstr_or_empty(a.p0.cast::<c_char>());
-            return Err(SiftError::Unsupported {
-                msg: format!("strings of collation \"{name}\" are not grouped by their bytes"),
-                detail:
-                    "The collation is not deterministic: strings of different bytes can be equal."
-                        .into(),
-                hint: "Group them in PostgreSQL, or with a deterministic collation.".into(),
-            });
+            return Err(SiftError::unsupported(
+                format!("strings of collation \"{name}\" are not grouped by their bytes"),
+                "Group them in PostgreSQL, or with a deterministic collation.",
+            )
+            .with_detail(
+                "The collation is not deterministic: strings of different bytes can be equal.",
+            ));
         }
         table::init(ht, min_slots, true, ext_stride, ext_dist_off)?;
         (*ht).key_is_text = true;
@@ -227,9 +227,9 @@ pub unsafe fn sift_ht_init_str(
 pub unsafe extern "C" fn sift_ht_shrink_to(ht: *mut CSiftSaltedHT, min_slots: u32) {
     pg_run_void(|| unsafe {
         if (*ht).count != 0 {
-            return Err(SiftError::Invariant {
-                msg: "sift: a table shrinks only when it is cleared".into(),
-            });
+            return Err(SiftError::invariant(
+                "sift: a table shrinks only when it is cleared",
+            ));
         }
         table::shrink_to(&mut *ht, min_slots)
     });
@@ -240,9 +240,9 @@ pub unsafe extern "C" fn sift_ht_reserve(ht: *mut CSiftSaltedHT, n: u32) {
 pub unsafe fn sift_ht_reserve_batch(ht: *mut CSiftSaltedHT, n: u32) {
     pg_run_void(|| unsafe {
         if (*ht).lock_at != 0 && (*ht).count > (*ht).lock_at {
-            return Err(SiftError::Invariant {
-                msg: "a locked group table holds more groups than its lock".into(),
-            });
+            return Err(SiftError::invariant(
+                "a locked group table holds more groups than its lock",
+            ));
         }
         table::reserve_batch(&mut *ht, n)
     });
@@ -298,9 +298,9 @@ pub unsafe fn sift_ht_upsert_str(
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
         if !(*ht).key_is_text {
-            return Err(SiftError::Invariant {
-                msg: "sift: sift_ht_upsert_str on a table not made by sift_ht_init_str".into(),
-            });
+            return Err(SiftError::invariant(
+                "sift: sift_ht_upsert_str on a table not made by sift_ht_init_str",
+            ));
         }
         table::upsert_str(&mut *ht, &*v, found, &mut out)
     });

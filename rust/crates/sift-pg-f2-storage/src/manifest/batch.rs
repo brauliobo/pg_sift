@@ -83,9 +83,7 @@ pub unsafe fn sift_rs_mf_batch_put(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (Some(h), Some(p)) = (ptr.cast::<ManifestBatchHandle>().as_mut(), part.as_ref()) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_batch_put: null pointer".to_owned(),
-            });
+            return Err(SiftError::invalid("sift_rs_mf_batch_put: null pointer"));
         };
         if h.state.page_buf.len() >= sift_f2_manifest::wire::SIFT_PARTLIST_CAP {
             h.flush_page(false)?;
@@ -103,9 +101,9 @@ pub unsafe fn sift_rs_mf_batch_flush_final(
             ptr.cast::<ManifestBatchHandle>().as_mut(),
             out_flushed.as_mut(),
         ) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_batch_flush_final: null pointer".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_mf_batch_flush_final: null pointer",
+            ));
         };
         h.committed = committed;
         if !h.state.page_buf.is_empty() {

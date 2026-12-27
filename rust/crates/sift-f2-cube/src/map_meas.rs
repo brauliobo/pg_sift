@@ -65,9 +65,9 @@ impl Default for SiftScopeBaseBins {
 pub fn encode_map_meas(maps: &SiftScopeMapMeasures) -> Result<Vec<u8>, SiftError> {
     let n = maps.entries.len();
     if n == 0 || n > SIFT_SCOPE_MEAS_CAP as usize {
-        return Err(SiftError::InvalidParam {
-            msg: format!("map_meas entry count {n} out of range 1..={SIFT_SCOPE_MEAS_CAP}"),
-        });
+        return Err(SiftError::invalid(format!(
+            "map_meas entry count {n} out of range 1..={SIFT_SCOPE_MEAS_CAP}"
+        )));
     }
     let n_u16 = n as u16;
     let built_hdr = if maps.built_n != 0 && maps.built_n < n_u16 {
@@ -82,9 +82,9 @@ pub fn encode_map_meas(maps: &SiftScopeMapMeasures) -> Result<Vec<u8>, SiftError
     for m in &maps.entries {
         let key_bytes = m.key.as_bytes();
         if key_bytes.len() >= SIFT_SCOPE_MAP_KEY_BYTES || key_bytes.contains(&0) {
-            return Err(SiftError::InvalidParam {
-                msg: "map_meas key length >= 64 or contains NUL".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "map_meas key length >= 64 or contains NUL",
+            ));
         }
         let flags = (if m.has_bins { SIFT_MAP_MEAS_BINS } else { 0 })
             | (if m.complete {
@@ -102,9 +102,7 @@ pub fn encode_map_meas(maps: &SiftScopeMapMeasures) -> Result<Vec<u8>, SiftError
         out.extend_from_slice(&m.bin_cut[1].to_le_bytes());
         off = off
             .checked_add(key_bytes.len() as u32)
-            .ok_or_else(|| SiftError::InvalidParam {
-                msg: "map_meas key pool offset overflow".to_owned(),
-            })?;
+            .ok_or_else(|| SiftError::invalid("map_meas key pool offset overflow"))?;
     }
     for m in &maps.entries {
         out.extend_from_slice(m.key.as_bytes());

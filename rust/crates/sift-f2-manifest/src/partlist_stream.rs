@@ -104,14 +104,11 @@ pub fn peek_partlist_head_with(
     let payload = reader.payload();
     let hdr = SiftPartListPageData::decode(payload)?;
     if hdr.part_id != entry.part_id || hdr.manifest_gen != entry.manifest_gen {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {}: the head part list page of partition {} does not match the directory.",
-                head.as_u32(),
-                entry.part_id
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: the head part list page of partition {} does not match the directory.",
+            head.as_u32(),
+            entry.part_id
+        )));
     }
     let anchor = decode_partlist_anchor(&hdr, payload)?;
     let depth = if (hdr.flags & SIFT_PARTLIST_FLAG_DELTA) != 0 {
@@ -133,14 +130,11 @@ fn step_partlist_page(
     read_page: PageReadFn<'_>,
 ) -> Result<SiftPartListPageData, SiftError> {
     if !visited.insert(blk) || seen_pages >= limit {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The part list of partition {} loops at block {}.",
-                entry.part_id,
-                blk.as_u32()
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The part list of partition {} loops at block {}.",
+            entry.part_id,
+            blk.as_u32()
+        )));
     }
     read_page(
         blk,
@@ -202,13 +196,10 @@ pub fn read_partlist_with(
         || (entry.nparts as usize > SIFT_PARTLIST_CAP * 64
             && (entry.nparts as usize) / SIFT_PARTLIST_CAP >= rel_nblocks as usize)
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The directory says partition {} has {} parts, more than its part list pages can hold.",
-                entry.part_id, entry.nparts
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The directory says partition {} has {} parts, more than its part list pages can hold.",
+            entry.part_id, entry.nparts
+        )));
     }
     if let Some(budget) = page_budget
         && u64::from(entry.nparts) > (budget as u64).saturating_mul(SIFT_PARTLIST_CAP as u64)
@@ -248,14 +239,11 @@ pub fn read_partlist_with(
         let payload = PageReader::open(&page)?.payload();
         out.descriptors_read += u64::from(hdr.nparts);
         if hdr.part_id != entry.part_id || hdr.manifest_gen != expect_gen {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {}: the part list of partition {} has mismatched header.",
-                    blk.as_u32(),
-                    entry.part_id
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {}: the part list of partition {} has mismatched header.",
+                blk.as_u32(),
+                entry.part_id
+            )));
         }
         if out.pages_read == 1 {
             out.anchor = decode_partlist_anchor(&hdr, payload)?;
@@ -263,13 +251,10 @@ pub fn read_partlist_with(
         let is_delta = (hdr.flags & SIFT_PARTLIST_FLAG_DELTA) != 0;
         if is_delta {
             if in_checkpoint || deltas.len() >= SIFT_PARTLIST_DELTA_MAX_DEPTH + 4 {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "The delta manifest chain of partition {} exceeds the maximum depth.",
-                        entry.part_id
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "The delta manifest chain of partition {} exceeds the maximum depth.",
+                    entry.part_id
+                )));
             }
             let dh = decode_delta_hdr(&hdr, payload)?;
             if deltas.is_empty() {
@@ -282,27 +267,21 @@ pub fn read_partlist_with(
         } else {
             in_checkpoint = true;
             if hdr.nparts == 0 {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Block {}: the checkpoint part list of partition {} is invalid.",
-                        blk.as_u32(),
-                        entry.part_id
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {}: the checkpoint part list of partition {} is invalid.",
+                    blk.as_u32(),
+                    entry.part_id
+                )));
             }
             let page_parts = decode_checkpoint_parts_from_page(&page)?;
             if deltas.is_empty() && parts.len() + page_parts.len() > entry.nparts as usize {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Block {}: the part list of partition {} holds {} parts, the directory says {} in all.",
-                        blk.as_u32(),
-                        entry.part_id,
-                        hdr.nparts,
-                        entry.nparts
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {}: the part list of partition {} holds {} parts, the directory says {} in all.",
+                    blk.as_u32(),
+                    entry.part_id,
+                    hdr.nparts,
+                    entry.nparts
+                )));
             }
             parts.extend_from_slice(&page_parts);
             out.blocks.push(blk);
@@ -319,43 +298,31 @@ pub fn read_partlist_with(
         for (drops, adds, updates) in deltas.into_iter().rev() {
             for g in drops {
                 let Some(&at) = gen_idx.get(&g) else {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "The delta manifest of partition {} drops unknown part {g}.",
-                            entry.part_id
-                        ),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "The delta manifest of partition {} drops unknown part {g}.",
+                        entry.part_id
+                    )));
                 };
                 if dead[at] {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "The delta manifest of partition {} drops unknown part {g}.",
-                            entry.part_id
-                        ),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "The delta manifest of partition {} drops unknown part {g}.",
+                        entry.part_id
+                    )));
                 }
                 dead[at] = true;
             }
             for u in updates {
                 let Some(&at) = gen_idx.get(&u.part_gen) else {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "The delta manifest of partition {} updates unknown part {}.",
-                            entry.part_id, u.part_gen
-                        ),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "The delta manifest of partition {} updates unknown part {}.",
+                        entry.part_id, u.part_gen
+                    )));
                 };
                 if dead[at] {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "The delta manifest of partition {} updates unknown part {}.",
-                            entry.part_id, u.part_gen
-                        ),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "The delta manifest of partition {} updates unknown part {}.",
+                        entry.part_id, u.part_gen
+                    )));
                 }
                 parts[at] = u;
             }
@@ -376,15 +343,12 @@ pub fn read_partlist_with(
     }
 
     if parts.len() != entry.nparts as usize {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The part list of partition {} holds {} parts, the directory says {}.",
-                entry.part_id,
-                parts.len(),
-                entry.nparts
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The part list of partition {} holds {} parts, the directory says {}.",
+            entry.part_id,
+            parts.len(),
+            entry.nparts
+        )));
     }
     out.parts = parts;
     Ok(out)
@@ -494,10 +458,9 @@ pub fn extract_source_window(
             ));
         }
         if !is_checkpoint_phase || hdr.nparts == 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {blk} has an invalid checkpoint part list."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blk} has an invalid checkpoint part list."
+            )));
         }
         (decode_checkpoint_parts_from_page(page)?, hdr.next_blk)
     };
@@ -682,14 +645,11 @@ fn collect_range_rec(
                 if k.pack_count >= SIFT_PACK_COUNT_BASE
                     && k.decoded_pack_count() != child_count.min(SIFT_PACKED_MIN_BATCH)
                 {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "Block {}: the packing candidate count for partition directory block {} does not match its entries.",
-                            blk.as_u32(),
-                            k.child_blk
-                        ),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "Block {}: the packing candidate count for partition directory block {} does not match its entries.",
+                        blk.as_u32(),
+                        k.child_blk
+                    )));
                 }
             }
         }
@@ -846,9 +806,9 @@ pub fn stamp_manifest_meta_change(
     let moves = key_sig != 0 && (m.active_key_order_hash != key_sig || key_mixed);
     if moves {
         if key_cut == 0 && !(m.active_key_order_hash == 0 && !key_mixed) {
-            return Err(SiftError::Invariant {
-                msg: "the commit moves the key of the parts without a cut".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "the commit moves the key of the parts without a cut",
+            ));
         }
         m.key_order_change_gen = key_cut;
         m.active_key_order_hash = key_sig;

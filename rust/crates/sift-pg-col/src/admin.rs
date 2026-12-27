@@ -77,11 +77,9 @@ pub unsafe fn sift_rs_cache_stats(
         let shared = all || scope_s == "shared";
         let backend = all || scope_s == "backend";
         if !shared && !backend {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "sift.cache_stats: scope must be 'all', 'shared' or 'backend', not \"{scope_s}\""
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "sift.cache_stats: scope must be 'all', 'shared' or 'backend', not \"{scope_s}\""
+            )));
         }
         if !all && shared {
             sift_pg_base::host_result!(sift_r3_require_stats_reader(

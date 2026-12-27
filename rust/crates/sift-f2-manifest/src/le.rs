@@ -20,10 +20,7 @@ impl<'a> WireReader<'a> {
     #[inline]
     pub(crate) fn new(buf: &'a [u8], min_len: usize, name: &str) -> Result<Self, SiftError> {
         if buf.len() < min_len {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("{name} truncated"),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!("{name} truncated")));
         }
         Ok(Self { buf, pos: 0 })
     }
@@ -50,9 +47,7 @@ impl<'a> WireWriter<'a> {
     #[inline]
     pub(crate) fn new(buf: &'a mut [u8], min_len: usize, name: &str) -> Result<Self, SiftError> {
         if buf.len() < min_len {
-            return Err(SiftError::InvalidParam {
-                msg: format!("{name} buffer too short"),
-            });
+            return Err(SiftError::invalid(format!("{name} buffer too short")));
         }
         Ok(Self { buf, pos: 0 })
     }

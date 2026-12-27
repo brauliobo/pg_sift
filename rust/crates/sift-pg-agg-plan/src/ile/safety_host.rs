@@ -657,12 +657,10 @@ impl RaiseHost for IleSafetyHost {
             }
         }
         if body == 0 {
-            return Err(SiftError::Invariant {
-                msg: format!(
-                    "the CTE \"{}\" a scan reads is one of its query",
-                    want.unwrap_or("")
-                ),
-            });
+            return Err(SiftError::invariant(format!(
+                "the CTE \"{}\" a scan reads is one of its query",
+                want.unwrap_or("")
+            )));
         }
         Ok(body)
     }

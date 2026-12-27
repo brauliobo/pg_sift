@@ -149,9 +149,9 @@ pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
             for run in runs {
                 let pslot = usize::from(run.part_slot);
                 if pslot >= nsl {
-                    return Err(SiftError::Invariant {
-                        msg: format!("sift: probe part_slot {pslot} out of range {nsl}"),
-                    });
+                    return Err(SiftError::invariant(format!(
+                        "sift: probe part_slot {pslot} out of range {nsl}"
+                    )));
                 }
                 let e = &*slots.add(pslot);
                 let start = usize::try_from(run.start).unwrap_or(0);

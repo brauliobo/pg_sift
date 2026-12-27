@@ -125,10 +125,7 @@ pub(crate) unsafe fn collect_c_blobs<'a>(
 }
 #[inline]
 pub(crate) fn corrupt_data(msg: impl Into<String>) -> SiftError {
-    SiftError::CorruptData {
-        msg: msg.into(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_data(msg)
 }
 #[cfg(feature = "host-pg")]
 #[inline]
@@ -405,49 +402,32 @@ pub use sift_abi::bytes::range_within;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn corrupt_err(msg: impl Into<String>) -> SiftError {
-    SiftError::CorruptIndex {
-        msg: msg.into(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_index(msg)
 }
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn corrupt_data_err(msg: impl Into<String>) -> SiftError {
-    SiftError::CorruptData {
-        msg: msg.into(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_data(msg)
 }
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn limit_err(msg: impl Into<String>, hint: impl Into<String>) -> SiftError {
-    SiftError::Limit {
-        msg: msg.into(),
-        detail: String::new(),
-        hint: hint.into(),
-    }
+    SiftError::limit(msg, hint)
 }
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn invalid_err(msg: impl Into<String>) -> SiftError {
-    SiftError::InvalidParam { msg: msg.into() }
+    SiftError::invalid(msg)
 }
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn unsupported_err(msg: impl Into<String>, hint: impl Into<String>) -> SiftError {
-    SiftError::Unsupported {
-        msg: msg.into(),
-        detail: String::new(),
-        hint: hint.into(),
-    }
+    SiftError::unsupported(msg, hint)
 }
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn oom_err() -> SiftError {
-    SiftError::Oom {
-        msg: "out of memory".to_owned(),
-        hint: String::new(),
-    }
+    SiftError::oom("out of memory", String::new())
 }
 #[cfg(feature = "host-pg")]
 #[inline]

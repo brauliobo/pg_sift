@@ -358,9 +358,7 @@ pub unsafe extern "C" fn sift_rs_pl_cte_call(
                     )?);
                 }
                 _ => {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!("unknown pl_cte op {op}"),
-                    });
+                    return Err(SiftError::invalid(format!("unknown pl_cte op {op}")));
                 }
             }
             Ok(())

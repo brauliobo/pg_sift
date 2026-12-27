@@ -482,12 +482,10 @@ pub(crate) fn merge_ranges(
     neu: *mut SiftSegEntry,
 ) -> Result<i32, SiftError> {
     if ins.len() > MAX_MERGE_FANIN {
-        return Err(SiftError::Invariant {
-            msg: format!(
-                "sift: a merge of {} segments, at most {MAX_MERGE_FANIN} are merged at once",
-                ins.len()
-            ),
-        });
+        return Err(SiftError::invariant(format!(
+            "sift: a merge of {} segments, at most {MAX_MERGE_FANIN} are merged at once",
+            ins.len()
+        )));
     }
     let (admitted, mut nworkers, stream) = merge_admission(ins)?;
     if stream || (admitted as usize) < ins.len() {

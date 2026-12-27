@@ -95,10 +95,9 @@ pub(crate) fn ef_decode(
         }
     }
     if k != cnt {
-        return Err(SiftError::CorruptData {
-            msg: "LIST block high bits do not count its postings".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(
+            "LIST block high bits do not count its postings",
+        ));
     }
     Ok(())
 }

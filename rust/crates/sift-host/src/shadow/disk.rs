@@ -85,9 +85,7 @@ impl ShadowDisk {
     /// extends the disk.
     pub fn alloc_extent(&self, nblocks: u32) -> Result<AllocatedExtent, SiftError> {
         if nblocks == 0 {
-            return Err(SiftError::InvalidParam {
-                msg: "alloc_extent nblocks must be non-zero".to_owned(),
-            });
+            return Err(SiftError::invalid("alloc_extent nblocks must be non-zero"));
         }
         let mut inner = self.lock_inner();
         let need = nblocks as usize;
@@ -427,7 +425,7 @@ impl Host for ShadowDisk {
 
     fn check_interrupts_slow(&self) -> Result<(), SiftError> {
         if self.canceled.load(Ordering::Acquire) {
-            Err(SiftError::Canceled)
+            Err(SiftError::canceled())
         } else {
             Ok(())
         }
@@ -453,11 +451,11 @@ impl Host for ShadowDisk {
         // Always enforce on-disk UAF first so reads of Free/Unallocated blocks panic immediately.
         inner.check_readable(BlockNo::new(blkno));
         if blkno == self.fail_blkno.load(Ordering::Acquire) {
-            return Err(SiftError::HostPropagate {
+            return Err(SiftError::new(crate::SiftErrorKind::HostPropagate {
                 msg: format!("injected read failure at block {blkno}"),
                 detail: String::new(),
                 hint: String::new(),
-            });
+            }));
         }
         dst.copy_from_slice(&inner.pages[blkno as usize]);
         Ok(())

@@ -246,16 +246,15 @@ fn field_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, Si
         })?;
         let max_b = bm25a_limit(LIMIT_BOOST, SIFT_MAX_BOOST as u64) as f64;
         let (names, weights, joined) = parse_field_weights(spec, max_b).map_err(|e| {
-            let hint = if matches!(e, SiftError::Range { .. }) {
+            let hint = if matches!(e.kind(), sift_host::SiftErrorKind::Range { .. }) {
                 format!("A weight is a number above 0 and up to {max_b:}: \"title^3, body\".")
             } else {
                 "Write the fields with their weights: \"title^3, body\".".to_owned()
             };
             pg_ereport(ERR_INVALID_PARAM, &e.to_string(), None, Some(&hint))
         })?;
-        let joined_c = std::ffi::CString::new(joined).map_err(|_| SiftError::InvalidParam {
-            msg: "invalid field list".to_owned(),
-        })?;
+        let joined_c =
+            std::ffi::CString::new(joined).map_err(|_| SiftError::invalid("invalid field list"))?;
         bm25a_validate_fields_try(joined_c.as_ptr())?;
         let name_cs: Vec<std::ffi::CString> = names
             .iter()

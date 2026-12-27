@@ -587,9 +587,11 @@ pub fn build_relocated_chain_page(
     new_blk: BlockNo,
 ) -> Result<FsmChainPage, sift_host::SiftError> {
     if old_slabs.len() <= 1 || target_idx == 0 || target_idx >= old_slabs.len() {
-        return Err(sift_host::SiftError::InvalidParam {
-            msg: "invalid chain host move target slab".to_owned(),
-        });
+        return Err(sift_host::SiftError::new(
+            sift_host::SiftErrorKind::InvalidParam {
+                msg: "invalid chain host move target slab".to_owned(),
+            },
+        ));
     }
     let mut old_host = old_slabs[0];
     let mut new_host = old_slabs[target_idx];

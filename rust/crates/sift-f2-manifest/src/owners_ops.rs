@@ -181,9 +181,9 @@ fn merge_pair_runs<S: OwnerSpillHost>(
 
     for i in 0..2 {
         if rem[i] > 0 {
-            let r = in_runs[i].as_mut().ok_or_else(|| SiftError::Invariant {
-                msg: "missing packed ownership merge input run".to_owned(),
-            })?;
+            let r = in_runs[i]
+                .as_mut()
+                .ok_or_else(|| SiftError::invariant("missing packed ownership merge input run"))?;
             head[i] = read_spilled_edit(spill, r)?;
         }
     }
@@ -193,9 +193,9 @@ fn merge_pair_runs<S: OwnerSpillHost>(
         spill.write_run(out, &enc)?;
         rem[i] -= 1;
         if rem[i] > 0 {
-            let r = in_runs[i].as_mut().ok_or_else(|| SiftError::Invariant {
-                msg: "missing packed ownership merge input run".to_owned(),
-            })?;
+            let r = in_runs[i]
+                .as_mut()
+                .ok_or_else(|| SiftError::invariant("missing packed ownership merge input run"))?;
             head[i] = read_spilled_edit(spill, r)?;
         }
     }
@@ -355,9 +355,9 @@ impl<'a, S: OwnerSpillHost> RewriteCursor<'a, S> {
                     *cur = None;
                     return Ok(());
                 }
-                let r = run.as_mut().ok_or_else(|| SiftError::Invariant {
-                    msg: "missing packed ownership spill stream".to_owned(),
-                })?;
+                let r = run
+                    .as_mut()
+                    .ok_or_else(|| SiftError::invariant("missing packed ownership spill stream"))?;
                 *cur = Some(read_spilled_edit(*spill, r)?);
                 stats.spill_read += OWNER_EDIT_BYTES as u64;
                 *rem -= 1;
@@ -425,10 +425,9 @@ fn apply_packed_page<H: OwnerRewriteHost, S: OwnerSpillHost>(
 
     stats.probes += 1;
     if used < SIFT_PACKED_PAGE_HDR_SIZE {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Invalid packed page at block {blk}."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Invalid packed page at block {blk}."
+        )));
     }
     let version = le::u16_at(payload, 4);
     let nslots = le::u16_at(payload, 6) as usize;
@@ -440,10 +439,9 @@ fn apply_packed_page<H: OwnerRewriteHost, S: OwnerSpillHost>(
         || used_end != used
         || reserved != 0
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Invalid packed page at block {blk}."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Invalid packed page at block {blk}."
+        )));
     }
 
     let mut live = false;
@@ -460,16 +458,14 @@ fn apply_packed_page<H: OwnerRewriteHost, S: OwnerSpillHost>(
                 || (p_off & 7) != 0
                 || p_off.saturating_add(p_len) > used_end)
         {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Invalid descriptor of packed block {blk} slot {i}."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Invalid descriptor of packed block {blk} slot {i}."
+            )));
         }
         if *slot_gen != 0 && (adding || i >= nslots || *slot_gen != p_gen) {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Unexpected owner of packed block {blk} slot {i}."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Unexpected owner of packed block {blk} slot {i}."
+            )));
         }
         if let Some(next) = cur.peek()
             && next.blk.as_u32() == blk
@@ -481,10 +477,9 @@ fn apply_packed_page<H: OwnerRewriteHost, S: OwnerSpillHost>(
                 || next.generation == 0
                 || (!adding && *slot_gen != next.generation)
             {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("Wrong generation for packed block {blk} slot {i}."),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Wrong generation for packed block {blk} slot {i}."
+                )));
             }
             *slot_gen = if adding { next.generation } else { 0 };
             cur.advance(stats)?;
@@ -493,10 +488,9 @@ fn apply_packed_page<H: OwnerRewriteHost, S: OwnerSpillHost>(
     }
 
     if cur.peek().is_some_and(|e| e.blk.as_u32() == blk) {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Invalid or duplicate slot change for packed block {blk}."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Invalid or duplicate slot change for packed block {blk}."
+        )));
     }
     if !live {
         stats.packed_retired += 1;
@@ -515,9 +509,7 @@ fn rewrite_node_rec<H: OwnerRewriteHost, S: OwnerSpillHost>(
     stats.visit_rewrite_node += 1;
     let first_blk = cur
         .peek()
-        .ok_or_else(|| SiftError::Invariant {
-            msg: "rewrite_node_rec called with empty edit stream".to_owned(),
-        })?
+        .ok_or_else(|| SiftError::invariant("rewrite_node_rec called with empty edit stream"))?
         .blk
         .as_u32();
     let prefix = owner_prefix_of(first_blk, level);

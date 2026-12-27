@@ -68,13 +68,10 @@ pub(crate) unsafe fn sift_rs_part_tail_parse(
         if data.is_null()
             || (len != size_of::<CSiftXlPartTailSet>() && len != SIFT_XL_PART_TAIL_LEGACY_SIZE)
         {
-            return Err(SiftError::CorruptOtherData {
-                msg: format!(
-                    "sift part tail record of {len} bytes (expected {} or {SIFT_XL_PART_TAIL_LEGACY_SIZE})",
-                    size_of::<CSiftXlPartTailSet>()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_other_data(format!(
+                "sift part tail record of {len} bytes (expected {} or {SIFT_XL_PART_TAIL_LEGACY_SIZE})",
+                size_of::<CSiftXlPartTailSet>()
+            )));
         }
         ptr::write_bytes(rec, 0, 1);
         ptr::copy_nonoverlapping(data, rec.cast::<u8>(), len);
@@ -84,13 +81,10 @@ pub(crate) unsafe fn sift_rs_part_tail_parse(
             || !anchor_sane(&r.col_delta)
             || (r.l0_bounds.flags & !SIFT_L0B_FLAGS_KNOWN) != 0
         {
-            return Err(SiftError::CorruptOtherData {
-                msg: format!(
-                    "sift part tail record has invalid payload (part {} seq {})",
-                    r.part_id, r.tail_seq
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_other_data(format!(
+                "sift part tail record has invalid payload (part {} seq {})",
+                r.part_id, r.tail_seq
+            )));
         }
         Ok(())
     }
@@ -112,10 +106,9 @@ pub(crate) unsafe fn sift_rs_part_tail_check_redo_page(
             || pt.magic != SIFT_PART_TAIL_MAGIC
             || (pt.version != SIFT_PART_TAIL_VER && pt.version != SIFT_PART_TAIL_VER_LEGACY)
         {
-            return Err(SiftError::CorruptOtherData {
-                msg: format!("sift part tail redo target page is invalid (part {part_id})"),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_other_data(format!(
+                "sift part tail redo target page is invalid (part {part_id})"
+            )));
         }
         Ok(())
     }

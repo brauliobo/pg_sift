@@ -565,14 +565,13 @@ pub(crate) unsafe fn alloc_head_pages(
         *pend_page = unsafe { new_meta(rel, guard)? };
     }
     if unsafe { bl_dsm_fail(fail_tag) } {
-        return Err(SiftError::Limit {
-            msg: format!(
+        return Err(SiftError::limit(
+            format!(
                 "sift test: the pages of a new slab were taken and its append failed ({})",
                 fail_tag.to_string_lossy()
             ),
-            detail: String::new(),
-            hint: String::new(),
-        });
+            String::new(),
+        ));
     }
     let mut xr = SiftF2BlReq::default().with_i32s([1, 3, 0]).ptrs((rel, x));
     unsafe { bl_op_res(5, &mut xr) }

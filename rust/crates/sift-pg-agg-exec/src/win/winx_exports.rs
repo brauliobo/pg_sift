@@ -33,11 +33,10 @@ pub(crate) unsafe fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError>
             .max_pending
             .min((PG_MAX_ALLOC_SIZE / (size_of::<WinxCell>() * ncells.max(1))) as u64);
         if has_lead && !sift_winx_lead_fits(s) {
-            return Err(SiftError::Limit {
-                msg: "window: LEAD looks more rows ahead than work_mem holds".into(),
-                detail: String::new(),
-                hint: String::new(),
-            });
+            return Err(SiftError::limit(
+                "window: LEAD looks more rows ahead than work_mem holds",
+                String::new(),
+            ));
         }
         let lcap = if has_lead { (max_lead + 1) as usize } else { 0 };
         let mut w = Box::new(RsWinx {

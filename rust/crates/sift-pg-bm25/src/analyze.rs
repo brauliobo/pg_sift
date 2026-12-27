@@ -64,16 +64,14 @@ impl RsAnalyzer {
         if (always || (self.c_cfg.keyword && (self.c_cfg.case_fold || self.c_cfg.accent_fold)))
             && len > limits.fold_bytes
         {
-            return Err(SiftError::Limit {
-                msg: format!(
+            return Err(SiftError::limit(
+                format!(
                     "sift: a text of {len} bytes is longer than the {} bytes a word or a keyword can be folded from",
                     limits.fold_bytes
                 ),
-                detail: String::new(),
-                hint:
-                    "Store the text in smaller values, or index it without case and accent folding."
-                        .to_owned(),
-            });
+                "Store the text in smaller values, or index it without case and accent folding."
+                    .to_owned(),
+            ));
         }
         Ok(())
     }
@@ -304,9 +302,8 @@ pub unsafe fn sift_rs_analyzer_config_set_synthetic(
     fields: *const c_char,
     max_fields: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let c = unsafe { cfg.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_analyzer_config_set_synthetic: null config".to_owned(),
-    })?;
+    let c = unsafe { cfg.as_mut() }
+        .ok_or_else(|| SiftError::invalid("sift_analyzer_config_set_synthetic: null config"))?;
     let bytes = unsafe { c_str_bytes(fields) };
     c.prefix_len = prefix_len as u8;
     write_c_array(&mut c.field_names, bytes);
@@ -318,15 +315,14 @@ pub unsafe fn sift_rs_analyzer_config_set_synthetic(
             n += 1;
             if part.is_empty() || n > max_f {
                 let s = String::from_utf8_lossy(stored);
-                return Err(SiftError::Limit {
-                    msg: format!(
+                return Err(SiftError::limit(
+                    format!(
                         "sift fields \"{s}\" name an empty section or more than {max_f} sections"
                     ),
-                    detail: String::new(),
-                    hint: format!(
+                    format!(
                         "Recreate the index with at most {max_f} field names and no empty one."
                     ),
-                });
+                ));
             }
         }
     }
@@ -512,9 +508,9 @@ pub unsafe fn sift_rs_analyze_tokens(
     out_ntok: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let an = a.as_mut().ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_analyze_tokens: null analyzer".to_owned(),
-        })?;
+        let an = a
+            .as_mut()
+            .ok_or_else(|| SiftError::invalid("sift_analyze_tokens: null analyzer"))?;
         let limits = lim.as_ref().copied().unwrap_or_default();
         let src = opt_slice(text.cast::<u8>(), len.max(0) as usize);
         an.check_fold_len(len, &limits, false)?;
@@ -564,12 +560,12 @@ pub unsafe fn sift_rs_analyze_next(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let an = a.as_mut().ok_or_else(|| SiftError::InvalidParam {
-                msg: "sift_analyze_next: null analyzer".to_owned(),
-            })?;
-            let st = ts.as_mut().ok_or_else(|| SiftError::InvalidParam {
-                msg: "sift_analyze_next: null stream".to_owned(),
-            })?;
+            let an = a
+                .as_mut()
+                .ok_or_else(|| SiftError::invalid("sift_analyze_next: null analyzer"))?;
+            let st = ts
+                .as_mut()
+                .ok_or_else(|| SiftError::invalid("sift_analyze_next: null stream"))?;
             let limits = lim.as_ref().copied().unwrap_or_default();
             sift_pg_base::guard::write_opt(has_next, false);
             an.check_fold_len(st.len, &limits, false)?;
@@ -628,9 +624,9 @@ pub unsafe fn sift_rs_analyze_fold(
     out_len: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let an = a.as_mut().ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_analyze_fold: null analyzer".to_owned(),
-        })?;
+        let an = a
+            .as_mut()
+            .ok_or_else(|| SiftError::invalid("sift_analyze_fold: null analyzer"))?;
         let limits = lim.as_ref().copied().unwrap_or_default();
         an.check_fold_len(len, &limits, true)?;
         let src = opt_slice(s.cast::<u8>(), len.max(0) as usize);

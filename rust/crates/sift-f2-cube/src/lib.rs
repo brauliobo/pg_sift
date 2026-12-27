@@ -94,10 +94,9 @@ pub(crate) mod lz4 {
             return Ok(());
         }
         if src.is_empty() || (dst.len() as u64) > (src.len() as u64).saturating_mul(255) {
-            return Err(SiftError::CorruptData {
-                msg: "LZ4 block violates 255:1 expansion bound".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(
+                "LZ4 block violates 255:1 expansion bound",
+            ));
         }
         host.lz4_decompress(src, dst)
     }

@@ -15,9 +15,9 @@ use crate::wire::{
 /// Initializes a fresh metadata slab descriptor with all `nblocks` bits marked free.
 pub fn slab_init(start: BlockNo, nblocks: u32) -> Result<SiftFsmSlab, SiftError> {
     if nblocks == 0 || nblocks > SIFT_FSM_META_SLAB {
-        return Err(SiftError::InvalidParam {
-            msg: format!("invalid metadata slab size {nblocks}"),
-        });
+        return Err(SiftError::invalid(format!(
+            "invalid metadata slab size {nblocks}"
+        )));
     }
     let mut free = [0u64; 4];
     for b in 0..nblocks {
@@ -39,10 +39,11 @@ pub fn slab_mark_allocated(slab: &mut SiftFsmSlab, blk: BlockNo) -> Result<(), S
     let word = &mut slab.free[bit / 64];
     let mask = 1u64 << (bit % 64);
     if (*word & mask) == 0 {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Metadata block {} is taken while in use.", blk.as_u32()),
-            detail: format!("slab [{}, +{})", slab.start, slab.nblocks),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Metadata block {} is taken while in use.",
+            blk.as_u32()
+        ))
+        .with_detail(format!("slab [{}, +{})", slab.start, slab.nblocks)));
     }
     *word &= !mask;
     Ok(())
@@ -57,10 +58,11 @@ pub(crate) fn slab_mark_free(slab: &mut SiftFsmSlab, blk: BlockNo) -> Result<(),
     let word = &mut slab.free[bit / 64];
     let mask = 1u64 << (bit % 64);
     if (*word & mask) != 0 {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Metadata block {} is freed twice.", blk.as_u32()),
-            detail: format!("slab [{}, +{})", slab.start, slab.nblocks),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Metadata block {} is freed twice.",
+            blk.as_u32()
+        ))
+        .with_detail(format!("slab [{}, +{})", slab.start, slab.nblocks)));
     }
     *word |= mask;
     Ok(())
@@ -70,10 +72,10 @@ pub(crate) fn slab_mark_free(slab: &mut SiftFsmSlab, blk: BlockNo) -> Result<(),
 fn slab_bit_index(slab: &SiftFsmSlab, blk: BlockNo) -> Result<usize, SiftError> {
     let raw = blk.as_u32();
     if raw < slab.start || raw - slab.start >= slab.nblocks {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {raw} is outside its metadata slab."),
-            detail: format!("slab [{}, +{})", slab.start, slab.nblocks),
-        });
+        return Err(
+            SiftError::corrupt_index(format!("Block {raw} is outside its metadata slab."))
+                .with_detail(format!("slab [{}, +{})", slab.start, slab.nblocks)),
+        );
     }
     Ok((raw - slab.start) as usize)
 }
@@ -275,10 +277,10 @@ impl SlabDirectory {
 
         while cur != 0 {
             if page_blks.len() > max_pages {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The chain of metadata slabs loops.".to_owned(),
-                    detail: format!("visited > {max_pages} chain pages"),
-                });
+                return Err(
+                    SiftError::corrupt_index("The chain of metadata slabs loops.")
+                        .with_detail(format!("visited > {max_pages} chain pages")),
+                );
             }
             let blk = BlockNo::new(cur);
             host.read_page(rel, cur, &mut page_buf)?;
@@ -402,33 +404,24 @@ impl SlabDirectory {
         blk: BlockNo,
         allocate: bool,
     ) -> Result<BlockNo, SiftError> {
-        let k = self
-            .find(root, blk)
-            .ok_or_else(|| SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {} is freed or taken as a metadata page and is in no metadata slab.",
-                    blk.as_u32()
-                ),
-                detail: String::new(),
-            })?;
+        let k = self.find(root, blk).ok_or_else(|| {
+            SiftError::corrupt_index(format!(
+                "Block {} is freed or taken as a metadata page and is in no metadata slab.",
+                blk.as_u32()
+            ))
+        })?;
         let owner = self.owner_blk(k);
         if allocate {
             slab_mark_allocated(self.slab_mut(root, k), blk)?;
             root.meta.meta_free_count =
                 root.meta.meta_free_count.checked_sub(1).ok_or_else(|| {
-                    SiftError::CorruptIndex {
-                        msg: "FSM meta_free_count underflow on claim".to_owned(),
-                        detail: String::new(),
-                    }
+                    SiftError::corrupt_index("FSM meta_free_count underflow on claim")
                 })?;
         } else {
             slab_mark_free(self.slab_mut(root, k), blk)?;
             root.meta.meta_free_count =
                 root.meta.meta_free_count.checked_add(1).ok_or_else(|| {
-                    SiftError::CorruptIndex {
-                        msg: "FSM meta_free_count overflow on put".to_owned(),
-                        detail: String::new(),
-                    }
+                    SiftError::corrupt_index("FSM meta_free_count overflow on put")
                 })?;
         }
         Ok(owner)

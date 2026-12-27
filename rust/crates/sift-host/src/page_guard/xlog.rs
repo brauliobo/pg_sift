@@ -250,9 +250,9 @@ impl<'a, H: Host> XlogGuard<'a, H> {
         }
 
         let Some(handle) = self.handle else {
-            return Err(SiftError::Invariant {
-                msg: "XlogGuard::commit called on inactive transaction".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "XlogGuard::commit called on inactive transaction",
+            ));
         };
 
         for i in 0..self.len {

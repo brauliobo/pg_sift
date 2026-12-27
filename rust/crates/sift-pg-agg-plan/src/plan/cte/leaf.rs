@@ -102,9 +102,7 @@ pub fn cstr_u64(p: u64) -> String {
 
 /// Runs a closure with a temporary NUL-terminated C string pointer.
 pub fn with_cstr<T>(s: &str, f: impl FnOnce(u64) -> Result<T, SiftError>) -> Result<T, SiftError> {
-    let cs = CString::new(s).map_err(|_| SiftError::InvalidParam {
-        msg: "interior NUL in planner string".to_owned(),
-    })?;
+    let cs = CString::new(s).map_err(|_| SiftError::invalid("interior NUL in planner string"))?;
     f(cs.as_ptr() as usize as u64)
 }
 

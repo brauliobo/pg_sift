@@ -85,9 +85,8 @@ fn read_dyn_val_fields(
     kind: &str,
 ) -> Result<(DynTypeTag, u8, u64, u32), SiftError> {
     let tag_raw = r.u8()?;
-    let tag = DynTypeTag::from_u8(tag_raw).ok_or_else(|| SiftError::CorruptData {
-        msg: format!("invalid SEC_DYN_JSONB {kind} tag {tag_raw}"),
-        detail: String::new(),
+    let tag = DynTypeTag::from_u8(tag_raw).ok_or_else(|| {
+        SiftError::corrupt_data(format!("invalid SEC_DYN_JSONB {kind} tag {tag_raw}"))
     })?;
     let b = r.u8()?;
     let _pad = r.u16()?;
@@ -229,13 +228,10 @@ impl DynPart {
 
     fn deserialize_impl<H: Host>(buf: &[u8], host: Option<&H>) -> Result<Self, SiftError> {
         if buf.len() < DYN_WIRE_HDR_SIZE {
-            return Err(SiftError::CorruptData {
-                msg: format!(
-                    "SEC_DYN_JSONB buffer truncated: {} bytes < {DYN_WIRE_HDR_SIZE}",
-                    buf.len()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(format!(
+                "SEC_DYN_JSONB buffer truncated: {} bytes < {DYN_WIRE_HDR_SIZE}",
+                buf.len()
+            )));
         }
         let mut hr = Reader::new(&buf[..DYN_WIRE_HDR_SIZE]);
         let magic = hr.u32()?;
@@ -259,10 +255,9 @@ impl DynPart {
         let _pad2 = hr.u16()?;
 
         if magic != SIFT_DYN_MAGIC {
-            return Err(SiftError::CorruptData {
-                msg: format!("SEC_DYN_JSONB bad magic: 0x{magic:08x}"),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(format!(
+                "SEC_DYN_JSONB bad magic: 0x{magic:08x}"
+            )));
         }
         if version != SIFT_DYN_VERSION {
             return Err(SiftError::unsupported(
@@ -274,12 +269,9 @@ impl DynPart {
         let body_wire = &buf[DYN_WIRE_HDR_SIZE..];
         let actual_crc = crc32c(body_wire);
         if actual_crc != expected_crc {
-            return Err(SiftError::CorruptData {
-                msg: format!(
-                    "SEC_DYN_JSONB CRC32C mismatch: expected 0x{expected_crc:08x}, got 0x{actual_crc:08x}"
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(format!(
+                "SEC_DYN_JSONB CRC32C mismatch: expected 0x{expected_crc:08x}, got 0x{actual_crc:08x}"
+            )));
         }
 
         let decomp_owned = maybe_decompress(body_wire, flags, host)?;
@@ -302,11 +294,9 @@ impl DynPart {
                 for slot in &mut res_row_off {
                     let v = r.u64()?;
                     if v < prev || v > n_res_entries {
-                        return Err(SiftError::CorruptData {
-                            msg: "SEC_DYN_JSONB res_row_off out of order or out of bounds"
-                                .to_owned(),
-                            detail: String::new(),
-                        });
+                        return Err(SiftError::corrupt_data(
+                            "SEC_DYN_JSONB res_row_off out of order or out of bounds".to_owned(),
+                        ));
                     }
                     *slot = v;
                     prev = v;
@@ -508,9 +498,8 @@ fn deserialize_subcol(
     let name_off = r.u32()?;
     let name_len = r.u32()?;
     let dom_raw = r.u8()?;
-    let dominant_tag = DynTypeTag::from_u8(dom_raw).ok_or_else(|| SiftError::CorruptData {
-        msg: format!("invalid SEC_DYN_JSONB dominant_tag {dom_raw}"),
-        detail: String::new(),
+    let dominant_tag = DynTypeTag::from_u8(dom_raw).ok_or_else(|| {
+        SiftError::corrupt_data(format!("invalid SEC_DYN_JSONB dominant_tag {dom_raw}"))
     })?;
     let sc_flags = r.u8()?;
     let type_mask = r.u16()?;
@@ -607,10 +596,10 @@ fn deserialize_subcol(
     for _ in 0..nvariants {
         let vs = DynVariantSlot::read_le(r)?;
         if vs.row >= nrows {
-            return Err(SiftError::CorruptData {
-                msg: format!("SEC_DYN_JSONB variant row {} >= nrows {nrows}", vs.row),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(format!(
+                "SEC_DYN_JSONB variant row {} >= nrows {nrows}",
+                vs.row
+            )));
         }
         validate_payload_bounds(
             vs.tag,
@@ -678,10 +667,9 @@ fn maybe_decompress<H: Host>(
         return Ok(None);
     }
     if body_wire.len() < 8 {
-        return Err(SiftError::CorruptData {
-            msg: "SEC_DYN_JSONB compressed payload truncated before raw_len".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(
+            "SEC_DYN_JSONB compressed payload truncated before raw_len",
+        ));
     }
     let raw_len = u64::from_le_bytes([
         body_wire[0],
@@ -694,10 +682,9 @@ fn maybe_decompress<H: Host>(
         body_wire[7],
     ]) as usize;
     if raw_len > PG_MAX_ALLOC_SIZE {
-        return Err(SiftError::CorruptData {
-            msg: format!("SEC_DYN_JSONB decompressed length {raw_len} exceeds 1 GB"),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(format!(
+            "SEC_DYN_JSONB decompressed length {raw_len} exceeds 1 GB"
+        )));
     }
     let Some(h) = host else {
         return Err(SiftError::unsupported(
@@ -724,15 +711,11 @@ fn validate_slice_bounds(
 ) -> Result<(), SiftError> {
     let end = off
         .checked_add(u64::from(len))
-        .ok_or_else(|| SiftError::CorruptData {
-            msg: format!("SEC_DYN_JSONB {what} offset overflow"),
-            detail: String::new(),
-        })?;
+        .ok_or_else(|| SiftError::corrupt_data(format!("SEC_DYN_JSONB {what} offset overflow")))?;
     if end > arena_len as u64 {
-        return Err(SiftError::CorruptData {
-            msg: format!("SEC_DYN_JSONB {what} slice {off}..{end} exceeds arena {arena_len}"),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(format!(
+            "SEC_DYN_JSONB {what} slice {off}..{end} exceeds arena {arena_len}"
+        )));
     }
     Ok(())
 }
@@ -784,21 +767,14 @@ impl<'a> Reader<'a> {
         let end = self
             .pos
             .checked_add(n)
-            .ok_or_else(|| SiftError::CorruptData {
-                msg: "SEC_DYN_JSONB reader offset overflow".to_owned(),
-                detail: String::new(),
-            })?;
-        let slice = self
-            .src
-            .get(self.pos..end)
-            .ok_or_else(|| SiftError::CorruptData {
-                msg: format!(
-                    "SEC_DYN_JSONB truncated: need {n} bytes at {}, len {}",
-                    self.pos,
-                    self.src.len()
-                ),
-                detail: String::new(),
-            })?;
+            .ok_or_else(|| SiftError::corrupt_data("SEC_DYN_JSONB reader offset overflow"))?;
+        let slice = self.src.get(self.pos..end).ok_or_else(|| {
+            SiftError::corrupt_data(format!(
+                "SEC_DYN_JSONB truncated: need {n} bytes at {}, len {}",
+                self.pos,
+                self.src.len()
+            ))
+        })?;
         self.pos = end;
         Ok(slice)
     }

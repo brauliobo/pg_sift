@@ -81,9 +81,9 @@ fn next_seg_gen(bs: &mut BuildCtx) -> Result<u64, SiftError> {
         let rname = unsafe { CStr::from_ptr(bm25a_rel_name(bs.index)) }
             .to_str()
             .unwrap_or("");
-        return Err(SiftError::Invariant {
-            msg: format!("sift: build of \"{rname}\" ran out of directory entries"),
-        });
+        return Err(SiftError::invariant(format!(
+            "sift: build of \"{rname}\" ran out of directory entries"
+        )));
     }
     let seg_gen = (bs.segs.len() + 1) as u64;
     progress_write(bs)?;
@@ -446,9 +446,9 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
             let (mut done, mut total) = (0u64, 0u64);
             build_home_merge_progress_rs(bs.home, false, None, &mut done, &mut total, 0);
             if done != total {
-                return Err(SiftError::Invariant {
-                    msg: "sift: build run merge work did not match its plan".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "sift: build run merge work did not match its plan",
+                ));
             }
         }
         bs.runs.clear();

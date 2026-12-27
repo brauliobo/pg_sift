@@ -49,9 +49,9 @@ pub unsafe fn sift_rs_manifest_check(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if out_nparts.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_manifest_check: out_nparts must not be null".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_manifest_check: out_nparts must not be null",
+            ));
         }
         let rel_h = require_rel(rel, "sift_rs_manifest_check")?;
         let (_meta, report) = check_manifest_directory(&CAbiHost, rel_h, false)?;

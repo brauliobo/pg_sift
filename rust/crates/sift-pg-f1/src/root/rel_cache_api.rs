@@ -94,9 +94,7 @@ pub unsafe fn col_pre_stats_impl(
         fold_r?;
         let _ = leaf_cache_entry(index, ptr::null())?;
         let Some(entry_cx) = with_cache_state(|st| st.entries.get(&key).map(|e| e.cx)) else {
-            return Err(SiftError::InvalidParam {
-                msg: "leaf cache entry missing".into(),
-            });
+            return Err(SiftError::invalid("leaf cache entry missing"));
         };
         let pre_ptr = {
             let p = crate::common::alloc_huge_in(entry_cx, sz, false)?;

@@ -64,26 +64,18 @@ struct KsAdapter {
 }
 impl KeySpoolHost for KsAdapter {
     fn spool_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        let cb = self.ops.spool_write.ok_or_else(|| SiftError::Invariant {
-            msg: "missing spool_write".to_owned(),
-        })?;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, data.as_ptr(), data.len(), &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        Ok(())
+        cb_call_bytes(self.ops.spool_write, self.ctx, data, "spool_write")
     }
     fn spool_read(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
-        let cb = self.ops.spool_read.ok_or_else(|| SiftError::Invariant {
-            msg: "missing spool_read".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .spool_read
+            .ok_or_else(|| crate::bitmap_abi::cb_missing("spool_read"))?;
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, dst.as_mut_ptr(), dst.len(), &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        Ok(())
+        crate::bitmap_abi::cb_status_ok(
+            unsafe { cb(self.ctx, dst.as_mut_ptr(), dst.len(), &mut eb) },
+            &eb,
+        )
     }
     fn spool_rewind(&mut self) -> Result<(), SiftError> {
         cb_call_unit(self.ops.spool_rewind, self.ctx, "spool_rewind")
@@ -109,15 +101,7 @@ impl KeySpoolHost for KsAdapter {
         )
     }
     fn out_restarts_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        let cb = self.ops.out_write.ok_or_else(|| SiftError::Invariant {
-            msg: "missing out_write".to_owned(),
-        })?;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, data.as_ptr(), data.len(), &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        Ok(())
+        cb_call_bytes(self.ops.out_write, self.ctx, data, "out_write")
     }
 }
 struct PosAdapter {
@@ -126,15 +110,15 @@ struct PosAdapter {
 }
 impl PosIoHost for PosAdapter {
     fn read_pos(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        let cb = self.ops.read_pos.ok_or_else(|| SiftError::Invariant {
-            msg: "missing read_pos".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .read_pos
+            .ok_or_else(|| crate::bitmap_abi::cb_missing("read_pos"))?;
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, off, dst.as_mut_ptr(), dst.len(), &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        Ok(())
+        crate::bitmap_abi::cb_status_ok(
+            unsafe { cb(self.ctx, off, dst.as_mut_ptr(), dst.len(), &mut eb) },
+            &eb,
+        )
     }
     fn on_ckpt_bytes(&mut self, bytes: u64) {
         if let Some(cb) = self.ops.on_ckpt_bytes {
@@ -255,9 +239,7 @@ pub unsafe fn sift_rs_pos_get(
         let mut host = PosAdapter { ctx, ops: ops_v };
         let mut tmp = Vec::new();
         pc.positions(&mut host, m, inl, rank, &mut tmp)?;
-        let cb = reserve_cb.ok_or_else(|| SiftError::Invariant {
-            msg: "missing reserve_cb".to_owned(),
-        })?;
+        let cb = reserve_cb.ok_or_else(|| SiftError::invariant("missing reserve_cb"))?;
         let dst = cb(out_arg, tmp.len() as u32);
         if !tmp.is_empty() && !dst.is_null() {
             sift_pg_base::guard::write_slice(dst, tmp.as_ref());
@@ -348,9 +330,7 @@ pub unsafe fn sift_rs_phrase_filter_group(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let gr = &*g;
-        let cb = pred_try.ok_or_else(|| SiftError::Invariant {
-            msg: "missing pred_try".to_owned(),
-        })?;
+        let cb = pred_try.ok_or_else(|| SiftError::invariant("missing pred_try"))?;
         let np: usize = gr.pages.iter().map(|w| w.count_ones() as usize).sum();
         let bytes = np * (gr.w as usize);
         let (src, dst) = (opt_slice(gr.off, bytes), opt_slice_mut(dst_buf, bytes));
@@ -397,9 +377,7 @@ pub unsafe fn sift_rs_phrase_match_eval(
     matched_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let cb = get_pos_try.ok_or_else(|| SiftError::Invariant {
-            msg: "missing get_pos_try".to_owned(),
-        })?;
+        let cb = get_pos_try.ok_or_else(|| SiftError::invariant("missing get_pos_try"))?;
         let nt = nterms.max(0) as usize;
         let ord = opt_slice(order, nt);
         let fetch = |leaf_idx: i32| -> Result<(*const u32, usize), SiftError> {

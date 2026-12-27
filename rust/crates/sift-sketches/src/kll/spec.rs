@@ -46,22 +46,18 @@ impl<'a> KllSpecCol<'a> {
                 p += 1;
             }
             if p == kind_start {
-                return Err(SiftError::Syntax {
-                    msg: "expected hll(...) or kll(...)".to_owned(),
-                });
+                return Err(SiftError::syntax("expected hll(...) or kll(...)"));
             }
             let kind = &b[kind_start..p];
             let is_kll = kind == b"kll";
             if !is_kll && kind != b"hll" {
-                return Err(SiftError::Syntax {
-                    msg: "a sketch is hll(...) or kll(...)".to_owned(),
-                });
+                return Err(SiftError::syntax("a sketch is hll(...) or kll(...)"));
             }
             p = skip_blank(b, p);
             if b.get(p) != Some(&b'(') {
-                return Err(SiftError::Syntax {
-                    msg: "a sketch kind is followed by its columns in parentheses".to_owned(),
-                });
+                return Err(SiftError::syntax(
+                    "a sketch kind is followed by its columns in parentheses",
+                ));
             }
             p += 1;
             loop {
@@ -76,9 +72,9 @@ impl<'a> KllSpecCol<'a> {
                         p += if b[p] == b'"' { 2 } else { 1 };
                     }
                     if b.get(p) != Some(&b'"') || p == name_start {
-                        return Err(SiftError::Syntax {
-                            msg: "a quoted column name is not closed or is empty".to_owned(),
-                        });
+                        return Err(SiftError::syntax(
+                            "a quoted column name is not closed or is empty",
+                        ));
                     }
                     raw_name = &opt[name_start..p];
                     p += 1;
@@ -88,18 +84,15 @@ impl<'a> KllSpecCol<'a> {
                         p += 1;
                     }
                     if p == name_start {
-                        return Err(SiftError::Syntax {
-                            msg: "expected a column name".to_owned(),
-                        });
+                        return Err(SiftError::syntax("expected a column name"));
                     }
                     raw_name = &opt[name_start..p];
                 }
                 p = skip_blank(b, p);
                 if b.get(p) == Some(&b'(') {
                     if is_kll {
-                        parse_param_k(b, &mut p, &mut k).map_err(|msg| SiftError::Syntax {
-                            msg: msg.to_owned(),
-                        })?;
+                        parse_param_k(b, &mut p, &mut k)
+                            .map_err(|msg| SiftError::syntax(msg.to_owned()))?;
                     } else {
                         let mut depth = 0usize;
                         while p < b.len() {
@@ -125,20 +118,14 @@ impl<'a> KllSpecCol<'a> {
                     } else {
                         "a column is listed once in hll(...)"
                     };
-                    return Err(SiftError::Syntax {
-                        msg: msg.to_owned(),
-                    });
+                    return Err(SiftError::syntax(msg.to_owned()));
                 }
                 if enforce_cap {
                     if cols.len() >= 2 * KLL_COLUMNS_PER_PART {
-                        return Err(SiftError::Syntax {
-                            msg: "sketches names too many columns".to_owned(),
-                        });
+                        return Err(SiftError::syntax("sketches names too many columns"));
                     }
                     if is_kll && nkll >= KLL_COLUMNS_PER_PART {
-                        return Err(SiftError::Syntax {
-                            msg: "sketches names too many kll columns".to_owned(),
-                        });
+                        return Err(SiftError::syntax("sketches names too many kll columns"));
                     }
                 }
                 cols.push(Self {
@@ -156,9 +143,9 @@ impl<'a> KllSpecCol<'a> {
                     continue;
                 }
                 if b.get(p) != Some(&b')') {
-                    return Err(SiftError::Syntax {
-                        msg: "a column list ends with a closing parenthesis".to_owned(),
-                    });
+                    return Err(SiftError::syntax(
+                        "a column list ends with a closing parenthesis",
+                    ));
                 }
                 p += 1;
                 break;
@@ -167,9 +154,7 @@ impl<'a> KllSpecCol<'a> {
             if matches!(b.get(p), Some(b';' | b',')) {
                 p = skip_blank(b, p + 1);
             } else if p < b.len() {
-                return Err(SiftError::Syntax {
-                    msg: "sketches are separated by a semicolon".to_owned(),
-                });
+                return Err(SiftError::syntax("sketches are separated by a semicolon"));
             }
         }
         Ok(cols)

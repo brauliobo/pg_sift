@@ -53,22 +53,18 @@ pub fn check_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
 }
 pub(crate) use crate::f2::manifest::common::internal_err as err_msg;
 pub fn err_param(msg: impl Into<String>) -> SiftError {
-    SiftError::InvalidParam { msg: msg.into() }
+    SiftError::invalid(msg)
 }
 pub fn err_null(msg: impl Into<String>) -> SiftError {
-    SiftError::HostSqlState {
+    SiftError::new(sift_host::SiftErrorKind::HostSqlState {
         sqlstate: 2 | (2 << 6) | (4 << 24),
         msg: msg.into(),
         detail: String::new(),
         hint: String::new(),
-    }
+    })
 }
 pub fn err_unsupported(msg: impl Into<String>, hint: impl Into<String>) -> SiftError {
-    SiftError::Unsupported {
-        msg: msg.into(),
-        detail: String::new(),
-        hint: hint.into(),
-    }
+    SiftError::unsupported(msg, hint)
 }
 #[derive(Copy, Clone, Debug)]
 pub enum SqlRet {

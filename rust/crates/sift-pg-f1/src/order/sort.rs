@@ -264,9 +264,7 @@ fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
         sift_r3_sort_pg_ts_begin(s.pg_ts)?;
         let (rf, nrows) = {
             let Some(rg) = s.ranges.as_mut() else {
-                return Err(SiftError::InvalidParam {
-                    msg: "sort ranges missing".into(),
-                });
+                return Err(SiftError::invalid("sort ranges missing"));
             };
             let idx = rg.next;
             (rg.files[idx], rg.rows[idx])
@@ -285,10 +283,9 @@ fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
                 )
             })?;
             if !more {
-                return Err(SiftError::CorruptData {
-                    msg: "sift_col sort: the file of a key range ends before its rows".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_data(
+                    "sift_col sort: the file of a key range ends before its rows",
+                ));
             }
             sift_r3_sort_read_keys(
                 s.schema,
@@ -305,9 +302,7 @@ fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
         sift_r3_rowfile_close(rf)?;
         {
             let Some(rg) = s.ranges.as_mut() else {
-                return Err(SiftError::InvalidParam {
-                    msg: "sort ranges missing".into(),
-                });
+                return Err(SiftError::invalid("sort ranges missing"));
             };
             rg.files[rg.next] = ptr::null_mut();
             rg.next += 1;

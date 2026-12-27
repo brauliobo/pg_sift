@@ -314,9 +314,7 @@ impl PageViolation {
 
 impl From<PageViolation> for SiftError {
     fn from(v: PageViolation) -> Self {
-        Self::Invariant {
-            msg: v.message().to_owned(),
-        }
+        Self::invariant(v.message())
     }
 }
 
@@ -375,10 +373,8 @@ impl<'a> PageReader<'a> {
     /// Opens a page after verifying `page_layout_ok`.
     pub fn open(page: &'a [u8; BLCKSZ]) -> Result<Self, SiftError> {
         if !page_layout_ok(page) {
-            return Err(SiftError::CorruptIndex {
-                msg: "invalid Format 2 page layout".to_owned(),
-                detail: "page header pd_lower/pd_upper/pd_special failed layout check".to_owned(),
-            });
+            return Err(SiftError::corrupt_index("invalid Format 2 page layout")
+                .with_detail("page header pd_lower/pd_upper/pd_special failed layout check"));
         }
         Ok(Self {
             page,
@@ -389,9 +385,9 @@ impl<'a> PageReader<'a> {
 
     /// Opens a page from a dynamic byte slice, requiring exact `BLCKSZ` length.
     pub fn open_slice(bytes: &'a [u8]) -> Result<Self, SiftError> {
-        let arr: &'a [u8; BLCKSZ] = bytes.try_into().map_err(|_| SiftError::CorruptIndex {
-            msg: "invalid Format 2 page size".to_owned(),
-            detail: format!("expected {BLCKSZ} bytes, found {}", bytes.len()),
+        let arr: &'a [u8; BLCKSZ] = bytes.try_into().map_err(|_| {
+            SiftError::corrupt_index("invalid Format 2 page size")
+                .with_detail(format!("expected {BLCKSZ} bytes, found {}", bytes.len()))
         })?;
         Self::open(arr)
     }
@@ -454,15 +450,14 @@ impl<'a> PageReader<'a> {
         if self.sum_ok() {
             Ok(())
         } else {
-            Err(SiftError::CorruptIndex {
-                msg: "Format 2 page CRC32C mismatch".to_owned(),
-                detail: format!(
+            Err(
+                SiftError::corrupt_index("Format 2 page CRC32C mismatch").with_detail(format!(
                     "page type {} gen {} used {}",
                     self.opaque.page_type,
                     self.opaque.generation,
                     self.used()
-                ),
-            })
+                )),
+            )
         }
     }
 
@@ -481,19 +476,20 @@ impl<'a> PageReader<'a> {
         let bad_flags = o.flags != 0;
 
         if bad_type || bad_part || bad_gen || bad_flags {
-            return Err(SiftError::CorruptIndex {
-                msg: "Format 2 page opaque header mismatch".to_owned(),
-                detail: format!(
-                    "expected type {} part {} gen {}, found type {} part {} gen {} flags {}",
-                    expected_type as u16,
-                    expected_part_id,
-                    expected_gen,
-                    o.page_type,
-                    o.part_id,
-                    o.generation,
-                    o.flags
+            return Err(
+                SiftError::corrupt_index("Format 2 page opaque header mismatch").with_detail(
+                    format!(
+                        "expected type {} part {} gen {}, found type {} part {} gen {} flags {}",
+                        expected_type as u16,
+                        expected_part_id,
+                        expected_gen,
+                        o.page_type,
+                        o.part_id,
+                        o.generation,
+                        o.flags
+                    ),
                 ),
-            });
+            );
         }
         Ok(())
     }
@@ -539,10 +535,9 @@ impl<'a> PageWriter<'a> {
     /// Wraps an already-initialized Format 2 page after validating its layout.
     pub fn from_existing(page: &'a mut [u8; BLCKSZ]) -> Result<Self, SiftError> {
         if !page_layout_ok(page) {
-            return Err(SiftError::CorruptIndex {
-                msg: "cannot open PageWriter on invalid page layout".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "cannot open PageWriter on invalid page layout",
+            ));
         }
         Ok(Self { page })
     }
@@ -579,9 +574,9 @@ impl<'a> PageWriter<'a> {
     pub fn set_used(&mut self, used: usize) -> Result<(), SiftError> {
         let max = self.max_payload();
         if used > max {
-            return Err(SiftError::InvalidParam {
-                msg: format!("page used length {used} exceeds payload capacity {max}"),
-            });
+            return Err(SiftError::invalid(format!(
+                "page used length {used} exceeds payload capacity {max}"
+            )));
         }
         let mut hdr = self.header();
         hdr.pd_lower = (SIFT_PAGE_DATA_OFFSET + used) as u16;
@@ -593,14 +588,13 @@ impl<'a> PageWriter<'a> {
     pub fn write_payload_at(&mut self, off: usize, data: &[u8]) -> Result<(), SiftError> {
         let end = off
             .checked_add(data.len())
-            .ok_or_else(|| SiftError::InvalidParam {
-                msg: "page payload offset overflow".to_owned(),
-            })?;
+            .ok_or_else(|| SiftError::invalid("page payload offset overflow"))?;
         let max = self.max_payload();
         if end > max {
-            return Err(SiftError::InvalidParam {
-                msg: format!("payload write [{}..{}) exceeds capacity {}", off, end, max),
-            });
+            return Err(SiftError::invalid(format!(
+                "payload write [{}..{}) exceeds capacity {}",
+                off, end, max
+            )));
         }
         self.page[SIFT_PAGE_DATA_OFFSET + off..SIFT_PAGE_DATA_OFFSET + end].copy_from_slice(data);
         let cur_used = usize::from(self.header().pd_lower) - SIFT_PAGE_DATA_OFFSET;
@@ -613,18 +607,16 @@ impl<'a> PageWriter<'a> {
     /// Sets `pd_upper` to reserve a fixed trailer `[upper .. pd_special)` on `SIFT_PT_FSM_META`.
     pub fn set_fsm_trailer_upper(&mut self, upper: usize) -> Result<(), SiftError> {
         if self.opaque().page_type != SiftPageType::FsmMeta as u16 {
-            return Err(SiftError::InvalidParam {
-                msg: "only SIFT_PT_FSM_META pages may lower pd_upper".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "only SIFT_PT_FSM_META pages may lower pd_upper",
+            ));
         }
         let mut hdr = self.header();
         if upper < usize::from(hdr.pd_lower) || upper > usize::from(hdr.pd_special) {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "pd_upper {upper} must lie within [{}..={}]",
-                    hdr.pd_lower, hdr.pd_special
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "pd_upper {upper} must lie within [{}..={}]",
+                hdr.pd_lower, hdr.pd_special
+            )));
         }
         hdr.pd_upper = upper as u16;
         hdr.encode(self.page);
@@ -639,8 +631,8 @@ impl<'a> PageWriter<'a> {
 
     /// Seals standard Format 2 page CRC32C at payload offset `SIFT_PAGE_CRC_OFF` (`sift_page_seal`).
     pub fn seal(&mut self) -> Result<u32, SiftError> {
-        let crc = page_payload_crc(self.page).ok_or_else(|| SiftError::InvalidParam {
-            msg: "cannot seal Format 2 page with used < SIFT_PAGE_CRC_FROM".to_owned(),
+        let crc = page_payload_crc(self.page).ok_or_else(|| {
+            SiftError::invalid("cannot seal Format 2 page with used < SIFT_PAGE_CRC_FROM")
         })?;
         le::put_u32_at(self.page, SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_OFF, crc);
         Ok(crc)
@@ -654,14 +646,12 @@ impl<'a> PageWriter<'a> {
         const META_CRC_FROM: usize = 16;
 
         if self.opaque().page_type != SiftPageType::Meta as u16 {
-            return Err(SiftError::InvalidParam {
-                msg: "seal_meta requires a SIFT_PT_META page".to_owned(),
-            });
+            return Err(SiftError::invalid("seal_meta requires a SIFT_PT_META page"));
         }
         if struct_size < META_MIN || struct_size > self.max_payload() {
-            return Err(SiftError::InvalidParam {
-                msg: format!("invalid metapage struct_size {struct_size}"),
-            });
+            return Err(SiftError::invalid(format!(
+                "invalid metapage struct_size {struct_size}"
+            )));
         }
         self.set_used(struct_size)?;
         le::put_u16_at(

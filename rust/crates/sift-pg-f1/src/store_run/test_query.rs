@@ -51,9 +51,9 @@ fn parse_op_str(s: &str) -> Result<c_int, SiftError> {
         "null" => Ok(9),
         "notnull" => Ok(10),
         "prefix" => Ok(11),
-        _ => Err(SiftError::InvalidParam {
-            msg: format!("sift test: unknown operator \"{s}\""),
-        }),
+        _ => Err(SiftError::invalid(format!(
+            "sift test: unknown operator \"{s}\""
+        ))),
     }
 }
 fn parse_value_rs(
@@ -107,9 +107,9 @@ fn parse_pred_rs(
 ) -> Result<SiftColPredC, SiftError> {
     unsafe {
         let Some((leaf_s, rest)) = item.split_once(':') else {
-            return Err(SiftError::InvalidParam {
-                msg: format!("sift test: bad predicate \"{item}\""),
-            });
+            return Err(SiftError::invalid(format!(
+                "sift test: bad predicate \"{item}\""
+            )));
         };
         let (op_s, vals_opt) = match rest.split_once(':') {
             Some((o, vs)) => (o, Some(vs)),
@@ -118,9 +118,7 @@ fn parse_pred_rs(
         let col = leaf_s.parse::<c_int>().unwrap_or(-1);
         let ncols = sc.ncols;
         if col < 0 || col >= ncols {
-            return Err(SiftError::InvalidParam {
-                msg: format!("sift test: no leaf {col}"),
-            });
+            return Err(SiftError::invalid(format!("sift test: no leaf {col}")));
         }
         let op = parse_op_str(op_s)?;
         let def = &*sc.cols.add(col as usize);
@@ -166,9 +164,9 @@ pub unsafe fn sift_rs_test_parse_query(
         for item in s.split(';').filter(|x| !x.is_empty()) {
             if let Some(after_g) = item.strip_prefix('g') {
                 let Some((head, rest)) = after_g.split_once(':') else {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!("sift test: bad group predicate \"{item}\""),
-                    });
+                    return Err(SiftError::invalid(format!(
+                        "sift test: bad group predicate \"{item}\""
+                    )));
                 };
                 let is_neg = head.contains('!');
                 let gnum = head.trim_end_matches('!').parse::<c_int>().unwrap_or(0);
@@ -397,11 +395,9 @@ pub unsafe fn sift_rs_test_col_types(
 ) -> Result<(), SiftError> {
     unsafe {
         if leaf < 0 || leaf >= ncols || !(0..32).contains(&deftag) {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "sift._test_col_types: leaf {leaf} is not a leaf of the index, or the tag {deftag} is not 0 to 31"
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "sift._test_col_types: leaf {leaf} is not a leaf of the index, or the tag {deftag} is not 0 to 31"
+            )));
         }
         let cb = &*cbs;
         let mut unit = SiftColUnitC::default();

@@ -362,10 +362,9 @@ impl<'a> EmPackCtx<'a> {
                 break;
             }
             if !self.try_reuse_span(Some(old_s), old_s.raw_off, old_s.raw_len, old_s.cube_base)? {
-                return Err(SiftError::CorruptIndex {
-                    msg: "entity-month pack: verified cow span missing".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(
+                    "entity-month pack: verified cow span missing",
+                ));
             }
         }
         Ok(true)

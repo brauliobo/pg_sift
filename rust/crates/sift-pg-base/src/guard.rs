@@ -195,10 +195,10 @@ unsafe fn report_panic(err_out: *mut SiftErrBuf, _payload: Box<dyn Any + Send>) 
 #[inline(never)]
 pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
     match st {
-        SiftStatus::ErrArenaFull => SiftError::ArenaFull {
+        SiftStatus::ErrArenaFull => SiftError::new(sift_host::SiftErrorKind::ArenaFull {
             requested: eb.arg0,
             remaining: eb.arg1,
-        },
+        }),
         _ => SiftError::from_err_buf(st, eb),
     }
 }

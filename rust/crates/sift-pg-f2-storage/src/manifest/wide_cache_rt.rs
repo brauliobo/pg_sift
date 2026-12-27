@@ -91,12 +91,10 @@ unsafe fn load_slice(
         return Ok(0);
     }
     if u64::from(slice_off) + u64::from(slice_len) > u64::from(got) {
-        return Err(SiftError::Invariant {
-            msg: format!(
-                "sift: wide stream {} block {} returned {got} bytes, need [{slice_off}, +{slice_len})",
-                key.stream_id, key.block_idx
-            ),
-        });
+        return Err(SiftError::invariant(format!(
+            "sift: wide stream {} block {} returned {got} bytes, need [{slice_off}, +{slice_len})",
+            key.stream_id, key.block_idx
+        )));
     }
     unsafe { ptr::copy_nonoverlapping(raw.add(slice_off as usize), dst, slice_len as usize) };
     Ok(got)
@@ -136,12 +134,10 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
             if !e.is_null() {
                 wide_stat_add(4, 1);
                 if u64::from(slice_off) + u64::from(slice_len) > u64::from(bytes) {
-                    return Err(SiftError::Invariant {
-                        msg: format!(
-                            "sift: wide stream {} block {} cached {bytes} bytes, need [{slice_off}, +{slice_len})",
-                            key.stream_id, key.block_idx
-                        ),
-                    });
+                    return Err(SiftError::invariant(format!(
+                        "sift: wide stream {} block {} cached {bytes} bytes, need [{slice_off}, +{slice_len})",
+                        key.stream_id, key.block_idx
+                    )));
                 }
                 ptr::copy_nonoverlapping(
                     data.cast::<u8>().add(slice_off as usize),

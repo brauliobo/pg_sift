@@ -249,13 +249,10 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_open(
         sift_f2b_hook_handoff_log_read(r_ptr, name);
         let got_raw = sift_f2b_hook_spill_raw_len(lz4_ptr.cast());
         if got_raw != len.raw_len {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "scope handoff holds {got_raw} bytes including the {} of its slot, not {}",
-                    len.shm_len, len.raw_len
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "scope handoff holds {got_raw} bytes including the {} of its slot, not {}",
+                len.shm_len, len.raw_len
+            )));
         }
         Ok(())
     }

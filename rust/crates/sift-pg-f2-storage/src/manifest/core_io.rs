@@ -143,9 +143,9 @@ pub unsafe fn sift_rs_bulk_run_sort_extents(
 ) -> Result<(), SiftError> {
     unsafe {
         let Some(max_dst) = out_max_end.as_mut() else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_bulk_run_sort_extents: out_max_end must not be null".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_bulk_run_sort_extents: out_max_end must not be null",
+            ));
         };
         if n <= 0 || extents.is_null() {
             *max_dst = 0;

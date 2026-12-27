@@ -360,9 +360,9 @@ pub(crate) fn try_f2_facets(
                     break;
                 }
                 if st.cutoff_sb <= lo_sb {
-                    return Err(SiftError::Invariant {
-                        msg: format!("sift.facets f2 chunk made no progress at sb {lo_sb}"),
-                    });
+                    return Err(SiftError::invariant(format!(
+                        "sift.facets f2 chunk made no progress at sb {lo_sb}"
+                    )));
                 }
                 lo_sb = st.cutoff_sb;
             }

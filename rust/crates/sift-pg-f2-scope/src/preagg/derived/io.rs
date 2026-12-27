@@ -64,9 +64,7 @@ impl DerivedPageHost for CPageHost {
     }
     fn read_page(&mut self, blk: u32, out: &mut [u8; BLCKSZ]) -> Result<(), SiftError> {
         let Some(f) = self.0.read_page else {
-            return Err(SiftError::InvalidParam {
-                msg: "missing read_page callback".to_owned(),
-            });
+            return Err(SiftError::invalid("missing read_page callback"));
         };
         let mut eb = SiftErrBuf::default();
         let rc = unsafe { f(self.0.ctx, blk, out.as_mut_ptr(), &mut eb) };
@@ -75,9 +73,7 @@ impl DerivedPageHost for CPageHost {
     }
     fn alloc_meta(&mut self) -> Result<u32, SiftError> {
         let Some(f) = self.0.alloc_meta else {
-            return Err(SiftError::InvalidParam {
-                msg: "missing alloc_meta callback".to_owned(),
-            });
+            return Err(SiftError::invalid("missing alloc_meta callback"));
         };
         let mut blk = u32::MAX;
         let mut eb = SiftErrBuf::default();
@@ -87,9 +83,7 @@ impl DerivedPageHost for CPageHost {
     }
     fn write_pages(&mut self, blks: &[u32], images: &[[u8; BLCKSZ]]) -> Result<(), SiftError> {
         let Some(f) = self.0.write_pages else {
-            return Err(SiftError::InvalidParam {
-                msg: "missing write_pages callback".to_owned(),
-            });
+            return Err(SiftError::invalid("missing write_pages callback"));
         };
         let mut eb = SiftErrBuf::default();
         let rc = unsafe {

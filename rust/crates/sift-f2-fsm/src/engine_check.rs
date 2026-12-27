@@ -53,24 +53,18 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
                 meta.high_water.max(16) as usize,
             )?;
             if entries.len() != root.meta.class_free_extents[k] as usize {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Class {k} lists {} extents, the root counts {}.",
-                        entries.len(),
-                        root.meta.class_free_extents[k]
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Class {k} lists {} extents, the root counts {}.",
+                    entries.len(),
+                    root.meta.class_free_extents[k]
+                )));
             }
             for e in &entries {
                 if e.nblocks != class_blocks(k) || e.start < meta.meta_slab_end {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "A free extent of class {k} is {} blocks at block {}.",
-                            e.nblocks, e.start
-                        ),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "A free extent of class {k} is {} blocks at block {}.",
+                        e.nblocks, e.start
+                    )));
                 }
                 st.class_blocks[k] += u64::from(e.nblocks);
                 all.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
@@ -86,14 +80,11 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         )?;
         list_pages.extend(qpages);
         if queue.len() != root.meta.quarantine_extents as usize {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The queue lists {} extents, the root counts {}.",
-                    queue.len(),
-                    root.meta.quarantine_extents
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The queue lists {} extents, the root counts {}.",
+                queue.len(),
+                root.meta.quarantine_extents
+            )));
         }
         let mut qsummary = SiftFsmRootV2::default();
         for e in &queue {
@@ -102,27 +93,24 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
             all.push(ExtentRange::new(BlockNo::new(e.start), e.nblocks)?);
         }
         if st.quarantine_blocks != root.meta.quarantine_blocks {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The queue holds {} blocks, the root counts {}.",
-                    st.quarantine_blocks, root.meta.quarantine_blocks
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The queue holds {} blocks, the root counts {}.",
+                st.quarantine_blocks, root.meta.quarantine_blocks
+            )));
         }
         if qsummary.quarantine_min_count != root.root_v2.quarantine_min_count
             || qsummary.quarantine_min_safexid != root.root_v2.quarantine_min_safexid
         {
-            return Err(SiftError::CorruptIndex {
-                msg: "The allocator root disagrees with the quarantine horizons.".to_owned(),
-                detail: format!(
-                    "expected ({}, {}), root ({}, {})",
-                    qsummary.quarantine_min_safexid,
-                    qsummary.quarantine_min_count,
-                    root.root_v2.quarantine_min_safexid,
-                    root.root_v2.quarantine_min_count
-                ),
-            });
+            return Err(SiftError::corrupt_index(
+                "The allocator root disagrees with the quarantine horizons.",
+            )
+            .with_detail(format!(
+                "expected ({}, {}), root ({}, {})",
+                qsummary.quarantine_min_safexid,
+                qsummary.quarantine_min_count,
+                root.root_v2.quarantine_min_safexid,
+                root.root_v2.quarantine_min_count
+            )));
         }
 
         let (struct_entries, spages) =
@@ -134,28 +122,23 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         st.struct_pending_blocks = root.struct_queue.blocks;
 
         if (meta.common.compat_flags & SIFT_COMPAT_FSM_STRUCT_Q) == 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: "The structural queue format disagrees with the metapage.".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "The structural queue format disagrees with the metapage.",
+            ));
         }
         if (meta.common.ro_compat_flags & SIFT_ROCOMPAT_FSM_ROOT_V2) == 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: "The allocator root version disagrees with the metapage.".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "The allocator root version disagrees with the metapage.",
+            ));
         }
 
         let dir = self.load_slab_dir(&root)?;
         let has_chain_flag = (meta.common.ro_compat_flags & SIFT_ROCOMPAT_FSM_CHAIN) != 0;
         if has_chain_flag != (dir.npages() > 1) {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The root names {} chain pages, metapage flag={has_chain_flag}.",
-                    dir.npages() - 1
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The root names {} chain pages, metapage flag={has_chain_flag}.",
+                dir.npages() - 1
+            )));
         }
         let mut freebits = 0u64;
         for k in 0..dir.total_slabs() {
@@ -164,13 +147,10 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
             st.meta_total += u64::from(s.nblocks);
         }
         if freebits != u64::from(root.meta.meta_free_count) {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The slabs have {freebits} free blocks, the root counts {}.",
-                    root.meta.meta_free_count
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The slabs have {freebits} free blocks, the root counts {}.",
+                root.meta.meta_free_count
+            )));
         }
 
         all.sort_by_key(|e| e.start.as_u32());
@@ -181,13 +161,10 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
                     && u64::from(all[i - 1].start.as_u32()) + u64::from(all[i - 1].nblocks)
                         > u64::from(all[i].start.as_u32()))
             {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Free or queued extents overlap or pass the high-water mark at block {}.",
-                        all[i].start.as_u32()
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Free or queued extents overlap or pass the high-water mark at block {}.",
+                    all[i].start.as_u32()
+                )));
             }
         }
         let mut tail_end = meta.high_water;

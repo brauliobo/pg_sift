@@ -180,8 +180,8 @@ pub unsafe fn sift_rs_dyn_builder_add_jsonb_bytes(
     jb_len: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        let bld = builder_mut(b).ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_dyn_builder_add_jsonb: null or finished builder".to_owned(),
+        let bld = builder_mut(b).ok_or_else(|| {
+            SiftError::invalid("sift_dyn_builder_add_jsonb: null or finished builder")
         })?;
         if jb_bytes.is_null() || jb_len == 0 {
             bld.add_jsonb(None)?;

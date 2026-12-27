@@ -231,26 +231,23 @@ impl<H: DerivedPageHost, C: Lz4Codec> TreeReadCtx<'_, H, C> {
         }
         self.visited_pages += 1;
         if self.visited_pages > self.expected_pages {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("EpochTree at block {blk} exceeds its recorded page count."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "EpochTree at block {blk} exceeds its recorded page count."
+            )));
         }
         if self.collect {
             self.level_blks[level].push(blk);
         }
         if level == 0 {
             if expected_sub != 0 && n as u32 != expected_sub {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("Block {blk} has an EpochTree leaf count mismatch."),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {blk} has an EpochTree leaf count mismatch."
+                )));
             }
             if self.read_count + n > self.total_count {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("Block {blk} exceeds the EpochTree entry count."),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {blk} exceeds the EpochTree entry count."
+                )));
             }
             let (raw_dec, last_ep) = decode_epoch_leaf_payload(
                 self.lz4,
@@ -289,10 +286,9 @@ impl<H: DerivedPageHost, C: Lz4Codec> TreeReadCtx<'_, H, C> {
             branches.push(b);
         }
         if expected_sub != 0 && sum != u64::from(expected_sub) {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {blk} has an EpochTree branch count mismatch."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blk} has an EpochTree branch count mismatch."
+            )));
         }
         for b in branches {
             self.visit(b.child_blk, level - 1, b.subtree_count)?;
@@ -314,10 +310,9 @@ pub fn read_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
     let lv = usize::from(levels);
     if lv == 0 || lv > EPOCH_TREE_LEVELS || expected_pages == 0 || mark.head == INVALID_BLOCK_NUMBER
     {
-        return Err(SiftError::CorruptIndex {
-            msg: "Invalid Format 2.5 EpochTree anchor.".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(
+            "Invalid Format 2.5 EpochTree anchor.",
+        ));
     }
     let total = mark.count as usize;
     let mut ctx = TreeReadCtx {
@@ -342,10 +337,9 @@ pub fn read_epoch_tree_io<H: DerivedPageHost, C: Lz4Codec>(
     };
     ctx.visit(mark.head, lv - 1, mark.count)?;
     if ctx.read_count != total || ctx.visited_pages != expected_pages {
-        return Err(SiftError::CorruptIndex {
-            msg: "Format 2.5 EpochTree totals disagree with its root.".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(
+            "Format 2.5 EpochTree totals disagree with its root.",
+        ));
     }
     let mut blocks = Vec::new();
     if collect {

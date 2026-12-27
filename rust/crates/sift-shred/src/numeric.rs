@@ -11,10 +11,9 @@ pub(crate) use sift_abi::bytes::{try_u16_at as read_u16_le, try_u32_at as read_u
 ///
 /// Rejects compressed and external TOAST pointers cleanly.
 pub(crate) fn unwrap_varlena(bytes: &[u8]) -> Result<&[u8], SiftError> {
-    let first = *bytes.first().ok_or_else(|| SiftError::CorruptData {
-        msg: "empty PostgreSQL varlena".to_owned(),
-        detail: String::new(),
-    })?;
+    let first = *bytes
+        .first()
+        .ok_or_else(|| SiftError::corrupt_data("empty PostgreSQL varlena"))?;
 
     if (first & 0x01) != 0 {
         if first == 0x01 {
@@ -25,13 +24,10 @@ pub(crate) fn unwrap_varlena(bytes: &[u8]) -> Result<&[u8], SiftError> {
         }
         let total = usize::from(first >> 1);
         if total < 1 || total > bytes.len() {
-            return Err(SiftError::CorruptData {
-                msg: format!(
-                    "short varlena size {total} exceeds buffer of {} bytes",
-                    bytes.len()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(format!(
+                "short varlena size {total} exceeds buffer of {} bytes",
+                bytes.len()
+            )));
         }
         Ok(&bytes[1..total])
     } else if (first & 0x03) == 0x02 {
@@ -40,19 +36,14 @@ pub(crate) fn unwrap_varlena(bytes: &[u8]) -> Result<&[u8], SiftError> {
             "Decompress/detoast the datum before passing it to sift-shred.",
         ))
     } else {
-        let hdr = read_u32_le(bytes, 0).ok_or_else(|| SiftError::CorruptData {
-            msg: "truncated 4-byte varlena header".to_owned(),
-            detail: String::new(),
-        })?;
+        let hdr = read_u32_le(bytes, 0)
+            .ok_or_else(|| SiftError::corrupt_data("truncated 4-byte varlena header"))?;
         let total = (hdr >> 2) as usize;
         if total < 4 || total > bytes.len() || total > PG_MAX_ALLOC_SIZE {
-            return Err(SiftError::CorruptData {
-                msg: format!(
-                    "4-byte varlena size {total} invalid for buffer of {} bytes",
-                    bytes.len()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(format!(
+                "4-byte varlena size {total} invalid for buffer of {} bytes",
+                bytes.len()
+            )));
         }
         Ok(&bytes[4..total])
     }
@@ -85,10 +76,8 @@ impl<'a> PgNumeric<'a> {
 
     /// Parses the inner payload of a PostgreSQL `Numeric` (without varlena header).
     pub(crate) fn parse_payload(payload: &'a [u8]) -> Result<Self, SiftError> {
-        let hdr = read_u16_le(payload, 0).ok_or_else(|| SiftError::CorruptData {
-            msg: "truncated PostgreSQL numeric header".to_owned(),
-            detail: String::new(),
-        })?;
+        let hdr = read_u16_le(payload, 0)
+            .ok_or_else(|| SiftError::corrupt_data("truncated PostgreSQL numeric header"))?;
 
         let sign_bits = hdr & 0xC000;
         let (neg, weight, dscale, special, digits_raw) = if sign_bits == 0x8000 {
@@ -107,36 +96,32 @@ impl<'a> PgNumeric<'a> {
                 0xD000 => PgNumericSpecial::PosInf,
                 0xF000 => PgNumericSpecial::NegInf,
                 _ => {
-                    return Err(SiftError::CorruptData {
-                        msg: format!("invalid PostgreSQL numeric special header 0x{hdr:04x}"),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_data(format!(
+                        "invalid PostgreSQL numeric special header 0x{hdr:04x}"
+                    )));
                 }
             };
             (false, 0, 0, Some(sp), &payload[2..2])
         } else {
             let neg = sign_bits == 0x4000;
             let dscale = hdr & 0x3FFF;
-            let w_u16 = read_u16_le(payload, 2).ok_or_else(|| SiftError::CorruptData {
-                msg: "truncated PostgreSQL long numeric header".to_owned(),
-                detail: String::new(),
+            let w_u16 = read_u16_le(payload, 2).ok_or_else(|| {
+                SiftError::corrupt_data("truncated PostgreSQL long numeric header")
             })?;
             (neg, w_u16 as i16, dscale, None, &payload[4..])
         };
 
         if !digits_raw.len().is_multiple_of(2) {
-            return Err(SiftError::CorruptData {
-                msg: "odd byte length in PostgreSQL numeric digits".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(
+                "odd byte length in PostgreSQL numeric digits",
+            ));
         }
         for pair in digits_raw.chunks_exact(2) {
             let dig = u16::from_le_bytes([pair[0], pair[1]]);
             if dig >= 10_000 {
-                return Err(SiftError::CorruptData {
-                    msg: format!("PostgreSQL numeric base-10000 digit out of range: {dig}"),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_data(format!(
+                    "PostgreSQL numeric base-10000 digit out of range: {dig}"
+                )));
             }
         }
 
@@ -349,9 +334,8 @@ pub(crate) fn encode_pg_numeric_i64(v: i64) -> Vec<u8> {
 
 /// Encodes a decimal text string as a PostgreSQL 4-byte-header `Numeric` varlena.
 pub(crate) fn encode_pg_numeric_str(s: &str) -> Result<Vec<u8>, SiftError> {
-    let dec = crate::dec::ShredDec::parse(s.as_bytes()).ok_or_else(|| SiftError::InvalidParam {
-        msg: format!("invalid decimal number: {s:?}"),
-    })?;
+    let dec = crate::dec::ShredDec::parse(s.as_bytes())
+        .ok_or_else(|| SiftError::invalid(format!("invalid decimal number: {s:?}")))?;
 
     if !dec.has_nonzero_digit() {
         let frac_scale = (dec.frac_digits.len() as i64)
@@ -377,23 +361,18 @@ pub(crate) fn encode_pg_numeric_str(s: &str) -> Result<Vec<u8>, SiftError> {
 
     let raw_dscale = (dec.frac_digits.len() as i64) - dec.exp;
     let dscale_i64 = raw_dscale.max(-bot_p10).max(0);
-    let dscale = u16::try_from(dscale_i64).map_err(|_| SiftError::Range {
-        msg: "numeric scale exceeds PostgreSQL limit".to_owned(),
-    })?;
+    let dscale = u16::try_from(dscale_i64)
+        .map_err(|_| SiftError::range("numeric scale exceeds PostgreSQL limit"))?;
     if dscale > 0x3FFF {
-        return Err(SiftError::Range {
-            msg: "numeric scale exceeds PostgreSQL limit".to_owned(),
-        });
+        return Err(SiftError::range("numeric scale exceeds PostgreSQL limit"));
     }
 
     let weight_i64 = top_p10.div_euclid(4);
-    let weight = i16::try_from(weight_i64).map_err(|_| SiftError::Range {
-        msg: "numeric weight exceeds PostgreSQL limit".to_owned(),
-    })?;
+    let weight = i16::try_from(weight_i64)
+        .map_err(|_| SiftError::range("numeric weight exceeds PostgreSQL limit"))?;
     let low_group = bot_p10.div_euclid(4);
-    let ngroups = usize::try_from(weight_i64 - low_group + 1).map_err(|_| SiftError::Range {
-        msg: "numeric digit count exceeds limit".to_owned(),
-    })?;
+    let ngroups = usize::try_from(weight_i64 - low_group + 1)
+        .map_err(|_| SiftError::range("numeric digit count exceeds limit"))?;
 
     let mut base10k = vec![0u16; ngroups];
     for (k, &ch) in sig.iter().enumerate() {

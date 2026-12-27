@@ -182,8 +182,10 @@ pub(super) fn dispatch_scope(
                     }
                 })();
                 let work = match work {
-                    Err(SiftError::CorruptIndex { msg, .. }) => {
-                        let cmsg = std::ffi::CString::new(msg).unwrap_or_default();
+                    Err(err)
+                        if matches!(err.kind(), sift_host::SiftErrorKind::CorruptIndex { .. }) =>
+                    {
+                        let cmsg = std::ffi::CString::new(err.to_string()).unwrap_or_default();
                         pg_leaf!(
                             testing::sift_cm_test_corrupt,
                             index,

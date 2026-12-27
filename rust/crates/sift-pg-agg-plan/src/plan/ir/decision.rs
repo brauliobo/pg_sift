@@ -12,18 +12,15 @@ pub unsafe fn sift_rs_plan_query(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        let ir_ref = unsafe { ir.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_plan_query: ir is null".to_owned(),
-        })?;
-        let cat_ref = unsafe { catalog.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_plan_query: catalog is null".to_owned(),
-        })?;
+        let ir_ref = unsafe { ir.as_ref() }
+            .ok_or_else(|| SiftError::invalid("sift_rs_plan_query: ir is null"))?;
+        let cat_ref = unsafe { catalog.as_ref() }
+            .ok_or_else(|| SiftError::invalid("sift_rs_plan_query: catalog is null"))?;
         let pcfg = unsafe { cfg.as_ref() }
             .copied()
             .map_or_else(PlannerConfig::default, PlannerConfig::from);
-        let out_slot = unsafe { out.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_plan_query: out is null".to_owned(),
-        })?;
+        let out_slot = unsafe { out.as_mut() }
+            .ok_or_else(|| SiftError::invalid("sift_rs_plan_query: out is null"))?;
         let decision = plan_query(&ir_ref.inner, &cat_ref.inner, &pcfg);
         *out_slot = Box::into_raw(Box::new(SiftRsPlanDecision { inner: decision }));
         Ok(())
@@ -37,15 +34,12 @@ pub unsafe fn sift_rs_plan_scope(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        let ir_ref = unsafe { ir.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_plan_scope: ir is null".to_owned(),
-        })?;
-        let cat_ref = unsafe { catalog.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_plan_scope: catalog is null".to_owned(),
-        })?;
-        let out_slot = unsafe { out.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_rs_plan_scope: out is null".to_owned(),
-        })?;
+        let ir_ref = unsafe { ir.as_ref() }
+            .ok_or_else(|| SiftError::invalid("sift_rs_plan_scope: ir is null"))?;
+        let cat_ref = unsafe { catalog.as_ref() }
+            .ok_or_else(|| SiftError::invalid("sift_rs_plan_scope: catalog is null"))?;
+        let out_slot = unsafe { out.as_mut() }
+            .ok_or_else(|| SiftError::invalid("sift_rs_plan_scope: out is null"))?;
         let mut decision = PlanDecision::empty();
         decision.diagnostics.scope_checks = 1;
         match plan_scope(&ir_ref.inner, &cat_ref.inner) {

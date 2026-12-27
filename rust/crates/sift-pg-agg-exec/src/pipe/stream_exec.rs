@@ -242,12 +242,10 @@ fn stream_agg_datum_rs(
             StreamDatumPlan::Count(iv) | StreamDatumPlan::Int64(iv) => Ok(Some(iv as u64)),
             StreamDatumPlan::Float8(fv) => Ok(Some(fv.to_bits())),
             StreamDatumPlan::NanNumeric => Ok(Some(sift_col_nan_numeric() as u64)),
-            StreamDatumPlan::OverflowFloat8 => Err(SiftError::Range {
-                msg: "value out of range: overflow".into(),
-            }),
-            StreamDatumPlan::OverflowBigint => Err(SiftError::Range {
-                msg: "bigint out of range".into(),
-            }),
+            StreamDatumPlan::OverflowFloat8 => {
+                Err(SiftError::range("value out of range: overflow"))
+            }
+            StreamDatumPlan::OverflowBigint => Err(SiftError::range("bigint out of range")),
             StreamDatumPlan::NumericSum => {
                 let (Some(cv), Some(vv)) = (c, v) else {
                     return Ok(None);
@@ -486,12 +484,10 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     let mut built = false;
     unsafe { sift_rs_stream_build_spec((&raw mut spec_cx).cast::<c_void>(), &mut built) }?;
     if !built {
-        return Err(SiftError::Invariant {
-            msg: format!(
-                "the stream spec of relation {} is invalid",
-                st.spec.indexoid
-            ),
-        });
+        return Err(SiftError::invariant(format!(
+            "the stream spec of relation {} is invalid",
+            st.spec.indexoid
+        )));
     }
     let mut fin = SiftCoreBArgs {
         p0: st.cx,

@@ -162,10 +162,9 @@ impl RunProbe<'_> {
                 ord |= u32::from(byte) << (8 * b);
             }
             if ord >= self.c.n {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The sorted run holds a row past the end of its unit.".into(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(
+                    "The sorted run holds a row past the end of its unit.",
+                ));
             }
         }
         let mut k = 0i64;
@@ -288,10 +287,9 @@ pub(crate) unsafe fn filter_run_window_try(
                     buf.as_ptr().add((first as usize) * usize::from(rr.width))
                 };
                 if !sift_crun_entries(rr, src_p, first, last - first, ords.as_mut_ptr()) {
-                    return Err(SiftError::CorruptIndex {
-                        msg: "The sorted run entries are not rows of their unit.".into(),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(
+                        "The sorted run entries are not rows of their unit.",
+                    ));
                 }
                 let nw = (*sel).nwords as usize;
                 let mut mask = vec![0u64; nw.max(1)];
@@ -368,13 +366,10 @@ pub(crate) unsafe fn unit_group_pg_try(
             } else {
                 if have {
                     if ch.n != n {
-                        return Err(SiftError::CorruptIndex {
-                            msg: format!(
-                                "The counts of group {group} hold {} values for {n} rows.",
-                                ch.n
-                            ),
-                            detail: String::new(),
-                        });
+                        return Err(SiftError::corrupt_index(format!(
+                            "The counts of group {group} hold {} values for {n} rows.",
+                            ch.n
+                        )));
                     }
                     sift_rs_cchunk_decode_u32(&ch, g.counts)?;
                     g.nulls = ch.nulls;
@@ -392,13 +387,10 @@ pub(crate) unsafe fn unit_group_pg_try(
                     *g.eoff.add(i + 1) = total as u32;
                 }
                 if total != u64::from(*g.eoff.add(n as usize)) {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "The counts of group {group} add up to more than {} elements.",
-                            u32::MAX
-                        ),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "The counts of group {group} add up to more than {} elements.",
+                        u32::MAX
+                    )));
                 }
                 g.nelems = total as u32;
                 if have && !cur.seg.is_null() {
@@ -435,13 +427,10 @@ pub(crate) unsafe fn load_stored_pg_try(
                 sift_rs_cseg_unit_view(seg, u, &mut cur.v, output, err)
             })?;
             if !ok {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Unit {u} of segment {} does not parse.",
-                        (*seg).entry.seg_gen
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Unit {u} of segment {} does not parse.",
+                    (*seg).entry.seg_gen
+                )));
             }
             let plan_cold = cs_ptr::<bool>(src, CS_OFF_PLAN_COLD);
             if reads != sift_cpg_shared_blks_read() {
@@ -560,9 +549,9 @@ pub(crate) unsafe fn load_memory_pg_try(
                 br.schema,
                 &mut cur.v,
             ) {
-                return Err(SiftError::Invariant {
-                    msg: "sift_col: an in-memory unit does not parse".into(),
-                });
+                return Err(SiftError::invariant(
+                    "sift_col: an in-memory unit does not parse",
+                ));
             }
             cur.batch = b;
             cur.sb = br.sb;

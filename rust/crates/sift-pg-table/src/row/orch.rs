@@ -219,23 +219,19 @@ pub unsafe fn row_pack_check_rs(
         let (se, sec_len) = (sec_io.p1, sec_io.u64_0);
         let hdr_sz = size_of::<SiftRowPackHdrC>();
         if sec_len < hdr_sz as u64 {
-            return Err(SiftError::CorruptData {
-                msg: "sift: a row pack is shorter than its header".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(
+                "sift: a row pack is shorter than its header",
+            ));
         }
         let mut hdr = crate::row::pack::SiftRowPackHdrC::default();
         let hdr_bytes = core::slice::from_raw_parts_mut((&raw mut hdr).cast::<u8>(), hdr_sz);
         read_sec_bytes(rel, part, se, 0, hdr_bytes)?;
         let expect_blks = nrows.div_ceil(SIFT_ROW_PACK_ROWS as u64);
         if u64::from(hdr.nrows) != nrows || u64::from(hdr.nblocks) != expect_blks {
-            return Err(SiftError::CorruptData {
-                msg: format!(
-                    "sift: a row pack of {} rows in {} blocks is not the {nrows} rows of its part",
-                    hdr.nrows, hdr.nblocks
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(format!(
+                "sift: a row pack of {} rows in {} blocks is not the {nrows} rows of its part",
+                hdr.nrows, hdr.nblocks
+            )));
         }
         let mut seen = 0u64;
         for blk in 0..hdr.nblocks {
@@ -252,10 +248,9 @@ pub unsafe fn row_pack_check_rs(
             sift_host_free(b);
         }
         if seen != nrows {
-            return Err(SiftError::CorruptData {
-                msg: format!("sift: the blocks of a row pack hold {seen} rows, its part {nrows}"),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(format!(
+                "sift: the blocks of a row pack hold {seen} rows, its part {nrows}"
+            )));
         }
         Ok(())
     }

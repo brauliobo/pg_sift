@@ -178,12 +178,8 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
         let (v3_branches, v2_branches) = if eff_v3 {
             let bents = decode_branch_entries(entries, n);
             host.note_v3_check_branch();
-            check_v3_branch(&bents, is_root, nrecords as i32).map_err(|msg| {
-                SiftError::CorruptIndex {
-                    msg: format!("Block {blk}: {msg}"),
-                    detail: String::new(),
-                }
-            })?;
+            check_v3_branch(&bents, is_root, nrecords as i32)
+                .map_err(|msg| SiftError::corrupt_index(format!("Block {blk}: {msg}")))?;
             (bents, Vec::new())
         } else {
             let mut b2 = Vec::with_capacity(n);
@@ -232,10 +228,9 @@ pub fn read_cursor_node_io<H: DerivedPageHost, C: Lz4Codec>(
     for (i, rec) in parsed.iter().enumerate() {
         let prev = if i > 0 { Some(&parsed[i - 1]) } else { None };
         if !check_dir_record(eff_lm, rec, prev, packed, slices, i == 0 && at > 0) {
-            return Err(SiftError::CorruptIndex {
-                msg: "An invalid record is in the derived directory.".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "An invalid record is in the derived directory.",
+            ));
         }
     }
     let (f_first_gen, f_first_gran, f_last_gen, f_last_end, store_leaf) = if n > 0 {

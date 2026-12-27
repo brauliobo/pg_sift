@@ -43,10 +43,7 @@ enum HostErr {
 impl From<HostErr> for SiftError {
     fn from(e: HostErr) -> Self {
         match e {
-            HostErr::Corrupt(msg) => SiftError::CorruptData {
-                msg: msg.to_owned(),
-                detail: String::new(),
-            },
+            HostErr::Corrupt(msg) => SiftError::corrupt_data(msg.to_owned()),
             HostErr::Host(err) => err,
         }
     }

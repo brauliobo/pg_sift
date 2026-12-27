@@ -22,23 +22,18 @@ fn walk_pos_record(
     checked_add: bool,
 ) -> Result<(usize, u32, u32), SiftError> {
     let mut p = 0usize;
-    let (v, u) = get_varint_u32(src).ok_or_else(|| SiftError::CorruptIndex {
-        msg: "truncated position record header".to_owned(),
-        detail: String::new(),
-    })?;
+    let (v, u) = get_varint_u32(src)
+        .ok_or_else(|| SiftError::corrupt_index("truncated position record header"))?;
     p += u;
     let mut pos = v >> 1;
     let cnt = if (v & 1) != 0 {
-        let (n2, u2) = get_varint_u32(&src[p..]).ok_or_else(|| SiftError::CorruptIndex {
-            msg: "truncated position record count".to_owned(),
-            detail: String::new(),
-        })?;
+        let (n2, u2) = get_varint_u32(&src[p..])
+            .ok_or_else(|| SiftError::corrupt_index("truncated position record count"))?;
         p += u2;
         if u64::from(n2) + 1 > (src.len() - p) as u64 {
-            return Err(SiftError::CorruptIndex {
-                msg: "position record count exceeds remaining bytes".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "position record count exceeds remaining bytes",
+            ));
         }
         n2 + 2
     } else {
@@ -49,17 +44,12 @@ fn walk_pos_record(
         vec.push(pos);
     }
     for _ in 1..cnt {
-        let (g, ug) = get_varint_u32(&src[p..]).ok_or_else(|| SiftError::CorruptIndex {
-            msg: "truncated position gap".to_owned(),
-            detail: String::new(),
-        })?;
+        let (g, ug) = get_varint_u32(&src[p..])
+            .ok_or_else(|| SiftError::corrupt_index("truncated position gap"))?;
         p += ug;
         pos = if checked_add {
             pos.checked_add(g + 1)
-                .ok_or_else(|| SiftError::CorruptIndex {
-                    msg: "position overflow".to_owned(),
-                    detail: String::new(),
-                })?
+                .ok_or_else(|| SiftError::corrupt_index("position overflow"))?
         } else {
             pos.wrapping_add(g + 1)
         };
@@ -158,29 +148,23 @@ pub fn posblk_put(raw: &[u8], k: usize, out: &mut Vec<u8>) -> Result<(), SiftErr
     let mut p = 0usize;
 
     for i in 0..k {
-        let (v, u) = get_varint_u32(&raw[p..]).ok_or_else(|| SiftError::CorruptData {
-            msg: "truncated raw position record".to_owned(),
-            detail: String::new(),
-        })?;
+        let (v, u) = get_varint_u32(&raw[p..])
+            .ok_or_else(|| SiftError::corrupt_data("truncated raw position record"))?;
         p += u;
         first[i] = v >> 1;
         maxfirst |= first[i];
         cnt[i] = 1;
         if (v & 1) != 0 {
-            let (n2, u2) = get_varint_u32(&raw[p..]).ok_or_else(|| SiftError::CorruptData {
-                msg: "truncated raw position count".to_owned(),
-                detail: String::new(),
-            })?;
+            let (n2, u2) = get_varint_u32(&raw[p..])
+                .ok_or_else(|| SiftError::corrupt_data("truncated raw position count"))?;
             p += u2;
             cnt[i] = n2 + 2;
             multi |= 1u32 << i;
             gap_starts[i] = p;
             ngap += cnt[i] - 1;
             for _ in 1..cnt[i] {
-                let (g, ug) = get_varint_u32(&raw[p..]).ok_or_else(|| SiftError::CorruptData {
-                    msg: "truncated raw position gap".to_owned(),
-                    detail: String::new(),
-                })?;
+                let (g, ug) = get_varint_u32(&raw[p..])
+                    .ok_or_else(|| SiftError::corrupt_data("truncated raw position gap"))?;
                 p += ug;
                 gsum += u64::from(g);
             }
@@ -322,10 +306,7 @@ pub struct PosBlk {
 impl PosBlk {
     /// Opens and validates a `posblk` block of `k` (`1..=32`) postings (`sift_posblk_open`).
     pub fn open(bytes: &[u8], k: usize) -> Result<Self, SiftError> {
-        let corrupt = || SiftError::CorruptIndex {
-            msg: "malformed posblk position block".to_owned(),
-            detail: String::new(),
-        };
+        let corrupt = || SiftError::corrupt_index("malformed posblk position block");
         if bytes.is_empty() || k == 0 || k > SIFT_POS_EVERY {
             return Err(corrupt());
         }
@@ -478,10 +459,7 @@ impl PosBlk {
 
     /// Decodes the sorted occurrence positions of posting `i` (`0..self.k`) (`sift_posblk_get`).
     pub fn get(&self, i: usize) -> Result<Vec<u32>, SiftError> {
-        let corrupt = || SiftError::CorruptIndex {
-            msg: "corrupt posblk posting".to_owned(),
-            detail: String::new(),
-        };
+        let corrupt = || SiftError::corrupt_index("corrupt posblk posting");
         if i >= self.k {
             return Err(corrupt());
         }

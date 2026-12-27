@@ -320,10 +320,9 @@ pub unsafe extern "C" fn sift_page_init_part(
 pub unsafe extern "C" fn sift_blk_pin(rel: *mut sift_abi::HostRel, blk: u32) -> i32 {
     pg_call_res(rel, || {
         if blk == INVALID_BLOCK_NUMBER {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("A link names the invalid block number {blk}."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "A link names the invalid block number {blk}."
+            )));
         }
         let mut buf = INVALID_BUFFER;
         unsafe { sift_f2r_pg_blk_pin_try(rel, blk, &mut buf) }?;
@@ -336,10 +335,9 @@ pub(crate) fn blk_read_inner(
     lockmode: c_int,
 ) -> Result<i32, SiftError> {
     if blk == INVALID_BLOCK_NUMBER {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("A link names the invalid block number {blk}."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "A link names the invalid block number {blk}."
+        )));
     }
     let mut buf = INVALID_BUFFER;
     unsafe { sift_f2r_pg_blk_pin_try(rel, blk, &mut buf) }?;
@@ -443,7 +441,7 @@ pub(crate) fn page_expect_snap_inner(
     }
     let lsn = unsafe { page_lsn(page) };
     if standby_recycled_inner(rel, blk, lsn, snap_manifest_ver)? {
-        return Err(SiftError::HostSqlState {
+        return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
             sqlstate: make_sqlstate(b'4', b'0', b'0', b'0', b'1') as u32,
             msg: format!(
                 "sift index \"{}\": a page was recycled during the scan, retry",
@@ -455,22 +453,18 @@ pub(crate) fn page_expect_snap_inner(
             hint:
                 "Set hot_standby_feedback = on, or keep sift.standby_conflicts on at the primary."
                     .to_owned(),
-        });
+        }));
     }
     if rc == 1 {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {blk} has an invalid page layout."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {blk} has an invalid page layout."
+        )));
     }
     let o = unsafe { &*page.add(SIFT_PAGE_SPECIAL_OFFSET).cast::<CSiftPageOpaque>() };
-    Err(SiftError::CorruptIndex {
-        msg: format!(
-            "Block {blk}: expected page type {ptype} of partition {part_id}, found type {} of partition {} generation {}.",
-            o.ptype, o.part_id, o.generation
-        ),
-        detail: String::new(),
-    })
+    Err(SiftError::corrupt_index(format!(
+        "Block {blk}: expected page type {ptype} of partition {part_id}, found type {} of partition {} generation {}.",
+        o.ptype, o.part_id, o.generation
+    )))
 }
 pub(crate) unsafe fn sift_page_expect_snap(
     rel: *mut sift_abi::HostRel,

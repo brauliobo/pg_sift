@@ -283,9 +283,11 @@ pub(crate) unsafe fn group_dist_dist_of(
             return Ok(());
         }
         if ds.phase == DIST_PHASE_FINISHED {
-            return Err(sift_host::SiftError::Invariant {
-                msg: "count distinct: a pair came after the counts reached the groups".into(),
-            });
+            return Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::Invariant {
+                    msg: "count distinct: a pair came after the counts reached the groups".into(),
+                },
+            ));
         }
         let budget = dist_set_budget(g, set);
         let mut d = ptr::null_mut();

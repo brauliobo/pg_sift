@@ -29,11 +29,10 @@ fn collect_qnode(
             return Ok(());
         }
         if depth >= MAX_COLLECT_DEPTH {
-            return Err(SiftError::Limit {
-                msg: "sift query exceeds maximum nesting depth".to_owned(),
-                detail: String::new(),
-                hint: String::new(),
-            });
+            return Err(SiftError::limit(
+                "sift query exceeds maximum nesting depth",
+                String::new(),
+            ));
         }
         let node = &*node_ptr;
         match u32_to_qkind(node.kind) {

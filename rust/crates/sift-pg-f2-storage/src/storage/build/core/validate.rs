@@ -620,15 +620,14 @@ pub unsafe extern "C" fn sift_r3_f2_validate_concurrent(
             }
             scope_free(plan_ptr);
             sift_r3_val_ins_end(ins, info);
-            return Err(SiftError::Limit {
-                msg: "sift: concurrent validation snapshots exceed the maintenance budget"
-                    .to_owned(),
-                detail: format!(
-                    "Serial validation requires {} bytes, but maintenance_work_mem allows {} bytes.",
-                    reserved, budget
-                ),
-                hint: "Increase maintenance_work_mem for this build.".to_owned(),
-            });
+            return Err(SiftError::limit(
+                "sift: concurrent validation snapshots exceed the maintenance budget".to_owned(),
+                "Increase maintenance_work_mem for this build.",
+            )
+            .with_detail(format!(
+                "Serial validation requires {} bytes, but maintenance_work_mem allows {} bytes.",
+                reserved, budget
+            )));
         }
         let mut worker_blocks = 0u64;
         if workers > 0 {

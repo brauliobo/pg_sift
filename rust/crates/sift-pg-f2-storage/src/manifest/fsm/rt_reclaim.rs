@@ -572,11 +572,10 @@ pub(crate) fn queue_new_head_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
     if !queue_head_record_inner(c)? {
         grow_meta_inner(c)?;
         if !queue_head_record_inner(c)? {
-            return Err(SiftError::CorruptIndex {
-                msg: "The allocator could not prepend a quarantine page after growing its reserve."
+            return Err(SiftError::corrupt_index(
+                "The allocator could not prepend a quarantine page after growing its reserve."
                     .to_owned(),
-                detail: String::new(),
-            });
+            ));
         }
     }
     Ok(())
@@ -598,30 +597,23 @@ pub(crate) fn release_mvcc_in_inner(
         let head = m.quarantine_head;
         if head == INVALID_BLOCK_NUMBER {
             if m.quarantine_tail != INVALID_BLOCK_NUMBER {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The quarantine has a tail without a head.".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(
+                    "The quarantine has a tail without a head.",
+                ));
             }
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The queue of released extents has no room for {}: no room was made for them.",
-                    ext.len()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The queue of released extents has no room for {}: no room was made for them.",
+                ext.len()
+            )));
         }
         let hbuf = read_list_page_inner(rel, head, SIFT_FSM_CLASS_QUEUE, BUFFER_LOCK_EXCLUSIVE)?;
         let mut room = false;
         (sift_rs_fsm_queue_head_has_room(hbuf.page.cast_const(), ext.len() as i32, &mut room))?;
         if !room {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The queue of released extents has no room for {}: no room was made for them.",
-                    ext.len()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The queue of released extents has no room for {}: no room was made for them.",
+                ext.len()
+            )));
         }
         let (mut page, raw_hbuf) = (ptr::null_mut(), hbuf.buf);
         let r = sift_f2_pg_xlog_register_try(x, raw_hbuf, 0, &mut page);

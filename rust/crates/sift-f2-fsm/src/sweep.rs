@@ -298,9 +298,8 @@ fn add_slab_split_orphans(
             }
             *slab_idx += 1;
         }
-        let len = u32::try_from(stop - start).map_err(|_| SiftError::Range {
-            msg: "orphan extent length overflows u32".to_owned(),
-        })?;
+        let len = u32::try_from(stop - start)
+            .map_err(|_| SiftError::range("orphan extent length overflows u32"))?;
         out.push(ExtentRange::new(BlockNo::new(start as u32), len)?);
         start = stop;
     }

@@ -326,9 +326,7 @@ pub(crate) fn cb_status_ok(
 }
 #[inline]
 pub(crate) fn cb_missing(name: &str) -> sift_host::SiftError {
-    sift_host::SiftError::Invariant {
-        msg: format!("missing {name}"),
-    }
+    sift_host::SiftError::invariant(format!("missing {name}"))
 }
 #[inline]
 pub(crate) fn cb_call_bytes(

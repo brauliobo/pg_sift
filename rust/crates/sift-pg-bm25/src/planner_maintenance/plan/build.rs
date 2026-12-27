@@ -47,9 +47,9 @@ pub(crate) fn plan_scan(
         }
     }
     if ii.is_null() {
-        return Err(SiftError::Invariant {
-            msg: format!("sift: index {idx_oid} is not an index of the planned relation"),
-        });
+        return Err(SiftError::invariant(format!(
+            "sift: index {idx_oid} is not an index of the planned relation"
+        )));
     }
     let keys = list_nth(bpriv.cast(), (SIFT_NPRIV + 1) as usize);
     let mode = node_inspect(list_nth(bpriv.cast(), SIFT_PRIV_MODE as usize)).value as i32;

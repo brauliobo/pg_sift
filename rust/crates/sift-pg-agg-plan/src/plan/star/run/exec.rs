@@ -547,11 +547,10 @@ pub fn star_open_impl(r_u64: u64, pass: u32, scans: u32) -> Result<u64, SiftErro
         }
         star_record_and_pair(r_u64)?;
         if split > 1 && pres {
-            return Err(SiftError::Limit {
-                msg: "more than one star join dimension exceeded its work_mem budget".into(),
-                detail: String::new(),
-                hint: "Increase work_mem or run the statement with sift.enable_agg = off.".into(),
-            });
+            return Err(SiftError::limit(
+                "more than one star join dimension exceeded its work_mem budget",
+                "Increase work_mem or run the statement with sift.enable_agg = off.",
+            ));
         }
         let ncheck = if x.elem.semi { x.nmain } else { x.td_after } as usize;
         for d in 0..ncheck {

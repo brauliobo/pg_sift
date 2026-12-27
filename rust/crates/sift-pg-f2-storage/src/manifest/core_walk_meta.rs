@@ -135,9 +135,7 @@ pub unsafe fn sift_rs_bw_walk_partdir(
         unsafe { out_ok.as_mut() },
         unsafe { out_why.as_mut() },
     ) else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_bw_walk_partdir: null output".to_owned(),
-        });
+        return Err(SiftError::invalid("sift_rs_bw_walk_partdir: null output"));
     };
     match walk_partdir_all(root_blk, root_level, nblocks, |blk| read_raw_page(rel, blk))? {
         Ok(mut walked) => {
@@ -441,9 +439,7 @@ pub unsafe fn sift_rs_bw_walk_allocator(
         let (rbuf, lo_dst, mask_dst) = {
             let rbuf = page_ref(root_page, "sift_rs_bw_walk_allocator")?;
             let (Some(lo), Some(mask)) = (out_pool_lo.as_mut(), out_pool_mask.as_mut()) else {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_rs_bw_walk_allocator: null output".to_owned(),
-                });
+                return Err(SiftError::invalid("sift_rs_bw_walk_allocator: null output"));
             };
             (rbuf, lo, mask)
         };

@@ -594,9 +594,11 @@ pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
                         "plan_window" => plan_window,
                         "plan_peak" => LAST_PLAN_PEAK.load(Ordering::Relaxed) as i64,
                         _ => {
-                            return Err(sift_host::SiftError::InvalidParam {
-                                msg: format!("sift._test_tbl_par_scan: unknown step \"{s}\""),
-                            });
+                            return Err(sift_host::SiftError::new(
+                                sift_host::SiftErrorKind::InvalidParam {
+                                    msg: format!("sift._test_tbl_par_scan: unknown step \"{s}\""),
+                                },
+                            ));
                         }
                     };
                     Ok(val)

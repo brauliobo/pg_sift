@@ -166,10 +166,7 @@ pub(crate) fn stage_run_impl(
 ) -> Result<(), SiftError> {
     let comp = colz_compress_run(alg, cells)?;
     if !unsafe { part_buf_append(staged, &comp) } {
-        return Err(SiftError::Oom {
-            msg: "out of memory".to_owned(),
-            hint: String::new(),
-        });
+        return Err(SiftError::oom("out of memory", String::new()));
     }
     Ok(())
 }
@@ -311,10 +308,7 @@ fn compact_gran_pack(
     let mut wire = Vec::new();
     pack_granule(cd, &parsed, &mut wire);
     if !unsafe { part_buf_append(out, &wire) } {
-        return Err(SiftError::Oom {
-            msg: "out of memory".to_owned(),
-            hint: String::new(),
-        });
+        return Err(SiftError::oom("out of memory", String::new()));
     }
     Ok(())
 }

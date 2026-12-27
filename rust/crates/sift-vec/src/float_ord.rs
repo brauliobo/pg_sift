@@ -89,9 +89,7 @@ pub fn f8_add(op: NanOp, table: NanFoldTable, a: f64, b: f64) -> Result<f64, Sif
     }
     let res = a + b;
     if res.is_infinite() && !a.is_infinite() && !b.is_infinite() {
-        return Err(SiftError::Range {
-            msg: "value out of range: overflow".to_owned(),
-        });
+        return Err(SiftError::range("value out of range: overflow"));
     }
     Ok(res)
 }

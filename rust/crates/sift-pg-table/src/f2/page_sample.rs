@@ -188,9 +188,8 @@ fn get_scan_page<'a>(
 fn get_scan_page_or_create<'a>(
     scan: *mut sift_abi::HostScan,
 ) -> Result<&'a mut SiftTblF2PageRs, sift_host::SiftError> {
-    get_scan_page(scan, true)?.ok_or_else(|| sift_host::SiftError::InvalidParam {
-        msg: "scan page missing after create".to_owned(),
-    })
+    get_scan_page(scan, true)?
+        .ok_or_else(|| sift_host::SiftError::invalid("scan page missing after create"))
 }
 pub unsafe fn sift_rs_tbl_f2_scan_page_view(
     scan: *mut sift_abi::HostScan,
@@ -353,9 +352,11 @@ pub unsafe fn sift_rs_tbl_f2_scan_sample_next_tuple(
     unsafe {
         let pg = get_scan_page_or_create(scan)?;
         let Some(sm) = pg.sample.as_ref() else {
-            return Err(sift_host::SiftError::InvalidParam {
-                msg: "sample state not initialized".to_owned(),
-            });
+            return Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::InvalidParam {
+                    msg: "sample state not initialized".to_owned(),
+                },
+            ));
         };
         let (blk, max_off) = (sm.blk, sm.max);
         loop {

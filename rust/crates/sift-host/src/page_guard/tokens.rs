@@ -55,12 +55,10 @@ impl AllocatedExtent {
     /// Moves a single-block allocated extent into a [`LeasedPage`] token.
     pub fn into_leased(self, slot: u32) -> Result<LeasedPage, SiftError> {
         if self.range.nblocks != 1 {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "only single-block extents can be leased (got {} blocks)",
-                    self.range.nblocks
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "only single-block extents can be leased (got {} blocks)",
+                self.range.nblocks
+            )));
         }
         Ok(LeasedPage {
             blkno: self.range.start,
@@ -88,9 +86,7 @@ pub struct LeasedPage {
 impl LeasedPage {
     pub fn new(blkno: BlockNo, slot: u32) -> Result<Self, SiftError> {
         if !blkno.is_valid() {
-            return Err(SiftError::InvalidParam {
-                msg: "leased block number is invalid".to_owned(),
-            });
+            return Err(SiftError::invalid("leased block number is invalid"));
         }
         Ok(Self { blkno, slot })
     }

@@ -245,9 +245,9 @@ fn gen_row(sc: &SiftColSchema, seed: u64, id: u64) -> OwnedTestRow {
     }
 }
 fn differs(what: &str, id: u64, leaf: i16, j: usize) -> SiftError {
-    SiftError::Invariant {
-        msg: format!("row {id} differs from its generator: {what} of leaf {leaf} element {j}"),
-    }
+    SiftError::invariant(format!(
+        "row {id} differs from its generator: {what} of leaf {leaf} element {j}"
+    ))
 }
 fn same_value(
     def: &SiftColDef,
@@ -398,9 +398,9 @@ pub unsafe fn sift_rs_test_wbuf_special(
             return Ok(());
         }
         if id % 1000 != 999 {
-            return Err(SiftError::InvalidParam {
-                msg: "only the rows with id % 1000 = 999 are big enough to be torn".into(),
-            });
+            return Err(SiftError::invalid(
+                "only the rows with id % 1000 = 999 are big enough to be torn",
+            ));
         }
         let mut owned = gen_row(&*(sc), seed, id as u64);
         let row = owned.as_row();
@@ -496,9 +496,10 @@ pub unsafe fn sift_rs_test_wbuf_batches(
             {
                 let sb = (*b).sb;
                 if k > 0 && sb <= prev_sb {
-                    return Err(SiftError::Invariant {
-                        msg: format!("batches of segment {} do not ascend by superblock", e.r#gen),
-                    });
+                    return Err(SiftError::invariant(format!(
+                        "batches of segment {} do not ascend by superblock",
+                        e.r#gen
+                    )));
                 }
                 prev_sb = sb;
                 let nrows = (*b).nrows;
@@ -506,15 +507,16 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                 for x in 0..nrows {
                     let kx = *(*b).keys.add(x as usize);
                     if x > 0 && kx <= *(*b).keys.add((x - 1) as usize) {
-                        return Err(SiftError::Invariant {
-                            msg: format!("keys of a batch of segment {} do not ascend", e.r#gen),
-                        });
+                        return Err(SiftError::invariant(format!(
+                            "keys of a batch of segment {} do not ascend",
+                            e.r#gen
+                        )));
                     }
                     let bsb = block_sb(key_block(kx));
                     if bsb != sb {
-                        return Err(SiftError::Invariant {
-                            msg: format!("a key of superblock {bsb} in a batch of superblock {sb}"),
-                        });
+                        return Err(SiftError::invariant(format!(
+                            "a key of superblock {bsb} in a batch of superblock {sb}"
+                        )));
                     }
                     if batch_dead(&*(b), x) {
                         continue;

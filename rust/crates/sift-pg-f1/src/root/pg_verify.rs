@@ -524,12 +524,10 @@ pub(super) unsafe fn vfy_heap_cb(
         let key = tid_to_key(blk, off);
         if blk != hc.winblk {
             if hc.winblk != u32::MAX && blk <= hc.winblk {
-                return Err(SiftError::Invariant {
-                    msg: format!(
-                        "sift_col: the heap scan of a verification went back from block {} to {blk}",
-                        hc.winblk
-                    ),
-                });
+                return Err(SiftError::invariant(format!(
+                    "sift_col: the heap scan of a verification went back from block {} to {blk}",
+                    hc.winblk
+                )));
             }
             heap_window(hc, blk)?;
         }

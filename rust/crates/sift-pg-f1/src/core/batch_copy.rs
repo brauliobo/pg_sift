@@ -83,9 +83,9 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
                 let count = if !v.isnull && !v.overflow {
                     let cnt = v.v as i64;
                     if cnt < 0 || cnt > i64::from(i32::MAX) {
-                        return Err(SiftError::InvalidParam {
-                            msg: format!("sift_col: array of {cnt} elements"),
-                        });
+                        return Err(SiftError::invalid(format!(
+                            "sift_col: array of {cnt} elements"
+                        )));
                     }
                     cnt as u32
                 } else {

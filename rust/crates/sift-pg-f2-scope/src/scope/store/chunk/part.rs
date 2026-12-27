@@ -82,11 +82,10 @@ pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
             eff_max = cap_limit;
         }
         if stream_len > (SIFT_SCOPE_CTREE_MAX_CHUNKS as u64) * cap_limit {
-            return Err(SiftError::Limit {
-                msg: "scope summary stream exceeds maximum chunk capacity".to_owned(),
-                detail: String::new(),
-                hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-            });
+            return Err(SiftError::limit(
+                "scope summary stream exceeds maximum chunk capacity",
+                "Use fewer keys per member or cluster the scope.",
+            ));
         }
         if stream_len > (SIFT_SCOPE_CTREE_MAX_CHUNKS as u64) * eff_max {
             let need = ceil_div_u64(stream_len, SIFT_SCOPE_CTREE_MAX_CHUNKS as u64);

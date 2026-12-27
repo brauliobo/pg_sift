@@ -283,12 +283,10 @@ pub(crate) unsafe fn sift_cpg_hyb_fold_setup(
                 out.typid[i] = c.typid;
                 if catt != SIFT_AGG_SCORE_ATTNO {
                     if l.is_null() {
-                        return Err(SiftError::Invariant {
-                            msg: format!(
-                                "the aggregate over the rows of relation {} reads attribute {}, which no leaf of its layout holds",
-                                hm.oid, catt
-                            ),
-                        });
+                        return Err(SiftError::invariant(format!(
+                            "the aggregate over the rows of relation {} reads attribute {}, which no leaf of its layout holds",
+                            hm.oid, catt
+                        )));
                     }
                     let np = out.npub as usize;
                     out.pub_cols[np] = SiftAggFoldColC {

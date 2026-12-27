@@ -318,10 +318,9 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                         let _ = switch_rcx_cb(old);
                         st?;
                         if !more {
-                            return Err(SiftError::Invariant {
-                                msg: "sift_col build: the file of a key range ends before its rows"
-                                    .into(),
-                            });
+                            return Err(SiftError::invariant(
+                                "sift_col build: the file of a key range ends before its rows",
+                            ));
                         }
                         (host_result!(sift_rs_cbatch_add_ver(*batch_io, row, INVALID_XID, 0)))?;
                         host_mcxt_reset(rcx)?;

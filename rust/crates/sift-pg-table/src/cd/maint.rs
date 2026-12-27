@@ -61,10 +61,10 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
                 let buf = host_alloc(ptr::null_mut(), uniq.max(1) * size_of::<u32>(), 4, false)
                     .cast::<u32>();
                 if buf.is_null() {
-                    return Err(SiftError::Oom {
-                        msg: "out of memory allocating serializable conflict blocks".to_owned(),
-                        hint: String::new(),
-                    });
+                    return Err(SiftError::oom(
+                        "out of memory allocating serializable conflict blocks",
+                        String::new(),
+                    ));
                 }
                 if uniq > 0 {
                     ptr::copy_nonoverlapping(blks.as_ptr(), buf, uniq);
@@ -366,10 +366,10 @@ pub unsafe fn sift_rs_mc_collect_page(
                         let copy =
                             host_alloc(ptr::null_mut(), SIFT_RS_BLCKSZ, 8, false).cast::<c_char>();
                         if copy.is_null() {
-                            return Err(SiftError::Oom {
-                                msg: "out of memory copying mapcache cut page".to_owned(),
-                                hint: String::new(),
-                            });
+                            return Err(SiftError::oom(
+                                "out of memory copying mapcache cut page",
+                                String::new(),
+                            ));
                         }
                         ptr::copy_nonoverlapping(pg, copy, SIFT_RS_BLCKSZ);
                         *cut_pg_io = copy;

@@ -48,9 +48,7 @@ fn kind_from_c(kind: i32) -> Result<CcKind, SiftError> {
     u8::try_from(kind)
         .ok()
         .and_then(CcKind::from_u8)
-        .ok_or_else(|| SiftError::InvalidParam {
-            msg: format!("invalid column chunk kind {kind}"),
-        })
+        .ok_or_else(|| SiftError::invalid(format!("invalid column chunk kind {kind}")))
 }
 pub(crate) unsafe fn export_vec_buf(
     buf: Vec<u8>,
@@ -81,9 +79,7 @@ pub unsafe fn sift_rs_cc_encode(
         let key_slice = if n == 0 {
             &[]
         } else if keys.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_cc_encode: null keys pointer".to_owned(),
-            });
+            return Err(SiftError::invalid("sift_cc_encode: null keys pointer"));
         } else {
             slice::from_raw_parts(keys, n as usize)
         };
@@ -118,9 +114,7 @@ pub unsafe fn sift_rs_cc_open(
     unsafe {
         let _f = || {
             if out_cc.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_cc_open: null output pointer".to_owned(),
-                });
+                return Err(SiftError::invalid("sift_cc_open: null output pointer"));
             }
             if blob.is_null() || ((blob as usize) & 7) != 0 {
                 return Err(corrupt_data(

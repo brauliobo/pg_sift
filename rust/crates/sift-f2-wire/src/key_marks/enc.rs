@@ -220,9 +220,7 @@ fn enc_numeric(e: &mut Emit<'_>, p: &[u8]) -> Result<(), SiftError> {
         return Ok(());
     }
     let (neg, mut ip, mut ie, mut fp, mut fe) =
-        numeric_spans(p).ok_or_else(|| SiftError::InvalidParam {
-            msg: "malformed numeric key value".to_owned(),
-        })?;
+        numeric_spans(p).ok_or_else(|| SiftError::invalid("malformed numeric key value"))?;
     while ip < ie && p[ip] == b'0' {
         ip += 1;
     }
@@ -271,9 +269,8 @@ pub fn encode_key_val(
     val: SiftKeyVal<'_>,
     out: &mut [u8],
 ) -> Result<(usize, bool), SiftError> {
-    let kind = SiftKeyKind::from_u8(col.kind).ok_or_else(|| SiftError::InvalidParam {
-        msg: format!("invalid key kind {}", col.kind),
-    })?;
+    let kind = SiftKeyKind::from_u8(col.kind)
+        .ok_or_else(|| SiftError::invalid(format!("invalid key kind {}", col.kind)))?;
     let mut e = Emit::new(out);
     match val {
         SiftKeyVal::Null => {
@@ -310,9 +307,10 @@ pub fn encode_key_val(
                 }
                 (SiftKeyKind::Uuid, SiftKeyVal::Bytes(b)) => {
                     if b.len() != 16 {
-                        return Err(SiftError::InvalidParam {
-                            msg: format!("a uuid key value is 16 bytes, not {}", b.len()),
-                        });
+                        return Err(SiftError::invalid(format!(
+                            "a uuid key value is 16 bytes, not {}",
+                            b.len()
+                        )));
                     }
                     for &byte in b {
                         e.put(byte);
@@ -330,9 +328,9 @@ pub fn encode_key_val(
                     e.put(0x01);
                 }
                 _ => {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!("key value variant does not match kind {kind:?}"),
-                    });
+                    return Err(SiftError::invalid(format!(
+                        "key value variant does not match kind {kind:?}"
+                    )));
                 }
             }
         }
@@ -349,9 +347,9 @@ pub fn encode_key_tuple(
 ) -> Result<(usize, bool), SiftError> {
     let kb = usize::from(spec.key_bytes);
     if !spec.is_valid() || out.len() < kb || vals.len() > usize::from(spec.ncols) {
-        return Err(SiftError::InvalidParam {
-            msg: "invalid key tuple spec or output buffer".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "invalid key tuple spec or output buffer",
+        ));
     }
     out[..kb].fill(0);
     let mut len = 0usize;

@@ -265,12 +265,9 @@ pub fn find_page_rec_offset(
         return Ok(None);
     }
     if off > u32::from(SIFT_TBL_MAX_OFF) {
-        return Err(SiftError::CorruptOtherData {
-            msg: format!(
-                "sift_table write buffer page counts {nrows} rows, at most {SIFT_TBL_MAX_OFF} fit"
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_other_data(format!(
+            "sift_table write buffer page counts {nrows} rows, at most {SIFT_TBL_MAX_OFF} fit"
+        )));
     }
     let slot_off = TBL_HDR_SLOT_OFF + ((off - 1) as usize) * 2;
     let slot = usize::from(u16_at(data, slot_off));
@@ -278,26 +275,21 @@ pub fn find_page_rec_offset(
         return Ok(None);
     }
     if !slot.is_multiple_of(TBL_REC_ALIGN) {
-        return Err(SiftError::CorruptOtherData {
-            msg: "sift_table write buffer page holds a record at a misaligned offset".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_other_data(
+            "sift_table write buffer page holds a record at a misaligned offset",
+        ));
     }
     let room = data.len();
     if room < slot || room - slot < TBL_REC_HDR_SIZE {
-        return Err(SiftError::CorruptOtherData {
-            msg: "sift_table write buffer page holds a record that reaches past the page"
-                .to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_other_data(
+            "sift_table write buffer page holds a record that reaches past the page".to_owned(),
+        ));
     }
     let inline_len = usize::from(u16_at(data, slot + TBL_REC_INLINE_LEN_OFF));
     if inline_len > room - slot - TBL_REC_HDR_SIZE {
-        return Err(SiftError::CorruptOtherData {
-            msg: "sift_table write buffer page holds a record that reaches past the page"
-                .to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_other_data(
+            "sift_table write buffer page holds a record that reaches past the page".to_owned(),
+        ));
     }
     Ok(Some(PG_PAGE_HDR_SIZE + slot))
 }

@@ -124,18 +124,14 @@ impl SiftPartTailPageData {
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
         if bytes.len() < Self::LEGACY_WIRE_SIZE {
-            return Err(SiftError::CorruptIndex {
-                msg: "SiftPartTailPageData truncated".to_owned(),
-                detail: format!("len={}", bytes.len()),
-            });
+            return Err(SiftError::corrupt_index("SiftPartTailPageData truncated")
+                .with_detail(format!("len={}", bytes.len())));
         }
         let version = le::u16_at(bytes, 4);
         let l0_bounds = if version >= SIFT_PART_TAIL_VER {
             if bytes.len() < Self::WIRE_SIZE {
-                return Err(SiftError::CorruptIndex {
-                    msg: "PTAL v2 payload truncated".to_owned(),
-                    detail: format!("len={} < {}", bytes.len(), Self::WIRE_SIZE),
-                });
+                return Err(SiftError::corrupt_index("PTAL v2 payload truncated")
+                    .with_detail(format!("len={} < {}", bytes.len(), Self::WIRE_SIZE)));
             }
             SiftL0Bounds::decode(&bytes[88..208])?
         } else {
@@ -162,9 +158,7 @@ impl SiftPartTailPageData {
     pub fn encode(&self, dst: &mut [u8]) -> Result<usize, SiftError> {
         let need = self.wire_size();
         if dst.len() < need {
-            return Err(SiftError::InvalidParam {
-                msg: "SiftPartTailPageData buffer too short".to_owned(),
-            });
+            return Err(SiftError::invalid("SiftPartTailPageData buffer too short"));
         }
         le::put_u32_at(dst, 0, self.magic);
         le::put_u16_at(dst, 4, self.version);

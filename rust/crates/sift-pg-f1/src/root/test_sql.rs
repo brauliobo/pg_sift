@@ -353,9 +353,9 @@ pub unsafe fn sift_rs_test_part_bounds(
                 sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), next.as_mut_ptr())
             };
             if !lo_ok || !next_ok {
-                return Err(SiftError::Invariant {
-                    msg: "sift test: the bound of a partition is no bound".into(),
-                });
+                return Err(SiftError::invariant(
+                    "sift test: the bound of a partition is no bound",
+                ));
             }
             let lo_v = lo.assume_init();
             let (mut from_lo, mut below_next) = (true, true);

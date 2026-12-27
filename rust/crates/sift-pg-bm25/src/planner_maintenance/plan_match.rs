@@ -573,12 +573,10 @@ pub(crate) fn keyed_order(
         let sk = host::sort_key(pk, u64::from(chosen_dt))?;
         let sortop = sk.operator as u32;
         if sortop == 0 {
-            return Err(SiftError::Invariant {
-                msg: format!(
-                    "sift: missing ordering operator for type {chosen_dt} in operator family {}",
-                    sk.family
-                ),
-            });
+            return Err(SiftError::invariant(format!(
+                "sift: missing ordering operator for type {chosen_dt} in operator family {}",
+                sk.family
+            )));
         }
         ko.exprs = list_append(ko.exprs, chosen_expr)?;
         let mut triple = list_append(ptr::null_mut(), make_oid_const(sortop)?)?;

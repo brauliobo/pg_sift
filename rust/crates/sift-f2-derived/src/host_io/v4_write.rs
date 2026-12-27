@@ -327,10 +327,9 @@ pub fn write_v4_dir_stream_io<H: DerivedPageHost, S: DerivedRecStream, C: Lz4Cod
         };
         while window.len() < V4_LEAF_LZ4_CAP && read_n < meta.nrecords {
             let Some(rec) = stream.next_raw()? else {
-                return Err(SiftError::CorruptIndex {
-                    msg: "truncated sorted granule directory stream".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(
+                    "truncated sorted granule directory stream",
+                ));
             };
             window.push(rec);
             read_n += 1;

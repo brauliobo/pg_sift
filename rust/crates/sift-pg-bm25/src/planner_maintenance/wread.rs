@@ -345,10 +345,8 @@ pub(crate) fn collect_docs_cb(
         let r = &(*reader.cast::<RsPgWbufReader>()).st;
         let used = (size as usize).saturating_sub(r.hs);
         let rslice = opt_slice(data.cast::<u8>().add(r.hs), used);
-        let docs = wbuf_collect_page_docs(rslice, r.hs).map_err(|msg| SiftError::CorruptIndex {
-            msg,
-            detail: String::new(),
-        })?;
+        let docs =
+            wbuf_collect_page_docs(rslice, r.hs).map_err(|msg| SiftError::corrupt_index(msg))?;
         if !docs.is_empty() && !offsets.is_null() && !tids.is_null() {
             let odst = opt_slice_mut(offsets.cast::<usize>(), docs.len());
             let tdst = opt_slice_mut(tids.cast::<[u16; 3]>(), docs.len());
@@ -402,10 +400,7 @@ pub(crate) fn verify_page_cb(
             r.entry.seg_gen,
             blk,
         )
-        .map_err(|msg| SiftError::CorruptIndex {
-            msg,
-            detail: String::new(),
-        })?;
+        .map_err(|msg| SiftError::corrupt_index(msg))?;
         Ok(live)
     }
 }

@@ -119,29 +119,24 @@ impl ExtentRange {
     /// Creates a validated non-empty extent range `[start, start + nblocks)`.
     pub fn new(start: BlockNo, nblocks: u32) -> Result<Self, SiftError> {
         if nblocks == 0 {
-            return Err(SiftError::InvalidParam {
-                msg: "extent nblocks must be non-zero".to_owned(),
-            });
+            return Err(SiftError::invalid("extent nblocks must be non-zero"));
         }
         if !start.is_valid() {
-            return Err(SiftError::InvalidParam {
-                msg: "extent start block is invalid".to_owned(),
-            });
+            return Err(SiftError::invalid("extent start block is invalid"));
         }
-        let end = start
-            .as_u32()
-            .checked_add(nblocks)
-            .ok_or_else(|| SiftError::Range {
-                msg: format!("extent [{}, +{}) overflows u32", start.as_u32(), nblocks),
-            })?;
+        let end = start.as_u32().checked_add(nblocks).ok_or_else(|| {
+            SiftError::range(format!(
+                "extent [{}, +{}) overflows u32",
+                start.as_u32(),
+                nblocks
+            ))
+        })?;
         if end == u32::MAX {
-            return Err(SiftError::Range {
-                msg: format!(
-                    "extent [{}, +{}) reaches InvalidBlockNumber",
-                    start.as_u32(),
-                    nblocks
-                ),
-            });
+            return Err(SiftError::range(format!(
+                "extent [{}, +{}) reaches InvalidBlockNumber",
+                start.as_u32(),
+                nblocks
+            )));
         }
         Ok(Self { start, nblocks })
     }

@@ -160,10 +160,12 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
         ) {
             Ok(()) => Ok(()),
             Err(RouteReaderErr::Host(e)) => Err(e),
-            Err(RouteReaderErr::Corrupt(msg)) => Err(sift_host::SiftError::CorruptIndex {
-                msg: msg.to_owned(),
-                detail: String::new(),
-            }),
+            Err(RouteReaderErr::Corrupt(msg)) => Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::CorruptIndex {
+                    msg: msg.to_owned(),
+                    detail: String::new(),
+                },
+            )),
         }
     }
 }

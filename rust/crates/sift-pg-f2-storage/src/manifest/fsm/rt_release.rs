@@ -174,11 +174,8 @@ pub(crate) fn release_unpublished_inner(
                     extents,
                     &mut *(count),
                 )? {
-                    return Err(SiftError::CorruptIndex {
-                    msg: "The allocator could not return an unpublished run after growing its reserve."
-                        .to_owned(),
-                    detail: String::new(),
-                });
+                    return Err(SiftError::corrupt_index("The allocator could not return an unpublished run after growing its reserve."
+                        .to_owned()));
                 }
             }
             if *count > 0 {

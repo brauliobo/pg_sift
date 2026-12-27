@@ -34,9 +34,9 @@ where
         {
             let _f = || {
                 if out.is_null() {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!("{fn_name}: out pointer must not be null"),
-                    });
+                    return Err(SiftError::invalid(format!(
+                        "{fn_name}: out pointer must not be null"
+                    )));
                 }
                 let eng = fsm_engine_for(rel, fn_name)?;
                 let val = f(&eng)?;
@@ -176,9 +176,9 @@ pub unsafe fn sift_rs_fsm_check(
     out: *mut CSiftFsmStats,
 ) -> Result<(), SiftError> {
     if out.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_check: out pointer must not be null".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "sift_rs_fsm_check: out pointer must not be null",
+        ));
     }
     let eng = fsm_engine_for(rel, "sift_rs_fsm_check")?;
     let mut st = eng.check()?;
@@ -203,9 +203,9 @@ pub unsafe fn sift_rs_fsm_stats_fast(
     out: *mut CSiftFsmStats,
 ) -> Result<(), sift_host::SiftError> {
     if out.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_stats_fast: out pointer must not be null".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "sift_rs_fsm_stats_fast: out pointer must not be null",
+        ));
     }
     let eng = fsm_engine_for(rel, "sift_rs_fsm_stats_fast")?;
     let st = eng.stats_fast()?;
@@ -221,9 +221,9 @@ pub unsafe fn sift_rs_fsm_tail_blocks_and_slab(
 ) -> Result<(), SiftError> {
     unsafe {
         if out.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_tail_blocks_and_slab: out pointer must not be null".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_fsm_tail_blocks_and_slab: out pointer must not be null",
+            ));
         }
         let mut tail = u64::from(nblocks.saturating_sub(hw));
         let eng = fsm_engine_for(rel, "sift_rs_fsm_tail_blocks_and_slab")?;

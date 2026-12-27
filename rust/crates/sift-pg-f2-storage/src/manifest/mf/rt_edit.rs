@@ -151,13 +151,11 @@ pub(crate) fn build_scopes_inner(
         for u in upd_slice {
             if u.scope_ord > SIFT_SCOPE_ORD_MAX {
                 free_opt(cur);
-                return Err(SiftError::InvalidParam {
-                    msg: format!(
-                        "sift index \"{}\": scope ordinal {} is out of range",
-                        rel_name_str(rel),
-                        u.scope_ord
-                    ),
-                });
+                return Err(SiftError::invalid(format!(
+                    "sift index \"{}\": scope ordinal {} is out of range",
+                    rel_name_str(rel),
+                    u.scope_ord
+                )));
             }
         }
         let (mut applied, mut changed, mut merged) = (false, false, ptr::null_mut());
@@ -230,12 +228,10 @@ fn note_key_edit(
         return Ok(());
     }
     if e.key_sig == 0 && !unsafe { sift_f2_pg_rel_is_index(rel) } {
-        return Err(SiftError::Invariant {
-            msg: format!(
-                "sift_table \"{}\": an edit adds parts in no key",
-                rel_name_str(rel)
-            ),
-        });
+        return Err(SiftError::invariant(format!(
+            "sift_table \"{}\": an edit adds parts in no key",
+            rel_name_str(rel)
+        )));
     }
     ch.note_key_sig(e.key_sig);
     Ok(())
@@ -528,14 +524,13 @@ pub unsafe extern "C" fn sift_manifest_split(
                 read_leaves(t, lf, 1, ch)?;
                 let idx = find_entry_idx(ch, part_id, &klo)?;
                 if entry_unsettled(rel.cast(), &ch.ents[idx])? {
-                    return Err(SiftError::Prereq {
-                    msg: format!(
-                        "sift index \"{}\": partition {part_id} still holds a slab, pending deletes or a column delta chain",
-                        rel_name_str(rel.cast())
-                    ),
-                    detail: String::new(),
-                    hint: "Flush its slab, fold its deletes and its column deltas first: only partitions made of parts split.".to_owned(),
-                });
+                    return Err(SiftError::prereq(
+                        format!(
+                            "sift index \"{}\": partition {part_id} still holds a slab, pending deletes or a column delta chain",
+                            rel_name_str(rel.cast())
+                        ),
+                        "Flush its slab, fold its deletes and its column deltas first: only partitions made of parts split.",
+                    ));
                 }
                 let parts = read_parts_vec(
                     rel.cast(),
@@ -611,12 +606,10 @@ pub unsafe extern "C" fn sift_manifest_merge(
                 let lk = find_leaf(t, klo.as_ptr());
                 let ld = find_leaf(t, dlo.as_ptr());
                 if lk.abs_diff(ld) > 1 {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!(
-                            "sift index \"{}\": partitions {keep_id} and {drop_id} are not neighbours",
-                            rel_name_str(rel.cast())
-                        ),
-                    });
+                    return Err(SiftError::invalid(format!(
+                        "sift index \"{}\": partitions {keep_id} and {drop_id} are not neighbours",
+                        rel_name_str(rel.cast())
+                    )));
                 }
                 read_leaves(t, lk.min(ld), if lk == ld { 1 } else { 2 }, ch)?;
                 let ki = find_entry_idx(ch, keep_id, &klo)?;
@@ -624,22 +617,19 @@ pub unsafe extern "C" fn sift_manifest_merge(
                 if entry_unsettled(rel.cast(), &ch.ents[ki])?
                     || entry_unsettled(rel.cast(), &ch.ents[di])?
                 {
-                    return Err(SiftError::Prereq {
-                    msg: format!(
-                        "sift index \"{}\": partitions {keep_id} and {drop_id} still hold a slab, pending deletes or a column delta chain",
-                        rel_name_str(rel.cast())
-                    ),
-                    detail: String::new(),
-                    hint: "Flush their slabs, fold their deletes and their column deltas first: only partitions made of parts merge.".to_owned(),
-                });
-                }
-                if di != ki + 1 && di + 1 != ki {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!(
-                            "sift index \"{}\": partitions {keep_id} and {drop_id} are not neighbours",
+                    return Err(SiftError::prereq(
+                        format!(
+                            "sift index \"{}\": partitions {keep_id} and {drop_id} still hold a slab, pending deletes or a column delta chain",
                             rel_name_str(rel.cast())
                         ),
-                    });
+                        "Flush their slabs, fold their deletes and their column deltas first: only partitions made of parts merge.",
+                    ));
+                }
+                if di != ki + 1 && di + 1 != ki {
+                    return Err(SiftError::invalid(format!(
+                        "sift index \"{}\": partitions {keep_id} and {drop_id} are not neighbours",
+                        rel_name_str(rel.cast())
+                    )));
                 }
                 let rname = sift_f2_pg_rel_name(rel.cast());
                 let drop_ent = ch.ents[di];

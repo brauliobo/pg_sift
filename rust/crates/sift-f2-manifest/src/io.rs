@@ -46,13 +46,11 @@ pub(crate) fn read_checked_page<H: Host>(
     if magic != 0 {
         let payload = reader.payload();
         if payload.len() < 4 || le::u32_at(payload, 0) != magic {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {}: the magic or the checksum of the manifest page is wrong.",
-                    blk.as_u32()
-                ),
-                detail: format!("expected magic 0x{magic:08x}"),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {}: the magic or the checksum of the manifest page is wrong.",
+                blk.as_u32()
+            ))
+            .with_detail(format!("expected magic 0x{magic:08x}")));
         }
     }
     Ok(page)
@@ -153,18 +151,16 @@ pub(crate) fn validate_dir_root_count(
 ) -> Result<bool, SiftError> {
     if !root.is_valid() {
         if count != 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("The metapage counts {count} {items_what} and names no {dir_what}."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The metapage counts {count} {items_what} and names no {dir_what}."
+            )));
         }
         return Ok(false);
     }
     if count == 0 || count > max_count {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("The metapage counts {count} {items_what}."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The metapage counts {count} {items_what}."
+        )));
     }
     Ok(true)
 }
@@ -200,14 +196,12 @@ impl<'a, H: Host> ChainReader<'a, H> {
         while blk.is_valid() {
             check_interrupts(self.host)?;
             if !visited.insert(blk) || count >= limit {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "{}: cycle or runaway chain detected at block {}",
-                        spec.what,
-                        blk.as_u32()
-                    ),
-                    detail: format!("visited {count} pages (limit {limit})"),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "{}: cycle or runaway chain detected at block {}",
+                    spec.what,
+                    blk.as_u32()
+                ))
+                .with_detail(format!("visited {count} pages (limit {limit})")));
             }
             let page = read_checked_page(
                 self.host,
@@ -357,12 +351,10 @@ pub fn format_extlist_page(
     next_blk: u32,
 ) -> Result<(), SiftError> {
     if extents.len() > SIFT_EXTLIST_CAP {
-        return Err(SiftError::InvalidParam {
-            msg: format!(
-                "extlist page overflow: {} > {SIFT_EXTLIST_CAP}",
-                extents.len()
-            ),
-        });
+        return Err(SiftError::invalid(format!(
+            "extlist page overflow: {} > {SIFT_EXTLIST_CAP}",
+            extents.len()
+        )));
     }
     let used = SIFT_EXTLIST_HDR_SIZE + extents.len() * 8;
     write_sealed_page(
@@ -402,10 +394,9 @@ pub fn decode_extlist_page(
     let cnt = usize::from(le::u16_at(payload, 4));
     let next_blk = le::u32_at(payload, 12);
     if hdr_gen != part_gen || cnt == 0 || cnt > SIFT_EXTLIST_CAP || cnt > remaining_cap {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {blk}: the extent list of part {part_gen} is damaged."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {blk}: the extent list of part {part_gen} is damaged."
+        )));
     }
     let mut out = Vec::with_capacity(cnt);
     for i in 0..cnt {

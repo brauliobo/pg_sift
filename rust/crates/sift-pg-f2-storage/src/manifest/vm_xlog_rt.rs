@@ -130,9 +130,9 @@ pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, ima
         let used = pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET);
         if used > SIFT_PAGE_PAYLOAD {
             UnlockReleaseBuffer(buf);
-            return Err(SiftError::Invariant {
-                msg: format!("manifest page payload {used} exceeds page room"),
-            });
+            return Err(SiftError::invariant(format!(
+                "manifest page payload {used} exceeds page room"
+            )));
         }
         let mut rec = CSiftXlMfInit {
             opaque: [0; 16],
@@ -176,9 +176,9 @@ pub unsafe extern "C" fn sift_vm_apply_set(
 ) -> bool {
     pg_call_res(rel, || unsafe {
         if (nwords as usize) > SIFT_VM_WORDS_PER_PAGE {
-            return Err(SiftError::Invariant {
-                msg: "a page of the map has no more words than its changes name".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "a page of the map has no more words than its changes name",
+            ));
         }
         LockBuffer(vmbuf, BUFFER_LOCK_EXCLUSIVE);
         let page = buf_page(vmbuf);
@@ -316,10 +316,9 @@ unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
         rec.is_new != 0
     } else {
         if !has_blk {
-            return Err(SiftError::CorruptData {
-                msg: "sift part tail record missing block reference".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data(
+                "sift part tail record missing block reference",
+            ));
         }
         unsafe { sift_cf2_redo_will_init(r) }
     };
@@ -357,18 +356,16 @@ unsafe fn redo_mf_init(r: *mut c_void) -> Result<(), SiftError> {
     let (_, data, len) = unsafe { redo_get(r) };
     let hdr_sz = core::mem::size_of::<CSiftXlMfInit>();
     if (len as usize) < hdr_sz {
-        return Err(SiftError::CorruptData {
-            msg: format!("sift manifest init record of {len} bytes"),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(format!(
+            "sift manifest init record of {len} bytes"
+        )));
     }
     let rec = unsafe { *data.cast::<CSiftXlMfInit>() };
     let used = usize::from(rec.used);
     if used > SIFT_PAGE_PAYLOAD || (len as usize) != hdr_sz + used {
-        return Err(SiftError::CorruptData {
-            msg: format!("sift manifest init record length {len} mismatches used {used}"),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(format!(
+            "sift manifest init record length {len} mismatches used {used}"
+        )));
     }
     let mut buf = INVALID_BUFFER;
     if unsafe { sift_cf2_redo_read(r, 1, &mut buf) } {
@@ -397,34 +394,29 @@ unsafe fn redo_vm_set(r: *mut c_void) -> Result<(), SiftError> {
     let (has_blk, data, len) = unsafe { redo_get(r) };
     let hdr_sz = core::mem::size_of::<CSiftXlVmSet>();
     if (len as usize) < hdr_sz {
-        return Err(SiftError::CorruptData {
-            msg: format!("sift visibility map record of {len} bytes where {hdr_sz} are expected"),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(format!(
+            "sift visibility map record of {len} bytes where {hdr_sz} are expected"
+        )));
     }
     let rec = unsafe { *data.cast::<CSiftXlVmSet>() };
     if usize::from(rec.nwords) > SIFT_VM_WORDS_PER_PAGE {
-        return Err(SiftError::CorruptData {
-            msg: format!("sift visibility map record with {} words", rec.nwords),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(format!(
+            "sift visibility map record with {} words",
+            rec.nwords
+        )));
     }
     let plen = usize::from(rec.nwords) * 10;
     let legacy = (len as usize) != hdr_sz;
     if legacy && (len as usize) != hdr_sz + plen {
-        return Err(SiftError::CorruptData {
-            msg: format!(
-                "sift visibility map record of {len} bytes where {} are expected",
-                hdr_sz + plen
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(format!(
+            "sift visibility map record of {len} bytes where {} are expected",
+            hdr_sz + plen
+        )));
     }
     if !legacy && !has_blk {
-        return Err(SiftError::CorruptData {
-            msg: "sift visibility map record missing block reference".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(
+            "sift visibility map record missing block reference",
+        ));
     }
     let mut buf = INVALID_BUFFER;
     let loc_ptr: *const c_void = (&raw const rec.locator).cast();
@@ -442,12 +434,9 @@ unsafe fn redo_vm_set(r: *mut c_void) -> Result<(), SiftError> {
                 if buf != INVALID_BUFFER {
                     unsafe { UnlockReleaseBuffer(buf) };
                 }
-                return Err(SiftError::CorruptData {
-                    msg: format!(
-                        "sift visibility map block data of {blen} bytes where {plen} are expected"
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_data(format!(
+                    "sift visibility map block data of {blen} bytes where {plen} are expected"
+                )));
             }
             bd.cast::<u8>()
         };
@@ -456,9 +445,10 @@ unsafe fn redo_vm_set(r: *mut c_void) -> Result<(), SiftError> {
         }
         let bad = unsafe { sift_rs_vm_redo_set(page, rec.nwords, bdata, plen) };
         if bad != 0 {
-            return Err(SiftError::Invariant {
-                msg: format!("sift visibility map record with word {}", bad - 1),
-            });
+            return Err(SiftError::invariant(format!(
+                "sift visibility map record with word {}",
+                bad - 1
+            )));
         }
         unsafe { sift_cf2_redo_dirty(r, 0, buf) };
     }
@@ -471,10 +461,9 @@ unsafe fn redo_vm_clear(r: *mut c_void) -> Result<(), SiftError> {
     let (_, data, len) = unsafe { redo_get(r) };
     let hdr_sz = core::mem::size_of::<CSiftXlVmClear>();
     if (len as usize) != hdr_sz {
-        return Err(SiftError::CorruptData {
-            msg: format!("sift visibility map record of {len} bytes where {hdr_sz} are expected"),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(format!(
+            "sift visibility map record of {len} bytes where {hdr_sz} are expected"
+        )));
     }
     let rec = unsafe { *data.cast::<CSiftXlVmClear>() };
     let mut buf = INVALID_BUFFER;
@@ -504,9 +493,7 @@ pub unsafe extern "C" fn sift_rs_cf2_vm_redo(r: *mut c_void) {
         } else if redo_is(r, SIFT_XLOG_PART_TAIL_SET) {
             redo_part_tail(r)
         } else {
-            Err(SiftError::Invariant {
-                msg: "sift_vm_redo: unknown op code".to_owned(),
-            })
+            Err(SiftError::invariant("sift_vm_redo: unknown op code"))
         }
     });
 }

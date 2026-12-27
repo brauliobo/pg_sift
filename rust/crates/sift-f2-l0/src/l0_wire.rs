@@ -407,10 +407,9 @@ pub fn inspect_slab_page(
         || !l0_slab_sum_ok(page, false)
         || (require_hdr_used && (used as usize) < SIFT_L0_SLAB_HDR_SIZE)
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {blk}: the slab of partition {part_id} is damaged."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {blk}: the slab of partition {part_id} is damaged."
+        )));
     }
     Ok(SlabPageSummary {
         hdr,
@@ -431,21 +430,15 @@ pub fn inspect_href_page_tids(
     let pay = pr.payload();
     let hdr = L0SlabPageHeader::decode(pay)?;
     if hdr.magic != SIFT_L0_SLAB_MAGIC || usize::from(hdr.page_rows) > SIFT_L0_HEAPREF_CAP {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {blk}: the reference page of partition {part_id} holds {} references.",
-                hdr.page_rows
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {blk}: the reference page of partition {part_id} holds {} references.",
+            hdr.page_rows
+        )));
     }
     if !l0_slab_sum_ok(page, false) {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {blk}: the reference page of partition {part_id} fails its checksum."
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {blk}: the reference page of partition {part_id} fails its checksum."
+        )));
     }
     let mut tmin = u64::MAX;
     let mut tmax = 0u64;

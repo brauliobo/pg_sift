@@ -85,9 +85,9 @@ impl RunSamplesAdapter<'_> {
             let tlen = io_get_varint_rs(io, &mut eb)
                 .map_err(|st| SiftError::from_err_buf(st, &eb))? as usize;
             if tlen == 0 || tlen > SIFT_MAX_TERM_BYTES {
-                return Err(SiftError::Invariant {
-                    msg: "sift: invalid build run sample length".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "sift: invalid build run sample length",
+                ));
             }
             let mut term = Vec::with_capacity(tlen);
             for _ in 0..tlen {

@@ -247,9 +247,9 @@ impl InvDriver {
 
     pub fn set_fields(&mut self, nfields: i32) -> Result<(), SiftError> {
         if self.ndocs != 0 || !(0..=SIFT_MAX_FIELDS as i32).contains(&nfields) {
-            return Err(SiftError::Invariant {
-                msg: "sift: field lengths of an inverted buffer set after its first doc".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "sift: field lengths of an inverted buffer set after its first doc",
+            ));
         }
         self.nf = nfields;
         self.reset();
@@ -258,9 +258,9 @@ impl InvDriver {
 
     pub fn set_attrs(&mut self, layout: u16) -> Result<(), SiftError> {
         if self.ndocs != 0 {
-            return Err(SiftError::Invariant {
-                msg: "sift: attributes set after the first doc".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "sift: attributes set after the first doc",
+            ));
         }
         if layout != 0 {
             self.attr_layout = layout;
@@ -402,27 +402,24 @@ impl InvDriver {
         let ps = self.plan_state(key, last_dk, dl, pool_max);
         let plan = plan_add_doc(&ps, &self.terms[..self.nterms as usize], incoming);
         if plan.status == INV_ERR_INVARIANT_ORDER {
-            return Err(SiftError::Invariant {
-                msg: "sift: inverted buffer docs must have ascending keys and dl > 0 iff terms"
+            return Err(SiftError::invariant(
+                "sift: inverted buffer docs must have ascending keys and dl > 0 iff terms"
                     .to_owned(),
-            });
+            ));
         }
         if plan.status == INV_ERR_TERM_ADDR_OVERFLOW {
-            return Err(SiftError::Limit {
-                msg: "sift: the distinct terms exceed the inverted buffer address range".to_owned(),
-                detail: String::new(),
-                hint: "Split the document into several rows.".to_owned(),
-            });
+            return Err(SiftError::limit(
+                "sift: the distinct terms exceed the inverted buffer address range",
+                "Split the document into several rows.",
+            ));
         }
         if plan.status == INV_ERR_POOL_EXHAUSTED {
-            return Err(SiftError::Invariant {
-                msg: "sift: inverted buffer pool exhausted".to_owned(),
-            });
+            return Err(SiftError::invariant("sift: inverted buffer pool exhausted"));
         }
         if plan.status == INV_ERR_INVARIANT_POS {
-            return Err(SiftError::Invariant {
-                msg: "sift: the postings of a term must all have positions or none".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "sift: the postings of a term must all have positions or none",
+            ));
         }
 
         let mut rehashed = false;
@@ -517,9 +514,9 @@ impl InvDriver {
             add_doc_exec(&mut exec_st, key, dl, rehashed, incoming)
         };
         if rc != 0 {
-            return Err(SiftError::Invariant {
-                msg: "sift: the postings of a term must all have positions or none".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "sift: the postings of a term must all have positions or none",
+            ));
         }
         Ok(self.is_full(pool_max, run_docs_limit, dict_max))
     }

@@ -128,12 +128,9 @@ fn unit_emit(
             let sdict = *dicts.add(col);
             let sn = (*sdict).n;
             if key < 0 || key >= i64::from(sn) {
-                return Err(SiftError::CorruptData {
-                    msg: format!(
-                        "invalid column unit: dictionary code {key} is outside the dictionary of {sn} values"
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_data(format!(
+                    "invalid column unit: dictionary code {key} is outside the dictionary of {sn} values"
+                )));
             }
             let ddict = *dst.dict.add(col);
             let dict_lim = f1_limit(c"dict_bytes", SIFT_COL_DICT_MAX_BYTES as i64).max(0) as u64;
@@ -226,11 +223,10 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
             let ncols = sr.ncols.max(0) as usize;
             let d_ncols = (*dr.schema).ncols;
             if d_ncols != sr.ncols || dr.sb != sb {
-                return Err(SiftError::InvalidParam {
-                    msg:
-                        "sift_col: a unit is decoded into a batch of its own schema and superblock"
-                            .to_owned(),
-                });
+                return Err(SiftError::invalid(
+                    "sift_col: a unit is decoded into a batch of its own schema and superblock"
+                        .to_owned(),
+                ));
             }
             let mut keys = vec![0u64; (vr.nrows as usize).max(1)];
             if !rows.is_null() {
@@ -309,13 +305,10 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     for r in 0..(vr.nrows as usize) {
                         let cnt = l.key[r] as u64;
                         if cnt > u64::from(u32::MAX) || acc + cnt > u64::from(u32::MAX) {
-                            return Err(SiftError::CorruptData {
-                                msg: format!(
-                                    "invalid column unit: the group counts of leaf {col} add up to more than {} elements",
-                                    u32::MAX
-                                ),
-                                detail: String::new(),
-                            });
+                            return Err(SiftError::corrupt_data(format!(
+                                "invalid column unit: the group counts of leaf {col} add up to more than {} elements",
+                                u32::MAX
+                            )));
                         }
                         acc += cnt;
                         l.eoff.push(acc as u32);
@@ -331,13 +324,10 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                         0
                     };
                     if lf[col].c.n != expect {
-                        return Err(SiftError::CorruptData {
-                            msg: format!(
-                                "invalid column unit: group leaf {col} has {} values for {expect} elements",
-                                lf[col].c.n
-                            ),
-                            detail: String::new(),
-                        });
+                        return Err(SiftError::corrupt_data(format!(
+                            "invalid column unit: group leaf {col} has {} values for {expect} elements",
+                            lf[col].c.n
+                        )));
                     }
                 }
             }

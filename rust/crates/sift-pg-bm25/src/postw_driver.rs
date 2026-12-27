@@ -124,23 +124,13 @@ impl PostwHost for PwHost {
         self.ops.sw_tell.map_or(0, |cb| unsafe { cb(self.ctx) })
     }
     fn sw_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        let cb = self.ops.sw_write.ok_or_else(|| SiftError::Invariant {
-            msg: "missing sw_write".to_owned(),
-        })?;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, data.as_ptr(), data.len(), &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        Ok(())
+        crate::bitmap_abi::cb_call_bytes(self.ops.sw_write, self.ctx, data, "sw_write")
     }
     fn sw_write_spool(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
         let cb = self
             .ops
             .sw_write_spool
-            .ok_or_else(|| SiftError::Invariant {
-                msg: "missing sw_write_spool".to_owned(),
-            })?;
+            .ok_or_else(|| SiftError::invariant("missing sw_write_spool"))?;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, slot as c_int, false, &mut eb) };
         if st != SiftStatus::Ok {
@@ -152,9 +142,7 @@ impl PostwHost for PwHost {
         let cb = self
             .ops
             .sw_write_spool
-            .ok_or_else(|| SiftError::Invariant {
-                msg: "missing sw_write_spool".to_owned(),
-            })?;
+            .ok_or_else(|| SiftError::invariant("missing sw_write_spool"))?;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, slot as c_int, true, &mut eb) };
         if st != SiftStatus::Ok {
@@ -196,9 +184,7 @@ impl PostwHost for PwHost {
         let cb = self
             .ops
             .spool_open_slot
-            .ok_or_else(|| SiftError::Invariant {
-                msg: "missing spool_open_slot".to_owned(),
-            })?;
+            .ok_or_else(|| SiftError::invariant("missing spool_open_slot"))?;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, slot as c_int, &mut eb) };
         if st != SiftStatus::Ok {
@@ -207,9 +193,10 @@ impl PostwHost for PwHost {
         Ok(())
     }
     fn spool_write(&mut self, slot: SpoolSlot, data: &[u8]) -> Result<(), SiftError> {
-        let cb = self.ops.spool_write.ok_or_else(|| SiftError::Invariant {
-            msg: "missing spool_write".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .spool_write
+            .ok_or_else(|| SiftError::invariant("missing spool_write"))?;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, slot as c_int, data.as_ptr(), data.len(), &mut eb) };
         if st != SiftStatus::Ok {
@@ -228,15 +215,15 @@ impl PostwHost for PwHost {
         }
     }
     fn ks_add(&mut self, keys: &[u64]) -> Result<(), SiftError> {
-        let cb = self.ops.ks_add.ok_or_else(|| SiftError::Invariant {
-            msg: "missing ks_add".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .ks_add
+            .ok_or_else(|| crate::bitmap_abi::cb_missing("ks_add"))?;
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, keys.as_ptr(), keys.len() as u32, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        Ok(())
+        crate::bitmap_abi::cb_status_ok(
+            unsafe { cb(self.ctx, keys.as_ptr(), keys.len() as u32, &mut eb) },
+            &eb,
+        )
     }
     fn ks_spilled(&self) -> bool {
         self.ops
@@ -257,9 +244,10 @@ impl PostwHost for PwHost {
         cb_call_unit(self.ops.ks_read_begin, self.ctx, "ks_read_begin")
     }
     fn ks_read_group(&mut self, out: &mut [u64]) -> Result<usize, SiftError> {
-        let cb = self.ops.ks_read_group.ok_or_else(|| SiftError::Invariant {
-            msg: "missing ks_read_group".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .ks_read_group
+            .ok_or_else(|| SiftError::invariant("missing ks_read_group"))?;
         let mut k = 0u32;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, out.as_mut_ptr(), &mut k, &mut eb) };
@@ -277,9 +265,7 @@ impl PostwHost for PwHost {
         let cb = self
             .ops
             .ks_encode_list
-            .ok_or_else(|| SiftError::Invariant {
-                msg: "missing ks_encode_list".to_owned(),
-            })?;
+            .ok_or_else(|| SiftError::invariant("missing ks_encode_list"))?;
         let mut len = 0u64;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, write_sw, has_tf, has_out, &mut len, &mut eb) };
@@ -341,9 +327,7 @@ impl PostwHost for PwHost {
         let cb = self
             .ops
             .read_pos_source
-            .ok_or_else(|| SiftError::Invariant {
-                msg: "missing read_pos_source".to_owned(),
-            })?;
+            .ok_or_else(|| SiftError::invariant("missing read_pos_source"))?;
         let mut got = 0usize;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, dst.as_mut_ptr(), dst.len(), &mut got, &mut eb) };
@@ -478,9 +462,7 @@ pub unsafe fn sift_rs_pw_end_term_mem(
         let (meta, has_blob) = d.end_term_mem_prep(&mut host)?;
         let mut blob_ptr: *const u8 = ptr::null();
         if has_blob {
-            let cb = alloc_cb.ok_or_else(|| SiftError::Invariant {
-                msg: "missing alloc_cb".to_owned(),
-            })?;
+            let cb = alloc_cb.ok_or_else(|| SiftError::invariant("missing alloc_cb"))?;
             let len = meta.post_len as usize;
             let dst = cb(alloc_arg.cast(), len);
             let dst_slice = opt_slice_mut(dst, len);

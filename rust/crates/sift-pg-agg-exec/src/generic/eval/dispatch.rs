@@ -639,9 +639,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             85 => gensort_each(r.a[0], r.a[1], r.a[2])?,
             86 => r.out[0] = gen_attr_step(r.a[0], r.a[1] as usize as *mut u64)?,
             _ => {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("s1_gen: unknown entry {entry}"),
-                });
+                return Err(SiftError::invalid(format!("s1_gen: unknown entry {entry}")));
             }
         }
         Ok(())

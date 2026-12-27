@@ -12,22 +12,18 @@ pub unsafe fn sift_rs_scope_parse(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let out_slot = out.as_mut().ok_or_else(|| SiftError::InvalidParam {
-                msg: "sift_rs_scope_parse: null out".to_owned(),
-            })?;
+            let out_slot = out
+                .as_mut()
+                .ok_or_else(|| SiftError::invalid("sift_rs_scope_parse: null out"))?;
             *out_slot = ptr::null_mut();
             if text.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "a name is expected here".to_owned(),
-                });
+                return Err(SiftError::invalid("a name is expected here"));
             }
             let s = CStr::from_ptr(text)
                 .to_str()
-                .map_err(|_| SiftError::InvalidParam {
-                    msg: "invalid UTF-8 in scope option".to_owned(),
-                })?;
-            let decls = parse_scope_option_strict(s)
-                .map_err(|pe| SiftError::InvalidParam { msg: pe.message })?;
+                .map_err(|_| SiftError::invalid("invalid UTF-8 in scope option"))?;
+            let decls =
+                parse_scope_option_strict(s).map_err(|pe| SiftError::invalid(pe.message))?;
             let parsed = SiftRsScopeParsed {
                 specs: decls.iter().map(CScopeSpec::from_decl).collect(),
             };

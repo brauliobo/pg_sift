@@ -76,12 +76,10 @@ unsafe fn replaced_locator(index: *mut HostRel) -> Result<Option<(u32, u32, u32)
         let mut cur_idx = match vers.iter().position(|v| v.self_tid == v.next_tid) {
             Some(i) if vers[i].file == im.relnum => i,
             _ => {
-                return Err(SiftError::Invariant {
-                    msg: format!(
-                        "sift: no current pg_class row names the file of index {}",
-                        im.oid
-                    ),
-                });
+                return Err(SiftError::invariant(format!(
+                    "sift: no current pg_class row names the file of index {}",
+                    im.oid
+                )));
             }
         };
         let prev_idx = loop {

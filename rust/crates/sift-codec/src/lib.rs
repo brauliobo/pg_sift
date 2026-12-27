@@ -175,10 +175,7 @@ pub(crate) fn read_i64_le(buf: &[u8], off: usize) -> Result<i64, SiftError> {
 
 #[inline]
 pub(crate) fn corrupt(msg: impl Into<String>) -> SiftError {
-    SiftError::CorruptData {
-        msg: format!("invalid column chunk: {}", msg.into()),
-        detail: String::new(),
-    }
+    SiftError::corrupt_data(format!("invalid column chunk: {}", msg.into()))
 }
 
 #[inline]

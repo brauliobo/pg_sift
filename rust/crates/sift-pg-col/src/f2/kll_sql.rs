@@ -94,9 +94,9 @@ pub unsafe fn sift_rs_approx_quantile(
                 let mut sk = core::mem::MaybeUninit::<SiftKll>::zeroed();
                 let cxt = sift_r3_kll_sql_current_cx();
                 if !sift_kll_init(sk.as_mut_ptr(), SIFT_KLL_K_DEFAULT, cxt) {
-                    return Err(SiftError::Invariant {
-                        msg: "sift: the default sketch parameter k is out of range".to_owned(),
-                    });
+                    return Err(SiftError::invariant(
+                        "sift: the default sketch parameter k is out of range",
+                    ));
                 }
                 let mut sk = sk.assume_init();
                 let mut ok = false;

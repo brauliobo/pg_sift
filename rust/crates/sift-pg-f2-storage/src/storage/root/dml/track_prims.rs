@@ -127,15 +127,17 @@ pub(crate) unsafe fn sift_f2s3_trk_install_try(
         if c {
             return crate::guard::run_ffi(err, || {
                 let name = crate::f2::storage::root::journal::prims::rel_or_att_name(index, 0)?;
-                Err(sift_host::SiftError::HostSqlState {
-                    sqlstate: sift_col_am::am_orch::make_sqlstate(b'5', b'5', b'P', b'0', b'3')
-                        as u32,
-                    msg: format!(
-                        "could not lock a table to make the track_changes triggers of index \"{name}\""
-                    ),
-                    detail: String::new(),
-                    hint: "Run the statement again.".to_owned(),
-                })
+                Err(sift_host::SiftError::new(
+                    sift_host::SiftErrorKind::HostSqlState {
+                        sqlstate: sift_col_am::am_orch::make_sqlstate(b'5', b'5', b'P', b'0', b'3')
+                            as u32,
+                        msg: format!(
+                            "could not lock a table to make the track_changes triggers of index \"{name}\""
+                        ),
+                        detail: String::new(),
+                        hint: "Run the statement again.".to_owned(),
+                    },
+                ))
             });
         }
         SiftStatus::Ok

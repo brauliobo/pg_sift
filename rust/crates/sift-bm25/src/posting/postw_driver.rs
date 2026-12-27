@@ -271,15 +271,14 @@ impl PostwDriver {
         bytes: u64,
     ) -> Result<(), SiftError> {
         if bytes > host.blob_max(self.fmt64) {
-            return Err(SiftError::Limit {
-                msg: format!(
+            return Err(SiftError::limit(
+                format!(
                     "sift: postings of one term exceed {}",
                     if self.fmt64 { "256 GB" } else { "4 GB" }
                 ),
-                detail: String::new(),
-                hint: "Partition the table so that each index holds fewer documents with the term."
+                "Partition the table so that each index holds fewer documents with the term."
                     .to_owned(),
-            });
+            ));
         }
         Ok(())
     }
@@ -499,9 +498,9 @@ impl PostwDriver {
         if n_before == 0 {
             self.haspos = pos.is_some();
         } else if self.haspos != pos.is_some() {
-            return Err(SiftError::Invariant {
-                msg: "sift: postings of a term must all have positions or none".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "sift: postings of a term must all have positions or none",
+            ));
         }
         let mut new_bounds = vec![0u8; keys.len()];
         let prev_key = if n_before > 0 {
@@ -524,14 +523,12 @@ impl PostwDriver {
             &mut self.open_start,
         );
         if rc == 1 {
-            return Err(SiftError::Invariant {
-                msg: "sift: postings of a term must arrive in ascending key order".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "sift: postings of a term must arrive in ascending key order",
+            ));
         }
         if rc == 2 {
-            return Err(SiftError::Invariant {
-                msg: "sift: posting with tf 0".to_owned(),
-            });
+            return Err(SiftError::invariant("sift: posting with tf 0"));
         }
         if self.fmt64 {
             self.bmw_record(host, tf, dl, staged)?;
@@ -636,9 +633,7 @@ impl PostwDriver {
     ) -> Result<(EmittedTermMeta, bool), SiftError> {
         let n = self.keys.len();
         if n == 0 {
-            return Err(SiftError::Invariant {
-                msg: "sift: term without postings".to_owned(),
-            });
+            return Err(SiftError::invariant("sift: term without postings"));
         }
         let inline_len = if self.posblk {
             self.raw.len()
@@ -699,9 +694,7 @@ impl PostwDriver {
             &mut self.out,
         );
         if !ok {
-            return Err(SiftError::Invariant {
-                msg: "sift: codec size mismatch".to_owned(),
-            });
+            return Err(SiftError::invariant("sift: codec size mismatch"));
         }
         info.flags = plan.flags;
         info.pos_len = if self.haspos {

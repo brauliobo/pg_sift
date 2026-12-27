@@ -136,38 +136,34 @@ struct LbAdapter {
 }
 impl LiveBoundsHost for LbAdapter {
     fn docref_sb(&mut self, i: i64) -> Result<u32, SiftError> {
-        let cb = self.ops.docref_sb.ok_or_else(|| SiftError::Invariant {
-            msg: "missing docref_sb".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .docref_sb
+            .ok_or_else(|| crate::bitmap_abi::cb_missing("docref_sb"))?;
         let mut sb = 0u32;
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, i, &mut sb, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
+        crate::bitmap_abi::cb_status_ok(unsafe { cb(self.ctx, i, &mut sb, &mut eb) }, &eb)?;
         Ok(sb)
     }
     fn read_dirty_chunk(&mut self, base: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        let cb = self.ops.read_dirty.ok_or_else(|| SiftError::Invariant {
-            msg: "missing read_dirty".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .read_dirty
+            .ok_or_else(|| crate::bitmap_abi::cb_missing("read_dirty"))?;
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, base, dst.as_mut_ptr(), dst.len(), &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        Ok(())
+        crate::bitmap_abi::cb_status_ok(
+            unsafe { cb(self.ctx, base, dst.as_mut_ptr(), dst.len(), &mut eb) },
+            &eb,
+        )
     }
     fn sb_dirty_blocks(&mut self, i: i64) -> Result<u32, SiftError> {
-        let cb = self.ops.sb_dirty_blks.ok_or_else(|| SiftError::Invariant {
-            msg: "missing sb_dirty_blks".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .sb_dirty_blks
+            .ok_or_else(|| crate::bitmap_abi::cb_missing("sb_dirty_blks"))?;
         let mut blks = 0u32;
         let mut eb = SiftErrBuf::default();
-        let st = unsafe { cb(self.ctx, i, &mut blks, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
+        crate::bitmap_abi::cb_status_ok(unsafe { cb(self.ctx, i, &mut blks, &mut eb) }, &eb)?;
         Ok(blks)
     }
     fn release_sr(&mut self) {
@@ -186,9 +182,10 @@ impl LiveBoundsHost for LbAdapter {
         Ok(())
     }
     fn peek_gid(&mut self, target_sb: u32) -> Result<u32, SiftError> {
-        let cb = self.ops.peek_gid.ok_or_else(|| SiftError::Invariant {
-            msg: "missing peek_gid".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .peek_gid
+            .ok_or_else(|| SiftError::invariant("missing peek_gid"))?;
         let mut pg = u32::MAX;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, target_sb, &mut pg, &mut eb) };
@@ -203,9 +200,10 @@ impl LiveBoundsHost for LbAdapter {
         wpos: &mut u32,
         out: &mut [u8; 16],
     ) -> Result<bool, SiftError> {
-        let cb = self.ops.lookup_disk.ok_or_else(|| SiftError::Invariant {
-            msg: "missing lookup_disk".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .lookup_disk
+            .ok_or_else(|| SiftError::invariant("missing lookup_disk"))?;
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, gid, wpos, out.as_mut_ptr(), &mut ok, &mut eb) };
@@ -215,9 +213,10 @@ impl LiveBoundsHost for LbAdapter {
         Ok(ok)
     }
     fn seek_and_load_docs(&mut self, gid: u32) -> Result<bool, SiftError> {
-        let cb = self.ops.seek_docs.ok_or_else(|| SiftError::Invariant {
-            msg: "missing seek_docs".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .seek_docs
+            .ok_or_else(|| SiftError::invariant("missing seek_docs"))?;
         let mut g = core::ptr::null();
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
@@ -255,9 +254,10 @@ impl LiveBoundsHost for LbAdapter {
         Ok(all1)
     }
     fn read_block_tf(&mut self, base: u32, cnt: u32) -> Result<(), SiftError> {
-        let cb = self.ops.read_block_tf.ok_or_else(|| SiftError::Invariant {
-            msg: "missing read_block_tf".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .read_block_tf
+            .ok_or_else(|| SiftError::invariant("missing read_block_tf"))?;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, base, cnt, &mut eb) };
         if st != SiftStatus::Ok {
@@ -266,9 +266,10 @@ impl LiveBoundsHost for LbAdapter {
         Ok(())
     }
     fn load_block_dl(&mut self, b: i32, live_pages: u32, field: i32) -> Result<(), SiftError> {
-        let cb = self.ops.load_block_dl.ok_or_else(|| SiftError::Invariant {
-            msg: "missing load_block_dl".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .load_block_dl
+            .ok_or_else(|| SiftError::invariant("missing load_block_dl"))?;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, b, live_pages, field, &mut eb) };
         if st != SiftStatus::Ok {
@@ -309,9 +310,10 @@ struct FdlAdapter {
 }
 impl FieldDlHost for FdlAdapter {
     fn docs_next(&mut self, sb: u32) -> Result<Option<(u32, bool)>, SiftError> {
-        let cb = self.ops.docs_next.ok_or_else(|| SiftError::Invariant {
-            msg: "missing docs_next".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .docs_next
+            .ok_or_else(|| SiftError::invariant("missing docs_next"))?;
         let mut cur_sb = 0u32;
         let mut dirty = false;
         let mut found = false;
@@ -348,9 +350,10 @@ impl FieldDlHost for FdlAdapter {
         }
     }
     fn doc_rank(&mut self, p: i32, off: i32) -> Result<u64, SiftError> {
-        let cb = self.ops.doc_rank.ok_or_else(|| SiftError::Invariant {
-            msg: "missing doc_rank".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .doc_rank
+            .ok_or_else(|| SiftError::invariant("missing doc_rank"))?;
         let mut rank = 0u64;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, p, off, &mut rank, &mut eb) };
@@ -360,9 +363,10 @@ impl FieldDlHost for FdlAdapter {
         Ok(rank)
     }
     fn doc_fields(&mut self, p: i32, off: i32, out: &mut [u16]) -> Result<(), SiftError> {
-        let cb = self.ops.doc_fields.ok_or_else(|| SiftError::Invariant {
-            msg: "missing doc_fields".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .doc_fields
+            .ok_or_else(|| SiftError::invariant("missing doc_fields"))?;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, p, off, out.as_mut_ptr(), &mut eb) };
         if st != SiftStatus::Ok {

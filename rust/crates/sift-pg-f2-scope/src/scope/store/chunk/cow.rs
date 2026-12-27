@@ -203,13 +203,9 @@ pub(crate) unsafe fn sift_rs_f2b_cow_open(
                 }
                 if sec_len < full_sz {
                     if !sift_host_colz_available(SIFT_CC_ALG_ZSTD) {
-                        return Err(SiftError::Unsupported {
-                    msg: "sift index has a scope chunk directory compressed with Zstandard"
-                        .to_owned(),
-                    detail: String::new(),
-                    hint: "Install the Zstandard library and rebuild pg_sift without SIFT_NO_ZSTD."
-                        .to_owned(),
-                });
+                        return Err(SiftError::unsupported("sift index has a scope chunk directory compressed with Zstandard"
+                        .to_owned(), "Install the Zstandard library and rebuild pg_sift without SIFT_NO_ZSTD."
+                        .to_owned()));
                     }
                     let hdr_sz = size_of::<CScopeCowDir>();
                     let unpacked = host_palloc(full_sz as usize, false)?.cast::<u8>();

@@ -149,14 +149,11 @@ pub(crate) fn read_owner_node<H: Host>(
         || payload.len() > max_size
         || !(payload.len() - OWNER_NODE_HDR_SIZE).is_multiple_of(entry_step)
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {}: owner node size {} invalid for level {expected_level} (max {max_size}).",
-                blk.as_u32(),
-                payload.len()
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: owner node size {} invalid for level {expected_level} (max {max_size}).",
+            blk.as_u32(),
+            payload.len()
+        )));
     }
     let layout = le::u16_at(payload, 4);
     let level = payload[6];
@@ -167,13 +164,10 @@ pub(crate) fn read_owner_node<H: Host>(
         || reserved != 0
         || prefix != expected_prefix
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {}: owner node header invalid (layout={layout} level={level} prefix={prefix}).",
-                blk.as_u32()
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: owner node header invalid (layout={layout} level={level} prefix={prefix}).",
+            blk.as_u32()
+        )));
     }
 
     if expected_level == 0 {
@@ -206,13 +200,10 @@ pub(crate) fn read_owner_node<H: Host>(
                 || (r.is_present() && r.generation == 0)
                 || (!r.is_present() && r.generation != 0)
             {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Block {}: owner node child {i} reference is invalid.",
-                        blk.as_u32()
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {}: owner node child {i} reference is invalid.",
+                    blk.as_u32()
+                )));
             }
             children.push(r);
         }
@@ -268,10 +259,10 @@ fn walk_owner_rec<H: Host>(
 ) -> Result<(), SiftError> {
     check_interrupts(host)?;
     if !visited.insert(blk) {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Cycle detected in PackOwners at block {}.", blk.as_u32()),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Cycle detected in PackOwners at block {}.",
+            blk.as_u32()
+        )));
     }
     tree_blocks.push(blk);
     let node = read_owner_node(host, rel, blk, generation, level, prefix)?;
@@ -338,10 +329,10 @@ pub fn validate_owner_node_buf(
         || used > max_size
         || !(used - OWNER_NODE_HDR_SIZE).is_multiple_of(step)
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Invalid packed owner reference at block {}.", blk.as_u32()),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Invalid packed owner reference at block {}.",
+            blk.as_u32()
+        )));
     }
     let layout = le::u16_at(payload, 4);
     let node_level = payload[6];
@@ -352,10 +343,10 @@ pub fn validate_owner_node_buf(
         || node_level != level
         || node_prefix != prefix
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Invalid packed owner node at block {}.", blk.as_u32()),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Invalid packed owner node at block {}.",
+            blk.as_u32()
+        )));
     }
     Ok(used)
 }

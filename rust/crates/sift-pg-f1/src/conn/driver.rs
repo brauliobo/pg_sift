@@ -153,12 +153,10 @@ pub unsafe fn sift_rs_conn_leaves(
     let sn = unsafe { (*specs).n };
     let lim = max.min(SIFT_COL_MAX_COLS as i32);
     if n + sn > lim {
-        return Err(SiftError::Limit {
-            msg: format!("an index with connections holds at most {lim} columns"),
-            detail: String::new(),
-            hint: "Leave out the columns the queries do not read, or create several indexes."
-                .into(),
-        });
+        return Err(SiftError::limit(
+            format!("an index with connections holds at most {lim} columns"),
+            "Leave out the columns the queries do not read, or create several indexes.",
+        ));
     }
     let mut nc: c_int = 0;
     for ci in 0..(sn.max(0) as usize) {
@@ -172,12 +170,12 @@ pub unsafe fn sift_rs_conn_leaves(
         let fk = q.number0 as i16;
         if fk == 0 {
             let fks = cstr(sp.fk);
-            return Err(SiftError::HostSqlState {
+            return Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
                 sqlstate: SQLSTATE_UNDEFINED_COLUMN,
                 msg: format!("connect: \"{fks}\" is not a column of this index"),
                 detail: String::new(),
                 hint: "Name the column of the index that holds the key of the parent table.".into(),
-            });
+            }));
         }
         unsafe {
             *found.add(ci) = n;

@@ -93,12 +93,9 @@ fn chunk_lut_inner(t: &SiftCTestC, c: &SiftCChunkC, tmp: &mut [u64]) -> Result<(
                 continue;
             }
             if k < 0 || (k as u64) >= limit {
-                return Err(SiftError::CorruptData {
-                    msg: format!(
-                        "invalid column chunk: a code is past the table it indexes ({limit} entries)"
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_data(format!(
+                    "invalid column chunk: a code is past the table it indexes ({limit} entries)"
+                )));
             }
             if bit_test(t.lut, k as u32) {
                 tmp[i >> 6] |= 1u64 << (i & 63);
@@ -247,12 +244,9 @@ pub unsafe extern "C" fn sift_rs_ccodes_below(
             }
             let s = slice::from_raw_parts(codes, n as usize);
             if s.iter().any(|&v| v >= limit) {
-                return Err(SiftError::CorruptData {
-                    msg: format!(
-                        "invalid column chunk: a code is past the table it indexes ({limit} entries)"
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_data(format!(
+                    "invalid column chunk: a code is past the table it indexes ({limit} entries)"
+                )));
             }
             Ok(())
         };

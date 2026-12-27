@@ -716,9 +716,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         }
         153 => dim_leaves_close(r.a[0])?,
         _ => {
-            return Err(SiftError::InvalidParam {
-                msg: format!("star_leaves: unknown entry {entry}"),
-            });
+            return Err(SiftError::invalid(format!(
+                "star_leaves: unknown entry {entry}"
+            )));
         }
     }
     Ok(())

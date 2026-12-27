@@ -470,9 +470,9 @@ pub unsafe fn shred_enter_impl(sh: *mut CSiftShred, is_array: bool) -> Result<bo
             list_set(sh, t, SIFT_SHRED_VALUE, SIFT_COLTAG_UNKNOWN);
         }
         if sh.nframes == sh.maxframes {
-            return Err(SiftError::Invariant {
-                msg: "sift shred: nesting deeper than the spec allows".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "sift shred: nesting deeper than the spec allows",
+            ));
         }
         let f = &mut *sh.frames.add(sh.nframes as usize);
         sh.nframes += 1;
@@ -661,9 +661,9 @@ pub unsafe fn shred_number_i64_impl(sh: *mut CSiftShred, v: i64) -> Result<(), S
 pub unsafe fn shred_finish_impl(sh: *mut CSiftShred) -> Result<(), SiftError> {
     let nf = unsafe { (*sh).nframes };
     if nf != 0 {
-        return Err(SiftError::Invariant {
-            msg: format!("sift shred: finished with {nf} containers open"),
-        });
+        return Err(SiftError::invariant(format!(
+            "sift shred: finished with {nf} containers open"
+        )));
     }
     Ok(())
 }

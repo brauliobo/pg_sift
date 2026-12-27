@@ -136,10 +136,10 @@ pub fn add_star_row(
                 != 0;
             if !ok2 {
                 let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-                return Err(SiftError::Oom {
-                    msg: "sift lazy lookup row exceeds memory limit".into(),
-                    hint: String::new(),
-                });
+                return Err(SiftError::oom(
+                    "sift lazy lookup row exceeds memory limit",
+                    String::new(),
+                ));
             }
         }
         let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;

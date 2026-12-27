@@ -168,9 +168,11 @@ pub unsafe extern "C" fn sift_f2s3_col_clustering_sql_rs(
         crate::f2::storage::common::pg_rs_call_out(ptr::null_mut(), 0, |out, eb| {
             run_ffi(eb, || {
                 if !(0.0..=1.0).contains(&width) {
-                    return Err(sift_host::SiftError::InvalidParam {
-                        msg: "width_pct must be between 0 and 100".to_owned(),
-                    });
+                    return Err(sift_host::SiftError::new(
+                        sift_host::SiftErrorKind::InvalidParam {
+                            msg: "width_pct must be between 0 and 100".to_owned(),
+                        },
+                    ));
                 }
                 let idx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| {
                     leaf::f2r_inspect_index(relid, output, e)

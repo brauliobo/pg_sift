@@ -174,9 +174,9 @@ impl QualPipeHost for S1QualPipeHost {
         };
         let _ = pg_list_op(9, [ql, 0, 0, 0, 0, 0])?;
         if slot < 0 {
-            return Err(SiftError::InvalidParam {
-                msg: "the scan decodes the column of a calendar step".into(),
-            });
+            return Err(SiftError::invalid(
+                "the scan decodes the column of a calendar step",
+            ));
         }
         bq.steps.push(RustBqStep {
             vx_ptr,
@@ -234,9 +234,9 @@ impl QualPipeHost for S1QualPipeHost {
         }
         if !needs_exec.is_empty() {
             if self.prepared.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "missing prepared batch quals needing executor".into(),
-                });
+                return Err(SiftError::invalid(
+                    "missing prepared batch quals needing executor",
+                ));
             }
             bq.pgx = pgqual_open(self.cx, pg_list(needs_exec)?, bq.in_ptr, self.prepared)?;
         }
@@ -465,9 +465,9 @@ pub fn bq_open(
             let ci = s1_ast_6(30, [in_copy, i as u64, col_fn, arg, 0, 0], 21, 0)?;
             if ci[0] == 0 {
                 let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-                return Err(SiftError::InvalidParam {
-                    msg: "the scan decodes the columns of its batch quals".into(),
-                });
+                return Err(SiftError::invalid(
+                    "the scan decodes the columns of its batch quals",
+                ));
             }
             bq.src[i] = ci[0] as usize as *const CSiftVec;
             if inp_ref.col[i].r#type == SVEC_I32 {

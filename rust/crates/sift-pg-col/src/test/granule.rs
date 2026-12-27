@@ -254,9 +254,9 @@ pub unsafe fn sift_rs_test_f2_framed_chunks(
     failures_out: &mut c_int,
 ) -> Result<(), SiftError> {
     if n_in < 1 || (n_in as usize) > SIFT_GRANULE_ROWS {
-        return Err(SiftError::InvalidParam {
-            msg: format!("rows must be 1 to {SIFT_GRANULE_ROWS}"),
-        });
+        return Err(SiftError::invalid(format!(
+            "rows must be 1 to {SIFT_GRANULE_ROWS}"
+        )));
     }
     let n = n_in as usize;
     let mut rs = seed as u64;
@@ -525,9 +525,9 @@ pub unsafe extern "C" fn sift_rs_test_granule_point(
 ) -> SiftStatus {
     let _f = || {
         if n_in < 1 || (n_in as usize) > SIFT_GRANULE_ROWS {
-            return Err(SiftError::InvalidParam {
-                msg: format!("rows must be 1 to {SIFT_GRANULE_ROWS}"),
-            });
+            return Err(SiftError::invalid(format!(
+                "rows must be 1 to {SIFT_GRANULE_ROWS}"
+            )));
         }
         let n = n_in as usize;
         let mut rs = seed as u64;

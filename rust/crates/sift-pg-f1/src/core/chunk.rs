@@ -27,10 +27,7 @@ const KINDS_ALLOWED: u64 = (1u64 << SIFT_COLTAG_STRING)
     | (1u64 << SIFT_COLTAG_JNULL);
 #[inline]
 pub(crate) fn corrupt_data(msg: impl Into<String>) -> SiftError {
-    SiftError::CorruptData {
-        msg: msg.into(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_data(msg)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn istr_split(
@@ -160,26 +157,24 @@ pub unsafe extern "C" fn sift_rs_cchunk_strs(
     unsafe {
         let _f = || {
             if c.is_null() || off_out.is_null() || bytes_out.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_rs_cchunk_strs: null pointer".to_owned(),
-                });
+                return Err(SiftError::invalid("sift_rs_cchunk_strs: null pointer"));
             }
             let cr = &*c;
             let (off, bytes) = decode_strs_inner(cr)?;
             let off_ptr = host_alloc(mcxt, off.len() * size_of::<u32>(), 4, false).cast::<u32>();
             if off_ptr.is_null() {
-                return Err(SiftError::Oom {
-                    msg: "out of memory allocating string offsets".to_owned(),
-                    hint: String::new(),
-                });
+                return Err(SiftError::oom(
+                    "out of memory allocating string offsets",
+                    String::new(),
+                ));
             }
             sift_pg_base::guard::write_slice(off_ptr, off.as_ref());
             let bytes_ptr = host_alloc(mcxt, bytes.len() + 1, 1, false).cast::<u8>();
             if bytes_ptr.is_null() {
-                return Err(SiftError::Oom {
-                    msg: "out of memory allocating string bytes".to_owned(),
-                    hint: String::new(),
-                });
+                return Err(SiftError::oom(
+                    "out of memory allocating string bytes",
+                    String::new(),
+                ));
             }
             sift_pg_base::guard::write_slice(bytes_ptr, bytes.as_ref());
             *bytes_ptr.add(bytes.len()) = 0;
@@ -215,19 +210,19 @@ pub unsafe extern "C" fn sift_rs_cchunk_istr_codes(
             let (off, bytes) = decode_strs_inner(cr)?;
             let dict = sift_cdict_create(mcxt);
             if dict.is_null() {
-                return Err(SiftError::Oom {
-                    msg: "out of memory creating inline dictionary".to_owned(),
-                    hint: String::new(),
-                });
+                return Err(SiftError::oom(
+                    "out of memory creating inline dictionary",
+                    String::new(),
+                ));
             }
             let n = cr.n as usize;
             let codes_ptr =
                 host_alloc(mcxt, n * size_of::<u32>() + SIFT_COL_PAD, 8, true).cast::<u32>();
             if codes_ptr.is_null() {
-                return Err(SiftError::Oom {
-                    msg: "out of memory allocating inline codes".to_owned(),
-                    hint: String::new(),
-                });
+                return Err(SiftError::oom(
+                    "out of memory allocating inline codes",
+                    String::new(),
+                ));
             }
             let codes = slice::from_raw_parts_mut(codes_ptr, n);
             let count = if !idx.is_null() { m as usize } else { n };

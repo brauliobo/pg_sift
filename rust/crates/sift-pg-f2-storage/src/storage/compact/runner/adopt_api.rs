@@ -221,13 +221,12 @@ fn reserve_deletes_inner(del: &mut CSiftCompactDeletes, more: i64) -> Result<(),
         };
         let cur_n = i64::from(del.n);
         if more > max_i64 - cur_n {
-            return Err(SiftError::Limit {
-                msg: format!(
+            return Err(SiftError::limit(
+                format!(
                     "sift: a compaction adopts at most {max_i64} deletes that reached its inputs"
                 ),
-                detail: String::new(),
-                hint: "Run VACUUM again once the deletes settle.".into(),
-            });
+                "Run VACUUM again once the deletes settle.",
+            ));
         }
         let bytes = ((cur_n + more) as usize) * size_of::<CPendDelRec>();
         let mut eb = SiftErrBuf::default();
@@ -721,9 +720,9 @@ pub unsafe extern "C" fn sift_compact_test_delete_aborted(
         let mut e: crate::f2::storage::abi::structs::CSiftPartitionEntry = zeroed();
         if !sift_manifest_find_entry(rel, part_id, key_lo, &mut e) {
             run_pg_call(rel, || {
-                Err(SiftError::InvalidParam {
-                    msg: format!("sift test: partition {part_id} is not in the manifest"),
-                })
+                Err(SiftError::invalid(format!(
+                    "sift test: partition {part_id} is not in the manifest"
+                )))
             });
             return;
         }

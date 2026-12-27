@@ -79,9 +79,7 @@ pub fn from_ptr(p: *const c_void) -> PgPtr {
 }
 #[inline]
 pub unsafe fn req_mut<'a, T>(ptr: *mut T, name: &str) -> Result<&'a mut T, SiftError> {
-    unsafe { ptr.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: format!("null {name}"),
-    })
+    unsafe { ptr.as_mut() }.ok_or_else(|| SiftError::invalid(format!("null {name}")))
 }
 pub unsafe fn cstr_to_string(p: *const c_char) -> String {
     if p.is_null() {

@@ -59,9 +59,10 @@ pub(crate) fn read_leaves(
     ch.ents.clear();
     for i in 0..span {
         let Some(Some(ents)) = t.state.leaf_entries.get(first + i) else {
-            return Err(SiftError::Invariant {
-                msg: format!("leaf {} was not loaded into PartDirTreeState", first + i),
-            });
+            return Err(SiftError::invariant(format!(
+                "leaf {} was not loaded into PartDirTreeState",
+                first + i
+            )));
         };
         ch.ents.extend_from_slice(ents);
     }
@@ -83,12 +84,12 @@ pub(crate) fn find_entry_idx(
     if i < ch.ents.len() && ch.ents[i].part_id == part_id && ch.ents[i].key_lo == *key_lo {
         return Ok(i);
     }
-    Err(SiftError::HostSqlState {
+    Err(SiftError::new(sift_host::SiftErrorKind::HostSqlState {
         sqlstate: make_sqlstate(b'P', b'0', b'0', b'0', b'2') as u32,
         msg: format!("sift: partition {part_id} with that lower bound is not in the manifest"),
         detail: String::new(),
         hint: String::new(),
-    })
+    }))
 }
 /* ---- Retirement & release batch staging ---- */
 fn retire_init(ch: &mut MfChange) {
@@ -206,9 +207,9 @@ fn prepare_retire(
                     cap - r.payload.used,
                 );
                 if n <= 0 || (n as u64) > left {
-                    return Err(SiftError::Invariant {
-                        msg: "manifest batch retirement stream length mismatch".to_owned(),
-                    });
+                    return Err(SiftError::invariant(
+                        "manifest batch retirement stream length mismatch",
+                    ));
                 }
                 for i in 0..n as usize {
                     let nb = (*r.payload.ext.add(r.payload.used as usize + i)).nblocks;
@@ -275,9 +276,9 @@ pub(crate) fn mf_publish_inner(
                 left -= 1;
             }
             if left != 0 {
-                return Err(SiftError::Invariant {
-                    msg: "manifest batch packed slot stream length mismatch".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "manifest batch packed slot stream length mismatch",
+                ));
             }
         }
         retire_init(ch);
@@ -497,9 +498,9 @@ where
             }
         }
     }
-    Err(SiftError::Invariant {
-        msg: "manifest publish retry loop exhausted".to_owned(),
-    })
+    Err(SiftError::invariant(
+        "manifest publish retry loop exhausted",
+    ))
 }
 pub(crate) fn run_change_inner<F>(
     rel: *mut sift_abi::HostRel,

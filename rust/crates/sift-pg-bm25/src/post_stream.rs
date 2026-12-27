@@ -46,9 +46,10 @@ struct HostAdapter {
 }
 impl PostStreamHost for HostAdapter {
     fn read_bytes(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        let cb = self.ops.read_bytes.ok_or_else(|| SiftError::Invariant {
-            msg: "missing read_bytes".to_owned(),
-        })?;
+        let cb = self
+            .ops
+            .read_bytes
+            .ok_or_else(|| SiftError::invariant("missing read_bytes"))?;
         let mut eb = SiftErrBuf::default();
         let st = unsafe { cb(self.ctx, off, dst.as_mut_ptr(), dst.len(), &mut eb) };
         if st != SiftStatus::Ok {
@@ -415,9 +416,7 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (st, ops_v) = (&mut (*s).0, *ops);
-        let seek_cb = ls_seek_try.ok_or_else(|| SiftError::Invariant {
-            msg: "missing ls_seek_try".to_owned(),
-        })?;
+        let seek_cb = ls_seek_try.ok_or_else(|| SiftError::invariant("missing ls_seek_try"))?;
         if (*cur).state == 2 {
             *out_grp = core::ptr::null();
             return Ok(());
@@ -471,13 +470,10 @@ pub(crate) unsafe fn sift_rs_ps_list_seek(
                     return Err(errbuf_to_sift(rc2, &eb));
                 }
                 if g2.is_null() {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!(
-                            "sift: term blob at {} does not match its dictionary entry",
-                            st.post_off
-                        ),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "sift: term blob at {} does not match its dictionary entry",
+                        st.post_off
+                    )));
                 }
             }
             (*cur).g.base += st.list_span_lo;

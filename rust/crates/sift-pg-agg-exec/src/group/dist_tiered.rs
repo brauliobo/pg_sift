@@ -507,9 +507,11 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                     continue;
                 }
                 if phase != DIST_PHASE_FAST && !tier.is_null() && *tier.add(k) == DIST_TIER_ACTIVE {
-                    fail = Err(sift_host::SiftError::Invariant {
-                        msg: "count distinct: a spilled set holds pairs by group number".into(),
-                    });
+                    fail = Err(sift_host::SiftError::new(
+                        sift_host::SiftErrorKind::Invariant {
+                            msg: "count distinct: a spilled set holds pairs by group number".into(),
+                        },
+                    ));
                     break 'done;
                 }
                 if !tier.is_null() && *tier.add(k) == DIST_TIER_ACTIVE {
@@ -545,9 +547,12 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                         continue;
                     }
                     if fused_moved(set, f) {
-                        fail = Err(sift_host::SiftError::Invariant {
-                            msg: "count distinct: a fused set whose pairs moved holds pairs".into(),
-                        });
+                        fail = Err(sift_host::SiftError::new(
+                            sift_host::SiftErrorKind::Invariant {
+                                msg: "count distinct: a fused set whose pairs moved holds pairs"
+                                    .into(),
+                            },
+                        ));
                         break 'done;
                     }
                     let avail = avail_dist_budget(g, sift_fused_bytes(fd.cast()));

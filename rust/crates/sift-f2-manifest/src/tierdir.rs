@@ -59,34 +59,25 @@ pub struct TierDirRead {
 pub fn check_tier_refs(refs: &[SiftTierPartRef]) -> Result<(), SiftError> {
     for (i, r) in refs.iter().enumerate() {
         if r.part_gen == 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: "Tier ref has zero part_gen.".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index("Tier ref has zero part_gen."));
         }
         if (r.flags & !SIFT_TIER_FLAGS_KNOWN) != 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Tier ref {} has unknown flags 0x{:x}.", r.part_gen, r.flags),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Tier ref {} has unknown flags 0x{:x}.",
+                r.part_gen, r.flags
+            )));
         }
         if r.byte_len == 0 || r.header_len == 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Tier ref {} has zero byte_len ({}) or header_len ({}).",
-                    r.part_gen, r.byte_len, r.header_len
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Tier ref {} has zero byte_len ({}) or header_len ({}).",
+                r.part_gen, r.byte_len, r.header_len
+            )));
         }
         if i > 0 && refs[i - 1].part_gen >= r.part_gen {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Tier refs out of ascending part_gen order at {}.",
-                    r.part_gen
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Tier refs out of ascending part_gen order at {}.",
+                r.part_gen
+            )));
         }
     }
     Ok(())
@@ -100,9 +91,10 @@ pub fn format_tier_leaf(
     refs: &[SiftTierPartRef],
 ) -> Result<(), SiftError> {
     if refs.is_empty() || refs.len() > SIFT_TIERDIR_CAP {
-        return Err(SiftError::InvalidParam {
-            msg: format!("TierDir leaf count {} out of bounds", refs.len()),
-        });
+        return Err(SiftError::invalid(format!(
+            "TierDir leaf count {} out of bounds",
+            refs.len()
+        )));
     }
     check_tier_refs(refs)?;
     let hdr = SiftTierDirPageData {
@@ -141,18 +133,14 @@ pub fn format_tier_interior(
         || keys.is_empty()
         || keys.len() > SIFT_TIERDIR_INT_CAP
     {
-        return Err(SiftError::InvalidParam {
-            msg: format!(
-                "TierDir interior level={level} nentries={} invalid",
-                keys.len()
-            ),
-        });
+        return Err(SiftError::invalid(format!(
+            "TierDir interior level={level} nentries={} invalid",
+            keys.len()
+        )));
     }
     let total: u32 = keys.iter().try_fold(0u32, |acc, k| {
         acc.checked_add(k.nrefs)
-            .ok_or_else(|| SiftError::InvalidParam {
-                msg: "TierDir nrefs overflow".to_owned(),
-            })
+            .ok_or_else(|| SiftError::invalid("TierDir nrefs overflow"))
     })?;
     let hdr = SiftTierDirIntPageData {
         magic: SIFT_TIERDIR_INT_MAGIC,
@@ -199,10 +187,10 @@ pub fn read_tier_page<H: Host>(
     let reader = PageReader::open(&page)?;
     let payload = reader.payload();
     if payload.len() < SIFT_TIERDIR_HDR_SIZE {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {}: tier directory page truncated.", blk.as_u32()),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: tier directory page truncated.",
+            blk.as_u32()
+        )));
     }
     let opaque_gen = reader.opaque().generation;
     let magic = le::u32_at(payload, 0);
@@ -212,13 +200,10 @@ pub fn read_tier_page<H: Host>(
         if let Some(el) = expected_level
             && el != 0
         {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {}: expected interior tier directory level {el}, found leaf.",
-                    blk.as_u32()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {}: expected interior tier directory level {el}, found leaf.",
+                blk.as_u32()
+            )));
         }
         let n = usize::from(hdr.nentries);
         if hdr.version != SIFT_TIERDIR_VERSION || hdr.next_blk != BlockNo::INVALID.as_u32() {
@@ -280,30 +265,24 @@ pub fn read_tier_page<H: Host>(
         for (i, k) in keys.iter().enumerate() {
             if k.nrefs == 0 || k.min_gen > k.max_gen || (i > 0 && keys[i - 1].max_gen >= k.min_gen)
             {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Block {}: tier directory interior keys are out of order.",
-                        blk.as_u32()
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {}: tier directory interior keys are out of order.",
+                    blk.as_u32()
+                )));
             }
-            sum = sum
-                .checked_add(k.nrefs)
-                .ok_or_else(|| SiftError::CorruptIndex {
-                    msg: format!("Block {}: tier directory nrefs overflow.", blk.as_u32()),
-                    detail: String::new(),
-                })?;
+            sum = sum.checked_add(k.nrefs).ok_or_else(|| {
+                SiftError::corrupt_index(format!(
+                    "Block {}: tier directory nrefs overflow.",
+                    blk.as_u32()
+                ))
+            })?;
         }
         if sum != hdr.nrefs {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {}: tier directory interior counts {} refs, children sum to {sum}.",
-                    blk.as_u32(),
-                    hdr.nrefs
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {}: tier directory interior counts {} refs, children sum to {sum}.",
+                blk.as_u32(),
+                hdr.nrefs
+            )));
         }
         check_tier_parent_bounds(
             blk,
@@ -315,13 +294,10 @@ pub fn read_tier_page<H: Host>(
         )?;
         Ok(TierDirPage::Interior { hdr, keys })
     } else {
-        Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {}: unknown tier directory page magic 0x{magic:08x}.",
-                blk.as_u32()
-            ),
-            detail: String::new(),
-        })
+        Err(SiftError::corrupt_index(format!(
+            "Block {}: unknown tier directory page magic 0x{magic:08x}.",
+            blk.as_u32()
+        )))
     }
 }
 
@@ -346,13 +322,10 @@ fn check_tier_parent_bounds(
     if let Some(pk) = parent
         && (nrefs != pk.nrefs || min_gen != pk.min_gen || max_gen != pk.max_gen)
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {}: tier directory {kind} does not match parent key bounds.",
-                blk.as_u32()
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: tier directory {kind} does not match parent key bounds.",
+            blk.as_u32()
+        )));
     }
     Ok(())
 }
@@ -393,14 +366,11 @@ pub fn read_tier_dir<H: Host>(
         &mut out,
     )?;
     if out.refs.len() != meta.ntier_parts as usize {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The tier directory holds {} refs, the metapage says {}.",
-                out.refs.len(),
-                meta.ntier_parts
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The tier directory holds {} refs, the metapage says {}.",
+            out.refs.len(),
+            meta.ntier_parts
+        )));
     }
     check_tier_refs(&out.refs)?;
     Ok(out)
@@ -421,10 +391,10 @@ fn walk_tier_rec<H: Host>(
 ) -> Result<(), SiftError> {
     check_interrupts(host)?;
     if !visited.insert(blk) {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Cycle detected in TierDir at block {}.", blk.as_u32()),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Cycle detected in TierDir at block {}.",
+            blk.as_u32()
+        )));
     }
     let page = read_tier_page(host, rel, blk, expected_level, max_gen, is_root, parent)?;
     out.pages_read += 1;
@@ -433,13 +403,10 @@ fn walk_tier_rec<H: Host>(
     match page {
         TierDirPage::Leaf { refs, .. } => {
             if out.refs.len() + refs.len() > limit as usize {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Block {}: the tier directory holds more refs than the metapage counts ({limit}).",
-                        blk.as_u32()
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {}: the tier directory holds more refs than the metapage counts ({limit}).",
+                    blk.as_u32()
+                )));
             }
             out.refs.extend_from_slice(&refs);
         }

@@ -122,9 +122,9 @@ unsafe fn elem_eval_open_exec(
                     &mut st.nvec,
                 )?;
                 if !bound {
-                    return Err(SiftError::Invariant {
-                        msg: "the clause of the element of the aggregate scan of an unnest compiled when it was planned".to_owned(),
-                    });
+                    return Err(SiftError::invariant(
+                        "the clause of the element of the aggregate scan of an unnest compiled when it was planned",
+                    ));
                 }
             }
             (*ee).has_pg |= !st.pg.is_null();

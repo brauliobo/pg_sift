@@ -245,13 +245,10 @@ pub(crate) unsafe fn sift_rs_maint_switch_bounds(
                 host_result!(bound_cb(seg, false, b.as_mut_ptr(), &mut ok))
             })?;
             if !ok {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Segment {} is a partition of the key and holds no row.",
-                        (*ent).seg_gen
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Segment {} is a partition of the key and holds no row.",
+                    (*ent).seg_gen
+                )));
             }
             sift_bound_pack(b.as_ptr(), (*lo_out.add(j)).as_mut_ptr());
         }
@@ -414,10 +411,9 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
         if MAINT_PART_KB.load(Ordering::Relaxed) > 0 && key_cut {
             let mut bad_lin = 0u64;
             if !(sift_rs_maint_view_match_parts(v, entries, parts, nrec, &mut bad_lin)) {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("The lower bound of the partition {bad_lin} is no bound."),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "The lower bound of the partition {bad_lin} is no bound."
+                )));
             }
             for i in 0..(vr.n as usize) {
                 (sift_rs_maint_seg_key_range(
@@ -478,13 +474,10 @@ pub(crate) unsafe fn sift_rs_maint_merge_open_inputs(
             let sp = cseg_open_impl(src_rel.cast(), ent, in_cx)?;
             *seg_out.add(i) = sp;
             if !(same_leaves_cb((*sp).schema, schema, index.cast())) {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Segment {} was written for another column layout.",
-                        ent.seg_gen
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Segment {} was written for another column layout.",
+                    ent.seg_gen
+                )));
             }
             let ke = cseg_kinds_exact_impl(sp)?;
             exact &= ke;

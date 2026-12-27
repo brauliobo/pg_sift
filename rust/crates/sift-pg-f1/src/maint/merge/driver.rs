@@ -557,11 +557,10 @@ pub(crate) fn scope_merge_step_impl(index: *mut HostRel, force: bool) -> Result<
                 let lim = crate::maint::SIFT_TEST_COL_SCOPE_MERGE_LIMIT.load(Ordering::Relaxed);
                 let cur = crate::maint::SIFT_TEST_COL_SCOPE_MERGES.fetch_add(1, Ordering::Relaxed);
                 if lim > 0 && cur >= lim {
-                    return Err(SiftError::Limit {
-                        msg: format!("sift test: more than {lim} merges of scope segments"),
-                        detail: String::new(),
-                        hint: "The steps of the merge of the scope segments do not end.".into(),
-                    });
+                    return Err(SiftError::limit(
+                        format!("sift test: more than {lim} merges of scope segments"),
+                        "The steps of the merge of the scope segments do not end.",
+                    ));
                 }
             }
             let pkb = MAINT_PART_KB.load(Ordering::Relaxed);

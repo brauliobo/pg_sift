@@ -95,9 +95,8 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         let cls = class_ceil(nblocks)?;
         let chosen = self.find_best_class(cls, horizons)?;
         let range = if let Some(k) = chosen {
-            let popped = self.pop_class(k)?.ok_or_else(|| SiftError::CorruptIndex {
-                msg: "A free run disappeared while the allocator held it.".to_owned(),
-                detail: String::new(),
+            let popped = self.pop_class(k)?.ok_or_else(|| {
+                SiftError::corrupt_index("A free run disappeared while the allocator held it.")
             })?;
             let rem = class_blocks(k) - nblocks;
             if rem > 0 {
@@ -120,13 +119,12 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
             return self.lifecycle.on_alloc_blocks(ExtentRange::single(blk)?);
         }
         self.grow_meta(horizons)?;
-        let blk = self
-            .take_meta_block_tx()?
-            .ok_or_else(|| SiftError::CorruptIndex {
-                msg: "The allocator could not take a metadata page after growing its reserve."
+        let blk = self.take_meta_block_tx()?.ok_or_else(|| {
+            SiftError::corrupt_index(
+                "The allocator could not take a metadata page after growing its reserve."
                     .to_owned(),
-                detail: String::new(),
-            })?;
+            )
+        })?;
         self.lifecycle.on_alloc_blocks(ExtentRange::single(blk)?)
     }
 
@@ -146,10 +144,9 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         }
 
         let (slab_start, slab_nblocks) = if let Some(k) = reuse_cls {
-            let e = self.pop_class(k)?.ok_or_else(|| SiftError::CorruptIndex {
-                msg: "slab free extent disappeared".to_owned(),
-                detail: String::new(),
-            })?;
+            let e = self
+                .pop_class(k)?
+                .ok_or_else(|| SiftError::corrupt_index("slab free extent disappeared"))?;
             (BlockNo::new(e.start), e.nblocks.min(want_nblocks))
         } else {
             let r = self.extend_high_water(want_nblocks)?;
@@ -218,10 +215,8 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         let mut cur = head;
         while cur.is_valid() {
             if pages.len() >= max_pages {
-                return Err(SiftError::CorruptIndex {
-                    msg: "An allocator list loops.".to_owned(),
-                    detail: format!("class {size_class}"),
-                });
+                return Err(SiftError::corrupt_index("An allocator list loops.")
+                    .with_detail(format!("class {size_class}")));
             }
             let list = self.read_list_page(cur, size_class)?;
             out.extend_from_slice(&list.entries);
@@ -309,17 +304,18 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
         }
         if !head.is_valid() || root.meta.class_free_extents[cls] == 0 {
             tx.abort();
-            return Err(SiftError::CorruptIndex {
-                msg: format!("The allocator has no free extent of class {cls}."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The allocator has no free extent of class {cls}."
+            )));
         }
 
         let sh = tx.register_delta(head)?;
         let mut hp = FsmListPage::decode(tx.page(sh), cls as u16)?;
-        let popped = hp.entries.pop().ok_or_else(|| SiftError::CorruptIndex {
-            msg: format!("Empty free-list head page at block {}.", head.as_u32()),
-            detail: String::new(),
+        let popped = hp.entries.pop().ok_or_else(|| {
+            SiftError::corrupt_index(format!(
+                "Empty free-list head page at block {}.",
+                head.as_u32()
+            ))
         })?;
         root.meta.class_free_extents[cls] -= 1;
 
@@ -352,12 +348,10 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
             if !self.push_class_one(cls, ext)? {
                 self.grow_meta(&default_h)?;
                 if !self.push_class_one(cls, ext)? {
-                    return Err(SiftError::CorruptIndex {
-                        msg:
-                            "The allocator could not enqueue a free run after growing its reserve."
-                                .to_owned(),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(
+                        "The allocator could not enqueue a free run after growing its reserve."
+                            .to_owned(),
+                    ));
                 }
             }
             start = BlockNo::new(start.as_u32() + len);
@@ -460,12 +454,12 @@ impl<'a, H: Host, L: BlockLifecycleHooks> FsmEngine<'a, H, L> {
 
             while pos < blks.len() {
                 let blk = blks[pos];
-                let k = dir
-                    .find(&root, blk)
-                    .ok_or_else(|| SiftError::CorruptIndex {
-                        msg: format!("Block {} is outside the metadata slabs.", blk.as_u32()),
-                        detail: String::new(),
-                    })?;
+                let k = dir.find(&root, blk).ok_or_else(|| {
+                    SiftError::corrupt_index(format!(
+                        "Block {} is outside the metadata slabs.",
+                        blk.as_u32()
+                    ))
+                })?;
                 let owner = dir.owner_blk(k);
                 let is_new_chain =
                     owner != BlockNo::new(SIFT_FSM_BLKNO) && !touched_chain_blks.contains(&owner);
@@ -506,9 +500,7 @@ pub(crate) fn encode_chain_owner<H: Host>(
         .page_blks
         .iter()
         .position(|&b| b == owner)
-        .ok_or_else(|| SiftError::Invariant {
-            msg: format!("missing chain page in {ctx}"),
-        })?;
+        .ok_or_else(|| SiftError::invariant(format!("missing chain page in {ctx}")))?;
     let sc = tx.register_delta(owner)?;
     dir.chain_pages[p_idx - 1].encode_into(tx.page_mut(sc), false)?;
     Ok(())

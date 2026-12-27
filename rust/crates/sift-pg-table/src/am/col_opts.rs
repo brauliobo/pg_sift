@@ -73,10 +73,9 @@ fn parse_key_order_item(raw: &[u8], table: bool) -> Result<Option<(String, u8)>,
     };
     let (name, rest) = match ident_take(text, "") {
         Ok(v) => v,
-        Err(SiftError::InvalidParam { msg })
-            if msg.starts_with("invalid list of column names:") =>
+        Err(err) if matches!(err.kind(), sift_host::SiftErrorKind::InvalidParam { msg } if msg.starts_with("invalid list of column names:")) =>
         {
-            return Err(SiftError::InvalidParam { msg });
+            return Err(err);
         }
         Err(_) => return Ok(None),
     };
@@ -124,17 +123,16 @@ pub unsafe fn sift_rs_key_order_parse(
             }
             if count >= max_cols {
                 if table {
-                    return Err(SiftError::Limit {
-                        msg: format!("key_order names more than {max_cols} columns"),
-                        detail: String::new(),
-                        hint: format!("Name at most {max_cols} columns in key_order."),
-                    });
+                    return Err(SiftError::limit(
+                        format!("key_order names more than {max_cols} columns"),
+                        format!("Name at most {max_cols} columns in key_order."),
+                    ));
                 }
-                return Err(SiftError::Limit {
-                    msg: format!("key_order lists more than {max_cols} columns"),
-                    detail: format!("SIFT_KEY_ORDER_MAX is {max_cols}."),
-                    hint: String::new(),
-                });
+                return Err(SiftError::limit(
+                    format!("key_order lists more than {max_cols} columns"),
+                    String::new(),
+                )
+                .with_detail(format!("SIFT_KEY_ORDER_MAX is {max_cols}.")));
             }
             let Some((name, flags)) = parse_key_order_item(&bytes[start..pos], table)? else {
                 *syntax_err_out = KEY_ORDER_SYNTAX.as_ptr();

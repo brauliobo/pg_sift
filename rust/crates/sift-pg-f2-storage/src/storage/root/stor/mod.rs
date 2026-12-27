@@ -122,13 +122,13 @@ pub(crate) fn sql_err(
     detail: impl Into<String>,
     hint: impl Into<String>,
 ) -> SiftError {
-    SiftError::HostSqlState {
+    SiftError::new(sift_host::SiftErrorKind::HostSqlState {
         sqlstate: sift_col_am::am_orch::make_sqlstate(code[0], code[1], code[2], code[3], code[4])
             as u32,
         msg: msg.into(),
         detail: detail.into(),
         hint: hint.into(),
-    }
+    })
 }
 #[inline]
 pub(crate) unsafe fn stor_rel_info(rel: *mut HostRel, loc_out: *mut c_void) -> SiftF2StorReq {

@@ -154,9 +154,9 @@ pub unsafe extern "C" fn sift_f2_slab_part(
                 );
                 sift_pg_base::pg::error::check_status(st, &ceb)?;
                 if part.is_null() {
-                    return Err(SiftError::Serialization {
+                    return Err(SiftError::new(sift_host::SiftErrorKind::Serialization {
                         msg: format!("the micro-slab of partition {part_id} is gone"),
-                    });
+                    }));
                 }
                 *out = part;
                 Ok(())

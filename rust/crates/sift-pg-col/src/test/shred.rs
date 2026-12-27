@@ -313,9 +313,9 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
                     "cast" => SRC_JSONCAST,
                     "text" => SRC_TEXTIO,
                     _ => {
-                        return Err(SiftError::InvalidParam {
-                            msg: format!("mode is cast or text, not \"{mode_s}\""),
-                        });
+                        return Err(SiftError::invalid(format!(
+                            "mode is cast or text, not \"{mode_s}\""
+                        )));
                     }
                 };
                 let spec = parse_spec(spec_text)?;
@@ -480,11 +480,9 @@ pub unsafe extern "C" fn sift_rs_test_shred_kern_rate(
         {
             let _f = || {
                 if n_in < 4 || iters < 0 {
-                    return Err(SiftError::InvalidParam {
-                        msg:
-                            "sift._test_shred_kern_rate: n must be at least 4 and iters at least 0"
-                                .into(),
-                    });
+                    return Err(SiftError::invalid(
+                        "sift._test_shred_kern_rate: n must be at least 4 and iters at least 0",
+                    ));
                 }
                 let kname = CStr::from_ptr(name).to_str().unwrap_or("");
                 let which = match kname {
@@ -494,9 +492,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_kern_rate(
                     "minmax_f64" => 3,
                     "expand_parents" => 4,
                     _ => {
-                        return Err(SiftError::InvalidParam {
-                            msg: format!("unknown kernel \"{kname}\""),
-                        });
+                        return Err(SiftError::invalid(format!("unknown kernel \"{kname}\"")));
                     }
                 };
                 let n = n_in as usize;

@@ -27,8 +27,8 @@ pub unsafe extern "C" fn sift_rs_selftest_roundtrip(
 ) -> SiftStatus {
     unsafe {
         let f = || {
-            let slot = out.as_mut().ok_or_else(|| SiftError::InvalidParam {
-                msg: "sift_rs_selftest_roundtrip: out pointer must not be null".to_owned(),
+            let slot = out.as_mut().ok_or_else(|| {
+                SiftError::invalid("sift_rs_selftest_roundtrip: out pointer must not be null")
             })?;
             let pc = sift_simd::popcount_u64(x) as u64;
             *slot = x.wrapping_mul(3).wrapping_add(pc);

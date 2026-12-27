@@ -63,11 +63,9 @@ impl ColTriState {
             "auto" => Ok(Self::Auto),
             "on" | "true" | "1" => Ok(Self::On),
             "off" | "false" | "0" => Ok(Self::Off),
-            _ => Err(SiftError::InvalidParam {
-                msg: format!(
-                    "invalid enum value \"{value}\": valid values are \"auto\", \"on\" and \"off\""
-                ),
-            }),
+            _ => Err(SiftError::invalid(format!(
+                "invalid enum value \"{value}\": valid values are \"auto\", \"on\" and \"off\""
+            ))),
         }
     }
 
@@ -157,21 +155,19 @@ impl CompressionAlgo {
             "zstd" => Ok(Self::Zstd(None)),
             _ => {
                 if let Some(lvl_str) = t.strip_prefix("zstd:") {
-                    let lvl: i32 = lvl_str.parse().map_err(|_| SiftError::InvalidParam {
-                        msg: format!("invalid zstd compression level \"{lvl_str}\""),
+                    let lvl: i32 = lvl_str.parse().map_err(|_| {
+                        SiftError::invalid(format!("invalid zstd compression level \"{lvl_str}\""))
                     })?;
                     if !(1..=22).contains(&lvl) {
-                        return Err(SiftError::InvalidParam {
-                            msg: format!("zstd level {lvl} out of range 1..=22"),
-                        });
+                        return Err(SiftError::invalid(format!(
+                            "zstd level {lvl} out of range 1..=22"
+                        )));
                     }
                     Ok(Self::Zstd(Some(lvl)))
                 } else {
-                    Err(SiftError::InvalidParam {
-                        msg: format!(
-                            "invalid compression policy \"{s}\": expected auto, none, lz4, zstd[:1..22], or encodings"
-                        ),
-                    })
+                    Err(SiftError::invalid(format!(
+                        "invalid compression policy \"{s}\": expected auto, none, lz4, zstd[:1..22], or encodings"
+                    )))
                 }
             }
         }

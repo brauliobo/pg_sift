@@ -452,9 +452,7 @@ pub fn decode_tsvector<H: TsvectorHost>(host: &mut H) -> Result<(), SiftError> {
         host.read_datum(4 + i * 4, &mut wbytes)?;
         let (haspos, len, pos) = decode_tsvec_word_entry(u32::from_ne_bytes(wbytes));
         if len > TSVEC_MAXSTRLEN {
-            return Err(SiftError::Invariant {
-                msg: "sift: invalid tsvector lexeme length".to_owned(),
-            });
+            return Err(SiftError::invariant("sift: invalid tsvector lexeme length"));
         }
         if i > 0 {
             host.write_text(b" ")?;
@@ -468,9 +466,9 @@ pub fn decode_tsvector<H: TsvectorHost>(host: &mut H) -> Result<(), SiftError> {
             host.read_datum(data_off + aligned, &mut cnt_bytes)?;
             let npos = u16::from_ne_bytes(cnt_bytes) as usize;
             if npos > TSVEC_MAXNUMPOS {
-                return Err(SiftError::Invariant {
-                    msg: "sift: invalid tsvector position count".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "sift: invalid tsvector position count",
+                ));
             }
             host.read_datum(data_off + aligned + 2, &mut pos_bytes[..npos * 2])?;
             for j in 0..npos {

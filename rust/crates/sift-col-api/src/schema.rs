@@ -239,9 +239,9 @@ impl ColSchema {
     pub fn create(defs: Vec<ColDef>) -> Result<Self, SiftError> {
         let n = defs.len();
         if n == 0 || n > SIFT_COL_MAX_COLS {
-            return Err(SiftError::InvalidParam {
-                msg: format!("schema must have 1..={SIFT_COL_MAX_COLS} leaves, got {n}"),
-            });
+            return Err(SiftError::invalid(format!(
+                "schema must have 1..={SIFT_COL_MAX_COLS} leaves, got {n}"
+            )));
         }
         let mut ngroups = 0usize;
         let mut child_counts = vec![0usize; n];
@@ -254,34 +254,36 @@ impl ColSchema {
 
         for (i, d) in defs.iter().enumerate() {
             if d.id != i as i16 {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("leaf {i} has non-sequential id {}", d.id),
-                });
+                return Err(SiftError::invalid(format!(
+                    "leaf {i} has non-sequential id {}",
+                    d.id
+                )));
             }
             if d.lanes > SIFT_COL_MAX_LANES || d.lane >= SIFT_COL_MAX_LANES {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("leaf {i} lane metadata out of range"),
-                });
+                return Err(SiftError::invalid(format!(
+                    "leaf {i} lane metadata out of range"
+                )));
             }
             if d.kind == ColKind::Group {
                 if d.parent != -1 {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!("group leaf {i} must be top-level (parent == -1)"),
-                    });
+                    return Err(SiftError::invalid(format!(
+                        "group leaf {i} must be top-level (parent == -1)"
+                    )));
                 }
                 ngroups += 1;
             } else if d.parent >= 0 {
                 let p = d.parent as usize;
                 if p >= i || defs[p].kind != ColKind::Group {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!("child leaf {i} parent {p} is not an earlier GROUP leaf"),
-                    });
+                    return Err(SiftError::invalid(format!(
+                        "child leaf {i} parent {p} is not an earlier GROUP leaf"
+                    )));
                 }
                 child_counts[p] += 1;
             } else if d.parent != -1 {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("leaf {i} has invalid parent {}", d.parent),
-                });
+                return Err(SiftError::invalid(format!(
+                    "leaf {i} has invalid parent {}",
+                    d.parent
+                )));
             }
             contain |= d.shape_kind() != 0;
             wide |= d.needs_wide();
@@ -327,10 +329,7 @@ impl ColSchema {
 
     /// Parses a `COLS` schema section (`sift_cschema_parse`).
     pub fn parse(data: &[u8]) -> Result<Self, SiftError> {
-        let bad = |msg: String| SiftError::CorruptIndex {
-            msg,
-            detail: String::new(),
-        };
+        let bad = |msg: String| SiftError::corrupt_index(msg);
         if data.len() < 12 {
             return Err(bad("COLS schema section truncated".to_owned()));
         }

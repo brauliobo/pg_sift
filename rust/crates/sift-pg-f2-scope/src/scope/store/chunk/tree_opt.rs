@@ -52,10 +52,9 @@ fn opt_index_read(
                     if (bytes as usize) > max_bytes
                         || !(bytes as usize).is_multiple_of(size_of::<CScopeOptSubEntry>())
                     {
-                        return Err(SiftError::CorruptIndex {
-                            msg: "invalid cached scope optional stream index size".to_owned(),
-                            detail: String::new(),
-                        });
+                        return Err(SiftError::corrupt_index(
+                            "invalid cached scope optional stream index size",
+                        ));
                     }
                     oc.cnt = bytes / (size_of::<CScopeOptSubEntry>() as u32);
                     ptr::copy_nonoverlapping(

@@ -578,9 +578,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 r.out[0] = res?;
             }
             _ => {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("s1_qual_jsonb: unknown entry {entry}"),
-                });
+                return Err(SiftError::invalid(format!(
+                    "s1_qual_jsonb: unknown entry {entry}"
+                )));
             }
         }
         Ok(())

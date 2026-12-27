@@ -468,10 +468,12 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
         if granule >= (*(*pin).part).hdr.ngranules
             || row >= (*(*pin).gdir.add(granule as usize)).nrows
         {
-            return Err(sift_host::SiftError::CorruptData {
-                msg: "sift: a column delta names a row outside its granule".to_owned(),
-                detail: String::new(),
-            });
+            return Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::CorruptData {
+                    msg: "sift: a column delta names a row outside its granule".to_owned(),
+                    detail: String::new(),
+                },
+            ));
         }
         let mut gb = core::ptr::null_mut();
         crate::host::sift_rs_f2_gcache_get(rel, store, pg.0, granule, &mut gb)?;

@@ -51,9 +51,7 @@ pub fn cb_scan(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     if let Some(res) = scan_direct::try_cb_scan_state(op, a) {
         return res;
     }
-    Err(SiftError::Invariant {
-        msg: format!("unknown cb_scan op {op}"),
-    })
+    Err(SiftError::invariant(format!("unknown cb_scan op {op}")))
 }
 #[inline]
 pub fn cb_sql_stream(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {

@@ -174,9 +174,9 @@ pub unsafe fn sift_rs_fsm_repack_lists(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (Some(env_ref), Some(freed_dst)) = (env.as_ref(), out_freed.as_mut()) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_repack_lists: null env or out_freed".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_fsm_repack_lists: null env or out_freed",
+            ));
         };
         let host = PgRepackHost {
             ctx,
@@ -207,9 +207,9 @@ pub unsafe fn sift_rs_fsm_walk_list(
     out_tail: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let Some(tail_dst) = (unsafe { out_tail.as_mut() }) else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_walk_list: out_tail must not be null".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "sift_rs_fsm_walk_list: out_tail must not be null",
+        ));
     };
     let (tail, entries, pages) = walk_list_pages(
         head,
@@ -311,13 +311,11 @@ pub unsafe fn sift_rs_fsm_eval_quarantine_head(
         )?;
         let out_slice = opt_slice_mut(eligible_out, eligible_cap);
         if elig.len() > out_slice.len() {
-            return Err(SiftError::Range {
-                msg: format!(
-                    "sift_rs_fsm_eval_quarantine_head: {} > cap {}",
-                    elig.len(),
-                    out_slice.len()
-                ),
-            });
+            return Err(SiftError::range(format!(
+                "sift_rs_fsm_eval_quarantine_head: {} > cap {}",
+                elig.len(),
+                out_slice.len()
+            )));
         }
         out_slice[..elig.len()].copy_from_slice(&elig);
         *conflict_dst = conflict;

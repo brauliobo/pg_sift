@@ -161,19 +161,21 @@ pub fn format_part_tail_page(
     full_init: bool,
 ) -> Result<u32, SiftError> {
     if data.version != SIFT_PART_TAIL_VER_LEGACY && data.version != SIFT_PART_TAIL_VER {
-        return Err(SiftError::InvalidParam {
-            msg: format!("unsupported PTAL version {}", data.version),
-        });
+        return Err(SiftError::invalid(format!(
+            "unsupported PTAL version {}",
+            data.version
+        )));
     }
     if !data.col_delta.is_sane() {
-        return Err(SiftError::InvalidParam {
-            msg: "PartTail contains an invalid SiftColDeltaAnchor".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "PartTail contains an invalid SiftColDeltaAnchor",
+        ));
     }
     if data.version == SIFT_PART_TAIL_VER && (data.l0_bounds.flags & !SIFT_L0B_FLAGS_KNOWN) != 0 {
-        return Err(SiftError::InvalidParam {
-            msg: format!("unknown SiftL0Bounds flags 0x{:x}", data.l0_bounds.flags),
-        });
+        return Err(SiftError::invalid(format!(
+            "unknown SiftL0Bounds flags 0x{:x}",
+            data.l0_bounds.flags
+        )));
     }
 
     let mut pw = if full_init {
@@ -208,53 +210,41 @@ pub fn decode_part_tail_page(
     let payload = reader.payload();
     let data = SiftPartTailPageData::decode(payload)?;
     if data.magic != SIFT_PART_TAIL_MAGIC {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {}: PartTail magic 0x{:08x} mismatch.",
-                blk.as_u32(),
-                data.magic
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: PartTail magic 0x{:08x} mismatch.",
+            blk.as_u32(),
+            data.magic
+        )));
     }
     let expect_used = match data.version {
         SIFT_PART_TAIL_VER_LEGACY => SIFT_PART_TAIL_LEGACY_SIZE,
         SIFT_PART_TAIL_VER => SIFT_PART_TAIL_SIZE,
         other => {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {}: unsupported PartTail version {other}.",
-                    blk.as_u32()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {}: unsupported PartTail version {other}.",
+                blk.as_u32()
+            )));
         }
     };
     if payload.len() != expect_used || data.flags != 0 || data.reserved != 0 {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {}: PartTail header invalid (used={} expected={expect_used} flags={}).",
-                blk.as_u32(),
-                payload.len(),
-                data.flags
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: PartTail header invalid (used={} expected={expect_used} flags={}).",
+            blk.as_u32(),
+            payload.len(),
+            data.flags
+        )));
     }
     if !data.col_delta.is_sane() {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {}: PartTail column delta anchor invalid.",
-                blk.as_u32()
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: PartTail column delta anchor invalid.",
+            blk.as_u32()
+        )));
     }
     if data.version == SIFT_PART_TAIL_VER && (data.l0_bounds.flags & !SIFT_L0B_FLAGS_KNOWN) != 0 {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {}: PartTail L0 bounds flags invalid.", blk.as_u32()),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: PartTail L0 bounds flags invalid.",
+            blk.as_u32()
+        )));
     }
 
     Ok(PartTailView {

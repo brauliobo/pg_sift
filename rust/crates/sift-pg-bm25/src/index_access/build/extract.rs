@@ -78,9 +78,9 @@ impl BuildTextBuf {
         unsafe {
             let max_alloc = bm25a_max_alloc_size();
             if src.len() >= max_alloc.saturating_sub(self.len) {
-                return Err(SiftError::Invariant {
-                    msg: "sift: a build document exceeds the maximum text size".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "sift: a build document exceeds the maximum text size",
+                ));
             }
             if !self.file.is_null() {
                 if !src.is_empty() {
@@ -212,9 +212,9 @@ pub(crate) fn extract_varlena(out: &mut BuildTextBuf, val: u64) -> Result<(), Si
         if info.codec >= 0 {
             let mut hdr = [0u8; 4];
             if !tin.read_exact(&mut hdr)? {
-                return Err(SiftError::Invariant {
-                    msg: "sift: truncated toast header for build".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "sift: truncated toast header for build",
+                ));
             }
         }
     } else {
@@ -232,9 +232,9 @@ pub(crate) fn extract_varlena(out: &mut BuildTextBuf, val: u64) -> Result<(), Si
             },
         )?;
         if !ok {
-            return Err(SiftError::Invariant {
-                msg: "sift: invalid compressed toast input for build".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "sift: invalid compressed toast input for build",
+            ));
         }
         bm25a_mem_sample();
     } else {
@@ -243,9 +243,9 @@ pub(crate) fn extract_varlena(out: &mut BuildTextBuf, val: u64) -> Result<(), Si
             let count = (BLCKSZ_BUF as c_int).min(tin.len - tin.off) as usize;
             check_interrupts()?;
             if !tin.read_exact(&mut bytes[..count])? {
-                return Err(SiftError::Invariant {
-                    msg: "sift: truncated toast input for build".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "sift: truncated toast input for build",
+                ));
             }
             out.write(&bytes[..count])?;
         }
@@ -270,9 +270,9 @@ impl<'a> BuildDatumSrc<'a> {
     fn read_at(&mut self, mut off: i32, dst: &mut [u8]) -> Result<(), SiftError> {
         let total = self.flat.map_or(self.spool.len, |f| f.len()) as i32;
         if off < 0 || off > total || dst.len() as i32 > total - off {
-            return Err(SiftError::Invariant {
-                msg: "sift: invalid native build key offset".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "sift: invalid native build key offset",
+            ));
         }
         if let Some(flat) = self.flat {
             let u = off as usize;
@@ -480,9 +480,7 @@ impl DocSortState {
         }
         let slice = unsafe { opt_slice(p, len) };
         if !decode_event(slice, &mut self.event) {
-            return Err(SiftError::Invariant {
-                msg: "sift: invalid term in document sort".to_owned(),
-            });
+            return Err(SiftError::invariant("sift: invalid term in document sort"));
         }
         self.has_event = true;
         Ok(true)

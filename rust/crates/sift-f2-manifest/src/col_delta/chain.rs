@@ -76,10 +76,10 @@ pub(crate) fn decode_col_delta_page(
         || (hdr.flags & !SIFT_CDPG_KNOWN) != 0
         || hdr.chain_pages == 0
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {}: invalid ColDelta page header.", blk.as_u32()),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: invalid ColDelta page header.",
+            blk.as_u32()
+        )));
     }
     let mut records = Vec::with_capacity(usize::from(hdr.nentries));
     let mut off = SIFT_COL_DELTA_HDR_SIZE;
@@ -89,14 +89,11 @@ pub(crate) fn decode_col_delta_page(
         off += len;
     }
     if off != payload.len() {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {}: ColDelta page trailing bytes ({off} != {}).",
-                blk.as_u32(),
-                payload.len()
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: ColDelta page trailing bytes ({off} != {}).",
+            blk.as_u32(),
+            payload.len()
+        )));
     }
     Ok(DecodedColDeltaPage {
         blk,
@@ -127,25 +124,22 @@ pub(crate) fn decode_col_delta_dir_page(
         || payload.len() != SIFT_CDDIR_HDR_SIZE + n * SIFT_CDDIR_ENTRY_SIZE
         || hdr.total_delta_pages < hdr.nentries
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {}: invalid ColDeltaDir page header.", blk.as_u32()),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: invalid ColDeltaDir page header.",
+            blk.as_u32()
+        )));
     }
     let mut entries = Vec::with_capacity(n);
     for i in 0..n {
         let off = SIFT_CDDIR_HDR_SIZE + i * SIFT_CDDIR_ENTRY_SIZE;
         let e = SiftColDeltaDirEntry::decode(&payload[off..off + SIFT_CDDIR_ENTRY_SIZE])?;
         if !BlockNo::new(e.blkno).is_valid() || (e.flags & !SIFT_CDD_FLAGS_KNOWN) != 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {}: ColDeltaDir entry {i} invalid (blkno={} flags=0x{:x}).",
-                    blk.as_u32(),
-                    e.blkno,
-                    e.flags
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {}: ColDeltaDir entry {i} invalid (blkno={} flags=0x{:x}).",
+                blk.as_u32(),
+                e.blkno,
+                e.flags
+            )));
         }
         entries.push(e);
     }
@@ -178,10 +172,9 @@ pub fn read_col_delta_chain<H: Host>(
         return Ok(ColDeltaChain::default());
     }
     if !anchor.is_sane() {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Partition {part_id}: insane SiftColDeltaAnchor."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Partition {part_id}: insane SiftColDeltaAnchor."
+        )));
     }
     let limit = max_pages.max(usize::from(anchor.npages) + 16);
 
@@ -212,26 +205,20 @@ pub fn read_col_delta_chain<H: Host>(
         for dp in &dir_pages {
             running += dp.hdr.nentries;
             if dp.hdr.total_delta_pages != running {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Block {}: CDDR total_delta_pages {} != running {running}.",
-                        dp.blk.as_u32(),
-                        dp.hdr.total_delta_pages
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {}: CDDR total_delta_pages {} != running {running}.",
+                    dp.blk.as_u32(),
+                    dp.hdr.total_delta_pages
+                )));
             }
             all_entries.extend_from_slice(&dp.entries);
         }
         if all_entries.len() != usize::from(anchor.npages) {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Partition {part_id}: CDDR lists {} pages, anchor says {}.",
-                    all_entries.len(),
-                    anchor.npages
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Partition {part_id}: CDDR lists {} pages, anchor says {}.",
+                all_entries.len(),
+                anchor.npages
+            )));
         }
         let mut pages = Vec::new();
         for e in &all_entries {
@@ -271,14 +258,11 @@ pub fn read_col_delta_chain<H: Host>(
         let _ = chain_reader.walk(head, &spec, |blk, raw| {
             let dp = decode_col_delta_page(raw, blk, part_id)?;
             if dp.hdr.chain_pages != expect_depth {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Block {}: ColDelta depth {} != expected {expect_depth}.",
-                        blk.as_u32(),
-                        dp.hdr.chain_pages
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {}: ColDelta depth {} != expected {expect_depth}.",
+                    blk.as_u32(),
+                    dp.hdr.chain_pages
+                )));
             }
             let prev = BlockNo::new(dp.hdr.prev_blk);
             expect_depth = expect_depth.saturating_sub(1);
@@ -286,14 +270,11 @@ pub fn read_col_delta_chain<H: Host>(
             Ok(prev)
         })?;
         if pages.len() != usize::from(anchor.npages) {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Partition {part_id}: flat ColDelta chain holds {} pages, anchor says {}.",
-                    pages.len(),
-                    anchor.npages
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Partition {part_id}: flat ColDelta chain holds {} pages, anchor says {}.",
+                pages.len(),
+                anchor.npages
+            )));
         }
         pages.reverse();
         let total = pages.len();

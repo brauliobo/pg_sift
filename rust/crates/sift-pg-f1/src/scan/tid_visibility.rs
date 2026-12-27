@@ -70,10 +70,9 @@ fn keyed_walk_offs(
     for k in 0..n {
         let o = ckeyed_get(w.op, w.oleft, u64::from(row + k) * u64::from(w.bwo), w.bwo);
         if o >= MAX_HEAP_TUPLES_PER_PAGE || (k > 0 && o <= prev) {
-            return Err(SiftError::CorruptIndex {
-                msg: "keyed unit offset order is corrupted".into(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "keyed unit offset order is corrupted",
+            ));
         }
         offs[k as usize] = (o + 1) as u16;
         prev = o;

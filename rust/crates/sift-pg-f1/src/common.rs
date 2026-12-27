@@ -33,10 +33,7 @@ pub(crate) fn append_bitmap(dst: &mut [u64], at: u32, src: &[u64], bits: u32) {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn corrupt_err(msg: impl Into<String>) -> SiftError {
-    SiftError::CorruptData {
-        msg: msg.into(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_data(msg)
 }
 
 #[cfg(feature = "host-pg")]
@@ -48,20 +45,14 @@ pub fn corrupt_data_err(msg: impl Into<String>) -> SiftError {
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn corrupt_other_err(msg: impl Into<String>) -> SiftError {
-    SiftError::CorruptOtherData {
-        msg: msg.into(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_other_data(msg)
 }
 
 #[cfg(feature = "host-pg")]
 #[allow(dead_code)]
 #[inline]
 pub fn corrupt_index_err(msg: impl Into<String>, detail: impl Into<String>) -> SiftError {
-    SiftError::CorruptIndex {
-        msg: msg.into(),
-        detail: detail.into(),
-    }
+    SiftError::corrupt_index(msg).with_detail(detail.into())
 }
 
 #[cfg(feature = "host-pg")]
@@ -71,34 +62,26 @@ pub fn limit_err(
     detail: impl Into<String>,
     hint: impl Into<String>,
 ) -> SiftError {
-    SiftError::Limit {
-        msg: msg.into(),
-        detail: detail.into(),
-        hint: hint.into(),
-    }
+    SiftError::limit(msg, hint).with_detail(detail.into())
 }
 
 #[cfg(feature = "host-pg")]
 #[allow(dead_code)]
 #[inline]
 pub fn invalid_err(msg: impl Into<String>) -> SiftError {
-    SiftError::InvalidParam { msg: msg.into() }
+    SiftError::invalid(msg)
 }
 
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn invariant_err(msg: impl Into<String>) -> SiftError {
-    SiftError::Invariant { msg: msg.into() }
+    SiftError::invariant(msg)
 }
 
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn unsupported_err(msg: impl Into<String>, hint: impl Into<String>) -> SiftError {
-    SiftError::Unsupported {
-        msg: msg.into(),
-        detail: String::new(),
-        hint: hint.into(),
-    }
+    SiftError::unsupported(msg, hint)
 }
 
 #[cfg(feature = "host-pg")]
@@ -121,10 +104,7 @@ pub fn check_host_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
 fn check_pg_alloc_ptr(p: *mut c_void, eb: &SiftErrBuf) -> Result<*mut c_void, SiftError> {
     if p.is_null() {
         if eb.status == 0 {
-            return Err(SiftError::Oom {
-                msg: "out of memory".to_owned(),
-                hint: String::new(),
-            });
+            return Err(SiftError::oom("out of memory", String::new()));
         }
         return Err(err_from_buf(SiftStatus::from_u32(eb.status), eb));
     }

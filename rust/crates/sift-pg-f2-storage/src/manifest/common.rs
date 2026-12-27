@@ -29,14 +29,11 @@ pub(crate) fn check_c_interrupts() -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) unsafe fn req_ref<'a, T>(p: *const T, fn_name: &str) -> Result<&'a T, SiftError> {
-    unsafe { p.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: format!("{fn_name}: null pointer"),
-    })
+    unsafe { p.as_ref() }.ok_or_else(|| SiftError::invalid(format!("{fn_name}: null pointer")))
 }
 pub(crate) unsafe fn req_mut<'a, T>(p: *mut T, fn_name: &str) -> Result<&'a mut T, SiftError> {
-    unsafe { p.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: format!("{fn_name}: null output pointer"),
-    })
+    unsafe { p.as_mut() }
+        .ok_or_else(|| SiftError::invalid(format!("{fn_name}: null output pointer")))
 }
 pub(crate) unsafe fn opt_page_mut<'a>(
     page: *mut u8,
@@ -57,9 +54,9 @@ pub(crate) unsafe fn page_ref_and_out<'a, T>(
 }
 pub(crate) fn require_rel(rel: *mut HostRel, fn_name: &str) -> Result<RelHandle, SiftError> {
     if rel.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: format!("{fn_name}: relation handle must not be null"),
-        });
+        return Err(SiftError::invalid(format!(
+            "{fn_name}: relation handle must not be null"
+        )));
     }
     Ok(RelHandle::from_raw(rel))
 }
@@ -68,9 +65,9 @@ pub(crate) unsafe fn page_ref<'a>(
     fn_name: &str,
 ) -> Result<&'a [u8; SIFT_RS_BLCKSZ], SiftError> {
     if page.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: format!("{fn_name}: page pointer must not be null"),
-        });
+        return Err(SiftError::invalid(format!(
+            "{fn_name}: page pointer must not be null"
+        )));
     }
     Ok(unsafe { &*page.cast::<[u8; SIFT_RS_BLCKSZ]>() })
 }
@@ -79,9 +76,9 @@ pub(crate) unsafe fn page_mut<'a>(
     fn_name: &str,
 ) -> Result<&'a mut [u8; SIFT_RS_BLCKSZ], SiftError> {
     if page.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: format!("{fn_name}: page pointer must not be null"),
-        });
+        return Err(SiftError::invalid(format!(
+            "{fn_name}: page pointer must not be null"
+        )));
     }
     Ok(unsafe { &mut *page.cast::<[u8; SIFT_RS_BLCKSZ]>() })
 }
@@ -94,9 +91,9 @@ pub(crate) unsafe fn in_slice<'a, T>(
         return Ok(&[]);
     }
     if ptr.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: format!("{label}: pointer must not be null"),
-        });
+        return Err(SiftError::invalid(format!(
+            "{label}: pointer must not be null"
+        )));
     }
     Ok(unsafe { core::slice::from_raw_parts(ptr, n) })
 }
@@ -109,23 +106,21 @@ pub(crate) unsafe fn write_out_slice<T: Copy>(
 ) -> Result<(), SiftError> {
     unsafe {
         let Some(n_dst) = out_n.as_mut() else {
-            return Err(SiftError::InvalidParam {
-                msg: format!("{fn_name}: out_n must not be null"),
-            });
+            return Err(SiftError::invalid(format!(
+                "{fn_name}: out_n must not be null"
+            )));
         };
         if items.len() > out_cap {
-            return Err(SiftError::Range {
-                msg: format!(
-                    "{fn_name}: {} items exceed output capacity {out_cap}",
-                    items.len()
-                ),
-            });
+            return Err(SiftError::range(format!(
+                "{fn_name}: {} items exceed output capacity {out_cap}",
+                items.len()
+            )));
         }
         if !items.is_empty() {
             if out.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("{fn_name}: out must not be null"),
-                });
+                return Err(SiftError::invalid(format!(
+                    "{fn_name}: out must not be null"
+                )));
             }
             sift_pg_base::guard::write_slice(out, items.as_ref());
         }
@@ -154,28 +149,19 @@ pub(crate) const fn sift_tid_block_bit(tid: u64) -> u64 {
 }
 #[inline]
 pub(crate) fn corrupt_err(msg: impl Into<String>) -> SiftError {
-    SiftError::CorruptIndex {
-        msg: msg.into(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_index(msg)
 }
 #[inline]
 pub(crate) fn corrupt_index_err(msg: impl Into<String>) -> SiftError {
-    SiftError::CorruptIndex {
-        msg: msg.into(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_index(msg)
 }
 #[inline]
 pub(crate) fn internal_err(msg: impl Into<String>) -> SiftError {
-    SiftError::Invariant { msg: msg.into() }
+    SiftError::invariant(msg)
 }
 #[inline]
 pub(crate) fn oom_err() -> SiftError {
-    SiftError::Oom {
-        msg: "out of memory".to_owned(),
-        hint: String::new(),
-    }
+    SiftError::oom("out of memory", String::new())
 }
 #[inline]
 pub(crate) fn err_from_buf_u32(raw: u32, eb: &SiftErrBuf) -> SiftError {

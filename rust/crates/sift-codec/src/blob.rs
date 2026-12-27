@@ -59,9 +59,9 @@ pub fn encode_strs<H: Host>(
 ) -> Result<(), SiftError> {
     check_policy_host(*pol, host)?;
     if offsets.is_empty() {
-        return Err(SiftError::InvalidParam {
-            msg: "string offsets must have at least 1 entry (n + 1)".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "string offsets must have at least 1 entry (n + 1)",
+        ));
     }
     let n = offsets.len() - 1;
     let n32 = u32::try_from(n).map_err(|_| {
@@ -80,16 +80,12 @@ pub fn encode_strs<H: Host>(
     let base_off = offsets[0] as usize;
     let end_off = offsets[n] as usize;
     if end_off < base_off || end_off > bytes.len() {
-        return Err(SiftError::InvalidParam {
-            msg: "string offsets out of bounds".to_owned(),
-        });
+        return Err(SiftError::invalid("string offsets out of bounds"));
     }
     let mut lens = Vec::with_capacity(n);
     for i in 0..n {
         if offsets[i + 1] < offsets[i] {
-            return Err(SiftError::InvalidParam {
-                msg: "string offsets are not monotonic".to_owned(),
-            });
+            return Err(SiftError::invalid("string offsets are not monotonic"));
         }
         lens.push(i64::from(offsets[i + 1] - offsets[i]));
     }
@@ -248,9 +244,7 @@ pub fn encode_bits<H: Host>(
     check_policy_host(*pol, host)?;
     let nw = bit_words(nbits);
     if words.len() < nw {
-        return Err(SiftError::InvalidParam {
-            msg: "bit vector words shorter than nbits".to_owned(),
-        });
+        return Err(SiftError::invalid("bit vector words shorter than nbits"));
     }
     let mut set = 0u64;
     for (i, &word) in words.iter().take(nw).enumerate() {

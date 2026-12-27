@@ -151,14 +151,12 @@ impl CcPolicy {
         }
 
         if ntok == 0 {
-            return Err(SiftError::InvalidParam {
-                msg: "empty compression".to_owned(),
-            });
+            return Err(SiftError::invalid("empty compression"));
         }
         if saw_none && ntok > 1 {
-            return Err(SiftError::InvalidParam {
-                msg: "none cannot be combined with other compression settings".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "none cannot be combined with other compression settings",
+            ));
         }
         if p.explicit_encs && matches!(p.mode, CcMode::Auto) {
             p.alg = CcAlg::None;
@@ -230,15 +228,15 @@ fn parse_alg(tok: &str, p: &mut CcPolicy) -> Result<(), SiftError> {
         "lz4" => (CcAlg::Lz4, 12i64),
         "zstd" => (CcAlg::Zstd, 22i64),
         _ => {
-            return Err(SiftError::InvalidParam {
-                msg: "unknown compression: expected auto, none, lz4[:N], zstd[:N] or for, delta, rle, dict, alp joined by '+'".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "unknown compression: expected auto, none, lz4[:N], zstd[:N] or for, delta, rle, dict, alp joined by '+'",
+            ));
         }
     };
     if matches!(p.mode, CcMode::Layer) {
-        return Err(SiftError::InvalidParam {
-            msg: "more than one general-purpose algorithm".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "more than one general-purpose algorithm",
+        ));
     }
     let level = if let Some(r) = rest {
         let parsed = r.parse::<i64>().ok();
@@ -250,9 +248,7 @@ fn parse_alg(tok: &str, p: &mut CcPolicy) -> Result<(), SiftError> {
                 } else {
                     "zstd level must be a number between 1 and 22"
                 };
-                return Err(SiftError::InvalidParam {
-                    msg: msg.to_owned(),
-                });
+                return Err(SiftError::invalid(msg.to_owned()));
             }
         }
     } else {
@@ -325,9 +321,7 @@ pub fn policy_for_columns(
         if let Some(eq_pos) = find_unquoted(ent, b'=') {
             let col_raw = ent[..eq_pos].trim_end_matches(' ');
             if col_raw.is_empty() || col_raw == "\"\"" {
-                return Err(SiftError::InvalidParam {
-                    msg: "empty column name before '='".to_owned(),
-                });
+                return Err(SiftError::invalid("empty column name before '='"));
             }
             let pol = CcPolicy::parse(&ent[eq_pos + 1..])?;
             if !colnames.is_empty() {
@@ -336,9 +330,7 @@ pub fn policy_for_columns(
             }
         } else {
             if have_default {
-                return Err(SiftError::InvalidParam {
-                    msg: "more than one default compression".to_owned(),
-                });
+                return Err(SiftError::invalid("more than one default compression"));
             }
             def = CcPolicy::parse(ent)?;
             have_default = true;

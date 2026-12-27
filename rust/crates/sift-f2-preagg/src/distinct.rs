@@ -532,14 +532,14 @@ pub(crate) fn retract_int_distinct(
         if m == SIFT_PDIST_MULT_SAT && k > 0 {
             sat_touched = true;
             if k > 2 {
-                return Err(SiftError::InvalidParam {
-                    msg: "cannot retract > 2 copies from saturated distinct entry".to_owned(),
-                });
+                return Err(SiftError::invalid(
+                    "cannot retract > 2 copies from saturated distinct entry",
+                ));
             }
         } else if k > m {
-            return Err(SiftError::InvalidParam {
-                msg: "retraction count exceeds distinct multiplicity".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "retraction count exceeds distinct multiplicity",
+            ));
         } else {
             m -= k;
         }
@@ -548,9 +548,9 @@ pub(crate) fn retract_int_distinct(
         }
     }
     if t != taken.len() {
-        return Err(SiftError::InvalidParam {
-            msg: "retracted distinct value not present in set".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "retracted distinct value not present in set",
+        ));
     }
     let new_ref = write_sorted_int_set(out_dist, kept);
     Ok((new_ref, sat_touched))

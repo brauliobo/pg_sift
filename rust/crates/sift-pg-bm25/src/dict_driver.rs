@@ -307,9 +307,7 @@ pub unsafe fn sift_rs_dr_samples(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (dr, ops_v) = (&mut (*d).0, *ops);
-        let cb = visit_try.ok_or_else(|| SiftError::Invariant {
-            msg: "missing sample callback".to_owned(),
-        })?;
+        let cb = visit_try.ok_or_else(|| SiftError::invariant("missing sample callback"))?;
         let mut host = ReadHostAdapter { ctx, ops: ops_v };
         dr.samples(&mut host, max_samples.max(1) as usize, |t, post, cnt| {
             let mut eb = SiftErrBuf::default();
@@ -359,12 +357,8 @@ pub unsafe fn sift_rs_dr_visit_block(
     unsafe {
         let _f = || {
             let (dr, ops_v) = (&(*d).0, *ops);
-            let mcb = match_try.ok_or_else(|| SiftError::Invariant {
-                msg: "missing match_try".to_owned(),
-            })?;
-            let vcb = visit_try.ok_or_else(|| SiftError::Invariant {
-                msg: "missing visit_try".to_owned(),
-            })?;
+            let mcb = match_try.ok_or_else(|| SiftError::invariant("missing match_try"))?;
+            let vcb = visit_try.ok_or_else(|| SiftError::invariant("missing visit_try"))?;
             let mut host = ReadHostAdapter { ctx, ops: ops_v };
             let mut buf = Vec::new();
             let cont = dr.visit_block_matching(

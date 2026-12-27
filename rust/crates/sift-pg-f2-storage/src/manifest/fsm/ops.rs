@@ -283,9 +283,9 @@ pub(crate) unsafe fn sift_rs_fsm_plan_host_move(
 ) -> Result<(), SiftError> {
     let rel_h = require_rel(rel, "sift_rs_fsm_plan_host_move")?;
     let Some(dst) = (unsafe { out.as_mut() }) else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_plan_host_move: out must not be null".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "sift_rs_fsm_plan_host_move: out must not be null",
+        ));
     };
     *dst = CRsHostMovePlan {
         owner_blk: BlockNo::INVALID.as_u32(),
@@ -315,9 +315,9 @@ pub unsafe fn sift_rs_fsm_list_insert_sorted(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let Some(taken_dst) = out_taken.as_mut() else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_list_insert_sorted: out_taken must not be null".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_fsm_list_insert_sorted: out_taken must not be null",
+            ));
         };
         if n <= 0 {
             *taken_dst = 0;
@@ -382,9 +382,9 @@ pub unsafe fn sift_rs_fsm_eval_struct_head_drain(
         let root_buf = page_ref(root_page, "sift_rs_fsm_eval_struct_head_drain")?;
         let head_buf = page_ref(head_page, "sift_rs_fsm_eval_struct_head_drain")?;
         let Some(dst) = out.as_mut() else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_eval_struct_head_drain: out must not be null".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_fsm_eval_struct_head_drain: out must not be null",
+            ));
         };
         let root = FsmRootPage::decode(root_buf)?;
         let mut head = FsmListPage::decode(head_buf, SIFT_FSM_CLASS_STRUCT_Q)?;

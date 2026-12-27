@@ -232,10 +232,10 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
                     let mut ok = false;
                     unit_tally_cb(rec, len, sc, ch, by, &mut ok);
                     if !ok {
-                        return Err(SiftError::CorruptIndex {
-                            msg: format!("Unit {u} of segment {} does not parse.", e.seg_gen),
-                            detail: String::new(),
-                        });
+                        return Err(SiftError::corrupt_index(format!(
+                            "Unit {u} of segment {} does not parse.",
+                            e.seg_gen
+                        )));
                     }
                 }
                 for c in 0..ncols {

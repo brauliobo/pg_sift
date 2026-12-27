@@ -146,16 +146,11 @@ fn merge_sorted(a: &[f64], b: &[f64]) -> Vec<f64> {
 }
 
 pub(super) fn corrupt(msg: &'static str) -> SiftError {
-    SiftError::CorruptData {
-        msg: msg.to_owned(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_data(msg.to_owned())
 }
 
 pub(super) fn invalid_param(msg: &'static str) -> SiftError {
-    SiftError::InvalidParam {
-        msg: msg.to_owned(),
-    }
+    SiftError::invalid(msg.to_owned())
 }
 
 /// KLL quantile sketch over `f64` values (with `i64` convenience ingestion).

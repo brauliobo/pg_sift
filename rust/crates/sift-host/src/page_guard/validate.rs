@@ -118,13 +118,11 @@ pub fn set_page_used(page: &mut [u8; SIFT_RS_BLCKSZ], used: u16) -> Result<(), S
     let upper = page_pd_upper(page);
     let lower = SIFT_PAGE_DATA_OFFSET
         .checked_add(used)
-        .ok_or_else(|| SiftError::Range {
-            msg: format!("page used length {used} overflows u16"),
-        })?;
+        .ok_or_else(|| SiftError::range(format!("page used length {used} overflows u16")))?;
     if lower > upper {
-        return Err(SiftError::Invariant {
-            msg: format!("pd_lower ({lower}) exceeds pd_upper ({upper})"),
-        });
+        return Err(SiftError::invariant(format!(
+            "pd_lower ({lower}) exceeds pd_upper ({upper})"
+        )));
     }
     write_u16_le(page, 12, lower);
     Ok(())
@@ -146,12 +144,10 @@ pub(crate) fn check_sift_page_layout(
         || upper > special
         || (upper != special && ty != SIFT_PT_FSM_META)
     {
-        return Err(SiftError::Invariant {
-            msg: format!(
-                "block {}: invalid Sift page layout (pd_lower={lower}, pd_upper={upper}, pd_special={special}, type={ty})",
-                blkno.as_u32()
-            ),
-        });
+        return Err(SiftError::invariant(format!(
+            "block {}: invalid Sift page layout (pd_lower={lower}, pd_upper={upper}, pd_special={special}, type={ty})",
+            blkno.as_u32()
+        )));
     }
     Ok(())
 }
@@ -174,41 +170,33 @@ pub(crate) fn check_sift_page_write(
         || a_upper > a_special
         || (a_upper != b_upper && a_type != SIFT_PT_FSM_META)
     {
-        return Err(SiftError::Invariant {
-            msg: format!(
-                "block {}: the page header's pd_special or pd_upper changed",
-                blkno.as_u32()
-            ),
-        });
+        return Err(SiftError::invariant(format!(
+            "block {}: the page header's pd_special or pd_upper changed",
+            blkno.as_u32()
+        )));
     }
     if a_lower < SIFT_PAGE_DATA_OFFSET || a_lower > a_upper {
-        return Err(SiftError::Invariant {
-            msg: format!(
-                "block {}: pd_lower ({a_lower}) lies outside the payload of the page",
-                blkno.as_u32()
-            ),
-        });
+        return Err(SiftError::invariant(format!(
+            "block {}: pd_lower ({a_lower}) lies outside the payload of the page",
+            blkno.as_u32()
+        )));
     }
     let sp = a_special as usize;
     if before[sp..] != after[sp..] {
-        return Err(SiftError::Invariant {
-            msg: format!(
-                "block {}: a byte of the special space changed",
-                blkno.as_u32()
-            ),
-        });
+        return Err(SiftError::invariant(format!(
+            "block {}: a byte of the special space changed",
+            blkno.as_u32()
+        )));
     }
     let lo = a_lower as usize;
     let hi = a_upper as usize;
     if before[lo..hi] != after[lo..hi] {
         for (&b, &a) in before[lo..hi].iter().zip(after[lo..hi].iter()) {
             if a != b && a != 0 {
-                return Err(SiftError::Invariant {
-                    msg: format!(
-                        "block {}: a byte past pd_lower was written, which generic WAL does not carry",
-                        blkno.as_u32()
-                    ),
-                });
+                return Err(SiftError::invariant(format!(
+                    "block {}: a byte past pd_lower was written, which generic WAL does not carry",
+                    blkno.as_u32()
+                )));
             }
         }
     }

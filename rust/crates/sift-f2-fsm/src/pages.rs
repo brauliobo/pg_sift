@@ -113,10 +113,11 @@ impl FsmRootPage {
             ));
         }
         if meta.magic != SIFT_FSM_MAGIC || meta.version != SIFT_FSM_VERSION {
-            return Err(SiftError::CorruptIndex {
-                msg: "The allocator root (block 1) is damaged.".to_owned(),
-                detail: format!("magic=0x{:08x} version={}", meta.magic, meta.version),
-            });
+            return Err(
+                SiftError::corrupt_index("The allocator root (block 1) is damaged.").with_detail(
+                    format!("magic=0x{:08x} version={}", meta.magic, meta.version),
+                ),
+            );
         }
 
         let pd_upper = usize::from(reader.header().pd_upper);
@@ -127,23 +128,24 @@ impl FsmRootPage {
         } else if pd_upper == struct_upper {
             false
         } else {
-            return Err(SiftError::CorruptIndex {
-                msg: "The allocator root (block 1) is damaged.".to_owned(),
-                detail: format!("unexpected pd_upper={pd_upper}"),
-            });
+            return Err(
+                SiftError::corrupt_index("The allocator root (block 1) is damaged.")
+                    .with_detail(format!("unexpected pd_upper={pd_upper}")),
+            );
         };
 
         let nslabs = le_u32(payload, SIFT_FSM_SLABS_OFF) as usize;
         let chain = le_u32(payload, SIFT_FSM_SLABS_OFF + 4);
         let expected_used = SIFT_FSM_SLAB_ARRAY_OFF + nslabs * SIFT_FSM_SLAB_SIZE;
         if reader.used() != expected_used {
-            return Err(SiftError::CorruptIndex {
-                msg: "The allocator root (block 1) is damaged.".to_owned(),
-                detail: format!(
-                    "used={} != expected {expected_used} for {nslabs} slabs",
-                    reader.used()
+            return Err(
+                SiftError::corrupt_index("The allocator root (block 1) is damaged.").with_detail(
+                    format!(
+                        "used={} != expected {expected_used} for {nslabs} slabs",
+                        reader.used()
+                    ),
                 ),
-            });
+            );
         }
         reader.verify_sum()?;
 
@@ -153,10 +155,10 @@ impl FsmRootPage {
             SIFT_FSM_ROOT_SLABS_V3
         };
         if nslabs > cap {
-            return Err(SiftError::CorruptIndex {
-                msg: "The allocator root (block 1) is damaged.".to_owned(),
-                detail: format!("nslabs={nslabs} exceeds capacity {cap}"),
-            });
+            return Err(
+                SiftError::corrupt_index("The allocator root (block 1) is damaged.")
+                    .with_detail(format!("nslabs={nslabs} exceeds capacity {cap}")),
+            );
         }
 
         let mut slabs = Vec::with_capacity(nslabs);
@@ -198,12 +200,10 @@ impl FsmRootPage {
     pub fn encode_into(&self, page: &mut [u8; BLCKSZ], full_init: bool) -> Result<u32, SiftError> {
         let cap = self.max_root_slabs();
         if self.slabs.len() > cap {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "root slab count {} exceeds capacity {cap}",
-                    self.slabs.len()
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "root slab count {} exceeds capacity {cap}",
+                self.slabs.len()
+            )));
         }
         let used = SIFT_FSM_SLAB_ARRAY_OFF + self.slabs.len() * SIFT_FSM_SLAB_SIZE;
         let upper = SIFT_PAGE_DATA_OFFSET
@@ -260,44 +260,34 @@ impl FsmChainPage {
 
         let payload = reader.payload();
         if payload.len() < SIFT_FSM_CHAIN_SLAB_ARRAY_OFF {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The page of metadata slabs at block {} is damaged.",
-                    blk.as_u32()
-                ),
-                detail: "chain page truncated".to_owned(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The page of metadata slabs at block {} is damaged.",
+                blk.as_u32()
+            ))
+            .with_detail("chain page truncated"));
         }
         let hdr = SiftFsmChainHeader::decode(payload)?;
         if hdr.magic != SIFT_FSM_CHAIN_MAGIC {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The page of metadata slabs at block {} is damaged.",
-                    blk.as_u32()
-                ),
-                detail: format!("bad magic 0x{:08x}", hdr.magic),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The page of metadata slabs at block {} is damaged.",
+                blk.as_u32()
+            ))
+            .with_detail(format!("bad magic 0x{:08x}", hdr.magic)));
         }
         let nslabs = le_u32(payload, SIFT_FSM_CHAIN_HDR_SIZE) as usize;
         let chain = le_u32(payload, SIFT_FSM_CHAIN_HDR_SIZE + 4);
         if nslabs == 0 || nslabs > SIFT_FSM_CHAIN_SLABS {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The page of metadata slabs at block {} is damaged.",
-                    blk.as_u32()
-                ),
-                detail: format!("invalid chain nslabs={nslabs}"),
-            });
+            return Err(Self::damaged_slab_page(
+                blk.as_u32(),
+                format!("invalid chain nslabs={nslabs}"),
+            ));
         }
         let expected_used = SIFT_FSM_CHAIN_SLAB_ARRAY_OFF + nslabs * SIFT_FSM_SLAB_SIZE;
         if payload.len() != expected_used {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The page of metadata slabs at block {} is damaged.",
-                    blk.as_u32()
-                ),
-                detail: format!("used={} != expected {expected_used}", payload.len()),
-            });
+            return Err(Self::damaged_slab_page(
+                blk.as_u32(),
+                format!("used={} != expected {expected_used}", payload.len()),
+            ));
         }
 
         let mut slabs = Vec::with_capacity(nslabs);
@@ -311,28 +301,36 @@ impl FsmChainPage {
         let host = &slabs[0];
         let b = blk.as_u32();
         if b < host.start || b - host.start >= host.nblocks {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("The page of metadata slabs at block {b} is damaged."),
-                detail: "chain page outside its host slab[0]".to_owned(),
-            });
+            return Err(Self::damaged_slab_page(
+                b,
+                "chain page outside its host slab[0]",
+            ));
         }
         let bit_idx = (b - host.start) as usize;
         if (host.free[bit_idx / 64] & (1u64 << (bit_idx % 64))) != 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("The page of metadata slabs at block {b} is damaged."),
-                detail: "chain page host block is marked free in slab[0]".to_owned(),
-            });
+            return Err(Self::damaged_slab_page(
+                b,
+                "chain page host block is marked free in slab[0]",
+            ));
         }
 
         Ok(Self { chain, slabs })
     }
 
+    fn damaged_slab_page(b: u32, detail: impl Into<String>) -> SiftError {
+        SiftError::corrupt_index(format!(
+            "The page of metadata slabs at block {b} is damaged."
+        ))
+        .with_detail(detail)
+    }
+
     /// Encodes and seals the chain page into `page` (`sift_fsm_slab_page_seal`).
     pub fn encode_into(&self, page: &mut [u8; BLCKSZ], full_init: bool) -> Result<u32, SiftError> {
         if self.slabs.is_empty() || self.slabs.len() > SIFT_FSM_CHAIN_SLABS {
-            return Err(SiftError::InvalidParam {
-                msg: format!("invalid chain slab count {}", self.slabs.len()),
-            });
+            return Err(SiftError::invalid(format!(
+                "invalid chain slab count {}",
+                self.slabs.len()
+            )));
         }
         let used = SIFT_FSM_CHAIN_SLAB_ARRAY_OFF + self.slabs.len() * SIFT_FSM_SLAB_SIZE;
         let mut pw = open_fsm_writer(page, SiftPageType::FsmSlabs, full_init, used, None)?;
@@ -433,18 +431,19 @@ impl FsmListPage {
             || reader.used() != hdr.list_bytes()
             || (nentries == 0 && expected_class < SIFT_FSM_CLASS_QUEUE)
         {
-            return Err(SiftError::CorruptIndex {
-                msg: "The allocator list page is damaged.".to_owned(),
-                detail: format!(
-                    "magic=0x{:08x} class={} expected={} head={} nentries={} used={}",
-                    hdr.magic,
-                    hdr.size_class,
-                    expected_class,
-                    head,
-                    nentries,
-                    reader.used()
+            return Err(
+                SiftError::corrupt_index("The allocator list page is damaged.").with_detail(
+                    format!(
+                        "magic=0x{:08x} class={} expected={} head={} nentries={} used={}",
+                        hdr.magic,
+                        hdr.size_class,
+                        expected_class,
+                        head,
+                        nentries,
+                        reader.used()
+                    ),
                 ),
-            });
+            );
         }
 
         let mut entries = Vec::with_capacity(nentries);
@@ -457,19 +456,19 @@ impl FsmListPage {
 
         let directory = if has_dir {
             if expected_class != SIFT_FSM_CLASS_QUEUE || nentries > SIFT_FSM_QUEUE_CAP {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The allocator list page directory trailer is invalid.".to_owned(),
-                    detail: format!("class={expected_class} nentries={nentries}"),
-                });
+                return Err(SiftError::corrupt_index(
+                    "The allocator list page directory trailer is invalid.",
+                )
+                .with_detail(format!("class={expected_class} nentries={nentries}")));
             }
             let dir_off = SIFT_FSM_PAGE_HDR_SIZE + (head + nentries) * SIFT_FSM_EXTENT_SIZE;
             let dir =
                 SiftQueueDirectory::decode(&payload[dir_off..dir_off + SIFT_QUEUE_DIRECTORY_SIZE])?;
             if dir.rank >= 32 {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The quarantine directory rank is out of range.".to_owned(),
-                    detail: format!("rank={}", dir.rank),
-                });
+                return Err(SiftError::corrupt_index(
+                    "The quarantine directory rank is out of range.",
+                )
+                .with_detail(format!("rank={}", dir.rank)));
             }
             if nentries > 0 {
                 let min_slot = (hdr.pad & 0xFFFF) as usize;
@@ -478,14 +477,13 @@ impl FsmListPage {
                     || min_cnt == 0
                     || dir.min_safexid != entries[min_slot].fence
                 {
-                    return Err(SiftError::CorruptIndex {
-                        msg: "The quarantine directory minimum disagrees with its entries."
-                            .to_owned(),
-                        detail: format!(
-                            "slot={min_slot} count={min_cnt} min_safexid={}",
-                            dir.min_safexid
-                        ),
-                    });
+                    return Err(SiftError::corrupt_index(
+                        "The quarantine directory minimum disagrees with its entries.".to_owned(),
+                    )
+                    .with_detail(format!(
+                        "slot={min_slot} count={min_cnt} min_safexid={}",
+                        dir.min_safexid
+                    )));
                 }
             }
             Some(dir)
@@ -529,11 +527,9 @@ impl FsmListPage {
             SIFT_FSM_PAGE_CAP
         };
         if (head as usize) + nentries > max_cap {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "FSM list page overflow: head={head} + nentries={nentries} > cap={max_cap}"
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "FSM list page overflow: head={head} + nentries={nentries} > cap={max_cap}"
+            )));
         }
 
         let flags = if self.directory.is_some() {
@@ -678,10 +674,10 @@ impl FsmMetaBlock0 {
         let payload = reader.payload();
         let common = SiftMetaCommon::decode(payload)?;
         if common.magic != SIFT_MAGIC {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block 0 magic 0x{:08x} mismatch", common.magic),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block 0 magic 0x{:08x} mismatch",
+                common.magic
+            )));
         }
         Ok(Self {
             common,
@@ -732,10 +728,8 @@ fn open_fsm_reader<'a>(
     reader.expect(page_type, 0, 0)?;
     let payload_len = reader.payload().len();
     if payload_len < min_len {
-        return Err(SiftError::CorruptIndex {
-            msg: msg.to_owned(),
-            detail: format!("payload length {payload_len} < {min_len}"),
-        });
+        return Err(SiftError::corrupt_index(msg.to_owned())
+            .with_detail(format!("payload length {payload_len} < {min_len}")));
     }
     Ok(reader)
 }

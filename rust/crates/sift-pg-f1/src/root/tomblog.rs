@@ -324,9 +324,7 @@ fn log_ent_prepare(index: *mut HostRel) -> Result<u32, SiftError> {
         let need_pin = with_log_state(|st| {
             st.entries
                 .get(&relid)
-                .ok_or_else(|| SiftError::InvalidParam {
-                    msg: "tomblog cache entry missing".into(),
-                })
+                .ok_or_else(|| SiftError::invalid("tomblog cache entry missing"))
                 .map(|e| e.pin_cx != cur_cx)
         })?;
         if need_pin {
@@ -335,9 +333,7 @@ fn log_ent_prepare(index: *mut HostRel) -> Result<u32, SiftError> {
         let tick = crate::host::sift_cache_tick();
         let (cxt, dir_slot) = with_log_state(|st| {
             let Some(e) = st.entries.get_mut(&relid) else {
-                return Err(SiftError::InvalidParam {
-                    msg: "tomblog cache entry missing".into(),
-                });
+                return Err(SiftError::invalid("tomblog cache entry missing"));
             };
             if need_pin {
                 e.pins += 1;
@@ -385,9 +381,7 @@ pub(crate) fn col_log_impl(index: *mut HostRel, entries: bool) -> Result<*mut c_
             st.entries
                 .get(&relid)
                 .map(|e| (e.cxt, e.dir, e.log))
-                .ok_or_else(|| SiftError::InvalidParam {
-                    msg: "tomblog cache entry missing".into(),
-                })
+                .ok_or_else(|| SiftError::invalid("tomblog cache entry missing"))
         })?;
         let Some(seg_gen) = check_seg_fmt(index, dir_slot, log_max_read())? else {
             return Ok(ptr::null_mut());
@@ -406,9 +400,7 @@ fn check_prepared_seg_format(
         st.entries
             .get(&relid)
             .map(|e| e.dir)
-            .ok_or_else(|| SiftError::InvalidParam {
-                msg: "tomblog cache entry missing".into(),
-            })
+            .ok_or_else(|| SiftError::invalid("tomblog cache entry missing"))
     })?;
     let found = unsafe { check_seg_fmt(index, dir_slot, max_read)? }.is_some();
     Ok((relid, found))
@@ -438,9 +430,7 @@ pub(crate) fn col_log_appender_impl(index: *mut HostRel) -> Result<*mut c_void, 
         }
         with_log_state(|st| {
             let Some(e) = st.entries.get_mut(&relid) else {
-                return Err(SiftError::InvalidParam {
-                    msg: "tomblog cache entry missing".into(),
-                });
+                return Err(SiftError::invalid("tomblog cache entry missing"));
             };
             e.has_seg = true;
             Ok(e.log)

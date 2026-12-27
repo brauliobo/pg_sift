@@ -87,9 +87,9 @@ unsafe fn dkey_datum_inner(k: *mut CSiftBytes, typid: u32, d: u64) -> Result<(),
             return dkey_varlena_inner(k, d, false);
         }
         if typid != NUMERICOID {
-            return Err(SiftError::Invariant {
-                msg: format!("count distinct: a key from a datum of type {typid}"),
-            });
+            return Err(SiftError::invariant(format!(
+                "count distinct: a key from a datum of type {typid}"
+            )));
         }
         let (mut data, mut len) = (ptr::null_mut(), 0);
         let wire = c_try(|| sift_distinct_wire(d, &mut data, &mut len))?;
@@ -142,12 +142,10 @@ pub unsafe extern "C" fn sift_distinct_row_key(
                 UUIDOID => key::bytes(&mut *k, d as *const c_void, 16)?,
                 NUMERICOID => dkey_datum_inner(k, NUMERICOID, d)?,
                 _ => {
-                    return Err(SiftError::Unsupported {
-                        msg: format!("count distinct: no exact key for type {ty}"),
-                        detail: String::new(),
-                        hint: "Plan the query without Sift Aggregate (SET sift.enable_agg = off)."
-                            .into(),
-                    });
+                    return Err(SiftError::unsupported(
+                        format!("count distinct: no exact key for type {ty}"),
+                        "Plan the query without Sift Aggregate (SET sift.enable_agg = off).",
+                    ));
                 }
             }
         }
@@ -232,24 +230,18 @@ struct VexprExtReq {
     n: u16,
 }
 fn sqlstate_err(sqlstate: u32, msg: &str) -> SiftError {
-    SiftError::HostSqlState {
+    SiftError::new(sift_host::SiftErrorKind::HostSqlState {
         sqlstate,
         msg: msg.into(),
         detail: String::new(),
         hint: String::new(),
-    }
+    })
 }
 fn vexpr_fail_to_err(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftError> {
     match fail.kind {
-        0 => Err(SiftError::Range {
-            msg: "smallint out of range".into(),
-        }),
-        1 => Err(SiftError::Range {
-            msg: "integer out of range".into(),
-        }),
-        2 => Err(SiftError::Range {
-            msg: "bigint out of range".into(),
-        }),
+        0 => Err(SiftError::range("smallint out of range")),
+        1 => Err(SiftError::range("integer out of range")),
+        2 => Err(SiftError::range("bigint out of range")),
         3 => Err(sqlstate_err(ERRCODE_DIV_ZERO, "division by zero")),
         7 => Err(sqlstate_err(
             ERRCODE_DATETIME_RANGE,
@@ -300,11 +292,10 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                 return vexpr_fail_to_err(&run.fail);
             }
             if act == VX_ACT_REFUSE_NAN {
-                return Err(SiftError::Unsupported {
-                    msg: "a numeric NaN cannot be computed by the vectorized expressions".into(),
-                    detail: String::new(),
-                    hint: "Run the statement with sift.enable_agg = off.".into(),
-                });
+                return Err(SiftError::unsupported(
+                    "a numeric NaN cannot be computed by the vectorized expressions",
+                    "Run the statement with sift.enable_agg = off.",
+                ));
             }
             let op = &(*prog).ops[usize::from(run.pc) - 1];
             let d = &mut (*c).regs[usize::from((*op).dst)];

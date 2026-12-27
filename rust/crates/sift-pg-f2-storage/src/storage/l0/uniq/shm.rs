@@ -92,10 +92,12 @@ fn registry() -> Result<*mut UniqShm, SiftError> {
                         CStr::from_ptr(s).to_string_lossy().into_owned()
                     }
                 };
-                return Err(SiftError::Oom {
-                msg: format!("could not map the registry of the keys of UNIQUE sift_col indexes: {why}"),
-                hint: "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).".to_owned(),
-            });
+                return Err(SiftError::oom(
+                    format!(
+                        "could not map the registry of the keys of UNIQUE sift_col indexes: {why}"
+                    ),
+                    "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).",
+                ));
             }
             p = base_of(raw);
             sift_r3_uniq_tranche_reg((*p).tranche, c"SiftUniqReg".as_ptr());
@@ -456,10 +458,10 @@ pub(crate) fn uniq_shm_reserve_impl(
         let u = &mut *registry()?;
         sift_r3_uniq_register_shm_cbs_try()?;
         if sift_r3_uniq_test_dsm_fail_owned() {
-            return Err(SiftError::Oom {
-                msg: "could not list the unique key entries of the transaction (test)".to_owned(),
-                hint: String::new(),
-            });
+            return Err(SiftError::oom(
+                "could not list the unique key entries of the transaction (test)",
+                String::new(),
+            ));
         }
         OWNED.with(|c| c.borrow_mut().reserve(1));
         let st_idx = (k.hash as usize) & (SIFT_UNIQ_SHM_STRIPES - 1);

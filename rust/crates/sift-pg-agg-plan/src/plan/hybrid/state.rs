@@ -385,9 +385,7 @@ pub fn hyb_shell_ptrs(sh: u64) -> Result<(*mut RustHybState, [u64; 24]), SiftErr
 pub fn hyb_state_ptr(sh: u64) -> Result<*mut RustHybState, SiftError> {
     let (ptr, _) = hyb_shell_ptrs(sh)?;
     if ptr.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift: hybrid state not initialized".into(),
-        });
+        return Err(SiftError::invalid("sift: hybrid state not initialized"));
     }
     Ok(ptr)
 }

@@ -378,9 +378,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         let (magic, agg_off, dir_dp) =
                             ((*hdr).magic, (*hdr).agg_off, (*hdr).dir_dp);
                         if magic != SIFT_HYB_PAR_MAGIC {
-                            return Err(SiftError::InvalidParam {
-                                msg: "sift: leader initialized hybrid parallel shared block".into(),
-                            });
+                            return Err(SiftError::invalid(
+                                "sift: leader initialized hybrid parallel shared block",
+                            ));
                         }
                         let wa = s1_exec_6(50, [sh, 2, chunk, agg_off as u64, 0, 0], 28, 0)?;
                         let sdir = if dir_dp != INVALID_DSA_POINTER {
@@ -590,9 +590,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 hyb_fold_sink_impl(r.a[0], ptr, r.a[1], r.i[0] != 0)?;
             }
             _ => {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("s1_hybrid_exec: unknown entry {entry}"),
-                });
+                return Err(SiftError::invalid(format!(
+                    "s1_hybrid_exec: unknown entry {entry}"
+                )));
             }
         }
         Ok(())

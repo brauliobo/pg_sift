@@ -181,13 +181,10 @@ fn verify_disjoint_pair(
                     )?;
                     for w in 0..SIFT_OFFMASK_WORDS {
                         if (pa[w] & pb[w]) != 0 {
-                            return Err(SiftError::CorruptIndex {
-                                msg: format!(
-                                    "Segments {a_gen} and {b_gen} both hold a doc on heap block {}.",
-                                    da.sb * (SIFT_SB_PAGES as u32) + (p as u32)
-                                ),
-                                detail: String::new(),
-                            });
+                            return Err(SiftError::corrupt_index(format!(
+                                "Segments {a_gen} and {b_gen} both hold a doc on heap block {}.",
+                                da.sb * (SIFT_SB_PAGES as u32) + (p as u32)
+                            )));
                         }
                     }
                 }
@@ -327,13 +324,10 @@ pub(crate) fn verify_step_totals(
     let vctx = unsafe { &*vctx_ptr.cast::<VerifyCtx>() };
     let r = host::corpus(snap.cast_mut());
     if vctx.ndocs != r.docs || vctx.sum_dl != r.length {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Metapage totals {} docs and {} tokens, segments {} and {}.",
-                r.docs, r.length, vctx.ndocs, vctx.sum_dl
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Metapage totals {} docs and {} tokens, segments {} and {}.",
+            r.docs, r.length, vctx.ndocs, vctx.sum_dl
+        )));
     }
     Ok(())
 }
@@ -405,13 +399,10 @@ pub(crate) unsafe fn bm25_heap_check_doc_cb(
         let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
         let key = (u64::from(blk) << 16) | u64::from(t.ip_posid);
         if d.bf.lacks(0, key, 0) {
-            d.err = Some(SiftError::CorruptIndex {
-                msg: format!(
-                    "Live heap tuple ({blk},{}) is absent from the index.",
-                    t.ip_posid
-                ),
-                detail: String::new(),
-            });
+            d.err = Some(SiftError::corrupt_index(format!(
+                "Live heap tuple ({blk},{}) is absent from the index.",
+                t.ip_posid
+            )));
             return false;
         }
         let lim = read_bm25_limits();
@@ -436,15 +427,12 @@ pub(crate) unsafe fn bm25_heap_check_doc_cb(
             let th = sift_bm25::varint::term_hash64(tb);
             if d.bf.lacks(th, key, tf.tf) {
                 sift_analyzer_reset(d.an);
-                d.err = Some(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Term \"{}\" (tf {}) of heap tuple ({blk},{}) is absent from the index.",
-                        String::from_utf8_lossy(tb),
-                        tf.tf,
-                        t.ip_posid
-                    ),
-                    detail: String::new(),
-                });
+                d.err = Some(SiftError::corrupt_index(format!(
+                    "Term \"{}\" (tf {}) of heap tuple ({blk},{}) is absent from the index.",
+                    String::from_utf8_lossy(tb),
+                    tf.tf,
+                    t.ip_posid
+                )));
                 return false;
             }
         }
@@ -475,10 +463,10 @@ pub(crate) fn verify_step_heap(
         }
         let an = sift_rs_analyzer_create(&raw const cfg, utf8, ts);
         if an.is_null() {
-            return Err(SiftError::Oom {
-                msg: "failed to allocate verify analyzer".to_owned(),
-                hint: String::new(),
-            });
+            return Err(SiftError::oom(
+                "failed to allocate verify analyzer",
+                String::new(),
+            ));
         }
         let budget_kb = seg_maint_budget() / 1024;
         let mut ctx = HeapDumpCtx {

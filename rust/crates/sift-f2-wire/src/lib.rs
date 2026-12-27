@@ -157,14 +157,16 @@ pub(crate) mod le {
         with_detail: bool,
     ) -> Result<(), sift_host::SiftError> {
         if bytes.len() < need {
-            return Err(sift_host::SiftError::CorruptIndex {
-                msg: msg.to_owned(),
-                detail: if with_detail {
-                    format!("need {need} bytes, got {}", bytes.len())
-                } else {
-                    String::new()
+            return Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::CorruptIndex {
+                    msg: msg.to_owned(),
+                    detail: if with_detail {
+                        format!("need {need} bytes, got {}", bytes.len())
+                    } else {
+                        String::new()
+                    },
                 },
-            });
+            ));
         }
         Ok(())
     }
@@ -176,9 +178,11 @@ pub(crate) mod le {
         msg: &str,
     ) -> Result<(), sift_host::SiftError> {
         if dst.len() < need {
-            return Err(sift_host::SiftError::InvalidParam {
-                msg: msg.to_owned(),
-            });
+            return Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::InvalidParam {
+                    msg: msg.to_owned(),
+                },
+            ));
         }
         Ok(())
     }

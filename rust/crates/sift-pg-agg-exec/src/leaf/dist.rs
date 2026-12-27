@@ -260,10 +260,10 @@ pub(crate) unsafe fn dist_create_for_set(
         let grouped = (*set).nk > 0;
         let rs = sift_rs_distinct_create((*g).cx, budget, grouped);
         if rs.is_null() {
-            return Err(sift_host::SiftError::Oom {
-                msg: "out of memory creating distinct set".into(),
-                hint: String::new(),
-            });
+            return Err(sift_host::SiftError::oom(
+                "out of memory creating distinct set",
+                String::new(),
+            ));
         }
         if grouped && !(*g).gkeys.is_null() {
             (*rs.cast::<crate::distinct::exact::RsDistinct>()).key_set = set;

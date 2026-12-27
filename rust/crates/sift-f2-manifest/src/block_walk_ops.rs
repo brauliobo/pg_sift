@@ -369,10 +369,7 @@ pub fn validate_store_open_meta(
         }
     };
 
-    let corrupt = |msg: String| SiftError::CorruptIndex {
-        msg,
-        detail: String::new(),
-    };
+    let corrupt = |msg: String| SiftError::corrupt_index(msg);
     let reader =
         PageReader::open(page).map_err(|_| corrupt("Block 0 is not a metapage.".to_owned()))?;
     let payload = reader.payload();
@@ -388,22 +385,20 @@ pub fn validate_store_open_meta(
     let fmt_major = le::u16_at(payload, 4);
     let fmt_minor = le::u16_at(payload, 6);
     if fmt_major != SIFT_FORMAT2_MAJOR {
-        return Err(SiftError::Prereq {
-            msg: format!(
+        return Err(SiftError::prereq(
+            format!(
                 "{kind_label} \"{rel_name}\" uses on-disk format major {fmt_major}.{fmt_minor}, but this pg_sift requires format major {SIFT_FORMAT2_MAJOR}"
             ),
-            detail: String::new(),
-            hint: rebuild_hint(),
-        });
+            rebuild_hint(),
+        ));
     }
     if fmt_minor > SIFT_FORMAT2_MINOR {
-        return Err(SiftError::Unsupported {
-            msg: format!(
+        return Err(SiftError::unsupported(
+            format!(
                 "{kind_label} \"{rel_name}\" uses on-disk format {fmt_major}.{fmt_minor}, but this pg_sift reads up to {SIFT_FORMAT2_MAJOR}.{SIFT_FORMAT2_MINOR}"
             ),
-            detail: String::new(),
-            hint: "Install the pg_sift release that wrote the relation.".to_owned(),
-        });
+            "Install the pg_sift release that wrote the relation.",
+        ));
     }
     let hdr_am = le::u16_at(payload, 8);
     if hdr_am != am_kind {
@@ -426,13 +421,12 @@ pub fn validate_store_open_meta(
         ));
     }
     if struct_size < min_size {
-        return Err(SiftError::Prereq {
-            msg: format!(
+        return Err(SiftError::prereq(
+            format!(
                 "{kind_label} \"{rel_name}\" has a metapage of {struct_size} bytes, written by a pre-release layout of format major {SIFT_FORMAT2_MAJOR}; this pg_sift needs {min_size} bytes"
             ),
-            detail: String::new(),
-            hint: rebuild_hint(),
-        });
+            rebuild_hint(),
+        ));
     }
     let compat_flags = le::u64_at(payload, 16);
     let ro_compat_flags = le::u64_at(payload, 24);
@@ -455,19 +449,23 @@ pub fn validate_meta_compat(
 ) -> Result<(), SiftError> {
     let unknown_compat = compat_flags & !known_compat;
     if unknown_compat != 0 {
-        return Err(SiftError::Unsupported {
-            msg: format!("sift index \"{rel_name}\" needs features this pg_sift does not have"),
-            detail: format!("Required feature bits 0x{unknown_compat:x} are unknown."),
-            hint: "Install the pg_sift release that wrote the index.".to_owned(),
-        });
+        return Err(SiftError::unsupported(
+            format!("sift index \"{rel_name}\" needs features this pg_sift does not have"),
+            "Install the pg_sift release that wrote the index.",
+        )
+        .with_detail(format!(
+            "Required feature bits 0x{unknown_compat:x} are unknown."
+        )));
     }
     let unknown_ro = ro_compat_flags & !SIFT_KNOWN_ROCOMPAT_MASK;
     if for_write && unknown_ro != 0 {
-        return Err(SiftError::Unsupported {
-            msg: format!("sift index \"{rel_name}\" can be read but not written by this pg_sift"),
-            detail: format!("Write-protected feature bits 0x{unknown_ro:x} are unknown."),
-            hint: "Install the pg_sift release that wrote the index.".to_owned(),
-        });
+        return Err(SiftError::unsupported(
+            format!("sift index \"{rel_name}\" can be read but not written by this pg_sift"),
+            "Install the pg_sift release that wrote the index.",
+        )
+        .with_detail(format!(
+            "Write-protected feature bits 0x{unknown_ro:x} are unknown."
+        )));
     }
     Ok(())
 }
@@ -511,10 +509,9 @@ pub fn walk_allocator_blocks(
     let mut cur = root.chain;
     while cur != 0 {
         if chain_blks.len() > max_steps {
-            return Err(SiftError::CorruptIndex {
-                msg: "The chain of metadata slabs loops.".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "The chain of metadata slabs loops.",
+            ));
         }
         let buf = read_chain_page(cur)?;
         let cp = FsmChainPage::decode(BlockNo::new(cur), &buf)?;
@@ -563,10 +560,9 @@ pub fn walk_allocator_blocks(
         || root.struct_queue.reserved != 0
         || (root.has_replay_fence && root.fence.epoch > root.struct_queue.struct_epoch)
     {
-        return Err(SiftError::CorruptIndex {
-            msg: "The structural queue disagrees with the allocator root.".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(
+            "The structural queue disagrees with the allocator root.",
+        ));
     }
     validate_struct_queue_entries(&st_exts, root.struct_queue.struct_epoch)?;
     list_pages.extend(st_pgs);

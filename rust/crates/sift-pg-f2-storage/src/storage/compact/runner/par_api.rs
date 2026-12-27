@@ -138,10 +138,9 @@ unsafe fn share_directories(
             if count != ng {
                 pg_free(dir);
                 sift_f2d_mcxt_delete(cx);
-                return Err(SiftError::CorruptData {
-                    msg: "sift: compaction input granule count changed".into(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_data(
+                    "sift: compaction input granule count changed",
+                ));
             }
             ptr::copy_nonoverlapping(dir, dst, count as usize);
             for g in 0..count as usize {

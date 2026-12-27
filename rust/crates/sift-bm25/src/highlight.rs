@@ -23,9 +23,9 @@ pub fn parse_field_weights(
                 let parsed = rhs.parse::<f64>().ok();
                 let valid = parsed.is_some_and(|v| v > 0.0 && v <= max_boost);
                 if !valid {
-                    return Err(SiftError::Range {
-                        msg: format!("invalid weight for field \"{lhs}\""),
-                    });
+                    return Err(SiftError::range(format!(
+                        "invalid weight for field \"{lhs}\""
+                    )));
                 }
                 (lhs, parsed.unwrap_or(1.0))
             } else {
@@ -33,9 +33,7 @@ pub fn parse_field_weights(
             };
             let name = name_raw.trim_matches(|c| c == ' ' || c == '\t');
             if name.is_empty() {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("empty field in \"{spec}\""),
-                });
+                return Err(SiftError::invalid(format!("empty field in \"{spec}\"")));
             }
             if !joined.is_empty() {
                 joined.push(',');
@@ -46,9 +44,7 @@ pub fn parse_field_weights(
         }
     }
     if names.is_empty() {
-        return Err(SiftError::InvalidParam {
-            msg: "no field to weigh".to_owned(),
-        });
+        return Err(SiftError::invalid("no field to weigh"));
     }
     Ok((names, weights, joined))
 }

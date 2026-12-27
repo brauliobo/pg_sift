@@ -246,9 +246,10 @@ pub(crate) fn aux_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1AuxIo) -> Res
                 }
             }
             4 => {
-                let ps = c.host_state.as_mut().ok_or_else(|| SiftError::Invariant {
-                    msg: "promote state missing".into(),
-                })?;
+                let ps = c
+                    .host_state
+                    .as_mut()
+                    .ok_or_else(|| SiftError::invariant("promote state missing"))?;
                 let off = (io.u1 >> 16) as u16;
                 let rec = sift_tbl_page_rec(c.copy.as_ptr(), c.seg.gen_id, u32::from(off))
                     .cast::<CSiftTblRec>();

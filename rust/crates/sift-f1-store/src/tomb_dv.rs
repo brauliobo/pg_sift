@@ -161,9 +161,9 @@ pub fn dv_encode(
 ) -> Result<Vec<SiftTomb>, SiftError> {
     for w in rows.windows(2) {
         if w[1] <= w[0] {
-            return Err(SiftError::InvalidParam {
-                msg: "dv_encode requires strictly ascending row positions".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "dv_encode requires strictly ascending row positions",
+            ));
         }
     }
     let mut out = Vec::with_capacity(dv_count_slots(rows));

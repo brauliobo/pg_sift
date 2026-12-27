@@ -305,9 +305,7 @@ fn ledger_ops_compat_flags_and_epoch_leaf_codec() {
         }
         fn lz4_decompress(&self, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
             if src.len() != dst.len() {
-                return Err(SiftError::InvalidParam {
-                    msg: "len".to_owned(),
-                });
+                return Err(SiftError::invalid("len"));
             }
             dst.copy_from_slice(src);
             Ok(())

@@ -148,13 +148,14 @@ impl From<std::io::Error> for TierError {
 
 impl From<SiftError> for TierError {
     fn from(err: SiftError) -> Self {
-        match err {
-            SiftError::CorruptIndex { msg, .. }
-            | SiftError::CorruptData { msg, .. }
-            | SiftError::CorruptOtherData { msg, .. }
-            | SiftError::CorruptOtherIndex { msg, .. } => Self::corrupt(msg),
-            SiftError::InvalidParam { msg } | SiftError::Range { msg } => Self::arg(msg),
-            other => Self::io(other.to_string()),
+        match err.into_kind() {
+            sift_host::SiftErrorKind::CorruptIndex { msg, .. }
+            | sift_host::SiftErrorKind::CorruptData { msg, .. }
+            | sift_host::SiftErrorKind::CorruptOtherData { msg, .. }
+            | sift_host::SiftErrorKind::CorruptOtherIndex { msg, .. } => Self::corrupt(msg),
+            sift_host::SiftErrorKind::InvalidParam { msg }
+            | sift_host::SiftErrorKind::Range { msg } => Self::arg(msg),
+            other => Self::io(SiftError::new(other).to_string()),
         }
     }
 }

@@ -223,9 +223,9 @@ pub(crate) unsafe fn open_core(
             let rcb = pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 10, p0:  cur_mcxt() , p1: x.r#where, p2: spec_p, p3: u.where_clause.as_mut_ptr(), b1: true).try_run()?;
             u.has_where = true;
             if !rcb.b0 {
-                return Err(SiftError::Invariant {
-                                msg: "the WHERE clause of the aggregate scan of an unnest compiled when it was planned".into(),
-                            });
+                return Err(SiftError::invariant(
+                    "the WHERE clause of the aggregate scan of an unnest compiled when it was planned",
+                ));
             }
             let nf = spec.nfcols.max(1) as usize;
             u.wvecs = vec![ptr::null_mut(); nf];

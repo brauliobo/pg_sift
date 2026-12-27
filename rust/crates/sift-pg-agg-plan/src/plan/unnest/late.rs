@@ -422,9 +422,9 @@ pub unsafe fn late_where_plan_inner(p: *mut c_void) -> Result<*mut c_void, SiftE
             wh = lappend(wh, to_exec(ri.ptrs[0], &mut t)?)?;
         }
         if t.foreign {
-            return Err(SiftError::Invariant {
-                msg: "the quals of the element the scan decides read the element alone".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "the quals of the element the scan decides read the element alone",
+            ));
         }
         Ok(wh)
     }

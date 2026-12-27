@@ -76,11 +76,10 @@ pub fn push_free_run_loop<H: FsmAllocHost>(
             host.grow_meta()?;
             done = host.push_free_run_step(start, n)?;
             if done == 0 {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The allocator could not enqueue a free run after growing its reserve."
+                return Err(SiftError::corrupt_index(
+                    "The allocator could not enqueue a free run after growing its reserve."
                         .to_owned(),
-                    detail: String::new(),
-                });
+                ));
             }
         }
         start = start.saturating_add(done);
@@ -168,9 +167,8 @@ pub fn alloc_locked_flow<H: FsmAllocHost>(
     }
     host.ctx_exclusive()?;
     let (k2, _, _) = find_class_ex(host, cls)?;
-    take_extent_ex(host, k2, nblocks, true)?.ok_or_else(|| SiftError::CorruptIndex {
-        msg: "A free run disappeared while the allocator held it exclusively.".to_owned(),
-        detail: String::new(),
+    take_extent_ex(host, k2, nblocks, true)?.ok_or_else(|| {
+        SiftError::corrupt_index("A free run disappeared while the allocator held it exclusively.")
     })
 }
 
@@ -271,11 +269,9 @@ pub fn alloc_stream_flow<H: FsmAllocHost>(
         }
         let Some(ext) = take_extent_ex(host, k, want, below_reserve || k != nclasses)? else {
             if !host.is_shared() {
-                return Err(SiftError::CorruptIndex {
-                    msg: "A free run disappeared while the allocator held it exclusively."
-                        .to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(
+                    "A free run disappeared while the allocator held it exclusively.".to_owned(),
+                ));
             }
             host.ctx_exclusive()?;
             continue;
@@ -384,11 +380,10 @@ pub fn alloc_meta_page_flow<H: MetaGrowHost>(host: &H) -> Result<(u32, bool), Si
         grow_meta_flow(host)?;
         blk = host.meta_take()?;
         if blk == INVALID_BLK {
-            return Err(SiftError::CorruptIndex {
-                msg: "The allocator could not take a metadata page after growing its reserve."
+            return Err(SiftError::corrupt_index(
+                "The allocator could not take a metadata page after growing its reserve."
                     .to_owned(),
-                detail: String::new(),
-            });
+            ));
         }
     }
     Ok((blk, grew))
@@ -607,10 +602,9 @@ pub fn read_queue_release_room_via<H: Host>(
     let head = root.meta.quarantine_head;
     if head == INVALID_BLK {
         if root.meta.quarantine_tail != INVALID_BLK {
-            return Err(SiftError::CorruptIndex {
-                msg: "The quarantine has a tail without a head.".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "The quarantine has a tail without a head.",
+            ));
         }
         return Ok(false);
     }
@@ -706,10 +700,9 @@ pub fn pick_free_slab_owner(
         return Ok(Some((SIFT_FSM_BLKNO, at, 0)));
     }
 
-    Err(SiftError::CorruptIndex {
-        msg: "The allocator counts free metadata blocks but no slab has one.".to_owned(),
-        detail: String::new(),
-    })
+    Err(SiftError::corrupt_index(
+        "The allocator counts free metadata blocks but no slab has one.",
+    ))
 }
 
 /// Validates that none of the unpublished blocks or extents being released overlap any

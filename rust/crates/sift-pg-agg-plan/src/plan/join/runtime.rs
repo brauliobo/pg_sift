@@ -150,9 +150,9 @@ pub fn jpg4(op: u32, a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Si
         505 => join_host::complex::tail::cost(a, b, c, inp),
         506 => join_host::complex::tail::execute(a, b, c, inp),
         507 => join_host::complex::tail::lookup(a, b, c, inp),
-        _ => Err(SiftError::InvalidParam {
-            msg: format!("unknown runtime join operation {op}"),
-        }),
+        _ => Err(SiftError::invalid(format!(
+            "unknown runtime join operation {op}"
+        ))),
     }
 }
 

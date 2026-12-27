@@ -297,9 +297,10 @@ impl V4LeafPack {
         let body_len = self.disk_bytes();
         let total = DerivedV4LeafHeader::WIRE_SIZE + body_len;
         if dst.len() < total {
-            return Err(SiftError::InvalidParam {
-                msg: format!("V4 leaf emit buffer too short: {} < {total}", dst.len()),
-            });
+            return Err(SiftError::invalid(format!(
+                "V4 leaf emit buffer too short: {} < {total}",
+                dst.len()
+            )));
         }
         self.header()
             .encode(&mut dst[..DerivedV4LeafHeader::WIRE_SIZE])?;
@@ -334,26 +335,25 @@ fn decode_v4_slice(
 
     if s.part_slot == DERIVED_SLICE_NO_PART {
         if (s.slice_flags & DERIVED_SLICE_FULL_PART) != 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {blkno} has an invalid Format 2.5 slice part slot."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blkno} has an invalid Format 2.5 slice part slot."
+            )));
         }
     } else if (s.slice_flags & DERIVED_SLICE_FULL_PART) != 0 {
         if s.part_slot >= nfull {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {blkno} has an out-of-range Format 2.5 full part slot."),
-                detail: format!("slot={} nfull={nfull}", s.part_slot),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blkno} has an out-of-range Format 2.5 full part slot."
+            ))
+            .with_detail(format!("slot={} nfull={nfull}", s.part_slot)));
         }
         let off = usize::from(s.part_slot) * SIFT_PART_DESC_WIRE_SIZE;
         out.part = PartDesc::decode(&full_base[off..off + SIFT_PART_DESC_WIRE_SIZE])?;
     } else {
         if s.part_slot >= ncompact {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {blkno} has an out-of-range Format 2.5 compact part slot."),
-                detail: format!("slot={} ncompact={ncompact}", s.part_slot),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blkno} has an out-of-range Format 2.5 compact part slot."
+            ))
+            .with_detail(format!("slot={} ncompact={ncompact}", s.part_slot)));
         }
         let off = usize::from(s.part_slot) * DerivedCompactPart::WIRE_SIZE;
         let cp =
@@ -364,10 +364,10 @@ fn decode_v4_slice(
     if (s.slice_flags & DERIVED_SLICE_HAS_STAMPS) != 0 {
         let st_idx = s.slice_flags >> 8;
         if st_idx >= nstamps {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {blkno} has an out-of-range Format 2.5 lookup stamp slot."),
-                detail: format!("st_idx={st_idx} nstamps={nstamps}"),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blkno} has an out-of-range Format 2.5 lookup stamp slot."
+            ))
+            .with_detail(format!("st_idx={st_idx} nstamps={nstamps}")));
         }
         let off = usize::from(st_idx) * LOOKUP_CERT_BYTES;
         out.lookup_stamp[0] = SiftConnStamp::decode(&stamps_base[off..off + 16])?;
@@ -397,46 +397,40 @@ fn prepare_v4_leaf<'a, C: Lz4Codec + ?Sized>(
     n: usize,
 ) -> Result<(DerivedV4LeafHeader, PreparedBody<'a>, usize), SiftError> {
     if payload.len() < DerivedV4LeafHeader::WIRE_SIZE || n > V4_LEAF_LZ4_CAP {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {blkno} has a truncated Format 2.5 derived leaf."),
-            detail: format!("payload_len={} n={n}", payload.len()),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {blkno} has a truncated Format 2.5 derived leaf."
+        ))
+        .with_detail(format!("payload_len={} n={n}", payload.len())));
     }
     let hdr = DerivedV4LeafHeader::decode(payload)?;
-    let raw_need = hdr
-        .raw_body_bytes(n)
-        .ok_or_else(|| SiftError::CorruptIndex {
-            msg: format!("Block {blkno} Format 2.5 leaf size overflow."),
-            detail: String::new(),
-        })?;
+    let raw_need = hdr.raw_body_bytes(n).ok_or_else(|| {
+        SiftError::corrupt_index(format!("Block {blkno} Format 2.5 leaf size overflow."))
+    })?;
     let body_slice = &payload[DerivedV4LeafHeader::WIRE_SIZE..];
     if (hdr.flags & V4_LEAF_FLAG_LZ4) != 0 {
         if raw_need == 0 || body_slice.is_empty() {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {blkno} has an empty LZ4 Format 2.5 derived leaf."),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blkno} has an empty LZ4 Format 2.5 derived leaf."
+            )));
         }
         let mut raw = vec![0u8; raw_need];
-        codec
-            .lz4_decompress(body_slice, &mut raw)
-            .map_err(|_| SiftError::CorruptIndex {
-                msg: format!("Block {blkno} has a corrupted LZ4 Format 2.5 derived leaf."),
-                detail: String::new(),
-            })?;
+        codec.lz4_decompress(body_slice, &mut raw).map_err(|_| {
+            SiftError::corrupt_index(format!(
+                "Block {blkno} has a corrupted LZ4 Format 2.5 derived leaf."
+            ))
+        })?;
         Ok((hdr, PreparedBody::Decompressed(raw), payload.len()))
     } else {
         let total = DerivedV4LeafHeader::WIRE_SIZE
             .checked_add(raw_need)
-            .ok_or_else(|| SiftError::CorruptIndex {
-                msg: format!("Block {blkno} Format 2.5 leaf payload overflow."),
-                detail: String::new(),
+            .ok_or_else(|| {
+                SiftError::corrupt_index(format!("Block {blkno} Format 2.5 leaf payload overflow."))
             })?;
         if n > V4_LEAF_CAP || total > payload.len() {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {blkno} has a Format 2.5 derived leaf payload overflow."),
-                detail: format!("n={n} need={total} avail={}", payload.len()),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {blkno} has a Format 2.5 derived leaf payload overflow."
+            ))
+            .with_detail(format!("n={n} need={total} avail={}", payload.len())));
         }
         Ok((hdr, PreparedBody::Borrowed(&body_slice[..raw_need]), total))
     }
@@ -451,10 +445,10 @@ pub(crate) fn decode_v4_leaf_one<C: Lz4Codec + ?Sized>(
     idx: usize,
 ) -> Result<DerivedRecord, SiftError> {
     if n == 0 || idx >= n || n > V4_LEAF_LZ4_CAP {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {blkno} has an invalid Format 2.5 derived leaf index."),
-            detail: format!("idx={idx} n={n}"),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {blkno} has an invalid Format 2.5 derived leaf index."
+        ))
+        .with_detail(format!("idx={idx} n={n}")));
     }
     let (hdr, body, _) = prepare_v4_leaf(codec, blkno, payload, n)?;
     let raw = body.as_slice();

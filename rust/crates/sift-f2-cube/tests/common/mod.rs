@@ -18,7 +18,7 @@ impl Host for TestLz4Host {
 
     fn check_interrupts_slow(&self) -> Result<(), SiftError> {
         if self.canceled {
-            Err(SiftError::Canceled)
+            Err(SiftError::canceled())
         } else {
             Ok(())
         }
@@ -102,9 +102,7 @@ fn lz4_block_compress(src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
             let lit_len = ip - anchor;
             let token_pos = op;
             if op >= dst.len() {
-                return Err(SiftError::InvalidParam {
-                    msg: "lz4 dst overflow".to_owned(),
-                });
+                return Err(SiftError::invalid("lz4 dst overflow"));
             }
             op += 1;
             let lit_tok = lit_len.min(15) as u8;
@@ -120,18 +118,14 @@ fn lz4_block_compress(src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
                 push_byte(dst, &mut op, rem as u8)?;
             }
             if op + lit_len > dst.len() {
-                return Err(SiftError::InvalidParam {
-                    msg: "lz4 dst overflow".to_owned(),
-                });
+                return Err(SiftError::invalid("lz4 dst overflow"));
             }
             dst[op..op + lit_len].copy_from_slice(&src[anchor..ip]);
             op += lit_len;
 
             let offset = (ip - candidate) as u16;
             if op + 2 > dst.len() {
-                return Err(SiftError::InvalidParam {
-                    msg: "lz4 dst overflow".to_owned(),
-                });
+                return Err(SiftError::invalid("lz4 dst overflow"));
             }
             dst[op..op + 2].copy_from_slice(&offset.to_le_bytes());
             op += 2;
@@ -164,9 +158,7 @@ fn lz4_block_compress(src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
         push_byte(dst, &mut op, rem as u8)?;
     }
     if op + lit_len > dst.len() {
-        return Err(SiftError::InvalidParam {
-            msg: "lz4 dst overflow".to_owned(),
-        });
+        return Err(SiftError::invalid("lz4 dst overflow"));
     }
     dst[op..op + lit_len].copy_from_slice(&src[anchor..]);
     op += lit_len;
@@ -175,9 +167,7 @@ fn lz4_block_compress(src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
 
 fn push_byte(dst: &mut [u8], op: &mut usize, b: u8) -> Result<(), SiftError> {
     if *op >= dst.len() {
-        return Err(SiftError::InvalidParam {
-            msg: "lz4 dst overflow".to_owned(),
-        });
+        return Err(SiftError::invalid("lz4 dst overflow"));
     }
     dst[*op] = b;
     *op += 1;
@@ -194,10 +184,9 @@ fn lz4_block_decompress(src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         let mut lit_len = usize::from(token >> 4);
         if lit_len == 15 {
             loop {
-                let b = *src.get(ip).ok_or_else(|| SiftError::CorruptData {
-                    msg: "truncated lz4 lit len".to_owned(),
-                    detail: String::new(),
-                })?;
+                let b = *src
+                    .get(ip)
+                    .ok_or_else(|| SiftError::corrupt_data("truncated lz4 lit len"))?;
                 ip += 1;
                 lit_len += usize::from(b);
                 if b != 255 {
@@ -206,10 +195,7 @@ fn lz4_block_decompress(src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
             }
         }
         if ip + lit_len > src.len() || op + lit_len > dst.len() {
-            return Err(SiftError::CorruptData {
-                msg: "lz4 literal out of bounds".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data("lz4 literal out of bounds"));
         }
         dst[op..op + lit_len].copy_from_slice(&src[ip..ip + lit_len]);
         ip += lit_len;
@@ -218,26 +204,19 @@ fn lz4_block_decompress(src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
             break;
         }
         if ip + 2 > src.len() {
-            return Err(SiftError::CorruptData {
-                msg: "truncated lz4 match offset".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data("truncated lz4 match offset"));
         }
         let offset = usize::from(u16::from_le_bytes([src[ip], src[ip + 1]]));
         ip += 2;
         if offset == 0 || offset > op {
-            return Err(SiftError::CorruptData {
-                msg: "invalid lz4 match offset".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data("invalid lz4 match offset"));
         }
         let mut match_len = usize::from(token & 0x0F) + 4;
         if (token & 0x0F) == 15 {
             loop {
-                let b = *src.get(ip).ok_or_else(|| SiftError::CorruptData {
-                    msg: "truncated lz4 match len".to_owned(),
-                    detail: String::new(),
-                })?;
+                let b = *src
+                    .get(ip)
+                    .ok_or_else(|| SiftError::corrupt_data("truncated lz4 match len"))?;
                 ip += 1;
                 match_len += usize::from(b);
                 if b != 255 {
@@ -246,10 +225,7 @@ fn lz4_block_decompress(src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
             }
         }
         if op + match_len > dst.len() {
-            return Err(SiftError::CorruptData {
-                msg: "lz4 match overflows dst".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_data("lz4 match overflows dst"));
         }
         for _ in 0..match_len {
             dst[op] = dst[op - offset];
@@ -257,10 +233,10 @@ fn lz4_block_decompress(src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         }
     }
     if op != dst.len() {
-        return Err(SiftError::CorruptData {
-            msg: format!("lz4 decoded {op} bytes != expected {}", dst.len()),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(format!(
+            "lz4 decoded {op} bytes != expected {}",
+            dst.len()
+        )));
     }
     Ok(())
 }

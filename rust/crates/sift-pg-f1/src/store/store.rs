@@ -352,9 +352,9 @@ pub(crate) unsafe fn sift_rs_f1_store_check_page(
                     })
                 })?;
                 if !found {
-                    return Err(SiftError::Serialization {
+                    return Err(SiftError::new(sift_host::SiftErrorKind::Serialization {
                         msg: "sift segment recycled during scan, retry".to_owned(),
-                    });
+                    }));
                 }
             }
             if !layout_ok {

@@ -124,9 +124,8 @@ fn ts_config_oid(name: &str) -> Result<u32, SiftError> {
     } else {
         name.to_owned()
     };
-    let q_c = std::ffi::CString::new(qualified).map_err(|_| SiftError::InvalidParam {
-        msg: format!("unknown sift stemmer \"{name}\""),
-    })?;
+    let q_c = std::ffi::CString::new(qualified)
+        .map_err(|_| SiftError::invalid(format!("unknown sift stemmer \"{name}\"")))?;
     let (mut oid, mut found) = (0u32, false);
     unsafe { bm25a_ts_regconfig_oid_try(q_c.as_ptr(), &mut oid, &mut found) }?;
     if !found {

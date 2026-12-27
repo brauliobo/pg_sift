@@ -548,10 +548,10 @@ pub fn slab_set_in_page(
     if let Some(cbuf) = owner_chain_buf {
         let mut cp = FsmChainPage::decode(owner_blk, cbuf)?;
         let Some(at) = slab_table_find(&cp.slabs, blk) else {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {} is outside its metadata slab.", blk.as_u32()),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {} is outside its metadata slab.",
+                blk.as_u32()
+            )));
         };
         slab_flip_checked(&mut cp.slabs[at], blk, free)?;
         cp.encode_into(cbuf, false)?;
@@ -566,10 +566,10 @@ pub fn slab_set_in_page(
             )?);
         }
         let Some(at) = slab_table_find(&slabs, blk) else {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {} is outside its metadata slab.", blk.as_u32()),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {} is outside its metadata slab.",
+                blk.as_u32()
+            )));
         };
         slab_flip_checked(&mut slabs[at], blk, free)?;
         let off = SIFT_FSM_SLAB_ARRAY_OFF + at * SIFT_FSM_SLAB_SIZE;
@@ -694,10 +694,10 @@ pub fn stamp_detached_release_page(
     let mut lp = crate::pages::FsmListPage::decode(page, cls)?;
     let n = lp.entries.len();
     if n == 0 || (n as i32) > left {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Invalid detached release page at block {blk}."),
-            detail: format!("nentries={n} left={left}"),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Invalid detached release page at block {blk}."
+        ))
+        .with_detail(format!("nentries={n} left={left}")));
     }
     for e in &mut lp.entries {
         e.fence = fence;
@@ -705,10 +705,10 @@ pub fn stamp_detached_release_page(
     let rem = left - (n as i32);
     let at_end = blk == batch_tail && lp.next_blk == INVALID_BLK;
     if (rem == 0) != at_end {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Invalid detached release tail at block {blk}."),
-            detail: format!("rem={rem} tail={batch_tail} next={}", lp.next_blk),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Invalid detached release tail at block {blk}."
+        ))
+        .with_detail(format!("rem={rem} tail={batch_tail} next={}", lp.next_blk)));
     }
     let old_next = lp.next_blk;
     if is_queue {
@@ -728,10 +728,10 @@ pub fn advance_struct_head_page(
     let mut lp = crate::pages::FsmListPage::decode(page, SIFT_FSM_CLASS_STRUCT_Q)?;
     let n = drained as usize;
     if n > lp.entries.len() {
-        return Err(SiftError::CorruptIndex {
-            msg: "Structural queue head drained past nentries.".to_owned(),
-            detail: format!("drained={n} len={}", lp.entries.len()),
-        });
+        return Err(
+            SiftError::corrupt_index("Structural queue head drained past nentries.")
+                .with_detail(format!("drained={n} len={}", lp.entries.len())),
+        );
     }
     lp.entries.drain(..n);
     if lp.entries.is_empty() {

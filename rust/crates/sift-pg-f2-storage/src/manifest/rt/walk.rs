@@ -224,10 +224,7 @@ fn fail_walk(w: &mut CSiftF2BlockWalk, why: *const c_char) -> Result<bool, SiftE
                 .to_string_lossy()
                 .into_owned()
         };
-        return Err(SiftError::CorruptIndex {
-            msg,
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(msg));
     }
     w.why = why;
     Ok(false)
@@ -309,12 +306,9 @@ fn walk_delta(
     unsafe { sift_f2r_pg_walk_delta_try(w.rel, a, part_id, &mut ext, &mut n, &mut bad) }?;
     if bad {
         if w.strict {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The column delta chain of partition {part_id} is not what its anchor says."
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The column delta chain of partition {part_id} is not what its anchor says."
+            )));
         }
         return fail_walk(
             w,

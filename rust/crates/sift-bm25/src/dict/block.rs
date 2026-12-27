@@ -16,10 +16,7 @@ use crate::varint::get_varint_n;
 
 #[inline]
 fn corrupt_dict(detail: String) -> SiftError {
-    SiftError::CorruptIndex {
-        msg: "sift dictionary is corrupted".to_owned(),
-        detail,
-    }
+    SiftError::corrupt_index("sift dictionary is corrupted").with_detail(detail)
 }
 
 #[inline]

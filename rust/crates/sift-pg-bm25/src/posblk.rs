@@ -261,9 +261,7 @@ pub unsafe fn sift_rs_posblk_encode(
     unsafe {
         let _f = || {
             if p.is_null() || out_vec.is_null() || out_len.is_null() || out_cap.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_rs_posblk_encode: null pointer".to_owned(),
-                });
+                return Err(SiftError::invalid("sift_rs_posblk_encode: null pointer"));
             }
             let raw = slice::from_raw_parts(p, len);
             let mut buf = Vec::with_capacity(len.min(4096) + 16);

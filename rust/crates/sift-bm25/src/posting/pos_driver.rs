@@ -22,10 +22,9 @@ const POS_SLACK: usize = 8;
 const POS_READER_WINDOW: usize = 65_536;
 
 fn corrupt_pos(post_off: u64) -> SiftError {
-    SiftError::CorruptIndex {
-        msg: format!("sift: position stream of the term blob at {post_off} is malformed"),
-        detail: String::new(),
-    }
+    SiftError::corrupt_index(format!(
+        "sift: position stream of the term blob at {post_off} is malformed"
+    ))
 }
 
 /* ---- 1. KeySpool driver ---- */
@@ -104,9 +103,9 @@ impl KeySpoolReader {
         }
         let mut at = self.at;
         let Some(key) = keyspool_decode_one(&self.buf[..self.len], &mut at, &mut self.last) else {
-            return Err(SiftError::Invariant {
-                msg: "sift: staged keys of a term end mid key".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "sift: staged keys of a term end mid key",
+            ));
         };
         self.at = at;
         Ok(key)
@@ -351,10 +350,7 @@ impl PosCache {
         out.clear();
         if (meta.flags & SIFT_TERM_INLINE) != 0 {
             let Some((roff, rlen, n)) = pos_find_record(inline_pos, rank) else {
-                return Err(SiftError::CorruptIndex {
-                    msg: "sift: truncated position record".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index("sift: truncated position record"));
             };
             out.resize(n as usize, 0);
             pos_decode_into(&inline_pos[roff..roff + rlen], out);

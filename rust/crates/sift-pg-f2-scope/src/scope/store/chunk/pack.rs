@@ -413,11 +413,10 @@ fn put_planned_chunk(
                     &mut plen,
                 )?;
                 if plen > u64::from(u32::MAX) {
-                    return Err(SiftError::Limit {
-                        msg: "scope summary packed chunk exceeds 4 GiB limit".to_owned(),
-                        detail: String::new(),
-                        hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-                    });
+                    return Err(SiftError::limit(
+                        "scope summary packed chunk exceeds 4 GiB limit",
+                        "Use fewer keys per member or cluster the scope.",
+                    ));
                 }
                 if has_mark && plen > 0 {
                     sift_f2b_hook_write_mark(out, cur_len, plen, SEC_SCOPE_COW_CHUNK)?;
@@ -484,16 +483,15 @@ pub(crate) fn pack_stream_chunks(
                 c
             };
             if s_raw > u64::from(u32::MAX) {
-                return Err(SiftError::Limit {
-                    msg: if is_hot {
+                return Err(SiftError::limit(
+                    if is_hot {
                         "scope summary hot chunk exceeds 4 GiB limit"
                     } else {
                         "scope summary cold chunk exceeds 4 GiB limit"
                     }
                     .to_owned(),
-                    detail: String::new(),
-                    hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-                });
+                    "Use fewer keys per member or cluster the scope.",
+                ));
             }
             let mut source_off = old_stream_off;
             let mut was: Option<CScopeKeyRangeChunk> = None;

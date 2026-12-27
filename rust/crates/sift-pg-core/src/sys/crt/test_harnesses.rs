@@ -13,8 +13,10 @@ pub unsafe fn sift_rs_ring_test_note(site: *const c_char, at: u32) -> Result<(),
     let mut guard = RING_TRACKER
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    guard.note(name, at).map_err(|_| SiftError::Invariant {
-        msg: format!("more rings than the {RING_SITES_MAX} of core/ring_test.c"),
+    guard.note(name, at).map_err(|_| {
+        SiftError::invariant(format!(
+            "more rings than the {RING_SITES_MAX} of core/ring_test.c"
+        ))
     })
 }
 pub fn sift_rs_ring_test_clear() {
@@ -70,19 +72,19 @@ pub unsafe fn sift_rs_ring_test_walk(
     unsafe {
         let _f = || {
             if !ring_walk_params_valid(slots, steps) {
-                return Err(SiftError::InvalidParam {
-                msg:
+                return Err(SiftError::invalid(
                     "sift._test_ring_walk: slots must be a power of two and steps at most 10000000"
                         .to_owned(),
-            });
+                ));
             }
             let mut guard = RING_TRACKER
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let ok =
-                ring_walk_verify(slots, steps, &mut guard).map_err(|_| SiftError::Invariant {
-                    msg: format!("more rings than the {RING_SITES_MAX} of core/ring_test.c"),
-                })?;
+            let ok = ring_walk_verify(slots, steps, &mut guard).map_err(|_| {
+                SiftError::invariant(format!(
+                    "more rings than the {RING_SITES_MAX} of core/ring_test.c"
+                ))
+            })?;
             {
                 if let Some(p) = ok_out.as_mut() {
                     *p = ok;

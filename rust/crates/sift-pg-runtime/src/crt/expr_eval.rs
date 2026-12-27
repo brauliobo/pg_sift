@@ -520,9 +520,9 @@ pub unsafe fn expr_eval_dispatch(
     res_vec_type: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let x_ref = x.as_mut().ok_or_else(|| SiftError::InvalidParam {
-            msg: "null SiftAggPgExpr".into(),
-        })?;
+        let x_ref = x
+            .as_mut()
+            .ok_or_else(|| SiftError::invalid("null SiftAggPgExpr"))?;
         let nin = (x_ref.nin.max(0) as usize).min(MAX_COLS);
         let in_slice = crate::guard::opt_slice(inputs, nin);
         let detoast_fb = if !x_ref.val_cache.is_null() && !in_slice.is_empty() {
@@ -587,9 +587,7 @@ pub unsafe fn expr_eval_dispatch(
             5 => {
                 let av = all_valid_io
                     .as_mut()
-                    .ok_or_else(|| SiftError::InvalidParam {
-                        msg: "null all_valid".into(),
-                    })?;
+                    .ok_or_else(|| SiftError::invalid("null all_valid"))?;
                 run_derive_row(
                     &mut host,
                     coal_active,
@@ -615,9 +613,7 @@ pub unsafe fn expr_eval_dispatch(
                 let m = crate::guard::opt_slice(mask_override, usize::from(row_or_nw));
                 let av = all_valid_io
                     .as_mut()
-                    .ok_or_else(|| SiftError::InvalidParam {
-                        msg: "null all_valid".into(),
-                    })?;
+                    .ok_or_else(|| SiftError::invalid("null all_valid"))?;
                 host.derive_put_mask(m, usize::from(row_or_nw), av)?;
             }
             _ => {}

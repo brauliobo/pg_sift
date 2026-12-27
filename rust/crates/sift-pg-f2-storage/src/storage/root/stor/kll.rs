@@ -151,9 +151,9 @@ pub unsafe fn sift_r3_kll_parse_sketch_cols(
             if !perr.is_null() {
                 let s = CStr::from_ptr(sketches).to_string_lossy();
                 let msg = CStr::from_ptr(perr).to_string_lossy();
-                return Err(SiftError::InvalidParam {
-                    msg: format!("invalid sketches option \"{s}\": {msg}"),
-                });
+                return Err(SiftError::invalid(format!(
+                    "invalid sketches option \"{s}\": {msg}"
+                )));
             }
             let mut flags = [false; 128];
             let mut ks = [0u16; 128];
@@ -261,10 +261,10 @@ pub unsafe fn sift_r3_kll_damage_data(
     unsafe {
         let rname =
             CStr::from_ptr(stor_rel_info(rel, ptr::null_mut()).p[1].cast()).to_string_lossy();
-        let e = SiftError::CorruptIndex {
-            msg: format!("index \"{rname}\": the quantile sketches of part {part_gen} are damaged"),
-            detail: "REINDEX the index.".to_owned(),
-        };
+        let e = SiftError::corrupt_index(format!(
+            "index \"{rname}\": the quantile sketches of part {part_gen} are damaged"
+        ))
+        .with_detail("REINDEX the index.");
         unit_to_status(Err(e), err)
     }
 }

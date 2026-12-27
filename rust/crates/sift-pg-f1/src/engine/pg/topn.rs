@@ -207,9 +207,9 @@ unsafe extern "C" fn topn_seed_tramp(_src: *mut c_void, t: *mut c_void) {
 unsafe extern "C" fn topn_unused_tramp(_src: *mut c_void, _t: *mut c_void, _tok: *const c_void) {
     unsafe {
         pg_result(ptr::null_mut(), || {
-            Err(SiftError::Invariant {
-                msg: "the Top-N source of a Format 1 index has one unit, which is read".into(),
-            })
+            Err(SiftError::invariant(
+                "the Top-N source of a Format 1 index has one unit, which is read",
+            ))
         });
     }
 }

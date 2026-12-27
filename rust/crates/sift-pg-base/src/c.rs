@@ -190,9 +190,9 @@ impl Host for CAbiHost {
                 return Err(SiftError::from_err_buf(st, &eb));
             }
             if !buf.is_valid() {
-                return Err(SiftError::Invariant {
-                    msg: "sift_host_buf_read returned OK with null page".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "sift_host_buf_read returned OK with null page",
+                ));
             }
             core::ptr::copy_nonoverlapping(buf.page, dst.as_mut_ptr(), SIFT_RS_BLCKSZ);
             sift_host_buf_release(&mut buf);
@@ -253,9 +253,9 @@ impl Host for CAbiHost {
             return Err(SiftError::from_err_buf(st, &eb));
         }
         if hx.is_null() {
-            return Err(SiftError::Invariant {
-                msg: "sift_host_xlog_start returned OK with null HostXlog".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "sift_host_xlog_start returned OK with null HostXlog",
+            ));
         }
         let tx = Box::new(CAbiXlogTx {
             xlog: hx,
@@ -274,9 +274,9 @@ impl Host for CAbiHost {
     ) -> Result<(), SiftError> {
         unsafe {
             if xlog.0 == 0 {
-                return Err(SiftError::Invariant {
-                    msg: "xlog_stage_page called with null XlogHandle".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "xlog_stage_page called with null XlogHandle",
+                ));
             }
             let tx = &mut *(xlog.0 as usize as *mut CAbiXlogTx);
             if tx.len >= MAX_GENERIC_XLOG_PAGES {
@@ -309,9 +309,9 @@ impl Host for CAbiHost {
             }
             if dst_page.is_null() {
                 sift_host_buf_release(&mut buf);
-                return Err(SiftError::Invariant {
-                    msg: "sift_host_xlog_register returned OK with null page".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "sift_host_xlog_register returned OK with null page",
+                ));
             }
             core::ptr::copy_nonoverlapping(page.as_ptr(), dst_page, SIFT_RS_BLCKSZ);
             tx.bufs[tx.len] = buf;
@@ -322,9 +322,9 @@ impl Host for CAbiHost {
     fn xlog_finish(&self, xlog: XlogHandle) -> Result<u64, SiftError> {
         unsafe {
             if xlog.0 == 0 {
-                return Err(SiftError::Invariant {
-                    msg: "xlog_finish called with null XlogHandle".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "xlog_finish called with null XlogHandle",
+                ));
             }
             let mut tx = Box::from_raw(xlog.0 as usize as *mut CAbiXlogTx);
             let mut eb = SiftErrBuf::default();

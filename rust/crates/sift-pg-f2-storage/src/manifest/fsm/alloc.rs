@@ -214,9 +214,7 @@ pub unsafe fn sift_rs_fsm_alloc_locked(
     out: *mut CSiftExtent,
 ) -> Result<(), sift_host::SiftError> {
     let Some(dst) = (unsafe { out.as_mut() }) else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_alloc_locked: null out".to_owned(),
-        });
+        return Err(SiftError::invalid("sift_rs_fsm_alloc_locked: null out"));
     };
     let ext = alloc_locked_flow(&PgFsmHost { ctx }, nblocks)?;
     *dst = CSiftExtent {
@@ -233,9 +231,9 @@ pub unsafe fn sift_rs_fsm_alloc_reused_locked(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (Some(f_dst), Some(e_dst)) = (out_found.as_mut(), out.as_mut()) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_alloc_reused_locked: null out".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_fsm_alloc_reused_locked: null out",
+            ));
         };
         match alloc_reused_locked_flow(&PgFsmHost { ctx }, want_blocks)? {
             Some(ext) => {
@@ -261,9 +259,9 @@ pub unsafe fn sift_rs_fsm_alloc_below_locked(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let Some(n_dst) = out_n.as_mut() else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_alloc_below_locked: null out_n".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_fsm_alloc_below_locked: null out_n",
+            ));
         };
         let exts = alloc_below_flow(
             &PgFsmHost { ctx },
@@ -293,9 +291,9 @@ pub unsafe fn sift_rs_fsm_alloc_stream_locked(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let Some(idx_ref) = next_idx.as_mut() else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_alloc_stream_locked: null next_idx".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_fsm_alloc_stream_locked: null next_idx",
+            ));
         };
         let rem = max.saturating_sub(*idx_ref);
         check_stream_capacity(nblocks, chunk, rem, max)?;
@@ -328,9 +326,9 @@ pub unsafe fn sift_rs_fsm_alloc_meta_page(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (Some(b_dst), Some(g_dst)) = (out_blk.as_mut(), out_grew.as_mut()) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_alloc_meta_page: null output".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_fsm_alloc_meta_page: null output",
+            ));
         };
         let (blk, grew) = alloc_meta_page_flow(&PgFsmHost { ctx })?;
         *b_dst = blk;
@@ -344,9 +342,7 @@ pub unsafe fn sift_rs_fsm_meta_has_spare(
 ) -> Result<(), sift_host::SiftError> {
     let rel_h = require_rel(rel, "sift_rs_fsm_meta_has_spare")?;
     let Some(dst) = (unsafe { out.as_mut() }) else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_meta_has_spare: null out".to_owned(),
-        });
+        return Err(SiftError::invalid("sift_rs_fsm_meta_has_spare: null out"));
     };
     *dst = read_meta_flags_via(&CAbiHost, rel_h)?.0;
     Ok(())
@@ -358,9 +354,9 @@ pub unsafe fn sift_rs_fsm_release_room(
 ) -> Result<(), sift_host::SiftError> {
     let rel_h = require_rel(rel, "sift_rs_fsm_release_room")?;
     let Some(dst) = (unsafe { out_room.as_mut() }) else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_release_room: null out_room".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "sift_rs_fsm_release_room: null out_room",
+        ));
     };
     *dst = n >= 0 && read_queue_release_room_via(&CAbiHost, rel_h, n as usize)?;
     Ok(())
@@ -373,9 +369,9 @@ pub unsafe fn sift_rs_fsm_struct_release_room(
 ) -> Result<(), sift_host::SiftError> {
     let rel_h = require_rel(rel, "sift_rs_fsm_struct_release_room")?;
     let Some(dst) = (unsafe { out_room.as_mut() }) else {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_fsm_struct_release_room: null out_room".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "sift_rs_fsm_struct_release_room: null out_room",
+        ));
     };
     *dst = n >= 0 && read_struct_release_room_via(&CAbiHost, rel_h, n as usize, check_pressure)?;
     Ok(())
@@ -435,9 +431,9 @@ pub unsafe fn sift_rs_fsm_slab_flip_and_update(
         let (Some(s), Some(lf), Some(lp)) =
             (slab.as_mut(), lowest_free.as_mut(), lowest_partial.as_mut())
         else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_slab_flip_and_update: null pointer".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_fsm_slab_flip_and_update: null pointer",
+            ));
         };
         (
             s,
@@ -481,9 +477,9 @@ pub unsafe fn sift_rs_fsm_slab_pick(
             req_mut(out_new_hint, "sift_rs_fsm_slab_pick")?,
         );
         let Some(cb) = read_chain_cb else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_fsm_slab_pick: null read_chain_cb".to_owned(),
-            });
+            return Err(SiftError::invalid(
+                "sift_rs_fsm_slab_pick: null read_chain_cb",
+            ));
         };
         match pick_free_slab_owner(rbuf, prefer_partial, skip_hint, |blk| {
             let mut buf = [0u8; sift_f2_wire::page::BLCKSZ];

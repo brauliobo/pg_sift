@@ -134,10 +134,9 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
         let mut nspans_i = -1i32;
         sift_rs_f2b_plane_spans(raw_obj, spans.as_mut_ptr(), &mut nspans_i)?;
         if nspans_i < 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: "scope summary: invalid chunk layout".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "scope summary: invalid chunk layout",
+            ));
         }
         let nspans = nspans_i as usize;
         let spans_s = &spans[..nspans];
@@ -561,11 +560,10 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             scope_write_val(out, &opt_dir_rng)?;
         }
         if hot_hdr_raw_len >= MAX_ALLOC_SIZE as u64 || out_len_of(out) > u64::from(u32::MAX) {
-            return Err(SiftError::Limit {
-                msg: "scope summary hot header exceeds size limit".to_owned(),
-                detail: String::new(),
-                hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-            });
+            return Err(SiftError::limit(
+                "scope summary hot header exceeds size limit",
+                "Use fewer keys per member or cluster the scope.",
+            ));
         }
         let mut hot_hdr_buf = vec![0u8; (hot_hdr_raw_len as usize).max(1)];
         let dpart = (dict_start - hot_hdr_start) as usize;

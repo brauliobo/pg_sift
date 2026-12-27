@@ -74,11 +74,10 @@ pub(crate) unsafe fn append(k: &mut CSiftBytes, data: &[u8]) -> Result<(), SiftE
         let need = u64::from(k.len) + (data.len() as u64);
         if need > u64::from(k.cap) {
             if need > PG_MAX_ALLOC_SIZE as u64 {
-                return Err(SiftError::Limit {
-                    msg: "a key of over 1 GB exceeds PostgreSQL allocation limit".into(),
-                    detail: String::new(),
-                    hint: "Group by or count a shorter value.".into(),
-                });
+                return Err(SiftError::limit(
+                    "a key of over 1 GB exceeds PostgreSQL allocation limit",
+                    "Group by or count a shorter value.",
+                ));
             }
             let ncap = (u64::from(k.cap) * 2)
                 .max(need)
@@ -183,9 +182,9 @@ pub(crate) unsafe fn vector(
                 }
                 SVEC_DATUM => return Ok(true),
                 _ => {
-                    return Err(SiftError::Invariant {
-                        msg: "count distinct: unsupported vector type in sift_dkey_vec".into(),
-                    });
+                    return Err(SiftError::invariant(
+                        "count distinct: unsupported vector type in sift_dkey_vec",
+                    ));
                 }
             }
         }

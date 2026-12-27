@@ -500,9 +500,9 @@ unsafe fn col_scan_run_rs(ss: *mut c_void, st: &mut ColScanStateRs) -> Result<()
         if !bq_clauses.is_null()
             && !col_scan_add_bq_cols_rs(&mut in_data, scanrelid, heapoid, bq_clauses)?
         {
-            return Err(SiftError::Invariant {
-                msg: format!("columnar scan batch qual columns of index {indexoid} missing"),
-            });
+            return Err(SiftError::invariant(format!(
+                "columnar scan batch qual columns of index {indexoid} missing"
+            )));
         }
         if cover {
             let nattrs = st.nattrs.max(0) as usize;
@@ -511,9 +511,9 @@ unsafe fn col_scan_run_rs(ss: *mut c_void, st: &mut ColScanStateRs) -> Result<()
             let atts = crate::guard::opt_slice(st.attnos, nattrs);
             let slots = crate::guard::opt_slice_mut(st.slots, nattrs);
             if !col_scan_covered_rs(&mut in_data, scanrelid, heapoid, atts, slots)? {
-                return Err(SiftError::Invariant {
-                    msg: format!("index {indexoid} does not cover columnar scan outputs"),
-                });
+                return Err(SiftError::invariant(format!(
+                    "index {indexoid} does not cover columnar scan outputs"
+                )));
             }
             for (i, &sl) in slots.iter().enumerate() {
                 let ic = in_data.col[sl as usize];

@@ -135,10 +135,9 @@ impl AccWide {
 }
 
 fn wide_overflow_err() -> SiftError {
-    SiftError::Range {
-        msg: "a sum of a numeric expression is out of the range the aggregate scan computes"
-            .to_owned(),
-    }
+    SiftError::range(
+        "a sum of a numeric expression is out of the range the aggregate scan computes".to_owned(),
+    )
 }
 
 /// Finalizer kind for variance / standard deviation (`SiftMomFinal`).
@@ -231,9 +230,7 @@ impl WelfordAcc {
     /// Computes final variance or stddev (`sift_mom_final`), returning `Ok(None)` for SQL NULL.
     pub fn finalize(&self, kind: MomKind) -> Result<Option<f64>, SiftError> {
         if self.overflowed() {
-            return Err(SiftError::Range {
-                msg: "value out of range: overflow".to_owned(),
-            });
+            return Err(SiftError::range("value out of range: overflow"));
         }
         let is_samp = matches!(kind, MomKind::VarSamp | MomKind::StddevSamp);
         if self.n == 0 || (is_samp && self.n == 1) {

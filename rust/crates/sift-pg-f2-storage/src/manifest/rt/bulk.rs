@@ -565,10 +565,9 @@ pub(crate) unsafe fn chain_read_inner(
                 let nb = u64::from(rel_nblocks(rel)?).max(SIFT_WALK_EAGER);
                 bound = nb;
                 if steps > bound {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!("Block {blk}: {what} loops or runs past the end of the file."),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_index(format!(
+                        "Block {blk}: {what} loops or runs past the end of the file."
+                    )));
                 }
             }
             {
@@ -590,10 +589,9 @@ pub(crate) unsafe fn chain_read_inner(
                 img[SIFT_PAGE_DATA_OFFSET + 3],
             ]);
             if (spec.magic != 0 && got_magic != spec.magic) || !sift_page_sum_ok(img.as_ptr()) {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("Block {blk}: the magic or the checksum of {what} is wrong."),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {blk}: the magic or the checksum of {what} is wrong."
+                )));
             }
             if !spec.pages.is_null() {
                 *spec.pages += 1;

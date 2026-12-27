@@ -60,10 +60,9 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
         let cd: &SiftPreaggCubeDesc = &p.cube[cube as usize];
         let r = &mut *p.read.add(cube as usize);
         if g >= p.hdr.ngranules {
-            return Err(SiftError::CorruptIndex {
-                msg: "The pre-aggregate section of a part is damaged: a granule number.".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "The pre-aggregate section of a part is damaged: a granule number.",
+            ));
         }
         ensure_granule_dir_impl(rel, p, cd, r)?;
         let (from, to) = gran_wire_range(cd, p.wire_layout, r.dir, g);
@@ -126,11 +125,10 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
                 &mut exceeded,
             );
             if !ok {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The pre-aggregate section of a part is damaged: the cells of a granule."
+                return Err(SiftError::corrupt_index(
+                    "The pre-aggregate section of a part is damaged: the cells of a granule."
                         .to_owned(),
-                    detail: String::new(),
-                });
+                ));
             }
             out_exceeded.write(exceeded);
         }

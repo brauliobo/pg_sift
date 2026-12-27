@@ -90,18 +90,12 @@ crate::impl_wire_codec!(
     ],
     validate = |v| {
         if (v.flags & !DERIVED_ROOT_V3_KNOWN_FLAGS) != 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: "DerivedRootV3 has unknown extension flags".to_owned(),
-                detail: format!("flags=0x{:x}", v.flags),
-            });
+            return Err(SiftError::corrupt_index("DerivedRootV3 has unknown extension flags").with_detail(format!("flags=0x{:x}", v.flags)));
         }
         if (v.flags & DERIVED_ROOT_V3_HAS_DIAG) != 0
             && (v.diag_version & 0xFFFF) != DERIVED_ROOT_V3_DIAG_VERSION
         {
-            return Err(SiftError::CorruptIndex {
-                msg: "DerivedRootV3 has unsupported diagnostic version".to_owned(),
-                detail: format!("diag_version=0x{:x}", v.diag_version),
-            });
+            return Err(SiftError::corrupt_index("DerivedRootV3 has unsupported diagnostic version").with_detail(format!("diag_version=0x{:x}", v.diag_version)));
         }
     }
 );
@@ -129,10 +123,7 @@ crate::impl_wire_codec!(
     ],
     validate = |v| {
         if v.v4_flags != 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: "DerivedRootV4 has unknown v4_flags".to_owned(),
-                detail: format!("v4_flags=0x{:x}", v.v4_flags),
-            });
+            return Err(SiftError::corrupt_index("DerivedRootV4 has unknown v4_flags").with_detail(format!("v4_flags=0x{:x}", v.v4_flags)));
         }
     }
 );
@@ -157,10 +148,7 @@ crate::impl_wire_codec!(
     fields = [ncompact: u16 => 0, nfull: u16 => 2, nstamps: u16 => 4, flags: u16 => 6],
     validate = |v| {
         if (v.flags & !V4_LEAF_FLAG_LZ4) != 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: "DerivedV4LeafHeader has unknown flags".to_owned(),
-                detail: format!("flags=0x{:x}", v.flags),
-            });
+            return Err(SiftError::corrupt_index("DerivedV4LeafHeader has unknown flags").with_detail(format!("flags=0x{:x}", v.flags)));
         }
     }
 );

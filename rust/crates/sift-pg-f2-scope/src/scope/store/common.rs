@@ -132,10 +132,10 @@ pub(crate) fn host_palloc(bytes: usize, zero: bool) -> Result<*mut c_void, SiftE
         return Err(if eb.status != SiftStatus::Ok as u32 {
             SiftError::from_err_buf(SiftStatus::ErrOom, &eb)
         } else {
-            SiftError::Oom {
-                msg: format!("out of memory allocating {bytes} bytes"),
-                hint: String::new(),
-            }
+            SiftError::oom(
+                format!("out of memory allocating {bytes} bytes"),
+                String::new(),
+            )
         });
     }
     Ok(ptr)

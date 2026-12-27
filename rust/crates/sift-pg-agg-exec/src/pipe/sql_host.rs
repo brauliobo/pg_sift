@@ -380,9 +380,7 @@ pub fn execute(op: u32, a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             63 if a.u0 == 5 => c_try(|| sift_sql_pg_average(a.u1, a.i0, a.i1, a.u2, &mut a.u0))?,
             63 => c_try(|| sift_sql_pg_key(a.u1, a.i0, &mut a.u0))?,
             _ => {
-                return Err(SiftError::Invariant {
-                    msg: format!("unknown SQL operation {op}"),
-                });
+                return Err(SiftError::invariant(format!("unknown SQL operation {op}")));
             }
         }
     }

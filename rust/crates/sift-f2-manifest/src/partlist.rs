@@ -90,27 +90,21 @@ pub(crate) fn decode_partlist_anchor(
         SIFT_PARTLIST_HDR_SIZE + usize::from(hdr.nparts) * SIFT_PARTDESC_SIZE
     };
     if payload.len() < at + SIFT_COL_DELTA_ANCHOR_SIZE {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
+        return Err(SiftError::corrupt_index(format!(
                 "The part list of partition {} says it has a column delta anchor and is too short to hold it.",
                 hdr.part_id
-            ),
-            detail: format!(
+            )).with_detail(format!(
                 "used={} < {}",
                 payload.len(),
                 at + SIFT_COL_DELTA_ANCHOR_SIZE
-            ),
-        });
+            )));
     }
     let anchor = SiftColDeltaAnchor::decode(&payload[at..at + SIFT_COL_DELTA_ANCHOR_SIZE])?;
     if !anchor.is_sane() {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The column delta anchor of partition {} is not one of this format.",
-                hdr.part_id
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The column delta anchor of partition {} is not one of this format.",
+            hdr.part_id
+        )));
     }
     Ok(anchor)
 }
@@ -120,13 +114,10 @@ pub(crate) fn decode_delta_hdr(
     payload: &[u8],
 ) -> Result<SiftPartListDeltaHdr, SiftError> {
     if payload.len() < SIFT_PARTLIST_HDR_SIZE + SIFT_PARTLIST_DELTA_HDR_SIZE {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The delta part list of partition {} is truncated.",
-                hdr.part_id
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The delta part list of partition {} is truncated.",
+            hdr.part_id
+        )));
     }
     let dh = SiftPartListDeltaHdr::decode(
         &payload[SIFT_PARTLIST_HDR_SIZE..SIFT_PARTLIST_HDR_SIZE + SIFT_PARTLIST_DELTA_HDR_SIZE],
@@ -137,20 +128,18 @@ pub(crate) fn decode_delta_hdr(
         usize::from(dh.nupdate),
     );
     if u32::from(dh.nadd) + u32::from(dh.nupdate) != u32::from(hdr.nparts) || body > payload.len() {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The delta part list of partition {} has inconsistent counts.",
-                hdr.part_id
-            ),
-            detail: format!(
-                "nadd={} nupdate={} nparts={} body={} used={}",
-                dh.nadd,
-                dh.nupdate,
-                hdr.nparts,
-                body,
-                payload.len()
-            ),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The delta part list of partition {} has inconsistent counts.",
+            hdr.part_id
+        ))
+        .with_detail(format!(
+            "nadd={} nupdate={} nparts={} body={} used={}",
+            dh.nadd,
+            dh.nupdate,
+            hdr.nparts,
+            body,
+            payload.len()
+        )));
     }
     Ok(dh)
 }
@@ -193,12 +182,10 @@ pub fn format_partlist_checkpoint_page(
     anchor: Option<&SiftColDeltaAnchor>,
 ) -> Result<(), SiftError> {
     if parts.len() > SIFT_PARTLIST_CAP {
-        return Err(SiftError::InvalidParam {
-            msg: format!(
-                "part list checkpoint page count {} exceeds cap {SIFT_PARTLIST_CAP}",
-                parts.len()
-            ),
-        });
+        return Err(SiftError::invalid(format!(
+            "part list checkpoint page count {} exceeds cap {SIFT_PARTLIST_CAP}",
+            parts.len()
+        )));
     }
     let has_anchor = anchor.is_some_and(SiftColDeltaAnchor::has_chain);
     let mut flags = SIFT_PARTLIST_FLAG_GRANULES;
@@ -259,9 +246,9 @@ pub fn format_partlist_delta_page(
         update_parts.len(),
         has_anchor,
     ) {
-        return Err(SiftError::InvalidParam {
-            msg: "PartList delta payload exceeds one page".to_owned(),
-        });
+        return Err(SiftError::invalid(
+            "PartList delta payload exceeds one page",
+        ));
     }
     let mut flags = SIFT_PARTLIST_FLAG_GRANULES | SIFT_PARTLIST_FLAG_DELTA;
     if has_anchor {
@@ -437,13 +424,11 @@ pub fn decode_checkpoint_parts_from_page(
     }
     let need = SIFT_PARTLIST_HDR_SIZE + usize::from(hdr.nparts) * SIFT_PARTDESC_SIZE;
     if payload.len() < need {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "The part list of partition {} is too short for its descriptors.",
-                hdr.part_id
-            ),
-            detail: format!("used={} < need={need}", payload.len()),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "The part list of partition {} is too short for its descriptors.",
+            hdr.part_id
+        ))
+        .with_detail(format!("used={} < need={need}", payload.len())));
     }
     let mut out = Vec::with_capacity(usize::from(hdr.nparts));
     for i in 0..usize::from(hdr.nparts) {

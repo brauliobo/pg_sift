@@ -103,18 +103,14 @@ pub unsafe fn sift_rs_tbl_wal_desc(
 fn check_size_impl(name: &str, newlen: u64, oldlen: u64) -> Result<(), SiftError> {
     if check_log_size_limit(newlen, oldlen).is_err() {
         let total = newlen.saturating_add(oldlen).saturating_add(64);
-        return Err(SiftError::Limit {
-            msg: format!(
+        return Err(SiftError::limit(format!(
                 "logical replication WAL record for sift_table \"{name}\" is {total} bytes, exceeding the {SIFT_TBL_LOG_MAX_BYTES}-byte limit"
-            ),
-            detail: format!(
-                "sift_table stores wide rows without TOAST; a logical replication change record must fit within {SIFT_TBL_LOG_MAX_BYTES} bytes (new={newlen}, old={oldlen})."
-            ),
-            hint: format!(
+            ), format!(
                 "Use a primary key REPLICA IDENTITY instead of FULL, keep values above {} MB out of published sift_table columns, or exclude the table from logical publications.",
                 SIFT_TBL_LOG_MAX_BYTES / (1024 * 1024)
-            ),
-        });
+            )).with_detail(format!(
+                "sift_table stores wide rows without TOAST; a logical replication change record must fit within {SIFT_TBL_LOG_MAX_BYTES} bytes (new={newlen}, old={oldlen})."
+            )));
     }
     Ok(())
 }

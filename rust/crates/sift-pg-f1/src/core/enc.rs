@@ -652,9 +652,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
     unsafe {
         let _f = || {
             if b.is_null() || out.is_null() || start.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_rs_cunit_encode: null pointer".to_owned(),
-                });
+                return Err(SiftError::invalid("sift_rs_cunit_encode: null pointer"));
             }
             let br = &*b;
             let sr = &*br.schema;
@@ -766,10 +764,10 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
             *start = s_off;
             let st = si_append(out, &buf);
             if !st.is_ok() {
-                return Err(SiftError::Oom {
-                    msg: "failed to append encoded unit to StringInfo".to_owned(),
-                    hint: String::new(),
-                });
+                return Err(SiftError::oom(
+                    "failed to append encoded unit to StringInfo",
+                    String::new(),
+                ));
             }
             Ok(())
         };

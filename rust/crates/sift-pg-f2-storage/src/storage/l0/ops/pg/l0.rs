@@ -563,11 +563,10 @@ pub unsafe fn sift_r3_l0s_test_rotate_fail_try(err: &mut SiftErrBuf) -> SiftStat
     unsafe {
         if bl_dsm_fail(c"l0_shard_rotate") {
             return unit_to_status(
-                Err(SiftError::Limit {
-                    msg: "sift test: hot shard rotate_slab failed (l0_shard_rotate)".to_owned(),
-                    detail: String::new(),
-                    hint: String::new(),
-                }),
+                Err(SiftError::limit(
+                    "sift test: hot shard rotate_slab failed (l0_shard_rotate)",
+                    String::new(),
+                )),
                 err,
             );
         }

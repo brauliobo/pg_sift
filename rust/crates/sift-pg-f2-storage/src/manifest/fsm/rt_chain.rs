@@ -212,12 +212,9 @@ pub(crate) unsafe fn dir_read_inner(
         let nslabs = (*root_slabs_hdr(root)).nslabs;
         let cap = root_slabs_cap(root);
         if nslabs > cap {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The allocator root lists {nslabs} metadata slabs, more than it holds."
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The allocator root lists {nslabs} metadata slabs, more than it holds."
+            )));
         }
         let maxpages = 4usize;
         let mut d = CSiftFsmSlabDir {
@@ -242,10 +239,9 @@ pub(crate) unsafe fn dir_read_inner(
         let nblocks = rel_nblocks(rel)?;
         while blk != 0 {
             if (d.npages as u32) > nblocks {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The chain of metadata slabs loops.".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(
+                    "The chain of metadata slabs loops.",
+                ));
             }
             let reg = xlog_registered(x, blk);
             let (page, own) = if !reg.is_null() {
@@ -369,12 +365,9 @@ fn dir_flip(d: &mut CSiftFsmSlabDir, k: c_int, blk: u32, free: bool) -> Result<(
 pub(crate) fn dir_put_inner(dir: &mut CSiftFsmSlabDir, blk: u32) -> Result<(), SiftError> {
     let k = unsafe { sift_fsm_dir_find(dir, blk) };
     if k < 0 {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {blk} is freed or taken as a metadata page and is in no metadata slab."
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {blk} is freed or taken as a metadata page and is in no metadata slab."
+        )));
     }
     dir_flip(dir, k, blk, true)
 }

@@ -142,9 +142,10 @@ impl PostwDriver {
         host: &mut H,
         upto: usize,
     ) -> Result<(), SiftError> {
-        let mut sp = self.sp.take().ok_or_else(|| SiftError::Invariant {
-            msg: "spool_stage without spool".to_owned(),
-        })?;
+        let mut sp = self
+            .sp
+            .take()
+            .ok_or_else(|| SiftError::invariant("spool_stage without spool"))?;
         let spilled = host.ks_spilled();
         let mut i = 0usize;
         while i < upto {
@@ -350,9 +351,10 @@ impl PostwDriver {
             let rem = (n % (SIFT_POS_EVERY as u64)) as u32;
             self.pos_block_end(host, n - u64::from(rem), rem)?;
         }
-        let mut sp = self.sp.take().ok_or_else(|| SiftError::Invariant {
-            msg: "spool_end without spool".to_owned(),
-        })?;
+        let mut sp = self
+            .sp
+            .take()
+            .ok_or_else(|| SiftError::invariant("spool_end without spool"))?;
         let mut info = EmittedTermMeta {
             df: n as u32,
             max_bound: sp.max_bound,
@@ -389,12 +391,10 @@ impl PostwDriver {
         };
         let plan = plan_spool_end(self, &sp, npayload, lbytes);
         if plan.nbmw > 0 && u64::from(sp.nbmw) != plan.nbmw {
-            return Err(SiftError::Invariant {
-                msg: format!(
-                    "sift: spooled BMW128 count mismatch {} != {}",
-                    sp.nbmw, plan.nbmw
-                ),
-            });
+            return Err(SiftError::invariant(format!(
+                "sift: spooled BMW128 count mismatch {} != {}",
+                sp.nbmw, plan.nbmw
+            )));
         }
         self.check_blob_size(host, plan.clen)?;
         self.check_blob_size(host, plan.total)?;
@@ -413,9 +413,7 @@ impl PostwDriver {
                 host.ks_encode_list(true, false, false)?
             };
             if clen != plan.clen {
-                return Err(SiftError::Invariant {
-                    msg: "sift: codec size mismatch".to_owned(),
-                });
+                return Err(SiftError::invariant("sift: codec size mismatch"));
             }
             for sl in [
                 SpoolSlot::Gs,

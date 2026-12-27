@@ -172,9 +172,9 @@ pub fn next_a(
     }
     let got = s1_exec_6(50, [sh, key, 0, 0, 0, 0], 17, 0)?;
     if got[0] == 0 {
-        return Err(SiftError::InvalidParam {
-            msg: "sift: a hit of the hybrid scan is no longer visible".into(),
-        });
+        return Err(SiftError::invalid(
+            "sift: a hit of the hybrid scan is no longer visible",
+        ));
     }
     store_row(sh, ptr, slot, None, got[1], sc)?;
     Ok(slot)
@@ -430,9 +430,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             }
             260..=267 => crate::plan::hybrid::agg::dispatch::dispatch(entry, r)?,
             _ => {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("s1_hybrid_exec: unknown entry {entry}"),
-                });
+                return Err(SiftError::invalid(format!(
+                    "s1_hybrid_exec: unknown entry {entry}"
+                )));
             }
         }
         Ok(())

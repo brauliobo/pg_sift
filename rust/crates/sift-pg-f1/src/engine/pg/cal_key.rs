@@ -305,11 +305,9 @@ unsafe extern "C" fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: 
         pg_result(ptr::null_mut(), || {
             let hr = &*h;
             if !(hr.grain == 0 || cal_null_group(hr, r)) {
-                return Err(SiftError::Invariant {
-                    msg:
-                        "a calendar test is made on a cell by its verdict, not as a group of values"
-                            .into(),
-                });
+                return Err(SiftError::invariant(
+                    "a calendar test is made on a cell by its verdict, not as a group of values",
+                ));
             }
             let isnull = cal_null_group(hr, r);
             let v = if isnull { 0 } else { *hr.key.add(r as usize) };

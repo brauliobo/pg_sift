@@ -405,9 +405,9 @@ pub(crate) fn spec_unpack_impl(
         if !map_c.is_null() {
             let mw = native::bytes_raw(ptr_u64(map_c))?;
             if mw[1] as usize != ab {
-                return Err(SiftError::Invariant {
-                    msg: "invalid Sift partition attribute map length".to_owned(),
-                });
+                return Err(SiftError::invariant(
+                    "invalid Sift partition attribute map length",
+                ));
             }
             let pa = pg_alloc_in(ptr::null_mut(), ab, false)?;
             if ab > 0 {
@@ -735,9 +735,9 @@ fn col_pos(plan: *const c_void, varno: u32, attno: i16) -> Result<i16, SiftError
             return Ok(read::tle_resno(te) as i16);
         }
     }
-    Err(SiftError::Invariant {
-        msg: "a column of a dimension of the star join is in the output of its plan".to_owned(),
-    })
+    Err(SiftError::invariant(
+        "a column of a dimension of the star join is in the output of its plan",
+    ))
 }
 pub unsafe extern "C" fn sift_agg_ext_resolve(
     x: *mut CSiftAggExt,

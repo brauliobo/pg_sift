@@ -147,9 +147,9 @@ pub fn compute_tree_shape_levels(
     leaves: i32,
 ) -> Result<(Vec<i32>, Vec<i32>, i32, i32), SiftError> {
     if fan <= 0 || leaves <= 0 || max_levels == 0 {
-        return Err(SiftError::InvalidParam {
-            msg: format!("invalid tree shape parameters: fan={fan} leaves={leaves}"),
-        });
+        return Err(SiftError::invalid(format!(
+            "invalid tree shape parameters: fan={fan} leaves={leaves}"
+        )));
     }
     let mut count = vec![0i32; max_levels];
     let mut offset = vec![0i32; max_levels];
@@ -160,18 +160,14 @@ pub fn compute_tree_shape_levels(
         offset[k] = npages;
         npages = npages
             .checked_add(count[k])
-            .ok_or_else(|| SiftError::CorruptIndex {
-                msg: "derived directory page count overflow".to_owned(),
-                detail: String::new(),
-            })?;
+            .ok_or_else(|| SiftError::corrupt_index("derived directory page count overflow"))?;
         if count[k] == 1 {
             break;
         }
         if k + 1 >= max_levels {
-            return Err(SiftError::CorruptIndex {
-                msg: "derived directory levels exceed limit".to_owned(),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(
+                "derived directory levels exceed limit",
+            ));
         }
         count[k + 1] = (count[k] + fan - 1) / fan;
         levels += 1;

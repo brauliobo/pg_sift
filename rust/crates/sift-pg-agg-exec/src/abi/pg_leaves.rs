@@ -103,9 +103,9 @@ pub fn pg_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
             (12, _) => c_try(|| sift_pwt_progress(p(0), a[1]))?,
             (13, 0) => c_try(|| sift_pwt_finalize(p(1)))?,
             _ => {
-                return Err(SiftError::Invariant {
-                    msg: format!("unknown executor operation {op}"),
-                });
+                return Err(SiftError::invariant(format!(
+                    "unknown executor operation {op}"
+                )));
             }
         }
         Ok(r)
@@ -171,9 +171,9 @@ pub fn plan_op(op: u32, args: &[u64]) -> Result<[u64; 8], SiftError> {
                 )
             })?,
             _ => {
-                return Err(SiftError::Invariant {
-                    msg: format!("unknown planner operation {op}"),
-                });
+                return Err(SiftError::invariant(format!(
+                    "unknown planner operation {op}"
+                )));
             }
         }
     }
@@ -347,9 +347,7 @@ pub fn ereport_err(ec_kind: u64, msg: &str, detail: Option<&str>, hint: Option<&
         ],
     ) {
         Err(e) => e,
-        Ok(_) => SiftError::Invariant {
-            msg: msg.to_owned(),
-        },
+        Ok(_) => SiftError::invariant(msg.to_owned()),
     }
 }
 #[inline]
@@ -359,9 +357,7 @@ pub fn invariant_check(cond: bool, msg: &str) -> Result<(), SiftError> {
     }
     let cm = std::ffi::CString::new(msg).unwrap_or_default();
     let _ = pg_op(2, &[p_u64(cm.as_ptr())])?;
-    Err(SiftError::Invariant {
-        msg: msg.to_owned(),
-    })
+    Err(SiftError::invariant(msg.to_owned()))
 }
 #[inline]
 pub fn list_len(l: *const sift_abi::PgList) -> i32 {
@@ -416,9 +412,7 @@ pub fn node_fields(kind: u32, p: *const c_void) -> Result<[u64; 8], SiftError> {
             21 => sift_plan_read_grouping(p, r.as_mut_ptr()),
             22 => sift_plan_read_unwrap(p, r.as_mut_ptr()),
             _ => {
-                return Err(SiftError::Invariant {
-                    msg: format!("unknown planner node {kind}"),
-                });
+                return Err(SiftError::invariant(format!("unknown planner node {kind}")));
             }
         }
     }

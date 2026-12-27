@@ -52,9 +52,10 @@ fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, S
                 let tw = bytes_to_pg_wchars(&term[hl..], utf8);
                 Ok(lev_within_u32(qw, &tw, k))
             }
-            _ => Err(SiftError::Invariant {
-                msg: format!("sift: query node kind {} has no term matcher", leaf.kind),
-            }),
+            _ => Err(SiftError::invariant(format!(
+                "sift: query node kind {} has no term matcher",
+                leaf.kind
+            ))),
         }
     }
 }
@@ -69,9 +70,9 @@ pub unsafe fn sift_rs_query_leaf_match(
     unsafe {
         {
             let _f = || {
-                let node = leaf.as_ref().ok_or_else(|| SiftError::InvalidParam {
-                    msg: "sift_query_leaf_match: null leaf".to_owned(),
-                })?;
+                let node = leaf
+                    .as_ref()
+                    .ok_or_else(|| SiftError::invalid("sift_query_leaf_match: null leaf"))?;
                 let bytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
                 let m = leaf_match_inner(node, bytes, utf8)?;
                 sift_pg_base::guard::write_opt(out_match, m);
@@ -337,13 +338,10 @@ pub unsafe fn sift_rs_doc_open(
     lim: *const SiftBm25Limits,
     out_doc: *mut *mut RsDoc,
 ) -> Result<(), sift_host::SiftError> {
-    let an = unsafe { a.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-        msg: "sift_doc_open: null analyzer".to_owned(),
-    })?;
+    let an =
+        unsafe { a.as_ref() }.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
     if out_doc.is_null() {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_doc_open: null output".to_owned(),
-        });
+        return Err(SiftError::invalid("sift_doc_open: null output"));
     }
     let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
     let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
@@ -452,9 +450,7 @@ pub unsafe fn sift_rs_doc_leaf_tf(
     {
         let _f = || {
             let (Some(doc), Some(node)) = (unsafe { d.as_mut() }, unsafe { leaf.as_ref() }) else {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_doc_leaf_tf: null argument".to_owned(),
-                });
+                return Err(SiftError::invalid("sift_doc_leaf_tf: null argument"));
             };
             let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
             doc.ensure_grouped();
@@ -505,9 +501,7 @@ unsafe fn run_doc_bool<T>(
     {
         let _f = || {
             let (Some(doc), Some(val)) = (unsafe { d.as_mut() }, unsafe { arg.as_ref() }) else {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("{fn_name}: null argument"),
-                });
+                return Err(SiftError::invalid(format!("{fn_name}: null argument")));
             };
             let lim = (max_term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES);
             let m = f(doc, val, lim)?;
@@ -565,9 +559,7 @@ pub unsafe fn sift_rs_query_match_doc(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (Some(cq), Some(an)) = (q.as_ref(), a.as_ref()) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_query_match_doc: null argument".to_owned(),
-            });
+            return Err(SiftError::invalid("sift_query_match_doc: null argument"));
         };
         if cq.root.is_null() {
             sift_pg_base::guard::write_opt(out_match, false);

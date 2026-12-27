@@ -136,9 +136,9 @@ fn setup_columns(sh: u64, ptr: *mut RustHybState) -> Result<(), SiftError> {
             } else {
                 let sr = s1_ast_6(50, [ex, u64::from(scanrelid), 0, 0, 0, 0], 16, 5)?[0];
                 if sr != 1 {
-                    return Err(SiftError::InvalidParam {
-                        msg: "sift: the hybrid scan outputs scores only".into(),
-                    });
+                    return Err(SiftError::invalid(
+                        "sift: the hybrid scan outputs scores only",
+                    ));
                 }
                 scored = true;
                 cols.push(HybridCol {

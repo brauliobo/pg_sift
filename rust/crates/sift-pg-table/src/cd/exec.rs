@@ -32,10 +32,9 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     if page.is_null() {
-        return Err(SiftError::CorruptData {
-            msg: "null page in sift_rs_cdc_page_recs_extract".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data(
+            "null page in sift_rs_cdc_page_recs_extract",
+        ));
     }
     unsafe {
         let (_, mut it) = init_page_recs(page, false);
@@ -48,11 +47,9 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
                 }
                 count -= 1;
                 if !sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
-                    return Err(SiftError::CorruptData {
-                        msg: "a column delta page has fewer records than its summary says"
-                            .to_owned(),
-                        detail: String::new(),
-                    });
+                    return Err(SiftError::corrupt_data(
+                        "a column delta page has fewer records than its summary says".to_owned(),
+                    ));
                 }
             }
         }
@@ -60,10 +57,9 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
         let mut recs: Vec<u8> = Vec::with_capacity(SIFT_RS_BLCKSZ);
         while count > 0 && (it.left > 0 || it.p < it.end) {
             if !sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
-                return Err(SiftError::CorruptData {
-                    msg: "a column delta page has fewer records than its summary says".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_data(
+                    "a column delta page has fewer records than its summary says",
+                ));
             }
             count -= 1;
             offs.push(recs.len() as u32);
@@ -79,10 +75,10 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
         )
         .cast::<u32>();
         if rbuf.is_null() || obuf.is_null() {
-            return Err(SiftError::Oom {
-                msg: "out of memory allocating column delta page record buffers".to_owned(),
-                hint: String::new(),
-            });
+            return Err(SiftError::oom(
+                "out of memory allocating column delta page record buffers",
+                String::new(),
+            ));
         }
         sift_pg_base::guard::write_slice(rbuf, recs.as_ref());
         sift_pg_base::guard::write_slice(obuf, offs.as_ref());
@@ -152,10 +148,10 @@ pub unsafe fn sift_rs_cdp_scan_page_postings(
         )
         .cast::<CPointRecInfo>();
         if buf.is_null() {
-            return Err(SiftError::Oom {
-                msg: "out of memory allocating point postings array".to_owned(),
-                hint: String::new(),
-            });
+            return Err(SiftError::oom(
+                "out of memory allocating point postings array",
+                String::new(),
+            ));
         }
         sift_pg_base::guard::write_slice(buf, items.as_ref());
         *out = buf;

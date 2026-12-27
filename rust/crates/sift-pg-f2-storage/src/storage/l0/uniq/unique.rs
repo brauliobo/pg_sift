@@ -323,9 +323,9 @@ pub unsafe fn sift_r3_f2_unique_insert(
             sift_pg_base::pg::error::check_status(rc, &eb)?;
             spilled = false;
         }
-        Err(SiftError::Serialization {
+        Err(SiftError::new(sift_host::SiftErrorKind::Serialization {
             msg: "sift: retry budget exhausted".to_owned(),
-        })
+        }))
     }
 }
 pub unsafe fn sift_r3_f2_unique_build_begin(

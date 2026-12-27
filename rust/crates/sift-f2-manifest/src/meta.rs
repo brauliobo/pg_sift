@@ -115,15 +115,12 @@ impl MetaPage {
             Some(am) => am,
             None => {
                 if payload.len() < SiftMetaCommon::WIRE_SIZE {
-                    return Err(SiftError::CorruptIndex {
-                        msg: "Block 0 is not a metapage.".to_owned(),
-                        detail: format!("payload length {} is truncated", payload.len()),
-                    });
+                    return Err(SiftError::corrupt_index("Block 0 is not a metapage.")
+                        .with_detail(format!("payload length {} is truncated", payload.len())));
                 }
                 let raw_am = crate::le::u16_at(payload, 8);
-                SiftAmKind::from_u16(raw_am).ok_or_else(|| SiftError::CorruptIndex {
-                    msg: format!("unknown SiftAmKind {raw_am} on Block 0"),
-                    detail: String::new(),
+                SiftAmKind::from_u16(raw_am).ok_or_else(|| {
+                    SiftError::corrupt_index(format!("unknown SiftAmKind {raw_am} on Block 0"))
                 })?
             }
         };
@@ -136,10 +133,10 @@ impl MetaPage {
         let owner_root = if (data.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 {
             let base_end = data.base_size();
             if struct_size < base_end {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The packed ownership root is invalid.".to_owned(),
-                    detail: format!("struct_size={struct_size}, base_end={base_end}"),
-                });
+                return Err(
+                    SiftError::corrupt_index("The packed ownership root is invalid.")
+                        .with_detail(format!("struct_size={struct_size}, base_end={base_end}")),
+                );
             }
             let root =
                 SiftOwnerRoot::decode(&payload[SIFT_COL_META_SIZE..SIFT_COL_META_SIZE + 16])?;
@@ -153,13 +150,14 @@ impl MetaPage {
                         || root.blk < SIFT_FIRST_SLAB_BLKNO
                         || root.blk >= data.high_water))
             {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The packed ownership root is invalid.".to_owned(),
-                    detail: format!(
-                        "blk={} gen={} height={}",
-                        root.blk, root.generation, root.height
+                return Err(
+                    SiftError::corrupt_index("The packed ownership root is invalid.").with_detail(
+                        format!(
+                            "blk={} gen={} height={}",
+                            root.blk, root.generation, root.height
+                        ),
                     ),
-                });
+                );
             }
             Some(root)
         } else {
@@ -169,10 +167,10 @@ impl MetaPage {
         // Optional inline partition summary (MINL).
         let inline_entries = if data.inline_len == 0 {
             if data.inline_off != 0 {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The absent inline summary has a nonzero offset.".to_owned(),
-                    detail: format!("inline_off={}", data.inline_off),
-                });
+                return Err(SiftError::corrupt_index(
+                    "The absent inline summary has a nonzero offset.",
+                )
+                .with_detail(format!("inline_off={}", data.inline_off)));
             }
             None
         } else {
@@ -185,10 +183,12 @@ impl MetaPage {
                 || struct_size < end
                 || len < SIFT_META_INLINE_HDR_SIZE
             {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The inline summary offset or length is invalid.".to_owned(),
-                    detail: format!("off={off} len={len} fixed={fixed} struct_size={struct_size}"),
-                });
+                return Err(SiftError::corrupt_index(
+                    "The inline summary offset or length is invalid.",
+                )
+                .with_detail(format!(
+                    "off={off} len={len} fixed={fixed} struct_size={struct_size}"
+                )));
             }
             let hdr = SiftMetaInlineHeader::decode(&payload[off..off + SIFT_META_INLINE_HDR_SIZE])?;
             let n = usize::from(hdr.n_inline_parts);
@@ -200,13 +200,10 @@ impl MetaPage {
                 || len != expect_len
                 || n as u32 != data.npartitions
             {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "The inline summary of the metapage is damaged ({len} bytes at {off}, {n} partitions of {}).",
-                        data.npartitions
-                    ),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "The inline summary of the metapage is damaged ({len} bytes at {off}, {n} partitions of {}).",
+                    data.npartitions
+                )));
             }
             let mut entries = Vec::with_capacity(n);
             let base = off + SIFT_META_INLINE_HDR_SIZE;
@@ -227,13 +224,10 @@ impl MetaPage {
             || data.partdir_root_blk == BlockNo::INVALID.as_u32()
             || data.partdir_root_blk >= data.high_water
         {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The metapage anchors are out of range (partition directory {} at level {}, allocator {}, high water {}).",
-                    data.partdir_root_blk, data.partdir_level, data.fsm_meta_blk, data.high_water
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The metapage anchors are out of range (partition directory {} at level {}, allocator {}, high water {}).",
+                data.partdir_root_blk, data.partdir_level, data.fsm_meta_blk, data.high_water
+            )));
         }
         if am.is_derived() {
             let bad = (data.common.compat_flags & SIFT_F21_DERIVED_INDEX) == 0
@@ -243,31 +237,24 @@ impl MetaPage {
                     data.derived_link_blk >= data.high_water || data.derived_link_gen == 0
                 };
             if bad {
-                return Err(SiftError::CorruptIndex {
-                    msg: "The derived link ledger anchor is invalid.".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(
+                    "The derived link ledger anchor is invalid.",
+                ));
             }
         } else if data.derived_link_blk != BlockNo::INVALID.as_u32()
             || data.nderived_links != 0
             || data.derived_link_gen != 0
         {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The derived link ledger anchor is set on a non-derived relation ({} links, ledger {}).",
-                    data.nderived_links, data.derived_link_blk
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The derived link ledger anchor is set on a non-derived relation ({} links, ledger {}).",
+                data.nderived_links, data.derived_link_blk
+            )));
         }
         if data.jrnl_blk != BlockNo::INVALID.as_u32() && data.jrnl_blk >= data.high_water {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "The key journal anchor is out of range (block {}, high water {}).",
-                    data.jrnl_blk, data.high_water
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "The key journal anchor is out of range (block {}, high water {}).",
+                data.jrnl_blk, data.high_water
+            )));
         }
 
         // Optional trailing planner synopsis or preserved legacy tail bytes.
@@ -334,9 +321,9 @@ impl MetaPage {
         };
         let struct_size = fixed + inline_len + self.tail_synopsis.len();
         if struct_size > SIFT_PAGE_PAYLOAD {
-            return Err(SiftError::InvalidParam {
-                msg: format!("MetaPage struct_size {struct_size} exceeds {SIFT_PAGE_PAYLOAD}"),
-            });
+            return Err(SiftError::invalid(format!(
+                "MetaPage struct_size {struct_size} exceeds {SIFT_PAGE_PAYLOAD}"
+            )));
         }
 
         let mut pw = if full_init {

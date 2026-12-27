@@ -159,10 +159,10 @@ pub unsafe fn sift_rs_cdfo_fold_gens_collect(
             )
             .cast::<CFoldDensity>();
             if buf.is_null() {
-                return Err(SiftError::Oom {
-                    msg: "out of memory allocating fold density array".to_owned(),
-                    hint: String::new(),
-                });
+                return Err(SiftError::oom(
+                    "out of memory allocating fold density array",
+                    String::new(),
+                ));
             }
             for (d, s) in opt_slice_mut(buf, np).iter_mut().zip(rank.iter().take(np)) {
                 *d = CFoldDensity {

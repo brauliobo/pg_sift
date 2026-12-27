@@ -232,19 +232,17 @@ pub unsafe fn sift_f2s3_jrnl_lock_page_try(
                 || (ver != SIFT_KJ_VERSION_LEGACY && ver != SIFT_KJ_VERSION_V2)
                 || !pv.sum_ok()
             {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("Block {blk}: the key journal page is damaged."),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {blk}: the key journal page is damaged."
+                )));
             }
             let used = pv.payload().len();
             if !((h.nslots as usize) == KJ_SLOTS && used == SIFT_KJ_HEADER_SIZE)
                 && !jrnl_slot_valid(page, used)
             {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("Block {blk}: invalid key journal slot length."),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_index(format!(
+                    "Block {blk}: invalid key journal slot length."
+                )));
             }
             *payload_out = pbuf.page.add(SIFT_PAGE_DATA_OFFSET);
             *buf_out = pbuf.into_raw();

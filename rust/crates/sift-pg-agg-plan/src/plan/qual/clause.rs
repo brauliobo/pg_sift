@@ -641,8 +641,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             r.out[0] = pg_make_node(8, [a, fnoid, 0, ce, 0, 0], flags)?;
             Ok(())
         }
-        _ => Err(SiftError::InvalidParam {
-            msg: format!("s1_filter: unknown entry {entry}"),
-        }),
+        _ => Err(SiftError::invalid(format!(
+            "s1_filter: unknown entry {entry}"
+        ))),
     }
 }

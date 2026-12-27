@@ -191,9 +191,9 @@ fn run_s1(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let r = io.as_mut().ok_or_else(|| SiftError::InvalidParam {
-                msg: "s1_dispatch: null io".into(),
-            })?;
+            let r = io
+                .as_mut()
+                .ok_or_else(|| SiftError::invalid("s1_dispatch: null io"))?;
             f(entry, r)
         })
     }

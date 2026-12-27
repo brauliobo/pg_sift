@@ -58,12 +58,9 @@ fn corrupt_cube(seg: *mut SiftColSegmentC, u: u32) -> SiftError {
         let _ = seg_direct_status(seg, SiftStatus::ErrCorruptIndex);
         (s, (*seg).entry.seg_gen)
     };
-    SiftError::CorruptIndex {
-        msg: format!(
-            "sift index \"{name}\" segment {seg_gen}: the cube of unit {u} does not decode"
-        ),
-        detail: String::new(),
-    }
+    SiftError::corrupt_index(format!(
+        "sift index \"{name}\" segment {seg_gen}: the cube of unit {u} does not decode"
+    ))
 }
 fn decode_varint_upto(buf: &[u8], max_bits: u32) -> Option<(u64, usize)> {
     let (mut v, mut sh) = (0u64, 0u32);

@@ -127,9 +127,10 @@ pub fn format_partdir_leaf(
     entries: &[SiftPartitionEntry],
 ) -> Result<(), SiftError> {
     if entries.is_empty() || entries.len() > SIFT_PARTDIR_LEAF_CAP {
-        return Err(SiftError::InvalidParam {
-            msg: format!("invalid PartDir leaf entry count {}", entries.len()),
-        });
+        return Err(SiftError::invalid(format!(
+            "invalid PartDir leaf entry count {}",
+            entries.len()
+        )));
     }
     format_partdir_page(
         img,
@@ -154,12 +155,10 @@ pub(crate) fn format_partdir_interior(
         || keys.is_empty()
         || keys.len() > SIFT_PARTDIR_INT_CAP
     {
-        return Err(SiftError::InvalidParam {
-            msg: format!(
-                "invalid PartDir interior level={level} nentries={}",
-                keys.len()
-            ),
-        });
+        return Err(SiftError::invalid(format!(
+            "invalid PartDir interior level={level} nentries={}",
+            keys.len()
+        )));
     }
     format_partdir_page(
         img,
@@ -222,15 +221,12 @@ pub(crate) fn read_partdir_page<H: Host>(
         || n > cap
         || payload.len() != SIFT_PARTDIR_HDR_SIZE + n * entry_size
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {}: a partition directory page of level {} holds {} entries, expected level {expected_level}.",
-                blk.as_u32(),
-                hdr.level,
-                hdr.nentries
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: a partition directory page of level {} holds {} entries, expected level {expected_level}.",
+            blk.as_u32(),
+            hdr.level,
+            hdr.nentries
+        )));
     }
 
     if expected_level == 0 {
@@ -258,13 +254,10 @@ pub(crate) fn read_partdir_page<H: Host>(
 
 fn check_partdir_pack_count(blk: BlockNo, hdr_pack: u32, sum: u32) -> Result<(), SiftError> {
     if hdr_pack != 0 && hdr_pack != sum.saturating_add(1) {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {}: the packing candidate count of the partition directory page does not match its entries.",
-                blk.as_u32()
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: the packing candidate count of the partition directory page does not match its entries.",
+            blk.as_u32()
+        )));
     }
     Ok(())
 }
@@ -278,10 +271,9 @@ pub(crate) fn collect_all_partdir_blocks<H: Host>(
     root_level: u32,
 ) -> Result<(Vec<BlockNo>, Vec<SiftPartitionEntry>), SiftError> {
     if root_level > SIFT_PARTDIR_MAX_LEVEL {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("PartDir level {root_level} exceeds max {SIFT_PARTDIR_MAX_LEVEL}."),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "PartDir level {root_level} exceeds max {SIFT_PARTDIR_MAX_LEVEL}."
+        )));
     }
     let mut visited = HashSet::new();
     let mut blocks = Vec::new();
@@ -313,10 +305,10 @@ fn walk_partdir_checked<H: Host>(
 ) -> Result<(), SiftError> {
     check_interrupts(host)?;
     if !visited.insert(blk) {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Cycle detected in PartDir at block {}.", blk.as_u32()),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Cycle detected in PartDir at block {}.",
+            blk.as_u32()
+        )));
     }
     blocks.push(blk);
     let page = read_partdir_page(host, rel, blk, level)?;
@@ -379,37 +371,28 @@ where
 {
     if let Some(pk) = parent_key {
         if bound_cmp(key_lo(&items[0]), &pk.key_lo) != Ordering::Equal {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {}: PartDir {kind} key_lo disagrees with parent key.",
-                    blk.as_u32()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {}: PartDir {kind} key_lo disagrees with parent key.",
+                blk.as_u32()
+            )));
         }
         let node_pack = hdr_pack_count.saturating_sub(1);
         if pk.pack_count >= SIFT_PACK_COUNT_BASE
             && pk.decoded_pack_count() != node_pack.min(SIFT_PACKED_MIN_BATCH)
         {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {}: the packing candidate count for partition directory block {} does not match its entries.",
-                    parent_blk.unwrap_or(blk).as_u32(),
-                    blk.as_u32()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {}: the packing candidate count for partition directory block {} does not match its entries.",
+                parent_blk.unwrap_or(blk).as_u32(),
+                blk.as_u32()
+            )));
         }
     }
     for i in 1..items.len() {
         if bound_cmp(key_lo(&items[i - 1]), key_lo(&items[i])) != Ordering::Less {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {}: PartDir {kind} fences are out of order at {item_kind} {i}.",
-                    blk.as_u32()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {}: PartDir {kind} fences are out of order at {item_kind} {i}.",
+                blk.as_u32()
+            )));
         }
     }
     Ok(())
@@ -470,27 +453,21 @@ pub fn validate_partdir_page_buf(
         || usize::from(hdr.nentries) > cap
         || payload.len() != SIFT_PARTDIR_HDR_SIZE + usize::from(hdr.nentries) * entry_size
     {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "Block {}: a partition directory page of level {} holds {} entries, expected level {}.",
-                blk.as_u32(),
-                hdr.level,
-                hdr.nentries,
-                level
-            ),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_index(format!(
+            "Block {}: a partition directory page of level {} holds {} entries, expected level {}.",
+            blk.as_u32(),
+            hdr.level,
+            hdr.nentries,
+            level
+        )));
     }
     if hdr.pack_count != 0 {
         let sum = dir_pack_count_from_page(page)?;
         if hdr.pack_count != sum.saturating_add(1) {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Block {}: the packing candidate count of the partition directory page does not match its entries.",
-                    blk.as_u32()
-                ),
-                detail: String::new(),
-            });
+            return Err(SiftError::corrupt_index(format!(
+                "Block {}: the packing candidate count of the partition directory page does not match its entries.",
+                blk.as_u32()
+            )));
         }
     }
     Ok(())

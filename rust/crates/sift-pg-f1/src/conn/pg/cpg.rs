@@ -288,9 +288,7 @@ crate::col::build_request!(ForeignKey {
     let (heap, index, fk) = (c.arg0, c.arg1, c.arg2);
     let rfk = unsafe { pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 1, p0: fk).try_run()? };
     if !rfk.b0 {
-        return Err(SiftError::Invariant {
-            msg: format!("sift_col: no pg_constraint row for {}", rfk.u32s_0),
-        });
+        return Err(SiftError::invariant(format!("sift_col: no pg_constraint row for {}", rfk.u32s_0)));
     }
     c.arg3 = rfk.p1;
     let valid = rfk.b1;

@@ -134,9 +134,9 @@ pub fn star_map_impl(r_u64: u64, src: u64) -> Result<(), SiftError> {
                         r.cx as usize as u64,
                         (&raw mut r.dim[d]) as usize as u64,
                     )? {
-                        return Err(SiftError::InvalidParam {
-                            msg: "parallel lazy lookup initialization failed".into(),
-                        });
+                        return Err(SiftError::invalid(
+                            "parallel lazy lookup initialization failed",
+                        ));
                     }
                 }
                 r.found[d] = ptr::null_mut();

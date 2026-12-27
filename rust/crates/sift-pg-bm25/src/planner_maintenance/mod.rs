@@ -146,9 +146,9 @@ pub unsafe extern "C" fn sift_rs_bm25_sql_entry(
                 22 => seg_test::sql_test_wbuf_reads(fcinfo, o),
                 #[cfg(feature = "testing")]
                 23 => seg_test::sql_test_bm25_wbuf_seal(fcinfo, o),
-                _ => Err(SiftError::Invariant {
-                    msg: format!("unknown bm25_sql_entry id {id}"),
-                }),
+                _ => Err(SiftError::invariant(format!(
+                    "unknown bm25_sql_entry id {id}"
+                ))),
             }
         };
         crate::guard::run_ffi(err, _f)

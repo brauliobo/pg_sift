@@ -99,9 +99,9 @@ fn fold_rows(sh: u64, ptr: *mut RustHybState, cols_p: u64, ncols: usize) -> Resu
         let recheck_all = !(exact_quals && res_st == 0 && (ex_st == 0 || hints_exact));
         if dir == SIFT_HYB_OR {
             if !setup_point_cols(sh, ptr, cols_p, ncols)? {
-                return Err(SiftError::InvalidParam {
-                msg: "sift: an OR folded into groups reads columns of the types the heap rows are folded from".into(),
-            });
+                return Err(SiftError::invalid(
+                    "sift: an OR folded into groups reads columns of the types the heap rows are folded from",
+                ));
             }
             let _ = s1_exec_6(
                 50,
@@ -324,9 +324,7 @@ fn agg_par_init_or_reinit(
             let par = (*ptr)
                 .agg_par
                 .as_ref()
-                .ok_or_else(|| SiftError::InvalidParam {
-                    msg: "sift: missing parallel agg state".into(),
-                })?;
+                .ok_or_else(|| SiftError::invalid("sift: missing parallel agg state"))?;
             (
                 (*ptr).heap,
                 (*ptr).text_index,

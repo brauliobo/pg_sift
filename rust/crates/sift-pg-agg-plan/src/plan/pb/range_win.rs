@@ -398,11 +398,11 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
             counts.as_mut_ptr(),
         );
         if !err.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: super::cstr_opt(err)
+            return Err(SiftError::invalid(
+                super::cstr_opt(err)
                     .unwrap_or("scope spec unpack error")
                     .to_string(),
-            });
+            ));
         }
         if list_len(packed) >= 5 && !list_nth(packed, 4).is_null() {
             let extra = list_nth(packed, 4);
@@ -424,11 +424,11 @@ pub fn scope_spec_unpack_rs(packed: *const c_void) -> Result<*mut c_void, SiftEr
                 ec.as_mut_ptr(),
             );
             if !eerr.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: super::cstr_opt(eerr)
+                return Err(SiftError::invalid(
+                    super::cstr_opt(eerr)
                         .unwrap_or("scope spec extra unpack error")
                         .to_string(),
-                });
+                ));
             }
             let [keys, dimensions, intervals, joins, groups] =
                 crate::plan::host::exec::bridge::allocate_groups(

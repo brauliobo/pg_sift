@@ -111,10 +111,7 @@ fn unpack6_group(p: &[u8], g: usize) -> [u8; 4] {
 }
 
 fn corrupt(msg: &'static str) -> SiftError {
-    SiftError::CorruptData {
-        msg: msg.to_owned(),
-        detail: String::new(),
-    }
+    SiftError::corrupt_data(msg.to_owned())
 }
 
 #[derive(Clone, Debug)]

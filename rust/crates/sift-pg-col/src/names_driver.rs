@@ -338,11 +338,9 @@ fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<SiftNameChange>, Si
             5 => {
                 let (mut bschema, mut bname) = (ptr::null_mut(), ptr::null_mut());
                 if !sift_rs_names_before_get(relid, &mut bschema, &mut bname) {
-                    return Err(SiftError::Invariant {
-                        msg: format!(
-                            "sift: the schema of table {relid} before SET SCHEMA is not known"
-                        ),
-                    });
+                    return Err(SiftError::invariant(format!(
+                        "sift: the schema of table {relid} before SET SCHEMA is not known"
+                    )));
                 }
                 ch.kind = SiftNameKind::Table;
                 ch.from_schema = bschema;

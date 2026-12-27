@@ -58,9 +58,10 @@ impl DeriveState {
     fn msg_row(&self, id: &CStr) -> Result<*const SiftMsgRowC, SiftError> {
         let r = unsafe { sift_rs_ch_find_msg_row(self.rows_ptr, self.nrows, id.as_ptr()) };
         if r.is_null() {
-            return Err(SiftError::Invariant {
-                msg: format!("docs/messages.tsv has no row \"{}\"", id.to_string_lossy()),
-            });
+            return Err(SiftError::invariant(format!(
+                "docs/messages.tsv has no row \"{}\"",
+                id.to_string_lossy()
+            )));
         }
         Ok(r)
     }

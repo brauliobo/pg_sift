@@ -211,9 +211,11 @@ pub(crate) unsafe fn group_sets_settle_rs(
                         }
                         let parent = sift_rs_group_sets_parent(g.cast(), t as i32, done.as_ptr());
                         if parent < 0 {
-                            return Err(sift_host::SiftError::Invariant {
-                                msg: "grouping set has no summed parent set".into(),
-                            });
+                            return Err(sift_host::SiftError::new(
+                                sift_host::SiftErrorKind::Invariant {
+                                    msg: "grouping set has no summed parent set".into(),
+                                },
+                            ));
                         }
                         let from = (*g).set.add(parent as usize);
                         sets_fold_into_rs(g, from, &(*from).ht, to, u64::MAX)?;

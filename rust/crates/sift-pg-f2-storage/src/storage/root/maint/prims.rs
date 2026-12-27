@@ -84,10 +84,12 @@ pub(super) unsafe fn sift_f2s3_maint_seg_corrupt_try(
     };
     unsafe {
         crate::guard::run_ffi(err, || {
-            Err(sift_host::SiftError::CorruptIndex {
-                msg,
-                detail: String::new(),
-            })
+            Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::CorruptIndex {
+                    msg,
+                    detail: String::new(),
+                },
+            ))
         })
     }
 }
@@ -443,10 +445,12 @@ pub(super) unsafe fn sift_f2s3_insp_scope_lens_try(
             f2e_scope_lens(rel, part.cast_mut().cast(), out, output, eb)
         })?;
         if !opened_out {
-            return Err(sift_host::SiftError::CorruptIndex {
-                msg: "The scope summary is damaged.".to_owned(),
-                detail: String::new(),
-            });
+            return Err(sift_host::SiftError::new(
+                sift_host::SiftErrorKind::CorruptIndex {
+                    msg: "The scope summary is damaged.".to_owned(),
+                    detail: String::new(),
+                },
+            ));
         }
         Ok(())
     }

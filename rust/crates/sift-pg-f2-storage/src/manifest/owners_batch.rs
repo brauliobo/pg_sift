@@ -54,9 +54,7 @@ pub unsafe fn sift_rs_mf_source_next(
             opt_slice_mut(out_parts, SIFT_SOURCE_PAGE_PARTS),
         );
         if img_slice.len() != BLCKSZ || parts_dst.len() != SIFT_SOURCE_PAGE_PARTS {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_rs_mf_source_next: null buffer".to_owned(),
-            });
+            return Err(SiftError::invalid("sift_rs_mf_source_next: null buffer"));
         }
         let depth = st.depth.max(0) as usize;
         let mut cursor = SourceCursorState {
@@ -153,16 +151,14 @@ pub unsafe fn sift_rs_mf_split_empty(
     first_id: u64,
 ) -> Result<(), sift_host::SiftError> {
     if nents_before != 1 || n < 0 {
-        return Err(SiftError::Invariant {
-            msg: "sift: expected a newly initialized manifest".to_owned(),
-        });
+        return Err(SiftError::invariant(
+            "sift: expected a newly initialized manifest",
+        ));
     }
     let nu = n as usize;
     let (out_slice, key_slice) = unsafe { (opt_slice_mut(ents, 1 + nu), opt_slice(keys, nu)) };
     if out_slice.len() != 1 + nu || key_slice.len() != nu {
-        return Err(SiftError::InvalidParam {
-            msg: "sift_rs_mf_split_empty: null pointer".to_owned(),
-        });
+        return Err(SiftError::invalid("sift_rs_mf_split_empty: null pointer"));
     }
     let built = split_empty_entries(manifest_version, &out_slice[0], key_slice, first_id)?;
     out_slice.copy_from_slice(&built);

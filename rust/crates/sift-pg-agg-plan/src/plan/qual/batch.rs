@@ -200,9 +200,9 @@ fn pgqual_conj(quals: u64) -> Result<(u64, u64), SiftError> {
     let (vars, _, ok) =
         unsafe { expr_plan_run(5, e, SIFT_AGG_BQ_RELID, 0, false, ptr::null_mut()) }?;
     if !ok {
-        return Err(SiftError::InvalidParam {
-            msg: "the batch quals of the aggregate scan read too many columns".into(),
-        });
+        return Err(SiftError::invalid(
+            "the batch quals of the aggregate scan read too many columns",
+        ));
     }
     Ok((e, vars))
 }
@@ -226,9 +226,9 @@ pub fn pgqual_open(
         let sl = pgqual_add_col(in_ptr, pg_op(2, vars, 0, i as i64)?)?;
         if sl < 0 {
             let _ = s1_exec_q(1, old, 0, 0, 0, 7)?;
-            return Err(SiftError::InvalidParam {
-                msg: "the scan decodes the columns of its batch quals".into(),
-            });
+            return Err(SiftError::invalid(
+                "the scan decodes the columns of its batch quals",
+            ));
         }
         slots.push(sl);
     }
@@ -808,9 +808,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             as i32)
                             < 0
                         {
-                            return Err(SiftError::InvalidParam {
-                                msg: "the source decodes the text columns of its quals".into(),
-                            });
+                            return Err(SiftError::invalid(
+                                "the source decodes the text columns of its quals",
+                            ));
                         }
                     }
                 }
@@ -888,9 +888,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 r.out[0] = 0;
             }
             _ => {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("s1_qual: unknown entry {entry}"),
-                });
+                return Err(SiftError::invalid(format!(
+                    "s1_qual: unknown entry {entry}"
+                )));
             }
         }
         Ok(())

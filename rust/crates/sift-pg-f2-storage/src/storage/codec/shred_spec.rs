@@ -201,18 +201,16 @@ pub unsafe fn sift_rs_shred_spec_parse(
     unsafe {
         let _f = || {
             if out_spec.is_null() {
-                return Err(SiftError::InvalidParam {
-                    msg: "sift_shred_spec_parse: null output pointer".to_owned(),
-                });
+                return Err(SiftError::invalid(
+                    "sift_shred_spec_parse: null output pointer",
+                ));
             }
             let s = if text.is_null() {
                 ""
             } else {
                 CStr::from_ptr(text)
                     .to_str()
-                    .map_err(|_| SiftError::Syntax {
-                        msg: "sift shred paths: invalid UTF-8".to_owned(),
-                    })?
+                    .map_err(|_| SiftError::syntax("sift shred paths: invalid UTF-8"))?
             };
             let def = SpecLimits::default();
             let limits = SpecLimits {
@@ -235,13 +233,12 @@ pub unsafe fn sift_rs_shred_spec_parse(
             };
             let parsed = match parse_spec_with_limits(s, one_level, limits) {
                 #[cfg(feature = "host-pg")]
-                Err(SiftError::Syntax { msg })
-                    if msg.contains("expected a type after the path") =>
+                Err(err) if matches!(err.kind(), sift_host::SiftErrorKind::Syntax { msg } if msg.contains("expected a type after the path")) =>
                 {
                     const SHRED_TYPE_HINT: &str = "Name the type of every path, 'doc.id int4, doc.items[]{sku text}'; 'auto' lets the build choose the paths from the documents.";
                     return Err(crate::storage::root::host::pg_sqlstate_err(
                         *b"42601",
-                        msg,
+                        err.to_string(),
                         SHRED_TYPE_HINT,
                     ));
                 }

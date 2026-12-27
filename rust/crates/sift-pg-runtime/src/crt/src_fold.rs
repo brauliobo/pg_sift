@@ -33,10 +33,8 @@ pub unsafe extern "C" fn sift_rs_srcfold_add_col(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let s =
-                (st.cast::<SrcFoldState>().as_mut()).ok_or_else(|| SiftError::InvalidParam {
-                    msg: "null SrcFoldState".into(),
-                })?;
+            let s = (st.cast::<SrcFoldState>().as_mut())
+                .ok_or_else(|| SiftError::invalid("null SrcFoldState"))?;
             let (slot, is_new) = s.add_or_find_col(
                 attno,
                 jmember,
@@ -163,9 +161,8 @@ pub unsafe fn sift_rs_srcfold_load_vecs(
     cb: PgOpCb,
 ) -> Result<(), SiftError> {
     unsafe {
-        let s = (st.cast::<SrcFoldState>().as_ref()).ok_or_else(|| SiftError::InvalidParam {
-            msg: "null SrcFoldState".into(),
-        })?;
+        let s = (st.cast::<SrcFoldState>().as_ref())
+            .ok_or_else(|| SiftError::invalid("null SrcFoldState"))?;
         let host = PgHost::new(ctx, cb);
         for c in &s.cols {
             let slot = c.slot as usize;

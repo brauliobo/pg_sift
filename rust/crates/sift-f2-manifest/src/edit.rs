@@ -67,9 +67,9 @@ pub fn apply_full_partlist_edit(
 ) -> Result<EditedPartsOutcome, SiftError> {
     for p in add_parts {
         if (p.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) != 0 {
-            return Err(SiftError::Invariant {
-                msg: "a packed descriptor must replace an existing generation".to_owned(),
-            });
+            return Err(SiftError::invariant(
+                "a packed descriptor must replace an existing generation",
+            ));
         }
     }
 
@@ -83,12 +83,10 @@ pub fn apply_full_partlist_edit(
     for p in add_parts {
         check_part_in_partition(entry, p)?;
         if !seen_gens.insert(p.part_gen) {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "partition {} already has a part of generation {}",
-                    entry.part_id, p.part_gen
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "partition {} already has a part of generation {}",
+                entry.part_id, p.part_gen
+            )));
         }
         cur_parts.push(*p);
         new_min_xid = older_active(new_min_xid, p.min_xid);
@@ -100,12 +98,10 @@ pub fn apply_full_partlist_edit(
     if !tail_backed && set_col_delta {
         anchor = new_col_delta;
         if !anchor.is_sane() {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "the column delta anchor of partition {} is not valid",
-                    entry.part_id
-                ),
-            });
+            return Err(SiftError::invalid(format!(
+                "the column delta anchor of partition {} is not valid",
+                entry.part_id
+            )));
         }
         new_min_xid = older_active(new_min_xid, anchor.min_xid);
         set_cd_dir = (anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0;
@@ -113,14 +109,13 @@ pub fn apply_full_partlist_edit(
 
     let has_anchor = !tail_backed && anchor.has_chain();
     if has_anchor && cur_parts.is_empty() {
-        return Err(SiftError::Prereq {
-            msg: format!(
+        return Err(SiftError::prereq(
+            format!(
                 "partition {} would keep a column delta chain and have no part",
                 entry.part_id
             ),
-            detail: String::new(),
-            hint: "The edit that drops the last part of a partition clears its chain.".to_owned(),
-        });
+            "The edit that drops the last part of a partition clears its chain.",
+        ));
     }
 
     fold_entry(entry, &cur_parts);

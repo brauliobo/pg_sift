@@ -285,10 +285,10 @@ pub fn ctx_create(
         // SAFETY: `AllocSetContextCreate` is provided by `sqlite/host/host.c`.
         let out = unsafe { AllocSetContextCreate(parent, name.as_ptr(), 0, 0, 0) };
         if out.is_null() {
-            return Err(SiftError::Oom {
-                msg: "out of memory creating shredder context".to_owned(),
-                hint: String::new(),
-            });
+            return Err(SiftError::oom(
+                "out of memory creating shredder context",
+                String::new(),
+            ));
         }
         Ok(out)
     }

@@ -233,17 +233,14 @@ impl<'a> Parser<'a> {
     }
 
     fn syntax(&self, loc: usize, msg: impl Into<String>) -> SiftError {
-        SiftError::Syntax {
-            msg: format!("sift query: {} at position {loc}", msg.into()),
-        }
+        SiftError::syntax(format!("sift query: {} at position {loc}", msg.into()))
     }
 
     fn limit_err(&self, loc: usize, msg: impl Into<String>) -> SiftError {
-        SiftError::Limit {
-            msg: format!("sift query: {} at position {loc}", msg.into()),
-            detail: String::new(),
-            hint: String::new(),
-        }
+        SiftError::limit(
+            format!("sift query: {} at position {loc}", msg.into()),
+            String::new(),
+        )
     }
 
     fn advance(&mut self, buf: Option<&mut Vec<u8>>) {
@@ -779,15 +776,13 @@ pub fn parse_query_bytes_with_limits(
     utf8: bool,
 ) -> Result<Query, SiftError> {
     if src.len() > lim.query_bytes {
-        return Err(SiftError::Limit {
-            msg: "sift query is too long".to_owned(),
-            detail: format!(
+        return Err(
+            SiftError::limit("sift query is too long", String::new()).with_detail(format!(
                 "The query has {} bytes, the maximum is {}.",
                 src.len(),
                 lim.query_bytes
-            ),
-            hint: String::new(),
-        });
+            )),
+        );
     }
     let mut p = Parser::new(src, nleaves, lim, utf8);
     p.next_token()?;

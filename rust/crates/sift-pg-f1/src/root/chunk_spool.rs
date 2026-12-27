@@ -351,9 +351,9 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                         )
                     })?;
                     if rc != 0 {
-                        return Err(SiftError::Invariant {
-                            msg: "sift_col spool: cannot seek to the dictionaries".into(),
-                        });
+                        return Err(SiftError::invariant(
+                            "sift_col spool: cannot seek to the dictionaries",
+                        ));
                     }
                     for (c, &is_str) in p.str_cols.iter().enumerate() {
                         if !is_str {
@@ -385,9 +385,9 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                             eb.as_mut_ptr(),
                         );
                         if d.is_null() {
-                            return Err(SiftError::Invariant {
-                                msg: "sift_col spool: a dictionary does not parse".into(),
-                            });
+                            return Err(SiftError::invariant(
+                                "sift_col spool: a dictionary does not parse",
+                            ));
                         }
                         self.0.rd[c] = d;
                     }
@@ -396,9 +396,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                     sift_cpg_buffile_seek(self.0.file, 0, 0, SEEK_SET, output, err)
                 })?;
                 if rc != 0 {
-                    return Err(SiftError::Invariant {
-                        msg: "sift_col spool: cannot rewind".into(),
-                    });
+                    return Err(SiftError::invariant("sift_col spool: cannot rewind"));
                 }
                 sift_pg_base::host_result!(sift_cpg_mcxt_create(
                     self.0.data,
@@ -435,9 +433,9 @@ impl ChunkSpoolIo for SpoolIo<'_> {
             ptr::write_bytes(p.scratch.data.add(len as usize), 0, SIFT_COL_PAD);
             let mut view = SiftCUnitViewC::default();
             if !sift_cunit_parse(p.scratch.data.cast(), len, p.sc, &raw mut view) {
-                return Err(SiftError::Invariant {
-                    msg: "sift_col spool: a chunk does not parse".into(),
-                });
+                return Err(SiftError::invariant(
+                    "sift_col spool: a chunk does not parse",
+                ));
             }
             let mut dicts = vec![ptr::null_mut(); ncols];
             for (c, &is_str) in p.str_cols.iter().enumerate() {
@@ -478,9 +476,9 @@ impl ColSpoolHost for PlanHostDirect {
         for pol in &mut p.pol {
             let err = unsafe { sift_cc_policy_parse(cbuf.as_ptr().cast(), pol) };
             if !err.is_null() {
-                return Err(SiftError::Invariant {
-                    msg: "sift_col spool: the codec policy does not parse".into(),
-                });
+                return Err(SiftError::invariant(
+                    "sift_col spool: the codec policy does not parse",
+                ));
             }
         }
         Ok(())

@@ -65,18 +65,14 @@ pub unsafe fn sift_rs_scope_fill_expand(
         let hops = m.hops;
         let (mut run_v, mut run_g) = (ptr::null_mut(), ptr::null_mut());
         let Some(pd) = m.d.as_mut() else {
-            return Err(SiftError::InvalidParam {
-                msg: "scope direct probe missing".into(),
-            });
+            return Err(SiftError::invalid("scope direct probe missing"));
         };
         let run_d = sift_pg_base::guard::host_out(ptr::null_mut(), |run_d, eb| {
             sift_r3_scope_probe_open_run(pd.probe, pd.km, run_d, eb)
         })?;
         let (mut pv_opt, mut pg_opt) = if hops {
             let (Some(pv), Some(pg)) = (m.v.as_mut(), m.g.as_mut()) else {
-                return Err(SiftError::InvalidParam {
-                    msg: "scope hop probes missing".into(),
-                });
+                return Err(SiftError::invalid("scope hop probes missing"));
             };
             host_result!(sift_r3_scope_probe_open_run(pv.probe, pv.km, &mut run_v))?;
             host_result!(sift_r3_scope_probe_open_run(pg.probe, pg.km, &mut run_g))?;

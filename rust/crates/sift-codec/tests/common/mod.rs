@@ -102,9 +102,7 @@ fn rle_compress_bytes(src: &[u8], dst: &mut [u8], magic: u8) -> Result<usize, Si
         }
     }
     if out.len() > dst.len() {
-        return Err(SiftError::InvalidParam {
-            msg: "dst too small".to_owned(),
-        });
+        return Err(SiftError::invalid("dst too small"));
     }
     dst[..out.len()].copy_from_slice(&out);
     Ok(out.len())
@@ -112,10 +110,7 @@ fn rle_compress_bytes(src: &[u8], dst: &mut [u8], magic: u8) -> Result<usize, Si
 
 fn rle_decompress_bytes(src: &[u8], dst: &mut [u8], magic: u8) -> Result<(), SiftError> {
     if src.is_empty() || src[0] != magic {
-        return Err(SiftError::CorruptData {
-            msg: "bad mock stream magic".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data("bad mock stream magic"));
     }
     let mut si = 1usize;
     let mut di = 0usize;
@@ -125,10 +120,7 @@ fn rle_decompress_bytes(src: &[u8], dst: &mut [u8], magic: u8) -> Result<(), Sif
         if (tag & 0x80) != 0 {
             let run = usize::from(tag & 0x7F) + 3;
             if si >= src.len() || di + run > dst.len() {
-                return Err(SiftError::CorruptData {
-                    msg: "truncated mock run".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_data("truncated mock run"));
             }
             let val = src[si];
             si += 1;
@@ -137,10 +129,7 @@ fn rle_decompress_bytes(src: &[u8], dst: &mut [u8], magic: u8) -> Result<(), Sif
         } else {
             let lit = usize::from(tag) + 1;
             if si + lit > src.len() || di + lit > dst.len() {
-                return Err(SiftError::CorruptData {
-                    msg: "truncated mock literal".to_owned(),
-                    detail: String::new(),
-                });
+                return Err(SiftError::corrupt_data("truncated mock literal"));
             }
             dst[di..di + lit].copy_from_slice(&src[si..si + lit]);
             si += lit;
@@ -148,10 +137,7 @@ fn rle_decompress_bytes(src: &[u8], dst: &mut [u8], magic: u8) -> Result<(), Sif
         }
     }
     if di != dst.len() {
-        return Err(SiftError::CorruptData {
-            msg: "mock decompressed size mismatch".to_owned(),
-            detail: String::new(),
-        });
+        return Err(SiftError::corrupt_data("mock decompressed size mismatch"));
     }
     Ok(())
 }
