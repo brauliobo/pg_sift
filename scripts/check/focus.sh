@@ -90,11 +90,22 @@ def check(root, tables, pins, moved):
     )
     defined = {}
 
+    def resolve_path(p):
+        if os.path.isfile(p):
+            return p
+        if p.startswith("src/"):
+            rel = p[4:]
+            for cand in ("include/" + rel, "postgres/include/" + rel, "postgres/" + rel):
+                if os.path.isfile(cand):
+                    return cand
+        return p
+
     def where(fn):
         if not defined:
-            for p in glob.glob("src/**/*.[ch]", recursive=True):
-                for n in parse(p)[0]:
-                    defined.setdefault(n, p)
+            for pat in ("src/**/*.[ch]", "include/**/*.[ch]", "postgres/**/*.[ch]"):
+                for p in glob.glob(pat, recursive=True):
+                    for n in parse(p)[0]:
+                        defined.setdefault(n, p)
         return defined.get(fn)
 
     def in_split(path, fn):
@@ -128,7 +139,7 @@ def check(root, tables, pins, moved):
             path = renamed.get(path, path)
             if orig_path.endswith(".c") and (orig_path in retired or path in retired):
                 continue
-            got = parse(path)
+            got = parse(resolve_path(path))
             if not fn and got or got and fn in got[0] or fn and in_split(path, fn):
                 continue
             elif got is None:
@@ -154,7 +165,8 @@ def check(root, tables, pins, moved):
         for l in open(pins[0], encoding="utf-8"):
             if l.strip() and not l.startswith("#"):
                 pinned.setdefault(l.split("\t")[0], set()).update(l.split("\t")[1].split())
-        for f in sorted({"src/core/pg.h"} | scope):
+        pg_h = "postgres/include/core/pg.h" if os.path.isfile("postgres/include/core/pg.h") else "src/core/pg.h"
+        for f in sorted({pg_h} | scope):
             for t in sorted(ctx - pinned.get(f, set())):
                 bad.setdefault((os.path.basename(pins[0]), f, "does not name a test whose expected output has a sift CONTEXT line"), set()).add(t)
     return bad

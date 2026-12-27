@@ -139,29 +139,34 @@ def lex(source, scan_tokens):
     return includes, "".join(code)
 
 
-def source_files(root):
+def source_files(roots):
     def fail(error):
         raise error
 
-    files = set()
+    if isinstance(roots, (str, Path)):
+        roots = [Path(roots)]
+    files = {}
     directories = {"core", "col", "table", "agg", "bm25"}
-    for directory, subdirs, names in os.walk(root, onerror=fail):
-        parent = Path(directory).relative_to(root)
-        if parent == Path("."):
-            directories.update(subdirs)
-        for name in [*subdirs, *names]:
-            if (Path(directory) / name).is_symlink():
-                raise ValueError(f"src/{parent / name}: symbolic links in the source tree are unsupported")
-        files.update((parent / name).as_posix() for name in names)
+    for root in roots:
+        for directory, subdirs, names in os.walk(root, onerror=fail):
+            parent = Path(directory).relative_to(root)
+            if parent == Path("."):
+                directories.update(subdirs)
+            for name in [*subdirs, *names]:
+                if (Path(directory) / name).is_symlink():
+                    raise ValueError(f"{parent / name}: symbolic links in the source tree are unsupported")
+            for name in names:
+                files[(parent / name).as_posix()] = Path(directory) / name
     return files, directories
 
 
 def resolve(include, parent, source_dir, files, directories):
     if posixpath.isabs(include):
-        candidates = (posixpath.relpath(include, source_dir),)
+        base = source_dir[0] if isinstance(source_dir, list) else source_dir
+        candidates = (posixpath.relpath(include, base),)
     else:
         candidates = (posixpath.normpath(posixpath.join(parent, include)), posixpath.normpath(include))
-    resolved = files.intersection(candidates)
+    resolved = set(files).intersection(candidates)
     if resolved or GENERATED.intersection(candidates):
         return resolved
     if include.startswith(("./", "../")) or candidates[-1].partition("/")[0] in directories:
@@ -182,7 +187,7 @@ def read_graph(source_dir):
         ban_tokens = zone not in ("f1", "f2", "dispatch")
         parent = posixpath.dirname(path)
         try:
-            source = (source_dir / path).read_text(encoding="utf-8")
+            source = files[path].read_text(encoding="utf-8")
             includes, code = lex(source, reader or ban_tokens)
             edges = set()
             for include in includes:
@@ -290,7 +295,8 @@ def write_baseline(path, found, existing):
 
 
 def check(tree, update=False):
-    found = violations(tree / "src")
+    roots = tree / "src" if (tree / "src").is_dir() else [tree / "include", tree / "postgres" / "include"]
+    found = violations(roots)
     path = tree / "scripts/check/format-isolation.baseline"
     baseline = {} if update and not path.exists() else read_baseline(path)
     if update:

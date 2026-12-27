@@ -5,10 +5,12 @@
 # The includer may set SRC (default: the src/ of this tree) before including it.
 COMMON := $(patsubst %/,%,$(dir $(lastword $(MAKEFILE_LIST))))
 ROOT := $(COMMON)/../..
-SRC ?= $(ROOT)/src
+SIFT_ROOT := $(ROOT)
+INC ?= $(ROOT)/include
+PG_INC ?= $(ROOT)/postgres/include
 PG_CONFIG ?= pg_config
 export PATH := $(if $(findstring /,$(PG_CONFIG)),$(dir $(PG_CONFIG)):)$(PATH)
-include $(SRC)/areas.mk
+include $(ROOT)/scripts/build/flags.mk
 
 # The sources that write and read a Format 2 granule, which test/unit (mk/granule.mk) and the f2granule target of test/fuzz link
 GRANULE_WRITE = host_pg/col_granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c postgres/buf/pg_buf_11.c host_pg/f2_storage_pg.c postgres/am/pg_am_01.c postgres/pg_mem.c \
@@ -80,30 +82,29 @@ SIFT_TEST_INC += $(if $(filter host-pg,$(2)),-DSIFT_RS_SHIM_HOST_PG)
 include $(ROOT)/scripts/build/rust.mk
 SIFT_RS_SHIM := $(1)/rs_shim.o $(if $(filter host-pg,$(2)),$(1)/rs_shim_pg.o $(1)/rs_shim_bm25.o $(1)/core_util_pg.o)
 SIFT_RS_SHIM_CFLAGS := -std=gnu17 $$(or $$(OPT_$$(MODE)),-O2) -g -fPIC $$(GC_CFLAGS) -D_GNU_SOURCE $$(SIFT_PREFIX_MAP) -Wall -Werror $$(SIFT_INC) $(if $(filter host-pg,$(2)),-DSIFT_RS_SHIM_PG -DSIFT_TESTING -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD $$(SIFT_TEST_INC) -I$$(PGINC) $$(SIFT_PGCPP),$(if $(filter pg,$(2)),-DSIFT_RS_SHIM_PG))
-$(1)/rs_shim.o: $(COMMON)/rs_shim.c $(if $(filter host-pg,$(2)),$(COMMON)/rs_shim.h) $(SRC)/core/span.h $(if $(filter host-pg,$(2)),$(SRC)/../postgres/ffi.h $(COMMON)/pgshim.h)
+$(1)/rs_shim.o: $(COMMON)/rs_shim.c $(if $(filter host-pg,$(2)),$(COMMON)/rs_shim.h) $(INC)/core/span.h $(if $(filter host-pg,$(2)),$(ROOT)/postgres/ffi.h $(COMMON)/pgshim.h)
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
-$(1)/rs_shim_pg.o: $(COMMON)/rs_shim_pg.c $(COMMON)/rs_shim.h $(SRC)/core/span.h $(SRC)/../postgres/ffi.h $(COMMON)/pgshim.h
+$(1)/rs_shim_pg.o: $(COMMON)/rs_shim_pg.c $(COMMON)/rs_shim.h $(INC)/core/span.h $(ROOT)/postgres/ffi.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
-$(1)/rs_shim_bm25.o: $(COMMON)/rs_shim_bm25.c $(COMMON)/rs_shim.h $(SRC)/core/span.h $(COMMON)/pgshim.h
+$(1)/rs_shim_bm25.o: $(COMMON)/rs_shim_bm25.c $(COMMON)/rs_shim.h $(INC)/core/span.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
-$(1)/core_util_pg.o: $(SRC)/../postgres/pg_util.c $(COMMON)/rs_shim.h $(SRC)/core/span.h $(SRC)/core/sift.h $(SRC)/core/sift.h $(COMMON)/pgshim.h
+$(1)/core_util_pg.o: $(ROOT)/postgres/pg_util.c $(COMMON)/rs_shim.h $(INC)/core/span.h $(INC)/core/sift.h $(COMMON)/pgshim.h
 	@mkdir -p $$(@D)
 	$$(CCACHE) $$(CC) $$(SIFT_RS_SHIM_CFLAGS) -c -o $$@ $$<
 endef
 
-# $(call sift_host_pg_archive,DIR,OBJ_PREFIX): archive the PostgreSQL host sources (excluding ffi_pg.c and core_util_pg.c) into DIR/libhost_pg.a,
+# $(call sift_host_pg_archive,DIR,OBJ_PREFIX): archive the PostgreSQL host sources (excluding pg_err.c and pg_util.c) into DIR/libhost_pg.a,
 # weakening defined globals so explicit LIB_* objects, test doubles, and rs_shim_pg weak shims keep priority while undefined PG symbols stay strong.
 define sift_host_pg_archive
-HOST_PG_DIRS := $$(SRC)/../postgres $$(addprefix $$(SRC)/,agg/pg core/pg col/f1/test)
-HOST_PG_SRCS := $$(filter-out $$(SRC)/../postgres/pg_err.c $$(SRC)/../postgres/pg_util.c,\
-                  $$(sort $$(shell find $$(HOST_PG_DIRS) -name '*.c')))
-HOST_PG_OBJS := $$(patsubst $$(SRC)/%.c,$(2)/%.o,$$(HOST_PG_SRCS))
+HOST_PG_SRCS := $$(filter-out $$(ROOT)/postgres/pg_err.c $$(ROOT)/postgres/pg_util.c,\
+                  $$(sort $$(shell find $$(ROOT)/postgres -name '*.c')))
+HOST_PG_OBJS := $$(patsubst $$(ROOT)/%.c,$(2)/%.o,$$(HOST_PG_SRCS))
 HOST_PG_LIB  := $(1)/libhost_pg.a
 
-$$(filter-out $(2)/postgres/%,$$(HOST_PG_OBJS)): private CFLAGS += -DSIFT_TESTING
+$$(filter $(2)/postgres/test/%,$$(HOST_PG_OBJS)): private CFLAGS += -DSIFT_TESTING
 
 $$(HOST_PG_LIB): $$(HOST_PG_OBJS)
 	@mkdir -p $$(@D)/weak_host_pg

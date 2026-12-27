@@ -29,10 +29,10 @@ mode = sys.argv[1]
 
 # ---- the table ----
 slugs = []     # (ID, slug, sentence, limit, by_design, action)
-for m in re.finditer(r'^\tX\((\w+), "([a-z_]+)", "((?:[^"\\]|\\.)*)", ([01]), ([01]), "((?:[^"\\]|\\.)*)"\)', read('src/agg/planning.h'), re.M):
+for m in re.finditer(r'^\tX\((\w+), "([a-z_]+)", "((?:[^"\\]|\\.)*)", ([01]), ([01]), "((?:[^"\\]|\\.)*)"\)', read('postgres/include/agg/planning.h'), re.M):
     slugs.append((m.group(1), m.group(2), m.group(3), m.group(4) == '1', m.group(5) == '1', m.group(6)))
 if not slugs:
-    sys.exit('gen-refusals: no row found in the SIFT_AGG_REFUSALS table of src/agg/planning.h')
+    sys.exit('gen-refusals: no row found in the SIFT_AGG_REFUSALS table of postgres/include/agg/planning.h')
 
 
 def block():
@@ -104,7 +104,7 @@ for id_, slug, _, _, _, _ in slugs:
 
 # ---- the EXPLAIN labels: every label the library raises is named in a document (README.md or docs/, but not the results, the perf notes and the release notes) ----
 labels = set()
-for path in glob.glob('src/**/*.[ch]', recursive=True):
+for path in glob.glob('include/**/*.[ch]', recursive=True) + glob.glob('postgres/**/*.[ch]', recursive=True):
     if TEST_FILE.search(path):
         continue
     labels.update(re.findall(r'\bExplainProperty(?:Integer|Text|Float|Bool|Unit|Bytes)?\(\s*"([^"]+)"', read(path)))

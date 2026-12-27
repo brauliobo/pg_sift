@@ -17,7 +17,7 @@ DERIVED_KINDS = ('auto', 'advice', 'limit')             # no emitter of its own:
 CHOICES_C = 'rust/crates/sift-pg-f1/src/build/choices_driver.rs'
 CAPS_C = 'rust/crates/sift-pg-f1/src/root/rollup_orch.rs'
 CAPS_RS = 'rust/crates/sift-f1-col/src/choices_logic.rs'
-CHOICES_H = 'src/col/f1/build/choices_gen.h'
+CHOICES_H = 'postgres/include/col/f1/build/choices_gen.h'
 LINE_MAX = 100
 GROUPS = {
     'create': ('`CREATE INDEX` and `REINDEX`: Choices and Advice', 'Automatic choices, advice, and layout notices emitted during index creation or rebuild.'),

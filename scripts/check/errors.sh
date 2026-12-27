@@ -16,12 +16,13 @@
 #   scripts/check/errors.sh
 set -euo pipefail
 
-SRC=$(cd "$(dirname "$0")/../../src" && pwd)
-exec python3 -I - "$SRC" "$(dirname "$0")/errctx.tsv" <<'PY'
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+exec python3 -I - "$ROOT" "$(dirname "$0")/errctx.tsv" <<'PY'
 import multiprocessing, os, re, sys
 from concurrent.futures import ProcessPoolExecutor
 
-src = sys.argv[1]
+root = sys.argv[1]
+src = os.path.join(root, "include")
 registry = sys.argv[2]
 NEEDS_HELP = {"ERRCODE_PROGRAM_LIMIT_EXCEEDED", "ERRCODE_FEATURE_NOT_SUPPORTED", "ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE"}
 call = re.compile(r"\b(ereport|elog)\s*\(")

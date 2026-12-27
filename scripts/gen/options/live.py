@@ -22,11 +22,19 @@ RUST_OPTION_MARKERS = (
 
 def sources():
     out = {}
-    for base in ('src', 'postgres'):
-      for d, _, fs in os.walk(os.path.join(ROOT, base)):
+    pg_inc = os.path.join(ROOT, 'postgres', 'include')
+    for base, rel_root in ((os.path.join(ROOT, 'include'), os.path.join(ROOT, 'include')),
+                           (pg_inc, pg_inc),
+                           (os.path.join(ROOT, 'postgres'), ROOT),
+                           (os.path.join(ROOT, 'src'), os.path.join(ROOT, 'src'))):
+      if not os.path.isdir(base):
+        continue
+      for d, _, fs in os.walk(base):
+        if base == os.path.join(ROOT, 'postgres') and (d == pg_inc or d.startswith(pg_inc + os.sep)):
+            continue
         for f in fs:
             if f.endswith(('.c', '.h')):
-                out[os.path.relpath(os.path.join(d, f), os.path.join(ROOT, 'src') if base == 'src' else ROOT)] = open(os.path.join(d, f), encoding='utf-8').read()
+                out[os.path.relpath(os.path.join(d, f), rel_root)] = open(os.path.join(d, f), encoding='utf-8').read()
     rust_root = os.path.join(ROOT, 'rust', 'crates')
     if os.path.isdir(rust_root):
         for d, _, fs in os.walk(rust_root):

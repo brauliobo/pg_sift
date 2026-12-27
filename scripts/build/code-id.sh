@@ -7,20 +7,20 @@
 if [ "$1" = --selftest ]; then
 	root=$(cd "$(dirname "$0")/../.." && pwd) t=$(mktemp -d) || exit 1
 	trap 'rm -rf "$t"' EXIT
-	mkdir "$t/a" "$t/b" && cp -R "$root/src" "$t/a/src" && cp -R "$root/src" "$t/b/src" || exit 1
+	mkdir "$t/a" "$t/b" && cp -R "$root/include" "$t/a/include" && cp -R "$root/postgres" "$t/a/postgres" && cp -R "$root/include" "$t/b/include" && cp -R "$root/postgres" "$t/b/postgres" || exit 1
 	base=$("$0" "$t/a" '-DSIFT_X') || exit 1
 	[ "$base" = "$("$0" "$t/b" '-DSIFT_X')" ] || { echo "code-id: a copy of the tree has another identity"; exit 1; }
 	[ "$base" != "$("$0" "$t/a" '-DSIFT_TESTING')" ] || { echo "code-id: an option that changes the code does not change the identity"; exit 1; }
 	# two fields of a shared struct that have the same type and size swap places: the size of the struct does not change, its layout does
-	f="$t/b/src/core/runtime.h" tab=$(printf '\t')
+	f="$t/b/postgres/include/core/runtime.h" tab=$(printf '\t')
 	sed -e "/^${tab}uint64${tab}${tab}source_traversals;/{N;s/\(.*\)\n\(.*\)/\2\n\1/;}" "$f" >"$f.new" && mv "$f.new" "$f"
-	cmp -s "$t/a/src/core/runtime.h" "$f" && { echo "code-id: the selftest did not change a struct"; exit 1; }
+	cmp -s "$t/a/postgres/include/core/runtime.h" "$f" && { echo "code-id: the selftest did not change a struct"; exit 1; }
 	[ "$base" != "$("$0" "$t/b" '-DSIFT_X')" ] || { echo "code-id: a field moved in a struct does not change the identity"; exit 1; }
 	echo "code-id: selftest ok"
 	exit 0
 fi
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$1" || exit 1
-{ find src -name '*.[ch]' ! -name build_id.h ! -name code_id.h | LC_ALL=C sort | xargs cat;
+{ find include postgres -name '*.[ch]' ! -name build_id.h ! -name code_id.h | LC_ALL=C sort | xargs cat;
   if [ -d rust ]; then find rust -maxdepth 5 \( -name 'Cargo.toml' -o -name 'Cargo.lock' -o -name '*.rs' \) -not -path 'rust/target/*' | LC_ALL=C sort | xargs cat; fi;
   printf '%s\n' "$2"; } | "$here/sha256.sh" | cut -c1-15

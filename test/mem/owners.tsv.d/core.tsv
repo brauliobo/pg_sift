@@ -12,8 +12,8 @@ core/f2/ffi.h	loop*2	sift_col_delta_patch_next
 core/ffi.h	loop*4	spool_roundtrip
 core/pg.h	loop	sift_nodes_disabled
 core/pg.h	loop	sift_shm_wait sift_spin_backoff_no_cfi
-core/pg/extension.c	loop	sift_pg_extend_by
-core/pg/memory.c	allocate*2	sift_pg_resize_huge
+postgres/core/extension.c	loop	sift_pg_extend_by
+postgres/core/memory.c	allocate*2	sift_pg_resize_huge
 core/runtime.h	allocate*2	sift_u64set_alloc
 core/runtime.h	loop	sift_u64set_grow sift_u64set_init sift_u64set_probe
 core/scan_types.h	loop	sift_catmemo_gen

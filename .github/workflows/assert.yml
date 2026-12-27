@@ -80,7 +80,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-assert-pg${{ matrix.pg }}-${{ hashFiles('src/**', 'Makefile', 'scripts/build/pg-assert.sh') }}
+          key: ccache-assert-pg${{ matrix.pg }}-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/build/pg-assert.sh') }}
           restore-keys: |
             ccache-assert-pg${{ matrix.pg }}-
 

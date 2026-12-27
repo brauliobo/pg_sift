@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rust_abi_includes import include_contexts, scan_includes
+from rust_abi_includes import c_header_bases, c_inc_args, include_contexts, scan_c_source_files, scan_includes
 from rust_abi_selftest import run_selftest
 from rust_abi_tramp import check_trampolines, leaf_imports
 
@@ -231,9 +231,11 @@ def parse_c_struct_fields(body):
 
 def scan_c_headers(src_dir):
     macros, enums, structs, header_bytes = defaultdict(list), defaultdict(list), defaultdict(list), {}
-    for base in (src_dir, src_dir.parent / "postgres"):
+    pg_inc_dir = src_dir.parent / "postgres" / "include"
+    for base, rel_base in c_header_bases(src_dir):
      for path in sorted(base.rglob("*.h")):
-        raw = path.read_bytes(); rel = path.relative_to(src_dir if base == src_dir else src_dir.parent).as_posix(); header_bytes[rel] = raw
+        if base == src_dir.parent / "postgres" and pg_inc_dir in path.parents: continue
+        raw = path.read_bytes(); rel = path.relative_to(rel_base).as_posix(); header_bytes[rel] = raw
         text = raw.decode("utf-8", errors="ignore")
         for m in C_DEFINE_RE.finditer(re.sub(r"\\\r?\n", " ", text)):
             name, rhs = m.group(1), strip_c(m.group(2)).strip()
@@ -562,7 +564,7 @@ def compile_probe(src_code, src_dir, pg_inc, pg_cpp, extra_flags=()):
         f.write(src_code); cpath = f.name
     exe = cpath + ".bin"
     try:
-        cmd = ["cc", "-O0", "-w", "-std=gnu11", f"-I{src_dir}", f"-I{src_dir.parent}", f"-I{pg_inc}", *pg_cpp, *extra_flags, cpath, "-o", exe]
+        cmd = ["cc", "-O0", "-w", "-std=gnu11", *c_inc_args(src_dir), f"-I{src_dir.parent}", f"-I{pg_inc}", *pg_cpp, *extra_flags, cpath, "-o", exe]
         if subprocess.run(cmd, capture_output=True, text=True, timeout=30).returncode != 0: return None
         run = subprocess.run([exe], capture_output=True, text=True, timeout=15)
         return run.stdout if run.returncode == 0 else None
@@ -697,8 +699,7 @@ def probe_c_ground_truth(src_dir, header_items, pg_syms, header_bytes, use_cache
 
 def scan_c_sigs(src_dir, c_struct_sizes, extra=()):
     c_typedefs, c_enums, c_structs_set, cleaned_files = {}, set(), set(), []
-    sources = [(p.relative_to(src_dir.parent).as_posix(), p.read_text(encoding="utf-8", errors="ignore"))
-               for base in (src_dir, src_dir.parent / "postgres") for pat in ("*.h", "*.c") for p in sorted(base.rglob(pat))]
+    sources = scan_c_source_files(src_dir)
     for rel, raw in [*sources, *extra]:
         clean = re.sub(r"(?m)^[ \t]*#[^\n]*", "", re.sub(r"\\\r?\n", " ", strip_c(raw)))
         for m in re.finditer(r"\btypedef\s+enum(?:\s+\w+)?\s*\{[^}]*\}\s*([A-Za-z_]\w*)\s*;", clean, re.S): c_enums.add(m.group(1))

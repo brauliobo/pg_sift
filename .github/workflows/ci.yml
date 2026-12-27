@@ -240,7 +240,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-lint-${{ runner.arch }}-${{ hashFiles('src/**', 'sqlite/**', 'scripts/check/portable.sh') }}
+          key: ccache-lint-${{ runner.arch }}-${{ hashFiles('include/**', 'sqlite/**', 'scripts/check/portable.sh') }}
           restore-keys: ccache-lint-${{ runner.arch }}-
       - run: |
           export CCACHE_DIR="$HOME/.cache/ccache"
@@ -455,7 +455,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-cassert-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/ci/build.sh', 'scripts/build/harden.mk', 'scripts/build/pg-assert.sh') }}
+          key: ccache-cassert-pg18-${{ runner.arch }}-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/ci/build.sh', 'scripts/build/harden.mk', 'scripts/build/pg-assert.sh') }}
           restore-keys: ccache-cassert-pg18-${{ runner.arch }}-
       - name: Stage the assertions flavor
         env:
@@ -602,7 +602,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-hardened-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/build/harden.mk') }}
+          key: ccache-hardened-pg18-${{ runner.arch }}-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/build/harden.mk') }}
           restore-keys: |
             ccache-hardened-pg18-${{ runner.arch }}-
 
@@ -661,7 +661,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-replication-pg${{ matrix.pg }}-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/run/replication.sh') }}
+          key: ccache-replication-pg${{ matrix.pg }}-${{ runner.arch }}-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/run/replication.sh') }}
           restore-keys: ccache-replication-pg${{ matrix.pg }}-${{ runner.arch }}-
 
       - uses: ./.github/actions/rust-lib
@@ -710,7 +710,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-sqlite-${{ runner.arch }}-${{ hashFiles('src/**', 'sqlite/**') }}
+          key: ccache-sqlite-${{ runner.arch }}-${{ hashFiles('include/**', 'sqlite/**') }}
           restore-keys: ccache-sqlite-${{ runner.arch }}-
 
       # the portable-core check (the files of src/portable.list include only src/core/host.h), then: build, smoke test, baseline instruction check, 59 unit tests,
@@ -787,7 +787,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-musl-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/build/musl.sh') }}
+          key: ccache-musl-pg18-${{ runner.arch }}-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/build/musl.sh') }}
           restore-keys: ccache-musl-pg18-${{ runner.arch }}-
 
       # the archive of the Alpine toolchain: its key is the image the build runs in and the Rust sources

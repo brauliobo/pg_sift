@@ -21,12 +21,9 @@ $(eval $(call sift_rs_harness,$(OUT),pg))
 LDLIBS  += $(SIFT_RS_LINK_FLAGS) -lpthread
 N       ?= 1
 
-CODEC    = $(addprefix $(SRC)/,core/par/arena.c col/codec/codec.c col/codec/filter.c col/codec/get.c col/codec/policy.c col/codec/write.c col/codec/parse.c col/codec/blob.c col/codec/cold.c col/codec/kern.c col/codec/avx2.c col/codec/avx512.c col/codec/neon.c col/compress.c \
-                               bm25/kernels/kernels.c bm25/kernels/avx2.c bm25/kernels/avx512.c bm25/kernels/neon.c bm25/analyze/analyze.c bm25/analyze/config.c bm25/analyze/stem.c \
-                               col/f1/kern/kern.c col/f1/kern/avx2.c col/f1/kern/avx512.c col/f1/kern/neon.c bm25/bitmap/scalar.c)
-OBJ      = $(patsubst $(SRC)/%.c,$(OUT)/%.o,$(CODEC)) $(OUT)/cpushim.o $(OUT)/ccshim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o
+OBJ      = $(OUT)/cpushim.o $(OUT)/ccshim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o
 RS_LINK  = $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
-HDR      = $(wildcard $(SRC)/col/codec*.h $(SRC)/col/codec/*.h $(SRC)/col/compress.h $(SRC)/bm25/kernels/kernels*.h $(SRC)/bm25/analyze/analyze*.h $(SRC)/col/f1/kern/kern*.h $(SRC)/col/col.h) ccshim.h
+HDR      = $(INC)/col/col.h ccshim.h
 
 all: $(OUT)/test $(OUT)/bench
 
@@ -37,10 +34,6 @@ $(OUT)/research: research.c research_decode.h research_enc.h research_float.h ge
 $(eval $(call common_obj,$(OUT),pgshim))
 $(eval $(call common_obj,$(OUT),mcxtshim))
 $(eval $(call common_obj,$(OUT),cpushim))
-
-$(OUT)/%.o: $(SRC)/%.c $(HDR)
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
 $(OUT)/%.o: %.c $(HDR)
 	@mkdir -p $(@D)

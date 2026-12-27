@@ -6,4 +6,4 @@ awk 'match($0, /^[[:space:]]*X\([A-Za-z0-9_]+, *[A-Za-z0-9_]+\)/) {
 	e = substr($0, RSTART, RLENGTH); sub(/^[[:space:]]*X\(/, "", e); sub(/\)$/, "", e); split(e, f, /, */)
 	id[f[1]] = (f[2] in id) ? id[f[2]] : f[2]
 	print f[1], f[2], id[f[1]], FNR
-}' "$(dirname "$0")/../../src/core/span.h"
+}' "$(dirname "$0")/../../include/core/span.h"

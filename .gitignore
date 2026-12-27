@@ -27,7 +27,10 @@ tmp_check_iso/
 .sql-parts.stamp
 core
 core.[0-9]*
-!/src/core/
+!/include/core/
+!/postgres/core/
+!/postgres/include/core/
+!/bounds/core/
 !/rust/**/core/
 !/test/**/core/
 !/scripts/focus/core/
@@ -42,9 +45,8 @@ packaging/pkg/
 packaging/pg_sift/
 *.pkg.tar.*
 dist/
-!/src/agg/dist/
-src/*/build_id.h
-src/*/code_id.h
+include/*/build_id.h
+include/*/code_id.h
 rust/target/
 __pycache__/
 *.pyc

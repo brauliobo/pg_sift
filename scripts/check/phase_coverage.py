@@ -91,7 +91,7 @@ def paths_of(phase):
 def bindings(schema, outputs, jobs):
     cases, rows = set(), set()
     fragments = {}
-    for file in Path('src').rglob('*.bounds.def'):
+    for file in Path('bounds').rglob('*.bounds.def'):
         phase = json.loads(file.read_text())
         fragments[phase['operation'] + '.' + phase['phase']] = str(file)
     for phase in schema['phases']:
@@ -105,10 +105,14 @@ def bindings(schema, outputs, jobs):
         if job not in jobs:
             raise ValueError(f'{key}: missing dispatch for {job}: register {fixture} in the CI plan')
         paths = {fixture, fragments[key], *outputs, 'scripts/gen/limits.sh', 'scripts/gen/bounds.py',
-                 'src/core/limits.h', 'postgres/rt/runtime.c', 'src/core/cachebudget.h', 'src/core/ffi.h', 'postgres/rt/sql.c'}
+                 'include/core/limits.h', 'postgres/rt/runtime.c', 'include/core/cachebudget.h', 'postgres/include/core/ffi.h', 'postgres/rt/sql.c'}
         if fixture.startswith('test/sql/'):
             paths.add(fixture.replace('test/sql/', 'test/expected/').replace('.sql', '.out'))
-        paths.update('src/' + s.split('@')[0] for s in paths_of(phase) if os.path.exists('src/' + s.split('@')[0]))
+        for s in paths_of(phase):
+            rel = s.split('@')[0]
+            for cand in ('include/' + rel, 'postgres/include/' + rel, 'postgres/' + rel):
+                if os.path.exists(cand):
+                    paths.add(cand)
         rows.update((path, job, key) for path in paths)
     return ''.join('\t'.join(row) + '\n' for row in sorted(rows))
 

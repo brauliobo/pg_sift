@@ -70,7 +70,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-unit-${{ matrix.kind }}-${{ runner.arch }}-${{ hashFiles('src/**', 'test/unit/**', 'test/common/**') }}
+          key: ccache-unit-${{ matrix.kind }}-${{ runner.arch }}-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'test/unit/**', 'test/common/**') }}
           restore-keys: ccache-unit-${{ matrix.kind }}-${{ runner.arch }}-
 
       - uses: ./.github/actions/rust-lib
@@ -139,7 +139,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-asan-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/ci/build.sh') }}
+          key: ccache-asan-pg18-${{ runner.arch }}-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/ci/build.sh') }}
           restore-keys: |
             ccache-asan-pg18-${{ runner.arch }}-
 
@@ -241,7 +241,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-asan-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/ci/build.sh') }}
+          key: ccache-asan-pg18-${{ runner.arch }}-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/ci/build.sh') }}
           restore-keys: |
             ccache-asan-pg18-${{ runner.arch }}-
 

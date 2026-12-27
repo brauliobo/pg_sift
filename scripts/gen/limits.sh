@@ -31,21 +31,24 @@ from lib import err, errors, exit_on_errors, read, split_args, strip_comments
 
 mode = sys.argv[1]
 ROOT = os.getcwd()
-SRC = os.path.join(ROOT, 'src')
+INC = os.path.join(ROOT, 'include')
+PG_INC = os.path.join(ROOT, 'postgres', 'include')
 LIMIT_NAME = re.compile(r'_MAX_|_LIMIT|_ENTRIES$|_SLOTS$|_QUEUE$|_WORKERS$')
 
 
 # ---- the sources: every #define, the sift_limit() sites ----
 sources = {}
-defs = {}      # name -> [(file from src/, line, body, function-like)]
+defs = {}      # name -> [(file, line, body, function-like)]
 sites = []     # (file, line, id, macro text)
-for base_dir in (SRC, os.path.join(ROOT, 'postgres')):
+for base_dir in (INC, PG_INC, os.path.join(ROOT, 'postgres')):
   for dirpath, _, files in os.walk(base_dir):
+    if base_dir == os.path.join(ROOT, 'postgres') and dirpath.startswith(PG_INC):
+        continue
     for fn in sorted(files):
         if not fn.endswith(('.c', '.h')):
             continue
         path = os.path.join(dirpath, fn)
-        rel = os.path.relpath(path, ROOT) if base_dir != SRC else os.path.relpath(path, SRC)
+        rel = os.path.relpath(path, base_dir) if base_dir in (INC, PG_INC) else os.path.relpath(path, ROOT)
         text = strip_comments(read(path))
         sources[rel] = text
         lines = text.split('\n')
@@ -117,7 +120,7 @@ def unq(s):
     return s[1:-1].replace('\\"', '"')
 
 
-hdr = strip_comments(read(os.path.join(SRC, 'core', 'limits.h')))
+hdr = strip_comments(read(os.path.join(INC, 'core', 'limits.h')))
 block = hdr[hdr.index('#define SIFT_LIMITS(X)'):]
 block = block[:block.index('\n\n')].replace('\\\n', ' ')
 block = block[len('#define SIFT_LIMITS(X)'):]
@@ -156,7 +159,12 @@ for r in rows:
     except Exception as ex:
         err('limits.h: %s: %s' % (r['id'], ex))
         r['v'] = 0
-    target_path = os.path.join(ROOT, r['file']) if r['file'].startswith(('rust/', 'postgres/')) else os.path.join(SRC, r['file'])
+    if r['file'].startswith(('rust/', 'postgres/', 'include/')):
+        target_path = os.path.join(ROOT, r['file'])
+    elif os.path.exists(os.path.join(INC, r['file'])):
+        target_path = os.path.join(INC, r['file'])
+    else:
+        target_path = os.path.join(PG_INC, r['file'])
     if r['macro'] != '-':
         pool = rust_defs if r['file'].startswith('rust/') else defs
         d = [d for d in pool.get(r['macro'], []) if d[0] == r['file'] and not d[3]]
@@ -199,7 +207,7 @@ try:
 except ValueError as e:
     err(str(e))
 exit_on_errors('limits: ')
-for m in re.finditer(r'\bsift_limit\((\w+), (\w+)\)', outputs['src/core/bounds_eval.h']):
+for m in re.finditer(r'\bsift_limit\((\w+), (\w+)\)', outputs['postgres/include/core/bounds_eval.h']):
     sites.append(('core/bounds_eval.h', 1, m[1], m[2], False))
 seen = set()
 for rel, line, rid, mac, is_or in sites:

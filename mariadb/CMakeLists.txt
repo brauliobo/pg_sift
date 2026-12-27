@@ -38,13 +38,7 @@ message(STATUS "MariaDB headers: ${MDB_INC} (${MDB_VER})")
 file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/VERSION SIFT_VERSION LIMIT_COUNT 1)
 
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
-set(SRC ${ROOT}/src)
-# the sources include each other by their path from src/ (src/agg and src/compat: see src/areas.mk)
-set(SIFT_INCDIRS ${SRC})
-
-# the portable core: the .c files of the list every host shares
-file(STRINGS ${SRC}/portable.list portable REGEX "^[^#].*\\.c$")
-list(TRANSFORM portable PREPEND ${SRC}/)
+set(SIFT_INCDIRS ${ROOT}/include)
 
 # the host: the C library vocabulary of sqlite/host (its host.c and its regular expression engine as they are), the mapped store and the glue
 set(HOST ${ROOT}/sqlite/host/host.c ${ROOT}/sqlite/host/container.c ${ROOT}/sqlite/host/mb.c ${ROOT}/sqlite/host/spool.c ${ROOT}/sqlite/host/stubs.c
@@ -53,7 +47,7 @@ set_source_files_properties(${ROOT}/sqlite/host/rs_host.c PROPERTIES COMPILE_DEF
 set(GLUE engine.c docs.c persist.c delta.c query.c feed.c merge.c cfg_check.c)
 set(UDF udf.c udf_host.c udf_query.c udf_drain.c)
 
-add_library(sift_engine OBJECT ${portable} ${HOST} ${GLUE})
+add_library(sift_engine OBJECT ${HOST} ${GLUE})
 target_include_directories(sift_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/host ${CMAKE_CURRENT_SOURCE_DIR} ${SIFT_INCDIRS})
 target_compile_definitions(sift_engine PRIVATE _GNU_SOURCE SIFT_HOST_MARIADB
   SIFT_MDB_SERVER_VERSION="${MDB_VER}" SIFT_MDB_RELEASE="${SIFT_VERSION}")

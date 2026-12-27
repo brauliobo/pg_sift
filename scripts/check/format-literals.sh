@@ -17,7 +17,7 @@ sites() { # prints "FILE<TAB>literal" of every place
 		grep -oE '^[^:]+|(format|min\(format\)|max\(format\)) *= *[0-9]{2}|column format [0-9]{2}' |
 		awk '/^(test|scripts)\// { f = $0; next } { n = $0; gsub(/[^0-9]/, "", n); if (n + 0 >= 17) print f "\t" n }' | sort -u)
 }
-pin() { sed -n 's/^#define \(SIFT_COL_FORMAT_[A-Z_0-9]*\)[[:space:]]\{1,\}\([0-9]\{1,\}\).*/\1 \2/p' "$REPO/src/col/col.h" | "$REPO/scripts/build/sha256.sh" - 2>/dev/null | cut -d' ' -f1; }
+pin() { sed -n 's/^#define \(SIFT_COL_FORMAT_[A-Z_0-9]*\)[[:space:]]\{1,\}\([0-9]\{1,\}\).*/\1 \2/p' "$REPO/include/col/col.h" | "$REPO/scripts/build/sha256.sh" - 2>/dev/null | cut -d' ' -f1; }
 if [[ ${1:-} == --selftest ]]; then
 	t=$(printf '%s\n' "x format = 41 y" "SELECT bool_and(format = 34)" "min(format) >= 35" "# column format 38" "column format 12" "format < 21" "check column format 42 ok")
 	got=$(grep -E "$PATTERN" <<<"$t" | grep -vE '^[[:space:]]*(#|--)' | sort)

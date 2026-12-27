@@ -4,7 +4,7 @@ include ../common/rules.mk
 OUT     ?= /tmp/sift-scaling-c$(if $(SAN),-san)
 SIFT_TESTING := 1
 $(eval $(call sift_rs_harness,$(OUT),host-pg))
-$(eval $(call sift_host_pg_archive,$(OUT),$(OUT)/src))
+$(eval $(call sift_host_pg_archive,$(OUT),$(OUT)/pg))
 # a build of one use, inside the scratch of a CI job: no incremental state
 export CARGO_PROFILE_SIFT_OPT_INCREMENTAL := false
 export RUSTC_WORKSPACE_WRAPPER := $(abspath rustc-sancov.sh)
@@ -21,7 +21,7 @@ LDLIBS   = $(PGLIBS) -lzstd -llz4 -lm -lpthread $(SIFT_RS_LINK_FLAGS)
 include cases.mk
 
 HARNESS  = $(OUT)/runner.o $(OUT)/op_counters.o $(OUT)/pg_shim_ops.o
-INSTR    = $(patsubst %.c,$(OUT)/%.o,$(CASES)) $(patsubst $(SRC)/../sqlite/host/%.c,$(OUT)/host/%.o,$(HOSTSRC))
+INSTR    = $(patsubst %.c,$(OUT)/%.o,$(CASES)) $(patsubst $(ROOT)/sqlite/host/%.c,$(OUT)/host/%.o,$(HOSTSRC))
 
 all: $(OUT)/check_scaling_c
 $(OUT)/cases/cache_eviction.o: CFLAGS += -DSIFT_TESTING
@@ -43,7 +43,7 @@ $(patsubst %.c,$(OUT)/%.o,$(CASES)): $(OUT)/%.o: %.c op_counters.h
 	@$(CCACHE) $(CC) $(CFLAGS) $(COV) -c -o $@ $<
 
 # the server leaves the crates call, as the unit harness builds them: not counted
-$(HOST_PG_OBJS): $(OUT)/src/%.o: $(SRC)/%.c | $(OUT)/core/code_id.h
+$(HOST_PG_OBJS): $(OUT)/pg/%.o: $(ROOT)/%.c | $(OUT)/core/code_id.h
 	@mkdir -p $(@D)
 	@echo CC $<
 	@$(CCACHE) $(CC) $(HOST_CFLAGS) -c -o $@ $<
@@ -53,7 +53,7 @@ $(OUT)/core/code_id.h:
 	@printf '#define SIFT_CODE_ID "scaling"\n' > $@
 	@printf '#define SIFT_BUILD_ID "scaling"\n' > $(@D)/build_id.h
 
-$(OUT)/host/%.o: $(SRC)/../sqlite/host/%.c
+$(OUT)/host/%.o: $(ROOT)/sqlite/host/%.c
 	@mkdir -p $(@D)
 	@echo CC $< '(instrumented)'
 	@$(CCACHE) $(CC) $(CFLAGS) $(COV) -c -o $@ $<
@@ -70,7 +70,7 @@ clean:
 .PHONY: all run negative clean
 -include $(HARNESS:.o=.d) $(INSTR:.o=.d)
 
-$(OUT)/contracts $(OUT)/contracts-release: contracts.c $(SRC)/core/sift.h
+$(OUT)/contracts $(OUT)/contracts-release: contracts.c $(INC)/core/sift.h
 	@mkdir -p $(@D)
 	@$(CCACHE) $(CC) $(CFLAGS) $(if $(filter %/contracts,$@),-DSIFT_TESTING) -no-pie -o $@ $<
 

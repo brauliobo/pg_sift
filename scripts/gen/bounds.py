@@ -151,7 +151,7 @@ def register(phases, phase):
 def registry(limits, sources):
     phases = {}
     allow_ported = Path('rust').is_dir()
-    for path in sorted(Path('src').rglob('*.bounds.def')):
+    for path in sorted(Path('bounds').rglob('*.bounds.def')):
         p = json.loads(read(path))
         test = Path(p['fixture'])
         try:
@@ -234,7 +234,7 @@ def render(phases, limits):
         mac = 'SIFT_RESOURCES_%s' % area_name.upper()
         part = [header[0], '#ifndef ' + guard, '#define ' + guard, '']
         part += macro(mac, by_area[area_name]) + ['#endif', '']
-        outputs['src/' + inc] = '\n'.join(part)
+        outputs['include/' + inc] = '\n'.join(part)
         resource_header.append('#include "%s"' % inc)
     resource_header += ['', '#define SIFT_RESOURCES(X) \\']
     area_macs = ['\tSIFT_RESOURCES_%s(X)' % a.upper() for a in sorted(by_area)]
@@ -255,8 +255,8 @@ def render(phases, limits):
     body += ['\t};', '}', '', 'SiftBoundValue', 'sift_resource_bound(SiftResourceId id, const SiftPhaseInputs *in)',
              '{', '\tswitch (id)', '\t{', *cases, '\t\tdefault:', '\t\t\tbreak;', '\t}',
              '\treturn ' + UNKNOWN + ';', '}', '']
-    outputs.update({'src/core/bounds/resources.h': '\n'.join(resource_header),
-                    'src/core/bounds/gen.h': '\n'.join(header), 'src/core/bounds_eval.h': '\n'.join(body)})
+    outputs.update({'include/core/bounds/resources.h': '\n'.join(resource_header),
+                    'include/core/bounds/gen.h': '\n'.join(header), 'postgres/include/core/bounds_eval.h': '\n'.join(body)})
     return doc, outputs
 
 
@@ -278,16 +278,13 @@ def markdown(doc):
 
 def selftest():
     from copy import deepcopy
-    path = 'src/bm25/merge/select.bounds.def'
+    path = 'bounds/bm25/merge/select.bounds.def'
     base = json.loads(read(path))
     limits = {'bm25_merge_inputs': dict(unit='segments', hooked=True)}
     sources = {}
     for s in [base['entry'], *base['owners'], base['site'], *base['sites'].values()]:
         f, fn = s.split('@')
-        if Path('src/' + f).is_file():
-            sources[f] = strip_comments(read('src/' + f))
-        else:
-            sources[f] = sources.get(f, '') + fn + '(void)\n{\n}\n'
+        sources[f] = sources.get(f, '') + fn + '(void)\n{\n}\n'
     phase = compile_phase(base, limits, sources, True)
     phases = {}
     register(phases, phase)

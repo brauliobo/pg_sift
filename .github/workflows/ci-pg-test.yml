@@ -161,7 +161,7 @@ jobs:
           prefix="ccache-pg${{ matrix.pg }}-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-testing-"
           version=$(pg_config --version | cut -d' ' -f2)
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$version-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Cache the compiler
         if: ${{ steps.needs.outputs.toolchain == 'yes' }}
@@ -241,7 +241,7 @@ jobs:
           prefix="ccache-pg$PREVIOUS-$RUNNER_OS-$RUNNER_ARCH-gcc$(gcc -dumpfullversion)-testing-"
           version=$("$SIFT_PG_OLD_BIN/pg_config" --version | cut -d' ' -f2)
           echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-          echo "key=$prefix$version-${{ hashFiles('src/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "key=$prefix$version-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/build/harden.mk', 'scripts/ci/build.sh') }}" >> "$GITHUB_OUTPUT"
           {
             echo "CCACHE_DIR=$HOME/.cache/ccache"
             echo "CCACHE_NOHASHDIR=1"

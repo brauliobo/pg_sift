@@ -51,9 +51,9 @@ LDLIBS   = $(PGLIBS) -lzstd -llz4 -lm $(SIFT_RS_LINK_FLAGS)
 SHIM       = $(B)/pgshim.o $(B)/mcxtshim.o $(B)/trapshim.o $(B)/memshim.o
 FX_CRC     = $(B)/fx/crc.o
 FX_CONTEXT = $(B)/fx/context.o
-CACHEBUDGET_LIB = core/shm/budget.c postgres/pg_hooks.c
+CACHEBUDGET_LIB = postgres/pg_hooks.c
 TIMEOUT    = $(if $(shell command -v timeout),timeout -s ABRT $${SIFT_UNIT_TIMEOUT:-300})
-objs       = $(patsubst $(SRC)/%.c,$(B)/lib/%.o,$(wildcard $(addprefix $(SRC)/,$(sort $(LIB_$(1))))))
+objs       = $(patsubst $(ROOT)/%.c,$(B)/lib/%.o,$(wildcard $(addprefix $(ROOT)/,$(sort $(LIB_$(1))))))
 
 include $(wildcard mk/*.mk)
 
@@ -76,14 +76,7 @@ $(B)/fx/%.o: lib/%.c | $(B)/core/code_id.h
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) $(DEPFLAGS) -c -o $@ $<
 
-$(B)/lib/host_pg/%.o: $(SRC)/host_pg/%.c | $(B)/core/code_id.h
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(CFLAGS) -DSIFT_TESTING $(DEPFLAGS) -c -o $@ $<
-
-$(B)/lib/%.o: $(SRC)/%.c | $(B)/core/code_id.h
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(CFLAGS) $(DEPFLAGS) -c -o $@ $<
-$(B)/lib/postgres/%.o: $(SRC)/../postgres/%.c | $(B)/core/code_id.h
+$(B)/lib/postgres/%.o: $(ROOT)/postgres/%.c | $(B)/core/code_id.h
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) $(DEPFLAGS) -c -o $@ $<
 
@@ -103,8 +96,9 @@ $(B)/%.o: %.c | $(B)/core/code_id.h
 AUTOSTUB_INDEX = $(B)/.autostub-index.json
 AUTOSTUB_DEPS  = $(COMMON)/autostub.sh $(wildcard $(COMMON)/*.c) \
                  $(wildcard $(shell $(PG_CONFIG) --bindir 2>/dev/null)/postgres) \
-                 $(wildcard $(SRC)/*/*.c $(SRC)/*/*/*.c $(SRC)/*/*/*/*.c $(SRC)/*/*/*/*/*.c \
-                            $(SRC)/*/*.h $(SRC)/*/*/*.h $(SRC)/*/*/*/*.h $(SRC)/*/*/*/*/*.h \
+                 $(wildcard $(ROOT)/postgres/*.c $(ROOT)/postgres/*/*.c \
+                            $(INC)/*/*.h $(INC)/*/*/*.h $(INC)/*/*/*/*.h \
+                            $(PG_INC)/*/*.h $(PG_INC)/*/*/*.h $(PG_INC)/*/*/*/*.h \
                             lib/*.c lib/*/*.c *.c */*.c */*/*.c */*/*/*.c)
 
 $(AUTOSTUB_INDEX): $(AUTOSTUB_DEPS)

@@ -14,7 +14,7 @@ ref=$(git -C "$REPO" tag -l 'v4.3.*' --sort=-v:refname | head -n 1)
 [[ -n $ref ]] || { echo '1..0 # SKIP no release tag v4.3.*'; exit 0; }
 newroot=$ROOT
 build_old "$ref"; oldroot=$OLDROOT
-define() { sed -n "s/^#define $1[[:space:]]\{1,\}\(.*[^[:space:]]\)[[:space:]]*\$/\1/p" "$REPO/src/col/ffi.h"; }
+define() { sed -n "s/^#define $1[[:space:]]\{1,\}\(.*[^[:space:]]\)[[:space:]]*\$/\1/p" "$REPO/postgres/include/col/ffi.h"; }
 new_id=$(define SIFT_TBL_RMGR_ID)
 new_name=$(define SIFT_TBL_RMGR_NAME | tr -d '"')
 legacy_name=$(define SIFT_TBL_LEGACY_RMGR_NAME | tr -d '"')

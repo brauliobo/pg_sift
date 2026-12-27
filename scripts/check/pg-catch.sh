@@ -47,7 +47,7 @@ JUMP_TOKEN = re.compile(
     re.DOTALL | re.MULTILINE,
 )
 BANNED = {"ReThrowError", "ThrowErrorData"}
-ERRCTX = Path("src/core/pg.h")
+ERRCTX = Path("postgres/include/core/pg.h")
 WRAPPERS = {"rethrow": "ReThrowError", "throw": "ThrowErrorData"}
 WRAPPER = re.compile(r"^sift_error_(rethrow|throw)\s*\(\s*const\s+ErrorData\s*\*\s*[A-Za-z_]\w*\s*\)\s*\{", re.MULTILINE)
 
@@ -902,12 +902,12 @@ char quote = '\'';
 sift_ReThrowError(e);
 ThrowErrorData_suffix(e);
 EOF
-	[[ -z $(check "$d/ok.c" src/core/pg.h) ]] ||
-		{ echo "check-pg-catch: selftest: a clean file was reported:"; check "$d/ok.c" src/core/pg.h; exit 1; }
-	mkdir -p "$d/src/core"
-	sed '$d' src/core/pg.h >"$d/src/core/pg.h"
-	line=$(wc -l <"$d/src/core/pg.h")
-	cat >>"$d/src/core/pg.h" <<'EOF'
+	[[ -z $(check "$d/ok.c" postgres/include/core/pg.h) ]] ||
+		{ echo "check-pg-catch: selftest: a clean file was reported:"; check "$d/ok.c" postgres/include/core/pg.h; exit 1; }
+	mkdir -p "$d/postgres/include/core"
+	sed '$d' postgres/include/core/pg.h >"$d/postgres/include/core/pg.h"
+	line=$(wc -l <"$d/postgres/include/core/pg.h")
+	cat >>"$d/postgres/include/core/pg.h" <<'EOF'
 static inline void
 sift_errctx_report(ErrorData *err)
 {
@@ -916,8 +916,8 @@ sift_errctx_report(ErrorData *err)
 
 #endif
 EOF
-	bad=$(cd "$d" && check src/core/pg.h)
-	[[ $bad == "src/core/pg.h:$((line + 4)): ThrowErrorData "* && $bad != *$'\n'* ]] ||
+	bad=$(cd "$d" && check postgres/include/core/pg.h)
+	[[ $bad == "postgres/include/core/pg.h:$((line + 4)): ThrowErrorData "* && $bad != *$'\n'* ]] ||
 		{ echo "check-pg-catch: selftest: expected only the call in sift_errctx_report: $bad"; exit 1; }
 	echo "check-pg-catch: selftest: direct call in another errctx.h helper: rejected"
 
@@ -967,10 +967,10 @@ fi
 
 audit_volatile=0
 [[ ${1:-} != --audit-volatile ]] || audit_volatile=1
-mapfile -t files < <(git ls-files 'src/*.c' 'src/*.h')
+mapfile -t files < <(git ls-files 'include/*.h' 'postgres/*.c' 'postgres/*.h')
 bad=
 # Catch/finally/try-jump rules need a try/catch opener; a banned identifier can also be formed by a line splice.
-if candidates=$(git grep --threads 4 -l -E 'PG_(TRY|CATCH|FINALLY)|SIFT_(PG_TRY_QUIET|PG_CATCH_QUIET|HOST_TRY|SHM_TRY|ARENA_TRY)|CC_SCRATCH_TRY|R3_(TRY|TRY_BEGIN|PG_TRY|TRY_VOID)|F2(E|B|A)_TRY|F2A_ENT_CALL|ReThrowError|ThrowErrorData|\\[[:blank:]]*$' -- 'src/*.c' 'src/*.h'); then
+if candidates=$(git grep --threads 4 -l -E 'PG_(TRY|CATCH|FINALLY)|SIFT_(PG_TRY_QUIET|PG_CATCH_QUIET|HOST_TRY|SHM_TRY|ARENA_TRY)|CC_SCRATCH_TRY|R3_(TRY|TRY_BEGIN|PG_TRY|TRY_VOID)|F2(E|B|A)_TRY|F2A_ENT_CALL|ReThrowError|ThrowErrorData|\\[[:blank:]]*$' -- 'include/*.h' 'postgres/*.c' 'postgres/*.h'); then
 	mapfile -t candidates <<<"$candidates"
 	if (( audit_volatile )); then bad=$(check_tokens --audit-volatile "${candidates[@]}")
 	else bad=$(check "${candidates[@]}"); fi

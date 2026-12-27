@@ -220,7 +220,7 @@ class EreEngineTest(unittest.TestCase):
             self.assertEqual(self.run_map(groups, rows, 'sharedsharedshared', {'shared'}, keys)[0], ['bm', 'col', 'tbl'])
 
     def test_owners_are_printed_for_each_path(self):
-        out = bash(ROOT / 'scripts/ci/areas.sh', '--owners', MAP, 'perf_star', 'perf_table', '--', 'src/agg/sip_scan.c', 'README.md', 'src/table/am.c', 'src/core/f1/store/store.c')
+        out = bash(ROOT / 'scripts/ci/areas.sh', '--owners', MAP, 'perf_star', 'perf_table', '--', 'src/agg/sip_scan.c', 'README.md', 'src/table/am.c', 'include/core/sift.h')
         self.assertEqual(out.split(), ['perf_star', '--', '-', '--', 'perf_table', '--', '*', '--'])
 
 

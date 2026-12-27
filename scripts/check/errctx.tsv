@@ -2,10 +2,10 @@
 # FILE <TAB> the files that push the context scope (sift_errctx_push, core/errctx.h) its errors are raised under; scripts/check/errors.sh checks that each calls it
 # and that no file with such a message is missing here. "-" is a gap: the entry points that read it push no scope yet.
 # A file whose message does name the index (SIFT_CORRUPT, SIFT_SEG_CORRUPT) is not listed.
-src/col/f1/portable.h	postgres/am/pg_am_03.c
-src/col/f1/ffi.h	postgres/am/pg_am_03.c
-src/col/f2/del/pend.h	postgres/buf/pg_buf_16.c
-src/col/f2/tier/ffi.h	postgres/buf/pg_buf_16.c
+include/col/f1/portable.h	postgres/am/pg_am_03.c
+postgres/include/col/f1/ffi.h	postgres/am/pg_am_03.c
+postgres/include/col/f2/del/pend.h	postgres/buf/pg_buf_16.c
+postgres/include/col/f2/tier/ffi.h	postgres/buf/pg_buf_16.c
 postgres/pg_bm25_rt.c	postgres/am/pg_am_07.c
 postgres/am/pg_am_06.c	postgres/am/pg_am_03.c
 postgres/am/pg_am_14.c	postgres/am/pg_am_03.c
@@ -20,5 +20,4 @@ postgres/plan/pg_plan_05.c	-
 postgres/plan/pg_plan_06.c	-
 postgres/am/pg_am_12.c	-
 postgres/am/pg_am_05.c	postgres/am/pg_am_09.c
-src/core/sift.h	postgres/am/pg_am_03.c postgres/buf/pg_buf_16.c
-src/core/sift.h	postgres/am/pg_am_03.c
+include/core/sift.h	postgres/am/pg_am_03.c postgres/buf/pg_buf_16.c

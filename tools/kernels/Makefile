@@ -10,7 +10,7 @@ OUT     ?= /tmp/sift-kernels-tools
 N       ?= 2
 
 LIB =
-HDR      = $(SRC)/bm25/query/query.h $(SRC)/bm25/query/query.h $(SRC)/col/hll.h ../../test/unit/col/simd_kern_int.h $(SRC)/col/hll.h $(SRC)/col/hll.h $(SRC)/col/hll.h harness.h
+HDR      = $(INC)/bm25/query/query.h $(INC)/col/hll.h ../../test/unit/col/simd_kern_int.h harness.h
 
 include ../common.mk
 $(eval $(call sift_rs_harness,$(OUT)))

@@ -30,7 +30,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/pg_sift/lint/pg-includes-${{ matrix.pg }}.json.gz
-          key: pg-includes-${{ runner.arch }}-${{ matrix.pg }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('src/**', 'scripts/check/pg-includes.sh') }}
+          key: pg-includes-${{ runner.arch }}-${{ matrix.pg }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'scripts/check/pg-includes.sh') }}
           restore-keys: pg-includes-${{ runner.arch }}-${{ matrix.pg }}-${{ steps.toolchain.outputs.key }}-
 
       - name: Check PostgreSQL includes

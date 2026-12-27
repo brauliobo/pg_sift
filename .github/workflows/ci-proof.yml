@@ -69,7 +69,7 @@ jobs:
       - uses: actions/cache@v5
         with:
           path: ~/.cache/ccache
-          key: ccache-proof-pg18-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'scripts/build/**') }}
+          key: ccache-proof-pg18-${{ runner.arch }}-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'scripts/build/**') }}
           restore-keys: ccache-proof-pg18-${{ runner.arch }}-
       - name: Run coverage-equivalence proof (ledger + PG18 instrumented comparison)
         env:

@@ -22,7 +22,7 @@ cd "$(dirname "$0")/.." || exit 2
 # a part is the content of the scripts, the tests other than the regression ones, the Makefile, the SQL and the worker that triggers the assertions family, and the names (not the content)
 # of the files under test/: a new test is a change of the plan, an edit of a regression test is not. areas-files, which proves that every file of the tree is in a row of scripts/ci/areas.tsv,
 # reads every name; portability reads the content of the scripts, the shell tests and every Python file.
-PLAN_IN="scripts Makefile test sql pg_sift.control src/agg/par ':(exclude)test/sql' ':(exclude)test/expected'"
+PLAN_IN="scripts Makefile test sql pg_sift.control postgres/include/agg/par ':(exclude)test/sql' ':(exclude)test/expected'"
 plan_check() { CHECKS+=("plan-$1"$'\t'"scripts/check/lint-cache.sh plan-$1 --names $2 $3 -- scripts/ci.sh --selftest $1"); }   # PART NAMES-OF CONTENT
 CHECKS=()
 for part in shards-quick spread areas-select tooling budgets flavors formats; do plan_check $part test "$PLAN_IN"; done
@@ -32,23 +32,18 @@ CHECKS+=(
 	'syntax		for f in $(git ls-files '\''scripts/*.sh'\'' '\''test/t/*.sh'\'' '\''test/t/lib/*.bash'\'') bench/bench bench/*.sh; do bash -n "$f" || exit 1; done'
 	'runner		scripts/lint.sh --selftest'
 	'gh-watch		scripts/ci/gh-watch.sh --selftest'
-	'layout		scripts/build/restructure-src.sh --check'
 	'path-redundancy	python3 -I scripts/check/path-redundancy.py --selftest && python3 -I scripts/check/path-redundancy.py --spec93 && python3 -I scripts/check/path-redundancy.py test/ scripts/ tools/vk/ bench/test/ sqlite/tests/ mariadb/tests/'
 	'no-version-name	scripts/check/no-version-name.sh --selftest && scripts/check/no-version-name.sh'
 	'no-prompt-name	scripts/check/no-prompt-name.sh --selftest && scripts/check/no-prompt-name.sh'
 	'tracked	! git ls-files | grep -E "(^|/)__pycache__/|[.]pyc$"'
 	'conflict-markers	if git grep -nE "^(<<<<<<< |>>>>>>> |[|]{7} |=======$)"; then echo "Merge conflict markers found in tracked files; resolve the conflict properly and regenerate each affected file from its source or test, rather than deleting the marker lines"; exit 1; fi'
-	'portable	scripts/check/lint-cache.sh portable src/portable.list src/portable-col.list $(grep -hvE '\''^[[:space:]]*(#|$)'\'' src/portable.list src/portable-col.list | sed '\''s#^#src/#'\'') src/core/host.h sqlite scripts/check/portable.sh -- scripts/check/portable.sh'
-	'classified	scripts/check/classified.sh --selftest && scripts/check/classified.sh'
-	'fuzz-core	python3 -I scripts/check/fuzz-core.py --selftest && python3 -I scripts/check/fuzz-core.py'
+	'portable	scripts/check/lint-cache.sh portable include sqlite scripts/check/portable.sh -- scripts/check/portable.sh'
 	'alignment	python3 -I scripts/check/alignment.py --selftest && python3 -I scripts/check/alignment.py'
 	'dead-code	python3 -I scripts/check/dead-code.py --selftest && python3 -I scripts/check/dead-code.py'
 	'reference	scripts/gen/reference.sh --check'
 	'update-drops	scripts/build/sql-parts.sh build && m=$(sed -n "s/^default_version *= *.\([0-9]*[.][0-9]*\).*/\1/p" pg_sift.control) && ! grep -nE "^(DROP|ALTER [A-Z ]* (DROP|RENAME))" sql/pg_sift--[0-9.]*--$m.sql'
 	'changelog-summary	[ "$(sed -n "/^## Unreleased/,/^## [^U]/p" CHANGELOG.md | grep -c "things worth reading")" -le 1 ] || { echo "CHANGELOG.md: Unreleased has two summary entries (\"things worth reading\"); a merge left the old wording beside the new one"; exit 1; }'
-	'neon-includes	files=$(git ls-files "src/*/neon.c" "src/*_neon.c" "src/core/visibility/popcnt.c"); for f in $([ -n "$files" ] && grep -l SIFT_HAVE_NEON $files || true); do grep -q -E "^#include \"core/(cpu|neon|simd_isa)[.]h\"" $f || { echo "$f: SIFT_HAVE_NEON is defined by core/cpu.h; without it the object is empty on AArch64 and the library does not link there"; exit 1; }; done'
-	'preagg-dimkind	if git grep -nE "SIFT_PDIM_MONTH.*\\|\\|.*SIFT_PDIM_DATE_MONTH|SIFT_PDIM_DATE_MONTH.*\\|\\|.*SIFT_PDIM_TS_MONTH|SIFT_PDIM_DATE_DAY.*\\|\\|.*SIFT_PDIM_TS_DAY" -- src/col/f2/agg/ ":(exclude)src/col/f2/agg/ffi.h" ":(exclude)src/col/f2/agg/ffi.h"; then echo "open-coded calendar dim_kind checks drift between date and timestamp cubes; classify through sift_preagg_is_month_dim(), sift_preagg_is_month_dim_for_col(), sift_preagg_day_dim_for_col(), or sift_preagg_cube_has_day_or_month_dim() in col/f2/agg/ffi.h"; exit 1; fi'
-	'testing-regress	scripts/check/lint-cache.sh testing-regress Makefile test/sql src scripts/build/testing-regress.mk scripts/build/testing-regress scripts/ci/sql-inputs.py scripts/check/test-settings.sh scripts/check/testing-regress.sh -- scripts/check/testing-regress.sh'
+	'testing-regress	scripts/check/lint-cache.sh testing-regress Makefile test/sql include postgres scripts/build/testing-regress.mk scripts/build/testing-regress scripts/ci/sql-inputs.py scripts/check/test-settings.sh scripts/check/testing-regress.sh -- scripts/check/testing-regress.sh'
 	'worker-tests	scripts/check/lint-cache.sh worker-tests test/sql scripts/check/worker-tests.sh scripts/check/worker-tests.allow -- scripts/check/worker-tests.sh --selftest && scripts/check/worker-tests.sh'
 	'host-stubs	a=$(mktemp -d) b=$(mktemp -d) && trap "rm -rf $a $b" EXIT && make -s -C sqlite B=$a $a/host/stubs.o && make -s -C mariadb OUT=$b $b/sqhost/stubs.o && echo "host/stubs.c compiles for the SQLite and MariaDB hosts"'
 	'depfile-target	scripts/check/depfile-target.sh'
@@ -63,7 +58,7 @@ CHECKS+=(
 	'shlib-magic	scripts/build/magic.sh --selftest'
 	'build-context	scripts/check/build-context.sh --selftest && scripts/check/build-context.sh'
 	'options		scripts/gen/options.sh --check'
-	'options-selftest	scripts/check/lint-cache.sh options-selftest scripts/gen/options scripts/gen/options.sh scripts/release/options.tsv docs/options.tsv src postgres rust/crates/sift-ffi/src rust/crates/sift-pg-runtime/src rust/crates/sift-pg-f1/src rust/crates/sift-pg-agg-exec/src rust/crates/sift-pg-agg-plan/src rust/crates/sift-pg-agg-abi/src rust/crates/sift-pg-core/src rust/crates/sift-pg-col/src rust/crates/sift-pg-table/src rust/crates/sift-pg-f2-storage/src rust/crates/sift-pg-f2-scope/src rust/crates/sift-pg-f2-agg/src rust/crates/sift-table-f2/src/options.rs rust/crates/sift-col-am/src/options/mod.rs bench docs/results -- scripts/gen/options.sh --selftest'
+	'options-selftest	scripts/check/lint-cache.sh options-selftest scripts/gen/options scripts/gen/options.sh scripts/release/options.tsv docs/options.tsv include postgres rust/crates/sift-ffi/src rust/crates/sift-pg-runtime/src rust/crates/sift-pg-f1/src rust/crates/sift-pg-agg-exec/src rust/crates/sift-pg-agg-plan/src rust/crates/sift-pg-agg-abi/src rust/crates/sift-pg-core/src rust/crates/sift-pg-col/src rust/crates/sift-pg-table/src rust/crates/sift-pg-f2-storage/src rust/crates/sift-pg-f2-scope/src rust/crates/sift-pg-f2-agg/src rust/crates/sift-table-f2/src/options.rs rust/crates/sift-col-am/src/options/mod.rs bench docs/results -- scripts/gen/options.sh --selftest'
 	'docs		scripts/check/lint-cache.sh docs . -- python3 scripts/gen/docs.py --check'
 	'docs-steps	scripts/check/docs-steps.sh --selftest && scripts/check/docs-steps.sh'
 	'messages	scripts/gen/messages.sh --check && scripts/gen/messages.sh --selftest'
@@ -81,8 +76,6 @@ CHECKS+=(
 	'refusals	scripts/gen/refusals.sh --check'
 	'approx		scripts/check/approx.sh'
 	'kernels	python3 scripts/check/kernels.py'
-	'simd-stack	python3 -I scripts/check/simd-stack.py --selftest && python3 -I scripts/check/simd-stack.py'
-	'no-reduce-add	if git grep -nE "_mm(256|512)?_reduce_(add|mul)_epi" -- src; then echo "GCC implements the integer reduce-add/mul intrinsics with signed C arithmetic, so a wrapping sum is undefined behavior (UBSan): sum the lanes with sift_hsum_u64x8() of core/simd_isa.h"; exit 1; fi'
 	'memory		scripts/check/memory.sh --strict && scripts/check/memory.sh --selftest'
 	'prod-viability-gate	python3 -I scripts/run/prod-viability-gate.py --selftest'
 	'bpr-selftest	python3 -I scripts/bpr/run.py --selftest'
@@ -114,7 +107,7 @@ CHECKS+=(
 	'selftest-tools	scripts/check/lint-cache.sh selftest-tools scripts packaging test/corpus/run.py bench/steps/cases.py bench/steps/cases -- bash -c '\''scripts/check/neutral.sh --selftest && scripts/package/run.sh --selftest && scripts/build/apt-install.sh --selftest && scripts/release.sh --selftest && scripts/run/plangate.sh --selftest && scripts/run/corpus.sh --selftest && python3 -I bench/steps/cases.py cpus --selftest'\'
 	'tap-versions	v=$(sed -n "s/^default_version *= *.\(.*\).$/\1/p" pg_sift.control) && f=$(git ls-files "test/t/compat/*.sh") && [ -n "$f" ] && ! grep -nE "(extversion|version\(\)).*== *${v//./[.]}( |\"|$)" $f'
 	'budgets	scripts/build/dir-kb.sh --selftest && scripts/run/budget.sh --selftest && scripts/check/budgets.sh --selftest && scripts/check/budgets.sh'
-	'cache-kinds	n=$(grep -rnE "(^|[^A-Za-z0-9_])SiftCacheKind[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=|\(SiftCacheKind\)" src postgres --include=*.c --include=*.h | grep -vcE "^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)") && m=$(sed -n "s/^#define SIFT_CACHE_MAX_KINDS[[:space:]]*//p" src/core/cachebudget.h) && [ "$n" -le "$m" ] && echo "cache-kinds: $n/$m" || { echo "more SiftCacheKind caches ($n) than SIFT_CACHE_MAX_KINDS ($m, core/cachebudget.h): raise it with the new cache"; exit 1; }'
+	'cache-kinds	n=$(grep -rnE "(^|[^A-Za-z0-9_])SiftCacheKind[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=|\(SiftCacheKind\)" include postgres --include=*.c --include=*.h | grep -vcE "^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)") && m=$(sed -n "s/^#define SIFT_CACHE_MAX_KINDS[[:space:]]*//p" include/core/cachebudget.h) && [ "$n" -le "$m" ] && echo "cache-kinds: $n/$m" || { echo "more SiftCacheKind caches ($n) than SIFT_CACHE_MAX_KINDS ($m, core/cachebudget.h): raise it with the new cache"; exit 1; }'
 	'gate-phases	scripts/check/gate-phases.sh'
 	'tap-timeouts	scripts/check/tap-timeouts.sh --selftest && scripts/check/tap-timeouts.sh'
 	'tap-sleeps	scripts/check/tap-sleeps.sh --selftest && scripts/check/tap-sleeps.sh'
@@ -157,10 +150,10 @@ CHECKS+=(
 	'perf-select	python3 -I scripts/test/perf-select.py'
 	'perf-gate	python3 -I scripts/perf/selftest.py'
 	'scratch	scripts/check/scratch.sh --selftest && scripts/check/scratch.sh'
-	'no-builtin-popcount	if git grep -nwE "__builtin_popcountl{0,2}" -- src ":(exclude,glob)src/**/avx2.c" ":(exclude,glob)src/**/avx512.c" ":(exclude,glob)src/**/neon.c" ":!src/core/cpu.h" ":!src/core/f2/bitscatter.c" ":!src/agg/expr/str.c" ":!src/bm25/query/query.h"; then echo "__builtin_popcount* in baseline x86-64 code calls libgcc __popcountdi2 (scripts/build/isa.sh fails the CI build): count bits with sift_pc64() of core/cpu.h, or move the loop into a function with the popcnt target"; exit 1; fi'
-	'no-raw-nonstrict	if git grep -nw contain_nonstrict_functions -- src ":!src/agg/safety.[ch]" ":!src/agg/inset/safety_host.c" ":!src/agg/pg/strictness.c"; then echo "contain_nonstrict_functions takes JSON queries and domain coercions for strict: ask agg_node_nonstrict or agg_node_null_on_null (agg/engine.h) whether the expression is NULL where its columns are"; exit 1; fi'
-	'no-board-term	if git grep -inw "board[a-z_0-9]*" -- test src scripts docs ":!scripts/lint.sh"; then echo "use abstract neutral names (e.g. g1, grp, groups, cal_arm, roll_arm, wide_arm) instead of board* vocabulary"; exit 1; fi'
-	'shm-apis	! git grep -nE "GetNamedDSMSegment|sift_get_named_dsm_segment" -- src ":!src/core/compat.h" ":!src/core/shm/dsmreg.c" ":!src/core/pg/segments.c" && if git grep -nE "^[[:space:]]*before_shmem_exit[[:space:]]*[(]" -- src ":!src/core/shm/budget.c" ":!src/core/pg.h" ":!postgres/shm_pg.c"; then echo "Register pre-shutdown cleanup through sift_shm_register_before_exit so Sift shares PostgreSQL exit slots"; exit 1; fi'
+	'no-builtin-popcount	if git grep -nwE "__builtin_popcountl{0,2}" -- include postgres ":!include/core/cpu.h" ":!include/bm25/query/query.h"; then echo "__builtin_popcount* in baseline x86-64 code calls libgcc __popcountdi2 (scripts/build/isa.sh fails the CI build): count bits with sift_pc64() of core/cpu.h, or move the loop into a function with the popcnt target"; exit 1; fi'
+	'no-raw-nonstrict	if git grep -nw contain_nonstrict_functions -- include postgres ":!postgres/plan/strictness.c"; then echo "contain_nonstrict_functions takes JSON queries and domain coercions for strict: ask agg_node_nonstrict or agg_node_null_on_null (agg/engine.h) whether the expression is NULL where its columns are"; exit 1; fi'
+	'no-board-term	if git grep -inw "board[a-z_0-9]*" -- test include postgres bounds scripts docs ":!scripts/lint.sh"; then echo "use abstract neutral names (e.g. g1, grp, groups, cal_arm, roll_arm, wide_arm) instead of board* vocabulary"; exit 1; fi'
+	'shm-apis	! git grep -nE "GetNamedDSMSegment|sift_get_named_dsm_segment" -- include postgres ":!postgres/include/core/compat.h" ":!postgres/core/segments.c" && if git grep -nE "^[[:space:]]*before_shmem_exit[[:space:]]*[(]" -- include postgres ":!postgres/include/core/pg.h" ":!postgres/shm_pg.c"; then echo "Register pre-shutdown cleanup through sift_shm_register_before_exit so Sift shares PostgreSQL exit slots"; exit 1; fi'
 	'test-settings	scripts/check/test-settings.sh && scripts/check/test-settings.sh --selftest'
 	'catalog-writes	scripts/check/catalog-writes.sh'
 	'extlock	scripts/check/extlock.sh'
@@ -169,7 +162,6 @@ CHECKS+=(
 	'ring-counter	scripts/check/ring-counter.sh --selftest && scripts/check/ring-counter.sh'
 	'capacity	scripts/check/capacity.sh --selftest && scripts/check/capacity.sh'
 	'complexity	scripts/check/complexity.sh --selftest && scripts/check/complexity.sh'
-	'clones		python3 -I scripts/check/clones.py --selftest && python3 -I scripts/check/clones.py'
 	'rust-hygiene	python3 -I scripts/check/rust-hygiene.py --selftest && python3 -I scripts/check/rust-hygiene.py'
 	'rust-dedup	python3 -I scripts/check/rust-dedup.py --strict'
 	'rust-ffi-safety	python3 -I scripts/check/rust-ffi-safety.py'
@@ -223,7 +215,7 @@ tree_cache() {
 }
 # the checks that take longest on a cold box start first (the longest processing time first: launched in the order of the list, gen-docs-skip, land and affected-* came 112th to 116th
 # and were the tail of the run); the output keeps the order of the list
-FIRST='pg-includes unit-compile check-limits focus layout dead-code portable plan-tooling plan-formats plan-shards-quick gen-docs-skip bench-resume land cache-budget plan-areas-files affected-wide affected-untracked options-selftest plan-areas-select plan-spread'
+FIRST='pg-includes unit-compile check-limits focus dead-code portable plan-tooling plan-formats plan-shards-quick gen-docs-skip bench-resume land cache-budget plan-areas-files affected-wide affected-untracked options-selftest plan-areas-select plan-spread'
 
 # the checks the macOS job runs: the shell syntax and the portability of the scripts (the BSD paste, stat, seq, wc and sed; bash 4), the portable core and the stubs of the SQLite and MariaDB hosts
 # (the clang of macOS), the runner and the helpers of the harness that call those tools. The 100 others (python, documents, policy of the sources) give the same answer on every system

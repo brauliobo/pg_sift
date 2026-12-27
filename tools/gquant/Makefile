@@ -16,7 +16,7 @@ RS_LINK  = $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
 CFLAGS  += $(GC_CFLAGS)
 SIFT_RS_LINK_FLAGS += $(GC_LDFLAGS)
 
-$(OUT)/test: test.c $(RS_LINK) $(SRC)/col/f1/portable.h
+$(OUT)/test: test.c $(RS_LINK) $(INC)/col/f1/portable.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ test.c $(RS_LINK) $(SIFT_RS_LINK_FLAGS) -lm -lpthread
 

@@ -11,11 +11,11 @@ ifdef SANITIZE
 CFLAGS  += $(SAN_ASAN)
 OUT     := $(OUT)-san
 endif
-OBJ      = $(patsubst $(SRC)/%.c,$(OUT)/%.o,$(LIB)) $(OUT)/cpushim.o
+OBJ      = $(patsubst $(ROOT)/%.c,$(OUT)/%.o,$(LIB)) $(OUT)/cpushim.o
 
 all: $(OUT)/test $(OUT)/bench
 
-$(OUT)/%.o: $(SRC)/%.c $(HDR)
+$(OUT)/%.o: $(ROOT)/%.c $(HDR)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 

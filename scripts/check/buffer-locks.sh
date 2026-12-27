@@ -26,7 +26,7 @@ if sys.argv[1:] == ['--selftest']:
     print('check-buffer-locks selftest: ok')
     sys.exit(0)
 
-files = subprocess.check_output(['git', 'ls-files', '-z', 'src/*.c', 'src/*.h'], text=True).rstrip('\0').split('\0')
+files = subprocess.check_output(['git', 'ls-files', '-z', 'include/*.h', 'postgres/*.c', 'postgres/*.h'], text=True).rstrip('\0').split('\0')
 found = [f for p in files for f in findings(p, open(p).read())]
 print('\n'.join(found) if found else 'check-buffer-locks: ok')
 sys.exit(1 if found else 0)

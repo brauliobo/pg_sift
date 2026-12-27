@@ -58,7 +58,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-macos-${{ runner.arch }}-${{ hashFiles('src/**', 'Makefile', 'Formula/pg_sift.rb', 'scripts/ci/build.sh', '.github/workflows/ci-macos.yml') }}
+          key: ccache-macos-${{ runner.arch }}-${{ hashFiles('include/**', 'postgres/**', 'shaders/**', 'Makefile', 'Formula/pg_sift.rb', 'scripts/ci/build.sh', '.github/workflows/ci-macos.yml') }}
           restore-keys: |
             ccache-macos-${{ runner.arch }}-
 

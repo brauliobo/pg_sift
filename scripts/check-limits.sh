@@ -259,25 +259,19 @@ def parse_limits_h(limits_h_path):
 
 def list_src_files(root):
     src = os.path.join(root, 'src')
-    if os.path.exists(os.path.join(root, '.git')):
-        out = subprocess.check_output(['git', '-C', root, 'ls-files', 'src/*.c', 'src/*.h', 'postgres/*.c', 'postgres/*.h'], text=True)
-        files = [f[len('src/'):] if f.startswith('src/') else f for f in out.splitlines() if f]
-        # include untracked source files if any
-        for dp, _, fns in os.walk(src):
-            for fn in fns:
-                if fn.endswith(('.c', '.h')):
-                    rel = os.path.relpath(os.path.join(dp, fn), src)
-                    if rel not in files:
-                        files.append(rel)
-        return sorted(set(files))
+    inc = os.path.join(root, 'include')
+    pg_inc = os.path.join(root, 'postgres', 'include')
     res = []
-    for base_d, rel_base in ((src, src), (os.path.join(root, 'postgres'), root)):
-        if not os.path.isdir(base_d): continue
+    for base_d, rel_base in ((src, src), (inc, inc), (pg_inc, pg_inc), (os.path.join(root, 'postgres'), root)):
+        if not os.path.isdir(base_d):
+            continue
         for dp, _, fns in os.walk(base_d):
+            if base_d == os.path.join(root, 'postgres') and (dp == pg_inc or dp.startswith(pg_inc + os.sep)):
+                continue
             for fn in sorted(fns):
                 if fn.endswith(('.c', '.h')):
                     res.append(os.path.relpath(os.path.join(dp, fn), rel_base))
-    return res
+    return sorted(set(res))
 
 
 def list_test_files(root):
@@ -308,10 +302,12 @@ def list_test_files(root):
 
 def check_repo(root, check_tests=True):
     src = os.path.join(root, 'src')
+    inc = os.path.join(root, 'include')
+    pg_inc = os.path.join(root, 'postgres', 'include')
     errors = []
-    limits_h = os.path.join(src, 'core', 'limits.h')
+    limits_h = os.path.join(inc, 'core', 'limits.h') if os.path.exists(os.path.join(inc, 'core', 'limits.h')) else os.path.join(src, 'core', 'limits.h')
     if not os.path.exists(limits_h):
-        return ['missing src/core/limits.h']
+        return ['missing include/core/limits.h']
 
     rows, parse_errs = parse_limits_h(limits_h)
     errors.extend(parse_errs)
@@ -322,7 +318,14 @@ def check_repo(root, check_tests=True):
     all_src_words = {}  # file_rel -> set of words outside #define NAME lines and limits.{h,c}
     src_texts = {}
     for rel in src_files:
-        path = os.path.join(root, rel) if rel.startswith('postgres/') else os.path.join(src, rel)
+        if rel.startswith('postgres/'):
+            path = os.path.join(root, rel)
+        elif os.path.exists(os.path.join(inc, rel)):
+            path = os.path.join(inc, rel)
+        elif os.path.exists(os.path.join(pg_inc, rel)):
+            path = os.path.join(pg_inc, rel)
+        else:
+            path = os.path.join(src, rel)
         raw = read(path)
         text = strip_comments(raw)
         src_texts[rel] = text
@@ -377,9 +380,16 @@ def check_repo(root, check_tests=True):
         except Exception as ex:
             errors.append('limits.h: %s: %s' % (r['id'], ex))
             r['v'] = 0
-        target_path = os.path.join(root, r['file']) if r['file'].startswith(('rust/', 'postgres/')) else os.path.join(src, r['file'])
+        if r['file'].startswith(('rust/', 'postgres/', 'include/')):
+            target_path = os.path.join(root, r['file'])
+        elif os.path.exists(os.path.join(inc, r['file'])):
+            target_path = os.path.join(inc, r['file'])
+        elif os.path.exists(os.path.join(pg_inc, r['file'])):
+            target_path = os.path.join(pg_inc, r['file'])
+        else:
+            target_path = os.path.join(src, r['file'])
         if not os.path.exists(target_path):
-            errors.append('limits.h: %s: %s does not exist' % (r['id'], r['file'] if r['file'].startswith(('rust/', 'postgres/')) else 'src/' + r['file']))
+            errors.append('limits.h: %s: %s does not exist' % (r['id'], r['file']))
         elif r['macro'] != '-':
             d = [d for d in pool.get(r['macro'], []) if d[0] == r['file'] and not d[3]]
             if not d:

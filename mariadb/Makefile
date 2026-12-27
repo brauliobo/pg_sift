@@ -6,8 +6,8 @@
 # nothing else: the host vocabulary is the C library (host/host.h includes the one of sqlite/host). CMakeLists.txt builds the
 # same library.
 ROOT    := $(abspath ..)
-SRC     := $(ROOT)/src
-include $(SRC)/areas.mk
+SIFT_ROOT := $(ROOT)
+include $(ROOT)/scripts/build/flags.mk
 SQHOST  := $(ROOT)/sqlite/host
 HERE    := $(abspath .)
 OUT     ?= /tmp/sift-mariadb-build
@@ -27,26 +27,19 @@ override CC := $(SIFT_CCACHE_CC)$(CC)
 
 CFLAGS  = -O2 -g $(SIFT_PREFIX_MAP) -std=gnu11 -fPIC -ffp-contract=off -fwrapv -fno-strict-aliasing -D_GNU_SOURCE -MMD -MP -MQ $@ -Wall -Werror \
           -Wno-declaration-after-statement -Wno-unused-function -Wno-misleading-indentation $(SIFT_BASE_ISA) $(SIFT_FMV_CPPFLAGS) \
-          -fvisibility=hidden -DSIFT_HOST_MARIADB -I$(HERE)/host -I$(HERE) $(SIFT_INC) -DSIFT_MDB_SERVER_VERSION='"$(MDB_VER)"' \
+          -fvisibility=hidden -DSIFT_HOST_MARIADB -I$(HERE)/host -I$(HERE) $(SIFT_PORTABLE_INC) -DSIFT_MDB_SERVER_VERSION='"$(MDB_VER)"' \
           -DSIFT_MDB_RELEASE='"$(SIFT_VERSION)"'
 LIBS    = -lm -lpthread -ldl
 # what the UDFs take from the server process (isa-check: nothing else may stay undefined)
 SERVER_SYMBOLS = my_printf_error mysql_real_data_home sql_service_handler
 
-# the portable core, one list for every host and for scripts/check/portable.sh
-PORTABLE := $(basename $(filter %.c,$(shell grep -v '^[\#]' $(SRC)/portable.list)))
 HOSTC    := $(addprefix sqhost/,host container mb spool regex regex_parse regex_exec stubs rs_host bm25_host core_util_host)
 OWN      := store stubs rs_store
 GLUE     := engine docs persist delta query feed merge cfg_check
 UDFOBJS  := $(addprefix $(OUT)/,udf.o udf_host.o udf_query.o udf_drain.o)
-OBJS     := $(addprefix $(OUT)/,$(addsuffix .o,$(PORTABLE) $(HOSTC) $(OWN) $(GLUE)))
+OBJS     := $(addprefix $(OUT)/,$(addsuffix .o,$(HOSTC) $(OWN) $(GLUE)))
 
 all: $(OUT)/sift_cli $(OUT)/libsift_udf.so $(OUT)/mdbq $(OUT)/stress
-
-PORTOBJS := $(addprefix $(OUT)/,$(addsuffix .o,$(PORTABLE)))
-$(PORTOBJS): $(OUT)/%.o: $(SRC)/%.c | $(OUT)
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(OUT)/%.o: $(HERE)/host/%.c | $(OUT)
 	$(CC) $(CFLAGS) -c -o $@ $<

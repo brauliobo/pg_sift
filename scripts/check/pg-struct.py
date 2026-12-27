@@ -255,5 +255,5 @@ if __name__ == '__main__':
     os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
     if sys.argv[1:] == ['--selftest']:
         sys.exit(selftest())
-    files = sys.argv[1:] or subprocess.check_output(['git', 'ls-files', 'src/*.c', 'src/*.h', 'postgres/*.c', 'postgres/*.h'], text=True).split()
+    files = sys.argv[1:] or subprocess.check_output(['git', 'ls-files', 'include/*.h', 'postgres/*.c', 'postgres/*.h'], text=True).split()
     sys.exit(run(files, not sys.argv[1:]))

@@ -35,7 +35,7 @@ build() { # build REF OUTDIR
 	local ref=$1 out ver epoch src; mkdir -p "$2" && out=$(cd "$2" && pwd)
 	ver=$(version "$ref"); epoch=$(git -C "$REPO" log -1 --format=%ct "$ref")
 	src=$(mktemp -d -p "$TMP")
-	git -C "$REPO" archive "$ref" sqlite src scripts LICENSE NOTICE | tar x -C "$src"
+	git -C "$REPO" archive "$ref" sqlite include rust scripts LICENSE NOTICE | tar x -C "$src"
 	docker run --rm --cpus "$("$REPO/scripts/build/docker-cpus.sh")" -e VER="$ver" -e ARCH="$ARCH" -e EPOCH="$epoch" -e HOST_UID="$(id -u)" \
 		-v "$REPO/packaging/sqlite:/pkg:ro" -v "$REPO/packaging/net.sh:/net.sh:ro" -v "$src:/src:ro" -v "$out:/out" "$BUILD_IMAGE" /pkg/container.sh build
 	echo "built $out/sift-sqlite-$ver-linux-$ARCH.tar.gz"

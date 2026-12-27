@@ -42,7 +42,7 @@ gen charts
 skipped charts && fail "a changed chart did not run the renderers"
 [[ $(state) == "$good" ]] || fail "the renderers did not redraw the charts"
 # a change of a file they do not read (src/), and one of prose: skipped, and what a run without the skip gives is the same
-echo '/* a comment */' >>"$T/src/core/ops.c"
+echo '/* a comment */' >>"$T/postgres/pg_hooks.c"
 gen src
 skipped src || fail "a change of src/ ran the renderers"
 # a change of the prose of a page with benchmark blocks (outside the blocks): the renderers only replace the blocks, so they are skipped

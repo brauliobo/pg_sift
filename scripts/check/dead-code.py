@@ -14,14 +14,14 @@ it: a setting whose variable nothing else reads is dead, unless its registration
 """
 import glob, os, posixpath, re, subprocess, sys
 
-JUDGED = ('src/', 'test/unit/')
+JUDGED = ('src/', 'include/', 'postgres/include/', 'test/unit/')
 C_FILES = ('.c', '.h', '.inc')
 SCRIPTS = ('.sh', '.bash', '.pl', '.pm', '.py', '.gdb', '.rs')
 SQL = ('.sql', '.spec')
 MAKE = ('.mk',)
 # a copy of the declarations of an outside API: its enum ranges and types follow the API (the Vulkan subset of agg/vk), not the uses here
-USE_DIRS = ('src', 'postgres', 'rust', 'test', 'sqlite', 'mariadb', 'sql', 'tools', 'bench', 'Makefile')
-INCLUDE_ROOTS = ('', 'src', 'test/unit', 'sqlite', 'mariadb')
+USE_DIRS = ('src', 'include', 'postgres', 'shaders', 'rust', 'test', 'sqlite', 'mariadb', 'sql', 'tools', 'bench', 'Makefile')
+INCLUDE_ROOTS = ('', 'src', 'include', 'postgres/include', 'shaders', 'test/unit', 'sqlite', 'mariadb')
 
 COMMENT = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
 TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|[A-Za-z_]\w*|\d\w*|->|[{}()\[\];=,*.&]|\n')

@@ -62,7 +62,7 @@ SHREDOBJ =
 # every source the three targets decode with, and the stand-ins (arena/spool/codec bridge live in libsift_rs.a + core_util_pg.o)
 CORE =
 OBJ = $(addprefix $(OUT)/obj/,$(addsuffix .o,$(CORE) $(BRIDGE))) $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o $(OUT)/c/shim.o
-HDR = $(wildcard $(SRC)/*/*.h $(SRC)/*/*/*.h $(SRC)/*/*/*/*.h $(SRC)/*/*/*/*/*.h) $(wildcard c/*.h) $(COMMON)/pgshim.h Makefile
+HDR = $(wildcard $(INC)/*/*.h $(INC)/*/*/*.h $(INC)/*/*/*/*.h $(PG_INC)/*/*.h $(PG_INC)/*/*/*.h $(PG_INC)/*/*/*/*.h) $(wildcard c/*.h) $(COMMON)/pgshim.h Makefile
 ifndef FZ_LIBFUZZER
 DRIVER = $(OUT)/c/driver.o
 endif
@@ -74,13 +74,9 @@ $(OUT)/core/code_id.h:
 	@printf '#define SIFT_CODE_ID "fuzz"\n' > $@.new && (cmp -s $@.new $@ || mv $@.new $@) && rm -f $@.new
 	@printf '#define SIFT_BUILD_ID "fuzz"\n' > $(@D)/build_id.h.new && (cmp -s $(@D)/build_id.h.new $(@D)/build_id.h || mv $(@D)/build_id.h.new $(@D)/build_id.h) && rm -f $(@D)/build_id.h.new
 
-$(OUT)/obj/host_pg/%.o: $(SRC)/host_pg/%.c $(HDR) | $(OUT)/core/code_id.h
+$(OUT)/obj/postgres/%.o: $(ROOT)/postgres/%.c $(HDR) | $(OUT)/core/code_id.h
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) -DSIFT_TESTING -c -o $@ $<
-
-$(OUT)/obj/%.o: $(SRC)/%.c $(HDR) | $(OUT)/core/code_id.h
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(CFLAGS) $(COV) -c -o $@ $<
 
 # the cpu stand-in of test/common, instrumented; it leaves sift_k to the real one of bm25/bitmap/bitmap.c
 CFLAGS_cpushim = $(COV) -DSIFT_CPUSHIM_NO_SIFT_K
@@ -108,8 +104,9 @@ $(eval $(call sift_host_pg_archive,$(OUT),$(OUT)/obj))
 AUTOSTUB_INDEX = $(OUT)/.autostub-index.json
 AUTOSTUB_DEPS  = $(COMMON)/autostub.sh $(wildcard $(COMMON)/*.c) \
                  $(wildcard $(shell $(PG_CONFIG) --bindir 2>/dev/null)/postgres) \
-                 $(wildcard $(SRC)/*/*.c $(SRC)/*/*/*.c $(SRC)/*/*/*/*.c $(SRC)/*/*/*/*/*.c \
-                            $(SRC)/*/*.h $(SRC)/*/*/*.h $(SRC)/*/*/*/*.h $(SRC)/*/*/*/*/*.h \
+                 $(wildcard $(ROOT)/postgres/*.c $(ROOT)/postgres/*/*.c \
+                            $(INC)/*/*.h $(INC)/*/*/*.h $(INC)/*/*/*/*.h \
+                            $(PG_INC)/*/*.h $(PG_INC)/*/*/*.h $(PG_INC)/*/*/*/*.h \
                             c/*.c)
 
 $(AUTOSTUB_INDEX): $(AUTOSTUB_DEPS)
@@ -155,23 +152,7 @@ $(OUT)/tool/cpushim.o: $(COMMON)/cpushim.c $(wildcard $(COMMON)/*.h)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(TOOL_CFLAGS) -DSIFT_CPUSHIM_NO_SIFT_K -c -o $@ $<
 
-$(OUT)/tool/bm25-%.o: $(SRC)/host_pg/bm25_%.c $(HDR)
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
-
-$(OUT)/tool/codec-%.o: ../../tools/codec/%.c $(HDR)
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
-
-$(OUT)/tool/kernels-test.o: ../../tools/kernels/test.c $(HDR)
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
-
-$(OUT)/tool/colwide-test.o: ../../tools/colwide/test.c $(HDR)
-	@mkdir -p $(@D)
-	$(CCACHE) $(CC) $(TOOL_CFLAGS) -c -o $@ $<
-
-$(OUT)/tool/gquant-test.o: ../../tools/gquant/test.c $(SRC)/col/f1/portable.h
+$(OUT)/tool/gquant-test.o: ../../tools/gquant/test.c $(INC)/col/f1/portable.h
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) -std=gnu11 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -Wall -Werror -Wno-unused-parameter $(FZ_CLANG_WARN) -D_GNU_SOURCE -DSIFT_HOST_SQLITE -I../../sqlite/host $(SIFT_INC) $(SIFT_TEST_INC) -c -o $@ $<
 
@@ -185,7 +166,7 @@ $(OUT)/tool/query.o: c/query.c $(HDR)
 
 $(OUT)/tool/bench_on-%.o: ../bench_on/%.c ../bench_on/host.h
 	@mkdir -p $(@D)
-	$(CCACHE) $(CC) -std=gnu17 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_PREFIX_MAP) -Wall -Wextra -Werror -Wno-unused-parameter $(FZ_CLANG_WARN) -D_GNU_SOURCE -I../.. -I$(SRC) -isystem $(PGINC) -c -o $@ $<
+	$(CCACHE) $(CC) -std=gnu17 -O1 -g $(SAN) $(GC_CFLAGS) $(SIFT_PREFIX_MAP) -Wall -Wextra -Werror -Wno-unused-parameter $(FZ_CLANG_WARN) -D_GNU_SOURCE -I../.. $(SIFT_INC) -isystem $(PGINC) -c -o $@ $<
 
 $(OUT)/tools/codec-test: $(OUT)/tool/codec-test.o $(OUT)/tool/codec-stub.o $(OUT)/tool/cpushim.o $(TOOL_SHIM)
 	@mkdir -p $(@D)
