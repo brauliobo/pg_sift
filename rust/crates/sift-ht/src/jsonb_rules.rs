@@ -6,33 +6,33 @@ use std::collections::BTreeSet;
 /// PG built-in OIDs used in JSONB qual classification.
 pub const JQ_OID_BOOL: u32 = 16;
 pub const JQ_OID_INT8: u32 = 20;
-pub const JQ_OID_INT2: u32 = 21;
+pub(crate) const JQ_OID_INT2: u32 = 21;
 pub const JQ_OID_INT4: u32 = 23;
 pub const JQ_OID_TEXT: u32 = 25;
-pub const JQ_OID_FLOAT4: u32 = 700;
+pub(crate) const JQ_OID_FLOAT4: u32 = 700;
 pub const JQ_OID_FLOAT8: u32 = 701;
-pub const JQ_OID_TEXTARRAY: u32 = 1009;
-pub const JQ_OID_NUMERIC: u32 = 1700;
+pub(crate) const JQ_OID_TEXTARRAY: u32 = 1009;
+pub(crate) const JQ_OID_NUMERIC: u32 = 1700;
 pub const JQ_OID_JSONB: u32 = 3802;
 
 /// Leaf / storage / tag constants matching `col/api/leaf.h` and `agg/vclass.h`.
 pub const JQ_COLK_SCALAR: u8 = 1;
 pub const JQ_COLS_INT: u8 = 1;
-pub const JQ_COLS_F4: u8 = 2;
+pub(crate) const JQ_COLS_F4: u8 = 2;
 pub const JQ_COLS_F8: u8 = 3;
 pub const JQ_COLS_STR: u8 = 4;
-pub const JQ_COLT_BOOL: u8 = 1;
-pub const JQ_COLT_INT2: u8 = 2;
+pub(crate) const JQ_COLT_BOOL: u8 = 1;
+pub(crate) const JQ_COLT_INT2: u8 = 2;
 pub const JQ_COLT_INT4: u8 = 3;
-pub const JQ_COLT_INT8: u8 = 4;
-pub const JQ_COLD_ASTEXT: u16 = 0x0002;
+pub(crate) const JQ_COLT_INT8: u8 = 4;
+pub(crate) const JQ_COLD_ASTEXT: u16 = 0x0002;
 
-pub const JQ_TAG_STRING: u32 = 1;
-pub const JQ_TAG_NUMBER: u32 = 2;
-pub const JQ_TAG_BOOLEAN: u32 = 3;
-pub const JQ_TAG_OBJECT: u32 = 4;
-pub const JQ_TAG_ARRAY: u32 = 5;
-pub const JQ_TAG_JNULL: u32 = 7;
+pub(crate) const JQ_TAG_STRING: u32 = 1;
+pub(crate) const JQ_TAG_NUMBER: u32 = 2;
+pub(crate) const JQ_TAG_BOOLEAN: u32 = 3;
+pub(crate) const JQ_TAG_OBJECT: u32 = 4;
+pub(crate) const JQ_TAG_ARRAY: u32 = 5;
+pub(crate) const JQ_TAG_JNULL: u32 = 7;
 
 pub const JQ_ALL_TYPE_MASK: u32 = (1 << JQ_TAG_STRING)
     | (1 << JQ_TAG_NUMBER)
@@ -42,31 +42,31 @@ pub const JQ_ALL_TYPE_MASK: u32 = (1 << JQ_TAG_STRING)
     | (1 << JQ_TAG_JNULL);
 
 pub const JQ_IXPR_VATT: i32 = 1 << 13;
-pub const JQ_JVIRT_VATT: i32 = 3 << 13;
-pub const JQ_JVIRT_SPAN: i32 = 1024;
+pub(crate) const JQ_JVIRT_VATT: i32 = 3 << 13;
+pub(crate) const JQ_JVIRT_SPAN: i32 = 1024;
 pub const JQ_JTYPE_VATT: i32 = JQ_JVIRT_VATT;
-pub const JQ_JTEXT_VATT: i32 = JQ_JVIRT_VATT + JQ_JVIRT_SPAN;
+pub(crate) const JQ_JTEXT_VATT: i32 = JQ_JVIRT_VATT + JQ_JVIRT_SPAN;
 pub const JQ_JF8_VATT: i32 = JQ_JVIRT_VATT + 2 * JQ_JVIRT_SPAN;
 pub const JQ_JPRES_VATT: i32 = JQ_JVIRT_VATT + 4 * JQ_JVIRT_SPAN;
-pub const JQ_JINT_VATT: i32 = JQ_JVIRT_VATT + 6 * JQ_JVIRT_SPAN;
+pub(crate) const JQ_JINT_VATT: i32 = JQ_JVIRT_VATT + 6 * JQ_JVIRT_SPAN;
 pub const JQ_JMEMBER_VATT: i32 = JQ_JVIRT_VATT + 7 * JQ_JVIRT_SPAN;
 
 /// PG `BoolTestType` & `NullTestType` discriminants.
-pub const JQ_BT_IS_TRUE: u8 = 0;
-pub const JQ_BT_IS_NOT_TRUE: u8 = 1;
+pub(crate) const JQ_BT_IS_TRUE: u8 = 0;
+pub(crate) const JQ_BT_IS_NOT_TRUE: u8 = 1;
 pub const JQ_BT_IS_FALSE: u8 = 2;
 pub const JQ_BT_IS_NOT_FALSE: u8 = 3;
 pub const JQ_BT_IS_UNKNOWN: u8 = 4;
-pub const JQ_BT_IS_NOT_UNKNOWN: u8 = 5;
-pub const JQ_NT_IS_NOT_NULL: u8 = 1;
+pub(crate) const JQ_BT_IS_NOT_UNKNOWN: u8 = 5;
+pub(crate) const JQ_NT_IS_NOT_NULL: u8 = 1;
 
 /// Presence-test rewrite actions.
 pub const JQ_PRES_ACT_NONE: u8 = 0;
 pub const JQ_PRES_ACT_RETURN_PRES: u8 = 1;
 pub const JQ_PRES_ACT_CONST_FALSE: u8 = 2;
-pub const JQ_PRES_ACT_CONST_TRUE: u8 = 3;
+pub(crate) const JQ_PRES_ACT_CONST_TRUE: u8 = 3;
 pub const JQ_PRES_ACT_DOC_IS_NULL: u8 = 4;
-pub const JQ_PRES_ACT_DOC_IS_NOT_NULL: u8 = 5;
+pub(crate) const JQ_PRES_ACT_DOC_IS_NOT_NULL: u8 = 5;
 pub const JQ_PRES_ACT_OR_DOC_IS_NULL: u8 = 6;
 pub const JQ_PRES_ACT_AND_NOT_DOC_IS_NOT_NULL: u8 = 7;
 
@@ -111,12 +111,12 @@ pub struct JqLeafMeta {
 }
 
 #[inline]
-pub const fn jq_oid_is_int(typid: u32) -> bool {
+pub(crate) const fn jq_oid_is_int(typid: u32) -> bool {
     matches!(typid, JQ_OID_INT2 | JQ_OID_INT4 | JQ_OID_INT8)
 }
 
 #[inline]
-pub const fn jq_coerce_typid_ok(typid: u32, allow_bool: bool) -> bool {
+pub(crate) const fn jq_coerce_typid_ok(typid: u32, allow_bool: bool) -> bool {
     matches!(
         typid,
         JQ_OID_FLOAT4 | JQ_OID_FLOAT8 | JQ_OID_NUMERIC | JQ_OID_INT2 | JQ_OID_INT4 | JQ_OID_INT8

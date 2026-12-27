@@ -4,8 +4,8 @@
 use core::cmp::Ordering;
 use core::mem::size_of;
 
-pub const TOURN_MAX_KEYS: usize = 4;
-pub const TOURN_NO_TIE: u8 = 0xFF;
+pub(crate) const TOURN_MAX_KEYS: usize = 4;
+pub(crate) const TOURN_NO_TIE: u8 = 0xFF;
 pub const SIFT_TOPN_FRONTIER: u64 = 64;
 pub const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
 
@@ -142,7 +142,7 @@ fn key_cmp(k: SiftTournKey, a: &SiftTopNWinRow, b: &SiftTopNWinRow, j: usize) ->
 }
 
 #[inline]
-pub fn keys_cmp(spec: &SiftTournSpec, a: &SiftTopNWinRow, b: &SiftTopNWinRow) -> Ordering {
+pub(crate) fn keys_cmp(spec: &SiftTournSpec, a: &SiftTopNWinRow, b: &SiftTopNWinRow) -> Ordering {
     for j in 0..usize::from(spec.nkeys) {
         let c = key_cmp(spec.keys[j], a, b, j);
         if c != Ordering::Equal {

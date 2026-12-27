@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::cte_hoist::{deferred_fence_hit_index, deferred_fence_tag_loc};
+use crate::cte_hoist::deferred_fence_tag_loc;
 use crate::cte_hoist_driver::CteHoistHost;
 use crate::pg_ast::{
     PG_RTE_FUNCTION, PG_RTE_LATERAL, PG_RTE_SUBQUERY, PgPtr, collect_child_queries,
@@ -145,29 +145,6 @@ pub fn run_join_needs_deferred_fence<H: CteHoistHost>(
         }
     }
     Ok(false)
-}
-
-/// Runs `sift_cte_hit_deferred_fences`.
-pub fn run_hit_deferred_fences<H: CteHoistHost>(
-    host: &mut H,
-    stmt: PgPtr,
-    n_fences: i32,
-) -> Result<PgPtr, H::Error> {
-    if stmt.is_null() || n_fences <= 0 {
-        return Ok(PgPtr::default());
-    }
-    let mut hits = PgPtr::default();
-    for scan in host.collect_stmt_fn_scans(stmt)? {
-        if let Some(idx) = deferred_fence_hit_index(
-            scan.loc,
-            n_fences,
-            scan.is_jsonb_srf,
-            scan.has_var_or_exec_param,
-        ) {
-            hits = host.bms_add(hits, idx)?;
-        }
-    }
-    Ok(hits)
 }
 
 /// Runs `sift_cte_wrap_deferred_fences`.

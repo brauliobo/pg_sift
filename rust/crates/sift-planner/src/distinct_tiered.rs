@@ -13,18 +13,18 @@ const TIER_BLOCK_MASK: u32 = 1023;
 const TIER_CHUNK_SHIFT: u32 = 10;
 const TIER_NO_HANDLE: u32 = u32::MAX;
 
-pub const SIFT_TIER_EMPTY: u64 = 0;
+pub(crate) const SIFT_TIER_EMPTY: u64 = 0;
 pub const SIFT_TIER_INLINE: u64 = 1;
-pub const SIFT_TIER_SLAB: u64 = 2;
-pub const SIFT_TIER_BITSET: u64 = 3;
-pub const SIFT_TIER_SPILLABLE: u64 = 4;
+pub(crate) const SIFT_TIER_SLAB: u64 = 2;
+pub(crate) const SIFT_TIER_BITSET: u64 = 3;
+pub(crate) const SIFT_TIER_SPILLABLE: u64 = 4;
 
-pub const SIFT_TIER_TAG_MASK: u64 = 0x7;
+pub(crate) const SIFT_TIER_TAG_MASK: u64 = 0x7;
 pub const SIFT_TIER_NAN_BIT: u64 = 0x8;
-pub const SIFT_TIER_CNT_SHIFT: u32 = 4;
-pub const SIFT_TIER_SLAB_SHIFT: u32 = 8;
-pub const SIFT_TIER_HANDLE_SHIFT: u32 = 32;
-pub const SIFT_TIER2_MAX_BITS: u64 = 8192;
+pub(crate) const SIFT_TIER_CNT_SHIFT: u32 = 4;
+pub(crate) const SIFT_TIER_SLAB_SHIFT: u32 = 8;
+pub(crate) const SIFT_TIER_HANDLE_SHIFT: u32 = 32;
+pub(crate) const SIFT_TIER2_MAX_BITS: u64 = 8192;
 
 /// Pure-Rust 32-byte accumulator slot mirroring `AggAcc` (`src/agg/ffi.h`).
 #[repr(C)]
@@ -567,7 +567,7 @@ impl TieredSetCore {
         t.add_bitset(budget, gflat, acc, gid, val, stats)
     }
 
-    pub fn drain_inline_acc(acc: &mut TieredAcc, out: &mut [u64]) -> u32 {
+    pub(crate) fn drain_inline_acc(acc: &mut TieredAcc, out: &mut [u64]) -> u32 {
         let w = acc.n as u64;
         let has_nan = i64::from((w & SIFT_TIER_NAN_BIT) != 0);
         let cnt = ((w >> SIFT_TIER_CNT_SHIFT) & 0xF) as usize;
@@ -583,7 +583,7 @@ impl TieredSetCore {
         take as u32
     }
 
-    pub fn drain_values(&mut self, acc: &mut TieredAcc, out: &mut [u64]) -> u32 {
+    pub(crate) fn drain_values(&mut self, acc: &mut TieredAcc, out: &mut [u64]) -> u32 {
         let w = acc.n as u64;
         let tag = w & SIFT_TIER_TAG_MASK;
         let has_nan = i64::from((w & SIFT_TIER_NAN_BIT) != 0);

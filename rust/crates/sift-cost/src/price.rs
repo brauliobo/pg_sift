@@ -5,31 +5,16 @@
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_plan_ir::{PathCost, PgCostParams};
 
-use crate::model::{CostInputs, SIFT_OPEN_F2_PART_OPS, SIFT_OPEN_OPS, SIFT_OPEN_PART_OPS};
+use crate::model::{SIFT_OPEN_OPS, SIFT_OPEN_PART_OPS};
 
-pub const SIFT_AGG_GROUP_HEADROOM: f64 = 1.75;
-pub const SIFT_AGG_SPILL_ROW_FIXED: f64 = 5.0;
-pub const SIFT_AGG_SPILL_VALUE_BYTES: f64 = 12.0;
-pub const SIFT_AGG_SLOT64_BYTES: f64 = 24.0;
-pub const SIFT_AGG_ACC_BYTES: f64 = 32.0;
+pub(crate) const SIFT_AGG_GROUP_HEADROOM: f64 = 1.75;
+pub(crate) const SIFT_AGG_SPILL_ROW_FIXED: f64 = 5.0;
+pub(crate) const SIFT_AGG_SPILL_VALUE_BYTES: f64 = 12.0;
+pub(crate) const SIFT_AGG_SLOT64_BYTES: f64 = 24.0;
+pub(crate) const SIFT_AGG_ACC_BYTES: f64 = 32.0;
 pub const CTE_COST_FUZZ: f64 = 1.01;
-pub const TEMPLATE_MIN_PARTS: usize = 8;
-pub const TEMPLATE_SAMPLES: usize = 3;
-
-/// Cached per-scan pricing inputs (`SiftAggAggPrice`).
-#[derive(Copy, Clone, Default, PartialEq, Debug)]
-pub struct AggPrice {
-    pub inputs: CostInputs,
-    pub selectivity: f64,
-    pub open: f64,
-    pub rows_in_units: f64,
-    pub budget_rows: f64,
-    pub granule_rows: f64,
-    pub answered: f64,
-    pub range_prune: f64,
-}
-
-impl AggPrice {}
+pub(crate) const TEMPLATE_MIN_PARTS: usize = 8;
+pub(crate) const TEMPLATE_SAMPLES: usize = 3;
 
 /// Hash-group spill cost result.
 #[derive(Copy, Clone, Default, PartialEq, Debug)]
@@ -102,12 +87,6 @@ pub fn topk_offset_cost(n: f64, k: f64, page: f64, params: &PgCostParams) -> f64
 pub fn distinct_sort_cost(group_rows: f64, filter_sel: f64, params: &PgCostParams) -> f64 {
     let rows = (group_rows * filter_sel.clamp(0.0, 1.0)).max(0.0);
     2.0 * params.cpu_operator_cost * rows * rows.max(1.0).log2()
-}
-
-/// Open cost across `n_parts` F2 part files (`open_parts_cost`).
-#[inline]
-pub fn parts_open_cost(base_open: f64, extra_parts: f64, params: &PgCostParams) -> f64 {
-    base_open + extra_parts.max(0.0) * SIFT_OPEN_F2_PART_OPS * params.cpu_operator_cost
 }
 
 /// Compact cost summary used by `plan_equiv_cost` and `plan_no_costlier_plain`.

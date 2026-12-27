@@ -136,24 +136,6 @@ impl DictEnc {
             .ok()
             .map(|idx| idx as u32)
     }
-
-    /// Converts this encoder dictionary into a decoded `PartDict`.
-    pub fn to_part_dict(&self, col: u16) -> PartDict {
-        let mut off = Vec::with_capacity(self.strings.len() + 1);
-        let mut bytes = Vec::new();
-        off.push(0u32);
-        for s in &self.strings {
-            bytes.extend_from_slice(s);
-            off.push(bytes.len() as u32);
-        }
-        PartDict {
-            col,
-            kind: crate::DictKind::Str,
-            off,
-            bytes,
-            fsst: None,
-        }
-    }
 }
 
 fn collect_dict_codes(col: &ColIn<'_>, n: usize, maxnd: usize) -> Option<(Vec<usize>, Vec<u32>)> {
@@ -219,7 +201,7 @@ fn put_dict<H: Host>(
 }
 
 /// Encodes non-null strings as inline offsets + concatenated bytes (`put_inline`).
-pub fn put_str_inline(out: &mut Vec<u8>, col: &ColIn<'_>, n: usize, cref: &mut ChunkRef) {
+pub(crate) fn put_str_inline(out: &mut Vec<u8>, col: &ColIn<'_>, n: usize, cref: &mut ChunkRef) {
     let mut off = 0u32;
     put_u32_le(out, 0);
     for r in 0..n {
@@ -505,7 +487,7 @@ fn uuid_clustered(col: &ColIn<'_>, n: usize) -> bool {
 }
 
 /// Encodes a string/JSONB/fixed-16 column body (`sift_chunk_put_str`).
-pub fn put_str_chunk<H: Host>(
+pub(crate) fn put_str_chunk<H: Host>(
     out: &mut Vec<u8>,
     col: &ColIn<'_>,
     n: usize,

@@ -1,10 +1,6 @@
 //! Range-join period selectivity (`col <@ periods.range`, `src/agg/cost/range_join*.c`).
 
-use crate::card_est::card_estimate_from;
-use crate::card_stats::{
-    CSTAT_HAS_HIST, CSTAT_HAS_RANGE, CardPredKind, CardPredRef, CardQuerySource, CardStatsSource,
-    ColCardStatsSource, hist_range,
-};
+use crate::card_stats::{CSTAT_HAS_HIST, CSTAT_HAS_RANGE, ColCardStatsSource, hist_range};
 
 /// Single constant period range `[lo, hi]` (inclusive integer bounds).
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -119,76 +115,4 @@ fn union_periods_sel<C: ColCardStatsSource>(cs: &C, periods: &[PeriodRange]) -> 
     }
     sum += range_sel_on_col(cs, &PeriodRange::closed(cur.0, cur.1));
     sum.clamp(0.0, 1.0)
-}
-
-struct SingleRangeQuery {
-    pred: CardPredRef<'static>,
-}
-
-impl CardQuerySource for SingleRangeQuery {
-    fn npreds(&self) -> usize {
-        1
-    }
-    fn pred(&self, _idx: usize) -> CardPredRef<'_> {
-        self.pred
-    }
-    fn has_window(&self) -> bool {
-        false
-    }
-    fn win_lo(&self) -> i64 {
-        0
-    }
-    fn win_hi(&self) -> i64 {
-        0
-    }
-    fn lead_col(&self) -> Option<u16> {
-        None
-    }
-    fn payload_cols(&self) -> &[u16] {
-        &[]
-    }
-    fn has_uncovered(&self) -> bool {
-        false
-    }
-}
-
-/// Estimates granule prune share across the union bounding span of `periods`
-/// (`sift_agg_range_join_prune`).
-pub fn range_join_prune_share<S: CardStatsSource>(
-    view: &S,
-    col: u16,
-    periods: &[PeriodRange],
-) -> f64 {
-    let total_granules = view.total_granules();
-    if total_granules == 0 {
-        return 1.0;
-    }
-    let mut any = false;
-    let mut has_lo = true;
-    let mut has_hi = true;
-    let mut lo = i64::MAX;
-    let mut hi = i64::MIN;
-    for r in periods.iter().filter(|r| !r.empty) {
-        any = true;
-        has_lo &= r.has_lo;
-        has_hi &= r.has_hi;
-        lo = lo.min(r.lo);
-        hi = hi.max(r.hi);
-    }
-    if !any {
-        return 1.0;
-    }
-    let q = SingleRangeQuery {
-        pred: CardPredRef {
-            kind: CardPredKind::Range,
-            col,
-            has_lo,
-            has_hi,
-            lo,
-            hi,
-            ..CardPredRef::EMPTY
-        },
-    };
-    let est = card_estimate_from(view, &q);
-    (est.g_eff / (total_granules as f64)).clamp(0.0, 1.0)
 }

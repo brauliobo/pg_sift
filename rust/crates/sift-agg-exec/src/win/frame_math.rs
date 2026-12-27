@@ -9,7 +9,6 @@ use sift_simd::agg::f8_cmp;
 /// Frame unit mode matching `SiftWinFrameMode` (`src/agg/window.h`).
 pub const FRAME_RANGE: u32 = 0;
 pub const FRAME_ROWS: u32 = 1;
-pub const FRAME_GROUPS: u32 = 2;
 
 /// Frame endpoint kind matching `SiftWinBoundKind` (`src/agg/window.h`).
 pub const BND_UNBOUNDED_PRECEDING: u32 = 0;
@@ -26,22 +25,22 @@ pub const EXCL_TIES: u32 = 3;
 
 /// Window function kind constants matching `SiftWinFuncKind` (`src/agg/window.h`).
 pub const FUNC_ROW_NUMBER: u32 = 0;
-pub const FUNC_RANK: u32 = 1;
-pub const FUNC_DENSE_RANK: u32 = 2;
-pub const FUNC_LAG: u32 = 3;
-pub const FUNC_LEAD: u32 = 4;
-pub const FUNC_FIRST_VALUE: u32 = 5;
+pub(crate) const FUNC_RANK: u32 = 1;
+pub(crate) const FUNC_DENSE_RANK: u32 = 2;
+pub(crate) const FUNC_LAG: u32 = 3;
+pub(crate) const FUNC_LEAD: u32 = 4;
+pub(crate) const FUNC_FIRST_VALUE: u32 = 5;
 pub const FUNC_LAST_VALUE: u32 = 6;
-pub const FUNC_NTH_VALUE: u32 = 7;
+pub(crate) const FUNC_NTH_VALUE: u32 = 7;
 pub const FUNC_NTILE: u32 = 8;
-pub const FUNC_PERCENT_RANK: u32 = 9;
-pub const FUNC_CUME_DIST: u32 = 10;
+pub(crate) const FUNC_PERCENT_RANK: u32 = 9;
+pub(crate) const FUNC_CUME_DIST: u32 = 10;
 pub const FUNC_COUNT_STAR: u32 = 11;
 pub const FUNC_COUNT: u32 = 12;
 pub const FUNC_SUM: u32 = 13;
 pub const FUNC_AVG: u32 = 14;
 pub const FUNC_MIN: u32 = 15;
-pub const FUNC_MAX: u32 = 16;
+pub(crate) const FUNC_MAX: u32 = 16;
 
 /// Window execution mode matching `SWIN_MODE_WINDOW`.
 pub const MODE_WINDOW: u32 = 0;
@@ -154,7 +153,7 @@ pub const fn is_full_partition_agg(fr: FrameDesc, kind: u32) -> bool {
 
 /// Resolves a single frame bound (`is_end == false` for start, `true` for end) in `i128` row space.
 #[must_use]
-pub fn resolve_frame_bound(
+pub(crate) fn resolve_frame_bound(
     nrows: u64,
     peers: &[PeerRange],
     mode: u32,
@@ -499,7 +498,7 @@ pub const fn win_func_arg_type_ok(kind: u32, typid: u32) -> bool {
 /// Returns whether a window frame does not depend on intra-peer row order (`frame_order_free`).
 #[inline]
 #[must_use]
-pub const fn win_frame_order_free(has_frame: bool, fr: FrameDesc) -> bool {
+pub(crate) const fn win_frame_order_free(has_frame: bool, fr: FrameDesc) -> bool {
     if !has_frame {
         return true;
     }

@@ -2,13 +2,13 @@
 //! `src/col/f2/agg/map_preagg_emit.c`.
 
 pub use sift_abi::format::{SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT, SIFT_PDIM_INT64};
-pub const SIFT_PAG_NBINS: usize = 5;
-pub const SIFT_PREAGG_MAX_MEAS: i32 = 16;
-pub const MAP_ROWS_ONLY: i32 = -1;
-pub const MAP_DIST_ONLY: i32 = -100;
-pub const MAP_DIM_COUNT_BASE: i32 = -2;
-pub const DIST_SRC_DIM: u8 = 1;
-pub const DIST_SRC_LIST: u8 = 3;
+pub(crate) const SIFT_PAG_NBINS: usize = 5;
+pub(crate) const SIFT_PREAGG_MAX_MEAS: i32 = 16;
+pub(crate) const MAP_ROWS_ONLY: i32 = -1;
+pub(crate) const MAP_DIST_ONLY: i32 = -100;
+pub(crate) const MAP_DIM_COUNT_BASE: i32 = -2;
+pub(crate) const DIST_SRC_DIM: u8 = 1;
+pub(crate) const DIST_SRC_LIST: u8 = 3;
 
 /// Evaluates fraction of a granule's time span covered by `[slo[s], shi[s]]`
 /// (`map_preagg_emit.c:map_time_frac`).

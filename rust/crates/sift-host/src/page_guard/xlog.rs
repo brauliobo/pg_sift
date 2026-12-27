@@ -163,31 +163,6 @@ impl<'a, H: Host> XlogGuard<'a, H> {
         }))
     }
 
-    /// Registers a full-image page pre-populated from `initial` (zero disk reads).
-    ///
-    /// If `blkno` is already registered, replaces its working copy with `initial`
-    /// and sets `XlogImageMode::FullImage`.
-    pub fn register_full_page(
-        &mut self,
-        blkno: BlockNo,
-        initial: &[u8; SIFT_RS_BLCKSZ],
-    ) -> Result<XlogSlot, SiftError> {
-        if let Some(slot) = self.find_slot(blkno) {
-            if let Some(entry) = &mut self.entries[slot.index()] {
-                entry.mode = XlogImageMode::FullImage;
-                entry.work.copy_from_slice(initial);
-            }
-            return Ok(slot);
-        }
-        self.check_capacity(blkno)?;
-        Ok(self.push_entry(XlogEntry {
-            blkno,
-            mode: XlogImageMode::FullImage,
-            before: None,
-            work: alloc_page_from(initial),
-        }))
-    }
-
     /// Registers a delta-logged page by reading its current image via
     /// [`Host::read_page`]. Deduplicates by `blkno`.
     pub fn register_delta(&mut self, blkno: BlockNo) -> Result<XlogSlot, SiftError> {
@@ -203,25 +178,6 @@ impl<'a, H: Host> XlogGuard<'a, H> {
             mode: XlogImageMode::Delta,
             before: Some(before),
             work,
-        }))
-    }
-
-    /// Registers a delta-logged page using an already-pinned in-RAM before-image
-    /// (zero extra disk reads). Deduplicates by `blkno`.
-    pub fn register_delta_with_before(
-        &mut self,
-        blkno: BlockNo,
-        before: &[u8; SIFT_RS_BLCKSZ],
-    ) -> Result<XlogSlot, SiftError> {
-        if let Some(slot) = self.find_slot(blkno) {
-            return Ok(slot);
-        }
-        self.check_capacity(blkno)?;
-        Ok(self.push_entry(XlogEntry {
-            blkno,
-            mode: XlogImageMode::Delta,
-            before: Some(alloc_page_from(before)),
-            work: alloc_page_from(before),
         }))
     }
 
@@ -258,22 +214,6 @@ impl<'a, H: Host> XlogGuard<'a, H> {
     #[inline]
     pub fn page_mut(&mut self, slot: XlogSlot) -> &mut [u8; SIFT_RS_BLCKSZ] {
         &mut self.entry_mut(slot).work
-    }
-
-    /// Original before-image for delta-registered pages (`None` for full images).
-    #[inline]
-    pub fn before_page(&self, slot: XlogSlot) -> Option<&[u8; SIFT_RS_BLCKSZ]> {
-        self.entry_ref(slot).before.as_deref()
-    }
-
-    #[inline]
-    pub fn slot_blkno(&self, slot: XlogSlot) -> BlockNo {
-        self.entry_ref(slot).blkno
-    }
-
-    #[inline]
-    pub fn slot_mode(&self, slot: XlogSlot) -> XlogImageMode {
-        self.entry_ref(slot).mode
     }
 
     fn abort_inner(&mut self) {

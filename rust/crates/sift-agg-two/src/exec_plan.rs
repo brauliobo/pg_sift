@@ -31,7 +31,7 @@ pub enum DisjointCell<'a> {
 
 /// Checks whether a `(arm_a, arm_b)` pair is provably disjoint on one common key column.
 #[must_use]
-pub fn pair_disjoint_on_key(
+pub(crate) fn pair_disjoint_on_key(
     a: DisjointCell<'_>,
     b: DisjointCell<'_>,
     a_type: u32,

@@ -4,28 +4,20 @@
 //! maintenance-worker loop state, rewrite copy filter, and concurrent index
 //! validation TID set (`src/table/f1/vac_pg.c`).
 
-use crate::relcache::{
-    F1AutoDefragTickInput, F1AutoDefragWatermark, F1CopyKeepAction, classify_copy_row,
-    eval_auto_defrag_tick, pass_found_work, vac_runs_room,
-};
+use crate::relcache::{F1CopyKeepAction, classify_copy_row, pass_found_work, vac_runs_room};
 
 pub const SIFT_TBL_REC_DEAD: u16 = 0x0001;
 pub const SIFT_TBL_DEL_NONE: i32 = 0;
-pub const SIFT_TBL_DEL_SELF: i32 = 1;
-pub const SIFT_TBL_DEL_INPROGRESS: i32 = 2;
 pub const SIFT_TBL_DEL_DELETED: i32 = 3;
 pub const SIFT_TBL_DEL_UPDATED: i32 = 4;
-pub const SIFT_TOMB_DELETE: u16 = 1;
-pub const SIFT_TOMB_UPDATE: u16 = 2;
-pub const SIFT_TOMB_LOCK: u16 = 3;
-pub const SIFT_TOMB_HOT: u16 = 0x0001;
+pub(crate) const SIFT_TOMB_UPDATE: u16 = 2;
+pub(crate) const SIFT_TOMB_LOCK: u16 = 3;
+pub(crate) const SIFT_TOMB_HOT: u16 = 0x0001;
 pub use sift_abi::pg::FROZEN_XID;
-pub const SIFT_SB_PAGES: u64 = 256;
-pub const SIFT_TID_BYTES: u64 = 6;
-pub const SIFT_RUN_BYTES: u64 = 16;
-pub const DEFRAG_TRIES: i32 = 20;
-pub const DEFRAG_IDLE_TRIES: i32 = 3;
-pub const DEFRAG_RELOCATE_BYTES: u64 = 32 << 20;
+pub(crate) const SIFT_SB_PAGES: u64 = 256;
+pub(crate) const SIFT_TID_BYTES: u64 = 6;
+pub(crate) const SIFT_RUN_BYTES: u64 = 16;
+pub(crate) const DEFRAG_IDLE_TRIES: i32 = 3;
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct F1DelLookup {
@@ -120,13 +112,13 @@ impl F1VacBatch {
     }
 
     #[must_use]
-    pub fn del_removable(&self, del: &F1DelLookup) -> bool {
+    pub(crate) fn del_removable(&self, del: &F1DelLookup) -> bool {
         (del.state == SIFT_TBL_DEL_DELETED || del.state == SIFT_TBL_DEL_UPDATED)
             && xid_precedes(del.xid, self.oldest)
     }
 
     #[must_use]
-    pub fn batch_bytes(&self) -> u64 {
+    pub(crate) fn batch_bytes(&self) -> u64 {
         (self.dead_tids.len() as u64 + self.redirects.len() as u64)
             .saturating_mul(SIFT_TID_BYTES)
             .saturating_add((self.dead_runs.len() as u64).saturating_mul(SIFT_RUN_BYTES))
@@ -204,7 +196,7 @@ impl F1VacBatch {
     }
 
     #[must_use]
-    pub fn passed_has(&self, key: u64) -> bool {
+    pub(crate) fn passed_has(&self, key: u64) -> bool {
         self.passed.binary_search(&key).is_ok()
     }
 
@@ -418,16 +410,6 @@ impl F1MaintRuntime {
             blocks_after,
             self.pass_cleared,
         )
-    }
-
-    #[must_use]
-    pub fn auto_defrag_decide(
-        wm: &mut F1AutoDefragWatermark,
-        input: &F1AutoDefragTickInput,
-    ) -> bool {
-        let out = eval_auto_defrag_tick(*wm, *input);
-        *wm = out.watermark;
-        out.request_maint
     }
 
     #[must_use]

@@ -3,8 +3,8 @@
 use super::host::*;
 
 /// Extension ops in `key_push.c`.
-pub const KP_EXT_KEY_SUBLINK: u32 = 1;
-pub const KP_EXT_ARRAY_SAOP: u32 = 2;
+pub(crate) const KP_EXT_KEY_SUBLINK: u32 = 1;
+pub(crate) const KP_EXT_ARRAY_SAOP: u32 = 2;
 
 pub(crate) const BMS_SINGLETON: u64 = 1;
 
@@ -514,7 +514,7 @@ fn attach_pred<H: PlanTailHost>(h: &H, sub: u64, pred: u64) -> Result<(), H::Err
 }
 
 /// Entrypoint for `sift_agg_key_push`.
-pub fn run_key_push<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
+pub(crate) fn run_key_push<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     let qi = h.query_info(q)?;
     if (qi.flags & PT_QF_SELECT) == 0 || (qi.flags & PT_QF_HAS_ROWMARKS) != 0 || qi.jointree == 0 {
         return Ok(false);

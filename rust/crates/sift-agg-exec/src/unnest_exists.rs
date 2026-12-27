@@ -7,21 +7,17 @@ use sift_abi::pg::{
     INT4OID, INT8OID, JSONBOID, TEXTOID,
 };
 
-/// Operator cost weights (`src/agg/unnest/exists.c`).
-pub const EXISTS_ROW_OPERATORS: f64 = 50.0;
-pub const VECTOR_TEST_ROW_OPERATORS: f64 = 8.0;
-
 /// `SiftAggElemFn` discriminants (`src/agg/ext.h`).
 pub const ELEM_FN_RECORDSET: u32 = 1;
 pub const ELEM_FN_ELEMS_TEXT: u32 = 3;
-pub const ELEM_FN_OBJECT_KEYS: u32 = 4;
+pub(crate) const ELEM_FN_OBJECT_KEYS: u32 = 4;
 pub const ELEM_FN_MEMBERS: u32 = 6;
 pub const ELEM_FN_EACH: u32 = 7;
-pub const ELEM_FN_EACH_TEXT: u32 = 8;
+pub(crate) const ELEM_FN_EACH_TEXT: u32 = 8;
 
 /// `SiftAggValueRead` discriminants (`src/agg/ext.h`).
 pub const VREAD_CAST: u32 = 3;
-pub const VREAD_NUMERIC: u32 = 5;
+pub(crate) const VREAD_NUMERIC: u32 = 5;
 
 /// Checks the 12 subquery-level flags for `exists_subplan` (`src/agg/unnest/exists.c`).
 #[allow(clippy::too_many_arguments)]
@@ -73,7 +69,7 @@ pub fn cmp_op_from_strategies(op_strats: &[i32], neg_strats: &[i32]) -> Option<i
 /// Checks whether a PostgreSQL type OID is an integer key type (`INT2`/`INT4`/`INT8`).
 #[inline]
 #[must_use]
-pub const fn oid_is_int(typid: u32) -> bool {
+pub(crate) const fn oid_is_int(typid: u32) -> bool {
     matches!(typid, INT2OID | INT4OID | INT8OID)
 }
 

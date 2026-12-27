@@ -3,9 +3,7 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
-use crate::ast_host::{
-    F_JSONB_TO_RECORDSET, OID_JSONB, OID_TEXT, PgAstHost, PgPtr, RTEK_FUNCTION, RTEK_RELATION,
-};
+use crate::ast_host::{F_JSONB_TO_RECORDSET, PgPtr, RTEK_FUNCTION, RTEK_RELATION};
 use crate::jsonb_check_ops::jsonb_srf_want_type;
 use crate::lateral_keys_ops::LateralKeysHost;
 use crate::pipe_ops::{
@@ -86,39 +84,6 @@ pub trait ExistsRaiseHost: LateralKeysHost {
     fn ec_info(&mut self, ec: PgPtr) -> Result<(bool, PgPtr, PgPtr, bool, PgPtr), Self::Err>;
     fn em_info(&mut self, em: PgPtr) -> Result<(bool, PgPtr, PgPtr), Self::Err>;
     fn mark_outer_covered(&mut self, sh: PgPtr) -> Result<(), Self::Err>;
-}
-
-/// Checks whether two `SiftAggElemRte` recordset contracts match (`same_srf_contract`).
-pub fn same_recordset_contract<H: PgAstHost>(
-    h: &mut H,
-    outer_names: PgPtr,
-    outer_types: PgPtr,
-    inner_names: PgPtr,
-    inner_types: PgPtr,
-) -> Result<bool, H::Err> {
-    let ni = h.list_len(inner_names)?;
-    let no = h.list_len(outer_names)?;
-    for i in 0..ni {
-        let itype = h.list_nth_oid(inner_types, i)?;
-        if itype == OID_TEXT || itype == OID_JSONB {
-            continue;
-        }
-        let iname = h.list_nth(inner_names, i)?;
-        let mut found = false;
-        for j in 0..no {
-            if h.list_nth_oid(outer_types, j)? == itype {
-                let oname = h.list_nth(outer_names, j)?;
-                if h.equal_nodes(iname, oname)? {
-                    found = true;
-                    break;
-                }
-            }
-        }
-        if !found {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
 
 fn clause_in_keys<H: LateralKeysHost>(

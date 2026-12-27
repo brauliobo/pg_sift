@@ -49,20 +49,19 @@ impl LateStatsBank {
 
 // ---- Preagg calendar / dimension kind helpers ----
 
-pub const SIFT_DATEBIN_MINUTE: i64 = 60_000_000;
-pub const SIFT_DATEBIN_HOUR: i64 = 3_600_000_000;
+pub(crate) const SIFT_DATEBIN_MINUTE: i64 = 60_000_000;
+pub(crate) const SIFT_DATEBIN_HOUR: i64 = 3_600_000_000;
 pub const SIFT_DATEBIN_DAY: i64 = 86_400_000_000;
 pub const SIFT_DATEBIN_MONTH: i64 = -1;
-pub const SIFT_DATEBIN_WEEK: i64 = -2;
+pub(crate) const SIFT_DATEBIN_WEEK: i64 = -2;
 pub const SIFT_DATEBIN_QUARTER: i64 = -3;
 pub const SIFT_DATEBIN_YEAR: i64 = -4;
 
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 pub const SIFT_PDIM_MONTH: u8 = 4;
-pub const SIFT_PDIM_TS_DAY: u8 = 5;
 pub const SIFT_PDIM_DATE_DAY: u8 = 12;
 pub const SIFT_PDIM_DATE_MONTH: u8 = 13;
-pub const SIFT_PDIM_DATE_YEAR: u8 = 18;
+pub(crate) const SIFT_PDIM_DATE_YEAR: u8 = 18;
 pub use sift_abi::format::SIFT_PDIM_IMAGE32;
 
 pub use sift_abi::col::{SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ};
@@ -74,23 +73,23 @@ pub const SPV_SETTLED_DV: u32 = 2;
 pub const SPV_LIVE_DV: u32 = 3;
 
 pub const SIFT_DERIVED_GLOBAL_MEMBER: u32 = 1 << 2;
-pub const SIFT_DERIVED_BATCH_DV: u32 = 1 << 8;
+pub(crate) const SIFT_DERIVED_BATCH_DV: u32 = 1 << 8;
 pub const SIFT_DERIVED_PART_PARTIALS: u32 = 1 << 11;
 pub const SIFT_DERIVED_BATCH_CD: u32 = 1 << 12;
 pub const SIFT_DERIVED_GRANULE_LINKS: u8 = 3;
 
 #[inline]
-pub const fn preagg_dict_dim(kind: u8) -> bool {
+pub(crate) const fn preagg_dict_dim(kind: u8) -> bool {
     kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32
 }
 
 #[inline]
-pub const fn preagg_month_dim(kind: u8) -> bool {
+pub(crate) const fn preagg_month_dim(kind: u8) -> bool {
     kind == SIFT_PDIM_MONTH || kind == SIFT_PDIM_DATE_MONTH
 }
 
 #[inline]
-pub const fn preagg_trunc_is_date(kind: u8) -> bool {
+pub(crate) const fn preagg_trunc_is_date(kind: u8) -> bool {
     kind >= SIFT_PDIM_DATE_DAY && kind <= SIFT_PDIM_DATE_YEAR
 }
 
@@ -103,7 +102,7 @@ pub const fn preagg_trunc_stride(kind: u8) -> i64 {
 }
 
 #[inline]
-pub const fn preagg_trunc_refines(source: i64, target: i64) -> bool {
+pub(crate) const fn preagg_trunc_refines(source: i64, target: i64) -> bool {
     sift_f2_preagg::spec::trunc_refines(source, target)
 }
 
@@ -198,34 +197,6 @@ pub fn cube_time_grain(dim_leaves: &[u16], dim_kinds: &[u8], col_types: &[u8]) -
         }
     }
     finest
-}
-
-/// Fallback reason slug (`sift_preagg_fallback_slug`). Returns `None` for `FB_NONE` (0).
-#[inline]
-pub const fn preagg_fallback_slug(reason: u32) -> Option<&'static str> {
-    match reason {
-        0 => None,
-        1 => Some("pending_delete"),
-        2 => Some("col_delta_pending_delete"),
-        3 => Some("col_delta_unapplied"),
-        4 => Some("part_not_stored"),
-        5 => Some("record_uncovered"),
-        6 => Some("granule_not_stored"),
-        7 => Some("col_delta_mismatch"),
-        8 => Some("dv_mismatch"),
-        9 => Some("dv_unsettled"),
-        10 => Some("part_bind_failed"),
-        11 => Some("preds_unanswerable"),
-        12 => Some("empty_cells"),
-        13 => Some("live_prepare_failed"),
-        14 => Some("fold_failed"),
-        15 => Some("per_row_visibility"),
-        16 => Some("granule_not_visible"),
-        17 => Some("part_multi_granule"),
-        18 => Some("stored_open_failed"),
-        19 => Some("stored_quals_unusable"),
-        _ => Some("unknown"),
-    }
 }
 
 /// Ranking key for one stored preagg index (`preagg_source.c:cmp_stored_leanest`).

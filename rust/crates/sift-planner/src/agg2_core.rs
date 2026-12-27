@@ -16,7 +16,7 @@ pub const fn series_bounds(is_int4: bool) -> (i64, i64) {
 
 /// Checks whether `value` is still within `hi` along the direction of `step`.
 #[inline]
-pub const fn series_within(step: i64, value: i64, hi: i64) -> bool {
+pub(crate) const fn series_within(step: i64, value: i64, hi: i64) -> bool {
     if step > 0 { value <= hi } else { value >= hi }
 }
 
@@ -56,13 +56,18 @@ pub fn unnest_float_to_int(bits: i32, f: f64) -> Option<i64> {
 
 /// Lexicographic comparison of `(key, ts)` pairs for ASOF join streams and arrays.
 #[inline]
-pub fn asof_cmp2(k1: i64, t1: i64, k2: i64, t2: i64) -> Ordering {
+pub(crate) fn asof_cmp2(k1: i64, t1: i64, k2: i64, t2: i64) -> Ordering {
     k1.cmp(&k2).then_with(|| t1.cmp(&t2))
 }
 
 /// Checks whether `dim_ts` satisfies the ASOF inequality against `fact_ts`.
 #[inline]
-pub const fn asof_qualifies(backward: bool, strict: bool, dim_ts: i64, fact_ts: i64) -> bool {
+pub(crate) const fn asof_qualifies(
+    backward: bool,
+    strict: bool,
+    dim_ts: i64,
+    fact_ts: i64,
+) -> bool {
     if backward {
         if strict {
             dim_ts < fact_ts

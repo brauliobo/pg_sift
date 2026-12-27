@@ -10,9 +10,7 @@ use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
 use sift_abi::pg::FIRST_NORMAL_XID;
 use sift_abi::xid::xid_precedes;
 
-pub const SIFT_PARTENTRY_HAS_COL_DELTA: u32 = 32;
 pub const SIFT_MAINT_WINDOW: usize = 64;
-pub const SIFT_H_ABORTED: i32 = 4;
 
 #[derive(Copy, Clone, Debug, Default)]
 pub struct VacStagePartMeta {

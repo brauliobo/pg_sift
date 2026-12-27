@@ -9,7 +9,7 @@ use sift_f2_cube::SiftMeasMask;
 
 pub const SCOPE_JOURNALS: usize = 3;
 pub const CONN_STAMP_BYTES: usize = 16;
-pub const SCOPE_ROOT_CACHE_SIZE: usize = 32;
+pub(crate) const SCOPE_ROOT_CACHE_SIZE: usize = 32;
 
 /// RelFileLocator key `(spc_oid, db_oid, rel_number)`.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]

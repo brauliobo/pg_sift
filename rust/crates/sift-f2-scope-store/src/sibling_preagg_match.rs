@@ -12,13 +12,13 @@ pub const PDIM_DICT32: u8 = 2;
 pub const PDIM_DATE_DAY: u8 = 12;
 
 pub const PMEAS_INT64: u8 = 1;
-pub const PMEAS_NUM64: u8 = 2;
-pub const PMEAS_F4: u8 = 3;
+pub(crate) const PMEAS_NUM64: u8 = 2;
+pub(crate) const PMEAS_F4: u8 = 3;
 pub const PMEAS_F8: u8 = 4;
 
 pub const PCUBE_ELEMENTS: u8 = 1 << 1;
-pub const PCUBE_LIST: u8 = 1 << 2;
-pub const PCUBE_KIND: u8 = PCUBE_ELEMENTS | PCUBE_LIST;
+pub(crate) const PCUBE_LIST: u8 = 1 << 2;
+pub(crate) const PCUBE_KIND: u8 = PCUBE_ELEMENTS | PCUBE_LIST;
 
 pub const PREAGG_PART: u8 = 0;
 
@@ -73,7 +73,7 @@ pub struct MatchedPreaggCube {
 }
 
 #[inline]
-pub const fn dim_kind_matches(is_date: bool, skind: u8, pkind: u8) -> bool {
+pub(crate) const fn dim_kind_matches(is_date: bool, skind: u8, pkind: u8) -> bool {
     if skind == SDIM_DICT {
         return pkind == PDIM_DICT32;
     }
@@ -84,7 +84,12 @@ pub const fn dim_kind_matches(is_date: bool, skind: u8, pkind: u8) -> bool {
 }
 
 #[inline]
-pub fn cube_measure_slot(meas_leaf: &[u16], meas_kind: &[u8], leaf: i32, want_flt: bool) -> i32 {
+pub(crate) fn cube_measure_slot(
+    meas_leaf: &[u16],
+    meas_kind: &[u8],
+    leaf: i32,
+    want_flt: bool,
+) -> i32 {
     for (pm, (&ml, &mk)) in meas_leaf.iter().zip(meas_kind.iter()).enumerate() {
         let is_flt = mk == PMEAS_F4 || mk == PMEAS_F8;
         let is_int = mk == PMEAS_INT64 || mk == PMEAS_NUM64;

@@ -17,7 +17,7 @@ use crate::join_shape_plan::SAGG_J_SEMI_EQUI;
 const SAGG_J_RANGE_LEFT: u32 = 12;
 
 #[inline]
-pub const fn star_preserves_dim(mode: u32) -> bool {
+pub(crate) const fn star_preserves_dim(mode: u32) -> bool {
     matches!(
         mode,
         SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
@@ -25,7 +25,7 @@ pub const fn star_preserves_dim(mode: u32) -> bool {
 }
 
 #[inline]
-pub const fn star_emptied_by_dim(mode: u32) -> bool {
+pub(crate) const fn star_emptied_by_dim(mode: u32) -> bool {
     matches!(
         mode,
         SAGG_J_INNER_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_RANGE_SMALL | SAGG_J_RANGE_SEMI
@@ -33,7 +33,7 @@ pub const fn star_emptied_by_dim(mode: u32) -> bool {
 }
 
 #[inline]
-pub const fn star_is_period(mode: u32) -> bool {
+pub(crate) const fn star_is_period(mode: u32) -> bool {
     matches!(
         mode,
         SAGG_J_RANGE_SMALL
@@ -187,12 +187,12 @@ impl StarPassDim {
     }
 
     #[inline]
-    pub const fn is_split(&self) -> bool {
+    pub(crate) const fn is_split(&self) -> bool {
         self.nparts > 1 || self.chunk > 0 || self.chunk_more || (self.keyed && !self.in_keys)
     }
 
     #[inline]
-    pub const fn is_last_pass(&self) -> bool {
+    pub(crate) const fn is_last_pass(&self) -> bool {
         !self.chunk_more && (!self.keyed || self.in_keys) && self.part + 1 >= self.nparts
     }
 }

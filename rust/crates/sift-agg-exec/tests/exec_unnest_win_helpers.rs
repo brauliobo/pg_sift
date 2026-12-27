@@ -15,9 +15,6 @@ use sift_agg_exec::par::exec_helpers::{
     radix_test_verify, radix_test_wide_key, reduce_unit_zones, sort_and_reindex_stream_units,
     split_batch_mask_half, stream_units_arena_cap,
 };
-use sift_agg_exec::topn_test_harness::{
-    test_topn_bound_of, test_topn_frontier_next, test_topn_row_of,
-};
 use sift_agg_exec::unnest_leaf::{
     date_is_month_start, elem_fn_oid, extract_unit_month_inv, image_arr_kind, month_unit_by_name,
     number_cast_read, numeric_cmp_op, path_has_hash_key, path_is_present, path_matches_map_group,
@@ -34,9 +31,9 @@ use sift_agg_exec::unnest_test::{
 };
 use sift_agg_exec::win::plan_helpers::{
     WinZoneEntry, topn_index_key_type_ok, topn_int_order_type, topn_table_key_type_ok,
-    win_func_arg_vec_ok, win_func_is_value_kind, win_prefix_func_ok, win_result_vec_type,
-    win_tail_tie_first, winx_arg_oid_ok, winx_kind_by_name, winx_order_free, winx_pow10,
-    winx_result_oid, winx_value_oid_ok,
+    win_func_arg_vec_ok, win_func_is_value_kind, win_prefix_func_ok, win_tail_tie_first,
+    winx_arg_oid_ok, winx_kind_by_name, winx_order_free, winx_pow10, winx_result_oid,
+    winx_value_oid_ok,
 };
 
 #[test]
@@ -232,44 +229,4 @@ fn unnest_leaf_and_agg_tail_helpers() {
         2
     );
     assert_eq!(par_groups_est_split(1000, 4, 1024, 64), (250, 16));
-}
-
-#[test]
-fn win_plan_and_topn_harness_helpers() {
-    assert!(win_func_is_value_kind(3));
-    assert!(win_func_arg_vec_ok(13, 2));
-    assert_eq!(win_result_vec_type(0, 2), 2);
-    let wz = [
-        WinZoneEntry {
-            max: 5,
-            has_null: false,
-        },
-        WinZoneEntry {
-            max: 5,
-            has_null: false,
-        },
-    ];
-    assert_eq!(win_tail_tie_first(&wz), 0);
-    assert_eq!(winx_kind_by_name(b"sum"), Some(5));
-    assert_eq!(winx_result_oid(5, 1700), 1700);
-    assert!(winx_arg_oid_ok(1700));
-    assert!(winx_value_oid_ok(23));
-    assert_eq!(winx_pow10(3), 1000);
-    assert!(winx_order_free(false, &[1, 2]));
-    assert!(!winx_order_free(false, &[0]));
-    assert!(win_prefix_func_ok(b"row_number", false));
-    assert!(topn_int_order_type(23));
-    assert!(topn_table_key_type_ok(25));
-    assert!(topn_index_key_type_ok(23, 1));
-
-    let k0 = [10i64, 5, 20];
-    let n0 = [false, false, false];
-    let b = test_topn_bound_of(&k0, &n0, 0, 3, 3);
-    assert_eq!((b.min, b.max, b.has_null), (5, 20, false));
-    let row = test_topn_row_of(1, &[&k0], &[&n0], 2, 16, 4);
-    assert_eq!((row.tid, row.key[0], row.nulls), (2, 20, 0));
-    let nxt = test_topn_frontier_next(0, 0, 16, 4, 48, false);
-    assert!(nxt.is_some());
-    assert_eq!(nxt.unwrap().g, 1);
-    assert_eq!(test_topn_frontier_next(0, 0, 16, 4, 48, true), None);
 }

@@ -17,19 +17,17 @@ pub mod interner;
 pub mod tiered;
 
 pub use dictseen::{DICTSEEN_MAX_BYTES, DICTSEEN_MAX_CODES, DictSeen, DictSrc};
-pub use fused::{DistinctU64, FUSED_MAX_ARMS, FusedDistinct};
-pub use interner::{BytesKeyOps, CanonF64KeyOps, GenericInterner, KeyOps};
-pub use tiered::{DistinctTier, TieredConfig, TieredSet};
+pub use fused::{DistinctU64, FusedDistinct};
 
 use core::mem::size_of;
 
 use sift_host::{Host, SiftError, check_interrupts};
 
-use crate::hash::{canon_f64_bits, hash_bytes, remix_level};
+use crate::hash::{hash_bytes, remix_level};
 use crate::spill::{MemSpillStore, SpillFile, SpillStore};
 
 /// Maximum recursive hash-partitioning depth for `DistinctSet` (mirrors `SIFT_DISTINCT_MAX_LEVEL`).
-pub const DISTINCT_MAX_LEVEL: u32 = 6;
+pub(crate) const DISTINCT_MAX_LEVEL: u32 = 6;
 
 const DIST_MIN_CAP: usize = 64;
 const DIST_MIN_BUDGET: usize = 8 * 1024;
@@ -70,59 +68,6 @@ impl DistinctKey {
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.buf.is_empty()
-    }
-
-    #[inline]
-    pub fn push_null(&mut self) {
-        self.buf.push(0);
-    }
-
-    #[inline]
-    pub fn push_nan(&mut self) {
-        self.buf.push(3);
-    }
-
-    #[inline]
-    pub fn push_i64(&mut self, v: i64) {
-        self.buf.push(1);
-        self.buf.extend_from_slice(&v.to_le_bytes());
-    }
-
-    #[inline]
-    pub fn push_u64(&mut self, v: u64) {
-        self.buf.push(1);
-        self.buf.extend_from_slice(&v.to_le_bytes());
-    }
-
-    /// Encodes `f64` canonically (`-0.0 == +0.0`, all `NaN`s equal).
-    #[inline]
-    pub fn push_f64(&mut self, v: f64) {
-        self.push_u64(canon_f64_bits(v));
-    }
-
-    #[inline]
-    pub fn push_bytes(&mut self, bytes: &[u8]) {
-        let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
-        self.buf.push(2);
-        self.buf.extend_from_slice(&len.to_le_bytes());
-        self.buf.extend_from_slice(bytes);
-    }
-
-    /// Encodes a scaled decimal `(mantissa, scale)` canonically so `1.0 == 1.00` and `0.00 == 0`.
-    pub fn push_decimal(&mut self, mut mantissa: i128, mut scale: i16) {
-        if mantissa == 0 {
-            self.push_i64(0);
-            self.push_i64(0);
-            return;
-        }
-        while scale > 0 && mantissa % 10 == 0 {
-            mantissa /= 10;
-            scale -= 1;
-        }
-        self.buf.push(2);
-        self.buf.extend_from_slice(&18u32.to_le_bytes());
-        self.buf.extend_from_slice(&mantissa.to_le_bytes());
-        self.buf.extend_from_slice(&scale.to_le_bytes());
     }
 }
 
@@ -564,16 +509,11 @@ impl DistinctSet<MemSpillStore> {
 
 impl<S: SpillStore> DistinctSet<S> {
     /// Creates an exact `DistinctSet` backed by `store` with memory cap `budget_bytes`.
-    pub fn with_store(store: S, budget_bytes: usize) -> Self {
+    pub(crate) fn with_store(store: S, budget_bytes: usize) -> Self {
         Self {
             store,
             core: DistinctCore::new(0, budget_bytes),
         }
-    }
-
-    #[inline]
-    pub const fn budget(&self) -> usize {
-        self.core.budget
     }
 
     #[inline]
@@ -584,11 +524,6 @@ impl<S: SpillStore> DistinctSet<S> {
     #[inline]
     pub const fn stats(&self) -> DistinctStats {
         self.core.stats
-    }
-
-    #[inline]
-    pub fn has_spilled(&self) -> bool {
-        self.core.spill_nparts > 0 || self.core.stats.spilled_records > 0
     }
 
     #[inline]
@@ -633,18 +568,6 @@ impl<S: SpillStore> DistinctSet<S> {
     pub fn finish<H: Host>(&mut self, host: &H) -> Result<(), SiftError> {
         let mut noop = |_: u32, _: &[u8]| {};
         self.core.finish(host, &mut self.store, &mut noop)
-    }
-
-    /// Resolves all spilled partitions and invokes `visit(slot, key_bytes)` once per distinct key.
-    pub fn finish_with_visitor<H: Host, V>(
-        &mut self,
-        host: &H,
-        mut visit: V,
-    ) -> Result<(), SiftError>
-    where
-        V: FnMut(u32, &[u8]),
-    {
-        self.core.finish(host, &mut self.store, &mut visit)
     }
 
     /// Resets the set to empty for reuse while keeping its store and budget.

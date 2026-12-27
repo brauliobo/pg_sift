@@ -6,39 +6,39 @@ use crate::pg_ast::{
     PG_JOIN_FULL, PG_JOIN_INNER, PG_JOIN_LEFT, PG_JOIN_RIGHT, PgAstRead, PgPtr, list_ptrs,
 };
 
-pub const JO_PLAN_HASH_JOIN: u8 = 1;
-pub const JO_PLAN_MERGE_JOIN: u8 = 2;
-pub const JO_PLAN_NEST_LOOP: u8 = 3;
-pub const JO_PLAN_HASH: u8 = 4;
-pub const JO_PLAN_SORT: u8 = 5;
-pub const JO_PLAN_INC_SORT: u8 = 6;
-pub const JO_PLAN_SUBQUERY_SCAN: u8 = 7;
-pub const JO_PLAN_RESULT: u8 = 8;
-pub const JO_PLAN_CTE_SCAN: u8 = 9;
-pub const JO_PLAN_AGG: u8 = 10;
-pub const JO_PLAN_WINDOW_AGG: u8 = 11;
-pub const JO_PLAN_MATERIAL: u8 = 12;
-pub const JO_PLAN_GATHER: u8 = 13;
-pub const JO_PLAN_GATHER_MERGE: u8 = 14;
-pub const JO_PLAN_WORKTABLE_SCAN: u8 = 15;
-pub const JO_PLAN_FOREIGN_SCAN: u8 = 16;
-pub const JO_PLAN_SEQ_SCAN: u8 = 17;
-pub const JO_PLAN_INDEX_SCAN: u8 = 18;
-pub const JO_PLAN_INDEX_ONLY_SCAN: u8 = 19;
-pub const JO_PLAN_CUSTOM_SCAN: u8 = 20;
+pub(crate) const JO_PLAN_HASH_JOIN: u8 = 1;
+pub(crate) const JO_PLAN_MERGE_JOIN: u8 = 2;
+pub(crate) const JO_PLAN_NEST_LOOP: u8 = 3;
+pub(crate) const JO_PLAN_HASH: u8 = 4;
+pub(crate) const JO_PLAN_SORT: u8 = 5;
+pub(crate) const JO_PLAN_INC_SORT: u8 = 6;
+pub(crate) const JO_PLAN_SUBQUERY_SCAN: u8 = 7;
+pub(crate) const JO_PLAN_RESULT: u8 = 8;
+pub(crate) const JO_PLAN_CTE_SCAN: u8 = 9;
+pub(crate) const JO_PLAN_AGG: u8 = 10;
+pub(crate) const JO_PLAN_WINDOW_AGG: u8 = 11;
+pub(crate) const JO_PLAN_MATERIAL: u8 = 12;
+pub(crate) const JO_PLAN_GATHER: u8 = 13;
+pub(crate) const JO_PLAN_GATHER_MERGE: u8 = 14;
+pub(crate) const JO_PLAN_WORKTABLE_SCAN: u8 = 15;
+pub(crate) const JO_PLAN_FOREIGN_SCAN: u8 = 16;
+pub(crate) const JO_PLAN_SEQ_SCAN: u8 = 17;
+pub(crate) const JO_PLAN_INDEX_SCAN: u8 = 18;
+pub(crate) const JO_PLAN_INDEX_ONLY_SCAN: u8 = 19;
+pub(crate) const JO_PLAN_CUSTOM_SCAN: u8 = 20;
 
 /// Plan-node flag bits returned by `sift_pg_jo_plan_info`.
-pub const JO_F_PARALLEL: u32 = 1 << 0;
-pub const JO_F_ASYNC: u32 = 1 << 1;
-pub const JO_F_HAS_INITPLAN: u32 = 1 << 2;
-pub const JO_F_HAS_EXTPARAM: u32 = 1 << 3;
-pub const JO_F_HAS_QUAL: u32 = 1 << 4;
-pub const JO_F_AGG_PLAIN_NO_GSETS: u32 = 1 << 5;
-pub const JO_F_RESULT_CONSTQUAL: u32 = 1 << 6;
-pub const JO_F_WIN_HAS_OFFSETS: u32 = 1 << 7;
-pub const JO_F_IDX_HAS_QUAL_ORDER: u32 = 1 << 8;
-pub const JO_F_INIT_ALL_CTE_OR_ANY: u32 = 1 << 9;
-pub const JO_F_INIT_ALL_CTE: u32 = 1 << 10;
+pub(crate) const JO_F_PARALLEL: u32 = 1 << 0;
+pub(crate) const JO_F_ASYNC: u32 = 1 << 1;
+pub(crate) const JO_F_HAS_INITPLAN: u32 = 1 << 2;
+pub(crate) const JO_F_HAS_EXTPARAM: u32 = 1 << 3;
+pub(crate) const JO_F_HAS_QUAL: u32 = 1 << 4;
+pub(crate) const JO_F_AGG_PLAIN_NO_GSETS: u32 = 1 << 5;
+pub(crate) const JO_F_RESULT_CONSTQUAL: u32 = 1 << 6;
+pub(crate) const JO_F_WIN_HAS_OFFSETS: u32 = 1 << 7;
+pub(crate) const JO_F_IDX_HAS_QUAL_ORDER: u32 = 1 << 8;
+pub(crate) const JO_F_INIT_ALL_CTE_OR_ANY: u32 = 1 << 9;
+pub(crate) const JO_F_INIT_ALL_CTE: u32 = 1 << 10;
 
 /// Snapshot of a PostgreSQL `Plan` node.
 #[derive(Copy, Clone, Debug, Default)]

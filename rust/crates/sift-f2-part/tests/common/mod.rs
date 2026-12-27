@@ -262,7 +262,3 @@ pub fn extents_block_set(extents: &[SiftExtent]) -> BTreeSet<u32> {
     }
     set
 }
-
-pub fn promote_shadow(alloc: sift_f2_part::ShadowAlloc<'_>, proof: &CommitProof, part_gen: u64) {
-    alloc.promote_all(proof, BlockOwnerKind::PartData, part_gen);
-}

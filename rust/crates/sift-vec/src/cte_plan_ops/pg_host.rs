@@ -8,73 +8,66 @@
 /// Generic PG AST opcodes (`sift_cte_pg_cb`).
 pub const PG_TAG: u32 = 1;
 pub const PG_LIST: u32 = 2;
-pub const PG_BMS: u32 = 3;
+pub(crate) const PG_BMS: u32 = 3;
 pub const PG_QUERY: u32 = 4;
-pub const PG_RTE: u32 = 5;
-pub const PG_CTE: u32 = 6;
+pub(crate) const PG_RTE: u32 = 5;
+pub(crate) const PG_CTE: u32 = 6;
 pub const PG_FIELDS: u32 = 7;
 pub const PG_EXPR: u32 = 8;
 
 /// Node tag codes returned by `PG_TAG` (`out[0]`).
-pub const TAG_NULL: u64 = 0;
-pub const TAG_QUERY: u64 = 1;
-pub const TAG_RTE: u64 = 2;
+pub(crate) const TAG_NULL: u64 = 0;
 pub const TAG_VAR: u64 = 3;
 pub const TAG_CONST: u64 = 4;
-pub const TAG_RELABEL: u64 = 5;
 pub const TAG_FROM: u64 = 6;
 pub const TAG_JOIN: u64 = 7;
 pub const TAG_REF: u64 = 8;
-pub const TAG_SETOP: u64 = 9;
+pub(crate) const TAG_SETOP: u64 = 9;
 pub const TAG_OP: u64 = 10;
 pub const TAG_NULLTEST: u64 = 11;
-pub const TAG_FUNC: u64 = 12;
-pub const TAG_DISTINCT: u64 = 13;
-pub const TAG_NOT: u64 = 14;
-pub const TAG_SUBLINK: u64 = 15;
-pub const TAG_LIST: u64 = 16;
-pub const TAG_OTHER: u64 = 17;
+pub(crate) const TAG_FUNC: u64 = 12;
+pub(crate) const TAG_DISTINCT: u64 = 13;
+pub(crate) const TAG_NOT: u64 = 14;
+pub(crate) const TAG_LIST: u64 = 16;
 
-/// RTE kind tags in `PG_RTE` (`out[0] & 0xF`).
-pub const RK_OTHER: u64 = 0;
-pub const RK_VALUES: u64 = 1;
-pub const RK_SUBQUERY: u64 = 2;
-pub const RK_CTE: u64 = 3;
-pub const RK_FUNCTION: u64 = 4;
-pub const RK_RELATION: u64 = 5;
-pub const RK_GROUP: u64 = 6;
+pub(crate) const RK_VALUES: u64 = 1;
+pub(crate) const RK_SUBQUERY: u64 = 2;
+pub(crate) const RK_CTE: u64 = 3;
+pub(crate) const RK_FUNCTION: u64 = 4;
+pub(crate) const RK_RELATION: u64 = 5;
+pub(crate) const RK_GROUP: u64 = 6;
 
 /// RTE boolean flags in `PG_RTE` (`out[0]`).
-pub const RF_LATERAL: u64 = 1 << 4;
-pub const RF_HAS_SEC: u64 = 1 << 5;
-pub const RF_SELF_REF: u64 = 1 << 6;
-pub const RF_VALUES_NONEMPTY: u64 = 1 << 7;
-pub const RF_SEC_BARRIER: u64 = 1 << 8;
+pub(crate) const RF_LATERAL: u64 = 1 << 4;
+pub(crate) const RF_HAS_SEC: u64 = 1 << 5;
+pub(crate) const RF_SELF_REF: u64 = 1 << 6;
+pub(crate) const RF_VALUES_NONEMPTY: u64 = 1 << 7;
+pub(crate) const RF_SEC_BARRIER: u64 = 1 << 8;
 
 /// Subops for `PG_EXPR`.
 pub const EX_EQUAL: i32 = 0;
-pub const EX_FOLD_SPINE: i32 = 1;
+pub(crate) const EX_FOLD_SPINE: i32 = 1;
 pub const EX_ANDS_IMPLICIT: i32 = 2;
-pub const EX_PULL_VARS: i32 = 3;
-pub const EX_PULL_VARNOS: i32 = 4;
-pub const EX_RELIDS_JT: i32 = 5;
-pub const EX_GET_TLE: i32 = 6;
-pub const EX_VOLATILE: i32 = 7;
-pub const EX_REPLACES: i32 = 8;
-pub const EX_OUTER_REF: i32 = 9;
+pub(crate) const EX_PULL_VARS: i32 = 3;
+pub(crate) const EX_PULL_VARNOS: i32 = 4;
+pub(crate) const EX_RELIDS_JT: i32 = 5;
+pub(crate) const EX_GET_TLE: i32 = 6;
+pub(crate) const EX_VOLATILE: i32 = 7;
+pub(crate) const EX_REPLACES: i32 = 8;
+pub(crate) const EX_OUTER_REF: i32 = 9;
 pub const EX_MAY_RAISE: i32 = 10;
-pub const EX_CONTAIN_VAR: i32 = 11;
+pub(crate) const EX_CONTAIN_VAR: i32 = 11;
 pub const EX_CONTAIN_LVL0: i32 = 12;
-pub const EX_UNNULLABLE: i32 = 13;
-pub const EX_QUAL_RAISE: i32 = 14;
-pub const EX_EXPR_RAISE: i32 = 15;
-pub const EX_SORTS_RAISE: i32 = 16;
-pub const EX_CTE_RAISE: i32 = 17;
-pub const EX_FOLD_DEPTH: i32 = 18;
-pub const EX_HAS_SUBLINK: i32 = 19;
-pub const EX_NONSTRICT: i32 = 20;
-pub const EX_VARS_LVL: i32 = 21;
-pub const EX_CTE_INLINED: i32 = 22;
+pub(crate) const EX_UNNULLABLE: i32 = 13;
+pub(crate) const EX_QUAL_RAISE: i32 = 14;
+pub(crate) const EX_EXPR_RAISE: i32 = 15;
+pub(crate) const EX_SORTS_RAISE: i32 = 16;
+pub(crate) const EX_CTE_RAISE: i32 = 17;
+pub(crate) const EX_FOLD_DEPTH: i32 = 18;
+pub(crate) const EX_HAS_SUBLINK: i32 = 19;
+pub(crate) const EX_NONSTRICT: i32 = 20;
+pub(crate) const EX_VARS_LVL: i32 = 21;
+pub(crate) const EX_CTE_INLINED: i32 = 22;
 
 /// Safe Rust host trait backed by `sift_cte_pg_cb` + an optional module-local callback.
 pub trait PgAstHost {
@@ -98,7 +91,7 @@ pub trait PgAstHost {
 }
 
 /// Convenience wrappers over [`PgAstHost`].
-pub trait PgAstExt: PgAstHost {
+pub(crate) trait PgAstExt: PgAstHost {
     fn tag(&self, n: u64) -> Result<u64, Self::Error> {
         Ok(if n == 0 {
             TAG_NULL

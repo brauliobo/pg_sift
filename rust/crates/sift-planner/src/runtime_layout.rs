@@ -1,9 +1,9 @@
 //! Pure-Rust analytical runtime decision & layout helpers.
 
 /// Maximum gap between adjacent integer keys in a coalesced lazy B-tree range probe.
-pub const LAZY_RANGE_MAX_GAP: u64 = 32;
+pub(crate) const LAZY_RANGE_MAX_GAP: u64 = 32;
 /// Maximum total span of a coalesced lazy B-tree range probe.
-pub const LAZY_RANGE_MAX_SPAN: u64 = 512;
+pub(crate) const LAZY_RANGE_MAX_SPAN: u64 = 512;
 
 /// Checks whether a candidate next key value `nv` can be coalesced into an active lazy B-tree
 /// range probe starting at `start_v` with previous key `prev_v`.
@@ -44,10 +44,6 @@ pub const fn lazy_grow_exceeds_budget(
 ) -> bool {
     dim_bytes + (memo_cap as u64) * 2 * memo_entry_size + memo_arena_cap > orig_budget
 }
-
-/// Join-found proof limits (`src/agg/join/found.c`).
-pub const FOUND_MAX_KEYS: u32 = 16_384;
-pub const FOUND_MAX_PROBES: u32 = 2_048;
 
 /// Returns whether a PostgreSQL type OID is an integer join key (`INT2OID`, `INT4OID`, `INT8OID`).
 #[inline]

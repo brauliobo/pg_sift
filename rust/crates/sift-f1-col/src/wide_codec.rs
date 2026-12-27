@@ -12,16 +12,16 @@ const SIFT_NIMG_DSCALE_MAX: i32 = 16_383;
 
 pub const SIFT_W128_OK: i32 = 0;
 pub const SIFT_W128_ABOVE: i32 = 1;
-pub const SIFT_W128_BELOW: i32 = -1;
+pub(crate) const SIFT_W128_BELOW: i32 = -1;
 pub const SIFT_W128_INEXACT: i32 = 2;
 pub const SIFT_W128_BAD: i32 = 3;
 
-pub const SIFT_NIMG_NINF: u8 = 0x10;
-pub const SIFT_NIMG_NEG: u8 = 0x20;
+pub(crate) const SIFT_NIMG_NINF: u8 = 0x10;
+pub(crate) const SIFT_NIMG_NEG: u8 = 0x20;
 pub const SIFT_NIMG_ZERO: u8 = 0x30;
-pub const SIFT_NIMG_POS: u8 = 0x40;
-pub const SIFT_NIMG_PINF: u8 = 0x50;
-pub const SIFT_NIMG_NAN: u8 = 0x60;
+pub(crate) const SIFT_NIMG_POS: u8 = 0x40;
+pub(crate) const SIFT_NIMG_PINF: u8 = 0x50;
+pub(crate) const SIFT_NIMG_NAN: u8 = 0x60;
 
 #[inline]
 fn mul10_add(u: &mut u128, d: u128) -> bool {

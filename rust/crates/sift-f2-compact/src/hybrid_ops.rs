@@ -12,38 +12,38 @@ use crate::tiered::{
 };
 
 pub const SIFT_KEY_BYTES_MAX: usize = 40;
-pub const SIFT_KK_BOOL: u8 = 1;
-pub const SIFT_KK_INT2: u8 = 2;
-pub const SIFT_KK_INT4: u8 = 3;
-pub const SIFT_KK_INT8: u8 = 4;
-pub const SIFT_KK_FLOAT4: u8 = 5;
-pub const SIFT_KK_FLOAT8: u8 = 6;
-pub const SIFT_KK_UUID: u8 = 7;
+pub(crate) const SIFT_KK_BOOL: u8 = 1;
+pub(crate) const SIFT_KK_INT2: u8 = 2;
+pub(crate) const SIFT_KK_INT4: u8 = 3;
+pub(crate) const SIFT_KK_INT8: u8 = 4;
+pub(crate) const SIFT_KK_FLOAT4: u8 = 5;
+pub(crate) const SIFT_KK_FLOAT8: u8 = 6;
+pub(crate) const SIFT_KK_UUID: u8 = 7;
 
-pub const SIFT_GDESC_ALL_FROZEN: u32 = 1 << 0;
-pub const SIFT_GDESC_SINGLE_XACT: u32 = 1 << 4;
+pub(crate) const SIFT_GDESC_ALL_FROZEN: u32 = 1 << 0;
+pub(crate) const SIFT_GDESC_SINGLE_XACT: u32 = 1 << 4;
 pub use sift_abi::format::SIFT_PART_FLAG_UNKEYED;
 
-pub const SIFT_H_COMMITTED_OLD: i32 = 1;
-pub const SIFT_H_COMMITTED_NEW: i32 = 2;
+pub(crate) const SIFT_H_COMMITTED_OLD: i32 = 1;
+pub(crate) const SIFT_H_COMMITTED_NEW: i32 = 2;
 
-pub const SIFT_TSTRIDE_ROWS: usize = 256;
+pub(crate) const SIFT_TSTRIDE_ROWS: usize = 256;
 pub use sift_abi::format::{
     SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT,
     SIFT_ZONE_NONE,
 };
-pub const SIFT_ENC_KEY_ALL_PRESENT: u16 = 0x0800;
-pub const SIFT_ENC_KEY_ALL_ABSENT: u16 = 0x1000;
+pub(crate) const SIFT_ENC_KEY_ALL_PRESENT: u16 = 0x0800;
+pub(crate) const SIFT_ENC_KEY_ALL_ABSENT: u16 = 0x1000;
 
-pub const DERIVED_DICT_BYTES: u64 = 32u64 << 20;
-pub const SIFT_POINT_MAGIC: u32 = 0x4454_4E50;
-pub const SIFT_POINT_VERSION: u16 = 2;
-pub const SIFT_GRANULE_MAGIC: u32 = 0x4752_4E32;
+pub(crate) const DERIVED_DICT_BYTES: u64 = 32u64 << 20;
+pub(crate) const SIFT_POINT_MAGIC: u32 = 0x4454_4E50;
+pub(crate) const SIFT_POINT_VERSION: u16 = 2;
+pub(crate) const SIFT_GRANULE_MAGIC: u32 = 0x4752_4E32;
 
 pub use sift_abi::align::align8_u64;
 
 #[inline]
-pub fn lead_key_prefix_len(nkey_cols: u8, lead_kind: u8, key_bytes: u8) -> usize {
+pub(crate) fn lead_key_prefix_len(nkey_cols: u8, lead_kind: u8, key_bytes: u8) -> usize {
     if nkey_cols <= 1 {
         return key_bytes as usize;
     }

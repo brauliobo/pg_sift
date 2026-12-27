@@ -49,7 +49,7 @@ pub fn unnest_fn_late(semi: bool, dim_modes: &[u32]) -> bool {
 
 /// Checks `sift_agg_unnest_class`: `BPCHAROID` maps to `SAGG_C_TEXT`.
 #[inline]
-pub const fn unnest_class(typid: u32, agg_class: u32) -> u32 {
+pub(crate) const fn unnest_class(typid: u32, agg_class: u32) -> u32 {
     if typid == BPCHAROID {
         SAGG_C_TEXT
     } else {

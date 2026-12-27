@@ -2,7 +2,7 @@
 //! `src/bm25/build/runs.c`, `src/bm25/merge/ranges.c`).
 
 /// Maximum segments before fallback pressure merge kicks in.
-pub const SIFT_MERGE_MAX_SEGMENTS: i32 = 32;
+pub(crate) const SIFT_MERGE_MAX_SEGMENTS: i32 = 32;
 
 /// Tier index of a segment of `bytes` size under `floor_bytes` and `fanin`.
 #[inline]
@@ -71,22 +71,6 @@ pub fn merge_reducible_counts(sorted_bytes: &[u64], cap: u64) -> (usize, usize) 
         }
     }
     (lo, n - lo)
-}
-
-/// Maximum prefix length starting at `start` (up to `max_n`) whose byte sum stays `<= cap`.
-#[must_use]
-pub fn merge_window_fit(sorted_bytes: &[u64], start: usize, max_n: usize, cap: u64) -> usize {
-    let mut sum = 0u64;
-    let mut k = 0usize;
-    while k < max_n && start + k < sorted_bytes.len() {
-        let b = sorted_bytes[start + k];
-        if b > cap - sum {
-            break;
-        }
-        sum += b;
-        k += 1;
-    }
-    k
 }
 
 /// Lightweight per-segment metadata for merge planning.
@@ -289,7 +273,7 @@ pub fn build_count_groups(runs: &[RunMetric], lim: RunLimits) -> usize {
 
 /// Sums `maxdf` across `runs`: a `lim.df` at or above this no longer divides them.
 #[must_use]
-pub fn build_runs_df(runs: &[RunMetric]) -> u64 {
+pub(crate) fn build_runs_df(runs: &[RunMetric]) -> u64 {
     runs.iter().fold(0u64, |acc, r| acc.saturating_add(r.maxdf))
 }
 

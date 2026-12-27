@@ -183,7 +183,7 @@ impl VacRunStream {
         Ok(())
     }
 
-    pub fn finish_sort<H: VacSpoolHost>(
+    pub(crate) fn finish_sort<H: VacSpoolHost>(
         &mut self,
         host: &mut H,
         item_size: usize,

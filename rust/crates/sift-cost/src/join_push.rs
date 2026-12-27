@@ -9,22 +9,22 @@ use sift_abi::pg::INT8OID;
 use sift_abi::pg::USECS_PER_DAY;
 /// Pushdown constants (`src/agg/join/push.c`).
 pub const PUSH_SORTED_MIN_VALS: i32 = 4096;
-pub const PUSH_SKEW_FLOOR: f64 = 2.0;
-pub const PUSH_MIN_ROWS_CAP: u64 = 1024;
-pub const PUSH_MAX_CHUNK: u64 = 65_536;
+pub(crate) const PUSH_SKEW_FLOOR: f64 = 2.0;
+pub(crate) const PUSH_MIN_ROWS_CAP: u64 = 1024;
+pub(crate) const PUSH_MAX_CHUNK: u64 = 65_536;
 
 /// PostgreSQL timestamp & function OID constants (`safe_now_ts_op`).
 pub const PG_F_TIMESTAMPTZ_PL_INTERVAL: u32 = 1189;
 pub const PG_F_TIMESTAMPTZ_MI_INTERVAL: u32 = 1190;
 pub const PG_F_INTERVAL_PL_TIMESTAMPTZ: u32 = 2549;
 pub const PG_F_NOW: u32 = 1299;
-pub const PG_F_TRANSACTION_TIMESTAMP: u32 = 2647;
-pub const PG_F_STATEMENT_TIMESTAMP: u32 = 2648;
+pub(crate) const PG_F_TRANSACTION_TIMESTAMP: u32 = 2647;
+pub(crate) const PG_F_STATEMENT_TIMESTAMP: u32 = 2648;
 
 pub const PG_MIN_TIMESTAMP: i64 = -211_813_488_000_000_000;
 pub const PG_END_TIMESTAMP: i64 = 9_223_371_331_200_000_000;
-pub const PUSH_NOW_MAX_DAYS: i64 = 365_000;
-pub const PUSH_NOW_MARGIN_DAYS: i64 = 3_650;
+pub(crate) const PUSH_NOW_MAX_DAYS: i64 = 365_000;
+pub(crate) const PUSH_NOW_MARGIN_DAYS: i64 = 3_650;
 
 /// Small-side key row limit from `sift_hash_budget()` (`push_rows_max`).
 #[inline]
@@ -328,36 +328,6 @@ pub fn push_sort_unique_i64(buf: &mut [i64]) -> usize {
         }
     }
     w
-}
-
-/// Inserts one key into the growable `small_side` buffer.
-///
-/// Returns:
-/// - `0`: inserted
-/// - `1`: duplicate (already present, skipped)
-/// - `2`: buffer full (`*n == cap` even after sort-unique); caller must grow buffer
-pub fn push_keys_ingest_one(buf: &mut [i64], n: &mut usize, sorted: &mut usize, key: i64) -> u8 {
-    let cap = buf.len();
-    if *n > 0 && buf[*n - 1] == key {
-        return 1;
-    }
-    if *n == cap && *sorted < *n {
-        let u = push_sort_unique_i64(&mut buf[..*n]);
-        *sorted = u;
-        *n = u;
-    }
-    if *sorted > 0 && key <= buf[*sorted - 1] && buf[..*sorted].binary_search(&key).is_ok() {
-        return 1;
-    }
-    if *n == cap {
-        return 2;
-    }
-    if *sorted == *n && (*sorted == 0 || key > buf[*sorted - 1]) {
-        *sorted += 1;
-    }
-    buf[*n] = key;
-    *n += 1;
-    0
 }
 
 /// Computes `(use_array_mode, chunk_size)` for `push_run`.

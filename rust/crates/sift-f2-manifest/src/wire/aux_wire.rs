@@ -5,8 +5,7 @@ use sift_host::{BlockNo, SiftError};
 use super::{
     SIFT_L0_BOUNDS_SIZE, SIFT_PART_TAIL_LEGACY_SIZE, SIFT_PART_TAIL_MAGIC, SIFT_PART_TAIL_SIZE,
     SIFT_PART_TAIL_VER, SIFT_PART_TAIL_VER_LEGACY, SIFT_SCOPEDIR_HDR_SIZE, SIFT_SCOPEREF_SIZE,
-    SIFT_TIER_OBJ_V2, SIFT_TIERDIR_HDR_SIZE, SIFT_TIERDIR_KEY_SIZE, SIFT_TIERREF_SIZE,
-    SIFT_TIERREF_V2_SIZE, SiftColDeltaAnchor,
+    SIFT_TIERDIR_HDR_SIZE, SIFT_TIERDIR_KEY_SIZE, SIFT_TIERREF_SIZE, SiftColDeltaAnchor,
 };
 use crate::bounds::{BoundBytes, ZERO_BOUND};
 use crate::le;
@@ -85,10 +84,10 @@ impl Default for SiftPartTailPageData {
 }
 
 impl SiftPartTailPageData {
-    pub const LEGACY_WIRE_SIZE: usize = SIFT_PART_TAIL_LEGACY_SIZE;
+    pub(crate) const LEGACY_WIRE_SIZE: usize = SIFT_PART_TAIL_LEGACY_SIZE;
     pub const WIRE_SIZE: usize = SIFT_PART_TAIL_SIZE;
 
-    pub fn new_v2() -> Self {
+    pub(crate) fn new_v2() -> Self {
         Self {
             magic: SIFT_PART_TAIL_MAGIC,
             version: SIFT_PART_TAIL_VER,
@@ -107,26 +106,13 @@ impl SiftPartTailPageData {
         }
     }
 
-    pub fn new_base() -> Self {
-        let mut s = Self::new_v2();
-        s.version = SIFT_PART_TAIL_VER_LEGACY;
-        s
-    }
-
     #[inline]
-    pub const fn wire_size(&self) -> usize {
+    pub(crate) const fn wire_size(&self) -> usize {
         if self.version == SIFT_PART_TAIL_VER_LEGACY {
             Self::LEGACY_WIRE_SIZE
         } else {
             Self::WIRE_SIZE
         }
-    }
-
-    #[inline]
-    pub const fn is_empty(&self) -> bool {
-        self.l0_head == BlockNo::INVALID.as_u32()
-            && self.pd_head == BlockNo::INVALID.as_u32()
-            && !self.col_delta.has_chain()
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
@@ -235,7 +221,7 @@ le::impl_wire_codec!(SiftManifestScopeRef, SiftManifestScopeRef::WIRE_SIZE, {
 /// 32-byte `SCPD` header.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftScopeDirPageData {
+pub(crate) struct SiftScopeDirPageData {
     pub magic: u32,
     pub nentries: u16,
     pub flags: u16,
@@ -262,23 +248,12 @@ le::impl_wire_codec!(SiftScopeDirPageData, SiftScopeDirPageData::WIRE_SIZE, {
 /// 24-byte Format 2.4 remote object v2 bounded root locator (`SiftTierRefV2`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftTierRefV2 {
+pub(crate) struct SiftTierRefV2 {
     pub root_off: u64,
     pub root_len: u32,
     pub root_crc32c: u32,
     pub root_digest: u64,
 }
-
-impl SiftTierRefV2 {
-    pub const WIRE_SIZE: usize = SIFT_TIERREF_V2_SIZE;
-}
-
-le::impl_wire_codec!(SiftTierRefV2, SiftTierRefV2::WIRE_SIZE, {
-    root_off,
-    root_len,
-    root_crc32c,
-    root_digest,
-});
 
 /// 96-byte cold-tiered `.siftpart` descriptor (`SiftTierPartRef`).
 #[repr(C)]
@@ -301,19 +276,6 @@ pub struct SiftTierPartRef {
 
 impl SiftTierPartRef {
     pub const WIRE_SIZE: usize = SIFT_TIERREF_SIZE;
-
-    pub fn v2_locator(&self) -> Option<SiftTierRefV2> {
-        if (self.flags & SIFT_TIER_OBJ_V2) != 0 {
-            SiftTierRefV2::decode(&self.tail).ok()
-        } else {
-            None
-        }
-    }
-
-    pub fn set_v2_locator(&mut self, v2: &SiftTierRefV2) {
-        self.flags |= SIFT_TIER_OBJ_V2;
-        let _ = v2.encode(&mut self.tail);
-    }
 }
 
 le::impl_wire_codec!(SiftTierPartRef, SiftTierPartRef::WIRE_SIZE, {

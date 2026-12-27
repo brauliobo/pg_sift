@@ -6,9 +6,8 @@
 
 use std::collections::HashMap;
 
-pub const ENTITY_CACHE_INIT: usize = 256;
-pub const ENTITY_CACHE_MAX: usize = 262_144;
-pub const LOOKUP_CACHE_MAX_ENTRIES: usize = 262_144;
+pub(crate) const ENTITY_CACHE_INIT: usize = 256;
+pub(crate) const ENTITY_CACHE_MAX: usize = 262_144;
 
 use sift_abi::hash::fmix64;
 
@@ -328,16 +327,6 @@ pub fn rdep_range_has_hit(bm: &[u8], phys_start: u32, check_len: u32) -> bool {
     false
 }
 
-/// Sets bits `[start, start + count)` in `bits` (`mark_range` in `impact.c`).
-pub fn mark_bit_range(bits: &mut [u64], start: u32, count: u32) {
-    for g in start..start.saturating_add(count) {
-        let w = (g / 64) as usize;
-        if w < bits.len() {
-            bits[w] |= 1u64 << (g % 64);
-        }
-    }
-}
-
 /// Deduplicates and packs `SiftDerivedListRef` wire records for one granule (`remember_ref` in `build.c`).
 #[derive(Clone, Debug, Default)]
 pub struct GranuleRefDeduper {
@@ -512,7 +501,7 @@ pub fn derive_granule_tags_ok(
 
 /// Computes the 64-bit 2-hash bloom mask matching `sift_lookup_bloom_mask`.
 #[inline]
-pub fn lookup_bloom_mask_u64(val: u64) -> u64 {
+pub(crate) fn lookup_bloom_mask_u64(val: u64) -> u64 {
     let h = fmix64(val);
     let b1 = (h & 63) as u32;
     let b2 = ((h >> 6) & 63) as u32;

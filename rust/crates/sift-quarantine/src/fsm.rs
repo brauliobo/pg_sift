@@ -1,16 +1,11 @@
 //! Standby transient-vs-persistent disambiguation, persistence/retry FSM,
 //! and Format-2 generation-tracked `QuarSet` (`src/core/quarantine/{quarantine,set}.c`).
 
-use core::sync::atomic::{AtomicU64, Ordering};
-use std::collections::HashSet;
-
-use sift_shm::{LEVEL_NONE, LEVEL_QUAR_SHM, LockToken, RelFileLocator, ShmLock};
-
 use crate::types::{QUAR_ASK_RETRY_US, QuarEntry, QuarSkip};
 
 /// Outcome of disambiguating a corruption sighting on primary vs hot standby.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum DamageDisposition {
+pub(crate) enum DamageDisposition {
     /// On a hot standby during replay, a single unflagged read may observe a torn
     /// multi-page WAL record; treat as transient and do not permanently quarantine.
     TransientStandbyRead,
@@ -28,7 +23,7 @@ pub enum DamageDisposition {
 ///   `SIFT_META_QUARANTINED` (`meta_flagged`) or the caller explicitly confirmed
 ///   persistent damage across a re-read (`confirmed_persistent`).
 #[inline]
-pub const fn disambiguate_damage(
+pub(crate) const fn disambiguate_damage(
     in_recovery: bool,
     meta_flagged: bool,
     confirmed_persistent: bool,
@@ -66,7 +61,7 @@ pub enum QuarPersistAction {
 
 /// Derive the current [`QuarPersistState`] from entry + spill + metapage flags.
 #[inline]
-pub fn classify_state(
+pub(crate) fn classify_state(
     entry: Option<&QuarEntry>,
     in_spill: bool,
     meta_flagged: bool,
@@ -152,100 +147,5 @@ pub const fn evaluate_guard(
     match kind {
         QuarSkip::Scan => QuarGuardDecision::RefuseScanRetry40001,
         QuarSkip::Write | QuarSkip::Vacuum => QuarGuardDecision::SkipOperation(kind),
-    }
-}
-
-/// Format-2 shared quarantine set (`src/core/quarantine/set.c`).
-///
-/// Tracks relations that detected damage at page-validation boundaries before
-/// mutating shared buffers or WAL. Backends check a single atomic `generation`
-/// load and only refresh their local mirror when `generation` advances.
-#[derive(Debug)]
-pub struct QuarSet {
-    members: ShmLock<HashSet<RelFileLocator>, LEVEL_QUAR_SHM>,
-    generation: AtomicU64,
-}
-
-impl QuarSet {
-    pub fn new() -> Self {
-        Self {
-            members: ShmLock::new(HashSet::new(), 0),
-            generation: AtomicU64::new(1),
-        }
-    }
-
-    #[inline]
-    pub fn generation(&self) -> u64 {
-        self.generation.load(Ordering::Acquire)
-    }
-
-    pub fn add(&self, loc: RelFileLocator, tok: &mut LockToken<LEVEL_NONE>) -> bool {
-        let (mut guard, _) = self.members.write(tok);
-        let inserted = guard.insert(loc);
-        if inserted {
-            self.generation.fetch_add(1, Ordering::Release);
-        }
-        inserted
-    }
-
-    pub fn remove(&self, loc: RelFileLocator, tok: &mut LockToken<LEVEL_NONE>) -> bool {
-        let (mut guard, _) = self.members.write(tok);
-        let removed = guard.remove(&loc);
-        if removed {
-            self.generation.fetch_add(1, Ordering::Release);
-        }
-        removed
-    }
-
-    pub fn has(&self, loc: RelFileLocator, tok: &LockToken<LEVEL_NONE>) -> bool {
-        let (guard, _) = self.members.read(tok);
-        guard.contains(&loc)
-    }
-
-    pub fn count(&self, tok: &LockToken<LEVEL_NONE>) -> usize {
-        let (guard, _) = self.members.read(tok);
-        guard.len()
-    }
-
-    pub fn snapshot(&self, tok: &LockToken<LEVEL_NONE>) -> (u64, HashSet<RelFileLocator>) {
-        let (guard, _) = self.members.read(tok);
-        (self.generation(), guard.clone())
-    }
-}
-
-impl Default for QuarSet {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Per-backend generation-cached mirror of [`QuarSet`].
-#[derive(Clone, Debug, Default)]
-pub struct QuarSetBackendCache {
-    cached_gen: u64,
-    local: HashSet<RelFileLocator>,
-    refreshes: u64,
-}
-
-impl QuarSetBackendCache {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    #[inline]
-    pub const fn refreshes(&self) -> u64 {
-        self.refreshes
-    }
-
-    /// O(1) generation-checked membership test.
-    pub fn has(&mut self, set: &QuarSet, loc: RelFileLocator, tok: &LockToken<LEVEL_NONE>) -> bool {
-        let cur_gen = set.generation();
-        if self.cached_gen != cur_gen {
-            let (snap_gen, snap) = set.snapshot(tok);
-            self.local = snap;
-            self.cached_gen = snap_gen;
-            self.refreshes += 1;
-        }
-        self.local.contains(&loc)
     }
 }

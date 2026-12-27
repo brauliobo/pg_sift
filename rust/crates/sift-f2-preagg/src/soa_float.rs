@@ -467,12 +467,6 @@ pub(crate) fn unpack_float_payload_scratch(
     true
 }
 
-/// Unpacks a columnar float payload into `dst` (`sift_soa_unpack_float_payload`).
-pub fn unpack_float_payload(sp: &mut Span<'_>, n: usize, dst: &mut [PreaggMeasure]) -> bool {
-    let mut sc = FloatDecodeScratch::default();
-    unpack_float_payload_scratch(sp, n, dst, &mut sc)
-}
-
 /// Unpacks a columnar float measure stream reusing caller scratch buffers.
 pub(crate) fn unpack_float_meas_scratch(
     sp: &mut Span<'_>,

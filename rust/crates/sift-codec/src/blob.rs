@@ -16,7 +16,7 @@ use crate::{
 };
 
 pub const CC_STRS_MAGIC: u8 = 0xC6;
-pub const CC_BITS_MAGIC: u8 = 0xC7;
+pub(crate) const CC_BITS_MAGIC: u8 = 0xC7;
 
 const CC_STRS_HDR_WORD: u32 = (CC_STRS_MAGIC as u32) | ((CC_VERSION as u32) << 8);
 

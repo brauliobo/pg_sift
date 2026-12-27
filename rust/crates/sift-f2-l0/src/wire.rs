@@ -14,25 +14,20 @@ pub use sift_abi::format::SIFT_BOUND_PAYLOAD;
 /// Maximum number of sort columns in `key_order` (`SIFT_KEY_ORDER_MAX`).
 pub use sift_abi::format::SIFT_KEY_ORDER_MAX;
 /// Maximum 48-bit packed TID (`SIFT_BOUND_TID_MAX`).
-pub const SIFT_BOUND_TID_MAX: u64 = (1u64 << 48) - 1;
+pub(crate) const SIFT_BOUND_TID_MAX: u64 = (1u64 << 48) - 1;
 
 /// Sentinel invalid PostgreSQL `BlockNumber`.
 pub const INVALID_BLOCK_NO: u32 = u32::MAX;
-/// Sentinel invalid 32-bit `TransactionId`.
-pub use sift_abi::pg::INVALID_XID;
-/// Bootstrap `TransactionId`.
-pub const BOOTSTRAP_XID: u32 = 1;
 /// First normal `TransactionId`.
 pub use sift_abi::pg::FIRST_NORMAL_XID;
 /// Frozen `TransactionId` (always visible / settled).
 pub use sift_abi::pg::FROZEN_XID;
+/// Sentinel invalid 32-bit `TransactionId`.
+pub use sift_abi::pg::INVALID_XID;
 /// Sentinel invalid 64-bit `FullTransactionId`.
 pub const INVALID_FULL_XID: u64 = 0;
 /// Sentinel invalid `SubTransactionId`.
-pub const INVALID_SUBXID: u32 = 0;
-
-/// Wire size of `SiftL0Bounds` (`120` bytes in `PTAL` v2).
-pub const SIFT_L0_BOUNDS_WIRE_SIZE: usize = 120;
+pub(crate) const INVALID_SUBXID: u32 = 0;
 
 const TAG_NULL_FIRST: u8 = 1;
 const TAG_INT: u8 = 2;
@@ -47,7 +42,7 @@ pub const fn xid_is_valid(xid: u32) -> bool {
 pub use sift_abi::xid::xid_is_normal;
 
 #[inline]
-pub const fn fxid_is_valid(fxid: u64) -> bool {
+pub(crate) const fn fxid_is_valid(fxid: u64) -> bool {
     fxid != INVALID_FULL_XID
 }
 
@@ -97,7 +92,7 @@ pub use sift_abi::varint::put_varint;
 
 /// Reads an unsigned LEB128 varint from `buf[*pos..]` matching `sift_get_varint64_n`.
 #[inline]
-pub fn get_varint(buf: &[u8], pos: &mut usize) -> Result<u64, SiftError> {
+pub(crate) fn get_varint(buf: &[u8], pos: &mut usize) -> Result<u64, SiftError> {
     let mut val = 0u64;
     let mut shift = 0u32;
     let mut i = *pos;
@@ -124,7 +119,7 @@ pub fn get_varint(buf: &[u8], pos: &mut usize) -> Result<u64, SiftError> {
 }
 
 #[inline]
-pub fn read_u16(buf: &[u8], off: usize) -> Result<u16, SiftError> {
+pub(crate) fn read_u16(buf: &[u8], off: usize) -> Result<u16, SiftError> {
     let s = buf
         .get(off..off + 2)
         .ok_or_else(|| SiftError::CorruptData {
@@ -135,7 +130,7 @@ pub fn read_u16(buf: &[u8], off: usize) -> Result<u16, SiftError> {
 }
 
 #[inline]
-pub fn read_u32(buf: &[u8], off: usize) -> Result<u32, SiftError> {
+pub(crate) fn read_u32(buf: &[u8], off: usize) -> Result<u32, SiftError> {
     let s = buf
         .get(off..off + 4)
         .ok_or_else(|| SiftError::CorruptData {
@@ -146,7 +141,7 @@ pub fn read_u32(buf: &[u8], off: usize) -> Result<u32, SiftError> {
 }
 
 #[inline]
-pub fn read_u64(buf: &[u8], off: usize) -> Result<u64, SiftError> {
+pub(crate) fn read_u64(buf: &[u8], off: usize) -> Result<u64, SiftError> {
     let s = buf
         .get(off..off + 8)
         .ok_or_else(|| SiftError::CorruptData {
@@ -159,27 +154,17 @@ pub fn read_u64(buf: &[u8], off: usize) -> Result<u64, SiftError> {
 }
 
 #[inline]
-pub fn read_i64(buf: &[u8], off: usize) -> Result<i64, SiftError> {
-    Ok(read_u64(buf, off)? as i64)
-}
-
-#[inline]
-pub fn put_u16(buf: &mut [u8], off: usize, v: u16) {
+pub(crate) fn put_u16(buf: &mut [u8], off: usize, v: u16) {
     buf[off..off + 2].copy_from_slice(&v.to_le_bytes());
 }
 
 #[inline]
-pub fn put_u32(buf: &mut [u8], off: usize, v: u32) {
+pub(crate) fn put_u32(buf: &mut [u8], off: usize, v: u32) {
     buf[off..off + 4].copy_from_slice(&v.to_le_bytes());
 }
 
 #[inline]
-pub fn put_u64(buf: &mut [u8], off: usize, v: u64) {
-    buf[off..off + 8].copy_from_slice(&v.to_le_bytes());
-}
-
-#[inline]
-pub fn put_i64(buf: &mut [u8], off: usize, v: i64) {
+pub(crate) fn put_u64(buf: &mut [u8], off: usize, v: u64) {
     buf[off..off + 8].copy_from_slice(&v.to_le_bytes());
 }
 
@@ -285,160 +270,6 @@ impl KeyBound {
         }
         None
     }
-
-    /// Replaces the trailing 48-bit TID in place if this bound carries one.
-    pub fn set_tid(&mut self, tid: u64) -> bool {
-        let mut pos = 0usize;
-        while pos < SIFT_BOUND_BYTES {
-            match self.bytes[pos] {
-                0 => return false,
-                TAG_NULL_FIRST | TAG_NULL_LAST => pos += 1,
-                TAG_INT => pos += 9,
-                TAG_TID if pos + 7 <= SIFT_BOUND_BYTES => {
-                    let be = (tid & SIFT_BOUND_TID_MAX).to_be_bytes();
-                    self.bytes[pos + 1..pos + 7].copy_from_slice(&be[2..8]);
-                    return true;
-                }
-                _ => return false,
-            }
-        }
-        false
-    }
-
-    /// Big-endian `(hi, lo)` 16-byte prefix used by `LoserTree` for fast comparisons.
-    #[inline]
-    pub fn prefix_u64s(&self) -> (u64, u64) {
-        let hi = u64::from_be_bytes([
-            self.bytes[0],
-            self.bytes[1],
-            self.bytes[2],
-            self.bytes[3],
-            self.bytes[4],
-            self.bytes[5],
-            self.bytes[6],
-            self.bytes[7],
-        ]);
-        let lo = u64::from_be_bytes([
-            self.bytes[8],
-            self.bytes[9],
-            self.bytes[10],
-            self.bytes[11],
-            self.bytes[12],
-            self.bytes[13],
-            self.bytes[14],
-            self.bytes[15],
-        ]);
-        (hi, lo)
-    }
-
-    /// Returns true if `self` lies within `[lo, hi)` (where `hi.is_empty()` is unbounded).
-    #[inline]
-    pub fn in_range(&self, lo: &KeyBound, hi: &KeyBound) -> bool {
-        self >= lo && (hi.is_empty() || self < hi)
-    }
-}
-
-/// 120-byte L0 envelope bounds carried in `PTAL` v2 (`SiftL0Bounds`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftL0Bounds {
-    pub flags: u16,
-    pub time_mask: u16,
-    pub key_sig: u32,
-    pub key_lo: KeyBound,
-    pub key_hi: KeyBound,
-    pub time_min: [i64; 2],
-    pub time_max: [i64; 2],
-}
-
-pub const SIFT_L0_BOUNDS_VALID: u16 = 1 << 0;
-pub const SIFT_L0_BOUNDS_HAS_KEYS: u16 = 1 << 1;
-
-impl SiftL0Bounds {
-    pub fn empty_known(key_sig: u32) -> Self {
-        Self {
-            flags: SIFT_L0_BOUNDS_VALID,
-            time_mask: 0,
-            key_sig,
-            key_lo: KeyBound::ZERO,
-            key_hi: KeyBound::ZERO,
-            time_min: [i64::MAX, i64::MAX],
-            time_max: [i64::MIN, i64::MIN],
-        }
-    }
-
-    pub fn widen(&mut self, other: &Self) {
-        if (other.flags & SIFT_L0_BOUNDS_VALID) == 0 {
-            self.flags = 0;
-            return;
-        }
-        if (self.flags & SIFT_L0_BOUNDS_VALID) == 0 {
-            *self = *other;
-            return;
-        }
-        if (other.flags & SIFT_L0_BOUNDS_HAS_KEYS) != 0 {
-            if (self.flags & SIFT_L0_BOUNDS_HAS_KEYS) == 0 {
-                self.key_lo = other.key_lo;
-                self.key_hi = other.key_hi;
-                self.flags |= SIFT_L0_BOUNDS_HAS_KEYS;
-            } else {
-                if other.key_lo < self.key_lo {
-                    self.key_lo = other.key_lo;
-                }
-                if other.key_hi > self.key_hi {
-                    self.key_hi = other.key_hi;
-                }
-            }
-        }
-        for i in 0..2 {
-            let bit = 1u16 << i;
-            if (other.time_mask & bit) != 0 {
-                if (self.time_mask & bit) == 0 {
-                    self.time_min[i] = other.time_min[i];
-                    self.time_max[i] = other.time_max[i];
-                    self.time_mask |= bit;
-                } else {
-                    self.time_min[i] = self.time_min[i].min(other.time_min[i]);
-                    self.time_max[i] = self.time_max[i].max(other.time_max[i]);
-                }
-            }
-        }
-    }
-
-    pub fn encode(&self) -> [u8; SIFT_L0_BOUNDS_WIRE_SIZE] {
-        let mut buf = [0u8; SIFT_L0_BOUNDS_WIRE_SIZE];
-        put_u16(&mut buf, 0, self.flags);
-        put_u16(&mut buf, 2, self.time_mask);
-        put_u32(&mut buf, 4, self.key_sig);
-        buf[8..48].copy_from_slice(&self.key_lo.bytes);
-        buf[48..88].copy_from_slice(&self.key_hi.bytes);
-        put_i64(&mut buf, 88, self.time_min[0]);
-        put_i64(&mut buf, 96, self.time_min[1]);
-        put_i64(&mut buf, 104, self.time_max[0]);
-        put_i64(&mut buf, 112, self.time_max[1]);
-        buf
-    }
-
-    pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
-        if buf.len() < SIFT_L0_BOUNDS_WIRE_SIZE {
-            return Err(SiftError::CorruptData {
-                msg: "sift: truncated SiftL0Bounds".to_owned(),
-                detail: format!("len={}", buf.len()),
-            });
-        }
-        let mut key_lo = [0u8; SIFT_BOUND_BYTES];
-        let mut key_hi = [0u8; SIFT_BOUND_BYTES];
-        key_lo.copy_from_slice(&buf[8..48]);
-        key_hi.copy_from_slice(&buf[48..88]);
-        Ok(Self {
-            flags: read_u16(buf, 0)?,
-            time_mask: read_u16(buf, 2)?,
-            key_sig: read_u32(buf, 4)?,
-            key_lo: KeyBound::from_bytes(key_lo),
-            key_hi: KeyBound::from_bytes(key_hi),
-            time_min: [read_i64(buf, 88)?, read_i64(buf, 96)?],
-            time_max: [read_i64(buf, 104)?, read_i64(buf, 112)?],
-        })
-    }
 }
 
 /// Transaction commit/abort/in-progress status for pure-Rust MVCC checks.
@@ -494,6 +325,7 @@ impl MvccSnapshot {
 
     /// Returns true if a transaction `(xid, cid)` is visible to this snapshot.
     pub fn sees_xid<O: XidOracle + ?Sized>(&self, xid: u32, cid: u32, oracle: &O) -> bool {
+        const BOOTSTRAP_XID: u32 = 1;
         if xid == INVALID_XID {
             return true;
         }

@@ -3,36 +3,23 @@
 //! Shared `sift_col` reloptions types, accessors, and canonical serialization
 //! (`src/col/am/{options.c,options_read.c,key_order.c}`).
 
-mod parse;
 mod syntax;
 
-pub use parse::{parse_col_options, warn_f2_deprecated_relopts};
-pub use syntax::{
-    expand_key_order, parse_compression_policy, parse_preagg_option, parse_scope_option,
-    parse_sketches_option, parse_skip_index_option, parse_time_slice_option,
-    validate_return_columns_syntax,
-};
+pub use syntax::parse_compression_policy;
 
-use sift_col_api::{ConnSpecs, KeyOrderItem, ListLookupDecl, format_ident};
+use sift_col_api::{ConnSpecs, KeyOrderItem, ListLookupDecl};
 use sift_host::SiftError;
 
 use crate::dispatch::FormatMajor;
 
 /// Default Format 1 write buffer size in kB (`SIFT_DEFAULT_WRITE_BUFFER_LIMIT`).
 pub const SIFT_DEFAULT_WRITE_BUFFER_LIMIT: i32 = 4096;
-/// Minimum allowed write buffer size in kB.
-pub const SIFT_MIN_WRITE_BUFFER_LIMIT: i32 = 64;
-/// Maximum allowed write buffer size in kB.
-pub const SIFT_MAX_WRITE_BUFFER_LIMIT: i32 = 1_048_576;
 /// Automatic dead-rewrite threshold (`SIFT_COL_DEAD_AUTO`).
 pub const SIFT_COL_DEAD_AUTO: i32 = 0;
 /// Superunit fanout bounds (`SIFT_SUPER_{MIN,DEFAULT,MAX}_FAN`).
 pub const SIFT_SUPER_MIN_FAN: i32 = 2;
 pub const SIFT_SUPER_DEFAULT_FAN: i32 = 16;
 pub const SIFT_SUPER_MAX_FAN: i32 = 256;
-/// KLL accuracy bounds (`SIFT_KLL_K_{MIN,DEFAULT,MAX}`).
-pub const SIFT_KLL_K_MIN: u16 = 64;
-pub const SIFT_KLL_K_DEFAULT: u16 = 200;
 pub const SIFT_KLL_K_MAX: u16 = 1024;
 /// Maximum KLL columns per part (`SIFT_F2_KLL_MAX_COLS`).
 pub const SIFT_F2_KLL_MAX_COLS: usize = 256;
@@ -60,18 +47,6 @@ pub const FORMAT1_ONLY_RELOPTS: &[&str] = &[
     "cluster_advice",
     "write_buffer_limit",
 ];
-
-/// Deprecated/removed reloption notices emitted during validation.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum OptionNotice {
-    Alias {
-        old: &'static str,
-        new: &'static str,
-    },
-    Removed {
-        name: String,
-    },
-}
 
 /// Tri-state enum option (`auto` / `on` / `off`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
@@ -199,17 +174,6 @@ impl CompressionAlgo {
                     })
                 }
             }
-        }
-    }
-
-    pub fn format_canonical(self) -> String {
-        match self {
-            Self::Auto => "auto".to_owned(),
-            Self::None => "none".to_owned(),
-            Self::Lz4 => "lz4".to_owned(),
-            Self::Zstd(None) => "zstd".to_owned(),
-            Self::Zstd(Some(lvl)) => format!("zstd:{lvl}"),
-            Self::Encodings => "encodings".to_owned(),
         }
     }
 }
@@ -377,210 +341,4 @@ impl Default for SiftColOptions {
     }
 }
 
-impl SiftColOptions {
-    pub fn paths_auto(&self) -> bool {
-        self.paths == "auto" || self.paths.starts_with("auto:")
-    }
-
-    pub fn paths_unresolved(&self) -> bool {
-        self.paths.is_empty() || self.paths == "auto"
-    }
-
-    pub fn paths_redecide(&self, has_jsonb_col: bool) -> bool {
-        has_jsonb_col && self.paths_unresolved()
-    }
-
-    pub fn paths_spec(&self) -> &str {
-        if let Some(rest) = self.paths.strip_prefix("auto:") {
-            rest.trim_start()
-        } else if self.paths == "auto" {
-            ""
-        } else {
-            &self.paths
-        }
-    }
-
-    pub fn is_scope_journal(&self) -> bool {
-        self.track_changes == "ctid" && self.connect == "off"
-    }
-
-    pub fn tracks_ctid(&self, major: FormatMajor) -> bool {
-        if major.tracks_addresses() {
-            self.track_changes != "off"
-        } else {
-            self.track_changes == "ctid"
-        }
-    }
-
-    pub fn key_order_auto(&self) -> bool {
-        self.key_order.starts_with("auto:")
-    }
-
-    pub fn key_order_auto_pending(&self) -> bool {
-        self.key_order == "auto"
-    }
-
-    pub fn effective_key_cut(&self) -> &str {
-        let v = self
-            .key_cut
-            .as_deref()
-            .or(self.key_order_expanded.key.as_deref())
-            .unwrap_or("");
-        if let Some(after) = v.strip_prefix("auto:") {
-            after.trim()
-        } else if v == "auto" || v == "off" {
-            ""
-        } else {
-            v
-        }
-    }
-
-    pub fn key_cut_auto(&self) -> bool {
-        match &self.key_cut {
-            None => self.key_order_expanded.key.is_none(),
-            Some(v) => v == "auto" || v.starts_with("auto:"),
-        }
-    }
-
-    pub fn effective_order_array_columns(&self) -> Option<&str> {
-        self.order_array_columns
-            .as_deref()
-            .or(self.key_order_expanded.last.as_deref())
-    }
-
-    pub fn effective_order_array_group(&self) -> &str {
-        if !self.order_array_group.is_empty() {
-            &self.order_array_group
-        } else {
-            self.key_order_expanded.group.as_deref().unwrap_or("")
-        }
-    }
-
-    /// Serializes all non-default options into canonically sorted `(name, value)` pairs.
-    pub fn to_canonical_pairs(&self) -> Vec<(String, String)> {
-        let def = Self::default();
-        let mut out = Vec::new();
-        let mut push_ne = |k: &str, v: String, d: String| {
-            if v != d {
-                out.push((k.to_owned(), v));
-            }
-        };
-        push_ne(
-            "compact_l0_threshold",
-            self.compact_l0_threshold.to_string(),
-            def.compact_l0_threshold.to_string(),
-        );
-        push_ne(
-            "write_buffer_limit",
-            self.write_buffer_limit.to_string(),
-            def.write_buffer_limit.to_string(),
-        );
-        push_ne(
-            "dead_rewrite_pct",
-            self.dead_rewrite_pct.to_string(),
-            def.dead_rewrite_pct.to_string(),
-        );
-        push_ne(
-            "vacuum_truncate",
-            self.vacuum_truncate.to_string(),
-            def.vacuum_truncate.to_string(),
-        );
-        push_ne(
-            "rollup_on_demand",
-            self.rollup_on_demand.to_string(),
-            def.rollup_on_demand.to_string(),
-        );
-        push_ne(
-            "cluster_advice",
-            self.cluster_advice.to_string(),
-            def.cluster_advice.to_string(),
-        );
-        push_ne(
-            "cube_minmax",
-            self.cube_minmax.to_string(),
-            def.cube_minmax.to_string(),
-        );
-        push_ne(
-            "key_table",
-            self.key_table.to_string(),
-            def.key_table.to_string(),
-        );
-        push_ne(
-            "array_lengths",
-            self.array_lengths.as_str().to_owned(),
-            def.array_lengths.as_str().to_owned(),
-        );
-        push_ne(
-            "dict_lookup",
-            self.dict_lookup.as_str().to_owned(),
-            def.dict_lookup.as_str().to_owned(),
-        );
-        push_ne(
-            "superunit",
-            self.superunit.to_string(),
-            def.superunit.to_string(),
-        );
-        if (self.dead_scale_factor - def.dead_scale_factor).abs() > f64::EPSILON {
-            out.push((
-                "dead_scale_factor".to_owned(),
-                format!("{}", self.dead_scale_factor),
-            ));
-        }
-        for (k, v) in [
-            ("paths", self.paths.as_str()),
-            ("compression", self.compression.as_str()),
-            ("preagg", self.preagg.as_str()),
-            ("buckets", self.buckets.as_str()),
-            ("rollup_leaves", self.rollup_leaves.as_str()),
-            ("rollup_columns", self.rollup_columns.as_str()),
-            ("calendar_columns", self.calendar_columns.as_str()),
-            ("return_columns", self.return_columns.as_str()),
-            ("key_order", self.key_order.as_str()),
-            ("order_layout", self.order_layout.as_str()),
-            ("order_array_group", self.order_array_group.as_str()),
-            ("hll_columns", self.hll_columns.as_str()),
-            ("sketches", self.sketches.as_str()),
-            ("skip_index", self.skip_index.as_str()),
-            ("time_slice", self.time_slice.as_str()),
-            ("count_columns", self.count_columns.as_str()),
-            ("point_tid_columns", self.point_tid_columns.as_str()),
-            ("connect", self.connect.as_str()),
-            ("scope", self.scope.as_str()),
-            ("projection", self.projection.as_str()),
-            ("cold_tier", self.cold_tier.as_str()),
-        ] {
-            if !v.is_empty() {
-                out.push((k.to_owned(), v.to_owned()));
-            }
-        }
-        for (k, v) in [
-            ("order_array_columns", self.order_array_columns.as_deref()),
-            ("key_cut", self.key_cut.as_deref()),
-            ("key_columns", self.key_columns.as_deref()),
-            ("list_lookup", self.list_lookup.as_deref()),
-        ] {
-            if let Some(val) = v {
-                out.push((k.to_owned(), val.to_owned()));
-            }
-        }
-        if self.track_changes != def.track_changes {
-            out.push((
-                "track_changes".to_owned(),
-                format_ident(&self.track_changes),
-            ));
-        }
-        if let Some(fmt) = self.format {
-            out.push(("format".to_owned(), fmt.as_u16().to_string()));
-        }
-        out.sort_by(|a, b| a.0.cmp(&b.0));
-        out
-    }
-
-    pub fn to_canonical_string(&self) -> String {
-        self.to_canonical_pairs()
-            .into_iter()
-            .map(|(k, v)| format!("{k}='{}'", v.replace('\'', "''")))
-            .collect::<Vec<_>>()
-            .join(", ")
-    }
-}
+impl SiftColOptions {}

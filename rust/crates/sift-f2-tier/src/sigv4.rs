@@ -65,46 +65,6 @@ pub fn uri_encode(input: &str, keep_slash: bool) -> String {
     out
 }
 
-/// Encodes and lexicographically sorts `(key, value)` query parameters per AWS
-/// SigV4 specification (sorted by encoded name, then encoded value).
-pub fn canonicalize_query(params: &[(&str, &str)]) -> String {
-    if params.is_empty() {
-        return String::new();
-    }
-    let mut encoded: Vec<(String, String)> = params
-        .iter()
-        .map(|&(k, v)| (uri_encode(k, false), uri_encode(v, false)))
-        .collect();
-    encoded.sort();
-    let mut out = String::new();
-    for (i, (k, v)) in encoded.iter().enumerate() {
-        if i > 0 {
-            out.push('&');
-        }
-        out.push_str(k);
-        out.push('=');
-        out.push_str(v);
-    }
-    out
-}
-
-/// Parses an unencoded query string (`k1=v1&k2=v2`, or bare `uploads`) and
-/// returns its canonical AWS SigV4 form.
-pub fn canonicalize_query_str(raw: &str) -> String {
-    if raw.is_empty() {
-        return String::new();
-    }
-    let params: Vec<(&str, &str)> = raw
-        .split('&')
-        .filter(|part| !part.is_empty())
-        .map(|part| match part.split_once('=') {
-            Some((k, v)) => (k, v),
-            None => (part, ""),
-        })
-        .collect();
-    canonicalize_query(&params)
-}
-
 /// Trims leading/trailing spaces & tabs and collapses internal runs of spaces
 /// or tabs to a single space (`add_trimmed` in `sigv4.c`).
 fn trim_collapse_ws(value: &str) -> String {

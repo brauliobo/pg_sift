@@ -24,7 +24,7 @@ pub const fn hash1(x: u64) -> u64 {
 
 /// Level-salted 64-bit hash remix for recursive spill partitioning.
 #[inline]
-pub const fn remix_level(hash: u64, depth: u32) -> u64 {
+pub(crate) const fn remix_level(hash: u64, depth: u32) -> u64 {
     fmix64(hash.wrapping_add((depth as u64).wrapping_mul(FIB64)))
 }
 
@@ -105,17 +105,4 @@ pub fn hash_lenpfx(bytes: &[u8]) -> u64 {
     let w0 = (len as u64) | (word_at_le(&bytes[..prefix_len]) << 32);
     let rest = if bytes.len() > 4 { &bytes[4..] } else { &[] };
     hash_core(w0, rest, len.saturating_add(4))
-}
-
-/// Hashes a wide key (`bytes`, `nulls`) matching `sift_aggk_hash_wide_batch`.
-#[inline]
-pub fn hash_wide_key(bytes: &[u8], nulls: u64) -> u64 {
-    hash1(hash_bytes(bytes) ^ nulls)
-}
-
-/// Hashes a 16-byte inline key (`[u64; 2]`) matching `hash_i64` mixed across two lanes.
-#[inline]
-pub const fn hash_inline_key(k0: u64, k1: u64) -> u64 {
-    let h0 = hash1(k0);
-    hash1(h0.rotate_left(5) ^ k1)
 }

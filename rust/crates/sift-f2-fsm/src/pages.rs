@@ -64,7 +64,7 @@ impl FsmRootPage {
     }
 
     #[inline]
-    pub const fn max_root_slabs(&self) -> usize {
+    pub(crate) const fn max_root_slabs(&self) -> usize {
         if self.has_replay_fence {
             SIFT_FSM_ROOT_SLABS
         } else {
@@ -73,7 +73,7 @@ impl FsmRootPage {
     }
 
     #[inline]
-    pub const fn window_slot(&self, cls: usize) -> Option<usize> {
+    pub(crate) const fn window_slot(&self, cls: usize) -> Option<usize> {
         let first = self.meta.window_first as usize;
         if cls >= first && cls - first < SIFT_FSM_WINDOW_CLASSES {
             Some(cls - first)
@@ -82,13 +82,13 @@ impl FsmRootPage {
         }
     }
 
-    pub fn window_forget(&mut self, cls: usize) {
+    pub(crate) fn window_forget(&mut self, cls: usize) {
         if let Some(slot) = self.window_slot(cls) {
             self.root_v2.window_prev[slot] = BlockNo::INVALID.as_u32();
         }
     }
 
-    pub fn window_popped(&mut self, cls: usize, head: u32) {
+    pub(crate) fn window_popped(&mut self, cls: usize, head: u32) {
         if let Some(slot) = self.window_slot(cls)
             && self.root_v2.window_prev[slot] == head
         {
@@ -389,7 +389,7 @@ impl FsmListPage {
     }
 
     /// Recomputes `raw_pad` and `directory.min_safexid` (`sift_fsm_queue_summarize`).
-    pub fn summarize_queue(&mut self) {
+    pub(crate) fn summarize_queue(&mut self) {
         if self.size_class != SIFT_FSM_CLASS_QUEUE {
             return;
         }
@@ -696,7 +696,11 @@ impl FsmMetaBlock0 {
     }
 
     /// Writes FSM-owned Block 0 fields into `page` and reseals `SiftMetaCommon.crc32c`.
-    pub fn write_into(&self, page: &mut [u8; BLCKSZ], full_init: bool) -> Result<u32, SiftError> {
+    pub(crate) fn write_into(
+        &self,
+        page: &mut [u8; BLCKSZ],
+        full_init: bool,
+    ) -> Result<u32, SiftError> {
         let mut pw = if full_init {
             PageWriter::init(page, SiftPageType::Meta, 0, 0)
         } else {

@@ -13,7 +13,7 @@ use crate::PlannerConfig;
 use crate::jsonb_safety::{JsonbSafetyVerdict, check_jsonb_safety};
 
 /// Plans lateral array / JSONB / recordset unnest or `EXISTS`-over-array aggregates.
-pub fn plan_unnest_agg(
+pub(crate) fn plan_unnest_agg(
     ir: &QueryIr,
     catalog: &StoreCatalogSnapshot,
     cfg: &PlannerConfig,

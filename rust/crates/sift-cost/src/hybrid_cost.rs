@@ -4,7 +4,7 @@ pub const SIFT_HYB_WIN: f64 = 0.9;
 pub const SIFT_HYB_HEAP_ROW: f64 = 0.135;
 pub const SIFT_HYB_TABLE_ROW: f64 = 0.2;
 pub const SIFT_TIDB_POINT_MAX: f64 = 256.0;
-pub const SIFT_BLK_PAGES: f64 = 16.0;
+pub(crate) const SIFT_BLK_PAGES: f64 = 16.0;
 
 const HYB_F2_ROW: f64 = 0.002;
 const HYB_BRIDGE_ADD: f64 = 0.005;

@@ -85,7 +85,7 @@ fn is_var_att<H: PgAstHost>(h: &mut H, n: PgPtr, attno: i16) -> Result<bool, H::
 }
 
 /// Checks `NOT (col @? '$.a.b ? (@.type() != "number" && @.type() != "null")')`.
-pub fn path_check_matches<H: JsonbCheckHost>(
+pub(crate) fn path_check_matches<H: JsonbCheckHost>(
     h: &mut H,
     conjunct: PgPtr,
     attno: i16,
@@ -127,7 +127,7 @@ pub fn path_check_matches<H: JsonbCheckHost>(
 }
 
 /// Checks `jsonb_typeof(doc -> ... ) = want_type` (`is_typeof_match`).
-pub fn is_typeof_match<H: PgAstHost>(
+pub(crate) fn is_typeof_match<H: PgAstHost>(
     h: &mut H,
     n: PgPtr,
     attno: i16,
@@ -176,7 +176,7 @@ pub fn is_typeof_match<H: PgAstHost>(
 }
 
 /// Checks `doc [-> prefix] IS NULL` (`is_null_prefix`).
-pub fn is_null_prefix<H: PgAstHost>(
+pub(crate) fn is_null_prefix<H: PgAstHost>(
     h: &mut H,
     n: PgPtr,
     attno: i16,
@@ -215,7 +215,7 @@ pub fn is_null_prefix<H: PgAstHost>(
 }
 
 /// Checks `jsonb_typeof(...) = want_type` or `(prefix IS NULL OR jsonb_typeof(...) = want_type)`.
-pub fn typeof_expr_conj_matches<H: PgAstHost>(
+pub(crate) fn typeof_expr_conj_matches<H: PgAstHost>(
     h: &mut H,
     conjunct: PgPtr,
     attno: i16,

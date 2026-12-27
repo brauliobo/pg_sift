@@ -2,19 +2,19 @@
 //! encoding/decoding, hybrid parallel scan rules, fuse key span narrowing,
 //! grouping-sets constant key bit checks, and path normal-cost helpers.
 
-pub const FEAT_SUBLINK: u8 = 1 << 0;
-pub const FEAT_SUBQUERY: u8 = 1 << 1;
-pub const FEAT_LATERAL: u8 = 1 << 2;
-pub const FEAT_SETOPS: u8 = 1 << 3;
-pub const FEAT_WINDOW: u8 = 1 << 4;
-pub const FEAT_DISTINCT: u8 = 1 << 5;
-pub const FEAT_LEFT_JOIN: u8 = 1 << 6;
-pub const FEAT_CTE: u8 = 1 << 7;
+pub(crate) const FEAT_SUBLINK: u8 = 1 << 0;
+pub(crate) const FEAT_SUBQUERY: u8 = 1 << 1;
+pub(crate) const FEAT_LATERAL: u8 = 1 << 2;
+pub(crate) const FEAT_SETOPS: u8 = 1 << 3;
+pub(crate) const FEAT_WINDOW: u8 = 1 << 4;
+pub(crate) const FEAT_DISTINCT: u8 = 1 << 5;
+pub(crate) const FEAT_LEFT_JOIN: u8 = 1 << 6;
+pub(crate) const FEAT_CTE: u8 = 1 << 7;
 
-pub const ROLE_ROWS: u8 = 0;
-pub const ROLE_PRICED: u8 = 1;
-pub const ROLE_KEYS: u8 = 2;
-pub const ROLE_SCOPE: u8 = 3;
+pub(crate) const ROLE_ROWS: u8 = 0;
+pub(crate) const ROLE_PRICED: u8 = 1;
+pub(crate) const ROLE_KEYS: u8 = 2;
+pub(crate) const ROLE_SCOPE: u8 = 3;
 
 /// Descriptor of one rewrite pass in the 23-pass CTE rewrite pipeline (`src/agg/plan/cte_rewrite.c`).
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -25,7 +25,7 @@ pub struct RewritePassDesc {
 }
 
 /// Ordered 23-pass rewrite schedule matching `src/agg/plan/cte_rewrite.c`.
-pub const REWRITE_PASSES: [RewritePassDesc; 23] = [
+pub(crate) const REWRITE_PASSES: [RewritePassDesc; 23] = [
     RewritePassDesc {
         pass_id: 0,
         role: ROLE_PRICED,
@@ -175,8 +175,7 @@ pub fn rewrite_apply_role(
 }
 
 /// Order cut encoding/decoding (`src/agg/order/cut.c`).
-pub const CUT_FIRST: i32 = -2;
-pub const SIFT_CUT_MAX: i32 = i32::MAX >> 3;
+pub(crate) const CUT_FIRST: i32 = -2;
 
 #[inline]
 pub fn cut_decode(location: i32) -> (u32, i32) {

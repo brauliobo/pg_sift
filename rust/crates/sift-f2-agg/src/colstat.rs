@@ -98,7 +98,7 @@ impl ColTotalsAcc {
 
 /// Returns `true` when an aggregate call is an unscaled plain int2/int4/int8 argument.
 #[inline]
-pub const fn is_plain_int_arg(derive: i32, jleaf: i32, scale: i32, typid: u32) -> bool {
+pub(crate) const fn is_plain_int_arg(derive: i32, jleaf: i32, scale: i32, typid: u32) -> bool {
     derive == 0
         && jleaf == 0
         && scale == 0

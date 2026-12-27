@@ -1,60 +1,46 @@
 //! Format 2.0–2.5 L0 slab, sharded directory (`L0SD`), heap-reference (`SiftL0HeapRef`),
 //! and batch header wire definitions matching `src/col/f2/l0/{slab,shard_dir,href,xlog}.h`.
 
-use sift_f2_wire::page::{
-    BLCKSZ, PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SiftPageType,
-};
+use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
 use sift_host::SiftError;
 
 use crate::wire::{
-    INVALID_BLOCK_NO, INVALID_FULL_XID, KeyBound, SIFT_BOUND_BYTES, fxid_is_valid, pack_tid,
-    put_u16, put_u32, put_u64, read_u16, read_u32, read_u64, tid_block, tid_offset,
+    INVALID_BLOCK_NO, INVALID_FULL_XID, KeyBound, pack_tid, put_u16, put_u32, put_u64, read_u16,
+    read_u32, read_u64, tid_block, tid_offset,
 };
 
 pub const SIFT_L0_SLAB_MAGIC: u32 = 0x4C30_5342; // "L0SB"
 pub const SIFT_L0_SHARD_DIR_MAGIC: u32 = 0x4C30_5344; // "L0SD"
 
 pub const SIFT_L0_SLAB_SEALED: u16 = 1 << 0;
-pub const SIFT_L0_SLAB_SHARD_DIR: u16 = 1 << 1;
+pub(crate) const SIFT_L0_SLAB_SHARD_DIR: u16 = 1 << 1;
 pub const SIFT_L0_SLAB_REV: u16 = 1 << 2;
 pub const SIFT_L0_SLAB_HEAPREF: u16 = 1 << 3;
-pub const SIFT_L0_SLAB_NOCRC_OPEN: u16 = 1 << 4;
+pub(crate) const SIFT_L0_SLAB_NOCRC_OPEN: u16 = 1 << 4;
 
-pub const SIFT_L0_SLAB_MAX_PAGES: u32 = 512;
-pub const SIFT_L0_SLAB_ADAPT_MAX_PAGES: u32 = 4096;
-pub const SIFT_L0_SLAB_WATCHDOG_PAGES: u32 = 128;
+pub(crate) const SIFT_L0_SLAB_WATCHDOG_PAGES: u32 = 128;
 pub const SIFT_L0_SLAB_FLUSH_ROWS: u32 = 4096;
-pub const SIFT_L0_MICRO_MIN: usize = 256;
-pub const SIFT_L0_FUSE_ROWS: usize = 16;
-pub const SIFT_L0_COMPACT_ROWS: usize = 16;
-pub const SIFT_L0_BATCH_ROW_COMPACT: u16 = 1;
+pub(crate) const SIFT_L0_BATCH_ROW_COMPACT: u16 = 1;
 
 pub const SIFT_L0_SLAB_HDR_SIZE: usize = 40;
 pub const SIFT_L0_SLAB_ROOM: usize = SIFT_PAGE_PAYLOAD - SIFT_L0_SLAB_HDR_SIZE; // 8112
-pub const SIFT_L0_BATCH_HDR_SIZE: usize = 96;
-pub const SIFT_L0_COMPACT_HDR_SIZE: usize = 16;
+pub(crate) const SIFT_L0_BATCH_HDR_SIZE: usize = 96;
+pub(crate) const SIFT_L0_COMPACT_HDR_SIZE: usize = 16;
 
 pub const SIFT_L0_SHARD_ABS_MAX: usize = 8;
 pub const SIFT_L0_SHARD_DIR_SIZE: usize = 152;
-pub const SIFT_L0_DIR_HEAPREF: u16 = 1;
-pub const SIFT_L0_DIR_PD_PAGES: u16 = 2;
+pub(crate) const SIFT_L0_DIR_HEAPREF: u16 = 1;
+pub(crate) const SIFT_L0_DIR_PD_PAGES: u16 = 2;
 
 pub const SIFT_L0_FLUSH_NONE: u32 = 0;
 pub const SIFT_L0_FLUSH_ASYNC: u32 = 1;
-pub const SIFT_L0_FLUSH_QUEUED: u32 = 2;
 pub const SIFT_L0_FLUSH_NOW: u32 = 3;
 pub const SIFT_L0_FLUSH_RUNNING: u32 = 4;
 
-pub const SIFT_L0_HREF_MIDTXN: u16 = 1 << 0;
-pub const SIFT_L0_HREF_UPDATE_NEW: u16 = 1 << 1;
-pub const SIFT_L0_HREF_WIRE_SIZE: usize = 12;
+pub(crate) const SIFT_L0_HREF_MIDTXN: u16 = 1 << 0;
+pub(crate) const SIFT_L0_HREF_UPDATE_NEW: u16 = 1 << 1;
+pub(crate) const SIFT_L0_HREF_WIRE_SIZE: usize = 12;
 pub const SIFT_L0_HEAPREF_CAP: usize = SIFT_L0_SLAB_ROOM / SIFT_L0_HREF_WIRE_SIZE; // 676
-pub const SIFT_L0_HEAPREF_BATCH_MAX: usize = 4096;
-pub const SIFT_L0_HEAPREF_MAX_PAGES: u32 = 16;
-pub const SIFT_L0_HEAPREF_HARD_PAGES: u32 = 64;
-pub const SIFT_L0_HEAPREF_HARD_ROWS: u32 = 8 * SIFT_L0_SLAB_FLUSH_ROWS; // 32768
-
-pub const SIFT_XL_L0_APPEND_SIZE: usize = 40;
 
 /// Wire 40-byte `SiftL0SlabPageData`.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -104,7 +90,7 @@ impl L0SlabPageHeader {
     }
 
     #[inline]
-    pub const fn is_sealed(&self) -> bool {
+    pub(crate) const fn is_sealed(&self) -> bool {
         (self.flags & SIFT_L0_SLAB_SEALED) != 0
     }
 
@@ -114,21 +100,8 @@ impl L0SlabPageHeader {
     }
 
     #[inline]
-    pub const fn is_heapref(&self) -> bool {
+    pub(crate) const fn is_heapref(&self) -> bool {
         (self.flags & SIFT_L0_SLAB_HEAPREF) != 0
-    }
-
-    #[inline]
-    pub fn widen_xid(&mut self, fxid: u64) {
-        if !fxid_is_valid(fxid) {
-            return;
-        }
-        if !fxid_is_valid(self.min_xid) || fxid < self.min_xid {
-            self.min_xid = fxid;
-        }
-        if !fxid_is_valid(self.max_xid) || fxid > self.max_xid {
-            self.max_xid = fxid;
-        }
     }
 }
 
@@ -148,29 +121,6 @@ impl L0BatchHeader {
     #[inline]
     pub const fn is_compact(&self) -> bool {
         (self.flags & SIFT_L0_BATCH_ROW_COMPACT) != 0
-    }
-
-    #[inline]
-    pub const fn header_size(&self) -> usize {
-        if self.is_compact() {
-            SIFT_L0_COMPACT_HDR_SIZE
-        } else {
-            SIFT_L0_BATCH_HDR_SIZE
-        }
-    }
-
-    pub fn encode_compact(&self, dst: &mut [u8]) {
-        put_u16(dst, 0, self.nrows);
-        put_u16(dst, 2, self.flags);
-        put_u32(dst, 4, self.bytes);
-        put_u32(dst, 8, self.xmin);
-        put_u32(dst, 12, self.cmin);
-    }
-
-    pub fn encode_full(&self, dst: &mut [u8]) {
-        self.encode_compact(dst);
-        dst[16..16 + SIFT_BOUND_BYTES].copy_from_slice(&self.key_lo.bytes);
-        dst[56..56 + SIFT_BOUND_BYTES].copy_from_slice(&self.key_hi.bytes);
     }
 
     pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
@@ -211,7 +161,7 @@ impl L0BatchHeader {
 
 /// Wire 152-byte `SiftL0ShardDirData` (`"L0SD"`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct L0ShardDirData {
+pub(crate) struct L0ShardDirData {
     pub dir_magic: u32,
     pub nshards: u16,
     pub dir_flags: u16,
@@ -244,38 +194,9 @@ impl Default for L0ShardDirData {
 }
 
 impl L0ShardDirData {
-    pub fn fresh(nshards: u16, dir_gen: u64, draining: u32, dir_flags: u16) -> Self {
-        Self {
-            dir_magic: SIFT_L0_SHARD_DIR_MAGIC,
-            nshards,
-            dir_flags: dir_flags | SIFT_L0_DIR_PD_PAGES,
-            dir_gen,
-            draining_slab_blk: draining,
-            ..Self::default()
-        }
-    }
-
     #[inline]
-    pub const fn is_heapref(&self) -> bool {
+    pub(crate) const fn is_heapref(&self) -> bool {
         (self.dir_flags & SIFT_L0_DIR_HEAPREF) != 0
-    }
-
-    pub fn encode(&self) -> [u8; SIFT_L0_SHARD_DIR_SIZE] {
-        let mut buf = [0u8; SIFT_L0_SHARD_DIR_SIZE];
-        put_u32(&mut buf, 0, self.dir_magic);
-        put_u16(&mut buf, 4, self.nshards);
-        put_u16(&mut buf, 6, self.dir_flags);
-        put_u64(&mut buf, 8, self.dir_gen);
-        put_u32(&mut buf, 16, self.draining_slab_blk);
-        put_u32(&mut buf, 20, self.pad);
-        for s in 0..SIFT_L0_SHARD_ABS_MAX {
-            put_u32(&mut buf, 24 + s * 4, self.slab_tail[s]);
-            put_u16(&mut buf, 56 + s * 2, self.slab_pages[s]);
-            put_u32(&mut buf, 72 + s * 4, self.slab_rows[s]);
-            put_u32(&mut buf, 104 + s * 4, self.pd_tail[s]);
-            put_u16(&mut buf, 136 + s * 2, self.pd_pages[s]);
-        }
-        buf
     }
 
     pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
@@ -357,22 +278,6 @@ impl L0HeapRef {
     }
 }
 
-/// Outcome of an L0 append attempt (`SiftL0Append`).
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum L0AppendOutcome {
-    Appended,
-    NoRoom,
-    Moved,
-}
-
-/// Aggregated row/page totals under an `L0SD` directory (`SiftL0Totals`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct L0Totals {
-    pub rows: u64,
-    pub pages: u32,
-    pub pd_pages: u32,
-}
-
 /// Formats an empty reverse-linked L0 batch slab page (`sift_l0_slab_format`).
 pub fn format_batch_slab_page(
     page: &mut [u8; BLCKSZ],
@@ -420,36 +325,6 @@ pub(crate) fn format_slab_page_with_flags(
     pw.write_payload_at(0, &hbuf)
 }
 
-/// Appends one pre-encoded batch record onto an open L0 slab page (`sift_l0_slab_add`).
-pub fn append_batch_to_slab_page(
-    page: &mut [u8; BLCKSZ],
-    batch: &[u8],
-    fxid: u64,
-) -> Result<(), SiftError> {
-    let bh = L0BatchHeader::decode(batch)?;
-    let mut pw = PageWriter::from_existing(page)?;
-    let used = usize::from(pw.header().pd_lower) - SIFT_PAGE_DATA_OFFSET;
-    if used < SIFT_L0_SLAB_HDR_SIZE || used + batch.len() > SIFT_PAGE_PAYLOAD {
-        return Err(SiftError::InvalidParam {
-            msg: "batch does not fit in L0 slab page".to_owned(),
-        });
-    }
-    let mut hdr = L0SlabPageHeader::decode(&pw.as_bytes()[24..24 + SIFT_L0_SLAB_HDR_SIZE])?;
-    if (hdr.flags & SIFT_L0_SLAB_NOCRC_OPEN) == 0 || hdr.is_sealed() {
-        return Err(SiftError::Invariant {
-            msg: "cannot append to sealed L0 slab page".to_owned(),
-        });
-    }
-    pw.write_payload_at(used, batch)?;
-    hdr.nbatches = hdr.nbatches.saturating_add(1);
-    hdr.page_rows = hdr.page_rows.saturating_add(bh.nrows);
-    hdr.chain_rows = hdr.chain_rows.saturating_add(u32::from(bh.nrows));
-    hdr.widen_xid(fxid);
-    let mut hbuf = [0u8; SIFT_L0_SLAB_HDR_SIZE];
-    hdr.encode(&mut hbuf);
-    pw.write_payload_at(0, &hbuf)
-}
-
 /// Seals an L0 slab page, clearing `NOCRC_OPEN`, setting `SEALED`, and writing CRC32C.
 pub fn seal_slab_page(page: &mut [u8; BLCKSZ]) -> Result<u32, SiftError> {
     let mut pw = PageWriter::from_existing(page)?;
@@ -484,35 +359,8 @@ pub fn l0_slab_sum_ok(page: &[u8; BLCKSZ], allow_dir: bool) -> bool {
     }
 }
 
-/// Formats an `L0SD` directory page (`dir_format`).
-pub fn format_dir_page(
-    page: &mut [u8; BLCKSZ],
-    generation: u64,
-    part_id: u32,
-    dir: &L0ShardDirData,
-    floor_fxid: u64,
-) -> Result<(), SiftError> {
-    let mut pw = PageWriter::init(page, SiftPageType::L0Slab, generation, part_id);
-    let hdr = L0SlabPageHeader {
-        magic: SIFT_L0_SLAB_MAGIC,
-        flags: SIFT_L0_SLAB_SHARD_DIR,
-        nbatches: 0,
-        crc32c: 0,
-        link_blk: INVALID_BLOCK_NO,
-        page_rows: 0,
-        chain_pages: 1,
-        chain_rows: 0,
-        min_xid: floor_fxid,
-        max_xid: INVALID_FULL_XID,
-    };
-    let mut hbuf = [0u8; SIFT_L0_SLAB_HDR_SIZE];
-    hdr.encode(&mut hbuf);
-    pw.write_payload_at(0, &hbuf)?;
-    pw.write_payload_at(SIFT_L0_SLAB_HDR_SIZE, &dir.encode())
-}
-
 /// Reads an `L0SD` directory struct from a page (`SIFT_L0_DIR`).
-pub fn read_dir_from_page(
+pub(crate) fn read_dir_from_page(
     page: &[u8; BLCKSZ],
 ) -> Result<(L0SlabPageHeader, L0ShardDirData), SiftError> {
     let pr = PageReader::open(page)?;

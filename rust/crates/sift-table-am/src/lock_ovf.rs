@@ -3,7 +3,6 @@
 //! Safe row-lock overflow hashing, SWAR 8-byte tag scanning, slot packing, and
 //! `COvfRoot` growth/shrink/rehash predicates.
 
-pub const SIFT_ROWLOCK_BUCKETS: usize = 64;
 pub const SIFT_ROWLOCK_CHUNK_ENTRIES: usize = 63;
 
 pub const OVF_ROOT_MAGIC: u32 = 0x524C_4F56;

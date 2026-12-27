@@ -11,22 +11,19 @@ pub const SIFT_AT_IN: i32 = 6;
 /// `SIFT_AT_NOT_IN` (`src/bm25/attr.h`).
 pub const SIFT_AT_NOT_IN: i32 = 7;
 
-/// `SIFT_MODE_UNORDERED` / `RANKED` / `COUNT` (`src/bm25/ffi.h`).
-pub const SIFT_MODE_UNORDERED: i32 = 0;
 pub const SIFT_MODE_RANKED: i32 = 1;
-pub const SIFT_MODE_COUNT: i32 = 2;
 
 /// `SIFT_HYB_BM25_TO_COL` (`src/agg/hybrid/hybrid.h`).
 pub const SIFT_HYB_BM25_TO_COL: i32 = 2;
 
 /// `SIFT_RETURNING_SCORE` prefix (`src/bm25/ffi.h`).
-pub const SIFT_RETURNING_SCORE_PREFIX: &[u8] = b"sift_returning_score_";
+pub(crate) const SIFT_RETURNING_SCORE_PREFIX: &[u8] = b"sift_returning_score_";
 
 /// `KEYED_INITIAL_ROWS` (`src/bm25/cscan/cscan.c`).
-pub const KEYED_INITIAL_ROWS: i64 = 1024;
+pub(crate) const KEYED_INITIAL_ROWS: i64 = 1024;
 
 /// `SIFT_META_FAILURES_MASK` (`src/core/f1/page.h`).
-pub const SIFT_META_FAILURES_MASK: u32 = 0xff;
+pub(crate) const SIFT_META_FAILURES_MASK: u32 = 0xff;
 
 /// PostgreSQL `JoinType` discriminants (`nodes/nodes.h`).
 const PG_JOIN_LEFT: i32 = 1;
@@ -47,7 +44,7 @@ pub const fn attr_is_int_type(oid: u32) -> bool {
 /// True for date/timestamp INCLUDE column types (`planner/attr.c:date_type`).
 #[inline]
 #[must_use]
-pub const fn attr_is_date_type(oid: u32) -> bool {
+pub(crate) const fn attr_is_date_type(oid: u32) -> bool {
     matches!(oid, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
 }
 
@@ -240,26 +237,6 @@ pub fn cscan_limit_hint(vals: &[Option<i64>], max_hint: i64) -> i64 {
     k
 }
 
-/// Action for an evaluated array-param `SIFT_AT_IN` / `SIFT_AT_NOT_IN` test (`cscan/exec.c:eval_attrs`).
-/// Returns `0` = keep test, `1` = skip test, `2` = scan is empty.
-#[inline]
-#[must_use]
-pub const fn cscan_attr_array_action(op: i32, is_null: bool, k: i32, any_null: bool) -> i32 {
-    if is_null {
-        return 2;
-    }
-    if k < 0 {
-        return 1;
-    }
-    if (op == SIFT_AT_NOT_IN && any_null) || (op == SIFT_AT_IN && k == 0) {
-        return 2;
-    }
-    if k == 0 {
-        return 1;
-    }
-    0
-}
-
 /// Computes `late` flag and `kheld` initial rows for `cscan.c:start_scan`.
 #[inline]
 #[must_use]
@@ -292,13 +269,6 @@ pub fn cscan_start_plan(
 #[must_use]
 pub fn cscan_in_gate(gate: f64, gate_to: f64, docs: f64) -> bool {
     docs >= gate && docs <= gate_to
-}
-
-/// Computes `heap_superblocks` from heap block count (`cscan/exec.c`).
-#[inline]
-#[must_use]
-pub const fn cscan_heap_superblocks(nblocks: u32) -> u32 {
-    (((nblocks as u64) + (crate::SIFT_SB_PAGES as u64) - 1) >> crate::SIFT_SB_SHIFT) as u32
 }
 
 /// Accumulates scan totals from plan, visibility, and filter counters (`cscan.c:add_stats` & `exec.c:sift_explain`).

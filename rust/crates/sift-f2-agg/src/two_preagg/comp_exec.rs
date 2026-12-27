@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use crate::preagg::plan_live::comp_index_hash;
 
-pub const TWO_GRAN_WHOLE_PART: u32 = u32::MAX;
+pub(crate) const TWO_GRAN_WHOLE_PART: u32 = u32::MAX;
 
 pub const STWO_AGG_FACT_COUNT: u8 = sift_abi::agg::FACT_COUNT as u8;
 pub const STWO_AGG_DIM_COUNT: u8 = 2;
@@ -19,7 +19,7 @@ pub const STWO_AGG_ELEM_CNT_COL: u8 = 9;
 pub const STWO_AGG_BIN_COUNT: u8 = 10;
 pub const STWO_AGG_DIST_ATTR: u8 = 11;
 
-pub const DIST_SRC_LIST: u8 = 3;
+pub(crate) const DIST_SRC_LIST: u8 = 3;
 
 /// Open-addressed granule membership set keyed by `(relid, part_gen, granule)` with
 /// `TWO_GRAN_WHOLE_PART` matching every granule in a part.
@@ -231,25 +231,6 @@ pub fn lookup_row_mult(
         q = if qi < next.len() { next[qi] } else { 0 };
     }
     mult
-}
-
-/// Returns whether an earlier row before `r` in the chain starting at `first` had equal payload.
-pub fn lookup_row_seen(
-    next: &[u32],
-    first: u32,
-    r: u32,
-    pay_mask: u32,
-    mut pay_eq: impl FnMut(u32, u32, u32) -> bool,
-) -> bool {
-    let mut p = first;
-    while p != r && p != 0 {
-        if pay_mask == 0 || pay_eq(p - 1, r - 1, pay_mask) {
-            return true;
-        }
-        let pi = (p - 1) as usize;
-        p = if pi < next.len() { next[pi] } else { 0 };
-    }
-    false
 }
 
 /// Advances the multi-dimension Cartesian lookup iterator (`two_preagg_lookup_next`).

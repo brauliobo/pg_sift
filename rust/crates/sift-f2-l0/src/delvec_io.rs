@@ -6,11 +6,11 @@ use sift_f2_wire::page::{
     payload_pages,
 };
 use sift_host::{
-    BlockNo, BlockOwnerKind, ExtentRange, Host, MAX_GENERIC_XLOG_PAGES, RelHandle, SiftError,
-    SiftPageValidator, XlogGuard,
+    BlockNo, BlockOwnerKind, Host, MAX_GENERIC_XLOG_PAGES, RelHandle, SiftError, SiftPageValidator,
+    XlogGuard,
 };
 
-use crate::delvec::{DelVec, DvHeader, DvMark, SIFT_DV_MAGIC, append_delta_tail};
+use crate::delvec::{DelVec, DvHeader, SIFT_DV_MAGIC};
 use crate::wire::XidOracle;
 
 /// Reference to a persisted `DV20` extent on disk.
@@ -72,7 +72,7 @@ pub fn write_dv_stream<H: Host, L: BlockLifecycleHooks>(
 }
 
 /// Reads the raw `DV20` stream from `dv_ref`, validating page types and generation.
-pub fn read_dv_stream<H: Host>(
+pub(crate) fn read_dv_stream<H: Host>(
     host: &H,
     rel: RelHandle,
     dv_ref: DvExtentRef,
@@ -111,34 +111,6 @@ pub fn read_dv_stream<H: Host>(
     Ok(out)
 }
 
-/// Attempts an in-place delta-tail append onto a single-page `DV20` block via `XlogGuard`.
-/// Returns `Ok(true)` if the delta fit on the page and committed, `Ok(false)` if a CoW
-/// rewrite is required.
-pub fn try_append_dv_delta_in_place<H: Host, O: XidOracle + ?Sized>(
-    host: &H,
-    rel: RelHandle,
-    dv_ref: &mut DvExtentRef,
-    marks: &[DvMark],
-    granule_rows: &[u16],
-    oracle: &O,
-) -> Result<bool, SiftError> {
-    if dv_ref.nblocks != 1 {
-        return Ok(false);
-    }
-    let mut stream = read_dv_stream(host, rel, *dv_ref)?;
-    append_delta_tail(&mut stream, marks, granule_rows, oracle)?;
-    if stream.len() > SIFT_PAGE_PAYLOAD {
-        return Ok(false);
-    }
-    let mut tx = XlogGuard::start(host, rel)?;
-    let slot = tx.register_delta(dv_ref.blk)?;
-    let mut pw = PageWriter::from_existing(tx.page_mut(slot))?;
-    pw.write_payload_at(0, &stream)?;
-    let _ = tx.commit(&SiftPageValidator)?;
-    dv_ref.stream_len = stream.len() as u32;
-    Ok(true)
-}
-
 /// Reads and decodes a `DelVec` directly from disk.
 pub fn read_delvec<H: Host, O: XidOracle + ?Sized>(
     host: &H,
@@ -150,16 +122,4 @@ pub fn read_delvec<H: Host, O: XidOracle + ?Sized>(
 ) -> Result<DelVec, SiftError> {
     let raw = read_dv_stream(host, rel, dv_ref)?;
     DelVec::decode(&raw, part_gen, dv_ref.dv_gen, granule_rows, oracle)
-}
-
-/// Quarantines a retired `DV20` extent via `FsmEngine::quarantine_extent`.
-pub fn retire_dv_extent<H: Host, L: BlockLifecycleHooks>(
-    fsm: &FsmEngine<'_, H, L>,
-    dv_ref: DvExtentRef,
-    safe_xid: u64,
-    horizons: &FsmHorizons,
-) -> Result<(), SiftError> {
-    let range = ExtentRange::new(dv_ref.blk, dv_ref.nblocks)?;
-    let _ = fsm.quarantine_extent(range, safe_xid, horizons)?;
-    Ok(())
 }

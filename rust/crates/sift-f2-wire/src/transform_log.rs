@@ -13,7 +13,6 @@ pub const SIFT_TRANSFORM_VERSION: u16 = 1;
 pub const SIFT_TRANSFORM_VERSION_V2: u16 = 2;
 pub const SIFT_TRANSFORM_DICT_CAP: u64 = 2u64 << 20;
 pub const SIFT_TRANSFORM_CORR_CAP: u64 = 2u64 << 20;
-pub const SIFT_TRANSFORM_CORR_PAYLOAD_ALIGN: u32 = 8;
 
 // Event flags
 pub const SIFT_XFORM_F_COMPLETE_SRC: u16 = 1u16 << 0;
@@ -58,8 +57,8 @@ pub const SIFT_XFORM_CORR_PREAGG_ADD: u16 = 5;
 pub const SIFT_XFORM_CORR_F_DV: u16 = 1u16 << 0;
 pub const SIFT_XFORM_CORR_F_CD: u16 = 1u16 << 1;
 
-pub const TRME_CRC_OFF: usize = 12;
-pub const TRME_CRC_FROM: usize = 16;
+pub(crate) const TRME_CRC_OFF: usize = 12;
+pub(crate) const TRME_CRC_FROM: usize = 16;
 
 pub use sift_abi::align::align8_u64 as align8;
 
@@ -77,37 +76,6 @@ pub const fn xform_state_pack_cols(col_off: u32, col_count: u32) -> u64 {
 pub const fn xform_state_unpack_cols(packed: u64) -> (u32, u32) {
     ((packed & u32::MAX as u64) as u32, (packed >> 32) as u32)
 }
-
-/// 48-byte transformation log root header (`SiftTransformRoot`, `"TRMR"`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftTransformRoot {
-    pub magic: u32,
-    pub version: u16,
-    pub flags: u16,
-    pub next_seq: u64,
-    pub first_seq: u64,
-    pub last_seq: u64,
-    pub by_output_blk: u32,
-    pub by_sequence_blk: u32,
-    pub directory_gen: u64,
-}
-
-crate::impl_wire_codec!(
-    SiftTransformRoot,
-    size = 48,
-    fields = [
-        magic: u32 => 0,
-        version: u16 => 4,
-        flags: u16 => 6,
-        next_seq: u64 => 8,
-        first_seq: u64 => 16,
-        last_seq: u64 => 24,
-        by_output_blk: u32 => 32,
-        by_sequence_blk: u32 => 36,
-        directory_gen: u64 => 40,
-    ]
-);
 
 /// 80-byte transformation event header (`SiftTransformEvent`, `"TRME"` ver 1/2).
 #[repr(C)]
@@ -305,20 +273,6 @@ impl SiftTransformCorrection {
     pub const WIRE_SIZE: usize = 40;
 }
 
-/// 16-byte compact folded row deletion/update payload (`SiftTransformFoldPayload`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftTransformFoldPayload {
-    pub tid: u64,
-    pub old_row: u16,
-    pub row_flags: u16,
-    pub reserved: u32,
-}
-
-impl SiftTransformFoldPayload {
-    pub const WIRE_SIZE: usize = 16;
-}
-
 /// 16-byte corrections section header (`SiftTransformCorrHdr`, `"TRMC"`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -331,19 +285,6 @@ pub struct SiftTransformCorrHdr {
 }
 
 impl SiftTransformCorrHdr {
-    pub const WIRE_SIZE: usize = 16;
-}
-
-/// 16-byte transform directory header (`SiftTransformDirHdr`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftTransformDirHdr {
-    pub ndir: u32,
-    pub nout_idx: u32,
-    pub retired_seq: u64,
-}
-
-impl SiftTransformDirHdr {
     pub const WIRE_SIZE: usize = 16;
 }
 
@@ -360,19 +301,6 @@ pub struct SiftTransformDirEntry {
 
 impl SiftTransformDirEntry {
     pub const WIRE_SIZE: usize = 32;
-}
-
-/// 16-byte transform output index entry (`SiftTransformOutEntry`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftTransformOutEntry {
-    pub out_gen: u64,
-    pub dir_idx: u32,
-    pub dst_idx: u32,
-}
-
-impl SiftTransformOutEntry {
-    pub const WIRE_SIZE: usize = 16;
 }
 
 /// Decoded `SEC_TRANSFORM_EVENT` (`TRME` v1 or v2) payload.

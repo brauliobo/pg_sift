@@ -34,7 +34,7 @@ pub fn pct_disc_position(fraction: f64, n: usize) -> usize {
 /// Linearly interpolates between `first` and `second` at `fraction` over `n` rows
 /// without `mul_add` (`sift_agg_pct_interpolate`).
 #[inline]
-pub fn pct_cont_interpolate(
+pub(crate) fn pct_cont_interpolate(
     fraction: f64,
     n: usize,
     lo: usize,
@@ -50,7 +50,7 @@ pub fn pct_cont_interpolate(
 }
 
 /// Validates a percentile fraction `0.0 <= q <= 1.0`.
-pub fn validate_fraction(q: f64) -> Result<f64, SiftError> {
+pub(crate) fn validate_fraction(q: f64) -> Result<f64, SiftError> {
     if !q.is_finite() || !(0.0..=1.0).contains(&q) {
         return Err(SiftError::InvalidParam {
             msg: format!("percentile value {q} is not between 0 and 1"),

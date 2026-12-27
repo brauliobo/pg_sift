@@ -13,19 +13,17 @@ pub const SIFT_TBL_DEL_DELETED: i32 = 3;
 pub const SIFT_TBL_DEL_UPDATED: i32 = 4;
 
 pub const TM_OK: i32 = 0;
-pub const TM_INVISIBLE: i32 = 1;
-pub const TM_SELF_MODIFIED: i32 = 2;
+pub(crate) const TM_SELF_MODIFIED: i32 = 2;
 pub const TM_UPDATED: i32 = 3;
 pub const TM_DELETED: i32 = 4;
-pub const TM_BEING_MODIFIED: i32 = 5;
-pub const TM_WOULD_BLOCK: i32 = 6;
+pub(crate) const TM_BEING_MODIFIED: i32 = 5;
+pub(crate) const TM_WOULD_BLOCK: i32 = 6;
 
-pub const LOCK_WAIT_BLOCK: i32 = 0;
-pub const LOCK_WAIT_SKIP: i32 = 1;
+pub(crate) const LOCK_WAIT_SKIP: i32 = 1;
 pub const LOCK_WAIT_ERROR: i32 = 2;
 
 pub const SIFT_TBL_MAX_OFF: u64 = 291;
-pub const SIFT_SB_PAGES: u64 = 256;
+pub(crate) const SIFT_SB_PAGES: u64 = 256;
 pub const SIFT_SEG_VERS: u32 = 0x0400;
 pub const SIFT_COL_FORMAT_VERS: u32 = 4;
 
@@ -125,14 +123,6 @@ pub const fn eval_chain_end_step(
 // ============================================================================
 // 2. Group-Scan Unit List, Windowing & Multi-Part Reader Merge
 // ============================================================================
-
-/// One enumerated unit `(src, sb, ordinal)` for backward/random `SiftTblGroupScan`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct GScanUnitRef {
-    pub src: i32,
-    pub sb: u32,
-    pub ordinal: u32,
-}
 
 /// Pure unit-window calculation (`win_move` in `gscan_reader_pg.c`).
 #[must_use]

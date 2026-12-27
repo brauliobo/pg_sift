@@ -9,7 +9,7 @@ pub const SAGG_STAGE_ARG: u8 = 4;
 
 pub use sift_abi::col::{SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER};
 
-pub const AGG_DCAP_GROUP: u8 = 1 << 0;
+pub(crate) const AGG_DCAP_GROUP: u8 = 1 << 0;
 pub const AGG_DCAP_DIST: u8 = 1 << 1;
 pub const AGG_DCAP_FILTER: u8 = 1 << 2;
 

@@ -1,45 +1,13 @@
 //! Safe Rust algorithms for `src/col/f2/order.c` (`key_order = 'auto'`) and
 //! `src/col/f2/choices.c` (`sift.index_choices`).
 
-use std::collections::HashSet;
+pub(crate) const F2_AUTO_ROWS_PER_ENTITY: f64 = 4.0;
 
-pub const F2_AUTO_SAMPLE: u32 = 4096;
-pub const F2_AUTO_MIN_SAMPLE: u32 = 64;
-pub const F2_AUTO_ROWS_PER_ENTITY: f64 = 4.0;
-
-pub const ENC_SLOTS: usize = 27;
-pub const SIFT_ENC_MASK: u16 = 0x00FF;
+pub(crate) const ENC_SLOTS: usize = 27;
 
 pub const SIFT_TIER_HOT_L0: u32 = 1;
 pub const SIFT_TIER_WARM_L1: u32 = 2;
 pub const SIFT_TIER_COLD_L2: u32 = 3;
-
-/// Metadata for one candidate `key_order = 'auto'` column.
-#[derive(Clone, Debug, Default)]
-pub struct AutoOrderCand {
-    pub hatt: i16,
-    pub is_time: bool,
-    pub is_entity: bool,
-    pub is_fk: bool,
-    pub is_unique: bool,
-    pub nn: u32,
-    pub seen: HashSet<i64>,
-}
-
-impl AutoOrderCand {
-    /// Notes one non-null integer/date/timestamp sample value.
-    #[inline]
-    pub fn note(&mut self, v: i64) {
-        self.nn = self.nn.saturating_add(1);
-        self.seen.insert(v);
-    }
-
-    /// Number of distinct non-null values observed.
-    #[inline]
-    pub fn ndv(&self) -> u32 {
-        self.seen.len() as u32
-    }
-}
 
 /// Returns `true` if column name ends with `"_id"` and has a non-empty prefix (`len > 3`).
 #[inline]
@@ -120,74 +88,6 @@ pub fn pick_auto_order_summary(
         }
     }
     (if top_e >= 0.0 { best_e } else { -1 }, best_t)
-}
-
-impl AutoOrderCand {
-    /// Converts this sampled candidate into a summary record for [`pick_auto_order_summary`].
-    #[inline]
-    pub fn to_summary(&self) -> AutoCandSummary {
-        AutoCandSummary {
-            is_time: self.is_time,
-            is_entity: self.is_entity,
-            is_fk: self.is_fk,
-            is_unique: self.is_unique,
-            nn: self.nn,
-            ndv: self.ndv(),
-        }
-    }
-}
-
-/// Picks `(entity_idx, time_idx)` from sampled candidates.
-pub fn pick_auto_order(cands: &[AutoOrderCand], rows: u32, catalog_only: bool) -> (i32, i32) {
-    let summaries: Vec<AutoCandSummary> = cands.iter().map(AutoOrderCand::to_summary).collect();
-    pick_auto_order_summary(&summaries, rows, catalog_only)
-}
-
-/// Picks the best entity column index from `cands`, or `-1` if none qualifies.
-#[inline]
-pub fn pick_auto_entity(cands: &[AutoOrderCand], rows: u32, catalog_only: bool) -> i32 {
-    pick_auto_order(cands, rows, catalog_only).0
-}
-
-/// Picks the first qualifying time column index from `cands`, or `-1` if none qualifies.
-#[inline]
-pub fn pick_auto_time(cands: &[AutoOrderCand], rows: u32, catalog_only: bool) -> i32 {
-    pick_auto_order(cands, rows, catalog_only).1
-}
-
-/// Maps a chunk encoding code (`enc & SIFT_ENC_MASK`) to its human-readable label.
-pub const fn encoding_label_str(enc: u16) -> &'static str {
-    const NAMES: [&str; ENC_SLOTS] = [
-        "unknown",
-        "tid_delta",
-        "frame_of_reference",
-        "delta",
-        "constant",
-        "dictionary",
-        "string_inline",
-        "float_raw",
-        "list_lengths",
-        "all_null",
-        "bool_bits",
-        "numeric64",
-        "numeric128",
-        "uuid16",
-        "interval16",
-        "run_length",
-        "alp",
-        "scale",
-        "string_view",
-        "tid_block",
-        "float_byte_split",
-        "fsst",
-        "string_block",
-        "fixed16",
-        "key_present",
-        "alp_rd",
-        "string_promoted",
-    ];
-    let e = (enc & SIFT_ENC_MASK) as usize;
-    if e < NAMES.len() { NAMES[e] } else { "unknown" }
 }
 
 /// Maps a part level (`0`, `1`, `>=2`) to its compression tier (`HOT_L0`, `WARM_L1`, `COLD_L2`).

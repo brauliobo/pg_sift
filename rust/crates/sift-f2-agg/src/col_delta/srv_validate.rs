@@ -99,30 +99,3 @@ pub const fn tid_bit_pos(tid: u64, max_heap_tuples_per_page: u64) -> (u64, u8) {
 pub const fn move_slot_hash(part_gen: u64, row: u64, mask: u64) -> u64 {
     sift_fmix64(part_gen ^ sift_fib64(row)) & mask
 }
-
-/// Resolved location in a `RemapPages` sparse address space (`validate.c:remap_pages_at`).
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum RemapPageLoc {
-    /// Inside the resident prefix at byte offset `pos`.
-    Resident(usize),
-    /// Inside the spilled temp file at page-aligned `file_offset` + `in_page_offset`.
-    Spill {
-        file_offset: u64,
-        in_page_offset: usize,
-    },
-}
-
-/// Maps logical byte position `pos` to resident prefix or spilled page offset.
-#[inline]
-pub const fn remap_page_loc(pos: u64, resident_bytes: usize, blcksz: u64) -> RemapPageLoc {
-    if pos < resident_bytes as u64 {
-        RemapPageLoc::Resident(pos as usize)
-    } else {
-        let spill_pos = pos - (resident_bytes as u64);
-        let in_page = (spill_pos % blcksz) as usize;
-        RemapPageLoc::Spill {
-            file_offset: spill_pos - (in_page as u64),
-            in_page_offset: in_page,
-        }
-    }
-}

@@ -275,7 +275,7 @@ pub struct ScopeMemoKey {
 }
 
 #[derive(Copy, Clone, Debug, Default)]
-pub struct ScopeKeyRowsVal {
+pub(crate) struct ScopeKeyRowsVal {
     pub inval: u64,
     pub cid: u32,
     pub ok: bool,
@@ -523,12 +523,11 @@ pub struct RowAggCheckItem {
 }
 
 pub const SAGG_KIND_COUNT_STAR: u8 = 0;
-pub const SAGG_KIND_GROUPING: u8 = 1;
+pub(crate) const SAGG_KIND_GROUPING: u8 = 1;
 pub const SAGG_KIND_COUNT: u8 = 2;
-pub const SAGG_KIND_COUNT_DISTINCT: u8 = 3;
+pub(crate) const SAGG_KIND_COUNT_DISTINCT: u8 = 3;
 pub const SAGG_KIND_SUM_OR_AVG: u8 = 4;
-pub const SAGG_KIND_BOOL_AGG: u8 = 5;
-pub const SAGG_KIND_OTHER: u8 = 6;
+pub(crate) const SAGG_KIND_BOOL_AGG: u8 = 5;
 
 use sift_abi::format::{SIFT_PCUBE_ELEMENTS, SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 const SIFT_PMEAS_NUM64: u8 = 2;

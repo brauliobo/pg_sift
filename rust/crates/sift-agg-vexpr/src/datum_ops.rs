@@ -3,13 +3,12 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
-pub const OID_BOOL: u32 = 16;
 pub const OID_INT8: u32 = 20;
 pub const OID_INT2: u32 = 21;
 pub const OID_INT4: u32 = 23;
 pub const OID_DATE: u32 = 1082;
-pub const OID_TIMESTAMP: u32 = 1114;
-pub const OID_TIMESTAMPTZ: u32 = 1184;
+pub(crate) const OID_TIMESTAMP: u32 = 1114;
+pub(crate) const OID_TIMESTAMPTZ: u32 = 1184;
 pub const OID_NUMERIC: u32 = 1700;
 
 pub use sift_abi::agg::{

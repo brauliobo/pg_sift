@@ -8,7 +8,7 @@ use crate::ast_host::{
     OID_BOOL, PgAstHost, PgPtr,
 };
 
-pub const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
+pub(crate) const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
 
 /// Checks whether a base relation is eligible for `Sift Scan` (`sift_agg_col_scan_rel_paths`).
 #[allow(clippy::too_many_arguments)]
@@ -84,15 +84,6 @@ pub fn col_scan_path_costs(
             + qual_per_tuple * pushed_rows
     };
     (startup, total)
-}
-
-/// Finds key column position `0..nkeycolumns` for `attno` (`index_key_pos`).
-#[inline]
-pub fn index_key_pos(indexkeys: &[i16], attno: i16) -> Option<usize> {
-    if attno <= 0 {
-        return None;
-    }
-    indexkeys.iter().position(|&k| k == attno)
 }
 
 /// Host callbacks for `is_index_opfamily_clause` on top of `PgAstHost`.

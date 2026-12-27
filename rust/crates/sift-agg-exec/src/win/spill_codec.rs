@@ -14,13 +14,13 @@ use crate::win::regroup::{
 };
 
 pub const PG_INT8_LT: u32 = 412;
-pub const PG_INT8_GT: u32 = 413;
-pub const PG_FLOAT8_LT: u32 = 672;
+pub(crate) const PG_INT8_GT: u32 = 413;
+pub(crate) const PG_FLOAT8_LT: u32 = 672;
 pub const PG_FLOAT8_GT: u32 = 674;
-pub const PG_TEXT_LT: u32 = 664;
-pub const PG_TEXT_GT: u32 = 666;
-pub const PG_BYTEA_LT: u32 = 1957;
-pub const PG_BYTEA_GT: u32 = 1959;
+pub(crate) const PG_TEXT_LT: u32 = 664;
+pub(crate) const PG_TEXT_GT: u32 = 666;
+pub(crate) const PG_BYTEA_LT: u32 = 1957;
+pub(crate) const PG_BYTEA_GT: u32 = 1959;
 
 pub const INLINE_STR_MAX: usize = 12;
 
@@ -110,7 +110,7 @@ pub const fn spill_value_op(kind: SpillKeyKind, desc: bool, klt: u32, kgt: u32) 
 /// Returns the state-code of a real non-null, non-NaN value (`value_code`).
 #[inline]
 #[must_use]
-pub const fn spill_value_code(desc: bool) -> i16 {
+pub(crate) const fn spill_value_code(desc: bool) -> i16 {
     if desc { 1 } else { 0 }
 }
 

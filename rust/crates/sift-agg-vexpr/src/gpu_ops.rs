@@ -5,39 +5,36 @@
 //! 100% `#![forbid(unsafe_code)]`.
 
 pub const GPU_MODE_OFF: i32 = 0;
-pub const GPU_MODE_AUTO: i32 = 1;
 pub const GPU_MODE_ON: i32 = 2;
 
-pub const GPU_MAX_COLS: usize = 32;
-pub const GPU_ZONE_TESTS: usize = 32;
-pub const GPU_DICT_CMPS: usize = 16;
+pub(crate) const GPU_MAX_COLS: usize = 32;
 
 pub const OID_INT2: u32 = 21;
 pub const OID_INT4: u32 = 23;
 pub const OID_INT8: u32 = 20;
-pub const OID_FLOAT4: u32 = 700;
+pub(crate) const OID_FLOAT4: u32 = 700;
 pub const OID_FLOAT8: u32 = 701;
 pub const OID_TEXT: u32 = 25;
-pub const OID_VARCHAR: u32 = 1043;
+pub(crate) const OID_VARCHAR: u32 = 1043;
 pub const OID_DATE: u32 = 1082;
-pub const OID_TIMESTAMP: u32 = 1114;
-pub const OID_TIMESTAMPTZ: u32 = 1184;
+pub(crate) const OID_TIMESTAMP: u32 = 1114;
+pub(crate) const OID_TIMESTAMPTZ: u32 = 1184;
 
 pub use sift_abi::agg::{
     SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE, SVEC_F64, SVEC_I32, SVEC_I64,
 };
 
-pub const BT_LESS: i32 = 1;
-pub const BT_LESS_EQUAL: i32 = 2;
-pub const BT_EQUAL: i32 = 3;
-pub const BT_GREATER_EQUAL: i32 = 4;
-pub const BT_GREATER: i32 = 5;
+pub(crate) const BT_LESS: i32 = 1;
+pub(crate) const BT_LESS_EQUAL: i32 = 2;
+pub(crate) const BT_EQUAL: i32 = 3;
+pub(crate) const BT_GREATER_EQUAL: i32 = 4;
+pub(crate) const BT_GREATER: i32 = 5;
 
 pub use sift_abi::agg::{SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR};
-pub const SIFT_CMP_GT: i32 = 5;
+pub(crate) const SIFT_CMP_GT: i32 = 5;
 
-pub const BIN_SHIFT_MIN: i64 = 320_000_000_000_000_000;
-pub const BIN_STRIDE_MAX: i64 = 1_000_000_000_000_000_000;
+pub(crate) const BIN_SHIFT_MIN: i64 = 320_000_000_000_000_000;
+pub(crate) const BIN_STRIDE_MAX: i64 = 1_000_000_000_000_000_000;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum GpuDomain {

@@ -10,17 +10,17 @@ use crate::unnest_exec::opt_bit_at;
 pub const OID_INT8: u32 = 20;
 pub const OID_INT4: u32 = 23;
 pub const OID_DATE: u32 = 1082;
-pub const OID_TIMESTAMP: u32 = 1114;
+pub(crate) const OID_TIMESTAMP: u32 = 1114;
 
-pub const BT_LESS_STRAT: i32 = 1;
+pub(crate) const BT_LESS_STRAT: i32 = 1;
 pub const BT_LESS_EQUAL_STRAT: i32 = 2;
 pub const BT_EQUAL_STRAT: i32 = 3;
-pub const BT_GREATER_EQUAL_STRAT: i32 = 4;
+pub(crate) const BT_GREATER_EQUAL_STRAT: i32 = 4;
 pub const BT_GREATER_STRAT: i32 = 5;
 
 pub const SAC_LE: u32 = 0;
-pub const SAC_LT: u32 = 1;
-pub const SAC_GE: u32 = 2;
+pub(crate) const SAC_LT: u32 = 1;
+pub(crate) const SAC_GE: u32 = 2;
 pub const SAC_GT: u32 = 3;
 
 pub const ASOF_QUAL_OTHER: u8 = 0;
@@ -94,7 +94,7 @@ pub fn asof_plan_costs(
 
 /// Deduplicates projected dimension columns into `fetch_out[0..nfetch]` and maps
 /// each output column to its fetch slot (`-1` for fact columns).
-pub fn asof_dedup_fetch(
+pub(crate) fn asof_dedup_fetch(
     is_dim: &[bool],
     col_attno: &[i16],
     fetch_out: &mut [i16],

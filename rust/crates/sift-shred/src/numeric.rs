@@ -10,7 +10,7 @@ pub(crate) use sift_abi::bytes::{try_u16_at as read_u16_le, try_u32_at as read_u
 /// 1-byte short header) and returns the inner payload bytes.
 ///
 /// Rejects compressed and external TOAST pointers cleanly.
-pub fn unwrap_varlena(bytes: &[u8]) -> Result<&[u8], SiftError> {
+pub(crate) fn unwrap_varlena(bytes: &[u8]) -> Result<&[u8], SiftError> {
     let first = *bytes.first().ok_or_else(|| SiftError::CorruptData {
         msg: "empty PostgreSQL varlena".to_owned(),
         detail: String::new(),
@@ -84,7 +84,7 @@ impl<'a> PgNumeric<'a> {
     }
 
     /// Parses the inner payload of a PostgreSQL `Numeric` (without varlena header).
-    pub fn parse_payload(payload: &'a [u8]) -> Result<Self, SiftError> {
+    pub(crate) fn parse_payload(payload: &'a [u8]) -> Result<Self, SiftError> {
         let hdr = read_u16_le(payload, 0).ok_or_else(|| SiftError::CorruptData {
             msg: "truncated PostgreSQL numeric header".to_owned(),
             detail: String::new(),
@@ -150,12 +150,12 @@ impl<'a> PgNumeric<'a> {
     }
 
     #[inline]
-    pub fn ndigits(&self) -> usize {
+    pub(crate) fn ndigits(&self) -> usize {
         self.digits_raw.len() / 2
     }
 
     #[inline]
-    pub fn digit(&self, i: usize) -> Option<u16> {
+    pub(crate) fn digit(&self, i: usize) -> Option<u16> {
         let off = i.checked_mul(2)?;
         read_u16_le(self.digits_raw, off)
     }
@@ -208,49 +208,6 @@ impl<'a> PgNumeric<'a> {
             }
         }
         u128_to_signed_i64(self.neg, mag)
-    }
-
-    /// Exact scaled `i64` (`value * 10^scale`) matching `sift_col_numeric_key_exact`.
-    pub fn to_exact_scaled_i64(&self, scale: u16) -> Option<i64> {
-        if self.special.is_some() {
-            return None;
-        }
-        let nd = self.ndigits();
-        if nd == 0 || self.is_zero() {
-            return Some(0);
-        }
-        let mut first_nz = 0usize;
-        while first_nz < nd && self.digit(first_nz)? == 0 {
-            first_nz += 1;
-        }
-        let mut last_nz = nd;
-        while last_nz > first_nz && self.digit(last_nz - 1)? == 0 {
-            last_nz -= 1;
-        }
-        if last_nz - first_nz > 6 {
-            return None;
-        }
-        let mut d = 0u128;
-        for i in first_nz..last_nz {
-            d = d
-                .checked_mul(10_000)?
-                .checked_add(u128::from(self.digit(i)?))?;
-        }
-        let mut e = 4 * (i32::from(self.weight) - ((last_nz - 1) as i32)) + i32::from(scale);
-        while e < 0 && d.is_multiple_of(10) {
-            d /= 10;
-            e += 1;
-        }
-        if !(0..=19).contains(&e) {
-            return None;
-        }
-        for _ in 0..e {
-            d = d.checked_mul(10)?;
-            if d > (i64::MAX as u128) + 1 {
-                return None;
-            }
-        }
-        u128_to_signed_i64(self.neg, d)
     }
 
     /// Formats identically to PostgreSQL `numeric_out`.
@@ -367,7 +324,7 @@ fn u128_to_signed_i64(neg: bool, mag: u128) -> Option<i64> {
 }
 
 /// Encodes an `i64` as a PostgreSQL 4-byte-header `Numeric` varlena.
-pub fn encode_pg_numeric_i64(v: i64) -> Vec<u8> {
+pub(crate) fn encode_pg_numeric_i64(v: i64) -> Vec<u8> {
     if v == 0 {
         return pack_pg_numeric(false, 0, 0, &[]);
     }
@@ -391,7 +348,7 @@ pub fn encode_pg_numeric_i64(v: i64) -> Vec<u8> {
 }
 
 /// Encodes a decimal text string as a PostgreSQL 4-byte-header `Numeric` varlena.
-pub fn encode_pg_numeric_str(s: &str) -> Result<Vec<u8>, SiftError> {
+pub(crate) fn encode_pg_numeric_str(s: &str) -> Result<Vec<u8>, SiftError> {
     let dec = crate::dec::ShredDec::parse(s.as_bytes()).ok_or_else(|| SiftError::InvalidParam {
         msg: format!("invalid decimal number: {s:?}"),
     })?;

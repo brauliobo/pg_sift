@@ -124,7 +124,7 @@ pub fn scope_floor_lineage_changed(stored_lineages: &[u64], live_lineages: &[u64
 }
 
 /// Comment prefix marking a sift-managed scope journal (`JOURNAL_MARK` in `col/scope/make.c`).
-pub const JOURNAL_MARK_PREFIX: &str = "Journal of the pairs of ";
+pub(crate) const JOURNAL_MARK_PREFIX: &str = "Journal of the pairs of ";
 
 /// Checks whether a pg_description comment identifies a sift-managed scope journal.
 #[inline]

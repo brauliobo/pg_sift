@@ -14,14 +14,14 @@ use crate::{
     read_u32_le, rup8,
 };
 
-pub const TID_MODE_SEQ_DELTA: u8 = 1;
-pub const TID_MODE_BLK_DICT: u8 = 2;
-pub const TID_MODE_PFOR_MINI: u8 = 3;
-pub const TID_MODE_LINEAR: u8 = 4;
-pub const TID_MODE_BLK_BITMAP: u8 = 5;
+pub(crate) const TID_MODE_SEQ_DELTA: u8 = 1;
+pub(crate) const TID_MODE_BLK_DICT: u8 = 2;
+pub(crate) const TID_MODE_PFOR_MINI: u8 = 3;
+pub(crate) const TID_MODE_LINEAR: u8 = 4;
+pub(crate) const TID_MODE_BLK_BITMAP: u8 = 5;
 
-pub const TID_OFFS_GUESSED: u8 = 1 << 0;
-pub const TID_PFOR_ZSTD: u8 = 1 << 1;
+pub(crate) const TID_OFFS_GUESSED: u8 = 1 << 0;
+pub(crate) const TID_PFOR_ZSTD: u8 = 1 << 1;
 
 const TID_MINI: usize = 128;
 const TID_PATCH_BYTES: usize = 6;
@@ -32,7 +32,7 @@ const TID_ZSTD_MIN: usize = 512;
 
 /// 8-byte header of a `SIFT_CENC_TID_BLOCK` chunk (`SiftTidBlockHeader`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct TidBlockHeader {
+pub(crate) struct TidBlockHeader {
     pub mode: u8,
     pub flags: u8,
     pub param0: u16,

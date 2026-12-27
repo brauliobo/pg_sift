@@ -7,41 +7,35 @@ use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 
 use sift_host::SiftError;
 
-pub use crate::jsonb_enc::JsonbOwned;
-pub use crate::numeric::{
-    PgNumeric, PgNumericSpecial, encode_pg_numeric_i64, encode_pg_numeric_str, unwrap_varlena,
-};
-
+pub(crate) use crate::jsonb_enc::JsonbOwned;
 use crate::numeric::read_u32_le;
+pub use crate::numeric::{PgNumeric, PgNumericSpecial};
 
 /// Mask for element / key-value count in `JsonbContainer.header`.
-pub const JB_CMASK: u32 = 0x0FFF_FFFF;
+pub(crate) const JB_CMASK: u32 = 0x0FFF_FFFF;
 /// Raw scalar flag (stored as a 1-element `JB_FARRAY`).
-pub const JB_FSCALAR: u32 = 0x1000_0000;
+pub(crate) const JB_FSCALAR: u32 = 0x1000_0000;
 /// JSONB object flag.
-pub const JB_FOBJECT: u32 = 0x2000_0000;
+pub(crate) const JB_FOBJECT: u32 = 0x2000_0000;
 /// JSONB array flag.
-pub const JB_FARRAY: u32 = 0x4000_0000;
+pub(crate) const JB_FARRAY: u32 = 0x4000_0000;
 
 /// Mask for the 28-bit length or offset field in a `JEntry`.
-pub const JENTRY_OFFLENMASK: u32 = 0x0FFF_FFFF;
+pub(crate) const JENTRY_OFFLENMASK: u32 = 0x0FFF_FFFF;
 /// Mask for the 3-bit type tag in a `JEntry`.
-pub const JENTRY_TYPEMASK: u32 = 0x7000_0000;
+pub(crate) const JENTRY_TYPEMASK: u32 = 0x7000_0000;
 /// High bit indicating the low 28 bits store an absolute end offset rather than a length.
-pub const JENTRY_HAS_OFF: u32 = 0x8000_0000;
+pub(crate) const JENTRY_HAS_OFF: u32 = 0x8000_0000;
 
-pub const JENTRY_ISSTRING: u32 = 0x0000_0000;
-pub const JENTRY_ISNUMERIC: u32 = 0x1000_0000;
-pub const JENTRY_ISBOOL_FALSE: u32 = 0x2000_0000;
-pub const JENTRY_ISBOOL_TRUE: u32 = 0x3000_0000;
-pub const JENTRY_ISNULL: u32 = 0x4000_0000;
-pub const JENTRY_ISCONTAINER: u32 = 0x5000_0000;
+pub(crate) const JENTRY_ISSTRING: u32 = 0x0000_0000;
+pub(crate) const JENTRY_ISNUMERIC: u32 = 0x1000_0000;
+pub(crate) const JENTRY_ISBOOL_FALSE: u32 = 0x2000_0000;
+pub(crate) const JENTRY_ISBOOL_TRUE: u32 = 0x3000_0000;
+pub(crate) const JENTRY_ISNULL: u32 = 0x4000_0000;
+pub(crate) const JENTRY_ISCONTAINER: u32 = 0x5000_0000;
 
 /// PostgreSQL offset stride for writing absolute offsets in `JEntry` arrays.
-pub const JB_OFFSET_STRIDE: usize = 32;
-
-/// Default maximum nesting depth for recursive JSONB traversal.
-pub const DEFAULT_MAX_DEPTH: usize = 128;
+pub(crate) const JB_OFFSET_STRIDE: usize = 32;
 
 #[inline]
 pub(crate) const fn intalign(n: usize) -> usize {
@@ -58,15 +52,7 @@ pub enum JsonbValueRef<'a> {
     Container(JsonbContainer<'a>),
 }
 
-impl<'a> JsonbValueRef<'a> {
-    #[inline]
-    pub fn as_container(&self) -> Option<JsonbContainer<'a>> {
-        match *self {
-            Self::Container(c) => Some(c),
-            _ => None,
-        }
-    }
-}
+impl<'a> JsonbValueRef<'a> {}
 
 /// Zero-copy view of a PostgreSQL `JsonbContainer`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -142,20 +128,9 @@ impl<'a> JsonbContainer<'a> {
         })
     }
 
-    /// Parses a full PostgreSQL `Jsonb` datum (with its varlena header).
-    pub fn from_varlena(bytes: &'a [u8]) -> Result<Self, SiftError> {
-        let inner = unwrap_varlena(bytes)?;
-        Self::parse(inner)
-    }
-
     #[inline]
     pub const fn as_bytes(&self) -> &'a [u8] {
         self.bytes
-    }
-
-    #[inline]
-    pub const fn header(&self) -> u32 {
-        self.header
     }
 
     #[inline]
@@ -169,7 +144,7 @@ impl<'a> JsonbContainer<'a> {
     }
 
     #[inline]
-    pub const fn is_object(&self) -> bool {
+    pub(crate) const fn is_object(&self) -> bool {
         (self.header & JB_FOBJECT) != 0
     }
 
@@ -184,7 +159,7 @@ impl<'a> JsonbContainer<'a> {
     }
 
     #[inline]
-    pub const fn nentries(&self) -> usize {
+    pub(crate) const fn nentries(&self) -> usize {
         if self.is_object() {
             self.count * 2
         } else {
@@ -193,7 +168,7 @@ impl<'a> JsonbContainer<'a> {
     }
 
     #[inline]
-    pub fn jentry(&self, idx: usize) -> Result<u32, SiftError> {
+    pub(crate) fn jentry(&self, idx: usize) -> Result<u32, SiftError> {
         if idx >= self.nentries() {
             return Err(SiftError::CorruptData {
                 msg: format!(
@@ -210,7 +185,7 @@ impl<'a> JsonbContainer<'a> {
     }
 
     /// Computes `(start_off, end_off)` relative to `data_base` for `idx`.
-    pub fn entry_span(&self, idx: usize) -> Result<(usize, usize), SiftError> {
+    pub(crate) fn entry_span(&self, idx: usize) -> Result<(usize, usize), SiftError> {
         let je = self.jentry(idx)?;
         let start = self.entry_start_offset(idx)?;
         let end = if (je & JENTRY_HAS_OFF) != 0 {
@@ -223,12 +198,24 @@ impl<'a> JsonbContainer<'a> {
                     detail: String::new(),
                 })?
         };
+        self.check_abs_span(start, end)?;
+        Ok((start, end))
+    }
+
+    fn check_abs_span(&self, start: usize, end: usize) -> Result<(usize, usize), SiftError> {
         if end < start {
             return Err(SiftError::CorruptData {
-                msg: format!("corrupt jsonb entry {idx}: end offset {end} < start offset {start}"),
+                msg: format!("corrupt jsonb entry span {start}..{end}"),
                 detail: String::new(),
             });
         }
+        let abs_start =
+            self.data_base
+                .checked_add(start)
+                .ok_or_else(|| SiftError::CorruptData {
+                    msg: "jsonb absolute offset overflow".to_owned(),
+                    detail: String::new(),
+                })?;
         let abs_end = self
             .data_base
             .checked_add(end)
@@ -239,13 +226,13 @@ impl<'a> JsonbContainer<'a> {
         if abs_end > self.bytes.len() {
             return Err(SiftError::CorruptData {
                 msg: format!(
-                    "corrupt jsonb entry {idx}: end {abs_end} exceeds container length {}",
+                    "jsonb entry exceeds container bounds ({abs_end} > {})",
                     self.bytes.len()
                 ),
                 detail: String::new(),
             });
         }
-        Ok((start, end))
+        Ok((abs_start, abs_end))
     }
 
     fn entry_start_offset(&self, idx: usize) -> Result<usize, SiftError> {
@@ -275,35 +262,7 @@ impl<'a> JsonbContainer<'a> {
         start_off: usize,
         end_off: usize,
     ) -> Result<JsonbValueRef<'a>, SiftError> {
-        if end_off < start_off {
-            return Err(SiftError::CorruptData {
-                msg: format!("corrupt jsonb entry span {start_off}..{end_off}"),
-                detail: String::new(),
-            });
-        }
-        let abs_start =
-            self.data_base
-                .checked_add(start_off)
-                .ok_or_else(|| SiftError::CorruptData {
-                    msg: "jsonb start offset overflow".to_owned(),
-                    detail: String::new(),
-                })?;
-        let abs_end =
-            self.data_base
-                .checked_add(end_off)
-                .ok_or_else(|| SiftError::CorruptData {
-                    msg: "jsonb end offset overflow".to_owned(),
-                    detail: String::new(),
-                })?;
-        if abs_end > self.bytes.len() {
-            return Err(SiftError::CorruptData {
-                msg: format!(
-                    "jsonb entry exceeds container bounds ({abs_end} > {})",
-                    self.bytes.len()
-                ),
-                detail: String::new(),
-            });
-        }
+        let (abs_start, abs_end) = self.check_abs_span(start_off, end_off)?;
 
         match je & JENTRY_TYPEMASK {
             JENTRY_ISNULL => Ok(JsonbValueRef::Null),
@@ -355,16 +314,7 @@ impl<'a> JsonbContainer<'a> {
         Ok(Some(self.decode_entry(je, start, end)?))
     }
 
-    pub fn array_get(&self, idx: usize) -> Result<Option<JsonbValueRef<'a>>, SiftError> {
-        if !self.is_array() || idx >= self.count {
-            return Ok(None);
-        }
-        let je = self.jentry(idx)?;
-        let (start, end) = self.entry_span(idx)?;
-        Ok(Some(self.decode_entry(je, start, end)?))
-    }
-
-    pub fn object_key_at(&self, idx: usize) -> Result<&'a [u8], SiftError> {
+    pub(crate) fn object_key_at(&self, idx: usize) -> Result<&'a [u8], SiftError> {
         if !self.is_object() || idx >= self.count {
             return Err(SiftError::CorruptData {
                 msg: format!("jsonb object key index {idx} out of bounds"),
@@ -382,7 +332,7 @@ impl<'a> JsonbContainer<'a> {
         Ok(&self.bytes[self.data_base + start..self.data_base + end])
     }
 
-    pub fn object_val_at(&self, idx: usize) -> Result<JsonbValueRef<'a>, SiftError> {
+    pub(crate) fn object_val_at(&self, idx: usize) -> Result<JsonbValueRef<'a>, SiftError> {
         if !self.is_object() || idx >= self.count {
             return Err(SiftError::CorruptData {
                 msg: format!("jsonb object value index {idx} out of bounds"),

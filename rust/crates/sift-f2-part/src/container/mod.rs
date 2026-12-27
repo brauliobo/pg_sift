@@ -4,8 +4,7 @@
 
 mod write;
 
-pub(crate) use write::{build_header_page, layout_sections, write_overflow_extlist};
-pub use write::{inline_small_sections, move_part_tail, write_part, write_part_in_memory};
+pub use write::write_part;
 
 use sift_f2_wire::page::{
     BLCKSZ, PageReader, SIFT_PAGE_PAYLOAD, SIFT_PART_ID_ANY, SiftPageType, crc32c, payload_bytes,
@@ -23,12 +22,9 @@ use sift_host::{CommitProof, RelHandle, SiftError};
 
 use crate::extlist::{SiftExtent, read_extlist};
 use crate::packed::open_packed_slot_from_page;
-use crate::sec_comp::{
-    SIFT_SEC_DECOMP_MAX, SecBlockDir, SiftSecCompression, check_blocked_section,
-    decompress_section_whole, validate_blocked_hdr,
-};
+use crate::sec_comp::{SecBlockDir, decompress_section_whole};
 use crate::wide::WidePart;
-use crate::{INVALID_BLOCK_NUMBER, PartHost, corrupt, invalid, range_within, unsupported};
+use crate::{INVALID_BLOCK_NUMBER, PartHost, corrupt, range_within, unsupported};
 
 /// One section input provided to [`write_part`] or [`write_part_in_memory`].
 #[derive(Clone, Debug)]
@@ -47,16 +43,6 @@ impl SecInput {
             data,
             inline_in_header: false,
         }
-    }
-
-    pub fn with_flags(mut self, flags: u16) -> Self {
-        self.flags = flags;
-        self
-    }
-
-    pub fn inline_in_header(mut self, inline: bool) -> Self {
-        self.inline_in_header = inline;
-        self
     }
 }
 
@@ -128,14 +114,6 @@ pub struct ByteRange {
     pub dst_off: u32,
 }
 
-/// Result of [`move_part_tail`].
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PartMoveResult {
-    pub header_blk: u32,
-    pub made: Vec<SiftExtent>,
-    pub freed: Vec<SiftExtent>,
-}
-
 /// Opened immutable Format 2.0–2.5 part (`SiftPart`).
 #[derive(Clone, Debug)]
 pub struct Part {
@@ -153,7 +131,7 @@ pub struct Part {
 
 impl Part {
     /// Binary-searches the sorted section directory for `tag`.
-    pub fn section(&self, tag: u16) -> Option<&SiftSecDirEntry> {
+    pub(crate) fn section(&self, tag: u16) -> Option<&SiftSecDirEntry> {
         self.secdir
             .binary_search_by_key(&tag, |e| e.tag)
             .ok()
@@ -167,7 +145,7 @@ impl Part {
     }
 
     #[inline]
-    pub const fn is_inline_stream(&self) -> bool {
+    pub(crate) const fn is_inline_stream(&self) -> bool {
         (self.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0
     }
 
@@ -200,7 +178,7 @@ impl Part {
     }
 
     /// Reads raw physical bytes from this part's `SIFT_PT_DATA` extents.
-    pub fn read_phys_bytes<H: PartHost>(
+    pub(crate) fn read_phys_bytes<H: PartHost>(
         &self,
         host: &H,
         rel: RelHandle,
@@ -261,75 +239,6 @@ impl Part {
         self.read_phys_bytes(host, rel, off, dst)
     }
 
-    /// Reads multiple logical ranges into `dst_base`, deduplicating physical page reads.
-    pub fn read_ranges<H: PartHost>(
-        &self,
-        host: &H,
-        rel: RelHandle,
-        ranges: &[ByteRange],
-        dst_base: &mut [u8],
-    ) -> Result<(), SiftError> {
-        if ranges.is_empty() {
-            return Ok(());
-        }
-        let limit = if self.is_inline_stream() {
-            self.inline_payload.len() as u64
-        } else {
-            self.hdr.stream_bytes
-        };
-        for r in ranges {
-            if !range_within(r.off, u64::from(r.len), limit) {
-                return Err(corrupt("part read_ranges out of stream bounds"));
-            }
-            let end = (r.dst_off as usize)
-                .checked_add(r.len as usize)
-                .ok_or_else(|| invalid("read_ranges dst overflow"))?;
-            if end > dst_base.len() {
-                return Err(invalid("read_ranges dst buffer too small"));
-            }
-        }
-        if let Some(wp) = &self.wide {
-            return wp.read_ranges(host, rel, self, ranges, dst_base);
-        }
-        if self.is_inline_stream() {
-            for r in ranges {
-                let d0 = r.dst_off as usize;
-                self.read_bytes(host, rel, r.off, &mut dst_base[d0..d0 + r.len as usize])?;
-            }
-            return Ok(());
-        }
-
-        let mut sorted = ranges.to_vec();
-        sorted.sort_by_key(|r| r.off);
-        let mut cached_blk = INVALID_BLOCK_NUMBER;
-        let mut raw = [0u8; BLCKSZ];
-        for r in sorted {
-            let mut off = r.off;
-            let mut rem = r.len as usize;
-            let mut done = 0usize;
-            while rem > 0 {
-                let page_idx = payload_page(off);
-                let in_page = payload_off(off);
-                let take = rem.min(SIFT_PAGE_PAYLOAD - in_page);
-                let blk = self.page_block(page_idx)?;
-                if blk != cached_blk {
-                    host.read_page(rel, blk, &mut raw)?;
-                    let pr = PageReader::open(&raw)?;
-                    pr.expect(SiftPageType::Data, self.hdr.part_gen, self.hdr.part_id)?;
-                    cached_blk = blk;
-                }
-                let pr = PageReader::open(&raw)?;
-                let data = pr.payload_capacity();
-                let d0 = r.dst_off as usize + done;
-                dst_base[d0..d0 + take].copy_from_slice(&data[in_page..in_page + take]);
-                off += take as u64;
-                rem -= take;
-                done += take;
-            }
-        }
-        Ok(())
-    }
-
     /// Reads raw (stored, possibly compressed) bytes of section `sec`.
     pub fn read_section_raw<H: PartHost>(
         &self,
@@ -362,32 +271,6 @@ impl Part {
         } else {
             self.read_bytes(host, rel, sec.off + off, dst)
         }
-    }
-
-    /// Returns logical (uncompressed) byte length of `sec`.
-    pub fn section_length<H: PartHost>(
-        &self,
-        host: &H,
-        rel: RelHandle,
-        sec: &SiftSecDirEntry,
-    ) -> Result<u64, SiftError> {
-        if (sec.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-            let mut hbuf = [0u8; sift_f2_wire::tags::SiftSecBlockHdr::WIRE_SIZE];
-            self.read_section_raw(host, rel, sec, 0, &mut hbuf)?;
-            let hdr = sift_f2_wire::tags::SiftSecBlockHdr::decode(&hbuf)?;
-            validate_blocked_hdr(sec, &hdr)?;
-            return Ok(hdr.raw_len);
-        }
-        if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-            let mut hbuf = [0u8; SiftSecCompression::WIRE_SIZE];
-            self.read_section_raw(host, rel, sec, 0, &mut hbuf)?;
-            let hdr = SiftSecCompression::decode(&hbuf)?;
-            if hdr.raw_len > SIFT_SEC_DECOMP_MAX || hdr.raw_len <= sec.len {
-                return Err(corrupt("invalid compressed section raw_len"));
-            }
-            return Ok(hdr.raw_len);
-        }
-        Ok(sec.len)
     }
 
     /// Opens an `SFBS` blocked section directory for random-access slice reads.
@@ -436,7 +319,7 @@ impl Part {
 
     /// Reads a logical slice `[off, off + dst.len())` from section `sec`.
     /// For `SFBS` blocked sections, decompresses ONLY the overlapping 64 KiB blocks.
-    pub fn read_section_bytes<H: PartHost>(
+    pub(crate) fn read_section_bytes<H: PartHost>(
         &self,
         host: &H,
         rel: RelHandle,
@@ -465,21 +348,6 @@ impl Part {
             return Ok(());
         }
         self.read_section_raw(host, rel, sec, off, dst)
-    }
-
-    /// Returns all physical extents owned by this part (header, extlist pages,
-    /// and data extents). Returns empty for packed parts.
-    pub fn owned_blocks(&self) -> Vec<SiftExtent> {
-        if self.is_packed || self.header_blk == INVALID_BLOCK_NUMBER {
-            return Vec::new();
-        }
-        let mut out = Vec::with_capacity(1 + self.extlist_pages.len() + self.extents.len());
-        out.push(SiftExtent::new(self.header_blk, 1));
-        for &blk in &self.extlist_pages {
-            out.push(SiftExtent::new(blk, 1));
-        }
-        out.extend_from_slice(&self.extents);
-        out
     }
 }
 
@@ -674,18 +542,6 @@ pub fn open_part<H: PartHost>(
     open_part_at(host, rel, header_blk, part_gen, part_id, None)
 }
 
-/// Opens a part stored in a specific slot of a `SIFT_PT_PACKED_PART` page.
-pub fn open_part_packed_slot<H: PartHost>(
-    host: &H,
-    rel: RelHandle,
-    packed_blk: u32,
-    part_gen: u64,
-    part_id: u32,
-    slot_hint: u8,
-) -> Result<Part, SiftError> {
-    open_part_at(host, rel, packed_blk, part_gen, part_id, Some(slot_hint))
-}
-
 fn open_part_at<H: PartHost>(
     host: &H,
     rel: RelHandle,
@@ -723,31 +579,4 @@ fn open_part_at<H: PartHost>(
         actual_part_id,
         false,
     )
-}
-
-/// Thoroughly verifies an opened part: every section CRC32C, every `SFBS`
-/// blocked section, every compressed section inflation, and wide streams if wide.
-pub fn verify_part<H: PartHost>(host: &H, rel: RelHandle, part: &Part) -> Result<(), SiftError> {
-    if let Some(wp) = &part.wide {
-        wp.check(host, rel, part)?;
-    }
-    for sec in &part.secdir {
-        if (sec.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-            check_blocked_section(host, sec, |off, dst| {
-                part.read_section_raw(host, rel, sec, off, dst)
-            })?;
-        } else if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
-            let _ = part.read_section(host, rel, sec.tag)?;
-        } else if (sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
-            let mut buf = vec![0u8; sec.len as usize];
-            part.read_section_raw(host, rel, sec, 0, &mut buf)?;
-            if crc32c(&buf) != sec.crc32c {
-                return Err(corrupt(format!(
-                    "section 0x{:04x} CRC32C mismatch during part verify",
-                    sec.tag
-                )));
-            }
-        }
-    }
-    Ok(())
 }

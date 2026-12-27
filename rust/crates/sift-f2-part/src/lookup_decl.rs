@@ -60,7 +60,7 @@ fn take_token<'a>(s: &'a str, tok: &str) -> Option<&'a str> {
 
 /// Parses one identifier matching `sift_ident_take` (`col/api/ident.h`).
 /// Returns `Ok((ident, rest))` or `Err(is_unclosed_quote)`.
-pub fn take_ident<'a>(s: &'a str, stops: &str) -> Result<(String, &'a str), bool> {
+pub(crate) fn take_ident<'a>(s: &'a str, stops: &str) -> Result<(String, &'a str), bool> {
     let s = skip_ws(s);
     let bytes = s.as_bytes();
     if bytes.is_empty() {
@@ -483,7 +483,7 @@ pub fn validate_legacy_dependencies(
 }
 
 /// Checks if a sorted `i64` slice overlaps `[lo, hi]` (`range_overlaps_sorted_pg`).
-pub fn sorted_i64_overlaps_range(keys: &[i64], lo: i64, hi: i64) -> bool {
+pub(crate) fn sorted_i64_overlaps_range(keys: &[i64], lo: i64, hi: i64) -> bool {
     if keys.is_empty() || lo > hi || keys[keys.len() - 1] < lo || keys[0] > hi {
         return false;
     }
@@ -513,7 +513,6 @@ pub const LOOKUP_IMPACT_UNUSED: u32 = 1 << 0;
 pub const LOOKUP_IMPACT_ENTITY: u32 = 1 << 1;
 pub const LOOKUP_IMPACT_MAPPING: u32 = 1 << 2;
 pub const LOOKUP_IMPACT_ROUTE_ONLY: u32 = 1 << 3;
-pub const LOOKUP_IMPACT_FULL: u32 = 1 << 4;
 
 pub fn lookup_impact_label(kinds: u32) -> &'static str {
     let ent = (kinds & LOOKUP_IMPACT_ENTITY) != 0;

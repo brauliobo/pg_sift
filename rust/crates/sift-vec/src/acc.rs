@@ -3,14 +3,11 @@
 //! Re-exports [`AccWide`], [`WelfordAcc`], [`FSumState`], [`NeumaierSum`], and [`FloatSumAcc`].
 
 use sift_host::SiftError;
-use sift_simd::agg as simd_agg;
 
-pub use crate::acc_wide::{AGGW_NAN, AccWide, MomKind, WelfordAcc};
+pub use crate::acc_wide::{AccWide, MomKind, WelfordAcc};
 use crate::argext::{ArgDir, ArgExt};
-use crate::batch::BatchSel;
 use crate::float_ord::{NanOp, f8_takes};
-pub use crate::fsum::{FSumState, FloatSumAcc, FloatSumMode, NeumaierSum, RawAcc32};
-use crate::vec::{BitMask2048, ColData, ColVec, STRVIEW_INLINE_MAX, Validity};
+pub use crate::fsum::{FloatSumAcc, FloatSumMode, RawAcc32};
 
 /// Typed extremum value stored by `MinMaxAcc`.
 #[derive(Clone, Debug, PartialEq)]
@@ -188,7 +185,7 @@ pub enum AvgAcc {
 }
 
 impl AvgAcc {
-    pub const fn new_int() -> Self {
+    pub(crate) const fn new_int() -> Self {
         Self::Int {
             count: 0,
             sum: 0,
@@ -200,7 +197,7 @@ impl AvgAcc {
         Self::Wide(AccWide::ZERO)
     }
 
-    pub const fn new_f64(mode: FloatSumMode, is_float4: bool) -> Self {
+    pub(crate) const fn new_f64(mode: FloatSumMode, is_float4: bool) -> Self {
         Self::F64(FloatSumAcc::new(mode, NanOp::for_agg(true, is_float4)))
     }
 
@@ -496,294 +493,6 @@ impl AggAcc {
             _ => Err(SiftError::Invariant {
                 msg: "cannot combine AggAcc of different kinds".to_owned(),
             }),
-        }
-    }
-
-    /// Folds active rows of `col` into `self`, using `sift-simd::agg` vectorized
-    /// reductions whenever applicable.
-    pub fn fold_batch(&mut self, col: &ColVec<'_>, sel: &BatchSel) -> Result<(), SiftError> {
-        if sel.is_empty() {
-            return Ok(());
-        }
-        let n = usize::from(sel.n_raw.min(col.len));
-        let (eff_mask, eff_count) = effective_valid_mask(col, sel, n);
-        let mask_opt = if eff_count as usize == n {
-            None
-        } else {
-            Some(eff_mask.words.as_slice())
-        };
-
-        match self {
-            Self::Count { count, nan_count } => {
-                *count += i64::from(eff_count);
-                if let crate::vec::NanMask::Bitmap(w) = col.data.nan_mask() {
-                    let mut nan_m = sel.mask;
-                    nan_m.bitand_assign(&BitMask2048 { words: *w }, n as u16);
-                    let nc = i64::from(nan_m.popcount_prefix(n as u16));
-                    *nan_count += nc;
-                    *count += nc;
-                }
-                Ok(())
-            }
-            Self::SumI64 {
-                count,
-                sum,
-                nan_count,
-            }
-            | Self::SumI128 {
-                count,
-                sum,
-                nan_count,
-            } => fold_sum_int(
-                col, sel, n, &eff_mask, mask_opt, eff_count, count, sum, nan_count,
-            ),
-            Self::SumWide(w) => fold_sum_wide(col, sel, w),
-            Self::SumF64(fs) => fold_sum_f64(col, sel, n, mask_opt, eff_count, fs),
-            Self::Avg(avg) => match avg {
-                AvgAcc::Int {
-                    count,
-                    sum,
-                    nan_count,
-                } => fold_sum_int(
-                    col, sel, n, &eff_mask, mask_opt, eff_count, count, sum, nan_count,
-                ),
-                AvgAcc::Wide(w) => fold_sum_wide(col, sel, w),
-                AvgAcc::F64(fs) => fold_sum_f64(col, sel, n, mask_opt, eff_count, fs),
-            },
-            Self::Min(mm) | Self::Max(mm) => fold_minmax(col, sel, n, mask_opt, eff_count, mm),
-            Self::BoolAnd { count, val } => {
-                for r in sel.iter() {
-                    if let Some(b) = col.int_at(usize::from(r)) {
-                        let bv = b != 0;
-                        *val = if *count == 0 { bv } else { *val && bv };
-                        *count += 1;
-                    }
-                }
-                Ok(())
-            }
-            Self::BoolOr { count, val } => {
-                for r in sel.iter() {
-                    if let Some(b) = col.int_at(usize::from(r)) {
-                        let bv = b != 0;
-                        *val = if *count == 0 { bv } else { *val || bv };
-                        *count += 1;
-                    }
-                }
-                Ok(())
-            }
-            Self::Var { state, .. } | Self::Stddev { state, .. } => {
-                for r in sel.iter() {
-                    if let Some(x) = col.f64_at(usize::from(r)) {
-                        state.add(x);
-                    }
-                }
-                Ok(())
-            }
-            Self::ArgExt(_) => Err(SiftError::InvalidParam {
-                msg: "ArgExt requires two columns (val, cmp); call ArgExt::fold_batch directly"
-                    .to_owned(),
-            }),
-        }
-    }
-}
-
-fn effective_valid_mask(col: &ColVec<'_>, sel: &BatchSel, n: usize) -> (BitMask2048, u16) {
-    let mut m = sel.mask;
-    let n16 = n as u16;
-    m.mask_tail(n16);
-    if let Validity::Bitmap(v) = col.valid {
-        let vm = BitMask2048 { words: *v };
-        m.bitand_assign(&vm, n16);
-    }
-    let cnt = m.popcount_prefix(n16);
-    (m, cnt)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn fold_sum_int(
-    col: &ColVec<'_>,
-    sel: &BatchSel,
-    n: usize,
-    eff_mask: &BitMask2048,
-    mask_opt: Option<&[u64]>,
-    eff_count: u16,
-    count: &mut i64,
-    sum: &mut i128,
-    nan_count: &mut i64,
-) -> Result<(), SiftError> {
-    if col.data.nan_mask().is_present() {
-        for r in sel.iter() {
-            if col.nan_at(usize::from(r)) {
-                *nan_count += 1;
-            }
-        }
-    }
-    match col.data {
-        ColData::I64(vals) | ColData::Num64 { vals, .. } => {
-            *sum = sum.wrapping_add(simd_agg::sum_i64(&vals[..n], mask_opt));
-            *count += i64::from(eff_count);
-            Ok(())
-        }
-        ColData::I32(vals) => {
-            let mut s = 0i128;
-            for r in eff_mask.iter_ones(n as u16) {
-                s += i128::from(vals[usize::from(r)]);
-            }
-            *sum = sum.wrapping_add(s);
-            *count += i64::from(eff_count);
-            Ok(())
-        }
-        ColData::Num128 { vals, .. } => {
-            let mut s = 0i128;
-            for r in eff_mask.iter_ones(n as u16) {
-                s = s.wrapping_add(vals[usize::from(r)]);
-            }
-            *sum = sum.wrapping_add(s);
-            *count += i64::from(eff_count);
-            Ok(())
-        }
-        _ => {
-            for r in sel.iter() {
-                let idx = usize::from(r);
-                if col.nan_at(idx) {
-                    *nan_count += 1;
-                } else if let Some(x) = col.int_at(idx) {
-                    *sum = sum.wrapping_add(i128::from(x));
-                    *count += 1;
-                } else if let Some(x) = col.i128_at(idx) {
-                    *sum = sum.wrapping_add(x);
-                    *count += 1;
-                }
-            }
-            Ok(())
-        }
-    }
-}
-
-fn fold_sum_wide(col: &ColVec<'_>, sel: &BatchSel, w: &mut AccWide) -> Result<(), SiftError> {
-    for r in sel.iter() {
-        let idx = usize::from(r);
-        if col.nan_at(idx) {
-            w.add_nan();
-            continue;
-        }
-        if !col.valid_at(idx) {
-            continue;
-        }
-        match col.data {
-            ColData::Num256 { vals, .. } => w.add_num256(&vals[idx])?,
-            ColData::Num128 { vals, .. } => w.add_i128(vals[idx])?,
-            ColData::Num64 { vals, .. } | ColData::I64(vals) => w.add_i64(vals[idx])?,
-            ColData::I32(vals) => w.add_i64(i64::from(vals[idx]))?,
-            _ => {
-                if let Some(x) = col.int_at(idx) {
-                    w.add_i64(x)?;
-                } else if let Some(x) = col.i128_at(idx) {
-                    w.add_i128(x)?;
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-fn fold_sum_f64(
-    col: &ColVec<'_>,
-    sel: &BatchSel,
-    n: usize,
-    mask_opt: Option<&[u64]>,
-    eff_count: u16,
-    fs: &mut FloatSumAcc,
-) -> Result<(), SiftError> {
-    if let ColData::F64(vals) = col.data {
-        return fs.fold_slice(&vals[..n], mask_opt, i64::from(eff_count));
-    }
-    for r in sel.iter() {
-        if let Some(x) = col.f64_at(usize::from(r)) {
-            fs.add(x)?;
-        }
-    }
-    Ok(())
-}
-
-fn fold_minmax(
-    col: &ColVec<'_>,
-    sel: &BatchSel,
-    n: usize,
-    mask_opt: Option<&[u64]>,
-    eff_count: u16,
-    mm: &mut MinMaxAcc,
-) -> Result<(), SiftError> {
-    if col.data.nan_mask().is_present() {
-        for r in sel.iter() {
-            if col.nan_at(usize::from(r)) {
-                mm.offer_numeric_nan();
-            }
-        }
-    }
-    match col.data {
-        ColData::I64(vals) | ColData::Num64 { vals, .. } => {
-            if let Some((lo, hi)) = simd_agg::minmax_i64(&vals[..n], mask_opt) {
-                let best = if mm.is_min { lo } else { hi };
-                let prev = mm.count;
-                mm.offer_i64(best);
-                mm.count = prev + i64::from(eff_count);
-            }
-            Ok(())
-        }
-        ColData::F64(vals) => {
-            if let Some((lo, hi)) = simd_agg::minmax_f64(&vals[..n], mask_opt) {
-                let best = if mm.is_min { lo } else { hi };
-                let prev = mm.count;
-                mm.offer_f64(best);
-                mm.count = prev + i64::from(eff_count);
-            }
-            Ok(())
-        }
-        ColData::I32(vals) => {
-            for r in sel.iter() {
-                let idx = usize::from(r);
-                if col.valid_at(idx) {
-                    mm.offer_i64(i64::from(vals[idx]));
-                }
-            }
-            Ok(())
-        }
-        ColData::Num128 { vals, .. } => {
-            for r in sel.iter() {
-                let idx = usize::from(r);
-                if col.valid_at(idx) {
-                    mm.offer_i128(vals[idx]);
-                }
-            }
-            Ok(())
-        }
-        ColData::Str(_) | ColData::Dict32 { .. } => {
-            let mut buf = [0u8; STRVIEW_INLINE_MAX];
-            for r in sel.iter() {
-                if let Some(s) = col.str_at(usize::from(r), &mut buf) {
-                    mm.offer_bytes(s);
-                }
-            }
-            Ok(())
-        }
-        _ => {
-            let mut buf = [0u8; STRVIEW_INLINE_MAX];
-            for r in sel.iter() {
-                let idx = usize::from(r);
-                if col.nan_at(idx) {
-                    mm.offer_numeric_nan();
-                } else if let Some(x) = col.int_at(idx) {
-                    mm.offer_i64(x);
-                } else if let Some(x) = col.f64_at(idx) {
-                    mm.offer_f64(x);
-                } else if let Some(x) = col.i128_at(idx) {
-                    mm.offer_i128(x);
-                } else if let Some(s) = col.str_at(idx, &mut buf) {
-                    mm.offer_bytes(s);
-                }
-            }
-            Ok(())
         }
     }
 }

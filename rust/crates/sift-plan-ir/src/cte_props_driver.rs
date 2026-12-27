@@ -15,8 +15,8 @@ use crate::pg_ast::{
 
 /// `SiftCteSpineProof` values matching `src/agg/plan/ffi.h`.
 pub const SPINE_NONEMPTY: u8 = 0;
-pub const SPINE_DISTINCT: u8 = 1;
-pub const SPINE_NONCONSTANT: u8 = 2;
+pub(crate) const SPINE_DISTINCT: u8 = 1;
+pub(crate) const SPINE_NONCONSTANT: u8 = 2;
 
 /// Checks whether a `date_trunc` unit string is year or finer (ASCII case-insensitive).
 pub fn is_trunc_unit_year_or_finer(unit: &str) -> bool {

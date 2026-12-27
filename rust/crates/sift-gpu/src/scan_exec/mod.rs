@@ -17,39 +17,38 @@ use crate::scan_plan::{
 };
 use crate::vk_types::{SIFT_VK_RETRY_WORDS, SIFT_VK_SHARED_ANY, vk_dense_groups};
 
-pub const SIFT_VK_UNGROUPED: u32 = 0;
-pub const SIFT_VK_DENSE: u32 = 1;
-pub const SIFT_VK_HASH: u32 = 2;
+pub(crate) const SIFT_VK_UNGROUPED: u32 = 0;
+pub(crate) const SIFT_VK_HASH: u32 = 2;
 pub const SIFT_VK_TOPN: u32 = 3;
 
-pub const SIFT_VK_FIN_GROUPS: u32 = 0;
-pub const SIFT_VK_FIN_COUNT: u32 = 1;
-pub const SIFT_VK_FIN_DENSE_COUNT: u32 = 2;
-pub const SIFT_VK_FIN_TOPK: u32 = 3;
+pub(crate) const SIFT_VK_FIN_GROUPS: u32 = 0;
+pub(crate) const SIFT_VK_FIN_COUNT: u32 = 1;
+pub(crate) const SIFT_VK_FIN_DENSE_COUNT: u32 = 2;
+pub(crate) const SIFT_VK_FIN_TOPK: u32 = 3;
 
 pub const GPU_MODE_OFF: i32 = 0;
 pub const GPU_MODE_AUTO: i32 = 1;
 pub const GPU_MODE_ON: i32 = 2;
 
-pub const CACHE_USE: f64 = 0.75;
-pub const GRANULES_PER_JOB_SHARED: u32 = 16_384;
-pub const GRANULES_PER_JOB_LOCAL: u32 = 16_384;
-pub const TOPK_MAX: u32 = 1_024;
-pub const GPU_LOCAL_BATCH_BYTES: u64 = 16 << 20;
+pub(crate) const CACHE_USE: f64 = 0.75;
+pub(crate) const GRANULES_PER_JOB_SHARED: u32 = 16_384;
+pub(crate) const GRANULES_PER_JOB_LOCAL: u32 = 16_384;
+pub(crate) const TOPK_MAX: u32 = 1_024;
+pub(crate) const GPU_LOCAL_BATCH_BYTES: u64 = 16 << 20;
 
 pub const VK_OK: u32 = 0;
-pub const VK_OVERFLOW: u32 = 5;
+pub(crate) const VK_OVERFLOW: u32 = 5;
 pub const VK_PROG_ERROR: u32 = 6;
 pub const VK_NEED_BYTES: u32 = 7;
-pub const VK_PARTIAL: u32 = 10;
+pub(crate) const VK_PARTIAL: u32 = 10;
 
 pub const RES_PART_ACC: u32 = 0;
 pub const RES_PART_CAND: u32 = 1;
 pub const RES_PART_RETRY: u32 = 2;
 
-pub const JOB_MAIN: u32 = 0;
-pub const JOB_DIST: u32 = 1;
-pub const JOB_PRIME: u32 = 2;
+pub(crate) const JOB_MAIN: u32 = 0;
+pub(crate) const JOB_DIST: u32 = 1;
+pub(crate) const JOB_PRIME: u32 = 2;
 
 /// Static program error descriptor (`raise_program_error` in `scan.c`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -235,7 +234,7 @@ pub enum GpuDriveOutcome {
 }
 
 /// Outcome of `emit_unit`: `(skip, g0, g1, nops, npool, emit_err)`.
-pub type EmitUnitInfo = (bool, u32, u32, u32, u32, String);
+pub(crate) type EmitUnitInfo = (bool, u32, u32, u32, u32, String);
 
 /// Streaming chunk payload handed to the driver during `run_job_range`.
 #[derive(Debug)]

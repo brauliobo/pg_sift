@@ -264,7 +264,7 @@ fn promote_bq_to_indexqual(
     Ok(0)
 }
 
-pub type OptionalPlan = (Vec<u64>, Vec<u64>, i32);
+pub(crate) type OptionalPlan = (Vec<u64>, Vec<u64>, i32);
 
 /// Safe Rust orchestration of `sift_agg_qual_plan_optional`.
 pub fn run_plan_optional(

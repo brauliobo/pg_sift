@@ -62,7 +62,7 @@ pub struct VisitedState {
 
 /// Per-frame state of an active `walk_level` recursion in safe Rust.
 #[derive(Clone, Debug)]
-pub struct LevelFrame {
+pub(crate) struct LevelFrame {
     pub visit_id: u32,
     pub copies_before: i32,
     pub q_flags: u64,
@@ -146,18 +146,18 @@ impl LevelFrame {
     }
 
     #[inline]
-    pub fn skip_tlist(&self) -> bool {
+    pub(crate) fn skip_tlist(&self) -> bool {
         self.direct == 0 && !self.uncovered && self.all_bar && self.has_bar
     }
 
     #[inline]
-    pub fn quiet_barrier(&self, quiet_body: bool) -> bool {
+    pub(crate) fn quiet_barrier(&self, quiet_body: bool) -> bool {
         quiet_body
             && ((!self.rtable_reads && !self.sw_reads)
                 || (self.direct == 0 && self.all_qbar && self.has_qbar))
     }
 
-    pub fn push_unique_mat_dep(&mut self, id: u64) {
+    pub(crate) fn push_unique_mat_dep(&mut self, id: u64) {
         if !self.local_mat_deps.contains(&id) {
             self.local_mat_deps.push(id);
         }
@@ -321,7 +321,7 @@ impl CteReadSession {
     }
 
     /// Pops frame on fold failure (`sift_cte_folded_query_cached == NULL`).
-    pub fn mark_fold_failed(&mut self) {
+    pub(crate) fn mark_fold_failed(&mut self) {
         self.frames.pop();
         self.other_raises = true;
         self.all_covered = false;
@@ -407,14 +407,14 @@ impl CteReadSession {
     }
 
     /// Marks `other_raises` when an uncovered direct reader may read a raising col.
-    pub fn note_uncovered_reads(&mut self, rall: bool, read_cols: &[i32]) {
+    pub(crate) fn note_uncovered_reads(&mut self, rall: bool, read_cols: &[i32]) {
         if rall || read_cols.iter().any(|c| self.raising.contains(c)) {
             self.other_raises = true;
         }
     }
 
     /// Updates exact-reader tracking metadata after `sift_cte_note_exact_reader`.
-    pub fn sync_exact_reader(&mut self, union_owner: u64, union_arms: i32, mixed: bool) {
+    pub(crate) fn sync_exact_reader(&mut self, union_owner: u64, union_arms: i32, mixed: bool) {
         self.exact_union_owner = union_owner;
         self.exact_union_arms = union_arms;
         self.exact_mixed_readers = mixed;
@@ -422,7 +422,7 @@ impl CteReadSession {
 
     /// Records the outcome of walking an `rtable` child (subquery, inlined CTE, or mat CTE ref).
     #[allow(clippy::too_many_arguments)]
-    pub fn note_rtable_child(
+    pub(crate) fn note_rtable_child(
         &mut self,
         rti: i32,
         is_subquery: bool,
@@ -501,7 +501,7 @@ impl CteReadSession {
 
     /// Records the outcome of walking a materialized CTE in `q->cteList`.
     #[allow(clippy::too_many_arguments)]
-    pub fn note_cte_child(
+    pub(crate) fn note_cte_child(
         &mut self,
         cte_id: u64,
         cte_uncond: bool,
@@ -545,7 +545,7 @@ impl CteReadSession {
     }
 
     /// Notes sublink walk outcome and returns `(check_mat_barrier, skip_own_tlist, rest_covered, need_own_raises)`.
-    pub fn note_post_sublinks(
+    pub(crate) fn note_post_sublinks(
         &mut self,
         sw_uncovered: bool,
         sw_raises: u8,
@@ -589,7 +589,7 @@ impl CteReadSession {
     }
 
     /// Notes whether a materialized barrier matched `mat_bar_ctes` and folds `cte_unexcused`.
-    pub fn note_mat_barrier(&mut self, mbar_id: u64) -> bool {
+    pub(crate) fn note_mat_barrier(&mut self, mbar_id: u64) -> bool {
         let Some(fr) = self.frames.last_mut() else {
             return false;
         };
@@ -644,7 +644,7 @@ impl CteReadSession {
     }
 
     /// Fallback branch after `quiet_own_raises_ok` returned false (or was skipped).
-    pub fn eval_frame_own_fallback(
+    pub(crate) fn eval_frame_own_fallback(
         &mut self,
         from_one_ref: bool,
         pre_scan_raises: bool,
@@ -683,7 +683,7 @@ impl CteReadSession {
     }
 
     /// Records the outcome of `sift_cte_quiet_own_raises_ok`.
-    pub fn record_quiet_own_result(
+    pub(crate) fn record_quiet_own_result(
         &mut self,
         exact_fold: bool,
         where_float_fold: bool,
@@ -711,14 +711,14 @@ impl CteReadSession {
     }
 
     /// Marks `own_unexcused = true` on the active frame.
-    pub fn mark_own_unexcused(&mut self) {
+    pub(crate) fn mark_own_unexcused(&mut self) {
         if let Some(fr) = self.frames.last_mut() {
             fr.own_unexcused = true;
         }
     }
 
     /// Marks `uncond_reach = true` (and `where_covered` if `uncond && where_raises`).
-    pub fn note_from_covers_uncond(&mut self) {
+    pub(crate) fn note_from_covers_uncond(&mut self) {
         if let Some(fr) = self.frames.last_mut() {
             fr.uncond_reach = true;
             if fr.uncond && self.where_raises {
@@ -855,7 +855,7 @@ impl CteReadSession {
     }
 
     /// Accessor for active frame's `lat_raising_rtis`, `read_rtis`, `read_ctes`, `mat_bar_ctes`, `local_mat_deps`, `raising_readers`.
-    pub fn active_frame(&self) -> Option<&LevelFrame> {
+    pub(crate) fn active_frame(&self) -> Option<&LevelFrame> {
         self.frames.last()
     }
 

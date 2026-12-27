@@ -5,11 +5,11 @@ use sift_abi::agg::{
     SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 
-pub const SIFT_PM_HAS_NAN: u32 = 1 << 0;
-pub const SIFT_PM_HAS_PINF: u32 = 1 << 1;
-pub const SIFT_PM_HAS_NINF: u32 = 1 << 2;
-pub const SIFT_PM_HAS_NONNAN: u32 = 1 << 6;
-pub const SIFT_PM_SUM_NEG_ZERO: u32 = 1 << 7;
+pub(crate) const SIFT_PM_HAS_NAN: u32 = 1 << 0;
+pub(crate) const SIFT_PM_HAS_PINF: u32 = 1 << 1;
+pub(crate) const SIFT_PM_HAS_NINF: u32 = 1 << 2;
+pub(crate) const SIFT_PM_HAS_NONNAN: u32 = 1 << 6;
+pub(crate) const SIFT_PM_SUM_NEG_ZERO: u32 = 1 << 7;
 
 /// Safe Rust view of an integer `SiftPreaggMeasure`.
 #[derive(Copy, Clone, Debug, Default)]
@@ -57,7 +57,7 @@ pub fn float_sum_overflowed(agg_kind: u32, is_float: bool, m: FloatMeasInput) ->
 
 /// Decides compensated float64 sum/avg inputs for `float_sum_acc`.
 #[inline]
-pub fn float_sum_acc_decision(
+pub(crate) fn float_sum_acc_decision(
     m: FloatMeasInput,
     avg: bool,
     nan_val: f64,

@@ -1,12 +1,12 @@
 //! Pure-Rust integer stream codecs for `SiftAggExt` and `SiftAggSpec`
 //! (`src/agg/inset/spec_host.c`).
 
-pub const MAX_KEYS: usize = 32;
-pub const MAX_DCOLS: usize = 8;
-pub const STAR_MAX_KEYS: usize = 8;
-pub const STAR_MAX_PAY: usize = 16;
-pub const XELEM_COLS: usize = 16;
-pub const XCMPS: usize = 4;
+pub(crate) const MAX_KEYS: usize = 32;
+pub(crate) const MAX_DCOLS: usize = 8;
+pub(crate) const STAR_MAX_KEYS: usize = 8;
+pub(crate) const STAR_MAX_PAY: usize = 16;
+pub(crate) const XELEM_COLS: usize = 16;
+pub(crate) const XCMPS: usize = 4;
 
 /// Portable mirror of `SiftAggCol` (44 bytes).
 #[repr(C)]

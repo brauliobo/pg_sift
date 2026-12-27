@@ -4,7 +4,6 @@
 //! and planner index metadata (`src/col/api/{schema.h,leaf.h,meta.h}`).
 
 use sift_abi::bytes::{i16_at, u16_at, u32_at};
-use sift_abi::col::{SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_OVF_MAX};
 use sift_host::SiftError;
 
 use crate::format::{SIFT_COL_MAX_COLS, SIFT_COL_MAX_LANES};
@@ -21,49 +20,9 @@ pub use sift_abi::col::{
 /// Shape head kinds (`SIFT_COL_SHAPE_*`).
 pub const SIFT_COL_SHAPE_RANGE: u8 = 1;
 pub const SIFT_COL_SHAPE_INET: u8 = 2;
-pub const SIFT_COL_ARRLEN_LANES: u8 = 3;
 
 /// JSON / overflow value type tags (`SIFT_COLTAG_*` in `src/col/api/leaf.h`).
 pub use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
-
-/// Exact integer boundary for IEEE-754 `f64` (`2^53`).
-pub const SIFT_F8_EXACT_INT: f64 = 9_007_199_254_740_992.0;
-
-#[inline]
-pub fn f8_exact_int(v: f64) -> bool {
-    v > -SIFT_F8_EXACT_INT && v < SIFT_F8_EXACT_INT && v == (v as i64) as f64
-}
-
-/// Order-preserving 64-bit key of an IEEE-754 `f64` (`sift_col_f8_key`).
-///
-/// Preserves `-0.0` (`-1`) vs `+0.0` (`0`) and canonicalizes every `NaN` above `+Inf`.
-#[inline]
-pub fn f8_to_key(f: f64) -> i64 {
-    let b = if f.is_nan() {
-        0x7FF8_0000_0000_0000u64
-    } else {
-        f.to_bits()
-    };
-    let mask = ((b as i64) >> 63) as u64 >> 1;
-    (b ^ mask) as i64
-}
-
-/// Inverse of [`f8_to_key`] (`sift_col_f8_from_key`).
-#[inline]
-pub fn f8_from_key(key: i64) -> f64 {
-    let mask = (key >> 63) as u64 >> 1;
-    let b = (key as u64) ^ mask;
-    f64::from_bits(b)
-}
-
-/// Order-preserving 8-byte prefix key of a byte slice (`sift_col_str_prefix`).
-#[inline]
-pub fn str_prefix_key(s: &[u8]) -> i64 {
-    let mut b = [0u8; 8];
-    let take = s.len().min(8);
-    b[..take].copy_from_slice(&s[..take]);
-    (u64::from_be_bytes(b) ^ (1u64 << 63)) as i64
-}
 
 /// Leaf structural kind (`SiftColKind`).
 #[repr(u8)]
@@ -106,11 +65,6 @@ impl ColStore {
             5 => Some(Self::Var),
             _ => None,
         }
-    }
-
-    #[inline]
-    pub const fn is_float(self) -> bool {
-        matches!(self, Self::F4 | Self::F8)
     }
 }
 
@@ -193,30 +147,6 @@ pub struct ColDef {
 }
 
 impl ColDef {
-    /// Constructs a plain top-level scalar leaf definition.
-    pub fn scalar(
-        id: i16,
-        attno: i16,
-        store: ColStore,
-        col_type: ColType,
-        name: impl Into<String>,
-    ) -> Self {
-        Self {
-            id,
-            parent: -1,
-            kind: ColKind::Scalar,
-            store,
-            flags: 0,
-            attno,
-            col_type,
-            path: String::new(),
-            scale: 0,
-            lanes: 0,
-            lane: 0,
-            name: Some(name.into()),
-        }
-    }
-
     /// Constructs a top-level `Group` leaf (element counts of an array of objects).
     pub fn group(id: i16, attno: i16, path: impl Into<String>, name: impl Into<String>) -> Self {
         Self {
@@ -236,12 +166,12 @@ impl ColDef {
     }
 
     #[inline]
-    pub fn has_path(&self) -> bool {
+    pub(crate) fn has_path(&self) -> bool {
         !self.path.is_empty()
     }
 
     #[inline]
-    pub fn has_kinds(&self) -> bool {
+    pub(crate) fn has_kinds(&self) -> bool {
         self.store != ColStore::Var
             && self.has_path()
             && self.lane == 0
@@ -249,12 +179,7 @@ impl ColDef {
     }
 
     #[inline]
-    pub const fn is_wide(&self) -> bool {
-        self.lanes > 1
-    }
-
-    #[inline]
-    pub const fn is_image(&self) -> bool {
+    pub(crate) const fn is_image(&self) -> bool {
         matches!(
             self.col_type,
             ColType::Varlena | ColType::Macaddr | ColType::Macaddr8 | ColType::Timetz
@@ -263,12 +188,7 @@ impl ColDef {
     }
 
     #[inline]
-    pub fn is_present(&self) -> bool {
-        self.path.len() > 8 && self.path.ends_with("#present")
-    }
-
-    #[inline]
-    pub const fn needs_wide(&self) -> bool {
+    pub(crate) const fn needs_wide(&self) -> bool {
         self.lanes > 0
             || self.lane > 0
             || matches!(
@@ -279,7 +199,7 @@ impl ColDef {
     }
 
     #[inline]
-    pub const fn shape_kind(&self) -> u8 {
+    pub(crate) const fn shape_kind(&self) -> u8 {
         if self.lane != 0
             || !matches!(self.col_type, ColType::Varlena)
             || (self.flags & SIFT_COLD_SHAPE) == 0
@@ -292,50 +212,6 @@ impl ColDef {
             SIFT_COL_SHAPE_RANGE
         } else {
             0
-        }
-    }
-
-    #[inline]
-    pub const fn is_arrlen_head(&self) -> bool {
-        matches!(self.col_type, ColType::Varlena)
-            && self.lanes == SIFT_COL_ARRLEN_LANES
-            && (self.flags & SIFT_COLD_SHAPE) == 0
-    }
-
-    #[inline]
-    pub const fn value_lanes(&self) -> u8 {
-        if self.is_arrlen_head() || self.shape_kind() != 0 || self.lanes < 2 {
-            1
-        } else {
-            self.lanes
-        }
-    }
-
-    #[inline]
-    pub fn datum_ok(&self, nleaves: u8) -> bool {
-        if self.lane != 0
-            || self.kind != ColKind::Scalar
-            || (self.flags & (SIFT_COLD_DERIVED | SIFT_COLD_NOIMAGE)) != 0
-            || !self.path.is_empty()
-            || nleaves < self.value_lanes()
-        {
-            return false;
-        }
-        match self.col_type {
-            ColType::Money
-            | ColType::Time
-            | ColType::Enum
-            | ColType::Numeric
-            | ColType::Interval => true,
-            ColType::Text
-            | ColType::Uuid
-            | ColType::Bytea
-            | ColType::Varlena
-            | ColType::Macaddr
-            | ColType::Macaddr8
-            | ColType::Timetz
-            | ColType::Other => self.store == ColStore::Str,
-            _ => false,
         }
     }
 }
@@ -449,52 +325,6 @@ impl ColSchema {
         self.cols.len()
     }
 
-    #[inline]
-    pub fn children_of(&self, group_id: usize) -> &[i16] {
-        if group_id + 1 >= self.child_off.len() {
-            return &[];
-        }
-        &self.children[self.child_off[group_id]..self.child_off[group_id + 1]]
-    }
-
-    pub fn nconn(&self) -> usize {
-        self.cols
-            .iter()
-            .filter(|d| (d.flags & SIFT_COLD_FOUND) != 0)
-            .count()
-    }
-
-    pub fn nscope(&self) -> usize {
-        self.cols
-            .iter()
-            .filter(|d| (d.flags & SIFT_COLD_SCOPE) != 0)
-            .count()
-    }
-
-    /// Serializes the `COLS` schema section (`sift_cschema_serialize`).
-    pub fn serialize(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        out.extend_from_slice(&SCHEMA_MAGIC.to_le_bytes());
-        out.extend_from_slice(&(self.cols.len() as u32).to_le_bytes());
-        out.extend_from_slice(&self.hash.to_le_bytes());
-        for d in &self.cols {
-            out.extend_from_slice(&d.id.to_le_bytes());
-            out.extend_from_slice(&d.parent.to_le_bytes());
-            out.push(d.kind as u8);
-            out.push(d.store as u8);
-            out.extend_from_slice(&d.flags.to_le_bytes());
-            out.extend_from_slice(&d.attno.to_le_bytes());
-            out.push(d.col_type as u8);
-            out.push(d.scale);
-            out.push(d.lanes);
-            out.push(d.lane);
-            let pb = d.path.as_bytes();
-            out.extend_from_slice(&(pb.len() as u16).to_le_bytes());
-            out.extend_from_slice(pb);
-        }
-        out
-    }
-
     /// Parses a `COLS` schema section (`sift_cschema_parse`).
     pub fn parse(data: &[u8]) -> Result<Self, SiftError> {
         let bad = |msg: String| SiftError::CorruptIndex {
@@ -561,25 +391,6 @@ impl ColSchema {
         }
         Ok(schema)
     }
-
-    /// Returns true if `other` has the exact same leaf structure (ignoring display names).
-    pub fn same_leaves(&self, other: &Self) -> bool {
-        if self.cols.len() != other.cols.len() || self.hash != other.hash {
-            return false;
-        }
-        self.cols.iter().zip(other.cols.iter()).all(|(a, b)| {
-            a.id == b.id
-                && a.parent == b.parent
-                && a.kind == b.kind
-                && a.store == b.store
-                && a.attno == b.attno
-                && a.col_type == b.col_type
-                && a.scale == b.scale
-                && a.lanes == b.lanes
-                && a.lane == b.lane
-                && a.path == b.path
-        })
-    }
 }
 
 fn compute_schema_hash(defs: &[ColDef]) -> u32 {
@@ -638,36 +449,6 @@ impl ColValue {
         }
     }
 
-    pub const fn json_null() -> Self {
-        Self {
-            scalar: None,
-            lo: 0,
-            overflow: false,
-            extra_payload: None,
-            tag: SIFT_COLTAG_JNULL,
-        }
-    }
-
-    pub const fn int(v: i64) -> Self {
-        Self {
-            scalar: Some(ColScalar::Int(v)),
-            lo: 0,
-            overflow: false,
-            extra_payload: None,
-            tag: SIFT_COLTAG_UNKNOWN,
-        }
-    }
-
-    pub const fn wide_int(hi: i64, lo: i64) -> Self {
-        Self {
-            scalar: Some(ColScalar::Int(hi)),
-            lo,
-            overflow: false,
-            extra_payload: None,
-            tag: SIFT_COLTAG_UNKNOWN,
-        }
-    }
-
     pub const fn float(v: f64) -> Self {
         Self {
             scalar: Some(ColScalar::Float(v)),
@@ -685,16 +466,6 @@ impl ColValue {
             overflow: false,
             extra_payload: None,
             tag: SIFT_COLTAG_UNKNOWN,
-        }
-    }
-
-    pub fn overflow_with(tag: u8, payload: Option<Vec<u8>>) -> Self {
-        Self {
-            scalar: None,
-            lo: 0,
-            overflow: true,
-            extra_payload: payload,
-            tag,
         }
     }
 
@@ -726,58 +497,7 @@ impl ColValue {
             _ => None,
         }
     }
-
-    /// Key-domain `i64` representation for `Int`/`F4`/`F8` values.
-    #[inline]
-    pub fn key_i64(&self) -> Option<i64> {
-        match self.scalar {
-            Some(ColScalar::Int(v)) => Some(v),
-            Some(ColScalar::Float(f)) => Some(f8_to_key(f)),
-            _ => None,
-        }
-    }
-
-    /// Validates `tag` invariants (`sift_col_tag_valid`).
-    #[inline]
-    pub const fn tag_valid(&self) -> bool {
-        if self.tag == SIFT_COLTAG_UNSURE || self.tag == SIFT_COLTAG_UNKNOWN {
-            return true;
-        }
-        if self.overflow {
-            self.tag <= SIFT_COLTAG_OVF_MAX
-        } else if self.is_null() {
-            self.tag == SIFT_COLTAG_JNULL
-        } else {
-            self.tag <= SIFT_COLTAG_BOOLEAN
-        }
-    }
 }
-
-/// One row to index (`SiftColRow`), with heap key `tid = (block << 16) | offset`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ColRow {
-    pub tid: u64,
-    pub vals: Vec<ColValue>,
-    /// Per-leaf element vectors (populated only for child leaves of `Group` leaves).
-    pub elems: Vec<Vec<ColValue>>,
-}
-
-impl ColRow {
-    pub fn new(tid: u64, vals: Vec<ColValue>) -> Self {
-        let n = vals.len();
-        Self {
-            tid,
-            vals,
-            elems: vec![Vec::new(); n],
-        }
-    }
-}
-
-/// Connection/scope journal stamp (`SiftConnStamp`, 16 bytes on disk).
-pub const SIFT_CONN_STAMP_HORIZON: u32 = 1;
-pub const SIFT_CONN_STAMP_CLEAN: u32 = 2;
-pub const SIFT_CONN_STAMP_HORIZON_SHIFT: u32 = 2;
-pub const SIFT_CONN_STAMP_HORIZON_MASK: u32 = (1u32 << 30) - 1;
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ConnStamp {
@@ -786,84 +506,4 @@ pub struct ConnStamp {
     pub reserved: u32,
 }
 
-impl ConnStamp {
-    #[inline]
-    pub const fn is_clean(self) -> bool {
-        (self.reserved & SIFT_CONN_STAMP_CLEAN) != 0
-    }
-
-    #[inline]
-    pub fn set_clean(&mut self, clean: bool) {
-        if clean {
-            self.reserved |= SIFT_CONN_STAMP_CLEAN;
-        } else {
-            self.reserved &= !SIFT_CONN_STAMP_CLEAN;
-        }
-    }
-
-    #[inline]
-    pub fn set_horizon(&mut self, horizon: u32) {
-        self.reserved = (self.reserved & SIFT_CONN_STAMP_CLEAN)
-            | SIFT_CONN_STAMP_HORIZON
-            | ((horizon & SIFT_CONN_STAMP_HORIZON_MASK) << SIFT_CONN_STAMP_HORIZON_SHIFT);
-    }
-
-    /// Returns rows inserted into parent between this stamp and `horizon_now`, if recorded.
-    #[inline]
-    pub const fn inserted_since(self, horizon_now: u32) -> Option<u64> {
-        if (self.reserved & SIFT_CONN_STAMP_HORIZON) == 0 {
-            return None;
-        }
-        let then = self.reserved >> SIFT_CONN_STAMP_HORIZON_SHIFT;
-        Some((horizon_now.wrapping_sub(then) & SIFT_CONN_STAMP_HORIZON_MASK) as u64)
-    }
-}
-
-/// Planner-visible index-wide statistics (`SiftColIndexStats`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ColIndexStats {
-    pub nrows: u64,
-    pub nsegments: u32,
-    pub nwbuf: u32,
-    pub wbuf_ovf: u32,
-    pub wbuf_jnull: u32,
-    pub wbuf_ovf_rows: u64,
-    pub bytes: u64,
-    pub nunits: u32,
-    pub keyed_frac: f64,
-    pub allvisible_frac: f64,
-    pub clean_frac: f64,
-    pub heap_pages: u32,
-}
-
-/// Planner-visible per-leaf statistics (`SiftColLeafStats`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ColLeafStats {
-    pub nvals: f64,
-    pub nnull: f64,
-    pub sum: f64,
-    pub min: i64,
-    pub max: i64,
-    pub span: f64,
-    pub nzone: f64,
-    pub nunits: f64,
-    pub novf: f64,
-    pub set_units: f64,
-    pub set_keys: f64,
-    pub point_units: f64,
-    pub point_keys: f64,
-    pub point_rows: f64,
-    pub point_tid_units: f64,
-    pub head_units: f64,
-    pub gord_rows: f64,
-    pub gord_bytes: f64,
-    pub gord_chunks: f64,
-    pub gord_gcol: i32,
-    pub dict_n: u32,
-    pub has_range: bool,
-    pub has_sum: bool,
-    pub has_ovf: bool,
-    pub inl: bool,
-    pub has_jnull: bool,
-    pub nokinds: bool,
-}
+impl ConnStamp {}

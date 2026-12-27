@@ -11,7 +11,7 @@ use crate::bitmap::{
 
 /// Maps a `chunk_check` / `check_blob` / `decode_keylist` error message to a static C string.
 #[must_use]
-pub fn bitmap_err_cstr(err: &SiftError) -> &'static CStr {
+pub(crate) fn bitmap_err_cstr(err: &SiftError) -> &'static CStr {
     let msg = match err {
         SiftError::CorruptData { msg, .. } => msg.as_str(),
         _ => "",

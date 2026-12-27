@@ -6,10 +6,10 @@
 pub mod exact;
 pub mod stream;
 
+pub(crate) use exact::{ColShape, SIFT_PAG_AGG_CAP, SIFT_PAG_ROLLUP_MIN_FOLD};
 pub use exact::{
-    ColShape, FoldCol, FoldCubeOpts, FoldDict, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
-    SIFT_COLTAG_JNULL, SIFT_PAG_AGG_CAP, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
-    SIFT_PAG_ROLLUP_MIN_FOLD, is_fact_rollup, measure_add_f8_exact, nan_fold,
+    FoldCol, FoldCubeOpts, FoldDict, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_COLTAG_JNULL,
+    is_fact_rollup, measure_add_f8_exact, nan_fold,
 };
 pub use stream::{StreamFoldState, StreamFoldStep};
 
@@ -96,7 +96,7 @@ impl GranFoldAcc {
         }
     }
 
-    pub fn reset_groups(&mut self) {
+    pub(crate) fn reset_groups(&mut self) {
         self.groups.clear();
         self.index.clear();
         self.rfa.clear();
@@ -122,7 +122,7 @@ impl GranFoldAcc {
     }
 
     #[inline]
-    pub fn approx_bytes(&self) -> u64 {
+    pub(crate) fn approx_bytes(&self) -> u64 {
         self.approx_bytes
     }
 
@@ -200,7 +200,7 @@ impl GranFoldAcc {
         self.group_of(nullmask, [0; SIFT_PREAGG_MAX_DIMS]).is_some()
     }
 
-    pub fn cube_begin(
+    pub(crate) fn cube_begin(
         &mut self,
         cols: &[FoldCol<'_>],
         nrows: usize,
@@ -449,7 +449,7 @@ impl GranFoldAcc {
         }
     }
 
-    pub fn fold_rows<H: Host>(
+    pub(crate) fn fold_rows<H: Host>(
         &mut self,
         host: &H,
         cols: &[FoldCol<'_>],
@@ -532,7 +532,7 @@ impl GranFoldAcc {
         true
     }
 
-    pub fn cube_end(&mut self) -> bool {
+    pub(crate) fn cube_end(&mut self) -> bool {
         !self.opts.packed_distinct || !self.groups.is_empty() || self.empty_group()
     }
 
@@ -561,7 +561,7 @@ impl GranFoldAcc {
     }
 
     /// Computes cumulative element count (excluding element-null sentinel rows) matching `v2.c`.
-    pub fn elem_row_total(&self) -> u64 {
+    pub(crate) fn elem_row_total(&self) -> u64 {
         let is_elem = (self.cd.flags & SIFT_PCUBE_ELEMENTS) != 0 && self.cd.ndims > 1;
         let mask = if is_elem {
             1u16 << (self.cd.ndims - 1)

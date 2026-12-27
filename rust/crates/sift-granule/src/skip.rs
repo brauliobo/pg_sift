@@ -8,8 +8,7 @@ use sift_sketches::{
     sbbf::{hash_bytes as sbbf_hash_bytes, hash_i64 as sbbf_hash_i64},
 };
 
-use crate::filter::{ColOp, ColPred, ColStore, DictPredCache, PredVal};
-pub use crate::skip_zone::{AuxBudget, MinMaxZone};
+use crate::filter::{ColOp, ColPred, PredVal};
 use crate::{corrupt, read_i64_le, read_u16_le, read_u32_le, read_u64_le, rup8};
 
 pub const SKIP_MAGIC: u32 = 0x534B_5032; // "SKP2"
@@ -35,8 +34,6 @@ pub const SKIP_GRAN_NONE: u8 = 2;
 
 pub const SKIP_EXACT_HASHES: u16 = 1;
 
-const MAX_TRIGRAMS: usize = 32;
-
 /// Skip index summary kind (`SiftSkipKind`).
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
@@ -59,11 +56,6 @@ impl SkipKind {
             5 => Some(Self::TrigramSb),
             _ => None,
         }
-    }
-
-    #[inline]
-    pub const fn is_bloom(self) -> bool {
-        matches!(self, Self::BloomSb | Self::TrigramSb)
     }
 }
 
@@ -305,19 +297,8 @@ impl<'a> SkipIndexReader<'a> {
     }
 
     #[inline]
-    pub const fn header(&self) -> SkipIndexHeader {
-        self.hdr
-    }
-
-    #[inline]
     pub fn descriptors(&self) -> &[SkipColDesc] {
         &self.descs
-    }
-
-    pub fn find_entry(&self, col: usize, kind: SkipKind) -> Option<usize> {
-        self.descs
-            .iter()
-            .position(|d| usize::from(d.col) == col && d.kind == kind as u8)
     }
 
     pub(crate) fn granule_flag(&self, e: usize, g: usize) -> Result<u8, SiftError> {
@@ -398,54 +379,6 @@ impl<'a> SkipIndexReader<'a> {
     }
 }
 
-/// Validates every header, descriptor, per-granule offset/flag, and payload bound
-/// (`sift_skip_check`).
-pub fn verify_skip_index(bytes: &[u8], ncols: usize, ngranules: u32) -> Result<(), SiftError> {
-    let r = SkipIndexReader::open(bytes, ncols, ngranules)?;
-    let ng = ngranules as usize;
-    for (ei, d) in r.descs.iter().enumerate() {
-        let off0 = read_u32_le(bytes, d.meta_off as usize)?;
-        if off0 != 0 {
-            return Err(corrupt(format!(
-                "skip entry {ei} has non-zero initial offset {off0}"
-            )));
-        }
-        let mut prev = 0u32;
-        for g in 0..ng {
-            let from = read_u32_le(bytes, (d.meta_off as usize) + g * 4)?;
-            let to = read_u32_le(bytes, (d.meta_off as usize) + (g + 1) * 4)?;
-            let fl = r.granule_flag(ei, g)?;
-            if fl != SKIP_GRAN_PRESENT && fl != SKIP_GRAN_EMPTY && fl != SKIP_GRAN_NONE {
-                return Err(corrupt(format!(
-                    "skip entry {ei} has invalid flag {fl} at granule {g}"
-                )));
-            }
-            if to < from || from != prev {
-                return Err(corrupt(format!(
-                    "skip entry {ei} has descending offsets at granule {g}"
-                )));
-            }
-            if fl == SKIP_GRAN_PRESENT && to == from {
-                return Err(corrupt(format!(
-                    "skip entry {ei} has empty payload for present granule {g}"
-                )));
-            }
-            if fl != SKIP_GRAN_PRESENT && to != from {
-                return Err(corrupt(format!(
-                    "skip entry {ei} has payload bytes for absent granule {g}"
-                )));
-            }
-            prev = to;
-        }
-        if (d.data_off as usize) + (prev as usize) > bytes.len() {
-            return Err(corrupt(format!(
-                "skip entry {ei} payload extends past section end"
-            )));
-        }
-    }
-    Ok(())
-}
-
 /// Precompiled per-predicate skip-index query (`SiftSkipQuery`).
 #[derive(Clone, Debug)]
 pub struct SkipQuery<'a> {
@@ -455,129 +388,9 @@ pub struct SkipQuery<'a> {
     hashes: Vec<u64>,
     ivals: Vec<i64>,
     trigrams: Vec<u64>,
-    dict: Option<&'a DictPredCache>,
 }
 
-fn extract_trigram_windows(s: &[u8], ascii_only: bool) -> Vec<u64> {
-    let mut out = Vec::new();
-    for win in s.windows(3) {
-        if out.len() >= MAX_TRIGRAMS {
-            break;
-        }
-        if ascii_only && ((win[0] | win[1] | win[2]) & 0x80) != 0 {
-            continue;
-        }
-        let h = skip_hash_trigram(skip_trigram([win[0], win[1], win[2]]));
-        if !out.contains(&h) {
-            out.push(h);
-        }
-    }
-    out
-}
-
-impl<'a> SkipQuery<'a> {
-    /// Compiles a predicate against `reader` (`sift_skip_query`).
-    pub fn prepare(
-        reader: &SkipIndexReader<'_>,
-        store: ColStore,
-        pred: &'a ColPred,
-        dict: Option<&'a DictPredCache>,
-    ) -> Option<Self> {
-        if matches!(pred.op, ColOp::IsNull | ColOp::IsNotNull | ColOp::KeyExists) {
-            return None;
-        }
-        let point = matches!(pred.op, ColOp::Eq | ColOp::In);
-        let mut ent = [None; SKIP_NKINDS + 1];
-        let mut hashes = Vec::new();
-        let mut ivals = Vec::new();
-        let mut trigrams = Vec::new();
-        let mut used_dict = None;
-        let is_int = store == ColStore::Int;
-
-        if is_int {
-            if !matches!(
-                pred.op,
-                ColOp::Eq
-                    | ColOp::Ne
-                    | ColOp::Lt
-                    | ColOp::Le
-                    | ColOp::Gt
-                    | ColOp::Ge
-                    | ColOp::In
-                    | ColOp::NotIn
-            ) {
-                return None;
-            }
-            ent[SkipKind::IntBitset64 as usize] =
-                reader.find_entry(pred.col, SkipKind::IntBitset64);
-            ent[SkipKind::ExactSet as usize] = reader.find_entry(pred.col, SkipKind::ExactSet);
-            if matches!(pred.op, ColOp::In | ColOp::NotIn)
-                && (ent[SkipKind::IntBitset64 as usize].is_some()
-                    || ent[SkipKind::ExactSet as usize].is_some())
-            {
-                ivals = pred.vals.iter().filter_map(PredVal::as_i64).collect();
-                ivals.sort_unstable();
-                ivals.dedup();
-            }
-            if point && pred.vals.len() <= SKIP_BLOOM_MAX_PROBES {
-                ent[SkipKind::BloomSb as usize] = reader.find_entry(pred.col, SkipKind::BloomSb);
-                if ent[SkipKind::BloomSb as usize].is_some() {
-                    for v in &pred.vals {
-                        if let Some(i) = v.as_i64() {
-                            hashes.push(skip_hash_i64(i));
-                        }
-                    }
-                }
-            }
-        } else if store == ColStore::Str {
-            if let Some(dc) = dict {
-                ent[SkipKind::DictBitset as usize] =
-                    reader.find_entry(pred.col, SkipKind::DictBitset);
-                if ent[SkipKind::DictBitset as usize].is_some() {
-                    used_dict = Some(dc);
-                }
-            }
-            if point {
-                ent[SkipKind::ExactSet as usize] = reader.find_entry(pred.col, SkipKind::ExactSet);
-                if pred.vals.len() <= SKIP_BLOOM_MAX_PROBES {
-                    ent[SkipKind::BloomSb as usize] =
-                        reader.find_entry(pred.col, SkipKind::BloomSb);
-                }
-                for v in &pred.vals {
-                    if let Some(b) = v.as_bytes() {
-                        hashes.push(skip_hash_bytes(b));
-                    }
-                }
-            }
-            if matches!(
-                pred.op,
-                ColOp::Eq | ColOp::Prefix | ColOp::Suffix | ColOp::Contains | ColOp::IContains
-            ) && let Some(ei) = reader.find_entry(pred.col, SkipKind::TrigramSb)
-                && let Some(b) = pred.vals.first().and_then(PredVal::as_bytes)
-            {
-                let tris = extract_trigram_windows(b, pred.op == ColOp::IContains);
-                if !tris.is_empty() {
-                    ent[SkipKind::TrigramSb as usize] = Some(ei);
-                    trigrams = tris;
-                }
-            }
-        }
-        hashes.sort_unstable();
-        hashes.dedup();
-        if ent[1..].iter().all(Option::is_none) {
-            return None;
-        }
-        Some(Self {
-            pred,
-            is_int,
-            ent,
-            hashes,
-            ivals,
-            trigrams,
-            dict: used_dict,
-        })
-    }
-}
+impl<'a> SkipQuery<'a> {}
 
 fn bitset_hold(q: &SkipQuery<'_>, base: i64) -> u64 {
     let p = q.pred;
@@ -729,37 +542,7 @@ fn judge(q: &SkipQuery<'_>, d: SkipColDesc, pay: &[u8], no_nulls: bool) -> SkipV
             }
             SkipVerdict::Prune
         }
-        Some(SkipKind::DictBitset) => {
-            let nw = usize::from(d.param);
-            let Some(dc) = q.dict else {
-                return SkipVerdict::MayMatch;
-            };
-            if pay.len() != nw * 8 {
-                return SkipVerdict::MayMatch;
-            }
-            let mut any = 0u64;
-            let mut rest = 0u64;
-            for i in 0..nw {
-                let Ok(w) = read_u64_le(pay, i * 8) else {
-                    return SkipVerdict::MayMatch;
-                };
-                if i < dc.bits.len() {
-                    let yes = dc.bits[i];
-                    let maybe = dc.maybe_bits.as_ref().map_or(0, |mb| mb[i]);
-                    any |= w & (yes | maybe);
-                    rest |= w & !yes;
-                } else {
-                    rest |= w;
-                }
-            }
-            if any == 0 {
-                SkipVerdict::Prune
-            } else if rest == 0 && no_nulls {
-                SkipVerdict::AllMatch
-            } else {
-                SkipVerdict::MayMatch
-            }
-        }
+        Some(SkipKind::DictBitset) => SkipVerdict::MayMatch,
         Some(kind @ (SkipKind::BloomSb | SkipKind::TrigramSb)) => {
             if pay.is_empty() || !pay.len().is_multiple_of(SBBF_BLOCK_BYTES) {
                 return SkipVerdict::MayMatch;

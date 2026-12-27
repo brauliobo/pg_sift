@@ -13,38 +13,34 @@ use sift_abi::pg::BOOLOID;
 use sift_abi::pg::INT4OID;
 
 /// Virtual attribute base for unnest element columns (`SIFT_AGG_ELEM_VATT`).
-pub const SIFT_AGG_ELEM_VATT: i16 = 8192;
-/// Default cap on lateral union arms (`SIFT_LATERAL_UNION_MAX_ARMS`).
-pub const SIFT_LATERAL_UNION_MAX_ARMS: i64 = 64;
-/// Default cap on distinct comparisons (`SIFT_LATERAL_UNION_MAX_DISTINCT`).
-pub const SIFT_LATERAL_UNION_MAX_DISTINCT: i64 = 512;
+pub(crate) const SIFT_AGG_ELEM_VATT: i16 = 8192;
 
 /// Module-local extension opcodes handled by `src/agg/plan/lateral_union.c`.
-pub const LU_LIMITS: u32 = 200;
-pub const LU_COLLECT_ARMS: u32 = 201;
-pub const LU_ARM_COLS: u32 = 203;
-pub const LU_BUILD_DISTINCT_KEEP: u32 = 204;
-pub const LU_BUILD_NUMBERED: u32 = 205;
-pub const LU_UNNEST_ROW: u32 = 206;
-pub const LU_RAISING_OK: u32 = 207;
-pub const LU_REPLACE_RTE: u32 = 208;
-pub const LU_ROOT_RTE_REL: u32 = 212;
-pub const LU_EC_HAS_VAR: u32 = 213;
-pub const LU_EXPR_KIND_DATA: u32 = 214;
-pub const LU_IS_DISTINCT_NE: u32 = 215;
-pub const LU_SHORT_INFO: u32 = 216;
-pub const LU_MASK_RAISES: u32 = 217;
-pub const LU_CALL_FN: u32 = 218;
-pub const LU_BUILD_SHORT_NODE: u32 = 219;
+pub(crate) const LU_LIMITS: u32 = 200;
+pub(crate) const LU_COLLECT_ARMS: u32 = 201;
+pub(crate) const LU_ARM_COLS: u32 = 203;
+pub(crate) const LU_BUILD_DISTINCT_KEEP: u32 = 204;
+pub(crate) const LU_BUILD_NUMBERED: u32 = 205;
+pub(crate) const LU_UNNEST_ROW: u32 = 206;
+pub(crate) const LU_RAISING_OK: u32 = 207;
+pub(crate) const LU_REPLACE_RTE: u32 = 208;
+pub(crate) const LU_ROOT_RTE_REL: u32 = 212;
+pub(crate) const LU_EC_HAS_VAR: u32 = 213;
+pub(crate) const LU_EXPR_KIND_DATA: u32 = 214;
+pub(crate) const LU_IS_DISTINCT_NE: u32 = 215;
+pub(crate) const LU_SHORT_INFO: u32 = 216;
+pub(crate) const LU_MASK_RAISES: u32 = 217;
+pub(crate) const LU_CALL_FN: u32 = 218;
+pub(crate) const LU_BUILD_SHORT_NODE: u32 = 219;
 
-pub const SK_SKIP_UNCOND: u64 = 1;
-pub const SK_CASE: u64 = 2;
-pub const SK_COALESCE: u64 = 3;
-pub const SK_MINMAX: u64 = 4;
-pub const SK_AND_OR: u64 = 5;
-pub const SK_ROWCOMPARE: u64 = 6;
-pub const SK_JSON: u64 = 7;
-pub const SK_LEAF: u64 = 8;
+pub(crate) const SK_SKIP_UNCOND: u64 = 1;
+pub(crate) const SK_CASE: u64 = 2;
+pub(crate) const SK_COALESCE: u64 = 3;
+pub(crate) const SK_MINMAX: u64 = 4;
+pub(crate) const SK_AND_OR: u64 = 5;
+pub(crate) const SK_ROWCOMPARE: u64 = 6;
+pub(crate) const SK_JSON: u64 = 7;
+pub(crate) const SK_LEAF: u64 = 8;
 
 /// Checks lateral union distinct-matrix and output-cell budgets.
 pub fn lateral_union_within_budget(
@@ -309,7 +305,7 @@ fn walk_lateral<H: PlanHost>(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_lateral_union`.
-pub fn run_lateral_union<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
+pub(crate) fn run_lateral_union<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     if q == 0 || (host.query_head(q)?.flags & QF_SELECT) == 0 {
         return Ok(false);
     }
@@ -508,7 +504,7 @@ fn distinct_tree_has_expr<H: PlanHost>(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_is_lateral_arm_case`.
-pub fn run_is_lateral_arm_case<H: PlanHost>(
+pub(crate) fn run_is_lateral_arm_case<H: PlanHost>(
     host: &H,
     root: u64,
     cx: u64,
@@ -685,7 +681,7 @@ fn walk_short_list<H: PlanHost>(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_short_mutator`.
-pub fn run_short_mutator<H: PlanHost>(
+pub(crate) fn run_short_mutator<H: PlanHost>(
     host: &H,
     node: u64,
     root: u64,

@@ -4,7 +4,6 @@
 //! batching & chunk compaction planner, snapshot-key cache, blob extent slicer,
 //! and scan/sample bitmask helpers (`src/table/f2/{ddl,vac,slot_fetch,aux,cache,dml,scan}_pg*.c`).
 
-use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use std::collections::{HashMap, HashSet};
 
 use crate::vac_order::{SIFT_VAC_BOUND_BYTES, VacPartMeta, order_vac_chunks};
@@ -19,9 +18,8 @@ pub const SIFT_CMAP_MISSING: i32 = 1;
 pub const SIFT_CMAP_WIDEN_N64: i32 = 2;
 pub const SIFT_CMAP_RECAST: i32 = 3;
 
-pub const SIFT_TBL_ROWS_PER_VBLOCK: u16 = 291;
+pub(crate) const SIFT_TBL_ROWS_PER_VBLOCK: u16 = 291;
 pub use sift_abi::format::SIFT_DV_MASK_WORDS;
-pub const SIFT_TBL_WIDE_THRESHOLD: u32 = 4096;
 
 // ============================================================================
 // 1. DDL Column Map & Type-Compatibility Planner (`ddl_pg.c`)
@@ -459,14 +457,4 @@ pub const fn sample_granule_is_dense(glo: u64, ghi: u64, nrows: u32) -> bool {
         1024
     };
     span <= thresh
-}
-
-/// Computes required payload pages for a wide blob of `stored_len` bytes.
-#[must_use]
-pub const fn blob_payload_pages(stored_len: u32) -> u64 {
-    if stored_len <= SIFT_TBL_WIDE_THRESHOLD {
-        0
-    } else {
-        (stored_len as u64).div_ceil(SIFT_PAGE_PAYLOAD as u64)
-    }
 }

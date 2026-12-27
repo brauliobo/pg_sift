@@ -11,33 +11,31 @@ use sift_abi::pg::{
 };
 
 /// Virtual attribute and store constants verified against C headers by `rust-abi.py`.
-pub const SIFT_AGG_IXPR_VATT: i32 = 8192;
+pub(crate) const SIFT_AGG_IXPR_VATT: i32 = 8192;
 pub const SIFT_AGG_XFLAG_VATT: i32 = 12288;
 pub const SIFT_AGG_XTESTS: i32 = sift_abi::agg::MAX_UNNEST_TESTS as i32;
-pub const INDEX_MAX_KEYS: i32 = 32;
-pub const SIFT_AGG_MAX_JMEMBERS: usize = 511;
+pub(crate) const INDEX_MAX_KEYS: i32 = 32;
 pub const SIFT_AGG_SCALE_DATUM: i32 = -1;
 pub use sift_abi::agg::{SAGG_C_DATUM, SAGG_C_NONE};
 pub use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
 pub const SAGG_J_LEFT_EQUI: u64 = 2;
 pub const SAGG_J_RANGE_LEFT: u64 = 12;
-pub const SVD_NUM_EXPR: i32 = 6;
-pub const AGG_REFUSE_WHERE: u64 = 3;
+pub(crate) const AGG_REFUSE_WHERE: u64 = 3;
 
 /// Module-local extension opcodes handled by `src/agg/plan/cols.c`.
-pub const CL_PLAN_HEAD: u32 = 800;
-pub const CL_HOST_ATT: u32 = 801;
-pub const CL_COL_WRITE: u32 = 802;
-pub const CL_SPECIAL_COL: u32 = 803;
-pub const CL_DERIVE_TRY: u32 = 804;
-pub const CL_MEMBER_TRY: u32 = 805;
-pub const CL_PIPED_INFO: u32 = 806;
-pub const CL_GEN_RAISES_ONE: u32 = 807;
-pub const CL_PG_DERIVE_PREP: u32 = 808;
-pub const CL_PG_DERIVE_RUN: u32 = 809;
-pub const CL_REFUSE_DETAIL: u32 = 810;
-pub const CL_JSON_VARS: u32 = 811;
-pub const CL_EXPR_COL: u32 = 812;
+pub(crate) const CL_PLAN_HEAD: u32 = 800;
+pub(crate) const CL_HOST_ATT: u32 = 801;
+pub(crate) const CL_COL_WRITE: u32 = 802;
+pub(crate) const CL_SPECIAL_COL: u32 = 803;
+pub(crate) const CL_DERIVE_TRY: u32 = 804;
+pub(crate) const CL_MEMBER_TRY: u32 = 805;
+pub(crate) const CL_PIPED_INFO: u32 = 806;
+pub(crate) const CL_GEN_RAISES_ONE: u32 = 807;
+pub(crate) const CL_PG_DERIVE_PREP: u32 = 808;
+pub(crate) const CL_PG_DERIVE_RUN: u32 = 809;
+pub(crate) const CL_REFUSE_DETAIL: u32 = 810;
+pub(crate) const CL_JSON_VARS: u32 = 811;
+pub(crate) const CL_EXPR_COL: u32 = 812;
 
 /// Pure check for whether a member type is readable as an unnest map value.
 pub fn unnest_member_type_ok(typid: u32) -> bool {

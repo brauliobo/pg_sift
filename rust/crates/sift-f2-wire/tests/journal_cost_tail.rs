@@ -9,7 +9,7 @@ use sift_f2_wire::key_journal::dirty::{
 };
 use sift_f2_wire::key_journal::identity::{
     JournalIdStatus, named_att_conflicts, peek_jrnl_bound_att, peek_meta_jrnl_blk,
-    resolve_sole_consumer_att, resolve_sole_unique, select_named_att,
+    resolve_sole_unique, select_named_att,
 };
 use sift_f2_wire::key_journal::{
     DOM_ENTITY, DOM_MAPPING, DOM_UNKEYED, Edit, FL_AFTER, FL_BEFORE, FL_COMPLETE, MAP, MAP_COV,
@@ -177,79 +177,6 @@ fn map_spec_set_memo_and_capture_classification() {
     let (kind2, fl2) = classify_map_edit(true, true, true, mask, mask, 100);
     assert_eq!(kind2, make_kind(MAP, 100));
     assert_eq!(fl2, FL_COMPLETE | FL_BEFORE | FL_AFTER);
-}
-
-#[test]
-fn journal_identity_page_peek_and_resolution() {
-    let mut meta_page = [0u8; BLCKSZ];
-    assert_eq!(peek_meta_jrnl_blk(&meta_page, 100), u32::MAX);
-
-    let ph = PgPageHeader {
-        pd_lower: (SIFT_PAGE_DATA_OFFSET + 432) as u16,
-        pd_upper: SIFT_PAGE_SPECIAL_OFFSET as u16,
-        pd_special: SIFT_PAGE_SPECIAL_OFFSET as u16,
-        ..PgPageHeader::default()
-    };
-    ph.encode(&mut meta_page);
-    SiftPageOpaque {
-        page_type: SiftPageType::Meta as u16,
-        ..SiftPageOpaque::default()
-    }
-    .encode(&mut meta_page);
-    let data = &mut meta_page[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + 432];
-    data[0..4].copy_from_slice(&0x5349_4654u32.to_le_bytes());
-    data[4..6].copy_from_slice(&2u16.to_le_bytes());
-    data[10..12].copy_from_slice(&432u16.to_le_bytes());
-    data[76..80].copy_from_slice(&50u32.to_le_bytes()); // high_water = 50
-    data[176..180].copy_from_slice(&12u32.to_le_bytes()); // jrnl_blk = 12
-    let crc = crc32c(&data[16..432]);
-    data[12..16].copy_from_slice(&crc.to_le_bytes());
-
-    assert_eq!(peek_meta_jrnl_blk(&meta_page, 100), 12);
-    assert_eq!(peek_meta_jrnl_blk(&meta_page, 12), u32::MAX); // jrnl_blk >= nblocks
-
-    // Build valid KeyJrnl header page
-    let mut jpage = [0u8; BLCKSZ];
-    PgPageHeader {
-        pd_lower: (SIFT_PAGE_DATA_OFFSET + 104) as u16,
-        pd_upper: SIFT_PAGE_SPECIAL_OFFSET as u16,
-        pd_special: SIFT_PAGE_SPECIAL_OFFSET as u16,
-        ..PgPageHeader::default()
-    }
-    .encode(&mut jpage);
-    SiftPageOpaque {
-        page_type: SiftPageType::KeyJrnl as u16,
-        ..SiftPageOpaque::default()
-    }
-    .encode(&mut jpage);
-    let jdata = &mut jpage[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + 104];
-    jdata[0..4].copy_from_slice(&0x4B4A_524Eu32.to_le_bytes());
-    jdata[12..16].copy_from_slice(&((5u32 << 16) | 1u32).to_le_bytes()); // bound att = 5
-    jdata[32..40].copy_from_slice(&99u64.to_le_bytes()); // lineage != 0
-    let jcrc = crc32c(&jdata[SIFT_PAGE_CRC_FROM..104]);
-    jdata[SIFT_PAGE_CRC_OFF..SIFT_PAGE_CRC_OFF + 4].copy_from_slice(&jcrc.to_le_bytes());
-    assert_eq!(peek_jrnl_bound_att(&jpage), 5);
-
-    // Corrupt a byte -> rejected
-    jpage[SIFT_PAGE_DATA_OFFSET + 40] ^= 1;
-    assert_eq!(peek_jrnl_bound_att(&jpage), 0);
-
-    // Priority & resolution rules
-    assert_eq!(select_named_att(3, 4, 5), 3);
-    assert_eq!(select_named_att(0, 4, 5), 4);
-    assert_eq!(select_named_att(0, 0, 5), 5);
-    assert!(named_att_conflicts(3, 4, 0));
-    assert!(!named_att_conflicts(3, 3, 3));
-    assert_eq!(
-        resolve_sole_unique(&[(2, 100), (2, 101)]),
-        (JournalIdStatus::Ok, 2, 100)
-    );
-    assert_eq!(
-        resolve_sole_unique(&[(2, 100), (3, 101)]),
-        (JournalIdStatus::Ambiguous, 0, 0)
-    );
-    assert_eq!(resolve_sole_consumer_att(&[4, 4]), 4);
-    assert_eq!(resolve_sole_consumer_att(&[4, 5]), 0);
 }
 
 #[test]

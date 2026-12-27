@@ -172,27 +172,6 @@ impl BoundHeap {
     }
 }
 
-/// Binary searches sorted `entries` for `(post_off, sb)` and computes `out[b] = min(disk[b], e.blk[b])`.
-#[must_use]
-pub fn apply_live2_bounds(
-    entries: &[CLive2BoundEntry],
-    post_off: u64,
-    sb: u32,
-    disk: &[u8; SIFT_BLKS_PER_SB],
-    out: &mut [u8; SIFT_BLKS_PER_SB],
-) -> bool {
-    let idx =
-        entries.partition_point(|e| e.post_off < post_off || (e.post_off == post_off && e.sb < sb));
-    if idx >= entries.len() || entries[idx].post_off != post_off || entries[idx].sb != sb {
-        return false;
-    }
-    let e = &entries[idx];
-    for i in 0..SIFT_BLKS_PER_SB {
-        out[i] = disk[i].min(e.blk[i]);
-    }
-    true
-}
-
 /// Extracts the 16-page offset masks for scoring block `b` from a group's `(pages, off, w)`.
 pub fn grp_block_mask(
     pages: &[u64; 4],
@@ -231,7 +210,7 @@ pub fn grp_block_mask(
 }
 
 /// Computes cumulative posting rank bases for each of the 16 scoring blocks in a group.
-pub fn grp_block_bases(
+pub(crate) fn grp_block_bases(
     pages: &[u64; 4],
     off_bytes: &[u8],
     w: usize,
@@ -273,7 +252,7 @@ pub fn doc_rank(
 
 /// Sums `row[bit]` for every set bit in the 512-bit `mask`.
 #[must_use]
-pub fn sum_masked_dl(mask: &[u64; SIFT_OFFMASK_WORDS], row: &[u16]) -> u64 {
+pub(crate) fn sum_masked_dl(mask: &[u64; SIFT_OFFMASK_WORDS], row: &[u16]) -> u64 {
     let mut sum = 0u64;
     for (wd, &word) in mask.iter().enumerate() {
         let mut m = word;
@@ -599,7 +578,7 @@ pub fn walk_check_tids(
 /// Returns the block index (`0..15`) within a superblock for `key`.
 #[inline]
 #[must_use]
-pub const fn key_sb_blk(key: u64) -> usize {
+pub(crate) const fn key_sb_blk(key: u64) -> usize {
     ((tid_blk(key) & ((SIFT_SB_PAGES as u32) - 1)) >> SIFT_BLK_SHIFT) as usize
 }
 

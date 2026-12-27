@@ -27,7 +27,7 @@ pub struct SpecialJoinDesc {
 
 /// Returns the subslice of `pool` addressed by `span`.
 #[inline]
-pub fn span_slice(pool: &[u32], span: RtiSpan) -> &[u32] {
+pub(crate) fn span_slice(pool: &[u32], span: RtiSpan) -> &[u32] {
     let start = span.off as usize;
     let end = start.saturating_add(span.len as usize).min(pool.len());
     if start >= end { &[] } else { &pool[start..end] }
@@ -35,19 +35,19 @@ pub fn span_slice(pool: &[u32], span: RtiSpan) -> &[u32] {
 
 /// True when `pool[span]` contains `rti`.
 #[inline]
-pub fn span_contains(pool: &[u32], span: RtiSpan, rti: u32) -> bool {
+pub(crate) fn span_contains(pool: &[u32], span: RtiSpan, rti: u32) -> bool {
     span_slice(pool, span).contains(&rti)
 }
 
 /// True when every element of `sub` is in `sup`.
 #[inline]
-pub fn span_is_subset(pool: &[u32], sub: RtiSpan, sup: &[u32]) -> bool {
+pub(crate) fn span_is_subset(pool: &[u32], sub: RtiSpan, sup: &[u32]) -> bool {
     span_slice(pool, sub).iter().all(|x| sup.contains(x))
 }
 
 /// True when `pool[a]` and `pool[b]` have the exact same set of RTIs (ignoring order).
 #[inline]
-pub fn spans_equal_set(pool: &[u32], a: RtiSpan, b: RtiSpan) -> bool {
+pub(crate) fn spans_equal_set(pool: &[u32], a: RtiSpan, b: RtiSpan) -> bool {
     let sa = span_slice(pool, a);
     let sb = span_slice(pool, b);
     sa.len() == sb.len() && sa.iter().all(|x| sb.contains(x))

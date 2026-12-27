@@ -1,8 +1,6 @@
 //! Refusal registry (all 25 slugs from `src/agg/planning.h`), priority-ranked
 //! refusal tracking, and `EXPLAIN (SIFT)` report rendering.
 
-use std::fmt::Write as _;
-
 /// All 25 refusal slugs matching `SIFT_AGG_REFUSALS` in `src/agg/planning.h`.
 #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
 pub enum RefusalSlug {
@@ -248,10 +246,6 @@ impl RefusalSlug {
     pub const fn slug(self) -> &'static str {
         self.meta().slug
     }
-
-    pub fn from_slug(s: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|r| r.slug() == s)
-    }
 }
 
 /// Refusal category (`SiftAggRefusalCat`).
@@ -334,19 +328,9 @@ impl RefusalRecord {
         self
     }
 
-    pub fn with_shape(mut self, of_shape: bool) -> Self {
-        self.of_shape = of_shape;
-        self
-    }
-
     pub fn with_costs(mut self, scan: f64, normal: f64) -> Self {
         self.scan_cost = Some(scan);
         self.normal_cost = Some(normal);
-        self
-    }
-
-    pub fn with_candidate(mut self, cand: RefusalCandidate) -> Self {
-        self.candidate = Some(cand);
         self
     }
 }
@@ -406,66 +390,5 @@ impl RefusalTrace {
     pub fn reconcile(&mut self) {
         self.records
             .retain(|r| !self.used_arms.iter().any(|u| u == &r.arm));
-    }
-
-    /// Builds a structured `EXPLAIN (SIFT)` report sorted by `refused_rows` descending.
-    pub fn to_explain_report(&self) -> ExplainSiftReport {
-        let mut notes: Vec<RefusalRecord> = self
-            .records
-            .iter()
-            .filter(|r| !self.used_arms.iter().any(|u| u == &r.arm))
-            .cloned()
-            .collect();
-        notes.sort_by(|a, b| {
-            b.refused_rows
-                .total_cmp(&a.refused_rows)
-                .then_with(|| a.arm.cmp(&b.arm))
-                .then_with(|| a.slug.cmp(&b.slug))
-        });
-        ExplainSiftReport {
-            used_arms: self.used_arms.clone(),
-            notes,
-        }
-    }
-}
-
-/// Structured output for `EXPLAIN (SIFT)` and `sift.explain_why`.
-#[derive(Clone, Default, PartialEq, Debug)]
-pub struct ExplainSiftReport {
-    pub used_arms: Vec<String>,
-    pub notes: Vec<RefusalRecord>,
-}
-
-impl ExplainSiftReport {
-    /// Renders human-readable `EXPLAIN (SIFT)` text lines.
-    pub fn render_text(&self) -> String {
-        let mut out = String::new();
-        if !self.used_arms.is_empty() {
-            let _ = writeln!(out, "Sift Used: {}", self.used_arms.join(", "));
-        }
-        for n in &self.notes {
-            let meta = n.slug.meta();
-            let _ = write!(
-                out,
-                "Sift Refusal [{}]: {} ({}) - {}",
-                n.arm,
-                meta.slug,
-                n.category.as_str(),
-                meta.sentence
-            );
-            if !n.detail.is_empty() {
-                let _ = write!(out, " [{}]", n.detail);
-            }
-            if let (Some(sc), Some(nc)) = (n.scan_cost, n.normal_cost) {
-                let _ = write!(out, " (scan_cost={sc:.2}, normal_cost={nc:.2})");
-            }
-            if let Some(cand) = &n.candidate
-                && !cand.index_name.is_empty()
-            {
-                let _ = write!(out, " candidate={}", cand.index_name);
-            }
-            out.push('\n');
-        }
-        out
     }
 }

@@ -4,10 +4,6 @@
 
 use core::cmp::Ordering;
 
-pub const GRANULE_ROWS_MAX: u64 = 8192;
-pub const ABSORBED_MAGIC: u32 = 0x5341_4253;
-pub const ABSORBED_DELTAS_MAGIC: u32 = 0x5341_4244;
-
 /// Zero-copy trait for absorbed granule-rows entries.
 pub trait AbsorbedEntLike: Copy {
     fn part_gen(&self) -> u64;
@@ -33,95 +29,6 @@ pub trait AbsorbedCellLike: Copy {
     fn val(&self) -> i64;
 }
 
-/// Pure Rust representation of an absorbed granule-rows entry.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct AbsorbedEnt {
-    pub part_gen: u64,
-    pub granule: u32,
-    pub n: u32,
-    pub off: u64,
-}
-
-impl AbsorbedEntLike for AbsorbedEnt {
-    #[inline]
-    fn part_gen(&self) -> u64 {
-        self.part_gen
-    }
-    #[inline]
-    fn granule(&self) -> u32 {
-        self.granule
-    }
-    #[inline]
-    fn count(&self) -> u32 {
-        self.n
-    }
-    #[inline]
-    fn off(&self) -> u64 {
-        self.off
-    }
-}
-
-/// Pure Rust representation of an absorbed column-delta part header.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct AbsorbedDelta {
-    pub part_gen: u64,
-    pub digest: u64,
-    pub off: u64,
-    pub n: u64,
-}
-
-impl AbsorbedDeltaLike for AbsorbedDelta {
-    #[inline]
-    fn part_gen(&self) -> u64 {
-        self.part_gen
-    }
-    #[inline]
-    fn digest(&self) -> u64 {
-        self.digest
-    }
-    #[inline]
-    fn off(&self) -> u64 {
-        self.off
-    }
-    #[inline]
-    fn count(&self) -> u64 {
-        self.n
-    }
-}
-
-/// Pure Rust representation of one absorbed column-delta cell.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct AbsorbedCellRec {
-    pub granule: u32,
-    pub row: u16,
-    pub attnum: i16,
-    pub flags: u8,
-    pub val: i64,
-}
-
-impl AbsorbedCellLike for AbsorbedCellRec {
-    #[inline]
-    fn granule(&self) -> u32 {
-        self.granule
-    }
-    #[inline]
-    fn row(&self) -> u16 {
-        self.row
-    }
-    #[inline]
-    fn attnum(&self) -> i16 {
-        self.attnum
-    }
-    #[inline]
-    fn flags(&self) -> u8 {
-        self.flags
-    }
-    #[inline]
-    fn val(&self) -> i64 {
-        self.val
-    }
-}
-
 /// Aligns `v` up to an 8-byte boundary.
 pub use sift_abi::align::align8_u64;
 
@@ -133,7 +40,7 @@ pub fn ent_cmp<E: AbsorbedEntLike>(part_gen: u64, granule: u32, e: &E) -> Orderi
 }
 
 #[inline]
-pub fn cell_cmp<C: AbsorbedCellLike>(a: &C, b: &C) -> Ordering {
+pub(crate) fn cell_cmp<C: AbsorbedCellLike>(a: &C, b: &C) -> Ordering {
     a.granule()
         .cmp(&b.granule())
         .then_with(|| a.attnum().cmp(&b.attnum()))

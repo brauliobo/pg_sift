@@ -1,32 +1,32 @@
 //! Safe Rust AST analysis & planning helpers for PG expression evaluation
 //! (`src/agg/expr/eval_pg.c`).
 
-pub use crate::pg::{
-    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, INT2OID, INT4OID, INTERVALOID, TAG_CASEEXPR,
-    TAG_COALESCE, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR, TEXTOID,
-    VARCHAROID,
+pub(crate) use crate::pg::{
+    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, TAG_CASEEXPR, TAG_COALESCE, TAG_CONST, TAG_FUNCEXPR,
+    TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR,
 };
+pub use crate::pg::{INT2OID, INT4OID, INTERVALOID, TEXTOID, VARCHAROID};
 use sift_host::SiftError;
 
 pub const F_DATE_PLI: u32 = 1141;
-pub const F_TIMESTAMPTZ_PL_INTERVAL: u32 = 1189;
-pub const F_TIMESTAMP_PL_INTERVAL: u32 = 2032;
+pub(crate) const F_TIMESTAMPTZ_PL_INTERVAL: u32 = 1189;
+pub(crate) const F_TIMESTAMP_PL_INTERVAL: u32 = 2032;
 pub const F_DATE_PL_INTERVAL: u32 = 2071;
 
-pub const TAG_AGGREG: u64 = 12;
-pub const TAG_WINFUNC: u64 = 13;
-pub const TAG_SUBPLAN: u64 = 21;
-pub const TAG_ALT_SUBPLAN: u64 = 22;
-pub const TAG_GROUPINGFUNC: u64 = 23;
-pub const TAG_PHV: u64 = 24;
-pub const TAG_CURRENTOF: u64 = 33;
-pub const TAG_NEXTVALUE: u64 = 34;
-pub const TAG_RELABEL: u64 = 42;
+pub(crate) const TAG_AGGREG: u64 = 12;
+pub(crate) const TAG_WINFUNC: u64 = 13;
+pub(crate) const TAG_SUBPLAN: u64 = 21;
+pub(crate) const TAG_ALT_SUBPLAN: u64 = 22;
+pub(crate) const TAG_GROUPINGFUNC: u64 = 23;
+pub(crate) const TAG_PHV: u64 = 24;
+pub(crate) const TAG_CURRENTOF: u64 = 33;
+pub(crate) const TAG_NEXTVALUE: u64 = 34;
+pub(crate) const TAG_RELABEL: u64 = 42;
 
-pub const PARAM_EXTERN: u32 = 0;
-pub const PARAM_EXEC: u32 = 1;
-pub const SIFT_AGG_MAX_COLS: usize = 256;
-pub const SIFT_AGG_PGX_RELID: u32 = 1;
+pub(crate) const PARAM_EXTERN: u32 = 0;
+pub(crate) const PARAM_EXEC: u32 = 1;
+pub(crate) const SIFT_AGG_MAX_COLS: usize = 256;
+pub(crate) const SIFT_AGG_PGX_RELID: u32 = 1;
 pub use sift_abi::agg::SAGG_C_TEXT;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

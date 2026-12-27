@@ -14,7 +14,7 @@ pub const SIFT_LIKE_MAYBE: u32 = 2;
 
 pub const SIFT_ARRQ_LINEAR: u32 = 16;
 pub const SIFT_ARR_TEXT: u32 = 1;
-pub const IIN_HASH_MIN: i32 = 8;
+pub(crate) const IIN_HASH_MIN: i32 = 8;
 
 /// FNV-1a 64-bit hash over raw bytes.
 #[inline]

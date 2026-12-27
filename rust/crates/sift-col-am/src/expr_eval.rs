@@ -72,17 +72,17 @@ pub trait ExprEvalHost {
 }
 
 #[inline]
-pub fn mask_nwords(n_raw: u16) -> usize {
+pub(crate) fn mask_nwords(n_raw: u16) -> usize {
     usize::from(n_raw).div_ceil(64).min(VEC_WORDS)
 }
 
 #[inline]
-pub fn mask_any(mask: &[u64], nw: usize) -> bool {
+pub(crate) fn mask_any(mask: &[u64], nw: usize) -> bool {
     mask[..nw].iter().any(|&w| w != 0)
 }
 
 #[inline]
-pub fn mask_count(mask: &[u64], nw: usize) -> u16 {
+pub(crate) fn mask_count(mask: &[u64], nw: usize) -> u16 {
     mask[..nw].iter().map(|w| w.count_ones() as u16).sum()
 }
 

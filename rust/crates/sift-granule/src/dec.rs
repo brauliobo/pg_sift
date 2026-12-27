@@ -5,22 +5,20 @@ use std::borrow::Cow;
 
 use sift_codec::CcAlg;
 use sift_host::{Host, SiftError};
-use sift_simd::bits::mask_to_sel16;
 
-use crate::framed::{FrameRef, frame_strs, frames_f8_range, open_cc_blob};
+use crate::framed::open_cc_blob;
 use crate::tid::decode_tids_head;
 use crate::{
-    CENC_ALL_NULL, CENC_LIST_LEN, CENC_NUM64, CHUNK_ALL_NULL, CHUNK_ALL_VALID, CHUNK_HAS_KINDS,
-    CHUNK_HAS_OVERFLOW, CHUNK_REF_SIZE, COL_TID_IDX, ChunkRef, DictKind, ENC_FRAMED,
-    ENC_KEY_HAS_MASK, ENC_NONNULL_SPARSE, ENC_NULL_SPARSE, EXC_ENTRY_SIZE, EXC_HDR_SIZE,
-    EXC_KINDS_PACKED, EXC_MASK_WORDS, EXC_MASKED, ExcEntry, ExcHeader, FRAME_ROWS,
-    GRANULE_HDR_PREFIX, GRANULE_MAGIC, GRANULE_ROWS, GranuleDesc, GranuleHeader,
-    KEY_PRESENT_HDR_SIZE, KeyPresentHdr, KeyPresentMode, PartDict, PartDicts, corrupt,
-    granule_crc32c, host_decompress, invalid, read_i64_le, read_u16_le, read_u32_le, read_u64_le,
-    rup8,
+    CENC_ALL_NULL, CENC_LIST_LEN, CHUNK_ALL_NULL, CHUNK_ALL_VALID, CHUNK_HAS_KINDS,
+    CHUNK_HAS_OVERFLOW, CHUNK_REF_SIZE, COL_TID_IDX, ChunkRef, ENC_FRAMED, ENC_KEY_HAS_MASK,
+    ENC_NONNULL_SPARSE, ENC_NULL_SPARSE, EXC_ENTRY_SIZE, EXC_HDR_SIZE, EXC_KINDS_PACKED,
+    EXC_MASK_WORDS, EXC_MASKED, ExcEntry, ExcHeader, GRANULE_HDR_PREFIX, GRANULE_MAGIC,
+    GRANULE_ROWS, GranuleDesc, GranuleHeader, KEY_PRESENT_HDR_SIZE, KeyPresentHdr, KeyPresentMode,
+    PartDicts, corrupt, granule_crc32c, host_decompress, invalid, read_u16_le, read_u32_le,
+    read_u64_le, rup8,
 };
 
-pub use crate::dec_read::ExcReader;
+pub(crate) use crate::dec_read::ExcReader;
 
 /// Decoded string cell (`SiftStrCell`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -30,23 +28,14 @@ pub struct StrCell {
 
 /// Decoded dictionary attached to a `DICT_CODE` chunk (`SiftGranuleDict`).
 #[derive(Clone, Debug, Default)]
-pub struct GranuleDict {
+#[allow(dead_code)]
+pub(crate) struct GranuleDict {
     pub off: Vec<u32>,
     pub bytes: Vec<u8>,
     pub from_part: bool,
 }
 
 impl GranuleDict {
-    #[inline]
-    pub fn len(&self) -> u32 {
-        self.off.len().saturating_sub(1) as u32
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
     #[inline]
     pub fn get(&self, code: u32) -> Option<&[u8]> {
         let i = code as usize;
@@ -133,11 +122,6 @@ impl<'a> GranuleView<'a> {
     }
 
     #[inline]
-    pub const fn header(&self) -> GranuleHeader {
-        self.hdr
-    }
-
-    #[inline]
     pub fn chunk_ref(&self, idx: usize) -> Result<ChunkRef, SiftError> {
         self.chunks
             .get(idx)
@@ -151,7 +135,7 @@ impl<'a> GranuleView<'a> {
     }
 
     #[inline]
-    pub fn chunk_bytes(&self, idx: usize) -> Result<&'a [u8], SiftError> {
+    pub(crate) fn chunk_bytes(&self, idx: usize) -> Result<&'a [u8], SiftError> {
         let r = self.chunk_ref(idx)?;
         let s = r.off as usize;
         let e = s + r.len as usize;
@@ -160,13 +144,12 @@ impl<'a> GranuleView<'a> {
             .ok_or_else(|| corrupt("chunk slice out of bounds"))
     }
 
-    #[inline]
-    pub fn part_dict(&self, col: usize, kind: DictKind) -> Option<&'a PartDict> {
-        self.dicts.and_then(|ds| ds.find(col, kind))
-    }
-
     /// Opens chunk `idx` (0 = `_tid`, `col + 1` = column `col`) (`sift_chunk_open`).
-    pub fn open_chunk<H: Host>(&self, idx: usize, host: &H) -> Result<OpenedChunk<'a>, SiftError> {
+    pub(crate) fn open_chunk<H: Host>(
+        &self,
+        idx: usize,
+        host: &H,
+    ) -> Result<OpenedChunk<'a>, SiftError> {
         OpenedChunk::open(self, idx, host)
     }
 
@@ -196,15 +179,6 @@ impl<'a> GranuleView<'a> {
         Ok(out)
     }
 
-    /// Returns logical value count of `col` (`sift_granule_chunk_len`).
-    pub fn chunk_len<H: Host>(&self, col: usize, host: &H) -> Result<usize, SiftError> {
-        let r = self.col_ref(col)?;
-        if !r.is_elems() {
-            return Ok(self.nrows());
-        }
-        Ok(self.open_col(col, host)?.nrows)
-    }
-
     /// Full decode of an integer / bool / numeric / list-len column (`sift_granule_ints`).
     pub fn decode_ints<H: Host>(
         &self,
@@ -214,70 +188,7 @@ impl<'a> GranuleView<'a> {
         let c = self.open_col(col, host)?;
         let mut dense = vec![0i64; c.nnonnull];
         c.decode_ints_range(0, c.nnonnull, &mut dense, host)?;
-        let mut vals = vec![0i64; c.nrows];
-        let mut isnull = vec![false; c.nrows];
-        let mut k = 0usize;
-        for i in 0..c.nrows {
-            if c.row_valid(i) {
-                vals[i] = dense[k];
-                k += 1;
-            } else {
-                isnull[i] = true;
-            }
-        }
-        Ok((vals, isnull))
-    }
-
-    /// Full decode of a `CENC_NUM64` column, returning `(scale, scaled_vals, isnull)`.
-    pub fn decode_num64<H: Host>(
-        &self,
-        col: usize,
-        host: &H,
-    ) -> Result<(u8, Vec<i64>, Vec<bool>), SiftError> {
-        let c = self.open_col(col, host)?;
-        let scale = if c.enc == CENC_NUM64 {
-            read_i64_le(c.body(), 0)? as u8
-        } else {
-            0
-        };
-        let (vals, isnull) = self.decode_ints(col, host)?;
-        Ok((scale, vals, isnull))
-    }
-
-    /// Full decode of a boolean column as `Vec<Option<bool>>`.
-    pub fn decode_bools<H: Host>(
-        &self,
-        col: usize,
-        host: &H,
-    ) -> Result<Vec<Option<bool>>, SiftError> {
-        let (vals, isnull) = self.decode_ints(col, host)?;
-        Ok(vals
-            .into_iter()
-            .zip(isnull)
-            .map(|(v, nl)| (!nl).then_some(v != 0))
-            .collect())
-    }
-
-    /// Point decode of ascending row indices for an integer column (`sift_granule_point_ints`).
-    pub fn point_ints<H: Host>(
-        &self,
-        col: usize,
-        rows: &[u16],
-        host: &H,
-    ) -> Result<(Vec<i64>, Vec<bool>), SiftError> {
-        let c = self.open_col(col, host)?;
-        let (idx, isnull) = c.valid_ranks(rows)?;
-        let mut vals = vec![0i64; idx.len()];
-        c.decode_ints_sel(&idx, &mut vals, host)?;
-        let mut out = vec![0i64; rows.len()];
-        let mut k = 0usize;
-        for j in 0..rows.len() {
-            if !isnull[j] {
-                out[j] = vals[k];
-                k += 1;
-            }
-        }
-        Ok((out, isnull))
+        Ok(scatter_dense(&c, &dense))
     }
 
     /// Full decode of a float column (`sift_granule_f8`).
@@ -289,58 +200,13 @@ impl<'a> GranuleView<'a> {
         let c = self.open_col(col, host)?;
         let mut dense = vec![0.0f64; c.nnonnull];
         c.decode_f8_range(0, c.nnonnull, &mut dense, host)?;
-        let mut out = vec![0.0f64; c.nrows];
-        let mut isnull = vec![false; c.nrows];
-        let mut k = 0usize;
-        for i in 0..c.nrows {
-            if c.row_valid(i) {
-                out[i] = dense[k];
-                k += 1;
-            } else {
-                isnull[i] = true;
-            }
-        }
-        Ok((out, isnull))
-    }
-
-    /// Point decode of ascending row indices for a float column (`sift_granule_point_f8`).
-    pub fn point_f8<H: Host>(
-        &self,
-        col: usize,
-        rows: &[u16],
-        host: &H,
-    ) -> Result<(Vec<f64>, Vec<bool>), SiftError> {
-        let c = self.open_col(col, host)?;
-        let (idx, isnull) = c.valid_ranks(rows)?;
-        let mut vals = vec![0.0f64; idx.len()];
-        c.decode_f8_sel(&idx, &mut vals, host)?;
-        let mut out = vec![0.0f64; rows.len()];
-        let mut k = 0usize;
-        for j in 0..rows.len() {
-            if !isnull[j] {
-                out[j] = vals[k];
-                k += 1;
-            }
-        }
-        Ok((out, isnull))
+        Ok(scatter_dense(&c, &dense))
     }
 
     /// Full decode of a string / JSONB / fixed-16 column (`sift_granule_strs`).
     pub fn decode_strs<H: Host>(&self, col: usize, host: &H) -> Result<Vec<StrCell>, SiftError> {
         let c = self.open_col(col, host)?;
         self.decode_strs_range_chunk(&c, 0, c.nrows, host)
-    }
-
-    /// Range decode of rows `[from, to)` of a string column (`sift_granule_strs_range`).
-    pub fn decode_strs_range<H: Host>(
-        &self,
-        col: usize,
-        from: usize,
-        to: usize,
-        host: &H,
-    ) -> Result<Vec<StrCell>, SiftError> {
-        let c = self.open_col(col, host)?;
-        self.decode_strs_range_chunk(&c, from, to, host)
     }
 
     fn decode_strs_range_chunk<H: Host>(
@@ -375,111 +241,6 @@ impl<'a> GranuleView<'a> {
         Ok(out)
     }
 
-    /// Single-row string point decode (`sift_granule_point_str`).
-    pub fn point_str<H: Host>(
-        &self,
-        col: usize,
-        row: u16,
-        host: &H,
-    ) -> Result<Option<Vec<u8>>, SiftError> {
-        let c = self.open_col(col, host)?;
-        let r = usize::from(row);
-        if r >= c.nrows {
-            return Err(corrupt("point_str row out of bounds"));
-        }
-        if !c.row_valid(r) {
-            return Ok(None);
-        }
-        let rank = c.rank(r) as u32;
-        let strs = c.decode_strs_sel(&[rank], host)?;
-        Ok(strs.into_iter().next())
-    }
-
-    /// Multi-row point decode of strings (`sift_granule_point_strs`).
-    pub fn point_strs<H: Host>(
-        &self,
-        col: usize,
-        rows: &[u16],
-        host: &H,
-    ) -> Result<Vec<StrCell>, SiftError> {
-        let c = self.open_col(col, host)?;
-        let (idx, isnull) = c.valid_ranks(rows)?;
-        let dense = c.decode_strs_sel(&idx, host)?;
-        let mut out = Vec::with_capacity(rows.len());
-        let mut k = 0usize;
-        for &nl in &isnull {
-            if nl {
-                out.push(StrCell { bytes: None });
-            } else {
-                out.push(StrCell {
-                    bytes: Some(dense[k].clone()),
-                });
-                k += 1;
-            }
-        }
-        Ok(out)
-    }
-
-    /// Returns the frame coordinates of `row` in a framed chunk (`sift_granule_frame_ref`).
-    pub fn frame_ref<H: Host>(
-        &self,
-        col: usize,
-        row: u16,
-        host: &H,
-    ) -> Result<Option<FrameRef>, SiftError> {
-        let c = self.open_col(col, host)?;
-        let r = usize::from(row);
-        if !c.is_framed() || r >= c.nrows || !c.row_valid(r) {
-            return Ok(None);
-        }
-        let k = c.rank(r);
-        Ok(Some(FrameRef {
-            frame: (k / FRAME_ROWS) as u32,
-            within: (k % FRAME_ROWS) as u16,
-        }))
-    }
-
-    /// Decodes one string frame `frame` (`sift_granule_frame_str`).
-    pub fn frame_str<H: Host>(
-        &self,
-        col: usize,
-        frame: u32,
-        host: &H,
-    ) -> Result<(Vec<u32>, Vec<u8>), SiftError> {
-        let c = self.open_col(col, host)?;
-        frame_strs(c.body(), c.nnonnull, frame, host)
-    }
-
-    /// Decodes one float frame `frame` (`sift_granule_frame_f8`).
-    pub fn frame_f8<H: Host>(
-        &self,
-        col: usize,
-        frame: u32,
-        host: &H,
-    ) -> Result<Vec<f64>, SiftError> {
-        let c = self.open_col(col, host)?;
-        let base = (frame as usize) * FRAME_ROWS;
-        let end = (base + FRAME_ROWS).min(c.nnonnull);
-        let mut out = vec![0.0f64; end.saturating_sub(base)];
-        frames_f8_range(c.body(), c.nnonnull, base, end, &mut out, host)?;
-        Ok(out)
-    }
-
-    /// Decodes per-row exception tags (`sift_granule_tags`).
-    pub fn decode_tags<H: Host>(&self, col: usize, host: &H) -> Result<Vec<u8>, SiftError> {
-        let r = self.col_ref(col)?;
-        if (r.flags & (CHUNK_HAS_OVERFLOW | CHUNK_HAS_KINDS)) == 0 {
-            let n = self.chunk_len(col, host)?;
-            return Ok(vec![0u8; n]);
-        }
-        let c = self.open_col(col, host)?;
-        let mut tags = vec![0u8; c.nrows];
-        for e in &c.exc_entries {
-            tags[usize::from(e.row_idx)] = e.tag;
-        }
-        Ok(tags)
-    }
-
     /// Returns the exception payload for `row`, if any (`sift_granule_exc_payload`).
     pub fn exc_payload<H: Host>(
         &self,
@@ -490,60 +251,11 @@ impl<'a> GranuleView<'a> {
         let mut er = ExcReader::open(self, col, host)?;
         Ok(er.payload_at(row as u32).map(<[u8]>::to_vec))
     }
-
-    /// Returns ascending non-null row indices up to `cap` (`sift_granule_nonnull_rows`),
-    /// or `None` when more than `cap` rows are non-null.
-    pub fn nonnull_rows<H: Host>(
-        &self,
-        col: usize,
-        cap: usize,
-        host: &H,
-    ) -> Result<Option<Vec<u16>>, SiftError> {
-        let r = self.col_ref(col)?;
-        if r.is_elems() {
-            return Err(corrupt("element column has no top-level row indices"));
-        }
-        let c = self.open_col(col, host)?;
-        if (r.flags & CHUNK_ALL_NULL) != 0 {
-            return Ok(Some(Vec::new()));
-        }
-        if c.nnonnull > cap {
-            return Ok(None);
-        }
-        let Some(bm) = c.validity() else {
-            return Ok(Some((0..c.nrows as u16).collect()));
-        };
-        let mut out = Vec::with_capacity(c.nnonnull);
-        let mut base = 0usize;
-        while base < c.nrows {
-            let chunk = 512.min(c.nrows - base);
-            let nw = chunk.div_ceil(64);
-            let mut words = [0u64; 8];
-            let byte_off = base >> 3;
-            let nbytes = chunk.div_ceil(8);
-            for (w, slot) in words.iter_mut().take(nw).enumerate() {
-                let mut tmp = [0u8; 8];
-                let start = byte_off + w * 8;
-                let avail = (byte_off + nbytes).saturating_sub(start).min(8);
-                tmp[..avail].copy_from_slice(&bm[start..start + avail]);
-                *slot = u64::from_le_bytes(tmp);
-            }
-            if (chunk & 63) != 0 {
-                words[nw - 1] &= (1u64 << (chunk & 63)) - 1;
-            }
-            let mut sel = [0u16; 512];
-            let cnt = mask_to_sel16(&mut sel, &words[..nw], chunk as u16) as usize;
-            for &s in &sel[..cnt] {
-                out.push((base + usize::from(s)) as u16);
-            }
-            base += chunk;
-        }
-        Ok(Some(out))
-    }
 }
 
 /// Validated, optionally decompressed chunk ready for decoding or filtering (`SiftChunk`).
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct OpenedChunk<'a> {
     pub cref: ChunkRef,
     pub idx: usize,
@@ -824,17 +536,17 @@ impl<'a> OpenedChunk<'a> {
     }
 
     #[inline]
-    pub fn body(&self) -> &[u8] {
+    pub(crate) fn body(&self) -> &[u8] {
         &self.raw[self.body_start..]
     }
 
     #[inline]
-    pub const fn is_framed(&self) -> bool {
+    pub(crate) const fn is_framed(&self) -> bool {
         (self.cref.enc & ENC_FRAMED) != 0
     }
 
     #[inline]
-    pub fn validity(&self) -> Option<&[u8]> {
+    pub(crate) fn validity(&self) -> Option<&[u8]> {
         if let Some(v) = &self.validity_owned {
             Some(v.as_slice())
         } else if let Some((s, e)) = self.validity_range {
@@ -845,17 +557,12 @@ impl<'a> OpenedChunk<'a> {
     }
 
     #[inline]
-    pub fn keyp_data(&self) -> Option<&[u8]> {
-        self.keyp_data_range.map(|(s, e)| &self.raw[s..e])
-    }
-
-    #[inline]
-    pub fn exc_payload_slice(&self) -> Option<&[u8]> {
+    pub(crate) fn exc_payload_slice(&self) -> Option<&[u8]> {
         self.exc_payload_range.map(|(s, e)| &self.raw[s..e])
     }
 
     #[inline]
-    pub fn row_valid(&self, row: usize) -> bool {
+    pub(crate) fn row_valid(&self, row: usize) -> bool {
         if (self.cref.flags & CHUNK_ALL_NULL) != 0 {
             return false;
         }
@@ -866,7 +573,7 @@ impl<'a> OpenedChunk<'a> {
     }
 
     /// Number of valid rows in `[0, row)` (`sift_chunk_rank`).
-    pub fn rank(&self, row: usize) -> usize {
+    pub(crate) fn rank(&self, row: usize) -> usize {
         if (self.cref.flags & CHUNK_ALL_NULL) != 0 {
             return 0;
         }
@@ -900,64 +607,19 @@ impl<'a> OpenedChunk<'a> {
         }
         total
     }
+}
 
-    /// Incremental rank advance for ascending row lookups (`sift_chunk_rank_advance`).
-    pub fn rank_advance(&self, cur_word: &mut usize, cur_rank: &mut usize, target: usize) -> usize {
-        if (self.cref.flags & CHUNK_ALL_NULL) != 0 {
-            return 0;
+fn scatter_dense<T: Copy + Default>(c: &OpenedChunk<'_>, dense: &[T]) -> (Vec<T>, Vec<bool>) {
+    let mut vals = vec![T::default(); c.nrows];
+    let mut isnull = vec![false; c.nrows];
+    let mut k = 0usize;
+    for i in 0..c.nrows {
+        if c.row_valid(i) {
+            vals[i] = dense[k];
+            k += 1;
+        } else {
+            isnull[i] = true;
         }
-        let Some(bm) = self.validity() else {
-            return target;
-        };
-        let tw = target >> 6;
-        let rem = target & 63;
-        if *cur_word > tw {
-            *cur_word = 0;
-            *cur_rank = 0;
-        }
-        while *cur_word < tw {
-            let off = *cur_word * 8;
-            let w = u64::from_le_bytes([
-                bm[off],
-                bm[off + 1],
-                bm[off + 2],
-                bm[off + 3],
-                bm[off + 4],
-                bm[off + 5],
-                bm[off + 6],
-                bm[off + 7],
-            ]);
-            *cur_rank += w.count_ones() as usize;
-            *cur_word += 1;
-        }
-        if rem == 0 {
-            return *cur_rank;
-        }
-        let mut tail = [0u8; 8];
-        let off = tw * 8;
-        let avail = bm.len().saturating_sub(off).min(8);
-        tail[..avail].copy_from_slice(&bm[off..off + avail]);
-        let w = u64::from_le_bytes(tail);
-        *cur_rank + (w & ((1u64 << rem) - 1)).count_ones() as usize
     }
-
-    pub fn valid_ranks(&self, rows: &[u16]) -> Result<(Vec<u32>, Vec<bool>), SiftError> {
-        let mut idx = Vec::new();
-        let mut isnull = Vec::with_capacity(rows.len());
-        let mut cur_word = 0usize;
-        let mut cur_rank = 0usize;
-        for &r in rows {
-            let ru = usize::from(r);
-            if ru >= self.nrows {
-                return Err(corrupt("point read row out of bounds"));
-            }
-            let valid = self.row_valid(ru);
-            isnull.push(!valid);
-            if valid {
-                let k = self.rank_advance(&mut cur_word, &mut cur_rank, ru);
-                idx.push(k as u32);
-            }
-        }
-        Ok((idx, isnull))
-    }
+    (vals, isnull)
 }

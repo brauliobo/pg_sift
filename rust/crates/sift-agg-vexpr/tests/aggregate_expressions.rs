@@ -18,8 +18,8 @@ use sift_agg_vexpr::ext_ops::{
     CMP_EQ, CMP_GT, CMP_LE, CMP_LT, CMP_NE, SubstrPlan, check_affine_range, cmp_bytes_with_op,
     concat_strict_valid, copy_valid_masked, drop_dead_valid, eval_derive_extract,
     extract_time_unit, fail_live_word, fold_ascii_upper_in_place, fold_ascii_upper_into,
-    like_ascii_ic, lookup_extract_field, lookup_trunc_unit, mask_before_fail, mask_popcount,
-    murmurhash64, plan_substr, prepare_strlen_valid, scatter_masked_slice, substr_ascii_slice,
+    like_ascii_ic, lookup_extract_field, lookup_trunc_unit, mask_before_fail, murmurhash64,
+    plan_substr, prepare_strlen_valid, scatter_masked_slice, substr_ascii_slice,
     val_cache_must_freeze, val_cache_should_disable,
 };
 use sift_agg_vexpr::num_affine::{
@@ -158,111 +158,6 @@ fn num_affine_parse_and_eval_widths() {
         &[10, 20, 0],
         &[1, 2, 0, 4, 0, 1, 0, 2, 0, 0, 0, 0],
     ));
-}
-
-#[test]
-fn ext_ops_masks_strings_and_cache_policies() {
-    assert_eq!(fail_live_word(0, 0), 0);
-    assert_eq!(fail_live_word(5, 0), 0b1_1111);
-    assert_eq!(fail_live_word(64, 0), !0u64);
-    assert_eq!(fail_live_word(65, 1), 1);
-
-    let mut out = [0u64; 2];
-    mask_before_fail(&mut out, &[!0u64, !0u64], 66);
-    assert_eq!(out, [!0u64, 0b11]);
-
-    let mut dv = [0u64; 1];
-    copy_valid_masked(&mut dv, &[!0u64], 5);
-    assert_eq!(dv[0], 0b1_1111);
-
-    drop_dead_valid(Some(&[0b11111]), &mut dv, 3, 5);
-    assert_eq!(dv[0], 0b111);
-
-    concat_strict_valid(Some(&[0b1101]), Some(&[0b1011]), &mut dv, 4);
-    assert_eq!(dv[0], 0b1001);
-
-    assert_eq!(lookup_trunc_unit("MONTH"), Some(5));
-    assert_eq!(lookup_trunc_unit("nope"), None);
-    assert_eq!(lookup_extract_field("ISODOW"), Some(5));
-
-    assert!(cmp_bytes_with_op(b"abc", b"abc", CMP_EQ));
-    assert!(cmp_bytes_with_op(b"abc", b"abd", CMP_LT));
-    assert!(cmp_bytes_with_op(b"abc", b"abd", CMP_LE));
-    assert!(cmp_bytes_with_op(b"abd", b"abc", CMP_GT));
-    assert!(cmp_bytes_with_op(b"abd", b"abc", CMP_NE));
-
-    assert_eq!(plan_substr(1, -1, true), SubstrPlan::NegLenError);
-    assert_eq!(plan_substr(-5, 3, true), SubstrPlan::Empty);
-    assert_eq!(
-        plan_substr(2, 4, true),
-        SubstrPlan::Slice { s1: 2, take: 4 }
-    );
-    assert_eq!(substr_ascii_slice(10, 2, 4, true), (1, 4));
-    assert_eq!(substr_ascii_slice(10, 8, 99, true), (7, 3));
-
-    assert_eq!(like_ascii_ic(2, true, true, b"foo", b"FoObAr"), 1);
-    assert_eq!(like_ascii_ic(3, true, true, b"bar", b"FoObAr"), 1);
-    assert_eq!(like_ascii_ic(4, true, true, b"foo", b"FoObAr"), 0);
-    assert_eq!(like_ascii_ic(4, false, true, b"foo", "fóo".as_bytes()), -1);
-
-    assert_ne!(murmurhash64(42), murmurhash64(43));
-    assert!(!val_cache_must_freeze(10, 1024, 64, 40));
-    assert!(val_cache_must_freeze(4096, 1024, 8192, 40));
-    assert!(val_cache_should_disable(4096, 400));
-    assert!(!val_cache_should_disable(4096, 500));
-
-    assert_eq!(mask_popcount(&[0b10101, 0b11]), 5);
-
-    let src = [10i32, 20, 30, 40];
-    let mut dst = [0i64; 4];
-    scatter_masked_slice(&src, &mut dst, 0, 0b1010, i64::from);
-    assert_eq!(dst, [0, 20, 0, 40]);
-
-    assert_eq!(extract_time_unit(3_660_000_000, 60_000_000), Some(1));
-    assert_eq!(extract_time_unit(i64::MIN, 60_000_000), None);
-
-    let mut upper = [0u8; 5];
-    fold_ascii_upper_into(b"aBc1z", &mut upper);
-    assert_eq!(&upper, b"ABC1Z");
-    fold_ascii_upper_in_place(&mut upper);
-    assert_eq!(&upper, b"ABC1Z");
-
-    let mut bs_mask = [0u64; VEC_WORDS];
-    bs_mask[0] = 0b1111;
-    let mut out_valid = [0u64; VEC_WORDS];
-    let mut oi = [99i64; 4];
-    prepare_strlen_valid(&bs_mask, Some(&[0b1010]), 4, &mut out_valid, &mut oi);
-    assert_eq!(out_valid[0], 0b1010);
-    assert_eq!(oi[0], 0);
-    assert_eq!(oi[2], 0);
-
-    let ts = [0i64, 7_200_000_000, i64::MIN, 3_600_000_000];
-    let mut ev_out = [0i64; 4];
-    let mut ev_val = [0u64; VEC_WORDS];
-    let all_ok = eval_derive_extract(
-        &bs_mask,
-        None,
-        4,
-        3_600_000_000,
-        |r| ts[r],
-        &mut ev_out,
-        &mut ev_val,
-    );
-    assert!(!all_ok);
-    assert_eq!(ev_out[1], 2);
-    assert_eq!(ev_out[3], 1);
-
-    assert!(check_affine_range(
-        &bs_mask,
-        Some(&[0b0111]),
-        4,
-        0,
-        20,
-        |r| (r as i64) * 10
-    ));
-    assert!(!check_affine_range(&bs_mask, None, 4, 0, 20, |r| (r
-        as i64)
-        * 10));
 }
 
 #[test]

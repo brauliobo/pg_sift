@@ -10,10 +10,10 @@ use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SUMSQ_OVF, day
 use crate::over_exec::scale_time;
 use crate::sibling_preagg_match::{SDIM_DICT, SDIM_INT, row_group_hash};
 
-pub const PM_BAD_FLAGS: u8 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3);
-pub const PREAGG_GRP_HDR_BYTES: usize = 144;
-pub const PREAGG_MEAS_BYTES: usize = 48;
-pub const PREAGG_BINS_BYTES: usize = 24;
+pub(crate) const PM_BAD_FLAGS: u8 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3);
+pub(crate) const PREAGG_GRP_HDR_BYTES: usize = 144;
+pub(crate) const PREAGG_MEAS_BYTES: usize = 48;
+pub(crate) const PREAGG_BINS_BYTES: usize = 24;
 pub const SCOPE_DIM_NULL: i64 = i64::MIN;
 pub const SCOPE_DIM_DICT_NULL: i64 = -1;
 pub const SCOPE_DIMS_CAP: usize = 8;
@@ -253,7 +253,7 @@ pub struct PreaggGranWireCfg {
 }
 
 /// Decodes one `SiftPreaggMeasure` (48 bytes) into a [`DecodedLeafAgg`].
-pub fn decode_preagg_measure_leaf(
+pub(crate) fn decode_preagg_measure_leaf(
     raw_meas: &[u8],
     row_count: u64,
     is_float: bool,

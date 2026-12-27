@@ -15,20 +15,20 @@ use crate::lineage_handoff_exec::{
     V3_PDIR_BYTES, V3_RUN_BYTES, V3PartDirEntry, V3RootHeader, decode_v3_run,
 };
 
-pub const SIFT_SCOPE_SECTIONS_CAP: usize = 32;
+pub(crate) const SIFT_SCOPE_SECTIONS_CAP: usize = 32;
 
-pub const CTREE_HDR_BYTES: usize = 64;
+pub(crate) const CTREE_HDR_BYTES: usize = 64;
 pub const PLANE_SPAN_BYTES: usize = 12;
 pub const KEY_RANGE_CHUNK_BYTES: usize = 80;
-pub const PACKED_RANGE_BYTES: usize = 32;
-pub const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
-pub const SIFT_F2S_DIM_MAX_CARD: u64 = 32;
-pub const SIFT_F2S_DIM_STR_MAX: usize = 63;
-pub const SIFT_DIM_RAW_CAP: usize = 16;
-pub const SIFT_SCOPE_META_MAGIC: u32 = 0x5343_4D36;
-pub const SEC_SCOPE_HDR: u16 = 1025;
+pub(crate) const PACKED_RANGE_BYTES: usize = 32;
+pub(crate) const MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
+pub(crate) const SIFT_F2S_DIM_MAX_CARD: u64 = 32;
+pub(crate) const SIFT_F2S_DIM_STR_MAX: usize = 63;
+pub(crate) const SIFT_DIM_RAW_CAP: usize = 16;
+pub(crate) const SIFT_SCOPE_META_MAGIC: u32 = 0x5343_4D36;
+pub(crate) const SEC_SCOPE_HDR: u16 = 1025;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
-pub const MAX_GENERIC_XLOG_PAGES: u64 = 4;
+pub(crate) const MAX_GENERIC_XLOG_PAGES: u64 = 4;
 
 /// Decoded `ScopeChunkTreeHdr` (64 bytes).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

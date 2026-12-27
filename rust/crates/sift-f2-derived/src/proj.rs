@@ -2,15 +2,13 @@
 //! and Scan Binding (`src/col/f2/proj/{proj.h,overlay.{h,c},fresh.c,span.h,scan.c}`).
 
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use sift_f2_wire::tags::{SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_DV_SETTLED};
 
-use crate::record::{DerivedListPart, INVALID_BLOCK_NUMBER, PartDesc};
+use crate::record::{INVALID_BLOCK_NUMBER, PartDesc};
 
 pub const SIFT_PROJ_MAX_COLS: usize = 32;
-pub const SIFT_PROJ_PART_ID: u32 = 1;
-pub const SIFT_PROJLINK_HAS_WHERE_EXC: u32 = 1u32 << 1;
+pub(crate) const SIFT_PROJLINK_HAS_WHERE_EXC: u32 = 1u32 << 1;
 
 pub const SIFT_PROJ_OVERLAY_DEAD_DENOM: u64 = 16;
 pub const SIFT_PROJ_SORT_DV_OVERLAY_MAX: u64 = 4096;
@@ -56,21 +54,6 @@ pub struct ProjSpec {
     pub include: Vec<i16>,
 }
 
-/// Role of a column in a projection part layout (`SiftProjRole`).
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum ProjRole {
-    Key,
-    Include,
-}
-
-/// Projected physical column slot (`SiftProjLayoutCol`).
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct ProjLayoutCol {
-    pub role: ProjRole,
-    pub kind: u8,
-    pub leaf: i16,
-}
-
 /// Computes the boolean bitmap of base columns used by `spec` (`sift_proj_spec_uses`).
 pub fn proj_spec_uses(spec: &ProjSpec, cols: &[ProjColumn]) -> Vec<bool> {
     let mut used = vec![false; cols.len()];
@@ -94,51 +77,6 @@ pub fn proj_spec_uses(spec: &ProjSpec, cols: &[ProjColumn]) -> Vec<bool> {
         }
     }
     used
-}
-
-/// Builds the ordered layout of a projection part (`sift_proj_layout`).
-pub fn proj_layout(spec: &ProjSpec, cols: &[ProjColumn]) -> Vec<ProjLayoutCol> {
-    let mut out = Vec::new();
-    let mut emitted = vec![false; cols.len()];
-    for k in &spec.keys {
-        if let Ok(idx) = usize::try_from(k.leaf)
-            && idx < cols.len()
-            && !emitted[idx]
-        {
-            emitted[idx] = true;
-            out.push(ProjLayoutCol {
-                role: ProjRole::Key,
-                kind: cols[idx].kind,
-                leaf: k.leaf,
-            });
-        }
-    }
-    for &inc in &spec.include {
-        if let Ok(idx) = usize::try_from(inc)
-            && idx < cols.len()
-            && !emitted[idx]
-        {
-            emitted[idx] = true;
-            out.push(ProjLayoutCol {
-                role: ProjRole::Include,
-                kind: cols[idx].kind,
-                leaf: inc,
-            });
-        }
-    }
-    if spec.all_columns {
-        for (idx, c) in cols.iter().enumerate() {
-            if c.usable && !emitted[idx] {
-                emitted[idx] = true;
-                out.push(ProjLayoutCol {
-                    role: ProjRole::Include,
-                    kind: c.kind,
-                    leaf: idx as i16,
-                });
-            }
-        }
-    }
-    out
 }
 
 /// Binary search for the first `ProjLink` matching `src_gen` (`sift_proj_link_of` in `fresh.c`).
@@ -259,36 +197,8 @@ impl ProjOverlay {
         Self::default()
     }
 
-    pub fn add_dv_dead(&mut self, tid: u64) {
-        self.dv_dead_tids.insert(tid);
-    }
-
-    pub fn add_pend_dead(&mut self, tid: u64) {
-        if self.pend_dead_tids.is_empty() {
-            self.pend_tid_min = tid;
-            self.pend_tid_max = tid;
-        } else {
-            self.pend_tid_min = self.pend_tid_min.min(tid);
-            self.pend_tid_max = self.pend_tid_max.max(tid);
-        }
-        self.pend_dead_tids.insert(tid);
-    }
-
-    /// Returns true if the pending delete TID envelope overlaps `base`
-    /// (`sift_proj_part_meets_pend`).
-    pub fn part_meets_pend(&self, base: &PartDesc) -> bool {
-        !self.pend_dead_tids.is_empty() && !base.tid_excludes(self.pend_tid_min, self.pend_tid_max)
-    }
-
-    /// Returns true if `tid` is excluded by either the DV or pending-delete set
-    /// (`sift_proj_sort_row_dead`).
-    #[inline]
-    pub fn row_is_dead(&self, tid: u64) -> bool {
-        self.dv_dead_tids.contains(&tid) || self.pend_dead_tids.contains(&tid)
-    }
-
     /// Mirrors `sift_proj_dv_unchanged()` in `src/col/f2/proj/overlay.c`.
-    pub const fn dv_unchanged(base: &PartDesc, link: &ProjLink) -> bool {
+    pub(crate) const fn dv_unchanged(base: &PartDesc, link: &ProjLink) -> bool {
         let open_to_tail = base.dv_blk != INVALID_BLOCK_NUMBER
             && (base.flags as u32 & SIFT_PART_FLAG_DV_SETTLED) == 0;
         let dv_gen = if base.dv_blk == INVALID_BLOCK_NUMBER {
@@ -300,7 +210,7 @@ impl ProjOverlay {
     }
 
     /// Mirrors `sift_proj_sort_sparse()` in `src/col/f2/proj/proj.h`.
-    pub const fn sort_sparse(base: &PartDesc, baseline: u32) -> bool {
+    pub(crate) const fn sort_sparse(base: &PartDesc, baseline: u32) -> bool {
         if base.ndead < baseline as u64 {
             return false;
         }
@@ -370,154 +280,3 @@ impl ProjOverlay {
 // ---------------------------------------------------------------------------
 // Span Range Resolution & Scan Binding (`span.h`, `scan.c`)
 // ---------------------------------------------------------------------------
-
-/// Ascending, disjoint granule spans `[lo, hi)` walked forward or backward
-/// by projection scans (`SiftProjSpans` in `src/col/f2/proj/span.h`).
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct ProjSpans {
-    spans: Vec<[u32; 2]>,
-    at: usize,
-    next: u32,
-    reversed: bool,
-    skipped: u32,
-}
-
-impl ProjSpans {
-    pub fn whole(ngranules: u32) -> Self {
-        Self::from_spans(
-            if ngranules > 0 {
-                vec![[0, ngranules]]
-            } else {
-                Vec::new()
-            },
-            ngranules,
-        )
-    }
-
-    pub fn from_spans(spans: Vec<[u32; 2]>, ngranules: u32) -> Self {
-        let mut clean: Vec<[u32; 2]> = spans
-            .into_iter()
-            .filter_map(|[lo, hi]| {
-                let c_lo = lo.min(ngranules);
-                let c_hi = hi.min(ngranules);
-                (c_lo < c_hi).then_some([c_lo, c_hi])
-            })
-            .collect();
-        clean.sort_unstable_by_key(|s| (s[0], s[1]));
-        let mut merged: Vec<[u32; 2]> = Vec::with_capacity(clean.len());
-        for [lo, hi] in clean {
-            if let Some(last) = merged.last_mut()
-                && lo <= last[1]
-            {
-                last[1] = last[1].max(hi);
-            } else {
-                merged.push([lo, hi]);
-            }
-        }
-        let covered: u32 = merged.iter().map(|s| s[1] - s[0]).sum();
-        let next = merged.first().map_or(0, |s| s[0]);
-        Self {
-            spans: merged,
-            at: 0,
-            next,
-            reversed: false,
-            skipped: ngranules.saturating_sub(covered),
-        }
-    }
-
-    #[inline]
-    pub const fn skipped(&self) -> u32 {
-        self.skipped
-    }
-
-    #[inline]
-    pub fn spans(&self) -> &[[u32; 2]] {
-        &self.spans
-    }
-
-    pub fn next_granule(&mut self) -> Option<u32> {
-        if self.reversed {
-            return self.prev_granule();
-        }
-        while self.at < self.spans.len() && self.next >= self.spans[self.at][1] {
-            self.at += 1;
-            if self.at < self.spans.len() {
-                self.next = self.spans[self.at][0];
-            }
-        }
-        if self.at >= self.spans.len() {
-            return None;
-        }
-        let g = self.next;
-        self.next += 1;
-        Some(g)
-    }
-
-    pub fn reverse(&mut self) {
-        self.reversed = true;
-        if self.spans.is_empty() {
-            self.at = 0;
-            self.next = 0;
-        } else {
-            self.at = self.spans.len() - 1;
-            self.next = self.spans[self.at][1];
-        }
-    }
-
-    pub fn prev_granule(&mut self) -> Option<u32> {
-        if self.spans.is_empty() {
-            return None;
-        }
-        while self.next <= self.spans[self.at][0] {
-            if self.at == 0 {
-                return None;
-            }
-            self.at -= 1;
-            self.next = self.spans[self.at][1];
-        }
-        self.next -= 1;
-        Some(self.next)
-    }
-}
-
-/// Safe scan binding tying a projection verdict, granule spans, overlay filter,
-/// and optional shared `Arc<DerivedListPart>` without raw borrowed pointers.
-#[derive(Clone, Debug)]
-pub struct ProjScanBinding {
-    pub serve: ProjPartServe,
-    pub spans: ProjSpans,
-    pub overlay: Option<Arc<ProjOverlay>>,
-    pub shared_part: Option<Arc<DerivedListPart>>,
-    pub read_granules: u32,
-}
-
-impl ProjScanBinding {
-    pub fn bind(
-        serve: ProjPartServe,
-        spans: ProjSpans,
-        overlay: Option<Arc<ProjOverlay>>,
-        shared_part: Option<Arc<DerivedListPart>>,
-    ) -> Self {
-        Self {
-            serve,
-            spans,
-            overlay,
-            shared_part,
-            read_granules: 0,
-        }
-    }
-
-    pub fn next_granule(&mut self) -> Option<u32> {
-        let g = self.spans.next_granule()?;
-        self.read_granules += 1;
-        Some(g)
-    }
-
-    pub fn row_visible(&self, tid: u64) -> bool {
-        match (self.serve.serve, &self.overlay) {
-            (ProjServe::Overlay, Some(ov)) => !ov.row_is_dead(tid),
-            (ProjServe::Exact, _) | (ProjServe::Overlay, None) => true,
-            (ProjServe::Base, _) => false,
-        }
-    }
-}

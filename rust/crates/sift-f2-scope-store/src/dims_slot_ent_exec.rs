@@ -8,25 +8,20 @@ use sift_f2_cube::shape::{day_time_ok, scope_day_of, scope_month_of};
 use crate::ent_slot_alg::u16_in_sorted;
 use crate::over_exec::scale_time;
 
-pub const SDIM_INT: u8 = 0;
-pub const SDIM_DICT: u8 = 1;
-pub const SDIM_KEY_EXISTS: u8 = 2;
-pub const SDIM_ARR_FLAGS: u8 = 3;
-
 pub const COLK_SCALAR: u8 = 1;
-pub const COLK_GROUP: u8 = 2;
-pub const COLS_INT: u8 = 1;
+pub(crate) const COLK_GROUP: u8 = 2;
+pub(crate) const COLS_INT: u8 = 1;
 pub const COLS_STR: u8 = 4;
-pub const COLT_BOOL: u8 = 1;
-pub const COLT_INT2: u8 = 2;
-pub const COLT_INT8: u8 = 4;
+pub(crate) const COLT_BOOL: u8 = 1;
+pub(crate) const COLT_INT2: u8 = 2;
+pub(crate) const COLT_INT8: u8 = 4;
 pub const COLT_TEXT: u8 = 8;
-pub const COLD_LOSSY: u32 = 0x0001;
-pub const COLD_SCOPE: u32 = 0x0040;
-pub const COLD_DERIVED: u32 = 0x0020 | 0x0040;
+pub(crate) const COLD_LOSSY: u32 = 0x0001;
+pub(crate) const COLD_SCOPE: u32 = 0x0040;
+pub(crate) const COLD_DERIVED: u32 = 0x0020 | 0x0040;
 pub use sift_abi::format::SIFT_ZONE_NONE;
-pub const SIFT_TSTRIDE_ROWS: usize = 256;
-pub const SIFT_SCOPE_NO_MONTH: i32 = i32::MIN;
+pub(crate) const SIFT_TSTRIDE_ROWS: usize = 256;
+pub(crate) const SIFT_SCOPE_NO_MONTH: i32 = i32::MIN;
 
 /// Per-column schema summary for dimension eligibility checks (`dims.c`).
 #[derive(Copy, Clone, Debug, Default)]
@@ -52,22 +47,22 @@ pub struct DimColMeta {
 }
 
 #[inline]
-pub const fn is_int_dim(c: &DimColMeta) -> bool {
+pub(crate) const fn is_int_dim(c: &DimColMeta) -> bool {
     c.plain_leaf && c.store == COLS_INT && c.col_type >= COLT_INT2 && c.col_type <= COLT_INT8
 }
 
 #[inline]
-pub const fn is_text_dim(c: &DimColMeta) -> bool {
+pub(crate) const fn is_text_dim(c: &DimColMeta) -> bool {
     c.parent < 0 && c.kind == COLK_SCALAR && c.store == COLS_STR && c.col_type == COLT_TEXT
 }
 
 #[inline]
-pub const fn is_key_dim(c: &DimColMeta) -> bool {
+pub(crate) const fn is_key_dim(c: &DimColMeta) -> bool {
     c.parent < 0 && c.kind == COLK_SCALAR && c.has_path && c.is_jkey
 }
 
 #[inline]
-pub const fn dim_col_eligible(c: &DimColMeta) -> bool {
+pub(crate) const fn dim_col_eligible(c: &DimColMeta) -> bool {
     c.kept
         && (c.flags & (COLD_DERIVED | COLD_SCOPE | COLD_LOSSY)) == 0
         && c.lanes <= 1

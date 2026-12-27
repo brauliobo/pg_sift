@@ -15,7 +15,7 @@ pub struct CSiftUnnestCursor {
 }
 
 #[inline]
-pub const fn range_mask(w: u32, from: u32, to: u32) -> u64 {
+pub(crate) const fn range_mask(w: u32, from: u32, to: u32) -> u64 {
     let mut m = !0u64;
     if w == (from >> 6) {
         m &= !0u64 << (from & 63);
@@ -27,7 +27,7 @@ pub const fn range_mask(w: u32, from: u32, to: u32) -> u64 {
 }
 
 #[inline]
-pub fn opt_bit_at(mask: Option<&[u64]>, i: u32) -> bool {
+pub(crate) fn opt_bit_at(mask: Option<&[u64]>, i: u32) -> bool {
     match mask {
         None => true,
         Some(m) => ((m[(i >> 6) as usize] >> (i & 63)) & 1) != 0,
@@ -35,7 +35,7 @@ pub fn opt_bit_at(mask: Option<&[u64]>, i: u32) -> bool {
 }
 
 #[inline]
-pub fn next_elem(mask: Option<&[u64]>, mut from: u32, to: u32) -> u32 {
+pub(crate) fn next_elem(mask: Option<&[u64]>, mut from: u32, to: u32) -> u32 {
     let Some(m) = mask else {
         return from;
     };

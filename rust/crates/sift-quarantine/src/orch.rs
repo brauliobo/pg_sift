@@ -3,10 +3,6 @@
 
 use crate::types::QuarSkip;
 
-/// PostgreSQL SQLSTATE constants for non-quarantinable errors.
-pub const ERRCODE_FEATURE_NOT_SUPPORTED: i32 = 0x0A000;
-pub const ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE: i32 = 0x55000;
-
 /// Metapage quarantine flag bit (`SIFT_META_QUARANTINED`).
 pub const SIFT_META_QUARANTINED: u32 = 0x0004_0000;
 
@@ -73,16 +69,6 @@ pub const fn plan_persist_before_write(
     } else {
         PersistWriteStep::Skip
     }
-}
-
-/// Decides whether a captured SQLSTATE should be recorded as index corruption.
-#[inline]
-pub const fn should_record_damage_sqlstate(
-    sqlerrcode: i32,
-    feat_not_supported: i32,
-    obj_not_in_prereq: i32,
-) -> bool {
-    sqlerrcode != feat_not_supported && sqlerrcode != obj_not_in_prereq
 }
 
 /// Decides whether a quarantine skip needs synchronous persistence before write.

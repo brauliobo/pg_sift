@@ -7,10 +7,10 @@ pub const OID_INT2: u32 = 21;
 pub const OID_INT4: u32 = 23;
 pub const OID_INT8: u32 = 20;
 pub const OID_TEXT: u32 = 25;
-pub const OID_VARCHAR: u32 = 1043;
+pub(crate) const OID_VARCHAR: u32 = 1043;
 pub const OID_DATE: u32 = 1082;
-pub const OID_TIMESTAMP: u32 = 1114;
-pub const OID_TIMESTAMPTZ: u32 = 1184;
+pub(crate) const OID_TIMESTAMP: u32 = 1114;
+pub(crate) const OID_TIMESTAMPTZ: u32 = 1184;
 pub const OID_UUID: u32 = 2950;
 
 pub const APPROX_HASH_GENERIC: i32 = 0;
@@ -22,7 +22,7 @@ pub const APPROX_HASH_UUID: i32 = 5;
 
 pub use sift_abi::agg::SAGG_GEN_PG;
 
-pub const SAGG_SRC_ATTR: u32 = 0;
+pub(crate) const SAGG_SRC_ATTR: u32 = 0;
 
 /// Classifies `approx_hash_kind(typid, collid)`.
 #[inline]

@@ -20,25 +20,18 @@ use super::{
 };
 
 /// Module-local extension ops for `lateral_inline.c` (`op >= 400`).
-pub const LATC_SLOT: u32 = 400;
-pub const LATC_ONE_ROW_LIMIT: u32 = 401;
-pub const LATC_RAISING_WALK: u32 = 402;
-pub const LATC_APPLY_INLINE: u32 = 403;
-pub const LATC_MAPPING_CHECK: u32 = 404;
-pub const LATC_APPLY_MAPPING: u32 = 405;
-pub const LATC_UNNEST_FN: u32 = 406;
-pub const LATC_APPLY_PLACE_DIM: u32 = 407;
-pub const LATC_DROP_CHECK: u32 = 408;
-pub const LATC_SET_JOIN_INNER: u32 = 409;
-pub const LATC_COLLECT_SUBLINKS: u32 = 410;
-pub const LATC_COLS_WHOLE: u32 = 411;
-
-/// Entry points dispatched through `sift_rs_lat_run`.
-pub const LAT_INLINE_LATERALS: u32 = 1;
-pub const LAT_RAISING_OK: u32 = 2;
-pub const LAT_INLINE_MAPPINGS: u32 = 3;
-pub const LAT_PLACE_DIM_UNNESTS: u32 = 4;
-pub const LAT_DROP_UNUSED: u32 = 5;
+pub(crate) const LATC_SLOT: u32 = 400;
+pub(crate) const LATC_ONE_ROW_LIMIT: u32 = 401;
+pub(crate) const LATC_RAISING_WALK: u32 = 402;
+pub(crate) const LATC_APPLY_INLINE: u32 = 403;
+pub(crate) const LATC_MAPPING_CHECK: u32 = 404;
+pub(crate) const LATC_APPLY_MAPPING: u32 = 405;
+pub(crate) const LATC_UNNEST_FN: u32 = 406;
+pub(crate) const LATC_APPLY_PLACE_DIM: u32 = 407;
+pub(crate) const LATC_DROP_CHECK: u32 = 408;
+pub(crate) const LATC_SET_JOIN_INNER: u32 = 409;
+pub(crate) const LATC_COLLECT_SUBLINKS: u32 = 410;
+pub(crate) const LATC_COLS_WHOLE: u32 = 411;
 
 fn slot_read<H: PgAstHost>(h: &mut H, at: u64) -> Result<u64, H::Error> {
     Ok(h.ext(LATC_SLOT, at, 0, 0, &[], &[], &mut [])?[0])

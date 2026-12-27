@@ -4,13 +4,13 @@ use super::host::*;
 use super::shared_reduce::{SR_EXT_APPLY_C, SharedAggKind, SharedReducePlan};
 
 /// Sub-ops for `SR_EXT_APPLY_C` (shared_reduce_build.c).
-pub const SRB_OP_BUILD_STATES_RTE: i32 = 1;
-pub const SRB_OP_BUILD_DIM_SUBQ: i32 = 2;
-pub const SRB_OP_BUILD_REWRITTEN_ARM: i32 = 3;
-pub const SRB_OP_MUL_COPIES: i32 = 4;
-pub const SRB_OP_AVG_OUTER: i32 = 5;
-pub const SRB_OP_INSTALL_CTE: i32 = 6;
-pub const SRB_OP_UPDATE_SETOP_COLS: i32 = 7;
+pub(crate) const SRB_OP_BUILD_STATES_RTE: i32 = 1;
+pub(crate) const SRB_OP_BUILD_DIM_SUBQ: i32 = 2;
+pub(crate) const SRB_OP_BUILD_REWRITTEN_ARM: i32 = 3;
+pub(crate) const SRB_OP_MUL_COPIES: i32 = 4;
+pub(crate) const SRB_OP_AVG_OUTER: i32 = 5;
+pub(crate) const SRB_OP_INSTALL_CTE: i32 = 6;
+pub(crate) const SRB_OP_UPDATE_SETOP_COLS: i32 = 7;
 
 fn remap_setop_to_fact<H: PlanTailHost>(
     h: &H,
@@ -222,7 +222,7 @@ fn rewrite_outer_expr<H: PlanTailHost>(
 }
 
 /// Applies the shared reduction rewrite to `sr`.
-pub fn apply_shared_reduce<H: PlanTailHost>(
+pub(crate) fn apply_shared_reduce<H: PlanTailHost>(
     h: &H,
     sr: &mut SharedReducePlan,
 ) -> Result<bool, H::Error> {

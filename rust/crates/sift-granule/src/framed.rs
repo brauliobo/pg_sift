@@ -10,23 +10,14 @@ use sift_codec::{
 };
 use sift_host::{Host, SiftError};
 
-use crate::cfilt::{CFILT_DENSE_WORDS, CfStats};
-use crate::filter::CfiltResult;
 use crate::{
-    CHUNK_FRAME_HDR_SIZE, ChunkFrameHdr, FRAME_ROWS, bit_words, corrupt, host_compress,
-    host_decompress, pad8, put_u32_le, read_u32_le, rup8,
+    CHUNK_FRAME_HDR_SIZE, ChunkFrameHdr, FRAME_ROWS, corrupt, host_compress, host_decompress, pad8,
+    put_u32_le, read_u32_le, rup8,
 };
-
-/// Coordinates of a non-null value inside a framed chunk (`SiftFrameRef`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct FrameRef {
-    pub frame: u32,
-    pub within: u16,
-}
 
 /// Encodes `nn` non-null values into `ceil(nn / 256)` independent 8-byte-padded
 /// frames (`sift_frames_put`).
-pub fn frames_put<F>(out: &mut Vec<u8>, nn: usize, mut put_frame: F) -> Result<(), SiftError>
+pub(crate) fn frames_put<F>(out: &mut Vec<u8>, nn: usize, mut put_frame: F) -> Result<(), SiftError>
 where
     F: FnMut(&mut Vec<u8>, usize, usize) -> Result<(), SiftError>,
 {
@@ -62,12 +53,12 @@ where
 
 /// Byte length of the header + offset table of a framed chunk of `nframes`.
 #[inline]
-pub const fn frame_table_len(nframes: u32) -> usize {
+pub(crate) const fn frame_table_len(nframes: u32) -> usize {
     CHUNK_FRAME_HDR_SIZE + rup8(((nframes as usize) + 1) * 4)
 }
 
 /// Returns `(frame_slice, cnt)` for frame `f` inside `body` (`frame_at`).
-pub fn frame_at(body: &[u8], nn: usize, f: u32) -> Result<(&[u8], usize), SiftError> {
+pub(crate) fn frame_at(body: &[u8], nn: usize, f: u32) -> Result<(&[u8], usize), SiftError> {
     let hdr = ChunkFrameHdr::from_bytes(body)?;
     let expected = nn.div_ceil(FRAME_ROWS) as u32;
     if hdr.frame_rows != FRAME_ROWS as u32 || hdr.nframes != expected || f >= hdr.nframes {
@@ -105,7 +96,7 @@ fn frame_str_blob(body: &[u8], nn: usize, f: u32) -> Result<(&[u8], usize), Sift
 }
 
 /// Decodes one string frame `f`, returning `(offsets[0..=cnt], bytes)` (`sift_frame_strs`).
-pub fn frame_strs<H: Host>(
+pub(crate) fn frame_strs<H: Host>(
     body: &[u8],
     nn: usize,
     f: u32,
@@ -117,7 +108,7 @@ pub fn frame_strs<H: Host>(
 }
 
 /// Decodes non-null string range `[k0, k1)` from only the touched frames (`sift_frames_strs`).
-pub fn frames_strs_range<H: Host>(
+pub(crate) fn frames_strs_range<H: Host>(
     body: &[u8],
     nn: usize,
     k0: usize,
@@ -159,39 +150,8 @@ pub fn frames_strs_range<H: Host>(
     Ok((out_off, out_bytes))
 }
 
-/// Decodes selected non-null string ranks `idx` inflating only their frames (`sift_frames_strs_sel`).
-pub fn frames_strs_sel<H: Host>(
-    body: &[u8],
-    nn: usize,
-    idx: &[u32],
-    host: &H,
-) -> Result<(Vec<u32>, Vec<u8>), SiftError> {
-    let mut out_off = Vec::with_capacity(idx.len() + 1);
-    let mut out_bytes = Vec::new();
-    out_off.push(0u32);
-    let mut i = 0usize;
-    while i < idx.len() {
-        let frame = idx[i] / (FRAME_ROWS as u32);
-        let base = (frame as usize) * FRAME_ROWS;
-        let (foff, fbytes) = frame_strs(body, nn, frame, host)?;
-        let cnt = foff.len() - 1;
-        while i < idx.len() && idx[i] / (FRAME_ROWS as u32) == frame {
-            let k = (idx[i] as usize) - base;
-            if k >= cnt {
-                return Err(corrupt("string rank is past its frame"));
-            }
-            let s = foff[k] as usize;
-            let e = foff[k + 1] as usize;
-            out_bytes.extend_from_slice(&fbytes[s..e]);
-            out_off.push(out_bytes.len() as u32);
-            i += 1;
-        }
-    }
-    Ok((out_off, out_bytes))
-}
-
 /// Encodes one `FLOAT_BSS` frame (`sift_frame_f8_put`).
-pub fn frame_f8_put<H: Host>(out: &mut Vec<u8>, vals: &[f64], alg: Option<CcAlg>, host: &H) {
+pub(crate) fn frame_f8_put<H: Host>(out: &mut Vec<u8>, vals: &[f64], alg: Option<CcAlg>, host: &H) {
     let raw_len = vals.len() * 8;
     let mut planes = Vec::with_capacity(raw_len);
     encode_float_bss(vals, &mut planes);
@@ -242,7 +202,7 @@ fn for_each_frame_range<T>(
     Ok(())
 }
 
-pub fn frames_f8_range<H: Host>(
+pub(crate) fn frames_f8_range<H: Host>(
     body: &[u8],
     nn: usize,
     k0: usize,
@@ -294,39 +254,6 @@ pub fn frames_f8_range<H: Host>(
     )
 }
 
-/// Decodes selected non-null float ranks `idx` from framed `FLOAT_BSS` (`sift_frames_f8_sel`).
-pub fn frames_f8_sel<H: Host>(
-    body: &[u8],
-    nn: usize,
-    idx: &[u32],
-    out: &mut [f64],
-    host: &H,
-) -> Result<(), SiftError> {
-    if out.len() < idx.len() {
-        return Err(corrupt("framed float sel buffer too small"));
-    }
-    let mut fbuf = [0.0f64; FRAME_ROWS];
-    let mut i = 0usize;
-    while i < idx.len() {
-        let frame = idx[i] / (FRAME_ROWS as u32);
-        let base = (frame as usize) * FRAME_ROWS;
-        let cnt = FRAME_ROWS.min(nn.saturating_sub(base));
-        if cnt == 0 {
-            return Err(corrupt("float rank past end of framed chunk"));
-        }
-        frames_f8_range(body, nn, base, base + cnt, &mut fbuf[..cnt], host)?;
-        while i < idx.len() && idx[i] / (FRAME_ROWS as u32) == frame {
-            let k = (idx[i] as usize) - base;
-            if k >= cnt {
-                return Err(corrupt("double rank is past its frame"));
-            }
-            out[i] = fbuf[k];
-            i += 1;
-        }
-    }
-    Ok(())
-}
-
 /// Opens a `[u32 len, u32 0, 0xC5 blob]` inside a framed integer frame.
 pub(crate) fn open_cc_blob<'a, H: Host>(
     p: &'a [u8],
@@ -351,7 +278,7 @@ pub(crate) fn open_cc_blob<'a, H: Host>(
 }
 
 /// Decodes non-null integer range `[k0, k1)` from framed integers (`sift_frames_ints`).
-pub fn frames_ints_range<H: Host>(
+pub(crate) fn frames_ints_range<H: Host>(
     body: &[u8],
     nn: usize,
     k0: usize,
@@ -375,108 +302,4 @@ pub fn frames_ints_range<H: Host>(
             }
         },
     )
-}
-
-/// Decodes selected non-null integer ranks `idx` from framed integers (`sift_frames_ints_sel`).
-pub fn frames_ints_sel<H: Host>(
-    body: &[u8],
-    nn: usize,
-    idx: &[u32],
-    out: &mut [i64],
-    host: &H,
-) -> Result<(), SiftError> {
-    if out.len() < idx.len() {
-        return Err(corrupt("framed int sel buffer too small"));
-    }
-    let mut fbuf = [0i64; FRAME_ROWS];
-    let mut i = 0usize;
-    while i < idx.len() {
-        let frame = idx[i] / (FRAME_ROWS as u32);
-        let base = (frame as usize) * FRAME_ROWS;
-        let (fp, cnt) = frame_at(body, nn, frame)?;
-        let (cc, _) = open_cc_blob(fp, cnt as u32, host)?;
-        cc.decode(&mut fbuf[..cnt])?;
-        while i < idx.len() && idx[i] / (FRAME_ROWS as u32) == frame {
-            let k = (idx[i] as usize) - base;
-            if k >= cnt {
-                return Err(corrupt("integer rank is past its frame"));
-            }
-            out[i] = fbuf[k];
-            i += 1;
-        }
-    }
-    Ok(())
-}
-
-/// Compressed filter pushdown over framed integer chunks (`sift_frames_int_filter`).
-///
-/// Skips any 256-row frame whose `live` words are all zero without opening or
-/// decoding its `0xC5` blob, incrementing `stats.blocks_skipped`.
-pub fn frames_int_filter<H: Host, F>(
-    body: &[u8],
-    nn: usize,
-    live: Option<&[u64]>,
-    dense: &mut [u64],
-    stats: Option<&mut CfStats>,
-    host: &H,
-    mut eval_frame: F,
-) -> Result<bool, SiftError>
-where
-    F: FnMut(
-        &CcChunk<'_>,
-        usize,
-        Option<&[u64]>,
-        usize,
-        &mut [u64],
-        Option<&mut CfStats>,
-    ) -> Result<CfiltResult, SiftError>,
-{
-    let nframes = nn.div_ceil(FRAME_ROWS) as u32;
-    let total_words = bit_words(nn);
-    if dense.len() < total_words {
-        return Err(corrupt("framed int filter output bitmap too small"));
-    }
-    dense[..total_words].fill(0);
-    let mut fdense = [0u64; CFILT_DENSE_WORDS];
-    let mut stats = stats;
-
-    for f in 0..nframes {
-        let base = (f as usize) * FRAME_ROWS;
-        let w0 = base >> 6;
-        let (fp, cnt) = frame_at(body, nn, f)?;
-        let fw = bit_words(cnt);
-        let (flive, flive_nn) = if let Some(l) = live {
-            let mut n_live = 0usize;
-            for w in 0..fw {
-                n_live += l[w0 + w].count_ones() as usize;
-            }
-            if n_live == 0 {
-                if let Some(st) = stats.as_deref_mut() {
-                    st.blocks_skipped += 1;
-                }
-                continue;
-            }
-            (Some(&l[w0..w0 + fw]), n_live)
-        } else {
-            (None, cnt)
-        };
-        let (cc, _) = open_cc_blob(fp, cnt as u32, host)?;
-        let fres = eval_frame(&cc, cnt, flive, flive_nn, &mut fdense, stats.as_deref_mut())?;
-        match fres {
-            CfiltResult::Unsupported => return Ok(false),
-            CfiltResult::AllFalse => {}
-            CfiltResult::AllTrue => {
-                for w in 0..fw {
-                    dense[w0 + w] = flive.map_or(u64::MAX, |fl| fl[w]);
-                }
-                if (cnt & 63) != 0 {
-                    dense[w0 + fw - 1] &= (1u64 << (cnt & 63)) - 1;
-                }
-            }
-            CfiltResult::Bits => {
-                dense[w0..w0 + fw].copy_from_slice(&fdense[..fw]);
-            }
-        }
-    }
-    Ok(true)
 }

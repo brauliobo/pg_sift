@@ -11,15 +11,15 @@ use super::host::{
 use sift_abi::pg::FIRST_NORMAL_OID;
 
 // Module-local ext ops for dim_guard.c
-pub const DG_EXT_GUARD_PATHS_META: u32 = 280;
-pub const DG_EXT_FOLD_CONST: u32 = 281;
-pub const DG_EXT_VALUES_META: u32 = 282;
-pub const DG_EXT_EXPR_META: u32 = 283;
-pub const DG_EXT_EQ_BUILTIN_META: u32 = 284;
-pub const DG_EXT_NEST_META: u32 = 285;
-pub const DG_EXT_STRICT_COVER_CALL: u32 = 286;
-pub const DG_EXT_GUARD_TREE_META: u32 = 287;
-pub const DG_EXT_EVAL_GUARDS: u32 = 288;
+pub(crate) const DG_EXT_GUARD_PATHS_META: u32 = 280;
+pub(crate) const DG_EXT_FOLD_CONST: u32 = 281;
+pub(crate) const DG_EXT_VALUES_META: u32 = 282;
+pub(crate) const DG_EXT_EXPR_META: u32 = 283;
+pub(crate) const DG_EXT_EQ_BUILTIN_META: u32 = 284;
+pub(crate) const DG_EXT_NEST_META: u32 = 285;
+pub(crate) const DG_EXT_STRICT_COVER_CALL: u32 = 286;
+pub(crate) const DG_EXT_GUARD_TREE_META: u32 = 287;
+pub(crate) const DG_EXT_EVAL_GUARDS: u32 = 288;
 
 #[derive(Clone, Default)]
 struct ValuesSrc {
@@ -39,7 +39,7 @@ pub(crate) struct GuardDimInfo {
     pub null_safe: u32,
 }
 
-pub fn guard_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Error> {
+pub(crate) fn guard_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Error> {
     let gm = h.ext(DG_EXT_GUARD_PATHS_META, root, out, 0, &[], &[], &mut [])?;
     let pathlist = gm[0];
     let has_limit = gm[1] != 0;
@@ -204,7 +204,7 @@ fn values_src_of<H: JoinHost>(
     }
 }
 
-pub fn dim_provably_non_empty<H: JoinHost>(
+pub(crate) fn dim_provably_non_empty<H: JoinHost>(
     h: &H,
     root: u64,
     rels_bms: u64,
@@ -230,7 +230,7 @@ pub fn dim_provably_non_empty<H: JoinHost>(
     Ok(ok)
 }
 
-pub fn dim_expr_non_null<H: JoinHost>(
+pub(crate) fn dim_expr_non_null<H: JoinHost>(
     h: &H,
     _root: u64,
     expr: u64,
@@ -263,7 +263,7 @@ pub fn dim_expr_non_null<H: JoinHost>(
     }
 }
 
-pub fn eq_builtin_nonraising<H: JoinHost>(
+pub(crate) fn eq_builtin_nonraising<H: JoinHost>(
     h: &H,
     root: u64,
     ri: u64,
@@ -465,7 +465,7 @@ fn nest_dim_provably_non_empty<H: JoinHost>(
     Ok(false)
 }
 
-pub fn join_dim_provably_non_empty<H: JoinHost>(
+pub(crate) fn join_dim_provably_non_empty<H: JoinHost>(
     h: &H,
     root: u64,
     jp: u64,
@@ -540,7 +540,7 @@ pub(crate) fn load_join_dim_info<H: JoinHost>(
     })
 }
 
-pub fn shape_dim_provably_non_empty<H: JoinHost>(
+pub(crate) fn shape_dim_provably_non_empty<H: JoinHost>(
     h: &H,
     root: u64,
     jd_ptr: u64,

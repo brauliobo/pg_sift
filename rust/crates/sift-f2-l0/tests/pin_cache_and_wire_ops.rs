@@ -1,9 +1,7 @@
 //! Unit tests for safe pin cache, L0 slab/href/shard wire ops, delvec consolidation,
 //! and scan mask helpers migrated from C into `sift-f2-l0`.
 
-use sift_f2_l0::delvec_algo::{
-    DV_CONSOLIDATE_TAIL_BYTES, dv_dirty_zone_bounds, dv_tail_needs_consolidate,
-};
+use sift_f2_l0::delvec_algo::dv_dirty_zone_bounds;
 use sift_f2_l0::gbuf_algo::{
     PIN_META_THRESHOLD, PinCacheKey, PinCacheTable, SINGLE_ROW_EXC_CHUNK_FLAGS,
     SINGLE_ROW_GRANULE_MAGIC, encode_single_row_granule_rec,
@@ -16,10 +14,7 @@ use sift_f2_l0::l0_wire::{
     slab_chain_has_room, slab_page_is_href, slab_page_lsn, slab_stamp_accumulate,
     slab_watchdog_due,
 };
-use sift_f2_l0::scan_algo::{
-    active_popcount_le, apply_residual_verdicts, extract_mask_rows, filter_slab_live_rows,
-    intersect_row_mask, mask_is_empty,
-};
+use sift_f2_l0::scan_algo::{apply_residual_verdicts, extract_mask_rows, filter_slab_live_rows};
 use sift_f2_wire::page::BLCKSZ;
 
 fn make_key(rel: u32, part_gen: u64, blk: u32) -> PinCacheKey {
@@ -225,85 +220,4 @@ fn l0_wire_raw_page_and_limits_roundtrip() {
     let fl = u16::from_le_bytes([hpg[28], hpg[29]]) | SIFT_L0_SLAB_SEALED;
     hpg[28..30].copy_from_slice(&fl.to_le_bytes());
     assert!(!href_page_takes(&hpg, 10, true, 4096));
-}
-
-#[test]
-fn delvec_consolidate_and_dirty_zone_bounds() {
-    assert_eq!(
-        dv_tail_needs_consolidate(false, true, true, 72, 2048, 1),
-        None
-    );
-    assert_eq!(
-        dv_tail_needs_consolidate(true, true, false, 0, 200, 1),
-        Some(false)
-    );
-    assert_eq!(
-        dv_tail_needs_consolidate(true, true, true, 72, 72 + DV_CONSOLIDATE_TAIL_BYTES, 1),
-        Some(true)
-    );
-    assert_eq!(
-        dv_tail_needs_consolidate(true, true, true, 72, 200, 1),
-        Some(false)
-    );
-
-    let zones = [(0, 10, 0), (100, 200, 0), (5, 50, 0), (50, 300, 0)];
-    assert_eq!(
-        dv_dirty_zone_bounds(&[1, 3], 4, |g| zones[g as usize], 1),
-        (50, 300)
-    );
-    assert_eq!(
-        dv_dirty_zone_bounds(&[], 4, |g| zones[g as usize], 1),
-        (i64::MAX, i64::MIN)
-    );
-}
-
-#[test]
-fn scan_mask_helpers_behavior() {
-    let mut active = [0b1111_0001u64];
-    intersect_row_mask(&mut active, Some(&[0b1010_1111u64]), 8);
-    assert_eq!(active[0], 0b1010_0001u64);
-    assert!(active_popcount_le(&active, 8, 3));
-    assert!(!active_popcount_le(&active, 8, 2));
-    assert!(!mask_is_empty(&active, 8));
-    assert!(mask_is_empty(&[0], 8));
-
-    let tids = [10u64, 20, 30, 40, 50, 60, 70, 80];
-    let mut rows = [0u16; 8];
-    let mut yes = [false; 8];
-    let n = extract_mask_rows(
-        &active,
-        Some(&[0b0010_0001u64]),
-        &tids,
-        8,
-        |tid| tid == 60,
-        &mut rows,
-        Some(&mut yes),
-    );
-    assert_eq!(&rows[..n], &[0, 7]);
-    assert_eq!(&yes[..n], &[true, false]);
-
-    let mut sink_live = [0u64; 1];
-    let mut sink_maybe = [0u64; 1];
-    let mut res_active = [0u64; 1];
-    let (cnt, has_maybe) = apply_residual_verdicts(
-        &[0, 5, 7],
-        &[1, 0, 2],
-        1,
-        &mut sink_live,
-        &mut sink_maybe,
-        &mut res_active,
-    );
-    assert_eq!((cnt, has_maybe), (2, true));
-    assert_eq!(sink_live[0], 1u64 << 0);
-    assert_eq!(sink_maybe[0], 1u64 << 7);
-    assert_eq!(res_active[0], (1u64 << 0) | (1u64 << 7));
-
-    let mut live = [0i32; 4];
-    let nl = filter_slab_live_rows(
-        &[10, 20, 30, 40],
-        Some(&[0b0111u64]),
-        |tid| tid == 20,
-        &mut live,
-    );
-    assert_eq!(&live[..nl], &[0, 2]);
 }

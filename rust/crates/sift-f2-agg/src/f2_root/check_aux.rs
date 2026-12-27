@@ -11,23 +11,23 @@ pub const SEC_DICTS: u16 = 0x0004;
 pub const SEC_VERS: u16 = 0x0100;
 pub const SEC_TID_INDEX: u16 = 0x0101;
 pub const SEC_TID_OFFSETS: u16 = 0x0105;
-pub const SEC_GRANULE_TSTRIDE: u16 = 0x0110;
+pub(crate) const SEC_GRANULE_TSTRIDE: u16 = 0x0110;
 pub const SEC_VARIANT_EXC: u16 = 0x0111;
 pub const SEC_ZONES: u16 = 0x0200;
 pub const SEC_PREAGG: u16 = 0x0201;
 pub const SEC_POINT: u16 = 0x0209;
-pub const SEC_KEY_MARKS: u16 = 0x020D;
-pub const SEC_COL_STATS: u16 = 0x020E;
+pub(crate) const SEC_KEY_MARKS: u16 = 0x020D;
+pub(crate) const SEC_COL_STATS: u16 = 0x020E;
 pub const SEC_RANGE_ZONES: u16 = 0x020F;
-pub const SEC_DERIVED_LIST: u16 = 0x0210;
-pub const SEC_AGG_TOTALS: u16 = 0x0216;
-pub const SEC_LOOKUP_DEPS: u16 = 0x021B;
-pub const SEC_LOOKUP_RAW_CUBE: u16 = 0x021C;
-pub const SEC_MERGEABLE_STATS: u16 = 0x021D;
-pub const SEC_PREAGG_CELL_COUNTS: u16 = 0x0221;
-pub const SEC_LOOKUP_ROUTE: u16 = 0x0222;
-pub const SEC_TIME_DAYMASK: u16 = 0x0223;
-pub const SEC_SCHEMA_DEFAULTS: u16 = 0x0305;
+pub(crate) const SEC_DERIVED_LIST: u16 = 0x0210;
+pub(crate) const SEC_AGG_TOTALS: u16 = 0x0216;
+pub(crate) const SEC_LOOKUP_DEPS: u16 = 0x021B;
+pub(crate) const SEC_LOOKUP_RAW_CUBE: u16 = 0x021C;
+pub(crate) const SEC_MERGEABLE_STATS: u16 = 0x021D;
+pub(crate) const SEC_PREAGG_CELL_COUNTS: u16 = 0x0221;
+pub(crate) const SEC_LOOKUP_ROUTE: u16 = 0x0222;
+pub(crate) const SEC_TIME_DAYMASK: u16 = 0x0223;
+pub(crate) const SEC_SCHEMA_DEFAULTS: u16 = 0x0305;
 
 const CHECKED_TAGS: &[u16] = &[
     SEC_DICTS,
@@ -211,7 +211,7 @@ pub fn aux_checked(tag: u16) -> bool {
     CHECKED_TAGS.contains(&tag)
 }
 
-pub fn vers_rows(p: &AuxPartView<'_>) -> u64 {
+pub(crate) fn vers_rows(p: &AuxPartView<'_>) -> u64 {
     let mut rows = 0u64;
     for g in 0..(p.ngranules as usize).min(p.dir.len()) {
         if (p.dir[g].flags & (GDESC_ALL_FROZEN | GDESC_SINGLE_XACT)) == 0 {
@@ -284,7 +284,7 @@ pub fn check_vers(
     }
 }
 
-pub fn check_granule_entries(
+pub(crate) fn check_granule_entries(
     p: &AuxPartView<'_>,
     sec: &[u8],
     size: usize,

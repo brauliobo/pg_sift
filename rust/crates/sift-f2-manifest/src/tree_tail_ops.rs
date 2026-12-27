@@ -11,9 +11,7 @@ use sift_host::{BlockNo, SiftError};
 
 use crate::bounds::{BoundBytes, bound_cmp, bound_inf, bound_overlaps};
 use crate::manifest::edit::check_part_in_partition;
-use crate::part_tail::{
-    PartTailView, decode_part_tail_page, format_part_tail_page, l0_bounds_widen,
-};
+use crate::part_tail::{PartTailView, format_part_tail_page, l0_bounds_widen};
 use crate::partdir::{
     dir_pack_count_from_page, int_search, leaf_search, validate_partdir_page_buf,
 };
@@ -200,10 +198,6 @@ impl PartDirTreeState {
             leaf_entries,
             lvl,
         })
-    }
-
-    pub fn find_leaf(&self, key: &BoundBytes) -> usize {
-        int_search(&self.leaves, key)
     }
 
     /// Rebuilds modified leaves + interior CoW nodes (`write_leaves` + `write_interior` +
@@ -761,13 +755,4 @@ pub fn eval_fast_add_path(
         }
     }
     Ok(Some(min_xid))
-}
-
-/// Validates and decodes a `PartTail` page buffer for `sift_part_tail_read_captured`.
-pub fn decode_tail_view_from_page(
-    page: &[u8; BLCKSZ],
-    blk: u32,
-    part_id: u32,
-) -> Result<PartTailView, SiftError> {
-    decode_part_tail_page(page, BlockNo::new(blk), part_id)
 }

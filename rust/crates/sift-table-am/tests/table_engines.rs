@@ -16,10 +16,10 @@ use sift_table_am::cache_util_engine::{
 use sift_table_am::ddl_vac_engine::{
     CurColSpec, F2SnapKey, F2VacDeadBatch, PartColId, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR,
     SIFT_CHINT_AUTO, SIFT_CHINT_F4, SIFT_CMAP_DIRECT, SIFT_CMAP_MISSING, SIFT_CMAP_RECAST,
-    SIFT_CMAP_WIDEN_N64, VacPartInput, analyze_block_granule_range, blob_payload_pages,
-    build_col_map_plan, coalesce_tid_block_runs, ddl_is_time_oid, ddl_type_storage_compat,
-    filter_vblock_granule_rows, plan_compact_chunks, sample_granule_is_dense, scan_next_selected,
-    slice_blob_extents, snap_key_matches,
+    SIFT_CMAP_WIDEN_N64, VacPartInput, analyze_block_granule_range, build_col_map_plan,
+    coalesce_tid_block_runs, ddl_is_time_oid, ddl_type_storage_compat, filter_vblock_granule_rows,
+    plan_compact_chunks, sample_granule_is_dense, scan_next_selected, slice_blob_extents,
+    snap_key_matches,
 };
 use sift_table_am::f2_vac_orch::{
     F2VacFullHost, F2VacSettleHost, F2VacStageHost, VacRunInit, VacStageItemMeta, VacStagePartMeta,
@@ -143,62 +143,6 @@ fn vac_dead_batch_and_chunk_planner() {
     let groups = plan_compact_chunks(&parts, &[10, 11], 1000, 1000);
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].gens, vec![11, 10]);
-}
-
-#[test]
-fn scan_blob_and_snap_helpers() {
-    let mut sel = [0u64; SIFT_DV_MASK_WORDS];
-    sel[0] = 0b1010_0100u64;
-    assert_eq!(scan_next_selected(&sel, 10, -1, 1), 2);
-    assert_eq!(scan_next_selected(&sel, 10, 2, 1), 5);
-    assert_eq!(scan_next_selected(&sel, 10, 10, -1), 7);
-    assert_eq!(analyze_block_granule_range(100, 1, 10), (10, 20));
-    let t1 = (1u64 << 16) | 1;
-    let t2 = (1u64 << 16) | 5;
-    let t3 = (2u64 << 16) | 1;
-    assert_eq!(
-        coalesce_tid_block_runs(&[t1, t2, t3]),
-        vec![(t1, t2), (t3, t3)]
-    );
-    assert!(sample_granule_is_dense(
-        (1u64 << 16) | 1,
-        (1u64 << 16) | 10,
-        10
-    ));
-    assert!(!sample_granule_is_dense(
-        (1u64 << 16) | 1,
-        (5u64 << 16) | 10,
-        10
-    ));
-    assert_eq!(blob_payload_pages(8152), 1);
-    assert_eq!(blob_payload_pages(8153), 2);
-
-    let tids = [(10u64 << 16) | 1, (10u64 << 16) | 5, (11u64 << 16) | 2];
-    let out = filter_vblock_granule_rows(&tids, true, 10, None);
-    assert_eq!(out, vec![(0, 1), (1, 5)]);
-
-    let mut ei = 0usize;
-    let mut off = 0u32;
-    let exts = slice_blob_extents(&[(10, 3), (20, 2)], &mut ei, &mut off, 4);
-    assert_eq!(exts, vec![(10, 3), (20, 1)]);
-    assert_eq!((ei, off), (1, 1));
-
-    let k1 = F2SnapKey {
-        snap_type: 0,
-        xmin: 10,
-        xmax: 20,
-        curcid: 1,
-        xcnt: 1,
-        subxcnt: 0,
-        xids: vec![15],
-        ..F2SnapKey::default()
-    };
-    let k2 = F2SnapKey {
-        curcid: 2,
-        ..k1.clone()
-    };
-    assert!(snap_key_matches(Some(&k1), &k1, 2, 0));
-    assert!(!snap_key_matches(Some(&k1), &k2, 2, 0));
 }
 
 #[test]

@@ -21,12 +21,12 @@ pub use sift_abi::agg::{
 /// `ScopeDimFilterOp` constants matching `src/agg/scope/ffi.h`.
 pub const SDFLT_EQ_INT: u8 = 0;
 pub const SDFLT_EQ_STR: u8 = 1;
-pub const SDFLT_KEY_EXISTS: u8 = 2;
+pub(crate) const SDFLT_KEY_EXISTS: u8 = 2;
 pub const SDFLT_ARR_FLAG_HAS: u8 = 3;
 pub const SDFLT_JOIN_KEYS: u8 = 4;
 pub const SDFLT_IS_NULL: u8 = 5;
-pub const SDFLT_IS_NOT_NULL: u8 = 6;
-pub const SDFLT_IN_SET: u8 = 7;
+pub(crate) const SDFLT_IS_NOT_NULL: u8 = 6;
+pub(crate) const SDFLT_IN_SET: u8 = 7;
 
 /// `SCOPE_FCLAUSE_*` bit flags matching `src/agg/scope/{scope,ext}.h`.
 pub const SCOPE_FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
@@ -34,28 +34,25 @@ pub const SCOPE_FCLAUSE_ARR_FLAG: i32 = 0x1000;
 pub const SCOPE_FCLAUSE_DIM_EQ_STR: i32 = 0x2000;
 pub const SCOPE_FCLAUSE_DIM_EQ_INT: i32 = 0x4000;
 pub const SCOPE_FCLAUSE_DIM_NULL: i32 = 0x6000;
-pub const SCOPE_FCLAUSE_DIM_KEY_EX: i32 = 0x8000;
-pub const SCOPE_FCLAUSE_DIM_JOIN_FLT: i32 = 0xA000;
-pub const SCOPE_FCLAUSE_DIM_TAG_MASK: i32 = 0xE000;
+pub(crate) const SCOPE_FCLAUSE_DIM_KEY_EX: i32 = 0x8000;
+pub(crate) const SCOPE_FCLAUSE_DIM_JOIN_FLT: i32 = 0xA000;
+pub(crate) const SCOPE_FCLAUSE_DIM_TAG_MASK: i32 = 0xE000;
 
 /// `SCOPE_LKEY_*` constants matching `src/agg/scope/ffi.h`.
 pub const SCOPE_LKEY_DIM_INT: u8 = 0;
-pub const SCOPE_LKEY_DIM_DICT: u8 = 1;
 pub const SCOPE_LKEY_MAP_KEY: u8 = 2;
 pub const SCOPE_LKEY_MEMBER: u8 = 3;
 
 /// `SCOPE_COL_*` constants matching `src/agg/scope/ffi.h`.
 pub const SCOPE_COL_KEY: i32 = -1;
 pub const SCOPE_COL_MONTH: i32 = -2;
-pub const SCOPE_COL_KEYS: i32 = -3;
-pub const SCOPE_COL_HEAP: i32 = -4;
 pub const SCOPE_COL_MEMBER: i32 = -5;
 pub const SCOPE_COL_DIM: i32 = 0;
 pub const SCOPE_COL_KEY_REL_GROUP: i32 = 1;
 pub const SCOPE_COL_MAP_KEY: i32 = 3;
 pub const SCOPE_COL_PERIOD: i32 = 4;
 pub const SCOPE_COL_LOOKUP: i32 = 5;
-pub const SCOPE_COL_KIND_COUNT: i32 = 8;
+pub(crate) const SCOPE_COL_KIND_COUNT: i32 = 8;
 
 /// SplitMix64 finalizer matching `sift_fmix64` (`src/core/hash.h`).
 #[inline]
@@ -524,22 +521,6 @@ pub fn check_dim_slots_present(
         }
     }
     true
-}
-
-/// Open-addressing PK hash table probe (`sift_f2_scope_ext_pk_lookup`).
-#[inline]
-pub fn pk_table_find(pk_used: &[u8], pk_keys: &[i64], pk_mask: u32, pk: i64) -> Option<usize> {
-    if pk_used.is_empty() {
-        return None;
-    }
-    let mut h = (fmix64(pk as u64) as u32) & pk_mask;
-    while pk_used[h as usize] != 0 {
-        if pk_keys[h as usize] == pk {
-            return Some(h as usize);
-        }
-        h = (h + 1) & pk_mask;
-    }
-    None
 }
 
 /// Combines one per-key hash component into a tuple hash (`lookup_prep.c` / `lookup.c` / `run_map_each.c`).

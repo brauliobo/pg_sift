@@ -1,190 +1,186 @@
 //! PostgreSQL planner host operations and node kinds.
-pub const PT_TAG_NULL: u64 = 0;
-pub const PT_TAG_QUERY: u64 = 1;
-pub const PT_TAG_RTE: u64 = 2;
-pub const PT_TAG_RTREF: u64 = 3;
-pub const PT_TAG_FROM: u64 = 4;
-pub const PT_TAG_JOIN: u64 = 5;
-pub const PT_TAG_SETOP: u64 = 6;
-pub const PT_TAG_TLE: u64 = 8;
-pub const PT_TAG_SORT_GROUP: u64 = 9;
-pub const PT_TAG_VAR: u64 = 10;
-pub const PT_TAG_CONST: u64 = 11;
-pub const PT_TAG_PARAM: u64 = 12;
-pub const PT_TAG_RELABEL: u64 = 13;
-pub const PT_TAG_OP: u64 = 14;
-pub const PT_TAG_FUNC: u64 = 15;
-pub const PT_TAG_BOOL: u64 = 16;
-pub const PT_TAG_BOOLTEST: u64 = 17;
-pub const PT_TAG_NULLTEST: u64 = 18;
-pub const PT_TAG_CASE: u64 = 19;
-pub const PT_TAG_CASEWHEN: u64 = 20;
-pub const PT_TAG_COALESCE: u64 = 21;
-pub const PT_TAG_NULLIF: u64 = 22;
-pub const PT_TAG_DISTINCT: u64 = 23;
-pub const PT_TAG_ROWCMP: u64 = 24;
-pub const PT_TAG_SAOP: u64 = 25;
-pub const PT_TAG_SUBLINK: u64 = 26;
-pub const PT_TAG_SUBPLAN: u64 = 27;
-pub const PT_TAG_AGGREF: u64 = 28;
-pub const PT_TAG_WINFUNC: u64 = 29;
-pub const PT_TAG_PHV: u64 = 31;
-pub const PT_TAG_LIST: u64 = 32;
-pub const PT_TAG_ARRAY: u64 = 33;
-pub const PT_TAG_JSONEXPR: u64 = 36;
-pub const PT_TAG_CUSTOM_SCAN: u64 = 37;
-pub const PT_TAG_APPEND: u64 = 38;
-pub const PT_TAG_MERGE_APPEND: u64 = 39;
-pub const PT_TAG_SUBQUERY_SCAN: u64 = 40;
-pub const PT_TAG_NESTLOOP: u64 = 41;
-pub const PT_TAG_MATERIAL: u64 = 42;
-pub const PT_TAG_MEMOIZE: u64 = 43;
-pub const PT_TAG_RESULT: u64 = 44;
-pub const PT_TAG_SORT: u64 = 45;
-pub const PT_TAG_UNIQUE: u64 = 46;
-pub const PT_TAG_AGG: u64 = 47;
-pub const PT_TAG_HASH: u64 = 48;
-pub const PT_TAG_LIMIT: u64 = 49;
-pub const PT_TAG_CTESCAN: u64 = 50;
-pub const PT_TAG_CUSTOM_PATH: u64 = 51;
-pub const PT_TAG_PROJ_PATH: u64 = 52;
-pub const PT_TAG_WINAGG_PATH: u64 = 53;
-pub const PT_TAG_SUBQ_PATH: u64 = 54;
-pub const PT_TAG_SORT_PATH: u64 = 55;
-pub const PT_TAG_INCSORT_PATH: u64 = 56;
-pub const PT_TAG_GATHER_PATH: u64 = 57;
-pub const PT_TAG_GATHER_MERGE_PATH: u64 = 58;
-pub const PT_TAG_AGG_PATH: u64 = 59;
-pub const PT_TAG_GROUP_PATH: u64 = 60;
-pub const PT_TAG_GSETS_PATH: u64 = 61;
-pub const PT_TAG_NEST_PATH: u64 = 62;
-pub const PT_TAG_MERGE_PATH: u64 = 63;
-pub const PT_TAG_HASH_PATH: u64 = 64;
-pub const PT_TAG_APPEND_PATH: u64 = 65;
-pub const PT_TAG_MERGE_APPEND_PATH: u64 = 66;
-pub const PT_TAG_MAT_PATH: u64 = 67;
-pub const PT_TAG_MEMO_PATH: u64 = 68;
-pub const PT_TAG_UNIQUE_PATH: u64 = 69;
-pub const PT_TAG_LIMIT_PATH: u64 = 70;
-pub const PT_TAG_LOCKROWS_PATH: u64 = 71;
-pub const PT_TAG_OTHER: u64 = 99;
+pub(crate) const PT_TAG_QUERY: u64 = 1;
+pub(crate) const PT_TAG_RTE: u64 = 2;
+pub(crate) const PT_TAG_RTREF: u64 = 3;
+pub(crate) const PT_TAG_FROM: u64 = 4;
+pub(crate) const PT_TAG_JOIN: u64 = 5;
+pub(crate) const PT_TAG_SETOP: u64 = 6;
+pub(crate) const PT_TAG_TLE: u64 = 8;
+pub(crate) const PT_TAG_SORT_GROUP: u64 = 9;
+pub(crate) const PT_TAG_VAR: u64 = 10;
+pub(crate) const PT_TAG_CONST: u64 = 11;
+pub(crate) const PT_TAG_PARAM: u64 = 12;
+pub(crate) const PT_TAG_RELABEL: u64 = 13;
+pub(crate) const PT_TAG_OP: u64 = 14;
+pub(crate) const PT_TAG_FUNC: u64 = 15;
+pub(crate) const PT_TAG_BOOL: u64 = 16;
+pub(crate) const PT_TAG_BOOLTEST: u64 = 17;
+pub(crate) const PT_TAG_NULLTEST: u64 = 18;
+pub(crate) const PT_TAG_CASE: u64 = 19;
+pub(crate) const PT_TAG_CASEWHEN: u64 = 20;
+pub(crate) const PT_TAG_COALESCE: u64 = 21;
+pub(crate) const PT_TAG_NULLIF: u64 = 22;
+pub(crate) const PT_TAG_DISTINCT: u64 = 23;
+pub(crate) const PT_TAG_ROWCMP: u64 = 24;
+pub(crate) const PT_TAG_SAOP: u64 = 25;
+pub(crate) const PT_TAG_SUBLINK: u64 = 26;
+pub(crate) const PT_TAG_SUBPLAN: u64 = 27;
+pub(crate) const PT_TAG_AGGREF: u64 = 28;
+pub(crate) const PT_TAG_WINFUNC: u64 = 29;
+pub(crate) const PT_TAG_PHV: u64 = 31;
+pub(crate) const PT_TAG_LIST: u64 = 32;
+pub(crate) const PT_TAG_ARRAY: u64 = 33;
+pub(crate) const PT_TAG_JSONEXPR: u64 = 36;
+pub(crate) const PT_TAG_CUSTOM_SCAN: u64 = 37;
+pub(crate) const PT_TAG_APPEND: u64 = 38;
+pub(crate) const PT_TAG_MERGE_APPEND: u64 = 39;
+pub(crate) const PT_TAG_SUBQUERY_SCAN: u64 = 40;
+pub(crate) const PT_TAG_NESTLOOP: u64 = 41;
+pub(crate) const PT_TAG_MATERIAL: u64 = 42;
+pub(crate) const PT_TAG_MEMOIZE: u64 = 43;
+pub(crate) const PT_TAG_RESULT: u64 = 44;
+pub(crate) const PT_TAG_SORT: u64 = 45;
+pub(crate) const PT_TAG_UNIQUE: u64 = 46;
+pub(crate) const PT_TAG_AGG: u64 = 47;
+pub(crate) const PT_TAG_HASH: u64 = 48;
+pub(crate) const PT_TAG_LIMIT: u64 = 49;
+pub(crate) const PT_TAG_CTESCAN: u64 = 50;
+pub(crate) const PT_TAG_CUSTOM_PATH: u64 = 51;
+pub(crate) const PT_TAG_PROJ_PATH: u64 = 52;
+pub(crate) const PT_TAG_WINAGG_PATH: u64 = 53;
+pub(crate) const PT_TAG_SUBQ_PATH: u64 = 54;
+pub(crate) const PT_TAG_SORT_PATH: u64 = 55;
+pub(crate) const PT_TAG_INCSORT_PATH: u64 = 56;
+pub(crate) const PT_TAG_GATHER_PATH: u64 = 57;
+pub(crate) const PT_TAG_GATHER_MERGE_PATH: u64 = 58;
+pub(crate) const PT_TAG_AGG_PATH: u64 = 59;
+pub(crate) const PT_TAG_GROUP_PATH: u64 = 60;
+pub(crate) const PT_TAG_GSETS_PATH: u64 = 61;
+pub(crate) const PT_TAG_NEST_PATH: u64 = 62;
+pub(crate) const PT_TAG_MERGE_PATH: u64 = 63;
+pub(crate) const PT_TAG_HASH_PATH: u64 = 64;
+pub(crate) const PT_TAG_APPEND_PATH: u64 = 65;
+pub(crate) const PT_TAG_MERGE_APPEND_PATH: u64 = 66;
+pub(crate) const PT_TAG_MAT_PATH: u64 = 67;
+pub(crate) const PT_TAG_MEMO_PATH: u64 = 68;
+pub(crate) const PT_TAG_UNIQUE_PATH: u64 = 69;
+pub(crate) const PT_TAG_LIMIT_PATH: u64 = 70;
+pub(crate) const PT_TAG_LOCKROWS_PATH: u64 = 71;
 
-pub const PT_QF_SELECT: u64 = 1 << 0;
-pub const PT_QF_HAS_AGGS: u64 = 1 << 1;
-pub const PT_QF_HAS_SUBLINKS: u64 = 1 << 2;
-pub const PT_QF_HAS_WINFUNCS: u64 = 1 << 3;
-pub const PT_QF_HAS_SRFS: u64 = 1 << 4;
-pub const PT_QF_HAS_DISTINCT_ON: u64 = 1 << 5;
-pub const PT_QF_HAS_MOD_CTE: u64 = 1 << 6;
-pub const PT_QF_HAS_RLS: u64 = 1 << 7;
-pub const PT_QF_HAS_SETOP: u64 = 1 << 8;
-pub const PT_QF_HAS_GROUP: u64 = 1 << 9;
-pub const PT_QF_HAS_GSETS: u64 = 1 << 10;
-pub const PT_QF_HAS_HAVING: u64 = 1 << 11;
-pub const PT_QF_HAS_DISTINCT: u64 = 1 << 12;
-pub const PT_QF_HAS_SORT: u64 = 1 << 13;
-pub const PT_QF_HAS_LIMIT: u64 = 1 << 14;
-pub const PT_QF_HAS_OFFSET: u64 = 1 << 15;
-pub const PT_QF_HAS_CTES: u64 = 1 << 16;
-pub const PT_QF_HAS_ROWMARKS: u64 = 1 << 17;
-pub const PT_QF_LIMIT_TIES: u64 = 1 << 19;
-pub const PT_QF_HAS_PERMINFOS: u64 = 1 << 22;
+pub(crate) const PT_QF_SELECT: u64 = 1 << 0;
+pub(crate) const PT_QF_HAS_AGGS: u64 = 1 << 1;
+pub(crate) const PT_QF_HAS_SUBLINKS: u64 = 1 << 2;
+pub(crate) const PT_QF_HAS_WINFUNCS: u64 = 1 << 3;
+pub(crate) const PT_QF_HAS_SRFS: u64 = 1 << 4;
+pub(crate) const PT_QF_HAS_DISTINCT_ON: u64 = 1 << 5;
+pub(crate) const PT_QF_HAS_MOD_CTE: u64 = 1 << 6;
+pub(crate) const PT_QF_HAS_RLS: u64 = 1 << 7;
+pub(crate) const PT_QF_HAS_SETOP: u64 = 1 << 8;
+pub(crate) const PT_QF_HAS_GROUP: u64 = 1 << 9;
+pub(crate) const PT_QF_HAS_GSETS: u64 = 1 << 10;
+pub(crate) const PT_QF_HAS_HAVING: u64 = 1 << 11;
+pub(crate) const PT_QF_HAS_DISTINCT: u64 = 1 << 12;
+pub(crate) const PT_QF_HAS_SORT: u64 = 1 << 13;
+pub(crate) const PT_QF_HAS_LIMIT: u64 = 1 << 14;
+pub(crate) const PT_QF_HAS_OFFSET: u64 = 1 << 15;
+pub(crate) const PT_QF_HAS_CTES: u64 = 1 << 16;
+pub(crate) const PT_QF_HAS_ROWMARKS: u64 = 1 << 17;
+pub(crate) const PT_QF_LIMIT_TIES: u64 = 1 << 19;
+pub(crate) const PT_QF_HAS_PERMINFOS: u64 = 1 << 22;
 
-pub const PT_RK_RELATION: u64 = 1;
-pub const PT_RK_SUBQUERY: u64 = 2;
-pub const PT_RK_JOIN: u64 = 3;
-pub const PT_RK_FUNCTION: u64 = 4;
-pub const PT_RK_VALUES: u64 = 5;
-pub const PT_RK_CTE: u64 = 6;
-pub const PT_RK_GROUP: u64 = 7;
+pub(crate) const PT_RK_RELATION: u64 = 1;
+pub(crate) const PT_RK_SUBQUERY: u64 = 2;
+pub(crate) const PT_RK_JOIN: u64 = 3;
+pub(crate) const PT_RK_FUNCTION: u64 = 4;
+pub(crate) const PT_RK_VALUES: u64 = 5;
+pub(crate) const PT_RK_CTE: u64 = 6;
+pub(crate) const PT_RK_GROUP: u64 = 7;
 
-pub const PT_RF_INH: u64 = 1 << 16;
-pub const PT_RF_LATERAL: u64 = 1 << 17;
-pub const PT_RF_SEC_BARRIER: u64 = 1 << 18;
-pub const PT_RF_SELF_REF: u64 = 1 << 19;
-pub const PT_RF_TABLESAMPLE: u64 = 1 << 20;
-pub const PT_RF_SEC_QUALS: u64 = 1 << 21;
+pub(crate) const PT_RF_INH: u64 = 1 << 16;
+pub(crate) const PT_RF_LATERAL: u64 = 1 << 17;
+pub(crate) const PT_RF_SEC_BARRIER: u64 = 1 << 18;
+pub(crate) const PT_RF_SELF_REF: u64 = 1 << 19;
+pub(crate) const PT_RF_TABLESAMPLE: u64 = 1 << 20;
+pub(crate) const PT_RF_SEC_QUALS: u64 = 1 << 21;
 
 /// Canonical relkind byte values (`out[0] >> 8 & 0xFF`).
-pub const PT_RELKIND_RELATION: u64 = b'r' as u64;
-pub const PT_RELKIND_PARTITIONED: u64 = b'p' as u64;
-pub const PT_RELKIND_FOREIGN: u64 = b'f' as u64;
+pub(crate) const PT_RELKIND_RELATION: u64 = b'r' as u64;
+pub(crate) const PT_RELKIND_PARTITIONED: u64 = b'p' as u64;
+pub(crate) const PT_RELKIND_FOREIGN: u64 = b'f' as u64;
 
 /// Canonical JoinType codes.
-pub const PT_JOIN_INNER: u64 = 0;
-pub const PT_JOIN_LEFT: u64 = 1;
-pub const PT_JOIN_FULL: u64 = 2;
-pub const PT_JOIN_RIGHT: u64 = 3;
+pub(crate) const PT_JOIN_INNER: u64 = 0;
+pub(crate) const PT_JOIN_LEFT: u64 = 1;
+pub(crate) const PT_JOIN_FULL: u64 = 2;
+pub(crate) const PT_JOIN_RIGHT: u64 = 3;
 
 /// Canonical SubLinkType codes.
-pub const PT_SL_EXISTS: u64 = 0;
-pub const PT_SL_ALL: u64 = 1;
-pub const PT_SL_ANY: u64 = 2;
-pub const PT_SL_EXPR: u64 = 3;
+pub(crate) const PT_SL_EXISTS: u64 = 0;
+pub(crate) const PT_SL_ALL: u64 = 1;
+pub(crate) const PT_SL_ANY: u64 = 2;
+pub(crate) const PT_SL_EXPR: u64 = 3;
 
 /// Canonical BoolExprType codes.
-pub const PT_BOOL_AND: u64 = 0;
-pub const PT_BOOL_OR: u64 = 1;
-pub const PT_BOOL_NOT: u64 = 2;
+pub(crate) const PT_BOOL_AND: u64 = 0;
+pub(crate) const PT_BOOL_OR: u64 = 1;
+pub(crate) const PT_BOOL_NOT: u64 = 2;
 
 /// Canonical BoolTestType codes.
-pub const PT_BT_IS_TRUE: u64 = 0;
-pub const PT_BT_IS_NOT_TRUE: u64 = 1;
-pub const PT_BT_IS_FALSE: u64 = 2;
-pub const PT_BT_IS_NOT_FALSE: u64 = 3;
-pub const PT_BT_IS_UNKNOWN: u64 = 4;
-pub const PT_BT_IS_NOT_UNKNOWN: u64 = 5;
+pub(crate) const PT_BT_IS_TRUE: u64 = 0;
+pub(crate) const PT_BT_IS_NOT_TRUE: u64 = 1;
+pub(crate) const PT_BT_IS_FALSE: u64 = 2;
+pub(crate) const PT_BT_IS_NOT_FALSE: u64 = 3;
+pub(crate) const PT_BT_IS_UNKNOWN: u64 = 4;
+pub(crate) const PT_BT_IS_NOT_UNKNOWN: u64 = 5;
 
 /// Canonical NullTestType codes.
-pub const PT_NT_IS_NULL: u64 = 0;
-pub const PT_NT_IS_NOT_NULL: u64 = 1;
+pub(crate) const PT_NT_IS_NULL: u64 = 0;
+pub(crate) const PT_NT_IS_NOT_NULL: u64 = 1;
 
 /// Canonical CTEMaterialize codes.
-pub const PT_CTE_MAT_DEFAULT: u64 = 0;
-pub const PT_CTE_MAT_ALWAYS: u64 = 1;
-pub const PT_CTE_MAT_NEVER: u64 = 2;
+pub(crate) const PT_CTE_MAT_DEFAULT: u64 = 0;
+pub(crate) const PT_CTE_MAT_ALWAYS: u64 = 1;
+pub(crate) const PT_CTE_MAT_NEVER: u64 = 2;
 
 /// Canonical ParamKind codes.
-pub const PT_PARAM_EXTERN: u64 = 0;
-pub const PT_PARAM_SUBLINK: u64 = 2;
+pub(crate) const PT_PARAM_EXTERN: u64 = 0;
+pub(crate) const PT_PARAM_SUBLINK: u64 = 2;
 
 /// Canonical catalog aggregate function name codes (`PT_EX_FUNC_NAME_KIND`).
-pub const PT_FN_OTHER: u64 = 0;
-pub const PT_FN_COUNT: u64 = 1;
-pub const PT_FN_SUM: u64 = 2;
-pub const PT_FN_AVG: u64 = 3;
-pub const PT_FN_MIN: u64 = 4;
-pub const PT_FN_MAX: u64 = 5;
-pub const PT_FN_BOOL_AND: u64 = 6;
-pub const PT_FN_BOOL_OR: u64 = 7;
-pub const PT_FN_STRING_AGG: u64 = 8;
-pub const PT_FN_ARRAY_AGG: u64 = 9;
+pub(crate) const PT_FN_OTHER: u64 = 0;
+pub(crate) const PT_FN_COUNT: u64 = 1;
+pub(crate) const PT_FN_SUM: u64 = 2;
+pub(crate) const PT_FN_AVG: u64 = 3;
+pub(crate) const PT_FN_MIN: u64 = 4;
+pub(crate) const PT_FN_MAX: u64 = 5;
+pub(crate) const PT_FN_BOOL_AND: u64 = 6;
+pub(crate) const PT_FN_BOOL_OR: u64 = 7;
+pub(crate) const PT_FN_STRING_AGG: u64 = 8;
+pub(crate) const PT_FN_ARRAY_AGG: u64 = 9;
 
-/// Canonical date-shift function codes (`PT_EX_DATE_OP_KIND`).
-pub const PT_DATE_OP_NONE: u64 = 0;
-pub const PT_DATE_OP_PLI: u64 = 1;
-pub const PT_DATE_OP_MII: u64 = 2;
-pub const PT_DATE_OP_INT_PL_DATE: u64 = 3;
-pub const PT_DATE_OP_PL_IV: u64 = 4;
-pub const PT_DATE_OP_MI_IV: u64 = 5;
-pub const PT_DATE_OP_IV_PL_DATE: u64 = 6;
-pub const PT_DATE_OP_DATE_TS: u64 = 7;
+pub(crate) const PT_DATE_OP_PLI: u64 = 1;
+pub(crate) const PT_DATE_OP_MII: u64 = 2;
+pub(crate) const PT_DATE_OP_INT_PL_DATE: u64 = 3;
+pub(crate) const PT_DATE_OP_PL_IV: u64 = 4;
+pub(crate) const PT_DATE_OP_MI_IV: u64 = 5;
+pub(crate) const PT_DATE_OP_IV_PL_DATE: u64 = 6;
+pub(crate) const PT_DATE_OP_DATE_TS: u64 = 7;
 
 /// Well-known PostgreSQL built-in OIDs.
-pub const PT_OID_INVALID: u64 = 0;
-pub const PT_OID_PG_CATALOG: u64 = 11;
-pub const PT_OID_BOOL: u64 = 16;
-pub const PT_OID_INT8: u64 = 20;
-pub const PT_OID_INT2: u64 = 21;
-pub const PT_OID_INT4: u64 = 23;
-pub const PT_OID_FLOAT4: u64 = 700;
-pub const PT_OID_FLOAT8: u64 = 701;
-pub const PT_OID_DATE: u64 = 1082;
-pub const PT_OID_INTERVAL: u64 = 1186;
-pub const PT_OID_NUMERIC: u64 = 1700;
-pub const PT_OID_FIRST_NORMAL: u64 = 16384;
-pub const PT_OID_TEXT_LIKE_OP: u64 = 1209;
-pub const PT_OID_BOOL_EQ_OP: u64 = 91;
+pub(crate) const PT_OID_INVALID: u64 = 0;
+pub(crate) const PT_OID_PG_CATALOG: u64 = 11;
+pub(crate) const PT_OID_BOOL: u64 = 16;
+pub(crate) const PT_OID_INT8: u64 = 20;
+pub(crate) const PT_OID_INT2: u64 = 21;
+pub(crate) const PT_OID_INT4: u64 = 23;
+pub(crate) const PT_OID_FLOAT4: u64 = 700;
+pub(crate) const PT_OID_FLOAT8: u64 = 701;
+pub(crate) const PT_OID_DATE: u64 = 1082;
+pub(crate) const PT_OID_INTERVAL: u64 = 1186;
+pub(crate) const PT_OID_NUMERIC: u64 = 1700;
+pub(crate) const PT_OID_FIRST_NORMAL: u64 = 16384;
+pub(crate) const PT_OID_TEXT_LIKE_OP: u64 = 1209;
+pub(crate) const PT_OID_BOOL_EQ_OP: u64 = 91;
 
 pub trait PlanTailHost {
     type Error;
@@ -378,7 +374,7 @@ pub trait PlanTailHost {
 
 /// Decoded `Var` fields.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct VarInfo {
+pub(crate) struct VarInfo {
     pub varno: u32,
     pub varattno: i32,
     pub varlevelsup: u32,
@@ -389,7 +385,7 @@ pub struct VarInfo {
 
 /// Decoded `Const` fields.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct ConstInfo {
+pub(crate) struct ConstInfo {
     pub consttype: u64,
     pub consttypmod: i32,
     pub constcollid: u64,
@@ -401,7 +397,7 @@ pub struct ConstInfo {
 
 /// Decoded `OpExpr` fields.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct OpInfo {
+pub(crate) struct OpInfo {
     pub opno: u64,
     pub opfuncid: u64,
     pub resulttype: u64,
@@ -411,7 +407,7 @@ pub struct OpInfo {
 
 /// Decoded `TargetEntry` fields.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct TleInfo {
+pub(crate) struct TleInfo {
     pub expr: u64,
     pub resno: i32,
     pub ressortgroupref: u32,
@@ -421,7 +417,7 @@ pub struct TleInfo {
 
 /// Decoded `Query` header fields.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct QueryInfo {
+pub(crate) struct QueryInfo {
     pub flags: u64,
     pub rtable: u64,
     pub jointree: u64,
@@ -430,7 +426,7 @@ pub struct QueryInfo {
 
 /// Decoded `RangeTblEntry` header fields.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct RteInfo {
+pub(crate) struct RteInfo {
     pub raw: u64,
     pub relid: u64,
     pub ctelevelsup: u32,
@@ -455,7 +451,7 @@ impl RteInfo {
 }
 
 /// Convenience wrappers over [`PlanTailHost`].
-pub trait PlanTailExt: PlanTailHost {
+pub(crate) trait PlanTailExt: PlanTailHost {
     #[inline]
     fn tag(&self, n: u64) -> Result<u64, Self::Error> {
         Ok(self.inspect_tag(n, 0)?.0)
@@ -512,11 +508,6 @@ pub trait PlanTailExt: PlanTailHost {
     #[inline]
     fn list_concat(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(self.pg_list_concat(a, b)?)
-    }
-
-    #[inline]
-    fn list_copy(&self, l: u64) -> Result<u64, Self::Error> {
-        Ok(self.pg_list_copy(l)?)
     }
 
     #[inline]
@@ -709,7 +700,7 @@ pub trait PlanTailExt: PlanTailHost {
 impl<H: PlanTailHost + ?Sized> PlanTailExt for H {}
 
 /// Mutates direct children of `node` via `expression_tree_mutator`, passing each child through `f`.
-pub fn mutate_kids<H: PlanTailHost>(
+pub(crate) fn mutate_kids<H: PlanTailHost>(
     h: &H,
     node: u64,
     skip_const: u64,
@@ -731,7 +722,7 @@ pub fn mutate_kids<H: PlanTailHost>(
 }
 
 /// Walks a `UNION ALL` `SetOperationStmt` tree and collects `(rti, subquery)` pairs for each arm.
-pub fn collect_union_all_arms<H: PlanTailHost>(
+pub(crate) fn collect_union_all_arms<H: PlanTailHost>(
     h: &H,
     rtable: u64,
     node: u64,

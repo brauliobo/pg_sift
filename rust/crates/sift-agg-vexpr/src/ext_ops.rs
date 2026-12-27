@@ -31,7 +31,7 @@ pub const fn tail_mask_u16(n: u16) -> u64 {
 
 /// All-ones mask for word `w` out of `nw` words with tail mask `tail`.
 #[inline]
-pub const fn word_ones(w: usize, nw: usize, tail: u64) -> u64 {
+pub(crate) const fn word_ones(w: usize, nw: usize, tail: u64) -> u64 {
     if w + 1 == nw { tail } else { !0u64 }
 }
 
@@ -251,16 +251,6 @@ pub const fn val_cache_must_freeze(
 #[inline]
 pub const fn val_cache_should_disable(probes: u32, hits: u32) -> bool {
     (probes as usize) >= VAL_CACHE_MAX_ENTRIES && (hits as u64) * 10 < (probes as u64)
-}
-
-/// Counts set bits across `mask[..]` (capped to `VEC_WORDS`).
-#[inline]
-pub fn mask_popcount(mask: &[u64]) -> u16 {
-    let mut n = 0u32;
-    for &w in mask.iter().take(VEC_WORDS) {
-        n += w.count_ones();
-    }
-    n as u16
 }
 
 /// Scatters lanes selected by bitmask `take` starting at `base_r` from `src` to `dst`.

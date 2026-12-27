@@ -11,7 +11,7 @@ use crate::merge_plan::{
 
 pub const SIFT_CLNG_GRAN_EXACT: u32 = 1 << 0;
 pub const SIFT_CLNG_GRAN_DV_EXCISED: u32 = 1 << 1;
-pub const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
+pub(crate) const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
 pub const SIFT_CLNG_GRAN_COL_LINEAGE: u32 = 1 << 3;
 
 pub const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1 << 4;
@@ -20,10 +20,9 @@ pub const SIFT_DERIVED_SRC_PATCHED: u32 = 1 << 5;
 pub const SIFT_DERIVED_UNSETTLED_DV: u32 = 1 << 6;
 pub const SIFT_DERIVED_BATCH_CD: u32 = 1 << 12;
 
-pub const SIFT_MLU_CLEAN: i32 = 0;
-pub const SIFT_MLU_ROUTE_ONLY: i32 = 1;
-pub const SIFT_MLU_DIRTY: i32 = 2;
-pub const SIFT_MLU_UNUSABLE: i32 = 3;
+pub(crate) const SIFT_MLU_ROUTE_ONLY: i32 = 1;
+pub(crate) const SIFT_MLU_DIRTY: i32 = 2;
+pub(crate) const SIFT_MLU_UNUSABLE: i32 = 3;
 
 /// Compact source metadata (`SiftCompactLineageSrc` fields needed for run planning).
 #[derive(Copy, Clone, Debug, Default)]

@@ -22,35 +22,17 @@ use super::{
 
 pub use super::left_lat_engine::{
     run_from_contains_rti, run_lat_fn_after_body, run_lat_join_after_uncond,
-    run_lat_sub_left_spine, run_lat_subq_after_body, run_quals_ec_safe,
+    run_lat_subq_after_body, run_quals_ec_safe,
 };
 
 /// Module-local extension ops for `cte_read_left.c` (`op >= 100`).
-pub const LEXT_SERIES: u32 = 100;
-pub const LEXT_FOLDED_Q: u32 = 101;
-pub const LEXT_LAT_FN_OK: u32 = 102;
-pub const LEXT_PROJ_SOURCE_SUB: u32 = 103;
-pub const LEXT_APPEND_SEEN: u32 = 104;
-
-/// Entry points dispatched through `sift_rs_cte_left_run`.
-pub const LE_LEFT_WALK: u32 = 1;
-pub const LE_GBAR_QUERY: u32 = 2;
-pub const LE_GBAR_SETOP: u32 = 3;
-pub const LE_RESOLVE_CONST: u32 = 4;
-pub const LE_TAUTOLOGY: u32 = 5;
-pub const LE_LEFT_SPINE: u32 = 6;
-pub const LE_EC_SAFE: u32 = 7;
-pub const LE_FROM_CONTAINS: u32 = 8;
-pub const LE_LAT_JOIN_OK: u32 = 9;
-pub const LE_LAT_SUBQ_OK: u32 = 10;
-pub const LE_LAT_FN_OK: u32 = 11;
-pub const LE_LAT_SUB_SPINE: u32 = 12;
-pub const LE_VALUES_MULTI: u32 = 13;
-pub const LE_RTE_SUBQ: u32 = 14;
-pub const LE_PROJ_SOURCE: u32 = 15;
+pub(crate) const LEXT_SERIES: u32 = 100;
+pub(crate) const LEXT_FOLDED_Q: u32 = 101;
+pub(crate) const LEXT_LAT_FN_OK: u32 = 102;
+pub(crate) const LEXT_PROJ_SOURCE_SUB: u32 = 103;
 
 #[derive(Clone, Copy, Debug)]
-pub struct ConstInfo {
+pub(crate) struct ConstInfo {
     pub ptr: u64,
     pub is_null: bool,
     pub typid: u32,
@@ -93,7 +75,7 @@ fn consts_equal<H: PgAstHost>(
 }
 
 /// Safe-Rust implementation of `values_multi_nonempty`.
-pub fn run_values_multi<H: PgAstHost>(
+pub(crate) fn run_values_multi<H: PgAstHost>(
     h: &mut H,
     rte: u64,
     tracked: &[i32],
@@ -431,7 +413,7 @@ pub fn run_projection_source<H: PgAstHost>(
 }
 
 /// Safe-Rust implementation of `resolve_const_setop`.
-pub fn run_resolve_const_setop<H: PgAstHost>(
+pub(crate) fn run_resolve_const_setop<H: PgAstHost>(
     h: &mut H,
     parent: u64,
     stack: &[u64],
@@ -475,7 +457,7 @@ pub fn run_resolve_const_setop<H: PgAstHost>(
 }
 
 /// Safe-Rust implementation of `resolve_const_var`.
-pub fn run_resolve_const_var<H: PgAstHost>(
+pub(crate) fn run_resolve_const_var<H: PgAstHost>(
     h: &mut H,
     q: u64,
     stack: &[u64],
@@ -534,7 +516,7 @@ pub fn run_resolve_const_var<H: PgAstHost>(
 }
 
 /// Safe-Rust implementation of `resolve_const_expr`.
-pub fn run_resolve_const_expr<H: PgAstHost>(
+pub(crate) fn run_resolve_const_expr<H: PgAstHost>(
     h: &mut H,
     q: u64,
     stack: &[u64],
@@ -576,7 +558,7 @@ pub fn run_resolve_const_expr<H: PgAstHost>(
 }
 
 /// Safe-Rust implementation of `resolve_const_col`.
-pub fn run_resolve_const_col<H: PgAstHost>(
+pub(crate) fn run_resolve_const_col<H: PgAstHost>(
     h: &mut H,
     q: u64,
     stack: &[u64],
@@ -616,7 +598,7 @@ pub fn run_resolve_const_col<H: PgAstHost>(
 }
 
 /// Safe-Rust implementation of `conjunct_is_tautology`.
-pub fn run_conjunct_tautology<H: PgAstHost>(
+pub(crate) fn run_conjunct_tautology<H: PgAstHost>(
     h: &mut H,
     q: u64,
     stack: &[u64],

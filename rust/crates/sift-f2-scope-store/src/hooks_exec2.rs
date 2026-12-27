@@ -450,47 +450,6 @@ pub fn classify_readiness_retired(
 // 7. Diff Parts Finalization & Replacement Patch Filtering (`f2b_pg_hooks7.c`)
 // ---------------------------------------------------------------------------
 
-/// Finalizes `retired` generations (any `old_gens[e]` with `gen != 0 && !seen[e] && !live`)
-/// and deduplicates `absorbing` partition IDs (`sift_f2b_hook_diff_parts_run`).
-pub fn finalize_diff_retired_and_absorbing(
-    old_gens: &[u64],
-    seen: &[bool],
-    live_gens: &[u64],
-    absorbing: &[u64],
-) -> (Vec<u64>, Vec<u64>) {
-    let live: HashSet<u64> = live_gens.iter().copied().collect();
-    let mut retired = Vec::new();
-    for (e, &g) in old_gens.iter().enumerate() {
-        if g != 0 && !seen.get(e).copied().unwrap_or(false) && !live.contains(&g) {
-            retired.push(g);
-        }
-    }
-    retired.sort_unstable();
-    retired.dedup();
-
-    let mut abs = absorbing.to_vec();
-    abs.sort_unstable();
-    abs.dedup();
-    (retired, abs)
-}
-
-/// Computes `bridged_rows` across added parts covered by bridge (`sift_f2b_hook_diff_parts_run`).
-pub fn compute_diff_bridged_rows(
-    added_gens: &[u64],
-    added_rows: &[u64],
-    covered_gens: &[u64],
-    bu_rows: u64,
-) -> u64 {
-    let covered: HashSet<u64> = covered_gens.iter().copied().collect();
-    let mut total = 0u64;
-    for (&part_gen, &rows) in added_gens.iter().zip(added_rows.iter()) {
-        if covered.contains(&part_gen) {
-            total = total.saturating_add(rows);
-        }
-    }
-    total.saturating_sub(bu_rows)
-}
-
 /// Builds per-row `estart[0..=nrows]` prefix sums for a group column (`f2b_replace_rows`).
 pub fn build_group_estart(counts: &[i64], isnull: &[bool]) -> Vec<u32> {
     let n = counts.len().min(isnull.len());

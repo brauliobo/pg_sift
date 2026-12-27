@@ -7,9 +7,6 @@ use std::collections::HashSet;
 use crate::step_policy::{kind_backoff_ms, pg_sqlstate};
 use crate::types::{SkipReason, StepOutcome, UnconnectedReason};
 
-/// `SIFT_STEP_IDLE / DONE / FAILED / BUSY` (`src/core/maint/maint.h`).
-pub const STEP_RES_IDLE: u32 = 0;
-pub const STEP_RES_DONE: u32 = 1;
 pub const STEP_RES_FAILED: u32 = 2;
 pub const STEP_RES_BUSY: u32 = 3;
 
@@ -19,11 +16,9 @@ pub const META_FAILURES_MASK: u32 = 0xFF;
 /// `SIFT_SEG_IMMUTABLE` (`src/core/f1/page.h`).
 pub const SEG_IMMUTABLE: u8 = 1;
 /// `SIFT_SEG_WBUF_SEALED` (`src/core/f1/page.h`).
-pub const SEG_WBUF_SEALED: u8 = 3;
+pub(crate) const SEG_WBUF_SEALED: u8 = 3;
 /// `SIFT_SEG_SCOPE` (`src/core/f1/page.h`).
 pub const SEG_SCOPE_FLAG: u16 = 0x0008;
-/// `SIFT_DIR_WIDE_MAX` (`src/core/f1/page.h`).
-pub const DIR_WIDE_MAX: usize = 32_768;
 
 /// Per-backend step accounting and byte-budget state machine
 /// (replaces static step variables and budget checks in `src/core/maint/sched_pg.c`).
@@ -193,25 +188,6 @@ impl StepAccountant {
         false
     }
 
-    /// Evaluates whether the step's byte budget or yield condition is exhausted
-    /// (`sift_maint_step_spent`).
-    pub fn is_spent(
-        &mut self,
-        budget: u64,
-        cur_wal: u64,
-        lock_waiter: bool,
-        cap_yield: bool,
-        worker_should_yield: bool,
-    ) -> bool {
-        if !self.accounting {
-            return false;
-        }
-        if self.budget_spent(budget, cur_wal) {
-            return true;
-        }
-        lock_waiter || cap_yield || (self.progressed() && worker_should_yield)
-    }
-
     /// Evaluates whether a write of `bytes` is permitted under `budget` (`step_can_write`).
     pub fn can_write(
         &mut self,
@@ -299,7 +275,7 @@ impl StepAccountant {
 }
 
 /// Mirrors `sift_maint_skip_is_transient` in `src/core/maint/sched.h`.
-pub const fn skip_is_transient(why: u32) -> bool {
+pub(crate) const fn skip_is_transient(why: u32) -> bool {
     matches!(
         why,
         1 /* LOCK_BUSY */

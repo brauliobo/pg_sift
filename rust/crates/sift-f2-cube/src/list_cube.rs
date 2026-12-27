@@ -15,14 +15,14 @@ use sift_host::{Host, SiftError};
 use crate::le;
 use crate::lz4;
 
-pub const SIFT_SLC_MAGIC: u32 = 0x534C_4331; // "SLC1"
-pub const SIFT_SLC_VER: u16 = 1;
-pub const SIFT_SLC_MAX_GROUPS: usize = 4;
-pub const SIFT_SLC_MAX_STR: usize = 3;
-pub const SIFT_SLC_MAX_VAL: usize = 2;
-pub const SIFT_SLC_MAX_STRINGS: usize = 65_536;
-pub const SIFT_SLC_MAX_CELLS: usize = 262_144;
-pub const SIFT_SLC_KEY_LZ4: u32 = 1;
+pub(crate) const SIFT_SLC_MAGIC: u32 = 0x534C_4331; // "SLC1"
+pub(crate) const SIFT_SLC_VER: u16 = 1;
+pub(crate) const SIFT_SLC_MAX_GROUPS: usize = 4;
+pub(crate) const SIFT_SLC_MAX_STR: usize = 3;
+pub(crate) const SIFT_SLC_MAX_VAL: usize = 2;
+pub(crate) const SIFT_SLC_MAX_STRINGS: usize = 65_536;
+pub(crate) const SIFT_SLC_MAX_CELLS: usize = 262_144;
+pub(crate) const SIFT_SLC_KEY_LZ4: u32 = 1;
 
 pub const SLC_HDR_SIZE: usize = 64;
 pub const SLC_GROUP_SIZE: usize = 22;
@@ -77,7 +77,7 @@ impl SiftScopeListCubeGroup {
     }
 
     #[inline]
-    pub fn schema_matches(&self, other: &Self) -> bool {
+    pub(crate) fn schema_matches(&self, other: &Self) -> bool {
         self.parent_leaf == other.parent_leaf
             && self.nstr == other.nstr
             && self.nval == other.nval
@@ -138,7 +138,7 @@ impl SiftScopeListCubeHdr {
 }
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftScopeListCubeKeyEntry {
+pub(crate) struct SiftScopeListCubeKeyEntry {
     pub scope_key: i64,
     pub off: u64,
     pub comp_len: u32,
@@ -588,7 +588,7 @@ impl<'a> ListCubeReader<'a> {
         Ok(out)
     }
 
-    pub fn key_entry(&self, idx: u32) -> Result<SiftScopeListCubeKeyEntry, SiftError> {
+    pub(crate) fn key_entry(&self, idx: u32) -> Result<SiftScopeListCubeKeyEntry, SiftError> {
         if idx >= self.hdr.nkeys {
             return Err(SiftError::corrupt_data("SLC1 key index out of range"));
         }

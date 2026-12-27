@@ -13,7 +13,7 @@ use crate::varint::{fnv1a_64, get_varint64_n};
 
 pub const SIFT_FST_MAGIC: u32 = 0x4653_5431; // "FST1"
 pub const SIFT_FST_VERSION: u32 = 1;
-pub const SIFT_FST_HEADER_SIZE: usize = 16;
+pub(crate) const SIFT_FST_HEADER_SIZE: usize = 16;
 
 const FST_FLAG_FINAL: u8 = 0x01;
 const FST_FLAG_FOUT: u8 = 0x02;
@@ -325,7 +325,7 @@ impl FstBuilder {
     }
 
     /// Seals the FST and returns the raw FST payload (ending with the 8-byte `root_off`).
-    pub fn finish_payload(mut self) -> Vec<u8> {
+    pub(crate) fn finish_payload(mut self) -> Vec<u8> {
         self.seal_with_hash::<fn(&[u8]) -> u64>(None);
         self.payload
     }
@@ -619,25 +619,6 @@ impl<'a> FstView<'a> {
         true
     }
 
-    /// Visits distinct block IDs matching fuzzy `(head, tail_chars, max_edits)`.
-    pub fn scan_fuzzy(
-        &self,
-        head: &[u8],
-        tail: &[char],
-        max_edits: u8,
-        field: Option<u8>,
-        cb: &mut dyn FnMut(u64) -> bool,
-    ) -> bool {
-        let mut u32_tail = [0u32; SIFT_MAX_TERM_BYTES];
-        if tail.len() > SIFT_MAX_TERM_BYTES {
-            return false;
-        }
-        for (dst, &ch) in u32_tail.iter_mut().zip(tail.iter()) {
-            *dst = ch as u32;
-        }
-        self.scan_fuzzy_u32(head, &u32_tail[..tail.len()], max_edits, field, cb)
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn dfs_lev(
         &self,
@@ -785,79 +766,6 @@ impl<'a> FstView<'a> {
                 }
             },
         );
-    }
-}
-
-/// Read-only `FST1` automaton over an owned payload buffer (`SiftFst`).
-#[derive(Clone, Debug)]
-pub struct Fst {
-    data: Vec<u8>,
-    body_len: usize,
-    root_off: u64,
-}
-
-impl Fst {
-    /// Opens an FST from raw payload bytes (without the 16-byte `FstHeader`).
-    pub fn open_mem(data: Vec<u8>) -> Result<Self, SiftError> {
-        let view = FstView::open_slice(&data)?;
-        let body_len = view.body_len();
-        let root_off = view.root_off();
-        Ok(Self {
-            data,
-            body_len,
-            root_off,
-        })
-    }
-
-    #[inline]
-    pub fn as_view(&self) -> FstView<'_> {
-        FstView::from_parts(&self.data[..self.body_len], self.root_off)
-    }
-
-    pub fn payload_len(&self) -> usize {
-        self.data.len()
-    }
-
-    /// Exact term lookup (`sift_fst_lookup`).
-    pub fn lookup(&self, term: &[u8]) -> Option<u64> {
-        self.as_view().lookup(term)
-    }
-
-    /// Visits distinct block IDs in ascending order matching `prefix` (optional `field` byte).
-    pub fn scan_prefix(&self, prefix: &[u8], field: Option<u8>, cb: &mut dyn FnMut(u64) -> bool) {
-        self.as_view().scan_prefix(prefix, field, cb);
-    }
-
-    /// Visits distinct block IDs matching fuzzy `(head, tail_chars, max_edits)`.
-    pub fn scan_fuzzy(
-        &self,
-        head: &[u8],
-        tail: &[char],
-        max_edits: u8,
-        field: Option<u8>,
-        cb: &mut dyn FnMut(u64) -> bool,
-    ) -> bool {
-        self.as_view().scan_fuzzy(head, tail, max_edits, field, cb)
-    }
-
-    /// Visits distinct block IDs matching a wildcard pattern (`*`, `?`, `\c`).
-    pub fn scan_wildcard(
-        &self,
-        pat: &[u8],
-        field: Option<u8>,
-        cb: &mut dyn FnMut(u64) -> bool,
-    ) -> bool {
-        self.as_view().scan_wildcard(pat, field, cb)
-    }
-
-    /// Visits distinct block IDs matching a regex pattern using the 256-state Thompson NFA.
-    pub fn scan_regex(
-        &self,
-        pat: &[u8],
-        field: Option<u8>,
-        cb: &mut dyn FnMut(u64) -> bool,
-    ) -> bool {
-        self.as_view().scan_regex(pat, field, cb)
     }
 }
 

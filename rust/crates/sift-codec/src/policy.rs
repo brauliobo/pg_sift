@@ -46,22 +46,22 @@ pub enum CcMode {
 }
 
 /// Cost-rule constants matching `src/col/codec/codec.h`.
-pub const CC_NS_LZ4: f64 = 0.25;
-pub const CC_NS_ZSTD: f64 = 0.70;
-pub const CC_RHO_HOT: f64 = 1.0;
-pub const CC_RHO_COLD: f64 = 0.15;
-pub const CC_MIN_GAIN: f64 = 0.03;
-pub const CC_MIN_WRAP: usize = 128;
+pub(crate) const CC_NS_LZ4: f64 = 0.25;
+pub(crate) const CC_NS_ZSTD: f64 = 0.70;
+pub(crate) const CC_RHO_HOT: f64 = 1.0;
+pub(crate) const CC_RHO_COLD: f64 = 0.15;
+pub(crate) const CC_MIN_GAIN: f64 = 0.03;
+pub(crate) const CC_MIN_WRAP: usize = 128;
 
-pub const CC_IPB_KERNEL: f64 = 1.8;
-pub const CC_IPB_LZ4: f64 = 0.5;
-pub const CC_IPC_LZ4: f64 = 5.5;
-pub const CC_IPC_ZSTD: f64 = 45.0;
-pub const CC_SCAN_R: f64 = 1.0;
+pub(crate) const CC_IPB_KERNEL: f64 = 1.8;
+pub(crate) const CC_IPB_LZ4: f64 = 0.5;
+pub(crate) const CC_IPC_LZ4: f64 = 5.5;
+pub(crate) const CC_IPC_ZSTD: f64 = 45.0;
+pub(crate) const CC_SCAN_R: f64 = 1.0;
 
-pub const CC_ZSTD_MIN_RAW: usize = 32_768;
-pub const CC_ZSTD_PCT: usize = 75;
-pub const CC_ZSTD_SMALL_PCT: usize = 50;
+pub(crate) const CC_ZSTD_MIN_RAW: usize = 32_768;
+pub(crate) const CC_ZSTD_PCT: usize = 75;
+pub(crate) const CC_ZSTD_SMALL_PCT: usize = 50;
 
 /// Bitmask helper for `CcPolicy::encs`.
 #[inline]
@@ -117,35 +117,7 @@ impl CcPolicy {
     }
 
     #[inline]
-    pub const fn layer(alg: CcAlg, level: u8) -> Self {
-        Self {
-            mode: CcMode::Layer,
-            alg,
-            level,
-            explicit_encs: false,
-            encs: 0,
-            fast_decode: false,
-        }
-    }
-
-    #[inline]
-    pub const fn with_fast_decode(mut self, fast_decode: bool) -> Self {
-        self.fast_decode = fast_decode;
-        self
-    }
-
-    #[inline]
-    pub const fn with_only_encs(mut self, encs: u16) -> Self {
-        self.explicit_encs = true;
-        self.encs = encs;
-        if matches!(self.mode, CcMode::Auto) {
-            self.alg = CcAlg::None;
-        }
-        self
-    }
-
-    #[inline]
-    pub const fn enc_allowed(&self, tag: CcTag) -> bool {
+    pub(crate) const fn enc_allowed(&self, tag: CcTag) -> bool {
         if matches!(self.mode, CcMode::None) {
             return false;
         }
@@ -378,12 +350,6 @@ pub fn policy_for_columns(
         out.push(by_col.get(name).copied().unwrap_or(def));
     }
     Ok((out, def))
-}
-
-/// Resolves the policy of a single column (`sift_cc_policy_for_column`).
-pub fn policy_for_column(spec: &str, colname: &str) -> Result<CcPolicy, SiftError> {
-    let (mut v, _) = policy_for_columns(spec, &[colname])?;
-    Ok(v.pop().unwrap_or_default())
 }
 
 /// Scan wrapper comparison record (`SiftCcScan`).

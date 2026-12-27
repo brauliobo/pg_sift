@@ -9,8 +9,8 @@ use crate::pages::{FsmListPage, FsmRootPage};
 use crate::slab::{meta_below_reserve, meta_reserve, root_may_recycle};
 use crate::wire::{
     SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_META_GROW_RESERVE, SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_CAP,
-    SIFT_FSM_POOL_SPAN, SIFT_FSM_QUEUE_CAP, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES,
-    SIFT_FSM_STRUCT_RECYCLE_MAX_SLABS, class_blocks, class_ceil, class_floor,
+    SIFT_FSM_POOL_SPAN, SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES, SIFT_FSM_STRUCT_RECYCLE_MAX_SLABS,
+    class_blocks, class_ceil, class_floor,
 };
 
 const INVALID_BLK: u32 = BlockNo::INVALID.as_u32();
@@ -101,7 +101,10 @@ fn carve_free<H: FsmAllocHost>(host: &H, cls: i32, n: u32) -> Result<Option<u32>
 
 /// Finds a class `>= cls` with a free extent, triggering batch reclaim, empty-slab
 /// recycling, and list coalescing when empty (`find_class_ex` in `fsm.c`).
-pub fn find_class_ex<H: FsmAllocHost>(host: &H, cls: i32) -> Result<(i32, u64, bool), SiftError> {
+pub(crate) fn find_class_ex<H: FsmAllocHost>(
+    host: &H,
+    cls: i32,
+) -> Result<(i32, u64, bool), SiftError> {
     let nclasses = SIFT_FSM_NCLASSES as i32;
     let mut found = host.lowest_class(cls)?;
     if found.id == nclasses && found.queued {
@@ -298,19 +301,6 @@ pub fn check_stream_capacity(
     Ok(())
 }
 
-/// Splits a release count `n` into `SIFT_FSM_QUEUE_CAP`-bounded batches (`release_loop` in `fsm.c`).
-pub fn release_batch_chunks(mut n: usize) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    let mut off = 0usize;
-    while n > 0 {
-        let take = n.min(SIFT_FSM_QUEUE_CAP);
-        out.push((off, take));
-        off += take;
-        n -= take;
-    }
-    out
-}
-
 /// Host callbacks for metadata reserve growth & single metadata page allocation (`slab.c`).
 pub trait MetaGrowHost {
     fn check_interrupts(&self) -> Result<(), SiftError>;
@@ -331,7 +321,7 @@ pub trait MetaGrowHost {
 }
 
 /// Reclaims matured structural pages and optionally recycles empty slabs (`reclaim_struct_for_alloc`).
-pub fn reclaim_struct_for_alloc_flow<H: MetaGrowHost>(
+pub(crate) fn reclaim_struct_for_alloc_flow<H: MetaGrowHost>(
     host: &H,
     recycle: bool,
 ) -> Result<(), SiftError> {
@@ -423,113 +413,6 @@ pub fn slab_flip_and_update_dir_bits(
     bitmap_set_lowest(has_free_bits, lowest_free, k, hf);
     bitmap_set_lowest(has_partial_bits, lowest_partial, k, hp);
     Ok(())
-}
-
-/// Host callbacks for `sift_fsm_reclaim_batch` and `reclaim_head` (`reclaim.c`).
-pub trait ReclaimBatchHost {
-    fn check_interrupts(&self) -> Result<(), SiftError>;
-    fn is_in_reclaim(&self) -> bool;
-    fn is_reclaimed_batch(&self) -> bool;
-    fn keep_empty(&self) -> bool;
-    fn set_in_reclaim(&self, v: bool);
-    fn set_reclaimed_batch(&self, v: bool);
-    fn ctx_exclusive(&self) -> Result<(), SiftError>;
-    /// Inspects root + head LSN; returns `0` = break, `1` = run full repack, `2` = selected head ready (`head_blk`, `lag`).
-    fn inspect_and_select_head(&self, promoted: i32) -> Result<(i32, u32, u64), SiftError>;
-    fn reclaim_head(&self, head: u32, lag: u64, promoted: &mut i32) -> Result<bool, SiftError>;
-    fn repack_reclaim(&self) -> Result<(), SiftError>;
-    fn recycle_empty_slabs(&self, limit: u32) -> Result<u32, SiftError>;
-}
-
-pub const RECLAIM_BATCH_EXTENTS: i32 = 512;
-
-/// Orchestrates `sift_fsm_reclaim_batch` (`reclaim.c`) in safe Rust.
-pub fn reclaim_batch_flow<H: ReclaimBatchHost>(host: &H) -> Result<(), SiftError> {
-    if host.is_in_reclaim() || host.is_reclaimed_batch() {
-        return Ok(());
-    }
-    host.set_in_reclaim(true);
-    let res = (|| -> Result<(), SiftError> {
-        host.ctx_exclusive()?;
-        host.set_reclaimed_batch(true);
-        let mut promoted = 0i32;
-        while promoted < RECLAIM_BATCH_EXTENTS {
-            host.check_interrupts()?;
-            let (action, head, lag) = host.inspect_and_select_head(promoted)?;
-            match action {
-                0 => break,
-                2 => {
-                    if !host.reclaim_head(head, lag, &mut promoted)? {
-                        break;
-                    }
-                    continue;
-                }
-                _ => {
-                    host.repack_reclaim()?;
-                    break;
-                }
-            }
-        }
-        if !host.keep_empty() {
-            let _ = host.recycle_empty_slabs(RECLAIM_BATCH_EXTENTS as u32)?;
-        }
-        Ok(())
-    })();
-    host.set_in_reclaim(false);
-    res
-}
-
-/// Host callbacks for `sift_fsm_reclaim_struct_batch` (`struct_queue.c`).
-pub trait StructReclaimHost {
-    fn ctx_exclusive(&self) -> Result<(), SiftError>;
-    fn claim_slab(&self) -> Result<(), SiftError>;
-    fn prepare_replay_fence(&self, set_head_cap: bool) -> Result<bool, SiftError>;
-    /// Runs one `reclaim_head` step; returns `(drained_or_unlinked, need_cap)`.
-    fn reclaim_head_step(
-        &self,
-        limit: u32,
-        floor: u64,
-        replayed: u64,
-        drain: bool,
-    ) -> Result<(u32, bool), SiftError>;
-}
-
-/// Orchestrates `sift_fsm_reclaim_struct_batch` (`struct_queue.c`) in safe Rust.
-pub fn reclaim_struct_batch_flow<H: StructReclaimHost>(
-    host: &H,
-    max_pages: u32,
-    floor: u64,
-    replayed: u64,
-    need_fence_spill: bool,
-) -> Result<u64, SiftError> {
-    if floor == 0 {
-        return Ok(0);
-    }
-    if replayed != u64::MAX && need_fence_spill && !host.prepare_replay_fence(false)? {
-        host.ctx_exclusive()?;
-        host.claim_slab()?;
-        if !host.prepare_replay_fence(false)? {
-            return Err(SiftError::Invariant {
-                msg: "claiming a slab makes room for the structural replay fence".to_owned(),
-            });
-        }
-    }
-    let drain = max_pages == u32::MAX;
-    let mut freed = 0u64;
-    while freed < u64::from(max_pages) {
-        let limit = (u64::from(max_pages) - freed) as u32;
-        let (n, need_cap) = host.reclaim_head_step(limit, floor, replayed, drain)?;
-        if need_cap {
-            host.ctx_exclusive()?;
-            let _ = host.prepare_replay_fence(true)?;
-            continue;
-        }
-        if n == 0 {
-            break;
-        }
-        freed += u64::from(n);
-    }
-    Ok(freed)
 }
 
 /// Spills one slab from `root_buf` into an existing chain page (`existing_chain_buf`) or

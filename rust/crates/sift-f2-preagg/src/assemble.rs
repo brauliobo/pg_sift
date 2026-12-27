@@ -13,8 +13,7 @@ use crate::wire::{
     SIFT_PAG_HAS_DIM_NULLS, SIFT_PAG_HAS_DIM_NULLS_ANY, SIFT_PAG_HAS_DIM_NULLS_ZERO,
     SIFT_PAG_HAS_PACKED_DIST, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES,
     SIFT_PREAGG_PACKED_VERSION, SIFT_PREAGG_SEEK_VERSION, SIFT_PREAGG_SKETCH_VERSION,
-    SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_V2_PACKED_VERSION, SIFT_PREAGG_V2_SKETCH_VERSION,
-    SIFT_PREAGG_V2_VERSION, SIFT_PREAGG_VERSION, Span, WireLayout, corrupt, maxalign_u64, pad8,
+    SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_VERSION, Span, WireLayout, corrupt, maxalign_u64, pad8,
 };
 
 pub fn gran_cell_count(
@@ -256,101 +255,6 @@ pub fn assemble_section(
             }
         }
         out.extend_from_slice(&packed[k]);
-        pad8(&mut out);
-    }
-    out.extend_from_slice(dist);
-    Ok(out)
-}
-
-/// Assembles a legacy `PAG2` v2..v4 section (either `WireLayout::LegacyV2` RC1..RC7
-/// 88 B cube desc + 48 B group hdr, or `WireLayout::LegacyRc8` 152 B + 144 B) for
-/// complete backward-compatibility testing and legacy downgrade support.
-pub fn assemble_section_legacy(
-    layout: WireLayout,
-    cubes: &[PreaggCubeDesc],
-    sketches: &[Vec<PreaggSketchSpec>],
-    granules: &[Vec<Vec<PreaggCell>>],
-    flags: u32,
-    dist: &[u8],
-) -> Result<Vec<u8>, SiftError> {
-    if !matches!(layout, WireLayout::LegacyV2 | WireLayout::LegacyRc8) {
-        return Err(corrupt(
-            "assemble_section_legacy requires LegacyV2 or LegacyRc8",
-        ));
-    }
-    let ncubes = cubes.len();
-    if ncubes == 0 || ncubes > SIFT_PREAGG_MAX_CUBES || granules.len() != ncubes {
-        return Err(corrupt("invalid cube count for legacy PAG2"));
-    }
-    let ng = granules[0].len();
-    let cd_size = layout.cube_desc_wire_size() as u64;
-    let mut cd_out = cubes.to_vec();
-    let mut version = SIFT_PREAGG_V2_VERSION;
-    let mut dirs = Vec::with_capacity(ncubes);
-    let mut cell_blobs = Vec::with_capacity(ncubes);
-
-    let mut at = (PreaggSecHdr::WIRE_SIZE as u64) + (ncubes as u64) * cd_size;
-    for k in 0..ncubes {
-        cd_out[k].gran_dir_off =
-            u32::try_from(at).map_err(|_| corrupt("legacy gran_dir_off overflow"))?;
-        at += maxalign_u64((ng as u64 + 1) * 4);
-        if cd_out[k].nsketches != 0 {
-            version = SIFT_PREAGG_V2_SKETCH_VERSION;
-        }
-        at += u64::from(cd_out[k].nsketches) * (PreaggSketchSpec::WIRE_SIZE as u64);
-        cd_out[k].cells_off = at;
-
-        let mut dir = Vec::with_capacity(ng + 1);
-        let mut blob = Vec::new();
-        let mut total_cells = 0u32;
-        dir.push(0);
-        for g_cells in &granules[k] {
-            for c in g_cells {
-                c.encode_aos_into(&cd_out[k], layout, &mut blob);
-            }
-            total_cells += g_cells.len() as u32;
-            dir.push(total_cells);
-        }
-        at += maxalign_u64(blob.len() as u64);
-        dirs.push(dir);
-        cell_blobs.push(blob);
-    }
-    if (flags & SIFT_PAG_HAS_PACKED_DIST) != 0 {
-        version = SIFT_PREAGG_V2_PACKED_VERSION;
-    }
-
-    let hdr = PreaggSecHdr {
-        magic: SIFT_PREAGG_MAGIC,
-        version,
-        ncubes: ncubes as u16,
-        ngranules: ng as u32,
-        flags: flags
-            & !(SIFT_PAG_HAS_DIM_NULLS | SIFT_PAG_HAS_DIM_NULLS_ZERO | SIFT_PAG_HAS_DIM_NULLS_ANY),
-        cubes_off: PreaggSecHdr::WIRE_SIZE as u64,
-        dist_off: if dist.is_empty() { 0 } else { at },
-    };
-
-    let mut out = Vec::with_capacity((at as usize) + dist.len());
-    hdr.encode_into(&mut out);
-    for cd in &cd_out {
-        if layout == WireLayout::LegacyV2 {
-            cd.encode_v2_into(&mut out);
-        } else {
-            cd.encode_v5_into(&mut out);
-        }
-    }
-    for k in 0..ncubes {
-        for &idx in &dirs[k] {
-            out.extend_from_slice(&idx.to_le_bytes());
-        }
-        pad8(&mut out);
-        if cd_out[k].nsketches != 0 {
-            let sks = sketches.get(k).map(Vec::as_slice).unwrap_or(&[]);
-            for s in sks {
-                s.encode_into(&mut out);
-            }
-        }
-        out.extend_from_slice(&cell_blobs[k]);
         pad8(&mut out);
     }
     out.extend_from_slice(dist);

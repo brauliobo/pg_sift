@@ -4,17 +4,16 @@
 //! and generation / partition-ID counters via `XlogGuard` + `SiftPageValidator`.
 
 use sift_f2_wire::caps::{
-    SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PARTITIONED, SIFT_COMPAT_TIME_BOUNDS, SIFT_F2_FMT_2_4,
-    SIFT_F21_DERIVED_INDEX, SIFT_F24_COMPAT_BASE, SIFT_F24_COMPAT_MASK, SIFT_F25_COMPAT_MASK,
-    SIFT_FORMAT2_MAJOR, SIFT_FORMAT2_MINOR, SIFT_MAGIC, SIFT_META_TAIL_SYNOPSIS_MASK,
-    SIFT_ROCOMPAT_META_INLINE, SiftAmKind, SiftMetaCommon, f24_ext_write_allowed,
-    f25_write_allowed, sift_f2_check_caps, validate_meta_common,
+    SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PARTITIONED, SIFT_COMPAT_TIME_BOUNDS,
+    SIFT_F21_DERIVED_INDEX, SIFT_FORMAT2_MAJOR, SIFT_FORMAT2_MINOR, SIFT_MAGIC,
+    SIFT_ROCOMPAT_META_INLINE, SiftAmKind, SiftMetaCommon, sift_f2_check_caps,
+    validate_meta_common,
 };
 use sift_f2_wire::page::{
     BLCKSZ, PageReader, PageWriter, SIFT_FSM_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PAGE_DATA_OFFSET,
-    SIFT_PAGE_PAYLOAD, SIFT_PART_ID_ANY, SiftPageType,
+    SIFT_PAGE_PAYLOAD, SiftPageType,
 };
-use sift_host::{BlockNo, CommitProof, Host, RelHandle, SiftError, SiftPageValidator, XlogGuard};
+use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
 use crate::wire::{
     SIFT_COL_META_SIZE, SIFT_FIRST_SLAB_BLKNO, SIFT_META_INLINE_HDR_SIZE, SIFT_META_INLINE_MAGIC,
@@ -26,7 +25,7 @@ use crate::wire::{
 /// Capability negotiation policy honoring `sift.format_write_ceiling` and
 /// `sift.format_24_compat` (`base` vs `latest`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct WriteFormatPolicy {
+pub(crate) struct WriteFormatPolicy {
     pub write_ceiling: u16,
     pub format_24_compat: i32,
 }
@@ -40,70 +39,7 @@ impl Default for WriteFormatPolicy {
     }
 }
 
-impl WriteFormatPolicy {
-    /// Checks whether a proposed `(target_minor, add_compat_flags)` is allowed by this policy.
-    pub fn validate_upgrade(
-        &self,
-        current_minor: u16,
-        target_minor: u16,
-        add_compat_flags: u64,
-    ) -> Result<u16, SiftError> {
-        let effective_minor = current_minor.max(target_minor);
-        if effective_minor > self.write_ceiling {
-            return Err(SiftError::unsupported(
-                format!(
-                    "target format minor 2.{effective_minor} exceeds write ceiling 2.{}",
-                    self.write_ceiling
-                ),
-                "Raise sift.format_write_ceiling before enabling newer format features.",
-            ));
-        }
-        if (add_compat_flags & SIFT_F25_COMPAT_MASK) != 0
-            && !f25_write_allowed(self.write_ceiling, effective_minor)
-        {
-            return Err(SiftError::unsupported(
-                "Format 2.5 capability bits disallowed by write ceiling",
-                "Set sift.format_write_ceiling to 2.5 before writing Format 2.5 features.",
-            ));
-        }
-        if (add_compat_flags & SIFT_F24_COMPAT_MASK) != 0
-            && self.format_24_compat <= SIFT_F24_COMPAT_BASE
-            && !f24_ext_write_allowed(self.write_ceiling, self.format_24_compat)
-        {
-            let ext_bits = sift_f2_wire::caps::SIFT_F24_MERGEABLE_STATS
-                | sift_f2_wire::caps::SIFT_F24_FSM_STRUCT_HEAD
-                | sift_f2_wire::caps::SIFT_F24_PREAGG_CELL_COUNTS
-                | sift_f2_wire::caps::SIFT_F24_PLANNER_COST_SYNOPSIS
-                | sift_f2_wire::caps::SIFT_F24_SCOPE_ABSORBED;
-            if (add_compat_flags & ext_bits) != 0 {
-                return Err(SiftError::unsupported(
-                    "Format 2.4 extended capability bits disallowed under base compatibility",
-                    "Set sift.format_24_compat to 'latest' to write Format 2.4 extended features.",
-                ));
-            }
-        }
-        sift_f2_check_caps(
-            SIFT_FORMAT2_MAJOR,
-            effective_minor,
-            add_compat_flags,
-            0,
-            true,
-        )?;
-        Ok(effective_minor)
-    }
-
-    /// Returns whether an automatic upgrade of `current_minor` to 2.4 is permitted.
-    #[inline]
-    pub const fn can_upgrade_to_24(&self, current_minor: u16) -> bool {
-        current_minor < SIFT_F2_FMT_2_4 && self.write_ceiling >= SIFT_F2_FMT_2_4
-    }
-
-    /// Returns whether Format 2.5 features are permitted.
-    #[inline]
-    pub const fn allows_25(&self, current_minor: u16) -> bool {
-        f25_write_allowed(self.write_ceiling, current_minor)
-    }
-}
+impl WriteFormatPolicy {}
 
 /// Decoded Block 0 metapage including optional `SiftOwnerRoot`, `MINL` inline
 /// partition entries, and optional Block 0 tail synopsis (`PCSY`/`CPSY`/`SPSY`).
@@ -373,7 +309,7 @@ impl MetaPage {
 
     /// Sets or clears the Block 0 `MINL` inline summary (`sift_col_meta_set_inline`).
     /// Automatically clears the inline summary if `entries.len() > 16`.
-    pub fn set_inline_entries(
+    pub(crate) fn set_inline_entries(
         &mut self,
         entries: Option<Vec<SiftPartitionEntry>>,
     ) -> Result<(), SiftError> {
@@ -405,46 +341,6 @@ impl MetaPage {
                 Ok(())
             }
         }
-    }
-
-    /// Sets or replaces the optional Block 0 tail synopsis (`PCSY` / `CPSY` / `SPSY`)
-    /// and updates the mutually-exclusive tail capability bit.
-    pub fn set_tail_synopsis(
-        &mut self,
-        flag_bit: u64,
-        tail_bytes: Vec<u8>,
-    ) -> Result<(), SiftError> {
-        if flag_bit != 0 && (flag_bit & !SIFT_META_TAIL_SYNOPSIS_MASK) != 0 {
-            return Err(SiftError::InvalidParam {
-                msg: format!("flag 0x{flag_bit:x} is not a Block 0 tail synopsis bit"),
-            });
-        }
-        let base = self.data.base_size();
-        if base + tail_bytes.len() > SIFT_PAGE_PAYLOAD {
-            return Err(SiftError::limit(
-                format!(
-                    "Block 0 tail synopsis ({} bytes) exceeds page payload",
-                    tail_bytes.len()
-                ),
-                "Drop inline summary or reduce synopsis size to fit Block 0.",
-            ));
-        }
-        self.data.common.compat_flags =
-            (self.data.common.compat_flags & !SIFT_META_TAIL_SYNOPSIS_MASK) | flag_bit;
-        self.tail_synopsis = tail_bytes;
-        self.data.common.struct_size = (base + self.tail_synopsis.len()) as u16;
-        Ok(())
-    }
-
-    /// Enables `SIFT_COMPAT_PACK_OWNERS` and attaches an initial empty `SiftOwnerRoot` if absent.
-    pub fn enable_pack_owners(&mut self) -> Result<(), SiftError> {
-        if self.owner_root.is_none() {
-            self.data.common.compat_flags |= SIFT_COMPAT_PACK_OWNERS;
-            self.owner_root = Some(SiftOwnerRoot::empty());
-            let entries = self.inline_entries.take();
-            self.set_inline_entries(entries)?;
-        }
-        Ok(())
     }
 
     /// Encodes and seals this `MetaPage` into an 8 KiB Block 0 page buffer.
@@ -509,130 +405,10 @@ impl MetaPage {
         }
         pw.seal_meta(struct_size)
     }
-
-    /// Commits a delta update to Block 0 via `XlogGuard` + `SiftPageValidator`.
-    pub fn write_delta<H: Host>(&self, host: &H, rel: RelHandle) -> Result<CommitProof, SiftError> {
-        let mut tx = XlogGuard::start(host, rel)?;
-        let slot = tx.register_delta(BlockNo::META)?;
-        self.encode_into(tx.page_mut(slot), false)?;
-        tx.commit(&SiftPageValidator)
-    }
-
-    /// Reserves `n` monotonic generations from Block 0 (`sift_manifest_new_gen`).
-    pub fn reserve_gens<H: Host>(
-        host: &H,
-        rel: RelHandle,
-        n: u32,
-    ) -> Result<(u64, CommitProof), SiftError> {
-        if n == 0 {
-            return Err(SiftError::InvalidParam {
-                msg: "reserve_gens count must be positive".to_owned(),
-            });
-        }
-        let mut tx = XlogGuard::start(host, rel)?;
-        let slot = tx.register_delta(BlockNo::META)?;
-        let mut meta = Self::decode(tx.page(slot), None, true)?;
-        let first = meta.data.next_gen;
-        meta.data.next_gen = first
-            .checked_add(u64::from(n))
-            .ok_or_else(|| SiftError::limit("generation counter exhausted", "REINDEX relation."))?;
-        meta.encode_into(tx.page_mut(slot), false)?;
-        let proof = tx.commit(&SiftPageValidator)?;
-        Ok((first, proof))
-    }
-
-    /// Reserves `n` monotonic partition IDs from Block 0 (`sift_manifest_new_part_ids`).
-    pub fn reserve_part_ids<H: Host>(
-        host: &H,
-        rel: RelHandle,
-        n: u32,
-    ) -> Result<(u64, CommitProof), SiftError> {
-        if n == 0 {
-            return Err(SiftError::InvalidParam {
-                msg: "reserve_part_ids count must be positive".to_owned(),
-            });
-        }
-        let mut tx = XlogGuard::start(host, rel)?;
-        let slot = tx.register_delta(BlockNo::META)?;
-        let mut meta = Self::decode(tx.page(slot), None, true)?;
-        let first = meta.data.next_part_id;
-        let max_id = u64::from(SIFT_PART_ID_ANY);
-        if first >= max_id || u64::from(n) > max_id - first {
-            return Err(SiftError::limit(
-                "partition IDs exhausted",
-                "Rebuild the relation to allocate new partition IDs.",
-            ));
-        }
-        meta.data.next_part_id = first + u64::from(n);
-        meta.encode_into(tx.page_mut(slot), false)?;
-        let proof = tx.commit(&SiftPageValidator)?;
-        Ok((first, proof))
-    }
-
-    /// Monotonically upgrades `format_minor` and ORs `add_compat_flags` in one WAL record
-    /// (`sift_col_meta_upgrade_minor`), respecting [`WriteFormatPolicy`].
-    pub fn upgrade_minor<H: Host>(
-        host: &H,
-        rel: RelHandle,
-        target_minor: u16,
-        add_compat_flags: u64,
-        policy: &WriteFormatPolicy,
-    ) -> Result<Option<CommitProof>, SiftError> {
-        let mut tx = XlogGuard::start(host, rel)?;
-        let slot = tx.register_delta(BlockNo::META)?;
-        let mut meta = Self::decode(tx.page(slot), None, true)?;
-        let new_minor = policy.validate_upgrade(
-            meta.data.common.format_minor,
-            target_minor,
-            add_compat_flags,
-        )?;
-        let new_compat = meta.data.common.compat_flags | add_compat_flags;
-        if new_minor == meta.data.common.format_minor && new_compat == meta.data.common.compat_flags
-        {
-            tx.abort();
-            return Ok(None);
-        }
-        meta.data.common.format_minor = new_minor;
-        meta.data.common.compat_flags = new_compat;
-        meta.encode_into(tx.page_mut(slot), false)?;
-        Ok(Some(tx.commit(&SiftPageValidator)?))
-    }
-
-    /// Updates `schema_hash` in place (`sift_col_meta_set_schema_hash`).
-    pub fn set_schema_hash<H: Host>(
-        host: &H,
-        rel: RelHandle,
-        schema_hash: u32,
-    ) -> Result<CommitProof, SiftError> {
-        let mut tx = XlogGuard::start(host, rel)?;
-        let slot = tx.register_delta(BlockNo::META)?;
-        let mut meta = Self::decode(tx.page(slot), None, true)?;
-        meta.data.schema_hash = schema_hash;
-        meta.encode_into(tx.page_mut(slot), false)?;
-        tx.commit(&SiftPageValidator)
-    }
-
-    /// Bumps `manifest_version` on Block 0 in one WAL record.
-    pub fn bump_manifest_version<H: Host>(
-        host: &H,
-        rel: RelHandle,
-    ) -> Result<(u64, CommitProof), SiftError> {
-        let mut tx = XlogGuard::start(host, rel)?;
-        let slot = tx.register_delta(BlockNo::META)?;
-        let mut meta = Self::decode(tx.page(slot), None, true)?;
-        meta.data.manifest_version =
-            meta.data.manifest_version.checked_add(1).ok_or_else(|| {
-                SiftError::limit("manifest_version overflow", "REINDEX relation.")
-            })?;
-        let ver = meta.data.manifest_version;
-        meta.encode_into(tx.page_mut(slot), false)?;
-        let proof = tx.commit(&SiftPageValidator)?;
-        Ok((ver, proof))
-    }
 }
 
 /// Computes the CRC32C of a Format 2 page payload and trailer (`meta.c:page_payload_crc`).
-pub fn page_payload_crc_buf(page: &[u8; BLCKSZ]) -> u32 {
+pub(crate) fn page_payload_crc_buf(page: &[u8; BLCKSZ]) -> u32 {
     use sift_f2_wire::page::{Crc32cHasher, SIFT_PAGE_CRC_FROM, SIFT_PAGE_DATA_OFFSET};
     let lower = u16::from_ne_bytes([page[12], page[13]]) as usize;
     let upper = u16::from_ne_bytes([page[14], page[15]]) as usize;
@@ -683,31 +459,4 @@ pub fn meta_seal_buf(page: &mut [u8; BLCKSZ], struct_size: usize) {
     );
     let crc_off = SIFT_PAGE_DATA_OFFSET + offset_of!(SiftMetaCommon, crc32c);
     page[crc_off..crc_off + 4].copy_from_slice(&crc.to_ne_bytes());
-}
-
-/// Checks metapage `compat_flags` and `ro_compat_flags` (`meta.c:sift_meta_check_compat`).
-pub fn check_compat_flags(
-    compat_flags: u64,
-    ro_compat_flags: u64,
-    known_compat: u64,
-    known_ro_compat: u64,
-    for_write: bool,
-) -> Result<(), SiftError> {
-    let unknown_compat = compat_flags & !known_compat;
-    if unknown_compat != 0 {
-        return Err(SiftError::Unsupported {
-            msg: "needs features this pg_sift does not have".to_owned(),
-            detail: format!("Required feature bits 0x{unknown_compat:x} are unknown."),
-            hint: "Install the pg_sift release that wrote the index.".to_owned(),
-        });
-    }
-    let unknown_ro = ro_compat_flags & !known_ro_compat;
-    if for_write && unknown_ro != 0 {
-        return Err(SiftError::Unsupported {
-            msg: "can be read but not written by this pg_sift".to_owned(),
-            detail: format!("Write-protected feature bits 0x{unknown_ro:x} are unknown."),
-            hint: "Install the pg_sift release that wrote the index.".to_owned(),
-        });
-    }
-    Ok(())
 }

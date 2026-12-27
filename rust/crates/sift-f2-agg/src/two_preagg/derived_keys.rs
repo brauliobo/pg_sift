@@ -137,31 +137,3 @@ pub fn const_entity_pred_matches(preds: &[ConstEqPred], fk_leaf: i32, pk_val: i6
             && p.val_i64 == pk_val
     })
 }
-
-/// One candidate binary btree-equality clause between two non-nulling level-0 Vars.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct JoinEqVarPair {
-    pub a_varno: u32,
-    pub a_attno: i16,
-    pub b_varno: u32,
-    pub b_attno: i16,
-}
-
-/// Finds an equivalent slot on `pvarno` equated to `(kvarno, kattno)` (`join_clause_equiv_slot`).
-#[inline]
-pub fn find_join_equiv_slot(
-    pairs: &[JoinEqVarPair],
-    kvarno: u32,
-    kattno: i16,
-    pvarno: u32,
-) -> Option<i16> {
-    for p in pairs {
-        if p.a_varno == kvarno && p.a_attno == kattno && p.b_varno == pvarno {
-            return Some(p.b_attno);
-        }
-        if p.b_varno == kvarno && p.b_attno == kattno && p.a_varno == pvarno {
-            return Some(p.a_attno);
-        }
-    }
-    None
-}

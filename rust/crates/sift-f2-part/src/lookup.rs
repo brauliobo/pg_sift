@@ -15,10 +15,10 @@ pub use sift_abi::format::{
 
 pub const SIFT_DERIVED_MAGIC: u32 = 0x5453_4C44;
 pub const SIFT_DERIVED_VERSION: u16 = 1;
-pub const SIFT_DERIVED_LIST_BYPASS_ONLY: u16 = 1;
-pub const SIFT_DERIVED_LIST_REFS: u16 = 2;
-pub const SIFT_DERIVED_LIST_DEPS: u16 = 4;
-pub const SIFT_DERIVED_LIST_HDR_BYTES: u32 = 168;
+pub(crate) const SIFT_DERIVED_LIST_BYPASS_ONLY: u16 = 1;
+pub(crate) const SIFT_DERIVED_LIST_REFS: u16 = 2;
+pub(crate) const SIFT_DERIVED_LIST_DEPS: u16 = 4;
+pub(crate) const SIFT_DERIVED_LIST_HDR_BYTES: u32 = 168;
 
 /// Mapping between output lookup cube dimensions and lookup-independent raw cube dimensions.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -84,7 +84,7 @@ pub fn raw_cube_same_payload(a: &RawCubeShape, b: &RawCubeShape) -> bool {
 }
 
 /// Sorts the first `n_prefix` raw dimensions by `(dim_leaf, dim_kind)` and updates `m`.
-pub fn canonicalize_raw_dims(
+pub(crate) fn canonicalize_raw_dims(
     dim_leaf: &mut [u16; SIFT_PREAGG_MAX_DIMS],
     dim_kind: &mut [u8; SIFT_PREAGG_MAX_DIMS],
     m: &mut RawCubeMap,

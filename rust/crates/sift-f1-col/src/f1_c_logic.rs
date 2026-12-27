@@ -15,7 +15,6 @@ const MERGE_ROW_BYTES: u64 = 16;
 const DICT_CAP_MIN: usize = 4 << 10;
 const DICT_CAP_MAX: usize = 256 << 10;
 const DICT_MEM_FACTOR: usize = 3;
-const CAPS_REPORT_PCT: u64 = 10;
 
 /// Weighted participant count choice for parallel Format 1 builds (`build_par.c:par_participants`).
 #[must_use]
@@ -285,13 +284,6 @@ pub fn rollup_subtract_tuples(
         }
     }
     Some(bad)
-}
-
-/// Returns true if a cap hit count `n` out of `units` is worth reporting (`rollup.c:cap_hits`).
-#[inline]
-#[must_use]
-pub const fn rollup_cap_hits(n: u32, units: u32) -> bool {
-    n > 0 && (n as u64) * 100 >= (units as u64) * CAPS_REPORT_PCT
 }
 
 /// Checks if `(index, seg_gen, hash)` is present in the remembered-done ring (`rollup.c:is_done`).

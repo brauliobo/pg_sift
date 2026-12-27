@@ -13,30 +13,27 @@ use super::{
 };
 use super::{SN_NULLTEST, SN_OPEXPR, SN_PARAM, SN_SCALAR_ARRAY_OP, SN_SUBLINK, SN_TLE};
 
-/// Cover extension opcodes (`ext_cb`).
-pub const CV_FLATTEN: u32 = 100;
-pub const CV_PLAIN_SELECT: u32 = 101;
-pub const CV_PLAIN_REL_RTE: u32 = 102;
-pub const CV_INT_EQ_OP: u32 = 103;
-pub const CV_IS_VAR_ATT: u32 = 104;
-pub const CV_IS_NOT_NULL: u32 = 105;
-pub const CV_ONLY_VARNO: u32 = 106;
-pub const CV_KEY_CLAUSE: u32 = 107;
-pub const CV_PRED_EXACT: u32 = 108;
-pub const CV_TABLE_COL_UNIQUE: u32 = 109;
-pub const CV_ANY_SUBLINK_LHS: u32 = 110;
-pub const CV_MATCH_TWO_PATHS: u32 = 111;
-pub const CV_MAT_CTE_INFO: u32 = 112;
-pub const CV_MAT_CTE_FINISH: u32 = 113;
-pub const CV_QUERY_RLS: u32 = 114;
-pub const CV_MEMBER_COVER_INFO: u32 = 115;
-pub const CV_MEMBER_COVER_CHECK_CONST: u32 = 116;
-pub const CV_MEMBER_COVER_SET: u32 = 117;
-pub const CV_TOPK_REACH_CALL: u32 = 118;
-pub const CV_COVER_SEMI_CTX: u32 = 119;
-pub const CV_COVER_SEMI_REL_OK: u32 = 120;
-pub const CV_REL_HAS_PAIRS_IDX: u32 = 121;
-pub const CV_ATTACH_COVER_SEMI: u32 = 122;
+pub(crate) const CV_PLAIN_SELECT: u32 = 101;
+pub(crate) const CV_PLAIN_REL_RTE: u32 = 102;
+pub(crate) const CV_INT_EQ_OP: u32 = 103;
+pub(crate) const CV_IS_VAR_ATT: u32 = 104;
+pub(crate) const CV_IS_NOT_NULL: u32 = 105;
+pub(crate) const CV_ONLY_VARNO: u32 = 106;
+pub(crate) const CV_KEY_CLAUSE: u32 = 107;
+pub(crate) const CV_PRED_EXACT: u32 = 108;
+pub(crate) const CV_TABLE_COL_UNIQUE: u32 = 109;
+pub(crate) const CV_ANY_SUBLINK_LHS: u32 = 110;
+pub(crate) const CV_MATCH_TWO_PATHS: u32 = 111;
+pub(crate) const CV_MAT_CTE_INFO: u32 = 112;
+pub(crate) const CV_MAT_CTE_FINISH: u32 = 113;
+pub(crate) const CV_QUERY_RLS: u32 = 114;
+pub(crate) const CV_MEMBER_COVER_INFO: u32 = 115;
+pub(crate) const CV_MEMBER_COVER_CHECK_CONST: u32 = 116;
+pub(crate) const CV_MEMBER_COVER_SET: u32 = 117;
+pub(crate) const CV_TOPK_REACH_CALL: u32 = 118;
+pub(crate) const CV_COVER_SEMI_CTX: u32 = 119;
+pub(crate) const CV_COVER_SEMI_REL_OK: u32 = 120;
+pub(crate) const CV_REL_HAS_PAIRS_IDX: u32 = 121;
 
 const SN_SPECIAL_JOIN: i32 = 21;
 
@@ -719,7 +716,7 @@ fn match_single_rel_subquery<H: PgAstHost>(
 }
 
 /// Safe-Rust replacement for `cover_join` + `flatten_tree` using `SN_FROMEXPR`/`SN_JOINEXPR`/`SN_RTREF`.
-pub fn flatten_cover_node<H: PgAstHost>(
+pub(crate) fn flatten_cover_node<H: PgAstHost>(
     h: &H,
     n: u64,
     allow_semi: bool,

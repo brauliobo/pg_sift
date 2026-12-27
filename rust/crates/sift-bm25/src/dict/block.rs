@@ -67,7 +67,7 @@ pub fn validate_dict_geometry(
 
 /// Decoded header of a front-coded dictionary block.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct DictBlockHead {
+pub(crate) struct DictBlockHead {
     pub left: i32,
     pub packed: bool,
     pub pos2: bool,
@@ -76,7 +76,7 @@ pub struct DictBlockHead {
 }
 
 /// Parses a dictionary block header from `buf`.
-pub fn decode_block_head(buf: &[u8], off: u64) -> Result<DictBlockHead, SiftError> {
+pub(crate) fn decode_block_head(buf: &[u8], off: u64) -> Result<DictBlockHead, SiftError> {
     if buf.len() < 4 {
         return Err(corrupt_dict(format!(
             "Block at {off} has length {}.",
@@ -129,7 +129,7 @@ pub struct DictBlockCursor {
 
 /// Decodes one entry from `rem` (remaining bytes of block), updating `cur` and `term_buf`.
 /// Returns `Ok(None)` when exhausted, or `Ok(Some((meta, consumed_bytes)))`.
-pub fn decode_block_entry(
+pub(crate) fn decode_block_entry(
     rem: &[u8],
     cur: &mut DictBlockCursor,
     term_buf: &mut [u8; SIFT_MAX_TERM_BYTES],
@@ -317,7 +317,7 @@ pub fn decode_block_entry(
 }
 
 /// Searches remaining block bytes for exact match `needle`, returning `(found, total_consumed, last_meta, inline_pos_abs_off)`.
-pub fn lookup_in_block(
+pub(crate) fn lookup_in_block(
     rem: &[u8],
     cur: &mut DictBlockCursor,
     term_buf: &mut [u8; SIFT_MAX_TERM_BYTES],

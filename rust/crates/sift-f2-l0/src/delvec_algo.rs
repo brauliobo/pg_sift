@@ -307,33 +307,6 @@ pub fn dv_decode_delta_chunk_rows(
     Ok(rows)
 }
 
-/// Minimum delta-tail bytes before consolidation triggers (`SIFT_DV_CONSOLIDATE_TAIL_BYTES`).
-pub const DV_CONSOLIDATE_TAIL_BYTES: u32 = 1024;
-
-/// Checks whether a DV delta tail is valid and warrants consolidation (`tail_stamp`).
-/// Returns `None` if corrupt, `Some(true)` if consolidation is due, `Some(false)` otherwise.
-#[inline]
-pub const fn dv_tail_needs_consolidate(
-    magic_ok: bool,
-    ver_ok: bool,
-    has_tail: bool,
-    pad: u32,
-    stream_len: u32,
-    dv_nblocks: u32,
-) -> Option<bool> {
-    if !magic_ok || !ver_ok || (has_tail && (pad < 72 || pad > stream_len || (pad & 3) != 0)) {
-        return None;
-    }
-    if !has_tail {
-        return Some(false);
-    }
-    let payload_cap = (dv_nblocks as u64) * 8152;
-    Some(
-        stream_len - pad >= DV_CONSOLIDATE_TAIL_BYTES
-            || (stream_len as u64) > (payload_cap / 4) * 3,
-    )
-}
-
 /// Computes `(time_min, time_max)` over dirty granules of a deletion vector (`sift_r3_dv_set_meta_try`).
 pub fn dv_dirty_zone_bounds(
     dirty_gids: &[u32],

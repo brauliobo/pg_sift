@@ -8,8 +8,8 @@ use crate::pg::{
 pub use crate::pg::{SIFT_CUT_DENSE, SIFT_CUT_NONE, SIFT_CUT_RANK, SIFT_CUT_ROWS};
 use sift_host::SiftError;
 
-pub const SIFT_CUT_MAX: i64 = i32::MAX as i64 >> 3;
-pub const SIFT_CUT_RANK_MAX: i64 = 1000;
+pub(crate) const SIFT_CUT_MAX: i64 = i32::MAX as i64 >> 3;
+pub(crate) const SIFT_CUT_RANK_MAX: i64 = 1000;
 
 // PostgreSQL built-in OIDs.
 const RECORDOID: u32 = 2249;
@@ -17,7 +17,7 @@ use sift_abi::pg::UUIDOID;
 
 /// Whether an expression of `(typid, typmod, text_bytes_eq)` is tie-safe for top-K array rewrites.
 #[inline]
-pub const fn topk_tie_safe(typid: u32, typmod: i32, text_bytes_eq: bool) -> bool {
+pub(crate) const fn topk_tie_safe(typid: u32, typmod: i32, text_bytes_eq: bool) -> bool {
     match typid {
         TEXTOID | VARCHAROID => text_bytes_eq,
         NUMERICOID => typmod >= VARHDRSZ,
@@ -27,7 +27,7 @@ pub const fn topk_tie_safe(typid: u32, typmod: i32, text_bytes_eq: bool) -> bool
     }
 }
 
-pub type FvdPrecheck = (u64, u64, u64, u64, u64, u32);
+pub(crate) type FvdPrecheck = (u64, u64, u64, u64, u64, u32);
 
 /// Abstract host over PostgreSQL `Query` / `WindowClause` / `TargetEntry` / `Expr` handles.
 pub trait LatestHost {

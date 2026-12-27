@@ -21,56 +21,57 @@ use crate::wire::{
 use sift_f2_wire::page::crc32c;
 
 pub const SIFT_PAG_SOA_MIN_CELLS: usize = 32;
-pub const SIFT_PAG_SOA_BLK_MIN: usize = 512;
-pub const SIFT_PAG_SOA_BLK_MAX: usize = 2048;
-pub const SIFT_PAG_SOA_BLK_TARGET_BYTES: usize = 4096;
-pub const SIFT_PAG_SOA_MICRO_MIN: usize = 64;
-pub const SIFT_PAG_SOA_MICRO_MAX: usize = SIFT_PAG_SOA_MICRO_MIN + SIFT_PAG_SOA_MICRO_MIN / 2;
-pub const SIFT_PAG_SOA_SEEK_MIN_KEYS: usize = 64;
+pub(crate) const SIFT_PAG_SOA_BLK_MIN: usize = 512;
+pub(crate) const SIFT_PAG_SOA_BLK_MAX: usize = 2048;
+pub(crate) const SIFT_PAG_SOA_BLK_TARGET_BYTES: usize = 4096;
+pub(crate) const SIFT_PAG_SOA_MICRO_MIN: usize = 64;
+pub(crate) const SIFT_PAG_SOA_MICRO_MAX: usize =
+    SIFT_PAG_SOA_MICRO_MIN + SIFT_PAG_SOA_MICRO_MIN / 2;
+pub(crate) const SIFT_PAG_SOA_SEEK_MIN_KEYS: usize = 64;
 
 pub const SIFT_SOA_SLICE_ROW: u8 = 1;
 pub const SIFT_SOA_SLICE_BLOCKS: u8 = 2;
 pub const SIFT_SOA_SLICE_SEEK_BLOCKS: u8 = 3;
 
-pub const SIFT_SOA_FACT_CNT_ALIAS_ROWS: u8 = 1 << 0;
-pub const SIFT_SOA_FACT_HAS_MEAS: u8 = 1 << 1;
-pub const SIFT_SOA_FACT_HAS_BINS: u8 = 1 << 2;
-pub const SIFT_SOA_FACT_HAS_ENUM: u8 = 1 << 3;
-pub const SIFT_SOA_FACT_VALID_MASK: u8 = 0x0F;
+pub(crate) const SIFT_SOA_FACT_CNT_ALIAS_ROWS: u8 = 1 << 0;
+pub(crate) const SIFT_SOA_FACT_HAS_MEAS: u8 = 1 << 1;
+pub(crate) const SIFT_SOA_FACT_HAS_BINS: u8 = 1 << 2;
+pub(crate) const SIFT_SOA_FACT_HAS_ENUM: u8 = 1 << 3;
+pub(crate) const SIFT_SOA_FACT_VALID_MASK: u8 = 0x0F;
 
-pub const SIFT_SOA_FACT_MODE_OMIT: u8 = 0;
-pub const SIFT_SOA_FACT_MODE_ALIAS_ELEM: u8 = 1;
-pub const SIFT_SOA_FACT_MODE_MIXED: u8 = 2;
-pub const SIFT_SOA_FACT_MODE_FULL: u8 = 3;
+pub(crate) const SIFT_SOA_FACT_MODE_OMIT: u8 = 0;
+pub(crate) const SIFT_SOA_FACT_MODE_ALIAS_ELEM: u8 = 1;
+pub(crate) const SIFT_SOA_FACT_MODE_MIXED: u8 = 2;
+pub(crate) const SIFT_SOA_FACT_MODE_FULL: u8 = 3;
 
-pub const SIFT_SOA_STR_ROWS: u8 = 0;
-pub const SIFT_SOA_STR_FLAGS: u8 = 1;
-pub const SIFT_SOA_STR_DIM_BASE: u8 = 2;
-pub const SIFT_SOA_STR_MEAS_BASE: u8 = SIFT_SOA_STR_DIM_BASE + SIFT_PREAGG_MAX_DIMS as u8;
-pub const SIFT_SOA_STR_BINS: u8 = SIFT_SOA_STR_MEAS_BASE + SIFT_PREAGG_MAX_MEAS as u8;
-pub const SIFT_SOA_STR_FACT: u8 = SIFT_SOA_STR_BINS + 1;
-pub const SIFT_SOA_STR_SKETCH: u8 = SIFT_SOA_STR_FACT + 1;
-pub const SIFT_SOA_STR_DIST_BASE: u8 = SIFT_SOA_STR_SKETCH + 1;
-pub const SIFT_SOA_MAX_STREAMS: usize =
+pub(crate) const SIFT_SOA_STR_ROWS: u8 = 0;
+pub(crate) const SIFT_SOA_STR_FLAGS: u8 = 1;
+pub(crate) const SIFT_SOA_STR_DIM_BASE: u8 = 2;
+pub(crate) const SIFT_SOA_STR_MEAS_BASE: u8 = SIFT_SOA_STR_DIM_BASE + SIFT_PREAGG_MAX_DIMS as u8;
+pub(crate) const SIFT_SOA_STR_BINS: u8 = SIFT_SOA_STR_MEAS_BASE + SIFT_PREAGG_MAX_MEAS as u8;
+pub(crate) const SIFT_SOA_STR_FACT: u8 = SIFT_SOA_STR_BINS + 1;
+pub(crate) const SIFT_SOA_STR_SKETCH: u8 = SIFT_SOA_STR_FACT + 1;
+pub(crate) const SIFT_SOA_STR_DIST_BASE: u8 = SIFT_SOA_STR_SKETCH + 1;
+pub(crate) const SIFT_SOA_MAX_STREAMS: usize =
     (SIFT_SOA_STR_DIST_BASE as usize) + crate::wire::SIFT_PREAGG_MAX_DIST * (SIFT_PAG_NBINS + 1);
 
 #[inline]
-pub const fn str_dim(d: usize) -> u8 {
+pub(crate) const fn str_dim(d: usize) -> u8 {
     SIFT_SOA_STR_DIM_BASE + d as u8
 }
 
 #[inline]
-pub const fn str_meas(m: usize) -> u8 {
+pub(crate) const fn str_meas(m: usize) -> u8 {
     SIFT_SOA_STR_MEAS_BASE + m as u8
 }
 
 #[inline]
-pub const fn str_dist(slot: usize) -> u8 {
+pub(crate) const fn str_dist(slot: usize) -> u8 {
     SIFT_SOA_STR_DIST_BASE + slot as u8
 }
 
 #[inline]
-pub const fn slice_is_blocks(slice_kind: u8) -> bool {
+pub(crate) const fn slice_is_blocks(slice_kind: u8) -> bool {
     slice_kind == SIFT_SOA_SLICE_BLOCKS || slice_kind == SIFT_SOA_SLICE_SEEK_BLOCKS
 }
 
@@ -95,26 +96,10 @@ impl Default for SoaPackOptions {
     }
 }
 
-impl SoaPackOptions {
-    pub const fn v8_only() -> Self {
-        Self {
-            allow_soa: true,
-            allow_v9_seek: false,
-            allow_rollup_elide: true,
-        }
-    }
-
-    pub const fn compact_only() -> Self {
-        Self {
-            allow_soa: false,
-            allow_v9_seek: false,
-            allow_rollup_elide: true,
-        }
-    }
-}
+impl SoaPackOptions {}
 
 /// True when any cube granule meets the SoA cell threshold (`sift_preagg_soa_should_use`).
-pub fn soa_should_use(cube_granules: &[Vec<Vec<PreaggCell>>]) -> bool {
+pub(crate) fn soa_should_use(cube_granules: &[Vec<Vec<PreaggCell>>]) -> bool {
     cube_granules.iter().any(|grans| {
         grans
             .iter()

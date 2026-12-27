@@ -39,21 +39,6 @@ where
     }
 }
 
-/// Pass-through validator for tests writing raw non-Sift page payloads.
-#[derive(Copy, Clone, Debug, Default)]
-pub struct NoopPageValidator;
-
-impl PageValidator for NoopPageValidator {
-    #[inline]
-    fn validate_page(
-        &self,
-        _blkno: BlockNo,
-        _page: &[u8; SIFT_RS_BLCKSZ],
-    ) -> Result<(), SiftError> {
-        Ok(())
-    }
-}
-
 /// Enforces the exact PostgreSQL + Sift GenericXLog page invariants from
 /// `src/core/page.h` (`sift_page_layout_ok`) and `src/core/xlog.h`
 /// (`sift_page_write_violation`).
@@ -146,7 +131,7 @@ pub fn set_page_used(page: &mut [u8; SIFT_RS_BLCKSZ], used: u16) -> Result<(), S
 }
 
 /// Verifies `sift_page_layout_ok` (`src/core/page.h`) on a full page image.
-pub fn check_sift_page_layout(
+pub(crate) fn check_sift_page_layout(
     blkno: BlockNo,
     page: &[u8; SIFT_RS_BLCKSZ],
 ) -> Result<(), SiftError> {
@@ -172,7 +157,7 @@ pub fn check_sift_page_layout(
 }
 
 /// Verifies `sift_page_write_violation` (`src/core/xlog.h`) on a delta write.
-pub fn check_sift_page_write(
+pub(crate) fn check_sift_page_write(
     blkno: BlockNo,
     before: &[u8; SIFT_RS_BLCKSZ],
     after: &[u8; SIFT_RS_BLCKSZ],

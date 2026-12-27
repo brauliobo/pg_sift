@@ -144,14 +144,3 @@ pub fn values_inspect_finish(
             || (multi_ok && total_emitted >= 2 && series_distinct_vals_ok(counts, is_srf, &[])));
     (nonempty, all_quiet, final_multi)
 }
-
-/// Evaluates `sift_cte_series_multi_ok` final decision.
-pub fn series_multi_finish(
-    ok: bool,
-    total: i32,
-    counts: &[i32],
-    is_srf: &[u8],
-    nonnull: &[u8],
-) -> bool {
-    ok && total >= 2 && series_distinct_vals_ok(counts, is_srf, nonnull)
-}

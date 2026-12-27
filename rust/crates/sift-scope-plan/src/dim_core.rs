@@ -4,29 +4,26 @@
 /// `SiftScopeLayoutDimKind` ordinals (`src/col/scope/ffi.h`).
 pub const SLDIM_INT: u8 = 0;
 pub const SLDIM_DICT: u8 = 1;
-pub const SLDIM_KEY_EXISTS: u8 = 2;
-pub const SLDIM_ARR_FLAGS: u8 = 3;
 
 /// `ScopeDimFilterOp` ordinals (`src/agg/scope/ffi.h`).
 pub const SDFLT_EQ_INT: u8 = 0;
-pub const SDFLT_EQ_STR: u8 = 1;
-pub const SDFLT_KEY_EXISTS: u8 = 2;
+pub(crate) const SDFLT_EQ_STR: u8 = 1;
+pub(crate) const SDFLT_KEY_EXISTS: u8 = 2;
 pub const SDFLT_ARR_FLAG_HAS: u8 = 3;
-pub const SDFLT_JOIN_KEYS: u8 = 4;
 pub const SDFLT_IS_NULL: u8 = 5;
-pub const SDFLT_IS_NOT_NULL: u8 = 6;
+pub(crate) const SDFLT_IS_NOT_NULL: u8 = 6;
 
 /// `fclause` tags (`src/agg/scope/ffi.h` & `src/agg/scope/ffi.h`).
-pub const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
-pub const FCLAUSE_ARR_FLAG: i32 = 0x1000;
-pub const FCLAUSE_DIM_EQ_STR: i32 = 0x2000;
-pub const FCLAUSE_DIM_EQ_INT: i32 = 0x4000;
-pub const FCLAUSE_DIM_NULL: i32 = 0x6000;
-pub const FCLAUSE_DIM_KEY_EX: i32 = 0x8000;
-pub const FCLAUSE_DIM_TAG_MASK: i32 = 0xE000;
+pub(crate) const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
+pub(crate) const FCLAUSE_ARR_FLAG: i32 = 0x1000;
+pub(crate) const FCLAUSE_DIM_EQ_STR: i32 = 0x2000;
+pub(crate) const FCLAUSE_DIM_EQ_INT: i32 = 0x4000;
+pub(crate) const FCLAUSE_DIM_NULL: i32 = 0x6000;
+pub(crate) const FCLAUSE_DIM_KEY_EX: i32 = 0x8000;
+pub(crate) const FCLAUSE_DIM_TAG_MASK: i32 = 0xE000;
 
 /// Small-dimension join row budget (`dim_compose.c::SIFT_SCOPE_DIM_JOIN_PLAN_ROWS`).
-pub const DIM_JOIN_PLAN_ROWS: f64 = 1024.0;
+pub(crate) const DIM_JOIN_PLAN_ROWS: f64 = 1024.0;
 
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
 /// `SCOPE_GRAIN_DAY` ordinal (`src/agg/scope/ffi.h`).
@@ -424,7 +421,7 @@ pub fn pack_dims(
 }
 
 /// Unpacked dim pack bundle `(hdr, filters, groups, joins)`.
-pub type UnpackedDims = (
+pub(crate) type UnpackedDims = (
     DimPackHdr,
     Vec<DimFilterPack>,
     Vec<DimGroupPack>,

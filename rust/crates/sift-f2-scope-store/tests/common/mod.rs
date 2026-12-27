@@ -3,9 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use sift_f2_cube::builder::BuiltKeySummary;
-use sift_f2_cube::dayblock::SiftScopeDayTable;
-use sift_f2_cube::shape::{ScopeRowInput, SiftScopeCubeAcc, SiftScopeShape};
 use sift_f2_scope_store::ScopeCodec;
 use sift_host::SiftError;
 
@@ -30,49 +27,6 @@ impl ScopeCodec for TestCompHost {
 
     fn zstd_decompress(&self, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         lz4_block_decompress(src, dst)
-    }
-}
-
-pub fn make_test_shape(nmeas: u16, ndims: u16, ndsets: u8) -> SiftScopeShape {
-    SiftScopeShape {
-        nmeas,
-        ndims,
-        ndsets,
-        minmax: true,
-        ..SiftScopeShape::default()
-    }
-}
-
-pub fn make_key_summary(
-    shape: SiftScopeShape,
-    scope_key: i64,
-    rows: &[(i64, i64, i64)],
-) -> BuiltKeySummary {
-    let mut acc = SiftScopeCubeAcc::new(shape).unwrap();
-    for &(ts, m0, m1) in rows {
-        let meas_vec: Vec<Option<Result<i64, ()>>> = (0..shape.nmeas)
-            .map(|i| Some(Ok(if i % 2 == 0 { m0 } else { m1 })))
-            .collect();
-        let dims_vec: Vec<i64> = (0..shape.ndims).map(|d| (m0 + i64::from(d)) % 5).collect();
-        let dsets_vec: Vec<Option<i64>> =
-            (0..shape.ndsets).map(|d| Some(m0 + i64::from(d))).collect();
-        let row = ScopeRowInput {
-            time: Some(ts),
-            meas: &meas_vec,
-            dims: &dims_vec,
-            dsets: &dsets_vec,
-        };
-        acc.add_row(&row, None);
-    }
-    BuiltKeySummary {
-        scope_key,
-        all_cube: acc,
-        months: BTreeMap::new(),
-        days: SiftScopeDayTable::default(),
-        l1_nodes: Vec::new(),
-        topk_ring_bytes: vec![0u8; 12],
-        topk_count: 1,
-        l2_from_l1: false,
     }
 }
 

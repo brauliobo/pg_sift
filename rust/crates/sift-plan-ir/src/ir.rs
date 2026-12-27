@@ -4,7 +4,7 @@
 use crate::expr::{ExprIr, SortGroupIr};
 use crate::types::{
     AdaptiveBranch, ExprId, HookStage, IdSet, IndexId, JoinType, PathCost, PgCostParams, PgNodeId,
-    PgRuntimeCaps, QualId, QueryFlags, RelId, RelIdSet, RteKind, UpperKind,
+    PgRuntimeCaps, QualId, QueryFlags, RelId, RelIdSet, RteKind,
 };
 
 /// Unique key / unique index metadata extracted from PG catalogs.
@@ -141,7 +141,7 @@ impl RelIr {
         self.pg_stats.iter().find(|s| s.attno == attno)
     }
 
-    pub fn is_col_not_null(&self, attno: i16) -> bool {
+    pub(crate) fn is_col_not_null(&self, attno: i16) -> bool {
         attno > 0 && self.notnull_attnums.contains(attno as u32)
     }
 
@@ -343,10 +343,6 @@ impl QueryIr {
             existing_paths: Vec::new(),
             output_rel_node: PgNodeId::NONE,
         }
-    }
-
-    pub fn upper_agg() -> Self {
-        Self::new(HookStage::UpperPaths(UpperKind::GroupAgg))
     }
 
     pub fn push_rel(&mut self, rel: RelIr) -> RelId {

@@ -8,16 +8,16 @@ use core::cmp::Ordering;
 use crate::wire::SIFT_BOUND_BYTES;
 
 /// Point-read row cap matching `SIFT_POINT_ROWS_MAX`.
-pub const SCAN_POINT_ROWS_MAX: usize = 2048;
+pub(crate) const SCAN_POINT_ROWS_MAX: usize = 2048;
 
 /// Rows per time stride (`SIFT_TSTRIDE_ROWS`).
-pub const SCAN_TSTRIDE_ROWS: usize = 256;
+pub(crate) const SCAN_TSTRIDE_ROWS: usize = 256;
 
 /// Zone flags matching `src/col/granule/granule.h`.
 pub const ZONE_FLAG_NONE: u32 = 1 << 0;
 pub const ZONE_FLAG_FLOAT: u32 = 1 << 1;
 pub const ZONE_FLAG_HAS_NAN: u32 = 1 << 2;
-pub const ZONE_FLAG_PROMO: u32 = 1 << 3;
+pub(crate) const ZONE_FLAG_PROMO: u32 = 1 << 3;
 
 /// Maps an IEEE 754 `f64` to an `i64` in PostgreSQL sort order:
 /// `-Infinity < finite numbers < +Infinity < NaN`, with `-0.0 == +0.0`.
@@ -257,7 +257,7 @@ pub fn part_skipped_bsearch(skip_gens: &[u64], part_gen: u64) -> bool {
 /// Returns `true` when partition `[lo, hi)` overlaps query `[qlo, qhi)`.
 /// An all-zero `hi` or `qhi` represents `+infinity`.
 #[inline]
-pub fn bound_overlaps(
+pub(crate) fn bound_overlaps(
     lo: &[u8; SIFT_BOUND_BYTES],
     hi: &[u8; SIFT_BOUND_BYTES],
     qlo: Option<&[u8; SIFT_BOUND_BYTES]>,
@@ -325,7 +325,7 @@ where
 
 /// Returns `true` when every predicate in `decided` is already decided.
 #[inline]
-pub fn all_preds_decided(decided: &[bool]) -> bool {
+pub(crate) fn all_preds_decided(decided: &[bool]) -> bool {
     decided.iter().all(|&d| d)
 }
 
@@ -471,41 +471,6 @@ pub fn collect_unloaded_leaf_chunks(
         }
     }
     chunks
-}
-
-/// Evaluates residual row verdicts (`V_NO=0`, `V_YES=1`, `V_MAYBE=2`) over `active`,
-/// populating `sink_live`, `sink_maybe`, and `res_active`. Returns `(res_n, has_maybe)`.
-pub fn split_residual_verdicts(
-    active: &[u64],
-    nwords: usize,
-    mut verdict_at: impl FnMut(usize) -> u8,
-    sink_live: &mut [u64],
-    sink_maybe: &mut [u64],
-    res_active: &mut [u64],
-) -> (u32, bool) {
-    let mut res_n = 0u32;
-    let mut has_maybe = false;
-    for w in 0..nwords.min(active.len()) {
-        let mut bits = active[w];
-        while bits != 0 {
-            let tz = bits.trailing_zeros() as usize;
-            let r = w * 64 + tz;
-            let v = verdict_at(r);
-            if v != 0 {
-                let bit = 1u64 << tz;
-                if v == 1 {
-                    sink_live[w] |= bit;
-                } else {
-                    sink_maybe[w] |= bit;
-                    has_maybe = true;
-                }
-                res_active[w] |= bit;
-                res_n += 1;
-            }
-            bits &= bits - 1;
-        }
-    }
-    (res_n, has_maybe)
 }
 
 /// Clears pending-deleted rows from `res_active`, `sink_live`, and optional `sink_maybe`.
@@ -802,50 +767,4 @@ pub fn filter_slab_live_rows(
         cnt += 1;
     }
     cnt
-}
-
-/// Intersects an optional external row mask into `active[..nwords]` in place.
-#[inline]
-pub fn intersect_row_mask(active: &mut [u64], mask: Option<&[u64]>, nrows: usize) {
-    if let Some(m) = mask {
-        let nw = nrows.div_ceil(64).min(active.len()).min(m.len());
-        for w in 0..nw {
-            active[w] &= m[w];
-        }
-        let rem = nrows & 63;
-        if rem != 0 && nw > 0 {
-            active[nw - 1] &= (1u64 << rem) - 1;
-        }
-    }
-}
-
-/// Returns `true` when `active[..nwords]` has at most `limit` set bits (`sift_f2_scan_few_rows`).
-#[inline]
-pub fn active_popcount_le(active: &[u64], nrows: usize, limit: u32) -> bool {
-    let nw = nrows.div_ceil(64).min(active.len());
-    let mut sum = 0u32;
-    for &w in active.iter().take(nw) {
-        sum += w.count_ones();
-        if sum > limit {
-            return false;
-        }
-    }
-    true
-}
-
-/// Returns `true` when every row bit in `mask[..nrows]` is zero (`sift_scan_mask_empty`).
-#[inline]
-pub fn mask_is_empty(mask: &[u64], nrows: usize) -> bool {
-    let nw = nrows.div_ceil(64).min(mask.len());
-    for (i, &w) in mask.iter().take(nw).enumerate() {
-        let v = if i + 1 == nw && (nrows & 63) != 0 {
-            w & ((1u64 << (nrows & 63)) - 1)
-        } else {
-            w
-        };
-        if v != 0 {
-            return false;
-        }
-    }
-    true
 }

@@ -11,8 +11,8 @@ mod sections;
 use core::fmt::Write as _;
 
 pub const VET_NWHY: usize = 6;
-pub const AMEM_COUNT: usize = 6;
-pub const CACHE_CLS_COUNT: usize = 4;
+pub(crate) const AMEM_COUNT: usize = 6;
+pub(crate) const CACHE_CLS_COUNT: usize = 4;
 
 pub(crate) const VET_WHY_NAMES: [&str; VET_NWHY] = [
     "",
@@ -273,7 +273,7 @@ pub fn format_topn_key_label(
 }
 
 /// Formats heap-check details into text (`explain_vet` text branch).
-pub fn format_vet_text(blocks: u64, dead: u64, why: &[u64; VET_NWHY]) -> String {
+pub(crate) fn format_vet_text(blocks: u64, dead: u64, why: &[u64; VET_NWHY]) -> String {
     let mut out = format!("{blocks} heap blocks, {dead} dead");
     let mut sep = "; ";
     for i in 1..VET_NWHY {
@@ -410,31 +410,6 @@ pub fn format_rows_counted(names: &[&str]) -> Option<String> {
         return None;
     }
     Some(names.join(", "))
-}
-
-/// Formats `Search Condition` OR/AND expression (`search_desc`).
-pub fn format_search_desc(index: &str, arms: &[Vec<&str>]) -> String {
-    let nested = arms.len() > 1;
-    let mut out = String::new();
-    for arm in arms {
-        let paren = nested && arm.len() > 1;
-        if !out.is_empty() {
-            out.push_str(" OR ");
-        }
-        if paren {
-            out.push('(');
-        }
-        for (i, q) in arm.iter().enumerate() {
-            if i > 0 {
-                out.push_str(" AND ");
-            }
-            let _ = write!(out, "{index} @@> {q}");
-        }
-        if paren {
-            out.push(')');
-        }
-    }
-    out
 }
 
 /// Builds the full `Sift` EXPLAIN command stream (`sift_agg_explain`).

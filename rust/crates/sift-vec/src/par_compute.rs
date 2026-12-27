@@ -4,14 +4,12 @@ use core::mem::size_of;
 
 use crate::{VEC_LEN, VEC_WORDS};
 
-pub const PAR_CMP_EQ: u32 = 0;
-pub const PAR_CMP_NE: u32 = 1;
 pub const PAR_CMP_LT: u32 = 2;
 pub const PAR_CMP_LE: u32 = 3;
 pub const PAR_CMP_GT: u32 = 4;
 pub const PAR_CMP_GE: u32 = 5;
 
-pub const SIFT_PAR_GROUP_ARENA_MAX: usize = (u32::MAX as usize - 8) & !63;
+pub(crate) const SIFT_PAR_GROUP_ARENA_MAX: usize = (u32::MAX as usize - 8) & !63;
 const WORK_BYTES: u64 = 4 << 20;
 const STATE_MIN_PIN: u64 = 8 << 20;
 const SINK_MIN_BYTES: u64 = 1 << 20;
@@ -69,19 +67,6 @@ pub const fn par_cmp_commute(op: u32) -> u32 {
         PAR_CMP_GT => PAR_CMP_LT,
         PAR_CMP_GE => PAR_CMP_LE,
         _ => op,
-    }
-}
-
-/// Evaluates `v <op> ival` for a `SiftCmpOp` code.
-#[inline]
-pub const fn par_int_holds(op: u32, v: i64, ival: i64) -> bool {
-    match op {
-        PAR_CMP_EQ => v == ival,
-        PAR_CMP_NE => v != ival,
-        PAR_CMP_LT => v < ival,
-        PAR_CMP_LE => v <= ival,
-        PAR_CMP_GT => v > ival,
-        _ => v >= ival,
     }
 }
 

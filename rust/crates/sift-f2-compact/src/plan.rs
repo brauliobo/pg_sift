@@ -13,8 +13,8 @@ use sift_host::SiftError;
 
 use crate::epoch::{CompactCut, bounds_hold, epoch_of_part, part_aged};
 use crate::strays::{
-    EpochFilter, EpochItem, NoopPlanHooks, PartEpoch, PlanHooks, PlanPhase, Strays,
-    attach_l2_overlaps, l2_dead_bytes_due, plan_overlap, strays_of,
+    EpochFilter, EpochItem, PartEpoch, PlanHooks, PlanPhase, Strays, attach_l2_overlaps,
+    l2_dead_bytes_due, plan_overlap, strays_of,
 };
 use crate::tiered::{
     SIFT_COMPACT_SMALL_MIN, SIFT_HYBRID_PART_MAX_BYTES, SIFT_L2_TARGET_PARTS, SIFT_MAX_PART_LEVEL,
@@ -68,7 +68,7 @@ pub struct CompactGroup {
 }
 
 /// Read-only view of part metadata shared between `sift-f2-compact` and FFI callers.
-pub trait CompactPartView {
+pub(crate) trait CompactPartView {
     fn nbytes(&self) -> u64;
     fn level(&self) -> u8;
     fn ext_flags(&self) -> u8;
@@ -120,7 +120,7 @@ impl CompactPartView for SiftPartDesc {
 }
 
 /// Fits smallest-first parts in `at` under `budget`, returning how many fit (`>= minimum`).
-pub fn fit_smallest_generic<P: CompactPartView>(
+pub(crate) fn fit_smallest_generic<P: CompactPartView>(
     parts: &[P],
     at: &mut [usize],
     budget: u64,
@@ -139,7 +139,7 @@ pub fn fit_smallest_generic<P: CompactPartView>(
 }
 
 /// Greedy contiguous join-run length starting at `at[start]` within `(target, budget)`.
-pub fn select_join_run<P: CompactPartView>(
+pub(crate) fn select_join_run<P: CompactPartView>(
     parts: &[P],
     at: &[usize],
     start: usize,
@@ -166,7 +166,10 @@ pub fn select_join_run<P: CompactPartView>(
 }
 
 /// Orders part indices into epoch-sorted [`EpochItem`] slices.
-pub fn order_epoch_items<P: CompactPartView>(parts: &[P], pe: &[PartEpoch]) -> Vec<EpochItem> {
+pub(crate) fn order_epoch_items<P: CompactPartView>(
+    parts: &[P],
+    pe: &[PartEpoch],
+) -> Vec<EpochItem> {
     let mut items: Vec<EpochItem> = parts
         .iter()
         .enumerate()
@@ -191,7 +194,8 @@ pub fn order_epoch_items<P: CompactPartView>(parts: &[P], pe: &[PartEpoch]) -> V
 
 /// One level-grouped bucket slice inside an epoch-ordered item list.
 #[derive(Copy, Clone, Debug)]
-pub struct EpochBucketSlice {
+#[allow(dead_code)]
+pub(crate) struct EpochBucketSlice {
     pub first: usize,
     pub last: usize,
     pub l2_start: usize,
@@ -203,7 +207,7 @@ pub struct EpochBucketSlice {
 }
 
 /// Partitions epoch-ordered `items` into per-(epoch, level>0) [`EpochBucketSlice`]s.
-pub fn build_epoch_buckets(
+pub(crate) fn build_epoch_buckets(
     items: &[EpochItem],
     mut on_epoch_end: impl FnMut(&[EpochItem], usize) -> usize,
 ) -> Vec<EpochBucketSlice> {
@@ -243,7 +247,7 @@ pub fn build_epoch_buckets(
 }
 
 /// Picks local part indices to compact for one epoch slice in `plan_compact_all`.
-pub fn pick_all_epoch_group<P: CompactPartView>(
+pub(crate) fn pick_all_epoch_group<P: CompactPartView>(
     parts: &[P],
     slice: &[EpochItem],
     pure: bool,
@@ -265,16 +269,8 @@ pub fn pick_all_epoch_group<P: CompactPartView>(
 
 /// Returns `true` when key ranges of `a` and `b` overlap (`sift_compact_parts_overlap`).
 #[inline]
-pub fn parts_overlap(a: &SiftPartDesc, b: &SiftPartDesc) -> bool {
+pub(crate) fn parts_overlap(a: &SiftPartDesc, b: &SiftPartDesc) -> bool {
     a.key_lo <= b.key_hi && b.key_lo <= a.key_hi
-}
-
-/// Returns `true` when `b` strictly follows `a` in key order, or both are unkeyed
-/// (`sift_compact_part_follows`).
-#[inline]
-pub fn part_follows(a: &SiftPartDesc, b: &SiftPartDesc) -> bool {
-    const UNKEYED: u16 = sift_f2_wire::tags::SIFT_PART_FLAG_UNKEYED as u16;
-    (a.flags & b.flags & UNKEYED) != 0 || a.key_hi < b.key_lo
 }
 
 /// Returns generations of parts whose dead-row ratio meets `dead_rewrite_pct`
@@ -906,57 +902,4 @@ pub fn plan_compact_all_with_hooks(
         start = end;
     }
     Ok(out)
-}
-
-/// Plans standard LSM compaction groups with a binary hot/cold cut (`sift_compact_plan`).
-pub fn plan_compact(parts: &[SiftPartDesc], budget: u64, hot_cut: i64) -> Vec<CompactGroup> {
-    let cut = CompactCut::hot_cut(hot_cut);
-    plan_groups(parts, budget, Some(&cut), None, None, &mut NoopPlanHooks).unwrap_or_default()
-}
-
-/// Plans LSM compaction groups with an explicit [`CompactCut`] (`sift_compact_plan_cut`).
-pub fn plan_compact_cut(
-    parts: &[SiftPartDesc],
-    budget: u64,
-    cut: Option<&CompactCut>,
-) -> Vec<CompactGroup> {
-    plan_groups(parts, budget, cut, None, None, &mut NoopPlanHooks).unwrap_or_default()
-}
-
-/// Plans LSM compaction groups with chain hints (`sift_compact_plan_chained_cut`).
-pub fn plan_compact_chained(
-    parts: &[SiftPartDesc],
-    budget: u64,
-    cut: Option<&CompactCut>,
-    chain: &CompactChain,
-) -> Vec<CompactGroup> {
-    plan_groups(parts, budget, cut, Some(chain), None, &mut NoopPlanHooks).unwrap_or_default()
-}
-
-/// Plans post-VACUUM rewrites + stray adoption (`sift_compact_plan_rewrites_cut`).
-pub fn plan_compact_rewrites(
-    parts: &[SiftPartDesc],
-    before: &[SiftPartDesc],
-    budget: u64,
-    cut: Option<&CompactCut>,
-) -> Vec<CompactGroup> {
-    let before_gens: HashSet<u64> = before.iter().map(|p| p.part_gen).collect();
-    plan_groups(
-        parts,
-        budget,
-        cut,
-        None,
-        Some(&before_gens),
-        &mut NoopPlanHooks,
-    )
-    .unwrap_or_default()
-}
-
-/// Plans forced full-merge groups across all local parts per tier/epoch (`sift_compact_plan_all_cut`).
-pub fn plan_compact_all(
-    parts: &[SiftPartDesc],
-    budget: u64,
-    cut: Option<&CompactCut>,
-) -> Vec<CompactGroup> {
-    plan_compact_all_with_hooks(parts, budget, cut, &mut NoopPlanHooks).unwrap_or_default()
 }

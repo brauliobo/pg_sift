@@ -83,7 +83,7 @@ pub struct LedgerFacts {
 
 impl LedgerFacts {
     #[must_use]
-    pub const fn ready(&self) -> bool {
+    pub(crate) const fn ready(&self) -> bool {
         self.state == SiftDerivedState::Ready as u8
     }
 
@@ -217,56 +217,6 @@ pub const fn reclaim_floor(pre: Reclaim, changed: bool, pass_floor: u64) -> u64 
 }
 
 pub const TRIG_MANUAL: u32 = 5;
-
-/// Outcome of advancing a sorted ledger scan to `target_gen` (`source_record` in `refresh.c`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SourceRecordStep {
-    pub next_pos: usize,
-    pub matched: bool,
-    pub new_last_gen: u64,
-    pub saw_missing: bool,
-}
-
-/// Scans `src_gens[start_pos..]` for `target_gen`, flagging any skipped non-synthetic
-/// generation distinct from `last_gen` (`source_record` in `src/col/f2/derived/refresh.c`).
-pub fn find_source_record_step(
-    src_gens: &[u64],
-    start_pos: usize,
-    target_gen: u64,
-    last_gen: u64,
-) -> SourceRecordStep {
-    let mut pos = start_pos;
-    let mut saw_missing = false;
-    while pos < src_gens.len() {
-        let g = src_gens[pos];
-        if g >= target_gen {
-            if g == target_gen {
-                return SourceRecordStep {
-                    next_pos: pos,
-                    matched: true,
-                    new_last_gen: target_gen,
-                    saw_missing,
-                };
-            }
-            return SourceRecordStep {
-                next_pos: pos,
-                matched: false,
-                new_last_gen: last_gen,
-                saw_missing,
-            };
-        }
-        if !crate::record::is_synthetic_gen(g) && g != last_gen {
-            saw_missing = true;
-        }
-        pos += 1;
-    }
-    SourceRecordStep {
-        next_pos: pos,
-        matched: false,
-        new_last_gen: last_gen,
-        saw_missing,
-    }
-}
 
 /// Checks whether a derived refresh should invoke `ops->finish` (`build_parts` in `refresh.c`).
 #[must_use]

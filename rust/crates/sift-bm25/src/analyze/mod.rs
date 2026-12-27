@@ -8,9 +8,7 @@ pub mod config;
 pub mod stem;
 pub mod tables;
 
-pub use config::{
-    AnalyzerConfig, Stemmer, parse_and_validate_fields, parse_and_validate_fields_max,
-};
+pub use config::{AnalyzerConfig, Stemmer, parse_and_validate_fields_max};
 use sift_abi::varint::put_varint;
 
 use std::collections::HashMap;
@@ -61,7 +59,7 @@ pub struct TermFreq {
 
 /// Returns true if `term` starts with a synthetic control byte (`< b' '`).
 #[inline]
-pub fn is_synthetic_term(term: &[u8]) -> bool {
+pub(crate) fn is_synthetic_term(term: &[u8]) -> bool {
     term.first().is_some_and(|&b| b < b' ')
 }
 
@@ -98,11 +96,6 @@ pub fn term_encode_field_lim(field: u8, word: &[u8], utf8: bool, max_term_bytes:
     out
 }
 
-/// Encodes a word in 1-based `field` (`sift_term_encode_field`).
-pub fn term_encode_field(field: u8, word: &[u8], utf8: bool) -> Vec<u8> {
-    term_encode_field_lim(field, word, utf8, SIFT_MAX_TERM_BYTES)
-}
-
 fn append_hashed_tail(dst: &mut Vec<u8>, h: u64, head_bytes: &[u8], head_lim: usize, utf8: bool) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut cut = head_lim.min(head_bytes.len());
@@ -115,20 +108,6 @@ fn append_hashed_tail(dst: &mut Vec<u8>, h: u64, head_bytes: &[u8], head_lim: us
         let nib = ((h >> (60 - 4 * i)) & 0xF) as usize;
         dst.push(HEX[nib]);
     }
-}
-
-/// Computes per-field document lengths from an analyzed bag (`sift_field_dl`).
-pub fn field_dl(terms: &[TermFreq], nfields: usize) -> Vec<u16> {
-    let mut dl = vec![0u16; nfields];
-    for t in terms {
-        if let Some(fi) = t.term.first().and_then(|&b| field_term_index(b, nfields))
-            && t.term.len() > 1
-            && t.term[1] != SIFT_PREFIX_SEP
-        {
-            dl[fi] = dl[fi].saturating_add(u16::from(t.tf));
-        }
-    }
-    dl
 }
 
 #[inline]
@@ -220,7 +199,7 @@ impl Analyzer {
     }
 
     #[inline]
-    pub const fn config(&self) -> &AnalyzerConfig {
+    pub(crate) const fn config(&self) -> &AnalyzerConfig {
         &self.cfg
     }
 
@@ -380,11 +359,6 @@ impl Analyzer {
     #[inline]
     pub fn section_gap_bytes(&self, between: &[u8]) -> u32 {
         self.section_gap(between)
-    }
-
-    #[inline]
-    pub fn prefix_end_pos(&self, word: &[u8], prev: usize) -> usize {
-        self.prefix_end(word, prev)
     }
 
     #[inline]

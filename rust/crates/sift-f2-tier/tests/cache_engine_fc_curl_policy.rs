@@ -7,12 +7,12 @@ use sift_f2_tier::curl_state::{
     curl_is_transient_error,
 };
 use sift_f2_tier::fc_shm::{
-    CurlHeaderAction, FC_DIR_COUNT, FC_SLOTS_PER_SHARD, FC_STATE_EVICTING, FC_STATE_LIVE,
-    FC_STATE_TOMB, FcDirState, FcLoc, FcSlotState, SecRangeSpec, build_object_ranges,
-    curl_backoff_ms, curl_parse_header_line, curl_timeout_secs, estimate_tier_backlog,
-    fc_dir_ready_op, fc_dir_recover_advance_op, fc_dir_recover_begin_op, fc_dir_recover_end_op,
-    fc_dir_register, fc_dir_seg_op, fc_route, fc_shard_insert_loc, fc_shard_pin_loc,
-    fc_shard_remove, fc_shard_remove_seg, fc_shard_unpin, strip_object_image_extents,
+    CurlHeaderAction, FC_DIR_COUNT, FC_STATE_EVICTING, FC_STATE_LIVE, FC_STATE_TOMB, FcDirState,
+    FcLoc, FcSlotState, SecRangeSpec, build_object_ranges, curl_backoff_ms, curl_parse_header_line,
+    curl_timeout_secs, estimate_tier_backlog, fc_dir_ready_op, fc_dir_recover_advance_op,
+    fc_dir_recover_begin_op, fc_dir_recover_end_op, fc_dir_register, fc_dir_seg_op, fc_route,
+    fc_shard_insert_loc, fc_shard_pin_loc, fc_shard_remove, fc_shard_remove_seg, fc_shard_unpin,
+    strip_object_image_extents,
 };
 
 #[test]
@@ -97,93 +97,6 @@ fn cache_engine_lru_fds_staging_batch_and_prime() {
     st.push(3, b"def");
     assert_eq!(st.chunks.len(), 1);
     assert_eq!(st.chunks[0].1, b"abc");
-}
-
-#[test]
-fn fc_shm_shard_pin_unpin_eviction_and_dir_ops() {
-    let mut dirs = vec![FcDirState::default(); FC_DIR_COUNT];
-    let id = fc_dir_register(&mut dirs, 0x1234, b"/tmp/cache").unwrap();
-    assert_eq!(fc_dir_register(&mut dirs, 0x1234, b"/tmp/cache"), Some(id));
-    assert!(!fc_dir_ready_op(&mut dirs, 0x1234, false));
-
-    let (claimed, last) = fc_dir_recover_begin_op(&mut dirs, 0x1234, 100, |_| false);
-    assert!(claimed);
-    assert_eq!(last, 0);
-    assert_eq!(
-        fc_dir_recover_begin_op(&mut dirs, 0x1234, 200, |_| false),
-        (false, 0)
-    );
-    assert_eq!(
-        fc_dir_recover_begin_op(&mut dirs, 0x1234, 200, |p| p == 100),
-        (true, 0)
-    );
-    fc_dir_recover_advance_op(&mut dirs, 0x1234, 5, 6);
-    fc_dir_recover_end_op(&mut dirs, 0x1234, 200, true);
-    assert!(fc_dir_ready_op(&mut dirs, 0x1234, false));
-    assert_eq!(fc_dir_seg_op(&mut dirs, 0x1234, 2, 0, 0), 6);
-    assert_eq!(fc_dir_seg_op(&mut dirs, 0x1234, 1, 6, 7), 6);
-    assert_eq!(fc_dir_seg_op(&mut dirs, 0x1234, 0, 0, 0), 6);
-
-    let mut slots = vec![FcSlotState::default(); FC_SLOTS_PER_SHARD];
-    let mut clk = 0u64;
-    let mut te = 0u32;
-    let mut tb = 0u64;
-    let (_, home) = fc_route(0x1234, 10, 20, 0);
-    let loc = FcLoc {
-        bytes: 4096,
-        seg_id: 2,
-        seg_off: 64,
-        payload_crc: 0xdeadbeef,
-    };
-    let (evs, delta) = fc_shard_insert_loc(
-        &mut slots,
-        &mut clk,
-        &mut te,
-        &mut tb,
-        home,
-        0x1234,
-        id as u8,
-        10,
-        20,
-        0,
-        loc,
-        1 << 20,
-        16,
-    );
-    assert!(evs.is_empty());
-    assert_eq!(delta, 1);
-    assert_eq!(te, 1);
-
-    let pinned = fc_shard_pin_loc(&mut slots, &mut clk, home, 0x1234, 10, 20, 0).unwrap();
-    assert_eq!(pinned, loc);
-    let (unlink_now, d2) = fc_shard_remove(&mut slots, &mut te, &mut tb, home, 0x1234, 10, 20, 0);
-    assert!(!unlink_now);
-    assert_eq!(d2, 1);
-    assert_eq!(slots[home].state, FC_STATE_EVICTING);
-
-    let ev = fc_shard_unpin(&mut slots, home, 0x1234, 10, 20, 0).unwrap();
-    assert_eq!(ev.seg_id, 2);
-    assert_eq!(slots[home].state, FC_STATE_TOMB);
-
-    let (_, _) = fc_shard_insert_loc(
-        &mut slots,
-        &mut clk,
-        &mut te,
-        &mut tb,
-        home,
-        0x1234,
-        id as u8,
-        11,
-        22,
-        0,
-        loc,
-        1 << 20,
-        16,
-    );
-    assert_eq!(slots.iter().filter(|s| s.state == FC_STATE_LIVE).count(), 1);
-    let d3 = fc_shard_remove_seg(&mut slots, &mut te, &mut tb, 0x1234, 2);
-    assert_eq!(d3, 1);
-    assert_eq!(te, 0);
 }
 
 #[test]

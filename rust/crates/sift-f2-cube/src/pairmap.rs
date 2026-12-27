@@ -3,10 +3,9 @@
 
 use core::cmp::Ordering;
 
-pub const SCOPE_PP_AUTO_PCT: u32 = 75;
+pub(crate) const SCOPE_PP_AUTO_PCT: u32 = 75;
 pub const SMETA_CLUSTERED_11: u32 = 1u32 << 3;
 pub const SMETA_CLUSTERED_PP: u32 = 1u32 << 7;
-pub const SCOPE_UNASSIGNED_KEY: i64 = i64::MIN;
 
 /// A `(member, key)` pair.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -51,14 +50,14 @@ pub struct BuiltCsrPairMap {
 }
 
 #[inline]
-pub fn pair_cmp<P: PairLike>(a: &P, b: &P) -> Ordering {
+pub(crate) fn pair_cmp<P: PairLike>(a: &P, b: &P) -> Ordering {
     a.member()
         .cmp(&b.member())
         .then_with(|| a.key().cmp(&b.key()))
 }
 
 #[inline]
-pub fn pair_by_key<P: PairLike>(a: &P, b: &P) -> Ordering {
+pub(crate) fn pair_by_key<P: PairLike>(a: &P, b: &P) -> Ordering {
     a.key()
         .cmp(&b.key())
         .then_with(|| a.member().cmp(&b.member()))
@@ -133,11 +132,6 @@ pub struct CsrPairMapView<'a> {
 
 impl<'a> CsrPairMapView<'a> {
     #[inline]
-    pub fn nmembers(&self) -> u32 {
-        self.member_ids.len() as u32
-    }
-
-    #[inline]
     pub fn member_at(&self, pos: u32) -> MemberSpan {
         let i = pos as usize;
         MemberSpan {
@@ -150,11 +144,6 @@ impl<'a> CsrPairMapView<'a> {
     #[inline]
     pub fn member_lower_bound(&self, member: i64) -> u32 {
         self.member_ids.partition_point(|&id| id < member) as u32
-    }
-
-    #[inline]
-    pub fn key_ordinal(&self, key: i64) -> Option<u32> {
-        self.scope_keys.binary_search(&key).ok().map(|v| v as u32)
     }
 
     #[inline]
@@ -204,7 +193,7 @@ impl<'a> CsrPairMapView<'a> {
 
 /// Computes cluster flags from single-key percentage, repeat status, and multi-owner presence.
 #[inline]
-pub const fn cluster_flags_from_multi(has_multi: bool) -> u32 {
+pub(crate) const fn cluster_flags_from_multi(has_multi: bool) -> u32 {
     if has_multi {
         SMETA_CLUSTERED_PP
     } else {
@@ -346,17 +335,6 @@ pub fn diff_pair_maps<S: PairMapSource>(a: &S, b: &S) -> Result<Vec<MemberKeyPai
     out.sort_unstable_by(pair_by_key);
     out.dedup();
     Ok(out)
-}
-
-/// Extracts sorted unique scope keys from key-sorted `pairs`.
-pub fn unique_keys_from_sorted_pairs(pairs: &[MemberKeyPair]) -> Vec<i64> {
-    let mut keys = Vec::new();
-    for p in pairs {
-        if keys.last() != Some(&p.key) {
-            keys.push(p.key);
-        }
-    }
-    keys
 }
 
 /// Groups key-sorted `pairs` into `(key, start_idx, count)` dirty-key spans.

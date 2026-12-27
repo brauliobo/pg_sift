@@ -20,7 +20,7 @@ use crate::jsonb_safety::{JsonbSafetyVerdict, check_jsonb_safety};
 
 /// Plans a fact + up to 16 dimension star-join aggregate (`src/agg/join/plan.c`,
 /// `src/agg/star/plan.c`).
-pub fn plan_star_join_agg(
+pub(crate) fn plan_star_join_agg(
     ir: &QueryIr,
     catalog: &StoreCatalogSnapshot,
     cfg: &PlannerConfig,
@@ -316,7 +316,10 @@ pub fn plan_star_join_agg(
 }
 
 /// Checks raising-evaluation-order preservation for join expressions (`raise_order.c`).
-pub fn check_join_raise_order(ir: &QueryIr, fact_rti: u32) -> Result<(), Box<RefusalRecord>> {
+pub(crate) fn check_join_raise_order(
+    ir: &QueryIr,
+    fact_rti: u32,
+) -> Result<(), Box<RefusalRecord>> {
     let mut has_non_raising_join_filter = false;
     for q in &ir.quals {
         if !q.is_join_clause {
@@ -340,7 +343,7 @@ pub fn check_join_raise_order(ir: &QueryIr, fact_rti: u32) -> Result<(), Box<Ref
 }
 
 /// Plans a lateral ASOF join (`fact LEFT|INNER JOIN LATERAL (SELECT .. LIMIT 1) ON true`).
-pub fn plan_asof_join(
+pub(crate) fn plan_asof_join(
     ir: &QueryIr,
     decision: &mut PlanDecision,
     trace: &mut sift_plan_ir::RefusalTrace,
@@ -436,7 +439,7 @@ pub fn plan_asof_join(
 }
 
 /// Plans an out-of-core Grace hash join when the build side exceeds half of hash memory.
-pub fn plan_grace_join(
+pub(crate) fn plan_grace_join(
     ir: &QueryIr,
     decision: &mut PlanDecision,
     trace: &mut sift_plan_ir::RefusalTrace,

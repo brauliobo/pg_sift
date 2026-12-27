@@ -14,11 +14,8 @@ pub struct ExprProps(u32);
 impl ExprProps {
     pub const EMPTY: Self = Self(0);
     pub const VOLATILE: Self = Self(1 << 0);
-    pub const STRICT: Self = Self(1 << 1);
     pub const MAY_RAISE: Self = Self(1 << 2);
     pub const SHORT_CIRCUITS: Self = Self(1 << 3);
-    pub const HAS_AGG: Self = Self(1 << 4);
-    pub const SESSION_DEP: Self = Self(1 << 11);
 
     #[inline]
     pub const fn bits(self) -> u32 {
@@ -155,10 +152,6 @@ pub enum KnownAggKind {
 impl KnownAggKind {
     pub const fn reads_column(self) -> bool {
         !matches!(self, Self::CountStar)
-    }
-
-    pub const fn is_distinct(self) -> bool {
-        matches!(self, Self::CountDistinct | Self::SumDistinct)
     }
 
     pub const fn is_cube_summable(self) -> bool {
@@ -317,16 +310,6 @@ impl ExprIr {
 
     pub fn with_node(mut self, node: PgNodeId) -> Self {
         self.pg_node = node;
-        self
-    }
-
-    pub fn with_props(mut self, props: ExprProps) -> Self {
-        self.props = props;
-        self
-    }
-
-    pub fn with_cost(mut self, eval_cost_per_tuple: f64) -> Self {
-        self.eval_cost_per_tuple = eval_cost_per_tuple;
         self
     }
 }

@@ -6,8 +6,8 @@
 use crate::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS};
 
 pub const SIFT_CONTRIB_FANOUT: usize = 16;
-pub const SIFT_CONTRIB_META_MAGIC: u32 = 0x5043_5431; // "PCT1"
-pub const SIFT_CONTRIB_META_VER: u16 = 1;
+pub(crate) const SIFT_CONTRIB_META_MAGIC: u32 = 0x5043_5431; // "PCT1"
+pub(crate) const SIFT_CONTRIB_META_VER: u16 = 1;
 pub const SIFT_PSTREAM_MERGE_ONLY: u32 = 1 << 2;
 
 const SIFT_DERIVED_HAS_WHERE_EXC: u32 = 1 << 1;
@@ -18,7 +18,7 @@ const SIFT_DERIVED_RETAINED: u32 = 1 << 10;
 const SIFT_DERIVED_BATCH_CD: u32 = 1 << 12;
 
 #[inline]
-pub const fn mix_u64(mut x: u64) -> u64 {
+pub(crate) const fn mix_u64(mut x: u64) -> u64 {
     x ^= x >> 30;
     x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
     x ^= x >> 27;
@@ -97,8 +97,8 @@ pub struct ContribChild {
     pub key_hi: ContribKeyBound,
 }
 
-pub const CONTRIB_CHILD_WIRE_LEN: usize = 312;
-pub const CONTRIB_HDR_WIRE_LEN: usize = 424;
+pub(crate) const CONTRIB_CHILD_WIRE_LEN: usize = 312;
+pub(crate) const CONTRIB_HDR_WIRE_LEN: usize = 424;
 
 impl ContribChild {
     pub fn encode_into(&self, out: &mut Vec<u8>) {

@@ -73,7 +73,11 @@ pub struct CohortGroup {
 /// - Every outer aggregate is rollable (`is_rollable_agg`)
 /// - `arm1`'s key signature is a prefix/subset of `arm0`'s key signature (so `arm1` can
 ///   be rolled up directly from `arm0`'s finer cells without a second scan).
-pub fn pair_rollup_ok(outer_spec: &GroupSpec, arm0: &CohortArmMeta, arm1: &CohortArmMeta) -> bool {
+pub(crate) fn pair_rollup_ok(
+    outer_spec: &GroupSpec,
+    arm0: &CohortArmMeta,
+    arm1: &CohortArmMeta,
+) -> bool {
     if arm0.arm_idx == arm1.arm_idx {
         return false;
     }
@@ -284,7 +288,7 @@ impl ExplainRouteKey {
     /// Returns whether two routes are identical for EXPLAIN deduplication.
     #[inline]
     #[must_use]
-    pub const fn same_as(&self, other: &Self, analyze: bool) -> bool {
+    pub(crate) const fn same_as(&self, other: &Self, analyze: bool) -> bool {
         if self.eff_oid != other.eff_oid || self.ord != other.ord || self.once != other.once {
             return false;
         }

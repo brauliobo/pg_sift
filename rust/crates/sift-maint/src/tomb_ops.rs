@@ -8,7 +8,6 @@ use sift_abi::xid::xid_follows;
 use sift_abi::xid::xid_is_normal;
 use sift_abi::xid::xid_precedes;
 
-pub const SIFT_TOMB_DELETE: u16 = 1;
 pub const SIFT_TOMB_UPDATE: u16 = 2;
 pub const SIFT_TOMB_LOCK: u16 = TOMB_LOCK_KIND;
 pub const SIFT_TOMB_KEYCHG: u16 = 4;
@@ -17,12 +16,12 @@ pub const SIFT_TOMB_DVEC: u16 = 6;
 pub const SIFT_TOMB_DVEC_BODY: u16 = 7;
 
 pub const SIFT_TOMB_HOT: u16 = 0x0001;
-pub const SIFT_TOMB_TAG_SHIFT: u16 = 2;
-pub const SIFT_TOMB_TAG_MAX: u16 = 0x3FFF;
-pub const SIFT_TOMB_ENTRY_BYTES: u64 = 64;
+pub(crate) const SIFT_TOMB_TAG_SHIFT: u16 = 2;
+pub(crate) const SIFT_TOMB_TAG_MAX: u16 = 0x3FFF;
+pub(crate) const SIFT_TOMB_ENTRY_BYTES: u64 = 64;
 pub const SIFT_TOMB_CAP: usize = 254;
 pub const SIFT_TOMB_MEMO: usize = 4;
-pub const SIFT_MAX_OFFSET: u32 = 291;
+pub(crate) const SIFT_MAX_OFFSET: u32 = 291;
 
 pub const SIFT_PJ_SUM_UNTAGGED: u32 = 0x0001;
 pub const SIFT_PJ_SUM_WIDE_XID: u32 = 0x0002;
@@ -31,15 +30,13 @@ pub const SIFT_PJDIR_VERSION: u16 = 1;
 pub const SIFT_PJDIR_V2_MAGIC: u32 = 0x504A_4432;
 pub const SIFT_PJDIR_V2_VERSION: u16 = 2;
 pub const SIFT_WBUFPAGE_PJDIR: u16 = 0x0040;
-pub const SIFT_WBUFPAGE_SEALED: u16 = 0x0001;
-pub const SIFT_PT_WBUFDATA: u16 = 7;
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
-pub const SIFT_PJDIR_INIT: u32 = 16;
+pub(crate) const SIFT_PJDIR_INIT: u32 = 16;
 pub const SIFT_PJDIR_V2_INIT: u32 = 24;
-pub const SIFT_PJDIR_SUMMARY_BYTES: u32 = 56;
-pub const SIFT_PJDIR_CAP: u32 =
+pub(crate) const SIFT_PJDIR_SUMMARY_BYTES: u32 = 56;
+pub(crate) const SIFT_PJDIR_CAP: u32 =
     (SIFT_PAGE_PAYLOAD as u32 - SIFT_PJDIR_INIT) / SIFT_PJDIR_SUMMARY_BYTES;
-pub const SIFT_PJDIR_V2_CAP: u32 =
+pub(crate) const SIFT_PJDIR_V2_CAP: u32 =
     (SIFT_PAGE_PAYLOAD as u32 - SIFT_PJDIR_V2_INIT) / SIFT_PJDIR_SUMMARY_BYTES;
 
 pub const SNAPSHOT_MVCC: i32 = 0;
@@ -58,7 +55,7 @@ pub const VERDICT_DELETES: i32 = 1;
 pub const VERDICT_UNKNOWN: i32 = 2;
 
 #[inline]
-pub const fn is_journal_kind(kind: u16) -> bool {
+pub(crate) const fn is_journal_kind(kind: u16) -> bool {
     kind == SIFT_TOMB_KEYCHG || kind == SIFT_TOMB_KEYADD
 }
 
@@ -227,7 +224,7 @@ pub const fn classify_mvcc_verdict(
 
 /// Sets the offset bit for `key` in `mask`, returning `Err((off, blk))` on invalid heap offset.
 #[inline]
-pub fn tomb_mask_offset(mask: &mut [u64], key: u64) -> Result<(), (u32, u32)> {
+pub(crate) fn tomb_mask_offset(mask: &mut [u64], key: u64) -> Result<(), (u32, u32)> {
     let off = (key & 0xFFFF) as u32;
     if off == 0 || off > SIFT_MAX_OFFSET {
         return Err((off, (key >> 16) as u32));
@@ -519,42 +516,17 @@ pub fn run_heap_build(heap: &mut [u32], mut key_of: impl FnMut(u32) -> u64) {
     }
 }
 
-/// Checks if a write-buffer data page is an open tail of `want_gen`.
-pub const fn lane_is_open_tail(
-    page_is_new: bool,
-    ptype: u16,
-    pgen: u64,
-    want_gen: u64,
-    flags: u16,
-) -> bool {
-    !page_is_new
-        && ptype == SIFT_PT_WBUFDATA
-        && pgen == want_gen
-        && (flags & SIFT_WBUFPAGE_SEALED) == 0
-}
-
-/// Checks whether `seal_open` should seal the active write buffer segment.
-pub const fn lane_should_seal(
-    rotate: bool,
-    force: bool,
-    npages: u32,
-    limit: u32,
-    has_records: bool,
-) -> bool {
-    rotate || ((force || npages >= limit) && has_records)
-}
-
 /// Checks whether a chain walk exceeded the safe cycle bound (`steps > 1024 && steps > nblocks`).
 pub const fn chain_step_is_cycle(steps: u32, nblocks: u32, floor: u32) -> bool {
     steps > floor && steps > nblocks
 }
 
-pub const SIFT_PAGE_DATA_OFF: usize = 24;
-pub const SEGHDR_LIVE_FIRST_OFF: usize = 44;
-pub const SEGHDR_LIVE_NPAGES_OFF: usize = 48;
-pub const SEGHDR_NEXTENTS_OFF: usize = 128;
-pub const SEGHDR_EXTENTS_OFF: usize = 132;
-pub const PAGE_PD_LOWER_OFF: usize = 12;
+pub(crate) const SIFT_PAGE_DATA_OFF: usize = 24;
+pub(crate) const SEGHDR_LIVE_FIRST_OFF: usize = 44;
+pub(crate) const SEGHDR_LIVE_NPAGES_OFF: usize = 48;
+pub(crate) const SEGHDR_NEXTENTS_OFF: usize = 128;
+pub(crate) const SEGHDR_EXTENTS_OFF: usize = 132;
+pub(crate) const PAGE_PD_LOWER_OFF: usize = 12;
 
 #[inline]
 fn read_u16_ne(buf: &[u8], off: usize) -> u16 {

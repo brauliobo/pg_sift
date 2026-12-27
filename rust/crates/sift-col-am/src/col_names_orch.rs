@@ -2,10 +2,10 @@
 
 use core::fmt::Write;
 
-pub const NAME_COLUMN: i32 = 0;
+pub(crate) const NAME_COLUMN: i32 = 0;
 pub const NAME_TABLE: i32 = 1;
-pub const NAME_INDEX: i32 = 2;
-pub const NAME_SCHEMA: i32 = 3;
+pub(crate) const NAME_INDEX: i32 = 2;
+pub(crate) const NAME_SCHEMA: i32 = 3;
 
 #[derive(Copy, Clone, Debug)]
 pub struct NameChange<'a> {
@@ -64,7 +64,7 @@ pub struct ListLookupItem {
 }
 
 #[inline]
-pub fn follow_host(c: &NameChange<'_>, host: u32, col: &mut String) -> bool {
+pub(crate) fn follow_host(c: &NameChange<'_>, host: u32, col: &mut String) -> bool {
     if c.kind != NAME_COLUMN || host != c.relid || col != c.from {
         return false;
     }
@@ -74,7 +74,7 @@ pub fn follow_host(c: &NameChange<'_>, host: u32, col: &mut String) -> bool {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn follow_ref(
+pub(crate) fn follow_ref(
     c: &NameChange<'_>,
     host: u32,
     now_schema: &str,

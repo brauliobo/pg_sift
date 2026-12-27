@@ -66,21 +66,15 @@ pub trait PlanHooks {
     fn on_phase(&mut self, _phase: PlanPhase) {}
 }
 
-/// Default no-op [`PlanHooks`] used by pure-Rust compaction planner entrypoints.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct NoopPlanHooks;
-
-impl PlanHooks for NoopPlanHooks {}
-
-#[derive(Copy, Clone, Debug, Default)]
-pub struct PartEpoch {
+pub(crate) struct PartEpoch {
     pub pure: bool,
     pub straddles: bool,
     pub ep: i64,
 }
 
 #[derive(Copy, Clone, Debug)]
-pub struct EpochItem {
+pub(crate) struct EpochItem {
     pub ep: i64,
     pub index: usize,
     pub level: u8,
@@ -101,7 +95,7 @@ pub(crate) struct Strays {
 }
 
 #[derive(Copy, Clone, Debug)]
-pub struct Endpoint {
+pub(crate) struct Endpoint {
     pub part_idx: usize,
     pub epoch: i64,
     pub rank: usize,
@@ -128,7 +122,7 @@ fn smaller_host_generic<P: CompactPartView>(
 }
 
 /// Fenwick-tree sweep matching non-host stray parts against smallest enclosing host parts.
-pub fn match_hosts_sweep<P: CompactPartView>(
+pub(crate) fn match_hosts_sweep<P: CompactPartView>(
     parts: &[P],
     v: &mut [Endpoint],
     best: &mut [Option<usize>],
@@ -179,7 +173,7 @@ pub fn match_hosts_sweep<P: CompactPartView>(
 }
 
 /// Classifies an L1+L2 overlapping component, returning `true` when L2s must be deferred.
-pub fn component_defers_l2<P: CompactPartView>(
+pub(crate) fn component_defers_l2<P: CompactPartView>(
     parts: &[P],
     comp: &[usize],
     cold: bool,
@@ -211,7 +205,7 @@ pub fn component_defers_l2<P: CompactPartView>(
 }
 
 /// Selects kept L1 parts for fallback compaction (`Some((indices, is_multi))`).
-pub fn resolve_kept_l1<P: CompactPartView>(
+pub(crate) fn resolve_kept_l1<P: CompactPartView>(
     parts: &[P],
     kept: &mut [usize],
     taken: &mut [bool],

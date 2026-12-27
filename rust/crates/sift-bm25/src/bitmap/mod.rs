@@ -10,41 +10,36 @@ pub mod chunk;
 pub mod combinator;
 pub mod ffi_wrap;
 
-pub use blob::{ListEncoder, ef_decode, ef_pack, ef_rank, encode_blob, encode_blob_size};
-pub use check::{
-    blob_kind, blob_n, check_blob, decode_blob_tids, decode_group_payload, decode_keylist,
-};
-pub use chunk::{
-    chunk_check, chunk_count, chunk_encode, chunk_offsets, chunk_pagemask, chunk_width, grp_and2,
-    grp_andnot, grp_count, grp_count_mask, grp_or2, grp_tids, offmask_and, offmask_andnot,
-    offmask_or, offmask_popcount,
-};
+pub(crate) use blob::ListEncoder;
+pub use blob::{encode_blob, encode_blob_size};
+pub(crate) use check::{check_blob, decode_keylist};
+pub(crate) use chunk::{chunk_check, chunk_encode};
+pub use chunk::{chunk_count, chunk_offsets, chunk_pagemask, chunk_width};
 pub use ffi_wrap::{
     check_blob_cstr, chunk_check_cstr, chunk_decode_array_into, chunk_encode_with_scan,
     decode_keylist_cstr,
 };
 
-use crate::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT};
+use crate::{SIFT_SB_PAGES, SIFT_SB_SHIFT};
 use sift_abi::bytes::u32_at;
 
-pub const SIFT_GROUP_SHIFT: u32 = SIFT_SB_SHIFT;
-pub const SIFT_GROUP_PAGES: usize = SIFT_SB_PAGES;
-pub const SIFT_MAX_OFF: u32 = 512;
-pub const SIFT_LIST_OB_MAX: u8 = 9;
-pub const SIFT_MAX_W: usize = 64;
-pub const SIFT_LIST_BLOCK: usize = 256;
+pub(crate) const SIFT_GROUP_SHIFT: u32 = SIFT_SB_SHIFT;
+pub(crate) const SIFT_GROUP_PAGES: usize = SIFT_SB_PAGES;
+pub(crate) const SIFT_LIST_OB_MAX: u8 = 9;
+pub(crate) const SIFT_MAX_W: usize = 64;
+pub(crate) const SIFT_LIST_BLOCK: usize = 256;
 
 pub const SIFT_BLOB_LIST: u8 = 1;
 pub const SIFT_BLOB_GROUPED: u8 = 2;
 
-pub const SIFT_F_TF: u8 = 1;
-pub const SIFT_F_POFF64: u8 = 2;
+pub(crate) const SIFT_F_TF: u8 = 1;
+pub(crate) const SIFT_F_POFF64: u8 = 2;
 
-pub const PACKED_TYPE: u8 = 0xE0;
-pub const PACKED_W: [u8; 11] = [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64];
+pub(crate) const PACKED_TYPE: u8 = 0xE0;
+pub(crate) const PACKED_W: [u8; 11] = [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64];
 
 /// Heap document key: `(block << 16) | offset`, where `offset` is 1-based (`1..=512`).
-pub type SiftTid = u64;
+pub(crate) type SiftTid = u64;
 
 #[inline]
 pub const fn sift_tid(blk: u32, off: u16) -> SiftTid {
@@ -52,17 +47,17 @@ pub const fn sift_tid(blk: u32, off: u16) -> SiftTid {
 }
 
 #[inline]
-pub const fn tid_blk(t: SiftTid) -> u32 {
+pub(crate) const fn tid_blk(t: SiftTid) -> u32 {
     (t >> 16) as u32
 }
 
 #[inline]
-pub const fn tid_off(t: SiftTid) -> u32 {
+pub(crate) const fn tid_off(t: SiftTid) -> u32 {
     (t & 0xFFFF) as u32
 }
 
 #[inline]
-pub const fn tid_gid(t: SiftTid) -> u32 {
+pub(crate) const fn tid_gid(t: SiftTid) -> u32 {
     (t >> (16 + SIFT_GROUP_SHIFT)) as u32
 }
 
@@ -105,17 +100,6 @@ impl Default for EncodeOpts {
     }
 }
 
-/// Decoded view of one 256-page superblock group (`sift_grp`).
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftGrp {
-    pub gid: u32,
-    pub w: usize,
-    pub base: u32,
-    pub n: u32,
-    pub pages: [u64; SIFT_PAGEMASK_WORDS],
-    pub off: Vec<u8>,
-}
-
 #[inline]
 pub const fn nbits64(x: u64) -> u32 {
     if x == 0 { 0 } else { 64 - x.leading_zeros() }
@@ -136,12 +120,12 @@ pub const fn w_for(maxoff: u32) -> usize {
 }
 
 #[inline]
-pub const fn group_width_ok(w: usize) -> bool {
+pub(crate) const fn group_width_ok(w: usize) -> bool {
     w > 0 && ((w <= 8 && (w & (w - 1)) == 0) || (w <= SIFT_MAX_W && (w & 7) == 0))
 }
 
 #[inline]
-pub const fn packed_w_of(ctype: u8) -> usize {
+pub(crate) const fn packed_w_of(ctype: u8) -> usize {
     let idx = (ctype & 0x1F) as usize;
     if idx < PACKED_W.len() {
         PACKED_W[idx] as usize
@@ -151,7 +135,7 @@ pub const fn packed_w_of(ctype: u8) -> usize {
 }
 
 #[inline]
-pub fn packed_type(w: usize) -> u8 {
+pub(crate) fn packed_type(w: usize) -> u8 {
     let idx = PACKED_W
         .iter()
         .position(|&pw| usize::from(pw) == w)
@@ -160,7 +144,7 @@ pub fn packed_type(w: usize) -> u8 {
 }
 
 #[inline]
-pub const fn packed_bytes(n: u32, ob: u32) -> usize {
+pub(crate) const fn packed_bytes(n: u32, ob: u32) -> usize {
     33 + ((n as u64) * (ob as u64)).div_ceil(8) as usize + (n as usize).div_ceil(8)
 }
 
@@ -205,7 +189,7 @@ pub const fn tf_quant(tf: u8) -> u8 {
 }
 
 #[inline]
-pub fn popcount(data: &[u8]) -> u64 {
+pub(crate) fn popcount(data: &[u8]) -> u64 {
     let mut c = 0u64;
     let mut chunks = data.chunks_exact(8);
     for ch in &mut chunks {
@@ -216,11 +200,6 @@ pub fn popcount(data: &[u8]) -> u64 {
         c += u64::from(b.count_ones());
     }
     c
-}
-
-#[inline]
-pub const fn pages_empty(p: &[u64; 4]) -> bool {
-    (p[0] | p[1] | p[2] | p[3]) == 0
 }
 
 #[inline]
@@ -244,60 +223,6 @@ pub fn om_scan(om: &[u64]) -> (u32, u32) {
         }
     }
     (count, maxbit)
-}
-
-#[inline]
-fn gallop_ge<T: Ord>(
-    slice: &[T],
-    start: usize,
-    target: T,
-    below: impl FnOnce(&[T], T) -> usize,
-) -> usize {
-    let mut step = 1usize;
-    let mut lo = start;
-    let mut hi = start;
-    while hi < slice.len() && slice[hi] < target {
-        lo = hi + 1;
-        hi = hi.saturating_add(step);
-        step = step.saturating_mul(2);
-    }
-    hi = hi.min(slice.len());
-    while hi > lo + 64 {
-        let mid = lo + (hi - lo) / 2;
-        if slice[mid] < target {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    if hi > lo + 8 {
-        return lo + below(&slice[lo..hi], target);
-    }
-    lo + slice[lo..hi].partition_point(|x| *x < target)
-}
-
-#[inline]
-pub fn gallop_tid(
-    tids: &[SiftTid],
-    start: usize,
-    gid: u32,
-    below: impl FnOnce(&[u64], u64) -> usize,
-) -> usize {
-    gallop_ge(
-        tids,
-        start,
-        u64::from(gid) << (16 + SIFT_GROUP_SHIFT),
-        below,
-    )
-}
-
-pub fn gallop32(keys: &[u32], start: usize, target: u64) -> usize {
-    let Ok(t) = u32::try_from(target) else {
-        return keys.len();
-    };
-    gallop_ge(keys, start, t, |values, limit| {
-        values.iter().filter(|&&x| x < limit).count()
-    })
 }
 
 #[inline]
@@ -368,25 +293,6 @@ impl GroupedTableLayout {
 }
 
 #[inline]
-pub(crate) fn read_pages4(src: &[u8]) -> [u64; 4] {
-    let mut pages = [0u64; 4];
-    for (i, pw) in pages.iter_mut().enumerate() {
-        let o = i * 8;
-        *pw = u64::from_le_bytes([
-            src[o],
-            src[o + 1],
-            src[o + 2],
-            src[o + 3],
-            src[o + 4],
-            src[o + 5],
-            src[o + 6],
-            src[o + 7],
-        ]);
-    }
-    pages
-}
-
-#[inline]
 pub(crate) const fn key_of(t: SiftTid, ob: u32) -> u64 {
     ((tid_blk(t) as u64) << ob) | ((tid_off(t) - 1) as u64)
 }
@@ -400,16 +306,6 @@ pub(crate) fn ld_upto8(src: &[u8]) -> u64 {
 }
 
 #[inline]
-pub(crate) fn ldn(p: &[u8], w: usize) -> u64 {
-    match w {
-        1 => u64::from(p[0]),
-        2 => u64::from(u16::from_le_bytes([p[0], p[1]])),
-        4 => u64::from(u32::from_le_bytes([p[0], p[1], p[2], p[3]])),
-        _ => u64::from_le_bytes([p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]]),
-    }
-}
-
-#[inline]
 pub(crate) fn stn(p: &mut [u8], w: usize, x: u64) {
     match w {
         1 => p[0] = x as u8,
@@ -417,4 +313,58 @@ pub(crate) fn stn(p: &mut [u8], w: usize, x: u64) {
         4 => p[..4].copy_from_slice(&(x as u32).to_le_bytes()),
         _ => p[..8].copy_from_slice(&x.to_le_bytes()),
     }
+}
+
+#[inline]
+fn gallop_ge<T: Ord>(
+    slice: &[T],
+    start: usize,
+    target: T,
+    below: impl FnOnce(&[T], T) -> usize,
+) -> usize {
+    let mut step = 1usize;
+    let mut lo = start;
+    let mut hi = start;
+    while hi < slice.len() && slice[hi] < target {
+        lo = hi + 1;
+        hi = hi.saturating_add(step);
+        step = step.saturating_mul(2);
+    }
+    hi = hi.min(slice.len());
+    while hi > lo + 64 {
+        let mid = lo + (hi - lo) / 2;
+        if slice[mid] < target {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if hi > lo + 8 {
+        return lo + below(&slice[lo..hi], target);
+    }
+    lo + slice[lo..hi].partition_point(|x| *x < target)
+}
+
+#[inline]
+pub fn gallop_tid(
+    tids: &[SiftTid],
+    start: usize,
+    gid: u32,
+    below: impl FnOnce(&[u64], u64) -> usize,
+) -> usize {
+    gallop_ge(
+        tids,
+        start,
+        u64::from(gid) << (16 + SIFT_GROUP_SHIFT),
+        below,
+    )
+}
+
+pub fn gallop32(keys: &[u32], start: usize, target: u64) -> usize {
+    let Ok(t) = u32::try_from(target) else {
+        return keys.len();
+    };
+    gallop_ge(keys, start, t, |values, limit| {
+        values.iter().filter(|&&x| x < limit).count()
+    })
 }

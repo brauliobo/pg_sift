@@ -151,7 +151,7 @@ impl DistinctSet {
         }
     }
 
-    pub fn add_dict_code(&mut self, code: u32, dict_len: u32) {
+    pub(crate) fn add_dict_code(&mut self, code: u32, dict_len: u32) {
         if self.overflow {
             return;
         }
@@ -165,16 +165,6 @@ impl DistinctSet {
             self.dict_bm.resize(need, 0);
         }
         self.dict_bm[byte_idx] |= 1u8 << (code & 7);
-    }
-
-    pub fn len_i64(&self) -> usize {
-        self.entries.len()
-    }
-
-    pub fn iter_i64(&self) -> impl Iterator<Item = (i64, u32)> {
-        let mut sorted = self.entries.clone();
-        sorted.sort_unstable_by_key(|&(v, _)| v);
-        sorted.into_iter()
     }
 
     /// Encodes this set into `dist`, returning its `PreaggDistRef` (`sift_preagg_distinct_write`).
@@ -255,7 +245,7 @@ impl DistinctSet {
 }
 
 /// Writes an ascending sequence of `(value, mult)` pairs matching `SiftPreaggSetWriter` in `distinct.c`.
-pub fn write_sorted_int_set<I>(dist: &mut Vec<u8>, items: I) -> PreaggDistRef
+pub(crate) fn write_sorted_int_set<I>(dist: &mut Vec<u8>, items: I) -> PreaggDistRef
 where
     I: IntoIterator<Item = (i64, u32)>,
 {
@@ -521,57 +511,9 @@ pub fn decode_int_distinct(r: &PreaggDistRef, bytes: &[u8]) -> Result<Vec<(i64, 
     Ok(out)
 }
 
-/// Decodes any distinct set (integer or dictionary-coded) into its distinct `i64` values
-/// (`sift_preagg_dist_decode`).
-pub fn decode_distinct_values(r: &PreaggDistRef, bytes: &[u8]) -> Result<Vec<i64>, SiftError> {
-    let mode = r.base_mode();
-    match mode {
-        SIFT_PDIST_EMPTY | SIFT_PDIST_OVERFLOW => Ok(Vec::new()),
-        SIFT_PDIST_INLINE_I64 => Ok(vec![i64::from(r.off as i32)]),
-        SIFT_PDIST_INLINE_U32 => Ok(vec![i64::from(r.off)]),
-        SIFT_PDIST_U32_LIST => {
-            if usize::from(r.len) > bytes.len() || (r.len & 3) != 0 {
-                return Err(corrupt("invalid U32_LIST distinct set"));
-            }
-            let n = usize::from(r.len) / 4;
-            let mut out = Vec::with_capacity(n);
-            for i in 0..n {
-                let p = i * 4;
-                let code = u32::from_le_bytes([bytes[p], bytes[p + 1], bytes[p + 2], bytes[p + 3]]);
-                out.push(i64::from(code));
-            }
-            Ok(out)
-        }
-        SIFT_PDIST_DICT_BM => {
-            if usize::from(r.len) > bytes.len() {
-                return Err(corrupt("truncated DICT_BM distinct set"));
-            }
-            let mut out = Vec::new();
-            for (i, &b) in bytes[..usize::from(r.len)].iter().enumerate() {
-                let mut bits = b;
-                while bits != 0 {
-                    let tz = bits.trailing_zeros();
-                    out.push(i64::from((i as u32) * 8 + tz));
-                    bits &= bits - 1;
-                }
-            }
-            Ok(out)
-        }
-        _ if PreaggDistRef::is_integer_mode(mode) => {
-            let pairs = decode_int_distinct(r, bytes)?;
-            Ok(pairs
-                .into_iter()
-                .filter(|&(_, m)| m != 0)
-                .map(|(v, _)| v)
-                .collect())
-        }
-        _ => Err(corrupt("unknown distinct set mode")),
-    }
-}
-
 /// Retracts sorted `taken` integer values from an encoded distinct set
 /// (`sift_preagg_distinct_retract`). Returns `(new_ref, saturated_touched)`.
-pub fn retract_int_distinct(
+pub(crate) fn retract_int_distinct(
     out_dist: &mut Vec<u8>,
     r: &PreaggDistRef,
     bytes: &[u8],
@@ -614,33 +556,9 @@ pub fn retract_int_distinct(
     Ok((new_ref, sat_touched))
 }
 
-/// Remaps dictionary codes inside a distinct set using `remap` (`sift_preagg_distinct_remap`).
-pub fn remap_dict_distinct(
-    out_dist: &mut Vec<u8>,
-    r: &PreaggDistRef,
-    bytes: &[u8],
-    remap: &[u32],
-    new_dict_len: u32,
-) -> Result<PreaggDistRef, SiftError> {
-    let mode = r.base_mode();
-    if mode == SIFT_PDIST_EMPTY || mode == SIFT_PDIST_OVERFLOW {
-        return Ok(*r);
-    }
-    let vals = decode_distinct_values(r, bytes)?;
-    let mut set = DistinctSet::new(true);
-    for v in vals {
-        let old = usize::try_from(v).map_err(|_| corrupt("negative dict code"))?;
-        let new_code = *remap
-            .get(old)
-            .ok_or_else(|| corrupt("dict code out of remap bounds"))?;
-        set.add_dict_code(new_code, new_dict_len);
-    }
-    Ok(set.write_to(out_dist, Some(new_dict_len)))
-}
-
 /// Typed preagg sketch accumulator wrapping `sift_sketches::{Hll, Kll}` (`SiftPreaggSketch`).
 #[derive(Clone, Debug, Default)]
-pub enum SketchState {
+pub(crate) enum SketchState {
     #[default]
     Empty,
     Hll(Hll),
@@ -648,7 +566,7 @@ pub enum SketchState {
 }
 
 impl SketchState {
-    pub fn add_hll_hash(&mut self, hash: u64) {
+    pub(crate) fn add_hll_hash(&mut self, hash: u64) {
         match self {
             Self::Hll(h) => h.add_hash(hash),
             _ => {
@@ -659,7 +577,7 @@ impl SketchState {
         }
     }
 
-    pub fn add_kll_f64(&mut self, k: u16, value: f64) -> Result<(), SiftError> {
+    pub(crate) fn add_kll_f64(&mut self, k: u16, value: f64) -> Result<(), SiftError> {
         if !value.is_finite() {
             return Ok(());
         }
@@ -677,7 +595,11 @@ impl SketchState {
     }
 
     /// Merges a serialized HLL or KLL blob into `self` (`sift_preagg_sketch_merge`).
-    pub fn merge_blob(&mut self, spec: &PreaggSketchSpec, blob: &[u8]) -> Result<(), SiftError> {
+    pub(crate) fn merge_blob(
+        &mut self,
+        spec: &PreaggSketchSpec,
+        blob: &[u8],
+    ) -> Result<(), SiftError> {
         if blob.is_empty() {
             return Ok(());
         }

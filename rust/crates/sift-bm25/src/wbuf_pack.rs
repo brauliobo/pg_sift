@@ -4,10 +4,10 @@
 
 use crate::merge_policy::merge_tier;
 
-pub const PACK_TERM: usize = 6;
-pub const PACK_TERM_POS: usize = 8;
-pub const PACK_FLAG_POS: u32 = 0x8000_0000;
-pub const PACK_PAYLOAD_HEAD: usize = 8 + 4 + 2 + 4;
+pub(crate) const PACK_TERM: usize = 6;
+pub(crate) const PACK_TERM_POS: usize = 8;
+pub(crate) const PACK_FLAG_POS: u32 = 0x8000_0000;
+pub(crate) const PACK_PAYLOAD_HEAD: usize = 8 + 4 + 2 + 4;
 
 /// Packs one document payload (excluding PostgreSQL `VARHDRSZ`) for tuplesort key ordering
 /// (`src/bm25/step.c:pack_doc`).
@@ -241,7 +241,7 @@ pub fn pick_merge_byte_cap(bytes: &[u64], max_fanin: usize, hard: u64, soft: u64
 
 /// Escapes a JSON string body matching PostgreSQL `escape_json` (`src/bm25/build/jsonb.c:json_escape`).
 /// `dst` must have capacity `>= src.len() * 6`. Returns bytes written.
-pub fn json_escape_into(src: &[u8], dst: &mut [u8]) -> usize {
+pub(crate) fn json_escape_into(src: &[u8], dst: &mut [u8]) -> usize {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = 0usize;
     for &c in src {

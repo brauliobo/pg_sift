@@ -12,15 +12,14 @@ use crate::le::{i64_at, put_i64_at, put_u16_at, put_u32_at, put_u64_at, u16_at, 
 use crate::page::SIFT_PAGE_PAYLOAD;
 
 pub const SLOTS: usize = 16;
-pub const VERSION_LEGACY: u16 = 1;
-pub const VERSION_V2: u16 = 2;
+pub(crate) const VERSION_V2: u16 = 2;
 const VER_MASK: u16 = 0x3FFF;
 const SUMMARY: u16 = 0x4000;
 const CLEAN: u16 = 0x8000;
 
 pub const CHG: u32 = 1;
 pub const ADD: u32 = 2;
-pub const INS: u32 = 3;
+pub(crate) const INS: u32 = 3;
 pub const MAP: u32 = 4;
 pub const MAP_COV: u32 = 5;
 
@@ -40,12 +39,12 @@ const REC: usize = 16;
 const EDIT: usize = 32;
 const SUMMARY_SIZE: usize = 16;
 pub const LEGACY_CAP: usize = (SIFT_PAGE_PAYLOAD - HDR) / REC;
-pub const V2_CAP: usize = (SIFT_PAGE_PAYLOAD - HDR - SUMMARY_SIZE) / EDIT;
+pub(crate) const V2_CAP: usize = (SIFT_PAGE_PAYLOAD - HDR - SUMMARY_SIZE) / EDIT;
 
 use sift_abi::pg::FIRST_NORMAL_XID;
 
 #[inline]
-pub const fn normal(xid: u32) -> bool {
+pub(crate) const fn normal(xid: u32) -> bool {
     xid >= FIRST_NORMAL_XID
 }
 
@@ -60,7 +59,7 @@ pub const fn precedes(a: u32, b: u32) -> bool {
 }
 
 #[inline]
-pub const fn later(a: u32, b: u32) -> u32 {
+pub(crate) const fn later(a: u32, b: u32) -> u32 {
     if !normal(a) || (normal(b) && precedes(a, b)) {
         b
     } else {
@@ -173,7 +172,7 @@ impl<B: AsRef<[u8]>> Slot<B> {
         HDR + i * self.rec_size()
     }
 
-    pub fn xid_at(&self, i: usize) -> u32 {
+    pub(crate) fn xid_at(&self, i: usize) -> u32 {
         u32_at(self.bytes(), self.at(i) + if self.is_v2() { 0 } else { 8 })
     }
 
@@ -213,12 +212,12 @@ impl<B: AsRef<[u8]>> Slot<B> {
         }
     }
 
-    pub fn latest_xid(&self) -> u32 {
+    pub(crate) fn latest_xid(&self) -> u32 {
         (0..self.nrec()).fold(0, |last, i| later(last, self.xid_at(i)))
     }
 
     /// The newest xid a full page holds, which the oldest page is evicted by.
-    pub fn newest_xid(&self) -> u32 {
+    pub(crate) fn newest_xid(&self) -> u32 {
         if self.version() & SUMMARY != 0 {
             self.stored_summary().max_xid
         } else {
@@ -303,7 +302,7 @@ pub trait Xids {
 
 /// [`Xids::aborted`] asked once for each of the ids last seen.
 #[derive(Debug)]
-pub struct XidMemo {
+pub(crate) struct XidMemo {
     xid: [u32; 64],
     aborted: [bool; 64],
 }
@@ -318,7 +317,7 @@ impl Default for XidMemo {
 }
 
 impl XidMemo {
-    pub fn aborted<X: Xids>(&mut self, xids: &mut X, xid: u32) -> Result<bool, X::Error> {
+    pub(crate) fn aborted<X: Xids>(&mut self, xids: &mut X, xid: u32) -> Result<bool, X::Error> {
         let s = xid as usize % self.xid.len();
         if self.xid[s] != xid {
             self.aborted[s] = xids.aborted(xid)?;

@@ -2,7 +2,7 @@
 //! `src/bm25/analyze/analyze.c`, and PostgreSQL `pg_crc32c`.
 
 use sift_abi::hash::{SIFT_FIB64, SIFT_XXP64_2, SIFT_XXP64_5, fmix64};
-pub const SIFT_XXP64_1: u64 = 0x9E37_79B1_85EB_CA87;
+pub(crate) const SIFT_XXP64_1: u64 = 0x9E37_79B1_85EB_CA87;
 
 /// Fibonacci hashing (`sift_fib64` in `src/core/hash.h`).
 #[inline]
@@ -57,12 +57,6 @@ pub fn sift_term_hash64(data: &[u8]) -> u64 {
         h = mix_lane(h, load_tail(rem));
     }
     fmix64(h)
-}
-
-/// 32-bit term hash matching `sift_term_hash` in `src/bm25/analyze/analyze.c`.
-#[inline]
-pub fn sift_term_hash(data: &[u8]) -> u32 {
-    (sift_term_hash64(data) >> 32) as u32
 }
 
 /// Computes CRC-32C (Castagnoli) matching PostgreSQL `INIT_CRC32C`/`COMP_CRC32C`/`FIN_CRC32C`.

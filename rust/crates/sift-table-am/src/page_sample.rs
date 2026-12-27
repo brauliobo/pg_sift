@@ -2,8 +2,8 @@
 
 //! Safe page-row buffering and sparse virtual-block sampling span maps.
 
-pub const SAMPLE_SPARSE_MIN_BLOCKS: u64 = 1024;
-pub const SAMPLE_SPANS_MAX: usize = 65_536;
+pub(crate) const SAMPLE_SPARSE_MIN_BLOCKS: u64 = 1024;
+pub(crate) const SAMPLE_SPANS_MAX: usize = 65_536;
 pub const SAMPLE_INVALID_BLOCK: u32 = 0xFFFF_FFFF;
 pub const SAMPLE_MAX_BLOCK: u32 = 0xFFFF_FFFE;
 pub const SAMPLE_INVALID_OFFSET: u16 = 0;

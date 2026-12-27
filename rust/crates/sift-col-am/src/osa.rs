@@ -264,17 +264,6 @@ impl OsaShipState {
         }
     }
 
-    pub fn note_pair(&mut self, host: &mut impl OsaShipHost, sid: u32) -> Result<(), SiftError> {
-        let p = &mut self.pos[sid as usize];
-        if p.left == 0 {
-            let (file, offset) = host.tell()?;
-            p.file = file;
-            p.offset = offset;
-        }
-        p.left += 1;
-        Ok(())
-    }
-
     /// Emits up to `OSA_RECORD_BYTES` of serialized `(count, len, datum)` pairs for `sid`.
     /// Returns `(has_more, v1_flag)`.
     pub fn put(&mut self, host: &mut impl OsaShipHost, sid: u32) -> Result<(bool, u64), SiftError> {
@@ -304,68 +293,17 @@ impl OsaShipState {
     }
 }
 
-/// Host callback for decoding one shipped OSA pair in `agg_osa_take`.
-pub trait OsaTakeHost {
-    fn check_interrupts(&mut self) -> Result<(), SiftError>;
-    fn take_pair(
-        &mut self,
-        sid: u32,
-        count: i64,
-        payload_off: usize,
-        payload_len: u32,
-    ) -> Result<(), SiftError>;
-}
-
-/// Decodes a framed record of `(count: i64, len: u32, bytes[len])` pairs from `tail`.
-/// Returns `(bytes_consumed, updated_dst_v1, updated_nsid)`.
-pub fn osa_take_pairs(
-    host: &mut impl OsaTakeHost,
-    tail: &[u8],
-    mut dst_v1: u64,
-    mut nsid: u32,
-) -> Result<(usize, u64, u32), SiftError> {
-    if tail.len() < 4 {
-        return Ok((0, dst_v1, nsid));
-    }
-    let npairs = u32::from_ne_bytes([tail[0], tail[1], tail[2], tail[3]]);
-    let mut off = 4usize;
-    if npairs > 0 && dst_v1 == 0 {
-        nsid = nsid.wrapping_add(1);
-        dst_v1 = u64::from(nsid);
-    }
-    let sid = dst_v1.saturating_sub(1) as u32;
-    for _ in 0..npairs {
-        host.check_interrupts()?;
-        let count = i64::from_ne_bytes([
-            tail[off],
-            tail[off + 1],
-            tail[off + 2],
-            tail[off + 3],
-            tail[off + 4],
-            tail[off + 5],
-            tail[off + 6],
-            tail[off + 7],
-        ]);
-        let len =
-            u32::from_ne_bytes([tail[off + 8], tail[off + 9], tail[off + 10], tail[off + 11]]);
-        let payload_off = off + 12;
-        host.take_pair(sid, count, payload_off, len)?;
-        off = payload_off + (len as usize);
-    }
-    Ok((off, dst_v1, nsid))
-}
-
 /* ---- Server FP-contraction probing (`agg/osa/round.c`) ---- */
 
-pub const PROP_ROWS: i32 = 34;
-pub const PROP_ZEROS: i32 = 19;
-pub const PROP_FRAC: f64 = 0.565_939_029_276_405_5;
-pub const LERP_FRAC: f64 = 0.518606283111404;
-pub const LERP_LO: f64 = 118.1387346305022;
-pub const LERP_HI: f64 = 265.626_917_704_813_4;
-pub const ACCUM_N: f64 = 2.0;
-pub const ACCUM_SX: f64 = 2_000_000_000.014;
-pub const ACCUM_X: f64 = 1_000_000_000.001;
+pub(crate) const PROP_ROWS: i32 = 34;
+pub(crate) const PROP_ZEROS: i32 = 19;
+pub(crate) const PROP_FRAC: f64 = 0.565_939_029_276_405_5;
+pub(crate) const LERP_FRAC: f64 = 0.518606283111404;
+pub(crate) const LERP_LO: f64 = 118.1387346305022;
+pub(crate) const LERP_HI: f64 = 265.626_917_704_813_4;
+pub(crate) const ACCUM_N: f64 = 2.0;
+pub(crate) const ACCUM_SX: f64 = 2_000_000_000.014;
+pub(crate) const ACCUM_X: f64 = 1_000_000_000.001;
 
 #[inline]
 #[allow(clippy::disallowed_methods)] // probes/replicates PG server FMA contraction
@@ -392,7 +330,7 @@ pub fn osa_lerp(lo: f64, hi: f64, prop: f64, fused: bool) -> f64 {
 
 #[inline]
 #[allow(clippy::disallowed_methods)] // probes/replicates PG server FMA contraction
-pub fn osa_mom_tmp(x: f64, n: f64, sx: f64, fused: bool) -> f64 {
+pub(crate) fn osa_mom_tmp(x: f64, n: f64, sx: f64, fused: bool) -> f64 {
     if fused {
         x.mul_add(n, -sx)
     } else {
@@ -401,7 +339,7 @@ pub fn osa_mom_tmp(x: f64, n: f64, sx: f64, fused: bool) -> f64 {
 }
 
 #[inline]
-pub fn osa_fused_as(got: f64, fused: f64, plain: f64) -> Result<bool, SiftError> {
+pub(crate) fn osa_fused_as(got: f64, fused: f64, plain: f64) -> Result<bool, SiftError> {
     if got != fused && got != plain {
         return Err(SiftError::Invariant {
             msg: "sift: the percentile interpolation of the server is neither fused nor plain"

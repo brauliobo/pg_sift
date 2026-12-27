@@ -12,10 +12,10 @@ use crate::crypto::fmix64;
 use crate::wire::SIFT_TIER_MAX_RUN_BYTES;
 
 pub const CACHE_FDS: usize = 64;
-pub const COALESCE_GAP_CHUNKS: u64 = 1;
-pub const FETCH_BATCH_MAX: usize = 16;
+pub(crate) const COALESCE_GAP_CHUNKS: u64 = 1;
+pub(crate) const FETCH_BATCH_MAX: usize = 16;
 pub const CHUNK_TRAILER_LEN: u64 = 8;
-pub const DIR_PATH_MAX_BYTES: usize = 479;
+pub(crate) const DIR_PATH_MAX_BYTES: usize = 479;
 const SLOT_GEN_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
 /// Unique key identifying one cached chunk: `(obj_hash_hi, obj_hash_lo, chunk_idx)`.
@@ -53,7 +53,7 @@ pub struct FoundChunk {
 
 /// One open file-descriptor slot in the 64-slot FD LRU cache (`ChunkFd`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct FdSlot {
+pub(crate) struct FdSlot {
     pub key: Option<ChunkKey>,
     pub fd: i32,
     pub used: u64,
@@ -237,7 +237,7 @@ impl TierCacheEngine {
     }
 
     /// Inserts a discovered peer chunk at the LRU tail (for `adopt_shards`).
-    pub fn add_lru(&mut self, key: ChunkKey, bytes: u32) {
+    pub(crate) fn add_lru(&mut self, key: ChunkKey, bytes: u32) {
         if self.entries.contains_key(&key) {
             return;
         }
@@ -389,7 +389,7 @@ impl TierCacheEngine {
         };
     }
 
-    pub fn take_fd_for(&mut self, key: ChunkKey) -> Option<i32> {
+    pub(crate) fn take_fd_for(&mut self, key: ChunkKey) -> Option<i32> {
         for slot in &mut self.fds {
             if slot.key == Some(key) {
                 let fd = slot.fd;

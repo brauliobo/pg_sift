@@ -332,7 +332,7 @@ pub fn run_time_in_range(
     Ok((allow_inf || (nlo && nhi)) && vlo <= vhi && vlo >= lo_us && vhi <= hi_us)
 }
 
-pub fn run_date_arg_bounds(
+pub(crate) fn run_date_arg_bounds(
     host: &impl BoundsHost,
     e_raw: u64,
     quals: u64,

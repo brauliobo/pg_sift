@@ -4,13 +4,13 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 /// Maximum granules in one guided claim (`8 * 8192` rows).
-pub const MORSEL_MAX: u32 = 8;
+pub(crate) const MORSEL_MAX: u32 = 8;
 /// Maximum cache-line-aligned lanes in one queue.
 pub const MORSEL_LANES: usize = 32;
 
 /// One claimed run of contiguous granules within a single part.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct Morsel {
+pub(crate) struct Morsel {
     pub part: u32,
     pub first: u32,
     pub n: u32,
@@ -67,7 +67,7 @@ pub fn drain_lane_atomic(cursor: &AtomicU32, end: u32) -> u32 {
 /// 128-byte cache-line pair to avoid false sharing with lane cursors.
 #[repr(C, align(128))]
 #[derive(Debug)]
-pub struct AtomicBound {
+pub(crate) struct AtomicBound {
     bits: AtomicU64,
 }
 
@@ -76,18 +76,6 @@ impl AtomicBound {
         Self {
             bits: AtomicU64::new(initial),
         }
-    }
-
-    #[inline]
-    pub fn load(&self) -> u64 {
-        self.bits.load(Ordering::Acquire)
-    }
-
-    /// Monotonically raise the bound to `max(current, candidate)`.
-    /// Returns the new stored bound.
-    #[inline]
-    pub fn raise(&self, candidate: u64) -> u64 {
-        atomic_raise_u64(&self.bits, candidate)
     }
 }
 
@@ -100,7 +88,7 @@ impl Default for AtomicBound {
 /// Single lane of a [`MorselQueue`], padded to its own 64-byte cache line.
 #[repr(C, align(64))]
 #[derive(Debug)]
-pub struct MorselLane {
+pub(crate) struct MorselLane {
     cursor: AtomicU32,
     end: AtomicU32,
 }
@@ -112,21 +100,11 @@ impl MorselLane {
             end: AtomicU32::new(0),
         }
     }
-
-    #[inline]
-    pub fn cursor(&self) -> u32 {
-        self.cursor.load(Ordering::Acquire)
-    }
-
-    #[inline]
-    pub fn end(&self) -> u32 {
-        self.end.load(Ordering::Acquire)
-    }
 }
 
 /// Helper for partitioning granules across lanes proportionally to estimated work.
 #[derive(Clone, Debug)]
-pub struct MorselLanePlan {
+pub(crate) struct MorselLanePlan {
     n_lanes: usize,
     total: u32,
     total_work: u64,
@@ -199,7 +177,7 @@ impl MorselLanePlan {
 /// 32-lane cache-line-aligned guided work-stealing morsel queue (`#[repr(C, align(128))]`).
 #[repr(C, align(128))]
 #[derive(Debug)]
-pub struct MorselQueue {
+pub(crate) struct MorselQueue {
     total: u32,
     n_parts: u32,
     n_participants: u32,
@@ -218,7 +196,7 @@ impl MorselQueue {
     }
 
     /// Construct a morsel queue partitioning lanes by cumulative estimated `work` per part.
-    pub fn new_weighted(
+    pub(crate) fn new_weighted(
         granules: &[u32],
         work: Option<&[u64]>,
         n_participants: u32,
@@ -278,7 +256,7 @@ impl MorselQueue {
     }
 
     /// Re-partition lanes using monotonic end offsets (`lane_ends.len() >= n_lanes`).
-    pub fn set_lanes(&mut self, lane_ends: &[u32]) {
+    pub(crate) fn set_lanes(&mut self, lane_ends: &[u32]) {
         let mut mask = 0u32;
         let mut lo = 0u32;
         let n_lanes = self.n_lanes as usize;
@@ -302,36 +280,6 @@ impl MorselQueue {
         }
         self.active_mask.store(mask, Ordering::Release);
         self.steal_hint.store(0, Ordering::Release);
-    }
-
-    #[inline]
-    pub const fn total(&self) -> u32 {
-        self.total
-    }
-
-    #[inline]
-    pub const fn n_parts(&self) -> u32 {
-        self.n_parts
-    }
-
-    #[inline]
-    pub const fn n_lanes(&self) -> u32 {
-        self.n_lanes
-    }
-
-    #[inline]
-    pub fn active_mask(&self) -> u32 {
-        self.active_mask.load(Ordering::Acquire)
-    }
-
-    #[inline]
-    pub fn theta_load(&self) -> u64 {
-        self.topn_theta.load()
-    }
-
-    #[inline]
-    pub fn theta_raise(&self, bits: u64) -> u64 {
-        self.topn_theta.raise(bits)
     }
 
     fn part_of(&self, g: u32) -> u32 {
@@ -423,17 +371,5 @@ impl MorselQueue {
             self.steal_hint
                 .store((target + 1) % self.n_lanes, Ordering::Relaxed);
         }
-    }
-
-    /// Atomically consume all unclaimed granules across every lane and return the count drained.
-    pub fn drain(&self) -> u32 {
-        let mut drained = 0u32;
-        for l in 0..(self.n_lanes as usize) {
-            let lane = &self.lanes[l];
-            let end = lane.end.load(Ordering::Acquire);
-            drained = drained.saturating_add(drain_lane_atomic(&lane.cursor, end));
-            self.mark_lane_empty(l as u32);
-        }
-        drained
     }
 }

@@ -5,12 +5,12 @@ use crate::cte_plan_ops::pg_host::PgAstHost;
 
 use super::{
     AGG_AVG, AGG_COUNT, AGG_COUNT_STAR, AGG_MAX, AGG_MIN, AGG_SUM, LAYOUT_LC_STR_CAP, LC_FLT_EQ,
-    LC_FLT_IS_NOT_NULL, LC_FLT_IS_NULL, LC_FLT_NE, MAX_LC_COLS, MAX_LC_FILTERS, OID_INT8, OID_TEXT,
+    LC_FLT_IS_NOT_NULL, LC_FLT_IS_NULL, LC_FLT_NE, MAX_LC_FILTERS, OID_INT8, OID_TEXT,
     OID_TEXTARRAY, SE_CHECK_INTERRUPTS, SE_COLL_DET, SE_COLL_IS_DET, SE_CONTAIN_VOLATILE,
     SE_EXPR_MAY_RAISE, SE_NODE_COLLS_DET, SE_OPCODE, SE_RETURNS_SET, ST_AGGREF, ST_ALT_SUBPLAN,
     ST_ARRAYEXPR, ST_CONST, ST_CURRENTOF, ST_FUNCEXPR, ST_GROUPINGFUNC, ST_INT_OID_XID_LIST,
     ST_NEXTVALUE, ST_NULLTEST, ST_OPEXPR, ST_PARAM, ST_PHV, ST_QUERY, ST_SUBLINK, ST_SUBPLAN,
-    ST_SUBSCRIPTING, ST_VAR, ST_WINDOWFUNC, ScopeHostExt, is_num_oid,
+    ST_SUBSCRIPTING, ST_VAR, ST_WINDOWFUNC, ScopeHostExt,
 };
 use super::{SN_AGGREF, SN_FUNCEXPR, SN_NULLTEST, SN_OPEXPR, SN_PARAM, SN_RESTRICTINFO, SN_TLE};
 
@@ -121,12 +121,12 @@ pub const fn lc_finalize_flags_ok(
 }
 
 /// List-cube extension opcodes (`ext_cb`).
-pub const LC_TRY_REL_FN: u32 = 100;
-pub const LC_TRY_PAIR: u32 = 101;
-pub const LC_VAR_COL: u32 = 102;
-pub const LC_ADD_FILTER: u32 = 103;
-pub const LC_PREPARE_CTX: u32 = 104;
-pub const LC_AGG_KIND: u32 = 105;
+pub(crate) const LC_TRY_REL_FN: u32 = 100;
+pub(crate) const LC_TRY_PAIR: u32 = 101;
+pub(crate) const LC_VAR_COL: u32 = 102;
+pub(crate) const LC_ADD_FILTER: u32 = 103;
+pub(crate) const LC_PREPARE_CTX: u32 = 104;
+pub(crate) const LC_AGG_KIND: u32 = 105;
 
 /// Matches `sift_agg_scope_try_list_cube` in `src/agg/scope/list_cube.c`.
 pub fn run_try_list_cube<H: PgAstHost>(
@@ -175,7 +175,7 @@ pub fn run_try_list_cube<H: PgAstHost>(
 }
 
 /// Matches `compile_lc_pred` in `src/agg/scope/list_cube.c`.
-pub fn run_compile_lc_pred<H: PgAstHost>(
+pub(crate) fn run_compile_lc_pred<H: PgAstHost>(
     h: &H,
     p: u64,
     pred: u64,
@@ -281,7 +281,7 @@ pub fn run_lc_prepare_where<H: PgAstHost>(h: &H, p: u64) -> Result<bool, H::Erro
 }
 
 /// Result of [`run_lc_agg`]: `(kind, attno, arg_typid, fclause)`.
-pub type LcAggOut = (i32, i32, u32, i32);
+pub(crate) type LcAggOut = (i32, i32, u32, i32);
 
 /// Matches `sift_agg_scope_list_cube_agg` returning `(kind, attno, arg_typid, fclause)`.
 pub fn run_lc_agg<H: PgAstHost>(h: &H, p: u64, a: u64) -> Result<Option<LcAggOut>, H::Error> {
@@ -333,24 +333,14 @@ pub fn run_lc_agg<H: PgAstHost>(h: &H, p: u64, a: u64) -> Result<Option<LcAggOut
     Ok(None)
 }
 
-/// Validates list-cube column count bounds (`1..=SCOPE_MAX_LC_COLS`).
-pub const fn lc_ncols_ok(ncols: i32) -> bool {
-    ncols > 0 && (ncols as usize) <= MAX_LC_COLS
-}
-
-/// Helper re-exported for `list_cube.c` type check.
-pub const fn lc_is_num_oid(t: u32) -> bool {
-    is_num_oid(t)
-}
-
 /// Dim-expr extension opcodes (`ext_cb`).
-pub const DE_MATCH_DIM_REF: u32 = 200;
-pub const DE_SUBPLAN_OK: u32 = 201;
+pub(crate) const DE_MATCH_DIM_REF: u32 = 200;
+pub(crate) const DE_SUBPLAN_OK: u32 = 201;
 pub const DE_WALK_EXPR_NODE: u32 = 202;
-pub const DE_MAP_TEXT_CONST: u32 = 203;
-pub const DE_EXTRACT_TEXTARRAY: u32 = 204;
-pub const DE_DOC_CHAIN: u32 = 205;
-pub const DE_LCONS_STR: u32 = 206;
+pub(crate) const DE_MAP_TEXT_CONST: u32 = 203;
+pub(crate) const DE_EXTRACT_TEXTARRAY: u32 = 204;
+pub(crate) const DE_DOC_CHAIN: u32 = 205;
+pub(crate) const DE_LCONS_STR: u32 = 206;
 
 #[derive(Debug, Clone, Copy)]
 struct DimRefEntry {

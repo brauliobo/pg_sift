@@ -5,8 +5,8 @@ use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID};
 
 /// Maximum CNF clauses and terms per clause (`src/agg/unnest/path.c`).
-pub const PATH_CNF_CLAUSES: usize = 32;
-pub const PATH_CNF_TERMS: usize = 16;
+pub(crate) const PATH_CNF_CLAUSES: usize = 32;
+pub(crate) const PATH_CNF_TERMS: usize = 16;
 
 /// Element kind codes (`src/agg/vec.h`).
 pub const ELEM_KIND_ABSENT: i32 = 0;
@@ -104,7 +104,7 @@ pub const fn int_fits_oid(typid: u32, iv: i64) -> bool {
 /// Checks whether a literal fits the leaf type and operator (`lit_fits` in `path.c`).
 #[inline]
 #[must_use]
-pub fn lit_fits_leaf(atom: &PathAtomSpec, neg: bool) -> bool {
+pub(crate) fn lit_fits_leaf(atom: &PathAtomSpec, neg: bool) -> bool {
     if atom.member_type == 0 {
         return false;
     }

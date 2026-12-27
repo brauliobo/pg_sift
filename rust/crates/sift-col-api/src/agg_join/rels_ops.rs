@@ -13,12 +13,12 @@ use super::host::{
 };
 
 // Module-local ext ops for rels.c
-pub const RELS_EXT_REGISTER_RESET: u32 = 120;
-pub const RELS_EXT_DECIDE_REL_INFO: u32 = 121;
-pub const RELS_EXT_DB_STORE_READY: u32 = 122;
-pub const RELS_EXT_VOL_RTE_CHECK: u32 = 123;
-pub const RELS_EXT_BATCH_PATH_INFO: u32 = 124;
-pub const RELS_EXT_TLIST_EXPR: u32 = 125;
+pub(crate) const RELS_EXT_REGISTER_RESET: u32 = 120;
+pub(crate) const RELS_EXT_DECIDE_REL_INFO: u32 = 121;
+pub(crate) const RELS_EXT_DB_STORE_READY: u32 = 122;
+pub(crate) const RELS_EXT_VOL_RTE_CHECK: u32 = 123;
+pub(crate) const RELS_EXT_BATCH_PATH_INFO: u32 = 124;
+pub(crate) const RELS_EXT_TLIST_EXPR: u32 = 125;
 
 #[derive(Default)]
 struct PlanRelsState {
@@ -92,7 +92,7 @@ fn ensure_root<H: JoinHost>(h: &H, root: u64) -> Result<(), H::Error> {
     Ok(())
 }
 
-pub fn search_quals_raise<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Error> {
+pub(crate) fn search_quals_raise<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Error> {
     ensure_root(h, root)?;
     let cached = PLAN_RELS.with(|cell| {
         let st = cell.borrow();
@@ -210,7 +210,11 @@ fn is_decidable<H: JoinHost>(h: &H, rel_ptr: u64) -> Result<bool, H::Error> {
     Ok(reloptkind == RELOPT_KIND_BASEREL || reloptkind == RELOPT_KIND_OTHER_MEMBER_REL)
 }
 
-pub fn rels_have_index<H: JoinHost>(h: &H, root: u64, relids_bms: u64) -> Result<bool, H::Error> {
+pub(crate) fn rels_have_index<H: JoinHost>(
+    h: &H,
+    root: u64,
+    relids_bms: u64,
+) -> Result<bool, H::Error> {
     let ready = h.ext(RELS_EXT_DB_STORE_READY, 0, 0, 0, &[], &[], &mut [])?;
     if ready[0] == 0 || ready[1] == 0 {
         return Ok(false);
@@ -232,7 +236,7 @@ pub fn rels_have_index<H: JoinHost>(h: &H, root: u64, relids_bms: u64) -> Result
     Ok(PLAN_RELS.with(|c| relids.overlaps(&c.borrow().owned)))
 }
 
-pub fn query_touches_sift<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Error> {
+pub(crate) fn query_touches_sift<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Error> {
     let ready = h.ext(RELS_EXT_DB_STORE_READY, 0, 0, 0, &[], &[], &mut [])?;
     if ready[0] == 0 {
         return Ok(false);
@@ -251,7 +255,7 @@ pub fn query_touches_sift<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Erro
     Ok(PLAN_RELS.with(|c| !c.borrow().touched.is_empty()))
 }
 
-pub fn child_resno<H: JoinHost>(
+pub(crate) fn child_resno<H: JoinHost>(
     h: &H,
     tlist: u64,
     varno: u32,
@@ -271,7 +275,7 @@ pub fn child_resno<H: JoinHost>(
     Ok(0)
 }
 
-pub fn target_has<H: JoinHost>(
+pub(crate) fn target_has<H: JoinHost>(
     h: &H,
     target_exprs: u64,
     varno: u32,
@@ -348,7 +352,7 @@ where
     }))
 }
 
-pub fn relids_have_volatile_rte<H: JoinHost>(
+pub(crate) fn relids_have_volatile_rte<H: JoinHost>(
     h: &H,
     root: u64,
     relids_bms: u64,
@@ -367,7 +371,7 @@ pub fn relids_have_volatile_rte<H: JoinHost>(
     })
 }
 
-pub fn relids_have_volatile_quals<H: JoinHost>(
+pub(crate) fn relids_have_volatile_quals<H: JoinHost>(
     h: &H,
     root: u64,
     relids_bms: u64,
@@ -424,7 +428,7 @@ fn expr_vars_in_targets<H: JoinHost>(
     }
 }
 
-pub fn join_expr_in_targets<H: JoinHost>(
+pub(crate) fn join_expr_in_targets<H: JoinHost>(
     h: &H,
     n: u64,
     ot_exprs: u64,
@@ -440,7 +444,7 @@ pub fn join_expr_in_targets<H: JoinHost>(
     expr_vars_in_targets(h, n, ot_exprs, it_exprs, allow_inner)
 }
 
-pub fn batch_path_rows<H: JoinHost>(h: &H, path: u64) -> Result<f64, H::Error> {
+pub(crate) fn batch_path_rows<H: JoinHost>(h: &H, path: u64) -> Result<f64, H::Error> {
     let pi = h.path_info(path)?;
     if pi.tag == PTAG_CUSTOM {
         let info = h.ext(RELS_EXT_BATCH_PATH_INFO, path, 0, 0, &[], &[], &mut [])?;
@@ -482,7 +486,7 @@ pub fn batch_path_rows<H: JoinHost>(h: &H, path: u64) -> Result<f64, H::Error> {
     Ok(0.0)
 }
 
-pub fn collect_lateral<H: JoinHost>(
+pub(crate) fn collect_lateral<H: JoinHost>(
     h: &H,
     root: u64,
     base_bms: u64,
@@ -520,7 +524,7 @@ pub fn collect_lateral<H: JoinHost>(
     Ok((h.bms_build(&lat_fns)?, h.bms_build(&lat_non_subq)?))
 }
 
-pub fn fact_needs_elem<H: JoinHost>(
+pub(crate) fn fact_needs_elem<H: JoinHost>(
     h: &H,
     root: u64,
     lat_non_subq_bms: u64,

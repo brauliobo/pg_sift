@@ -15,138 +15,136 @@ pub mod rewrite;
 pub mod rewrite_derive;
 pub mod union_partial;
 
-pub const NT_NULL: u64 = 0;
 pub const NT_VAR: u64 = 3;
 pub const NT_CONST: u64 = 4;
-pub const NT_RELABEL: u64 = 5;
-pub const NT_FROM: u64 = 6;
-pub const NT_JOIN: u64 = 7;
-pub const NT_REF: u64 = 8;
+pub(crate) const NT_RELABEL: u64 = 5;
+pub(crate) const NT_FROM: u64 = 6;
+pub(crate) const NT_JOIN: u64 = 7;
+pub(crate) const NT_REF: u64 = 8;
 pub const NT_OP: u64 = 10;
-pub const NT_NULLTEST: u64 = 11;
-pub const NT_FUNC: u64 = 12;
-pub const NT_DISTINCT: u64 = 13;
+pub(crate) const NT_NULLTEST: u64 = 11;
+pub(crate) const NT_FUNC: u64 = 12;
+pub(crate) const NT_DISTINCT: u64 = 13;
 pub const NT_NOT: u64 = 14;
-pub const NT_LIST: u64 = 16;
+pub(crate) const NT_LIST: u64 = 16;
 
-pub const RTE_K_VALUES: u8 = 1;
-pub const RTE_K_SUBQUERY: u8 = 2;
-pub const RTE_K_CTE: u8 = 3;
-pub const RTE_K_FUNCTION: u8 = 4;
-pub const RTE_K_RELATION: u8 = 5;
+pub(crate) const RTE_K_VALUES: u8 = 1;
+pub(crate) const RTE_K_SUBQUERY: u8 = 2;
+pub(crate) const RTE_K_CTE: u8 = 3;
+pub(crate) const RTE_K_FUNCTION: u8 = 4;
+pub(crate) const RTE_K_RELATION: u8 = 5;
 
 /// RTE flag bits in `OP_RTE` (`out[0]`).
-pub const RTE_F_LATERAL: u16 = 1 << 4;
-pub const RTE_F_HAS_SEC: u16 = 1 << 5;
-pub const RTE_F_SELF_REF: u16 = 1 << 6;
-pub const RTE_F_SEC_BARRIER: u16 = 1 << 8;
+pub(crate) const RTE_F_LATERAL: u16 = 1 << 4;
+pub(crate) const RTE_F_HAS_SEC: u16 = 1 << 5;
+pub(crate) const RTE_F_SELF_REF: u16 = 1 << 6;
+pub(crate) const RTE_F_SEC_BARRIER: u16 = 1 << 8;
 
 /// Query flag bits packed by `sift_cte_pack_qflags`.
-pub const QF_SELECT: u64 = 1 << 0;
-pub const QF_HAS_SETOPS: u64 = 1 << 1;
-pub const QF_HAS_LIMIT: u64 = 1 << 2;
-pub const QF_HAS_OFFSET: u64 = 1 << 3;
-pub const QF_HAS_HAVING: u64 = 1 << 4;
-pub const QF_HAS_JT: u64 = 1 << 5;
-pub const QF_HAS_AGGS: u64 = 1 << 7;
-pub const QF_HAS_GROUP: u64 = 1 << 8;
-pub const QF_HAS_GSETS: u64 = 1 << 9;
-pub const QF_HAS_WINDOW: u64 = 1 << 10;
-pub const QF_HAS_DISTINCT: u64 = 1 << 11;
-pub const QF_HAS_SUBLINKS: u64 = 1 << 12;
-pub const QF_HAS_ROWMARKS: u64 = 1 << 13;
-pub const QF_HAS_SRFS: u64 = 1 << 14;
-pub const QF_HAS_CTES: u64 = 1 << 15;
-pub const QF_HAS_SORT: u64 = 1 << 16;
-pub const QF_HAS_MOD_CTE: u64 = 1 << 17;
-pub const QF_ONE_FROM_REF: u64 = 1 << 21;
-pub const QF_ONE_FROM_JOIN: u64 = 1 << 22;
+pub(crate) const QF_SELECT: u64 = 1 << 0;
+pub(crate) const QF_HAS_SETOPS: u64 = 1 << 1;
+pub(crate) const QF_HAS_LIMIT: u64 = 1 << 2;
+pub(crate) const QF_HAS_OFFSET: u64 = 1 << 3;
+pub(crate) const QF_HAS_HAVING: u64 = 1 << 4;
+pub(crate) const QF_HAS_AGGS: u64 = 1 << 7;
+pub(crate) const QF_HAS_GROUP: u64 = 1 << 8;
+pub(crate) const QF_HAS_GSETS: u64 = 1 << 9;
+pub(crate) const QF_HAS_WINDOW: u64 = 1 << 10;
+pub(crate) const QF_HAS_DISTINCT: u64 = 1 << 11;
+pub(crate) const QF_HAS_SUBLINKS: u64 = 1 << 12;
+pub(crate) const QF_HAS_ROWMARKS: u64 = 1 << 13;
+pub(crate) const QF_HAS_SRFS: u64 = 1 << 14;
+pub(crate) const QF_HAS_CTES: u64 = 1 << 15;
+pub(crate) const QF_HAS_SORT: u64 = 1 << 16;
+pub(crate) const QF_HAS_MOD_CTE: u64 = 1 << 17;
+pub(crate) const QF_ONE_FROM_REF: u64 = 1 << 21;
+pub(crate) const QF_ONE_FROM_JOIN: u64 = 1 << 22;
 
 pub use sift_abi::pg::{DATEOID, TIMESTAMPOID};
 
 pub const PG_CATALOG_NAMESPACE: u32 = 11;
 
 /// Common PostgreSQL function and operator OIDs.
-pub const INT4_EQ_OP: u32 = 96;
+pub(crate) const INT4_EQ_OP: u32 = 96;
 pub const FN_COUNT_STAR: u32 = 2803;
 pub const FN_COUNT_ANY: u32 = 2147;
-pub const FN_SUM_INT2: u32 = 2109;
-pub const FN_SUM_INT4: u32 = 2108;
-pub const FN_SUM_INT8: u32 = 2107;
-pub const FN_SUM_NUMERIC: u32 = 2114;
-pub const FN_MIN_INT8: u32 = 2131;
-pub const FN_MAX_FLOAT8: u32 = 2120;
+pub(crate) const FN_SUM_INT2: u32 = 2109;
+pub(crate) const FN_SUM_INT4: u32 = 2108;
+pub(crate) const FN_SUM_INT8: u32 = 2107;
+pub(crate) const FN_SUM_NUMERIC: u32 = 2114;
+pub(crate) const FN_MIN_INT8: u32 = 2131;
+pub(crate) const FN_MAX_FLOAT8: u32 = 2120;
 pub const FN_AVG_FLOAT4: u32 = 2104;
 pub const FN_AVG_FLOAT8: u32 = 2105;
 pub const FN_INT8_NUMERIC: u32 = 1779;
-pub const FN_NUMERIC_DIV: u32 = 1727;
-pub const FN_JSONB_ARRAY_LENGTH: u32 = 3207;
-pub const FN_FLOAT8_PL: u32 = 218;
-pub const FN_FLOAT8_MI: u32 = 219;
-pub const FN_FLOAT8_MUL: u32 = 216;
-pub const FN_FLOAT8_INT2: u32 = 235;
-pub const FN_FLOAT8_INT4: u32 = 316;
-pub const FN_FLOAT8_INT8: u32 = 482;
+pub(crate) const FN_NUMERIC_DIV: u32 = 1727;
+pub(crate) const FN_JSONB_ARRAY_LENGTH: u32 = 3207;
+pub(crate) const FN_FLOAT8_PL: u32 = 218;
+pub(crate) const FN_FLOAT8_MI: u32 = 219;
+pub(crate) const FN_FLOAT8_MUL: u32 = 216;
+pub(crate) const FN_FLOAT8_INT2: u32 = 235;
+pub(crate) const FN_FLOAT8_INT4: u32 = 316;
+pub(crate) const FN_FLOAT8_INT8: u32 = 482;
 pub const FN_INT4_INT2: u32 = 313;
 pub const FN_INT8_INT2: u32 = 754;
 pub const FN_INT8_INT4: u32 = 481;
 pub const FN_INT2_NUMERIC: u32 = 1783;
 pub const FN_INT4_NUMERIC: u32 = 1744;
 pub const FN_FLOAT8_FLOAT4: u32 = 311;
-pub const FN_DATE_TIMESTAMPTZ: u32 = 1178;
-pub const FN_DATE_TIMESTAMP: u32 = 2029;
-pub const FN_DATE_TRUNC_TSTZ: u32 = 1217;
-pub const FN_DATE_TRUNC_TS: u32 = 2020;
-pub const FN_TIMESTAMPTZ_DATE: u32 = 1174;
-pub const FN_TIMESTAMP_DATE: u32 = 2024;
+pub(crate) const FN_DATE_TIMESTAMPTZ: u32 = 1178;
+pub(crate) const FN_DATE_TIMESTAMP: u32 = 2029;
+pub(crate) const FN_DATE_TRUNC_TSTZ: u32 = 1217;
+pub(crate) const FN_DATE_TRUNC_TS: u32 = 2020;
+pub(crate) const FN_TIMESTAMPTZ_DATE: u32 = 1174;
+pub(crate) const FN_TIMESTAMP_DATE: u32 = 2024;
 
 /// Shared bridge callback opcodes (`sift_plan_bridge_cb` in `rewrite.c`).
 pub const BR_NODE_META: u32 = 500;
-pub const BR_WALK_COLLECT: u32 = 501;
+pub(crate) const BR_WALK_COLLECT: u32 = 501;
 pub const BR_CATALOG: u32 = 502;
-pub const BR_MAKE_EXPR: u32 = 503;
+pub(crate) const BR_MAKE_EXPR: u32 = 503;
 pub const BR_READ_NODE: u32 = 504;
 
 /// Unified entry IDs for `sift_rs_plan_rewrite_run`.
-pub const ENT_UNION_PARTIALS: u32 = 1;
-pub const ENT_LATERAL_UNION: u32 = 2;
-pub const ENT_LATERAL_ARM_CASE: u32 = 3;
-pub const ENT_SHORT_MUTATOR: u32 = 4;
-pub const ENT_LEFT_PARTIALS: u32 = 5;
-pub const ENT_PK_STRIP: u32 = 6;
-pub const ENT_COLLAPSE_OFFSETS: u32 = 7;
-pub const ENT_COUNT_ROWS: u32 = 8;
-pub const ENT_DISTINCT_KEY_ROW: u32 = 9;
-pub const ENT_COUNT_PRESENT_VARS: u32 = 10;
-pub const ENT_AFFINE_OF: u32 = 11;
-pub const ENT_DATE_TRUNC_BIN: u32 = 12;
-pub const ENT_DERIVE_OF: u32 = 13;
-pub const ENT_PART_TOP_ATTNO: u32 = 16;
-pub const ENT_PART_LEAF_ATTNO: u32 = 17;
-pub const ENT_PART_INDEX_AS_PARENT: u32 = 18;
-pub const ENT_PART_TABLE_ATTNOS: u32 = 19;
-pub const ENT_PART_LIVE_LEAVES: u32 = 20;
-pub const ENT_PART_COMPILE_ALL: u32 = 21;
-pub const ENT_PART_REL_OK: u32 = 22;
-pub const ENT_PART_FACT_PATHS: u32 = 23;
-pub const ENT_PART_GROUPS_END: u32 = 24;
-pub const ENT_COLS_COLUMN: u32 = 25;
-pub const ENT_COLS_DATUM: u32 = 26;
-pub const ENT_COLS_DOC: u32 = 27;
-pub const ENT_COLS_READ_COL: u32 = 28;
-pub const ENT_COLS_EXPR_COL: u32 = 29;
-pub const ENT_COLS_MEMBER: u32 = 30;
-pub const ENT_COLS_READ_OF: u32 = 31;
-pub const ENT_COLS_GEN_RAISES: u32 = 32;
-pub const ENT_COLS_PIPED_KEEPS: u32 = 33;
-pub const ENT_COLS_DERIVED: u32 = 34;
-pub const ENT_COLS_PG_DERIVED: u32 = 35;
-pub const ENT_COLS_REFUSED: u32 = 36;
-pub const ENT_COLS_JSON_VARS: u32 = 37;
-pub const ENT_QUAL_INDEX: u32 = 38;
-pub const ENT_QUAL_CONJUNCTS: u32 = 39;
-pub const ENT_QUAL_GUARDED: u32 = 40;
-pub const ENT_QUAL_COMPILE: u32 = 41;
+pub(crate) const ENT_UNION_PARTIALS: u32 = 1;
+pub(crate) const ENT_LATERAL_UNION: u32 = 2;
+pub(crate) const ENT_LATERAL_ARM_CASE: u32 = 3;
+pub(crate) const ENT_SHORT_MUTATOR: u32 = 4;
+pub(crate) const ENT_LEFT_PARTIALS: u32 = 5;
+pub(crate) const ENT_PK_STRIP: u32 = 6;
+pub(crate) const ENT_COLLAPSE_OFFSETS: u32 = 7;
+pub(crate) const ENT_COUNT_ROWS: u32 = 8;
+pub(crate) const ENT_DISTINCT_KEY_ROW: u32 = 9;
+pub(crate) const ENT_COUNT_PRESENT_VARS: u32 = 10;
+pub(crate) const ENT_AFFINE_OF: u32 = 11;
+pub(crate) const ENT_DATE_TRUNC_BIN: u32 = 12;
+pub(crate) const ENT_DERIVE_OF: u32 = 13;
+pub(crate) const ENT_PART_TOP_ATTNO: u32 = 16;
+pub(crate) const ENT_PART_LEAF_ATTNO: u32 = 17;
+pub(crate) const ENT_PART_INDEX_AS_PARENT: u32 = 18;
+pub(crate) const ENT_PART_TABLE_ATTNOS: u32 = 19;
+pub(crate) const ENT_PART_LIVE_LEAVES: u32 = 20;
+pub(crate) const ENT_PART_COMPILE_ALL: u32 = 21;
+pub(crate) const ENT_PART_REL_OK: u32 = 22;
+pub(crate) const ENT_PART_FACT_PATHS: u32 = 23;
+pub(crate) const ENT_PART_GROUPS_END: u32 = 24;
+pub(crate) const ENT_COLS_COLUMN: u32 = 25;
+pub(crate) const ENT_COLS_DATUM: u32 = 26;
+pub(crate) const ENT_COLS_DOC: u32 = 27;
+pub(crate) const ENT_COLS_READ_COL: u32 = 28;
+pub(crate) const ENT_COLS_EXPR_COL: u32 = 29;
+pub(crate) const ENT_COLS_MEMBER: u32 = 30;
+pub(crate) const ENT_COLS_READ_OF: u32 = 31;
+pub(crate) const ENT_COLS_GEN_RAISES: u32 = 32;
+pub(crate) const ENT_COLS_PIPED_KEEPS: u32 = 33;
+pub(crate) const ENT_COLS_DERIVED: u32 = 34;
+pub(crate) const ENT_COLS_PG_DERIVED: u32 = 35;
+pub(crate) const ENT_COLS_REFUSED: u32 = 36;
+pub(crate) const ENT_COLS_JSON_VARS: u32 = 37;
+pub(crate) const ENT_QUAL_INDEX: u32 = 38;
+pub(crate) const ENT_QUAL_CONJUNCTS: u32 = 39;
+pub(crate) const ENT_QUAL_GUARDED: u32 = 40;
+pub(crate) const ENT_QUAL_COMPILE: u32 = 41;
 
 /// Decoded `Query` primary fields.
 #[derive(Copy, Clone, Debug, Default)]
@@ -279,7 +277,7 @@ pub trait PlanHost {
 }
 
 /// Typed read/query helpers over [`PlanHost`].
-pub trait PlanHostOps: PlanHost {
+pub(crate) trait PlanHostOps: PlanHost {
     fn fetch_rte(&self, rtable: u64, rti: u32) -> Result<Option<(u64, RteHead)>, Self::Error> {
         if rtable == 0 || rti == 0 {
             return Ok(None);

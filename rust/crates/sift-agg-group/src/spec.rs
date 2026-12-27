@@ -42,15 +42,7 @@ pub enum AggKind {
 
 impl AggKind {
     #[inline]
-    pub const fn is_distinct(self) -> bool {
-        matches!(
-            self,
-            Self::CountDistinct | Self::SumDistinct | Self::AvgDistinct
-        )
-    }
-
-    #[inline]
-    pub const fn is_osa(self) -> bool {
+    pub(crate) const fn is_osa(self) -> bool {
         matches!(
             self,
             Self::Mode
@@ -75,47 +67,7 @@ pub struct KeySpec {
     pub nullable: bool,
 }
 
-impl KeySpec {
-    pub const fn i32_col(col_idx: usize) -> Self {
-        Self {
-            col_idx,
-            tag: VecTag::I32,
-            width: 4,
-            signed: true,
-            nullable: true,
-        }
-    }
-
-    pub const fn i64_col(col_idx: usize) -> Self {
-        Self {
-            col_idx,
-            tag: VecTag::I64,
-            width: 8,
-            signed: true,
-            nullable: true,
-        }
-    }
-
-    pub const fn bool_col(col_idx: usize) -> Self {
-        Self {
-            col_idx,
-            tag: VecTag::Bool,
-            width: 1,
-            signed: false,
-            nullable: true,
-        }
-    }
-
-    pub const fn str_col(col_idx: usize) -> Self {
-        Self {
-            col_idx,
-            tag: VecTag::Str,
-            width: 0,
-            signed: false,
-            nullable: true,
-        }
-    }
-}
+impl KeySpec {}
 
 /// One aggregate call specification inside a [`GroupSpec`].
 #[derive(Clone, Debug)]
@@ -150,20 +102,12 @@ impl AggCallSpec {
         Self::base(AggKind::CountStar, None, VecTag::I64)
     }
 
-    pub fn count_rows() -> Self {
-        Self::base(AggKind::CountRows, None, VecTag::I64)
-    }
-
     pub fn count(col: usize, arg_type: VecTag) -> Self {
         Self::base(AggKind::Count, Some(col), arg_type)
     }
 
     pub fn sum(col: usize, arg_type: VecTag) -> Self {
         Self::base(AggKind::Sum, Some(col), arg_type)
-    }
-
-    pub fn avg(col: usize, arg_type: VecTag) -> Self {
-        Self::base(AggKind::Avg, Some(col), arg_type)
     }
 
     pub fn min(col: usize, arg_type: VecTag) -> Self {
@@ -176,32 +120,6 @@ impl AggCallSpec {
 
     pub fn count_distinct(col: usize, arg_type: VecTag) -> Self {
         Self::base(AggKind::CountDistinct, Some(col), arg_type)
-    }
-
-    pub fn sum_distinct(col: usize, arg_type: VecTag) -> Self {
-        Self::base(AggKind::SumDistinct, Some(col), arg_type)
-    }
-
-    pub fn avg_distinct(col: usize, arg_type: VecTag) -> Self {
-        Self::base(AggKind::AvgDistinct, Some(col), arg_type)
-    }
-
-    pub fn string_agg(col: usize, delimiter: impl Into<Vec<u8>>) -> Self {
-        let mut s = Self::base(AggKind::StringAgg, Some(col), VecTag::Str);
-        s.delimiter = Some(delimiter.into());
-        s
-    }
-
-    pub fn arg_ext(kind: AggKind, val_col: usize, cmp_col: usize, val_type: VecTag) -> Self {
-        let mut s = Self::base(kind, Some(val_col), val_type);
-        s.arg2_col = Some(cmp_col);
-        s
-    }
-
-    pub fn grouping(cols: Vec<usize>) -> Self {
-        let mut s = Self::base(AggKind::Grouping, None, VecTag::I64);
-        s.grouping_cols = cols;
-        s
     }
 
     pub fn osa(kind: AggKind, col: usize, arg_type: VecTag) -> Self {
@@ -226,31 +144,6 @@ impl AggCallSpec {
             tdigest_compression: 200.0,
         }
     }
-
-    pub const fn with_filter(mut self, filter_idx: usize) -> Self {
-        self.filter_idx = Some(filter_idx);
-        self
-    }
-
-    pub const fn with_scale(mut self, scale: i16) -> Self {
-        self.scale = scale;
-        self
-    }
-
-    pub const fn with_fraction(mut self, q: f64) -> Self {
-        self.osa_fraction = Some(q);
-        self
-    }
-
-    pub const fn with_desc(mut self, desc: bool) -> Self {
-        self.osa_desc = desc;
-        self
-    }
-
-    pub fn with_hypothetical(mut self, val: GroupVal) -> Self {
-        self.hypothetical_arg = Some(val);
-        self
-    }
 }
 
 /// Sort key target inside a [`GroupRow`].
@@ -269,23 +162,7 @@ pub struct SortKeySpec {
     pub nulls_first: bool,
 }
 
-impl SortKeySpec {
-    pub const fn asc_key(idx: usize) -> Self {
-        Self {
-            target: SortTarget::Key(idx),
-            desc: false,
-            nulls_first: false,
-        }
-    }
-
-    pub const fn desc_agg(idx: usize) -> Self {
-        Self {
-            target: SortTarget::Agg(idx),
-            desc: true,
-            nulls_first: true,
-        }
-    }
-}
+impl SortKeySpec {}
 
 /// Top-level plan configuration for [`crate::group::AggGroup`].
 #[derive(Clone, Debug)]
@@ -327,21 +204,6 @@ impl GroupSpec {
             enable_compact: true,
             prefer_frozen_rows: false,
         }
-    }
-
-    /// Returns the effective list of grouping-set key bitmasks.
-    pub fn effective_sets(&self) -> Vec<u64> {
-        if !self.grouping_sets.is_empty() {
-            return self.grouping_sets.clone();
-        }
-        let all_mask = if self.keys.len() >= 64 {
-            u64::MAX
-        } else if self.keys.is_empty() {
-            0
-        } else {
-            (1u64 << self.keys.len()) - 1
-        };
-        vec![all_mask]
     }
 }
 
@@ -388,7 +250,7 @@ impl GroupVal {
     }
 
     /// Total ordering matching PostgreSQL value comparison (`NaN == NaN > +Inf`, `-0.0 == +0.0`).
-    pub fn cmp_non_null(&self, other: &Self) -> Ordering {
+    pub(crate) fn cmp_non_null(&self, other: &Self) -> Ordering {
         match (self, other) {
             (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
             (Self::I32(a), Self::I32(b)) => a.cmp(b),

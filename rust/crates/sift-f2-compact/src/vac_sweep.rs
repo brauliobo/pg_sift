@@ -30,7 +30,7 @@ pub struct SweepInputs {
 
 impl SweepInputs {
     #[must_use]
-    pub const fn owes_compactions(&self) -> bool {
+    pub(crate) const fn owes_compactions(&self) -> bool {
         eval_lookup_compact_owed(
             self.has_preagg,
             self.has_list_lookup,

@@ -8,7 +8,6 @@ use crate::le;
 use crate::lookup::{
     SIFT_PGRP_HDR_BYTES, SIFT_PGRP_KEYS_OFF, SIFT_PGRP_MASK_OFF, SIFT_PREAGG_MAX_DIMS, group_dims,
 };
-use crate::lookup_deps_writer::DepsSlot;
 
 pub const SIFT_LOOKUP_RAW_MAGIC: u32 = 0x4357_4152;
 pub const SIFT_LOOKUP_RAW_VERSION: u16 = 1;
@@ -193,7 +192,7 @@ pub fn order_copied_dims_cells(
 
 /// Encodes an unsigned LEB128 varint into `out`.
 #[inline]
-pub fn put_uvarint(out: &mut Vec<u8>, mut v: u64) {
+pub(crate) fn put_uvarint(out: &mut Vec<u8>, mut v: u64) {
     while v >= 0x80 {
         out.push((v as u8) | 0x80);
         v >>= 7;
@@ -203,7 +202,7 @@ pub fn put_uvarint(out: &mut Vec<u8>, mut v: u64) {
 
 /// Encodes a zigzag-encoded signed varint into `out`.
 #[inline]
-pub fn put_svarint(out: &mut Vec<u8>, v: i64) {
+pub(crate) fn put_svarint(out: &mut Vec<u8>, v: i64) {
     let zz = ((v as u64) << 1) ^ ((v >> 63) as u64);
     put_uvarint(out, zz);
 }
@@ -239,23 +238,4 @@ pub fn serialize_deps_string_pool(strings: &[&[u8]], cur_section_off: u64) -> Ve
     out.extend_from_slice(&pool_off.to_le_bytes());
     out.extend_from_slice(&pool_len.to_le_bytes());
     out
-}
-
-/// Relocates granule slot offsets by `dir_end` and marks empty slots `SIFT_LDEP_SLOT_BYPASS`.
-pub fn finalize_deps_slot_offsets(slots: &mut [DepsSlot], dir_end: u32) {
-    for s in slots {
-        if s.flags == 0 {
-            s.flags = SIFT_LDEP_SLOT_BYPASS;
-            continue;
-        }
-        if s.fk_codec == SIFT_LDEP_CODEC_FIXED64 && s.nfks > 0 {
-            s.fk_off = s.fk_off.wrapping_add(dir_end);
-        }
-        if s.map_codec == SIFT_LDEP_CODEC_FIXED64 && s.nmaps > 0 {
-            s.map_off = s.map_off.wrapping_add(dir_end);
-        }
-        if s.refs_len > 0 {
-            s.refs_off = s.refs_off.wrapping_add(dir_end);
-        }
-    }
 }

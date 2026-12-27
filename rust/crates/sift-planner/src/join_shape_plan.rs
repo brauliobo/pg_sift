@@ -13,10 +13,10 @@ pub const SAGG_J_ANTI_EQUI: u32 = 4;
 pub const SAGG_J_RANGE_SMALL: u32 = 5;
 pub const SAGG_J_RIGHT_EQUI: u32 = 6;
 pub const SAGG_J_FULL_EQUI: u32 = 7;
-pub const SAGG_J_RANGE_SEMI: u32 = 8;
-pub const SAGG_J_RANGE_ANTI: u32 = 9;
-pub const SAGG_J_RANGE_RIGHT: u32 = 10;
-pub const SAGG_J_RIGHT_ANTI: u32 = 11;
+pub(crate) const SAGG_J_RANGE_SEMI: u32 = 8;
+pub(crate) const SAGG_J_RANGE_ANTI: u32 = 9;
+pub(crate) const SAGG_J_RANGE_RIGHT: u32 = 10;
+pub(crate) const SAGG_J_RIGHT_ANTI: u32 = 11;
 
 /// Sorted set of PostgreSQL `Index` relids (handles arbitrary relids > 64).
 #[derive(Clone, Eq, PartialEq, Debug, Default)]
@@ -66,7 +66,7 @@ impl RelSet {
         }
     }
 
-    pub fn is_subset(&self, other: &Self) -> bool {
+    pub(crate) fn is_subset(&self, other: &Self) -> bool {
         let mut j = 0usize;
         for &x in &self.0 {
             while j < other.0.len() && other.0[j] < x {
@@ -100,7 +100,7 @@ impl RelSet {
         Self(out)
     }
 
-    pub fn union_assign(&mut self, other: &Self) {
+    pub(crate) fn union_assign(&mut self, other: &Self) {
         *self = self.union(other);
     }
 
@@ -136,7 +136,7 @@ impl RelSet {
         Self(out)
     }
 
-    pub fn difference_assign(&mut self, other: &Self) {
+    pub(crate) fn difference_assign(&mut self, other: &Self) {
         *self = self.difference(other);
     }
 }

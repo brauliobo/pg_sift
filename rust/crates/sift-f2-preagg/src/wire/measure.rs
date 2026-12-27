@@ -35,32 +35,32 @@ impl PreaggMeasure {
     }
 
     #[inline]
-    pub const fn is_default(&self, kind: MeasKind) -> bool {
+    pub(crate) const fn is_default(&self, kind: MeasKind) -> bool {
         self.count_nonnull == 0 && self.flags == kind.default_flags() && self.scale_or_special == 0
     }
 
     #[inline]
-    pub const fn is_float(&self) -> bool {
+    pub(crate) const fn is_float(&self) -> bool {
         (self.flags & SIFT_PM_IS_FLOAT) != 0
     }
 
     #[inline]
-    pub const fn sum_lo_i(&self) -> i64 {
+    pub(crate) const fn sum_lo_i(&self) -> i64 {
         self.words[0] as i64
     }
 
     #[inline]
-    pub const fn sum_hi_i(&self) -> i64 {
+    pub(crate) const fn sum_hi_i(&self) -> i64 {
         self.words[1] as i64
     }
 
     #[inline]
-    pub const fn min_i(&self) -> i64 {
+    pub(crate) const fn min_i(&self) -> i64 {
         self.words[2] as i64
     }
 
     #[inline]
-    pub const fn max_i(&self) -> i64 {
+    pub(crate) const fn max_i(&self) -> i64 {
         self.words[3] as i64
     }
 
@@ -70,27 +70,22 @@ impl PreaggMeasure {
     }
 
     #[inline]
-    pub const fn sum_i128(&self) -> i128 {
-        ((self.words[1] as i128) << 64) | (self.words[0] as u128 as i128)
-    }
-
-    #[inline]
-    pub const fn sum_hi_f(&self) -> f64 {
+    pub(crate) const fn sum_hi_f(&self) -> f64 {
         f64::from_bits(self.words[0])
     }
 
     #[inline]
-    pub const fn sum_lo_f(&self) -> f64 {
+    pub(crate) const fn sum_lo_f(&self) -> f64 {
         f64::from_bits(self.words[1])
     }
 
     #[inline]
-    pub const fn min_f(&self) -> f64 {
+    pub(crate) const fn min_f(&self) -> f64 {
         f64::from_bits(self.words[2])
     }
 
     #[inline]
-    pub const fn max_f(&self) -> f64 {
+    pub(crate) const fn max_f(&self) -> f64 {
         f64::from_bits(self.words[3])
     }
 
@@ -105,12 +100,12 @@ impl PreaggMeasure {
     }
 
     #[inline]
-    pub const fn extreme_count(&self, shift: u32) -> u32 {
+    pub(crate) const fn extreme_count(&self, shift: u32) -> u32 {
         (self.flags >> shift) & SIFT_PM_COUNT_MASK
     }
 
     #[inline]
-    pub fn set_extreme_count(&mut self, shift: u32, count: u32) {
+    pub(crate) fn set_extreme_count(&mut self, shift: u32, count: u32) {
         let clamped = count.min(SIFT_PM_COUNT_MASK);
         self.flags = (self.flags & !(SIFT_PM_COUNT_MASK << shift)) | (clamped << shift);
     }
@@ -237,7 +232,7 @@ impl PreaggMeasure {
     }
 
     /// Retracts a single finite float value (`sift_preagg_sub_f8`).
-    pub fn sub_f8(&mut self, v: f64, track_sum: bool) -> bool {
+    pub(crate) fn sub_f8(&mut self, v: f64, track_sum: bool) -> bool {
         let eq_min = v.to_bits() == self.words[2];
         let eq_max = v.to_bits() == self.words[3];
         let min_c = self.extreme_count(SIFT_PM_COUNT_SHIFT_MIN);
@@ -379,7 +374,7 @@ impl PreaggMeasure {
     }
 
     /// Exact integer/num64 subtraction (`subtract_measure_i64` in `merge.c`).
-    pub fn subtract_i64(&mut self, rm: &Self) -> bool {
+    pub(crate) fn subtract_i64(&mut self, rm: &Self) -> bool {
         if self.is_float() || rm.is_float() {
             return false;
         }

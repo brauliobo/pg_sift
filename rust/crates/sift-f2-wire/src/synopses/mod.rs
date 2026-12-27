@@ -1,11 +1,7 @@
 //! Block 0 inline planner synopsis wire codecs (`PCSY`, `CPSY`, `SPSY`).
 
-pub mod cpsy;
-pub mod pcsy;
 pub mod spsy;
 
-pub use cpsy::*;
-pub use pcsy::*;
 pub use spsy::*;
 
 use crate::page::crc32c;

@@ -102,7 +102,7 @@ impl RescanBound {
 /// Binary searches `[a, b)` for the first row index whose key is not before `v`
 /// under `desc` and `strict` (`rescan_cache.c:first_not_before`).
 #[inline]
-pub fn rescan_first_not_before<F>(
+pub(crate) fn rescan_first_not_before<F>(
     mut a: usize,
     mut b: usize,
     v: i64,

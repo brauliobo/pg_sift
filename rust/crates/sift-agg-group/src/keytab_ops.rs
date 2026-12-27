@@ -30,7 +30,7 @@ pub fn keytab_hash_key(words: &[u64], str_col: bool, str_bytes: Option<&[u8]>) -
 /// Extracts the 0-based entry index from an occupied slot word (`s != 0`).
 #[inline]
 #[must_use]
-pub const fn keytab_slot_id(s: u64) -> u32 {
+pub(crate) const fn keytab_slot_id(s: u64) -> u32 {
     (s as u32) - 1
 }
 

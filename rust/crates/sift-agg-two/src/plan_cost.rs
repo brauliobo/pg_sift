@@ -7,11 +7,7 @@ use sift_abi::agg::{
 };
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, NUMERICOID};
 
-/// `TwoArmRead` discriminants matching `src/agg/two/ffi.h`.
-pub const ARM_READ_PG: u32 = 0;
-pub const ARM_READ_SCOPE: u32 = 1;
 pub const ARM_READ_STORED: u32 = 2;
-pub const ARM_READ_RAW: u32 = 3;
 
 /// `TwoDimKind` discriminants matching `src/agg/two/ffi.h`.
 pub const DIM_KIND_INNER: i32 = 0;
@@ -41,7 +37,6 @@ pub const ARM_CELL_MISSING: u8 = 1;
 pub const ARM_CELL_AGGREF: u8 = 2;
 pub const ARM_CELL_ROW_ID: u8 = 3;
 pub const ARM_CELL_GROUPED: u8 = 4;
-pub const ARM_CELL_OTHER: u8 = 5;
 
 /// `sift_two_plan_sort` disposition codes.
 pub const SORT_KEEP_GROUP: u8 = 0;
@@ -556,31 +551,4 @@ pub fn join_dims_within_budget(
         }
     }
     true
-}
-
-/// Computes the target `(varno, varattno)` for `dim_vars_mutator` (`src/agg/two/spine.c`).
-#[inline]
-#[must_use]
-pub const fn remap_dim_var(
-    d: i32,
-    outer_dim: i32,
-    earlier_inner: bool,
-    offset: i32,
-    resno: i16,
-    outer_var: u32,
-    inner_var: u32,
-) -> Option<(u32, i16)> {
-    if outer_dim >= 0 && d != outer_dim && !(earlier_inner && d < outer_dim) {
-        return None;
-    }
-    let local = outer_dim >= 0 && d == outer_dim;
-    let varno = if local {
-        outer_var
-    } else if outer_dim >= 0 {
-        inner_var
-    } else {
-        outer_var
-    };
-    let attno = (if local { 0 } else { offset }) + (resno as i32);
-    Some((varno, attno as i16))
 }

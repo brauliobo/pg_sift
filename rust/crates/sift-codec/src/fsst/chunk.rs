@@ -2,23 +2,19 @@
 //! checkpoint reader, and compressed equality / IN / prefix filtering.
 
 use sift_abi::align::align8;
-use std::collections::HashSet;
 
 use sift_host::{Host, SiftError};
 
 use crate::chunk::{CcChunk, CcKind, encode_chunk};
-use crate::kernels::{bit_words, set_zeros};
 use crate::policy::CcPolicy;
 use crate::{corrupt, pad8, put_u32_le, read_u32_le};
 
 use super::FsstTable;
 
-/// Granule chunk encoding tag (`SIFT_CENC_STR_FSST = 21`).
-pub const CENC_STR_FSST: u16 = 21;
 /// Rows per sparse FSST checkpoint frame (`SIFT_FSST_CHECKPOINT_ROWS`).
-pub const FSST_CHECKPOINT_ROWS: u32 = 256;
+pub(crate) const FSST_CHECKPOINT_ROWS: u32 = 256;
 /// Magic word at `index[0]` of the sparse checkpoint array (`"FSCP"`).
-pub const FSST_CHECKPOINT_MAGIC: u32 = 0x4653_4350;
+pub(crate) const FSST_CHECKPOINT_MAGIC: u32 = 0x4653_4350;
 
 /// Encodes `strings` into an `SIFT_CENC_STR_FSST` chunk body with optional
 /// inline symbol table and `FSCP` 256-row sparse checkpoints (`put_fsst` / `put_fsst_payload`).
@@ -93,6 +89,7 @@ pub fn encode_fsst_chunk<H: Host>(
 
 /// Validated reader for an `SIFT_CENC_STR_FSST` chunk (`SiftFsstChunk`).
 #[derive(Debug)]
+#[allow(dead_code)]
 pub struct FsstChunk<'a> {
     table: TableRef<'a>,
     lens: CcChunk<'a>,
@@ -206,21 +203,6 @@ impl<'a> FsstChunk<'a> {
     #[inline]
     pub fn nrows(&self) -> u32 {
         self.lens.nrows()
-    }
-
-    #[inline]
-    pub const fn raw_bytes(&self) -> u32 {
-        self.raw_bytes
-    }
-
-    #[inline]
-    pub const fn coded_bytes(&self) -> u32 {
-        self.coded_bytes
-    }
-
-    #[inline]
-    pub fn has_checkpoints(&self) -> bool {
-        self.checkpoints.is_some()
     }
 
     fn frame_offsets(&self, frame: usize, cnt: u32) -> Result<Vec<u32>, SiftError> {
@@ -378,197 +360,5 @@ impl<'a> FsstChunk<'a> {
             out_off.push(out_bytes.len() as u32);
         }
         Ok((out_bytes, out_off))
-    }
-
-    fn probe_offsets(&self, probe: &[u64]) -> Result<(Vec<u32>, Vec<u32>), SiftError> {
-        let nn = self.nrows();
-        let Some(cp) = &self.checkpoints else {
-            return self.all_offsets();
-        };
-        let nframes = cp.len();
-        let words = bit_words(nn);
-        let mut touched_frames = Vec::new();
-        for fr in 0..nframes {
-            let w0 = fr * ((FSST_CHECKPOINT_ROWS / 64) as usize);
-            let w1 = (w0 + ((FSST_CHECKPOINT_ROWS / 64) as usize)).min(words);
-            if probe[w0..w1].iter().any(|&w| w != 0) {
-                touched_frames.push(fr);
-            }
-        }
-        if touched_frames.is_empty() {
-            return Ok((vec![0; nn as usize + 1], vec![0; nn as usize]));
-        }
-        if touched_frames.len() * 2 >= nframes {
-            return self.all_offsets();
-        }
-        let mut off = vec![0u32; nn as usize + 1];
-        let mut clen = vec![0u32; nn as usize];
-        for fr in touched_frames {
-            let base = (fr as u32) * FSST_CHECKPOINT_ROWS;
-            let cnt = FSST_CHECKPOINT_ROWS.min(nn - base);
-            let end_off = if fr + 1 < nframes {
-                cp[fr + 1]
-            } else {
-                self.coded_bytes
-            };
-            let foff = self.frame_offsets(fr, cnt)?;
-            if foff[cnt as usize] != end_off {
-                return Err(corrupt(
-                    "the coded string lengths do not match their checkpoint",
-                ));
-            }
-            for j in 0..(cnt as usize) {
-                let k = (base as usize) + j;
-                off[k] = foff[j];
-                clen[k] = foff[j + 1] - foff[j];
-            }
-            off[(base + cnt) as usize] = foff[cnt as usize];
-        }
-        Ok((off, clen))
-    }
-
-    /// Compressed equality filter `str == needle` without full decode.
-    fn probe_by_len_range(
-        &self,
-        lo: i64,
-        hi: i64,
-        live: Option<&[u64]>,
-        bits: &mut [u64],
-        mut matches: impl FnMut(usize, u32) -> bool,
-    ) -> Result<(), SiftError> {
-        let nn = self.nrows();
-        let nw = bit_words(nn);
-        if bits.len() < nw {
-            return Err(corrupt("FSST filter bitmap too small"));
-        }
-        if let Some(l) = live
-            && l.len() < nw
-        {
-            return Err(corrupt("FSST live bitmap too small"));
-        }
-        set_zeros(bits, nn);
-        if nn == 0 || lo > hi {
-            return Ok(());
-        }
-        let mut probe = vec![0u64; nw];
-        self.lens.filter_live(lo, hi, live, &mut probe)?;
-        if let Some(l) = live {
-            for (p, &lv) in probe.iter_mut().zip(l.iter()) {
-                *p &= lv;
-            }
-        }
-        if probe.iter().all(|&w| w == 0) {
-            return Ok(());
-        }
-        let (off, clen) = self.probe_offsets(&probe)?;
-        for (w, &word) in probe.iter().enumerate() {
-            let mut b = word;
-            while b != 0 {
-                let bit = b.trailing_zeros() as usize;
-                b &= b - 1;
-                let k = w * 64 + bit;
-                if matches(off[k] as usize, clen[k]) {
-                    bits[w] |= 1u64 << bit;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    pub fn filter_eq(
-        &self,
-        needle: &[u8],
-        live: Option<&[u64]>,
-        bits: &mut [u64],
-    ) -> Result<(), SiftError> {
-        let mut enc = Vec::new();
-        let elen = self.table().encode(needle, &mut enc) as u32;
-        self.probe_by_len_range(i64::from(elen), i64::from(elen), live, bits, |s, el| {
-            el as usize == enc.len() && &self.coded[s..s + (el as usize)] == enc.as_slice()
-        })
-    }
-
-    /// Compressed IN filter `str IN needles` without full decode.
-    pub fn filter_in(
-        &self,
-        needles: &[&[u8]],
-        live: Option<&[u64]>,
-        bits: &mut [u64],
-    ) -> Result<(), SiftError> {
-        if needles.is_empty() {
-            return self.probe_by_len_range(1, 0, live, bits, |_, _| false);
-        }
-        let mut enc_set: HashSet<Vec<u8>> = HashSet::with_capacity(needles.len());
-        let mut min_elen = u32::MAX;
-        let mut max_elen = 0u32;
-        let mut len_mask = 0u64;
-        let mut has_long = false;
-
-        for &n in needles {
-            let mut buf = Vec::new();
-            let el = self.table().encode(n, &mut buf) as u32;
-            min_elen = min_elen.min(el);
-            max_elen = max_elen.max(el);
-            if el < 64 {
-                len_mask |= 1u64 << el;
-            } else {
-                has_long = true;
-            }
-            enc_set.insert(buf);
-        }
-
-        self.probe_by_len_range(
-            i64::from(min_elen),
-            i64::from(max_elen),
-            live,
-            bits,
-            |s, el| {
-                let ok_len = if el < 64 {
-                    ((len_mask >> el) & 1) != 0
-                } else {
-                    has_long
-                };
-                ok_len && enc_set.contains(&self.coded[s..s + (el as usize)])
-            },
-        )
-    }
-
-    /// Compressed prefix filter `str.starts_with(prefix)`.
-    pub fn filter_prefix(
-        &self,
-        prefix: &[u8],
-        live: Option<&[u64]>,
-        bits: &mut [u64],
-    ) -> Result<(), SiftError> {
-        let (enc, raw_covered) = self.table().encode_safe_prefix(prefix);
-        let elen = enc.len();
-        let tail = &prefix[raw_covered..];
-        let mut tail_buf = Vec::new();
-        self.probe_by_len_range(elen as i64, i64::MAX, live, bits, |s, el| {
-            let el = el as usize;
-            if el < elen || &self.coded[s..s + elen] != enc.as_slice() {
-                return false;
-            }
-            if tail.is_empty() {
-                return true;
-            }
-            let rem = el - elen;
-            let take = rem.min(2 * tail.len());
-            tail_buf.clear();
-            let decoded_ok = match self
-                .table()
-                .decode(&self.coded[s + elen..s + elen + take], &mut tail_buf)
-            {
-                Ok(_) => true,
-                Err(_) if take < rem => {
-                    tail_buf.clear();
-                    self.table()
-                        .decode(&self.coded[s + elen..s + elen + take + 1], &mut tail_buf)
-                        .is_ok()
-                }
-                Err(_) => false,
-            };
-            decoded_ok && tail_buf.len() >= tail.len() && &tail_buf[..tail.len()] == tail
-        })
     }
 }

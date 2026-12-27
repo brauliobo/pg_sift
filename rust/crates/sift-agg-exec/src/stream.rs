@@ -43,16 +43,6 @@ impl SiftStreamSpec {
             emit_chunk_rows: VEC_LEN,
         }
     }
-
-    pub fn with_bins(mut self, bins: Vec<StreamKeyBin>) -> Self {
-        self.key_bins = bins;
-        self
-    }
-
-    pub fn with_filters(mut self, filters: Vec<FilterClause>) -> Self {
-        self.filters = filters;
-        self
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

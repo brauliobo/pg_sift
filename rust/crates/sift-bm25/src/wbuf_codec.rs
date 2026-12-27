@@ -3,17 +3,17 @@
 
 use sift_abi::align::align4;
 /// Flag in the 16-bit inline-position header indicating a presence bitmap follows.
-pub const WBUF_POS_HAS_EMPTY: u16 = 0x4000;
+pub(crate) const WBUF_POS_HAS_EMPTY: u16 = 0x4000;
 /// Mask for inline-position payload length in the 16-bit header.
-pub const WBUF_POS_LEN_MASK: u16 = 0x3fff;
+pub(crate) const WBUF_POS_LEN_MASK: u16 = 0x3fff;
 /// Byte size of `SiftWbufDocData` header (`core/f1/page.h`).
-pub const WBUF_DOC_HDR_SIZE: usize = 16;
+pub(crate) const WBUF_DOC_HDR_SIZE: usize = 16;
 
 /// Computes the two bit positions for `hash` in a bloom filter of `nwords` 64-bit words
 /// (where `nwords` is a positive power of two).
 #[inline]
 #[must_use]
-pub const fn wbuf_bloom_probes(nwords: usize, hash: u32) -> (usize, usize) {
+pub(crate) const fn wbuf_bloom_probes(nwords: usize, hash: u32) -> (usize, usize) {
     let bits = (nwords as u32) * 64;
     let mask = bits - 1;
     let shift = 31 - bits.leading_zeros();
@@ -44,31 +44,31 @@ pub fn wbuf_bloom_add(bloom: &mut [u64], hash: u32) {
 
 #[inline]
 #[must_use]
-pub const fn wbuf_fdl_bytes(nfields: usize) -> usize {
+pub(crate) const fn wbuf_fdl_bytes(nfields: usize) -> usize {
     align4(nfields * 2)
 }
 
 #[inline]
 #[must_use]
-pub const fn wbuf_pos_bmap_bytes(nterms: usize, has_empty: bool) -> usize {
+pub(crate) const fn wbuf_pos_bmap_bytes(nterms: usize, has_empty: bool) -> usize {
     if has_empty { nterms.div_ceil(8) } else { 0 }
 }
 
 #[inline]
 #[must_use]
-pub const fn wbuf_rec_raw_size(nterms: usize, term_bytes: usize, nfields: usize) -> usize {
+pub(crate) const fn wbuf_rec_raw_size(nterms: usize, term_bytes: usize, nfields: usize) -> usize {
     WBUF_DOC_HDR_SIZE + wbuf_fdl_bytes(nfields) + nterms * 6 + term_bytes
 }
 
 #[inline]
 #[must_use]
-pub const fn wbuf_rec_size(nterms: usize, term_bytes: usize, nfields: usize) -> usize {
+pub(crate) const fn wbuf_rec_size(nterms: usize, term_bytes: usize, nfields: usize) -> usize {
     align4(wbuf_rec_raw_size(nterms, term_bytes, nfields))
 }
 
 #[inline]
 #[must_use]
-pub const fn wbuf_rec_size_pos(
+pub(crate) const fn wbuf_rec_size_pos(
     nterms: usize,
     term_bytes: usize,
     nfields: usize,
@@ -94,7 +94,7 @@ pub struct WbufTermSize {
 impl WbufTermSize {
     #[inline]
     #[must_use]
-    pub const fn inline_pos_len(self) -> u16 {
+    pub(crate) const fn inline_pos_len(self) -> u16 {
         if self.has_pos_ptr && self.pos_len <= WBUF_POS_LEN_MASK as u32 {
             self.pos_len as u16
         } else {

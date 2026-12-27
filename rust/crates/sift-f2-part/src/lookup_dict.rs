@@ -8,8 +8,7 @@ use sift_granule::key_row_present;
 
 use crate::lookup_codecs::lookup_dict_write_wire;
 
-pub const DERIVED_DICT_BYTES: u64 = 32u64 << 20;
-pub const DERIVED_LOOKUP_MAX_KEYS: usize = 8;
+pub(crate) const DERIVED_DICT_BYTES: u64 = 32u64 << 20;
 
 /// Bounded per-build string dictionary builder replacing PG `HTAB` + `SiftPartBuf`
 /// in `build.c` and `raw_cube.c`.
@@ -208,7 +207,7 @@ pub fn btree_last_distinct_key(keys: &[i8]) -> i32 {
 /// Computes the base journal attribute mask for a lookup table from header attnums
 /// (`lookup_attrs_mask` in `src/col/f2/lookup/read.c`).
 #[inline]
-pub const fn journal_attr_bit(att: i16) -> u64 {
+pub(crate) const fn journal_attr_bit(att: i16) -> u64 {
     if att > 0 && att <= 64 {
         1u64 << ((att - 1) as u32)
     } else {

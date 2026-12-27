@@ -66,7 +66,7 @@ pub struct BlockSlot<Blk> {
 }
 
 /// Moves `key` to the back (MRU) of `lru`.
-pub fn touch_lru<K: PartialEq>(lru: &mut VecDeque<K>, key: K) {
+pub(crate) fn touch_lru<K: PartialEq>(lru: &mut VecDeque<K>, key: K) {
     if lru.back() != Some(&key) {
         lru.retain(|k| k != &key);
         lru.push_back(key);
@@ -122,10 +122,6 @@ impl<Gb, Pin, Entry, Off, Bytes, F8, Blk> GCacheCore<Gb, Pin, Entry, Off, Bytes,
     #[must_use]
     pub fn g_get(&self, key: &GranuleCacheKey) -> Option<&GranuleSlot<Gb, Pin, Entry>> {
         self.g_map.get(key)
-    }
-
-    pub fn g_get_mut(&mut self, key: &GranuleCacheKey) -> Option<&mut GranuleSlot<Gb, Pin, Entry>> {
-        self.g_map.get_mut(key)
     }
 
     pub fn g_values(&self) -> impl Iterator<Item = &GranuleSlot<Gb, Pin, Entry>> {
@@ -340,11 +336,6 @@ impl<H> PagePdelLru<H> {
             lru: VecDeque::new(),
             bytes: 0,
         }
-    }
-
-    #[must_use]
-    pub fn total_bytes(&self) -> usize {
-        self.bytes
     }
 
     #[must_use]

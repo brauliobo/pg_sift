@@ -14,40 +14,6 @@ pub const fn plan_window_bytes(
     (partdir_max_level + 4) * blcksz + stream_fixed
 }
 
-/// Updates stream peak bytes and returns `true` if peak stays within `budget_bytes`.
-#[inline]
-pub fn stream_charge_check(
-    peak: &mut usize,
-    allocated: usize,
-    stream_fixed: usize,
-    budget_bytes: usize,
-) -> bool {
-    let next = allocated.saturating_add(stream_fixed);
-    if next > *peak {
-        *peak = next;
-    }
-    *peak <= budget_bytes
-}
-
-/// Coalesces contiguous wanted granules in `[first, end)` into `(g_base, ngranules)` spans.
-pub fn coalesce_routed_spans(first: u32, end: u32, wants: impl Fn(u32) -> bool) -> Vec<(u32, u32)> {
-    let mut spans = Vec::new();
-    let mut cur = first;
-    while cur < end {
-        if !wants(cur) {
-            cur += 1;
-            continue;
-        }
-        let mut next = cur + 1;
-        while next < end && wants(next) {
-            next += 1;
-        }
-        spans.push((cur, next - cur));
-        cur = next;
-    }
-    spans
-}
-
 /// Computes `SIFT_PAR_PART_ALL_VISIBLE | SIFT_PAR_PART_HAS_PEND_DEL` flags for a part unit.
 #[inline]
 pub const fn par_part_flags(

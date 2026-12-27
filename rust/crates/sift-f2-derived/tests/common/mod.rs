@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use sift_f2_derived::{DerivedRecord, Lz4Codec, PartDesc, SiftDerivedEpoch};
+use sift_f2_derived::{DerivedRecord, PartDesc, SiftDerivedEpoch};
 use sift_f2_wire::caps::{SIFT_DERIVED_GRANULE_PAYLOAD, SiftDerivedLinkEntry};
 use sift_host::SiftError;
 
@@ -9,53 +9,6 @@ use sift_host::SiftError;
 /// `ShadowDisk` & `StandbyView` with real compression and full O(1) lifecycle checks.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct PureLz4;
-
-impl Lz4Codec for PureLz4 {
-    fn lz4_compress(&self, src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
-        lz4_block_compress(src, dst)
-    }
-
-    fn lz4_decompress(&self, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
-        lz4_block_decompress(src, dst)
-    }
-}
-
-pub fn make_record(src_gen: u64, derived_gen: u64, header_blk: u32, nrows: u64) -> DerivedRecord {
-    DerivedRecord {
-        link: SiftDerivedLinkEntry {
-            src_gen,
-            derived_gen,
-            src_dv_gen: 0,
-            src_ndead: 0,
-            flags: 0,
-        },
-        part: PartDesc::new_derived_payload(derived_gen, header_blk, nrows, nrows * 64, 4),
-        granule: 0,
-        payload_slice: 0,
-        lookup_stamp: Default::default(),
-    }
-}
-
-pub fn make_granule_record(
-    src_gen: u64,
-    derived_gen: u64,
-    granule: u32,
-    header_blk: u32,
-) -> DerivedRecord {
-    DerivedRecord {
-        link: SiftDerivedLinkEntry {
-            src_gen,
-            derived_gen,
-            src_dv_gen: 0,
-            src_ndead: 0,
-            flags: SIFT_DERIVED_GRANULE_PAYLOAD,
-        },
-        part: PartDesc::new_derived_payload(derived_gen, header_blk, 1024, 4096, 1),
-        granule,
-        payload_slice: 0,
-        lookup_stamp: Default::default(),
-    }
-}
 
 pub fn make_epoch(part_id: u32, src_gen: u64, dv_gen: u64, ndead: u64) -> SiftDerivedEpoch {
     SiftDerivedEpoch {

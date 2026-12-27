@@ -14,27 +14,27 @@ use sift_abi::varint::zigzag;
 use crate::{SIFT_FIELD_BASE, SIFT_MAX_DL};
 
 /// Log2 of one slice-pool block size (64 KiB).
-pub const INV_POOL_SHIFT: u32 = 16;
+pub(crate) const INV_POOL_SHIFT: u32 = 16;
 /// Byte size of one slice-pool block (64 KiB).
 pub const INV_POOL_BLOCK: usize = 1 << INV_POOL_SHIFT;
 /// Number of slice-chain growth levels.
-pub const INV_NLEVELS: usize = 8;
+pub(crate) const INV_NLEVELS: usize = 8;
 /// Byte sizes for slice-chain levels 0..7.
-pub const INV_SLICE_SIZE: [u32; INV_NLEVELS] = [16, 32, 64, 128, 256, 512, 1024, 2048];
+pub(crate) const INV_SLICE_SIZE: [u32; INV_NLEVELS] = [16, 32, 64, 128, 256, 512, 1024, 2048];
 /// Sentinel bit in `SiftTermFreq.ref` marking an unseen term slot.
-pub const INV_NEW_TERM: u32 = 1 << 31;
+pub(crate) const INV_NEW_TERM: u32 = 1 << 31;
 /// Postings per decode/spill chunk.
-pub const INV_CHUNK: usize = 64;
+pub(crate) const INV_CHUNK: usize = 64;
 /// PostgreSQL/portable page size used in budget formulas.
-pub const INV_BLCKSZ: usize = 8192;
+pub(crate) const INV_BLCKSZ: usize = 8192;
 /// Default run IO buffer cap.
-pub const INV_IO_BUF: usize = 65536;
+pub(crate) const INV_IO_BUF: usize = 65536;
 /// Worst-case dictionary entry bytes (excluding term text).
-pub const INV_DICT_ENTRY_BYTES: usize = 32;
+pub(crate) const INV_DICT_ENTRY_BYTES: usize = 32;
 /// Worst-case posting blob bytes (excluding positions).
-pub const INV_BLOB_POSTING_BYTES: u64 = 8;
+pub(crate) const INV_BLOB_POSTING_BYTES: u64 = 8;
 /// Minimum postings cap used in `maxdf_full`.
-pub const INV_MIN_RUN_POSTINGS: u64 = 64;
+pub(crate) const INV_MIN_RUN_POSTINGS: u64 = 64;
 
 /// C-ABI mirror of `InvTerm` in `src/bm25/bridge/inv.c`.
 #[repr(C)]
@@ -84,10 +84,10 @@ pub struct InvGrowPlan {
 
 /// Status codes returned in `InvGrowPlan::status` and `inv_add_doc`.
 pub const INV_OK: i32 = 0;
-pub const INV_ERR_INVARIANT_ORDER: i32 = 1;
-pub const INV_ERR_TERM_ADDR_OVERFLOW: i32 = 2;
-pub const INV_ERR_POOL_EXHAUSTED: i32 = 3;
-pub const INV_ERR_INVARIANT_POS: i32 = 4;
+pub(crate) const INV_ERR_INVARIANT_ORDER: i32 = 1;
+pub(crate) const INV_ERR_TERM_ADDR_OVERFLOW: i32 = 2;
+pub(crate) const INV_ERR_POOL_EXHAUSTED: i32 = 3;
+pub(crate) const INV_ERR_INVARIANT_POS: i32 = 4;
 
 /// Mutable cursor iterating postings of one `InvTerm` in the slice pool.
 #[derive(Copy, Clone, Debug, Default)]
@@ -279,7 +279,7 @@ pub fn resolve_terms(
 }
 
 /// Rehashes `old_slots` into zeroed `new_slots` with mask `new_mask`.
-pub fn rehash_slots(old_slots: &[u64], new_slots: &mut [u64], new_mask: u32) {
+pub(crate) fn rehash_slots(old_slots: &[u64], new_slots: &mut [u64], new_mask: u32) {
     for &entry in old_slots {
         if entry == 0 {
             continue;
@@ -308,7 +308,7 @@ fn grow_plan_cost(mut old: usize, need: usize, elem_bytes: usize, small_overhead
 
 /// Parameters for `admit_doc` cost evaluation.
 #[derive(Copy, Clone, Debug)]
-pub struct InvAdmitParams {
+pub(crate) struct InvAdmitParams {
     pub ndocs: u32,
     pub maxdocs: u32,
     pub doc_bytes: usize,
@@ -327,7 +327,7 @@ pub struct InvAdmitParams {
 }
 
 /// Evaluates `sift_inv_admit` cost model (also resolving `terms`).
-pub fn admit_doc(
+pub(crate) fn admit_doc(
     slots: &[u64],
     inv_terms: &[InvTerm],
     tbytes: &[u8],
@@ -779,7 +779,7 @@ pub fn encode_spill_docs_chunk(
 }
 
 /// Encodes the spill header of one term into `out`.
-pub fn encode_spill_term_header(term: &[u8], df: u32, haspos: bool, out: &mut Vec<u8>) {
+pub(crate) fn encode_spill_term_header(term: &[u8], df: u32, haspos: bool, out: &mut Vec<u8>) {
     out.clear();
     put_varint(out, term.len() as u64);
     out.extend_from_slice(term);
@@ -826,7 +826,7 @@ pub fn encode_spill_term_chunk(
 
 /// Computes `sift_inv_write_fits`.
 #[must_use]
-pub const fn write_fits(
+pub(crate) const fn write_fits(
     pos_bytes: u64,
     ndocs: u32,
     doc_bytes: usize,
@@ -858,7 +858,7 @@ pub const fn build_space(fields: i32, nattr_cols: i32) -> usize {
 
 /// Computes `sift_inv_spill_space`.
 #[must_use]
-pub const fn spill_space(budget: usize, nterms: u32) -> usize {
+pub(crate) const fn spill_space(budget: usize, nterms: u32) -> usize {
     let b16 = budget / 16;
     let max_b = if b16 > INV_BLCKSZ { b16 } else { INV_BLCKSZ };
     let io = if max_b < INV_IO_BUF {
@@ -871,7 +871,7 @@ pub const fn spill_space(budget: usize, nterms: u32) -> usize {
 
 /// Computes `maxdf_full` for a segment postings budget and max blob size.
 #[must_use]
-pub const fn maxdf_full(seg_postings: u64, blob_max: u64) -> u32 {
+pub(crate) const fn maxdf_full(seg_postings: u64, blob_max: u64) -> u32 {
     let half = seg_postings / 2;
     let a = if half > INV_MIN_RUN_POSTINGS {
         half
@@ -890,7 +890,7 @@ pub const fn maxdf_full(seg_postings: u64, blob_max: u64) -> u32 {
 
 /// Computes `inv_doc_bytes`.
 #[must_use]
-pub const fn doc_bytes(nf: i32, attr_layout: u16) -> usize {
+pub(crate) const fn doc_bytes(nf: i32, attr_layout: u16) -> usize {
     let nattrs = (attr_layout & 0xff) as usize;
     8 + (nf as usize) * 2 + if attr_layout != 0 { 1 + nattrs * 8 } else { 0 }
 }
@@ -898,7 +898,7 @@ pub const fn doc_bytes(nf: i32, attr_layout: u16) -> usize {
 /// Evaluates `inv_full` condition.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
-pub const fn is_full(
+pub(crate) const fn is_full(
     build_limit: usize,
     fill: usize,
     ndocs: u32,

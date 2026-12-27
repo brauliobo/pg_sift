@@ -32,7 +32,7 @@ pub fn is_exact_jsonb_srf(fid: u32) -> bool {
 }
 
 #[inline]
-pub fn is_float_widen_cast(fid: u32) -> bool {
+pub(crate) fn is_float_widen_cast(fid: u32) -> bool {
     matches!(
         fid,
         F_FLOAT8_INT2
@@ -46,7 +46,7 @@ pub fn is_float_widen_cast(fid: u32) -> bool {
 }
 
 #[inline]
-pub fn is_int_widen_cast(fid: u32) -> bool {
+pub(crate) fn is_int_widen_cast(fid: u32) -> bool {
     matches!(fid, F_INT8_INT4 | F_INT8_INT2 | F_INT4_INT2)
 }
 
@@ -77,12 +77,12 @@ pub fn is_bounded_float_arith_oid(fid: u32) -> bool {
 }
 
 #[inline]
-pub fn is_float_div_oid(fid: u32) -> bool {
+pub(crate) fn is_float_div_oid(fid: u32) -> bool {
     matches!(fid, F_FLOAT4DIV | F_FLOAT8DIV | F_FLOAT48DIV | F_FLOAT84DIV)
 }
 
 #[inline]
-pub fn is_jsonb_build_key_type(oid: u32) -> bool {
+pub(crate) fn is_jsonb_build_key_type(oid: u32) -> bool {
     matches!(
         oid,
         OID_TEXT | OID_VARCHAR | OID_UNKNOWN | OID_INT2 | OID_INT4 | OID_INT8 | OID_BOOL
@@ -90,12 +90,12 @@ pub fn is_jsonb_build_key_type(oid: u32) -> bool {
 }
 
 #[inline]
-pub fn is_json_build_key_type(oid: u32) -> bool {
+pub(crate) fn is_json_build_key_type(oid: u32) -> bool {
     is_jsonb_build_key_type(oid) || matches!(oid, OID_FLOAT4 | OID_FLOAT8)
 }
 
 #[inline]
-pub fn is_json_build_scalar_val_type(oid: u32) -> bool {
+pub(crate) fn is_json_build_scalar_val_type(oid: u32) -> bool {
     matches!(
         oid,
         OID_INT2 | OID_INT4 | OID_INT8 | OID_FLOAT4 | OID_FLOAT8 | OID_NUMERIC | OID_BOOL
@@ -198,7 +198,7 @@ pub trait JsonbExactHost: PgAstHost {
 
 /// Result of tracing a JSONB expression back to a base relation (`trace_expr_to_rel`).
 #[derive(Copy, Clone, Debug, Default)]
-pub struct TraceRelResult {
+pub(crate) struct TraceRelResult {
     pub found: bool,
     pub relid: u32,
     pub varno: u32,
@@ -208,7 +208,7 @@ pub struct TraceRelResult {
 
 /// Traces a JSONB expression through up to 16 hops of subqueries, non-recursive CTEs,
 /// and UNION ALL arms back to a base `RTE_RELATION`.
-pub fn trace_expr_to_rel<H: JsonbExactHost>(
+pub(crate) fn trace_expr_to_rel<H: JsonbExactHost>(
     h: &mut H,
     expr: PgPtr,
     stack: PgPtr,

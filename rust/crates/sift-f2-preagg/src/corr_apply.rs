@@ -22,13 +22,13 @@ use crate::wire::{
     SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, enum_hash, key_cmp,
 };
 
-pub const SIFT_CORR_VAL_NULL: u8 = 0x01;
-pub const SIFT_CORR_VAL_GROUP: u8 = 0x02;
-pub const SIFT_CORR_VAL_CHILD: u8 = 0x04;
-pub const SIFT_XFORM_CORR_PREAGG_SUB: u16 = 4;
-pub const SIFT_XFORM_CORR_PREAGG_ADD: u16 = 5;
-pub const SIFT_XFORM_CORR_F_DV: u16 = 1 << 0;
-pub const SIFT_XFORM_CORR_F_CD: u16 = 1 << 1;
+pub(crate) const SIFT_CORR_VAL_NULL: u8 = 0x01;
+pub(crate) const SIFT_CORR_VAL_GROUP: u8 = 0x02;
+pub(crate) const SIFT_CORR_VAL_CHILD: u8 = 0x04;
+pub(crate) const SIFT_XFORM_CORR_PREAGG_SUB: u16 = 4;
+pub(crate) const SIFT_XFORM_CORR_PREAGG_ADD: u16 = 5;
+pub(crate) const SIFT_XFORM_CORR_F_DV: u16 = 1 << 0;
+pub(crate) const SIFT_XFORM_CORR_F_CD: u16 = 1 << 1;
 
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 const SIFT_PAG_MONTH_DAY_MIN: i64 = -2_451_000;

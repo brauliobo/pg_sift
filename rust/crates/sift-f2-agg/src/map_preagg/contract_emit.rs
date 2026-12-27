@@ -48,7 +48,6 @@ pub const SPO_NOT_NULL: u32 = 8;
 pub const SPK_INT: u32 = 0;
 pub const SPK_F64: u32 = 1;
 
-pub const AGG_REFUSE_NONE: u32 = 0;
 pub const AGG_REFUSE_DERIVED_SHAPE: u32 = 23;
 pub const AGG_REFUSE_NO_MATCHING_CUBE: u32 = 24;
 
@@ -94,7 +93,7 @@ impl PlanCubeInfo<'_> {
     }
 
     #[inline]
-    pub fn find_meas(&self, leaf: i32) -> i32 {
+    pub(crate) fn find_meas(&self, leaf: i32) -> i32 {
         if leaf < 0 {
             return -1;
         }
@@ -107,7 +106,7 @@ impl PlanCubeInfo<'_> {
     }
 
     #[inline]
-    pub fn bin_covers_leaf(&self, leaf: i32) -> bool {
+    pub(crate) fn bin_covers_leaf(&self, leaf: i32) -> bool {
         if self.bin_meas == 0 || leaf < 0 {
             return false;
         }
@@ -571,11 +570,10 @@ pub fn select_best_plan_cube(
 }
 
 pub use sift_abi::format::SIFT_PDIM_IMAGE32;
-pub const SIFT_PREAGG_RAW_ELEM_WORK: f64 = 1.6;
-pub const SIFT_PREAGG_CELL_DECODE_SCALE: f64 = 3.75;
-pub const SIFT_PREAGG_FILTERED_CELL_SHARE: f64 = 0.28;
-pub const SIFT_PREAGG_RAW_ROW_WORK: f64 = 2.45;
-pub const SIFT_PREAGG_RAW_ROW_ELEMS: f64 = 2.5;
+pub(crate) const SIFT_PREAGG_RAW_ELEM_WORK: f64 = 1.6;
+pub(crate) const SIFT_PREAGG_CELL_DECODE_SCALE: f64 = 3.75;
+pub(crate) const SIFT_PREAGG_FILTERED_CELL_SHARE: f64 = 0.28;
+pub(crate) const SIFT_PREAGG_RAW_ROW_WORK: f64 = 2.45;
 
 /// Matches `sift_preagg_elem_cube_per_cell` in `preagg_lattice.h`.
 pub fn elem_cube_per_cell(ndims: usize, dim_kind: &[u8], has_dist: bool) -> f64 {

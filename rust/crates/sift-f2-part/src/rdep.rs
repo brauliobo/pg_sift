@@ -8,8 +8,6 @@
 //! - `SIFT_RDEP_ENC_RUNS` (2): varint nruns + `(gap, rlen - 1)` varint pairs
 //! - `SIFT_RDEP_ENC_BITMAP` (3): varint base + varint nbits + packed bitset
 
-use core::cmp::Ordering;
-
 use sift_host::SiftError;
 
 use crate::{corrupt, invalid, le, range_within, rup8};
@@ -205,7 +203,7 @@ impl RdepBuilder {
     }
 
     #[inline]
-    pub const fn overflowed(&self) -> bool {
+    pub(crate) const fn overflowed(&self) -> bool {
         self.overflow
     }
 
@@ -375,19 +373,10 @@ fn encode_posting(
 
     let mut runs_body = 0usize;
     let mut nruns = 0u64;
-    let mut prev_end = 0u32;
-    let mut i = 0usize;
-    while i < n {
-        let (start, end) = next_run(slices, &mut i);
-        let gap = if nruns == 0 {
-            u64::from(start)
-        } else {
-            u64::from(start - prev_end - 1)
-        };
-        runs_body += varint_size(gap) + varint_size(u64::from(end - start - 1));
-        prev_end = end;
+    for_each_run(slices, |gap, span_m1| {
+        runs_body += varint_size(gap) + varint_size(span_m1);
         nruns += 1;
-    }
+    });
     let runs_sz = varint_size(nruns) + runs_body;
 
     let base = slices[0];
@@ -415,21 +404,10 @@ fn encode_posting(
     } else if runs_sz <= delta_sz {
         entry.enc = SIFT_RDEP_ENC_RUNS;
         varint_put(post, nruns);
-        let mut idx = 0usize;
-        let mut r = 0u64;
-        let mut p_end = 0u32;
-        while idx < n {
-            let (start, end) = next_run(slices, &mut idx);
-            let gap = if r == 0 {
-                u64::from(start)
-            } else {
-                u64::from(start - p_end - 1)
-            };
+        for_each_run(slices, |gap, span_m1| {
             varint_put(post, gap);
-            varint_put(post, u64::from(end - start - 1));
-            p_end = end;
-            r += 1;
-        }
+            varint_put(post, span_m1);
+        });
         entry.post_len = runs_sz as u32;
     } else {
         entry.enc = SIFT_RDEP_ENC_DELTA;
@@ -559,7 +537,8 @@ fn decode_posting(
 
 /// Zero-copy validated reader for an `RDEP` v1 reverse-dependency directory.
 #[derive(Clone, Debug)]
-pub struct RdepDir<'a> {
+#[allow(dead_code)]
+pub(crate) struct RdepDir<'a> {
     pub hdr: RdepDirHdr,
     entries: Vec<RdepEntry>,
     key_base: &'a [u8],
@@ -601,63 +580,18 @@ impl<'a> RdepDir<'a> {
         })
     }
 
-    /// Full deep validation of sorting, key bounds, and every posting (`sift_rdep_validate`).
-    pub fn verify(data: &'a [u8]) -> Result<Self, SiftError> {
-        let dir = Self::open(data)?;
-        for i in 0..dir.entries.len() {
-            let e = &dir.entries[i];
-            if e.enc > SIFT_RDEP_ENC_BITMAP {
-                return Err(corrupt("RDEP entry has unknown encoding"));
-            }
-            if e.key_len > 0
-                && !range_within(
-                    u64::from(e.key_off),
-                    u64::from(e.key_len),
-                    dir.key_base.len() as u64,
-                )
-            {
-                return Err(corrupt("RDEP canonical key lies outside directory"));
-            }
-            decode_posting(e, dir.post_base, |_| {})?;
-            if i > 0 {
-                let prev = &dir.entries[i - 1];
-                let ord = prev
-                    .domain
-                    .cmp(&e.domain)
-                    .then_with(|| prev.binding_id.cmp(&e.binding_id))
-                    .then_with(|| prev.key_hash.cmp(&e.key_hash))
-                    .then_with(|| prev.key_len.cmp(&e.key_len))
-                    .then_with(|| {
-                        if prev.key_len > 0 {
-                            let pk = &dir.key_base[prev.key_off as usize
-                                ..prev.key_off as usize + usize::from(prev.key_len)];
-                            let ek = &dir.key_base
-                                [e.key_off as usize..e.key_off as usize + usize::from(e.key_len)];
-                            pk.cmp(ek)
-                        } else {
-                            Ordering::Equal
-                        }
-                    });
-                if ord != Ordering::Less {
-                    return Err(corrupt("RDEP directory is not strictly sorted"));
-                }
-            }
-        }
-        Ok(dir)
-    }
-
-    #[inline]
-    pub fn entries(&self) -> &[RdepEntry] {
-        &self.entries
-    }
-
     /// Looks up all slice IDs for an `i64` key (`sift_rdep_lookup_i64`).
-    pub fn lookup_i64(&self, domain: u8, binding_id: u64, key: i64) -> Result<Vec<u32>, SiftError> {
+    pub(crate) fn lookup_i64(
+        &self,
+        domain: u8,
+        binding_id: u64,
+        key: i64,
+    ) -> Result<Vec<u32>, SiftError> {
         self.lookup_hash(domain, binding_id, rdep_i64_key(key), None)
     }
 
     /// Looks up all slice IDs for `(domain, binding_id, key_hash, optional canon_key)`.
-    pub fn lookup_hash(
+    pub(crate) fn lookup_hash(
         &self,
         domain: u8,
         binding_id: u64,
@@ -690,7 +624,7 @@ impl<'a> RdepDir<'a> {
 
     /// Looks up all slice IDs matching `(domain, binding_id, key_hash)` regardless of canonical key bytes
     /// (matching `sift_rdep_lookup_hash(..., canon=NULL, 0)`).
-    pub fn lookup_hash_any_key(
+    pub(crate) fn lookup_hash_any_key(
         &self,
         domain: u8,
         binding_id: u64,
@@ -710,7 +644,7 @@ impl<'a> RdepDir<'a> {
     }
 
     /// Iterates every `(domain, binding_id, key_hash, slice_id)` tuple (`sift_rdep_for_each`).
-    pub fn for_each(&self, mut cb: impl FnMut(u8, u64, u64, u32)) -> Result<(), SiftError> {
+    pub(crate) fn for_each(&self, mut cb: impl FnMut(u8, u64, u64, u32)) -> Result<(), SiftError> {
         for e in &self.entries {
             decode_posting(e, self.post_base, |sid| {
                 cb(e.domain, e.binding_id, e.key_hash, sid);
@@ -720,9 +654,26 @@ impl<'a> RdepDir<'a> {
     }
 
     /// Iterates every distinct key entry (`sift_rdep_for_each_key`).
-    pub fn for_each_key(&self, mut cb: impl FnMut(u8, u64, u64)) {
+    pub(crate) fn for_each_key(&self, mut cb: impl FnMut(u8, u64, u64)) {
         for e in &self.entries {
             cb(e.domain, e.binding_id, e.key_hash);
         }
+    }
+}
+
+fn for_each_run(slices: &[u32], mut f: impl FnMut(u64, u64)) {
+    let mut i = 0usize;
+    let mut prev_end = 0u32;
+    let mut r = 0u64;
+    while i < slices.len() {
+        let (start, end) = next_run(slices, &mut i);
+        let gap = if r == 0 {
+            u64::from(start)
+        } else {
+            u64::from(start - prev_end - 1)
+        };
+        f(gap, u64::from(end - start - 1));
+        prev_end = end;
+        r += 1;
     }
 }

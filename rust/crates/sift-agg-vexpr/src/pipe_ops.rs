@@ -3,40 +3,38 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
-use sift_vec::{VEC_LEN, VEC_WORDS};
+use sift_vec::VEC_LEN;
 
 pub const PIPE_MAX_DIMS: usize = 16;
 pub const PIPE_JOINED_DIM: usize = PIPE_MAX_DIMS;
 pub const PIPE_SERIES_DIM: usize = PIPE_MAX_DIMS + 1;
-pub const PIPE_RESID_JOIN: i32 = -1;
+pub(crate) const PIPE_RESID_JOIN: i32 = -1;
 
 pub const JMODE_INNER_EQUI: i32 = 1;
 pub const JMODE_LEFT_EQUI: i32 = 2;
-pub const JMODE_SEMI_EQUI: i32 = 3;
-pub const JMODE_ANTI_EQUI: i32 = 4;
-pub const JMODE_RANGE_SMALL: i32 = 5;
+pub(crate) const JMODE_SEMI_EQUI: i32 = 3;
+pub(crate) const JMODE_ANTI_EQUI: i32 = 4;
+pub(crate) const JMODE_RANGE_SMALL: i32 = 5;
 pub const JMODE_RIGHT_EQUI: i32 = 6;
 pub const JMODE_FULL_EQUI: i32 = 7;
-pub const JMODE_RANGE_SEMI: i32 = 8;
-pub const JMODE_RANGE_ANTI: i32 = 9;
-pub const JMODE_RANGE_RIGHT: i32 = 10;
-pub const JMODE_RIGHT_ANTI: i32 = 11;
-pub const JMODE_RANGE_LEFT: i32 = 12;
+pub(crate) const JMODE_RANGE_SEMI: i32 = 8;
+pub(crate) const JMODE_RANGE_ANTI: i32 = 9;
+pub(crate) const JMODE_RANGE_RIGHT: i32 = 10;
+pub(crate) const JMODE_RIGHT_ANTI: i32 = 11;
+pub(crate) const JMODE_RANGE_LEFT: i32 = 12;
 
-pub const EMPTY_READS_NONE: i32 = 0;
-pub const EMPTY_READS_FIRST: i32 = 1;
-pub const EMPTY_READS_ALL: i32 = 2;
-pub const EMPTY_READS_NULLS: i32 = 3;
+pub(crate) const EMPTY_READS_ALL: i32 = 2;
+pub(crate) const EMPTY_READS_NULLS: i32 = 3;
 
-pub const AGG_CLASS_F64: i32 = 3;
-pub const AGG_CLASS_TEXT: i32 = 5;
-pub const VEC_TYPE_I64: u32 = 2;
-pub const VEC_TYPE_F64: u32 = 3;
-pub const VEC_TYPE_STRVIEW: u32 = 7;
-pub const VEC_TYPE_DATUM: u32 = 10;
+pub(crate) const AGG_CLASS_F64: i32 = 3;
+pub(crate) const AGG_CLASS_TEXT: i32 = 5;
+pub(crate) const VEC_TYPE_I64: u32 = 2;
+pub(crate) const VEC_TYPE_F64: u32 = 3;
+pub(crate) const VEC_TYPE_STRVIEW: u32 = 7;
+pub(crate) const VEC_TYPE_DATUM: u32 = 10;
 
 #[inline]
-pub fn mode_filters(mode: i32) -> bool {
+pub(crate) fn mode_filters(mode: i32) -> bool {
     matches!(
         mode,
         JMODE_SEMI_EQUI | JMODE_ANTI_EQUI | JMODE_RANGE_SEMI | JMODE_RANGE_ANTI
@@ -44,7 +42,7 @@ pub fn mode_filters(mode: i32) -> bool {
 }
 
 #[inline]
-pub fn mode_anti(mode: i32) -> bool {
+pub(crate) fn mode_anti(mode: i32) -> bool {
     matches!(mode, JMODE_ANTI_EQUI | JMODE_RANGE_ANTI)
 }
 
@@ -62,12 +60,12 @@ pub fn mode_only_marks(mode: i32) -> bool {
 }
 
 #[inline]
-pub fn mode_keeps_fact(mode: i32) -> bool {
+pub(crate) fn mode_keeps_fact(mode: i32) -> bool {
     matches!(mode, JMODE_LEFT_EQUI | JMODE_FULL_EQUI | JMODE_RANGE_LEFT)
 }
 
 #[inline]
-pub fn probe_reads_empty(empty_reads: i32, nnull: u32) -> bool {
+pub(crate) fn probe_reads_empty(empty_reads: i32, nnull: u32) -> bool {
     empty_reads == EMPTY_READS_ALL || (empty_reads == EMPTY_READS_NULLS && nnull > 0)
 }
 
@@ -269,72 +267,6 @@ pub fn compute_resid_below(
         *slot = count;
     }
     below
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum VecColRef {
-    None,
-    Arg(usize),
-    Arg2(usize),
-    Filter(usize),
-    XCol(usize, usize),
-}
-
-pub fn lookup_vec_col(
-    naggs: i32,
-    fvec: i32,
-    xvec_starts: &[i32],
-    nxcols: &[i32],
-    v: i32,
-) -> VecColRef {
-    if v < 0 {
-        return VecColRef::None;
-    }
-    if v < naggs {
-        return VecColRef::Arg(v as usize);
-    }
-    if v < 2 * naggs {
-        return VecColRef::Arg2((v - naggs) as usize);
-    }
-    if v >= fvec {
-        return VecColRef::Filter((v - fvec) as usize);
-    }
-    let n = (naggs as usize).min(xvec_starts.len()).min(nxcols.len());
-    for j in 0..n {
-        let start = xvec_starts[j];
-        if v >= start && v < start + nxcols[j] {
-            return VecColRef::XCol(j, (v - start) as usize);
-        }
-    }
-    VecColRef::None
-}
-
-pub fn lookup_vec_fclause(
-    naggs: i32,
-    fvec: i32,
-    xvec_starts: &[i32],
-    nxcols: &[i32],
-    fclauses: &[i32],
-    v: i32,
-) -> i32 {
-    if v < 0 || v >= fvec {
-        return 0;
-    }
-    if v < 2 * naggs && naggs > 0 {
-        let idx = (v % naggs) as usize;
-        return fclauses.get(idx).copied().unwrap_or(0);
-    }
-    let n = (naggs as usize)
-        .min(xvec_starts.len())
-        .min(nxcols.len())
-        .min(fclauses.len());
-    for j in 0..n {
-        let start = xvec_starts[j];
-        if v >= start && v < start + nxcols[j] {
-            return fclauses[j];
-        }
-    }
-    0
 }
 
 #[inline]
@@ -647,7 +579,12 @@ fn expand_on<H: PipeHost>(
     Ok(())
 }
 
-pub fn stage<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, b: usize) -> Result<(), H::Err> {
+pub(crate) fn stage<H: PipeHost>(
+    h: &mut H,
+    pm: &PipeMeta,
+    d: usize,
+    b: usize,
+) -> Result<(), H::Err> {
     if h.batch_n_active(b) == 0 {
         return Ok(());
     }
@@ -786,5 +723,3 @@ pub fn run_finish<H: PipeHost>(h: &mut H) -> Result<(), H::Err> {
     }
     h.finish_free_resid()
 }
-
-pub const PIPE_VEC_WORDS: usize = VEC_WORDS;

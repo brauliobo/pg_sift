@@ -25,15 +25,13 @@ pub const SIFT_PART_F21_KNOWN_MASK: u32 = SIFT_PART_F21_WIDE
     | SIFT_PART_F24_COMPACT_VERS;
 
 // Part flags (`SiftPartHeaderData.flags` / `SiftPartDesc.flags`)
+pub use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
 pub use sift_abi::format::{
     SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_DV_SETTLED,
     SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_PART_FLAG_L0_MICRO,
     SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_SCOPE, SIFT_PART_FLAG_TIME_COLD,
     SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNFROZEN, SIFT_PART_FLAG_UNKEYED,
 };
-pub const SIFT_PART_PACK_SLOT_SHIFT: u32 = 12;
-pub const SIFT_PART_PACK_SLOT_MASK: u32 = 0xFu32 << SIFT_PART_PACK_SLOT_SHIFT;
-pub use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
 
 pub const SIFT_INLINE_EXTENT_RESERVE: usize = 256;
 pub const SIFT_SEC_BLK_MAGIC: u32 = 0x5346_4253; // "SFBS"
@@ -43,8 +41,6 @@ pub const SIFT_SEC_BLOCK_SIZE: u32 = 65536;
 pub const SIFT_PACKED_MAGIC: u32 = 0x5346_504B; // "SFPK"
 pub const SIFT_PACKED_VERSION: u16 = 1;
 pub const SIFT_PACKED_MAX_SLOTS: usize = 16;
-pub const SIFT_PACKED_SLOT_MAX_BYTES: usize = 2000;
-pub const SIFT_PACKED_MIN_BATCH: usize = 2;
 
 /// 24-byte section directory entry (`SiftSecDirEntry` in `src/col/f2/part/format.h`).
 #[repr(C)]

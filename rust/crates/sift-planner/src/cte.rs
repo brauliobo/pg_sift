@@ -26,7 +26,7 @@ pub enum CteVariantId {
 }
 
 impl CteVariantId {
-    pub const fn to_rewrite_kind(self) -> RewriteVariantKind {
+    pub(crate) const fn to_rewrite_kind(self) -> RewriteVariantKind {
         match self {
             Self::Original => RewriteVariantKind::Original,
             Self::DimInlined => RewriteVariantKind::DimInlined,
@@ -52,7 +52,7 @@ pub struct CteRewriteOp {
 }
 
 impl CteRewriteOp {
-    pub fn into_directive(self) -> QueryRewriteDirective {
+    pub(crate) fn into_directive(self) -> QueryRewriteDirective {
         QueryRewriteDirective {
             variant: self.variant.to_rewrite_kind(),
             inline_ctes: self.inline_ctes,
@@ -106,7 +106,7 @@ enum DriverPhase {
 
 /// Read-property & eligibility analysis across CTEs in a query (`cte_read_props`).
 #[derive(Clone, Default, Eq, PartialEq, Debug)]
-pub struct CteEligibility {
+pub(crate) struct CteEligibility {
     pub has_cte: bool,
     pub scannable: bool,
     pub dim_ctes: Vec<String>,
@@ -120,7 +120,10 @@ pub struct CteEligibility {
 
 /// Inspects `ir` to classify CTEs into dimension, scope, inlinable, raising,
 /// lateral-share, and union-bucket candidates.
-pub fn analyze_cte_eligibility(ir: &QueryIr, _catalog: &StoreCatalogSnapshot) -> CteEligibility {
+pub(crate) fn analyze_cte_eligibility(
+    ir: &QueryIr,
+    _catalog: &StoreCatalogSnapshot,
+) -> CteEligibility {
     let mut el = CteEligibility {
         has_cte: !ir.ctes.is_empty(),
         scannable: ir.rels.iter().any(|r| r.sift_source.is_some())

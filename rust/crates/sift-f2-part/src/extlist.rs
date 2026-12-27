@@ -1,18 +1,14 @@
 //! Indirect extent lists (`SIFT_PT_EXTLIST`, `EXT2`), block allocation traits,
 //! `ShadowDisk` adapter, and preferred extent placement (`preferred.c`).
 
-use std::collections::VecDeque;
-
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
-use sift_host::{
-    AllocatedExtent, BlockOwnerKind, CommitProof, ExtentReleaser, RelHandle, ShadowDisk, SiftError,
-};
+use sift_host::{RelHandle, SiftError};
 
 use crate::{INVALID_BLOCK_NUMBER, PartHost, corrupt, invalid, le, write_pages_xlog};
 
 /// Magic word for `SIFT_PT_EXTLIST` pages (`"EXT2"`).
-pub const SIFT_EXTLIST_MAGIC: u32 = 0x4558_5432;
+pub(crate) const SIFT_EXTLIST_MAGIC: u32 = 0x4558_5432;
 
 /// Maximum extents stored per `SIFT_PT_EXTLIST` page (`(8152 - 24) / 8 == 1016`).
 pub const SIFT_EXTLIST_CAP: usize =
@@ -59,7 +55,7 @@ impl SiftExtent {
 /// 24-byte `SIFT_PT_EXTLIST` page header (`SiftExtentListPageData`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftExtentListPageData {
+pub(crate) struct SiftExtentListPageData {
     pub magic: u32,
     pub nentries: u16,
     pub flags: u16,
@@ -71,7 +67,7 @@ pub struct SiftExtentListPageData {
 const _: () = assert!(core::mem::size_of::<SiftExtentListPageData>() == 24);
 
 impl SiftExtentListPageData {
-    pub const HDR_SIZE: usize = 24;
+    pub(crate) const HDR_SIZE: usize = 24;
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
         if bytes.len() < Self::HDR_SIZE {
@@ -122,193 +118,9 @@ impl<A: PageAlloc + ?Sized> PageAlloc for &mut A {
     }
 }
 
-/// Simple sequential block allocator suitable for `MemHost` tests.
-#[derive(Copy, Clone, Debug)]
-pub struct BumpAlloc {
-    next_blk: u32,
-}
-
-impl BumpAlloc {
-    #[inline]
-    pub const fn new(start_blk: u32) -> Self {
-        Self {
-            next_blk: start_blk,
-        }
-    }
-
-    #[inline]
-    pub const fn next_blk(&self) -> u32 {
-        self.next_blk
-    }
-}
-
-impl PageAlloc for BumpAlloc {
-    fn alloc_extent(&mut self, nblocks: u32) -> Result<SiftExtent, SiftError> {
-        if nblocks == 0 {
-            return Err(invalid("cannot allocate 0-block extent"));
-        }
-        let start = self.next_blk;
-        self.next_blk = start
-            .checked_add(nblocks)
-            .ok_or_else(|| invalid("BumpAlloc block number overflow"))?;
-        Ok(SiftExtent { start, nblocks })
-    }
-}
-
-/// `ShadowDisk`-backed allocator tracking uncommitted `AllocatedExtent`s until
-/// promoted to `Live` after WAL commit (or safely released on drop).
-#[derive(Debug)]
-pub struct ShadowAlloc<'a> {
-    disk: &'a ShadowDisk,
-    pending: Vec<AllocatedExtent>,
-}
-
-impl<'a> ShadowAlloc<'a> {
-    pub fn new(disk: &'a ShadowDisk) -> Self {
-        Self {
-            disk,
-            pending: Vec::new(),
-        }
-    }
-
-    /// Promotes every pending allocated extent to `BlockState::Live` using a
-    /// verified [`CommitProof`] returned by a WAL commit.
-    pub fn promote_all(mut self, proof: &CommitProof, owner_kind: BlockOwnerKind, generation: u64) {
-        for ext in self.pending.drain(..) {
-            self.disk
-                .promote_to_live(ext, proof, owner_kind, generation);
-        }
-    }
-
-    /// Explicitly releases all uncommitted extents back to `ShadowDisk`.
-    pub fn rollback(mut self) {
-        for ext in self.pending.drain(..) {
-            self.disk.release_uncommitted_extent(ext);
-        }
-    }
-}
-
-impl Drop for ShadowAlloc<'_> {
-    fn drop(&mut self) {
-        for ext in self.pending.drain(..) {
-            self.disk.release_uncommitted_extent(ext);
-        }
-    }
-}
-
-impl PageAlloc for ShadowAlloc<'_> {
-    fn alloc_extent(&mut self, nblocks: u32) -> Result<SiftExtent, SiftError> {
-        let ext = self.disk.alloc_extent(nblocks)?;
-        let r = ext.range();
-        self.pending.push(ext);
-        Ok(SiftExtent {
-            start: r.start.as_u32(),
-            nblocks: r.nblocks,
-        })
-    }
-}
-
-/// Preferred-extent allocator wrapper matching `src/col/f2/part/preferred.c`.
-///
-/// Serves blocks from the caller's preferred extents first (e.g. lower blocks
-/// reserved during tail relocation) before falling back to `inner`.
-#[derive(Debug)]
-pub struct PreferredExtents<A> {
-    inner: A,
-    preferred: VecDeque<SiftExtent>,
-    taken_blocks: u64,
-}
-
-impl<A> PreferredExtents<A> {
-    pub fn new(inner: A, extents: &[SiftExtent]) -> Self {
-        let preferred = extents.iter().copied().filter(|e| e.nblocks > 0).collect();
-        Self {
-            inner,
-            preferred,
-            taken_blocks: 0,
-        }
-    }
-
-    #[inline]
-    pub fn has_preferred(&self) -> bool {
-        !self.preferred.is_empty()
-    }
-
-    #[inline]
-    pub fn taken_blocks(&self) -> u64 {
-        self.taken_blocks
-    }
-
-    /// Takes up to `want` blocks in extents of at most `chunk` blocks from
-    /// preferred extents, returning the taken extents and remaining deficit.
-    pub fn take_preferred(&mut self, mut want: u64, chunk: u64) -> (Vec<SiftExtent>, u64) {
-        let mut out: Vec<SiftExtent> = Vec::new();
-        let max_chunk = chunk.max(1);
-        while want > 0 {
-            let Some(front) = self.preferred.front_mut() else {
-                break;
-            };
-            let take = u64::from(front.nblocks).min(want).min(max_chunk) as u32;
-            out.push(SiftExtent::new(front.start, take));
-            front.start += take;
-            front.nblocks -= take;
-            want -= u64::from(take);
-            self.taken_blocks += u64::from(take);
-            if front.nblocks == 0 {
-                self.preferred.pop_front();
-            }
-        }
-        (out, want)
-    }
-
-    /// Takes a single preferred block if any remains.
-    pub fn take_preferred_page(&mut self) -> Option<u32> {
-        let (ext, _) = self.take_preferred(1, 1);
-        ext.first().map(|e| e.start)
-    }
-
-    /// Releases and returns all unused preferred extents.
-    pub fn release_unused(&mut self) -> Vec<SiftExtent> {
-        self.preferred.drain(..).collect()
-    }
-
-    pub fn into_inner(self) -> A {
-        self.inner
-    }
-}
-
-impl<A: PageAlloc> PageAlloc for PreferredExtents<A> {
-    fn alloc_extent(&mut self, nblocks: u32) -> Result<SiftExtent, SiftError> {
-        if nblocks == 0 {
-            return Err(invalid("cannot allocate 0-block extent"));
-        }
-        if let Some(front) = self.preferred.front_mut()
-            && front.nblocks >= nblocks
-        {
-            let start = front.start;
-            front.start += nblocks;
-            front.nblocks -= nblocks;
-            self.taken_blocks += u64::from(nblocks);
-            if front.nblocks == 0 {
-                self.preferred.pop_front();
-            }
-            return Ok(SiftExtent::new(start, nblocks));
-        }
-        self.inner.alloc_extent(nblocks)
-    }
-
-    fn alloc_meta_page(&mut self) -> Result<u32, SiftError> {
-        if let Some(blk) = self.take_preferred_page() {
-            Ok(blk)
-        } else {
-            self.inner.alloc_meta_page()
-        }
-    }
-}
-
 /// Allocates `npages` stream blocks in chunks of at most `max_chunk`, preferring
 /// `preferred` extents when wrapped.
-pub fn alloc_stream_extents<A: PageAlloc>(
+pub(crate) fn alloc_stream_extents<A: PageAlloc>(
     alloc: &mut A,
     mut npages: u64,
     max_chunk: u32,
@@ -336,7 +148,7 @@ pub fn alloc_stream_extents<A: PageAlloc>(
 
 /// Writes an indirect extent list chain (`SIFT_PT_EXTLIST`, `EXT2`) for `extents`
 /// and returns `(head_blk, chain_page_blks)`.
-pub fn write_extlist<H: PartHost, A: PageAlloc>(
+pub(crate) fn write_extlist<H: PartHost, A: PageAlloc>(
     host: &H,
     rel: RelHandle,
     alloc: &mut A,
@@ -388,7 +200,7 @@ pub fn write_extlist<H: PartHost, A: PageAlloc>(
 
 /// Reads and validates an indirect extent list chain (`SIFT_PT_EXTLIST`, `EXT2`),
 /// returning `(extents, chain_page_blks)`.
-pub fn read_extlist<H: PartHost>(
+pub(crate) fn read_extlist<H: PartHost>(
     host: &H,
     rel: RelHandle,
     head_blk: u32,

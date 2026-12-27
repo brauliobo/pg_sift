@@ -307,11 +307,6 @@ impl PlanCardLifecycle {
         (state, actions)
     }
 
-    /// Drops the active `card_cx` on `snap_id` (`!keep_card` during reload).
-    pub fn drop_card(&mut self, snap_id: SnapId) -> (SnapViewState, Vec<CtxAction>) {
-        self.replace_card(snap_id, None)
-    }
-
     /// Shares `from_snap`'s active `card_cx` with `to_snap` under `shared_parent` (`cache_cx`).
     ///
     /// Promotes the shared `card_cx` to `detached = true` and emits
@@ -409,23 +404,6 @@ impl PlanCardLifecycle {
         actions
     }
 
-    /// Invalidates every live snapshot: unpinned snapshots are deleted immediately,
-    /// while pinned snapshots are marked `retired = true` and deferred until `pins == 0`.
-    pub fn invalidate_all(&mut self) -> Vec<CtxAction> {
-        let mut targets: Vec<SnapId> = self
-            .snaps
-            .iter()
-            .filter_map(|(&id, e)| (!e.retired).then_some(id))
-            .collect();
-        targets.sort_unstable();
-        let mut actions = Vec::new();
-        for id in targets {
-            let res = self.retire(id);
-            actions.extend(res.actions);
-        }
-        actions
-    }
-
     /// Returns the mirrored view state of `snap_id`, if still tracked.
     pub fn state(&self, snap_id: SnapId) -> Option<SnapViewState> {
         self.snaps.get(&snap_id).map(SnapEntry::view_state)
@@ -439,26 +417,6 @@ impl PlanCardLifecycle {
     /// Returns `true` if `snap_id` is retired (or no longer tracked).
     pub fn is_retired(&self, snap_id: SnapId) -> bool {
         self.snaps.get(&snap_id).is_none_or(|e| e.retired)
-    }
-
-    /// Returns the current reference count of `card_cx` (`0` if untracked/freed).
-    pub fn card_refcount(&self, card_cx: CtxId) -> u32 {
-        self.cards.get(&card_cx).map_or(0, |c| c.refs)
-    }
-
-    /// Returns whether `card_cx` has been promoted under the shared parent context.
-    pub fn card_is_detached(&self, card_cx: CtxId) -> bool {
-        self.cards.get(&card_cx).is_some_and(|c| c.detached)
-    }
-
-    /// Number of live or retired-pinned snapshots currently tracked.
-    pub fn tracked_snapshots(&self) -> usize {
-        self.snaps.len()
-    }
-
-    /// Number of card contexts with non-zero reference count currently tracked.
-    pub fn tracked_cards(&self) -> usize {
-        self.cards.len()
     }
 
     fn destroy_snapshot_entry(&mut self, snap_id: SnapId, actions: &mut Vec<CtxAction>) {

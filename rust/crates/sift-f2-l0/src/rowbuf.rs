@@ -2,17 +2,12 @@
 //! sort-order key encoding, permutation, element groups, and `GRN2` granule bridge.
 
 use core::cmp::Ordering;
-use sift_granule::{
-    ColHint, ColIn, ColKind, CompressTier, GranuleDesc, GranuleIn, GranuleView, encode_granule,
-};
+use sift_granule::{ColHint, ColKind, GranuleView};
 use sift_host::{Host, SiftError};
 
 use crate::wire::{
     INVALID_SUBXID, KeyBound, SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST, SIFT_KEY_ORDER_MAX,
 };
-
-/// Tag marking a wide-blob reference cell (`SIFT_COLTAG_WIDE_BLOB`).
-pub const COLTAG_WIDE_BLOB: u8 = 0xFE;
 
 /// A single typed cell value (`SiftCell`) with optional null/tag/exception payload.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -29,15 +24,6 @@ impl Cell {
     pub fn null() -> Self {
         Self {
             isnull: true,
-            ..Self::default()
-        }
-    }
-
-    pub fn null_tagged(tag: u8, xp: Option<Vec<u8>>) -> Self {
-        Self {
-            isnull: true,
-            tag,
-            xp,
             ..Self::default()
         }
     }
@@ -61,10 +47,6 @@ impl Cell {
             s: v.into(),
             ..Self::default()
         }
-    }
-
-    pub fn str_val(v: &str) -> Self {
-        Self::bytes(v.as_bytes())
     }
 }
 
@@ -103,18 +85,8 @@ impl PartSpec {
         }
     }
 
-    #[inline]
-    pub fn ncols(&self) -> usize {
-        self.kinds.len()
-    }
-
-    #[inline]
-    pub fn is_child(&self, col: usize) -> bool {
-        self.parent.get(col).copied().flatten().is_some()
-    }
-
     /// Leading sort columns whose kind is `ColKind::Int` (`sift_spec_int_keys`).
-    pub fn int_key_count(&self) -> usize {
+    pub(crate) fn int_key_count(&self) -> usize {
         let mut n = 0usize;
         while n < self.sort_cols.len() {
             let c = usize::from(self.sort_cols[n]);
@@ -148,15 +120,6 @@ impl PartSpec {
         let comps = self.key_comps(cells, n);
         let include_tid = !self.sort_without_tid && n == self.sort_cols.len();
         KeyBound::encode(&comps, include_tid.then_some(tid))
-    }
-
-    /// Computes the 40-byte sort-key prefix without trailing TID (`sift_row_key_prefix`).
-    pub fn row_key_prefix(&self, cells: &[Cell]) -> KeyBound {
-        let n = self.int_key_count();
-        if n == 0 {
-            return KeyBound::ZERO;
-        }
-        KeyBound::encode(&self.key_comps(cells, n), None)
     }
 }
 
@@ -326,7 +289,7 @@ impl ColumnBuf {
         self.xpay.swap_remove(idx);
     }
 
-    pub fn permute(&mut self, perm: &[usize]) {
+    pub(crate) fn permute(&mut self, perm: &[usize]) {
         self.values.permute(perm);
         self.isnull = perm.iter().map(|&i| self.isnull[i]).collect();
         self.tags = perm.iter().map(|&i| self.tags[i]).collect();
@@ -341,15 +304,6 @@ pub struct ElementGroup {
     pub child_cols: Vec<usize>,
     /// CSR offsets into child columns; length is `nrows + 1`.
     pub starts: Vec<u32>,
-}
-
-/// Granule key envelope (`SiftGranuleKeyRange`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct GranuleKeyRange {
-    pub lo: KeyBound,
-    pub hi: KeyBound,
-    pub plo: KeyBound,
-    pub phi: KeyBound,
 }
 
 /// Safe typed columnar row buffer (`SiftRowBuf`).
@@ -414,18 +368,13 @@ impl RowBuf {
     }
 
     #[inline]
-    pub fn ncols(&self) -> usize {
+    pub(crate) fn ncols(&self) -> usize {
         self.cols.len()
     }
 
     #[inline]
-    pub fn is_child(&self, col: usize) -> bool {
+    pub(crate) fn is_child(&self, col: usize) -> bool {
         self.parent.get(col).copied().flatten().is_some()
-    }
-
-    #[inline]
-    pub fn drops_move_last(&self) -> bool {
-        self.groups.is_empty()
     }
 
     pub fn add_row(
@@ -479,119 +428,12 @@ impl RowBuf {
         Ok(())
     }
 
-    /// Copies row `r` from `src` into `self` with new `(xmin, cmin, subxid)`.
-    pub fn copy_row_from(
-        &mut self,
-        src: &RowBuf,
-        r: usize,
-        xmin: u32,
-        cmin: u32,
-        subxid: u32,
-    ) -> Result<(), SiftError> {
-        let mut cells = Vec::with_capacity(src.ncols());
-        for c in 0..src.ncols() {
-            if src.is_child(c) {
-                cells.push(Cell::null());
-            } else {
-                cells.push(src.cols[c].cell(r));
-            }
-        }
-        if src.groups.is_empty() {
-            return self.add_row(src.tid[r], xmin, cmin, subxid, src.keys[r], &cells, None);
-        }
-        let mut elem_vecs: Vec<Vec<Cell>> = vec![Vec::new(); src.ncols()];
-        for g in &src.groups {
-            let lo = g.starts[r] as usize;
-            let hi = g.starts[r + 1] as usize;
-            for &c in &g.child_cols {
-                elem_vecs[c] = (lo..hi).map(|j| src.cols[c].cell(j)).collect();
-            }
-        }
-        let elem_slices: Vec<&[Cell]> = elem_vecs.iter().map(Vec::as_slice).collect();
-        self.add_row(
-            src.tid[r],
-            xmin,
-            cmin,
-            subxid,
-            src.keys[r],
-            &cells,
-            Some(&elem_slices),
-        )
-    }
-
     pub fn cell(&self, col: usize, row: usize) -> Cell {
         self.cols[col].cell(row)
     }
 
-    pub fn row_cells(&self, row: usize) -> Vec<Cell> {
-        (0..self.ncols())
-            .map(|c| {
-                if self.is_child(c) {
-                    Cell::null()
-                } else {
-                    self.cols[c].cell(row)
-                }
-            })
-            .collect()
-    }
-
-    pub fn set_tid(&mut self, row: usize, tid: u64) {
-        self.tid[row] = tid;
-        self.keys[row].set_tid(tid);
-    }
-
-    /// Drops row `row` in O(1) by moving the last row into its place (requires no element groups).
-    pub fn drop_at(&mut self, row: usize) -> Result<(), SiftError> {
-        if !self.drops_move_last() {
-            return Err(SiftError::InvalidParam {
-                msg: "RowBuf::drop_at cannot run on buffers with element groups".to_owned(),
-            });
-        }
-        self.tid.swap_remove(row);
-        self.xmin.swap_remove(row);
-        self.cmin.swap_remove(row);
-        self.subxid.swap_remove(row);
-        self.keys.swap_remove(row);
-        for c in &mut self.cols {
-            c.swap_remove(row);
-        }
-        Ok(())
-    }
-
-    /// Removes rows matching `pred` (preserving order), returning removed count.
-    pub fn drop_if<F>(&mut self, mut pred: F) -> usize
-    where
-        F: FnMut(&Self, usize) -> bool,
-    {
-        let n = self.len();
-        let mut keep = Vec::with_capacity(n);
-        for r in 0..n {
-            if !pred(self, r) {
-                keep.push(r);
-            }
-        }
-        let dropped = n - keep.len();
-        if dropped > 0 {
-            self.permute(&keep);
-        }
-        dropped
-    }
-
-    /// Drops rows of aborted subtransaction `sub`, or reassigns them to `to` if `to != 0`.
-    pub fn drop_sub(&mut self, sub: u32, to: u32) -> usize {
-        if to != INVALID_SUBXID {
-            for s in &mut self.subxid {
-                if *s == sub {
-                    *s = to;
-                }
-            }
-            return 0;
-        }
-        self.drop_if(|rb, r| rb.subxid[r] == sub)
-    }
-
     /// Compares non-null values of column `c` at `r1` and `r2` (`sift_rowbuf_cmp_val`).
-    pub fn cmp_val(&self, c: usize, r1: usize, r2: usize) -> Ordering {
+    pub(crate) fn cmp_val(&self, c: usize, r1: usize, r2: usize) -> Ordering {
         match &self.cols[c].values {
             ColValues::Int(v) => v[r1].cmp(&v[r2]),
             ColValues::F8(v) => cmp_f8(v[r1], v[r2]),
@@ -600,7 +442,7 @@ impl RowBuf {
     }
 
     /// Compares rows `r1` and `r2` according to `spec` sort columns + TID tie-break.
-    pub fn cmp_rows(&self, spec: &PartSpec, r1: usize, r2: usize) -> Ordering {
+    pub(crate) fn cmp_rows(&self, spec: &PartSpec, r1: usize, r2: usize) -> Ordering {
         for (k, &col_u16) in spec.sort_cols.iter().enumerate() {
             let c = usize::from(col_u16);
             let n1 = self.cols[c].isnull[r1];
@@ -637,14 +479,14 @@ impl RowBuf {
     }
 
     /// Computes permutation `perm` placing rows in `spec` sort order (`sift_rowbuf_sort_perm`).
-    pub fn sort_perm(&self, spec: &PartSpec) -> Vec<usize> {
+    pub(crate) fn sort_perm(&self, spec: &PartSpec) -> Vec<usize> {
         let mut perm: Vec<usize> = (0..self.len()).collect();
         perm.sort_by(|&a, &b| self.cmp_rows(spec, a, b));
         perm
     }
 
     /// Permutes rows so new row `i` is old row `perm[i]` (`sift_rowbuf_permute`).
-    pub fn permute(&mut self, perm: &[usize]) {
+    pub(crate) fn permute(&mut self, perm: &[usize]) {
         self.tid = perm.iter().map(|&i| self.tid[i]).collect();
         self.xmin = perm.iter().map(|&i| self.xmin[i]).collect();
         self.cmin = perm.iter().map(|&i| self.cmin[i]).collect();
@@ -688,130 +530,9 @@ impl RowBuf {
         true
     }
 
-    /// Computes `[lo, hi]` key and `[plo, phi]` prefix bounds for rows `[r0..r1)`.
-    pub fn key_range(&self, spec: &PartSpec, r0: usize, r1: usize) -> GranuleKeyRange {
-        let mut out = GranuleKeyRange::default();
-        if r0 >= r1 || r1 > self.len() {
-            return out;
-        }
-        let first_cells = self.row_cells(r0);
-        out.lo = self.keys[r0];
-        out.hi = self.keys[r0];
-        out.plo = spec.row_key_prefix(&first_cells);
-        out.phi = out.plo;
-        for r in (r0 + 1)..r1 {
-            let k = self.keys[r];
-            if k < out.lo {
-                out.lo = k;
-            }
-            if k > out.hi {
-                out.hi = k;
-            }
-            let cells = self.row_cells(r);
-            let p = spec.row_key_prefix(&cells);
-            if p < out.plo {
-                out.plo = p;
-            }
-            if p > out.phi {
-                out.phi = p;
-            }
-        }
-        out
-    }
-
-    /// Encodes rows `[r0..r1)` into a wire-exact `GRN2` granule record via `sift-granule`.
-    pub fn encode_granule_slice<H: Host>(
-        &self,
-        spec: &PartSpec,
-        r0: usize,
-        r1: usize,
-        tier: CompressTier,
-        host: &H,
-    ) -> Result<(Vec<u8>, GranuleDesc), SiftError> {
-        if r0 >= r1 || r1 > self.len() {
-            return Err(SiftError::InvalidParam {
-                msg: format!("invalid granule slice [{r0}..{r1}) for len {}", self.len()),
-            });
-        }
-        let _ = r1 - r0;
-        // Prepare owned string-slice views per column so `ColIn` borrows safely.
-        let mut str_slices: Vec<Vec<&[u8]>> = Vec::with_capacity(self.ncols());
-        let mut xp_slices: Vec<Vec<&[u8]>> = Vec::with_capacity(self.ncols());
-        let mut eoff_vecs: Vec<Vec<u32>> = vec![Vec::new(); self.ncols()];
-
-        for g in &self.groups {
-            let base = g.starts[r0];
-            eoff_vecs[g.parent_col] = g.starts[r0..=r1].iter().map(|&s| s - base).collect();
-        }
-        for c in 0..self.ncols() {
-            let (lo, hi) = self.col_row_span(c, r0, r1)?;
-            let ss = match &self.cols[c].values {
-                ColValues::Str(v) => v[lo..hi].iter().map(Vec::as_slice).collect(),
-                _ => Vec::new(),
-            };
-            str_slices.push(ss);
-            let xp = if self.cols[c].has_xpay {
-                self.cols[c].xpay[lo..hi]
-                    .iter()
-                    .map(|opt| opt.as_deref().unwrap_or(&[]))
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            xp_slices.push(xp);
-        }
-
-        let mut col_ins = Vec::with_capacity(self.ncols());
-        for c in 0..self.ncols() {
-            let (lo, hi) = self.col_row_span(c, r0, r1)?;
-            let group1 = self.parent[c].map_or(0, |p| p + 1);
-            let isnull = Some(&self.cols[c].isnull[lo..hi]);
-            let mut ci = match &self.cols[c].values {
-                ColValues::Int(v) => ColIn::int(&v[lo..hi], isnull),
-                ColValues::F8(v) => ColIn::float(&v[lo..hi], isnull),
-                ColValues::Str(_) => ColIn::str(&str_slices[c], isnull),
-            };
-            ci.hint = spec.hints.get(c).copied().unwrap_or(ColHint::Auto);
-            ci.scale = spec.scales.get(c).copied().unwrap_or(0);
-            ci.group1 = group1;
-            if !eoff_vecs[c].is_empty() {
-                ci.eoff = Some(&eoff_vecs[c]);
-            }
-            if self.cols[c].has_tags {
-                ci.tags = Some(&self.cols[c].tags[lo..hi]);
-            }
-            if !xp_slices[c].is_empty() {
-                ci.xpay = Some(&xp_slices[c]);
-            }
-            col_ins.push(ci);
-        }
-
-        let tids = &self.tid[r0..r1];
-        let mut gi = GranuleIn::new(tids, &col_ins);
-        gi.tier = tier;
-        let mut out = Vec::new();
-        let desc = encode_granule(&mut out, &gi, host)?;
-        Ok((out, desc))
-    }
-
-    fn col_row_span(&self, c: usize, r0: usize, r1: usize) -> Result<(usize, usize), SiftError> {
-        let Some(pcol) = self.parent[c] else {
-            return Ok((r0, r1));
-        };
-        let p = usize::from(pcol);
-        let g = self
-            .groups
-            .iter()
-            .find(|g| g.parent_col == p)
-            .ok_or_else(|| {
-                SiftError::invariant(format!("missing element group for child column {c}"))
-            })?;
-        Ok((g.starts[r0] as usize, g.starts[r1] as usize))
-    }
-
     /// Decodes rows `[r0..r1)` from a `GRN2` `GranuleView` into `self`.
     #[allow(clippy::too_many_arguments)]
-    pub fn append_from_granule<H: Host>(
+    pub(crate) fn append_from_granule<H: Host>(
         &mut self,
         view: &GranuleView<'_>,
         spec: &PartSpec,

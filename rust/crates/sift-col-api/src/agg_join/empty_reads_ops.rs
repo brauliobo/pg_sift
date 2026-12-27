@@ -12,15 +12,15 @@ use super::host::{
 };
 
 // Module-local ext ops for empty_reads.c
-pub const ER_EXT_OWN_PATHS_META: u32 = 300;
-pub const ER_EXT_SUBPLAN_META: u32 = 301;
-pub const ER_EXT_OUTER_KEY_NN: u32 = 302;
-pub const ER_EXT_SPINE_JOIN_META: u32 = 303;
-pub const ER_EXT_RS_EMPTY_EVAL: u32 = 304;
-pub const ER_EXT_RS_PROBE_KEY_FIRST: u32 = 306;
-pub const ER_EXT_ARM_META: u32 = 307;
+pub(crate) const ER_EXT_OWN_PATHS_META: u32 = 300;
+pub(crate) const ER_EXT_SUBPLAN_META: u32 = 301;
+pub(crate) const ER_EXT_OUTER_KEY_NN: u32 = 302;
+pub(crate) const ER_EXT_SPINE_JOIN_META: u32 = 303;
+pub(crate) const ER_EXT_RS_EMPTY_EVAL: u32 = 304;
+pub(crate) const ER_EXT_RS_PROBE_KEY_FIRST: u32 = 306;
+pub(crate) const ER_EXT_ARM_META: u32 = 307;
 
-pub fn own_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Error> {
+pub(crate) fn own_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Error> {
     let om = h.ext(ER_EXT_OWN_PATHS_META, root, out, 0, &[], &[], &mut [])?;
     let pathlist = om[0];
     let has_limit = om[1] != 0;
@@ -258,7 +258,7 @@ fn extract_spine<H: JoinHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn empty_reads_of<H: JoinHost>(
+pub(crate) fn empty_reads_of<H: JoinHost>(
     h: &H,
     root: u64,
     paths_list: u64,
@@ -430,7 +430,7 @@ fn path_probe_key_first<H: JoinHost>(
     Ok(false)
 }
 
-pub fn probe_key_first<H: JoinHost>(
+pub(crate) fn probe_key_first<H: JoinHost>(
     h: &H,
     root: u64,
     out: u64,
@@ -461,7 +461,11 @@ pub fn probe_key_first<H: JoinHost>(
     Ok(true)
 }
 
-pub fn uncond_contains_equal<H: JoinHost>(h: &H, node: u64, needle: u64) -> Result<bool, H::Error> {
+pub(crate) fn uncond_contains_equal<H: JoinHost>(
+    h: &H,
+    node: u64,
+    needle: u64,
+) -> Result<bool, H::Error> {
     if node == 0 {
         return Ok(false);
     }
@@ -507,7 +511,7 @@ pub fn uncond_contains_equal<H: JoinHost>(h: &H, node: u64, needle: u64) -> Resu
     }
 }
 
-pub fn arm_case_covered<H: JoinHost>(
+pub(crate) fn arm_case_covered<H: JoinHost>(
     h: &H,
     root: u64,
     cx: u64,
@@ -538,7 +542,7 @@ pub fn arm_case_covered<H: JoinHost>(
     Ok(h.pg(OP_EXPR_RAISES, root, def_c, 0)?[0] == 0 || uncond_contains_equal(h, def_r, def_c)?)
 }
 
-pub fn dim_mask_eval<H: JoinHost>(
+pub(crate) fn dim_mask_eval<H: JoinHost>(
     h: &H,
     sh: u64,
     target_bms: u64,
@@ -572,7 +576,7 @@ pub fn dim_mask_eval<H: JoinHost>(
     Ok((true, mask))
 }
 
-pub fn dim_null_skip_mask<H: JoinHost>(
+pub(crate) fn dim_null_skip_mask<H: JoinHost>(
     h: &H,
     root: u64,
     out: u64,
@@ -605,7 +609,11 @@ pub fn dim_null_skip_mask<H: JoinHost>(
     Ok(mask)
 }
 
-pub fn dim_null_skip_supported<H: JoinHost>(h: &H, sh: u64, mask: u32) -> Result<bool, H::Error> {
+pub(crate) fn dim_null_skip_supported<H: JoinHost>(
+    h: &H,
+    sh: u64,
+    mask: u32,
+) -> Result<bool, H::Error> {
     let nd = h.shape_hdr(sh)?.nd;
     for d in 0..nd {
         if ((mask >> d) & 1) == 0 {
@@ -619,7 +627,7 @@ pub fn dim_null_skip_supported<H: JoinHost>(h: &H, sh: u64, mask: u32) -> Result
     Ok(true)
 }
 
-pub fn lateral_arm_post_join_safe<H: JoinHost>(
+pub(crate) fn lateral_arm_post_join_safe<H: JoinHost>(
     h: &H,
     plan: u64,
     root: u64,

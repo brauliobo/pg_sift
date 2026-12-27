@@ -108,7 +108,7 @@ pub fn resolve_changes(v: &mut [Held]) -> usize {
 }
 
 /// Whether one of the first `prior` records of the page already says `rec`.
-pub fn already_changed<B: AsRef<[u8]>>(
+pub(crate) fn already_changed<B: AsRef<[u8]>>(
     page: &Slot<B>,
     prior: usize,
     stats: &Summary,

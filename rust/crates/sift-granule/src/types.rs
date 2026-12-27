@@ -6,9 +6,9 @@ use sift_host::SiftError;
 use crate::enc_str::DictEnc;
 use crate::{
     CHUNK_COMPRESSED, CHUNK_ELEMS, CHUNK_FRAME_HDR_SIZE, CHUNK_GROUP_SHIFT, CHUNK_REF_SIZE,
-    COLTAG_NONE, COLTAG_UNKNOWN, ENC_FRAMED, ENC_MASK, EXC_ENTRY_SIZE, EXC_HDR_SIZE,
-    EXC_KINDS_PACKED, EXC_MASK_WORDS, EXC_MASKED, GRANULE_DESC_SIZE, GRANULE_HDR_PREFIX,
-    KEY_PRESENT_HDR_SIZE, corrupt, read_u16_le, read_u32_le, read_u64_le, rup8,
+    COLTAG_NONE, COLTAG_UNKNOWN, ENC_MASK, EXC_ENTRY_SIZE, EXC_HDR_SIZE, EXC_KINDS_PACKED,
+    EXC_MASK_WORDS, EXC_MASKED, GRANULE_DESC_SIZE, GRANULE_HDR_PREFIX, KEY_PRESENT_HDR_SIZE,
+    corrupt, read_u16_le, read_u32_le, read_u64_le, rup8,
 };
 
 /// Compression effort tier (`SiftCompressTier`).
@@ -82,7 +82,7 @@ impl DictKind {
 /// Key-presence mask mode (`SiftKeyPresentMode`).
 #[repr(u16)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum KeyPresentMode {
+pub(crate) enum KeyPresentMode {
     Array16 = 1,
     NegArray16 = 2,
     Bitmap = 3,
@@ -170,22 +170,17 @@ impl ChunkRef {
     }
 
     #[inline]
-    pub const fn is_framed(self) -> bool {
-        (self.enc & ENC_FRAMED) != 0
-    }
-
-    #[inline]
-    pub const fn is_compressed(self) -> bool {
+    pub(crate) const fn is_compressed(self) -> bool {
         (self.flags & CHUNK_COMPRESSED) != 0
     }
 
     #[inline]
-    pub const fn is_elems(self) -> bool {
+    pub(crate) const fn is_elems(self) -> bool {
         (self.flags & CHUNK_ELEMS) != 0
     }
 
     #[inline]
-    pub const fn elem_group_col(self) -> usize {
+    pub(crate) const fn elem_group_col(self) -> usize {
         (self.flags >> CHUNK_GROUP_SHIFT) as usize
     }
 
@@ -215,7 +210,7 @@ impl ChunkRef {
 
 /// Fixed 16-byte granule header prefix (`SiftGranuleHeader`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct GranuleHeader {
+pub(crate) struct GranuleHeader {
     pub magic: u32,
     pub nrows: u16,
     pub nchunks: u16,
@@ -225,7 +220,7 @@ pub struct GranuleHeader {
 
 impl GranuleHeader {
     #[inline]
-    pub const fn table_len(nchunks: u16) -> usize {
+    pub(crate) const fn table_len(nchunks: u16) -> usize {
         GRANULE_HDR_PREFIX + (nchunks as usize) * CHUNK_REF_SIZE
     }
 
@@ -255,7 +250,7 @@ impl GranuleHeader {
 
 /// 8-byte framed chunk header (`SiftChunkFrameHdr`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct ChunkFrameHdr {
+pub(crate) struct ChunkFrameHdr {
     pub nframes: u32,
     pub frame_rows: u32,
 }
@@ -289,7 +284,7 @@ pub struct ExcHeader {
 
 impl ExcHeader {
     #[inline]
-    pub const fn mask_bytes(self) -> usize {
+    pub(crate) const fn mask_bytes(self) -> usize {
         if (self.flags & EXC_MASKED) != 0 {
             EXC_MASK_WORDS * 8
         } else {
@@ -298,7 +293,7 @@ impl ExcHeader {
     }
 
     #[inline]
-    pub const fn block_len(self) -> usize {
+    pub(crate) const fn block_len(self) -> usize {
         if (self.flags & EXC_KINDS_PACKED) != 0 {
             EXC_HDR_SIZE + rup8(self.payload_bytes as usize)
         } else {
@@ -416,7 +411,7 @@ impl PartDict {
     }
 
     #[inline]
-    pub fn get_str(&self, code: u32) -> Option<&[u8]> {
+    pub(crate) fn get_str(&self, code: u32) -> Option<&[u8]> {
         let i = code as usize;
         if i + 1 >= self.off.len() {
             return None;
@@ -486,13 +481,6 @@ impl<'a> ColIn<'a> {
         }
     }
 
-    pub fn bool_col(vals: &'a [i64], isnull: Option<&'a [bool]>) -> Self {
-        Self {
-            hint: ColHint::Bool,
-            ..Self::int(vals, isnull)
-        }
-    }
-
     pub fn float(vals: &'a [f64], isnull: Option<&'a [bool]>) -> Self {
         Self {
             kind: ColKind::F8,
@@ -536,35 +524,6 @@ impl<'a> ColIn<'a> {
         }
     }
 
-    pub fn list_lens(lens: &'a [i64], eoff: &'a [u32], isnull: Option<&'a [bool]>) -> Self {
-        Self {
-            hint: ColHint::List,
-            eoff: Some(eoff),
-            ..Self::int(lens, isnull)
-        }
-    }
-
-    pub fn with_group(mut self, list_col_idx: usize) -> Self {
-        self.group1 = (list_col_idx + 1) as u16;
-        self
-    }
-
-    pub fn with_tags(mut self, tags: &'a [u8], xpay: Option<&'a [&'a [u8]]>) -> Self {
-        self.tags = Some(tags);
-        self.xpay = xpay;
-        self
-    }
-
-    pub fn with_hint(mut self, hint: ColHint) -> Self {
-        self.hint = hint;
-        self
-    }
-
-    pub fn with_key_leaf(mut self, key_leaf: bool) -> Self {
-        self.key_leaf = key_leaf;
-        self
-    }
-
     pub fn slice(&self, from: usize, to: usize) -> Self {
         fn sub<T>(s: &[T], from: usize, to: usize) -> &[T] {
             if s.is_empty() { &[] } else { &s[from..to] }
@@ -587,17 +546,17 @@ impl<'a> ColIn<'a> {
     }
 
     #[inline]
-    pub fn is_null_at(&self, row: usize) -> bool {
+    pub(crate) fn is_null_at(&self, row: usize) -> bool {
         self.isnull.is_some_and(|n| n[row])
     }
 
     #[inline]
-    pub fn tag_at(&self, row: usize) -> u8 {
+    pub(crate) fn tag_at(&self, row: usize) -> u8 {
         self.tags.map_or(0, |t| t[row])
     }
 
     #[inline]
-    pub fn xpay_at(&self, row: usize) -> &'a [u8] {
+    pub(crate) fn xpay_at(&self, row: usize) -> &'a [u8] {
         self.xpay.map_or(&[], |x| x[row])
     }
 }

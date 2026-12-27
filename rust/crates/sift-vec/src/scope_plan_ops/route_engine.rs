@@ -12,9 +12,6 @@ use super::{
 };
 use super::{SN_OPEXPR, SN_PARAM, SN_SUBLINK, SN_TLE};
 
-/// Route-max share threshold matching `ROUTE_SHARE_MAX` in `route_plan.c`.
-pub const ROUTE_SHARE_MAX: f64 = 0.60;
-
 /// Maximum route candidates kept per `AggPlan`.
 pub const ROUTE_CANDS_MAX: usize = 8;
 
@@ -93,30 +90,25 @@ pub fn route_price_join_share(input_rows: f64, rel_rows: f64, elem_tuples: Optio
     (input_rows / denom).min(1.0)
 }
 
-/// Route-match extension opcodes (`ext_cb`).
-pub const RM_FLATTEN: u32 = 100;
-pub const RM_INT_EQ_OP: u32 = 101;
-pub const RM_PLAIN_REL_RTE: u32 = 102;
-pub const RM_PRED_COVERS: u32 = 103;
-pub const RM_KEY_CLAUSE: u32 = 104;
-pub const RM_QUERY_RLS: u32 = 105;
-pub const RM_MATCH_TWO_PATHS: u32 = 106;
-pub const RM_LEG_INFO: u32 = 107;
-pub const RM_RTE_JOIN_VAR: u32 = 108;
-pub const RM_QUERY_SUB_OK: u32 = 109;
-pub const RM_PLAN_MATCH_PREP: u32 = 110;
-pub const RM_MEMBER_MATCHES: u32 = 111;
-pub const RM_ROUTE_FIND_SCAN: u32 = 112;
-pub const RM_ROUTE_MEMBERS_SCAN: u32 = 113;
+pub(crate) const RM_INT_EQ_OP: u32 = 101;
+pub(crate) const RM_PLAIN_REL_RTE: u32 = 102;
+pub(crate) const RM_PRED_COVERS: u32 = 103;
+pub(crate) const RM_KEY_CLAUSE: u32 = 104;
+pub(crate) const RM_QUERY_RLS: u32 = 105;
+pub(crate) const RM_MATCH_TWO_PATHS: u32 = 106;
+pub(crate) const RM_LEG_INFO: u32 = 107;
+pub(crate) const RM_RTE_JOIN_VAR: u32 = 108;
+pub(crate) const RM_QUERY_SUB_OK: u32 = 109;
+pub(crate) const RM_PLAN_MATCH_PREP: u32 = 110;
 
 /// Route-plan extension opcodes (`ext_cb`).
-pub const RP_EQUAL_ATT_CHECK: u32 = 200;
-pub const RP_ATTACH_PREP: u32 = 201;
-pub const RP_ATTACH_DIM_KEY: u32 = 202;
-pub const RP_CONSIDER_ONE: u32 = 203;
-pub const RP_ATTACH_COMMIT: u32 = 204;
-pub const RP_ATTACH_MEMBERS: u32 = 205;
-pub const RP_ATTACH_ADVICE: u32 = 206;
+pub(crate) const RP_EQUAL_ATT_CHECK: u32 = 200;
+pub(crate) const RP_ATTACH_PREP: u32 = 201;
+pub(crate) const RP_ATTACH_DIM_KEY: u32 = 202;
+pub(crate) const RP_CONSIDER_ONE: u32 = 203;
+pub(crate) const RP_ATTACH_COMMIT: u32 = 204;
+pub(crate) const RP_ATTACH_MEMBERS: u32 = 205;
+pub(crate) const RP_ATTACH_ADVICE: u32 = 206;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct VarRef {
@@ -457,7 +449,7 @@ pub fn run_route_match_query<H: PgAstHost>(
 }
 
 /// Matches `equal_att` in `src/agg/scope/route_plan.c`.
-pub fn run_equal_att<H: PgAstHost>(
+pub(crate) fn run_equal_att<H: PgAstHost>(
     h: &H,
     root: u64,
     fact_rti: u32,
@@ -590,7 +582,7 @@ pub fn run_route_attach<H: PgAstHost>(h: &H, p: u64) -> Result<(), H::Error> {
 }
 
 /// Safe-Rust replacement for `route_join` + `sift_agg_scope_flatten` in `route_match.c`.
-pub fn flatten_route_node<H: PgAstHost>(
+pub(crate) fn flatten_route_node<H: PgAstHost>(
     h: &H,
     n: u64,
     rtis: &mut u64,
@@ -610,57 +602,6 @@ pub fn flatten_route_node<H: PgAstHost>(
         }
         Ok(flatten_route_node(host, jf[1], r, q)? && flatten_route_node(host, jf[2], r, q)?)
     })
-}
-
-/// Safe-Rust replacement for `route_member_matches` + `sift_agg_scope_route_members`.
-pub fn run_route_members<H: PgAstHost>(
-    h: &H,
-    fact: u64,
-    dim: u64,
-    ix: u64,
-    fact_att: i16,
-    cap: i32,
-) -> Result<i32, H::Error> {
-    if cap <= 0 {
-        return Ok(0);
-    }
-    let init = h.ext(
-        RM_ROUTE_MEMBERS_SCAN,
-        fact,
-        dim,
-        0,
-        &[ix],
-        &[i32::from(fact_att), cap],
-        &mut [],
-    )?;
-    if init[0] == 0 {
-        return Ok(0);
-    }
-    let mut n = init[1] as i32;
-    let idxlist = init[2];
-    if n >= cap {
-        return Ok(n);
-    }
-    let ni = h.slist_len(idxlist)?;
-    for i in 0..ni {
-        let cand = h.slist_nth(idxlist, i)?;
-        let r = h.ext(
-            RM_ROUTE_MEMBERS_SCAN,
-            cand,
-            dim,
-            1,
-            &[ix],
-            &[i32::from(fact_att), n],
-            &mut [],
-        )?;
-        if r[0] != 0 {
-            n += 1;
-            if n >= cap {
-                break;
-            }
-        }
-    }
-    Ok(n)
 }
 
 /// Pure dedup/eviction insertion into a fixed-size candidate table (for `route_plan.c`).

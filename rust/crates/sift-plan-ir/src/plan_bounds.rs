@@ -6,11 +6,11 @@ use crate::agg2_time_bounds::USECS_PER_MINUTE;
 use sift_abi::pg::USECS_PER_DAY;
 pub use sift_abi::pg::USECS_PER_HOUR;
 use sift_abi::pg::USECS_PER_SEC;
-pub const DAYS_PER_YEAR: f64 = 365.25;
-pub const MONTHS_PER_YEAR: f64 = 12.0;
-pub const US_MONTH: f64 = (USECS_PER_DAY as f64) * DAYS_PER_YEAR / MONTHS_PER_YEAR;
-pub const US_YEAR: f64 = (USECS_PER_DAY as f64) * DAYS_PER_YEAR;
-pub const PG_COST_FUZZ: f64 = 1.01;
+pub(crate) const DAYS_PER_YEAR: f64 = 365.25;
+pub(crate) const MONTHS_PER_YEAR: f64 = 12.0;
+pub(crate) const US_MONTH: f64 = (USECS_PER_DAY as f64) * DAYS_PER_YEAR / MONTHS_PER_YEAR;
+pub(crate) const US_YEAR: f64 = (USECS_PER_DAY as f64) * DAYS_PER_YEAR;
+pub(crate) const PG_COST_FUZZ: f64 = 1.01;
 
 /// Refusal category display name (`sift_agg_refusal_cat_name`).
 pub fn refusal_cat_name(cat: u32) -> &'static str {
@@ -310,7 +310,7 @@ pub fn calendar_values_count(span_us: f64, unit_len: f64, unit_cycle: i32, calls
 
 /// Floor division `floor(t / us)` (`step_of` in `src/agg/qual/step.c`).
 #[inline]
-pub fn step_floor_div(t: i64, us: i64) -> i64 {
+pub(crate) fn step_floor_div(t: i64, us: i64) -> i64 {
     if t >= 0 {
         t / us
     } else {

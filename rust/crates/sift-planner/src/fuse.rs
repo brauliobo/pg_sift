@@ -7,7 +7,7 @@
 
 use sift_plan_ir::TimeWindow;
 
-pub const SIFT_FUSE_MAX_SPANS: usize = 32;
+pub(crate) const SIFT_FUSE_MAX_SPANS: usize = 32;
 pub const SIFT_FUSE_MAX_TIME_GAP_FRAC: f64 = 0.25;
 
 /// Inclusive integer key span `[lo, hi]` (`SiftScanSpan`).
@@ -50,14 +50,6 @@ impl FuseArm {
     }
 }
 
-/// Fused cohort of compatible arms sharing one columnar scan pass.
-#[derive(Clone, PartialEq, Debug)]
-pub struct FuseCohort {
-    pub member_ids: Vec<u32>,
-    pub merged_key_spans: Vec<KeySpan>,
-    pub merged_time_windows: Vec<TimeWindow>,
-}
-
 /// Unions two sorted lead-key span lists; returns `None` if the merged span
 /// count exceeds [`SIFT_FUSE_MAX_SPANS`] (`sift_agg_fuse_union_keys`).
 pub fn union_key_spans(a: &[KeySpan], b: &[KeySpan]) -> Option<Vec<KeySpan>> {
@@ -89,19 +81,6 @@ pub fn union_key_spans(a: &[KeySpan], b: &[KeySpan]) -> Option<Vec<KeySpan>> {
     Some(merged)
 }
 
-/// Unions corresponding time windows across two arms, enforcing the `<= 25%` gap
-/// invariant (`wu <= 1.25 * (wa + wb)`, `sift_agg_fuse_union_time`).
-pub fn union_time_windows(a: &[TimeWindow], b: &[TimeWindow]) -> Option<Vec<TimeWindow>> {
-    let mut out = Vec::new();
-    for wa in a {
-        if let Some(wb) = b.iter().find(|w| w.rti == wa.rti && w.attno == wa.attno) {
-            let merged = wa.union_within_gap(wb, SIFT_FUSE_MAX_TIME_GAP_FRAC)?;
-            out.push(merged);
-        }
-    }
-    Some(out)
-}
-
 /// Returns `true` if `b` is structurally and safety-wise eligible to join `lead`'s cohort.
 pub fn arms_may_fuse(lead: &FuseArm, b: &FuseArm, cursor_exec: bool) -> bool {
     lead.arm_id != b.arm_id
@@ -117,47 +96,4 @@ pub fn arms_may_fuse(lead: &FuseArm, b: &FuseArm, cursor_exec: bool) -> bool {
         && b.unnest == lead.unnest
         && b.route_sig == lead.route_sig
         && b.jsonqual_sig == lead.jsonqual_sig
-}
-
-/// Groups a slice of candidate arms into shared-pass [`FuseCohort`]s.
-pub fn plan_fuse_cohorts(arms: &[FuseArm], cursor_exec: bool) -> Vec<FuseCohort> {
-    let mut assigned = vec![false; arms.len()];
-    let mut cohorts = Vec::new();
-
-    for i in 0..arms.len() {
-        if assigned[i] || arms[i].is_excluded(cursor_exec) {
-            continue;
-        }
-        assigned[i] = true;
-        let mut cohort = FuseCohort {
-            member_ids: vec![arms[i].arm_id],
-            merged_key_spans: arms[i].key_spans.clone(),
-            merged_time_windows: arms[i].time_windows.clone(),
-        };
-
-        for j in (i + 1)..arms.len() {
-            if assigned[j] || !arms_may_fuse(&arms[i], &arms[j], cursor_exec) {
-                continue;
-            }
-            let Some(next_spans) = union_key_spans(&cohort.merged_key_spans, &arms[j].key_spans)
-            else {
-                continue;
-            };
-            let Some(next_wins) =
-                union_time_windows(&cohort.merged_time_windows, &arms[j].time_windows)
-            else {
-                continue;
-            };
-            assigned[j] = true;
-            cohort.member_ids.push(arms[j].arm_id);
-            cohort.merged_key_spans = next_spans;
-            cohort.merged_time_windows = next_wins;
-        }
-
-        if cohort.member_ids.len() >= 2 {
-            cohorts.push(cohort);
-        }
-    }
-
-    cohorts
 }

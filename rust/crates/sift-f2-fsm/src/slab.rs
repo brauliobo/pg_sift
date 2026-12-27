@@ -52,7 +52,7 @@ pub fn slab_mark_allocated(slab: &mut SiftFsmSlab, blk: BlockNo) -> Result<(), S
 ///
 /// Returns `Err(SiftError::CorruptIndex)` if `blk` is outside the slab or
 /// ALREADY free (double-free!) — guaranteeing detection BEFORE WAL commit.
-pub fn slab_mark_free(slab: &mut SiftFsmSlab, blk: BlockNo) -> Result<(), SiftError> {
+pub(crate) fn slab_mark_free(slab: &mut SiftFsmSlab, blk: BlockNo) -> Result<(), SiftError> {
     let bit = slab_bit_index(slab, blk)?;
     let word = &mut slab.free[bit / 64];
     let mask = 1u64 << (bit % 64);
@@ -79,12 +79,6 @@ fn slab_bit_index(slab: &SiftFsmSlab, blk: BlockNo) -> Result<usize, SiftError> 
 }
 
 #[inline]
-pub fn slab_contains(slab: &SiftFsmSlab, blk: BlockNo) -> bool {
-    let raw = blk.as_u32();
-    raw >= slab.start && raw - slab.start < slab.nblocks
-}
-
-#[inline]
 pub fn slab_is_free(slab: &SiftFsmSlab, blk: BlockNo) -> bool {
     let raw = blk.as_u32();
     if raw < slab.start || raw - slab.start >= slab.nblocks {
@@ -95,12 +89,12 @@ pub fn slab_is_free(slab: &SiftFsmSlab, blk: BlockNo) -> bool {
 }
 
 #[inline]
-pub fn slab_has_free(slab: &SiftFsmSlab) -> bool {
+pub(crate) fn slab_has_free(slab: &SiftFsmSlab) -> bool {
     slab.free.iter().any(|&w| w != 0)
 }
 
 #[inline]
-pub fn slab_free_count(slab: &SiftFsmSlab) -> u32 {
+pub(crate) fn slab_free_count(slab: &SiftFsmSlab) -> u32 {
     slab.free.iter().map(|w| w.count_ones()).sum()
 }
 
@@ -110,7 +104,7 @@ pub fn slab_used_count(slab: &SiftFsmSlab) -> u32 {
 }
 
 /// Returns true iff every block in `[0..slab.nblocks)` has its free bit set.
-pub fn slab_all_free(slab: &SiftFsmSlab) -> bool {
+pub(crate) fn slab_all_free(slab: &SiftFsmSlab) -> bool {
     let mut w = 0u32;
     while w * 64 < slab.nblocks {
         let bits = (slab.nblocks - w * 64).min(64);
@@ -155,7 +149,7 @@ pub fn slab_used_prefix(slab: &SiftFsmSlab) -> u32 {
 }
 
 #[inline]
-pub fn slab_is_partial(slab: &SiftFsmSlab, chain_host: bool) -> bool {
+pub(crate) fn slab_is_partial(slab: &SiftFsmSlab, chain_host: bool) -> bool {
     let used = slab_used_count(slab);
     let floor_used = u32::from(chain_host);
     used > floor_used && used < slab.nblocks
@@ -173,14 +167,14 @@ pub const fn meta_reserve(nslabs: u32) -> u32 {
 
 /// True when `meta_free_count < SIFT_FSM_META_GROW_RESERVE` (hysteresis lower bound = 8).
 #[inline]
-pub const fn meta_below_grow_reserve(meta: &SiftFsmMetaPageData) -> bool {
+pub(crate) const fn meta_below_grow_reserve(meta: &SiftFsmMetaPageData) -> bool {
     meta.meta_free_count < SIFT_FSM_META_GROW_RESERVE
 }
 
 /// True when metadata free blocks are below hysteresis grow floor (8) OR below
 /// reserve (8/16) while quarantined/structural blocks are pending (`meta_below_reserve`).
 #[inline]
-pub const fn meta_below_reserve(root: &FsmRootPage) -> bool {
+pub(crate) const fn meta_below_reserve(root: &FsmRootPage) -> bool {
     if root.meta.meta_free_count < SIFT_FSM_META_GROW_RESERVE {
         return true;
     }
@@ -190,7 +184,7 @@ pub const fn meta_below_reserve(root: &FsmRootPage) -> bool {
 
 /// True when root has enough empty/trim candidate space to recycle (`sift_fsm_root_may_recycle`).
 #[inline]
-pub fn root_may_recycle(root: &FsmRootPage) -> bool {
+pub(crate) fn root_may_recycle(root: &FsmRootPage) -> bool {
     let nslabs = root.slabs.len() as u32;
     let reserve = meta_reserve(nslabs);
     ((root.chain != 0 || nslabs > SIFT_FSM_KEEP_SLABS) && root.meta.meta_free_count > reserve)
@@ -200,7 +194,7 @@ pub fn root_may_recycle(root: &FsmRootPage) -> bool {
 }
 
 /// Size of the next metadata slab (`sift_fsm_next_slab_blocks`).
-pub fn next_slab_blocks(slabs: &[SiftFsmSlab]) -> u32 {
+pub(crate) fn next_slab_blocks(slabs: &[SiftFsmSlab]) -> u32 {
     let mut total = 0u32;
     for s in slabs {
         total = total.saturating_add(s.nblocks);
@@ -217,7 +211,7 @@ pub fn next_slab_blocks(slabs: &[SiftFsmSlab]) -> u32 {
 }
 
 /// Inserts a slab in ascending `start` order after index 0 (`sift_fsm_slab_insert`).
-pub fn slab_table_insert(slabs: &mut Vec<SiftFsmSlab>, slab: SiftFsmSlab) -> usize {
+pub(crate) fn slab_table_insert(slabs: &mut Vec<SiftFsmSlab>, slab: SiftFsmSlab) -> usize {
     let mut at = slabs.len();
     while at > 1 && slabs[at - 1].start > slab.start {
         at -= 1;
@@ -342,7 +336,7 @@ impl SlabDirectory {
     }
 
     #[inline]
-    pub fn total_slabs(&self) -> usize {
+    pub(crate) fn total_slabs(&self) -> usize {
         self.index.len()
     }
 
@@ -352,7 +346,7 @@ impl SlabDirectory {
     }
 
     #[inline]
-    pub fn slab_at<'a>(&'a self, root: &'a FsmRootPage, k: usize) -> &'a SiftFsmSlab {
+    pub(crate) fn slab_at<'a>(&'a self, root: &'a FsmRootPage, k: usize) -> &'a SiftFsmSlab {
         let r = self.index[k];
         if r.page_idx == 0 {
             &root.slabs[r.slab_idx]
@@ -362,7 +356,11 @@ impl SlabDirectory {
     }
 
     #[inline]
-    pub fn slab_mut<'a>(&'a mut self, root: &'a mut FsmRootPage, k: usize) -> &'a mut SiftFsmSlab {
+    pub(crate) fn slab_mut<'a>(
+        &'a mut self,
+        root: &'a mut FsmRootPage,
+        k: usize,
+    ) -> &'a mut SiftFsmSlab {
         let r = self.index[k];
         if r.page_idx == 0 {
             &mut root.slabs[r.slab_idx]
@@ -373,19 +371,19 @@ impl SlabDirectory {
     }
 
     #[inline]
-    pub fn is_chain_host(&self, k: usize) -> bool {
+    pub(crate) fn is_chain_host(&self, k: usize) -> bool {
         let r = self.index[k];
         r.page_idx > 0 && r.slab_idx == 0
     }
 
     #[inline]
-    pub fn is_root_kept(&self, k: usize) -> bool {
+    pub(crate) fn is_root_kept(&self, k: usize) -> bool {
         let r = self.index[k];
         r.page_idx == 0 && r.slab_idx < SIFT_FSM_KEEP_SLABS as usize
     }
 
     #[inline]
-    pub fn owner_blk(&self, k: usize) -> BlockNo {
+    pub(crate) fn owner_blk(&self, k: usize) -> BlockNo {
         self.page_blks[self.index[k].page_idx]
     }
 
@@ -447,7 +445,11 @@ impl SlabDirectory {
     }
 
     /// Checked claim of specific metadata block `blk`.
-    pub fn claim(&mut self, root: &mut FsmRootPage, blk: BlockNo) -> Result<BlockNo, SiftError> {
+    pub(crate) fn claim(
+        &mut self,
+        root: &mut FsmRootPage,
+        blk: BlockNo,
+    ) -> Result<BlockNo, SiftError> {
         self.update_slab_block(root, blk, true)
     }
 
@@ -495,53 +497,8 @@ impl SlabDirectory {
         Ok(Some((blk, owner)))
     }
 
-    /// Takes up to `n` free metadata blocks inside one `SIFT_FSM_POOL_SPAN` (32-block) window.
-    pub fn take_window(
-        &mut self,
-        root: &mut FsmRootPage,
-        n: usize,
-        meta_move_active: bool,
-    ) -> Result<Option<(BlockNo, u32, BlockNo)>, SiftError> {
-        if n == 0 {
-            return Ok(None);
-        }
-        let Some((first_blk, owner)) = self.take(root, meta_move_active)? else {
-            return Ok(None);
-        };
-        let k = self
-            .find(root, first_blk)
-            .ok_or_else(|| SiftError::Invariant {
-                msg: "newly taken metadata block vanished from slab directory".to_owned(),
-            })?;
-        let mut mask = 1u32;
-        let mut got = 1usize;
-        let lo = first_blk.as_u32();
-
-        let (start, nblocks) = {
-            let s = self.slab_at(root, k);
-            (s.start, s.nblocks)
-        };
-        for b in (lo - start + 1)..nblocks {
-            if got >= n {
-                break;
-            }
-            let blk_raw = start + b;
-            let delta = blk_raw - lo;
-            if delta >= SIFT_FSM_POOL_SPAN {
-                break;
-            }
-            if slab_is_free(self.slab_at(root, k), BlockNo::new(blk_raw)) {
-                slab_mark_allocated(self.slab_mut(root, k), BlockNo::new(blk_raw))?;
-                root.meta.meta_free_count -= 1;
-                mask |= 1u32 << delta;
-                got += 1;
-            }
-        }
-        Ok(Some((first_blk, mask, owner)))
-    }
-
     /// Adds a new slab to root, an existing chain page, or a new `FSLB` chain page.
-    pub fn add_slab(
+    pub(crate) fn add_slab(
         &mut self,
         root: &mut FsmRootPage,
         start: BlockNo,
@@ -591,66 +548,6 @@ impl SlabDirectory {
         self.reindex(root);
         Ok(Some(start))
     }
-
-    /// Spills one slab from root to the chain when `root.slabs.len() > capacity`.
-    pub fn spill_root_slab(
-        &mut self,
-        root: &mut FsmRootPage,
-        capacity: usize,
-    ) -> Result<Option<BlockNo>, SiftError> {
-        if root.slabs.len() <= capacity {
-            return Ok(None);
-        }
-        let last_idx = root.slabs.len() - 1;
-        for (p, cp) in self.chain_pages.iter_mut().enumerate() {
-            if cp.slabs.len() < SIFT_FSM_CHAIN_SLABS {
-                let slab = root.slabs.remove(last_idx);
-                slab_table_insert(&mut cp.slabs, slab);
-                self.chain_dirty[p] = true;
-                root.chain_stamp = root.chain_stamp.wrapping_add(1);
-                self.reindex(root);
-                return Ok(None);
-            }
-        }
-        let mut at = last_idx;
-        while at > 0 && (root.slabs[at].free[0] & 1) == 0 {
-            at -= 1;
-        }
-        if at == 0 {
-            return Err(SiftError::Prereq {
-                msg: "cannot spill root slab without a free host block".to_owned(),
-                detail: String::new(),
-                hint: "Claim a new metadata slab first.".to_owned(),
-            });
-        }
-        let mut slab = root.slabs.remove(at);
-        let host_blk = BlockNo::new(slab.start);
-        slab_mark_allocated(&mut slab, host_blk)?;
-        root.meta.meta_free_count -= 1;
-        let new_cp = FsmChainPage {
-            chain: root.chain,
-            slabs: vec![slab],
-        };
-        root.chain = host_blk.as_u32();
-        root.chain_stamp = root.chain_stamp.wrapping_add(1);
-        self.page_blks.insert(1, host_blk);
-        self.chain_pages.insert(0, new_cp);
-        self.chain_dirty.insert(0, true);
-        self.reindex(root);
-        Ok(Some(host_blk))
-    }
-}
-
-/// Validates all slabs in a slab table (`sift_fsm_slabs_ok`).
-pub fn slabs_ok(slabs: &[SiftFsmSlab], cap: u32) -> bool {
-    if slabs.len() > cap as usize {
-        return false;
-    }
-    slabs.iter().all(|s| {
-        s.nblocks > 0
-            && s.nblocks <= SIFT_FSM_META_SLAB
-            && u64::from(s.start) + u64::from(s.nblocks) <= u64::from(BlockNo::INVALID.as_u32())
-    })
 }
 
 /// Selects a free-list size class to claim a metadata slab from (`slab_free_class`).

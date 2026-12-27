@@ -13,13 +13,12 @@ use crate::pg::{
     MIN_TIMESTAMP, OR_EXPR, TAG_BOOLEXPR, TAG_CASEEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR,
     TAG_SAOP, TAG_VAR, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
+pub(crate) use date::run_date_arg_bounds;
 pub use date::{
-    date_in_range_depth, run_date_arg_bounds, run_interval_day_bounds, run_iso_date_cast_bounds,
-    run_time_in_range,
+    date_in_range_depth, run_interval_day_bounds, run_iso_date_cast_bounds, run_time_in_range,
 };
-pub use int::{
-    int_range_of, run_extract_date_range, run_int_const_in, run_int_expr_in, run_int_op_overflows,
-};
+pub(crate) use int::run_int_expr_in;
+pub use int::{run_extract_date_range, run_int_const_in, run_int_op_overflows};
 pub use op_safe::{run_date_op_safe, ts_safe_depth};
 
 const MAX_ALLOC_SIZE: i64 = 0x3fff_ffff;

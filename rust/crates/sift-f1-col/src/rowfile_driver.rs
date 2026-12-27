@@ -122,7 +122,10 @@ impl<B: RowBuf> RowFileDriver<B> {
         }
     }
 
-    pub fn flush_block<H: RowFileHost<Buf = B>>(&mut self, host: &mut H) -> Result<(), SiftError> {
+    pub(crate) fn flush_block<H: RowFileHost<Buf = B>>(
+        &mut self,
+        host: &mut H,
+    ) -> Result<(), SiftError> {
         if self.blk.is_empty() {
             return Ok(());
         }

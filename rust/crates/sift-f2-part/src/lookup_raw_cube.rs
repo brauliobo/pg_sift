@@ -2,7 +2,7 @@
 //! section assembly (`src/col/f2/lookup/raw_cube.c`).
 
 use crate::le;
-use crate::lookup::{RawCubeShape, SIFT_PREAGG_MAX_DIMS, raw_cube_same_payload};
+use crate::lookup::{RawCubeShape, raw_cube_same_payload};
 use crate::lookup_codecs::{SIFT_LOOKUP_RAW_MAGIC, SIFT_LOOKUP_RAW_VERSION};
 use crate::rup8;
 
@@ -10,7 +10,7 @@ use sift_abi::format::SIFT_PCUBE_PER_FACT;
 const RAW_HDR_BYTES: usize = 40;
 
 /// Returns true iff every dimension `(leaf, kind)` of `sub` appears in `sup`.
-pub fn cube_dims_subset(sub: &RawCubeShape, sup: &RawCubeShape) -> bool {
+pub(crate) fn cube_dims_subset(sub: &RawCubeShape, sup: &RawCubeShape) -> bool {
     let sub_n = usize::from(sub.ndims);
     let sup_n = usize::from(sup.ndims);
     (0..sub_n).all(|i| {
@@ -115,9 +115,4 @@ pub fn assemble_raw_cube_section(
     le::put_u32_at(&mut out, 32, preagg_off);
     le::put_u32_at(&mut out, 36, preagg_len);
     out
-}
-
-/// Helper keeping `SIFT_PREAGG_MAX_DIMS` accessible for raw cube callers.
-pub const fn max_raw_cube_dims() -> usize {
-    SIFT_PREAGG_MAX_DIMS
 }

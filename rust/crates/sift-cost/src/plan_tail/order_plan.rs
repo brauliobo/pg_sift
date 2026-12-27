@@ -3,23 +3,23 @@
 use super::host::*;
 
 /// Extension ops in `order.c`.
-pub const ORD_EXT_OP: u32 = 1;
+pub(crate) const ORD_EXT_OP: u32 = 1;
 
-pub const ORD_OP_BUILD_BEGIN: i32 = 1;
-pub const ORD_OP_BUILD_END: i32 = 2;
-pub const ORD_OP_BUILD_ADD: i32 = 3;
-pub const ORD_OP_ORDERED_COPY: i32 = 4;
-pub const ORD_OP_PK_META: i32 = 5;
-pub const ORD_OP_PK_SORTOP: i32 = 6;
-pub const ORD_OP_WINDOW_OVER: i32 = 7;
-pub const ORD_OP_CREATE_PROJ: i32 = 8;
-pub const ORD_OP_CREATE_SUBQ: i32 = 9;
-pub const ORD_OP_SUBQ_INFO: i32 = 10;
-pub const ORD_OP_WIN_INFO: i32 = 11;
-pub const ORD_OP_PATH_SUB: i32 = 12;
-pub const ORD_OP_ROOT_ORDERS: i32 = 14;
-pub const ORD_OP_OUT_PATHS: i32 = 15;
-pub const ORD_OP_ADD_PATH: i32 = 16;
+pub(crate) const ORD_OP_BUILD_BEGIN: i32 = 1;
+pub(crate) const ORD_OP_BUILD_END: i32 = 2;
+pub(crate) const ORD_OP_BUILD_ADD: i32 = 3;
+pub(crate) const ORD_OP_ORDERED_COPY: i32 = 4;
+pub(crate) const ORD_OP_PK_META: i32 = 5;
+pub(crate) const ORD_OP_PK_SORTOP: i32 = 6;
+pub(crate) const ORD_OP_WINDOW_OVER: i32 = 7;
+pub(crate) const ORD_OP_CREATE_PROJ: i32 = 8;
+pub(crate) const ORD_OP_CREATE_SUBQ: i32 = 9;
+pub(crate) const ORD_OP_SUBQ_INFO: i32 = 10;
+pub(crate) const ORD_OP_WIN_INFO: i32 = 11;
+pub(crate) const ORD_OP_PATH_SUB: i32 = 12;
+pub(crate) const ORD_OP_ROOT_ORDERS: i32 = 14;
+pub(crate) const ORD_OP_OUT_PATHS: i32 = 15;
+pub(crate) const ORD_OP_ADD_PATH: i32 = 16;
 
 const INDEX_VAR: u64 = -3i32 as u32 as u64;
 const PVC_ALL: u64 = 1;
@@ -507,7 +507,11 @@ fn order_alternatives<H: PlanTailHost>(
 }
 
 /// Entrypoint for `sift_agg_order_paths`.
-pub fn run_order_paths<H: PlanTailHost>(h: &H, root: u64, out_rel: u64) -> Result<(), H::Error> {
+pub(crate) fn run_order_paths<H: PlanTailHost>(
+    h: &H,
+    root: u64,
+    out_rel: u64,
+) -> Result<(), H::Error> {
     let op = h.ext(ORD_EXT_OP, out_rel, 0, 0, ORD_OP_OUT_PATHS, &[], &[])?;
     let pathlist = op[0];
     let force = op[1] != 0;
@@ -544,7 +548,7 @@ pub fn run_order_paths<H: PlanTailHost>(h: &H, root: u64, out_rel: u64) -> Resul
 }
 
 /// Entrypoint for `sift_agg_order_push_paths`.
-pub fn run_order_push_paths<H: PlanTailHost>(
+pub(crate) fn run_order_push_paths<H: PlanTailHost>(
     h: &H,
     root: u64,
     out_rel: u64,
@@ -560,7 +564,7 @@ pub fn run_order_push_paths<H: PlanTailHost>(
 }
 
 /// Entrypoint for `order_pathlist` body.
-pub fn run_order_pathlist<H: PlanTailHost>(
+pub(crate) fn run_order_pathlist<H: PlanTailHost>(
     h: &H,
     _root: u64,
     rel: u64,

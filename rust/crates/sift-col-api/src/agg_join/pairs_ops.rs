@@ -16,29 +16,29 @@ use super::host::{
 use super::rels_ops::{path_raises_lookup, path_raises_store, search_quals_raise};
 
 // Module-local ext ops for pairs.c
-pub const PR_EXT_PAIR_COL_CHECK: u32 = 180;
-pub const PR_EXT_PAIR_VAR_HELPERS: u32 = 181;
-pub const PR_EXT_NULL_ON_NULL: u32 = 182;
-pub const PR_EXT_PHV_INFO: u32 = 183;
-pub const PR_EXT_EC_PHVS: u32 = 184;
-pub const PR_EXT_SEED_COND: u32 = 185;
-pub const PR_EXT_SEED_SPLIT: u32 = 186;
-pub const PR_EXT_IS_SIP_PATH: u32 = 187;
-pub const PR_EXT_PATH_RAISE_META: u32 = 188;
-pub const PR_EXT_BLOCK_META: u32 = 189;
-pub const PR_EXT_REL_INDEX_KEY: u32 = 190;
-pub const PR_EXT_PAIR_EXPR_RUN: u32 = 191;
+pub(crate) const PR_EXT_PAIR_COL_CHECK: u32 = 180;
+pub(crate) const PR_EXT_PAIR_VAR_HELPERS: u32 = 181;
+pub(crate) const PR_EXT_NULL_ON_NULL: u32 = 182;
+pub(crate) const PR_EXT_PHV_INFO: u32 = 183;
+pub(crate) const PR_EXT_EC_PHVS: u32 = 184;
+pub(crate) const PR_EXT_SEED_COND: u32 = 185;
+pub(crate) const PR_EXT_SEED_SPLIT: u32 = 186;
+pub(crate) const PR_EXT_IS_SIP_PATH: u32 = 187;
+pub(crate) const PR_EXT_PATH_RAISE_META: u32 = 188;
+pub(crate) const PR_EXT_BLOCK_META: u32 = 189;
+pub(crate) const PR_EXT_REL_INDEX_KEY: u32 = 190;
+pub(crate) const PR_EXT_PAIR_EXPR_RUN: u32 = 191;
 
 /// Action codes returned by `pair_var_step` to C's lightweight `expression_tree_mutator` bridge.
-pub const PV_ACT_RETURN_NODE: u32 = 0;
-pub const PV_ACT_FAIL: u32 = 1;
-pub const PV_ACT_RETURN_REPL: u32 = 2;
-pub const PV_ACT_RECURSE_SUB: u32 = 3;
-pub const PV_ACT_RECURSE_REPL: u32 = 4;
-pub const PV_ACT_RECURSE_SHORT: u32 = 5;
-pub const PV_ACT_RECURSE_STD: u32 = 6;
+pub(crate) const PV_ACT_RETURN_NODE: u32 = 0;
+pub(crate) const PV_ACT_FAIL: u32 = 1;
+pub(crate) const PV_ACT_RETURN_REPL: u32 = 2;
+pub(crate) const PV_ACT_RECURSE_SUB: u32 = 3;
+pub(crate) const PV_ACT_RECURSE_REPL: u32 = 4;
+pub(crate) const PV_ACT_RECURSE_SHORT: u32 = 5;
+pub(crate) const PV_ACT_RECURSE_STD: u32 = 6;
 
-pub fn null_on_null<H: JoinHost>(h: &H, e: u64) -> Result<bool, H::Error> {
+pub(crate) fn null_on_null<H: JoinHost>(h: &H, e: u64) -> Result<bool, H::Error> {
     if h.node_tag(e)? == NTAG_NULLIF {
         let oi = h.pg(super::host::OP_OPEXPR_INFO, e, 0, 0)?;
         let lhs = oi[2];
@@ -75,7 +75,7 @@ pub fn column_free_safe<H: JoinHost>(h: &H, n: u64) -> Result<bool, H::Error> {
     }
 }
 
-pub fn raises_without_columns<H: JoinHost>(h: &H, n: u64) -> Result<bool, H::Error> {
+pub(crate) fn raises_without_columns<H: JoinHost>(h: &H, n: u64) -> Result<bool, H::Error> {
     if n == 0 {
         return Ok(false);
     }
@@ -91,7 +91,11 @@ pub fn raises_without_columns<H: JoinHost>(h: &H, n: u64) -> Result<bool, H::Err
     Ok(false)
 }
 
-pub fn placeholder_is_expr<H: JoinHost>(h: &H, root: u64, phv: u64) -> Result<bool, H::Error> {
+pub(crate) fn placeholder_is_expr<H: JoinHost>(
+    h: &H,
+    root: u64,
+    phv: u64,
+) -> Result<bool, H::Error> {
     let info = h.ext(PR_EXT_PHV_INFO, root, phv, 0, &[], &[], &mut [])?;
     let phexpr = info[0];
     let phlevelsup = info[1];
@@ -129,7 +133,7 @@ fn opaque_placeholder<H: JoinHost>(h: &H, root: u64, n: u64) -> Result<bool, H::
     Ok(false)
 }
 
-pub fn join_placeholder_in_quals<H: JoinHost>(
+pub(crate) fn join_placeholder_in_quals<H: JoinHost>(
     h: &H,
     root: u64,
     base_bms: u64,
@@ -165,7 +169,7 @@ pub fn join_placeholder_in_quals<H: JoinHost>(
 }
 
 /// Evaluates a single AST node visit inside `pair_var` (called by C's mutator bridge).
-pub fn pair_var_step<H: JoinHost>(
+pub(crate) fn pair_var_step<H: JoinHost>(
     h: &H,
     plan: u64,
     root: u64,
@@ -290,7 +294,12 @@ fn cond_level(dim_rels: &[RelSet], cl_rels: &RelSet, lateral: &RelSet) -> usize 
     }
 }
 
-pub fn seed_resid<H: JoinHost>(h: &H, plan: u64, root: u64, sh: u64) -> Result<bool, H::Error> {
+pub(crate) fn seed_resid<H: JoinHost>(
+    h: &H,
+    plan: u64,
+    root: u64,
+    sh: u64,
+) -> Result<bool, H::Error> {
     let hdr = h.shape_hdr(sh)?;
     let mut dim_rels = Vec::with_capacity(hdr.nd);
     let mut preserves_any = false;
@@ -345,7 +354,11 @@ pub fn seed_resid<H: JoinHost>(h: &H, plan: u64, root: u64, sh: u64) -> Result<b
     Ok(true)
 }
 
-pub fn has_custom_path<H: JoinHost>(h: &H, p: u64, allow_sip: bool) -> Result<bool, H::Error> {
+pub(crate) fn has_custom_path<H: JoinHost>(
+    h: &H,
+    p: u64,
+    allow_sip: bool,
+) -> Result<bool, H::Error> {
     if p == 0 {
         return Ok(false);
     }
@@ -431,7 +444,7 @@ fn path_tree_raises_uncached<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<bo
     }
 }
 
-pub fn path_tree_raises<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<bool, H::Error> {
+pub(crate) fn path_tree_raises<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<bool, H::Error> {
     if p == 0 {
         return Ok(false);
     }
@@ -461,7 +474,7 @@ fn path_base_raises<H: JoinHost>(
     Ok(h.pg(OP_DIM_QUALS_RAISE, root, rels_bms, 0)?[0] != 0)
 }
 
-pub fn path_raises<H: JoinHost>(
+pub(crate) fn path_raises<H: JoinHost>(
     h: &H,
     root: u64,
     p: u64,
@@ -476,7 +489,7 @@ pub fn path_raises<H: JoinHost>(
     Ok(path_base_raises(h, root, p, true)? || path_tree_raises(h, root, p)?)
 }
 
-pub fn search_paths_raise<H: JoinHost>(
+pub(crate) fn search_paths_raise<H: JoinHost>(
     h: &H,
     root: u64,
     join_rels_bms: u64,
@@ -499,11 +512,11 @@ pub fn search_paths_raise<H: JoinHost>(
         || path_tree_raises(h, root, inner)?)
 }
 
-pub fn need_block<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Error> {
+pub(crate) fn need_block<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Error> {
     Ok(h.ext(PR_EXT_BLOCK_META, root, 0, 0, &[], &[], &mut [])?[0] != 0)
 }
 
-pub fn whole_input_block<H: JoinHost>(
+pub(crate) fn whole_input_block<H: JoinHost>(
     h: &H,
     root: u64,
     p: u64,
@@ -534,7 +547,7 @@ pub fn whole_input_block<H: JoinHost>(
     }
 }
 
-pub fn subquery_blocking<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<bool, H::Error> {
+pub(crate) fn subquery_blocking<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<bool, H::Error> {
     let pi = h.path_info(p)?;
     if pi.tag != PTAG_SUBQUERY {
         return Ok(false);
@@ -577,6 +590,11 @@ pub fn subquery_blocking<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<bool, 
     Ok(false)
 }
 
-pub fn rel_index_key<H: JoinHost>(h: &H, root: u64, rel: u64, e: u64) -> Result<bool, H::Error> {
+pub(crate) fn rel_index_key<H: JoinHost>(
+    h: &H,
+    root: u64,
+    rel: u64,
+    e: u64,
+) -> Result<bool, H::Error> {
     Ok(h.ext(PR_EXT_REL_INDEX_KEY, root, rel, 0, &[e], &[], &mut [])?[0] != 0)
 }

@@ -33,13 +33,13 @@ fn find_output<H: ResolveHost>(
 /// Legacy SLNG constants matching `src/col/f2/scope/chunk_tree.h`.
 pub const SIFT_LINEAGE_MAGIC: u32 = 0x534C_4E47;
 pub const SIFT_LINEAGE_VERSION: u16 = 1;
-pub const SIFT_LINEAGE_F_PURE: u32 = 1 << 0;
-pub const SIFT_LINEAGE_F_GRANULE_MAP: u32 = 1 << 1;
-pub const SIFT_LINEAGE_F_FOLDED_DEL: u32 = 1 << 2;
-pub const SIFT_LINEAGE_F_FOLDED_DELTA: u32 = 1 << 3;
-pub const SIFT_LINEAGE_F_PARTIAL_MAP: u32 = 1 << 5;
-pub const SIFT_LINEAGE_GMAP_EXCISED: u32 = 1 << 0;
-pub const SIFT_LINEAGE_ROW_DELTA: u16 = 1 << 1;
+pub(crate) const SIFT_LINEAGE_F_PURE: u32 = 1 << 0;
+pub(crate) const SIFT_LINEAGE_F_GRANULE_MAP: u32 = 1 << 1;
+pub(crate) const SIFT_LINEAGE_F_FOLDED_DEL: u32 = 1 << 2;
+pub(crate) const SIFT_LINEAGE_F_FOLDED_DELTA: u32 = 1 << 3;
+pub(crate) const SIFT_LINEAGE_F_PARTIAL_MAP: u32 = 1 << 5;
+pub(crate) const SIFT_LINEAGE_GMAP_EXCISED: u32 = 1 << 0;
+pub(crate) const SIFT_LINEAGE_ROW_DELTA: u16 = 1 << 1;
 
 const INVALID_BLK: u32 = u32::MAX;
 const MAX_ALLOC_BYTES: usize = 0x3FFF_FFFF;
@@ -75,7 +75,7 @@ pub struct XformEventData {
 }
 
 impl XformEventData {
-    pub fn as_slices(&self) -> EventSlices<'_> {
+    pub(crate) fn as_slices(&self) -> EventSlices<'_> {
         let Self {
             version,
             flags,

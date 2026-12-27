@@ -35,18 +35,6 @@ pub enum JournalIdStatus {
     Conflict = 4,
 }
 
-/// Resolved journal key identity mirroring `SiftJournalIdentity`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct JournalIdentityOut {
-    pub status: i32,
-    pub attnum: i16,
-    pub pad0: u16,
-    pub unique_oid: u32,
-    pub bound_attnum: i16,
-    pub pad1: u16,
-}
-
 /// Non-quarantining peek of `jrnl_blk` from block 0 (`peek_bound_att` step 1).
 /// Returns `u32::MAX` (`InvalidBlockNumber`) if the metapage is new, damaged,
 /// wrong format, or points outside `[0, min(high_water, nblocks))`.
@@ -159,21 +147,4 @@ pub fn resolve_sole_unique(candidates: &[(i16, u32)]) -> (JournalIdStatus, i16, 
         }
     }
     (status, found_att, found_oid)
-}
-
-/// Resolves a consumer-dependency key attribute list: returns the single shared
-/// attribute or `0` (`InvalidAttrNumber`) if empty or conflicting (`sift_f2_journal_consumer_key`).
-pub fn resolve_sole_consumer_att(atts: &[i16]) -> i16 {
-    let mut found = INVALID_ATT;
-    for &att in atts {
-        if att == INVALID_ATT {
-            continue;
-        }
-        if found == INVALID_ATT {
-            found = att;
-        } else if found != att {
-            return INVALID_ATT;
-        }
-    }
-    found
 }

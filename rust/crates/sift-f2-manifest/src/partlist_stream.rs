@@ -32,7 +32,7 @@ use crate::wire::{
 };
 
 /// Callback signature matching `sift_mf_read_image` (including standby recycled detection).
-pub type PageReadFn<'a> = &'a mut dyn FnMut(
+pub(crate) type PageReadFn<'a> = &'a mut dyn FnMut(
     BlockNo,
     SiftPageType,
     u32,
@@ -770,7 +770,7 @@ pub fn format_and_summarize_interior(
 }
 
 /// Summarizes a slice of child `SiftPartDirKey`s into their parent key (`manifest.c:node_ref`).
-pub fn summarize_interior_keys(blk: BlockNo, keys: &[SiftPartDirKey]) -> SiftPartDirKey {
+pub(crate) fn summarize_interior_keys(blk: BlockNo, keys: &[SiftPartDirKey]) -> SiftPartDirKey {
     let mut out = SiftPartDirKey {
         child_blk: blk.as_u32(),
         pack_count: SIFT_PACK_COUNT_BASE,
@@ -861,24 +861,6 @@ pub fn stamp_manifest_meta_change(
         m.key_order_change_gen = 0;
     }
     Ok(())
-}
-
-/// Computes the minimum `part_gen` across `parts`, or `u64::MAX` if empty (`part_edit.c:sift_mf_least_gen`).
-pub fn least_part_gen(parts: &[SiftPartDesc]) -> u64 {
-    parts.iter().map(|p| p.part_gen).min().unwrap_or(u64::MAX)
-}
-
-/// Canonicalizes 0..=2 partition lock IDs into ascending unique order (`manifest.c:ordered_part_ids`).
-pub fn ordered_part_ids(lock_ids: &[u64]) -> Vec<u64> {
-    match lock_ids {
-        [] => Vec::new(),
-        [a] => vec![*a],
-        [a, b, ..] => {
-            let lo = (*a).min(*b);
-            let hi = (*a).max(*b);
-            if lo == hi { vec![lo] } else { vec![lo, hi] }
-        }
-    }
 }
 
 fn decode_dir_leaf(page: &[u8; BLCKSZ]) -> Result<Vec<SiftPartitionEntry>, SiftError> {

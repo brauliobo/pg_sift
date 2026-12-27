@@ -3,7 +3,7 @@
 
 /// Aligns `v` up to an 8-byte boundary (matching PostgreSQL `MAXALIGN` on 64-bit).
 #[inline]
-pub const fn maxalign(v: usize) -> Option<usize> {
+pub(crate) const fn maxalign(v: usize) -> Option<usize> {
     match v.checked_add(7) {
         Some(x) => Some(x & !7usize),
         None => None,
@@ -12,7 +12,7 @@ pub const fn maxalign(v: usize) -> Option<usize> {
 
 /// Checked aligned accumulation `acc += MAXALIGN(count * elem) <= max_alloc`.
 #[inline]
-pub fn fuse_add_aligned_bytes(
+pub(crate) fn fuse_add_aligned_bytes(
     acc: &mut usize,
     count: usize,
     elem: usize,
@@ -62,26 +62,6 @@ pub fn fuse_header_layout(
         return None;
     }
     Some((pairs_offs, lens_off, size))
-}
-
-/// Computes total fused-build shared header byte size for `n` scopes and `max_p` participants.
-pub fn fuse_header_total_bytes(
-    hdr_base_off: usize,
-    scope_elem_size: usize,
-    n: usize,
-    max_p: usize,
-    pair_bytes: &[usize],
-    max_alloc: usize,
-) -> Option<usize> {
-    fuse_header_layout(
-        hdr_base_off,
-        scope_elem_size,
-        n,
-        max_p,
-        pair_bytes,
-        max_alloc,
-    )
-    .map(|(_, _, size)| size)
 }
 
 /// Plans aligned `(dict_lens_off, dict_data_off)` layout for packing per-scope

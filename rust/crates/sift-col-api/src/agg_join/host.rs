@@ -3,48 +3,47 @@
 use std::collections::BTreeSet;
 
 pub const OID_INT4RANGE: u32 = 3904;
-pub const OID_TSRANGE: u32 = 3908;
-pub const OID_TSTZRANGE: u32 = 3910;
+pub(crate) const OID_TSRANGE: u32 = 3908;
+pub(crate) const OID_TSTZRANGE: u32 = 3910;
 pub const OID_DATERANGE: u32 = 3912;
-pub const OID_INT8RANGE: u32 = 3926;
+pub(crate) const OID_INT8RANGE: u32 = 3926;
 
-pub const OID_RANGE_ELEM_CONTAINED_OP: u32 = 3891;
-pub const OID_RANGE_CONTAINS_ELEM_OP: u32 = 3889;
+pub(crate) const OID_RANGE_ELEM_CONTAINED_OP: u32 = 3891;
+pub(crate) const OID_RANGE_CONTAINS_ELEM_OP: u32 = 3889;
 
 /// PostgreSQL range constructor function OIDs (`fmgroids.h`).
 pub const FN_INT4RANGE_3: u32 = 3841;
-pub const FN_TSRANGE_3: u32 = 3934;
-pub const FN_TSTZRANGE_3: u32 = 3938;
+pub(crate) const FN_TSRANGE_3: u32 = 3934;
+pub(crate) const FN_TSTZRANGE_3: u32 = 3938;
 pub const FN_DATERANGE_3: u32 = 3942;
-pub const FN_INT8RANGE_3: u32 = 3946;
+pub(crate) const FN_INT8RANGE_3: u32 = 3946;
 
 /// PostgreSQL btree strategy numbers.
-pub const BT_LT: i32 = 1;
-pub const BT_LE: i32 = 2;
-pub const BT_EQ: i32 = 3;
-pub const BT_GE: i32 = 4;
-pub const BT_GT: i32 = 5;
+pub(crate) const BT_LT: i32 = 1;
+pub(crate) const BT_LE: i32 = 2;
+pub(crate) const BT_GE: i32 = 4;
+pub(crate) const BT_GT: i32 = 5;
 
 /// PostgreSQL `JoinType` discriminants.
 pub const PG_JOIN_INNER: i32 = 0;
 pub const PG_JOIN_LEFT: i32 = 1;
 pub const PG_JOIN_FULL: i32 = 2;
 pub const PG_JOIN_RIGHT: i32 = 3;
-pub const PG_JOIN_SEMI: i32 = 4;
+pub(crate) const PG_JOIN_SEMI: i32 = 4;
 pub const PG_JOIN_ANTI: i32 = 5;
 pub const PG_JOIN_RIGHT_ANTI: i32 = 7;
 
 /// PostgreSQL `RTEKind` discriminants (matching `parsenodes.h`).
-pub const RTE_KIND_RELATION: u32 = 0;
-pub const RTE_KIND_SUBQUERY: u32 = 1;
-pub const RTE_KIND_FUNCTION: u32 = 3;
-pub const RTE_KIND_VALUES: u32 = 5;
-pub const RTE_KIND_CTE: u32 = 6;
+pub(crate) const RTE_KIND_RELATION: u32 = 0;
+pub(crate) const RTE_KIND_SUBQUERY: u32 = 1;
+pub(crate) const RTE_KIND_FUNCTION: u32 = 3;
+pub(crate) const RTE_KIND_VALUES: u32 = 5;
+pub(crate) const RTE_KIND_CTE: u32 = 6;
 
 /// PostgreSQL `RelOptKind` discriminants.
-pub const RELOPT_KIND_BASEREL: u32 = 0;
-pub const RELOPT_KIND_JOINREL: u32 = 1;
-pub const RELOPT_KIND_OTHER_MEMBER_REL: u32 = 2;
+pub(crate) const RELOPT_KIND_BASEREL: u32 = 0;
+pub(crate) const RELOPT_KIND_JOINREL: u32 = 1;
+pub(crate) const RELOPT_KIND_OTHER_MEMBER_REL: u32 = 2;
 
 /// PostgreSQL `SiftAggJoinMode` values (`agg/star/star.h`).
 pub const JM_INNER_EQUI: u32 = 1;
@@ -57,168 +56,164 @@ pub const JM_FULL_EQUI: u32 = 7;
 pub const JM_RANGE_SEMI: u32 = 8;
 pub const JM_RANGE_ANTI: u32 = 9;
 pub const JM_RANGE_RIGHT: u32 = 10;
-pub const JM_RIGHT_ANTI: u32 = 11;
+pub(crate) const JM_RIGHT_ANTI: u32 = 11;
 pub const JM_RANGE_LEFT: u32 = 12;
 
 /// `SiftAggClass` values (`agg/vclass.h`).
 pub const CLS_NONE: u32 = 0;
-pub const CLS_I32: u32 = 1;
+pub(crate) const CLS_I32: u32 = 1;
 pub const CLS_I64: u32 = 2;
-pub const CLS_F64: u32 = 3;
-pub const CLS_BOOL: u32 = 4;
-pub const CLS_TEXT: u32 = 5;
+pub(crate) const CLS_F64: u32 = 3;
+pub(crate) const CLS_BOOL: u32 = 4;
+pub(crate) const CLS_TEXT: u32 = 5;
 
-/// `SiftAggSrc` values (`agg/engine.h`).
-pub const SRC_ATTR: u32 = 0;
-pub const SRC_DIM: u32 = 1;
+pub(crate) const SRC_DIM: u32 = 1;
 
 /// `SiftAggEmptyReads` values (`agg/ext.h`).
-pub const EMPTY_NONE: u32 = 0;
-pub const EMPTY_FIRST: u32 = 1;
-pub const EMPTY_ALL: u32 = 2;
-pub const EMPTY_UNKNOWN: u32 = 4;
+pub(crate) const EMPTY_NONE: u32 = 0;
+pub(crate) const EMPTY_FIRST: u32 = 1;
+pub(crate) const EMPTY_ALL: u32 = 2;
+pub(crate) const EMPTY_UNKNOWN: u32 = 4;
 
 /// `SiftAggElemFn` values (`agg/ext.h`).
-pub const ELEM_UNNEST: u32 = 0;
-pub const ELEM_ELEMS_TEXT: u32 = 3;
-pub const ELEM_OBJECT_KEYS: u32 = 4;
-pub const ELEM_MEMBERS: u32 = 6;
-pub const ELEM_EACH: u32 = 7;
-pub const ELEM_EACH_TEXT: u32 = 8;
+pub(crate) const ELEM_UNNEST: u32 = 0;
+pub(crate) const ELEM_ELEMS_TEXT: u32 = 3;
+pub(crate) const ELEM_OBJECT_KEYS: u32 = 4;
+pub(crate) const ELEM_MEMBERS: u32 = 6;
+pub(crate) const ELEM_EACH: u32 = 7;
+pub(crate) const ELEM_EACH_TEXT: u32 = 8;
 
 /// Role constants (`agg/join/shape.h`).
-pub const ROLE_FACT: i32 = -2;
-pub const ROLE_ELEM: i32 = -1;
-pub const ROLE_NONE: i32 = -3;
+pub(crate) const ROLE_FACT: i32 = -2;
 
-pub const MAX_STAR_DIMS: usize = 16;
-pub const MAX_STAR_PAY: usize = 16;
-pub const MAX_XTESTS: usize = 16;
-pub const SERIES_DIM: i32 = MAX_STAR_DIMS as i32 + 1;
-pub const PIPE_MAX_COLS: usize = 64;
+pub(crate) const MAX_STAR_DIMS: usize = 16;
+pub(crate) const MAX_STAR_PAY: usize = 16;
+pub(crate) const MAX_XTESTS: usize = 16;
+pub(crate) const SERIES_DIM: i32 = MAX_STAR_DIMS as i32 + 1;
+pub(crate) const PIPE_MAX_COLS: usize = 64;
 
 /// `SiftJoinType` (`agg/join/ffi.h`).
-pub const GJ_INNER: u32 = 0;
-pub const GJ_LEFT: u32 = 1;
-pub const GJ_SEMI: u32 = 2;
-pub const GJ_ANTI: u32 = 3;
+pub(crate) const GJ_INNER: u32 = 0;
+pub(crate) const GJ_LEFT: u32 = 1;
+pub(crate) const GJ_SEMI: u32 = 2;
+pub(crate) const GJ_ANTI: u32 = 3;
 
 /// `SiftShapeJoinType` (`agg/plan/ffi.h`).
-pub const SSJ_INNER: u32 = 0;
-pub const SSJ_LEFT: u32 = 1;
-pub const SSJ_RIGHT: u32 = 2;
-pub const SSJ_FULL: u32 = 3;
-pub const SSJ_SEMI: u32 = 4;
-pub const SSJ_ANTI: u32 = 5;
-pub const SSJ_OTHER: u32 = 6;
+pub(crate) const SSJ_INNER: u32 = 0;
+pub(crate) const SSJ_LEFT: u32 = 1;
+pub(crate) const SSJ_RIGHT: u32 = 2;
+pub(crate) const SSJ_FULL: u32 = 3;
+pub(crate) const SSJ_SEMI: u32 = 4;
+pub(crate) const SSJ_ANTI: u32 = 5;
+pub(crate) const SSJ_OTHER: u32 = 6;
 
-pub const PTAG_NEST: u32 = 2;
-pub const PTAG_HASH: u32 = 3;
-pub const PTAG_MERGE: u32 = 4;
-pub const PTAG_APPEND: u32 = 5;
-pub const PTAG_MERGE_APPEND: u32 = 6;
-pub const PTAG_MEMOIZE: u32 = 7;
-pub const PTAG_LIMIT: u32 = 8;
-pub const PTAG_LOCK_ROWS: u32 = 9;
-pub const PTAG_MODIFY_TABLE: u32 = 10;
-pub const PTAG_SETOP: u32 = 11;
-pub const PTAG_REC_UNION: u32 = 12;
-pub const PTAG_CUSTOM: u32 = 13;
-pub const PTAG_SUBQUERY: u32 = 14;
-pub const PTAG_SORT: u32 = 15;
-pub const PTAG_AGG: u32 = 16;
-pub const PTAG_UNIQUE: u32 = 17;
-pub const PTAG_PROJ: u32 = 18;
-pub const PTAG_GATHER_MERGE: u32 = 19;
-pub const PTAG_INDEX: u32 = 20;
-pub const PTAG_BITMAP_HEAP: u32 = 21;
-pub const PTAG_BITMAP_AND: u32 = 22;
-pub const PTAG_BITMAP_OR: u32 = 23;
-pub const PTAG_GATHER: u32 = 24;
+pub(crate) const PTAG_NEST: u32 = 2;
+pub(crate) const PTAG_HASH: u32 = 3;
+pub(crate) const PTAG_MERGE: u32 = 4;
+pub(crate) const PTAG_APPEND: u32 = 5;
+pub(crate) const PTAG_MERGE_APPEND: u32 = 6;
+pub(crate) const PTAG_MEMOIZE: u32 = 7;
+pub(crate) const PTAG_LIMIT: u32 = 8;
+pub(crate) const PTAG_LOCK_ROWS: u32 = 9;
+pub(crate) const PTAG_MODIFY_TABLE: u32 = 10;
+pub(crate) const PTAG_SETOP: u32 = 11;
+pub(crate) const PTAG_REC_UNION: u32 = 12;
+pub(crate) const PTAG_CUSTOM: u32 = 13;
+pub(crate) const PTAG_SUBQUERY: u32 = 14;
+pub(crate) const PTAG_SORT: u32 = 15;
+pub(crate) const PTAG_AGG: u32 = 16;
+pub(crate) const PTAG_UNIQUE: u32 = 17;
+pub(crate) const PTAG_PROJ: u32 = 18;
+pub(crate) const PTAG_GATHER_MERGE: u32 = 19;
+pub(crate) const PTAG_INDEX: u32 = 20;
+pub(crate) const PTAG_BITMAP_HEAP: u32 = 21;
+pub(crate) const PTAG_BITMAP_AND: u32 = 22;
+pub(crate) const PTAG_BITMAP_OR: u32 = 23;
+pub(crate) const PTAG_GATHER: u32 = 24;
 
 /// Node tag codes returned by `OP_NODE_TAG`.
-pub const NTAG_NULL: u32 = 0;
-pub const NTAG_VAR: u32 = 1;
+pub(crate) const NTAG_NULL: u32 = 0;
+pub(crate) const NTAG_VAR: u32 = 1;
 pub const NTAG_CONST: u32 = 2;
 pub const NTAG_PARAM: u32 = 3;
 pub const NTAG_OPEXPR: u32 = 4;
-pub const NTAG_FUNCEXPR: u32 = 5;
+pub(crate) const NTAG_FUNCEXPR: u32 = 5;
 pub const NTAG_RELABEL: u32 = 6;
-pub const NTAG_LIST: u32 = 7;
-pub const NTAG_SUBPLAN: u32 = 8;
-pub const NTAG_ALT_SUBPLAN: u32 = 9;
-pub const NTAG_PHV: u32 = 10;
-pub const NTAG_SUBLINK: u32 = 11;
-pub const NTAG_AGGREF: u32 = 12;
-pub const NTAG_WINDOWFUNC: u32 = 13;
-pub const NTAG_NULLTEST: u32 = 14;
-pub const NTAG_NULLIF: u32 = 15;
-pub const NTAG_CASE: u32 = 16;
-pub const NTAG_COALESCE: u32 = 17;
-pub const NTAG_MINMAX: u32 = 18;
-pub const NTAG_ROWCOMPARE: u32 = 19;
-pub const NTAG_JSONEXPR: u32 = 20;
-pub const NTAG_AND: u32 = 21;
-pub const NTAG_OR: u32 = 22;
-pub const NTAG_NOT: u32 = 23;
-pub const NTAG_SCALAR_ARRAY_OP: u32 = 24;
-pub const NTAG_COERCE_IO: u32 = 25;
-pub const NTAG_DISTINCT: u32 = 26;
+pub(crate) const NTAG_LIST: u32 = 7;
+pub(crate) const NTAG_SUBPLAN: u32 = 8;
+pub(crate) const NTAG_ALT_SUBPLAN: u32 = 9;
+pub(crate) const NTAG_PHV: u32 = 10;
+pub(crate) const NTAG_SUBLINK: u32 = 11;
+pub(crate) const NTAG_AGGREF: u32 = 12;
+pub(crate) const NTAG_WINDOWFUNC: u32 = 13;
+pub(crate) const NTAG_NULLTEST: u32 = 14;
+pub(crate) const NTAG_NULLIF: u32 = 15;
+pub(crate) const NTAG_CASE: u32 = 16;
+pub(crate) const NTAG_COALESCE: u32 = 17;
+pub(crate) const NTAG_MINMAX: u32 = 18;
+pub(crate) const NTAG_ROWCOMPARE: u32 = 19;
+pub(crate) const NTAG_JSONEXPR: u32 = 20;
+pub(crate) const NTAG_AND: u32 = 21;
+pub(crate) const NTAG_OR: u32 = 22;
+pub(crate) const NTAG_NOT: u32 = 23;
+pub(crate) const NTAG_SCALAR_ARRAY_OP: u32 = 24;
+pub(crate) const NTAG_COERCE_IO: u32 = 25;
+pub(crate) const NTAG_DISTINCT: u32 = 26;
 
 // ---- Shared generic PG callback opcodes (`sift_agg_join_pg_cb`) ----
 pub const OP_BMS_CHUNK: u32 = 1;
-pub const OP_BMS_BUILD: u32 = 2;
+pub(crate) const OP_BMS_BUILD: u32 = 2;
 pub const OP_LIST_LEN: u32 = 3;
 pub const OP_LIST_NTH_PTR: u32 = 4;
 pub const OP_LIST_NTH_OID: u32 = 5;
-pub const OP_EQUAL: u32 = 6;
+pub(crate) const OP_EQUAL: u32 = 6;
 pub const OP_NODE_TAG: u32 = 7;
-pub const OP_VAR_INFO: u32 = 8;
+pub(crate) const OP_VAR_INFO: u32 = 8;
 pub const OP_OPEXPR_INFO: u32 = 9;
-pub const OP_EXPR_TYPE: u32 = 10;
-pub const OP_PULL_VARNOS: u32 = 11;
-pub const OP_PLAIN_VAR: u32 = 12;
-pub const OP_STRIP_RELABEL: u32 = 13;
-pub const OP_CONTAIN_VOLATILE: u32 = 14;
-pub const OP_CONTAIN_VAR: u32 = 15;
-pub const OP_CONTAIN_SUBPLANS: u32 = 16;
-pub const OP_PATH_INFO: u32 = 17;
-pub const OP_PATH_CHILDREN: u32 = 18;
-pub const OP_PATH_JOIN_INFO: u32 = 19;
-pub const OP_PATH_RELIDS: u32 = 20;
-pub const OP_PATH_WHOLE_INPUT: u32 = 21;
-pub const OP_PATH_HAS_CUSTOM: u32 = 22;
+pub(crate) const OP_EXPR_TYPE: u32 = 10;
+pub(crate) const OP_PULL_VARNOS: u32 = 11;
+pub(crate) const OP_PLAIN_VAR: u32 = 12;
+pub(crate) const OP_STRIP_RELABEL: u32 = 13;
+pub(crate) const OP_CONTAIN_VOLATILE: u32 = 14;
+pub(crate) const OP_CONTAIN_VAR: u32 = 15;
+pub(crate) const OP_CONTAIN_SUBPLANS: u32 = 16;
+pub(crate) const OP_PATH_INFO: u32 = 17;
+pub(crate) const OP_PATH_CHILDREN: u32 = 18;
+pub(crate) const OP_PATH_JOIN_INFO: u32 = 19;
+pub(crate) const OP_PATH_RELIDS: u32 = 20;
+pub(crate) const OP_PATH_WHOLE_INPUT: u32 = 21;
+pub(crate) const OP_PATH_HAS_CUSTOM: u32 = 22;
 pub const OP_ROOT_REL: u32 = 23;
-pub const OP_ROOT_INFO: u32 = 24;
+pub(crate) const OP_ROOT_INFO: u32 = 24;
 pub const OP_RINFO_INFO: u32 = 25;
-pub const OP_QUAL_RAISES: u32 = 26;
-pub const OP_EXPR_RAISES: u32 = 27;
-pub const OP_RINFOS_RAISE: u32 = 28;
-pub const OP_DIM_QUALS_RAISE: u32 = 29;
-pub const OP_SHAPE_HDR: u32 = 30;
-pub const OP_SHAPE_DIM: u32 = 31;
-pub const OP_SHAPE_DIM_KEY: u32 = 32;
-pub const OP_SHAPE_ROLE: u32 = 33;
-pub const OP_EXPR_RAISES_AFTER: u32 = 34;
-pub const OP_LIST_MAKE_PTR: u32 = 35;
-pub const OP_REL_INFO: u32 = 36;
+pub(crate) const OP_QUAL_RAISES: u32 = 26;
+pub(crate) const OP_EXPR_RAISES: u32 = 27;
+pub(crate) const OP_RINFOS_RAISE: u32 = 28;
+pub(crate) const OP_DIM_QUALS_RAISE: u32 = 29;
+pub(crate) const OP_SHAPE_HDR: u32 = 30;
+pub(crate) const OP_SHAPE_DIM: u32 = 31;
+pub(crate) const OP_SHAPE_DIM_KEY: u32 = 32;
+pub(crate) const OP_SHAPE_ROLE: u32 = 33;
+pub(crate) const OP_EXPR_RAISES_AFTER: u32 = 34;
+pub(crate) const OP_LIST_MAKE_PTR: u32 = 35;
+pub(crate) const OP_REL_INFO: u32 = 36;
 pub const OP_PARAM_INFO: u32 = 37;
-pub const OP_BOOL_ARGS: u32 = 38;
+pub(crate) const OP_BOOL_ARGS: u32 = 38;
 pub const OP_WALK_EXPR_CHILDREN: u32 = 40;
 pub const OP_SIFT_CLASS: u32 = 41;
 pub const OP_IMAGE_KEY_TYPE: u32 = 42;
 pub const OP_TEXT_BYTES_EQUAL: u32 = 43;
-pub const OP_OP_JOINABLE: u32 = 44;
-pub const OP_OWN_PATHS: u32 = 45;
-pub const OP_GUARD_PATHS: u32 = 46;
-pub const OP_DIM_NON_EMPTY: u32 = 47;
-pub const OP_EMPTY_READS: u32 = 49;
-pub const OP_FACT_PROBE_QUALS: u32 = 50;
-pub const OP_DIM_RAISES: u32 = 51;
-pub const OP_COMPARE_PATH_COSTS: u32 = 53;
-pub const OP_JOIN_SIDE_WHOLE: u32 = 54;
-pub const OP_BTREE_STRATEGY: u32 = 55;
-pub const OP_PGEXPR_PLAN_OK: u32 = 56;
+pub(crate) const OP_OP_JOINABLE: u32 = 44;
+pub(crate) const OP_OWN_PATHS: u32 = 45;
+pub(crate) const OP_GUARD_PATHS: u32 = 46;
+pub(crate) const OP_DIM_NON_EMPTY: u32 = 47;
+pub(crate) const OP_EMPTY_READS: u32 = 49;
+pub(crate) const OP_FACT_PROBE_QUALS: u32 = 50;
+pub(crate) const OP_DIM_RAISES: u32 = 51;
+pub(crate) const OP_COMPARE_PATH_COSTS: u32 = 53;
+pub(crate) const OP_JOIN_SIDE_WHOLE: u32 = 54;
+pub(crate) const OP_BTREE_STRATEGY: u32 = 55;
+pub(crate) const OP_PGEXPR_PLAN_OK: u32 = 56;
 pub const OP_RELS_JOININFO: u32 = 57;
 
 /// Mode helper predicates mirroring `src/agg/star/star.h`.
@@ -350,7 +345,7 @@ impl RelSet {
         self.first_member()
     }
 
-    pub fn first_member(&self) -> Option<u32> {
+    pub(crate) fn first_member(&self) -> Option<u32> {
         for (i, &w) in self.low.iter().enumerate() {
             if w != 0 {
                 return Some((i as u32) * 64 + w.trailing_zeros());
@@ -359,14 +354,14 @@ impl RelSet {
         self.high.iter().next().copied()
     }
 
-    pub fn union_with(&mut self, other: &Self) {
+    pub(crate) fn union_with(&mut self, other: &Self) {
         for i in 0..4 {
             self.low[i] |= other.low[i];
         }
         self.high.extend(other.high.iter().copied());
     }
 
-    pub fn del_members(&mut self, other: &Self) {
+    pub(crate) fn del_members(&mut self, other: &Self) {
         for i in 0..4 {
             self.low[i] &= !other.low[i];
         }
@@ -643,7 +638,7 @@ pub trait JoinHost {
 }
 
 /// Scans `pathlist` skipping custom paths, returning `(cheapest_total, cheapest_startup, sorted)`.
-pub fn scan_best_paths<H: JoinHost, F>(
+pub(crate) fn scan_best_paths<H: JoinHost, F>(
     h: &H,
     pathlist: u64,
     opaque_only: bool,
@@ -674,7 +669,7 @@ where
 }
 
 /// Picks the cheapest fractional-cost non-custom path from `pathlist` and builds `[total, startup, part, sorted...]`.
-pub fn finish_fractional_paths<H: JoinHost, F>(
+pub(crate) fn finish_fractional_paths<H: JoinHost, F>(
     h: &H,
     pathlist: u64,
     opaque_only: bool,
@@ -744,7 +739,7 @@ pub struct ShapeHdr {
 
 impl ShapeHdr {
     #[inline]
-    pub const fn eff_nmain(&self) -> usize {
+    pub(crate) const fn eff_nmain(&self) -> usize {
         if self.semi || self.has_test_dims {
             self.nmain
         } else {

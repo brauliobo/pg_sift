@@ -98,7 +98,7 @@ pub fn l1_count(l1: &[u8], mut r: u32, mut n: u32) -> u32 {
 
 /// Binary searches `ckpts` for `group_idx == gidx`.
 #[must_use]
-pub fn tf_ckpt_find(ckpts: &[CTfCkpt], gidx: u32) -> Option<CTfCkpt> {
+pub(crate) fn tf_ckpt_find(ckpts: &[CTfCkpt], gidx: u32) -> Option<CTfCkpt> {
     if ckpts.is_empty() {
         return None;
     }
@@ -538,7 +538,7 @@ pub fn stream_finish_layout(
 /// Returns `Some((skip_nib, blk_nn, nbytes, nib_read_off))` or `None` if corrupt.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
-pub fn stream_tf_after_l1(
+pub(crate) fn stream_tf_after_l1(
     l1: &[u8],
     l1_bit_off: u32,
     skip_r: u32,
@@ -578,7 +578,7 @@ pub fn stream_tf_after_l1(
 /// Returns `Some((skip_esc, blk_ne, nib_off))` or `None` if corrupt.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
-pub fn stream_tf_after_nib(
+pub(crate) fn stream_tf_after_nib(
     nib: &[u8],
     start_nib: u32,
     skip_nib: u32,

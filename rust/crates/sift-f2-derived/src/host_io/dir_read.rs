@@ -3,7 +3,7 @@
 //! Safe callback-driven Format 2.1–2.5 derived directory reader (`sift_derived_dir_read`
 //! and single-page cursor page loader in `src/col/f2/derived/ledger_dir.c`).
 
-pub use super::cursor_read::{CursorNodeOut, read_cursor_node_io};
+pub use super::cursor_read::read_cursor_node_io;
 
 use sift_f2_wire::caps::{SiftDerivedLinkMode, SiftDerivedState};
 use sift_f2_wire::epoch_wire::{

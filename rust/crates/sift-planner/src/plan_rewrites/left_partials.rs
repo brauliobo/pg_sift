@@ -18,19 +18,19 @@ use sift_abi::pg::INT8OID;
 use sift_abi::pg::NUMERICOID;
 
 /// Module-local extension opcodes handled by `src/agg/plan/left_partials.c`.
-pub const LP_GROUP_CLAUSES: u32 = 300;
-pub const LP_UNGROUP_SGC: u32 = 301;
-pub const LP_JOIN_MERGED: u32 = 302;
-pub const LP_SUB_MAY_RAISE: u32 = 303;
-pub const LP_HAS_VAR_SPEC: u32 = 304;
-pub const LP_DEEP_SUB: u32 = 305;
-pub const LP_KEY_TIE_OK: u32 = 306;
-pub const LP_SCAN_AGGS: u32 = 307;
-pub const LP_AGG_INFO: u32 = 308;
-pub const LP_RTE_REL_INFO: u32 = 309;
-pub const LP_UNIQUE_LEFT: u32 = 310;
-pub const LP_CTE_ELIGIBLE: u32 = 311;
-pub const LP_APPLY_REWRITE: u32 = 312;
+pub(crate) const LP_GROUP_CLAUSES: u32 = 300;
+pub(crate) const LP_UNGROUP_SGC: u32 = 301;
+pub(crate) const LP_JOIN_MERGED: u32 = 302;
+pub(crate) const LP_SUB_MAY_RAISE: u32 = 303;
+pub(crate) const LP_HAS_VAR_SPEC: u32 = 304;
+pub(crate) const LP_DEEP_SUB: u32 = 305;
+pub(crate) const LP_KEY_TIE_OK: u32 = 306;
+pub(crate) const LP_SCAN_AGGS: u32 = 307;
+pub(crate) const LP_AGG_INFO: u32 = 308;
+pub(crate) const LP_RTE_REL_INFO: u32 = 309;
+pub(crate) const LP_UNIQUE_LEFT: u32 = 310;
+pub(crate) const LP_CTE_ELIGIBLE: u32 = 311;
+pub(crate) const LP_APPLY_REWRITE: u32 = 312;
 
 /// Partial aggregate rewrite mode (`PartKind` in `left_partials.c`).
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -336,7 +336,7 @@ fn check_values_unique<H: PlanHost>(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_left_join_partials`.
-pub fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
+pub(crate) fn run_left_join_partials<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     let qh = host.query_head(q)?;
     let bad_q = QF_HAS_GSETS
         | QF_HAS_WINDOW

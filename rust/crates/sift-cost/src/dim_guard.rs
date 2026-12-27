@@ -9,50 +9,49 @@ use sift_abi::pg::TIMESTAMPOID;
 use sift_abi::pg::TIMESTAMPTZOID;
 pub const PG_INT4RANGEOID: u32 = 3904;
 pub const PG_TSRANGEOID: u32 = 3908;
-pub const PG_TSTZRANGEOID: u32 = 3910;
+pub(crate) const PG_TSTZRANGEOID: u32 = 3910;
 pub const PG_DATERANGEOID: u32 = 3912;
-pub const PG_INT8RANGEOID: u32 = 3926;
+pub(crate) const PG_INT8RANGEOID: u32 = 3926;
 
-pub const PG_F_TIMESTAMPTZ_DATE: u32 = 1174;
-pub const PG_F_DATE_TIMESTAMPTZ: u32 = 1178;
-pub const PG_F_TIMESTAMP_DATE: u32 = 2024;
+pub(crate) const PG_F_TIMESTAMPTZ_DATE: u32 = 1174;
+pub(crate) const PG_F_DATE_TIMESTAMPTZ: u32 = 1178;
+pub(crate) const PG_F_TIMESTAMP_DATE: u32 = 2024;
 pub const PG_F_DATE_TIMESTAMP: u32 = 2029;
-pub const PG_F_JSON_BUILD_ARRAY_ANY: u32 = 3198;
-pub const PG_F_JSON_BUILD_OBJECT_ANY: u32 = 3200;
+pub(crate) const PG_F_JSON_BUILD_ARRAY_ANY: u32 = 3198;
+pub(crate) const PG_F_JSON_BUILD_OBJECT_ANY: u32 = 3200;
 pub const PG_F_JSONB_BUILD_ARRAY_ANY: u32 = 3271;
-pub const PG_F_JSONB_BUILD_OBJECT_ANY: u32 = 3273;
+pub(crate) const PG_F_JSONB_BUILD_OBJECT_ANY: u32 = 3273;
 
-pub const PG_F_INT4RANGE_CTOR: u32 = 3841;
-pub const PG_F_TSRANGE_CTOR: u32 = 3934;
-pub const PG_F_TSTZRANGE_CTOR: u32 = 3938;
-pub const PG_F_DATERANGE_CTOR: u32 = 3942;
-pub const PG_F_INT8RANGE_CTOR: u32 = 3946;
+pub(crate) const PG_F_INT4RANGE_CTOR: u32 = 3841;
+pub(crate) const PG_F_TSRANGE_CTOR: u32 = 3934;
+pub(crate) const PG_F_TSTZRANGE_CTOR: u32 = 3938;
+pub(crate) const PG_F_DATERANGE_CTOR: u32 = 3942;
+pub(crate) const PG_F_INT8RANGE_CTOR: u32 = 3946;
 
 pub const PG_FIRST_NORMAL_OID: u32 = 16384;
 
 /// B-tree strategy numbers (mirrors `access/stratnum.h`).
 pub const BT_LESS: i32 = 1;
 pub const BT_LESS_EQUAL: i32 = 2;
-pub const BT_EQUAL: i32 = 3;
 pub const BT_GREATER_EQUAL: i32 = 4;
 pub const BT_GREATER: i32 = 5;
 
 /// `SiftAggJoinMode` constants (mirrors `src/agg/star/star.h`).
 pub const MODE_INNER_EQUI: u8 = 1;
 pub const MODE_LEFT_EQUI: u8 = 2;
-pub const MODE_SEMI_EQUI: u8 = 3;
+pub(crate) const MODE_SEMI_EQUI: u8 = 3;
 pub const MODE_ANTI_EQUI: u8 = 4;
 pub const MODE_RANGE_SMALL: u8 = 5;
 pub const MODE_RIGHT_EQUI: u8 = 6;
 pub const MODE_FULL_EQUI: u8 = 7;
-pub const MODE_RANGE_SEMI: u8 = 8;
-pub const MODE_RANGE_ANTI: u8 = 9;
-pub const MODE_RANGE_RIGHT: u8 = 10;
-pub const MODE_RIGHT_ANTI: u8 = 11;
-pub const MODE_RANGE_LEFT: u8 = 12;
+pub(crate) const MODE_RANGE_SEMI: u8 = 8;
+pub(crate) const MODE_RANGE_ANTI: u8 = 9;
+pub(crate) const MODE_RANGE_RIGHT: u8 = 10;
+pub(crate) const MODE_RIGHT_ANTI: u8 = 11;
+pub(crate) const MODE_RANGE_LEFT: u8 = 12;
 
 /// Packed bit flags for `GuardPathNode::flags`.
-pub const GF_KIND_MASK: u32 = 0x7;
+pub(crate) const GF_KIND_MASK: u32 = 0x7;
 pub const GF_KIND_SCAN: u32 = 1;
 pub const GF_KIND_NEST: u32 = 2;
 pub const GF_KIND_HASH: u32 = 3;
@@ -63,9 +62,9 @@ pub const GF_SCAN_TARGET: u32 = 1 << 5;
 pub const GF_SCAN_SUBQ_BLOCK: u32 = 1 << 6;
 pub const GF_KEEPS_OUTER: u32 = 1 << 7;
 pub const GF_KEEPS_INNER: u32 = 1 << 8;
-pub const GF_NEST_INNER_EXTRA: u32 = 1 << 9;
-pub const GF_INNER_RAISES: u32 = 1 << 10;
-pub const GF_JOINQUAL_RAISES: u32 = 1 << 11;
+pub(crate) const GF_NEST_INNER_EXTRA: u32 = 1 << 9;
+pub(crate) const GF_INNER_RAISES: u32 = 1 << 10;
+pub(crate) const GF_JOINQUAL_RAISES: u32 = 1 << 11;
 pub const GF_HASH_OUTER_FIRST: u32 = 1 << 12;
 pub const GF_MERGE_SORTS_OUTER: u32 = 1 << 13;
 pub const GF_MERGE_HAS_CLAUSES: u32 = 1 << 14;
@@ -75,7 +74,7 @@ pub const GF_STRICT_COVERED: u32 = 1 << 17;
 
 /// Returns true iff `mode` is a range/period join mode (`sift_star_period`).
 #[inline]
-pub const fn mode_is_period(mode: u8) -> bool {
+pub(crate) const fn mode_is_period(mode: u8) -> bool {
     matches!(
         mode,
         MODE_RANGE_SMALL | MODE_RANGE_SEMI | MODE_RANGE_ANTI | MODE_RANGE_RIGHT | MODE_RANGE_LEFT
@@ -84,31 +83,22 @@ pub const fn mode_is_period(mode: u8) -> bool {
 
 /// Returns true iff `mode` preserves unmatched dimension rows (`sift_star_preserves_dim`).
 #[inline]
-pub const fn mode_preserves_dim(mode: u8) -> bool {
+pub(crate) const fn mode_preserves_dim(mode: u8) -> bool {
     matches!(
         mode,
         MODE_RIGHT_EQUI | MODE_FULL_EQUI | MODE_RANGE_RIGHT | MODE_RIGHT_ANTI
     )
 }
 
-/// Returns true iff an empty dimension empties the join (`sift_star_emptied_by_dim`).
-#[inline]
-pub const fn mode_emptied_by_dim(mode: u8) -> bool {
-    matches!(
-        mode,
-        MODE_INNER_EQUI | MODE_SEMI_EQUI | MODE_RANGE_SMALL | MODE_RANGE_SEMI
-    )
-}
-
 /// Returns true iff `mode` preserves unmatched fact rows (`sift_star_keeps_fact`).
 #[inline]
-pub const fn mode_keeps_fact(mode: u8) -> bool {
+pub(crate) const fn mode_keeps_fact(mode: u8) -> bool {
     matches!(mode, MODE_LEFT_EQUI | MODE_FULL_EQUI | MODE_RANGE_LEFT)
 }
 
 /// Returns true iff `mode` is a semi/anti filter join (`sift_star_filters`).
 #[inline]
-pub const fn mode_filters(mode: u8) -> bool {
+pub(crate) const fn mode_filters(mode: u8) -> bool {
     matches!(
         mode,
         MODE_SEMI_EQUI | MODE_ANTI_EQUI | MODE_RANGE_SEMI | MODE_RANGE_ANTI
@@ -522,38 +512,6 @@ pub fn guard_keep_sorted(
 #[inline]
 pub const fn values_query_header_ok(nqueries: i32, bad_mask: u32) -> bool {
     nqueries < 8 && bad_mask == 0
-}
-
-/// Selects the first quiet emptying guard dimension matching `path_rels`
-/// (`quiet_guard_dim`).
-#[allow(clippy::too_many_arguments)]
-pub fn pick_quiet_guard_dim(
-    path_rels: &[u64; 4],
-    dim_rels: &[u64; 4],
-    cand_rels: &[[u64; 4]],
-    cand_modes: &[u8],
-    cand_has_on: &[bool],
-    cand_quals_raise: &[bool],
-    nmain: usize,
-) -> i32 {
-    if path_rels == dim_rels {
-        return -1;
-    }
-    let n = nmain
-        .min(cand_rels.len())
-        .min(cand_modes.len())
-        .min(cand_has_on.len())
-        .min(cand_quals_raise.len());
-    for g in 0..n {
-        if cand_rels[g] == *path_rels
-            && mode_emptied_by_dim(cand_modes[g])
-            && !cand_has_on[g]
-            && !cand_quals_raise[g]
-        {
-            return g as i32;
-        }
-    }
-    -1
 }
 
 /// Computes the normalized tuple fraction for `sift_agg_join_guard_paths`.

@@ -15,23 +15,23 @@ use sift_host::SiftError;
 use crate::record::INVALID_BLOCK_NUMBER;
 use crate::v4_leaf::Lz4Codec;
 
-pub const EPOCH_TREE_LEAF_CAP: usize = 254;
-pub const EPOCH_TREE_LZ4_CAP: usize = 1024;
-pub const EPOCH_TREE_PAYLOAD: usize = 8192 - 24 - 16 - 16; // 8136 bytes
-pub const EPOCH_TREE_FLAG_LZ4: u16 = 1 << 0;
+pub(crate) const EPOCH_TREE_LEAF_CAP: usize = 254;
+pub(crate) const EPOCH_TREE_LZ4_CAP: usize = 1024;
+pub(crate) const EPOCH_TREE_PAYLOAD: usize = 8192 - 24 - 16 - 16; // 8136 bytes
+pub(crate) const EPOCH_TREE_FLAG_LZ4: u16 = 1 << 0;
 
-pub const SIFT_F21_PREAGG_GRANULE_DIR: u64 = 1 << 17;
-pub const SIFT_F21_PREAGG_GRANULE_RANGES: u64 = 1 << 20;
-pub const SIFT_F21_LOOKUP_REFS: u64 = 1 << 22;
+pub(crate) const SIFT_F21_PREAGG_GRANULE_DIR: u64 = 1 << 17;
+pub(crate) const SIFT_F21_PREAGG_GRANULE_RANGES: u64 = 1 << 20;
+pub(crate) const SIFT_F21_LOOKUP_REFS: u64 = 1 << 22;
 pub const SIFT_F23_DERIVED_DIR_V3: u64 = 1 << 30;
-pub const SIFT_F24_LOGICAL_LINEAGE: u64 = 1 << 44;
-pub const SIFT_F24_DERIVED_PAYLOAD_SLICES: u64 = 1 << 37;
-pub const SIFT_F24_DERIVED_DIAGNOSTICS: u64 = 1 << 48;
-pub const SIFT_F24_CONTRIB_TREE: u64 = 1 << 45;
-pub const SIFT_F24_SCOPE_ABSORBED: u64 = 1 << 54;
+pub(crate) const SIFT_F24_LOGICAL_LINEAGE: u64 = 1 << 44;
+pub(crate) const SIFT_F24_DERIVED_PAYLOAD_SLICES: u64 = 1 << 37;
+pub(crate) const SIFT_F24_DERIVED_DIAGNOSTICS: u64 = 1 << 48;
+pub(crate) const SIFT_F24_CONTRIB_TREE: u64 = 1 << 45;
+pub(crate) const SIFT_F24_SCOPE_ABSORBED: u64 = 1 << 54;
 pub const SIFT_F25_DERIVED_EPOCH_TREE: u64 = 1 << 59;
 pub const SIFT_ROCOMPAT_PREAGG_EXTREMA: u64 = 1 << 9;
-pub const SIFT_ROCOMPAT_SCOPE_BASE_ROWS: u64 = 1 << 10;
+pub(crate) const SIFT_ROCOMPAT_SCOPE_BASE_ROWS: u64 = 1 << 10;
 
 use sift_abi::pg::BLCKSZ;
 const SIFT_PAGE_PAYLOAD_U64: u64 = 8192 - 24 - 16;

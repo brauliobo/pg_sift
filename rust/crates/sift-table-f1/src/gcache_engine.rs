@@ -10,10 +10,9 @@ use std::collections::{HashMap, HashSet};
 use crate::mvcc::VerSum;
 
 pub const SIFT_TBL_FETCH_SCANS: usize = 256;
-pub const SIFT_TBL_MAX_WBUF_PAGES: usize = 1024;
+pub(crate) const SIFT_TBL_MAX_WBUF_PAGES: usize = 1024;
 pub const SIFT_TBL_MAX_OFF: u64 = 291;
-pub const SIFT_SB_PAGES: u64 = 256;
-pub const SIFT_DIR_POLICY_MAX: usize = 1024;
+pub(crate) const SIFT_SB_PAGES: u64 = 256;
 pub const SIFT_TBL_REC_DEAD: u16 = 0x0001;
 pub const SIFT_TBL_REC_SPEC: u16 = 0x0002;
 
@@ -429,22 +428,7 @@ impl F1BulkPlan {
     }
 
     #[must_use]
-    pub const fn can_cut_segment(&self) -> bool {
-        self.nsegs < SIFT_DIR_POLICY_MAX - 8
-    }
-
-    pub fn note_segment_finished(&mut self) {
-        self.nsegs += 1;
-    }
-
-    #[must_use]
     pub const fn final_next_vblock(&self) -> u64 {
         self.vbase + self.nrows.div_ceil(SIFT_TBL_MAX_OFF)
     }
-}
-
-/// Validates and formats `key_order` notice / vacuum decay message strings.
-#[must_use]
-pub fn format_key_order_first_col(spec: &str) -> &str {
-    spec.split(',').next().unwrap_or(spec)
 }

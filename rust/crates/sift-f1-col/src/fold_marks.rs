@@ -10,7 +10,7 @@ use sift_host::SiftError;
 /// `FrozenTransactionId`.
 pub use sift_abi::pg::FROZEN_XID;
 /// Marks fetched per host call.
-pub const MARK_BATCH: usize = 256;
+pub(crate) const MARK_BATCH: usize = 256;
 
 /// One mark of the log. `rows` is the row count of a deletion record head (`Dvec`), else 0.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

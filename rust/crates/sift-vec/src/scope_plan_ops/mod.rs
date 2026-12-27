@@ -20,19 +20,19 @@ pub mod spec_codec;
 
 use crate::cte_plan_ops::pg_host::PgAstHost;
 
-pub const SN_AGGREF: i32 = 17;
-pub const SN_BOOLEXPR: i32 = 6;
-pub const SN_CASEEXPR: i32 = 4;
-pub const SN_CASEWHEN: i32 = 5;
-pub const SN_FROMEXPR: i32 = 13;
-pub const SN_FUNCEXPR: i32 = 2;
-pub const SN_NULLTEST: i32 = 7;
-pub const SN_OPEXPR: i32 = 1;
-pub const SN_PARAM: i32 = 20;
-pub const SN_RESTRICTINFO: i32 = 12;
-pub const SN_SCALAR_ARRAY_OP: i32 = 15;
-pub const SN_SUBLINK: i32 = 16;
-pub const SN_TLE: i32 = 11;
+pub(crate) const SN_AGGREF: i32 = 17;
+pub(crate) const SN_BOOLEXPR: i32 = 6;
+pub(crate) const SN_CASEEXPR: i32 = 4;
+pub(crate) const SN_CASEWHEN: i32 = 5;
+pub(crate) const SN_FROMEXPR: i32 = 13;
+pub(crate) const SN_FUNCEXPR: i32 = 2;
+pub(crate) const SN_NULLTEST: i32 = 7;
+pub(crate) const SN_OPEXPR: i32 = 1;
+pub(crate) const SN_PARAM: i32 = 20;
+pub(crate) const SN_RESTRICTINFO: i32 = 12;
+pub(crate) const SN_SCALAR_ARRAY_OP: i32 = 15;
+pub(crate) const SN_SUBLINK: i32 = 16;
+pub(crate) const SN_TLE: i32 = 11;
 
 /// PostgreSQL built-in type OIDs used across scope planner modules.
 pub const OID_BOOL: u32 = 16;
@@ -41,16 +41,14 @@ pub const OID_INT2: u32 = 21;
 pub const OID_INT4: u32 = 23;
 pub const OID_TEXT: u32 = 25;
 pub const OID_JSON: u32 = 114;
-pub const OID_FLOAT4: u32 = 700;
-pub const OID_FLOAT8: u32 = 701;
 pub const OID_UNKNOWN: u32 = 705;
-pub const OID_TEXTARRAY: u32 = 1009;
+pub(crate) const OID_TEXTARRAY: u32 = 1009;
 pub const OID_VARCHAR: u32 = 1043;
 pub const OID_DATE: u32 = 1082;
 pub const OID_TIMESTAMP: u32 = 1114;
 pub const OID_TIMESTAMPTZ: u32 = 1184;
-pub const OID_INTERVAL: u32 = 1186;
-pub const OID_CSTRING: u32 = 2275;
+pub(crate) const OID_INTERVAL: u32 = 1186;
+pub(crate) const OID_CSTRING: u32 = 2275;
 pub const OID_UUID: u32 = 2950;
 pub const OID_JSONB: u32 = 3802;
 
@@ -59,154 +57,138 @@ pub const BT_LESS: i32 = 1;
 pub const BT_LESS_EQUAL: i32 = 2;
 pub const BT_EQUAL: i32 = 3;
 pub const BT_GREATER_EQUAL: i32 = 4;
-pub const BT_GREATER: i32 = 5;
+pub(crate) const BT_GREATER: i32 = 5;
 pub const OP_STRATEGY_NE: i32 = 6;
 
 /// Bound strategy flag requiring UTC session timezone.
 pub const BOUND_FLAG_UTC_ONLY: i32 = 0x100;
 
 /// Scope layout & spec capacity limits matching `src/agg/scope/ffi.h` & `ops.h`.
-pub const LAYOUT_MEAS_CAP: usize = 128;
-pub const LAYOUT_LC_STR_CAP: usize = 3;
-pub const MAX_BIN_BANDS: usize = 6;
-pub const MAX_LC_FILTERS: usize = 16;
-pub const MAX_LC_COLS: usize = 32;
-pub const LOOKUP_MAX_KEYS: usize = 8;
-pub const TOPK_MAX_KEYS: i32 = 64;
+pub(crate) const LAYOUT_MEAS_CAP: usize = 128;
+pub(crate) const LAYOUT_LC_STR_CAP: usize = 3;
+pub(crate) const MAX_BIN_BANDS: usize = 6;
+pub(crate) const MAX_LC_FILTERS: usize = 16;
+pub(crate) const LOOKUP_MAX_KEYS: usize = 8;
+pub(crate) const TOPK_MAX_KEYS: i32 = 64;
 
-/// Scope negative column kinds matching `ScopeColKind` in `src/agg/scope/ffi.h`.
-pub const COL_KEY: i32 = -1;
-pub const COL_MONTH: i32 = -2;
 pub const COL_KEYS: i32 = -3;
-pub const COL_HEAP: i32 = -4;
-pub const COL_MEMBER: i32 = -5;
-pub const COL_KIND_PERIOD: i32 = 4;
-pub const COL_KIND_COUNT: i32 = 8;
+pub(crate) const COL_KIND_PERIOD: i32 = 4;
+pub(crate) const COL_KIND_COUNT: i32 = 8;
 
 /// Computes `scope_col_slot(kind, idx)`.
-pub const fn scope_col_slot(kind: i32, idx: i32) -> i32 {
+pub(crate) const fn scope_col_slot(kind: i32, idx: i32) -> i32 {
     -6 - kind - idx * COL_KIND_COUNT
 }
 
 /// Filter clause flags matching `src/agg/scope/ffi.h`.
-pub const FCLAUSE_DIST_DIM: i32 = 0x0400;
+pub(crate) const FCLAUSE_DIST_DIM: i32 = 0x0400;
 pub const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 
 /// Aggregate kinds matching `SiftAggKind` in `src/agg/engine.h`.
-pub const AGG_COUNT_STAR: i32 = 0;
+pub(crate) const AGG_COUNT_STAR: i32 = 0;
 pub const AGG_COUNT: i32 = 1;
-pub const AGG_SUM: i32 = 2;
-pub const AGG_AVG: i32 = 3;
-pub const AGG_MIN: i32 = 4;
-pub const AGG_MAX: i32 = 5;
+pub(crate) const AGG_SUM: i32 = 2;
+pub(crate) const AGG_AVG: i32 = 3;
+pub(crate) const AGG_MIN: i32 = 4;
+pub(crate) const AGG_MAX: i32 = 5;
 pub const AGG_COUNT_DISTINCT: i32 = 6;
 
 /// List-cube filter opcodes matching `ScopeLcFilterOp`.
 pub const LC_FLT_EQ: u8 = 0;
 pub const LC_FLT_NE: u8 = 1;
-pub const LC_FLT_IS_NULL: u8 = 2;
-pub const LC_FLT_IS_NOT_NULL: u8 = 3;
+pub(crate) const LC_FLT_IS_NULL: u8 = 2;
+pub(crate) const LC_FLT_IS_NOT_NULL: u8 = 3;
 
 /// Shared `sift_scope_pg_cb` primary opcodes.
-pub const SP_TAG: u32 = 1;
+pub(crate) const SP_TAG: u32 = 1;
 pub const SP_LIST: u32 = 2;
-pub const SP_BMS: u32 = 3;
-pub const SP_VAR: u32 = 4;
-pub const SP_CONST: u32 = 5;
-pub const SP_EXPR: u32 = 6;
+pub(crate) const SP_BMS: u32 = 3;
+pub(crate) const SP_VAR: u32 = 4;
+pub(crate) const SP_CONST: u32 = 5;
+pub(crate) const SP_EXPR: u32 = 6;
 pub const SP_NODE: u32 = 7;
-pub const SP_QUERY: u32 = 8;
-pub const SP_RTE: u32 = 9;
-pub const SP_REL: u32 = 10;
-pub const SP_EC: u32 = 11;
-pub const SP_PLAN: u32 = 12;
+pub(crate) const SP_QUERY: u32 = 8;
+pub(crate) const SP_RTE: u32 = 9;
+pub(crate) const SP_REL: u32 = 10;
+pub(crate) const SP_EC: u32 = 11;
+pub(crate) const SP_PLAN: u32 = 12;
 
 /// Node tags returned by `SP_TAG`.
-pub const ST_NULL: u64 = 0;
-pub const ST_VAR: u64 = 1;
-pub const ST_CONST: u64 = 2;
-pub const ST_OPEXPR: u64 = 3;
-pub const ST_FUNCEXPR: u64 = 4;
-pub const ST_SCALAR_ARRAY_OP: u64 = 5;
-pub const ST_NULLTEST: u64 = 6;
-pub const ST_BOOLEXPR: u64 = 7;
-pub const ST_SUBLINK: u64 = 8;
-pub const ST_PARAM: u64 = 9;
-pub const ST_CASEEXPR: u64 = 10;
-pub const ST_CASEWHEN: u64 = 11;
-pub const ST_COERCE_IO: u64 = 12;
-pub const ST_COALESCE: u64 = 13;
-pub const ST_RELABEL: u64 = 14;
-pub const ST_BOOLTEST: u64 = 15;
-pub const ST_CASETEST: u64 = 16;
-pub const ST_DISTINCT: u64 = 17;
-pub const ST_NULLIF: u64 = 18;
-pub const ST_SUBPLAN: u64 = 19;
-pub const ST_ALT_SUBPLAN: u64 = 20;
-pub const ST_AGGREF: u64 = 21;
-pub const ST_WINDOWFUNC: u64 = 22;
-pub const ST_GROUPINGFUNC: u64 = 23;
-pub const ST_PHV: u64 = 24;
-pub const ST_CURRENTOF: u64 = 25;
-pub const ST_NEXTVALUE: u64 = 26;
-pub const ST_QUERY: u64 = 27;
-pub const ST_LIST: u64 = 28;
-pub const ST_INT_OID_XID_LIST: u64 = 29;
-pub const ST_ARRAYEXPR: u64 = 30;
-pub const ST_SUBSCRIPTING: u64 = 31;
-pub const ST_JOINEXPR: u64 = 32;
-pub const ST_FROMEXPR: u64 = 33;
-pub const ST_RTREF: u64 = 34;
-pub const ST_CUSTOMPATH: u64 = 35;
-pub const ST_GATHERPATH: u64 = 36;
-pub const ST_NESTPATH: u64 = 37;
-pub const ST_OTHER: u64 = 38;
+pub(crate) const ST_NULL: u64 = 0;
+pub(crate) const ST_VAR: u64 = 1;
+pub(crate) const ST_CONST: u64 = 2;
+pub(crate) const ST_OPEXPR: u64 = 3;
+pub(crate) const ST_FUNCEXPR: u64 = 4;
+pub(crate) const ST_SCALAR_ARRAY_OP: u64 = 5;
+pub(crate) const ST_NULLTEST: u64 = 6;
+pub(crate) const ST_BOOLEXPR: u64 = 7;
+pub(crate) const ST_SUBLINK: u64 = 8;
+pub(crate) const ST_PARAM: u64 = 9;
+pub(crate) const ST_CASEEXPR: u64 = 10;
+pub(crate) const ST_CASEWHEN: u64 = 11;
+pub(crate) const ST_COERCE_IO: u64 = 12;
+pub(crate) const ST_COALESCE: u64 = 13;
+pub(crate) const ST_RELABEL: u64 = 14;
+pub(crate) const ST_BOOLTEST: u64 = 15;
+pub(crate) const ST_CASETEST: u64 = 16;
+pub(crate) const ST_DISTINCT: u64 = 17;
+pub(crate) const ST_NULLIF: u64 = 18;
+pub(crate) const ST_SUBPLAN: u64 = 19;
+pub(crate) const ST_ALT_SUBPLAN: u64 = 20;
+pub(crate) const ST_AGGREF: u64 = 21;
+pub(crate) const ST_WINDOWFUNC: u64 = 22;
+pub(crate) const ST_GROUPINGFUNC: u64 = 23;
+pub(crate) const ST_PHV: u64 = 24;
+pub(crate) const ST_CURRENTOF: u64 = 25;
+pub(crate) const ST_NEXTVALUE: u64 = 26;
+pub(crate) const ST_QUERY: u64 = 27;
+pub(crate) const ST_LIST: u64 = 28;
+pub(crate) const ST_INT_OID_XID_LIST: u64 = 29;
+pub(crate) const ST_ARRAYEXPR: u64 = 30;
+pub(crate) const ST_SUBSCRIPTING: u64 = 31;
+pub(crate) const ST_JOINEXPR: u64 = 32;
+pub(crate) const ST_FROMEXPR: u64 = 33;
+pub(crate) const ST_RTREF: u64 = 34;
+pub(crate) const ST_CUSTOMPATH: u64 = 35;
+pub(crate) const ST_GATHERPATH: u64 = 36;
 
 /// Subops for `SP_EXPR`.
-pub const SE_TYPE_MOD_COLL: i32 = 0;
-pub const SE_EQUAL: i32 = 1;
-pub const SE_COPY: i32 = 2;
-pub const SE_ANDS_IMPLICIT: i32 = 3;
-pub const SE_ANDS_EXPLICIT: i32 = 4;
-pub const SE_PULL_VARNOS: i32 = 5;
-pub const SE_CONTAIN_VAR: i32 = 6;
-pub const SE_CONTAIN_VOLATILE: i32 = 7;
-pub const SE_CONTAIN_SUBPLANS: i32 = 8;
-pub const SE_CONTAIN_VARS_LVL1: i32 = 9;
-pub const SE_RETURNS_SET: i32 = 10;
-pub const SE_IS_AND: i32 = 11;
-pub const SE_IS_OR: i32 = 12;
-pub const SE_COLL_DET: i32 = 13;
-pub const SE_NODE_COLLS_DET: i32 = 14;
-pub const SE_EXPR_MAY_RAISE: i32 = 15;
-pub const SE_NODE_QUIET: i32 = 16;
-pub const SE_HAS_PARAM: i32 = 17;
-pub const SE_HAS_EXEC_PARAM: i32 = 18;
-pub const SE_OPCODE: i32 = 19;
-pub const SE_COMMUTATOR: i32 = 20;
-pub const SE_ELEM_ARRAY_TYPE: i32 = 21;
-pub const SE_TYPE_INFO: i32 = 22;
-pub const SE_OP_STRAT: i32 = 23;
-pub const SE_DEF_BTREE_OPF: i32 = 24;
-pub const SE_OPF_BTORDER: i32 = 25;
-pub const SE_PLAIN_VAR: i32 = 26;
-pub const SE_AGG_OP_STRAT: i32 = 27;
-pub const SE_FUNC_VOLATILE: i32 = 28;
-pub const SE_COLL_IS_DET: i32 = 29;
-pub const SE_CONTAIN_AGG_WIN: i32 = 30;
-pub const SE_GUC_INDEP_IO: i32 = 31;
-pub const SE_KEYMAP_TYPE: i32 = 32;
-pub const SE_HASHABLE_DET: i32 = 33;
-pub const SE_CHECK_INTERRUPTS: i32 = 34;
+pub(crate) const SE_TYPE_MOD_COLL: i32 = 0;
+pub(crate) const SE_EQUAL: i32 = 1;
+pub(crate) const SE_ANDS_IMPLICIT: i32 = 3;
+pub(crate) const SE_ANDS_EXPLICIT: i32 = 4;
+pub(crate) const SE_PULL_VARNOS: i32 = 5;
+pub(crate) const SE_CONTAIN_VAR: i32 = 6;
+pub(crate) const SE_CONTAIN_VOLATILE: i32 = 7;
+pub(crate) const SE_CONTAIN_SUBPLANS: i32 = 8;
+pub(crate) const SE_CONTAIN_VARS_LVL1: i32 = 9;
+pub(crate) const SE_RETURNS_SET: i32 = 10;
+pub(crate) const SE_IS_AND: i32 = 11;
+pub(crate) const SE_IS_OR: i32 = 12;
+pub(crate) const SE_COLL_DET: i32 = 13;
+pub(crate) const SE_NODE_COLLS_DET: i32 = 14;
+pub(crate) const SE_EXPR_MAY_RAISE: i32 = 15;
+pub(crate) const SE_NODE_QUIET: i32 = 16;
+pub(crate) const SE_HAS_PARAM: i32 = 17;
+pub(crate) const SE_OPCODE: i32 = 19;
+pub(crate) const SE_COMMUTATOR: i32 = 20;
+pub(crate) const SE_ELEM_ARRAY_TYPE: i32 = 21;
+pub(crate) const SE_TYPE_INFO: i32 = 22;
+pub(crate) const SE_OP_STRAT: i32 = 23;
+pub(crate) const SE_DEF_BTREE_OPF: i32 = 24;
+pub(crate) const SE_OPF_BTORDER: i32 = 25;
+pub(crate) const SE_PLAIN_VAR: i32 = 26;
+pub(crate) const SE_AGG_OP_STRAT: i32 = 27;
+pub(crate) const SE_FUNC_VOLATILE: i32 = 28;
+pub(crate) const SE_COLL_IS_DET: i32 = 29;
+pub(crate) const SE_CONTAIN_AGG_WIN: i32 = 30;
+pub(crate) const SE_GUC_INDEP_IO: i32 = 31;
+pub(crate) const SE_HASHABLE_DET: i32 = 33;
+pub(crate) const SE_CHECK_INTERRUPTS: i32 = 34;
 
 /// Integer type predicate shared across scope planner modules.
-pub const fn is_int_type(t: u32) -> bool {
+pub(crate) const fn is_int_type(t: u32) -> bool {
     t == OID_INT2 || t == OID_INT4 || t == OID_INT8
-}
-
-/// Numeric type predicate matching `list_cube.c::is_num_oid`.
-pub const fn is_num_oid(t: u32) -> bool {
-    t == OID_FLOAT8 || t == OID_FLOAT4 || t == OID_INT2 || t == OID_INT4 || t == OID_INT8
 }
 
 /// Convenience wrappers over [`PgAstHost`] targeting `sift_scope_pg_cb`.
@@ -434,7 +416,7 @@ impl<T: PgAstHost> ScopeHostExt for T {}
 
 /// Shared `FromExpr` / `RangeTblRef` / `JoinExpr` tree flattener parameterized by a
 /// join-node handler closure (used by both `cover_engine` and `route_engine`).
-pub fn flatten_join_tree<H: PgAstHost, F>(
+pub(crate) fn flatten_join_tree<H: PgAstHost, F>(
     h: &H,
     n: u64,
     rtis: &mut u64,

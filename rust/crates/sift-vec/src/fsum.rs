@@ -4,7 +4,6 @@
 //! Mirrors `src/agg/accumulator.h` and `src/agg/ffi.h`.
 
 use sift_host::SiftError;
-use sift_simd::agg as simd_agg;
 
 use crate::float_ord::{NanFoldTable, NanOp, f8_add, f8_inf_nan, f8_quiet, ldexp_f64};
 
@@ -22,15 +21,10 @@ const _: () = assert!(core::mem::size_of::<RawAcc32>() == 32);
 
 const FSUM_BITS: i32 = 26;
 const FSUM_MASK: u128 = (1u128 << FSUM_BITS) - 1;
-const FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
-const FSUM_TOP_SHIFT: u32 = 48;
-const FSUM_FLAG_SHIFT: u32 = 56;
 const FSUM_FLAG_NAN: u8 = 1;
 const FSUM_FLAG_PINF: u8 = 2;
 const FSUM_FLAG_NINF: u8 = 4;
 const FSUM_FLAG_POS_ZERO: u8 = 8;
-const FSUM_F8_SAFE_TOP: i32 = 79;
-const FSUM_F4_SAFE_TOP: i32 = 44;
 
 /// Top bin index for a finite non-zero IEEE-754 `f64` value in the 26-bit fixed grid.
 #[inline]
@@ -82,7 +76,7 @@ pub enum FloatSumMode {
 
 /// 3-bin 26-bit fixed-grid order-independent float8 sum (`src/agg/accumulator.h`).
 #[derive(Clone, Copy, Debug)]
-pub struct FSumState {
+pub(crate) struct FSumState {
     count: u64,
     top: i32,
     flags: u8,
@@ -111,23 +105,8 @@ impl FSumState {
     }
 
     #[inline]
-    pub const fn top(&self) -> i32 {
-        self.top
-    }
-
-    #[inline]
     pub const fn has_nan(&self) -> bool {
         (self.flags & FSUM_FLAG_NAN) != 0
-    }
-
-    #[inline]
-    pub const fn may_overflow(&self, is_float4: bool) -> bool {
-        self.top
-            >= if is_float4 {
-                FSUM_F4_SAFE_TOP
-            } else {
-                FSUM_F8_SAFE_TOP
-            }
     }
 
     fn shift_cols(c: &mut [i64; 3], delta: i32) {
@@ -227,7 +206,7 @@ impl FSumState {
     }
 
     /// Computes the nearest IEEE-754 `f64` without overflow error check (`fsum_value_unchecked`).
-    pub fn value_unchecked(&self) -> f64 {
+    pub(crate) fn value_unchecked(&self) -> f64 {
         if (self.flags & FSUM_FLAG_NAN) != 0 {
             return self.nan_sum();
         }
@@ -265,50 +244,11 @@ impl FSumState {
         }
         Ok(s)
     }
-
-    /// Packs into the exact 32-byte `RawAcc32` bit layout of `src/agg/accumulator.h`.
-    pub const fn to_raw32(&self) -> RawAcc32 {
-        let top_enc = ((self.top + 1) as u64) & 0xFF;
-        let n = (self.count & FSUM_COUNT_MASK)
-            | (top_enc << FSUM_TOP_SHIFT)
-            | ((self.flags as u64) << FSUM_FLAG_SHIFT);
-        let (v0, v1, aux) = if self.has_nan() {
-            (self.nan_bits, 0, 0)
-        } else {
-            (self.cols[0] as u64, self.cols[1], self.cols[2])
-        };
-        RawAcc32 {
-            n: n as i64,
-            v0,
-            v1,
-            aux,
-        }
-    }
-
-    /// Unpacks from a 32-byte `RawAcc32` slot.
-    pub const fn from_raw32(raw: RawAcc32) -> Self {
-        let nu = raw.n as u64;
-        let count = nu & FSUM_COUNT_MASK;
-        let top = (((nu >> FSUM_TOP_SHIFT) & 0xFF) as i32) - 1;
-        let flags = (nu >> FSUM_FLAG_SHIFT) as u8;
-        let (cols, nan_bits) = if (flags & FSUM_FLAG_NAN) != 0 {
-            ([0; 3], raw.v0)
-        } else {
-            ([raw.v0 as i64, raw.v1, raw.aux], 0)
-        };
-        Self {
-            count,
-            top,
-            flags,
-            cols,
-            nan_bits,
-        }
-    }
 }
 
 /// Neumaier compensated floating-point summation with exact special-value handling.
 #[derive(Clone, Copy, Debug)]
-pub struct NeumaierSum {
+pub(crate) struct NeumaierSum {
     pub count: i64,
     sum: f64,
     comp: f64,
@@ -503,35 +443,6 @@ impl FloatSumAcc {
                 Ok(())
             }
         }
-    }
-
-    /// Vectorized batch fold using `sift_simd::agg::sum_f64` for `FastTree`, or
-    /// exact per-row fold for compensated / row-order modes.
-    pub fn fold_slice(
-        &mut self,
-        vals: &[f64],
-        mask: Option<&[u64]>,
-        active_count: i64,
-    ) -> Result<(), SiftError> {
-        if active_count == 0 {
-            return Ok(());
-        }
-        if self.mode == FloatSumMode::FastTree {
-            let init = if self.count == 0 { 0.0 } else { self.running };
-            self.running = simd_agg::sum_f64(vals, mask, init);
-            self.count += active_count;
-            return Ok(());
-        }
-        for (i, &x) in vals.iter().enumerate() {
-            let selected = match mask {
-                None => true,
-                Some(m) => ((m[i >> 6] >> (i & 63)) & 1) != 0,
-            };
-            if selected {
-                self.add(x)?;
-            }
-        }
-        Ok(())
     }
 
     pub fn combine(&mut self, other: &Self) -> Result<(), SiftError> {

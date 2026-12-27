@@ -30,7 +30,7 @@ pub const fn two_stream_mix64(x: u64) -> u64 {
 
 /// Tests bit `i` in `mask` (returns `true` if `mask` is empty/None-represented).
 #[inline]
-pub fn bit_at(mask: Option<&[u64]>, i: usize) -> bool {
+pub(crate) fn bit_at(mask: Option<&[u64]>, i: usize) -> bool {
     match mask {
         None => true,
         Some(m) => ((m[i >> 6] >> (i & 63)) & 1) != 0,

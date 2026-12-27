@@ -5,13 +5,13 @@ use sift_host::SiftError;
 
 pub const TAG_VAR: u64 = 1;
 pub const TAG_PARAM: u64 = 3;
-pub const TAG_AGGREF: u64 = 12;
+pub(crate) const TAG_AGGREF: u64 = 12;
 pub const TAG_QUERY: u64 = 17;
-pub const TAG_GROUPING: u64 = 23;
-pub const TAG_PHV: u64 = 24;
+pub(crate) const TAG_GROUPING: u64 = 23;
+pub(crate) const TAG_PHV: u64 = 24;
 pub const TAG_RTE: u64 = 25;
-pub const TAG_JSON_EXPR: u64 = 31;
-pub const TAG_COERCE_DOMAIN: u64 = 32;
+pub(crate) const TAG_JSON_EXPR: u64 = 31;
+pub(crate) const TAG_COERCE_DOMAIN: u64 = 32;
 
 /// Which entries of a query tree a walk visits besides its expressions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

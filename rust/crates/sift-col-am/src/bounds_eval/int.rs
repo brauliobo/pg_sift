@@ -105,7 +105,7 @@ fn int_call_range(
     Ok(None)
 }
 
-pub fn int_range_of(
+pub(crate) fn int_range_of(
     host: &impl BoundsHost,
     n_raw: u64,
     quals: u64,
@@ -236,7 +236,7 @@ pub fn run_int_const_in(
     Ok(if cnull { null_ok } else { iv >= lo && iv <= hi })
 }
 
-pub fn run_int_expr_in(
+pub(crate) fn run_int_expr_in(
     host: &impl BoundsHost,
     n: u64,
     lo: i64,

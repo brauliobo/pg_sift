@@ -7,15 +7,18 @@ use std::collections::HashMap;
 
 use sift_host::SiftError;
 
-pub use crate::dyn_types::{
-    DYN_RES_WIRE_SIZE, DYN_VARIANT_WIRE_SIZE, DYN_WIRE_HDR_SIZE, DYN_WIRE_SUBCOL_SIZE,
-    DYN_ZONE_WIRE_SIZE, DynConfig, DynStats, DynTypeTag, DynValue, DynZone,
-    SIFT_DYN_BLOB_THRESHOLD, SIFT_DYN_COMPRESS_MIN, SIFT_DYN_DEFAULT_GRAN_ROWS, SIFT_DYN_MAGIC,
-    SIFT_DYN_SC_INT8, SIFT_DYN_SC_INT32, SIFT_DYN_SC_SLEN_U8, SIFT_DYN_SC_SLEN_U16,
-    SIFT_DYN_SC_SOFF_U16, SIFT_DYN_SC_SOFF_U32, SIFT_DYN_SC_UNIFORM_TAG, SIFT_DYN_SUBCOL_DEFAULT,
-    SIFT_DYN_VERSION, SIFT_DYN_WIRE_COMPACT_BOOL, SIFT_DYN_WIRE_COMPACT_RES, SIFT_DYN_WIRE_LZ4,
+pub(crate) use crate::dyn_types::{
+    DYN_VARIANT_WIRE_SIZE, DYN_WIRE_HDR_SIZE, DYN_ZONE_WIRE_SIZE, SIFT_DYN_BLOB_THRESHOLD,
+    SIFT_DYN_COMPRESS_MIN, SIFT_DYN_DEFAULT_GRAN_ROWS, SIFT_DYN_MAGIC, SIFT_DYN_SC_INT8,
+    SIFT_DYN_SC_INT32, SIFT_DYN_SC_SLEN_U8, SIFT_DYN_SC_SLEN_U16, SIFT_DYN_SC_SOFF_U16,
+    SIFT_DYN_SC_SOFF_U32, SIFT_DYN_SC_UNIFORM_TAG, SIFT_DYN_SUBCOL_DEFAULT, SIFT_DYN_VERSION,
+    SIFT_DYN_WIRE_COMPACT_BOOL, SIFT_DYN_WIRE_COMPACT_RES, SIFT_DYN_WIRE_LZ4,
     SIFT_DYN_WIRE_ZONES_ONLY, SIFT_DYN_WIRE_ZSTD, SIFT_DYN_Z_HAS_BLOB, SIFT_DYN_Z_HAS_FLOAT,
-    SIFT_DYN_Z_HAS_INT, SIFT_DYN_Z_HAS_MIXED, SIFT_DYN_Z_HAS_STR, dyn_bloom_i64, dyn_bloom_str,
+    SIFT_DYN_Z_HAS_MIXED,
+};
+pub use crate::dyn_types::{
+    DynConfig, DynStats, DynTypeTag, DynValue, DynZone, SIFT_DYN_Z_HAS_INT, SIFT_DYN_Z_HAS_STR,
+    dyn_bloom_i64, dyn_bloom_str,
 };
 
 pub(crate) use crate::dyn_types::{DynResEntry, DynSubcol, DynVariantSlot};
@@ -303,7 +306,7 @@ impl DynBuilder {
         );
     }
 
-    pub fn put_jbv(&mut self, key: &[u8], v: &JsonbValueRef<'_>) {
+    pub(crate) fn put_jbv(&mut self, key: &[u8], v: &JsonbValueRef<'_>) {
         match *v {
             JsonbValueRef::Null => self.put_null(key),
             JsonbValueRef::Bool(b) => self.put_bool(key, b),
@@ -683,22 +686,6 @@ impl DynPart {
         self.jsonb_att
     }
 
-    #[inline]
-    pub const fn is_zones_only(&self) -> bool {
-        self.zones_only
-    }
-
-    #[inline]
-    pub fn subcol_count(&self) -> usize {
-        self.subcols.len()
-    }
-
-    pub fn subcol_name(&self, subcol: usize) -> Option<&[u8]> {
-        let sc = self.subcols.get(subcol)?;
-        self.key_names
-            .get(sc.name_off as usize..sc.name_off as usize + sc.name_len as usize)
-    }
-
     pub fn find_subcol(&self, key: &[u8]) -> Option<usize> {
         let mut lo = 0usize;
         let mut hi = self.subcols.len();
@@ -719,11 +706,6 @@ impl DynPart {
     #[inline]
     pub fn subcol_type_mask(&self, subcol: usize) -> u16 {
         self.subcols.get(subcol).map_or(0, |sc| sc.type_mask)
-    }
-
-    #[inline]
-    pub fn subcol_dominant_tag(&self, subcol: usize) -> Option<DynTypeTag> {
-        self.subcols.get(subcol).map(|sc| sc.dominant_tag)
     }
 
     #[inline]

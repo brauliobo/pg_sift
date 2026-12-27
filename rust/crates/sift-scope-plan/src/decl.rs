@@ -57,7 +57,7 @@ pub struct ScopeDecl {
 impl ScopeDecl {
     /// Returns `true` for a 2-hop scope (`| rel2(v, k) via vrel(v, m)`).
     #[inline]
-    pub fn is_two_hop(&self) -> bool {
+    pub(crate) fn is_two_hop(&self) -> bool {
         self.joined.is_some() && self.via.is_some()
     }
 
@@ -367,18 +367,6 @@ impl<'a> Cursor<'a> {
             raw_text,
         })
     }
-}
-
-/// Parses a `WITH (scope = '...')` option string into up to `SCOPE_MAX_PER_INDEX`
-/// validated [`ScopeDecl`]s (`sift_scope_parse`).
-///
-/// Returns `Ok(Vec::new())` for `""` or `"off"`.
-pub fn parse_scope_option(text: &str) -> Result<Vec<ScopeDecl>, ParseError> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() || trimmed == "off" {
-        return Ok(Vec::new());
-    }
-    parse_scope_option_strict(text)
 }
 
 /// Strictly parses one or more semicolon-separated scope declarations without

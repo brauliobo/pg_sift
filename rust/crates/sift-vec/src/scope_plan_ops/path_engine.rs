@@ -3,33 +3,21 @@
 
 use crate::cte_plan_ops::pg_host::PgAstHost;
 
-use super::{
-    SE_HAS_EXEC_PARAM, ST_CUSTOMPATH, ST_GATHERPATH, ST_NESTPATH, ST_PARAM, ST_VAR, ScopeHostExt,
-};
+use super::{ST_CUSTOMPATH, ST_GATHERPATH, ScopeHostExt};
 
 /// Cost model constants matching `src/agg/cost/ffi.h` and `src/agg/scope/path.c`.
-pub const SCOPE_OPEN_OPS: f64 = 40_000.0;
-pub const SCOPE_CACHED_OPEN_OPS: f64 = 7_000.0;
-pub const SCOPE_OPEN_PART_OPS: f64 = 7_000.0;
-pub const SCOPE_OPEN_F2_PART_OPS: f64 = 1_000.0;
-pub const SCOPE_PAGE_OPS: f64 = 200.0;
-pub const SCOPE_PART_META_PAGES: f64 = 1.0;
+pub(crate) const SCOPE_OPEN_OPS: f64 = 40_000.0;
+pub(crate) const SCOPE_CACHED_OPEN_OPS: f64 = 7_000.0;
+pub(crate) const SCOPE_OPEN_PART_OPS: f64 = 7_000.0;
+pub(crate) const SCOPE_OPEN_F2_PART_OPS: f64 = 1_000.0;
+pub(crate) const SCOPE_PAGE_OPS: f64 = 200.0;
+pub(crate) const SCOPE_PART_META_PAGES: f64 = 1.0;
 
-/// Path engine extension opcodes (`ext_cb`).
-pub const PA_SCAN_PRICE_IO: u32 = 100;
-pub const PA_READ_PRICE_IO: u32 = 101;
-pub const PA_CAND_COST_IO: u32 = 102;
-pub const PA_OUT_PRICE_IO: u32 = 103;
-pub const PA_SUMMARY_GROUPS_IO: u32 = 104;
-pub const PA_PATH_INFO: u32 = 105;
-pub const PA_COPY_PATH: u32 = 106;
-pub const PA_UNPACK_IS_SCAN: u32 = 107;
-pub const PA_DETACH_STATE: u32 = 108;
-pub const PA_REATTACH_ONE: u32 = 109;
-pub const PA_ADD_PATH_PREP: u32 = 110;
-pub const PA_ADD_PATH_PART: u32 = 111;
-pub const PA_ADD_PATH_FINISH: u32 = 112;
-pub const PA_PLAN_PATH_IO: u32 = 113;
+pub(crate) const PA_PATH_INFO: u32 = 105;
+pub(crate) const PA_COPY_PATH: u32 = 106;
+pub(crate) const PA_UNPACK_IS_SCAN: u32 = 107;
+pub(crate) const PA_DETACH_STATE: u32 = 108;
+pub(crate) const PA_REATTACH_ONE: u32 = 109;
 
 /// Inputs to [`scan_price_compute`] matching `sift_agg_scope_scan_price`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -242,7 +230,7 @@ pub fn run_take_child<H: PgAstHost>(h: &H, out_rel: u64, limit: f64) -> Result<u
 }
 
 /// Matches `scope_sift_fallback` in `src/agg/scope/path.c`.
-pub fn run_scope_sift_fallback<H: PgAstHost>(
+pub(crate) fn run_scope_sift_fallback<H: PgAstHost>(
     h: &H,
     out_rel: u64,
     scope_cp: u64,
@@ -368,77 +356,6 @@ pub fn run_reattach_summary_paths<H: PgAstHost>(
     Ok(())
 }
 
-/// Matches `sift_agg_scope_index_col` pure branch for index key lookup.
-pub fn find_index_col_attno(keys: &[i16], varattno: i16) -> i32 {
-    for (i, &k) in keys.iter().enumerate() {
-        if k == varattno {
-            return (i + 1) as i32;
-        }
-    }
-    -1
-}
-
-/// Pure check for `sift_agg_scope_add_path` month-asc pathkeys eligibility.
-#[allow(clippy::too_many_arguments)]
-pub const fn can_use_month_asc_pathkeys(
-    scan: bool,
-    has_dim_usage: bool,
-    nperiods: i32,
-    by_month: bool,
-    by_key: bool,
-    nkey_rel_groups: i32,
-    nlookups: i32,
-    keys_bound: bool,
-    keys_listed: bool,
-    group_pathkeys_len: i32,
-) -> bool {
-    !scan
-        && !has_dim_usage
-        && nperiods == 0
-        && by_month
-        && !by_key
-        && nkey_rel_groups == 0
-        && nlookups == 0
-        && keys_bound
-        && !keys_listed
-        && group_pathkeys_len == 1
-}
-
-/// Checks whether an expression node is a `Param` with `PARAM_EXEC` (for scan_price).
-pub fn is_exec_param<H: PgAstHost>(h: &H, n: u64) -> Result<bool, H::Error> {
-    if n == 0 || h.stag(n)? != ST_PARAM {
-        return Ok(false);
-    }
-    Ok(h.snode(n, 20)?[0] == 1)
-}
-
-/// Checks `sift_agg_scope_add_path` parallel safety flags across children.
-pub fn run_children_parallel_safe<H: PgAstHost>(h: &H, paths: u64) -> Result<bool, H::Error> {
-    let n = h.slist_len(paths)?;
-    for i in 0..n {
-        let child = h.slist_nth(paths, i)?;
-        if h.ext0(PA_PATH_INFO, child, 0, 6)?[0] == 0 {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-/// Helper verifying NestPath tag for `sift_agg_scope_scan_price`.
-pub fn is_nest_path<H: PgAstHost>(h: &H, path: u64) -> Result<bool, H::Error> {
-    Ok(path != 0 && h.stag(path)? == ST_NESTPATH)
-}
-
-/// Helper verifying `Var` matching for `mask_scan_key_mutator` / `pathkey_is_month_asc`.
-pub fn is_var_same<H: PgAstHost>(h: &H, a: u64, b: u64) -> Result<bool, H::Error> {
-    if h.stag(a)? != ST_VAR || h.stag(b)? != ST_VAR {
-        return Ok(false);
-    }
-    let va = h.svar(a)?;
-    let vb = h.svar(b)?;
-    Ok(va[0] == vb[0] && va[1] == vb[1] && va[2] == vb[2])
-}
-
 /// Matches `pathkey_is_month_asc` over a `PathKey`'s equivalence members.
 pub fn run_pathkey_is_month_asc<H: PgAstHost>(
     h: &H,
@@ -455,164 +372,4 @@ pub fn run_pathkey_is_month_asc<H: PgAstHost>(
         }
     }
     Ok(false)
-}
-
-/// Matches `sift_agg_scope_add_path` parallel-safe expression check.
-pub fn check_exec_param_absent<H: PgAstHost>(h: &H, exprs: u64) -> Result<bool, H::Error> {
-    Ok(!h.sexpr_bool(SE_HAS_EXEC_PARAM, exprs, 0)?)
-}
-
-/// Helper comparing two expression pointers via PG `equal`.
-pub fn exprs_equal<H: PgAstHost>(h: &H, a: u64, b: u64) -> Result<bool, H::Error> {
-    h.sexpr_eq(a, b)
-}
-
-/// Matches `sift_agg_scope_exprs` in `src/agg/scope/path.c` via `ext_cb`.
-pub fn run_scope_exprs<H: PgAstHost>(h: &H, p: u64) -> Result<u64, H::Error> {
-    let e0 = h.ext0(PA_ADD_PATH_PREP, p, 0, 0)?;
-    let e1 = h.ext0(PA_ADD_PATH_PREP, p, 0, 1)?;
-    let e2 = h.ext0(PA_ADD_PATH_PREP, p, 0, 2)?;
-    let flags = e2[0];
-    let topk = (flags & 1) != 0;
-    let scan = (flags & 2) != 0;
-    let lim_zero = (flags & 4) != 0;
-    let off_neg = (flags & 8) != 0;
-    let has_mc = (flags & 16) != 0;
-    let mut l = 0u64;
-    if e0[0] != 0 {
-        l = h.slist_append(l, e0[0])?;
-    }
-    l = h.slist_concat(l, e0[1])?;
-    l = h.slist_concat(l, e0[2])?;
-    l = h.slist_concat(l, e0[3])?;
-    if !topk && !scan {
-        l = h.slist_concat(l, e1[0])?;
-        l = h.slist_concat(l, e1[1])?;
-        l = h.slist_concat(l, e1[2])?;
-    }
-    if topk && lim_zero {
-        l = h.slist_append(l, e1[3])?;
-    }
-    if topk && off_neg {
-        l = h.slist_append(l, e2[1])?;
-    }
-    if has_mc && e2[2] != 0 {
-        l = h.slist_append(l, e2[2])?;
-    }
-    if scan {
-        l = h.ext0(PA_ADD_PATH_PREP, p, l, 3)?[0];
-    }
-    Ok(l)
-}
-
-/// Matches `sift_agg_scope_summary_groups` in `src/agg/scope/path.c`.
-pub fn run_summary_groups<H: PgAstHost>(h: &H, p: u64) -> Result<f64, H::Error> {
-    let g0 = h.ext0(PA_SUMMARY_GROUPS_IO, p, 0, 0)?;
-    let flags = g0[0];
-    let by_key = (flags & 1) != 0;
-    let key_array = (flags & 2) != 0;
-    let key_given = (flags & 4) != 0;
-    let by_month = (flags & 8) != 0;
-    let has_lookup = (flags & 16) != 0;
-    let ngroup_key_dims = (g0[1] & 0xFFFF) as i32;
-    let nkey_rel_key_groups = ((g0[1] >> 16) & 0xFFFF) as i32;
-    let nperiods = ((g0[1] >> 32) & 0xFFFF) as i32;
-    let ak_len = g0[2] as u32;
-    let gclauses = g0[3];
-
-    let mut keys = if by_key && key_array {
-        if ak_len > 0 { f64::from(ak_len) } else { 10.0 }
-    } else {
-        1.0
-    };
-    let mut dim = 1.0f64;
-    let mut others = 0u64;
-    let ng = h.slist_len(gclauses)?;
-    for i in 0..ng {
-        let expr = h.ext0(PA_SUMMARY_GROUPS_IO, p, h.slist_nth(gclauses, i)?, 1)?[0];
-        let kv = h.ext0(PA_SUMMARY_GROUPS_IO, p, expr, 2)?;
-        if kv[0] != 0 {
-            if by_key && !key_given {
-                keys = f64::from_bits(kv[1]);
-            }
-            continue;
-        }
-        let mut is_dim = false;
-        for d in 0..ngroup_key_dims {
-            let de = h.ext0(PA_SUMMARY_GROUPS_IO, p, expr, 100 + d)?;
-            if de[0] != 0 {
-                dim = (dim * f64::from_bits(de[1])).min(4096.0);
-                is_dim = true;
-                break;
-            }
-        }
-        if !is_dim && has_lookup {
-            let lr = h.ext0(PA_SUMMARY_GROUPS_IO, p, expr, 3)?;
-            if lr[0] != 0 {
-                dim = f64::from_bits(lr[1]);
-                is_dim = true;
-            }
-        }
-        if !is_dim {
-            others = h.slist_append(others, expr)?;
-        }
-    }
-    if others != 0 && (by_month || ngroup_key_dims > 0 || nkey_rel_key_groups > 0) {
-        let mult = f64::from_bits(
-            h.ext0(
-                PA_SUMMARY_GROUPS_IO,
-                p,
-                others,
-                if nkey_rel_key_groups > 0 && !by_month {
-                    4
-                } else {
-                    5
-                },
-            )?[0],
-        );
-        keys *= mult;
-    }
-    let raw = keys * dim * f64::from(nperiods.max(1));
-    Ok(f64::from_bits(
-        h.ext0(PA_SUMMARY_GROUPS_IO, raw.to_bits(), 0, 6)?[0],
-    ))
-}
-
-/// Matches `scope_plan_path` OID collection + CustomScan wiring.
-pub fn run_plan_path<H: PgAstHost>(
-    h: &H,
-    root: u64,
-    best: u64,
-    tlist: u64,
-    custom_plans: u64,
-) -> Result<u64, H::Error> {
-    let r = h.ext(
-        PA_PLAN_PATH_IO,
-        root,
-        best,
-        0,
-        &[tlist, custom_plans],
-        &[],
-        &mut [],
-    )?;
-    let (cs, scopes, spec) = (r[0], r[1], r[2]);
-    let ns = h.slist_len(scopes)?;
-    for i in 0..ns {
-        let sc = h.slist_nth(scopes, i)?;
-        let ints = h.slist_nth(sc, 0)?;
-        let o0 = h.slist_nth_int(ints, 0)? as u32;
-        let fidx = h.slist_nth_int(ints, 32)? as u32;
-        let sum = h.slist_nth_int(ints, 34)? as u32;
-        let _ = h.ext(
-            PA_PLAN_PATH_IO,
-            root,
-            0,
-            1,
-            &[],
-            &[o0 as i32, sum as i32, fidx as i32],
-            &mut [],
-        )?;
-    }
-    let _ = h.ext0(PA_PLAN_PATH_IO, root, spec, 2)?;
-    Ok(cs)
 }

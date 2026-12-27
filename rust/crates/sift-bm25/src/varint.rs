@@ -11,7 +11,7 @@ const K3: u64 = 0x27D4_EB2F_1656_67C5;
 /// Reads an LEB128 varint of up to `maxshift` bits (matches `sift_get_varint_upto`).
 /// Returns `(value, bytes_consumed)` or `None` on truncation/overflow.
 #[inline]
-pub fn get_varint_upto(src: &[u8], maxshift: u32) -> Option<(u64, usize)> {
+pub(crate) fn get_varint_upto(src: &[u8], maxshift: u32) -> Option<(u64, usize)> {
     let mut x = 0u64;
     let mut s = 0u32;
     let mut i = 0usize;
@@ -29,7 +29,7 @@ pub fn get_varint_upto(src: &[u8], maxshift: u32) -> Option<(u64, usize)> {
 
 /// Reads an unsigned LEB128 varint of at most 63 bits (`sift_get_varint_n`).
 #[inline]
-pub fn get_varint_n(src: &[u8]) -> Option<(u64, usize)> {
+pub(crate) fn get_varint_n(src: &[u8]) -> Option<(u64, usize)> {
     get_varint_upto(src, 63)
 }
 
@@ -125,7 +125,7 @@ pub fn fnv1a_32(data: &[u8]) -> u32 {
 
 /// 64-bit FNV-1a hash used for long-term hashing and FST state registry.
 #[inline]
-pub fn fnv1a_64_update(mut h: u64, data: &[u8]) -> u64 {
+pub(crate) fn fnv1a_64_update(mut h: u64, data: &[u8]) -> u64 {
     for &b in data {
         h ^= u64::from(b);
         h = h.wrapping_mul(0x0000_0100_0000_01B3);
@@ -134,11 +134,11 @@ pub fn fnv1a_64_update(mut h: u64, data: &[u8]) -> u64 {
 }
 
 /// 64-bit FNV-1a offset basis.
-pub const FNV1A_64_INIT: u64 = 0xCBF2_9CE4_8422_2325;
+pub(crate) const FNV1A_64_INIT: u64 = 0xCBF2_9CE4_8422_2325;
 
 /// 64-bit FNV-1a hash of `data`.
 #[inline]
-pub fn fnv1a_64(data: &[u8]) -> u64 {
+pub(crate) fn fnv1a_64(data: &[u8]) -> u64 {
     fnv1a_64_update(FNV1A_64_INIT, data)
 }
 

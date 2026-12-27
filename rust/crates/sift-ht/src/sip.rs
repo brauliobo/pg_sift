@@ -7,19 +7,19 @@ use sift_sketches::sbbf::{SBBF_BLOCK_BYTES, bit_mask, block_of, blocks_for};
 
 use crate::hash::hash1;
 
-pub const SIFT_SIP_MIN_BLOCKS: u32 = 32;
-pub const SIFT_SIP_MAX_BYTES: u64 = 2 * 1024 * 1024;
-pub const SIFT_SIP_BITS_PER_KEY: u32 = 12;
-pub const SIP_MAX_FPR: f64 = 0.30;
-pub const SIP_BLOOM_RANGE_MAX: u64 = 256;
-pub const SIFT_SIP_EWMA_ALPHA: f64 = 0.25;
+pub(crate) const SIFT_SIP_MIN_BLOCKS: u32 = 32;
+pub(crate) const SIFT_SIP_MAX_BYTES: u64 = 2 * 1024 * 1024;
+pub(crate) const SIFT_SIP_BITS_PER_KEY: u32 = 12;
+pub(crate) const SIP_MAX_FPR: f64 = 0.30;
+pub(crate) const SIP_BLOOM_RANGE_MAX: u64 = 256;
+pub(crate) const SIFT_SIP_EWMA_ALPHA: f64 = 0.25;
 
 pub const SIP_FLAG_READY: u32 = 1 << 0;
 pub const SIP_FLAG_EMPTY: u32 = 1 << 1;
 pub const SIP_FLAG_HAS_RANGE: u32 = 1 << 2;
 pub const SIP_FLAG_HAS_EXACT: u32 = 1 << 3;
 pub const SIP_FLAG_HAS_BLOOM: u32 = 1 << 4;
-pub const SIFT_SIP_FLAG_BLOOM_OFF: u32 = 1 << 5;
+pub(crate) const SIFT_SIP_FLAG_BLOOM_OFF: u32 = 1 << 5;
 
 #[inline]
 const fn prev_pow2_u32(x: u32) -> u32 {
@@ -272,18 +272,6 @@ pub fn sip_probe_ints_mask(
             true
         }
     })
-}
-
-/// Probes precomputed `hashes[..n]` against SBBF blocks, updating `mask`.
-pub fn sip_probe_hashes_mask(
-    blocks: &[u32],
-    n_blocks: u32,
-    hashes: &[u64],
-    mask: &mut [u64],
-    n: usize,
-) -> u16 {
-    let lim = n.min(hashes.len());
-    sip_filter_bits(mask, lim, |r| sbbf_probe_words(blocks, n_blocks, hashes[r]))
 }
 
 /// Updates EWMA hit rate and returns `true` if adaptive probing just auto-disabled.

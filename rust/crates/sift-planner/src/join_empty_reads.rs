@@ -2,8 +2,7 @@
 //! and dimension null-skip / none-mask classification (`src/agg/join/empty_reads.c`).
 
 use crate::join_order_plan::{JOIN_KIND_HASH, JOIN_KIND_MERGE, JOIN_KIND_NEST};
-use crate::join_shape_plan::{RelSet, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI};
-use crate::star_run_plan::star_emptied_by_dim;
+use crate::join_shape_plan::RelSet;
 
 pub const SAGG_EMPTY_NONE: u32 = 0;
 pub const SAGG_EMPTY_FIRST: u32 = 1;
@@ -249,7 +248,7 @@ pub fn decode_empty_step(flags: u32, o_rels: RelSet) -> EmptyPathStep {
 }
 
 /// Evaluates one top-down path spine (reversed internally to fold leaf-to-root).
-pub fn eval_empty_reads_path(
+pub(crate) fn eval_empty_reads_path(
     steps_top_down: &[EmptyPathStep],
     for_probe: bool,
     key_raises: bool,
@@ -327,67 +326,6 @@ pub fn eval_empty_reads_all(
         acc.none_rels = RelSet::default();
     }
     acc
-}
-
-#[inline]
-pub const fn preserves_only_dim(mode: u32) -> bool {
-    matches!(
-        mode,
-        SAGG_J_RIGHT_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
-    )
-}
-
-/// Computes `sift_agg_join_dim_null_skip_mask`.
-pub fn compute_dim_null_skip_mask(
-    dim_modes: &[u32],
-    dim_rels: &[RelSet],
-    preserved: &RelSet,
-) -> u32 {
-    if preserved.is_empty() {
-        return 0;
-    }
-    let mut mask = 0u32;
-    for (d, (&mode, rels)) in dim_modes.iter().zip(dim_rels.iter()).enumerate() {
-        if preserves_only_dim(mode) && rels.is_subset(preserved) {
-            mask |= 1u32 << (d as u32);
-        }
-    }
-    mask
-}
-
-/// Checks `sift_agg_join_dim_null_skip_supported`.
-pub fn dim_null_skip_supported(mask: u32, nkeys: &[i32], has_on: &[bool]) -> bool {
-    let n = nkeys.len().min(has_on.len());
-    for d in 0..n {
-        if (mask & (1u32 << (d as u32))) != 0 && (nkeys[d] == 0 || has_on[d]) {
-            return false;
-        }
-    }
-    true
-}
-
-/// Computes `sift_agg_join_dim_none_mask`.
-pub fn compute_dim_none_mask(
-    dim_modes: &[u32],
-    dim_rels: &[RelSet],
-    none_rels: &RelSet,
-) -> Option<u32> {
-    if none_rels.is_empty() {
-        return Some(0);
-    }
-    let mut covered = RelSet::default();
-    let mut mask = 0u32;
-    for (d, (&mode, rels)) in dim_modes.iter().zip(dim_rels.iter()).enumerate() {
-        if (star_emptied_by_dim(mode) || preserves_only_dim(mode)) && rels.is_subset(none_rels) {
-            mask |= 1u32 << (d as u32);
-            covered.union_assign(rels);
-        }
-    }
-    if covered == *none_rels {
-        Some(mask)
-    } else {
-        None
-    }
 }
 
 pub const PKF_REJECT: i32 = 0;

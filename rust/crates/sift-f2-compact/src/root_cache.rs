@@ -42,7 +42,8 @@ pub struct RootPinId(pub u64);
 /// `active` and `retired` maps never moves the underlying byte buffer; any
 /// C-ABI pointers into `raw` remain valid until `pins` reaches 0 after retirement.
 #[derive(Debug)]
-pub struct RootCacheEntry {
+#[allow(dead_code)]
+pub(crate) struct RootCacheEntry {
     pub id: u64,
     pub locator: RelLocator,
     pub scope_dir_gen: u64,

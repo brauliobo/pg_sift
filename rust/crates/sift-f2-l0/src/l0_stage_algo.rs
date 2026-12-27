@@ -4,7 +4,7 @@ use crate::wire::{SIFT_BOUND_BYTES, fmix64};
 pub use sift_abi::hash::SIFT_FIB64;
 
 /// Minimum delete hash table capacity (`DEL_HTAB_MIN`).
-pub const DEL_HTAB_MIN: u32 = 64;
+pub(crate) const DEL_HTAB_MIN: u32 = 64;
 
 /// Sentinel `part_idx` values for the stage TID hash table.
 pub const STAGE_TID_TOMB: u32 = 0xFFFF_FFFE;
@@ -12,7 +12,7 @@ pub const STAGE_TID_EMPTY: u32 = 0xFFFF_FFFF;
 
 /// Computes the initial bucket slot in a power-of-two delete hash table.
 #[inline]
-pub const fn del_slot(cap: u32, tid: u64) -> usize {
+pub(crate) const fn del_slot(cap: u32, tid: u64) -> usize {
     (((tid.wrapping_mul(SIFT_FIB64)) >> 32) as u32 & (cap - 1)) as usize
 }
 

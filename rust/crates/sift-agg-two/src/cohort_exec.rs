@@ -38,13 +38,6 @@ pub fn cohort_star_route_shareable(
     true
 }
 
-/// Computes the minimum cohort size worth executing (`narms > 1 ? 2 : 1`).
-#[inline]
-#[must_use]
-pub const fn cohort_min_size(narms: i32) -> i32 {
-    if narms > 1 { 2 } else { 1 }
-}
-
 /// Resolves the deferred `dead_left_dim` argument for `sift_agg_star_open_deferred`.
 #[inline]
 #[must_use]

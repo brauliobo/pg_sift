@@ -2,12 +2,7 @@
 //! tail applier/reader, and `SiblingPreaggBridge` (`sibling_preagg.c`) matching
 //! `src/col/f2/scope/{plan_synopsis.h,plan_synopsis.c,sibling_preagg.h,sibling_preagg.c}`.
 
-use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_FLOAT, SiftScopeLeafAgg, SiftScopeShape};
-use sift_f2_preagg::wire::PreaggMeasure;
-use sift_f2_wire::caps::{
-    SIFT_F2_FMT_2_4, SIFT_F25_SCOPE_SYNOPSIS, SiftDerivedLinkHeader, SiftMetaCommon,
-};
-use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET};
+use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_f2_wire::synopses::{
     SIFT_SCOPE_LAYOUT_DIMS, SIFT_SCOPE_LAYOUT_ROLLUPS, SIFT_SCOPE_SYNOPSIS_MAGIC,
     SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS, SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS,
@@ -18,9 +13,6 @@ use sift_f2_wire::synopses::{
     SiftScopeLayoutRollup, SiftScopePlanSynopsis, SiftScopePlanSynopsisHdr,
     SiftScopePlanSynopsisKey, SiftScopeStampImage, scope_synopsis_bloom_add,
 };
-use sift_host::SiftError;
-
-use crate::{corrupt, le};
 
 /// Per-key statistics fed into [`build_plan_synopsis`].
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -245,136 +237,6 @@ pub fn build_plan_synopsis(input: &PlanSynopsisInput) -> SiftScopePlanSynopsis {
     SiftScopePlanSynopsis { hdr, top_keys }
 }
 
-/// Applies (or strips, when `syn = None`) an `SPSY` v1 synopsis onto a Format 2
-/// Block 0 metapage tail starting at `meta_base_size`, updating `compat_flags`
-/// bit 61 (`SIFT_F25_SCOPE_SYNOPSIS`) and re-sealing the Block 0 metapage CRC32C.
-pub fn apply_synopsis_to_block0(
-    page: &mut [u8; BLCKSZ],
-    meta_base_size: usize,
-    syn: Option<&SiftScopePlanSynopsis>,
-) -> Result<(), SiftError> {
-    let common = SiftMetaCommon::decode(&page[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + 32])?;
-    if common.format_minor < SIFT_F2_FMT_2_4 && syn.is_some() {
-        return Err(SiftError::InvalidParam {
-            msg: "SPSY synopsis requires format_minor >= 2.4".to_owned(),
-        });
-    }
-    let mut compat = common.compat_flags;
-    let mut pw = PageWriter::from_existing(page)?;
-
-    match syn {
-        Some(s) => {
-            let encoded = s.encode()?;
-            compat |= SIFT_F25_SCOPE_SYNOPSIS;
-            pw.write_payload_at(16, &compat.to_le_bytes())?;
-            pw.write_payload_at(meta_base_size, &encoded)?;
-            pw.seal_meta(meta_base_size + encoded.len())?;
-        }
-        None => {
-            compat &= !SIFT_F25_SCOPE_SYNOPSIS;
-            pw.write_payload_at(16, &compat.to_le_bytes())?;
-            pw.seal_meta(meta_base_size)?;
-        }
-    }
-    Ok(())
-}
-
-/// Reads and validates an `SPSY` v1 synopsis from a Block 0 metapage tail,
-/// verifying metapage CRC32C, bit 61, derived link anchor tuple, and `SPSY` CRC32C.
-pub fn read_synopsis_from_block0(
-    page: &[u8; BLCKSZ],
-    meta_base_size: usize,
-    derived_link_gen: u64,
-    derived_link_blk: u32,
-    nderived_links: u32,
-) -> Result<Option<SiftScopePlanSynopsis>, SiftError> {
-    let pr = PageReader::open(page)?;
-    let pay = pr.payload();
-    if pay.len() < 32 {
-        return Err(corrupt("truncated Block 0 metapage payload"));
-    }
-    let common = SiftMetaCommon::decode(&pay[..32])?;
-    if usize::from(common.struct_size) != pay.len() {
-        return Err(corrupt("Block 0 metapage struct_size mismatch"));
-    }
-    let expected_crc = sift_f2_wire::page::crc32c(&pay[16..]);
-    if expected_crc != common.crc32c {
-        return Err(corrupt("Block 0 metapage CRC32C mismatch"));
-    }
-    if (common.compat_flags & SIFT_F25_SCOPE_SYNOPSIS) == 0 || pay.len() <= meta_base_size {
-        return Ok(None);
-    }
-    let tail = &pay[meta_base_size..];
-    let syn = SiftScopePlanSynopsis::decode(
-        tail,
-        common.compat_flags,
-        derived_link_gen,
-        derived_link_blk,
-        nderived_links,
-    )?;
-    Ok(Some(syn))
-}
-
 // ---------------------------------------------------------------------------
 // SiblingPreaggBridge (`sibling_preagg.h` / `sibling_preagg.c`)
 // ---------------------------------------------------------------------------
-
-/// Converts sibling `PAG2` preaggregate measures (`PreaggMeasure`) into
-/// `sift-f2-cube` [`SiftScopeLeafAgg`] leaves (`sift_f2s_preagg_measures_to_leaves`).
-#[derive(Debug, Default)]
-pub struct SiblingPreaggBridge;
-
-impl SiblingPreaggBridge {
-    /// Translates `preagg_measures` into `shape.nmeas` scope leaf aggregates using
-    /// `meas_map[scope_meas_idx] = Some(preagg_meas_idx)`.
-    pub fn measures_to_leaves(
-        preagg_measures: &[PreaggMeasure],
-        row_count: u64,
-        meas_map: &[Option<usize>],
-        shape: &SiftScopeShape,
-        extra_zflags: u16,
-    ) -> Result<Vec<SiftScopeLeafAgg>, SiftError> {
-        shape.validate()?;
-        let nmeas = usize::from(shape.nmeas);
-        let mut leaves = vec![SiftScopeLeafAgg::default(); nmeas];
-        for (m, leaf) in leaves.iter_mut().enumerate() {
-            let Some(Some(pm_idx)) = meas_map.get(m).copied() else {
-                leaf.nnull = row_count;
-                leaf.zflags = shape.leaf_flags(m as u32) | extra_zflags;
-                continue;
-            };
-            let pm = preagg_measures
-                .get(pm_idx)
-                .ok_or_else(|| SiftError::InvalidParam {
-                    msg: format!("sibling preagg measure index {pm_idx} out of range"),
-                })?;
-            let nnull = row_count.saturating_sub(pm.count_nonnull);
-            let mut zflags = shape.leaf_flags(m as u32) | extra_zflags;
-            if pm.is_float() {
-                zflags |= SIFT_SLA_FLOAT;
-                leaf.sum_f = pm.sum_hi_f() + f64::from_bits(pm.words[1]);
-                leaf.min = pm.words[2] as i64;
-                leaf.max = pm.words[3] as i64;
-            } else {
-                leaf.sum = pm.sum_i128();
-                leaf.min = pm.min_i();
-                leaf.max = pm.max_i();
-            }
-            leaf.nnull = nnull;
-            leaf.zflags = zflags & !SIFT_SLA_BINS;
-            if pm.count_nonnull > 0 {
-                let min_cnt = (pm.flags >> 8) & 0x0FFF;
-                let max_cnt = (pm.flags >> 20) & 0x0FFF;
-                leaf.min_cnt = min_cnt.max(1);
-                leaf.max_cnt = max_cnt.max(1);
-            }
-        }
-        Ok(leaves)
-    }
-
-    /// Reads an optional `u32` block tag helper (kept for future preagg sibling validation).
-    #[inline]
-    pub fn check_pag2_magic(bytes: &[u8]) -> bool {
-        bytes.len() >= 4 && le::u32_at(bytes, 0) == sift_f2_preagg::SIFT_PREAGG_MAGIC
-    }
-}

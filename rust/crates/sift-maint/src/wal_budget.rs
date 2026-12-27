@@ -5,11 +5,11 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::SIFT_RS_BLCKSZ;
 
 /// Number of pages per OLTP pacer sleep unit (16 × 8 KiB = 128 KiB).
-pub const PACE_UNIT_PAGES: u64 = 16;
+pub(crate) const PACE_UNIT_PAGES: u64 = 16;
 /// Default Format-2 step write budget (64 MiB).
-pub const STEP_BUDGET_DEFAULT_BYTES: u64 = 64 << 20;
+pub(crate) const STEP_BUDGET_DEFAULT_BYTES: u64 = 64 << 20;
 /// Reduced Format-2 step write budget when a synchronous standby is streaming (32 MiB).
-pub const STEP_BUDGET_SYNC_STANDBY_BYTES: u64 = 32 << 20;
+pub(crate) const STEP_BUDGET_SYNC_STANDBY_BYTES: u64 = 32 << 20;
 
 use sift_abi::pg::USECS_PER_SEC;
 
@@ -98,11 +98,6 @@ impl WalRateBucket {
                 Err(actual) => next = actual,
             }
         }
-    }
-
-    #[inline]
-    pub fn next_due_us(&self) -> u64 {
-        self.next_us.load(Ordering::Acquire)
     }
 
     #[inline]

@@ -4,19 +4,17 @@
 use crate::step_acct::SEG_WBUF_SEALED;
 use crate::types::MaintMode;
 
-pub const SELF_PROMOTE_SEALED: i32 = 4;
-pub const SELF_PROMOTE_HARD_SEALED: i32 = 64;
+pub(crate) const SELF_PROMOTE_SEALED: i32 = 4;
+pub(crate) const SELF_PROMOTE_HARD_SEALED: i32 = 64;
 pub const SELF_PROMOTE_BUDGET: i32 = 1;
-pub const ROOM_SPARE: i32 = 16;
+pub(crate) const ROOM_SPARE: i32 = 16;
 pub const SIFT_DIR_POLICY_MAX: i32 = 1024;
-pub const SIFT_MAINT_IDLE_NAPS: i32 = 2;
-pub const SIFT_HORIZON_SAMPLE_SECS: i64 = 15;
+pub(crate) const SIFT_HORIZON_SAMPLE_SECS: i64 = 15;
 
 /// Step result enum matching `SiftStepResult` in `core/maint/maint.h`.
 pub const SIFT_STEP_IDLE: i32 = 0;
 pub const SIFT_STEP_DONE: i32 = 1;
 pub use sift_abi::engine::SIFT_STEP_FAILED;
-pub const SIFT_STEP_BUSY: i32 = 3;
 
 /// Per-backend maintenance scheduler configuration state (`sched_pg.c`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -63,40 +61,6 @@ impl MaintServerCfg {
         let rem = configured - legacy_workers;
         let m = if cap < rem { cap } else { rem };
         if m > 0 { m } else { 0 }
-    }
-
-    /// Evaluates whether a dynamic dispatch should fire after `sift_maint_configure`.
-    #[inline]
-    pub const fn should_dispatch_after_configure(
-        &self,
-        prev_max: u32,
-        prev_async: bool,
-        async_src_below_user: bool,
-        is_normal_backend: bool,
-    ) -> bool {
-        (prev_max == 0 || (!prev_async && async_src_below_user))
-            && self.max_workers > 0
-            && self.async_on
-            && !self.launcher_registered
-            && is_normal_backend
-    }
-
-    /// Evaluates whether a dynamic dispatch should fire after `sift_maint_table` attaches.
-    #[inline]
-    pub const fn should_dispatch_after_attach(
-        &self,
-        prev_max: u32,
-        prev_async: u32,
-        async_src_below_user: bool,
-        is_normal_backend: bool,
-        table_idle: bool,
-    ) -> bool {
-        (prev_max == 0 || (prev_async == 0 && self.async_on && async_src_below_user))
-            && self.max_workers > 0
-            && self.async_on
-            && !self.launcher_registered
-            && is_normal_backend
-            && !table_idle
     }
 
     /// Evaluates whether `host_should_yield` must force a yield before consulting the pacer.

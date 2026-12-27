@@ -2,13 +2,12 @@
 //!
 //! Zero `f32::mul_add` / `f64::mul_add`.
 
-use crate::guc::{GpuGucConfig, GpuMode};
 use crate::vk_types::{VkFinish, VkMode};
 
 /// Default PCIe 3.0 x16 effective transfer bandwidth (GB/s) when device cannot report.
-pub const SIFT_GPU_PCIE_DEFAULT_GBPS: f64 = 12.3;
+pub(crate) const SIFT_GPU_PCIE_DEFAULT_GBPS: f64 = 12.3;
 /// Device must beat CPU by at least this speedup factor in `sift.gpu = auto`.
-pub const SIFT_GPU_MARGIN: f64 = 1.25;
+pub(crate) const SIFT_GPU_MARGIN: f64 = 1.25;
 
 const GPU_VM_NS_ROW_BASE: f64 = 0.03;
 const GPU_VM_NS_ROW_COL: f64 = 0.146;
@@ -186,58 +185,4 @@ pub fn gpu_cost_gpu_ms(input: &GpuCostInput) -> f64 {
     ms + (readback + cold) / (pcie * 1e6)
         + cold / (GPU_STAGE_GBPS * 1e6)
         + cold / (GPU_DECODE_GBPS * 1e6)
-}
-
-/// Arbitration outcome for choosing GPU vs CPU execution.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum GpuRouteDecision {
-    UseGpu {
-        cpu_ms: f64,
-        gpu_ms: f64,
-    },
-    UseCpu {
-        reason: GpuCpuFallbackReason,
-        cpu_ms: f64,
-        gpu_ms: f64,
-    },
-}
-
-/// Why `arbitrate_gpu` routed a scan to CPU.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum GpuCpuFallbackReason {
-    Disabled,
-    BelowMinRows,
-    CpuFaster,
-}
-
-/// Decides whether to offload to GPU or stay on CPU based on GUC settings and cost model.
-pub fn arbitrate_gpu(cfg: &GpuGucConfig, input: &GpuCostInput) -> GpuRouteDecision {
-    let cpu_ms = gpu_cost_cpu_ms(input);
-    let gpu_ms = gpu_cost_gpu_ms(input);
-    match cfg.mode {
-        GpuMode::Off => GpuRouteDecision::UseCpu {
-            reason: GpuCpuFallbackReason::Disabled,
-            cpu_ms,
-            gpu_ms,
-        },
-        GpuMode::On => GpuRouteDecision::UseGpu { cpu_ms, gpu_ms },
-        GpuMode::Auto => {
-            if input.rows < cfg.min_rows as f64 {
-                return GpuRouteDecision::UseCpu {
-                    reason: GpuCpuFallbackReason::BelowMinRows,
-                    cpu_ms,
-                    gpu_ms,
-                };
-            }
-            if gpu_ms * SIFT_GPU_MARGIN <= cpu_ms {
-                GpuRouteDecision::UseGpu { cpu_ms, gpu_ms }
-            } else {
-                GpuRouteDecision::UseCpu {
-                    reason: GpuCpuFallbackReason::CpuFaster,
-                    cpu_ms,
-                    gpu_ms,
-                }
-            }
-        }
-    }
 }

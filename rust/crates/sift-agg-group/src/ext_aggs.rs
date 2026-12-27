@@ -317,7 +317,7 @@ impl GroupAggState {
 }
 
 /// Extracts a typed [`GroupVal`] from `col` at `row`.
-pub fn col_val_at(col: &ColVec<'_>, row: usize) -> GroupVal {
+pub(crate) fn col_val_at(col: &ColVec<'_>, row: usize) -> GroupVal {
     if col.nan_at(row) {
         return GroupVal::Nan;
     }

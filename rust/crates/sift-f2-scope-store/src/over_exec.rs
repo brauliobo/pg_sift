@@ -3,15 +3,14 @@
 //! and MVCC DV-signature hashing replacing stateful C logic in
 //! `src/col/f2/scope/over.c` and `src/col/f2/scope/over_delta.c`.
 
-use sift_f2_cube::SiftMeasMask;
 use sift_f2_cube::shape::scope_month_of;
 
 use crate::delta_plan::SpanBounds;
 use crate::list_meas::{MEAS_ASIDE, path_tag_exact};
 
-pub const OVERLAY_PCT: u64 = 10;
-pub const OVERLAY_MIN_ROWS: u64 = 16_384;
-pub const OVERLAY_MAX_ROWS: u64 = 4 << 20;
+pub(crate) const OVERLAY_PCT: u64 = 10;
+pub(crate) const OVERLAY_MIN_ROWS: u64 = 16_384;
+pub(crate) const OVERLAY_MAX_ROWS: u64 = 4 << 20;
 
 /// Scales raw timestamp/date value `v` by `time_unit` (matching `sift_scope_scale_time`, saturating on overflow).
 #[inline]
@@ -211,23 +210,6 @@ pub const fn span_meets_scaled(span: SpanBounds, time_min: i64, time_max: i64, u
     span.hi_open || lo < span.hi
 }
 
-/// Exactness triple `(path, dim, map)` mirroring `SiftSlabExact`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SlabExactBits {
-    pub path: SiftMeasMask,
-    pub dim: u32,
-    pub map: SiftMeasMask,
-}
-
-impl SlabExactBits {
-    #[inline]
-    pub fn covers(self, need: Self) -> bool {
-        !need.path.andnot(self.path).any()
-            && (need.dim & !self.dim) == 0
-            && !need.map.andnot(self.map).any()
-    }
-}
-
 /// Computes slab null/aside byte for a row cell.
 #[inline]
 pub const fn slab_meas_null_code(is_null: bool, tag: Option<u8>) -> u8 {
@@ -293,7 +275,7 @@ pub fn count_cached_slab_matches(
 
 /// 64-bit mixing step matching `mix64` in `over_delta.c`.
 #[inline]
-pub const fn mix64(h: u64, v: u64) -> u64 {
+pub(crate) const fn mix64(h: u64, v: u64) -> u64 {
     h ^ v
         .wrapping_add(0x9E37_79B9_7F4A_7C15)
         .wrapping_add(h << 6)
@@ -472,42 +454,6 @@ pub fn filter_added_granule_members<E>(
         out_rows.push(row);
     }
     Ok((out_members, out_rows))
-}
-
-/// Selects up to `max_batch` remote slot indices eligible for tier priming
-/// (`sift_f2s_prime_slots` in `over.c`).
-pub fn collect_remote_prime_indices(
-    pruned: &[bool],
-    has_part: &[bool],
-    is_remote: &[bool],
-    dirty: &[bool],
-    in_mask: &[bool],
-    gone: bool,
-    need_summary_excl: bool,
-    max_batch: usize,
-) -> Vec<usize> {
-    let n = pruned
-        .len()
-        .min(has_part.len())
-        .min(is_remote.len())
-        .min(dirty.len())
-        .min(in_mask.len());
-    let mut out = Vec::with_capacity(n.min(max_batch));
-    for i in 0..n {
-        if pruned[i]
-            || has_part[i]
-            || !is_remote[i]
-            || (gone && !dirty[i] && !need_summary_excl)
-            || !in_mask[i]
-        {
-            continue;
-        }
-        out.push(i);
-        if out.len() >= max_batch {
-            break;
-        }
-    }
-    out
 }
 
 /// Checks whether a single slab row falls within `added_span` (`slab_row_in_span` in `over.c`).

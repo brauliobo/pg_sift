@@ -18,7 +18,7 @@ use crate::PlannerConfig;
 use crate::jsonb_safety::{JsonbSafetyVerdict, check_jsonb_safety};
 
 /// Plans a single-relation (or partitioned) aggregate on `ir`.
-pub fn plan_single_agg(
+pub(crate) fn plan_single_agg(
     ir: &QueryIr,
     catalog: &StoreCatalogSnapshot,
     cfg: &PlannerConfig,

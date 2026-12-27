@@ -11,18 +11,18 @@ use sift_abi::bytes::u16_at;
 use sift_abi::bytes::u32_at;
 use sift_abi::bytes::u64_at;
 
-pub const SIFT_WBUF_DELETED: u16 = 0x0001;
-pub const SIFT_WBUF_CONT: u16 = 0x0002;
-pub const SIFT_WBUF_FIELDDL: u16 = 0x0004;
-pub const SIFT_WBUF_POS: u16 = 0x0008;
-pub const WBUF_POS_RESERVED: u16 = 0x8000;
-pub const SIFT_WBUFPAGE_WIDE: u16 = 0x0004;
+pub(crate) const SIFT_WBUF_DELETED: u16 = 0x0001;
+pub(crate) const SIFT_WBUF_CONT: u16 = 0x0002;
+pub(crate) const SIFT_WBUF_FIELDDL: u16 = 0x0004;
+pub(crate) const SIFT_WBUF_POS: u16 = 0x0008;
+pub(crate) const WBUF_POS_RESERVED: u16 = 0x8000;
+pub(crate) const SIFT_WBUFPAGE_WIDE: u16 = 0x0004;
 pub const SIFT_WBUF_WIDE_WORDS: usize = 128;
 
 /// Sums bytes in `data` (LLVM auto-vectorizes cleanly to AVX2/NEON).
 #[inline]
 #[must_use]
-pub fn wbuf_sum_u8(data: &[u8]) -> u32 {
+pub(crate) fn wbuf_sum_u8(data: &[u8]) -> u32 {
     data.iter().map(|&b| u32::from(b)).sum()
 }
 
@@ -47,7 +47,7 @@ fn read_varint_bounded(data: &[u8], pos: &mut usize) -> Option<u64> {
 
 /// Decodes self-delimiting varint inline position record lengths for one wbuf record
 /// (`src/bm25/wread.c:decode_pos_lens`). Pass `out = None` to validate only.
-pub fn wbuf_decode_pos_lens(
+pub(crate) fn wbuf_decode_pos_lens(
     rec: &[u8],
     nterms: usize,
     nfields: usize,
@@ -108,7 +108,7 @@ pub fn wbuf_decode_pos_lens(
 
 /// Validated metadata of a single write-buffer document record.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct WbufParsedRec {
+pub(crate) struct WbufParsedRec {
     pub tid_words: [u16; 3],
     pub flags: u16,
     pub nterms: u16,
@@ -119,7 +119,7 @@ pub struct WbufParsedRec {
 }
 
 /// Validates and parses the record at `recs[pos..]` (`src/bm25/wread.c:rec_at`).
-pub fn wbuf_parse_rec(recs: &[u8], pos: usize) -> Result<WbufParsedRec, String> {
+pub(crate) fn wbuf_parse_rec(recs: &[u8], pos: usize) -> Result<WbufParsedRec, String> {
     let used = recs.len();
     if pos + WBUF_DOC_HDR_SIZE > used {
         return Err(format!(
@@ -199,7 +199,7 @@ pub fn wbuf_parse_rec(recs: &[u8], pos: usize) -> Result<WbufParsedRec, String> 
 /// Computes the byte size of an already-validated record at `rec[0..]`.
 #[inline]
 #[must_use]
-pub fn wbuf_rec_size_of(rec: &[u8]) -> usize {
+pub(crate) fn wbuf_rec_size_of(rec: &[u8]) -> usize {
     let flags = u16_at(rec, 6);
     let nterms = usize::from(u16_at(rec, 8));
     let term_bytes = usize::from(u16_at(rec, 12));

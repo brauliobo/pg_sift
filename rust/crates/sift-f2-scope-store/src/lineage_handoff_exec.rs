@@ -9,13 +9,13 @@ use crate::lineage_handoff::{
 };
 
 /// Wire size of `ScopeRootV3` (64 bytes).
-pub const V3_ROOT_BYTES: usize = 64;
+pub(crate) const V3_ROOT_BYTES: usize = 64;
 /// Wire size of `ScopePartitionV3` (40 bytes).
-pub const V3_PDIR_BYTES: usize = 40;
+pub(crate) const V3_PDIR_BYTES: usize = 40;
 /// Wire size of `ScopeGenerationRunV3` (24 bytes).
-pub const V3_RUN_BYTES: usize = 24;
+pub(crate) const V3_RUN_BYTES: usize = 24;
 /// Wire size of `ScopeStreamV3` (32 bytes).
-pub const V3_STREAM_BYTES: usize = 32;
+pub(crate) const V3_STREAM_BYTES: usize = 32;
 
 /// Pure Rust representation of `ScopeRootV3` (64 bytes little-endian).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -107,7 +107,7 @@ impl V3PartDirEntry {
 
 /// Encode one `V3GenRun` into 24 little-endian bytes.
 #[inline]
-pub fn encode_v3_run(r: &V3GenRun) -> [u8; V3_RUN_BYTES] {
+pub(crate) fn encode_v3_run(r: &V3GenRun) -> [u8; V3_RUN_BYTES] {
     let mut out = [0u8; V3_RUN_BYTES];
     out[0..8].copy_from_slice(&r.local_base.to_le_bytes());
     out[8..16].copy_from_slice(&r.part_gen.to_le_bytes());
@@ -118,7 +118,7 @@ pub fn encode_v3_run(r: &V3GenRun) -> [u8; V3_RUN_BYTES] {
 
 /// Decode one `V3GenRun` from 24 little-endian bytes.
 #[inline]
-pub fn decode_v3_run(b: &[u8]) -> Option<V3GenRun> {
+pub(crate) fn decode_v3_run(b: &[u8]) -> Option<V3GenRun> {
     if b.len() < V3_RUN_BYTES {
         return None;
     }

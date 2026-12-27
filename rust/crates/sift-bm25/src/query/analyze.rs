@@ -34,9 +34,6 @@ pub trait AnalyzeHooks {
     }
 }
 
-struct DefaultHooks;
-impl AnalyzeHooks for DefaultHooks {}
-
 // ---- Query Analysis & Normalization ----
 
 fn cmp_node_shape(a: &QNode, b: &QNode) -> Ordering {
@@ -523,11 +520,6 @@ pub fn analyze_query_with_hooks<H: AnalyzeHooks>(
     })
 }
 
-/// Analyzes and normalizes a parsed SiftQL query (`sift_query_analyze`).
-pub fn analyze_query(raw: &Query, a: &Analyzer) -> Result<Query, SiftError> {
-    analyze_query_with_hooks(raw, a, &QueryLimits::default(), &mut DefaultHooks)
-}
-
 fn push_field(n: &mut QNode, mut field: Option<String>) {
     if let Some(ref f) = n.fieldname {
         field = Some(f.clone());
@@ -627,13 +619,4 @@ pub fn weigh_fields_checked(
     weigh_node(&mut raw.root, field_weights, false, &mut nleaves, lim)?;
     raw.nleaves = nleaves;
     Ok(())
-}
-
-/// Applies per-field weights to unqualified leaves (`sift_query_weigh`).
-pub fn weigh_fields(raw: &mut Query, field_weights: &[(&str, f32)]) {
-    let fw: Vec<(&str, f64)> = field_weights
-        .iter()
-        .map(|&(n, w)| (n, f64::from(w)))
-        .collect();
-    let _ = weigh_fields_checked(raw, &fw, &QueryLimits::default());
 }

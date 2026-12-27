@@ -44,16 +44,6 @@ pub struct LikePattern {
 }
 
 impl LikePattern {
-    /// Compiles a `LIKE` pattern with default SQL escape `'\\'`.
-    pub fn compile_like(pattern: &str) -> Result<Self, SiftError> {
-        Self::compile(pattern, false, Some('\\'))
-    }
-
-    /// Compiles an `ILIKE` pattern with default SQL escape `'\\'`.
-    pub fn compile_ilike(pattern: &str) -> Result<Self, SiftError> {
-        Self::compile(pattern, true, Some('\\'))
-    }
-
     /// Compiles a `LIKE` or `ILIKE` pattern with an optional custom `escape` character.
     pub fn compile(
         pattern: &str,
@@ -171,11 +161,6 @@ impl LikePattern {
     #[inline]
     pub const fn shape(&self) -> LikeShape {
         self.shape
-    }
-
-    #[inline]
-    pub const fn is_case_insensitive(&self) -> bool {
-        self.case_insensitive
     }
 
     /// Tests whether UTF-8 string `text` matches this compiled `LIKE`/`ILIKE` pattern.

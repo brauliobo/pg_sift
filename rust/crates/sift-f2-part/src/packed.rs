@@ -5,74 +5,22 @@
 //! single `SIFT_PT_PACKED_PART` page with exact 8-byte aligned `(off, len)`
 //! slot descriptors and zero extra data-page I/O.
 
-use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
+use sift_f2_wire::page::{BLCKSZ, PageReader, SiftPageType};
 use sift_f2_wire::tags::{
-    SIFT_PACKED_MAGIC, SIFT_PACKED_MAX_SLOTS, SIFT_PACKED_SLOT_MAX_BYTES, SIFT_PACKED_VERSION,
-    SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_INLINE_STREAM, SIFT_PART_FLAG_PACKED_SLOT,
-    SiftPackedPageData, SiftPackedSlot, SiftPartHeaderData,
+    SIFT_PACKED_MAGIC, SIFT_PACKED_MAX_SLOTS, SIFT_PACKED_VERSION, SIFT_PART_FLAG_BUILT,
+    SIFT_PART_FLAG_INLINE_STREAM, SiftPackedPageData, SiftPartHeaderData,
 };
 use sift_host::{RelHandle, SiftError};
 
 use crate::container::{Part, parse_part_payload};
-use crate::extlist::PageAlloc;
-use crate::{PartHost, corrupt, invalid, rup8, write_pages_xlog};
+use crate::{PartHost, corrupt};
 
 /// Magic word stored in place of `PHD2` when a packed slot payload is
 /// pglz-compressed (`PACKED_PGLZ`, `0x50475A33`).
-pub const PACKED_PGLZ_MAGIC: u32 = 0x5047_5A33;
+pub(crate) const PACKED_PGLZ_MAGIC: u32 = 0x5047_5A33;
 
 /// Compact floor threshold below which small L1 parts are eligible for merging.
 pub const SIFT_COMPACT_FLOOR_BYTES: u64 = 256 * 1024;
-
-/// One inline-stream part image to pack into a `SIFT_PT_PACKED_PART` page.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PackItem {
-    pub part_gen: u64,
-    pub part_id: u32,
-    pub image: Vec<u8>,
-}
-
-impl PackItem {
-    /// Extracts a [`PackItem`] from an opened inline-stream [`Part`], or `None`
-    /// if the part is not inline-stream or exceeds `SIFT_PACKED_SLOT_MAX_BYTES`.
-    pub fn from_part(part: &Part) -> Option<Self> {
-        if !part.is_inline_stream() || part.inline_payload.len() > SIFT_PACKED_SLOT_MAX_BYTES {
-            return None;
-        }
-        Some(Self {
-            part_gen: part.hdr.part_gen,
-            part_id: part.hdr.part_id,
-            image: part.inline_payload.clone(),
-        })
-    }
-}
-
-/// Returns how many leading items in `items` fit into a single `SFPK` page.
-pub fn pack_fit(items: &[PackItem]) -> usize {
-    let mut end = SiftPackedPageData::WIRE_SIZE;
-    let mut k = 0usize;
-    while k < items.len() && k < SIFT_PACKED_MAX_SLOTS {
-        if items[k].image.len() > SIFT_PACKED_SLOT_MAX_BYTES {
-            break;
-        }
-        let next = rup8(end) + items[k].image.len();
-        if next > SIFT_PAGE_PAYLOAD {
-            break;
-        }
-        end = next;
-        k += 1;
-    }
-    k
-}
-
-/// Returns whether a part descriptor is packable into a `SFPK` page
-/// (`sift_part_packable`).
-#[inline]
-pub const fn is_part_packable(level: u16, flags: u32, is_remote: bool, nbytes: u64) -> bool {
-    !is_remote
-        && ((flags & SIFT_PART_FLAG_PACKED_SLOT) != 0
-            || (level > 0 && nbytes <= SIFT_PACKED_SLOT_MAX_BYTES as u64))
-}
 
 /// Returns whether a part was consolidated by a build or compaction
 /// (`sift_part_consolidated`).
@@ -86,68 +34,6 @@ pub const fn is_part_consolidated(level: u16, flags: u32) -> bool {
 #[inline]
 pub const fn is_part_small(level: u16, flags: u32, nbytes: u64) -> bool {
     !is_part_consolidated(level, flags) && nbytes < SIFT_COMPACT_FLOOR_BYTES
-}
-
-/// Writes `items` into a single sealed `SIFT_PT_PACKED_PART` (`SFPK` v1) page
-/// and returns its allocated block number.
-pub fn write_packed_page<H: PartHost, A: PageAlloc>(
-    host: &H,
-    rel: RelHandle,
-    alloc: &mut A,
-    items: &[PackItem],
-) -> Result<u32, SiftError> {
-    if items.is_empty() || items.len() != pack_fit(items) {
-        return Err(invalid(format!(
-            "packed page items ({}) do not fit within SFPK limits",
-            items.len()
-        )));
-    }
-    let mut page = [0u8; BLCKSZ];
-    let mut pw = PageWriter::init(&mut page, SiftPageType::PackedPart, 0, 0);
-    let mut pp = SiftPackedPageData {
-        magic: SIFT_PACKED_MAGIC,
-        version: SIFT_PACKED_VERSION,
-        nslots: items.len() as u16,
-        crc32c: 0,
-        used_end: 0,
-        reserved: 0,
-        slots: [SiftPackedSlot::default(); SIFT_PACKED_MAX_SLOTS],
-    };
-
-    let mut end = SiftPackedPageData::WIRE_SIZE;
-    {
-        let area = pw.payload_area_mut();
-        for (i, item) in items.iter().enumerate() {
-            end = rup8(end);
-            pp.slots[i] = SiftPackedSlot {
-                part_gen: item.part_gen,
-                part_id: item.part_id,
-                off: end as u16,
-                len: item.image.len() as u16,
-            };
-            area[end..end + item.image.len()].copy_from_slice(&item.image);
-            end += item.image.len();
-        }
-        pp.used_end = end as u16;
-        pp.encode(&mut area[..SiftPackedPageData::WIRE_SIZE])?;
-    }
-    pw.set_used(end)?;
-    pw.seal()?;
-
-    let blk = alloc.alloc_meta_page()?;
-    write_pages_xlog(host, rel, &[(blk, page)])?;
-    Ok(blk)
-}
-
-/// Reads and validates the `SiftPackedPageData` header of a packed page.
-pub fn read_packed_page<H: PartHost>(
-    host: &H,
-    rel: RelHandle,
-    blk: u32,
-) -> Result<SiftPackedPageData, SiftError> {
-    let mut raw = [0u8; BLCKSZ];
-    host.read_page(rel, blk, &mut raw)?;
-    decode_packed_page(&raw, blk)
 }
 
 fn decode_packed_page(raw: &[u8; BLCKSZ], blk: u32) -> Result<SiftPackedPageData, SiftError> {
@@ -173,37 +59,6 @@ fn decode_packed_page(raw: &[u8; BLCKSZ], blk: u32) -> Result<SiftPackedPageData
         )));
     }
     Ok(pp)
-}
-
-/// Verifies a packed page and every slot header/bounds inside it.
-pub fn verify_packed_page<H: PartHost>(
-    host: &H,
-    rel: RelHandle,
-    blk: u32,
-) -> Result<SiftPackedPageData, SiftError> {
-    let mut raw = [0u8; BLCKSZ];
-    host.read_page(rel, blk, &mut raw)?;
-    let pp = decode_packed_page(&raw, blk)?;
-    for i in 0..usize::from(pp.nslots) {
-        let s = pp.slots[i];
-        let _ =
-            open_packed_slot_from_page(host, rel, &raw, blk, s.part_gen, s.part_id, Some(i as u8))?;
-    }
-    Ok(pp)
-}
-
-/// Opens a specific slot of a packed page by `(part_gen, slot_hint)`.
-pub fn open_packed_slot<H: PartHost>(
-    host: &H,
-    rel: RelHandle,
-    blk: u32,
-    part_gen: u64,
-    part_id: u32,
-    slot_hint: Option<u8>,
-) -> Result<Part, SiftError> {
-    let mut raw = [0u8; BLCKSZ];
-    host.read_page(rel, blk, &mut raw)?;
-    open_packed_slot_from_page(host, rel, &raw, blk, part_gen, part_id, slot_hint)
 }
 
 pub(crate) fn open_packed_slot_from_page<H: PartHost>(

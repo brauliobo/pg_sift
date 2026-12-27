@@ -10,7 +10,6 @@ pub mod agg2_core;
 pub mod analytical_plan;
 pub mod cte;
 pub mod cte_grouping_sets;
-pub mod cte_join_order;
 pub mod distinct_du64g;
 pub mod distinct_tiered;
 pub mod distinct_u64;
@@ -46,13 +45,13 @@ pub mod unnest_exec;
 pub use cte::*;
 pub use cte_grouping_sets::*;
 pub use fuse::*;
-pub use hybrid_rank::*;
-pub use join::*;
-pub use jsonb_safety::*;
 pub use rewrite_rules::*;
-pub use single::*;
-pub use transforms::*;
-pub use unnest::*;
+
+use crate::hybrid_rank::{plan_hybrid_scan, plan_topn_rows, plan_window_first};
+use crate::join::{plan_asof_join, plan_grace_join, plan_star_join_agg};
+use crate::single::plan_single_agg;
+use crate::transforms::{plan_adaptive_keys, plan_union_collapse};
+use crate::unnest::plan_unnest_agg;
 
 use sift_plan_ir::{
     HookStage, PlanAction, PlanDecision, QueryFlags, QueryIr, RefusalTrace, StoreCatalogSnapshot,

@@ -5,14 +5,11 @@
 
 use core::cmp::Ordering;
 
-use sift_f2_fsm::{BlockLifecycleHooks, FsmEngine, FsmHorizons};
 use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageType};
-use sift_host::{
-    BlockNo, BlockOwnerKind, CommitProof, Host, RelHandle, SiftError, SiftPageValidator, XlogGuard,
-};
+use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
 use crate::bounds::{ZERO_BOUND, bound_cmp};
-use crate::io::{ChainWriter, read_checked_page};
+use crate::io::read_checked_page;
 use crate::wire::{
     SIFT_L0B_FLAGS_KNOWN, SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1,
     SIFT_L0B_NONEMPTY, SIFT_PART_TAIL_LEGACY_SIZE, SIFT_PART_TAIL_MAGIC, SIFT_PART_TAIL_SIZE,
@@ -68,29 +65,6 @@ impl PartTailView {
     #[inline]
     pub const fn is_empty(&self) -> bool {
         !self.l0_head.is_valid() && !self.pd_head.is_valid() && !self.col_delta.has_chain()
-    }
-
-    pub fn to_page_data(&self) -> SiftPartTailPageData {
-        SiftPartTailPageData {
-            magic: SIFT_PART_TAIL_MAGIC,
-            version: if self.tail_ver == SIFT_PART_TAIL_VER_LEGACY {
-                SIFT_PART_TAIL_VER_LEGACY
-            } else {
-                SIFT_PART_TAIL_VER
-            },
-            flags: 0,
-            crc32c: 0,
-            reserved: 0,
-            tail_seq: self.tail_seq.max(1),
-            l0_head: self.l0_head.as_u32(),
-            l0_pages: self.l0_pages,
-            l0_rows: self.l0_rows,
-            pd_head: self.pd_head.as_u32(),
-            pd_pages: self.pd_pages,
-            pd_recs: self.pd_recs,
-            col_delta: self.col_delta,
-            l0_bounds: self.l0_bounds,
-        }
     }
 }
 
@@ -339,105 +313,6 @@ pub fn read_part_tail<H: Host>(
         entry.part_id as u32,
     )?;
     decode_part_tail_page(&page, tail_blk, entry.part_id as u32)
-}
-
-/// Allocates and initializes a new `PTAL` page via `FsmEngine` + `XlogGuard`.
-pub fn alloc_and_write_part_tail<H: Host, L: BlockLifecycleHooks>(
-    host: &H,
-    rel: RelHandle,
-    fsm: &FsmEngine<'_, H, L>,
-    lifecycle: &L,
-    horizons: &FsmHorizons,
-    generation: u64,
-    part_id: u32,
-    data: &SiftPartTailPageData,
-) -> Result<BlockNo, SiftError> {
-    let ext = fsm.alloc_meta_page(horizons)?;
-    let mut img = [0u8; BLCKSZ];
-    format_part_tail_page(&mut img, generation, part_id, data, true)?;
-    let writer = ChainWriter::new(host, rel);
-    let written = writer.write_and_promote_pages(
-        lifecycle,
-        vec![(ext, img)],
-        BlockOwnerKind::Manifest,
-        generation,
-    )?;
-    Ok(written[0])
-}
-
-/// Updates an existing `PTAL` page in place via `XlogGuard` delta logging
-/// (incrementing `tail_seq`), avoiding CoW rewrites of `PartList`/`PartDir`.
-pub fn update_part_tail_in_place<H: Host>(
-    host: &H,
-    rel: RelHandle,
-    tail_blk: BlockNo,
-    part_id: u32,
-    mutate: impl FnOnce(&mut SiftPartTailPageData),
-) -> Result<(SiftPartTailPageData, CommitProof), SiftError> {
-    let mut tx = XlogGuard::start(host, rel)?;
-    let slot = tx.register_delta(tail_blk)?;
-    let view = decode_part_tail_page(tx.page(slot), tail_blk, part_id)?;
-    let mut data = view.to_page_data();
-    mutate(&mut data);
-    data.tail_seq = data.tail_seq.saturating_add(1);
-    format_part_tail_page(tx.page_mut(slot), view.tail_gen, part_id, &data, false)?;
-    let proof = tx.commit(&SiftPageValidator)?;
-    Ok((data, proof))
-}
-
-/// Widens `l0_bounds` in place on an existing `PTAL` v2 page if not already contained.
-pub fn widen_part_tail_l0_bounds<H: Host>(
-    host: &H,
-    rel: RelHandle,
-    tail_blk: BlockNo,
-    part_id: u32,
-    add: &SiftL0Bounds,
-) -> Result<Option<CommitProof>, SiftError> {
-    let page = read_checked_page(
-        host,
-        rel,
-        tail_blk,
-        SiftPageType::PartTail,
-        SIFT_PART_TAIL_MAGIC,
-        0,
-        part_id,
-    )?;
-    let view = decode_part_tail_page(&page, tail_blk, part_id)?;
-    if view.tail_ver < SIFT_PART_TAIL_VER || l0_bounds_contains(&view.l0_bounds, add) {
-        return Ok(None);
-    }
-    let (_, proof) = update_part_tail_in_place(host, rel, tail_blk, part_id, |d| {
-        d.l0_bounds = l0_bounds_widen(true, &d.l0_bounds, add);
-    })?;
-    Ok(Some(proof))
-}
-
-/// Copies an existing `PTAL` page to a newly allocated lower metadata page
-/// (used when shrinking the relation tail; caller swaps the partition entry
-/// atomically and retires `old_tail_blk` via `FsmEngine::retire_structural`).
-pub fn relocate_part_tail<H: Host, L: BlockLifecycleHooks>(
-    host: &H,
-    rel: RelHandle,
-    fsm: &FsmEngine<'_, H, L>,
-    lifecycle: &L,
-    horizons: &FsmHorizons,
-    old_tail_blk: BlockNo,
-    part_id: u32,
-    new_gen: u64,
-) -> Result<BlockNo, SiftError> {
-    let page = read_checked_page(
-        host,
-        rel,
-        old_tail_blk,
-        SiftPageType::PartTail,
-        SIFT_PART_TAIL_MAGIC,
-        0,
-        part_id,
-    )?;
-    let view = decode_part_tail_page(&page, old_tail_blk, part_id)?;
-    let mut data = view.to_page_data();
-    data.tail_seq = data.tail_seq.saturating_add(1);
-    alloc_and_write_part_tail(host, rel, fsm, lifecycle, horizons, new_gen, part_id, &data)
 }
 
 /// Validates the payload fields of an already-checksummed `PTAL` page buffer,

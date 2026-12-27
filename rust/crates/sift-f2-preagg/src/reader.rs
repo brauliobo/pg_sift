@@ -5,7 +5,6 @@
 //!   slices across query arms unrepresentable at compile time.
 
 use core::ops::Range;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use sift_host::SiftError;
@@ -14,13 +13,13 @@ use crate::compact::{rollup_fill, unpack_granule};
 use crate::soa_prune::{PreaggReadSpec, SoaDecodeStats, soa_try_skip};
 use crate::soa_read::{PreaggSoaGran, soa_gran_unpack_projected};
 use crate::wire::{
-    DimKind, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggGranNulls, PreaggSecHdr,
-    PreaggSketchSpec, SIFT_DERIVED_LEAF_BASE, SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ELEM_ENUM,
-    SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PDIST_PATCHED,
-    SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
-    SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES, SIFT_PREAGG_V2_MAX_DIMS,
-    SIFT_PREAGG_V2_MAX_DIST, SIFT_PREAGG_V2_MAX_MEAS, SIFT_PREAGG_V2_MAX_SKETCHES, WireLayout,
-    corrupt, detect_wire_layout, version_has_sketches, version_ok,
+    DimKind, PreaggCell, PreaggCubeDesc, PreaggGranNulls, PreaggSecHdr, PreaggSketchSpec,
+    SIFT_DERIVED_LEAF_BASE, SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
+    SIFT_PCUBE_PER_FACT, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES,
+    SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES,
+    SIFT_PREAGG_V2_MAX_DIMS, SIFT_PREAGG_V2_MAX_DIST, SIFT_PREAGG_V2_MAX_MEAS,
+    SIFT_PREAGG_V2_MAX_SKETCHES, WireLayout, corrupt, detect_wire_layout, version_has_sketches,
+    version_ok,
 };
 
 /// Immutable part string dictionary owned via `Arc` for safe cross-arm sharing.
@@ -30,16 +29,6 @@ pub struct PartDict {
 }
 
 impl PartDict {
-    pub fn from_strings<I, S>(iter: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: AsRef<[u8]>,
-    {
-        Self {
-            entries: iter.into_iter().map(|s| s.as_ref().to_vec()).collect(),
-        }
-    }
-
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -53,33 +42,19 @@ impl PartDict {
     }
 }
 
-/// `'static` cross-arm dimension cache entry — impossible to borrow from a per-arm arena.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SharedDimCacheEntry {
-    pub dict: Arc<PartDict>,
-    pub codes: Vec<u32>,
-}
-
 /// Shared immutable slab of decoded preagg cells (and optional raw AoS bytes).
 /// Replaces C's manually refcounted `SiftPreaggSpan` + `borrowed: bool`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PreaggCellSlab {
+pub(crate) struct PreaggCellSlab {
     cells: Arc<[PreaggCell]>,
     raw_bytes: Arc<[u8]>,
 }
 
 impl PreaggCellSlab {
-    pub fn from_cells(cells: Vec<PreaggCell>) -> Arc<Self> {
+    pub(crate) fn from_cells(cells: Vec<PreaggCell>) -> Arc<Self> {
         Arc::new(Self {
             cells: Arc::from(cells),
             raw_bytes: Arc::from([]),
-        })
-    }
-
-    pub fn from_cells_and_bytes(cells: Vec<PreaggCell>, raw_bytes: Vec<u8>) -> Arc<Self> {
-        Arc::new(Self {
-            cells: Arc::from(cells),
-            raw_bytes: Arc::from(raw_bytes),
         })
     }
 
@@ -87,54 +62,25 @@ impl PreaggCellSlab {
     pub fn cells(&self) -> &[PreaggCell] {
         &self.cells
     }
-
-    #[inline]
-    pub fn raw_bytes(&self) -> &[u8] {
-        &self.raw_bytes
-    }
-
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.cells.len()
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.cells.is_empty()
-    }
 }
 
 /// Decoded granule cell storage carrying its own ownership/refcount.
 /// Dangling pointers after context resets are impossible by construction.
 #[derive(Clone, Debug)]
-pub enum PreaggGranCells {
+pub(crate) enum PreaggGranCells {
     Empty,
     Owned(Vec<PreaggCell>),
     Shared {
         slab: Arc<PreaggCellSlab>,
         range: Range<usize>,
     },
+    #[allow(dead_code)]
     Soa(Box<PreaggSoaGran>),
 }
 
 impl PreaggGranCells {
     #[inline]
-    pub fn len(&self) -> usize {
-        match self {
-            Self::Empty => 0,
-            Self::Owned(v) => v.len(),
-            Self::Shared { range, .. } => range.len(),
-            Self::Soa(g) => g.ncells,
-        }
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    #[inline]
-    pub fn as_cells(&self) -> Option<&[PreaggCell]> {
+    pub(crate) fn as_cells(&self) -> Option<&[PreaggCell]> {
         match self {
             Self::Empty => Some(&[]),
             Self::Owned(v) => Some(v.as_slice()),
@@ -142,27 +88,12 @@ impl PreaggGranCells {
             Self::Soa(_) => None,
         }
     }
-
-    #[inline]
-    pub fn as_soa(&self) -> Option<&PreaggSoaGran> {
-        match self {
-            Self::Soa(g) => Some(g.as_ref()),
-            _ => None,
-        }
-    }
-
-    #[inline]
-    pub fn shared_slab(&self) -> Option<&Arc<PreaggCellSlab>> {
-        match self {
-            Self::Shared { slab, .. } => Some(slab),
-            _ => None,
-        }
-    }
 }
 
 /// Decoded granule handle (`SiftPreaggGran`) with zero raw pointers.
 #[derive(Clone, Debug)]
-pub struct PreaggGran {
+#[allow(dead_code)]
+pub(crate) struct PreaggGran {
     pub granule: u32,
     pub cells: PreaggGranCells,
     pub patched_dist: Vec<u8>,
@@ -172,24 +103,11 @@ pub struct PreaggGran {
     pub stats: SoaDecodeStats,
 }
 
-impl PreaggGran {
-    #[inline]
-    pub fn ncells(&self) -> usize {
-        self.cells.len()
-    }
-
-    #[inline]
-    pub fn slice(&self) -> &[PreaggCell] {
-        self.cells.as_cells().unwrap_or(&[])
-    }
-}
+impl PreaggGran {}
 
 /// Byte source abstraction for reading a `PAG2` section (in-memory slice, buffer, or page store).
 pub trait PreaggPartSource {
     fn len(&self) -> u64;
-    fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
     fn read_at(&self, off: u64, dst: &mut [u8]) -> Result<(), SiftError>;
 }
 
@@ -202,10 +120,6 @@ pub struct BytesPartSource {
 impl BytesPartSource {
     pub fn new(bytes: impl Into<Arc<[u8]>>) -> Self {
         Self { data: bytes.into() }
-    }
-
-    pub fn as_slice(&self) -> &[u8] {
-        &self.data
     }
 }
 
@@ -264,6 +178,7 @@ struct CubeReadState {
 
 /// Validated `PAG2` v2..v9 section reader (`SiftPreaggPart`).
 #[derive(Debug)]
+#[allow(dead_code)]
 pub struct PreaggPartReader<S: PreaggPartSource = BytesPartSource> {
     source: S,
     hdr: PreaggSecHdr,
@@ -273,16 +188,7 @@ pub struct PreaggPartReader<S: PreaggPartSource = BytesPartSource> {
     state: Vec<CubeReadState>,
 }
 
-impl PreaggPartReader<BytesPartSource> {
-    /// Opens an owned byte buffer containing a `PAG2` v2..v9 section.
-    pub fn open_bytes(
-        bytes: impl Into<Arc<[u8]>>,
-        ncols: usize,
-        nvirtual: usize,
-    ) -> Result<Self, SiftError> {
-        Self::open(BytesPartSource::new(bytes), ncols, nvirtual)
-    }
-}
+impl PreaggPartReader<BytesPartSource> {}
 
 impl<S: PreaggPartSource> PreaggPartReader<S> {
     /// Opens and fully validates a `PAG2` v2..v9 section (`sift_preagg_part_open_embedded`).
@@ -393,16 +299,7 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
                     return Err(corrupt("a distinct column of a cube"));
                 }
             }
-            if (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0
-                && ((cd.flags & SIFT_PCUBE_ELEM_ENUM) == 0 || cd.bin_meas == 0)
-            {
-                return Err(corrupt("non-null enum counts without a bucketed enum cube"));
-            }
-            if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0
-                && ((cd.flags & SIFT_PCUBE_PER_FACT) == 0 || usize::from(cd.enum_leaf) >= ncols)
-            {
-                return Err(corrupt("an enum column of a cube"));
-            }
+            check_cube_enum_flags(&cd, ncols)?;
 
             let mut sk_list = Vec::with_capacity(usize::from(cd.nsketches));
             if cd.nsketches != 0 {
@@ -444,44 +341,13 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
     }
 
     #[inline]
-    pub const fn hdr(&self) -> &PreaggSecHdr {
+    pub(crate) const fn hdr(&self) -> &PreaggSecHdr {
         &self.hdr
     }
 
     #[inline]
-    pub const fn layout(&self) -> WireLayout {
-        self.layout
-    }
-
-    #[inline]
-    pub fn cubes(&self) -> &[PreaggCubeDesc] {
+    pub(crate) fn cubes(&self) -> &[PreaggCubeDesc] {
         &self.cubes
-    }
-
-    #[inline]
-    pub fn sketches(&self, cube: usize) -> &[PreaggSketchSpec] {
-        self.sketches.get(cube).map(Vec::as_slice).unwrap_or(&[])
-    }
-
-    /// Reads the `SiftPreaggGranNulls` entry for `(cube, granule)` if present.
-    pub fn granule_nulls(
-        &self,
-        cube: usize,
-        granule: u32,
-    ) -> Result<Option<PreaggGranNulls>, SiftError> {
-        if (self.hdr.flags & SIFT_PAG_HAS_DIM_NULLS) == 0
-            || cube >= self.cubes.len()
-            || granule >= self.hdr.ngranules
-        {
-            return Ok(None);
-        }
-        let off = self.hdr.cubes_off
-            + (self.cubes.len() as u64) * (PreaggCubeDesc::WIRE_SIZE as u64)
-            + ((cube as u64) * u64::from(self.hdr.ngranules) + u64::from(granule))
-                * (PreaggGranNulls::WIRE_SIZE as u64);
-        let mut buf = [0u8; PreaggGranNulls::WIRE_SIZE];
-        self.source.read_at(off, &mut buf)?;
-        Ok(Some(PreaggGranNulls::decode(&buf)?))
     }
 
     fn ensure_granule_dir(&mut self, cube: usize) -> Result<&[u32], SiftError> {
@@ -545,23 +411,6 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
                 d1 - d0,
             ))
         }
-    }
-
-    pub fn gran_wire_len(&mut self, cube: usize, g: u32) -> Result<u64, SiftError> {
-        let (from, to, _) = self.gran_wire_range(cube, g)?;
-        Ok(to - from)
-    }
-
-    pub fn skipped_granules(&mut self, cube: usize) -> Result<u32, SiftError> {
-        let ng = self.hdr.ngranules as usize;
-        let dir = self.ensure_granule_dir(cube)?;
-        let mut skipped = 0u32;
-        for g in 0..ng {
-            if dir[g] == dir[g + 1] {
-                skipped += 1;
-            }
-        }
-        Ok(skipped)
     }
 
     #[allow(clippy::type_complexity)]
@@ -654,26 +503,8 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
 
     /// Reads granule `g` of `cube` into an owned `PreaggGran` (automatically fills
     /// `SIFT_PCUBE_ROLLUP_ELIDED` rollups from cube 0).
-    pub fn read_granule(&mut self, cube: usize, g: u32) -> Result<PreaggGran, SiftError> {
+    pub(crate) fn read_granule(&mut self, cube: usize, g: u32) -> Result<PreaggGran, SiftError> {
         self.read_granule_impl(cube, g, None, false)
-    }
-
-    /// Reads granule `g` of `cube` backed by an `Arc<PreaggCellSlab>` safe for sharing
-    /// across query arms and rescans even after this reader is dropped.
-    pub fn read_granule_shared(&mut self, cube: usize, g: u32) -> Result<PreaggGran, SiftError> {
-        self.read_granule_impl(cube, g, None, true)
-    }
-
-    /// Reads granule `g` of `cube` with column projection, Bloom/seek block pruning,
-    /// and optional shared `Arc<PreaggCellSlab>` backing.
-    pub fn read_granule_projected(
-        &mut self,
-        cube: usize,
-        g: u32,
-        spec: &PreaggReadSpec,
-        shared_slab: bool,
-    ) -> Result<PreaggGran, SiftError> {
-        self.read_granule_impl(cube, g, Some(spec), shared_slab)
     }
 
     fn read_granule_impl(
@@ -729,7 +560,7 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
     }
 
     /// Reads `[off, off + len)` from the distinct/sketch stream (`sift_preagg_dist_span_read`).
-    pub fn read_dist_span(&self, off: u64, len: u64) -> Result<Vec<u8>, SiftError> {
+    pub(crate) fn read_dist_span(&self, off: u64, len: u64) -> Result<Vec<u8>, SiftError> {
         if len == 0 {
             return Ok(Vec::new());
         }
@@ -751,182 +582,18 @@ impl<S: PreaggPartSource> PreaggPartReader<S> {
         self.source.read_at(abs_off, &mut out)?;
         Ok(out)
     }
-
-    /// Reads distinct bytes for `r`, honoring in-memory `SIFT_PDIST_PATCHED` buffers.
-    pub fn read_gran_dist(
-        &self,
-        gran: &PreaggGran,
-        r: &PreaggDistRef,
-    ) -> Result<Vec<u8>, SiftError> {
-        if r.len == 0 {
-            return Ok(Vec::new());
-        }
-        if (r.mode & SIFT_PDIST_PATCHED) != 0 {
-            let start = r.off as usize;
-            let end = start + usize::from(r.len);
-            let slice = gran
-                .patched_dist
-                .get(start..end)
-                .ok_or_else(|| corrupt("patched distinct ref out of range"))?;
-            return Ok(slice.to_vec());
-        }
-        self.read_dist_span(u64::from(r.off), u64::from(r.len))
-    }
-
-    /// Coalesced batch read of multiple `PreaggDistRef` entries (`sift_preagg_gran_dist_batch_read`).
-    pub fn read_gran_dist_batch(
-        &self,
-        gran: &PreaggGran,
-        refs: &[PreaggDistRef],
-    ) -> Result<Vec<Vec<u8>>, SiftError> {
-        let mut out = vec![Vec::new(); refs.len()];
-        let mut min_off = u64::MAX;
-        let mut max_end = 0u64;
-        let mut n_disk = 0usize;
-        for (i, r) in refs.iter().enumerate() {
-            if r.len == 0 {
-                continue;
-            }
-            if (r.mode & SIFT_PDIST_PATCHED) != 0 {
-                let start = r.off as usize;
-                let end = start + usize::from(r.len);
-                let slice = gran
-                    .patched_dist
-                    .get(start..end)
-                    .ok_or_else(|| corrupt("patched distinct ref out of range"))?;
-                out[i] = slice.to_vec();
-                continue;
-            }
-            let off = u64::from(r.off);
-            let end = off + u64::from(r.len);
-            min_off = min_off.min(off);
-            max_end = max_end.max(end);
-            n_disk += 1;
-        }
-        if n_disk == 0 {
-            return Ok(out);
-        }
-        if max_end - min_off <= 65536 {
-            let span = self.read_dist_span(min_off, max_end - min_off)?;
-            for (i, r) in refs.iter().enumerate() {
-                if r.len > 0 && (r.mode & SIFT_PDIST_PATCHED) == 0 {
-                    let s = (u64::from(r.off) - min_off) as usize;
-                    out[i] = span[s..s + usize::from(r.len)].to_vec();
-                }
-            }
-        } else {
-            for (i, r) in refs.iter().enumerate() {
-                if r.len > 0 && (r.mode & SIFT_PDIST_PATCHED) == 0 {
-                    out[i] = self.read_dist_span(u64::from(r.off), u64::from(r.len))?;
-                }
-            }
-        }
-        Ok(out)
-    }
 }
 
-/// Multi-arm shared preaggregate scan cache (`TwoSharedScan` safe Rust equivalent).
-///
-/// Even when the number of open parts exceeds `part_cache_cap` (16 in C commit
-/// `342e540bfb`), cached granules hold an `Arc<PreaggCellSlab>` and cached
-/// dimensions hold an `Arc<PartDict>` (`'static`), so dropping transient per-arm
-/// readers can never invalidate shared cache entries.
-#[derive(Debug)]
-pub struct SharedPreaggScanCache {
-    part_cache_cap: usize,
-    part_cache: HashMap<u64, PreaggPartReader<BytesPartSource>>,
-    gran_cache: HashMap<(u64, usize, u32, u64), Arc<PreaggCellSlab>>,
-    dim_cache: HashMap<(u64, u16), SharedDimCacheEntry>,
-}
-
-impl SharedPreaggScanCache {
-    pub fn new(part_cache_cap: usize) -> Self {
-        Self {
-            part_cache_cap: part_cache_cap.max(1),
-            part_cache: HashMap::new(),
-            gran_cache: HashMap::new(),
-            dim_cache: HashMap::new(),
-        }
+fn check_cube_enum_flags(cd: &PreaggCubeDesc, ncols: usize) -> Result<(), SiftError> {
+    if (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0
+        && ((cd.flags & SIFT_PCUBE_ELEM_ENUM) == 0 || cd.bin_meas == 0)
+    {
+        return Err(corrupt("non-null enum counts without a bucketed enum cube"));
     }
-
-    pub fn insert_dim_cache(&mut self, part_gen: u64, leaf: u16, entry: SharedDimCacheEntry) {
-        self.dim_cache.insert((part_gen, leaf), entry);
+    if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0
+        && ((cd.flags & SIFT_PCUBE_PER_FACT) == 0 || usize::from(cd.enum_leaf) >= ncols)
+    {
+        return Err(corrupt("an enum column of a cube"));
     }
-
-    pub fn get_dim_cache(&self, part_gen: u64, leaf: u16) -> Option<&SharedDimCacheEntry> {
-        self.dim_cache.get(&(part_gen, leaf))
-    }
-
-    pub fn cached_parts_len(&self) -> usize {
-        self.part_cache.len()
-    }
-
-    pub fn cached_granules_len(&self) -> usize {
-        self.gran_cache.len()
-    }
-
-    /// Reads `(part_gen, cube, g)` under `read_key`, caching its `Arc<PreaggCellSlab>`.
-    /// If `part_cache` is full (`>= part_cache_cap`), opens a transient per-arm reader
-    /// and drops it immediately upon return while the returned & cached `Arc<PreaggCellSlab>`
-    /// stays valid indefinitely.
-    #[allow(clippy::too_many_arguments)]
-    pub fn read_granule_cached(
-        &mut self,
-        part_gen: u64,
-        pag_bytes: Arc<[u8]>,
-        ncols: usize,
-        cube: usize,
-        g: u32,
-        read_key: u64,
-        spec: Option<&PreaggReadSpec>,
-    ) -> Result<PreaggGran, SiftError> {
-        let key = (part_gen, cube, g, read_key);
-        if let Some(slab) = self.gran_cache.get(&key) {
-            let n = slab.len();
-            return Ok(PreaggGran {
-                granule: g,
-                cells: if n == 0 {
-                    PreaggGranCells::Empty
-                } else {
-                    PreaggGranCells::Shared {
-                        slab: Arc::clone(slab),
-                        range: 0..n,
-                    }
-                },
-                patched_dist: Vec::new(),
-                pruned_all: false,
-                budget_exceeded: false,
-                read_key,
-                stats: SoaDecodeStats::default(),
-            });
-        }
-
-        let gran = if let Some(reader) = self.part_cache.get_mut(&part_gen) {
-            match spec {
-                Some(s) => reader.read_granule_projected(cube, g, s, true)?,
-                None => reader.read_granule_shared(cube, g)?,
-            }
-        } else if self.part_cache.len() < self.part_cache_cap {
-            let mut reader = PreaggPartReader::open_bytes(pag_bytes, ncols, 0)?;
-            let gran = match spec {
-                Some(s) => reader.read_granule_projected(cube, g, s, true)?,
-                None => reader.read_granule_shared(cube, g)?,
-            };
-            self.part_cache.insert(part_gen, reader);
-            gran
-        } else {
-            // Overflow path (part 17+): transient per-arm reader is created and
-            // dropped at end of block, yet `Arc<PreaggCellSlab>` stays live!
-            let mut transient = PreaggPartReader::open_bytes(pag_bytes, ncols, 0)?;
-            match spec {
-                Some(s) => transient.read_granule_projected(cube, g, s, true)?,
-                None => transient.read_granule_shared(cube, g)?,
-            }
-        };
-
-        if let Some(slab) = gran.cells.shared_slab() {
-            self.gran_cache.insert(key, Arc::clone(slab));
-        }
-        Ok(gran)
-    }
+    Ok(())
 }

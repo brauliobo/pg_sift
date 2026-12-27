@@ -4,9 +4,7 @@
 use crate::cte_plan_ops::pg_host::PgAstHost;
 
 use super::periods_case_engine::refine_one_label;
-pub use super::periods_case_engine::{
-    CaseShiftSpecRs, run_period_case_label, run_period_same_labels, unwrap_case_expr,
-};
+pub use super::periods_case_engine::{run_period_case_label, run_period_same_labels};
 use super::periods_math::{
     PG_DATE_NOBEGIN, PG_DATE_NOEND, PG_TS_NOBEGIN, PG_TS_NOEND, SpanNorm, TimeSpan,
     negate_interval_checked, norm_span, period_label_type_ok, span_contains,
@@ -18,39 +16,39 @@ use super::{
     SE_DEF_BTREE_OPF, SE_IS_AND, SE_IS_OR, SE_OPF_BTORDER, ST_CONST, ST_OPEXPR, ST_RTREF, ST_VAR,
     ScopeHostExt, scope_col_slot,
 };
-pub use super::{
+pub(crate) use super::{
     SN_BOOLEXPR, SN_CASEEXPR, SN_CASEWHEN, SN_FROMEXPR, SN_FUNCEXPR, SN_NULLTEST, SN_OPEXPR,
     SN_RESTRICTINFO, SN_TLE,
 };
 
-pub const SN_COERCE_IO: i32 = 3;
-pub const SN_BOOLTEST: i32 = 8;
-pub const SN_COALESCE: i32 = 9;
-pub const SN_RELABEL: i32 = 10;
-pub const SN_RTREF: i32 = 14;
+pub(crate) const SN_COERCE_IO: i32 = 3;
+pub(crate) const SN_BOOLTEST: i32 = 8;
+pub(crate) const SN_COALESCE: i32 = 9;
+pub(crate) const SN_RELABEL: i32 = 10;
+pub(crate) const SN_RTREF: i32 = 14;
 
 /// Periods/case extension opcodes (`ext_cb`).
-pub const PE_TIME_VAR: u32 = 100;
-pub const PE_PLAN_INFO: u32 = 101;
-pub const PE_PLAN_LISTS: u32 = 102;
-pub const PE_PLAN_SET_LISTS: u32 = 103;
-pub const PE_PLAN_SET_META: u32 = 104;
-pub const PE_ADD_PERIOD_EXPR: u32 = 105;
-pub const PE_SET_PERIOD_OR: u32 = 106;
-pub const PE_CTE_ROOT_PARSE: u32 = 107;
-pub const PE_VALUES_MUTATE: u32 = 108;
-pub const PE_COMPILE_WINDOW_QUAL: u32 = 109;
-pub const PE_MAKE_SPAN_CONST: u32 = 110;
-pub const PE_SET_PERIOD_SHIFT: u32 = 111;
-pub const PE_READ_INTERVAL: u32 = 112;
-pub const PE_TEXT_DATE_IN: u32 = 113;
-pub const PE_SHIFT_TS_CONST: u32 = 114;
-pub const PE_MAKE_NULL_CONST: u32 = 115;
-pub const PE_CONST_DATUM_EQ: u32 = 116;
-pub const PE_DERIVED_SUBST_EVAL: u32 = 117;
-pub const PE_TRY_PERIOD_PAIR: u32 = 118;
-pub const PE_CONST_TEXT_BYTES: u32 = 119;
-pub const PE_SET_TIME_TYPE: u32 = 120;
+pub(crate) const PE_TIME_VAR: u32 = 100;
+pub(crate) const PE_PLAN_INFO: u32 = 101;
+pub(crate) const PE_PLAN_LISTS: u32 = 102;
+pub(crate) const PE_PLAN_SET_LISTS: u32 = 103;
+pub(crate) const PE_PLAN_SET_META: u32 = 104;
+pub(crate) const PE_ADD_PERIOD_EXPR: u32 = 105;
+pub(crate) const PE_SET_PERIOD_OR: u32 = 106;
+pub(crate) const PE_CTE_ROOT_PARSE: u32 = 107;
+pub(crate) const PE_VALUES_MUTATE: u32 = 108;
+pub(crate) const PE_COMPILE_WINDOW_QUAL: u32 = 109;
+pub(crate) const PE_MAKE_SPAN_CONST: u32 = 110;
+pub(crate) const PE_SET_PERIOD_SHIFT: u32 = 111;
+pub(crate) const PE_READ_INTERVAL: u32 = 112;
+pub(crate) const PE_TEXT_DATE_IN: u32 = 113;
+pub(crate) const PE_SHIFT_TS_CONST: u32 = 114;
+pub(crate) const PE_MAKE_NULL_CONST: u32 = 115;
+pub(crate) const PE_CONST_DATUM_EQ: u32 = 116;
+pub(crate) const PE_DERIVED_SUBST_EVAL: u32 = 117;
+pub(crate) const PE_TRY_PERIOD_PAIR: u32 = 118;
+pub(crate) const PE_CONST_TEXT_BYTES: u32 = 119;
+pub(crate) const PE_SET_TIME_TYPE: u32 = 120;
 
 pub(crate) fn check_label_type_ok<H: PgAstHost>(
     h: &H,

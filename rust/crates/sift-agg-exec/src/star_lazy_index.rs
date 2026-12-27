@@ -8,7 +8,7 @@ const VARCHAR_OID: u32 = 1043;
 /// Returns whether a key type OID requires exact index collation matching.
 #[inline]
 #[must_use]
-pub const fn lazy_key_needs_collation(typid: u32) -> bool {
+pub(crate) const fn lazy_key_needs_collation(typid: u32) -> bool {
     typid == TEXT_OID || typid == VARCHAR_OID || typid == BPCHAR_OID
 }
 

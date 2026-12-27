@@ -73,7 +73,7 @@ pub fn dict_count_cmp_op(name: &[u8], is_c_collate: bool) -> i32 {
 
 /// Checks if `needle` is a contiguous substring of `haystack` (`pg_preagg_b.c:dc_bind` implication).
 #[must_use]
-pub fn bytes_contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
+pub(crate) fn bytes_contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
     if needle.is_empty() {
         return true;
     }

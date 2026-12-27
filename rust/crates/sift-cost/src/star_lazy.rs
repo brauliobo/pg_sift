@@ -16,9 +16,9 @@ pub const PG_INDOPTION_DESC: i16 = 0x0001;
 pub const PG_INDOPTION_NULLS_FIRST: i16 = 0x0002;
 
 /// Minimum heap size thresholds for unprobed lazy lookup (`src/agg/star/lazy.c`).
-pub const LAZY_MIN_TUPLES: f64 = 1000.0;
-pub const LAZY_MIN_PAGES: u32 = 16;
-pub const LAZY_MIN_SHARED_BUDGET: u64 = 65_536;
+pub(crate) const LAZY_MIN_TUPLES: f64 = 1000.0;
+pub(crate) const LAZY_MIN_PAGES: u32 = 16;
+pub(crate) const LAZY_MIN_SHARED_BUDGET: u64 = 65_536;
 
 /// `ScanDirection` values (mirrors `access/sdir.h`).
 pub const SCAN_DIR_BACKWARD: i32 = -1;
@@ -28,13 +28,13 @@ pub const SCAN_DIR_FORWARD: i32 = 1;
 pub const LPN_INDEX_SCAN: u8 = 1;
 pub const LPN_INDEX_ONLY_SCAN: u8 = 2;
 pub const LPN_SEQ_SCAN: u8 = 3;
-pub const LPN_BITMAP_HEAP_SCAN: u8 = 4;
+pub(crate) const LPN_BITMAP_HEAP_SCAN: u8 = 4;
 pub const LPN_NEST_LOOP: u8 = 5;
 pub const LPN_LIMIT: u8 = 6;
 pub const LPN_SORT: u8 = 7;
 pub const LPN_RESULT: u8 = 8;
 pub const LPN_MEMOIZE: u8 = 9;
-pub const LPN_SUBQUERY_SCAN: u8 = 10;
+pub(crate) const LPN_SUBQUERY_SCAN: u8 = 10;
 pub const LPN_UNIQUE: u8 = 11;
 
 /// `LazyChainNode::flags` bits.

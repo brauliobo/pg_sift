@@ -70,25 +70,15 @@ impl<'a> StrView<'a> {
         self.len == 0
     }
 
-    #[inline]
-    pub const fn prefix(&self) -> [u8; 4] {
-        self.prefix
-    }
-
-    #[inline]
-    pub const fn is_inline(&self) -> bool {
-        matches!(self.storage, StrStorage::Inline(_))
-    }
-
     /// Fast header equality check (length + first 4 bytes) before touching tail bytes.
     #[inline]
-    pub const fn header_eq(&self, other: &Self) -> bool {
+    pub(crate) const fn header_eq(&self, other: &Self) -> bool {
         self.len == other.len && u32::from_ne_bytes(self.prefix) == u32::from_ne_bytes(other.prefix)
     }
 
     /// Compares two string views by content, rejecting mismatched lengths/prefixes in O(1).
     #[inline]
-    pub fn content_eq(&self, other: &Self) -> bool {
+    pub(crate) fn content_eq(&self, other: &Self) -> bool {
         if !self.header_eq(other) {
             return false;
         }
@@ -96,23 +86,6 @@ impl<'a> StrView<'a> {
             (StrStorage::Inline(a), StrStorage::Inline(b)) => a == b,
             (StrStorage::Borrowed(a), StrStorage::Borrowed(b)) => a == b,
             _ => false,
-        }
-    }
-
-    /// Compares content against an arbitrary byte slice.
-    #[inline]
-    pub fn eq_bytes(&self, other: &[u8]) -> bool {
-        if self.len as usize != other.len() {
-            return false;
-        }
-        let n = other.len();
-        let p = n.min(4);
-        if self.prefix[..p] != other[..p] {
-            return false;
-        }
-        match self.storage {
-            StrStorage::Inline(tail) => n <= 4 || tail[..n - 4] == other[4..],
-            StrStorage::Borrowed(slice) => slice == other,
         }
     }
 
@@ -292,11 +265,6 @@ impl OffsetStrView {
         self.len == 0
     }
 
-    #[inline]
-    pub const fn is_inline(&self) -> bool {
-        matches!(self.payload, OffsetStrPayload::Inline(_))
-    }
-
     /// Borrows this entry as a lifetime-bound `StrView<'a>` tied to `arena`.
     #[inline]
     pub fn as_str_view<'a>(&self, arena: &'a ByteArena) -> StrView<'a> {
@@ -344,14 +312,6 @@ impl<'a> DictView<'a> {
         let end = *self.offsets.get(idx + 1)? as usize;
         self.bytes.get(start..end)
     }
-
-    pub fn to_owned_dict(&self) -> OwnedDict {
-        OwnedDict {
-            offsets: self.offsets.to_vec().into_boxed_slice(),
-            bytes: self.bytes.to_vec().into_boxed_slice(),
-            part_gen: self.part_gen,
-        }
-    }
 }
 
 /// Self-owning dictionary for `OwnedColData::Dict32`.
@@ -363,25 +323,6 @@ pub struct OwnedDict {
 }
 
 impl OwnedDict {
-    pub fn from_entries<B: AsRef<[u8]>>(entries: &[B], part_gen: u64) -> Result<Self, SiftError> {
-        let mut offsets = Vec::with_capacity(entries.len() + 1);
-        let mut bytes = Vec::new();
-        offsets.push(0u32);
-        for entry in entries {
-            let s = entry.as_ref();
-            bytes.extend_from_slice(s);
-            let off = u32::try_from(bytes.len()).map_err(|_| {
-                SiftError::limit("dictionary exceeds 4 GiB", "Split dictionary across parts.")
-            })?;
-            offsets.push(off);
-        }
-        Ok(Self {
-            offsets: offsets.into_boxed_slice(),
-            bytes: bytes.into_boxed_slice(),
-            part_gen,
-        })
-    }
-
     #[inline]
     pub fn as_view(&self) -> DictView<'_> {
         DictView {

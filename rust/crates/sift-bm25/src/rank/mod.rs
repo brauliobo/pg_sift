@@ -1,5 +1,5 @@
-pub const SIFT_KERN_UB_SLACK: f64 = 1.0 / 4096.0;
-pub const SIFT_KERN_UB_SLACK_TERM: f64 = 1.0 / 1_048_576.0;
+pub(crate) const SIFT_KERN_UB_SLACK: f64 = 1.0 / 4096.0;
+pub(crate) const SIFT_KERN_UB_SLACK_TERM: f64 = 1.0 / 1_048_576.0;
 
 /// Per-query BM25 length normalization constants (`SiftBm25`).
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -24,7 +24,7 @@ impl Bm25Params {
     }
 
     #[inline]
-    pub fn knorm(&self, dl: u16) -> f32 {
+    pub(crate) fn knorm(&self, dl: u16) -> f32 {
         self.c0 + self.c1 * f32::from(dl)
     }
 }
@@ -43,7 +43,7 @@ pub fn bm25_term_weight(boost: f32, idf: f32, k1: f32) -> f32 {
 
 /// Exact single-(doc, term) BM25 contribution (`sift_kern_bm25`).
 #[inline]
-pub fn bm25_score(w: f32, tf: u8, knorm: f32) -> f32 {
+pub(crate) fn bm25_score(w: f32, tf: u8, knorm: f32) -> f32 {
     let tf_f = f32::from(tf);
     w * (tf_f / (tf_f + knorm))
 }
@@ -64,7 +64,7 @@ pub fn ub_weight(w: f32, avgdl_now: f64, avgdl_ref: f64, nterms: usize) -> f32 {
 
 /// Galloping binary search for first index `>= start` in sorted `v` with `v[idx] >= want`
 /// (`pos_gallop` in `bm25/phrase.c`).
-pub fn pos_gallop(v: &[u32], start: usize, want: u32) -> usize {
+pub(crate) fn pos_gallop(v: &[u32], start: usize, want: u32) -> usize {
     let n = v.len();
     if start >= n || v[start] >= want {
         return start;
@@ -146,7 +146,11 @@ pub fn tf_encode_slice(
 }
 
 /// Restores min-heap invariant on `hits` starting at index `i` (worst hit at root).
-pub fn topk_sift_down_by<T: Copy>(hits: &mut [T], mut i: usize, better: impl Fn(&T, &T) -> bool) {
+pub(crate) fn topk_sift_down_by<T: Copy>(
+    hits: &mut [T],
+    mut i: usize,
+    better: impl Fn(&T, &T) -> bool,
+) {
     let n = hits.len();
     if i >= n {
         return;

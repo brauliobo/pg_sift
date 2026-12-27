@@ -168,17 +168,7 @@ impl LikeNeedle {
     }
 
     #[inline]
-    pub const fn is_folded(&self) -> bool {
-        self.fold
-    }
-
-    #[inline]
-    pub const fn has_ik(&self) -> bool {
-        self.has_ik
-    }
-
-    #[inline]
-    pub fn verify_interior(&self, at: &[u8]) -> bool {
+    pub(crate) fn verify_interior(&self, at: &[u8]) -> bool {
         let m = self.bytes.len();
         if m <= 2 {
             return true;
@@ -193,7 +183,7 @@ impl LikeNeedle {
     }
 
     #[inline]
-    pub fn matches_at(&self, at: &[u8]) -> bool {
+    pub(crate) fn matches_at(&self, at: &[u8]) -> bool {
         let m = self.bytes.len();
         if at.len() < m {
             return false;
@@ -330,84 +320,6 @@ impl LikeNeedle {
         } else {
             LikeVerdict::No
         }
-    }
-
-    pub fn shape_holds(&self, shape: LikeShape, s: &[u8]) -> bool {
-        match shape {
-            LikeShape::Contains => self.find(s).is_some(),
-            LikeShape::Prefix => s.len() >= self.len() && self.matches_at(&s[..self.len()]),
-            LikeShape::Suffix => {
-                s.len() >= self.len() && self.matches_at(&s[s.len() - self.len()..])
-            }
-            LikeShape::Equal | LikeShape::Other => s.len() == self.len() && self.matches_at(s),
-        }
-    }
-
-    /// Single-pass dictionary scan (`sift_like_dict`).
-    pub fn scan_dict(
-        &self,
-        offsets: &[u32],
-        bytes: &[u8],
-        match_bits: &mut [u64],
-        mut maybe_bits: Option<&mut [u64]>,
-    ) -> u32 {
-        let n = offsets.len().saturating_sub(1);
-        let nw = n.div_ceil(64);
-        match_bits[..nw].fill(0);
-        if let Some(mb) = maybe_bits.as_deref_mut() {
-            mb[..nw].fill(0);
-        }
-        if n == 0 {
-            return 0;
-        }
-        if self.is_empty() {
-            for i in 0..n {
-                match_bits[i >> 6] |= 1u64 << (i & 63);
-            }
-            return n as u32;
-        }
-
-        let total = offsets[n] as usize;
-        let bytes = &bytes[..total];
-        let mut found = 0u32;
-        let mut e = 0usize;
-        let mut start = 0usize;
-
-        while start + self.len() <= total {
-            let Some(at) = self.find(&bytes[start..]) else {
-                break;
-            };
-            let pos = start + at;
-            while e < n && (offsets[e + 1] as usize) <= pos {
-                e += 1;
-            }
-            if e >= n {
-                break;
-            }
-            if pos + self.len() <= offsets[e + 1] as usize {
-                match_bits[e >> 6] |= 1u64 << (e & 63);
-                found += 1;
-            }
-            e += 1;
-            start = offsets[e] as usize;
-        }
-
-        if self.has_ik
-            && let Some(mb) = maybe_bits
-        {
-            for i in 0..n {
-                if ((match_bits[i >> 6] >> (i & 63)) & 1) == 0 {
-                    let lo = offsets[i] as usize;
-                    let hi = offsets[i + 1] as usize;
-                    if has_high_byte(&bytes[lo..hi]) {
-                        mb[i >> 6] |= 1u64 << (i & 63);
-                        found += 1;
-                    }
-                }
-            }
-        }
-
-        found
     }
 }
 

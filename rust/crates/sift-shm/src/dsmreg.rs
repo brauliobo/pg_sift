@@ -7,8 +7,6 @@
 
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
-/// Frozen directory segment name in PostgreSQL's DSM registry.
-pub const DSM_DIR_NAME: &str = "pg_sift_dsm_dir";
 /// Frozen directory layout magic (`"SIFT"`).
 pub const DSM_DIR_MAGIC: u32 = 0x5349_4654;
 /// Frozen number of slots in the shared directory.

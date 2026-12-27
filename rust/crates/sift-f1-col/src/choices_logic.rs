@@ -6,8 +6,8 @@
 /// Choice kind bit flags (`SIFT_CHOICE_*`).
 pub const CHOICE_AUTO: i32 = 1;
 pub const CHOICE_ADVICE: i32 = 2;
-pub const CHOICE_CAP: i32 = 4;
-pub const CHOICE_ACTION: i32 = 8;
+pub(crate) const CHOICE_CAP: i32 = 4;
+pub(crate) const CHOICE_ACTION: i32 = 8;
 
 /// Column format minors for global order choices (`src/col/api/format.h`).
 const SIFT_COL_FORMAT_ADDRPACK: i32 = 38;

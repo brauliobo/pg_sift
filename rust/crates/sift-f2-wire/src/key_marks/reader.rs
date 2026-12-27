@@ -1,7 +1,5 @@
 //! `SEC_KEY_MARKS` ver 1/2 zero-copy reader, verifier, and 256-row frame-mask pruning.
 
-use core::cmp::Ordering;
-
 use sift_host::SiftError;
 
 use crate::key_marks::builder::{
@@ -9,56 +7,10 @@ use crate::key_marks::builder::{
     key_marks_sub_stride,
 };
 use crate::key_marks::enc::{
-    SIFT_KEY_BYTES_MAX, SIFT_KEY_MARKS_EXACT, SIFT_KEY_MARKS_HAS_HI, SIFT_KEY_MARKS_MAGIC,
-    SIFT_KEY_MARKS_SUBGRAN, SIFT_KEY_MARKS_VERSION, SIFT_KEY_MARKS_VERSION_V2,
-    SIFT_KEY_SUBGRAN_ROWS, SiftKeySpec,
+    SIFT_KEY_MARKS_EXACT, SIFT_KEY_MARKS_HAS_HI, SIFT_KEY_MARKS_MAGIC, SIFT_KEY_MARKS_SUBGRAN,
+    SIFT_KEY_MARKS_VERSION, SIFT_KEY_MARKS_VERSION_V2, SIFT_KEY_SUBGRAN_ROWS, SiftKeySpec,
 };
 use crate::le;
-
-/// Key range `[lo, hi)` in encoded mark-byte space mirroring `SiftMarkRange`.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct SiftMarkRange {
-    pub lo: [u8; SIFT_KEY_BYTES_MAX as usize],
-    pub hi: [u8; SIFT_KEY_BYTES_MAX as usize],
-    pub has_lo: bool,
-    pub has_hi: bool,
-    pub hi_exact: bool,
-}
-
-impl Default for SiftMarkRange {
-    fn default() -> Self {
-        Self {
-            lo: [0u8; SIFT_KEY_BYTES_MAX as usize],
-            hi: [0u8; SIFT_KEY_BYTES_MAX as usize],
-            has_lo: false,
-            has_hi: false,
-            hi_exact: false,
-        }
-    }
-}
-
-fn range_ends_before(r: &SiftMarkRange, lo: &[u8]) -> bool {
-    if !r.has_hi {
-        return false;
-    }
-    match r.hi[..lo.len()].cmp(lo) {
-        Ordering::Less => true,
-        Ordering::Equal => r.hi_exact,
-        Ordering::Greater => false,
-    }
-}
-
-/// Returns `true` if any sorted range in `ranges` overlaps `[lo, hi]` (`sift_key_plan_overlaps`).
-pub fn mark_ranges_overlap(ranges: &[SiftMarkRange], lo: &[u8], hi: &[u8]) -> bool {
-    if ranges.is_empty() {
-        return false;
-    }
-    let idx = ranges.partition_point(|r| range_ends_before(r, lo));
-    let Some(r) = ranges.get(idx) else {
-        return false;
-    };
-    !r.has_lo || r.lo[..hi.len()] <= *hi
-}
 
 /// Zero-copy reader over a validated `SEC_KEY_MARKS` v1 or v2 section (`SiftKeyMarks`).
 #[derive(Copy, Clone, Debug)]
@@ -338,7 +290,7 @@ impl<'a> KeyMarks<'a> {
     }
 
     #[inline]
-    pub fn lo(&self, g: u32) -> &'a [u8] {
+    pub(crate) fn lo(&self, g: u32) -> &'a [u8] {
         let kb = usize::from(self.key_bytes);
         let stride = kb * if self.has_hi { 2 } else { 1 };
         let start = (g as usize) * stride;
@@ -346,7 +298,7 @@ impl<'a> KeyMarks<'a> {
     }
 
     #[inline]
-    pub fn hi(&self, g: u32) -> Option<&'a [u8]> {
+    pub(crate) fn hi(&self, g: u32) -> Option<&'a [u8]> {
         if !self.has_hi {
             return None;
         }
@@ -356,7 +308,7 @@ impl<'a> KeyMarks<'a> {
     }
 
     #[inline]
-    pub fn sub_off(&self, g: u32) -> u32 {
+    pub(crate) fn sub_off(&self, g: u32) -> u32 {
         le::u32_at(self.sub_off_bytes, (g as usize) * 4)
     }
 
@@ -369,82 +321,16 @@ impl<'a> KeyMarks<'a> {
     }
 
     #[inline]
-    pub fn sub_lo(&self, g: u32, f: u32) -> &'a [u8] {
+    pub(crate) fn sub_lo(&self, g: u32, f: u32) -> &'a [u8] {
         let kb = usize::from(self.key_bytes);
         let start = ((self.sub_off(g) + f) as usize) * (self.sub_stride as usize);
         &self.sub_base[start..start + kb]
     }
 
     #[inline]
-    pub fn sub_hi(&self, g: u32, f: u32) -> &'a [u8] {
+    pub(crate) fn sub_hi(&self, g: u32, f: u32) -> &'a [u8] {
         let kb = usize::from(self.key_bytes);
         let start = ((self.sub_off(g) + f) as usize) * (self.sub_stride as usize) + kb;
         &self.sub_base[start..start + kb]
-    }
-
-    #[inline]
-    pub fn sub_time(&self, g: u32, f: u32) -> Option<(i64, i64)> {
-        if !self.has_sub || self.sub_time_col == 0 {
-            return None;
-        }
-        let kb = usize::from(self.key_bytes);
-        let start = ((self.sub_off(g) + f) as usize) * (self.sub_stride as usize) + kb * 2;
-        Some((
-            le::i64_at(self.sub_base, start),
-            le::i64_at(self.sub_base, start + 8),
-        ))
-    }
-
-    /// Prunes 256-row frames in `active_bits` for granule `g` using v2 sub-granule
-    /// key marks and optional time window `[time_lo, time_hi]`, matching
-    /// `sift_f2_scan_stride_mask` in `src/col/f2/scan/stride.c`.
-    ///
-    /// Each 256-row frame occupies 4 consecutive `u64` words in `active_bits`.
-    /// Returns the number of frames whose active bits were cleared.
-    pub fn prune_granule_frames(
-        &self,
-        g: u32,
-        nrows: u32,
-        key_ranges: Option<&[SiftMarkRange]>,
-        time_window: Option<(i64, i64)>,
-        active_bits: &mut [u64],
-    ) -> u32 {
-        if !self.has_sub || g >= self.ngranules || (key_ranges.is_none() && time_window.is_none()) {
-            return 0;
-        }
-        let nf = self.sub_count(g);
-        let expected_nf = nrows.div_ceil(u32::from(SIFT_KEY_SUBGRAN_ROWS));
-        if nf != expected_nf {
-            return 0;
-        }
-        let words_per_frame = usize::from(SIFT_KEY_SUBGRAN_ROWS) / 64; // 4
-        if active_bits.len() < (nf as usize) * words_per_frame {
-            return 0;
-        }
-        let mut pruned = 0u32;
-        for f in 0..nf {
-            let mut keep = true;
-            if let Some(ranges) = key_ranges
-                && !mark_ranges_overlap(ranges, self.sub_lo(g, f), self.sub_hi(g, f))
-            {
-                keep = false;
-            }
-            if keep
-                && let Some((wlo, whi)) = time_window
-                && let Some((tmin, tmax)) = self.sub_time(g, f)
-                && (tmin > tmax || tmax < wlo || tmin > whi)
-            {
-                keep = false;
-            }
-            if !keep {
-                let wstart = (f as usize) * words_per_frame;
-                let words = &mut active_bits[wstart..wstart + words_per_frame];
-                if words.iter().any(|&w| w != 0) {
-                    pruned += 1;
-                }
-                words.fill(0);
-            }
-        }
-        pruned
     }
 }

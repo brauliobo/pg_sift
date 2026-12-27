@@ -19,16 +19,16 @@ use sift_abi::pg::TIMESTAMPOID;
 use sift_abi::pg::TIMESTAMPTZOID;
 
 // Module-local ext ops for period.c
-pub const PER_EXT_SET_PERIOD: u32 = 160;
-pub const PER_EXT_SET_BOUND: u32 = 161;
-pub const PER_EXT_PULL_VARS: u32 = 162;
-pub const PER_EXT_IN_TARGET: u32 = 163;
-pub const PER_EXT_EXTRACT_QUALS: u32 = 164;
-pub const PER_EXT_BUILD_BOUNDS_RANGE: u32 = 165;
-pub const PER_EXT_UNPERIOD: u32 = 166;
-pub const PER_EXT_CLEAR_DIM_PERIOD_REFS: u32 = 167;
-pub const PER_EXT_CALL_PLACE: u32 = 168;
-pub const PER_EXT_SET_REORDERED_LIST: u32 = 169;
+pub(crate) const PER_EXT_SET_PERIOD: u32 = 160;
+pub(crate) const PER_EXT_SET_BOUND: u32 = 161;
+pub(crate) const PER_EXT_PULL_VARS: u32 = 162;
+pub(crate) const PER_EXT_IN_TARGET: u32 = 163;
+pub(crate) const PER_EXT_EXTRACT_QUALS: u32 = 164;
+pub(crate) const PER_EXT_BUILD_BOUNDS_RANGE: u32 = 165;
+pub(crate) const PER_EXT_UNPERIOD: u32 = 166;
+pub(crate) const PER_EXT_CLEAR_DIM_PERIOD_REFS: u32 = 167;
+pub(crate) const PER_EXT_CALL_PLACE: u32 = 168;
+pub(crate) const PER_EXT_SET_REORDERED_LIST: u32 = 169;
 
 #[inline]
 pub const fn range_of(elem: u32) -> (u32, u32) {
@@ -107,7 +107,7 @@ fn period_dim_ok<H: JoinHost>(
     Ok(Some((dim as usize, pm)))
 }
 
-pub fn place_period<H: JoinHost>(h: &H, sh: u64, ri: u64) -> Result<bool, H::Error> {
+pub(crate) fn place_period<H: JoinHost>(h: &H, sh: u64, ri: u64) -> Result<bool, H::Error> {
     let clause = h.pg(OP_RINFO_INFO, ri, 0, 0)?[0];
     if h.node_tag(clause)? != NTAG_OPEXPR {
         return Ok(false);
@@ -257,7 +257,12 @@ fn bound_of<H: JoinHost>(h: &H, root: u64, sh: u64, ri: u64) -> Result<Option<Bo
     }))
 }
 
-pub fn place_bound<H: JoinHost>(h: &H, root: u64, sh: u64, ri: u64) -> Result<bool, H::Error> {
+pub(crate) fn place_bound<H: JoinHost>(
+    h: &H,
+    root: u64,
+    sh: u64,
+    ri: u64,
+) -> Result<bool, H::Error> {
     let Some(b) = bound_of(h, root, sh, ri)? else {
         return Ok(false);
     };
@@ -343,7 +348,7 @@ fn order_by_seen(items: &[u64], seen: &[u64]) -> Vec<u64> {
     out
 }
 
-pub fn make_periods<H: JoinHost>(
+pub(crate) fn make_periods<H: JoinHost>(
     h: &H,
     root: u64,
     sh: u64,

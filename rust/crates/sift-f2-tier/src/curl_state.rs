@@ -6,13 +6,13 @@ pub const EASY_POOL_CAP: usize = 16;
 
 // libcurl error codes mirrored from `src/col/f2/tier/ffi.h`
 pub const SC_OK: i32 = 0;
-pub const SC_COULDNT_RESOLVE_HOST: i32 = 6;
+pub(crate) const SC_COULDNT_RESOLVE_HOST: i32 = 6;
 pub const SC_COULDNT_CONNECT: i32 = 7;
-pub const SC_OPERATION_TIMEDOUT: i32 = 28;
+pub(crate) const SC_OPERATION_TIMEDOUT: i32 = 28;
 pub const SC_ABORTED_BY_CALLBACK: i32 = 42;
-pub const SC_GOT_NOTHING: i32 = 52;
-pub const SC_SEND_ERROR: i32 = 55;
-pub const SC_RECV_ERROR: i32 = 56;
+pub(crate) const SC_GOT_NOTHING: i32 = 52;
+pub(crate) const SC_SEND_ERROR: i32 = 55;
+pub(crate) const SC_RECV_ERROR: i32 = 56;
 
 /// Returns whether a libcurl error code is transient/retryable (`transient_error` in `curl.c`).
 pub const fn curl_is_transient_error(rc: i32) -> bool {
@@ -169,7 +169,7 @@ pub struct PolicySignature {
 
 /// One session-opened policy entry (`Opened` in `policy.c`).
 #[derive(Clone, Debug)]
-pub struct OpenedPolicySlot {
+pub(crate) struct OpenedPolicySlot {
     pub id: u64,
     pub policy_id: u32,
     pub loaded: bool,

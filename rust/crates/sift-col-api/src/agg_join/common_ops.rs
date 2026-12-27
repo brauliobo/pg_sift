@@ -28,13 +28,13 @@ use super::host::{
 
 // Module-local ext ops for common.c
 pub const CMN_EXT_EC_INFO: u32 = 100;
-pub const CMN_EXT_FOR_CLAUSE_CB: u32 = 101;
-pub const CMN_EXT_REL_VOL_SOURCE: u32 = 102;
-pub const CMN_EXT_RESOLVE_STEP: u32 = 103;
-pub const CMN_EXT_STAT_INT_SPAN: u32 = 104;
-pub const CMN_EXT_STAR_DIM_BYTES: u32 = 105;
-pub const CMN_EXT_STAR_BUDGET: u32 = 106;
-pub const CMN_EXT_CHARGE_PROBES: u32 = 108;
+pub(crate) const CMN_EXT_FOR_CLAUSE_CB: u32 = 101;
+pub(crate) const CMN_EXT_REL_VOL_SOURCE: u32 = 102;
+pub(crate) const CMN_EXT_RESOLVE_STEP: u32 = 103;
+pub(crate) const CMN_EXT_STAT_INT_SPAN: u32 = 104;
+pub(crate) const CMN_EXT_STAR_DIM_BYTES: u32 = 105;
+pub(crate) const CMN_EXT_STAR_BUDGET: u32 = 106;
+pub(crate) const CMN_EXT_CHARGE_PROBES: u32 = 108;
 
 #[inline]
 pub const fn is_text_oid(t: u32) -> bool {
@@ -137,7 +137,7 @@ pub fn join_for_clauses<H: JoinHost>(h: &H, root: u64, base_bms: u64) -> Result<
     Ok(true)
 }
 
-pub fn join_key_op<H: JoinHost>(
+pub(crate) fn join_key_op<H: JoinHost>(
     h: &H,
     ri: u64,
     want_null_safe: bool,
@@ -226,7 +226,7 @@ fn base_rel_readable<H: JoinHost>(
     Ok(!reads_volatile(h, root, rel, limited)?)
 }
 
-pub fn dim_rel_readable_lim<H: JoinHost>(
+pub(crate) fn dim_rel_readable_lim<H: JoinHost>(
     h: &H,
     root: u64,
     rel: u64,
@@ -295,7 +295,7 @@ fn resolve_dim_key_span<H: JoinHost>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn dim_dense_bytes<H: JoinHost>(
+pub(crate) fn dim_dense_bytes<H: JoinHost>(
     h: &H,
     root: u64,
     rel: u64,
@@ -385,7 +385,12 @@ pub fn dim_dense_bytes<H: JoinHost>(
     Ok((bytes, span, sparse))
 }
 
-pub fn dim_rel_ok<H: JoinHost>(h: &H, root: u64, rel: u64, ndims: i32) -> Result<bool, H::Error> {
+pub(crate) fn dim_rel_ok<H: JoinHost>(
+    h: &H,
+    root: u64,
+    rel: u64,
+    ndims: i32,
+) -> Result<bool, H::Error> {
     let budget = h.ext(CMN_EXT_STAR_BUDGET, 0, 0, ndims, &[], &[], &mut [])?[0];
     let mut limited = false;
     if !dim_rel_readable_lim(h, root, rel, &mut limited)? {
@@ -396,7 +401,7 @@ pub fn dim_rel_ok<H: JoinHost>(h: &H, root: u64, rel: u64, ndims: i32) -> Result
     Ok(hb * (if limited { 2.0 } else { 1.0 }) <= budget as f64)
 }
 
-pub fn dim_rel_passes<H: JoinHost>(
+pub(crate) fn dim_rel_passes<H: JoinHost>(
     h: &H,
     root: u64,
     rel: u64,
@@ -415,7 +420,7 @@ pub fn dim_rel_passes<H: JoinHost>(
     )
 }
 
-pub fn in_target<H: JoinHost>(h: &H, rel: u64, v: u64) -> Result<bool, H::Error> {
+pub(crate) fn in_target<H: JoinHost>(h: &H, rel: u64, v: u64) -> Result<bool, H::Error> {
     let vi = h.pg(OP_VAR_INFO, v, 0, 0)?;
     let varno = (vi[0] & 0xffff_ffff) as u32;
     let varattno = (vi[0] >> 32) as i32;
@@ -432,7 +437,7 @@ pub fn in_target<H: JoinHost>(h: &H, rel: u64, v: u64) -> Result<bool, H::Error>
     Ok(false)
 }
 
-pub fn charge_and_lift<H: JoinHost>(
+pub(crate) fn charge_and_lift<H: JoinHost>(
     h: &H,
     fact: u64,
     output_rel: u64,

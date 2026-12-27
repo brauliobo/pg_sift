@@ -15,7 +15,7 @@ use sift_plan_ir::{
 use crate::PlannerConfig;
 
 /// Plans a Col <-> BM25 hybrid scan (`src/agg/hybrid/plan.c`).
-pub fn plan_hybrid_scan(
+pub(crate) fn plan_hybrid_scan(
     ir: &QueryIr,
     catalog: &StoreCatalogSnapshot,
     decision: &mut PlanDecision,
@@ -136,7 +136,7 @@ pub fn plan_hybrid_scan(
 }
 
 /// Plans store-backed `ORDER BY .. LIMIT` (`src/agg/plan/topn_rows.c`).
-pub fn plan_topn_rows(
+pub(crate) fn plan_topn_rows(
     ir: &QueryIr,
     catalog: &StoreCatalogSnapshot,
     cfg: &PlannerConfig,
@@ -221,7 +221,7 @@ pub fn plan_topn_rows(
 
 /// Plans `SiftWinx` / `rn <= K` window-first queries and post-plan rank sorts
 /// (`src/agg/order/{rank_plan,cut,latest}.c`).
-pub fn plan_window_first(
+pub(crate) fn plan_window_first(
     ir: &QueryIr,
     catalog: &StoreCatalogSnapshot,
     cfg: &PlannerConfig,

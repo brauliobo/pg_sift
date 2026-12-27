@@ -1,16 +1,11 @@
 //! Body decoders on [`OpenedChunk`] for integer, float, dictionary, FSST,
 //! string, JSONB, and fixed-16 encodings (`src/col/granule/dec.c`).
 
-use sift_codec::{
-    AlpChunk, AlpRd, CcChunk, FsstChunk, decode_float_bss_range, decode_float_bss_sel, decode_strs,
-};
+use sift_codec::{AlpChunk, AlpRd, FsstChunk, decode_float_bss_range, decode_strs};
 use sift_host::{Host, SiftError};
 
 use crate::dec::{GranuleDict, GranuleView, OpenedChunk};
-use crate::framed::{
-    frames_f8_range, frames_f8_sel, frames_ints_range, frames_ints_sel, frames_strs_range,
-    frames_strs_sel, open_cc_blob,
-};
+use crate::framed::{frames_f8_range, frames_ints_range, frames_strs_range, open_cc_blob};
 use crate::{
     CENC_ALL_NULL, CENC_ALP, CENC_ALP_RD, CENC_BOOL_BITS, CENC_DICT_CODE, CENC_FIXED16,
     CENC_FLOAT_BSS, CENC_FLOAT_RAW, CENC_INT_CONST, CENC_INT_DELTA, CENC_INT_FOR, CENC_INTERVAL16,
@@ -21,26 +16,6 @@ use crate::{
 };
 
 impl<'a> OpenedChunk<'a> {
-    /// Opens the underlying `0xC5` codec chunk for unframed integer-class encodings
-    /// (`sift_chunk_cc_open`).
-    pub fn open_cc<H: Host>(&self, host: &H) -> Result<Option<CcChunk<'_>>, SiftError> {
-        if self.is_framed() {
-            return Ok(None);
-        }
-        let skip = match self.enc {
-            CENC_INT_FOR | CENC_INT_DELTA | CENC_RLE => 0usize,
-            CENC_NUM64 => 8usize,
-            CENC_LIST_LEN => 8 + rup8((self.nrows.div_ceil(64) + 1) * 4),
-            _ => return Ok(None),
-        };
-        let body = self.body();
-        if body.len() < skip {
-            return Err(corrupt("integer chunk body shorter than prefix"));
-        }
-        let (cc, _) = open_cc_blob(&body[skip..], self.nnonnull as u32, host)?;
-        Ok(Some(cc))
-    }
-
     /// Decodes non-null integer range `[k0, k1)` (`sift_chunk_ints`).
     fn check_decode_range<T>(
         &self,
@@ -59,7 +34,7 @@ impl<'a> OpenedChunk<'a> {
         Ok(n)
     }
 
-    pub fn decode_ints_range<H: Host>(
+    pub(crate) fn decode_ints_range<H: Host>(
         &self,
         k0: usize,
         k1: usize,
@@ -134,31 +109,8 @@ impl<'a> OpenedChunk<'a> {
         }
     }
 
-    /// Selective decode of non-null integer ranks `idx` (`sift_chunk_ints_sel`).
-    pub fn decode_ints_sel<H: Host>(
-        &self,
-        idx: &[u32],
-        out: &mut [i64],
-        host: &H,
-    ) -> Result<(), SiftError> {
-        if idx.is_empty() {
-            return Ok(());
-        }
-        if matches!(self.enc, CENC_INT_FOR | CENC_INT_DELTA | CENC_RLE) && self.is_framed() {
-            return frames_ints_sel(self.body(), self.nnonnull, idx, out, host);
-        }
-        if let Some(cc) = self.open_cc(host)? {
-            return cc.decode_sel(idx, out);
-        }
-        for (i, &k) in idx.iter().enumerate() {
-            let ku = k as usize;
-            self.decode_ints_range(ku, ku + 1, &mut out[i..i + 1], host)?;
-        }
-        Ok(())
-    }
-
     /// Decodes non-null float range `[k0, k1)` (`sift_chunk_f8`).
-    pub fn decode_f8_range<H: Host>(
+    pub(crate) fn decode_f8_range<H: Host>(
         &self,
         k0: usize,
         k1: usize,
@@ -213,40 +165,6 @@ impl<'a> OpenedChunk<'a> {
         }
     }
 
-    /// Selective decode of non-null float ranks `idx` (`sift_chunk_f8_sel`).
-    pub fn decode_f8_sel<H: Host>(
-        &self,
-        idx: &[u32],
-        out: &mut [f64],
-        host: &H,
-    ) -> Result<(), SiftError> {
-        if idx.is_empty() {
-            return Ok(());
-        }
-        let body = self.body();
-        match self.enc {
-            CENC_ALP => {
-                let alp = AlpChunk::open(body, self.nnonnull as u32, false, host)?;
-                alp.decode_sel(idx, out)
-            }
-            CENC_ALP_RD => {
-                let rd = AlpRd::open(body, self.nnonnull as u32)?;
-                rd.decode_sel(idx, out)
-            }
-            CENC_FLOAT_BSS if self.is_framed() => {
-                frames_f8_sel(body, self.nnonnull, idx, out, host)
-            }
-            CENC_FLOAT_BSS => decode_float_bss_sel(body, self.nnonnull, idx, out),
-            _ => {
-                for (i, &k) in idx.iter().enumerate() {
-                    let ku = k as usize;
-                    self.decode_f8_range(ku, ku + 1, &mut out[i..i + 1], host)?;
-                }
-                Ok(())
-            }
-        }
-    }
-
     pub(crate) fn part_dict(&self, kind: DictKind) -> Result<&'a PartDict, SiftError> {
         let col = self.idx.saturating_sub(1);
         self.part_dicts
@@ -260,7 +178,7 @@ impl<'a> OpenedChunk<'a> {
 
     /// Opens the dictionary and returns `(dict, codes_slice)` for a `DICT_CODE` chunk
     /// (`sift_chunk_dict`).
-    pub fn open_dict<H: Host>(&self, host: &H) -> Result<(GranuleDict, &[u8]), SiftError> {
+    pub(crate) fn open_dict<H: Host>(&self, host: &H) -> Result<(GranuleDict, &[u8]), SiftError> {
         let body = self.body();
         if (self.cref.enc & ENC_PART_DICT) != 0 {
             let pd = self.part_dict(DictKind::Str)?;
@@ -299,7 +217,7 @@ impl<'a> OpenedChunk<'a> {
     }
 
     /// Opens an `FSST` chunk reader (`FsstChunk`) for `CENC_STR_FSST`.
-    pub fn open_fsst<H: Host>(&self, host: &H) -> Result<FsstChunk<'_>, SiftError> {
+    pub(crate) fn open_fsst<H: Host>(&self, host: &H) -> Result<FsstChunk<'_>, SiftError> {
         let ext = if (self.cref.enc & ENC_PART_DICT) != 0 {
             let pd = self.part_dict(DictKind::Fsst)?;
             Some(
@@ -314,7 +232,7 @@ impl<'a> OpenedChunk<'a> {
     }
 
     /// Decodes non-null strings in `[k0, k1)` (`sift_chunk_strs`).
-    pub fn decode_strs_range<H: Host>(
+    pub(crate) fn decode_strs_range<H: Host>(
         &self,
         k0: usize,
         k1: usize,
@@ -449,72 +367,6 @@ impl<'a> OpenedChunk<'a> {
             )),
         }
     }
-
-    /// Selective decode of non-null string ranks `idx` (`sift_chunk_strs_sel`).
-    pub fn decode_strs_sel<H: Host>(
-        &self,
-        idx: &[u32],
-        host: &H,
-    ) -> Result<Vec<Vec<u8>>, SiftError> {
-        if idx.is_empty() {
-            return Ok(Vec::new());
-        }
-        let body = self.body();
-        match self.enc {
-            CENC_STR_BLOCK if self.is_framed() => {
-                let (offs, bytes) = frames_strs_sel(body, self.nnonnull, idx, host)?;
-                Ok(split_strs(&offs, &bytes))
-            }
-            CENC_STR_FSST => {
-                let fsst = self.open_fsst(host)?;
-                let (bytes, offs) = fsst.decode_sel(idx)?;
-                Ok(split_strs(&offs, &bytes))
-            }
-            CENC_DICT_CODE => {
-                let (dict, codes_buf) = self.open_dict(host)?;
-                let (cc, _) = open_cc_blob(codes_buf, self.nnonnull as u32, host)?;
-                let mut codes = vec![0i64; idx.len()];
-                cc.decode_sel(idx, &mut codes)?;
-                let mut out = Vec::with_capacity(idx.len());
-                for &code in &codes {
-                    let cu =
-                        u32::try_from(code).map_err(|_| corrupt("negative dictionary code"))?;
-                    let s = dict
-                        .get(cu)
-                        .ok_or_else(|| corrupt("dictionary code past end of dictionary"))?;
-                    out.push(s.to_vec());
-                }
-                Ok(out)
-            }
-            CENC_FIXED16 => {
-                let (lo_cc, whole) = open_cc_blob(body, self.nnonnull as u32, host)?;
-                let (hi_cc, _) = open_cc_blob(&body[whole..], self.nnonnull as u32, host)?;
-                let mut lo = vec![0i64; idx.len()];
-                let mut hi = vec![0i64; idx.len()];
-                lo_cc.decode_sel(idx, &mut lo)?;
-                hi_cc.decode_sel(idx, &mut hi)?;
-                let mut out = Vec::with_capacity(idx.len());
-                for i in 0..idx.len() {
-                    let mut v = Vec::with_capacity(16);
-                    v.extend_from_slice(&lo[i].to_le_bytes());
-                    v.extend_from_slice(&hi[i].to_le_bytes());
-                    out.push(v);
-                }
-                Ok(out)
-            }
-            _ => {
-                let mut out = Vec::with_capacity(idx.len());
-                for &k in idx {
-                    let ku = k as usize;
-                    let mut one = self.decode_strs_range(ku, ku + 1, host)?;
-                    if let Some(s) = one.pop() {
-                        out.push(s);
-                    }
-                }
-                Ok(out)
-            }
-        }
-    }
 }
 
 fn split_strs(offs: &[u32], bytes: &[u8]) -> Vec<Vec<u8>> {
@@ -528,7 +380,7 @@ fn split_strs(offs: &[u32], bytes: &[u8]) -> Vec<Vec<u8>> {
 
 /// Streaming reader over a chunk's exceptions (`SiftExcReader`).
 #[derive(Clone, Debug)]
-pub struct ExcReader<'a> {
+pub(crate) struct ExcReader<'a> {
     chunk: Option<OpenedChunk<'a>>,
     cursor: usize,
 }
@@ -579,14 +431,7 @@ impl<'a> ExcReader<'a> {
         Some(pos)
     }
 
-    pub fn tag_at(&mut self, row: u32) -> u8 {
-        let Some(pos) = self.seek(row) else {
-            return 0;
-        };
-        self.chunk.as_ref().map_or(0, |c| c.exc_entries[pos].tag)
-    }
-
-    pub fn payload_at(&mut self, row: u32) -> Option<&[u8]> {
+    pub(crate) fn payload_at(&mut self, row: u32) -> Option<&[u8]> {
         let pos = self.seek(row)?;
         let c = self.chunk.as_ref()?;
         let payloads = c.exc_payload_slice()?;

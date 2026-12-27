@@ -6,14 +6,8 @@
 
 mod chain;
 
-pub use chain::{
-    ColDeltaChain, ColDeltaPrune, DecodedColDeltaDirPage, DecodedColDeltaPage,
-    append_col_delta_page, decode_col_delta_dir_page, decode_col_delta_page,
-    format_col_delta_dir_page, format_col_delta_page, read_col_delta_chain,
-};
-
+pub use chain::read_col_delta_chain;
 use core::mem::{offset_of, size_of};
-use std::collections::{BTreeMap, HashSet};
 
 use sift_codec::fib64;
 use sift_f2_wire::page::{SIFT_PAGE_CRC_OFF, SIFT_PAGE_PAYLOAD};
@@ -25,38 +19,36 @@ use crate::le;
 // Wire constants & ABI assertions
 // ---------------------------------------------------------------------------
 
-pub const SIFT_COL_DELTA_MAGIC: u32 = 0x4344_4C54; // "CDLT"
-pub const SIFT_COL_DELTA_VERSION: u16 = 1;
-pub const SIFT_COL_DELTA_HDR_SIZE: usize = 64;
-pub const SIFT_COL_DELTA_ENTRY_HDR_SIZE: usize = 32;
-pub const SIFT_COL_DELTA_COL_HDR_SIZE: usize = 4;
-pub const SIFT_COL_DELTA_MAX_PAYLOAD: usize = 3840;
-pub const SIFT_COL_DELTA_MAX_REC_BYTES: usize = 4096;
-pub const SIFT_COL_DELTA_PAGE_ROOM: usize = SIFT_PAGE_PAYLOAD - SIFT_COL_DELTA_HDR_SIZE;
-pub const SIFT_COL_DELTA_MAP_LAYERS: usize = 4;
+pub(crate) const SIFT_COL_DELTA_MAGIC: u32 = 0x4344_4C54; // "CDLT"
+pub(crate) const SIFT_COL_DELTA_VERSION: u16 = 1;
+pub(crate) const SIFT_COL_DELTA_HDR_SIZE: usize = 64;
+pub(crate) const SIFT_COL_DELTA_ENTRY_HDR_SIZE: usize = 32;
+pub(crate) const SIFT_COL_DELTA_COL_HDR_SIZE: usize = 4;
+pub(crate) const SIFT_COL_DELTA_MAX_PAYLOAD: usize = 3840;
+pub(crate) const SIFT_COL_DELTA_MAX_REC_BYTES: usize = 4096;
 pub const SIFT_CD_ATT_TID_REMAP: i16 = 0;
 
-pub const SIFT_CDPG_SEALED: u16 = 1 << 0;
-pub const SIFT_CDPG_DIRTY_TIME0: u16 = 1 << 1;
-pub const SIFT_CDPG_DIRTY_TIME1: u16 = 1 << 2;
-pub const SIFT_CDPG_LEAVES: u16 = 1 << 3;
-pub const SIFT_CDPG_DIRTY_SCOPE: u16 = 1 << 4;
-pub const SIFT_CDPG_CHAIN_MASK: u16 = 1 << 5;
-pub const SIFT_CDPG_KNOWN: u16 = SIFT_CDPG_SEALED
+pub(crate) const SIFT_CDPG_SEALED: u16 = 1 << 0;
+pub(crate) const SIFT_CDPG_DIRTY_TIME0: u16 = 1 << 1;
+pub(crate) const SIFT_CDPG_DIRTY_TIME1: u16 = 1 << 2;
+pub(crate) const SIFT_CDPG_LEAVES: u16 = 1 << 3;
+pub(crate) const SIFT_CDPG_DIRTY_SCOPE: u16 = 1 << 4;
+pub(crate) const SIFT_CDPG_CHAIN_MASK: u16 = 1 << 5;
+pub(crate) const SIFT_CDPG_KNOWN: u16 = SIFT_CDPG_SEALED
     | SIFT_CDPG_DIRTY_TIME0
     | SIFT_CDPG_DIRTY_TIME1
     | SIFT_CDPG_LEAVES
     | SIFT_CDPG_DIRTY_SCOPE
     | SIFT_CDPG_CHAIN_MASK;
 
-pub const SIFT_CDENT_FLAG_SUBXID: u8 = 1 << 0;
-pub const SIFT_CDENT_FLAG_NOOP: u8 = 1 << 1;
-pub const SIFT_CDENT_FLAG_HAS_TIME0: u8 = 1 << 2;
-pub const SIFT_CDENT_FLAG_HAS_TIME1: u8 = 1 << 3;
-pub const SIFT_CDENT_FLAG_LEAF_ADDR: u8 = 1 << 4;
-pub const SIFT_CDENT_FLAG_TAG_BYTE: u8 = 1 << 5;
-pub const SIFT_CDENT_FLAG_DIRTY_SCOPE: u8 = 1 << 6;
-pub const SIFT_CDENT_KNOWN: u8 = SIFT_CDENT_FLAG_SUBXID
+pub(crate) const SIFT_CDENT_FLAG_SUBXID: u8 = 1 << 0;
+pub(crate) const SIFT_CDENT_FLAG_NOOP: u8 = 1 << 1;
+pub(crate) const SIFT_CDENT_FLAG_HAS_TIME0: u8 = 1 << 2;
+pub(crate) const SIFT_CDENT_FLAG_HAS_TIME1: u8 = 1 << 3;
+pub(crate) const SIFT_CDENT_FLAG_LEAF_ADDR: u8 = 1 << 4;
+pub(crate) const SIFT_CDENT_FLAG_TAG_BYTE: u8 = 1 << 5;
+pub(crate) const SIFT_CDENT_FLAG_DIRTY_SCOPE: u8 = 1 << 6;
+pub(crate) const SIFT_CDENT_KNOWN: u8 = SIFT_CDENT_FLAG_SUBXID
     | SIFT_CDENT_FLAG_NOOP
     | SIFT_CDENT_FLAG_HAS_TIME0
     | SIFT_CDENT_FLAG_HAS_TIME1
@@ -64,42 +56,36 @@ pub const SIFT_CDENT_KNOWN: u8 = SIFT_CDENT_FLAG_SUBXID
     | SIFT_CDENT_FLAG_TAG_BYTE
     | SIFT_CDENT_FLAG_DIRTY_SCOPE;
 
-pub const SIFT_CDCOL_IS_NULL: u8 = 1 << 0;
-pub const SIFT_CDCOL_KIND_SHIFT: u8 = 1;
-pub const SIFT_CDCOL_KIND_MASK: u8 = 0x03 << SIFT_CDCOL_KIND_SHIFT;
-pub const SIFT_CDCOL_HAS_TAG: u8 = 1 << 3;
-pub const SIFT_CDCOL_KEY_ABSENT: u8 = 1 << 4;
-pub const SIFT_CDCOL_GROUP_REPLACE: u8 = 1 << 5;
-pub const SIFT_CDCOL_FLAGS_KNOWN: u8 = SIFT_CDCOL_IS_NULL
+pub(crate) const SIFT_CDCOL_IS_NULL: u8 = 1 << 0;
+pub(crate) const SIFT_CDCOL_KIND_SHIFT: u8 = 1;
+pub(crate) const SIFT_CDCOL_KIND_MASK: u8 = 0x03 << SIFT_CDCOL_KIND_SHIFT;
+pub(crate) const SIFT_CDCOL_HAS_TAG: u8 = 1 << 3;
+pub(crate) const SIFT_CDCOL_KEY_ABSENT: u8 = 1 << 4;
+pub(crate) const SIFT_CDCOL_GROUP_REPLACE: u8 = 1 << 5;
+pub(crate) const SIFT_CDCOL_FLAGS_KNOWN: u8 = SIFT_CDCOL_IS_NULL
     | SIFT_CDCOL_KIND_MASK
     | SIFT_CDCOL_HAS_TAG
     | SIFT_CDCOL_KEY_ABSENT
     | SIFT_CDCOL_GROUP_REPLACE;
 
 /// `CDDR` (`SIFT_PT_COL_DELTA_DIR`) constants.
-pub const SIFT_CDDIR_MAGIC: u32 = 0x4344_4452; // "CDDR"
-pub const SIFT_CDDIR_VER_BASE: u16 = 1;
-pub const SIFT_CDDIR_VER_V2: u16 = 2;
-pub const SIFT_CDDIR_CHAIN_MASK: u16 = 1;
-pub const SIFT_CDDIR_HDR_SIZE: usize = 48;
-pub const SIFT_CDDIR_ENTRY_SIZE: usize = 32;
-pub const SIFT_CDDIR_MAX_ENTRIES: usize = 250;
-pub const SIFT_CDDIR_FLAT_PAGES: usize = 4;
+pub(crate) const SIFT_CDDIR_MAGIC: u32 = 0x4344_4452; // "CDDR"
+pub(crate) const SIFT_CDDIR_VER_BASE: u16 = 1;
+pub(crate) const SIFT_CDDIR_VER_V2: u16 = 2;
+pub(crate) const SIFT_CDDIR_CHAIN_MASK: u16 = 1;
+pub(crate) const SIFT_CDDIR_HDR_SIZE: usize = 48;
+pub(crate) const SIFT_CDDIR_ENTRY_SIZE: usize = 32;
+pub(crate) const SIFT_CDDIR_MAX_ENTRIES: usize = 250;
 
-pub const SIFT_CDD_FLAG_TID_ONLY: u16 = 1 << 0;
-pub const SIFT_CDD_FLAG_HAS_BATCH: u16 = 1 << 1;
-pub const SIFT_CDD_FLAG_HAS_BLOB: u16 = 1 << 2;
-pub const SIFT_CDD_FLAGS_KNOWN: u16 =
+pub(crate) const SIFT_CDD_FLAG_TID_ONLY: u16 = 1 << 0;
+pub(crate) const SIFT_CDD_FLAG_HAS_BATCH: u16 = 1 << 1;
+pub(crate) const SIFT_CDD_FLAG_HAS_BLOB: u16 = 1 << 2;
+pub(crate) const SIFT_CDD_FLAGS_KNOWN: u16 =
     SIFT_CDD_FLAG_TID_ONLY | SIFT_CDD_FLAG_HAS_BATCH | SIFT_CDD_FLAG_HAS_BLOB;
 
 // ---------------------------------------------------------------------------
 // Bloom helpers matching `src/core/f2/col_delta/col_delta.h`
 // ---------------------------------------------------------------------------
-
-#[inline]
-pub const fn cd_part_bit(part_gen: u64) -> u64 {
-    1u64 << (fib64(part_gen) >> 58)
-}
 
 #[inline]
 pub const fn cd_att_bit(attnum: i16) -> u64 {
@@ -109,11 +95,6 @@ pub const fn cd_att_bit(attnum: i16) -> u64 {
 #[inline]
 pub const fn cd_tid_bit(tid: u64) -> u64 {
     1u64 << (fib64(tid >> 16) >> 58)
-}
-
-#[inline]
-pub const fn cd_chain_mask(bloom: u64) -> u32 {
-    (bloom | (bloom >> 32)) as u32
 }
 
 // ---------------------------------------------------------------------------
@@ -223,7 +204,7 @@ pub struct SiftColDeltaColHdr {
 /// 48-byte `SIFT_PT_COL_DELTA_DIR` (`CDDR` ver 1/2) header.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct SiftColDeltaDirHdr {
+pub(crate) struct SiftColDeltaDirHdr {
     pub magic: u32,
     pub version: u16,
     pub flags: u16,
@@ -509,104 +490,6 @@ fn decode_col_delta_value(
 // ---------------------------------------------------------------------------
 // Snapshot overlay (`ColDeltaPartMap`) & compaction remap
 // ---------------------------------------------------------------------------
-
-/// Per-granule overlay map keyed by `(attnum, row_ordinal)` (newest visible patch wins).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ColDeltaGranMap {
-    pub granule_id: u32,
-    pub attnum_bloom: u64,
-    pub patches: BTreeMap<(i16, u16), ColDeltaPatch>,
-}
-
-/// Snapshot overlay for one immutable part (`SiftColDeltaPartMap`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ColDeltaPartMap {
-    pub part_gen: u64,
-    pub dirty_attnum_bloom: u64,
-    pub dirty_tid_bloom: u64,
-    pub granules: BTreeMap<u32, ColDeltaGranMap>,
-}
-
-impl ColDeltaPartMap {
-    /// Builds a snapshot overlay for `part_gen` from `chain` filtered by `visible(xmin, cid)`.
-    pub fn build_from_chain<F>(chain: &ColDeltaChain, part_gen: u64, mut visible: F) -> Self
-    where
-        F: FnMut(u32, u32) -> bool,
-    {
-        let mut map = Self {
-            part_gen,
-            dirty_attnum_bloom: 0,
-            dirty_tid_bloom: 0,
-            granules: BTreeMap::new(),
-        };
-        for dp in &chain.pages {
-            for r in &dp.records {
-                if r.hdr.part_gen != part_gen || !visible(r.hdr.xmin, r.hdr.cid) {
-                    continue;
-                }
-                map.dirty_tid_bloom |= cd_tid_bit(r.hdr.tid());
-                let gm = map
-                    .granules
-                    .entry(r.hdr.granule_id)
-                    .or_insert_with(|| ColDeltaGranMap {
-                        granule_id: r.hdr.granule_id,
-                        attnum_bloom: 0,
-                        patches: BTreeMap::new(),
-                    });
-                for c in &r.cols {
-                    let bit = cd_att_bit(c.attnum);
-                    map.dirty_attnum_bloom |= bit;
-                    gm.attnum_bloom |= bit;
-                    gm.patches.insert((c.attnum, r.hdr.row_ordinal), c.clone());
-                }
-            }
-        }
-        map
-    }
-
-    #[inline]
-    pub const fn touches(&self, query_attnum_bloom: u64) -> bool {
-        (self.dirty_attnum_bloom & query_attnum_bloom) != 0
-    }
-
-    pub fn find_cell(
-        &self,
-        granule_id: u32,
-        attnum: i16,
-        row_ordinal: u16,
-    ) -> Option<&ColDeltaPatch> {
-        self.granules
-            .get(&granule_id)
-            .and_then(|g| g.patches.get(&(attnum, row_ordinal)))
-    }
-}
-
-/// Remaps records of compacted parts to their new `(part_gen, granule_id, row_ordinal)`
-/// destinations (`sift_col_delta_compact_carry`), dropping records whose target row vanished.
-pub fn remap_col_delta_records<F>(
-    chain: &ColDeltaChain,
-    rewritten_gens: &HashSet<u64>,
-    mut locate: F,
-) -> Vec<ColDeltaRecord>
-where
-    F: FnMut(u64) -> Option<(u64, u32, u16)>,
-{
-    let mut out = Vec::new();
-    for dp in &chain.pages {
-        for r in &dp.records {
-            if !rewritten_gens.contains(&r.hdr.part_gen) {
-                out.push(r.clone());
-            } else if let Some((new_gen, new_gran, new_row)) = locate(r.hdr.tid()) {
-                let mut remapped = r.clone();
-                remapped.hdr.part_gen = new_gen;
-                remapped.hdr.granule_id = new_gran;
-                remapped.hdr.row_ordinal = new_row;
-                out.push(remapped);
-            }
-        }
-    }
-    out
-}
 
 /// ZigZag-encodes a signed 64-bit delta into unsigned space (`col_delta_types.rs:zigzag`).
 #[inline]

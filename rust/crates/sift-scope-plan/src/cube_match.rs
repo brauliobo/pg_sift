@@ -17,7 +17,7 @@ use crate::spec::{
 
 /// Result of compiling a matched scope query against its [`ScopeLayout`].
 #[derive(Clone, PartialEq, Debug)]
-pub enum CubeMatchResult {
+pub(crate) enum CubeMatchResult {
     /// Answered directly from stored summary cubes.
     Cube(ScopeSpec),
     /// Answered directly from the summary Top-K newest-rows ring.
@@ -27,7 +27,11 @@ pub enum CubeMatchResult {
 }
 
 /// Attempts to compile `ir` into a summary cube or Top-K ring [`ScopeSpec`].
-pub fn match_scope_cube(ir: &QueryIr, m: &ScopeMatch, layout: &ScopeLayout) -> CubeMatchResult {
+pub(crate) fn match_scope_cube(
+    ir: &QueryIr,
+    m: &ScopeMatch,
+    layout: &ScopeLayout,
+) -> CubeMatchResult {
     let Some(fact) = ir.rel(m.fact_rel) else {
         return CubeMatchResult::NotCube {
             slug: RefusalSlug::Scope,

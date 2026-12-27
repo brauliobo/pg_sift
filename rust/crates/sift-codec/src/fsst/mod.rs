@@ -12,15 +12,13 @@ use sift_host::SiftError;
 
 use crate::{corrupt, fib64, put_u32_le, read_u32_le};
 
-pub use chunk::{
-    CENC_STR_FSST, FSST_CHECKPOINT_MAGIC, FSST_CHECKPOINT_ROWS, FsstChunk, encode_fsst_chunk,
-};
+pub use chunk::{FsstChunk, encode_fsst_chunk};
 
 pub const FSST_MAX_SYMBOLS: usize = 255;
 pub const FSST_ESCAPE: u8 = 255;
 pub const FSST_SYMBOL_BYTES: usize = 8;
 pub const FSST_SLACK: usize = 8;
-pub const FSST_SAMPLE_BYTES: usize = 16_384;
+pub(crate) const FSST_SAMPLE_BYTES: usize = 16_384;
 pub const FSST_BUCKETS: usize = 512;
 
 const GENERATIONS: usize = 5;
@@ -244,23 +242,6 @@ impl FsstTable {
             i += usize::from(self.len[usize::from(code)]);
         }
         out.len() - start
-    }
-
-    /// Encodes the guaranteed-safe prefix of `prefix` (`sift_fsst_encode_safe_prefix`).
-    pub fn encode_safe_prefix(&self, prefix: &[u8]) -> (Vec<u8>, usize) {
-        let mut out = Vec::with_capacity(prefix.len());
-        let plen = prefix.len();
-        let mut i = 0usize;
-        while i < plen && i + usize::from(self.maxlen[usize::from(prefix[i])]) <= plen {
-            let w = load_le_bytes(&prefix[i..]);
-            let code = self.longest(w, plen - i);
-            out.push(code);
-            if code == FSST_ESCAPE {
-                out.push(prefix[i]);
-            }
-            i += usize::from(self.len[usize::from(code)]);
-        }
-        (out, i)
     }
 
     /// Serializes the symbol table to `out` padded to 8 bytes (`sift_fsst_put_table`).

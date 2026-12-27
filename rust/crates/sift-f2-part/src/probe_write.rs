@@ -98,30 +98,6 @@ pub fn probe_same_tid_end(entries: &[ProbeEntryC], start: usize, limit: usize) -
     next
 }
 
-/// Packs `(tid, part_slot)` into a sortable `u64` (`sift_heap_probe_add`).
-#[inline]
-pub const fn probe_pack_entry(tid: u64, part_slot: u16) -> u64 {
-    (tid << 16) | (part_slot as u64)
-}
-
-/// Unpacks `(tid, part_slot)` from a packed `u64`.
-#[inline]
-pub const fn probe_unpack_entry(packed: u64) -> (u64, u16) {
-    (packed >> 16, packed as u16)
-}
-
-/// Encodes a packed `u64` into an order-preserving signed `i64` for PG tuplesort.
-#[inline]
-pub const fn probe_sort_key_i64(packed: u64) -> i64 {
-    (packed ^ (1u64 << 63)) as i64
-}
-
-/// Decodes a tuplesort signed `i64` back to a packed `u64`.
-#[inline]
-pub const fn probe_unsort_key_i64(key: i64) -> u64 {
-    (key as u64) ^ (1u64 << 63)
-}
-
 /// Coalesces consecutive non-skipped granules into scan runs of at most
 /// `batch_granules` (`offer_part` in `write.c`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

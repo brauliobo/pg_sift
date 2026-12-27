@@ -11,7 +11,7 @@ use crate::lineage::{
 /// One tracked granule relocation span mapping original granule range `orig..orig+ng`
 /// to its current location `cur..cur+ng`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct RelocSpan {
+pub(crate) struct RelocSpan {
     pub orig: u32,
     pub cur: u32,
     pub ng: u32,
@@ -121,7 +121,7 @@ pub const fn event_pure_for_scope(
 /// Returns whether a part generation surviving in the planned map is stale
 /// (either retired or produced by an event whose output is not in `added_set`).
 #[inline]
-pub fn handoff_gen_stale(
+pub(crate) fn handoff_gen_stale(
     retired_set: &HashSet<u64>,
     produced_set: &HashSet<u64>,
     added_set: &HashSet<u64>,
@@ -135,7 +135,7 @@ pub fn handoff_gen_stale(
 /// Partitions `added_gens` into produced parts (`nprod`) and indices of extra
 /// added parts. Returns `None` if `nprod == 0` or an unproduced part appears
 /// when `!allow_extra`.
-pub fn split_handoff_added(
+pub(crate) fn split_handoff_added(
     added_gens: &[u64],
     produced_set: &HashSet<u64>,
     allow_extra: bool,

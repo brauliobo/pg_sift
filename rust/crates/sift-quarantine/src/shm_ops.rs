@@ -62,7 +62,7 @@ const fn quar_next(p: usize) -> usize {
 }
 
 /// Probes the open-addressed `index[QUAR_HASH_SLOTS]` table for `key`.
-pub fn shm_probe<T: QuarSlot>(index: &[u16], entries: &[T], key: QuarKey) -> usize {
+pub(crate) fn shm_probe<T: QuarSlot>(index: &[u16], entries: &[T], key: QuarKey) -> usize {
     let mut p = key.hash_slot();
     while index[p] != 0 && !entries[(index[p] - 1) as usize].same_file(key) {
         p = quar_next(p);
@@ -392,11 +392,6 @@ impl QuarBackendState {
     /// Drains all queued persistence asks at transaction end.
     pub fn drain_asks(&mut self) -> Vec<PersistAskItem> {
         core::mem::take(&mut self.asks)
-    }
-
-    #[inline]
-    pub fn ask_count(&self) -> usize {
-        self.asks.len()
     }
 }
 

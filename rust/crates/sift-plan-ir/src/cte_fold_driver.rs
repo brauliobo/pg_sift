@@ -6,9 +6,9 @@ use crate::pg_ast::{
 };
 
 /// Fold mode matching `FoldMode` in `src/agg/plan/cte_read_fold.c`.
-pub const FOLD_MODE_BEST_EFFORT: u8 = 0;
-pub const FOLD_MODE_REQUIRED: u8 = 1;
-pub const FOLD_MODE_SPINE: u8 = 2;
+pub(crate) const FOLD_MODE_BEST_EFFORT: u8 = 0;
+pub(crate) const FOLD_MODE_REQUIRED: u8 = 1;
+pub(crate) const FOLD_MODE_SPINE: u8 = 2;
 
 /// Output of `run_query_own_raises`.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

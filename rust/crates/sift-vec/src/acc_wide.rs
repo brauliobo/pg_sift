@@ -5,12 +5,11 @@
 
 use sift_host::SiftError;
 
-use crate::float_ord::{PgWireDigits, wide_to_pg_digits};
 use crate::fsum::RawAcc32;
 use crate::vec::Num256;
 
 /// Sentinel top limb marking a 192-bit `AccWide` sum as `NaN` (`AGGW_NAN = PG_INT64_MIN`).
-pub const AGGW_NAN: i64 = i64::MIN;
+pub(crate) const AGGW_NAN: i64 = i64::MIN;
 
 /// Exact 192-bit two's complement signed accumulator for derived numeric products
 /// (`AGGA_SUM_WIDE`, `src/agg/ffi.h`).
@@ -36,7 +35,7 @@ impl AccWide {
     }
 
     #[inline]
-    pub fn set_nan(&mut self) {
+    pub(crate) fn set_nan(&mut self) {
         self.l2 = AGGW_NAN;
     }
 
@@ -116,14 +115,6 @@ impl AccWide {
         }
     }
 
-    pub fn to_pg_digits(&self, scale: u16) -> PgWireDigits {
-        if self.is_nan() {
-            PgWireDigits::nan()
-        } else {
-            wide_to_pg_digits(self.l0, self.l1, self.l2, scale)
-        }
-    }
-
     pub const fn to_raw32(&self) -> RawAcc32 {
         RawAcc32 {
             n: self.count,
@@ -183,7 +174,7 @@ impl WelfordAcc {
     };
 
     #[inline]
-    pub const fn overflowed(&self) -> bool {
+    pub(crate) const fn overflowed(&self) -> bool {
         (self.flags & MOM_OVERFLOW) != 0
     }
 
@@ -235,11 +226,6 @@ impl WelfordAcc {
         self.n += other.n;
         self.sx = sx;
         self.sxx = sxx;
-    }
-
-    /// Returns `true` when `Sx` or `Sxx` has overflowed or could overflow upon merging.
-    pub fn may_overflow(&self) -> bool {
-        self.overflowed() || !(self.sx.abs() < 2.0f64.powi(400) && self.sxx < 2.0f64.powi(800))
     }
 
     /// Computes final variance or stddev (`sift_mom_final`), returning `Ok(None)` for SQL NULL.

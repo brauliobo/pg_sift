@@ -1,6 +1,6 @@
 //! Pure-Rust maintenance step, RSS trim, blocker, hold-tracker, and backoff policies.
 
-use crate::types::{MaintKind, MaintMode, PacerTier, SkipReason, StepOutcome};
+use crate::types::{MaintMode, PacerTier, SkipReason, StepOutcome};
 
 /// RSS trim action chosen by [`decide_rss_trim`].
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -86,7 +86,7 @@ pub const fn pg_sqlstate(code: &[u8; 5]) -> i32 {
 }
 
 /// SQLSTATE category mask (first 2 characters = low 12 bits).
-pub const fn pg_sqlstate_category(code: i32) -> i32 {
+pub(crate) const fn pg_sqlstate_category(code: i32) -> i32 {
     code & 0x0FFF
 }
 
@@ -358,7 +358,7 @@ impl BackendRelHoldTable {
 }
 
 /// Capacity of the nested database-drain hold stack (`HELD_MAX`).
-pub const DRAIN_HELD_MAX: usize = 8;
+pub(crate) const DRAIN_HELD_MAX: usize = 8;
 
 /// Per-backend nested DB-drain hold stack (`core/maint/drain.c`).
 #[derive(Clone, Debug, Default)]
@@ -453,9 +453,4 @@ pub const fn maint_pool_name(pid: i32, live_pool: u8, tier: u32) -> &'static str
         tier == PacerTier::P0 as u32
     };
     if is_fast { "fast" } else { "heavy" }
-}
-
-/// Checks if a step kind requires an active snapshot (`claim->kind != SIFT_MK_QUARANTINE_MARK`).
-pub const fn step_needs_snapshot(kind: u32) -> bool {
-    kind != MaintKind::QuarantineMark as u32
 }

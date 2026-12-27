@@ -9,19 +9,15 @@ use crate::two_preagg::par_reduce::{
     filter_bin_aggs, group_dist_aggs, scale_f64_acc, scale_i128_parts,
 };
 
-pub const VEC_LEN: u32 = sift_vec::VEC_LEN as u32;
+pub(crate) const VEC_LEN: u32 = sift_vec::VEC_LEN as u32;
 
 pub use sift_abi::agg::{SAGG_C_F64, SAGG_COUNT_DISTINCT, SAGG_SUM};
 
-pub const DIST_SRC_NONE: u8 = 0;
-pub const DIST_SRC_DIM: u8 = 1;
-pub const DIST_SRC_ZONE_CONST: u8 = 2;
-pub const DIST_SRC_LIST: u8 = 3;
+pub(crate) const DIST_SRC_NONE: u8 = 0;
+pub(crate) const DIST_SRC_ZONE_CONST: u8 = 2;
+pub(crate) const DIST_SRC_LIST: u8 = 3;
 
 pub const SIFT_AGG_FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
-
-pub const SIFT_PPASS_NONE: u32 = 0;
-pub const SIFT_PPASS_FULL: u32 = 1;
 
 /// Pure 24-byte accumulator value matching C `AggAcc`.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

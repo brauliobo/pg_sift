@@ -40,7 +40,7 @@ pub const fn is_float_sum_avg_agg_oid(aggfnoid: u32) -> bool {
 }
 
 /// PostgreSQL `fmgroids.h` OIDs for `jsonb_to_record` / `jsonb_to_recordset`.
-pub const fn is_jsonb_record_srf_oid(funcid: u32) -> bool {
+pub(crate) const fn is_jsonb_record_srf_oid(funcid: u32) -> bool {
     matches!(funcid, 3490 | 3491)
 }
 

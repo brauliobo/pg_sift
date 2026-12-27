@@ -18,7 +18,7 @@ use sift_abi::pg::INT8OID;
 use sift_abi::pg::NUMERICOID;
 use sift_abi::pg::TIMESTAMPOID;
 use sift_abi::pg::TIMESTAMPTZOID;
-pub const PAR_SIGN_FLIP: u64 = 1u64 << 63;
+pub(crate) const PAR_SIGN_FLIP: u64 = 1u64 << 63;
 
 const FSUM_BITS: i32 = 26;
 const FSUM_MASK: u128 = (1u128 << FSUM_BITS) - 1;
@@ -125,7 +125,7 @@ pub const fn grp_agg_words(
 
 /// Iterates set bits in `active[..]` for rows `< n`, calling `f(row_idx, compact_idx)`.
 #[inline]
-pub fn for_each_active_row<F>(n: u32, active: &[u64], mut f: F)
+pub(crate) fn for_each_active_row<F>(n: u32, active: &[u64], mut f: F)
 where
     F: FnMut(usize, usize),
 {

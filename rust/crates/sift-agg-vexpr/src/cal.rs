@@ -12,30 +12,30 @@ pub use sift_abi::pg::USECS_PER_DAY;
 /// Microseconds per hour.
 pub use sift_abi::pg::USECS_PER_HOUR;
 /// Microseconds per minute.
-pub const USECS_PER_MINUTE: i64 = 60_000_000;
+pub(crate) const USECS_PER_MINUTE: i64 = 60_000_000;
 /// Microseconds per second.
-pub const USECS_PER_SECOND: i64 = 1_000_000;
+pub(crate) const USECS_PER_SECOND: i64 = 1_000_000;
 /// Minimum valid PostgreSQL timestamp (`4713-01-01 BC` in us since `2000-01-01`).
 pub const MIN_TS_US: i64 = -211_813_488_000_000_000;
 /// Exclusive upper bound of valid PostgreSQL timestamps (`294277-01-01 AD`).
 pub const END_TS_US: i64 = 9_223_371_331_200_000_000;
 /// Offset from Unix epoch (1970-01-01) to PostgreSQL epoch (2000-01-01) in microseconds.
-pub const PG_EPOCH_UNIX_US: i64 = 946_684_800_000_000;
+pub(crate) const PG_EPOCH_UNIX_US: i64 = 946_684_800_000_000;
 /// Offset from Unix epoch (1970-01-01) to PostgreSQL epoch (2000-01-01) in seconds.
-pub const PG_EPOCH_UNIX_S: i64 = 946_684_800;
+pub(crate) const PG_EPOCH_UNIX_S: i64 = 946_684_800;
 /// Minimum date (days since 2000-01-01) convertible to a valid PostgreSQL timestamp.
-pub const DATE_TS_FIRST: i32 = -2_451_545;
+pub(crate) const DATE_TS_FIRST: i32 = -2_451_545;
 /// Exclusive upper bound of dates convertible to a valid PostgreSQL timestamp.
-pub const DATE_TS_END: i32 = 106_751_983;
+pub(crate) const DATE_TS_END: i32 = 106_751_983;
 
 /// PostgreSQL `-Infinity` timestamp sentinel.
 pub const TS_NEG_INF: i64 = i64::MIN;
 /// PostgreSQL `+Infinity` timestamp sentinel.
 pub const TS_POS_INF: i64 = i64::MAX;
 /// PostgreSQL `-Infinity` date sentinel.
-pub const DATE_NEG_INF: i32 = i32::MIN;
+pub(crate) const DATE_NEG_INF: i32 = i32::MIN;
 /// PostgreSQL `+Infinity` date sentinel.
-pub const DATE_POS_INF: i32 = i32::MAX;
+pub(crate) const DATE_POS_INF: i32 = i32::MAX;
 
 const DAYS_TO_0000_03_01: i32 = 730_425;
 const BIAS_LIMIT: u64 = 300_000_000_000_000_000;
@@ -95,7 +95,7 @@ impl VxField {
     }
 
     #[inline]
-    pub const fn keeps_infinity(self) -> bool {
+    pub(crate) const fn keeps_infinity(self) -> bool {
         matches!(self, Self::Year | Self::Epoch)
     }
 }
@@ -117,12 +117,12 @@ pub struct ZoneOff {
 
 impl ZoneOff {
     /// UTC zone (constant offset 0).
-    pub fn utc() -> Self {
+    pub(crate) fn utc() -> Self {
         Self::fixed_secs(0)
     }
 
     /// Fixed-offset zone (positive east of UTC, e.g. `+3600` for UTC+1, `-18000` for UTC-5).
-    pub fn fixed_secs(offset_secs: i64) -> Self {
+    pub(crate) fn fixed_secs(offset_secs: i64) -> Self {
         Self {
             pieces: vec![ZonePiece {
                 from_us: i64::MIN,
@@ -138,10 +138,6 @@ impl ZoneOff {
             return Self::utc();
         }
         Self { pieces }
-    }
-
-    pub fn pieces(&self) -> &[ZonePiece] {
-        &self.pieces
     }
 
     /// Index of the piece containing UTC instant `t` (clamped to first/last piece).
@@ -161,7 +157,7 @@ impl ZoneOff {
 
     /// Offset in microseconds at UTC instant `instant_us` (`zone_offset_at`).
     #[inline]
-    pub fn offset_at(&self, instant_us: i64) -> i64 {
+    pub(crate) fn offset_at(&self, instant_us: i64) -> i64 {
         self.pieces[self.piece_index(instant_us)].offset_us
     }
 
@@ -170,7 +166,7 @@ impl ZoneOff {
     /// Mirrors PostgreSQL `DetermineTimeZoneOffset`:
     /// - Fall-back overlap (local time names two instants): picks the later piece.
     /// - Spring-forward gap (local time names no instant): picks the offset before the change.
-    pub fn local_offset(&self, local_us: i64) -> i64 {
+    pub(crate) fn local_offset(&self, local_us: i64) -> i64 {
         let n = self.pieces.len();
         let near = self.piece_index(local_us);
         let first = near.saturating_sub(2);
@@ -197,17 +193,17 @@ impl ZoneOff {
 }
 
 #[inline]
-pub const fn is_special_ts(v: i64) -> bool {
+pub(crate) const fn is_special_ts(v: i64) -> bool {
     v == TS_NEG_INF || v == TS_POS_INF
 }
 
 #[inline]
-pub const fn is_special_date(v: i32) -> bool {
+pub(crate) const fn is_special_date(v: i32) -> bool {
     v == DATE_NEG_INF || v == DATE_POS_INF
 }
 
 #[inline]
-pub const fn is_valid_timestamp(ts: i64) -> bool {
+pub(crate) const fn is_valid_timestamp(ts: i64) -> bool {
     ts >= MIN_TS_US && ts < END_TS_US
 }
 
@@ -216,7 +212,7 @@ pub const fn is_valid_timestamp(ts: i64) -> bool {
 ///
 /// Astronomical year numbering is returned (`0` = 1 BCE, `-1` = 2 BCE, `1` = 1 CE).
 #[inline]
-pub const fn civil_from_days(days: i32) -> (i32, i32, i32) {
+pub(crate) const fn civil_from_days(days: i32) -> (i32, i32, i32) {
     let z = days.wrapping_add(DAYS_TO_0000_03_01);
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = z - era * 146_097;
@@ -232,7 +228,7 @@ pub const fn civil_from_days(days: i32) -> (i32, i32, i32) {
 /// Branchless Howard Hinnant inverse: PostgreSQL days since `2000-01-01` from
 /// astronomical `(year, month 1..=12, day 1..=31)` (`days_from_civil`).
 #[inline]
-pub const fn days_from_civil(year: i32, month: i32, day: i32) -> i32 {
+pub(crate) const fn days_from_civil(year: i32, month: i32, day: i32) -> i32 {
     let yy = year - if month <= 2 { 1 } else { 0 };
     let era = if yy >= 0 { yy } else { yy - 399 } / 400;
     let yoe = yy - era * 400;

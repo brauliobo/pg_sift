@@ -18,7 +18,7 @@ pub use sift_abi::col::{SIFT_COLD_ASTEXT, SIFT_COLD_DERIVED, SIFT_COLD_LOSSY};
 
 pub use sift_abi::format::SIFT_PDIM_NULLFLAG;
 pub const SIFT_PMEAS_NUM64: u8 = 2;
-pub const SIFT_PSK_KLL: u8 = 4;
+pub(crate) const SIFT_PSK_KLL: u8 = 4;
 
 pub use sift_abi::agg::{
     SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_GEN_PG, SAGG_MAX, SAGG_MIN, SAGG_SUM,
@@ -54,12 +54,12 @@ pub struct ColDefInfo {
 
 impl ColDefInfo {
     #[inline]
-    pub const fn is_wide(self) -> bool {
+    pub(crate) const fn is_wide(self) -> bool {
         self.lanes > 1
     }
 
     #[inline]
-    pub const fn has_kinds(self) -> bool {
+    pub(crate) const fn has_kinds(self) -> bool {
         self.store != SIFT_COLS_VAR
             && self.has_path
             && self.lane == 0
@@ -67,7 +67,7 @@ impl ColDefInfo {
     }
 
     #[inline]
-    pub const fn is_plain(self) -> bool {
+    pub(crate) const fn is_plain(self) -> bool {
         self.parent < 0
             && self.lane == 0
             && !self.is_wide()
@@ -76,14 +76,14 @@ impl ColDefInfo {
     }
 
     #[inline]
-    pub const fn is_path_scalar(self) -> bool {
+    pub(crate) const fn is_path_scalar(self) -> bool {
         self.kind == SIFT_COLK_SCALAR
             && self.has_kinds()
             && (self.flags & (SIFT_COLD_LOSSY | SIFT_COLD_ASTEXT)) == 0
     }
 
     #[inline]
-    pub const fn is_path_astext_scalar(self) -> bool {
+    pub(crate) const fn is_path_astext_scalar(self) -> bool {
         self.kind == SIFT_COLK_SCALAR
             && self.store == SIFT_COLS_STR
             && self.col_type == SIFT_COLT_TEXT

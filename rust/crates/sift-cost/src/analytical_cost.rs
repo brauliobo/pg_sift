@@ -14,9 +14,9 @@ use crate::model::{
 };
 use crate::price::{SIFT_AGG_GROUP_HEADROOM, SIFT_AGG_SPILL_ROW_FIXED, SIFT_AGG_SPILL_VALUE_BYTES};
 
-pub const SIFT_AGG_CARD_TRUST: f64 = 0.5;
-pub const SIFT_TWO_SHARED_SAVINGS_FRAC: f64 = 0.45;
-pub const SIFT_CORR_CLUSTERED: f64 = 0.7;
+pub(crate) const SIFT_AGG_CARD_TRUST: f64 = 0.5;
+pub(crate) const SIFT_TWO_SHARED_SAVINGS_FRAC: f64 = 0.45;
+pub(crate) const SIFT_CORR_CLUSTERED: f64 = 0.7;
 
 /// Exact hash-group spill cost matching `src/agg/cost/spill.c`.
 #[allow(clippy::too_many_arguments)]
@@ -145,7 +145,7 @@ pub fn two_dim_floor_extra(
 
 /// Yao granule survival probability for a scattered predicate (`yao_share`).
 #[inline]
-pub fn yao_share(sel: f64, granule_rows: f64) -> f64 {
+pub(crate) fn yao_share(sel: f64, granule_rows: f64) -> f64 {
     if sel >= 1.0 {
         1.0
     } else {
@@ -347,7 +347,7 @@ pub fn scale_discount_exact(total: f64, sum: f64, disc: f64) -> f64 {
 
 /// Cold sequential-scan discount (`seq_cold_discount`).
 #[inline]
-pub fn seq_cold_discount_exact(pages: f64, spc_seq: f64, params: &PgCostParams) -> f64 {
+pub(crate) fn seq_cold_discount_exact(pages: f64, spc_seq: f64, params: &PgCostParams) -> f64 {
     (1.0 - cold_share(pages, params)) * pages * spc_seq
 }
 

@@ -1,32 +1,20 @@
 //! Shredder schema descriptors, node tree, and column/group metadata matching
 //! `src/col/shred/shred.h`, `src/col/shred/ffi.h`, and `src/col/api/leaf.h`.
 
-use core::cmp::Ordering;
-
 use crate::jsonb::cmp_jsonb_key;
 
 /// Maximum byte length of a `paths = '...'` specification (`SIFT_SHRED_MAX_SPEC_BYTES`).
-pub const MAX_SPEC_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_SPEC_BYTES: usize = 64 * 1024;
 /// Maximum number of shredded leaf columns (`SIFT_SHRED_MAX_COLS = SIFT_F2_MAX_COLS`).
-pub const MAX_COLS: usize = 1024;
+pub(crate) const MAX_COLS: usize = 1024;
 /// Maximum number of groups including root (`SIFT_SHRED_MAX_GROUPS`).
-pub const MAX_GROUPS: usize = 256;
+pub(crate) const MAX_GROUPS: usize = 256;
 /// Maximum steps in a single declared path (`SIFT_SHRED_MAX_STEPS`).
-pub const MAX_STEPS: usize = 16;
+pub(crate) const MAX_STEPS: usize = 16;
 /// Default max bytes for a `text` / `astext` leaf (`SIFT_SHRED_DEFAULT_TEXT`).
-pub const DEFAULT_TEXT_LEN: u32 = 255;
+pub(crate) const DEFAULT_TEXT_LEN: u32 = 255;
 /// Maximum allowed `text(N)` length (`SIFT_SHRED_MAX_TEXT`).
-pub const MAX_TEXT_LEN: u32 = 1024 * 1024;
-/// Default per-document element budget across lists/maps (`SIFT_SHRED_DEFAULT_ELEMS`).
-pub const DEFAULT_MAX_ELEMS: u32 = 1 << 20;
-/// Default per-document text byte budget (`SIFT_SHRED_DEFAULT_BYTES`).
-pub const DEFAULT_MAX_BYTES: u32 = 16 << 20;
-/// Default max distinct wildcard map keys (`SIFT_SHRED_DEFAULT_KEYS`).
-pub const DEFAULT_MAX_KEYS: u32 = 65_536;
-/// Maximum byte length of a wildcard map key (`SIFT_SHRED_MAX_KEY_BYTES`).
-pub const MAX_KEY_BYTES: u32 = 255;
-/// Sentinel key ID when a wildcard key exceeds dictionary limits (`SIFT_SHRED_NO_KEY`).
-pub const NO_KEY: u32 = u32::MAX;
+pub(crate) const MAX_TEXT_LEN: u32 = 1024 * 1024;
 
 /// Declared scalar leaf type (`SiftShredType` in `src/col/shred/shred.h`).
 #[repr(u8)]
@@ -60,7 +48,7 @@ impl ShredType {
     }
 
     /// Parses any SQL alias accepted by `src/col/shred/spec.c` (ASCII case-insensitive).
-    pub fn from_type_name(name: &str) -> Option<Self> {
+    pub(crate) fn from_type_name(name: &str) -> Option<Self> {
         if name.eq_ignore_ascii_case("bool") || name.eq_ignore_ascii_case("boolean") {
             Some(Self::Bool)
         } else if name.eq_ignore_ascii_case("int2") || name.eq_ignore_ascii_case("smallint") {
@@ -97,44 +85,6 @@ impl ShredType {
             Self::Int2 | Self::Int4 | Self::Int8 | Self::Float4 | Self::Float8
         )
     }
-
-    #[inline]
-    pub const fn is_integral(self) -> bool {
-        matches!(self, Self::Int2 | Self::Int4 | Self::Int8)
-    }
-
-    #[inline]
-    pub const fn is_float(self) -> bool {
-        matches!(self, Self::Float4 | Self::Float8)
-    }
-}
-
-/// Slot or list state (`SiftShredState` in `src/col/shred/shred.h`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub enum ShredState {
-    #[default]
-    Absent = 0,
-    Null = 1,
-    Value = 2,
-    Overflow = 3,
-}
-
-/// Column/slot type tag (`SIFT_COLTAG_*` in `src/col/api/leaf.h`).
-#[repr(u8)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
-pub enum ColTag {
-    #[default]
-    Unknown = 0,
-    String = 1,
-    Number = 2,
-    Boolean = 3,
-    Object = 4,
-    Array = 5,
-    None = 6,
-    JNull = 7,
-    Unsure = 8,
-    RootKey = 9,
 }
 
 /// Overflow reason bitflags (`SIFT_SHRED_OVF_*` in `src/col/shred/shred.h`).
@@ -195,7 +145,7 @@ pub enum NodeKind {
 
 impl NodeKind {
     #[inline]
-    pub const fn noun(self) -> &'static str {
+    pub(crate) const fn noun(self) -> &'static str {
         match self {
             Self::Obj => "an object",
             Self::List => "an array",
@@ -248,7 +198,7 @@ impl ShredNode {
 
     /// Binary-searches `self.members` for `key` using PostgreSQL JSONB `(len, bytes)` order
     /// (`find_member` in `src/col/shred/spec.c`).
-    pub fn find_member_index(&self, key: &[u8]) -> Result<usize, usize> {
+    pub(crate) fn find_member_index(&self, key: &[u8]) -> Result<usize, usize> {
         self.members
             .binary_search_by(|m| cmp_jsonb_key(m.key.as_bytes(), key))
     }
@@ -259,31 +209,6 @@ impl ShredNode {
         self.find_member_index(key)
             .ok()
             .map(|idx| &self.members[idx].node)
-    }
-
-    /// Matches a sequence of path segments (`"[]"` for array element, `"*"` for wildcard key,
-    /// or literal object key) against this schema subtree.
-    pub fn match_segments(&self, segments: &[&str]) -> Option<&ShredNode> {
-        let mut cur = self;
-        for &seg in segments {
-            match cur.kind {
-                NodeKind::Obj => {
-                    cur = cur.find_member(seg.as_bytes())?;
-                }
-                NodeKind::List => {
-                    if seg != "[]" {
-                        return None;
-                    }
-                    cur = cur.elem.as_deref()?;
-                }
-                NodeKind::Map => {
-                    // Wildcard matches either literal "*" or any concrete member key.
-                    cur = cur.elem.as_deref()?;
-                }
-                NodeKind::Leaf => return None,
-            }
-        }
-        Some(cur)
     }
 }
 
@@ -302,45 +227,5 @@ impl ShredSpec {
     #[inline]
     pub fn deparse(&self) -> &str {
         &self.canonical
-    }
-
-    /// Returns the 64-bit `sift_term_hash64` fingerprint of `self.canonical`.
-    #[inline]
-    pub const fn fingerprint(&self) -> u64 {
-        self.fingerprint
-    }
-
-    /// Looks up a declared leaf column by canonical flat path.
-    pub fn find_col(&self, path: &str) -> Option<usize> {
-        self.cols.iter().position(|c| c.name == path)
-    }
-
-    /// Looks up a declared group by canonical group path (`""` for root).
-    pub fn find_group(&self, path: &str) -> Option<usize> {
-        self.groups.iter().position(|g| g.name == path)
-    }
-
-    /// Matches a path of segments against the root schema tree.
-    pub fn match_path(&self, segments: &[&str]) -> Option<&ShredNode> {
-        self.root.match_segments(segments)
-    }
-
-    /// Returns `true` if `g` is a descendant of (or equal to) `ancestor`.
-    pub fn group_is_descendant(&self, mut g: usize, ancestor: usize) -> bool {
-        loop {
-            if g == ancestor {
-                return true;
-            }
-            match self.groups.get(g).and_then(|gd| gd.parent) {
-                Some(p) => g = p,
-                None => return false,
-            }
-        }
-    }
-
-    /// Compares two keys using PostgreSQL JSONB `(len, bytes)` order.
-    #[inline]
-    pub fn cmp_key(a: &[u8], b: &[u8]) -> Ordering {
-        cmp_jsonb_key(a, b)
     }
 }

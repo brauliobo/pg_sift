@@ -3,11 +3,11 @@
 //! 100% safe Rust (`#![forbid(unsafe_code)]`), zero `mul_add`, zero PG callbacks.
 
 pub use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
-use sift_vec::{ELEM_KIND_JNULL, VEC_LEN, VEC_WORDS};
+use sift_vec::{ELEM_KIND_JNULL, VEC_WORDS};
 
 /// `SIFT_ELEM_KIND_JNULL` constant (`src/agg/vec.h`).
 pub const SIFT_ELEM_KIND_JNULL: i64 = ELEM_KIND_JNULL;
-pub const SIFT_GATHER_NONE: u32 = u32::MAX;
+pub(crate) const SIFT_GATHER_NONE: u32 = u32::MAX;
 
 /// Evaluates `sift_f2_unnest_drop_failed` bitmask logic over `n` rows (`unnest/rows.c`).
 /// Returns the updated active row count.
@@ -460,9 +460,5 @@ impl XTestEngine {
         if self.keep.len() < need {
             self.keep.resize(need, 0);
         }
-    }
-
-    pub const fn vec_len() -> usize {
-        VEC_LEN
     }
 }

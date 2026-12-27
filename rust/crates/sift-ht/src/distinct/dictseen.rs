@@ -43,7 +43,7 @@ impl<'a> DictSrc<'a> {
     }
 
     #[inline]
-    pub fn total_bytes(&self) -> usize {
+    pub(crate) fn total_bytes(&self) -> usize {
         self.offsets
             .last()
             .copied()
@@ -116,11 +116,6 @@ impl DictSeen {
     #[inline]
     pub const fn count(&self) -> u64 {
         self.ht_used as u64
-    }
-
-    #[inline]
-    pub const fn has_emitted(&self) -> bool {
-        self.emitted
     }
 
     /// Total resident heap bytes held by `DictSeen`.

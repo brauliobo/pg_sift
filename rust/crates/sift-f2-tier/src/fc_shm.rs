@@ -2,17 +2,15 @@
 //! (`src/col/f2/tier/filecache.c`) and curl/policy/maint helpers.
 
 use crate::cache::{fc_key_hash, fc_shard_and_home};
-use crate::policy::SIFT_TIER_CACHE_CHUNK;
 use crate::s3::{parse_content_range_full, retryable_http_status};
 use crate::wire::RemoteRange;
 
-pub const FC_SHARDS: usize = 32;
-pub const FC_SLOTS_PER_SHARD: usize = 256;
+pub(crate) const FC_SHARDS: usize = 32;
 pub const FC_DIR_COUNT: usize = 32;
 pub const FC_DIR_CAP: usize = 480;
-pub const FC_TRAILER_LEN: u64 = 8;
+pub(crate) const FC_TRAILER_LEN: u64 = 8;
 
-pub const FC_STATE_EMPTY: u8 = 0;
+pub(crate) const FC_STATE_EMPTY: u8 = 0;
 pub const FC_STATE_LIVE: u8 = 1;
 pub const FC_STATE_TOMB: u8 = 2;
 pub const FC_STATE_EVICTING: u8 = 3;
@@ -82,7 +80,7 @@ pub struct FcEvictOut {
     pub seg_id: u32,
 }
 
-pub fn fc_dir_find(dirs: &[FcDirState], dir_hash: u64) -> Option<usize> {
+pub(crate) fn fc_dir_find(dirs: &[FcDirState], dir_hash: u64) -> Option<usize> {
     dirs.iter().position(|d| d.in_use && d.dir_hash == dir_hash)
 }
 
@@ -497,11 +495,11 @@ pub fn fc_shard_remove_seg(
 // Curl HTTP header & retry policy helpers (`src/col/f2/tier/curl.c`)
 // ---------------------------------------------------------------------------
 
-pub const CURL_BACKOFF_FIRST_MS: i64 = 100;
-pub const CURL_BACKOFF_MAX_MS: i64 = 5000;
-pub const CURL_FLOOR_SECS: i64 = 60;
-pub const CURL_FLOOR_BYTES_PER_SEC: u64 = 256 << 10;
-pub const CURL_CLEANUP_SECS: i64 = 10;
+pub(crate) const CURL_BACKOFF_FIRST_MS: i64 = 100;
+pub(crate) const CURL_BACKOFF_MAX_MS: i64 = 5000;
+pub(crate) const CURL_FLOOR_SECS: i64 = 60;
+pub(crate) const CURL_FLOOR_BYTES_PER_SEC: u64 = 256 << 10;
+pub(crate) const CURL_CLEANUP_SECS: i64 = 10;
 
 /// Parsed effect of one HTTP response header line (`header_cb` in `curl.c`).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -684,9 +682,4 @@ pub fn strip_object_image_extents(
     if extents_off.saturating_add(ext_bytes) <= image.len() {
         image[extents_off..extents_off + ext_bytes].fill(0);
     }
-}
-
-/// Keeps `SIFT_TIER_CACHE_CHUNK` referenced cleanly for policy callers.
-pub const fn default_cache_chunk_bytes() -> u32 {
-    SIFT_TIER_CACHE_CHUNK
 }

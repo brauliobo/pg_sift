@@ -114,7 +114,7 @@ pub struct TimeWindow {
 }
 
 impl TimeWindow {
-    pub const fn unbounded(rti: u32, attno: i16) -> Self {
+    pub(crate) const fn unbounded(rti: u32, attno: i16) -> Self {
         Self {
             rti,
             attno,
@@ -140,18 +140,18 @@ impl TimeWindow {
         self.has_lo && self.has_hi && self.lo > self.hi
     }
 
-    pub const fn is_bounded(&self) -> bool {
+    pub(crate) const fn is_bounded(&self) -> bool {
         self.has_lo && self.has_hi
     }
 
-    pub fn tighten_lo(&mut self, lo: i64) {
+    pub(crate) fn tighten_lo(&mut self, lo: i64) {
         if !self.has_lo || lo > self.lo {
             self.lo = lo;
             self.has_lo = true;
         }
     }
 
-    pub fn tighten_hi(&mut self, hi: i64) {
+    pub(crate) fn tighten_hi(&mut self, hi: i64) {
         if !self.has_hi || hi < self.hi {
             self.hi = hi;
             self.has_hi = true;
@@ -248,7 +248,11 @@ pub fn match_jsonb_extract(exprs: &[ExprIr], id: ExprId) -> Option<(u32, i16, Ar
 }
 
 /// Attempts to recognize a JSONB predicate from `expr_id`.
-pub fn match_jsonb_qual(exprs: &[ExprIr], qual_id: QualId, expr_id: ExprId) -> Option<JsonbQual> {
+pub(crate) fn match_jsonb_qual(
+    exprs: &[ExprIr],
+    qual_id: QualId,
+    expr_id: ExprId,
+) -> Option<JsonbQual> {
     let inner = strip_relabel(exprs, expr_id);
     let e = exprs.get(inner.0 as usize)?;
     match &e.kind {

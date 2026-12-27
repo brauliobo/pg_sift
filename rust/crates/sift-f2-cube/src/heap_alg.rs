@@ -1,12 +1,10 @@
 //! Safe binary max-heap (eviction priority) and Top-K newest-row min-heap
 //! algorithms for Format 2.5 scope cube builds.
 
-use core::cmp::Ordering;
-
 pub const NOT_IN_HEAP: u32 = u32::MAX;
-pub const TOPK_CAP: u32 = 64;
-pub const GRANULE_ROW_BITS: u32 = 13;
-pub const GRANULE_ROW_MASK: u32 = (1u32 << GRANULE_ROW_BITS) - 1;
+pub(crate) const TOPK_CAP: u32 = 64;
+pub(crate) const GRANULE_ROW_BITS: u32 = 13;
+pub(crate) const GRANULE_ROW_MASK: u32 = (1u32 << GRANULE_ROW_BITS) - 1;
 pub const TOPK_COMPACT_GRANS: u32 = 1u32 << 19;
 
 /// Binary max-heap indexed by key ordinal over an external `size` slice.
@@ -99,12 +97,6 @@ impl<'a> MaxHeapView<'a> {
             self.set(elem);
         }
     }
-
-    /// Returns the ordinal at the top of the heap, or `u32::MAX` when empty.
-    #[inline]
-    pub fn top(&self) -> u32 {
-        if self.n == 0 { u32::MAX } else { self.ord[0] }
-    }
 }
 
 /// Top-K row identity `(time, gidx, row_ord)`.
@@ -143,7 +135,7 @@ pub struct TopKOrderView<'a> {
 impl<'a> TopKOrderView<'a> {
     /// Returns the tie-break rank of the part containing `gidx`.
     #[inline]
-    pub fn rank_of(&self, gidx: u32) -> u32 {
+    pub(crate) fn rank_of(&self, gidx: u32) -> u32 {
         let mut lo = 0usize;
         let mut hi = self.base.len();
         while hi - lo > 1 {
@@ -172,7 +164,7 @@ pub fn newest_cmp(a: &TopKNewest, b: &TopKNewest) -> i32 {
 
 /// Ring comparison honoring optional part-rank tie breaking on equal timestamps.
 #[inline]
-pub fn ring_cmp(order: Option<TopKOrderView<'_>>, a: &TopKNewest, b: &TopKNewest) -> i32 {
+pub(crate) fn ring_cmp(order: Option<TopKOrderView<'_>>, a: &TopKNewest, b: &TopKNewest) -> i32 {
     if let Some(ord) = order
         && !ord.base.is_empty()
         && a.time == b.time
@@ -244,7 +236,7 @@ fn topk_set_excl(excl_bits: &mut u64, i: usize, excl: bool) {
 }
 
 /// Restores the min-heap invariant downwards from `i` within `entries[..n]`.
-pub fn topk_sift_down<E: TopKEntry>(
+pub(crate) fn topk_sift_down<E: TopKEntry>(
     entries: &mut [E],
     n: usize,
     excl_bits: &mut u64,
@@ -336,7 +328,7 @@ pub fn topk_excl_mask<E: TopKEntry>(
 
 /// Packs `(gidx, row_ord)` into a 32-bit compact Top-K location word.
 #[inline]
-pub const fn topk_loc_pack(gidx: u32, row_ord: u32) -> u32 {
+pub(crate) const fn topk_loc_pack(gidx: u32, row_ord: u32) -> u32 {
     (gidx << GRANULE_ROW_BITS) | (row_ord & GRANULE_ROW_MASK)
 }
 
@@ -381,10 +373,4 @@ pub fn topk_encode_wire<E: TopKEntry>(
         }
     }
     Ok(())
-}
-
-/// Compares two `TopKNewest` entries as a standard `Ordering`.
-#[inline]
-pub fn newest_ordering(a: &TopKNewest, b: &TopKNewest) -> Ordering {
-    newest_cmp(a, b).cmp(&0)
 }

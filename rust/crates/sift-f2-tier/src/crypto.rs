@@ -3,8 +3,6 @@
 
 /// SHA-256 digest length in bytes.
 pub const SHA256_LEN: usize = 32;
-/// SHA-256 lowercase hexadecimal string length (without NUL).
-pub const SHA256_HEX_LEN: usize = 64;
 /// SHA-256 hex digest of an empty byte slice.
 pub const EMPTY_SHA256_HEX: &str =
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -229,7 +227,7 @@ impl Default for Sha256 {
 }
 
 /// Computes one-shot SHA-256 of `data`.
-pub fn sha256(data: &[u8]) -> [u8; SHA256_LEN] {
+pub(crate) fn sha256(data: &[u8]) -> [u8; SHA256_LEN] {
     let mut h = Sha256::new();
     h.update(data);
     h.finalize()
@@ -241,7 +239,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
 }
 
 /// Computes RFC 2104 HMAC-SHA256.
-pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; SHA256_LEN] {
+pub(crate) fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; SHA256_LEN] {
     let mut k = [0u8; 64];
     if key.len() > 64 {
         let digest = sha256(key);

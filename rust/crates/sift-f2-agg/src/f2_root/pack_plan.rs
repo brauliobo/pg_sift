@@ -3,8 +3,8 @@
 
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub const SIFT_PACKED_MAX_SLOTS: usize = 16;
-pub const SIFT_PACKED_MIN_BATCH: usize = 2;
-pub const SIFT_PACKED_PAGE_HDR_BYTES: u32 = 272;
+pub(crate) const SIFT_PACKED_MIN_BATCH: usize = 2;
+pub(crate) const SIFT_PACKED_PAGE_HDR_BYTES: u32 = 272;
 
 #[inline]
 const fn maxalign(len: u32) -> u32 {

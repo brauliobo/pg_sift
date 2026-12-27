@@ -586,7 +586,7 @@ fn wrap_chunk<H: Host>(
 }
 
 /// Encodes one column chunk into `out` and populates `cref` (`sift_chunk_put`).
-pub fn encode_chunk<H: Host>(
+pub(crate) fn encode_chunk<H: Host>(
     out: &mut Vec<u8>,
     col: &ColIn<'_>,
     n: usize,
@@ -656,7 +656,7 @@ fn chunk_rows(inp: &GranuleIn<'_>, col: &ColIn<'_>) -> Result<usize, SiftError> 
 
 /// Assembles pre-encoded chunk bodies into a `GRN2` granule record appended to `out`
 /// (`sift_granule_assemble`).
-pub fn assemble_granule(
+pub(crate) fn assemble_granule(
     out: &mut Vec<u8>,
     inp: &GranuleIn<'_>,
     bodies: &[Vec<u8>],

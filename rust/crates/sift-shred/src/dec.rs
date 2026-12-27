@@ -5,7 +5,7 @@ use crate::schema::ShredType;
 
 /// Below this magnitude (`2^53`), every integer is represented exactly in `f64`
 /// (`SIFT_F8_EXACT_INT` in `src/col/api/leaf.h`).
-pub const F8_EXACT_INT: f64 = 9_007_199_254_740_992.0;
+pub(crate) const F8_EXACT_INT: f64 = 9_007_199_254_740_992.0;
 
 /// Returns `true` when `v` is an integral `f64` strictly inside `(-2^53, 2^53)`
 /// (`sift_f8_exact_int` in `src/col/api/leaf.h`).
@@ -101,7 +101,7 @@ impl<'a> ShredDec<'a> {
 
     /// Returns `true` if any digit in the mantissa is non-zero.
     #[inline]
-    pub fn has_nonzero_digit(&self) -> bool {
+    pub(crate) fn has_nonzero_digit(&self) -> bool {
         self.int_digits.iter().any(|&b| b != b'0') || self.frac_digits.iter().any(|&b| b != b'0')
     }
 

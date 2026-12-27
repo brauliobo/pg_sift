@@ -5,13 +5,12 @@ pub const JOIN_KIND_NEST: u8 = 0;
 pub const JOIN_KIND_HASH: u8 = 1;
 pub const JOIN_KIND_MERGE: u8 = 2;
 
-pub const PG_JOIN_INNER: i32 = 0;
 pub const PG_JOIN_LEFT: i32 = 1;
 pub const PG_JOIN_FULL: i32 = 2;
 pub const PG_JOIN_RIGHT: i32 = 3;
 pub const PG_JOIN_SEMI: i32 = 4;
 pub const PG_JOIN_ANTI: i32 = 5;
-pub const PG_JOIN_RIGHT_ANTI: i32 = 7;
+pub(crate) const PG_JOIN_RIGHT_ANTI: i32 = 7;
 
 /// Mirrors `TdEmptyKind` in `src/agg/join/td_order.c`.
 #[repr(u8)]

@@ -2,9 +2,9 @@
 
 use sift_abi::bytes::u32_at;
 use sift_abi::bytes::u64_at;
-pub const TD_MAGIC: u32 = 0x5444_4731; // "TDG1"
+pub(crate) const TD_MAGIC: u32 = 0x5444_4731; // "TDG1"
 pub const TD_WIRE_HDR_BYTES: usize = 64;
-pub const TD_DEFAULT_COMPRESSION: f64 = 100.0;
+pub(crate) const TD_DEFAULT_COMPRESSION: f64 = 100.0;
 
 /// C-ABI mirror of `SiftTDigestCentroid` (`src/agg/osa/ffi.h`).
 #[repr(C)]
@@ -28,7 +28,7 @@ pub struct TDigestMeta {
 
 impl TDigestMeta {
     #[inline]
-    pub fn total_count_f64(&self) -> f64 {
+    pub(crate) fn total_count_f64(&self) -> f64 {
         (self.neg_inf_count as f64)
             + self.total_weight
             + (self.pos_inf_count as f64)
@@ -63,7 +63,7 @@ impl TDigestMeta {
 }
 
 /// Interpolates continuous quantile at rank `target in [0, meta.total_weight)`.
-pub fn interp_finite_quantile(
+pub(crate) fn interp_finite_quantile(
     meta: &TDigestMeta,
     cents: &[SiftTDigestCentroid],
     target: f64,

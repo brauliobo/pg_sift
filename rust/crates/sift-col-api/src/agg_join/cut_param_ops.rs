@@ -10,10 +10,10 @@ use super::host::{
 };
 
 // Module-local ext ops for cut_param.c
-pub const CP_EXT_OP_IN_OPFAMILY: u32 = 140;
-pub const CP_EXT_INDEX_CLAUSES: u32 = 141;
-pub const CP_EXT_ADJUST_PROBE: u32 = 142;
-pub const CP_EXT_RINFO_EQ_META: u32 = 143;
+pub(crate) const CP_EXT_OP_IN_OPFAMILY: u32 = 140;
+pub(crate) const CP_EXT_INDEX_CLAUSES: u32 = 141;
+pub(crate) const CP_EXT_ADJUST_PROBE: u32 = 142;
+pub(crate) const CP_EXT_RINFO_EQ_META: u32 = 143;
 
 fn join_eq_rinfo<H: JoinHost>(h: &H, ri: u64) -> Result<bool, H::Error> {
     let r = h.pg(OP_RINFO_INFO, ri, 0, 0)?;
@@ -254,7 +254,7 @@ fn dim_key_enforced<H: JoinHost>(
     Ok(false)
 }
 
-pub fn param_scan_covers_sf_rels<H: JoinHost>(
+pub(crate) fn param_scan_covers_sf_rels<H: JoinHost>(
     h: &H,
     root: u64,
     p: u64,
@@ -323,4 +323,4 @@ pub fn param_scan_covers_sf_rels<H: JoinHost>(
 }
 
 /// Opcode reading `ParamPathInfo->ppi_req_outer` and `ppi_clauses`.
-pub const OP_PARAM_INFO_REQ: u32 = 58;
+pub(crate) const OP_PARAM_INFO_REQ: u32 = 58;

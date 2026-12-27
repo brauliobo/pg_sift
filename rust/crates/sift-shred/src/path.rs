@@ -12,13 +12,13 @@ use crate::schema::{
 /// Returns `true` if byte `c` is valid in an unquoted path key
 /// (`sift_shred_bare_char` in `src/col/shred/shred.h`).
 #[inline]
-pub const fn is_bare_char(c: u8) -> bool {
+pub(crate) const fn is_bare_char(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_' || c == b'$' || c >= 0x80
 }
 
 /// Formats one key segment into canonical flat path syntax, quoting and escaping
 /// `"` as `""` when needed (`flat_key` in `src/col/shred/spec.c`).
-pub fn push_flat_key(flat: &mut String, key: &str) {
+pub(crate) fn push_flat_key(flat: &mut String, key: &str) {
     let bare = !key.is_empty() && key.as_bytes().iter().all(|&b| is_bare_char(b));
     if !flat.is_empty() {
         flat.push('.');
@@ -54,7 +54,7 @@ enum Tok {
 
 /// Kind of a single parsed path step.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum StepKind {
+pub(crate) enum StepKind {
     Key(String),
     List,
     Wild,
@@ -62,7 +62,7 @@ pub enum StepKind {
 
 /// One step of a parsed path with its 1-based byte offset in the input spec.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PathStep {
+pub(crate) struct PathStep {
     pub kind: StepKind,
     pub loc: usize,
 }
@@ -731,16 +731,4 @@ pub fn parse_spec_with_limits(
     limits: SpecLimits,
 ) -> Result<ShredSpec, SiftError> {
     parse_spec_impl(text, one_level, limits)
-}
-
-/// Parses and validates a `paths = '...'` option string (`sift_shred_spec_parse`).
-pub fn parse_spec(text: &str) -> Result<ShredSpec, SiftError> {
-    parse_spec_impl(text, false, SpecLimits::default())
-}
-
-/// Parses a `paths = '...'` spec with one-level collapse (`sift_shred_spec_parse_one_level`):
-/// paths inside nested arrays/wildcards collapse to an `astext` leaf on the member holding
-/// the second array/wildcard.
-pub fn parse_spec_one_level(text: &str) -> Result<ShredSpec, SiftError> {
-    parse_spec_impl(text, true, SpecLimits::default())
 }

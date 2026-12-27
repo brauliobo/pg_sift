@@ -118,7 +118,7 @@ pub fn slabs_drop_in_table(
 }
 
 /// Applies idle slab drops/trims to `root` (`sift_fsm_slabs_drop`).
-pub fn slabs_drop(root: &mut FsmRootPage, idle: &[SiftFsmExtent]) {
+pub(crate) fn slabs_drop(root: &mut FsmRootPage, idle: &[SiftFsmExtent]) {
     slabs_drop_in_table(&mut root.slabs, &mut root.meta.meta_free_count, idle);
 }
 

@@ -4,20 +4,20 @@
 use super::host::*;
 
 /// Extension ops for `path_build.c` and `pg_hooks.c`.
-pub const PHK_EXT_OP: u32 = 1;
+pub(crate) const PHK_EXT_OP: u32 = 1;
 
-pub const PHK_OP_PATH_FIELDS: i32 = 1;
-pub const PHK_OP_COMPARE_COSTS: i32 = 2;
-pub const PHK_OP_SORT_PATH: i32 = 3;
-pub const PHK_OP_GSETS_CREATE: i32 = 4;
-pub const PHK_OP_PATHKEYS_IN: i32 = 6;
-pub const PHK_OP_PRICE_DIST_SORT: i32 = 7;
-pub const PHK_OP_INVERT_CHECK_UNIQUE: i32 = 8;
-pub const PHK_OP_INVERT_BUILD: i32 = 9;
-pub const PHK_OP_EXPAND_GSETS: i32 = 10;
-pub const PHK_OP_DIST_KEY_BUILD: i32 = 11;
-pub const PHK_OP_SUBQ_CONST_FOR: i32 = 12;
-pub const PHK_OP_SUBQ_ADD_ORDERED: i32 = 13;
+pub(crate) const PHK_OP_PATH_FIELDS: i32 = 1;
+pub(crate) const PHK_OP_COMPARE_COSTS: i32 = 2;
+pub(crate) const PHK_OP_SORT_PATH: i32 = 3;
+pub(crate) const PHK_OP_GSETS_CREATE: i32 = 4;
+pub(crate) const PHK_OP_PATHKEYS_IN: i32 = 6;
+pub(crate) const PHK_OP_PRICE_DIST_SORT: i32 = 7;
+pub(crate) const PHK_OP_INVERT_CHECK_UNIQUE: i32 = 8;
+pub(crate) const PHK_OP_INVERT_BUILD: i32 = 9;
+pub(crate) const PHK_OP_EXPAND_GSETS: i32 = 10;
+pub(crate) const PHK_OP_DIST_KEY_BUILD: i32 = 11;
+pub(crate) const PHK_OP_SUBQ_CONST_FOR: i32 = 12;
+pub(crate) const PHK_OP_SUBQ_ADD_ORDERED: i32 = 13;
 
 /// Returns true when any subpath under `p` contains a `GatherPath` or `GatherMergePath`.
 pub fn subpath_has_gather<H: PlanTailHost>(h: &H, mut p: u64) -> Result<bool, H::Error> {
@@ -131,7 +131,7 @@ fn find_gsp_in_out<H: PlanTailHost>(
 
 /// Builds a fresh PostgreSQL `GroupingSetsPath` fallback (`path_build.c:postgres_groupingsets_path`).
 #[allow(clippy::too_many_arguments)]
-pub fn run_postgres_groupingsets_path<H: PlanTailHost>(
+pub(crate) fn run_postgres_groupingsets_path<H: PlanTailHost>(
     h: &H,
     root: u64,
     input_rel: u64,
@@ -197,7 +197,7 @@ pub fn run_postgres_groupingsets_path<H: PlanTailHost>(
 }
 
 /// Entrypoint for `sift_agg_price_distinct_sorts`.
-pub fn run_price_distinct_sorts<H: PlanTailHost>(
+pub(crate) fn run_price_distinct_sorts<H: PlanTailHost>(
     h: &H,
     root: u64,
     out_paths: u64,
@@ -219,7 +219,7 @@ pub fn run_price_distinct_sorts<H: PlanTailHost>(
 }
 
 /// Entrypoint for `sift_agg_invert_parents` (`pg_hooks.c`).
-pub fn run_invert_parents<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
+pub(crate) fn run_invert_parents<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     let qi = h.query_info(q)?;
     if h.list_len(qi.target_list)? != 1 {
         return Ok(false);
@@ -445,7 +445,7 @@ fn walk_distinct_keys<H: PlanTailHost>(h: &H, n: u64, found: &mut bool) -> Resul
 }
 
 /// Entrypoint for `sift_agg_distinct_key_presence` (`pg_hooks.c`).
-pub fn run_distinct_key_presence<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
+pub(crate) fn run_distinct_key_presence<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     let mut found = false;
     let qi = h.query_info(q)?;
     let need = PT_QF_SELECT | PT_QF_HAS_AGGS | PT_QF_HAS_GROUP;
@@ -502,7 +502,7 @@ pub fn run_distinct_key_presence<H: PlanTailHost>(h: &H, q: u64) -> Result<bool,
 }
 
 /// Entrypoint for `sift_agg_subquery_ordered` (`pg_hooks.c`).
-pub fn run_subquery_ordered<H: PlanTailHost>(
+pub(crate) fn run_subquery_ordered<H: PlanTailHost>(
     h: &H,
     root: u64,
     rel: u64,

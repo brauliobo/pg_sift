@@ -66,29 +66,6 @@ pub fn check_v2_coverage(
     Ok((expect_off, Some(words)))
 }
 
-/// O(1) negative granule probe on a raw `DV20` v2 stream (`sift_dv_read_coverage`).
-/// Returns `Ok(Some(false))` if v2 coverage guarantees granule `gid` has zero dead rows.
-pub fn v2_coverage_granule_dirty(bytes: &[u8], gid: u32) -> Result<Option<bool>, SiftError> {
-    let hdr = DvHeader::decode(bytes)?;
-    if !hdr.is_v2() {
-        return Ok(None);
-    }
-    let base_len = if (hdr.flags & SIFT_DV_FLAG_DELTA_TAIL) != 0 {
-        hdr.pad as usize
-    } else {
-        bytes.len()
-    };
-    let (_, Some(words)) = check_v2_coverage(bytes, base_len)? else {
-        return Ok(None);
-    };
-    if gid >= hdr.ngranules {
-        return Ok(Some(false));
-    }
-    let word = (gid / 64) as usize;
-    let bit = gid % 64;
-    Ok(Some((words[word] & (1u64 << bit)) != 0))
-}
-
 /// Computes `sift_dvd_base_crc`: CRC32C of `bytes[12..base_len]` with delta-mutable
 /// header fields and v2 coverage bitmap zeroed.
 pub fn dv_base_crc(bytes: &[u8], base_len: usize) -> Result<u32, SiftError> {
@@ -114,7 +91,7 @@ pub fn dv_base_crc(bytes: &[u8], base_len: usize) -> Result<u32, SiftError> {
 }
 
 /// Validates header, delta tail offset, v2 coverage, and stream CRC (`sift_dvd_check_stream`).
-pub fn check_stream(
+pub(crate) fn check_stream(
     bytes: &[u8],
     part_gen: u64,
     dv_gen: u64,
@@ -279,20 +256,6 @@ pub fn append_delta_tail<O: XidOracle + ?Sized>(
     hdr.crc32c = dv_base_crc(stream, base_len)?;
     put_u32(stream, 8, hdr.crc32c);
     Ok(())
-}
-
-/// Folds any delta tail of `bytes` into a clean untailed `DV20` v2 stream.
-pub fn fold_delta_tail<O: XidOracle + ?Sized>(
-    bytes: &[u8],
-    part_gen: u64,
-    dv_gen: u64,
-    new_dv_gen: u64,
-    granule_rows: &[u16],
-    oracle: &O,
-) -> Result<Vec<u8>, SiftError> {
-    let mut dv = DelVec::decode(bytes, part_gen, dv_gen, granule_rows, oracle)?;
-    dv.dv_gen = new_dv_gen;
-    dv.encode_v2(oracle)
 }
 
 #[derive(Copy, Clone, Eq, PartialEq)]

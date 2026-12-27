@@ -11,7 +11,6 @@ use crate::wire::{
     SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_EXTENT_SIZE, SIFT_FSM_PAGE_CAP,
     SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_PAGE_HDR_SIZE, SIFT_FSM_PAGE_STRUCT_BATCH,
     SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES, SiftFsmExtent, SiftFsmPageHeader, SiftFsmStructFence,
-    le_u32, put_le_u32,
 };
 
 /// Explicit exhaustive state machine decision for draining the head page of
@@ -204,44 +203,6 @@ pub fn evaluate_struct_head_drain(
     }
 }
 
-/// Appends retired structural blocks to a structural queue page, compacting any
-/// non-zero bit-51 logical head offset if space requires it or Format 2.4 ext
-/// writes are disallowed (`append_entries` in `struct_queue.c`).
-pub fn append_struct_entries(
-    page: &mut FsmListPage,
-    blocks: &[BlockNo],
-    retire_epoch: u64,
-    f24_ext_write_allowed: bool,
-    format_version: u16,
-) -> Result<(), SiftError> {
-    if page.size_class != SIFT_FSM_CLASS_STRUCT_Q {
-        return Err(SiftError::InvalidParam {
-            msg: "append_struct_entries requires SIFT_FSM_CLASS_STRUCT_Q page".to_owned(),
-        });
-    }
-    if page.entries.len() + blocks.len() > SIFT_FSM_PAGE_CAP {
-        return Err(SiftError::InvalidParam {
-            msg: format!(
-                "structural queue page full ({} + {} > {SIFT_FSM_PAGE_CAP})",
-                page.entries.len(),
-                blocks.len()
-            ),
-        });
-    }
-    if page.struct_head > 0
-        && ((page.struct_head as usize) + page.entries.len() + blocks.len() > SIFT_FSM_PAGE_CAP
-            || !f24_ext_write_allowed
-            || format_version < SIFT_F2_FMT_2_4)
-    {
-        page.struct_head = 0;
-    }
-    for &blk in blocks {
-        page.entries
-            .push(SiftFsmExtent::new(blk.as_u32(), 1, retire_epoch));
-    }
-    Ok(())
-}
-
 /// Walks and validates the entire structural reclaim queue (`sift_fsm_walk_struct_queue`).
 ///
 /// Returns `(entries, list_page_blocks)`.
@@ -323,66 +284,6 @@ pub fn walk_struct_queue<H: Host>(
     }
 
     Ok((entries, pages))
-}
-
-/// Wire codec for `SiftXlStructReuse` (`src/core/f2/fsm/struct_xlog.c`).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct StructReuseRecord {
-    pub spc_oid: u32,
-    pub db_oid: u32,
-    pub rel_number: u32,
-    pub blocks: Vec<BlockNo>,
-}
-
-impl StructReuseRecord {
-    pub const HEADER_SIZE: usize = 12;
-
-    pub fn encode(&self) -> Result<Vec<u8>, SiftError> {
-        if self.blocks.is_empty() || self.blocks.len() > SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES as usize
-        {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "invalid SiftXlStructReuse block count {}",
-                    self.blocks.len()
-                ),
-            });
-        }
-        let mut out = vec![0u8; Self::HEADER_SIZE + self.blocks.len() * 4];
-        put_le_u32(&mut out, 0, self.spc_oid);
-        put_le_u32(&mut out, 4, self.db_oid);
-        put_le_u32(&mut out, 8, self.rel_number);
-        for (i, blk) in self.blocks.iter().enumerate() {
-            put_le_u32(&mut out, Self::HEADER_SIZE + i * 4, blk.as_u32());
-        }
-        Ok(out)
-    }
-
-    pub fn decode(data: &[u8]) -> Result<Self, SiftError> {
-        let max_bytes = Self::HEADER_SIZE + (SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES as usize) * 4;
-        if data.len() <= Self::HEADER_SIZE
-            || data.len() > max_bytes
-            || !(data.len() - Self::HEADER_SIZE).is_multiple_of(4)
-        {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "sift structural reuse: invalid record length {}",
-                    data.len()
-                ),
-                detail: String::new(),
-            });
-        }
-        let count = (data.len() - Self::HEADER_SIZE) / 4;
-        let mut blocks = Vec::with_capacity(count);
-        for i in 0..count {
-            blocks.push(BlockNo::new(le_u32(data, Self::HEADER_SIZE + i * 4)));
-        }
-        Ok(Self {
-            spc_oid: le_u32(data, 0),
-            db_oid: le_u32(data, 4),
-            rel_number: le_u32(data, 8),
-            blocks,
-        })
-    }
 }
 
 /// Validates walked structural queue entries against `struct_epoch` (`sift_fsm_walk_struct_queue`).

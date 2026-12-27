@@ -7,18 +7,14 @@ use sift_host::{BlockNo, ExtentRange, SiftError};
 
 use crate::pages::{FsmChainPage, FsmListPage, FsmRootPage};
 use crate::quarantine::quarantine_note;
-use crate::slab::{
-    meta_below_reserve_raw, root_may_recycle, slab_has_free, slab_init, slab_is_partial,
-    slab_mark_allocated,
-};
+use crate::slab::{slab_has_free, slab_init, slab_is_partial, slab_mark_allocated};
 use crate::wire::{
-    SIFT_FSM_CHAIN_HDR_SIZE, SIFT_FSM_CHAIN_MAGIC, SIFT_FSM_CHAIN_SLAB_ARRAY_OFF,
-    SIFT_FSM_CLASS_QUEUE, SIFT_FSM_EXTENT_SIZE, SIFT_FSM_MAGIC, SIFT_FSM_MAX_EXTENT,
-    SIFT_FSM_NCLASSES, SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_PAGE_HDR_SIZE, SIFT_FSM_QUEUE_CAP,
-    SIFT_FSM_REUSE_PIECES, SIFT_FSM_SLAB_SIZE, SIFT_FSM_SMALL_CLASS, SIFT_FSM_SMALL_PIECES,
-    SIFT_FSM_STRUCT_OFF, SIFT_QUEUE_DIRECTORY_SIZE, SiftFsmExtent, SiftFsmMetaPageData,
-    SiftFsmPageHeader, SiftFsmRootV2, SiftFsmSlab, SiftQueueDirectory, class_blocks, class_ceil,
-    class_floor,
+    SIFT_FSM_CHAIN_HDR_SIZE, SIFT_FSM_CHAIN_SLAB_ARRAY_OFF, SIFT_FSM_CLASS_QUEUE,
+    SIFT_FSM_EXTENT_SIZE, SIFT_FSM_MAGIC, SIFT_FSM_MAX_EXTENT, SIFT_FSM_NCLASSES,
+    SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_PAGE_HDR_SIZE, SIFT_FSM_QUEUE_CAP, SIFT_FSM_REUSE_PIECES,
+    SIFT_FSM_SLAB_SIZE, SIFT_FSM_SMALL_CLASS, SIFT_FSM_SMALL_PIECES, SIFT_FSM_STRUCT_OFF,
+    SIFT_QUEUE_DIRECTORY_SIZE, SiftFsmExtent, SiftFsmMetaPageData, SiftFsmPageHeader,
+    SiftFsmRootV2, SiftFsmSlab, SiftQueueDirectory, class_blocks, class_ceil, class_floor,
 };
 
 /// Chooses the best free-list class `>= want_cls` from per-class lowest-extent starts
@@ -43,25 +39,6 @@ pub fn choose_lowest_class(
         }
     }
     best_id
-}
-
-/// Evaluates root metadata summary flags (`queued`, `struct_pending`, `reusable`,
-/// `may_recycle`, `below_reserve`) from an 8 KiB Block 1 root page (`fsm.c:lowest_class`).
-pub fn root_alloc_summary(
-    root_buf: &[u8; BLCKSZ],
-) -> Result<(bool, bool, u64, bool, bool), SiftError> {
-    let root = FsmRootPage::decode(root_buf)?;
-    let queued = root.meta.quarantine_extents > 0;
-    let struct_pending = root.struct_queue.blocks > 0;
-    let reusable = root.meta.reusable_blocks();
-    let may_recycle = root_may_recycle(&root);
-    let below_reserve = meta_below_reserve_raw(
-        root.meta.meta_free_count,
-        root.slabs.len() as u32,
-        root.meta.quarantine_extents,
-        root.struct_queue.blocks,
-    );
-    Ok((queued, struct_pending, reusable, may_recycle, below_reserve))
 }
 
 /// Chooses the lowest-address largest fitting piece below `max_blk` (`fsm.c:find_below`).
@@ -452,29 +429,6 @@ pub fn slab_free_runs(slab: &SiftFsmSlab) -> Vec<(u32, u32)> {
     out
 }
 
-/// Attempts to coalesce `(start, nblocks)` into `last` if adjacent (`sweep.c:hold`).
-/// Returns `true` if merged into `last`, or `false` if caller must emit `last` and replace it.
-pub fn sweep_coalesce_adjacent(
-    has_last: bool,
-    last: &mut (u32, u32),
-    start: u32,
-    nblocks: u32,
-) -> bool {
-    if has_last
-        && nblocks > 0
-        && last.1 > 0
-        && last.1 <= u32::MAX - nblocks
-        && (u64::from(last.0) + u64::from(last.1) == u64::from(start)
-            || u64::from(start) + u64::from(nblocks) == u64::from(last.0))
-    {
-        last.0 = last.0.min(start);
-        last.1 += nblocks;
-        true
-    } else {
-        false
-    }
-}
-
 /// Helper to recompute and write the page CRC32C into a raw 8 KiB Format 2 page.
 fn seal_page_crc(page: &mut [u8; BLCKSZ]) {
     use sift_f2_wire::page::{Crc32cHasher, SIFT_PAGE_CRC_FROM, SIFT_PAGE_CRC_OFF};
@@ -498,17 +452,6 @@ fn seal_page_crc(page: &mut [u8; BLCKSZ]) {
 pub fn check_root_page_buf(page: &[u8; BLCKSZ]) -> Result<(), SiftError> {
     let _ = FsmRootPage::decode(page)?;
     Ok(())
-}
-
-/// Checks `class_ceil` for `nblocks` (`fsm.c:class_ceil`).
-pub fn fsm_class_ceil(nblocks: u32) -> Result<i32, SiftError> {
-    class_ceil(nblocks).map(|c| c as i32)
-}
-
-/// Helper to keep unused `SIFT_FSM_CHAIN_MAGIC` warning-free while checking magic.
-#[inline]
-pub const fn fsm_chain_magic() -> u32 {
-    SIFT_FSM_CHAIN_MAGIC
 }
 
 /// Helper matching `SiftFsmRootV2` decay after promoted entries (`reclaim.c:promote_entries`).

@@ -5,7 +5,7 @@
 //! Matches `src/core/f2/tier.{h,c}` and `src/col/f2/tier/{tier.h,obj.c,io.c}`
 //! byte-for-byte.
 
-use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
+use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
 
 use crate::crypto::crc32c_extend;
 use crate::{TierError, TierResult, le};
@@ -14,25 +14,16 @@ use crate::{TierError, TierResult, le};
 // Tier Directory (`core/f2/tier.h`, `SIFT_PT_TIERDIR = 45`)
 // ---------------------------------------------------------------------------
 
-pub const SIFT_TIERDIR_MAGIC: u32 = 0x5452_4452; // "TRDR"
-pub const SIFT_TIERDIR_VERSION: u16 = 1;
-pub const SIFT_TIERDIR_HDR_SIZE: usize = 32;
-pub const SIFT_TIERDIR_CAP: usize =
+pub(crate) const SIFT_TIERDIR_HDR_SIZE: usize = 32;
+pub(crate) const SIFT_TIERDIR_CAP: usize =
     (SIFT_PAGE_PAYLOAD - SIFT_TIERDIR_HDR_SIZE) / TierPartRef::WIRE_SIZE;
 
 const _: () = assert!(SIFT_TIERDIR_CAP == 84);
 
 /// `SiftTierPartRef.flags` bits.
 pub const SIFT_TIER_REMOTE_ONLY: u32 = 1 << 0;
-pub const SIFT_TIER_LOCAL_CACHE: u32 = 1 << 1;
-pub const SIFT_TIER_DELETE_PENDING: u32 = 1 << 2;
+pub(crate) const SIFT_TIER_DELETE_PENDING: u32 = 1 << 2;
 pub const SIFT_TIER_OBJ_V2: u32 = 1 << 3;
-
-pub const SIFT_TIER_KNOWN_FLAGS: u32 =
-    SIFT_TIER_REMOTE_ONLY | SIFT_TIER_LOCAL_CACHE | SIFT_TIER_DELETE_PENDING | SIFT_TIER_OBJ_V2;
-
-pub const SIFT_TIER_DELETE_GRACE_US: i64 = 3600 * 1_000_000;
-pub const SIFT_TIER_MAX_REFS: u32 = 16_777_216;
 
 // ---------------------------------------------------------------------------
 // `.siftpart` v1 & v2 constants (`col/f2/tier/tier.h`)
@@ -48,15 +39,14 @@ pub const SIFT_REMOTE_TRAILER_V2_MAGIC: u32 = 0x5346_3254; // "SF2T"
 pub const SIFT_REMOTE_IDX_BLK_MAGIC: u32 = 0x5346_3249; // "SF2I"
 
 pub const SIFT_REMOTE_V2_ROOT_MAX: u32 = 65_536;
-pub const SIFT_REMOTE_V2_INLINE_RANGES: u32 = 2048;
+pub(crate) const SIFT_REMOTE_V2_INLINE_RANGES: u32 = 2048;
 pub const SIFT_REMOTE_V2_LEAF_RANGES: u32 = 2048;
 pub const SIFT_REMOTE_V2_INT_FANOUT: u32 = 1536;
 pub const SIFT_REMOTE_V2_MAX_LEVELS: u16 = 3;
 
 pub const SIFT_TIER_MAX_RUN_BYTES: u32 = 16 << 20;
-pub const SIFT_TIER_SINGLE_PUT_MAX: u64 = 5u64 << 30;
 pub const SIFT_REMOTE_MAX_BYTES: u64 = 5u64 << 40;
-pub const SIFT_REMOTE_MAX_RANGES_BASE: u32 = 1 << 24;
+pub(crate) const SIFT_REMOTE_MAX_RANGES_BASE: u32 = 1 << 24;
 
 // ---------------------------------------------------------------------------
 // `SiftTierRefV2` (24 B) & `SiftTierPartRef` (96 B)
@@ -130,30 +120,11 @@ impl TierPartRef {
     }
 
     #[inline]
-    pub const fn v2(&self) -> Option<TierRefV2> {
+    pub(crate) const fn v2(&self) -> Option<TierRefV2> {
         match self.tail {
             TierRefTail::V2(v) => Some(v),
             TierRefTail::BaseEtag(_) => None,
         }
-    }
-
-    pub fn etag_str(&self) -> Option<&str> {
-        match &self.tail {
-            TierRefTail::BaseEtag(raw) => {
-                let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
-                core::str::from_utf8(&raw[..len]).ok()
-            }
-            TierRefTail::V2(_) => None,
-        }
-    }
-
-    /// Marks the ref `SIFT_TIER_DELETE_PENDING` with `expires_at = now + grace_us`
-    /// (`sift_tier_ref_expire`).
-    pub fn expire(&self, now: i64, grace_us: i64) -> Self {
-        let mut out = *self;
-        out.flags |= SIFT_TIER_DELETE_PENDING;
-        out.expires_at = now.saturating_add(grace_us);
-        out
     }
 
     pub fn encode(&self, dst: &mut [u8]) -> TierResult<()> {
@@ -204,154 +175,6 @@ impl TierPartRef {
             tiered_at: le::i64_at(src, 56),
             expires_at: le::i64_at(src, 64),
             tail,
-        })
-    }
-}
-
-/// Binary searches `refs` (ascending `part_gen`) for `part_gen` (`sift_tier_refs_find`).
-pub fn refs_find(refs: &[TierPartRef], part_gen: u64) -> Option<&TierPartRef> {
-    refs.binary_search_by_key(&part_gen, |r| r.part_gen)
-        .ok()
-        .map(|i| &refs[i])
-}
-
-/// Validates ascending `part_gen`, known flags, non-zero lengths, and v2 root
-/// bounds (`sift_tier_refs_check`).
-pub fn refs_check(refs: &[TierPartRef]) -> TierResult<()> {
-    for (i, r) in refs.iter().enumerate() {
-        if i > 0 && refs[i - 1].part_gen >= r.part_gen {
-            return Err(TierError::corrupt(
-                "the refs of the tier directory are not in ascending part_gen",
-            ));
-        }
-        if r.part_gen == 0 || r.byte_len == 0 || r.header_len == 0 {
-            return Err(TierError::corrupt(
-                "a ref of the tier directory has no generation, length or header",
-            ));
-        }
-        if (r.flags & !SIFT_TIER_KNOWN_FLAGS) != 0 {
-            return Err(TierError::corrupt(
-                "a ref of the tier directory has a flag this build does not know",
-            ));
-        }
-        let remote_only = (r.flags & SIFT_TIER_REMOTE_ONLY) != 0;
-        let local_cache = (r.flags & SIFT_TIER_LOCAL_CACHE) != 0;
-        if remote_only == local_cache {
-            return Err(TierError::corrupt(
-                "a ref of the tier directory is neither remote only nor a local cache copy",
-            ));
-        }
-        if r.is_v2() {
-            let v2 = r.v2().ok_or_else(|| {
-                TierError::corrupt("a v2 ref of the tier directory is missing its v2 locator")
-            })?;
-            if v2.root_len == 0
-                || v2.root_off > r.byte_len
-                || u64::from(v2.root_len) > r.byte_len - v2.root_off
-            {
-                return Err(TierError::corrupt(
-                    "a v2 ref of the tier directory has an invalid metadata root range",
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Decoded `SIFT_PT_TIERDIR` (`TRDR`) page (`core/f2/tier.c`).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TierDirPage {
-    pub next_blk: u32,
-    pub manifest_version: u64,
-    pub tier_dir_gen: u64,
-    pub refs: Vec<TierPartRef>,
-}
-
-impl TierDirPage {
-    /// Fills and seals an 8 KiB `SIFT_PT_TIERDIR` page (`sift_tier_page_fill`).
-    pub fn fill_page(
-        page: &mut [u8; BLCKSZ],
-        generation: u64,
-        manifest_version: u64,
-        next_blk: u32,
-        refs: &[TierPartRef],
-    ) -> TierResult<()> {
-        if refs.len() > SIFT_TIERDIR_CAP {
-            return Err(TierError::arg(format!(
-                "tier directory page holds at most {SIFT_TIERDIR_CAP} refs, got {}",
-                refs.len()
-            )));
-        }
-        let mut writer = PageWriter::init(page, SiftPageType::TierDir, generation, 0);
-        let used = SIFT_TIERDIR_HDR_SIZE + refs.len() * TierPartRef::WIRE_SIZE;
-        let area = writer.payload_area_mut();
-        le::put_u32_at(area, 0, SIFT_TIERDIR_MAGIC);
-        le::put_u16_at(area, 4, refs.len() as u16);
-        le::put_u16_at(area, 6, SIFT_TIERDIR_VERSION);
-        le::put_u32_at(area, 8, 0);
-        le::put_u32_at(area, 12, next_blk);
-        le::put_u64_at(area, 16, manifest_version);
-        le::put_u64_at(area, 24, generation);
-        for (i, r) in refs.iter().enumerate() {
-            let off = SIFT_TIERDIR_HDR_SIZE + i * TierPartRef::WIRE_SIZE;
-            r.encode(&mut area[off..off + TierPartRef::WIRE_SIZE])?;
-        }
-        writer.set_used(used)?;
-        writer.seal()?;
-        Ok(())
-    }
-
-    /// Validates and decodes a `SIFT_PT_TIERDIR` page (`sift_tier_page_check`).
-    pub fn parse_and_check_page(page: &[u8; BLCKSZ], expected_gen: u64) -> TierResult<Self> {
-        let reader = PageReader::open(page)?;
-        let payload = reader.payload();
-        if payload.len() < SIFT_TIERDIR_HDR_SIZE {
-            return Err(TierError::corrupt(
-                "the tier directory page is shorter than its header",
-            ));
-        }
-        if le::u32_at(payload, 0) != SIFT_TIERDIR_MAGIC {
-            return Err(TierError::corrupt(
-                "the tier directory page has the wrong magic",
-            ));
-        }
-        if le::u16_at(payload, 6) != SIFT_TIERDIR_VERSION {
-            return Err(TierError::corrupt(
-                "the tier directory page has a version this build does not read",
-            ));
-        }
-        if !reader.sum_ok() {
-            return Err(TierError::corrupt(
-                "the tier directory page has the wrong checksum",
-            ));
-        }
-        let tier_dir_gen = le::u64_at(payload, 24);
-        if tier_dir_gen != expected_gen {
-            return Err(TierError::corrupt(
-                "the tier directory page belongs to another generation of the chain",
-            ));
-        }
-        let nentries = usize::from(le::u16_at(payload, 4));
-        if nentries == 0
-            || nentries > SIFT_TIERDIR_CAP
-            || payload.len() != SIFT_TIERDIR_HDR_SIZE + nentries * TierPartRef::WIRE_SIZE
-        {
-            return Err(TierError::corrupt(
-                "the tier directory page holds a count of refs that its bytes do not",
-            ));
-        }
-        let mut refs = Vec::with_capacity(nentries);
-        for i in 0..nentries {
-            let off = SIFT_TIERDIR_HDR_SIZE + i * TierPartRef::WIRE_SIZE;
-            refs.push(TierPartRef::decode(
-                &payload[off..off + TierPartRef::WIRE_SIZE],
-            )?);
-        }
-        Ok(Self {
-            next_blk: le::u32_at(payload, 12),
-            manifest_version: le::u64_at(payload, 16),
-            tier_dir_gen,
-            refs,
         })
     }
 }
@@ -668,11 +491,6 @@ pub fn object_key(scope_id: u64, rel_number: u32, part_id: u32, part_gen: u64, v
     } else {
         format!("r{scope_id:016x}/n{rel_number}-p{part_id}-g{part_gen}.siftpart")
     }
-}
-
-/// Formats the canonical object key for a `TierPartRef` (`sift_tier_ref_key`).
-pub fn ref_key(scope_id: u64, r: &TierPartRef) -> String {
-    object_key(scope_id, r.rel_number, r.part_id, r.part_gen, r.is_v2())
 }
 
 /// Parsed fields of a canonical `.siftpart` key.

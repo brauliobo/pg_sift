@@ -111,7 +111,7 @@ pub enum InjKeyCell {
 impl InjKeyCell {
     /// Computes the per-cell hash matching `preagg_injective.c`.
     #[inline]
-    pub fn cell_hash(&self) -> u64 {
+    pub(crate) fn cell_hash(&self) -> u64 {
         match self {
             Self::Null => 0x9e37_79b9_7f4a_7c15,
             Self::Scalar(v) => fmix64(*v),

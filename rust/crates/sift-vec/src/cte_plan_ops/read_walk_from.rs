@@ -3,8 +3,6 @@
 
 use super::read_walk::{RT_LOCAL_UNCOND_W, RT_UNCOND, RT_UNCOND_W, RT_WHOLE};
 use super::{
-    FN_HAS_QUALS, FN_LAT_NONEMPTY, FN_LEFT_SPINE_OK, FN_TRUE_QUALS, FROM_KIND_FROM, FROM_KIND_JOIN,
-    FROM_KIND_REF, FlatFromNode, JOIN_KIND_FULL, JOIN_KIND_INNER, JOIN_KIND_LEFT, JOIN_KIND_RIGHT,
     QF_CTES, QF_DISTINCT, QF_FROM_EMPTY, QF_FROM_ONE_REF, QF_GROUP, QF_GSETS, QF_HAS_AGGS,
     QF_HAS_JT, QF_HAVING, QF_JT_QUALS, QF_LIMIT, QF_OFFSET, QF_QUALS_CONST, QF_ROWMARKS, QF_SELECT,
     QF_SETOP, QF_SORT, QF_SUBLINKS, QF_TARGET_SRFS, QF_WINDOW,
@@ -38,69 +36,6 @@ pub fn compute_q_flags(
         out |= RT_LOCAL_UNCOND_W;
     }
     out
-}
-
-/// Propagates `rt_flags` down a flattened FROM/JOIN tree (replaces `from_props`).
-pub fn propagate_from_props(
-    nodes: &[u32],
-    children: &[u32],
-    idx: usize,
-    flags: u8,
-    rt_flags: &mut [u8],
-) {
-    let Some(n) = FlatFromNode::get(nodes, idx) else {
-        return;
-    };
-    match n.kind {
-        FROM_KIND_REF => {
-            let rti = n.rti as usize;
-            if rti >= 1 && rti < rt_flags.len() {
-                rt_flags[rti] = flags;
-            }
-        }
-        FROM_KIND_FROM => {
-            if !n.has(FN_HAS_QUALS) && n.child_b == 1 {
-                let lo = n.child_a as usize;
-                if let Some(&child) = children.get(lo) {
-                    propagate_from_props(nodes, children, child as usize, flags, rt_flags);
-                }
-            }
-        }
-        FROM_KIND_JOIN => {
-            let l = n.child_a as usize;
-            let r = n.child_b as usize;
-            match n.join_kind {
-                JOIN_KIND_FULL => {
-                    propagate_from_props(nodes, children, l, flags, rt_flags);
-                    propagate_from_props(nodes, children, r, flags, rt_flags);
-                }
-                JOIN_KIND_LEFT => {
-                    propagate_from_props(nodes, children, l, flags, rt_flags);
-                    if (flags & RT_UNCOND) != 0 && n.has(FN_LEFT_SPINE_OK) {
-                        propagate_from_props(nodes, children, r, flags, rt_flags);
-                    }
-                }
-                JOIN_KIND_RIGHT => {
-                    propagate_from_props(nodes, children, r, flags, rt_flags);
-                }
-                JOIN_KIND_INNER
-                    if n.has(FN_TRUE_QUALS)
-                        && (flags & (RT_UNCOND_W | RT_LOCAL_UNCOND_W)) != 0
-                        && n.has(FN_LAT_NONEMPTY) =>
-                {
-                    propagate_from_props(
-                        nodes,
-                        children,
-                        l,
-                        flags & (RT_UNCOND_W | RT_LOCAL_UNCOND_W),
-                        rt_flags,
-                    );
-                }
-                _ => {}
-            }
-        }
-        _ => {}
-    }
 }
 
 /// Validates structural query shape for `lateral_nonempty_rarg` subquery hop.

@@ -5,27 +5,27 @@
 
 use std::collections::HashSet;
 
-use sift_f2_fsm::{BlockLifecycleHooks, FsmEngine, FsmHorizons, xid_is_valid, xid_precedes};
+use sift_f2_fsm::{xid_is_valid, xid_precedes};
 use sift_f2_wire::page::{BLCKSZ, PageReader, SiftPageType};
-use sift_host::{BlockNo, BlockOwnerKind, Host, RelHandle, SiftError, check_interrupts};
+use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
 
 use crate::io::{
-    ChainWriter, decode_fixed_entries, read_checked_page, seal_entry_page, validate_dir_root_count,
+    decode_fixed_entries, read_checked_page, seal_entry_page, validate_dir_root_count,
 };
 use crate::le;
 use crate::wire::{
     SIFT_PART_EXT_EXPIRED, SIFT_PART_FLAG_ALL_VISIBLE, SIFT_TIER_DELETE_PENDING,
-    SIFT_TIER_FLAGS_KNOWN, SIFT_TIER_MAX_REFS, SIFT_TIER_OBJ_V2, SIFT_TIERDIR_CAP,
-    SIFT_TIERDIR_HDR_SIZE, SIFT_TIERDIR_INT_CAP, SIFT_TIERDIR_INT_MAGIC, SIFT_TIERDIR_KEY_SIZE,
-    SIFT_TIERDIR_MAGIC, SIFT_TIERDIR_TREE_HEIGHT, SIFT_TIERDIR_VERSION, SIFT_TIERREF_SIZE,
-    SiftColMetaPageData, SiftPartDesc, SiftTierDirIntPageData, SiftTierDirKey, SiftTierDirPageData,
-    SiftTierPartRef, part_has_time,
+    SIFT_TIER_FLAGS_KNOWN, SIFT_TIER_MAX_REFS, SIFT_TIERDIR_CAP, SIFT_TIERDIR_HDR_SIZE,
+    SIFT_TIERDIR_INT_CAP, SIFT_TIERDIR_INT_MAGIC, SIFT_TIERDIR_KEY_SIZE, SIFT_TIERDIR_MAGIC,
+    SIFT_TIERDIR_TREE_HEIGHT, SIFT_TIERDIR_VERSION, SIFT_TIERREF_SIZE, SiftColMetaPageData,
+    SiftPartDesc, SiftTierDirIntPageData, SiftTierDirKey, SiftTierDirPageData, SiftTierPartRef,
+    part_has_time,
 };
 
 /// Configurable `TierDir` B+tree node capacities (defaults match exact Format 2
 /// on-disk capacities: 84 refs/leaf and 338 keys/interior).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct TierDirCaps {
+pub(crate) struct TierDirCaps {
     pub leaf_cap: usize,
     pub int_cap: usize,
 }
@@ -39,14 +39,7 @@ impl Default for TierDirCaps {
     }
 }
 
-impl TierDirCaps {
-    pub fn clamped(leaf_cap: usize, int_cap: usize) -> Self {
-        Self {
-            leaf_cap: leaf_cap.clamp(2, SIFT_TIERDIR_CAP),
-            int_cap: int_cap.clamp(2, SIFT_TIERDIR_INT_CAP),
-        }
-    }
-}
+impl TierDirCaps {}
 
 /// Decoded `SIFT_PT_TIERDIR` page (leaf `TRDR` or interior `TRDI`).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -79,17 +72,6 @@ pub struct TierDirRead {
     pub refs: Vec<SiftTierPartRef>,
     pub blocks: Vec<BlockNo>,
     pub pages_read: usize,
-}
-
-/// Result of a CoW `TierDir` B+tree update.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct TierDirWriteResult {
-    pub root_blk: BlockNo,
-    pub ntier_parts: u32,
-    pub tier_dir_gen: u64,
-    pub has_v2: bool,
-    pub new_blocks: Vec<BlockNo>,
-    pub retired_blocks: Vec<BlockNo>,
 }
 
 /// Validates a sorted slice of `SiftTierPartRef` (`sift_tier_refs_check`).
@@ -572,127 +554,6 @@ pub fn find_tier_batch<H: Host>(
     Ok((results, total_pages))
 }
 
-/// Applies a batch of [`TierOp`]s to the `TierDir` CoW B+tree, building new
-/// balanced CoW pages and returning retired old blocks (supports height 0..=4).
-#[allow(clippy::too_many_arguments)]
-pub fn apply_tier_ops<H: Host, L: BlockLifecycleHooks>(
-    host: &H,
-    rel: RelHandle,
-    fsm: &FsmEngine<'_, H, L>,
-    lifecycle: &L,
-    horizons: &FsmHorizons,
-    meta: &SiftColMetaPageData,
-    ops: &[TierOp],
-    new_gen: u64,
-    new_version: u64,
-    caps: TierDirCaps,
-) -> Result<TierDirWriteResult, SiftError> {
-    let cur = read_tier_dir(host, rel, meta)?;
-    let mut map: std::collections::BTreeMap<u64, SiftTierPartRef> =
-        cur.refs.into_iter().map(|r| (r.part_gen, r)).collect();
-
-    let mut has_v2 = false;
-    for &op in ops {
-        match op {
-            TierOp::Set(r) => {
-                if (r.flags & SIFT_TIER_OBJ_V2) != 0 {
-                    has_v2 = true;
-                }
-                map.insert(r.part_gen, r);
-            }
-            TierOp::Drop(part_gen) => {
-                map.remove(&part_gen);
-            }
-            TierOp::Expire {
-                part_gen,
-                now_us,
-                grace_us,
-            } => {
-                if let Some(existing) = map.get_mut(&part_gen) {
-                    *existing = expire_tier_ref(existing, now_us, grace_us);
-                }
-            }
-        }
-    }
-
-    let refs: Vec<SiftTierPartRef> = map.into_values().collect();
-    if refs.iter().any(|r| (r.flags & SIFT_TIER_OBJ_V2) != 0) {
-        has_v2 = true;
-    }
-    if refs.is_empty() {
-        return Ok(TierDirWriteResult {
-            root_blk: BlockNo::INVALID,
-            ntier_parts: 0,
-            tier_dir_gen: 0,
-            has_v2: false,
-            new_blocks: Vec::new(),
-            retired_blocks: cur.blocks,
-        });
-    }
-    check_tier_refs(&refs)?;
-
-    let writer = ChainWriter::new(host, rel);
-    let mut new_blocks = Vec::new();
-
-    // Level 0 leaves.
-    let (mut cur_keys, written) = writer.write_tree_level(
-        fsm,
-        lifecycle,
-        horizons,
-        &refs,
-        caps.leaf_cap,
-        BlockOwnerKind::Manifest,
-        new_gen,
-        |img, slice| format_tier_leaf(img, new_gen, new_version, slice),
-        |blk, slice| SiftTierDirKey {
-            min_gen: slice[0].part_gen,
-            max_gen: slice[slice.len() - 1].part_gen,
-            child_blk: blk.as_u32(),
-            nrefs: slice.len() as u32,
-        },
-    )?;
-    new_blocks.extend(written);
-
-    // Interior levels 1..=SIFT_TIERDIR_TREE_HEIGHT.
-    let mut level: u16 = 0;
-    while cur_keys.len() > 1 {
-        level += 1;
-        if level > SIFT_TIERDIR_TREE_HEIGHT {
-            return Err(SiftError::limit(
-                "TierDir B+tree exceeds maximum height 4",
-                "Reduce tiered part count via compaction.",
-            ));
-        }
-        let (next_keys, written) = writer.write_tree_level(
-            fsm,
-            lifecycle,
-            horizons,
-            &cur_keys,
-            caps.int_cap,
-            BlockOwnerKind::Manifest,
-            new_gen,
-            |img, slice| format_tier_interior(img, new_gen, new_version, level, slice),
-            |blk, slice| SiftTierDirKey {
-                min_gen: slice[0].min_gen,
-                max_gen: slice[slice.len() - 1].max_gen,
-                child_blk: blk.as_u32(),
-                nrefs: slice.iter().map(|k| k.nrefs).sum(),
-            },
-        )?;
-        new_blocks.extend(written);
-        cur_keys = next_keys;
-    }
-
-    Ok(TierDirWriteResult {
-        root_blk: BlockNo::new(cur_keys[0].child_blk),
-        ntier_parts: refs.len() as u32,
-        tier_dir_gen: new_gen,
-        has_v2,
-        new_blocks,
-        retired_blocks: cur.blocks,
-    })
-}
-
 // ---------------------------------------------------------------------------
 // TTL Policy Classification & Planning (`src/col/f2/ttl.{h,c}`)
 // ---------------------------------------------------------------------------
@@ -745,7 +606,7 @@ pub const fn classify_ttl(d: &SiftPartDesc, slot: usize, cutoff: i64) -> TtlVerd
 
 /// Returns `true` when `d`'s inserters are settled before `horizon`.
 #[inline]
-pub const fn part_is_settled(d: &SiftPartDesc, horizon: u64) -> bool {
+pub(crate) const fn part_is_settled(d: &SiftPartDesc, horizon: u64) -> bool {
     let all_vis = (d.flags & (SIFT_PART_FLAG_ALL_VISIBLE as u16)) != 0;
     all_vis || !xid_is_valid(d.max_xid) || xid_precedes(d.max_xid, horizon)
 }
@@ -778,25 +639,6 @@ pub fn plan_ttl(parts: &[SiftPartDesc], slot: usize, cutoff: i64, horizon: u64) 
         }
     }
     plan
-}
-
-/// Returns `part_gen`s of settled partial parts that cross `cutoff` (`sift_ttl_cut_gens`).
-pub fn ttl_cut_gens(parts: &[SiftPartDesc], slot: usize, cutoff: i64, horizon: u64) -> Vec<u64> {
-    parts
-        .iter()
-        .filter(|p| {
-            classify_ttl(p, slot, cutoff) == TtlVerdict::Partial && part_is_settled(p, horizon)
-        })
-        .map(|p| p.part_gen)
-        .collect()
-}
-
-/// Returns `part_gen`s of delete-pending tiered refs whose grace period has elapsed (`sift_ttl_due_deletes`).
-pub fn ttl_due_deletes(refs: &[SiftTierPartRef], now_us: i64) -> Vec<u64> {
-    refs.iter()
-        .filter(|r| (r.flags & SIFT_TIER_DELETE_PENDING) != 0 && r.expires_at <= now_us)
-        .map(|r| r.part_gen)
-        .collect()
 }
 
 /// Computes remote-part delete grace period in microseconds (`sift_tier_grace_us`).

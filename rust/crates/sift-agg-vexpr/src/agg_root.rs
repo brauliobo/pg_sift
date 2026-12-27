@@ -358,7 +358,7 @@ pub struct BuiltinProcEntry {
     pub vol_quiet_noargs: bool,
 }
 
-pub const BUILTIN_PROC_CACHE_N: usize = 512;
+pub(crate) const BUILTIN_PROC_CACHE_N: usize = 512;
 const BUILTIN_PROC_CACHE_MASK: usize = BUILTIN_PROC_CACHE_N - 1;
 const BUILTIN_PROC_CACHE_PROBES: usize = 8;
 
@@ -788,8 +788,8 @@ pub fn group_sum_f64_exact_batch(
 // 5. Session rollup/index miss registry (`src/agg/stats.c`)
 // ============================================================================
 
-pub const STATS_MISSES_CAP: usize = 256;
-pub const STATS_ADVICE_MAX_LEN: usize = 4095;
+pub(crate) const STATS_MISSES_CAP: usize = 256;
+pub(crate) const STATS_ADVICE_MAX_LEN: usize = 4095;
 
 /// One session rollup-miss / index-advice record.
 #[derive(Clone, Debug, PartialEq, Eq)]

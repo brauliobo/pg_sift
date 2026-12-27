@@ -82,7 +82,7 @@ impl SiftPartitionEntry {
         e
     }
 
-    pub fn reset_no_parts(&mut self) {
+    pub(crate) fn reset_no_parts(&mut self) {
         self.flags = (self.flags & !SIFT_PARTENTRY_HOT_ACTIVE)
             | SIFT_PARTENTRY_HAS_TIME0
             | SIFT_PARTENTRY_HAS_TIME1;
@@ -114,29 +114,29 @@ impl SiftPartitionEntry {
     }
 
     #[inline]
-    pub fn encode_tail(&mut self, tail_blk: BlockNo) {
+    pub(crate) fn encode_tail(&mut self, tail_blk: BlockNo) {
         self.flags |= SIFT_PARTENTRY_TAIL_BACKED;
         self.l0_slab_blk = BlockNo::INVALID.as_u32();
         self.pend_del_blk = tail_blk.as_u32();
     }
 
     #[inline]
-    pub const fn has_l1_count(&self) -> bool {
+    pub(crate) const fn has_l1_count(&self) -> bool {
         (self.flags & SIFT_PARTENTRY_L1_SUMMARY) != 0
     }
 
     #[inline]
-    pub const fn l1_count(&self) -> u32 {
+    pub(crate) const fn l1_count(&self) -> u32 {
         (self.flags & SIFT_PARTENTRY_L1_HIGH_MASK) | (self.l1_count_low as u32)
     }
 
     #[inline]
-    pub const fn small_l1_count(&self) -> u32 {
+    pub(crate) const fn small_l1_count(&self) -> u32 {
         (self.flags & SIFT_PARTENTRY_SMALL_L1_MASK) >> SIFT_PARTENTRY_SMALL_L1_SHIFT
     }
 
     #[inline]
-    pub const fn has_hot_part(&self) -> bool {
+    pub(crate) const fn has_hot_part(&self) -> bool {
         if self.has_l1_count() {
             (self.flags & SIFT_PARTENTRY_HAS_HOT_PART) != 0
         } else {
@@ -145,7 +145,7 @@ impl SiftPartitionEntry {
     }
 
     #[inline]
-    pub fn set_l1_summary(&mut self, count: u32, small: u32, hot: bool) {
+    pub(crate) fn set_l1_summary(&mut self, count: u32, small: u32, hot: bool) {
         self.l1_count_low = count as u16;
         let clamped_small = small.min(SIFT_PARTENTRY_SMALL_L1_MAX);
         self.flags = (self.flags & !SIFT_PARTENTRY_L1_MASK)
@@ -156,7 +156,7 @@ impl SiftPartitionEntry {
     }
 
     #[inline]
-    pub const fn pack_count(&self) -> u32 {
+    pub(crate) const fn pack_count(&self) -> u32 {
         let raw = (self.flags & SIFT_PARTENTRY_PACK_MASK) >> SIFT_PARTENTRY_PACK_SHIFT;
         if raw != 0 {
             raw - 1
@@ -171,14 +171,14 @@ impl SiftPartitionEntry {
     }
 
     #[inline]
-    pub fn set_pack_count(&mut self, count: u32) {
+    pub(crate) fn set_pack_count(&mut self, count: u32) {
         let clamped = count.min(SIFT_PACKED_MIN_BATCH);
         self.flags =
             (self.flags & !SIFT_PARTENTRY_PACK_MASK) | ((clamped + 1) << SIFT_PARTENTRY_PACK_SHIFT);
     }
 
     #[inline]
-    pub const fn bounds_time0(&self) -> bool {
+    pub(crate) const fn bounds_time0(&self) -> bool {
         let no_mutable = if self.is_tail_backed() {
             !self.disk_tail_blk().is_valid()
         } else {
@@ -199,16 +199,6 @@ impl SiftPartitionEntry {
         } else {
             self.flags &= !SIFT_PARTENTRY_HOT_ACTIVE;
         }
-    }
-
-    #[inline]
-    pub const fn structurally_unchanged(&self, other: &Self) -> bool {
-        self.part_id == other.part_id
-            && self.manifest_gen == other.manifest_gen
-            && self.manifest_blk == other.manifest_blk
-            && self.l0_slab_blk == other.l0_slab_blk
-            && self.pend_del_blk == other.pend_del_blk
-            && self.flags == other.flags
     }
 }
 
@@ -260,7 +250,7 @@ impl SiftPartDirKey {
     pub const WIRE_SIZE: usize = SIFT_PARTDIR_KEY_SIZE;
 
     #[inline]
-    pub const fn decoded_pack_count(&self) -> u32 {
+    pub(crate) const fn decoded_pack_count(&self) -> u32 {
         if self.pack_count >= SIFT_PACK_COUNT_BASE {
             self.pack_count - SIFT_PACK_COUNT_BASE
         } else {
@@ -280,7 +270,7 @@ le::impl_wire_codec!(SiftPartDirKey, SiftPartDirKey::WIRE_SIZE, {
 /// 24-byte `PDIR` page header.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftPartDirPageData {
+pub(crate) struct SiftPartDirPageData {
     pub magic: u32,
     pub level: u16,
     pub nentries: u16,
@@ -381,11 +371,6 @@ impl Default for SiftPartDesc {
 
 impl SiftPartDesc {
     pub const WIRE_SIZE: usize = SIFT_PARTDESC_SIZE;
-
-    #[inline]
-    pub const fn tid_excludes(&self, lo: u64, hi: u64) -> bool {
-        self.tid_max != 0 && (self.tid_max < lo || self.tid_min > hi)
-    }
 }
 
 le::impl_wire_codec!(SiftPartDesc, SiftPartDesc::WIRE_SIZE, {
@@ -426,7 +411,7 @@ le::impl_wire_codec!(SiftPartDesc, SiftPartDesc::WIRE_SIZE, {
 /// 32-byte `PLST` page header.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftPartListPageData {
+pub(crate) struct SiftPartListPageData {
     pub magic: u32,
     pub nparts: u16,
     pub flags: u16,
@@ -453,7 +438,7 @@ le::impl_wire_codec!(SiftPartListPageData, SiftPartListPageData::WIRE_SIZE, {
 /// 32-byte Format 2.1 append-only `PartList` delta header (`SiftPartListDeltaHdr`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftPartListDeltaHdr {
+pub(crate) struct SiftPartListDeltaHdr {
     pub prev_gen: u64,
     pub delta_depth: u16,
     pub ndrop: u16,

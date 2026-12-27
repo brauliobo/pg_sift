@@ -16,7 +16,7 @@ use sift_plan_ir::{
 
 /// Outcome of JSONB safety analysis.
 #[derive(Clone, PartialEq, Debug)]
-pub enum JsonbSafetyVerdict {
+pub(crate) enum JsonbSafetyVerdict {
     Safe,
     Unsafe(Box<RefusalRecord>),
 }
@@ -33,7 +33,7 @@ struct JsonbCastRef {
 
 /// Verifies JSONB cast raise-ordering safety across `WHERE`, `GROUP BY`,
 /// `HAVING`, and target expressions.
-pub fn check_jsonb_safety(
+pub(crate) fn check_jsonb_safety(
     ir: &QueryIr,
     fact_rti: u32,
     store: &StoreIndexSnapshot,

@@ -13,10 +13,10 @@ use crate::wire::{
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 pub use sift_abi::col::SIFT_COLTAG_JNULL;
 
-pub const SIFT_PAG_MONTH_DAY_MIN: i64 = -2_451_000;
-pub const SIFT_PAG_MONTH_DAY_MAX: i64 = 106_751_000;
-pub const SIFT_PAG_AGG_CAP: u64 = 64u64 << 20;
-pub const SIFT_PAG_ROLLUP_MIN_FOLD: u64 = 2;
+pub(crate) const SIFT_PAG_MONTH_DAY_MIN: i64 = -2_451_000;
+pub(crate) const SIFT_PAG_MONTH_DAY_MAX: i64 = 106_751_000;
+pub(crate) const SIFT_PAG_AGG_CAP: u64 = 64u64 << 20;
+pub(crate) const SIFT_PAG_ROLLUP_MIN_FOLD: u64 = 2;
 
 pub(crate) const SIFT_PSK_HLL32: u16 = 1;
 pub(crate) const SIFT_PSK_HLL64: u16 = 2;
@@ -64,7 +64,7 @@ impl<'a> FoldCol<'a> {
     }
 
     #[inline]
-    pub fn dim_value(&self, kind: DimKind, r: usize) -> Option<i64> {
+    pub(crate) fn dim_value(&self, kind: DimKind, r: usize) -> Option<i64> {
         if kind == DimKind::NullFlag {
             return Some(i64::from(!self.is_null(r)));
         }
@@ -265,7 +265,7 @@ impl FactSums {
     }
 }
 
-pub fn kll_scaled_value(kind: u16, scale: u8, iv: i64) -> Option<f64> {
+pub(crate) fn kll_scaled_value(kind: u16, scale: u8, iv: i64) -> Option<f64> {
     if (kind == SIFT_PSK_KLL_DATE && (iv as i32 == i32::MIN || iv as i32 == i32::MAX))
         || (kind == SIFT_PSK_KLL_TIMESTAMP && (iv == i64::MIN || iv == i64::MAX))
     {

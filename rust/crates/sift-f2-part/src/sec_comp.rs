@@ -28,7 +28,7 @@ pub const SIFT_SEC_BLK_CACHE_SLOTS: usize = 4;
 /// Section compression codec identifier (`SIFT_CC_ALG_*` wire values).
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
-pub enum SecCompAlg {
+pub(crate) enum SecCompAlg {
     None = 0,
     Lz4 = 1,
     Zstd = 2,
@@ -96,7 +96,7 @@ impl SiftSecCompression {
 
 /// Instrumentation counters for `SFBS` blocked section reads.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct BlockedSecStats {
+pub(crate) struct BlockedSecStats {
     pub blocks_decoded: u64,
     pub bytes_decoded: u64,
     pub comp_bytes_read: u64,
@@ -121,31 +121,6 @@ pub struct SecBlockDir {
 }
 
 impl SecBlockDir {
-    #[inline]
-    pub const fn header(&self) -> SiftSecBlockHdr {
-        self.hdr
-    }
-
-    #[inline]
-    pub const fn raw_len(&self) -> u64 {
-        self.hdr.raw_len
-    }
-
-    #[inline]
-    pub const fn nblocks(&self) -> u32 {
-        self.hdr.nblocks
-    }
-
-    #[inline]
-    pub fn descs(&self) -> &[SiftSecBlockDesc] {
-        &self.descs
-    }
-
-    #[inline]
-    pub const fn stats(&self) -> BlockedSecStats {
-        self.stats
-    }
-
     /// Opens and validates an `SFBS` v1 directory using a raw-section reader
     /// callback `read_raw(off, dst)`.
     pub fn open(
@@ -257,7 +232,7 @@ impl SecBlockDir {
     }
 
     /// Decompresses all blocks of the section into a single `Vec<u8>`.
-    pub fn decompress_all<H: PartHost>(
+    pub(crate) fn decompress_all<H: PartHost>(
         &mut self,
         host: &H,
         sec: &SiftSecDirEntry,
@@ -413,50 +388,10 @@ fn decode_one_block<H: PartHost>(
     }
 }
 
-/// Verifies a blocked section end-to-end: section CRC32C, `SFBS` header and
-/// directory CRC32C, and every compressed/raw block's CRC32C and inflation.
-pub fn check_blocked_section<H: PartHost>(
-    host: &H,
-    sec: &SiftSecDirEntry,
-    mut read_raw: impl FnMut(u64, &mut [u8]) -> Result<(), SiftError>,
-) -> Result<(), SiftError> {
-    if (sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
-        let mut hasher = Crc32cHasher::new();
-        let mut off = 0u64;
-        let mut buf = vec![0u8; SIFT_SEC_BLOCK_SIZE as usize];
-        while off < sec.len {
-            let n = (sec.len - off).min(u64::from(SIFT_SEC_BLOCK_SIZE)) as usize;
-            read_raw(off, &mut buf[..n])?;
-            hasher.update(&buf[..n]);
-            off += n as u64;
-        }
-        if hasher.finalize() != sec.crc32c {
-            return Err(corrupt(format!(
-                "section 0x{:04x} does not match its checksum",
-                sec.tag
-            )));
-        }
-    }
-    let dir = SecBlockDir::open(sec, &mut read_raw)?;
-    let mut scratch = vec![0u8; dir.hdr.block_size as usize];
-    for b in 0..dir.hdr.nblocks {
-        let bd = &dir.descs[b as usize];
-        decode_one_block(
-            host,
-            sec,
-            b,
-            bd,
-            &mut scratch[..bd.raw_len as usize],
-            &mut read_raw,
-        )?;
-    }
-    Ok(())
-}
-
 /// Compresses `raw` into a `SiftSecCompression`-prefixed whole-section payload.
 /// Returns `Ok(None)` when compression does not shrink the section or the codec
 /// is unavailable on `host`.
-pub fn compress_section_whole<H: PartHost>(
+pub(crate) fn compress_section_whole<H: PartHost>(
     host: &H,
     alg: SecCompAlg,
     raw: &[u8],
@@ -485,7 +420,7 @@ pub fn compress_section_whole<H: PartHost>(
 }
 
 /// Validates and decompresses a whole-section compressed payload (`SIFT_SEC_FLAG_COMPRESSED`).
-pub fn decompress_section_whole<H: PartHost>(
+pub(crate) fn decompress_section_whole<H: PartHost>(
     host: &H,
     sec: &SiftSecDirEntry,
     stored: &[u8],
@@ -526,7 +461,7 @@ pub fn decompress_section_whole<H: PartHost>(
 }
 
 /// Compresses `raw` into an `SFBS` v1 64 KiB blocked section.
-pub fn compress_section_blocked<H: PartHost>(
+pub(crate) fn compress_section_blocked<H: PartHost>(
     host: &H,
     alg: SecCompAlg,
     raw: &[u8],
@@ -588,7 +523,7 @@ pub fn compress_section_blocked<H: PartHost>(
 
 /// Canonicalizes, validates, derives required capability bits, and optionally
 /// compresses eligible sections before part assembly (`sift_part_prepare_sections`).
-pub fn prepare_sections<H: PartHost>(
+pub(crate) fn prepare_sections<H: PartHost>(
     host: &H,
     secs: &mut [SecInput],
     hdr_ver: u16,

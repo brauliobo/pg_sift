@@ -57,7 +57,13 @@ pub struct SettledRows {
 
 impl SettledRows {
     /// The bitmap of a granule, seeded on first use with the rows already known settled.
-    pub fn granule_mut(&mut self, input: usize, g: u32, nrows: u16, seed: &[u64]) -> &mut [u64] {
+    pub(crate) fn granule_mut(
+        &mut self,
+        input: usize,
+        g: u32,
+        nrows: u16,
+        seed: &[u64],
+    ) -> &mut [u64] {
         self.words.entry((input, g)).or_insert_with(|| {
             let mut words = vec![0u64; usize::from(nrows).div_ceil(64).max(1)];
             let n = words.len().min(seed.len());
@@ -155,7 +161,7 @@ struct Bucket<R> {
 
 /// Output state of one compaction.
 #[derive(Debug)]
-pub struct Sink<R> {
+pub(crate) struct Sink<R> {
     p: SinkParams,
     buckets: Vec<Bucket<R>>,
     index: HashMap<i64, usize>,
@@ -186,13 +192,13 @@ impl<R: Copy> Sink<R> {
     }
 
     #[must_use]
-    pub const fn outputs(&self) -> usize {
+    pub(crate) const fn outputs(&self) -> usize {
         self.nout
     }
 
     /// Whether the outputs of the last level are to become one part.
     #[must_use]
-    pub const fn keep_single(&self) -> bool {
+    pub(crate) const fn keep_single(&self) -> bool {
         self.p.out_level >= SIFT_MAX_PART_LEVEL as u16
             && (self.p.folding || (!self.p.split && self.p.input_bytes <= self.p.budget as u64))
     }
@@ -397,7 +403,7 @@ impl<R: Copy> Sink<R> {
     }
 
     /// Reads the granules of `input` for as long as the merge order picks it; true when it is done.
-    pub fn walk_input<H: GranuleHost<Rows = R>>(
+    pub(crate) fn walk_input<H: GranuleHost<Rows = R>>(
         &mut self,
         h: &mut H,
         input: usize,

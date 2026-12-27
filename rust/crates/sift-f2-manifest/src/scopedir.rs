@@ -2,13 +2,11 @@
 //! (`SIFT_SCOPE_LINEAGE_ORD = 65534`), with expected-ref CAS matching
 //! `src/core/f2/manifest/scopedir.c`.
 
-use sift_f2_fsm::{BlockLifecycleHooks, FsmEngine, FsmHorizons};
 use sift_f2_wire::page::{BLCKSZ, PageReader, SiftPageType};
-use sift_host::{BlockNo, BlockOwnerKind, Host, RelHandle, SiftError};
+use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
 use crate::io::{
-    ChainReadSpec, ChainReader, ChainWriter, decode_fixed_entries, seal_entry_page,
-    validate_dir_root_count,
+    ChainReadSpec, ChainReader, decode_fixed_entries, seal_entry_page, validate_dir_root_count,
 };
 use crate::wire::{
     SIFT_SCOPE_ORD_MAX, SIFT_SCOPEDIR_CAP, SIFT_SCOPEDIR_HDR_SIZE, SIFT_SCOPEDIR_MAGIC,
@@ -208,63 +206,6 @@ pub fn merge_scope_refs(
         ci += 1;
     }
     Ok(Some(merged))
-}
-
-/// Result of writing a new CoW `ScopeDir` chain.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ScopeDirWriteResult {
-    pub head_blk: BlockNo,
-    pub nscopes: u32,
-    pub scope_dir_gen: u64,
-    pub new_blocks: Vec<BlockNo>,
-    pub retired_blocks: Vec<BlockNo>,
-    pub applied: bool,
-}
-
-/// Writes a new CoW `ScopeDir` chain via `FsmEngine` + `ChainWriter`.
-#[allow(clippy::too_many_arguments)]
-pub fn write_scope_dir<H: Host, L: BlockLifecycleHooks>(
-    host: &H,
-    rel: RelHandle,
-    fsm: &FsmEngine<'_, H, L>,
-    lifecycle: &L,
-    horizons: &FsmHorizons,
-    refs: &[SiftManifestScopeRef],
-    new_gen: u64,
-    new_version: u64,
-    retired_blocks: Vec<BlockNo>,
-) -> Result<ScopeDirWriteResult, SiftError> {
-    if refs.is_empty() {
-        return Ok(ScopeDirWriteResult {
-            head_blk: BlockNo::INVALID,
-            nscopes: 0,
-            scope_dir_gen: 0,
-            new_blocks: Vec::new(),
-            retired_blocks,
-            applied: true,
-        });
-    }
-    let writer = ChainWriter::new(host, rel);
-    let (head_blk, new_blocks) = writer.write_chain_with_fsm(
-        fsm,
-        lifecycle,
-        horizons,
-        refs.len(),
-        SIFT_SCOPEDIR_CAP,
-        BlockOwnerKind::ScopeDir,
-        new_gen,
-        |img, from, cnt, next| {
-            format_scope_dir_page(img, new_gen, new_version, next, &refs[from..from + cnt])
-        },
-    )?;
-    Ok(ScopeDirWriteResult {
-        head_blk,
-        nscopes: refs.len() as u32,
-        scope_dir_gen: new_gen,
-        new_blocks,
-        retired_blocks,
-        applied: true,
-    })
 }
 
 /// Returns `true` if any `ScopeDir` page lies at or above `lo` (for tail rehoming).

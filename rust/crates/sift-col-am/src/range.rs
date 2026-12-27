@@ -292,12 +292,12 @@ impl SiftBound {
 
 impl SiftRange {
     #[inline]
-    pub const fn unbounded_hi(&self) -> bool {
+    pub(crate) const fn unbounded_hi(&self) -> bool {
         self.hi.len == 0
     }
 
     #[inline]
-    pub fn starts_below_end(&self, lo: &SiftBound) -> bool {
+    pub(crate) fn starts_below_end(&self, lo: &SiftBound) -> bool {
         self.unbounded_hi() || lo.cmp_bytes(&self.hi) < 0
     }
 
@@ -322,7 +322,7 @@ impl SiftKeyRange {
 }
 
 /// Binary searches `[0..n)` via `at(i)` for elements below `key`.
-pub fn count_below_fn(
+pub(crate) fn count_below_fn(
     n: u32,
     key: &SiftBound,
     inclusive: bool,

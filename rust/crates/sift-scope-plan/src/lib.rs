@@ -27,10 +27,8 @@ pub mod spec;
 pub mod union_probe_core;
 pub mod window_core;
 
-pub use cube_match::*;
 pub use decl::*;
 pub use legs::*;
-pub use matcher::*;
 pub use memo_selection::*;
 pub use plan::*;
 pub use spec::*;

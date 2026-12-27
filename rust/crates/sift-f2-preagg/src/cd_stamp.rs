@@ -9,7 +9,7 @@ pub const SIFT_GRANULE_STATE_VERSION: u16 = 2;
 pub const SIFT_GSTATE_HDR_APPLIED: u16 = 1 << 1;
 pub const SIFT_GSTATE_HAS_DV: u16 = 1 << 0;
 pub const SIFT_GSTATE_HAS_DELTA: u16 = 1 << 1;
-pub const SIFT_GSTATE_DV_SETTLED: u16 = 1 << 2;
+pub(crate) const SIFT_GSTATE_DV_SETTLED: u16 = 1 << 2;
 pub const SIFT_GSTATE_EXACT_DIGEST: u16 = 1 << 3;
 pub const SIFT_GSTATE_NO_DV_SLICE: u32 = u32::MAX;
 

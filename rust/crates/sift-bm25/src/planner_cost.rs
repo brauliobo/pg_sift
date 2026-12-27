@@ -20,7 +20,6 @@ const GATE_REFINE: usize = 6;
 const GATE_OPEN: f64 = 0.25;
 const GATE_CLOSE: f64 = 1.0;
 
-pub const MODE_UNORDERED: i32 = 0;
 pub const MODE_RANKED: i32 = 1;
 pub const MODE_COUNT: i32 = 2;
 
@@ -78,7 +77,7 @@ pub fn scan_cost_docs_math(
 
 #[inline]
 #[must_use]
-pub fn rank_verified(cands: f64, pass: f64, k: i64) -> f64 {
+pub(crate) fn rank_verified(cands: f64, pass: f64, k: i64) -> f64 {
     if k > 0 {
         let kf = k as f64;
         (kf / pass * (1.0 + ((cands * pass / kf).max(1.0)).ln())).min(cands)
@@ -95,7 +94,7 @@ pub fn bounds_tie(rel_pages: f64, docs: f64) -> f64 {
 }
 
 #[must_use]
-pub fn rank_verified_after(
+pub(crate) fn rank_verified_after(
     cands: f64,
     pass: f64,
     k: i64,
@@ -116,14 +115,14 @@ pub fn rank_verified_after(
 
 #[inline]
 #[must_use]
-pub fn blocks_with_match(rel_pages: f64, matches: f64, span: f64) -> f64 {
+pub(crate) fn blocks_with_match(rel_pages: f64, matches: f64, span: f64) -> f64 {
     let blocks = (rel_pages / (SIFT_BLK_PAGES as f64)).ceil().max(1.0) * span.max(1e-9);
     blocks * (1.0 - (-matches / blocks).exp())
 }
 
 #[inline]
 #[must_use]
-pub fn blocks_scored(rel_pages: f64, blocks: f64, matches: f64) -> f64 {
+pub(crate) fn blocks_scored(rel_pages: f64, blocks: f64, matches: f64) -> f64 {
     let ties = bounds_tie(rel_pages, matches);
     blocks * (ties + (1.0 - ties) * SCORED_BLOCK_SHARE)
 }

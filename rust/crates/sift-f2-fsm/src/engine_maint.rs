@@ -4,19 +4,18 @@
 use sift_f2_wire::caps::{SIFT_F2_FMT_2_4, SIFT_F24_FSM_STRUCT_HEAD};
 use sift_f2_wire::page::{SIFT_FSM_BLKNO, SIFT_METAPAGE_BLKNO};
 use sift_host::{
-    BlockNo, BlockOwnerKind, ExtentRange, Host, QuarantinedExtent, SiftError, SiftPageValidator,
-    XlogGuard, check_interrupts,
+    BlockNo, BlockOwnerKind, ExtentRange, Host, SiftError, SiftPageValidator, XlogGuard,
+    check_interrupts,
 };
 
-use crate::coalesce::{MergeSplitPlan, release_guard_check_unheld};
+use crate::coalesce::MergeSplitPlan;
 use crate::engine::FsmEngine;
 use crate::lifecycle::BlockLifecycleHooks;
 use crate::pages::{FsmListPage, FsmMetaBlock0, FsmRootPage};
 use crate::quarantine::{FsmHorizons, QueueForest, quarantine_lag, quarantine_note, xid_matured};
 use crate::slab_reclaim::{slabs_drop, slabs_idle};
 use crate::struct_queue::{
-    StructQueueDrainDecision, append_struct_entries, evaluate_struct_head_drain,
-    record_replay_fence,
+    StructQueueDrainDecision, evaluate_struct_head_drain, record_replay_fence,
 };
 use crate::wire::{
     INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_NCLASSES,
@@ -25,124 +24,9 @@ use crate::wire::{
 };
 
 impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
-    /// Retires single-block structural pages into `SIFT_FSM_CLASS_STRUCT_Q`
-    /// under a newly advanced `struct_epoch`, checking `release_guard` BEFORE WAL.
-    pub fn retire_structural(
-        &self,
-        blocks: &[BlockNo],
-        horizons: &FsmHorizons,
-    ) -> Result<(u64, Vec<QuarantinedExtent>), SiftError> {
-        if blocks.is_empty() {
-            return Ok((0, Vec::new()));
-        }
-        let ranges: Vec<ExtentRange> = blocks
-            .iter()
-            .map(|&b| ExtentRange::single(b))
-            .collect::<Result<_, _>>()?;
-        let existing = self.collect_all_held_extents()?;
-        release_guard_check_unheld(&ranges, &existing)?;
-
-        let mut remaining = blocks;
-        let mut last_epoch = 0u64;
-        let mut quarantined = Vec::with_capacity(blocks.len());
-
-        while !remaining.is_empty() {
-            let take = remaining.len().min(SIFT_FSM_PAGE_CAP);
-            let chunk = &remaining[..take];
-            if !self.struct_tail_has_room(take)? {
-                self.prepare_struct_tail(horizons)?;
-            }
-
-            let (mut tx, s1, mut root, st, mut tail_page) =
-                self.open_queue_page_tx(SIFT_FSM_CLASS_STRUCT_Q, |r| r.struct_queue.tail)?;
-
-            root.struct_queue.struct_epoch = root.struct_queue.struct_epoch.saturating_add(1);
-            let epoch = root.struct_queue.struct_epoch;
-            last_epoch = epoch;
-
-            append_struct_entries(
-                &mut tail_page,
-                chunk,
-                epoch,
-                horizons.f24_ext_write_allowed,
-                horizons.format_version,
-            )?;
-            tail_page.encode_into(tx.page_mut(st), false)?;
-            root.struct_queue.extents += chunk.len() as u32;
-            root.struct_queue.blocks += chunk.len() as u64;
-            root.encode_into(tx.page_mut(s1), false)?;
-            let _proof = tx.commit(&SiftPageValidator)?;
-
-            for &blk in chunk {
-                quarantined.push(
-                    self.lifecycle
-                        .on_quarantine_extent(ExtentRange::single(blk)?, epoch),
-                );
-            }
-            remaining = &remaining[take..];
-        }
-        Ok((last_epoch, quarantined))
-    }
-
-    fn struct_tail_has_room(&self, n: usize) -> Result<bool, SiftError> {
-        let root = self.read_root()?;
-        let tail = BlockNo::new(root.struct_queue.tail);
-        if !tail.is_valid() {
-            return Ok(false);
-        }
-        let page = self.read_list_page(tail, SIFT_FSM_CLASS_STRUCT_Q)?;
-        Ok(page.entries.len() + n <= SIFT_FSM_PAGE_CAP)
-    }
-
-    fn prepare_struct_tail(&self, horizons: &FsmHorizons) -> Result<(), SiftError> {
-        if self.read_root()?.meta.meta_free_count == 0 {
-            self.grow_meta(horizons)?;
-        }
-        let mut tx = XlogGuard::start(self.host, self.rel)?;
-        let s1 = tx.register_delta(BlockNo::new(SIFT_FSM_BLKNO))?;
-        let mut root = FsmRootPage::decode(tx.page(s1))?;
-        let mut dir = self.load_slab_dir(&root)?;
-        let Some((new_blk, owner)) = dir.take(&mut root, self.meta_move_active)? else {
-            tx.abort();
-            return Err(SiftError::CorruptIndex {
-                msg: "the allocator reserves a page for the structural queue".to_owned(),
-                detail: String::new(),
-            });
-        };
-        crate::engine::encode_chain_owner(&mut tx, &dir, owner, "prepare_struct_tail")?;
-
-        let prev_tail = BlockNo::new(root.struct_queue.tail);
-        if prev_tail.is_valid() {
-            let st = tx.register_delta(prev_tail)?;
-            let mut tp = FsmListPage::decode(tx.page(st), SIFT_FSM_CLASS_STRUCT_Q)?;
-            tp.next_blk = new_blk.as_u32();
-            tp.encode_into(tx.page_mut(st), false)?;
-        } else {
-            root.struct_queue.head = new_blk.as_u32();
-        }
-        root.struct_queue.tail = new_blk.as_u32();
-
-        let new_ext = self
-            .lifecycle
-            .on_alloc_blocks(ExtentRange::single(new_blk)?)?;
-        let sn = tx.register_full(new_blk)?;
-        let mut np = FsmListPage::new(
-            SIFT_FSM_CLASS_STRUCT_Q,
-            SIFT_FSM_PAGE_DEFERRED,
-            BlockNo::INVALID.as_u32(),
-        );
-        np.encode_into(tx.page_mut(sn), true)?;
-        root.encode_into(tx.page_mut(s1), false)?;
-        let proof = tx.commit(&SiftPageValidator)?;
-        let _ = self
-            .lifecycle
-            .on_promote_live(new_ext, &proof, BlockOwnerKind::FsmPage, 0);
-        Ok(())
-    }
-
     /// Reclaims up to `max_pages` matured structural pages, honoring structural
     /// reader epochs, standby replay fences, and bit-51 (`SIFT_F24_FSM_STRUCT_HEAD`).
-    pub fn reclaim_struct_batch(
+    pub(crate) fn reclaim_struct_batch(
         &self,
         horizons: &FsmHorizons,
         max_pages: u32,
@@ -395,18 +279,8 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
     }
 
     /// Reclaims matured structural and MVCC quarantine extents (`sift_fsm_reclaim`).
-    pub fn reclaim(&self, horizons: &FsmHorizons) -> Result<u64, SiftError> {
+    pub(crate) fn reclaim(&self, horizons: &FsmHorizons) -> Result<u64, SiftError> {
         self.reclaim_inner(horizons, false, false, false, None)
-            .map(|(freed, _)| freed)
-    }
-
-    /// Exclusive-lock reclaim (`sift_fsm_reclaim_exclusive`).
-    pub fn reclaim_exclusive(
-        &self,
-        horizons: &FsmHorizons,
-        keep_empty: bool,
-    ) -> Result<u64, SiftError> {
-        self.reclaim_inner(horizons, true, keep_empty, false, None)
             .map(|(freed, _)| freed)
     }
 

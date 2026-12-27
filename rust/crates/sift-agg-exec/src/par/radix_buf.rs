@@ -5,11 +5,11 @@ use crate::par::dsm::AGGREC_DIST_FUSED;
 use sift_abi::align::align8;
 
 /// Default sink framing buffer capacity matching `SINK_BUF` in `radix_pg.c`.
-pub const RADIX_SINK_BUF_CAP: usize = 64 * 1024;
+pub(crate) const RADIX_SINK_BUF_CAP: usize = 64 * 1024;
 /// Distinct batch size matching `DIST_BATCH` in `radix_pg.c`.
-pub const PAR_DIST_BATCH: usize = 512;
+pub(crate) const PAR_DIST_BATCH: usize = 512;
 /// Maximum prefix bytes buffered before flushing (`DIST_PREFIX_MAX` in `radix_pg.c`).
-pub const PAR_DIST_PREFIX_MAX: usize = 1 << 20;
+pub(crate) const PAR_DIST_PREFIX_MAX: usize = 1 << 20;
 
 const DIST_REC_HDR_BYTES: usize = 32;
 
@@ -53,22 +53,12 @@ impl RadixStageBuf {
     }
 
     #[inline]
-    pub const fn n_parts(&self) -> usize {
-        self.n_parts
-    }
-
-    #[inline]
-    pub const fn stage_cap(&self) -> usize {
-        self.stage_cap
-    }
-
-    #[inline]
     pub fn part_items(&self) -> &[u64] {
         &self.part_items
     }
 
     /// Flushes staged bytes for partition `part` via `append_block(part, bytes, n_items)`.
-    pub fn flush_part<E, F>(&mut self, part: u32, mut append_block: F) -> Result<(), E>
+    pub(crate) fn flush_part<E, F>(&mut self, part: u32, mut append_block: F) -> Result<(), E>
     where
         F: FnMut(u32, &[u8], u32) -> Result<(), E>,
     {

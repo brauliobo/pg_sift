@@ -96,7 +96,7 @@ pub struct PostwEncodePlan {
 /// Layout plan returned by `plan_spool_end` for spooled posting blob emission.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct PostwSpoolPlan {
+pub(crate) struct PostwSpoolPlan {
     pub clen: u64,
     pub side: u64,
     pub gbytes: u64,
@@ -199,7 +199,7 @@ pub fn bmw_add_batch(
 /// Computes one superblock group's score, optional 16-byte block-bound row, and optional
 /// Format 11 TF checkpoint starting at index `i`.
 #[allow(clippy::too_many_arguments)]
-pub fn group_score(
+pub(crate) fn group_score(
     keys: &[u64],
     tf: &[u8],
     bound: &[u8],
@@ -291,7 +291,7 @@ pub fn group_score(
 
 /// Counts superblock groups, block-bound rows, and Format 11 dense TF checkpoints.
 #[must_use]
-pub fn count_groups(keys: &[u64], tf: &[u8], fmt11: bool) -> (u32, u32, u32) {
+pub(crate) fn count_groups(keys: &[u64], tf: &[u8], fmt11: bool) -> (u32, u32, u32) {
     let mut ng = 0u32;
     let mut nrows = 0u32;
     let mut ntf = 0u32;
@@ -321,7 +321,7 @@ pub fn count_groups(keys: &[u64], tf: &[u8], fmt11: bool) -> (u32, u32, u32) {
 
 /// Fills group scores, block-bound rows, optional Format 11 window directory, and TF checkpoints.
 #[allow(clippy::too_many_arguments)]
-pub fn fill_groups(
+pub(crate) fn fill_groups(
     keys: &[u64],
     tf: &[u8],
     bound: &[u8],
@@ -406,7 +406,12 @@ pub fn fill_groups(
 }
 
 /// Encodes a LIST codec blob and Format 11 `CListRestart` records into caller buffers.
-pub fn encode_list_restarts(keys: &[u64], tf: &[u8], out: &mut [u8], restarts: &mut [u8]) -> u64 {
+pub(crate) fn encode_list_restarts(
+    keys: &[u64],
+    tf: &[u8],
+    out: &mut [u8],
+    restarts: &mut [u8],
+) -> u64 {
     let n = keys.len() as u32;
     let mut maxoff = 1u32;
     for &k in keys {
@@ -449,7 +454,7 @@ pub fn encode_list_restarts(keys: &[u64], tf: &[u8], out: &mut [u8], restarts: &
 
 /// Decides whether GROUPED is within 10% of LIST (sidecar included) and returns `(pays, ng, nrows, ntf_ckpts)`.
 #[must_use]
-pub fn grouped_pays(
+pub(crate) fn grouped_pays(
     keys: &[u64],
     tf: &[u8],
     fmt11: bool,
@@ -763,7 +768,7 @@ pub fn encode_blob_into(
 /// Computes `PostwSpoolPlan` for `postw_spool_end`.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
-pub fn plan_spool_end(
+pub(crate) fn plan_spool_end(
     n: u64,
     ng: u32,
     nrows: u32,
@@ -861,7 +866,7 @@ pub fn plan_spool_end(
 
 /// Scans `tf[..upto]` at base rank `nstaged`, appending `(nib, esc)` pairs at each
 /// `SIFT_LIST_RESTART_STEP` boundary into `out_pairs` and updating `(nib_io, esc_io)`.
-pub fn stage_list_tf_restarts(
+pub(crate) fn stage_list_tf_restarts(
     nstaged: u64,
     tf: &[u8],
     nib_io: &mut u32,
@@ -884,6 +889,6 @@ pub fn stage_list_tf_restarts(
 
 /// Returns `true` iff any byte in `tf` exceeds `1`.
 #[must_use]
-pub fn tf_above_one(tf: &[u8]) -> bool {
+pub(crate) fn tf_above_one(tf: &[u8]) -> bool {
     tf.iter().any(|&v| v > 1)
 }

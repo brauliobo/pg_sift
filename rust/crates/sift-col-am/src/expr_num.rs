@@ -34,14 +34,14 @@ pub struct NumFactor {
 }
 
 #[derive(Copy, Clone, Debug)]
-pub struct CaseAggMatch {
+pub(crate) struct CaseAggMatch {
     pub cond: u64,
     pub val: u64,
     pub else_zero: bool,
     pub typid: u32,
 }
 
-pub type AggrefInfo = (u32, u32, u64, u64, u8, bool, bool, bool, bool);
+pub(crate) type AggrefInfo = (u32, u32, u64, u64, u8, bool, bool, bool, bool);
 
 /// Abstract host over PG expression / Aggref handles for `num_pg.c`.
 pub trait ExprNumHost {
@@ -91,7 +91,7 @@ pub trait ExprNumHost {
 }
 
 #[inline]
-pub fn pow10_i64(p: i32) -> i64 {
+pub(crate) fn pow10_i64(p: i32) -> i64 {
     let mut r = 1i64;
     for _ in 0..p.max(0) {
         r = r.wrapping_mul(10);

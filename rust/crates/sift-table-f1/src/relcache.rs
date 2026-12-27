@@ -12,7 +12,7 @@ use sift_abi::align::align8;
 use sift_abi::bytes::u16_at;
 use sift_abi::bytes::u64_at;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f1_store::enc::{
@@ -35,17 +35,9 @@ const TBL_HDR_SLOT_OFF: usize = 16;
 const TBL_REC_ALIGN: usize = 4;
 const TBL_REC_INLINE_LEN_OFF: usize = 14;
 
-/// Format 1 `SiftTblDelState` discriminants matching `src/table/f1/ffi.h`.
-pub const SIFT_TBL_DEL_NONE: i32 = 0;
 pub const SIFT_TBL_DEL_SELF: i32 = 1;
-pub const SIFT_TBL_DEL_INPROGRESS: i32 = 2;
 pub const SIFT_TBL_DEL_DELETED: i32 = 3;
 pub const SIFT_TBL_DEL_UPDATED: i32 = 4;
-
-/// Maximum worker maintenance passes (`DEFRAG_TRIES`).
-pub const F1_DEFRAG_TRIES: i32 = 20;
-/// Consecutive idle passes before the maintenance worker stops (`DEFRAG_IDLE_TRIES`).
-pub const F1_DEFRAG_IDLE_TRIES: i32 = 3;
 
 // ============================================================================
 // 1. Per-relation cache & `rd_amcache` retirement state machine (`core_pg.c`)
@@ -53,7 +45,7 @@ pub const F1_DEFRAG_IDLE_TRIES: i32 = 3;
 
 /// One live entry in [`F1RelCache`].
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct F1RelCacheEntry<S, C> {
+pub(crate) struct F1RelCacheEntry<S, C> {
     pub state: S,
     pub cxt: C,
     pub relnumber: u32,
@@ -101,11 +93,6 @@ impl<S, C> F1RelCache<S, C> {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
-    }
-
-    #[must_use]
-    pub fn retired_len(&self) -> usize {
-        self.retired.len()
     }
 
     /// Marks an existing cached relation entry invalid (e.g. `TRUNCATE`).
@@ -236,49 +223,6 @@ impl<S, C> F1RelCache<S, C> {
 // 2. Parallel-scan image queue (`src/table/f1/scan_pg.c`)
 // ============================================================================
 
-/// Per-transaction parallel scan image queue keyed by `relid`, matching
-/// `par_images` in `src/table/f1/scan_pg.c`.
-#[derive(Clone, Debug)]
-pub struct F1ParImageQueue<P> {
-    items: Vec<(u32, P)>,
-}
-
-impl<P> Default for F1ParImageQueue<P> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl<P> F1ParImageQueue<P> {
-    #[must_use]
-    pub fn new() -> Self {
-        Self { items: Vec::new() }
-    }
-
-    pub fn push(&mut self, relid: u32, image: P) {
-        self.items.push((relid, image));
-    }
-
-    pub fn take(&mut self, relid: u32) -> Option<P> {
-        let pos = self.items.iter().position(|(id, _)| *id == relid)?;
-        Some(self.items.remove(pos).1)
-    }
-
-    pub fn clear(&mut self) {
-        self.items.clear();
-    }
-
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.items.len()
-    }
-
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
-    }
-}
-
 // ============================================================================
 // 3. Write-buffer page_rec, vers rank, directory refresh, overflow & append
 // ============================================================================
@@ -396,33 +340,6 @@ pub fn match_wbuf_gens(old_gens: &[u64], new_gens: &[u64]) -> Vec<i32> {
         .iter()
         .map(|g| by_gen.get(g).copied().unwrap_or(-1))
         .collect()
-}
-
-/// Returns a `0`/`1` keep-flag per `cached_gens` entry indicating whether the
-/// generation is present in either `dir_gens` or `rel_gens` (`sift_tbl_vers_build`).
-#[must_use]
-pub fn mark_live_gens(dir_gens: &[u64], rel_gens: &[u64], cached_gens: &[u64]) -> Vec<u8> {
-    let mut live: HashSet<u64> = HashSet::with_capacity(dir_gens.len() + rel_gens.len());
-    live.extend(dir_gens.iter().copied());
-    live.extend(rel_gens.iter().copied());
-    cached_gens
-        .iter()
-        .map(|g| u8::from(live.contains(g)))
-        .collect()
-}
-
-/// Finds the write-buffer index whose `[vbase, vbase + vcap)` range covers `vblock`.
-#[must_use]
-pub fn find_wbuf_for_vblock(vbases: &[u64], vcaps: &[u32], vblock: u64) -> Option<usize> {
-    let n = vbases.len().min(vcaps.len());
-    for i in 0..n {
-        let lo = vbases[i];
-        let hi = lo.saturating_add(u64::from(vcaps[i]));
-        if vblock >= lo && vblock < hi {
-            return Some(i);
-        }
-    }
-    None
 }
 
 /// Plan for writing an overflow tuple across continuation `OVFDATA` pages.
@@ -595,42 +512,6 @@ pub fn eval_auto_defrag_tick(
         dead_wanted,
         space_wanted,
         request_maint: dead_wanted || space_wanted,
-    }
-}
-
-/// Idle-retry state machine for `maint_worker` in `src/table/f1/vac_pg.c`.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct F1WorkerIdleState {
-    pub pass_idx: i32,
-    pub idle: i32,
-    pub max_tries: i32,
-    pub max_idle: i32,
-}
-
-impl F1WorkerIdleState {
-    #[must_use]
-    pub const fn new(is_space_pass: bool, first_found_work: bool) -> Self {
-        let idle = if is_space_pass && !first_found_work {
-            F1_DEFRAG_IDLE_TRIES
-        } else {
-            0
-        };
-        Self {
-            pass_idx: 0,
-            idle,
-            max_tries: F1_DEFRAG_TRIES,
-            max_idle: F1_DEFRAG_IDLE_TRIES,
-        }
-    }
-
-    #[must_use]
-    pub const fn should_continue(&self) -> bool {
-        self.pass_idx < self.max_tries && self.idle < self.max_idle
-    }
-
-    pub fn record_pass(&mut self, found_work: bool) {
-        self.pass_idx += 1;
-        self.idle = if found_work { 0 } else { self.idle + 1 };
     }
 }
 

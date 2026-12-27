@@ -9,22 +9,19 @@ use sift_host::SiftError;
 use crate::SIFT_MAX_FIELDS;
 
 /// Maximum bytes of a column-derived field name (`SIFT_FIELD_NAME_BYTES`).
-pub const SIFT_FIELD_NAME_BYTES: usize = 16;
+pub(crate) const SIFT_FIELD_NAME_BYTES: usize = 16;
 
 /// Parallel unique-key partition cap (`UNIQUE_PARTITIONS`).
-pub const UNIQUE_PARTITIONS: usize = 8;
+pub(crate) const UNIQUE_PARTITIONS: usize = 8;
 
 /// Budget threshold above which parallel build keeps per-participant scan workspace minimal.
-pub const BUILD_LARGE_BUDGET: usize = 16 << 20;
+pub(crate) const BUILD_LARGE_BUDGET: usize = 16 << 20;
 
 /// Minimum range volume in bytes (`RANGE_BYTES`).
-pub const RANGE_BYTES: u64 = 512 * 1024;
+pub(crate) const RANGE_BYTES: u64 = 512 * 1024;
 
 /// Maximum merge range volume in bytes (`RANGE_BYTES_MAX`).
-pub const RANGE_BYTES_MAX: u64 = 4 << 20;
-
-/// Maximum range pieces (`MAX_RANGES`).
-pub const MAX_RANGES: usize = 64;
+pub(crate) const RANGE_BYTES_MAX: u64 = 4 << 20;
 
 /// Maximum lexeme bytes in a PostgreSQL `tsvector` (`MAXSTRLEN`).
 const TSVEC_MAXSTRLEN: usize = (1 << 11) - 1;
@@ -388,7 +385,7 @@ pub trait TsvectorHost {
 /// Decodes a PostgreSQL `WordEntry` bitfield (`tsearch/ts_type.h`).
 #[inline]
 #[must_use]
-pub const fn decode_tsvec_word_entry(raw: u32) -> (bool, usize, i32) {
+pub(crate) const fn decode_tsvec_word_entry(raw: u32) -> (bool, usize, i32) {
     #[cfg(target_endian = "little")]
     {
         let haspos = (raw & 1) != 0;

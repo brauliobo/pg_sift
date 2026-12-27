@@ -1,73 +1,7 @@
 //! Time-series fast path (`TSeriesFastEngine`) combining `date_bin` / `BinSpan`
 //! vectorized timestamp bucketing with sorted-stream aggregation (`src/agg/tseries_fast.c`).
 
-use sift_agg_group::AggCallSpec;
-use sift_host::{Host, SiftError};
-
-use crate::explain::ExplainReport;
-use crate::stats::ScanStats;
-use crate::step::{ChildId, PollEngine, StepAction, TupleBatch};
-use crate::stream::{SiftStreamEngine, SiftStreamSpec, StreamKeyBin};
-pub use crate::win::datebin::{
-    DATEBIN_MONTH_STRIDE, DateBin, DateBinStatus, NumAvgExact, datebin_row, numavg_exact,
-    ts_is_finite,
-};
-
-/// Control-flow-inverted time-series aggregation fast path (`Sift Time-Series Fast`).
-#[derive(Debug)]
-pub struct TSeriesFastEngine {
-    inner: SiftStreamEngine,
-    date_bin: DateBin,
-}
-
-impl TSeriesFastEngine {
-    pub fn new(
-        child_id: ChildId,
-        ts_col: usize,
-        extra_key_cols: &[usize],
-        date_bin: DateBin,
-        aggs: Vec<AggCallSpec>,
-    ) -> Self {
-        let mut key_cols = Vec::with_capacity(1 + extra_key_cols.len());
-        key_cols.push(ts_col);
-        key_cols.extend_from_slice(extra_key_cols);
-        let spec = SiftStreamSpec::new(child_id, key_cols, aggs).with_bins(vec![StreamKeyBin {
-            key_pos: 0,
-            date_bin,
-        }]);
-        Self {
-            inner: SiftStreamEngine::new(spec),
-            date_bin,
-        }
-    }
-
-    #[inline]
-    pub const fn date_bin(&self) -> DateBin {
-        self.date_bin
-    }
-
-    #[inline]
-    pub const fn stats(&self) -> &ScanStats {
-        self.inner.stats()
-    }
-
-    pub fn explain(&self, analyze: bool) -> ExplainReport {
-        let mut r = ExplainReport::new("Sift Time-Series Fast");
-        r.prop("Stride (us)", self.date_bin.stride_us.to_string());
-        r.add_scan_stats(self.inner.stats(), analyze);
-        r
-    }
-}
-
-impl PollEngine for TSeriesFastEngine {
-    fn step<H: Host>(&mut self, host: &H) -> Result<StepAction, SiftError> {
-        self.inner.step(host)
-    }
-
-    fn push_child_batch(&mut self, child_id: ChildId, batch: TupleBatch) -> Result<(), SiftError> {
-        self.inner.push_child_batch(child_id, batch)
-    }
-}
+pub use crate::win::datebin::{DateBinStatus, datebin_row};
 
 /// Sign-bit flip mask used by parallel time-series keys (`SIFT_TS_SIGN`).
 pub const TSERIES_SIGN_BIT: u64 = 1u64 << 63;

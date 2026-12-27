@@ -6,7 +6,6 @@ use crate::dim_guard::{MODE_INNER_EQUI, mode_keeps_fact};
 use crate::model::{
     SIFT_STAR_DENSE_LOAD_OPS, SIFT_STAR_DENSE_PROBE_OPS, SIFT_STAR_LOAD_OPS, SIFT_STAR_PROBE_OPS,
 };
-use crate::star_cost::STAR_MAX_DIMS;
 use crate::star_dim_cost::{STAR_MAX_KEYS, STAR_MAX_PAY};
 use sift_abi::agg::SAGG_C_I32;
 use sift_abi::agg::SAGG_C_I64;
@@ -17,12 +16,6 @@ pub const SAGG_SRC_ATTR: u32 = 0;
 
 /// `SIFT_AGG_SCALE_DATUM` sentinel (`src/agg/engine.h`).
 pub const SIFT_AGG_SCALE_DATUM: i32 = -1;
-
-/// Normalized PG `JoinType` tags for `star_plan` (PG-version independent).
-pub const JT_INNER: u8 = 0;
-pub const JT_LEFT: u8 = 1;
-pub const JT_SEMI: u8 = 3;
-pub const JT_OTHER: u8 = 4;
 
 /// Finds dimension index of `rti` in `dim_relids[..nd]`, or `-1`.
 #[inline]
@@ -76,36 +69,6 @@ pub const fn star_hoist_param_ok(
     initplan_ok: bool,
 ) -> bool {
     is_extern || (is_exec && (in_subparams || initplan_ok))
-}
-
-/// Validates all special joins of a star query (`joins_ok`) and returns the
-/// `left_mask` of left-joined dimensions, or `None` if any special join is
-/// invalid.
-pub fn star_joins_ok(
-    dim_relids: &[u32],
-    sj_types: &[u8],
-    sj_rhs_singleton: &[bool],
-    sj_rhs_rti: &[u32],
-) -> Option<u32> {
-    if dim_relids.len() > STAR_MAX_DIMS {
-        return None;
-    }
-    let n = sj_types
-        .len()
-        .min(sj_rhs_singleton.len())
-        .min(sj_rhs_rti.len());
-    let mut left_mask = 0u32;
-    for i in 0..n {
-        if sj_types[i] != JT_LEFT || !sj_rhs_singleton[i] {
-            return None;
-        }
-        let d = star_dim_of(dim_relids, sj_rhs_rti[i]);
-        if d < 0 {
-            return None;
-        }
-        left_mask |= 1u32 << (d as u32);
-    }
-    Some(left_mask)
 }
 
 /// Attempts to insert or deduplicate a `(fact_att, dim_att)` key pair in a
@@ -204,20 +167,6 @@ pub fn star_empty_none_mask_bits(
     Some(mask)
 }
 
-/// Validates `none_rels` against `dim_relids` and `left_mask`, building
-/// `dim_empty_none` (`try_fact`).
-pub fn star_empty_none_mask(dim_relids: &[u32], left_mask: u32, none_rtis: &[u32]) -> Option<u32> {
-    let mut mask = 0u32;
-    for &rti in none_rtis {
-        let d = star_dim_of(dim_relids, rti);
-        if d < 0 || ((left_mask >> (d as u32)) & 1) != 0 {
-            return None;
-        }
-        mask |= 1u32 << (d as u32);
-    }
-    Some(mask)
-}
-
 /// Returns true iff a dimension table fits the star memory budget (`dim_fits`).
 #[inline]
 pub fn star_dim_fits(bytes: f64, limited: bool, budget: u64) -> bool {
@@ -267,35 +216,6 @@ pub fn star_add_costs(
         xt += unnest_exists_cost * share;
     }
     (xs, xt)
-}
-
-/// Checks whether an existing output path already dominates reading the star
-/// dimensions alone (`dims_dominated`).
-pub fn star_dims_dominated(
-    force: bool,
-    fact_connects: bool,
-    dim_costs: &[f64],
-    path_disabled: &[bool],
-    path_skip_agg: &[bool],
-    path_total_cost: &[f64],
-    path_order_ok: &[bool],
-) -> bool {
-    if force || fact_connects {
-        return false;
-    }
-    let reads: f64 = dim_costs.iter().copied().sum();
-    let n = path_disabled
-        .len()
-        .min(path_skip_agg.len())
-        .min(path_total_cost.len())
-        .min(path_order_ok.len());
-    for i in 0..n {
-        if !path_disabled[i] && !path_skip_agg[i] && path_total_cost[i] <= reads && path_order_ok[i]
-        {
-            return true;
-        }
-    }
-    false
 }
 
 /// Sorts candidate fact indices `(relid, tuples)` by `tuples DESC, relid ASC`

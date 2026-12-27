@@ -4,9 +4,8 @@
 
 use sift_host::SiftError;
 
-use crate::batch::{BatchSel, FilterProofMask};
-use crate::filter::FilterClause;
-use crate::vec::{BitMask2048, ColVec, VEC_LEN, tail_word_mask, vec_word_count};
+use crate::batch::BatchSel;
+use crate::vec::{BitMask2048, VEC_LEN, vec_word_count};
 
 /// Maximum distinct `FILTER` clauses evaluated together by `FilterPivot` (`SIFT_PIVOT_MAX_FILTERS`).
 pub const PIVOT_MAX_FILTERS: usize = 64;
@@ -48,56 +47,6 @@ impl FilterPivot {
             base_bits: None,
             rows: [0u64; VEC_LEN],
         })
-    }
-
-    #[inline]
-    pub const fn nfilters(&self) -> usize {
-        self.nfilters
-    }
-
-    /// Evaluates every clause `0..nfilters` via `eval(f, &active)` once, honoring
-    /// `all_true` proofs by copying `active` directly without invoking `eval`.
-    pub fn eval_with<F>(&mut self, bs: &BatchSel, all_true: FilterProofMask, mut eval: F)
-    where
-        F: FnMut(usize, &BitMask2048) -> BitMask2048,
-    {
-        let (active, _nw) = bs.copy_mask();
-        self.n_raw = bs.n_raw;
-        self.active = active;
-        for f in 0..self.nfilters {
-            if all_true.contains_clause(f) {
-                self.bits[f] = self.active;
-            } else {
-                let mut res = eval(f, &self.active);
-                res.bitand_assign(&self.active, self.n_raw);
-                self.bits[f] = res;
-            }
-        }
-        self.sliced = false;
-        self.rows_valid = false;
-    }
-
-    /// Convenience wrapper evaluating a slice of `FilterClause`s directly.
-    pub fn eval_clauses(
-        &mut self,
-        clauses: &[FilterClause],
-        cols: &[ColVec<'_>],
-        bs: &BatchSel,
-        all_true: FilterProofMask,
-    ) -> Result<(), SiftError> {
-        if clauses.len() != self.nfilters {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "expected {} clauses for FilterPivot, got {}",
-                    self.nfilters,
-                    clauses.len()
-                ),
-            });
-        }
-        self.eval_with(bs, all_true, |f, active| {
-            clauses[f].eval(cols, bs.n_raw, Some(active))
-        });
-        Ok(())
     }
 
     /// Narrows previously evaluated clause bitmaps to a sub-selection `bs` (`sift_fmasks_slice`).
@@ -143,26 +92,6 @@ impl FilterPivot {
             self.rows_valid = true;
         }
         &self.rows[..usize::from(self.n_raw)]
-    }
-
-    /// Unions the passing rows of all clauses selected by bitmask `clauses_mask`,
-    /// intersected with `bs` (`sift_fmasks_union_rows`).
-    pub fn union_rows(&self, mut clauses_mask: u64, bs: &BatchSel) -> BatchSel {
-        let nw = vec_word_count(bs.n_raw);
-        let mut out = BitMask2048::ZERO;
-        while clauses_mask != 0 {
-            let f = clauses_mask.trailing_zeros() as usize;
-            clauses_mask &= clauses_mask - 1;
-            if f < self.nfilters {
-                for w in 0..nw {
-                    out.words[w] |= self.bits[f].words[w] & bs.mask.words[w];
-                }
-            }
-        }
-        if nw > 0 {
-            out.words[nw - 1] &= tail_word_mask(bs.n_raw);
-        }
-        BatchSel::from_mask(out, bs.n_raw)
     }
 }
 

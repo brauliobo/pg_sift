@@ -8,12 +8,8 @@
 //! - Strictly enforces `budget_bytes`: `add` / `add_batch` stop cleanly before exceeding budget.
 
 use core::mem::size_of;
-use std::collections::HashMap;
 
 use crate::hash::{du64_mix, du64_pair_hash};
-
-/// Maximum number of `COUNT(DISTINCT) FILTER (...)` arms fused into one `FusedDistinct` bitmask.
-pub const FUSED_MAX_ARMS: usize = 64;
 
 const FUSED_FIRST_CAP: usize = 64;
 const FUSED_DEFAULT_RADIX_CAP: usize = 1 << 16;
@@ -121,18 +117,6 @@ impl DistinctU64 {
         }
         vals.len()
     }
-
-    /// Visits every distinct `u64` value currently in the set.
-    pub fn for_each<F: FnMut(u64)>(&self, mut f: F) {
-        if self.has_zero {
-            f(0);
-        }
-        for &v in &self.tab {
-            if v != 0 {
-                f(v);
-            }
-        }
-    }
 }
 
 #[derive(Copy, Clone, Debug, Default)]
@@ -180,7 +164,7 @@ impl FusedDistinct {
     }
 
     /// Creates a `FusedDistinct` with a custom radix escalation threshold (power of 2 >= 64).
-    pub fn with_radix_cap(budget_bytes: usize, radix_cap: usize) -> Self {
+    pub(crate) fn with_radix_cap(budget_bytes: usize, radix_cap: usize) -> Self {
         let min_bytes = FUSED_FIRST_CAP * size_of::<FusedEntry>();
         Self {
             budget: budget_bytes.max(min_bytes),
@@ -197,11 +181,6 @@ impl FusedDistinct {
     #[inline]
     pub fn set_budget(&mut self, budget_bytes: usize) {
         self.budget = budget_bytes;
-    }
-
-    #[inline]
-    pub const fn is_radix_mode(&self) -> bool {
-        self.buckets.is_some()
     }
 
     /// Resident heap bytes held by table/buckets and scratch buffer.
@@ -459,26 +438,6 @@ impl FusedDistinct {
         n
     }
 
-    /// Deduplicates all entries and visits each unique `(gid, val, combined_mask)` once.
-    pub fn for_each<F: FnMut(u32, u64, u64)>(&mut self, mut f: F) {
-        if self.buckets.is_none() {
-            for &e in &self.tab {
-                if e.gid1 != 0 {
-                    f(e.gid1 - 1, e.val, e.mask);
-                }
-            }
-            return;
-        }
-        let _ = self.reduce_all_buckets(true);
-        if let Some(bks) = self.buckets.as_ref() {
-            for b in bks {
-                for &e in b {
-                    f(e.gid1 - 1, e.val, e.mask);
-                }
-            }
-        }
-    }
-
     /// Incrementally deduplicates and drains every bucket, freeing memory as it goes.
     pub fn drain<F: FnMut(u32, u64, u64)>(mut self, mut f: F) {
         self.scratch = Vec::new();
@@ -497,25 +456,11 @@ impl FusedDistinct {
             }
         }
     }
-
-    /// Computes exact per-group 64-arm `COUNT(DISTINCT)` totals across all fused entries.
-    pub fn arm_counts(&mut self) -> HashMap<u32, [u64; FUSED_MAX_ARMS]> {
-        let mut out: HashMap<u32, [u64; FUSED_MAX_ARMS]> = HashMap::new();
-        self.for_each(|gid, _val, mut mask| {
-            let entry = out.entry(gid).or_insert([0u64; FUSED_MAX_ARMS]);
-            while mask != 0 {
-                let arm = mask.trailing_zeros() as usize;
-                entry[arm] += 1;
-                mask &= mask - 1;
-            }
-        });
-        out
-    }
 }
 
 /// Generic linear-probing in-place deduplicator over a power-of-two `slots` table.
 /// Returns `(unique_count, probes)`.
-pub fn dedup_hash_table<T: Copy>(
+pub(crate) fn dedup_hash_table<T: Copy>(
     entries: &mut [T],
     slots: &mut [u32],
     mut hash_of: impl FnMut(&T) -> u32,

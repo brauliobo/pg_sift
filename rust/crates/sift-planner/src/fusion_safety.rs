@@ -15,23 +15,21 @@ pub use sift_abi::agg::{SAGG_AVG, SAGG_STDDEV_POP, SAGG_SUM};
 
 pub const SAGG_E_UNNEST: u32 = 0;
 pub const SAGG_E_RECORDSET: u32 = 1;
-pub const SAGG_E_PATH: u32 = 2;
-pub const SAGG_E_ELEMS_INT: u32 = 5;
+pub(crate) const SAGG_E_PATH: u32 = 2;
+pub(crate) const SAGG_E_ELEMS_INT: u32 = 5;
 pub const SAGG_E_MEMBERS: u32 = 6;
 pub const SAGG_E_EACH: u32 = 7;
 
 pub const SAGG_V_TEXT: u32 = 1;
 pub const SAGG_V_CAST: u32 = 3;
-pub const SAGG_V_NUMBER: u32 = 4;
+pub(crate) const SAGG_V_NUMBER: u32 = 4;
 
 pub const SIFT_FUSE_PATHS_DONE: u8 = 0x01;
 pub const SIFT_FUSE_PATHS_F8_BOUNDED: u8 = 0x02;
 pub const SIFT_FUSE_PATHS_EXACT_OK: u8 = 0x04;
-pub const SIFT_FUSE_PATHS_UNNEST_RAISE: u8 = 0x08;
-pub const SIFT_FUSE_PATHS_OTHER_RAISE: u8 = 0x10;
+pub(crate) const SIFT_FUSE_PATHS_UNNEST_RAISE: u8 = 0x08;
+pub(crate) const SIFT_FUSE_PATHS_OTHER_RAISE: u8 = 0x10;
 pub const SIFT_FUSE_PATHS_FAIL: u8 = 0x20;
-
-pub const FUSE_RAISE_OTHER: u8 = 0x08;
 
 /// Checks whether a `percentile_cont/disc` direct float8 fraction argument cannot raise.
 #[inline]

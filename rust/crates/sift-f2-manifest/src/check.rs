@@ -13,17 +13,15 @@
 use core::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap};
 
-use sift_f2_fsm::{BlockLifecycleHooks, FsmEngine, FsmStats};
+use sift_f2_fsm::FsmStats;
 use sift_f2_wire::caps::{
     SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PART_L1_COUNT, SIFT_COMPAT_PART_TAIL,
     SIFT_META_FLAG_L0_COUNT,
 };
 use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
 
-use crate::block_walk::{BlockKind, BlockWalk, BlockWalkOptions, WalkedExtent};
 use crate::bounds::{ZERO_BOUND, bound_cmp, bound_inf};
 use crate::col_delta::read_col_delta_chain;
-use crate::journal::check_key_journal;
 use crate::meta::MetaPage;
 use crate::owners::walk_owner_tree;
 use crate::part_tail::read_part_tail;
@@ -36,25 +34,6 @@ use crate::wire::{
     SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_L1_MASK, SIFT_PARTENTRY_PACK_MASK,
     SIFT_TIER_DELETE_PENDING, SIFT_TIER_REMOTE_ONLY, part_pack_slot,
 };
-
-/// Options controlling [`check_manifest`].
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct CheckOptions {
-    /// Verify `FsmEngine::check()` and cross-check every manifest block against FSM extents.
-    pub check_fsm: bool,
-    /// Detect orphaned blocks in `0..high_water` not reachable from any live root or FSM list.
-    /// Set to `true` at quiescent states; set to `false` when inspecting mid-operation crash snapshots.
-    pub check_orphans: bool,
-}
-
-impl Default for CheckOptions {
-    fn default() -> Self {
-        Self {
-            check_fsm: true,
-            check_orphans: true,
-        }
-    }
-}
 
 /// Summary report returned by [`check_manifest`] (`sift.check()`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -76,32 +55,6 @@ pub struct CheckReport {
     pub owner_root_visited: bool,
     pub owner_nodes_visited: u64,
     pub owner_slots_visited: u64,
-}
-
-/// Detailed structural inspection report returned by [`inspect_manifest`].
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct InspectReport {
-    pub format_major: u16,
-    pub format_minor: u16,
-    pub compat_flags: u64,
-    pub ro_compat_flags: u64,
-    pub manifest_version: u64,
-    pub partdir_level: u32,
-    pub high_water: u32,
-    pub inline_active: bool,
-    pub npartitions: u32,
-    pub total_parts: u64,
-    pub total_rows: u64,
-    pub total_dead: u64,
-    pub total_bytes: u64,
-    pub total_l0: u64,
-    pub max_delta_depth: u16,
-    pub npart_tails: usize,
-    pub nscopes: usize,
-    pub ntier_refs: usize,
-    pub npacked_blocks: usize,
-    pub has_key_journal: bool,
-    pub blocks_by_kind: BTreeMap<&'static str, u64>,
 }
 
 /// Runs the manifest directory consistency check (`sift_manifest_check`) over
@@ -489,167 +442,4 @@ pub fn check_manifest_directory<H: Host>(
         owner_slots_visited,
     };
     Ok((meta, report))
-}
-
-/// Runs the full structural consistency check (`sift.check()`) over Block 0,
-/// `PartDir`, `PartList`/deltas, `PartTail`, `ScopeDir`, `TierDir`, `PackOwners`,
-/// `ColDelta`/`ColDeltaDir`, `KeyJournal`, `FsmEngine`, extent non-overlap, and orphans.
-pub fn check_manifest<H: Host, L: BlockLifecycleHooks>(
-    host: &H,
-    rel: RelHandle,
-    fsm: &FsmEngine<'_, H, L>,
-    opts: CheckOptions,
-) -> Result<CheckReport, SiftError> {
-    let (meta, mut report) = check_manifest_directory(host, rel, true)?;
-    let hw = meta.data.high_water;
-
-    // Verify KeyJournal if attached.
-    let _ = check_key_journal(host, rel, BlockNo::new(meta.data.jrnl_blk), hw)?;
-
-    // Verify FSM and check extent non-overlap + orphan blocks across 0..high_water.
-    let fsm_stats = if opts.check_fsm {
-        Some(fsm.check()?)
-    } else {
-        None
-    };
-
-    let mut walked: Vec<WalkedExtent> = Vec::new();
-    let walker = BlockWalk::new(
-        host,
-        rel,
-        fsm,
-        BlockWalkOptions {
-            walk_fsm_free: opts.check_fsm,
-            walk_slab_free: opts.check_fsm,
-            emit_pool: opts.check_fsm,
-        },
-    );
-    walker.walk(|we| {
-        walked.push(we);
-        Ok(())
-    })?;
-
-    // Check bounds & non-overlap across all walked extents.
-    walked.sort_by_key(|w| (w.range.start.as_u32(), w.range.nblocks));
-    for i in 0..walked.len() {
-        let cur = walked[i];
-        let end = u64::from(cur.range.start.as_u32()) + u64::from(cur.range.nblocks);
-        if end > u64::from(hw) {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Extent ({}, {} blocks at {}) passes high_water {hw}.",
-                    cur.kind.label(),
-                    cur.range.nblocks,
-                    cur.range.start.as_u32()
-                ),
-                detail: String::new(),
-            });
-        }
-        if i > 0 {
-            let prev = walked[i - 1];
-            let prev_end = u64::from(prev.range.start.as_u32()) + u64::from(prev.range.nblocks);
-            if prev_end > u64::from(cur.range.start.as_u32()) {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Overlapping extents at block {}: {} and {}.",
-                        cur.range.start.as_u32(),
-                        prev.kind.label(),
-                        cur.kind.label()
-                    ),
-                    detail: String::new(),
-                });
-            }
-        }
-    }
-
-    // Orphan block detection across [0, high_water).
-    let mut orphan_blocks = Vec::new();
-    if opts.check_fsm && opts.check_orphans {
-        let mut cursor = 0u32;
-        for w in &walked {
-            let start = w.range.start.as_u32();
-            if start > cursor {
-                for b in cursor..start {
-                    orphan_blocks.push(BlockNo::new(b));
-                }
-            }
-            cursor = cursor.max(start + w.range.nblocks);
-        }
-        if cursor < hw {
-            for b in cursor..hw {
-                orphan_blocks.push(BlockNo::new(b));
-            }
-        }
-        if !orphan_blocks.is_empty() {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Detected {} orphaned block(s) in 0..{hw} (first: block {}).",
-                    orphan_blocks.len(),
-                    orphan_blocks[0].as_u32()
-                ),
-                detail: String::new(),
-            });
-        }
-    }
-
-    report.fsm_stats = fsm_stats;
-    report.checked_extents = walked.len();
-    report.orphan_blocks = orphan_blocks;
-    Ok(report)
-}
-
-/// Inspects a relation's manifest and block distribution (`src/core/f2/inspect.c`).
-pub fn inspect_manifest<H: Host, L: BlockLifecycleHooks>(
-    host: &H,
-    rel: RelHandle,
-    fsm: &FsmEngine<'_, H, L>,
-) -> Result<InspectReport, SiftError> {
-    let check = check_manifest(
-        host,
-        rel,
-        fsm,
-        CheckOptions {
-            check_fsm: true,
-            check_orphans: false,
-        },
-    )?;
-    let meta = MetaPage::read(host, rel, None, false)?;
-    let mut blocks_by_kind: BTreeMap<&'static str, u64> = BTreeMap::new();
-    let mut npart_tails = 0usize;
-    let mut npacked_blocks = 0usize;
-
-    let walker = BlockWalk::new(host, rel, fsm, BlockWalkOptions::default());
-    walker.walk(|we| {
-        *blocks_by_kind.entry(we.kind.label()).or_insert(0) += u64::from(we.range.nblocks);
-        if we.kind == BlockKind::PartTail {
-            npart_tails += 1;
-        } else if we.kind == BlockKind::Packed {
-            npacked_blocks += 1;
-        }
-        Ok(())
-    })?;
-
-    Ok(InspectReport {
-        format_major: meta.data.common.format_major,
-        format_minor: meta.data.common.format_minor,
-        compat_flags: meta.data.common.compat_flags,
-        ro_compat_flags: meta.data.common.ro_compat_flags,
-        manifest_version: meta.data.manifest_version,
-        partdir_level: meta.data.partdir_level,
-        high_water: meta.data.high_water,
-        inline_active: meta.inline_entries.is_some(),
-        npartitions: check.npartitions,
-        total_parts: check.total_parts,
-        total_rows: check.total_rows,
-        total_dead: check.total_dead,
-        total_bytes: check.total_bytes,
-        total_l0: check.total_l0,
-        max_delta_depth: check.max_delta_depth,
-        npart_tails,
-        nscopes: check.nscopes,
-        ntier_refs: check.ntier_refs,
-        npacked_blocks,
-        has_key_journal: BlockNo::new(meta.data.jrnl_blk).is_valid(),
-        blocks_by_kind,
-    })
 }

@@ -5,13 +5,13 @@
 
 use std::collections::{HashMap, VecDeque};
 
-pub const CHAIN_BLCKSZ: u64 = 8192;
+pub(crate) const CHAIN_BLCKSZ: u64 = 8192;
 pub const CHAIN_INVALID_BLOCK: u32 = 0xFFFF_FFFF;
-pub const SIFT_CDLA_INDEXED_DIR: u16 = 0x10;
-pub const SIFT_CDDIR_FLAT_PAGES: u16 = 4;
-pub const CHAIN_LOG_ROWS_PER_PAGE: u64 = CHAIN_BLCKSZ / 3;
-pub const CHAIN_LOG_BYTES_PER_ROW: u64 = 100;
-pub const CHAIN_LOG_BYTES_PER_PAGE: u64 =
+pub(crate) const SIFT_CDLA_INDEXED_DIR: u16 = 0x10;
+pub(crate) const SIFT_CDDIR_FLAT_PAGES: u16 = 4;
+pub(crate) const CHAIN_LOG_ROWS_PER_PAGE: u64 = CHAIN_BLCKSZ / 3;
+pub(crate) const CHAIN_LOG_BYTES_PER_ROW: u64 = 100;
+pub(crate) const CHAIN_LOG_BYTES_PER_PAGE: u64 =
     CHAIN_BLCKSZ + CHAIN_LOG_ROWS_PER_PAGE * CHAIN_LOG_BYTES_PER_ROW;
 
 /// Format-agnostic relation file locator triple `(spc_oid, db_oid, rel_number)`.
@@ -270,7 +270,10 @@ impl<Cx, Log> ChainCacheCore<Cx, Log> {
     }
 
     /// Finds the oldest ready slot not used in the active transaction.
-    pub fn oldest_evictable_key(&self, used_in_xact: impl Fn(u64) -> bool) -> Option<ChainKey> {
+    pub(crate) fn oldest_evictable_key(
+        &self,
+        used_in_xact: impl Fn(u64) -> bool,
+    ) -> Option<ChainKey> {
         for k in &self.lru {
             if let Some(s) = self.slots.get(k)
                 && s.ready

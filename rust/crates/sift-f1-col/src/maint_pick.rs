@@ -9,7 +9,7 @@ use std::collections::{HashSet, VecDeque};
 use crate::maint::DvMove;
 
 /// Maximum settled segment generations tracked per index cut.
-pub const SETTLED_MAX: usize = 2 * 1024;
+pub(crate) const SETTLED_MAX: usize = 2 * 1024;
 
 /// Cut-budget fingerprint that invalidates settled merge generations when changed.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]
@@ -223,17 +223,4 @@ pub fn relocated_moves_from_recut(seg_gen: u64, gen2: u64, mut recut: u64) -> Ve
         unit_new: start,
     });
     out
-}
-
-/// Incorporates one directory segment entry into a Format 1 relation-cache stamp.
-#[inline]
-#[must_use]
-pub const fn dir_stamp_step(stamp: u64, seg_gen: u64, format: u8, has_roots: bool) -> u64 {
-    let roots_add = if has_roots { 1_000_003 } else { 0 };
-    stamp
-        .wrapping_mul(31)
-        .wrapping_add(seg_gen.wrapping_mul(8))
-        .wrapping_add(format as u64)
-        .wrapping_add(1)
-        .wrapping_add(roots_add)
 }

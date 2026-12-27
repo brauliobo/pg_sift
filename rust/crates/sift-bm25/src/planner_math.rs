@@ -1,15 +1,14 @@
 //! Pure BM25 planner cost estimation, INCLUDE attribute operator mapping,
 //! and merge-range byte sizing (`src/bm25/planner/{path,attr}.c`, `src/bm25/merge/ranges.c`).
 
-use sift_abi::hash::fmix64;
 /// Dictionary pages read per single-term lookup (root hit, DICTIDX, DICT block).
-pub const DICT_PAGES_PER_TERM: f64 = 2.0;
+pub(crate) const DICT_PAGES_PER_TERM: f64 = 2.0;
 /// Front-coded bytes per range-expanded dictionary term.
-pub const DICT_BYTES_PER_TERM: f64 = 24.0;
+pub(crate) const DICT_BYTES_PER_TERM: f64 = 24.0;
 /// Estimated encoded bytes per posting (codec blob + tf sidecar).
-pub const BYTES_PER_POSTING: f64 = 1.0;
+pub(crate) const BYTES_PER_POSTING: f64 = 1.0;
 /// Fraction of `cpu_operator_cost` per decoded posting.
-pub const POSTING_CPU_FRACTION: f64 = 1.0 / 16.0;
+pub(crate) const POSTING_CPU_FRACTION: f64 = 1.0 / 16.0;
 
 /// Output of [`compute_bm25_index_work`].
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
@@ -184,82 +183,4 @@ pub fn filter_estimate_finish(
     let start = span.lo;
     let span_w = (span.hi - span.lo).max(bitmap_sel);
     (sel, cost, start, span_w)
-}
-
-/// Probes and inserts `v` into open-addressed `set`/`slots` (`cscan/exec.c:read_semi`).
-/// Returns `0` = already present or inserted, `1` = needs grow (`nset == cap`), `2` = overflow (`nset >= max_set`).
-pub fn semi_set_insert(
-    set: &mut [i64],
-    nset: &mut usize,
-    max_set: usize,
-    slots: &mut [u32],
-    mask: u32,
-    v: i64,
-) -> i32 {
-    let mut h = (fmix64(v as u64) as u32) & mask;
-    while slots[h as usize] != 0 && set[(slots[h as usize] - 1) as usize] != v {
-        h = (h + 1) & mask;
-    }
-    if slots[h as usize] != 0 {
-        return 0;
-    }
-    if *nset >= max_set {
-        return 2;
-    }
-    if *nset == set.len() {
-        return 1;
-    }
-    set[*nset] = v;
-    *nset += 1;
-    slots[h as usize] = *nset as u32;
-    0
-}
-
-/// Rehashes `set[..nset]` into zeroed `slots[..=mask]` and inserts `v` (`cscan/exec.c:read_semi`).
-pub fn semi_set_rehash_insert(
-    set: &mut [i64],
-    nset: &mut usize,
-    slots: &mut [u32],
-    mask: u32,
-    v: i64,
-) {
-    for (j, &val) in set[..*nset].iter().enumerate() {
-        let mut s = (fmix64(val as u64) as u32) & mask;
-        while slots[s as usize] != 0 {
-            s = (s + 1) & mask;
-        }
-        slots[s as usize] = (j + 1) as u32;
-    }
-    let mut h = (fmix64(v as u64) as u32) & mask;
-    while slots[h as usize] != 0 {
-        h = (h + 1) & mask;
-    }
-    set[*nset] = v;
-    *nset += 1;
-    slots[h as usize] = *nset as u32;
-}
-
-/// Sorts `set[..nset]` ascending (`cscan/exec.c:read_semi`).
-pub fn semi_set_sort(set: &mut [i64]) {
-    set.sort_unstable();
-}
-
-/// Computes `avg_dl` for fallback scoring (`score_fallback.c`).
-#[inline]
-#[must_use]
-pub fn fb_avg_dl(sum: u64, ndocs: u64) -> f32 {
-    if sum > 0 {
-        ((sum as f64) / (ndocs as f64)) as f32
-    } else {
-        1.0_f32
-    }
-}
-
-/// Computes BM25 leaf weights for a fallback clause (`score_fallback.c:weigh_clause`).
-pub fn fb_weigh_leaves(ndocs: u64, k1: f32, boosts: &[f32], dfs: &[u64], weights_out: &mut [f32]) {
-    let n = ndocs as f64;
-    for i in 0..boosts.len() {
-        let idf = crate::rank::bm25_idf(n, dfs[i] as f64);
-        weights_out[i] = crate::rank::bm25_term_weight(boosts[i], idf, k1);
-    }
 }

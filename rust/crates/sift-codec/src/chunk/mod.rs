@@ -423,37 +423,6 @@ impl<'a> CcChunk<'a> {
         self.root.unwrap_node().tag
     }
 
-    /// Raw root tag (may be `CcTag::Wrap`).
-    #[inline]
-    pub const fn raw_tag(&self) -> CcTag {
-        self.root.tag
-    }
-
-    /// Upper bound of `decode_off32` offsets (`sift_cc_off32_bound`).
-    pub fn off32_bound(&self) -> u32 {
-        let nd = self.root.unwrap_node();
-        let off = u64::from((nd.base as u64).wrapping_sub(self.min as u64) as u32);
-        let span = match nd.tag {
-            CcTag::Const => 0u64,
-            CcTag::ForBit => {
-                if nd.w < 32 {
-                    (1u64 << nd.w) - 1
-                } else {
-                    u64::from(u32::MAX)
-                }
-            }
-            CcTag::ForByte => {
-                if nd.b < 4 {
-                    (1u64 << (8 * u32::from(nd.b))) - 1
-                } else {
-                    u64::from(u32::MAX)
-                }
-            }
-            _ => return u32::MAX,
-        };
-        off.saturating_add(span).min(u64::from(u32::MAX)) as u32
-    }
-
     /// Decodes all `n` keys into `dst[..n]` (`sift_cc_decode`).
     pub fn decode(&self, dst: &mut [i64]) -> Result<(), SiftError> {
         let n = self.n as usize;
@@ -464,13 +433,6 @@ impl<'a> CcChunk<'a> {
             decode::nd_i64(&self.root, &mut dst[..n])?;
         }
         Ok(())
-    }
-
-    /// Convenience helper returning all decoded keys as a `Vec<i64>`.
-    pub fn decode_vec(&self) -> Result<Vec<i64>, SiftError> {
-        let mut out = vec![0i64; self.n as usize];
-        self.decode(&mut out)?;
-        Ok(out)
     }
 
     /// Decodes the first `min(w, n)` keys into `dst` (`sift_cc_decode_head`).
@@ -692,16 +654,6 @@ impl<'a> CcChunk<'a> {
         self.filter_live(lo, hi, None, bits)
     }
 
-    /// Compressed equality filter `key == val`.
-    pub fn filter_eq(
-        &self,
-        val: i64,
-        live: Option<&[u64]>,
-        bits: &mut [u64],
-    ) -> Result<(), SiftError> {
-        self.filter_live(val, val, live, bits)
-    }
-
     /// Compressed membership filter for non-negative keys in `[0, nmember)`
     /// (`sift_cc_filter_member_live`).
     pub fn filter_member_live(
@@ -724,16 +676,6 @@ impl<'a> CcChunk<'a> {
         } else {
             filter::nd_member(&self.root, member, nmember, live, &mut bits[..nw])
         }
-    }
-
-    /// Compressed membership filter (`sift_cc_filter_member`).
-    pub fn filter_member(
-        &self,
-        member: &[u64],
-        nmember: u32,
-        bits: &mut [u64],
-    ) -> Result<(), SiftError> {
-        self.filter_member_live(member, nmember, None, bits)
     }
 
     /// Compressed IN-list filter for arbitrary signed 64-bit targets.
@@ -797,11 +739,6 @@ impl<'a> CcChunk<'a> {
         }
         clear_tail(bits, self.n);
         Ok(())
-    }
-
-    /// Compressed IN-list filter without a live bitmap.
-    pub fn filter_in(&self, targets: &[i64], bits: &mut [u64]) -> Result<(), SiftError> {
-        self.filter_in_live(targets, None, bits)
     }
 
     /// Returns `(selected_count, wrapping_i64_sum)` (`sift_cc_sum`).

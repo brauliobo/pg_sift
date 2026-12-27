@@ -4,12 +4,12 @@ use super::host::*;
 use super::shared_reduce_build::apply_shared_reduce;
 
 /// Extension ops in `shared_reduce.c` / `shared_reduce_build.c`.
-pub const SR_EXT_REL_ATT_UNIQUE_NN: u32 = 1;
-pub const SR_EXT_EXACT_FLOAT: u32 = 2;
-pub const SR_EXT_APPLY_C: u32 = 3;
+pub(crate) const SR_EXT_REL_ATT_UNIQUE_NN: u32 = 1;
+pub(crate) const SR_EXT_EXACT_FLOAT: u32 = 2;
+pub(crate) const SR_EXT_APPLY_C: u32 = 3;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum SharedAggKind {
+pub(crate) enum SharedAggKind {
     None = 0,
     Sum = 1,
     Count = 2,
@@ -20,7 +20,7 @@ pub enum SharedAggKind {
 }
 
 #[derive(Clone, Debug)]
-pub struct SharedArm {
+pub(crate) struct SharedArm {
     pub ref_rti: u32,
     pub orig: u64,
     pub fact_rti: u32,
@@ -33,7 +33,8 @@ pub struct SharedArm {
 }
 
 #[derive(Clone, Debug)]
-pub struct SharedAggItem {
+#[allow(dead_code)]
+pub(crate) struct SharedAggItem {
     pub orig: u64,
     pub kind: SharedAggKind,
     pub state_col: i32,
@@ -42,7 +43,7 @@ pub struct SharedAggItem {
 }
 
 #[derive(Clone, Debug)]
-pub struct SharedReducePlan {
+pub(crate) struct SharedReducePlan {
     pub q: u64,
     pub setop_rti: u32,
     pub setop: u64,

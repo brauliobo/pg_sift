@@ -16,55 +16,55 @@ pub struct JqNodeId(pub u64);
 pub const JQN_VAR: u8 = 1;
 pub const JQN_CONST: u8 = 2;
 pub const JQN_OP: u8 = 3;
-pub const JQN_FUNC: u8 = 4;
-pub const JQN_COERCE_IO: u8 = 5;
-pub const JQN_SUBSCRIPT: u8 = 6;
-pub const JQN_ARRAY: u8 = 7;
-pub const JQN_NULLTEST: u8 = 8;
-pub const JQN_SAOP: u8 = 9;
+pub(crate) const JQN_FUNC: u8 = 4;
+pub(crate) const JQN_COERCE_IO: u8 = 5;
+pub(crate) const JQN_SUBSCRIPT: u8 = 6;
+pub(crate) const JQN_ARRAY: u8 = 7;
+pub(crate) const JQN_NULLTEST: u8 = 8;
+pub(crate) const JQN_SAOP: u8 = 9;
 
 pub const JQF_OBJ_FIELD: u8 = 1;
 pub const JQF_OBJ_FIELD_TEXT: u8 = 2;
-pub const JQF_EXT_PATH: u8 = 3;
-pub const JQF_EXT_PATH_TEXT: u8 = 4;
+pub(crate) const JQF_EXT_PATH: u8 = 3;
+pub(crate) const JQF_EXT_PATH_TEXT: u8 = 4;
 pub const JQF_EXISTS: u8 = 5;
-pub const JQF_EXISTS_ANY: u8 = 6;
-pub const JQF_EXISTS_ALL: u8 = 7;
+pub(crate) const JQF_EXISTS_ANY: u8 = 6;
+pub(crate) const JQF_EXISTS_ALL: u8 = 7;
 pub const JQF_TYPEOF: u8 = 8;
-pub const JQF_JSONB_EQ: u8 = 9;
+pub(crate) const JQF_JSONB_EQ: u8 = 9;
 pub const JQF_TEXTEQ: u8 = 10;
-pub const JQF_CAST_JSONB: u8 = 11;
+pub(crate) const JQF_CAST_JSONB: u8 = 11;
 
 /// Bit flags on `JqNodeView.flags`.
-pub const JQNF_ISNULL: u8 = 1 << 0;
-pub const JQNF_ARGISROW: u8 = 1 << 1;
-pub const JQNF_USE_OR: u8 = 1 << 2;
+pub(crate) const JQNF_ISNULL: u8 = 1 << 0;
+pub(crate) const JQNF_ARGISROW: u8 = 1 << 1;
+pub(crate) const JQNF_USE_OR: u8 = 1 << 2;
 pub const JQNF_COLL_DET: u8 = 1 << 3;
-pub const JQNF_BYTES_EQ: u8 = 1 << 4;
-pub const JQNF_SUB_BAD: u8 = 1 << 5;
-pub const JQNF_NUM_SCALAR: u8 = 1 << 6;
-pub const JQNF_NUM_EXACT: u8 = 1 << 7;
+pub(crate) const JQNF_BYTES_EQ: u8 = 1 << 4;
+pub(crate) const JQNF_SUB_BAD: u8 = 1 << 5;
+pub(crate) const JQNF_NUM_SCALAR: u8 = 1 << 6;
+pub(crate) const JQNF_NUM_EXACT: u8 = 1 << 7;
 
 pub const JQ_RES_EXISTS: u8 = 1;
 pub const JQ_RES_TYPE: u8 = 2;
 pub const JQ_RES_MEMBER: u8 = 3;
-pub const JQ_RES_NUMERIC_EQ: u8 = 4;
-pub const JQ_RES_EXISTS_ANY: u8 = 5;
-pub const JQ_RES_EXISTS_ALL: u8 = 6;
+pub(crate) const JQ_RES_NUMERIC_EQ: u8 = 4;
+pub(crate) const JQ_RES_EXISTS_ANY: u8 = 5;
+pub(crate) const JQ_RES_EXISTS_ALL: u8 = 6;
 
 /// Evaluation modes for `jq_eval`.
-pub const JQ_MODE_MEMBER_JSONB: u8 = 0;
+pub(crate) const JQ_MODE_MEMBER_JSONB: u8 = 0;
 pub const JQ_MODE_MEMBER_TEXT: u8 = 1;
 pub const JQ_MODE_CHAIN: u8 = 2;
 pub const JQ_MODE_QUAL: u8 = 3;
-pub const JQ_MODE_PRESENCE_VATT: u8 = 4;
-pub const JQ_MODE_GROUP: u8 = 5;
+pub(crate) const JQ_MODE_PRESENCE_VATT: u8 = 4;
+pub(crate) const JQ_MODE_GROUP: u8 = 5;
 pub const JQ_MODE_READ: u8 = 6;
-pub const JQ_MODE_MAP_MEMBER: u8 = 7;
-pub const JQ_MODE_TEXT_QUAL: u8 = 8;
-pub const JQ_MODE_PRESENCE_EXPR: u8 = 9;
-pub const JQ_MODE_PRESENCE_MEMBER: u8 = 10;
-pub const JQ_MODE_TYPEOF_LEAF: u8 = 11;
+pub(crate) const JQ_MODE_MAP_MEMBER: u8 = 7;
+pub(crate) const JQ_MODE_TEXT_QUAL: u8 = 8;
+pub(crate) const JQ_MODE_PRESENCE_EXPR: u8 = 9;
+pub(crate) const JQ_MODE_PRESENCE_MEMBER: u8 = 10;
+pub(crate) const JQ_MODE_TYPEOF_LEAF: u8 = 11;
 
 /// Single inspected PG AST node (RelabelType already stripped).
 #[derive(Clone, Debug, Default)]
@@ -192,7 +192,7 @@ fn path_member<H: JqHost>(
 
 /// Parses `doc -> 'k'`, `doc ->> 'k'`, `doc['k']`, `doc #> '{k}'`, `doc #>> '{k}'`,
 /// `jsonb_extract_path[_text]`, and `(doc -> 'k') #>> '{}'`.
-pub fn jq_parse_member<H: JqHost>(
+pub(crate) fn jq_parse_member<H: JqHost>(
     h: &mut H,
     root: JqNodeId,
     mut as_text: bool,
@@ -257,7 +257,7 @@ pub fn jq_parse_member<H: JqHost>(
 
 /// Parses a chain of `->`, `->>`, `#>`, `#>>`, and `['k']` subscripts down to a JSONB `Var`.
 #[allow(clippy::type_complexity)]
-pub fn jq_parse_chain<H: JqHost>(
+pub(crate) fn jq_parse_chain<H: JqHost>(
     h: &mut H,
     mut cur: JqNodeId,
 ) -> Result<Option<(JqNodeId, Vec<Vec<u8>>)>, SiftError> {

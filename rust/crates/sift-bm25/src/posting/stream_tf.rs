@@ -41,7 +41,7 @@ fn decode_tf_ckpt(raw: &[u8]) -> CTfCkpt {
 }
 
 impl PostStreamState {
-    pub fn read_list_restart<H: PostStreamHost>(
+    pub(crate) fn read_list_restart<H: PostStreamHost>(
         &self,
         host: &mut H,
         idx: u32,

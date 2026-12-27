@@ -4,9 +4,9 @@
 use super::host::*;
 
 /// Extension ops in `prednorm.c`.
-pub const PN_EXT_NEVER_NULL: u32 = 1;
-pub const PN_EXT_LIKE_RUN: u32 = 2;
-pub const PN_EXT_BUILD_SAOP: u32 = 3;
+pub(crate) const PN_EXT_NEVER_NULL: u32 = 1;
+pub(crate) const PN_EXT_LIKE_RUN: u32 = 2;
+pub(crate) const PN_EXT_BUILD_SAOP: u32 = 3;
 
 const BT_LE_STRAT: u64 = 2;
 const BT_GE_STRAT: u64 = 4;
@@ -172,7 +172,11 @@ fn not_distinct_equal<H: PlanTailHost>(h: &H, root: u64, b: u64) -> Result<u64, 
 }
 
 /// Entrypoint for `sift_agg_implied_qual`.
-pub fn run_implied_qual<H: PlanTailHost>(h: &H, root: u64, clause: u64) -> Result<u64, H::Error> {
+pub(crate) fn run_implied_qual<H: PlanTailHost>(
+    h: &H,
+    root: u64,
+    clause: u64,
+) -> Result<u64, H::Error> {
     let q = match h.tag(clause)? {
         PT_TAG_ROWCMP => row_compare_lead(h, clause)?,
         PT_TAG_OP => {
@@ -212,7 +216,7 @@ pub fn run_implied_qual<H: PlanTailHost>(h: &H, root: u64, clause: u64) -> Resul
 }
 
 /// Entrypoint for `sift_agg_distinct_tests`.
-pub fn run_distinct_tests<H: PlanTailHost>(h: &H, d: u64) -> Result<u64, H::Error> {
+pub(crate) fn run_distinct_tests<H: PlanTailHost>(h: &H, d: u64) -> Result<u64, H::Error> {
     let di = h.read_dist_saop(d)?;
     let (opno, coll, args) = (di[0], di[1], di[2]);
     let a0 = h.list_nth(args, 0)?;
@@ -553,6 +557,6 @@ fn normalize_or_query<H: PlanTailHost>(h: &H, q: u64) -> Result<(), H::Error> {
 }
 
 /// Entrypoint for `sift_agg_normalize_or_membership`.
-pub fn run_normalize_or_membership<H: PlanTailHost>(h: &H, q: u64) -> Result<(), H::Error> {
+pub(crate) fn run_normalize_or_membership<H: PlanTailHost>(h: &H, q: u64) -> Result<(), H::Error> {
     normalize_or_query(h, q)
 }

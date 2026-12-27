@@ -8,7 +8,6 @@ use sift_host::SiftError;
 
 use crate::walk_verify::{
     BoundHeap, CLive2BoundEntry, grp_block_bases, grp_block_mask, sum_masked_dl,
-    verify_live2_bounds, verify_live2_page,
 };
 use crate::{
     SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_MAX_FIELDS, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
@@ -357,76 +356,5 @@ pub fn verify_segment_fields<H: FieldDlHost>(
             });
         }
     }
-    Ok(())
-}
-
-/// Verifies a segment's live2 rows & dirty bits across all superblocks (`verify_live2`).
-pub trait Live2VerifyHost {
-    fn load_sb_and_live2(&mut self, i: i64) -> Result<(u32, usize, u64), SiftError>;
-    fn page_count(&self) -> usize;
-    fn page_verify_data(
-        &self,
-        p: i32,
-        k: usize,
-    ) -> Option<(&[u64; SIFT_OFFMASK_WORDS], &[u8], &[u16])>;
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn verify_live2_rows<H: Live2VerifyHost>(
-    host: &mut H,
-    nsb: i64,
-    sb_lo: u32,
-    dirty: &[u8],
-    hdr_ndead: u32,
-    hdr_dead_dl: u64,
-    hdr_rowbytes: u64,
-    dirty_flag: bool,
-) -> Result<(), SiftError> {
-    let anydirty = dirty.iter().any(|&b| b != 0);
-    let mut dead = 0u64;
-    let mut dead_dl = 0u64;
-    let mut rowbytes = 0u64;
-    for i in 0..nsb {
-        let (sb, _w, sb_rowbytes) = host.load_sb_and_live2(i)?;
-        rowbytes += sb_rowbytes;
-        let mut sbdead = 0u64;
-        let mut k = 0usize;
-        for p in 0..SIFT_SB_PAGES as i32 {
-            let Some((om, live_bytes, dl)) = host.page_verify_data(p, k) else {
-                continue;
-            };
-            if let Err(bad_wd) = verify_live2_page(om, live_bytes, dl, &mut sbdead, &mut dead_dl) {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "The live row of page {p} of SB {sb} holds offsets the docmap does not (word {bad_wd})."
-                    ),
-                    detail: String::new(),
-                });
-            }
-            k += 1;
-        }
-        let idx = (sb - sb_lo) as usize;
-        if sbdead > 0 && ((dirty[idx / 8] >> (idx % 8)) & 1) == 0 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("SB {sb} has {sbdead} dead docs and no dirty bit."),
-                detail: String::new(),
-            });
-        }
-        dead += sbdead;
-    }
-    if dead != u64::from(hdr_ndead)
-        || dead_dl != hdr_dead_dl
-        || rowbytes != hdr_rowbytes
-        || (!dirty_flag && (anydirty || hdr_ndead != 0))
-    {
-        return Err(SiftError::CorruptIndex {
-            msg: format!(
-                "{dead} dead docs ({dead_dl} tokens) in {rowbytes} bytes of rows; the header {hdr_ndead} ({hdr_dead_dl}), {hdr_rowbytes} bytes (dirty flag {}).",
-                i32::from(dirty_flag)
-            ),
-            detail: String::new(),
-        });
-    }
-    let _ = verify_live2_bounds(&[], sb_lo, sb_lo);
     Ok(())
 }

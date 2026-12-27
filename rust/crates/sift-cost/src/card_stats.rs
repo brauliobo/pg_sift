@@ -5,8 +5,7 @@
 pub const CARD_MCV_MAX: usize = 16;
 pub const CARD_HIST_BUCKETS: usize = 16;
 pub const CARD_MAX_PREDS: usize = 32;
-pub const CARD_TRUST_THRESHOLD: f64 = 0.5;
-pub const CARD_SCOPE_EXACT_MAX: usize = 256;
+pub(crate) const CARD_SCOPE_EXACT_MAX: usize = 256;
 
 pub const CSTAT_HAS_RANGE: u16 = 1 << 0;
 pub const CSTAT_HAS_NDV: u16 = 1 << 1;
@@ -58,7 +57,7 @@ pub struct ColCardStats {
 
 impl ColCardStats {
     #[inline]
-    pub fn n_hist(&self) -> usize {
+    pub(crate) fn n_hist(&self) -> usize {
         self.hist_bounds
             .len()
             .saturating_sub(1)
@@ -66,7 +65,7 @@ impl ColCardStats {
     }
 
     #[inline]
-    pub fn n_mcv(&self) -> usize {
+    pub(crate) fn n_mcv(&self) -> usize {
         self.mcvs.len().min(CARD_MCV_MAX)
     }
 }
@@ -257,7 +256,7 @@ impl CardStatsView {
     }
 
     #[inline]
-    pub fn zone(&self, col: usize, g: usize) -> CardZone {
+    pub(crate) fn zone(&self, col: usize, g: usize) -> CardZone {
         let n_sample = self.sample.len();
         let idx = col.saturating_mul(n_sample).saturating_add(g);
         self.sample_zones
@@ -602,16 +601,9 @@ impl Default for CardEst {
     }
 }
 
-/// Returns whether the planner should replace PG's row estimate with `est`
-/// (`confidence >= 0.5` and no RLS / security barrier).
-#[inline]
-pub fn should_trust_estimate(est: &CardEst, has_rls: bool, has_security_barrier: bool) -> bool {
-    !has_rls && !has_security_barrier && est.confidence >= CARD_TRUST_THRESHOLD
-}
-
 /// Share of rows of an integer equal-depth histogram below `t` (`sift_hist_below`).
 #[inline]
-pub fn hist_below(fences: &[i64], t: f64) -> f64 {
+pub(crate) fn hist_below(fences: &[i64], t: f64) -> f64 {
     let nb = fences.len().saturating_sub(1);
     if nb == 0 {
         return 0.0;
@@ -632,7 +624,7 @@ pub fn hist_below(fences: &[i64], t: f64) -> f64 {
 
 /// Share of rows of an integer equal-depth histogram in `[lo, hi]` (`sift_hist_range`).
 #[inline]
-pub fn hist_range(fences: &[i64], lo: i64, hi: i64) -> f64 {
+pub(crate) fn hist_range(fences: &[i64], lo: i64, hi: i64) -> f64 {
     (hist_below(fences, (hi as f64) + 1.0) - hist_below(fences, lo as f64)).max(0.0)
 }
 

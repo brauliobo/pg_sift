@@ -7,11 +7,10 @@ use crate::soa_read::aos::{AosCellLayout, compact_aos::unpack_compact_cell_into_
 use super::{
     DimKind, MeasKind, PreaggBins, PreaggDistRef, PreaggElemEnum, PreaggMeasure, PreaggSecHdr,
     PreaggSketchRef, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM,
-    SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT, SIFT_PCUBE_ROLLUP_ELIDED,
-    SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
-    SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_V2_MAX_DIMS, SIFT_PREAGG_V2_MAX_DIST,
-    SIFT_PREAGG_V2_MAX_MEAS, Span, WireLayout, corrupt, maxalign_u64, version_is_legacy,
-    version_is_soa, version_ok,
+    SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES,
+    SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_V2_MAX_DIMS,
+    SIFT_PREAGG_V2_MAX_DIST, SIFT_PREAGG_V2_MAX_MEAS, Span, WireLayout, corrupt, maxalign_u64,
+    version_is_legacy, version_is_soa, version_ok,
 };
 
 /// 152-byte cube descriptor (`SiftPreaggCubeDesc`) with v2 88-byte unpack/pack support.
@@ -170,7 +169,7 @@ impl PreaggCubeDesc {
         Ok(cd)
     }
 
-    pub fn decode_v2(bytes: &[u8]) -> Result<Self, SiftError> {
+    pub(crate) fn decode_v2(bytes: &[u8]) -> Result<Self, SiftError> {
         Self::decode_desc_layout(
             bytes,
             Self::V2_WIRE_SIZE,
@@ -194,34 +193,7 @@ impl PreaggCubeDesc {
         )
     }
 
-    pub fn encode_v2_into(&self, out: &mut Vec<u8>) {
-        out.push(self.ndims);
-        out.push(self.nmeasures);
-        out.push(self.ndistinct);
-        out.push(self.flags);
-        out.extend_from_slice(&self.gran_dir_off.to_le_bytes());
-        out.extend_from_slice(&self.cells_off.to_le_bytes());
-        for &v in self.dim_leaf.iter().take(SIFT_PREAGG_V2_MAX_DIMS) {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        out.extend_from_slice(&self.dim_kind[..SIFT_PREAGG_V2_MAX_DIMS]);
-        out.extend_from_slice(&self.meas_kind[..SIFT_PREAGG_V2_MAX_MEAS]);
-        for &v in self.meas_leaf.iter().take(SIFT_PREAGG_V2_MAX_MEAS) {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        for &v in self.dist_leaf.iter().take(SIFT_PREAGG_V2_MAX_DIST) {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        out.extend_from_slice(&self.max_groups_per_gran.to_le_bytes());
-        out.push(self.bin_meas);
-        out.push(self.nsketches);
-        out.extend_from_slice(&self.enum_leaf.to_le_bytes());
-        out.extend_from_slice(&[0u8; 4]);
-        out.extend_from_slice(&self.bin_cut[0].to_bits().to_le_bytes());
-        out.extend_from_slice(&self.bin_cut[1].to_bits().to_le_bytes());
-    }
-
-    pub fn encode_v5_into(&self, out: &mut Vec<u8>) {
+    pub(crate) fn encode_v5_into(&self, out: &mut Vec<u8>) {
         out.push(self.ndims);
         out.push(self.nmeasures);
         out.push(self.ndistinct);
@@ -308,12 +280,12 @@ impl PreaggCubeDesc {
     }
 
     #[inline]
-    pub const fn sketches_offset(&self, ngranules: u32) -> u64 {
+    pub(crate) const fn sketches_offset(&self, ngranules: u32) -> u64 {
         (self.gran_dir_off as u64) + maxalign_u64((ngranules as u64 + 1) * 4)
     }
 
     #[inline]
-    pub const fn dim_kind_at(&self, d: usize) -> Option<DimKind> {
+    pub(crate) const fn dim_kind_at(&self, d: usize) -> Option<DimKind> {
         if d < self.ndims as usize {
             DimKind::from_u8(self.dim_kind[d])
         } else {
@@ -322,35 +294,12 @@ impl PreaggCubeDesc {
     }
 
     #[inline]
-    pub const fn meas_kind_at(&self, m: usize) -> Option<MeasKind> {
+    pub(crate) const fn meas_kind_at(&self, m: usize) -> Option<MeasKind> {
         if m < self.nmeasures as usize {
             MeasKind::from_u8(self.meas_kind[m])
         } else {
             None
         }
-    }
-
-    /// Structural cube identity ignoring `gran_dir_off`, `cells_off`,
-    /// `max_groups_per_gran`, `SIFT_PCUBE_NULL_GROUPS`, and `SIFT_PCUBE_ROLLUP_ELIDED`.
-    pub fn same_shape(&self, other: &Self) -> bool {
-        let mask = !(SIFT_PCUBE_NULL_GROUPS | SIFT_PCUBE_ROLLUP_ELIDED);
-        self.ndims == other.ndims
-            && self.nmeasures == other.nmeasures
-            && self.ndistinct == other.ndistinct
-            && self.nsketches == other.nsketches
-            && (self.flags & mask) == (other.flags & mask)
-            && self.bin_meas == other.bin_meas
-            && self.enum_leaf == other.enum_leaf
-            && self.dim_leaf[..self.ndims as usize] == other.dim_leaf[..other.ndims as usize]
-            && self.dim_kind[..self.ndims as usize] == other.dim_kind[..other.ndims as usize]
-            && self.meas_leaf[..self.nmeasures as usize]
-                == other.meas_leaf[..other.nmeasures as usize]
-            && self.meas_kind[..self.nmeasures as usize]
-                == other.meas_kind[..other.nmeasures as usize]
-            && self.dist_leaf[..self.ndistinct as usize]
-                == other.dist_leaf[..other.ndistinct as usize]
-            && self.bin_cut[0].to_bits() == other.bin_cut[0].to_bits()
-            && self.bin_cut[1].to_bits() == other.bin_cut[1].to_bits()
     }
 }
 
@@ -419,7 +368,7 @@ pub fn detect_wire_layout(sec: &[u8]) -> Result<WireLayout, SiftError> {
 }
 
 #[inline]
-pub fn v5_layout_from_span(cd: &PreaggCubeDesc, last_dir: u32, span: u64) -> WireLayout {
+pub(crate) fn v5_layout_from_span(cd: &PreaggCubeDesc, last_dir: u32, span: u64) -> WireLayout {
     let wsize = cd.cell_size() as u64;
     if last_dir == 0 {
         return WireLayout::Compact;

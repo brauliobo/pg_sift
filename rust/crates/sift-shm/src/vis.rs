@@ -6,14 +6,14 @@ use std::collections::HashMap;
 /// Even bits (`0x5555...`): all-visible bit of each heap page in a 64-bit VM word.
 pub const VM_VISIBLE_BITS: u64 = 0x5555_5555_5555_5555;
 /// All-visible bit mask within one VM byte (4 heap pages per byte).
-pub const VM_BYTE_VISIBLE: u8 = 0x55;
+pub(crate) const VM_BYTE_VISIBLE: u8 = 0x55;
 /// Maximum VM map pages spanned by a single `sift_vis_range_allvisible` check.
 pub const VIS_RANGE_MAP_PAGES: u64 = 8;
 /// Maximum entries held in a query-scoped page visibility cache (`MEM-CORE-04`).
-pub const VIS_PAGE_CACHE_MAX: usize = 4096;
+pub(crate) const VIS_PAGE_CACHE_MAX: usize = 4096;
 /// Number of 64-bit words per heap-page offset mask (covers up to 320 offsets,
 /// matching `SIFT_OFFMASK_WORDS == 5` for 8 KiB PG pages, or up to 8 words).
-pub const VIS_MAX_OFFMASK_WORDS: usize = 8;
+pub(crate) const VIS_MAX_OFFMASK_WORDS: usize = 8;
 
 /// Mirror of C `VmPass` in `src/core/visibility/run.h`.
 #[repr(C)]

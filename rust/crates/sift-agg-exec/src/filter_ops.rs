@@ -10,7 +10,6 @@ pub const SPO_NE: u32 = 1;
 pub const SPO_LT: u32 = 2;
 pub const SPO_LE: u32 = 3;
 pub const SPO_GT: u32 = 4;
-pub const SPO_GE: u32 = 5;
 
 /// Tests whether comparison result `c` satisfies predicate operator `op`.
 #[inline]
@@ -87,7 +86,7 @@ pub fn eval_null_pred_mask(
 
 /// Evaluates a predicate closure over every active valid row not yet set in `any`.
 #[inline]
-pub fn eval_valid_rows_mask(
+pub(crate) fn eval_valid_rows_mask(
     words: usize,
     all_valid: bool,
     valid: Option<&[u64]>,

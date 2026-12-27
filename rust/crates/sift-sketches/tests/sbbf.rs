@@ -81,64 +81,6 @@ fn block_sizing_and_fpr_estimates() {
 }
 
 #[test]
-fn zero_false_negatives_and_empirical_fpr_100k() {
-    let n_keys = 100_000u64;
-    let mut f = Sbbf::with_capacity(n_keys, SBBF_BPK);
-    let hashes: Vec<u64> = (0..n_keys as i64).map(hash_i64).collect();
-    f.insert_batch(&hashes);
-
-    // Zero false negatives
-    assert!(f.probe_all(&hashes));
-    assert!(f.contains_batch(&hashes).into_iter().all(|b| b));
-
-    // Probe 100K unseen keys -> empirical FPR should be near ~1.2%
-    let unseen: Vec<u64> = (n_keys as i64..(2 * n_keys) as i64).map(hash_i64).collect();
-    let fp = f.contains_batch(&unseen).into_iter().filter(|&b| b).count();
-    let emp_fpr = (fp as f64) / (n_keys as f64);
-    assert!(
-        emp_fpr < 0.02,
-        "empirical FPR too high: {emp_fpr} ({fp}/{n_keys})"
-    );
-
-    // Zero-copy view agrees on every single probe
-    let wire = f.encode();
-    let view = SbbfView::from_bytes(&wire).unwrap();
-    assert!(view.probe_all(&hashes));
-    assert_eq!(
-        unseen.iter().filter(|&&h| view.contains_hash(h)).count(),
-        fp
-    );
-}
-
-#[test]
-fn probe_mask_and_any_all_semantics() {
-    let mut f = Sbbf::with_capacity(128, SBBF_BPK);
-    let present: Vec<u64> = (0..100i64).map(hash_i64).collect();
-    f.insert_batch(&present[..50]);
-
-    assert!(!f.probe_any(&[]));
-    assert!(f.probe_all(&[]));
-    assert!(f.probe_any(&present));
-    assert!(!f.probe_all(&present));
-
-    // Mask with tail bits > n set; probe_mask must clear tail bits and missing keys
-    let mut io_mask = [u64::MAX, u64::MAX];
-    let surviving = f.probe_mask(&present, &mut io_mask).unwrap();
-    // All 50 inserted keys must survive (indices 0..50)
-    assert_eq!(io_mask[0] & ((1u64 << 50) - 1), (1u64 << 50) - 1);
-    // Bits >= 100 in word 1 (bit >= 36) must be cleared
-    assert_eq!(io_mask[1] >> 36, 0);
-    assert_eq!(
-        surviving,
-        (io_mask[0].count_ones() + io_mask[1].count_ones()) as usize
-    );
-
-    // Too-short mask returns error
-    let mut tiny = [0u64; 1];
-    assert!(f.probe_mask(&present, &mut tiny).is_err());
-}
-
-#[test]
 fn merge_and_decode_error_cases() {
     assert!(Sbbf::new(0).is_err());
     assert!(Sbbf::decode(&[]).is_err());

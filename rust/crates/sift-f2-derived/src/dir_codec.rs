@@ -15,9 +15,9 @@ use sift_host::SiftError;
 
 use crate::record::{DerivedRecord, INVALID_BLOCK_NUMBER};
 
-pub const LEAF_CAP_V3: usize = 21;
-pub const V3_ROOT_LEAF_CAP: usize = 20;
-pub const MAX_EPOCH_COUNT: u32 = (0x3fff_ffffusize / 32) as u32;
+pub(crate) const LEAF_CAP_V3: usize = 21;
+pub(crate) const V3_ROOT_LEAF_CAP: usize = 20;
+pub(crate) const MAX_EPOCH_COUNT: u32 = (0x3fff_ffffusize / 32) as u32;
 
 /// Pure-Rust step-cap calculation (`sift_derived_step_cap`).
 #[inline]
@@ -536,7 +536,7 @@ pub fn check_dir_record(
 }
 
 /// Compares two records under `link_mode` (`sift_derived_record_cmp`).
-pub fn cmp_records_for_mode(link_mode: u8, a: &DerivedRecord, b: &DerivedRecord) -> i32 {
+pub(crate) fn cmp_records_for_mode(link_mode: u8, a: &DerivedRecord, b: &DerivedRecord) -> i32 {
     if a.link.src_gen != b.link.src_gen {
         return if a.link.src_gen < b.link.src_gen {
             -1

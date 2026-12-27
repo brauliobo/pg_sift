@@ -8,8 +8,8 @@ use sift_abi::pg::{
 use crate::plan_tail_ops::{SIFT_AGG_XFLAG_VATT, SIFT_AGG_XTESTS, upsert_bounded_slot};
 
 /// PostgreSQL `datatype/timestamp.h` constants for finite `DATE` boundary clamping.
-pub const PG_POSTGRES_EPOCH_JDATE: i32 = 2_451_545;
-pub const PG_DATE_END_JULIAN: i32 = 2_147_483_494;
+pub(crate) const PG_POSTGRES_EPOCH_JDATE: i32 = 2_451_545;
+pub(crate) const PG_DATE_END_JULIAN: i32 = 2_147_483_494;
 
 /// Last representable finite `DateADT` value (`DATE_END_JULIAN - POSTGRES_EPOCH_JDATE - 1`).
 pub const PG_DATE_LAST_FINITE_DAY: i32 = PG_DATE_END_JULIAN - PG_POSTGRES_EPOCH_JDATE - 1;

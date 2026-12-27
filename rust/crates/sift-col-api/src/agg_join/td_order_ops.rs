@@ -14,13 +14,13 @@ use super::host::{
 };
 
 // Module-local ext ops for td_order.c
-pub const TD_EXT_TD_INFO: u32 = 220;
-pub const TD_EXT_JSONB_TYPEOF: u32 = 221;
-pub const TD_EXT_ABOVE_EMPTY: u32 = 222;
-pub const TD_EXT_UPPER_OUT_PATHS: u32 = 223;
-pub const TD_EXT_SCHEDULE: u32 = 224;
-pub const TD_EXT_COMMIT: u32 = 225;
-pub const TD_EXT_PRESERVED_READS: u32 = 226;
+pub(crate) const TD_EXT_TD_INFO: u32 = 220;
+pub(crate) const TD_EXT_JSONB_TYPEOF: u32 = 221;
+pub(crate) const TD_EXT_ABOVE_EMPTY: u32 = 222;
+pub(crate) const TD_EXT_UPPER_OUT_PATHS: u32 = 223;
+pub(crate) const TD_EXT_SCHEDULE: u32 = 224;
+pub(crate) const TD_EXT_COMMIT: u32 = 225;
+pub(crate) const TD_EXT_PRESERVED_READS: u32 = 226;
 
 const TD_EMPTY_ALL: u32 = 1;
 const TD_EMPTY_NONE: u32 = 2;
@@ -562,7 +562,7 @@ fn preserved_exists_order<H: JoinHost>(
     Ok(seen)
 }
 
-pub fn preserved_exists_reads<H: JoinHost>(
+pub(crate) fn preserved_exists_reads<H: JoinHost>(
     h: &H,
     plan: u64,
     sh: u64,
@@ -608,7 +608,7 @@ struct TdSched {
     stage: i32,
 }
 
-pub fn prep_test_dim<H: JoinHost>(
+pub(crate) fn prep_test_dim<H: JoinHost>(
     h: &H,
     root: u64,
     upper: u64,

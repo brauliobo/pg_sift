@@ -71,7 +71,6 @@ pub const fn granules_agree(
 }
 
 pub const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1 << 4;
-pub const SIFT_DERIVED_BATCH_DV: u32 = 1 << 8;
 
 /// Returns true iff a ledger record is the root of a packed pre-aggregate DV
 /// (`packed_dv_root` in `src/col/f2/derived/check.c`).

@@ -3,7 +3,7 @@
 /// Standby replay lag threshold that slows maintenance pacing (16 MiB).
 pub const STANDBY_SLOW_LAG: u64 = 16 << 20;
 /// Standby replay lag threshold that defers tail-shrink / cold maintenance (64 MiB).
-pub const STANDBY_DEFER_LAG: u64 = 64 << 20;
+pub(crate) const STANDBY_DEFER_LAG: u64 = 64 << 20;
 
 /// WAL sender replication kind.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -40,7 +40,7 @@ pub struct WalSenderSample {
 impl WalSenderSample {
     /// True if this sender is an active physical replication stream (`sift_standby_sender_active`).
     #[inline]
-    pub const fn is_active_physical(&self) -> bool {
+    pub(crate) const fn is_active_physical(&self) -> bool {
         self.pid != 0
             && matches!(self.kind, ReplicationKind::Physical)
             && matches!(
@@ -52,7 +52,7 @@ impl WalSenderSample {
     /// True if this sender actually replays WAL rather than being a receive-only
     /// `pg_receivewal` stream (`apply == 0 && max(write, flush) != 0`).
     #[inline]
-    pub const fn replays_wal(&self) -> bool {
+    pub(crate) const fn replays_wal(&self) -> bool {
         let received = if self.write_lsn > self.flush_lsn {
             self.write_lsn
         } else {

@@ -14,10 +14,10 @@ use crate::rdep::{
 };
 use crate::rup8_u64;
 
-pub const SIFT_LOOKUP_ROUTE_MAGIC: u32 = 0x5452_4B4C;
-pub const SIFT_LOOKUP_ROUTE_VERSION: u16 = 1;
-pub const SIFT_LOOKUP_ROUTE_HDR_BYTES: usize = 104;
-pub const SIFT_LOOKUP_ROUTE_CACHE_MAX: usize = 16;
+pub(crate) const SIFT_LOOKUP_ROUTE_MAGIC: u32 = 0x5452_4B4C;
+pub(crate) const SIFT_LOOKUP_ROUTE_VERSION: u16 = 1;
+pub(crate) const SIFT_LOOKUP_ROUTE_HDR_BYTES: usize = 104;
+pub(crate) const SIFT_LOOKUP_ROUTE_CACHE_MAX: usize = 16;
 
 /// Identity fields checked against `SiftDerivedListBuildView` (`route_hdr_matches_view`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

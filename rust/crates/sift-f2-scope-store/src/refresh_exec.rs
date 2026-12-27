@@ -1,8 +1,8 @@
 //! Restamp-only parsing and refresh sizing helpers (`src/col/f2/scope/refresh.c`).
 
-pub const SIFT_SCOPE_META_MAGIC: u32 = 0x5343_4D36;
-pub const SIFT_SCOPE_SECTIONS_CAP: u32 = 32;
-pub const SEC_SCOPE_HDR: u16 = 1025;
+pub(crate) const SIFT_SCOPE_META_MAGIC: u32 = 0x5343_4D36;
+pub(crate) const SIFT_SCOPE_SECTIONS_CAP: u32 = 32;
+pub(crate) const SEC_SCOPE_HDR: u16 = 1025;
 
 /// Computes the step cap remaining after reserving `publication_cost`.
 #[inline]
@@ -81,7 +81,7 @@ pub const SIFT_SCOPE_FRESH: i32 = 0;
 
 /// Bitmask of `SIFT_SMETA_*` flags preserved across incremental refresh writes
 /// (`refresh_write_budgeted` in `src/col/f2/scope/refresh.c`).
-pub const REFRESH_PRESERVE_FLAGS_MASK: u32 = (1u32 << 3)
+pub(crate) const REFRESH_PRESERVE_FLAGS_MASK: u32 = (1u32 << 3)
     | (1u32 << 7)
     | (1u32 << 1)
     | (1u32 << 6)

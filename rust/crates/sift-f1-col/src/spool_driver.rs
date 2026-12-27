@@ -6,27 +6,27 @@ use sift_host::SiftError;
 
 use crate::f1_c_logic::{spool_dict_cap, spool_layer_gain_ok, spool_plan_chunk_rows};
 
-pub const CHUNK_ROWS_MIN: u32 = 512;
-pub const PROBE_ROWS: u32 = 4096;
-pub const PICK_ROWS: u32 = 2048;
-pub const PRICE_ROWS: u32 = 4096;
-pub const DICT_MEM_FACTOR: usize = 3;
-pub const LAYER_GAIN_PCT: u64 = 20;
+pub(crate) const CHUNK_ROWS_MIN: u32 = 512;
+pub(crate) const PROBE_ROWS: u32 = 4096;
+pub(crate) const PICK_ROWS: u32 = 2048;
+pub(crate) const PRICE_ROWS: u32 = 4096;
+pub(crate) const DICT_MEM_FACTOR: usize = 3;
+pub(crate) const LAYER_GAIN_PCT: u64 = 20;
 
 pub const LAYER_CASCADE: usize = 0;
-pub const LAYER_LZ4: usize = 1;
+pub(crate) const LAYER_LZ4: usize = 1;
 pub const LAYER_ZSTD: usize = 2;
-pub const LAYER_NONE: usize = 3;
+pub(crate) const LAYER_NONE: usize = 3;
 
 /// Spool compression layer metadata (`layers[]` in `colspool.c`).
 #[derive(Copy, Clone, Debug)]
-pub struct SpoolLayerDef {
+pub(crate) struct SpoolLayerDef {
     pub name: &'static str,
     pub spec: &'static str,
     pub alg: i32,
 }
 
-pub const SPOOL_LAYERS: [SpoolLayerDef; 4] = [
+pub(crate) const SPOOL_LAYERS: [SpoolLayerDef; 4] = [
     SpoolLayerDef {
         name: "cascade",
         spec: "auto",

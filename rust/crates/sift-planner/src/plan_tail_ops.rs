@@ -3,14 +3,10 @@
 
 use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, INT8OID, INVALID_OID, NUMERICOID};
 
-/// PostgreSQL `fmgroids.h` function OIDs used by date-shift, count, and shared-reduce coercion.
-pub const PG_F_FLOAT8_FLOAT4: u32 = 311;
 pub const PG_F_FLOAT8_INT8: u32 = 482;
 pub const PG_F_FLOAT4_INT8: u32 = 652;
 pub const PG_F_DATE_PLI: u32 = 1141;
 pub const PG_F_DATE_MII: u32 = 1142;
-pub const PG_F_NUMERIC_INT4: u32 = 1740;
-pub const PG_F_FLOAT8_NUMERIC: u32 = 1746;
 pub const PG_F_NUMERIC_INT8: u32 = 1781;
 pub const PG_F_DATE_TIMESTAMP: u32 = 2029;
 pub const PG_F_DATE_PL_INTERVAL: u32 = 2071;

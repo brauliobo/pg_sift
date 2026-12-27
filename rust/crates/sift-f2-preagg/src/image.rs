@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use crate::fold::SIFT_PAG_AGG_CAP;
 
 /// Maximum dictionary entries per part (`SIFT_DICT_PART_MAX`).
-pub const SIFT_DICT_PART_MAX: u32 = 1 << 20;
+pub(crate) const SIFT_DICT_PART_MAX: u32 = 1 << 20;
 
 /// One leaf's provisional string interner.
 #[derive(Clone, Debug, Default)]
@@ -46,7 +46,7 @@ impl ImageLeafDict {
         self.bytes.get(s..e)
     }
 
-    pub fn approx_bytes(&self) -> u64 {
+    pub(crate) fn approx_bytes(&self) -> u64 {
         (self.bytes.len() + self.offsets.len() * 4 + self.index.len() * 48) as u64
     }
 
@@ -120,14 +120,6 @@ impl PreaggImageSet {
         let slot = self.leaves.get_mut(leaf)?;
         let dict = slot.get_or_insert_with(ImageLeafDict::new);
         dict.intern(val)
-    }
-
-    pub fn add_dict(&mut self, leaf: usize, entries: &[&[u8]]) -> Option<Vec<u32>> {
-        let mut remap = Vec::with_capacity(entries.len());
-        for &e in entries {
-            remap.push(self.intern(leaf, e)?);
-        }
-        Some(remap)
     }
 }
 

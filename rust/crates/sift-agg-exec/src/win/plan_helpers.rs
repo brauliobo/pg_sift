@@ -12,21 +12,12 @@ use sift_abi::pg::{
 // SiftVecType codes (`src/agg/vec.h`)
 
 // SiftWinFuncKind codes (`src/agg/window.h`)
-const SWIN_ROW_NUMBER: u32 = 0;
-const SWIN_RANK: u32 = 1;
-const SWIN_DENSE_RANK: u32 = 2;
 const SWIN_LAG: u32 = 3;
 const SWIN_LEAD: u32 = 4;
 const SWIN_FIRST_VALUE: u32 = 5;
 const SWIN_LAST_VALUE: u32 = 6;
 const SWIN_NTH_VALUE: u32 = 7;
-const SWIN_NTILE: u32 = 8;
-const SWIN_PERCENT_RANK: u32 = 9;
-const SWIN_CUME_DIST: u32 = 10;
-const SWIN_COUNT_STAR: u32 = 11;
 const SWIN_COUNT: u32 = 12;
-const SWIN_SUM: u32 = 13;
-const SWIN_AVG: u32 = 14;
 
 // SiftWinxKind codes (`src/agg/win/datebin.h`)
 const SWX_ROW_NUMBER: u32 = 0;
@@ -100,24 +91,6 @@ pub const fn win_func_arg_vec_ok(kind: u32, vec_type: u32) -> bool {
             vec_type,
             SVEC_BOOL | SVEC_STRVIEW | SVEC_DATUM | SVEC_NUM64 | SVEC_NUM128
         )
-}
-
-/// Returns the output `SiftVecType` for a `SiftWinFuncSpec` (`sift_win_result_type`).
-#[inline]
-pub const fn win_result_vec_type(kind: u32, arg_type: u32) -> u32 {
-    match kind {
-        SWIN_ROW_NUMBER | SWIN_RANK | SWIN_DENSE_RANK | SWIN_NTILE | SWIN_COUNT_STAR
-        | SWIN_COUNT => SVEC_I64,
-        SWIN_PERCENT_RANK | SWIN_CUME_DIST => SVEC_F64,
-        SWIN_SUM | SWIN_AVG => {
-            if arg_type == SVEC_F64 {
-                SVEC_F64
-            } else {
-                SVEC_NUM128
-            }
-        }
-        _ => arg_type,
-    }
 }
 
 /// Zone entry for `sift_win_tail_tie_first`.

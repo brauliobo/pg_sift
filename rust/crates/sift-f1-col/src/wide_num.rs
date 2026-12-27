@@ -15,7 +15,7 @@ pub const IMG_DIGITS_MAX: usize = 64;
 
 /// Writes a 4-byte PostgreSQL varlena header (`SET_VARSIZE_4B`) into `out[0..4]`.
 #[inline]
-pub fn write_pg_varsize_4b(out: &mut [u8], len: u32) {
+pub(crate) fn write_pg_varsize_4b(out: &mut [u8], len: u32) {
     #[cfg(target_endian = "little")]
     let hdr = len << 2;
     #[cfg(target_endian = "big")]

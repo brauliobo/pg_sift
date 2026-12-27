@@ -25,7 +25,7 @@ pub struct JpathColMeta<'a> {
     pub path: &'a str,
 }
 
-pub fn is_float_leaf(store: u8) -> bool {
+pub(crate) fn is_float_leaf(store: u8) -> bool {
     store == SIFT_COLS_F4 || store == SIFT_COLS_F8
 }
 
@@ -37,7 +37,7 @@ pub fn is_value_leaf(store: u8, col_type: u8) -> bool {
 }
 
 /// Builds `name.k1.k2` path text; returns `None` if any key contains `.[]*#`.
-pub fn format_jsonb_path_text(name: &str, keys: &[&str]) -> Option<String> {
+pub(crate) fn format_jsonb_path_text(name: &str, keys: &[&str]) -> Option<String> {
     let mut out = String::from(name);
     for &k in keys {
         if k.bytes()
@@ -321,29 +321,6 @@ pub fn plan_ensure_want_chunks_into(
         }
     }
     n
-}
-
-pub fn plan_ensure_want_chunks(
-    want: Option<&[bool]>,
-    loaded: &[bool],
-    phys_col: Option<&[i16]>,
-    parents: &[i16],
-    need_tids: bool,
-    tid_chunk_idx: i32,
-) -> Vec<i32> {
-    let cap = want.map_or(1, |w| w.len() * 2 + 1);
-    let mut chunks = vec![0i32; cap];
-    let n = plan_ensure_want_chunks_into(
-        want,
-        loaded,
-        phys_col,
-        parents,
-        need_tids,
-        tid_chunk_idx,
-        &mut chunks,
-    );
-    chunks.truncate(n);
-    chunks
 }
 
 /// Checks whether any live row in `live_mask` has `(isnull[r] && tag[r] == SIFT_COLTAG_UNSURE)`

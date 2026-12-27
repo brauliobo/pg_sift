@@ -7,14 +7,11 @@
 //! - Partition pruning (`part_prune.c`)
 
 use sift_plan_ir::{
-    AdaptiveBranch, QueryFlags, QueryIr, QueryRewriteDirective, RelId, RewriteVariantKind, RteKind,
-    SetOpKind, StoreCatalogSnapshot, TimeWindow,
+    AdaptiveBranch, QueryFlags, QueryIr, QueryRewriteDirective, RewriteVariantKind, RteKind,
+    SetOpKind, StoreCatalogSnapshot,
 };
 
-pub const ADAPTIVE_MAX_THRESHOLD: u32 = 4096;
-pub const ADAPTIVE_ROUTE_CTE_BASE: &str = "_sift_key_route";
-pub const ADAPTIVE_SMALL_ALIAS: &str = "_sift_small";
-pub const ADAPTIVE_LARGE_ALIAS: &str = "_sift_large";
+pub(crate) const ADAPTIVE_MAX_THRESHOLD: u32 = 4096;
 
 /// Evaluates whether a `UNION ALL` of aggregates over the same Sift-backed fact
 /// relation can be collapsed into one pass (`union_collapse.c`).
@@ -59,7 +56,7 @@ pub struct AdaptiveBreakEven {
 
 /// Computes the adaptive break-even key count `ceil(scan_cost / per_key_probe_cost)`
 /// clamped to `[1, ADAPTIVE_MAX_THRESHOLD]`.
-pub fn compute_adaptive_breakeven(
+pub(crate) fn compute_adaptive_breakeven(
     per_key_probe_cost: f64,
     one_pass_scan_cost: f64,
 ) -> Option<AdaptiveBreakEven> {
@@ -131,28 +128,4 @@ pub fn plan_adaptive_keys(
         collapse_union_arms: ir.set_op.is_some(),
         drop_redundant_quals: Vec::new(),
     })
-}
-
-/// Partition descriptor with inclusive key range `[lo, hi]`.
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-pub struct PartitionBound {
-    pub rel_id: RelId,
-    pub lo: i64,
-    pub hi: i64,
-}
-
-/// Pure window-based partition pruning helper.
-pub fn prune_partitions_by_window(win: &TimeWindow, partitions: &[PartitionBound]) -> Vec<RelId> {
-    if win.is_empty() {
-        return Vec::new();
-    }
-    partitions
-        .iter()
-        .filter(|p| {
-            let after_lo = !win.has_lo || p.hi >= win.lo;
-            let before_hi = !win.has_hi || p.lo <= win.hi;
-            after_lo && before_hi
-        })
-        .map(|p| p.rel_id)
-        .collect()
 }

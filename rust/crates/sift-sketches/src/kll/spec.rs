@@ -215,9 +215,3 @@ fn parse_param_k(s: &[u8], pos: &mut usize, k: &mut u16) -> Result<(), &'static 
     *pos = p + 1;
     Ok(())
 }
-
-/// Parses `sketches = 'hll(a, b); kll(c, d(k=100))'` (exact parity with `sift_kll_spec_parse`
-/// with cap enforcement).
-pub fn parse_sketch_spec(opt: &str) -> Result<Vec<KllSpecCol<'_>>, SiftError> {
-    KllSpecCol::parse_spec(opt, true)
-}

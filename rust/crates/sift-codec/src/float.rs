@@ -11,23 +11,15 @@ use crate::chunk::{CcChunk, CcKind, encode_chunk};
 use crate::kernels::{
     alprd_decode_f8, bss_decode_f8, bss_encode_f8, read_lsb_bits, write_lsb_bits,
 };
-use crate::policy::{CcAlg, CcPolicy};
-use crate::{
-    CC_UPGRADE_HINT, P10_F4, colz_available, colz_compress, colz_decompress, corrupt, f8_from_key,
-    f8_key, pad8, put_u32_le, read_u16_le, read_u32_le,
-};
-
-/// Granule chunk encoding tags (`SIFT_CENC_*`).
-pub const CENC_ALP: u16 = 16;
-pub const CENC_FLOAT_BSS: u16 = 20;
-pub const CENC_ALP_RD: u16 = 25;
+use crate::policy::CcPolicy;
+use crate::{P10_F4, corrupt, f8_from_key, f8_key, pad8, put_u32_le, read_u16_le, read_u32_le};
 
 /// ALP-RD constants (`src/col/granule/filter.h`).
-pub const ALP_RD_DICT: usize = 8;
-pub const ALP_RD_MIN_LEFT: u8 = 8;
-pub const ALP_RD_MAX_LEFT: u8 = 16;
-pub const ALPRD_HAS_EXC: u8 = 1;
-pub const ALPRD_MAX_TZ: u8 = 48;
+pub(crate) const ALP_RD_DICT: usize = 8;
+pub(crate) const ALP_RD_MIN_LEFT: u8 = 8;
+pub(crate) const ALP_RD_MAX_LEFT: u8 = 16;
+pub(crate) const ALPRD_HAS_EXC: u8 = 1;
+pub(crate) const ALPRD_MAX_TZ: u8 = 48;
 
 /* ===================== Granule ALP (CENC_ALP = 16) ===================== */
 
@@ -57,16 +49,6 @@ const ALP_FAST_MAX: f64 = 2.0e15;
 #[inline]
 fn alp_patched(v: f64, key: i64) -> bool {
     v.is_nan() && v.to_bits() != f8_from_key(key).to_bits()
-}
-
-/// Byte length of the NaN patch section following an ALP `0xC5` blob.
-#[inline]
-pub const fn alp_patch_len(npatch: u32) -> usize {
-    if npatch == 0 {
-        0
-    } else {
-        align8((npatch as usize) * 4) + (npatch as usize) * 8
-    }
 }
 
 /// Estimates encoded byte size of `ALP` on a float sample (`sift_f8_est_alp`).
@@ -263,11 +245,6 @@ impl<'a> AlpChunk<'a> {
     #[inline]
     pub fn chunk(&self) -> &CcChunk<'a> {
         &self.cc
-    }
-
-    #[inline]
-    pub fn npatch(&self) -> usize {
-        self.patch_pos.len()
     }
 
     /// Decodes range `[k0, k0 + out.len())` with exact NaN patches (`sift_alp_f8`).
@@ -681,11 +658,6 @@ impl<'a> AlpRd<'a> {
     }
 
     #[inline]
-    pub const fn n_exc(&self) -> u32 {
-        self.n_exc
-    }
-
-    #[inline]
     fn exc_pos(&self, k: u32) -> u32 {
         let off = (k as usize) * 2;
         u32::from(u16::from_le_bytes([self.exc[off], self.exc[off + 1]]))
@@ -866,14 +838,6 @@ pub fn decode_float_bss_range(
     Ok(())
 }
 
-/// Decodes all `nvals` doubles from 8-plane `FLOAT_BSS`.
-pub fn decode_float_bss(planes: &[u8], nvals: usize, out: &mut [f64]) -> Result<(), SiftError> {
-    if out.len() < nvals {
-        return Err(corrupt("FLOAT_BSS output buffer too small"));
-    }
-    decode_float_bss_range(planes, nvals, 0, &mut out[..nvals])
-}
-
 /// Decodes selected rows `idx` from 8-plane `FLOAT_BSS`.
 pub fn decode_float_bss_sel(
     planes: &[u8],
@@ -907,46 +871,4 @@ pub fn decode_float_bss_sel(
         ]);
     }
     Ok(())
-}
-
-/// Encodes `vals` with 8-plane `FLOAT_BSS` and compresses via `Host`.
-pub fn encode_float_bss_compressed<H: Host>(
-    vals: &[f64],
-    alg: CcAlg,
-    level: i32,
-    host: &H,
-) -> Result<Vec<u8>, SiftError> {
-    if !colz_available(host, alg) {
-        return Err(SiftError::unsupported(
-            format!("compression algorithm {alg:?} is not available in this host"),
-            CC_UPGRADE_HINT,
-        ));
-    }
-    let mut planes = Vec::with_capacity(vals.len() * 8);
-    encode_float_bss(vals, &mut planes);
-    match colz_compress(host, alg, level, &planes)? {
-        Some(buf) => Ok(buf),
-        None => Err(SiftError::Invariant {
-            msg: "host compression produced empty output".to_owned(),
-        }),
-    }
-}
-
-/// Decompresses and decodes a compressed `FLOAT_BSS` stream via `Host`.
-pub fn decode_float_bss_compressed<H: Host>(
-    src: &[u8],
-    nvals: usize,
-    alg: CcAlg,
-    host: &H,
-    out: &mut [f64],
-) -> Result<(), SiftError> {
-    let raw_len = nvals
-        .checked_mul(8)
-        .ok_or_else(|| corrupt("FLOAT_BSS length overflow"))?;
-    if out.len() < nvals {
-        return Err(corrupt("FLOAT_BSS output buffer too small"));
-    }
-    let mut planes = vec![0u8; raw_len];
-    colz_decompress(host, alg, src, &mut planes)?;
-    decode_float_bss(&planes, nvals, out)
 }

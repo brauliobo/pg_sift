@@ -13,9 +13,9 @@ use crate::pg_ast::{
 };
 
 /// Dimension classification matching `CteDimension`.
-pub const CTE_DIMENSION_NONE: u8 = 0;
-pub const CTE_DIMENSION_PLAIN: u8 = 1;
-pub const CTE_DIMENSION_UNION: u8 = 2;
+pub(crate) const CTE_DIMENSION_NONE: u8 = 0;
+pub(crate) const CTE_DIMENSION_PLAIN: u8 = 1;
+pub(crate) const CTE_DIMENSION_UNION: u8 = 2;
 
 /// SubLink metadata extracted by the host.
 #[derive(Copy, Clone, Debug, Default)]

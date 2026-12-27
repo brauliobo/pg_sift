@@ -1,21 +1,16 @@
 //! `CDLT` & `CDDR` ver 1/2 page codecs, chain reads, and indexed promotion.
 
-use sift_f2_fsm::{BlockLifecycleHooks, FsmEngine, FsmHorizons, xid_is_valid, xid_precedes};
-use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SiftPageType};
-use sift_host::{
-    BlockNo, BlockOwnerKind, Host, RelHandle, SiftError, SiftPageValidator, XlogGuard,
-};
+use sift_f2_wire::page::{BLCKSZ, PageReader, SiftPageType};
+use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
-use crate::io::{ChainReadSpec, ChainReader, ChainWriter, read_checked_page, seal_entry_page};
+use crate::io::{ChainReadSpec, ChainReader, read_checked_page};
 use crate::wire::{SIFT_CDLA_INDEXED_DIR, SiftColDeltaAnchor};
 
 use super::{
-    ColDeltaRecord, SIFT_CD_ATT_TID_REMAP, SIFT_CDD_FLAG_TID_ONLY, SIFT_CDD_FLAGS_KNOWN,
-    SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_ENTRY_SIZE, SIFT_CDDIR_FLAT_PAGES, SIFT_CDDIR_HDR_SIZE,
-    SIFT_CDDIR_MAGIC, SIFT_CDDIR_MAX_ENTRIES, SIFT_CDDIR_VER_BASE, SIFT_CDDIR_VER_V2,
-    SIFT_CDPG_KNOWN, SIFT_CDPG_LEAVES, SIFT_COL_DELTA_HDR_SIZE, SIFT_COL_DELTA_MAGIC,
-    SIFT_COL_DELTA_PAGE_ROOM, SIFT_COL_DELTA_VERSION, SiftColDeltaDirEntry, SiftColDeltaDirHdr,
-    SiftColDeltaPageData, cd_att_bit, cd_chain_mask, cd_part_bit, cd_tid_bit,
+    ColDeltaRecord, SIFT_CDD_FLAGS_KNOWN, SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_ENTRY_SIZE,
+    SIFT_CDDIR_HDR_SIZE, SIFT_CDDIR_MAGIC, SIFT_CDDIR_MAX_ENTRIES, SIFT_CDDIR_VER_BASE,
+    SIFT_CDDIR_VER_V2, SIFT_CDPG_KNOWN, SIFT_COL_DELTA_HDR_SIZE, SIFT_COL_DELTA_MAGIC,
+    SIFT_COL_DELTA_VERSION, SiftColDeltaDirEntry, SiftColDeltaDirHdr, SiftColDeltaPageData,
 };
 
 // ---------------------------------------------------------------------------
@@ -33,7 +28,7 @@ pub struct DecodedColDeltaPage {
 
 /// Decoded `CDDR` directory page.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DecodedColDeltaDirPage {
+pub(crate) struct DecodedColDeltaDirPage {
     pub blk: BlockNo,
     pub page_gen: u64,
     pub hdr: SiftColDeltaDirHdr,
@@ -65,95 +60,8 @@ impl ColDeltaPrune {
     }
 }
 
-/// Formats a `CDLT` page containing `records` linked to `prev_blk` at depth `chain_pages`.
-#[allow(clippy::too_many_arguments)]
-pub fn format_col_delta_page(
-    img: &mut [u8; BLCKSZ],
-    generation: u64,
-    part_id: u32,
-    prev_blk: BlockNo,
-    chain_pages: u16,
-    prev_chain_mask: u32,
-    records: &[ColDeltaRecord],
-) -> Result<SiftColDeltaDirEntry, SiftError> {
-    let mut hdr = SiftColDeltaPageData {
-        prev_blk: prev_blk.as_u32(),
-        chain_pages,
-        chain_mask: prev_chain_mask,
-        ..SiftColDeltaPageData::default()
-    };
-    let mut body = Vec::new();
-    let mut single_part_gen: Option<u64> = None;
-    let mut mixed_parts = false;
-    let mut gran_lo = u32::MAX;
-    let mut gran_hi = 0u32;
-    let mut tid_only = !records.is_empty();
-
-    for r in records {
-        let enc = r.encode()?;
-        if body.len() + enc.len() > SIFT_COL_DELTA_PAGE_ROOM {
-            return Err(SiftError::limit(
-                "ColDelta records exceed single page capacity",
-                "Split batch across multiple ColDelta pages.",
-            ));
-        }
-        body.extend_from_slice(&enc);
-        hdr.nentries = hdr.nentries.saturating_add(1);
-        hdr.part_gen_bloom |= cd_part_bit(r.hdr.part_gen);
-        hdr.tid_bloom |= cd_tid_bit(r.hdr.tid());
-        let fxid = u64::from(r.hdr.xmin);
-        if xid_is_valid(fxid) {
-            if !xid_is_valid(hdr.min_xid) || xid_precedes(fxid, hdr.min_xid) {
-                hdr.min_xid = fxid;
-            }
-            if !xid_is_valid(hdr.max_xid) || xid_precedes(hdr.max_xid, fxid) {
-                hdr.max_xid = fxid;
-            }
-        }
-        match single_part_gen {
-            None => single_part_gen = Some(r.hdr.part_gen),
-            Some(g) if g != r.hdr.part_gen => mixed_parts = true,
-            Some(_) => {}
-        }
-        gran_lo = gran_lo.min(r.hdr.granule_id);
-        gran_hi = gran_hi.max(r.hdr.granule_id);
-        for c in &r.cols {
-            hdr.attnum_bloom |= cd_att_bit(c.attnum);
-            if c.attnum != SIFT_CD_ATT_TID_REMAP {
-                tid_only = false;
-                hdr.flags |= SIFT_CDPG_LEAVES;
-            }
-        }
-    }
-    hdr.chain_mask |= cd_chain_mask(hdr.attnum_bloom);
-
-    let used = SIFT_COL_DELTA_HDR_SIZE + body.len();
-    let mut pw = PageWriter::init(img, SiftPageType::ColDelta, generation, part_id);
-    pw.set_used(used)?;
-    {
-        let area = pw.payload_area_mut();
-        hdr.encode(&mut area[..SIFT_COL_DELTA_HDR_SIZE])?;
-        area[SIFT_COL_DELTA_HDR_SIZE..used].copy_from_slice(&body);
-    }
-    pw.seal()?;
-
-    Ok(SiftColDeltaDirEntry {
-        blkno: BlockNo::INVALID.as_u32(),
-        nrecs: hdr.nentries,
-        flags: if tid_only { SIFT_CDD_FLAG_TID_ONLY } else { 0 },
-        part_gen: if mixed_parts {
-            0
-        } else {
-            single_part_gen.unwrap_or(0)
-        },
-        granule_lo: if records.is_empty() { 0 } else { gran_lo },
-        granule_hi: if records.is_empty() { 0 } else { gran_hi },
-        attnum_bloom: hdr.attnum_bloom,
-    })
-}
-
 /// Decodes and validates a `CDLT` page (`sift_col_delta_page_check`).
-pub fn decode_col_delta_page(
+pub(crate) fn decode_col_delta_page(
     page: &[u8; BLCKSZ],
     blk: BlockNo,
     expected_part_id: u32,
@@ -198,59 +106,8 @@ pub fn decode_col_delta_page(
     })
 }
 
-/// Formats a `CDDR` (v1 or v2) directory page into `img`.
-#[allow(clippy::too_many_arguments)]
-pub fn format_col_delta_dir_page(
-    img: &mut [u8; BLCKSZ],
-    generation: u64,
-    part_id: u32,
-    version: u16,
-    next_dir_blk: BlockNo,
-    pages_before: u32,
-    prev_chain_mask: u32,
-    min_xid: u64,
-    max_xid: u64,
-    entries: &[SiftColDeltaDirEntry],
-    full_init: bool,
-) -> Result<(), SiftError> {
-    if entries.is_empty() || entries.len() > SIFT_CDDIR_MAX_ENTRIES {
-        return Err(SiftError::InvalidParam {
-            msg: format!("CDDR entry count {} out of bounds", entries.len()),
-        });
-    }
-    let mut mask = prev_chain_mask;
-    for e in entries {
-        mask |= cd_chain_mask(e.attnum_bloom);
-    }
-    let hdr = SiftColDeltaDirHdr {
-        magic: SIFT_CDDIR_MAGIC,
-        version,
-        flags: SIFT_CDDIR_CHAIN_MASK,
-        crc32c: 0,
-        part_id,
-        nentries: entries.len() as u32,
-        total_delta_pages: pages_before + entries.len() as u32,
-        next_dir_blk: next_dir_blk.as_u32(),
-        chain_mask: mask,
-        min_xid,
-        max_xid,
-    };
-    seal_entry_page(
-        img,
-        SiftPageType::ColDeltaDir,
-        generation,
-        part_id,
-        SIFT_CDDIR_HDR_SIZE,
-        SIFT_CDDIR_ENTRY_SIZE,
-        entries,
-        full_init,
-        |b| hdr.encode(b),
-        |e, b| e.encode(b),
-    )
-}
-
 /// Decodes and validates a `CDDR` (v1 or v2) directory page (`sift_cddir_page_check`).
-pub fn decode_col_delta_dir_page(
+pub(crate) fn decode_col_delta_dir_page(
     page: &[u8; BLCKSZ],
     blk: BlockNo,
     expected_part_id: u32,
@@ -445,192 +302,6 @@ pub fn read_col_delta_chain<H: Host>(
             dir_blocks: Vec::new(),
             total_data_pages: total,
         })
-    }
-}
-
-/// Appends one new `CDLT` page of `records` onto `anchor`, automatically promoting
-/// flat chains to `CDDR` v2 once page count exceeds [`SIFT_CDDIR_FLAT_PAGES`] (4).
-#[allow(clippy::too_many_arguments)]
-pub fn append_col_delta_page<H: Host, L: BlockLifecycleHooks>(
-    host: &H,
-    rel: RelHandle,
-    fsm: &FsmEngine<'_, H, L>,
-    lifecycle: &L,
-    horizons: &FsmHorizons,
-    part_id: u32,
-    anchor: &SiftColDeltaAnchor,
-    records: &[ColDeltaRecord],
-    data_gen: u64,
-    dir_gen: u64,
-) -> Result<(SiftColDeltaAnchor, Vec<BlockNo>), SiftError> {
-    let cur = read_col_delta_chain(host, rel, part_id, anchor, None, 1024)?;
-    let prev_data_blk = cur.pages.last().map_or(BlockNo::INVALID, |p| p.blk);
-    let prev_mask = cur.pages.last().map_or(0, |p| p.hdr.chain_mask);
-    let next_depth = anchor.npages.saturating_add(1);
-
-    let data_ext = fsm.alloc_meta_page(horizons)?;
-    let data_blk = data_ext.start();
-    let mut data_img = [0u8; BLCKSZ];
-    let mut new_dir_entry = format_col_delta_page(
-        &mut data_img,
-        data_gen,
-        part_id,
-        prev_data_blk,
-        next_depth,
-        prev_mask,
-        records,
-    )?;
-    new_dir_entry.blkno = data_blk.as_u32();
-
-    let writer = ChainWriter::new(host, rel);
-    let mut created = writer.write_and_promote_pages(
-        lifecycle,
-        vec![(data_ext, data_img)],
-        BlockOwnerKind::Manifest,
-        data_gen,
-    )?;
-
-    let mut new_anchor = *anchor;
-    new_anchor.npages = next_depth;
-    for r in records {
-        let fxid = u64::from(r.hdr.xmin);
-        if xid_is_valid(fxid) {
-            if !xid_is_valid(new_anchor.min_xid) || xid_precedes(fxid, new_anchor.min_xid) {
-                new_anchor.min_xid = fxid;
-            }
-            if !xid_is_valid(new_anchor.max_xid) || xid_precedes(new_anchor.max_xid, fxid) {
-                new_anchor.max_xid = fxid;
-            }
-        }
-    }
-
-    let was_indexed = (anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0;
-    if !was_indexed && usize::from(next_depth) <= SIFT_CDDIR_FLAT_PAGES {
-        new_anchor.delta_head_blkno = data_blk.as_u32();
-        return Ok((new_anchor, created));
-    }
-
-    // Indexed CDDR v2 path: promote flat chain or append to existing CDDR head.
-    if !was_indexed {
-        let mut entries = Vec::with_capacity(cur.pages.len() + 1);
-        for dp in &cur.pages {
-            entries.push(dir_entry_of_decoded(dp));
-        }
-        entries.push(new_dir_entry);
-        let dir_ext = fsm.alloc_meta_page(horizons)?;
-        let dir_blk = dir_ext.start();
-        let mut dir_img = [0u8; BLCKSZ];
-        format_col_delta_dir_page(
-            &mut dir_img,
-            dir_gen,
-            part_id,
-            SIFT_CDDIR_VER_V2,
-            BlockNo::INVALID,
-            0,
-            0,
-            new_anchor.min_xid,
-            new_anchor.max_xid,
-            &entries,
-            true,
-        )?;
-        created.extend(writer.write_and_promote_pages(
-            lifecycle,
-            vec![(dir_ext, dir_img)],
-            BlockOwnerKind::Manifest,
-            dir_gen,
-        )?);
-        new_anchor.delta_head_blkno = dir_blk.as_u32();
-        new_anchor.flags |= SIFT_CDLA_INDEXED_DIR;
-    } else {
-        let head_dir_blk = BlockNo::new(anchor.delta_head_blkno);
-        let raw_dir = read_checked_page(
-            host,
-            rel,
-            head_dir_blk,
-            SiftPageType::ColDeltaDir,
-            SIFT_CDDIR_MAGIC,
-            0,
-            part_id,
-        )?;
-        let dp = decode_col_delta_dir_page(&raw_dir, head_dir_blk, part_id)?;
-        if dp.entries.len() < SIFT_CDDIR_MAX_ENTRIES {
-            // In-place append on CDDR v2 head page via XlogGuard delta.
-            let mut entries = dp.entries;
-            entries.push(new_dir_entry);
-            let pages_before = dp.hdr.total_delta_pages - (entries.len() as u32 - 1);
-            let mut tx = XlogGuard::start(host, rel)?;
-            let slot = tx.register_delta(head_dir_blk)?;
-            format_col_delta_dir_page(
-                tx.page_mut(slot),
-                dp.page_gen,
-                part_id,
-                SIFT_CDDIR_VER_V2,
-                BlockNo::new(dp.hdr.next_dir_blk),
-                pages_before,
-                dp.hdr.chain_mask,
-                new_anchor.min_xid,
-                new_anchor.max_xid,
-                &entries,
-                false,
-            )?;
-            let _ = tx.commit(&SiftPageValidator)?;
-        } else {
-            // Allocate a new CDDR head page linked to the full head_dir_blk.
-            let dir_ext = fsm.alloc_meta_page(horizons)?;
-            let dir_blk = dir_ext.start();
-            let mut dir_img = [0u8; BLCKSZ];
-            format_col_delta_dir_page(
-                &mut dir_img,
-                dir_gen,
-                part_id,
-                SIFT_CDDIR_VER_V2,
-                head_dir_blk,
-                dp.hdr.total_delta_pages,
-                dp.hdr.chain_mask,
-                new_anchor.min_xid,
-                new_anchor.max_xid,
-                &[new_dir_entry],
-                true,
-            )?;
-            created.extend(writer.write_and_promote_pages(
-                lifecycle,
-                vec![(dir_ext, dir_img)],
-                BlockOwnerKind::Manifest,
-                dir_gen,
-            )?);
-            new_anchor.delta_head_blkno = dir_blk.as_u32();
-        }
-    }
-
-    Ok((new_anchor, created))
-}
-
-fn dir_entry_of_decoded(dp: &DecodedColDeltaPage) -> SiftColDeltaDirEntry {
-    let mut single_gen: Option<u64> = None;
-    let mut mixed = false;
-    let mut gran_lo = u32::MAX;
-    let mut gran_hi = 0u32;
-    let mut tid_only = !dp.records.is_empty();
-    for r in &dp.records {
-        match single_gen {
-            None => single_gen = Some(r.hdr.part_gen),
-            Some(g) if g != r.hdr.part_gen => mixed = true,
-            Some(_) => {}
-        }
-        gran_lo = gran_lo.min(r.hdr.granule_id);
-        gran_hi = gran_hi.max(r.hdr.granule_id);
-        if r.cols.iter().any(|c| c.attnum != SIFT_CD_ATT_TID_REMAP) {
-            tid_only = false;
-        }
-    }
-    SiftColDeltaDirEntry {
-        blkno: dp.blk.as_u32(),
-        nrecs: dp.hdr.nentries,
-        flags: if tid_only { SIFT_CDD_FLAG_TID_ONLY } else { 0 },
-        part_gen: if mixed { 0 } else { single_gen.unwrap_or(0) },
-        granule_lo: if dp.records.is_empty() { 0 } else { gran_lo },
-        granule_hi: if dp.records.is_empty() { 0 } else { gran_hi },
-        attnum_bloom: dp.hdr.attnum_bloom,
     }
 }
 

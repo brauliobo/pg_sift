@@ -16,7 +16,7 @@ const PIN_MIN_BLOCKS: u64 = 32;
 const STEP_IDLE_WINDOWS: i32 = 2;
 const MAX_STALL_SWEEPS: u16 = 128;
 /// A cut no piece of a stream reaches: only the header and extent list move.
-pub const HEADER_ONLY: u32 = INVALID_BLOCK_NUMBER - 1;
+pub(crate) const HEADER_ONLY: u32 = INVALID_BLOCK_NUMBER - 1;
 
 const KIND_PART: u32 = 0;
 const KIND_SCOPE: u32 = 1;

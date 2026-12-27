@@ -4,22 +4,22 @@
 use super::host::*;
 
 /// Extension ops in `rows_out.c` / `topn_rows.c`.
-pub const RT_EXT_OP: u32 = 1;
+pub(crate) const RT_EXT_OP: u32 = 1;
 
-pub const RT_OP_WINDOW_AGGREF: i32 = 1;
-pub const RT_OP_TOTAL_OUT: i32 = 2;
-pub const RT_OP_SCORE_OUT: i32 = 3;
-pub const RT_OP_DIM_OUT: i32 = 4;
-pub const RT_OP_STORE_OUT: i32 = 5;
-pub const RT_OP_SORT_KEY_OUT: i32 = 6;
-pub const RT_OP_IS_SCORE: i32 = 7;
-pub const RT_OP_ROWS_PLAN_META: i32 = 8;
-pub const RT_OP_PUSH_OUT: i32 = 9;
-pub const RT_OP_STRIP_JSON_CASTS: i32 = 10;
-pub const RT_OP_PLANNED_RAISE: i32 = 11;
-pub const RT_OP_OUTPUT_LATE: i32 = 12;
-pub const RT_OP_READS_IN_ORDER: i32 = 13;
-pub const RT_OP_QUIET_META: i32 = 14;
+pub(crate) const RT_OP_WINDOW_AGGREF: i32 = 1;
+pub(crate) const RT_OP_TOTAL_OUT: i32 = 2;
+pub(crate) const RT_OP_SCORE_OUT: i32 = 3;
+pub(crate) const RT_OP_DIM_OUT: i32 = 4;
+pub(crate) const RT_OP_STORE_OUT: i32 = 5;
+pub(crate) const RT_OP_SORT_KEY_OUT: i32 = 6;
+pub(crate) const RT_OP_IS_SCORE: i32 = 7;
+pub(crate) const RT_OP_ROWS_PLAN_META: i32 = 8;
+pub(crate) const RT_OP_PUSH_OUT: i32 = 9;
+pub(crate) const RT_OP_STRIP_JSON_CASTS: i32 = 10;
+pub(crate) const RT_OP_PLANNED_RAISE: i32 = 11;
+pub(crate) const RT_OP_OUTPUT_LATE: i32 = 12;
+pub(crate) const RT_OP_READS_IN_ORDER: i32 = 13;
+pub(crate) const RT_OP_QUIET_META: i32 = 14;
 
 // PG FrameOption bits (from nodes/parsenodes.h)
 const PT_FRAME_RANGE: u64 = 0x00002;
@@ -146,7 +146,7 @@ fn collect_outs<H: PlanTailHost>(h: &H, n: u64, outs: &mut Vec<u64>) -> Result<(
 }
 
 /// Entrypoint for `sift_agg_rows_window_aggs`.
-pub fn run_rows_window_aggs<H: PlanTailHost>(h: &H, n: u64) -> Result<u64, H::Error> {
+pub(crate) fn run_rows_window_aggs<H: PlanTailHost>(h: &H, n: u64) -> Result<u64, H::Error> {
     if n == 0 {
         return Ok(0);
     }
@@ -162,7 +162,7 @@ pub fn run_rows_window_aggs<H: PlanTailHost>(h: &H, n: u64) -> Result<u64, H::Er
 }
 
 /// Entrypoint for `sift_agg_rows_outputs`.
-pub fn run_rows_outputs<H: PlanTailHost>(h: &H) -> Result<bool, H::Error> {
+pub(crate) fn run_rows_outputs<H: PlanTailHost>(h: &H) -> Result<bool, H::Error> {
     let meta = h.ext(RT_EXT_OP, 0, 0, 0, RT_OP_ROWS_PLAN_META, &[], &[])?;
     let (exprs, relid, rows_from_store, q) = (meta[0], meta[1] as u32, meta[2] != 0, meta[3]);
     let mut vars = Vec::new();
@@ -320,7 +320,7 @@ fn row_raises<H: PlanTailHost>(
 }
 
 /// Entrypoint for `topn_rows.c:rows_quiet`.
-pub fn run_rows_quiet<H: PlanTailHost>(h: &H) -> Result<(bool, bool), H::Error> {
+pub(crate) fn run_rows_quiet<H: PlanTailHost>(h: &H) -> Result<(bool, bool), H::Error> {
     let m = h.ext(RT_EXT_OP, 0, 0, 0, RT_OP_QUIET_META, &[], &[])?;
     let (q, rinfos, flags, sorted_exprs) = (m[0], m[1], m[2], m[3]);
     let relid = (flags & 0xFFFF_FFFF) as u32;

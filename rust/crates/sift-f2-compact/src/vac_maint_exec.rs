@@ -10,13 +10,12 @@ use crate::vac_orch::{
     SIFT_MK_SCOPE_REFRESH, SIFT_MK_SLAB_FLUSH, SIFT_MK_TAIL_SHRINK, SIFT_MK_TRACK_PROBE,
     SIFT_MK_TRACK_SEAL, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE,
     SIFT_SKIP_BUDGET_EXHAUSTED, SIFT_SKIP_SNAPSHOT_HELD, SIFT_SKIP_STANDBY_STREAM,
-    SIFT_SKIP_STORAGE_BACKPRESSURE, SIFT_SLAB_ABSENT, SIFT_SLAB_DUE, SIFT_SLAB_WAITING,
-    SIFT_TIER_P0, SIFT_TIER_P2, VacMaintCursor, VacPartInfo, eval_flush_note, maint_job_of,
-    run_compact_walk,
+    SIFT_SKIP_STORAGE_BACKPRESSURE, SIFT_SLAB_DUE, SIFT_SLAB_WAITING, SIFT_TIER_P0, SIFT_TIER_P2,
+    VacMaintCursor, VacPartInfo, eval_flush_note, maint_job_of, run_compact_walk,
 };
 
-pub const SIFT_PHASE_SCAN: i32 = 1;
-pub const SIFT_PHASE_TRACK_SEAL: i32 = 12;
+pub(crate) const SIFT_PHASE_SCAN: i32 = 1;
+pub(crate) const SIFT_PHASE_TRACK_SEAL: i32 = 12;
 
 /// Inputs describing the active claim and relation state for `run_maint_step`.
 #[derive(Copy, Clone, Debug)]
@@ -88,7 +87,7 @@ pub trait MaintStepHost: CompactWalkHost {
 }
 
 /// Flushes due slabs for the claimed entries (`flush_slabs` in `maint.c`).
-pub fn run_flush_slabs<H: MaintStepHost>(
+pub(crate) fn run_flush_slabs<H: MaintStepHost>(
     host: &mut H,
     budget: u64,
     progress: &mut bool,
@@ -132,7 +131,7 @@ pub fn run_flush_slabs<H: MaintStepHost>(
 }
 
 /// Runs `compact_part_step` (`maint.c`).
-pub fn run_compact_part_step<H: MaintStepHost>(
+pub(crate) fn run_compact_part_step<H: MaintStepHost>(
     host: &mut H,
     ctx: &MaintStepCtx,
     backpressure: bool,
@@ -375,25 +374,4 @@ where
         }
     }
     Ok(waits)
-}
-
-/// Evaluates `sift_f2_rescan_rel` per-partition checks (`maint.c`).
-pub fn run_rescan_entries<FSlab, FPend, FCompact>(
-    entries: &[VacPartInfo],
-    mut on_slab: FSlab,
-    mut on_pend: FPend,
-    mut on_compact: FCompact,
-) -> Result<(), SiftError>
-where
-    FSlab: FnMut(usize) -> Result<i32, SiftError>,
-    FPend: FnMut(usize) -> Result<(), SiftError>,
-    FCompact: FnMut(usize) -> Result<(), SiftError>,
-{
-    for i in 0..entries.len() {
-        let _ = on_slab(i)?;
-        on_pend(i)?;
-        on_compact(i)?;
-    }
-    let _ = SIFT_SLAB_ABSENT;
-    Ok(())
 }

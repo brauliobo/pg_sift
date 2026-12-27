@@ -2,8 +2,8 @@
 //! rewrite may go (`src/col/f2/portable.h`), from the extents alone.
 
 /// The share of the file that must trail a holder before it is relocated.
-pub const RELOCATE_PCT: u32 = 10;
-pub const PIECES_PCT: u32 = RELOCATE_PCT / 2;
+pub(crate) const RELOCATE_PCT: u32 = 10;
+pub(crate) const PIECES_PCT: u32 = RELOCATE_PCT / 2;
 
 /// What one holder of blocks spans (`SiftTailSpan`).
 #[repr(C)]

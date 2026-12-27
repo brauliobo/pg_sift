@@ -31,7 +31,7 @@ pub use sift_abi::float::f8_order as f8_cmp;
 
 /// Evaluates whether the current sorted tuple passes a `SIFT_CUT_*` limit.
 #[inline]
-pub fn cut_keeps(
+pub(crate) fn cut_keeps(
     cut_kind: i32,
     cut_n: i64,
     is_same_peer: bool,

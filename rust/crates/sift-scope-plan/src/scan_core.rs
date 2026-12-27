@@ -95,34 +95,6 @@ pub fn sorted_member_contains(v: &[i64], key: i64) -> bool {
     v.binary_search(&key).is_ok()
 }
 
-/// Looks up `value` in a linear-probed byval weight table (`entries_member`, `entries_count`).
-#[inline]
-pub fn weight_table_lookup_byval(
-    entries_member: &[u64],
-    entries_count: &[u32],
-    mask: u32,
-    value: u64,
-) -> u32 {
-    let len = entries_member.len().min(entries_count.len());
-    if len == 0 {
-        return 0;
-    }
-    let mut i = (fmix64(value) as u32 & mask) as usize;
-    let mut probes = 0usize;
-    while probes < len && i < len {
-        let cnt = entries_count[i];
-        if cnt == 0 {
-            return 0;
-        }
-        if entries_member[i] == value {
-            return cnt;
-        }
-        i = ((i as u32).wrapping_add(1) & mask) as usize;
-        probes += 1;
-    }
-    0
-}
-
 /// Decrements active row weights by 1 and clears exhausted rows from `active_mask` (`scan.c::decrement_weights`).
 pub fn decrement_weights(
     n_raw: u16,

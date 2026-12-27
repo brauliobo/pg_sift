@@ -12,7 +12,14 @@ use crate::bitmap::{
 };
 
 /// Packs one Elias-Fano block (`ef_pack` in `kern.h`).
-pub fn ef_pack(tids: &[SiftTid], ob: u32, x0: u64, l: u32, lows: &mut [u8], highs: &mut [u8]) {
+pub(crate) fn ef_pack(
+    tids: &[SiftTid],
+    ob: u32,
+    x0: u64,
+    l: u32,
+    lows: &mut [u8],
+    highs: &mut [u8],
+) {
     let cnt = tids.len();
     let mask = if l == 64 { u64::MAX } else { (1u64 << l) - 1 };
     let mut lo_buf = [0u64; SIFT_LIST_BLOCK];
@@ -55,7 +62,7 @@ pub fn ef_pack(tids: &[SiftTid], ob: u32, x0: u64, l: u32, lows: &mut [u8], high
 }
 
 /// Decodes one Elias-Fano block into `out`.
-pub fn ef_decode(
+pub(crate) fn ef_decode(
     x0: u64,
     cnt: u32,
     l: u32,
@@ -96,40 +103,15 @@ pub fn ef_decode(
     Ok(())
 }
 
-/// Finds the bit position of the `h`-th zero bit (`h >= 1`) in `highs` and returns
-/// `(ones_before, bit_pos)`. Mirrors `ef_rank` in `kern.h`.
-pub fn ef_rank(highs: &[u8], h: u64) -> (u64, u64) {
-    let nw = highs.len().div_ceil(8);
-    let mut zeros = 0u64;
-    let mut ones = 0u64;
-    for wi in 0..nw {
-        let w = ld_upto8(&highs[wi * 8..]);
-        let mut z = !w;
-        let nz = u64::from(z.count_ones());
-        if zeros + nz >= h {
-            for _ in 1..(h - zeros) {
-                z &= z - 1;
-            }
-            let bit = z.trailing_zeros();
-            let pos = (wi as u64) * 64 + u64::from(bit);
-            let mask = if bit == 0 { 0 } else { (1u64 << bit) - 1 };
-            return (ones + u64::from((w & mask).count_ones()), pos);
-        }
-        zeros += nz;
-        ones += 64 - nz;
-    }
-    (ones, (nw as u64) * 64)
-}
-
 /// Incremental `LIST` encoder matching `sift_list_enc` / `sift_list_head` / `sift_list_block`.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct ListEncoder {
+pub(crate) struct ListEncoder {
     pub ob: u32,
     pub prev: u64,
 }
 
 impl ListEncoder {
-    pub fn write_head(&mut self, n: u32, maxoff: u32, out: &mut Vec<u8>) -> usize {
+    pub(crate) fn write_head(&mut self, n: u32, maxoff: u32, out: &mut Vec<u8>) -> usize {
         self.ob = nbits64(u64::from(maxoff.saturating_sub(1)));
         self.prev = 0;
         let start = out.len();
@@ -139,13 +121,13 @@ impl ListEncoder {
         out.len() - start
     }
 
-    pub fn head_len(&mut self, n: u32, maxoff: u32) -> usize {
+    pub(crate) fn head_len(&mut self, n: u32, maxoff: u32) -> usize {
         self.ob = nbits64(u64::from(maxoff.saturating_sub(1)));
         self.prev = 0;
         2 + varint_len(u64::from(n))
     }
 
-    pub fn block_len(&mut self, tids: &[SiftTid]) -> usize {
+    pub(crate) fn block_len(&mut self, tids: &[SiftTid]) -> usize {
         let cnt = tids.len() as u32;
         let x0 = key_of(tids[0], self.ob);
         let u = key_of(tids[tids.len() - 1], self.ob) - x0 + 1;
@@ -155,7 +137,7 @@ impl ListEncoder {
         varint_len(x0 - prev) + varint_len(u - 1) + ef_lows(cnt, l) + ef_highs(u, cnt, l)
     }
 
-    pub fn write_block(&mut self, tids: &[SiftTid], out: &mut Vec<u8>) -> usize {
+    pub(crate) fn write_block(&mut self, tids: &[SiftTid], out: &mut Vec<u8>) -> usize {
         let start = out.len();
         let cnt = tids.len() as u32;
         let x0 = key_of(tids[0], self.ob);

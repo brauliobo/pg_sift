@@ -3,7 +3,7 @@
 
 use sift_plan_ir::PgColStatIr;
 
-pub const CORR_CLUSTERED: f64 = 0.7;
+pub(crate) const CORR_CLUSTERED: f64 = 0.7;
 
 /// Computes key skew `max(nd * sum(freq^2), 1.0)` including uniform tail
 /// (`sift_agg_key_skew` in `src/agg/cost/price.c`).

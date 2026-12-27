@@ -209,7 +209,7 @@ fn check_decor_lateral<H: FlatRewriteHost>(
 
 /// Checks if a `LATERAL` subquery RTE can be decorrelated (`decor_lateral`),
 /// taking `rte1_scannable` from the host.
-pub fn check_decor_lateral_with_rel<H: FlatRewriteHost>(
+pub(crate) fn check_decor_lateral_with_rel<H: FlatRewriteHost>(
     host: &mut H,
     q: PgPtr,
     lrti: u32,
@@ -251,7 +251,7 @@ pub fn check_decor_lateral_with_rel<H: FlatRewriteHost>(
 
 /// Located decorrelatable LATERAL candidate in a query's join tree.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct LateralCandidate {
+pub(crate) struct LateralCandidate {
     pub lrti: u32,
     pub join_expr: PgPtr,
     pub subquery: PgPtr,
@@ -260,7 +260,7 @@ pub struct LateralCandidate {
 }
 
 /// Walks the join tree spine looking for a decorrelatable LATERAL item (`lateral_in_tree`).
-pub fn find_lateral_candidate<H: FlatRewriteHost>(
+pub(crate) fn find_lateral_candidate<H: FlatRewriteHost>(
     host: &mut H,
     q: PgPtr,
     jt: PgPtr,

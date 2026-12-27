@@ -19,11 +19,11 @@ pub const SIFT_KEY_MARKS_SUBGRAN: u32 = 4;
 pub const SIFT_KEY_SUBGRAN_ROWS: u16 = 256;
 
 pub const SIFT_KEY_COLS_MAX: usize = 8;
-pub const SIFT_KEY_BYTES_MIN: u8 = 8;
+pub(crate) const SIFT_KEY_BYTES_MIN: u8 = 8;
 pub const SIFT_KEY_BYTES_MAX: u8 = 40;
 
 pub const SIFT_KEYCOL_DESC: u8 = 1;
-pub const SIFT_KEYCOL_NULLS_FIRST: u8 = 2;
+pub(crate) const SIFT_KEYCOL_NULLS_FIRST: u8 = 2;
 pub const SIFT_KEY_VALUE_TAG: u8 = 0x01;
 
 /// Key column kind mirroring `enum SiftKeyKind` in `src/col/f2/key/marks.h`.

@@ -245,10 +245,10 @@ pub fn prune_dyn_granule(
     Ok(StorePrune::Keep)
 }
 
-pub const SIFT_BIND_EXT_OP: u32 = 2;
-pub const SIFT_BIND_CF_STR: u32 = 4;
-pub const SIFT_BIND_UNDECIDED: u32 = 8;
-pub const SIFT_BIND_FSST_OP: u32 = 16;
+pub(crate) const SIFT_BIND_EXT_OP: u32 = 2;
+pub(crate) const SIFT_BIND_CF_STR: u32 = 4;
+pub(crate) const SIFT_BIND_UNDECIDED: u32 = 8;
+pub(crate) const SIFT_BIND_FSST_OP: u32 = 16;
 
 /// A predicate bound to the physical column of a part.
 #[derive(Copy, Clone, Debug)]

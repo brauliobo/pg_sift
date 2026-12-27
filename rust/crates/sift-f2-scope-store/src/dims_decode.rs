@@ -7,12 +7,6 @@ use crate::list_meas::{SIFT_COLTAG_JNULL, path_tag_exact};
 
 pub const SCOPE_DIM_NULL: i64 = i64::MIN;
 pub const SCOPE_DIM_DICT_NULL: i64 = -1;
-pub const SCOPE_DIM_DICT_UNSEEN: i64 = -2;
-
-pub const SDIM_INT: u8 = 0;
-pub const SDIM_DICT: u8 = 1;
-pub const SDIM_KEY_EXISTS: u8 = 2;
-pub const SDIM_ARR_FLAGS: u8 = 3;
 
 use sift_abi::format::{SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT};
 

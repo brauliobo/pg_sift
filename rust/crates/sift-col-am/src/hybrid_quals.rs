@@ -7,15 +7,15 @@ use crate::pg::{
 };
 use sift_host::SiftError;
 
-pub const SHQ_STD: i32 = 0;
-pub const SHQ_IPREFIX: i32 = 1;
-pub const SHQ_IEQ: i32 = 2;
-pub const SHQ_IIN: i32 = 3;
-pub const SHQ_ARR_OVERLAP: i32 = 4;
-pub const SHQ_ARR_CONTAINS: i32 = 5;
-pub const SHQ_CARD: i32 = 6;
-pub const SHQ_NE: i32 = 7;
-pub const SHQ_NOTIN: i32 = 8;
+pub(crate) const SHQ_STD: i32 = 0;
+pub(crate) const SHQ_IPREFIX: i32 = 1;
+pub(crate) const SHQ_IEQ: i32 = 2;
+pub(crate) const SHQ_IIN: i32 = 3;
+pub(crate) const SHQ_ARR_OVERLAP: i32 = 4;
+pub(crate) const SHQ_ARR_CONTAINS: i32 = 5;
+pub(crate) const SHQ_CARD: i32 = 6;
+pub(crate) const SHQ_NE: i32 = 7;
+pub(crate) const SHQ_NOTIN: i32 = 8;
 
 use sift_abi::pg::FLOAT4OID;
 

@@ -129,16 +129,6 @@ impl DynResEntry {
 }
 
 impl DynPart {
-    /// Serializes the full `SEC_DYN_JSONB` section without compression.
-    pub fn serialize(&self) -> Vec<u8> {
-        self.serialize_impl::<NoHost>(false, None)
-    }
-
-    /// Serializes a zones-only `SEC_DYN_JSONB` section without compression.
-    pub fn serialize_zones(&self) -> Vec<u8> {
-        self.serialize_impl::<NoHost>(true, None)
-    }
-
     /// Serializes the full `SEC_DYN_JSONB` section with optional zstd/lz4 compression via `host`.
     pub fn serialize_with_host<H: Host>(&self, host: &H) -> Vec<u8> {
         self.serialize_impl(false, Some(host))
@@ -230,11 +220,6 @@ impl DynPart {
         debug_assert_eq!(out.len(), DYN_WIRE_HDR_SIZE);
         out.extend_from_slice(&payload);
         out
-    }
-
-    /// Deserializes an uncompressed `SEC_DYN_JSONB` section (`sift_dyn_deserialize`).
-    pub fn deserialize(buf: &[u8]) -> Result<Self, SiftError> {
-        Self::deserialize_impl::<NoHost>(buf, None)
     }
 
     /// Deserializes a `SEC_DYN_JSONB` section, decompressing zstd/lz4 via `host`.
@@ -860,53 +845,4 @@ impl<'a> Reader<'a> {
     fn f64(&mut self) -> Result<f64, SiftError> {
         Ok(f64::from_bits(self.u64()?))
     }
-}
-
-struct NoHost;
-
-impl Host for NoHost {
-    fn interrupt_pending(&self) -> bool {
-        false
-    }
-    fn check_interrupts_slow(&self) -> Result<(), SiftError> {
-        Ok(())
-    }
-    fn mem_pressure(
-        &self,
-        _: Option<sift_host::TrackerHandle>,
-        _: bool,
-    ) -> sift_alloc::MemPressure {
-        sift_alloc::MemPressure::Ok
-    }
-    fn mem_budget_bytes(&self, _: sift_alloc::BudgetClass, _: i32, _: i32) -> usize {
-        0
-    }
-    fn pin_heap(&self) {}
-    fn read_page(
-        &self,
-        _: sift_host::RelHandle,
-        _: u32,
-        _: &mut [u8; sift_abi::SIFT_RS_BLCKSZ],
-    ) -> Result<(), SiftError> {
-        Err(SiftError::unsupported("NoHost", "NoHost"))
-    }
-    fn hash_bytes_ext(&self, _: &[u8], _: u64) -> u64 {
-        0
-    }
-    fn hash_u32_ext(&self, _: u32, _: u64) -> u64 {
-        0
-    }
-    fn lz4_compress(&self, _: &[u8], _: &mut [u8]) -> Result<usize, SiftError> {
-        Err(SiftError::unsupported("NoHost", "NoHost"))
-    }
-    fn lz4_decompress(&self, _: &[u8], _: &mut [u8]) -> Result<(), SiftError> {
-        Err(SiftError::unsupported("NoHost", "NoHost"))
-    }
-    fn zstd_compress(&self, _: &[u8], _: i32, _: &mut [u8]) -> Result<usize, SiftError> {
-        Err(SiftError::unsupported("NoHost", "NoHost"))
-    }
-    fn zstd_decompress(&self, _: &[u8], _: &mut [u8]) -> Result<(), SiftError> {
-        Err(SiftError::unsupported("NoHost", "NoHost"))
-    }
-    fn log(&self, _: u8, _: &str) {}
 }

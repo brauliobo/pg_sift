@@ -6,13 +6,13 @@ pub const SIFT_TIER_PF_WINDOW_GRANULES: usize = 32;
 /// Default maximum concurrent range GETs (`SIFT_TIER_PF_MAX_CONCURRENT`).
 pub const SIFT_TIER_PF_MAX_CONCURRENT: usize = 8;
 /// Default maximum single range GET length (2 MiB, `SIFT_TIER_PF_MAX_GET_BYTES`).
-pub const SIFT_TIER_PF_MAX_GET_BYTES: u64 = 2 << 20;
+pub(crate) const SIFT_TIER_PF_MAX_GET_BYTES: u64 = 2 << 20;
 /// Default maximum outstanding prefetched bytes (16 MiB, `SIFT_TIER_PF_MAX_OUTSTANDING`).
 pub const SIFT_TIER_PF_MAX_OUTSTANDING: u64 = 16 << 20;
 /// Default maximum coalescing gap between ranges (64 KiB, `SIFT_TIER_PF_MAX_GAP_BYTES`).
-pub const SIFT_TIER_PF_MAX_GAP_BYTES: u64 = 64 << 10;
+pub(crate) const SIFT_TIER_PF_MAX_GAP_BYTES: u64 = 64 << 10;
 /// Default overfetch denominator (`gap_bytes / useful_bytes <= 1/8`, 12.5%).
-pub const SIFT_TIER_PF_OVERFETCH_DEN: u64 = 8;
+pub(crate) const SIFT_TIER_PF_OVERFETCH_DEN: u64 = 8;
 
 /// Uncoalesced desired byte range (`SiftTierRawRange`).
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -152,111 +152,5 @@ impl PrefetchPlan {
 
     pub fn total_bytes(&self) -> u64 {
         self.ranges.iter().map(|r| r.len).sum()
-    }
-
-    pub fn total_useful_bytes(&self) -> u64 {
-        self.ranges.iter().map(|r| r.useful_bytes).sum()
-    }
-
-    pub fn total_gap_bytes(&self) -> u64 {
-        self.ranges.iter().map(|r| r.gap_bytes).sum()
-    }
-}
-
-/// Telemetry for `PrefetchWindow`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct PrefetchStats {
-    pub published_ranges: u64,
-    pub ready_bytes: u64,
-    pub served_hits: u64,
-    pub evicted_buffers: u64,
-}
-
-/// Sliding verified prefetch buffer window supporting cursor advancement and
-/// bounded memory eviction (`PfBuf` management in `prefetch.c`).
-#[derive(Clone, Debug, Default)]
-pub struct PrefetchWindow {
-    ready: Vec<(u64, Vec<u8>)>,
-    cursor_off: u64,
-    stats: PrefetchStats,
-}
-
-impl PrefetchWindow {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn stats(&self) -> PrefetchStats {
-        self.stats
-    }
-
-    pub fn cursor_off(&self) -> u64 {
-        self.cursor_off
-    }
-
-    /// Publishes a verified byte buffer covering `[stream_off, stream_off + data.len())`.
-    pub fn publish(&mut self, stream_off: u64, data: Vec<u8>) {
-        if data.is_empty() {
-            return;
-        }
-        self.stats.published_ranges += 1;
-        self.stats.ready_bytes += data.len() as u64;
-        self.ready.push((stream_off, data));
-    }
-
-    /// Advances the scan cursor and frees any buffers strictly behind `cursor_off`.
-    pub fn advance(&mut self, cursor_off: u64) {
-        if cursor_off <= self.cursor_off {
-            return;
-        }
-        self.cursor_off = cursor_off;
-        let mut evicted = 0u64;
-        let mut freed = 0u64;
-        self.ready.retain(|(off, data)| {
-            let end = off.saturating_add(data.len() as u64);
-            if end <= cursor_off {
-                evicted += 1;
-                freed += data.len() as u64;
-                false
-            } else {
-                true
-            }
-        });
-        self.stats.evicted_buffers += evicted;
-        self.stats.ready_bytes = self.stats.ready_bytes.saturating_sub(freed);
-    }
-
-    /// Returns true when `[off, off + len)` is completely covered by one ready buffer.
-    pub fn is_covered(&self, off: u64, len: u64) -> bool {
-        let end = off.saturating_add(len);
-        self.ready
-            .iter()
-            .any(|(b_off, data)| *b_off <= off && b_off.saturating_add(data.len() as u64) >= end)
-    }
-
-    /// Attempts to serve `[off, off + len)` out of published verified buffers.
-    /// Returns `None` if any portion is not resident.
-    pub fn serve(&mut self, off: u64, len: u64) -> Option<Vec<u8>> {
-        if len == 0 {
-            return Some(Vec::new());
-        }
-        let end = off.checked_add(len)?;
-        let mut out = vec![0u8; len as usize];
-        let mut at = off;
-        while at < end {
-            let (b_off, data) = self
-                .ready
-                .iter()
-                .find(|(bo, d)| *bo <= at && at < bo.saturating_add(d.len() as u64))?;
-            let b_end = b_off.saturating_add(data.len() as u64);
-            let take = (end - at).min(b_end - at);
-            let dst_off = (at - off) as usize;
-            let src_off = (at - *b_off) as usize;
-            out[dst_off..dst_off + take as usize]
-                .copy_from_slice(&data[src_off..src_off + take as usize]);
-            at += take;
-        }
-        self.stats.served_hits += 1;
-        Some(out)
     }
 }

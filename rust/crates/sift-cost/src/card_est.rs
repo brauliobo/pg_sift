@@ -967,10 +967,3 @@ pub fn card_sample_kept_into<S: CardStatsSource, Q: CardQuerySource>(
         *dst = pg > 0.0;
     }
 }
-
-/// Evaluates whether each sampled granule in `s` survives `q` (`sift_card_sample_kept`).
-pub fn card_sample_kept<S: CardStatsSource, Q: CardQuerySource>(s: &S, q: &Q) -> Vec<bool> {
-    let mut kept = vec![false; s.n_sample()];
-    card_sample_kept_into(s, q, &mut kept);
-    kept
-}

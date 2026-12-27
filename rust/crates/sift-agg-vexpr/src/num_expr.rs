@@ -9,9 +9,9 @@ use sift_vec::{BatchSel, BitMask2048, ColData, ColVec, Num256, OwnedColData, Own
 use crate::arith::pow10_i64;
 
 /// Maximum affine factors supported in one `NumExprSpec` (`SIFT_VN_MAX_FACTORS`).
-pub const NUM_EXPR_MAX_FACTORS: usize = 3;
+pub(crate) const NUM_EXPR_MAX_FACTORS: usize = 3;
 /// Maximum output decimal scale (`MAX_RESULT_SCALE`).
-pub const NUM_EXPR_MAX_SCALE: i16 = 30;
+pub(crate) const NUM_EXPR_MAX_SCALE: i16 = 30;
 
 /// One affine factor `k + m * col`, where `m = if neg { -10^p } else { 10^p }`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,37 +39,6 @@ impl AffineFactor {
             p: 0,
             factor_scale: col_scale,
         }
-    }
-
-    /// Affine factor `const_val (+/-) col` where `const_val` has scale `const_scale`.
-    pub fn affine(
-        col_idx: usize,
-        col_scale: i16,
-        const_val: i64,
-        const_scale: i16,
-        neg_col: bool,
-    ) -> Result<Self, SiftError> {
-        let s = col_scale.max(const_scale);
-        let p = u8::try_from(s - col_scale).map_err(|_| SiftError::Range {
-            msg: "numeric factor scale shift out of range".to_owned(),
-        })?;
-        let c_shift = u32::try_from(s - const_scale).map_err(|_| SiftError::Range {
-            msg: "numeric constant scale shift out of range".to_owned(),
-        })?;
-        let pow = pow10_i64(c_shift).ok_or_else(|| SiftError::Range {
-            msg: "numeric constant scale shift exceeds 10^18".to_owned(),
-        })?;
-        let k = const_val.checked_mul(pow).ok_or_else(|| SiftError::Range {
-            msg: "numeric affine constant overflows i64".to_owned(),
-        })?;
-        Ok(Self {
-            col_idx,
-            col_scale,
-            k,
-            neg: neg_col,
-            p,
-            factor_scale: s,
-        })
     }
 
     #[inline]
@@ -110,17 +79,6 @@ impl NumExprSpec {
             factors,
             result_scale,
         })
-    }
-
-    /// Returns `true` if `self` is a strict prefix of `other` (`sift_vn_prefix_of`),
-    /// enabling `other` to multiply `self`'s precomputed vector by the trailing factors.
-    pub fn is_prefix_of(&self, other: &Self) -> bool {
-        self.factors.len() < other.factors.len()
-            && self
-                .factors
-                .iter()
-                .zip(other.factors.iter())
-                .all(|(a, b)| a == b)
     }
 }
 

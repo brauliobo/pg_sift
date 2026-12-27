@@ -3,7 +3,7 @@
 #[path = "soa_read_aos.rs"]
 pub(crate) mod aos;
 
-pub use aos::{SoaAosUnpackResult, soa_gran_unpack_projected_into};
+pub use aos::soa_gran_unpack_projected_into;
 
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
@@ -45,7 +45,7 @@ pub struct PreaggSoaGran {
 impl PreaggSoaGran {
     /// Resets and resizes only active projected columns, preserving existing
     /// `Vec` heap capacities across granules without re-zeroing all 48 `Vec`s.
-    pub fn prepare_for(
+    pub(crate) fn prepare_for(
         &mut self,
         cd: &PreaggCubeDesc,
         dim_mask: u16,
@@ -92,6 +92,7 @@ pub struct SoaReuseResult {
 
 /// Result of [`soa_gran_unpack_projected`].
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct SoaUnpackResult {
     pub cells: Vec<PreaggCell>,
     pub soa: Option<PreaggSoaGran>,

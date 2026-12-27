@@ -28,7 +28,7 @@ fn bucket_idx_h32(h32: u32) -> usize {
 }
 
 /// Compact open-addressed in-place dedup of `items` using `slots` as 1-based index table.
-pub fn dedup_pairs_table(items: &mut [SiftDuPair], slots: &mut [u32]) -> (usize, u64) {
+pub(crate) fn dedup_pairs_table(items: &mut [SiftDuPair], slots: &mut [u32]) -> (usize, u64) {
     slots.fill(0);
     let mask = slots.len() - 1;
     let mut out = 0usize;
@@ -281,7 +281,7 @@ impl Du64GCore {
         true
     }
 
-    pub fn reduce_buckets<E>(
+    pub(crate) fn reduce_buckets<E>(
         &mut self,
         is_final: bool,
         window: u64,

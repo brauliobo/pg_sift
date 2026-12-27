@@ -3,21 +3,15 @@
 
 use sift_host::SiftError;
 
-use crate::rdep::{
-    RdepReader, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
-    SIFT_RDEP_DOMAIN_LOOKUP_MAP, align8, svarint_get, varint_get,
-};
+use crate::rdep::{RdepReader, align8, svarint_get, varint_get};
 use crate::record::{i64_at, u32_at, u64_at};
 
 use super::{
-    DepsRefRec, LookupDepsHdr, LookupDepsSlot, LookupDirtyView, SIFT_LDEP_CODEC_BLOOM_ONLY,
-    SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_NONE, SIFT_LDEP_CODEC_PACKED_OFF,
-    SIFT_LDEP_HDR_BYPASS_ONLY, SIFT_LDEP_HDR_HAS_RDEP, SIFT_LDEP_HDR_HAS_REFS,
-    SIFT_LDEP_HDR_KNOWN_FLAGS, SIFT_LDEP_HDR_REFS_POOLED, SIFT_LDEP_SLOT_BYPASS,
-    SIFT_LDEP_SLOT_CANDIDATE_ONLY, SIFT_LDEP_SLOT_FK_COMPLETE, SIFT_LDEP_SLOT_KNOWN_FLAGS,
-    SIFT_LDEP_SLOT_MAP_COMPLETE, SIFT_LOOKUP_DEPS_MAGIC, SIFT_LOOKUP_DEPS_VERSION,
-    SIFT_LOOKUP_DEPS_VERSION_V2, decode_packed_fk, ldep_packed_bytes, lookup_bloom_mask,
-    lookup_spec_valid,
+    DepsRefRec, LookupDepsHdr, LookupDepsSlot, SIFT_LDEP_CODEC_BLOOM_ONLY, SIFT_LDEP_CODEC_FIXED64,
+    SIFT_LDEP_CODEC_NONE, SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_HAS_RDEP,
+    SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_HDR_KNOWN_FLAGS, SIFT_LDEP_HDR_REFS_POOLED,
+    SIFT_LDEP_SLOT_BYPASS, SIFT_LDEP_SLOT_KNOWN_FLAGS, SIFT_LOOKUP_DEPS_MAGIC,
+    SIFT_LOOKUP_DEPS_VERSION, SIFT_LOOKUP_DEPS_VERSION_V2, ldep_packed_bytes, lookup_spec_valid,
 };
 
 /// Validated reader over a `SEC_LOOKUP_DEPS` (`LDEP` ver 1/2) section.
@@ -279,44 +273,6 @@ impl<'a> LookupDepsReader<'a> {
         Ok(())
     }
 
-    pub fn decode_granule_fks(&self, g: u32) -> Result<Vec<i64>, SiftError> {
-        let s = self.slot(g)?;
-        let n = s.nfks as usize;
-        match s.fk_codec {
-            SIFT_LDEP_CODEC_FIXED64 => {
-                let mut out = Vec::with_capacity(n);
-                let base = s.fk_off as usize;
-                for i in 0..n {
-                    out.push(i64_at(self.data, base + i * 8));
-                }
-                Ok(out)
-            }
-            SIFT_LDEP_CODEC_PACKED_OFF => {
-                let mut out = Vec::with_capacity(n);
-                let packed = &self.data[s.fk_off as usize..];
-                for i in 0..n {
-                    out.push(decode_packed_fk(packed, s.fk_min, i));
-                }
-                Ok(out)
-            }
-            _ => Ok(Vec::new()),
-        }
-    }
-
-    pub fn decode_granule_maps(&self, g: u32) -> Result<Vec<i64>, SiftError> {
-        let s = self.slot(g)?;
-        if s.map_codec != SIFT_LDEP_CODEC_FIXED64 {
-            return Ok(Vec::new());
-        }
-        let n = s.nmaps as usize;
-        let mut out = Vec::with_capacity(n);
-        let base = s.map_off as usize;
-        for i in 0..n {
-            out.push(i64_at(self.data, base + i * 8));
-        }
-        Ok(out)
-    }
-
     fn pool_lookup(&self, code: u64) -> Result<Option<Vec<u8>>, SiftError> {
         if code == 0 {
             return Ok(None);
@@ -412,169 +368,4 @@ impl<'a> LookupDepsReader<'a> {
         }
         Ok(out)
     }
-
-    /// Evaluates whether granule `g` is provably unaffected by `dirty`
-    /// (`sift_lookup_deps_pruned`).
-    pub fn is_granule_pruned(&self, g: u32, dirty: &LookupDirtyView) -> Result<bool, SiftError> {
-        if (self.hdr.flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 {
-            return Ok(true);
-        }
-        let s = self.slot(g)?;
-        if (s.flags & SIFT_LDEP_SLOT_BYPASS) != 0 {
-            return Ok(true);
-        }
-        if (s.flags & SIFT_LDEP_SLOT_CANDIDATE_ONLY) != 0 {
-            return Ok(dirty.entity_unchanged && dirty.lookup_unchanged);
-        }
-
-        if !dirty.entity_unchanged {
-            if !dirty.entity_exact || dirty.entity_unkeyed_add {
-                return Ok(false);
-            }
-            if (s.flags & SIFT_LDEP_SLOT_FK_COMPLETE) == 0 {
-                return Ok(false);
-            }
-            if s.nfks > 0
-                && range_overlaps_sorted(&dirty.entity_ids, s.fk_min, s.fk_max)
-                && bloom_may_match(s.fk_bloom, &dirty.entity_ids, dirty.entity_bloom_union)
-            {
-                if s.fk_codec == SIFT_LDEP_CODEC_BLOOM_ONLY {
-                    return Ok(false);
-                }
-                let fks = self.decode_granule_fks(g)?;
-                if sorted_i64_intersect(&fks, &dirty.entity_ids) {
-                    return Ok(false);
-                }
-            }
-        }
-
-        if !dirty.lookup_unchanged {
-            if !dirty.lookup_exact {
-                return Ok(false);
-            }
-            if (s.flags & SIFT_LDEP_SLOT_MAP_COMPLETE) == 0 {
-                return Ok(false);
-            }
-            if s.nmaps > 0 && bloom_may_match(s.map_bloom, &dirty.map_hashes, dirty.map_bloom_union)
-            {
-                if s.map_codec == SIFT_LDEP_CODEC_BLOOM_ONLY {
-                    return Ok(false);
-                }
-                let maps = self.decode_granule_maps(g)?;
-                if sorted_i64_intersect(&maps, &dirty.map_hashes) {
-                    return Ok(false);
-                }
-            }
-        }
-        Ok(true)
-    }
-
-    /// Computes exact dirty-granule indices via embedded `RDEP`.
-    pub fn rdep_dirty_granules(
-        &self,
-        dirty: &LookupDirtyView,
-    ) -> Result<Option<Vec<u32>>, SiftError> {
-        let Some(rdep) = self.rdep()? else {
-            return Ok(None);
-        };
-        if !dirty.entity_unchanged && (!dirty.entity_exact || dirty.entity_unkeyed_add) {
-            return Ok(None);
-        }
-        if !dirty.lookup_unchanged && !dirty.lookup_exact {
-            return Ok(None);
-        }
-        let mut dirty_set = vec![false; self.hdr.ngranules as usize];
-        if !dirty.entity_unchanged || !dirty.lookup_unchanged {
-            let _ = rdep.lookup_hash(
-                SIFT_RDEP_DOMAIN_CANDIDATE_ONLY,
-                self.hdr.spec,
-                0,
-                None,
-                |g| {
-                    if (g as usize) < dirty_set.len() {
-                        dirty_set[g as usize] = true;
-                    }
-                },
-            )?;
-        }
-        if !dirty.entity_unchanged {
-            for &fk in &dirty.entity_ids {
-                let _ =
-                    rdep.lookup_i64(SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, self.hdr.spec, fk, |g| {
-                        if (g as usize) < dirty_set.len() {
-                            dirty_set[g as usize] = true;
-                        }
-                    })?;
-            }
-        }
-        if !dirty.lookup_unchanged {
-            for &mh in &dirty.map_hashes {
-                let _ = rdep.lookup_hash(
-                    SIFT_RDEP_DOMAIN_LOOKUP_MAP,
-                    self.hdr.spec,
-                    mh as u64,
-                    None,
-                    |g| {
-                        if (g as usize) < dirty_set.len() {
-                            dirty_set[g as usize] = true;
-                        }
-                    },
-                )?;
-            }
-        }
-        let out: Vec<u32> = dirty_set
-            .into_iter()
-            .enumerate()
-            .filter_map(|(i, d)| d.then_some(i as u32))
-            .collect();
-        Ok(Some(out))
-    }
-}
-
-fn range_overlaps_sorted(keys: &[i64], lo: i64, hi: i64) -> bool {
-    if keys.is_empty() || lo > hi {
-        return false;
-    }
-    if keys[keys.len() - 1] < lo || keys[0] > hi {
-        return false;
-    }
-    let idx = keys.partition_point(|&k| k < lo);
-    idx < keys.len() && keys[idx] <= hi
-}
-
-fn bloom_may_match(bloom: u64, keys: &[i64], union_mask: u64) -> bool {
-    if bloom == 0 || keys.is_empty() {
-        return false;
-    }
-    if union_mask != 0 && (bloom & union_mask) == 0 {
-        return false;
-    }
-    if keys.len() > 32 {
-        return true;
-    }
-    keys.iter().any(|&k| {
-        let m = lookup_bloom_mask(k as u64);
-        (bloom & m) == m
-    })
-}
-
-fn sorted_i64_intersect(a: &[i64], b: &[i64]) -> bool {
-    if a.is_empty() || b.is_empty() {
-        return false;
-    }
-    if a[a.len() - 1] < b[0] || b[b.len() - 1] < a[0] {
-        return false;
-    }
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < a.len() && j < b.len() {
-        if a[i] == b[j] {
-            return true;
-        }
-        if a[i] < b[j] {
-            i += 1;
-        } else {
-            j += 1;
-        }
-    }
-    false
 }

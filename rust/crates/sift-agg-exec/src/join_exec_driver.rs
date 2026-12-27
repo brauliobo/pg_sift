@@ -1,12 +1,10 @@
 //! Pure-Rust driver state machine, plan-metadata decoder, and active-row cursor for
 //! standalone parallel vectorized Sift Hash Join (`src/agg/join/join.c`).
 
-/// `SiftJoinType` discriminants (`src/agg/join/ffi.h`).
-pub const JOIN_TYPE_INNER: u32 = 0;
 pub const JOIN_TYPE_LEFT: u32 = 1;
-pub const JOIN_TYPE_SEMI: u32 = 2;
-pub const JOIN_TYPE_ANTI: u32 = 3;
-pub const JOIN_TYPE_RIGHT: u32 = 4;
+pub(crate) const JOIN_TYPE_SEMI: u32 = 2;
+pub(crate) const JOIN_TYPE_ANTI: u32 = 3;
+pub(crate) const JOIN_TYPE_RIGHT: u32 = 4;
 pub const JOIN_TYPE_FULL: u32 = 5;
 
 /// Step actions returned by [`JoinExecDriver::step`].
@@ -18,8 +16,6 @@ pub const JDRV_PROBE_ROW: i32 = 4;
 pub const JDRV_TRY_DRAIN_NEXT: i32 = 5;
 pub const JDRV_FINISH_PROBE: i32 = 6;
 
-/// Step events supplied to [`JoinExecDriver::step`].
-pub const JEV_NONE: i32 = 0;
 pub const JEV_STARTED: i32 = 1;
 pub const JEV_PROBE_NEXT_MISS: i32 = 2;
 pub const JEV_OBATCH_OK: i32 = 3;

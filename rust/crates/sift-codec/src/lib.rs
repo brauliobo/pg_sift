@@ -25,24 +25,20 @@ use sift_abi::SiftStatus;
 use sift_host::{Host, SiftError};
 
 pub use blob::{
-    BitVecForm, CC_BITS_MAGIC, CC_STRS_MAGIC, decode_bits, decode_strs, encode_bits, encode_strs,
-    strs_total_bytes,
+    CC_STRS_MAGIC, decode_bits, decode_strs, encode_bits, encode_strs, strs_total_bytes,
 };
-pub use chunk::{CcChunk, CcInfo, CcKind, CcOrder, CcTag, encode_chunk};
+pub use chunk::{CcChunk, CcInfo, CcKind, CcTag, encode_chunk};
 pub use float::{
-    ALP_RD_DICT, ALP_RD_MAX_LEFT, ALP_RD_MIN_LEFT, ALPRD_HAS_EXC, ALPRD_MAX_TZ, AlpChunk, AlpRd,
-    CENC_ALP, CENC_ALP_RD, CENC_FLOAT_BSS, alp_patch_len, alprd_trailing_zeros, decode_float_bss,
-    decode_float_bss_compressed, decode_float_bss_range, decode_float_bss_sel, encode_alp_chunk,
-    encode_alprd, encode_float_bss, encode_float_bss_compressed, est_alp, est_alprd,
+    AlpChunk, AlpRd, alprd_trailing_zeros, decode_float_bss_range, decode_float_bss_sel,
+    encode_alp_chunk, encode_alprd, encode_float_bss, est_alp, est_alprd,
 };
 pub use fsst::{
-    CENC_STR_FSST, FSST_BUCKETS, FSST_CHECKPOINT_MAGIC, FSST_CHECKPOINT_ROWS, FSST_ESCAPE,
-    FSST_MAX_SYMBOLS, FSST_SAMPLE_BYTES, FSST_SLACK, FSST_SYMBOL_BYTES, FsstChunk, FsstTable,
-    encode_fsst_chunk,
+    FSST_BUCKETS, FSST_ESCAPE, FSST_MAX_SYMBOLS, FSST_SLACK, FSST_SYMBOL_BYTES, FsstChunk,
+    FsstTable, encode_fsst_chunk,
 };
 pub use policy::{
-    CcAlg, CcMode, CcPolicy, CcScan, CcScanSum, CcScanTerms, cc_tag_bit, policy_for_column,
-    policy_for_columns, scan_lz4, scan_terms, validate_policy_list,
+    CcAlg, CcMode, CcPolicy, CcScan, CcScanSum, cc_tag_bit, policy_for_columns, scan_lz4,
+    scan_terms, validate_policy_list,
 };
 
 /// `0xC5` chunk wire constants (`src/col/codec/codec.h`).
@@ -51,12 +47,12 @@ pub const CC_VERSION: u8 = 1;
 pub const CC_HDRLEN: usize = 24;
 pub const CC_NHDR: usize = 16;
 pub const CC_TRAILER: usize = 8;
-pub const CC_MAXDEPTH: u32 = 4;
+pub(crate) const CC_MAXDEPTH: u32 = 4;
 pub const CC_MAXROWS: u32 = 1 << 24;
-pub const CCF_OFF32: u8 = 0x01;
+pub(crate) const CCF_OFF32: u8 = 0x01;
 
-pub const CC_ALP_EMAX_F8: usize = 18;
-pub const CC_ALP_EMAX_F4: usize = 10;
+pub(crate) const CC_ALP_EMAX_F8: usize = 18;
+pub(crate) const CC_ALP_EMAX_F4: usize = 10;
 
 pub const CC_UPGRADE_HINT: &str = "Install, on every node that reads the index, the pg_sift release that wrote it (built with lz4 and zstd when a compression algorithm is missing).";
 
@@ -123,7 +119,7 @@ fn hash_load_tail(p: &[u8]) -> u64 {
 }
 
 /// Exact 64-bit checksum/term hash matching `sift_term_hash64` (`bm25/analyze/analyze.c`).
-pub fn term_hash64(data: &[u8]) -> u64 {
+pub(crate) fn term_hash64(data: &[u8]) -> u64 {
     let mut h = HASH_K3 ^ (data.len() as u64).wrapping_mul(HASH_K1);
     let chunks = data.chunks_exact(8);
     let rem = chunks.remainder();
@@ -139,7 +135,7 @@ pub fn term_hash64(data: &[u8]) -> u64 {
 
 /// Exact 32-bit chunk trailer checksum matching `sift_term_hash` (`bm25/analyze/analyze.c`).
 #[inline]
-pub fn term_hash(data: &[u8]) -> u32 {
+pub(crate) fn term_hash(data: &[u8]) -> u32 {
     (term_hash64(data) >> 32) as u32
 }
 
@@ -267,22 +263,6 @@ pub(crate) fn colz_compress_into<H: Host>(
     match res {
         Ok(len) if len > 0 && len <= cap => Some(len),
         Ok(_) | Err(_) => None,
-    }
-}
-
-pub(crate) fn colz_compress<H: Host>(
-    host: &H,
-    alg: CcAlg,
-    level: i32,
-    src: &[u8],
-) -> Result<Option<Vec<u8>>, SiftError> {
-    let mut dst = Vec::new();
-    match colz_compress_into(host, alg, level, src, &mut dst) {
-        Some(len) => {
-            dst.truncate(len);
-            Ok(Some(dst))
-        }
-        None => Ok(None),
     }
 }
 

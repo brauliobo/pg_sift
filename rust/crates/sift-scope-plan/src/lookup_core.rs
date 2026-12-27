@@ -10,7 +10,7 @@ pub const LKEY_MAP_KEY: u8 = 2;
 pub const LKEY_MEMBER: u8 = 3;
 
 /// `SCOPE_LOOKUP_MAX_KEYS` (`src/agg/scope/ffi.h`).
-pub const LOOKUP_MAX_KEYS: usize = 8;
+pub(crate) const LOOKUP_MAX_KEYS: usize = 8;
 
 /// PG type OIDs (`catalog/pg_type_d.h`).
 const OID_BOOL: u32 = 16;
@@ -27,12 +27,12 @@ const FCLAUSE_DIST_DIM: i32 = 0x0400;
 const GRAIN_MONTH: u8 = 0;
 
 #[inline]
-pub const fn is_int_or_bool(t: u32) -> bool {
+pub(crate) const fn is_int_or_bool(t: u32) -> bool {
     matches!(t, OID_BOOL | OID_INT2 | OID_INT4 | OID_INT8)
 }
 
 #[inline]
-pub const fn is_text_oid(t: u32) -> bool {
+pub(crate) const fn is_text_oid(t: u32) -> bool {
     matches!(t, OID_TEXT | OID_VARCHAR)
 }
 

@@ -6,30 +6,30 @@
 use core::mem::{offset_of, size_of};
 use std::collections::{BTreeMap, HashSet};
 
-use sift_f2_fsm::{BlockLifecycleHooks, FsmEngine, FsmHorizons};
-use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_CRC_OFF, SiftPageType};
-use sift_host::{BlockNo, BlockOwnerKind, Host, RelHandle, SiftError, check_interrupts};
+use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_CRC_OFF, SiftPageType};
+use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
 
-use crate::io::{ChainWriter, read_checked_page};
+use crate::io::read_checked_page;
 use crate::le;
 use crate::wire::{SIFT_OWNER_HEIGHT, SIFT_OWNER_LAYOUT, SIFT_PACKED_MAX_SLOTS, SiftOwnerRoot};
 
 /// `"POWN"` page magic on `SIFT_PT_PACK_OWNERS` nodes.
 pub const OWNER_MAGIC: u32 = 0x504F_574E;
 /// Number of consecutive packed blocks covered by one leaf node (`2^5`).
-pub const OWNER_LEAVES: usize = 32;
+pub(crate) const OWNER_LEAVES: usize = 32;
 /// Interior radix fanout (`2^8`).
-pub const OWNER_FANOUT: usize = 256;
+pub(crate) const OWNER_FANOUT: usize = 256;
 /// Top-level root (level 4) child count (`2^3 = 8` covers full `u32` block space: 3+8+8+8+5 = 32 bits).
-pub const OWNER_ROOT_FANOUT: usize = 8;
+pub(crate) const OWNER_ROOT_FANOUT: usize = 8;
 /// Header size of `OwnerNode` before `child[]` / `slots[][]`.
 pub const OWNER_NODE_HDR_SIZE: usize = 16;
 /// Size of one `OwnerRef` (16 bytes).
-pub const OWNER_REF_SIZE: usize = 16;
+pub(crate) const OWNER_REF_SIZE: usize = 16;
 /// Full `OwnerNode` size (`16 + 256 * 16 == 16 + 32 * 16 * 8 == 4112` bytes).
-pub const OWNER_NODE_SIZE: usize = OWNER_NODE_HDR_SIZE + OWNER_FANOUT * OWNER_REF_SIZE;
+pub(crate) const OWNER_NODE_SIZE: usize = OWNER_NODE_HDR_SIZE + OWNER_FANOUT * OWNER_REF_SIZE;
 /// Root (level 4) node size (`16 + 8 * 16 == 144` bytes).
-pub const OWNER_ROOT_NODE_SIZE: usize = OWNER_NODE_HDR_SIZE + OWNER_ROOT_FANOUT * OWNER_REF_SIZE;
+pub(crate) const OWNER_ROOT_NODE_SIZE: usize =
+    OWNER_NODE_HDR_SIZE + OWNER_ROOT_FANOUT * OWNER_REF_SIZE;
 
 /// 16-byte child reference in an interior `OwnerNode`.
 #[repr(C)]
@@ -57,7 +57,7 @@ impl OwnerRef {
     }
 
     #[inline]
-    pub const fn is_present(&self) -> bool {
+    pub(crate) const fn is_present(&self) -> bool {
         self.blk != 0 && self.blk != BlockNo::INVALID.as_u32()
     }
 }
@@ -97,14 +97,6 @@ pub struct OwnerEdit {
     pub generation: u64,
 }
 
-/// Result of a CoW `PackOwners` update.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct OwnerUpdateResult {
-    pub new_root: SiftOwnerRoot,
-    pub new_blocks: Vec<BlockNo>,
-    pub retired_blocks: Vec<BlockNo>,
-}
-
 /// Computes the canonical block prefix covered by a node at `level` (`prefix_of`).
 #[inline]
 pub const fn owner_prefix_of(blk: u32, level: u8) -> u32 {
@@ -113,21 +105,6 @@ pub const fn owner_prefix_of(blk: u32, level: u8) -> u32 {
     } else {
         let shift = 5 + 8 * (level as u32);
         blk & (u32::MAX << shift)
-    }
-}
-
-/// Computes the child slot index for `blk` inside a node at `level` (`0..=4`).
-#[inline]
-pub const fn owner_child_index(blk: u32, level: u8) -> usize {
-    if level == 0 {
-        (blk & 0x1F) as usize
-    } else {
-        let shift = 5 + 8 * ((level - 1) as u32);
-        if level >= SIFT_OWNER_HEIGHT {
-            ((blk >> shift) & 0x07) as usize
-        } else {
-            ((blk >> shift) & 0xFF) as usize
-        }
     }
 }
 
@@ -141,64 +118,9 @@ pub const fn owner_node_size(level: u8) -> usize {
     }
 }
 
-/// Encodes and seals an [`OwnerNode`] into an 8 KiB `SIFT_PT_PACK_OWNERS` page image.
-pub fn format_owner_node(
-    img: &mut [u8; BLCKSZ],
-    generation: u64,
-    node: &OwnerNode,
-) -> Result<(), SiftError> {
-    let (level, prefix, used) = match node {
-        OwnerNode::Leaf { prefix, .. } => (0u8, *prefix, OWNER_NODE_SIZE),
-        OwnerNode::Interior { level, prefix, .. } => (*level, *prefix, owner_node_size(*level)),
-    };
-    let mut pw = PageWriter::init(img, SiftPageType::PackOwners, generation, 0);
-    pw.set_used(used)?;
-    {
-        let area = pw.payload_area_mut();
-        le::put_u32_at(area, 0, OWNER_MAGIC);
-        le::put_u16_at(area, 4, SIFT_OWNER_LAYOUT);
-        area[6] = level;
-        area[7] = 0;
-        le::put_u32_at(area, 8, 0); // CRC filled by seal()
-        le::put_u32_at(area, 12, prefix);
-        match node {
-            OwnerNode::Leaf { slots, .. } => {
-                let mut off = OWNER_NODE_HDR_SIZE;
-                for blk_slots in slots.iter() {
-                    for &slot_gen in blk_slots {
-                        le::put_u64_at(area, off, slot_gen);
-                        off += 8;
-                    }
-                }
-            }
-            OwnerNode::Interior { children, .. } => {
-                let expect = if level >= SIFT_OWNER_HEIGHT {
-                    OWNER_ROOT_FANOUT
-                } else {
-                    OWNER_FANOUT
-                };
-                if children.len() != expect {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!(
-                            "OwnerNode level {level} expects {expect} children, got {}",
-                            children.len()
-                        ),
-                    });
-                }
-                for (i, c) in children.iter().enumerate() {
-                    let off = OWNER_NODE_HDR_SIZE + i * OWNER_REF_SIZE;
-                    c.encode(&mut area[off..off + OWNER_REF_SIZE])?;
-                }
-            }
-        }
-    }
-    pw.seal()?;
-    Ok(())
-}
-
 /// Reads and validates one `SIFT_PT_PACK_OWNERS` page (`read_owner_node`).
 /// Accepts both full-width and trailing-zero-trimmed node pages written by C.
-pub fn read_owner_node<H: Host>(
+pub(crate) fn read_owner_node<H: Host>(
     host: &H,
     rel: RelHandle,
     blk: BlockNo,
@@ -303,11 +225,11 @@ pub fn read_owner_node<H: Host>(
 }
 
 /// Map of packed block number to its 16 slot part generations.
-pub type PackedSlotMap = BTreeMap<BlockNo, [u64; SIFT_PACKED_MAX_SLOTS]>;
+pub(crate) type PackedSlotMap = BTreeMap<BlockNo, [u64; SIFT_PACKED_MAX_SLOTS]>;
 
 /// Walks every live packed block leaf in ascending block order, collecting all
 /// tree page blocks and every non-zero packed-block slot map.
-pub fn walk_owner_tree<H: Host>(
+pub(crate) fn walk_owner_tree<H: Host>(
     host: &H,
     rel: RelHandle,
     root: &SiftOwnerRoot,
@@ -384,213 +306,6 @@ fn walk_owner_rec<H: Host>(
         }
     }
     Ok(())
-}
-
-/// Applies a batch of [`OwnerEdit`]s CoW to the 4-level `PackOwners` radix tree,
-/// pruning empty subtrees and sharing untouched branches.
-#[allow(clippy::too_many_arguments)]
-pub fn apply_owner_edits<H: Host, L: BlockLifecycleHooks>(
-    host: &H,
-    rel: RelHandle,
-    fsm: &FsmEngine<'_, H, L>,
-    lifecycle: &L,
-    horizons: &FsmHorizons,
-    old_root: &SiftOwnerRoot,
-    edits: &[OwnerEdit],
-    new_gen: u64,
-) -> Result<OwnerUpdateResult, SiftError> {
-    if edits.is_empty() {
-        return Ok(OwnerUpdateResult {
-            new_root: *old_root,
-            new_blocks: Vec::new(),
-            retired_blocks: Vec::new(),
-        });
-    }
-
-    // Group edits by target block and apply them cleanly on top of current live map.
-    let (old_blocks, mut live_slots) = walk_owner_tree(host, rel, old_root)?;
-    for e in edits {
-        let slot_idx = usize::from(e.slot);
-        if slot_idx >= SIFT_PACKED_MAX_SLOTS {
-            return Err(SiftError::InvalidParam {
-                msg: format!("packed slot {} out of bounds", e.slot),
-            });
-        }
-        if e.add {
-            let entry = live_slots
-                .entry(e.blk)
-                .or_insert([0u64; SIFT_PACKED_MAX_SLOTS]);
-            if entry[slot_idx] != 0 && entry[slot_idx] != e.generation {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Packed block {} slot {} already owned by gen {}.",
-                        e.blk.as_u32(),
-                        e.slot,
-                        entry[slot_idx]
-                    ),
-                    detail: String::new(),
-                });
-            }
-            entry[slot_idx] = e.generation;
-        } else if let Some(entry) = live_slots.get_mut(&e.blk) {
-            if entry[slot_idx] != e.generation {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!(
-                        "Packed block {} slot {} owned by {}, expected {}.",
-                        e.blk.as_u32(),
-                        e.slot,
-                        entry[slot_idx],
-                        e.generation
-                    ),
-                    detail: String::new(),
-                });
-            }
-            entry[slot_idx] = 0;
-            if entry.iter().all(|&g| g == 0) {
-                live_slots.remove(&e.blk);
-            }
-        } else {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Cannot remove packed ownership for absent block {} slot {}.",
-                    e.blk.as_u32(),
-                    e.slot
-                ),
-                detail: String::new(),
-            });
-        }
-    }
-
-    if live_slots.is_empty() {
-        return Ok(OwnerUpdateResult {
-            new_root: SiftOwnerRoot::empty(),
-            new_blocks: Vec::new(),
-            retired_blocks: old_blocks,
-        });
-    }
-
-    // Build minimal CoW 4-level radix tree for non-empty prefixes.
-    let writer = ChainWriter::new(host, rel);
-    let mut new_blocks = Vec::new();
-
-    // Level 0 leaves grouped by 32-block prefix.
-    let mut leaves_by_prefix: BTreeMap<u32, Box<[[u64; SIFT_PACKED_MAX_SLOTS]; OWNER_LEAVES]>> =
-        BTreeMap::new();
-    for (blk, slots) in live_slots {
-        let pfx = owner_prefix_of(blk.as_u32(), 0);
-        let idx = owner_child_index(blk.as_u32(), 0);
-        let leaf = leaves_by_prefix
-            .entry(pfx)
-            .or_insert_with(|| Box::new([[0u64; SIFT_PACKED_MAX_SLOTS]; OWNER_LEAVES]));
-        leaf[idx] = slots;
-    }
-
-    let mut cur_refs = write_owner_nodes(
-        &writer,
-        fsm,
-        lifecycle,
-        horizons,
-        new_gen,
-        leaves_by_prefix
-            .into_iter()
-            .map(|(prefix, slots)| (prefix, OwnerNode::Leaf { prefix, slots })),
-        &mut new_blocks,
-    )?;
-
-    // Interior levels 1..=SIFT_OWNER_HEIGHT (4).
-    for level in 1..=SIFT_OWNER_HEIGHT {
-        let fanout = if level >= SIFT_OWNER_HEIGHT {
-            OWNER_ROOT_FANOUT
-        } else {
-            OWNER_FANOUT
-        };
-        let mut nodes_by_prefix: BTreeMap<u32, Vec<OwnerRef>> = BTreeMap::new();
-        for (child_pfx, cref) in cur_refs {
-            let parent_pfx = owner_prefix_of(child_pfx, level);
-            let idx = owner_child_index(child_pfx, level);
-            let children = nodes_by_prefix
-                .entry(parent_pfx)
-                .or_insert_with(|| vec![OwnerRef::empty(); fanout]);
-            children[idx] = cref;
-        }
-        cur_refs = write_owner_nodes(
-            &writer,
-            fsm,
-            lifecycle,
-            horizons,
-            new_gen,
-            nodes_by_prefix.into_iter().map(|(prefix, children)| {
-                (
-                    prefix,
-                    OwnerNode::Interior {
-                        level,
-                        prefix,
-                        children,
-                    },
-                )
-            }),
-            &mut new_blocks,
-        )?;
-    }
-
-    let root_ref = cur_refs
-        .get(&0)
-        .copied()
-        .ok_or_else(|| SiftError::Invariant {
-            msg: "PackOwners root node missing after tree build".to_owned(),
-        })?;
-    Ok(OwnerUpdateResult {
-        new_root: SiftOwnerRoot {
-            blk: root_ref.blk,
-            layout: SIFT_OWNER_LAYOUT,
-            height: SIFT_OWNER_HEIGHT,
-            reserved: 0,
-            generation: new_gen,
-        },
-        new_blocks,
-        retired_blocks: old_blocks,
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn write_owner_nodes<H, L, I>(
-    writer: &ChainWriter<'_, H>,
-    fsm: &FsmEngine<'_, H, L>,
-    lifecycle: &L,
-    horizons: &FsmHorizons,
-    new_gen: u64,
-    nodes: I,
-    new_blocks: &mut Vec<BlockNo>,
-) -> Result<BTreeMap<u32, OwnerRef>, SiftError>
-where
-    H: Host,
-    L: BlockLifecycleHooks,
-    I: IntoIterator<Item = (u32, OwnerNode)>,
-{
-    let mut refs = BTreeMap::new();
-    let mut pairs = Vec::new();
-    for (pfx, node) in nodes {
-        let ext = fsm.alloc_meta_page(horizons)?;
-        let blk = ext.start();
-        let mut img = [0u8; BLCKSZ];
-        format_owner_node(&mut img, new_gen, &node)?;
-        refs.insert(
-            pfx,
-            OwnerRef {
-                blk: blk.as_u32(),
-                reserved: 0,
-                generation: new_gen,
-            },
-        );
-        pairs.push((ext, img));
-    }
-    new_blocks.extend(writer.write_and_promote_pages(
-        lifecycle,
-        pairs,
-        BlockOwnerKind::Manifest,
-        new_gen,
-    )?);
-    Ok(refs)
 }
 
 /// Entry byte stride inside an `OwnerNode` (`owners.c:entry_size`).

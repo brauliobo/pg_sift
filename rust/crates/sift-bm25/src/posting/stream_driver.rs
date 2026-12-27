@@ -381,7 +381,7 @@ impl PostStreamState {
         copy
     }
 
-    pub fn approx_mem_bytes(&self) -> usize {
+    pub(crate) fn approx_mem_bytes(&self) -> usize {
         core::mem::size_of::<Self>()
             + self.wins.capacity() * core::mem::size_of::<PostWinSummary>()
             + self.payload.capacity()

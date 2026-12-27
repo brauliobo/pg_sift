@@ -61,7 +61,7 @@ impl StreamFoldState {
         }
     }
 
-    pub fn held_bytes(&self) -> u64 {
+    pub(crate) fn held_bytes(&self) -> u64 {
         self.cubes.iter().map(GranFoldAcc::approx_bytes).sum()
     }
 

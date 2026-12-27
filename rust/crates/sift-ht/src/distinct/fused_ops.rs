@@ -6,8 +6,7 @@ use crate::distinct::fused::dedup_hash_table;
 use crate::hash::du64_pair_hash;
 
 pub const FUSED_FIRST_CAP: usize = 64;
-pub const FUSED_DEFAULT_RADIX_CAP: u64 = 1u64 << 16;
-pub const FUSED_BUCKET_BITS: u32 = 6;
+pub(crate) const FUSED_BUCKET_BITS: u32 = 6;
 pub const FUSED_BUCKETS: usize = 1usize << FUSED_BUCKET_BITS;
 pub const FUSED_BUCKET_FIRST_CAP: usize = 256;
 
@@ -93,45 +92,6 @@ pub fn fused_flat_rehash(src: &[FusedSlot], dst: &mut [FusedSlot]) {
             j = (j + 1) & dmask;
         }
         dst[j] = e;
-    }
-}
-
-/// Outcome of probing a flat open-addressed table for `(gid, val, mask, h)`.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum FlatProbe {
-    /// Merged `mask` into an existing entry.
-    Merged,
-    /// Found empty slot at `pos` (table has room without growing).
-    EmptyAt(usize),
-    /// Table would exceed 70% load factor; caller must grow or convert to buckets.
-    NeedGrowOrConvert,
-}
-
-/// Probes `slots` for `(gid, val, mask, h)`, merging into an existing entry if present.
-#[inline]
-pub fn fused_flat_probe(
-    slots: &mut [FusedSlot],
-    count: usize,
-    gid: u32,
-    val: u64,
-    mask: u64,
-    h: u64,
-) -> FlatProbe {
-    let cap = slots.len();
-    let mask_cap = cap - 1;
-    let gid1 = gid.wrapping_add(1);
-    let mut pos = (h as usize) & mask_cap;
-    while slots[pos].gid1 != 0 {
-        if slots[pos].val == val && slots[pos].gid1 == gid1 {
-            slots[pos].mask |= mask;
-            return FlatProbe::Merged;
-        }
-        pos = (pos + 1) & mask_cap;
-    }
-    if (count + 1) * 10 > cap * 7 {
-        FlatProbe::NeedGrowOrConvert
-    } else {
-        FlatProbe::EmptyAt(pos)
     }
 }
 

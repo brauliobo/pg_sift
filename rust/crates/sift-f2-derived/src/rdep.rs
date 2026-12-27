@@ -12,30 +12,27 @@ use core::cmp::Ordering;
 
 use sift_host::SiftError;
 
-pub const SIFT_RDEP_MAGIC: u32 = 0x5045_4452; // "RDEP"
-pub const SIFT_RDEP_VERSION: u16 = 1;
+pub(crate) const SIFT_RDEP_MAGIC: u32 = 0x5045_4452; // "RDEP"
+pub(crate) const SIFT_RDEP_VERSION: u16 = 1;
 
 pub const SIFT_RDEP_DOMAIN_CANDIDATE_ONLY: u8 = 0;
 pub const SIFT_RDEP_DOMAIN_LOOKUP_ENTITY: u8 = 1;
 pub const SIFT_RDEP_DOMAIN_LOOKUP_MAP: u8 = 2;
-pub const SIFT_RDEP_DOMAIN_SCOPE_MEMBER: u8 = 3;
 
-pub const SIFT_RDEP_ENC_SINGLETON: u8 = 0;
-pub const SIFT_RDEP_ENC_DELTA: u8 = 1;
-pub const SIFT_RDEP_ENC_RUNS: u8 = 2;
-pub const SIFT_RDEP_ENC_BITMAP: u8 = 3;
-
-pub const RDEP_MAX_CANON_KEY: usize = u16::MAX as usize;
+pub(crate) const SIFT_RDEP_ENC_SINGLETON: u8 = 0;
+pub(crate) const SIFT_RDEP_ENC_DELTA: u8 = 1;
+pub(crate) const SIFT_RDEP_ENC_RUNS: u8 = 2;
+pub(crate) const SIFT_RDEP_ENC_BITMAP: u8 = 3;
 
 #[inline]
-pub const fn rdep_i64_key(v: i64) -> u64 {
+pub(crate) const fn rdep_i64_key(v: i64) -> u64 {
     (v as u64) ^ (1u64 << 63)
 }
 
 pub use sift_abi::align::align8;
 
 #[inline]
-pub const fn varint_size(mut v: u64) -> usize {
+pub(crate) const fn varint_size(mut v: u64) -> usize {
     let mut n = 1usize;
     while v >= 0x80 {
         v >>= 7;
@@ -47,7 +44,7 @@ pub const fn varint_size(mut v: u64) -> usize {
 pub use sift_abi::varint::put_varint as varint_put;
 pub use sift_f2_wire::meas_mask::get_varint_u64_checked as varint_get;
 
-pub fn svarint_put(dst: &mut Vec<u8>, v: i64) {
+pub(crate) fn svarint_put(dst: &mut Vec<u8>, v: i64) {
     varint_put(dst, sift_abi::varint::zigzag(v));
 }
 
@@ -55,34 +52,10 @@ pub fn svarint_get(data: &[u8], pos: &mut usize) -> Option<i64> {
     varint_get(data, pos).map(sift_abi::varint::unzigzag)
 }
 
-/// Canonical encoding of a 3-part composite mapping key (`sift_rdep_encode_composite`).
-pub fn encode_composite(parts: [Option<&[u8]>; 3]) -> Option<Vec<u8>> {
-    let mut need = 3 * 4usize;
-    for p in parts.iter().flatten() {
-        need = need.checked_add(p.len())?;
-    }
-    if need > RDEP_MAX_CANON_KEY {
-        return None;
-    }
-    let mut out = Vec::with_capacity(need);
-    for part in parts {
-        match part {
-            Some(bytes) => {
-                out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-                out.extend_from_slice(bytes);
-            }
-            None => {
-                out.extend_from_slice(&u32::MAX.to_le_bytes());
-            }
-        }
-    }
-    Some(out)
-}
-
 /// 32-byte `SiftRdepDirHdr` mirroring `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct RdepDirHdr {
+pub(crate) struct RdepDirHdr {
     pub magic: u32,
     pub version: u16,
     pub flags: u16,
@@ -115,7 +88,7 @@ crate::wire_io::impl_le_codec!(RdepDirHdr, RdepDirHdr::WIRE_SIZE, {
 /// 32-byte `SiftRdepEntry` mirroring `src/col/f2/ffi.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct RdepEntry {
+pub(crate) struct RdepEntry {
     pub binding_id: u64,
     pub key_hash: u64,
     pub key_off: u32,
@@ -155,7 +128,7 @@ struct RdepRec {
 
 /// Builder for Format 2.4 `RDEP` reverse dependency postings directories.
 #[derive(Clone, Debug, Default)]
-pub struct RdepBuilder {
+pub(crate) struct RdepBuilder {
     recs: Vec<RdepRec>,
     keys: Vec<u8>,
     max_bytes: usize,
@@ -170,16 +143,6 @@ impl RdepBuilder {
             max_bytes,
             overflow: false,
         }
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.recs.is_empty()
-    }
-
-    #[inline]
-    pub fn is_overflow(&self) -> bool {
-        self.overflow
     }
 
     pub fn add_hash(&mut self, domain: u8, binding_id: u64, key_hash: u64, slice_id: u32) {
@@ -202,41 +165,6 @@ impl RdepBuilder {
 
     pub fn add_i64(&mut self, domain: u8, binding_id: u64, key: i64, slice_id: u32) {
         self.add_hash(domain, binding_id, rdep_i64_key(key), slice_id);
-    }
-
-    pub fn add_composite(
-        &mut self,
-        domain: u8,
-        binding_id: u64,
-        key_hash: u64,
-        parts: [Option<&[u8]>; 3],
-        slice_id: u32,
-    ) {
-        if self.overflow {
-            return;
-        }
-        let Some(encoded) = encode_composite(parts) else {
-            self.overflow = true;
-            return;
-        };
-        if self.keys.len() + encoded.len() > u32::MAX as usize
-            || (self.max_bytes > 0
-                && (self.recs.len() + 1) * 32 + self.keys.len() + encoded.len() > self.max_bytes)
-        {
-            self.overflow = true;
-            return;
-        }
-        let key_off = self.keys.len() as u32;
-        let key_len = encoded.len() as u16;
-        self.keys.extend_from_slice(&encoded);
-        self.recs.push(RdepRec {
-            domain,
-            binding_id,
-            key_hash,
-            key_off,
-            key_len,
-            slice_id,
-        });
     }
 
     /// Serializes the adaptive `RDEP` directory into a single byte vector.
@@ -481,11 +409,6 @@ impl<'a> RdepReader<'a> {
         Ok(reader)
     }
 
-    #[inline]
-    pub const fn header(&self) -> RdepDirHdr {
-        self.hdr
-    }
-
     fn entry_at(&self, idx: usize) -> Result<RdepEntry, SiftError> {
         let off = (self.hdr.entries_off as usize) + idx * RdepEntry::WIRE_SIZE;
         RdepEntry::decode(&self.data[off..off + RdepEntry::WIRE_SIZE])
@@ -678,68 +601,6 @@ impl<'a> RdepReader<'a> {
             }
             self.decode_posting(&e, |_| {})?;
             prev = Some((e, k));
-        }
-        Ok(())
-    }
-
-    pub fn lookup_hash<F>(
-        &self,
-        domain: u8,
-        binding_id: u64,
-        key_hash: u64,
-        canon: Option<&[u8]>,
-        mut cb: F,
-    ) -> Result<bool, SiftError>
-    where
-        F: FnMut(u32),
-    {
-        let target_len = canon.map_or(0u16, |c| c.len() as u16);
-        let target_bytes = canon.unwrap_or(&[]);
-        let mut lo = 0usize;
-        let mut hi = self.hdr.nentries as usize;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let e = self.entry_at(mid)?;
-            let k = self.key_slice(&e)?;
-            let ord = e
-                .domain
-                .cmp(&domain)
-                .then_with(|| e.binding_id.cmp(&binding_id))
-                .then_with(|| e.key_hash.cmp(&key_hash))
-                .then_with(|| e.key_len.cmp(&target_len))
-                .then_with(|| k.cmp(target_bytes));
-            match ord {
-                Ordering::Less => lo = mid + 1,
-                Ordering::Greater => hi = mid,
-                Ordering::Equal => {
-                    self.decode_posting(&e, &mut cb)?;
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
-    }
-
-    pub fn lookup_i64<F>(
-        &self,
-        domain: u8,
-        binding_id: u64,
-        key: i64,
-        cb: F,
-    ) -> Result<bool, SiftError>
-    where
-        F: FnMut(u32),
-    {
-        self.lookup_hash(domain, binding_id, rdep_i64_key(key), None, cb)
-    }
-
-    pub fn for_each<F>(&self, mut cb: F) -> Result<(), SiftError>
-    where
-        F: FnMut(u8, u64, u64, u32),
-    {
-        for i in 0..self.hdr.nentries as usize {
-            let e = self.entry_at(i)?;
-            self.decode_posting(&e, |sid| cb(e.domain, e.binding_id, e.key_hash, sid))?;
         }
         Ok(())
     }

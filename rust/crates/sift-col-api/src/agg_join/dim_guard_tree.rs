@@ -85,7 +85,7 @@ fn strict_clauses_cover_dim<H: JoinHost>(
     Ok(r[0] != 0)
 }
 
-pub fn shape_strict_clauses_cover<H: JoinHost>(
+pub(crate) fn shape_strict_clauses_cover<H: JoinHost>(
     h: &H,
     root: u64,
     jd_ptr: u64,
@@ -360,7 +360,7 @@ fn eval_dim_guards<H: JoinHost>(
     Ok((r[0] != 0, r[1] as u32, r[2] as u32))
 }
 
-pub fn shape_dim_guards<H: JoinHost>(
+pub(crate) fn shape_dim_guards<H: JoinHost>(
     h: &H,
     root: u64,
     out: u64,
@@ -376,7 +376,7 @@ pub fn shape_dim_guards<H: JoinHost>(
     eval_dim_guards(h, root, out, dim_rels_bms, dims, hdr.eff_nmain())
 }
 
-pub fn raw_dim_guards<H: JoinHost>(
+pub(crate) fn raw_dim_guards<H: JoinHost>(
     h: &H,
     root: u64,
     out: u64,

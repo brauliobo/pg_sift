@@ -5,9 +5,7 @@
 use sift_f2_wire::page::{SIFT_F2_LOCK_FLOOR, SIFT_FSM_BLKNO};
 use sift_host::{BlockNo, ExtentRange, SiftError};
 
-use crate::wire::{
-    SIFT_FSM_META_SLAB, SIFT_FSM_NCLASSES, class_blocks, class_floor, high_water_check,
-};
+use crate::wire::{SIFT_FSM_META_SLAB, SIFT_FSM_NCLASSES, class_blocks, class_floor};
 
 /// Sorts extents by start block, rejects any overlap with `Err(CorruptIndex)`,
 /// and coalesces contiguous runs (`coalesce` in `coalesce.c`).
@@ -70,7 +68,8 @@ pub fn cut_into_classes(run: ExtentRange) -> Vec<(usize, ExtentRange)> {
 
 /// Result of merging listed + newly matured extents (`FsmMerge` + `split_runs` in `merge.h`).
 #[derive(Clone, Debug)]
-pub struct MergeSplitPlan {
+#[allow(dead_code)]
+pub(crate) struct MergeSplitPlan {
     /// Coalesced maximal contiguous runs in ascending `start` order.
     pub runs: Vec<ExtentRange>,
     /// Largest single run capped at `SIFT_FSM_META_SLAB` (256).
@@ -128,7 +127,7 @@ impl MergeSplitPlan {
     }
 
     /// Splits merged runs into power-of-two size classes excluding `home` (new slab) and `cut` (truncated tail).
-    pub fn split_into_classes(
+    pub(crate) fn split_into_classes(
         &mut self,
         listed: &[ExtentRange],
         home: Option<ExtentRange>,
@@ -252,62 +251,6 @@ pub fn release_guard_check_unheld(
 // ---------------------------------------------------------------------------
 // Bulk run fresh-extent tracker (`src/core/f2/bulk_run.c` & `bulk_io.c`)
 // ---------------------------------------------------------------------------
-
-/// Tracks freshly zero-extended extents in a bulk build run (`SiftBulkRun`).
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct BulkRunTracker {
-    fresh: Vec<ExtentRange>,
-    written: usize,
-}
-
-impl BulkRunTracker {
-    /// Plans fresh extension ranges for `extents` against physical `eof` (`extend_run_extents`),
-    /// checking high-water limits before extending.
-    pub fn plan_fresh(extents: &[ExtentRange], mut eof: u32) -> Result<(Self, u32), SiftError> {
-        let mut sorted = extents.to_vec();
-        sorted.sort_by_key(|e| e.start.as_u32());
-        let mut fresh = Vec::new();
-        for e in sorted {
-            high_water_check(e.start, e.nblocks)?;
-            let start = e.start.as_u32();
-            let end = start + e.nblocks;
-            if eof < start {
-                // Gap before `start` is zero-extended but NOT marked fresh.
-                eof = start;
-            }
-            if eof < end {
-                fresh.push(ExtentRange::new(BlockNo::new(eof), end - eof)?);
-                eof = end;
-            }
-        }
-        Ok((Self { fresh, written: 0 }, eof))
-    }
-
-    /// Creates a tracker where all `extents` are already known fresh (`sift_bulk_run_start_fresh`).
-    pub fn from_fresh(extents: Vec<ExtentRange>) -> Self {
-        Self {
-            fresh: extents,
-            written: 0,
-        }
-    }
-
-    /// Returns true if `blk` lies in a freshly extended range (`sift_bulk_run_fresh`).
-    pub fn is_fresh(&self, blk: BlockNo) -> bool {
-        self.fresh.iter().any(|r| r.contains(blk))
-    }
-
-    pub fn fresh_extents(&self) -> &[ExtentRange] {
-        &self.fresh
-    }
-
-    pub fn note_written(&mut self, count: usize) {
-        self.written += count;
-    }
-
-    pub fn written_pages(&self) -> usize {
-        self.written
-    }
-}
 
 /// Sorts extents by ascending `start`, checks `end <= max_block_number`, and
 /// returns the maximum `end` across all extents (`bulk_run.c:extend_run_extents`).

@@ -14,9 +14,12 @@ use sift_host::SiftError;
 use sift_simd::agg::{ht_match16, ht_next_occupied};
 
 use crate::hash::hash_salt;
+pub(crate) use crate::slot::{
+    AggSlot64, CTRL_DELETED, HT_MIN_SLOTS, HT_NO_EXT, SlotAgg, WideArena,
+};
 pub use crate::slot::{
-    AggSlot64, CTRL_DELETED, CTRL_EMPTY, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM,
-    HT_MIN_SLOTS, HT_NO_EXT, HtConfig, InlineKey16, SlotAgg, UpsertOutcome, WideArena,
+    CTRL_EMPTY, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig, InlineKey16,
+    UpsertOutcome,
 };
 
 #[inline(always)]
@@ -137,19 +140,6 @@ impl SaltedHt {
         }
     }
 
-    /// Returns the configuration of this table.
-    #[inline]
-    pub fn config(&self) -> HtConfig {
-        HtConfig {
-            min_slots: HT_MIN_SLOTS,
-            wide_key: self.wide_key,
-            ext_stride: self.ext_stride,
-            inline_ext: self.inline_ext,
-            max_bytes: self.max_bytes,
-            lock_at: self.lock_at,
-        }
-    }
-
     #[inline]
     pub const fn capacity(&self) -> usize {
         self.capacity
@@ -166,43 +156,13 @@ impl SaltedHt {
     }
 
     #[inline]
-    pub const fn tombstones(&self) -> usize {
-        self.tombstones
-    }
-
-    #[inline]
     pub const fn grow_at(&self) -> usize {
         self.grow_at
     }
 
     #[inline]
-    pub const fn gen_id(&self) -> u32 {
+    pub(crate) const fn gen_id(&self) -> u32 {
         self.gen_id
-    }
-
-    #[inline]
-    pub const fn is_wide(&self) -> bool {
-        self.wide_key
-    }
-
-    #[inline]
-    pub const fn ext_stride(&self) -> usize {
-        self.ext_stride
-    }
-
-    #[inline]
-    pub const fn inline_ext(&self) -> bool {
-        self.inline_ext
-    }
-
-    #[inline]
-    pub const fn max_bytes(&self) -> Option<usize> {
-        self.max_bytes
-    }
-
-    #[inline]
-    pub fn set_max_bytes(&mut self, max_bytes: Option<usize>) {
-        self.max_bytes = max_bytes;
     }
 
     /// Total bytes held by slots, control bytes, extended slab, and wide-key arena.
@@ -587,7 +547,7 @@ impl SaltedHt {
     }
 
     /// Upserts a wide key `(head, tail, nulls)` copying bytes into the arena only on miss.
-    pub fn upsert_wide_parts(
+    pub(crate) fn upsert_wide_parts(
         &mut self,
         hash: u64,
         head: &[u8],
@@ -662,14 +622,6 @@ impl SaltedHt {
         removed
     }
 
-    /// Batch lookup of inline keys: writes `Some(slot_idx)` or `None` for each input.
-    pub fn find_batch(&self, hashes: &[u64], keys: &[InlineKey16], out: &mut [Option<usize>]) {
-        let n = hashes.len().min(keys.len()).min(out.len());
-        for i in 0..n {
-            out[i] = self.find(hashes[i], keys[i]);
-        }
-    }
-
     /// Batch upsert of inline keys.
     ///
     /// Returns the number of newly inserted groups. All returned indices in `out[..n]` are valid
@@ -709,7 +661,7 @@ impl SaltedHt {
     /// Copies a slot (including wide key and extended state) from `src` into `self`.
     ///
     /// If the key already exists in `self`, invokes `on_merge(dst_slot, dst_ext, src_slot, src_ext)`.
-    pub fn absorb_slot<F>(
+    pub(crate) fn absorb_slot<F>(
         &mut self,
         src: &SaltedHt,
         src_idx: usize,

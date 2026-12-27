@@ -7,20 +7,12 @@
 //! - Dependency graph impact propagation (`impact`, `probe`, `route`, `read_rdep`, `cache`)
 
 pub mod deps_read;
-pub mod route;
 
 pub use deps_read::LookupDepsReader;
-pub use route::{
-    LookupProbeCache, LookupRawCube, LookupRawHdr, LookupRouteHdr, LookupRouteReader,
-    SIFT_LOOKUP_RAW_MAGIC, SIFT_LOOKUP_RAW_VERSION, SIFT_LOOKUP_ROUTE_MAGIC,
-    SIFT_LOOKUP_ROUTE_VERSION, compute_route_view_hash, decode_lookup_raw_cube, decode_sorted_dict,
-    encode_lookup_raw_cube, encode_lookup_route, encode_sorted_dict,
-};
 
 use std::collections::HashMap;
 
-use sift_f2_wire::epoch_wire::SiftConnStamp;
-use sift_host::{Host, SiftError};
+use sift_host::SiftError;
 
 use crate::rdep::{
     RdepBuilder, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY,
@@ -39,7 +31,7 @@ pub const SIFT_LDEP_HDR_BYPASS_ONLY: u16 = 1;
 pub const SIFT_LDEP_HDR_HAS_REFS: u16 = 2;
 pub const SIFT_LDEP_HDR_HAS_RDEP: u16 = 4;
 pub const SIFT_LDEP_HDR_REFS_POOLED: u16 = 8;
-pub const SIFT_LDEP_HDR_KNOWN_FLAGS: u16 = SIFT_LDEP_HDR_BYPASS_ONLY
+pub(crate) const SIFT_LDEP_HDR_KNOWN_FLAGS: u16 = SIFT_LDEP_HDR_BYPASS_ONLY
     | SIFT_LDEP_HDR_HAS_REFS
     | SIFT_LDEP_HDR_HAS_RDEP
     | SIFT_LDEP_HDR_REFS_POOLED;
@@ -54,17 +46,14 @@ pub const SIFT_LDEP_SLOT_FK_COMPLETE: u32 = 2;
 pub const SIFT_LDEP_SLOT_MAP_COMPLETE: u32 = 4;
 pub const SIFT_LDEP_SLOT_HAS_REFS: u32 = 8;
 pub const SIFT_LDEP_SLOT_CANDIDATE_ONLY: u32 = 16;
-pub const SIFT_LDEP_SLOT_KNOWN_FLAGS: u32 = SIFT_LDEP_SLOT_BYPASS
+pub(crate) const SIFT_LDEP_SLOT_KNOWN_FLAGS: u32 = SIFT_LDEP_SLOT_BYPASS
     | SIFT_LDEP_SLOT_FK_COMPLETE
     | SIFT_LDEP_SLOT_MAP_COMPLETE
     | SIFT_LDEP_SLOT_HAS_REFS
     | SIFT_LDEP_SLOT_CANDIDATE_ONLY;
 
 pub const SIFT_KJ_SPEC_ENC_TAG: u64 = 1;
-pub const SIFT_KJ_SPEC_MASK: u32 = 0x00FF_FFFF;
-pub const SIFT_KJ_MULTI_SPEC: u32 = 0x00FF_FFFF;
 
-pub const SIFT_LOOKUP_IMPACT_NONE: u32 = 0;
 pub const SIFT_LOOKUP_IMPACT_UNUSED: u32 = 1 << 0;
 pub const SIFT_LOOKUP_IMPACT_ENTITY: u32 = 1 << 1;
 pub const SIFT_LOOKUP_IMPACT_MAPPING: u32 = 1 << 2;
@@ -81,44 +70,15 @@ pub const fn make_lookup_spec(lk_attr: i16, key0: i16, key1: i16) -> u64 {
 }
 
 #[inline]
-pub const fn lookup_spec_valid(spec: u64) -> bool {
+pub(crate) const fn lookup_spec_valid(spec: u64) -> bool {
     (spec >> 48) == SIFT_KJ_SPEC_ENC_TAG
         && ((spec >> 32) & 0xFFFF) != 0
         && ((spec >> 16) & 0xFFFF) != 0
 }
 
-/// Deterministic 24-bit signature of mapping lookup columns (`sift_lookup_spec_sig`).
-pub fn lookup_spec_sig<H: Host>(host: &H, lk_attr: i16, key0: i16, key1: i16) -> u32 {
-    let mut raw = [0u8; 6];
-    raw[0..2].copy_from_slice(&lk_attr.to_le_bytes());
-    raw[2..4].copy_from_slice(&key0.to_le_bytes());
-    raw[4..6].copy_from_slice(&key1.to_le_bytes());
-    let sig = (host.hash_bytes_ext(&raw, 0) as u32) & SIFT_KJ_SPEC_MASK;
-    if sig == 0 || sig == SIFT_KJ_MULTI_SPEC {
-        1
-    } else {
-        sig
-    }
-}
-
-/// Deterministic 64-bit hash of a composite mapping probe key (`sift_map_key_hash`).
-pub fn map_key_hash<H: Host>(host: &H, spec_sig: u32, parts: [Option<&[u8]>; 3]) -> u64 {
-    let mut h = host.hash_bytes_ext(&spec_sig.to_le_bytes(), 0x9E37_79B9_7F4A_7C15);
-    for part in parts {
-        let tag = part.map_or(u32::MAX, |p| p.len() as u32);
-        h = host.hash_bytes_ext(&tag.to_le_bytes(), h);
-        if let Some(bytes) = part
-            && !bytes.is_empty()
-        {
-            h = host.hash_bytes_ext(bytes, h);
-        }
-    }
-    h
-}
-
 /// 64-bit 2-hash Bloom bitmask matching `sift_lookup_bloom_mask()` in `deps.c`.
 #[inline]
-pub const fn lookup_bloom_mask(val: u64) -> u64 {
+pub(crate) const fn lookup_bloom_mask(val: u64) -> u64 {
     let mut h1 = val ^ (val >> 33);
     h1 = h1.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
     h1 ^= h1 >> 33;
@@ -132,7 +92,7 @@ pub const fn lookup_bloom_mask(val: u64) -> u64 {
 // ---------------------------------------------------------------------------
 
 #[inline]
-pub const fn ldep_fk_bit_width(fk_min: i64, fk_max: i64) -> u8 {
+pub(crate) const fn ldep_fk_bit_width(fk_min: i64, fk_max: i64) -> u8 {
     let span = (fk_max as u64).wrapping_sub(fk_min as u64);
     if span == 0 {
         0
@@ -142,11 +102,11 @@ pub const fn ldep_fk_bit_width(fk_min: i64, fk_max: i64) -> u8 {
 }
 
 #[inline]
-pub const fn ldep_packed_bytes(nfks: u32, bw: u8) -> usize {
+pub(crate) const fn ldep_packed_bytes(nfks: u32, bw: u8) -> usize {
     1 + (nfks as usize * bw as usize).div_ceil(8)
 }
 
-pub fn ldep_pack_bits(dst: &mut [u8], bit_pos: usize, bw: u8, mut val: u64) {
+pub(crate) fn ldep_pack_bits(dst: &mut [u8], bit_pos: usize, bw: u8, mut val: u64) {
     let mut byte_idx = bit_pos >> 3;
     let mut bit_off = bit_pos & 7;
     let mut rem = usize::from(bw);
@@ -179,7 +139,7 @@ pub fn ldep_unpack_bits(src: &[u8], bit_pos: usize, bw: u8) -> u64 {
     out
 }
 
-pub fn encode_packed_fks(fks: &[i64]) -> Vec<u8> {
+pub(crate) fn encode_packed_fks(fks: &[i64]) -> Vec<u8> {
     if fks.is_empty() {
         return Vec::new();
     }
@@ -196,16 +156,6 @@ pub fn encode_packed_fks(fks: &[i64]) -> Vec<u8> {
         }
     }
     out
-}
-
-pub fn decode_packed_fk(packed: &[u8], fk_min: i64, idx: usize) -> i64 {
-    let bw = packed[0];
-    let delta = if bw == 0 {
-        0
-    } else {
-        ldep_unpack_bits(&packed[1..], idx * usize::from(bw), bw)
-    };
-    (fk_min as u64).wrapping_add(delta) as i64
 }
 
 // ---------------------------------------------------------------------------
@@ -285,7 +235,7 @@ crate::wire_io::impl_le_codec!(LookupDepsSlot, LookupDepsSlot::WIRE_SIZE, {
 /// 16-byte `SiftLookupDepsPoolTrailer`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct LookupDepsPoolTrailer {
+pub(crate) struct LookupDepsPoolTrailer {
     pub pool_off: u64,
     pub pool_len: u64,
 }
@@ -570,105 +520,4 @@ impl LookupDepsWriter {
         }
         Ok(out)
     }
-}
-
-/// Refresh-wide dirty key view (`SiftLookupDirtyView`).
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct LookupDirtyView {
-    pub entity_stamp: SiftConnStamp,
-    pub lookup_stamp: SiftConnStamp,
-    pub entity_exact: bool,
-    pub entity_unkeyed_add: bool,
-    pub entity_unchanged: bool,
-    pub lookup_exact: bool,
-    pub lookup_unchanged: bool,
-    pub entity_ids: Vec<i64>,
-    pub map_hashes: Vec<i64>,
-    pub entity_bloom_union: u64,
-    pub map_bloom_union: u64,
-}
-
-impl LookupDirtyView {
-    pub fn from_dirty_keys(
-        entity_stamp: SiftConnStamp,
-        lookup_stamp: SiftConnStamp,
-        mut entity_ids: Vec<i64>,
-        mut map_hashes: Vec<i64>,
-    ) -> Self {
-        entity_ids.sort_unstable();
-        entity_ids.dedup();
-        map_hashes.sort_unstable();
-        map_hashes.dedup();
-        let entity_bloom_union = entity_ids
-            .iter()
-            .fold(0u64, |acc, &k| acc | lookup_bloom_mask(k as u64));
-        let map_bloom_union = map_hashes
-            .iter()
-            .fold(0u64, |acc, &k| acc | lookup_bloom_mask(k as u64));
-        Self {
-            entity_stamp,
-            lookup_stamp,
-            entity_exact: true,
-            entity_unkeyed_add: false,
-            entity_unchanged: entity_ids.is_empty(),
-            lookup_exact: true,
-            lookup_unchanged: map_hashes.is_empty(),
-            entity_ids,
-            map_hashes,
-            entity_bloom_union,
-            map_bloom_union,
-        }
-    }
-}
-
-/// Per-part lookup impact verdict (`SiftLookupPartImpact`).
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct LookupPartImpact {
-    pub ngranules: u32,
-    pub dirty_granules: Vec<u32>,
-    pub kinds: u32,
-    pub reusable: bool,
-}
-
-/// Evaluates per-granule lookup impact against an `LDEP` section.
-pub fn plan_part_impact(
-    deps: &LookupDepsReader<'_>,
-    dirty: &LookupDirtyView,
-) -> Result<LookupPartImpact, SiftError> {
-    let ng = deps.header().ngranules;
-    if dirty.entity_unchanged && dirty.lookup_unchanged {
-        return Ok(LookupPartImpact {
-            ngranules: ng,
-            dirty_granules: Vec::new(),
-            kinds: SIFT_LOOKUP_IMPACT_NONE,
-            reusable: true,
-        });
-    }
-    let dirty_granules = match deps.rdep_dirty_granules(dirty)? {
-        Some(list) => list,
-        None => {
-            let mut list = Vec::new();
-            for g in 0..ng {
-                if !deps.is_granule_pruned(g, dirty)? {
-                    list.push(g);
-                }
-            }
-            list
-        }
-    };
-    let mut kinds = SIFT_LOOKUP_IMPACT_NONE;
-    if !dirty_granules.is_empty() {
-        if !dirty.entity_unchanged {
-            kinds |= SIFT_LOOKUP_IMPACT_ENTITY;
-        }
-        if !dirty.lookup_unchanged {
-            kinds |= SIFT_LOOKUP_IMPACT_MAPPING;
-        }
-    }
-    Ok(LookupPartImpact {
-        ngranules: ng,
-        reusable: dirty_granules.is_empty(),
-        dirty_granules,
-        kinds,
-    })
 }

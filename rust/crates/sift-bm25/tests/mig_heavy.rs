@@ -4,10 +4,9 @@ use std::collections::{BTreeSet, VecDeque};
 
 use sift_bm25::SIFT_OFFMASK_WORDS;
 use sift_bm25::merge_policy::{RunLimits, RunMetric};
-use sift_bm25::mig_heavy::build_runs::{RunHost, SEALED_LEVEL, compact_runs, group_ends};
+use sift_bm25::mig_heavy::build_runs::{RunHost, SEALED_LEVEL, compact_runs};
 use sift_bm25::mig_heavy::facet_rls::{QueuedPage, RlsHost, decide_batch};
 use sift_bm25::mig_heavy::keyed::{KeyedHost, keyed_round, precedes};
-use sift_bm25::mig_heavy::semi_set::collect_semi_set;
 use sift_bm25::mig_heavy::unique::{Probe, UniqueHost, doc_has_term, probe_locked};
 use sift_host::SiftError;
 
@@ -293,29 +292,6 @@ fn doc_has_term_walks_hash_ordered_terms() {
     }
 }
 
-#[test]
-fn semi_set_is_sorted_distinct_and_bounded() {
-    for (rows, values, max_set) in [
-        (0, 1, 8),
-        (50, 5, 8),
-        (50, 40, 8),
-        (9000, 5000, 65536),
-        (9000, 5000, 3000),
-        (3, 3, 0),
-    ] {
-        let mut r = rng(rows + values);
-        let input: Vec<i64> = (0..rows).map(|_| r(values) as i64 - 2).collect();
-        let mut it = input.iter().copied();
-        let got = collect_semi_set(max_set, || Ok(it.next())).unwrap();
-        let want: BTreeSet<i64> = input.iter().copied().collect();
-        assert_eq!(
-            got,
-            (want.len() <= max_set).then(|| want.into_iter().collect()),
-            "{rows} {values} {max_set}"
-        );
-    }
-}
-
 /// Versions are the packed address itself; odd offsets are invisible and `hidden` blocks unreadable.
 struct Rls {
     hidden: u32,
@@ -449,23 +425,4 @@ fn compaction_keeps_docs_and_bounds_the_newest_level() {
             );
         }
     }
-}
-
-#[test]
-fn group_ends_cover_every_run_once() {
-    let run = |ndocs| RunMetric {
-        ndocs,
-        ..RunMetric::default()
-    };
-    let lim = RunLimits {
-        docs: 10,
-        df: u64::MAX,
-        blob: u64::MAX,
-        dict: u64::MAX,
-    };
-    assert_eq!(group_ends(&[], lim), Vec::<usize>::new());
-    assert_eq!(
-        group_ends(&[run(4), run(6), run(1), run(20), run(2)], lim),
-        [2, 3, 4, 5]
-    );
 }

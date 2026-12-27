@@ -22,20 +22,20 @@ use super::{
 };
 
 /// Module-local extension opcodes handled by `src/agg/plan/union_partial.c`.
-pub const UP_Q_CLAUSES: u32 = 100;
-pub const UP_COLLECT_ARMS: u32 = 101;
-pub const UP_SGC_KEY: u32 = 102;
-pub const UP_SETOP_INFO: u32 = 103;
-pub const UP_KEY_IN_ALL_SETS: u32 = 105;
-pub const UP_AGG_INFO: u32 = 107;
-pub const UP_HAS_CTE_REF: u32 = 110;
-pub const UP_CTE_CHECK: u32 = 111;
-pub const UP_PART_OF: u32 = 112;
-pub const UP_BUILD_COMBINED: u32 = 113;
-pub const UP_APPLY_COMBINED: u32 = 114;
-pub const UP_INLINE_CTE: u32 = 115;
-pub const UP_SETOP_SET_COLS: u32 = 116;
-pub const UP_FINISH_REWRITE: u32 = 117;
+pub(crate) const UP_Q_CLAUSES: u32 = 100;
+pub(crate) const UP_COLLECT_ARMS: u32 = 101;
+pub(crate) const UP_SGC_KEY: u32 = 102;
+pub(crate) const UP_SETOP_INFO: u32 = 103;
+pub(crate) const UP_KEY_IN_ALL_SETS: u32 = 105;
+pub(crate) const UP_AGG_INFO: u32 = 107;
+pub(crate) const UP_HAS_CTE_REF: u32 = 110;
+pub(crate) const UP_CTE_CHECK: u32 = 111;
+pub(crate) const UP_PART_OF: u32 = 112;
+pub(crate) const UP_BUILD_COMBINED: u32 = 113;
+pub(crate) const UP_APPLY_COMBINED: u32 = 114;
+pub(crate) const UP_INLINE_CTE: u32 = 115;
+pub(crate) const UP_SETOP_SET_COLS: u32 = 116;
+pub(crate) const UP_FINISH_REWRITE: u32 = 117;
 
 /// Partial-aggregation strategy for a single `Aggref`.
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
@@ -635,7 +635,7 @@ fn walk_queries<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_union_partials`.
-pub fn run_union_partials<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
+pub(crate) fn run_union_partials<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     if q == 0 || (host.query_head(q)?.flags & QF_SELECT) == 0 {
         return Ok(false);
     }

@@ -10,9 +10,8 @@ use sift_vec::float_ord::{NanFoldTable, NanOp, f8_add};
 pub const ARITH_COL: u8 = 0x10;
 pub const ARITH_CONST: u8 = 0x20;
 pub const ARITH_ADD: u8 = 0x30;
-pub const ARITH_SUB: u8 = 0x31;
-pub const ARITH_MUL: u8 = 0x32;
-pub const ARITH_MAX_STACK: usize = 8;
+pub(crate) const ARITH_SUB: u8 = 0x31;
+pub(crate) const ARITH_MAX_STACK: usize = 8;
 
 /// Float8 arithmetic error kinds matching PostgreSQL `float8_pl`/`float8_mi`/`float8_mul`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -299,7 +298,7 @@ pub fn drive_unnest_chunk(
 }
 
 /// Cross-row pair accumulator capacity matching `SIFT_UN_BATCH` (`src/agg/unnest/cells_two.h`).
-pub const UNNEST_PAIR_BATCH: usize = 1024;
+pub(crate) const UNNEST_PAIR_BATCH: usize = 1024;
 /// Sentinel element index matching `SIFT_GATHER_NONE`.
 pub const UNNEST_GATHER_NONE: u32 = u32::MAX;
 /// `SVEC_STRVIEW` discriminant matching `src/agg/vec.h`.

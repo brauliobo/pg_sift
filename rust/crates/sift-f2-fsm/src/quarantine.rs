@@ -2,15 +2,14 @@
 //! math, `standby_feedback_pinned`, `relocated` exclusive bypass, and blocker
 //! diagnostics (`src/core/f2/fsm/{quarantine.c,reclaim.c,reclaim_release.c,shrink.c}`).
 
-use sift_f2_wire::page::BLCKSZ;
-use sift_host::{BlockNo, Host, RelHandle, SiftError, SiftPageValidator, XlogGuard};
+use sift_host::{BlockNo, SiftError};
 
 use crate::pages::{FsmListPage, FsmRootPage};
 use crate::wire::{
-    INVALID_FULL_XID, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_LAG_MIN_BLOCKS, SIFT_FSM_LAG_PRESSURE_DIV,
-    SIFT_FSM_PAGE_DIRECTORY, SIFT_FSM_PIN_BACKPRESSURE_PCT, SIFT_FSM_PIN_MIN_BLOCKS,
-    SIFT_FSM_QUEUE_CAP, SIFT_TAIL_SHRINK_FREE_PCT, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmRootV2,
-    SiftQueueDirectory, SiftShrinkBlock,
+    INVALID_FULL_XID, SIFT_FSM_LAG_MIN_BLOCKS, SIFT_FSM_LAG_PRESSURE_DIV, SIFT_FSM_PAGE_DIRECTORY,
+    SIFT_FSM_PIN_BACKPRESSURE_PCT, SIFT_FSM_PIN_MIN_BLOCKS, SIFT_FSM_QUEUE_CAP,
+    SIFT_TAIL_SHRINK_FREE_PCT, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmRootV2, SiftQueueDirectory,
+    SiftShrinkBlock,
 };
 
 #[inline]
@@ -24,7 +23,7 @@ pub const fn xid_precedes(a: u64, b: u64) -> bool {
 }
 
 #[inline]
-pub const fn xid_follows(a: u64, b: u64) -> bool {
+pub(crate) const fn xid_follows(a: u64, b: u64) -> bool {
     a > b
 }
 
@@ -79,22 +78,10 @@ impl FsmHorizons {
     pub const fn standby_blocks_tail(&self) -> bool {
         self.standby_streams && self.standby_conflicts
     }
-
-    /// Tail shrink policy string (`sift_fsm_tail_policy`).
-    #[inline]
-    pub const fn tail_policy(&self) -> &'static str {
-        if !self.standby_streams {
-            "allowed"
-        } else if self.standby_blocks_tail() {
-            "standby_deferred"
-        } else {
-            "standby_horizon"
-        }
-    }
 }
 
 /// Updates `SiftFsmRootV2`'s `(quarantine_min_safexid, quarantine_min_count)` with `(xid, count)`.
-pub fn quarantine_note_count(v2: &mut SiftFsmRootV2, xid: u64, count: u32) {
+pub(crate) fn quarantine_note_count(v2: &mut SiftFsmRootV2, xid: u64, count: u32) {
     if count == 0 {
         return;
     }
@@ -127,7 +114,7 @@ pub fn quarantine_lag(nblocks: u32, held: u64, standby_lag: u64) -> u64 {
 }
 
 /// Evaluates whether a quarantined extent with `safexid` has matured (`xid_matured`).
-pub fn xid_matured(
+pub(crate) fn xid_matured(
     exclusive: bool,
     standby_horizon: u64,
     horizon: u64,
@@ -155,29 +142,6 @@ pub const fn preview_horizon(standby_conflicts: bool, standby: u64, next_xid: u6
     } else {
         standby
     }
-}
-
-/// Exact `rc18` tail-shrink horizon selection (`tail_shrink_pass` in `shrink.c`),
-/// preserving the `relocated` exclusive bypass when `standby < next_xid` or no standby!
-#[inline]
-pub const fn tail_shrink_horizons(
-    relocated: bool,
-    standby_conflicts: bool,
-    standby: u64,
-    next_xid: u64,
-) -> (u64, u64) {
-    let cut_relocated = relocated && (!xid_is_valid(standby) || xid_precedes(standby, next_xid));
-    let cut_horizon = if cut_relocated {
-        INVALID_FULL_XID
-    } else {
-        preview_horizon(standby_conflicts, standby, next_xid)
-    };
-    let lock_horizon = if cut_relocated {
-        INVALID_FULL_XID
-    } else {
-        standby
-    };
-    (cut_horizon, lock_horizon)
 }
 
 /// Exact `rc18` `standby_feedback_pinned` predicate (`shrink.c`).
@@ -343,7 +307,7 @@ pub fn eval_shrink_block(
 
 /// One tree root in the skew-binary quarantine directory (`FsmQueueTree`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct QueueTree {
+pub(crate) struct QueueTree {
     pub blk: BlockNo,
     pub dir: SiftQueueDirectory,
     pub summary: SiftFsmRootV2,
@@ -352,7 +316,7 @@ pub struct QueueTree {
 }
 
 impl QueueTree {
-    pub fn from_page(blk: BlockNo, page: &FsmListPage) -> Self {
+    pub(crate) fn from_page(blk: BlockNo, page: &FsmListPage) -> Self {
         let Some(dir) = page.directory else {
             let dir = SiftQueueDirectory {
                 rank: u32::MAX,
@@ -378,11 +342,6 @@ impl QueueTree {
             local_count,
         }
     }
-
-    #[inline]
-    pub fn has_minimum(&self, minimum: u64) -> bool {
-        self.summary.quarantine_min_count > 0 && self.summary.quarantine_min_safexid == minimum
-    }
 }
 
 fn join_children(dir: &mut SiftQueueDirectory, left: &QueueTree, right: &QueueTree) {
@@ -406,7 +365,7 @@ fn join_children(dir: &mut SiftQueueDirectory, left: &QueueTree, right: &QueueTr
 
 /// Skew-binary forest of up to 32 quarantine tree roots (`FsmQueueForest`).
 #[derive(Clone, Debug, Default)]
-pub struct QueueForest {
+pub(crate) struct QueueForest {
     pub trees: Vec<QueueTree>,
 }
 
@@ -445,168 +404,6 @@ impl QueueForest {
         self.trees.push(QueueTree::from_page(blk, page));
         Ok(())
     }
-
-    /// Loads the forest starting at `head`, repairing any pending `repair_path`
-    /// (`sift_fsm_queue_load`).
-    pub fn load<H: Host>(host: &H, rel: RelHandle, head: BlockNo) -> Result<Self, SiftError> {
-        let mut forest = Self::default();
-        if !head.is_valid() {
-            return Ok(forest);
-        }
-        let mut tree = read_queue_tree(host, rel, head)?;
-        if tree.dir.repair_path != 0 {
-            repair_queue_path(host, rel, tree)?;
-            tree = read_queue_tree(host, rel, head)?;
-        }
-        loop {
-            if forest.trees.len() >= 32 {
-                return Err(SiftError::CorruptIndex {
-                    msg: "Too many quarantine directory roots.".to_owned(),
-                    detail: String::new(),
-                });
-            }
-            forest.trees.push(tree);
-            if tree.dir.rank == u32::MAX || !BlockNo::new(tree.dir.after).is_valid() {
-                break;
-            }
-            tree = read_queue_tree(host, rel, BlockNo::new(tree.dir.after))?;
-        }
-        forest.trees.reverse();
-        Ok(forest)
-    }
-
-    /// Swaps the page containing `minimum` safexid into `head` so batch reclaim can
-    /// pop it in O(log P) page reads (`sift_fsm_queue_select`).
-    pub fn select_minimum<H: Host>(
-        host: &H,
-        rel: RelHandle,
-        head: BlockNo,
-        minimum: u64,
-    ) -> Result<bool, SiftError> {
-        let forest = Self::load(host, rel, head)?;
-        if forest.trees.is_empty() || forest.trees[0].dir.rank == u32::MAX {
-            return Ok(false);
-        }
-        let mut first = forest.trees[forest.trees.len() - 1];
-        for &root_tree in forest.trees.iter().rev() {
-            if !root_tree.has_minimum(minimum) {
-                continue;
-            }
-            let mut tree = root_tree;
-            let mut path = 0u32;
-            let mut bit = 1u32;
-            first.dir.repair_tree = tree.blk.as_u32();
-            while tree.dir.min_safexid != minimum || tree.local_count == 0 {
-                if tree.dir.rank == 0 || tree.dir.rank >= 32 || bit == (1u32 << 31) {
-                    return Err(SiftError::CorruptIndex {
-                        msg: format!("Invalid quarantine minimum at block {}.", tree.blk.as_u32()),
-                        detail: String::new(),
-                    });
-                }
-                let left = read_queue_tree(host, rel, BlockNo::new(tree.next))?;
-                if left.has_minimum(minimum) {
-                    tree = left;
-                } else {
-                    path |= bit;
-                    tree = read_queue_tree(host, rel, BlockNo::new(tree.dir.right))?;
-                }
-                bit <<= 1;
-            }
-            if tree.blk != head {
-                first.dir.repair_path = if bit == 1 { 0 } else { path | bit };
-                write_queue_tree(host, rel, head, &first.dir, Some(tree.blk))?;
-                if first.dir.repair_path != 0 {
-                    repair_queue_path(host, rel, first)?;
-                }
-            }
-            return Ok(true);
-        }
-        Err(SiftError::CorruptIndex {
-            msg: "The quarantine directory disagrees with its root.".to_owned(),
-            detail: format!("minimum safexid={minimum}"),
-        })
-    }
-}
-
-fn read_queue_tree<H: Host>(
-    host: &H,
-    rel: RelHandle,
-    blk: BlockNo,
-) -> Result<QueueTree, SiftError> {
-    let mut buf = [0u8; BLCKSZ];
-    host.read_page(rel, blk.as_u32(), &mut buf)?;
-    let list = FsmListPage::decode(&buf, SIFT_FSM_CLASS_QUEUE)?;
-    Ok(QueueTree::from_page(blk, &list))
-}
-
-fn write_queue_tree<H: Host>(
-    host: &H,
-    rel: RelHandle,
-    blk: BlockNo,
-    dir: &SiftQueueDirectory,
-    swap_target: Option<BlockNo>,
-) -> Result<(), SiftError> {
-    let mut tx = XlogGuard::start(host, rel)?;
-    let s_head = tx.register_delta(blk)?;
-    let mut head_page = FsmListPage::decode(tx.page(s_head), SIFT_FSM_CLASS_QUEUE)?;
-
-    if let Some(target_blk) = swap_target {
-        let s_target = tx.register_delta(target_blk)?;
-        let mut target_page = FsmListPage::decode(tx.page(s_target), SIFT_FSM_CLASS_QUEUE)?;
-        core::mem::swap(&mut head_page.entries, &mut target_page.entries);
-        target_page.encode_into(tx.page_mut(s_target), false)?;
-    }
-
-    head_page.directory = Some(*dir);
-    head_page.flags |= SIFT_FSM_PAGE_DIRECTORY;
-    head_page.encode_into(tx.page_mut(s_head), false)?;
-    let _proof = tx.commit(&SiftPageValidator)?;
-    Ok(())
-}
-
-fn repair_queue_path<H: Host>(
-    host: &H,
-    rel: RelHandle,
-    mut head: QueueTree,
-) -> Result<(), SiftError> {
-    let mut path = head.dir.repair_path;
-    let mut blk = BlockNo::new(head.dir.repair_tree);
-    let mut parents = Vec::with_capacity(32);
-
-    while path > 1 {
-        let tree = read_queue_tree(host, rel, blk)?;
-        if tree.dir.rank == 0 || tree.dir.rank >= 32 || parents.len() >= 32 {
-            return Err(SiftError::CorruptIndex {
-                msg: format!(
-                    "Invalid quarantine directory path at block {}.",
-                    blk.as_u32()
-                ),
-                detail: String::new(),
-            });
-        }
-        parents.push(tree);
-        blk = if (path & 1) != 0 {
-            BlockNo::new(tree.dir.right)
-        } else {
-            BlockNo::new(tree.next)
-        };
-        path >>= 1;
-    }
-
-    while let Some(mut tree) = parents.pop() {
-        let left = read_queue_tree(host, rel, BlockNo::new(tree.next))?;
-        let right = read_queue_tree(host, rel, BlockNo::new(tree.dir.right))?;
-        join_children(&mut tree.dir, &left, &right);
-        if tree.blk != head.blk {
-            write_queue_tree(host, rel, tree.blk, &tree.dir, None)?;
-        } else {
-            head.dir = tree.dir;
-        }
-    }
-    head.dir.repair_path = 0;
-    head.dir.repair_tree = 0;
-    write_queue_tree(host, rel, head.blk, &head.dir, None)?;
-    Ok(())
 }
 
 /// Evaluates whether the head of the structural queue is blocked by a reader or

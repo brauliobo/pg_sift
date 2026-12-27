@@ -9,15 +9,15 @@
 use sift_agg_group::{GroupRow, GroupVal};
 use sift_host::{Host, SiftError};
 use sift_vec::{
-    BatchCol, BatchSel, BitMask2048, ByteArena, ColVec, Interval16, Num256, OffsetStrView,
-    OwnedColData, OwnedColVec, PgDatum, ScanBatch, StrView, Uuid16, VEC_LEN, VecTag,
+    BatchSel, BitMask2048, ByteArena, ColVec, Interval16, Num256, OffsetStrView, OwnedColData,
+    OwnedColVec, PgDatum, StrView, Uuid16, VEC_LEN, VecTag,
 };
 
 /// Child plan identifier in control-flow-inverted [`StepAction::NeedChildBatch`].
 pub type ChildId = u16;
 
 /// Deferred PostgreSQL expression identifier in [`StepAction::EvalPgExprBatch`].
-pub type ExprId = u16;
+pub(crate) type ExprId = u16;
 
 /// Guaranteed-deformed columnar batch pushed from a child plan into a Rust engine.
 ///
@@ -46,17 +46,6 @@ impl TupleBatch {
         }
     }
 
-    /// Constructs a batch with an explicit selection mask.
-    pub fn with_sel(cols: Vec<OwnedColVec>, sel: BatchSel) -> Self {
-        Self {
-            cols,
-            sel,
-            eof: false,
-            tids: None,
-            unit_id: 0,
-        }
-    }
-
     /// Constructs an EOF sentinel batch carrying zero rows.
     pub fn eof() -> Self {
         Self {
@@ -69,12 +58,12 @@ impl TupleBatch {
     }
 
     #[inline]
-    pub const fn n_raw(&self) -> u16 {
+    pub(crate) const fn n_raw(&self) -> u16 {
         self.sel.n_raw
     }
 
     #[inline]
-    pub const fn n_active(&self) -> u16 {
+    pub(crate) const fn n_active(&self) -> u16 {
         self.sel.n_active
     }
 
@@ -84,7 +73,7 @@ impl TupleBatch {
     }
 
     /// Reads one typed cell `(col_idx, row)` as a [`GroupVal`].
-    pub fn value_at(&self, col_idx: usize, row: usize) -> GroupVal {
+    pub(crate) fn value_at(&self, col_idx: usize, row: usize) -> GroupVal {
         let Some(col) = self.cols.get(col_idx) else {
             return GroupVal::Null;
         };
@@ -104,39 +93,6 @@ impl TupleBatch {
             cols.push(build_owned_col(tag, rows, c)?);
         }
         Ok(Self::new(cols, n as u16))
-    }
-
-    /// Extracts active rows of this batch into `Vec<Vec<GroupVal>>`.
-    pub fn to_rows(&self) -> Vec<Vec<GroupVal>> {
-        let ncols = self.cols.len();
-        let mut out = Vec::with_capacity(usize::from(self.sel.n_active));
-        for r in self.sel.iter() {
-            let row = usize::from(r);
-            let mut vals = Vec::with_capacity(ncols);
-            for c in 0..ncols {
-                vals.push(self.value_at(c, row));
-            }
-            out.push(vals);
-        }
-        out
-    }
-
-    /// Borrows this batch's owned columns into a temporary [`ScanBatch`] using caller-owned
-    /// `StrView` scratch buffers.
-    pub fn with_scan_batch<R, F>(&self, f: F) -> R
-    where
-        F: FnOnce(&mut ScanBatch<'_>) -> R,
-    {
-        let mut scratches: Vec<Vec<StrView<'_>>> =
-            (0..self.cols.len()).map(|_| Vec::new()).collect();
-        let bcols: Vec<BatchCol<'_>> = self
-            .cols
-            .iter()
-            .zip(scratches.iter_mut())
-            .map(|(oc, sc)| BatchCol::ready(oc.as_col_vec(sc)))
-            .collect();
-        let mut sb = ScanBatch::new(self.sel.clone(), bcols);
-        f(&mut sb)
     }
 
     /// Borrows this batch's owned columns as a slice of [`ColVec`].
@@ -194,17 +150,6 @@ impl PgExprResult {
             first_error: None,
         }
     }
-
-    pub fn raised(row: u32, sqlstate: impl Into<String>, msg: impl Into<String>) -> Self {
-        Self {
-            col: None,
-            first_error: Some(PgRaisedError {
-                row,
-                sqlstate: sqlstate.into(),
-                msg: msg.into(),
-            }),
-        }
-    }
 }
 
 /// Structured PostgreSQL data exception raised by an expression or operator on a surviving row.
@@ -213,18 +158,6 @@ pub struct PgRaisedError {
     pub row: u32,
     pub sqlstate: String,
     pub msg: String,
-}
-
-/// Updates `sel` from a new active bitmap, recounting active rows and clearing stale sparse `sel`.
-#[inline]
-pub fn apply_sel_mask(sel: &mut BatchSel, mut mask: BitMask2048) -> u16 {
-    mask.mask_tail(sel.n_raw);
-    let n_active = mask.popcount_prefix(sel.n_raw);
-    sel.mask = mask;
-    sel.n_active = n_active;
-    sel.all_active = n_active == sel.n_raw;
-    sel.has_sel = false;
-    n_active
 }
 
 /// Non-reentrant state-machine step output (Blueprint Section 2.2).
@@ -276,7 +209,7 @@ pub trait PollEngine {
 }
 
 /// Extracts a typed [`GroupVal`] from an [`OwnedColVec`] at `row`.
-pub fn owned_col_val_at(col: &OwnedColVec, row: usize) -> GroupVal {
+pub(crate) fn owned_col_val_at(col: &OwnedColVec, row: usize) -> GroupVal {
     let valid = row < usize::from(col.len) && col.valid.as_ref().is_none_or(|m| m.get(row));
     if !valid {
         return match &col.data {
@@ -351,7 +284,7 @@ pub fn owned_col_val_at(col: &OwnedColVec, row: usize) -> GroupVal {
 }
 
 /// Builds an [`OwnedColVec`] for column `col_idx` from row-major [`GroupVal`] rows.
-pub fn build_owned_col(
+pub(crate) fn build_owned_col(
     tag: VecTag,
     rows: &[Vec<GroupVal>],
     col_idx: usize,
@@ -449,76 +382,8 @@ fn collect_num_col<T: Copy>(
     )
 }
 
-pub(crate) fn encode_group_val_bytes(v: &GroupVal, canonical_hash: bool, out: &mut Vec<u8>) {
-    match v {
-        GroupVal::Null => out.push(0),
-        GroupVal::Bool(b) => {
-            out.push(1);
-            out.push(u8::from(*b));
-        }
-        GroupVal::I32(x) if canonical_hash => {
-            out.push(2);
-            out.extend_from_slice(&i64::from(*x).to_le_bytes());
-        }
-        GroupVal::I32(x) => {
-            out.push(2);
-            out.extend_from_slice(&x.to_le_bytes());
-        }
-        GroupVal::I64(x) => {
-            out.push(if canonical_hash { 2 } else { 3 });
-            out.extend_from_slice(&x.to_le_bytes());
-        }
-        GroupVal::I128 { val, scale } => {
-            out.push(if canonical_hash { 3 } else { 4 });
-            out.extend_from_slice(&scale.to_le_bytes());
-            out.extend_from_slice(&val.to_le_bytes());
-        }
-        GroupVal::Num256 { val, scale } => {
-            out.push(if canonical_hash { 4 } else { 5 });
-            out.extend_from_slice(&scale.to_le_bytes());
-            for w in val.0 {
-                out.extend_from_slice(&w.to_le_bytes());
-            }
-        }
-        GroupVal::Nan => out.push(if canonical_hash { 5 } else { 6 }),
-        GroupVal::F64(f) => {
-            out.push(if canonical_hash { 6 } else { 7 });
-            let bits = if !canonical_hash {
-                f.to_bits()
-            } else if f.is_nan() {
-                u64::MAX
-            } else if *f == 0.0 {
-                0.0f64.to_bits()
-            } else {
-                f.to_bits()
-            };
-            out.extend_from_slice(&bits.to_le_bytes());
-        }
-        GroupVal::Bytes(b) => {
-            out.push(if canonical_hash { 7 } else { 8 });
-            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
-            out.extend_from_slice(b);
-        }
-        GroupVal::Uuid(u) => {
-            out.push(if canonical_hash { 8 } else { 9 });
-            out.extend_from_slice(&u.hi.to_le_bytes());
-            out.extend_from_slice(&u.lo.to_le_bytes());
-        }
-        GroupVal::Interval(iv) => {
-            out.push(if canonical_hash { 9 } else { 10 });
-            out.extend_from_slice(&iv.month.to_le_bytes());
-            out.extend_from_slice(&iv.day.to_le_bytes());
-            out.extend_from_slice(&iv.time.to_le_bytes());
-        }
-        GroupVal::Datum(d) => {
-            out.push(if canonical_hash { 10 } else { 11 });
-            out.extend_from_slice(&(d.0 as u64).to_le_bytes());
-        }
-    }
-}
-
 /// Slices the next emission chunk starting at `cursor`, returning `(batch, next_cursor)`.
-pub fn next_emit_batch(
+pub(crate) fn next_emit_batch(
     rows: &[GroupRow],
     cursor: usize,
     emit_chunk_rows: usize,
@@ -530,26 +395,6 @@ pub fn next_emit_batch(
         .saturating_add(emit_chunk_rows.max(1))
         .min(rows.len());
     Some((EmitBatch::new(rows[cursor..end].to_vec()), end))
-}
-
-/// Validates and queues an awaited child batch for `PollEngine::push_child_batch`.
-pub fn accept_awaited_batch(
-    engine: &str,
-    awaiting: &mut Option<ChildId>,
-    pending: &mut Option<TupleBatch>,
-    child_id: ChildId,
-    batch: TupleBatch,
-) -> Result<(), SiftError> {
-    if let Some(expected) = *awaiting
-        && expected != child_id
-    {
-        return Err(SiftError::InvalidParam {
-            msg: format!("{engine} expected batch for child {expected}, got {child_id}"),
-        });
-    }
-    *awaiting = None;
-    *pending = Some(batch);
-    Ok(())
 }
 
 pub(crate) fn take_emit_chunk(
@@ -570,37 +415,6 @@ pub(crate) fn take_emit_chunk(
     }
     *rows_emitted = rows_emitted.saturating_add(batch.rows.len() as u64);
     Some(batch)
-}
-
-#[inline]
-pub(crate) fn cmp_nullable_order(
-    an: bool,
-    bn: bool,
-    nulls_first: bool,
-    desc: bool,
-    cmp_non_null: impl FnOnce() -> core::cmp::Ordering,
-) -> core::cmp::Ordering {
-    match (an, bn) {
-        (true, true) => core::cmp::Ordering::Equal,
-        (true, false) => {
-            if nulls_first {
-                core::cmp::Ordering::Less
-            } else {
-                core::cmp::Ordering::Greater
-            }
-        }
-        (false, true) => {
-            if nulls_first {
-                core::cmp::Ordering::Greater
-            } else {
-                core::cmp::Ordering::Less
-            }
-        }
-        (false, false) => {
-            let c = cmp_non_null();
-            if desc { c.reverse() } else { c }
-        }
-    }
 }
 
 fn group_val_as_i64(v: Option<&GroupVal>) -> i64 {
@@ -702,10 +516,4 @@ fn owned_col_data_from_rows(
             OwnedColData::Const(c)
         }
     })
-}
-
-/// Extracts a typed [`GroupVal`] from a borrowed [`ColVec`] at `row`.
-#[inline]
-pub fn col_vec_val_at(col: &ColVec<'_>, row: usize) -> GroupVal {
-    sift_agg_group::col_val_at(col, row)
 }

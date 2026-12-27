@@ -5,9 +5,8 @@
 //! `#![forbid(unsafe_code)]` Rust.
 
 use sift_abi::col::{SIFT_COLOP_CONTAINS, SIFT_COLOP_EQ, SIFT_COLOP_PREFIX};
-use std::collections::{HashMap, HashSet};
 
-use crate::engine_logic::{bytes_contains_subslice, dict_count_cmp_op};
+use crate::engine_logic::bytes_contains_subslice;
 
 /// Verdict codes matching `SiftF1Verdict`.
 pub const SF1V_NONE: i32 = 0;
@@ -19,17 +18,15 @@ pub const SF1P_NULL: i32 = 0;
 pub const SF1P_NOTNULL: i32 = 1;
 pub const SF1P_CMP: i32 = 2;
 pub const SF1P_ANY: i32 = 3;
-pub const SF1P_AND: i32 = 4;
-pub const SF1P_OR: i32 = 5;
-pub const SF1P_CAL: i32 = 6;
+pub(crate) const SF1P_CAL: i32 = 6;
 
 /// Comparison operator codes matching `SiftF1CmpOp`.
 pub const SF1O_LT: i32 = 1;
-pub const SF1O_LE: i32 = 2;
+pub(crate) const SF1O_LE: i32 = 2;
 pub const SF1O_EQ: i32 = 3;
 pub const SF1O_GE: i32 = 4;
-pub const SF1O_GT: i32 = 5;
-pub const SF1O_NE: i32 = 6;
+pub(crate) const SF1O_GT: i32 = 5;
+pub(crate) const SF1O_NE: i32 = 6;
 
 /// Aggregate kind codes matching `SiftAggKind`.
 pub use sift_abi::agg::{
@@ -43,9 +40,8 @@ pub const COLOP_CONTAINS: i32 = SIFT_COLOP_CONTAINS as i32;
 
 /// B-tree strategy numbers matching PostgreSQL `access/stratnum.h`.
 pub const BT_LESS: i32 = 1;
-pub const BT_LESS_EQUAL: i32 = 2;
-pub const BT_EQUAL: i32 = 3;
-pub const BT_GREATER_EQUAL: i32 = 4;
+pub(crate) const BT_LESS_EQUAL: i32 = 2;
+pub(crate) const BT_GREATER_EQUAL: i32 = 4;
 pub const BT_GREATER: i32 = 5;
 
 /// Zone read sentinel matching `SIFT_F1_ZONE_READ`.
@@ -53,7 +49,7 @@ pub const SIFT_F1_ZONE_READ: i32 = -2;
 
 #[inline]
 #[must_use]
-pub const fn cmp_holds(op: i32, c: i32) -> bool {
+pub(crate) const fn cmp_holds(op: i32, c: i32) -> bool {
     match op {
         SF1O_LT => c < 0,
         SF1O_LE => c <= 0,
@@ -67,7 +63,7 @@ pub const fn cmp_holds(op: i32, c: i32) -> bool {
 
 #[inline]
 #[must_use]
-pub const fn cmp_verdict(op: i32, v: i64, zmin: i64, zmax: i64, nnull: i64) -> i32 {
+pub(crate) const fn cmp_verdict(op: i32, v: i64, zmin: i64, zmax: i64, nnull: i64) -> i32 {
     let all = match op {
         SF1O_LT => zmax < v,
         SF1O_LE => zmax <= v,
@@ -94,7 +90,7 @@ pub const fn cmp_verdict(op: i32, v: i64, zmin: i64, zmax: i64, nnull: i64) -> i
 
 #[inline]
 #[must_use]
-pub fn any_verdict(set: &[i64], zmin: i64, zmax: i64, nnull: i64) -> i32 {
+pub(crate) fn any_verdict(set: &[i64], zmin: i64, zmax: i64, nnull: i64) -> i32 {
     let mut hits = false;
     let mut covers = false;
     for &x in set {
@@ -469,62 +465,4 @@ pub fn dict_count_implies(
         return (d_op == COLOP_EQ || d_op == COLOP_PREFIX) && bytes_contains_subslice(d_val, o_val);
     }
     o_op == d_op && o_val == d_val
-}
-
-/// Maps SQL operator name for `dc_bind` (re-exporting `dict_count_cmp_op`).
-#[must_use]
-pub fn resolve_dict_count_op(name: &[u8], is_c_collate: bool) -> i32 {
-    dict_count_cmp_op(name, is_c_collate)
-}
-
-/// Tracks per-segment fast-path outcomes (`answered` vs `read` fallback) for `Ktab` / `DictCount` / `RangeCount`.
-#[derive(Debug, Default)]
-pub struct SegFastTracker {
-    answered: HashSet<usize>,
-    read: HashSet<usize>,
-    range_read_sbs: HashMap<usize, HashSet<u32>>,
-}
-
-impl SegFastTracker {
-    /// Returns: `0` = unseen, `1` = already answered, `2` = fallback to read.
-    #[must_use]
-    pub fn probe(&self, seg_ptr: usize) -> i32 {
-        if self.read.contains(&seg_ptr) {
-            2
-        } else if self.answered.contains(&seg_ptr) {
-            1
-        } else {
-            0
-        }
-    }
-
-    pub fn record(&mut self, seg_ptr: usize, ok: bool) {
-        if ok {
-            self.answered.insert(seg_ptr);
-        } else {
-            self.read.insert(seg_ptr);
-        }
-    }
-
-    pub fn record_range(&mut self, seg_ptr: usize, ok: bool, read_sbs: &[u32]) {
-        if ok {
-            self.answered.insert(seg_ptr);
-            if !read_sbs.is_empty() {
-                self.range_read_sbs
-                    .insert(seg_ptr, read_sbs.iter().copied().collect());
-            }
-        } else {
-            self.read.insert(seg_ptr);
-        }
-    }
-
-    #[must_use]
-    pub fn range_unit_needs_read(&self, seg_ptr: usize, sb: u32) -> bool {
-        if self.read.contains(&seg_ptr) {
-            return true;
-        }
-        self.range_read_sbs
-            .get(&seg_ptr)
-            .is_some_and(|set| set.contains(&sb))
-    }
 }

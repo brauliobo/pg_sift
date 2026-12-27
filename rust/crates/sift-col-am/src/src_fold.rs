@@ -5,7 +5,7 @@
 use sift_host::SiftError;
 
 pub const VEC_WORDS: usize = 32;
-pub const MAX_COLS: usize = 256;
+pub(crate) const MAX_COLS: usize = 256;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum FoldRaiseKind {
@@ -32,12 +32,12 @@ pub struct FoldColEntry {
 
 impl FoldColEntry {
     #[inline]
-    pub fn only_gated(&self) -> bool {
+    pub(crate) fn only_gated(&self) -> bool {
         self.gates != 0 && !self.ungated && self.vatt_raises
     }
 
     #[inline]
-    pub fn add_gate(&mut self, gate: i32) {
+    pub(crate) fn add_gate(&mut self, gate: i32) {
         if gate > 0 {
             self.gates |= 1u64 << (gate - 1);
         } else {

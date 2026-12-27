@@ -109,7 +109,10 @@ pub trait ScopeCandidateHost {
 }
 
 /// Runs `compile_on` across all scope ordinals of one candidate source (`plan.c::compile_on`).
-pub fn drive_compile_on<H: ScopeCandidateHost>(host: &mut H, mode: ScopeCompileMode) -> bool {
+pub(crate) fn drive_compile_on<H: ScopeCandidateHost>(
+    host: &mut H,
+    mode: ScopeCompileMode,
+) -> bool {
     let mut ok = false;
     host.open_cand();
     let count = host.cand_scope_count();
@@ -143,7 +146,7 @@ pub fn drive_compile_on<H: ScopeCandidateHost>(host: &mut H, mode: ScopeCompileM
 }
 
 /// Runs `compile_relation_mode` over table + all indexes, keeping lowest candidate cost (`plan.c`).
-pub fn drive_compile_relation_mode<H: ScopeCandidateHost>(
+pub(crate) fn drive_compile_relation_mode<H: ScopeCandidateHost>(
     host: &mut H,
     mode: ScopeCompileMode,
 ) -> bool {

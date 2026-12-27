@@ -2,8 +2,8 @@
 //! arithmetic interval prover, index-advice unit mapping, hybrid member retry,
 //! star push clamping, series/semi helpers, and 3-valued unnest truth algebra.
 
-pub const GSET_ARITH_MAX_ABS: f64 = 1e100;
-pub const GSET_ARITH_MIN_NZ: f64 = 1e-100;
+pub(crate) const GSET_ARITH_MAX_ABS: f64 = 1e100;
+pub(crate) const GSET_ARITH_MIN_NZ: f64 = 1e-100;
 
 /// Interval magnitude bound for provably non-raising float8/numeric arithmetic
 /// (`src/agg/plan/gsets_safe.c`).

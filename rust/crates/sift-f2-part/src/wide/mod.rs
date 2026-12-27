@@ -3,28 +3,20 @@
 //! `src/col/f2/part/{wide.h,wide_int.h,wide.c,wide_write.c,dyn_part.c}`.
 
 mod read;
-mod write;
 
-pub use read::WidePart;
-pub use write::{WideWriteOpts, wide_should_write, write_wide_part};
+pub(crate) use read::WidePart;
 
-use sift_f2_wire::tags::SiftSectionTag;
-use sift_host::{RelHandle, SiftError};
-use sift_shred::{DynBuilder, DynConfig, DynPart, JsonbContainer, JsonbOwned};
+use sift_host::SiftError;
 
-use crate::container::{Part, SecInput};
-use crate::{PartHost, corrupt, invalid, le};
+use crate::{corrupt, invalid, le};
 
-pub const SIFT_WIDE_META_MAGIC: u32 = 0x5346_5750; // "SFWP"
-pub const SIFT_WIDE_STREAM_MAGIC: u32 = 0x5346_5753; // "SFWS"
-pub const SIFT_WIDE_IDX_MAGIC: u32 = 0x5346_5749; // "SFWI"
-pub const SIFT_WIDE_FORMAT_VER_1: u16 = 1;
-pub const SIFT_WIDE_FORMAT_VER_V2: u16 = 2;
-pub const SIFT_WIDE_FORMAT_VER: u16 = 3;
-pub const SIFT_WIDE_MIN_COLS: u16 = 32;
-pub const SIFT_WIDE_BLOCK_SIZE: u32 = 65_536;
-pub const SIFT_WIDE_DEFAULT_GRANULE_BYTES: u32 = 10 << 20;
-pub const SIFT_WIDE_STREAM_HDR: u32 = u32::MAX;
+pub(crate) const SIFT_WIDE_META_MAGIC: u32 = 0x5346_5750; // "SFWP"
+pub(crate) const SIFT_WIDE_STREAM_MAGIC: u32 = 0x5346_5753; // "SFWS"
+pub(crate) const SIFT_WIDE_IDX_MAGIC: u32 = 0x5346_5749; // "SFWI"
+pub(crate) const SIFT_WIDE_FORMAT_VER_1: u16 = 1;
+pub(crate) const SIFT_WIDE_FORMAT_VER: u16 = 3;
+pub(crate) const SIFT_WIDE_BLOCK_SIZE: u32 = 65_536;
+pub(crate) const SIFT_WIDE_STREAM_HDR: u32 = u32::MAX;
 
 /// 80-byte inline `SEC_WIDE_STREAMS` metadata header (`SiftWideMeta`).
 #[repr(C)]
@@ -130,7 +122,7 @@ impl SiftWideStreamLoc {
 /// 40-byte per-column stream header (`SFWS`, `SiftWideStreamHdr`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftWideStreamHdr {
+pub(crate) struct SiftWideStreamHdr {
     pub magic: u32,
     pub version: u16,
     pub pad: u16,
@@ -180,7 +172,7 @@ impl SiftWideStreamHdr {
 /// 24-byte 64 KiB block descriptor inside a wide stream (`SiftWideBlockDesc`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftWideBlockDesc {
+pub(crate) struct SiftWideBlockDesc {
     pub file_off: u64,
     pub comp_len: u32,
     pub raw_len: u32,
@@ -206,15 +198,6 @@ impl SiftWideBlockDesc {
             alg: le::u16_at(b, 20),
             flags: le::u16_at(b, 22),
         })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u64_at(dst, 0, self.file_off);
-        le::put_u32_at(dst, 8, self.comp_len);
-        le::put_u32_at(dst, 12, self.raw_len);
-        le::put_u32_at(dst, 16, self.crc32c);
-        le::put_u16_at(dst, 20, self.alg);
-        le::put_u16_at(dst, 22, self.flags);
     }
 }
 
@@ -358,7 +341,7 @@ impl SiftWideAdaptiveMark {
 /// 32-byte wide footer index header (`SFWI`, `WideIdxHdr`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct WideIdxHdr {
+pub(crate) struct WideIdxHdr {
     pub magic: u32,
     pub version: u16,
     pub pad: u16,
@@ -405,60 +388,8 @@ impl WideIdxHdr {
     }
 }
 
-/// Builds a `SEC_DYN_JSONB` (`0x0113`) section payload from raw JSONB documents
-/// using `sift-shred::DynBuilder` (`dyn_part.c`).
-pub fn build_dyn_jsonb_section(
-    cfg: DynConfig,
-    docs: &[Option<&JsonbOwned>],
-    zones_only: bool,
-) -> Result<Option<SecInput>, SiftError> {
-    if docs.is_empty() {
-        return Ok(None);
-    }
-    let mut b = DynBuilder::new(cfg);
-    let mut non_empty = 0usize;
-    for doc in docs {
-        if let Some(jb) = doc {
-            let bytes = jb.to_container_bytes()?;
-            let container = JsonbContainer::parse(&bytes)?;
-            b.add_jsonb(Some(&container))?;
-            non_empty += 1;
-        } else {
-            b.begin_row();
-            b.end_row();
-        }
-    }
-    if non_empty == 0 {
-        return Ok(None);
-    }
-    let dp = b.finish();
-    let wire = if zones_only {
-        dp.serialize_zones()
-    } else {
-        dp.serialize()
-    };
-    if wire.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(SecInput::new(SiftSectionTag::SecDynJsonb, wire)))
-}
-
-/// Reads and deserializes `SEC_DYN_JSONB` (`0x0113`) from an opened [`Part`].
-pub fn open_dyn_jsonb_section<H: PartHost>(
-    host: &H,
-    rel: RelHandle,
-    part: &Part,
-) -> Result<Option<DynPart>, SiftError> {
-    let Some(bytes) = part.read_section(host, rel, SiftSectionTag::SecDynJsonb as u16)? else {
-        return Ok(None);
-    };
-    let dp = DynPart::deserialize(&bytes)?;
-    Ok(Some(dp))
-}
-
 pub(crate) trait WideWireItem: Sized {
     const SIZE: usize;
-    fn encode_item(&self, dst: &mut [u8]);
     fn decode_item(src: &[u8]) -> Result<Self, SiftError>;
 }
 
@@ -466,9 +397,6 @@ macro_rules! impl_wide_item {
     ($($ty:ty),+ $(,)?) => {
         $(impl WideWireItem for $ty {
             const SIZE: usize = Self::WIRE_SIZE;
-            fn encode_item(&self, dst: &mut [u8]) {
-                self.encode(dst);
-            }
             fn decode_item(src: &[u8]) -> Result<Self, SiftError> {
                 Self::decode(src)
             }
@@ -484,13 +412,6 @@ impl_wide_item!(
     SiftWideAdaptiveMark,
 );
 
-pub(crate) fn encode_wide_items<T: WideWireItem>(dst: &mut [u8], pos: &mut usize, items: &[T]) {
-    for item in items {
-        item.encode_item(&mut dst[*pos..*pos + T::SIZE]);
-        *pos += T::SIZE;
-    }
-}
-
 pub(crate) fn decode_wide_items<T: WideWireItem>(
     blob: &[u8],
     pos: &mut usize,
@@ -503,3 +424,5 @@ pub(crate) fn decode_wide_items<T: WideWireItem>(
         .map(T::decode_item)
         .collect()
 }
+
+pub const SIFT_WIDE_MIN_COLS: u16 = 32;

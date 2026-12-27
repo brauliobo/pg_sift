@@ -11,16 +11,16 @@ use crate::vec::{BitMask2048, ColData, ColVec, DictView, STRVIEW_INLINE_MAX, vec
 
 /// Threshold at or below which `IntInSet` searches sorted values / uses SIMD `in_set_i64`
 /// (`SIFT_AGG_INSET_PLAIN = 16`).
-pub const INSET_PLAIN_LIMIT: usize = 16;
+pub(crate) const INSET_PLAIN_LIMIT: usize = 16;
 
 /// Sentinel marking an empty slot in `IntInSet`'s open-addressed hash table (`SIFT_AGG_INSET_EMPTY`).
-pub const INSET_EMPTY_SENTINEL: i64 = i64::MIN;
+pub(crate) const INSET_EMPTY_SENTINEL: i64 = i64::MIN;
 
 /// Maximum span for dense `i32` LUT evaluation (`4096`, matching `src/agg/filter/eval.c`).
-pub const INSET_DENSE_LUT_MAX_SPAN: u64 = 4096;
+pub(crate) const INSET_DENSE_LUT_MAX_SPAN: u64 = 4096;
 
 /// Maximum dictionary entries eligible for `Dict32` LUT evaluation (`4096`).
-pub const INSET_DICT_LUT_MAX: usize = 4096;
+pub(crate) const INSET_DICT_LUT_MAX: usize = 4096;
 
 /// Maximum words in `IntInSet`'s cache-resident blocked Bloom filter (2048 * 8 = 16 KiB).
 const BLOOM_MAX_WORDS: usize = 2048;
@@ -167,11 +167,6 @@ impl IntInSet {
         &self.vals
     }
 
-    #[inline]
-    pub const fn has_index(&self) -> bool {
-        self.table.is_some()
-    }
-
     /// Tests whether `v` is a member of this set (`member` in `src/agg/inset/filter.c`).
     #[inline]
     pub fn contains(&self, v: i64) -> bool {
@@ -198,51 +193,6 @@ impl IntInSet {
         }
         false
     }
-
-    /// Filters active rows in `mask` in place, retaining only non-NULL rows of `col`
-    /// whose value is in `self`. Returns the surviving active row count (`sift_agg_inset_filter`).
-    pub fn filter_mask(&self, col: &ColVec<'_>, mask: &mut BitMask2048, n_raw: u16) -> u16 {
-        let n = usize::from(n_raw.min(col.len));
-        let nw = vec_word_count(n as u16);
-        mask.mask_tail(n as u16);
-
-        if self.is_empty() {
-            *mask = BitMask2048::ZERO;
-            return 0;
-        }
-
-        // Vectorized SIMD fast path for <= 16 values on I64 / Num64 without NaN mask.
-        if self.vals.len() <= INSET_PLAIN_LIMIT
-            && !col.data.nan_mask().is_present()
-            && let ColData::I64(vals) | ColData::Num64 { vals, .. } = col.data
-        {
-            let mut tmp = BitMask2048::ZERO;
-            simd_agg::in_set_i64(&mut tmp.words[..nw], &vals[..n], &self.vals);
-            for w in 0..nw {
-                mask.words[w] &= col.valid.word(w) & tmp.words[w];
-            }
-            mask.mask_tail(n as u16);
-            return mask.popcount_prefix(n as u16);
-        }
-
-        for w in 0..nw {
-            let mut bits = mask.words[w];
-            let mut kept = 0u64;
-            while bits != 0 {
-                let tz = bits.trailing_zeros() as usize;
-                let bit = 1u64 << tz;
-                bits &= bits - 1;
-                let row = w * 64 + tz;
-                if let Some(v) = col.int_at(row)
-                    && self.contains(v)
-                {
-                    kept |= bit;
-                }
-            }
-            mask.words[w] = kept;
-        }
-        mask.popcount_prefix(n as u16)
-    }
 }
 
 /// Dense byte lookup table for narrow-span `i32` IN-sets (`span < 4096`).
@@ -253,7 +203,7 @@ pub struct DenseI32Lut {
 }
 
 impl DenseI32Lut {
-    pub fn try_build(sorted_vals: &[i32]) -> Option<Self> {
+    pub(crate) fn try_build(sorted_vals: &[i32]) -> Option<Self> {
         let (&first, &last) = (sorted_vals.first()?, sorted_vals.last()?);
         let span = (i64::from(last) - i64::from(first)) as u64;
         if span >= INSET_DENSE_LUT_MAX_SPAN {
@@ -324,33 +274,6 @@ impl InSet {
         }
     }
 
-    pub fn from_i64_with_nan(values: &[i64], has_null: bool, has_nan: bool) -> Self {
-        Self::I64 {
-            inner: IntInSet::build(values, None),
-            has_null,
-            has_nan,
-        }
-    }
-
-    pub fn from_i32(values: &[i32], has_null: bool) -> Self {
-        let mut sorted = values.to_vec();
-        sorted.sort_unstable();
-        sorted.dedup();
-        let lut = DenseI32Lut::try_build(&sorted);
-        let wide_index = if lut.is_none() && sorted.len() > INSET_PLAIN_LIMIT {
-            let widened: Vec<i64> = sorted.iter().map(|&x| i64::from(x)).collect();
-            Some(IntInSet::build(&widened, None))
-        } else {
-            None
-        };
-        Self::I32 {
-            sorted,
-            lut,
-            wide_index,
-            has_null,
-        }
-    }
-
     pub fn from_i128(values: &[i128], has_null: bool, has_nan: bool) -> Self {
         let mut sorted = values.to_vec();
         sorted.sort_unstable();
@@ -400,28 +323,6 @@ impl InSet {
             values,
             lookup,
             mask,
-            has_null,
-        }
-    }
-
-    pub fn from_dict_codes(raw: &[u32], has_null: bool) -> Self {
-        let mut codes = raw.to_vec();
-        codes.sort_unstable();
-        codes.dedup();
-        let max_code = codes.last().copied().unwrap_or(0) as usize;
-        let bitset = if codes.is_empty() || max_code > 65_535 {
-            Vec::new()
-        } else {
-            let mut bs = vec![0u64; (max_code >> 6) + 1];
-            for &c in &codes {
-                let ci = c as usize;
-                bs[ci >> 6] |= 1u64 << (ci & 63);
-            }
-            bs
-        };
-        Self::Dict32 {
-            codes,
-            bitset,
             has_null,
         }
     }
@@ -572,7 +473,7 @@ impl InSet {
     }
 
     #[inline]
-    pub fn contains_dict_code(&self, code: u32) -> bool {
+    pub(crate) fn contains_dict_code(&self, code: u32) -> bool {
         let Self::Dict32 { codes, bitset, .. } = self else {
             return false;
         };
@@ -587,7 +488,7 @@ impl InSet {
     }
 
     /// Tests row `row` of `col` for membership in `self` (`sift_in_set_has_row`).
-    pub fn contains_row(&self, col: &ColVec<'_>, row: usize) -> bool {
+    pub(crate) fn contains_row(&self, col: &ColVec<'_>, row: usize) -> bool {
         if col.nan_at(row) {
             return self.has_nan();
         }
@@ -618,7 +519,7 @@ impl InSet {
 
     /// Builds a per-code membership LUT for a `DictView` (`eval_dict32_lut` in `src/agg/filter/eval.c`).
     /// Returns `Some((lut, matches, first_match))` when `dict.len() <= 4096`.
-    pub fn build_dict_lut(&self, dict: DictView<'_>) -> Option<(Vec<u8>, usize, u32)> {
+    pub(crate) fn build_dict_lut(&self, dict: DictView<'_>) -> Option<(Vec<u8>, usize, u32)> {
         let n = dict.len();
         if n > INSET_DICT_LUT_MAX {
             return None;
@@ -646,7 +547,12 @@ impl InSet {
     /// Vectorized evaluation of `col IN self` / `col NOT IN self` into `out_mask`.
     /// Returns `Some(mask)` if handled by a vectorized fast path, or `None` to fall back
     /// to per-row evaluation.
-    pub fn try_eval_vec(&self, col: &ColVec<'_>, n_raw: u16, negate: bool) -> Option<BitMask2048> {
+    pub(crate) fn try_eval_vec(
+        &self,
+        col: &ColVec<'_>,
+        n_raw: u16,
+        negate: bool,
+    ) -> Option<BitMask2048> {
         let n = usize::from(n_raw.min(col.len));
         let nw = vec_word_count(n as u16);
 

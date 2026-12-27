@@ -34,24 +34,15 @@ pub mod spill_plan;
 pub mod twolevel;
 
 pub use distinct::{
-    BytesKeyOps, CanonF64KeyOps, DICTSEEN_MAX_BYTES, DICTSEEN_MAX_CODES, DISTINCT_MAX_LEVEL,
-    DictSeen, DictSrc, DistinctKey, DistinctSet, DistinctStats, DistinctTier, DistinctU64,
-    FUSED_MAX_ARMS, FusedDistinct, GenericInterner, KeyOps, TieredConfig, TieredSet,
+    DICTSEEN_MAX_BYTES, DICTSEEN_MAX_CODES, DictSeen, DictSrc, DistinctKey, DistinctSet,
+    DistinctU64, FusedDistinct,
 };
 pub use hash::{
-    canon_f64_bits, du64_mix, du64_pair_hash, hash_bytes, hash_inline_key, hash_lenpfx, hash_radix,
-    hash_salt, hash_wide_key, hash1, remix_level,
+    canon_f64_bits, du64_mix, du64_pair_hash, hash_bytes, hash_lenpfx, hash_radix, hash_salt, hash1,
 };
 pub use salted::{
-    AggSlot64, CTRL_DELETED, CTRL_EMPTY, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM,
-    HT_MIN_SLOTS, HT_NO_EXT, HtConfig, InlineKey16, SaltedHt, SaltedIter, SlotAgg, UpsertOutcome,
-    WideArena,
+    CTRL_EMPTY, HT_GROUP_WIDTH, HT_MAX_LOAD_DEN, HT_MAX_LOAD_NUM, HtConfig, InlineKey16, SaltedHt,
+    UpsertOutcome,
 };
-pub use spill::{
-    GroupSpill, GroupSpillIter, MemBufFile, MemSpillStore, RecShape, SPILL_MAX_DEPTH, SPILL_PARTS,
-    SPILL_STAGE_BYTES, SpillFile, SpillStats, SpillStore, spill_buffer_bytes,
-    spill_partitions_for_budget, spill_stage_cap,
-};
-pub use twolevel::{
-    TWOLEVEL_BITS, TWOLEVEL_BUCKETS, TWOLEVEL_THRESHOLD, TwoLevelHt, TwoLevelLoc, TwoLevelUpsert,
-};
+pub use spill::{GroupSpill, MemSpillStore, RecShape, SpillFile, SpillStore};
+pub use twolevel::{TWOLEVEL_THRESHOLD, TwoLevelHt, TwoLevelLoc, TwoLevelUpsert};

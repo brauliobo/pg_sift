@@ -172,27 +172,6 @@ pub fn plan_schedule_run(
     }
 }
 
-/// Enqueues claim slot `slot_idx` onto `owner`'s singly-linked list in `heads`/`tails`/`nexts`
-/// (`assign` in `schedule.c`). Returns `true` when the claim window reaches `cap` and must flush.
-pub fn enqueue_claim_slot(
-    heads: &mut [i32],
-    tails: &mut [i32],
-    nexts: &mut [i32],
-    owner: usize,
-    slot_idx: usize,
-    cap: usize,
-) -> bool {
-    nexts[slot_idx] = -1;
-    if heads[owner] < 0 {
-        heads[owner] = slot_idx as i32;
-    } else {
-        let prev_tail = tails[owner] as usize;
-        nexts[prev_tail] = slot_idx as i32;
-    }
-    tails[owner] = slot_idx as i32;
-    slot_idx + 1 >= cap
-}
-
 /// Clamped refresh telemetry fields (`sift_derived_report_telemetry`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ClampedTelemetry {
@@ -239,32 +218,6 @@ pub fn part_touches_tail(
     cut: u32,
 ) -> bool {
     header_blk >= cut || stream_tail_blocks > 0 || extlist_pages.iter().any(|&p| p >= cut)
-}
-
-/// Filters candidate tail parts touching `cut`, returning kept indices and
-/// `(want_data, want_meta)` totals (`filter_tail_parts` in `idle_tail.c`).
-pub fn filter_tail_parts_plan(
-    touches: &[bool],
-    want_blocks: &[u64],
-    extlist_counts: &[u32],
-    dir_meta: u32,
-) -> (Vec<usize>, u64, u32) {
-    let n = touches
-        .len()
-        .min(want_blocks.len())
-        .min(extlist_counts.len());
-    let mut kept = Vec::with_capacity(n);
-    let mut want_data = 0u64;
-    let mut want_meta = dir_meta;
-    for i in 0..n {
-        if !touches[i] {
-            continue;
-        }
-        kept.push(i);
-        want_data = want_data.saturating_add(want_blocks[i]);
-        want_meta = want_meta.saturating_add(1u32.saturating_add(extlist_counts[i]));
-    }
-    (kept, want_data, want_meta)
 }
 
 /// Precheck gate in `sift_derived_tail_cut` (`idle_tail.c`).

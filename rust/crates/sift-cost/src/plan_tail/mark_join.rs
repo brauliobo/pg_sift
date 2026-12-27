@@ -3,7 +3,7 @@
 use super::host::*;
 
 /// Extension op in `mark_join.c`: `unnest_sublink_left_join`.
-pub const MJ_EXT_UNNEST_LJ: u32 = 1;
+pub(crate) const MJ_EXT_UNNEST_LJ: u32 = 1;
 
 fn is_count_agg<H: PlanTailHost>(h: &H, a: u64) -> Result<bool, H::Error> {
     let a1 = h.read_aggref(a)?;
@@ -304,7 +304,11 @@ fn mark_query_walker<H: PlanTailHost>(
 }
 
 /// Entrypoint for `sift_agg_mark_join_unnest`.
-pub fn run_mark_join_unnest<H: PlanTailHost>(h: &H, q: u64, apply: bool) -> Result<bool, H::Error> {
+pub(crate) fn run_mark_join_unnest<H: PlanTailHost>(
+    h: &H,
+    q: u64,
+    apply: bool,
+) -> Result<bool, H::Error> {
     let qi = h.query_info(q)?;
     if (qi.flags & PT_QF_SELECT) == 0
         || (qi.flags & PT_QF_HAS_ROWMARKS) != 0

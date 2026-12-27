@@ -10,9 +10,8 @@
 use crate::gcache_engine::{F1FateMemo, PromoteCheckOutcome, SIFT_SB_PAGES};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 
-pub const SIFT_SEG_WBUF_SEALED: u8 = 3;
+pub(crate) const SIFT_SEG_WBUF_SEALED: u8 = 3;
 pub const SIFT_TBL_SEG_WBUF: u32 = 0x0100;
-pub const SIFT_COL_FORMAT_KINDS: u32 = 6;
 
 /// Minimal segment entry metadata for Format 1 directory orchestration.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -27,7 +26,7 @@ pub struct F1DirSegMeta {
 }
 
 /// Page record tuple `(off, flags, xmin, cmin)` returned by `read_sealed_page_recs`.
-pub type SealedRecTuple = (u16, u16, u32, u32);
+pub(crate) type SealedRecTuple = (u16, u16, u32, u32);
 /// Decoded sealed page metadata `(vblock, records)`.
 pub type SealedPageRecs = (u32, Vec<SealedRecTuple>);
 

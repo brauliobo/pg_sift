@@ -2,9 +2,7 @@
 
 use sift_host::SiftError;
 
-use crate::merge_policy::{
-    RunLimits, RunMetric, build_block_runs, build_group_end, build_group_runs,
-};
+use crate::merge_policy::{RunLimits, RunMetric, build_block_runs, build_group_runs};
 
 /// Level of a run that is never merged again.
 pub const SEALED_LEVEL: i32 = i32::MAX;
@@ -65,16 +63,4 @@ pub fn compact_runs<H: RunHost>(
         }
     }
     h.unpark()
-}
-
-/// The exclusive end of each segment's group of runs.
-#[must_use]
-pub fn group_ends(runs: &[RunMetric], lim: RunLimits) -> Vec<usize> {
-    let mut ends = Vec::new();
-    let mut first = 0;
-    while first < runs.len() {
-        first = build_group_end(runs, first, lim).max(first + 1);
-        ends.push(first);
-    }
-    ends
 }

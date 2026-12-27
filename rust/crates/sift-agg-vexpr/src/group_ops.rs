@@ -35,10 +35,10 @@ const FSUM_FLAG_MASK: u64 = 15u64 << FSUM_FLAG_SHIFT;
 
 const ORD_SIGN64: u64 = 1u64 << 63;
 
-pub const SET_INIT_SLOTS: u32 = 64;
+pub(crate) const SET_INIT_SLOTS: u32 = 64;
 pub const SET_PRESIZE_MAX: u64 = 131_072;
 pub const SET_FILTERED_PRESIZE_MAX: u64 = 16_384;
-pub const VEC_LEN: u64 = 2048;
+pub(crate) const VEC_LEN: u64 = 2048;
 
 /// Safe mirror of `AggAcc` (`src/agg/ffi.h`).
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -75,7 +75,7 @@ pub enum AccOp {
 }
 
 #[inline]
-pub const fn kind_base(kind: u32) -> u32 {
+pub(crate) const fn kind_base(kind: u32) -> u32 {
     match kind {
         SAGG_SUM_DISTINCT => SAGG_SUM,
         SAGG_AVG_DISTINCT => SAGG_AVG,
@@ -92,7 +92,7 @@ pub const fn kind_distinct(kind: u32) -> bool {
 }
 
 #[inline]
-pub const fn kind_valued(kind: u32) -> bool {
+pub(crate) const fn kind_valued(kind: u32) -> bool {
     matches!(kind, SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT)
 }
 
@@ -107,7 +107,7 @@ pub const fn is_text_oid(typid: u32) -> bool {
 }
 
 #[inline]
-pub const fn is_f64_oid(typid: u32) -> bool {
+pub(crate) const fn is_f64_oid(typid: u32) -> bool {
     matches!(typid, PG_FLOAT4OID | PG_FLOAT8OID)
 }
 
@@ -216,7 +216,7 @@ pub fn f8_takes(x: f64, cur: f64, is_min: bool) -> bool {
 
 /// Folds two NaNs according to `nan_next_mask` (`sift_nan_fold`).
 #[inline]
-pub fn nan_fold(nan_next_mask: u8, prev: f64, next: f64) -> f64 {
+pub(crate) fn nan_fold(nan_next_mask: u8, prev: f64, next: f64) -> f64 {
     let bit = 2 * u8::from(f8_is_signaling(prev)) + u8::from(f8_is_signaling(next));
     let keep_prev = prev.is_nan() && (!next.is_nan() || ((nan_next_mask >> bit) & 1) == 0);
     f8_quiet(if keep_prev { prev } else { next })
@@ -260,7 +260,7 @@ pub fn acc_add_i128(a: &mut Acc, x: i128) {
 
 /// Adds signed 192-bit integer `(l2, l1, l0)` into `a` (`acc_wide_add`).
 #[inline]
-pub fn acc_wide_add(a: &mut Acc, l0: u64, l1: u64, l2: i64) -> Result<(), FoldErr> {
+pub(crate) fn acc_wide_add(a: &mut Acc, l0: u64, l1: u64, l2: i64) -> Result<(), FoldErr> {
     if a.aux == AGGW_NAN {
         return Ok(());
     }
@@ -603,7 +603,7 @@ pub fn spec_count_only(
 
 /// Computes available non-distinct group budget (`g->budget - g->dist_budget`).
 #[inline]
-pub const fn avail_group_budget(budget: u64, dist_budget: u64) -> u64 {
+pub(crate) const fn avail_group_budget(budget: u64, dist_budget: u64) -> u64 {
     budget.saturating_sub(dist_budget)
 }
 

@@ -76,42 +76,6 @@ pub struct ColDef {
 }
 
 impl ColDef {
-    pub fn scalar(name: impl Into<String>, store: ColStore, col_type: ColType) -> Self {
-        Self {
-            name: name.into(),
-            path: None,
-            parent: None,
-            kind: ColKind::Scalar,
-            store,
-            col_type,
-            scale: 0,
-            lane: 0,
-            flags: 0,
-            is_map_key: false,
-        }
-    }
-
-    pub fn shredded(
-        name: impl Into<String>,
-        path: impl Into<String>,
-        parent: Option<usize>,
-        store: ColStore,
-        col_type: ColType,
-    ) -> Self {
-        Self {
-            name: name.into(),
-            path: Some(path.into()),
-            parent,
-            kind: ColKind::Scalar,
-            store,
-            col_type,
-            scale: 0,
-            lane: 0,
-            flags: 0,
-            is_map_key: false,
-        }
-    }
-
     pub fn group(name: impl Into<String>, path: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -128,7 +92,7 @@ impl ColDef {
     }
 
     #[inline]
-    pub fn has_path(&self) -> bool {
+    pub(crate) fn has_path(&self) -> bool {
         self.path.as_deref().is_some_and(|p| !p.is_empty())
     }
 
@@ -230,7 +194,7 @@ fn path_matches(leaf: &ColDef, group: Option<&str>, name: &str) -> bool {
 }
 
 /// Finds a scalar non-derived leaf under `parent` (`find_leaf`).
-pub fn find_leaf(base: &ColSchema, parent: Option<usize>, name: &str) -> Option<usize> {
+pub(crate) fn find_leaf(base: &ColSchema, parent: Option<usize>, name: &str) -> Option<usize> {
     if name.is_empty() {
         return None;
     }
@@ -279,7 +243,7 @@ pub fn filter_kind(d: &ColDef) -> Option<DimKind> {
 }
 
 /// True when a column leaf supports numeric preagg measures (`numeric_leaf`).
-pub fn numeric_leaf(leaf: &ColDef) -> bool {
+pub(crate) fn numeric_leaf(leaf: &ColDef) -> bool {
     !leaf.is_wide()
         && matches!(
             leaf.col_type,

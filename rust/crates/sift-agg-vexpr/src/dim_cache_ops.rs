@@ -6,20 +6,17 @@
 
 use std::fmt::Write as _;
 
-/// Plan node classification tags exchanged with the thin PG host in `src/agg/dim_cache.c`.
-pub const PLAN_KIND_UNSUPPORTED: i32 = 0;
-pub const PLAN_KIND_SCAN: i32 = 1;
-pub const PLAN_KIND_UNARY_OUTER: i32 = 2;
-pub const PLAN_KIND_SUBQUERY_SCAN: i32 = 3;
-pub const PLAN_KIND_BITMAP_HEAP: i32 = 4;
-pub const PLAN_KIND_APPEND: i32 = 5;
-pub const PLAN_KIND_MERGE_APPEND: i32 = 6;
-pub const PLAN_KIND_JOIN: i32 = 7;
+pub(crate) const PLAN_KIND_SCAN: i32 = 1;
+pub(crate) const PLAN_KIND_UNARY_OUTER: i32 = 2;
+pub(crate) const PLAN_KIND_SUBQUERY_SCAN: i32 = 3;
+pub(crate) const PLAN_KIND_BITMAP_HEAP: i32 = 4;
+pub(crate) const PLAN_KIND_APPEND: i32 = 5;
+pub(crate) const PLAN_KIND_MERGE_APPEND: i32 = 6;
+pub(crate) const PLAN_KIND_JOIN: i32 = 7;
 
-pub const BMAP_KIND_UNSUPPORTED: i32 = 0;
-pub const BMAP_KIND_INDEX: i32 = 1;
-pub const BMAP_KIND_AND: i32 = 2;
-pub const BMAP_KIND_OR: i32 = 3;
+pub(crate) const BMAP_KIND_INDEX: i32 = 1;
+pub(crate) const BMAP_KIND_AND: i32 = 2;
+pub(crate) const BMAP_KIND_OR: i32 = 3;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum DimCacheRefuse {
@@ -316,7 +313,7 @@ pub trait DimPlanHost {
 }
 
 /// Walks a bitmap index/and/or subtree (`collect_bitmap_plan`).
-pub fn collect_bitmap_plan<H: DimPlanHost>(
+pub(crate) fn collect_bitmap_plan<H: DimPlanHost>(
     h: &mut H,
     ps: usize,
     id: &mut String,

@@ -7,17 +7,9 @@ pub mod analyze;
 pub mod match_doc;
 pub mod parse;
 
-pub use analyze::{
-    AnalyzeHooks, analyze_query, analyze_query_with_hooks, weigh_fields, weigh_fields_checked,
-};
-pub use match_doc::{
-    DocView, fuzzy_dead_prefix, leaf_match, lev_within, lev_within_u32, match_doc,
-    prefix_of_hashed_bytes, wild_match,
-};
-pub use parse::{
-    QueryLimits, canon_pattern, deparse_query, deparse_query_with_fmt, parse_any, parse_query,
-    parse_query_bytes_with_limits,
-};
+pub use analyze::{AnalyzeHooks, analyze_query_with_hooks, weigh_fields_checked};
+pub use match_doc::{fuzzy_dead_prefix, lev_within_u32, prefix_of_hashed_bytes, wild_match};
+pub use parse::{QueryLimits, deparse_query_with_fmt, parse_query_bytes_with_limits};
 
 use crate::dict::nfa::Nfa;
 
@@ -88,13 +80,13 @@ impl QNode {
         }
     }
 
-    pub fn new_not(child: QNode, loc: usize) -> Self {
+    pub(crate) fn new_not(child: QNode, loc: usize) -> Self {
         let mut n = Self::new(QKind::Not, loc);
         n.children.push(child);
         n
     }
 
-    pub fn prepare_fuzzy(&mut self) {
+    pub(crate) fn prepare_fuzzy(&mut self) {
         if let Ok(s) = std::str::from_utf8(&self.text) {
             let mut chars = s.chars();
             if let Some(first) = chars.next() {

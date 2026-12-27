@@ -12,7 +12,7 @@ pub use sift_abi::col::{
     SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE,
 };
 
-pub const SIFT_ELEM_KIND_ABSENT: i64 = 0;
+pub(crate) const SIFT_ELEM_KIND_ABSENT: i64 = 0;
 pub use sift_abi::agg::ELEMENT_VALUE as SIFT_ELEM_KIND_VALUE;
 pub const SIFT_ELEM_KIND_JNULL: i64 = 7;
 

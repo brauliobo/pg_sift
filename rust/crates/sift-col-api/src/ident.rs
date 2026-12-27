@@ -7,8 +7,6 @@ use sift_abi::format::SIFT_KEY_ORDER_MAX;
 pub use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 use sift_host::SiftError;
 
-use crate::schema::{ColDef, ColSchema};
-
 /// Reads one name from an option list up to any byte in `stops` (or end of string),
 /// mirroring `sift_ident_take` in `src/col/api/ident.c`.
 ///
@@ -95,13 +93,6 @@ pub fn parse_ident_list(opt: &str) -> Result<(bool, Vec<String>), SiftError> {
     Ok((automatic, out))
 }
 
-/// Checks whether an option list (`"a, b"` or `"auto: a, b"`) names `target`.
-pub fn ident_list_has(list: &str, target: &str) -> bool {
-    parse_ident_list(list)
-        .map(|(_, names)| names.iter().any(|n| n == target))
-        .unwrap_or(false)
-}
-
 /// Quotes an identifier when it contains spaces, commas, quotes, or semicolons.
 pub fn format_ident(name: &str) -> String {
     let needs_quote = name.is_empty()
@@ -123,66 +114,6 @@ pub fn format_ident(name: &str) -> String {
     out
 }
 
-/// Formats `"the sift_col column \"name\", path p"` for diagnostic messages (`sift_cleaf_label`).
-pub fn format_leaf_label(def: Option<&ColDef>) -> String {
-    match def {
-        Some(d) => match d.name.as_deref() {
-            Some(name) if !d.path.is_empty() => {
-                format!("the sift_col column \"{name}\", path {}", d.path)
-            }
-            Some(name) => format!("the sift_col column \"{name}\""),
-            None => "a sift_col column".to_owned(),
-        },
-        None => "a sift_col column".to_owned(),
-    }
-}
-
-/// Resolves a comma-separated option list against `schema` (or syntax-checks if `schema` is `None`),
-/// setting `selected[col_id] = true` for each matched leaf (`sift_cpagg_leaf_list`).
-pub fn resolve_leaf_list<F>(
-    opt: &str,
-    schema: Option<&ColSchema>,
-    names: &[&str],
-    selected: &mut [bool],
-    mut ok: F,
-    bad_reason: &str,
-) -> Result<(), SiftError>
-where
-    F: FnMut(&ColSchema, &ColDef) -> bool,
-{
-    let (_, items) = parse_ident_list(opt)?;
-    let Some(sc) = schema else {
-        return Ok(());
-    };
-    if selected.len() < sc.ncols() {
-        return Err(SiftError::InvalidParam {
-            msg: "leaf selection buffer smaller than schema".to_owned(),
-        });
-    }
-    for item in items {
-        let mut matched = None;
-        for (i, def) in sc.cols.iter().enumerate() {
-            let col_name = names.get(i).copied().or(def.name.as_deref()).unwrap_or("");
-            if col_name == item || (!def.path.is_empty() && def.path == item) {
-                matched = Some(i);
-                break;
-            }
-        }
-        let Some(idx) = matched else {
-            return Err(SiftError::InvalidParam {
-                msg: format!("column \"{item}\" is not a leaf of the index"),
-            });
-        };
-        if !ok(sc, &sc.cols[idx]) {
-            return Err(SiftError::InvalidParam {
-                msg: format!("column \"{item}\" {bad_reason}"),
-            });
-        }
-        selected[idx] = true;
-    }
-    Ok(())
-}
-
 /// One parsed entry of `key_order` (`SiftKeyOrderItem`).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KeyOrderItem {
@@ -190,17 +121,7 @@ pub struct KeyOrderItem {
     pub flags: u8,
 }
 
-impl KeyOrderItem {
-    #[inline]
-    pub const fn is_desc(&self) -> bool {
-        (self.flags & (SIFT_KEY_DESC as u8)) != 0
-    }
-
-    #[inline]
-    pub const fn is_nulls_first(&self) -> bool {
-        (self.flags & (SIFT_KEY_NULLS_FIRST as u8)) != 0
-    }
-}
+impl KeyOrderItem {}
 
 /// Parses `key_order` (`"name [ASC | DESC] [NULLS FIRST | NULLS LAST], ..."`).
 ///
@@ -278,57 +199,4 @@ pub fn parse_key_order(text: &str, table: bool) -> Result<Vec<KeyOrderItem>, Sif
         rest = &after_name[comma_pos + 1..];
     }
     Ok(items)
-}
-
-/// Parses `fk -> [schema.]table(...)` up to the opening `(`, returning
-/// `(fk, schema, table, rest)`.
-pub fn parse_fk_target(
-    input: &str,
-    missing_arrow_msg: impl FnOnce() -> String,
-) -> Result<(String, Option<String>, String, &str), SiftError> {
-    let (fk, after_fk) = ident_take(input, "- \t\r\n")?;
-    let after_arrow = after_fk
-        .trim_start()
-        .strip_prefix("->")
-        .ok_or_else(|| SiftError::InvalidParam {
-            msg: missing_arrow_msg(),
-        })?
-        .trim_start();
-    let (first, after_first) = ident_take(after_arrow, ".(")?;
-    let (schema, table, rest) = if let Some(after_dot) = after_first.strip_prefix('.') {
-        let (tbl, next) = ident_take(after_dot, "(")?;
-        (Some(first), tbl, next)
-    } else {
-        (None, first, after_first)
-    };
-    Ok((fk, schema, table, rest))
-}
-
-/// Splits a semicolon-delimited option value into trimmed non-empty entries,
-/// treating empty or `"off"` values as empty and enforcing an optional `max`.
-pub fn parse_semicolon_list<T>(
-    input: &str,
-    max: Option<(usize, &str)>,
-    mut parse: impl FnMut(&str) -> Result<T, SiftError>,
-) -> Result<Vec<T>, SiftError> {
-    let trimmed = input.trim();
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("off") {
-        return Ok(Vec::new());
-    }
-    let mut out = Vec::new();
-    for raw in trimmed.split(';') {
-        let entry = raw.trim();
-        if entry.is_empty() {
-            continue;
-        }
-        if let Some((limit, msg)) = max
-            && out.len() >= limit
-        {
-            return Err(SiftError::InvalidParam {
-                msg: msg.to_owned(),
-            });
-        }
-        out.push(parse(entry)?);
-    }
-    Ok(out)
 }

@@ -100,6 +100,7 @@ pub fn key_marks_aux_bytes(buf: &[u8]) -> u64 {
 
 /// Builder for `SEC_KEY_MARKS` v1 and Format 2.5 v2 (`SiftKeyMarksBuilder`).
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct KeyMarksBuilder {
     spec: SiftKeySpec,
     has_hi: bool,
@@ -137,101 +138,6 @@ impl KeyMarksBuilder {
             sub_off: vec![0],
             sub_bytes: Vec::new(),
         })
-    }
-
-    /// Enables Format 2.5 v2 256-row sub-granule marks (`sift_key_marks_enable_subgran`).
-    /// Requires `has_hi == true`. `time_col` is `1 + leaf_idx` or `0` for no time bounds.
-    pub fn enable_subgran(&mut self, time_col: u16) {
-        if !self.has_hi {
-            return;
-        }
-        self.has_sub = true;
-        self.sub_time_col = time_col;
-        self.sub_stride = key_marks_sub_stride(self.spec.key_bytes, time_col);
-    }
-
-    /// Drops v2 sub-granule marks if their encoded size exceeds `max_sub_bytes`
-    /// (`sift_key_marks_cap_subgran`).
-    pub fn cap_subgran(&mut self, max_sub_bytes: u64) {
-        if !self.has_sub {
-            return;
-        }
-        let sub_bytes = (SiftKeySubMarksHdr::WIRE_SIZE as u64)
-            + key_marks_sub_off_bytes(self.ngranules)
-            + u64::from(self.nsub) * u64::from(self.sub_stride);
-        if sub_bytes > max_sub_bytes {
-            self.has_sub = false;
-        }
-    }
-
-    /// Applies the Format 2.5 10% sub-granule size cap relative to `part_bytes`.
-    pub fn cap_subgran_10pct(&mut self, part_bytes: u64) {
-        self.cap_subgran(part_bytes / 10);
-    }
-
-    /// Appends one 256-row sub-granule mark (`sift_key_marks_add_sub`).
-    pub fn add_sub(
-        &mut self,
-        first: &[SiftKeyVal<'_>],
-        last: &[SiftKeyVal<'_>],
-        time_min: i64,
-        time_max: i64,
-    ) -> Result<(), SiftError> {
-        if !self.has_sub {
-            return Ok(());
-        }
-        let kb = usize::from(self.spec.key_bytes);
-        let start = self.sub_bytes.len();
-        self.sub_bytes.resize(start + (self.sub_stride as usize), 0);
-        let (_, cut_lo) =
-            encode_key_tuple(&self.spec, first, &mut self.sub_bytes[start..start + kb])?;
-        let (_, cut_hi) = encode_key_tuple(
-            &self.spec,
-            last,
-            &mut self.sub_bytes[start + kb..start + kb * 2],
-        )?;
-        if self.sub_time_col > 0 {
-            le::put_i64_at(&mut self.sub_bytes, start + kb * 2, time_min);
-            le::put_i64_at(&mut self.sub_bytes, start + kb * 2 + 8, time_max);
-        }
-        self.exact &= !(cut_lo || cut_hi);
-        self.nsub = self.nsub.checked_add(1).ok_or_else(|| SiftError::Limit {
-            msg: "sub-granule mark count overflow".to_owned(),
-            detail: String::new(),
-            hint: "Use smaller parts.".to_owned(),
-        })?;
-        Ok(())
-    }
-
-    /// Appends one pre-encoded 256-row sub-granule mark.
-    pub fn add_sub_raw(
-        &mut self,
-        first_key: &[u8],
-        last_key: &[u8],
-        time_min: i64,
-        time_max: i64,
-        cut: bool,
-    ) -> Result<(), SiftError> {
-        if !self.has_sub {
-            return Ok(());
-        }
-        let kb = usize::from(self.spec.key_bytes);
-        if first_key.len() != kb || last_key.len() != kb {
-            return Err(SiftError::InvalidParam {
-                msg: format!("raw sub-granule key must be {kb} bytes"),
-            });
-        }
-        let start = self.sub_bytes.len();
-        self.sub_bytes.resize(start + (self.sub_stride as usize), 0);
-        self.sub_bytes[start..start + kb].copy_from_slice(first_key);
-        self.sub_bytes[start + kb..start + kb * 2].copy_from_slice(last_key);
-        if self.sub_time_col > 0 {
-            le::put_i64_at(&mut self.sub_bytes, start + kb * 2, time_min);
-            le::put_i64_at(&mut self.sub_bytes, start + kb * 2 + 8, time_max);
-        }
-        self.exact &= !cut;
-        self.nsub += 1;
-        Ok(())
     }
 
     /// Appends one granule's `(first, last)` mark (`sift_key_marks_add`).

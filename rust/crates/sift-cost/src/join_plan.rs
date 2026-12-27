@@ -20,21 +20,21 @@ pub const ROLE_NONE: i32 = -3;
 
 /// `JoinDimIr::flags` bits.
 pub const JDF_HAS_ON: u32 = 1 << 0;
-pub const JDF_LATERAL: u32 = 1 << 1;
+pub(crate) const JDF_LATERAL: u32 = 1 << 1;
 pub const JDF_CLOSING: u32 = 1 << 2;
 pub const JDF_IS_BASEREL: u32 = 1 << 3;
 pub const JDF_REL_OK: u32 = 1 << 4;
-pub const JDF_PUSH_SMALL_SIDE: u32 = 1 << 5;
+pub(crate) const JDF_PUSH_SMALL_SIDE: u32 = 1 << 5;
 pub const JDF_KEY_NEEDS_LOOKUP: u32 = 1 << 6;
 
 /// `JoinShapeIr::flags` bits.
 pub const JSF_SEMI: u32 = 1 << 0;
-pub const JSF_HAS_SUB_QUAL: u32 = 1 << 1;
+pub(crate) const JSF_HAS_SUB_QUAL: u32 = 1 << 1;
 pub const JSF_HAS_RESID: u32 = 1 << 2;
-pub const JSF_HAS_SPLITS: u32 = 1 << 3;
-pub const JSF_HAS_TEST_DIMS: u32 = 1 << 4;
-pub const JSF_HAS_PREAGG: u32 = 1 << 5;
-pub const JSF_ROWS: u32 = 1 << 6;
+pub(crate) const JSF_HAS_SPLITS: u32 = 1 << 3;
+pub(crate) const JSF_HAS_TEST_DIMS: u32 = 1 << 4;
+pub(crate) const JSF_HAS_PREAGG: u32 = 1 << 5;
+pub(crate) const JSF_ROWS: u32 = 1 << 6;
 pub const JSF_HAS_AGGS: u32 = 1 << 7;
 pub const JSF_ELEM_NEST_OK: u32 = 1 << 8;
 pub const JSF_OUTER_COVERED_OK: u32 = 1 << 9;
@@ -57,18 +57,11 @@ impl RelMask {
     }
 
     #[inline]
-    pub const fn is_member(&self, rti: u32) -> bool {
+    pub(crate) const fn is_member(&self, rti: u32) -> bool {
         if rti >= 256 {
             return false;
         }
         ((self.w[(rti >> 6) as usize] >> (rti & 63)) & 1) != 0
-    }
-
-    #[inline]
-    pub fn add_member(&mut self, rti: u32) {
-        if rti < 256 {
-            self.w[(rti >> 6) as usize] |= 1u64 << (rti & 63);
-        }
     }
 
     #[inline]
@@ -122,16 +115,16 @@ impl RelMask {
     }
 
     #[inline]
-    pub const fn is_singleton(&self) -> bool {
+    pub(crate) const fn is_singleton(&self) -> bool {
         self.count() == 1
     }
 
     #[inline]
-    pub const fn is_multiple(&self) -> bool {
+    pub(crate) const fn is_multiple(&self) -> bool {
         self.count() >= 2
     }
 
-    pub fn for_each(&self, mut f: impl FnMut(u32)) {
+    pub(crate) fn for_each(&self, mut f: impl FnMut(u32)) {
         for (wi, &word_init) in self.w.iter().enumerate() {
             let mut word = word_init;
             while word != 0 {
@@ -169,12 +162,12 @@ pub struct JoinShapeIr {
 
 impl JoinShapeIr {
     #[inline]
-    pub fn nd_usize(&self) -> usize {
+    pub(crate) fn nd_usize(&self) -> usize {
         (self.nd as usize).min(STAR_MAX_DIMS)
     }
 
     #[inline]
-    pub fn eff_nmain(&self) -> usize {
+    pub(crate) fn eff_nmain(&self) -> usize {
         let nd = self.nd_usize();
         if (self.flags & (JSF_SEMI | JSF_HAS_TEST_DIMS)) != 0 {
             (self.nmain as usize).min(nd)
@@ -252,7 +245,7 @@ impl JoinShapeIr {
     }
 
     /// True when every relation in `rels` is fact, elem, or an INNER dim (`computed_class_ok`).
-    pub fn computed_class_ok(&self, rels: &RelMask) -> bool {
+    pub(crate) fn computed_class_ok(&self, rels: &RelMask) -> bool {
         let mut ok = true;
         rels.for_each(|rti| {
             let r = self.role_of_rel(rti);
@@ -264,7 +257,7 @@ impl JoinShapeIr {
     }
 
     /// Last dimension index whose rels overlap `rels`, or `-1` (`dim_of_rels`).
-    pub fn dim_of_rels(&self, rels: &RelMask) -> i32 {
+    pub(crate) fn dim_of_rels(&self, rels: &RelMask) -> i32 {
         let mut last = -1i32;
         for i in 0..self.nd_usize() {
             if self.dims[i].rels.overlaps(rels) {
@@ -275,7 +268,7 @@ impl JoinShapeIr {
     }
 
     /// True if any semi/anti dimension overlaps `rels` (`matches_once`).
-    pub fn matches_once(&self, rels: &RelMask) -> bool {
+    pub(crate) fn matches_once(&self, rels: &RelMask) -> bool {
         for i in 0..self.nd_usize() {
             if mode_filters(self.dims[i].mode) && self.dims[i].rels.overlaps(rels) {
                 return true;
@@ -285,7 +278,7 @@ impl JoinShapeIr {
     }
 
     /// Dimension index an ON clause belongs to, or `-1` (`on_dim`).
-    pub fn on_dim(&self, req: &RelMask, clause: &RelMask, outer: &RelMask) -> i32 {
+    pub(crate) fn on_dim(&self, req: &RelMask, clause: &RelMask, outer: &RelMask) -> i32 {
         let req_d = self.dim_of_rels(req);
         let mut last = if !outer.is_empty() {
             self.dim_of_rels(&req.difference(outer))
@@ -313,7 +306,7 @@ impl JoinShapeIr {
 
     /// Preserved RIGHT/FULL join a pushed-down filter belongs under (`preserved_over`).
     /// Returns `-1` for none, `-2` if a later dim is needed, else dim index.
-    pub fn preserved_over(&self, req: &RelMask, clause: &RelMask) -> i32 {
+    pub(crate) fn preserved_over(&self, req: &RelMask, clause: &RelMask) -> i32 {
         let need = self.dim_of_rels(clause);
         if clause.is_empty() {
             return -1;
@@ -434,7 +427,7 @@ pub fn eval_equivalence_class(
 
 /// Checks clause level eligibility (`sift_agg_join_clause_level_ok`).
 #[inline]
-pub const fn join_clause_level_ok(is_pushed_down: bool, mode: u8) -> bool {
+pub(crate) const fn join_clause_level_ok(is_pushed_down: bool, mode: u8) -> bool {
     mode == MODE_SEMI_EQUI || is_pushed_down == (mode == MODE_INNER_EQUI)
 }
 

@@ -235,7 +235,7 @@ impl TwoSharedCacheState {
 
 /// Matches `sift_two_cov_hash` in `src/agg/unnest/cells_two.h`.
 #[inline]
-pub fn cov_hash(part_gen: u64, granule: u32) -> u32 {
+pub(crate) fn cov_hash(part_gen: u64, granule: u32) -> u32 {
     let mut x = part_gen ^ u64::from(granule).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     x ^= x >> 30;
     x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);

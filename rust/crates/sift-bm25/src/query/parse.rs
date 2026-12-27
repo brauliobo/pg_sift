@@ -34,7 +34,7 @@ impl Default for QueryLimits {
 }
 
 /// Formats a floating-point limit matching C `printf("%g")` (e.g. `1e+18`).
-pub fn fmt_limit_g(v: f64) -> String {
+pub(crate) fn fmt_limit_g(v: f64) -> String {
     if v == 1e18 {
         return "1e+18".to_owned();
     }
@@ -162,7 +162,7 @@ pub(crate) fn char_len(s: &[u8]) -> usize {
 
 /// Canonicalizes runs of unescaped `*` and `?` into `?..?*` (`sift_query_canon_pattern`).
 /// Returns `(canonical_bytes, nmeta, trailing_star)`.
-pub fn canon_pattern(pat: &[u8]) -> (Vec<u8>, usize, bool) {
+pub(crate) fn canon_pattern(pat: &[u8]) -> (Vec<u8>, usize, bool) {
     let mut out = Vec::with_capacity(pat.len());
     let mut nmeta = 0usize;
     let mut trailing = false;
@@ -806,42 +806,6 @@ pub fn parse_query_bytes_with_limits(
     })
 }
 
-/// Parses a SiftQL query string (`sift_query_parse`).
-pub fn parse_query(src: &str) -> Result<Query, SiftError> {
-    parse_query_bytes_with_limits(src.as_bytes(), 0, QueryLimits::default(), true)
-}
-
-/// Parses the OR of multiple query strings (`sift_query_parse_any`).
-pub fn parse_any(srcs: &[&str]) -> Result<Query, SiftError> {
-    if srcs.is_empty() {
-        return Err(SiftError::Syntax {
-            msg: "empty query list".to_owned(),
-        });
-    }
-    let lim = QueryLimits::default();
-    let mut kids = Vec::new();
-    let mut total_leaves = 0usize;
-    let mut total_bytes = 0usize;
-    for &s in srcs {
-        total_bytes = total_bytes.saturating_add(s.len());
-        if total_bytes > lim.query_any_bytes {
-            return Err(SiftError::limit(
-                "sift query array is too long",
-                "Search fewer terms or split the query.",
-            ));
-        }
-        let q = parse_query_bytes_with_limits(s.as_bytes(), total_leaves, lim, true)?;
-        total_leaves = q.nleaves;
-        add_child(&mut kids, q.root, QKind::Or);
-    }
-    Ok(Query {
-        root: list_node(QKind::Or, kids),
-        nleaves: total_leaves,
-        analyzed: false,
-        needs_recheck: false,
-    })
-}
-
 // ---- Canonical Deparser ----
 
 fn append_escaped_bytes(
@@ -989,10 +953,4 @@ pub fn deparse_query_with_fmt<F: Fn(f32) -> String>(q: &Query, utf8: bool, fmt_f
     let mut out = Vec::new();
     deparse_node_bytes(&mut out, &q.root, QKind::Nothing, utf8, &fmt_f32);
     out
-}
-
-/// Deparses a query into canonical SiftQL text (`sift_query_deparse`).
-pub fn deparse_query(q: &Query) -> String {
-    let bytes = deparse_query_with_fmt(q, true, |f| format!("{f}"));
-    String::from_utf8_lossy(&bytes).into_owned()
 }

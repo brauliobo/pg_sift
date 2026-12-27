@@ -11,7 +11,7 @@ pub const COL_STRAT_LIKE: i32 = 7;
 pub const COL_STRAT_NOT_LIKE: i32 = 9;
 
 pub const SIFT_LIKE_CONTAINS: u32 = 1;
-pub const SIFT_LIKE_INFIX_MIN: u32 = 3;
+pub(crate) const SIFT_LIKE_INFIX_MIN: u32 = 3;
 
 pub const SIFT_BQ_VX: i32 = 1;
 pub const SIFT_BQ_STEP: i32 = 2;
@@ -51,7 +51,7 @@ pub const fn qual_like_exact_check(shape: u32, litlen: u32) -> bool {
 
 /// Checks whether `(t1, t2)` is a cross-time pair requiring timezone/cast semantics.
 #[inline]
-pub const fn qual_xtime_pair(t1: u32, t2: u32) -> bool {
+pub(crate) const fn qual_xtime_pair(t1: u32, t2: u32) -> bool {
     let is_t1 = matches!(t1, OID_DATE | OID_TIMESTAMP | TIMESTAMPTZOID);
     let is_t2 = matches!(t2, OID_DATE | OID_TIMESTAMP | TIMESTAMPTZOID);
     is_t1 && is_t2 && t1 != t2

@@ -129,7 +129,7 @@ impl SiftColMetaPageData {
 
     /// Byte size of the fixed metapage struct plus optional 16 B `SiftOwnerRoot`.
     #[inline]
-    pub const fn fixed_size(&self) -> usize {
+    pub(crate) const fn fixed_size(&self) -> usize {
         Self::WIRE_SIZE
             + if (self.common.compat_flags & sift_f2_wire::caps::SIFT_COMPAT_PACK_OWNERS) != 0 {
                 SIFT_OWNER_ROOT_SIZE
@@ -256,7 +256,7 @@ pub struct SiftMetaInlineHeader {
 impl SiftMetaInlineHeader {
     pub const WIRE_SIZE: usize = SIFT_META_INLINE_HDR_SIZE;
 
-    pub fn for_parts(n_parts: u16) -> Self {
+    pub(crate) fn for_parts(n_parts: u16) -> Self {
         Self {
             magic: SIFT_META_INLINE_MAGIC,
             version: SIFT_META_INLINE_VERSION,

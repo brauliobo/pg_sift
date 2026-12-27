@@ -9,7 +9,7 @@ use crate::vacuum::{SIFT_COMPACT_REWRITE_DEAD, vac_noted_sealable, vac_select_se
 
 pub const SIFT_MK_SCOPE_REFRESH: i32 = 4;
 pub const SIFT_MK_TAIL_SHRINK: i32 = 8;
-pub const SIFT_COMPACT_LIGHT: i32 = 2;
+pub(crate) const SIFT_COMPACT_LIGHT: i32 = 2;
 pub use sift_abi::format::{SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_DV_SETTLED};
 pub const INVALID_BLK: u32 = u32::MAX;
 

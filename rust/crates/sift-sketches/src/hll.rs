@@ -159,11 +159,6 @@ impl Hll {
         }
     }
 
-    /// Returns `true` if the internal representation is currently dense.
-    pub fn is_dense(&self) -> bool {
-        matches!(self.repr, Repr::Dense(_))
-    }
-
     /// Inserts a 64-bit hash into the sketch (exact parity with `sift_hll_add`).
     pub fn add_hash(&mut self, hash: u64) {
         let reg = (hash >> (64 - u32::from(HLL_P))) as u32;
@@ -297,56 +292,6 @@ impl Hll {
             }
         }
         Ok(())
-    }
-
-    /// Estimates distinct cardinality using linear counting cutover (`3.5 * m`)
-    /// and bias-corrected harmonic mean, rounded via half-away-from-zero
-    /// (exact parity with `sift_hll_estimate`).
-    pub fn estimate(&self) -> u64 {
-        let mut cnt = [0u32; HLL_TOP_RANK as usize + 1];
-        let m_f = HLL_M as f64;
-
-        match &self.repr {
-            Repr::Dense(regs) => {
-                let zeros = regs.iter().filter(|&&r| r == 0).count();
-                if zeros == HLL_M {
-                    return 0;
-                }
-                if zeros > 0 {
-                    let lc = m_f * (m_f / (zeros as f64)).ln();
-                    if lc <= LINEAR_CUTOVER * m_f {
-                        return lc.round() as u64;
-                    }
-                }
-                for &r in regs.iter() {
-                    cnt[r as usize] += 1;
-                }
-            }
-            Repr::Sparse {
-                entries,
-                sorted_unique,
-                ..
-            } => {
-                if entries.is_empty() {
-                    return 0;
-                }
-                if *sorted_unique {
-                    cnt[0] = (HLL_M - entries.len()) as u32;
-                    for &e in entries {
-                        cnt[(e & 63) as usize] += 1;
-                    }
-                } else {
-                    let mut tmp = entries.clone();
-                    compact_entries(&mut tmp);
-                    cnt[0] = (HLL_M - tmp.len()) as u32;
-                    for &e in &tmp {
-                        cnt[(e & 63) as usize] += 1;
-                    }
-                }
-            }
-        }
-
-        estimate_from_rank_counts(&cnt)
     }
 
     /// Encodes the sketch in canonical wire format (exact parity with `sift_hll_encode`).

@@ -14,105 +14,7 @@ use sift_host::SiftError;
 use sift_simd::agg::{hash_i64, hash1, in_set_i64};
 
 use crate::vec::SIFT_VEC_LEN;
-use crate::{GRANULE_ROWS, bit_words, corrupt};
-
-/// Number of 64-bit words covering `GRANULE_ROWS` (`8192 / 64 = 128`).
-pub const CFILT_WORDS: usize = GRANULE_ROWS / 64;
-/// Internal dense bitmask size with 8-word SIMD tail padding (`128 + 8 = 136`).
-pub const CFILT_DENSE_WORDS: usize = CFILT_WORDS + 8;
-
-/// Safe, zero-stack-smash granule filter mask sized at `CFILT_DENSE_WORDS` (136 words).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CfiltMask {
-    words: [u64; CFILT_DENSE_WORDS],
-}
-
-impl Default for CfiltMask {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl CfiltMask {
-    #[inline]
-    pub const fn new() -> Self {
-        Self {
-            words: [0u64; CFILT_DENSE_WORDS],
-        }
-    }
-
-    #[inline]
-    pub const fn all_ones_for(n: usize) -> Self {
-        let mut m = Self::new();
-        let full = n >> 6;
-        let mut w = 0;
-        while w < full && w < CFILT_WORDS {
-            m.words[w] = u64::MAX;
-            w += 1;
-        }
-        if (n & 63) != 0 && full < CFILT_WORDS {
-            m.words[full] = (1u64 << (n & 63)) - 1;
-        }
-        m
-    }
-
-    #[inline]
-    pub fn as_slice(&self) -> &[u64] {
-        &self.words
-    }
-
-    #[inline]
-    pub fn as_mut_slice(&mut self) -> &mut [u64] {
-        &mut self.words
-    }
-
-    #[inline]
-    pub fn row_words(&self, n: usize) -> &[u64] {
-        &self.words[..bit_words(n)]
-    }
-
-    #[inline]
-    pub fn clear(&mut self) {
-        self.words.fill(0);
-    }
-
-    #[inline]
-    pub fn get(&self, row: usize) -> bool {
-        row < GRANULE_ROWS && ((self.words[row >> 6] >> (row & 63)) & 1) != 0
-    }
-
-    #[inline]
-    pub fn set(&mut self, row: usize) {
-        if row < GRANULE_ROWS {
-            self.words[row >> 6] |= 1u64 << (row & 63);
-        }
-    }
-
-    #[inline]
-    pub fn clear_tail(&mut self, n: usize) {
-        clear_tail_slice(&mut self.words, n);
-    }
-
-    #[inline]
-    pub fn invert(&mut self, n: usize) {
-        invert_slice(&mut self.words, n);
-    }
-
-    #[inline]
-    pub fn count(&self, n: usize) -> usize {
-        let nw = bit_words(n);
-        let mut c = 0usize;
-        for (w, &word) in self.words[..nw].iter().enumerate() {
-            let masked = if w + 1 == nw && (n & 63) != 0 {
-                word & ((1u64 << (n & 63)) - 1)
-            } else {
-                word
-            };
-            c += masked.count_ones() as usize;
-        }
-        c
-    }
-}
+use crate::{bit_words, corrupt};
 
 /// Statistics collected during compressed filter pushdown (`SiftCfiltStatId`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -194,39 +96,6 @@ impl<'a> CfTest<'a> {
         }
     }
 
-    pub const fn not_range(lo: i64, hi: i64) -> Self {
-        Self {
-            kind: CfKind::NotRange,
-            lo,
-            hi,
-            set: &[],
-            member: &[],
-            nmember: 0,
-        }
-    }
-
-    pub const fn in_set(sorted: &'a [i64]) -> Self {
-        Self {
-            kind: CfKind::Set,
-            lo: 0,
-            hi: 0,
-            set: sorted,
-            member: &[],
-            nmember: 0,
-        }
-    }
-
-    pub const fn not_in_set(sorted: &'a [i64]) -> Self {
-        Self {
-            kind: CfKind::NotSet,
-            lo: 0,
-            hi: 0,
-            set: sorted,
-            member: &[],
-            nmember: 0,
-        }
-    }
-
     pub const fn member(bits: &'a [u64], nmember: u32) -> Self {
         Self {
             kind: CfKind::Member,
@@ -259,7 +128,7 @@ impl<'a> CfTest<'a> {
 
 /// Known `[vmin, vmax]` chunk bounds (`SiftCfBounds`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CfBounds {
+pub(crate) struct CfBounds {
     pub known: bool,
     pub vmin: i64,
     pub vmax: i64,
@@ -283,19 +152,6 @@ pub(crate) fn invert_slice(words: &mut [u64], n: usize) {
         *w = !*w;
     }
     clear_tail_slice(words, n);
-}
-
-#[inline]
-fn set_bits_range(out: &mut [u64], mut pos: usize, len: usize) {
-    let end = pos + len;
-    while pos < end {
-        let w = pos >> 6;
-        let lo = pos & 63;
-        let k = (end - pos).min(64 - lo);
-        let mask = if k == 64 { u64::MAX } else { (1u64 << k) - 1 } << lo;
-        out[w] |= mask;
-        pos += k;
-    }
 }
 
 pub(crate) fn finish_live(out: &mut [u64], live: Option<&[u64]>, n: usize) -> CfResult {
@@ -329,7 +185,7 @@ pub(crate) fn finish_live(out: &mut [u64], live: Option<&[u64]>, n: usize) -> Cf
 }
 
 /// Evaluates `t` against known chunk bounds `[vmin, vmax]` (`bounds_verdict`).
-pub fn bounds_verdict(t: &CfTest<'_>, b: CfBounds) -> CfResult {
+pub(crate) fn bounds_verdict(t: &CfTest<'_>, b: CfBounds) -> CfResult {
     match t.kind {
         CfKind::None => return CfResult::False,
         CfKind::All => return CfResult::True,
@@ -394,110 +250,6 @@ pub fn cf_bool(bits: &[u8], n: usize, pass0: bool, pass1: bool, out: &mut [u64])
         invert_slice(out, n);
     }
     finish_live(out, None, n)
-}
-
-/// Evaluates a run-length encoded integer stream (`sift_cf_rle`).
-pub fn cf_rle(vals: &[i64], lens: &[u32], n: usize, t: &CfTest<'_>, out: &mut [u64]) -> CfResult {
-    if vals.len() != lens.len() {
-        return CfResult::Unsupported;
-    }
-    let sum: u64 = lens.iter().map(|&l| u64::from(l)).sum();
-    if sum != n as u64 {
-        return CfResult::Unsupported;
-    }
-    if n == 0 {
-        return CfResult::False;
-    }
-    let nw = bit_words(n);
-    out[..nw].fill(0);
-    let mut pos = 0usize;
-    for (&v, &l) in vals.iter().zip(lens.iter()) {
-        if t.test_value(v) {
-            set_bits_range(out, pos, l as usize);
-        }
-        pos += l as usize;
-    }
-    finish_live(out, None, n)
-}
-
-/// Marks entries of a sorted integer dictionary matching `t` (`sift_cf_dict_match_sorted`).
-pub fn cf_dict_match_sorted(dict: &[i64], t: &CfTest<'_>, out: &mut [u64]) -> usize {
-    let n = dict.len();
-    let nw = bit_words(n);
-    out[..nw].fill(0);
-    match t.kind {
-        CfKind::None => 0,
-        CfKind::All => {
-            set_bits_range(out, 0, n);
-            n
-        }
-        CfKind::Range | CfKind::NotRange => {
-            let (from, to) = if t.lo <= t.hi {
-                (
-                    dict.partition_point(|&v| v < t.lo),
-                    dict.partition_point(|&v| v <= t.hi),
-                )
-            } else {
-                (0, 0)
-            };
-            if t.kind == CfKind::Range {
-                set_bits_range(out, from, to - from);
-                to - from
-            } else {
-                set_bits_range(out, 0, from);
-                set_bits_range(out, to, n - to);
-                n - (to - from)
-            }
-        }
-        CfKind::Member => {
-            let mut cnt = 0usize;
-            for (i, &v) in dict.iter().enumerate() {
-                if t.test_value(v) {
-                    out[i >> 6] |= 1u64 << (i & 63);
-                    cnt += 1;
-                }
-            }
-            cnt
-        }
-        CfKind::Set | CfKind::NotSet => {
-            let mut cnt = 0usize;
-            if n < 64 || t.set.len() > n / 8 {
-                let mut di = 0usize;
-                let mut si = 0usize;
-                while di < n && si < t.set.len() {
-                    match dict[di].cmp(&t.set[si]) {
-                        std::cmp::Ordering::Less => di += 1,
-                        std::cmp::Ordering::Greater => si += 1,
-                        std::cmp::Ordering::Equal => {
-                            out[di >> 6] |= 1u64 << (di & 63);
-                            cnt += 1;
-                            di += 1;
-                            si += 1;
-                        }
-                    }
-                }
-            } else {
-                let mut base = 0usize;
-                for &target in t.set {
-                    if base >= n {
-                        break;
-                    }
-                    let at = base + dict[base..].partition_point(|&v| v < target);
-                    base = at;
-                    if at < n && dict[at] == target && ((out[at >> 6] >> (at & 63)) & 1) == 0 {
-                        out[at >> 6] |= 1u64 << (at & 63);
-                        cnt += 1;
-                    }
-                }
-            }
-            if t.kind == CfKind::NotSet {
-                invert_slice(out, n);
-                n - cnt
-            } else {
-                cnt
-            }
-        }
-    }
 }
 
 /// Wide-span `IN` set test over decoded `i64` keys (`sift_cf_set_i64_keys`):

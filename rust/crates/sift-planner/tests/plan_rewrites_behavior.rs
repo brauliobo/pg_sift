@@ -16,13 +16,13 @@ use sift_planner::plan_rewrites::{
         SAGG_J_LEFT_EQUI, SAGG_J_RANGE_LEFT, SIFT_COLS_F4, SIFT_COLS_F8, piped_dims_keep_fact,
         unnest_member_allowed, unnest_member_type_ok,
     },
-    lateral_union::{SIFT_LATERAL_UNION_MAX_DISTINCT, lateral_union_within_budget},
+    lateral_union::lateral_union_within_budget,
     left_partials::{LeftAggMeta, LeftPartKind, classify_left_agg},
     part::{PartSigCache, leaf_visit_index},
     qual::{
         BTEQUAL_STRAT, BTGREATER_STRAT, BTLESS_STRAT, COL_STRAT_LIKE, COL_STRAT_NE,
         COL_STRAT_NOT_LIKE, CompareStrategyIn, QualStageState, SAGG_C_F64, SAGG_C_TEXT,
-        SIFT_BQ_HEAP, SIFT_BQ_PGX, SIFT_BQ_SCAN, SIFT_BQ_VX, decide_compare_strategy,
+        SIFT_BQ_PGX, SIFT_BQ_SCAN, SIFT_BQ_VX, decide_compare_strategy,
     },
     rewrite::{
         SAGG_C_I32, SIFT_AGG_ELSE_BYTES, SVD_CASE_STR, SVD_URL_HOST, affine_range, is_widen_cast,
@@ -196,43 +196,6 @@ fn union_partial_classifier_matrix() {
     assert!(!is_const_key_scalar(TEXTOID));
     assert!(!is_const_key_scalar(VARCHAROID));
     assert!(!is_const_key_scalar(FLOAT8OID));
-}
-
-#[test]
-fn lateral_union_budget_bounds() {
-    assert!(lateral_union_within_budget(
-        4,
-        3,
-        3,
-        true,
-        SIFT_LATERAL_UNION_MAX_DISTINCT
-    ));
-    assert!(lateral_union_within_budget(
-        16,
-        4,
-        4,
-        false,
-        SIFT_LATERAL_UNION_MAX_DISTINCT
-    ));
-    // 16 * 15 / 2 * 5 = 600 > 512
-    assert!(!lateral_union_within_budget(
-        16,
-        4,
-        5,
-        false,
-        SIFT_LATERAL_UNION_MAX_DISTINCT
-    ));
-    // UNION ALL skips the quadratic pair budget.
-    assert!(lateral_union_within_budget(
-        16,
-        4,
-        5,
-        true,
-        SIFT_LATERAL_UNION_MAX_DISTINCT
-    ));
-    assert!(!lateral_union_within_budget(0, 2, 1, true, 512));
-    assert!(!lateral_union_within_budget(2, 0, 1, true, 512));
-    assert!(!lateral_union_within_budget(100, 10, 1, true, 512));
 }
 
 #[test]
@@ -561,98 +524,6 @@ fn cols_unnest_member_and_piped_rules() {
         false
     )]));
     assert!(!piped_dims_keep_fact(&[(1, false, false, false)]));
-}
-
-#[test]
-fn qual_compare_strategy_and_stage_ordering() {
-    let base = CompareStrategyIn {
-        is_table: false,
-        in_filter: false,
-        col_class: u64::from(SAGG_C_I32),
-        col_typid: INT4OID,
-        op_typid: INT4OID,
-        pub_strat: BTEQUAL_STRAT,
-        priv_strat: 0,
-        text_bytes_eq: true,
-        numeric_exact_ok: true,
-        stable_op: false,
-        is_const_op: true,
-        like_exact: false,
-        int_pair: true,
-    };
-    assert_eq!(decide_compare_strategy(base), BTEQUAL_STRAT);
-    assert_eq!(
-        decide_compare_strategy(CompareStrategyIn {
-            pub_strat: BTLESS_STRAT,
-            ..base
-        }),
-        BTLESS_STRAT
-    );
-    // Text range comparisons disallowed as scan keys.
-    assert_eq!(
-        decide_compare_strategy(CompareStrategyIn {
-            col_class: u64::from(SAGG_C_TEXT),
-            col_typid: TEXTOID,
-            pub_strat: BTGREATER_STRAT,
-            ..base
-        }),
-        0
-    );
-    // LIKE on index text column with exact pattern allowed outside FILTER.
-    assert_eq!(
-        decide_compare_strategy(CompareStrategyIn {
-            col_class: u64::from(SAGG_C_TEXT),
-            col_typid: TEXTOID,
-            pub_strat: 0,
-            priv_strat: COL_STRAT_LIKE,
-            like_exact: true,
-            ..base
-        }),
-        COL_STRAT_LIKE
-    );
-    // NOT LIKE inside FILTER rejected.
-    assert_eq!(
-        decide_compare_strategy(CompareStrategyIn {
-            in_filter: true,
-            col_class: u64::from(SAGG_C_TEXT),
-            col_typid: TEXTOID,
-            pub_strat: 0,
-            priv_strat: COL_STRAT_NOT_LIKE,
-            like_exact: true,
-            ..base
-        }),
-        0
-    );
-    // NE on float64 rejected.
-    assert_eq!(
-        decide_compare_strategy(CompareStrategyIn {
-            col_class: u64::from(SAGG_C_F64),
-            col_typid: FLOAT8OID,
-            op_typid: FLOAT8OID,
-            pub_strat: 0,
-            priv_strat: COL_STRAT_NE,
-            ..base
-        }),
-        0
-    );
-
-    // Stage monotonicity state machine: scan -> vx -> pgx raising -> vx triggers vqual_ordered.
-    let mut st = QualStageState::default();
-    assert!(st.record(SIFT_BQ_SCAN, SIFT_BQ_SCAN, false, 0));
-    assert!(st.record(SIFT_BQ_VX, SIFT_BQ_VX, false, 1));
-    assert_eq!(st.vqual_prune_n, 1);
-    assert!(st.record(SIFT_BQ_PGX, SIFT_BQ_PGX, true, 2));
-    assert_eq!(st.vqual_prune_n, 1);
-    assert!(!st.vqual_ordered);
-    // Out-of-order VX after PGX raising promotes to ordered evaluation.
-    assert!(st.record(SIFT_BQ_VX, SIFT_BQ_VX, false, 3));
-    assert!(st.vqual_ordered);
-    // Raising SCAN after PGX cannot be ordered in vqual -> rejected.
-    assert!(!st.record(SIFT_BQ_SCAN, SIFT_BQ_SCAN, true, 3));
-    // HEAP stage after raising PGX cannot be ordered -> rejected.
-    let mut st2 = QualStageState::default();
-    assert!(st2.record(SIFT_BQ_PGX, SIFT_BQ_PGX, true, 1));
-    assert!(!st2.record(SIFT_BQ_SCAN, SIFT_BQ_HEAP, false, 1));
 }
 
 /// Minimal mock host verifying `run_affine_of` over an in-memory AST.

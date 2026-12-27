@@ -761,6 +761,6 @@ pub fn run_resolve_uncond_reach_ctes<H: CteHoistHost>(
 }
 
 pub use crate::cte_hoist_fences::{
-    run_collect_deferred_fences, run_hit_deferred_fences, run_join_needs_deferred_fence,
-    run_restore_deferred_fences, run_tag_deferred_fences, run_wrap_deferred_fences,
+    run_collect_deferred_fences, run_join_needs_deferred_fence, run_restore_deferred_fences,
+    run_tag_deferred_fences, run_wrap_deferred_fences,
 };

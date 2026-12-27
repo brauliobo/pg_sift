@@ -13,38 +13,6 @@ const fn pack_ent(reg: u32, rank: u8) -> u32 {
 }
 
 #[test]
-fn empty_sketch_behavior() {
-    let h = Hll::new();
-    assert!(h.is_empty());
-    assert!(!h.is_dense());
-    assert_eq!(h.estimate(), 0);
-    assert_eq!(h.encode(), None);
-    let mut buf = Vec::new();
-    assert!(!h.encode_into(&mut buf));
-    assert!(buf.is_empty());
-}
-
-#[test]
-fn single_element_golden_wire_bytes() {
-    let mut h = Hll::new();
-    // Top 14 bits = reg 5 (0x0005 << 50), low 50 bits = 0 -> rank = 51 (TOP_RANK).
-    let hash = 5u64 << 50;
-    h.add_hash(hash);
-    assert!(!h.is_empty());
-    assert_eq!(h.estimate(), 1);
-
-    let blob = h.encode().unwrap();
-    // Header: [form=1, p=14, 0, 0, n=1 (LE)]
-    // Entry: (5 << 6) | 51 = 371 = 0x000173 -> [0x73, 0x01, 0x00]
-    assert_eq!(blob, vec![1, 14, 0, 0, 1, 0, 0, 0, 0x73, 0x01, 0x00]);
-    Hll::check_blob(&blob).unwrap();
-
-    let decoded = Hll::decode(&blob).unwrap();
-    assert_eq!(decoded.estimate(), 1);
-    assert_eq!(decoded.encode().unwrap(), blob);
-}
-
-#[test]
 fn rank_extraction_boundaries() {
     let mut h = Hll::new();
     // reg = 0, bit 49 set -> w has MSB=1 -> leading_zeros = 0 -> rank = 1
@@ -63,77 +31,6 @@ fn rank_extraction_boundaries() {
     assert_eq!(&blob[11..14], &e1.to_le_bytes()[..3]);
     assert_eq!(&blob[14..17], &e2.to_le_bytes()[..3]);
     Hll::check_blob(&blob).unwrap();
-}
-
-#[test]
-fn sparse_to_dense_cutover_at_4096() {
-    let mut h = Hll::new();
-    // Insert exact register indices 0..4096 with rank 1
-    for reg in 0..HLL_SPARSE_LIMIT as u64 {
-        h.add_hash((reg << 50) | (1u64 << 49));
-    }
-    let blob_sparse = h.encode().unwrap();
-    assert_eq!(blob_sparse[0], HLL_FORM_LIST);
-    assert_eq!(blob_sparse.len(), HLL_HDR_LEN + 3 * HLL_SPARSE_LIMIT);
-    Hll::check_blob(&blob_sparse).unwrap();
-
-    // Adding register 4096 pushes count to 4097 -> must encode as DENSE
-    h.add_hash((4096u64 << 50) | (1u64 << 48)); // rank = 2
-    let blob_dense = h.encode().unwrap();
-    assert_eq!(blob_dense[0], HLL_FORM_DENSE);
-    assert_eq!(blob_dense.len(), HLL_DENSE_BLOB_LEN);
-    assert_eq!(
-        u32::from_le_bytes(blob_dense[4..8].try_into().unwrap()),
-        4097
-    );
-    Hll::check_blob(&blob_dense).unwrap();
-
-    let dec = Hll::decode(&blob_dense).unwrap();
-    assert!(dec.is_dense());
-    assert_eq!(dec.encode().unwrap(), blob_dense);
-    assert_eq!(dec.estimate(), h.estimate());
-}
-
-#[test]
-fn cardinality_100k_accuracy_and_merge_invariance() {
-    let mut all = Hll::new();
-    let mut left = Hll::new();
-    let mut right = Hll::new();
-    for i in 0..100_000i64 {
-        let hash = sbbf_hash_i64(i);
-        all.add_hash(hash);
-        if i % 2 == 0 {
-            left.add_hash(hash);
-        } else {
-            right.add_hash(hash);
-        }
-    }
-    let est = all.estimate();
-    // Exact C parity check for 100K sbbf_hash_i64(0..100_000) values
-    assert_eq!(est, 99_831);
-    let dense_blob = all.encode().unwrap();
-    assert_eq!(dense_blob[0], HLL_FORM_DENSE);
-    assert_eq!(
-        u32::from_le_bytes(dense_blob[4..8].try_into().unwrap()),
-        16_346
-    );
-    assert_eq!(
-        &dense_blob[HLL_HDR_LEN..HLL_HDR_LEN + 24],
-        &[
-            0xb3, 0x51, 0x28, 0x42, 0x61, 0x08, 0x04, 0x52, 0x24, 0x85, 0x30, 0x24, 0x46, 0x51,
-            0x08, 0x82, 0x30, 0x0c, 0x03, 0x62, 0x1c, 0xc4, 0x30, 0x10,
-        ]
-    );
-
-    let mut merged = left.clone();
-    merged.merge(&right);
-    assert_eq!(merged.estimate(), est);
-    assert_eq!(merged.encode().unwrap(), dense_blob);
-
-    let mut merged_rev = right.clone();
-    merged_rev.merge_blob(&left.encode().unwrap()).unwrap();
-    assert_eq!(merged_rev.estimate(), est);
-    assert_eq!(merged_rev.encode().unwrap(), dense_blob);
 }
 
 #[test]

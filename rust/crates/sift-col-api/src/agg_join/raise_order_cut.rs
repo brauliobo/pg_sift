@@ -12,24 +12,24 @@ use super::host::{
 };
 
 // Module-local ext ops for raise_order.c (shared between raise_order_cut and raise_order_ops)
-pub const RO_EXT_MEMOIZE_PARAMS: u32 = 240;
-pub const RO_EXT_OUT_PATHS_META: u32 = 241;
-pub const RO_EXT_ROW_COMPARE_ARGS: u32 = 242;
-pub const RO_EXT_STAR_FILTER_META: u32 = 243;
-pub const RO_EXT_SORTED_META: u32 = 244;
-pub const RO_EXT_LIMIT_META: u32 = 245;
-pub const RO_EXT_EMPTY_PATHS_DIMS: u32 = 246;
-pub const RO_EXT_UNORDERED_EQ_OK: u32 = 247;
-pub const RO_EXT_ELEM_FN_RAISES: u32 = 248;
-pub const RO_EXT_FACT_PROBED_META: u32 = 249;
-pub const RO_EXT_FACT_PROBED_COMMIT: u32 = 250;
-pub const RO_EXT_DIM_GUARD_META: u32 = 251;
-pub const RO_EXT_POST_DERIVE_META: u32 = 252;
-pub const RO_EXT_PIPED_META: u32 = 253;
-pub const RO_EXT_FINAL_META: u32 = 254;
-pub const RO_EXT_PROBE_META: u32 = 255;
+pub(crate) const RO_EXT_MEMOIZE_PARAMS: u32 = 240;
+pub(crate) const RO_EXT_OUT_PATHS_META: u32 = 241;
+pub(crate) const RO_EXT_ROW_COMPARE_ARGS: u32 = 242;
+pub(crate) const RO_EXT_STAR_FILTER_META: u32 = 243;
+pub(crate) const RO_EXT_SORTED_META: u32 = 244;
+pub(crate) const RO_EXT_LIMIT_META: u32 = 245;
+pub(crate) const RO_EXT_EMPTY_PATHS_DIMS: u32 = 246;
+pub(crate) const RO_EXT_UNORDERED_EQ_OK: u32 = 247;
+pub(crate) const RO_EXT_ELEM_FN_RAISES: u32 = 248;
+pub(crate) const RO_EXT_FACT_PROBED_META: u32 = 249;
+pub(crate) const RO_EXT_FACT_PROBED_COMMIT: u32 = 250;
+pub(crate) const RO_EXT_DIM_GUARD_META: u32 = 251;
+pub(crate) const RO_EXT_POST_DERIVE_META: u32 = 252;
+pub(crate) const RO_EXT_PIPED_META: u32 = 253;
+pub(crate) const RO_EXT_FINAL_META: u32 = 254;
+pub(crate) const RO_EXT_PROBE_META: u32 = 255;
 
-pub fn nulled_var<H: JoinHost>(h: &H, n: u64) -> Result<bool, H::Error> {
+pub(crate) fn nulled_var<H: JoinHost>(h: &H, n: u64) -> Result<bool, H::Error> {
     if n == 0 {
         return Ok(false);
     }
@@ -153,7 +153,7 @@ fn path_param_rels<H: JoinHost>(
     Ok(rels)
 }
 
-pub fn out_param_rels<H: JoinHost>(
+pub(crate) fn out_param_rels<H: JoinHost>(
     h: &H,
     root: u64,
     out: u64,
@@ -216,7 +216,7 @@ fn any_index_key<H: JoinHost>(
     Ok(key)
 }
 
-pub fn index_comparison<H: JoinHost>(
+pub(crate) fn index_comparison<H: JoinHost>(
     h: &H,
     root: u64,
     param_rels: &RelSet,
@@ -251,11 +251,11 @@ pub fn index_comparison<H: JoinHost>(
     }
 }
 
-pub fn join_side_whole<H: JoinHost>(h: &H, p: u64, outer: bool) -> Result<bool, H::Error> {
+pub(crate) fn join_side_whole<H: JoinHost>(h: &H, p: u64, outer: bool) -> Result<bool, H::Error> {
     Ok(h.pg(OP_JOIN_SIDE_WHOLE, p, if outer { 1 } else { 0 }, 0)?[0] != 0)
 }
 
-pub fn cut_rels_of_path<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<RelSet, H::Error> {
+pub(crate) fn cut_rels_of_path<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<RelSet, H::Error> {
     let pi = h.path_info(p)?;
     if pi.has_param_info {
         return h.path_rels(p);
@@ -296,7 +296,7 @@ pub fn cut_rels_of_path<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<RelSet,
     }
 }
 
-pub fn join_cut_rels<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<RelSet, H::Error> {
+pub(crate) fn join_cut_rels<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<RelSet, H::Error> {
     let paths = h.list_ptrs(h.pg(OP_OWN_PATHS, root, out, 0)?[0])?;
     if paths.is_empty() {
         return h.bms_read(h.pg(OP_ROOT_INFO, root, 0, 0)?[0]);
@@ -308,7 +308,7 @@ pub fn join_cut_rels<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<RelSet, 
     Ok(cut)
 }
 
-pub fn star_filter_covers_cut<H: JoinHost>(
+pub(crate) fn star_filter_covers_cut<H: JoinHost>(
     h: &H,
     plan: u64,
     sh: u64,
@@ -527,7 +527,7 @@ fn limit_sorts_all<H: JoinHost>(h: &H, root: u64, paths: &[u64]) -> Result<bool,
     Ok(true)
 }
 
-pub fn cut_param_rels_match<H: JoinHost>(
+pub(crate) fn cut_param_rels_match<H: JoinHost>(
     h: &H,
     root: u64,
     out: u64,
@@ -582,7 +582,7 @@ pub fn cut_param_rels_match<H: JoinHost>(
     Ok(!param.is_empty())
 }
 
-pub fn unparam_cut_safe<H: JoinHost>(
+pub(crate) fn unparam_cut_safe<H: JoinHost>(
     h: &H,
     root: u64,
     out: u64,

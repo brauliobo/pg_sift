@@ -16,7 +16,7 @@ use sift_host::SiftError;
 /// Bytes per split block (256 bits, matching `SIFT_SBBF_BLOCK_BYTES`).
 pub const SBBF_BLOCK_BYTES: usize = 32;
 /// Number of 32-bit words per split block.
-pub const SBBF_WORDS_PER_BLOCK: usize = 8;
+pub(crate) const SBBF_WORDS_PER_BLOCK: usize = 8;
 /// Default bits per distinct key (~1.2% FPR, matching `SIFT_SBBF_BPK`).
 pub const SBBF_BPK: u32 = 10;
 /// Lean bits per distinct key (~2.4% FPR, matching `SIFT_SBBF_BPK_LEAN`).
@@ -187,7 +187,7 @@ impl Sbbf {
 
     /// Serialized wire length in bytes (`nblocks * 32`).
     #[inline]
-    pub fn byte_len(&self) -> usize {
+    pub(crate) fn byte_len(&self) -> usize {
         self.blocks.len() * SBBF_BLOCK_BYTES
     }
 
@@ -212,51 +212,6 @@ impl Sbbf {
             }
         }
         true
-    }
-
-    /// Inserts a batch of 64-bit hashes.
-    pub fn insert_batch(&mut self, hashes: &[u64]) {
-        for &h in hashes {
-            self.insert_hash(h);
-        }
-    }
-
-    /// Probes a batch of 64-bit hashes, returning one `bool` per input hash.
-    pub fn contains_batch(&self, hashes: &[u64]) -> Vec<bool> {
-        hashes.iter().map(|&h| self.contains_hash(h)).collect()
-    }
-
-    /// Masked batch probe matching `sift_sbbf_probe_batch_at`:
-    /// keeps bit `i` of `io_mask` set iff it was set and `hashes[i]` is present;
-    /// clears bits `>= hashes.len()`. Returns the number of surviving set bits.
-    pub fn probe_mask(&self, hashes: &[u64], io_mask: &mut [u64]) -> Result<usize, SiftError> {
-        let n = hashes.len();
-        let nw = n.div_ceil(64);
-        if io_mask.len() < nw {
-            return Err(invalid_param("io_mask too short for hashes batch"));
-        }
-        let mut left = 0usize;
-        for (w, mask_word) in io_mask.iter_mut().take(nw).enumerate() {
-            let rem = n & 63;
-            let live = if w + 1 == nw && rem != 0 {
-                *mask_word & ((1u64 << rem) - 1)
-            } else {
-                *mask_word
-            };
-            let mut hit = 0u64;
-            let mut m = live;
-            let base = w * 64;
-            while m != 0 {
-                let bit = m.trailing_zeros() as usize;
-                if self.contains_hash(hashes[base + bit]) {
-                    hit |= 1u64 << bit;
-                }
-                m &= m - 1;
-            }
-            *mask_word = hit;
-            left += hit.count_ones() as usize;
-        }
-        Ok(left)
     }
 
     /// Returns `true` if any hash in `hashes` is present (`false` for empty slice),

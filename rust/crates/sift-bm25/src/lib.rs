@@ -36,11 +36,11 @@ pub mod wbuf_read;
 /// Superblock shift (`1 << 8 = 256` heap pages per superblock).
 pub const SIFT_SB_SHIFT: u32 = 8;
 /// Heap pages per superblock (`256`).
-pub const SIFT_SB_PAGES: usize = 1 << SIFT_SB_SHIFT;
+pub(crate) const SIFT_SB_PAGES: usize = 1 << SIFT_SB_SHIFT;
 /// Scoring block shift (`1 << 4 = 16` heap pages per scoring block).
-pub const SIFT_BLK_SHIFT: u32 = 4;
+pub(crate) const SIFT_BLK_SHIFT: u32 = 4;
 /// Heap pages per scoring block (`16`).
-pub const SIFT_BLK_PAGES: usize = 1 << SIFT_BLK_SHIFT;
+pub(crate) const SIFT_BLK_PAGES: usize = 1 << SIFT_BLK_SHIFT;
 /// Scoring blocks per superblock (`16`).
 pub const SIFT_BLKS_PER_SB: usize = SIFT_SB_PAGES / SIFT_BLK_PAGES;
 /// 64-bit words in a 256-bit superblock page mask (`4`).
@@ -54,8 +54,6 @@ pub const SIFT_MAX_TF: u8 = 255;
 pub const SIFT_MAX_DL: u16 = u16::MAX;
 /// Maximum query leaves.
 pub const SIFT_MAX_LEAVES: usize = 65_535;
-/// Maximum indexed prefix character length.
-pub const SIFT_MAX_PREFIX_INDEX: usize = 15;
 /// Synthetic prefix term separator (`0x1E`).
 pub const SIFT_PREFIX_SEP: u8 = 0x1E;
 /// Field separator byte in indexed document text (`0x1D`).
@@ -69,6 +67,3 @@ pub const SIFT_MAX_FIELDS: usize = 14;
 pub const SIFT_DEFAULT_K1: f32 = 1.2;
 /// Default BM25 `b` parameter.
 pub const SIFT_DEFAULT_B: f32 = 0.75;
-
-/// Heap document key (`block << 16 | offset`, 1-based offset).
-pub type SiftKey = u64;

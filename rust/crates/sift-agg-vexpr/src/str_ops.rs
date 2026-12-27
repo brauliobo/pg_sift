@@ -37,7 +37,7 @@ pub fn utf8_char_len(bytes: &[u8]) -> usize {
 
 /// Folds ASCII `'A'..='Z'` to `'a'..='z'` into `out`.
 #[inline]
-pub fn fold_ascii_lower(src: &[u8], out: &mut Vec<u8>) {
+pub(crate) fn fold_ascii_lower(src: &[u8], out: &mut Vec<u8>) {
     out.clear();
     out.reserve(src.len());
     for &b in src {
@@ -47,7 +47,7 @@ pub fn fold_ascii_lower(src: &[u8], out: &mut Vec<u8>) {
 
 /// Folds ASCII `'a'..='z'` to `'A'..='Z'` into `out` (`sift_vx_fold_ascii_upper`).
 #[inline]
-pub fn fold_ascii_upper(src: &[u8], out: &mut Vec<u8>) {
+pub(crate) fn fold_ascii_upper(src: &[u8], out: &mut Vec<u8>) {
     out.clear();
     out.reserve(src.len());
     for &b in src {
@@ -56,7 +56,7 @@ pub fn fold_ascii_upper(src: &[u8], out: &mut Vec<u8>) {
 }
 
 /// Lowercases a UTF-8 or ASCII byte slice with an ASCII zero-overhead fast path.
-pub fn str_lower(bytes: &[u8], out: &mut Vec<u8>) {
+pub(crate) fn str_lower(bytes: &[u8], out: &mut Vec<u8>) {
     if !has_high_byte(bytes) {
         fold_ascii_lower(bytes, out);
         return;
@@ -70,7 +70,7 @@ pub fn str_lower(bytes: &[u8], out: &mut Vec<u8>) {
 }
 
 /// Uppercases a UTF-8 or ASCII byte slice with an ASCII zero-overhead fast path.
-pub fn str_upper(bytes: &[u8], out: &mut Vec<u8>) {
+pub(crate) fn str_upper(bytes: &[u8], out: &mut Vec<u8>) {
     if !has_high_byte(bytes) {
         fold_ascii_upper(bytes, out);
         return;
@@ -88,7 +88,11 @@ pub fn str_upper(bytes: &[u8], out: &mut Vec<u8>) {
 /// - Negative `count` raises [`VexprErrKind::NegativeSubstrLen`] (`SQLSTATE 22011`).
 /// - `start <= 0` starts at character 0 and reduces `count` by `1 - start`.
 /// - Character-indexed on UTF-8, byte-indexed fast path on pure ASCII.
-pub fn pg_substr(bytes: &[u8], start: i32, count: Option<i32>) -> Result<&[u8], VexprErrKind> {
+pub(crate) fn pg_substr(
+    bytes: &[u8],
+    start: i32,
+    count: Option<i32>,
+) -> Result<&[u8], VexprErrKind> {
     if let Some(c) = count
         && c < 0
     {

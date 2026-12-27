@@ -73,18 +73,17 @@ pub const PG_CTE_MAT_NEVER: u8 = 2;
 /// RT-flag bits matching `src/agg/plan/ffi.h`.
 pub const RT_WHOLE: u8 = 1;
 pub const RT_UNCOND: u8 = 2;
-pub const RT_UNCOND_W: u8 = 4;
+pub(crate) const RT_UNCOND_W: u8 = 4;
 pub const RT_LOCAL_UNCOND_W: u8 = 8;
 
 /// EC-safety flag bits matching `src/agg/plan/ffi.h`.
-pub const EC_ALLOW_EXPR_EQ: u8 = 1;
-pub const EC_LEVEL0_ONLY: u8 = 2;
-pub const EC_ALLOW_IS_NULL: u8 = 4;
-pub const EC_ALLOW_NON_HASH_OP: u8 = 8;
+pub(crate) const EC_ALLOW_EXPR_EQ: u8 = 1;
+pub(crate) const EC_LEVEL0_ONLY: u8 = 2;
+pub(crate) const EC_ALLOW_IS_NULL: u8 = 4;
+pub(crate) const EC_ALLOW_NON_HASH_OP: u8 = 8;
 
 /// Copy caps and `src/agg/plan/ffi.h`.
-pub const CTE_MAX_COPIES: i32 = 32;
-pub const CTE_MAX_NESTED_COPIES: i32 = 8;
+pub(crate) const CTE_MAX_COPIES: i32 = 32;
 
 /// Opaque non-owning handle to a PostgreSQL AST node (0 = NULL).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
@@ -189,7 +188,7 @@ pub fn list_ptrs<H: PgAstRead + ?Sized>(h: &H, list: PgPtr) -> Vec<PgPtr> {
 }
 
 /// Fetches 1-based `rti` from `q->rtable` when in range.
-pub fn rte_at<H: PgAstRead + ?Sized>(h: &H, q: PgPtr, rti: u32) -> Option<PgPtr> {
+pub(crate) fn rte_at<H: PgAstRead + ?Sized>(h: &H, q: PgPtr, rti: u32) -> Option<PgPtr> {
     if q.is_null() || rti == 0 {
         return None;
     }
@@ -199,7 +198,7 @@ pub fn rte_at<H: PgAstRead + ?Sized>(h: &H, q: PgPtr, rti: u32) -> Option<PgPtr>
 }
 
 /// Finds a named `CommonTableExpr` in `owner->cteList`.
-pub fn find_cte_by_name<H: PgAstRead + ?Sized>(
+pub(crate) fn find_cte_by_name<H: PgAstRead + ?Sized>(
     h: &H,
     owner: PgPtr,
     name: &str,
@@ -237,12 +236,12 @@ fn sub_queries<H: PgAstRead + ?Sized>(h: &H, q: PgPtr, include_ctes: bool) -> Ve
 }
 
 /// Collects direct `RTE_SUBQUERY` and `cteList` child `Query` nodes of `q`.
-pub fn direct_sub_and_cte_queries<H: PgAstRead + ?Sized>(h: &H, q: PgPtr) -> Vec<PgPtr> {
+pub(crate) fn direct_sub_and_cte_queries<H: PgAstRead + ?Sized>(h: &H, q: PgPtr) -> Vec<PgPtr> {
     sub_queries(h, q, true)
 }
 
 /// Collects direct child `Query` nodes of `q` from `rtable`, optionally `cteList`, and `SubLink`s.
-pub fn collect_child_queries<H: PgAstRead + ?Sized>(
+pub(crate) fn collect_child_queries<H: PgAstRead + ?Sized>(
     h: &mut H,
     q: PgPtr,
     include_ctes: bool,

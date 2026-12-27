@@ -11,22 +11,22 @@ use sift_host::SiftError;
 pub struct HybPtr(pub u64);
 
 /// PG type OIDs relevant to hybrid column holding & point decoding.
-pub const HYB_OID_BOOL: u32 = 16;
-pub const HYB_OID_INT8: u32 = 20;
-pub const HYB_OID_INT2: u32 = 21;
+pub(crate) const HYB_OID_BOOL: u32 = 16;
+pub(crate) const HYB_OID_INT8: u32 = 20;
+pub(crate) const HYB_OID_INT2: u32 = 21;
 pub const HYB_OID_INT4: u32 = 23;
 pub const HYB_OID_TEXT: u32 = 25;
-pub const HYB_OID_FLOAT4: u32 = 700;
-pub const HYB_OID_FLOAT8: u32 = 701;
+pub(crate) const HYB_OID_FLOAT4: u32 = 700;
+pub(crate) const HYB_OID_FLOAT8: u32 = 701;
 pub const HYB_OID_INT4ARRAY: u32 = 1007;
 pub const HYB_OID_TEXTARRAY: u32 = 1009;
 pub const HYB_OID_INT8ARRAY: u32 = 1016;
-pub const HYB_OID_VARCHAR: u32 = 1043;
-pub const HYB_OID_DATE: u32 = 1082;
-pub const HYB_OID_TIMESTAMP: u32 = 1114;
-pub const HYB_OID_TIMESTAMPTZ: u32 = 1184;
+pub(crate) const HYB_OID_VARCHAR: u32 = 1043;
+pub(crate) const HYB_OID_DATE: u32 = 1082;
+pub(crate) const HYB_OID_TIMESTAMP: u32 = 1114;
+pub(crate) const HYB_OID_TIMESTAMPTZ: u32 = 1184;
 pub const HYB_OID_NUMERIC: u32 = 1700;
-pub const HYB_OID_UUID: u32 = 2950;
+pub(crate) const HYB_OID_UUID: u32 = 2950;
 
 pub const HYB_SELF_CTID_ATTNO: i16 = -1;
 
@@ -36,17 +36,17 @@ pub const HYB_DIR_BM25_TO_COL: i32 = 2;
 pub const HYB_DIR_ADAPTIVE: i32 = 3;
 pub const HYB_DIR_OR: i32 = 4;
 
-pub const HYB_HOST_COL: i32 = 0;
+pub(crate) const HYB_HOST_COL: i32 = 0;
 pub const HYB_HOST_TABLE: i32 = 1;
 
-pub const HYB_SHQ_STD: i32 = 0;
-pub const HYB_SHQ_KEYSET: i32 = 11;
+pub(crate) const HYB_SHQ_STD: i32 = 0;
+pub(crate) const HYB_SHQ_KEYSET: i32 = 11;
 
-pub const HYB_WIN: f64 = 0.9;
-pub const HYB_HEAP_ROW: f64 = 0.135;
-pub const HYB_TABLE_ROW: f64 = 0.2;
-pub const HYB_TABLE_VET_OPS: f64 = 8.0;
-pub const HYB_ARRAY_GUESS: f64 = 10.0;
+pub(crate) const HYB_WIN: f64 = 0.9;
+pub(crate) const HYB_HEAP_ROW: f64 = 0.135;
+pub(crate) const HYB_TABLE_ROW: f64 = 0.2;
+pub(crate) const HYB_TABLE_VET_OPS: f64 = 8.0;
+pub(crate) const HYB_ARRAY_GUESS: f64 = 10.0;
 pub const HYB_FMT_2_1: i32 = 1;
 
 /// Candidate `sift_col` index summary for `col_index`.
@@ -379,7 +379,7 @@ pub trait HybPlanHost {
 }
 
 #[inline]
-pub const fn hyb_type_usable(typid: u32) -> bool {
+pub(crate) const fn hyb_type_usable(typid: u32) -> bool {
     matches!(
         typid,
         HYB_OID_BOOL
@@ -398,7 +398,7 @@ pub const fn hyb_type_usable(typid: u32) -> bool {
 }
 
 #[inline]
-pub const fn hyb_point_type(typid: u32) -> bool {
+pub(crate) const fn hyb_point_type(typid: u32) -> bool {
     matches!(
         typid,
         HYB_OID_INT2

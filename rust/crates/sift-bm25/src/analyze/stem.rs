@@ -606,7 +606,7 @@ pub fn stem_en_in_place(s: &mut [u8], len: usize) -> usize {
 }
 
 /// Applies [`stem_en_in_place`] repeatedly until reaching a fixpoint (`stem_fixpoint` in `scan.h`).
-pub fn stem_en_fixpoint(buf: &mut [u8], mut n: usize) -> usize {
+pub(crate) fn stem_en_fixpoint(buf: &mut [u8], mut n: usize) -> usize {
     let mut prev = [0u8; 288];
     loop {
         prev[..n].copy_from_slice(&buf[..n]);
@@ -616,19 +616,4 @@ pub fn stem_en_fixpoint(buf: &mut [u8], mut n: usize) -> usize {
         }
         n = m;
     }
-}
-
-/// Convenience helper returning the fixpoint-stemmed English string.
-pub fn stem_en(word: &str) -> String {
-    let mut buf = word.as_bytes().to_vec();
-    let n = buf.len();
-    if n > 288 {
-        return word.to_owned();
-    }
-    let mut arr = [0u8; 288];
-    arr[..n].copy_from_slice(&buf);
-    let m = stem_en_fixpoint(&mut arr, n);
-    buf.clear();
-    buf.extend_from_slice(&arr[..m]);
-    String::from_utf8(buf).unwrap_or_else(|_| word.to_owned())
 }

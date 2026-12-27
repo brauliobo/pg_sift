@@ -2,14 +2,14 @@
 //! decision logic (`src/agg/qual/contains.c`).
 
 /// ColDef store/type constants matching `src/col/api/leaf.h`.
-pub const COLS_INT: i32 = 1;
-pub const COLS_F8: i32 = 3;
-pub const COLS_STR: i32 = 4;
+pub(crate) const COLS_INT: i32 = 1;
+pub(crate) const COLS_F8: i32 = 3;
+pub(crate) const COLS_STR: i32 = 4;
 
-pub const COLT_BOOL: i32 = 1;
-pub const COLT_INT2: i32 = 2;
-pub const COLT_INT4: i32 = 3;
-pub const COLT_INT8: i32 = 4;
+pub(crate) const COLT_BOOL: i32 = 1;
+pub(crate) const COLT_INT2: i32 = 2;
+pub(crate) const COLT_INT4: i32 = 3;
+pub(crate) const COLT_INT8: i32 = 4;
 
 /// Formats `name.k1.k2` for a JSONB leaf path; returns `None` if any key contains `.[]*#`.
 pub fn format_leaf_path(name: &str, keys: &[&str]) -> Option<String> {

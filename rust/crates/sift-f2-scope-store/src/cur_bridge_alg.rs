@@ -175,6 +175,7 @@ pub fn diff_superseded_cow_spans(
 
 /// Generic fixed-size ring cache for `ScopeRootCacheEntry` (32 slots) and `btree_memo` (8 slots).
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct RingMemo<K, V, const N: usize> {
     slots: Vec<Option<(K, V)>>,
     next_slot: usize,
@@ -203,21 +204,6 @@ impl<K: Eq, V: Copy, const N: usize> RingMemo<K, V, N> {
             }
         }
         None
-    }
-
-    /// Updates first slot matching `update_pred`, else overwrites ring cursor.
-    pub fn upsert(&mut self, key: K, val: V, update_pred: impl Fn(&K) -> bool) {
-        for slot in &mut self.slots {
-            if let Some((k, _)) = slot
-                && update_pred(k)
-            {
-                *slot = Some((key, val));
-                return;
-            }
-        }
-        let idx = self.next_slot % N;
-        self.slots[idx] = Some((key, val));
-        self.next_slot = (self.next_slot + 1) % N;
     }
 
     pub fn replace(&mut self, slot: usize, key: K, val: V) {

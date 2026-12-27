@@ -9,9 +9,9 @@ use crate::model::{
 };
 
 pub const STAR_MAX_DIMS: usize = 16;
-pub const STAR_MAX_PARTS: u32 = 1 << 16;
-pub const STAR_DENSE_MAX_SPAN: f64 = 1_048_576.0;
-pub const STAR_DENSE_MIN_LOAD: f64 = 0.05;
+pub(crate) const STAR_MAX_PARTS: u32 = 1 << 16;
+pub(crate) const STAR_DENSE_MAX_SPAN: f64 = 1_048_576.0;
+pub(crate) const STAR_DENSE_MIN_LOAD: f64 = 0.05;
 
 #[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
 pub enum StarColClass {
@@ -55,15 +55,15 @@ impl StarShape {
         }
     }
 
-    pub fn supports_parts_split(&self) -> bool {
+    pub(crate) fn supports_parts_split(&self) -> bool {
         matches!(self.mode, StarJoinMode::Inner | StarJoinMode::Semi) && !self.has_residual_on
     }
 
-    pub fn supports_chunks(&self) -> bool {
+    pub(crate) fn supports_chunks(&self) -> bool {
         matches!(self.mode, StarJoinMode::Inner | StarJoinMode::Semi)
     }
 
-    pub fn can_use_dense(&self, rows: f64, span: f64) -> bool {
+    pub(crate) fn can_use_dense(&self, rows: f64, span: f64) -> bool {
         self.key_classes.len() == 1
             && self.key_classes[0] == StarColClass::Int
             && !matches!(self.mode, StarJoinMode::Range)
@@ -109,7 +109,7 @@ pub fn star_dense_est(
 
 /// Spill partitioning estimate for a star dimension exceeding `budget_bytes`
 /// (`sift_agg_star_spill_reads`).
-pub fn star_spill_passes(
+pub(crate) fn star_spill_passes(
     shape: &StarShape,
     rows: f64,
     str_bytes: f64,

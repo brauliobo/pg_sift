@@ -3,17 +3,17 @@
 
 use crate::lineage_codec::{RemappedDist, remap_distinct_bitmap, remap_distinct_u32_list};
 
-pub const SIFT_DERIVED_LEAF_BASE: u16 = 0xFF00;
+pub(crate) const SIFT_DERIVED_LEAF_BASE: u16 = 0xFF00;
 pub use sift_abi::format::SIFT_PDIM_DICT32;
-pub const SIFT_PDIST_DICT_BM: u8 = 1;
-pub const SIFT_PDIST_U32_LIST: u8 = 2;
-pub const SIFT_PDIST_OVERFLOW: u8 = 4;
-pub const SIFT_PDIST_INLINE_U32: u8 = 8;
-pub const SIFT_PDIST_MODE_MASK: u8 = 0x0F;
-pub const SIFT_PGRP_DIST_OVERFLOW: u8 = 1 << 0;
-pub const SIFT_PAG_DIST_LIST_MAX: u32 = 64;
-pub const SIFT_PAG_DIST_BM_BITS: u32 = 32_768;
-pub const SIFT_PAG_NBINS: usize = 5;
+pub(crate) const SIFT_PDIST_DICT_BM: u8 = 1;
+pub(crate) const SIFT_PDIST_U32_LIST: u8 = 2;
+pub(crate) const SIFT_PDIST_OVERFLOW: u8 = 4;
+pub(crate) const SIFT_PDIST_INLINE_U32: u8 = 8;
+pub(crate) const SIFT_PDIST_MODE_MASK: u8 = 0x0F;
+pub(crate) const SIFT_PGRP_DIST_OVERFLOW: u8 = 1 << 0;
+pub(crate) const SIFT_PAG_DIST_LIST_MAX: u32 = 64;
+pub(crate) const SIFT_PAG_DIST_BM_BITS: u32 = 32_768;
+pub(crate) const SIFT_PAG_NBINS: usize = 5;
 
 /// Error kind returned by [`splice_cells_in_place`].
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]

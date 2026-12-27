@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Maximum number of expanded grouping sets eligible for pruning.
-pub const GSET_PRUNE_MAX_SETS: usize = 256;
+pub(crate) const GSET_PRUNE_MAX_SETS: usize = 256;
 
 /// Checks whether an expanded `GROUPING SETS` list represents a single
 /// non-empty set identical (as a set of `tleSortGroupRef` IDs) to `group_refs`.

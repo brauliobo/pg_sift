@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use crate::key_buf::KeyBuf;
 
-pub const TWO_PAR_REDUCE_MAX_GROUPS: usize = 512;
+pub(crate) const TWO_PAR_REDUCE_MAX_GROUPS: usize = 512;
 
 /// Raw 16-byte `TwoKeyValue` bit copy.
 pub type RawTwoKey = [u8; 16];

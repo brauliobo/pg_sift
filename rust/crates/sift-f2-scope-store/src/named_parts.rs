@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 /// Replacement generations followed before a retired part counts as missing.
-pub const BRIDGE_MAX_HOPS: u32 = 4;
+pub(crate) const BRIDGE_MAX_HOPS: u32 = 4;
 
 /// Where a named part was found.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]

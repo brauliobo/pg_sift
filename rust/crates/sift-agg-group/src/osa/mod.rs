@@ -5,11 +5,9 @@ pub mod mode;
 pub mod percentile;
 pub mod tdigest;
 
-pub use mode::ModeState;
-pub use percentile::{
-    PercentileState, RankState, pct_cont_interpolate, pct_cont_positions, pct_disc_position,
-    validate_fraction,
-};
+pub(crate) use mode::ModeState;
+use percentile::{PercentileState, RankState, validate_fraction};
+pub use percentile::{pct_cont_positions, pct_disc_position};
 pub use tdigest::{TDIGEST_BUF_MIN, TDIGEST_DEFAULT_COMPRESSION, TDigest, TDigestCentroid};
 
 use sift_host::SiftError;
@@ -30,7 +28,7 @@ pub enum OsaState {
 }
 
 impl OsaState {
-    pub fn from_spec(spec: &AggCallSpec) -> Result<Self, SiftError> {
+    pub(crate) fn from_spec(spec: &AggCallSpec) -> Result<Self, SiftError> {
         match spec.kind {
             AggKind::Mode => Ok(Self::Mode(ModeState::new(spec.osa_desc))),
             AggKind::PercentileDisc => Ok(Self::Percentile(PercentileState::new(

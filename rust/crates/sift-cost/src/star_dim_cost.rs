@@ -6,27 +6,27 @@ pub const STAR_MAX_PAY: usize = 16;
 pub const STAR_SSC_INT: u32 = 0;
 pub const STAR_SSC_STR: u32 = 2;
 
-pub const STAR_MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
-pub const STAR_MAXALIGN: u64 = 8;
+pub(crate) const STAR_MAX_ALLOC_SIZE: u64 = 0x3fff_ffff;
+pub(crate) const STAR_MAXALIGN: u64 = 8;
 pub const STAR_DENSE_KEY_MAX: i64 = i64::MAX / 4;
-pub const STAR_DENSE_MIN_CAP: u64 = 64;
-pub const STAR_DENSE_SMALL_BYTES: u64 = 16_384;
+pub(crate) const STAR_DENSE_MIN_CAP: u64 = 64;
+pub(crate) const STAR_DENSE_SMALL_BYTES: u64 = 16_384;
 
 const INDEX_ROW_BYTES: u64 = 4 + 20;
 const RANGE_ROW_BYTES: u64 = 20 + 32 + 24;
 
 #[inline]
-pub const fn star_maxalign(len: u64) -> u64 {
+pub(crate) const fn star_maxalign(len: u64) -> u64 {
     (len + (STAR_MAXALIGN - 1)) & !(STAR_MAXALIGN - 1)
 }
 
 #[inline]
-pub const fn star_bitmap_bytes(cap: u64) -> u64 {
+pub(crate) const fn star_bitmap_bytes(cap: u64) -> u64 {
     cap.div_ceil(64) * 8
 }
 
 #[inline]
-pub const fn star_pay_width_for(pcls: u32, pwidth: u8) -> u32 {
+pub(crate) const fn star_pay_width_for(pcls: u32, pwidth: u8) -> u32 {
     if pcls == STAR_SSC_INT {
         if pwidth != 0 { pwidth as u32 } else { 8 }
     } else {
@@ -94,7 +94,7 @@ pub fn star_dense_next_slot(dhas: &[u64], dcap: u64, s: u64) -> u64 {
 }
 
 /// Slot bytes in hash form for a star dimension shape.
-pub fn star_hash_slot_bytes(
+pub(crate) fn star_hash_slot_bytes(
     nkeys: usize,
     npay: usize,
     kcls: &[u32],
@@ -252,7 +252,7 @@ pub fn star_dense_cap_slots(
 
 /// Checks whether dense form with `cap` slots is compact relative to hash form.
 #[allow(clippy::too_many_arguments)]
-pub fn star_dense_fits_hash(
+pub(crate) fn star_dense_fits_hash(
     nkeys: usize,
     npay: usize,
     kcls: &[u32],

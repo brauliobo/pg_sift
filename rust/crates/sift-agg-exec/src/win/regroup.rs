@@ -14,16 +14,16 @@ use sift_simd::agg::f8_cmp;
 /// Cell state constants matching `src/agg/planning.h`.
 pub const CELL_NULL: u8 = 0;
 pub const CELL_VALUE: u8 = 1;
-pub const CELL_NAN: u8 = 2;
+pub(crate) const CELL_NAN: u8 = 2;
 
 /// Vector type constants matching `SiftVecType` (`src/agg/vec.h`).
-pub const VEC_BOOL: u32 = 0;
+pub(crate) const VEC_BOOL: u32 = 0;
 pub const VEC_I64: u32 = 2;
 pub const VEC_F64: u32 = 3;
-pub const VEC_NUM64: u32 = 4;
-pub const VEC_NUM128: u32 = 5;
+pub(crate) const VEC_NUM64: u32 = 4;
+pub(crate) const VEC_NUM128: u32 = 5;
 pub const VEC_STRVIEW: u32 = 7;
-pub const VEC_DATUM: u32 = 10;
+pub(crate) const VEC_DATUM: u32 = 10;
 
 const RG_FIRST_SLOTS: usize = 1024;
 const RG_MAX_GROUPS: usize = 33_554_431;
@@ -42,7 +42,7 @@ pub const fn regroup_type_ok(t: u32) -> bool {
 /// Returns element byte width matching `sift_vec_cell_size`.
 #[inline]
 #[must_use]
-pub const fn regroup_cell_size(t: u32) -> usize {
+pub(crate) const fn regroup_cell_size(t: u32) -> usize {
     match t {
         VEC_BOOL => 1,
         VEC_I32 => 4,
@@ -53,7 +53,7 @@ pub const fn regroup_cell_size(t: u32) -> usize {
 
 /// Estimates per-row memory bytes (`row_bytes_of`).
 #[must_use]
-pub fn regroup_row_bytes(types: &[u32]) -> u64 {
+pub(crate) fn regroup_row_bytes(types: &[u32]) -> u64 {
     let mut b = 8u64 + 8u64;
     for &t in types {
         b += (regroup_cell_size(t) as u64)
@@ -70,7 +70,7 @@ pub fn regroup_row_bytes(types: &[u32]) -> u64 {
 /// Estimates per-partition memory bytes (`regroup_group_bytes`).
 #[inline]
 #[must_use]
-pub const fn regroup_group_bytes(n_part: usize) -> u64 {
+pub(crate) const fn regroup_group_bytes(n_part: usize) -> u64 {
     (n_part as u64) * 9 + 8
 }
 

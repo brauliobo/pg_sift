@@ -13,27 +13,20 @@ use super::series::{
 };
 
 /// Module-local extension ops for `cte_read_series.c` (`op >= 300`).
-pub const SEXT_FIND_SRF: u32 = 300;
-pub const SEXT_SUBST_ROW: u32 = 301;
-pub const SEXT_REPLACE_PTR: u32 = 302;
-pub const SEXT_FOLD_VALUES: u32 = 303;
-pub const SEXT_MAKE_CASETEST: u32 = 304;
-pub const SEXT_SERIES_FN_INFO: u32 = 305;
-pub const SEXT_SERIES_NUM_P1: u32 = 306;
-pub const SEXT_SERIES_NUM_P2: u32 = 307;
-pub const SEXT_SERIES_TS_P1: u32 = 308;
-pub const SEXT_SERIES_TS_P2: u32 = 309;
-pub const SEXT_MAKE_CONST: u32 = 310;
-pub const SEXT_FOLD_TARGET: u32 = 311;
-pub const SEXT_SERIES_EVAL_FN: u32 = 312;
-pub const SEXT_IS_DATE_TS_FN: u32 = 313;
-
-/// Entry points dispatched through `sift_rs_cte_series_run`.
-pub const SE_RESOLVE_VALUES: u32 = 1;
-pub const SE_INSPECT: u32 = 2;
-pub const SE_SERIES_MULTI: u32 = 3;
-pub const SE_SERIES_COL_REF: u32 = 4;
-pub const SE_EVAL_SERIES_ROW: u32 = 5;
+pub(crate) const SEXT_FIND_SRF: u32 = 300;
+pub(crate) const SEXT_SUBST_ROW: u32 = 301;
+pub(crate) const SEXT_REPLACE_PTR: u32 = 302;
+pub(crate) const SEXT_FOLD_VALUES: u32 = 303;
+pub(crate) const SEXT_MAKE_CASETEST: u32 = 304;
+pub(crate) const SEXT_SERIES_FN_INFO: u32 = 305;
+pub(crate) const SEXT_SERIES_NUM_P1: u32 = 306;
+pub(crate) const SEXT_SERIES_NUM_P2: u32 = 307;
+pub(crate) const SEXT_SERIES_TS_P1: u32 = 308;
+pub(crate) const SEXT_SERIES_TS_P2: u32 = 309;
+pub(crate) const SEXT_MAKE_CONST: u32 = 310;
+pub(crate) const SEXT_FOLD_TARGET: u32 = 311;
+pub(crate) const SEXT_SERIES_EVAL_FN: u32 = 312;
+pub(crate) const SEXT_IS_DATE_TS_FN: u32 = 313;
 
 fn add_distinct_const<H: PgAstHost>(
     h: &mut H,
@@ -53,7 +46,7 @@ fn add_distinct_const<H: PgAstHost>(
 }
 
 /// Safe-Rust implementation of `simple_values_query(q, allow_srfs)`.
-pub fn run_simple_values_query<H: PgAstHost>(
+pub(crate) fn run_simple_values_query<H: PgAstHost>(
     h: &mut H,
     q: u64,
     allow_srfs: bool,
@@ -72,7 +65,7 @@ pub fn run_simple_values_query<H: PgAstHost>(
 ///
 /// Returns `(ok, nonempty, raises, multi, first, second)`.
 #[allow(clippy::type_complexity)]
-pub fn run_eval_series_row<H: PgAstHost>(
+pub(crate) fn run_eval_series_row<H: PgAstHost>(
     h: &mut H,
     funcid: u32,
     args: u64,

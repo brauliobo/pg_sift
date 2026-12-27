@@ -33,7 +33,7 @@ pub fn flat_start(sizes: &[u32], part: u32) -> u32 {
 }
 
 #[inline]
-pub const fn lanes_of(participants: u32) -> u32 {
+pub(crate) const fn lanes_of(participants: u32) -> u32 {
     if participants < MORSEL_LANES as u32 {
         participants
     } else {
@@ -42,7 +42,7 @@ pub const fn lanes_of(participants: u32) -> u32 {
 }
 
 #[inline]
-pub const fn sharers_of(participants: u32) -> u32 {
+pub(crate) const fn sharers_of(participants: u32) -> u32 {
     let l = lanes_of(participants);
     if l == 0 {
         1

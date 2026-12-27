@@ -14,7 +14,7 @@ use crate::vk_types::{
 
 /// The 11 checked-in compute shaders from `src/agg/vk/spv.h`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum SpvKernel {
+pub(crate) enum SpvKernel {
     Lz4,
     Decode,
     Ungrouped,
@@ -44,7 +44,7 @@ impl SpvKernel {
     ];
 
     /// Checked-in SPIR-V word count matching `src/agg/vk/spv.h`.
-    pub const fn expected_words(self) -> usize {
+    pub(crate) const fn expected_words(self) -> usize {
         match self {
             Self::Lz4 => 2_210,
             Self::Decode => 11_838,
@@ -60,7 +60,7 @@ impl SpvKernel {
         }
     }
 
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Lz4 => "lz4",
             Self::Decode => "decode",
@@ -79,7 +79,7 @@ impl SpvKernel {
 
 /// 4 MiB VRAM slab descriptor managed by [`VramSlabPool`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct VramSlab {
+pub(crate) struct VramSlab {
     pub slab_id: u32,
     pub capacity: u64,
     pub used: u64,
@@ -88,7 +88,7 @@ pub struct VramSlab {
 /// Safe VRAM slab pool enforcing `SIFT_VK_SLAB_BYTES` (4 MiB), `SIFT_VK_VRAM_FIXED`
 /// (100 MiB), and `SIFT_VK_CACHE_MIN` (28 MiB) envelope limits (`agg/vk/mem.c`, `cache.c`).
 #[derive(Clone, Debug)]
-pub struct VramSlabPool {
+pub(crate) struct VramSlabPool {
     envelope_bytes: u64,
     target_cache_bytes: u64,
     slabs: Vec<VramSlab>,
@@ -105,7 +105,7 @@ impl VramSlabPool {
 
     /// Computes dynamic cache ceiling for a job whose hash/result tables need `table_bytes`
     /// (`sift_vk_fit_cache`).
-    pub fn fit_cache_for_tables(&mut self, table_bytes: u64) -> u64 {
+    pub(crate) fn fit_cache_for_tables(&mut self, table_bytes: u64) -> u64 {
         let avail = self
             .envelope_bytes
             .saturating_sub(SIFT_VK_VRAM_FIXED)
@@ -144,24 +144,24 @@ impl VramSlabPool {
         Some((slab_id, 0))
     }
 
-    pub fn release_all(&mut self) {
+    pub(crate) fn release_all(&mut self) {
         self.slabs.clear();
     }
 
     #[inline]
-    pub fn slab_count(&self) -> usize {
+    pub(crate) fn slab_count(&self) -> usize {
         self.slabs.len()
     }
 
     #[inline]
-    pub fn allocated_bytes(&self) -> u64 {
+    pub(crate) fn allocated_bytes(&self) -> u64 {
         (self.slabs.len() as u64).saturating_mul(SIFT_VK_SLAB_BYTES)
     }
 }
 
 /// Double-buffered host-to-device transfer ring (`agg/vk/run.c`).
 #[derive(Clone, Debug)]
-pub struct TransferRing {
+pub(crate) struct TransferRing {
     slot_bytes: usize,
     inflight: [bool; 2],
     cursor: usize,
@@ -178,7 +178,7 @@ impl TransferRing {
         }
     }
 
-    pub fn acquire_next(&mut self) -> usize {
+    pub(crate) fn acquire_next(&mut self) -> usize {
         let slot = self.cursor & 1;
         self.inflight[slot] = true;
         self.cursor = self.cursor.wrapping_add(1);
@@ -186,26 +186,26 @@ impl TransferRing {
         slot
     }
 
-    pub fn complete(&mut self, slot: usize) {
+    pub(crate) fn complete(&mut self, slot: usize) {
         if slot < 2 {
             self.inflight[slot] = false;
         }
     }
 
     #[inline]
-    pub const fn slot_bytes(&self) -> usize {
+    pub(crate) const fn slot_bytes(&self) -> usize {
         self.slot_bytes
     }
 
     #[inline]
-    pub const fn submissions(&self) -> u64 {
+    pub(crate) const fn submissions(&self) -> u64 {
         self.submissions
     }
 }
 
 /// Process-local Vulkan device seat (`SiftVkSeat` in `agg/vk/seat.c`).
 #[derive(Clone, Debug)]
-pub struct VkDeviceSeat {
+pub(crate) struct VkDeviceSeat {
     pub device: String,
     pub software: bool,
     pub cache_bytes: u64,
@@ -233,7 +233,13 @@ impl VkDeviceSeat {
     }
 
     /// Follows requested device settings, reopening on change and honoring `SIFT_VK_RETRY_MS`.
-    pub fn follow(&mut self, device: &str, software: bool, cache_bytes: u64, now_ms: u64) -> bool {
+    pub(crate) fn follow(
+        &mut self,
+        device: &str,
+        software: bool,
+        cache_bytes: u64,
+        now_ms: u64,
+    ) -> bool {
         let same = self.device == device && self.software == software;
         if same && self.backend.as_ref().is_some_and(VkBackend::is_usable) {
             if self.cache_bytes != cache_bytes {
@@ -261,7 +267,7 @@ impl VkDeviceSeat {
         true
     }
 
-    pub fn release_idle(&mut self, drop_cache: bool) {
+    pub(crate) fn release_idle(&mut self, drop_cache: bool) {
         self.slabs.release_all();
         if drop_cache && let Some(b) = &mut self.backend {
             b.cache_mut().clear();
@@ -271,46 +277,5 @@ impl VkDeviceSeat {
     pub fn close(&mut self) {
         self.backend = None;
         self.slabs.release_all();
-    }
-}
-
-impl VkBackend for VkDeviceSeat {
-    fn caps(&self) -> &VkCaps {
-        match &self.backend {
-            Some(b) => b.caps(),
-            None => {
-                static EMPTY: std::sync::LazyLock<VkCaps> =
-                    std::sync::LazyLock::new(VkCaps::default);
-                &EMPTY
-            }
-        }
-    }
-
-    fn is_usable(&self) -> bool {
-        self.backend.as_ref().is_some_and(VkBackend::is_usable)
-    }
-
-    fn resident_batch(&self, keys: &[SiftVkKey], out: &mut [bool]) -> u32 {
-        self.backend
-            .as_ref()
-            .map_or(0, |b| b.resident_batch(keys, out))
-    }
-
-    fn run_job(&mut self, job: &VkJob) -> VkResult {
-        let tables = job.tables.max(vk_job_tables(job));
-        let fitted = self.slabs.fit_cache_for_tables(tables);
-        let slot = self.ring.acquire_next();
-        let res = match &mut self.backend {
-            Some(b) => {
-                b.cache_mut().resize_cap(fitted);
-                b.run_job(job)
-            }
-            None => VkResult {
-                status: crate::vk_types::VkStatus::Lost,
-                ..VkResult::default()
-            },
-        };
-        self.ring.complete(slot);
-        res
     }
 }

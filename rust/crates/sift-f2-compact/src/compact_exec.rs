@@ -5,15 +5,15 @@ use sift_host::SiftError;
 
 use crate::tiered::{SIFT_L2_TARGET_PARTS, SIFT_MAX_PART_LEVEL};
 
-pub const SIFT_COMPACT_FLUSH_SHARE: usize = 2;
-pub const SIFT_COMPACT_FLOOR_BYTES: u64 = 256 * 1024;
+pub(crate) const SIFT_COMPACT_FLUSH_SHARE: usize = 2;
+pub(crate) const SIFT_COMPACT_FLOOR_BYTES: u64 = 256 * 1024;
 pub const SIFT_EPOCH_JOIN_MAX: usize = 16;
-pub const SIFT_COMPACT_PAR_MIN_GRANULES: u64 = 2;
-pub const SIFT_COMPACT_PAR_SHARES: u64 = 1;
+pub(crate) const SIFT_COMPACT_PAR_MIN_GRANULES: u64 = 2;
+pub(crate) const SIFT_COMPACT_PAR_SHARES: u64 = 1;
 
-pub const SIFT_H_COMMITTED_OLD: i32 = 1;
-pub const SIFT_H_ABORTED: i32 = 4;
-pub const SIFT_COMPACT_DROP_DEAD: i32 = 2;
+pub(crate) const SIFT_H_COMMITTED_OLD: i32 = 1;
+pub(crate) const SIFT_H_ABORTED: i32 = 4;
+pub(crate) const SIFT_COMPACT_DROP_DEAD: i32 = 2;
 
 /// One pending-delete record matching `SiftPendDelRec` (16 bytes).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

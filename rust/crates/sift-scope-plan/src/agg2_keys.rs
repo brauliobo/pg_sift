@@ -8,7 +8,7 @@ use sift_abi::pg::{
 
 /// True for integer types (`int2`, `int4`, `int8`).
 #[inline]
-pub const fn is_conn_integer_type(typid: u32) -> bool {
+pub(crate) const fn is_conn_integer_type(typid: u32) -> bool {
     matches!(typid, INT2OID | INT4OID | INT8OID)
 }
 

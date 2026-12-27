@@ -15,31 +15,24 @@ pub mod stream_driver;
 pub mod stream_tf;
 pub mod tf_ops;
 
-use sift_host::SiftError;
-
 use crate::bitmap::SIFT_LIST_BLOCK;
 
-pub const SIFT_BLKBOUND_MIN: usize = 64;
-pub const SIFT_GROUPED_MIN_DF: usize = 8192;
-pub const SIFT_BMW128_SHIFT: u32 = 7;
-pub const SIFT_BMW128_SIZE: usize = 128;
-pub const SIFT_POST_WINDOW: usize = 8;
+pub(crate) const SIFT_BLKBOUND_MIN: usize = 64;
+pub(crate) const SIFT_GROUPED_MIN_DF: usize = 8192;
+pub(crate) const SIFT_BMW128_SHIFT: u32 = 7;
+pub(crate) const SIFT_BMW128_SIZE: usize = 128;
+pub(crate) const SIFT_POST_WINDOW: usize = 8;
 
-pub const SIFT_GS_ALL_TF1: u8 = 0x01;
-pub const SIFT_GS_BLKBOUND: u8 = 0x02;
-pub const SIFT_GS_TF_CKPT: u8 = 0x04;
+pub(crate) const SIFT_GS_ALL_TF1: u8 = 0x01;
+pub(crate) const SIFT_GS_BLKBOUND: u8 = 0x02;
+pub(crate) const SIFT_GS_TF_CKPT: u8 = 0x04;
 
-pub const SIFT_TF_CKPT_MIN: usize = 256;
-pub const SIFT_LIST_RESTART_BLOCKS: usize = 8;
-pub const SIFT_LIST_RESTART_STEP: usize = SIFT_LIST_BLOCK * SIFT_LIST_RESTART_BLOCKS;
-
-#[inline]
-pub const fn bmw128_count(df: u32) -> usize {
-    (df as usize).div_ceil(SIFT_BMW128_SIZE)
-}
+pub(crate) const SIFT_TF_CKPT_MIN: usize = 256;
+pub(crate) const SIFT_LIST_RESTART_BLOCKS: usize = 8;
+pub(crate) const SIFT_LIST_RESTART_STEP: usize = SIFT_LIST_BLOCK * SIFT_LIST_RESTART_BLOCKS;
 
 #[inline]
-pub const fn list_restart_count(df: u32) -> usize {
+pub(crate) const fn list_restart_count(df: u32) -> usize {
     let d = df as usize;
     if d > SIFT_LIST_RESTART_STEP {
         (d - 1) / SIFT_LIST_RESTART_STEP
@@ -89,84 +82,4 @@ pub fn bound_u8(k1: f32, b: f32, avgdl: f32, tf: u32, dl: u32) -> u8 {
     } else {
         q as u8
     }
-}
-
-/// Encodes `tf` values (`1..=255`) into `(l1, nib, esc)` matching `sift_kern_tf_encode`.
-pub fn tf_encode(tf: &[u8]) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
-    let mut nnib = 0usize;
-    let mut nesc = 0usize;
-    for &t in tf {
-        if t > 1 {
-            nnib += 1;
-            if t >= 17 {
-                nesc += 1;
-            }
-        }
-    }
-    let mut l1 = vec![0u8; tf.len().div_ceil(8)];
-    let mut nib = vec![0u8; nnib.div_ceil(2)];
-    let mut esc = Vec::with_capacity(nesc);
-    let mut nib_idx = 0usize;
-    for (rank, &t) in tf.iter().enumerate() {
-        if t <= 1 {
-            continue;
-        }
-        l1[rank >> 3] |= 1u8 << (rank & 7);
-        let n = (t - 2).min(15);
-        nib[nib_idx >> 1] |= n << ((nib_idx & 1) * 4);
-        nib_idx += 1;
-        if n == 15 {
-            esc.push(t - 17);
-        }
-    }
-    (l1, nib, esc)
-}
-
-/// Position inside a term's TF stream (`SiftTfPos`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct TfPos {
-    pub rank: usize,
-    pub nib: usize,
-    pub esc: usize,
-}
-
-/// Decodes `count` TF values starting at `pos` (`sift_kern_tf_decode_scalar`).
-pub fn tf_decode(
-    l1: &[u8],
-    nib: &[u8],
-    esc: &[u8],
-    pos: &mut TfPos,
-    count: usize,
-    out: &mut Vec<u8>,
-) -> Result<(), SiftError> {
-    out.clear();
-    out.reserve(count);
-    for _ in 0..count {
-        let byte_idx = pos.rank >> 3;
-        let bit = ((l1.get(byte_idx).copied().unwrap_or(0)) >> (pos.rank & 7)) & 1;
-        pos.rank += 1;
-        if bit == 0 {
-            out.push(1);
-            continue;
-        }
-        let nb = *nib
-            .get(pos.nib >> 1)
-            .ok_or_else(|| SiftError::CorruptIndex {
-                msg: "truncated TF nibble stream".to_owned(),
-                detail: String::new(),
-            })?;
-        let n = (nb >> ((pos.nib & 1) * 4)) & 15;
-        pos.nib += 1;
-        if n < 15 {
-            out.push(n + 2);
-        } else {
-            let e = *esc.get(pos.esc).ok_or_else(|| SiftError::CorruptIndex {
-                msg: "truncated TF escape stream".to_owned(),
-                detail: String::new(),
-            })?;
-            pos.esc += 1;
-            out.push(e.saturating_add(17));
-        }
-    }
-    Ok(())
 }

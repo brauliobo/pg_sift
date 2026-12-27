@@ -11,18 +11,18 @@ pub const TYPALIGN_DOUBLE: u8 = b'd';
 
 /// PostgreSQL `fmgroids.h` built-in input function OIDs.
 pub const F_BOOLIN: u32 = 1242;
-pub const F_INT2IN: u32 = 38;
+pub(crate) const F_INT2IN: u32 = 38;
 pub const F_INT4IN: u32 = 42;
-pub const F_INT8IN: u32 = 460;
-pub const F_FLOAT4IN: u32 = 200;
+pub(crate) const F_INT8IN: u32 = 460;
+pub(crate) const F_FLOAT4IN: u32 = 200;
 pub const F_FLOAT8IN: u32 = 214;
 
 /// `SiftShredType` discriminant values matching `src/col/shred/shred.h`.
 pub const SHRED_BOOL: i32 = 0;
-pub const SHRED_INT2: i32 = 1;
+pub(crate) const SHRED_INT2: i32 = 1;
 pub const SHRED_INT4: i32 = 2;
-pub const SHRED_INT8: i32 = 3;
-pub const SHRED_FLOAT4: i32 = 4;
+pub(crate) const SHRED_INT8: i32 = 3;
+pub(crate) const SHRED_FLOAT4: i32 = 4;
 pub const SHRED_FLOAT8: i32 = 5;
 
 /// Packed PostgreSQL `ArrayMetaState` element descriptor.

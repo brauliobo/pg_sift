@@ -31,24 +31,14 @@
 //!   summary object assembly / refresh patching.
 
 pub mod absorbed_alg;
-pub mod assemble;
-pub mod builder;
-mod cube_acc;
-pub mod dayblock;
-mod dayblock_sparse;
 pub mod ent_month;
-mod ent_month_day;
-mod extrema_wire;
 pub mod heap_alg;
 pub mod list_cube;
 pub mod map_meas;
-pub mod native_v3;
 pub mod opt_frames;
-pub mod opt_stream;
 pub mod pairmap;
 pub mod pool;
 pub mod read_mask;
-pub mod ring_io;
 pub mod shape;
 pub mod wire;
 mod wire_cur;

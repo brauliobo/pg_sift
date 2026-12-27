@@ -7,15 +7,15 @@ use crate::record::DerivedRecord;
 
 pub const SOURCE_PART_BYTES: u64 = 320;
 pub const DIRTY_RANGE_BYTES: u64 = 16;
-pub const PREAGG_RANGE_BYTES: u64 = 48;
-pub const PAG_AGG_CAP: u64 = 64 << 20;
-pub const PAG_EXPLICIT_SLACK: u64 = 16 << 20;
+pub(crate) const PREAGG_RANGE_BYTES: u64 = 48;
+pub(crate) const PAG_AGG_CAP: u64 = 64 << 20;
+pub(crate) const PAG_EXPLICIT_SLACK: u64 = 16 << 20;
 const RECORD_BYTES: u64 = DerivedRecord::WIRE_SIZE as u64;
 const MAX_RECORDS: u64 = PG_MAX_ALLOC_SIZE as u64 / RECORD_BYTES;
 
 pub const DEFER_BUDGET: u16 = 1 << 0;
 pub const DEFER_CURSOR: u16 = 1 << 2;
-pub const DEFER_UNSETTLED_CARRY: u16 = 1 << 3;
+pub(crate) const DEFER_UNSETTLED_CARRY: u16 = 1 << 3;
 
 #[inline]
 const fn maxalign(n: u64) -> u64 {
@@ -221,7 +221,7 @@ pub struct ScanPart {
 
 impl SiftDerivedRefreshScan {
     #[must_use]
-    pub const fn can_range_split(&self) -> bool {
+    pub(crate) const fn can_range_split(&self) -> bool {
         self.by_granule || self.part_preagg
     }
 

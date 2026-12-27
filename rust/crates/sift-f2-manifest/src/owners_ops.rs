@@ -19,9 +19,9 @@ const INVALID_BLK: u32 = BlockNo::INVALID.as_u32();
 const SIFT_PACKED_VERSION: u16 = 1;
 const SIFT_PACKED_PAGE_HDR_SIZE: usize = 272;
 /// Default in-memory sort window before spilling runs (`OWNER_RUN` in `owners.c`).
-pub const OWNER_RUN: usize = 256;
+pub(crate) const OWNER_RUN: usize = 256;
 /// Wire size of one spilled `OwnerEdit` record (16 bytes LE).
-pub const OWNER_EDIT_BYTES: usize = 16;
+pub(crate) const OWNER_EDIT_BYTES: usize = 16;
 /// Bounded scratch footprint of one CoW `PackOwners` pass (`OWNER_SCRATCH <= 64 KiB`).
 pub const OWNER_SCRATCH_BYTES: u64 =
     (4 * 4112 + BLCKSZ + OWNER_RUN * OWNER_EDIT_BYTES + 8192 + 2 * BLCKSZ + 256) as u64;
@@ -87,10 +87,6 @@ impl OwnerEditSet {
             self.push(a.header_blk, part_pack_slot(a.flags), true, a.part_gen);
         }
     }
-
-    pub fn sort_edits(&mut self) {
-        self.edits.sort_by_key(|e| (e.blk.as_u32(), e.slot));
-    }
 }
 
 /// Host callbacks for CoW `PackOwners` tree rewriting (`owners.c`).
@@ -115,42 +111,6 @@ pub trait OwnerSpillHost {
     fn rewind_run(&mut self, run: &mut Self::Run) -> Result<(), SiftError>;
     fn read_run(&mut self, run: &mut Self::Run, dst: &mut [u8]) -> Result<(), SiftError>;
     fn close_run(&mut self, run: Self::Run);
-}
-
-/// In-memory `OwnerSpillHost` used by unit tests and pure-Rust callers.
-#[derive(Default, Debug)]
-pub struct MemOwnerSpill;
-
-impl OwnerSpillHost for MemOwnerSpill {
-    type Run = (Vec<u8>, usize);
-
-    fn create_run(&mut self) -> Result<Self::Run, SiftError> {
-        Ok((Vec::new(), 0))
-    }
-
-    fn write_run(&mut self, run: &mut Self::Run, data: &[u8]) -> Result<(), SiftError> {
-        run.0.extend_from_slice(data);
-        Ok(())
-    }
-
-    fn rewind_run(&mut self, run: &mut Self::Run) -> Result<(), SiftError> {
-        run.1 = 0;
-        Ok(())
-    }
-
-    fn read_run(&mut self, run: &mut Self::Run, dst: &mut [u8]) -> Result<(), SiftError> {
-        let end = run.1.saturating_add(dst.len());
-        if end > run.0.len() {
-            return Err(SiftError::Invariant {
-                msg: "short read on packed ownership spill run".to_owned(),
-            });
-        }
-        dst.copy_from_slice(&run.0[run.1..end]);
-        run.1 = end;
-        Ok(())
-    }
-
-    fn close_run(&mut self, _run: Self::Run) {}
 }
 
 fn encode_edit(e: &OwnerEdit) -> [u8; OWNER_EDIT_BYTES] {
@@ -677,16 +637,6 @@ pub fn rewrite_owner_tree_spilled<H: OwnerRewriteHost, S: OwnerSpillHost>(
     };
     new_root.generation = new_ref.generation;
     Ok((new_root, stats))
-}
-
-/// Executes the full CoW `PackOwners` rewrite (`prepare_owners` in `owners.c`).
-pub fn rewrite_owner_tree<H: OwnerRewriteHost>(
-    host: &H,
-    old_root: SiftOwnerRoot,
-    edits: &mut OwnerEditSet,
-) -> Result<(SiftOwnerRoot, OwnerPassStats), SiftError> {
-    let mut mem = MemOwnerSpill;
-    rewrite_owner_tree_spilled(host, &mut mem, old_root, edits, OWNER_RUN)
 }
 
 /// Result of seeking the first `PackOwners` leaf at or past `seek` for rehoming.

@@ -115,7 +115,7 @@ impl Default for ScopeTestTelemetry {
 }
 
 impl ScopeTestTelemetry {
-    pub fn add_build(&mut self, s: &BuildStatsSnapshot) {
+    pub(crate) fn add_build(&mut self, s: &BuildStatsSnapshot) {
         self.build.granules += s.granules;
         self.build.skipped += s.skipped;
         self.build.pure += s.pure;

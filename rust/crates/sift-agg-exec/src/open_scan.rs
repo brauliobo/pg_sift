@@ -3,7 +3,7 @@
 
 use sift_abi::agg::{SAGG_COUNT_STAR, SAGG_GEN_PG, SAGG_GROUPING, SAGG_OSA, SAGG_STRING_AGG};
 
-pub const OPEN_SCAN_MAX_COLS: usize = 256;
+pub(crate) const OPEN_SCAN_MAX_COLS: usize = 256;
 
 const BOOL_OID: u32 = 16;
 const INT8_OID: u32 = 20;
@@ -41,7 +41,7 @@ const SAGG_SRC_ATTR: u32 = 0;
 
 /// Maps a PostgreSQL type OID to its `SiftAggClass`.
 #[must_use]
-pub fn agg_class_of_typid(typid: u32) -> u32 {
+pub(crate) fn agg_class_of_typid(typid: u32) -> u32 {
     match typid {
         INT2_OID | INT4_OID | DATE_OID => SAGG_C_I32,
         INT8_OID | TIMESTAMP_OID | TIMESTAMPTZ_OID | NUMERIC_OID => SAGG_C_I64,

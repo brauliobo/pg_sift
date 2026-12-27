@@ -23,25 +23,6 @@ pub struct DimBound {
 }
 
 impl DimBound {
-    pub fn eq_key(key: i64) -> Self {
-        Self {
-            has_lo: true,
-            has_hi: true,
-            lo: key,
-            hi: key,
-            require_nonnull: true,
-            ..Self::default()
-        }
-    }
-
-    pub fn in_keys(keys: &[i64]) -> Self {
-        Self {
-            require_nonnull: true,
-            spans: keys.iter().map(|&k| (k, k)).collect(),
-            ..Self::default()
-        }
-    }
-
     pub fn range(lo: i64, hi: i64) -> Self {
         Self {
             has_lo: true,
@@ -88,15 +69,7 @@ impl Default for PreaggReadSpec {
     }
 }
 
-impl PreaggReadSpec {
-    pub fn with_dim_bound(mut self, dim: usize, bound: DimBound) -> Self {
-        if dim < SIFT_PREAGG_MAX_DIMS {
-            self.bound_mask |= 1u16 << dim;
-            self.dim_bound[dim] = bound;
-        }
-        self
-    }
-}
+impl PreaggReadSpec {}
 
 /// Decoded block directory metadata (`SiftPreaggSoaBlockMeta`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -273,7 +246,7 @@ fn seek_matches_bound(bm: &SoaBlockMeta, dir_buf: &[u8], uns: bool, b: &DimBound
 
 /// Evaluates zone-map, NULL-mask, 64-bit lead-key Bloom, and exact delta-varint seek
 /// pruning on one SoA block (`sift_preagg_soa_block_matches`).
-pub fn block_matches(
+pub(crate) fn block_matches(
     cd: &PreaggCubeDesc,
     bm: &SoaBlockMeta,
     dir_buf: Option<&[u8]>,
@@ -387,7 +360,7 @@ pub fn block_matches(
 
 /// Vectorized 64-block zone-map filter via `sift_simd::codec::zone_range` followed by
 /// Bloom + seek verification (`sift_preagg_soa_filter_blocks`).
-pub fn filter_blocks(
+pub(crate) fn filter_blocks(
     cd: &PreaggCubeDesc,
     metas: &[SoaBlockMeta],
     dir_buf: Option<&[u8]>,
@@ -473,7 +446,7 @@ pub fn filter_blocks(
 }
 
 /// Parses and validates a PAG2 v8/v9 SoA block directory (`sift_preagg_soa_parse_block_dir`).
-pub fn parse_block_dir(
+pub(crate) fn parse_block_dir(
     cd: &PreaggCubeDesc,
     dir_buf: &[u8],
     slice_kind: u8,

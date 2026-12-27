@@ -12,10 +12,10 @@ pub const SIFT_MSTEP_MORE: i32 = 1;
 pub const SIFT_MSTEP_BUSY: i32 = 2;
 pub const SIFT_MSTEP_DEFERRED: i32 = 3;
 
-pub const SIFT_TIER_P0: i32 = 0;
-pub const SIFT_TIER_P1: i32 = 1;
-pub const SIFT_TIER_P2: i32 = 2;
-pub const SIFT_MAINT_TIER_DEFAULT: i32 = -1;
+pub(crate) const SIFT_TIER_P0: i32 = 0;
+pub(crate) const SIFT_TIER_P1: i32 = 1;
+pub(crate) const SIFT_TIER_P2: i32 = 2;
+pub(crate) const SIFT_MAINT_TIER_DEFAULT: i32 = -1;
 
 pub const SIFT_MK_SLAB_FLUSH: i32 = 1;
 pub const SIFT_MK_PEND_DEL_FOLD: i32 = 2;
@@ -23,50 +23,47 @@ pub const SIFT_MK_COMPACT_PART: i32 = 3;
 pub const SIFT_MK_SCOPE_REFRESH: i32 = 4;
 pub const SIFT_MK_MERGE_PART: i32 = 7;
 pub const SIFT_MK_TAIL_SHRINK: i32 = 8;
-pub const SIFT_MK_TRACK_SEAL: i32 = 9;
+pub(crate) const SIFT_MK_TRACK_SEAL: i32 = 9;
 pub const SIFT_MK_COMPACT_L2: i32 = 11;
-pub const SIFT_MK_TRACK_PROBE: i32 = 12;
+pub(crate) const SIFT_MK_TRACK_PROBE: i32 = 12;
 pub const SIFT_MK_L0_SETTLE: i32 = 13;
 
-pub const SIFT_JOB_PROMOTE: i32 = 1;
+pub(crate) const SIFT_JOB_PROMOTE: i32 = 1;
 pub use sift_abi::engine::JOB_MERGE as SIFT_JOB_MERGE;
-pub const SIFT_JOB_VACUUM: i32 = 4;
-pub const SIFT_JOB_TRACK: i32 = 5;
-pub const SIFT_JOB_ROLLUP: i32 = 6;
+pub(crate) const SIFT_JOB_VACUUM: i32 = 4;
+pub(crate) const SIFT_JOB_TRACK: i32 = 5;
+pub(crate) const SIFT_JOB_ROLLUP: i32 = 6;
 
-pub const SIFT_SKIP_NONE: i32 = 0;
-pub const SIFT_SKIP_LOCK_BUSY: i32 = 1;
-pub const SIFT_SKIP_PACER_OLTP: i32 = 2;
-pub const SIFT_SKIP_UNSETTLED_DV: i32 = 3;
-pub const SIFT_SKIP_STANDBY_STREAM: i32 = 8;
-pub const SIFT_SKIP_STORAGE_BACKPRESSURE: i32 = 10;
-pub const SIFT_SKIP_SNAPSHOT_HELD: i32 = 12;
-pub const SIFT_SKIP_BUDGET_EXHAUSTED: i32 = 17;
+pub(crate) const SIFT_SKIP_NONE: i32 = 0;
+pub(crate) const SIFT_SKIP_LOCK_BUSY: i32 = 1;
+pub(crate) const SIFT_SKIP_PACER_OLTP: i32 = 2;
+pub(crate) const SIFT_SKIP_UNSETTLED_DV: i32 = 3;
+pub(crate) const SIFT_SKIP_STANDBY_STREAM: i32 = 8;
+pub(crate) const SIFT_SKIP_STORAGE_BACKPRESSURE: i32 = 10;
+pub(crate) const SIFT_SKIP_SNAPSHOT_HELD: i32 = 12;
+pub(crate) const SIFT_SKIP_BUDGET_EXHAUSTED: i32 = 17;
 
-pub const SIFT_COMPACT_TRY_JOIN: i32 = 0;
-pub const SIFT_COMPACT_JOIN_ONLY: i32 = 1;
-pub const SIFT_COMPACT_DROP_DEAD: i32 = 2;
+pub(crate) const SIFT_COMPACT_TRY_JOIN: i32 = 0;
+pub(crate) const SIFT_COMPACT_JOIN_ONLY: i32 = 1;
+pub(crate) const SIFT_COMPACT_DROP_DEAD: i32 = 2;
 
-pub const SIFT_COMPACT_FAIL_UNSETTLED_DV: i32 = 2;
+pub(crate) const SIFT_COMPACT_FAIL_UNSETTLED_DV: i32 = 2;
 
-pub const SIFT_COMPACT_FOREGROUND: i32 = 0;
-pub const SIFT_COMPACT_AUTOVACUUM: i32 = 1;
-pub const SIFT_COMPACT_LIGHT: i32 = 2;
-pub const SIFT_COMPACT_BACKGROUND: i32 = 3;
+pub(crate) const SIFT_COMPACT_FOREGROUND: i32 = 0;
+pub(crate) const SIFT_COMPACT_AUTOVACUUM: i32 = 1;
 
-pub const SIFT_F2_VACUUM_CLEANUP: i32 = 0;
 pub const SIFT_F2_VACUUM_MAINTAIN: i32 = 1;
 pub const SIFT_F2_VACUUM_FULL: i32 = 2;
-pub const SIFT_F2_VACUUM_MERGE_ALL: i32 = 3;
+pub(crate) const SIFT_F2_VACUUM_MERGE_ALL: i32 = 3;
 
 pub const SIFT_SLAB_ABSENT: i32 = 0;
 pub const SIFT_SLAB_WAITING: i32 = 1;
 pub const SIFT_SLAB_DUE: i32 = 2;
 
 pub const SIFT_COL_DELTA_FOLD_MAX_PAGES: u32 = 16;
-pub const SIFT_COL_DELTA_HIGH_FOLD_PAGES: u32 = 64;
-pub const SIFT_FSM_PIN_MIN_BLOCKS: u64 = 32;
-pub const SIFT_TAIL_RELOCATE_PCT: u64 = 10;
+pub(crate) const SIFT_COL_DELTA_HIGH_FOLD_PAGES: u32 = 64;
+pub(crate) const SIFT_FSM_PIN_MIN_BLOCKS: u64 = 32;
+pub(crate) const SIFT_TAIL_RELOCATE_PCT: u64 = 10;
 pub use sift_abi::pg::BLCKSZ;
 
 /// Combines two maintenance step outcomes keeping the higher-priority retry (`later_of`).
@@ -172,7 +169,7 @@ impl Default for VacMaintCursor {
 
 /// Inputs for `run_compact_walk`.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct CompactWalkCtx {
+pub(crate) struct CompactWalkCtx {
     pub claim_part_id: u64,
     pub claim_kind: i32,
     pub claim_tier: i32,
@@ -212,7 +209,7 @@ pub trait CompactWalkHost {
 }
 
 /// Executes `compact_walk` over either one claimed partition or leaf-by-leaf across the manifest.
-pub fn run_compact_walk<H: CompactWalkHost>(
+pub(crate) fn run_compact_walk<H: CompactWalkHost>(
     host: &mut H,
     ctx: &CompactWalkCtx,
     written: &mut u64,

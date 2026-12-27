@@ -27,7 +27,7 @@ const SIFT_FST_VERSION: u32 = 1;
 pub const SQ_TERM: i32 = 0;
 pub const SQ_PREFIX: i32 = 1;
 pub const SQ_WILDCARD: i32 = 2;
-pub const SQ_REGEX: i32 = 3;
+pub(crate) const SQ_REGEX: i32 = 3;
 pub const SQ_FUZZY: i32 = 4;
 
 #[inline]
@@ -413,7 +413,7 @@ impl DictReaderState {
         })
     }
 
-    pub fn read_idx<H: DictReadHost>(
+    pub(crate) fn read_idx<H: DictReadHost>(
         &self,
         host: &mut H,
         b: u64,
@@ -437,7 +437,7 @@ impl DictReaderState {
         }
     }
 
-    pub fn load_block<H: DictReadHost>(
+    pub(crate) fn load_block<H: DictReadHost>(
         &self,
         host: &mut H,
         off: u64,
@@ -473,7 +473,7 @@ impl DictReaderState {
         Ok((cur, head.consumed, len as usize))
     }
 
-    pub fn find_block<H: DictReadHost>(
+    pub(crate) fn find_block<H: DictReadHost>(
         &mut self,
         host: &mut H,
         term: &[u8],

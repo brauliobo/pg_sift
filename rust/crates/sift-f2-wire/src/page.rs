@@ -9,9 +9,9 @@ use crate::le;
 /// PostgreSQL block size required by Sift (8192 bytes).
 pub use sift_abi::pg::BLCKSZ;
 /// Standard PostgreSQL page layout version (`PG_PAGE_LAYOUT_VERSION`).
-pub const PG_PAGE_LAYOUT_VERSION: u16 = 4;
+pub(crate) const PG_PAGE_LAYOUT_VERSION: u16 = 4;
 /// Encoded `pd_pagesize_version` for 8192-byte pages (`(BLCKSZ & 0xFF00) | 4`).
-pub const PG_PAGESIZE_VERSION: u16 = ((BLCKSZ as u16) & 0xFF00) | PG_PAGE_LAYOUT_VERSION;
+pub(crate) const PG_PAGESIZE_VERSION: u16 = ((BLCKSZ as u16) & 0xFF00) | PG_PAGE_LAYOUT_VERSION;
 
 /// Block number of the relation metapage.
 pub const SIFT_METAPAGE_BLKNO: u32 = 0;
@@ -27,7 +27,7 @@ pub const MAX_GENERIC_XLOG_PAGES: usize = 4;
 /// Byte offset where page payload begins (`MAXALIGN(SizeOfPageHeaderData) == 24`).
 pub const SIFT_PAGE_DATA_OFFSET: usize = 24;
 /// Size of `SiftPageOpaque` (`MAXALIGN(sizeof(SiftPageOpaqueData)) == 16`).
-pub const SIFT_PAGE_OPAQUE_SIZE: usize = 16;
+pub(crate) const SIFT_PAGE_OPAQUE_SIZE: usize = 16;
 /// Byte offset where `SiftPageOpaque` starts (`8192 - 16 == 8176`).
 pub const SIFT_PAGE_SPECIAL_OFFSET: usize = BLCKSZ - SIFT_PAGE_OPAQUE_SIZE;
 /// Usable payload bytes per page (`8192 - 24 - 16 == 8152`).
@@ -180,7 +180,7 @@ impl SiftPageType {
 
     /// Mirrors `page_is_recycled_by_gen` in `src/core/f2/meta.c`.
     #[inline]
-    pub const fn is_recycled_by_gen(self) -> bool {
+    pub(crate) const fn is_recycled_by_gen(self) -> bool {
         matches!(
             self,
             Self::PartDir
@@ -283,7 +283,8 @@ impl SiftPageOpaque {
 
 /// Pre-commit GenericXLog page validation violations matching `src/core/xlog.h`.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum PageViolation {
+#[allow(dead_code)]
+pub(crate) enum PageViolation {
     /// Full-image page fails `sift_page_layout_ok` (bad `pd_special`, `pd_lower`, `pd_upper`, or non-FSM trailer).
     InvalidLayout,
     /// `pd_special` changed or does not equal `BLCKSZ - 16`, or `pd_upper > pd_special`,
@@ -298,7 +299,7 @@ pub enum PageViolation {
 }
 
 impl PageViolation {
-    pub const fn message(self) -> &'static str {
+    pub(crate) const fn message(self) -> &'static str {
         match self {
             Self::InvalidLayout => "the page built is not laid out as a page of the index",
             Self::SpecialOrUpperChanged => "the page header's pd_special or pd_upper changed",
@@ -340,66 +341,9 @@ pub fn page_layout_ok(page: &[u8; BLCKSZ]) -> bool {
     true
 }
 
-/// Pure-Rust equivalent of `sift_page_write_violation()` in `src/core/xlog.h`.
-pub fn page_write_violation(
-    before: &[u8; BLCKSZ],
-    after: &[u8; BLCKSZ],
-) -> Result<(), PageViolation> {
-    let b = PgPageHeader::decode(before);
-    let a = PgPageHeader::decode(after);
-    let special = SIFT_PAGE_SPECIAL_OFFSET as u16;
-    let data_off = SIFT_PAGE_DATA_OFFSET as u16;
-
-    if a.pd_special != b.pd_special
-        || a.pd_special != special
-        || a.pd_upper > a.pd_special
-        || (a.pd_upper != b.pd_upper
-            && SiftPageOpaque::decode(after).page_type != SiftPageType::FsmMeta as u16)
-    {
-        return Err(PageViolation::SpecialOrUpperChanged);
-    }
-    if a.pd_lower < data_off || a.pd_lower > a.pd_upper {
-        return Err(PageViolation::LowerOutOfBounds);
-    }
-    let sp = usize::from(a.pd_special);
-    if before[sp..BLCKSZ] != after[sp..BLCKSZ] {
-        return Err(PageViolation::SpecialSpaceChanged);
-    }
-    let lo = usize::from(a.pd_lower);
-    let hi = usize::from(a.pd_upper);
-    if before[lo..hi] != after[lo..hi] {
-        for i in lo..hi {
-            if after[i] != before[i] && after[i] != 0 {
-                return Err(PageViolation::NonZeroPastLower { offset: i });
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Pre-commit validator for `XlogTx::commit()` guarding every Format 2 disk write.
-///
-/// - `before = None`: full-image page (`GENERIC_XLOG_FULL_IMAGE`); validates `page_layout_ok`.
-/// - `before = Some(orig)`: delta update; validates `page_write_violation(orig, after)`.
-pub fn validate_f2_page(
-    before: Option<&[u8; BLCKSZ]>,
-    after: &[u8; BLCKSZ],
-) -> Result<(), PageViolation> {
-    match before {
-        None => {
-            if page_layout_ok(after) {
-                Ok(())
-            } else {
-                Err(PageViolation::InvalidLayout)
-            }
-        }
-        Some(orig) => page_write_violation(orig, after),
-    }
-}
-
 /// Computes `page_payload_crc` matching `src/core/f2/meta.c`:
 /// CRC32C over `[24 + 12 .. pd_lower)` followed by `[pd_upper .. pd_special)`.
-pub fn page_payload_crc(page: &[u8; BLCKSZ]) -> Option<u32> {
+pub(crate) fn page_payload_crc(page: &[u8; BLCKSZ]) -> Option<u32> {
     if !page_layout_ok(page) {
         return None;
     }
@@ -493,12 +437,6 @@ impl<'a> PageReader<'a> {
     #[inline]
     pub fn payload_capacity(&self) -> &'a [u8] {
         &self.page[SIFT_PAGE_DATA_OFFSET..usize::from(self.hdr.pd_upper)]
-    }
-
-    /// Trailer slice `[pd_upper .. pd_special)` (non-empty only on `SIFT_PT_FSM_META`).
-    #[inline]
-    pub fn trailer(&self) -> &'a [u8] {
-        &self.page[usize::from(self.hdr.pd_upper)..usize::from(self.hdr.pd_special)]
     }
 
     /// Verifies the standard Format 2 page CRC32C at `SIFT_PAGE_CRC_OFF` (`sift_page_sum_ok`).
@@ -626,7 +564,7 @@ impl<'a> PageWriter<'a> {
 
     /// Maximum payload bytes available before `pd_upper`.
     #[inline]
-    pub fn max_payload(&self) -> usize {
+    pub(crate) fn max_payload(&self) -> usize {
         usize::from(self.header().pd_upper) - SIFT_PAGE_DATA_OFFSET
     }
 
@@ -736,10 +674,5 @@ impl<'a> PageWriter<'a> {
         );
         le::put_u32_at(self.page, SIFT_PAGE_DATA_OFFSET + META_CRC_OFF, crc);
         Ok(crc)
-    }
-
-    /// Borrows the underlying page as a validated `PageReader`.
-    pub fn as_reader(&self) -> Result<PageReader<'_>, SiftError> {
-        PageReader::open(self.page)
     }
 }

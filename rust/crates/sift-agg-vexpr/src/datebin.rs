@@ -13,13 +13,11 @@ pub const DATEBIN_QUARTER: i64 = -3;
 pub const DATEBIN_YEAR: i64 = -4;
 const MONTH_MAX_DAYS: i64 = 31;
 
-/// Status codes matching `DateBinStatus` (`src/agg/win/datebin.h`).
-pub const DATEBIN_OK: u32 = 0;
 pub const DATEBIN_TS_RANGE: u32 = 5;
 pub const DATEBIN_INTERVAL_RANGE: u32 = 3;
 
 #[inline]
-pub const fn ts_is_finite(ts: i64) -> bool {
+pub(crate) const fn ts_is_finite(ts: i64) -> bool {
     ts != TS_NEG_INF && ts != TS_POS_INF
 }
 
@@ -62,7 +60,7 @@ pub fn datebin_fixed_row(ts: i64, origin: i64, stride: i64, recip: u128) -> Resu
 
 /// Iterates active rows in a batch selection (`has_sel` / `all_active` / `mask`),
 /// stopping on the first `Err(status)`.
-pub fn for_each_sel_row<F>(
+pub(crate) fn for_each_sel_row<F>(
     n_raw: u16,
     n_active: u16,
     has_sel: bool,

@@ -6,19 +6,18 @@ use core::cmp::Ordering;
 pub const BSORT_MIN_BUDGET: u64 = 64 * 1024;
 pub const BSORT_MAX_BUDGET: u64 = (0x3fff_ffffu64) / 4; // MaxAllocSize / 4
 pub const BSORT_TAPE_BYTES: u64 = 2 * (8192 + 1024);
-pub const BSORT_READ_BUF: u32 = 4096;
+pub(crate) const BSORT_READ_BUF: u32 = 4096;
 pub const BSORT_INIT_ENTRIES: u64 = 256;
 pub const BSORT_INIT_ARENA: u64 = 16 * 1024;
 pub const BSORT_PAR_MIN_ROWS: u64 = 8192;
 pub const BSORT_PAR_CHUNK: u64 = 4096;
 pub const BSORT_K0_NULL_FLAG: u32 = 0x8000_0000;
 pub const BSORT_LEN_MASK: u32 = 0x7FFF_FFFF;
-pub const BSORT_MAX_PRUNE_BOUND: u64 = 2_000_000;
+pub(crate) const BSORT_MAX_PRUNE_BOUND: u64 = 2_000_000;
 pub const BSORT_EXACT_BLOCK: u64 = 2 * 1024; // SIFT_MEM_EXACT_BLOCK (2 KiB)
 
 pub const RANK_SAMPLE: u64 = 4096;
 pub const RANK_MAX_KEYS: usize = 8;
-pub const RANK_AHEAD: usize = 8;
 
 /// Aligns `n` up to an 8-byte boundary (`MAXALIGN`).
 #[inline]

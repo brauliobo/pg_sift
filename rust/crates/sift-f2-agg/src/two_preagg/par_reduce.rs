@@ -1,12 +1,7 @@
 //! Safe Rust worker reduction, key hashing/equality, accumulator scaling, and batch sizing
 //! for `src/col/f2/agg/two_preagg_par.c` and `src/col/f2/agg/two_preagg.c`.
 
-use sift_shred::sift_fmix64;
-
 use crate::scan::sink_pull::{SVEC_BOOL, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
-
-pub const TWO_PAR_REDUCE_HT_CAP: usize = 1024;
-pub const TWO_PAR_REDUCE_MAX_GROUPS: usize = 512;
 
 /// Binary search for `month` in ascending `months` (`two_preagg.c:month_in_plan`).
 #[inline]
@@ -114,36 +109,6 @@ pub fn can_worker_reduce_keys(
         }
     }
     true
-}
-
-/// Combines one key hash component into the worker reduction hash (`two_preagg_par.c:reduce_key_hash`).
-#[inline]
-pub const fn reduce_hash_step(h: u64, v: u64, idx: usize) -> u64 {
-    sift_fmix64(h ^ v).wrapping_add(idx as u64)
-}
-
-/// Probes open-addressing 1024-slot worker reduction table `ht` for `hash`, returning
-/// `Ok(group_idx)` on hit or `Err(empty_slot)` on miss.
-#[inline]
-pub fn worker_ht_probe(
-    ht: &[i32],
-    hashes: &[u64],
-    hash: u64,
-    mut eq_group: impl FnMut(usize) -> bool,
-) -> Result<usize, usize> {
-    let mask = (ht.len() - 1) as u32;
-    let mut at = (hash as u32) & mask;
-    loop {
-        let g = ht[at as usize];
-        if g < 0 {
-            return Err(at as usize);
-        }
-        let gu = g as usize;
-        if hashes[gu] == hash && eq_group(gu) {
-            return Ok(gu);
-        }
-        at = (at + 1) & mask;
-    }
 }
 
 /// Groups compatible distinct aggregates starting at `start` (`two_preagg.c:two_preagg_fold_dist`).

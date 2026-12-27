@@ -23,7 +23,7 @@ pub const SIFT_RING_KIND_ORDINAL: i32 = 3;
 pub use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 pub const SIFT_CHUNK_ALL_VALID: u16 = 1 << 0;
 pub const SIFT_CHUNK_ALL_NULL: u16 = 1 << 1;
-pub const SIFT_CHUNK_HAS_KINDS: u16 = 1 << 2;
+pub(crate) const SIFT_CHUNK_HAS_KINDS: u16 = 1 << 2;
 pub const SIFT_CHUNK_HAS_OVERFLOW: u16 = 1 << 4;
 
 /// Compact per-column metadata for scope config classification (`f2b_pg_hooks13.c`).

@@ -5,13 +5,13 @@ use sift_abi::hash::SIFT_FIB64;
 
 use sift_abi::hash::fmix64;
 
-pub const SPILL_PART_BITS: u32 = 8;
+pub(crate) const SPILL_PART_BITS: u32 = 8;
 pub const SPILL_PARTS_MAX: usize = 1 << SPILL_PART_BITS;
-pub const SIFT_SPILL_STAGE_BYTES: u64 = 32 * 1024;
+pub(crate) const SIFT_SPILL_STAGE_BYTES: u64 = 32 * 1024;
 pub const SPILL_DEPTH_MAX: usize = 8;
-pub const SPILL_BLCKSZ: u64 = 8192;
-pub const SPILL_MEM_EXACT_BLOCK: u64 = 2048;
-pub const SPILL_STAGE_MIN: u64 = 2 * SPILL_BLCKSZ;
+pub(crate) const SPILL_BLCKSZ: u64 = 8192;
+pub(crate) const SPILL_MEM_EXACT_BLOCK: u64 = 2048;
+pub(crate) const SPILL_STAGE_MIN: u64 = 2 * SPILL_BLCKSZ;
 pub const SPILL_FILE_BYTES: u64 = SPILL_BLCKSZ + SPILL_MEM_EXACT_BLOCK;
 const LEVEL_SHIFT: [u32; 4] = [64 - SPILL_PART_BITS, 40, 32, 24];
 

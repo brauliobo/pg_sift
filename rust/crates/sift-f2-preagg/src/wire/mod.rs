@@ -16,10 +16,10 @@ pub const SIFT_PREAGG_SOA_VERSION: u16 = 8;
 pub const SIFT_PREAGG_SEEK_VERSION: u16 = 9;
 
 pub const SIFT_PREAGG_MAX_CUBES: usize = 48;
-pub const SIFT_PREAGG_V2_MAX_DIMS: usize = 4;
-pub const SIFT_PREAGG_V2_MAX_MEAS: usize = 8;
-pub const SIFT_PREAGG_V2_MAX_DIST: usize = 4;
-pub const SIFT_PREAGG_V2_MAX_SKETCHES: usize = SIFT_PREAGG_V2_MAX_MEAS;
+pub(crate) const SIFT_PREAGG_V2_MAX_DIMS: usize = 4;
+pub(crate) const SIFT_PREAGG_V2_MAX_MEAS: usize = 8;
+pub(crate) const SIFT_PREAGG_V2_MAX_DIST: usize = 4;
+pub(crate) const SIFT_PREAGG_V2_MAX_SKETCHES: usize = SIFT_PREAGG_V2_MAX_MEAS;
 pub const SIFT_PREAGG_MAX_DIMS: usize = 16;
 pub const SIFT_PREAGG_MAX_MEAS: usize = 16;
 pub const SIFT_PREAGG_MAX_DIST: usize = 8;
@@ -28,17 +28,13 @@ pub const SIFT_PREAGG_MAX_SKETCHES: usize = SIFT_PREAGG_MAX_MEAS;
 pub const SIFT_DERIVED_LEAF_BASE: u16 = 0xFF00;
 pub const SIFT_PAG_NBINS: usize = 5;
 pub const SIFT_PAG_ENUM_SLOTS: usize = 4;
-pub const SIFT_PAG_NULL_PATTERNS: usize = 3;
+pub(crate) const SIFT_PAG_NULL_PATTERNS: usize = 3;
 
-pub const SIFT_PAG_HAS_FLOAT: u32 = 1 << 0;
-pub const SIFT_PAG_HAS_DISTINCT: u32 = 1 << 1;
-pub const SIFT_PAG_HAS_MULTIKEY: u32 = 1 << 2;
 pub const SIFT_PAG_HAS_PACKED_DIST: u32 = 1 << 3;
 pub const SIFT_PAG_HAS_DIM_NULLS: u32 = 1 << 4;
 pub const SIFT_PAG_HAS_DIM_NULLS_ZERO: u32 = 1 << 5;
 pub const SIFT_PAG_HAS_DIM_NULLS_ANY: u32 = 1 << 6;
 pub const SIFT_PAG_NULLS_HAS_ZERO: u16 = 0x8000;
-pub const SIFT_PAG_NULLS_OVERFLOW: u16 = 0x7FFF;
 
 pub use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND,
@@ -51,12 +47,12 @@ pub const SIFT_PM_HAS_NINF: u32 = 1 << 2;
 pub const SIFT_PM_SUM_OVERFLOW: u32 = 1 << 3;
 pub const SIFT_PM_IS_FLOAT: u32 = 1 << 4;
 pub const SIFT_PM_IS_NUM64: u32 = 1 << 5;
-pub const SIFT_PM_HAS_NONNAN: u32 = 1 << 6;
-pub const SIFT_PM_SUM_NEG_ZERO: u32 = 1 << 7;
-pub const SIFT_PM_COUNT_SHIFT_MIN: u32 = 8;
-pub const SIFT_PM_COUNT_SHIFT_MAX: u32 = 20;
-pub const SIFT_PM_COUNT_MASK: u32 = 0x0FFF;
-pub const SIFT_PM_EXTREMA_MASK: u32 = u32::MAX << SIFT_PM_COUNT_SHIFT_MIN;
+pub(crate) const SIFT_PM_HAS_NONNAN: u32 = 1 << 6;
+pub(crate) const SIFT_PM_SUM_NEG_ZERO: u32 = 1 << 7;
+pub(crate) const SIFT_PM_COUNT_SHIFT_MIN: u32 = 8;
+pub(crate) const SIFT_PM_COUNT_SHIFT_MAX: u32 = 20;
+pub(crate) const SIFT_PM_COUNT_MASK: u32 = 0x0FFF;
+pub(crate) const SIFT_PM_EXTREMA_MASK: u32 = u32::MAX << SIFT_PM_COUNT_SHIFT_MIN;
 
 pub const SIFT_PGRP_DIST_OVERFLOW: u8 = 1 << 0;
 
@@ -72,11 +68,11 @@ pub const SIFT_PDIST_INLINE_U32: u8 = 8;
 pub const SIFT_PDIST_I64_DELTA_C: u8 = 9;
 pub const SIFT_PDIST_I64_COUNTED: u8 = 10;
 pub const SIFT_PDIST_MODE_MASK: u8 = 0x0F;
-pub const SIFT_PDIST_SAT_TOUCHED: u8 = 0x40;
+pub(crate) const SIFT_PDIST_SAT_TOUCHED: u8 = 0x40;
 pub const SIFT_PDIST_PATCHED: u8 = 0x80;
 pub const SIFT_PDIST_C_ALL_ONE: u8 = 0x01;
 pub const SIFT_PDIST_C_FIXED: u8 = 0x02;
-pub const SIFT_PDIST_MULT_SAT: u32 = u32::MAX;
+pub(crate) const SIFT_PDIST_MULT_SAT: u32 = u32::MAX;
 
 pub const SIFT_PAG_DIST_LIST_MAX: usize = 64;
 pub const SIFT_PAG_DIST_PACKED_MAX: usize = 8192;
@@ -85,37 +81,32 @@ pub const SIFT_PAG_DIST_BM_BITS: usize = 32768;
 pub use sift_abi::hash::SIFT_FOLD64;
 
 #[inline]
-pub const fn maxalign(v: usize) -> usize {
+pub(crate) const fn maxalign_u64(v: u64) -> u64 {
     (v + 7) & !7
 }
 
 #[inline]
-pub const fn maxalign_u64(v: u64) -> u64 {
-    (v + 7) & !7
-}
-
-#[inline]
-pub const fn fold64(h: u64, v: u64) -> u64 {
+pub(crate) const fn fold64(h: u64, v: u64) -> u64 {
     (h ^ v).wrapping_mul(SIFT_FOLD64)
 }
 
 #[inline]
-pub const fn version_ok(version: u16) -> bool {
+pub(crate) const fn version_ok(version: u16) -> bool {
     version >= SIFT_PREAGG_V2_VERSION && version <= SIFT_PREAGG_SEEK_VERSION
 }
 
 #[inline]
-pub const fn version_is_legacy(version: u16) -> bool {
+pub(crate) const fn version_is_legacy(version: u16) -> bool {
     version >= SIFT_PREAGG_V2_VERSION && version <= SIFT_PREAGG_V2_PACKED_VERSION
 }
 
 #[inline]
-pub const fn version_is_soa(version: u16) -> bool {
+pub(crate) const fn version_is_soa(version: u16) -> bool {
     version == SIFT_PREAGG_SOA_VERSION || version == SIFT_PREAGG_SEEK_VERSION
 }
 
 #[inline]
-pub const fn version_has_sketches(version: u16) -> bool {
+pub(crate) const fn version_has_sketches(version: u16) -> bool {
     (version >= SIFT_PREAGG_V2_SKETCH_VERSION && version <= SIFT_PREAGG_V2_PACKED_VERSION)
         || version >= SIFT_PREAGG_SKETCH_VERSION
 }
@@ -135,15 +126,6 @@ pub fn enum_hash(bytes: &[u8]) -> u64 {
         h = fold64(h, u64::from(b));
     }
     fmix64(h) | 1
-}
-
-#[inline]
-pub fn key_hash(nullmask: u16, keys: &[i64], ndims: usize) -> u64 {
-    let mut h = fmix64(u64::from(nullmask) + 1);
-    for (d, &k) in keys.iter().take(ndims).enumerate() {
-        h = fmix64(h ^ (k as u64)).wrapping_add(d as u64);
-    }
-    h
 }
 
 #[inline]
@@ -220,7 +202,7 @@ impl<'a> Span<'a> {
     }
 
     #[inline]
-    pub fn read_u32_le(&mut self) -> Option<u32> {
+    pub(crate) fn read_u32_le(&mut self) -> Option<u32> {
         let s = self.take(4)?;
         Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
     }
@@ -234,7 +216,7 @@ impl<'a> Span<'a> {
     }
 
     #[inline]
-    pub fn read_f64_le(&mut self) -> Option<f64> {
+    pub(crate) fn read_f64_le(&mut self) -> Option<f64> {
         self.read_u64_le().map(f64::from_bits)
     }
 
@@ -286,7 +268,7 @@ impl<'a> Span<'a> {
 }
 
 #[inline]
-pub fn corrupt(msg: impl Into<String>) -> SiftError {
+pub(crate) fn corrupt(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(format!(
         "The pre-aggregate section of a part is damaged: {}",
         msg.into()
@@ -345,23 +327,23 @@ impl DimKind {
     }
 
     #[inline]
-    pub const fn is_dict(self) -> bool {
+    pub(crate) const fn is_dict(self) -> bool {
         matches!(self, Self::Dict32 | Self::Image32)
     }
 
     #[inline]
-    pub const fn is_unsigned(self) -> bool {
+    pub(crate) const fn is_unsigned(self) -> bool {
         matches!(self, Self::Dict32 | Self::Image32 | Self::NullFlag)
     }
 
     #[inline]
-    pub const fn is_date_trunc(self) -> bool {
+    pub(crate) const fn is_date_trunc(self) -> bool {
         let v = self as u8;
         v >= Self::DateDay as u8 && v <= Self::DateYear as u8
     }
 
     #[inline]
-    pub const fn is_seek_eligible(self) -> bool {
+    pub(crate) const fn is_seek_eligible(self) -> bool {
         matches!(self, Self::Int64 | Self::Dict32 | Self::Image32)
     }
 }
@@ -388,12 +370,12 @@ impl MeasKind {
     }
 
     #[inline]
-    pub const fn is_float(self) -> bool {
+    pub(crate) const fn is_float(self) -> bool {
         matches!(self, Self::F4 | Self::F8)
     }
 
     #[inline]
-    pub const fn default_flags(self) -> u32 {
+    pub(crate) const fn default_flags(self) -> u32 {
         match self {
             Self::Int64 => 0,
             Self::Num64 => SIFT_PM_IS_NUM64,
@@ -428,7 +410,7 @@ impl SketchKind {
     }
 
     #[inline]
-    pub const fn is_kll(self) -> bool {
+    pub(crate) const fn is_kll(self) -> bool {
         (self as u16) >= Self::Kll as u16
     }
 }
@@ -444,7 +426,7 @@ pub enum WireLayout {
 
 impl WireLayout {
     #[inline]
-    pub const fn is_byte_dir(self) -> bool {
+    pub(crate) const fn is_byte_dir(self) -> bool {
         matches!(self, Self::Compact | Self::Soa)
     }
 
@@ -457,7 +439,7 @@ impl WireLayout {
     }
 
     #[inline]
-    pub const fn group_hdr_wire_size(self) -> usize {
+    pub(crate) const fn group_hdr_wire_size(self) -> usize {
         match self {
             Self::LegacyV2 => PreaggGroupHdr::V2_WIRE_SIZE,
             Self::LegacyRc8 | Self::Compact | Self::Soa => PreaggGroupHdr::WIRE_SIZE,
@@ -524,18 +506,6 @@ pub struct PreaggGranNulls {
 impl PreaggGranNulls {
     pub const WIRE_SIZE: usize = 8;
 
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let mut sp = Span::new(bytes);
-        let n = sp.read_u16_le().ok_or_else(|| corrupt("gran nulls"))?;
-        let p0 = sp.read_u16_le().ok_or_else(|| corrupt("gran nulls"))?;
-        let p1 = sp.read_u16_le().ok_or_else(|| corrupt("gran nulls"))?;
-        let p2 = sp.read_u16_le().ok_or_else(|| corrupt("gran nulls"))?;
-        Ok(Self {
-            n,
-            pat: [p0, p1, p2],
-        })
-    }
-
     pub fn encode_into(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.n.to_le_bytes());
         for &p in &self.pat {
@@ -543,7 +513,7 @@ impl PreaggGranNulls {
         }
     }
 
-    pub fn add_mask(&mut self, mask: u16) {
+    pub(crate) fn add_mask(&mut self, mask: u16) {
         self.pat[1] |= mask;
         if mask == 0 {
             self.n |= SIFT_PAG_NULLS_HAS_ZERO;
@@ -559,24 +529,6 @@ impl PreaggGranNulls {
         } else {
             self.pat[0] &= mask;
         }
-    }
-
-    pub const fn all_have(&self, flags: u32, dim: usize) -> bool {
-        if (flags & SIFT_PAG_HAS_DIM_NULLS_ZERO) == 0 || dim >= SIFT_PREAGG_MAX_DIMS {
-            return false;
-        }
-        let cnt = self.n & !SIFT_PAG_NULLS_HAS_ZERO;
-        if (self.n & SIFT_PAG_NULLS_HAS_ZERO) != 0 || cnt == 0 || cnt == SIFT_PAG_NULLS_OVERFLOW {
-            return false;
-        }
-        ((self.pat[0] >> dim) & 1) != 0
-    }
-
-    pub const fn none_have_mask(&self, flags: u32, dim_mask: u16) -> bool {
-        if (flags & SIFT_PAG_HAS_DIM_NULLS_ANY) == 0 || self.n == 0 {
-            return false;
-        }
-        (self.pat[1] & dim_mask) == 0
     }
 }
 
@@ -678,29 +630,8 @@ impl PreaggDistRef {
     }
 
     #[inline]
-    pub const fn base_mode(&self) -> u8 {
+    pub(crate) const fn base_mode(&self) -> u8 {
         self.mode & SIFT_PDIST_MODE_MASK
-    }
-
-    #[inline]
-    pub const fn is_integer_mode(mode: u8) -> bool {
-        matches!(
-            mode & SIFT_PDIST_MODE_MASK,
-            SIFT_PDIST_I64_LIST
-                | SIFT_PDIST_I64_DELTA
-                | SIFT_PDIST_I64_FIXED
-                | SIFT_PDIST_INLINE_I64
-                | SIFT_PDIST_I64_DELTA_C
-                | SIFT_PDIST_I64_COUNTED
-        )
-    }
-
-    #[inline]
-    pub const fn is_inline_mode(mode: u8) -> bool {
-        matches!(
-            mode & SIFT_PDIST_MODE_MASK,
-            SIFT_PDIST_INLINE_I64 | SIFT_PDIST_INLINE_U32
-        )
     }
 }
 
@@ -732,12 +663,12 @@ impl PreaggBins {
     }
 
     #[inline]
-    pub fn is_nonzero(&self) -> bool {
+    pub(crate) fn is_nonzero(&self) -> bool {
         self.n.iter().any(|&v| v != 0)
     }
 
     #[inline]
-    pub fn bin_f8(cut: [f64; 2], v: f64) -> usize {
+    pub(crate) fn bin_f8(cut: [f64; 2], v: f64) -> usize {
         if v.is_nan() || v > cut[1] {
             4
         } else if v == cut[1] {
@@ -752,7 +683,7 @@ impl PreaggBins {
     }
 
     #[inline]
-    pub fn bin_i64(cut: [f64; 2], v: i64) -> usize {
+    pub(crate) fn bin_i64(cut: [f64; 2], v: i64) -> usize {
         let c0 = cut[0] as i64;
         let c1 = cut[1] as i64;
         if v > c1 {
@@ -805,7 +736,5 @@ impl PreaggElemEnum {
 pub mod cube;
 pub mod measure;
 
-pub use cube::{
-    PreaggCell, PreaggCubeDesc, PreaggGroupHdr, detect_wire_layout, v5_layout_from_span,
-};
+pub use cube::{PreaggCell, PreaggCubeDesc, PreaggGroupHdr, detect_wire_layout};
 pub use measure::PreaggMeasure;

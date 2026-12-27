@@ -15,7 +15,7 @@ pub const SPO_EQ: u32 = 2;
 pub const SPO_GE: u32 = 3;
 pub const SPO_GT: u32 = 4;
 pub const SPO_NE: u32 = 5;
-pub const SPO_IN: u32 = 6;
+pub(crate) const SPO_IN: u32 = 6;
 
 /// Overflow-safe row budget for `LIMIT n OFFSET off` (`sort_limit.c:limit_rows`).
 ///
@@ -142,14 +142,14 @@ pub fn rest_leaves_union(
 }
 
 /// PostgreSQL default equality / inequality selectivities (`utils/selfuncs.h`).
-pub const DEFAULT_EQ_SEL: f64 = 0.005;
-pub const DEFAULT_INEQ_SEL: f64 = 0.3333333333333333;
+pub(crate) const DEFAULT_EQ_SEL: f64 = 0.005;
+pub(crate) const DEFAULT_INEQ_SEL: f64 = 0.3333333333333333;
 
 /// Projection query predicate ops (`SiftAggPredOp` in `col/f2/agg/proj/ffi.h`).
-pub const SAGG_P_EQ: u8 = 0;
-pub const SAGG_P_RANGE: u8 = 1;
-pub const SAGG_P_IN: u8 = 2;
-pub const SAGG_P_NE: u8 = 3;
+pub(crate) const SAGG_P_EQ: u8 = 0;
+pub(crate) const SAGG_P_RANGE: u8 = 1;
+pub(crate) const SAGG_P_IN: u8 = 2;
+pub(crate) const SAGG_P_NE: u8 = 3;
 
 /// Classifies a `SiftProjPred` `(op, nvals)` into `(SiftAggProjOp, selectivity)`
 /// (`ctx.c:sift_agg_proj_query_pred`).

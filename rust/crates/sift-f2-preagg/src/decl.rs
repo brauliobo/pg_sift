@@ -4,7 +4,7 @@
 use crate::path::{ColKind, ColSchema, bucket_check};
 use crate::wire::{SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS};
 
-pub const SIFT_PREAGG_MAX_RLEAVES: usize = 16;
+pub(crate) const SIFT_PREAGG_MAX_RLEAVES: usize = 16;
 use sift_abi::format::SIFT_PCUBE_KIND;
 
 /// Pure-Rust representation of `SiftPreaggDecl`.
@@ -121,7 +121,7 @@ impl<'a> Cur<'a> {
 }
 
 /// Returns true iff `s` consists solely of ASCII word `w` surrounded by optional whitespace.
-pub fn only_word(s: &[u8], w: &[u8]) -> bool {
+pub(crate) fn only_word(s: &[u8], w: &[u8]) -> bool {
     let mut c = Cur::new(s);
     if !c.word(w) {
         return false;
@@ -360,7 +360,7 @@ fn skip_clause(c: &mut Cur<'_>, what: &str) -> Result<(), String> {
 }
 
 /// Parses a finite decimal/scientific floating-point prefix from `s[*pos..]`.
-pub fn parse_finite_number(s: &[u8], pos: &mut usize) -> Option<f64> {
+pub(crate) fn parse_finite_number(s: &[u8], pos: &mut usize) -> Option<f64> {
     while *pos < s.len() && s[*pos].is_ascii_whitespace() {
         *pos += 1;
     }

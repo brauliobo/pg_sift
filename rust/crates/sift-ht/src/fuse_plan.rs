@@ -10,49 +10,49 @@ use sift_host::SiftError;
 pub struct PlanId(pub u64);
 
 /// First normal user-defined PG OID (`FirstNormalObjectId`).
-pub const FPLAN_FIRST_NORMAL_OID: u32 = 16384;
+pub(crate) const FPLAN_FIRST_NORMAL_OID: u32 = 16384;
 
 pub const FPK_RESULT: u8 = 1;
 pub const FPK_HASHJOIN: u8 = 2;
-pub const FPK_MERGEJOIN: u8 = 3;
-pub const FPK_NESTLOOP: u8 = 4;
+pub(crate) const FPK_MERGEJOIN: u8 = 3;
+pub(crate) const FPK_NESTLOOP: u8 = 4;
 pub const FPK_SCAN_BASIC: u8 = 5;
-pub const FPK_BITMAP_BOOL: u8 = 6;
-pub const FPK_LIMIT: u8 = 7;
+pub(crate) const FPK_BITMAP_BOOL: u8 = 6;
+pub(crate) const FPK_LIMIT: u8 = 7;
 pub const FPK_SINGLE_CHILD: u8 = 8;
-pub const FPK_AGG: u8 = 9;
-pub const FPK_GROUP_OR_SETOP: u8 = 10;
-pub const FPK_SUBQUERY_SCAN: u8 = 11;
+pub(crate) const FPK_AGG: u8 = 9;
+pub(crate) const FPK_GROUP_OR_SETOP: u8 = 10;
+pub(crate) const FPK_SUBQUERY_SCAN: u8 = 11;
 pub const FPK_CTE_SCAN: u8 = 12;
 pub const FPK_APPEND: u8 = 13;
-pub const FPK_MERGE_APPEND: u8 = 14;
+pub(crate) const FPK_MERGE_APPEND: u8 = 14;
 pub const FPK_CUSTOM_SCAN: u8 = 15;
 pub const FPK_MATERIAL: u8 = 16;
-pub const FPK_SAFE_OTHER: u8 = 17;
+pub(crate) const FPK_SAFE_OTHER: u8 = 17;
 
 /// Bit flags on `PlanNodeView.flags`.
-pub const FPF_HEADER_UNSAFE: u32 = 1 << 0;
+pub(crate) const FPF_HEADER_UNSAFE: u32 = 1 << 0;
 pub const FPF_SELF_UNSAFE: u32 = 1 << 1;
 pub const FPF_HAS_PART_PRUNE: u32 = 1 << 2;
 pub const FPF_IS_JOIN_FULL: u32 = 1 << 3;
-pub const FPF_IS_JOIN_INNER: u32 = 1 << 4;
-pub const FPF_IS_TWO_LEVEL: u32 = 1 << 5;
-pub const FPF_IS_DISTINCT_ON: u32 = 1 << 6;
-pub const FPF_HAS_ARM: u32 = 1 << 7;
-pub const FPF_HAS_AGG_SPEC: u32 = 1 << 8;
-pub const FPF_HAS_CUSTOM_PRIV: u32 = 1 << 9;
-pub const FPF_CUSTOM_VOL_BAD: u32 = 1 << 10;
-pub const FPF_CUSTOM_TLIST_BAD: u32 = 1 << 11;
-pub const FPF_EXT_PARAM_NONEMPTY: u32 = 1 << 12;
-pub const FPF_QUAL_OR_INIT_NONEMPTY: u32 = 1 << 13;
-pub const FPF_TLIST_QUIET: u32 = 1 << 14;
-pub const FPF_RESCONST_NONNULL: u32 = 1 << 15;
-pub const FPF_UNCOND_HDR_UNSAFE: u32 = 1 << 16;
-pub const FPF_UNCOND_JOIN_BAD: u32 = 1 << 17;
-pub const FPF_KEYS_BAD: u32 = 1 << 18;
-pub const FPF_NEST_PARAMS_BAD: u32 = 1 << 19;
-pub const FPF_INNER_PARAMS_COVERED: u32 = 1 << 20;
-pub const FPF_IS_SORT_SIMPLE: u32 = 1 << 21;
+pub(crate) const FPF_IS_JOIN_INNER: u32 = 1 << 4;
+pub(crate) const FPF_IS_TWO_LEVEL: u32 = 1 << 5;
+pub(crate) const FPF_IS_DISTINCT_ON: u32 = 1 << 6;
+pub(crate) const FPF_HAS_ARM: u32 = 1 << 7;
+pub(crate) const FPF_HAS_AGG_SPEC: u32 = 1 << 8;
+pub(crate) const FPF_HAS_CUSTOM_PRIV: u32 = 1 << 9;
+pub(crate) const FPF_CUSTOM_VOL_BAD: u32 = 1 << 10;
+pub(crate) const FPF_CUSTOM_TLIST_BAD: u32 = 1 << 11;
+pub(crate) const FPF_EXT_PARAM_NONEMPTY: u32 = 1 << 12;
+pub(crate) const FPF_QUAL_OR_INIT_NONEMPTY: u32 = 1 << 13;
+pub(crate) const FPF_TLIST_QUIET: u32 = 1 << 14;
+pub(crate) const FPF_RESCONST_NONNULL: u32 = 1 << 15;
+pub(crate) const FPF_UNCOND_HDR_UNSAFE: u32 = 1 << 16;
+pub(crate) const FPF_UNCOND_JOIN_BAD: u32 = 1 << 17;
+pub(crate) const FPF_KEYS_BAD: u32 = 1 << 18;
+pub(crate) const FPF_NEST_PARAMS_BAD: u32 = 1 << 19;
+pub(crate) const FPF_INNER_PARAMS_COVERED: u32 = 1 << 20;
+pub(crate) const FPF_IS_SORT_SIMPLE: u32 = 1 << 21;
 
 /// Inspected view of a single PG `Plan` node.
 #[derive(Copy, Clone, Debug, Default)]

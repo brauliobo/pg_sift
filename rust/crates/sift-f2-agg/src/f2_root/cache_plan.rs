@@ -47,8 +47,8 @@ impl<V: Copy> PlanCycleMemo<V> {
     }
 }
 
-pub const PART_ID_HT_MIN_PARTITIONS: usize = 16;
-pub const SIFT_CARD_VERSION_TOL: u64 = 16;
+pub(crate) const PART_ID_HT_MIN_PARTITIONS: usize = 16;
+pub(crate) const SIFT_CARD_VERSION_TOL: u64 = 16;
 
 /// Returns the power-of-two open-addressing table length for `n` partitions.
 #[inline]

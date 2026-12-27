@@ -8,10 +8,10 @@ use sift_host::{BlockNo, ExtentRange, SiftError};
 use crate::wire::SiftFsmSlab;
 
 /// Maximum share (%) of index blocks orphans may occupy without explanation + double-walk confirmation.
-pub const SIFT_FSM_SWEEP_MAX_PCT: u64 = 50;
+pub(crate) const SIFT_FSM_SWEEP_MAX_PCT: u64 = 50;
 
 /// Number of tagged atomic slots in `OrphanHints` (`126 * 8 + 8 + 8 == 1024 B`).
-pub const ORPHAN_HINTS_SLOTS: usize = 126;
+pub(crate) const ORPHAN_HINTS_SLOTS: usize = 126;
 const ORPHAN_HINT_PROBES: usize = 16;
 const ORPHAN_TAG_MASK: u64 = !0xFFFFu64;
 const ORPHAN_CNT_MASK: u64 = 0xFFFFu64;
@@ -189,11 +189,6 @@ impl OrphanHints {
             }
         }
     }
-
-    /// True if a sweep is due (`sift_fsm_sweep_due`).
-    pub fn sweep_due(&self, loc: RelLocator, root_swept_start: u32) -> bool {
-        self.pending(loc) || self.life == 0 || root_swept_start != self.shm_life()
-    }
 }
 
 /// Reason an orphan sweep conservatively declined to free anything (`sweep.c`).
@@ -233,7 +228,7 @@ pub enum SweepPlan {
 /// (`orphan_runs` + `add_orphans` in `sweep.c`).
 ///
 /// `slabs` MUST be sorted in ascending `start` order.
-pub fn compute_orphan_runs(
+pub(crate) fn compute_orphan_runs(
     high_water: u32,
     named_and_free: &[ExtentRange],
     slabs: &[SiftFsmSlab],
@@ -277,20 +272,6 @@ pub fn compute_orphan_runs(
         orphans,
         total_blocks,
     })
-}
-
-/// Splits a single orphan gap `[start, end)` at sorted metadata slab boundaries so
-/// no returned extent spans both a slab and the data zone (`add_orphans` in `sweep.c`).
-pub fn split_orphan_gap(
-    start: u64,
-    end: u64,
-    slabs: &[SiftFsmSlab],
-    slab_idx: &mut usize,
-) -> Result<Vec<ExtentRange>, SiftError> {
-    let mut out = Vec::new();
-    let mut total = 0u64;
-    add_slab_split_orphans(start, end, slabs, slab_idx, &mut out, &mut total)?;
-    Ok(out)
 }
 
 fn add_slab_split_orphans(
@@ -413,22 +394,6 @@ impl AllocTouchTracker {
         }
         self.entries = kept;
     }
-}
-
-/// Complete snapshot of one orphan-sweep walk for double-walk confirmation (`Sweep` in `sweep.c`).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SweepWalkSnapshot {
-    pub locator: RelLocator,
-    pub nblocks: u32,
-    pub high_water: u32,
-    pub root_swept_start: u32,
-    pub root_pool_mask: u32,
-    pub meta_bytes: Vec<u8>,
-    pub root_page: Vec<u8>,
-    pub named_counts: Vec<u32>,
-    pub nheld: usize,
-    pub orphans: Vec<ExtentRange>,
-    pub orphan_blocks: u64,
 }
 
 /// In-memory accumulator replacing `Tuplesortstate` + `SiftSpool` during one sweep walk.

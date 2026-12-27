@@ -11,23 +11,12 @@ use core::cell::UnsafeCell;
 use core::fmt;
 use core::marker::PhantomData;
 use core::ops::{Deref, DerefMut};
-use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::host::{LwMode, RawLwLock};
 
 /// Strict compile-time lock-ordering levels (mirrors `test/t/maint/lock_order.sh`).
 pub const LEVEL_NONE: u8 = 0;
-/// `MetaLeaseTable::claim[shard]` — serializes slot eviction with `drain_leased_pages`.
-pub const LEVEL_CLAIM_SHARD: u8 = 10;
-/// `LeaseSlot::lock` — protects chunk grow and page pool refills/retires on one slot.
-pub const LEVEL_LEASE_SLOT: u8 = 20;
-/// `RetiredPools::shard[s]` — retired page pools table.
-pub const LEVEL_RETIRED: u8 = 30;
-/// `TidLeaseTable::unleased` — exact open-addressed unleased TID locator table.
-pub const LEVEL_UNLEASED: u8 = 35;
-/// `ShmDHash::shard[s]` — 64-shard dynamically-growing hash table.
-pub const LEVEL_DHASH_SHARD: u8 = 40;
 /// `MaintScheduler::state` — 65536-slot maintenance scheduler queue.
 pub const LEVEL_MAINT_SCHED: u8 = 50;
 /// `QuarRegistry::table` — quarantine registry table.
@@ -108,27 +97,6 @@ impl<T, const LEVEL: u8> ShmLock<T, LEVEL> {
         (ShmWriteGuard { lock: self }, LockToken::new_internal())
     }
 
-    /// Attempt non-blocking exclusive (`LW_EXCLUSIVE`) acquisition.
-    ///
-    /// Fails to compile if `HELD >= LEVEL`.
-    #[inline]
-    pub fn try_write<'a, const HELD: u8>(
-        &'a self,
-        _tok: &'a mut LockToken<HELD>,
-    ) -> Option<(ShmWriteGuard<'a, T, LEVEL>, LockToken<LEVEL>)> {
-        const {
-            assert!(
-                HELD < LEVEL,
-                "SHM lock order violation: HELD must be < LEVEL"
-            )
-        };
-        if self.raw.try_acquire(LwMode::Exclusive) {
-            Some((ShmWriteGuard { lock: self }, LockToken::new_internal()))
-        } else {
-            None
-        }
-    }
-
     /// Acquire shared (`LW_SHARED`) access.
     ///
     /// Fails to compile if `HELD >= LEVEL`.
@@ -145,27 +113,6 @@ impl<T, const LEVEL: u8> ShmLock<T, LEVEL> {
         };
         self.raw.acquire(LwMode::Shared);
         (ShmReadGuard { lock: self }, LockToken::new_internal())
-    }
-
-    /// Attempt non-blocking shared (`LW_SHARED`) acquisition.
-    ///
-    /// Fails to compile if `HELD >= LEVEL`.
-    #[inline]
-    pub fn try_read<'a, const HELD: u8>(
-        &'a self,
-        _tok: &'a LockToken<HELD>,
-    ) -> Option<(ShmReadGuard<'a, T, LEVEL>, LockToken<LEVEL>)> {
-        const {
-            assert!(
-                HELD < LEVEL,
-                "SHM lock order violation: HELD must be < LEVEL"
-            )
-        };
-        if self.raw.try_acquire(LwMode::Shared) {
-            Some((ShmReadGuard { lock: self }, LockToken::new_internal()))
-        } else {
-            None
-        }
     }
 
     /// Direct mutable access when the caller owns `&mut self` exclusively.
@@ -377,31 +324,6 @@ impl<T: Copy> Seqlock<T> {
         }
     }
 
-    /// Try to acquire the writer turn without spinning and update the value.
-    ///
-    /// Returns `true` if the write succeeded, `false` if another writer was active
-    /// or `f` returned `false` (in which case the payload is left untouched).
-    pub fn try_update<F>(&self, f: F) -> bool
-    where
-        F: FnOnce(&mut T) -> bool,
-    {
-        let Some(mut guard) = self.try_lock_write() else {
-            return false;
-        };
-        // SAFETY: `guard` guarantees exclusive write access with zero active readers.
-        let mut copy = unsafe { *self.data.get() };
-        if f(&mut copy) {
-            // SAFETY: `guard` guarantees exclusive write access with zero active readers.
-            unsafe {
-                *self.data.get() = copy;
-            }
-            guard.finish_seq = guard.finish_seq.wrapping_add(2);
-            true
-        } else {
-            false
-        }
-    }
-
     /// Spin until writer turn is acquired, then replace the stored payload.
     pub fn write(&self, value: T) {
         let mut guard = self.lock_write();
@@ -414,7 +336,7 @@ impl<T: Copy> Seqlock<T> {
 
     /// Read a consistent copy of `T`, retrying up to `max_tries` if a writer holds the lock.
     /// Returns `None` if writers continuously interfered for all attempts.
-    pub fn try_read_copy(&self, max_tries: usize) -> Option<T> {
+    pub(crate) fn try_read_copy(&self, max_tries: usize) -> Option<T> {
         for _ in 0..max_tries {
             let mut s = self.state.load(Ordering::Relaxed);
             while (s & SEQLOCK_WRITE_LOCKED) == 0 {
@@ -441,22 +363,6 @@ impl<T: Copy> Seqlock<T> {
         }
         None
     }
-
-    /// Read a consistent copy of `T`, spinning until stable.
-    pub fn read_copy(&self) -> T {
-        let mut spins: u32 = 0;
-        loop {
-            if let Some(val) = self.try_read_copy(16) {
-                return val;
-            }
-            spins = spins.wrapping_add(1);
-            if spins < 32 {
-                core::hint::spin_loop();
-            } else {
-                std::thread::yield_now();
-            }
-        }
-    }
 }
 
 impl<T: Copy + Default> Default for Seqlock<T> {
@@ -474,93 +380,6 @@ impl<T: Copy + fmt::Debug> fmt::Debug for Seqlock<T> {
     }
 }
 
-/// Errors returned when validating or attaching a [`ShmRegion<T>`].
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum ShmRegionError {
-    NullPointer,
-    Misaligned { required: usize, actual: usize },
-    TooSmall { required: usize, actual: usize },
-    CodeIdMismatch,
-}
-
-/// Build-ID tagged, size/alignment-verified typed view over a shared-memory region.
-pub struct ShmRegion<T> {
-    ptr: NonNull<T>,
-    code_id: [u8; SIFT_DSM_CODE_ID_BYTES],
-}
-
 // SAFETY: `ShmRegion<T>` provides only shared `&T` access to pinned SHM memory whose
 // lifetime spans the backend process; `T: Sync` ensures safe cross-thread sharing.
-unsafe impl<T: Sync> Send for ShmRegion<T> {}
 // SAFETY: `ShmRegion<T>` only hands out `&T`, sound when `T: Sync`.
-unsafe impl<T: Sync> Sync for ShmRegion<T> {}
-
-impl<T> ShmRegion<T> {
-    /// Validate a raw shared-memory pointer against `T`'s size, alignment, and expected build ID.
-    ///
-    /// # Safety
-    /// If `raw` is non-null, properly aligned, and `bytes >= size_of::<T>()`, the caller
-    /// must guarantee the backing region contains an initialized `T` that remains live
-    /// for at least the lifetime of the returned `ShmRegion<T>`.
-    pub unsafe fn from_raw(
-        raw: *mut u8,
-        bytes: usize,
-        expected_code_id: [u8; SIFT_DSM_CODE_ID_BYTES],
-        actual_code_id: [u8; SIFT_DSM_CODE_ID_BYTES],
-    ) -> Result<Self, ShmRegionError> {
-        if expected_code_id != actual_code_id {
-            return Err(ShmRegionError::CodeIdMismatch);
-        }
-        let Some(nn) = NonNull::new(raw) else {
-            return Err(ShmRegionError::NullPointer);
-        };
-        let req_align = core::mem::align_of::<T>();
-        let actual_addr = nn.as_ptr() as usize;
-        if !actual_addr.is_multiple_of(req_align) {
-            return Err(ShmRegionError::Misaligned {
-                required: req_align,
-                actual: actual_addr,
-            });
-        }
-        let req_size = core::mem::size_of::<T>();
-        if bytes < req_size {
-            return Err(ShmRegionError::TooSmall {
-                required: req_size,
-                actual: bytes,
-            });
-        }
-        Ok(Self {
-            ptr: nn.cast::<T>(),
-            code_id: actual_code_id,
-        })
-    }
-
-    #[inline]
-    pub const fn code_id(&self) -> [u8; SIFT_DSM_CODE_ID_BYTES] {
-        self.code_id
-    }
-
-    #[inline]
-    pub fn get(&self) -> &T {
-        // SAFETY: Validated non-null, aligned, sized, and live per `from_raw`'s contract.
-        unsafe { self.ptr.as_ref() }
-    }
-}
-
-impl<T> Deref for ShmRegion<T> {
-    type Target = T;
-
-    #[inline]
-    fn deref(&self) -> &T {
-        self.get()
-    }
-}
-
-impl<T> fmt::Debug for ShmRegion<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ShmRegion")
-            .field("ptr", &self.ptr)
-            .field("code_id", &self.code_id)
-            .finish()
-    }
-}

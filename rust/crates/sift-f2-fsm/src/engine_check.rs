@@ -8,17 +8,11 @@ use sift_host::{BlockNo, ExtentRange, Host, SiftError, check_interrupts};
 
 use crate::engine::FsmEngine;
 use crate::lifecycle::{BlockLifecycleHooks, FsmStats};
-use crate::quarantine::{FsmHorizons, QuarantinePeek, quarantine_note, tail_enough};
-use crate::slab::{
-    meta_reserve, slab_ending_at, slab_free_count, slab_used_count, slab_used_prefix,
-};
-use crate::slab_reclaim::{effective_high_water, slabs_idle};
+use crate::quarantine::quarantine_note;
+use crate::slab::slab_free_count;
+use crate::slab_reclaim::slabs_idle;
 use crate::struct_queue::walk_struct_queue;
-use crate::wire::{
-    SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_KEEP_SLABS, SIFT_FSM_NCLASSES,
-    SIFT_FSM_PAGE_STRUCT_BATCH, SIFT_FSM_SLAB_FIRST, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmRootV2,
-    SiftShrinkBlock, class_blocks,
-};
+use crate::wire::{SIFT_FSM_CLASS_QUEUE, SIFT_FSM_NCLASSES, SiftFsmRootV2, class_blocks};
 
 impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
     /// O(1) fast statistics from Block 1 (`sift_fsm_stats_fast`).
@@ -212,101 +206,5 @@ impl<H: Host, L: BlockLifecycleHooks> FsmEngine<'_, H, L> {
         st.quarantine_extents = queue.len() as u32;
         st.pages = (list_pages.len() + dir.npages() - 1) as u32;
         Ok(st)
-    }
-
-    /// O(1) quarantine diagnostics (`sift_fsm_quarantine_peek`).
-    pub fn quarantine_peek(&self, horizons: &FsmHorizons) -> Result<QuarantinePeek, SiftError> {
-        let root = self.read_root()?;
-        let mut p = QuarantinePeek {
-            blocks: root.meta.quarantine_blocks,
-            min_safexid: root.root_v2.quarantine_min_safexid,
-            struct_pending_blocks: root.struct_queue.blocks,
-            ..QuarantinePeek::default()
-        };
-
-        if p.struct_pending_blocks > 0 && BlockNo::new(root.struct_queue.head).is_valid() {
-            let head_page = self.read_list_page(
-                BlockNo::new(root.struct_queue.head),
-                SIFT_FSM_CLASS_STRUCT_Q,
-            )?;
-            if let Some(first) = head_page.entries.first() {
-                let first_epoch = first.fence;
-                if horizons.struct_epoch_floor == 0
-                    || (first_epoch > 0 && first_epoch >= horizons.struct_epoch_floor)
-                {
-                    p.struct_reader_blocked = true;
-                } else if first_epoch > 0 && horizons.standby_replay_lsn != u64::MAX {
-                    let is_detached = (head_page.flags & SIFT_FSM_PAGE_STRUCT_BATCH) != 0;
-                    let need = if root.has_replay_fence && first_epoch <= root.fence.epoch {
-                        root.fence.lsn
-                    } else if !is_detached && root.page_lsn > horizons.standby_replay_lsn {
-                        head_page.page_lsn
-                    } else {
-                        root.page_lsn
-                    };
-                    if need > horizons.standby_replay_lsn {
-                        p.struct_replay_blocked = true;
-                    }
-                }
-            }
-        }
-        if p.blocks == 0 {
-            return Ok(p);
-        }
-        p.horizon = horizons.horizon_xid;
-        p.vacuum_reading = horizons.vacuum_reading;
-        p.feedback_horizon = horizons.feedback_xid;
-        p.standby_horizon = if horizons.standby_streams {
-            horizons.standby_lag_xid
-        } else {
-            0
-        };
-        Ok(p)
-    }
-
-    /// Diagnoses non-quarantine tail-shrink blocker (`sift_fsm_tail_blocker`).
-    pub fn tail_blocker(&self) -> Result<SiftShrinkBlock, SiftError> {
-        let meta = self.read_meta()?;
-        let nblocks = self.lifecycle.physical_nblocks(meta.high_water);
-        if nblocks <= 2 {
-            return Ok(SiftShrinkBlock::Open);
-        }
-        let root = self.read_root()?;
-        let dir = self.load_slab_dir(&root)?;
-        let eff_hw = effective_high_water(&dir, &root, BlockNo::new(meta.high_water), nblocks);
-        let reusable = root.meta.reusable_blocks();
-        if reusable == 0 || !tail_enough(reusable, eff_hw.as_u32(), false) {
-            return Ok(SiftShrinkBlock::Open);
-        }
-        let mut tail = u64::from(nblocks.saturating_sub(meta.high_water));
-        let end_slab = slab_ending_at(&root.slabs, BlockNo::new(meta.high_water));
-        if let Some(es) = end_slab {
-            let used = slab_used_count(es);
-            if used == 0
-                && root.slabs.len() as u32 > SIFT_FSM_KEEP_SLABS
-                && root.meta.meta_free_count
-                    >= es.nblocks + meta_reserve(root.slabs.len() as u32 - 1)
-            {
-                tail += u64::from(es.nblocks);
-            } else if used > 0 {
-                let keep = slab_used_prefix(es).max(SIFT_FSM_SLAB_FIRST);
-                if u64::from(es.nblocks) >= u64::from(keep) + SIFT_TAIL_SHRINK_MIN_BLOCKS
-                    && root.meta.meta_free_count
-                        >= (es.nblocks - keep) + meta_reserve(root.slabs.len() as u32)
-                {
-                    tail += u64::from(es.nblocks - keep);
-                }
-            }
-        }
-        if tail_enough(tail, nblocks, false) {
-            return Ok(SiftShrinkBlock::Open);
-        }
-        if end_slab.is_some() {
-            return Ok(SiftShrinkBlock::MetaSlabPinned);
-        }
-        if tail == 0 || reusable > tail {
-            return Ok(SiftShrinkBlock::TailPinned);
-        }
-        Ok(SiftShrinkBlock::BelowThreshold)
     }
 }

@@ -5,7 +5,7 @@
 use sift_f2_cube::{SIFT_SCOPE_MEAS_CAP, SiftMeasMask};
 
 pub const LIST_MAX: usize = 4;
-pub const LIST_ENUM_SLOTS_MAX: usize = 4;
+pub(crate) const LIST_ENUM_SLOTS_MAX: usize = 4;
 pub const LIST_ENUM_MAX: usize = 12;
 pub const LIST_VAL_BYTES: usize = 64;
 pub const MEAS_ASIDE: u8 = 2;
@@ -13,11 +13,11 @@ pub use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_ROOTKEY};
 
 pub const COLK_SCALAR: u8 = 1;
 pub const COLS_STR: u8 = 4;
-pub const COLT_INT2: u8 = 2;
-pub const COLT_INT8: u8 = 4;
-pub const COLT_FLOAT4: u8 = 5;
-pub const COLT_FLOAT8: u8 = 6;
-pub const COLD_LOSSY: u32 = 0x0001;
+pub(crate) const COLT_INT2: u8 = 2;
+pub(crate) const COLT_INT8: u8 = 4;
+pub(crate) const COLT_FLOAT4: u8 = 5;
+pub(crate) const COLT_FLOAT8: u8 = 6;
+pub(crate) const COLD_LOSSY: u32 = 0x0001;
 
 /// Per-column schema summary for safe list-measure eligibility & binding checks.
 #[derive(Copy, Clone, Debug, Default)]
@@ -49,7 +49,7 @@ pub struct ListMeasureMeta {
 
 /// Returns whether any column under `parent` is a map-key leaf.
 #[inline]
-pub fn list_group_has_map_key(cols: &[ListColMeta], parent: i32) -> bool {
+pub(crate) fn list_group_has_map_key(cols: &[ListColMeta], parent: i32) -> bool {
     cols.iter().any(|c| c.parent == parent && c.is_map_key)
 }
 
@@ -76,14 +76,14 @@ pub fn list_value_leaf(cols: &[ListColMeta], leaf: usize) -> bool {
 
 /// Returns whether `leaf` is selected for list measures.
 #[inline]
-pub fn list_selected(cols: &[ListColMeta], leaf: usize) -> bool {
+pub(crate) fn list_selected(cols: &[ListColMeta], leaf: usize) -> bool {
     cols.get(leaf)
         .is_some_and(|d| d.selected && d.kept && list_value_leaf(cols, leaf))
 }
 
 /// Returns whether `leaf` is an eligible string enum sibling under `parent`.
 #[inline]
-pub fn list_enum_leaf_ok(cols: &[ListColMeta], parent: i32, leaf: usize) -> bool {
+pub(crate) fn list_enum_leaf_ok(cols: &[ListColMeta], parent: i32, leaf: usize) -> bool {
     cols.get(leaf).is_some_and(|d| {
         d.parent == parent
             && d.kind == COLK_SCALAR

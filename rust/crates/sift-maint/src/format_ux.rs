@@ -2,9 +2,9 @@
 
 use core::fmt::Write;
 
-pub const SIFT_UX_QUICK_US: i64 = 1_000_000;
-pub const SIFT_UX_SMALL_ROWS: u64 = 10_000;
-pub const SIFT_UX_RATIO_FLOOR: u64 = 64 * 1024;
+pub(crate) const SIFT_UX_QUICK_US: i64 = 1_000_000;
+pub(crate) const SIFT_UX_SMALL_ROWS: u64 = 10_000;
+pub(crate) const SIFT_UX_RATIO_FLOOR: u64 = 64 * 1024;
 
 /// Borrowed operation summary fields mirrored from C `SiftUxOp`.
 #[derive(Clone, Copy, Debug, Default)]

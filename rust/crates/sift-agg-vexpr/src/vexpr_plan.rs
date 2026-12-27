@@ -33,9 +33,9 @@ pub const SIFT_AGG_SCALE_DATUM: i16 = -1;
 
 pub const SVX_CAST: u32 = 3;
 pub const SVX_ADD: u32 = 4;
-pub const SVX_SUB: u32 = 5;
-pub const SVX_MUL: u32 = 6;
-pub const SVX_DIV: u32 = 7;
+pub(crate) const SVX_SUB: u32 = 5;
+pub(crate) const SVX_MUL: u32 = 6;
+pub(crate) const SVX_DIV: u32 = 7;
 pub const SVX_MOD: u32 = 8;
 pub const SVX_NEG: u32 = 9;
 pub const SVX_ABS: u32 = 10;
@@ -81,7 +81,7 @@ pub const fn domain_of(base_oid: u32) -> VexprDomain {
 }
 
 #[inline]
-pub const fn domain_is_arith(d: VexprDomain) -> bool {
+pub(crate) const fn domain_is_arith(d: VexprDomain) -> bool {
     matches!(d, VexprDomain::Int | VexprDomain::F64 | VexprDomain::Num)
 }
 

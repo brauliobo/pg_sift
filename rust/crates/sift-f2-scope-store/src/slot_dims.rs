@@ -5,8 +5,8 @@
 
 use core::cmp::Ordering;
 
-pub const DIM_MAX_CARD: u32 = 32;
-pub const SCOPE_DIM_GROUPS: u32 = 4096;
+pub(crate) const DIM_MAX_CARD: u32 = 32;
+pub(crate) const SCOPE_DIM_GROUPS: u32 = 4096;
 
 /// Returns the power-of-two capacity (`>= 16`) for a `SiftGenMap` expecting
 /// `expected` entries.
@@ -51,35 +51,6 @@ pub fn gen_map_find(gens: &[u64], vals: &[u32], mask: u32, gen_val: u64) -> Opti
     None
 }
 
-/// Binary-searches lazy `slot_order` using `base_and_ng(slot_idx)` for `gidx`.
-pub fn find_slot_ordered(
-    order: &[u32],
-    get_base_ng: impl Fn(usize) -> (u32, u32),
-    gidx: u32,
-) -> Option<usize> {
-    if order.is_empty() {
-        return None;
-    }
-    let mut lo = 0usize;
-    let mut hi = order.len() - 1;
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        let (base, _) = get_base_ng(order[mid] as usize);
-        if base <= gidx {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    let slot_idx = order[lo] as usize;
-    let (base, ng) = get_base_ng(slot_idx);
-    if base <= gidx && gidx < base + ng {
-        Some(slot_idx)
-    } else {
-        None
-    }
-}
-
 /// Builds the 64-bit exact-column bitmask from variant-exception column indices
 /// and reports whether `phys` has any exception.
 pub fn compute_exact_mask(exc_cols: &[u32], phys: u32) -> (u64, bool) {
@@ -119,11 +90,6 @@ impl IntDimCardTracker {
             ht: None,
             ndist: 0,
         }
-    }
-
-    #[inline]
-    pub fn ndist(&self) -> u32 {
-        self.ndist
     }
 
     #[inline]

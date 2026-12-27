@@ -2,38 +2,36 @@
 //! matching `src/col/shred/ffi.h` and `src/col/shred/dyn_int.h`.
 
 use sift_abi::hash::fmix64;
-pub const SIFT_DYN_MAGIC: u32 = 0x5346_444A; // "SFDJ"
-pub const SIFT_DYN_VERSION: u16 = 1;
-pub const SIFT_DYN_SUBCOL_DEFAULT: u32 = 256;
-pub const SIFT_DYN_DEFAULT_GRAN_ROWS: u32 = 1024;
-pub const SIFT_DYN_BLOB_THRESHOLD: u32 = 4096;
+pub(crate) const SIFT_DYN_MAGIC: u32 = 0x5346_444A; // "SFDJ"
+pub(crate) const SIFT_DYN_VERSION: u16 = 1;
+pub(crate) const SIFT_DYN_SUBCOL_DEFAULT: u32 = 256;
+pub(crate) const SIFT_DYN_DEFAULT_GRAN_ROWS: u32 = 1024;
+pub(crate) const SIFT_DYN_BLOB_THRESHOLD: u32 = 4096;
 
 pub const SIFT_DYN_Z_HAS_INT: u16 = 1 << 0;
-pub const SIFT_DYN_Z_HAS_FLOAT: u16 = 1 << 1;
+pub(crate) const SIFT_DYN_Z_HAS_FLOAT: u16 = 1 << 1;
 pub const SIFT_DYN_Z_HAS_STR: u16 = 1 << 2;
-pub const SIFT_DYN_Z_HAS_BLOB: u16 = 1 << 3;
-pub const SIFT_DYN_Z_HAS_MIXED: u16 = 1 << 4;
+pub(crate) const SIFT_DYN_Z_HAS_BLOB: u16 = 1 << 3;
+pub(crate) const SIFT_DYN_Z_HAS_MIXED: u16 = 1 << 4;
 
-pub const SIFT_DYN_WIRE_ZSTD: u16 = 0x0001;
-pub const SIFT_DYN_WIRE_LZ4: u16 = 0x0002;
-pub const SIFT_DYN_WIRE_COMPACT_RES: u16 = 0x0004;
-pub const SIFT_DYN_WIRE_COMPACT_BOOL: u16 = 0x0008;
-pub const SIFT_DYN_WIRE_ZONES_ONLY: u16 = 0x0010;
-pub const SIFT_DYN_COMPRESS_MIN: usize = 256;
+pub(crate) const SIFT_DYN_WIRE_ZSTD: u16 = 0x0001;
+pub(crate) const SIFT_DYN_WIRE_LZ4: u16 = 0x0002;
+pub(crate) const SIFT_DYN_WIRE_COMPACT_RES: u16 = 0x0004;
+pub(crate) const SIFT_DYN_WIRE_COMPACT_BOOL: u16 = 0x0008;
+pub(crate) const SIFT_DYN_WIRE_ZONES_ONLY: u16 = 0x0010;
+pub(crate) const SIFT_DYN_COMPRESS_MIN: usize = 256;
 
-pub const SIFT_DYN_SC_UNIFORM_TAG: u8 = 0x01;
-pub const SIFT_DYN_SC_INT8: u8 = 0x02;
-pub const SIFT_DYN_SC_INT32: u8 = 0x04;
-pub const SIFT_DYN_SC_SOFF_U16: u8 = 0x08;
-pub const SIFT_DYN_SC_SOFF_U32: u8 = 0x10;
-pub const SIFT_DYN_SC_SLEN_U8: u8 = 0x20;
-pub const SIFT_DYN_SC_SLEN_U16: u8 = 0x40;
+pub(crate) const SIFT_DYN_SC_UNIFORM_TAG: u8 = 0x01;
+pub(crate) const SIFT_DYN_SC_INT8: u8 = 0x02;
+pub(crate) const SIFT_DYN_SC_INT32: u8 = 0x04;
+pub(crate) const SIFT_DYN_SC_SOFF_U16: u8 = 0x08;
+pub(crate) const SIFT_DYN_SC_SOFF_U32: u8 = 0x10;
+pub(crate) const SIFT_DYN_SC_SLEN_U8: u8 = 0x20;
+pub(crate) const SIFT_DYN_SC_SLEN_U16: u8 = 0x40;
 
-pub const DYN_WIRE_HDR_SIZE: usize = 88;
-pub const DYN_WIRE_SUBCOL_SIZE: usize = 16;
-pub const DYN_ZONE_WIRE_SIZE: usize = 80;
-pub const DYN_VARIANT_WIRE_SIZE: usize = 24;
-pub const DYN_RES_WIRE_SIZE: usize = 32;
+pub(crate) const DYN_WIRE_HDR_SIZE: usize = 88;
+pub(crate) const DYN_ZONE_WIRE_SIZE: usize = 80;
+pub(crate) const DYN_VARIANT_WIRE_SIZE: usize = 24;
 
 /// Inline Dynamic/Variant type tags (`SiftDynTypeTag`).
 #[repr(u8)]
@@ -74,7 +72,7 @@ impl DynTypeTag {
     }
 
     #[inline]
-    pub const fn is_varlen(self) -> bool {
+    pub(crate) const fn is_varlen(self) -> bool {
         (self as u8) >= (Self::String as u8)
     }
 }
@@ -139,47 +137,6 @@ impl DynZone {
             flags: 0,
             pad: 0,
         }
-    }
-
-    #[inline]
-    pub const fn may_match_i64_range(&self, lo: i64, hi: i64) -> bool {
-        if (self.flags & SIFT_DYN_Z_HAS_INT) == 0 {
-            return false;
-        }
-        self.imax >= lo && self.imin <= hi
-    }
-
-    #[inline]
-    pub fn may_match_f64_range(&self, lo: f64, hi: f64) -> bool {
-        if (self.flags & SIFT_DYN_Z_HAS_FLOAT) == 0 {
-            return false;
-        }
-        self.fmax >= lo && self.fmin <= hi
-    }
-
-    #[inline]
-    pub const fn skip_may_match_i64(&self, val: i64) -> bool {
-        if !self.may_match_i64_range(val, val) {
-            return false;
-        }
-        let bits = dyn_bloom_i64(val);
-        (self.bloom & bits) == bits
-    }
-
-    #[inline]
-    pub fn skip_may_match_str(&self, s: &[u8]) -> bool {
-        let slen = s.len() as u32;
-        if slen > SIFT_DYN_BLOB_THRESHOLD {
-            return (self.flags & SIFT_DYN_Z_HAS_BLOB) != 0;
-        }
-        if (self.flags & SIFT_DYN_Z_HAS_STR) == 0 {
-            return false;
-        }
-        if slen < self.str_min_len || slen > self.str_max_len {
-            return false;
-        }
-        let bits = dyn_bloom_str(s);
-        (self.bloom & bits) == bits
     }
 }
 

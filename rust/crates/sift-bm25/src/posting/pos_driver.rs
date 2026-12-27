@@ -8,8 +8,8 @@ use crate::bitmap::blob::ListEncoder;
 use crate::bitmap::{SIFT_LIST_BLOCK, tid_gid};
 use crate::posting::SIFT_LIST_RESTART_BLOCKS;
 use crate::posting::phrase::{
-    keyspool_decode_one, keyspool_encode_into, phrase_match_n, phrase_match2, pos_block_span,
-    pos_decode_into, pos_find_record, pos_next_record,
+    keyspool_decode_one, keyspool_encode_into, pos_block_span, pos_decode_into, pos_find_record,
+    pos_next_record,
 };
 use crate::posting::posblk::{PosBlk, SIFT_POS_EVERY, SIFT_POS_SHIFT};
 
@@ -20,7 +20,6 @@ const SIFT_TERM_POS64: u8 = 0x40;
 const POS_WINDOW: usize = 4096;
 const POS_SLACK: usize = 8;
 const POS_READER_WINDOW: usize = 65_536;
-const PHRASE_DRIVE_MIN: usize = 4;
 
 fn corrupt_pos(post_off: u64) -> SiftError {
     SiftError::CorruptIndex {
@@ -113,7 +112,7 @@ impl KeySpoolReader {
         Ok(key)
     }
 
-    pub fn next_key<H: KeySpoolHost>(&mut self, host: &mut H) -> Result<u64, SiftError> {
+    pub(crate) fn next_key<H: KeySpoolHost>(&mut self, host: &mut H) -> Result<u64, SiftError> {
         let key = self.head;
         self.n -= 1;
         if self.n > 0 {
@@ -222,7 +221,7 @@ pub struct PosMeta {
 
 impl PosMeta {
     #[inline]
-    pub const fn ckpt_size(self) -> u64 {
+    pub(crate) const fn ckpt_size(self) -> u64 {
         if (self.flags & SIFT_TERM_POS64) != 0 {
             8
         } else {
@@ -231,12 +230,12 @@ impl PosMeta {
     }
 
     #[inline]
-    pub const fn ckpt_bytes(self) -> u64 {
+    pub(crate) const fn ckpt_bytes(self) -> u64 {
         (self.nck as u64) * self.ckpt_size()
     }
 
     #[inline]
-    pub const fn recs_len(self) -> u64 {
+    pub(crate) const fn recs_len(self) -> u64 {
         self.poslen - self.ckpt_bytes()
     }
 
@@ -278,7 +277,7 @@ pub struct PosWindow {
 }
 
 impl PosWindow {
-    pub fn ensure<H: PosIoHost>(
+    pub(crate) fn ensure<H: PosIoHost>(
         &mut self,
         host: &mut H,
         meta: PosMeta,
@@ -311,7 +310,7 @@ impl PosWindow {
         Ok(&self.buf[start..self.len])
     }
 
-    pub fn load_posblk<H: PosIoHost>(
+    pub(crate) fn load_posblk<H: PosIoHost>(
         &mut self,
         host: &mut H,
         meta: PosMeta,
@@ -550,38 +549,6 @@ impl PosReaderState {
 }
 
 /* ---- 3. Phrase matching & group filtering ---- */
-
-/// Evaluates an N-term phrase match over `vecs` with target `offs` (`phrase_match`).
-#[must_use]
-pub fn phrase_eval_match(vecs: &[&[u32]], offs: &[u32]) -> bool {
-    let nterms = vecs.len();
-    if nterms < 2 {
-        return false;
-    }
-    if nterms == 2 {
-        return phrase_match2(vecs[0], offs[0], vecs[1], offs[1]);
-    }
-    let mut drive = 0usize;
-    if vecs[0].len() > PHRASE_DRIVE_MIN {
-        for (k, v) in vecs.iter().enumerate().skip(1) {
-            if v.len() < vecs[drive].len() {
-                drive = k;
-            }
-        }
-    }
-    let mut ord_vecs: Vec<&[u32]> = Vec::with_capacity(nterms);
-    let mut ord_offs: Vec<u32> = Vec::with_capacity(nterms);
-    ord_vecs.push(vecs[drive]);
-    ord_offs.push(offs[drive]);
-    for k in 0..nterms {
-        if k != drive {
-            ord_vecs.push(vecs[k]);
-            ord_offs.push(offs[k]);
-        }
-    }
-    let mut starts = vec![0u32; ord_vecs[0].len()];
-    phrase_match_n(&ord_vecs, &ord_offs, &mut starts)
-}
 
 /// Filters every `(page, off)` document in `pages`/`src_off` via `pred(page, off)`,
 /// writing compacted surviving offset rows into `dst_buf` and returning `Some(new_pages)`

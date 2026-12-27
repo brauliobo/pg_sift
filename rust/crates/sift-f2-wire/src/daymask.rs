@@ -10,11 +10,11 @@ pub const SIFT_DAYMASK_VERSION: u16 = 1;
 /// Values are microseconds (`TIMESTAMP`/`TIMESTAMPTZ`), else PostgreSQL `DateADT` days (`DATE`).
 pub const SIFT_DAYMASK_FLAG_USEC: u32 = 1;
 /// Max `(max_day - min_day + 1)` represented as a bitset.
-pub const SIFT_DAYMASK_SPAN_CAP: u32 = 4096;
+pub(crate) const SIFT_DAYMASK_SPAN_CAP: u32 = 4096;
 /// Max distinct days stored as sorted `u16` offsets.
-pub const SIFT_DAYMASK_SPARSE_CAP: usize = 32;
+pub(crate) const SIFT_DAYMASK_SPARSE_CAP: usize = 32;
 /// Microseconds per 24-hour calendar day.
-pub const DAYMASK_USECS_PER_DAY: i64 = 86_400_000_000;
+pub(crate) const DAYMASK_USECS_PER_DAY: i64 = 86_400_000_000;
 
 /// Per-granule storage mode mirroring `enum SiftDaymaskMode`.
 #[repr(u8)]
@@ -103,7 +103,7 @@ crate::impl_wire_codec!(
 /// Pre-2000 negative timestamps (e.g. `-1` usec = 1999-12-31 23:59:59.999999) map to day `-1`,
 /// and `i64::MIN` is handled without signed overflow.
 #[inline]
-pub const fn val_to_day(v: i64, is_usec: bool) -> i64 {
+pub(crate) const fn val_to_day(v: i64, is_usec: bool) -> i64 {
     if !is_usec {
         return v;
     }

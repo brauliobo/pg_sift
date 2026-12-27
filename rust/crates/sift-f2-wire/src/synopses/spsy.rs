@@ -30,8 +30,8 @@ pub const SIFT_SSYN_MULTI_TOPK: u32 = 1u32 << 8;
 pub const SIFT_SSYN_CLUSTERED: u32 = 1u32 << 9;
 pub const SIFT_SSYN_HAS_LIST_CUBE: u32 = 1u32 << 10;
 
-pub const SPSY_CRC_OFF: usize = 12;
-pub const SPSY_CRC_FROM: usize = 16;
+pub(crate) const SPSY_CRC_OFF: usize = 12;
+pub(crate) const SPSY_CRC_FROM: usize = 16;
 
 /// 24-byte journal stamp image mirroring `SiftScopeStampImage` in `src/col/f2/cube/record.h`.
 #[repr(C)]
@@ -258,7 +258,7 @@ crate::impl_wire_codec!(
 
 /// MurmurHash3 `fmix64` matching `sift_fmix64` in `src/core/hash.h`.
 #[inline]
-pub const fn sift_fmix64(mut x: u64) -> u64 {
+pub(crate) const fn sift_fmix64(mut x: u64) -> u64 {
     x ^= x >> 33;
     x = x.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
     x ^= x >> 33;
@@ -391,12 +391,6 @@ impl SiftScopePlanSynopsis {
             return false;
         }
         scope_synopsis_bloom_test(&self.hdr.key_bloom, scope_key)
-    }
-
-    /// True if `SIFT_SSYN_HAS_LIST_CUBE` is set on this synopsis.
-    #[inline]
-    pub const fn has_list_cube(&self) -> bool {
-        (self.hdr.flags & SIFT_SSYN_HAS_LIST_CUBE) != 0
     }
 }
 

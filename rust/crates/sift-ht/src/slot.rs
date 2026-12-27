@@ -10,18 +10,18 @@ use sift_host::SiftError;
 /// Number of control bytes matched in a single SIMD/scalar group probe.
 pub const HT_GROUP_WIDTH: usize = 16;
 /// Minimum power-of-2 slot capacity of a `SaltedHt`.
-pub const HT_MIN_SLOTS: usize = 64;
+pub(crate) const HT_MIN_SLOTS: usize = 64;
 /// Load factor numerator (`7/8 = 87.5%`).
 pub const HT_MAX_LOAD_NUM: usize = 7;
 /// Load factor denominator (`7/8 = 87.5%`).
 pub const HT_MAX_LOAD_DEN: usize = 8;
 /// Sentinel indicating a slot has no out-of-line extended state block.
-pub const HT_NO_EXT: u32 = u32::MAX;
+pub(crate) const HT_NO_EXT: u32 = u32::MAX;
 
 /// Control byte for a never-occupied slot (terminates probe chains).
 pub const CTRL_EMPTY: u8 = 0x00;
 /// Control byte for a deleted slot (tombstone: probe continues, insert may reuse).
-pub const CTRL_DELETED: u8 = 0x7F;
+pub(crate) const CTRL_DELETED: u8 = 0x7F;
 
 /// Fixed 16-byte inline group key (two `u64` words).
 #[repr(C)]
@@ -34,11 +34,6 @@ impl InlineKey16 {
     #[inline]
     pub const fn new(lo: u64, hi: u64) -> Self {
         Self { words: [lo, hi] }
-    }
-
-    #[inline]
-    pub const fn from_u64(v: u64) -> Self {
-        Self { words: [v, 0] }
     }
 
     #[inline]
@@ -123,15 +118,6 @@ impl SlotAgg {
         self.set_i64_at(2, self.i64_at(2).min(v));
         self.set_i64_at(3, self.i64_at(3).max(v));
     }
-
-    /// Merges another `(count, wrapping_sum, min, max)` slot into `self`.
-    #[inline]
-    pub fn merge_cmsm(&mut self, other: &Self) {
-        self.set_i64_at(0, self.i64_at(0).wrapping_add(other.i64_at(0)));
-        self.set_i64_at(1, self.i64_at(1).wrapping_add(other.i64_at(1)));
-        self.set_i64_at(2, self.i64_at(2).min(other.i64_at(2)));
-        self.set_i64_at(3, self.i64_at(3).max(other.i64_at(3)));
-    }
 }
 
 /// 64-byte cache-line aligned hash table slot matching `SiftAggSlot64` in `src/agg/ht/ffi.h`.
@@ -153,7 +139,7 @@ const _: () = assert!(size_of::<AggSlot64>() == 64);
 
 impl AggSlot64 {
     #[inline]
-    pub const fn wide_ref(&self) -> (usize, usize) {
+    pub(crate) const fn wide_ref(&self) -> (usize, usize) {
         let off = (self.key.words[0] & 0xFFFF_FFFF) as usize;
         let len = (self.key.words[0] >> 32) as usize;
         (off, len)
@@ -227,20 +213,8 @@ impl HtConfig {
     }
 
     #[inline]
-    pub const fn with_max_bytes(mut self, max_bytes: usize) -> Self {
-        self.max_bytes = Some(max_bytes);
-        self
-    }
-
-    #[inline]
     pub const fn with_ext_stride(mut self, ext_stride: usize) -> Self {
         self.ext_stride = ext_stride;
-        self
-    }
-
-    #[inline]
-    pub const fn with_lock_at(mut self, lock_at: usize) -> Self {
-        self.lock_at = Some(lock_at);
         self
     }
 }
@@ -266,11 +240,6 @@ impl UpsertOutcome {
     }
 
     #[inline]
-    pub const fn is_found(self) -> bool {
-        matches!(self, Self::Found(_))
-    }
-
-    #[inline]
     pub const fn is_inserted(self) -> bool {
         matches!(self, Self::Inserted(_))
     }
@@ -278,7 +247,7 @@ impl UpsertOutcome {
 
 /// Safe bump arena storing variable-length wide keys as contiguous bytes.
 #[derive(Clone, Debug, Default)]
-pub struct WideArena {
+pub(crate) struct WideArena {
     buf: Vec<u8>,
 }
 
@@ -286,11 +255,6 @@ impl WideArena {
     #[inline]
     pub fn len(&self) -> usize {
         self.buf.len()
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.buf.is_empty()
     }
 
     #[inline]
@@ -304,7 +268,7 @@ impl WideArena {
     }
 
     #[inline]
-    pub fn shrink_clear(&mut self) {
+    pub(crate) fn shrink_clear(&mut self) {
         self.buf = Vec::new();
     }
 

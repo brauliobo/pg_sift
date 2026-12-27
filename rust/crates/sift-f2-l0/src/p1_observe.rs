@@ -1,7 +1,7 @@
 use crate::wire::fmix64;
 
 /// Number of 8-bit HyperLogLog registers (`P1_HLL_REGS`, stored in `[u64; 64]`).
-pub const P1_HLL_REGS: usize = 512;
+pub(crate) const P1_HLL_REGS: usize = 512;
 
 /// Number of fast MRU/direct-mapped string slots (`P1_FAST_SLOTS`).
 pub const P1_FAST_SLOTS: usize = 512;

@@ -11,9 +11,9 @@ use crate::pipe_ops::{
     JMODE_INNER_EQUI, JMODE_RANGE_SEMI, JMODE_RANGE_SMALL, JMODE_SEMI_EQUI, mode_preserves_dim,
 };
 
-pub const DEFAULT_NUM_DISTINCT: f64 = 200.0;
-pub const ROLE_FACT: i32 = -2;
-pub const ROLE_ELEM: i32 = -1;
+pub(crate) const DEFAULT_NUM_DISTINCT: f64 = 200.0;
+pub(crate) const ROLE_FACT: i32 = -2;
+pub(crate) const ROLE_ELEM: i32 = -1;
 
 #[derive(Copy, Clone, Debug, Default)]
 pub struct RelSnap {
@@ -256,7 +256,7 @@ fn tie_ok<H: LateralKeysHost>(
 }
 
 /// Implements `sift_agg_keys_add_scope_rel`.
-pub fn keys_add_scope_rel<H: LateralKeysHost>(
+pub(crate) fn keys_add_scope_rel<H: LateralKeysHost>(
     h: &mut H,
     root: PgPtr,
     r: i32,
@@ -406,7 +406,7 @@ fn rel_connects_to_reached<H: LateralKeysHost>(
 }
 
 /// Implements `sift_agg_key_filter_rels`.
-pub fn key_filter_rels<H: LateralKeysHost>(
+pub(crate) fn key_filter_rels<H: LateralKeysHost>(
     h: &mut H,
     root: PgPtr,
     sh: PgPtr,
@@ -587,7 +587,7 @@ fn filter_dim_ok<H: LateralKeysHost>(
 }
 
 /// Implements `sift_agg_keys_filter_dims`.
-pub fn keys_filter_dims<H: LateralKeysHost>(
+pub(crate) fn keys_filter_dims<H: LateralKeysHost>(
     h: &mut H,
     root: PgPtr,
     sh: PgPtr,

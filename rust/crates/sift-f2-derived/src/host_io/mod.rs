@@ -106,7 +106,10 @@ pub trait DerivedRecStream {
 }
 
 /// Builds and seals a `SIFT_PT_DERIVED_LINK` page containing `payload`.
-pub fn seal_derived_page(generation: u64, payload: &[u8]) -> Result<[u8; BLCKSZ], SiftError> {
+pub(crate) fn seal_derived_page(
+    generation: u64,
+    payload: &[u8],
+) -> Result<[u8; BLCKSZ], SiftError> {
     let mut img = [0u8; BLCKSZ];
     let mut pw = PageWriter::init(&mut img, SiftPageType::DerivedLink, generation, 0);
     pw.write_payload_at(0, payload)?;
@@ -115,7 +118,7 @@ pub fn seal_derived_page(generation: u64, payload: &[u8]) -> Result<[u8; BLCKSZ]
 }
 
 /// Validates opaque header + CRC32C of a `SIFT_PT_DERIVED_LINK` page and returns its used payload.
-pub fn open_derived_page<'a>(
+pub(crate) fn open_derived_page<'a>(
     raw: &'a [u8; BLCKSZ],
     blk: u32,
     expected_gen: u64,

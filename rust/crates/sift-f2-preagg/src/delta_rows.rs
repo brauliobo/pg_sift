@@ -1,7 +1,7 @@
 //! The rows a granule correction has to take out of its groups.
 
 pub const PREAGG_DEAD_MAX: usize = 1228;
-pub const PREAGG_DEAD_PCT: u64 = 15;
+pub(crate) const PREAGG_DEAD_PCT: u64 = 15;
 
 /// Most rows a granule of `nrows` may have taken out instead of being scanned.
 #[must_use]

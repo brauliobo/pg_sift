@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-pub const BOUND_BYTES: usize = 40;
+pub(crate) const BOUND_BYTES: usize = 40;
 const BOUND_COMPS: usize = 3;
 const BOUND_TID_MAX: u64 = (1u64 << 48) - 1;
 const KEY_DESC: u8 = 1;
@@ -209,14 +209,6 @@ impl HeapTidTracker {
             recheck: Vec::new(),
             recheck_cap,
         }
-    }
-
-    pub fn cut(&self) -> u32 {
-        self.cut
-    }
-
-    pub fn tids_len(&self) -> usize {
-        self.count
     }
 
     fn insert_tid(&mut self, tid: u64) {

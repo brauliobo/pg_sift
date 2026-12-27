@@ -8,7 +8,7 @@ use sift_host::SiftError;
 use crate::varint::get_varint_u32;
 
 pub const SIFT_POS_EVERY: usize = 32;
-pub const SIFT_POS_SHIFT: u32 = 5;
+pub(crate) const SIFT_POS_SHIFT: u32 = 5;
 
 const BLK_WIDTH_MASK: u8 = 0x3F;
 const BLK_MULTI: u8 = 0x40;
@@ -77,11 +77,6 @@ pub fn pos_decode_record(src: &[u8]) -> Result<(Vec<u32>, usize), SiftError> {
     Ok((out, used))
 }
 
-/// Skips one LEB128 position record, returning `(bytes_consumed, count, last_pos)`.
-pub fn pos_skip(src: &[u8]) -> Result<(usize, u32, u32), SiftError> {
-    walk_pos_record(src, None, false)
-}
-
 struct BitWriter<'a> {
     out: &'a mut Vec<u8>,
     acc: u64,
@@ -133,7 +128,7 @@ const fn leftmost_one_pos64(v: u64) -> u32 {
     63 - v.leading_zeros()
 }
 
-pub fn rice_param(n: u32, sum: u64) -> (usize, u64) {
+pub(crate) fn rice_param(n: u32, sum: u64) -> (usize, u64) {
     let mean_plus_1 = sum / u64::from(n) + 1;
     let lo = (leftmost_one_pos64(mean_plus_1) as usize)
         .saturating_sub(1)
@@ -307,6 +302,7 @@ pub fn br_unary(b: &[u8], bp: &mut u64, nbits: u64) -> Option<u32> {
 
 /// Decoded random-access view over one Format 4+ positional block (`SiftPosBlk`).
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct PosBlk {
     data: Vec<u8>,
     nbits: u64,
@@ -455,10 +451,6 @@ impl PosBlk {
         })
     }
 
-    pub const fn posting_count(&self, i: usize) -> u32 {
-        self.cnt[i]
-    }
-
     fn unary_seek(&self, target_gap: u64) -> Option<u64> {
         let mut upos = self.ub;
         let mut skip = target_gap;
@@ -545,20 +537,5 @@ impl PosBlk {
             }
         }
         Ok(out)
-    }
-
-    /// Verifies that the bit stream ends cleanly at the final byte boundary.
-    pub fn verify_end(&self) -> bool {
-        if self.raw {
-            return true;
-        }
-        if self.multi != 0 {
-            let Some(upos) = self.unary_seek(self.gofs[self.k]) else {
-                return false;
-            };
-            upos.div_ceil(8) == self.nbits / 8
-        } else {
-            self.end_bp.div_ceil(8) == self.nbits / 8
-        }
     }
 }

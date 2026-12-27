@@ -10,15 +10,13 @@ pub const OID_INT4: u32 = 23;
 pub const OID_INT8: u32 = 20;
 pub const OID_FLOAT8: u32 = 701;
 pub const OID_DATE: u32 = 1082;
-pub const OID_TIMESTAMP: u32 = 1114;
-pub const OID_TIMESTAMPTZ: u32 = 1184;
 pub const OID_NUMERIC: u32 = 1700;
 
 pub use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 
 pub use sift_abi::agg::{SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64};
 
-pub const SIFT_OPEN_OPS: f64 = 40000.0;
+pub(crate) const SIFT_OPEN_OPS: f64 = 40000.0;
 
 #[inline]
 pub fn classify_stream_agg(name: &str, aggstar: bool) -> Option<i32> {
@@ -40,12 +38,12 @@ pub fn classify_stream_agg(name: &str, aggstar: bool) -> Option<i32> {
 }
 
 #[inline]
-pub fn stream_key_type_ok(vec_type: u32) -> bool {
+pub(crate) fn stream_key_type_ok(vec_type: u32) -> bool {
     vec_type == SVEC_I32 || vec_type == SVEC_I64
 }
 
 #[inline]
-pub fn stream_value_type_ok(vec_type: u32, typid: u32) -> bool {
+pub(crate) fn stream_value_type_ok(vec_type: u32, typid: u32) -> bool {
     stream_key_type_ok(vec_type)
         || vec_type == SVEC_NUM64
         || (vec_type == SVEC_F64 && typid == OID_FLOAT8)
@@ -329,7 +327,7 @@ impl StreamSpecState {
         self.bins.iter().all(|b| b.key == last_key)
     }
 
-    pub fn intern_val(
+    pub(crate) fn intern_val(
         &mut self,
         slot: i32,
         filter: i32,

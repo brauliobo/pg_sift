@@ -4,52 +4,16 @@ use sift_abi::bytes::u32_at;
 use sift_host::SiftError;
 
 use crate::bitmap::blob::ef_decode;
-use crate::bitmap::chunk::grp_tids;
 use crate::bitmap::{
     PACKED_TYPE, SIFT_BLOB_GROUPED, SIFT_BLOB_LIST, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUP_PAGES,
-    SIFT_LIST_BLOCK, SIFT_LIST_OB_MAX, SiftGrp, SiftTid, ef_highs, ef_l, ef_lows, group_width_ok,
-    grouped_table_bytes, ld_upto8, packed_bytes, packed_w_of, pages_count, popcount,
+    SIFT_LIST_BLOCK, SIFT_LIST_OB_MAX, SiftTid, ef_highs, ef_l, ef_lows, group_width_ok,
+    grouped_table_bytes, packed_bytes, packed_w_of, popcount,
 };
-use crate::varint::{get_varint_n, get_varint_upto};
-
-/// Returns the posting count stored in a `LIST` or `GROUPED` blob (`sift_blob_n`).
-pub fn blob_n(blob: &[u8]) -> Result<u32, SiftError> {
-    if blob.len() < 3 {
-        return Err(SiftError::CorruptData {
-            msg: "blob header too short".to_owned(),
-            detail: String::new(),
-        });
-    }
-    match blob[0] & 0x0F {
-        SIFT_BLOB_GROUPED => {
-            if blob.len() < 8 {
-                return Err(SiftError::CorruptData {
-                    msg: "GROUPED header too short".to_owned(),
-                    detail: String::new(),
-                });
-            }
-            Ok(u32::from_le_bytes([blob[4], blob[5], blob[6], blob[7]]))
-        }
-        SIFT_BLOB_LIST => {
-            let (n, _) = get_varint_upto(&blob[2..], 56).ok_or_else(|| SiftError::CorruptData {
-                msg: "LIST count varint corrupt".to_owned(),
-                detail: String::new(),
-            })?;
-            u32::try_from(n).map_err(|_| SiftError::CorruptData {
-                msg: "LIST count exceeds u32".to_owned(),
-                detail: String::new(),
-            })
-        }
-        _ => Err(SiftError::CorruptData {
-            msg: "unknown blob kind".to_owned(),
-            detail: String::new(),
-        }),
-    }
-}
+use crate::varint::get_varint_n;
 
 /// Returns the kind (`SIFT_BLOB_LIST` or `SIFT_BLOB_GROUPED`).
 #[inline]
-pub fn blob_kind(blob: &[u8]) -> u8 {
+pub(crate) fn blob_kind(blob: &[u8]) -> u8 {
     blob[0] & 0x0F
 }
 
@@ -322,184 +286,8 @@ fn check_packed(p: &[u8], n: u32, w: usize) -> Result<(), SiftError> {
     Ok(())
 }
 
-/// Decodes a `GROUPED` group payload (`BITMAP`, `ARRAY`, or `PACKED`) into a [`SiftGrp`].
-pub fn decode_group_payload(
-    gid: u32,
-    ctype: u8,
-    base: u32,
-    n: u32,
-    payload: &[u8],
-) -> Result<SiftGrp, SiftError> {
-    let packed = ctype >= PACKED_TYPE;
-    let w = if packed {
-        packed_w_of(ctype)
-    } else {
-        usize::from(ctype & 0x7F)
-    };
-    if !group_width_ok(w) {
-        return Err(SiftError::CorruptData {
-            msg: format!("invalid group width {w}"),
-            detail: String::new(),
-        });
-    }
-    if packed {
-        check_packed(payload, n, w)?;
-        let ob = u32::from(payload[0]);
-        let pages = crate::bitmap::read_pages4(&payload[1..33]);
-        let np = pages_count(&pages) as usize;
-        let mut off = vec![0u8; np * w];
-        let offs_len = ((n as u64) * (ob as u64)).div_ceil(8) as usize;
-        let offs = &payload[33..33 + offs_len];
-        let last = &payload[33 + offs_len..];
-        let omask = (1u64 << ob) - 1;
-        let mut k = 0usize;
-        let mut row_idx = 0usize;
-        for &pw in &pages {
-            let mut m = pw;
-            while m != 0 {
-                let row = &mut off[row_idx * w..(row_idx + 1) * w];
-                loop {
-                    let bit = (k as u64) * u64::from(ob);
-                    let o =
-                        ((ld_upto8(&offs[(bit >> 3) as usize..]) >> (bit & 7)) & omask) as usize;
-                    row[o >> 3] |= 1u8 << (o & 7);
-                    let is_end = ((last[k >> 3] >> (k & 7)) & 1) != 0;
-                    k += 1;
-                    if is_end || k >= n as usize {
-                        break;
-                    }
-                }
-                row_idx += 1;
-                m &= m - 1;
-            }
-        }
-        return Ok(SiftGrp {
-            gid,
-            w,
-            base,
-            n,
-            pages,
-            off,
-        });
-    }
-    if (ctype & 0x80) == 0 {
-        if payload.len() < 32 {
-            return Err(SiftError::CorruptData {
-                msg: "GROUPED bitmap group shorter than page mask".to_owned(),
-                detail: String::new(),
-            });
-        }
-        let pages = crate::bitmap::read_pages4(&payload[..32]);
-        let np = pages_count(&pages) as usize;
-        if payload.len() - 32 != np * w {
-            return Err(SiftError::CorruptData {
-                msg: "GROUPED bitmap group does not match its page mask".to_owned(),
-                detail: String::new(),
-            });
-        }
-        return Ok(SiftGrp {
-            gid,
-            w,
-            base,
-            n,
-            pages,
-            off: payload[32..].to_vec(),
-        });
-    }
-
-    // ARRAY
-    let es = if w <= 32 { 2usize } else { 4usize };
-    if payload.len() != (n as usize) * es {
-        return Err(SiftError::CorruptData {
-            msg: "GROUPED array group has the wrong size".to_owned(),
-            detail: String::new(),
-        });
-    }
-    let mut pages = [0u64; 4];
-    let mut off = Vec::new();
-    let mut last_pg = u32::MAX;
-    let mut row_start = 0usize;
-    for k in 0..n as usize {
-        let e = if es == 2 {
-            u32::from(u16::from_le_bytes([payload[2 * k], payload[2 * k + 1]]))
-        } else {
-            u32::from_le_bytes([
-                payload[4 * k],
-                payload[4 * k + 1],
-                payload[4 * k + 2],
-                payload[4 * k + 3],
-            ])
-        };
-        let (pg, o) = if es == 2 {
-            (e >> 8, (e & 0xFF) as usize)
-        } else {
-            (e >> 16, (e & 0xFFFF) as usize)
-        };
-        if (pg as usize) >= SIFT_GROUP_PAGES || o >= 8 * w {
-            return Err(SiftError::CorruptData {
-                msg: "GROUPED array entry outside page bitmap".to_owned(),
-                detail: String::new(),
-            });
-        }
-        if pg != last_pg {
-            if last_pg != u32::MAX && pg < last_pg {
-                return Err(SiftError::CorruptData {
-                    msg: "postings of a group are not in page order".to_owned(),
-                    detail: String::new(),
-                });
-            }
-            row_start = off.len();
-            off.resize(row_start + w, 0);
-            last_pg = pg;
-            pages[(pg >> 6) as usize] |= 1u64 << (pg & 63);
-        }
-        off[row_start + (o >> 3)] |= 1u8 << (o & 7);
-    }
-    Ok(SiftGrp {
-        gid,
-        w,
-        base,
-        n,
-        pages,
-        off,
-    })
-}
-
-/// Decodes all TIDs from a `LIST` or `GROUPED` blob in ascending order.
-pub fn decode_blob_tids(blob: &[u8]) -> Result<Vec<SiftTid>, SiftError> {
-    if blob.is_empty() {
-        return Ok(Vec::new());
-    }
-    match blob_kind(blob) {
-        SIFT_BLOB_LIST => decode_keylist(blob),
-        SIFT_BLOB_GROUPED => {
-            check_blob(blob)?;
-            let ng = u32_at(blob, 8);
-            let wide = ((blob[0] >> 4) & SIFT_F_POFF64) != 0;
-            let layout = crate::bitmap::GroupedTableLayout::new(ng, wide);
-            let payload = &blob[grouped_table_bytes(ng, wide)..];
-            let mut out = Vec::new();
-            for i in 0..ng as usize {
-                let key = u32_at(blob, layout.key_off + 4 * i);
-                let base = u32_at(blob, layout.base_off + 4 * i);
-                let end = u32_at(blob, layout.base_off + 4 * (i + 1));
-                let lo = layout.read_poff(blob, i) as usize;
-                let hi = layout.read_poff(blob, i + 1) as usize;
-                let group =
-                    decode_group_payload(key >> 8, key as u8, base, end - base, &payload[lo..hi])?;
-                grp_tids(&group, None, &mut out);
-            }
-            Ok(out)
-        }
-        _ => Err(SiftError::CorruptData {
-            msg: "unknown blob kind".to_owned(),
-            detail: String::new(),
-        }),
-    }
-}
-
 /// Decodes all TIDs of a `LIST` blob (`sift_keylist_decode`).
-pub fn decode_keylist(blob: &[u8]) -> Result<Vec<SiftTid>, SiftError> {
+pub(crate) fn decode_keylist(blob: &[u8]) -> Result<Vec<SiftTid>, SiftError> {
     if blob.len() < 3 || blob_kind(blob) != SIFT_BLOB_LIST || blob[1] > SIFT_LIST_OB_MAX {
         return Err(SiftError::CorruptData {
             msg: "LIST blob header is invalid".to_owned(),

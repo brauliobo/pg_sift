@@ -4,18 +4,17 @@
 
 use crate::WelfordAcc;
 
-pub const SWV_VAR_POP: u32 = 0;
 pub const SWV_VAR_SAMP: u32 = 1;
 pub const SWV_STDDEV_POP: u32 = 2;
 pub const SWV_STDDEV_SAMP: u32 = 3;
 
 #[inline]
-pub const fn winvar_is_sample(kind: u32) -> bool {
+pub(crate) const fn winvar_is_sample(kind: u32) -> bool {
     kind == SWV_VAR_SAMP || kind == SWV_STDDEV_SAMP
 }
 
 #[inline]
-pub const fn winvar_is_stddev(kind: u32) -> bool {
+pub(crate) const fn winvar_is_stddev(kind: u32) -> bool {
     kind == SWV_STDDEV_POP || kind == SWV_STDDEV_SAMP
 }
 

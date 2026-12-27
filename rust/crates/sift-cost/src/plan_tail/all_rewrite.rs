@@ -5,7 +5,7 @@
 use super::host::*;
 
 /// Extension op in `all_rewrite.c`: `rel_att_notnull(rte, att)`.
-pub const AR_EXT_REL_ATT_NOTNULL: u32 = 1;
+pub(crate) const AR_EXT_REL_ATT_NOTNULL: u32 = 1;
 
 const FIRST_LOW_INVALID_HEAP_ATTR: i32 = -7;
 

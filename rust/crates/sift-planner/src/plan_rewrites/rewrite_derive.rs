@@ -279,7 +279,7 @@ pub fn decode_derive_spec(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_date_trunc_bin`.
-pub fn run_date_trunc_bin<H: PlanHost>(
+pub(crate) fn run_date_trunc_bin<H: PlanHost>(
     host: &H,
     rs: u64,
     e: u64,

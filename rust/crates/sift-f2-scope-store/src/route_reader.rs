@@ -5,19 +5,19 @@
 
 use crate::chunk_planes::{ScopePlaneSpan, chunk_planes, spans_valid};
 
-pub const ROUTE_SECTIONS_CAP: usize = 32;
+pub(crate) const ROUTE_SECTIONS_CAP: usize = 32;
 
 pub const ROUTE_PACK_CHUNKED: u8 = 3;
-pub const ROUTE_PACK_CHUNKED64: u8 = 4;
-pub const ROUTE_CHUNK_PLANES: u32 = 1u32 << 31;
-pub const ROUTE_CHUNK_BYTES: usize = 64 * 1024;
-pub const ROUTE_CHUNK_SLOTS: usize = 16;
-pub const ROUTE_INDEX_SLOTS: usize = 128;
-pub const ROUTE_MAX_SHARE_PCT: u64 = 60;
+pub(crate) const ROUTE_PACK_CHUNKED64: u8 = 4;
+pub(crate) const ROUTE_CHUNK_PLANES: u32 = 1u32 << 31;
+pub(crate) const ROUTE_CHUNK_BYTES: usize = 64 * 1024;
+pub(crate) const ROUTE_CHUNK_SLOTS: usize = 16;
+pub(crate) const ROUTE_INDEX_SLOTS: usize = 128;
+pub(crate) const ROUTE_MAX_SHARE_PCT: u64 = 60;
 
 /// One parsed chunk directory entry (32-bit or 64-bit offset widened to `u64`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct RouteChunkDir {
+pub(crate) struct RouteChunkDir {
     pub off: u64,
     pub len: u32,
     pub crc: u32,

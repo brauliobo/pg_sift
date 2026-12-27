@@ -9,19 +9,19 @@ use std::collections::HashMap;
 use super::{BR_CATALOG, BR_NODE_META, NT_VAR, PlanHost, PlanHostOps};
 
 /// Module-local extension opcodes handled by `src/agg/plan/part.c`.
-pub const PT_APPEND_REL: u32 = 700;
-pub const PT_INDEX_AS_PARENT: u32 = 701;
-pub const PT_ALLOC_ATTNOS: u32 = 702;
-pub const PT_LIVE_PARTS: u32 = 703;
-pub const PT_LEAF_SOURCES: u32 = 704;
-pub const PT_CTX_OP: u32 = 705;
-pub const PT_BIND_SIG: u32 = 706;
-pub const PT_COMPILE_LAYOUT: u32 = 707;
-pub const PT_SAME_DEF: u32 = 708;
-pub const PT_FINALIZE_PART: u32 = 709;
-pub const PT_REL_OK: u32 = 710;
-pub const PT_FACT_PLAIN: u32 = 711;
-pub const PT_GROUPS_END_INFO: u32 = 712;
+pub(crate) const PT_APPEND_REL: u32 = 700;
+pub(crate) const PT_INDEX_AS_PARENT: u32 = 701;
+pub(crate) const PT_ALLOC_ATTNOS: u32 = 702;
+pub(crate) const PT_LIVE_PARTS: u32 = 703;
+pub(crate) const PT_LEAF_SOURCES: u32 = 704;
+pub(crate) const PT_CTX_OP: u32 = 705;
+pub(crate) const PT_BIND_SIG: u32 = 706;
+pub(crate) const PT_COMPILE_LAYOUT: u32 = 707;
+pub(crate) const PT_SAME_DEF: u32 = 708;
+pub(crate) const PT_FINALIZE_PART: u32 = 709;
+pub(crate) const PT_REL_OK: u32 = 710;
+pub(crate) const PT_FACT_PLAIN: u32 = 711;
+pub(crate) const PT_GROUPS_END_INFO: u32 = 712;
 
 /// Entry stored in [`PartSigCache`].
 #[derive(Clone, Debug)]
@@ -104,7 +104,7 @@ pub fn leaf_visit_index(miss: usize, step: usize) -> usize {
 }
 
 /// Maps a leaf attribute number up to its top partitioned parent (`sift_agg_top_attno_of`).
-pub fn run_top_attno_of<H: PlanHost>(
+pub(crate) fn run_top_attno_of<H: PlanHost>(
     host: &H,
     root: u64,
     leaf: u64,
@@ -130,7 +130,7 @@ pub fn run_top_attno_of<H: PlanHost>(
 }
 
 /// Maps a top partitioned table attribute down to a leaf (`sift_agg_leaf_attno_of`).
-pub fn run_leaf_attno_of<H: PlanHost>(
+pub(crate) fn run_leaf_attno_of<H: PlanHost>(
     host: &H,
     root: u64,
     leaf: u64,
@@ -154,7 +154,7 @@ pub fn run_leaf_attno_of<H: PlanHost>(
 }
 
 /// Rewrites a leaf index's keys/expressions/predicates to parent attributes (`sift_agg_index_as_parent`).
-pub fn run_index_as_parent<H: PlanHost>(
+pub(crate) fn run_index_as_parent<H: PlanHost>(
     host: &H,
     root: u64,
     leaf: u64,
@@ -189,7 +189,7 @@ pub fn run_index_as_parent<H: PlanHost>(
 }
 
 /// Builds the parent-to-leaf attribute map for a `sift_table` partition (`sift_agg_table_attnos`).
-pub fn run_table_attnos<H: PlanHost>(
+pub(crate) fn run_table_attnos<H: PlanHost>(
     host: &H,
     root: u64,
     leaf: u64,
@@ -245,7 +245,11 @@ fn add_leaves<H: PlanHost>(
 }
 
 /// Collects all eligible live leaf partitions (`sift_agg_live_leaves`).
-pub fn run_live_leaves<H: PlanHost>(host: &H, root: u64, parent: u64) -> Result<u64, H::Error> {
+pub(crate) fn run_live_leaves<H: PlanHost>(
+    host: &H,
+    root: u64,
+    parent: u64,
+) -> Result<u64, H::Error> {
     let mut leaves = Vec::new();
     if !add_leaves(host, root, parent, &mut leaves)? {
         return Ok(0);
@@ -341,7 +345,7 @@ fn source_alike<H: PlanHost>(
 }
 
 /// Multi-partition template compilation (`sift_agg_compile_partitions`).
-pub fn run_compile_partitions<H: PlanHost>(
+pub(crate) fn run_compile_partitions<H: PlanHost>(
     host: &H,
     root: u64,
     parent: u64,
@@ -486,7 +490,7 @@ pub fn run_compile_partitions<H: PlanHost>(
 }
 
 /// Checks whether a relation is an eligible partitioned parent (`sift_agg_partitioned_rel_ok`).
-pub fn run_partitioned_rel_ok<H: PlanHost>(
+pub(crate) fn run_partitioned_rel_ok<H: PlanHost>(
     host: &H,
     root: u64,
     rel: u64,
@@ -495,7 +499,7 @@ pub fn run_partitioned_rel_ok<H: PlanHost>(
 }
 
 /// Runs plain or partitioned fact-path emission (`sift_agg_fact_paths`).
-pub fn run_fact_paths<H: PlanHost>(
+pub(crate) fn run_fact_paths<H: PlanHost>(
     host: &H,
     root: u64,
     fact: u64,
@@ -515,7 +519,7 @@ pub fn run_fact_paths<H: PlanHost>(
 }
 
 /// Checks `groups_end_with_partition` in safe Rust.
-pub fn run_groups_end_with_partition<H: PlanHost>(
+pub(crate) fn run_groups_end_with_partition<H: PlanHost>(
     host: &H,
     root: u64,
     parent: u64,

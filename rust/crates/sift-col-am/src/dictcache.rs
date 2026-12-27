@@ -90,7 +90,7 @@ impl DictCacheState {
         }
     }
 
-    pub fn bump_seq(&mut self) -> u64 {
+    pub(crate) fn bump_seq(&mut self) -> u64 {
         let s = self.next_seq;
         self.next_seq = self.next_seq.wrapping_add(1);
         s

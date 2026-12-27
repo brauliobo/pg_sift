@@ -4,92 +4,19 @@
 
 use std::cmp::Ordering;
 
-use sift_f2_wire::meas_mask::{SIFT_SCOPE_MEAS_CAP, SiftMeasMask};
-use sift_host::SiftError;
-
-pub const SIFT_SCOPE_META_MAGIC: u32 = 0x5343_4D36; // "SCM6"
-pub const SIFT_SCOPE_META_VER: u16 = 2;
-pub const SIFT_SCOPE_META_VER_V3: u16 = 3;
-
-pub const SIFT_SMETA_CODED_MEM: u32 = 1 << 1;
-pub const SIFT_SMETA_TWO_HOP: u32 = 1 << 2;
-pub const SIFT_SMETA_CLUSTERED_11: u32 = 1 << 3;
-pub const SIFT_SMETA_TOPK_WIDE: u32 = 1 << 4;
-pub const SIFT_SMETA_MULTISET: u32 = 1 << 5;
-pub const SIFT_SMETA_NULL_FILTERED: u32 = 1 << 6;
-pub const SIFT_SMETA_CLUSTERED_PP: u32 = 1 << 7;
-pub const SIFT_SMETA_MULTI_TOPK: u32 = 1 << 8;
-pub const SIFT_SMETA_VAR_TOPK: u32 = 1 << 9;
-pub const SIFT_SMETA_TOPK_DELTA: u32 = 1 << 10;
-pub const SIFT_SMETA_MAP_MEAS: u32 = 1 << 11;
-pub const SIFT_SMETA_OFF64: u32 = 1 << 12;
-pub const SIFT_SMETA_DICT64: u32 = 1 << 13;
-pub const SIFT_SMETA_DUAL_EXCL: u32 = 1 << 14;
-pub const SIFT_SMETA_ENTITY_MONTH: u32 = 1 << 15;
-pub const SIFT_SMETA_L0_OFF64: u32 = 1 << 17;
-pub const SIFT_SMETA_L1_OFF64: u32 = 1 << 18;
-pub const SIFT_SMETA_DSETS: u32 = 1 << 19;
-pub const SIFT_SMETA_LIST_MEAS: u32 = 1 << 20;
-pub const SIFT_SMETA_L1_MEAS_ONLY: u32 = 1 << 21;
-pub const SIFT_SMETA_L2_ONLY: u32 = 1 << 22;
-pub const SIFT_SMETA_PART_ALIGNED: u32 = 1 << 23;
-pub const SIFT_SMETA_NATIVE_V3: u32 = 1 << 24;
-pub const SIFT_SMETA_EM_DAY_MASKS: u32 = 1 << 25;
-pub const SIFT_SMETA_LIST_CUBE: u32 = 1 << 26;
-
 pub const SIFT_SCOPE_DIMS_CAP: usize = 8;
-pub const SIFT_SCOPE_DIM_GROUPS: usize = 4096;
 pub const SIFT_SCOPE_ROLLUPS_CAP: usize = 4;
 pub const SIFT_SCOPE_RDIMS_CAP: usize = 6;
-pub const SIFT_SCOPE_ROLLUP_TUPLES: usize = 4096;
-pub const SIFT_SCOPE_DSETS_CAP: usize = 4;
-pub const SIFT_SCOPE_DSET_CAP: usize = 65536;
-pub const SIFT_SCOPE_L1_MIN: u32 = 16;
-pub const SIFT_SCOPE_L1_CAP: u32 = 64;
-pub const SIFT_SCOPE_TOPK_CAP: usize = 64;
-pub const SIFT_SCOPE_TOPK_RINGS_CAP: usize = 4;
-pub const SIFT_SCOPE_KEY_BLOCK: usize = 256;
-pub const SIFT_GRANULE_ROW_BITS: u32 = 13;
-pub const SIFT_GRANULE_ROW_MASK: u32 = (1 << SIFT_GRANULE_ROW_BITS) - 1;
-pub const SIFT_TOPK_COMPACT_GRANS: u32 = 1 << 19;
 
-pub const SIFT_SCOPE_UNASSIGNED_KEY: i64 = i64::MIN;
 pub const SIFT_SCOPE_NO_MONTH: i32 = i32::MIN;
-pub const SIFT_SCOPE_DIM_NULL: i64 = i64::MIN;
 
 pub const SIFT_SLA_FLOAT: u16 = 1;
 pub const SIFT_SLA_SUMSQ_OVF: u16 = 2;
 pub const SIFT_SLA_SKIP: u16 = 4;
 pub const SIFT_SLA_BINS: u16 = 8;
 
-pub const SIFT_MEAS_ASIDE: u8 = 2;
-
-pub const SIFT_SUB_BOUNDS: u32 = 1;
-pub const SIFT_SUB_DSETS: u32 = 2;
-pub const SIFT_SUB_FLOAT: u32 = 4;
-
-pub const SIFT_L1_HAS_BLOOM: u32 = 1 << 0;
-pub const SIFT_L1_HAS_IMPURE: u32 = 1 << 1;
-pub const SIFT_L1_ALL_PURE: u32 = 1 << 2;
-pub const SIFT_L1_HAS_MONTHS: u32 = 1 << 3;
-pub const SIFT_L1_REL_OFF: u32 = 1 << 5;
-pub const SIFT_L1_CELL_REL: u32 = 1 << 6;
-pub const SIFT_L1_MONTHS_FROM_DAYS: u32 = 1 << 7;
-pub const SIFT_L1_FULL_SHAPE: u32 = 1 << 8;
-
-pub const SIFT_L2_SINGLE_L1: u32 = 1 << 0;
-pub const SIFT_L2_HAS_TOPK: u32 = 1 << 1;
-pub const SIFT_L2_HAS_MONTHMAP: u32 = 1 << 2;
-pub const SIFT_L2_HAS_MONTHS: u32 = 1 << 3;
-pub const SIFT_L2_TOPK_PARTIAL: u32 = 1 << 5;
-pub const SIFT_L2_NULL_TIME_KNOWN: u32 = 1 << 6;
-pub const SIFT_L2_HAS_NULL_TIME: u32 = 1 << 7;
-pub const SIFT_L2_REL_OFF: u32 = 1 << 8;
-pub const SIFT_L2_CELL_REL: u32 = 1 << 9;
-pub const SIFT_L2_PART_LOCAL: u32 = 1 << 10;
-
-pub const SIFT_EXT_TOP2_DELTA_MAX: u32 = 0x00FF_FFFF;
-pub const SIFT_EXT_TOP2_CNT_SAT: u8 = u8::MAX;
+pub(crate) const SIFT_EXT_TOP2_DELTA_MAX: u32 = 0x00FF_FFFF;
+pub(crate) const SIFT_EXT_TOP2_CNT_SAT: u8 = u8::MAX;
 
 use sift_abi::calendar::DAYS_1970_TO_2000;
 pub use sift_abi::pg::USECS_PER_DAY;
@@ -196,21 +123,6 @@ pub const fn scope_year_end(year: i32) -> i64 {
     scope_month_end((year - 2000) * 12 + 11)
 }
 
-#[inline]
-pub const fn scope_monthmap_tz_safe(zoned: bool, tz_is_utc: bool) -> bool {
-    !zoned || tz_is_utc
-}
-
-#[inline]
-pub const fn scope_months_inside(lo: i64, hi: i64) -> Option<(i32, i32)> {
-    let mut f = scope_month_of(lo);
-    if scope_month_first(f) < lo {
-        f += 1;
-    }
-    let last = scope_month_of(hi) - 1;
-    if f <= last { Some((f, last)) } else { None }
-}
-
 // ---------------------------------------------------------------------------
 // Float8 comparison & NaN-safe addition (matching core/cmp.h & leaf_f8.h)
 // ---------------------------------------------------------------------------
@@ -251,185 +163,6 @@ pub fn f8_add(sum: &mut f64, x: f64) -> bool {
 // Shape & need mask
 // ---------------------------------------------------------------------------
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftScopeRollupDef {
-    pub nd: u8,
-    pub dim: [u8; SIFT_SCOPE_RDIMS_CAP],
-}
-
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftScopeShape {
-    pub nmeas: u16,
-    pub ndims: u16,
-    pub float_meas: SiftMeasMask,
-    pub bin_meas: SiftMeasMask,
-    pub nrollups: u8,
-    pub ndsets: u8,
-    pub minmax: bool,
-    pub dim_bins: bool,
-    pub rollup: [SiftScopeRollupDef; SIFT_SCOPE_ROLLUPS_CAP],
-}
-
-impl SiftScopeShape {
-    pub fn validate(&self) -> Result<(), SiftError> {
-        if u32::from(self.nmeas) > SIFT_SCOPE_MEAS_CAP
-            || usize::from(self.ndims) > SIFT_SCOPE_DIMS_CAP
-            || usize::from(self.nrollups) > SIFT_SCOPE_ROLLUPS_CAP
-            || usize::from(self.ndsets) > SIFT_SCOPE_DSETS_CAP
-        {
-            return Err(SiftError::InvalidParam {
-                msg: "scope cube shape exceeds capacity limits".to_owned(),
-            });
-        }
-        for r in 0..usize::from(self.nrollups) {
-            let def = &self.rollup[r];
-            if def.nd == 0 || usize::from(def.nd) > SIFT_SCOPE_RDIMS_CAP {
-                return Err(SiftError::InvalidParam {
-                    msg: format!("scope cube rollup {r} has invalid dim count {}", def.nd),
-                });
-            }
-            for j in 0..usize::from(def.nd) {
-                if u16::from(def.dim[j]) >= self.ndims {
-                    return Err(SiftError::InvalidParam {
-                        msg: format!(
-                            "scope cube rollup {r} references dim {} >= {}",
-                            def.dim[j], self.ndims
-                        ),
-                    });
-                }
-            }
-        }
-        Ok(())
-    }
-
-    #[inline]
-    pub const fn leaf_flags(&self, m: u32) -> u16 {
-        (if self.float_meas.test(m) {
-            SIFT_SLA_FLOAT
-        } else {
-            0
-        }) | (if self.bin_meas.test(m) {
-            SIFT_SLA_BINS
-        } else {
-            0
-        })
-    }
-
-    #[inline]
-    pub const fn nbins(&self) -> u32 {
-        if self.dim_bins && self.bin_meas.any() {
-            self.bin_meas.popcount()
-        } else {
-            0
-        }
-    }
-
-    #[inline]
-    pub const fn bin_ord(&self, m: u32) -> usize {
-        self.bin_meas.popcount_below(m) as usize
-    }
-
-    #[inline]
-    pub fn meas_cmp(&self, m: u32, x: i64, y: i64) -> Ordering {
-        if self.float_meas.test(m) {
-            f8_cmp(f64::from_bits(x as u64), f64::from_bits(y as u64))
-        } else {
-            x.cmp(&y)
-        }
-    }
-
-    #[inline]
-    pub fn bin_idx(&self, bin_cut: &[[f64; 2]], m: u32, v: i64) -> usize {
-        bin_idx_cut(self.float_meas.test(m), bin_cut[m as usize], v)
-    }
-
-    pub fn shape_equal(&self, other: &Self) -> bool {
-        if self.nmeas != other.nmeas
-            || self.ndims != other.ndims
-            || self.float_meas != other.float_meas
-            || self.nrollups != other.nrollups
-            || self.ndsets != other.ndsets
-            || self.minmax != other.minmax
-            || self.dim_bins != other.dim_bins
-            || (self.dim_bins && self.bin_meas != other.bin_meas)
-        {
-            return false;
-        }
-        for r in 0..usize::from(self.nrollups) {
-            let a = &self.rollup[r];
-            let b = &other.rollup[r];
-            if a.nd != b.nd || a.dim[..usize::from(a.nd)] != b.dim[..usize::from(b.nd)] {
-                return false;
-            }
-        }
-        true
-    }
-
-    /// Equal up to trailing measures added after the narrower shape was written.
-    pub fn shape_compatible(&self, other: &Self) -> bool {
-        let n = self.nmeas.min(other.nmeas);
-        let mask = SiftMeasMask::low_bits(u32::from(n));
-        let mut a = *self;
-        let mut b = *other;
-        a.nmeas = n;
-        b.nmeas = n;
-        a.float_meas &= mask;
-        b.float_meas &= mask;
-        a.bin_meas &= mask;
-        b.bin_meas &= mask;
-        a.shape_equal(&b)
-    }
-}
-
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct SiftScopeNeedMask {
-    pub meas_mask: SiftMeasMask,
-    pub dim_mask: u32,
-    pub map_mask: SiftMeasMask,
-    pub rollup_mask: u16,
-    pub dset_mask: u8,
-    pub distinct: bool,
-    pub dim_bins: bool,
-}
-
-impl SiftScopeNeedMask {
-    pub const ALL: Self = Self {
-        meas_mask: SiftMeasMask::ALL,
-        dim_mask: u32::MAX,
-        map_mask: SiftMeasMask::ALL,
-        rollup_mask: u16::MAX,
-        dset_mask: u8::MAX,
-        distinct: true,
-        dim_bins: true,
-    };
-
-    #[inline]
-    pub const fn want_dset_mask(self) -> u8 {
-        if self.distinct { self.dset_mask } else { 0 }
-    }
-
-    #[inline]
-    pub const fn want_group_mask(self, ndims: u16, nrollups: u8) -> u16 {
-        let dmask = if ndims == 0 {
-            0
-        } else {
-            (self.dim_mask as u16) & ((1u16 << ndims) - 1)
-        };
-        let rmask = if nrollups == 0 {
-            0
-        } else {
-            (self.rollup_mask & ((1u16 << nrollups) - 1)) << ndims
-        };
-        dmask | rmask
-    }
-}
-
-impl Default for SiftScopeNeedMask {
-    fn default() -> Self {
-        Self::ALL
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Extrema multiplicity & Top-2 runner-up tracking (`extrema.h`)
 // ---------------------------------------------------------------------------
@@ -454,7 +187,7 @@ pub const fn ext_pack_make(delta: u32, cnt: u8) -> u32 {
 }
 
 #[inline]
-pub const fn ext_cnt_add(a: u64, b: u64) -> u64 {
+pub(crate) const fn ext_cnt_add(a: u64, b: u64) -> u64 {
     if a == 0 || b == 0 {
         return 0;
     }
@@ -465,7 +198,7 @@ pub const fn ext_cnt_add(a: u64, b: u64) -> u64 {
 }
 
 #[inline]
-pub const fn ext_cnt32_add(a: u64, b: u64) -> u32 {
+pub(crate) const fn ext_cnt32_add(a: u64, b: u64) -> u32 {
     let s = ext_cnt_add(a, b);
     if s <= u32::MAX as u64 { s as u32 } else { 0 }
 }
@@ -498,7 +231,7 @@ pub fn bin_idx_cut(is_float: bool, cut: [f64; 2], v: i64) -> usize {
 }
 
 #[inline]
-pub const fn ext_cnt8_from(a: u64) -> u8 {
+pub(crate) const fn ext_cnt8_from(a: u64) -> u8 {
     if a == 0 {
         0
     } else if a >= SIFT_EXT_TOP2_CNT_SAT as u64 {
@@ -509,7 +242,7 @@ pub const fn ext_cnt8_from(a: u64) -> u8 {
 }
 
 #[inline]
-pub const fn ext_cnt8_add(a: u8, b: u64) -> u8 {
+pub(crate) const fn ext_cnt8_add(a: u8, b: u64) -> u8 {
     if a == 0 || b == 0 {
         return 0;
     }
@@ -524,7 +257,7 @@ pub const fn ext_cnt8_add(a: u8, b: u64) -> u8 {
 }
 
 #[inline]
-pub const fn ext_pack_from(dir: i32, primary: i64, runner: i64, cnt: u8) -> u32 {
+pub(crate) const fn ext_pack_from(dir: i32, primary: i64, runner: i64, cnt: u8) -> u32 {
     if cnt == 0 {
         return 0;
     }
@@ -550,7 +283,7 @@ fn cmp_i32(ord: Ordering) -> i32 {
 }
 
 #[inline]
-pub fn meas_cmp_raw(is_float: bool, x: i64, y: i64) -> Ordering {
+pub(crate) fn meas_cmp_raw(is_float: bool, x: i64, y: i64) -> Ordering {
     if is_float {
         f8_cmp(f64::from_bits(x as u64), f64::from_bits(y as u64))
     } else {
@@ -559,7 +292,7 @@ pub fn meas_cmp_raw(is_float: bool, x: i64, y: i64) -> Ordering {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn ext_merge_side2_raw(
+pub(crate) fn ext_merge_side2_raw(
     is_float: bool,
     dir: i32,
     dst_single: bool,
@@ -685,46 +418,8 @@ pub fn ext_merge2_raw(
     );
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn ext_merge2(
-    shape: &SiftScopeShape,
-    m: u32,
-    dst_has: bool,
-    src_has: bool,
-    dmin: &mut i64,
-    dmax: &mut i64,
-    dmin_c: &mut u32,
-    dmax_c: &mut u32,
-    dmin2_p: &mut u32,
-    dmax2_p: &mut u32,
-    smin: i64,
-    smax: i64,
-    smin_c: u32,
-    smax_c: u32,
-    smin2_p: u32,
-    smax2_p: u32,
-) {
-    ext_merge2_raw(
-        shape.float_meas.test(m),
-        dst_has,
-        src_has,
-        dmin,
-        dmax,
-        dmin_c,
-        dmax_c,
-        dmin2_p,
-        dmax2_p,
-        smin,
-        smax,
-        smin_c,
-        smax_c,
-        smin2_p,
-        smax2_p,
-    );
-}
-
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct TimeAcc {
+pub(crate) struct TimeAcc {
     pub has: bool,
     pub min: i64,
     pub max: i64,
@@ -734,7 +429,7 @@ pub struct TimeAcc {
 }
 
 impl TimeAcc {
-    pub fn merge_from(&mut self, src: Self) {
+    pub(crate) fn merge_from(&mut self, src: Self) {
         if !src.has {
             return;
         }
@@ -800,8 +495,3 @@ pub fn time_merge(
     *tmin_c = dst.min_cnt;
     *tmax_c = dst.max_cnt;
 }
-
-pub use crate::cube_acc::{
-    ScopeRowInput, SiftScopeCubeAcc, SiftScopeDSet, SiftScopeDim, SiftScopeGroupBins,
-    SiftScopeGroupExt, SiftScopeGroupM, SiftScopeGroupRec, SiftScopeLeafAgg,
-};

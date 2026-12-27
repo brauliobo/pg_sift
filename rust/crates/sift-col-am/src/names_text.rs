@@ -22,7 +22,7 @@ pub struct OptionRef {
     pub am: Option<&'static str>,
 }
 
-pub const OPTION_REFS: &[OptionRef] = &[
+pub(crate) const OPTION_REFS: &[OptionRef] = &[
     OptionRef {
         option: "key_cut",
         mode: NamesMode::Plain,
@@ -371,7 +371,7 @@ fn names_column(
 }
 
 /// Ensures option keywords or syntax words are double-quoted if `pg_quoted == name`.
-pub fn maybe_quote_option_word(name: &[u8], pg_quoted: &[u8]) -> Vec<u8> {
+pub(crate) fn maybe_quote_option_word(name: &[u8], pg_quoted: &[u8]) -> Vec<u8> {
     let fake_tok = NameTok {
         start: 0,
         end: 0,

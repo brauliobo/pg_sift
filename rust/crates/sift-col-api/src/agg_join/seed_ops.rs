@@ -16,19 +16,19 @@ use super::host::{
 };
 
 // Module-local ext ops for seed.c
-pub const SD_EXT_INIT_EXT: u32 = 200;
-pub const SD_EXT_PROBE_COL: u32 = 201;
-pub const SD_EXT_SEED_KEY_EXPR: u32 = 202;
-pub const SD_EXT_VALUES_RTE: u32 = 203;
-pub const SD_EXT_VALUES_RANGE_EVAL: u32 = 204;
-pub const SD_EXT_RANGE_CMP_OVERLAP: u32 = 205;
-pub const SD_EXT_VALUES_EQUI_EVAL: u32 = 206;
-pub const SD_EXT_DIM_COMMIT: u32 = 207;
-pub const SD_EXT_FINISH_SEED: u32 = 208;
-pub const SD_EXT_SPEC_EXT_INFO: u32 = 209;
-pub const SD_EXT_LATE_CHECK: u32 = 210;
-pub const SD_EXT_UNIQUE_ON_KEYS: u32 = 211;
-pub const SD_EXT_STAR_BUDGET: u32 = 212;
+pub(crate) const SD_EXT_INIT_EXT: u32 = 200;
+pub(crate) const SD_EXT_PROBE_COL: u32 = 201;
+pub(crate) const SD_EXT_SEED_KEY_EXPR: u32 = 202;
+pub(crate) const SD_EXT_VALUES_RTE: u32 = 203;
+pub(crate) const SD_EXT_VALUES_RANGE_EVAL: u32 = 204;
+pub(crate) const SD_EXT_RANGE_CMP_OVERLAP: u32 = 205;
+pub(crate) const SD_EXT_VALUES_EQUI_EVAL: u32 = 206;
+pub(crate) const SD_EXT_DIM_COMMIT: u32 = 207;
+pub(crate) const SD_EXT_FINISH_SEED: u32 = 208;
+pub(crate) const SD_EXT_SPEC_EXT_INFO: u32 = 209;
+pub(crate) const SD_EXT_LATE_CHECK: u32 = 210;
+pub(crate) const SD_EXT_UNIQUE_ON_KEYS: u32 = 211;
+pub(crate) const SD_EXT_STAR_BUDGET: u32 = 212;
 
 #[inline]
 const fn payload_before(mode: u32, d: i32, dim: i32) -> bool {
@@ -253,7 +253,7 @@ fn ext_dim_key<H: JoinHost>(
     )
 }
 
-pub fn seed_dims<H: JoinHost>(
+pub(crate) fn seed_dims<H: JoinHost>(
     h: &H,
     plan: u64,
     root: u64,
@@ -461,7 +461,7 @@ fn rcol_in_expr<H: JoinHost>(h: &H, n: u64, attno: i32) -> Result<bool, H::Error
     Ok(false)
 }
 
-pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Error> {
+pub(crate) fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Error> {
     let info = h.ext(SD_EXT_SPEC_EXT_INFO, plan, 0, 0, &[], &[], &mut [])?;
     let x = info[0];
     if x == 0 {

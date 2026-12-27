@@ -32,7 +32,7 @@ pub struct DaySpan {
 
 /// Saturating `v * unit` matching `sift_scope_scale_time`.
 #[inline]
-pub const fn scope_scale_time(v: i64, unit: i64) -> i64 {
+pub(crate) const fn scope_scale_time(v: i64, unit: i64) -> i64 {
     if unit <= 0 {
         return 0;
     }
@@ -47,7 +47,7 @@ pub const fn scope_scale_time(v: i64, unit: i64) -> i64 {
 
 /// True when `end < i64::MAX && end <= hi` (`sift_scope_ends_by`).
 #[inline]
-pub const fn scope_ends_by(end: i64, hi: i64) -> bool {
+pub(crate) const fn scope_ends_by(end: i64, hi: i64) -> bool {
     end < i64::MAX && end <= hi
 }
 
@@ -98,7 +98,6 @@ pub fn intersect_day_spans(a: &[DaySpan], b: &[DaySpan], max_spans: usize) -> Op
 
 /// `SiftColOp` numeric constants matching `src/col/api/source.h`.
 pub const COLOP_EQ: u32 = 1;
-pub const COLOP_NE: u32 = 2;
 pub const COLOP_LT: u32 = 3;
 pub const COLOP_LE: u32 = 4;
 pub const COLOP_GT: u32 = 5;
@@ -297,7 +296,7 @@ pub struct TwoScopeDimFilter<'a> {
 }
 
 /// Evaluates all `filters` against `keys` indexed via `dim_slot` (`dim_filters_match`).
-pub fn eval_two_scope_dim_filters(
+pub(crate) fn eval_two_scope_dim_filters(
     filters: &[TwoScopeDimFilter<'_>],
     keys: &[i64],
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
@@ -609,7 +608,6 @@ pub const STWO_AGG_FACT_AVG: u32 = 4;
 pub const STWO_AGG_ELEM_CNT_STAR: u32 = 8;
 pub const STWO_AGG_BIN_COUNT: u32 = 10;
 pub const STWO_AGG_DIST_ATTR: u32 = 11;
-pub const STWO_AGG_GROUPING: u32 = 12;
 
 /// `SiftAggKind` constants matching `src/agg/engine.h`.
 pub use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
@@ -686,11 +684,11 @@ pub fn build_one_group_acc(
 pub use sift_abi::agg::STWO_BOP_IS_NULL;
 pub use sift_abi::agg::STWO_BOP_NOT_NULL;
 pub const STWO_BOP_LT: u8 = 2;
-pub const STWO_BOP_LE: u8 = 3;
-pub const STWO_BOP_EQ: u8 = 4;
+pub(crate) const STWO_BOP_LE: u8 = 3;
+pub(crate) const STWO_BOP_EQ: u8 = 4;
 pub const STWO_BOP_GE: u8 = 5;
-pub const STWO_BOP_GT: u8 = 6;
-pub const STWO_BOP_NE: u8 = 7;
+pub(crate) const STWO_BOP_GT: u8 = 6;
+pub(crate) const STWO_BOP_NE: u8 = 7;
 
 /// Computes the 6-bit mask of bins around `cut[0..2]` matching `ops`/`vals`
 /// (`sift_f2_unnest_bin_mask` in `unnest/where.c`).

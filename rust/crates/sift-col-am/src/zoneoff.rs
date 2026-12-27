@@ -1,13 +1,13 @@
 //! Pure-Rust piecewise-constant timezone offset table math (`src/core/zoneoff.c`).
 
-pub use crate::pg::{END_TIMESTAMP, MIN_TIMESTAMP};
+pub(crate) use crate::pg::{END_TIMESTAMP, MIN_TIMESTAMP};
 
 pub use sift_abi::pg::USECS_PER_SEC;
 
 pub const SECS_PER_DAY: i64 = 86_400;
 pub use sift_abi::pg::USECS_PER_DAY;
 
-pub const ZONE_MARGIN: i64 = 3 * USECS_PER_DAY;
+pub(crate) const ZONE_MARGIN: i64 = 3 * USECS_PER_DAY;
 pub const UNIX_TO_PG_SECS: i64 = SECS_PER_DAY * 10_957;
 
 /// Floor division of microseconds to whole seconds (matching C floor toward `-inf`).

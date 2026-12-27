@@ -8,7 +8,6 @@ use sift_shred::hash::sift_term_hash64;
 
 pub const KEYED_SCOPE_SETS: usize = 64;
 pub const KEYED_SCOPE_WAYS: usize = 8;
-pub const KEYED_PROBE_SHARD_CAP: u32 = 512;
 pub const KEYED_INLINE_CAP: usize = 512;
 
 pub use sift_abi::hash::{SIFT_FIB64, fmix64, fold64};
@@ -113,7 +112,7 @@ pub fn build_scope_key(
 
 /// Computes the 64-way set index for a [`ScopeKey`].
 #[inline]
-pub const fn scope_set_index(k: &ScopeKey) -> u32 {
+pub(crate) const fn scope_set_index(k: &ScopeKey) -> u32 {
     let mut h = fold64(k.sig_h1, k.sig_h2);
     h = fold64(
         h,
@@ -475,11 +474,6 @@ impl KeyedLocalCache {
         let entry_idx = *self.new_entries.get(idx)? as usize;
         let e = self.entries.get(entry_idx)?;
         Some((self.key_slice(e), self.row_slice(e)))
-    }
-
-    #[inline]
-    pub fn used_bytes(&self) -> usize {
-        self.used_bytes
     }
 
     #[inline]

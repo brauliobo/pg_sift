@@ -6,7 +6,6 @@
 //! - Theta null pruning & null-mask override (`drop_worse_than_theta_null`, `apply_theta_nulls`)
 //! - Sparse live-row extraction (`live_rows_collect`).
 
-use core::cmp::Ordering;
 use sift_simd::agg::{CmpOp, cmp_f64, cmp_i64};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -240,18 +239,6 @@ pub fn clause_groups_all_true(groups: &[i32], ok: &[bool]) -> bool {
         }
     }
     true
-}
-
-/// Unused helper keep-import marker for `Ordering`.
-#[inline]
-pub const fn cmp_u64_asc(a: u64, b: u64) -> Ordering {
-    if a < b {
-        Ordering::Less
-    } else if a > b {
-        Ordering::Greater
-    } else {
-        Ordering::Equal
-    }
 }
 
 /// Shared non-null theta pruning chunk driver (`topn.c:drop_worse_than_theta`).

@@ -9,13 +9,11 @@ use sift_vec::{InSet, PredOp, VecTag};
 use crate::cal::{VxField, VxUnit, ZoneOff};
 
 /// Maximum value registers in a `VexprCtx` (`SIFT_VEXPR_MAX_REGS`).
-pub const VEXPR_MAX_REGS: usize = 16;
+pub(crate) const VEXPR_MAX_REGS: usize = 16;
 /// Maximum 3VL boolean/liveness mask slots (`SIFT_VEXPR_MAX_MASKS`).
-pub const VEXPR_MAX_MASKS: usize = 16;
+pub(crate) const VEXPR_MAX_MASKS: usize = 16;
 /// Maximum operations per compiled program (`SIFT_VEXPR_MAX_OPS`).
-pub const VEXPR_MAX_OPS: usize = 1024;
-/// Maximum arguments per multi-arg node (`SIFT_VEXPR_MAX_ARGS`).
-pub const VEXPR_MAX_ARGS: usize = 255;
+pub(crate) const VEXPR_MAX_OPS: usize = 1024;
 
 /// Bitflags modifying a [`VecOp`] (`VOP_FLAG_*` in `src/agg/vexpr/vexpr.h`).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
@@ -23,16 +21,14 @@ pub struct VopFlags(pub u16);
 
 impl VopFlags {
     pub const NONE: Self = Self(0);
-    pub const CONST_B: u16 = 1;
-    pub const DISTINCT: u16 = 2;
+    pub(crate) const CONST_B: u16 = 1;
+    pub(crate) const DISTINCT: u16 = 2;
     pub const NOT_IN: u16 = 4;
     pub const INT2: u16 = 8;
-    pub const FLOAT4: u16 = 16;
-    pub const STRICT: u16 = 32;
-    pub const NEGATE: u16 = 64;
-    pub const ICASE: u16 = 128;
-    pub const REGEX: u16 = 256;
-    pub const EXPLICIT_TZ: u16 = 512;
+    pub(crate) const FLOAT4: u16 = 16;
+    pub(crate) const STRICT: u16 = 32;
+    pub(crate) const NEGATE: u16 = 64;
+    pub(crate) const EXPLICIT_TZ: u16 = 512;
 
     #[inline]
     pub const fn contains(self, bit: u16) -> bool {
@@ -312,7 +308,7 @@ impl VexprNode {
     }
 
     /// Infers `(VecTag, scale)` for a value expression node.
-    pub fn value_type(&self) -> (VecTag, i16) {
+    pub(crate) fn value_type(&self) -> (VecTag, i16) {
         match self {
             Self::Col { ty, scale, .. }
             | Self::Null { ty, scale }

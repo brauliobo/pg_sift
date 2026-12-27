@@ -1,10 +1,9 @@
 //! Portable safe Rust state machine and layout math for `src/core/spool.c` and `src/core/stream.c`.
 
-pub const SPOOL_FIRST_BYTES: usize = 4096;
-pub const SPOOL_POOL_FIRST_BYTES: usize = 256;
-pub const SPOOL_SHARES: usize = 32;
+pub(crate) const SPOOL_FIRST_BYTES: usize = 4096;
+pub(crate) const SPOOL_POOL_FIRST_BYTES: usize = 256;
 pub const SPOOL_BLOCK_BYTES: usize = 8192;
-pub const SPOOL_DATA_BYTES: usize = SPOOL_BLOCK_BYTES - core::mem::size_of::<usize>();
+pub(crate) const SPOOL_DATA_BYTES: usize = SPOOL_BLOCK_BYTES - core::mem::size_of::<usize>();
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LocalWritePlan {
@@ -67,7 +66,7 @@ pub const fn spool_limit_resident_blocks(bytes: usize) -> usize {
 }
 
 #[inline]
-pub const fn spool_limit(
+pub(crate) const fn spool_limit(
     max: usize,
     cap: usize,
     has_pool: bool,
@@ -273,14 +272,14 @@ pub fn stream_narrow_u64_to_u32(src: &[u64], dst: &mut [u32]) {
     }
 }
 
-pub const CPU_POPCNT: u32 = 0x0001;
-pub const CPU_BMI2: u32 = 0x0002;
-pub const CPU_AVX2: u32 = 0x0008;
-pub const CPU_AVX512: u32 = 0x0010;
-pub const CPU_AVX512_VPOPCNT: u32 = 0x0020;
-pub const CPU_AVX512_VBMI2: u32 = 0x0040;
-pub const CPU_NEON: u32 = 0x0080;
-pub const CPU_AVX512_VBMI: u32 = 0x0100;
+pub(crate) const CPU_POPCNT: u32 = 0x0001;
+pub(crate) const CPU_BMI2: u32 = 0x0002;
+pub(crate) const CPU_AVX2: u32 = 0x0008;
+pub(crate) const CPU_AVX512: u32 = 0x0010;
+pub(crate) const CPU_AVX512_VPOPCNT: u32 = 0x0020;
+pub(crate) const CPU_AVX512_VBMI2: u32 = 0x0040;
+pub(crate) const CPU_NEON: u32 = 0x0080;
+pub(crate) const CPU_AVX512_VBMI: u32 = 0x0100;
 
 /// Returns `true` for AMD family 0x17 (Zen1/Zen2) where PDEP/PEXT are microcoded.
 #[inline]

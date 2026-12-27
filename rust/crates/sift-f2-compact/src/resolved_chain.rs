@@ -349,7 +349,7 @@ impl ResolvedChainState {
     }
 
     #[inline]
-    pub fn src_seq(&self) -> &[u64] {
+    pub(crate) fn src_seq(&self) -> &[u64] {
         &self.src_seq
     }
 

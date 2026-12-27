@@ -16,17 +16,14 @@
 //!   `clone_at_lsn(lsn)`) and standby replay views (`standby_view(replay_lsn)`).
 
 mod disk;
-mod standby;
 
 use std::collections::{BTreeMap, HashMap};
 
 use sift_abi::SIFT_RS_BLCKSZ;
 
-use crate::SiftError;
 use crate::page_guard::{BlockNo, ExtentRange, XlogImageMode};
 
 pub use disk::ShadowDisk;
-pub use standby::StandbyView;
 
 /// High-level owner classification for a `Live` on-disk block.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
@@ -65,7 +62,7 @@ pub enum BlockState {
 
 /// O(1) population counts across all block states for block-conservation checks.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct BlockStateCounts {
+pub(crate) struct BlockStateCounts {
     pub unallocated: usize,
     pub allocated_uncommitted: usize,
     pub live: usize,
@@ -76,20 +73,13 @@ pub struct BlockStateCounts {
 
 impl BlockStateCounts {
     #[inline]
-    pub const fn total(self) -> usize {
+    pub(crate) const fn total(self) -> usize {
         self.unallocated
             + self.allocated_uncommitted
             + self.live
             + self.leased
             + self.quarantined
             + self.free
-    }
-
-    /// Count of blocks in the four committed/quiescent lifecycle partitions:
-    /// `Live ∪ Leased ∪ Quarantined ∪ Free`.
-    #[inline]
-    pub const fn managed_total(self) -> usize {
-        self.live + self.leased + self.quarantined + self.free
     }
 
     pub(super) fn inc(&mut self, state: BlockState) {
@@ -116,6 +106,7 @@ impl BlockStateCounts {
 }
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub(super) struct DiskSnapshot {
     pub(super) lsn: u64,
     pub(super) pages: Vec<[u8; SIFT_RS_BLCKSZ]>,
@@ -207,25 +198,6 @@ impl ShadowInner {
             counts: self.counts,
         };
         self.snapshots.insert(self.current_lsn, snap);
-    }
-
-    pub(super) fn snapshot_at(
-        &self,
-        lsn: u64,
-        err_prefix: &str,
-    ) -> Result<DiskSnapshot, SiftError> {
-        if lsn > self.current_lsn {
-            return Err(SiftError::InvalidParam {
-                msg: format!("{err_prefix} {lsn} beyond current LSN {}", self.current_lsn),
-            });
-        }
-        self.snapshots
-            .range(..=lsn)
-            .next_back()
-            .map(|(_, s)| s.clone())
-            .ok_or_else(|| SiftError::Invariant {
-                msg: format!("no snapshot available at or before LSN {lsn}"),
-            })
     }
 
     pub(super) fn check_readable(&self, blkno: BlockNo) {

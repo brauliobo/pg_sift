@@ -22,7 +22,7 @@ pub const SIFT_FORMAT2_MINOR: u16 = SIFT_F2_FMT_2_5;
 
 /// Intra-Format 2.4 feature cap modes (`sift.format_24_compat`).
 pub const SIFT_F24_COMPAT_BASE: i32 = 0;
-pub const SIFT_F24_COMPAT_LATEST: i32 = 1;
+pub(crate) const SIFT_F24_COMPAT_LATEST: i32 = 1;
 
 // ---------------------------------------------------------------------------
 // Required-to-read `compat_flags` (bits 0..63; unknown bit refuses open)
@@ -30,34 +30,34 @@ pub const SIFT_F24_COMPAT_LATEST: i32 = 1;
 
 // Format 2.0 (bits 0..7)
 pub const SIFT_COMPAT_PARTITIONED: u64 = 1u64 << 0;
-pub const SIFT_COMPAT_NATIVE_MVCC: u64 = 1u64 << 1;
-pub const SIFT_COMPAT_TRACK_DELETES: u64 = 1u64 << 2;
-pub const SIFT_COMPAT_SCOPES: u64 = 1u64 << 3;
+pub(crate) const SIFT_COMPAT_NATIVE_MVCC: u64 = 1u64 << 1;
+pub(crate) const SIFT_COMPAT_TRACK_DELETES: u64 = 1u64 << 2;
+pub(crate) const SIFT_COMPAT_SCOPES: u64 = 1u64 << 3;
 pub const SIFT_COMPAT_TIME_BOUNDS: u64 = 1u64 << 4;
 pub const SIFT_COMPAT_REMOTE_PARTS: u64 = 1u64 << 5;
-pub const SIFT_COMPAT_NATIVE_STRINGS: u64 = 1u64 << 6;
+pub(crate) const SIFT_COMPAT_NATIVE_STRINGS: u64 = 1u64 << 6;
 pub const SIFT_COMPAT_COL_DELTA_DIR: u64 = 1u64 << 7;
 
 // Format 2.1 (bits 8..24)
 pub const SIFT_F21_WIDE_PARTS: u64 = 1u64 << 8;
 pub const SIFT_F21_LOG_MANIFEST: u64 = 1u64 << 9;
 pub const SIFT_F21_DYN_JSONB: u64 = 1u64 << 10;
-pub const SIFT_F21_BM25_64BIT: u64 = 1u64 << 11;
+pub(crate) const SIFT_F21_BM25_64BIT: u64 = 1u64 << 11;
 pub const SIFT_F21_COPART_HYBRID: u64 = 1u64 << 12;
-pub const SIFT_F21_L1_MEAS_ONLY: u64 = 1u64 << 13;
+pub(crate) const SIFT_F21_L1_MEAS_ONLY: u64 = 1u64 << 13;
 pub const SIFT_COMPAT_FSM_STRUCT_Q: u64 = 1u64 << 14;
 pub const SIFT_COMPAT_PART_TAIL: u64 = 1u64 << 15;
 pub const SIFT_F21_DERIVED_INDEX: u64 = 1u64 << 16;
-pub const SIFT_F21_PREAGG_GRANULE_DIR: u64 = 1u64 << 17;
+pub(crate) const SIFT_F21_PREAGG_GRANULE_DIR: u64 = 1u64 << 17;
 pub const SIFT_F21_SEC_COMP: u64 = 1u64 << 18;
-pub const SIFT_F21_SCOPE_COW_V2: u64 = 1u64 << 19;
-pub const SIFT_F21_PREAGG_GRANULE_RANGES: u64 = 1u64 << 20;
+pub(crate) const SIFT_F21_SCOPE_COW_V2: u64 = 1u64 << 19;
+pub(crate) const SIFT_F21_PREAGG_GRANULE_RANGES: u64 = 1u64 << 20;
 pub const SIFT_COMPAT_PART_L1_COUNT: u64 = 1u64 << 21;
-pub const SIFT_F21_LOOKUP_REFS: u64 = 1u64 << 22;
+pub(crate) const SIFT_F21_LOOKUP_REFS: u64 = 1u64 << 22;
 pub const SIFT_COMPAT_PACK_OWNERS: u64 = 1u64 << 23;
 pub const SIFT_F21_GRANULE_SOURCES: u64 = 1u64 << 24;
 
-pub const SIFT_F21_COMPAT_MASK: u64 = SIFT_F21_WIDE_PARTS
+pub(crate) const SIFT_F21_COMPAT_MASK: u64 = SIFT_F21_WIDE_PARTS
     | SIFT_F21_LOG_MANIFEST
     | SIFT_F21_DYN_JSONB
     | SIFT_F21_BM25_64BIT
@@ -74,20 +74,20 @@ pub const SIFT_F21_COMPAT_MASK: u64 = SIFT_F21_WIDE_PARTS
 // Format 2.3 (bits 25..36; bits 28 and 36 permanently reserved)
 pub const SIFT_F23_PTAL_V2: u64 = 1u64 << 25;
 pub const SIFT_F23_CDDIR_V2: u64 = 1u64 << 26;
-pub const SIFT_F23_DV_V2: u64 = 1u64 << 27;
+pub(crate) const SIFT_F23_DV_V2: u64 = 1u64 << 27;
 /// PERMANENTLY RESERVED: rc8 treats bit 28 as supported; never reuse.
-pub const SIFT_F23_EXC_CLASS: u64 = 1u64 << 28;
-pub const SIFT_F23_TRANSFORM_LOG: u64 = 1u64 << 29;
-pub const SIFT_F23_DERIVED_DIR_V3: u64 = 1u64 << 30;
-pub const SIFT_F23_GRANULE_STATE: u64 = 1u64 << 31;
-pub const SIFT_F23_LOOKUP_DEPS_V2: u64 = 1u64 << 32;
+pub(crate) const SIFT_F23_EXC_CLASS: u64 = 1u64 << 28;
+pub(crate) const SIFT_F23_TRANSFORM_LOG: u64 = 1u64 << 29;
+pub(crate) const SIFT_F23_DERIVED_DIR_V3: u64 = 1u64 << 30;
+pub(crate) const SIFT_F23_GRANULE_STATE: u64 = 1u64 << 31;
+pub(crate) const SIFT_F23_LOOKUP_DEPS_V2: u64 = 1u64 << 32;
 pub const SIFT_F23_LOOKUP_JOURNAL_V2: u64 = 1u64 << 33;
 pub const SIFT_F23_SCOPE_NATIVE: u64 = 1u64 << 34;
-pub const SIFT_F23_PAIR_JOURNAL: u64 = 1u64 << 35;
+pub(crate) const SIFT_F23_PAIR_JOURNAL: u64 = 1u64 << 35;
 /// PERMANENTLY RESERVED: rc8 treats bit 36 as supported; never reuse.
-pub const SIFT_F23_BLOCK_SECTIONS: u64 = 1u64 << 36;
+pub(crate) const SIFT_F23_BLOCK_SECTIONS: u64 = 1u64 << 36;
 
-pub const SIFT_F23_COMPAT_MASK: u64 = SIFT_F23_PTAL_V2
+pub(crate) const SIFT_F23_COMPAT_MASK: u64 = SIFT_F23_PTAL_V2
     | SIFT_F23_CDDIR_V2
     | SIFT_F23_DV_V2
     | SIFT_F23_EXC_CLASS
@@ -101,25 +101,25 @@ pub const SIFT_F23_COMPAT_MASK: u64 = SIFT_F23_PTAL_V2
     | SIFT_F23_BLOCK_SECTIONS;
 
 // Format 2.4 (bits 37..54)
-pub const SIFT_F24_CAP_BASE_BIT: u32 = 37;
-pub const SIFT_F24_DERIVED_PAYLOAD_SLICES: u64 = 1u64 << 37;
+pub(crate) const SIFT_F24_CAP_BASE_BIT: u32 = 37;
+pub(crate) const SIFT_F24_DERIVED_PAYLOAD_SLICES: u64 = 1u64 << 37;
 pub const SIFT_F24_BLOCKED_SECTIONS: u64 = 1u64 << 38;
 pub const SIFT_F24_COMPACT_VERS: u64 = 1u64 << 39;
-pub const SIFT_F24_LDEP_V2: u64 = 1u64 << 40;
-pub const SIFT_F24_SMP2: u64 = 1u64 << 41;
-pub const SIFT_F24_REVERSE_DEP_POSTINGS: u64 = 1u64 << 42;
+pub(crate) const SIFT_F24_LDEP_V2: u64 = 1u64 << 40;
+pub(crate) const SIFT_F24_SMP2: u64 = 1u64 << 41;
+pub(crate) const SIFT_F24_REVERSE_DEP_POSTINGS: u64 = 1u64 << 42;
 pub const SIFT_F24_CUBE_FAMILY_META: u64 = 1u64 << 43;
 pub const SIFT_F24_LOGICAL_LINEAGE: u64 = 1u64 << 44;
-pub const SIFT_F24_CONTRIB_TREE: u64 = 1u64 << 45;
+pub(crate) const SIFT_F24_CONTRIB_TREE: u64 = 1u64 << 45;
 pub const SIFT_F24_SOA_PAG2: u64 = 1u64 << 46;
 pub const SIFT_F24_PAG2_COMPACT: u64 = 1u64 << 47;
-pub const SIFT_F24_DERIVED_DIAGNOSTICS: u64 = 1u64 << 48;
+pub(crate) const SIFT_F24_DERIVED_DIAGNOSTICS: u64 = 1u64 << 48;
 pub const SIFT_F24_REMOTE_OBJECT_V2: u64 = 1u64 << 49;
 pub const SIFT_F24_MERGEABLE_STATS: u64 = 1u64 << 50;
 pub const SIFT_F24_FSM_STRUCT_HEAD: u64 = 1u64 << 51;
 pub const SIFT_F24_PREAGG_CELL_COUNTS: u64 = 1u64 << 52;
 pub const SIFT_F24_PLANNER_COST_SYNOPSIS: u64 = 1u64 << 53;
-pub const SIFT_F24_SCOPE_ABSORBED: u64 = 1u64 << 54;
+pub(crate) const SIFT_F24_SCOPE_ABSORBED: u64 = 1u64 << 54;
 
 pub const SIFT_F24_COMPAT_MASK: u64 = SIFT_F24_DERIVED_PAYLOAD_SLICES
     | SIFT_F24_BLOCKED_SECTIONS
@@ -141,23 +141,23 @@ pub const SIFT_F24_COMPAT_MASK: u64 = SIFT_F24_DERIVED_PAYLOAD_SLICES
     | SIFT_F24_SCOPE_ABSORBED;
 
 // Format 2.5 (bits 55..61; bit 62 unassigned; bit 63 permanently reserved)
-pub const SIFT_F25_CAP_BASE_BIT: u32 = 55;
+pub(crate) const SIFT_F25_CAP_BASE_BIT: u32 = 55;
 pub const SIFT_F25_PAG2_SEEK: u64 = 1u64 << 55;
-pub const SIFT_F25_SCOPE_OPT_SPLIT: u64 = 1u64 << 56;
-pub const SIFT_F25_SUBGRAN_MARKS: u64 = 1u64 << 57;
-pub const SIFT_F25_COL_LINEAGE_DIGEST: u64 = 1u64 << 58;
-pub const SIFT_F25_DERIVED_EPOCH_TREE: u64 = 1u64 << 59;
+pub(crate) const SIFT_F25_SCOPE_OPT_SPLIT: u64 = 1u64 << 56;
+pub(crate) const SIFT_F25_SUBGRAN_MARKS: u64 = 1u64 << 57;
+pub(crate) const SIFT_F25_COL_LINEAGE_DIGEST: u64 = 1u64 << 58;
+pub(crate) const SIFT_F25_DERIVED_EPOCH_TREE: u64 = 1u64 << 59;
 pub const SIFT_F25_COL_SYNOPSIS: u64 = 1u64 << 60;
-pub const SIFT_F25_SCOPE_SYNOPSIS: u64 = 1u64 << 61;
+pub(crate) const SIFT_F25_SCOPE_SYNOPSIS: u64 = 1u64 << 61;
 
 /// Mask of mutually-exclusive Block 0 tail synopsis capability bits.
 pub const SIFT_META_TAIL_SYNOPSIS_MASK: u64 =
     SIFT_F24_PLANNER_COST_SYNOPSIS | SIFT_F25_COL_SYNOPSIS | SIFT_F25_SCOPE_SYNOPSIS;
 
 /// Bit 62 is currently unassigned and MUST be refused on open.
-pub const SIFT_COMPAT_UNASSIGNED_62: u64 = 1u64 << 62;
+pub(crate) const SIFT_COMPAT_UNASSIGNED_62: u64 = 1u64 << 62;
 /// PERMANENTLY RESERVED: extended capability word (MUST be refused on open by this build).
-pub const SIFT_COMPAT_EXT_WORD: u64 = 1u64 << 63;
+pub(crate) const SIFT_COMPAT_EXT_WORD: u64 = 1u64 << 63;
 
 pub const SIFT_F25_COMPAT_MASK: u64 = SIFT_F25_PAG2_SEEK
     | SIFT_F25_SCOPE_OPT_SPLIT
@@ -202,19 +202,19 @@ const _: () = assert!((SIFT_KNOWN_COMPAT_MASK & SIFT_COMPAT_EXT_WORD) == 0);
 // Required-to-write `ro_compat_flags` (bits 0..10; unknown bit allows read, refuses write)
 // ---------------------------------------------------------------------------
 
-pub const SIFT_ROCOMPAT_PREAGG_V2: u64 = 1u64 << 0;
+pub(crate) const SIFT_ROCOMPAT_PREAGG_V2: u64 = 1u64 << 0;
 /// Bit 1 is retired for good (Format 1 group ordinals) and excluded from `SIFT_KNOWN_ROCOMPAT_MASK`.
-pub const SIFT_ROCOMPAT_RETIRED_1: u64 = 1u64 << 1;
+pub(crate) const SIFT_ROCOMPAT_RETIRED_1: u64 = 1u64 << 1;
 pub const SIFT_ROCOMPAT_META_INLINE: u64 = 1u64 << 2;
 /// Bit 3 is retired (Format 2.0 secondary projections) and excluded from `SIFT_KNOWN_ROCOMPAT_MASK`.
-pub const SIFT_ROCOMPAT_RETIRED_3: u64 = 1u64 << 3;
-pub const SIFT_ROCOMPAT_TTL: u64 = 1u64 << 4;
+pub(crate) const SIFT_ROCOMPAT_RETIRED_3: u64 = 1u64 << 3;
+pub(crate) const SIFT_ROCOMPAT_TTL: u64 = 1u64 << 4;
 pub const SIFT_ROCOMPAT_TABLE_VM: u64 = 1u64 << 5;
 pub const SIFT_ROCOMPAT_FSM_CHAIN: u64 = 1u64 << 6;
-pub const SIFT_ROCOMPAT_PACK_COUNTS: u64 = 1u64 << 7;
+pub(crate) const SIFT_ROCOMPAT_PACK_COUNTS: u64 = 1u64 << 7;
 pub const SIFT_ROCOMPAT_FSM_ROOT_V2: u64 = 1u64 << 8;
 pub const SIFT_ROCOMPAT_PREAGG_EXTREMA: u64 = 1u64 << 9;
-pub const SIFT_ROCOMPAT_SCOPE_BASE_ROWS: u64 = 1u64 << 10;
+pub(crate) const SIFT_ROCOMPAT_SCOPE_BASE_ROWS: u64 = 1u64 << 10;
 
 pub const SIFT_KNOWN_ROCOMPAT_MASK: u64 = SIFT_ROCOMPAT_PREAGG_V2
     | SIFT_ROCOMPAT_META_INLINE
@@ -233,13 +233,7 @@ const _: () = assert!((SIFT_KNOWN_ROCOMPAT_MASK & SIFT_ROCOMPAT_RETIRED_3) == 0)
 // Metapage state flags (`SiftColMetaPageData.state_flags`)
 // ---------------------------------------------------------------------------
 
-pub const SIFT_META_FLAG_QUARANTINED: u32 = 1u32 << 0;
-pub const SIFT_META_FLAG_UNKEYED: u32 = 1u32 << 1;
-pub const SIFT_META_FLAG_AUTO_PENDING: u32 = 1u32 << 2;
-pub const SIFT_META_FLAG_DELETES_HEARD: u32 = 1u32 << 3;
 pub const SIFT_META_FLAG_VM_ORPHANS: u32 = 1u32 << 4;
-pub const SIFT_META_FLAG_TRACK_PROBED: u32 = 1u32 << 5;
-pub const SIFT_META_FLAG_QUARANTINE_INFO: u32 = 1u32 << 6;
 pub const SIFT_META_FLAG_L0_COUNT: u32 = 1u32 << 7;
 
 // ---------------------------------------------------------------------------
@@ -316,12 +310,7 @@ crate::impl_wire_codec!(
     ]
 );
 
-impl SiftMetaCommon {
-    #[inline]
-    pub const fn is_f21(&self) -> bool {
-        self.format_major == SIFT_FORMAT2_MAJOR && self.format_minor >= SIFT_F2_FMT_2_1
-    }
-}
+impl SiftMetaCommon {}
 
 /// Checks Format 2 version and capability bitmasks (`sift_f2_check_caps`).
 ///
@@ -332,7 +321,7 @@ impl SiftMetaCommon {
 ///    including bit 62 and reserved bit 63 `SIFT_COMPAT_EXT_WORD`)
 /// 4. `for_write && (ro_compat_flags & !known_ro_compat) != 0` -> `Err(Unsupported)`
 ///    (unknown required-to-write bit; read-only open still succeeds)
-pub fn sift_f2_check_caps_with_masks(
+pub(crate) fn sift_f2_check_caps_with_masks(
     format_major: u16,
     format_minor: u16,
     compat_flags: u64,
@@ -493,8 +482,6 @@ pub const fn f25_write_allowed(write_ceiling: u16, format_version: u16) -> bool 
 // Derived Link Common Types (`src/core/f2/meta.h`)
 // ---------------------------------------------------------------------------
 
-pub const SIFT_DERIVED_LINK_MAGIC: u32 = 0x444C_4E4B; // "DLNK"
-
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 pub enum SiftDerivedState {
@@ -537,11 +524,8 @@ impl SiftDerivedLinkMode {
 
 pub const SIFT_DERIVED_HAS_WHERE_EXC: u32 = 1u32 << 1;
 pub const SIFT_DERIVED_GLOBAL_MEMBER: u32 = 1u32 << 2;
-pub const SIFT_DERIVED_BASE_DICT_REF: u32 = 1u32 << 3;
 pub const SIFT_DERIVED_GRANULE_PAYLOAD: u32 = 1u32 << 4;
-pub const SIFT_DERIVED_UNSETTLED_DV: u32 = 1u32 << 6;
 pub const SIFT_DERIVED_LOOKUP_REFS: u32 = 1u32 << 7;
-pub const SIFT_DERIVED_LOOKUP_STAMPS: u32 = 1u32 << 9;
 pub const SIFT_DERIVED_RETAINED: u32 = 1u32 << 10;
 pub const SIFT_DERIVED_PAYLOAD_SLICE: u32 = 1u32 << 13;
 pub const SIFT_DERIVED_CONTRIB_NODE: u32 = 1u32 << 14;

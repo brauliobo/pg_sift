@@ -8,7 +8,6 @@
 use core::fmt;
 
 use sift_host::SiftError;
-use sift_vec::{BitMask2048, VEC_LEN, vec_word_count};
 
 /// Error captured from a PostgreSQL host fallback expression (`E_HOST`).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -50,7 +49,7 @@ pub enum VexprErrKind {
 
 impl VexprErrKind {
     /// Five-character PostgreSQL `SQLSTATE` code for this error.
-    pub fn sqlstate(&self) -> &str {
+    pub(crate) fn sqlstate(&self) -> &str {
         match self {
             Self::Int2OutOfRange
             | Self::Int4OutOfRange
@@ -131,10 +130,6 @@ pub struct VexprBatchError {
 }
 
 impl VexprBatchError {
-    pub fn sqlstate(&self) -> &str {
-        self.kind.sqlstate()
-    }
-
     pub fn to_sift_error(&self) -> SiftError {
         self.kind.to_sift_error()
     }
@@ -167,7 +162,7 @@ impl Default for FailTracker {
 }
 
 impl FailTracker {
-    pub const NO_ERROR: u32 = u32::MAX;
+    pub(crate) const NO_ERROR: u32 = u32::MAX;
 
     #[inline]
     pub const fn new() -> Self {
@@ -175,11 +170,6 @@ impl FailTracker {
             first_row: Self::NO_ERROR,
             error: None,
         }
-    }
-
-    #[inline]
-    pub const fn has_error(&self) -> bool {
-        self.first_row != Self::NO_ERROR
     }
 
     /// Records a failure at `row`; keeps the earliest row (and earliest op on ties).
@@ -191,35 +181,8 @@ impl FailTracker {
         }
     }
 
-    /// Bitmask of rows in 64-bit word `word_idx` strictly preceding `first_row`
-    /// (`fail_live` in `src/agg/vexpr/vexpr.h`).
-    #[inline]
-    pub const fn live_word(&self, word_idx: usize) -> u64 {
-        let base = (word_idx as u64) * 64;
-        let fr = self.first_row as u64;
-        if fr >= base + 64 {
-            u64::MAX
-        } else if fr <= base {
-            0
-        } else {
-            (1u64 << (fr - base)) - 1
-        }
-    }
-
-    /// Intersects `mask` with all rows strictly preceding `first_row`.
-    pub fn filter_live(&self, mask: &BitMask2048, n_raw: u16) -> BitMask2048 {
-        let n = n_raw.min(VEC_LEN as u16);
-        let nw = vec_word_count(n);
-        let mut out = BitMask2048::ZERO;
-        for w in 0..nw {
-            out.words[w] = mask.words[w] & self.live_word(w);
-        }
-        out.mask_tail(n);
-        out
-    }
-
     /// Converts the tracked state into `Result<(), VexprBatchError>`.
-    pub fn into_result(self) -> Result<(), VexprBatchError> {
+    pub(crate) fn into_result(self) -> Result<(), VexprBatchError> {
         match self.error {
             Some(kind) if self.first_row != Self::NO_ERROR => Err(VexprBatchError {
                 row: self.first_row,

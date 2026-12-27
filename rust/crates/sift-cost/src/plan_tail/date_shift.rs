@@ -4,10 +4,10 @@ use super::host::*;
 use sift_abi::pg::USECS_PER_DAY;
 
 /// Extension ops in `date_shift.c`.
-pub const DS_EXT_PLAN_INFO: u32 = 1;
-pub const DS_EXT_DATE_IN_RANGE: u32 = 2;
-pub const DS_EXT_APPEND_AND: u32 = 3;
-pub const DS_EXT_PLACE_KEYS: u32 = 4;
+pub(crate) const DS_EXT_PLAN_INFO: u32 = 1;
+pub(crate) const DS_EXT_DATE_IN_RANGE: u32 = 2;
+pub(crate) const DS_EXT_APPEND_AND: u32 = 3;
+pub(crate) const DS_EXT_PLACE_KEYS: u32 = 4;
 
 const DATEBIN_MONTH_DAY_MIN: i64 = -2_451_544;
 const DATEBIN_MONTH_DAY_MAX: i64 = 2_147_483_647;

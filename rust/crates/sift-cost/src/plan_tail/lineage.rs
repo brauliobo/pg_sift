@@ -315,7 +315,7 @@ fn key_filtered<H: PlanTailHost>(
 }
 
 /// Entrypoint for `sift_agg_cte_drop_restated_at`.
-pub fn run_cte_drop_restated_at<H: PlanTailHost>(
+pub(crate) fn run_cte_drop_restated_at<H: PlanTailHost>(
     h: &H,
     sl: u64,
     ctes_list: u64,
@@ -425,7 +425,7 @@ fn lineage_walk<H: PlanTailHost>(
 }
 
 /// Entrypoint for `sift_agg_cte_lineage_rewrite`.
-pub fn run_cte_lineage_rewrite<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
+pub(crate) fn run_cte_lineage_rewrite<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     if q == 0 {
         return Ok(false);
     }

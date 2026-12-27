@@ -4,8 +4,8 @@
 use crate::posting::posblk::rice_param;
 
 pub const BLK_RAW: u8 = 0x80;
-pub const BLK_MULTI: u8 = 0x40;
-pub const RICE_BITS: u32 = 4;
+pub(crate) const BLK_MULTI: u8 = 0x40;
+pub(crate) const RICE_BITS: u32 = 4;
 
 /// Streaming LSB-first bit packer into a byte `Vec<u8>`.
 #[derive(Clone, Debug, Default)]
@@ -26,7 +26,7 @@ impl PosStreamBits {
     }
 
     #[inline]
-    pub fn put_bits(&mut self, value: u32, n: u32) {
+    pub(crate) fn put_bits(&mut self, value: u32, n: u32) {
         self.acc |= u64::from(value) << self.bits;
         self.bits += n;
         while self.bits >= 8 {
@@ -37,7 +37,7 @@ impl PosStreamBits {
     }
 
     #[inline]
-    pub fn put_unary(&mut self, mut n: u32) {
+    pub(crate) fn put_unary(&mut self, mut n: u32) {
         while n >= 32 {
             self.put_bits(0, 32);
             n -= 32;

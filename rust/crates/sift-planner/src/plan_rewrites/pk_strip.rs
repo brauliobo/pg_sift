@@ -11,18 +11,18 @@ use super::{
 };
 
 /// Module-local extension opcodes handled by `src/agg/plan/pk_strip.c`.
-pub const PK_SINGLE_COL: u32 = 400;
-pub const PK_RTE_ENTITY: u32 = 401;
-pub const PK_OP_VAR_INFO: u32 = 402;
-pub const PK_CHECK_PK: u32 = 403;
-pub const PK_CHECK_FK: u32 = 404;
-pub const PK_SET_FROM: u32 = 405;
-pub const PK_SET_JOIN: u32 = 406;
-pub const PK_REPLACE_AND_FINISH: u32 = 407;
-pub const PK_CTE_READS: u32 = 408;
-pub const PK_CTE_INLINES_META: u32 = 409;
-pub const PK_COLLECT_CTE_RTES: u32 = 410;
-pub const PK_NULL_TLE: u32 = 411;
+pub(crate) const PK_SINGLE_COL: u32 = 400;
+pub(crate) const PK_RTE_ENTITY: u32 = 401;
+pub(crate) const PK_OP_VAR_INFO: u32 = 402;
+pub(crate) const PK_CHECK_PK: u32 = 403;
+pub(crate) const PK_CHECK_FK: u32 = 404;
+pub(crate) const PK_SET_FROM: u32 = 405;
+pub(crate) const PK_SET_JOIN: u32 = 406;
+pub(crate) const PK_REPLACE_AND_FINISH: u32 = 407;
+pub(crate) const PK_CTE_READS: u32 = 408;
+pub(crate) const PK_CTE_INLINES_META: u32 = 409;
+pub(crate) const PK_COLLECT_CTE_RTES: u32 = 410;
+pub(crate) const PK_NULL_TLE: u32 = 411;
 
 struct InnerCluster {
     rtis: BTreeSet<u32>,
@@ -562,7 +562,7 @@ fn strip_query<H: PlanHost>(host: &H, q: u64, qstack: &mut Vec<u64>) -> Result<b
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_pk_strip`.
-pub fn run_pk_strip<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
+pub(crate) fn run_pk_strip<H: PlanHost>(host: &H, q: u64) -> Result<bool, H::Error> {
     if q == 0 || (host.query_head(q)?.flags & QF_SELECT) == 0 {
         return Ok(false);
     }

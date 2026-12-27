@@ -8,39 +8,39 @@ use crate::wire::{
     SIFT_PM_EXTREMA_MASK, Span, put_varint, unzigzag, varint_len, zigzag,
 };
 
-pub const SIFT_SOA_CODEC_OMIT: u8 = 0;
-pub const SIFT_SOA_CODEC_CONST: u8 = 1;
-pub const SIFT_SOA_CODEC_ALIAS: u8 = 2;
-pub const SIFT_SOA_CODEC_RLE: u8 = 3;
+pub(crate) const SIFT_SOA_CODEC_OMIT: u8 = 0;
+pub(crate) const SIFT_SOA_CODEC_CONST: u8 = 1;
+pub(crate) const SIFT_SOA_CODEC_ALIAS: u8 = 2;
+pub(crate) const SIFT_SOA_CODEC_RLE: u8 = 3;
 pub const SIFT_SOA_CODEC_FOR_BP: u8 = 4;
 pub const SIFT_SOA_CODEC_DELTA_FOR: u8 = 5;
-pub const SIFT_SOA_CODEC_WIDTH_EXC: u8 = 6;
-pub const SIFT_SOA_CODEC_RAW: u8 = 7;
-pub const SIFT_SOA_CODEC_FACT_SOA: u8 = 8;
-pub const SIFT_SOA_CODEC_BINS_ELIDE: u8 = 9;
+pub(crate) const SIFT_SOA_CODEC_WIDTH_EXC: u8 = 6;
+pub(crate) const SIFT_SOA_CODEC_RAW: u8 = 7;
+pub(crate) const SIFT_SOA_CODEC_FACT_SOA: u8 = 8;
+pub(crate) const SIFT_SOA_CODEC_BINS_ELIDE: u8 = 9;
 
-pub const SIFT_SOA_MEAS_CNT_ALIAS_ROWS: u8 = 1 << 0;
-pub const SIFT_SOA_MEAS_SINGLETON: u8 = 1 << 1;
-pub const SIFT_SOA_MEAS_HAS_SUM_HI: u8 = 1 << 2;
-pub const SIFT_SOA_MEAS_IS_FLOAT: u8 = 1 << 3;
-pub const SIFT_SOA_MEAS_HAS_SCALE: u8 = 1 << 4;
-pub const SIFT_SOA_MEAS_HAS_SPECIAL: u8 = 1 << 5;
-pub const SIFT_SOA_MEAS_FLOAT_SOA: u8 = 1 << 6;
-pub const SIFT_SOA_MEAS_SPLIT_EXTREMA: u8 = 1 << 7;
+pub(crate) const SIFT_SOA_MEAS_CNT_ALIAS_ROWS: u8 = 1 << 0;
+pub(crate) const SIFT_SOA_MEAS_SINGLETON: u8 = 1 << 1;
+pub(crate) const SIFT_SOA_MEAS_HAS_SUM_HI: u8 = 1 << 2;
+pub(crate) const SIFT_SOA_MEAS_IS_FLOAT: u8 = 1 << 3;
+pub(crate) const SIFT_SOA_MEAS_HAS_SCALE: u8 = 1 << 4;
+pub(crate) const SIFT_SOA_MEAS_HAS_SPECIAL: u8 = 1 << 5;
+pub(crate) const SIFT_SOA_MEAS_FLOAT_SOA: u8 = 1 << 6;
+pub(crate) const SIFT_SOA_MEAS_SPLIT_EXTREMA: u8 = 1 << 7;
 
-pub const SIFT_SOA_FMEAS_ALL_PRESENT: u8 = 1 << 0;
-pub const SIFT_SOA_FMEAS_HAS_SUM_LO: u8 = 1 << 1;
-pub const SIFT_SOA_FMEAS_HAS_EXTREMA: u8 = 1 << 2;
-pub const SIFT_SOA_FMEAS_ALL_NON_SING: u8 = 1 << 3;
-pub const SIFT_SOA_FMEAS_MIN_IS_MAX: u8 = 1 << 4;
-pub const SIFT_SOA_FMEAS_VALID_MASK: u8 = 0x1F;
+pub(crate) const SIFT_SOA_FMEAS_ALL_PRESENT: u8 = 1 << 0;
+pub(crate) const SIFT_SOA_FMEAS_HAS_SUM_LO: u8 = 1 << 1;
+pub(crate) const SIFT_SOA_FMEAS_HAS_EXTREMA: u8 = 1 << 2;
+pub(crate) const SIFT_SOA_FMEAS_ALL_NON_SING: u8 = 1 << 3;
+pub(crate) const SIFT_SOA_FMEAS_MIN_IS_MAX: u8 = 1 << 4;
+pub(crate) const SIFT_SOA_FMEAS_VALID_MASK: u8 = 0x1F;
 
-pub const SIFT_SOA_F8_OMIT: u8 = 0;
-pub const SIFT_SOA_F8_CONST: u8 = 1;
-pub const SIFT_SOA_F8_INT64: u8 = 2;
-pub const SIFT_SOA_F8_RAW: u8 = 3;
-pub const SIFT_SOA_F8_SCALED_I64: u8 = 4;
-pub const SIFT_SOA_F8_SCALE_SHIFTS: u8 = 10;
+pub(crate) const SIFT_SOA_F8_OMIT: u8 = 0;
+pub(crate) const SIFT_SOA_F8_CONST: u8 = 1;
+pub(crate) const SIFT_SOA_F8_INT64: u8 = 2;
+pub(crate) const SIFT_SOA_F8_RAW: u8 = 3;
+pub(crate) const SIFT_SOA_F8_SCALED_I64: u8 = 4;
+pub(crate) const SIFT_SOA_F8_SCALE_SHIFTS: u8 = 10;
 
 const fn bits_needed_u64(v: u64) -> u8 {
     if v == 0 {
@@ -247,7 +247,7 @@ pub fn put_bitmap(flags: &[u8], out: &mut Vec<u8>) {
 
 /// Decodes a packed bitset into a byte-flag vector via `sift_simd::bits::bits_to_flags`
 /// (`sift_soa_get_bitmap`), returning the count of set bits.
-pub fn get_bitmap_counted(sp: &mut Span<'_>, n: usize, flags: &mut [u8]) -> Option<usize> {
+pub(crate) fn get_bitmap_counted(sp: &mut Span<'_>, n: usize, flags: &mut [u8]) -> Option<usize> {
     if flags.len() < n {
         return None;
     }
@@ -289,7 +289,7 @@ pub fn get_bitmap(sp: &mut Span<'_>, n: usize, flags: &mut [u8]) -> bool {
     get_bitmap_counted(sp, n, flags).is_some()
 }
 
-pub fn get_present(sp: &mut Span<'_>, n: usize) -> Option<(Vec<u8>, usize)> {
+pub(crate) fn get_present(sp: &mut Span<'_>, n: usize) -> Option<(Vec<u8>, usize)> {
     let mut flags = vec![0u8; n];
     let np = get_bitmap_counted(sp, n, &mut flags)?;
     Some((flags, np))
@@ -654,7 +654,7 @@ pub fn decode_u64(codec: u8, data: &[u8], n: usize, is_signed: bool, out: &mut [
     }
 }
 
-pub fn put_sub_vec(out: &mut Vec<u8>, vals: &[u64], is_signed: bool, allow_exc: bool) {
+pub(crate) fn put_sub_vec(out: &mut Vec<u8>, vals: &[u64], is_signed: bool, allow_exc: bool) {
     let mut tmp = Vec::new();
     let codec = encode_u64(vals, is_signed, allow_exc, &mut tmp);
     out.push(codec);
@@ -664,7 +664,7 @@ pub fn put_sub_vec(out: &mut Vec<u8>, vals: &[u64], is_signed: bool, allow_exc: 
     }
 }
 
-pub fn get_sub_vec(sp: &mut Span<'_>, n: usize, is_signed: bool, out: &mut [u64]) -> bool {
+pub(crate) fn get_sub_vec(sp: &mut Span<'_>, n: usize, is_signed: bool, out: &mut [u64]) -> bool {
     let Some(codec) = sp.read_u8() else {
         return false;
     };
@@ -684,7 +684,7 @@ pub fn get_sub_vec(sp: &mut Span<'_>, n: usize, is_signed: bool, out: &mut [u64]
     decode_u64(codec, data, n, is_signed, out)
 }
 
-pub fn put_meas_head(
+pub(crate) fn put_meas_head(
     out: &mut Vec<u8>,
     mflags: u8,
     cnt: &[u64],
@@ -786,15 +786,4 @@ pub(crate) fn get_meas_head_scratch<const RESET: bool>(
         }
     }
     Some(mflags)
-}
-
-pub fn get_meas_head(
-    sp: &mut Span<'_>,
-    n: usize,
-    rows: Option<&[u64]>,
-    dst: &mut [PreaggMeasure],
-) -> Option<u8> {
-    let mut cnt = vec![0u64; n];
-    let mut flg = vec![0u64; n];
-    get_meas_head_scratch::<false>(sp, n, rows, dst, &mut cnt, &mut flg)
 }

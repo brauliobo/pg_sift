@@ -11,16 +11,16 @@ use crate::vk_types::{
 };
 
 /// Default assumed group count when the planner provides no estimate.
-pub const ROUTER_UNKNOWN_GROUPS: f64 = 100_000.0;
+pub(crate) const ROUTER_UNKNOWN_GROUPS: f64 = 100_000.0;
 /// Hash table group estimate inflation factor.
-pub const HASH_EST_FACTOR: f64 = 1.5;
+pub(crate) const HASH_EST_FACTOR: f64 = 1.5;
 
 /// GPU accumulator kind constants matching `SiftVkAggKind` (`src/agg/vk/vk.h`).
 pub const VK_AK_COUNT_STAR: u32 = 0;
-pub const VK_AK_COUNT: u32 = 1;
+pub(crate) const VK_AK_COUNT: u32 = 1;
 pub const VK_AK_SUM_I: u32 = 2;
 pub const VK_AK_MIN_F: u32 = 6;
-pub const VK_AK_MAX_F: u32 = 7;
+pub(crate) const VK_AK_MAX_F: u32 = 7;
 
 /// GPU job mode constants matching `SiftVkMode` (`src/agg/vk/vk.h`).
 pub const VK_MODE_UNGROUPED: u32 = 0;
@@ -246,7 +246,12 @@ pub struct GpuTopnCand {
 /// Orders two Top-N candidates according to `(desc, nulls_first)`.
 #[inline]
 #[must_use]
-pub fn cmp_topn_cand(a: &GpuTopnCand, b: &GpuTopnCand, desc: bool, nulls_first: bool) -> Ordering {
+pub(crate) fn cmp_topn_cand(
+    a: &GpuTopnCand,
+    b: &GpuTopnCand,
+    desc: bool,
+    nulls_first: bool,
+) -> Ordering {
     if a.isnull != b.isnull {
         return if a.isnull == nulls_first {
             Ordering::Less
@@ -364,7 +369,7 @@ pub fn choose_agg_kernel(
 /// Validates binned timestamps and affine-offset keys against column zone min/max ranges
 /// (`keys_out_of_range` in `src/agg/gpu/scan.c`).
 #[must_use]
-pub fn check_keys_out_of_range(
+pub(crate) fn check_keys_out_of_range(
     bin_slots: &[i32],
     affine: bool,
     aff_slot: i32,
@@ -399,14 +404,14 @@ pub fn check_keys_out_of_range(
 /// Returns whether every byte in `resident` is non-zero (`all_resident`).
 #[inline]
 #[must_use]
-pub fn all_chunks_resident(resident: &[u8]) -> bool {
+pub(crate) fn all_chunks_resident(resident: &[u8]) -> bool {
     resident.iter().all(|&b| b != 0)
 }
 
 /// Checks whether a retry bitmap slice for one granule has any set bit.
 #[inline]
 #[must_use]
-pub fn retry_mask_nonzero(mask: &[u64]) -> bool {
+pub(crate) fn retry_mask_nonzero(mask: &[u64]) -> bool {
     mask.iter().any(|&w| w != 0)
 }
 
@@ -414,7 +419,7 @@ pub fn retry_mask_nonzero(mask: &[u64]) -> bool {
 /// Returns `(key, isnull, gran_idx, row)`.
 #[inline]
 #[must_use]
-pub const fn unpack_vk_cand_meta(key: i64, meta: i64) -> (i64, bool, u32, u32) {
+pub(crate) const fn unpack_vk_cand_meta(key: i64, meta: i64) -> (i64, bool, u32, u32) {
     let isnull = (((meta as u64) >> 62) & 1) != 0;
     let row = (meta as u32) & 0x3FFF_FFFF;
     let gran = (((meta as u64) >> 32) as u32) & 0x3FFF_FFFF;
@@ -424,7 +429,7 @@ pub const fn unpack_vk_cand_meta(key: i64, meta: i64) -> (i64, bool, u32, u32) {
 /// Iterates dense 1D/2D group slots `[gid0 .. gid0 + ngid)`, invoking `emit(gid, key, nulls, w_off, distinct)`
 /// for every occupied group (`fold_dense` in `src/agg/gpu/scan.c`).
 #[allow(clippy::too_many_arguments)]
-pub fn fold_dense_groups<E, F>(
+pub(crate) fn fold_dense_groups<E, F>(
     nkeys: u32,
     naggs: u32,
     dense_kmin: [i64; 2],
@@ -497,7 +502,7 @@ where
 
 /// Safe Top-N candidate accumulator that caps memory at `2 * k` via `select_top_k_cands`.
 #[derive(Debug)]
-pub struct GpuCandBuffer {
+pub(crate) struct GpuCandBuffer {
     pub cands: Vec<GpuTopnCand>,
     pub k: usize,
     pub desc: bool,

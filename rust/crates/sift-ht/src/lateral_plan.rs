@@ -2,8 +2,8 @@
 //! and cost/probed-dimension decisions for lateral sub-selects (`src/agg/lateral_plan.c`).
 
 /// Constants matching `agg/star/star.h`, `agg/join/shape.h`, and PG `transam.h`.
-pub const LAT_MAX_KEYS: usize = 8;
-pub const LAT_FIRST_NORMAL_OID: u32 = 16384;
+pub(crate) const LAT_MAX_KEYS: usize = 8;
+pub(crate) const LAT_FIRST_NORMAL_OID: u32 = 16384;
 pub const LAT_J_LEFT_EQUI: i32 = 2;
 pub const LAT_ROLE_NONE: i32 = -3;
 pub const LAT_ROLE_FACT: i32 = -2;

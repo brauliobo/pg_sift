@@ -12,32 +12,32 @@ use sift_abi::pg::{FIRST_NORMAL_OID, INT2OID, INT4OID, INT8OID, TEXTOID, UUIDOID
 /// Strategy / class / derive constants verified against C headers by `rust-abi.py`.
 pub const BTEQUAL_STRAT: u64 = 3;
 pub use sift_abi::agg::{SAGG_C_I32, SAGG_C_TEXT};
-pub const SVD_STRLEN: i32 = 1;
+pub(crate) const SVD_STRLEN: i32 = 1;
 pub const SVD_URL_HOST: i32 = 2;
-pub const SVD_EXTRACT: i32 = sift_abi::agg::DERIVE_EXTRACT as i32;
+pub(crate) const SVD_EXTRACT: i32 = sift_abi::agg::DERIVE_EXTRACT as i32;
 pub const SVD_CASE_STR: i32 = 4;
-pub const SVD_ARITH: i32 = sift_abi::agg::DERIVE_ARITH as i32;
-pub const SIFT_ARITH_COL: u8 = 0x10;
-pub const SIFT_ARITH_CONST: u8 = 0x20;
-pub const SIFT_ARITH_ADD: u8 = 0x30;
-pub const SIFT_ARITH_SUB: u8 = 0x31;
-pub const SIFT_ARITH_MUL: u8 = 0x32;
+pub(crate) const SVD_ARITH: i32 = sift_abi::agg::DERIVE_ARITH as i32;
+pub(crate) const SIFT_ARITH_COL: u8 = 0x10;
+pub(crate) const SIFT_ARITH_CONST: u8 = 0x20;
+pub(crate) const SIFT_ARITH_ADD: u8 = 0x30;
+pub(crate) const SIFT_ARITH_SUB: u8 = 0x31;
+pub(crate) const SIFT_ARITH_MUL: u8 = 0x32;
 pub const SIFT_AGG_ELSE_BYTES: usize = 12;
 
 /// Module-local extension opcodes handled by `src/agg/plan/rewrite.c`.
-pub const RW_COLLAPSE_WALK: u32 = 600;
-pub const RW_COLLAPSE_MAKE: u32 = 601;
-pub const RW_ROOT_REL: u32 = 602;
-pub const RW_REL_INFO: u32 = 603;
-pub const RW_INDEX_INFO: u32 = 604;
-pub const RW_EC_INFO: u32 = 605;
-pub const RW_SGC_INFO: u32 = 606;
-pub const RW_RI_INFO: u32 = 607;
-pub const RW_RESOLVE_COL: u32 = 608;
-pub const RW_DATE_TRUNC: u32 = 609;
-pub const RW_DERIVE_ENV: u32 = 610;
-pub const RW_DERIVE_WRITE: u32 = 611;
-pub const RW_VN_DERIVE: u32 = 612;
+pub(crate) const RW_COLLAPSE_WALK: u32 = 600;
+pub(crate) const RW_COLLAPSE_MAKE: u32 = 601;
+pub(crate) const RW_ROOT_REL: u32 = 602;
+pub(crate) const RW_REL_INFO: u32 = 603;
+pub(crate) const RW_INDEX_INFO: u32 = 604;
+pub(crate) const RW_EC_INFO: u32 = 605;
+pub(crate) const RW_SGC_INFO: u32 = 606;
+pub(crate) const RW_RI_INFO: u32 = 607;
+pub(crate) const RW_RESOLVE_COL: u32 = 608;
+pub(crate) const RW_DATE_TRUNC: u32 = 609;
+pub(crate) const RW_DERIVE_ENV: u32 = 610;
+pub(crate) const RW_DERIVE_WRITE: u32 = 611;
+pub(crate) const RW_VN_DERIVE: u32 = 612;
 
 /// Tightens `[lo, hi]` so `x + delta` remains within the bounds of `INT4OID` or `INT8OID`.
 pub fn affine_range(typid: u32, delta: i64, lo: i64, hi: i64) -> (i64, i64) {
@@ -99,7 +99,7 @@ pub(crate) fn op_func_name<H: PlanHost>(
 }
 
 /// Checks if an `Aggref` is `SUM(int2_var +/- int4_const)` and collapses it.
-pub fn run_collapse_offset_sums<H: PlanHost>(host: &H, node: u64) -> Result<u64, H::Error> {
+pub(crate) fn run_collapse_offset_sums<H: PlanHost>(host: &H, node: u64) -> Result<u64, H::Error> {
     if node == 0 {
         return Ok(0);
     }
@@ -424,7 +424,11 @@ fn unique_key<H: PlanHost>(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_count_counts_rows`.
-pub fn run_count_counts_rows<H: PlanHost>(host: &H, root: u64, agg: u64) -> Result<bool, H::Error> {
+pub(crate) fn run_count_counts_rows<H: PlanHost>(
+    host: &H,
+    root: u64,
+    agg: u64,
+) -> Result<bool, H::Error> {
     let mut abuf = [0u8; 64];
     let ag = host.br(BR_READ_NODE, agg, 0, 0, &[], &[], &mut abuf)?;
     let (args, has_distinct, has_order) = (ag[3], (ag[1] & 4) != 0, (ag[1] & 8) != 0);
@@ -470,7 +474,7 @@ pub fn run_count_counts_rows<H: PlanHost>(host: &H, root: u64, agg: u64) -> Resu
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_distinct_key_of_row`.
-pub fn run_distinct_key_of_row<H: PlanHost>(
+pub(crate) fn run_distinct_key_of_row<H: PlanHost>(
     host: &H,
     agg: u64,
     rel: u64,
@@ -499,7 +503,11 @@ pub fn run_distinct_key_of_row<H: PlanHost>(
 }
 
 /// Top-level safe-Rust entry point for `sift_agg_count_present_vars`.
-pub fn run_count_present_vars<H: PlanHost>(host: &H, root: u64, agg: u64) -> Result<u64, H::Error> {
+pub(crate) fn run_count_present_vars<H: PlanHost>(
+    host: &H,
+    root: u64,
+    agg: u64,
+) -> Result<u64, H::Error> {
     let mut abuf = [0u8; 64];
     let ag = host.br(BR_READ_NODE, agg, 0, 0, &[], &[], &mut abuf)?;
     if (ag[1] & 4) != 0 || (ag[1] & 8) != 0 || host.len_of(ag[3])? != 1 {

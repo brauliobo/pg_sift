@@ -13,27 +13,26 @@ use crate::lookup_codecs::{
 use crate::rdep::varint_get;
 use crate::rup8_u64;
 
-pub const SIFT_LOOKUP_DEPS_MAGIC: u32 = 0x5045_444C;
-pub const SIFT_LOOKUP_DEPS_VERSION: u16 = 1;
-pub const SIFT_LOOKUP_DEPS_VERSION_V2: u16 = 2;
+pub(crate) const SIFT_LOOKUP_DEPS_MAGIC: u32 = 0x5045_444C;
+pub(crate) const SIFT_LOOKUP_DEPS_VERSION: u16 = 1;
+pub(crate) const SIFT_LOOKUP_DEPS_VERSION_V2: u16 = 2;
 
-pub const SIFT_LDEP_HDR_BYPASS_ONLY: u16 = 1;
-pub const SIFT_LDEP_HDR_HAS_REFS: u16 = 2;
-pub const SIFT_LDEP_HDR_HAS_RDEP: u16 = 4;
-pub const SIFT_LDEP_HDR_REFS_POOLED: u16 = 8;
+pub(crate) const SIFT_LDEP_HDR_BYPASS_ONLY: u16 = 1;
+pub(crate) const SIFT_LDEP_HDR_HAS_REFS: u16 = 2;
+pub(crate) const SIFT_LDEP_HDR_HAS_RDEP: u16 = 4;
+pub(crate) const SIFT_LDEP_HDR_REFS_POOLED: u16 = 8;
 
-pub const SIFT_LDEP_CODEC_NONE: u16 = 0;
-pub const SIFT_LDEP_CODEC_PACKED_OFF: u16 = 2;
+pub(crate) const SIFT_LDEP_CODEC_NONE: u16 = 0;
 
-pub const SIFT_LDEP_SLOT_FK_COMPLETE: u32 = 2;
-pub const SIFT_LDEP_SLOT_MAP_COMPLETE: u32 = 4;
-pub const SIFT_LDEP_SLOT_HAS_REFS: u32 = 8;
-pub const SIFT_LDEP_SLOT_CANDIDATE_ONLY: u32 = 16;
+pub(crate) const SIFT_LDEP_SLOT_FK_COMPLETE: u32 = 2;
+pub(crate) const SIFT_LDEP_SLOT_MAP_COMPLETE: u32 = 4;
+pub(crate) const SIFT_LDEP_SLOT_HAS_REFS: u32 = 8;
+pub(crate) const SIFT_LDEP_SLOT_CANDIDATE_ONLY: u32 = 16;
 
-pub const DEPS_HDR_BYTES: usize = 32;
-pub const DEPS_SLOT_BYTES: usize = 64;
-pub const GRAN_DEPS_BYTES: usize = 40;
-pub const DERIVED_DICT_BYTES: u64 = 32 << 20;
+pub(crate) const DEPS_HDR_BYTES: usize = 32;
+pub(crate) const DEPS_SLOT_BYTES: usize = 64;
+pub(crate) const GRAN_DEPS_BYTES: usize = 40;
+pub(crate) const DERIVED_DICT_BYTES: u64 = 32 << 20;
 
 /// Safe Rust mirror of `SiftLookupDepsSlot` (64 bytes).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -109,7 +108,7 @@ impl<'a> SrcStringPool<'a> {
 }
 
 /// Unpacks `bit_pos..bit_pos+bw` from `src` (`ldep_unpack_bits` in `deps.h`).
-pub fn unpack_bits(src: &[u8], bit_pos: u64, bw: u8) -> u64 {
+pub(crate) fn unpack_bits(src: &[u8], bit_pos: u64, bw: u8) -> u64 {
     let mut byte_idx = (bit_pos >> 3) as usize;
     let mut bit_off = (bit_pos & 7) as u32;
     let mut rem = u32::from(bw);
@@ -222,7 +221,7 @@ impl DepsWriterEngine {
         std::mem::take(&mut self.varint_puts)
     }
 
-    pub fn pool_disk_bytes(&self) -> u64 {
+    pub(crate) fn pool_disk_bytes(&self) -> u64 {
         if !self.pooled {
             return 0;
         }

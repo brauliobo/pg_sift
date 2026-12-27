@@ -22,29 +22,24 @@ pub const BT_GREATER: i32 = 5;
 pub const OID_DATE: u32 = 1082;
 pub const OID_TIMESTAMP: u32 = 1114;
 pub const OID_TIMESTAMPTZ: u32 = 1184;
-pub const OID_DATERANGE: u32 = 3912;
-pub const OID_TSRANGE: u32 = 3908;
-pub const OID_TSTZRANGE: u32 = 3910;
 
 /// PostgreSQL function OIDs (`utils/fmgroids.h`).
 pub const FN_DATE_TIMESTAMP: u32 = 2029;
 pub const FN_DATE_TIMESTAMPTZ: u32 = 1178;
-pub const FN_TIMESTAMP_DATE: u32 = 2024;
-pub const FN_TIMESTAMPTZ_DATE: u32 = 1174;
 pub const FN_DATE_PL_INTERVAL: u32 = 2071;
-pub const FN_TIMESTAMP_PL_INTERVAL: u32 = 2032;
+pub(crate) const FN_TIMESTAMP_PL_INTERVAL: u32 = 2032;
 pub const FN_TIMESTAMPTZ_PL_INTERVAL: u32 = 1189;
 pub const FN_DATE_MI_INTERVAL: u32 = 2072;
-pub const FN_TIMESTAMP_MI_INTERVAL: u32 = 2033;
-pub const FN_TIMESTAMPTZ_MI_INTERVAL: u32 = 1190;
-pub const FN_INTERVAL_PL_DATE: u32 = 2546;
+pub(crate) const FN_TIMESTAMP_MI_INTERVAL: u32 = 2033;
+pub(crate) const FN_TIMESTAMPTZ_MI_INTERVAL: u32 = 1190;
+pub(crate) const FN_INTERVAL_PL_DATE: u32 = 2546;
 pub const FN_INTERVAL_PL_TIMESTAMP: u32 = 2548;
-pub const FN_INTERVAL_PL_TIMESTAMPTZ: u32 = 2549;
+pub(crate) const FN_INTERVAL_PL_TIMESTAMPTZ: u32 = 2549;
 
 /// PostgreSQL date/timestamp limits (`datatype/timestamp.h`, `utils/date.h`).
 pub use sift_abi::pg::USECS_PER_DAY;
-pub const PG_MIN_TIMESTAMP: i64 = -211_813_488_000_000_000;
-pub const PG_END_TIMESTAMP: i64 = 9_223_371_331_200_000_000;
+pub(crate) const PG_MIN_TIMESTAMP: i64 = -211_813_488_000_000_000;
+pub(crate) const PG_END_TIMESTAMP: i64 = 9_223_371_331_200_000_000;
 pub const PG_DATEVAL_NOBEGIN: i32 = i32::MIN;
 pub const PG_DATEVAL_NOEND: i32 = i32::MAX;
 pub const PG_DT_NOBEGIN: i64 = i64::MIN;
@@ -58,12 +53,6 @@ const PG_END_DATE: i32 = (PG_DATE_END_JDATE - PG_EPOCH_JDATE) as i32;
 #[inline]
 pub const fn time_type_ok(typid: u32) -> bool {
     matches!(typid, OID_TIMESTAMPTZ | OID_TIMESTAMP | OID_DATE)
-}
-
-/// True when `typid` is `daterange`, `tsrange`, or `tstzrange`.
-#[inline]
-pub const fn range_time_type_ok(typid: u32) -> bool {
-    matches!(typid, OID_DATERANGE | OID_TSRANGE | OID_TSTZRANGE)
 }
 
 /// Parses a `date_trunc` unit name into a `ScopeTimeGrain` code.
@@ -154,7 +143,7 @@ pub const fn classify_period_interval_op(outer_cast_fn: u32, op_fn: u32) -> Opti
 
 /// True when `d` is a valid finite PG `DateADT` (`IS_VALID_DATE`).
 #[inline]
-pub const fn is_valid_pg_date(d: i32) -> bool {
+pub(crate) const fn is_valid_pg_date(d: i32) -> bool {
     d >= PG_MIN_DATE && d < PG_END_DATE
 }
 
@@ -517,7 +506,7 @@ pub const fn unwrap_date_trunc_bound(
 }
 
 /// Converts one PG `RangeBound` into half-open `[lo, hi)` endpoint (`window.c::half_open_bound`).
-pub const fn half_open_bound(
+pub(crate) const fn half_open_bound(
     is_date: bool,
     lower: bool,
     infinite: bool,

@@ -86,7 +86,7 @@ pub struct RouteShareMemoEntry {
 }
 
 #[derive(Copy, Clone, Debug)]
-pub struct RouteExactMemoEntry {
+pub(crate) struct RouteExactMemoEntry {
     pub inval: u64,
     pub cid: u32,
     pub exact: f64,

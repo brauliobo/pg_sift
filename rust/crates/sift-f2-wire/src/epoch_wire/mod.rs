@@ -4,8 +4,6 @@
 //! `src/col/f2/derived/ffi.h`, `ledger_epochs.c`, `ledger_dir_v4.c`,
 //! and `src/col/f2/compact/transform_log.h`.
 
-use core::cmp::Ordering;
-
 use sift_host::SiftError;
 
 use crate::le;
@@ -25,13 +23,6 @@ pub const DERIVED_DIR_V4_MAGIC: u32 = 0x5047_4434; // "PGD4" (V4, Format 2.5 bit
 pub const EPOCH_MAGIC: u32 = 0x5047_4531; // "PGE1" (forward chain)
 pub const EPOCH_REV_MAGIC: u32 = 0x5047_4532; // "PGE2" (reverse chain)
 pub const EPOCH_TREE_MAGIC: u32 = 0x5047_4533; // "PGE3" (Format 2.5 CoW B-tree)
-
-pub const KEYED_LINK_MODE: u8 = 0x80;
-pub const HAS_DV_LINK_MODE: u8 = 0x40;
-pub const RESUME_LINK_MODE: u8 = 0x20;
-pub const HAS_LOOKUP_CERT_MODE: u8 = 0x10;
-pub const V2_LINK_MODE_FLAGS: u8 =
-    KEYED_LINK_MODE | HAS_DV_LINK_MODE | RESUME_LINK_MODE | HAS_LOOKUP_CERT_MODE;
 
 pub const DERIVED_ROOT_V3_HAS_VALIDATED: u32 = 1u32 << 0;
 pub const DERIVED_ROOT_V3_HAS_RESUME: u32 = 1u32 << 1;
@@ -54,8 +45,8 @@ pub const DERIVED_SLICE_FULL_PART: u16 = 1u16 << 0;
 pub const DERIVED_SLICE_HAS_STAMPS: u16 = 1u16 << 1;
 pub const DERIVED_SLICE_NO_PART: u16 = u16::MAX;
 
-pub const SIFT_DERIVED_RESUME_HAS_TARGET: u32 = 1u32 << 31;
-pub const SIFT_DERIVED_RESUME_TARGET_MASK: u32 = 0x7FFF_FFFF;
+pub(crate) const SIFT_DERIVED_RESUME_HAS_TARGET: u32 = 1u32 << 31;
+pub(crate) const SIFT_DERIVED_RESUME_TARGET_MASK: u32 = 0x7FFF_FFFF;
 
 pub const GRANULE_DIR_LEVELS: usize = 4;
 pub const LOOKUP_CERT_BYTES: usize = 2 * SiftConnStamp::WIRE_SIZE; // 32
@@ -69,16 +60,8 @@ pub const V4_ROOT_LEAF_PAYLOAD: usize =
     SIFT_PAGE_PAYLOAD - DIR_HEADER - DerivedRootV4::WIRE_SIZE - DerivedV4LeafHeader::WIRE_SIZE;
 pub const V4_LEAF_CAP: usize = V4_LEAF_PAYLOAD / SiftDerivedSliceRecord::WIRE_SIZE;
 pub const V4_LEAF_LZ4_CAP: usize = 576;
-pub const CERT_ROOT_LEAF_CAP: usize =
-    (SIFT_PAGE_PAYLOAD - DIR_HEADER - SiftDerivedWatermark::WIRE_SIZE - LOOKUP_CERT_BYTES)
-        / SIFT_DERIVED_RECORD_WIRE_SIZE;
 pub const V3_ROOT_LEAF_CAP: usize =
     (SIFT_PAGE_PAYLOAD - DIR_HEADER - DerivedRootV3::WIRE_SIZE) / SIFT_DERIVED_RECORD_WIRE_SIZE;
-pub const BRANCH_CAP: usize = (SIFT_PAGE_PAYLOAD - DIR_HEADER) / 4;
-pub const KEYED_BRANCH_CAP: usize =
-    (SIFT_PAGE_PAYLOAD - DIR_HEADER - SiftDerivedWatermark::WIRE_SIZE) / 4;
-pub const CERT_BRANCH_CAP: usize =
-    (SIFT_PAGE_PAYLOAD - DIR_HEADER - SiftDerivedWatermark::WIRE_SIZE - LOOKUP_CERT_BYTES) / 4;
 pub const V3_BRANCH_CAP: usize =
     (SIFT_PAGE_PAYLOAD - DIR_HEADER - DerivedRootV3::WIRE_SIZE) / DerivedBranchEntry::WIRE_SIZE;
 pub const V4_BRANCH_CAP: usize =
@@ -148,15 +131,6 @@ crate::impl_wire_codec!(
 
 impl SiftDerivedResumeCursor {
     #[inline]
-    pub const fn target(&self) -> u64 {
-        if self.src_gen == 0 || (self.flags & SIFT_DERIVED_RESUME_HAS_TARGET) == 0 {
-            0
-        } else {
-            self.src_gen + ((self.flags & SIFT_DERIVED_RESUME_TARGET_MASK) as u64)
-        }
-    }
-
-    #[inline]
     pub const fn with_target(src_gen: u64, granule: u32, target_gen: u64) -> Self {
         let mut flags = 0u32;
         if src_gen != 0
@@ -222,12 +196,6 @@ impl SiftDerivedEpoch {
             src_gen: self.src_gen,
         }
     }
-
-    /// Compares two epochs strictly by `EpochKey` (`sift_derived_epoch_cmp`).
-    #[inline]
-    pub fn cmp_key(&self, other: &Self) -> Ordering {
-        self.key().cmp(&other.key())
-    }
 }
 
 /// Typestate proof that a slice of `SiftDerivedEpoch` is strictly ascending by
@@ -253,12 +221,6 @@ impl<'a> SortedEpochs<'a> {
             }
         }
         Ok(Self { epochs })
-    }
-
-    /// Sorts `epochs` in place by `EpochKey { part_id, src_gen }` and verifies strict uniqueness.
-    pub fn sort_in_place(epochs: &'a mut [SiftDerivedEpoch]) -> Result<Self, SiftError> {
-        epochs.sort_unstable_by_key(SiftDerivedEpoch::key);
-        Self::validate(epochs)
     }
 
     #[inline]
@@ -332,7 +294,7 @@ pub use derived_root::*;
 /// 16-byte chained epoch page header (`EpochPage` prefix in `ledger_epochs.c`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct EpochPageHdr {
+pub(crate) struct EpochPageHdr {
     pub magic: u32,
     pub n: u32,
     pub crc32c: u32,
@@ -348,7 +310,7 @@ crate::impl_wire_codec!(
 /// 16-byte Format 2.5 `EpochTree` page header (`EpochTreePage` prefix, `"PGE3"`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct EpochTreePageHdr {
+pub(crate) struct EpochTreePageHdr {
     pub magic: u32,
     pub level: u16,
     pub n: u16,
@@ -387,7 +349,7 @@ crate::impl_wire_codec!(
 /// 16-byte `EpochTree` interior branch entry (`EpochBranchEntry`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct EpochBranchEntry {
+pub(crate) struct EpochBranchEntry {
     pub max_src_gen: u64,
     pub child_blk: u32,
     pub subtree_count: u32,

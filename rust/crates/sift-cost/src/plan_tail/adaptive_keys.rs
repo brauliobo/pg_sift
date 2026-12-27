@@ -3,13 +3,13 @@
 use super::host::*;
 
 /// Extension ops in `adaptive_keys.c`.
-pub const AK_EXT_PLAN_NODE_INFO: u32 = 1;
-pub const AK_EXT_STMT_INFO: u32 = 2;
-pub const AK_EXT_CTE_SP_MATCH: u32 = 3;
-pub const AK_EXT_RUNS_AGG: u32 = 4;
-pub const AK_EXT_PLAN_FORCED_AGG: u32 = 5;
-pub const AK_EXT_BUILD_ADAPTIVE: u32 = 6;
-pub const AK_EXT_PLAN_ROUTED: u32 = 7;
+pub(crate) const AK_EXT_PLAN_NODE_INFO: u32 = 1;
+pub(crate) const AK_EXT_STMT_INFO: u32 = 2;
+pub(crate) const AK_EXT_CTE_SP_MATCH: u32 = 3;
+pub(crate) const AK_EXT_RUNS_AGG: u32 = 4;
+pub(crate) const AK_EXT_PLAN_FORCED_AGG: u32 = 5;
+pub(crate) const AK_EXT_BUILD_ADAPTIVE: u32 = 6;
+pub(crate) const AK_EXT_PLAN_ROUTED: u32 = 7;
 
 const ADAPTIVE_MAX_THRESHOLD: f64 = 4096.0;
 

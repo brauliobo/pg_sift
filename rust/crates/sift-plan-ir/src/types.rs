@@ -7,7 +7,7 @@ use std::fmt;
 pub struct PgNodeId(pub u32);
 
 impl PgNodeId {
-    pub const NONE: Self = Self(0);
+    pub(crate) const NONE: Self = Self(0);
 
     #[inline]
     pub const fn is_valid(self) -> bool {
@@ -84,13 +84,6 @@ impl IdSet {
             }
         }
         true
-    }
-
-    pub fn intersects(&self, other: &Self) -> bool {
-        self.words
-            .iter()
-            .zip(other.words.iter())
-            .any(|(&a, &b)| (a & b) != 0)
     }
 
     pub fn union(&self, other: &Self) -> Self {
@@ -181,25 +174,8 @@ impl CmpOp {
         }
     }
 
-    pub const fn is_ordering(self) -> bool {
+    pub(crate) const fn is_ordering(self) -> bool {
         matches!(self, Self::Lt | Self::Le | Self::Eq | Self::Ge | Self::Gt)
-    }
-
-    /// Maps a planner comparison strategy to the format-neutral `sift_col_api::ColOp`.
-    pub const fn to_col_op(self) -> Option<sift_col_api::ColOp> {
-        match self {
-            Self::Lt => Some(sift_col_api::ColOp::Lt),
-            Self::Le => Some(sift_col_api::ColOp::Le),
-            Self::Eq => Some(sift_col_api::ColOp::Eq),
-            Self::Ge => Some(sift_col_api::ColOp::Ge),
-            Self::Gt => Some(sift_col_api::ColOp::Gt),
-            Self::Ne => Some(sift_col_api::ColOp::Ne),
-            Self::Contains => Some(sift_col_api::ColOp::ArrContains),
-            Self::Overlap => Some(sift_col_api::ColOp::ArrOverlap),
-            Self::Like => Some(sift_col_api::ColOp::Prefix),
-            Self::ILike => Some(sift_col_api::ColOp::IPrefix),
-            Self::ContainedBy | Self::Regex | Self::Match => None,
-        }
     }
 }
 
@@ -314,10 +290,8 @@ impl QueryFlags {
     pub const HAS_DISTINCT_ON: Self = Self(1 << 6);
     pub const SERIALIZABLE: Self = Self(1 << 8);
     pub const FORCE_AGG: Self = Self(1 << 9);
-    pub const EXPLAIN_SIFT: Self = Self(1 << 10);
     pub const IS_UTILITY: Self = Self(1 << 12);
     pub const HAS_BOUND_PARAMS: Self = Self(1 << 14);
-    pub const SESSION_DEP: Self = Self(1 << 15);
 
     #[inline]
     pub const fn bits(self) -> u32 {
@@ -370,18 +344,6 @@ pub struct PgRuntimeCaps {
 }
 
 impl PgRuntimeCaps {
-    pub const fn pg17() -> Self {
-        Self {
-            pg_major: 17,
-            json_null_cast_raises: true,
-            supports_semi_unique_path: true,
-            rowcompare_index_quals: false,
-            tracks_disabled_nodes: false,
-            supports_not_enforced: false,
-            supports_explain_sift: false,
-        }
-    }
-
     pub const fn pg18() -> Self {
         Self {
             pg_major: 18,
@@ -391,25 +353,6 @@ impl PgRuntimeCaps {
             tracks_disabled_nodes: true,
             supports_not_enforced: true,
             supports_explain_sift: true,
-        }
-    }
-
-    pub const fn pg19() -> Self {
-        Self {
-            pg_major: 19,
-            json_null_cast_raises: false,
-            supports_semi_unique_path: false,
-            rowcompare_index_quals: true,
-            tracks_disabled_nodes: true,
-            supports_not_enforced: true,
-            supports_explain_sift: true,
-        }
-    }
-
-    pub const fn pg20_dev() -> Self {
-        Self {
-            pg_major: 20,
-            ..Self::pg19()
         }
     }
 }

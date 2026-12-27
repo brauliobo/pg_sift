@@ -7,113 +7,100 @@
 /// Opaque PG pointer handle (`0` = NULL / NIL).
 pub type PgPtr = u64;
 
-/// Compact node kind tags returned by `PgAstHost::expr_kind`.
-pub const EK_OTHER: u32 = 0;
 pub const EK_VAR: u32 = 1;
-pub const EK_CONST: u32 = 2;
-pub const EK_OP: u32 = 3;
+pub(crate) const EK_CONST: u32 = 2;
+pub(crate) const EK_OP: u32 = 3;
 pub const EK_FUNC: u32 = 4;
 pub const EK_BOOL_AND: u32 = 5;
 pub const EK_BOOL_OR: u32 = 6;
 pub const EK_BOOL_NOT: u32 = 7;
-pub const EK_NULLTEST: u32 = 8;
-pub const EK_COERCE_IO: u32 = 9;
+pub(crate) const EK_NULLTEST: u32 = 8;
+pub(crate) const EK_COERCE_IO: u32 = 9;
 pub const EK_CASE: u32 = 10;
 pub const EK_COALESCE: u32 = 11;
 pub const EK_MINMAX: u32 = 12;
 pub const EK_ROWCMP: u32 = 13;
 pub const EK_JSONEXPR: u32 = 14;
-pub const EK_AGGREF: u32 = 15;
-pub const EK_FIELDSELECT: u32 = 16;
-pub const EK_NULLIF: u32 = 17;
-pub const EK_SCALAR_ARRAY: u32 = 18;
-pub const EK_QUERY: u32 = 19;
-pub const EK_RTE: u32 = 20;
-pub const EK_SUBPLAN: u32 = 21;
-pub const EK_PARAM: u32 = 22;
-pub const EK_PHV: u32 = 23;
-pub const EK_BOOLEANTEST: u32 = 24;
-pub const EK_SUBLINK: u32 = 25;
-pub const EK_WINDOWFUNC: u32 = 26;
+pub(crate) const EK_AGGREF: u32 = 15;
+pub(crate) const EK_FIELDSELECT: u32 = 16;
+pub(crate) const EK_NULLIF: u32 = 17;
+pub(crate) const EK_SCALAR_ARRAY: u32 = 18;
+pub(crate) const EK_RTE: u32 = 20;
 
 /// `RTEKind` tags.
-pub const RTEK_RELATION: u32 = 0;
-pub const RTEK_SUBQUERY: u32 = 1;
-pub const RTEK_JOIN: u32 = 2;
-pub const RTEK_FUNCTION: u32 = 3;
-pub const RTEK_TABLEFUNC: u32 = 4;
-pub const RTEK_VALUES: u32 = 5;
-pub const RTEK_CTE: u32 = 6;
-pub const RTEK_OTHER: u32 = 99;
+pub(crate) const RTEK_RELATION: u32 = 0;
+pub(crate) const RTEK_SUBQUERY: u32 = 1;
+pub(crate) const RTEK_JOIN: u32 = 2;
+pub(crate) const RTEK_FUNCTION: u32 = 3;
+pub(crate) const RTEK_VALUES: u32 = 5;
+pub(crate) const RTEK_CTE: u32 = 6;
 
 /// Common PostgreSQL built-in OIDs.
-pub const OID_BOOL: u32 = 16;
+pub(crate) const OID_BOOL: u32 = 16;
 pub const OID_INT8: u32 = 20;
 pub const OID_INT2: u32 = 21;
 pub const OID_INT4: u32 = 23;
 pub const OID_TEXT: u32 = 25;
-pub const OID_JSON: u32 = 114;
-pub const OID_FLOAT4: u32 = 700;
+pub(crate) const OID_JSON: u32 = 114;
+pub(crate) const OID_FLOAT4: u32 = 700;
 pub const OID_FLOAT8: u32 = 701;
-pub const OID_UNKNOWN: u32 = 705;
-pub const OID_TEXTARRAY: u32 = 1009;
-pub const OID_VARCHAR: u32 = 1043;
+pub(crate) const OID_UNKNOWN: u32 = 705;
+pub(crate) const OID_TEXTARRAY: u32 = 1009;
+pub(crate) const OID_VARCHAR: u32 = 1043;
 pub const OID_NUMERIC: u32 = 1700;
-pub const OID_JSONB: u32 = 3802;
-pub const OID_JSONPATH: u32 = 4072;
+pub(crate) const OID_JSONB: u32 = 3802;
 pub use sift_abi::pg::FIRST_NORMAL_OID;
 
 /// Common PostgreSQL `fmgroids.h` function OIDs (stable built-in catalog OIDs).
-pub const F_TEXTEQ: u32 = 67;
-pub const F_FLOAT4PL: u32 = 204;
-pub const F_FLOAT4MI: u32 = 205;
-pub const F_FLOAT4MUL: u32 = 202;
-pub const F_FLOAT4DIV: u32 = 203;
-pub const F_FLOAT8PL: u32 = 218;
-pub const F_FLOAT8MI: u32 = 219;
-pub const F_FLOAT8MUL: u32 = 216;
-pub const F_FLOAT8DIV: u32 = 217;
-pub const F_FLOAT48PL: u32 = 281;
-pub const F_FLOAT48MI: u32 = 282;
-pub const F_FLOAT48MUL: u32 = 279;
-pub const F_FLOAT48DIV: u32 = 280;
-pub const F_FLOAT84PL: u32 = 285;
-pub const F_FLOAT84MI: u32 = 286;
-pub const F_FLOAT84MUL: u32 = 283;
-pub const F_FLOAT84DIV: u32 = 284;
-pub const F_FLOAT8_FLOAT4: u32 = 311;
-pub const F_FLOAT4_INT2: u32 = 236;
-pub const F_FLOAT4_INT4: u32 = 318;
-pub const F_FLOAT4_INT8: u32 = 652;
-pub const F_FLOAT8_INT2: u32 = 235;
-pub const F_FLOAT8_INT4: u32 = 316;
-pub const F_FLOAT8_INT8: u32 = 482;
-pub const F_INT4_INT2: u32 = 313;
-pub const F_INT8_INT4: u32 = 481;
-pub const F_INT8_INT2: u32 = 754;
-pub const F_INT8PL: u32 = 463;
-pub const F_INT4_NUMERIC: u32 = 1744;
+pub(crate) const F_TEXTEQ: u32 = 67;
+pub(crate) const F_FLOAT4PL: u32 = 204;
+pub(crate) const F_FLOAT4MI: u32 = 205;
+pub(crate) const F_FLOAT4MUL: u32 = 202;
+pub(crate) const F_FLOAT4DIV: u32 = 203;
+pub(crate) const F_FLOAT8PL: u32 = 218;
+pub(crate) const F_FLOAT8MI: u32 = 219;
+pub(crate) const F_FLOAT8MUL: u32 = 216;
+pub(crate) const F_FLOAT8DIV: u32 = 217;
+pub(crate) const F_FLOAT48PL: u32 = 281;
+pub(crate) const F_FLOAT48MI: u32 = 282;
+pub(crate) const F_FLOAT48MUL: u32 = 279;
+pub(crate) const F_FLOAT48DIV: u32 = 280;
+pub(crate) const F_FLOAT84PL: u32 = 285;
+pub(crate) const F_FLOAT84MI: u32 = 286;
+pub(crate) const F_FLOAT84MUL: u32 = 283;
+pub(crate) const F_FLOAT84DIV: u32 = 284;
+pub(crate) const F_FLOAT8_FLOAT4: u32 = 311;
+pub(crate) const F_FLOAT4_INT2: u32 = 236;
+pub(crate) const F_FLOAT4_INT4: u32 = 318;
+pub(crate) const F_FLOAT4_INT8: u32 = 652;
+pub(crate) const F_FLOAT8_INT2: u32 = 235;
+pub(crate) const F_FLOAT8_INT4: u32 = 316;
+pub(crate) const F_FLOAT8_INT8: u32 = 482;
+pub(crate) const F_INT4_INT2: u32 = 313;
+pub(crate) const F_INT8_INT4: u32 = 481;
+pub(crate) const F_INT8_INT2: u32 = 754;
+pub(crate) const F_INT8PL: u32 = 463;
+pub(crate) const F_INT4_NUMERIC: u32 = 1744;
 pub const F_COUNT_ANY: u32 = 2147;
 pub const F_COUNT_STAR: u32 = 2803;
-pub const F_SUM_INT8: u32 = 2107;
-pub const F_JSON_BUILD_OBJECT_ANY: u32 = 3200;
-pub const F_JSON_BUILD_OBJECT_EMPTY: u32 = 3201;
-pub const F_JSONB_BUILD_OBJECT_ANY: u32 = 3273;
-pub const F_JSONB_BUILD_OBJECT_EMPTY: u32 = 3274;
-pub const F_JSONB_OBJECT_FIELD: u32 = 3478;
-pub const F_JSONB_OBJECT_FIELD_TEXT: u32 = 3214;
-pub const F_JSONB_EXTRACT_PATH_TEXT: u32 = 3940;
-pub const F_JSONB_TYPEOF: u32 = 3210;
-pub const F_JSONB_EXISTS: u32 = 4047;
-pub const F_JSONB_EACH: u32 = 3208;
-pub const F_JSONB_EACH_TEXT: u32 = 3932;
-pub const F_JSONB_OBJECT_KEYS: u32 = 3931;
-pub const F_JSONB_ARRAY_ELEMENTS: u32 = 3219;
-pub const F_JSONB_ARRAY_ELEMENTS_TEXT: u32 = 3465;
-pub const F_JSONB_TO_RECORDSET: u32 = 3491;
-pub const F_JSONB_PATH_EXISTS: u32 = 4005;
-pub const F_JSONB_PATH_EXISTS_OPR: u32 = 4010;
-pub const F_JSONB_PATH_EXISTS_TZ: u32 = 1177;
+pub(crate) const F_SUM_INT8: u32 = 2107;
+pub(crate) const F_JSON_BUILD_OBJECT_ANY: u32 = 3200;
+pub(crate) const F_JSON_BUILD_OBJECT_EMPTY: u32 = 3201;
+pub(crate) const F_JSONB_BUILD_OBJECT_ANY: u32 = 3273;
+pub(crate) const F_JSONB_BUILD_OBJECT_EMPTY: u32 = 3274;
+pub(crate) const F_JSONB_OBJECT_FIELD_TEXT: u32 = 3214;
+pub(crate) const F_JSONB_EXTRACT_PATH_TEXT: u32 = 3940;
+pub(crate) const F_JSONB_TYPEOF: u32 = 3210;
+pub(crate) const F_JSONB_EXISTS: u32 = 4047;
+pub(crate) const F_JSONB_EACH: u32 = 3208;
+pub(crate) const F_JSONB_EACH_TEXT: u32 = 3932;
+pub(crate) const F_JSONB_OBJECT_KEYS: u32 = 3931;
+pub(crate) const F_JSONB_ARRAY_ELEMENTS: u32 = 3219;
+pub(crate) const F_JSONB_ARRAY_ELEMENTS_TEXT: u32 = 3465;
+pub(crate) const F_JSONB_TO_RECORDSET: u32 = 3491;
+pub(crate) const F_JSONB_PATH_EXISTS: u32 = 4005;
+pub(crate) const F_JSONB_PATH_EXISTS_OPR: u32 = 4010;
+pub(crate) const F_JSONB_PATH_EXISTS_TZ: u32 = 1177;
 
 #[derive(Copy, Clone, Debug, Default)]
 pub struct VarInfo {
@@ -203,7 +190,7 @@ pub trait PgAstHost {
 }
 
 /// Finds a non-recursive CTE's `Query*` by name in `qowner->cteList`.
-pub fn find_nonrec_cte_query<H: PgAstHost>(
+pub(crate) fn find_nonrec_cte_query<H: PgAstHost>(
     h: &mut H,
     qowner: PgPtr,
     ctename: PgPtr,
@@ -221,7 +208,7 @@ pub fn find_nonrec_cte_query<H: PgAstHost>(
 }
 
 /// Resolves `v` against `stack` (updating `stack` to `v`'s level) and returns `(rte, RteInfo, VarInfo)`.
-pub fn resolve_var_rte_info<H: PgAstHost>(
+pub(crate) fn resolve_var_rte_info<H: PgAstHost>(
     h: &mut H,
     v: PgPtr,
     stack: &mut PgPtr,

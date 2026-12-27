@@ -24,15 +24,11 @@ use sift_abi::SIFT_RS_BLCKSZ;
 
 use crate::SiftError;
 
-pub use tokens::{
-    AllocatedExtent, ExtentReleaser, LeasedPage, QuarantinedExtent, UncommittedExtentGuard,
-};
-pub use validate::{
-    NoopPageValidator, PageValidator, SiftPageValidator, check_sift_page_layout,
-    check_sift_page_write, init_sift_page, set_page_used,
-};
+pub use tokens::{AllocatedExtent, ExtentReleaser, LeasedPage, QuarantinedExtent};
+pub(crate) use validate::PageValidator;
+pub use validate::{SiftPageValidator, init_sift_page, set_page_used};
 pub(crate) use validate::{page_pd_lower, page_pd_special, page_pd_upper};
-pub use xlog::{XlogGuard, XlogSlot, XlogTx};
+pub use xlog::{XlogGuard, XlogTx};
 
 /// Maximum number of distinct pages allowed in a single PostgreSQL GenericXLog
 /// record (`MAX_GENERIC_XLOG_PAGES` in `src/core/xlog.h`).
@@ -42,7 +38,7 @@ pub const MAX_GENERIC_XLOG_PAGES: usize = 4;
 pub const SIFT_PAGE_DATA_OFFSET: u16 = 24;
 
 /// Size of `SiftPageOpaqueData` (`type: u16, flags: u16, part_id: u32, generation: u64`).
-pub const SIFT_PAGE_OPAQUE_SIZE: u16 = 16;
+pub(crate) const SIFT_PAGE_OPAQUE_SIZE: u16 = 16;
 
 /// Expected `pd_special` offset on every Sift page (`8192 - 16 = 8176`).
 pub const SIFT_PAGE_SPECIAL_OFFSET: u16 = (SIFT_RS_BLCKSZ as u16) - SIFT_PAGE_OPAQUE_SIZE;
@@ -74,7 +70,7 @@ impl BlockNo {
     }
 
     #[inline]
-    pub const fn as_usize(self) -> usize {
+    pub(crate) const fn as_usize(self) -> usize {
         self.0 as usize
     }
 
@@ -209,11 +205,5 @@ impl CommitProof {
     #[inline]
     pub const fn lsn(&self) -> u64 {
         self.lsn
-    }
-
-    /// Number of dirty pages committed in the transaction (`0..=4`).
-    #[inline]
-    pub const fn pages_committed(&self) -> usize {
-        self.pages_committed as usize
     }
 }

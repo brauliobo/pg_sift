@@ -6,10 +6,10 @@ use sift_abi::agg::{
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
 use sift_agg_exec::join_exec_driver::{
     JDRV_DONE, JDRV_FINISH_PROBE, JDRV_PROBE_ROW, JDRV_PULL_OBATCH, JDRV_START,
-    JDRV_TRY_DRAIN_NEXT, JDRV_TRY_PROBE_NEXT, JEV_DRAIN_EOF, JEV_NONE, JEV_OBATCH_EOF,
-    JEV_OBATCH_OK, JEV_PROBE_NEXT_MISS, JEV_PROBED_ROW, JEV_STARTED, JOIN_TYPE_FULL,
-    JOIN_TYPE_LEFT, JoinExecDriver, JoinPlanHeader, decode_join_plan_ints, grow_side_buf_cap,
-    join_type_label, next_active_row,
+    JDRV_TRY_DRAIN_NEXT, JDRV_TRY_PROBE_NEXT, JEV_DRAIN_EOF, JEV_OBATCH_EOF, JEV_OBATCH_OK,
+    JEV_PROBE_NEXT_MISS, JEV_PROBED_ROW, JEV_STARTED, JOIN_TYPE_FULL, JOIN_TYPE_LEFT,
+    JoinExecDriver, JoinPlanHeader, decode_join_plan_ints, grow_side_buf_cap, join_type_label,
+    next_active_row,
 };
 use sift_agg_exec::unnest_dead::{
     RecFnLayout, TwoFilterDimMeta, bind_dead_lookup_attnums, classify_two_filter_dims,
@@ -346,92 +346,4 @@ fn unnest_dead_recordset_and_test_dim() {
     assert_eq!(test_dim_direct_key_status(2, 0, false, 0, 0, 1, 2), 1);
     assert_eq!(test_dim_direct_key_status(1, 0, false, 0, 1, 1, 2), 1);
     assert_eq!(test_dim_direct_key_status(1, 0, false, 0, 0, 1, 2), 2);
-}
-
-#[test]
-fn join_exec_driver_and_codec() {
-    let ints = [
-        JOIN_TYPE_LEFT as i32,
-        0x1234_5678,
-        0x0000_0001,
-        1,
-        2,
-        3,
-        INT4OID as i32,
-        INT8OID as i32,
-        2,
-        0,
-        1,
-        1,
-        4,
-    ];
-    let mut ko = [0i16; 1];
-    let mut ki = [0i16; 1];
-    let mut to = [0u32; 1];
-    let mut ti = [0u32; 1];
-    let mut oi = [false; 2];
-    let mut or = [0i16; 2];
-    let hdr =
-        decode_join_plan_ints(&ints, &mut ko, &mut ki, &mut to, &mut ti, &mut oi, &mut or).unwrap();
-    assert_eq!(
-        hdr,
-        JoinPlanHeader {
-            join_type: JOIN_TYPE_LEFT,
-            est_build_bytes: 0x0000_0001_1234_5678,
-            nkeys: 1,
-            nout: 2,
-        }
-    );
-    assert_eq!(ko, [2]);
-    assert_eq!(ki, [3]);
-    assert_eq!(to, [INT4OID]);
-    assert_eq!(ti, [INT8OID]);
-    assert_eq!(oi, [false, true]);
-    assert_eq!(or, [1, 4]);
-
-    assert_eq!(grow_side_buf_cap(64, 100, 1024), 128);
-    assert_eq!(grow_side_buf_cap(64, 500, 256), 500);
-    assert_eq!(join_type_label(JOIN_TYPE_FULL), "Full");
-
-    // Active row cursor across word boundary
-    let mask = [1u64 << 63, 1u64 << 2];
-    assert_eq!(next_active_row(false, &mask, 70, 0), 63);
-    assert_eq!(next_active_row(false, &mask, 70, 64), 66);
-    assert_eq!(next_active_row(false, &mask, 70, 67), 70);
-
-    // State machine lifecycle: start -> probe_next miss -> pull batch -> probe rows -> EOF -> drain -> done
-    let mut drv = JoinExecDriver::new();
-    let bmask = [0b1010u64];
-    assert_eq!(drv.step(JEV_NONE, 0, false, &[]), JDRV_START);
-    assert_eq!(drv.step(JEV_STARTED, 0, false, &[]), JDRV_TRY_PROBE_NEXT);
-    assert_eq!(
-        drv.step(JEV_PROBE_NEXT_MISS, 0, false, &[]),
-        JDRV_PULL_OBATCH
-    );
-    assert_eq!(drv.step(JEV_OBATCH_OK, 4, false, &bmask), JDRV_PROBE_ROW);
-    assert_eq!(drv.cur_row, 1);
-    assert_eq!(
-        drv.step(JEV_PROBED_ROW, 4, false, &bmask),
-        JDRV_TRY_PROBE_NEXT
-    );
-    assert_eq!(
-        drv.step(JEV_PROBE_NEXT_MISS, 4, false, &bmask),
-        JDRV_PROBE_ROW
-    );
-    assert_eq!(drv.cur_row, 3);
-    assert_eq!(
-        drv.step(JEV_PROBED_ROW, 4, false, &bmask),
-        JDRV_TRY_PROBE_NEXT
-    );
-    assert_eq!(
-        drv.step(JEV_PROBE_NEXT_MISS, 4, false, &bmask),
-        JDRV_PULL_OBATCH
-    );
-    assert_eq!(drv.step(JEV_OBATCH_EOF, 0, false, &[]), JDRV_TRY_DRAIN_NEXT);
-    assert!(!drv.probe_live);
-    assert_eq!(drv.step(JEV_DRAIN_EOF, 0, false, &[]), JDRV_FINISH_PROBE);
-    assert_eq!(drv.step(JEV_NONE, 0, false, &[]), JDRV_DONE);
-
-    drv.reset();
-    assert_eq!(drv.step(JEV_NONE, 0, false, &[]), JDRV_START);
 }

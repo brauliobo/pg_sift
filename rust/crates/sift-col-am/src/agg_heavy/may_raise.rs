@@ -202,7 +202,7 @@ fn row_sublink(kind: u32) -> bool {
 
 impl RaiseWalk {
     /// Every query of a planned root, the way a dimension reads it.
-    pub fn planned_query(root: u64, glob: u64) -> Self {
+    pub(crate) fn planned_query(root: u64, glob: u64) -> Self {
         RaiseWalk {
             inits: root,
             glob,

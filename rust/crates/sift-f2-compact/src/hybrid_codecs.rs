@@ -4,30 +4,30 @@
 
 use crate::xform_wire::OutIdxEntry;
 
-pub const SIFT_ENC_MASK: u16 = 0x00FF;
+pub(crate) const SIFT_ENC_MASK: u16 = 0x00FF;
 pub const SIFT_ENC_PART_DICT: u16 = 0x0200;
 pub const SIFT_CENC_INT_FOR: u16 = 2;
-pub const SIFT_CENC_INT_DELTA: u16 = 3;
-pub const SIFT_CENC_INT_CONST: u16 = 4;
+pub(crate) const SIFT_CENC_INT_DELTA: u16 = 3;
+pub(crate) const SIFT_CENC_INT_CONST: u16 = 4;
 pub const SIFT_CENC_DICT_CODE: u16 = 5;
-pub const SIFT_CENC_STR_INLINE: u16 = 6;
-pub const SIFT_CENC_ALL_NULL: u16 = 9;
-pub const SIFT_CENC_BOOL_BITS: u16 = 10;
-pub const SIFT_CENC_RLE: u16 = 15;
-pub const SIFT_CENC_STR_VIEW: u16 = 18;
-pub const SIFT_CENC_STR_FSST: u16 = 21;
+pub(crate) const SIFT_CENC_STR_INLINE: u16 = 6;
+pub(crate) const SIFT_CENC_ALL_NULL: u16 = 9;
+pub(crate) const SIFT_CENC_BOOL_BITS: u16 = 10;
+pub(crate) const SIFT_CENC_RLE: u16 = 15;
+pub(crate) const SIFT_CENC_STR_VIEW: u16 = 18;
+pub(crate) const SIFT_CENC_STR_FSST: u16 = 21;
 pub const SIFT_CENC_STR_BLOCK: u16 = 22;
 
-pub const SIFT_KEY_MARKS_MAGIC: u32 = 0x4B4D_524B;
-pub const SIFT_KEY_MARKS_VERSION: u16 = 1;
-pub const SIFT_KEY_MARKS_HAS_HI: u32 = 1;
-pub const SIFT_KEY_MARKS_EXACT: u32 = 2;
+pub(crate) const SIFT_KEY_MARKS_MAGIC: u32 = 0x4B4D_524B;
+pub(crate) const SIFT_KEY_MARKS_VERSION: u16 = 1;
+pub(crate) const SIFT_KEY_MARKS_HAS_HI: u32 = 1;
+pub(crate) const SIFT_KEY_MARKS_EXACT: u32 = 2;
 
-pub const SIFT_COL_STATS_MAGIC: u32 = 0x4154_5343;
-pub const SIFT_COL_STATS_VERSION: u16 = 1;
-pub const SIFT_COLSTATS_HAS_NULLS: u32 = 1;
-pub const SIFT_COLSTAT_ALL_NULL: u16 = 1 << 0;
-pub const SIFT_COLSTAT_NDV_EXACT: u16 = 1 << 1;
+pub(crate) const SIFT_COL_STATS_MAGIC: u32 = 0x4154_5343;
+pub(crate) const SIFT_COL_STATS_VERSION: u16 = 1;
+pub(crate) const SIFT_COLSTATS_HAS_NULLS: u32 = 1;
+pub(crate) const SIFT_COLSTAT_ALL_NULL: u16 = 1 << 0;
+pub(crate) const SIFT_COLSTAT_NDV_EXACT: u16 = 1 << 1;
 
 /// Outcome of building the union string dictionary for one column (`build_dict_for_col`).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -193,7 +193,7 @@ pub fn splice_key_marks_bytes(
 
 /// Maps a granule chunk encoding to its 5-bucket codec class (`hyb_codec_class`).
 #[inline]
-pub const fn hyb_codec_class(enc: u16) -> usize {
+pub(crate) const fn hyb_codec_class(enc: u16) -> usize {
     match enc & SIFT_ENC_MASK {
         SIFT_CENC_INT_CONST | SIFT_CENC_ALL_NULL => 0,
         SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA => 1,
@@ -205,7 +205,7 @@ pub const fn hyb_codec_class(enc: u16) -> usize {
 
 /// Per-column dominant-encoding tracker (`HybEncBytes[16]` in `hybrid_splice.c`).
 #[derive(Clone, Debug, Default)]
-pub struct HybEncTable {
+pub(crate) struct HybEncTable {
     entries: [(u16, u64); 16],
     len: usize,
 }
@@ -233,7 +233,7 @@ impl HybEncTable {
         }
     }
 
-    pub fn best(&self) -> u16 {
+    pub(crate) fn best(&self) -> u16 {
         if self.len == 0 {
             return 0;
         }

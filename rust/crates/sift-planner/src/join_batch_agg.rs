@@ -16,11 +16,10 @@ pub const SIFT_AGG_SCALE_DATUM: i16 = -1;
 
 pub const BAGG_EVAL_USE_SRC: i32 = 0;
 pub const BAGG_EVAL_DONE_VEC: i32 = 1;
-pub const BAGG_EVAL_NEED_ROWS: i32 = 2;
 
 /// Input to [`bagg_classify_agg`].
 #[derive(Copy, Clone, Debug, Default)]
-pub struct BaggClassifyIn {
+pub(crate) struct BaggClassifyIn {
     pub agglevelsup: u32,
     pub aggkind_normal: bool,
     pub has_order: bool,
@@ -51,7 +50,7 @@ pub struct BaggClassifyOut {
 }
 
 /// Classifies one `Aggref` for `Sift Batch Aggregate` (`classify_agg` in `batch_agg.c`).
-pub fn bagg_classify_agg(inp: &BaggClassifyIn) -> BaggClassifyOut {
+pub(crate) fn bagg_classify_agg(inp: &BaggClassifyIn) -> BaggClassifyOut {
     let mut out = BaggClassifyOut::default();
     if inp.agglevelsup != 0
         || !inp.aggkind_normal
@@ -187,7 +186,7 @@ pub fn bagg_plan_costs(
 
 /// Cell size in bytes for a `SiftVecType`.
 #[inline]
-pub const fn bagg_vec_cell_size(vt: u32) -> usize {
+pub(crate) const fn bagg_vec_cell_size(vt: u32) -> usize {
     if vt == SVEC_BOOL {
         1
     } else if vt == SVEC_I32 || vt == SVEC_DICT32 {

@@ -118,7 +118,7 @@ pub const fn dv_cov_matches(
 }
 
 /// Number of LRU idle buckets in the part-pin cache.
-pub const PIN_LRU_COUNT: usize = 4;
+pub(crate) const PIN_LRU_COUNT: usize = 4;
 /// Byte threshold above which a pin enters a heavy idle bucket.
 pub const PIN_META_THRESHOLD: usize = 64 * 1024;
 /// Granule magic (`"GRN2"`).

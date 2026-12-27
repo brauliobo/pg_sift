@@ -99,21 +99,7 @@ pub struct CdRemapEntry {
     pub tick: u64,
 }
 
-impl CdRemapEntry {
-    /// Fast O(1) rejection test before probing the sorted remap map for `tid`.
-    #[inline]
-    pub const fn may_contain_tid(&self, tid: u64) -> bool {
-        if !self.has_col_delta
-            || self.remap_addr == 0
-            || tid < self.new_tid_min
-            || tid > self.new_tid_max
-        {
-            return false;
-        }
-        let bits = tid_bloom_bits(tid);
-        (self.new_tid_bloom & bits) == bits
-    }
-}
+impl CdRemapEntry {}
 
 /// Bounded 64-slot LRU cache of per-partition TID remap maps.
 #[derive(Debug, Default)]

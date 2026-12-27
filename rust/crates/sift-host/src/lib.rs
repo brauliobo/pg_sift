@@ -16,13 +16,11 @@ pub mod shadow;
 
 pub use page_guard::{
     AllocatedExtent, BlockNo, CommitProof, ExtentRange, ExtentReleaser, LeasedPage,
-    MAX_GENERIC_XLOG_PAGES, NoopPageValidator, PageValidator, QuarantinedExtent,
-    SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_OPAQUE_SIZE, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_OFFSET,
-    SIFT_PT_FSM_META, SiftPageValidator, UncommittedExtentGuard, XlogGuard, XlogHandle,
-    XlogImageMode, XlogSlot, XlogTx, check_sift_page_layout, check_sift_page_write, init_sift_page,
-    set_page_used,
+    MAX_GENERIC_XLOG_PAGES, QuarantinedExtent, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD,
+    SIFT_PAGE_SPECIAL_OFFSET, SIFT_PT_FSM_META, SiftPageValidator, XlogGuard, XlogHandle,
+    XlogImageMode, XlogTx, init_sift_page, set_page_used,
 };
-pub use shadow::{BlockOwnerKind, BlockState, BlockStateCounts, ShadowDisk, StandbyView};
+pub use shadow::{BlockOwnerKind, BlockState, ShadowDisk};
 
 /// Typed Rust error matching `SiftStatus` and `scripts/check/errors.sh` policy.
 ///
@@ -128,13 +126,6 @@ impl SiftError {
 
     pub fn corrupt_other_data(msg: impl Into<String>) -> Self {
         Self::CorruptOtherData {
-            msg: msg.into(),
-            detail: String::new(),
-        }
-    }
-
-    pub fn corrupt_other_index(msg: impl Into<String>) -> Self {
-        Self::CorruptOtherIndex {
             msg: msg.into(),
             detail: String::new(),
         }
@@ -536,40 +527,6 @@ impl MemHost {
     /// Current committed WAL LSN in `MemHost`.
     pub fn lsn(&self) -> u64 {
         self.lsn.load(Ordering::Acquire)
-    }
-
-    /// Number of aborted WAL transactions observed by `MemHost`.
-    pub fn aborted_xlogs(&self) -> u64 {
-        self.aborted_xlogs.load(Ordering::Acquire)
-    }
-
-    pub fn put_page(&self, blkno: u32, page: [u8; SIFT_RS_BLCKSZ]) {
-        if let Ok(mut map) = self.pages.lock() {
-            map.insert(blkno, page);
-        }
-    }
-
-    pub fn set_canceled(&self, canceled: bool) {
-        self.canceled.store(canceled, Ordering::Release);
-    }
-
-    pub fn set_fail_blkno(&self, blkno: u32) {
-        self.fail_blkno.store(blkno, Ordering::Release);
-    }
-
-    pub fn set_pressure(&self, pressure: MemPressure) {
-        self.pressure.store(pressure as u8, Ordering::Release);
-    }
-
-    pub fn set_budget_bytes(&self, bytes: usize) {
-        self.budget_bytes.store(bytes, Ordering::Release);
-    }
-
-    pub fn take_logs(&self) -> Vec<(u8, String)> {
-        match self.logs.lock() {
-            Ok(mut guard) => core::mem::take(&mut *guard),
-            Err(_) => Vec::new(),
-        }
     }
 }
 

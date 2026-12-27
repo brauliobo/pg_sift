@@ -3,15 +3,15 @@
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 
 /// Visibility map payload bytes per 8 KiB page (`BLCKSZ - MAXALIGN(SizeOfPageHeaderData)`).
-pub const SIFT_VM_MAPSIZE: usize = BLCKSZ - SIFT_PAGE_DATA_OFFSET;
+pub(crate) const SIFT_VM_MAPSIZE: usize = BLCKSZ - SIFT_PAGE_DATA_OFFSET;
 /// Number of virtual heap blocks per byte (2 bits per block).
-pub const SIFT_VM_BLOCKS_PER_BYTE: usize = 4;
+pub(crate) const SIFT_VM_BLOCKS_PER_BYTE: usize = 4;
 /// Number of virtual heap blocks per visibility-map page (`8168 * 4 == 32672`).
-pub const SIFT_VM_BLOCKS_PER_PAGE: usize = SIFT_VM_MAPSIZE * SIFT_VM_BLOCKS_PER_BYTE;
+pub(crate) const SIFT_VM_BLOCKS_PER_PAGE: usize = SIFT_VM_MAPSIZE * SIFT_VM_BLOCKS_PER_BYTE;
 /// Number of 64-bit little-endian words per visibility-map page (`8168 / 8 == 1021`).
-pub const SIFT_VM_WORDS_PER_PAGE: usize = SIFT_VM_MAPSIZE / 8;
+pub(crate) const SIFT_VM_WORDS_PER_PAGE: usize = SIFT_VM_MAPSIZE / 8;
 /// Valid visibility-map bit mask for one block (`VISIBILITYMAP_ALL_VISIBLE | VISIBILITYMAP_ALL_FROZEN`).
-pub const VM_VALID_BITS: u8 = 0x03;
+pub(crate) const VM_VALID_BITS: u8 = 0x03;
 
 /// Reads 64-bit little-endian word `word` from the visibility map page (`sift_vm_page_word`).
 #[inline]

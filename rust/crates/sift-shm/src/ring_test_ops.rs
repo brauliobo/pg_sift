@@ -3,7 +3,7 @@
 //! Safe Rust ring wraparound site tracker and walk verifier for `src/core/ring_test.c`.
 
 pub const RING_SITES_MAX: usize = 32;
-pub const RING_WALK_MAX_STEPS: u32 = 10_000_000;
+pub(crate) const RING_WALK_MAX_STEPS: u32 = 10_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RingSitesFull;

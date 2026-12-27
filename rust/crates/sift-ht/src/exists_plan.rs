@@ -2,21 +2,21 @@
 //! date-range disjointness, and main-dim uniqueness for EXISTS subplans (`src/agg/exists_plan.c`).
 
 /// Constants matching `agg/star/star.h`.
-pub const EX_MAX_DIMS: usize = 16;
+pub(crate) const EX_MAX_DIMS: usize = 16;
 pub const EX_J_INNER_EQUI: i32 = 1;
 pub const EX_J_LEFT_EQUI: i32 = 2;
-pub const EX_J_SEMI_EQUI: i32 = 3;
-pub const EX_J_ANTI_EQUI: i32 = 4;
+pub(crate) const EX_J_SEMI_EQUI: i32 = 3;
+pub(crate) const EX_J_ANTI_EQUI: i32 = 4;
 pub const EX_J_RANGE_SMALL: i32 = 5;
 pub const EX_J_RIGHT_EQUI: i32 = 6;
-pub const EX_J_FULL_EQUI: i32 = 7;
-pub const EX_J_RANGE_SEMI: i32 = 8;
-pub const EX_J_RANGE_ANTI: i32 = 9;
-pub const EX_J_RANGE_RIGHT: i32 = 10;
-pub const EX_J_RIGHT_ANTI: i32 = 11;
+pub(crate) const EX_J_FULL_EQUI: i32 = 7;
+pub(crate) const EX_J_RANGE_SEMI: i32 = 8;
+pub(crate) const EX_J_RANGE_ANTI: i32 = 9;
+pub(crate) const EX_J_RANGE_RIGHT: i32 = 10;
+pub(crate) const EX_J_RIGHT_ANTI: i32 = 11;
 
 /// RelOptInfo RTE kinds for `ex_classify_sub_rels`.
-pub const EX_REL_NONE: u8 = 0;
+pub(crate) const EX_REL_NONE: u8 = 0;
 pub const EX_REL_FUNC: u8 = 1;
 pub const EX_REL_LAT_SUBQ: u8 = 2;
 pub const EX_REL_PLAIN: u8 = 3;
@@ -107,7 +107,7 @@ pub struct ExMainDimIr {
 }
 
 #[inline]
-pub const fn ex_star_filters(mode: i32) -> bool {
+pub(crate) const fn ex_star_filters(mode: i32) -> bool {
     matches!(
         mode,
         EX_J_SEMI_EQUI | EX_J_ANTI_EQUI | EX_J_RANGE_SEMI | EX_J_RANGE_ANTI

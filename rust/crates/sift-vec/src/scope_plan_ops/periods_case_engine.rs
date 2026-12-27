@@ -38,7 +38,7 @@ const F_JSONB_BUILD_OBJECT_EMPTY: u32 = 3274;
 
 /// Parsed CASE expression with optional text->date cast and +/- interval shift.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct CaseShiftSpecRs {
+pub(crate) struct CaseShiftSpecRs {
     pub orig: u64,
     pub ce: u64,
     pub has_iv: bool,
@@ -236,7 +236,7 @@ fn case_expr_ok<H: PgAstHost>(
 }
 
 /// Matches `unwrap_case_expr` in `periods_case.c`.
-pub fn unwrap_case_expr<H: PgAstHost>(
+pub(crate) fn unwrap_case_expr<H: PgAstHost>(
     h: &H,
     p: u64,
     orig: u64,

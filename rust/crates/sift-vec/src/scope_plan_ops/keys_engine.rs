@@ -17,21 +17,21 @@ use super::{
 };
 
 /// Keys extension opcodes (`ext_cb`).
-pub const KY_PLAN_INFO: u32 = 100;
-pub const KY_AGG_KIND: u32 = 101;
-pub const KY_INDEX_COL: u32 = 102;
-pub const KY_SCALAR_DIM: u32 = 103;
-pub const KY_MEASURE_OF: u32 = 104;
-pub const KY_KEY_EQUALITY: u32 = 105;
-pub const KY_KEY_CODES: u32 = 106;
-pub const KY_PAIRS_ATTNO: u32 = 107;
-pub const KY_READS_OTHER: u32 = 108;
-pub const KY_PAIRS_PRED_OK: u32 = 109;
-pub const KY_REFUSE: u32 = 110;
-pub const KY_SET_KEY_EXPR: u32 = 111;
-pub const KY_CONST_DOUBLE: u32 = 112;
-pub const KY_BIN_CUT: u32 = 113;
-pub const KY_SCAN_BY_KEY_CHECK: u32 = 114;
+pub(crate) const KY_PLAN_INFO: u32 = 100;
+pub(crate) const KY_AGG_KIND: u32 = 101;
+pub(crate) const KY_INDEX_COL: u32 = 102;
+pub(crate) const KY_SCALAR_DIM: u32 = 103;
+pub(crate) const KY_MEASURE_OF: u32 = 104;
+pub(crate) const KY_KEY_EQUALITY: u32 = 105;
+pub(crate) const KY_KEY_CODES: u32 = 106;
+pub(crate) const KY_PAIRS_ATTNO: u32 = 107;
+pub(crate) const KY_READS_OTHER: u32 = 108;
+pub(crate) const KY_PAIRS_PRED_OK: u32 = 109;
+pub(crate) const KY_REFUSE: u32 = 110;
+pub(crate) const KY_SET_KEY_EXPR: u32 = 111;
+pub(crate) const KY_CONST_DOUBLE: u32 = 112;
+pub(crate) const KY_BIN_CUT: u32 = 113;
+pub(crate) const KY_SCAN_BY_KEY_CHECK: u32 = 114;
 
 /// Pure 6-bit bin-filter mask computation matching `sift_agg_scope_bin_filter`.
 ///
@@ -129,7 +129,7 @@ pub fn key_count_ok_pure(
 }
 
 /// Result of [`run_distinct_count`]: `(slot, fclause, vartype, aggtype)`.
-pub type DistinctCountOut = (i32, i32, u32, u32);
+pub(crate) type DistinctCountOut = (i32, i32, u32, u32);
 
 /// Matches `sift_agg_scope_distinct_count` returning `(slot, fclause, vartype, aggtype)`.
 pub fn run_distinct_count<H: PgAstHost>(

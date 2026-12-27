@@ -9,11 +9,11 @@ use sift_abi::pg::{BOOLOID, JSONBOID, NUMERICOID};
 
 /// Strategy and execution-stage constants verified against C headers by `rust-abi.py`.
 pub const BTLESS_STRAT: i32 = 1;
-pub const BTLESS_EQUAL_STRAT: i32 = 2;
+pub(crate) const BTLESS_EQUAL_STRAT: i32 = 2;
 pub const BTEQUAL_STRAT: i32 = 3;
-pub const BTGREATER_EQUAL_STRAT: i32 = 4;
+pub(crate) const BTGREATER_EQUAL_STRAT: i32 = 4;
 pub const BTGREATER_STRAT: i32 = 5;
-pub const BTMAX_STRAT: i32 = 5;
+pub(crate) const BTMAX_STRAT: i32 = 5;
 pub const COL_STRAT_NE: i32 = 6;
 pub const COL_STRAT_LIKE: i32 = 7;
 pub const COL_STRAT_NOT_LIKE: i32 = 9;
@@ -21,28 +21,25 @@ pub use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
 pub const SIFT_BQ_SCAN: i32 = 0;
 pub const SIFT_BQ_VX: i32 = 1;
 pub const SIFT_BQ_PGX: i32 = 5;
-pub const SIFT_BQ_HEAP: i32 = 6;
-pub const DATEVAL_NOBEGIN: i64 = i32::MIN as i64;
-pub const DT_NOBEGIN: i64 = i64::MIN;
 
 /// Module-local extension opcodes handled by `src/agg/plan/qual.c`.
-pub const QL_PLAN_FLAGS: u32 = 900;
-pub const QL_OPERAND_CHECK: u32 = 901;
-pub const QL_KEY_COL: u32 = 902;
-pub const QL_COMPARE_META: u32 = 903;
-pub const QL_MAKE_CMP: u32 = 904;
-pub const QL_MAKE_IN: u32 = 905;
-pub const QL_DOC_PRESENT: u32 = 906;
-pub const QL_NULL_TEST_BUILD: u32 = 907;
-pub const QL_JSON_TEXT: u32 = 908;
-pub const QL_BOOL_EQ: u32 = 909;
-pub const QL_RI_META: u32 = 911;
-pub const QL_INITPLAN_UNSAFE: u32 = 912;
-pub const QL_COMPILE_SETUP: u32 = 913;
-pub const QL_COMPILE_STEP: u32 = 914;
-pub const QL_COMPILE_FINAL: u32 = 915;
-pub const QL_CLAUSE_HELP: u32 = 916;
-pub const QL_BATCH_TRY: u32 = 917;
+pub(crate) const QL_PLAN_FLAGS: u32 = 900;
+pub(crate) const QL_OPERAND_CHECK: u32 = 901;
+pub(crate) const QL_KEY_COL: u32 = 902;
+pub(crate) const QL_COMPARE_META: u32 = 903;
+pub(crate) const QL_MAKE_CMP: u32 = 904;
+pub(crate) const QL_MAKE_IN: u32 = 905;
+pub(crate) const QL_DOC_PRESENT: u32 = 906;
+pub(crate) const QL_NULL_TEST_BUILD: u32 = 907;
+pub(crate) const QL_JSON_TEXT: u32 = 908;
+pub(crate) const QL_BOOL_EQ: u32 = 909;
+pub(crate) const QL_RI_META: u32 = 911;
+pub(crate) const QL_INITPLAN_UNSAFE: u32 = 912;
+pub(crate) const QL_COMPILE_SETUP: u32 = 913;
+pub(crate) const QL_COMPILE_STEP: u32 = 914;
+pub(crate) const QL_COMPILE_FINAL: u32 = 915;
+pub(crate) const QL_CLAUSE_HELP: u32 = 916;
+pub(crate) const QL_BATCH_TRY: u32 = 917;
 
 /// Input descriptor for [`decide_compare_strategy`].
 #[derive(Copy, Clone, Debug)]
@@ -464,7 +461,7 @@ fn qual_bool_column<H: PlanHost>(host: &H, p: u64, clause: u64) -> Result<u64, H
 }
 
 /// Safe-Rust implementation of `sift_agg_index_qual`.
-pub fn run_index_qual<H: PlanHost>(host: &H, p: u64, clause: u64) -> Result<u64, H::Error> {
+pub(crate) fn run_index_qual<H: PlanHost>(host: &H, p: u64, clause: u64) -> Result<u64, H::Error> {
     let pf = host.ext0(QL_PLAN_FLAGS, p, 0, 0)?;
     let is_table = (pf[0] & 1) != 0;
     let in_filter = (pf[0] & 2) != 0;
@@ -509,7 +506,7 @@ pub fn run_index_qual<H: PlanHost>(host: &H, p: u64, clause: u64) -> Result<u64,
 }
 
 /// Safe-Rust implementation of `sift_agg_conjuncts`.
-pub fn run_conjuncts<H: PlanHost>(host: &H, clause: u64) -> Result<u64, H::Error> {
+pub(crate) fn run_conjuncts<H: PlanHost>(host: &H, clause: u64) -> Result<u64, H::Error> {
     fn collect<H: PlanHost>(host: &H, c: u64, out: &mut Vec<u64>) -> Result<(), H::Error> {
         if c == 0 {
             return Ok(());
@@ -535,7 +532,7 @@ pub fn run_conjuncts<H: PlanHost>(host: &H, clause: u64) -> Result<u64, H::Error
 }
 
 /// Safe-Rust implementation of `sift_agg_guarded_qual`.
-pub fn run_guarded_qual<H: PlanHost>(
+pub(crate) fn run_guarded_qual<H: PlanHost>(
     host: &H,
     root: u64,
     rel: u64,
@@ -681,7 +678,7 @@ fn compile_clause<H: PlanHost>(
 }
 
 /// Safe-Rust implementation of `sift_agg_compile_quals`.
-pub fn run_compile_quals<H: PlanHost>(host: &H, p: u64) -> Result<bool, H::Error> {
+pub(crate) fn run_compile_quals<H: PlanHost>(host: &H, p: u64) -> Result<bool, H::Error> {
     let setup = host.ext0(QL_COMPILE_SETUP, p, 0, 0)?;
     if setup[0] == 0 {
         return Ok(false);

@@ -4,9 +4,9 @@ pub use crate::pg::FIRST_NORMAL_OID;
 use crate::pg::{TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR};
 use sift_host::SiftError;
 
-pub const SUBLINK_EXISTS: u64 = 0;
-pub const SUBLINK_ANY: u64 = 2;
-pub const PARAM_SUBLINK: u64 = 2;
+pub(crate) const SUBLINK_EXISTS: u64 = 0;
+pub(crate) const SUBLINK_ANY: u64 = 2;
+pub(crate) const PARAM_SUBLINK: u64 = 2;
 
 /// Abstract PG host over `Query` / `SubLink` / `OpExpr` / `Var` handles for `semi_plan.c`.
 pub trait SemiPlanHost {

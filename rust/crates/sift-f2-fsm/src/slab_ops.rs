@@ -21,16 +21,6 @@ use crate::wire::{
 
 const INVALID_BLK: u32 = BlockNo::INVALID.as_u32();
 
-/// Counter deltas produced by slab reclaim/trim/sparse-rehome operations.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct RecycleDeltas {
-    pub slabs_recycled: u64,
-    pub suffix_blocks_recycled: u64,
-    pub pages_recycled: u64,
-    pub sparse_pages_rehomed: u64,
-    pub dir_scans: u64,
-}
-
 /// Outcome of validating and mutating page buffers for one empty-slab drop.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct EmptyDropMutation {

@@ -15,14 +15,14 @@ use crate::pg_ast::{
 };
 
 /// Expression safety bitflags returned by `CteBarrierHost::expr_flags`.
-pub const BAR_F_VOLATILE: u32 = 1 << 0;
-pub const BAR_F_SUBPLANS: u32 = 1 << 1;
-pub const BAR_F_OUTER_REF: u32 = 1 << 2;
-pub const BAR_F_PARAM: u32 = 1 << 3;
-pub const BAR_F_PLANNER_REPL: u32 = 1 << 4;
-pub const BAR_F_MAY_RAISE: u32 = 1 << 5;
-pub const BAR_F_HAS_CONST: u32 = 1 << 6;
-pub const BAR_F_HAS_AGG: u32 = 1 << 7;
+pub(crate) const BAR_F_VOLATILE: u32 = 1 << 0;
+pub(crate) const BAR_F_SUBPLANS: u32 = 1 << 1;
+pub(crate) const BAR_F_OUTER_REF: u32 = 1 << 2;
+pub(crate) const BAR_F_PARAM: u32 = 1 << 3;
+pub(crate) const BAR_F_PLANNER_REPL: u32 = 1 << 4;
+pub(crate) const BAR_F_MAY_RAISE: u32 = 1 << 5;
+pub(crate) const BAR_F_HAS_CONST: u32 = 1 << 6;
+pub(crate) const BAR_F_HAS_AGG: u32 = 1 << 7;
 
 /// Decoded `OpExpr` / `ScalarArrayOpExpr` metadata for barrier checks.
 #[derive(Copy, Clone, Debug, Default)]

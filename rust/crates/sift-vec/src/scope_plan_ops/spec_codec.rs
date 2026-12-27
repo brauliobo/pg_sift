@@ -7,7 +7,7 @@
 use super::{LAYOUT_LC_STR_CAP, LAYOUT_MEAS_CAP, LOOKUP_MAX_KEYS, MAX_BIN_BANDS, MAX_LC_FILTERS};
 
 /// Header word count of the primary packed `ScopeSpec` integer list.
-pub const SPEC_HEADER_LEN: usize = 38;
+pub(crate) const SPEC_HEADER_LEN: usize = 38;
 
 /// Error returned when a packed `ScopeSpec` violates structural invariants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -217,19 +217,6 @@ impl ScopeSpecExtra {
             && self.nbin_bands == 0
             && !self.list_cube
     }
-
-    /// Number of trailing pointer lists in the outer `extra` PG `List` (`0`, `4`, `5`, or `6`).
-    pub fn extra_list_arity(&self) -> usize {
-        if self.is_empty() {
-            0
-        } else if self.list_cube {
-            6
-        } else if self.nbin_bands > 0 {
-            5
-        } else {
-            4
-        }
-    }
 }
 
 /// Encodes the primary `ints` list of `ScopeSpec` identically to `sift_agg_scope_spec_pack`.
@@ -303,7 +290,7 @@ pub fn pack_spec_ints(
 }
 
 /// Decoded primary `ScopeSpec` integer payload.
-pub type UnpackedPrimarySpec = (ScopeSpecHeader, Vec<i32>, Vec<i32>, Vec<SpecAggWire>);
+pub(crate) type UnpackedPrimarySpec = (ScopeSpecHeader, Vec<i32>, Vec<i32>, Vec<SpecAggWire>);
 
 /// Decodes and validates the primary `ints` list of `ScopeSpec`.
 pub fn unpack_spec_ints(ints: &[i32]) -> Result<UnpackedPrimarySpec, SpecCodecError> {

@@ -1,8 +1,7 @@
 pub const TIDB_OFFMASK_WORDS: usize = 8;
-pub const TIDB_MAX_OFFSET: usize = TIDB_OFFMASK_WORDS * 64;
+pub(crate) const TIDB_MAX_OFFSET: usize = TIDB_OFFMASK_WORDS * 64;
 pub const TIDP_ARRAY: u8 = 0;
 pub const TIDP_BITMAP: u8 = 1;
-pub const TIDP_LOSSY: u8 = 2;
 
 use sift_abi::hash::SIFT_FIB64;
 
@@ -40,12 +39,12 @@ pub trait TidBridgePageView: Copy {
 }
 
 #[inline]
-pub const fn tid_bloom_bit(blk: u32) -> u64 {
+pub(crate) const fn tid_bloom_bit(blk: u32) -> u64 {
     1u64 << (((blk as u64).wrapping_mul(SIFT_FIB64)) >> 58)
 }
 
 #[inline]
-pub const fn exact_before_mask(page_mask: &[u64], lossy_mask: &[u64], page: usize) -> u32 {
+pub(crate) const fn exact_before_mask(page_mask: &[u64], lossy_mask: &[u64], page: usize) -> u32 {
     let mut n = 0u32;
     let wi = page / 64;
     let mut w = 0usize;
@@ -64,7 +63,7 @@ pub fn find_sb<S: TidBridgeSbView>(sbs: &[S], sb: u32) -> Option<usize> {
 }
 
 /// Locates page index for `blk` inside finalized `sbs`.
-pub fn locate_page_idx<S: TidBridgeSbView>(
+pub(crate) fn locate_page_idx<S: TidBridgeSbView>(
     sbs: &[S],
     sb_shift: u32,
     blk: u32,
@@ -87,7 +86,7 @@ pub fn locate_page_idx<S: TidBridgeSbView>(
 }
 
 /// Tests whether `off` (1-based) is present in page `p`, returning its rank within the page.
-pub fn page_has_offset<P: TidBridgePageView>(
+pub(crate) fn page_has_offset<P: TidBridgePageView>(
     p: &P,
     array_pool: &[u16],
     bm_pool: &[[u64; TIDB_OFFMASK_WORDS]],
@@ -146,7 +145,7 @@ pub fn locate_tid<S: TidBridgeSbView, P: TidBridgePageView>(
 }
 
 /// Checks if any bit in `[lo, hi]` is set in `mask`.
-pub fn page_range_any(mask: &[u64], lo: u32, hi: u32) -> bool {
+pub(crate) fn page_range_any(mask: &[u64], lo: u32, hi: u32) -> bool {
     let mut p = lo;
     while p <= hi {
         let word = mask[(p / 64) as usize] >> (p & 63);

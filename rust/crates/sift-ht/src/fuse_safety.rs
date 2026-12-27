@@ -11,7 +11,7 @@ use sift_host::SiftError;
 pub const FS_OID_TEXT: u32 = 25;
 pub const FS_OID_FLOAT8: u32 = 701;
 pub const FS_OID_NUMERIC: u32 = 1700;
-pub const FS_OID_JSONB: u32 = 3802;
+pub(crate) const FS_OID_JSONB: u32 = 3802;
 
 pub const FS_AGG_SUM: u32 = 2;
 pub const FS_AGG_AVG: u32 = 3;
@@ -28,28 +28,28 @@ pub const FS_OID_FLOAT4: u32 = 700;
 pub const FS_AGG_SUM_DISTINCT: u32 = 18;
 pub const FS_AGG_AVG_DISTINCT: u32 = 19;
 
-pub const FS_E_UNNEST: u32 = 0;
+pub(crate) const FS_E_UNNEST: u32 = 0;
 pub const FS_E_RECORDSET: u32 = 1;
-pub const FS_E_PATH: u32 = 2;
-pub const FS_E_ELEMS_INT: u32 = 5;
-pub const FS_E_MEMBERS: u32 = 6;
+pub(crate) const FS_E_PATH: u32 = 2;
+pub(crate) const FS_E_ELEMS_INT: u32 = 5;
+pub(crate) const FS_E_MEMBERS: u32 = 6;
 pub const FS_E_EACH: u32 = 7;
 
-pub const FS_V_TEXT: u32 = 1;
+pub(crate) const FS_V_TEXT: u32 = 1;
 pub const FS_V_CAST: u32 = 3;
-pub const FS_V_NUMBER: u32 = 4;
+pub(crate) const FS_V_NUMBER: u32 = 4;
 
 pub const FS_PATHS_DONE: u8 = 0x01;
 pub const FS_PATHS_F8_BOUNDED: u8 = 0x02;
 pub const FS_PATHS_EXACT_OK: u8 = 0x04;
-pub const FS_PATHS_UNNEST_RAISE: u8 = 0x08;
-pub const FS_PATHS_OTHER_RAISE: u8 = 0x10;
-pub const FS_PATHS_FAIL: u8 = 0x20;
+pub(crate) const FS_PATHS_UNNEST_RAISE: u8 = 0x08;
+pub(crate) const FS_PATHS_OTHER_RAISE: u8 = 0x10;
+pub(crate) const FS_PATHS_FAIL: u8 = 0x20;
 
 pub const FS_RAISE_DATE: u8 = 0x01;
 pub const FS_RAISE_OVF: u8 = 0x02;
 pub const FS_RAISE_UNNEST: u8 = 0x04;
-pub const FS_RAISE_OTHER: u8 = 0x08;
+pub(crate) const FS_RAISE_OTHER: u8 = 0x08;
 
 /// Compact `SiftAggCol` IR.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -157,7 +157,7 @@ impl FuseBoundsState {
         }
     }
 
-    pub const fn from_flags(flags: u8, other_raise_in: bool) -> Self {
+    pub(crate) const fn from_flags(flags: u8, other_raise_in: bool) -> Self {
         Self {
             ok: (flags & FS_PATHS_FAIL) == 0,
             col_f8: false,
@@ -651,28 +651,6 @@ pub fn fuse_run_const_params<H: FuseSafetyHost>(
         }
     }
     Ok(arm_ext.iter().all(|p| const_params.contains(p)))
-}
-
-/// Evaluates `gen_agg_raises` decision for one PG `Aggref` given extracted flags.
-#[inline]
-pub const fn fuse_gen_agg_raises(
-    expr_or_sort_raises: bool,
-    is_string_agg: bool,
-    is_pct_osa_1arg: bool,
-    pct_const_ok: bool,
-    pct_val: f64,
-    aggref_raises: bool,
-) -> bool {
-    if expr_or_sort_raises {
-        return true;
-    }
-    if is_string_agg {
-        return false;
-    }
-    if is_pct_osa_1arg && pct_const_ok && pct_val.is_finite() && pct_val >= 0.0 && pct_val <= 1.0 {
-        return false;
-    }
-    aggref_raises
 }
 
 /// Evaluates `sift_agg_fuse_cursor_exec`.

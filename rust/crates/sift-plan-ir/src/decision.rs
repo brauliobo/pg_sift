@@ -38,12 +38,6 @@ impl PlanDecision {
         }
         self.actions.push(action);
     }
-
-    pub fn has_custom_path(&self) -> bool {
-        self.actions
-            .iter()
-            .any(|a| matches!(a, PlanAction::AddCustomPath(_)))
-    }
 }
 
 /// Top-level action materialized by `host_pg/plan_emit.c`.

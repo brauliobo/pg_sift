@@ -3,8 +3,8 @@
 //! and crash-safe restart recovery matching `src/col/f2/tier/nvmeseg.{h,c}`.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use crate::crypto::crc32c_extend;
@@ -15,7 +15,7 @@ pub const CHUNK_MAGIC: u32 = 0x4B43_4653;
 /// Magic for NVMe segment header (`"SNVM"`).
 pub const NVME_SEG_MAGIC: u32 = 0x534E_564D;
 /// Magic for NVMe segment footer (`"SNVF"`).
-pub const NVME_FTR_MAGIC: u32 = 0x534E_5646;
+pub(crate) const NVME_FTR_MAGIC: u32 = 0x534E_5646;
 /// NVMe segment wire format version.
 pub const NVME_SEG_VERSION: u16 = 1;
 /// 64 KiB alignment unit (`SIFT_NVME_SEG_UNIT`).
@@ -25,7 +25,7 @@ pub const NVME_SEG_MAX_ENTRIES: u32 = 4096;
 /// Minimum target segment size (128 KiB).
 pub const NVME_SEG_MIN_BYTES: u32 = 2 * NVME_SEG_UNIT;
 /// Maximum target segment size (16 MiB).
-pub const NVME_SEG_MAX_BYTES: u32 = 16 << 20;
+pub(crate) const NVME_SEG_MAX_BYTES: u32 = 16 << 20;
 
 /// 8-byte per-chunk trailer (`ChunkTrailer` in `cache_int.h`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -248,7 +248,7 @@ impl NvmeSegFooter {
 
 /// Location of a chunk inside a persistent NVMe segment (`SiftFcLoc`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct NvmeChunkLoc {
+pub(crate) struct NvmeChunkLoc {
     pub bytes: u32,
     pub seg_id: u32,
     pub seg_off: u32,
@@ -280,6 +280,7 @@ struct SegMeta {
 
 /// Crash-safe persistent multi-64 KiB NVMe segment cache with LRU segment eviction.
 #[derive(Debug)]
+#[allow(dead_code)]
 pub struct NvmeSegCache {
     dir: PathBuf,
     budget_bytes: u64,
@@ -341,10 +342,6 @@ impl NvmeSegCache {
 
     pub fn stats(&self) -> NvmeSegStats {
         self.stats
-    }
-
-    pub fn segment_ids(&self) -> Vec<u32> {
-        self.segments.keys().copied().collect()
     }
 
     pub fn contains(&self, hi: u64, lo: u64, idx: u32) -> bool {
@@ -520,191 +517,6 @@ impl NvmeSegCache {
             }
             self.recompute_resident();
         }
-    }
-
-    /// Stores a chunk into the active NVMe segment (rolling segments as needed).
-    pub fn store_chunk(
-        &mut self,
-        hi: u64,
-        lo: u64,
-        idx: u32,
-        payload: &[u8],
-    ) -> TierResult<NvmeChunkLoc> {
-        let bytes = u32::try_from(payload.len())
-            .map_err(|_| TierError::too_large("NVMe chunk payload exceeds u32"))?;
-        let crc = crc32c_extend(0, payload);
-        let trailer = ChunkTrailer {
-            crc32c: crc,
-            magic: CHUNK_MAGIC,
-        };
-
-        let mut seg_id = self.active_seg;
-        let mut loaded: Option<(NvmeSegHeader, Vec<NvmeSegEntry>)> = None;
-        if seg_id > 0 {
-            let path = self.seg_path(seg_id);
-            if let Some((hdr, entries, _)) = Self::load_seg_index(&path, seg_id) {
-                let need = hdr.data_end
-                    + u64::from(bytes)
-                    + ChunkTrailer::WIRE_SIZE as u64
-                    + (u64::from(hdr.index_count) + 1) * NvmeSegEntry::WIRE_SIZE as u64
-                    + NvmeSegFooter::WIRE_SIZE as u64;
-                if hdr.index_count < NVME_SEG_MAX_ENTRIES
-                    && (need <= u64::from(self.target_seg_bytes) || hdr.index_count == 0)
-                {
-                    loaded = Some((hdr, entries));
-                } else {
-                    seg_id = 0;
-                }
-            } else {
-                self.drop_segment(seg_id);
-                seg_id = 0;
-            }
-        }
-
-        let (mut hdr, mut entries, mut file) = if let Some((h, e)) = loaded {
-            let f = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(self.seg_path(seg_id))?;
-            (h, e, f)
-        } else {
-            seg_id = self.next_seg;
-            self.next_seg = self.next_seg.wrapping_add(1).max(1);
-            let f = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(self.seg_path(seg_id))?;
-            let h = NvmeSegHeader {
-                magic: NVME_SEG_MAGIC,
-                version: NVME_SEG_VERSION,
-                hdr_size: NvmeSegHeader::WIRE_SIZE as u16,
-                seg_id,
-                flags: 0,
-                data_end: NvmeSegHeader::WIRE_SIZE as u64,
-                index_off: NvmeSegHeader::WIRE_SIZE as u64,
-                index_count: 0,
-                index_crc32c: 0,
-                created_ns: 0,
-                total_payload_bytes: 0,
-                pad: [0, 0],
-                hdr_crc32c: 0,
-            };
-            (h, Vec::new(), f)
-        };
-
-        let rec_off = hdr.data_end as u32;
-        entries.push(NvmeSegEntry {
-            hash_hi: hi,
-            hash_lo: lo,
-            idx,
-            off: rec_off,
-            bytes,
-            payload_crc32c: crc,
-            pad: 0,
-        });
-
-        let (raw_entries, ftr) = hdr.finalize_segment(rec_off, bytes, &entries);
-
-        file.seek(SeekFrom::Start(u64::from(rec_off)))?;
-        file.write_all(payload)?;
-        file.write_all(&trailer.encode())?;
-        file.write_all(&raw_entries)?;
-        file.write_all(&ftr.encode())?;
-        file.seek(SeekFrom::Start(0))?;
-        file.write_all(&hdr.encode())?;
-        file.sync_data()?;
-        let file_bytes = file.metadata()?.len();
-
-        let loc = NvmeChunkLoc {
-            bytes,
-            seg_id,
-            seg_off: rec_off,
-            payload_crc: crc,
-        };
-        let key = (hi, lo, idx);
-        self.chunks.insert(key, loc);
-        self.clock += 1;
-        let meta = self.segments.entry(seg_id).or_insert_with(|| SegMeta {
-            file_bytes: 0,
-            last_used: self.clock,
-            keys: Vec::new(),
-        });
-        meta.file_bytes = file_bytes;
-        meta.last_used = self.clock;
-        if !meta.keys.contains(&key) {
-            meta.keys.push(key);
-        }
-        self.active_seg = seg_id;
-        self.stats.stores += 1;
-        self.recompute_resident();
-        self.evict_for_budget(seg_id);
-        Ok(loc)
-    }
-
-    /// Reads `[from .. from + len)` from a cached chunk, verifying its trailer
-    /// magic and full payload CRC32C. Returns `Ok(None)` on cache miss or
-    /// corrupted on-disk segment (evicting the corrupt chunk).
-    pub fn read_chunk(
-        &mut self,
-        hi: u64,
-        lo: u64,
-        idx: u32,
-        from: u32,
-        len: u32,
-    ) -> TierResult<Option<Vec<u8>>> {
-        let key = (hi, lo, idx);
-        let Some(&loc) = self.chunks.get(&key) else {
-            self.stats.misses += 1;
-            return Ok(None);
-        };
-        if u64::from(from) + u64::from(len) > u64::from(loc.bytes) {
-            return Err(TierError::arg("read slice exceeds NVMe chunk length"));
-        }
-        let path = self.seg_path(loc.seg_id);
-        let Ok(mut file) = File::open(&path) else {
-            self.chunks.remove(&key);
-            self.recompute_resident();
-            self.stats.misses += 1;
-            return Ok(None);
-        };
-        let mut full = vec![0u8; loc.bytes as usize];
-        let mut tr_buf = [0u8; ChunkTrailer::WIRE_SIZE];
-        let read_ok = file
-            .seek(SeekFrom::Start(u64::from(loc.seg_off)))
-            .and_then(|_| file.read_exact(&mut full))
-            .and_then(|()| file.read_exact(&mut tr_buf))
-            .is_ok();
-        let valid = read_ok
-            && ChunkTrailer::decode(&tr_buf).is_ok_and(|t| {
-                t.magic == CHUNK_MAGIC
-                    && t.crc32c == loc.payload_crc
-                    && crc32c_extend(0, &full) == loc.payload_crc
-            });
-        if !valid {
-            self.chunks.remove(&key);
-            self.recompute_resident();
-            self.stats.misses += 1;
-            return Ok(None);
-        }
-        self.clock += 1;
-        if let Some(meta) = self.segments.get_mut(&loc.seg_id) {
-            meta.last_used = self.clock;
-        }
-        self.stats.hits += 1;
-        let s = from as usize;
-        let e = s + len as usize;
-        Ok(Some(full[s..e].to_vec()))
-    }
-
-    /// Removes a chunk from the in-memory index (`forget`).
-    pub fn remove_chunk(&mut self, hi: u64, lo: u64, idx: u32) -> bool {
-        let removed = self.chunks.remove(&(hi, lo, idx)).is_some();
-        if removed {
-            self.recompute_resident();
-        }
-        removed
     }
 }
 

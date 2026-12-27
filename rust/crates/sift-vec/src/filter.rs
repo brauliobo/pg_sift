@@ -4,25 +4,19 @@
 //! Mirrors `src/agg/filter/{eval.h,eval.c,pivot.h,pivot.c}` and re-exports
 //! adaptive non-raising conjunct ordering from [`crate::adapt`].
 
-use sift_host::SiftError;
 use sift_shred::LikePattern;
 use sift_simd::{agg as simd_agg, popcount_u64};
 
 pub use crate::adapt::{
     AFILT_ALPHA, AFILT_EPOCH, AFILT_EXPLORE, AFILT_HYSTERESIS, AFILT_SAMPLE, AFILT_W_IO_COLD,
-    AFILT_W_IO_WARM, AFILT_WARMUP, AFILT_WINDOW, AdaptiveFilter, ConjunctInit, ConjunctState,
-    CostClass, cost_class_ns,
+    AFILT_W_IO_WARM, AFILT_WARMUP, AFILT_WINDOW, CostClass, cost_class_ns,
 };
-use crate::batch::{BatchCol, FilterProofMask};
 use crate::float_ord::f8_cmp;
 use crate::inset::{INSET_DICT_LUT_MAX, InSet, eval_lut_u32};
 pub use crate::pivot::{FilterPivot, PIVOT_MAX_FILTERS, pivot_transpose64};
 use crate::vec::{
     BitMask2048, ColData, ColVec, STRVIEW_INLINE_MAX, StrView, VEC_LEN, vec_word_count,
 };
-
-/// Maximum predicates per static clause (`SIFT_CLAUSE_MAX_PREDS`).
-pub const CLAUSE_MAX_PREDS: usize = 16;
 
 /// Predicate operator mirroring `SiftPredOp` in `src/agg/filter/ffi.h`.
 #[repr(u8)]
@@ -44,7 +38,7 @@ pub enum PredOp {
 
 impl PredOp {
     #[inline]
-    pub const fn as_simd_cmp(self) -> Option<simd_agg::CmpOp> {
+    pub(crate) const fn as_simd_cmp(self) -> Option<simd_agg::CmpOp> {
         match self {
             Self::Eq => Some(simd_agg::CmpOp::Eq),
             Self::Ne => Some(simd_agg::CmpOp::Ne),
@@ -96,66 +90,6 @@ pub struct FilterPred {
 }
 
 impl FilterPred {
-    pub const fn cmp_i64(col: usize, op: PredOp, val: i64) -> Self {
-        Self {
-            op,
-            group: 0,
-            col,
-            rhs: PredConst::Int(val),
-            may_raise: false,
-        }
-    }
-
-    pub const fn cmp_f64(col: usize, op: PredOp, val: f64) -> Self {
-        Self {
-            op,
-            group: 0,
-            col,
-            rhs: PredConst::F64(val),
-            may_raise: false,
-        }
-    }
-
-    pub const fn cmp_i128(col: usize, op: PredOp, val: i128) -> Self {
-        Self {
-            op,
-            group: 0,
-            col,
-            rhs: PredConst::I128(val),
-            may_raise: false,
-        }
-    }
-
-    pub fn cmp_str(col: usize, op: PredOp, bytes: impl Into<Vec<u8>>) -> Self {
-        Self {
-            op,
-            group: 0,
-            col,
-            rhs: PredConst::Str(bytes.into()),
-            may_raise: false,
-        }
-    }
-
-    pub const fn in_set(col: usize, set: InSet) -> Self {
-        Self {
-            op: PredOp::In,
-            group: 0,
-            col,
-            rhs: PredConst::InSet(set),
-            may_raise: false,
-        }
-    }
-
-    pub const fn not_in_set(col: usize, set: InSet) -> Self {
-        Self {
-            op: PredOp::NotIn,
-            group: 0,
-            col,
-            rhs: PredConst::InSet(set),
-            may_raise: false,
-        }
-    }
-
     pub const fn is_null(col: usize) -> Self {
         Self {
             op: PredOp::IsNull,
@@ -164,48 +98,6 @@ impl FilterPred {
             rhs: PredConst::None,
             may_raise: false,
         }
-    }
-
-    pub const fn not_null(col: usize) -> Self {
-        Self {
-            op: PredOp::NotNull,
-            group: 0,
-            col,
-            rhs: PredConst::None,
-            may_raise: false,
-        }
-    }
-
-    pub fn like(col: usize, pattern: &str) -> Result<Self, SiftError> {
-        Ok(Self {
-            op: PredOp::Like,
-            group: 0,
-            col,
-            rhs: PredConst::Like(LikePattern::compile_like(pattern)?),
-            may_raise: false,
-        })
-    }
-
-    pub fn ilike(col: usize, pattern: &str) -> Result<Self, SiftError> {
-        Ok(Self {
-            op: PredOp::ILike,
-            group: 0,
-            col,
-            rhs: PredConst::Like(LikePattern::compile_ilike(pattern)?),
-            may_raise: false,
-        })
-    }
-
-    #[inline]
-    pub const fn in_or_group(mut self, group: u32) -> Self {
-        self.group = group;
-        self
-    }
-
-    #[inline]
-    pub const fn with_may_raise(mut self, may_raise: bool) -> Self {
-        self.may_raise = may_raise;
-        self
     }
 }
 
@@ -230,11 +122,6 @@ impl FilterClause {
         self.preds.iter().any(|p| p.col == col)
     }
 
-    #[inline]
-    pub fn has_raising_pred(&self) -> bool {
-        self.preds.iter().any(|p| p.may_raise)
-    }
-
     /// Evaluates the clause over `0..n_raw`, returning a bitmap of rows where the clause
     /// evaluates to 3VL `TRUE` (`sift_clause_eval`). Bits `>= n_raw` are guaranteed zero.
     pub fn eval(
@@ -245,165 +132,6 @@ impl FilterClause {
     ) -> BitMask2048 {
         eval_pred_slice(&self.preds, cols, n_raw, active)
     }
-
-    /// Evaluates the clause over `BatchCol` slots, refusing any `ElidedByZoneProof`
-    /// column read by the clause with an invariant error.
-    pub fn eval_batch_cols(
-        &self,
-        cols: &[BatchCol<'_>],
-        n_raw: u16,
-        active: Option<&BitMask2048>,
-    ) -> Result<BitMask2048, SiftError> {
-        let mut ready = Vec::with_capacity(cols.len());
-        for (idx, bc) in cols.iter().enumerate() {
-            if self.reads(idx) {
-                ready.push(*bc.require_ready()?);
-            } else if let Some(v) = bc.as_ready() {
-                ready.push(*v);
-            } else {
-                ready.push(ColVec::all_valid(
-                    ColData::Const(crate::vec::ConstVal::Null),
-                    0,
-                ));
-            }
-        }
-        Ok(self.eval(&ready, n_raw, active))
-    }
-
-    /// Computes the exact bitmask of rows in `active` that reach predicate `pred_idx`
-    /// under PostgreSQL's left-to-right 3VL evaluation order (`sift_clause_pred_reach`):
-    /// - All preceding conjuncts and preceding OR groups must be `TRUE`.
-    /// - All preceding arms of `pred_idx`'s own OR group must be `NOT TRUE` (`FALSE` or `NULL`).
-    pub fn pred_reach(
-        &self,
-        pred_idx: usize,
-        cols: &[ColVec<'_>],
-        n_raw: u16,
-        active: Option<&BitMask2048>,
-    ) -> BitMask2048 {
-        clause_pred_reach(self, pred_idx, cols, n_raw, active)
-    }
-}
-
-/// Free-function alias for [`FilterClause::pred_reach`] (`sift_clause_pred_reach`).
-pub fn clause_pred_reach(
-    clause: &FilterClause,
-    pred_idx: usize,
-    cols: &[ColVec<'_>],
-    n_raw: u16,
-    active: Option<&BitMask2048>,
-) -> BitMask2048 {
-    let n = n_raw.min(VEC_LEN as u16);
-    if pred_idx >= clause.preds.len() {
-        return BitMask2048::ZERO;
-    }
-    let nw = vec_word_count(n);
-    let mut group_start = pred_idx;
-    let grp = clause.preds[pred_idx].group;
-    if grp != 0 {
-        while group_start > 0 && clause.preds[group_start - 1].group == grp {
-            group_start -= 1;
-        }
-    }
-
-    let mut out = if group_start == 0 {
-        init_active_mask(n, active)
-    } else {
-        eval_pred_slice(&clause.preds[..group_start], cols, n, active)
-    };
-
-    if group_start < pred_idx {
-        let or_true = eval_pred_slice(&clause.preds[group_start..pred_idx], cols, n, Some(&out));
-        for w in 0..nw {
-            out.words[w] &= !or_true.words[w];
-        }
-        out.mask_tail(n);
-    }
-    out
-}
-
-/// First row and predicate that would raise an error under PostgreSQL's
-/// row-major left-to-right 3VL short-circuit semantics.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct FirstRaise {
-    pub row: u16,
-    pub pred_idx: usize,
-    pub col: usize,
-}
-
-/// Checks per-column `raise_masks` against `clause` using exact `clause_pred_reach()`,
-/// returning the earliest `(row, pred_idx)` that actually reaches a raising predicate.
-///
-/// Short-circuited rows (eliminated by an earlier `FALSE`/`NULL` conjunct or an earlier
-/// `TRUE` OR arm) are excluded and never trigger a raise.
-pub fn check_clause_raises(
-    clause: &FilterClause,
-    cols: &[ColVec<'_>],
-    col_raise_masks: &[Option<&BitMask2048>],
-    n_raw: u16,
-    active: Option<&BitMask2048>,
-) -> Option<FirstRaise> {
-    let n = n_raw.min(VEC_LEN as u16);
-    let mut best: Option<FirstRaise> = None;
-
-    for (pred_idx, pred) in clause.preds.iter().enumerate() {
-        let Some(raise_mask) = col_raise_masks.get(pred.col).and_then(|&m| m) else {
-            continue;
-        };
-        if raise_mask.is_empty() {
-            continue;
-        }
-        let mut reached = clause_pred_reach(clause, pred_idx, cols, n, active);
-        if reached.bitand_assign(raise_mask, n) == 0 {
-            continue;
-        }
-        if let Some(row) = reached.iter_ones(n).next() {
-            let better = match best {
-                None => true,
-                Some(prev) => row < prev.row,
-            };
-            if better {
-                best = Some(FirstRaise {
-                    row,
-                    pred_idx,
-                    col: pred.col,
-                });
-            }
-        }
-    }
-    best
-}
-
-/// Unions rows of `active` passing any clause in `gates`, copying `active` directly
-/// if `gates` intersects `all_true` (`sift_clause_union_rows`).
-pub fn clause_union_rows(
-    clauses: &[FilterClause],
-    cols: &[ColVec<'_>],
-    n_raw: u16,
-    active: &BitMask2048,
-    mut gates: u64,
-    all_true: FilterProofMask,
-) -> BitMask2048 {
-    let n = n_raw.min(VEC_LEN as u16);
-    if all_true.intersects(gates) {
-        let mut copy = *active;
-        copy.mask_tail(n);
-        return copy;
-    }
-    let nw = vec_word_count(n);
-    let mut out = BitMask2048::ZERO;
-    while gates != 0 {
-        let idx = gates.trailing_zeros() as usize;
-        gates &= gates - 1;
-        if let Some(clause) = clauses.get(idx) {
-            let bits = clause.eval(cols, n, Some(active));
-            for w in 0..nw {
-                out.words[w] |= bits.words[w] & active.words[w];
-            }
-        }
-    }
-    out.mask_tail(n);
-    out
 }
 
 fn init_active_mask(n_raw: u16, active: Option<&BitMask2048>) -> BitMask2048 {

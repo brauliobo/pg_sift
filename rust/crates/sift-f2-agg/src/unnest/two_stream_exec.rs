@@ -10,7 +10,7 @@ pub use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID
 use sift_abi::hash::SIFT_FIB64;
 
 #[inline]
-pub const fn mix64(mut x: u64) -> u64 {
+pub(crate) const fn mix64(mut x: u64) -> u64 {
     x = x.wrapping_add(SIFT_FIB64);
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
@@ -20,7 +20,7 @@ pub const fn mix64(mut x: u64) -> u64 {
 pub use sift_abi::hash::fmix64;
 
 #[inline]
-pub const fn fold64(a: u64, b: u64) -> u64 {
+pub(crate) const fn fold64(a: u64, b: u64) -> u64 {
     a.rotate_left(5).wrapping_mul(SIFT_FIB64) ^ b
 }
 
@@ -35,7 +35,7 @@ pub const fn is_outer_fixed_type(t: u32) -> bool {
 }
 
 /// Computes `spine_key_hash` matching `two_stream_spine.c`.
-pub fn spine_key_hash(vals: &[i64], valid: u32) -> u64 {
+pub(crate) fn spine_key_hash(vals: &[i64], valid: u32) -> u64 {
     let mut h = mix64(u64::from(valid));
     for (s, &v) in vals.iter().enumerate() {
         let word = if ((valid >> s) & 1) != 0 {

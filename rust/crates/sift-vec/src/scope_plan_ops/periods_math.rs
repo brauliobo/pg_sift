@@ -13,8 +13,8 @@ pub const PG_DATE_NOEND: i32 = i32::MAX;
 pub const PG_TS_NOBEGIN: i64 = i64::MIN;
 pub const PG_TS_NOEND: i64 = i64::MAX;
 pub const PG_USECS_PER_DAY: i64 = 86_400_000_000;
-pub const PG_POSTGRES_EPOCH_JDATE: i32 = 2_451_545;
-pub const PG_DATE_END_JULIAN: i32 = 2_147_483_494;
+pub(crate) const PG_POSTGRES_EPOCH_JDATE: i32 = 2_451_545;
+pub(crate) const PG_DATE_END_JULIAN: i32 = 2_147_483_494;
 pub const PG_MIN_TIMESTAMP: i64 = -211_813_488_000_000_000;
 pub const PG_END_TIMESTAMP: i64 = 9_223_371_331_200_000_000;
 
@@ -82,7 +82,7 @@ pub const fn step_bound(time_type: u32, val: i64, delta: i32) -> Option<i64> {
 }
 
 /// Orders two time values of `time_type` (`DATE` compares as `i32`, timestamps as `i64`).
-pub const fn cmp_time(time_type: u32, a: i64, b: i64) -> i32 {
+pub(crate) const fn cmp_time(time_type: u32, a: i64, b: i64) -> i32 {
     if time_type == OID_DATE {
         let x = a as i32;
         let y = b as i32;
@@ -159,7 +159,7 @@ pub const fn span_before(a: TimeSpan, b: TimeSpan, time_type: u32) -> bool {
 }
 
 /// Matches `all_above` in `periods.c`.
-pub const fn span_all_above(s: TimeSpan, c_val: i64, strict: bool, time_type: u32) -> bool {
+pub(crate) const fn span_all_above(s: TimeSpan, c_val: i64, strict: bool, time_type: u32) -> bool {
     if !s.lo.has {
         return false;
     }
@@ -168,7 +168,7 @@ pub const fn span_all_above(s: TimeSpan, c_val: i64, strict: bool, time_type: u3
 }
 
 /// Matches `all_below` in `periods.c`.
-pub const fn span_all_below(s: TimeSpan, c_val: i64, strict: bool, time_type: u32) -> bool {
+pub(crate) const fn span_all_below(s: TimeSpan, c_val: i64, strict: bool, time_type: u32) -> bool {
     if !s.hi.has {
         return false;
     }

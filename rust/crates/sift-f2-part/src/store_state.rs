@@ -7,13 +7,13 @@
 
 pub const STORE_XACT_MAX: usize = 8;
 pub const JPATH_CACHE_SLOTS: usize = 64;
-pub const FNV1A_OFFSET_BASIS: u64 = 14_695_981_039_346_656_037;
-pub const FNV1A_PRIME: u64 = 1_099_511_628_211;
-pub const SIFT_PAGE_PAYLOAD_BYTES: u64 = 8152;
+pub(crate) const FNV1A_OFFSET_BASIS: u64 = 14_695_981_039_346_656_037;
+pub(crate) const FNV1A_PRIME: u64 = 1_099_511_628_211;
+pub(crate) const SIFT_PAGE_PAYLOAD_BYTES: u64 = 8152;
 
 /// One step of FNV-1a 64-bit mixing (`fnv_u64` in `store.c`).
 #[inline]
-pub const fn fnv_u64(h: u64, v: u64) -> u64 {
+pub(crate) const fn fnv_u64(h: u64, v: u64) -> u64 {
     (h ^ v).wrapping_mul(FNV1A_PRIME)
 }
 

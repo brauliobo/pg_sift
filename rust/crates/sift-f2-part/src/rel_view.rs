@@ -18,7 +18,6 @@ const CELL_STR: i32 = 2;
 const CELL_F8: i32 = 3;
 
 const COLK_SCALAR: u8 = 1;
-const COLK_GROUP: u8 = 2;
 
 const COLT_BOOL: u8 = 1;
 const COLT_NUMERIC: u8 = 7;
@@ -41,13 +40,11 @@ const CHINT_ASTEXT: u8 = 0x80;
 
 const COLTAG_UNKNOWN: u8 = 0;
 const COLTAG_STRING: u8 = 1;
-const COLTAG_OBJECT: u8 = 4;
 const COLTAG_ARRAY: u8 = 5;
 const COLTAG_JNULL: u8 = 7;
 const COLTAG_UNSURE: u8 = 8;
 
 use sift_abi::pg::USECS_PER_DAY;
-const GRANULE_ROWS: i64 = 8192;
 const GRANULE_MAGIC: u32 = 0x4752_4E32;
 
 const MASK_ALL_ONE: i32 = 1;
@@ -135,7 +132,7 @@ pub fn def_map_key(parent: i16, path: &[u8]) -> bool {
 
 /// Checks whether a leaf is a manifest time-bound candidate (`is_time_leaf`).
 #[inline]
-pub const fn is_time_leaf(
+pub(crate) const fn is_time_leaf(
     path_empty: bool,
     store: u8,
     lanes: u8,
@@ -301,38 +298,6 @@ pub const fn cell_tag(isnull: bool, overflow: bool, tag: u8) -> u8 {
     }
 }
 
-/// Finds shredded groups with `count > GRANULE_ROWS`, returning `(group_idx, new_tag)`
-/// pairs (`sift_f2_overflow_large_groups` in `src/col/f2/rel.c`).
-pub fn find_overflow_groups(
-    kinds: &[u8],
-    parents: &[i16],
-    is_map_key: &[bool],
-    isnull: &[bool],
-    counts: &[i64],
-) -> Vec<(usize, u8)> {
-    let ncols = kinds
-        .len()
-        .min(parents.len())
-        .min(is_map_key.len())
-        .min(isnull.len())
-        .min(counts.len());
-    let mut out = Vec::new();
-    for g in 0..ncols {
-        if isnull[g] || kinds[g] != COLK_GROUP || counts[g] <= GRANULE_ROWS {
-            continue;
-        }
-        let mut tag = COLTAG_ARRAY;
-        for c in (g + 1)..ncols {
-            if parents[c] == g as i16 && is_map_key[c] {
-                tag = COLTAG_OBJECT;
-                break;
-            }
-        }
-        out.push((g, tag));
-    }
-    out
-}
-
 /// Expands a key-present vector mask (`SiftMaskState`) into `dst[0..cnt]` (`view.c`).
 pub fn expand_keyp_mask(state: i32, mask: &[u64], cnt: usize, dst: &mut [bool]) {
     let n = cnt.min(dst.len());
@@ -376,7 +341,7 @@ pub fn collect_exc_rows(isnull: &[bool], tags: &[u8]) -> Vec<u32> {
 
 /// Maps `SiftChunkRef.enc` to the 5-bucket codec class (`f2_codec_class`).
 #[inline]
-pub const fn chunk_codec_class(enc: u16) -> usize {
+pub(crate) const fn chunk_codec_class(enc: u16) -> usize {
     match enc & 0x00FF {
         4 | 9 => 0,
         2 | 3 => 1,
@@ -417,33 +382,6 @@ pub fn plan_granule_hdr_ranges_gdir(
         }
         out.push(ByteRange {
             off: sec_off.saturating_add(gd.data_off),
-            len: hdrlen,
-            dst_off: (g as u32).saturating_mul(hdrlen),
-        });
-    }
-    Ok(out)
-}
-
-/// Plans `SiftByteRange` entries to read granule headers (`sift_f2_part_chunk_refs`).
-/// Returns `Err(bad_granule_id)` if any granule lies outside `SEC_GRANULES`.
-pub fn plan_granule_hdr_ranges(
-    data_offs: &[u64],
-    data_lens: &[u32],
-    has_sec: bool,
-    sec_off: u64,
-    sec_len: u64,
-    hdrlen: u32,
-) -> Result<Vec<ByteRange>, u32> {
-    let ng = data_offs.len().min(data_lens.len());
-    let mut out = Vec::with_capacity(ng);
-    for g in 0..ng {
-        let off = data_offs[g];
-        let dlen = data_lens[g];
-        if !has_sec || off.saturating_add(u64::from(hdrlen)) > sec_len || hdrlen > dlen {
-            return Err(g as u32);
-        }
-        out.push(ByteRange {
-            off: sec_off.saturating_add(off),
             len: hdrlen,
             dst_off: (g as u32).saturating_mul(hdrlen),
         });

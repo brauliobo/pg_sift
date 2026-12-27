@@ -5,18 +5,18 @@ use sift_abi::calendar::floor_div;
 pub use sift_abi::pg::{DATEOID, TIMESTAMPOID};
 use sift_abi::pg::{TIMESTAMPTZOID, USECS_PER_DAY, USECS_PER_SEC};
 
-pub const USECS_PER_MINUTE: i64 = 60 * USECS_PER_SEC;
+pub(crate) const USECS_PER_MINUTE: i64 = 60 * USECS_PER_SEC;
 pub use sift_abi::pg::USECS_PER_HOUR;
 
 pub const MIN_TIMESTAMP: i64 = -211_813_488_000_000_000;
 pub const END_TIMESTAMP: i64 = 9_223_371_331_200_000_000;
 
-pub const TB_DATE_MIN: i64 = -2_451_545;
-pub const TB_DATE_MAX: i64 = 2_145_031_948;
-pub const TB_DATE_TS_MAX: i64 = 106_751_982;
+pub(crate) const TB_DATE_MIN: i64 = -2_451_545;
+pub(crate) const TB_DATE_MAX: i64 = 2_145_031_948;
+pub(crate) const TB_DATE_TS_MAX: i64 = 106_751_982;
 
 pub const BT_LESS: i32 = 1;
-pub const BT_LESS_EQUAL: i32 = 2;
+pub(crate) const BT_LESS_EQUAL: i32 = 2;
 pub const BT_EQUAL: i32 = 3;
 pub const BT_GREATER_EQUAL: i32 = 4;
 pub const BT_GREATER: i32 = 5;
@@ -49,12 +49,7 @@ pub struct TruncUnitStep {
 }
 
 #[inline]
-pub const fn is_time_type(t: u32) -> bool {
-    matches!(t, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
-}
-
-#[inline]
-pub const fn time_not_finite(t: u32, v: i64) -> bool {
+pub(crate) const fn time_not_finite(t: u32, v: i64) -> bool {
     if t == DATEOID {
         v == i32::MIN as i64 || v == i32::MAX as i64
     } else {
@@ -63,7 +58,7 @@ pub const fn time_not_finite(t: u32, v: i64) -> bool {
 }
 
 #[inline]
-pub const fn ceil_div_i64(a: i64, b: i64) -> i64 {
+pub(crate) const fn ceil_div_i64(a: i64, b: i64) -> i64 {
     let q = a / b;
     let r = a % b;
     if r > 0 { q + 1 } else { q }

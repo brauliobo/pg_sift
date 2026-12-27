@@ -11,7 +11,7 @@ use crate::ir::VecOpCode;
 
 /// Exact power of 10 in `i128` for `0..=38`, returning `None` if `exp > 38`.
 #[inline]
-pub const fn pow10_i128(exp: u32) -> Option<i128> {
+pub(crate) const fn pow10_i128(exp: u32) -> Option<i128> {
     if exp > 38 {
         return None;
     }
@@ -26,7 +26,7 @@ pub const fn pow10_i128(exp: u32) -> Option<i128> {
 
 /// Exact power of 10 in `i64` for `0..=18`, returning `None` if `exp > 18`.
 #[inline]
-pub const fn pow10_i64(exp: u32) -> Option<i64> {
+pub(crate) const fn pow10_i64(exp: u32) -> Option<i64> {
     if exp > 18 {
         return None;
     }
@@ -248,7 +248,7 @@ pub fn arith_i64(
 
 /// Checked `Num128` (`i128`) arithmetic (`+`, `-`, `*`, `NEG`, `ABS`).
 #[allow(clippy::too_many_arguments)]
-pub fn arith_i128(
+pub(crate) fn arith_i128(
     op: VecOpCode,
     a: &[i128],
     b: Option<&[i128]>,

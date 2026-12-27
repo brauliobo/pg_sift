@@ -210,7 +210,7 @@ impl Nfa {
     }
 
     /// Compiles a folded wildcard pattern (`*`, `?`, `\c`).
-    pub fn compile_wildcard(pat: &[u8]) -> Option<Self> {
+    pub(crate) fn compile_wildcard(pat: &[u8]) -> Option<Self> {
         let mut nfa = Self::new();
         nfa.accept = nfa.add(NfaKind::Accept, -1, -1)?;
         let mut tokens: Vec<(u8, u8)> = Vec::new();
@@ -256,7 +256,7 @@ impl Nfa {
     }
 
     /// Compiles an anchored regular expression matching the `fst_nfa.c` subset.
-    pub fn compile_regex(pat: &[u8]) -> Option<Self> {
+    pub(crate) fn compile_regex(pat: &[u8]) -> Option<Self> {
         if pat.len() >= 2 && pat[0] == b'(' && pat[1] == b'?' {
             return None;
         }

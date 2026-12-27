@@ -29,8 +29,6 @@ use sift_abi::pg::INT4OID;
 use sift_abi::pg::INT8OID;
 use sift_abi::pg::TEXTOID;
 use sift_abi::pg::VARCHAROID;
-/// Month unit codes matching `SiftMonthUnit` (`src/agg/unnest/ffi.h`).
-pub const MUNIT_MONTH: u32 = 0;
 pub const MUNIT_QUARTER: u32 = 1;
 pub const MUNIT_YEAR: u32 = 2;
 pub const MUNIT_DAY: u32 = 3;
@@ -44,8 +42,8 @@ pub const DATEBIN_QUARTER: i64 = -3;
 pub const DATEBIN_YEAR: i64 = -4;
 
 /// Date bounds matching `src/agg/win/datebin.h`.
-pub const DATEBIN_MONTH_DAY_MIN: i32 = -2_451_000;
-pub const DATEBIN_MONTH_DAY_MAX: i32 = 106_751_000;
+pub(crate) const DATEBIN_MONTH_DAY_MIN: i32 = -2_451_000;
+pub(crate) const DATEBIN_MONTH_DAY_MAX: i32 = 106_751_000;
 
 /// Maps `SiftMonthUnit` to its calendar stride constant (`sift_agg_month_unit_stride`).
 #[inline]
@@ -202,14 +200,14 @@ pub const COLK_SCALAR: u32 = 1;
 pub const COLD_LOSSY: u32 = 0x0001;
 pub const COLD_ASTEXT: u32 = 0x0002;
 pub const COLS_INT: u32 = 1;
-pub const COLS_F4: u32 = 2;
+pub(crate) const COLS_F4: u32 = 2;
 pub const COLS_F8: u32 = 3;
 pub const COLS_STR: u32 = 4;
 pub const COLT_BOOL: u32 = 1;
-pub const COLT_INT2: u32 = 2;
+pub(crate) const COLT_INT2: u32 = 2;
 pub const COLT_INT4: u32 = 3;
-pub const COLT_INT8: u32 = 4;
-pub const COLT_FLOAT4: u32 = 5;
+pub(crate) const COLT_INT8: u32 = 4;
+pub(crate) const COLT_FLOAT4: u32 = 5;
 pub const COLT_FLOAT8: u32 = 6;
 pub const COLT_TEXT: u32 = 8;
 
@@ -217,15 +215,15 @@ pub const SAGG_SRC_ATTR: u32 = 0;
 pub const SAGG_SRC_ELEM: u32 = 2;
 
 pub const SAGG_E_EACH: u32 = 7;
-pub const SAGG_E_EACH_TEXT: u32 = 8;
+pub(crate) const SAGG_E_EACH_TEXT: u32 = 8;
 
 pub const SAGG_J_INNER_EQUI: u32 = 1;
 pub const SAGG_J_LEFT_EQUI: u32 = 2;
-pub const SAGG_J_SEMI_EQUI: u32 = 3;
+pub(crate) const SAGG_J_SEMI_EQUI: u32 = 3;
 pub const SAGG_J_RANGE_SMALL: u32 = 5;
 
-pub const SIFT_AGG_XFLAG_VATT: i32 = 3 << 12;
-pub const SIFT_AGG_XTESTS: i32 = sift_abi::agg::MAX_UNNEST_TESTS as i32;
+pub(crate) const SIFT_AGG_XFLAG_VATT: i32 = 3 << 12;
+pub(crate) const SIFT_AGG_XTESTS: i32 = sift_abi::agg::MAX_UNNEST_TESTS as i32;
 
 /// Checks whether a scalar column leaf holds values of `(typid, typmod)` (`sift_agg_leaf_holds`).
 #[inline]
@@ -278,7 +276,7 @@ pub const fn leaf_stored_type(kind: u32, lane: i32, flags: u32, store: u32, col_
 /// Returns whether a column is an unnest test flag (`sift_agg_col_is_flag`).
 #[inline]
 #[must_use]
-pub const fn cells_col_is_flag(src: u32, derive: i32, jleaf: i32, attno: i32) -> bool {
+pub(crate) const fn cells_col_is_flag(src: u32, derive: i32, jleaf: i32, attno: i32) -> bool {
     src == SAGG_SRC_ATTR
         && derive == 0
         && jleaf == 0

@@ -6,12 +6,11 @@
 use core::cmp::Ordering;
 use std::collections::HashSet;
 
-use sift_f2_fsm::{BlockLifecycleHooks, FsmEngine, FsmHorizons};
 use sift_f2_wire::page::{BLCKSZ, PageReader, SiftPageType};
-use sift_host::{BlockNo, BlockOwnerKind, Host, RelHandle, SiftError, check_interrupts};
+use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
 
-use crate::bounds::{BoundBytes, bound_cmp, bound_contains, bound_overlaps};
-use crate::io::{ChainWriter, decode_fixed_entries, read_checked_page, seal_entry_page};
+use crate::bounds::{BoundBytes, bound_cmp, bound_overlaps};
+use crate::io::{decode_fixed_entries, read_checked_page, seal_entry_page};
 use crate::meta::MetaPage;
 use crate::wire::{
     SIFT_PACK_COUNT_BASE, SIFT_PACKED_MIN_BATCH, SIFT_PARTDIR_HDR_SIZE, SIFT_PARTDIR_INT_CAP,
@@ -22,7 +21,7 @@ use crate::wire::{
 /// Configurable `PartDir` capacities (defaults match exact Format 2 on-disk caps:
 /// 42 leaf entries and 127 interior keys per 8 KiB page).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct PartDirCaps {
+pub(crate) struct PartDirCaps {
     pub leaf_cap: usize,
     pub int_cap: usize,
 }
@@ -36,18 +35,11 @@ impl Default for PartDirCaps {
     }
 }
 
-impl PartDirCaps {
-    pub fn clamped(leaf_cap: usize, int_cap: usize) -> Self {
-        Self {
-            leaf_cap: leaf_cap.clamp(2, SIFT_PARTDIR_LEAF_CAP),
-            int_cap: int_cap.clamp(2, SIFT_PARTDIR_INT_CAP),
-        }
-    }
-}
+impl PartDirCaps {}
 
 /// Decoded `PDIR` page (either level-0 leaf or level `1..=3` interior node).
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum PartDirPage {
+pub(crate) enum PartDirPage {
     Leaf {
         hdr: SiftPartDirPageData,
         entries: Vec<SiftPartitionEntry>,
@@ -58,13 +50,7 @@ pub enum PartDirPage {
     },
 }
 
-impl PartDirPage {
-    pub fn header(&self) -> &SiftPartDirPageData {
-        match self {
-            Self::Leaf { hdr, .. } | Self::Interior { hdr, .. } => hdr,
-        }
-    }
-}
+impl PartDirPage {}
 
 /// Result of a `PartDir` range or full directory read (`SiftManifestRead`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -73,39 +59,6 @@ pub struct ManifestRead {
     pub pages_read: usize,
     pub version: u64,
     pub path_hi: BlockNo,
-}
-
-/// Per-cursor route cache (`SiftManifestRoute`).
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct ManifestRoute {
-    pub entry: Option<SiftPartitionEntry>,
-    pub version: u64,
-}
-
-impl ManifestRoute {
-    pub fn reset(&mut self) {
-        self.entry = None;
-        self.version = 0;
-    }
-
-    /// Routes `key` using cached partition bounds when valid, otherwise descends `PartDir`.
-    pub fn route<H: Host>(
-        &mut self,
-        host: &H,
-        rel: RelHandle,
-        key: &BoundBytes,
-    ) -> Result<SiftPartitionEntry, SiftError> {
-        if let Some(e) = self.entry
-            && bound_contains(&e.key_lo, &e.key_hi, key)
-        {
-            return Ok(e);
-        }
-        let meta = MetaPage::read(host, rel, None, false)?;
-        let (entry, _) = find_key_at(host, rel, &meta, key)?;
-        self.entry = Some(entry);
-        self.version = meta.data.manifest_version;
-        Ok(entry)
-    }
 }
 
 /// Binary searches leaf entries for the last entry with `key_lo <= key` (`sift_mf_leaf_search`).
@@ -139,7 +92,7 @@ pub fn int_search(keys: &[SiftPartDirKey], key: &BoundBytes) -> usize {
 }
 
 /// Computes `SiftPartDirPageData.pack_count - 1` sum over a leaf's entries.
-pub fn sum_leaf_pack_count(entries: &[SiftPartitionEntry]) -> u32 {
+pub(crate) fn sum_leaf_pack_count(entries: &[SiftPartitionEntry]) -> u32 {
     let mut total = 0u32;
     for e in entries {
         total = total.saturating_add(e.pack_count());
@@ -148,7 +101,7 @@ pub fn sum_leaf_pack_count(entries: &[SiftPartitionEntry]) -> u32 {
 }
 
 /// Computes `SiftPartDirPageData.pack_count - 1` sum over an interior node's child keys.
-pub fn sum_int_pack_count(keys: &[SiftPartDirKey]) -> u32 {
+pub(crate) fn sum_int_pack_count(keys: &[SiftPartDirKey]) -> u32 {
     let mut total = 0u32;
     for k in keys {
         total = total.saturating_add(k.decoded_pack_count());
@@ -210,7 +163,7 @@ pub fn format_partdir_leaf(
 }
 
 /// Builds a sealed `PDIR` interior page image (`write_node`).
-pub fn format_partdir_interior(
+pub(crate) fn format_partdir_interior(
     img: &mut [u8; BLCKSZ],
     level: u16,
     version: u64,
@@ -255,7 +208,7 @@ pub fn build_initial_partdir_root(
 }
 
 /// Reads and validates a single `PDIR` page at `blk` expecting `expected_level` (`sift_mf_read_dir`).
-pub fn read_partdir_page<H: Host>(
+pub(crate) fn read_partdir_page<H: Host>(
     host: &H,
     rel: RelHandle,
     blk: BlockNo,
@@ -338,7 +291,7 @@ fn check_partdir_pack_count(blk: BlockNo, hdr_pack: u32, sum: u32) -> Result<(),
 
 /// Point-lookup of the partition owning `key`, using Block 0 `MINL` inline summary
 /// when present (zero extra disk reads) or descending `PartDir` (`find_key_ver`).
-pub fn find_key_at<H: Host>(
+pub(crate) fn find_key_at<H: Host>(
     host: &H,
     rel: RelHandle,
     meta: &MetaPage,
@@ -379,7 +332,7 @@ pub fn find_key_at<H: Host>(
 
 /// Range-pruned read of partitions overlapping `[qlo, qhi)` (`sift_manifest_read_range`).
 /// Uses Block 0 `MINL` inline summary when available (zero extra page reads) unless `force_tree` is true.
-pub fn read_range<H: Host>(
+pub(crate) fn read_range<H: Host>(
     host: &H,
     rel: RelHandle,
     meta: &MetaPage,
@@ -504,7 +457,7 @@ fn collect_range_rec<H: Host>(
 
 /// Collects every `PDIR` block number in the tree (pre-order) and verifies child
 /// fence/time/pack-count summaries against parents.
-pub fn collect_all_partdir_blocks<H: Host>(
+pub(crate) fn collect_all_partdir_blocks<H: Host>(
     host: &H,
     rel: RelHandle,
     root_blk: BlockNo,
@@ -653,221 +606,6 @@ where
 // ---------------------------------------------------------------------------
 // CoW PartDir tree builder / incremental path rewriter
 // ---------------------------------------------------------------------------
-
-/// Summarizes a leaf's entries into a parent `SiftPartDirKey`.
-pub fn summarize_leaf_key(blk: BlockNo, entries: &[SiftPartitionEntry]) -> SiftPartDirKey {
-    let mut key = SiftPartDirKey {
-        child_blk: blk.as_u32(),
-        pack_count: SIFT_PACK_COUNT_BASE,
-        key_lo: entries[0].key_lo,
-        time0_min: i64::MAX,
-        time0_max: i64::MIN,
-    };
-    let mut pack = 0u32;
-    for e in entries {
-        if !e.bounds_time0() {
-            key.time0_min = i64::MIN;
-            key.time0_max = i64::MAX;
-        } else if e.time_min[0] <= e.time_max[0] {
-            key.time0_min = key.time0_min.min(e.time_min[0]);
-            key.time0_max = key.time0_max.max(e.time_max[0]);
-        }
-        pack = pack
-            .saturating_add(e.pack_count())
-            .min(SIFT_PACKED_MIN_BATCH);
-    }
-    key.pack_count = SIFT_PACK_COUNT_BASE + pack;
-    key
-}
-
-/// Summarizes an interior node's keys into a parent `SiftPartDirKey`.
-pub fn summarize_int_key(blk: BlockNo, keys: &[SiftPartDirKey]) -> SiftPartDirKey {
-    let mut key = SiftPartDirKey {
-        child_blk: blk.as_u32(),
-        pack_count: SIFT_PACK_COUNT_BASE,
-        key_lo: keys[0].key_lo,
-        time0_min: i64::MAX,
-        time0_max: i64::MIN,
-    };
-    let mut pack = 0u32;
-    for k in keys {
-        if k.time0_min <= k.time0_max {
-            key.time0_min = key.time0_min.min(k.time0_min);
-            key.time0_max = key.time0_max.max(k.time0_max);
-        }
-        pack = pack
-            .saturating_add(k.decoded_pack_count())
-            .min(SIFT_PACKED_MIN_BATCH);
-    }
-    key.pack_count = SIFT_PACK_COUNT_BASE + pack;
-    key
-}
-
-/// Result of a CoW `PartDir` write or update.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PartDirWriteResult {
-    pub root_blk: BlockNo,
-    pub root_level: u32,
-    pub new_blocks: Vec<BlockNo>,
-    pub retired_blocks: Vec<BlockNo>,
-}
-
-/// Builds a balanced multi-level CoW `PartDir` tree (levels `0..=3`) from a complete
-/// sorted slice of partition entries. Used on split/merge/rehome or when tree shape changes.
-#[allow(clippy::too_many_arguments)]
-pub fn build_partdir_tree<H: Host, L: BlockLifecycleHooks>(
-    host: &H,
-    rel: RelHandle,
-    fsm: &FsmEngine<'_, H, L>,
-    lifecycle: &L,
-    horizons: &FsmHorizons,
-    entries: &[SiftPartitionEntry],
-    new_version: u64,
-    caps: PartDirCaps,
-    retired_old: Vec<BlockNo>,
-) -> Result<PartDirWriteResult, SiftError> {
-    if entries.is_empty() {
-        return Err(SiftError::InvalidParam {
-            msg: "PartDir cannot be empty".to_owned(),
-        });
-    }
-    let writer = ChainWriter::new(host, rel);
-    let mut new_blocks = Vec::new();
-
-    // Level 0: balanced leaf chunks.
-    let (mut cur_keys, written) = writer.write_tree_level(
-        fsm,
-        lifecycle,
-        horizons,
-        entries,
-        caps.leaf_cap,
-        BlockOwnerKind::Manifest,
-        new_version,
-        |img, slice| format_partdir_leaf(img, new_version, slice),
-        summarize_leaf_key,
-    )?;
-    new_blocks.extend(written);
-
-    // Interior levels 1..=3 until a single root node remains.
-    let mut level: u16 = 0;
-    while cur_keys.len() > 1 {
-        level += 1;
-        if u32::from(level) > SIFT_PARTDIR_MAX_LEVEL {
-            return Err(SiftError::limit(
-                format!(
-                    "partition directory exceeds maximum height {}",
-                    SIFT_PARTDIR_MAX_LEVEL + 1
-                ),
-                "Merge partitions before adding more.",
-            ));
-        }
-        let (next_keys, written) = writer.write_tree_level(
-            fsm,
-            lifecycle,
-            horizons,
-            &cur_keys,
-            caps.int_cap,
-            BlockOwnerKind::Manifest,
-            new_version,
-            |img, slice| format_partdir_interior(img, level, new_version, slice),
-            summarize_int_key,
-        )?;
-        new_blocks.extend(written);
-        cur_keys = next_keys;
-    }
-
-    Ok(PartDirWriteResult {
-        root_blk: BlockNo::new(cur_keys[0].child_blk),
-        root_level: u32::from(level),
-        new_blocks,
-        retired_blocks: retired_old,
-    })
-}
-
-/// CoW path-only update of a single existing partition entry (same partition count & fences).
-/// Copies only the `O(height)` pages from root to the target leaf, sharing all sibling subtrees.
-#[allow(clippy::too_many_arguments)]
-pub fn cow_update_single_entry<H: Host, L: BlockLifecycleHooks>(
-    host: &H,
-    rel: RelHandle,
-    fsm: &FsmEngine<'_, H, L>,
-    lifecycle: &L,
-    horizons: &FsmHorizons,
-    root_blk: BlockNo,
-    root_level: u32,
-    new_version: u64,
-    updated: &SiftPartitionEntry,
-) -> Result<PartDirWriteResult, SiftError> {
-    // 1. Descend from root to target leaf, recording the path.
-    let mut path_nodes: Vec<(BlockNo, u16, Vec<SiftPartDirKey>, usize)> =
-        Vec::with_capacity(root_level as usize);
-    let mut blk = root_blk;
-    for level in (1..=root_level as u16).rev() {
-        let PartDirPage::Interior { keys, .. } = read_partdir_page(host, rel, blk, level)? else {
-            return Err(SiftError::CorruptIndex {
-                msg: format!("Block {}: expected interior PDIR node", blk.as_u32()),
-                detail: String::new(),
-            });
-        };
-        let idx = int_search(&keys, &updated.key_lo);
-        let child = BlockNo::new(keys[idx].child_blk);
-        path_nodes.push((blk, level, keys, idx));
-        blk = child;
-    }
-    let PartDirPage::Leaf { mut entries, .. } = read_partdir_page(host, rel, blk, 0)? else {
-        return Err(SiftError::CorruptIndex {
-            msg: format!("Block {}: expected leaf PDIR node", blk.as_u32()),
-            detail: String::new(),
-        });
-    };
-    let leaf_idx = leaf_search(&entries, &updated.key_lo);
-    if entries[leaf_idx].part_id != updated.part_id || entries[leaf_idx].key_lo != updated.key_lo {
-        return Err(SiftError::InvalidParam {
-            msg: format!(
-                "partition {} not found at expected key_lo during CoW path update",
-                updated.part_id
-            ),
-        });
-    }
-    entries[leaf_idx] = *updated;
-
-    // 2. Rewrite leaf and interior nodes along the path bottom-up.
-    let mut retired = Vec::with_capacity(path_nodes.len() + 1);
-    let mut to_write = Vec::with_capacity(path_nodes.len() + 1);
-
-    let new_leaf_ext = fsm.alloc_meta_page(horizons)?;
-    let new_leaf_blk = new_leaf_ext.start();
-    let mut leaf_img = [0u8; BLCKSZ];
-    format_partdir_leaf(&mut leaf_img, new_version, &entries)?;
-    let mut child_key = summarize_leaf_key(new_leaf_blk, &entries);
-    retired.push(blk);
-    to_write.push((new_leaf_ext, leaf_img));
-
-    for (old_blk, level, mut keys, idx) in path_nodes.into_iter().rev() {
-        keys[idx] = child_key;
-        let new_node_ext = fsm.alloc_meta_page(horizons)?;
-        let new_node_blk = new_node_ext.start();
-        let mut node_img = [0u8; BLCKSZ];
-        format_partdir_interior(&mut node_img, level, new_version, &keys)?;
-        child_key = summarize_int_key(new_node_blk, &keys);
-        retired.push(old_blk);
-        to_write.push((new_node_ext, node_img));
-    }
-
-    let writer = ChainWriter::new(host, rel);
-    let new_blocks = writer.write_and_promote_pages(
-        lifecycle,
-        to_write,
-        BlockOwnerKind::Manifest,
-        new_version,
-    )?;
-    Ok(PartDirWriteResult {
-        root_blk: BlockNo::new(child_key.child_blk),
-        root_level,
-        new_blocks,
-        retired_blocks: retired,
-    })
-}
 
 /// Computes `sift_mf_dir_pack_count` directly from an 8 KiB `PDIR` page buffer.
 pub fn dir_pack_count_from_page(page: &[u8; BLCKSZ]) -> Result<u32, SiftError> {

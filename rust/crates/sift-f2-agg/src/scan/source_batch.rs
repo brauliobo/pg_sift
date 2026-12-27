@@ -12,7 +12,7 @@ pub fn set_bit(words: &mut [u64], k: usize, v: bool) {
 }
 
 #[inline]
-pub fn get_bit(words: &[u64], k: usize) -> bool {
+pub(crate) fn get_bit(words: &[u64], k: usize) -> bool {
     (words[k >> 6] >> (k & 63)) & 1 != 0
 }
 

@@ -6,10 +6,10 @@ use crate::types::JoinType;
 use sift_abi::pg::USECS_PER_DAY;
 
 /// Maximum distinct `FILTER (WHERE ...)` clauses tracked in a pivot mask.
-pub const SIFT_PIVOT_MAX_FILTERS: usize = 64;
+pub(crate) const SIFT_PIVOT_MAX_FILTERS: usize = 64;
 
 /// Per-row hash table + tuple header overhead in bytes (`SHAPE_BUILD_ROW_OVERHEAD`).
-pub const SHAPE_BUILD_ROW_OVERHEAD: f64 = 40.0;
+pub(crate) const SHAPE_BUILD_ROW_OVERHEAD: f64 = 40.0;
 
 /// Verdict returned by pure operator shape checks (`SiftShapeVerdict`).
 #[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
@@ -300,11 +300,11 @@ pub enum WinxKind {
 }
 
 impl WinxKind {
-    pub const fn takes_arg(self) -> bool {
+    pub(crate) const fn takes_arg(self) -> bool {
         !matches!(self, Self::RowNumber | Self::Rank | Self::DenseRank)
     }
 
-    pub const fn is_var(self) -> bool {
+    pub(crate) const fn is_var(self) -> bool {
         matches!(
             self,
             Self::VarSamp | Self::VarPop | Self::StddevSamp | Self::StddevPop

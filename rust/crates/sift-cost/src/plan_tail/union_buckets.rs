@@ -4,8 +4,8 @@
 use super::host::*;
 
 /// Extension ops in `union_buckets.c`.
-pub const UB_EXT_BUILD_KEY_FILTER: u32 = 1;
-pub const UB_EXT_BUILD_VALUES_AND_JOIN: u32 = 2;
+pub(crate) const UB_EXT_BUILD_KEY_FILTER: u32 = 1;
+pub(crate) const UB_EXT_BUILD_VALUES_AND_JOIN: u32 = 2;
 
 fn null_on_empty_agg<H: PlanTailHost>(h: &H, a: u64) -> Result<bool, H::Error> {
     let a1 = h.read_aggref(a)?;
@@ -525,7 +525,7 @@ fn walk_union_buckets<H: PlanTailHost>(
 }
 
 /// Entrypoint for `sift_agg_union_buckets_rewrite`.
-pub fn run_union_buckets_rewrite<H: PlanTailHost>(
+pub(crate) fn run_union_buckets_rewrite<H: PlanTailHost>(
     h: &H,
     q: u64,
 ) -> Result<(bool, usize), H::Error> {

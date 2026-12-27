@@ -5,7 +5,6 @@ use sift_host::SiftError;
 
 use crate::analyze::{SIFT_ANALYZER_VERSION, SIFT_FIELDS_BYTES};
 use crate::varint::term_hash;
-use crate::{SIFT_MAX_FIELDS, SIFT_MAX_PREFIX_INDEX};
 
 /// Stemmer selection matching `enum SiftStemmer`.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -17,24 +16,11 @@ pub enum Stemmer {
 }
 
 impl Stemmer {
-    pub const fn code(&self) -> u8 {
+    pub(crate) const fn code(&self) -> u8 {
         match self {
             Self::None => 0,
             Self::En => 1,
             Self::Ts(_) => 2,
-        }
-    }
-
-    pub fn from_name(name: &str) -> Self {
-        if name.is_empty() || name.eq_ignore_ascii_case("none") {
-            Self::None
-        } else if name.eq_ignore_ascii_case("en")
-            || name.eq_ignore_ascii_case("english")
-            || name.eq_ignore_ascii_case("english_stem")
-        {
-            Self::En
-        } else {
-            Self::Ts(name.to_owned())
         }
     }
 }
@@ -72,32 +58,6 @@ impl AnalyzerConfig {
         cfg
     }
 
-    pub fn with_synthetic(mut self, prefix_len: u8, fields_csv: &str) -> Result<Self, SiftError> {
-        if usize::from(prefix_len) > SIFT_MAX_PREFIX_INDEX {
-            return Err(SiftError::InvalidParam {
-                msg: format!("prefix_index {prefix_len} exceeds maximum {SIFT_MAX_PREFIX_INDEX}"),
-            });
-        }
-        self.prefix_len = prefix_len;
-        self.fields = parse_and_validate_fields(fields_csv)?;
-        self.refresh_hash();
-        Ok(self)
-    }
-
-    pub fn with_keyword(mut self, keyword: bool) -> Result<Self, SiftError> {
-        if keyword
-            && (self.stemmer != Stemmer::None || self.prefix_len > 0 || !self.fields.is_empty())
-        {
-            return Err(SiftError::InvalidParam {
-                msg: "analyzer = keyword cannot be combined with stemmer, prefix_index or fields"
-                    .to_owned(),
-            });
-        }
-        self.keyword = keyword;
-        self.refresh_hash();
-        Ok(self)
-    }
-
     /// Recomputes `self.hash` using the exact byte layout of `config_hash` in `config.c`.
     pub fn refresh_hash(&mut self) {
         let mut key = Vec::with_capacity(16 + 128);
@@ -123,18 +83,8 @@ impl AnalyzerConfig {
         self.hash = term_hash(&key);
     }
 
-    /// True when two configurations answer every query identically (prefix_len only accelerates
-    /// prefix queries).
-    pub fn agrees(&self, other: &Self) -> bool {
-        self.case_fold == other.case_fold
-            && self.accent_fold == other.accent_fold
-            && self.stemmer == other.stemmer
-            && self.keyword == other.keyword
-            && self.fields == other.fields
-    }
-
     /// Resolves a field name (case-insensitive) to its 1-based index, or `None`.
-    pub fn field_index(&self, name: &str) -> Option<u8> {
+    pub(crate) fn field_index(&self, name: &str) -> Option<u8> {
         self.fields
             .iter()
             .position(|f| f.eq_ignore_ascii_case(name))
@@ -142,7 +92,7 @@ impl AnalyzerConfig {
     }
 
     #[inline]
-    pub fn nfields(&self) -> usize {
+    pub(crate) fn nfields(&self) -> usize {
         self.fields.len()
     }
 }
@@ -186,9 +136,4 @@ pub fn parse_and_validate_fields_max(
         });
     }
     Ok(out)
-}
-
-/// Validates comma-separated lowercase field names (`sift_analyze_validate_fields`).
-pub fn parse_and_validate_fields(names: &str) -> Result<Vec<String>, SiftError> {
-    parse_and_validate_fields_max(names, SIFT_MAX_FIELDS)
 }

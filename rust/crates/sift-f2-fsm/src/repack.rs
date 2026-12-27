@@ -264,12 +264,12 @@ fn pages_within(slab: &SiftFsmSlab, pages: &[u32]) -> u32 {
 }
 
 #[inline]
-pub const fn pages_for(n: usize) -> usize {
+pub(crate) const fn pages_for(n: usize) -> usize {
     n.div_ceil(SIFT_FSM_PAGE_CAP)
 }
 
 #[inline]
-pub const fn queue_pages_for(n: usize) -> usize {
+pub(crate) const fn queue_pages_for(n: usize) -> usize {
     n.div_ceil(SIFT_FSM_QUEUE_CAP)
 }
 

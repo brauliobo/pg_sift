@@ -25,7 +25,7 @@ pub fn row_at(perm: Option<&[i32]>, pos: usize) -> usize {
 }
 
 #[inline]
-pub fn put_uint(out: &mut Vec<u8>, v: u32, w: usize) {
+pub(crate) fn put_uint(out: &mut Vec<u8>, v: u32, w: usize) {
     match w {
         1 => out.push(v as u8),
         2 => out.extend_from_slice(&(v as u16).to_ne_bytes()),
@@ -33,7 +33,13 @@ pub fn put_uint(out: &mut Vec<u8>, v: u32, w: usize) {
     }
 }
 
-pub fn put_u32_tag(out: &mut Vec<u8>, same: bool, first: u32, max_v: u32, n: usize) -> usize {
+pub(crate) fn put_u32_tag(
+    out: &mut Vec<u8>,
+    same: bool,
+    first: u32,
+    max_v: u32,
+    n: usize,
+) -> usize {
     if same {
         out.push(STAGE_ENC_CONST);
         out.extend_from_slice(&first.to_ne_bytes());
@@ -56,7 +62,7 @@ pub fn put_u32_tag(out: &mut Vec<u8>, same: bool, first: u32, max_v: u32, n: usi
     w
 }
 
-pub fn put_i64_tag(out: &mut Vec<u8>, min_v: i64, span: u64, n: usize) -> usize {
+pub(crate) fn put_i64_tag(out: &mut Vec<u8>, min_v: i64, span: u64, n: usize) -> usize {
     let (w, tag) = if span == 0 {
         (0usize, STAGE_ENC_CONST)
     } else if span <= u8::MAX as u64 {

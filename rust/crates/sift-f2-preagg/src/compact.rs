@@ -15,23 +15,23 @@ use crate::wire::{
     SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS, Span, corrupt, key_cmp, put_varint, unzigzag, zigzag,
 };
 
-pub const SIFT_WCELL_SENTINEL: u8 = 1 << 0;
-pub const SIFT_WCELL_HAS_NULL: u8 = 1 << 1;
-pub const SIFT_WCELL_DIST_OVER: u8 = 1 << 2;
-pub const SIFT_WCELL_HAS_MEAS: u8 = 1 << 3;
-pub const SIFT_WCELL_HAS_BINS: u8 = 1 << 4;
-pub const SIFT_WCELL_HAS_FACT: u8 = 1 << 5;
-pub const SIFT_WCELL_HAS_SKETCH: u8 = 1 << 6;
-pub const SIFT_WCELL_HAS_DIST: u8 = 1 << 7;
+pub(crate) const SIFT_WCELL_SENTINEL: u8 = 1 << 0;
+pub(crate) const SIFT_WCELL_HAS_NULL: u8 = 1 << 1;
+pub(crate) const SIFT_WCELL_DIST_OVER: u8 = 1 << 2;
+pub(crate) const SIFT_WCELL_HAS_MEAS: u8 = 1 << 3;
+pub(crate) const SIFT_WCELL_HAS_BINS: u8 = 1 << 4;
+pub(crate) const SIFT_WCELL_HAS_FACT: u8 = 1 << 5;
+pub(crate) const SIFT_WCELL_HAS_SKETCH: u8 = 1 << 6;
+pub(crate) const SIFT_WCELL_HAS_DIST: u8 = 1 << 7;
 
-pub const SIFT_WFACT_HAS_MEAS: u8 = 1 << 0;
-pub const SIFT_WFACT_HAS_BINS: u8 = 1 << 1;
-pub const SIFT_WFACT_HAS_ENUM: u8 = 1 << 2;
+pub(crate) const SIFT_WFACT_HAS_MEAS: u8 = 1 << 0;
+pub(crate) const SIFT_WFACT_HAS_BINS: u8 = 1 << 1;
+pub(crate) const SIFT_WFACT_HAS_ENUM: u8 = 1 << 2;
 
 const ROLLUP_SAME_CELLS: u8 =
     SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN;
 
-pub fn pack_bins(b: &PreaggBins, out: &mut Vec<u8>) {
+pub(crate) fn pack_bins(b: &PreaggBins, out: &mut Vec<u8>) {
     let mut mask = 0u8;
     for (i, &cnt) in b.n.iter().enumerate() {
         if cnt != 0 {
@@ -46,7 +46,7 @@ pub fn pack_bins(b: &PreaggBins, out: &mut Vec<u8>) {
     }
 }
 
-pub fn unpack_bins(sp: &mut Span<'_>) -> Option<PreaggBins> {
+pub(crate) fn unpack_bins(sp: &mut Span<'_>) -> Option<PreaggBins> {
     let mask = sp.read_u8()?;
     if (mask >> SIFT_PAG_NBINS) != 0 {
         return None;
@@ -60,7 +60,7 @@ pub fn unpack_bins(sp: &mut Span<'_>) -> Option<PreaggBins> {
     Some(b)
 }
 
-pub fn pack_measure(pm: &PreaggMeasure, is_float: bool, out: &mut Vec<u8>) {
+pub(crate) fn pack_measure(pm: &PreaggMeasure, is_float: bool, out: &mut Vec<u8>) {
     put_varint(out, pm.count_nonnull);
     put_varint(out, u64::from(pm.flags));
     if is_float || (pm.flags & SIFT_PM_IS_FLOAT) != 0 {
@@ -95,7 +95,7 @@ pub fn pack_measure(pm: &PreaggMeasure, is_float: bool, out: &mut Vec<u8>) {
     }
 }
 
-pub fn unpack_measure(sp: &mut Span<'_>, is_float: bool) -> Option<PreaggMeasure> {
+pub(crate) fn unpack_measure(sp: &mut Span<'_>, is_float: bool) -> Option<PreaggMeasure> {
     let mut pm = PreaggMeasure {
         count_nonnull: sp.read_varint()?,
         flags: sp.read_varint32()?,
@@ -175,7 +175,7 @@ fn fact_flags(cd: &PreaggCubeDesc, cell: &PreaggCell) -> (u8, u32, u8) {
     (fflags, fm_mask, emask)
 }
 
-pub fn pack_fact_body(
+pub(crate) fn pack_fact_body(
     cd: &PreaggCubeDesc,
     cell: &PreaggCell,
     fflags: u8,
@@ -216,7 +216,7 @@ pub fn pack_fact_body(
     }
 }
 
-pub fn unpack_fact_body(
+pub(crate) fn unpack_fact_body(
     sp: &mut Span<'_>,
     cd: &PreaggCubeDesc,
     cell: &mut PreaggCell,
@@ -263,7 +263,7 @@ pub fn unpack_fact_body(
     Some(())
 }
 
-pub fn unpack_sketch_body(
+pub(crate) fn unpack_sketch_body(
     sp: &mut Span<'_>,
     cd: &PreaggCubeDesc,
     cell: &mut PreaggCell,
@@ -284,7 +284,7 @@ pub fn unpack_sketch_body(
 }
 
 /// Packs one cell in PAG2 v5..v7 compact format (`sift_preagg_cell_pack`).
-pub fn pack_cell(cd: &PreaggCubeDesc, cell: &PreaggCell, out: &mut Vec<u8>) {
+pub(crate) fn pack_cell(cd: &PreaggCubeDesc, cell: &PreaggCell, out: &mut Vec<u8>) {
     let nd = cd.cell_ndist();
     let mut cflags = 0u8;
     let mut meas_mask = 0u32;
@@ -722,7 +722,7 @@ fn same_cell_payload(a: &PreaggCell, b: &PreaggCell, dist: &[u8]) -> bool {
 
 /// Elides single-child rollup cells across granules (`sift_preagg_rollup_elide`).
 /// Returns `Some(elided_granules)` only if `2 * saved >= extra`.
-pub fn rollup_elide(
+pub(crate) fn rollup_elide(
     full_grans: &[Vec<PreaggCell>],
     cd: &PreaggCubeDesc,
     rollup_grans: &[Vec<PreaggCell>],
@@ -786,7 +786,7 @@ pub fn rollup_elide(
 }
 
 /// Reconstructs full rollup cells from cube-0 cells + stored elided cells (`sift_preagg_rollup_fill`).
-pub fn rollup_fill(
+pub(crate) fn rollup_fill(
     cd: &PreaggCubeDesc,
     full: &[PreaggCell],
     stored: &[PreaggCell],

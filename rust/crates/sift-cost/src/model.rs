@@ -4,44 +4,37 @@
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_plan_ir::PgCostParams;
 
-pub const SIFT_DIRECT_MAX: f64 = 65_536.0;
+pub(crate) const SIFT_DIRECT_MAX: f64 = 65_536.0;
 pub const SIFT_L2_EST_BYTES: f64 = 512.0 * 1024.0;
 pub const SIFT_LLC_EST_BYTES: f64 = 16.0 * 1024.0 * 1024.0;
 pub const SIFT_LLC_MISS_FACTOR: f64 = 2.5;
-pub const SIFT_PAR_EFFICIENCY: f64 = 0.85;
-pub const SIFT_PAR_MIN_GAIN: f64 = 0.15;
+pub(crate) const SIFT_PAR_EFFICIENCY: f64 = 0.85;
+pub(crate) const SIFT_PAR_MIN_GAIN: f64 = 0.15;
 
 pub const SIFT_OPEN_OPS: f64 = 40_000.0;
 pub const SIFT_OPEN_MAP_OPS: f64 = 20_000.0;
 pub const SIFT_CACHED_OPEN_OPS: f64 = 7_000.0;
-pub const SIFT_OPEN_PART_OPS: f64 = 7_000.0;
-pub const SIFT_OPEN_F2_PART_OPS: f64 = 1_000.0;
+pub(crate) const SIFT_OPEN_PART_OPS: f64 = 7_000.0;
+pub(crate) const SIFT_OPEN_F2_PART_OPS: f64 = 1_000.0;
 pub const SIFT_SCOPE_PAGE_OPS: f64 = 200.0;
-pub const SIFT_TABLE_FETCH_OPS: f64 = 32.0;
+pub(crate) const SIFT_TABLE_FETCH_OPS: f64 = 32.0;
 pub const SIFT_TABLE_VET_OPS: f64 = 8.0;
 
-pub const SIFT_PG_PATTERN_OPS: f64 = 12.0;
-pub const SIFT_PG_ARRAY_MATCH_OPS: f64 = 9.0;
-pub const SIFT_IN_LEVEL_OPS: f64 = 2.3;
-pub const SIFT_IN_BITMAP_SPAN: f64 = 262_144.0;
-pub const SIFT_ARRAY_INTERN_OPS: f64 = 45.0;
-pub const SIFT_ARRAY_IMAGE_ROW_OPS: f64 = 3.0;
-pub const SIFT_RANGE_IMAGE_ROW_OPS: f64 = 6.0;
-pub const SIFT_GEN_STATE_OPS: f64 = 3.5;
-pub const SIFT_DISTINCT_ROW_OPS: f64 = 3.0;
+pub(crate) const SIFT_IN_LEVEL_OPS: f64 = 2.3;
+pub(crate) const SIFT_IN_BITMAP_SPAN: f64 = 262_144.0;
 
-pub const SIFT_STAR_PROBE_OPS: f64 = 1.0;
-pub const SIFT_STAR_DENSE_PROBE_OPS: f64 = 0.5;
-pub const SIFT_STAR_LOAD_OPS: f64 = 2.0;
-pub const SIFT_STAR_DENSE_LOAD_OPS: f64 = 1.0;
+pub(crate) const SIFT_STAR_PROBE_OPS: f64 = 1.0;
+pub(crate) const SIFT_STAR_DENSE_PROBE_OPS: f64 = 0.5;
+pub(crate) const SIFT_STAR_LOAD_OPS: f64 = 2.0;
+pub(crate) const SIFT_STAR_DENSE_LOAD_OPS: f64 = 1.0;
 
-pub const SIFT_INDEX_DESCENT_OPS: f64 = 27.0;
-pub const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
-pub const SIFT_SUBSELECT_RUN_OPS: f64 = 60.0;
-pub const SIFT_COLLATE_CMP_OPS: f64 = 3.0;
+pub(crate) const SIFT_INDEX_DESCENT_OPS: f64 = 27.0;
+pub(crate) const SIFT_HEAP_VISIT_OPS: f64 = 7.0;
+pub(crate) const SIFT_SUBSELECT_RUN_OPS: f64 = 60.0;
+pub(crate) const SIFT_COLLATE_CMP_OPS: f64 = 3.0;
 
-pub const SIFT_COST_R_BW_CPU: f64 = 12.0;
-pub const SIFT_IMAGE_INFLATE: f64 = 9.0;
+pub(crate) const SIFT_COST_R_BW_CPU: f64 = 12.0;
+pub(crate) const SIFT_IMAGE_INFLATE: f64 = 9.0;
 
 /// Five-input analytical scan cost descriptor (`SiftCostInputs`).
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -121,7 +114,7 @@ pub fn cache_miss_factor(table_bytes: f64) -> f64 {
 
 /// Scan operator count in `cpu_operator_cost` units (`sift_agg_scan_ops`).
 #[inline]
-pub fn scan_ops(
+pub(crate) fn scan_ops(
     inputs: &CostInputs,
     selectivity: f64,
     is_preagg: bool,

@@ -35,8 +35,8 @@ pub fn is_hoistable_cte_ref(
 
 /// Bitflags for `cte_needs_materialization` per query (body or dependency).
 pub const CTE_MAT_HAS_LIMIT: u32 = 1 << 0;
-pub const CTE_MAT_HAS_SRFS: u32 = 1 << 1;
-pub const CTE_MAT_VOLATILE: u32 = 1 << 2;
+pub(crate) const CTE_MAT_HAS_SRFS: u32 = 1 << 1;
+pub(crate) const CTE_MAT_VOLATILE: u32 = 1 << 2;
 pub const CTE_MAT_CORR_AGG_SUBLINK: u32 = 1 << 3;
 pub const CTE_MAT_IS_INLINED: u32 = 1 << 4;
 pub const CTE_MAT_HAS_QUERY: u32 = 1 << 5;

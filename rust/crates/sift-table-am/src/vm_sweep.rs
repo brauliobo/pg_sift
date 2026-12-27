@@ -4,10 +4,9 @@
 //! partial-vblock flushing, and vacuum orchestration) for Format 2
 //! `sift_table` (`src/table/f2/vm/pg.c`).
 
-pub use crate::vm_plan::{
+pub(crate) use crate::vm_plan::{
     MAX_ALLOC_SIZE, SIFT_META_FLAG_VM_ORPHANS, SIFT_PD_TID_MASK, SIFT_ROCOMPAT_TABLE_VM,
-    SIFT_ROCOMPAT_TTL, SIFT_VM_ALL_FROZEN, SIFT_VM_ALL_VISIBLE, SIFT_VM_LOCK_SLOTS, vm_horizon_xid,
-    vm_stripe, xid_newest,
+    SIFT_ROCOMPAT_TTL, SIFT_VM_ALL_FROZEN, SIFT_VM_ALL_VISIBLE, vm_stripe, xid_newest,
 };
 use crate::vm_plan::{
     SIFT_TBL_OFFMASK_WORDS, SIFT_TBL_ROWS_PER_VBLOCK, SIFT_VM_BLOCKS_PER_PAGE,
@@ -15,6 +14,7 @@ use crate::vm_plan::{
     tids_to_vblock_spans, vm_all_swept, vm_compute_orphan_gaps, vm_count_window_vblocks,
     vm_next_sweep_base, vm_orphan_reaped_check, vm_swept_find_idx, vm_words_mark,
 };
+pub use crate::vm_plan::{SIFT_VM_LOCK_SLOTS, vm_horizon_xid};
 use sift_abi::format::SIFT_PART_EXT_EXPIRED;
 use sift_abi::format::SIFT_PART_FLAG_ALL_VISIBLE;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
@@ -81,7 +81,7 @@ pub struct VmPartitionSnap {
 
 /// Clean part span retained by `VmPlan`.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct VmCleanSpan {
+pub(crate) struct VmCleanSpan {
     pub lo: u64,
     pub hi: u64,
     pub xid: u32,
@@ -91,7 +91,7 @@ pub struct VmCleanSpan {
 
 /// Partial (under-full) vblock queued for orphan reaping + VM publication.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct VmPartialEntry {
+pub(crate) struct VmPartialEntry {
     pub vblock: u32,
     pub horizon: u32,
     pub frozen: bool,

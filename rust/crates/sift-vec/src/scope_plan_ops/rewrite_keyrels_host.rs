@@ -80,26 +80,23 @@ pub const fn side_keys_scope_ok(
 }
 
 /// Rewrite extension opcodes (`ext_cb`).
-pub const RW_COLLECT_SCOPES: u32 = 100;
-pub const RW_QUERY_READS_RELS: u32 = 101;
-pub const RW_MAKE_IN: u32 = 102;
-pub const RW_MAKE_ARRAY_SA: u32 = 103;
-pub const RW_WALK_QUERIES: u32 = 104;
+pub(crate) const RW_COLLECT_SCOPES: u32 = 100;
+pub(crate) const RW_QUERY_READS_RELS: u32 = 101;
+pub(crate) const RW_MAKE_IN: u32 = 102;
+pub(crate) const RW_MAKE_ARRAY_SA: u32 = 103;
+pub(crate) const RW_WALK_QUERIES: u32 = 104;
 
 /// Key-rels extension opcodes (`ext_cb`).
-pub const KR_SIDE_REL_OK: u32 = 200;
-pub const KR_EC_EQ_UNIQUE: u32 = 201;
-pub const KR_OUT_WALK: u32 = 202;
-pub const KR_TRY_PAIR: u32 = 203;
-pub const KR_GROUP_EXPRS: u32 = 204;
+pub(crate) const KR_SIDE_REL_OK: u32 = 200;
+pub(crate) const KR_EC_EQ_UNIQUE: u32 = 201;
+pub(crate) const KR_OUT_WALK: u32 = 202;
+pub(crate) const KR_TRY_PAIR: u32 = 203;
+pub(crate) const KR_GROUP_EXPRS: u32 = 204;
 
 /// Host extension opcodes (`ext_cb`).
-pub const HO_PLAN_STEP: u32 = 300;
-pub const HO_COLLECT_SCOPE_RELS: u32 = 301;
-pub const HO_UNREAD_SCAN: u32 = 302;
-pub const HO_SUBLINK_IN_PLAN: u32 = 303;
-pub const HO_ROUTE_BEGIN_ONE: u32 = 304;
-pub const HO_ROUTE_BIND_ONE: u32 = 305;
+pub(crate) const HO_PLAN_STEP: u32 = 300;
+pub(crate) const HO_COLLECT_SCOPE_RELS: u32 = 301;
+pub(crate) const HO_SUBLINK_IN_PLAN: u32 = 303;
 
 fn plain_subselect<H: PgAstHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     if q == 0 {
@@ -298,10 +295,10 @@ pub fn run_scope_rewrite<H: PgAstHost>(h: &H, root_q: u64) -> Result<bool, H::Er
 }
 
 /// Result of [`run_key_rels_side`]: `(krels, pairs_col, root_var, grp_exprs)`.
-pub type KeySideOut = (u64, u64, u64, u64);
+pub(crate) type KeySideOut = (u64, u64, u64, u64);
 
 /// Matches `side_of` + `side_is_tree` + `side_outputs_ok` in `src/agg/scope/key_rels.c`.
-pub fn run_key_rels_side<H: PgAstHost>(
+pub(crate) fn run_key_rels_side<H: PgAstHost>(
     h: &H,
     root: u64,
     fact_rti: i32,

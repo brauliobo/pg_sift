@@ -37,8 +37,8 @@ impl<H: Host + ?Sized> Lz4Codec for H {
 
 use crate::record::{DerivedRecord, PartDesc};
 
-pub const V4_FULL_PARTS_CAP: usize = 26;
-pub const V4_STAMPS_CAP: usize = 255;
+pub(crate) const V4_FULL_PARTS_CAP: usize = 26;
+pub(crate) const V4_STAMPS_CAP: usize = 255;
 
 /// Exhaustive read mode for Format 2.5 V4 derived directory leaves.
 ///
@@ -47,7 +47,7 @@ pub const V4_STAMPS_CAP: usize = 255;
 /// `page.ordinal == rec0.link.src_gen as u32` without allocating or reading a
 /// nullable output buffer.
 #[derive(Debug)]
-pub enum V4LeafReadMode<'a> {
+pub(crate) enum V4LeafReadMode<'a> {
     /// Header-only / health check: validates the leaf payload and decodes only
     /// record 0 (when `n > 0`) to return `first_src_gen`.
     VerifyOnly,
@@ -57,14 +57,14 @@ pub enum V4LeafReadMode<'a> {
 
 /// Output summary from decoding or verifying a V4 leaf payload.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct V4LeafDecodeResult {
+pub(crate) struct V4LeafDecodeResult {
     pub used_bytes: usize,
     pub first_src_gen: Option<u64>,
 }
 
 /// Format 2.5 normalized V4 leaf packer with scratch-safe speculative LZ4 staging.
 #[derive(Clone, Debug, Default)]
-pub struct V4LeafPack {
+pub(crate) struct V4LeafPack {
     slices: Vec<SiftDerivedSliceRecord>,
     compact: Vec<DerivedCompactPart>,
     full: Vec<PartDesc>,
@@ -79,32 +79,9 @@ impl V4LeafPack {
         Self::default()
     }
 
-    pub fn reset(&mut self) {
-        self.slices.clear();
-        self.compact.clear();
-        self.full.clear();
-        self.stamps.clear();
-        self.committed_lz4 = None;
-    }
-
     #[inline]
     pub fn len(&self) -> usize {
         self.slices.len()
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.slices.is_empty()
-    }
-
-    #[inline]
-    pub fn is_lz4(&self) -> bool {
-        self.committed_lz4.is_some()
-    }
-
-    #[inline]
-    pub fn committed_lz4(&self) -> Option<&[u8]> {
-        self.committed_lz4.as_deref()
     }
 
     #[inline]
@@ -121,25 +98,21 @@ impl V4LeafPack {
         }
     }
 
-    pub fn raw_bytes(&self) -> usize {
+    pub(crate) fn raw_bytes(&self) -> usize {
         self.slices.len() * SiftDerivedSliceRecord::WIRE_SIZE
             + self.compact.len() * DerivedCompactPart::WIRE_SIZE
             + self.full.len() * SIFT_PART_DESC_WIRE_SIZE
             + self.stamps.len() * LOOKUP_CERT_BYTES
     }
 
-    pub fn disk_bytes(&self) -> usize {
+    pub(crate) fn disk_bytes(&self) -> usize {
         match &self.committed_lz4 {
             Some(buf) => buf.len(),
             None => self.raw_bytes(),
         }
     }
 
-    pub fn first_src_gen(&self) -> Option<u64> {
-        self.slices.first().map(|s| s.src_gen)
-    }
-
-    pub fn serialize_raw(&self) -> Result<Vec<u8>, SiftError> {
+    pub(crate) fn serialize_raw(&self) -> Result<Vec<u8>, SiftError> {
         let mut raw = vec![0u8; self.raw_bytes()];
         let mut off = 0usize;
         encode_packed(
@@ -181,7 +154,7 @@ impl V4LeafPack {
     /// Swaps into `self.committed_lz4` ONLY on `Ok(clen)` where `clen > 0` and
     /// `clen <= max_payload`. On overflow or host error, `self.committed_lz4`
     /// remains 100% untouched (eliminates `ledger_dir_v4_write.c:143`).
-    pub fn try_pack_lz4<C: Lz4Codec + ?Sized>(
+    pub(crate) fn try_pack_lz4<C: Lz4Codec + ?Sized>(
         &mut self,
         codec: &C,
         max_payload: usize,
@@ -210,7 +183,7 @@ impl V4LeafPack {
     ///
     /// If adding `record` exceeds both raw and LZ4 capacities, rolls back the
     /// metadata vectors while leaving any previously committed LZ4 image intact.
-    pub fn try_add<C: Lz4Codec + ?Sized>(
+    pub(crate) fn try_add<C: Lz4Codec + ?Sized>(
         &mut self,
         codec: &C,
         record: &DerivedRecord,
@@ -470,7 +443,7 @@ fn prepare_v4_leaf<'a, C: Lz4Codec + ?Sized>(
 }
 
 /// Decodes a single slice record at `idx` from a Format 2.5 V4 leaf payload.
-pub fn decode_v4_leaf_one<C: Lz4Codec + ?Sized>(
+pub(crate) fn decode_v4_leaf_one<C: Lz4Codec + ?Sized>(
     codec: &C,
     blkno: u32,
     payload: &[u8],
@@ -506,7 +479,7 @@ pub fn decode_v4_leaf_one<C: Lz4Codec + ?Sized>(
 
 /// Decodes or verifies a Format 2.5 V4 leaf payload using the exhaustive
 /// [`V4LeafReadMode`] enum (eliminating NULL-deref on `VerifyOnly` checks).
-pub fn decode_v4_leaf<C: Lz4Codec + ?Sized>(
+pub(crate) fn decode_v4_leaf<C: Lz4Codec + ?Sized>(
     codec: &C,
     blkno: u32,
     payload: &[u8],

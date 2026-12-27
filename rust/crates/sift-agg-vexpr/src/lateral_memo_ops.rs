@@ -42,6 +42,7 @@ pub struct KeyedMemoEntry {
 }
 
 #[derive(Default, Debug)]
+#[allow(dead_code)]
 struct GlobMemo {
     glob: PgPtr,
     cxt: PgPtr,
@@ -64,7 +65,7 @@ impl LateralMemoRegistry {
         Self::default()
     }
 
-    pub fn ensure_glob(&mut self, glob: PgPtr, cxt: PgPtr) -> (usize, bool) {
+    pub(crate) fn ensure_glob(&mut self, glob: PgPtr, cxt: PgPtr) -> (usize, bool) {
         if let Some(pos) = self.globs.iter().position(|g| g.glob == glob) {
             return (pos, false);
         }
@@ -81,10 +82,6 @@ impl LateralMemoRegistry {
         if let Some(pos) = self.globs.iter().position(|g| g.glob == glob) {
             self.globs.swap_remove(pos);
         }
-    }
-
-    pub fn glob_cxt(&self, glob: PgPtr) -> Option<PgPtr> {
-        self.globs.iter().find(|g| g.glob == glob).map(|g| g.cxt)
     }
 
     pub fn dims_of(&self, glob: PgPtr) -> &[DimMemoEntry] {
@@ -115,11 +112,11 @@ impl LateralMemoRegistry {
         self.dim_subq_plans += 1;
     }
 
-    pub fn note_keyed_plan(&mut self) {
+    pub(crate) fn note_keyed_plan(&mut self) {
         self.keyed_subq_plans += 1;
     }
 
-    pub fn note_dim_hit(&mut self) {
+    pub(crate) fn note_dim_hit(&mut self) {
         self.dim_memo_hits += 1;
     }
 
@@ -176,7 +173,7 @@ pub trait LateralMemoHost: PgAstHost {
 }
 
 /// Resolves each `RTE_CTE` in `keys->rtable` to its owning `PlannerInfo*` (`keyed_cte_roots`).
-pub fn collect_keyed_cte_roots<H: LateralMemoHost>(
+pub(crate) fn collect_keyed_cte_roots<H: LateralMemoHost>(
     h: &mut H,
     root: PgPtr,
     keys: PgPtr,
@@ -204,7 +201,10 @@ pub fn collect_keyed_cte_roots<H: LateralMemoHost>(
 }
 
 /// Checks whether `keys` has a lateral `RTE_FUNCTION` carrying a deferred-fenced SRF location.
-pub fn keys_has_deferred_srf<H: LateralMemoHost>(h: &mut H, keys: PgPtr) -> Result<bool, H::Err> {
+pub(crate) fn keys_has_deferred_srf<H: LateralMemoHost>(
+    h: &mut H,
+    keys: PgPtr,
+) -> Result<bool, H::Err> {
     if keys == 0 {
         return Ok(false);
     }

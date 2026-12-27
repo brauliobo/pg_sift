@@ -108,13 +108,6 @@ impl ColRelMeta {
     }
 }
 
-/// Auto-choice diagnostic bit flags (`SIFT_CHOICE_*`).
-pub const SIFT_CHOICE_AUTO: u32 = 1;
-pub const SIFT_CHOICE_ADVICE: u32 = 2;
-pub const SIFT_CHOICE_CAP: u32 = 4;
-pub const SIFT_CHOICE_ACTION: u32 = 8;
-pub const SIFT_CHOICE_ALL: u32 = 15;
-
 /// Extended index scan strategy numbers (`COL_STRAT_*` in `src/col/ffi.h`).
 pub const COL_STRAT_JSONB_EXISTS: u16 = 30;
 pub const COL_STRAT_ARRAY_OVERLAP: u16 = 31;
@@ -123,38 +116,3 @@ pub const COL_STRAT_JSONB_LENGTH: u16 = 33;
 
 pub const COL_ORDERED_MARK: &str = "sift_ordered_scan";
 pub const COL_ORDERED_PAIR_MARK: &str = "sift_ordered_pair_scan";
-
-#[inline]
-pub const fn col_json_type_arg(leaf: i32, mask: u32) -> i64 {
-    ((leaf as i64) << 16) | ((mask as i64) & 0xFFFF)
-}
-
-#[inline]
-pub const fn col_json_type_leaf(arg: i64) -> i32 {
-    (arg >> 16) as i32
-}
-
-#[inline]
-pub const fn col_json_type_mask(arg: i64) -> u32 {
-    (arg & 0xFFFF) as u32
-}
-
-#[inline]
-pub const fn col_json_length_arg(leaf: i32, strat: u8, n: i32) -> i64 {
-    ((leaf as i64) << 36) | (((strat as i64) & 0xF) << 32) | ((n as u32) as i64)
-}
-
-#[inline]
-pub const fn col_json_length_leaf(arg: i64) -> i32 {
-    (arg >> 36) as i32
-}
-
-#[inline]
-pub const fn col_json_length_strat(arg: i64) -> u8 {
-    ((arg >> 32) & 0xF) as u8
-}
-
-#[inline]
-pub const fn col_json_length_n(arg: i64) -> i32 {
-    (arg as u32) as i32
-}

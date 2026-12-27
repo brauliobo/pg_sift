@@ -3,16 +3,12 @@
 
 use std::sync::Arc;
 
-use sift_host::SiftError;
-
-pub use crate::str_view::{
-    ByteArena, DictView, OffsetStrView, OwnedDict, STRVIEW_INLINE_MAX, StrView,
-};
+pub use crate::str_view::{ByteArena, OffsetStrView, STRVIEW_INLINE_MAX, StrView};
+pub(crate) use crate::str_view::{DictView, OwnedDict};
+pub(crate) use crate::types::NanMask;
 pub use crate::types::{
-    AggBudget, AggMemComp, ArrayLayout, BitMask2048, BitMaskIter, CellState, ELEM_KIND_ABSENT,
-    ELEM_KIND_JNULL, ELEM_KIND_VALUE, GRAN_ROWS, Interval16, NanMask, Num256, PgDatum, PgTypeMeta,
-    SEL_SLACK, Uuid16, VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS, Validity, VariantExcEntry,
-    VariantExcStream, VariantKind, tail_word_mask, vec_word_count,
+    BitMask2048, ELEM_KIND_JNULL, Interval16, Num256, PgDatum, PgTypeMeta, SEL_SLACK, Uuid16,
+    VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS, Validity, vec_word_count,
 };
 
 /// Constant scalar column value (`ColData::Const`).
@@ -43,7 +39,7 @@ pub enum OwnedConstVal {
 
 impl OwnedConstVal {
     #[inline]
-    pub fn as_const_val(&self) -> ConstVal<'_> {
+    pub(crate) fn as_const_val(&self) -> ConstVal<'_> {
         match self {
             Self::Null => ConstVal::Null,
             Self::Bool(b) => ConstVal::Bool(*b),
@@ -95,39 +91,6 @@ impl VecTag {
             Self::Num128 | Self::Uuid | Self::Interval | Self::Str => 16,
             Self::Num256 => 32,
             Self::Const => 0,
-        }
-    }
-}
-
-/// Spine key width derived exhaustively from PostgreSQL type OID, preventing
-/// `SVEC_I32`/`SVEC_I64` mismatches on date vs timestamp spine keys (`87eab21beb`).
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub enum SpineKeyKind {
-    DateI32,
-    TimestampI64,
-    TimestamptzI64,
-}
-
-impl SpineKeyKind {
-    pub const DATE_OID: u32 = 1082;
-    pub const TIMESTAMP_OID: u32 = 1114;
-    pub const TIMESTAMPTZ_OID: u32 = 1184;
-
-    #[inline]
-    pub const fn from_oid(typid: u32) -> Option<Self> {
-        match typid {
-            Self::DATE_OID => Some(Self::DateI32),
-            Self::TIMESTAMP_OID => Some(Self::TimestampI64),
-            Self::TIMESTAMPTZ_OID => Some(Self::TimestamptzI64),
-            _ => None,
-        }
-    }
-
-    #[inline]
-    pub const fn vec_tag(self) -> VecTag {
-        match self {
-            Self::DateI32 => VecTag::I32,
-            Self::TimestampI64 | Self::TimestamptzI64 => VecTag::I64,
         }
     }
 }
@@ -223,15 +186,6 @@ impl<'a> ColVec<'a> {
     }
 
     #[inline]
-    pub const fn all_valid(data: ColData<'a>, len: u16) -> Self {
-        Self {
-            data,
-            valid: Validity::AllValid,
-            len,
-        }
-    }
-
-    #[inline]
     pub const fn tag(&self) -> VecTag {
         self.data.tag()
     }
@@ -260,17 +214,6 @@ impl<'a> ColVec<'a> {
             return self.valid.is_valid(row);
         }
         self.data.nan_mask().is_nan(row)
-    }
-
-    #[inline]
-    pub fn state_at(&self, row: usize) -> CellState {
-        if self.nan_at(row) {
-            CellState::Nan
-        } else if self.valid_at(row) {
-            CellState::Value
-        } else {
-            CellState::Null
-        }
     }
 
     /// Reads an integer-class cell (`Bool`, `I32`, `I64`, `Num64`, `Const`) as `i64`.
@@ -339,79 +282,6 @@ impl<'a> ColVec<'a> {
             _ => None,
         }
     }
-
-    /// Deep-copies this borrowed column into a self-owning `OwnedColVec` backed by
-    /// `Arc<ByteArena>` / `Arc<OwnedDict>`, completely independent of `'a`.
-    pub fn to_owned_vec(&self) -> Result<OwnedColVec, SiftError> {
-        let n = usize::from(self.len);
-        fn box_prefix<T: Copy>(v: &[T], n: usize) -> Box<[T]> {
-            v[..n].to_vec().into_boxed_slice()
-        }
-        macro_rules! own_num {
-            ($ctor:ident, $vals:expr, $scale:expr, $nan:expr) => {
-                OwnedColData::$ctor {
-                    vals: box_prefix($vals, n),
-                    scale: $scale,
-                    nan: $nan.to_owned_mask(),
-                }
-            };
-        }
-        let data = match self.data {
-            ColData::Bool(v) => OwnedColData::Bool(box_prefix(v, n)),
-            ColData::I32(v) => OwnedColData::I32(box_prefix(v, n)),
-            ColData::I64(v) => OwnedColData::I64(box_prefix(v, n)),
-            ColData::F64(v) => OwnedColData::F64(box_prefix(v, n)),
-            ColData::Num64 { vals, scale, nan } => own_num!(Num64, vals, scale, nan),
-            ColData::Num128 { vals, scale, nan } => own_num!(Num128, vals, scale, nan),
-            ColData::Num256 { vals, scale, nan } => own_num!(Num256, vals, scale, nan),
-            ColData::Uuid(v) => OwnedColData::Uuid(box_prefix(v, n)),
-            ColData::Interval(v) => OwnedColData::Interval(box_prefix(v, n)),
-            ColData::Str(views) => {
-                let mut arena = ByteArena::new();
-                let mut out = Vec::with_capacity(n);
-                let mut tmp = [0u8; STRVIEW_INLINE_MAX];
-                for (r, sv) in views[..n].iter().enumerate() {
-                    if self.valid_at(r) {
-                        let b = sv.as_bytes_with(&mut tmp);
-                        out.push(OffsetStrView::intern(b, &mut arena)?);
-                    } else {
-                        out.push(OffsetStrView::EMPTY);
-                    }
-                }
-                OwnedColData::Str {
-                    views: out.into_boxed_slice(),
-                    arena: Arc::new(arena),
-                }
-            }
-            ColData::Dict32 { codes, dict } => OwnedColData::Dict32 {
-                codes: codes[..n].to_vec().into_boxed_slice(),
-                dict: Arc::new(dict.to_owned_dict()),
-            },
-            ColData::Datum { vals, meta } => OwnedColData::Datum {
-                vals: vals[..n].to_vec().into_boxed_slice(),
-                meta,
-            },
-            ColData::Const(c) => OwnedColData::Const(match c {
-                ConstVal::Null => OwnedConstVal::Null,
-                ConstVal::Bool(b) => OwnedConstVal::Bool(b),
-                ConstVal::I32(x) => OwnedConstVal::I32(x),
-                ConstVal::I64(x) => OwnedConstVal::I64(x),
-                ConstVal::F64(x) => OwnedConstVal::F64(x),
-                ConstVal::Num64 { val, scale, is_nan } => {
-                    OwnedConstVal::Num64 { val, scale, is_nan }
-                }
-                ConstVal::Num128 { val, scale, is_nan } => {
-                    OwnedConstVal::Num128 { val, scale, is_nan }
-                }
-                ConstVal::Str(s) => OwnedConstVal::Str(s.to_vec()),
-            }),
-        };
-        Ok(OwnedColVec {
-            data,
-            valid: self.valid.to_owned_mask(),
-            len: self.len,
-        })
-    }
 }
 
 /// Self-owning columnar payload for caches (`dim_cache`), spilled batches, and shared scans.
@@ -462,50 +332,6 @@ pub struct OwnedColVec {
 }
 
 impl OwnedColVec {
-    /// Builds an owned `Str` column backed by a fresh `Arc<ByteArena>`.
-    pub fn from_str_options<B: AsRef<[u8]>>(rows: &[Option<B>]) -> Result<Self, SiftError> {
-        let len = u16::try_from(rows.len()).map_err(|_| {
-            SiftError::limit(
-                "column batch exceeds u16::MAX rows",
-                "Split into <= 2048 rows.",
-            )
-        })?;
-        if usize::from(len) > VEC_LEN {
-            return Err(SiftError::limit(
-                "column batch exceeds VEC_LEN (2048)",
-                "Split into <= 2048 rows.",
-            ));
-        }
-        let mut arena = ByteArena::new();
-        let mut views = Vec::with_capacity(rows.len());
-        let mut valid_mask = BitMask2048::ZERO;
-        let mut any_null = false;
-        for (i, item) in rows.iter().enumerate() {
-            match item {
-                Some(s) => {
-                    views.push(OffsetStrView::intern(s.as_ref(), &mut arena)?);
-                    valid_mask.set(i);
-                }
-                None => {
-                    views.push(OffsetStrView::EMPTY);
-                    any_null = true;
-                }
-            }
-        }
-        Ok(Self {
-            data: OwnedColData::Str {
-                views: views.into_boxed_slice(),
-                arena: Arc::new(arena),
-            },
-            valid: if any_null {
-                Some(Box::new(valid_mask))
-            } else {
-                None
-            },
-            len,
-        })
-    }
-
     #[inline]
     pub const fn tag(&self) -> VecTag {
         match &self.data {
@@ -526,7 +352,7 @@ impl OwnedColVec {
     }
 
     #[inline]
-    pub fn validity(&self) -> Validity<'_> {
+    pub(crate) fn validity(&self) -> Validity<'_> {
         match &self.valid {
             None => Validity::AllValid,
             Some(m) => Validity::Bitmap(&m.words),
@@ -558,7 +384,7 @@ impl OwnedColVec {
     }
 
     /// Zero-scratch borrow for any non-`Str` column (`None` only for `OwnedColData::Str`).
-    pub fn try_as_col_vec(&self) -> Option<ColVec<'_>> {
+    pub(crate) fn try_as_col_vec(&self) -> Option<ColVec<'_>> {
         let valid = self.validity();
         let data = match &self.data {
             OwnedColData::Bool(v) => ColData::Bool(v),

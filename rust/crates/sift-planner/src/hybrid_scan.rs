@@ -9,21 +9,19 @@ pub const OID_INT8: u32 = 20;
 pub const OID_INT4: u32 = 23;
 pub const OID_TEXT: u32 = 25;
 pub const OID_FLOAT8: u32 = 701;
-pub const OID_INT4ARRAY: u32 = 1007;
-pub const OID_TEXTARRAY: u32 = 1009;
-pub const OID_INT8ARRAY: u32 = 1016;
+pub(crate) const OID_INT4ARRAY: u32 = 1007;
+pub(crate) const OID_TEXTARRAY: u32 = 1009;
+pub(crate) const OID_INT8ARRAY: u32 = 1016;
 pub const OID_VARCHAR: u32 = 1043;
 pub const OID_DATE: u32 = 1082;
-pub const OID_TIMESTAMP: u32 = 1114;
+pub(crate) const OID_TIMESTAMP: u32 = 1114;
 pub const OID_NUMERIC: u32 = 1700;
 pub const OID_UUID: u32 = 2950;
 pub const OID_JSONB: u32 = 3802;
 
-pub const SIFT_HYB_NONE: u32 = 0;
 pub const SIFT_HYB_COL_TO_BM25: u32 = 1;
 pub const SIFT_HYB_BM25_TO_COL: u32 = 2;
 pub const SIFT_HYB_ADAPTIVE: u32 = 3;
-pub const SIFT_HYB_OR: u32 = 4;
 
 pub use sift_abi::format::SIFT_OFFMASK_WORDS;
 
@@ -34,10 +32,8 @@ pub use sift_abi::col::{
     SIFT_COLOP_IPREFIX, SIFT_COLOP_LE, SIFT_COLOP_LT,
 };
 
-pub const SIFT_LIKE_OTHER: u32 = 0;
-pub const SIFT_LIKE_CONTAINS: u32 = 1;
+pub(crate) const SIFT_LIKE_CONTAINS: u32 = 1;
 pub const SIFT_LIKE_PREFIX: u32 = 2;
-pub const SIFT_LIKE_SUFFIX: u32 = 3;
 pub const SIFT_LIKE_EQUAL: u32 = 4;
 
 pub const SAGG_P_TWO_STAGE: u32 = 1;

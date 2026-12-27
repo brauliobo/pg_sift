@@ -1,7 +1,6 @@
 //! Pure-Rust PostgreSQL `JsonbContainer` & `Jsonb` varlena binary encoder
 //! (used for exception payload capture, dynamic reconstruction, and binary fixtures).
 
-use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_host::SiftError;
 
 use crate::jsonb::{
@@ -14,7 +13,8 @@ use crate::numeric::{encode_pg_numeric_i64, encode_pg_numeric_str};
 /// Owned JSONB value tree for constructing genuine PostgreSQL binary `JsonbContainer`
 /// and `Jsonb` varlena byte buffers.
 #[derive(Clone, Debug, PartialEq)]
-pub enum JsonbOwned {
+#[allow(dead_code)]
+pub(crate) enum JsonbOwned {
     Null,
     Bool(bool),
     String(String),
@@ -28,29 +28,13 @@ pub enum JsonbOwned {
 
 impl JsonbOwned {
     /// Encodes this value into a PostgreSQL `JsonbContainer` byte vector (no outer varlena header).
-    pub fn to_container_bytes(&self) -> Result<Vec<u8>, SiftError> {
+    pub(crate) fn to_container_bytes(&self) -> Result<Vec<u8>, SiftError> {
         match self {
             Self::RawContainer(bytes) => Ok(bytes.clone()),
             Self::Array(elems) => encode_array_container(elems),
             Self::Object(pairs) => encode_object_container(pairs),
             scalar => encode_scalar_container(scalar),
         }
-    }
-
-    /// Encodes this value into a full PostgreSQL `Jsonb` datum with 4-byte varlena header.
-    pub fn to_varlena_bytes(&self) -> Result<Vec<u8>, SiftError> {
-        let body = self.to_container_bytes()?;
-        let total = 4 + body.len();
-        if total > PG_MAX_ALLOC_SIZE {
-            return Err(SiftError::limit(
-                "jsonb datum exceeds PostgreSQL 1 GB varlena limit",
-                "Store smaller JSONB values.",
-            ));
-        }
-        let mut out = Vec::with_capacity(total);
-        out.extend_from_slice(&((total as u32) << 2).to_le_bytes());
-        out.extend_from_slice(&body);
-        Ok(out)
     }
 }
 

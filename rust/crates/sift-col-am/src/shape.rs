@@ -1,6 +1,5 @@
 use sift_abi::col::{
-    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_IN, SIFT_COLOP_LE, SIFT_COLOP_LT,
-    SIFT_COLOP_NE, SIFT_COLOP_NOTNULL,
+    SIFT_COLOP_EQ, SIFT_COLOP_GE, SIFT_COLOP_GT, SIFT_COLOP_LE, SIFT_COLOP_LT, SIFT_COLOP_NE,
 };
 
 pub use crate::pg::{DATEOID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
@@ -8,9 +7,8 @@ pub use crate::pg::{DATEOID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 pub const SPAN_FIT: i64 = 1i64 << 62;
 pub const SPAN_NONE: i64 = i64::MAX;
 pub const SPAN_NEVER: i64 = i64::MIN;
-pub const NET_W4: i32 = 32;
+pub(crate) const NET_W4: i32 = 32;
 pub const NET_W6: i32 = 62;
-pub const SHAPE_PREDS_CAP: usize = 4;
 
 pub const INETOID: u32 = 869;
 pub const CIDROID: u32 = 650;
@@ -18,49 +16,47 @@ pub const CIDROID: u32 = 650;
 pub const DATEVAL_NOBEGIN: i64 = i32::MIN as i64;
 pub const DATEVAL_NOEND: i64 = i32::MAX as i64;
 
-pub const COLOP_EQ: i32 = SIFT_COLOP_EQ as i32;
-pub const COLOP_LT: i32 = SIFT_COLOP_LT as i32;
-pub const COLOP_LE: i32 = SIFT_COLOP_LE as i32;
-pub const COLOP_GT: i32 = SIFT_COLOP_GT as i32;
-pub const COLOP_GE: i32 = SIFT_COLOP_GE as i32;
-pub const COLOP_IN: i32 = SIFT_COLOP_IN as i32;
-pub const COLOP_NOTNULL: i32 = SIFT_COLOP_NOTNULL as i32;
-pub const COLOP_NE: i32 = SIFT_COLOP_NE as i32;
+pub(crate) const COLOP_EQ: i32 = SIFT_COLOP_EQ as i32;
+pub(crate) const COLOP_LT: i32 = SIFT_COLOP_LT as i32;
+pub(crate) const COLOP_LE: i32 = SIFT_COLOP_LE as i32;
+pub(crate) const COLOP_GT: i32 = SIFT_COLOP_GT as i32;
+pub(crate) const COLOP_GE: i32 = SIFT_COLOP_GE as i32;
+pub(crate) const COLOP_NE: i32 = SIFT_COLOP_NE as i32;
 
-pub const COLW_NONE: i32 = 0;
+pub(crate) const COLW_NONE: i32 = 0;
 pub const COLW_NONNULL: i32 = 2;
-pub const COLW_SHAPE: i32 = 6;
+pub(crate) const COLW_SHAPE: i32 = 6;
 
 pub const COLW_R_CONTAINS: i32 = 16;
-pub const COLW_R_CONTAINED: i32 = 17;
-pub const COLW_R_OVERLAPS: i32 = 18;
-pub const COLW_R_BEFORE: i32 = 19;
-pub const COLW_R_AFTER: i32 = 20;
-pub const COLW_R_OVERLEFT: i32 = 21;
-pub const COLW_R_OVERRIGHT: i32 = 22;
+pub(crate) const COLW_R_CONTAINED: i32 = 17;
+pub(crate) const COLW_R_OVERLAPS: i32 = 18;
+pub(crate) const COLW_R_BEFORE: i32 = 19;
+pub(crate) const COLW_R_AFTER: i32 = 20;
+pub(crate) const COLW_R_OVERLEFT: i32 = 21;
+pub(crate) const COLW_R_OVERRIGHT: i32 = 22;
 pub const COLW_R_ADJACENT: i32 = 23;
 pub const COLW_R_ELEM: i32 = 24;
 pub const COLW_N_SUB: i32 = 25;
-pub const COLW_N_SUBEQ: i32 = 26;
-pub const COLW_N_SUP: i32 = 27;
-pub const COLW_N_SUPEQ: i32 = 28;
+pub(crate) const COLW_N_SUBEQ: i32 = 26;
+pub(crate) const COLW_N_SUP: i32 = 27;
+pub(crate) const COLW_N_SUPEQ: i32 = 28;
 pub const COLW_N_OVERLAP: i32 = 29;
-pub const COLW_R_EQ: i32 = 30;
+pub(crate) const COLW_R_EQ: i32 = 30;
 pub const COLW_N_EQ: i32 = 31;
 pub const COLW_R_UNARY: i32 = 32;
 pub const COLW_R_EMPTY: i32 = 32;
-pub const COLW_R_NONEMPTY: i32 = 33;
-pub const COLW_R_LOWER_INF: i32 = 34;
-pub const COLW_R_LOWER_FIN: i32 = 35;
-pub const COLW_R_UPPER_INF: i32 = 36;
-pub const COLW_R_UPPER_FIN: i32 = 37;
+pub(crate) const COLW_R_NONEMPTY: i32 = 33;
+pub(crate) const COLW_R_LOWER_INF: i32 = 34;
+pub(crate) const COLW_R_LOWER_FIN: i32 = 35;
+pub(crate) const COLW_R_UPPER_INF: i32 = 36;
+pub(crate) const COLW_R_UPPER_FIN: i32 = 37;
 pub const COLW_R_LOWER_INC: i32 = 38;
-pub const COLW_R_LOWER_EXC: i32 = 39;
-pub const COLW_R_UPPER_INC: i32 = 40;
+pub(crate) const COLW_R_LOWER_EXC: i32 = 39;
+pub(crate) const COLW_R_UPPER_INC: i32 = 40;
 pub const COLW_R_UPPER_EXC: i32 = 41;
 
 #[inline]
-pub const fn net_width(is_v4: bool) -> i32 {
+pub(crate) const fn net_width(is_v4: bool) -> i32 {
     if is_v4 { NET_W4 } else { NET_W6 }
 }
 

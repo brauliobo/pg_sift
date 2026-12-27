@@ -20,16 +20,16 @@ use sift_abi::pg::TEXTOID;
 use sift_abi::pg::VARCHAROID;
 
 // Module-local ext ops for path.c
-pub const JP_EXT_KEY_PAIR_CHECK: u32 = 260;
-pub const JP_EXT_RINFO_JOIN_RELIDS: u32 = 261;
-pub const JP_EXT_CHECK_SUBLINK: u32 = 262;
-pub const JP_EXT_PATH_GATHER_CHECK: u32 = 263;
-pub const JP_EXT_MAT_NEST_STEP: u32 = 264;
-pub const JP_EXT_JOIN_PATHS_GATE: u32 = 265;
-pub const JP_EXT_JOIN_SHAPE_CHECK: u32 = 266;
-pub const JP_EXT_MAKE_AND_ADD: u32 = 267;
-pub const JP_EXT_PAR_CANDIDATE: u32 = 268;
-pub const JP_EXT_PATH_TARGET_EXPRS: u32 = 269;
+pub(crate) const JP_EXT_KEY_PAIR_CHECK: u32 = 260;
+pub(crate) const JP_EXT_RINFO_JOIN_RELIDS: u32 = 261;
+pub(crate) const JP_EXT_CHECK_SUBLINK: u32 = 262;
+pub(crate) const JP_EXT_PATH_GATHER_CHECK: u32 = 263;
+pub(crate) const JP_EXT_MAT_NEST_STEP: u32 = 264;
+pub(crate) const JP_EXT_JOIN_PATHS_GATE: u32 = 265;
+pub(crate) const JP_EXT_JOIN_SHAPE_CHECK: u32 = 266;
+pub(crate) const JP_EXT_MAKE_AND_ADD: u32 = 267;
+pub(crate) const JP_EXT_PAR_CANDIDATE: u32 = 268;
+pub(crate) const JP_EXT_PATH_TARGET_EXPRS: u32 = 269;
 
 #[inline]
 pub const fn shape_type(jt: i32) -> u32 {
@@ -141,7 +141,7 @@ fn gathers_sift_groups<H: JoinHost>(h: &H, mut p: u64) -> Result<bool, H::Error>
     Ok(h.ext(JP_EXT_PATH_GATHER_CHECK, worker, 0, 0, &[], &[], &mut [])?[0] != 0)
 }
 
-pub fn direct_vec_child<H: JoinHost>(h: &H, mut p: u64) -> Result<bool, H::Error> {
+pub(crate) fn direct_vec_child<H: JoinHost>(h: &H, mut p: u64) -> Result<bool, H::Error> {
     while p != 0 && h.path_info(p)?.tag == PTAG_PROJ {
         p = h.path_whole_input(p)?;
     }
@@ -154,7 +154,7 @@ pub fn direct_vec_child<H: JoinHost>(h: &H, mut p: u64) -> Result<bool, H::Error
     Ok(h.ext(JP_EXT_PATH_GATHER_CHECK, p, 1, 0, &[], &[], &mut [])?[0] != 0)
 }
 
-pub fn materialize_inner<H: JoinHost>(
+pub(crate) fn materialize_inner<H: JoinHost>(
     h: &H,
     root: u64,
     joinrel: u64,
@@ -291,7 +291,7 @@ fn resolvable<H: JoinHost>(
     Ok(true)
 }
 
-pub fn join_paths<H: JoinHost>(
+pub(crate) fn join_paths<H: JoinHost>(
     h: &H,
     root: u64,
     joinrel: u64,

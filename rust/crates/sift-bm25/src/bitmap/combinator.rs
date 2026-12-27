@@ -17,7 +17,7 @@ pub enum CurKind {
 }
 
 /// Minimum OR fan-in above which heap-based seeking is used (matches `SIFT_OR_HEAP_MIN`).
-pub const OR_HEAP_MIN: usize = 8;
+pub(crate) const OR_HEAP_MIN: usize = 8;
 
 /// Host operations over opaque cursor handles (`usize`).
 pub trait CurHost {
@@ -95,7 +95,7 @@ pub fn cur_est<H: CurHost>(h: &H, id: usize) -> u64 {
 }
 
 /// Seeks cursor `id` to the first group with `gid >= target`, stopping early past `limit`.
-pub fn cur_seek_lim<H: CurHost>(
+pub(crate) fn cur_seek_lim<H: CurHost>(
     h: &mut H,
     id: usize,
     target: u32,
@@ -146,7 +146,7 @@ fn kid_pages<H: CurHost>(h: &mut H, kid: usize, gid: u32, limit: u32) -> Result<
 
 /// Aligns `kids[..]` on a common `gid` in `[*target, limit]` whose page masks intersect.
 /// Returns `1` on match, `0` when exhausted, or `-1` when stopped at `limit`.
-pub fn and_align_lim<H: CurHost>(
+pub(crate) fn and_align_lim<H: CurHost>(
     h: &mut H,
     kids: &[usize],
     target: &mut u32,

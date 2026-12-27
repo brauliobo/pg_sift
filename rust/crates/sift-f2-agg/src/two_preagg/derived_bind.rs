@@ -48,7 +48,7 @@ pub const STWO_AGG_ELEM_CNT_STAR: u8 = 8;
 pub const STWO_AGG_ELEM_CNT_COL: u8 = 9;
 pub const STWO_AGG_BIN_COUNT: u8 = 10;
 pub const STWO_AGG_DIST_ATTR: u8 = 11;
-pub const STWO_AGG_GROUPING: u8 = 12;
+pub(crate) const STWO_AGG_GROUPING: u8 = 12;
 
 /// Decodes a signed `int8` dead-lookup slot (`>= 0x80` -> `-1`).
 #[inline]

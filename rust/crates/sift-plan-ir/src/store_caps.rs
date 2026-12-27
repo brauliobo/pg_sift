@@ -7,11 +7,8 @@ use crate::types::IndexId;
 
 pub const SCOPE_LAYOUT_DIMS: usize = 8;
 pub const SCOPE_LAYOUT_ROLLUPS: usize = 4;
-pub const SCOPE_LAYOUT_FLAGS: usize = 3;
-pub const SCOPE_LAYOUT_LIST_CUBES: usize = 4;
-pub const SCOPE_LAYOUT_LC_STR: usize = 3;
-pub const SCOPE_LAYOUT_LC_VAL: usize = 2;
-pub const SCOPE_MAX_BIN_BANDS: usize = 6;
+pub(crate) const SCOPE_LAYOUT_LC_STR: usize = 3;
+pub(crate) const SCOPE_LAYOUT_LC_VAL: usize = 2;
 pub const SCOPE_MAX_PER_INDEX: usize = 4;
 
 /// Format-agnostic capabilities of a Sift store (`SiftStoreOps` 6+11 sub-vtables).

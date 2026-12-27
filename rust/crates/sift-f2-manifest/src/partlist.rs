@@ -4,13 +4,13 @@
 //!
 //! Mirrors `src/core/f2/manifest/{partlist.c,log.c,part_edit.c}`.
 
-use sift_f2_fsm::{BlockLifecycleHooks, FsmEngine, FsmHorizons, xid_is_valid, xid_precedes};
+use sift_f2_fsm::{xid_is_valid, xid_precedes};
 use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
-use sift_host::{BlockNo, BlockOwnerKind, Host, RelHandle, SiftError, check_interrupts};
+use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
 
-use crate::io::{ChainWriter, read_checked_page};
+use crate::io::read_checked_page;
 use crate::le;
-use crate::partlist_stream::{peek_partlist_head_with, read_partlist_with};
+use crate::partlist_stream::read_partlist_with;
 use crate::wire::{
     SIFT_COL_DELTA_ANCHOR_SIZE, SIFT_MANIFEST_TIME_COLS, SIFT_PART_EXT_REMOTE,
     SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_TIME_HOT, SIFT_PARTDESC_SIZE,
@@ -35,7 +35,7 @@ pub struct PartListRead {
 
 /// Computes body byte length of a `PartList` delta page before optional anchor.
 #[inline]
-pub const fn delta_body_bytes(ndrop: usize, nadd: usize, nupdate: usize) -> usize {
+pub(crate) const fn delta_body_bytes(ndrop: usize, nadd: usize, nupdate: usize) -> usize {
     SIFT_PARTLIST_HDR_SIZE
         + SIFT_PARTLIST_DELTA_HDR_SIZE
         + ndrop * 8
@@ -44,7 +44,12 @@ pub const fn delta_body_bytes(ndrop: usize, nadd: usize, nupdate: usize) -> usiz
 
 /// Returns `true` if a Format 2.1 delta page can fit `(ndrop, nadd, nupdate)` and optional anchor.
 #[inline]
-pub const fn delta_fits(ndrop: usize, nadd: usize, nupdate: usize, has_anchor: bool) -> bool {
+pub(crate) const fn delta_fits(
+    ndrop: usize,
+    nadd: usize,
+    nupdate: usize,
+    has_anchor: bool,
+) -> bool {
     if ndrop > u16::MAX as usize
         || nadd > u16::MAX as usize
         || nupdate > u16::MAX as usize
@@ -61,7 +66,7 @@ pub const fn delta_fits(ndrop: usize, nadd: usize, nupdate: usize, has_anchor: b
 }
 
 /// Decodes and validates the trailing `SiftColDeltaAnchor` from a `PLST` page (checkpoint or delta).
-pub fn decode_partlist_anchor(
+pub(crate) fn decode_partlist_anchor(
     hdr: &SiftPartListPageData,
     payload: &[u8],
 ) -> Result<SiftColDeltaAnchor, SiftError> {
@@ -148,20 +153,6 @@ pub(crate) fn decode_delta_hdr(
         });
     }
     Ok(dh)
-}
-
-/// Peeks the head `PLST` page of a partition to obtain its delta depth and anchor.
-pub fn peek_partlist_head<H: Host>(
-    host: &H,
-    rel: RelHandle,
-    entry: &SiftPartitionEntry,
-) -> Result<(u16, SiftColDeltaAnchor, usize), SiftError> {
-    let mut reader = |blk, pt, magic, g, pid, buf: &mut [u8; BLCKSZ]| {
-        *buf = read_checked_page(host, rel, blk, pt, magic, g, pid)?;
-        Ok(())
-    };
-    let (depth, anchor, pages, _) = peek_partlist_head_with(entry, &mut reader)?;
-    Ok((depth, anchor, pages))
 }
 
 /// Reads the full `PartList` (checkpoint chain and any prepended Format 2.1 delta
@@ -332,101 +323,9 @@ pub fn format_partlist_delta_page(
     Ok(())
 }
 
-/// Writes a full checkpoint `PartList` chain via `FsmEngine` + `ChainWriter`.
-#[allow(clippy::too_many_arguments)]
-pub fn write_partlist_checkpoint<H: Host, L: BlockLifecycleHooks>(
-    host: &H,
-    rel: RelHandle,
-    fsm: &FsmEngine<'_, H, L>,
-    lifecycle: &L,
-    horizons: &FsmHorizons,
-    part_id: u64,
-    generation: u64,
-    parts: &[SiftPartDesc],
-    anchor: Option<&SiftColDeltaAnchor>,
-) -> Result<(BlockNo, Vec<BlockNo>), SiftError> {
-    if parts.is_empty() {
-        return Ok((BlockNo::INVALID, Vec::new()));
-    }
-    let writer = ChainWriter::new(host, rel);
-    writer.write_chain_with_fsm(
-        fsm,
-        lifecycle,
-        horizons,
-        parts.len(),
-        SIFT_PARTLIST_CAP,
-        BlockOwnerKind::Manifest,
-        generation,
-        |img, from, cnt, next| {
-            let page_anchor = if from == 0 { anchor } else { None };
-            format_partlist_checkpoint_page(
-                img,
-                part_id,
-                generation,
-                &parts[from..from + cnt],
-                next,
-                page_anchor,
-            )
-        },
-    )
-}
-
-/// Writes a single Format 2.1 delta `PartList` page prepended onto `(prev_blk, prev_gen)`.
-#[allow(clippy::too_many_arguments)]
-pub fn write_partlist_delta<H: Host, L: BlockLifecycleHooks>(
-    host: &H,
-    rel: RelHandle,
-    fsm: &FsmEngine<'_, H, L>,
-    lifecycle: &L,
-    horizons: &FsmHorizons,
-    part_id: u64,
-    generation: u64,
-    prev_blk: BlockNo,
-    prev_gen: u64,
-    delta_depth: u16,
-    drop_gens: &[u64],
-    add_parts: &[SiftPartDesc],
-    update_parts: &[SiftPartDesc],
-    anchor: Option<&SiftColDeltaAnchor>,
-) -> Result<BlockNo, SiftError> {
-    let ext = fsm.alloc_meta_page(horizons)?;
-    let mut img = [0u8; BLCKSZ];
-    format_partlist_delta_page(
-        &mut img,
-        part_id,
-        generation,
-        prev_blk,
-        prev_gen,
-        delta_depth,
-        drop_gens,
-        add_parts,
-        update_parts,
-        anchor,
-    )?;
-    let writer = ChainWriter::new(host, rel);
-    let written = writer.write_and_promote_pages(
-        lifecycle,
-        vec![(ext, img)],
-        BlockOwnerKind::Manifest,
-        generation,
-    )?;
-    Ok(written[0])
-}
-
 // ---------------------------------------------------------------------------
 // Partition summary folding (`sift_mf_fold_entry`, `sift_mf_fold_add`)
 // ---------------------------------------------------------------------------
-
-/// Normal-XID minimum helper matching `sift_mf_older_active` (xid >= 3 is normal).
-#[inline]
-pub const fn older_active_xid(a: u64, xid: u64) -> u64 {
-    let is_normal = (xid as u32) >= 3;
-    if is_normal && (!xid_is_valid(a) || xid_precedes(xid, a)) {
-        xid
-    } else {
-        a
-    }
-}
 
 /// Folds `parts` into a freshly reset `SiftPartitionEntry` (`sift_mf_fold_entry`).
 pub fn fold_entry(entry: &mut SiftPartitionEntry, parts: &[SiftPartDesc]) {
@@ -435,7 +334,7 @@ pub fn fold_entry(entry: &mut SiftPartitionEntry, parts: &[SiftPartDesc]) {
 }
 
 /// Incrementally folds additional `parts` into `entry` (`sift_mf_fold_add`).
-pub fn fold_add(entry: &mut SiftPartitionEntry, parts: &[SiftPartDesc]) {
+pub(crate) fn fold_add(entry: &mut SiftPartitionEntry, parts: &[SiftPartDesc]) {
     let mut l1_count = entry.l1_count();
     let mut small_l1 = entry.small_l1_count();
     let mut hot_part = entry.has_hot_part();

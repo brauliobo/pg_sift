@@ -386,7 +386,7 @@ fn walk_having_filters<H: PlanTailHost>(h: &H, n: u64, found: &mut bool) -> Resu
 }
 
 /// Entrypoint for `sift_agg_having_filter_push`.
-pub fn run_having_filter_push<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
+pub(crate) fn run_having_filter_push<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> {
     let qi = h.query_info(q)?;
     let mut found = false;
     if (qi.flags & PT_QF_SELECT) != 0 && (qi.flags & PT_QF_HAS_ROWMARKS) == 0 {

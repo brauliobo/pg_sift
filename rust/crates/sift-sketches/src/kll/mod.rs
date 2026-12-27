@@ -31,8 +31,8 @@ mod wire;
 
 use sift_host::SiftError;
 
-pub use sec::{KllSecEntry, KllSecInput, sec_build, sec_check, sec_find};
-pub use spec::{KllSpecCol, parse_sketch_spec};
+pub use sec::{KllSecInput, sec_build, sec_check, sec_find};
+pub use spec::KllSpecCol;
 
 /// Wire blob magic (`SIFT_KLL_MAGIC`, written LE).
 pub const KLL_MAGIC: u32 = 0x4B4C_4C31;
@@ -50,26 +50,19 @@ pub const KLL_MIN_LEVEL_CAP: u32 = 8;
 pub const KLL_MAX_LEVELS: usize = 48;
 /// Wire header length in bytes (`SIFT_KLL_WIRE_HDR`).
 pub const KLL_WIRE_HDR_LEN: usize = 56;
-/// Maximum wire size of a `KLL1` blob (`SIFT_KLL_WIRE_MAX`).
-pub const KLL_WIRE_MAX_LEN: usize = KLL_WIRE_HDR_LEN
-    + 2 * KLL_MAX_LEVELS
-    + 8
-    + 8 * (3 * KLL_K_MAX as usize + KLL_MIN_LEVEL_CAP as usize * KLL_MAX_LEVELS);
 
 /// `SEC_KLL` section magic (`SIFT_KLL_SEC_MAGIC`, written LE -> `b"KLS1"`).
-pub const KLL_SEC_MAGIC: u32 = 0x3153_4C4B;
+pub(crate) const KLL_SEC_MAGIC: u32 = 0x3153_4C4B;
 /// `SEC_KLL` section version (`SIFT_KLL_SEC_VERSION`).
-pub const KLL_SEC_VERSION: u16 = 1;
+pub(crate) const KLL_SEC_VERSION: u16 = 1;
 /// `SEC_KLL` header length in bytes (`SIFT_KLL_SEC_HDR`).
-pub const KLL_SEC_HDR_LEN: usize = 16;
+pub(crate) const KLL_SEC_HDR_LEN: usize = 16;
 /// `SEC_KLL` directory entry length in bytes (`SIFT_KLL_SEC_ENTRY`).
-pub const KLL_SEC_ENTRY_LEN: usize = 24;
+pub(crate) const KLL_SEC_ENTRY_LEN: usize = 24;
 /// Maximum entries in a `SEC_KLL` section (`SIFT_KLL_SEC_MAX_ENTRIES`).
-pub const KLL_SEC_MAX_ENTRIES: usize = 4096;
+pub(crate) const KLL_SEC_MAX_ENTRIES: usize = 4096;
 /// Maximum KLL columns per part (`SIFT_KLL_COLUMNS_PER_PART`).
-pub const KLL_COLUMNS_PER_PART: usize = 256;
-/// Granule sentinel for a whole-part sketch (`SIFT_KLL_WHOLE_PART`).
-pub const KLL_WHOLE_PART: u32 = u32::MAX;
+pub(crate) const KLL_COLUMNS_PER_PART: usize = 256;
 
 const KLL_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 const CRC32C_POLY: u32 = 0x82F6_3B78;
@@ -240,11 +233,6 @@ impl Kll {
         self.n == 0
     }
 
-    /// Number of active levels (`1..=48`).
-    pub fn nlevels(&self) -> usize {
-        self.levels.len()
-    }
-
     /// Exact minimum observed value, or `None` if empty.
     pub fn min(&self) -> Option<f64> {
         (self.n > 0).then_some(self.min)
@@ -270,18 +258,8 @@ impl Kll {
         self.levels.iter().map(|lvl| lvl.len() as u32).sum()
     }
 
-    /// Sum of item weights across all levels; equals [`Self::count`] by invariant
-    /// (matching `sift_kll_weight`).
-    pub fn weight(&self) -> u64 {
-        let mut w = 0u64;
-        for h in (0..self.levels.len()).rev() {
-            w = 2 * w + self.levels[h].len() as u64;
-        }
-        w
-    }
-
     /// Exact byte length of the `KLL1` wire encoding (matching `sift_kll_wire_size`).
-    pub fn wire_size(&self) -> usize {
+    pub(crate) fn wire_size(&self) -> usize {
         KLL_WIRE_HDR_LEN + align8(2 * self.levels.len()) + 8 * (self.size() as usize)
     }
 
@@ -464,12 +442,6 @@ impl Kll {
         v.clamp(self.min, self.max)
     }
 
-    /// Computes a single quantile at rank `p` in `[0.0, 1.0]`.
-    pub fn quantile(&self, p: f64) -> Result<f64, SiftError> {
-        let res = self.quantiles(&[p])?;
-        Ok(res[0])
-    }
-
     fn validated_weighted_view(&self, ps: &[f64]) -> Result<Vec<(f64, u64)>, SiftError> {
         for &p in ps {
             if !(0.0..=1.0).contains(&p) {
@@ -549,35 +521,6 @@ impl Kll {
                 chosen
             };
             out.push(v);
-        }
-        Ok(out)
-    }
-
-    /// Evaluates the empirical inclusive CDF `P(X <= x)` at each split point in `split_points`.
-    pub fn cdf(&self, split_points: &[f64]) -> Result<Vec<f64>, SiftError> {
-        if self.n == 0 {
-            return Err(invalid_param("cannot compute CDF of an empty KLL sketch"));
-        }
-        for &x in split_points {
-            if x.is_nan() {
-                return Err(invalid_param("CDF split point must not be NaN"));
-            }
-        }
-        let view = self.weighted_view();
-        let inv_n = 1.0_f64 / (self.n as f64);
-        let mut out = Vec::with_capacity(split_points.len());
-        for &raw_x in split_points {
-            let x = if raw_x == 0.0 { 0.0 } else { raw_x };
-            if x < self.min {
-                out.push(0.0);
-            } else if x >= self.max {
-                out.push(1.0);
-            } else {
-                // Upper bound: first index with view[idx].0 > x
-                let pos = view.partition_point(|&(v, _)| v <= x);
-                let cum_w = if pos == 0 { 0 } else { view[pos - 1].1 };
-                out.push(((cum_w as f64) * inv_n).clamp(0.0, 1.0));
-            }
         }
         Ok(out)
     }

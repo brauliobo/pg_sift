@@ -559,29 +559,6 @@ pub fn compact_slice_rows(
     row_cap.min((left.max(0) as usize).min(rows_fit) as i32)
 }
 
-/// Picks the dominant input part index for codec/dictionary inheritance (`write_outputs` in `compact.c`).
-pub fn compact_pick_dominant(levels: &[u8], nrows: &[u64], has_remap: &[bool]) -> Option<usize> {
-    let n = levels.len().min(nrows.len()).min(has_remap.len());
-    let mut best: Option<usize> = None;
-    for i in 0..n {
-        if has_remap[i] {
-            continue;
-        }
-        let is_l2 = levels[i] >= crate::tiered::SIFT_MAX_PART_LEVEL;
-        let better = match best {
-            None => true,
-            Some(dom) => {
-                let dom_l2 = levels[dom] >= crate::tiered::SIFT_MAX_PART_LEVEL;
-                (is_l2 && !dom_l2) || (is_l2 == dom_l2 && nrows[i] > nrows[dom])
-            }
-        };
-        if better {
-            best = Some(i);
-        }
-    }
-    best
-}
-
 /// One granule slice assigned to a parallel compaction share (`share_of` in `par.c`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ParShareSlice {

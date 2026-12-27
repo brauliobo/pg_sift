@@ -8,7 +8,7 @@ use crate::join_shape_plan::{
 
 /// Compact per-dimension key descriptor for hop-chasing `fact_probe_att`.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct ProbeAttDim {
+pub(crate) struct ProbeAttDim {
     pub mode: u32,
     pub nkeys: i32,
     pub has_kexpr0: bool,
@@ -21,7 +21,7 @@ pub struct ProbeAttDim {
 }
 
 /// Resolves fact-table attribute numbers probed by each dimension (`guessed_keys` / `skew_keys`).
-pub fn resolve_fact_probe_atts(
+pub(crate) fn resolve_fact_probe_atts(
     fact_relid: u32,
     dims: &[ProbeAttDim],
     allow_range: bool,
@@ -114,7 +114,7 @@ pub fn resolve_fact_probe_atts_flat(
 
 /// Pure predicate matching `existence_dim` in `shape.c`.
 #[inline]
-pub const fn is_existence_dim(mode: u32, nkeys: i32, has_on: bool) -> bool {
+pub(crate) const fn is_existence_dim(mode: u32, nkeys: i32, has_on: bool) -> bool {
     nkeys == 0 && !has_on && (mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_ANTI_EQUI)
 }
 
@@ -196,7 +196,7 @@ pub fn dim_lookup_cost(
 
 /// Chain-eligibility flags matching `chainable_dim` / `scoping_dim` / `chain_one` in `shape.c`.
 #[derive(Copy, Clone, Debug, Default)]
-pub struct ChainDimInfo {
+pub(crate) struct ChainDimInfo {
     pub mode: u32,
     pub lateral: bool,
     pub has_on: bool,
@@ -206,18 +206,18 @@ pub struct ChainDimInfo {
 }
 
 #[inline]
-pub const fn is_chainable_dim(d: &ChainDimInfo) -> bool {
+pub(crate) const fn is_chainable_dim(d: &ChainDimInfo) -> bool {
     d.mode == SAGG_J_INNER_EQUI && !d.lateral && !d.has_on && !d.has_kexpr
 }
 
 #[inline]
-pub const fn is_scoping_dim(d: &ChainDimInfo) -> bool {
+pub(crate) const fn is_scoping_dim(d: &ChainDimInfo) -> bool {
     d.mode == SAGG_J_SEMI_EQUI && !d.lateral && !d.has_on && d.nkeys > 0
 }
 
 /// Checks if dimension pair `(e, d)` is eligible for chaining before path costing.
 #[inline]
-pub const fn chain_pair_eligible(
+pub(crate) const fn chain_pair_eligible(
     e: &ChainDimInfo,
     d: &ChainDimInfo,
     has_raising: bool,

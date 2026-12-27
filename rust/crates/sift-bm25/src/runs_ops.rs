@@ -215,29 +215,6 @@ pub fn compute_runs_cuts<H: SampleStreamHost>(
     Ok(res)
 }
 
-/// Computes per-sample volume deltas for one segment's dictionary samples (`seg_sample_cb` / `sift_segs_cuts`).
-#[must_use]
-pub fn compute_seg_sample_vols(
-    offs: &[u64],
-    nterms: &[u64],
-    post_end: u64,
-    term_cost: u64,
-) -> Vec<u64> {
-    let n = offs.len();
-    let mut vols = vec![0u64; n];
-    for i in 0..n {
-        let next_off = if i + 1 < n {
-            offs[i + 1]
-        } else {
-            post_end.max(offs[i])
-        };
-        vols[i] = next_off
-            .saturating_sub(offs[i])
-            .saturating_add(nterms[i].saturating_mul(term_cost));
-    }
-    vols
-}
-
 /// Encodes a batch of documents into run-dump delta-varint bytes (`dump_docs`).
 pub fn encode_dump_docs(
     prev_key: &mut u64,

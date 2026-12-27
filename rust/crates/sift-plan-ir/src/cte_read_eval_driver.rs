@@ -448,7 +448,7 @@ fn body_single_rel_info<H: CteReadEvalHost>(
 }
 
 /// Runs `sift_cte_body_filters`.
-pub fn run_body_filters<H: CteReadEvalHost>(host: &H, body: PgPtr) -> bool {
+pub(crate) fn run_body_filters<H: CteReadEvalHost>(host: &H, body: PgPtr) -> bool {
     let (flags, has_jt, jt_quals, jt_single_rtr, single_rel) = body_single_rel_info(host, body);
     cte_body_filters(flags, has_jt, jt_quals, jt_single_rtr, single_rel)
 }
@@ -499,7 +499,7 @@ pub fn run_record_lat_fence<H: CteReadEvalHost>(
 }
 
 /// Runs `sift_cte_col_evaluated`.
-pub fn run_col_evaluated<H: CteReadEvalHost>(
+pub(crate) fn run_col_evaluated<H: CteReadEvalHost>(
     host: &mut H,
     q: PgPtr,
     rti: u32,
@@ -726,7 +726,7 @@ pub fn run_drops_rows<H: CteReadEvalHost>(
 }
 
 /// Runs `float_arith_node_ok` over an expression/list tree.
-pub fn run_float_arith_node_ok<H: CteReadEvalHost>(
+pub(crate) fn run_float_arith_node_ok<H: CteReadEvalHost>(
     host: &mut H,
     n: PgPtr,
     q: PgPtr,

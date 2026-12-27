@@ -4,5 +4,4 @@
 pub mod build_runs;
 pub mod facet_rls;
 pub mod keyed;
-pub mod semi_set;
 pub mod unique;

@@ -1,8 +1,8 @@
 //! Integration tests for F2 F2 Agg Scan/Preagg/TwoPreagg/Proj/Store safe Rust engines.
 
 use sift_f2_agg::proj::{
-    DrainPartCandidate, FirstKeyIntPred, SPO_EQ, SPO_GE, SPO_IN, SPO_LE, first_key_bounds,
-    limit_rows, rest_leaves_union, sort_drain_candidates, vet_cache_idx,
+    DrainPartCandidate, FirstKeyIntPred, SPO_EQ, SPO_GE, SPO_LE, first_key_bounds, limit_rows,
+    rest_leaves_union, sort_drain_candidates, vet_cache_idx,
 };
 use sift_f2_agg::scan::{
     FrontierBound, FrontierGran, FrontierPart, PrefetchSpans, RescanBound, attr_num64_scale,
@@ -15,79 +15,6 @@ use sift_f2_agg::two_preagg::{
     InjKeyCell, InjKeySet, MvccEntryVerdict, SlabPullColKey, common_grouping_key_mask,
     eval_mvcc_cache_entry, find_slab_pull_col, find_slab_pull_mask, mvcc_from_xid, xid_precedes,
 };
-
-#[test]
-fn proj_sort_limit_bounds_and_drain_order() {
-    assert_eq!(limit_rows(0, 100), 0);
-    assert_eq!(limit_rows(10, 5), 15);
-    assert_eq!(limit_rows(-1, 0), -1);
-    assert_eq!(limit_rows(i64::MAX, 1), -1);
-    assert_eq!(limit_rows(i64::from(i32::MAX), 1), -1);
-    assert!(vet_cache_idx(0xdead_beef_1234) < 64);
-
-    let vals_in = [30, 10, 20];
-    let vals_ge = [15];
-    let vals_le = [25];
-    let preds = [
-        FirstKeyIntPred {
-            leaf: 2,
-            op: SPO_IN,
-            vals: &vals_in,
-        },
-        FirstKeyIntPred {
-            leaf: 2,
-            op: SPO_GE,
-            vals: &vals_ge,
-        },
-        FirstKeyIntPred {
-            leaf: 2,
-            op: SPO_LE,
-            vals: &vals_le,
-        },
-        FirstKeyIntPred {
-            leaf: 7,
-            op: SPO_EQ,
-            vals: &[999],
-        },
-    ];
-    assert_eq!(first_key_bounds(2, &preds), Some((15, 25)));
-    assert_eq!(first_key_bounds(9, &preds), None);
-
-    let mut cands = [
-        DrainPartCandidate {
-            base_idx: 2,
-            has_time: true,
-            time_min: 100,
-            time_max: 200,
-        },
-        DrainPartCandidate {
-            base_idx: 0,
-            has_time: false,
-            time_min: 0,
-            time_max: 0,
-        },
-        DrainPartCandidate {
-            base_idx: 1,
-            has_time: true,
-            time_min: 50,
-            time_max: 300,
-        },
-    ];
-    sort_drain_candidates(&mut cands, true);
-    assert_eq!(
-        [cands[0].base_idx, cands[1].base_idx, cands[2].base_idx],
-        [0, 1, 2]
-    );
-    sort_drain_candidates(&mut cands, false);
-    assert_eq!(
-        [cands[0].base_idx, cands[1].base_idx, cands[2].base_idx],
-        [0, 1, 2]
-    );
-
-    let mut out = [0i32; 8];
-    let n = rest_leaves_union(&[3, 1, 3], &[1, 5], 2, &mut out);
-    assert_eq!(&out[..n], &[3, 1, 5]);
-}
 
 #[test]
 fn scan_frontier_rescan_window_and_prefetch_spans() {

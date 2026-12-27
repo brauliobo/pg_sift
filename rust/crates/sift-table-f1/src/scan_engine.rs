@@ -7,37 +7,17 @@
 
 use sift_abi::xid::xid_follows;
 pub const SIFT_TBL_MAX_OFF: u16 = 291;
-pub const SIFT_SB_PAGES: u32 = 256;
+pub(crate) const SIFT_SB_PAGES: u32 = 256;
 pub use sift_abi::format::SIFT_OFFMASK_WORDS;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
-pub const PAGE_ROWS_MIN: i32 = 16;
 
-pub const SIFT_TBL_DEL_NONE: i32 = 0;
-pub const SIFT_TBL_DEL_DELETED: i32 = 3;
-pub const SIFT_TBL_DEL_UPDATED: i32 = 4;
-
-pub const SIFT_TBL_VER_ALL: i32 = 0;
-pub const SIFT_TBL_VER_NONE: i32 = 1;
-pub const SIFT_TBL_VER_ROWS: i32 = 2;
-
-pub const SNAPSHOT_MVCC: i32 = 0;
-pub const SNAPSHOT_SELF: i32 = 1;
-pub const SNAPSHOT_DIRTY: i32 = 4;
-
-pub const SIFT_TOMB_UPDATE: u16 = 2;
-
-pub const BUILD_CHAIN_NONE: i32 = 0;
-pub const BUILD_CHAIN_SKIP: i32 = 1;
-pub const BUILD_CHAIN_ENTRY: i32 = 2;
+pub(crate) const BUILD_CHAIN_NONE: i32 = 0;
+pub(crate) const BUILD_CHAIN_SKIP: i32 = 1;
+pub(crate) const BUILD_CHAIN_ENTRY: i32 = 2;
 
 #[must_use]
 pub const fn key_from_tid(blk: u32, off: u16) -> u64 {
     ((blk as u64) << 16) | (off as u64)
-}
-
-#[must_use]
-pub const fn key_to_tid(key: u64) -> (u32, u16) {
-    ((key >> 16) as u32, (key & 0xFFFF) as u16)
 }
 
 #[inline]
@@ -53,25 +33,6 @@ pub fn offmask_set(mask: &mut [u64; SIFT_OFFMASK_WORDS], bit: usize) {
 pub fn offmask_test(mask: &[u64; SIFT_OFFMASK_WORDS], bit: usize) -> bool {
     let w = bit / 64;
     w < SIFT_OFFMASK_WORDS && (mask[w] & (1u64 << (bit % 64))) != 0
-}
-
-#[inline]
-#[must_use]
-pub fn offmask_popcount(mask: &[u64; SIFT_OFFMASK_WORDS]) -> i32 {
-    mask.iter().map(|w| w.count_ones() as i32).sum()
-}
-
-#[inline]
-pub fn offmask_andnot_count(
-    mask: &mut [u64; SIFT_OFFMASK_WORDS],
-    del: &[u64; SIFT_OFFMASK_WORDS],
-) -> i32 {
-    let mut left = 0i32;
-    for w in 0..SIFT_OFFMASK_WORDS {
-        mask[w] &= !del[w];
-        left += mask[w].count_ones() as i32;
-    }
-    left
 }
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -317,7 +278,7 @@ impl F1ScanEngine {
         self.sample_blk = INVALID_BLOCK_NUMBER;
     }
 
-    pub fn rewind(&mut self) {
+    pub(crate) fn rewind(&mut self) {
         self.dpos = 0;
         self.nrows = 0;
         self.ri = 0;
@@ -335,7 +296,7 @@ impl F1ScanEngine {
 
     #[inline]
     #[must_use]
-    pub fn key_in_range(&self, key: u64) -> bool {
+    pub(crate) fn key_in_range(&self, key: u64) -> bool {
         !self.has_range || (key >= self.min_key && key <= self.max_key)
     }
 

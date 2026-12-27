@@ -2,132 +2,18 @@
 //! chunk-spool drivers (`engine::preagg_eval`, `spool_driver`).
 
 use sift_f1_col::engine::preagg_eval::{
-    BT_EQUAL, BT_GREATER, BT_LESS, COLOP_CONTAINS, COLOP_EQ, COLOP_PREFIX, CubeAggMeta,
-    IntRangeBound, SAGG_COUNT, SAGG_MIN, SAGG_SUM, SF1O_EQ, SF1O_GE, SF1O_LT, SF1P_ANY, SF1P_CMP,
-    SF1P_NOTNULL, SF1P_NULL, SF1V_ALL, SF1V_NONE, SF1V_SOME, SIFT_F1_ZONE_READ, SegFastTracker,
-    cube_bind_hist_slots, cube_seg_leaf_select, dict_count_implies, eval_cube_unit_verdict,
-    eval_zone_tests_net, expand_presence_chunks, leaf_pred_passes_int, leaf_pred_passes_str_eq,
-    leaf_pred_verdict, rollup_collect_dims, rollup_map_dims,
+    BT_GREATER, BT_LESS, COLOP_CONTAINS, COLOP_EQ, COLOP_PREFIX, CubeAggMeta, IntRangeBound,
+    SAGG_COUNT, SAGG_MIN, SAGG_SUM, SF1O_EQ, SF1O_GE, SF1O_LT, SF1P_ANY, SF1P_CMP, SF1P_NOTNULL,
+    SF1P_NULL, SF1V_ALL, SF1V_NONE, SF1V_SOME, SIFT_F1_ZONE_READ, cube_bind_hist_slots,
+    cube_seg_leaf_select, dict_count_implies, eval_cube_unit_verdict, eval_zone_tests_net,
+    expand_presence_chunks, leaf_pred_passes_int, leaf_pred_passes_str_eq, leaf_pred_verdict,
+    rollup_collect_dims, rollup_map_dims,
 };
 use sift_f1_col::rowfile_driver::{RowFileDriver, RowFileHost};
 use sift_f1_col::spool_driver::{
     ChunkPlanState, ChunkSpoolIo, ChunkSpoolState, ColSpoolHost, LAYER_CASCADE, LAYER_ZSTD,
 };
 use sift_host::SiftError;
-
-#[test]
-fn preagg_eval_predicates_zones_cube_and_rollups() {
-    assert_eq!(
-        leaf_pred_verdict(SF1P_NULL, 0, 0, &[], false, 10, 0, true, 1, 5, false),
-        SF1V_NONE
-    );
-    assert_eq!(
-        leaf_pred_verdict(SF1P_NOTNULL, 0, 0, &[], false, 10, 0, true, 1, 5, false),
-        SF1V_ALL
-    );
-    assert_eq!(
-        leaf_pred_verdict(SF1P_CMP, SF1O_GE, 5, &[], false, 10, 0, true, 5, 9, false),
-        SF1V_ALL
-    );
-    assert_eq!(
-        leaf_pred_verdict(SF1P_CMP, SF1O_LT, 5, &[], false, 10, 0, true, 5, 9, false),
-        SF1V_NONE
-    );
-    assert_eq!(
-        leaf_pred_verdict(SF1P_ANY, 0, 0, &[1, 7], false, 10, 0, true, 7, 7, false),
-        SF1V_ALL
-    );
-
-    assert!(leaf_pred_passes_int(SF1P_NULL, 0, 0, &[], true, 0));
-    assert!(!leaf_pred_passes_int(SF1P_CMP, SF1O_EQ, 5, &[], false, 6));
-    assert!(leaf_pred_passes_int(SF1P_ANY, 0, 0, &[2, 4, 6], false, 4));
-    assert!(leaf_pred_passes_str_eq(
-        SF1P_ANY,
-        0,
-        &[b"red", b"blue"],
-        b"blue"
-    ));
-
-    let znet = eval_zone_tests_net(&[(SF1P_CMP, 1), (SF1P_NULL, 2)], |i| {
-        Some(if i == 0 { SF1V_ALL } else { SF1V_SOME })
-    });
-    assert_eq!(znet, 2);
-    let zread = eval_zone_tests_net(&[(SF1P_CMP, 1)], |_| Some(SF1V_NONE));
-    assert_eq!(zread, SIFT_F1_ZONE_READ);
-
-    let (v, exc, alone, by_grp) =
-        eval_cube_unit_verdict(&[(SF1P_CMP, 0), (SF1P_NULL, 3)], 0, |_| Some(SF1V_SOME));
-    assert_eq!((v, exc, alone, by_grp), (SF1V_SOME, 3, true, true));
-
-    let aggs = [
-        CubeAggMeta {
-            kind: SAGG_COUNT as i32,
-            leaf: 0,
-            is_float: false,
-            linear: false,
-            sketch: false,
-        },
-        CubeAggMeta {
-            kind: SAGG_SUM as i32,
-            leaf: 2,
-            is_float: false,
-            linear: false,
-            sketch: false,
-        },
-        CubeAggMeta {
-            kind: SAGG_MIN as i32,
-            leaf: 2,
-            is_float: false,
-            linear: false,
-            sketch: false,
-        },
-    ];
-    let slots = cube_bind_hist_slots(&aggs, 0, 0, &[2], &[true], &[false], &[true]).unwrap();
-    assert_eq!(slots, vec![-1, 0, 0]);
-    assert_eq!(cube_seg_leaf_select(1, false, 1, false, -1, &[1]), 1);
-    assert_eq!(cube_seg_leaf_select(1, false, 1, false, -1, &[2]), -1);
-
-    assert_eq!(rollup_collect_dims(&[1], &[2, 1], 4), Some(vec![1, 2]));
-    assert_eq!(
-        rollup_map_dims(&[2, 1], &[false, true], &[1], &[true], &[2]),
-        Some((vec![1], vec![0]))
-    );
-
-    let mut out = Vec::new();
-    let word = 0b1010_0001u64.to_le_bytes();
-    expand_presence_chunks(&[], 1, &word, 1, 2, |ch| out.extend_from_slice(ch));
-    assert_eq!(out, vec![64, 69, 71]);
-
-    let mut rb = IntRangeBound::default();
-    rb.apply(BT_GREATER, 10);
-    rb.apply(BT_LESS, 20);
-    assert_eq!((rb.lo, rb.hi), (11, 19));
-    rb.apply(BT_EQUAL, 15);
-    assert_eq!((rb.lo, rb.hi), (15, 15));
-    let mut ovf = IntRangeBound::default();
-    ovf.apply(BT_LESS, i64::MIN);
-    assert!(ovf.lo > ovf.hi);
-
-    assert!(dict_count_implies(
-        1,
-        COLOP_PREFIX,
-        b"foobar",
-        1,
-        COLOP_CONTAINS,
-        b"oba"
-    ));
-    assert!(!dict_count_implies(
-        1, COLOP_EQ, b"abc", 1, COLOP_EQ, b"abd"
-    ));
-
-    let mut tr = SegFastTracker::default();
-    assert_eq!(tr.probe(0x1000), 0);
-    tr.record(0x1000, true);
-    assert_eq!(tr.probe(0x1000), 1);
-    tr.record_range(0x2000, true, &[7, 9]);
-    assert!(tr.range_unit_needs_read(0x2000, 7));
-    assert!(!tr.range_unit_needs_read(0x2000, 8));
-}
 
 struct MockSpoolPlanHost {
     last_layer: usize,

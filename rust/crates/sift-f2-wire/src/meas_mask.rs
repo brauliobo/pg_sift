@@ -17,18 +17,6 @@ pub use sift_abi::varint::varint_len;
 /// Appends LEB128 varint for `x` to `out` (1..=10 bytes).
 pub use sift_abi::varint::put_varint as put_varint_vec;
 
-/// Writes LEB128 varint for `x` into `dst`, returning bytes written.
-pub fn put_varint(dst: &mut [u8], x: u64) -> Result<usize, SiftError> {
-    let need = varint_len(x);
-    if dst.len() < need {
-        return Err(SiftError::invalid(format!(
-            "varint output buffer too short: {} < {need}",
-            dst.len()
-        )));
-    }
-    Ok(sift_abi::varint::write_varint(dst, x))
-}
-
 /// Decodes a 64-bit LEB128 varint matching `wire_get_var` / `sift_get_varint64_n`.
 /// Returns `(value, bytes_consumed)`.
 pub fn get_varint(src: &[u8]) -> Result<(u64, usize), SiftError> {
@@ -235,34 +223,12 @@ impl SiftMeasMask {
         MeasMaskIter { rem: self }
     }
 
-    /// Format 2.0–2.5 backward-compatible wire byte length (`wire_mm_len`):
-    /// emits 1 varint (`w[0]`) for `nmeas <= 64`, and 2 varints (`w[0]`, `w[1]`) for `nmeas > 64`.
-    #[inline]
-    pub const fn wire_len(self, nmeas: u32) -> usize {
-        let mut len = varint_len(self.w[0]);
-        if nmeas > 64 {
-            len += varint_len(self.w[1]);
-        }
-        len
-    }
-
     /// Appends Format 2.0–2.5 backward-compatible varint encoding (`wire_put_mm`).
     #[inline]
     pub fn encode_wire(self, nmeas: u32, out: &mut Vec<u8>) {
         put_varint_vec(out, self.w[0]);
         if nmeas > 64 {
             put_varint_vec(out, self.w[1]);
-        }
-    }
-
-    /// Encodes into a caller-supplied slice, returning bytes written.
-    pub fn encode_wire_slice(self, nmeas: u32, dst: &mut [u8]) -> Result<usize, SiftError> {
-        let n0 = put_varint(dst, self.w[0])?;
-        if nmeas > 64 {
-            let n1 = put_varint(&mut dst[n0..], self.w[1])?;
-            Ok(n0 + n1)
-        } else {
-            Ok(n0)
         }
     }
 

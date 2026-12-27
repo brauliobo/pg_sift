@@ -17,16 +17,16 @@ pub const SIFT_SEC_FLAG_KNOWN_MASK: u16 = SIFT_SEC_FLAG_REQUIRED
     | SIFT_SEC_FLAG_NO_CRC
     | SIFT_SEC_FLAG_BLOCKED;
 
-pub const SIFT_SEC_FLAGS_BASE: u16 = SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_INLINE;
-pub const SIFT_SEC_FLAGS_COMP: u16 = SIFT_SEC_FLAGS_BASE | SIFT_SEC_FLAG_COMPRESSED;
-pub const SIFT_SEC_FLAGS_BLOCKED: u16 = SIFT_SEC_FLAGS_COMP | SIFT_SEC_FLAG_BLOCKED;
-pub const SIFT_SEC_FLAGS_SELF_CRC: u16 = SIFT_SEC_FLAGS_BASE | SIFT_SEC_FLAG_NO_CRC;
+pub(crate) const SIFT_SEC_FLAGS_BASE: u16 = SIFT_SEC_FLAG_REQUIRED | SIFT_SEC_FLAG_INLINE;
+pub(crate) const SIFT_SEC_FLAGS_COMP: u16 = SIFT_SEC_FLAGS_BASE | SIFT_SEC_FLAG_COMPRESSED;
+pub(crate) const SIFT_SEC_FLAGS_BLOCKED: u16 = SIFT_SEC_FLAGS_COMP | SIFT_SEC_FLAG_BLOCKED;
+pub(crate) const SIFT_SEC_FLAGS_SELF_CRC: u16 = SIFT_SEC_FLAGS_BASE | SIFT_SEC_FLAG_NO_CRC;
 
 // Permitted section compression codecs (matching SIFT_CC_ALG_LZ4=1, SIFT_CC_ALG_ZSTD=2)
-pub const SIFT_SEC_CODEC_NONE: u8 = 0;
-pub const SIFT_SEC_CODEC_LZ4: u8 = 1u8 << 1;
-pub const SIFT_SEC_CODEC_ZSTD: u8 = 1u8 << 2;
-pub const SIFT_SEC_CODEC_ALL: u8 = SIFT_SEC_CODEC_LZ4 | SIFT_SEC_CODEC_ZSTD;
+pub(crate) const SIFT_SEC_CODEC_NONE: u8 = 0;
+pub(crate) const SIFT_SEC_CODEC_LZ4: u8 = 1u8 << 1;
+pub(crate) const SIFT_SEC_CODEC_ZSTD: u8 = 1u8 << 2;
+pub(crate) const SIFT_SEC_CODEC_ALL: u8 = SIFT_SEC_CODEC_LZ4 | SIFT_SEC_CODEC_ZSTD;
 
 /// Wire contract for a registered section tag (`SiftSectionWireSpec` in `tags.h`).
 #[repr(C)]
@@ -747,7 +747,7 @@ define_section_registry!(
 );
 
 #[inline]
-pub const fn section_wire_spec(tag: u16) -> Option<SiftSectionWireSpec> {
+pub(crate) const fn section_wire_spec(tag: u16) -> Option<SiftSectionWireSpec> {
     match SiftSectionTag::from_u16(tag) {
         Some(t) => Some(t.wire_spec()),
         None => None,
@@ -771,14 +771,6 @@ pub const fn section_allows_compress(tag: u16) -> bool {
 pub const fn section_allows_blocked(tag: u16) -> bool {
     match section_wire_spec(tag) {
         Some(spec) => (spec.allowed_flags & SIFT_SEC_FLAG_BLOCKED) != 0,
-        None => false,
-    }
-}
-
-#[inline]
-pub const fn section_allows_no_crc(tag: u16) -> bool {
-    match section_wire_spec(tag) {
-        Some(spec) => (spec.allowed_flags & SIFT_SEC_FLAG_NO_CRC) != 0,
         None => false,
     }
 }

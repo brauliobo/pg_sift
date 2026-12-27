@@ -3,19 +3,19 @@
 use super::host::*;
 
 /// Extension ops in `filter.c`.
-pub const FL_EXT_PLAN_OP: u32 = 1;
+pub(crate) const FL_EXT_PLAN_OP: u32 = 1;
 
-pub const FL_OP_FILTER_QUAL: i32 = 2;
-pub const FL_OP_BOOL_COMPARE_JSON: i32 = 3;
-pub const FL_OP_UNNEST_TEST_QUAL: i32 = 4;
-pub const FL_OP_MEMBERS_QUAL_PARTS: i32 = 5;
-pub const FL_OP_DERIVED_QUAL: i32 = 6;
-pub const FL_OP_INDEX_QUAL: i32 = 7;
-pub const FL_OP_SET_IN_FILTER: i32 = 8;
-pub const FL_OP_VATT_FLAGS: i32 = 9;
-pub const FL_OP_HAS_TESTS: i32 = 10;
-pub const FL_OP_SNAP_SAVE: i32 = 11;
-pub const FL_OP_SNAP_RESTORE: i32 = 12;
+pub(crate) const FL_OP_FILTER_QUAL: i32 = 2;
+pub(crate) const FL_OP_BOOL_COMPARE_JSON: i32 = 3;
+pub(crate) const FL_OP_UNNEST_TEST_QUAL: i32 = 4;
+pub(crate) const FL_OP_MEMBERS_QUAL_PARTS: i32 = 5;
+pub(crate) const FL_OP_DERIVED_QUAL: i32 = 6;
+pub(crate) const FL_OP_INDEX_QUAL: i32 = 7;
+pub(crate) const FL_OP_SET_IN_FILTER: i32 = 8;
+pub(crate) const FL_OP_VATT_FLAGS: i32 = 9;
+pub(crate) const FL_OP_HAS_TESTS: i32 = 10;
+pub(crate) const FL_OP_SNAP_SAVE: i32 = 11;
+pub(crate) const FL_OP_SNAP_RESTORE: i32 = 12;
 
 fn bool_compare<H: PlanTailHost>(h: &H, c: u64) -> Result<u64, H::Error> {
     let isn = h.expr_is_not(c)?;
@@ -285,7 +285,7 @@ fn flat_or_ok<H: PlanTailHost>(h: &H, n: u64, in_or: bool) -> Result<bool, H::Er
 }
 
 /// Entrypoint for `sift_agg_tests_bool_qual`.
-pub fn run_tests_bool_qual<H: PlanTailHost>(h: &H, clause: u64) -> Result<u64, H::Error> {
+pub(crate) fn run_tests_bool_qual<H: PlanTailHost>(h: &H, clause: u64) -> Result<u64, H::Error> {
     if h.ext(FL_EXT_PLAN_OP, 0, 0, 0, FL_OP_HAS_TESTS, &[], &[])?[0] == 0 {
         return Ok(0);
     }
@@ -309,7 +309,10 @@ pub fn run_tests_bool_qual<H: PlanTailHost>(h: &H, clause: u64) -> Result<u64, H
 }
 
 /// Entrypoint for `native_filter_quals`.
-pub fn run_native_filter_quals<H: PlanTailHost>(h: &H, filter: u64) -> Result<u64, H::Error> {
+pub(crate) fn run_native_filter_quals<H: PlanTailHost>(
+    h: &H,
+    filter: u64,
+) -> Result<u64, H::Error> {
     let _ = h.ext(FL_EXT_PLAN_OP, 1, 0, 0, FL_OP_SET_IN_FILTER, &[], &[])?;
     if h.tag(filter)? == PT_TAG_BOOL {
         let op = h.read_bool(filter)?[0];

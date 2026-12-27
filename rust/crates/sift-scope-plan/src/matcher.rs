@@ -11,7 +11,7 @@ use crate::legs::{ScopeLeg, canonicalize_legs};
 
 /// How the query binds the scope relation to the fact table.
 #[derive(Copy, Clone, Eq, PartialEq, Hash, Debug)]
-pub enum ScopeMatchKind {
+pub(crate) enum ScopeMatchKind {
     /// Direct 1-hop join `fact.fk = pairs.member AND pairs.key = const/ANY(...)`.
     OneHopJoin,
     /// Semi-join (`IN`/`EXISTS`) counting each matching fact once.
@@ -26,7 +26,7 @@ pub enum ScopeMatchKind {
 
 /// Runtime member cover / subset proof requirement (`agg/scope/cover.c`).
 #[derive(Copy, Clone, Default, Eq, PartialEq, Debug)]
-pub struct CoverProof {
+pub(crate) struct CoverProof {
     pub has_member_cover: bool,
     pub has_member_rel: bool,
     pub has_member_subset: bool,
@@ -36,7 +36,7 @@ pub struct CoverProof {
 
 /// Successful structural match of a `QueryIr` to one declared scope.
 #[derive(Clone, PartialEq, Debug)]
-pub struct ScopeMatch {
+pub(crate) struct ScopeMatch {
     pub fact_rel: RelId,
     pub pairs_rel: Option<RelId>,
     pub via_rel: Option<RelId>,
@@ -51,7 +51,7 @@ pub struct ScopeMatch {
 }
 
 /// Finds a structural match between `ir` and any scope in `catalog`.
-pub fn match_scope(ir: &QueryIr, catalog: &StoreCatalogSnapshot) -> Option<ScopeMatch> {
+pub(crate) fn match_scope(ir: &QueryIr, catalog: &StoreCatalogSnapshot) -> Option<ScopeMatch> {
     for (rel_idx, fact) in ir.rels.iter().enumerate() {
         let fact_id = RelId(rel_idx as u32);
         let Some(src) = &fact.sift_source else {

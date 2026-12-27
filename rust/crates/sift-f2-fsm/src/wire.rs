@@ -11,7 +11,7 @@ use sift_host::{BlockNo, SiftError};
 /// `"FSM2"` magic on Block 1 root and `SIFT_PT_FSM_PAGE` list/queue pages.
 pub const SIFT_FSM_MAGIC: u32 = 0x4653_4D32;
 /// `"FSLB"` magic on `SIFT_PT_FSM_SLABS` slab chain pages.
-pub const SIFT_FSM_CHAIN_MAGIC: u32 = 0x4653_4C42;
+pub(crate) const SIFT_FSM_CHAIN_MAGIC: u32 = 0x4653_4C42;
 /// Current Format 2 FSM root version.
 pub const SIFT_FSM_VERSION: u16 = 3;
 
@@ -31,51 +31,46 @@ pub const SIFT_FSM_META_SLAB: u32 = 256;
 /// Blocks in the first and second metadata slabs before doubling up to 256.
 pub const SIFT_FSM_SLAB_FIRST: u32 = 8;
 /// Doubling steps from `SIFT_FSM_SLAB_FIRST` to `SIFT_FSM_META_SLAB`.
-pub const SIFT_FSM_SLAB_GROWTH: u32 = 5;
+pub(crate) const SIFT_FSM_SLAB_GROWTH: u32 = 5;
 
-/// Bounded sparse list-page repack scan budget.
-pub const SIFT_FSM_SPARSE_SCAN_MAX: u32 = 64;
 /// Free metadata pages kept below rehomed slabs for one commit's CoW path.
-pub const SIFT_FSM_REHOME_SLACK: u32 = 4;
+pub(crate) const SIFT_FSM_REHOME_SLACK: u32 = 4;
 
 /// Reserve of free metadata blocks kept for larger relations (`nslabs > 3`).
-pub const SIFT_FSM_META_RESERVE: u32 = 16;
+pub(crate) const SIFT_FSM_META_RESERVE: u32 = 16;
 /// Reserve for small relations (`nslabs <= 3`), also used as hysteresis grow floor.
-pub const SIFT_FSM_SMALL_META_RESERVE: u32 = 8;
+pub(crate) const SIFT_FSM_SMALL_META_RESERVE: u32 = 8;
 /// Hysteresis grow threshold: larger relations trim to 16 and grow below 8.
-pub const SIFT_FSM_META_GROW_RESERVE: u32 = SIFT_FSM_SMALL_META_RESERVE;
+pub(crate) const SIFT_FSM_META_GROW_RESERVE: u32 = SIFT_FSM_SMALL_META_RESERVE;
 /// Slab count threshold separating small reserve (8) from normal reserve (16).
-pub const SIFT_FSM_SMALL_SLAB_LIMIT: u32 = 3;
+pub(crate) const SIFT_FSM_SMALL_SLAB_LIMIT: u32 = 3;
 /// Slabs retained on a quiet relation (first slab + one warm slab).
 pub const SIFT_FSM_KEEP_SLABS: u32 = 2;
 
 /// Small-extent classes (`1` and `2` blocks) avoided until last during stream alloc.
-pub const SIFT_FSM_SMALL_CLASS: usize = 2;
+pub(crate) const SIFT_FSM_SMALL_CLASS: usize = 2;
 /// Max extents of one normal class consumed per stream allocation step.
-pub const SIFT_FSM_REUSE_PIECES: u32 = 64;
+pub(crate) const SIFT_FSM_REUSE_PIECES: u32 = 64;
 /// Max extents of a small class (`< SIFT_FSM_SMALL_CLASS`) per stream allocation step.
-pub const SIFT_FSM_SMALL_PIECES: u32 = 4;
+pub(crate) const SIFT_FSM_SMALL_PIECES: u32 = 4;
 
 /// Standby-safe quarantine pressure divisor (release at raw horizon above 1/10 of relation).
-pub const SIFT_FSM_LAG_PRESSURE_DIV: u64 = 10;
+pub(crate) const SIFT_FSM_LAG_PRESSURE_DIV: u64 = 10;
 /// Floor on standby-safe quarantine lag pressure in blocks.
-pub const SIFT_FSM_LAG_MIN_BLOCKS: u64 = 64;
+pub(crate) const SIFT_FSM_LAG_MIN_BLOCKS: u64 = 64;
 /// Max pages reclaimed per online structural queue batch.
 pub const SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES: u32 = 64;
 /// Max empty slabs recycled per online structural reclaim pass.
-pub const SIFT_FSM_STRUCT_RECYCLE_MAX_SLABS: u32 = 4;
+pub(crate) const SIFT_FSM_STRUCT_RECYCLE_MAX_SLABS: u32 = 4;
 
 /// Backpressure percentage of live blocks held in MVCC quarantine.
-pub const SIFT_FSM_PIN_BACKPRESSURE_PCT: u64 = 30;
+pub(crate) const SIFT_FSM_PIN_BACKPRESSURE_PCT: u64 = 30;
 /// Minimum quarantined blocks before backpressure triggers.
-pub const SIFT_FSM_PIN_MIN_BLOCKS: u64 = 32;
+pub(crate) const SIFT_FSM_PIN_MIN_BLOCKS: u64 = 32;
 
 /// Tail shrink thresholds and lock-retry limits (`src/core/f2/fsm/fsm.h`).
 pub const SIFT_TAIL_SHRINK_FREE_PCT: u64 = 3;
 pub const SIFT_TAIL_SHRINK_MIN_BLOCKS: u64 = 4;
-pub const SIFT_TAIL_SHRINK_WAIT_MS: u64 = 5;
-pub const SIFT_TAIL_SHRINK_FOREGROUND_TRIES: u32 = 50;
-pub const SIFT_TAIL_SHRINK_BACKGROUND_TRIES: u32 = 10;
 
 /// Number of sliding coalescing window classes tracked in `SiftFsmRootV2`.
 pub const SIFT_FSM_WINDOW_CLASSES: usize = 3;
@@ -88,14 +83,14 @@ pub const SIFT_FSM_PAGE_STRUCT_BATCH: u16 = 1 << 1;
 pub const SIFT_FSM_PAGE_DIRECTORY: u16 = 1 << 2;
 
 /// Exact wire sizes & payload offsets matching `StaticAssertDecl` in `fsm.h` / `int.h`.
-pub const SIFT_FSM_META_SIZE: usize = 136;
-pub const SIFT_FSM_SLAB_SIZE: usize = 40;
-pub const SIFT_FSM_SLAB_TABLE_HDR_SIZE: usize = 8;
+pub(crate) const SIFT_FSM_META_SIZE: usize = 136;
+pub(crate) const SIFT_FSM_SLAB_SIZE: usize = 40;
+pub(crate) const SIFT_FSM_SLAB_TABLE_HDR_SIZE: usize = 8;
 pub const SIFT_FSM_SLABS_OFF: usize = SIFT_FSM_META_SIZE;
-pub const SIFT_FSM_SLAB_ARRAY_OFF: usize = SIFT_FSM_SLABS_OFF + SIFT_FSM_SLAB_TABLE_HDR_SIZE;
-pub const SIFT_FSM_ROOT_V2_SIZE: usize = 24;
-pub const SIFT_FSM_STRUCT_QUEUE_SIZE: usize = 32;
-pub const SIFT_FSM_STRUCT_FENCE_BYTES: usize = 16;
+pub(crate) const SIFT_FSM_SLAB_ARRAY_OFF: usize = SIFT_FSM_SLABS_OFF + SIFT_FSM_SLAB_TABLE_HDR_SIZE;
+pub(crate) const SIFT_FSM_ROOT_V2_SIZE: usize = 24;
+pub(crate) const SIFT_FSM_STRUCT_QUEUE_SIZE: usize = 32;
+pub(crate) const SIFT_FSM_STRUCT_FENCE_BYTES: usize = 16;
 
 pub const SIFT_FSM_STAMP_OFF: usize = SIFT_PAGE_PAYLOAD - 8;
 pub const SIFT_FSM_ROOT_V2_OFF: usize = SIFT_FSM_STAMP_OFF - SIFT_FSM_ROOT_V2_SIZE;
@@ -106,27 +101,27 @@ pub const SIFT_FSM_ROOT_SLABS_V3: usize =
 pub const SIFT_FSM_ROOT_SLABS: usize =
     (SIFT_FSM_STRUCT_FENCE_OFF - SIFT_FSM_SLAB_ARRAY_OFF) / SIFT_FSM_SLAB_SIZE;
 
-pub const SIFT_FSM_CHAIN_HDR_SIZE: usize = 16;
-pub const SIFT_FSM_CHAIN_SLAB_ARRAY_OFF: usize =
+pub(crate) const SIFT_FSM_CHAIN_HDR_SIZE: usize = 16;
+pub(crate) const SIFT_FSM_CHAIN_SLAB_ARRAY_OFF: usize =
     SIFT_FSM_CHAIN_HDR_SIZE + SIFT_FSM_SLAB_TABLE_HDR_SIZE;
 pub const SIFT_FSM_CHAIN_SLABS: usize =
     (SIFT_PAGE_PAYLOAD - SIFT_FSM_CHAIN_SLAB_ARRAY_OFF) / SIFT_FSM_SLAB_SIZE;
 
-pub const SIFT_FSM_EXTENT_SIZE: usize = 16;
-pub const SIFT_FSM_PAGE_HDR_SIZE: usize = 24;
+pub(crate) const SIFT_FSM_EXTENT_SIZE: usize = 16;
+pub(crate) const SIFT_FSM_PAGE_HDR_SIZE: usize = 24;
 pub const SIFT_FSM_PAGE_CAP: usize =
     (SIFT_PAGE_PAYLOAD - SIFT_FSM_PAGE_HDR_SIZE) / SIFT_FSM_EXTENT_SIZE;
 pub const SIFT_FSM_QUEUE_CAP: usize = SIFT_FSM_PAGE_CAP - 3;
-pub const SIFT_QUEUE_DIRECTORY_SIZE: usize = 40;
+pub(crate) const SIFT_QUEUE_DIRECTORY_SIZE: usize = 40;
 
 /// Exact byte offsets in `SiftColMetaPageData` (Block 0, 432 bytes) read/written by FSM.
-pub const SIFT_COL_META_WIRE_SIZE: usize = 432;
-pub const SIFT_COL_META_PARTDIR_ROOT_OFF: usize = 64;
-pub const SIFT_COL_META_FSM_BLK_OFF: usize = 72;
-pub const SIFT_COL_META_HIGH_WATER_OFF: usize = 76;
-pub const SIFT_COL_META_SLAB_END_OFF: usize = 80;
-pub const SIFT_COL_META_LAST_SHRINK_AT_OFF: usize = 208;
-pub const SIFT_COL_META_SHRINK_BLOCKED_OFF: usize = 234;
+pub(crate) const SIFT_COL_META_WIRE_SIZE: usize = 432;
+pub(crate) const SIFT_COL_META_PARTDIR_ROOT_OFF: usize = 64;
+pub(crate) const SIFT_COL_META_FSM_BLK_OFF: usize = 72;
+pub(crate) const SIFT_COL_META_HIGH_WATER_OFF: usize = 76;
+pub(crate) const SIFT_COL_META_SLAB_END_OFF: usize = 80;
+pub(crate) const SIFT_COL_META_LAST_SHRINK_AT_OFF: usize = 208;
+pub(crate) const SIFT_COL_META_SHRINK_BLOCKED_OFF: usize = 234;
 
 /// Sentinel invalid PostgreSQL `FullTransactionId` (0).
 pub const INVALID_FULL_XID: u64 = 0;
@@ -148,7 +143,7 @@ pub const fn class_floor(nblocks: u64) -> usize {
 }
 
 /// Smallest size class `c` whose block count `>= nblocks`, or `Err(Limit)`.
-pub fn class_ceil(nblocks: u32) -> Result<usize, SiftError> {
+pub(crate) fn class_ceil(nblocks: u32) -> Result<usize, SiftError> {
     if nblocks == 0 {
         return Err(SiftError::InvalidParam {
             msg: "extent allocation size must be non-zero".to_owned(),
@@ -605,7 +600,7 @@ fsm_wire_codec!(
 /// 24-byte `SiftFsmPageData` header (excluding flexible `ext[]` array).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftFsmPageHeader {
+pub(crate) struct SiftFsmPageHeader {
     pub magic: u32,
     pub flags: u16,
     pub size_class: u16,
@@ -635,7 +630,7 @@ fsm_wire_codec!(
 
 impl SiftFsmPageHeader {
     #[inline]
-    pub const fn struct_head(&self) -> u32 {
+    pub(crate) const fn struct_head(&self) -> u32 {
         if self.size_class == SIFT_FSM_CLASS_STRUCT_Q {
             self.pad
         } else {
@@ -644,7 +639,7 @@ impl SiftFsmPageHeader {
     }
 
     #[inline]
-    pub const fn list_bytes(&self) -> usize {
+    pub(crate) const fn list_bytes(&self) -> usize {
         let dir_bytes = if (self.flags & SIFT_FSM_PAGE_DIRECTORY) != 0 {
             SIFT_QUEUE_DIRECTORY_SIZE
         } else {
@@ -659,7 +654,7 @@ impl SiftFsmPageHeader {
 /// 16-byte `SiftFsmChainPageData` header (before `SiftFsmSlabTable`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftFsmChainHeader {
+pub(crate) struct SiftFsmChainHeader {
     pub magic: u32,
     pub flags: u16,
     pub pad: u16,

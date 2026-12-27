@@ -7,7 +7,6 @@ use std::collections::BinaryHeap;
 
 pub const SIFT_CLNG_GRAN_EXACT: u32 = 1 << 0;
 pub const SIFT_CLNG_GRAN_DV_EXCISED: u32 = 1 << 1;
-pub const SIFT_CLNG_GRAN_FOLDED: u32 = 1 << 2;
 pub const SIFT_CLNG_GRAN_COL_LINEAGE: u32 = 1 << 3;
 
 pub const SIFT_GSTATE_HAS_DV: u16 = 1 << 0;
@@ -21,14 +20,13 @@ pub const SIFT_DERIVED_PART_PARTIALS: u32 = 1 << 11;
 pub const SIFT_DERIVED_BATCH_CD: u32 = 1 << 12;
 
 pub const SIFT_DERIVED_GRANULE_LINKS: u8 = 3;
-pub const SIFT_PREAGG_PART: u8 = 0;
 pub const SIFT_PREAGG_GRANULE: u8 = 1;
 pub use sift_abi::format::SIFT_F2_FMT_2_4;
 
 pub const SEC_PREAGG: u16 = 0x0201;
 pub const SEC_PREAGG_ROLLUP: u16 = 0x0203;
 pub const SEC_DERIVED_LIST: u16 = 0x0210;
-pub const SEC_LOOKUP_DEPS: u16 = 0x021B;
+pub(crate) const SEC_LOOKUP_DEPS: u16 = 0x021B;
 
 /// Returns true iff a granule in a relink candidate has a clean DV state
 /// (`sift_merge_gran_dv_clean` in `merge_runs.c`).
@@ -186,49 +184,12 @@ pub fn compose_dict_remap(inner: &[u32], outer: &[u32]) -> Option<Vec<u32>> {
     Some(out)
 }
 
-/// NULL-safe dictionary code lookup (`dicts` may be `None` or sparse `None` per leaf).
-/// Structurally eliminates NULL `dicts` dereferences (Round-4 bug class).
-pub fn lookup_dict_code_safe(
-    dicts: Option<&[Option<&[&[u8]]>]>,
-    leaf: usize,
-    needle: &[u8],
-) -> Option<u32> {
-    let table = dicts?.get(leaf)?.as_ref()?;
-    dict_bsearch_bytes(table, needle)
-}
-
 /// Binary searches a lexicographically sorted slice of dictionary byte strings.
 pub fn dict_bsearch_bytes(entries: &[&[u8]], needle: &[u8]) -> Option<u32> {
     entries
         .binary_search_by(|e| e.cmp(&needle))
         .ok()
         .map(|i| i as u32)
-}
-
-/// Sorts and deduplicates dictionary entries, returning `(unique_source_indices, code_remap)`.
-/// Returns `None` if unique count exceeds `max_dict`.
-pub fn sort_dict_order(entries: &[&[u8]], max_dict: usize) -> Option<(Vec<usize>, Vec<u32>)> {
-    if entries.is_empty() {
-        return Some((Vec::new(), Vec::new()));
-    }
-    let mut order: Vec<usize> = (0..entries.len()).collect();
-    order.sort_by(|&a, &b| entries[a].cmp(entries[b]).then_with(|| a.cmp(&b)));
-    let mut unique = Vec::with_capacity(order.len().min(max_dict));
-    let mut remap = vec![0u32; entries.len()];
-    for src_idx in order {
-        let bytes = entries[src_idx];
-        let same = unique
-            .last()
-            .is_some_and(|&prev: &usize| entries[prev] == bytes);
-        if !same {
-            if unique.len() >= max_dict {
-                return None;
-            }
-            unique.push(src_idx);
-        }
-        remap[src_idx] = (unique.len() - 1) as u32;
-    }
-    Some((unique, remap))
 }
 
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -255,7 +216,7 @@ impl PartialOrd for MergeDictItem<'_> {
 }
 
 /// Result of [`kway_merge_dict_order`]: `(unique_(part_idx, code), flat_remap)`.
-pub type MergedDictOrder = (Vec<(usize, usize)>, Vec<u32>);
+pub(crate) type MergedDictOrder = (Vec<(usize, usize)>, Vec<u32>);
 
 /// K-way merges sorted dictionary slices, returning `(unique_(part_idx, code), flat_remap)`.
 /// Returns `None` if an input dictionary is unsorted or unique count exceeds `max_dict`.

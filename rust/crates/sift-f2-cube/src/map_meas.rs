@@ -11,13 +11,12 @@ use sift_f2_wire::meas_mask::{SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_MEAS_WORDS, SiftMe
 use sift_host::SiftError;
 
 use crate::le;
-use crate::shape::{SiftScopeCubeAcc, SiftScopeShape};
 
-pub const SIFT_SCOPE_MAP_KEY_BYTES: usize = 64;
-pub const SIFT_MAP_MEAS_BINS: u32 = 1;
-pub const SIFT_MAP_MEAS_COMPLETE: u32 = 2;
-pub const MAP_MEASURE_WIRE_SIZE: usize = 32;
-pub const BASE_BINS_HDR_SIZE: usize = 8;
+pub(crate) const SIFT_SCOPE_MAP_KEY_BYTES: usize = 64;
+pub(crate) const SIFT_MAP_MEAS_BINS: u32 = 1;
+pub(crate) const SIFT_MAP_MEAS_COMPLETE: u32 = 2;
+pub(crate) const MAP_MEASURE_WIRE_SIZE: usize = 32;
+pub(crate) const BASE_BINS_HDR_SIZE: usize = 8;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SiftScopeMapMeasure {
@@ -191,37 +190,6 @@ pub fn decode_map_meas(bytes: &[u8]) -> Result<SiftScopeMapMeasures, SiftError> 
         ));
     }
     Ok(maps)
-}
-
-/// Widens a cube written before map measures grew (`sift_scope_meta_fit`).
-pub fn fit_cube_to_map_measures(
-    maps: &SiftScopeMapMeasures,
-    has_list_meas: bool,
-    cube: &mut SiftScopeCubeAcc,
-) -> Result<(), SiftError> {
-    if maps.entries.is_empty() || has_list_meas || cube.shape.nmeas == 0 {
-        return Ok(());
-    }
-    let target_nmeas = maps.entries[0].slot + maps.entries.len() as u16;
-    if cube.shape.nmeas >= target_nmeas {
-        return Ok(());
-    }
-    let mut to: SiftScopeShape = cube.shape;
-    to.nmeas = target_nmeas;
-    for e in &maps.entries {
-        if e.slot < cube.shape.nmeas {
-            continue;
-        }
-        if let Some(first) = maps.entries.iter().find(|x| x.val_leaf == e.val_leaf) {
-            if cube.shape.float_meas.test(u32::from(first.slot)) {
-                to.float_meas.set(u32::from(e.slot));
-            }
-            if cube.shape.bin_meas.test(u32::from(first.slot)) {
-                to.bin_meas.set(u32::from(e.slot));
-            }
-        }
-    }
-    cube.widen(&to)
 }
 
 /// Extracts non-map base measure bins (`sift_scope_base_bins_of`).

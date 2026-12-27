@@ -179,7 +179,7 @@ pub fn run_lat_join_after_uncond<H: PgAstHost>(
 }
 
 /// Safe-Rust implementation of `lat_sub_left_spine_ok`.
-pub fn run_lat_sub_left_spine<H: PgAstHost>(
+pub(crate) fn run_lat_sub_left_spine<H: PgAstHost>(
     h: &mut H,
     mut n: u64,
     sub: u64,

@@ -6,8 +6,8 @@ use super::{
 };
 
 pub const MAP_SPECS_MAX: usize = 8;
-pub const MAP_SPEC_MEMO_SLOTS: usize = 8;
-pub const SPEC_ENC_TAG: u64 = 1;
+pub(crate) const MAP_SPEC_MEMO_SLOTS: usize = 8;
+pub(crate) const SPEC_ENC_TAG: u64 = 1;
 pub const MULTI_SPEC: u32 = 0x00FF_FFFF;
 pub const FL_PREDICATE_CHANGED: u16 = 8;
 
@@ -25,7 +25,7 @@ pub const fn make_kind(base: u32, spec_sig: u32) -> u32 {
 }
 
 #[inline]
-pub const fn attr_mask(att: i16) -> u64 {
+pub(crate) const fn attr_mask(att: i16) -> u64 {
     if att > 0 && att <= 64 {
         1u64 << ((att - 1) as u32)
     } else {

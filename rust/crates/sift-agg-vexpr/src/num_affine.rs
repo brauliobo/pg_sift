@@ -133,7 +133,7 @@ pub const fn encode_i256(neg: bool, m: Mag192) -> [u64; 4] {
 }
 
 /// Multiplies a 192-bit magnitude by `f`; returns `false` on signed 192-bit overflow.
-pub fn mag192_mul(m: &mut Mag192, f: u128) -> bool {
+pub(crate) fn mag192_mul(m: &mut Mag192, f: u128) -> bool {
     let fl = [f as u64, (f >> 64) as u64];
     let mut r = [0u64; 5];
     for i in 0..3 {

@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use sift_f2_wire::page::{Crc32cHasher, crc32c, payload_bytes, payload_page};
+use sift_f2_wire::page::{Crc32cHasher, crc32c, payload_bytes};
 use sift_f2_wire::tags::{SIFT_SEC_FLAG_INLINE, SiftSectionTag};
 use sift_host::{RelHandle, SiftError};
 
@@ -12,7 +12,7 @@ use super::{
     SiftWideBlockDesc, SiftWideChunkLoc, SiftWideGranIdx, SiftWideMeta, SiftWideNonGranSeg,
     SiftWideStreamHdr, SiftWideStreamLoc, WideIdxHdr,
 };
-use crate::container::{ByteRange, Part};
+use crate::container::Part;
 use crate::sec_comp::{SecCompAlg, host_decompress};
 use crate::{PartHost, corrupt, range_within};
 
@@ -132,11 +132,6 @@ impl WidePart {
             chunks,
             marks,
         })
-    }
-
-    #[inline]
-    pub const fn disk_bytes(&self) -> u64 {
-        self.meta.phys_bytes
     }
 
     fn ensure_stream_dir<H: PartHost>(
@@ -410,195 +405,6 @@ impl WidePart {
             }
         }
         Ok(())
-    }
-
-    /// Reads multiple logical ranges, sorting stream pieces by `(stream_id, raw_off)`
-    /// for sequential column-major I/O.
-    pub fn read_ranges<H: PartHost>(
-        &self,
-        host: &H,
-        rel: RelHandle,
-        part: &Part,
-        ranges: &[ByteRange],
-        dst_base: &mut [u8],
-    ) -> Result<(), SiftError> {
-        if ranges.len() == 1 {
-            let r = ranges[0];
-            let d0 = r.dst_off as usize;
-            return self.read_bytes(
-                host,
-                rel,
-                part,
-                r.off,
-                &mut dst_base[d0..d0 + r.len as usize],
-            );
-        }
-        #[derive(Copy, Clone)]
-        struct Piece {
-            stream_id: u32,
-            raw_off: u64,
-            len: u32,
-            dst_off: u32,
-        }
-        let mut pieces: Vec<Piece> = Vec::with_capacity(ranges.len() * 2);
-        for &r in ranges {
-            if r.len == 0 {
-                continue;
-            }
-            let off = r.off;
-            let end = off + u64::from(r.len);
-            if off < self.meta.granules_sec_off
-                || end > self.meta.granules_sec_off + self.meta.granules_sec_len
-            {
-                let d0 = r.dst_off as usize;
-                self.read_bytes(host, rel, part, off, &mut dst_base[d0..d0 + r.len as usize])?;
-                continue;
-            }
-            let lo = self
-                .granules
-                .partition_point(|gi| gi.virt_off + u64::from(gi.data_len) <= off);
-            let Some(gi) = self.granules.get(lo) else {
-                continue;
-            };
-            if end > gi.virt_off + u64::from(gi.data_len) {
-                let d0 = r.dst_off as usize;
-                self.read_bytes(host, rel, part, off, &mut dst_base[d0..d0 + r.len as usize])?;
-                continue;
-            }
-            let d0 = r.dst_off as usize;
-            dst_base[d0..d0 + r.len as usize].fill(0);
-            let rel_lo = (off - gi.virt_off) as u32;
-            let rel_hi = (end - gi.virt_off) as u32;
-            if rel_lo < gi.hdr_len {
-                let h_hi = rel_hi.min(gi.hdr_len);
-                pieces.push(Piece {
-                    stream_id: SIFT_WIDE_STREAM_HDR,
-                    raw_off: gi.hdr_raw_off + u64::from(rel_lo),
-                    len: h_hi - rel_lo,
-                    dst_off: r.dst_off,
-                });
-            }
-            if rel_hi > gi.hdr_len && gi.nchunks_stored > 0 {
-                let cbase = gi.chunk_base as usize;
-                let cs = &self.chunks[cbase..cbase + gi.nchunks_stored as usize];
-                let first = cs.partition_point(|c| c.virt_off + c.len <= rel_lo);
-                for cl in &cs[first..] {
-                    if cl.virt_off >= rel_hi {
-                        break;
-                    }
-                    let c_lo = rel_lo.max(cl.virt_off);
-                    let c_hi = rel_hi.min(cl.virt_off + cl.len);
-                    if c_lo < c_hi {
-                        pieces.push(Piece {
-                            stream_id: u32::from(cl.stream_id),
-                            raw_off: cl.raw_off + u64::from(c_lo - cl.virt_off),
-                            len: c_hi - c_lo,
-                            dst_off: r.dst_off + (c_lo - rel_lo),
-                        });
-                    }
-                }
-            }
-        }
-        pieces.sort_by_key(|p| (p.stream_id, p.raw_off));
-        for p in pieces {
-            let d0 = p.dst_off as usize;
-            self.read_stream_span(
-                host,
-                rel,
-                part,
-                p.stream_id,
-                p.raw_off,
-                &mut dst_base[d0..d0 + p.len as usize],
-            )?;
-        }
-        Ok(())
-    }
-
-    /// Collects sorted deduplicated logical stream pages covering `want` columns
-    /// across `granule_spans` (`sift_wide_prefetch_pages`).
-    pub fn prefetch_pages<H: PartHost>(
-        &self,
-        host: &H,
-        rel: RelHandle,
-        part: &Part,
-        granule_spans: &[[u32; 2]],
-        want_cols: Option<&[bool]>,
-        want_tids: bool,
-        max_pages: usize,
-    ) -> Result<Vec<u64>, SiftError> {
-        if granule_spans.is_empty() || max_pages == 0 || self.meta.block_size == 0 {
-            return Ok(Vec::new());
-        }
-        let bs = u64::from(self.meta.block_size);
-        let mut pspans: Vec<(u64, u64)> = Vec::new();
-        for &[lo, hi] in granule_spans {
-            for g in lo..hi.min(self.granules.len() as u32) {
-                let gi = &self.granules[g as usize];
-                let cbase = gi.chunk_base as usize;
-                let cs = &self.chunks[cbase..cbase + gi.nchunks_stored as usize];
-                for cl in cs {
-                    if cl.len == 0 {
-                        continue;
-                    }
-                    let sid = u32::from(cl.stream_id);
-                    if let Some(want) = want_cols {
-                        if sid == 0 {
-                            if !want_tids {
-                                continue;
-                            }
-                        } else if ((sid - 1) as usize) < want.len() && !want[(sid - 1) as usize] {
-                            continue;
-                        }
-                    }
-                    let (hdr, blocks) = self.ensure_stream_dir(host, rel, part, sid)?;
-                    if hdr.nblocks == 0 {
-                        continue;
-                    }
-                    let b_lo = (cl.raw_off / bs) as u32;
-                    let b_hi = ((cl.raw_off + u64::from(cl.len) - 1) / bs)
-                        .min(u64::from(hdr.nblocks - 1)) as u32;
-                    let slot = stream_slot_of(sid);
-                    for b in b_lo..=b_hi {
-                        let bd = &blocks[b as usize];
-                        if bd.comp_len == 0 {
-                            continue;
-                        }
-                        let poff = self.streams[slot].phys_off + bd.file_off;
-                        pspans.push((
-                            payload_page(poff),
-                            payload_page(poff + u64::from(bd.comp_len) - 1),
-                        ));
-                    }
-                }
-            }
-        }
-        if pspans.is_empty() {
-            return Ok(Vec::new());
-        }
-        pspans.sort_unstable();
-        let mut out = Vec::new();
-        let (mut r0, mut r1) = pspans[0];
-        for &(s0, s1) in &pspans[1..] {
-            if s0 <= r1 + 1 {
-                r1 = r1.max(s1);
-            } else {
-                for p in r0..=r1 {
-                    if out.len() >= max_pages {
-                        return Ok(out);
-                    }
-                    out.push(p);
-                }
-                r0 = s0;
-                r1 = s1;
-            }
-        }
-        for p in r0..=r1 {
-            if out.len() >= max_pages {
-                break;
-            }
-            out.push(p);
-        }
-        Ok(out)
     }
 
     /// Full `sift.check()` verification of every wide stream, block checksum,

@@ -27,7 +27,7 @@ pub struct LiveView {
 
 impl LiveView {
     #[inline]
-    pub fn charged_bytes(&self) -> usize {
+    pub(crate) fn charged_bytes(&self) -> usize {
         GRP_SIZEOF + self.rows.len() * ROW_BYTES
     }
 }
@@ -144,7 +144,7 @@ impl FacetChunkState {
         self.total
     }
 
-    pub fn trim_chunk(&mut self, keep_qsb: usize) {
+    pub(crate) fn trim_chunk(&mut self, keep_qsb: usize) {
         self.cutoff_sb = self.qsb[keep_qsb].sb;
         self.chunk_cut = true;
         let keep_rows = self.qsb[keep_qsb].row as usize;
@@ -342,7 +342,7 @@ impl FacetChunkState {
         }
     }
 
-    pub fn view_has_key(&self, v: ViewRef, key: u64) -> bool {
+    pub(crate) fn view_has_key(&self, v: ViewRef, key: u64) -> bool {
         match v {
             ViewRef::Empty => false,
             ViewRef::Query(i) => grp_has_key(&self.qsb[i].pages, self.query_rows_for(i), key),

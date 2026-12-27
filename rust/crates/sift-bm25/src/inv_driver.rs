@@ -162,7 +162,7 @@ impl InvDriver {
     }
 
     #[inline]
-    pub fn dbytes(&self) -> usize {
+    pub(crate) fn dbytes(&self) -> usize {
         doc_bytes(self.nf, self.attr_layout)
     }
 

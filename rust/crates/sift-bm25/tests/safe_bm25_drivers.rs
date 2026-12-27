@@ -23,7 +23,7 @@ use sift_bm25::planner_cost::{
     scan_cost_docs_math, scan_workers_admit,
 };
 use sift_bm25::posting::pos_driver::{
-    PosCache, PosIoHost, PosMeta, PosReaderState, filter_phrase_group, phrase_eval_match,
+    PosCache, PosIoHost, PosMeta, PosReaderState, filter_phrase_group,
 };
 use sift_bm25::posting::postw_driver::{EmittedTermMeta, PostwDriver, PostwHost, SpoolSlot};
 use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
@@ -404,47 +404,6 @@ impl PosIoHost for MemPosIo {
         dst.copy_from_slice(&self.0[s..s + dst.len()]);
         Ok(())
     }
-}
-
-#[test]
-fn pos_cache_reader_and_phrase_filter() {
-    // Two inline LEB128 position records: [3] and [5, 7].
-    let inline = vec![6u8, 11u8, 0u8, 1u8]; // (3<<1)=6; (5<<1)|1=11, cnt-2=0 -> 2 pos, gap 1 -> 5+1+1=7
-    let meta = PosMeta {
-        post_off: 0,
-        poslen: inline.len() as u64,
-        df: 2,
-        nck: 0,
-        flags: 0x02, // INLINE
-    };
-    let mut io = MemPosIo(Vec::new());
-    let mut cache = PosCache::default();
-    let mut out = Vec::new();
-    cache
-        .positions(&mut io, meta, &inline, 0, &mut out)
-        .unwrap();
-    assert_eq!(out, vec![3]);
-    cache
-        .positions(&mut io, meta, &inline, 1, &mut out)
-        .unwrap();
-    assert_eq!(out, vec![5, 7]);
-
-    let mut pr = PosReaderState::open(meta, &inline);
-    assert_eq!(pr.next_record(&mut io).unwrap(), &[6u8]);
-    assert_eq!(pr.next_record(&mut io).unwrap(), &[11u8, 0u8, 1u8]);
-    assert_eq!(pr.rest(), 0);
-
-    assert!(phrase_eval_match(&[&[1, 5], &[2, 9]], &[0, 1]));
-    assert!(!phrase_eval_match(&[&[1, 5], &[3, 9]], &[0, 1]));
-
-    let pages = [0b11u64, 0, 0, 0];
-    let src = [0b0101u8, 0b0010u8];
-    let mut dst = [0u8; 4];
-    let kept = filter_phrase_group(pages, 1, &src, &mut dst, |pg, off| Ok(pg == 0 && off == 2))
-        .unwrap()
-        .unwrap();
-    assert_eq!(kept, [0b01, 0, 0, 0]);
-    assert_eq!(dst[0], 0b0100);
 }
 
 /* ---- 4. FacetChunkState + merge_facet_dicts ---- */

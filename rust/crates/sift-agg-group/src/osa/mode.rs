@@ -58,7 +58,7 @@ impl ModeState {
     }
 
     /// Offers `count` copies of `val`.
-    pub fn offer_count(&mut self, val: GroupVal, count: u64) {
+    pub(crate) fn offer_count(&mut self, val: GroupVal, count: u64) {
         if count == 0 {
             return;
         }

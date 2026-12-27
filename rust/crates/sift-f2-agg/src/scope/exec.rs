@@ -23,11 +23,11 @@ pub const GRAIN_WEEK: u32 = 4;
 pub const SLC_FLT_EQ: u8 = 0;
 pub const SLC_FLT_NE: u8 = 1;
 pub const SLC_FLT_IS_NULL: u8 = 2;
-pub const SLC_FLT_IS_NOT_NULL: u8 = 3;
+pub(crate) const SLC_FLT_IS_NOT_NULL: u8 = 3;
 
-pub const SIFT_SLC_MAX_STR: usize = 3;
-pub const SIFT_SLC_MAX_VAL: usize = 2;
-pub const SIFT_SCOPE_TOPK_WINDOW_MAX: u32 = 4096;
+pub(crate) const SIFT_SLC_MAX_STR: usize = 3;
+pub(crate) const SIFT_SLC_MAX_VAL: usize = 2;
+pub(crate) const SIFT_SCOPE_TOPK_WINDOW_MAX: u32 = 4096;
 
 /// `BoundVerdict` constants matching `scope/window.c`.
 pub const BOUND_OK: i32 = 0;
@@ -37,7 +37,7 @@ pub const BOUND_FALLBACK: i32 = 2;
 /// PostgreSQL btree strategy numbers (`access/stratnum.h`).
 pub const BT_LESS: i32 = 1;
 pub const BT_LESS_EQUAL: i32 = 2;
-pub const BT_GREATER_EQUAL: i32 = 4;
+pub(crate) const BT_GREATER_EQUAL: i32 = 4;
 pub const BT_GREATER: i32 = 5;
 
 // ---------------------------------------------------------------------------
@@ -189,7 +189,7 @@ pub const fn quarter_of_month(month_id: i32) -> i32 {
 }
 
 #[inline]
-pub const fn quarter_start(quarter_id: i32) -> i64 {
+pub(crate) const fn quarter_start(quarter_id: i32) -> i64 {
     scope_month_start(quarter_id.wrapping_mul(3))
 }
 
@@ -199,12 +199,12 @@ pub const fn quarter_end(quarter_id: i32) -> i64 {
 }
 
 #[inline]
-pub const fn year_start(year: i32) -> i64 {
+pub(crate) const fn year_start(year: i32) -> i64 {
     scope_month_start(year.wrapping_sub(2000).wrapping_mul(12))
 }
 
 #[inline]
-pub const fn year_end(year: i32) -> i64 {
+pub(crate) const fn year_end(year: i32) -> i64 {
     scope_month_end(year.wrapping_sub(2000).wrapping_mul(12).wrapping_add(11))
 }
 
@@ -590,7 +590,7 @@ pub struct TopRowC {
 }
 
 #[inline]
-pub fn cmp_top_rows(a: &TopRowC, b: &TopRowC, tie_desc: bool) -> Ordering {
+pub(crate) fn cmp_top_rows(a: &TopRowC, b: &TopRowC, tie_desc: bool) -> Ordering {
     if a.time != b.time {
         return b.time.cmp(&a.time);
     }

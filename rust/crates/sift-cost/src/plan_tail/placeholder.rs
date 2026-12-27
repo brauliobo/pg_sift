@@ -4,18 +4,18 @@ use super::host::*;
 use crate::plan_tail::key_push::BMS_SINGLETON;
 
 /// Extension ops in `placeholder.c`.
-pub const PH_EXT_OP: u32 = 1;
+pub(crate) const PH_EXT_OP: u32 = 1;
 
-pub const PH_OP_OUTER_NULLING: i32 = 1;
-pub const PH_OP_IS_EXPR: i32 = 2;
-pub const PH_OP_JOIN_INFO_LIST: i32 = 3;
-pub const PH_OP_RT_KIND: i32 = 4;
-pub const PH_OP_EVAL_AT: i32 = 5;
-pub const PH_OP_PLAN_META: i32 = 6;
-pub const PH_OP_ADD_NULLING: i32 = 7;
-pub const PH_OP_FACT_PRESENT: i32 = 8;
-pub const PH_OP_ELEM_PRESENT_VAR: i32 = 9;
-pub const PH_OP_BELOW_JOIN: i32 = 10;
+pub(crate) const PH_OP_OUTER_NULLING: i32 = 1;
+pub(crate) const PH_OP_IS_EXPR: i32 = 2;
+pub(crate) const PH_OP_JOIN_INFO_LIST: i32 = 3;
+pub(crate) const PH_OP_RT_KIND: i32 = 4;
+pub(crate) const PH_OP_EVAL_AT: i32 = 5;
+pub(crate) const PH_OP_PLAN_META: i32 = 6;
+pub(crate) const PH_OP_ADD_NULLING: i32 = 7;
+pub(crate) const PH_OP_FACT_PRESENT: i32 = 8;
+pub(crate) const PH_OP_ELEM_PRESENT_VAR: i32 = 9;
+pub(crate) const PH_OP_BELOW_JOIN: i32 = 10;
 
 fn bms_empty<H: PlanTailHost>(h: &H, b: u64) -> Result<bool, H::Error> {
     Ok(h.bitmap_empty(b)?)
@@ -300,14 +300,20 @@ fn init_contents<H: PlanTailHost>(h: &H, key: bool, outer: bool) -> Result<PhCon
 }
 
 /// Entrypoint for `sift_agg_placeholder_values`.
-pub fn run_placeholder_values<H: PlanTailHost>(h: &H, n: u64) -> Result<(bool, u64), H::Error> {
+pub(crate) fn run_placeholder_values<H: PlanTailHost>(
+    h: &H,
+    n: u64,
+) -> Result<(bool, u64), H::Error> {
     let mut c = init_contents(h, false, false)?;
     let out = contents_mutator(h, n, &mut c)?;
     Ok((c.ok, out))
 }
 
 /// Entrypoint for `sift_agg_placeholder_key`.
-pub fn run_placeholder_key<H: PlanTailHost>(h: &H, n: u64) -> Result<(bool, u64, bool), H::Error> {
+pub(crate) fn run_placeholder_key<H: PlanTailHost>(
+    h: &H,
+    n: u64,
+) -> Result<(bool, u64, bool), H::Error> {
     let mut c = init_contents(h, true, false)?;
     let out = contents_mutator(h, n, &mut c)?;
     if !c.ok {

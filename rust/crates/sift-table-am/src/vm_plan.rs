@@ -7,15 +7,15 @@ use sift_abi::xid::xid_follows;
 /// Number of heap/virtual blocks covered by one 8 KiB PostgreSQL VM page.
 pub const SIFT_VM_BLOCKS_PER_PAGE: u64 = 32_672;
 /// Number of virtual blocks packed into one 64-bit VM word (2 bits per block).
-pub const SIFT_VM_BLOCKS_PER_WORD: u64 = 32;
+pub(crate) const SIFT_VM_BLOCKS_PER_WORD: u64 = 32;
 /// Number of 64-bit words per VM page (`32_672 / 32`).
 pub const SIFT_VM_WORDS_PER_PAGE: usize = 1021;
 /// Mask of all even (all-visible) bit positions in a 64-bit VM word.
-pub const SIFT_VM_EVEN_BITS: u64 = 0x5555_5555_5555_5555;
+pub(crate) const SIFT_VM_EVEN_BITS: u64 = 0x5555_5555_5555_5555;
 /// Number of VM bits per virtual block (`VISIBILITYMAP_ALL_VISIBLE` + `ALL_FROZEN`).
-pub const SIFT_VM_BITS_PER_BLOCK: u64 = 2;
+pub(crate) const SIFT_VM_BITS_PER_BLOCK: u64 = 2;
 /// Maximum row offsets per Format 2 virtual block (`SIFT_TBL_ROWS_PER_VBLOCK`).
-pub const SIFT_TBL_ROWS_PER_VBLOCK: u16 = 291;
+pub(crate) const SIFT_TBL_ROWS_PER_VBLOCK: u16 = 291;
 /// Number of 64-bit words per per-vblock offset bitmap (`ceil(292 / 64)`).
 pub const SIFT_TBL_OFFMASK_WORDS: usize = 5;
 
@@ -256,13 +256,13 @@ pub fn vm_orphan_reaped_check(
 }
 
 pub const SIFT_VM_LOCK_SLOTS: usize = 32;
-pub const SIFT_ROCOMPAT_TTL: u64 = 1 << 4;
-pub const SIFT_ROCOMPAT_TABLE_VM: u64 = 1 << 5;
-pub const SIFT_META_FLAG_VM_ORPHANS: u32 = 1 << 4;
-pub const SIFT_PD_TID_MASK: u64 = (1u64 << 48) - 1;
-pub const SIFT_VM_ALL_VISIBLE: u8 = 0x01;
-pub const SIFT_VM_ALL_FROZEN: u8 = 0x02;
-pub const MAX_ALLOC_SIZE: usize = 0x3fff_ffff;
+pub(crate) const SIFT_ROCOMPAT_TTL: u64 = 1 << 4;
+pub(crate) const SIFT_ROCOMPAT_TABLE_VM: u64 = 1 << 5;
+pub(crate) const SIFT_META_FLAG_VM_ORPHANS: u32 = 1 << 4;
+pub(crate) const SIFT_PD_TID_MASK: u64 = (1u64 << 48) - 1;
+pub(crate) const SIFT_VM_ALL_VISIBLE: u8 = 0x01;
+pub(crate) const SIFT_VM_ALL_FROZEN: u8 = 0x02;
+pub(crate) const MAX_ALLOC_SIZE: usize = 0x3fff_ffff;
 const XID_SPAN: u64 = 1u64 << 31;
 
 /// Newer of two 32-bit XIDs under wraparound order (`vm_newx`).

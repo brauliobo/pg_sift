@@ -10,8 +10,7 @@ mod fold_pool_lo;
 mod fold_recs_hi;
 mod fold_recs_lo;
 
-pub const SIFT_UNICODE_VERSION: &str = "16.0.0";
-pub const SIFT_CP_SHIFT: u32 = 7;
+pub(crate) const SIFT_CP_SHIFT: u32 = 7;
 pub const SIFT_FOLD_MAX_EXPAND: usize = 3;
 
 pub(crate) use cp_stage1::SIFT_CP_STAGE1;

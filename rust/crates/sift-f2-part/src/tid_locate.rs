@@ -58,15 +58,8 @@ pub struct TidHashHitC {
 pub const POINT_NO_GRANULE: i32 = -1;
 pub const POINT_MULTIPLE_GRANULES: i32 = -2;
 
-/// Smallest power of two `>= n.max(1)` matching `pg_nextpower2_32(Max(n, 1))`.
-#[inline]
-pub const fn tree_leaves(n: usize) -> u32 {
-    let v = if n <= 1 { 1u32 } else { n as u32 };
-    v.next_power_of_two()
-}
-
 /// Builds a complete binary max-tree in `tree_max[0..2 * leaves]` from `maxes[0..n]`.
-pub fn fill_max_tree(maxes: &[u64], leaves: u32, tree_max: &mut [u64]) {
+pub(crate) fn fill_max_tree(maxes: &[u64], leaves: u32, tree_max: &mut [u64]) {
     let lv = leaves as usize;
     let total = lv * 2;
     for slot in &mut tree_max[..total] {
@@ -94,28 +87,6 @@ pub fn build_gran_interval_from_gdir(
         slots_out[g] = GranSlotC {
             tid_min: gdir[g].tid_min,
             tid_max: gdir[g].tid_max,
-            gid: g as u32,
-            pad: 0,
-        };
-    }
-    slots_out[..n].sort_unstable_by(|a, b| a.tid_min.cmp(&b.tid_min).then(a.gid.cmp(&b.gid)));
-    let maxes: Vec<u64> = slots_out[..n].iter().map(|s| s.tid_max).collect();
-    fill_max_tree(&maxes, leaves, tree_max_out);
-}
-
-/// Builds sorted `GranSlotC`s and max-tree for `gran_index` (`locate.c`).
-pub fn build_gran_interval(
-    tid_mins: &[u64],
-    tid_maxes: &[u64],
-    slots_out: &mut [GranSlotC],
-    tree_max_out: &mut [u64],
-    leaves: u32,
-) {
-    let n = tid_mins.len().min(tid_maxes.len()).min(slots_out.len());
-    for g in 0..n {
-        slots_out[g] = GranSlotC {
-            tid_min: tid_mins[g],
-            tid_max: tid_maxes[g],
             gid: g as u32,
             pad: 0,
         };
@@ -240,34 +211,6 @@ pub fn validate_dedup_hash_hits_gdir(
         let r = u64::from(h.row_idx);
         let base = gdir[g].row_base;
         if r < base || r - base >= u64::from(gdir[g].nrows) {
-            return Err(InvalidHashHit);
-        }
-        if (n == 0 || gids_out[n - 1] != h.granule_id) && n < gids_out.len() {
-            gids_out[n] = h.granule_id;
-            n += 1;
-        }
-    }
-    Ok(n)
-}
-
-/// Validates every `SiftTidHashHit` against `(gdir_row_bases, gdir_nrows)` and
-/// deduplicates ascending `granule_id`s into `gids_out` (`hashed_granules`).
-pub fn validate_dedup_hash_hits(
-    hits: &[TidHashHitC],
-    gdir_row_bases: &[u64],
-    gdir_nrows: &[u16],
-    gids_out: &mut [u32],
-) -> Result<usize, InvalidHashHit> {
-    let ng = gdir_row_bases.len().min(gdir_nrows.len());
-    let mut n = 0usize;
-    for h in hits {
-        let g = h.granule_id as usize;
-        if g >= ng {
-            return Err(InvalidHashHit);
-        }
-        let r = u64::from(h.row_idx);
-        let base = gdir_row_bases[g];
-        if r < base || r - base >= u64::from(gdir_nrows[g]) {
             return Err(InvalidHashHit);
         }
         if (n == 0 || gids_out[n - 1] != h.granule_id) && n < gids_out.len() {

@@ -2,11 +2,11 @@
 //! highwater marks, per-kind context aggregation, stride-doubling 256-sample trace
 //! reservoir, and budget assertion limits.
 
-pub const ASSERT_PCT: u64 = 115;
-pub const MEM_TOP: usize = 4;
-pub const MEM_KINDS: usize = 64;
-pub const TRACE_SAMPLES: usize = 256;
-pub const TRACE_KINDS: usize = 12;
+pub(crate) const ASSERT_PCT: u64 = 115;
+pub(crate) const MEM_TOP: usize = 4;
+pub(crate) const MEM_KINDS: usize = 64;
+pub(crate) const TRACE_SAMPLES: usize = 256;
+pub(crate) const TRACE_KINDS: usize = 12;
 const MB: u64 = 1024 * 1024;
 
 const SCOPE_FIXED: &[(&str, u64)] = &[
@@ -33,13 +33,13 @@ const SCOPE_FIXED: &[(&str, u64)] = &[
 
 /// Whether `scope` grows by doubling arrays (allows 200% headroom in test assertions).
 #[inline]
-pub fn scope_doubles(name: &str) -> bool {
+pub(crate) fn scope_doubles(name: &str) -> bool {
     name == "agg_group" || name == "agg_group_nospill"
 }
 
 /// Fixed per-scope overhead bytes added to test budget assertions.
 #[inline]
-pub fn scope_fixed_bytes(name: &str) -> u64 {
+pub(crate) fn scope_fixed_bytes(name: &str) -> u64 {
     SCOPE_FIXED
         .iter()
         .find_map(|&(n, b)| (n == name).then_some(b))
@@ -184,7 +184,7 @@ pub struct MemTelemetry {
 }
 
 impl MemTelemetry {
-    pub fn mark_idx(&mut self, name: &str) -> usize {
+    pub(crate) fn mark_idx(&mut self, name: &str) -> usize {
         if let Some(pos) = self.marks.iter().position(|m| m.name == name) {
             return pos;
         }

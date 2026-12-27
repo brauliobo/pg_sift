@@ -7,13 +7,13 @@ use core::cmp::Ordering;
 use crate::wire::SIFT_BOUND_BYTES;
 
 /// Initial progressive decode window size (`PROJ_WIN_FIRST`).
-pub const PROJ_WIN_FIRST: i32 = 64;
+pub(crate) const PROJ_WIN_FIRST: i32 = 64;
 
 /// Number of doubling steps before falling back to full-granule decode (`PROJ_WIN_DOUBLED`).
-pub const PROJ_WIN_DOUBLED: i32 = 4;
+pub(crate) const PROJ_WIN_DOUBLED: i32 = 4;
 
 /// Point-decode row cap (`SIFT_POINT_ROWS_MAX`).
-pub const PROJ_POINT_ROWS_MAX: i32 = 2048;
+pub(crate) const PROJ_POINT_ROWS_MAX: i32 = 2048;
 
 /// Finds the half-open row span `[r0, r1)` of rows in a granule whose first sort
 /// column lies within `[key_lo, key_hi]` or carries a non-zero exception tag.
@@ -65,7 +65,7 @@ pub const fn window_use_point_decode(lo: u16, hi: u16, gn: u16) -> bool {
 
 /// Compares two spilled projection run heads by `(key[40], tid)`.
 #[inline]
-pub fn proj_run_cmp(
+pub(crate) fn proj_run_cmp(
     a_key: &[u8; SIFT_BOUND_BYTES],
     a_tid: u64,
     b_key: &[u8; SIFT_BOUND_BYTES],
@@ -262,21 +262,6 @@ impl ProjSpans {
         self.next -= 1;
         Some(self.next)
     }
-}
-
-/// Action chosen by `ProjCursorState::plan_next_load`.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum ProjLoadPlan {
-    Done,
-    LoadWhole {
-        open_g: Option<u32>,
-    },
-    LoadWindow {
-        open_g: Option<u32>,
-        lo: u16,
-        hi: u16,
-        use_point: bool,
-    },
 }
 
 /// Safe projection cursor state machine replacing `struct SiftProjCursor` logic in `col/f2/proj/scan.c`.
