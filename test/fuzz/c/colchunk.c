@@ -29,6 +29,14 @@
 #include "shim.h"
 #include "core/testrng.h"
 
+/* SiftCTestKind wire ordinals consumed by sift_ctest_run() in Rust. */
+enum
+{
+	SIFT_CT_RANGE = 2,
+	SIFT_CT_LUT = 4,
+	SIFT_CT_SET = 7,
+};
+
 typedef uint64 CcgRng;
 
 static inline uint64

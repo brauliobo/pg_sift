@@ -33,12 +33,12 @@ StaticAssertDecl(offsetof(SiftSegHeaderData, extents) == 132,
 				 "SiftSegHeaderData.extents offset matches Rust layout");
 
 #ifndef UTIL_TRY
-#if defined(SIFT_RS_SHIM_HOST_PG)
-#define UTIL_TRY(err_out, st_var)	RS_SHIM_TRY(err_out, st_var)
-#define UTIL_CATCH()				RS_SHIM_CATCH()
-#elif defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
+#if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 #define UTIL_TRY(err_out, st_var)	do { (void) (err_out); (st_var) = SIFT_STATUS_OK; {
 #define UTIL_CATCH()				} } while (0)
+#elif defined(SIFT_RS_SHIM_HOST_PG)
+#define UTIL_TRY(err_out, st_var)	RS_SHIM_TRY(err_out, st_var)
+#define UTIL_CATCH()				RS_SHIM_CATCH()
 #else
 #define UTIL_TRY(err_out, st_var)	SIFT_HOST_TRY(err_out, st_var)
 #define UTIL_CATCH()				SIFT_HOST_CATCH()
