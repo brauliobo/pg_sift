@@ -286,7 +286,7 @@ pub unsafe fn sift_rs_cseg_dict_count_check(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_dict_places(
+pub unsafe fn sift_rs_cseg_dict_places(
     seg: *mut SiftColSegmentC,
     col: c_int,
     op: c_int,
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_rs_cseg_dict_count(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_dict_search(
+pub unsafe fn sift_rs_cseg_dict_search(
     seg: *mut SiftColSegmentC,
     col: c_int,
     op: c_int,

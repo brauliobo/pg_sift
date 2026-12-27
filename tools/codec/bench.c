@@ -222,7 +222,9 @@ static uint32_t pick(uint32_t lo, uint32_t hi)
 	}
 }
 
+#ifdef HAVE_ROARING
 static inline uint32_t ctid_key(sift_tid t) { return SIFT_BLK(t) * 512 + SIFT_OFF(t) - 1; }
+#endif
 
 static void make_queries(void)
 {

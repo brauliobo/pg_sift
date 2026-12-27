@@ -11,8 +11,8 @@ LIMIT=1000
 # Allowed for good: the full install script of a released minor (sql/pg_sift--X.Y.sql) is frozen (scripts/release/sql.sha256) and cannot be split; a new minor adds only its update script.
 FROZEN='^sql/pg_sift--[0-9]+[.][0-9]+[.]sql$'
 
-# Allowed for good: the generated Vulkan headers (scripts/gen/aggvk-spv.sh, scripts/gen/aggvk-min.py) are rebuilt from the shaders and the Khronos header, not edited.
-GENERATED='^src/agg/vk/(spv|min)[.]h$'
+# The generated SPIR-V header is rebuilt from shaders by scripts/gen/aggvk-spv.sh.
+GENERATED='^src/agg/vk/spv[.]h$'
 
 bad=0
 while IFS=$'\t' read -r f n; do

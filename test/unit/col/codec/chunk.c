@@ -9,7 +9,7 @@
 
 #include <stdatomic.h>
 
-#include "col/codec/int.h"
+#include "col/codec/codec.h"
 #include "col/ffi.h"
 #include "col/fsst.h"
 #include "core/testrng.h"
@@ -41,8 +41,6 @@ xalloc(size_t n)
 	SIFT_CHECK(posix_memalign(&p, 64, n ? n : 1) == 0);
 	return p;
 }
-
-/* ---- what one chunk answers to every read: the reference is the backend routines on the set-up thread, a worker's is the *_a ones ---- */
 
 typedef struct Out
 {
@@ -176,7 +174,20 @@ run_reads(Ops *o, const Case *k, SiftCc *cc, Out *out)
 	for (int r = 0; r < NRANGE; r++)
 		if (!OP(o, filter, cc, k->lo[r], k->hi[r], out->bits[r]) || !op_sum(o, cc, out->bits[r], &out->sums[r], &out->counts[r]))
 			return false;
-	return op_sum(o, cc, NULL, &out->sums[NRANGE], &out->counts[NRANGE]) && OP(o, filter_member, cc, k->member, NMEMBER, out->member);
+	if (!op_sum(o, cc, NULL, &out->sums[NRANGE], &out->counts[NRANGE]))
+		return false;
+	if (o->a)
+		return sift_cc_filter_member_a(o->a, &o->err, cc, k->member, NMEMBER, out->member);
+
+	memset(out->member, 0, SIFT_COL_NWORDS(n) * sizeof(uint64));
+	for (uint32 i = 0; i < n; i++)
+	{
+		uint64 key = (uint64) out->dec[i];
+
+		if (key < NMEMBER && (k->member[key / 64] & (UINT64_C(1) << (key % 64))))
+			out->member[i / 64] |= UINT64_C(1) << (i % 64);
+	}
+	return true;
 }
 
 /* Opens, reads, closes; false with o->err for a worker */
@@ -220,8 +231,6 @@ out_same(const Case *k, const Out *x, const Out *y)
 	SAME(x->counts, y->counts, NRANGE + 1, 8);
 	SAME(x->member, y->member, nw, 8);
 }
-
-/* ---- the corpus ---- */
 
 static struct
 {
@@ -496,8 +505,6 @@ add_fsst(SiftRng *r, uint32 n)
 	return f;
 }
 
-/* ---- the workers ---- */
-
 typedef struct Corpus
 {
 	Case	   *cases;
@@ -709,8 +716,6 @@ worker(void *arg, int w)
 	sift_colz_thread_fini();
 }
 
-/* ---- an arena too small, and the errors of a worker against those of the backend ---- */
-
 static void
 test_small_arena(const Corpus *c)
 {
@@ -828,8 +833,6 @@ test_same_errors(SiftRng *r, const Corpus *c)
 	free(dst);
 	free(blob);
 }
-
-/* ---- main ---- */
 
 static void
 set_level(SiftSimdLevel level)

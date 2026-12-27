@@ -5,7 +5,7 @@
 
 #include <stdlib.h>
 
-#include "agg/topn/tourn.h"
+#include "agg/topn/ffi.h"
 #include "op_counters.h"
 
 #define K 64

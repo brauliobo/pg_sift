@@ -1,26 +1,24 @@
-/*
- * agg/gpu/scan.h - the Vulkan path of Sift Aggregate: the four settings sift.gpu, sift.gpu_min_rows, sift.gpu_device and sift.gpu_cache_mb, the choice between the device and the CPU, and
- * the scan of the parts of a Format 2.0 relation (a sift_col index or a sift_table, through the gpu ops of its store) on the device.
- *
- * The aggregate asks for the device once, before it scans: sift_gpu_agg gives back the groups that the device made of the parts it could read, or NULL when the CPU runs everything. The CPU then
- * scans what the device did not take (the slab, the parts with pending deletes or unsettled writers, any part the device did not read) into the same groups. Whatever goes wrong on the device
- * (lost, timeout, a chunk it cannot decode) discards what it folded and the CPU runs the whole scan. A full hash table returns its groups and a bitmap of the remaining rows.
- * A program error is raised as PostgreSQL raises it.
- */
 #ifndef SIFT_AGG_GPU_SCAN_H
 #define SIFT_AGG_GPU_SCAN_H
 
 #include "postgres.h"
-
 #include "commands/explain.h"
 #include "utils/rel.h"
 #include "utils/snapshot.h"
-
-#include "agg/gpu/cfg.h"
 #include "agg/engine.h"
 #include "agg/vexpr/vexpr.h"
 #include "agg/vk/vk.h"
 #include "core/store/ops.h"
+#include <stdbool.h>
+#include "port/atomics.h"
+#include "storage/procnumber.h"
+
+extern PGDLLIMPORT int sift_gpu_mode;
+extern PGDLLIMPORT int sift_gpu_min_rows;
+extern PGDLLIMPORT char *sift_gpu_device;
+extern PGDLLIMPORT int sift_gpu_cache_mb;
+
+extern void sift_gpu_agg_init_gucs(void);
 
 typedef enum SiftGpuMode
 {
@@ -103,7 +101,7 @@ typedef struct SiftGpuQuery
 	SiftVkTopk	topk;			/* the groups: the order of the node that keeps the K best of them (k 0: all groups are wanted) */
 	double		est_groups;		/* 0: not known */
 	int			parallel_workers;	/* the workers the CPU plan would run besides the leader */
-	const struct SiftGpuDictQual *dict;	/* the comparisons of a text column the scan makes: its programs hold a code for each (agg/gpu/dict.h), NULL for none */
+	const struct SiftGpuDictQual *dict;	/* the comparisons of a text column the scan makes: its programs hold a code for each (agg/gpu/scan.h), NULL for none */
 } SiftGpuQuery;
 
 struct SiftGpuPlanPriv;
@@ -167,4 +165,177 @@ typedef struct SiftGpuCand
 	uint32		row;			/* in the granule */
 } SiftGpuCand;
 
-#endif							/* SIFT_AGG_GPU_SCAN_H */
+#define SIFT_GPU_EMIT_OPS		64
+#define SIFT_GPU_EMIT_POOL		16384
+
+/* The operations and sets the job points at, and what the translation has used up of the device's registers and mask slots */
+typedef struct SiftGpuEmit
+{
+	uint32		ops[SIFT_GPU_EMIT_OPS * SIFT_VK_OP_WORDS];
+	uint32		nops;
+	uint32		pool[SIFT_GPU_EMIT_POOL];
+	uint32		npool;
+	uint32		nregs;
+	uint32		nmasks;
+	int			col_reg[SIFT_VK_MAXCOLS];
+	int			key_slot[SIFT_VK_MAXKEYS];	/* the column slot of a key that is a plain column, else -1 */
+	int			amap[SIFT_VK_MAXAGGS];	/* the aggregate of the job that is the aggregate of the spec, -1 for a COUNT(DISTINCT), which the job does not hold */
+	int			dist_slot;		/* the column slot of the value the COUNT(DISTINCT) aggregates count, -1 for none */
+	int			dist_reg;		/* ... and its register */
+	const char *why;			/* the first reason the device cannot run the query, else NULL */
+} SiftGpuEmit;
+
+extern void sift_gpu_emit_init(SiftGpuEmit *e);
+/* Fills the program of job (ncols, ops, pool, where, keys, aggregates) for q's aggregate; NULL, or why the device cannot run it */
+extern const char *sift_gpu_emit_agg(SiftGpuEmit *e, const SiftGpuQuery *q, SiftVkJob *job);
+
+#define SIFT_GPU_MARGIN				1.25	/* the device must be this much faster to be chosen */
+
+typedef struct SiftGpuCostIn
+{
+	SiftVkMode	mode;
+	SiftVkFinish finish;		/* HASH: what is read back of the table */
+	bool		fast;			/* sift_vk_job_is_fast: a program of columns and comparisons with constants */
+	double		rows;
+	double		scan_rows;		/* the rows the scan of the CPU reads: those of the granules the zones do not rule out */
+	double		enc_bytes;		/* the stored bytes of the columns the query reads */
+	double		cold_share;		/* the share of them that is not on the device, 0..1 */
+	double		pcie_gbps;
+	double		groups;			/* the groups of the result (dense: the slots, hash: the estimate) */
+	double		table_words;	/* HASH: the words of the table of the device, which the job clears and the finish reads */
+	double		dist_pairs;		/* COUNT(DISTINCT): the pairs of a group and a value the CPU keeps in a hash table (an upper bound: 0 for none) */
+	int			ncols;			/* the columns the query reads */
+	int			nops;			/* the operations of the program, loads included */
+	int			nkeys;
+	int			naggs;
+	int			njobs;			/* the jobs the scan runs as, each with its own submission (the pieces the dictionaries of the parts cut it in); 0: one */
+	int			parallel_workers;	/* the planner's workers; the leader is one more */
+} SiftGpuCostIn;
+
+extern double sift_gpu_cost_cpu_ms(const SiftGpuCostIn *in);
+extern double sift_gpu_cost_gpu_ms(const SiftGpuCostIn *in);
+
+#define SIFT_GPU_DICT_CMPS	4
+
+/* column = 'constant' (or <>) on a text column the device reads as codes: its node is a comparison with the number 0 that each unit sets to the code of the constant */
+typedef struct SiftGpuDictCmp
+{
+	int			slot;			/* the column slot */
+	bool		ne;				/* <> (else =) */
+	const char *str;
+	uint32		len;
+	SiftVexprNode *code;		/* the constant of the comparison */
+} SiftGpuDictCmp;
+
+typedef struct SiftGpuDictQual
+{
+	int			n;
+	SiftGpuDictCmp cmp[SIFT_GPU_DICT_CMPS];
+	const SiftVexprNode *where;	/* the tree of the WHERE of the scan, whose constants cmp names */
+} SiftGpuDictQual;
+
+typedef struct SiftGpuUnit
+{
+	uint32		g0;				/* the granules [g0, g1) of the plan */
+	uint32		g1;
+	uint32		part;			/* the first part of it: the one of a unit of a text key */
+	bool		skip;			/* no row of it passes (a constant is in no dictionary of its parts): nothing to run */
+	SiftVexprProg where;		/* the WHERE with the codes of the unit */
+} SiftGpuUnit;
+
+typedef struct SiftGpuUnits
+{
+	uint32		n;
+	SiftGpuUnit *unit;
+	bool		text_key;		/* a key of the groups is a text: the groups of two units are of different strings that the numbers of the keys do not tell apart */
+} SiftGpuUnits;
+
+/* The units of the scan of the parts of plan p that the dictionaries cut it in: always at least one when the query reads a text column, NULL when it reads none; why (when not NULL) is the reason the compile of a unit failed */
+extern SiftGpuUnits *sift_gpu_units(const SiftGpuQuery *q, const SiftGpuPlan *p, MemoryContext cx, const char **why);
+/* The text of the keys of a group of the unit u that are texts, the strings their codes are in the dictionary of its part (NULL when no key is a text); key_slot is the column slot of each key */
+extern const SiftAggStrIn *sift_gpu_key_strings(const SiftGpuQuery *q, const SiftGpuPlan *p, const SiftGpuUnits *us, const SiftGpuUnit *u, uint32 nkeys, const int *key_slot, const int64 *key,
+											   uint64 nulls, SiftAggStrIn *str);
+
+#define SIFT_GPU_SHM_NAME			"sift_gpu_shm"
+#define SIFT_GPU_SLOTS				8
+/* MEM[MEM-VK-02]: SiftGpuShm staging DSM (SIFT_GPU_SLOTS * 4MiB = 32MiB of pinned shared memory, pages of idle slots dropped from the worker; was 4 * 16MiB) */
+#define SIFT_GPU_STAGE_BYTES		((Size) 4 << 20)
+
+/* The SiftVkJob without its pointers; the arrays are at these offsets of the staging area */
+typedef struct SiftGpuWireJob
+{
+	SiftVkMode	mode;
+	uint32		ncols;
+	uint32		ngran;
+	uint32		nchunks;
+	uint32		nops;
+	uint32		npool;
+	uint32		where_slot;
+	uint32		nkeys;
+	uint8		key_reg[SIFT_VK_MAXKEYS];
+	uint32		naggs;
+	SiftVkAgg	agg[SIFT_VK_MAXAGGS];
+	int64		dense_kmin[2];
+	uint32		dense_span[2];
+	uint64		est_groups;
+	uint64		tables;
+	SiftVkFinish finish;
+	bool		partial;
+	SiftVkTopk	topk;
+	uint32		topn_k;
+	bool		topn_desc;
+	bool		topn_nulls;
+	bool		sort_float;
+	uint32		sort_reg;
+	uint32		max_cand;
+	uint64		host_budget;
+	SiftVkTabKey tab;
+	uint64		chunk_off;
+	uint64		gran_off;
+	uint64		ops_off;
+	uint64		pool_off;
+	uint64		wire_bytes;
+} SiftGpuWireJob;
+
+/* Wire bytes of one granule's fixed metadata: header (80), chunk headers (ncols * 88), optional dead bitmap (1024) */
+
+typedef struct SiftGpuSlot
+{
+	pg_atomic_uint64 word;		/* generation << 32 | SiftGpuSlotState */
+	pg_atomic_uint32 cancelled;	/* the generation whose backend left: the worker drops the job and frees the slot */
+	uint32		owner_gen;		/* the generation owner_pid is of, written after it */
+	int32		owner_pid;
+	ProcNumber	owner_procno;
+	uint32		kind;			/* SiftGpuReqKind */
+	uint32		cache_mb;		/* what sift.gpu_cache_mb and sift.gpu_device were in the backend: the worker follows them when no job runs */
+	bool		software;		/* sift.gpu = on: a software device may serve the job */
+	char		device[64];
+	uint32		nkeys;			/* REQ_RESIDENT */
+	uint64		tables;			/* REQ_RESIDENT: SiftVkJob.tables */
+	SiftGpuWireJob job;
+	uint32		status;			/* SiftVkStatus or SIFT_GPU_NEED_BYTES */
+	SiftVkResult res;			/* its pointers mean nothing here: acc and cand are at the start of the staging area */
+	uint64		acc_bytes;
+	uint64		cand_bytes;
+	char		error[160];
+} SiftGpuSlot;
+
+typedef struct SiftGpuShm
+{
+	uint32		magic;
+	uint32		version;
+	pg_atomic_uint32 worker_state;	/* SiftGpuWorkerState */
+	ProcNumber	worker_procno;
+	pg_atomic_uint32 worker_pid;
+	pg_atomic_uint64 heartbeat_us;
+	pg_atomic_uint64 failed_at_us;
+	pg_atomic_uint64 host_bytes;	/* the host memory the device layer holds (sift_vk_set_account) */
+	pg_atomic_uint32 caps_seq;	/* odd while the worker writes caps: a backend copies them again until the sequence is even and has not moved */
+	SiftVkCaps	caps;
+	char		last_error[160];
+	SiftGpuSlot slot[SIFT_GPU_SLOTS];
+} SiftGpuShm;
+
+#define SIFT_GPU_SHM_BYTES	(TYPEALIGN(64, sizeof(SiftGpuShm)) + (Size) SIFT_GPU_SLOTS * SIFT_GPU_STAGE_BYTES)
+
+#endif	/* SIFT_AGG_GPU_SCAN_H */

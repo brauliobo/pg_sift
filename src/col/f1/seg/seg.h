@@ -15,7 +15,7 @@
 #include "col/f1/enc/enc.h"
 #include "col/f1/gorder/gorder.h"
 #include "col/f1/preagg/preagg.h"
-#include "col/f1/runs.h"
+#include "col/f1/portable.h"
 #include "core/f1/store/store.h"
 
 /* SBDIR entry. id: the superblock of a segment cut by superblock, the sequence number of a unit of a segment cut by key: sift_cseg_unit_sb and sift_cseg_unit_of_block are the readers of the first meaning */
@@ -46,7 +46,7 @@ typedef struct SiftColFill
 struct SiftColSegment;
 
 /*
- * The rows of a unit that the deletion records of the tombstone log (core/f1/tomb/dv.h) end for the snapshot of a scan: bits is the unit's rows with those set, ndead how many. A scan attaches
+ * The rows of a unit that the deletion records of the tombstone log (core/f1/tomb/tomb.h) end for the snapshot of a scan: bits is the unit's rows with those set, ndead how many. A scan attaches
  * a source of them to the segments it opens, and every read of the liveness of a unit (sift_cseg_dirty, sift_cseg_live and what is built on them) then sees them cleared; no other reader has one.
  */
 typedef struct SiftColDvUnit
@@ -74,7 +74,7 @@ typedef struct SiftColSegment
 	void	   *priv;			/* zone arrays, dictionaries, liveness: loaded on demand */
 	int			nconn;			/* connections of the schema (col/f1/conn/conn.h) and the stamp of each (lineage 0: the segment holds no value of the parent for it) */
 	SiftConnStamp conn[SIFT_CONN_MAX_CONNECTIONS];
-	int			nscope;			/* scopes of the schema (col/scope/scope.h) and the stamps of each, one for each journal of the scope (lineage 0: none): the snapshot of the relations the segment's entries were expanded under */
+	int			nscope;			/* scopes of the schema (col/scope/ffi.h) and the stamps of each, one for each journal of the scope (lineage 0: none): the snapshot of the relations the segment's entries were expanded under */
 	SiftConnStamp scope[SIFT_SCOPE_MAX][SIFT_SCOPE_JOURNALS];
 	int			scope_journals[SIFT_SCOPE_MAX];	/* the stamps the segment holds for each scope: 1, or one for each journal of a scope of two paths */
 	int			ncut;			/* the leaves the units of a segment cut by a key (SIFT_SEG_BYKEY) are in the order of, most significant first; 0: none recorded (a segment written before SIFT_SEG_CUTREC, or not cut by a key) */

@@ -4,7 +4,7 @@
  */
 #include "postgres.h"
 
-#include "agg/ht/ht.h"
+#include "agg/ht/ffi.h"
 #include "agg/kern/kern.h"
 #include "col/codec/codec.h"
 #include "col/hll.h"
@@ -17,7 +17,7 @@
 #include "core/cpu.h"
 #include "core/f2/ffi.h"
 #include "core/fmv.h"
-#include "core/par/radix.h"
+#include "core/par/portable.h"
 #include "core/testrng.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"

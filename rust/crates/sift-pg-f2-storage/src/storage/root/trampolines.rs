@@ -362,8 +362,7 @@ pub unsafe extern "C" fn sift_part_decompress_section(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_part_prepare_sections`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_prepare_sections(
+pub unsafe fn sift_part_prepare_sections(
     secs: *mut CCrcSecInput,
     nsec: c_int,
     hdr_ver: u16,
@@ -380,8 +379,7 @@ pub unsafe extern "C" fn sift_part_prepare_sections(
 
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_part_publish_caps`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_publish_caps(
+pub unsafe fn sift_part_publish_caps(
     rel: *mut c_void,
     hdr_ver: u16,
     fmt21_flags: u32,

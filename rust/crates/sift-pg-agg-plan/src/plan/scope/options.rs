@@ -13,7 +13,7 @@ pub struct SiftRsScopePair {
 ///
 /// # Safety
 /// `pairs` must hold `n` writable `SiftRsScopePair`s when `n > 0`.
-pub unsafe extern "C" fn sift_rs_scope_pairs_distinct(
+pub unsafe fn sift_rs_scope_pairs_distinct(
     pairs: *mut SiftRsScopePair,
     n: usize,
 ) -> usize {

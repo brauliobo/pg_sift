@@ -1,5 +1,5 @@
 /*
- * core/sbbf.h - the split-block Bloom filter (Putze, Sanders, Singler): the one implementation behind the runtime join filter of agg/sip.h and the
+ * core/sbbf.h - the split-block Bloom filter (Putze, Sanders, Singler): the one implementation behind the runtime join filter of agg/planning.h and the
  * skipping indexes of the column format.
  *
  * A filter is an array of nblocks blocks of 256 bits (eight 32-bit words). A key of 64-bit hash h picks one block by the high half

@@ -209,7 +209,7 @@ pub unsafe extern "C" fn sift_preagg_note_miss(
 ///
 /// # Safety
 /// `ms` must be a valid `const SiftPreaggMisses *`.
-pub unsafe extern "C" fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
+pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
     if ms.is_null() {
         return;
     }

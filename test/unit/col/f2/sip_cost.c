@@ -4,8 +4,7 @@
  */
 #include "postgres.h"
 
-#include "agg/sip.h"
-#include "agg/cost/card.h"
+#include "agg/planning.h"
 #include "agg/cost/ffi.h"
 #include "test/common/check.h"
 

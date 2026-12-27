@@ -242,7 +242,7 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_part_blocks_full(
 ///
 /// # Safety
 /// `root_part` must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_xform_verify_full(
+pub(crate) unsafe fn sift_rs_xform_verify_full(
     rel: *mut c_void,
     root_part: *const CSiftPart,
     err: *mut SiftErrBuf,

@@ -8,10 +8,8 @@
 #include <unistd.h>
 
 #include "core/hash.h"
-#include "core/par/morsel.h"
-#include "core/par/pool.h"
-#include "core/par/radix.h"
-#include "core/par/topk.h"
+#include "core/par/ffi.h"
+#include "core/par/portable.h"
 #include "miscadmin.h"
 #include "agg/par/host.h"
 #include "test/common/pgshim.h"

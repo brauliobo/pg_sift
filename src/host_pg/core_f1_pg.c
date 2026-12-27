@@ -38,34 +38,27 @@
 #include "utils/syscache.h"
 
 #include "agg/engine.h"
-#include "agg/stats.h"
+#include "agg/ffi.h"
 #include "col/am/ffi.h"
-#include "col/f1/am.h"
 #include "col/f1/ffi.h"
 #include "col/f1/scan/int.h"
 #undef corrupt
 #include "col/f1/seg/int.h"
 #include "col/f1/store_ops.h"
-#include "col/f1/store_src.h"
 #include "col/pg.h"
-#include "col/scope/scope.h"
+#include "col/scope/ffi.h"
 #include "core/bounds.h"
 #include "core/cachebudget.h"
-#include "core/f1/dirpart.h"
-#undef corrupt
 #include "core/f1/lane.h"
+#undef corrupt
 #include "core/f1/store/int.h"
 #include "core/limits.h"
 #include "core/maint/int.h"
 #include "core/memtrack.h"
 #include "core/sql/inspect_ops.h"
-#include "core/sql/sql.h"
 #include "host_pg/ffi_pg.h"
-#include "table/dispatch.h"
-#include "table/f1/ffi.h"
-#include "table/f1/scan_int.h"
-#include "table/f1/table.h"
 #include "table/ffi.h"
+#include "table/f1/ffi.h"
 
 #define EDIT_FRAGS 11
 

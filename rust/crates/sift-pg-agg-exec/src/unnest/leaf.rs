@@ -533,7 +533,7 @@ pub unsafe fn sift_agg_elems_leaf(r: *const CSiftAggLeaves, att: c_int, group: c
 ///
 /// # Safety
 /// `r` and `e` must be valid.
-pub unsafe extern "C" fn sift_agg_image_elems_seed(
+pub unsafe fn sift_agg_image_elems_seed(
     r: *const CSiftAggLeaves,
     e: *mut CSiftAggXElem,
     elem: u32,

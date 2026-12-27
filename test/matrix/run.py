@@ -3,9 +3,9 @@
 
 Every variant is a SELECT built from what the server and the source say: the key types come from pg_type (a type whose one-column sift_col index
 can be built), the aggregates from pg_aggregate, the volatile and stable functions from pg_proc, the sizes and key counts from SIFT_TOURN_* in
-src/agg/topn/tourn.h, the join kinds from the grammar. A variant runs twice, with the pushdown off (the reference) and on, and counts as covered when
+src/agg/topn/ffi.h, the join kinds from the grammar. A variant runs twice, with the pushdown off (the reference) and on, and counts as covered when
 the plan has the node of its family (Row Bound: or Custom Scan (SiftAgg*)) and the rows equal the reference's. A variant that keeps the normal plan is
-named by its refusal slug (SET sift.explain_refusals) and excluded from the percentage when the registry of src/agg/refuse.h marks that slug
+named by its refusal slug (SET sift.explain_refusals) and excluded from the percentage when the registry of src/agg/planning.h marks that slug
 as by design; the rest are gaps.
 
   test/matrix/run.py run --out FILE [--format f2|f1|release] [--tier quick|full] [--rows N] [--by-design FILE]
@@ -47,13 +47,13 @@ def psql(db, text, check=True, timeout=120):
 
 
 def define(name):
-    m = re.search(rf'#define\s+{name}\s+(\d+)', open(f'{REPO}/src/agg/topn/tourn.h').read())
+    m = re.search(rf'#define\s+{name}\s+(\d+)', open(f'{REPO}/src/agg/topn/ffi.h').read())
     return int(m.group(1))
 
 
 def registry():
-    """slug -> by_design, from the X-macro of src/agg/refuse.h: X(ID, "slug", "sentence", limit, by_design)"""
-    txt = open(f'{REPO}/src/agg/refuse.h').read()
+    """slug -> by_design, from the X-macro of src/agg/planning.h: X(ID, "slug", "sentence", limit, by_design)"""
+    txt = open(f'{REPO}/src/agg/planning.h').read()
     return {m.group(1): m.group(2) == '1' for m in re.finditer(r'X\(\w+,\s*"(\w+)",\s*"(?:[^"\\]|\\.)*(?:"\s*")?[^"]*",\s*[01],\s*([01])\)', txt)}
 
 

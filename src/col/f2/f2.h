@@ -16,14 +16,14 @@
 #include "datatype/timestamp.h"
 #include "nodes/tidbitmap.h"
 
-#include "col/am.h"
+#include "col/ffi.h"
 #include "col/am/format_ops.h"
-#include "col/f2/compact/epoch.h"
+#include "col/f2/compact/compact.h"
 #include "col/f2/meta.h"
 #include "core/maint/sched.h"
 #include "core/scan_types.h"
 #include "col/f2/kll/kll.h"
-#include "col/f2/l0/stage.h"
+#include "col/f2/l0/ffi.h"
 #include "col/f2/rowbuf/rowbuf.h"
 
 StaticAssertDecl(SIFT_SCAN_TIME_COLS == SIFT_MANIFEST_TIME_COLS, "scan windows cover every manifest time column");
@@ -199,7 +199,7 @@ extern PGDLLIMPORT int sift_test_check_heap_passes;
 extern PGDLLIMPORT int sift_test_check_rechecks;
 #endif
 
-/* The row of a heap tuple in the stage of the transaction (col/f2/l0/stage.h) */
+/* The row of a heap tuple in the stage of the transaction (col/f2/l0/ffi.h) */
 extern void sift_f2_stage_row(Relation index, const Datum *values, const bool *isnull, ItemPointer heap_tid, SiftStageBy by);
 extern void sift_f2_href_row_bounds(Relation index, const Datum *values, const bool *isnull, const uint8 *key, SiftL0Bounds *row_b);
 extern void sift_f2_href_tuple_bounds(Relation index, Relation heap, HeapTuple tup, const uint8 *key, SiftL0Bounds *row_b);

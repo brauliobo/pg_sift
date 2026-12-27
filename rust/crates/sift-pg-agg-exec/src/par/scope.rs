@@ -78,8 +78,7 @@ struct ScopeWtsHdr {
     entries: [CSiftScopeMemberWeight; 0],
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_scope_member_key(k: *mut c_void, col: i16, m: *mut c_void) {
+pub unsafe fn sift_agg_scope_member_key(k: *mut c_void, col: i16, m: *mut c_void) {
     // SAFETY: runs inside `pwt_pg_entry`.
     unsafe {
         pwt_pg_entry(|| {
@@ -360,8 +359,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_par_run(
+pub unsafe fn sift_agg_par_run(
     src: *const CSiftAggScanSrc,
     group: *mut CSiftAggGroup,
     members: *mut c_void,

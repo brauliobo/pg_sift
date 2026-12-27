@@ -17,7 +17,7 @@
 #define SIFT_PARALLEL_H
 
 #include "core/filter.h"
-#include "core/par/topk.h"
+#include "core/par/portable.h"
 #include "core/sift.h"
 
 /* A ranked hit as exchanged between participants */

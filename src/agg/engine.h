@@ -1,32 +1,36 @@
-/*
- * agg/engine.h - Sift Aggregate, the aggregate scan of an index of format major 2: the rows the scan of col/f2/scan/scan.c accepts (its pruning, its filters on the compressed
- * chunks, its deletion vectors and pending deletes) are vetted against the heap in batches, decoded to the vectors of agg/vec.h and folded into the groups of agg/ht/ht.h
- * by the kernels of agg/kern/kern.h; one tuple leaves for each group. The planner side adds the path for a single table whose sift_col index of format major 2 holds every
- * column the query reads.
- */
 #ifndef SIFT_AGG_ENGINE_H
 #define SIFT_AGG_ENGINE_H
 
 #include "postgres.h"
+#include "nodes/pathnodes.h"
 #include "core/cachebudget.h"
-#include "core/store/delta.h"
-
+#include "core/store/ops.h"
 #include "catalog/pg_type_d.h"
 #include "access/skey.h"
 #include "executor/executor.h"
 #include "utils/rel.h"
 #include "nodes/extensible.h"
-#include "nodes/pathnodes.h"
-
-#include "agg/settings.h"
-#include "agg/vclass.h"
+#include "agg/planning.h"
 #include "agg/vec.h"
 #include "agg/win/datebin.h"
-#include "core/nan_fold.h"
+#include "core/ffi.h"
 #include "core/tidbridge.h"
-#include "col/am.h"
-#include "core/store/ops.h"
-#include "core/float4.h"
+#include "col/ffi.h"
+#include "access/stratnum.h"
+#include "nodes/nodeFuncs.h"
+#include "nodes/primnodes.h"
+#include "utils/lsyscache.h"
+
+extern PGDLLIMPORT bool sift_enable_agg;
+extern bool sift_planning_without_sift_agg;
+extern PGDLLIMPORT bool sift_enable_dim_cache;
+extern PGDLLIMPORT bool sift_agg_exact_float;
+extern PGDLLIMPORT bool sift_agg_force;
+
+extern void sift_agg_define_gucs(void);
+
+/* sift.agg_force: the price of a path of the aggregate scan against the normal plan's */
+extern void sift_agg_force_price(Path *p);
 
 typedef enum SiftAggKind
 {
@@ -220,7 +224,7 @@ typedef struct SiftAggBin
 	SiftDateBinStatus status;	/* the error of PostgreSQL the stride or the origin raises for every finite source (a stride with months): the scan raises it for the first such row */
 } SiftAggBin;
 
-/* A key or an argument computed from columns of the row (agg/expr/str.h): the vector of the batch it is is made after the columns are decoded */
+/* A key or an argument computed from columns of the row (agg/expr/pg.h): the vector of the batch it is is made after the columns are decoded */
 typedef enum SiftAggDeriveKind
 {
 	SVD_NONE = 0,
@@ -228,8 +232,8 @@ typedef enum SiftAggDeriveKind
 	SVD_URL_HOST,				/* regexp_replace(src, '^https?://(?:www\\.)?([^/]+)/.*$', '\\1') */
 	SVD_EXTRACT,				/* extract(minute or hour FROM src), src a timestamp; aux is the unit in microseconds */
 	SVD_CASE_STR,				/* CASE WHEN cond[0] = cval[0] AND .. THEN src ELSE the constant END, text */
-	SVD_ARITH,					/* + - * of float8 columns (src, cond[0..]) and a constant (aux): the postfix tokens in cval, agg/plan/rewrite.h; the batches of an unnest only */
-	SVD_NUM_EXPR,				/* the exact scaled-integer product of up to three affine factors of numeric columns (agg/expr/num.h) */
+	SVD_ARITH,					/* + - * of float8 columns (src, cond[0..]) and a constant (aux): the postfix tokens in cval, agg/plan/ffi.h; the batches of an unnest only */
+	SVD_NUM_EXPR,				/* the exact scaled-integer product of up to three affine factors of numeric columns (agg/expr/pg.h) */
 	SVD_PG_EXPR					/* arbitrary PostgreSQL Expr evaluated over active rows via ExecEvalExpr with per-batch ResetExprContext */
 } SiftAggDeriveKind;
 
@@ -362,15 +366,15 @@ typedef struct SiftAggSpec
 	List	   *pgexpr;			/* the PostgreSQL expressions of the SVD_PG_EXPR derivations: their items (agg/expr/pg.h) */
 	bool		constant_groups;	/* GROUP BY of expressions that read no column: no group when no row is read (the single set of no keys has a row only once a row was folded) */
 	List	   *genref;			/* the Aggref of each SAGG_GEN_PG and SAGG_OSA aggregate, in the order of agg (agg/gen/gen.h) */
-	bool		tid_range;		/* the WHERE bounds ctid: the rows whose heap row's ctid is in [tid_lo, tid_hi), as block << 16 | offset (agg/vet.h) */
+	bool		tid_range;		/* the WHERE bounds ctid: the rows whose heap row's ctid is in [tid_lo, tid_hi), as block << 16 | offset (agg/ffi.h) */
 	bool		may_raise;		/* true if any expression, agg, key, or unnest/join part of the spec may raise (SiftAggFuse refuses to fuse) */
 	bool		date_range_raises;	/* true if the spec's only raising risk is date_bin/date_trunc 22008 on extreme BC dates/timestamps */
 	uint8		fuse_paths_flags;	/* plan-time fuse path safety decision (SIFT_FUSE_PATHS_*); 0 means check at executor start */
 	uint64		tid_lo;
 	uint64		tid_hi;
 	uint32		lock_k;			/* LIMIT + OFFSET of a query with no ORDER BY, HAVING or DISTINCT: any K groups with their exact aggregates answer it, so the group table takes no group after the K-th (0: all groups) */
-	struct SiftAggMarker *marker;	/* the scope conjunct of the quals (agg/scope/marker.h); NULL: the quals hold none */
-	struct SiftAggScopeRoute *route;	/* the scope whose summary routes the scan by the keys of a join of its pairs (agg/scope/route.h); NULL: none */
+	struct SiftAggMarker *marker;	/* the scope conjunct of the quals (agg/scope/ffi.h); NULL: the quals hold none */
+	struct SiftAggScopeRoute *route;	/* the scope whose summary routes the scan by the keys of a join of its pairs (agg/scope/ffi.h); NULL: none */
 	struct SiftAggExec *exec;	/* what the node that runs the scan prepared of the expressions above that need the executor (agg/ffi.h); set when the node begins, never packed */
 } SiftAggSpec;
 
@@ -616,7 +620,6 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_ordered_plan_methods;
 
 /* Prepares the expressions of spec that need the executor (agg/ffi.h) under the node ps, which begins: spec.exec */
 extern void sift_agg_exec_begin(SiftAggSpec *spec, struct PlanState *ps);
-extern void sift_agg_exec_reset(const SiftAggSpec *spec);
 
 /*
  * The aggregate of the statement over the columns of index ix (open as irel) of rel, or of the store of a sift_table, without its WHERE quals, for a scan that brings its own rows (agg/hybrid/plan.c): the keys and aggregates in
@@ -722,7 +725,7 @@ typedef struct SiftAggScanStats
 	uint64		aio_batches, aio_blocks;
 	uint64		grans_threaded, grans_replayed;
 	uint64		grans_pruned_search;	/* ... and those none of whose rows is in the match set of the statement's text query */
-	uint64		point_rows;		/* the rows of the granules read that the point directory of the index named (col/f2/point_dir.h) */
+	uint64		point_rows;		/* the rows of the granules read that the point directory of the index named (col/f2/ffi.h) */
 	uint64		src_filters;	/* the equalities of a periodic calendar step whose ranges the source left the granules outside of unread (agg/periodic.c) */
 	uint64		rows;
 	uint64		heap_vet_rows;
@@ -738,7 +741,7 @@ typedef struct SiftAggScanStats
 	SiftDeltaStats coverage;
 	uint64		global_rollups_used;
 	uint64		unmerged_delta_parts;
-	uint64		grans_preagg;	/* granules answered from their pre-aggregates (col/f2/agg/preagg.h) */
+	uint64		grans_preagg;	/* granules answered from their pre-aggregates (col/f2/agg/ffi.h) */
 	uint64		grans_preagg_delta;	/* ... of them, those corrected for dead rows */
 	uint64		grans_preagg_super;	/* the groups of them answered as one from the summary of the group */
 	uint64		grans_preagg_net;	/* ... those answered net of the rows the statement leaves out that their summaries keep apart (exceptions) */
@@ -795,7 +798,7 @@ typedef struct SiftAggScan SiftAggScan;
 typedef struct SiftAggRows SiftAggRows;
 
 /*
- * The arms of a cohort of SiftAggFuse (agg/fuse/fuse.h) that scan the same index with the same keys, in one pass: the rows are looked at in the heap once and every arm folds them into its groups. arms[0]
+ * The arms of a cohort of SiftAggFuse (agg/fuse/ffi.h) that scan the same index with the same keys, in one pass: the rows are looked at in the heap once and every arm folds them into its groups. arms[0]
  * is the leader, whose keys, heap and snapshot the pass uses.
  */
 
@@ -816,4 +819,93 @@ typedef struct SiftAggScanArm
 	struct SiftAggStarRun *star;
 } SiftAggScanArm;
 
-#endif							/* SIFT_AGG_ENGINE_H */
+struct PlanState;
+struct SiftAggScanSrc;
+
+/* A policy, a security barrier or FORCE ROW LEVEL SECURITY applies to the relation or the sub-select the entry reads, for the invoking role or for the owner of the view it is read through */
+extern bool agg_rte_has_rls(PlannerInfo *root, const RangeTblEntry *rte);
+
+/* The relation is read with no policy, barrier or security level on it: none of its clauses (rel->baserestrictinfo) is one the planner keeps behind a clause of a lower level, the way it keeps the clause of the user of a view behind those of the view */
+extern bool agg_rel_security_ok(PlannerInfo *root, RelOptInfo *rel);
+
+/* Any entry of the query, of its sub-selects, CTEs and sub-links, is one of those, or the rewriter marked the query as one that has row security; a query without a parse tree has */
+extern bool agg_query_has_rls(PlannerInfo *root);
+/* Does relation relid have row-level security enabled for the current session (not RLS_NONE)? */
+extern bool agg_relid_has_rls(Oid relid);
+
+/* Values equal under the collation are the same bytes: a deterministic collation, or none (a type that is not collatable) */
+static inline bool
+agg_coll_det(Oid coll)
+{
+	return !OidIsValid(coll) || get_collation_isdeterministic(coll);
+}
+
+/* Every collation node n compares or results in is deterministic: its own (lists, CASE arms and target entries have none) and that of its inputs */
+static inline bool
+agg_node_colls_det(const Node *n)
+{
+	if (!IsA(n, List) && !IsA(n, CaseWhen) && !IsA(n, TargetEntry) && !agg_coll_det(exprCollation(n)))
+		return false;
+	switch (nodeTag(n))
+	{
+		case T_OpExpr:
+		case T_DistinctExpr:
+		case T_NullIfExpr:
+			return agg_coll_det(((const OpExpr *) n)->inputcollid);
+		case T_FuncExpr:
+			return agg_coll_det(((const FuncExpr *) n)->inputcollid);
+		case T_ScalarArrayOpExpr:
+			return agg_coll_det(((const ScalarArrayOpExpr *) n)->inputcollid);
+		case T_CaseExpr:
+			return agg_coll_det(((const CaseExpr *) n)->casecollid);
+		default:
+			return true;
+	}
+}
+
+/* Values equal by the default equality of the type in the collation are alike in every function of them (BTEQUALIMAGE_PROC): an int, a text of a deterministic collation; not a
+ * numeric (1.0 = 1.00), a float (0 = -0) */
+extern bool agg_type_equal_image(Oid typid, Oid coll);
+
+extern int	agg_op_strategy(Oid opno, Oid type);
+
+/* A PARAM_EXTERN is in the tree: a generic plan keeps it, so no plan-time value, zone proof or constant may stand for it */
+extern bool agg_node_has_extern_param(const Node *node);
+/* Same, descending into nested Query nodes as well */
+extern bool agg_query_has_extern_param(const Node *node);
+/* A node evaluates the tree by itself, and as often as it likes: no volatile function, no sub-select, no value of an initplan or of an outer row */
+extern bool agg_node_alone(Node *node);
+/* A PARAM_EXEC is in the tree: an initplan's or a correlated outer value, which only the node of the plan that owns it evaluates, and that changes on rescan */
+extern bool agg_node_has_exec_param(const Node *node);
+/* A Param of any kind is in the tree: an expression the scan evaluates by itself has no value for it */
+extern bool agg_node_has_param(const Node *node);
+
+/* The expression calls a function that raises for some values of its input (a zero divisor, a negative root, a text that is no number): a plan that evaluates it for rows PostgreSQL's plan never reaches may raise where it does not */
+extern bool agg_node_may_raise(Node *n);
+extern bool agg_unplanned_node_may_raise(Node *n);
+/* Non-volatile, no sub-plans, and cannot raise */
+extern bool agg_node_quiet(Node *n);
+extern bool agg_lookup_skip_unsafe(const struct PlanState *state, bool probed, const struct SiftAggScanSrc *fact);
+/* The same for n, an expression computed for rows kept by WHERE, where the parameter of an init plan of it raises as its sub-select does, a correlated one never, and a sub-plan through its sub-select */
+extern bool agg_planned_expr_may_raise(PlannerInfo *root, Node *n);
+extern bool agg_planned_qual_may_raise(PlannerInfo *root, Node *n);
+extern bool agg_planned_virtual_expr_may_raise_opt(PlannerInfo *root, Node *n, bool ignore_bc_trunc);
+/* The same for the query root plans of a dimension, whole */
+extern bool agg_planned_query_may_raise(PlannerInfo *root);
+/* A condition (RestrictInfo, other than a pseudo-constant) may raise (agg_node_may_raise): PostgreSQL tests those of a table on every row of it before a join drops one, so no key of a joined
+ * table may narrow the rows ahead of them */
+extern bool agg_rinfos_may_raise(const List *rinfos);
+
+/* The expression reads a column of the query (not a placeholder of constants alone) and is NULL whenever its columns are: an outer join that nulls them nulls it */
+extern bool agg_node_null_on_null(Node *n);
+
+/* The executor flags of a node that is scanned again, backwards or from a mark (SCROLL cursors, merge joins, rescans): what it gives must be kept to be given again */
+extern bool agg_eflags_rescannable(int eflags);
+
+/* The index holds every row the query reads: not hypothetical, and a partial index only when the query implies its predicate (predOK) */
+extern bool agg_index_complete(const IndexOptInfo *ii);
+
+/* The 0-based place of the table column attno among the columns of the index, -1 when the index holds it in no column (an expression column is no table column) */
+extern int	agg_index_col(const IndexOptInfo *ii, AttrNumber attno);
+
+#endif	/* SIFT_AGG_ENGINE_H */

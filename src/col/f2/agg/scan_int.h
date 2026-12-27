@@ -8,20 +8,17 @@
 #include "postgres.h"
 
 #include "agg/engine.h"
-#include "agg/group/int.h"
+#include "agg/group/ffi.h"
 #include "col/f2/agg/ffi.h"
 #include "agg/qual/bqual.h"
-#include "col/f2/agg/colstat.h"
 #include "agg/win/ffi.h"
-#include "agg/expr/str.h"
 #include "agg/expr/pg.h"
-#include "agg/pipe.h"
-#include "col/f2/agg/preagg.h"
+#include "agg/accumulator.h"
 #include "agg/topn/ffi.h"
-#include "agg/vet.h"
+#include "agg/ffi.h"
 #include "col/f2/scope/ffi.h"
 #include "col/f2/store/scan.h"
-#include "core/f2/par_part.h"
+#include "core/f2/ffi.h"
 
 /* the member a column reads by a path (SiftAggCol.jmember): of a map, its group leaf and the leaf of its keys (the column's own leaf holds the values), and the member's key; of a path the index declares, group -1 */
 typedef struct AggMember
@@ -37,7 +34,6 @@ typedef struct AggMember
 	bool		length;			/* the column is jsonb_array_length of the list whose group is the column's own leaf (no key leaf) */
 } AggMember;
 
-#include "col/f2/agg/late_stats.h"
 typedef SiftAggDocCacheEntry AggDocCacheEntry;
 
 typedef struct AggMapLayout
@@ -141,7 +137,7 @@ struct SiftAggScan
 	AggColStat  *stat;			/* an ungrouped aggregate of integer columns: the totals of the parts it has read whole */
 	const SiftColDef *defs;		/* the leaves of the index or table, by id */
 	struct SiftAggStarRun *star;	/* the dimensions of a star join (NULL: none) */
-	SiftAggPipe *pipe;			/* the dimensions of a star join (agg/pipe.h) */
+	SiftAggPipe *pipe;			/* the dimensions of a star join (agg/accumulator.h) */
 	const int  *first;			/* the first leaf of each attribute of the host */
 	SiftVec   **fact;			/* the vectors of the columns, for the pipe, and for a row Top-N the heap addresses of the rows (tidvec) after them */
 	SiftVec		tidvec;

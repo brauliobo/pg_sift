@@ -190,8 +190,7 @@ pub unsafe fn sift_key_val_cmp(
 
 /// # Safety
 /// `spec` must be valid; `a` and `b` must hold `spec.ncols` valid `SiftKeyValC` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_key_tuple_cmp(
+pub unsafe fn sift_key_tuple_cmp(
     spec: *const SiftKeySpec,
     a: *const SiftKeyValC,
     b: *const SiftKeyValC,

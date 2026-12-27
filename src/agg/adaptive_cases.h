@@ -1,8 +1,8 @@
 #ifndef SIFT_ADAPTIVE_CASES_H
 #define SIFT_ADAPTIVE_CASES_H
 
-#include "agg/sip.h"
-#include "core/adapt_pipe.h"
+#include "agg/planning.h"
+#include "core/runtime.h"
 #include "core/testrng.h"
 
 typedef struct AdaptiveCheck

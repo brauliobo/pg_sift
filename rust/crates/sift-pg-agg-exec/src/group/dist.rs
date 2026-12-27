@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_du64_free(d: *mut c_void) {
 }
 
 #[inline]
-pub unsafe extern "C" fn sift_dictseen_count(d: *const c_void) -> u64 {
+pub unsafe fn sift_dictseen_count(d: *const c_void) -> u64 {
     // SAFETY: `d` is a valid `CSiftDictSeen`.
     unsafe { crate::vexpr::host::sift_dictseen_count(d.cast()) }
 }

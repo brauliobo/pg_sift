@@ -447,8 +447,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_load(
 ///
 /// # Safety
 /// `v` must be valid with `kbody` present; `err` null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cunit_page_offsets_all(
+pub unsafe fn sift_rs_cunit_page_offsets_all(
     v: *const SiftCUnitViewC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -465,8 +464,7 @@ pub unsafe extern "C" fn sift_rs_cunit_page_offsets_all(
 ///
 /// # Safety
 /// `v` must be valid with `kbody` present; `offs` must hold `MaxHeapTuplesPerPage` `u16`s.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cunit_page_offsets(
+pub unsafe fn sift_rs_cunit_page_offsets(
     v: *const SiftCUnitViewC,
     p: u32,
     offs: *mut u16,

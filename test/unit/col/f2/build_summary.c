@@ -16,7 +16,7 @@
 #undef snprintf
 #undef qsort
 
-#include "col/f2/build/p1_summary.h"
+#include "col/f2/build/stage_int.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
@@ -302,12 +302,12 @@ main(void)
 }
 
 /* Explicit unreached in-tree test doubles (not autostubbed) */
-void sift_colz_bound(void) { pgshim_unreached("sift_colz_bound"); }
-void sift_colz_compress(void) { pgshim_unreached("sift_colz_compress"); }
-void sift_colz_compress_zdict(void) { pgshim_unreached("sift_colz_compress_zdict"); }
-void sift_colz_zstd_create_cdict(void) { pgshim_unreached("sift_colz_zstd_create_cdict"); }
-void sift_colz_zstd_free_cdict(void) { pgshim_unreached("sift_colz_zstd_free_cdict"); }
-void sift_colz_zstd_train_dict(void) { pgshim_unreached("sift_colz_zstd_train_dict"); }
+Size sift_colz_bound(int alg, Size n) { pgshim_unreached("sift_colz_bound"); }
+Size sift_colz_compress(int alg, int level, const void *src, Size n, void *dst, Size cap) { pgshim_unreached("sift_colz_compress"); }
+Size sift_colz_compress_zdict(const void *cdict, const void *src, Size slen, void *dst, Size dcap) { pgshim_unreached("sift_colz_compress_zdict"); }
+void *sift_colz_zstd_create_cdict(const void *dict, Size dict_len) { pgshim_unreached("sift_colz_zstd_create_cdict"); }
+void sift_colz_zstd_free_cdict(void *cdict) { pgshim_unreached("sift_colz_zstd_free_cdict"); }
+Size sift_colz_zstd_train_dict(void *dst, Size cap, const void *samples_buf, const Size *sample_sizes, unsigned nsamples) { pgshim_unreached("sift_colz_zstd_train_dict"); }
 uint32 sift_dict_code(const SiftDictEnc *d, const char *s, uint32 len) { pgshim_unreached("sift_dict_code"); }
 uint32 sift_fsst_encode(const SiftFsst *t, const char *s, uint32 len, uint8 *out) { pgshim_unreached("sift_fsst_encode"); }
 uint32 sift_fsst_encode_table(const SiftFsst *t, uint8 *out, uint32 cap) { pgshim_unreached("sift_fsst_encode_table"); }

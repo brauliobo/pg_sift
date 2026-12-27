@@ -5,7 +5,7 @@
 #include "agg/engine.h"
 #include "core/store/ops.h"
 #include "agg/exec/int.h"
-#include "agg/filter/eval.h"
+#include "agg/filter/ffi.h"
 #include "agg/two/ffi.h"
 
 struct SiftAggStarRun;

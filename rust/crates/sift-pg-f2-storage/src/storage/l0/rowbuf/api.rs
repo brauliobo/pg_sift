@@ -18,8 +18,7 @@ use crate::f2::storage::l0::rowbuf::{
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_rowbuf_new_named`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rowbuf_new_named(
+pub unsafe fn sift_rowbuf_new_named(
     spec: *const CPartSpec,
     name: *const c_char,
 ) -> *mut CRowBuf {
@@ -62,8 +61,7 @@ pub unsafe extern "C" fn sift_rowbuf_add(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_rowbuf_copy_row`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rowbuf_copy_row(
+pub unsafe fn sift_rowbuf_copy_row(
     dst: *mut CRowBuf,
     src: *const CRowBuf,
     r: c_int,
@@ -249,8 +247,7 @@ pub unsafe extern "C" fn sift_rowbuf_cluster(
 
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_rowbuf_cluster_gated`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rowbuf_cluster_gated(
+pub unsafe fn sift_rowbuf_cluster_gated(
     rb: *mut CRowBuf,
     spec: *const CPartSpec,
     tier: c_int,

@@ -1,5 +1,5 @@
 /*
- * test/unit/agg/fsum.c - the sign of a float sum of zeros (agg/fsum.h, the AGGA_SUM_F64_ROW combine of agg/acc.h): numbers that are all -0.0 sum to -0.0 as PostgreSQL's float8pl from the first
+ * test/unit/agg/fsum.c - the sign of a float sum of zeros (agg/accumulator.h, the AGGA_SUM_F64_ROW combine of agg/accumulator.h): numbers that are all -0.0 sum to -0.0 as PostgreSQL's float8pl from the first
  * row gives, a +0.0 or numbers that cancel give +0.0, and a state of no number changes neither. The NaN of a sum is the one the server's float8pl leaves of the rows in order, quiet unless
  * it is the only number, as PostgreSQL's sum then adds nothing, for each server: an x86-64 or arm64 CPU (which keeps the first of two NaNs, or a signaling one first) with either operand of
  * float8pl first. The sum of both infinities is the NaN the CPU makes of them, as PostgreSQL gives.
@@ -8,7 +8,7 @@
 
 #include "test/common/check.h"
 
-#include "agg/acc.h"
+#include "agg/accumulator.h"
 
 static AggAcc
 bins_of(const double *x, int n, SiftNanOp op)

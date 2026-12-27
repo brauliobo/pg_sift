@@ -1,10 +1,20 @@
 #ifndef SIFT_AGG_FFI_H
 #define SIFT_AGG_FFI_H
 
-#include "postgres.h"
-#include "nodes/pathnodes.h"
-#include "nodes/primnodes.h"
+#include "access/htup_details.h"
+#include "access/transam.h"
+#include "catalog/pg_namespace_d.h"
+#include "catalog/pg_operator.h"
+#include "catalog/pg_type.h"
 #include "nodes/extensible.h"
+#include "nodes/nodeFuncs.h"
+#include "nodes/pathnodes.h"
+#include "utils/lsyscache.h"
+#include "utils/syscache.h"
+#include "core/host.h"
+#include "postgres.h"
+#include "nodes/execnodes.h"
+#include "nodes/primnodes.h"
 #include "executor/tuptable.h"
 #include "utils/tuplestore.h"
 #include "nodes/nodes.h"
@@ -17,38 +27,104 @@
 #include "utils/jsonb.h"
 #include "utils/jsonpath.h"
 #include "utils/numeric.h"
-#include "core/host.h"
 #include "executor/nodeHash.h"
 #include "miscadmin.h"
-#include "core/u64set.h"
+#include "core/runtime.h"
 #include "col/like/simd.h"
 #include "access/relscan.h"
 #include "access/skey.h"
 #include "utils/snapshot.h"
-#include "nodes/execnodes.h"
 #include "utils/rel.h"
-#include "agg/rescan.h"
 #include "core/store/ops.h"
 #include "commands/explain.h"
 #include "agg/engine.h"
 #include "lib/stringinfo.h"
-#include "agg/bytes.h"
+#include "agg/planning.h"
 #include "agg/vec.h"
-#include "agg/acc_type.h"
-#include "agg/hybrid/sel.h"
+#include "agg/hybrid/hybrid.h"
 #include "executor/executor.h"
 #include "agg/ext.h"
 #include "utils/relcache.h"
-#include "agg/vexpr.h"
-#include "agg/plan/int.h"
-#include "agg/sip.h"
-#include "agg/agg.h"
+#include "agg/plan/ffi.h"
 #include "agg/expr/pg.h"
 #include "agg/join/shape.h"
 #include "agg/star/star.h"
 #include "nodes/bitmapset.h"
 #include "catalog/pg_class_d.h"
 #include "storage/lockdefs.h"
+#include "core/hash.h"
+#include "storage/buf.h"
+#include "agg/stream_exec.h"
+
+/* Bootstrap types (< FirstGenbkiObjectId) are never domains; skip pg_type syscache. */
+static inline Oid
+sift_base_type(Oid typid)
+{
+	return typid < FirstGenbkiObjectId ? typid : getBaseType(typid);
+}
+
+/* Return operator name if its implementation function is in pg_catalog, else NULL (single OPEROID lookup). */
+static inline char *
+sift_pg_catalog_opname(Oid opno, Oid opfuncid)
+{
+	HeapTuple	tup;
+	Form_pg_operator form;
+	Oid			code;
+	char	   *name = NULL;
+
+	if (!OidIsValid(opno))
+		return NULL;
+	tup = SearchSysCache1(OPEROID, ObjectIdGetDatum(opno));
+	if (!HeapTupleIsValid(tup))
+		return NULL;
+	form = (Form_pg_operator) GETSTRUCT(tup);
+	code = OidIsValid(opfuncid) ? opfuncid : form->oprcode;
+	if (OidIsValid(code) && (code < FirstGenbkiObjectId || get_func_namespace(code) == PG_CATALOG_NAMESPACE))
+		name = pstrdup(NameStr(form->oprname));
+	ReleaseSysCache(tup);
+	return name;
+}
+
+/*
+ * The passes that rewrite a query before it is planned (core/jsonbuild.c) look for sub-selects, CTE references and calls; a list of constants
+ * (`k IN (1, 2, ..)`) holds none, and walking it costs about 570 instructions a key over all of them.
+ * SIFT_SKIP_CONST_LIST(n, ret) is the first line of their walkers, after the NULL test.
+ */
+static inline bool
+sift_const_list(Node *n)
+{
+	if (!IsA(n, ArrayExpr) || ((ArrayExpr *) n)->multidims)
+		return false;
+	foreach_ptr(Node, e, ((ArrayExpr *) n)->elements)
+		if (!IsA(e, Const))
+			return false;
+	return true;
+}
+
+#define SIFT_SKIP_CONST_LIST(n, ret) \
+	do { if (sift_const_list(n)) return ret; } while (0)
+
+/* agg/hybrid/plan.c: registers the path hook of Sift Hybrid Scan, after sift_planner_init: the path competes with the best paths of a scored query */
+extern void sift_hybrid_init(void);
+
+/* agg/plan/cte.c: the planner hook that plans the shared CTEs of a statement inline when that runs the aggregate scan for less */
+extern void sift_agg_cte_init(void);
+/* the parent's order of the scan of a sub-select whose groups leave sorted for it (agg/plan/order.c) */
+extern void sift_agg_order_init(void);
+
+typedef struct AggAcc
+{
+	int64		n;				/* the values folded: a count, or 0 for an empty state */
+	uint64		v0;				/* the low half of an integer sum, a double sum, a minimum or maximum; COUNT(DISTINCT): the distinct values counted so far */
+	int64		v1;				/* the high half of an integer sum */
+	int64		aux;			/* sift.arg_max, sift.arg_min: 1 when the best val is NULL; COUNT, SUM, AVG, MIN, MAX of a numeric: the rows whose value is NaN (COUNT DISTINCT: 1 when there is one) */
+} AggAcc;
+
+StaticAssertDecl(sizeof(AggAcc) == 32, "an accumulator is 32 bytes");
+
+/* A rescan of node handed to its child: the child takes the changed parameters of node and rescans now, or on its next ExecProcNode when they change it */
+extern void sift_agg_rescan_child(PlanState *node, PlanState *child);
+extern void sift_agg_rescan_propagate(CustomScanState *node);
 
 extern bool agg_builtin_call_raises_queries(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
 extern bool agg_builtin_fid_raises(Oid fid, List *args, Oid result, Oid inputcollid,
@@ -409,7 +485,7 @@ typedef struct SiftAggExplainStats
 	uint64		par_morsels_stolen, par_radix_parts, par_partial_recs, par_partial_bytes;
 	bool		par_ran, par_escalated;
 	const char *fallback_reason;	/* NULL, or why a faster path was not taken */
-	int64		dict_shared_hits, dict_shared_misses;	/* VERBOSE: the segment dictionaries the backend copied from shared memory, and parsed itself, while the node ran (agg/stats.h) */
+	int64		dict_shared_hits, dict_shared_misses;	/* VERBOSE: the segment dictionaries the backend copied from shared memory, and parsed itself, while the node ran (agg/ffi.h) */
 	uint64		dict_mat_elems, xtest_elems_tested, dim_probes;	/* VERBOSE: unnest work counters */
 } SiftAggExplainStats;
 
@@ -518,4 +594,283 @@ extern SiftAggRelSource *sift_agg_rel_sources_alloc(PlannerInfo *root, RelOptInf
 extern Relation sift_agg_source_open(Oid reloid, bool is_table, LOCKMODE lockmode, SiftAggInput *in_out);
 extern void sift_agg_source_close(Relation rel, bool is_table, LOCKMODE lockmode);
 
+/* Rows below which an aggregate scan takes no workers; 0 asks for them whatever they save (sift.test_agg_par_min_rows) */
+extern PGDLLIMPORT int sift_agg_par_min_rows;
+
+#ifdef SIFT_TESTING
+extern void sift_agg_define_test_gucs(void);
+extern void sift_agg_test_wait(void);
+extern void sift_agg_test_item_gate(void);
+#else
+#define sift_agg_test_item_gate() ((void) 0)
+#define sift_agg_test_wait() ((void) 0)
 #endif
+
+#define SIFT_GATHER_NONE	UINT32_MAX
+
+/* The bytes of one value of a vector of the type t, as vec.h lays it out: SVEC_BOOL 1, SVEC_I32 and SVEC_DICT32 4, SVEC_I64, SVEC_F64, SVEC_NUM64 and SVEC_DATUM 8, SVEC_NUM128, SVEC_UUID, SVEC_INTERVAL and SVEC_STRVIEW 16, SVEC_NUM256 32 */
+extern size_t sift_gather_width(SiftVecType t);
+/*
+ * out_data[i] = src value idx[i] and the validity into out_valid (SIFT_VEC_WORDS words) for i < n; an idx of SIFT_GATHER_NONE is NULL. out becomes the vector of the n rows: dense, with the type
+ * of src. src->valid is read when src->all_valid is false.
+ */
+extern void sift_vec_gather(SiftVec *out, uint64 *out_valid, void *out_data, const SiftVec *src, const uint32 *idx, uint32 n);
+
+static inline Node *
+sift_cscan_create_state(Size size, const CustomExecMethods *methods, const CustomScan *cscan, const TupleTableSlotOps *slot_ops)
+{
+	CustomScanState *css = (CustomScanState *) newNode(size, T_CustomScanState);
+
+	css->methods = methods;
+	css->flags = cscan->flags;
+	css->slotOps = slot_ops;
+	return (Node *) css;
+}
+
+#define SIFT_CSCAN_CREATE_STATE(fn, state_type, exec_methods, slot_ops_expr) \
+	static Node * \
+	fn(CustomScan *cscan) \
+	{ \
+		return sift_cscan_create_state(sizeof(state_type), &(exec_methods), cscan, (slot_ops_expr)); \
+	}
+
+static inline void
+sift_cscan_rescan(CustomScanState *node)
+{
+	sift_agg_rescan_propagate(node);
+	ExecScanReScan(&node->ss);
+}
+
+typedef struct SiftSpillSet SiftSpillSet;
+
+extern SiftSpillSet *sift_spill_create(MemoryContext cx, uint32 nparts);
+extern void sift_spill_put(SiftSpillSet *s, uint32 part, uint64 tag, const void *bytes, uint32 len);
+/* The partition is complete: the next sift_spill_get reads it from its first record */
+extern void sift_spill_rewind(SiftSpillSet *s, uint32 part);
+/* The next record of the partition into *buf (grown as needed: *cap is its size), false after the last */
+extern bool sift_spill_get(SiftSpillSet *s, uint32 part, uint64 *tag, uint8 **buf, uint32 *cap, uint32 *len);
+/* Closes the file of the partition: its records are gone */
+extern void sift_spill_drop(SiftSpillSet *s, uint32 part);
+extern void sift_spill_free(SiftSpillSet *s);
+
+/* The partition of a 64-bit hash among nparts (a power of two): its high bits, the low ones index the hash tables */
+static inline uint32
+sift_spill_part_of(uint64 hash, uint32 nparts)
+{
+	return (uint32) (hash >> 32) & (nparts - 1);
+}
+
+/* Re-hashed partition for nested spill levels, keeping level 0 on the top hash bits */
+static inline uint32
+sift_spill_level_part(uint64 hash, uint32 level, uint32 nparts)
+{
+	const uint64 mixed = level == 0 ? hash : sift_fmix64(hash + (uint64) level * SIFT_FIB64);
+
+	return sift_spill_part_of(mixed, nparts);
+}
+
+typedef struct SiftAggVet
+{
+	Relation	heap;
+	Snapshot	snap;
+	IndexFetchTableData *fetch;
+	TupleTableSlot *slot;		/* the row the last fetch found */
+	Buffer		vmbuf;
+	BlockNumber vm_blk;
+	bool		vm_visible;
+	FullTransactionId heard_xmin;	/* valid: the index was told of every delete the snapshot sees, and the xmin of the snapshot */
+	SiftAggScanStats *stats;
+	bool		(*vm_trusted) (void *arg);	/* asked after the map was read: whether what it said of the rows holds (NULL: always) */
+	void	   *vm_arg;
+} SiftAggVet;
+
+extern void sift_agg_vet_begin(SiftAggVet *v, Relation heap, Snapshot snap, SiftAggScanStats *stats);
+extern void sift_agg_vet_end(SiftAggVet *v);
+/* bs->mask holds the n rows to keep if the heap shows them, at tid[off + r] (none is looked at when why is SIFT_VET_NONE: the page of every row is all-visible): the others are cleared; sets the counts of bs. Returns the rows left */
+extern uint16 sift_agg_vet_mask(SiftAggVet *v, const uint64 *tid, int off, SiftVetWhy why, int n, SiftBatchSel *bs);
+
+/* Clears the rows of bs whose heap row's ctid is not in the keys [lo, hi) (block << 16 | offset): the index holds the address of the root of a HOT chain, and the ctid is the visible version's, on the same page, so the rows of the blocks between those of lo and of hi pass and the rows of those two are fetched; a row the snapshot does not see is cleared. Without a heap (a sift_table) the TID is the row's ctid */
+extern uint16 sift_agg_tid_mask(SiftAggVet *v, uint64 lo, uint64 hi, const uint64 *tid, int off, int n, SiftBatchSel *bs);
+/* The heap row at the address into slot through fetch; false when the snapshot does not see it */
+extern bool sift_agg_vet_fetch_tid(IndexFetchTableData *fetch, Snapshot snap, TupleTableSlot *slot, uint64 addr);
+/* The heap row at the address into v->slot; false when the snapshot does not see it */
+extern bool sift_agg_vet_fetch(SiftAggVet *v, uint64 addr);
+
+/* An aggregate slot of the engine: the column it folds (an input slot, -1: it counts rows) under a FILTER (an index of the spec's filters, -1: none); aggregates of one column and filter share it */
+typedef struct SiftAggStreamVal
+{
+	int			slot;
+	int			filter;
+	Oid			typid;
+	int			scale;			/* of a numeric column */
+	bool		is_f64;
+} SiftAggStreamVal;
+
+typedef struct SiftAggStreamAgg
+{
+	SiftAggKind	kind;			/* SAGG_COUNT_STAR, SAGG_COUNT, SAGG_SUM, SAGG_AVG, SAGG_MIN or SAGG_MAX */
+	Oid			restype;
+	int			val;			/* the slot it reads, -1: the rows of the group */
+} SiftAggStreamAgg;
+
+/* A key that is the bucket of a timestamp column: date_bin(stride, column, origin), or date_trunc of a fixed unit over a timestamp, whose bucket never falls as the timestamp rises */
+typedef struct SiftAggStreamBin
+{
+	int			key;
+	int64		stride_us;
+	int64		origin;
+} SiftAggStreamBin;
+
+typedef struct SiftAggStreamSpec
+{
+	Oid			indexoid;
+	Index		rti;
+	int			nkeys;
+	int			*key_slot;	/* the column of the key (the timestamp of a bucket) */
+	Oid			*key_typid;
+	int			nbins;
+	SiftAggStreamBin *bin;
+	int			nfilters;
+	const Node **filter;
+	int			nvals;
+	SiftAggStreamVal *val;
+	int			naggs;
+	SiftAggStreamAgg *agg;
+} SiftAggStreamSpec;
+
+extern PGDLLIMPORT const CustomScanMethods sift_agg_stream_plan_methods;
+
+extern void sift_agg_stream_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
+
+/* The engine over src in the memory context cx: the groups come out by step, one batch of the input at a time, as final (emit), false once the input is out */
+
+/* X(ID, name, sentence): the rows of sift.stats() in this order, and the table of docs/USAGE.md */
+#define SIFT_STATS(X) \
+	X(SCANS, "scans", "Custom Scan (SiftAgg) scans that ended (the arms of one fused pass are one)") \
+	X(WORKERS, "workers_launched", "parallel workers those scans launched") \
+	X(UNITS, "units", "units the scans read or answered (not the pruned ones)") \
+	X(UNITS_PRUNED_ZONE, "units_pruned_zone", "units skipped before they were read: their zone maps hold no match") \
+	X(UNITS_PRUNED_SET, "units_pruned_set", "units skipped before they were read: only their summary of key_columns holds no match") \
+	X(UNITS_PRUNED_SEARCH, "units_pruned_search", "units skipped before they were read: none of their rows is in the search selection") \
+	X(UNITS_PREAGG, "units_preagg", "of the units, those answered from their pre-aggregates") \
+	X(ROWS_DECODED, "rows_decoded", "rows of the units that were scanned") \
+	X(ROWS_VETTED, "rows_vetted", "rows checked against the heap for visibility") \
+	X(ROWS_RECHECKED, "rows_rechecked", "rows of dirty units read again from the heap") \
+	X(UNITS_RECHECKED, "units_rechecked", "units that had such rows") \
+	X(ROWS_DIRTY, "rows_dirty_units", "rows of units with a dead row that were read as units (what a rewrite of the index would spare the reads)") \
+	X(MAINT_ASKS, "maintenance_asks", "promotions and folds this backend asked a worker for because its reads or writes owed them") \
+	X(UNITS_NO_ROLLUP, "units_no_rollup", "exact units scanned for lack of their rollup") \
+	X(UNITS_ROLLUP_COST, "units_rollup_cost", "exact units scanned because their rollup cost more than their elements") \
+	X(LOOKUP_HITS, "lookup_cache_hits", "lookup tables taken from the cache of an earlier query") \
+	X(LOOKUP_MISSES, "lookup_cache_misses", "lookup tables the cache could have held and that were loaded") \
+	X(VERDICT_HITS, "verdict_cache_hits", "statements with a shared CTE planned as the cached choice between it and its inline plan said, without the others") \
+	X(VERDICT_MISSES, "verdict_cache_misses", "statements with a shared CTE planned in full for the choice (no verdict cached, or one due to be checked)") \
+	X(VERDICT_FLIPS, "verdict_cache_flips", "of those, the plans in full that chose the other plan than the cached verdict") \
+	X(VERDICT_SHARED, "verdict_cache_shared_hits", "of the hits, those on a verdict that another backend made (sift.verdict_cache_kb)") \
+	X(LEAF_BUILT, "leaf_stats_built", "indexes whose leaf statistics this backend folded from the zones of the units (the first plan over an index, or after it changed)") \
+	X(LEAF_SHARED, "leaf_stats_shared", "indexes whose leaf statistics this backend took from another backend (sift.col_leaf_cache_kb)") \
+	X(LEAF_CHECKED, "leaf_stats_checked", "indexes whose leaf statistics this backend validated against the directory of the index (once for each index in a planning)") \
+	X(LEAF_DIR_READ, "leaf_stats_dir_read", "of those, the indexes whose metapage and directory this backend read in full because the version of the directory was not the one the statistics were made for (the others took one peek at the directory page)") \
+	X(QUAL_ESTIMATED, "qual_selectivity_estimated", "conditions whose selectivity the planning of a scan estimated itself because the planner had kept none (a condition of HAVING, or one the scan made); the others take the planner's own") \
+	X(DICT_SHARED_HITS, "dict_shared_hits", "segment dictionaries this backend copied from shared memory, parsed by another backend") \
+	X(DICT_SHARED_MISSES, "dict_shared_misses", "segment dictionaries big enough to share that this backend parsed from the segment because no other backend had (EXPLAIN (ANALYZE, VERBOSE) of Sift Aggregate: Shared Dictionaries, those of the run of the node)") \
+	X(DICT_SHARED_HELD, "dict_shared_held", "of those, the dictionaries not kept for other backends because the shared memory was throwing out more than other backends found in it") \
+	X(GROUP_SPILLS, "group_table_spills", "times a group table went to partitions on disk because it outgrew hash memory (a node that groups rows counts once if it wrote partitions)") \
+	X(STATEMENTS_RERUN, "statements_rerun", "statements that ran again as PostgreSQL plans them because the groups of a node that cannot spill outgrew hash memory") \
+	X(BASE_ROWS_RESCANNED, "base_rows_rescanned", "compressed base rows decoded to build or refresh derived index parts") \
+	X(GLOBAL_ROLLUP_INPUTS, "global_rollup_inputs", "stored parts folded to write global preaggregate summaries") \
+	X(PREAGG_DICT_MERGE_VALUES, "preagg_dict_merge_values", "input values streamed from sorted preaggregate dictionaries") \
+	X(PREAGG_DICT_SORT_VALUES, "preagg_dict_sort_values", "unsorted image values sorted to build preaggregate dictionaries") \
+	X(CHECKS_INCOMPLETE, "checks_incomplete", "Format 2.0 relations whose sift.check left a pass out, which its NOTICE names: a check with no problem row is complete only when this did not grow")
+
+typedef enum SiftStat
+{
+#define SIFT_STAT_ID(id, name, text) SIFT_STAT_##id,
+	SIFT_STATS(SIFT_STAT_ID)
+#undef SIFT_STAT_ID
+	SIFT_STAT_COUNT
+} SiftStat;
+
+extern int64 sift_stat_v[SIFT_STAT_COUNT];
+
+extern void sift_stats_share(SiftStat s, int64 n);
+
+static inline void
+sift_stat_add(SiftStat s, int64 n)
+{
+	sift_stat_v[s] += n;
+	sift_stats_share(s, n);
+}
+
+/* records a session rollup/preagg fallback for sift.col_rollup_misses() */
+extern void sift_stats_index_advice(Oid rel, const char *slug, int64 units, const char *ddl);
+
+#define AGGW_NAN		PG_INT64_MIN
+
+extern _Noreturn void sift_agg_wide_overflow(void);
+
+static inline bool
+acc_wide_is_nan(const AggAcc *a)
+{
+	return a->aux == AGGW_NAN;
+}
+
+static inline void
+acc_wide_set_nan(AggAcc *a)
+{
+	a->aux = AGGW_NAN;
+}
+
+/* a += the 192-bit integer (l2, l1, l0) */
+static inline void
+acc_wide_add(AggAcc *a, uint64 l0, uint64 l1, int64 l2)
+{
+	const unsigned __int128 lo = ((unsigned __int128) (uint64) a->v1 << 64) | a->v0;
+	const unsigned __int128 sum = lo + (((unsigned __int128) l1 << 64) | l0);
+	int64		top;
+
+	if (acc_wide_is_nan(a))
+		return;
+	if (__builtin_add_overflow(a->aux, l2, &top) || __builtin_add_overflow(top, (int64) (sum < lo), &top) || top == AGGW_NAN)
+		sift_agg_wide_overflow();
+	a->v0 = (uint64) sum;
+	a->v1 = (int64) (sum >> 64);
+	a->aux = top;
+}
+
+static inline void
+acc_wide_add_i64(AggAcc *a, int64 x)
+{
+	acc_wide_add(a, (uint64) x, (uint64) (x >> 63), x >> 63);
+}
+
+static inline void
+acc_wide_add_i128(AggAcc *a, SiftI128 x)
+{
+	acc_wide_add(a, x.lo, (uint64) x.hi, x.hi >> 63);
+}
+
+static inline void
+acc_wide_add_i256(AggAcc *a, const SiftI256 *x)
+{
+	acc_wide_add(a, x->l[0], x->l[1], (int64) x->l[2]);
+}
+
+static inline void
+acc_wide_combine(AggAcc *d, const AggAcc *s)
+{
+	d->n += s->n;
+	if (acc_wide_is_nan(s))
+		acc_wide_set_nan(d);
+	else
+		acc_wide_add(d, s->v0, (uint64) s->v1, s->aux);
+}
+
+/* the sum fits the 128 bits of v0 and v1 */
+static inline bool
+acc_wide_fits_i128(const AggAcc *a)
+{
+	return a->aux == (a->v1 >> 63);
+}
+
+#endif	/* SIFT_AGG_FFI_H */

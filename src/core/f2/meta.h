@@ -1,20 +1,14 @@
-/*
- * core/meta.h - format major 2: the prefix every metapage starts with, its checksum and the one check that opens an index.
- *
- * Block 0 begins with SiftMetaCommon, then the payload of the access method (col/col_meta.h). The major version sits at the byte
- * offset of the metapage of major 1, so that the opener tells an index of the older format apart before it looks at anything that
- * moved: such an index is a version mismatch with a REINDEX (or VACUUM FULL) hint, never damage and never quarantined.
- * Every metadata page of format 2 carries a CRC32C of its payload; the pages are immutable once published (core/manifest.h).
- */
 #ifndef SIFT_META_H
 #define SIFT_META_H
 
 #include "core/host.h"
-
 #include "core/page.h"
-#include "core/part_lock.h"
+#include "core/pg.h"
 #include "core/sift.h"
 #include "core/xlog.h"
+#include "common/hashfn.h"
+#include "storage/relfilelocator.h"
+#include "core/extent.h"
 
 #define SIFT_FSM_BLKNO			1
 
@@ -133,8 +127,8 @@ extern bool sift_test_legacy_part_tail;
 #define SIFT_F25_SUBGRAN_MARKS		(UINT64CONST(1) << 57)	/* SEC_KEY_MARKS v2 sub-granule marks + framed sift_col chunks + SEC_TIME_DAYMASK */
 #define SIFT_F25_COL_LINEAGE_DIGEST	(UINT64CONST(1) << 58)	/* SEC_TRANSFORM_EVENT v2 per-granule attnum_bloom + per-column content digests */
 #define SIFT_F25_DERIVED_EPOCH_TREE	(UINT64CONST(1) << 59)	/* DerivedRootV4 CoW B-tree EpochTree + 48 B normalized physical-part slice records */
-#define SIFT_F25_COL_SYNOPSIS		(UINT64CONST(1) << 60)	/* optional Block 0 planner cardinality synopsis for sift_col / sift_table (col/f2/agg/synopsis.h) */
-#define SIFT_F25_SCOPE_SYNOPSIS		(UINT64CONST(1) << 61)	/* optional Block 0 planner summary synopsis for sift_scope (col/f2/scope/plan_synopsis.h) */
+#define SIFT_F25_COL_SYNOPSIS		(UINT64CONST(1) << 60)	/* optional Block 0 planner cardinality synopsis for sift_col / sift_table (col/f2/agg/ffi.h) */
+#define SIFT_F25_SCOPE_SYNOPSIS		(UINT64CONST(1) << 61)	/* optional Block 0 planner summary synopsis for sift_scope (col/f2/scope/chunk_tree.h) */
 #define SIFT_META_TAIL_SYNOPSIS_MASK (SIFT_F24_PLANNER_COST_SYNOPSIS | SIFT_F25_COL_SYNOPSIS | SIFT_F25_SCOPE_SYNOPSIS)
 #define SIFT_COMPAT_EXT_WORD		(UINT64CONST(1) << 63)	/* RESERVED: extended capability word */
 #define SIFT_F25_COMPAT_MASK		(SIFT_F25_PAG2_SEEK | SIFT_F25_SCOPE_OPT_SPLIT | SIFT_F25_SUBGRAN_MARKS | SIFT_F25_COL_LINEAGE_DIGEST | SIFT_F25_DERIVED_EPOCH_TREE | SIFT_F25_COL_SYNOPSIS | SIFT_F25_SCOPE_SYNOPSIS)
@@ -236,4 +230,213 @@ extern void sift_newlog_end(SiftNewPageLog *l);
 /* Sets struct_size, pd_lower and the checksum of a metapage whose struct was changed in the working copy of a record */
 extern void sift_meta_seal(Page page, Size struct_size);
 
-#endif							/* SIFT_META_H */
+#define SIFT_F2_META_STATE_FLAGS_OFFSET 36
+#define SIFT_F2_META_PREFIX_QUARANTINED (UINT32_C(1) << 0)
+
+#define SIFT_PARTENTRY_HAS_COL_DELTA	(UINT32_C(1) << 5)
+
+#define SIFT_COL_DELTA_ANCHOR_MAGIC		0x43444C41U		/* "CDLA" */
+#define SIFT_COL_DELTA_ANCHOR_VER		1
+
+#define SIFT_CDLA_DIRTY_TIME0			(UINT16_C(1) << 0)	/* the chain patches time_cols[0]: the time bounds of the partition's parts do not hold for it */
+#define SIFT_CDLA_DIRTY_TIME1			(UINT16_C(1) << 1)
+#define SIFT_CDLA_TID_ONLY				(UINT16_C(1) << 2)	/* the chain holds address changes only (SIFT_CD_ATT_TID_REMAP): no value of the index is patched, its summaries stay valid */
+#define SIFT_CDLA_DIRTY_SCOPE			(UINT16_C(1) << 3)	/* the chain patches a leaf a scope summary of the index reads */
+#define SIFT_CDLA_INDEXED_DIR			(UINT16_C(1) << 4)	/* delta_head_blkno points to SIFT_PT_COL_DELTA_DIR */
+#define SIFT_CDLA_KNOWN					(SIFT_CDLA_DIRTY_TIME0 | SIFT_CDLA_DIRTY_TIME1 | SIFT_CDLA_TID_ONLY | SIFT_CDLA_DIRTY_SCOPE | SIFT_CDLA_INDEXED_DIR)
+
+typedef struct SiftColDeltaAnchor
+{
+	uint32		magic;
+	uint16		version;
+	uint16		npages;			/* pages of the chain; 0 with no chain */
+	BlockNumber delta_head_blkno;	/* the newest page of the chain, InvalidBlockNumber with no chain */
+	uint16		flags;			/* SIFT_CDLA_* */
+	uint16		pad;
+	FullTransactionId min_xid;	/* the oldest writer of the chain when its first page was made (the pages' own min_xid is exact) */
+	FullTransactionId max_xid;	/* the newest writer as of the last commit of the manifest that changed the chain */
+} SiftColDeltaAnchor;
+
+StaticAssertDecl(sizeof(SiftColDeltaAnchor) == 32, "SiftColDeltaAnchor must be 32 bytes");
+StaticAssertDecl(offsetof(SiftColDeltaAnchor, min_xid) == 16, "SiftColDeltaAnchor.min_xid must sit at byte 16");
+
+static inline SiftColDeltaAnchor
+sift_col_delta_anchor_none(void)
+{
+	return (SiftColDeltaAnchor) {
+		.magic = SIFT_COL_DELTA_ANCHOR_MAGIC,.version = SIFT_COL_DELTA_ANCHOR_VER,.delta_head_blkno = InvalidBlockNumber,
+	};
+}
+
+static inline bool
+sift_col_delta_anchor_has_chain(const SiftColDeltaAnchor *a)
+{
+	return a->delta_head_blkno != InvalidBlockNumber;
+}
+
+/* The anchor as a page holds it is what a build of this format wrote: its magic, its version and a chain that is either whole or absent */
+static inline bool
+sift_col_delta_anchor_sane(const SiftColDeltaAnchor *a)
+{
+	return a->magic == SIFT_COL_DELTA_ANCHOR_MAGIC && a->version == SIFT_COL_DELTA_ANCHOR_VER && a->pad == 0 &&
+		(a->flags & ~SIFT_CDLA_KNOWN) == 0 &&
+		(sift_col_delta_anchor_has_chain(a) ? a->npages >= 1 : a->npages == 0);
+}
+
+typedef struct SiftTierRefV2
+{
+	uint64		root_off;		/* byte offset of the bounded metadata root in the object */
+	uint32		root_len;		/* byte length of the metadata root (target <= 64 KiB) */
+	uint32		root_crc32c;	/* CRC32C of the metadata root bytes */
+	uint64		root_digest;	/* 64-bit digest prefix (first 8 bytes of SHA-256 of the metadata root) */
+} SiftTierRefV2;
+
+StaticAssertDecl(sizeof(SiftTierRefV2) == 24, "SiftTierRefV2 must be 24 bytes");
+
+typedef struct SiftTierPartRef
+{
+	uint64		part_gen;
+	uint32		part_id;		/* the partition the part is listed in */
+	uint32		flags;			/* SIFT_TIER_* */
+	uint64		byte_len;		/* bytes of the whole object */
+	uint32		header_len;		/* the image of the part header page that follows the object header */
+	uint32		stream_crc32c;	/* CRC32C of the whole object */
+	uint64		obj_hash[2];	/* the first 128 bits of the SHA-256 of the whole object */
+	uint32		policy_id;		/* sift.tier_policies */
+	uint32		rel_number;		/* the relfilenumber the relation had when the object was put: the key of the object names it, so a rewrite that restarts the generations never overwrites it */
+	TimestampTz tiered_at;
+	TimestampTz expires_at;		/* 0: the part has no TTL deadline; with SIFT_TIER_DELETE_PENDING: when the object may be deleted */
+	union
+	{
+		uint8		etag[24];	/* v1: the ETag the store returned, cut to 24 bytes, NUL padded */
+		SiftTierRefV2 v2;		/* v2 (SIFT_TIER_OBJ_V2): bounded metadata root offset/length/digest for 1-GET cold open */
+	};
+} SiftTierPartRef;
+
+StaticAssertDecl(sizeof(SiftTierPartRef) == 96, "SiftTierPartRef must be 96 bytes");
+
+/* One page of the directory: refs in ascending part_gen; the next page of the chain follows them (same header layout as SiftScopeDirPageData) */
+typedef struct SiftTierDirPageData
+{
+	uint32		magic;
+	uint16		nentries;
+	uint16		version;		/* SIFT_TIERDIR_VERSION */
+	uint32		crc32c;
+	BlockNumber next_blk;		/* the next SIFT_PT_TIERDIR page, or InvalidBlockNumber */
+	uint64		manifest_version;
+	uint64		tier_dir_gen;
+	SiftTierPartRef refs[FLEXIBLE_ARRAY_MEMBER];
+} SiftTierDirPageData;
+
+StaticAssertDecl(offsetof(SiftTierDirPageData, refs) == 32, "SiftTierDirPageData header is 32 bytes");
+StaticAssertDecl(offsetof(SiftTierDirPageData, crc32c) == SIFT_PAGE_CRC_OFF, "the checksum of the page sits where the metadata pages have it");
+
+#define SIFT_TIERDIR_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftTierDirPageData, refs)) / sizeof(SiftTierPartRef))
+
+StaticAssertDecl(SIFT_TIERDIR_CAP == 84, "a directory page holds 84 refs");
+
+/* How long the object of a part that left the relation stays in the store, and with it every object a rewrite of the relation left: a standby that replays the change, or a recovery, may read it */
+extern int64 sift_tier_grace_us(void);
+
+/* The refs in ascending part_gen without duplicates, every flag known and every byte_len and header_len set: NULL, else the first fault */
+
+typedef enum SiftIoMode
+{
+	SIFT_IOS_FULL_SEQ,			/* the whole byte range of a part or section: sequential, a ring of its own when it is long */
+	SIFT_IOS_MAINT_SEQ,			/* a compaction or a vacuum reads it: the same, maintenance look-ahead and the vacuum ring */
+	SIFT_IOS_SELECTIVE			/* the chunks of some columns: blocks that jump, so the stream prefetches each one */
+} SiftIoMode;
+
+/* One block to read and what is copied out of it: slices [slice_first, slice_first + slice_count) of the caller's table */
+typedef struct SiftBlockReq
+{
+	BlockNumber blkno;
+	uint32		logical_page;	/* the page of the stream it is, for the checks of the caller */
+	uint32		slice_first;
+	uint16		slice_count;
+	uint16		tag;			/* the caller's: a granule slot, a term */
+} SiftBlockReq;
+
+StaticAssertDecl(sizeof(SiftBlockReq) == 16, "SiftBlockReq must be 16 bytes");
+
+/* A run of bytes of a delivered page and where it goes in the caller's buffer */
+typedef struct SiftCopySlice
+{
+	uint16		page_off;		/* from SiftPageGetData(page) */
+	uint16		len;
+	uint32		dst_off;
+} SiftCopySlice;
+
+StaticAssertDecl(sizeof(SiftCopySlice) == 8, "SiftCopySlice must be 8 bytes");
+
+/* Carried with each buffer by the stream: which request it answers */
+typedef struct SiftIoBufMeta
+{
+	uint32		req_idx;		/* the request, or the logical page of a linear stream */
+	BlockNumber blkno;
+} SiftIoBufMeta;
+
+typedef struct SiftExtentReadStream
+{
+	Relation	rel;
+	SiftPageType expect_type;
+	uint64		expect_gen;
+	uint32		expect_part_id;
+
+	BufferAccessStrategy bas;
+	bool		paced;			/* a read of the maintenance (SIFT_IOS_MAINT_SEQ): each page is charged to the pacer of a paced worker (core/maint/maint.h) */
+	struct ReadStream *stream;	/* NULL: every block is read at once, in the order the callback would give them */
+
+	const SiftExtent *extents;	/* a linear stream: the logical pages [cur_lpage, end_lpage) of extents laid one after the other, pagestart[i] the first page of extent i */
+	const uint64 *pagestart;
+	uint32		nextents;
+	uint32		ext_cursor;
+	uint64		cur_lpage;
+	uint64		end_lpage;
+
+	const SiftBlockReq *reqs;	/* a block-list stream: the blocks in the order of reqs */
+	uint32		nreqs;
+	uint32		req_cursor;
+} SiftExtentReadStream;
+
+/* A linear stream over the logical pages [first_lpage, end_lpage) of the extents of a part */
+extern void sift_ios_begin_range(SiftExtentReadStream *ios, Relation rel, const SiftExtent *extents, const uint64 *pagestart, uint32 nextents, uint64 first_lpage, uint64 end_lpage,
+								 SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode);
+
+/* The next block, share-locked and checked; InvalidBuffer at the end. The caller releases it (UnlockReleaseBuffer) before it asks for the next one */
+extern Buffer sift_ios_next(SiftExtentReadStream *ios, SiftIoBufMeta *meta);
+
+extern void sift_ios_end(SiftExtentReadStream *ios);
+
+/* Every request of reqs read once and its slices copied to dst_base + dst_off */
+extern void sift_ios_exec_slices(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base, SiftPageType expect_type, uint64 expect_gen,
+								 uint32 expect_part_id, SiftIoMode mode);
+
+#define SIFT_WIDE_BLOCK_SIZE	65536U		/* 64 KB compressed block unit */
+
+typedef struct SiftBlockCacheKey
+{
+	RelFileLocator locator;
+	BlockNumber header_blk;		/* physical part header block: unique per live part */
+	uint32		part_id;
+	uint64		part_gen;
+	uint32		stream_id;		/* 0..nchunks-1 for columns, SIFT_WIDE_STREAM_HDR for headers/meta */
+	uint32		block_idx;		/* 64 KB block index inside the stream */
+	bool		cacheable;		/* false for temp relations or ungenerated parts */
+	bool		cache_put;		/* false for bulk/maintenance scans that should not pollute SHM */
+} SiftBlockCacheKey;
+
+/* Populates out_buf (up to out_cap bytes) with the uncompressed block payload; returns raw bytes loaded */
+typedef uint32 (*SiftBlockLoadFn) (void *arg, char *out_buf, uint32 out_cap);
+
+extern void sift_ios_wide_read_block(const SiftBlockCacheKey *key, uint32 slice_off, uint32 slice_len, char *dst,
+									 SiftBlockLoadFn loader, void *loader_arg);
+extern void sift_ios_wide_note_stream(void);
+extern void sift_ios_wide_note_disk(uint64 bytes);
+
+#ifdef SIFT_TESTING
+/* sift.test_io_read_stream: off, every block is read with ReadBuffer in the order a stream would ask for it (the answers are the same) */
+extern PGDLLIMPORT bool sift_test_io_read_stream;
+#endif
+
+#endif	/* SIFT_META_H */

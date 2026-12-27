@@ -16,6 +16,7 @@
 #include "executor/executor.h"
 #include "agg/ext.h"
 #include "core/store/ops.h"
+#include "agg/star/star.h"
 
 extern PGDLLIMPORT const CustomPathMethods sift_agg_batch_agg_path_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_batch_agg_plan_methods;
@@ -186,4 +187,41 @@ extern SiftAggCol sift_agg_found_col(const SiftAggFound *f);
 /* Clears from the rows of bs those the join does not keep: flag is the column of sift_agg_found_col, key the probing key of the dimension */
 extern void sift_agg_found_explain(const SiftAggFoundStats *s, ExplainState *es);
 
+/*
+ * The paths of the star and of the lookup joins (below) of an aggregate or a DISTINCT over a join; the plans of PostgreSQL that probe a fact relation once a key of a lookup it
+ * only guesses, or of a small one on a skewed column, are charged for the keys it passes, once whichever planner found the lookup (sift_agg_lookups_guess, sift_agg_join_skew_keys)
+ */
+extern void sift_agg_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
+
+#ifdef SIFT_TESTING
+extern int64 sift_agg_join_test_try_fact_calls(bool reset);
 #endif
+
+/* dim_row[i] (1-based, 0: none) of the n pairs of a batch matched the rows they name: marks them, for a dimension of a RIGHT or FULL join */
+extern void sift_agg_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uint32 n);
+/* The rows (1-based) of the dimension no pair matched, at most cap of them from *next (0 at the first call); returns how many, 0 when there are no more */
+extern uint32 sift_agg_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, uint32 cap);
+
+typedef struct SiftAggResid SiftAggResid;
+
+/* The evaluators of x->resid and x->on, in cx; NULL when the join has no such condition */
+extern SiftAggResid *sift_agg_resid_new(MemoryContext cx, const SiftAggExt *x);
+extern void sift_agg_resid_free(SiftAggResid *r);
+/* whether there are conditions of that kind */
+extern bool sift_agg_resid_has(const SiftAggResid *r, int dim);
+/* cols[i] is the vector of x->rcol[i], read only for the columns the conditions name; clears the rows of bs the conditions do not keep (NULL is not true) */
+extern void sift_agg_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs);
+
+/* What the scans of the plans of lookups ran, as the Lookup lines of EXPLAIN ANALYZE count it; probes: the direct probes of a child plan (agg/explain.c) */
+typedef struct SiftLookupReads
+{
+	double		read;			/* rows the scans read */
+	double		loaded;			/* rows they passed on */
+	double		index_scans;
+	double		probes;
+} SiftLookupReads;
+
+/* Adds what the scans of the plan of ps and below it ran to r (a planstate_tree_walker) */
+extern bool sift_lookup_reads(PlanState *ps, SiftLookupReads *r);
+
+#endif	/* SIFT_AGG_JOIN_FFI_H */

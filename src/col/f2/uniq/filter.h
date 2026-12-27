@@ -1,7 +1,7 @@
 #ifndef SIFT_UNIQ_FILTER_H
 #define SIFT_UNIQ_FILTER_H
 
-#include "core/cache_lru.h"
+#include "core/runtime.h"
 
 typedef struct FilterKey
 {

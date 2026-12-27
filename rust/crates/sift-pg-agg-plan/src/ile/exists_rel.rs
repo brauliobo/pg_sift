@@ -519,7 +519,7 @@ pub fn exists_plain_rel_dim_impl(
     Ok(true)
 }
 
-pub unsafe extern "C" fn sift_agg_exists_plain_rel_dim(
+pub unsafe fn sift_agg_exists_plain_rel_dim(
     root: *mut c_void,
     sub_home: *mut c_void,
     rel: *mut c_void,

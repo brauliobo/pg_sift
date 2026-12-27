@@ -1,23 +1,17 @@
-/*
- * col/f2/gbuf/gbuf.h - the part pin and the decoded granule of the shared Format 2.0 cache, for sift_col and sift_table alike (merged into col/f2/cache.h at integration).
- *
- * A pin holds a part opened once (header and granule directory, with the TID index, dictionaries and deletion vector read on demand) and no Buffer; a granule buffer is reference counted by the scan cursor and by
- * every slot that points into it, and is freed when the last reference goes.
- */
 #ifndef SIFT_F2_GBUF_H
 #define SIFT_F2_GBUF_H
 
 #include "postgres.h"
-
 #include "lib/ilist.h"
 #include "storage/relfilelocator.h"
 #include "utils/memutils.h"
-
-#include "col/f2/del/delvec.h"
+#include "col/f2/del/delvec_delta.h"
 #include "col/f2/store/store.h"
 #include "col/f2/part/format.h"
 #include "col/f2/tid/hash.h"
 #include "col/granule/granule.h"
+#include "nodes/pg_list.h"
+#include "utils/hsearch.h"
 
 typedef struct SiftF2PartPin
 {
@@ -231,4 +225,10 @@ typedef SiftF2GranuleBuf *(*SiftF2GranuleLoader) (Relation rel, SiftF2Store *sto
 /* The manifest as of now with the slabs written out as parts: valid until mcxt is reset */
 struct SiftPlanSnapshot;
 
-#endif							/* SIFT_F2_GBUF_H */
+/* Registers the invalidator once (sift_f2_invalidator_register): it calls f2_gbuf_invalidate_pins and f2_locate_invalidate for the relations the hash value names (0: every one) */
+extern void f2_gbuf_register_invalidation(void);
+
+/* Retires a cached pin out of the cache budget as uncached when in-place growth exceeds the cache budget. */
+extern void sift_f2_pin_uncache(SiftF2PartPin *pin);
+
+#endif	/* SIFT_F2_GBUF_H */

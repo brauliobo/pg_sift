@@ -37,7 +37,7 @@ pub(crate) fn lagg_block_size(nsb: u32) -> usize {
 }
 
 /// Direct pure C-ABI export for `seg_within`.
-pub extern "C" fn seg_within(room: u64, off: u64, a: u64, b: u64) -> bool {
+pub fn seg_within(room: u64, off: u64, a: u64, b: u64) -> bool {
     off <= room && a <= room - off && b <= room - off - a
 }
 

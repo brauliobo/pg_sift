@@ -1,27 +1,15 @@
-/*
- * agg/gen/gen.h - SAGG_GEN_PG and SAGG_OSA in the groups of Sift Aggregate: any PostgreSQL aggregate, run through its own transition, combine and final functions.
- *
- * The aggregate runs as ExecAgg runs it: the state of a group is a Datum of the transition type, made by aggtransfn through fmgr with an AggState as its context
- * (AggCheckCallContext, AggGetAggref, AggRegisterCallback), in memory that lives as long as the scan. A state is the 32 bytes of a AggAcc: n the flags below, v0 the state
- * (the result once AGGGEN_DONE), v1 the number of the group's sort (+ 1, 0: none yet), aux the inputs the sort holds for the group. DISTINCT, ORDER BY and WITHIN GROUP aggregates
- * put their inputs through one tuplesort (agg/gen/sort.h; the aggregates share work_mem), and the states of their groups are made from it, group by group, when the scan ends. The
- * groups of a statement whose aggregates all take their inputs as they come and combine (array_agg, string_agg, ...) spill as states, serialized as a parallel run's. The groups of
- * any other statement never spill: it is planned only when the groups the planner expects fit the memory of the group table, and stops when they do not.
- */
 #ifndef SIFT_AGG_GEN_GEN_H
 #define SIFT_AGG_GEN_GEN_H
 
 #include "postgres.h"
-
 #include "executor/executor.h"
 #include "executor/nodeAgg.h"
 #include "nodes/execnodes.h"
 #include "nodes/pathnodes.h"
 #include "nodes/primnodes.h"
-
-#include "agg/group/int.h"
+#include "agg/group/ffi.h"
 #include "agg/engine.h"
-#include "agg/acc.h"
+#include "agg/accumulator.h"
 
 #define AGGGEN_INIT		1		/* the group's state is made */
 #define AGGGEN_NULL		2		/* transValueIsNull */
@@ -134,4 +122,11 @@ extern Datum agg_gen_datum(AggGen *gen, int j, AggAcc *acc, bool *isnull);
 /* the AggState the functions are called with names the aggregate (or its final function) they run for */
 extern void agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull);
 
-#endif							/* SIFT_AGG_GEN_GEN_H */
+typedef struct AggGenSort AggGenSort;
+
+/* an input of group sid: its arguments (the constants of the call are not kept) */
+extern void agg_gen_sort_put_weighted(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls, int64 count);
+/* WITHIN GROUP of one argument: every input of the sort, in the order of the groups, as a pair of count 1 */
+extern void agg_gen_sort_each(AggGenSort *s, AggPairFn fn, void *arg);
+
+#endif	/* SIFT_AGG_GEN_GEN_H */

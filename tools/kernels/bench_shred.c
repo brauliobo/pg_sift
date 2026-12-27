@@ -10,7 +10,7 @@
 #include "harness.h"
 
 #include "core/simd_kern.h"
-#include "col/codec/int.h"
+#include "col/codec/codec.h"
 #include "col/shred/shred.h"
 
 #undef snprintf

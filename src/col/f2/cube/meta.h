@@ -14,12 +14,11 @@
 #define SIFT_COL_SCOPE_META_H
 #include "core/host.h"
 #include "core/popcount.h"
-#include "col/f2/part/tags.h"
-#include "col/f2/cube/list_meas.h"
+#include "col/f2/part/format.h"
 #include "col/f2/cube/ffi.h"
 #include "col/codec/codec.h"
 #include "col/ffi.h"
-#include "col/granule/tstride.h"
+#include "col/granule/granule.h"
 typedef __int128 SiftCI128 __attribute__((aligned(8)));
 typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SCOPE_META_MAGIC		0x53434D36U

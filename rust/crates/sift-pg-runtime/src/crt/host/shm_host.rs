@@ -188,7 +188,7 @@ unsafe fn mine_epoch_view(info: &CEpochInfo) -> CBackendReaderView {
     v
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_struct_epoch_clear() {
+pub(crate) unsafe fn sift_crt_struct_epoch_clear() {
     let info = unsafe { epoch_info() };
     if !info.tbl.is_null() && info.mine_idx >= 0 {
         let v = unsafe { mine_epoch_view(&info) };
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_struct_epoch_enter(rel: *mut c_void) -> bool {
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_struct_epoch_leave_loc(loc: *const RelFileLocator) {
+pub(crate) unsafe fn sift_crt_struct_epoch_leave_loc(loc: *const RelFileLocator) {
     let info = unsafe { epoch_info() };
     let v = unsafe { mine_epoch_view(&info) };
     if !unsafe { sift_rs_struct_epoch_leave(&v, loc) } {
@@ -288,7 +288,7 @@ pub unsafe extern "C" fn sift_struct_epoch_floor(rel: *mut c_void) -> u64 {
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn sift_crt_test_f2_epoch_leave(
+pub(crate) unsafe fn sift_crt_test_f2_epoch_leave(
     relid: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -296,7 +296,7 @@ pub(crate) unsafe extern "C" fn sift_crt_test_f2_epoch_leave(
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn sift_crt_test_f2_epoch_stats(
+pub(crate) unsafe fn sift_crt_test_f2_epoch_stats(
     fcinfo: *mut c_void,
     out_datum: *mut usize,
     err: *mut SiftErrBuf,
@@ -551,7 +551,7 @@ pub(crate) unsafe fn sift_shm_host_comb_apply_try(
     }
 }
 
-pub(crate) extern "C" fn sift_crt_comb_lead_exit() {
+pub(crate) fn sift_crt_comb_lead_exit() {
     sift_rs_comb_lead_exit();
 }
 
@@ -672,7 +672,7 @@ pub(crate) unsafe fn sift_shm_host_lease_retire_pause() {
     }
 }
 
-pub(crate) extern "C" fn sift_crt_lease_fill_exit() {
+pub(crate) fn sift_crt_lease_fill_exit() {
     sift_rs_lease_fill_exit();
 }
 

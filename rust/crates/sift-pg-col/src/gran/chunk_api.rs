@@ -115,8 +115,7 @@ pub unsafe fn sift_chunk_strs_own(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_dict_code(d: *const c_void, s: *const c_char, l: u32) -> u32 {
+pub unsafe fn sift_dict_code(d: *const c_void, s: *const c_char, l: u32) -> u32 {
     unsafe {
         gran_ret(ptr::null_mut(), 0, |go, eb| {
             sift_r3_dict_code(d.cast(), s, l, go, eb)
@@ -270,8 +269,7 @@ pub unsafe extern "C" fn sift_granule_encode_buf(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_range_zone_build(
+pub unsafe fn sift_range_zone_build(
     o: *mut c_void,
     g: u32,
     nr: c_int,
@@ -595,8 +593,7 @@ pub unsafe fn sift_rows_granule_len(rows: *const c_void, from: c_int) -> c_int {
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_add_tstride_section(
+pub unsafe fn sift_part_add_tstride_section(
     secs: *mut c_void,
     nsec: *mut c_int,
     ng: u32,

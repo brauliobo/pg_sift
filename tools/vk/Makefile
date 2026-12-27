@@ -23,7 +23,7 @@ LDLIBS    = -ldl -lm -lpthread
 
 VKSRC     = $(wildcard $(ROOT)/src/agg/vk/*.c)
 VKOBJ     = $(patsubst $(ROOT)/src/%.c,$(OUT)/%.o,$(VKSRC))
-VKHDR     = $(wildcard $(ROOT)/src/agg/vk/*.h) $(ROOT)/src/agg/vk/vk.h $(ROOT)/src/agg/vk/min.h $(ROOT)/src/agg/vk/spv.h $(wildcard $(ROOT)/src/agg/vk/shaders/spv_*.inc)
+VKHDR     = $(wildcard $(ROOT)/src/agg/vk/*.h) $(ROOT)/src/agg/vk/vk.h $(ROOT)/src/agg/vk/spv.h $(wildcard $(ROOT)/src/agg/vk/shaders/spv_*.inc)
 
 all: $(OUT)/vk_agg_test $(OUT)/vk_agg_bench $(OUT)/vk_agg_cost
 
@@ -90,7 +90,7 @@ $(OUT)/tests/%.o: $(HERE)/tests/%.c $(wildcard $(HERE)/tests/*.h) $(VKHDR)
 	@mkdir -p $(@D)
 	$(CC) $(TCFLAGS) -Wno-sign-compare -Wno-unused-function -c -o $@ $<
 
-$(OUT)/agg/gpu/emit.o: $(ROOT)/src/agg/gpu/emit.c $(ROOT)/src/agg/gpu/emit.h $(ROOT)/src/agg/gpu/scan.h
+$(OUT)/agg/gpu/emit.o: $(ROOT)/src/agg/gpu/emit.c $(ROOT)/src/agg/gpu/scan.h $(ROOT)/src/agg/gpu/scan.h
 	@mkdir -p $(@D)
 	$(CC) $(TCFLAGS) -Wno-sign-compare -Wno-unused-function -c -o $@ $<
 
@@ -114,9 +114,9 @@ gpu-shaders:
 	$(MAKE) -C $(ROOT) gpu-shaders
 
 check:
-	cd $(ROOT) && python3 scripts/gen/aggvk-min.py --check && scripts/gen/aggvk-spv.sh --check
+	cd $(ROOT) && scripts/gen/aggvk-spv.sh --check
 
-$(OUT)/vk_agg_cost: $(HERE)/tests/cost.c $(ROOT)/src/agg/gpu/cost.h $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
+$(OUT)/vk_agg_cost: $(HERE)/tests/cost.c $(ROOT)/src/agg/gpu/scan.h $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
 	@mkdir -p $(@D)
 	$(CC) -std=gnu11 -O2 $(WARN) -I$(ROOT)/src -o $@ $(HERE)/tests/cost.c $(SIFT_RS_SHIM) $(SIFT_RS_LIB) $(SIFT_RS_LINK_FLAGS) -lm
 

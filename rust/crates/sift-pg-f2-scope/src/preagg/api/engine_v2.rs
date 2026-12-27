@@ -491,7 +491,6 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_batch_read(
 ///
 /// # Safety
 /// All pointers must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_finish_ng(
     b: *mut CPreaggBuild,
     ng: u32,
@@ -511,7 +510,6 @@ pub unsafe extern "C" fn sift_preagg_v2_finish_ng(
 ///
 /// # Safety
 /// `b` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) {
     // SAFETY: delegates directly to `sift_rs_preagg_v2_grow`.
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_preagg_v2_grow(b, new_ng, eb)) };

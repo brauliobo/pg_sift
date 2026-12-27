@@ -293,7 +293,7 @@ extern void sift_col_read(const SiftColUnit *unit, int col, const SiftColSel *se
  * rows ascending, the rest those of the rows whose value overflowed the leaf, ascending. sift_col_run_read gives the entries [pos, pos + cnt), each a row of the unit.
  * *id names the unit among those of the scan (the generation of its segment and its place in it), so that a scan can come back to it.
  */
-/* One entry of the head of a sorted run (col/f1/runs.h): the key of a row and its heap address (block << 16 | offset) */
+/* One entry of the head of a sorted run (col/f1/portable.h): the key of a row and its heap address (block << 16 | offset) */
 typedef struct SiftCHeadEnt
 {
 	int64		key;

@@ -241,7 +241,7 @@ pub unsafe fn sift_agg_preagg_add_filter_dim(
 ///
 /// # Safety
 /// `dim` and `fslots` must be valid.
-pub unsafe extern "C" fn sift_agg_preagg_dim_keys_ok(
+pub unsafe fn sift_agg_preagg_dim_keys_ok(
     dim: *const c_void,
     fslots: *const c_int,
     slot: c_int,
@@ -689,7 +689,7 @@ pub unsafe extern "C" fn sift_agg_preagg_dist_dvals_grow(
 /// # Safety
 /// `data`, `valid`, `cd`, `eb`, and `grp` must be valid for lane `n`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_agg_preagg_month_vec_put(
+pub unsafe fn sift_agg_preagg_month_vec_put(
     data: *mut c_void,
     valid: *mut u64,
     i32_lane: bool,

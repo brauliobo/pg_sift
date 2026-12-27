@@ -539,7 +539,7 @@ pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), Si
 ///
 /// # Safety
 /// `seg` and `seg.sbdir` must be valid.
-pub unsafe extern "C" fn sift_cseg_unit_lower_bound(seg: *const SiftColSegmentC, sb: u32) -> u32 {
+pub unsafe fn sift_cseg_unit_lower_bound(seg: *const SiftColSegmentC, sb: u32) -> u32 {
     // SAFETY: `seg` and `seg.sbdir` are valid.
     let s = unsafe { &*seg };
     let nsb = s.nsb;

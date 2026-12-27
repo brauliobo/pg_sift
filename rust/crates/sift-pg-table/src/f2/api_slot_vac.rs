@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vacuum_dead_tids(
 /// # Safety
 /// All required pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_vac_compact_chunks(
+pub unsafe fn sift_vac_compact_chunks(
     rel: *mut c_void,
     store: *mut c_void,
     entry: *const c_void,

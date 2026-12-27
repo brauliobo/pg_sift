@@ -22,37 +22,24 @@
 #include "utils/snapmgr.h"
 
 #include "col/ffi.h"
-#include "col/f2/cache.h"
+#include "col/f2/meta.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/access.h"
-#include "col/f2/cube/emit_stream.h"
-#include "col/f2/cube/mask.h"
-#include "col/f2/cube/native_v3.h"
-#include "col/f2/cube/opt_stream.h"
-#include "col/f2/cube/pair_ckpt.h"
+#include "col/f2/cube/stream.h"
+#include "col/f2/cube/list_cube.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/scope/ffi.h"
-#include "col/f2/scope/build_int.h"
-#include "col/f2/scope/chunk_cow.h"
 #include "col/f2/scope/chunk_tree.h"
-#include "col/f2/scope/impact.h"
 #include "col/f2/scope/int.h"
-#include "col/f2/scope/lineage.h"
-#include "col/f2/scope/plan_synopsis.h"
-#include "col/f2/scope/scope.h"
 #include "col/f2/store/store.h"
 #include "core/bounds.h"
-#include "core/catalog.h"
-#include "core/dispatch.h"
-#include "core/explain.h"
+#include "core/runtime.h"
+#include "core/ffi.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
-#include "core/ffi.h"
-#include "core/maint/pace.h"
+#include "core/maint/maint.h"
 #include "core/maint/sched.h"
 #include "core/page_io.h"
-#include "core/u64set.h"
-#include "core/worker.h"
 #include "host_pg/ffi_pg.h"
 
 StaticAssertDecl(sizeof(RelFileLocator) == 12, "RelFileLocator Rust ABI parity");
@@ -119,7 +106,7 @@ StaticAssertDecl(sizeof(SiftScopeChunkStats) == 232, "SiftScopeChunkStats Rust A
 #endif
 
 /* Batch 2D ABI asserts + entrypoints + hooks (pack_par, spool, lz4file, handoff) */
-#include "col/f2/scope/handoff.h"
+#include "col/f2/scope/ffi.h"
 #include "col/f2/cube/meta.h"
 #include "core/memtrack.h"
 StaticAssertDecl(sizeof(SiftScopeMemberKey) == 16, "SiftScopeMemberKey Rust ABI parity");
@@ -133,7 +120,7 @@ StaticAssertDecl(sizeof(SiftHandoffReader) == 1456, "SiftHandoffReader Rust ABI 
 
 /* Wave 3A ABI asserts + entrypoints + hooks (hot_cache, tid_memo, over_cache, probe_cache) */
 #include "col/f2/tid/hash.h"
-#include "core/cache_slot.h"
+#include "core/ffi.h"
 #include "core/cachebudget.h"
 #include "utils/inval.h"
 #include "utils/syscache.h"
@@ -165,7 +152,7 @@ extern void sift_rs_f2b_probe_cache_inval(uint32 hash);
 /* Wave 3B ABI asserts + entrypoints + hooks */
 #include "col/f2/del/pend.h"
 #include "col/f2/preagg/v2.h"
-#include "col/f2/scope/map_dispatch.h"
+#include "col/f2/scope/int.h"
 StaticAssertDecl(sizeof(SiftMeasMask) == 16, "SiftMeasMask Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeShape) == 72, "SiftScopeShape Rust ABI parity");
 StaticAssertDecl(sizeof(SiftF2sSink) == 104, "SiftF2sSink Rust ABI parity");

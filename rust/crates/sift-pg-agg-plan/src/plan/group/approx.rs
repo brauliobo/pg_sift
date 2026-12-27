@@ -9,18 +9,18 @@ use sift_agg_vexpr::approx_ops::{
 };
 
 /// Classifies `approx_hash_kind` for `src/agg/approx.c`.
-pub extern "C" fn sift_rs_approx_hash_kind(typid: u32, coll_det_or_invalid: bool) -> c_int {
+pub fn sift_rs_approx_hash_kind(typid: u32, coll_det_or_invalid: bool) -> c_int {
     classify_approx_hash_kind(typid, coll_det_or_invalid)
 }
 
 /// Returns whether an `SVEC_I64` cell hashes via `i32` (`INT2`/`INT4`/`DATE`).
-pub extern "C" fn sift_rs_approx_i64_as_i32(typid: u32) -> bool {
+pub fn sift_rs_approx_i64_as_i32(typid: u32) -> bool {
     approx_i64_uses_i32_hash(typid)
 }
 
 /// Checks `sift_agg_agg_sketch` eligibility.
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn sift_rs_approx_sketch_ok(
+pub fn sift_rs_approx_sketch_ok(
     kind: u32,
     fclause: c_int,
     nxcols: c_int,
@@ -51,7 +51,7 @@ pub extern "C" fn sift_rs_approx_sketch_ok(
 }
 
 /// Checks `sift_approx_vec_ok` eligibility.
-pub extern "C" fn sift_rs_approx_vec_ok(
+pub fn sift_rs_approx_vec_ok(
     is_approx_trans: bool,
     sorted: bool,
     nargs: c_int,

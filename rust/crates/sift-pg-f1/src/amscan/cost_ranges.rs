@@ -94,7 +94,7 @@ use crate::amscan::pg_cost_paths::{sift_cpg_amcost_extract, sift_cpg_amcost_rang
 /// # Safety
 /// `startup_out` and `total_out` must be valid writable pointers.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_col_cost_combine(
+pub unsafe fn sift_rs_col_cost_combine(
     units: f64,
     kept: f64,
     nprobes: c_int,
@@ -188,7 +188,7 @@ pub unsafe extern "C" fn sift_rs_col_cost_combine(
 ///
 /// # Safety
 /// `set` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn sift_rs_range_meets_i64(
+pub unsafe fn sift_rs_range_meets_i64(
     lo: i64,
     hi: i64,
     set: *const i64,

@@ -793,7 +793,7 @@ pub unsafe fn sift_agg_group_exprs(q: *const c_void) -> *mut *mut c_void {
     u2p(unsafe { run_pg(0u64, || group_exprs_ptr(p2u(q))) })
 }
 
-pub unsafe extern "C" fn sift_agg_add_nulling_relids(
+pub unsafe fn sift_agg_add_nulling_relids(
     q: *mut c_void,
     target_rti: u32,
     added: *mut c_void,

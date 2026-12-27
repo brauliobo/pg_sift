@@ -25,12 +25,10 @@
 #include "utils/snapmgr.h"
 
 #include "bm25/ffi.h"
-#include "bm25/doc.h"
-#include "bm25/build/build.h"
-#include "core/parbuild.h"
+#include "core/scan_types.h"
 #include "core/spool.h"
 #include "storage/condition_variable.h"
-#include "table/dispatch.h"
+#include "table/ffi.h"
 #include "core/visibility/visibility.h"
 
 #define UNIQUE_PARTITIONS 8

@@ -5,7 +5,7 @@
 #include "col/col.h"
 #include "col/like/simd.h"
 #include "miscadmin.h"
-#include "col/am.h"
+#include "col/ffi.h"
 #include "core/scan_types.h"
 
 /* ---- lower(col) IN ('a', 'b', ...): ASCII case-folded set with non-ASCII fallback ---- */

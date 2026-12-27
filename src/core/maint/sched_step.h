@@ -19,7 +19,7 @@ typedef struct SiftMaintDiag
 extern SiftMaintDiag sift_maint_diag(void);
 extern int	sift_maint_collect_blockers(Relation rel, Datum *out);
 
-/* The workers of the queue that run or are about to (the workers of core/worker.h count them against sift.max_maint_workers too) */
+/* The workers of the queue that run or are about to (the workers of core/runtime.h count them against sift.max_maint_workers too) */
 extern int sift_maint_active_workers(void);
 extern PGDLLEXPORT void sift_maint_sched_worker_main(Datum main_arg);
 extern PGDLLEXPORT void sift_maint_sched_launcher_main(Datum main_arg);

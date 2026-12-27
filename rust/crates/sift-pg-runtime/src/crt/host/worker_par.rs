@@ -132,15 +132,15 @@ pub(crate) unsafe fn sift_r3_host_worker_nap_io(ms: i64) {
 
 // ---- Worker direct C-ABI exports & callbacks ----
 
-pub(crate) unsafe extern "C" fn sift_crt_worker_get_main(kind: c_int) -> CWorkerMainFn {
+pub(crate) unsafe fn sift_crt_worker_get_main(kind: c_int) -> CWorkerMainFn {
     sift_rs_r3_worker_get_main(kind)
 }
 
-pub(crate) extern "C" fn sift_crt_worker_started(slot: c_int, claim: u64, kind: c_int) {
+pub(crate) fn sift_crt_worker_started(slot: c_int, claim: u64, kind: c_int) {
     sift_rs_r3_worker_started(slot, claim, kind);
 }
 
-pub(crate) extern "C" fn sift_crt_worker_release_self() {
+pub(crate) fn sift_crt_worker_release_self() {
     sift_rs_r3_worker_release_self();
 }
 
@@ -284,7 +284,7 @@ pub(crate) unsafe fn sift_r3_host_par_launch_core(
     }
 }
 
-pub(crate) extern "C" fn sift_crt_par_members_exit() {
+pub(crate) fn sift_crt_par_members_exit() {
     sift_rs_r3_par_members_exit();
 }
 
@@ -475,19 +475,19 @@ pub(crate) unsafe fn sift_r3_host_ops_file_in_pending_deletes(loc: *const CRelFi
     unsafe { super::leaf_q_rt::ops_in_pend_del(loc.cast()) != 0 }
 }
 
-pub(crate) extern "C" fn sift_crt_dispatch_count() -> u64 {
+pub(crate) fn sift_crt_dispatch_count() -> u64 {
     sift_rs_r3_dispatch_count()
 }
 
-pub(crate) extern "C" fn sift_crt_dispatch_xact(ev: c_int, is_end: bool, is_pre_end: bool) {
+pub(crate) fn sift_crt_dispatch_xact(ev: c_int, is_end: bool, is_pre_end: bool) {
     sift_rs_r3_dispatch_xact(ev, is_end, is_pre_end);
 }
 
-pub(crate) extern "C" fn sift_crt_dispatch_subxact(ev: c_int, sub: u32, parent: u32) {
+pub(crate) fn sift_crt_dispatch_subxact(ev: c_int, sub: u32, parent: u32) {
     sift_rs_r3_dispatch_subxact(ev, sub, parent);
 }
 
-pub(crate) extern "C" fn sift_crt_dispatch_syscache(cacheid: c_int, hashval: u32) {
+pub(crate) fn sift_crt_dispatch_syscache(cacheid: c_int, hashval: u32) {
     sift_rs_r3_dispatch_syscache(cacheid, hashval);
 }
 
@@ -500,7 +500,7 @@ pub(crate) extern "C" fn sift_crt_ops_xact_files_end(is_abort: bool) {
     sift_rs_r3_ops_xact_files_end(is_abort);
 }
 
-pub(crate) extern "C" fn sift_crt_ops_subxact_files(is_abort: bool, sub: u32, parent: u32) {
+pub(crate) fn sift_crt_ops_subxact_files(is_abort: bool, sub: u32, parent: u32) {
     sift_rs_r3_ops_subxact_files(is_abort, sub, parent);
 }
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# test/bench_on/run.sh: the standalone harness of the header-only structure, built with ASan and UBSan and run: u64set (core/u64set.h)
+# test/bench_on/run.sh: the standalone harness of the header-only structure, built with ASan and UBSan and run: u64set (core/runtime.h)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 inc=$(pg_config --includedir-server)

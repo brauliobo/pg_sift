@@ -22,9 +22,9 @@
 #include "core/bounds.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/ffi.h"
-#include "core/maint/pace.h"
+#include "core/maint/maint.h"
 #include "core/maint/sched.h"
-#include "core/u64set.h"
+#include "core/runtime.h"
 #include "host_pg/ffi_pg.h"
 
 SiftStatus sift_f2_pg_ledger_has_src_try(const SiftDerivedLedger *prev, uint64 src_gen,

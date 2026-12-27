@@ -1,24 +1,15 @@
-/*
- * col/f2/journal.h - the key journal of a parent index of format major 2 (SIFT_PT_KEYJRNL = 46): the keys whose entry a transaction ended or whose table received a row, which tells a value
- * derived from the parent (the dimension map of a join) whether the parent still is what it was derived from (the rule of col/f1/conn/conn.h, whose verdicts and stamps this keeps).
- *
- * The metapage names a header page (jrnl_blk) that holds the lineage of the journal (the id of the file's journal: a rebuilt index has another), the first transaction id the records are
- * complete from (trim), the identities of the triggers that hear the table (witness) and the blocks of SIFT_KJ_SLOTS record pages. A record names a key (a CHG record: a version of the row of the
- * key was ended by the transaction) or counts rows no key names (an ADD record: the transaction inserted that many into the table, or ended versions of a row whose key is NULL). A transaction appends its records starting at the page its id hashes to and
- * spills across the other SIFT_KJ_SLOTS pages when a page fills (up to SIFT_KJ_SLOTS * SIFT_KJ_CAP records), in one logged record of generic WAL per page, when it is about to commit and before
- * it reads the journal; a transaction that aborts leaves records that no reader counts and that are compacted in place before any live slot is evicted. Only when all SIFT_KJ_SLOTS pages are full
- * of live records is the oldest slot emptied and its trim raised so a stamp older than that falls back to the join.
- */
 #ifndef SIFT_COL_F2_JOURNAL_H
 #define SIFT_COL_F2_JOURNAL_H
 
 #include "postgres.h"
-
 #include "access/htup.h"
 #include "utils/rel.h"
-
 #include "col/am/ffi.h"
 #include "core/page.h"
+#include "col/f2/meta.h"
+#include "host_pg/ffi_pg.h"
+#include "col/f2/portable.h"
+#include "core/f2/manifest/manifest.h"
 
 #define SIFT_KJ_SLOTS		16
 
@@ -128,4 +119,143 @@ extern SiftConnWhy sift_f2_journal_dirty(Relation heap, Relation index, const Si
 /* sift.check: the header and every record page are what they should be */
 extern void sift_f2_journal_check(Relation index);
 
-#endif							/* SIFT_COL_F2_JOURNAL_H */
+#define SIFT_TAIL_MOVE_BLOCKS	((UINT64_C(64) << 20) / BLCKSZ)
+
+typedef struct TailItem
+{
+	const SiftPartitionEntry *entry;	/* TAIL_PART */
+	bool		packed;
+	uint16		level;			/* TAIL_PART */
+	uint64		gen;			/* TAIL_PART, TAIL_SCOPE, TAIL_SCOPE_CHUNK */
+	int			scope_ord;		/* TAIL_SCOPE */
+	BlockNumber scope_header;	/* TAIL_SCOPE, TAIL_SCOPE_CHUNK */
+	uint32		inline_extents;
+	uint32		scope_slot;
+	uint64		scope_root_blocks;
+} TailItem;
+
+typedef struct SiftRehomeStats
+{
+	uint64		requests, windows, holders, peak_holders, pages, peak_pages, peak_bytes, peak_writes;
+	uint64		changes, advances, before, after, moved, cut, used, reusable;
+	uint64		key_advances, offset_advances, checkpoints, checkpoint_pages;
+	uint64		hits, reads, dirtied, written, wal, temp_read, temp_written;
+	const char *reason;
+} SiftRehomeStats;
+
+extern SiftRehomeStats sift_rehome_stats;
+
+typedef struct TailResume
+{
+	uint8		key[SIFT_BOUND_BYTES];
+	int			offset;
+	int			scope;
+	uint32		chunk;
+	int			limit;
+	uint64		blocks;
+	Size		budget;
+	Size		peak;
+	bool		directory_done;
+	bool		incomplete;
+	SiftPartitionEntry checkpoint;
+	uint64		prepared;
+} TailResume;
+
+typedef struct TailList
+{
+	SiftPartitionEntry entry;
+	BlockNumber	path_hi;
+	BlockNumber	highest;
+	SiftPartDesc *parts;
+	int			nparts;
+} TailList;
+
+/* The holders found: the spans and the items are kept in cx; what one holder is read with (its opened part, its extents) lives in scan until the next holder, so that the parts of the relation are not open together */
+typedef struct Tail
+{
+	TailResume *resume;
+	TailList   *lists;
+	int			nlists;
+	bool		complete;
+	MemoryContext cx;
+	MemoryContext scan;
+	BlockNumber high_water;
+	BlockNumber slab_lo;		/* the first block of the metadata slabs that end the file, high_water when none does */
+	bool		slab_pins;		/* slabs end the file and their pages in use do not fit in the free pages of the slabs below */
+	SiftTailSpan *span;
+	TailItem   *item;
+	SiftTailPart *part;			/* of each holder: what a move of the pieces of its stream needs */
+	int			n;
+	int			cap;
+} Tail;
+
+extern BlockNumber sift_tail_slab_run_start(Relation rel, BlockNumber high_water);
+
+extern Tail sift_tail_collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo, uint8 *key, TailResume *resume);
+
+#ifdef SIFT_TESTING
+
+#include "access/genam.h"
+#include "access/relation.h"
+#include "access/transam.h"
+#include "access/xact.h"
+#include "fmgr.h"
+#include "funcapi.h"
+#include "utils/array.h"
+#include "utils/builtins.h"
+#include "utils/jsonb.h"
+#include "utils/numeric.h"
+#include "utils/snapmgr.h"
+#include "utils/tuplestore.h"
+
+#include "col/f2/meta.h"
+#include "col/f2/compact/compact.h"
+#include "col/f2/del/delvec_delta.h"
+#include "col/f2/f2.h"
+#include "col/pg.h"
+#include "col/f2/l0/ffi.h"
+#include "col/f2/part/ffi.h"
+#include "col/f2/preagg/ffi.h"
+#include "core/runtime.h"
+#include "core/ffi.h"
+#include "core/f2/fsm/fsm.h"
+#include "core/quarantine/ffi.h"
+#include "core/page_io.h"
+
+#define F2_NCOLS 4
+
+extern Relation f2t_open_index(FunctionCallInfo fcinfo, int lockmode);
+extern Relation f2t_open_col_index(FunctionCallInfo fcinfo, int lockmode);
+extern Datum f2t_record_result(FunctionCallInfo fcinfo, Datum *values, bool *nulls);
+extern ReturnSetInfo *f2t_srf_begin(FunctionCallInfo fcinfo);
+extern void f2t_srf_put(ReturnSetInfo *rsi, Datum *values, bool *nulls);
+extern SiftPartDesc *f2t_find_parts(Relation rel, FunctionCallInfo fcinfo, int idarg, int loarg, int *n, SiftPartitionEntry *entry);
+extern SiftPartDesc *f2t_find_gen(SiftPartDesc *parts, int n, uint64 gen);
+extern uint64 f2t_tid(int64 base, int i);
+extern SiftPartSpec f2t_spec(bool preagg);
+extern void f2t_key(int64 v, uint8 *out);
+extern void f2t_check_compact_locks(Relation rel, uint64 part_id);
+extern const uint8 *f2t_arg_bound(FunctionCallInfo fcinfo, int n, uint8 *buf);
+extern uint64 *f2t_arg_gens(FunctionCallInfo fcinfo, int argno, int *ng);
+
+static inline void
+f2t_require_nonnull(FunctionCallInfo fcinfo, int argno, const char *what)
+{
+	if (PG_ARGISNULL(argno))
+		ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("sift: %s must not be null", what)));
+}
+
+static inline uint64 *
+f2t_compact_gens(Relation rel, FunctionCallInfo fcinfo, int *ng)
+{
+	if (sift_col_is_index(rel) && sift_col_format_major(rel) != SIFT_FORMAT2_MAJOR)
+		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+						errmsg("sift_col index \"%s\" is not in format major 2", RelationGetRelationName(rel)),
+						errhint("Run REINDEX INDEX to rebuild it in format major 2.")));
+	f2t_require_nonnull(fcinfo, 1, "part_id");
+	return f2t_arg_gens(fcinfo, 3, ng);
+}
+
+#endif							/* SIFT_TESTING */
+
+#endif	/* SIFT_COL_F2_JOURNAL_H */

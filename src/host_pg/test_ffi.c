@@ -9,7 +9,7 @@
  */
 #include "postgres.h"
 
-#include "agg/test_gucs.h"
+#include "agg/ffi.h"
 
 int			sift_agg_par_min_rows = 80000;
 
@@ -27,8 +27,8 @@ int			sift_agg_par_min_rows = 80000;
 #include "utils/builtins.h"
 #include "utils/memutils.h"
 
-#include "core/catname.h"
-#include "core/test_guc.h"
+#include "core/runtime.h"
+#include "core/ffi.h"
 #include "core/visibility/visibility.h"
 #include "host_pg/ffi_pg.h"
 
@@ -157,7 +157,7 @@ sift_test_rs_handle_abort(PG_FUNCTION_ARGS)
 	PG_RETURN_INT64((int64) (live == 0 && dropped > 0 ? (int64) dropped : -1));
 }
 
-/* ---- Aggregate testing GUCs & advisory gates (agg/test_gucs.h) ---- */
+/* ---- Aggregate testing GUCs & advisory gates (agg/ffi.h) ---- */
 
 static bool test_agg_wait;
 static int	test_item_gate;

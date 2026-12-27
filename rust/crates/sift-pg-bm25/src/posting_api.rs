@@ -593,7 +593,7 @@ pub unsafe fn sift_post_window_bound(c: *mut CSiftPostingCursor, i: u32) -> *con
 ///
 /// # Safety
 /// `c` must be valid.
-pub(crate) unsafe extern "C" fn sift_post_window_count(c: *const CSiftPostingCursor) -> u32 {
+pub(crate) unsafe fn sift_post_window_count(c: *const CSiftPostingCursor) -> u32 {
     // SAFETY: `c` is valid.
     unsafe {
         if (*c).stream.is_null() {
@@ -608,7 +608,7 @@ pub(crate) unsafe extern "C" fn sift_post_window_count(c: *const CSiftPostingCur
 ///
 /// # Safety
 /// `c` must be valid.
-pub(crate) unsafe extern "C" fn sift_post_window_max_bound(
+pub(crate) unsafe fn sift_post_window_max_bound(
     c: *const CSiftPostingCursor,
     win: u32,
 ) -> c_int {
@@ -824,7 +824,7 @@ pub unsafe extern "C" fn sift_post_cursor(c: *mut CSiftPostingCursor) -> *mut Si
 ///
 /// # Safety
 /// `c` must be valid.
-pub(crate) unsafe extern "C" fn sift_post_has_bmw128(c: *const CSiftPostingCursor) -> bool {
+pub(crate) unsafe fn sift_post_has_bmw128(c: *const CSiftPostingCursor) -> bool {
     // SAFETY: `c` is valid.
     unsafe { (*c).nbmw > 0 }
 }
@@ -833,7 +833,7 @@ pub(crate) unsafe extern "C" fn sift_post_has_bmw128(c: *const CSiftPostingCurso
 ///
 /// # Safety
 /// `c` must be valid.
-pub(crate) unsafe extern "C" fn sift_post_max_bound(c: *const CSiftPostingCursor) -> u8 {
+pub(crate) unsafe fn sift_post_max_bound(c: *const CSiftPostingCursor) -> u8 {
     // SAFETY: `c` is valid.
     unsafe { (*c).info.max_bound }
 }

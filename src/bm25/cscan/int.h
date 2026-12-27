@@ -6,21 +6,21 @@
 
 #include "utils/sortsupport.h"
 
-#include "bm25/eval/eval.h"
+#include "bm25/eval/int.h"
 #include "bm25/hitspill.h"
-#include "bm25/planner/planner.h"
+#include "bm25/ffi.h"
 
-typedef enum SiftColKind
+typedef enum SiftBm25ColKind
 {
 	COL_VAR,					/* heap column attno (0: whole row, < 0: system column) */
 	COL_SCORE,
 	COL_MAX_SCORE,
 	COL_COUNT
-} SiftColKind;
+} SiftBm25ColKind;
 
 typedef struct SiftCol
 {
-	SiftColKind kind;
+	SiftBm25ColKind kind;
 	int			attno;
 	int			gidx;			/* SIFT_MODE_COUNT: index into gcol[] for COL_VAR */
 } SiftCol;

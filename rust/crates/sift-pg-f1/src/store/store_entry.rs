@@ -90,8 +90,7 @@ pub unsafe fn sift_alloc_extent(
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_alloc_page(index: *mut c_void, ptype: u32, generation: u64) -> i32 {
+pub unsafe fn sift_alloc_page(index: *mut c_void, ptype: u32, generation: u64) -> i32 {
     unsafe {
         pg_rs_call_out(index, INVALID_BUFFER, |b, eb| {
             sift_rs_f1_alloc_page(index, ptype as u16, generation, b, eb)

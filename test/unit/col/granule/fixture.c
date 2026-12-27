@@ -10,7 +10,7 @@
 
 #include "col/ffi.h"
 #include "col/fsst.h"
-#include "col/granule/int.h"
+#include "col/granule/filter.h"
 #include "core/testrng.h"
 #include "fixture.h"
 

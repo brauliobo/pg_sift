@@ -10,7 +10,10 @@
 #include "nodes/execnodes.h"
 #include "utils/rel.h"
 #include "utils/tuplesort.h"
-#include "col/f2/cache.h"
+#include "col/f2/meta.h"
+#include "utils/memutils.h"
+#include "col/granule/granule.h"
+#include "core/hash.h"
 
 #define SIFT_UNIQ_SHM_STRIPES	256
 #define SIFT_UNIQ_SHM_BUCKETS	65536
@@ -49,4 +52,18 @@ struct StageSliceCursor;
 
 extern bool sift_f2_unique_order_matches(Relation index, const struct SiftF2Rel *f);
 
-#endif
+typedef struct SiftUniqFilterHdr
+{
+	uint32		magic;
+	uint16		version;
+	uint8		nprobes;
+	uint8		flags;
+	uint32		nblocks;
+	uint32		nkeys;
+} SiftUniqFilterHdr;
+
+StaticAssertDecl(sizeof(SiftUniqFilterHdr) == 16, "SiftUniqFilterHdr must be 16 bytes");
+
+typedef struct SiftUniqFilterBuild SiftUniqFilterBuild;
+
+#endif	/* SIFT_COL_F2_UNIQ_FFI_H */

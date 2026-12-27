@@ -1,6 +1,6 @@
 /*
  * col/am/format_ops.h - the column access method by on-disk format: the callbacks PostgreSQL calls and the transaction hooks, one table per format major.
- * col/am/am.c is the only handler; it resolves the table of a relation once (the format major of its block 0, core/meta_peek.h, kept in its relcache entry)
+ * col/am/am.c is the only handler; it resolves the table of a relation once (the format major of its block 0, core/ffi.h, kept in its relcache entry)
  * and of a scan once (its first field), so a callback is one pointer load away from its format. A format's files include no file of another format.
  */
 #ifndef SIFT_COL_FORMAT_OPS_H

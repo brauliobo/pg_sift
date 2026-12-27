@@ -5,9 +5,9 @@
 #ifndef SIFT_COL_MAINT_INT_H
 #define SIFT_COL_MAINT_INT_H
 
-#include "col/f1/build.h"
+#include "col/f1/ffi.h"
 #include "col/f1/conn/conn.h"
-#include "col/scope/scope.h"
+#include "col/scope/ffi.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
 #include "core/ffi.h"
@@ -47,7 +47,7 @@ struct SiftScopeFill;
 
 extern void	maint_vacuum_log(IndexVacuumInfo *info);
 
-/* col/f1/maint/dvfold.c: the deletion records of the tombstone log (core/f1/tomb/dv.h) in VACUUM, the fold and the steps that replace segments */
+/* col/f1/maint/dvfold.c: the deletion records of the tombstone log (core/f1/tomb/tomb.h) in VACUUM, the fold and the steps that replace segments */
 typedef struct DvSettle DvSettle;
 extern DvSettle *sift_col_dv_settle_begin(Relation index);
 /* May the record (its slots, n of them) leave the log: its transaction aborted, its segment is gone, or every row it names is cleared */

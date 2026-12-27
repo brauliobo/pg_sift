@@ -20,20 +20,18 @@
 #include "utils/tuplesort.h"
 #include "utils/typcache.h"
 #include "col/am/ffi.h"
-#include "col/am/int.h"
-#include "col/api/ident.h"
+#include "col/api/predicate.h"
 #include "col/ffi.h"
 #include "col/f1/conn/conn.h"
 #include "col/f1/maint/int.h"
 #include "col/hll.h"
-#include "col/track_hear.h"
 #include "core/bounds.h"
 #include "core/cachebudget.h"
 #include "core/ffi.h"
 #include "core/f1/dirchain/dirchain.h"
 #include "core/maint/ffi.h"
 #include "core/ring.h"
-#include "table/f1/table.h"
+#include "table/f1/ffi.h"
 #ifdef SIFT_TESTING
 extern Datum sift_rs_test_col_sections(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(sift_test_col_sections);

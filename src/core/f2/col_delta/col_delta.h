@@ -1,26 +1,16 @@
-/* The record, snapshot overlay and transaction stage shared by column indexes and tables.
- *
- * A page: the 64 bytes of SiftColDeltaPageData at the start of its payload, then the records, oldest first, each a multiple of 8 bytes. A record: SiftColDeltaEntryHdr, then for each
- * changed column SiftColDeltaColHdr and its value. The pages of a chain are linked newest to oldest (prev_blk) and only the newest is ever written; a page is never changed once a
- * newer one exists. The partition's SiftColDeltaAnchor (core/f2/col_delta_anchor.h) names the newest page.
- */
 #ifndef SIFT_CORE_F2_COL_DELTA_H
 #define SIFT_CORE_F2_COL_DELTA_H
 
 #include "postgres.h"
 #include "core/bounds.h"
-#include "core/cache_lru.h"
-
+#include "core/runtime.h"
 #include "access/tableam.h"
 #include "access/transam.h"
-
-#include "col/f2/sink/sink.h"
+#include "col/f2/sink/ext.h"
 #include "col/f2/rowbuf/rowbuf.h"
-#include "core/f2/col_delta_anchor.h"
-#include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
+#include "core/f2/manifest/manifest.h"
 #include "core/varint.h"
-#include "core/xid_cache.h"
 #include "col/f2/gbuf/gbuf.h"
 
 #define SIFT_COL_DELTA_MAX_COLS_PER_REC	32		/* the changed columns of a sift_table record */
@@ -442,4 +432,89 @@ struct SiftColDeltaStage;
 extern int64 sift_col_delta_patch_bits(const SiftColDeltaPatch *p);
 struct SiftGranuleColDigest;
 
-#endif
+#define SIFT_CDENT_FLAG_BATCH			(UINT8_C(1) << 7)	/* the record holds the rows of a run, see above */
+
+/* ---- reading: the rows of a stretch of a page, as the records they were ---- */
+
+typedef struct SiftColDeltaRecs
+{
+	const uint8 *p;				/* the next record of the page */
+	const uint8 *end;
+	const uint8 *rows;			/* the batch being read: where its next row starts, NULL when none */
+	const uint8 *rows_end;
+	SiftColDeltaEntryHdr bh;	/* its header */
+	uint32		left;			/* its rows left */
+	uint32		prev_ord;
+	uint64		prev_tid;
+	int			ncols;
+	int16		attnum[SIFT_COL_DELTA_MAX_COLS_PER_REC];
+	uint8		cflags[SIFT_COL_DELTA_MAX_COLS_PER_REC];	/* SIFT_CDCOL_PACK_FLAGS of each column */
+	int64		prev_i[SIFT_COL_DELTA_MAX_COLS_PER_REC];
+	const uint8 *prev_s[SIFT_COL_DELTA_MAX_COLS_PER_REC];	/* the string of the row before, with its length */
+	uint16		prev_slen[SIFT_COL_DELTA_MAX_COLS_PER_REC];
+	SiftColDeltaCol cols[SIFT_COL_DELTA_MAX_COLS_PER_REC];	/* the columns of the row of the batch last read */
+	bool		hdrs_only;		/* the rows of a batch come as their headers, with no record */
+	uint8		buf[SIFT_COL_DELTA_MAX_REC_BYTES];	/* the record of a row of a batch, until the next */
+} SiftColDeltaRecs;
+
+/* The records in [p, end), whole records of a page */
+extern void sift_col_delta_recs_init(SiftColDeltaRecs *it, const uint8 *p, const uint8 *end);
+
+/* A batch row has a header (rec_bytes of its batch) and a NULL record. Decode its columns with sift_col_delta_recs_patch. */
+extern void sift_col_delta_recs_init_hdrs(SiftColDeltaRecs *it, const uint8 *p, const uint8 *end);
+
+typedef struct SiftColDeltaMove
+{
+	uint64		part_gen;
+	uint64		new_tid;
+	uint32		granule_id;
+	uint16		row_ordinal;
+} SiftColDeltaMove;
+
+/*
+ * Decode the first-patch row move (SIFT_CD_ATT_TID_REMAP) of a record, if any.
+ * Accepts an iterator (rec == NULL for header-only batch rows) or raw staged
+ * record bytes (it == NULL, rec != NULL).
+ */
+extern bool sift_col_delta_decode_move(const SiftColDeltaRecs *it, const uint8 *rec,
+									   const SiftColDeltaEntryHdr *h, SiftColDeltaMove *out);
+
+/* The next record (the row of a batch as a record of its own, valid until the next call) and its header; false when there is none */
+extern bool sift_col_delta_recs_next(SiftColDeltaRecs *it, const uint8 **rec, SiftColDeltaEntryHdr *h);
+
+/* The rows a record holds: 1 for a record of one row */
+extern uint32 sift_col_delta_rec_rows(const uint8 *rec);
+
+/* Check a batch record and, when requested, collect its row and column blooms. */
+extern const char *sift_col_delta_batch_check(const uint8 *rec, uint32 avail, SiftColDeltaBatch *summary);
+
+/* ---- writing: the records that are alike as the batch they make ---- */
+
+typedef struct SiftColDeltaRun
+{
+	uint32		nrows;
+	uint32		nbytes;			/* of the rows */
+	uint32		prev_ord;
+	uint64		prev_tid;
+	SiftColDeltaEntryHdr first;	/* the header of the first row */
+	int16		attnum[SIFT_COL_DELTA_MAX_COLS_PER_REC];
+	uint8		cflags[SIFT_COL_DELTA_MAX_COLS_PER_REC];
+	int64		prev_i[SIFT_COL_DELTA_MAX_COLS_PER_REC];
+	int32		prev_soff[SIFT_COL_DELTA_MAX_COLS_PER_REC];	/* where in rows the string of the row before starts, -1 for none */
+	uint16		prev_slen[SIFT_COL_DELTA_MAX_COLS_PER_REC];
+	uint8		rows[SIFT_COL_DELTA_MAX_REC_BYTES];
+	uint8		single[SIFT_COL_DELTA_MAX_REC_BYTES];	/* the first record as it came, for a run of one */
+} SiftColDeltaRun;
+
+extern void sift_col_delta_run_init(SiftColDeltaRun *r);
+
+/*
+ * The record (one row) goes on: it joins the run when it is alike (the same part, granule, writer, flags, columns, and nulls) and the run has the room, else the run is written to out as one
+ * record, and the record starts the next run or, when it cannot be a row of a batch, is written to out as it is. Returns the bytes written to out, at most two records of
+ * SIFT_COL_DELTA_MAX_REC_BYTES each. rec NULL: the run is written, whatever it holds.
+ */
+extern uint32 sift_col_delta_run_feed(SiftColDeltaRun *r, const uint8 *rec, uint8 *out);
+
+#define SIFT_COL_DELTA_RUN_OUT_BYTES	(2 * SIFT_COL_DELTA_MAX_REC_BYTES)
+
+#endif	/* SIFT_CORE_F2_COL_DELTA_H */

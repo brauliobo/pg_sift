@@ -3,7 +3,7 @@
 #define SIFT_HOST_PG_AGG_PLAN_PG_H
 
 #include "host_pg/ffi_pg.h"
-#include "agg/stats.h"
+#include "agg/ffi.h"
 
 #ifndef SIFT_U64_PTR
 #define SIFT_U64_PTR(p) ((uint64) (uintptr_t) (p))

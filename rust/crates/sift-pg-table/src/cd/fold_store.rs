@@ -81,8 +81,7 @@ impl FoldSpillBackend for PgFoldSpill {
 type PgFoldStore = FoldBTree<PgFoldSpill>;
 
 /// Allocates a new Rust-backed `FoldBTree` handle sized from `SIFT_BUDGET_MAINT_MEM as u8`.
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_rs_fold_store_new() -> *mut c_void {
+pub fn sift_rs_fold_store_new() -> *mut c_void {
     // SAFETY: queries maintenance memory budget.
     let slice = unsafe { sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 1, 1) } / 16;
     let cap = (slice / SIFT_RS_BLCKSZ).clamp(1, 256) as u32;
@@ -99,8 +98,7 @@ pub extern "C" fn sift_rs_fold_store_new() -> *mut c_void {
 ///
 /// # Safety
 /// `ptr` must be null or a live fold store; the outputs must be writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_fold_store_visits(
+pub unsafe fn sift_rs_fold_store_visits(
     ptr: *const c_void,
     searches: *mut u64,
     splits: *mut u64,
@@ -116,8 +114,7 @@ pub unsafe extern "C" fn sift_rs_fold_store_visits(
 ///
 /// # Safety
 /// `ptr` must be null or returned by `sift_rs_fold_store_new` and not yet freed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_fold_store_free(ptr: *mut c_void) {
+pub unsafe fn sift_rs_fold_store_free(ptr: *mut c_void) {
     if !ptr.is_null() {
         // SAFETY: `ptr` was allocated by `Box::into_raw` in `sift_rs_fold_store_new`.
         let _ = unsafe { Box::from_raw(ptr.cast::<PgFoldStore>()) };

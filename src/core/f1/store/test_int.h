@@ -18,9 +18,9 @@
 #include "utils/timestamp.h"
 
 #include "core/maint/maint.h"
-#include "core/f1/dirpart.h"
+#include "core/f1/lane.h"
 #include "core/f1/store/store.h"
-#include "core/sql/sql.h"
+#include "core/sql/inspect_ops.h"
 
 #define MAINT_LOCK(index, mode)	LockPage(index, SIFT_MAINT_LOCK_BLKNO, mode)
 #define MAINT_UNLOCK(index, mode) UnlockPage(index, SIFT_MAINT_LOCK_BLKNO, mode)

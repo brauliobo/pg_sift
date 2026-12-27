@@ -377,7 +377,7 @@ struct CRefusalNoteView {
     normal_cost: f64,
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_explain_print_refusals(
+pub(crate) unsafe fn sift_crt_explain_print_refusals(
     es: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -646,7 +646,7 @@ pub unsafe extern "C" fn sift_owner_sql(rel: u32, q: *const c_void) {
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_scope_refresh_as_owner(
+pub(crate) unsafe fn sift_crt_scope_refresh_as_owner(
     fcinfo: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -657,7 +657,7 @@ pub(crate) unsafe extern "C" fn sift_crt_scope_refresh_as_owner(
     st
 }
 
-pub(crate) extern "C" fn sift_crt_in_follow_refresh() -> bool {
+pub(crate) fn sift_crt_in_follow_refresh() -> bool {
     sift_rs_r3_follow_is_refreshing()
 }
 
@@ -761,7 +761,7 @@ pub(crate) unsafe extern "C" fn sift_crt_limits_parse(
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn sift_crt_limits_assign(
+pub(crate) unsafe fn sift_crt_limits_assign(
     ov: *const i64,
     defs: *const i64,
     eff: *mut i64,
@@ -781,7 +781,7 @@ struct CLimitTableInfo {
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn sift_crt_test_limits(
+pub(crate) unsafe fn sift_crt_test_limits(
     fcinfo: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

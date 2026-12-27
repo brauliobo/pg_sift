@@ -6,7 +6,7 @@
 
 #include <time.h>
 
-#include "core/par/pool.h"
+#include "core/par/ffi.h"
 #include "data.h"
 #include "dist.h"
 #include "host.h"

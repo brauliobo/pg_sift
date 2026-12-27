@@ -2,7 +2,7 @@
 #define SIFT_PRED_PRIOR_H
 
 #include "col/col.h"
-#include "col/f2/stats.h"
+#include "col/f2/portable.h"
 
 typedef struct SiftPredPrior
 {

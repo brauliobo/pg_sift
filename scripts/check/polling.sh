@@ -25,11 +25,11 @@ if [[ ${1:-} == --selftest ]]; then
 	printf 'void f(void)\n{\n\tsift_nap(100);\n\tpg_usleep(10);\n}\n' >"$t/src/fixture/b.c"
 	printf 'void f(void)\n{\n\tWaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT, 1, 0);\n\tWaitLatch(MyLatch, WL_LATCH_SET, 0, 0);\n}\n' >"$t/src/fixture/c.c"
 	printf 'void f(void)\n{\n\t/* pg_usleep(5) is not taken */\n\tpg_usleep(7);\n}\n' >"$t/src/fixture/d_test.c"
-	printf 'sift_wait(SIFT_WAIT_NAP, 1);\n' >"$t/src/core/f2/manifest/int.h"
+	printf 'sift_wait(SIFT_WAIT_NAP, 1);\n' >"$t/src/core/f2/manifest/ffi.h"
 	printf 'src/fixture/b.c\tsift_nap(100)\tpolls a thing\n' >"$t/$allow"
 	git -C "$t" add -A
 	out=$(check "$t")
-	for want in 'src/core/f2/manifest/int.h:1' 'src/fixture/a.c:3' 'src/fixture/b.c:4' 'src/fixture/c.c:3'; do grep -q "$want" <<<"$out" || { echo "selftest: $want was not refused: $out"; exit 1; }; done
+	for want in 'src/core/f2/manifest/ffi.h:1' 'src/fixture/a.c:3' 'src/fixture/b.c:4' 'src/fixture/c.c:3'; do grep -q "$want" <<<"$out" || { echo "selftest: $want was not refused: $out"; exit 1; }; done
 	if grep -qE 'src/fixture/b.c:3|src/fixture/c.c:4|d_test' <<<"$out"; then echo "selftest: an allowed, untimed or test wait was refused: $out"; exit 1; fi
 	echo "check-polling selftest ok"
 	exit 0

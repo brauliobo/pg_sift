@@ -5,9 +5,8 @@
  */
 #include "postgres.h"
 
-#include "col/f2/preagg/am.h"
-#include "col/f2/preagg/cost_synopsis.h"
-#include "col/f2/preagg/family_meta.h"
+#include "col/f2/preagg/storage.h"
+#include "col/f2/preagg/ffi.h"
 #include "core/page_io.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"

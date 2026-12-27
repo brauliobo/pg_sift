@@ -397,7 +397,7 @@ pub unsafe fn sift_rs_par_ts_shape(
 ///
 /// # Safety
 /// `sp` must be valid.
-pub unsafe extern "C" fn sift_agg_tseries_wanted(sp: *const CSiftAggSpec) -> bool {
+pub unsafe fn sift_agg_tseries_wanted(sp: *const CSiftAggSpec) -> bool {
     let mut sh = core::mem::MaybeUninit::<CSiftTsShapeFull>::zeroed();
     let mut leaves = [0; SIFT_TS_LEAVES_MAX];
     let mut nl: c_int = 0;

@@ -81,7 +81,7 @@ extern void sift_preagg_gran_read_projected(Relation rel, const SiftPreaggPart *
 extern void sift_preagg_gran_read_projected_owned(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g,
 												  const struct SiftPreaggReadSpec *spec, SiftPreaggGran *out);
 
-#include "core/reads.h"
+#include "core/runtime.h"
 
 /* The bytes of the set of distinct values a reference names */
 extern uint8 *sift_preagg_dist_span_read(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len);

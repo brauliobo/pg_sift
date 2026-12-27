@@ -11,11 +11,11 @@
 #include "col/f2/store/store.h"
 #include "utils/rel.h"
 #include "utils/snapshot.h"
-#include "col/f2/cache.h"
-#include "col/f2/sink/sink.h"
+#include "col/f2/meta.h"
+#include "col/f2/sink/ext.h"
 #include "col/f2/del/pend.h"
-#include "col/f2/vacuum/vm.h"
-#include "core/f2/vis.h"
+#include "col/f2/vacuum/ffi.h"
+#include "core/f2/ffi.h"
 
 extern const CustomPathMethods sift_agg_proj_sort_path_methods;
 
@@ -138,7 +138,7 @@ extern uint64 *sift_agg_proj_served_gens(const SiftAggProjCtx *c, const SiftAggP
 
 /*
  * Whether the row at tid is visible in the relation (a HOT chain followed from its root) and, when quals, satisfies the statement's quals: for a row whose cells cannot judge them. guard: the
- * base part of the row, whose visibility map is trusted while the part is current (core/f2/vis.h); NULL for a row of no base part, which the heap decides
+ * base part of the row, whose visibility map is trusted while the part is current (core/f2/ffi.h); NULL for a row of no base part, which the heap decides
  */
 typedef bool (*SiftAggSortVetFn) (void *arg, SiftVisF2Guard *guard, uint64 tid, bool quals);
 

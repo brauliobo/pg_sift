@@ -554,8 +554,7 @@ pub(crate) unsafe fn sift_r3_f2_ambuildempty(
     })
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_build_note_tiny(bs: *mut c_void, tiny: bool) {
+pub unsafe fn sift_f2_build_note_tiny(bs: *mut c_void, tiny: bool) {
     unsafe { sift_r3_f2_build_note_tiny(bs, tiny) };
 }
 

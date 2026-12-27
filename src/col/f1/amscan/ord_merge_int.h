@@ -1,13 +1,23 @@
-/*
- * col/f1/amscan/ord_merge_int.h - the cursors and the state of the merge of the global order (col/f1/amscan/ord_merge.c), shared with the cursors that read a second order group after group (col/f1/amscan/ord_merge_group.c).
- */
 #ifndef SIFT_COL_F1_AMSCAN_ORD_MERGE_INT_H
 #define SIFT_COL_F1_AMSCAN_ORD_MERGE_INT_H
 
 #include "postgres.h"
-
+#include "storage/itemptr.h"
+#include "col/col.h"
 #include "col/f1/gorder/gorder.h"
-#include "col/f1/amscan/ord_merge.h"
+#include "col/f1/portable.h"
+#include "col/am/ffi.h"
+
+typedef struct SiftOrdMerge SiftOrdMerge;
+
+/* An entry sift_ordm_skip took off the front that the heap has to confirm: the address, and its key when the block has it exactly (check) */
+typedef struct SiftOrdPend
+{
+	uint64		tid;
+	int64		key;
+	bool		check;
+	int			cur;			/* a text key: the source of the entry, whose string the key is the rank of (sift_ordm_pend_str) */
+} SiftOrdPend;
 
 /* A cursor over one source: the entries in the order of the scan, one chunk decoded at a time */
 typedef struct OrdMergeCur
@@ -85,4 +95,56 @@ struct SiftOrdMerge
 	MemoryContextCallback release;
 };
 
-#endif
+typedef struct ColScanOpaque
+{
+	SiftColScanHeader hdr;		/* first: the routing of the scan callbacks (col/am/format_ops.h) */
+	MemoryContext cxt;
+	MemoryContext batch;		/* the values of the unit being returned */
+	MemoryContext scx;			/* the source, which a rescan keeps for the next probe while the snapshot and the segments are the same (col_scan_source) */
+	Relation	heap;
+	int64		dirty_rows;		/* the rows of units with a dead row that the ordered sources read (the other source keeps its own count): counted in sift.stats */
+	SiftColSource *src;
+	Snapshot	ssnap;			/* the snapshot the source was opened with, and the flags */
+	uint32		sflags;
+	SiftColPred *preds;
+	SiftKeyRange keys;			/* the keys the predicates confine the scan to, when they do (col_scan_begin) */
+	int			npreds;
+	bool		started;
+	bool		unsat;			/* a key no row can satisfy */
+	bool		recheck;
+	int		   *first;			/* first[attno]: the leaf of attribute attno */
+	int			natts;
+	SiftColDef *defs;
+	uint32		n,				/* the rows of the unit */
+				pos,
+				cap;
+	ItemPointerData *tids;
+	ItemPointerData *dtids;		/* the rows a point directory of heap addresses lists, returned before the units' (no unit read for them) */
+	uint32		ndtids;
+	ItemPointerData *ltids;		/* the addresses of the lookup handed over as the scan asks (SIFT_COLO_POINT_LAZY), nlazy of them in the last chunk; NULL once all are */
+	uint32		nlazy;
+	Datum	   *vals;			/* n * natts, only when the executor wants index tuples */
+	bool	   *nulls;
+	IndexTuple	itup;
+	bool		project;		/* an index-only scan forms its tuples from the columns of want (the attribute numbers of the index the plan reads) only (sift_col_ioss_want) */
+	Bitmapset  *want;
+	bool		ordered;		/* the plan wants the rows in the order of the first column, in the direction of the scan (ordered.c) */
+	bool		ordpair;		/* ... in the order of the first and the second column (ordered: set as well) */
+	IndexFetchTableData *fetch;	/* the heap, for a string the index could not keep (an overflow value) */
+	TupleTableSlot *slot;
+	/*
+	 * The index tuple of every row of an index-only scan whose returned columns are all fixed-size and by value is one tuple, formed once (the other columns NULL),
+	 * whose values are replaced for each row: nothing is allocated or formed for a row. fast: 0 not decided, 1 yes, -1 no.
+	 */
+	int			fast;
+	IndexTuple	ftup;
+	int			nfast;			/* the returned columns: attribute, offset in the tuple, vector of the unit being returned */
+	int			fatt[INDEX_MAX_KEYS];
+	uint16		foff[INDEX_MAX_KEYS];
+	SiftColVec	fvec[INDEX_MAX_KEYS];
+	bool		funit;			/* the unit being returned is in fvec (no NULL-valued overflow in it) */
+	struct ColOrd *ord;			/* an index-only scan in the order of the first column (ordered.c) */
+	struct SiftTombLog *log;	/* the tombstone log of an index with track_changes, as of the start of the scan, when the snapshot is an MVCC one and the log has entries (amscan.c, col_tomb_hides) */
+} ColScanOpaque;
+
+#endif	/* SIFT_COL_F1_AMSCAN_ORD_MERGE_INT_H */

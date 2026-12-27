@@ -362,7 +362,7 @@ pub(crate) fn sift_tid_dyn_slot(slot: i32) -> *mut CShmTidLease {
 
 /// # Safety
 /// `loc` and `floor` must be valid.
-pub unsafe extern "C" fn sift_tid_dyn_scan_floor(
+pub unsafe fn sift_tid_dyn_scan_floor(
     sh: u32,
     loc: *const RelFileLocator,
     floor: *mut u64,

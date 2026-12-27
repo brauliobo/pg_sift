@@ -27,14 +27,12 @@
 #include "postgres.h"
 
 #include "datatype/timestamp.h"
-#include "core/maint/history.h"
-#include "core/maint/refresh.h"
+#include "core/maint/maint.h"
 #include "core/range.h"
 #include "core/ring.h"
 #include "port/atomics.h"
 
 #include "core/limits.h"
-#include "core/maint/pace.h"
 #include "core/shm/port.h"
 
 #ifdef SIFT_SHM_STANDALONE
@@ -533,7 +531,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftMaintShmem
 	SiftMaintCoalesced coalesced[SIFT_MAINT_COALESCED_SHARDS];	/* the requests a queued request already covers, counted without the lock */
 	SiftMaintWorkerSlot worker[SIFT_MAINT_MAX_WORKERS];
 	uint8		pad3[PG_CACHE_LINE_SIZE];
-	SiftStandbyHorizon horizon;		/* the primary's horizon as it was a minute ago: what a maintenance pass strips at (core/maint/pace.h) */
+	SiftStandbyHorizon horizon;		/* the primary's horizon as it was a minute ago: what a maintenance pass strips at (core/maint/maint.h) */
 	uint8		pad4[3 * PG_CACHE_LINE_SIZE - sizeof(SiftStandbyHorizon)];
 	pg_atomic_uint32 heat[SIFT_MAINT_HEAT];	/* reads of a relation, sampled 1 in 128 */
 	uint32		khash[SIFT_MAINT_SLOTS];	/* 0 for a free slot: the dedup scan reads 2 kB, not 64 kB */
@@ -726,7 +724,7 @@ typedef struct SiftMaintHost
 	void		(*pace) (SiftPacerTier tier);		/* the pacer: the worker sleeps what the load of the clients asks of the tier of the step it ended */
 	int			(*bgworkers_in_use) (void);
 	int			(*effective_max) (SiftMaintShmem *m);	/* the cap on workers now, asked only when a worker is to be started; NULL: sift.max_maint_workers */
-	int			(*other_workers) (void);			/* the workers of the other pool of the server (core/worker.h): sift.max_maint_workers counts them with these */
+	int			(*other_workers) (void);			/* the workers of the other pool of the server (core/runtime.h): sift.max_maint_workers counts them with these */
 } SiftMaintHost;
 
 typedef SiftMaintStep (*SiftMaintStepFn) (const SiftMaintClaim *claim, void *arg);

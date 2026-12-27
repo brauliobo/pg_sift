@@ -4,7 +4,7 @@
 #include "postgres.h"
 #include "agg/engine.h"
 #include "nodes/primnodes.h"
-#include "agg/vexpr.h"
+#include "agg/ext.h"
 #include "agg/window.h"
 #include "nodes/extensible.h"
 #include "nodes/pathnodes.h"

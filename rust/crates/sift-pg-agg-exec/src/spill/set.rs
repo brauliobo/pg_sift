@@ -487,7 +487,7 @@ pub unsafe fn sift_rs_spill_total_bytes(p: *const c_void) -> u64 {
 ///
 /// # Safety
 /// `p` must be null or a valid `RsSpillSet` handle.
-pub unsafe extern "C" fn sift_rs_spill_stage_bytes(p: *const c_void) -> u64 {
+pub unsafe fn sift_rs_spill_stage_bytes(p: *const c_void) -> u64 {
     if p.is_null() {
         return 0;
     }

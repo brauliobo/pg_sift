@@ -1,23 +1,132 @@
-/*
- * col/f2/del/delvec_delta.h - the deletion vector with an in-place delta tail and a palette of deleters, and the codec of the vector.
- *
- * SIFT_DV_FLAG_DELTA_TAIL: a one-page vector whose deleters are not settled takes the rows of a later DELETE where it ends, as SiftDvDeltaChunkHdr chunks past its base, in a
- * record of generic WAL that carries the chunks and a few header words: no new extent, no manifest commit. h->pad is the length of the base; the checksum covers the base only, with
- * the header words that appends change (xid_max, ndead_total, stream_len, pad) read as zero. The vector is rewritten whole (copy on write, one commit for all the parts of a
- * statement) when the page is full, when the deleters settle, and before a compaction counts its dead rows.
- *
- * SIFT_DVG_RLE_XMAX: a granule with 2 to 32 different deleters keeps them once, 8 bytes each, and a byte for each dead row that names its own, where it kept 8 bytes for each row.
- */
 #ifndef SIFT_DELVEC_DELTA_H
 #define SIFT_DELVEC_DELTA_H
 
 #include "core/host.h"
-
-#include "col/f2/del/delvec.h"
+#include "utils/snapshot.h"
+#include "col/granule/granule.h"
+#include "core/extent.h"
+#include "col/f2/l0/ffi.h"
+#include "col/f2/del/pend.h"
 #include "col/f2/part/format.h"
 #include "core/f2/fsm/ffi.h"
 #include "core/f2/manifest/manifest.h"
-#include "core/xid_cache.h"
+#include "core/runtime.h"
+
+#define SIFT_DV_ARRAY_MAX		512
+
+#define SIFT_DV_FLAG_DELTA_TAIL	(UINT16_C(1) << 3)	/* the vector has chunks past its base: h->pad is the length of the base (col/f2/del/delvec_delta.h) */
+
+typedef struct SiftDvHeaderData
+{
+	uint32		magic;
+	uint16		version;
+	uint16		flags;
+	uint32		crc32c;			/* over the stream from byte 12 */
+	uint32		ngranules;
+	uint64		part_gen;
+	uint64		dv_gen;
+	FullTransactionId xid_min;
+	FullTransactionId xid_max;
+	uint64		ndead_total;
+	uint32		ndirty_granules;
+	uint32		stream_len;		/* the bytes of the whole vector */
+	uint32		nextents;		/* 1: the vector is one extent */
+	uint32		pad;
+} SiftDvHeaderData;
+
+StaticAssertDecl(sizeof(SiftDvHeaderData) == 72, "SiftDvHeaderData must be 72 bytes");
+
+typedef struct SiftDvCoverage
+{
+	uint32		nwords;
+	uint32		bitmap_crc;
+	uint32		entries_off;
+	uint32		coverage_flags;
+} SiftDvCoverage;
+
+StaticAssertDecl(sizeof(SiftDvCoverage) == 16, "SiftDvCoverage must be 16 bytes");
+
+typedef struct SiftDvGranuleEntry
+{
+	uint32		granule_id;
+	uint16		kind;
+	uint16		ndead;
+	uint32		payload_off;
+	uint32		xmax_off;		/* the (xmax, cmax) of each dead row in row order (of the granule once with SIFT_DVG_SINGLE_XMAX), or 0 */
+	FullTransactionId xid_max;
+} SiftDvGranuleEntry;
+
+StaticAssertDecl(sizeof(SiftDvGranuleEntry) == 24, "SiftDvGranuleEntry must be 24 bytes");
+
+typedef struct SiftDvXmaxEntry
+{
+	TransactionId xmax;
+	CommandId	cmax;
+} SiftDvXmaxEntry;
+
+StaticAssertDecl(sizeof(SiftDvXmaxEntry) == 8, "SiftDvXmaxEntry must be 8 bytes");
+
+/* The dead rows of one granule in memory, ascending */
+typedef struct SiftDvGran
+{
+	uint32		granule_id;
+	uint16		granule_rows;
+	int			ndead;
+	uint16	   *rows;
+	SiftDvXmaxEntry *xmax;		/* parallel to rows */
+	FullTransactionId xid_max;	/* the greatest deleter it keeps (invalid when it keeps none) */
+} SiftDvGran;
+
+typedef struct SiftDv
+{
+	uint64		part_gen;
+	uint64		dv_gen;
+	uint32		ngranules;
+	int			ndirty;
+	uint16		stream_flags;
+	FullTransactionId stream_xid_max;
+	SiftDvGran *gran;			/* ascending granule_id */
+} SiftDv;
+
+/* Whether the snapshot xc stands for sees a deletion of the row (xc NULL: any deletion it keeps) */
+
+#define SIFT_DV_MASK_WORDS		(SIFT_GRANULE_ROWS / 64)
+
+/*
+ * Fills the 128 words (1024 bytes, 64-byte aligned) of a bitmap with the deletions of the granule that the snapshot sees (snap NULL: every one) and returns how many; 0 tells the
+ * caller to pass no mask. A settled vector (no deleter kept) is a plain copy of its rows with no read of the clog.
+ */
+extern uint16 sift_dv_mask64(const SiftDvGran *g, Snapshot snap, uint64 *words128);
+
+/* The rows of the granule whose deletion the snapshot sees, ascending, the first max of them in out; returns the number of all of them, which may be more than max */
+extern uint16 sift_dv_visible_rows(const SiftDvGran *g, Snapshot snap, uint16 *out, uint16 max);
+
+/* Reports to SERIALIZABLE the deleters of the granule the snapshot does not see: a reader that takes the rows of the vector as they are for it has read past their deletes */
+extern void sift_dv_conflict_out(const SiftDvGran *g, Relation rel, Snapshot snap);
+
+extern SiftDv *sift_dv_read(Relation rel, const SiftPartDesc *desc, uint32 part_id, const uint16 *granule_rows);
+
+typedef struct SiftDvMask
+{
+	const uint64 *bits;
+	int			ndead;
+} SiftDvMask;
+
+#ifndef SIFT_HREF_STANDALONE
+struct SiftPartDesc;
+#endif
+
+#ifdef SIFT_TESTING
+extern uint64 sift_test_dv_v2_neg_hits;
+extern uint64 sift_test_dv_full_loads;
+#endif
+
+#ifdef SIFT_TESTING
+extern PGDLLIMPORT int sift_test_col_del_fold_gate;	/* sift.test_col_del_fold_gate */
+#define SIFT_DEL_FOLD_GATE() sift_test_hold(sift_test_col_del_fold_gate)
+#else
+#define SIFT_DEL_FOLD_GATE() ((void) 0)
+#endif
 
 typedef struct SiftDvDeltaChunkHdr
 {
@@ -142,4 +251,4 @@ extern uint32 sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const 
 
 #endif							/* !SIFT_HREF_STANDALONE */
 
-#endif							/* SIFT_DELVEC_DELTA_H */
+#endif	/* SIFT_DELVEC_DELTA_H */

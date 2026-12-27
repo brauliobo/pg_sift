@@ -7,7 +7,7 @@
 #include "utils/memutils.h"
 #include "utils/tuplestore.h"
 
-#include "agg/refuse.h"
+#include "agg/planning.h"
 
 extern bool sift_refuse_notice;
 extern bool sift_refuse_count;

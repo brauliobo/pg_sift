@@ -1,6 +1,3 @@
-/*
- * col/f1/order/bound.h - the bounds of a range of the key of a merge, from the zones of the units (col/f1/order/bound.c)
- */
 #ifndef SIFT_COL_ORDER_BOUND_H
 #define SIFT_COL_ORDER_BOUND_H
 
@@ -39,4 +36,10 @@ extern void sift_colk_unit_head(const OrderCtx *ctx, SiftColSegment *seg, uint32
 /* The sorted points that cut the rows of nseg segments into slices, in *n, and the bound before slice j of nslices (the point at j / nslices of the rows) */
 extern BoundKey *sift_colk_slice_bounds(const OrderCtx *ctx, SiftColSegment *const *seg, int nseg, uint64 *n);
 
-#endif							/* SIFT_COL_ORDER_BOUND_H */
+#ifdef SIFT_TESTING
+extern int64 sift_test_cut_sort_rows;	/* sift._test_col_cut_sorts(): the rows the merges of this backend sorted by a sort, and the kB of temporary files it used */
+extern int64 sift_test_cut_sort_disk_kb;
+extern int64 sift_test_cut_sort_cut;	/* ... and the rows of an input a window of the merge cut, which the sort did not take */
+#endif
+
+#endif	/* SIFT_COL_ORDER_BOUND_H */

@@ -1,7 +1,7 @@
 #pragma GCC diagnostic ignored "-Wmissing-prototypes"
 #include "host_pg/col_f1_rs.h"
 #include "catalog/pg_class.h"
-#include "col/keystore/keystore.h"
+#include "col/ffi.h"
 #include "commands/comment.h"
 #include "commands/defrem.h"
 #include "commands/matview.h"

@@ -6,8 +6,8 @@
 
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
-#include "col/f2/scope/chunk_cow.h"
-#include "col/f2/scope/refresh_policy.h"
+#include "col/f2/scope/chunk_tree.h"
+#include "col/f2/scope/ffi.h"
 
 int
 main(void)

@@ -7,7 +7,7 @@
 
 #include <math.h>
 
-#include "col/api/schema.h"
+#include "col/api/predicate.h"
 #include "col/f2/preagg/v2.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"

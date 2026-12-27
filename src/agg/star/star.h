@@ -38,7 +38,7 @@ typedef enum SiftAggJoinMode
 	SAGG_J_RANGE_LEFT				/* a LEFT join of fact.col <@ dim.range: a fact row no period holds stays, once, with a NULL dimension side */
 } SiftAggJoinMode;
 
-/* The rows of the dimension are kept whether or not a fact row matches them: they are marked as the scan matches them and the ones left come out when it ends (agg/join/lookup.h) */
+/* The rows of the dimension are kept whether or not a fact row matches them: they are marked as the scan matches them and the ones left come out when it ends (agg/join/ffi.h) */
 static inline bool
 sift_star_preserves_dim(SiftAggJoinMode mode)
 {
@@ -80,7 +80,7 @@ typedef struct SiftStarShape
 	int			npay;
 	SiftStarCls pcls[SIFT_STAR_MAX_PAY];
 	uint8		pwidth[SIFT_STAR_MAX_PAY];	/* the bytes of the values of an SSC_INT payload column in a dense table: 1, 2, 4 or 8 (0: 8) */
-	bool		on;				/* a condition of the join runs on the pairs (agg/join/lookup.h): sift_star_expand gives the pairs of the keys, whether or not a fact row has one, and the caller keeps the fact rows no pair passes */
+	bool		on;				/* a condition of the join runs on the pairs (agg/join/ffi.h): sift_star_expand gives the pairs of the keys, whether or not a fact row has one, and the caller keeps the fact rows no pair passes */
 	bool		lo_inc;			/* SAGG_J_RANGE_SMALL: the bounds are in the period (BETWEEN) or not (< or >) */
 	bool		hi_inc;
 	bool		sparse;			/* SiftAggXDim.sparse: no dense form */

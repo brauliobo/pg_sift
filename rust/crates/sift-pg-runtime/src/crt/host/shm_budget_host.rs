@@ -198,7 +198,7 @@ unsafe extern "C" fn return_credits_exit_cb(_code: c_int, arg: usize) {
     unsafe { return_credits(arg != 0) };
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_shm_before_exit_dispatch(code: c_int, gen_arg: c_int) {
+pub(crate) unsafe fn sift_crt_shm_before_exit_dispatch(code: c_int, gen_arg: c_int) {
     let expected = BUDGET.with(|c| c.borrow().exit_gen);
     if gen_arg != expected {
         return;
@@ -229,12 +229,12 @@ pub(crate) unsafe extern "C" fn sift_crt_shm_before_exit_dispatch(code: c_int, g
     unsafe { return_credits(true) };
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_shm_budget_xact_end() {
+pub(crate) unsafe fn sift_crt_shm_budget_xact_end() {
     let lim = sift_shm_server_memory_limit();
     unsafe { return_credits(lim == 0) };
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_shm_max_mem_assign(newval: c_int) {
+pub(crate) unsafe fn sift_crt_shm_max_mem_assign(newval: c_int) {
     let new_limit = sift_rs_admit_limit_bytes(newval);
     let (local_cache, reclaim) = BUDGET.with(|c| {
         let s = c.borrow();
@@ -369,8 +369,7 @@ pub unsafe extern "C" fn sift_shm_mem_admit(bytes: usize) -> bool {
 }
 
 #[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_shm_mem_admitted() -> usize {
+pub fn sift_shm_mem_admitted() -> usize {
     BUDGET.with(|c| c.borrow().local_admitted.max(0) as usize)
 }
 

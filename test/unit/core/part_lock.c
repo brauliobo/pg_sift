@@ -1,6 +1,6 @@
 #include "postgres.h"
 
-#include "core/part_lock.h"
+#include "core/pg.h"
 #include "test/common/check.h"
 
 static int

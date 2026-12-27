@@ -14,7 +14,7 @@
  *   FULL       otherwise                             P0 0 ms      P1, P2, P3 sift.maintenance_cost_delay
  *
  * (a delay is per 16 pages, 128 kB, as sift.maintenance_cost_delay always was; the point in the range is the share of the way to the next regime). The telemetry is a few atomics in the
- * shared memory of the directory (core/shm/dsmreg.h): the backends that finish a scan feed the averages (one scan of 64, one operation of 16 for the engines of sift_pacer_fg_sample_begin). A worker samples active backends at most every 250 ms. A foreground that
+ * shared memory of the directory (core/shm/ffi.h): the backends that finish a scan feed the averages (one scan of 64, one operation of 16 for the engines of sift_pacer_fg_sample_begin). A worker samples active backends at most every 250 ms. A foreground that
  * stays silent for a second is over: the averages fall back to the usual, the backoff of a heavy regime ends with the load, and a read of the pacer after the workers have left looks again.
  * A request for a worker that finds none free marks its tier; the workers of a lower tier leave after the step they are in, so a P0 request is served before a P1 one, and so on.
  * The reads and writes of a worker go through a BAS_VACUUM ring, so a merge never takes the buffers of the queries. SIGTERM, a cancel and the end of the postmaster wake a sleep at once.
@@ -88,8 +88,6 @@ sift_pacer_fg_sample_begin(TimestampTz *t0)
 /* An operation of the foreground took usecs: feeds both averages and marks the foreground as seen now */
 extern void sift_pacer_record_foreground(int64 usecs);
 
-/* A step of a worker could not take a lock that the foreground holds and gave way */
-extern void sift_pacer_note_lock_yield(Oid rel);
 /* Foreground write bytes on rel: feeds per-table adaptive maintenance WAL budgets */
 extern void sift_pacer_note_rel_write(Oid rel, uint64 bytes);
 

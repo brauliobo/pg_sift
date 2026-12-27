@@ -1,27 +1,10 @@
-/*
- * col/codec/codec.h - the chunk codec of the column engine.
- *
- * A chunk is the values of one column for the rows (or array elements) of one unit, as signed 64-bit keys: integers as they are,
- * floats as the order-preserving key of their IEEE bits (sift_col_f8_key of col/col.h; float4 keys are the keys of the promoted double), dictionary
- * codes as integers. sift_cc_encode() picks the smallest lightweight cascade (constant, frame of reference with bit-packing or plain
- * bytes, delta, run-length, sorted dictionary, decimal floats) per chunk from exact sizes and layers LZ4 or zstd on the streams where
- * the cost rule of the policy allows it; the result is a self-describing blob. The reader (sift_cc_open) validates the blob, and every
- * operation after that (decode, filter on the encoded form, value at a row) is memory safe on any bytes that passed it; a blob that
- * fails is ERRCODE_DATA_CORRUPTED, one that needs an algorithm this build lacks is ERRCODE_FEATURE_NOT_SUPPORTED.
- *
- * What is written never depends on the CPU: the format is the same bytes at every SIMD level and the chooser reads no CPU state. What is
- * read gives the same values at every level: the kernel tables follow the design notes (the scalar table is the specification, AVX2 and
- * AVX-512 are bit-identical, dispatch follows sift.simd through sift_cpu_register()). Filters, widening and dictionary gathers run on
- * the column engine's table (sift_colk, col/kern.h); the table below holds what only the codec needs (the vertical bit-packing, prefix
- * sums, run expansion, decimal floats). Portable except for the compression library wrapper col/ffi.h: core/host.h and portable files.
- */
 #ifndef SIFT_COLCODEC_H
 #define SIFT_COLCODEC_H
 
 #include "core/sift.h"
 #include "core/cpu.h"
 #include "col/col.h"
-#include "core/par/arena.h"
+#include "core/par/portable.h"
 
 #define SIFT_CC_HDRLEN		24		/* magic, version, kind, flags, u32 n, i64 min, i64 max; then the root node, then u32 check */
 
@@ -272,4 +255,20 @@ extern const SiftCcKernels *sift_cc_kernels_for(SiftSimdLevel level);
 /* Registers the rebind with the cpu module; _PG_init */
 extern void sift_cc_kernels_init(void);
 
-#endif							/* SIFT_COLCODEC_H */
+static inline uint32
+get32(const uint8 *p)
+{
+	uint32		x;
+
+	memcpy(&x, p, 4);
+	return x;
+}
+
+static inline void
+clear_tail(uint64 *bits, uint32 n)
+{
+	if (n % 64)
+		bits[n / 64] &= (UINT64CONST(1) << (n % 64)) - 1;
+}
+
+#endif	/* SIFT_COLCODEC_H */

@@ -35,7 +35,7 @@ typedef struct SiftFsmMetaPageData
 	uint8		window_first;
 	uint8		window_target;
 	uint32		crc32c;
-	BlockNumber pool_lo;		/* the first block of the window of the last batch of metadata pages leased to a pool (core/shm/lease.h); 0: none */
+	BlockNumber pool_lo;		/* the first block of the window of the last batch of metadata pages leased to a pool (core/shm/ffi.h); 0: none */
 	BlockNumber class_head[SIFT_FSM_NCLASSES];			/* the head SIFT_PT_FSM_PAGE of the free extents of each class, or InvalidBlockNumber */
 	uint32		class_free_extents[SIFT_FSM_NCLASSES];
 	uint32		swept_start;	/* the life of the shared memory of the server that swept the orphans last, which a crash restart renews (core/f2/fsm/sweep.c); 0: never */
@@ -171,7 +171,7 @@ extern int	sift_fsm_alloc_below(Relation rel, uint64 npages, BlockNumber max_blk
 extern int sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max);
 
 /*
- * One page of metadata, from the bitmaps of the slabs (a new slab is taken from the data zone when all are full): from the pool of pages that writers of the file took in advance (core/shm/lease.h) when
+ * One page of metadata, from the bitmaps of the slabs (a new slab is taken from the data zone when all are full): from the pool of pages that writers of the file took in advance (core/shm/ffi.h) when
  * it has one, which takes no exclusive lock of block 0 and one record of the root for a batch of them
  */
 extern BlockNumber sift_fsm_alloc_meta_page(Relation rel);
@@ -238,7 +238,7 @@ typedef struct SiftFsmQuarantinePeek
 	bool		struct_replay_blocked;
 } SiftFsmQuarantinePeek;
 
-#include "core/ops.h"
+#include "core/ffi.h"
 
 extern SiftFsmQuarantinePeek sift_fsm_quarantine_peek(Relation rel);
 extern const char *sift_fsm_reclaim_blocker(Relation rel, const SiftFsmQuarantinePeek *p);

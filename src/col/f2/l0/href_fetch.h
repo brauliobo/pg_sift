@@ -13,7 +13,7 @@
 #include "core/host.h"
 
 #include "col/f2/l0/ffi.h"
-#include "core/xid_cache.h"
+#include "core/runtime.h"
 
 /* What a reader knows of a reference without the heap: the inserter's fate and a pending delete of the address */
 typedef struct SiftHrefVis

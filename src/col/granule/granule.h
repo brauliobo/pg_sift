@@ -1,22 +1,53 @@
-/*
- * col/granule.h - the one unit of a part of format major 2: a granule of up to 8192 rows, sorted by (key, _tid), with the _tid as an ordinary column chunk (chunk 0).
- *
- * A granule record is a 16-byte header, the chunk table (one SiftChunkRef for _tid and one for each column) and the 8-byte aligned chunks: a scan that needs no TID never
- * reads chunk 0, and a scan of some columns reads the table and those chunks only. A nullable chunk starts with a bit per row (1: not null) unless every row is, or none.
- * The directory of a part (SEC_GRANULE_DIR) holds one SiftGranuleDesc for each granule: where it is, its checksum, the inserter bounds that decide its visibility, and the
- * range of its TIDs.
- */
 #ifndef SIFT_GRANULE_H
 #define SIFT_GRANULE_H
 
-#include "core/scan_types.h"
 #include "core/host.h"
+#include "core/scan_types.h"
 #include "core/granule_rows.h"
-
 #include "agg/vec.h"
-#include "col/chunk_hint.h"
-#include "col/granule/tstride.h"
+#include "col/ffi.h"
 #include "col/f2/part/format.h"
+
+#define SIFT_TSTRIDE_ROWS		256
+
+/* The least and the greatest time of 256 rows of a granule (SEC_GRANULE_TSTRIDE: a header, the first stride of each granule, then the strides) */
+typedef struct SiftTimeStride
+{
+	int64		time_min;
+	int64		time_max;
+} SiftTimeStride;
+
+StaticAssertDecl(sizeof(SiftTimeStride) == 16, "SiftTimeStride is 16 bytes");
+
+typedef struct SiftTStrideHeader
+{
+	uint32		ngranules;
+	uint32		total_strides;
+} SiftTStrideHeader;
+
+/* What is wrong with a time stride section of a part of ngranules granules (its header, offsets from 0 up to its total, then that many strides); NULL when it is sound */
+static inline const char *
+sift_tstride_check(const char *sec, uint64 len, uint32 ngranules)
+{
+	SiftTStrideHeader h;
+	uint32		prev = 0;
+
+	if (len < sizeof(h))
+		return "the time strides are shorter than their header";
+	memcpy(&h, sec, sizeof(h));
+	if (h.ngranules != ngranules || len != MAXALIGN(sizeof(h) + ((uint64) h.ngranules + 1) * sizeof(uint32)) + (uint64) h.total_strides * sizeof(SiftTimeStride))
+		return "the time strides are not of the granules of the part";
+	for (uint64 g = 0; g < (uint64) h.ngranules + 1; g++)
+	{
+		uint32		off;
+
+		memcpy(&off, sec + sizeof(h) + g * sizeof(off), sizeof(off));
+		if (off < prev || off > h.total_strides || (g == 0 && off != 0) || (g == h.ngranules && off != h.total_strides))
+			return "the time strides of the granules do not ascend from 0 to their total";
+		prev = off;
+	}
+	return NULL;
+}
 
 #define SIFT_GRANULE_MAGIC		0x47524E32U		/* "GRN2" */
 #define SIFT_COL_TID_IDX		0
@@ -287,9 +318,6 @@ extern SiftColIn sift_colin_slice(const SiftColIn *c, int from);
 /* Appends the record of a granule to out (which holds a multiple of 8 bytes) and returns its directory entry */
 extern SiftGranuleDesc sift_granule_encode(StringInfo out, const SiftGranuleIn *in);
 extern SiftGranuleDesc sift_granule_encode_buf(SiftPartBuf *out, const SiftGranuleIn *in);
-/* Chunk c into body (reset here): a chunk whose strings and payloads are too wide for a StringInfo is laid straight from its values */
-extern void sift_granule_chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int c);
-extern SiftGranuleDesc sift_granule_assemble_buf(SiftPartBuf *out, const SiftGranuleIn *in, const SiftPartBuf *bodies, const SiftChunkRef *refs);
 
 /* What SEC_DICTS holds for a column of a part: its distinct strings (the codes of its chunks), the table of symbols all its chunks are coded by, or a dictionary of zstd for the bytes of its chunks */
 typedef enum SiftDictKind
@@ -740,4 +768,4 @@ sift_part_zones_time_bounds(const SiftZone *zones, uint32 ng, size_t cstride, si
 /* The value a text literal has in the type a zone's granule holds a column in (SIFT_ZONE_PROMO); false when no row of the granule can be that text of the type's spelling */
 extern bool sift_promo_literal(uint32 zone_flags, const char *s, uint32 len, int64 *v);
 
-#endif							/* SIFT_GRANULE_H */
+#endif	/* SIFT_GRANULE_H */

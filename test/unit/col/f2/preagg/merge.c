@@ -4,8 +4,6 @@
 
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/ffi.h"
-#include "col/f2/preagg/measure.h"
-#include "col/f2/preagg/merge.h"
 #include "col/hll.h"
 #include "col/kll.h"
 #include "core/limits.h"

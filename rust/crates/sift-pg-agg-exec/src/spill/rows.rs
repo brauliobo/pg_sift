@@ -383,7 +383,7 @@ pub unsafe extern "C" fn sift_rs_group_rows_split(
 
 /// # Safety
 /// `g` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn group_can_freeze(g: *const c_void) -> bool {
+pub unsafe fn group_can_freeze(g: *const c_void) -> bool {
     let g = g.cast::<CSiftAggGroup>();
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
@@ -399,7 +399,7 @@ pub unsafe extern "C" fn group_can_freeze(g: *const c_void) -> bool {
 
 /// # Safety
 /// `g` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn group_rows_cheaper(g: *const c_void) -> bool {
+pub unsafe fn group_rows_cheaper(g: *const c_void) -> bool {
     let g = g.cast::<CSiftAggGroup>();
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {
@@ -474,7 +474,7 @@ pub unsafe fn rows_unlock(g: *mut CSiftAggGroup) {
 
 /// # Safety
 /// `g`, `err` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn sift_rs_group_rows_spill_if_grown(
+pub unsafe fn sift_rs_group_rows_spill_if_grown(
     g: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

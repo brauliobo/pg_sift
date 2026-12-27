@@ -1,6 +1,6 @@
 #include "postgres.h"
 
-#include "table/f1/table.h"
+#include "table/f1/ffi.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

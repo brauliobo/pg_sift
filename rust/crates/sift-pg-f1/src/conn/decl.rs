@@ -23,7 +23,7 @@ unsafe fn pstrdup_bytes(bytes: &[u8]) -> *mut c_char {
 ///
 /// # Safety
 /// `p` must be a valid NUL-terminated C string.
-pub unsafe extern "C" fn sift_conn_skip_ws(mut p: *const c_char) -> *const c_char {
+pub unsafe fn sift_conn_skip_ws(mut p: *const c_char) -> *const c_char {
     loop {
         // SAFETY: `p` is valid and within bounds per caller contract.
         let b = unsafe { *p } as u8;
@@ -40,7 +40,7 @@ pub unsafe extern "C" fn sift_conn_skip_ws(mut p: *const c_char) -> *const c_cha
 ///
 /// # Safety
 /// `p`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_conn_read_name(
+pub unsafe fn sift_conn_read_name(
     mut p: *const c_char,
     out: *mut *mut c_char,
     err: *mut *const c_char,
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn sift_conn_read_name(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_conn_read_qualified(
+pub unsafe fn sift_conn_read_qualified(
     p: *const c_char,
     schema: *mut *mut c_char,
     name: *mut *mut c_char,

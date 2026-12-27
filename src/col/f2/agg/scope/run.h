@@ -10,7 +10,7 @@
 #include "utils/tuplestore.h"
 
 #include "agg/engine.h"
-#include "col/f2/agg/scope/topn_ext.h"
+#include "col/f2/agg/ffi.h"
 #include "col/f2/scope/ffi.h"
 #include "core/memtrack.h"
 

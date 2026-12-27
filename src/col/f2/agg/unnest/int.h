@@ -18,29 +18,21 @@
 #include "utils/memutils.h"
 #include "agg/ffi.h"
 #include "agg/filter/ffi.h"
-#include "agg/expr/str.h"
-#include "agg/gather.h"
-#include "agg/group/ffi.h"
 #include "agg/expr/pg.h"
-#include "agg/plan/rewrite.h"
-#include "agg/pipe.h"
+#include "agg/group/ffi.h"
+#include "agg/plan/ffi.h"
+#include "agg/accumulator.h"
 #include "agg/qual/bqual.h"
-#include "agg/unnest/cells.h"
-#include "agg/unnest/cells_two.h"
 #include "agg/unnest/ffi.h"
+#include "agg/unnest/cells_two.h"
 #include "agg/star/ffi.h"
-#include "agg/unnest/unnest.h"
-#include "agg/unnest/jsonb.h"
-#include "agg/unnest/pairs.h"
 #include "core/memtrack.h"
 #include "col/f2/agg/unnest/ffi.h"
-#include "agg/vet.h"
-#include "col/f2/agg/colstat.h"
-#include "agg/vexpr/str.h"
-#include "col/am.h"
-#include "col/f2/sink/ext.h"
 #include "col/f2/agg/ffi.h"
-#include "core/errctx.h"
+#include "agg/vexpr/vexpr.h"
+#include "col/ffi.h"
+#include "col/f2/sink/ext.h"
+#include "core/pg.h"
 
 StaticAssertDecl(SIFT_AGG_XELEM_COLS <= SIFT_F2_PULL_MAX_CHILD, "an element column is a child leaf of the pull");
 
@@ -72,7 +64,6 @@ typedef struct UnCol
 	uint32		key_code;		/* resolved dict code for UnCol.key, UINT32_MAX if absent */
 } UnCol;
 
-#include "col/f2/agg/late_stats.h"
 typedef SiftAggDocCacheEntry UnDocCacheEntry;
 
 /* a map of a document whose members are columns of the rows: one more group of the pull, after the arrays of the streams */

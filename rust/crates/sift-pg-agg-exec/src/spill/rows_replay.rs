@@ -422,7 +422,7 @@ unsafe fn row_sort_replay(
 
 /// # Safety
 /// `g` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn group_rows_sorting(g: *const c_void) -> bool {
+pub unsafe fn group_rows_sorting(g: *const c_void) -> bool {
     let g = g.cast::<CSiftAggGroup>();
     // SAFETY: g points to a valid SiftAggGroup.
     unsafe {

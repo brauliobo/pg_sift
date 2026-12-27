@@ -57,7 +57,7 @@ pub extern "C" fn sift_rs_f6_arm_cost_within_fuzz(scan: f64, normal: f64) -> boo
 ///
 /// # Safety
 /// `cost_out` and `shape_out` must be valid pointers or null.
-pub unsafe extern "C" fn sift_rs_f6_arm_restore_classify(
+pub unsafe fn sift_rs_f6_arm_restore_classify(
     is_scope: bool,
     is_single: bool,
     trial_scan_inf: bool,
@@ -92,7 +92,7 @@ pub unsafe extern "C" fn sift_rs_f6_arm_restore_classify(
 }
 
 /// Checks whether a trial arm should overwrite an existing saved arm.
-pub extern "C" fn sift_rs_f6_arm_restore_should_replace(
+pub fn sift_rs_f6_arm_restore_should_replace(
     saved_used: bool,
     saved_why: u32,
     saved_of_shape: bool,
@@ -182,7 +182,7 @@ pub extern "C" fn sift_rs_f6_agg_kind_takes(
 }
 
 /// Checks `sift_agg_kind_takes_col` (`src/agg/plan/kind.c`).
-pub extern "C" fn sift_rs_f6_agg_kind_takes_col(
+pub fn sift_rs_f6_agg_kind_takes_col(
     kind: u32,
     jleaf: i32,
     cls: u32,

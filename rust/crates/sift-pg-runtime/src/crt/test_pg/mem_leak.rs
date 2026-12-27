@@ -251,8 +251,7 @@ pub unsafe fn sift_leak_test_init() {
     let _ = ct_op(5, &mut a, &mut eb);
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_memtrack_begin(t_ptr: *mut c_void) {
+pub unsafe fn sift_memtrack_begin(t_ptr: *mut c_void) {
     let t = unsafe { &*(t_ptr.cast::<CMemTracker>()) };
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {

@@ -13,7 +13,7 @@
 # Inside any PG_TRY / PG_CATCH / PG_FINALLY / SIFT_HOST_TRY / SIFT_PG_TRY_QUIET / SIFT_PG_CATCH_QUIET / F2E_TRY / R3_PG_TRY / R3_TRY_VOID / F2A_TRY / F2B_TRY / R3_TRY / R3_TRY_BEGIN / SIFT_SHM_TRY / SIFT_ARENA_TRY / CC_SCRATCH_TRY block:
 #   - never `return`, `goto` out of the block, or use top-level `break`/`continue` (outside an inner loop/`switch`): any early jump skips `PG_END_TRY()` and leaves `PG_exception_stack` dangling on a popped stack frame;
 #   - any automatic local variable declared before the try block that is modified inside it and read in PG_CATCH()/PG_FINALLY() (or on an unguarded/error path after a swallowing try block) must be `volatile` (C11 7.13.2.1p3: siglongjmp clobbers non-volatile locals modified after sigsetjmp; GCC -Wclobbered misses cases under -O2/LTO).
-# Anywhere: an ErrorData is thrown with sift_error_rethrow or sift_error_throw (core/errctx.h), never ReThrowError or ThrowErrorData, which leave its file, function, domains and message id
+# Anywhere: an ErrorData is thrown with sift_error_rethrow or sift_error_throw (core/pg.h), never ReThrowError or ThrowErrorData, which leave its file, function, domains and message id
 # in the context of the copy.
 #
 #   scripts/check/pg-catch.sh                 the tracked sources of src/
@@ -47,7 +47,7 @@ JUMP_TOKEN = re.compile(
     re.DOTALL | re.MULTILINE,
 )
 BANNED = {"ReThrowError", "ThrowErrorData"}
-ERRCTX = Path("src/core/errctx.h")
+ERRCTX = Path("src/core/pg.h")
 WRAPPERS = {"rethrow": "ReThrowError", "throw": "ThrowErrorData"}
 WRAPPER = re.compile(r"^sift_error_(rethrow|throw)\s*\(\s*const\s+ErrorData\s*\*\s*[A-Za-z_]\w*\s*\)\s*\{", re.MULTILINE)
 
@@ -803,7 +803,7 @@ for filename in sys.argv[2 if audit_post else 1:]:
             if token[0] in BANNED and token.start() not in allowed:
                 line = source.count("\n", 0, token.start()) + bisect_right(splices, token.start()) + 1
                 print(f"{filename}:{line}: {token[0]} leaves error metadata in the context of its copy, which a frame it unwinds"
-                      " can delete before the report reads it: use sift_error_rethrow or sift_error_throw (core/errctx.h)")
+                      " can delete before the report reads it: use sift_error_rethrow or sift_error_throw (core/pg.h)")
     if not audit_post and any(name in source for name in TRY_TRIGGERS):
         check_try_jumps(filename, source, splices)
     if any(name in source for name in VTRIG):
@@ -902,12 +902,12 @@ char quote = '\'';
 sift_ReThrowError(e);
 ThrowErrorData_suffix(e);
 EOF
-	[[ -z $(check "$d/ok.c" src/core/errctx.h) ]] ||
-		{ echo "check-pg-catch: selftest: a clean file was reported:"; check "$d/ok.c" src/core/errctx.h; exit 1; }
+	[[ -z $(check "$d/ok.c" src/core/pg.h) ]] ||
+		{ echo "check-pg-catch: selftest: a clean file was reported:"; check "$d/ok.c" src/core/pg.h; exit 1; }
 	mkdir -p "$d/src/core"
-	sed '$d' src/core/errctx.h >"$d/src/core/errctx.h"
-	line=$(wc -l <"$d/src/core/errctx.h")
-	cat >>"$d/src/core/errctx.h" <<'EOF'
+	sed '$d' src/core/pg.h >"$d/src/core/pg.h"
+	line=$(wc -l <"$d/src/core/pg.h")
+	cat >>"$d/src/core/pg.h" <<'EOF'
 static inline void
 sift_errctx_report(ErrorData *err)
 {
@@ -916,8 +916,8 @@ sift_errctx_report(ErrorData *err)
 
 #endif
 EOF
-	bad=$(cd "$d" && check src/core/errctx.h)
-	[[ $bad == "src/core/errctx.h:$((line + 4)): ThrowErrorData "* && $bad != *$'\n'* ]] ||
+	bad=$(cd "$d" && check src/core/pg.h)
+	[[ $bad == "src/core/pg.h:$((line + 4)): ThrowErrorData "* && $bad != *$'\n'* ]] ||
 		{ echo "check-pg-catch: selftest: expected only the call in sift_errctx_report: $bad"; exit 1; }
 	echo "check-pg-catch: selftest: direct call in another errctx.h helper: rejected"
 

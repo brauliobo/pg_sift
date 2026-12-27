@@ -16,7 +16,6 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::{empty_section, empty_write, palloc, pfree, stringinfo_new};
 
-#[repr(C)]
 struct TestBuildReq {
     shape: SiftScopeShapeC,
     flags: u32,

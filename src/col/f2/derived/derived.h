@@ -8,12 +8,11 @@
 
 #include "col/col.h"
 #include "col/f2/meta.h"
-#include "col/f2/cache.h"
 #include "col/f2/preagg/ffi.h"
 #include "col/f2/store/store.h"
 #include "core/maint/ffi.h"
 #include "core/f2/fsm/ffi.h"
-#include "core/derived.h"
+#include "core/scan_types.h"
 #include "core/maint/sched.h"
 #include "core/sift_rs_ffi.h"
 #include "core/ffi.h"

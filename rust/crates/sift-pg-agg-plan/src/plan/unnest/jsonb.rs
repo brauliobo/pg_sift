@@ -224,8 +224,7 @@ pub fn unnest_rte_function_inner(
 ///
 /// # Safety
 /// Pointers must be valid per `agg/unnest/jsonb.h`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_unnest_rte_function(
+pub unsafe fn sift_agg_unnest_rte_function(
     rtf: *const c_void,
     v: *const c_void,
     out: *mut CSiftAggElemRte,

@@ -4,7 +4,7 @@
 #   - no ERROR has SQLSTATE XX000: a condition the code rules out is SIFT_INVARIANT(cond, "text") (core/host.h), anything else
 #     a reachable condition with its own errcode (54000, 0A000, 55000, 40001, XX001/XX002 for corruption, ...).
 #   - a corruption error (SIFT_DAMAGE_*, core/damage.h) whose message does not name the index (the SIFT_CORRUPT macros do; a decoder gets bytes and
-#     cannot) is raised under a context scope of the index (core/errctx.h): its file is listed in scripts/check/errctx.tsv with the files whose entry points push the
+#     cannot) is raised under a context scope of the index (core/pg.h): its file is listed in scripts/check/errctx.tsv with the files whose entry points push the
 #     scope, each of which must call sift_errctx_push. A file with such a message that is not listed is an error; "-" lists a known gap.
 #   - no message, detail, hint or context names a relation by its OID (`index %u`): a name, or sift_rel_label(oid) when it may be gone (core/sift.h);
 #   - a hint that writes DDL for a relation (`ALTER INDEX %s`, `REINDEX INDEX %s`, `DROP INDEX %s`) passes the name through sift_col_index_ref(), sift_index_ident() or quote_identifier(): a name that
@@ -139,7 +139,7 @@ with open(registry, encoding="utf-8") as f:
             name, _, rest = line.partition("\t")
             scopes[name.strip()] = rest.split()
 for name in sorted(unnamed - scopes.keys()):
-    bad.append(f"{name}: a corruption message that names no index, in a file scripts/check/errctx.tsv does not list (the context of core/errctx.h names it: list the file with the scope files that push it)")
+    bad.append(f"{name}: a corruption message that names no index, in a file scripts/check/errctx.tsv does not list (the context of core/pg.h names it: list the file with the scope files that push it)")
 for name in sorted(scopes.keys() - unnamed):
     bad.append(f"scripts/check/errctx.tsv: {name} has no corruption message that names no index (or is not a file of src/): remove the line")
 for name, pushers in sorted(scopes.items()):

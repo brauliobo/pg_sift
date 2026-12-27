@@ -18,11 +18,10 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/cube/mpost.h"
-#include "col/f2/cube/native_v3.h"
+#include "col/f2/cube/stream.h"
 #include "col/f2/lookup/deps.h"
 #include "col/f2/meta.h"
-#include "col/f2/scope/lineage.h"
+#include "col/f2/scope/chunk_tree.h"
 #include "col/f2/journal.h"
 #include "core/memtrack.h"
 #include "storage/fd.h"

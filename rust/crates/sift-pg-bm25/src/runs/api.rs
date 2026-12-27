@@ -7,7 +7,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::host::pg_raise_err;
 
-use super::{CBatch, CRunReader, sift_rs_r3_batch_flush, sift_rs_r3_runs_post_read};
+use super::{CRunReader, sift_rs_r3_runs_post_read};
 
 #[inline]
 unsafe fn raise_if_err(st: SiftStatus, eb: &SiftErrBuf) {
@@ -30,17 +30,4 @@ pub unsafe extern "C" fn runs_post_read(arg: *mut c_void, dst: *mut u8, cap: usi
     // SAFETY: zero live `Drop` locals.
     unsafe { raise_if_err(st, &eb) };
     n
-}
-
-/// Flushes a posting batch (`batch_flush`).
-///
-/// # Safety
-/// `bt` must be valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn batch_flush(bt: *mut CBatch) {
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: caller provides a valid `CBatch`.
-    let st = unsafe { sift_rs_r3_batch_flush(bt, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { raise_if_err(st, &eb) };
 }

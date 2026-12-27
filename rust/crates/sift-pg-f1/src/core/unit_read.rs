@@ -367,8 +367,7 @@ pub unsafe fn sift_cunit_page_sparse_len(v: *const SiftCUnitViewC, p: u32) -> u3
 ///
 /// # Safety
 /// `v` must be valid with `kbody` present; `offmask` must hold `SIFT_OFFMASK_WORDS` writable `u64`s.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cunit_page_offmask_at(
+pub unsafe fn sift_rs_cunit_page_offmask_at(
     v: *const SiftCUnitViewC,
     p: u32,
     soff: u32,
@@ -704,8 +703,7 @@ fn sparse_offset(bm: &[u8], mut i: u32) -> u32 {
 ///
 /// # Safety
 /// `v` must be valid with `kbody` present; `ords` and `out` must cover `n` entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cunit_row_keys(
+pub unsafe fn sift_rs_cunit_row_keys(
     v: *const SiftCUnitViewC,
     sb: u32,
     ords: *const u32,

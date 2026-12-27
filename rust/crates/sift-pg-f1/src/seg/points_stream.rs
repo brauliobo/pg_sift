@@ -354,7 +354,7 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_point_stream_open_places(
+pub unsafe fn sift_rs_cseg_point_stream_open_places(
     seg: *mut SiftColSegmentC,
     col: c_int,
     from: u32,
@@ -406,7 +406,7 @@ pub unsafe extern "C" fn sift_rs_cseg_point_stream_open_places(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_dict_codes(
+pub unsafe fn sift_rs_cseg_dict_codes(
     seg: *mut SiftColSegmentC,
     col: c_int,
     from: u32,
@@ -433,7 +433,7 @@ pub unsafe extern "C" fn sift_rs_cseg_dict_codes(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_point_stream_next(
+pub unsafe fn sift_rs_cseg_point_stream_next(
     stream: *mut c_void,
     out_buf: *mut u64,
     max: u32,
@@ -618,7 +618,7 @@ pub unsafe extern "C" fn sift_rs_cseg_point_count(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_point_nkeys(
+pub unsafe fn sift_rs_cseg_point_nkeys(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut u32,

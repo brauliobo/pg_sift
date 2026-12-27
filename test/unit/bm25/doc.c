@@ -12,7 +12,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "bm25/doc.h"
+#include "bm25/ffi.h"
 #include "core/cpu.h"
 
 #define COL_BYTES	(1024 * 1024)

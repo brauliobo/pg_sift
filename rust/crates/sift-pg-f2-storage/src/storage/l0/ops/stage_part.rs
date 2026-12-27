@@ -203,7 +203,7 @@ fn take_update(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_stage_row_source(
+pub unsafe fn sift_r3_stage_row_source(
     rel: *mut c_void,
     out: *mut c_int,
     err: *mut SiftErrBuf,

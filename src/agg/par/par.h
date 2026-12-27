@@ -1,40 +1,125 @@
-/*
- * agg/par/par.h - the parallel Sift Aggregate: two strategies over one scan and one transport, chosen by the planner from the estimated number of groups (no GUC: the constants below are those
- * of the cost model of agg/cost/ffi.h and of PostgreSQL's own settings).
- *
- *   SAGG_P_TWO_STAGE            few groups: every participant aggregates its morsels into a table of its own; the first to finish keeps its table and the others hand it their groups as records; after one
- *                             barrier it merges them and emits the result. Workers return no tuple.
- *   SAGG_P_RADIX_GROUPED        many groups: a participant aggregates into a small table (SIFT_PAR_LOCAL_BYTES) that stays in its cache and, when it is full, scatters the groups as records into
- *                             SIFT_PAR_RADIX_PARTS partitions by the hash of the key; after one barrier every participant claims whole partitions, merges and finishes them, and emits their groups itself, through
- *                             the Gather above it: no group is merged by one process alone, none is emitted twice.
- *   SAGG_P_RADIX_UNGROUPED_DIST count, sum or avg of DISTINCT values of no keys: the distinct values are scattered by the hash of the value, each partition counts its values exactly and adds the count to a shared word (and its sums to the state of its participant); one
- *                             participant emits the row.
- *
- * Both strategies carry the groups as the records of the engine (a header of SiftAggRecHdr and a payload the engine of the node reads: group.c for the node, a table of the test for the tests) through
- * the chunks and the spill files of agg/par/radix.h, so a partial state that outgrows its share of memory leaves for a file and nothing fails. A two-stage run whose groups turn out to be many (a
- * participant's table passes its share of the hash memory, or the chunks run out) sets a flag: after the barrier every participant hands its table over and the run goes on as the radix strategy.
- *
- * The shared state is one block, the DSM chunk of the node, with offsets and no pointer (SiftAggParDsmHdr); the barrier has three phases: 0 scan, 1 merge, 2 (the distinct strategy only) every partition counted.
- */
 #ifndef SIFT_AGG_PAR_PAR_H
 #define SIFT_AGG_PAR_PAR_H
 
-#include "core/host.h"
-
+#include "access/parallel.h"
+#include "agg/ht/ffi.h"
+#include "core/par/ffi.h"
+#include "port/atomics.h"
 #include "storage/barrier.h"
+#include "storage/buffile.h"
 #include "storage/dsm.h"
+#include "storage/shm_mq.h"
+#include "storage/shm_toc.h"
+#include "storage/sharedfileset.h"
+#include "storage/spin.h"
+#include "core/host.h"
 #include "storage/ipc.h"
 #include "utils/wait_event.h"
-
 #include "col/dict_stats.h"
-#include "core/par/budget.h"
-#include "core/par/morsel.h"
-#include "agg/par/radix.h"
-#include "agg/acc.h"
+#include "agg/accumulator.h"
 #include "agg/engine.h"
 
+#define SIFT_MAX_RADIX_PARTS	256
+#define SIFT_RADIX_MAX_WORKERS	256
+#define SIFT_RADIX_CHUNK_SIZE	(64 * 1024)
+/* Hard cap on the upfront DSM chunk pool: /dev/shm is finite and shared across backends; excess blocks spill to single per-worker BufFile */
+#define SIFT_RADIX_DSM_POOL_MAX_BYTES	((Size) 64 << 20)
+#define SIFT_RADIX_DSM_POOL_MAX_CHUNKS	((uint32) (SIFT_RADIX_DSM_POOL_MAX_BYTES / SIFT_RADIX_CHUNK_SIZE))
+/* a participant stages up to this much per partition before it appends a block to the partition (dynamically scaled down for 256 buckets / tight work_mem) */
+#define SIFT_RADIX_STAGE		8192
+#define SIFT_RADIX_STAGE_MIN	512
+/* A partition head packs the current chunk index and its reserved bytes. Chunks link to older heads. */
+typedef struct SiftRadixPart
+{
+	pg_atomic_uint64 head;
+	slock_t		rollover;
+	pg_atomic_uint64 est_rows;	/* the records pushed, added once by each participant when its scan is done: an upper bound of the groups */
+	pg_atomic_uint32 spilled;	/* a participant wrote a block of this partition to its file */
+} pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftRadixPart;
+
+/* The header of a chunk, on a line of its own: the committers of the blocks and the writers of the payload do not share a line */
+typedef struct SiftRadixChunk
+{
+	uint32		next_chunk;		/* the head this chunk replaced */
+	pg_atomic_uint32 committed;	/* payload bytes committed */
+	/* the records follow */
+} pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftRadixChunk;
+
+StaticAssertDecl(sizeof(SiftRadixPart) == PG_CACHE_LINE_SIZE, "a radix partition is one cache line");
+StaticAssertDecl(sizeof(SiftRadixChunk) == PG_CACHE_LINE_SIZE, "the header of a radix chunk is one cache line");
+
+typedef struct SiftRadixSpillDir
+{
+	int32		fn;				/* -1 when this participant wrote no spill file */
+	uint32		pad;
+	int64		off;
+} SiftRadixSpillDir;
+
+/* The hot words of the coordinator are each on a cache line */
+typedef struct SiftParCoord
+{
+	uint32		n_parts;
+	uint8		radix_bits;
+	uint32		max_chunks;
+	uint32		local_cap;
+	uint32		rescan_gen;		/* the generation of the spill files: a rescan of the node never meets the files of the scan before it */
+	uint32		n_participants;
+	uint32		stage_cap;
+	Size		mq_size;		/* the bytes of the queue of a worker */
+	Size		chunk_pool_off;
+	Size		mq_off;
+	Size		morsel_off;
+	pg_atomic_uint32 next_part pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	pg_atomic_uint32 next_free_chunk pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	Barrier		phase_barrier pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	pg_atomic_uint64 total_rows_scanned pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	pg_atomic_uint64 total_groups_out pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	SharedFileSet spill_files pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	SiftRadixPart parts[SIFT_MAX_RADIX_PARTS];
+	SiftRadixSpillDir spill_dir[SIFT_RADIX_MAX_WORKERS];
+} pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftParCoord;
+
+StaticAssertDecl(offsetof(SiftParCoord, next_free_chunk) - offsetof(SiftParCoord, next_part) >= PG_CACHE_LINE_SIZE &&
+				 offsetof(SiftParCoord, phase_barrier) - offsetof(SiftParCoord, next_free_chunk) >= PG_CACHE_LINE_SIZE &&
+				 offsetof(SiftParCoord, total_rows_scanned) - offsetof(SiftParCoord, phase_barrier) >= PG_CACHE_LINE_SIZE &&
+				 offsetof(SiftParCoord, total_groups_out) - offsetof(SiftParCoord, total_rows_scanned) >= PG_CACHE_LINE_SIZE &&
+				 offsetof(SiftParCoord, parts) % PG_CACHE_LINE_SIZE == 0,
+				 "the hot words of the coordinator are on lines of their own");
+
+/*
+ * Initializes the coordinator in the shared memory of seg, at raw (sift_par_coord_size() bytes, any alignment), and returns it: the
+ * coordinator is on the first cache line boundary of raw, and it is the one the workers are given. The leader is the receiver of
+ * the queues. local_cap: the slots of a local table.
+ */
+extern SiftParCoord *sift_par_coord_init(void *raw, dsm_segment *seg, uint32 max_chunks, int n_workers, uint32 total_granules,
+										 uint32 local_cap);
+extern SiftParCoord *sift_par_coord_init_custom(void *raw, dsm_segment *seg, uint32 n_parts_radix, uint32 max_chunks, int n_workers, uint32 local_cap);
+/* The coordinator as it was after the init, for a rescan: the partitions and the pool empty, the barrier fresh, the files of the scan before it gone */
+extern void sift_par_coord_reset(SiftParCoord *c);
+/* A worker joins: the file set of the spills and the queue to the leader */
+extern shm_mq_handle *sift_par_worker_attach(SiftParCoord *c, dsm_segment *seg);
+/* The leader's handles of the queues of the workers launched, once they are */
+extern shm_mq_handle **sift_par_leader_queues(SiftParCoord *c, dsm_segment *seg, ParallelContext *pcxt);
+
+/* The participant id: the leader 0, worker w w + 1 */
+
+/* The local table of a participant in Phase 1 */
+typedef struct SiftRadixLocal SiftRadixLocal;
+
+typedef struct SiftRadixSpillReader SiftRadixSpillReader;
+
+/* The output of a participant: a record at a time, to the consumer (the leader) or to its queue (a worker) */
+typedef void (*SiftRadixConsume) (void *arg, const void *rec, uint32 len);
+typedef struct SiftRadixSink SiftRadixSink;
+
+extern SiftRadixSink *sift_radix_sink_new(shm_mq_handle *mqh, SiftRadixConsume consume, void *arg);
+extern void sift_radix_sink_put(SiftRadixSink *s, const void *rec, uint32 len);
+extern void sift_radix_sink_finish(SiftRadixSink *s);
+/* The leader: reads the queues to their ends, a record at a time to consume. It takes what each has in turn and sleeps only when none has: a slow worker does not hold the others */
+extern void sift_radix_drain(shm_mq_handle **mqh, int n, SiftRadixConsume consume, void *arg);
+
 #define SIFT_AGG_PAR_DSM_MAGIC		0x53365041U
-#define SIFT_PAR_LOCAL_GROUPS		65536U			/* the slots the coordinator of the partitions is told for a local table (agg/par/radix.h): a participant of this node makes its own */
+#define SIFT_PAR_LOCAL_GROUPS		65536U			/* the slots the coordinator of the partitions is told for a local table (agg/par/par.h): a participant of this node makes its own */
 #define SIFT_PAR_MIN_SHARE_BYTES	SIFT_PAR_BUDGET_MIN_SLICE
 #define SIFT_PAR_MAX_DIST			PG_UINT16_MAX
 
@@ -48,7 +133,7 @@ typedef enum SiftAggParStrategy
 } SiftAggParStrategy;
 
 /*
- * The header of every record, whatever the engine puts after it: the transport reads len (a multiple of 8) and hash64 (at offset 8, where agg/par/radix.h partitions by it); set_idx is the grouping set,
+ * The header of every record, whatever the engine puts after it: the transport reads len (a multiple of 8) and hash64 (at offset 8, where agg/par/par.h partitions by it); set_idx is the grouping set,
  * key the inline key of the group or the reference of a wide one.
  */
 typedef struct SiftAggRecHdr
@@ -347,4 +432,4 @@ extern bool sift_agg_par_next(SiftAggParRun *r, Datum *values, bool *isnull);
 extern void sift_agg_test_checkpoint(const SiftAggParRun *r, bool handoff);
 #endif
 
-#endif							/* SIFT_AGG_PAR_PAR_H */
+#endif	/* SIFT_AGG_PAR_PAR_H */

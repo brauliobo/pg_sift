@@ -138,9 +138,6 @@ sift_pdel_lookup(bool (*lookup) (void *, uint64), void *arg)
 /* The set of the n addresses (n > 0, in any order) */
 extern SiftPendDelIndex *sift_pdel_idx_build(const uint64 *tids, int n);
 
-/* The set of the addresses of disk, added to parent: parent itself when disk is empty (NULL when both are); the envelope of the set is that of both */
-extern SiftPendDelIndex *sift_pdel_idx_chain(const uint64 *disk, int ndisk, const SiftPendDelIndex *parent);
-
 /* Frees px unless it is the parent that sift_pdel_idx_chain gave back */
 extern void sift_pdel_idx_release(SiftPendDelIndex *px, const SiftPendDelIndex *parent);
 

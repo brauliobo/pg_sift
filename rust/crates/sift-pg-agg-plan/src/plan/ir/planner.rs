@@ -333,7 +333,7 @@ fn summarize_action(a: &PlanAction) -> SiftRsPlanActionSummary {
 // ============================================================================
 
 /// Creates a new `SiftRsQueryIr` for the given hook stage.
-pub extern "C" fn sift_rs_pb_query_ir_new(
+pub fn sift_rs_pb_query_ir_new(
     hook_stage: u32,
     upper_kind: u32,
     query_level: u16,
@@ -349,7 +349,7 @@ pub extern "C" fn sift_rs_pb_query_ir_new(
 ///
 /// # Safety
 /// `ir` must be null or returned by `sift_rs_pb_query_ir_new` and not yet dropped.
-pub unsafe extern "C" fn sift_rs_pb_query_ir_drop(ir: *mut c_void) {
+pub unsafe fn sift_rs_pb_query_ir_drop(ir: *mut c_void) {
     if !ir.is_null() {
         // SAFETY: `ir` was allocated via `Box::into_raw`.
         unsafe { drop(Box::from_raw(ir.cast::<SiftRsQueryIr>())) };
@@ -360,7 +360,7 @@ pub unsafe extern "C" fn sift_rs_pb_query_ir_drop(ir: *mut c_void) {
 ///
 /// # Safety
 /// `ir` and `params` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_query_ir_set_env(
+pub unsafe fn sift_rs_query_ir_set_env(
     ir: *mut SiftRsQueryIr,
     pg_major: u16,
     params: *const SiftRsPbCostParams,
@@ -384,7 +384,7 @@ pub unsafe extern "C" fn sift_rs_query_ir_set_env(
 /// # Safety
 /// `ir` must be valid; `name` must be null or a NUL-terminated UTF-8 string.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_pb_query_ir_add_rel(
+pub unsafe fn sift_rs_pb_query_ir_add_rel(
     ir: *mut SiftRsQueryIr,
     rti: u32,
     rte_kind: u32,
@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_rs_pb_query_ir_add_rel(
 /// # Safety
 /// `ir` must be valid; `name` must be null or a NUL-terminated UTF-8 string.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_pb_query_ir_add_cte(
+pub unsafe fn sift_rs_pb_query_ir_add_cte(
     ir: *mut SiftRsQueryIr,
     name: *const c_char,
     recursive: bool,
@@ -489,7 +489,7 @@ pub unsafe extern "C" fn sift_rs_pb_query_ir_add_cte(
 ///
 /// # Safety
 /// `ir` must be valid.
-pub unsafe extern "C" fn sift_rs_pb_query_ir_add_existing_path(
+pub unsafe fn sift_rs_pb_query_ir_add_existing_path(
     ir: *mut SiftRsQueryIr,
     pg_node: u32,
     is_sift_path: bool,
@@ -513,7 +513,7 @@ pub unsafe extern "C" fn sift_rs_pb_query_ir_add_existing_path(
 }
 
 /// Creates a new `SiftRsStoreCatalog`.
-pub extern "C" fn sift_rs_store_catalog_new() -> *mut SiftRsStoreCatalog {
+pub fn sift_rs_store_catalog_new() -> *mut SiftRsStoreCatalog {
     Box::into_raw(Box::new(SiftRsStoreCatalog {
         inner: StoreCatalogSnapshot::default(),
     }))
@@ -523,7 +523,7 @@ pub extern "C" fn sift_rs_store_catalog_new() -> *mut SiftRsStoreCatalog {
 ///
 /// # Safety
 /// `cat` must be null or returned by `sift_rs_store_catalog_new` and not yet dropped.
-pub unsafe extern "C" fn sift_rs_store_catalog_drop(cat: *mut c_void) {
+pub unsafe fn sift_rs_store_catalog_drop(cat: *mut c_void) {
     if !cat.is_null() {
         // SAFETY: `cat` was allocated via `Box::into_raw`.
         unsafe { drop(Box::from_raw(cat.cast::<SiftRsStoreCatalog>())) };
@@ -535,7 +535,7 @@ pub unsafe extern "C" fn sift_rs_store_catalog_drop(cat: *mut c_void) {
 /// # Safety
 /// `cat` must be valid; `name` and `am_name` must be null or NUL-terminated UTF-8 strings.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_store_catalog_add_index(
+pub unsafe fn sift_rs_store_catalog_add_index(
     cat: *mut SiftRsStoreCatalog,
     index_oid: u32,
     rel_oid: u32,
@@ -647,7 +647,7 @@ pub unsafe extern "C" fn sift_rs_pb_plan_query(
 ///
 /// # Safety
 /// `d` must be null or returned by `sift_rs_pb_plan_query` and not yet dropped.
-pub unsafe extern "C" fn sift_rs_pb_decision_drop(d: *mut c_void) {
+pub unsafe fn sift_rs_pb_decision_drop(d: *mut c_void) {
     if !d.is_null() {
         // SAFETY: `d` was allocated via `Box::into_raw`.
         unsafe { drop(Box::from_raw(d.cast::<PlannerDecisionWithRefusals>())) };
@@ -658,7 +658,7 @@ pub unsafe extern "C" fn sift_rs_pb_decision_drop(d: *mut c_void) {
 ///
 /// # Safety
 /// `d` must be null or a valid readable `PlannerDecisionWithRefusals`.
-pub unsafe extern "C" fn sift_rs_decision_action_count(
+pub unsafe fn sift_rs_decision_action_count(
     d: *const PlannerDecisionWithRefusals,
 ) -> u32 {
     // SAFETY: caller passes valid handle.
@@ -669,7 +669,7 @@ pub unsafe extern "C" fn sift_rs_decision_action_count(
 ///
 /// # Safety
 /// `d` and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_decision_action_at(
+pub unsafe fn sift_rs_decision_action_at(
     d: *const PlannerDecisionWithRefusals,
     idx: u32,
     out: *mut SiftRsPlanActionSummary,
@@ -689,7 +689,7 @@ pub unsafe extern "C" fn sift_rs_decision_action_at(
 ///
 /// # Safety
 /// `d` must be null or a valid readable `PlannerDecisionWithRefusals`.
-pub unsafe extern "C" fn sift_rs_decision_refusal_count(
+pub unsafe fn sift_rs_decision_refusal_count(
     d: *const PlannerDecisionWithRefusals,
 ) -> u32 {
     // SAFETY: caller passes valid handle.
@@ -700,7 +700,7 @@ pub unsafe extern "C" fn sift_rs_decision_refusal_count(
 ///
 /// # Safety
 /// `d` and `out` must be valid pointers; strings remain valid until `sift_rs_pb_decision_drop(d)`.
-pub unsafe extern "C" fn sift_rs_decision_refusal_at(
+pub unsafe fn sift_rs_decision_refusal_at(
     d: *const PlannerDecisionWithRefusals,
     idx: u32,
     out: *mut SiftRsPlanRefusalView,
@@ -731,7 +731,7 @@ pub unsafe extern "C" fn sift_rs_decision_refusal_at(
 ///
 /// # Safety
 /// `d` and `out` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_decision_diagnostics(
+pub unsafe fn sift_rs_decision_diagnostics(
     d: *const PlannerDecisionWithRefusals,
     out: *mut SiftRsPlanDiagnostics,
 ) {
@@ -792,7 +792,7 @@ fn write_cte_step(drv: &mut CteDriverWithCsv, step: DriverStep, out: &mut SiftRs
 ///
 /// # Safety
 /// `cfg` must be null or a valid readable `SiftRsPbPlannerConfig`.
-pub unsafe extern "C" fn sift_rs_pb_cte_driver_new(
+pub unsafe fn sift_rs_pb_cte_driver_new(
     cfg: *const SiftRsPbPlannerConfig,
 ) -> *mut CteDriverWithCsv {
     // SAFETY: `cfg` is null or valid readable.
@@ -811,7 +811,7 @@ pub unsafe extern "C" fn sift_rs_pb_cte_driver_new(
 ///
 /// # Safety
 /// `drv` must be null or returned by `sift_rs_pb_cte_driver_new` and not yet dropped.
-pub unsafe extern "C" fn sift_rs_pb_cte_driver_drop(drv: *mut c_void) {
+pub unsafe fn sift_rs_pb_cte_driver_drop(drv: *mut c_void) {
     if !drv.is_null() {
         // SAFETY: `drv` was allocated via `Box::into_raw`.
         unsafe { drop(Box::from_raw(drv.cast::<CteDriverWithCsv>())) };

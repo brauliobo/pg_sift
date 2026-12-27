@@ -355,7 +355,7 @@ pub unsafe fn read_row_state_inner(rel: *mut c_void, tid: u64) -> Result<SiftRow
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe extern "C" fn sift_row_state_read(rel: *mut c_void, tid: u64) -> SiftRowStateC {
+pub unsafe fn sift_row_state_read(rel: *mut c_void, tid: u64) -> SiftRowStateC {
     // SAFETY: invokes state lookup inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || read_row_state_inner(rel, tid)) }
 }
@@ -579,7 +579,7 @@ pub unsafe fn row_part_count_inner(rel: *mut c_void) -> Result<u32, SiftError> {
 ///
 /// # Safety
 /// Required pointers must be valid.
-pub unsafe extern "C" fn sift_row_locked_result(
+pub unsafe fn sift_row_locked_result(
     rel: *mut c_void,
     tid: u64,
     cid: u32,
@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sift_row_locked_result(
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe extern "C" fn sift_row_delta_ack(rel: *mut c_void, tid: u64, cid: u32) -> bool {
+pub unsafe fn sift_row_delta_ack(rel: *mut c_void, tid: u64, cid: u32) -> bool {
     // SAFETY: invokes latest-delta lookup + EPQ ack inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || row_delta_ack_inner(rel, tid, cid)) }
 }
@@ -609,7 +609,7 @@ pub unsafe extern "C" fn sift_row_delta_ack(rel: *mut c_void, tid: u64, cid: u32
 ///
 /// # Safety
 /// `rel` must be a valid PostgreSQL `Relation`.
-pub unsafe extern "C" fn sift_row_part_count(rel: *mut c_void) -> u32 {
+pub unsafe fn sift_row_part_count(rel: *mut c_void) -> u32 {
     // SAFETY: reads `npartitions` from metapage inside `SiftFfiFrame`.
     unsafe { tbl_pg_val(rel, || row_part_count_inner(rel)) }
 }

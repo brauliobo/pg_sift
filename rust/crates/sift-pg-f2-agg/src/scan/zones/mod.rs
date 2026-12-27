@@ -46,7 +46,6 @@ pub use sift_pg_f2_storage::host::CSiftF2KeySetTail;
 
 pub use sift_pg_f2_storage::host::CSiftF2KeySetPrefix;
 
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct ZoneSrc {
     rel: *mut c_void,

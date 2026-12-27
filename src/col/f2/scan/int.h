@@ -1,31 +1,57 @@
-/*
- * col/f2/scan/int.h - what the files of the scan of an index of format major 2 (col/f2/scan/scan.c, fetch.c) share: the collected addresses of a scan and how it is run.
- */
 #ifndef SIFT_COL_F2_SCAN_INT_H
 #define SIFT_COL_F2_SCAN_INT_H
 
-#include "postgres.h"
-
 #include "access/relscan.h"
+#include "utils/rel.h"
+#include "col/f2/key/marks.h"
+#include "core/f2/manifest/manifest.h"
+#include "postgres.h"
 #include "executor/tuptable.h"
 #include "nodes/tidbitmap.h"
 #include "utils/tuplesort.h"
-
 #include "col/am/ffi.h"
 #include "col/f2/f2.h"
 #include "agg/filter_adapt.h"
-#include "col/f2/lazy.h"
-#include "col/f2/marks.h"
+#include "col/f2/portable.h"
+#include "col/f2/ffi.h"
 #include "col/f2/pred/ffi.h"
-#include "col/f2/del/delvec.h"
-#include "col/f2/sink/sink.h"
+#include "col/f2/del/delvec_delta.h"
+#include "col/f2/sink/ext.h"
 #include "col/f2/part/ffi.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/prefetch/prefetch.h"
 #include "col/granule/filter.h"
 #include "col/skip/skip.h"
-#include "col/f2/scan/ord_stream.h"
 #include "core/tidbridge.h"
+#include "col/f2/meta.h"
+#include "col/f2/gbuf/gbuf.h"
+#include "col/f2/col_delta/idx.h"
+
+struct SiftPlanSnapshot;
+
+/* A row comparison on the leading key columns, in the order of the values: (key 0, .., n - 1) op (vals), op one of SIFT_KOP_LT, LE, GT, GE (col/f2/key/plan.h) */
+typedef struct SiftRowBound
+{
+	int			op;
+	int			n;
+	SiftKeyVal	vals[SIFT_KEY_COLS_MAX];
+} SiftRowBound;
+
+#define SIFT_ROW_BOUNDS_MAX	4
+
+/* The rows of the index come in the order PostgreSQL derives from its key columns and their options: format major 2, key_order the key columns in that order and as they are ordered, each of a type whose values are integers */
+extern bool sift_f2_native_order_matches(Relation index);
+
+/* The first partition of the plan that reaches the bound lo (NULL: the first) */
+extern int	sift_f2_first_reaching(const struct SiftPlanSnapshot *plan, const uint8 *lo);
+
+/* The last partition from `from` on that reaches the bound hi (NULL: the last), -1 + from when none does */
+extern int	sift_f2_last_overlapping(const struct SiftPlanSnapshot *plan, int from, const uint8 *hi);
+
+/* A leaf of one integer column whose stored values are the values of the column */
+
+/* The planner of sift_col: no index keeps the order of its columns for a plan unless sift_f2_native_order_matches (f2_cost.c) */
+extern void sift_f2_ord_plan_init(void);
 
 #ifdef SIFT_TESTING
 #define F2_STAT_ADD(field, n)	(sift_f2_scan_stats.field += (n))
@@ -242,4 +268,175 @@ f2_note_dirty_granule(F2Scan *s, uint32 nrows)
 		s->dirty_rows += nrows;
 }
 
-#endif
+/* Every key held, in order, to put; the stream is empty after it */
+extern void sift_f2_stream_drain(F2Scan *s, void (*put) (F2Scan *s, uint64 key));
+
+/* Ends the collection: the keys are put in order */
+extern void sift_f2_stream_finish(F2Scan *s);
+
+/* The part a scan has open: its pin, and what the scan knows of its predicates; a run of granules of the part reads through it, and so does the next run of the same part */
+typedef struct PartCx
+{
+	SiftF2PartPin *pin;
+	PartPreds	pp;
+	SiftPointCands pc;
+} PartCx;
+
+/* A unit of a scan: a part of a partition, or (d NULL) the L0 slab of it; px: what the snapshot sees deleted by a pending delete of the partition, or NULL */
+typedef struct F2Unit
+{
+	const SiftPartitionEntry *e;
+	const SiftPartDesc *d;
+	const SiftPendDelIndex *px;
+	const SiftPartTailView *tv;
+	uint64		manifest_ver;
+} F2Unit;
+
+typedef void (*F2UnitFn) (F2Scan *s, Relation rel, const F2Unit *u, void *arg);
+
+/* False when the predicates rule out every row of the part; else the scan is set to read its granules */
+extern bool part_open(Relation rel, F2Scan *s, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx);
+/* The granules [lo, hi) of the open part */
+extern void scan_span(Relation rel, F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, const PartPreds *pp, uint32 lo, uint32 hi, const SiftPendDelIndex *px, Snapshot snap);
+extern void scan_slab(Relation rel, F2Scan *s, const SiftF2Rel *f, const SiftColSchema *schema, const SiftPartitionEntry *e, BlockNumber l0_head, const SiftPendDelIndex *px, Snapshot snap);
+extern void compile_preds(F2Scan *s, const SiftColSchema *schema);
+/* The units of the plan the key ranges, the time window and the parts to skip leave; want_px: each carries the pending deletes of its partition and staged those of the transaction */
+extern bool sift_f2_part_wanted(F2Scan *s, const SiftPartTailView *tv, const SiftPartDesc *d);
+extern void walk_units(Relation rel, F2Scan *s, const SiftPlanSnapshot *plan, Snapshot snap, const uint64 *staged, int nstaged, bool want_px, F2UnitFn fn, void *arg);
+
+static inline bool
+sift_f2_frontier_ready(const F2Scan *s)
+{
+	return s->bound != NULL && !s->survey && s->sink != NULL && s->sink_leaves != NULL && s->bound_sink_leaf >= 0 && s->bound_sink_leaf < s->nsink_leaves;
+}
+
+typedef struct OrdRow
+{
+	uint64		tid;
+	int64		key[SIFT_BOUND_COMPS];
+	uint32		row_idx;
+	uint32		retnull;
+	uint8		knull;
+	uint8		maybe;
+	Datum		ret[FLEXIBLE_ARRAY_MEMBER];
+} OrdRow;
+
+/* The rows [lo, hi) of the gi-th granule of a cursor, in the order of the granule */
+typedef struct OrdWin
+{
+	uint32		gi;
+	uint16		lo;
+	uint16		hi;
+} OrdWin;
+
+typedef struct OrdCursor
+{
+	struct SiftOrdStream *os;
+	SiftF2PartPin *pin;			/* NULL for the slab */
+	SiftF2PinSlot pin_slot;
+	PartCx		pcx;
+	const SiftPointCands *cands;
+	const SiftPartitionEntry *e;
+	const SiftPartDesc *d;
+	const SiftPendDelIndex *px;
+	const SiftPartTailView *tv;
+	uint64		manifest_ver;
+	BlockNumber l0_head;
+	bool		cached;			/* its granules are read decoded, whole (sift_rescan_part_ok) */
+	SiftF2Spans spans;
+	uint32	   *span_ends;
+	int			nspans;
+	uint32		ngran;
+	bool		loaded;			/* the live rows of the window win are in rows */
+	OrdWin		win;
+	int			nwin;			/* the windows the cursor moved through since it was primed: the next one is larger */
+	char	   *rows;
+	int			nrows;
+	int			cap;
+	int			pos;			/* the cursor is between rows pos - 1 and pos */
+	int			head;			/* the row the cursor gives next in the direction of the scan, -1: none */
+	Tuplesortstate *slab_sort;	/* slab-local sort when slab is oversized or has by-ref returned columns */
+	TupleTableSlot *slab_put;
+	TupleTableSlot *slab_get;
+	int64		slab_nrows;
+	int64		slab_pos;
+	int64		slab_cursor;
+	bool		slab_fwd;
+	bool		slab_sorting;
+	bool		slab_slot_valid;
+	SiftCdiMapSlot cd_map;		/* the column deltas of the part, built once for all the windows of the merge */
+} OrdCursor;
+
+typedef struct OrdPos
+{
+	bool		loaded;
+	OrdWin		win;
+	int			pos;
+	int64		slab_pos;
+	int64		slab_cursor;
+	bool		slab_marked;
+} OrdPos;
+
+typedef struct OrdMark
+{
+	bool		valid;
+	bool		fwd;
+	bool		ended;
+	int			part;
+	int			last;
+	int			ncur;
+	OrdPos	   *pos;
+} OrdMark;
+
+typedef struct SiftOrdStream
+{
+	F2Scan	   *s;
+	Relation	rel;
+	Snapshot	snap;
+	const SiftPlanSnapshot *plan;
+	const SiftF2Rel *f;
+	const SiftColSchema *schema;
+	const SiftPendDelIndex *staged_px;
+	struct SiftRescanScan *rc;			/* not NULL: the granules of a part are read decoded (scan/rescan_cache.c) */
+	int			nkey;
+	int			key_leaf[SIFT_BOUND_COMPS];
+	bool		nulls_first[SIFT_BOUND_COMPS];
+	bool		desc[SIFT_BOUND_COMPS];
+	int			leaves[SIFT_BOUND_COMPS + INDEX_MAX_KEYS];
+	int			nleaves;
+	int			all_leaves[SIFT_BOUND_COMPS + INDEX_MAX_KEYS];
+	int			nall_leaves;
+	int			byref_leaves[INDEX_MAX_KEYS];
+	int			nbyref_leaves;
+	int			ret_slot[INDEX_MAX_KEYS];
+	int			nret_byval;
+	Size		stride;
+	int			window_rows;
+	bool		sort_forward;
+	int			plo;			/* the partitions that can hold a row, in the order of the key */
+	int			phi;
+	int			part;			/* the partition the cursors read; plo - 1 before the first and phi + 1 after the last */
+	bool		fwd;
+	bool		ended;
+	MemoryContext pcx;			/* the cursors of the partition */
+	MemoryContext rowcx;		/* scratch context reset per row during sort feed or on-demand materialization */
+	MemoryContext mat_cx;		/* holds at most one granule's by-ref chunks for emitted winners */
+	uint64		mat_part_gen;
+	uint32		mat_g;
+	bool		mat_valid;
+	SiftLazyGranule mat_lg;
+	SiftGranuleView mat_v;
+	OrdCursor  *cur;
+	int			ncur;
+	int		   *heap;
+	int			nheap;
+	int			last;			/* the cursor that gave the last row, -1: none */
+	bool		itup_ok;		/* every returned attribute has a fixed size: the row is an index tuple (what the planner reads the ends of a column from); else a heap tuple */
+	IndexTuple	itup;
+	OrdMark		mark;
+} SiftOrdStream;
+
+extern bool part_open_slot(Relation rel, F2Scan *s, SiftCdiMapSlot *slot, const SiftColSchema *schema, const SiftPartitionEntry *e, const SiftPartTailView *tv, uint64 snap_manifest_ver, SiftF2PartPin *pin, Snapshot snap, uint32 only_g, PartCx *cx);
+extern int	ord_row_cmp(const SiftOrdStream *os, const OrdRow *a, const OrdRow *b);
+
+#endif	/* SIFT_COL_F2_SCAN_INT_H */

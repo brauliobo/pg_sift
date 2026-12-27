@@ -17,10 +17,10 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/granule/part/vers_codec.h"
+#include "col/granule/part/int.h"
 #include "col/f2/lookup/deps.h"
 #include "col/f2/meta.h"
-#include "col/f2/cube/mpost.h"
+#include "col/f2/cube/stream.h"
 #include "core/f1/tomb/tomb.h"
 #include "core/memtrack.h"
 

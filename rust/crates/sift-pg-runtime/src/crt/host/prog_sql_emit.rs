@@ -642,7 +642,7 @@ unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_resource_usage(
+pub(crate) unsafe fn sift_crt_resource_usage(
     fcinfo: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

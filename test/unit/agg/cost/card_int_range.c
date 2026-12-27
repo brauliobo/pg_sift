@@ -11,9 +11,9 @@
 
 #include <math.h>
 
-#include "agg/cost/card_est.h"
+#include "agg/cost/ffi.h"
 #include "col/f2/agg/ffi.h"
-#include "col/f2/mstats.h"
+#include "col/f2/portable.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

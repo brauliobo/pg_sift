@@ -245,7 +245,7 @@ def main():
     stale = [k for k in verified if k not in need]
     for k in bad:
         r = need[k][0]
-        print('%s:%d: %s: %s(%s) can be reached by SQL and its result is not tested: make it fail cleanly (sift_rel_must_exist, core/catname.h), or read it and add a row to scripts/check/sites.verified' % (r[0], r[1], k[1], r[3], r[4]))
+        print('%s:%d: %s: %s(%s) can be reached by SQL and its result is not tested: make it fail cleanly (sift_rel_must_exist, core/runtime.h), or read it and add a row to scripts/check/sites.verified' % (r[0], r[1], k[1], r[3], r[4]))
     for k in stale:
         print('scripts/check/sites.verified: %s %s has no such site any more: delete the row' % k)
     print('check-sites: %d unverified site function(s), %d stale row(s), %d verified' % (len(bad), len(stale), len(verified)))

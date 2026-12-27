@@ -183,7 +183,7 @@ unsafe fn serve_source(c: &CSiftAggProjCtx, s: &mut CSiftAggProjSource) {
 ///
 /// # Safety
 /// `c` and `h` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_r3_rs_proj_ctx_open(
+pub(crate) unsafe fn sift_r3_rs_proj_ctx_open(
     c: *mut CSiftAggProjCtx,
     h: *const c_void,
     flush: bool,
@@ -279,7 +279,7 @@ pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
 ///
 /// # Safety
 /// Pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_r3_rs_proj_rest_size(
+pub(crate) unsafe fn sift_r3_rs_proj_rest_size(
     c: *const CSiftAggProjCtx,
     s: *const CSiftAggProjSource,
     rows: *mut f64,
@@ -339,7 +339,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_proj_plan_rest_rows(
 ///
 /// # Safety
 /// `s` must be a valid `SiftAggProjSource *`.
-pub(crate) unsafe extern "C" fn sift_r3_rs_proj_part_of(
+pub(crate) unsafe fn sift_r3_rs_proj_part_of(
     s: *const CSiftAggProjSource,
     gen_id: u64,
     out: *mut *const CSiftPartDesc,

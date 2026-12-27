@@ -31,7 +31,7 @@ use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, CQuarKey, CQuarShmView}
 /// `QUAR_ENTRIES`, `foreign` (when non-null) up to `QUAR_ENTRIES`, `spill` (when non-null)
 /// up to `QUAR_SPILL`, and `local` (when `v` is null) up to `QUAR_LOCAL`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_quar_collect_rows(
+pub unsafe fn sift_rs_quar_collect_rows(
     v: *const CQuarShmView,
     local: *const CQuarEntry,
     my_db: u32,

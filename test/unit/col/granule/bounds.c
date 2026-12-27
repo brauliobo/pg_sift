@@ -6,7 +6,7 @@
  */
 #include "postgres.h"
 
-#include "col/granule/int.h"
+#include "col/granule/filter.h"
 #include "core/testrng.h"
 #include "fixture.h"
 #include "test/common/pgshim.h"

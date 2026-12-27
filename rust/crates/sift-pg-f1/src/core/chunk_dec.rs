@@ -41,8 +41,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode(
 ///
 /// # Safety
 /// `c` must be valid; `dst` must hold `c.n` writable `u32` elements; `err` must be null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cchunk_decode_u32(
+pub unsafe fn sift_rs_cchunk_decode_u32(
     c: *const SiftCChunkC,
     dst: *mut u32,
     err: *mut SiftErrBuf,
@@ -111,8 +110,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_codes(
 ///
 /// # Safety
 /// `c` must be valid; `dst` must hold `c.n` writable `f64` elements; `err` must be null or writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_cchunk_decode_f8(
+pub unsafe fn sift_rs_cchunk_decode_f8(
     c: *const SiftCChunkC,
     dst: *mut f64,
     err: *mut SiftErrBuf,

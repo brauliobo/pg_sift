@@ -567,7 +567,7 @@ pub(crate) unsafe fn sift_sql_host_free_c_buf(ptr: *mut c_void) {
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_status_one(
+pub(crate) unsafe fn sift_crt_status_one(
     cand: *const CStatusCandidate,
     row: *mut CStatusResult,
     out_emit: *mut bool,
@@ -576,7 +576,7 @@ pub(crate) unsafe extern "C" fn sift_crt_status_one(
     unsafe { sift_rs_status_one(cand, row, out_emit, err) }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_status_row_unreadable(
+pub(crate) unsafe fn sift_crt_status_row_unreadable(
     row: *mut CStatusResult,
     cand: *const CStatusCandidate,
     msg: *const c_char,

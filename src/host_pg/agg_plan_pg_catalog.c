@@ -39,10 +39,8 @@
 #include "utils/syscache.h"
 #include "utils/timestamp.h"
 
-#include "agg/agg.h"
 #include "agg/ffi.h"
-#include "agg/stats.h"
-#include "core/catalog.h"
+#include "core/runtime.h"
 #include "core/memtrack.h"
 #include "core/ffi.h"
 #include "host_pg/agg_plan_pg.h"

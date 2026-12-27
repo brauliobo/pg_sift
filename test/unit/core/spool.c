@@ -2,7 +2,7 @@
 
 #include "core/memtrack.h"
 #include "core/spool.h"
-#include "core/spool_cases.h"
+#include "core/ffi.h"
 #include "test/common/check.h"
 
 /* A spool past its share keeps the share in memory and writes only the bytes beyond it to its file, and reads all of them back in order */

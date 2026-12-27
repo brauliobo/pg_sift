@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The extension lock and the content lock of Block 0 are taken in one order: Block 0 first (core/extlock.h). Bulk extents taken at the end of the file and given back at once beside metadata
+# The extension lock and the content lock of Block 0 are taken in one order: Block 0 first (core/ffi.h). Bulk extents taken at the end of the file and given back at once beside metadata
 # pages taken from the slabs: the queue of released extents and the slabs grow at the high-water mark, extending the file under Block 0 (sift_blk_new), while a bulk extent extends it
 # too. The two once waited on each other in opposite orders, an LWLock wait no deadlock check sees: every client ends within its time, and the allocator checks clean after them.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }

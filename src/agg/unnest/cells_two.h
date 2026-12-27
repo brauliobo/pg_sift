@@ -1,15 +1,13 @@
-/*
- * agg/unnest/cells_two.h - extended two-level post-cube re-aggregation plan shared by agg/unnest/cells_two.c, agg/two/exec.c, and col/f2/agg/two_preagg*.
- */
 #ifndef SIFT_AGG_UNNEST_CELLS_TWO_H
 #define SIFT_AGG_UNNEST_CELLS_TWO_H
 
 #include "postgres.h"
-
 #include "access/tupdesc.h"
 #include "datatype/timestamp.h"
-
-#include "agg/unnest/cells.h"
+#include "agg/unnest/ffi.h"
+#include "agg/accumulator.h"
+#include "agg/expr/pg.h"
+#include "agg/ffi.h"
 
 struct TwoHash;
 
@@ -175,4 +173,106 @@ extern int sift_two_unused_left_dim(const SiftAggExt *x, const List *states);
 extern void sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, const struct SiftAggScanSrc *fact,
 										  SiftTwoDeadLookup *lookup, MemoryContext cx);
 
-#endif							/* SIFT_AGG_UNNEST_CELLS_TWO_H */
+#define SIFT_UN_ELEMS_MAX	16
+
+typedef struct SiftUnPairs SiftUnPairs;
+
+/* Pairs for pipe, whose fact slots are the ncols columns of the row and then the nel columns of the element (their types are those of the pipe); the columns of the element in the bits of eused are the ones the pairs gather */
+extern SiftUnPairs *sift_un_pairs_new(MemoryContext cx, SiftAggPipe *pipe, int ncols, int nel, uint32 eused);
+
+/* Where PostgreSQL runs a function of the row whose error its pair holds */
+typedef enum SiftUnFnAt
+{
+	SIFT_UN_FN_JOIN,			/* of a lateral relation: when a key, condition or group first reads the element, else once the pair passed the conditions of the join (late_row) */
+	SIFT_UN_FN_EXISTS,			/* of an EXISTS the join reads: after the keys and ON clauses of the join, before the conditions on the pairs, which are those of the EXISTS */
+	SIFT_UN_FN_GROUPS,			/* of an EXISTS of FILTER clauses alone: when the pair reaches the groups, after the values of the row they read */
+} SiftUnFnAt;
+
+/* Arithmetic over pair slots (SVD_ARITH): the pair slots read, and whether each is a float8 */
+typedef struct SiftUnArith
+{
+	int			nin;
+	int			in[SIFT_AGG_MAX_CASE + 1];
+	bool		f64[SIFT_AGG_MAX_CASE + 1];
+} SiftUnArith;
+
+typedef struct SiftAggLateProbe SiftAggLateProbe;
+
+/* Shared emitter descriptor for Format 1 and Format 2 unnest scans */
+typedef struct SiftUnEmit
+{
+	const SiftAggSpec *spec;
+	const SiftAggExt *x;
+	SiftAggPipe *pipe;
+	struct SiftAggRows *rows;
+	SiftBatchSel *obs;
+	int			ncols;
+	int			nel;
+	int			row_slot;
+	int			tid_slot;
+	int			ntests;
+	const SiftVec *tidv;
+	bool	   *eused;
+	bool	   *flag_used;
+	const SiftVec *flagv;
+	bool	   *nan_refused;
+	SiftUnArith *arith;
+	SiftAggPgExpr **pg;
+	int		  **pgslot;
+	struct SiftUnMonths *months;
+	SiftVxOut  *pgout;
+	SiftVec   **out;
+	uint64	  **out_valid;
+	uint64	  **out_nan;
+	void	  **out_data;
+	SiftVec	   *outv;
+	uint32	   *pidx;
+	uint32	   *eidx;
+	SiftAggLateProbe *probe;
+	ExprContext *econtext;
+} SiftUnEmit;
+
+typedef struct SiftUnColumn
+{
+	SiftVecType type;
+	bool		month;
+	bool		nan_refused;
+} SiftUnColumn;
+
+typedef struct SiftUnLayout
+{
+	const SiftUnColumn *cols;
+	const SiftVecType *etype;
+	int			ndims;
+	int			(*index) (void *arg, const SiftAggCol *col, bool month);
+	void	   *arg;
+} SiftUnLayout;
+
+struct SiftAggStarRun;
+extern void sift_un_setup(SiftUnEmit *em, const SiftUnLayout *layout, SiftAggGroup *group, const struct SiftAggStarRun *star);
+extern SiftVec sift_un_month_column(SiftUnEmit *em, int i, const SiftVec *src, int n, const uint64 *mask, MemoryContext cx);
+
+extern void sift_un_emit_arith_pairs(const SiftUnEmit *em, int k, uint32 m);
+extern void sift_un_emit_pg_pairs(const SiftUnEmit *em, int k);
+extern void sift_un_emit_derive_pairs(const SiftUnEmit *em, uint32 m);
+extern void sift_un_emit_pairs(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *elems, uint32 m);
+extern void sift_un_emit_cells(const SiftUnEmit *em, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m);
+extern void sift_un_emit_late_row(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, SiftUnFnAt at);
+extern void sift_un_emit_late_row_stage(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, SiftUnFnAt at, int stage);
+extern uint32 sift_un_emit_chunk(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late);
+
+/* Cross-row pair accumulator up to SIFT_UN_BATCH pairs before flushing to sift_un_emit_pairs */
+struct SiftRsOwned;
+typedef struct SiftUnPairBuf
+{
+	void	   *rs;
+	struct SiftRsOwned *own;
+	MemoryContext str_cx;
+	int16		typlen[SIFT_AGG_XELEM_COLS];
+} SiftUnPairBuf;
+
+extern void sift_un_pair_buf_flush(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact);
+extern void sift_un_pair_buf_push(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, uint32 k);
+extern uint32 sift_un_emit_chunk_batched(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late);
+
+#endif	/* SIFT_AGG_UNNEST_CELLS_TWO_H */

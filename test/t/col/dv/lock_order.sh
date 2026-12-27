@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tap: pooled
-# A delete that writes deletion records (core/f1/tomb/dv.h) holds the tombstone lock shared from before it finds the units of its rows until its records are appended; the merge that replaces
+# A delete that writes deletion records (core/f1/tomb/tomb.h) holds the tombstone lock shared from before it finds the units of its rows until its records are appended; the merge that replaces
 # the segments takes the lock exclusive from the carry of the records to the switch of the directory. Held only around the append, the lock would let a delete find a segment, lose to a whole
 # merge, and then append a record for a segment that is gone: its rows would come back. The delete is held after its lookup (sift.test_phase_gate, gate SIFT_TEST_PHASE_COL_DELETE = 45) with a merge started
 # behind it: the merge must wait for the delete, then carry its records, and every answer is the heap's.

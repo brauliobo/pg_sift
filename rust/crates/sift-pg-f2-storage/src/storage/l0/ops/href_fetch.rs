@@ -281,7 +281,7 @@ pub unsafe fn sift_r3_href_resolve(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_href_stage_values(
+pub unsafe fn sift_r3_href_stage_values(
     index: *mut c_void,
     rb: *mut c_void,
     staged: *const c_void,

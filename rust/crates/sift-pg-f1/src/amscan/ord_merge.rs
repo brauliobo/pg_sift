@@ -60,7 +60,7 @@ pub unsafe fn sift_rs_gbuf_evict_pick() -> *mut c_void {
 
 /// # Safety
 /// Called by `ordm_buf_put` or `gord_release` from C or Rust.
-pub unsafe extern "C" fn ordm_buf_put(b: *mut c_void) {
+pub unsafe fn ordm_buf_put(b: *mut c_void) {
     let n = NGBUF_SPARE.load(Ordering::Relaxed);
     if n >= GBUF_KEEP {
         // SAFETY: `b` is a PG allocation.

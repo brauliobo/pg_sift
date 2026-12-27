@@ -134,7 +134,7 @@ unsafe fn memo_name_key(
 ///
 /// # Safety
 /// `p` must be valid.
-pub(crate) unsafe extern "C" fn sift_wide_memo_check(
+pub(crate) unsafe fn sift_wide_memo_check(
     p: *const CSiftPlan,
     key: *const c_char,
     keylen: c_int,
@@ -192,7 +192,7 @@ unsafe fn with_memo_name(
 ///
 /// # Safety
 /// `p`, `l`, and `all_mb` must be valid.
-pub(crate) unsafe extern "C" fn sift_wide_memo_store(
+pub(crate) unsafe fn sift_wide_memo_store(
     p: *const CSiftPlan,
     l: *const CEvalLeaf,
     df_blend: f64,
@@ -232,7 +232,7 @@ pub(crate) unsafe extern "C" fn sift_wide_memo_store(
 ///
 /// # Safety
 /// `p` and `l` must be valid.
-pub(crate) unsafe extern "C" fn sift_wide_memo_hint(
+pub(crate) unsafe fn sift_wide_memo_hint(
     p: *const CSiftPlan,
     l: *const CEvalLeaf,
     k: i64,
@@ -248,7 +248,7 @@ pub(crate) unsafe extern "C" fn sift_wide_memo_hint(
 ///
 /// # Safety
 /// `p`, `l`, and `df_blend` must be valid.
-pub(crate) unsafe extern "C" fn sift_wide_memo_warm(
+pub(crate) unsafe fn sift_wide_memo_warm(
     p: *mut CSiftPlan,
     l: *mut CEvalLeaf,
     df_blend: *mut f64,
@@ -326,7 +326,7 @@ unsafe extern "C" fn prefix_unpin_void(id_ptr: *mut c_void) {
 ///
 /// # Safety
 /// `seg` must be valid.
-pub(crate) unsafe extern "C" fn sift_prefix_cache_has(
+pub(crate) unsafe fn sift_prefix_cache_has(
     seg: *const CSiftSegment,
     key: *const c_char,
     keylen: c_int,

@@ -21,7 +21,7 @@ ZONES = {
     "bm25": ("bm25/",),
 }
 DIR_FILES = {
-    "core/f1/dirpart.c", "core/f1/dirpart.h", "core/f1/page.h", "core/f1/relocate.c",
+    "core/f1/dirpart.c", "core/f1/page.h", "core/f1/relocate.c",
     "core/f1/lane.c", "core/f1/lane.h",
 }
 COMMON_ROOTS = ("core/", "col/", "table/")
@@ -250,7 +250,7 @@ def target_wave(entry):
         witness == "sift_tbl_is_f2_oid" or rule.startswith("bm25->") and nodes[-2].startswith("src/bm25/")
     ):
         return "W1-C"
-    if "src/col/am.h" in nodes:
+    if "src/col/ffi.h" in nodes:
         return "W1-A"
     if "src/core/scan_types.h" in nodes:
         return "W4.1"

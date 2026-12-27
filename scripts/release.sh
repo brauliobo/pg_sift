@@ -80,8 +80,8 @@ ext_bump() {
 	hdr "$to" "The patch release $to changes no SQL object: this script only moves the extension version." >"$REPO/sql/pg_sift--$from--$to.sql"
 	hdr "$MM" "From a patch release back to $MM, so that the script of the next minor (from $MM) serves every patch release before it." >"$REPO/sql/pg_sift--$to--$MM.sql"
 	sed_file "s/^default_version *=.*/default_version = '$to'/" "$REPO/pg_sift.control"
-	sed_file "s/^\(#define SIFT_MODULE_VERSION[[:space:]]*\)\"[^\"]*\"/\1\"$to\"/" "$REPO/src/core/ops.h"
-	git -C "$REPO" add pg_sift.control src/core/ops.h "sql/pg_sift--$from--$to.sql" "sql/pg_sift--$to--$MM.sql"
+	sed_file "s/^\(#define SIFT_MODULE_VERSION[[:space:]]*\)\"[^\"]*\"/\1\"$to\"/" "$REPO/src/core/ffi.h"
+	git -C "$REPO" add pg_sift.control src/core/ffi.h "sql/pg_sift--$from--$to.sql" "sql/pg_sift--$to--$MM.sql"
 	git -C "$REPO" commit -q -m "release: $to: the extension version" && echo "release: the extension version is $to: sql/pg_sift--$from--$to.sql and sql/pg_sift--$to--$MM.sql, committed"
 }
 lint_tree() { ( cd "$1" && GITHUB_BASE_REF=main SIFT_NEUTRAL_REQUIRED=1 SIFT_PUBLIC_TREE=true scripts/lint.sh ); }
@@ -148,11 +148,11 @@ selftest() {
 	# --ext-version: the update script into the version and the one back to the minor, the control and the library's version string, one commit; not for a line before 4.2, a minor or a dirty tree
 	local g=$t/ext gid=(GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t)
 	mkdir -p "$g/scripts" "$g/src/core" "$g/sql" && cp "$0" "$g/scripts/release.sh"
-	printf "default_version = '4.2'\n" >"$g/pg_sift.control"; printf '#define SIFT_MODULE_VERSION\t\t"4.2"\n' >"$g/src/core/ops.h"; touch "$g/sql/pg_sift--4.1--4.2.sql"
+	printf "default_version = '4.2'\n" >"$g/pg_sift.control"; printf '#define SIFT_MODULE_VERSION\t\t"4.2"\n' >"$g/src/core/ffi.h"; touch "$g/sql/pg_sift--4.1--4.2.sql"
 	( cd "$g" && git init -q && git add -A && env ${gid[@]+"${gid[@]}"} git commit -q -m base )
 	ext() { ( cd "$g" && env ${gid[@]+"${gid[@]}"} scripts/release.sh "$@" ) >"$t/ext.out" 2>&1; }
 	ext 4.2.1 --ext-version
-	chk pass "--ext-version 4.2.1 commits the scripts, the control and the library's version" bash -c 'cd "$1" && grep -qx "default_version = .4.2.1." pg_sift.control && grep -q "SIFT_MODULE_VERSION.*\"4.2.1\"" src/core/ops.h &&
+	chk pass "--ext-version 4.2.1 commits the scripts, the control and the library's version" bash -c 'cd "$1" && grep -qx "default_version = .4.2.1." pg_sift.control && grep -q "SIFT_MODULE_VERSION.*\"4.2.1\"" src/core/ffi.h &&
 		[[ $(head -n 1 sql/pg_sift--4.2--4.2.1.sql) == *"UPDATE TO '"'4.2.1'"'\" to load this file."* && $(head -n 1 sql/pg_sift--4.2.1--4.2.sql) == *"UPDATE TO '"'4.2'"'\" to load"* ]] &&
 		[[ $(git log -1 --format=%s) == "release: 4.2.1: the extension version" && -z $(git status --porcelain) ]]' _ "$g"
 	ext 4.2.2 --ext-version

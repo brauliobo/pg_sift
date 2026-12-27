@@ -16,7 +16,7 @@ use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
 // ---- StreamReader host adapters & direct C-ABI exports ----
 
-pub(crate) unsafe extern "C" fn sift_crt_sr_page_block(
+pub(crate) unsafe fn sift_crt_sr_page_block(
     sr: *const CStreamReader,
     lpage: u32,
     hint: *mut c_int,

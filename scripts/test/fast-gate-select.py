@@ -18,7 +18,7 @@ GATE = os.path.join(REPO, 'scripts', 'fast-gate.sh')
 ENV = {k: v for k, v in os.environ.items() if k != 'CI'}
 
 STAR, CLICK, COEXIST, JSONB = 'src/agg/sip_scan.c', 'src/agg/group/fast.c', 'src/agg/cost/model.c', 'src/col/shred/shred.c'
-COL, TABLE, BM25, GPU, SQL, SMOKE = 'src/col/codec/int.h', 'src/table/am.c', 'src/bm25/amscan.c', 'src/agg/gpu/cfg.h', 'sql/pg_sift--1.0.sql', 'src/new_thing.c'
+COL, TABLE, BM25, GPU, SQL, SMOKE = 'src/col/codec/codec.h', 'src/table/am.c', 'src/bm25/amscan.c', 'src/agg/gpu/scan.h', 'sql/pg_sift--1.0.sql', 'src/new_thing.c'
 REGRESS = 'test/sql/agg/bucket.sql'
 AREAS = 'star clickbench coexist jsonb col table bm25 gpu sql smoke all'.split()
 

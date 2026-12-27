@@ -92,8 +92,7 @@ pub unsafe extern "C" fn sift_scope_meta_open(
 ///
 /// # Safety
 /// Pointers must be valid per C contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_l2_find_ord(
+pub unsafe fn sift_scope_l2_find_ord(
     m: *const SiftScopeMetaC,
     scope_key: i64,
     out: *mut SiftScopeL2RootC,

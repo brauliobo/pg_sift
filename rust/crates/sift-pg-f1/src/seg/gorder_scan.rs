@@ -403,7 +403,7 @@ pub unsafe fn sift_rs_seg_gord_seek(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_seek(
+pub unsafe fn sift_rs_cseg_gorder_seek(
     seg: *mut SiftColSegmentC,
     col: c_int,
     vs: u32,
@@ -588,7 +588,7 @@ pub unsafe fn sift_rs_cseg_gorder_tids(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_tids_keys(
+pub unsafe fn sift_rs_cseg_gorder_tids_keys(
     seg: *mut SiftColSegmentC,
     col: c_int,
     keys: *const i64,
@@ -689,7 +689,7 @@ pub unsafe fn sift_rs_cseg_gorder_each(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_before(
+pub unsafe fn sift_rs_cseg_gorder_before(
     seg: *mut SiftColSegmentC,
     col: c_int,
     vs: u32,

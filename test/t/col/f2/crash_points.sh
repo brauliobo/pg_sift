@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every durable write of Format 2 that src/core/crash_point.h names and no other test arms, killed at its boundary (sift.test_crash_point, SIGKILL with the WAL flushed): the column deltas of a
+# Every durable write of Format 2 that src/core/ffi.h names and no other test arms, killed at its boundary (sift.test_crash_point, SIGKILL with the WAL flushed): the column deltas of a
 # sift_table (appended before the commit; folded before and after the manifest record), the refresh and the drop of a projection, the upload of a part to object storage and the release of its
 # pages, and the TTL drop of parts before and after its manifest record. After the restart the relation is sound (sift.check), it answers what the heap holds, and the interrupted operation
 # runs again to its end.

@@ -11,7 +11,7 @@
 #include "commands/defrem.h"
 #include "commands/progress.h"
 #include "commands/tablecmds.h"
-#include "core/parbuild.h"
+#include "core/scan_types.h"
 #include "core/test_phase.h"
 #include "parser/parse_utilcmd.h"
 #include "storage/proc.h"

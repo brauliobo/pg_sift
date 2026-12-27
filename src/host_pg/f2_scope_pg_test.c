@@ -21,11 +21,11 @@
 #include "utils/snapmgr.h"
 
 #include "col/f2/compact/compact.h"
-#include "col/f2/scope/scope.h"
-#include "col/f2/test_int.h"
-#include "core/catname.h"
+#include "col/f2/scope/ffi.h"
+#include "col/f2/journal.h"
+#include "core/runtime.h"
 #include "core/ffi.h"
-#include "core/sql/sql.h"
+#include "core/sql/inspect_ops.h"
 #include "host_pg/ffi_pg.h"
 
 typedef struct F2ScopeArgs

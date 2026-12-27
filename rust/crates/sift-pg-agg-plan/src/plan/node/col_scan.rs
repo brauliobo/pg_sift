@@ -86,7 +86,7 @@ impl ColScanHost for ColScanBridge {
 
 /// Checks `sift_agg_col_scan_rel_paths` base relation eligibility.
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn sift_rs_col_scan_rel_eligible(
+pub fn sift_rs_col_scan_rel_eligible(
     enable_agg: bool,
     enable_col_scan: bool,
     enable_indexscan: bool,
@@ -117,7 +117,7 @@ pub extern "C" fn sift_rs_col_scan_rel_eligible(
 }
 
 /// Computes `col_scan_fetch_cost`.
-pub extern "C" fn sift_rs_col_scan_fetch_cost(
+pub fn sift_rs_col_scan_fetch_cost(
     rows: f64,
     pages: f64,
     fetch_cost: f64,
@@ -140,7 +140,7 @@ pub extern "C" fn sift_rs_col_scan_fetch_cost(
 /// # Safety
 /// `startup_out` and `total_out` are valid writable pointers when non-null.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_col_scan_path_costs(
+pub unsafe fn sift_rs_col_scan_path_costs(
     cover: bool,
     open: f64,
     scan: f64,

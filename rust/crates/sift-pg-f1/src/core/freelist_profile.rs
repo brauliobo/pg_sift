@@ -103,7 +103,7 @@ pub unsafe extern "C" fn sift_rs_free_profile_build(
 ///
 /// # Safety
 /// `p` must be a valid `SiftFreeProfileC`.
-pub unsafe extern "C" fn sift_free_profile_below(p: *const SiftFreeProfileC, limit: u32) -> i64 {
+pub unsafe fn sift_free_profile_below(p: *const SiftFreeProfileC, limit: u32) -> i64 {
     if p.is_null() {
         return 0;
     }
@@ -132,7 +132,7 @@ pub unsafe extern "C" fn sift_free_profile_below(p: *const SiftFreeProfileC, lim
 ///
 /// # Safety
 /// `p` must be a valid `SiftFreeProfileC` allocated by `sift_store_free_profile`.
-pub unsafe extern "C" fn sift_free_profile_free(p: *mut SiftFreeProfileC) {
+pub unsafe fn sift_free_profile_free(p: *mut SiftFreeProfileC) {
     if p.is_null() {
         return;
     }

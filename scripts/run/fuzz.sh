@@ -99,7 +99,7 @@ colwide() { "$BIN/lf/tools/colwide-test" "${FZ_COLWIDE_N:-$SCALE}"; }
 # the quantized keys of a compact chunk: every decoder level against the scalar one, on sound and damaged blobs
 gquant() { "$BIN/lf/tools/gquant-test" "${FZ_GQUANT_N:-$SCALE}"; }
 
-# the header-only structure core/u64set.h against the scan it replaces, under ASan and UBSan (test/bench_on)
+# the header-only structure core/runtime.h against the scan it replaces, under ASan and UBSan (test/bench_on)
 bench_on() {
 	ASAN_OPTIONS=detect_leaks=0 "$BIN/lf/tools/bench_on-u64set"
 }

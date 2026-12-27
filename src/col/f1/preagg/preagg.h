@@ -22,7 +22,7 @@
 #include "core/host.h"
 
 #include "col/col.h"
-#include "col/api/ident.h"
+#include "col/api/predicate.h"
 #include "col/hll.h"
 #include "col/f1/enc/enc.h"
 
@@ -83,7 +83,7 @@ typedef struct SiftCPaggSpec
 	bool		dict_hash;				/* a sift_col index: a dictionary of many strings written in blocks also keeps the hash of its strings (option dict_lookup other than off, column format minor 25) */
 	uint8		lookup_pct;				/* a sift_table: the orders of the dictionaries together take at most this percent of the segment's chunks (the leaves of lookup); 0: no cap */
 	bool		pres[SIFT_COL_MAX_COLS];	/* the leaves of set that can keep every distinct key of a unit as a bitmap or a list (column format minor 15; col/f1/ffi.h) */
-	bool		run[SIFT_COL_MAX_COLS];	/* the leaves that get a sorted run in every unit (option order_columns, column format minor 13; col/f1/runs.h) */
+	bool		run[SIFT_COL_MAX_COLS];	/* the leaves that get a sorted run in every unit (option order_columns, column format minor 13; col/f1/portable.h) */
 	bool		hll[SIFT_COL_MAX_COLS];	/* the leaves that keep a HyperLogLog sketch of their values in every unit (option hll_columns, column format minor 20; col/hll.h) */
 	bool		gorder[SIFT_COL_MAX_COLS];	/* the leaves that get a global order block in the segment (column format minor 21; col/f1/gorder/gorder.h) */
 	uint32		gorder_coll[SIFT_COL_MAX_COLS];	/* ... of a text leaf: the collation its strings are ranked by (the column's) */
@@ -94,7 +94,7 @@ typedef struct SiftCPaggSpec
 	bool		gorder_only[SIFT_COL_MAX_COLS];	/* ... and these arrays keep only the ends of the plain order beside the second order ('auto: g, a, b': a time column the units are cut by or that follows the heap order, whose range the zones of the units answer but not an ORDER BY .. LIMIT across the cut) */
 	bool		gorder_listed;		/* ... 'auto: g, a, b; c, d': only the arrays named (a, b: beside the ends of their plain order; c, d: beside the whole of it) are grouped, the others keep the plain order alone; without the ';' every array is grouped */
 	bool		gorder_with[SIFT_COL_MAX_COLS];
-	bool		absent[SIFT_COL_MAX_COLS];	/* the leaves a family of segments keeps no values of (the scope segments of a scope with cols(..), col/scope/scope.h): no chunk, summary, directory or order in any unit; their zones say all NULL */
+	bool		absent[SIFT_COL_MAX_COLS];	/* the leaves a family of segments keeps no values of (the scope segments of a scope with cols(..), col/scope/ffi.h): no chunk, summary, directory or order in any unit; their zones say all NULL */
 	bool		count[SIFT_COL_MAX_COLS];	/* the text leaves whose dictionary of many strings also stores the rows of each string (option count_columns, column format minor 24; col/f1/seg_write/seg_write.c) */
 	bool		point_tid[SIFT_COL_MAX_COLS];	/* ... and, of these or others, those whose directory lists heap addresses (option point_tid_columns, column format minor 16) */
 	int			ndims;

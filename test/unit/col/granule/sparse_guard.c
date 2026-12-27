@@ -9,7 +9,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/granule/int.h"
+#include "col/granule/filter.h"
 
 enum { ROWS = 64, NONNULL = 60 };
 

@@ -1,22 +1,42 @@
-/*
- * agg/hybrid/hybrid.h - Sift Hybrid Scan: a structured scan of the columnar store (a sift_col index or a sift_table) and a ranked text scan hand each other the TIDs they keep
- * as a core/tidbridge.h bridge.
- *
- * Direction A (SIFT_HYB_COL_TO_BM25): the structured quals are more selective than the query. The store scan fills the bridge, the ranked search reads only the superblocks
- * and pages of the bridge, and a hit on a lossy page of the bridge is re-checked against the heap before it counts.
- * Direction B (SIFT_HYB_BM25_TO_COL): the query is more selective. The text scan fills the bridge in chunks that fit the byte budget, and the store scan skips the granules
- * whose blocks the bridge misses and keeps the rows of the bridge only; a chunk never goes lossy, so no row is counted twice and none of a hit's score is lost. A query that
- * reads a column the store does not hold (or has a qual it does not decide) still runs B: only the rows the store keeps are fetched from the heap.
- *
- * This file holds the part that is no PostgreSQL: the cost choice, the two drivers and the rules that decide a TID. Portable (core/host.h).
- */
 #ifndef SIFT_HYBRID_H
 #define SIFT_HYBRID_H
 
 #include "core/compat.h"
 #include "core/host.h"
 #include "core/tidbridge.h"
-#include "agg/hybrid/sel.h"
+#include "postgres.h"
+#include "access/relscan.h"
+#include "access/skey.h"
+#include "miscadmin.h"
+#include "nodes/extensible.h"
+#include "nodes/pathnodes.h"
+#include "bm25/ffi.h"
+#include "bm25/eval/int.h"
+
+#define SIFT_GSEL_SPARSE_MAX	64
+
+typedef enum SiftGranuleSelKind
+{
+	SIFT_GSEL_EMPTY = 0,		/* 0 snapshot-qualified rows: skip granule */
+	SIFT_GSEL_ALL,				/* all live rows in granule match and are snapshot-qualified */
+	SIFT_GSEL_SPARSE_SELECTED,	/* small subset selected: iterate offsets[0..nselected-1] */
+	SIFT_GSEL_SPARSE_EXCLUDED,	/* almost all selected: offsets[0..nexcluded-1] are excluded */
+	SIFT_GSEL_DENSE_MIXED		/* mixed bitmap: vectorized granule scan */
+} SiftGranuleSelKind;
+
+typedef struct SiftGranuleSel
+{
+	SiftGranuleSelKind kind;
+	uint32		nrows;			/* total rows in granule */
+	uint32		nselected;		/* snapshot-qualified selected rows */
+	uint32		nexcluded;		/* nrows - nselected */
+	bool		snapshot_exact;	/* visibility decided without per-row heap checks */
+	bool		scope_covered;	/* scope membership covers all selected rows */
+	bool		pred_covered;	/* structured predicates decided without maybe bits */
+	bool		text_covered;	/* text postings cover all rows (or no text filter) */
+	bool		derived_covered;/* derived preagg/cube can answer this granule directly */
+	uint16		offsets[SIFT_GSEL_SPARSE_MAX];
+} SiftGranuleSel;
 
 typedef enum SiftHybridDir
 {
@@ -189,4 +209,39 @@ extern const char *sift_hybrid_dir_name(SiftHybridDir dir);
 
 extern PlannedStmt *sift_hybrid_plan_base(SIFT_PLANNER_PARAMS);
 
-#endif							/* SIFT_HYBRID_H */
+/*
+ * Shared rank-verify rule for agg/text.c and agg/hybrid/store.c: fetch the
+ * heap only when the document text is needed for recheck; otherwise defer
+ * visibility to the downstream scan for surviving rows.
+ */
+static inline bool
+sift_rank_verify_doc(SiftVis *vis, TupleTableSlot *slot, ItemPointer tid, bool want_doc, text **doc,
+					 text *(*read_doc) (void *arg), void *arg)
+{
+	if (!want_doc)
+	{
+		if (doc != NULL)
+			*doc = NULL;
+		return true;
+	}
+	if (!sift_vis_fetch(vis, tid, slot))
+		return false;
+	*doc = read_doc(arg);
+	return *doc != NULL;
+}
+
+/* The matches of an unranked iteration of a text plan as keys, in heap order: a SiftHybridHitFn (hybrid.h) over a SiftMatchKeys that sift_iter_begin filled in */
+typedef struct SiftMatchKeys
+{
+	SiftMatchIter *it;
+	SiftPageMatch pm;
+	int			word;
+} SiftMatchKeys;
+
+/* The next match of a page in heap order, taken off the page from *word on (the next page starts at word 0) */
+extern bool sift_match_page_next(SiftPageMatch *pm, int *word, SiftKey *key);
+
+extern PGDLLIMPORT const CustomScanMethods sift_hybrid_plan_methods;
+extern PGDLLIMPORT const CustomScanMethods sift_hybrid_agg_plan_methods;
+
+#endif	/* SIFT_HYBRID_H */

@@ -6,9 +6,9 @@
  */
 #include "postgres.h"
 
-#include "agg/ht/ht.h"
-#include "agg/par/run_int.h"
-#include "agg/expr/str.h"
+#include "agg/ht/ffi.h"
+#include "agg/par/ffi.h"
+#include "agg/expr/pg.h"
 #include "core/cpu.h"
 #include "core/hash.h"
 #include "test/common/pgshim.h"

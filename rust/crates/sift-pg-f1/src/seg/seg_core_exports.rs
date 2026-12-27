@@ -237,7 +237,7 @@ pub unsafe extern "C" fn sift_cseg_dir_units(dir: *const c_void) -> u64 {
 ///
 /// # Safety
 /// `snap` must be a valid `SiftDirSnapshot`.
-pub unsafe extern "C" fn sift_col_dir_family(snap: *mut c_void, scope: bool) {
+pub unsafe fn sift_col_dir_family(snap: *mut c_void, scope: bool) {
     let mut nsegs: c_int = 0;
     // SAFETY: filters `snap->segs` in place.
     let segs_ptr = unsafe { sift_r3_dir_segs(snap, &mut nsegs) };
@@ -383,7 +383,7 @@ pub unsafe extern "C" fn sift_rs_cseg_dirty_any(
 ///
 /// # Safety
 /// `seg`, `bits`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_dirty_units(
+pub unsafe fn sift_rs_cseg_dirty_units(
     seg: *mut SiftColSegmentC,
     bits: *mut u64,
     err: *mut SiftErrBuf,

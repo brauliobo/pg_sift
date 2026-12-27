@@ -354,8 +354,6 @@ extern void sift_store_init_meta(SiftWriteTarget *wt, const SiftOptions *opts, u
 /* The same with the scoring constants and the metapage flags given (a column index: k1 = b = 0, schema hash, SIFT_COL_META_FLAG) */
 extern void sift_store_init_meta_ex(SiftWriteTarget *wt, float4 k1, float4 b, uint32 analyzer_hash, uint32 flags);
 
-extern Buffer sift_alloc_page(Relation index, SiftPageType type, uint64 gen);
-
 /*
  * Clears the safexid of free-list records past the horizon and coalesces
  * adjacent reusable records; returns the number of records made reusable.

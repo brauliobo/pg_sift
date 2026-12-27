@@ -13,7 +13,7 @@ test = false
 
 [features]
 default = ["host-pg"]
-host-pg = ["sift-pg-runtime/host-pg"]
+host-pg = ["sift-pg-runtime/host-pg", "dep:sift-pg-f2-scope", "dep:sift-pg-f2-agg"]
 host-embed = ["sift-pg-runtime/host-embed"]
 testing = ["sift-pg-runtime/testing"]
 sb-shift-3 = ["sift-pg-runtime/sb-shift-3"]
@@ -31,8 +31,8 @@ sift-pg-base.workspace = true
 sift-pg-core.workspace = true
 sift-pg-bm25.workspace = true
 sift-pg-f2-storage.workspace = true
-sift-pg-f2-scope.workspace = true
-sift-pg-f2-agg.workspace = true
+sift-pg-f2-scope = { workspace = true, optional = true }
+sift-pg-f2-agg = { workspace = true, optional = true }
 sift-pg-col.workspace = true
 sift-pg-table.workspace = true
 sift-pg-agg-exec.workspace = true

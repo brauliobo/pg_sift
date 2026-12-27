@@ -8,11 +8,10 @@
 #include "utils/lsyscache.h"
 
 #include "agg/ffi.h"
-#include "agg/expr/str.h"
-#include "agg/join/lookup.h"
 #include "agg/expr/pg.h"
+#include "agg/join/ffi.h"
 #include "agg/topn/ffi.h"
-#include "core/par/pin.h"
+#include "core/par/ffi.h"
 
 #define SERVER_CALL() (fprintf(stderr, "unit: %s is a server call\n", __func__), abort())
 

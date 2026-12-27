@@ -9,9 +9,7 @@
 #ifndef SIFT_L0_SHARD_DIR_H
 #define SIFT_L0_SHARD_DIR_H
 
-#include "col/f2/l0/group_commit.h"
 #include "col/f2/l0/ffi.h"
-#include "col/f2/l0/slab.h"
 #include "col/f2/del/pend.h"
 
 #include "access/transam.h"

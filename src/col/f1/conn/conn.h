@@ -81,7 +81,7 @@ extern uint64 sift_conn_inserted_rows(Relation parent_heap, Relation parent_inde
 extern uint32 sift_conn_horizon(Relation parent_index);
 extern SiftConnWhy sift_conn_changed(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out);
 /*
- * The same, with the keys of the inserted entries (adds) of a scope relation's journal (col/scope/scope.h) as well, and only of the records of the pairs of the scope keys in tags (NULL: of every key). A
+ * The same, with the keys of the inserted entries (adds) of a scope relation's journal (col/scope/ffi.h) as well, and only of the records of the pairs of the scope keys in tags (NULL: of every key). A
  * record carries the tag of the scope key of its pair when the journal was made for the column the tags are of; a record of no tag, and every record of a journal of another column, is of every key.
  */
 typedef struct SiftConnTags

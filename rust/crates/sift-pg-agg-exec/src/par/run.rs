@@ -131,7 +131,7 @@ pub unsafe fn par_plain_col(c: *const CSiftAggCol) -> bool {
 ///
 /// # Safety
 /// `sh`, `sp`, `c`, `s` must be valid; `first` may be null.
-pub unsafe extern "C" fn par_src_of(
+pub unsafe fn par_src_of(
     sh: *mut CParShape,
     sp: *const CSiftAggSpec,
     first: *const c_int,
@@ -190,7 +190,7 @@ pub unsafe extern "C" fn par_src_of(
 ///
 /// # Safety
 /// `sp` and `sh` must be valid; `first` may be null.
-pub unsafe extern "C" fn par_keys_of(
+pub unsafe fn par_keys_of(
     sp: *const CSiftAggSpec,
     first: *const c_int,
     sh: *mut CParShape,
@@ -225,7 +225,7 @@ pub unsafe extern "C" fn par_keys_of(
 ///
 /// # Safety
 /// `ld`, `cv`, `sc`, `err` must be valid.
-pub unsafe extern "C" fn par_nonnull_flags(
+pub unsafe fn par_nonnull_flags(
     ld: *const CParLoad,
     cv: *const CColView,
     sc: *mut CSiftArena,

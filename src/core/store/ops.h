@@ -1,16 +1,9 @@
-/*
- * core/store/ops.h - format-agnostic storage seam for the unified SiftAgg engine.
- *
- * A multi-format registry with 6 mandatory core pointers and 11 independent optional capability sub-vtables (NULL = unsupported, skipped in one
- * branch). The engine (agg/) reaches a format only through these tables and the plain structs of core/scan_types.h: no col/f2, col/f1, table/f2 or table/f1 header is included here or in agg/.
- * Format state that crosses the seam is opaque (a struct named here and defined by the format, or a void pointer).
- */
 #ifndef SIFT_CORE_STORE_OPS_H
 #define SIFT_CORE_STORE_OPS_H
 
 #include "postgres.h"
-#include "core/store/delta.h"
-
+#include "utils/relcache.h"
+#include "utils/snapshot.h"
 #include "access/attnum.h"
 #include "access/genam.h"
 #include "access/skey.h"
@@ -18,13 +11,61 @@
 #include "nodes/pathnodes.h"
 #include "nodes/pg_list.h"
 #include "nodes/primnodes.h"
-#include "utils/snapshot.h"
-
 #include "agg/vec.h"
 #include "agg/vk/vk.h"
 #include "col/col.h"
 #include "core/scan_types.h"
 #include "core/sift.h"
+
+typedef struct SiftDeltaStats
+{
+	uint64		direct, parts, granules, residual, updates, ignored, deletes, inserts, peak;
+	uint64		partitions, pages;
+	char		reason[40];
+} SiftDeltaStats;
+
+static inline void
+sift_delta_stats_merge(SiftDeltaStats *total, const SiftDeltaStats *part)
+{
+	total->direct += part->direct;
+	total->parts += part->parts;
+	total->partitions += part->partitions;
+	total->pages += part->pages;
+	total->granules += part->granules;
+	total->residual += part->residual;
+	total->updates += part->updates;
+	total->ignored += part->ignored;
+	total->deletes += part->deletes;
+	total->inserts += part->inserts;
+	total->peak = Max(total->peak, part->peak);
+	if (total->reason[0] == 0 && part->reason[0])
+		strlcpy(total->reason, part->reason, sizeof(total->reason));
+}
+
+typedef struct SiftDeltaWriterOps
+{
+	void		(*stage) (void *txn, uint64 partition, const uint8 *key, uint64 manifest_gen, const uint8 *record, uint64 anchor);
+	void		(*flush) (Relation rel, void *txn, bool pressure, bool at_end);
+	void		(*subxact) (void *txn, SubTransactionId sub, SubTransactionId parent, bool commit);
+	void		(*finish) (void *txn);
+} SiftDeltaWriterOps;
+
+/* The baseline and the snapshot stay valid through close. Units and their changes are borrowed. */
+typedef struct SiftDeltaReader
+{
+	Snapshot	snapshot;
+	void	   *source;
+	uint32		position;
+} SiftDeltaReader;
+
+typedef struct SiftDeltaOps
+{
+	void		(*open) (SiftDeltaReader *reader, const void *baseline);
+	const void *(*next) (SiftDeltaReader *reader);
+	const void *(*changes) (const void *source, uint32 unit);
+	void		(*close) (SiftDeltaReader *reader);
+	const SiftDeltaWriterOps *writer;
+} SiftDeltaOps;
 
 struct SiftCardStatsView;
 struct SiftClause;
@@ -390,7 +431,7 @@ typedef struct SiftDictOps
 /*
  * 9. Parallel scan: the leader lists the units of the scan once (plan, in memory a DSM chunk holds), the participants read runs of the granules of a unit. begin makes a scan that is
  * not run apart; morsel_begin and morsel are a participant's. morsel folds what a store answers without rows (its pre-aggregates) into into; with into NULL every row goes to the emit. star: the
- * lookup tables of the joins of the spec, open for the one pass of the scan; the rows go through them to the emit (agg/pipe.h), and no pre-aggregate answers a unit.
+ * lookup tables of the joins of the spec, open for the one pass of the scan; the rows go through them to the emit (agg/accumulator.h), and no pre-aggregate answers a unit.
  */
 typedef struct SiftStoreParOps
 {
@@ -448,7 +489,7 @@ typedef struct SiftJsonbOps
 	/* keys: those of the dimensions of a star join (sift_agg_star_scan_keys) on columns of index, which the scan reads no granule outside of; router: the granules of a scope route (NULL: all) */
 	void		(*unnest_run) (const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap,
 							   const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star);
-	/* the unnests of the arms of a cohort of the index over one pass (agg/fuse/fuse.h); alone[i]: arm i read the index on its own after the pass. NULL: each arm scans alone */
+	/* the unnests of the arms of a cohort of the index over one pass (agg/fuse/ffi.h); alone[i]: arm i read the index on its own after the pass. NULL: each arm scans alone */
 	void		(*unnest_arms) (struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, Relation heap, Relation index, Snapshot snap, bool *alone);
 	/* Two-level aggregate over an unnest arm: clean granules answered from preagg per-fact cubes into outer_group; dirty/L0 granules run into inner_group (returns true if handled) */
 	bool		(*unnest_two_level) (const struct SiftAggSpec *outer_spec, struct SiftAggGroup *outer_group, const struct SiftTwoCellsPlan *plan,
@@ -474,7 +515,7 @@ typedef struct SiftJsonbOps
  * 11. Connections: the flag a connected index keeps of each row that the parent row of its key was found (col/am/ffi.h). conn: the connection of the index from its attribute fk
  * to the key column key of the parent table, with the index of the parent whose journal serves it (-1: none). proof: NULL when the flags of connection c tell every row a scan of the
  * index reads (oldest: the oldest stamp they were filled under; clean: no row had a key the parent lacked then), else why not, a word for EXPLAIN. A scan reads the flag as the
- * column SIFT_AGG_FOUND_ATTNO(c) (agg/vclass.h): 1 where the parent row was found.
+ * column SIFT_AGG_FOUND_ATTNO(c) (agg/planning.h): 1 where the parent row was found.
  */
 typedef struct SiftConnOps
 {
@@ -536,4 +577,9 @@ extern bool sift_store_ops_any_am(void);
 extern int	sift_store_ops_count(void);
 extern const SiftStoreOps *sift_store_ops_at(int i);
 
-#endif							/* SIFT_CORE_STORE_OPS_H */
+/* The clause as the store decides it (the column on the left, without a relabel), NULL when it does not */
+extern bool sift_store_commute_opexpr(OpExpr *q, Node **lp, Node **rp);
+extern void sift_store_deconstruct_array(ArrayType *arr, Oid elemtype, Datum **el, bool **nl, int *n);
+extern Expr *sift_store_table_qual(const SiftStoreSchema *t, Expr *clause);
+
+#endif	/* SIFT_CORE_STORE_OPS_H */

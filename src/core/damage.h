@@ -7,7 +7,7 @@
  *
  *   SIFT_DAMAGE_INDEX(index, errmsg(...), ...)   structure of the index in hand
  *   SIFT_DAMAGE_DATA(index, errmsg(...), ...)    data a decoder rejected; index is the Relation in hand, NULL for a decoder that has none: the index of the
- *                                                scope the decoder runs under is the one (core/errctx.h)
+ *                                                scope the decoder runs under is the one (core/pg.h)
  *   SIFT_DAMAGE_OTHER_DATA(errmsg(...), ...)     damage of data that is no index to take out of service: a sift_table (it is the data, it has no heap to fall
  *                                                back to), a value a caller passed in
  *   SIFT_DAMAGE_OTHER_INDEX(errmsg(...), ...)    damage found in an index that is not a sift index (a b-tree the planner reads)

@@ -654,7 +654,7 @@ pub unsafe fn sift_part_blocked_dir_raw_len(dir: *const CSecBlockDir) -> u64 {
 
 /// # Safety
 /// Called via `SIFT_RS_CALL` trampoline for `sift_part_compress_sections`.
-pub unsafe extern "C" fn sift_rs_part_compress_sections(
+pub unsafe fn sift_rs_part_compress_sections(
     secs: *mut CCrcSecInput,
     nsec: c_int,
     allow_blocked: bool,

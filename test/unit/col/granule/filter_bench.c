@@ -12,7 +12,7 @@
 #include "col/ffi.h"
 #include "col/granule/cfilt/ffi.h"
 #include "col/granule/filter.h"
-#include "core/par/arena.h"
+#include "core/par/portable.h"
 #include "core/cpu.h"
 #include "fixture.h"
 #include "test/common/pgshim.h"

@@ -2,9 +2,9 @@
 #define SIFT_AGG_PREAGG_SOURCE_H
 
 #include "agg/engine.h"
-#include "col/f2/cache.h"
-#include "col/f2/preagg/am.h"
-#include "col/f2/sink/sink.h"
+#include "col/f2/meta.h"
+#include "col/f2/preagg/storage.h"
+#include "col/f2/sink/ext.h"
 #include "core/f2/col_delta/col_delta.h"
 
 typedef struct SiftPreaggVisibleParts

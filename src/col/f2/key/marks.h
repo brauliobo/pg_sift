@@ -1,17 +1,46 @@
-/*
- * col/f2/key/marks.h - SEC_KEY_MARKS (0x020D), the sparse primary index of a part: for every granule the key tuple (1 to 8 columns, col/f2/key/enc.h) of its first and of its last row. A part is
- * sorted by (key, _tid), so the marks ascend over the granules and the granules that can hold the rows a set of predicates allows are found by binary search over bytes in memory, whatever the
- * number of granules, with no buffer read for a probe (col/f2/key/plan.h). The section is read once for a part and kept.
- *
- * A mark is the first key_bytes of the encoding of the tuple, zero padded: a tuple that takes more is cut, which keeps the order (a cut tuple is not above the whole one) and loses only the
- * columns past the cut. SIFT_KEY_MARKS_EXACT in the flags says that no tuple was cut, which lets a scan tell a granule that starts at the end of a range from one that starts inside it.
- */
 #ifndef SIFT_KEY_MARKS_H
 #define SIFT_KEY_MARKS_H
 
 #include "core/host.h"
 
-#include "col/f2/key/enc.h"
+#define SIFT_KEY_COLS_MAX		8		/* SIFT_KEY_ORDER_MAX of core/range.h */
+#define SIFT_KEY_BYTES_MAX		40
+
+typedef enum SiftKeyKind
+{
+	SIFT_KK_BOOL = 1,
+	SIFT_KK_INT2,
+	SIFT_KK_INT4,
+	SIFT_KK_INT8,
+	SIFT_KK_FLOAT4,
+	SIFT_KK_FLOAT8,
+	SIFT_KK_UUID,
+	SIFT_KK_NUMERIC,
+	SIFT_KK_TEXT
+} SiftKeyKind;
+
+typedef struct SiftKeyCol
+{
+	uint8		kind;			/* SiftKeyKind */
+	uint8		flags;			/* SIFT_KEYCOL_* */
+} SiftKeyCol;
+
+typedef struct SiftKeySpec
+{
+	uint8		ncols;			/* 1 .. SIFT_KEY_COLS_MAX */
+	uint8		key_bytes;		/* bytes of a tuple kept in a mark: a multiple of 8 in SIFT_KEY_BYTES_MIN .. SIFT_KEY_BYTES_MAX */
+	SiftKeyCol	cols[SIFT_KEY_COLS_MAX];
+} SiftKeySpec;
+
+/* A value of a key column: i for bool and the integers, f for the floats (a float4 promoted), p and len for the 16 bytes of a uuid, the bytes of a text, the decimal text of a numeric */
+typedef struct SiftKeyVal
+{
+	bool		isnull;
+	int64		i;
+	double		f;
+	const uint8 *p;
+	uint32		len;
+} SiftKeyVal;
 
 #define SIFT_KEY_MARKS_MAGIC	0x4B4D524BU		/* "KMRK" */
 #define SIFT_KEY_MARKS_VERSION	1
@@ -59,7 +88,4 @@ typedef struct SiftKeyMarks
 /* The writer: add the first and the last row of each granule, in the order of the granules (vals: spec->ncols values each); finish returns the section (palloc'd) and frees the builder */
 typedef struct SiftKeyMarksBuilder SiftKeyMarksBuilder;
 
-extern void sift_key_marks_add_sub(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKeyVal *last, int64 time_min, int64 time_max);
-extern void sift_key_marks_add(SiftKeyMarksBuilder *b, const SiftKeyVal *first, const SiftKeyVal *last);
-
-#endif							/* SIFT_KEY_MARKS_H */
+#endif	/* SIFT_KEY_MARKS_H */

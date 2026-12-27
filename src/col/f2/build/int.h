@@ -4,13 +4,12 @@
 #ifndef SIFT_F2_BUILD_INT_H
 #define SIFT_F2_BUILD_INT_H
 
-#include "col/f2/build/par.h"
-#include "col/f2/build/stage.h"
+#include "col/f2/build/stage_int.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/f2.h"
-#include "col/f2/lookup/build.h"
+#include "col/f2/lookup/ffi.h"
 #include "col/f2/uniq/ffi.h"
-#include "core/f2/progress.h"
+#include "core/f2/ffi.h"
 
 struct SiftF2Build
 {

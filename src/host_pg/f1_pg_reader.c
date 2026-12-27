@@ -14,13 +14,12 @@
 #include "col/am/ffi.h"
 #include "col/f1/ffi.h"
 #include "col/f1/scan/int.h"
-#include "col/f1/store_src.h"
-#include "col/f1/wbuf/int.h"
-#include "col/source_fold.h"
+#include "col/f1/store_ops.h"
+#include "col/ffi.h"
 #include "core/maint/maint.h"
 #include "core/ffi.h"
 #include "core/shm/budget.h"
-#include "core/shm/dsmreg.h"
+#include "core/shm/ffi.h"
 int64		sift_col_hf_taken, sift_col_hf_asked, sift_col_segments_opened;
 bool		sift_col_wbuf_ref = true, sift_col_wbuf_key_range = true;
 #ifdef SIFT_TESTING

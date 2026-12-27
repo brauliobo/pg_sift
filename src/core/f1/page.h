@@ -22,7 +22,7 @@
  * Metapage (block 0). The failure note and the analyzer configuration at its end need no format minor: a build that does not know it keeps the page as it is (pd_lower
  * stops short of it, so the note reads as zeros), one that knows it extends pd_lower when it first writes the note.
  */
-/* The stamps of the metapage (col/scope/scope.h, the floor of a scope index): 4 scopes of at most 3 journals; the layout is that of SiftConnStamp (col/api/meta.h) */
+/* The stamps of the metapage (col/scope/ffi.h, the floor of a scope index): 4 scopes of at most 3 journals; the layout is that of SiftConnStamp (col/api/meta.h) */
 #define SIFT_META_STAMPS		12
 #define SIFT_META_SCOPES		4
 
@@ -72,7 +72,7 @@ typedef struct SiftMetaPageData
 	uint64		scope_paid[SIFT_META_SCOPES];
 	/* What the reads of the server paid for what maintenance would spare them, for the segment generation each was paid under (core/reads.c): the open write buffer's rows decoded, the instructions of the tombstone log's marks, and the scans of the index */
 	SiftMetaReads reads[SIFT_META_READS];
-	/* What the workers did last (sift.workers, sift.col_space): when and how long the last background step that ended well ran and which job it was (core/worker.h), the failures counted for good (the backoff counts the ones in a row), and the last shrink of the file with why the next one is blocked */
+	/* What the workers did last (sift.workers, sift.col_space): when and how long the last background step that ended well ran and which job it was (core/runtime.h), the failures counted for good (the backoff counts the ones in a row), and the last shrink of the file with why the next one is blocked */
 	TimestampTz maint_ok_at;	/* 0: none */
 	TimestampTz last_shrink;	/* 0: none */
 	uint32		failures_total;
@@ -101,7 +101,7 @@ typedef enum SiftSegKind
 
 #define SIFT_SEG_DIRTY	0x0001	/* some liveness bit cleared */
 #define SIFT_SEG_ROOTS	0x0004	/* a column segment whose documents were shredded with a string root stored as the overflow of every column below it, as an array root always was (shred.c): a column that tests doc ? 'k' is told a string document from an object without the key. No format minor: the bytes are the same, a reader that does not know the flag reads a string root as a missing key, and a merge by it drops the flag */
-#define SIFT_SEG_SCOPE	0x0008	/* a scope segment of a sift_col index with the reloption scope (col/scope/scope.h): a key-cut segment whose rows are the fact rows replicated once per scope key; the entity readers skip it. Column format minor 45, so that an older library refuses the index */
+#define SIFT_SEG_SCOPE	0x0008	/* a scope segment of a sift_col index with the reloption scope (col/scope/ffi.h): a key-cut segment whose rows are the fact rows replicated once per scope key; the entity readers skip it. Column format minor 45, so that an older library refuses the index */
 extern PGDLLIMPORT bool sift_test_wbuf_narrow;	/* testing: BM25 write buffers are opened in format 0 */
 #define SIFT_SEG_ROOTS_NOW (sift_test_no_roots ? 0 : SIFT_SEG_ROOTS)
 #define SIFT_SEG_KEYED	0x0800	/* a column segment whose units are cut by the range of the declared key; a segment written as column format minor 17 has no flag and is keyed too (sift_cseg_keyed) */
@@ -118,7 +118,7 @@ typedef struct SiftSegEntry
 	BlockNumber header_blk;		/* SEGHEADER or WBUFHEADER */
 	uint32		sb_lo;			/* SB range covered (inclusive) */
 	uint32		sb_hi;
-	uint32		reserved;		/* immutable: the owner's tag; write buffer of sift_col: the leaves that hold an overflow value (col/f1/wbuf.h); sum_dl of such a buffer: those that hold a JSON null */
+	uint32		reserved;		/* immutable: the owner's tag; write buffer of sift_col: the leaves that hold an overflow value (col/f1/ffi.h); sum_dl of such a buffer: those that hold a JSON null */
 	uint32		pad;			/* 0: the alignment hole of ndocs, named so that an initializer zeroes it and a copy carries it into the page; a scope segment (SIFT_SEG_SCOPE) holds the ordinal of its scope, one with SIFT_SEG_XPENDING its latest unfinished inserter */
 	uint64		ndocs;
 	uint64		sum_dl;

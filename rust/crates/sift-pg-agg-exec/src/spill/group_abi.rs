@@ -150,7 +150,7 @@ pub unsafe extern "C" fn sift_du64g_bytes(d: *const c_void) -> u64 {
 }
 
 #[inline]
-pub unsafe extern "C" fn sift_dictseen_bytes(d: *const c_void) -> u64 {
+pub unsafe fn sift_dictseen_bytes(d: *const c_void) -> u64 {
     // SAFETY: `d` is a valid `CSiftDictSeen`.
     unsafe { crate::vexpr::host::sift_dictseen_bytes(d.cast()) }
 }

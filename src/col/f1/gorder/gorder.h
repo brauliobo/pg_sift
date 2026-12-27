@@ -1,7 +1,7 @@
 /*
  * col/f1/gorder/gorder.h - the global order of a leaf in a segment: every row of the segment with a value, sorted by
  * (key, heap address), as chunks of SIFT_CGORD_ROWS entries, then the rows without a value by address. ORDER BY .. LIMIT n reads the first n entries of the segment,
- * whatever the number of its units, where the sorted run of a unit (col/f1/runs.h) opens every unit. The entries name heap
+ * whatever the number of its units, where the sorted run of a unit (col/f1/portable.h) opens every unit. The entries name heap
  * rows, not rows of the segment: the scan that reads them has the heap say whether a row is live and what it holds. Portable (core/host.h only).
  *
  * Block (little endian): header {u32 magic, u32 version, u32 entries, u32 values, u32 chunks, u32 chunk rows, u32 0, u32 0}, a directory of 24 bytes per
@@ -20,7 +20,7 @@
  * on (group, key) would; a scan that does not pin it cannot use the block.
  *
  * Version 4, a block of the layout compact (column format minor 41, option order_layout): the chunks of the first and last 2 * SIFT_CGORD_ENDS (8,192) entries of the segment and the chunks that
- * hold NULL rows are as in version 1; every other chunk (SIFT_CGORD_COMPACT in the directory's pad word) has the bucket of every key instead of the key (col/f1/gquant.h: about 0.6 bytes an entry
+ * hold NULL rows are as in version 1; every other chunk (SIFT_CGORD_COMPACT in the directory's pad word) has the bucket of every key instead of the key (col/f1/portable.h: about 0.6 bytes an entry
  * where the key takes 4), the exact key of its first entry in the directory, and the addresses of all its entries as block << ob | offset, the offset bits of the whole chunk. Header word 6 is
  * the buckets per mean gap the writer chose (SIFT_GQ_Q; the reader does not need it), word 7 is 0. The key of an entry is in its bucket; where a search or a scan needs it exact it is the one of
  * the row at the entry's address (sift_cseg_gorder_fill reads it from the heap). A row that bulkdelete cleared may have a new tenant at its address: the addresses of such rows
@@ -57,9 +57,9 @@
 #include "core/host.h"
 
 #include "col/f1/enc/enc.h"
-#include "col/f1/spool.h"
+#include "col/f1/portable.h"
 #include "core/limits.h"
-#include "core/par/sbuf.h"
+#include "core/par/portable.h"
 
 #define SIFT_CGORD_SUB	32		/* the entries of a sub-block of a seekable chunk: its first key is a fence */
 #define SIFT_CGORD_SUBS	(SIFT_CGORD_ROWS_FINE / SIFT_CGORD_SUB)

@@ -9,7 +9,7 @@
 #include <cpuid.h>
 #endif
 
-#include "bm25/kernels/int.h"
+#include "bm25/kernels/kernels.h"
 
 #include "bm25/bitmap/kern.h"
 #include "core/cpu.h"

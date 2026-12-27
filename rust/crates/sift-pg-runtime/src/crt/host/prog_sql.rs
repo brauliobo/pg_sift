@@ -298,7 +298,7 @@ pub(crate) unsafe fn resource_identity_inner(
     Ok(ph as *const CSiftPhase)
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_resource_bounds(
+pub(crate) unsafe fn sift_crt_resource_bounds(
     fcinfo: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

@@ -25,7 +25,7 @@
 #include "col/dict_stats.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
-#include "core/quarantine/int.h"
+#include "core/quarantine/ffi.h"
 #include "core/sift_rs_ffi.h"
 #include "host_pg/ffi_pg.h"
 #include "test/common/pgshim.h"

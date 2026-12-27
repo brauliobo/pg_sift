@@ -391,8 +391,7 @@ pub unsafe fn sift_part_compressible_bytes(rows: *const c_void, data_bytes: u64)
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_xid_bounds(
+pub unsafe fn sift_granule_xid_bounds(
     xmin: *const u32,
     cnt: c_int,
     gi: *mut CGranuleIn,
@@ -458,7 +457,6 @@ pub unsafe fn sift_exc_classify_col(c: *const CColIn, nv: c_int, n_entries: &mut
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_add_section(
     secs: *mut CSecInput,
     n: *mut c_int,

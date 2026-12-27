@@ -82,7 +82,7 @@ pub(crate) unsafe fn sift_rs_cseg_gorder(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_compact(
+pub unsafe fn sift_rs_cseg_gorder_compact(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut bool,
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_compact(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_ends(
+pub unsafe fn sift_rs_cseg_gorder_ends(
     seg: *mut SiftColSegmentC,
     col: c_int,
     entries: *mut u32,
@@ -173,7 +173,7 @@ pub(crate) unsafe fn sift_rs_cseg_gorder_chunk(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_group(
+pub unsafe fn sift_rs_cseg_gorder_group(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut c_int,
@@ -256,7 +256,7 @@ pub unsafe fn sift_rs_seg_gord_grp_read(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_group_at(
+pub unsafe fn sift_rs_cseg_gorder_group_at(
     seg: *mut SiftColSegmentC,
     col: c_int,
     gi: u32,

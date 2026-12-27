@@ -1,39 +1,9 @@
-/*
- * agg/vexpr/vexpr.h - expressions over the 2048-row batch (agg/vec.h) without a call of the executor per row: an expression tree of columns, constants, the
- * operators + - * / and unary minus and abs, casts, comparisons, AND OR NOT, IS [NOT] NULL, COALESCE, CASE WHEN (of numbers or of booleans), boolean inputs (a
- * boolean column, or jsonb_exists(doc, key) as the key presence of the document column and its validity), date_trunc and EXTRACT of a timestamp or a date compiles
- * to a program of at most SIFT_VEXPR_MAX_OPS operations on SIFT_VEXPR_MAX_REGS value registers and as many boolean slots, and one call of sift_vexpr_eval runs it
- * over a batch.
- *
- * What PostgreSQL gives for one row it gives here for every row, bit for bit: int2/int4/int8, numeric (of at most 38 digits, as scaled integers: SVEC_NUM64 up
- * to what an int64 holds, SVEC_NUM128 above) and float8 arithmetic with its errors (integer out of range, bigint out of range, division by zero, value out of
- * range: overflow and underflow of float8, timestamp out of range), NULL as the unknown of three-valued logic (a boolean is two bitmaps, the rows that are true
- * and the rows that are known, so NOT of an unknown is unknown), float8 compares in its order (NaN equals NaN and is above +Infinity, -0 equals 0). Operands of
- * two types meet in the type PostgreSQL gives the operator: int4 and int8 in int8, an integer and a numeric in numeric (scales are brought to the larger, a
- * product has the sum of the scales), a number and a float8 in float8 (a numeric of at most 15 digits); the compiler adds the casts, and keeps a numeric in
- * int64 only while the bound of its digits proves that no operation can leave it, else in 128 bits. An operation runs on the rows that PostgreSQL would run it on
- * and no others: every operation has the batch rows that are live for it (act), an error can come only from such a row, the right side of AND is live where the
- * left is not false, of OR where it is not true, the second argument of COALESCE where the first is NULL, a branch of CASE where its condition is the first true
- * one; an operation whose rows are all dead is jumped over. The error raised for a batch is the one of the first row that has any (of the first operation of the
- * program for that row), as PostgreSQL's row by row evaluation raises, whichever operation of the program meets an error of a later row first.
- *
- * Calendar: date_trunc of a timestamp to second, minute, hour, day or week is a fixed period (a multiply by the reciprocal of the period and a correction), to month,
- * quarter or year and EXTRACT of year, quarter, month, day, dow, isodow, doy, hour, minute or epoch go through the days of the proleptic Gregorian calendar (twelve
- * integer operations a date, no branch and no table). A timestamptz has the zone of the node (core/zoneoff.h, the pieces of constant offset of the session zone):
- * every row reads its own piece, and date_trunc to a day or more puts the instant of the truncated local time in the piece of that time, as PostgreSQL does (a month
- * that starts in standard time ends a row of summer time in the offset of the month's first midnight). +-infinity is kept by date_trunc, gives NULL to EXTRACT but year and epoch, and those two give the infinity of PostgreSQL's numeric, as the
- * least or greatest integer of the register. EXTRACT is a numeric as in PostgreSQL: scale 0, and for the epoch of a timestamp scale 6 in 128 bits.
- *
- * Registers are views: a column is read in place (the register aliases the vector of the input, nothing is copied), an operation writes a buffer of the
- * register file. A register whose validity is NULL (all_valid) has every live row valid.
- *
- * compile returns false for what the machine does not take (a type that is none of the above, a numeric divided, a numeric of more than 38 digits, a tree deeper
- * than the registers), and the caller keeps the executor's evaluation for that expression.
- */
 #ifndef SIFT_AGG_VEXPR_H
 #define SIFT_AGG_VEXPR_H
 
 #include "agg/kern/kern.h"
+#include "core/host.h"
+#include "agg/vec.h"
 
 #define SIFT_VEXPR_MAX_REGS		16
 #define SIFT_VEXPR_MAX_MASKS	16
@@ -230,4 +200,74 @@ extern void sift_vexpr_eval(SiftVexprCtx *ctx, const SiftVexprProg *prog, const 
 /* active &= the rows for which the boolean program is true (an unknown row is not); returns the rows left */
 extern uint16 sift_vexpr_filter(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, uint64 *active, uint16 n);
 
-#endif							/* SIFT_AGG_VEXPR_H */
+/* ---- strings ---- */
+
+static inline const char *
+sift_vstr_bytes(const SiftStrView *v)
+{
+	return v->len <= 12 ? (const char *) v + 4 : v->u.ptr;
+}
+
+static inline SiftStrView
+sift_vstr_make(const char *p, uint32 len)
+{
+	SiftStrView v;
+
+	memset(&v, 0, sizeof(v));
+	v.len = len;
+	if (len > 12)
+	{
+		memcpy(v.prefix, p, 4);
+		v.u.ptr = p;
+	}
+	else if (len > 0)
+		memcpy((char *) &v + 4, p, len);
+	return v;
+}
+
+/* the first row of the batch that has an error, and its kind; an operation that finds one in a lower row than the noted takes its place. An operation that calls a function of the host
+ * keeps the row it is at in at: an error the function raises for that row is the host error host (E_HOST) */
+typedef struct Fail
+{
+	int32		row;
+	uint8		kind;
+	int32		at;
+	void	   *host;
+} Fail;
+
+#define VX_BINARY_PROTO(NAME, T) \
+	extern void NAME(T *d, const T *a, const T *b, T bc, bool bk, const uint64 *chk, uint16 n, Fail *f)
+#define VX_UNARY_PROTO(NAME, T) \
+	extern void NAME(T *d, const T *a, const uint64 *chk, uint16 n, Fail *f)
+
+VX_BINARY_PROTO(vx_add_i32, int32);
+VX_BINARY_PROTO(vx_sub_i32, int32);
+VX_BINARY_PROTO(vx_mul_i32, int32);
+VX_BINARY_PROTO(vx_div_i32, int32);
+VX_BINARY_PROTO(vx_mod_i32, int32);
+VX_BINARY_PROTO(vx_add_i64, int64);
+VX_BINARY_PROTO(vx_sub_i64, int64);
+VX_BINARY_PROTO(vx_mul_i64, int64);
+VX_BINARY_PROTO(vx_div_i64, int64);
+VX_BINARY_PROTO(vx_mod_i64, int64);
+VX_BINARY_PROTO(vx_add_f64, double);
+VX_BINARY_PROTO(vx_sub_f64, double);
+VX_BINARY_PROTO(vx_mul_f64, double);
+VX_BINARY_PROTO(vx_div_f64, double);
+VX_BINARY_PROTO(vx_add_i16, int32);
+VX_BINARY_PROTO(vx_sub_i16, int32);
+VX_BINARY_PROTO(vx_mul_i16, int32);
+VX_BINARY_PROTO(vx_div_i16, int32);
+VX_BINARY_PROTO(vx_mod_i16, int32);
+VX_BINARY_PROTO(vx_add_f32, double);
+VX_BINARY_PROTO(vx_sub_f32, double);
+VX_BINARY_PROTO(vx_mul_f32, double);
+VX_BINARY_PROTO(vx_div_f32, double);
+VX_UNARY_PROTO(vx_neg_i16, int32);
+VX_UNARY_PROTO(vx_abs_i16, int32);
+VX_UNARY_PROTO(vx_neg_i32, int32);
+VX_UNARY_PROTO(vx_abs_i32, int32);
+VX_UNARY_PROTO(vx_neg_i64, int64);
+VX_UNARY_PROTO(vx_abs_i64, int64);
+
+#endif	/* SIFT_AGG_VEXPR_H */

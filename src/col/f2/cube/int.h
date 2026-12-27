@@ -155,7 +155,7 @@ typedef struct SiftEmit
  */
 typedef struct SiftPatchedPartContrib { uint64 part_id; char *bytes; uint32 len; } SiftPatchedPartContrib;
 
-typedef struct SiftKeyPlan
+typedef struct SiftCubeKeyPlan
 {
 	int64		key;
 	const SiftScopeL2Root *old;
@@ -180,7 +180,7 @@ typedef struct SiftKeyPlan
 	uint64	   *rebuilt_parts;	/* sorted unique base partition ids dropped/rebuilt for this key */
 	uint32		nrebuilt_parts, npatched_pcontrib;
 	SiftPatchedPartContrib *patched_pcontrib;
-} SiftKeyPlan;
+} SiftCubeKeyPlan;
 
 typedef struct SiftRefreshJob
 {
@@ -188,7 +188,7 @@ typedef struct SiftRefreshJob
 	SiftScopeBuildSpec spec;
 	SiftScopePairMap *sub;		/* the pairs of the keys of plans that have any */
 	const SiftScopePairMap *pairs;
-	SiftKeyPlan *plans;			/* ascending by key */
+	SiftCubeKeyPlan *plans;			/* ascending by key */
 	uint32		nplans;
 	SiftScopePartMapEntry *parts;	/* the part map of the result: retired parts have part_gen 0, new parts follow */
 	uint64	   *part_ids;		/* base partition id per part when old is partition-aligned (NULL on legacy) */

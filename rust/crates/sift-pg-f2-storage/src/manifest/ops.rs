@@ -177,8 +177,7 @@ pub unsafe fn sift_rs_mf_validate_dir_page(
 ///
 /// # Safety
 /// `entries` holds `n` readable `SiftPartitionEntry`s; `key` points to `BoundBytes`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_mf_leaf_search(
+pub unsafe fn sift_rs_mf_leaf_search(
     entries: *const SiftPartitionEntry,
     n: i32,
     key: *const u8,
@@ -197,8 +196,7 @@ pub unsafe extern "C" fn sift_rs_mf_leaf_search(
 ///
 /// # Safety
 /// `keys` holds `n` readable `SiftPartDirKey`s; `key` points to `BoundBytes`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_mf_int_search(
+pub unsafe fn sift_rs_mf_int_search(
     keys: *const SiftPartDirKey,
     n: i32,
     key: *const u8,

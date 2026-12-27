@@ -24,7 +24,7 @@ use super::sql_host::{
     sift_sql_host_prevent_ro_or_recovery, sift_sql_host_text_datum,
 };
 
-pub(crate) unsafe extern "C" fn sift_crt_index_format(
+pub(crate) unsafe fn sift_crt_index_format(
     fcinfo: *mut c_void,
     relid: u32,
     out_datum: *mut usize,
@@ -56,7 +56,7 @@ struct CPartResult {
     nulls: [bool; 14],
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_parts(
+pub(crate) unsafe fn sift_crt_parts(
     fcinfo: *mut c_void,
     relid: u32,
     err: *mut SiftErrBuf,
@@ -77,7 +77,7 @@ pub(crate) unsafe extern "C" fn sift_crt_parts(
     unsafe { sift_rs_parts_exec(relid, (&raw mut row).cast(), err) }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_space(
+pub(crate) unsafe fn sift_crt_space(
     fcinfo: *mut c_void,
     relid: u32,
     err: *mut SiftErrBuf,
@@ -103,7 +103,7 @@ pub(crate) unsafe extern "C" fn sift_crt_space(
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_maintain(
+pub(crate) unsafe fn sift_crt_maintain(
     fcinfo: *mut c_void,
     relid: u32,
     err: *mut SiftErrBuf,
@@ -150,7 +150,7 @@ pub(crate) unsafe extern "C" fn sift_crt_maintain(
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_status(
+pub(crate) unsafe fn sift_crt_status(
     fcinfo: *mut c_void,
     has_relid: bool,
     relid: u32,
@@ -174,7 +174,7 @@ pub(crate) unsafe extern "C" fn sift_crt_status(
     unsafe { sift_rs_status_run(has_relid, relid, with_health, rsi, err) }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_derived_lag(
+pub(crate) unsafe fn sift_crt_derived_lag(
     relid: u32,
     out_datum: *mut usize,
     out_isnull: *mut bool,
@@ -183,7 +183,7 @@ pub(crate) unsafe extern "C" fn sift_crt_derived_lag(
     unsafe { sift_rs_derived_lag(relid, out_datum, out_isnull, err) }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_table_options_unapplied(
+pub(crate) unsafe fn sift_crt_table_options_unapplied(
     relid: u32,
     out_res: *mut bool,
     err: *mut SiftErrBuf,
@@ -191,7 +191,7 @@ pub(crate) unsafe extern "C" fn sift_crt_table_options_unapplied(
     unsafe { sift_rs_table_options_unapplied(relid, out_res, err) }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_l0_backlog_due(
+pub(crate) unsafe fn sift_crt_l0_backlog_due(
     relid: u32,
     out_res: *mut bool,
     err: *mut SiftErrBuf,

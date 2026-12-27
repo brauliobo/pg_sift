@@ -20,7 +20,7 @@
 
 #include "core/damage.h"
 #include "core/f1/page.h"
-#include "core/par/arena.h"
+#include "core/par/portable.h"
 #include "core/spool.h"
 
 StaticAssertDecl(offsetof(SiftSpoolArena, free) == offsetof(SiftSpoolArena, next) + sizeof(Size),

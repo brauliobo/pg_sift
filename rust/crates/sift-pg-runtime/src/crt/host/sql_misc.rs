@@ -349,7 +349,7 @@ pub unsafe extern "C" fn sift_inspect_expect(
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_may_inspect_sql(
+pub(crate) unsafe fn sift_crt_may_inspect_sql(
     isnull: bool,
     relid: u32,
     outer: bool,
@@ -373,7 +373,7 @@ pub(crate) unsafe extern "C" fn sift_crt_may_inspect_sql(
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_require_owner(
+pub(crate) unsafe fn sift_crt_require_owner(
     isnull: bool,
     relid: u32,
     err: *mut SiftErrBuf,
@@ -426,7 +426,7 @@ unsafe fn require_rel_acl(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_require_select(
+pub(crate) unsafe fn sift_crt_require_select(
     isnull: bool,
     relid: u32,
     err: *mut SiftErrBuf,
@@ -465,7 +465,7 @@ pub unsafe extern "C" fn sift_check_catalog_trigger(
 
 // ---- json_build_object ----
 
-pub(crate) unsafe extern "C" fn sift_crt_json_build_object(
+pub(crate) unsafe fn sift_crt_json_build_object(
     fcinfo: *mut c_void,
     out_datum: *mut usize,
     out_isnull: *mut bool,
@@ -511,7 +511,7 @@ struct CSiftArgState {
     val: usize,
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_argext_trans(
+pub(crate) unsafe fn sift_crt_argext_trans(
     fcinfo: *mut c_void,
     dir: c_int,
     out_datum: *mut usize,
@@ -595,7 +595,7 @@ pub(crate) unsafe extern "C" fn sift_crt_argext_trans(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_argext_combine(
+pub(crate) unsafe fn sift_crt_argext_combine(
     fcinfo: *mut c_void,
     dir: c_int,
     out_datum: *mut usize,
@@ -700,7 +700,7 @@ unsafe fn argext_is_better(
     Ok(sift_rs_argext_is_better(dir, cmp_res))
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_argext_serial(
+pub(crate) unsafe fn sift_crt_argext_serial(
     fcinfo: *mut c_void,
     out_datum: *mut usize,
     err: *mut SiftErrBuf,
@@ -715,7 +715,7 @@ pub(crate) unsafe extern "C" fn sift_crt_argext_serial(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_argext_deserial(
+pub(crate) unsafe fn sift_crt_argext_deserial(
     fcinfo: *mut c_void,
     out_datum: *mut usize,
     err: *mut SiftErrBuf,
@@ -730,7 +730,7 @@ pub(crate) unsafe extern "C" fn sift_crt_argext_deserial(
     SiftStatus::Ok
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_argext_final(
+pub(crate) unsafe fn sift_crt_argext_final(
     fcinfo: *mut c_void,
     out_datum: *mut usize,
     out_isnull: *mut bool,
@@ -786,7 +786,7 @@ pub unsafe fn sift_analyzer_config_lookup_index(indexoid: u32, cfg: *mut c_void)
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_tokenize(
+pub(crate) unsafe fn sift_crt_tokenize(
     fcinfo: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

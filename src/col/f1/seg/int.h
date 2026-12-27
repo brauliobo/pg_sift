@@ -7,10 +7,9 @@
 #include "core/host.h"
 
 #include "col/f1/gorder/gorder.h"
-#include "col/f1/point.h"
+#include "col/f1/portable.h"
 #include "col/f1/preagg/preagg.h"
 #include "col/f1/seg/seg.h"
-#include "col/f1/ver.h"
 #include "core/f1/live/live.h"
 #include "core/ring.h"
 
@@ -234,7 +233,7 @@ typedef struct DictLook
 	char		buf[SIFT_COL_DICT_MAX_ENTRY];	/* the string a bisection looks at */
 } DictLook;
 
-/* The block of a leaf's point directory (col/f1/point.h): stream offset of its table, slots, distinct keys, rows listed, words of the lists after the table */
+/* The block of a leaf's point directory (col/f1/portable.h): stream offset of its table, slots, distinct keys, rows listed, words of the lists after the table */
 typedef struct PointLeaf
 {
 	uint64		at;

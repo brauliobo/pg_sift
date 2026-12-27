@@ -1,7 +1,6 @@
 #include "postgres.h"
 #include "fast.h"
 #include "core/f2/col_delta/col_delta.h"
-#include "core/f2/col_delta/batch_enc.h"
 
 static void
 run_delta_append(uint32 n)

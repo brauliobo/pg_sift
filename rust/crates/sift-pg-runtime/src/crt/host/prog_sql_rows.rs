@@ -19,7 +19,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-pub(crate) unsafe extern "C" fn sift_crt_progress_rows(
+pub(crate) unsafe fn sift_crt_progress_rows(
     fcinfo: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -48,7 +48,7 @@ pub(crate) unsafe extern "C" fn sift_crt_progress_rows(
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn sift_crt_test_progress_frames(
+pub(crate) unsafe fn sift_crt_test_progress_frames(
     relid: u32,
     count: c_int,
     out_rejected: *mut bool,

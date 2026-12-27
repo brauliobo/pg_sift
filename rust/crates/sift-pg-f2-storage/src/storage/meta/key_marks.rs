@@ -188,8 +188,7 @@ pub unsafe extern "C" fn sift_key_marks_cap_subgran(
 
 /// # Safety
 /// `b`, `first`, and `last` must be valid when `b` is non-null and subgran is enabled.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_key_marks_add_sub(
+pub unsafe fn sift_key_marks_add_sub(
     b: *mut SiftKeyMarksBuilder,
     first: *const SiftKeyValC,
     last: *const SiftKeyValC,
@@ -247,8 +246,7 @@ pub unsafe extern "C" fn sift_key_marks_add_sub(
 
 /// # Safety
 /// `b` and `first` must be valid; `last` must be valid when `b.has_hi` is true.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_key_marks_add(
+pub unsafe fn sift_key_marks_add(
     b: *mut SiftKeyMarksBuilder,
     first: *const SiftKeyValC,
     last: *const SiftKeyValC,

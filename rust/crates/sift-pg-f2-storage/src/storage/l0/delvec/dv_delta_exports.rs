@@ -12,7 +12,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dvd_gran_union(
+pub unsafe fn sift_r3_dvd_gran_union(
     g: *mut CDvGran,
     t: *const CDvGran,
     err: *mut SiftErrBuf,
@@ -25,7 +25,7 @@ pub unsafe extern "C" fn sift_r3_dvd_gran_union(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe extern "C" fn sift_r3_dvd_read_tail(
+pub unsafe fn sift_r3_dvd_read_tail(
     dv: *mut CDv,
     bytes: *const c_char,
     from: u32,

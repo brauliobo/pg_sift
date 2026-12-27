@@ -9,7 +9,7 @@
 
 #include "core/host.h"
 
-#include "col/f2/batch.h"
+#include "col/f2/meta.h"
 #include "col/granule/granule.h"
 #include "core/limits.h"
 #include "core/range.h"
@@ -151,14 +151,9 @@ sift_rowbuf_visit_wide(const SiftRowBuf *rb, int r0, int r1, SiftRowBufWideVisit
 }
 
 extern SiftRowBuf *sift_rowbuf_new(const SiftPartSpec *spec);
-/* A buffer whose memory context has that name: "sift cache ..." for one a backend cache keeps beyond the statement (core/leak_test.c) */
-extern SiftRowBuf *sift_rowbuf_new_named(const SiftPartSpec *spec, const char *name);
 
 /* Adds a row: its cells and, for each column of elements, the cells of its elements (elem[c] has as many as the length in the cell of the column of its lengths; NULL when the spec has no such column) */
 extern void sift_rowbuf_add(SiftRowBuf *rb, uint64 tid, uint32 xmin, uint32 cmin, SubTransactionId subxid, const uint8 *key, const SiftCell *cells, const SiftCell *const *elem);
-
-/* Row r of src added to dst with the given inserter (elements and payloads included) */
-extern void sift_rowbuf_copy_row(SiftRowBuf *dst, const SiftRowBuf *src, int r, uint32 xmin, uint32 cmin, SubTransactionId subxid);
 
 /*
  * A part written under another tuple descriptor than the table has now (ALTER TABLE ADD or DROP COLUMN): current column c is chunk phys[c] of the part, or, with phys[c] < 0, a column the
@@ -190,8 +185,6 @@ typedef struct SiftClusterGate
 	uint32		since;
 	bool		moved;
 } SiftClusterGate;
-
-extern bool sift_rowbuf_cluster_gated(SiftRowBuf *rb, const SiftPartSpec *spec, SiftCompressTier tier, SiftClusterGate *gate);
 
 /* The rows as the view a part is written from (the arrays are the buffer's) */
 extern SiftRows sift_rowbuf_rows(SiftRowBuf *rb, SiftColIn *cols, const SiftPartSpec *spec);

@@ -334,7 +334,6 @@ pub extern "C" fn sift_conn_why_name(why: c_int) -> *const c_char {
 ///
 /// # Safety
 /// `k` must be valid.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_has(k: *const SiftConnKeysC, key: i64) -> bool {
     // SAFETY: `k` is valid and properly aligned per caller contract.
     let kr = unsafe { &*k };

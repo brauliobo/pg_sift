@@ -5,7 +5,6 @@
 #include "postgres.h"
 
 #include "col/f2/build/stage_int.h"
-#include "col/f2/build/stream_int.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
@@ -57,8 +56,8 @@ void sift_key_marks_add_sub(SiftKeyMarksBuilder *b, const SiftKeyVal *first, con
 int sift_key_tuple_cmp(const SiftKeySpec *spec, const SiftKeyVal *a, const SiftKeyVal *b) { pgshim_unreached("sift_key_tuple_cmp"); }
 uint16 sift_meta_resolve_minor(Relation rel) { pgshim_unreached("sift_meta_resolve_minor"); }
 void sift_page_init_part(Page page, SiftPageType type, uint64 gen, uint32 part_id) { pgshim_unreached("sift_page_init_part"); }
-void sift_part_agg_totals_add_granule(void) { pgshim_unreached("sift_part_agg_totals_add_granule"); }
-void sift_part_agg_totals_begin(void) { pgshim_unreached("sift_part_agg_totals_begin"); }
+void sift_part_agg_totals_add_granule(SiftAggTotalsBuilder *b, uint32 g, int cnt, int nc, const SiftColIn *gcols) { pgshim_unreached("sift_part_agg_totals_add_granule"); }
+SiftAggTotalsBuilder *sift_part_agg_totals_begin(int nc, const SiftColIn *cols, uint32 ng_hint) { pgshim_unreached("sift_part_agg_totals_begin"); }
 uint16 sift_part_write_version(Relation rel, uint32 fmt21_flags) { pgshim_unreached("sift_part_write_version"); }
 bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes) { pgshim_unreached("sift_preagg_v2_add_granule"); }
 SiftPreaggBuild * sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBudget *budget) { pgshim_unreached("sift_preagg_v2_begin"); }
@@ -72,7 +71,7 @@ void sift_rowbuf_reserve_child(SiftRowBuf *rb, int c, uint32 extra) { pgshim_unr
 SiftRows sift_rowbuf_rows(SiftRowBuf *rb, SiftColIn *cols, const SiftPartSpec *spec) { pgshim_unreached("sift_rowbuf_rows"); }
 void sift_sbbf_hash_bytes(void) { pgshim_unreached("sift_sbbf_hash_bytes"); }
 void sift_sbbf_hash_i64(void) { pgshim_unreached("sift_sbbf_hash_i64"); }
-void sift_sbbf_insert(void) { pgshim_unreached("sift_sbbf_insert"); }
+void sift_sbbf_insert(void *blocks, uint32 nblocks, uint64 hash) { pgshim_unreached("sift_sbbf_insert"); }
 void sift_sbbf_nblocks(void) { pgshim_unreached("sift_sbbf_nblocks"); }
 uint32 sift_shared_dict_code(const SiftBuildSharedCodecs *sc, int col, const char *s, uint32 len) { pgshim_unreached("sift_shared_dict_code"); }
 char * sift_str_arena_copy(SiftStrArena *a, const char *s, uint32 len) { pgshim_unreached("sift_str_arena_copy"); }

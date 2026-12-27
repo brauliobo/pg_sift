@@ -7,7 +7,6 @@
 
 #include "col/ffi.h"
 #include "col/granule/filter.h"
-#include "col/granule/int.h"
 #include "fixture.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"

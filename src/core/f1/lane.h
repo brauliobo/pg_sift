@@ -1,16 +1,9 @@
-/*
- * core/f1/lane.h - the lane chains of a write buffer, shared by the doc records of bm25/wbuf.c and the row records
- * of col/f1/wbuf/wbuf.c: segment creation and sealing, the tail lock, page growth, page walks. What a record looks like is the caller's.
- *
- * The data pages of both start with SiftLanePageHead, at the offsets of SiftWbufPageHeaderData, so the store's walkers
- * (sift_store_referenced_blocks, sift_store_orphans, sift_store_verify) follow `next` of either unchanged. The caller's page header
- * is `hdrsize` bytes and extends the head.
- */
 #ifndef SIFT_F1_LANE_H
 #define SIFT_F1_LANE_H
 
-#include "core/errctx.h"
+#include "core/pg.h"
 #include "core/f1/store/store.h"
+#include "core/f1/dirchain/dirchain.h"
 
 typedef struct SiftLanePageHead
 {
@@ -133,4 +126,27 @@ extern BlockNumber *sift_lane_blocks(Relation index, const SiftSegEntry *entry, 
 /* The same plus the header page, as sorted extents, for release after promotion */
 extern SiftExtent *sift_lane_extents(Relation index, const SiftSegEntry *entry, int *n);
 
-#endif							/* SIFT_F1_LANE_H */
+/* The partition an entry is in, by generation: the lineage and the bound of the partition */
+typedef struct SiftPartOf
+{
+	uint64		gen;
+	uint64		lineage;
+	uint8		lo[SIFT_BOUND_BYTES];
+} SiftPartOf;
+
+/* The entries of the partitions the directory had, and those the update put in one (sift_dir_part_replace), by generation */
+typedef struct SiftDirParts
+{
+	SiftPartOf *of;
+	int			n;
+	int			max;
+} SiftDirParts;
+
+/* Runs the mutator of chg with e as the partitions its sift_dir_part_replace calls edit; they edit none once it returns or raises */
+extern void sift_dirpart_mutate(SiftDirParts *e, const SiftDirChange *chg, SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra);
+extern void sift_dirpart_leave(SiftDirParts *e);
+
+/* The partitions the directory of index has as snap read it, in directory order (palloc'd), and the entries they are of: none, and the entries of snap, when it is not chained */
+extern int	sift_dir_parts_read(Relation index, const SiftDirSnapshot *snap, SiftSegEntry **segs, SiftDirPart **parts);
+
+#endif	/* SIFT_F1_LANE_H */

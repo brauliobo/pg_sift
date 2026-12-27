@@ -166,7 +166,7 @@ pub unsafe extern "C" fn sift_agg_vec_fclause(spec: *const CSiftAggSpec, v: c_in
 /// # Safety
 /// `dim_npay` covers `ndims` entries; `pay_slot_out` covers `PIPE_SERIES_DIM + 1` entries.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_pipe_slot_layout(
+pub unsafe fn sift_rs_pipe_slot_layout(
     nfact: c_int,
     has_series: bool,
     dim_npay: *const c_int,
@@ -200,7 +200,7 @@ pub unsafe extern "C" fn sift_rs_pipe_slot_layout(
 ///
 /// # Safety
 /// `dim_modes`, `cond_dims`, and `out_below` cover their declared lengths.
-pub unsafe extern "C" fn sift_rs_pipe_resid_below(
+pub unsafe fn sift_rs_pipe_resid_below(
     stop_dim: c_int,
     dim_modes: *const c_int,
     cond_dims: *const c_int,
@@ -222,12 +222,12 @@ pub unsafe extern "C" fn sift_rs_pipe_resid_below(
 }
 
 /// Returns payload `SiftVecType` (`sift_agg_pipe_new`).
-pub extern "C" fn sift_rs_pipe_pay_vec_type(is_native: bool, agg_class: c_int) -> u32 {
+pub fn sift_rs_pipe_pay_vec_type(is_native: bool, agg_class: c_int) -> u32 {
     pay_vec_type(is_native, agg_class)
 }
 
 /// Returns `pass_dim` update for `sift_agg_pipe_semi`.
-pub extern "C" fn sift_rs_pipe_semi_pass_dim(
+pub fn sift_rs_pipe_semi_pass_dim(
     nmain: c_int,
     has_last: bool,
     last_mode: c_int,
@@ -240,7 +240,7 @@ pub extern "C" fn sift_rs_pipe_semi_pass_dim(
 ///
 /// # Safety
 /// `mask` covers `VEC_WORDS`.
-pub unsafe extern "C" fn sift_rs_pipe_count_active(
+pub unsafe fn sift_rs_pipe_count_active(
     mask: *const u64,
     n_raw: u16,
     all_active_out: *mut bool,
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_rs_pipe_count_active(
 ///
 /// # Safety
 /// `bits` and `mask` cover `VEC_WORDS`.
-pub unsafe extern "C" fn sift_rs_pipe_mask_any_active(
+pub unsafe fn sift_rs_pipe_mask_any_active(
     bits: *const u64,
     mask: *const u64,
     n_raw: u16,
@@ -300,7 +300,7 @@ pub unsafe extern "C" fn sift_rs_pipe_run_pg(
 ///
 /// # Safety
 /// `pipe`, `dim`, and `err` satisfy C-ABI contracts.
-pub unsafe extern "C" fn sift_rs_pipe_unmatched(
+pub unsafe fn sift_rs_pipe_unmatched(
     pipe: *mut CSiftAggPipe,
     d: c_int,
     dim: *const c_void,

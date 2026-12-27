@@ -60,7 +60,7 @@ pub struct SiftKeyNodeRecC {
     pub sec: *const SiftScopeSectionC,
 }
 
-/// C-ABI mirror of `SiftKeyPlan` (280 bytes).
+/// C-ABI mirror of `SiftCubeKeyPlan` (280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCubeKeyPlanC {

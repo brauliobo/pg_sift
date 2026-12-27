@@ -602,7 +602,7 @@ pub(crate) unsafe fn sift_r3_host_meta_peek_block0(
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_meta_peek_page(
+pub(crate) unsafe fn sift_crt_meta_peek_page(
     is_new: bool,
     layout_ok: bool,
     ptype: u16,

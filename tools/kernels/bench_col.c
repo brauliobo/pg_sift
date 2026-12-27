@@ -6,7 +6,7 @@
 #include "harness.h"
 
 #include "core/simd_kern_int.h"
-#include "col/codec/int.h"
+#include "col/codec/codec.h"
 
 #define N			4096			/* rows of a filter call */
 #define NW			1152			/* words of a selection of a full unit (73728 rows) */

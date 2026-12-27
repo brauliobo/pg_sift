@@ -13,7 +13,6 @@
 #include "col/am/ffi.h"
 #include "col/f1/ffi.h"
 #include "col/f1/order/bound.h"
-#include "col/f1/order/sort.h"
 #include "col/f1/seg/int.h"
 #include "core/cachebudget.h"
 #include "core/hash.h"

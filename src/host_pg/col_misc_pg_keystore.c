@@ -2,11 +2,11 @@
 #include "host_pg/col_f1_rs.h"
 #include "access/multixact.h"
 #include "catalog/storage.h"
-#include "col/keystore/keystore.h"
+#include "col/ffi.h"
 #include "commands/tablespace.h"
 #include "core/bounds.h"
 #include "core/cachebudget.h"
-#include "core/extlock.h"
+#include "core/ffi.h"
 #include "core/maint/maint.h"
 #include "utils/wait_event.h"
 

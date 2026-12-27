@@ -7,7 +7,7 @@
 #include "api.h"
 
 #include "bm25/analyze/analyze.h"
-#include "bm25/eval/eval.h"
+#include "bm25/eval/int.h"
 
 /* ---------- options (core/handler.c) ---------- */
 

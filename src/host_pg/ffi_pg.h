@@ -4,7 +4,7 @@
  * Uses SIFT_PG_TRY_QUIET / SIFT_PG_CATCH_QUIET (core/sift.h) so InterruptHoldoffCount
  * and CurrentMemoryContext are always restored before FlushErrorState(), passing
  * scripts/check/pg-catch.sh. Rethrows saved ErrorData via sift_error_rethrow()
- * (core/errctx.h), never raw ReThrowError().
+ * (core/pg.h), never raw ReThrowError().
  */
 #ifndef SIFT_HOST_PG_FFI_H
 #define SIFT_HOST_PG_FFI_H
@@ -18,7 +18,7 @@
 
 #include "core/sift.h"
 #include "core/damage.h"
-#include "core/errctx.h"
+#include "core/pg.h"
 #include "core/sift_rs_ffi.h"
 
 /* Stack-allocated frame pushed at every C -> Rust boundary (handles re-entrancy). */

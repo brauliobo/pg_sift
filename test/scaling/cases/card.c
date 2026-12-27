@@ -6,7 +6,7 @@
 
 #include <stdlib.h>
 
-#include "agg/cost/card_est.h"
+#include "agg/cost/ffi.h"
 #include "op_counters.h"
 
 #define ROWS_PER_PART 1000

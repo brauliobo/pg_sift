@@ -97,7 +97,6 @@ struct CorrDictExtendCtx {
     new_dicts: *mut *const SiftDictEnc,
 }
 
-#[repr(C)]
 struct CorrInternCall {
     ctx: *mut CorrDictExtendCtx,
     leaf: c_int,
@@ -159,10 +158,9 @@ unsafe fn has_dict_distinct(pp: *const CPreaggPart, dict_leaves: *const c_void) 
     }
 }
 
-unsafe extern "C" fn corr_intern_thunk(raw: *mut c_void) {
+unsafe fn corr_intern_thunk(call: &mut CorrInternCall) {
     // SAFETY: zero live `Drop` locals; runs inside `SIFT_HOST_TRY`.
     unsafe {
-        let call = &mut *raw.cast::<CorrInternCall>();
         let c = &mut *call.ctx;
         let mut code = 0u32;
         if c.images.is_null() {
@@ -209,7 +207,7 @@ unsafe extern "C" fn corr_intern_cb(
                 len,
                 ok: false,
             };
-            corr_intern_thunk((&raw mut call).cast());
+            corr_intern_thunk(&mut call);
             *ok = call.ok;
         })
     }

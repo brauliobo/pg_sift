@@ -588,17 +588,17 @@ pub unsafe fn sift_cache_budget_define_gucs() {
 
 // ---- Callback entrypoints invoked from thin C hook wrappers in `core_rt_pg.c` ----
 
-pub(crate) unsafe extern "C" fn sift_crt_cache_xact_end(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_crt_cache_xact_end(err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: forwards to `sift_rs_r3_cache_xact_end`.
     unsafe { sift_rs_r3_cache_xact_end(err) }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_cache_reclaim(err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_crt_cache_reclaim(err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: forwards to `sift_rs_r3_cache_reclaim_for_admit`.
     unsafe { sift_rs_r3_cache_reclaim_for_admit(err) }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_cache_assign(
+pub(crate) unsafe fn sift_crt_cache_assign(
     newval: c_int,
     is_explicit: bool,
     err: *mut SiftErrBuf,
@@ -607,14 +607,14 @@ pub(crate) unsafe extern "C" fn sift_crt_cache_assign(
     unsafe { sift_rs_r3_cache_assign(newval, is_explicit, err) }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_prog_exit() {
+pub(crate) unsafe fn sift_crt_prog_exit() {
     sift_rs_r3_progress_exit();
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_prog_xact_end(is_abort: bool) {
+pub(crate) unsafe fn sift_crt_prog_xact_end(is_abort: bool) {
     sift_rs_r3_progress_xact_end(is_abort);
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_prog_subxact(is_abort: bool, sub: u32, parent: u32) {
+pub(crate) unsafe fn sift_crt_prog_subxact(is_abort: bool, sub: u32, parent: u32) {
     sift_rs_r3_progress_subxact(is_abort, sub, parent);
 }

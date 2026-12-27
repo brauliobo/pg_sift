@@ -7,7 +7,7 @@ use sift_cost::plan_cost::part_prune_start_share;
 use sift_planner::analytical_plan::part_prune_outcome;
 
 /// Computes estimated surviving partition share at scan start (`sift_agg_part_prune_start_share`).
-pub extern "C" fn sift_rs_part_prune_start_share(
+pub fn sift_rs_part_prune_start_share(
     has_start: bool,
     nparts: c_int,
     all_equal: bool,
@@ -29,7 +29,7 @@ pub extern "C" fn sift_rs_part_prune_start_share(
 ///
 /// # Safety
 /// Output pointers must be writable.
-pub unsafe extern "C" fn sift_rs_part_prune_outcome(
+pub unsafe fn sift_rs_part_prune_outcome(
     kept_count: c_int,
     nparts: c_int,
     preserves_dims: bool,

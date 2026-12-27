@@ -385,7 +385,7 @@ use crate::build::pg_par_build::sift_r3_bld_btree_worker_exec;
 
 /// # Safety
 /// `seg`, `toc`, `eb` must be valid per the C-ABI contract.
-pub unsafe extern "C" fn sift_rs_col_btree_worker(
+pub unsafe fn sift_rs_col_btree_worker(
     seg: *mut c_void,
     toc: *mut c_void,
     eb: *mut SiftErrBuf,

@@ -130,8 +130,7 @@ pub unsafe extern "C" fn sift_r3_pdel_idx_build(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_pdel_idx_chain`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_pdel_idx_chain(
+pub unsafe fn sift_pdel_idx_chain(
     p_0: *const u64,
     p_1: c_int,
     p_2: *const CPendDelIndex,

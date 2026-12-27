@@ -495,7 +495,7 @@ unsafe fn group_dist_free_set(set: *mut CAggSet) {
 ///
 /// # Safety
 /// `g` must point to a valid `SiftAggGroup`.
-pub unsafe extern "C" fn group_dist_recycle(g: *mut CSiftAggGroup) {
+pub unsafe fn group_dist_recycle(g: *mut CSiftAggGroup) {
     // SAFETY: resets `dist` and frees auxiliary distinct stores on each set.
     unsafe {
         (*g).dist_done = false;

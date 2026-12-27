@@ -129,7 +129,7 @@ if [[ $MODE == --selftest ]]; then
 		read -r mv_new mv_old mv_pre < <(awk -F'\t' '!/^#/ && NF >= 2 { print $1, $2, $3; exit }' "$REPO/scripts/ci/moved-sources.tsv")
 		mv_fn=$(grep -o "$mv_old:[A-Za-z_0-9]*" "$ST/focus.all" | head -1 | cut -d: -f2)
 		[[ -z $mv_fn || ( $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "${mv_new}x.c:${mv_pre}${mv_fn}") == "$(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "$mv_old:$mv_fn")" && $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "$mv_old:$mv_fn") != '^(coverage|isolation-emulated)$' ) ]] || { echo "FAIL: focus: a function of a file split into a folder does not select the tests of the row of the old file ($mv_old:$mv_fn)"; bad=1; }
-		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/acc.h:no_such_function) == '^(coverage|isolation-emulated)$' ]] || { echo "FAIL: focus: a function no row has selects tests"; bad=1; }
+		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/accumulator.h:no_such_function) == '^(coverage|isolation-emulated)$' ]] || { echo "FAIL: focus: a function no row has selects tests"; bad=1; }
 		# shared focus move/split/rename/hot/pin contract in a fixture repo and on real moved/hot tokens
 		mkdir -p "$ST/focus-fix/scripts/focus" "$ST/focus-fix/scripts/ci"
 		printf 'src/x/new_move.c\tsrc/x/old_move.c\n' >"$ST/focus-fix/scripts/ci/moved-sources.tsv"

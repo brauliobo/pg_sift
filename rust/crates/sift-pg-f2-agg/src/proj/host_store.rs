@@ -98,7 +98,7 @@ pub(crate) unsafe extern "C" fn sift_r3_rs_agg_host_base(
 ///
 /// # Safety
 /// All pointer arguments must be valid per the C-ABI contract.
-pub(crate) unsafe extern "C" fn sift_r3_rs_agg_host_scan_rest(
+pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
     h: *const c_void,
     plan: *const c_void,
     skip: *const u64,

@@ -7,7 +7,7 @@
 
 #include "api.h"
 
-#include "bm25/eval/eval.h"
+#include "bm25/eval/int.h"
 
 typedef enum SqContent
 {

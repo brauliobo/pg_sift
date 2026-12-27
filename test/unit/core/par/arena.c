@@ -12,7 +12,7 @@
 
 #include "col/codec/codec.h"
 #include "col/ffi.h"
-#include "core/par/arena.h"
+#include "core/par/portable.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 

@@ -403,8 +403,7 @@ pub unsafe extern "C" fn sift_granule_point_tag(v: *const c_void, c: c_int, r: u
     }
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_chunk_put_buf(
+pub unsafe fn sift_granule_chunk_put_buf(
     b: *mut c_void,
     r: *mut c_void,
     in_: *const c_void,
@@ -417,8 +416,7 @@ pub unsafe extern "C" fn sift_granule_chunk_put_buf(
     };
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_granule_assemble_buf(
+pub unsafe fn sift_granule_assemble_buf(
     o: *mut c_void,
     in_: *const c_void,
     b: *const c_void,

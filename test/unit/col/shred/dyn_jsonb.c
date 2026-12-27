@@ -14,7 +14,7 @@
 #undef snprintf
 
 #include "test/common/bench.h"
-#include "col/shred/dyn.h"
+#include "col/shred/ffi.h"
 
 int
 main(void)

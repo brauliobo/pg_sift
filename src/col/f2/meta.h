@@ -1,18 +1,15 @@
-/*
- * col/col_meta.h - the metapage of a sift_col index and of a sift_table (format major 2): the anchors of the partition directory and of the allocator, the counters the
- * manifest commits keep, the anchors of the scope summary parts and the notes of the maintenance worker. Nothing of the BM25 metapage is in it.
- */
 #ifndef SIFT_COL_META_H
 #define SIFT_COL_META_H
 
 #include "core/host.h"
-
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
-#include "core/f2/meta_prefix.h"
-#include "core/meta_peek.h"
-#include "core/shm/manifest.h"
-#include "core/worker.h"
+#include "core/ffi.h"
+#include "core/shm/ffi.h"
+#include "core/runtime.h"
+#include "postgres.h"
+#include "storage/relfilelocator.h"
+#include "utils/rel.h"
 
 #define SIFT_COL_MAINT_ERR_LEN	152
 
@@ -136,7 +133,7 @@ StaticAssertDecl(sizeof(SiftColMetaPageData) + sizeof(SiftOwnerRoot) + sizeof(Si
 #define SIFT_FIRST_SLAB_BLKNO	2
 #define SIFT_FIRST_SLAB_BLOCKS	8
 
-/* What the registry of the manifests in shared memory (core/shm/manifest.h) keeps of a metapage */
+/* What the registry of the manifests in shared memory (core/shm/ffi.h) keeps of a metapage */
 extern SiftShmIndexMeta sift_col_meta_shm(const Relation rel, const SiftColMetaPageData *m);
 
 /* The checks of the open (core/meta.h) plus those of the anchors: ERROR for a format of another major, SIFT_CORRUPT for a damaged page */
@@ -184,4 +181,198 @@ extern void sift_col_meta_maybe_upgrade_24(Relation rel);
 extern void sift_col_meta_tail_apply(Page page, uint64 set_flag, uint64 clear_mask,
 									 void *wire, Size syn_bytes, Size crc_off, Size crc_from);
 
-#endif							/* SIFT_COL_META_H */
+/* Strings copied into 256 KiB chunks: one allocation per chunk, not per string; a string over a quarter of a chunk gets a chunk of its own */
+typedef struct SiftStrChunk SiftStrChunk;
+
+typedef struct SiftStrArena
+{
+	MemoryContext cx;
+	SiftStrChunk *chunks;
+	char	   *at;
+	Size		left;
+	uint64		nchunks;
+	uint64		bytes;
+} SiftStrArena;
+
+#define SIFT_DEFAULTS_MAX_ATTNUM	1664
+#define SIFT_DEFAULTS_MAX_VALUE		(16U << 20)
+#define SIFT_DEFAULTS_MAX_BYTES		(64U << 20)
+
+typedef struct SiftDefaultsHdr
+{
+	uint32		magic;
+	uint16		version;
+	uint16		flags;			/* 0 */
+	uint32		stamp;			/* CRC32C of everything after the header: what SEC_SCHEMA names with SIFT_SCHEMA_EXT_DEFAULTS */
+	uint32		nentries;
+	uint32		ndropped;
+	uint32		values_len;
+	uint64		reserved;		/* 0 */
+} SiftDefaultsHdr;
+
+typedef struct SiftDefaultsEnt
+{
+	int16		attnum;
+	uint8		kind;			/* SiftDefaultKind */
+	uint8		flags;			/* SIFT_DEFAULT_FLAG_NULL: the column was added with no default (len 0) */
+	uint32		off;			/* in the values, ascending and contiguous */
+	uint32		len;			/* INT and F8: 8; STR: the image of the datum as a cell holds it */
+	uint32		reserved;
+} SiftDefaultsEnt;
+
+StaticAssertDecl(sizeof(SiftDefaultsHdr) == 32, "SiftDefaultsHdr must be 32 bytes");
+StaticAssertDecl(sizeof(SiftDefaultsEnt) == 16, "SiftDefaultsEnt must be 16 bytes");
+
+typedef struct SiftDefaultVal
+{
+	int16		attnum;
+	uint8		kind;
+	bool		isnull;
+	int64		i;
+	double		f;
+	const uint8 *s;				/* STR: a copy the set of defaults owns */
+	uint32		slen;
+} SiftDefaultVal;
+
+typedef struct SiftSchemaDefaults
+{
+	int			n;
+	int			cap;
+	SiftDefaultVal *e;			/* ascending attnum */
+	int			ndropped;
+	int			dropcap;
+	int16	   *dropped;		/* ascending */
+	uint64		values_bytes;
+	uint32		stamp;			/* set by sift_defaults_encode and sift_defaults_decode */
+} SiftSchemaDefaults;
+
+extern uint32 sift_crc32c(const void *data, Size len);
+
+extern SiftShmIndexMeta sift_f2_manifest_meta(Relation rel);
+
+typedef struct SiftPlanPartList
+{
+	uint64		part_id;
+	uint64		manifest_gen;	/* the manifest_gen of the partition entry the parts were read at */
+	int			nparts;
+	SiftPartDesc *parts;
+} SiftPlanPartList;
+
+struct SiftScopeMapMeasures;
+struct SiftPlanScopeMap;
+struct SiftPlanPreagg;
+
+/* A part a card view sampled: a part that moves keeps its generation, so its header block is part of what the view may open again */
+typedef struct SiftPlanCardPart
+{
+	uint64		part_gen;
+	BlockNumber header_blk;
+} SiftPlanCardPart;
+
+typedef struct SiftPlanTailStats
+{
+	double		addr_frac;
+	bool		has_l0;
+} SiftPlanTailStats;
+
+typedef struct SiftPlanSnapshot
+{
+	RelFileLocator locator;
+	uint64		manifest_version;
+	uint64		scope_dir_gen;
+	uint64		total_rows;
+	uint64		total_dead;
+	uint64		total_bytes;
+	uint64		tail_appends;
+	SiftPlanTailStats tail_stats;
+	bool		tail_stats_cached;
+	int			npartitions;
+	SiftPartitionEntry *partitions;	/* in key order */
+	SiftPlanPartList *partlists;	/* [npartitions], the list of partitions[i] */
+	SiftPartTailView *tails;	/* optional per-statement hydrated PartTail views [npartitions]; NULL on cached snapshots */
+	uint32	   *part_id_ht;		/* the place of a partition in partitions, plus one, by part_id (open addressing, a power of two long); NULL for a directory of at most 16 partitions */
+	uint32		part_id_mask;
+	int			nscopes;
+	SiftManifestScopeRef *scopes;	/* ascending by scope_ord */
+	struct SiftPlanScopeMap *scope_maps;	/* [nscope_maps], cached decoded map_meas per (scope_ord, meta_gen) */
+	int			nscope_maps;
+	struct SiftPlanPreagg *preagg;			/* cached best preagg part descriptors & granule coverage, in cx; NULL until loaded */
+	struct SiftCardStatsView *card_view;	/* the statistics folded for the planner (col/f2/agg/card.c), in card_cx; NULL until built */
+	MemoryContext card_cx;			/* current card_view context (mirrored from Rust PlanCardLifecycle) */
+	uint64		lifecycle_id;		/* opaque SnapId owned by Rust PlanCardLifecycle (0 = untracked) */
+	MemoryContextCallback card_cb;	/* notifies Rust PlanCardLifecycle when cx is deleted on any teardown path */
+	MemoryContext card_old;			/* first pending retired card_cx while pinned (mirrored from Rust PlanCardLifecycle) */
+	bool		card_built;			/* a build was tried for this snapshot (it may have left no view) */
+	uint32		card_schema_hash;	/* schema hash card_view was built for */
+	uint64		card_version;		/* manifest_version at which card_view was built (advanced on scope-only ticks) */
+	uint64		card_live_rows;		/* live rows when card_view was built */
+	uint32		card_nparts;		/* total parts across partitions when card_view was built */
+	int			card_nsampled;		/* number of sampled parts in card_sampled */
+	SiftPlanCardPart card_sampled[16];	/* the parts sampled in card_view, which opens them again for a leaf it has not folded yet */
+	uint64		checked_plan;		/* am_leaf_plan sequence that last validated this snapshot */
+	bool		slabs_in_memory;	/* a copy made for a statement of a standby: its partitions list their micro-slabs as parts (col/f2/ffi.h), so nothing is kept of it */
+	MemoryContext cx;
+	Size		size;
+	int			pins;				/* mirrored from Rust PlanCardLifecycle */
+	bool		retired;			/* mirrored from Rust PlanCardLifecycle: no more in the cache */
+	uint64		used;
+	dlist_node	node, queue;
+	bool		fingerprinted;
+	uint64		parts_fp, visibility_fp;
+} SiftPlanSnapshot;
+
+extern bool sift_plan_cache_open_cached(Relation rel);
+extern bool sift_plan_cache_matches(Relation rel, const SiftShmIndexMeta *meta);
+extern bool sift_plan_cache_peek_route(Relation rel, const uint8 *key, SiftManifestRoute *route);
+
+static inline void
+sift_plan_part_anchor(const SiftPlanPartList *pl, uint64 *first_gen, BlockNumber *first_blk, uint32 *total_parts)
+{
+	if (pl->nparts > 0 && *first_blk == InvalidBlockNumber)
+	{
+		*first_gen = pl->parts[0].part_gen;
+		*first_blk = pl->parts[0].header_blk;
+	}
+	*total_parts += (uint32) pl->nparts;
+}
+
+extern const SiftPlanSnapshot *sift_plan_cache_get_meta(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt);
+extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
+extern const SiftPlanSnapshot *sift_plan_cache_get_plan(Relation rel);
+extern const SiftPlanSnapshot *sift_plan_hydrated_get(Relation rel, MemoryContext mcxt);
+extern bool sift_plan_has_l0(Relation rel, const SiftPlanSnapshot **plan, MemoryContext mcxt);
+extern SiftPlanTailStats sift_plan_tail_stats(Relation rel, const SiftPlanSnapshot **plan, MemoryContext mcxt);
+
+/* The statistics of the snapshot's version of the manifest, kept with it: card_cx, made under the caller's context so an error frees it, is adopted by snap->cx; NULL stands for an index that has none to give */
+extern bool sift_plan_card_built(const SiftPlanSnapshot *snap, uint32 schema_hash);
+extern const struct SiftCardStatsView *sift_plan_card_get(const SiftPlanSnapshot *snap);
+extern void sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view, MemoryContext card_cx,
+							   uint32 schema_hash, const SiftPlanCardPart *sampled, int nsampled);
+
+/* Decoded map_meas + dim layout cached per (scope_ord, meta_gen) in the plan snapshot */
+struct SiftF2ScopeLayout;
+struct SiftScopeBaseBins;
+extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out);
+
+/* Drops every snapshot nobody pins */
+extern void sift_plan_cache_evict_all(void);
+
+/* What a TRUNCATE of a table made in the transaction leaves: the file stays and its manifest versions start again, so a snapshot of it must not be taken for one of the new rows */
+extern void sift_plan_cache_forget(const RelFileLocator *locator);
+
+#ifdef SIFT_TESTING
+typedef struct SiftPlanCacheStats
+{
+	int64		hits;
+	int64		refreshes;
+	int64		builds;
+	int64		private_builds;
+	int64		partlists_read;
+	int64		shm_loads;		/* directories and lists copied out of the snapshot the registry in shared memory holds */
+	int64		shm_publishes;	/* snapshots this backend read from the pages and gave the registry */
+} SiftPlanCacheStats;
+
+extern SiftPlanCacheStats sift_plan_cache_stats;
+#endif
+
+#endif	/* SIFT_COL_META_H */

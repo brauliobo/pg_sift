@@ -1,24 +1,76 @@
-/*
- * agg/expr/pg.h - SVD_PG_EXPR: a key or an argument of the scan that is a PostgreSQL expression over columns the scan decodes (lower(x), CASE, COALESCE, x % 7, date_trunc('month', d), substr, a SQL function,
- * any operator), evaluated by the executor's own machinery (ExecInitExpr, ExecEvalExpr) for the active rows of a batch, after the native predicates have narrowed it.
- *
- * One reusable virtual slot (TTSOpsVirtual) takes the columns of the row, one dedicated ExprContext takes everything the evaluation allocates: its per-tuple memory is reset once for each batch of
- * SIFT_VEC_LEN rows, not for each row, so that the Datums of the batch (a text result a string view points into) stay valid until the batch is folded and nothing leaks past it. The expression
- * is over Vars of varno SIFT_AGG_PGX_RELID whose varattno k is the k-th input (1-based).
- */
 #ifndef SIFT_AGG_EXPR_PG_H
 #define SIFT_AGG_EXPR_PG_H
 
 #include "postgres.h"
-
+#include "agg/engine.h"
+#include "agg/vec.h"
+#include "agg/plan/ffi.h"
 #include "executor/executor.h"
 #include "nodes/pathnodes.h"
 #include "nodes/pg_list.h"
-
 #include "agg/qual/bqual.h"
-#include "agg/expr/str.h"
-#include "agg/qual/step.h"
-#include "agg/plan/rewrite.h"
+
+/* length(text) of len bytes at p: the characters of a UTF-8 string, the bytes in a single-byte encoding */
+
+/* The view of len bytes at p (the bytes of a short string are in the view, a long one is a pointer) */
+extern SiftStrView sift_vx_strview(const uint8 *p, uint32 len);
+
+/* The period of the unit of extract: the minutes of an hour, else the hours of a day */
+
+/* extract(minute or hour FROM ts) of a timestamp: its unit of unit_us microseconds from the floor; false for an infinite timestamp */
+
+/* The first key of a statement with elided keys is in the range where none of them overflows */
+
+/* The vector a derived key or argument is, for the rows of bs: out is the room the vector's data and validity are in */
+typedef struct SiftVxOut
+{
+	SiftVec		vec;
+	void	   *data;
+	uint64		valid[SIFT_VEC_WORDS];
+	uint64		nan[SIFT_VEC_WORDS];	/* a numeric's NaN rows (vec.nan points here when there are any) */
+} SiftVxOut;
+
+extern void sift_vx_out_init(SiftVxOut *o, MemoryContext cx);
+/* src is the vector of d->src, cond[i] that of d->cond[i] */
+extern void sift_vx_derive(const SiftAggDerive *d, const SiftVec *src, SiftVec *const *cond, const SiftBatchSel *bs, SiftVxOut *out);
+
+/* Returns false when any valid active row in key lies outside [lo, hi] */
+extern bool sift_vx_affine_check_range(const SiftVec *key, const SiftBatchSel *bs, int64 lo, int64 hi);
+
+/* The first key (of the keys left after an affine collapse) of every active row is in [aff_lo, aff_hi] of the spec: else one of the keys that were elided overflows, and raises as PostgreSQL does */
+static inline void
+sift_vx_affine_check(const SiftAggSpec *spec, const SiftVec *key, const SiftBatchSel *bs)
+{
+	if (!sift_vx_affine_check_range(key, bs, spec->aff_lo, spec->aff_hi))
+		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+						errmsg(spec->aff_type == INT8OID ? "bigint out of range" : "integer out of range")));
+}
+
+#define SIFT_VN_MAX_FACTORS	3
+
+/* The derivation d carries the NaN of its columns to its vector: the scan does not refuse it */
+static inline bool
+sift_vn_carries_nan(const SiftAggDerive *d)
+{
+	return d->kind == SVD_NUM_EXPR;
+}
+
+/* The derivation a is the first factors of the derivation b: b is a's vector times the others */
+extern bool sift_vn_prefix_of(const SiftAggDerive *a, const SiftAggDerive *b);
+
+/*
+ * CASE WHEN cond THEN val [ELSE 0 | NULL] END as the argument of sum() or count() is the aggregate with FILTER (WHERE cond) over val: sum(CASE WHEN c THEN x ELSE NULL END) is sum(x) FILTER (WHERE c), the
+ * same for count; with ELSE 0, sum(..) is sum(x) FILTER (WHERE c) except that it is 0, not NULL, for a group that has rows and none of them passes c (and NULL for no rows at all): the rewrite is
+ * CASE WHEN count(*) = 0 THEN NULL ELSE coalesce(sum(x) FILTER (WHERE c), 0) END. The same tree gives the same copy, so that the plan can make it again (sift_agg_collapse_offset_sums).
+ */
+
+/* The expression of the statement as the planner and the plan of Sift Aggregate read it: when rewrite is true, CASE as FILTER, null-measure rewrites, and offset sums collapsed; when false, as written */
+extern Node *sift_vn_rewrite_aggs_opts(Node *expr, bool rewrite);
+/* the entries of a plan's tlist, and the expressions of a path's target, rewritten so but for the sorted ones (the expressions of their pathkeys) */
+extern List *sift_vn_rewrite_tlist_opts(List *tlist, bool rewrite);
+
+static inline Node *sift_vn_rewrite_aggs(Node *expr) { return sift_vn_rewrite_aggs_opts(expr, true); }
+static inline List *sift_vn_rewrite_tlist(List *tlist) { return sift_vn_rewrite_tlist_opts(tlist, true); }
 
 #define SIFT_AGG_PGX_RELID		1
 
@@ -88,7 +140,7 @@ typedef struct SiftAggPgExpr
 	TupleTableSlot *slot;
 	int			nin;
 	SiftAggPgIn	in[SIFT_AGG_MAX_COLS];
-	SiftAggStep	step;			/* an expression of the calendar step of its one timestamp input (agg/qual/step.h): evaluated for the first row of each run of one step */
+	SiftAggStep	step;			/* an expression of the calendar step of its one timestamp input (agg/qual/bqual.h): evaluated for the first row of each run of one step */
 	SiftValCache *val_cache;	/* memoization cache for pure or hashed-subplan 1-input scalar/text expressions */
 	SiftCoalescePlan coal;
 	Datum		vals[SIFT_VEC_LEN];
@@ -109,7 +161,7 @@ struct SiftAggDerived
 
 /*
  * The expression can run over the native vectors: no volatile function, no set-returning function, no aggregate or window, and only the Vars of the inputs. A sub-plan or an executor parameter it holds
- * is one the scan may start when a row first needs it (lut_subplan_ok, initplan_ok of agg/safety.h), and only when root is given: the scan of a node that prepares them (sift_agg_exec_begin).
+ * is one the scan may start when a row first needs it (lut_subplan_ok, initplan_ok of agg/engine.h), and only when root is given: the scan of a node that prepares them (sift_agg_exec_begin).
  * So is an external parameter, which the spec of the node has the value of (sift_agg_spec_unpack)
  */
 extern bool sift_agg_pgexpr_plan_ok(PlannerInfo *root, const Expr *e);
@@ -124,8 +176,6 @@ extern void sift_agg_pgexpr_reset_cache(SiftAggPgExpr *x);
 /* vals[r] and isnull[r] of every active row of bs (of the first row of its run for an expression of a calendar step); in[i] is the vector of input i. The Datums are valid until the next call */
 extern void sift_agg_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs);
 extern void sift_agg_pgexpr_eval_one(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r);
-
-extern void sift_agg_pgexpr_resolve(SiftAggPgExpr *x);
 
 /* The same, as the vector of the expression's result: native when its type has a native vector, else a SVEC_DATUM */
 extern void sift_agg_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out);
@@ -157,4 +207,4 @@ extern bool sift_agg_pgexpr_vars(const Expr *e, Index relid, Index elem_relid, L
 /* A copy of e whose Vars of relid and elem_relid are the Vars of SIFT_AGG_PGX_RELID numbered by their place in vars (as sift_agg_pgexpr_vars found them) */
 extern Expr *sift_agg_pgexpr_renumber(const Expr *e, Index relid, Index elem_relid, const List *vars);
 
-#endif							/* SIFT_AGG_EXPR_PG_H */
+#endif	/* SIFT_AGG_EXPR_PG_H */

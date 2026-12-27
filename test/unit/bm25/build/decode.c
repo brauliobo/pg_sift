@@ -1,4 +1,4 @@
-#include "bm25/build/decode.h"
+#include "bm25/ffi.h"
 
 #include "common/pg_lzcompress.h"
 #include <lz4.h>
@@ -12,12 +12,12 @@ typedef struct Source
 	int crossings;
 } Source;
 
-typedef struct Result
+typedef struct DecodeResult
 {
 	const uint8 *expected;
 	int off;
 	int len;
-} Result;
+} DecodeResult;
 
 static bool
 read_slice(void *arg, uint8 *dst, int len)
@@ -42,7 +42,7 @@ read_slice(void *arg, uint8 *dst, int len)
 static void
 write_chunk(void *arg, const uint8 *data, int len)
 {
-	Result *out = arg;
+	DecodeResult *out = arg;
 
 	if (len != Min(BLCKSZ, out->len - out->off) || memcmp(data, out->expected + out->off, len))
 		abort();
@@ -53,7 +53,7 @@ static bool
 decode(ToastCompressionId codec, const uint8 *raw, int len, Source *in, bool complete)
 {
 	uint8 history[65536], chunk[BLCKSZ];
-	Result out = {.expected = raw, .len = len};
+	DecodeResult out = {.expected = raw, .len = len};
 	bool ok = sift_toast_decode(codec, len, history, chunk, read_slice, in, write_chunk, &out);
 
 	return ok == complete && (!ok || out.off == len);

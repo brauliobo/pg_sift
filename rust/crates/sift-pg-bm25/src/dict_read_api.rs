@@ -160,7 +160,7 @@ pub unsafe fn sift_dict_iter(
 ///
 /// # Safety
 /// `it` must be valid and not reused after this call.
-pub(crate) unsafe extern "C" fn sift_dict_iter_close(it: *mut CSiftDictIter) {
+pub(crate) unsafe fn sift_dict_iter_close(it: *mut CSiftDictIter) {
     // SAFETY: drops Rust iter and frees `it`.
     unsafe {
         rs_drop_handle_now((*it).drop_handle);
@@ -455,7 +455,7 @@ pub(crate) unsafe fn matcher_create_status(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_matcher_bounds(
+pub(crate) unsafe fn sift_matcher_bounds(
     m: *const CSiftTermMatcher,
     lo: *mut *const c_char,
     lolen: *mut c_int,
@@ -470,7 +470,7 @@ pub(crate) unsafe extern "C" fn sift_matcher_bounds(
 ///
 /// # Safety
 /// `m` must be valid.
-pub(crate) unsafe extern "C" fn sift_matcher_skips(m: *const CSiftTermMatcher) -> bool {
+pub(crate) unsafe fn sift_matcher_skips(m: *const CSiftTermMatcher) -> bool {
     // SAFETY: delegates to Rust matcher.
     unsafe { sift_rs_tm_skips((*m).rs) }
 }

@@ -17,7 +17,7 @@
 #include "col/codec/codec.h"
 #include "col/ffi.h"
 #include "core/f1/store/store.h"
-#include "core/f2/io_stream.h"
+#include "core/f2/meta.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"

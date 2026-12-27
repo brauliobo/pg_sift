@@ -24,17 +24,14 @@
 #include "utils/ruleutils.h"
 #include "utils/selfuncs.h"
 #include "utils/typcache.h"
-#include "agg/cscan.h"
-#include "bm25/doc.h"
-#include "bm25/planner/int.h"
+#include "agg/ffi.h"
 #include "bm25/ffi.h"
-#include "core/errctx.h"
-#include "core/float4.h"
+#include "core/pg.h"
+#include "core/ffi.h"
 #include "core/memtrack.h"
-#include "core/ops.h"
 #include "core/quarantine/ffi.h"
-#include "core/sql/sql.h"
-#include "table/dispatch.h"
+#include "core/sql/inspect_ops.h"
+#include "table/ffi.h"
 #ifdef SIFT_HAVE_LZ4
 #include <lz4.h>
 #define SIFT_LZ4_VER LZ4_versionString()

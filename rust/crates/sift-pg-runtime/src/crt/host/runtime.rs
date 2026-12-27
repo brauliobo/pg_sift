@@ -85,14 +85,14 @@ pub(crate) unsafe fn sift_r3_host_mc_submit(
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_mc_same_relation(
+pub(crate) unsafe fn sift_crt_mc_same_relation(
     lead: *const CCombHdr,
     other: *const CCombHdr,
 ) -> bool {
     unsafe { sift_rs_r3_mc_same_relation(lead, other) }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_mc_extract_deltas(
+pub(crate) unsafe fn sift_crt_mc_extract_deltas(
     batch: *const *mut CCombHdr,
     n: u32,
     out: *mut *const CManifestEntryDelta,
@@ -100,7 +100,7 @@ pub(crate) unsafe extern "C" fn sift_crt_mc_extract_deltas(
     unsafe { sift_rs_r3_mc_extract_deltas(batch, n, out) };
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_mc_finish_batch(
+pub(crate) unsafe fn sift_crt_mc_finish_batch(
     batch: *const *mut CCombHdr,
     n: u32,
     version: u64,
@@ -518,11 +518,11 @@ pub(crate) unsafe fn sift_r3_host_standby_feedback_horizon() -> u64 {
     unsafe { pg::sift_crt_pg_standby_xmin() }
 }
 
-pub(crate) extern "C" fn sift_crt_horizon_xact_end() {
+pub(crate) fn sift_crt_horizon_xact_end() {
     sift_rs_r3_horizon_xact_end();
 }
 
-pub(crate) extern "C" fn sift_crt_horizon_subxact(
+pub(crate) fn sift_crt_horizon_subxact(
     is_abort: bool,
     my_subid: u32,
     parent_subid: u32,

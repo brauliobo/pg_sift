@@ -67,8 +67,6 @@ typedef struct SiftCut
 	int32		n;
 } SiftCut;
 
-/* the cut a carries */
-extern SiftCut sift_agg_cut_of(const Aggref *a);
 /* a carries the cut */
 extern void sift_agg_cut_mark(Aggref *a, SiftCut cut);
 /* the cut as EXPLAIN shows it after the aggregate: [1:n], [rank <= n], [dense_rank <= n] */

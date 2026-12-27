@@ -663,7 +663,7 @@ pub unsafe extern "C" fn sift_agg_has_jsonb_srf(q: *const c_void) -> bool {
     })
 }
 
-pub unsafe extern "C" fn sift_agg_strip_checked_jsonb_srfs(
+pub unsafe fn sift_agg_strip_checked_jsonb_srfs(
     q: *mut c_void,
     stack: *const c_void,
     owner: *const c_void,

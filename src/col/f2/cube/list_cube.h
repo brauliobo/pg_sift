@@ -1,12 +1,8 @@
-/*
- * col/f2/cube/list_cube.h - Format 2.5 SEC_SCOPE_LIST_CUBE (0x0425):
- * per-scope-key, per-month dictionary-coded unnest + element_enum cube.
- * Portable (core/host.h only).
- */
 #ifndef SIFT_SCOPE_CUBE_LIST_CUBE_H
 #define SIFT_SCOPE_CUBE_LIST_CUBE_H
 
 #include "core/host.h"
+#include "col/f2/cube/meta.h"
 
 #define SIFT_SLC_MAX_STR		3
 #define SIFT_SLC_MAX_VAL		2
@@ -63,4 +59,22 @@ extern bool sift_slc_read_dict(const struct SiftScopeSection *sec, const SiftSco
 							   uint32 **offs_out, char **data_out);
 extern bool sift_slc_read_key(const struct SiftScopeSection *sec, const SiftScopeListCubeHdr *hdr,
 							  int64 scope_key, SiftScopeListCubeCell **cells_out, uint32 *ncells_out);
-#endif
+
+#define SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS	2048U
+#define SIFT_SCOPE_DUE_PAIR_EDITS			1024U
+
+/* How a read is served: the summary as it is, or with the rows it lacks or counts too many (slabs, parts it does not name, deletes, inserters not settled) and the pair edits of the journal overlaid */
+typedef enum SiftScopeServeMode
+{
+	SIFT_SERVE_CLEAN_CUBE,
+	SIFT_SERVE_DELTA_CUBE
+} SiftScopeServeMode;
+
+typedef struct SiftScopeReadMask
+{
+	uint32		n;				/* the granules of the summary; a granule at n or past it is one the summary does not know: it is read */
+	uint64	   *want;
+	uint64		kept;			/* granules with want set */
+} SiftScopeReadMask;
+
+#endif	/* SIFT_SCOPE_CUBE_LIST_CUBE_H */

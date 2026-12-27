@@ -731,7 +731,7 @@ pub unsafe fn sift_rs_range_join_sample_share(
 ///
 /// # Safety
 /// `cs` must be valid; `periods` must hold `n_periods` items when `n_periods > 0`.
-pub unsafe extern "C" fn sift_rs_range_join_period_sel(
+pub unsafe fn sift_rs_range_join_period_sel(
     cs: *const SiftColCardStats,
     periods: *const SiftRsInterval,
     n_periods: u32,

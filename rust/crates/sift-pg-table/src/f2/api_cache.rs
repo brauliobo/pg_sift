@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
 ///
 /// # Safety
 /// `rel`, `entry`, and `tv` must be valid pointers.
-pub unsafe extern "C" fn sift_col_delta_log(
+pub unsafe fn sift_col_delta_log(
     rel: *mut c_void,
     entry: *const c_void,
     tv: *const c_void,

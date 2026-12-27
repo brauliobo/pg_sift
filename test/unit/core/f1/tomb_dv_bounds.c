@@ -13,7 +13,7 @@
 #include "test/common/pgshim.h"
 #include "test/common/pgtry.h"
 
-#include "core/f1/tomb/dv.h"
+#include "core/f1/tomb/tomb.h"
 #include "core/f1/tomb/int.h"
 
 #define SLOT_PAYLOAD(e) ((uint8 *) (e) + offsetof(SiftTomb, xid))

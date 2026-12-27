@@ -1,15 +1,11 @@
-/*
- * agg/qual/bqual.h - the quals of the scan of Sift Aggregate that no scan key says (SiftAggSpec.vqual): a column against a column (l_commitdate < l_receiptdate), an OR of quals, a numeric against a
- * constant of its own or another scale, any Boolean of the columns the machine of agg/vexpr/vexpr.h runs. The scan decodes the columns the clauses read for each batch and narrows its rows to those for
- * which every clause is true (an unknown is not), as PostgreSQL's executor does for a filter: a dense int4 or date column is handed to the machine as int32, a numeric as its scaled integer.
- * The clauses are over the columns of the relation as Vars of varno 1.
- */
 #ifndef SIFT_AGG_QUAL_BQUAL_H
 #define SIFT_AGG_QUAL_BQUAL_H
 
 #include "postgres.h"
-
-#include "agg/vexpr.h"
+#include "agg/ext.h"
+#include "nodes/primnodes.h"
+#include "agg/vec.h"
+#include "core/ffi.h"
 
 #define SIFT_AGG_BQ_RELID	1
 
@@ -22,7 +18,7 @@ extern int	sift_agg_bq_plan_stage(PlannerInfo *root, const SiftAggInput *in, con
 extern int	sift_agg_bq_clause_stage(const SiftAggInput *in, const Expr *clause);
 extern bool sift_agg_bq_vx_stable(const SiftAggInput *in, const List *quals);
 
-/* The step of a clause of a calendar step of a timestamp column (agg/qual/step.h) that the batch quals evaluate once for each run of rows in one step; 0 for any other clause */
+/* The step of a clause of a calendar step of a timestamp column (agg/qual/bqual.h) that the batch quals evaluate once for each run of rows in one step; 0 for any other clause */
 extern int64 sift_agg_bq_step(const Expr *clause);
 
 /* The clause is one PostgreSQL's executor evaluates row by row (agg/qual/ffi.h): neither a text qual of the bytes nor one the machine runs */
@@ -43,4 +39,30 @@ extern void sift_agg_bq_filter(SiftAggBq *bq, SiftBatchSel *bs);
 /* Only the safe prefix and the residual scan quals after the batch quals can prune via the dictionary. */
 extern void sift_agg_bq_limit_text_pruning(SiftAggBq *bq, int safe_prefix, int nquals);
 
-#endif							/* SIFT_AGG_QUAL_BQUAL_H */
+/* The step of an expression: its microseconds, and the clock the steps are counted on (zone: the session's, opened in the caller's context; NULL: the stored values) */
+typedef struct SiftAggStep
+{
+	int64		us;
+	ZoneOff    *zone;
+} SiftAggStep;
+
+/*
+ * The microseconds e keeps its value for: every Var of relid it reads is one timestamp column (*col) read only as the argument of a calendar call, and the step is the finest of those calls
+ * (a calendar call over another one the coarser of the two, a date_bin over one or one over a date_bin the inner step). *local: the steps are on the clock of the session's zone (a calendar call of
+ * a timestamptz). 0 for any other expression, or one that mixes the two clocks.
+ */
+extern int64 sift_agg_calendar_step(const Node *e, Index relid, const Var **col, bool *local);
+
+/*
+ * The runs of the active rows of bs over the timestamps v: heads the first row of each (the rows of bs in heads->mask), head_of[r] the head of row r's run. A run is the rows in a row of one
+ * step and, on the session's clock, of one offset; a NULL or an infinite timestamp is a run of its own.
+ */
+extern void sift_agg_step_runs(const SiftAggStep *st, const SiftVec *v, const SiftBatchSel *bs, SiftBatchSel *heads, uint16 *head_of);
+
+/* The zone PostgreSQL reads the name as (DecodeTimezoneName): a fixed-offset abbreviation (CET is +01:00 all year), the zone of a dynamic one, else the zone of that name; NULL: none */
+extern pg_tz *sift_agg_resolve_tz(const char *name);
+
+/* EXPLAIN: " (per day)", " (per hour)" .. " (per 900 seconds)" for a step */
+extern const char *sift_agg_step_text(int64 us);
+
+#endif	/* SIFT_AGG_QUAL_BQUAL_H */

@@ -15,9 +15,9 @@
 
 #include "test/common/bench.h"
 
-#include "col/f2/part/vis.h"
-#include "core/xid_cache.h"
-#include "col/f2/del/delvec.h"
+#include "col/f2/part/ffi.h"
+#include "core/runtime.h"
+#include "col/f2/del/delvec_delta.h"
 
 #define RUNNING_XID 1100
 #define ABORTED_XID 1101

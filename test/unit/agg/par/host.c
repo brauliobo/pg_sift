@@ -12,7 +12,7 @@
 #include <sys/mman.h>
 
 #include "core/maint/sched.h"
-#include "core/shm/dsmreg.h"
+#include "core/shm/ffi.h"
 
 #include "host.h"
 
@@ -138,7 +138,7 @@ add_size(Size s1, Size s2)
 }
 
 #ifdef __SANITIZE_THREAD__
-#include "core/par/morsel.h"
+#include "core/par/ffi.h"
 
 extern void __tsan_acquire(void *addr);
 extern void __tsan_release(void *addr);

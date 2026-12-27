@@ -116,7 +116,7 @@ pub unsafe fn sift_cseg_unit_release(seg: *mut SiftColSegmentC) {
 ///
 /// # Safety
 /// `seg` must be a valid open segment.
-pub unsafe extern "C" fn sift_cseg_unit_bytes(seg: *const SiftColSegmentC) -> usize {
+pub unsafe fn sift_cseg_unit_bytes(seg: *const SiftColSegmentC) -> usize {
     // SAFETY: `seg` and `seg.priv_ptr` are valid.
     unsafe { (*(*seg).priv_ptr).unitcap }
 }

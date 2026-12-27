@@ -1,6 +1,6 @@
 #include "postgres.h"
 #include "col/f2/compact/compact.h"
-#include "col/f2/part/idx.h"
+#include "col/f2/part/ffi.h"
 #include "fast.h"
 
 static void

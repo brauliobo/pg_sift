@@ -107,7 +107,7 @@ typedef struct SiftRsCpu
 } SiftRsCpu;
 
 /* -------------------------------------------------------------------------
- * 4. Batched Block Read Request (matches core/f2/io_stream.h SiftBlockReq)
+ * 4. Batched Block Read Request (matches core/f2/meta.h SiftBlockReq)
  * ------------------------------------------------------------------------- */
 typedef struct SiftHostBlockRead
 {
@@ -222,56 +222,6 @@ SiftStatus	sift_rs_selftest_host_err(HostRel *rel, uint32_t bad_blkno, SiftErrBu
 void	   *sift_rs_selftest_handle_new(uint64_t tag, SiftErrBuf *err);
 void		sift_rs_selftest_handle_drop(void *ptr);
 void		sift_rs_selftest_counts(uint64_t *live_out, uint64_t *dropped_out, uint64_t *unwind_drops_out);
-
-typedef struct SiftRsFilterReg SiftRsFilterReg;
-
-/* Costing, cardinality & range-join FFI (agg/cost/{model,card_est,range_join}.h) */
-typedef struct SiftRsPbCostParams
-{
-	double		seq_page_cost;
-	double		random_page_cost;
-	double		cpu_tuple_cost;
-	double		cpu_index_tuple_cost;
-	double		cpu_operator_cost;
-	double		parallel_setup_cost;
-	double		parallel_tuple_cost;
-	double		effective_cache_pages;
-	double		shared_buffers_pages;
-	uint64_t	work_mem_bytes;
-	uint64_t	hash_mem_bytes;
-	int32_t		max_parallel_workers;
-	uint32_t	granule_rows;
-} SiftRsPbCostParams;
-
-typedef struct SiftRsInterval
-{
-	int64_t		lo;
-	int64_t		hi;
-} SiftRsInterval;
-
-double		sift_rs_agg_cold_share(double pages, const SiftRsPbCostParams *params);
-void		sift_rs_agg_estimate_cost(const void *inputs, const SiftRsPbCostParams *params,
-									  double selectivity, bool is_preagg, bool is_streaming,
-									  double fixed_cost, int n_workers,
-									  double *startup_out, double *total_out);
-int			sift_rs_agg_choose_workers(const void *inputs, const SiftRsPbCostParams *params,
-									   double selectivity, bool is_preagg, bool is_streaming,
-									   double fixed_cost, int max_workers,
-									   double *startup_out, double *total_out);
-void		sift_rs_card_estimate(const void *s, const void *q, void *out);
-void		sift_rs_card_sample_kept(const void *s, const void *q, bool *kept);
-uint32_t	sift_rs_range_join_merge_intervals(SiftRsInterval *intervals, uint32_t n);
-double		sift_rs_range_join_sample_share(const void *zones, const uint16_t *nrows,
-											uint32_t n_sample, const SiftRsInterval *intervals,
-											uint32_t n_intervals, double granules);
-
-/* FilterReg & refusal labels (agg/plan/shape.c, agg/refuse/emit.c) */
-SiftRsFilterReg *sift_rs_freg_create(uint32_t max_filters);
-void		sift_rs_freg_drop(void *r);
-int			sift_rs_freg_add(SiftRsFilterReg *r, const void *canon, uint32_t len);
-int			sift_rs_freg_count(const SiftRsFilterReg *r);
-void		sift_rs_freg_truncate(SiftRsFilterReg *r, int n);
-const char *sift_rs_refuse_candidate_label(const char *arm);
 
 #ifdef __cplusplus
 }

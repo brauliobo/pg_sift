@@ -1,8 +1,8 @@
 #include "postgres.h"
 
-#include "agg/vexpr/kern.h"
+#include "agg/vexpr/vexpr.h"
 #include "agg/vexpr/test_parse.h"
-#include "core/zoneoff.h"
+#include "core/ffi.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 

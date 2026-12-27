@@ -168,7 +168,7 @@ impl StreamHost for StreamBridge {
 ///
 /// # Safety
 /// `name` must be null or a valid NUL-terminated C string.
-pub unsafe extern "C" fn sift_rs_stream_agg_kind(name: *const c_char, aggstar: bool) -> c_int {
+pub unsafe fn sift_rs_stream_agg_kind(name: *const c_char, aggstar: bool) -> c_int {
     if name.is_null() {
         return -1;
     }
@@ -183,7 +183,7 @@ pub unsafe extern "C" fn sift_rs_stream_agg_kind(name: *const c_char, aggstar: b
 ///
 /// # Safety
 /// `unit` must be null or a valid NUL-terminated C string.
-pub unsafe extern "C" fn sift_rs_stream_date_trunc_bin(
+pub unsafe fn sift_rs_stream_date_trunc_bin(
     unit: *const c_char,
     stride_out: *mut i64,
     origin_out: *mut i64,
@@ -207,7 +207,7 @@ pub unsafe extern "C" fn sift_rs_stream_date_trunc_bin(
 }
 
 /// Returns key datum width code: `0` = int16, `1` = int32, `2` = int64.
-pub extern "C" fn sift_rs_stream_key_width(typid: u32) -> c_int {
+pub fn sift_rs_stream_key_width(typid: u32) -> c_int {
     match stream_key_width(typid) {
         StreamKeyWidth::I16 => 0,
         StreamKeyWidth::I32 => 1,
@@ -225,7 +225,7 @@ pub extern "C" fn sift_rs_stream_key_width(typid: u32) -> c_int {
 /// # Safety
 /// `i64_out` and `f64_out` must be valid writable pointers when non-null.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_stream_plan_datum(
+pub unsafe fn sift_rs_stream_plan_datum(
     kind: c_int,
     restype: u32,
     is_f64: bool,
@@ -299,7 +299,7 @@ pub unsafe extern "C" fn sift_rs_stream_plan_datum(
 ///
 /// # Safety
 /// `dst_mask` covers `VEC_WORDS`; `src_mask`, if non-null, covers `(n + 63) / 64` words.
-pub unsafe extern "C" fn sift_rs_stream_batch_sel(
+pub unsafe fn sift_rs_stream_batch_sel(
     dst_mask: *mut u64,
     src_mask: *const u64,
     n: u16,
@@ -324,7 +324,7 @@ pub unsafe extern "C" fn sift_rs_stream_batch_sel(
 /// # Safety
 /// `startup_out` and `total_out` must be valid writable pointers when non-null.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_stream_path_costs(
+pub unsafe fn sift_rs_stream_path_costs(
     open: f64,
     scan: f64,
     cached: f64,
@@ -353,7 +353,7 @@ pub unsafe extern "C" fn sift_rs_stream_path_costs(
 ///
 /// # Safety
 /// `aggs` covers `naggs` entries; `vals` covers `nvals` entries.
-pub unsafe extern "C" fn sift_rs_stream_parallel_safe(
+pub unsafe fn sift_rs_stream_parallel_safe(
     base_safe: bool,
     exact_float: bool,
     aggs: *const CStreamAggSpec,

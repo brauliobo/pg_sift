@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PostgreSQL forbids every other heavyweight lock while the relation extension lock is held, and whatever runs under it may report an error whose context and damage record look
-# names up (core/extlock.h). The lock is taken, and a relation extended under it, only in core/extlock.c, which makes those lookups first; a file of src/ that calls the PostgreSQL
+# names up (core/ffi.h). The lock is taken, and a relation extended under it, only in core/extlock.c, which makes those lookups first; a file of src/ that calls the PostgreSQL
 # function itself fails here.
 #
 #   scripts/check/extlock.sh

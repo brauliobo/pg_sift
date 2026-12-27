@@ -456,7 +456,7 @@ pub unsafe extern "C" fn sift_check_relation(ck: *mut CCheck, relid: u32, heapal
     }
 }
 
-pub(crate) unsafe extern "C" fn sift_crt_check_one(
+pub(crate) unsafe fn sift_crt_check_one(
     fcinfo: *mut c_void,
     relid: u32,
     heapallindexed: bool,

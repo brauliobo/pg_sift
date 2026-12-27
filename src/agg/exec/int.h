@@ -10,9 +10,9 @@
 
 #include "agg/ffi.h"
 #include "agg/engine.h"
-#include "agg/fuse/fuse.h"
+#include "agg/fuse/ffi.h"
 #include "agg/group/ffi.h"
-#include "agg/par/node.h"
+#include "agg/par/ffi.h"
 #include "agg/star/ffi.h"
 #include "agg/topn/ffi.h"
 

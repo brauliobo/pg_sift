@@ -340,7 +340,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_dead_fits(
+pub unsafe fn sift_rs_cseg_dead_fits(
     seg: *mut SiftColSegmentC,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_rs_cseg_dead_fits(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_cseg_unit_dead(
+pub unsafe fn sift_rs_cseg_unit_dead(
     seg: *mut SiftColSegmentC,
     u: u32,
     mcxt: *mut HostMemCtx,

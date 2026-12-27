@@ -7,7 +7,7 @@
  *   EXACT_SET      at most SIFT_SKIP_EXACT_MAX distinct integers, or the 64 bit hashes of that many strings (8 bytes each)
  *   DICT_BITSET    strings coded by the dictionary of the part (at most SIFT_SKIP_DICT_MAX of them): a bit for each code that occurs in the granule
  *
- * and, within a bound on the bytes of the whole index (sift_aux_skip_budget, col/f2/aux_budget.h: a two-hundredth of the data that compresses, no index for a part of fewer than SIFT_AUX_SKIP_MIN_ROWS rows; no filter for a granule of fewer than SIFT_SKIP_FILTER_MIN_ROWS rows, which a scan reads whole
+ * and, within a bound on the bytes of the whole index (sift_aux_skip_budget, col/f2/portable.h: a two-hundredth of the data that compresses, no index for a part of fewer than SIFT_AUX_SKIP_MIN_ROWS rows; no filter for a granule of fewer than SIFT_SKIP_FILTER_MIN_ROWS rows, which a scan reads whole
  * as fast, nor for one whose filter has SIFT_SKIP_SATURATED_PCT of its bits set, which rules nothing out), for the columns that have more distinct values than that:
  *
  *   BLOOM_SB       a split-block Bloom filter (core/sbbf.h) of the integers, strings and uuids, for equality and IN
@@ -20,10 +20,10 @@
 #ifndef SIFT_SKIP_INDEX_H
 #define SIFT_SKIP_INDEX_H
 
-#include "col/f2/aux_budget.h"
+#include "col/f2/portable.h"
 #include "core/host.h"
 
-#include "col/am.h"
+#include "col/ffi.h"
 #include "col/granule/granule.h"
 #include "col/f2/part/format.h"
 

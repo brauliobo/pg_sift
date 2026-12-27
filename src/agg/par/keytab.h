@@ -15,8 +15,8 @@
 
 #include "postgres.h"
 
-#include "agg/par/group.h"
-#include "core/par/arena.h"
+#include "agg/par/ffi.h"
+#include "core/par/portable.h"
 
 #define SIFT_KEYTAB_NONE	UINT32_MAX
 #define SIFT_KEY_HEAD		3

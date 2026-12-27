@@ -96,7 +96,7 @@ const fn dir_to_c(dir: HybridDir) -> c_int {
 }
 
 /// Fraction of granules hit at random (`sift_hybrid_granule_hit`).
-pub extern "C" fn sift_hybrid_granule_hit(sel: f64, rows_per_granule: f64) -> f64 {
+pub fn sift_hybrid_granule_hit(sel: f64, rows_per_granule: f64) -> f64 {
     hybrid_granule_hit(sel, rows_per_granule)
 }
 
@@ -144,7 +144,7 @@ pub unsafe fn sift_hybrid_choose(est: *const SiftHybridEst, costs: *mut SiftHybr
 ///
 /// # Safety
 /// `est` must point to a valid readable `SiftHybridEst`.
-pub unsafe extern "C" fn sift_hybrid_both_apply(est: *const SiftHybridEst) -> bool {
+pub unsafe fn sift_hybrid_both_apply(est: *const SiftHybridEst) -> bool {
     // SAFETY: caller passes valid `est`.
     unsafe { est.as_ref() }.is_some_and(|e| hybrid_both_apply(&HybridEst::from(*e)))
 }
@@ -175,7 +175,7 @@ pub fn sift_hybrid_dir_name(dir: c_int) -> *const c_char {
 ///
 /// # Safety
 /// `est` must point to a valid readable `SiftHybridEst`.
-pub unsafe extern "C" fn sift_hybrid_or_cost(est: *const SiftHybridEst) -> f64 {
+pub unsafe fn sift_hybrid_or_cost(est: *const SiftHybridEst) -> f64 {
     // SAFETY: caller passes valid `est`.
     unsafe { est.as_ref() }.map_or(f64::MAX, |e| hybrid_or_cost(&HybridEst::from(*e)))
 }
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_hybrid_or_cost(est: *const SiftHybridEst) -> f64 {
 ///
 /// # Safety
 /// `est` must point to a valid readable `SiftHybridEst`.
-pub unsafe extern "C" fn sift_hybrid_or_agg_cost(est: *const SiftHybridEst) -> f64 {
+pub unsafe fn sift_hybrid_or_agg_cost(est: *const SiftHybridEst) -> f64 {
     // SAFETY: caller passes valid `est`.
     unsafe { est.as_ref() }.map_or(f64::MAX, |e| hybrid_or_agg_cost(&HybridEst::from(*e)))
 }

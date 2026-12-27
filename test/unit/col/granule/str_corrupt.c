@@ -11,7 +11,6 @@
 #include "col/fsst.h"
 #include "col/granule/cfilt/ffi.h"
 #include "col/granule/filter.h"
-#include "col/granule/int.h"
 #include "test/common/pgshim.h"
 #include "test/common/check.h"
 

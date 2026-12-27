@@ -11,7 +11,7 @@
 #include "col/f2/part/format.h"
 #include "col/f2/preagg/ffi.h"
 #include "col/f2/preagg/v2.h"
-#include "col/f2/preagg/v2_soa.h"
+#include "col/f2/preagg/storage.h"
 #include "col/hll.h"
 #include "core/limits.h"
 #include "test/common/check.h"

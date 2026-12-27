@@ -123,8 +123,6 @@ pub struct CRunReader {
     pub khi: u64,
 }
 
-/// C-ABI mirror of `Batch` in `src/bm25/runs_int.h`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CBatch {
     pub pw: *mut c_void,

@@ -1,17 +1,17 @@
-/*
- * col/pg.h - the PostgreSQL-bound declarations of the column engine: the relcache and catalog accessors of a sift_col index, the
- * planner's index expressions, the shredder adapter, the reloptions and the SQL entry points. col/col.h keeps the host-independent
- * types and the key helpers, so the portable files (col/enc.[ch], col/codec.[ch], docs/COL-PORTS.md) never see this header.
- */
 #ifndef SIFT_COL_PG_H
 #define SIFT_COL_PG_H
 
 #include "access/tupdesc.h"
 #include "fmgr.h"
 #include "nodes/nodes.h"
-
 #include "col/col.h"
 #include "core/range.h"
+#include "access/genam.h"
+#include "access/skey.h"
+#include "executor/tuptable.h"
+#include "storage/buf.h"
+#include "utils/rel.h"
+#include "utils/snapshot.h"
 
 /*
  * Per leaf (ncols entries, memoized per backend, valid until the index changes or the memo of 8192 indexes is dropped): what the zones and dictionaries of the immutable segments say, no chunk read.
@@ -136,7 +136,7 @@ typedef struct SiftColOptions
 	int			point_tid_columns;	/* offset of the "point_tid_columns" string, 0 = none */
 	int			track_changes;		/* offset of the "track_changes" string (the column that identifies a row: the index replaces the older entries of a row when it is updated), 0 = off */
 	int			connect;		/* offset of the "connect" string (the parent index this one is connected to, col/f1/conn/conn.h), 0 = none */
-	int			scope;			/* offset of the "scope" string (the derived keys of the index, col/scope/scope.h), 0 = none */
+	int			scope;			/* offset of the "scope" string (the derived keys of the index, col/scope/ffi.h), 0 = none */
 	int			list_lookup;
 	int			projection;		/* offset of the "projection" string (the named projections the index holds or serves, sift.projection_index), 0 = none */
 	int			array_lengths;	/* SIFT_COL_ARRLEN_*: the arrays of the index keep their cardinality and array_length(x, 1) as two integer lanes */
@@ -174,7 +174,6 @@ extern const char *sift_col_options_calendar_columns(Relation index);	/* "" when
 extern const char *sift_col_options_key_columns(Relation index);	/* NULL when the option is not set (CREATE INDEX before its default is chosen, or an index written without it) */
 extern const char *sift_col_options_point_tid_columns(Relation index);	/* "" when none */
 extern const char *sift_col_options_connect(Relation index);	/* "" when none */
-extern const char *sift_col_options_scope(Relation index);	/* "" when none */
 extern const char *sift_col_options_row_key(Relation index);	/* "" when off, "auto" before the build has chosen the primary key */
 extern bool sift_col_is_scope_journal(Relation index);
 extern const char *sift_col_options_count_columns(Relation index);	/* "" when none */
@@ -213,4 +212,35 @@ extern PGDLLEXPORT Datum sift_col_f1_maintenance_due(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_f1_maintenance_status(PG_FUNCTION_ARGS);
 extern PGDLLEXPORT Datum sift_col_suggest_paths(PG_FUNCTION_ARGS);
 
-#endif							/* SIFT_COL_PG_H */
+#define SIFT_IXSCAN_ATTS 2
+
+typedef struct SiftIxScan
+{
+	Relation	rel;
+	Relation	ix;
+	Snapshot	snap;
+	int			nkeys;
+	int			natts;
+	AttrNumber	att[SIFT_IXSCAN_ATTS];
+	int			pos[SIFT_IXSCAN_ATTS];
+	bool		ios;
+	IndexScanDesc scan;
+	TupleTableSlot *slot;		/* the heap row */
+	TupleTableSlot *islot;		/* an index only row: the asked columns of the index tuple, every other column NULL */
+	Buffer		vmbuf;
+} SiftIxScan;
+
+/* The position of att in the btree (a key or INCLUDE column it can return), 0: none */
+extern int	sift_ix_att_pos(Relation ix, AttrNumber att);
+/* The reader asks for the columns atts[0..natts) of rel and no other; nothing opens until the first rescan */
+extern void sift_ixscan_init(SiftIxScan *s, Relation rel, Relation ix, Snapshot snap, int nkeys, const AttrNumber *atts, int natts);
+/* ... the reader asks for (a, b) */
+extern void sift_ixscan_init2(SiftIxScan *s, Relation rel, Relation ix, Snapshot snap, int nkeys, AttrNumber a, AttrNumber b);
+extern void sift_ixscan_rescan(SiftIxScan *s, ScanKey keys);
+/* The next visible row (NULL: none), valid until the next call */
+extern TupleTableSlot *sift_ixscan_next_slot(SiftIxScan *s);
+/* ... its columns (a, b) of sift_ixscan_init2 */
+extern bool sift_ixscan_next(SiftIxScan *s, Datum *a, bool *na, Datum *b, bool *nb);
+extern void sift_ixscan_end(SiftIxScan *s);
+
+#endif	/* SIFT_COL_PG_H */

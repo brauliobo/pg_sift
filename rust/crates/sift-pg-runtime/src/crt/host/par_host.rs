@@ -226,24 +226,24 @@ pub(crate) unsafe fn sift_par_host_call_overflow_drain(
 
 // ---- Par pool callbacks & direct public C-ABI exports ----
 
-pub(crate) unsafe extern "C" fn sift_crt_par_lease_init(lease: *mut CParLease) {
+pub(crate) unsafe fn sift_crt_par_lease_init(lease: *mut CParLease) {
     unsafe { sift_rs_par_lease_init(lease) };
 }
 
-pub(crate) extern "C" fn sift_crt_par_pool_before_shmem_exit() {
+pub(crate) fn sift_crt_par_pool_before_shmem_exit() {
     sift_rs_par_pool_before_shmem_exit();
 }
 
-pub(crate) extern "C" fn sift_crt_par_pool_proc_exit() {
+pub(crate) fn sift_crt_par_pool_proc_exit() {
     sift_rs_par_pool_proc_exit();
 }
 
-pub(crate) extern "C" fn sift_crt_par_pool_fork_child() {
+pub(crate) fn sift_crt_par_pool_fork_child() {
     sift_rs_par_pool_fork_child();
 }
 
 #[cfg(feature = "testing")]
-pub(crate) extern "C" fn sift_crt_test_par_pool_idle() -> bool {
+pub(crate) fn sift_crt_test_par_pool_idle() -> bool {
     sift_rs_test_par_pool_idle()
 }
 

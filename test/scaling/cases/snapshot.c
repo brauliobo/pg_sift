@@ -1,6 +1,6 @@
 #include "postgres.h"
 #include "fast.h"
-#include "col/f2/cache.h"
+#include "col/f2/meta.h"
 #include "col/f2/ffi.h"
 
 extern void sift_f2rs_build_part_id_table(const uint64 *part_ids, int32 n, uint32 *ht, uint32 ht_len);

@@ -19,9 +19,9 @@
 #include "utils/rls.h"
 #include "utils/snapshot.h"
 #include "utils/syscache.h"
-#include "col/f2/vacuum/vm_capture.h"
-#include "table/dispatch.h"
-#include "table/f1/scan_int.h"
+#include "col/f2/vacuum/ffi.h"
+#include "table/ffi.h"
+#include "table/f1/ffi.h"
 
 _Static_assert(sizeof(bitmapword) == sizeof(uintptr_t), "bitmap word size");
 

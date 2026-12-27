@@ -4,6 +4,10 @@
 #include "core/host.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/ffi.h"
+#include "col/f2/meta.h"
+#include "col/f2/part/format.h"
+#include "core/f2/meta.h"
+#include "core/shm/ffi.h"
 
 typedef struct SiftOwnerStats
 {
@@ -100,4 +104,19 @@ extern void sift_source_begin(SiftSourceCursor *cursor, const SiftPartitionEntry
 extern bool sift_source_next(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *cursor, SiftSourcePage *page);
 extern void sift_source_close(SiftSourceCursor *cursor);
 
+#ifdef SIFT_TESTING
+extern uint64 sift_test_manifest_partlist_reads;
 #endif
+
+static const uint8 sift_mf_zero_bound[SIFT_BOUND_BYTES];
+
+extern uint64 sift_mf_recheck_version(const SiftStructRead *read);
+
+/* log.c: Format 2.1 log-structured manifest deltas and compact custom-RMGR manifest page WAL */
+extern void sift_mf_xlog_init_page(Relation rel, BlockNumber blk, const char *image);
+
+extern void sift_mf_walk_owners(Relation rel, void (*visit) (void *, BlockNumber), void *arg);
+
+extern void sift_mf_write_image(Relation rel, BlockNumber blk, const char *image);
+
+#endif	/* SIFT_CORE_F2_MANIFEST_FFI_H */

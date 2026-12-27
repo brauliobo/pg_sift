@@ -9,7 +9,6 @@
 #include "utils/memutils.h"
 
 #include "agg/vexpr/vexpr.h"
-#include "agg/vexpr/kern.h"
 #include "col/like/simd.h"
 
 #pragma GCC visibility push(hidden)

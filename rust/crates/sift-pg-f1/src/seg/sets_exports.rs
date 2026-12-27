@@ -296,7 +296,7 @@ pub(crate) unsafe fn sift_rs_cseg_run_blob(
 ///
 /// # Safety
 /// `seg`, `r`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_run_heads(
+pub unsafe fn sift_rs_cseg_run_heads(
     seg: *mut SiftColSegmentC,
     at: u64,
     r: *const SiftCRunC,
@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_rs_cseg_run_bytes_read(
 ///
 /// # Safety
 /// `seg`, `t`, `keep`, optional `setcut`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_prune_sets(
+pub unsafe fn sift_rs_cseg_prune_sets(
     seg: *mut SiftColSegmentC,
     col: c_int,
     t: *const SiftCTestC,

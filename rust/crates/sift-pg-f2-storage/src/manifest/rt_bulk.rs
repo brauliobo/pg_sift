@@ -623,8 +623,7 @@ pub(crate) unsafe fn chain_read_inner(
     Ok(())
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_chain_read(
+pub unsafe fn sift_f2_chain_read(
     rel: *mut c_void,
     head: u32,
     s: *const CSiftChainReadSpec,

@@ -8,7 +8,7 @@
 #include "utils/snapshot.h"
 
 #include "col/col.h"
-#include "col/ixscan.h"
+#include "col/pg.h"
 
 /* Why the parent cannot vouch (SIFT_CONN_OK: it can). EXPLAIN says it as "fallback: <why>" */
 typedef enum SiftConnWhy
@@ -35,8 +35,6 @@ typedef struct SiftConnKeys
 	uint64		nkept;			/* sift_conn_moved: the records of updates that kept their key, which it leaves out (each wrote an entry the insert horizon counts, for a key the index held) */
 } SiftConnKeys;
 
-/* Is key in the set (binary search) */
-extern bool sift_conn_has(const SiftConnKeys *k, int64 key);
 extern void sift_conn_keys_free(SiftConnKeys *k);
 
 /*
@@ -61,7 +59,7 @@ typedef struct SiftConnSpecs
 	SiftConnSpec *c[SIFT_CONN_MAX_CONNECTIONS];
 } SiftConnSpecs;
 
-/* What the declarations of connect and scope (col/scope/scope.h) share: the name and blank readers of their grammar, the column of the index of a table column, the integer types, and the oid of a named table */
+/* What the declarations of connect and scope (col/scope/ffi.h) share: the name and blank readers of their grammar, the column of the index of a table column, the integer types, and the oid of a named table */
 extern AttrNumber sift_conn_index_column(Relation index, AttrNumber heap_att);
 /* The column the records of the journal of the index are tagged by (0: none) */
 extern AttrNumber sift_conn_journal_tagatt(Relation index);
@@ -137,7 +135,7 @@ typedef struct SiftConnProbeScan
 } SiftConnProbeScan;
 typedef bool (*SiftConnProbeFn) (void *arg, TupleTableSlot *slot);
 extern SiftConnProbe *sift_conn_probe_begin_on(MemoryContext cx, Relation parent, Oid btree, AttrNumber key, Snapshot snap);
-/* each reads only the columns a and b of a row (0: none): a btree that can return them is read index only (col/ixscan.h); without it, each reads the whole row */
+/* each reads only the columns a and b of a row (0: none): a btree that can return them is read index only (col/pg.h); without it, each reads the whole row */
 extern void sift_conn_probe_reads(SiftConnProbe *p, AttrNumber a, AttrNumber b);
 /* The probed column is a text, varchar or uuid column: the keys the probe is given and the codes of its map */
 extern void sift_conn_probe_codec(SiftConnProbe *p, SiftKeyMap *km);

@@ -1,25 +1,23 @@
-/*
- * col/f2/store/store.h - one Format 2.0 columnar relation descriptor for both hosts: a sift_col index (SIFT_F2_HOST_INDEX) and a sift_table (SIFT_F2_HOST_TABLE).
- *
- * Everything that differs between the two lives in the eight pointers of SiftF2HostOps; the engine (granules, parts, manifest, compaction, scans) takes a const SiftF2Store
- * and never branches on the host in a hot loop. A NULL pointer is skipped in one branch.
- */
 #ifndef SIFT_F2_STORE_H
 #define SIFT_F2_STORE_H
 
 #include "postgres.h"
-
 #include "access/transam.h"
 #include "access/tupdesc.h"
 #include "storage/relfilelocator.h"
 #include "utils/relcache.h"
 #include "utils/snapshot.h"
-
-#include "col/f2/compact/epoch.h"
+#include "col/f2/compact/compact.h"
 #include "col/f2/meta.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/meta.h"
+#include "agg/gpu/scan.h"
+#include "core/store/ops.h"
+#include "catalog/pg_type.h"
+#include "col/codec/codec.h"
+#include "col/f2/kll/kll.h"
+#include "col/scope/ffi.h"
 
 /* A varlena value longer than this is kept outside the granules by a host that has such a store (a table); its cell is a null cell with the tag below and the raw value as its payload */
 #define SIFT_F2_WIDE_THRESHOLD		4096
@@ -241,4 +239,81 @@ extern const int16 *sift_f2_store_part_phys(const SiftF2Store *store, const stru
 extern PGDLLIMPORT const SiftF2HostOps sift_col_host_ops;
 extern PGDLLIMPORT const SiftF2HostOps sift_tbl_host_ops;
 
-#endif							/* SIFT_F2_STORE_H */
+extern const SiftStoreOps sift_f2_store_ops;
+extern const SiftOrderOps sift_f2_order_ops;
+extern const SiftPreaggOps sift_f2_preagg_ops;
+extern const SiftScopeOps sift_f2_scope_ops;
+extern const SiftHybridOps sift_f2_hybrid_ops;
+extern const SiftGpuOps sift_f2_gpu_ops;
+extern const SiftZoneOps sift_f2_zone_ops;
+extern const SiftDictOps sift_f2_dict_ops;
+extern const SiftStoreParOps sift_f2_par_ops;
+extern const SiftJsonbOps sift_f2_jsonb_ops;
+
+/* The core of the table: the parts of a relation are written sorted by the columns of its key_order, the leaf of an attribute that a scan decodes as it is stored */
+extern bool sift_f2_ops_sorted_by(Oid relid, bool is_table, const int *atts, int n);
+extern bool sift_f2_ops_leaf_holds(Oid relid, bool is_table, int att, int cls);
+/* jsonb_member.c: SiftJsonbOps.member_leaf and path_declared, and the scalar leaf the paths option declares at a path (-1: none) */
+extern bool sift_f2_jsonb_paths_plan_cheap(Relation rel, bool is_table);
+extern bool sift_f2_jsonb_paths_exact(Relation rel, bool is_table, const Bitmapset *paths);
+extern bool sift_f2_jsonb_recordset_exact(Relation rel, bool is_table, int group_leaf, const Bitmapset *paths);
+extern bool sift_f2_jsonb_float8_paths_bounded(Relation rel, bool is_table, const Bitmapset *paths, double limit);
+extern int	sift_f2_jsonb_member_leaf(Oid relid, int att, const List *path);
+extern bool sift_f2_jsonb_path_declared(Oid relid, bool is_table, int att, const List *path);
+
+struct SiftCompressPolicy
+{
+	SiftCcPolicy *pol;			/* [ncols], the compression of each leaf */
+};
+
+struct SiftScopeDecl
+{
+	const SiftScopeSpec *spec;
+	int			member_leaf;	/* the leaf of the column that holds the member key */
+	int			time_leaf;		/* the leaf the units are cut by: the first date or timestamp column, -1: none */
+};
+
+struct SiftSketchPolicy
+{
+	SiftF2KllCols kll;			/* the leaves of the kll groups, ascending */
+};
+
+struct SiftSkipPolicy
+{
+	const char *spec;			/* the option as written: the columns a granule keeps a bloom filter or a trigram set of */
+	uint8	   *decl;			/* [ncols] SIFT_SKIP_DECL_* bitmask resolved against store leaves */
+};
+
+struct SiftColShred
+{
+	const char *spec;			/* the option paths as written */
+	bool		automatic;
+};
+
+/* The scale s of a numeric(p <= 18, s) attribute (a column of a table keeps it as a scaled integer); false for every other attribute, and for a numeric of no precision */
+extern bool sift_f2_attr_num64(Form_pg_attribute att, uint8 *scale);
+
+/* The cell of a numeric datum of an attribute that is NUM64: the scaled integer, or the null cell of a NaN that keeps the datum as its payload */
+extern void sift_f2_num64_cell(Datum d, uint8 scale, MemoryContext row_cx, SiftCell *c);
+
+/* The numeric of a scaled integer, and the one of an exception payload (a copy in cx, aligned) */
+extern Datum sift_f2_num64_datum(int64 key, uint8 scale);
+extern Datum sift_f2_num64_exception_datum(const char *payload, uint32 len, MemoryContext cx);
+
+/* An attribute whose cell, in a headerless store, is the bare bytes of its value: text, varchar, char(n), bytea and name */
+static inline bool
+sift_f2_type_bare_bytes(Oid typid)
+{
+	return typid == TEXTOID || typid == VARCHAROID || typid == BPCHAROID || typid == BYTEAOID || typid == NAMEOID;
+}
+
+static inline bool
+sift_f2_attr_bare_bytes(Form_pg_attribute att)
+{
+	return sift_f2_type_bare_bytes(att->atttypid);
+}
+
+/* The leaves of attribute att of a table store: 0 for a dropped column, 1 for a scalar, more for a column the store shreds */
+extern int	sift_f2_store_attr_leaves(const SiftF2Store *store, int att);
+
+#endif	/* SIFT_F2_STORE_H */

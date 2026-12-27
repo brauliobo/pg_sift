@@ -10,11 +10,10 @@
 
 #include "catalog/pg_type_d.h"
 
-#include "agg/batch_source.h"
-#include "agg/cost/card_est.h"
-#include "agg/group/int.h"
-#include "agg/group/nan.h"
-#include "agg/scope/scope.h"
+#include "agg/planning.h"
+#include "agg/cost/ffi.h"
+#include "agg/group/ffi.h"
+#include "agg/scope/ffi.h"
 #include "core/hash.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"

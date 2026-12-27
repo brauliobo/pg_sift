@@ -9,7 +9,6 @@
 #include "col/f2/f2.h"
 #include "col/f2/pred/ffi.h"
 #include "col/granule/filter.h"
-#include "col/granule/int.h"
 #include "col/like/simd.h"
 #include "core/cpu.h"
 #include "fixture.h"

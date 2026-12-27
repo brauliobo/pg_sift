@@ -17,8 +17,7 @@
 bool		sift_test_col_delta = true;
 
 #include "core/f2/col_delta/col_delta.h"
-#include "core/f2/col_delta/batch_enc.h"
-#include "table/f2/col_delta/dir.h"
+#include "table/f2/col_delta/ffi.h"
 
 void
 sift_page_init_part(Page page, SiftPageType type, uint64 gen, uint32 part_id)

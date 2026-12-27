@@ -1,20 +1,12 @@
-/*
- * core/maint/maint.h - promotion, merge, recycle, orphan sweep and the async
- * maintenance worker. Every entry point takes the
- * maintenance lock (LockPage on SIFT_MAINT_LOCK_BLKNO): promotion and merge
- * steps hold it in RowExclusiveLock and claim the segments they replace, so
- * steps on other segments run side by side; wait = false uses ConditionalLockPage and
- * returns false when busy. VACUUM and the SQL functions hold it exclusive.
- *
- * The control flow is written once (sift_mops_*, below) and parametrized by SiftMaintOps: the BM25 index
- * (bm25/maint.c) and the sift_col index (col/f1/maint/maint.c) each supply what a segment is read and written with.
- */
 #ifndef SIFT_MAINT_H
 #define SIFT_MAINT_H
 
 #include "access/genam.h"
 #include "datatype/timestamp.h"
 #include "utils/rel.h"
+#include "postgres.h"
+#include <float.h>
+#include "access/transam.h"
 
 #ifdef SIFT_TESTING
 /* Testing knob (sift.test_merge_max_kb, 0 = off): bytes of the segments one merge may read, in kB */
@@ -28,8 +20,8 @@ extern PGDLLIMPORT int64 sift_maint_wait_max_us;
 extern bool sift_maint_relocate_test(Relation rel, uint64 recut);
 #endif
 
-#include "core/ops.h"
-#include "core/worker.h"
+#include "core/ffi.h"
+#include "core/runtime.h"
 
 typedef struct SiftSegEntry SiftSegEntry;
 
@@ -180,4 +172,107 @@ extern void sift_maint_report_fallback(Relation index, int elevel, uint64 moved,
 extern BlockNumber sift_maint_shrink_target(Relation rel, int64 *movable);
 extern BlockNumber sift_maint_cut_released(Relation rel, int elevel);
 
-#endif							/* SIFT_MAINT_H */
+typedef struct SiftRefreshPolicy
+{
+	uint64		dirty;
+	double		trigger;
+	int			delay_ms;
+	Oid			base;			/* the base index whose due level 0 settle runs first */
+	uint8		flags;			/* SIFT_REFRESH_BUILDING_* */
+} SiftRefreshPolicy;
+
+/* A claimed refresh starts over: no dirty rows and no compressed-write trigger */
+
+#define SIFT_MAINT_HISTORY_SLOTS 256
+
+typedef struct SiftMaintHistoryEntry
+{
+	uint64		seq;
+	Oid			db;
+	Oid			rel;
+	TimestampTz started_at;
+	TimestampTz finished_at;
+	int64		duration_ms;
+	int64		scanned_rows;
+	int64		copied_rows;
+	int64		carried_rows;
+	int64		bytes_written;
+	int64		wal_bytes;
+	int64		blocks_before;
+	int64		blocks_after;
+	int64		blocks_shrunk;
+	uint32		sqlstate;
+	uint16		rebuild_reasons;
+	uint16		shrink_blocked;
+	uint8		kind;
+	uint8		tier;
+	uint8		step;
+	uint8		trigger;
+	uint8		am;
+	uint8		flags;
+	uint8		pad[10];
+} SiftMaintHistoryEntry;
+
+#define SIFT_HORIZON_RING_SLOTS		8
+
+typedef struct SiftHorizonSample
+{
+	TimestampTz ts;				/* 0: never written */
+	uint64		horizon;		/* a full transaction id: GetOldestNonRemovableTransactionId as of ts */
+} SiftHorizonSample;
+
+typedef struct SiftStandbyHorizon
+{
+	uint32		version;		/* odd while a writer changes the slots */
+	uint32		head;			/* samples ever recorded */
+	SiftHorizonSample slot[SIFT_HORIZON_RING_SLOTS];
+} SiftStandbyHorizon;
+
+StaticAssertDecl(sizeof(SiftStandbyHorizon) == 8 + SIFT_HORIZON_RING_SLOTS * 16, "the ring is its 8 samples and two words");
+
+extern void sift_horizon_ring_init(SiftStandbyHorizon *r);
+
+typedef struct SiftParPace
+{
+	bool		paced;
+	bool		wal_only;		/* foreground sift.maintain() explicit WAL cap: bucket only, no OLTP page delay */
+	int			tier;			/* SiftPacerTier */
+	int			delay;			/* worker_delay reloption (-1 = GUC) */
+	int			wal_rate;		/* > 0 explicit rate (KiB/s), 0 default, -1 GUC */
+	Oid			bucket_rel;		/* InvalidOid: cluster-wide wal_next; valid: per-relation bucket */
+	Oid			queue_rel;		/* relation for yield / boost checks */
+} SiftParPace;
+
+#ifndef SIFT_S49_STANDALONE
+#include "utils/rel.h"
+
+/*
+ * The horizon of full transaction ids to strip, settle and recycle at for the index: its heap's oldest non-removable id, held back by the lag above when wal_level has a standby to
+ * protect (XLogStandbyInfoActive) and sift.standby_conflicts is on, and not held back for urgent_freeze (an explicit sift.col_maintain, VACUUM FREEZE) or a table near wraparound.
+ */
+extern FullTransactionId sift_standby_safe_horizon(Relation index, bool urgent_freeze);
+
+extern bool sift_f2_pace_fg_enter(int wal_rate_kbps, Oid bucket_rel);
+extern void sift_f2_pace_pay(void);
+extern void sift_f2_pace_begin(void);
+extern uint64 sift_f2_step_budget(void);
+#else
+
+static inline void
+sift_f2_pace_pay(void)
+{
+}
+
+static inline void
+sift_f2_pace_begin(void)
+{
+}
+
+static inline uint64
+sift_f2_step_budget(void)
+{
+	return UINT64_MAX;
+}
+#endif
+
+#endif	/* SIFT_MAINT_H */

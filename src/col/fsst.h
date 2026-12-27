@@ -6,7 +6,7 @@
 #define SIFT_FSST_H
 
 #include "core/host.h"
-#include "core/par/sbuf.h"
+#include "core/par/portable.h"
 
 #define SIFT_FSST_MAX_SYMBOLS	255
 #define SIFT_FSST_ESCAPE		255

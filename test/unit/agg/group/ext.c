@@ -1,12 +1,12 @@
 /*
- * test_group_ext - the moments of stddev and variance (agg/group/ext.h): two states combine without overflow when the product of their counts and the square of
+ * test_group_ext - the moments of stddev and variance (agg/group/ffi.h): two states combine without overflow when the product of their counts and the square of
  * the difference of their means is past the range of a double but the sum of squares they give is in it, and an overflow that is real is still one.
  */
 #include "postgres.h"
 
 #include "test/common/check.h"
 
-#include "agg/group/ext.h"
+#include "agg/group/ffi.h"
 
 static SiftMom
 moments(int64 n, double value)

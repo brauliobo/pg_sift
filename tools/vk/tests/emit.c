@@ -8,8 +8,8 @@
 
 #include "catalog/pg_type_d.h"
 
-#include "agg/gpu/emit.h"
-#include "agg/vk/fast.h"
+#include "agg/gpu/scan.h"
+#include "agg/vk/vk.h"
 #include "agg/vexpr/vexpr.h"
 #include "agg_case.h"
 

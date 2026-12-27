@@ -284,7 +284,7 @@ pub(crate) unsafe extern "C" fn sift_rs_xform_read_event_full(
 ///
 /// # Safety
 /// `out` and `ok_out` writable.
-pub(crate) unsafe extern "C" fn sift_rs_xform_read_cached_part_ev(
+pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
     rel: *mut c_void,
     part_gen: u64,
     header_blk: u32,

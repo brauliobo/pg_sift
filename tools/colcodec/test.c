@@ -13,7 +13,7 @@
 
 #include <math.h>
 
-#include "../../src/col/codec/int.h"
+#include "../../src/col/codec/codec.h"
 #include "harness.h"
 #include "ccshim.h"
 

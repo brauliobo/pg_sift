@@ -14,7 +14,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-#include "col/f2/marks.h"
+#include "col/f2/ffi.h"
 #include "col/f2/part/format.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/rowbuf/rowbuf.h"

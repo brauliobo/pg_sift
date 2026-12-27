@@ -321,7 +321,7 @@ unsafe fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
 ///
 /// # Safety
 /// `seg` must be valid.
-pub(crate) unsafe extern "C" fn sift_deadkeys_note(seg: *const CSiftSegment, key: u64) {
+pub(crate) unsafe fn sift_deadkeys_note(seg: *const CSiftSegment, key: u64) {
     // SAFETY: delegates to locked cache helper.
     unsafe {
         with_deadkeys_locked(|limit, tick, stress| {

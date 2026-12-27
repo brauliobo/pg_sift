@@ -19,7 +19,7 @@
 #include "bm25/analyze/analyze.h"
 #include "bm25/bitmap/bitmap.h"
 #include "core/cmp.h"
-#include "bm25/eval/eval.h"
+#include "bm25/eval/int.h"
 #include "bm25/kernels/kernels.h"
 #include "bm25/runs.h"
 

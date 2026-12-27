@@ -4,6 +4,10 @@
 #include "core/host.h"
 #include "nodes/pathnodes.h"
 #include "storage/relfilelocator.h"
+#include "port/atomics.h"
+#include "storage/lwlock.h"
+#include "utils/timestamp.h"
+#include "core/sift.h"
 
 /* Persisted SQLSTATE and reason from block 0 (false when absent or unreadable) */
 extern bool sift_quar_meta_info(Relation index, int *sqlerrcode, char *reason, Size reason_len);
@@ -68,4 +72,53 @@ extern void sift_quarantine_main(Datum main_arg);
 
 extern void sift_qset_add(const RelFileLocator *loc);
 
-#endif
+#define QUAR_ENTRIES	1024
+#define QUAR_HASH_SLOTS (2 * QUAR_ENTRIES)
+#define QUAR_LOCAL		8
+#define QUAR_SPILL		64
+#define QUAR_REASON_LEN	SIFT_MAINT_ERRMSG_LEN
+
+/* One index file. Counters are what the backend that skipped it has not handed over yet (an entry of the registry holds the totals) */
+typedef struct QuarKey
+{
+	Oid			db;
+	Oid			spc;
+	RelFileNumber rel;
+} QuarKey;
+
+typedef struct QuarEntry
+{
+	bool		used;
+	bool		confirmed;
+	bool		persisted;
+	bool		unflaggable;	/* the metapage cannot be written (it is damaged): the registry alone holds the index out of service, and no worker is asked for it again */
+	QuarKey		file;
+	Oid			indexoid;
+	TimestampTz detected_at;
+	TimestampTz asked_at;
+	int			sqlerrcode;
+	char		reason[QUAR_REASON_LEN];
+	uint32		detections;
+	uint64		skipped_writes;
+	uint64		skipped_vacuums;
+	uint64		refused_scans;
+} QuarEntry;
+
+typedef struct QuarShm
+{
+	LWLock		lock;
+	uint16		index[QUAR_HASH_SLOTS];
+	uint16		nused;
+	pg_atomic_uint32 active_count;	/* the entries in force: the test that costs nothing while no index is quarantined */
+	pg_atomic_uint32 overflowed;	/* refused evictions when every slot holds !persisted or unflaggable */
+	pg_atomic_uint64 gen;		/* bumped, under the mutex, whenever the set of files in force changes: a backend's copy of the set is good while it equals this */
+	pg_atomic_uint32 nspill;
+	QuarKey		spill[QUAR_SPILL];
+	QuarEntry	entry[QUAR_ENTRIES];
+} QuarShm;
+
+extern QuarEntry sift_quar_local[QUAR_LOCAL];
+
+extern QuarShm *sift_quar_table(void);
+
+#endif	/* SIFT_CORE_QUARANTINE_FFI_H */

@@ -34,7 +34,7 @@ use crate::table::host_helpers::host_alloc;
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_collation(
+pub unsafe fn sift_rs_cseg_gorder_collation(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut u32,
@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_collation(
 ///
 /// # Safety
 /// `seg`, `len`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_str(
+pub unsafe fn sift_rs_cseg_gorder_str(
     seg: *mut SiftColSegmentC,
     col: c_int,
     r: u32,
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_strrank(
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_has(
+pub unsafe fn sift_rs_cseg_gorder_has(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut bool,
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_has(
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_grouped_by(
+pub unsafe fn sift_rs_cseg_gorder_grouped_by(
     seg: *mut SiftColSegmentC,
     col: c_int,
     gcol: c_int,
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_grouped_by(
 ///
 /// # Safety
 /// `seg`, `tids`, `ntids`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_tids_group(
+pub unsafe fn sift_rs_cseg_gorder_tids_group(
     seg: *mut SiftColSegmentC,
     col: c_int,
     gcol: c_int,
@@ -261,7 +261,7 @@ unsafe fn emit_sorted_tids(
 ///
 /// # Safety
 /// `seg`, `set`, `tids`, `ntids`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_tids_groups(
+pub unsafe fn sift_rs_cseg_gorder_tids_groups(
     seg: *mut SiftColSegmentC,
     gcol: c_int,
     set: *const i64,
@@ -325,7 +325,7 @@ pub unsafe extern "C" fn sift_rs_cseg_gorder_tids_groups(
 ///
 /// # Safety
 /// `seg`, `tids`, `ntids`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_gorder_tids_group_range(
+pub unsafe fn sift_rs_cseg_gorder_tids_group_range(
     seg: *mut SiftColSegmentC,
     gcol: c_int,
     lo: i64,

@@ -1,18 +1,9 @@
-/*
- * core/f1/tomb/tomb.h - the tombstone log of a relation: an append-only segment of 32-byte entries (the key of a row version, the transaction and command
- * that ended it) with the sorted copy a backend keeps, the lookups a reader makes and the rewrite VACUUM does.
- *
- * A sift_table keeps the log of its deleted, updated and locked row versions (docs/COL-TAM.md section 2.4); a heap sift_col index with track_changes
- * keeps the log of the entries that stopped being live. Both read it through the same cache and the same visibility rule.
- */
 #ifndef SIFT_CORE_TOMB_H
 #define SIFT_CORE_TOMB_H
 
 #include "core/host.h"
 #include "port/pg_crc32c.h"
-
 #include "utils/snapshot.h"
-
 #include "core/f1/lane.h"
 #include "core/ring.h"
 #include "core/ffi.h"
@@ -68,8 +59,8 @@ typedef enum SiftTombKind
 	SIFT_TOMB_UPDATE,			/* succ is the new version */
 	SIFT_TOMB_LOCK,				/* row lock: never deletes */
 	SIFT_TOMB_KEYCHG,			/* key journal (col/f1/conn/conn.h): the entry of key `succ` was ended by xid; key is SIFT_TOMB_KEYS_KEY, not a heap address */
-	SIFT_TOMB_KEYADD,			/* key journal of a scope relation (col/scope/scope.h): an entry of key `succ` was inserted by xid */
-	SIFT_TOMB_DVEC,				/* head of a deletion record (core/f1/tomb/dv.h): rows of one unit that xid ended; key is SIFT_DV_KEY, not a heap address */
+	SIFT_TOMB_KEYADD,			/* key journal of a scope relation (col/scope/ffi.h): an entry of key `succ` was inserted by xid */
+	SIFT_TOMB_DVEC,				/* head of a deletion record (core/f1/tomb/tomb.h): rows of one unit that xid ended; key is SIFT_DV_KEY, not a heap address */
 	SIFT_TOMB_DVEC_BODY			/* a slot of a deletion record after its head: 16 bytes of the record in place of xid, cid and succ */
 } SiftTombKind;
 
@@ -130,7 +121,7 @@ typedef struct SiftTombLog
 	SiftTomb   *recent;			/* sorted likewise: entries synced since the last merge into ents (small, cheap to insert into) */
 	uint32		nrecent;
 	uint32		caprecent;
-	uint64		dvecs;			/* the deletion records (core/f1/tomb/dv.h) read so far, and the oldest transaction among them: a read of the records asks the commit log of that one first */
+	uint64		dvecs;			/* the deletion records (core/f1/tomb/tomb.h) read so far, and the oldest transaction among them: a read of the records asks the commit log of that one first */
 	TransactionId dv_oldest;
 	uint64		foldable;		/* the marks a fold could clear when they were last counted (col/f1/maint/fold.c): a floor until the log is read again, since entries are added and only become clearable */
 	uint64		foldable_dv;	/* ... and the rows of the deletion records it could */
@@ -298,7 +289,7 @@ extern void sift_tomb_append_many(Relation rel, SiftTombLog *t, const SiftTomb *
 typedef bool (*SiftTombKeep) (SiftTomb *e, void *arg);	/* may rewrite the entry it keeps */
 extern uint64 sift_tomb_rewrite(Relation rel, SiftTombLog *t, SiftTombKeep keep, void *arg);
 /*
- * ... for a log that may hold deletion records (core/f1/tomb/dv.h): keep_dv decides a whole record, given its slots (n of them, the head first, which it may rewrite), and a record is kept or
+ * ... for a log that may hold deletion records (core/f1/tomb/tomb.h): keep_dv decides a whole record, given its slots (n of them, the head first, which it may rewrite), and a record is kept or
  * dropped whole; keep decides every other entry. A log read by a library that does not know the records has none, and keep_dv NULL keeps them.
  */
 typedef bool (*SiftTombKeepDv) (SiftTomb *slots, uint32 n, void *arg);
@@ -409,4 +400,37 @@ extern PGDLLIMPORT int sift_test_clog_horizon;
 extern PGDLLIMPORT uint64 sift_tomb_hot_probes;
 #endif
 
-#endif							/* SIFT_CORE_TOMB_H */
+/* The bytes a record carries (the slots of a page less the head and the descriptor, 16 bytes each) */
+#define SIFT_DV_DATA_MAX		((SIFT_TOMB_CAP - 2) * SIFT_DV_SLOT_BYTES)
+#define SIFT_DV_SLOT_BYTES		16
+
+/* Head flags */
+#define SIFT_DV_BITMAP			0x0001	/* the bytes are a bitmap of span rows from row_lo, else count 16-bit positions after row_lo */
+
+typedef struct SiftDvDesc
+{
+	uint32		part;
+	uint32		row_lo;			/* the first row the record covers */
+	uint32		count;			/* rows it names */
+	uint32		span;			/* rows from row_lo to its last row, inclusive */
+} SiftDvDesc;
+
+StaticAssertDecl(sizeof(SiftDvDesc) == SIFT_DV_SLOT_BYTES, "the descriptor fills one slot");
+
+typedef struct SiftDvRec
+{
+	uint64		gen;
+	TransactionId xid;
+	CommandId	cid;
+	SiftDvDesc	desc;
+	bool		bitmap;
+	uint8		data[SIFT_DV_DATA_MAX];
+} SiftDvRec;
+
+/* The slots of the record whose head is at e[0]; 0 when the slots do not describe one */
+extern uint32 sift_dv_slots_of(const SiftTomb *e, uint32 avail);
+
+/* Reads the record at e (slots_of(e) slots) */
+extern void sift_dv_decode(const SiftTomb *e, uint32 nslots, SiftDvRec *r);
+
+#endif	/* SIFT_CORE_TOMB_H */

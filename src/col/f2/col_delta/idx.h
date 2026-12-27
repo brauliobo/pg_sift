@@ -1,29 +1,44 @@
-/*
- * col/f2/col_delta/idx.h - the column delta chain (SIFT_PT_COL_DELTA, table/f2/col_delta/ffi.h) of a sift_col index: an UPDATE that does not change what the index holds
- * of a row, or changes a few leaves of it, appends a record that names the row by its place in its part (part, granule, row) and holds its new heap address (SIFT_CD_ATT_TID_REMAP, a
- * column of its own: attribute 0) and the new cells of the leaves that changed (attribute = leaf + 1), instead of ending the row's entry and writing a new one. A UNIQUE index rejects
- * column deltas when any key leaf changes (so the new key is checked as a new entry), while admitting TID-only and INCLUDE-only updates.
- *
- * This file holds what needs no server: the records a trigger writes, the map of the address changes a snapshot sees (what a vacuum and a delete find a row by), the patch of the views and
- * the addresses of a granule a scan decoded, and the exceptions a patched leaf is given so that no zone, dictionary or chunk filter of the part decides for it. f2_col_delta_srv.c holds the
- * server side: the chain read for a partition, the hooks of the scan, the locate, the stage of the transaction.
- *
- * What a row has at a snapshot is the part's value patched by the records the snapshot sees (the newest of each column wins): before the record commits the row has its old address and
- * values, after it the new ones, and a rolled back writer leaves nothing. A vacuum offers the callback the newest committed address of a row, never the one it had, so that the heap
- * reclaims the old tuple and the row stays; a delete finds a row by its newest address, and an address a row has left is no row of the index however it is reused by the heap.
- */
 #ifndef SIFT_COL_F2_COL_DELTA_IDX_H
 #define SIFT_COL_F2_COL_DELTA_IDX_H
 
 #include "postgres.h"
-#include "core/store/delta.h"
-
-#include "col/f2/col_delta/diff.h"
-#include "col/f2/sink/sink.h"
-#include "col/f2/vacuum/vm.h"
+#include "col/f2/rowbuf/rowbuf.h"
+#include "core/store/ops.h"
+#include "col/f2/sink/ext.h"
+#include "col/f2/vacuum/ffi.h"
 #include "col/granule/granule.h"
-#include "core/xid_cache.h"
+#include "core/runtime.h"
 #include "table/f2/col_delta/ffi.h"
+
+/* ---- the leaves of the changed attributes ---- */
+
+/* A cell the same as another: the same null and tag, and for a value the same integer, float bits or string bytes; a cell with a payload is the same only as one with the same payload */
+
+/* ---- admission ---- */
+
+#ifndef SIFT_S49_STANDALONE
+#include "access/htup.h"
+#include "catalog/index.h"
+#include "executor/executor.h"
+
+#include "col/f2/f2.h"
+
+/* What the tuples of an update are read with: the index, its table, and for an index that is not of plain columns the executor state its entries are formed in */
+typedef struct SiftF2DiffEnv
+{
+	const SiftF2KeyRange *range;
+	Relation	heap;
+	Relation	index;
+	SiftF2Rel  *f;
+	bool		direct;			/* the columns of the index are columns of the table: no predicate, no expression */
+	IndexInfo  *info;
+	EState	   *estate;
+	TupleTableSlot *slot;
+	ExprState  *pred;
+	MemoryContext cx;			/* the strings of the cells of the result live here */
+} SiftF2DiffEnv;
+
+#endif
 
 /* Decode one cell from a whole-leaf replacement payload; returns false on truncated/corrupt input. */
 typedef void (*SiftCdGroupCellFn) (uint16 leaf_idx, SiftCellKind kind, bool is_elem, uint32 elem_idx, uint32 elem_count, const SiftCell *cell, void *ctx);
@@ -161,4 +176,4 @@ sift_cdi_gran_remaps(const SiftColDeltaGranMap *gm)
 	return gm != NULL && (gm->attnum_bloom & sift_cd_att_bit(SIFT_CD_ATT_TID_REMAP)) != 0;
 }
 
-#endif							/* SIFT_COL_F2_COL_DELTA_IDX_H */
+#endif	/* SIFT_COL_F2_COL_DELTA_IDX_H */

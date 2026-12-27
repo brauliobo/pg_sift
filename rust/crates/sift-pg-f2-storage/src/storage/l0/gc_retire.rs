@@ -347,8 +347,7 @@ pub unsafe extern "C" fn sift_rs_uniq_filter_begin(
 /// Called via `SIFT_RS_CALL` trampoline for `sift_uniq_filter_add_cols`.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_uniq_filter_add_cols`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_uniq_filter_add_cols(
+pub unsafe fn sift_uniq_filter_add_cols(
     p_0: *mut c_void,
     p_1: *const c_void,
     p_2: c_int,

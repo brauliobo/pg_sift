@@ -1,10 +1,10 @@
 /*
- * test_u64set - the set of 64 bit keys (core/u64set.h): from the stack of the caller it grows past the keys it was sized for, keeps every key it was given (0 and the keys that hash to one
+ * test_u64set - the set of 64 bit keys (core/runtime.h): from the stack of the caller it grows past the keys it was sized for, keeps every key it was given (0 and the keys that hash to one
  * slot included) and no other, and it never fills: a set sized for no key takes as many as a share of a large work_mem holds, one by one.
  */
 #include "postgres.h"
 
-#include "core/u64set.h"
+#include "core/runtime.h"
 #include "test/common/check.h"
 
 static uint64

@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "agg/ht/ht.h"
+#include "agg/ht/ffi.h"
 #include "agg/kern/int.h"
 
 #undef printf
@@ -505,7 +505,7 @@ case_groups(int n)
 #include "bench.h"
 #include "cases_wide.h"
 
-/* The compare of 16 control bytes of the probe loops (agg/ht/ht.h): the lanes a walk of the mask visits are the lanes that match, in order */
+/* The compare of 16 control bytes of the probe loops (agg/ht/ffi.h): the lanes a walk of the mask visits are the lanes that match, in order */
 static void
 case_probe(void)
 {

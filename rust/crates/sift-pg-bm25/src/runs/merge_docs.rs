@@ -143,7 +143,7 @@ pub(super) unsafe fn batch_put_rs(
 
 /// # Safety
 /// `bt` must be valid.
-pub unsafe extern "C" fn sift_rs_r3_batch_flush(
+pub unsafe fn sift_rs_r3_batch_flush(
     bt: *mut CBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn sift_rs_r3_batch_flush(
 
 /// # Safety
 /// `bt` and `rec` (when `bt.haspos`) must be valid.
-pub unsafe extern "C" fn sift_rs_r3_batch_put(
+pub unsafe fn sift_rs_r3_batch_put(
     bt: *mut CBatch,
     key: u64,
     tf: u8,

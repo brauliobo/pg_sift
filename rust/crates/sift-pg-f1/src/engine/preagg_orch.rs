@@ -231,7 +231,7 @@ pub unsafe extern "C" fn sift_rs_f1_pred_passes(
 ///
 /// # Safety
 /// `p`, `h`, and `cbs` must be valid.
-pub unsafe extern "C" fn sift_rs_f1_pred_cell(
+pub unsafe fn sift_rs_f1_pred_cell(
     p: *const SiftF1PredC,
     typid: u32,
     h: *const SiftSrcHistC,
@@ -357,7 +357,7 @@ pub unsafe extern "C" fn sift_rs_f1_hist_merge_dist(
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_eng_cube_group_acc(
+pub unsafe fn sift_rs_eng_cube_group_acc(
     aggs: *const CubeAggFlatC,
     naggs: c_int,
     h: *const SiftSrcHistC,

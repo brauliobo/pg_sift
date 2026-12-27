@@ -7,8 +7,7 @@
 #ifndef SIFT_COL_HLL_H
 #define SIFT_COL_HLL_H
 
-#include "col/api/schema.h"
-#include "col/api/ident.h"
+#include "col/api/predicate.h"
 
 #define SIFT_HLL_P			14
 #define SIFT_HLL_M			(1 << SIFT_HLL_P)

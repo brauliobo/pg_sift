@@ -8,7 +8,7 @@
 
 #include "bm25/bitmap/bitmap.h"
 #include "bm25/analyze/analyze.h"
-#include "bm25/eval/eval.h"
+#include "bm25/eval/int.h"
 
 int			sift_max_expansions = 512;
 

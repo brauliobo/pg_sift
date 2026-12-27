@@ -6,7 +6,7 @@
 #include "postgres.h"
 
 #include "agg/par/keytab.h"
-#include "core/par/pool.h"
+#include "core/par/ffi.h"
 #include "dist.h"
 #include "host.h"
 #include "test/common/pgshim.h"

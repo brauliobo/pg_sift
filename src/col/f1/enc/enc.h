@@ -10,7 +10,6 @@
 #include "core/damage.h"
 
 #include "col/api/predicate.h"
-#include "col/api/schema.h"
 #include "col/codec/codec.h"
 
 #define SIFT_SCAN_KINDS		2

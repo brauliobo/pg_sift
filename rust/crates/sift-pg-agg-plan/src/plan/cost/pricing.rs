@@ -102,7 +102,7 @@ pub unsafe extern "C" fn sift_rs_f6_agg_scan_cost(
 ///
 /// # Safety
 /// `params` must be valid or null.
-pub unsafe extern "C" fn sift_rs_f6_topk_offset_cost(
+pub unsafe fn sift_rs_f6_topk_offset_cost(
     n: f64,
     k: f64,
     page: f64,
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_rs_f6_topk_offset_cost(
 ///
 /// # Safety
 /// `params` must be valid or null.
-pub unsafe extern "C" fn sift_rs_f6_distinct_sort_cost(
+pub unsafe fn sift_rs_f6_distinct_sort_cost(
     group_rows: f64,
     filter_sel: f64,
     params: *const SiftRsPgCostParams,
@@ -128,7 +128,7 @@ pub unsafe extern "C" fn sift_rs_f6_distinct_sort_cost(
 }
 
 /// Computes open cost ops (`src/agg/cost/cost.c`).
-pub extern "C" fn sift_rs_f6_open_cost(
+pub fn sift_rs_f6_open_cost(
     cached: bool,
     is_map_each: bool,
     cpu_operator_cost: f64,
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn sift_rs_f6_two_shared_savings(own_costs: *const f64, n:
 ///
 /// # Safety
 /// `params` must be valid or null.
-pub unsafe extern "C" fn sift_rs_f6_two_dim_floor_extra(
+pub unsafe fn sift_rs_f6_two_dim_floor_extra(
     parent_pages: f64,
     parent_tuples: f64,
     child_total: f64,
@@ -266,7 +266,7 @@ pub unsafe extern "C" fn sift_rs_f6_key_top_excess(
 }
 
 /// Computes `sift_agg_var_clustered` (`src/agg/cost/price.c`).
-pub extern "C" fn sift_rs_f6_var_clustered(corr: f64, is_lead: bool) -> f64 {
+pub fn sift_rs_f6_var_clustered(corr: f64, is_lead: bool) -> f64 {
     var_clustered(corr, is_lead)
 }
 
@@ -308,7 +308,7 @@ pub extern "C" fn sift_rs_f6_block_share(
 }
 
 /// Computes `image_bytes` (`src/agg/cost/price.c`).
-pub extern "C" fn sift_rs_f6_image_bytes(
+pub fn sift_rs_f6_image_bytes(
     stadistinct: f64,
     stawidth: f64,
     total_live_rows: f64,
@@ -318,7 +318,7 @@ pub extern "C" fn sift_rs_f6_image_bytes(
 }
 
 /// Computes `granule_new_share` (`src/agg/cost/price.c`).
-pub extern "C" fn sift_rs_f6_granule_new_share(ndv: f64, granule_rows: f64) -> f64 {
+pub fn sift_rs_f6_granule_new_share(ndv: f64, granule_rows: f64) -> f64 {
     granule_new_share(ndv, granule_rows)
 }
 
@@ -361,7 +361,7 @@ pub extern "C" fn sift_rs_f6_preagg_scale(answered: f64, g_cells: f64, g_rows: f
 ///
 /// # Safety
 /// `params` and `out` must be valid pointers or null.
-pub unsafe extern "C" fn sift_rs_f6_scan_inputs(
+pub unsafe fn sift_rs_f6_scan_inputs(
     table_rows: f64,
     f_prune: f64,
     surv: f64,
@@ -403,7 +403,7 @@ pub unsafe extern "C" fn sift_rs_f6_scan_inputs(
 }
 
 /// Computes `pg_qual_rows_cost` (`src/agg/cost/price.c`).
-pub extern "C" fn sift_rs_f6_pg_qual_rows_cost(
+pub fn sift_rs_f6_pg_qual_rows_cost(
     sel: f64,
     pg_sel: f64,
     ops: f64,
@@ -416,7 +416,7 @@ pub extern "C" fn sift_rs_f6_pg_qual_rows_cost(
 ///
 /// # Safety
 /// `params` must be valid or null.
-pub unsafe extern "C" fn sift_rs_f6_fetch_cost(
+pub unsafe fn sift_rs_f6_fetch_cost(
     is_table: bool,
     params: *const SiftRsPgCostParams,
 ) -> f64 {
@@ -429,7 +429,7 @@ pub unsafe extern "C" fn sift_rs_f6_fetch_cost(
 ///
 /// # Safety
 /// `params` must be valid or null.
-pub unsafe extern "C" fn sift_rs_f6_rel_read_cost(
+pub unsafe fn sift_rs_f6_rel_read_cost(
     pages: f64,
     spc_seq: f64,
     restrict_startup: f64,
@@ -450,12 +450,12 @@ pub unsafe extern "C" fn sift_rs_f6_rel_read_cost(
 }
 
 /// Computes `scale_discount` (`src/agg/cost/read.c`).
-pub extern "C" fn sift_rs_f6_scale_discount(total: f64, sum: f64, disc: f64) -> f64 {
+pub fn sift_rs_f6_scale_discount(total: f64, sum: f64, disc: f64) -> f64 {
     scale_discount_exact(total, sum, disc)
 }
 
 /// Computes `collate_ops` (`src/agg/cost/read.c`).
-pub extern "C" fn sift_rs_f6_collate_ops(non_c_coll: bool, tuples: f64) -> f64 {
+pub fn sift_rs_f6_collate_ops(non_c_coll: bool, tuples: f64) -> f64 {
     collate_ops_exact(non_c_coll, tuples)
 }
 
@@ -463,7 +463,7 @@ pub extern "C" fn sift_rs_f6_collate_ops(non_c_coll: bool, tuples: f64) -> f64 {
 ///
 /// # Safety
 /// `params` must be valid or null.
-pub unsafe extern "C" fn sift_rs_f6_cached_probe_cost(
+pub unsafe fn sift_rs_f6_cached_probe_cost(
     pages: f64,
     rows: f64,
     descents: f64,
@@ -481,7 +481,7 @@ pub unsafe extern "C" fn sift_rs_f6_cached_probe_cost(
 ///
 /// # Safety
 /// `params` must be valid or null.
-pub unsafe extern "C" fn sift_rs_f6_native_btree_read_cost(
+pub unsafe fn sift_rs_f6_native_btree_read_cost(
     best: f64,
     rows: f64,
     rel_pages: f64,
@@ -526,7 +526,7 @@ pub extern "C" fn sift_rs_f6_dim_size_exceeds_fact(
 ///
 /// # Safety
 /// `params` must be valid or null.
-pub unsafe extern "C" fn sift_rs_f6_dim_seq_cost(
+pub unsafe fn sift_rs_f6_dim_seq_cost(
     total_cost: f64,
     startup_cost: f64,
     tuples: f64,
@@ -554,7 +554,7 @@ pub unsafe extern "C" fn sift_rs_f6_dim_seq_cost(
 ///
 /// # Safety
 /// `params` must be valid or null.
-pub unsafe extern "C" fn sift_rs_f6_plan_cached_probe_cost(
+pub unsafe fn sift_rs_f6_plan_cached_probe_cost(
     pages: f64,
     fetch_rows: f64,
     scan_total: f64,

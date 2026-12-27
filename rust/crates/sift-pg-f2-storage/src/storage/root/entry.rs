@@ -258,8 +258,7 @@ unsafe fn arena_chunk_alloc(a: &mut CStrArena, payload: usize) -> *mut u8 {
 
 /// # Safety
 /// `a` is initialized and `s` holds `len` readable bytes when `len > 0`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_str_arena_copy(
+pub unsafe fn sift_str_arena_copy(
     a: *mut CStrArena,
     s: *const c_char,
     len: u32,
@@ -294,8 +293,7 @@ pub unsafe extern "C" fn sift_str_arena_copy(
 
 /// # Safety
 /// `a` is initialized.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_str_arena_free(a: *mut CStrArena) {
+pub unsafe fn sift_str_arena_free(a: *mut CStrArena) {
     // SAFETY: walks linked list of chunks and frees each.
     let ar = unsafe { &mut *a };
     let mut c = ar.chunks;

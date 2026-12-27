@@ -231,8 +231,7 @@ pub unsafe fn sift_rs_f2_store_rel(s: *const u8, out: *mut u8) {
 
 /// # Safety
 /// `c` points to 120-byte `SiftColIn`; `row` is in bounds.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_marks_cell_val(c: *const c_void, row: c_int) -> CKeyVal {
+pub unsafe fn sift_f2_marks_cell_val(c: *const c_void, row: c_int) -> CKeyVal {
     let mut v = CKeyVal::default();
     let r = row as usize;
     // SAFETY: `c` points to a valid `SiftColIn`.
@@ -432,8 +431,7 @@ pub unsafe extern "C" fn sift_f2_key_marks_cap_subgran(
 
 /// # Safety
 /// `b`, `spec`, `key_cols`, and `gcols` are valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_marks_add_granule_sub(
+pub unsafe fn sift_f2_marks_add_granule_sub(
     b: *mut c_void,
     spec: *const CKeySpec,
     key_cols: *const u16,

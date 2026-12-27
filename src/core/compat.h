@@ -16,7 +16,7 @@
 #include "nodes/plannodes.h"
 #include "nodes/tidbitmap.h"
 #include "optimizer/cost.h"
-#include "core/compat_plan.h"
+#include "core/pg.h"
 #include "pgtime.h"
 #include "storage/read_stream.h"
 #include "storage/spin.h"

@@ -1,7 +1,7 @@
 #ifndef SIFT_SIP_CASES_H
 #define SIFT_SIP_CASES_H
 
-#include "agg/sip.h"
+#include "agg/planning.h"
 #include "core/cmp.h"
 #include "core/testrng.h"
 

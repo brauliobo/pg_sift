@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The WAL resource manager of sift_table. 5.0 writes its change records under the registered id (src/table/rmgr_id.h) and keeps the
+# The WAL resource manager of sift_table. 5.0 writes its change records under the registered id (src/table/ffi.h) and keeps the
 # id that 4.x wrote (the experimental one) as a replay-only alias with the same redo and decode, so that the order of an update (standbys first,
 # docs/UPGRADING.md) and the crash recovery of a data directory written by 4.x need nothing but the new library:
 #   crash:   the last 4.3 release publishes a sift_table and crashes; this tree replays the records of the old id, a logical slot made before
@@ -14,7 +14,7 @@ ref=$(git -C "$REPO" tag -l 'v4.3.*' --sort=-v:refname | head -n 1)
 [[ -n $ref ]] || { echo '1..0 # SKIP no release tag v4.3.*'; exit 0; }
 newroot=$ROOT
 build_old "$ref"; oldroot=$OLDROOT
-define() { sed -n "s/^#define $1[[:space:]]\{1,\}\(.*[^[:space:]]\)[[:space:]]*\$/\1/p" "$REPO/src/table/rmgr_id.h"; }
+define() { sed -n "s/^#define $1[[:space:]]\{1,\}\(.*[^[:space:]]\)[[:space:]]*\$/\1/p" "$REPO/src/table/ffi.h"; }
 new_id=$(define SIFT_TBL_RMGR_ID)
 new_name=$(define SIFT_TBL_RMGR_NAME | tr -d '"')
 legacy_name=$(define SIFT_TBL_LEGACY_RMGR_NAME | tr -d '"')

@@ -238,7 +238,7 @@ pub unsafe fn sift_colk_batch_bound(
 ///
 /// # Safety
 /// `ctx`, `b`, and `bk` must be valid.
-pub unsafe extern "C" fn sift_colk_bound_cmp(
+pub unsafe fn sift_colk_bound_cmp(
     ctx: *const OrderCtxC,
     b: *const SiftColBatchC,
     r: u32,
@@ -386,7 +386,7 @@ pub extern "C" fn sift_colk_cut_near(held: u64, due_at: u64, slack_pct: u32, ope
 ///
 /// # Safety
 /// `schema` must be valid.
-pub unsafe extern "C" fn sift_colk_row_bytes(schema: *const SiftColSchema) -> u64 {
+pub unsafe fn sift_colk_row_bytes(schema: *const SiftColSchema) -> u64 {
     if schema.is_null() {
         return 32;
     }

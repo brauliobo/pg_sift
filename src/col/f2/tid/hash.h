@@ -20,7 +20,7 @@
 #include "port/pg_bitutils.h"
 #include "utils/rel.h"
 
-#include "col/am.h"
+#include "col/ffi.h"
 #include "col/f2/part/format.h"
 #include "col/granule/granule.h"
 #include "core/hash.h"

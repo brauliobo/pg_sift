@@ -605,7 +605,6 @@ pub(crate) unsafe fn sift_pag_derived_dist(
 ///
 /// # Safety
 /// `plan` must be valid and writable.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan) {
     // SAFETY: `plan` is valid and writable.
     unsafe {

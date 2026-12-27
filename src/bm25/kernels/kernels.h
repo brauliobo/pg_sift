@@ -1,31 +1,3 @@
-/*
- * bm25/kernels/kernels.h - scoring kernels.
- *
- * One dispatch table per SIMD level, selected through sift_cpu_register().
- * The scalar table is the specification: every level produces bit-identical
- * results (IEEE float32, round to nearest, no FMA: -ffp-contract=off).
- *
- * Exact BM25, every operation rounded to float32 in this order:
- *   c0  = k1 * (1 - b)                     per query (sift_kern_bm25_init)
- *   c1  = (k1 * b) / avgdl
- *   K   = c0 + c1 * (float) dl             per document (knorm)
- *   x   = (float) tf / ((float) tf + K)    per (document, term) (bm25_accum)
- *   s   = w * x,  w = (boost * idf) * (k1 + 1)  (sift_kern_term_weight)
- *   score += s                             terms in the caller's order
- * For tf >= 1, k1 >= 0, 0 <= b <= 1, avgdl > 0 and finite w, no NaN or Inf
- * is produced (tf + K >= 1).
- *
- * Page-run layout: the mask-driven kernels take npages consecutive pages.
- * mask holds SIFT_OFFMASK_WORDS words per page (bit off-1 = heap offset off);
- * float arrays hold SIFT_KERN_SLOTS slots per page (slot off-1). Slots
- * outside the mask keep their values. Masks and float arrays are
- * SIFT_SIMD_ALIGN aligned. One call per block rather than per page is
- * 1.2x to 2.8x faster.
- *
- * Padding: SIMD levels may read up to SIFT_KERN_PAD bytes past the last
- * used byte of tf[] and of a tf stream, and tf_decode may write that far
- * past tf[count]. Callers allocate those bytes (contents irrelevant).
- */
 #ifndef SIFT_KERNELS_H
 #define SIFT_KERNELS_H
 
@@ -242,4 +214,30 @@ extern void sift_kern_topk_push(SiftTopK *t, float4 s, SiftKey key);
 /* Sorts the kept hits best first, in place (the heap is consumed); returns n */
 extern int64 sift_kern_topk_sort(SiftTopK *t);
 
-#endif							/* SIFT_KERNELS_H */
+extern const SiftKernels sift_kernels_scalar;
+extern const SiftKernels sift_kernels_avx2;
+extern const SiftKernels sift_kernels_avx2_nopdep;	/* microcoded PDEP/PEXT */
+extern const SiftKernels sift_kernels_avx512;
+extern const SiftKernels sift_kernels_neon;
+
+/* The scalar kernels the NEON table keeps for the slots it has no kernel for (expand and vm_allvisible are above) */
+extern void sift_kern_ub_accum(float4 *ub, const uint8 *bounds, float4 w, int n);
+
+#define BELOW(m, j)	__builtin_popcount((m) & ((1 << (j)) - 1))
+
+#define SIFT_KERN_WORDS(npages)	((npages) * SIFT_OFFMASK_WORDS)
+
+/* tf of an escape byte, saturating so corrupt bytes never yield tf 0 */
+
+static inline uint64
+sift_kern_ld64(const void *p)
+{
+	uint64		x;
+
+	memcpy(&x, p, sizeof(x));
+	return x;
+}
+
+/* 64 bits of a bit stream starting at bit pos; reads 9 bytes */
+
+#endif	/* SIFT_KERNELS_H */

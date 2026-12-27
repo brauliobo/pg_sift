@@ -33,7 +33,7 @@ pub fn sift_fill_list_limit() -> usize {
 }
 
 /// Pure C-ABI export for `sift_conn_probe_cheaper_than`.
-pub extern "C" fn sift_conn_probe_cheaper_than(rows: u64, read_ns: f64) -> bool {
+pub fn sift_conn_probe_cheaper_than(rows: u64, read_ns: f64) -> bool {
     #[cfg(feature = "testing")]
     {
         // SAFETY: `sift_test_conn_fill` is a single-threaded PostgreSQL backend global.

@@ -12,8 +12,7 @@ use super::*;
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_inline_sections(
+pub unsafe fn sift_part_inline_sections(
     secs: *mut CSecInput,
     nsec: c_int,
     extent_reserve_bytes: u64,
@@ -49,8 +48,7 @@ pub unsafe extern "C" fn sift_part_inline_sections(
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_secdir_init(dir: *mut CSecDirEntry, sec: *const CSecInput) {
+pub unsafe fn sift_part_secdir_init(dir: *mut CSecDirEntry, sec: *const CSecInput) {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let d = unsafe { &mut *dir };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -73,8 +71,7 @@ pub unsafe extern "C" fn sift_part_secdir_init(dir: *mut CSecDirEntry, sec: *con
 
 /// # Safety
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_build_desc(
+pub unsafe fn sift_part_build_desc(
     pin: *const CPartIn,
     header_blk: u32,
     nbytes: u64,
@@ -171,8 +168,7 @@ pub unsafe fn sift_r3_part_write_header_page(
 /// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
 /// # Safety
 /// Caller upholds C-ABI invariants for `sift_part_write_version`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_part_write_version(p_0: *mut c_void, p_1: u32) -> u16 {
+pub unsafe fn sift_part_write_version(p_0: *mut c_void, p_1: u32) -> u16 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {

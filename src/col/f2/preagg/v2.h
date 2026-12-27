@@ -16,8 +16,8 @@
 
 #include <math.h>
 
-#include "core/calendar.h"
-#include "core/nan_fold.h"
+#include "core/runtime.h"
+#include "core/ffi.h"
 #include "core/hash.h"
 #include <stdint.h>
 #include "core/host.h"
@@ -606,8 +606,6 @@ typedef struct SiftPreaggPlan
 	SiftPreaggSketchSpec sketches[SIFT_PREAGG_MAX_CUBES][SIFT_PREAGG_MAX_SKETCHES];
 } SiftPreaggPlan;
 
-/* Parts sharing a plan reuse its cubes when their columns hold them. */
-extern void sift_preagg_basic_plan(int ncols, SiftPreaggPlan *plan);
 extern bool sift_preagg_v2_plan(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan);
 
 typedef struct SiftPreaggBuild SiftPreaggBuild;
@@ -636,8 +634,6 @@ typedef struct SiftPreaggShare
 
 /* budget: the one the part shares with the parts written before it (NULL: its own) */
 extern SiftPreaggBuild *sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBudget *budget);
-/* Grow the per-cube granule directory capacity when a streaming part exceeds its initial granule estimate. */
-extern void sift_preagg_v2_grow(SiftPreaggBuild *b, uint32 new_ng);
 /* The granule g: its columns (nrows rows), the dictionaries of the part per column and its bytes. True when every cube holds it; false when one left it out (the caller marks SIFT_GDESC_PREAGG_SKIP) */
 extern bool sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows,
 									   const SiftDictEnc *const *dicts, const bool *selected, uint64 granule_bytes);
@@ -645,8 +641,6 @@ extern bool sift_preagg_v2_add_selected(SiftPreaggBuild *b, uint32 g, const Sift
 extern bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes);
 /* The section, palloc'd in the context the build was begun in */
 extern void *sift_preagg_v2_finish(SiftPreaggBuild *b, uint64 *len);
-/* The same for the first ng granules of a build whose directory was grown ahead of them (a streamed part): the section is of ng granules, not of the capacity */
-extern void *sift_preagg_v2_finish_ng(SiftPreaggBuild *b, uint32 ng, uint64 *len);
 
 /* The bytes of a section from its parts: the cubes (their offsets are made here), first[k] the cell_first of cube k, the cells of each cube and the stream of the sets of distinct values */
 extern void *sift_preagg_v2_assemble(int ncubes, const SiftPreaggCubeDesc *cube,

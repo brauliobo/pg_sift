@@ -12,8 +12,8 @@
 #include "test/common/pgshim.h"
 #include "test/common/pgtry.h"
 
-#include "core/errctx.h"
-#include "core/extlock.h"
+#include "core/pg.h"
+#include "core/ffi.h"
 
 #define RELID 4242
 

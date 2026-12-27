@@ -162,12 +162,6 @@ static inline const sift_grp *sift_seek(sift_cur *c, uint32_t gid) { return c->s
 /* the group of exactly gid or NULL; operators do not look past gid, so a miss costs no leapfrogging */
 const sift_grp *sift_seek_eq(sift_cur *c, uint32_t gid);
 
-/*
- * The gid of the first group at or after target, UINT32_MAX when there is none. A GROUPED term is only located: no offset of the group is
- * decoded until sift_seek asks for it (any other cursor is sought, as sift_seek does).
- */
-uint32_t sift_cur_peek_gid(sift_cur *c, uint32_t target);
-/* the kids of an OR cursor and their number, NULL for any other cursor */
 static inline const sift_grp *sift_next(sift_cur *c) { return c->seek(c, c->state ? c->g.gid + 1 : 0); }
 
 /* whole-stream helpers */

@@ -9,7 +9,7 @@ typedef int sift_col_misc_pg_test_empty_tu;
 #include "col/f1/order/bound.h"
 #undef corrupt
 #include "col/f1/seg/int.h"
-#include "col/f1/wbuf/int.h"
+#include "col/f1/ffi.h"
 #include "core/f1/store/test_int.h"
 #include "core/ffi.h"
 #include "host_pg/ffi_pg.h"
@@ -17,7 +17,7 @@ typedef int sift_col_misc_pg_test_empty_tu;
 #include "table/f1/ffi.h"
 #include "utils/ruleutils.h"
 #include "utils/uuid.h"
-#include "core/f1/tomb/dv.h"
+#include "core/f1/tomb/tomb.h"
 
 #define KEY_SHARED UINT64CONST(0x5352504152)
 #define PAR_KEYS 64

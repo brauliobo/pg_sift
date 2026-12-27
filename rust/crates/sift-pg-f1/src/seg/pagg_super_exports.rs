@@ -97,7 +97,7 @@ pub unsafe extern "C" fn sift_rs_cseg_super_range(
 ///
 /// # Safety
 /// `seg`, `k`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_super_at(
+pub unsafe fn sift_rs_cseg_super_at(
     seg: *mut SiftColSegmentC,
     u: u32,
     skip: u32,
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sift_rs_cseg_super_at(
 ///
 /// # Safety
 /// `seg`, `k`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_super_of(
+pub unsafe fn sift_rs_cseg_super_of(
     seg: *mut SiftColSegmentC,
     first: u32,
     n: u32,
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_rs_cseg_unit_pagemasks(
 ///
 /// # Safety
 /// `seg`, `pm`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_unit_pagemask(
+pub unsafe fn sift_rs_cseg_unit_pagemask(
     seg: *mut SiftColSegmentC,
     u: u32,
     pm: *mut u64,

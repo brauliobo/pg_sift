@@ -57,7 +57,7 @@ fn vers_tag(seg: &SiftColSegmentC) -> bool {
 ///
 /// # Safety
 /// `seg` must be a valid `SiftColSegmentC` pointer.
-pub unsafe extern "C" fn sift_cseg_vers(seg: *const SiftColSegmentC) -> bool {
+pub unsafe fn sift_cseg_vers(seg: *const SiftColSegmentC) -> bool {
     // SAFETY: caller guarantees valid `seg` and `seg.priv_ptr`.
     unsafe {
         let s = &*seg;
@@ -672,7 +672,7 @@ pub unsafe fn sift_rs_cseg_look_block(l: *mut DictLookC, b: u32) -> Result<(), S
 ///
 /// # Safety
 /// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_dict_inplace(
+pub unsafe fn sift_rs_cseg_dict_inplace(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut bool,

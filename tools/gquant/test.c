@@ -6,7 +6,7 @@
  *   make test [N=1]
  */
 #include "core/host.h"
-#include "col/f1/gquant.h"
+#include "col/f1/portable.h"
 #include "core/sift_rs_ffi.h"
 #include "core/testrng.h"
 

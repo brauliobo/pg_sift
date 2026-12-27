@@ -13,10 +13,8 @@ bm25/bitmap/kern.h
 bm25/bridge/host_try.h
 bm25/bridge/int.h
 bm25/dict/dict.h
-bm25/eval/eval.h
 bm25/eval/int.h
 bm25/hitspill.h
-bm25/kernels/int.h
 bm25/kernels/kernels.h
 bm25/merge/merge.h
 bm25/parallel.h
@@ -54,10 +52,7 @@ core/limits.h
 core/memtrack.h
 core/page.h
 core/page_io.h
-core/par/arena.h
-core/par/radix.h
-core/par/sbuf.h
-core/par/topk.h
+core/par/portable.h
 core/popcount.h
 core/range.h
 core/ring.h

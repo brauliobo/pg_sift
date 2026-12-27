@@ -446,7 +446,7 @@ pub(crate) fn cal_cells_inner(
 ///
 /// # Safety
 /// `s`, `c`, and `cells[0..c.n]` must be valid.
-pub unsafe extern "C" fn sift_cpagg_cal_rows(
+pub unsafe fn sift_cpagg_cal_rows(
     s: *const SiftColSchema,
     leaf: c_int,
     grain: c_int,
@@ -515,7 +515,7 @@ pub unsafe extern "C" fn sift_cdsets_ordinal(s: *const SiftColSchema, leaf: c_in
 ///
 /// # Safety
 /// `s` must be valid.
-pub unsafe extern "C" fn sift_cdsets_leaf_ok(s: *const SiftColSchema, leaf: c_int) -> bool {
+pub unsafe fn sift_cdsets_leaf_ok(s: *const SiftColSchema, leaf: c_int) -> bool {
     // SAFETY: forwards caller contract to `sift_cdsets_ordinal`.
     unsafe { sift_cdsets_ordinal(s, leaf) >= 0 }
 }

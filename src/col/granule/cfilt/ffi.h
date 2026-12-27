@@ -5,8 +5,8 @@
 #include "core/cpu.h"
 #include "col/granule/cfilt/kern.h"
 #include "col/codec/codec.h"
-#include "core/par/arena.h"
-#include "col/am.h"
+#include "core/par/portable.h"
+#include "col/ffi.h"
 #include "col/granule/filter.h"
 #include "col/like/simd.h"
 
@@ -43,7 +43,7 @@ extern _Thread_local SiftCfCcStats sift_cf_cc_stats;
  */
 extern bool sift_cf_cc_filter(const SiftCc *cc, const SiftCfTest *t, uint64 *dense);
 
-/* On a worker (core/par/arena.h): *handled is what sift_cf_cc_filter returns; false, with err filled, when the arena is full */
+/* On a worker (core/par/portable.h): *handled is what sift_cf_cc_filter returns; false, with err filled, when the arena is full */
 extern bool sift_cf_cc_filter_a(SiftArena *a, SiftErr *err, const SiftCc *cc, const SiftCfTest *t, uint64 *dense, bool *handled);
 
 /*

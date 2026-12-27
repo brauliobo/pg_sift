@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_r3_rs_agg_time_bound_zones(
     err_status(err)
 }
 
-pub unsafe extern "C" fn sift_r3_rs_map_dim_init_resid(
+pub unsafe fn sift_r3_rs_map_dim_init_resid(
     m: *mut c_void,
     out: *mut bool,
     err: *mut SiftErrBuf,
@@ -233,7 +233,7 @@ pub unsafe extern "C" fn sift_r3_rs_map_dim_init_resid(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_r3_rs_map_dim_open_pgexpr(
+pub unsafe fn sift_r3_rs_map_dim_open_pgexpr(
     spec: *const c_void,
     e: *mut c_void,
     vars: *mut c_void,

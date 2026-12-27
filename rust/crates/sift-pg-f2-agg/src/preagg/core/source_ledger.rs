@@ -479,7 +479,7 @@ pub(crate) unsafe fn stored_residual_inner(
     }
 }
 
-pub unsafe extern "C" fn sift_preagg_stored_residual(
+pub unsafe fn sift_preagg_stored_residual(
     stored: *const CSiftPreaggStored,
     spec: *const CSiftAggSpec,
 ) -> *const CSiftAggSpec {

@@ -25,7 +25,6 @@ extern SiftMemAdmitState sift_shm_mem_pressure(Size extra);
 extern bool sift_shm_mem_admit(Size bytes);
 extern void sift_shm_mem_release(Size bytes);
 #ifdef SIFT_TESTING
-extern Size sift_shm_mem_admitted(void);
 extern Size sift_shm_backend_cache_reserved(void);
 #endif
 

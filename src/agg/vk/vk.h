@@ -1,23 +1,3 @@
-/*
- * agg/vk/vk.h - the Vulkan compute device of the aggregate scan (docs/GPU.md): one device, a cache of decoded column chunks that
- * stays on it, the Format 2.0 chunk decoder (LZ4, constant, frame of reference, delta, run lengths, dictionary, decimal and split-bits
- * floats, scale, the nulls of a chunk), and three aggregation kernels (no key, dense keys, hashed keys) and a top-N kernel that read them.
- *
- * Plain C, no PostgreSQL headers. Compiled only with `make VULKAN=1` (SIFT_VULKAN). libvulkan.so.1 is opened with dlopen at the first
- * sift_vk_open or sift_vk_list_devices, never earlier, and the Vulkan declarations are the vendored subset of agg/vk/min.h.
- *
- * What the host gives. A job is a list of granules; each has the chunks (as stored, possibly LZ4 wrapped) of the columns the program
- * reads, and optionally the bitmap of its deleted rows. The program (agg/vk/layout.h: operations of SiftVecOpCode) computes from the
- * columns the WHERE slot, the key registers and the value registers of the aggregates. The device decodes the chunks it does not hold into
- * its cache (value = base + field of w bytes, a bit per row of validity), runs the kernel over all granules and returns ONE merged table.
- *
- * What it gives back, as int64 words (acc): per group, the rows (every row that passed WHERE), then three words per aggregate:
- *   COUNT(*), COUNT(col): w0 = count
- *   SUM of integers:      w0 = sum of the low 32 bits of the values (unsigned), w1 = sum of the high 32 bits (signed), w2 = values
- *                         summed; the exact sum is w1 * 2^32 + w0 in 128 bits, whatever the order of the additions
- *   SUM of doubles:       w0 = the bits of the double sum, w2 = values summed
- *   MIN, MAX:             w0 = the least or the greatest (a double: its order-preserving key), w2 = values compared (0: NULL)
- */
 #ifndef SIFT_AGGVK_H
 #define SIFT_AGGVK_H
 
@@ -269,4 +249,73 @@ extern bool sift_vk_test_dcol(SiftVk *vk, const SiftVkKey *k, int64_t *vals, uin
  */
 extern SiftVkStatus sift_vk_run(SiftVk *vk, const SiftVkJob *job, bool (*cancelled) (void), SiftVkResult *res);
 
-#endif							/* SIFT_AGGVK_H */
+/* the aggregate kinds the kernels know */
+#define SIFT_VK_AK_COUNT_STAR	0u
+#define SIFT_VK_AK_COUNT		1u
+#define SIFT_VK_AK_SUM_I		2u
+#define SIFT_VK_AK_SUM_F		3u
+#define SIFT_VK_AK_MIN			4u
+#define SIFT_VK_AK_MAX			5u
+#define SIFT_VK_AK_MIN_F		6u
+#define SIFT_VK_AK_MAX_F		7u
+
+/* the encodings of a chunk (SiftChunkEnc of col/granule/granule.h) the decoder takes */
+#define SIFT_VK_ENC_INT_FOR		2u
+#define SIFT_VK_ENC_INT_DELTA	3u
+#define SIFT_VK_ENC_INT_CONST	4u
+#define SIFT_VK_ENC_DICT_CODE	5u
+#define SIFT_VK_ENC_FLOAT_RAW	7u
+#define SIFT_VK_ENC_ALL_NULL	9u
+#define SIFT_VK_ENC_BOOL_BITS	10u
+#define SIFT_VK_ENC_NUM64		11u
+#define SIFT_VK_ENC_RLE			15u
+#define SIFT_VK_ENC_ALP			16u
+#define SIFT_VK_ENC_ALP_RD		25u
+
+/* chunk flags */
+#define SIFT_VK_CF_LZ4			1u		/* the record is {algorithm, raw length} and an LZ4 block of the validity and the body */
+#define SIFT_VK_CF_ALL_VALID	2u
+#define SIFT_VK_CF_ALL_NULL		4u
+#define SIFT_VK_CF_NULL_SPARSE	8u		/* the validity is a count and a list of the rows that are null */
+#define SIFT_VK_CF_NONNULL_SPARSE 16u	/* ... of the rows that hold a value */
+
+/* the operations of a program: those of SiftVecOpCode (agg/vexpr/vexpr.h), and the membership of a set */
+enum SiftVkOp
+{
+	SIFT_VK_OP_LOAD_COL, SIFT_VK_OP_LOAD_CONST, SIFT_VK_OP_LOAD_NULL, SIFT_VK_OP_CAST, SIFT_VK_OP_ADD, SIFT_VK_OP_SUB,
+	SIFT_VK_OP_MUL, SIFT_VK_OP_DIV, SIFT_VK_OP_NEG, SIFT_VK_OP_ABS, SIFT_VK_OP_CMP, SIFT_VK_OP_IS_NULL, SIFT_VK_OP_MASK_AND,
+	SIFT_VK_OP_MASK_OR, SIFT_VK_OP_MASK_NOT, SIFT_VK_OP_MASK_COL, SIFT_VK_OP_MASK_CONST, SIFT_VK_OP_INIT_NULL, SIFT_VK_OP_COPY,
+	SIFT_VK_OP_BLEND, SIFT_VK_OP_ACT_COPY, SIFT_VK_OP_ACT_AND, SIFT_VK_OP_ACT_ANDN, SIFT_VK_OP_ACT_NOTFALSE,
+	SIFT_VK_OP_ACT_NOTVALID, SIFT_VK_OP_SKIP_IF_EMPTY, SIFT_VK_OP_RESCALE, SIFT_VK_OP_DATE_TRUNC, SIFT_VK_OP_EXTRACT,
+	SIFT_VK_OP_MASK_BLEND, SIFT_VK_OP_MASK_UNKNOWN, SIFT_VK_OP_MASK_ISNULL, SIFT_VK_OP_ACT_UNKNOWN,
+	SIFT_VK_OP_IN_SET = 40
+};
+
+/* the types of the operands */
+enum SiftVkType { SIFT_VK_T_I32, SIFT_VK_T_I64, SIFT_VK_T_NUM, SIFT_VK_T_F64 };
+
+enum SiftVkCmp { SIFT_VK_CMP_EQ, SIFT_VK_CMP_NE, SIFT_VK_CMP_LT, SIFT_VK_CMP_LE, SIFT_VK_CMP_GT, SIFT_VK_CMP_GE };
+
+/* the errors a program raises (the first word of the error of a result) */
+enum SiftVkProgErr
+{
+	SIFT_VK_PE_INT4 = 1, SIFT_VK_PE_INT8, SIFT_VK_PE_DIV0, SIFT_VK_PE_FLOAT_OVF, SIFT_VK_PE_FLOAT_UNF,
+	SIFT_VK_PE_UNSUP, SIFT_VK_PE_RANGE, SIFT_VK_PE_TIME, SIFT_VK_PE_DATE
+};
+
+#define SIFT_VK_OP_WORDS		8u
+
+#define FAST_PRED_MAX	8							/* comparisons with constants of a fast kernel: 8 nibbles of SC_PCOL and SC_POP, 8 words of constants at J_FAST_IMM */
+#define FAST_NSC		13							/* specialization constants of a fast kernel (shaders/common_fast.glsl) */
+
+/* the specialization constants of a job and the constants of its comparisons */
+typedef struct FastShape
+{
+	uint32_t	sc[FAST_NSC];
+	uint64_t	imm[FAST_PRED_MAX];
+	uint32_t	cnt_rows;		/* bit a: the counts of aggregate a are the rows of its group */
+} FastShape;
+
+bool sift_vk_sums_finite(const SiftVkJob *job, const SiftVkResult *res);
+
+#endif	/* SIFT_AGGVK_H */

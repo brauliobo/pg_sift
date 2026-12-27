@@ -465,7 +465,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_close_stored(
 ///
 /// # Safety
 /// `u` and `o` must be valid; `ext` and `derived` may be null.
-pub(crate) unsafe extern "C" fn sift_derived_list_elem_leaf(
+pub(crate) unsafe fn sift_derived_list_elem_leaf(
     u: *const CTwoUnRun,
     ext: *const CSiftTwoExtPlan,
     o: *const CSiftF2GranOffer,
