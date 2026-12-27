@@ -97,6 +97,50 @@ unsafe fn node_decref(area: *mut c_void, dp: u64, n: &mut DHashNode) {
         }
     }
 }
+struct DsaAddrCache {
+    #[cfg(target_pointer_width = "64")]
+    seg: u64,
+    #[cfg(target_pointer_width = "64")]
+    base: *mut u8,
+}
+impl DsaAddrCache {
+    #[inline(always)]
+    fn new() -> Self {
+        Self {
+            #[cfg(target_pointer_width = "64")]
+            seg: u64::MAX,
+            #[cfg(target_pointer_width = "64")]
+            base: ptr::null_mut(),
+        }
+    }
+    #[inline(always)]
+    unsafe fn resolve(&mut self, area: *mut c_void, dp: u64) -> *mut u8 {
+        // SAFETY: caller holds the shard LWLock and does not free any node while
+        // reusing this cache, so every live allocation's DSA segment stays mapped at
+        // the same base address in this backend. On 64-bit PG (`SIZEOF_DSA_POINTER == 8`),
+        // `dp = (seg << 40) | off` and `dsa_get_address(area, dp) == seg_base + off`.
+        #[cfg(target_pointer_width = "64")]
+        unsafe {
+            const DSA_OFFSET_WIDTH: u32 = 40;
+            const DSA_OFFSET_MASK: u64 = (1u64 << DSA_OFFSET_WIDTH) - 1;
+            let seg = dp >> DSA_OFFSET_WIDTH;
+            let off = (dp & DSA_OFFSET_MASK) as usize;
+            if seg == self.seg {
+                return self.base.add(off);
+            }
+            let addr = sift_shm_host_dsa_addr(area.cast(), dp).cast::<u8>();
+            if !addr.is_null() {
+                self.seg = seg;
+                self.base = addr.sub(off);
+            }
+            addr
+        }
+        #[cfg(not(target_pointer_width = "64"))]
+        unsafe {
+            sift_shm_host_dsa_addr(area.cast(), dp).cast::<u8>()
+        }
+    }
+}
 unsafe fn ensure_buckets(area: *mut c_void, sh: &CDHashShardView) -> bool {
     unsafe {
         let (cur_dp, cur_nb) = (*sh.buckets_dp, *sh.nbuckets);
@@ -113,13 +157,14 @@ unsafe fn ensure_buckets(area: *mut c_void, sh: &CDHashShardView) -> bool {
         if new_dp == INVALID_DSA_POINTER {
             return cur_dp != INVALID_DSA_POINTER;
         }
-        let new_b = sift_shm_host_dsa_addr(area.cast(), new_dp).cast::<u64>();
+        let mut cache = DsaAddrCache::new();
+        let new_b = cache.resolve(area, new_dp).cast::<u64>();
         if cur_dp != INVALID_DSA_POINTER {
-            let old_b = sift_shm_host_dsa_addr(area.cast(), cur_dp).cast::<u64>();
+            let old_b = cache.resolve(area, cur_dp).cast::<u64>();
             for i in 0..(cur_nb as usize) {
                 let mut dp = *old_b.add(i);
                 while dp != INVALID_DSA_POINTER {
-                    let n = sift_shm_host_dsa_addr(area.cast(), dp).cast::<DHashNode>();
+                    let n = cache.resolve(area, dp).cast::<DHashNode>();
                     let next = (*n).next_dp;
                     let nb = bucket_idx((*n).hash, new_nb);
                     (*n).next_dp = *new_b.add(nb);
@@ -164,12 +209,13 @@ unsafe fn find_locked(
         if bdp == INVALID_DSA_POINTER || nb == 0 {
             return ptr::null_mut();
         }
-        let buckets = sift_shm_host_dsa_addr(area.cast(), bdp).cast::<u64>();
+        let mut cache = DsaAddrCache::new();
+        let buckets = cache.resolve(area, bdp).cast::<u64>();
         let mut dp = *buckets.add(bucket_idx(hash, nb));
         let ks = cv.key_size as usize;
         let key = key.cast::<u8>();
         while dp != INVALID_DSA_POINTER {
-            let n = sift_shm_host_dsa_addr(area.cast(), dp).cast::<DHashNode>();
+            let n = cache.resolve(area, dp).cast::<DHashNode>();
             if (*n).hash == hash && key_equal(node_key(cv, n), key, ks) {
                 return n;
             }
@@ -362,13 +408,14 @@ pub(crate) unsafe fn sift_shm_dhash_take(
         let mut removed = false;
         sift_shm_host_lwlock_acq(sh.lock, true);
         if *sh.buckets_dp != INVALID_DSA_POINTER && *sh.nbuckets > 0 {
-            let buckets = sift_shm_host_dsa_addr(l.area.cast(), *sh.buckets_dp).cast::<u64>();
+            let mut cache = DsaAddrCache::new();
+            let buckets = cache.resolve(l.area, *sh.buckets_dp).cast::<u64>();
             let mut link = buckets.add(bucket_idx(hash, *sh.nbuckets));
             let ks = cv.key_size as usize;
             let key = key.cast::<u8>();
             while *link != INVALID_DSA_POINTER {
                 let victim = *link;
-                let n = sift_shm_host_dsa_addr(l.area.cast(), victim).cast::<DHashNode>();
+                let n = cache.resolve(l.area, victim).cast::<DHashNode>();
                 if (*n).hash == hash && key_equal(node_key(&cv, n), key, ks) {
                     if !out_val.is_null() && cv.val_size > 0 {
                         ptr::copy_nonoverlapping(

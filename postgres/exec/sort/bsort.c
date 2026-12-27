@@ -92,11 +92,20 @@ SiftStatus sift_bsort_tuple_init(MemoryContext mcx, TupleDesc desc, int nk, cons
 				ss->ssup_attno = atts[k];
 				ss->abbreviate = k == 0;
 				PrepareSortSupportFromOrderingOp(ops[k], ss);
-				if ((ops[k] == TextLessOperator || ops[k] == 666) &&
-					OidIsValid(ss->ssup_collation) && sift_collate_is_c(ss->ssup_collation))
+				if (((ops[k] == TextLessOperator || ops[k] == 666) &&
+					 OidIsValid(ss->ssup_collation) && sift_collate_is_c(ss->ssup_collation)) ||
+					ops[k] == ByteaLessOperator || ops[k] == 1959)
 					tc->fast_key[k] = 1;
 				else if (ops[k] == Float8LessOperator || ops[k] == 674)
 					tc->fast_key[k] = 2;
+				else if (ops[k] == 622 || ops[k] == 623)
+					tc->fast_key[k] = 3;
+				else if (ops[k] == 95 || ops[k] == 520)
+					tc->fast_key[k] = 4;
+				else if (ops[k] == 58 || ops[k] == 59)
+					tc->fast_key[k] = 5;
+				else if (ops[k] == TextLessOperator || ops[k] == 666)
+					tc->fast_key[k] = 6;
 			}
 			ss = &tc->ssup[0];
 			tc->k0_byval = TupleDescAttr(tc->desc, atts[0] - 1)->attbyval;
@@ -164,6 +173,28 @@ bool sift_tgv_gpu_built(void) {
 	return false;
 #endif
 }
+static inline int bsort_cmp_byval_fast(uint8 kind, Datum x, Datum y)
+{
+	if (kind == 2) {
+		float8 fx = DatumGetFloat8(x), fy = DatumGetFloat8(y);
+		if (isnan(fx))
+			return isnan(fy) ? 0 : 1;
+		if (isnan(fy))
+			return -1;
+		return (fx > fy) - (fx < fy);
+	}
+	if (kind == 3) {
+		float4 fx = DatumGetFloat4(x), fy = DatumGetFloat4(y);
+		if (isnan(fx))
+			return isnan(fy) ? 0 : 1;
+		if (isnan(fy))
+			return -1;
+		return (fx > fy) - (fx < fy);
+	}
+	if (kind == 4)
+		return (DatumGetInt16(x) > DatumGetInt16(y)) - (DatumGetInt16(x) < DatumGetInt16(y));
+	return (DatumGetBool(x) > DatumGetBool(y)) - (DatumGetBool(x) < DatumGetBool(y));
+}
 SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0, bool anull, const uint8 *b, uint64 bk0, bool bnull, int *cmp_out, SiftErrBuf *err)
 {
 	BsTupleCtx *tc = (BsTupleCtx *)tuple_ctx;
@@ -173,6 +204,23 @@ SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0,
 	int start = tc->direct && (anull || !tc->k0_abbrev) ? 1 : 0;
 	if (tc->nkeys == 0)
 		return (*cmp_out = 0), SIFT_STATUS_OK;
+	if (start == 0 && tc->k0_byval && !tc->k0_abbrev && !tc->direct &&
+		tc->fast_key[0] >= 2 && tc->fast_key[0] <= 5) {
+		SortSupport ss0 = &tc->ssup[0];
+		int c;
+		if (anull || bnull)
+			c = ApplySortComparator(0, anull, 0, bnull, ss0);
+		else {
+			c = bsort_cmp_byval_fast(tc->fast_key[0], (Datum)ak0, (Datum)bk0);
+			if (ss0->ssup_reverse)
+				c = -c;
+		}
+		if (c != 0)
+			return (*cmp_out = c), SIFT_STATUS_OK;
+		start = 1;
+		if (tc->nkeys == 1)
+			return (*cmp_out = 0), SIFT_STATUS_OK;
+	}
 	ka = (const Datum *)(a + MAXALIGN(((MinimalTuple)a)->t_len));
 	kb = (const Datum *)(b + MAXALIGN(((MinimalTuple)b)->t_len));
 	na_vec = (const bool *)(ka + (tc->nkeys - tc->first));
@@ -186,17 +234,25 @@ SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0,
 				c = ApplySortComparator(0, na_vec[i], 0, nb_vec[i], ss);
 			else {
 				Datum x = ka[i], y = kb[i];
+				uint8 fk = tc->fast_key[start];
 
-				if (tc->fast_key[start] == 1) {
+				if (fk == 1 || fk == 6) {
 					const char *left = (const char *)a + x, *right = (const char *)b + y;
 					int nx, ny;
 					if (VARATT_IS_EXTERNAL(left) || VARATT_IS_EXTERNAL(right) || VARATT_IS_COMPRESSED(left) || VARATT_IS_COMPRESSED(right))
 						break;
 					nx = VARSIZE_ANY_EXHDR(left);
 					ny = VARSIZE_ANY_EXHDR(right);
-					c = memcmp(VARDATA_ANY(left), VARDATA_ANY(right), Min(nx, ny));
-					if (c == 0)
-						c = nx - ny;
+					if (fk == 6) {
+						if (nx == ny && memcmp(VARDATA_ANY(left), VARDATA_ANY(right), nx) == 0)
+							c = 0;
+						else
+							break;
+					} else {
+						c = memcmp(VARDATA_ANY(left), VARDATA_ANY(right), Min(nx, ny));
+						if (c == 0)
+							c = nx - ny;
+					}
 				} else if (!tc->byval[start] || (start == 0 && tc->k0_abbrev))
 					break;
 				else if (ss->comparator == ssup_datum_int32_cmp)
@@ -205,15 +261,8 @@ SiftStatus sift_tgv_bsort_tuple_cmp(void *tuple_ctx, const uint8 *a, uint64 ak0,
 					c = (DatumGetInt64(x) > DatumGetInt64(y)) - (DatumGetInt64(x) < DatumGetInt64(y));
 				else if (ss->comparator == ssup_datum_unsigned_cmp)
 					c = (x > y) - (x < y);
-				else if (tc->fast_key[start] == 2) {
-					float8 fx = DatumGetFloat8(x), fy = DatumGetFloat8(y);
-					if (isnan(fx))
-						c = isnan(fy) ? 0 : 1;
-					else if (isnan(fy))
-						c = -1;
-					else
-						c = (fx > fy) - (fx < fy);
-				}
+				else if (fk >= 2 && fk <= 5)
+					c = bsort_cmp_byval_fast(fk, x, y);
 				else
 					break;
 				if (ss->ssup_reverse)

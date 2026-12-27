@@ -93,43 +93,62 @@ impl RawKeysCore {
         hash64: impl FnOnce(&[u8]) -> u64,
     ) -> Result<&mut u32, RawKeysLimitError> {
         let hash = Self::fold_hash(hash64(p));
-        let mask = self.tab.len() - 1;
+        let tab = self.tab.as_slice();
+        if tab.is_empty() {
+            return Err(RawKeysLimitError);
+        }
+        let mask = tab.len() - 1;
         let plen = p.len();
-        let inl = if plen <= RAW_INLINE {
-            sift_abi::bytes::word_at_le(p)
-        } else {
-            0
-        };
         let mut at = (hash as usize) & mask;
+        if plen <= RAW_INLINE {
+            let inl = sift_abi::bytes::word_at_le(p);
+            loop {
+                let slot = tab[at];
+                if slot == 0 {
+                    break;
+                }
+                let idx = (slot - 1) as usize;
+                let e = &self.ent[idx];
+                if e.hash == hash && e.len as usize == plen && e.at == inl {
+                    return Ok(&mut self.ent[idx].code);
+                }
+                at = (at + 1) & mask;
+            }
+            return self.insert(p, hash, at, inl);
+        }
+        let bytes = self.bytes.as_slice();
         loop {
-            let slot = self.tab[at];
+            let slot = tab[at];
             if slot == 0 {
                 break;
             }
             let idx = (slot - 1) as usize;
             let e = &self.ent[idx];
-            if e.hash == hash
-                && e.len as usize == plen
-                && if plen <= RAW_INLINE {
-                    e.at == inl
-                } else {
-                    let start = e.at as usize;
-                    &self.bytes[start..start + plen] == p
+            if e.hash == hash && e.len as usize == plen {
+                let start = e.at as usize;
+                if &bytes[start..start + plen] == p {
+                    return Ok(&mut self.ent[idx].code);
                 }
-            {
-                return Ok(&mut self.ent[idx].code);
             }
             at = (at + 1) & mask;
         }
-        self.insert(p, hash, at)
+        self.insert(p, hash, at, 0)
     }
 
-    fn insert(&mut self, p: &[u8], hash: u32, at: usize) -> Result<&mut u32, RawKeysLimitError> {
+    #[cold]
+    #[inline(never)]
+    fn insert(
+        &mut self,
+        p: &[u8],
+        hash: u32,
+        at: usize,
+        inl: u64,
+    ) -> Result<&mut u32, RawKeysLimitError> {
         if self.ent.len() >= (u32::MAX as usize) - 1 {
             return Err(RawKeysLimitError);
         }
         let at_off = if p.len() <= RAW_INLINE {
-            sift_abi::bytes::word_at_le(p)
+            inl
         } else {
             let off = self.bytes.len() as u64;
             self.bytes.extend_from_slice(p);

@@ -181,7 +181,7 @@ fn grow_scratch(f: &mut CSiftFusedDistinct, cap: u64, is_final: bool) -> bool {
 }
 
 const FUSED_TILE: usize = 256;
-const FUSED_AHEAD: usize = 32;
+const FUSED_AHEAD: usize = 12;
 
 #[cold]
 #[inline(never)]
@@ -386,6 +386,54 @@ fn table_grow_or_convert(
     }
 }
 
+const TABLE_PUT_OK: u8 = 0;
+const TABLE_PUT_CHANGED: u8 = 1;
+const TABLE_PUT_OOM: u8 = 2;
+
+#[inline(always)]
+fn table_put_fast_in(
+    f: &mut CSiftFusedDistinct,
+    tab: *mut FusedSlot,
+    mask_cap: usize,
+    grow_limit: usize,
+    gid: u32,
+    val: u64,
+    mask: u64,
+    h: u64,
+) -> u8 {
+    let gid1 = gid.wrapping_add(1);
+    let mut pos = (h as usize) & mask_cap;
+    // SAFETY: `tab` covers `mask_cap + 1` valid `FusedSlot`s (power-of-two cap, >= 30% empty).
+    unsafe {
+        loop {
+            let slot = tab.add(pos);
+            let sg = (*slot).gid1;
+            if sg == 0 {
+                if f.count >= grow_limit {
+                    return if table_grow_or_convert(f, gid, val, mask, h) {
+                        TABLE_PUT_CHANGED
+                    } else {
+                        TABLE_PUT_OOM
+                    };
+                }
+                *slot = FusedSlot {
+                    val,
+                    mask,
+                    gid1,
+                    h32: du_pack_h32(h),
+                };
+                f.count += 1;
+                return TABLE_PUT_OK;
+            }
+            if sg == gid1 && (*slot).val == val {
+                (*slot).mask |= mask;
+                return TABLE_PUT_OK;
+            }
+            pos = (pos + 1) & mask_cap;
+        }
+    }
+}
+
 #[inline(always)]
 fn table_put_fast(
     f: &mut CSiftFusedDistinct,
@@ -395,36 +443,8 @@ fn table_put_fast(
     h: u64,
     grow_limit: usize,
 ) -> bool {
-    let cap = f.cap;
-    let mask_cap = cap - 1;
-    let gid1 = gid.wrapping_add(1);
-    let mut pos = (h as usize) & mask_cap;
-    let tab = f.tab;
-    // SAFETY: `tab` covers `cap` valid `FusedSlot`s (power-of-two `cap`, at least 30% empty).
-    unsafe {
-        loop {
-            let slot = tab.add(pos);
-            let sg = (*slot).gid1;
-            if sg == 0 {
-                if f.count >= grow_limit {
-                    return table_grow_or_convert(f, gid, val, mask, h);
-                }
-                *slot = FusedSlot {
-                    val,
-                    mask,
-                    gid1,
-                    h32: du_pack_h32(h),
-                };
-                f.count += 1;
-                return true;
-            }
-            if sg == gid1 && (*slot).val == val {
-                (*slot).mask |= mask;
-                return true;
-            }
-            pos = (pos + 1) & mask_cap;
-        }
-    }
+    let (tab, mask_cap) = (f.tab, f.cap - 1);
+    table_put_fast_in(f, tab, mask_cap, grow_limit, gid, val, mask, h) != TABLE_PUT_OOM
 }
 
 #[inline(always)]
@@ -584,15 +604,15 @@ pub unsafe extern "C" fn sift_fused_add_batch(
             let mut accepted = 0u64;
             let mut i = 0usize;
             if fd.bk.is_null() {
-                let mut cap = fd.cap;
-                let mut mask_cap = cap - 1;
-                let mut grow_limit = (cap * 7) / 10;
+                let mut tab = fd.tab;
+                let mut mask_cap = fd.cap - 1;
+                let mut grow_limit = (fd.cap * 7) / 10;
                 #[cfg(target_arch = "x86_64")]
                 {
                     let pre = m.min(FUSED_AHEAD);
                     for k in 0..pre {
                         core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
-                            fd.tab.add((*hashes_ptr.add(k) as usize) & mask_cap).cast(),
+                            tab.add((*hashes_ptr.add(k) as usize) & mask_cap).cast(),
                         );
                     }
                 }
@@ -600,29 +620,31 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                     #[cfg(target_arch = "x86_64")]
                     if i + FUSED_AHEAD < m {
                         core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
-                            fd.tab
-                                .add((*hashes_ptr.add(i + FUSED_AHEAD) as usize) & mask_cap)
+                            tab.add((*hashes_ptr.add(i + FUSED_AHEAD) as usize) & mask_cap)
                                 .cast(),
                         );
                     }
                     let mk = *mp.add(i);
                     if mk != 0 {
                         let (gid, val, h) = (*gp.add(i), *vp.add(i), *hashes_ptr.add(i));
-                        if !table_put_fast(fd, gid, val, mk, h, grow_limit) {
-                            if let Some(st) = fd.stats.as_mut() {
-                                st.accepted += accepted;
+                        let st = table_put_fast_in(fd, tab, mask_cap, grow_limit, gid, val, mk, h);
+                        if st != TABLE_PUT_OK {
+                            if st == TABLE_PUT_OOM {
+                                if let Some(st) = fd.stats.as_mut() {
+                                    st.accepted += accepted;
+                                }
+                                return (base + i) as u32;
                             }
-                            return (base + i) as u32;
-                        }
-                        accepted += 1;
-                        if !fd.bk.is_null() {
-                            i += 1;
-                            break;
-                        }
-                        if fd.cap != cap {
-                            cap = fd.cap;
-                            mask_cap = cap - 1;
-                            grow_limit = (cap * 7) / 10;
+                            accepted += 1;
+                            if !fd.bk.is_null() {
+                                i += 1;
+                                break;
+                            }
+                            tab = fd.tab;
+                            mask_cap = fd.cap - 1;
+                            grow_limit = (fd.cap * 7) / 10;
+                        } else {
+                            accepted += 1;
                         }
                     }
                     i += 1;
@@ -631,6 +653,12 @@ pub unsafe extern "C" fn sift_fused_add_batch(
             if i < m {
                 let mut thresh = (fd.radix_cap.saturating_mul(2)).max(fd.kept);
                 while i < m {
+                    #[cfg(target_arch = "x86_64")]
+                    if i + 8 < m {
+                        core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
+                            fd.bk.add(fused_bucket_of(*hashes_ptr.add(i + 8))).cast(),
+                        );
+                    }
                     let mk = *mp.add(i);
                     if mk != 0 {
                         if !bucket_put_fast(

@@ -181,14 +181,15 @@ pub(crate) fn write_five_bins_le(dst: &mut [u8], vals: [u32; SIFT_PAG_NBINS]) {
 
 #[inline(always)]
 pub(crate) fn write_measure_at(cell: &mut [u8], off: usize, pm: &PreaggMeasure) {
-    let dst = &mut cell[off..off + PreaggMeasure::WIRE_SIZE];
-    dst[0..8].copy_from_slice(&pm.count_nonnull.to_le_bytes());
-    dst[8..12].copy_from_slice(&pm.flags.to_le_bytes());
-    dst[12..16].copy_from_slice(&pm.scale_or_special.to_le_bytes());
-    dst[16..24].copy_from_slice(&pm.words[0].to_le_bytes());
-    dst[24..32].copy_from_slice(&pm.words[1].to_le_bytes());
-    dst[32..40].copy_from_slice(&pm.words[2].to_le_bytes());
-    dst[40..48].copy_from_slice(&pm.words[3].to_le_bytes());
+    let mut buf = [0u8; PreaggMeasure::WIRE_SIZE];
+    buf[0..8].copy_from_slice(&pm.count_nonnull.to_le_bytes());
+    buf[8..12].copy_from_slice(&pm.flags.to_le_bytes());
+    buf[12..16].copy_from_slice(&pm.scale_or_special.to_le_bytes());
+    buf[16..24].copy_from_slice(&pm.words[0].to_le_bytes());
+    buf[24..32].copy_from_slice(&pm.words[1].to_le_bytes());
+    buf[32..40].copy_from_slice(&pm.words[2].to_le_bytes());
+    buf[40..48].copy_from_slice(&pm.words[3].to_le_bytes());
+    cell[off..off + PreaggMeasure::WIRE_SIZE].copy_from_slice(&buf);
 }
 
 #[inline(always)]
@@ -642,9 +643,8 @@ fn decode_block_aos(
                 ndefaults += 1;
             }
         }
-        let mut flags_or = 0u64;
-        let rows_sl = &scratch.rows[..n];
-        let flags_sl = &scratch.flags[..n];
+        let (mut flags_or, rows_sl, flags_sl) = (0u64, &scratch.rows[..n], &scratch.flags[..n]);
+        let defs = &defaults[..ndefaults];
         for (cell, (&rv, &fv)) in aos_blk
             .chunks_exact_mut(csize)
             .zip(rows_sl.iter().zip(flags_sl))
@@ -652,8 +652,10 @@ fn decode_block_aos(
             put_u64_le(cell, 0, rv);
             put_u64_le(cell, 8, fv & 0x00ff_ffff);
             flags_or |= fv;
-            for &(off, flags) in &defaults[..ndefaults] {
-                put_u32_le(cell, off, flags);
+            if !defs.is_empty() {
+                for &(off, flags) in defs {
+                    put_u32_le(cell, off, flags);
+                }
             }
         }
 

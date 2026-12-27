@@ -351,19 +351,19 @@ unsafe fn eq32(a: *const u8, b: *const u8) -> bool {
 #[inline(always)]
 unsafe fn key_eq(a: *const u8, b: *const u8, len: usize) -> bool {
     unsafe {
-        if len <= 16 {
-            if len >= 8 {
-                return eq_pair::<u64>(a, b, len);
-            }
-            if len >= 4 {
-                return eq_pair::<u32>(a, b, len);
-            }
-            if len >= 2 {
-                return eq_pair::<u16>(a, b, len);
-            }
-            return len == 0 || *a == *b;
-        }
         match len {
+            8 => ptr::read_unaligned(a.cast::<u64>()) == ptr::read_unaligned(b.cast::<u64>()),
+            16 => ptr::read_unaligned(a.cast::<u128>()) == ptr::read_unaligned(b.cast::<u128>()),
+            24 => {
+                (ptr::read_unaligned(a.cast::<u128>()) == ptr::read_unaligned(b.cast::<u128>()))
+                    & (ptr::read_unaligned(a.add(16).cast::<u64>())
+                        == ptr::read_unaligned(b.add(16).cast::<u64>()))
+            }
+            0 => true,
+            1 => *a == *b,
+            2..=3 => eq_pair::<u16>(a, b, len),
+            4..=7 => eq_pair::<u32>(a, b, len),
+            9..=15 => eq_pair::<u64>(a, b, len),
             17..=32 => eq_pair::<u128>(a, b, len),
             33..=64 => eq32(a, b) && eq32(a.add(len - 32), b.add(len - 32)),
             _ => {
@@ -470,9 +470,8 @@ unsafe fn sse2_first_group_mask(ctrl: *const u8, pos: u32, hash: u64) -> u32 {
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool>(
+pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD: bool>(
     ht: &mut CSiftSaltedHT,
-    use_simd: bool,
     hash: u64,
     k: InsertKey,
     lazy: bool,
@@ -484,13 +483,11 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool>(
             reserve(ht, 1)?;
         }
         let (salt, mask, ctrl, slots) = (hash_salt(hash), ht.mask, ht.ctrl, ht.slots);
-        #[cfg(not(target_arch = "x86_64"))]
-        let _ = use_simd;
         let (mut pos, mut step) = ((hash as u32) & mask, SIFT_HT_GROUP_WIDTH as u32);
         let at = loop {
             let mut m = {
                 #[cfg(target_arch = "x86_64")]
-                if use_simd {
+                if USE_SIMD {
                     use core::arch::x86_64::{
                         __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
                     };
@@ -530,7 +527,7 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool>(
             }
             let e = {
                 #[cfg(target_arch = "x86_64")]
-                if use_simd {
+                if USE_SIMD {
                     use core::arch::x86_64::{
                         __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8,
                         _mm_setzero_si128,
@@ -569,8 +566,11 @@ pub(crate) unsafe fn ht_probe_insert(
     found: *mut bool,
     out: *mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
-    let use_simd = sift_ht_use_simd.load(Ordering::Relaxed);
-    unsafe { ht_probe_insert_with::<true>(ht, use_simd, hash, k, lazy, found, out) }
+    if sift_ht_use_simd.load(Ordering::Relaxed) {
+        unsafe { ht_probe_insert_with::<true, true>(ht, hash, k, lazy, found, out) }
+    } else {
+        unsafe { ht_probe_insert_with::<true, false>(ht, hash, k, lazy, found, out) }
+    }
 }
 pub(crate) unsafe fn init(
     ht: *mut CSiftSaltedHT,
@@ -772,6 +772,20 @@ pub(crate) fn prefetch_probe(t: &CSiftSaltedHT, hash: u64) {
     unsafe {
         _mm_prefetch(t.ctrl.add(pos).cast(), _MM_HINT_T0);
         _mm_prefetch(t.slots.add(pos).cast(), _MM_HINT_T0);
+    }
+}
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+pub(crate) unsafe fn prefetch_wide_key(t: &CSiftSaltedHT, hash: u64) {
+    use core::arch::x86_64::{_MM_HINT_T0, _mm_prefetch};
+    let pos = ((hash as u32) & t.mask) as usize;
+    // SAFETY: `pos <= t.mask < t.capacity`; for an occupied slot in a wide-key table,
+    // `key[0]` stores the `*const WideKeyHdr` pointer. `_mm_prefetch` is non-faulting.
+    unsafe {
+        if (*t.ctrl.add(pos) & 0x80) != 0 {
+            let wk = (*t.slots.add(pos)).key[0] as usize as *const i8;
+            _mm_prefetch(wk, _MM_HINT_T0);
+        }
     }
 }
 pub(crate) unsafe fn upsert_batch(

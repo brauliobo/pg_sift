@@ -20,6 +20,17 @@ use sift_f2_agg::unnest::parallel_streams::{
 use sift_pg_base::abi::sift_types::CAggAcc;
 pub const STREAM_GROUPS: usize = 2048;
 pub const STREAM_VALUES: usize = 4096;
+const GROUP_AT_MASK: usize = 2 * STREAM_GROUPS - 1;
+const VALUE_AT_MASK: usize = 4 * STREAM_VALUES - 1;
+
+#[cfg(target_arch = "x86_64")]
+#[inline(always)]
+unsafe fn prefetch_t0(p: *const u8) {
+    // SAFETY: `_mm_prefetch` is a non-faulting architectural hint.
+    unsafe {
+        core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(p.cast());
+    }
+}
 pub use crate::f2::scope::common::{SIFT_AGG_MAX_KEYS, STREAM_MAX_AGGS, STREAM_OUTER_AGGS};
 pub use crate::f2::scope::common::{
     STREAM_OUTER_KEY_CONST, STREAM_OUTER_KEY_NULL, STREAM_OUTER_KEY_SPINE,
@@ -181,10 +192,10 @@ impl StreamOuterBatchState {
         let nkeys = self.meta.outer_nkeys as usize;
         let naggs = self.meta.outer_naggs as usize;
         let hash = outer_key_hash_words(nkeys, vals, valid);
-        let mask = self.group_at.len() - 1;
-        let mut at = (hash as usize) & mask;
-        // SAFETY: `mask` is `group_at.len() - 1` (power-of-two); every nonzero `entry - 1`
-        // indexes a live element of `self.groups`.
+        debug_assert_eq!(self.group_at.len(), 2 * STREAM_GROUPS);
+        let mut at = (hash as usize) & GROUP_AT_MASK;
+        // SAFETY: `GROUP_AT_MASK` is `group_at.len() - 1` (power-of-two); every nonzero
+        // `entry - 1` indexes a live element of `self.groups`.
         unsafe {
             let gat = self.group_at.as_mut_ptr();
             let gptr = self.groups.as_ptr();
@@ -198,13 +209,13 @@ impl StreamOuterBatchState {
                 if g.hash == hash && g.key_valid == valid && words_equal_mask(&g.key, vals, valid) {
                     return Some(i);
                 }
-                at = (at + 1) & mask;
+                at = (at + 1) & GROUP_AT_MASK;
             }
             if self.groups.len() == STREAM_GROUPS {
                 if self.meta.disjoint != 0 || !self.seal_segment() {
                     return None;
                 }
-                at = (hash as usize) & mask;
+                at = (hash as usize) & GROUP_AT_MASK;
             }
             let i = self.groups.len();
             // `groups` and `acc` are pre-initialized to `STREAM_GROUPS` / `STREAM_GROUPS * naggs`
@@ -226,49 +237,62 @@ impl StreamOuterBatchState {
     }
     #[inline(always)]
     fn save_distinct(&mut self, group: usize, agg: usize, value: Datum) -> bool {
-        let last = &mut self.groups[group].last[agg];
-        let vals_ptr = self.values.as_ptr();
-        if *last != 0 && unsafe { (*vals_ptr.add(usize::from(*last - 1))).value } == value {
-            return true;
-        }
-        const INDEX: u16 = (STREAM_VALUES - 1) as u16;
-        let hash = outer_distinct_hash(group, agg, value as u64);
-        let tag = ((hash >> 16) as u16 & !INDEX).max(STREAM_VALUES as u16);
-        let mask = self.value_at.len() - 1;
-        let vat_ptr = self.value_at.as_mut_ptr();
-        let mut at = hash as usize & mask;
+        debug_assert!(group < self.groups.len() && agg < STREAM_OUTER_AGGS);
+        debug_assert_eq!(self.value_at.len(), 4 * STREAM_VALUES);
+        // SAFETY: `group` was returned by `group_index` (`< self.groups.len()`) and
+        // `agg < naggs <= STREAM_OUTER_AGGS`. `self.values` is pre-reserved to
+        // `STREAM_VALUES` in `sift_two_stream_outer_new` and in every `StreamOuterSeg`.
         unsafe {
+            let last = (*self.groups.as_mut_ptr().add(group))
+                .last
+                .get_unchecked_mut(agg);
+            let vals_ptr = self.values.as_ptr();
+            let last_idx = *last;
+            if last_idx != 0 && (*vals_ptr.add(usize::from(last_idx - 1))).value == value {
+                return true;
+            }
+            const INDEX: u16 = (STREAM_VALUES - 1) as u16;
+            let hash = outer_distinct_hash(group, agg, value as u64);
+            let tag = ((hash >> 16) as u16 & !INDEX).max(STREAM_VALUES as u16);
+            let vat_ptr = self.value_at.as_mut_ptr();
+            let mut at = hash as usize & VALUE_AT_MASK;
             loop {
                 let entry = *vat_ptr.add(at);
                 if entry == 0 {
                     break;
                 }
                 if entry & !INDEX == tag {
-                    let d = &*vals_ptr.add(usize::from(entry & INDEX));
+                    let idx = entry & INDEX;
+                    let d = &*vals_ptr.add(usize::from(idx));
                     if usize::from(d.group) == group
                         && usize::from(d.agg) == agg
                         && d.value == value
                     {
-                        *last = (entry & INDEX) + 1;
+                        *last = idx + 1;
                         return true;
                     }
                 }
-                at = (at + 1) & mask;
+                at = (at + 1) & VALUE_AT_MASK;
             }
-            if self.values.len() == STREAM_VALUES {
+            let cur_len = self.values.len();
+            if cur_len == STREAM_VALUES {
                 return false;
             }
-            self.values.push(StreamOuterDistinct {
-                value,
-                group: group as u16,
-                agg: agg as u8,
-            });
-            *last = self.values.len() as u16;
-            *vat_ptr.add(at) = tag | (*last - 1);
+            debug_assert!(cur_len < self.values.capacity());
+            self.values
+                .as_mut_ptr()
+                .add(cur_len)
+                .write(StreamOuterDistinct {
+                    value,
+                    group: group as u16,
+                    agg: agg as u8,
+                });
+            self.values.set_len(cur_len + 1);
+            *last = (cur_len + 1) as u16;
+            *vat_ptr.add(at) = tag | (cur_len as u16);
             true
         }
     }
-    #[inline(always)]
     fn add_common(
         &mut self,
         arm_idx: u8,
@@ -347,6 +371,11 @@ impl StreamOuterBatchState {
                     (*acc_ptr.add(j)).n += 1;
                 }
                 return;
+            }
+            #[cfg(target_arch = "x86_64")]
+            {
+                prefetch_t0(self.acc.as_ptr().add(group * naggs).cast());
+                prefetch_t0(self.groups.as_ptr().add(group).cast());
             }
             two_outer_fill_outputs(
                 &*self.plan_ptr.cast::<StreamOuterPlan>(),

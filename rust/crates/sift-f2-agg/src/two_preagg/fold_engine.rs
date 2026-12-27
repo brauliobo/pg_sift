@@ -120,14 +120,35 @@ pub fn run_emit_reduced<H: TwoFoldHost>(host: &mut H, ngroups: u32) {
 
 /// Expands one matched cell across period rows, lookup chains, and spine matches,
 /// invoking `push_one(host, spine_idx, n) -> n`.
+#[inline(always)]
 fn expand_cell_matches<H: TwoFoldHost>(
     host: &mut H,
+    has_spine: bool,
+    spine_depends_expand: bool,
     c: u32,
     cmatch: u32,
     mut n: u32,
     mut push_one: impl FnMut(&mut H, u32, u32) -> u32,
 ) -> u32 {
-    let pre_cached = if host.has_spine() && !host.spine_depends_expand() {
+    if !has_spine {
+        for p in 0..cmatch {
+            if host.has_err() {
+                return n;
+            }
+            host.set_period_idx(p);
+            loop {
+                if host.has_err() {
+                    return n;
+                }
+                n = push_one(host, u32::MAX, n);
+                if host.has_err() || !host.lookup_next() {
+                    break;
+                }
+            }
+        }
+        return n;
+    }
+    let pre_cached = if !spine_depends_expand {
         host.spine_probe_cached(c)
     } else {
         None
@@ -151,22 +172,18 @@ fn expand_cell_matches<H: TwoFoldHost>(
                         return n;
                     }
                 }
-            } else if host.has_spine() {
-                if let Some(mn) = host.spine_probe_cached(c) {
-                    for m in 0..mn {
-                        n = push_one(host, m, n);
-                        if host.has_err() {
-                            return n;
-                        }
-                    }
-                } else {
-                    host.spine_probe_begin(c);
-                    while !host.has_err() && host.spine_probe_next() {
-                        n = push_one(host, u32::MAX, n);
+            } else if let Some(mn) = host.spine_probe_cached(c) {
+                for m in 0..mn {
+                    n = push_one(host, m, n);
+                    if host.has_err() {
+                        return n;
                     }
                 }
             } else {
-                n = push_one(host, u32::MAX, n);
+                host.spine_probe_begin(c);
+                while !host.has_err() && host.spine_probe_next() {
+                    n = push_one(host, u32::MAX, n);
+                }
             }
             if host.has_err() || !host.lookup_next() {
                 break;
@@ -179,6 +196,8 @@ fn expand_cell_matches<H: TwoFoldHost>(
 /// Folds all selected cells of a granule into `outer_group` (`two_preagg_fold_cells`).
 pub fn run_fold_cells<H: TwoFoldHost>(host: &mut H, sel: &[u32], has_period: bool) {
     let mut n = 0u32;
+    let has_spine = host.has_spine();
+    let spine_depends_expand = has_spine && host.spine_depends_expand();
     host.batch_reset();
     for &c in sel {
         if host.has_err() {
@@ -188,22 +207,30 @@ pub fn run_fold_cells<H: TwoFoldHost>(host: &mut H, sel: &[u32], has_period: boo
         if !host.match_cell(c, &mut cmatch) {
             continue;
         }
-        n = expand_cell_matches(host, c, cmatch, n, |h, sp_idx, mut cur_n| {
-            h.push_cell_row(c, sp_idx, cur_n);
-            if h.has_err() {
-                return cur_n;
-            }
-            cur_n += 1;
-            if cur_n == VEC_LEN {
-                h.emit_cells(cur_n);
+        n = expand_cell_matches(
+            host,
+            has_spine,
+            spine_depends_expand,
+            c,
+            cmatch,
+            n,
+            |h, sp_idx, mut cur_n| {
+                h.push_cell_row(c, sp_idx, cur_n);
                 if h.has_err() {
-                    return 0;
+                    return cur_n;
                 }
-                h.batch_reset();
-                cur_n = 0;
-            }
-            cur_n
-        });
+                cur_n += 1;
+                if cur_n == VEC_LEN {
+                    h.emit_cells(cur_n);
+                    if h.has_err() {
+                        return 0;
+                    }
+                    h.batch_reset();
+                    cur_n = 0;
+                }
+                cur_n
+            },
+        );
     }
     if n > 0 && !host.has_err() {
         host.emit_cells(n);
@@ -260,6 +287,8 @@ pub fn run_fold_dist<H: TwoFoldHost>(
     bin_mask: &[u8],
 ) {
     let naggs = dist_mode.len();
+    let has_spine = host.has_spine();
+    let spine_depends_expand = has_spine && host.spine_depends_expand();
     let mut seen = vec![false; naggs];
     let mut grp_aggs = vec![0i32; naggs];
     let mut bin_aggs = vec![0i32; naggs];
@@ -309,9 +338,15 @@ pub fn run_fold_dist<H: TwoFoldHost>(
                 if !host.dist_prep_scalar_cell(c, mode, d, has_bins[j], bin_mask[j], zval) {
                     continue;
                 }
-                n = expand_cell_matches(host, c, cmatch, n, |h, sp_idx, cur_n| {
-                    push_dist_values(h, c, sp_idx, &grp_aggs[..ngrp], 1, cur_n)
-                });
+                n = expand_cell_matches(
+                    host,
+                    has_spine,
+                    spine_depends_expand,
+                    c,
+                    cmatch,
+                    n,
+                    |h, sp_idx, cur_n| push_dist_values(h, c, sp_idx, &grp_aggs[..ngrp], 1, cur_n),
+                );
             }
             if n > 0 && !host.has_err() {
                 host.emit_dist_batch(&grp_aggs[..ngrp], n);
@@ -341,9 +376,15 @@ pub fn run_fold_dist<H: TwoFoldHost>(
                 if host.has_err() || nv == 0 {
                     continue;
                 }
-                n = expand_cell_matches(host, c, cmatch, n, |h, sp_idx, cur_n| {
-                    push_dist_values(h, c, sp_idx, &bin_aggs[..nbin], nv, cur_n)
-                });
+                n = expand_cell_matches(
+                    host,
+                    has_spine,
+                    spine_depends_expand,
+                    c,
+                    cmatch,
+                    n,
+                    |h, sp_idx, cur_n| push_dist_values(h, c, sp_idx, &bin_aggs[..nbin], nv, cur_n),
+                );
             }
             if n > 0 && !host.has_err() {
                 host.emit_dist_batch(&bin_aggs[..nbin], n);

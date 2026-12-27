@@ -509,6 +509,52 @@ pub unsafe fn sift_rs_wide_batch_upsert(
 ) -> SiftStatus {
     unsafe { crate::common::status(wide_batch_upsert(ht, wb, n, slots), err) }
 }
+unsafe fn wide_batch_upsert_loop<const USE_SIMD: bool>(
+    ht: &mut CSiftSaltedHT,
+    b: &CSiftWideBatch,
+    n: usize,
+    slots: *mut *mut CSiftAggSlot64,
+) -> Result<(), SiftError> {
+    // SAFETY: caller reserved `ht` for `n` rows so `ht.ctrl`/`ht.slots` do not reallocate,
+    // and `b.{hash,off,len,nulls}` + `slots` are valid for `n` elements.
+    unsafe {
+        #[cfg(target_arch = "x86_64")]
+        const PREFETCH_PROBE_AHEAD: usize = 12;
+        #[cfg(target_arch = "x86_64")]
+        const PREFETCH_KEY_AHEAD: usize = 4;
+        #[cfg(target_arch = "x86_64")]
+        for p in 0..n.min(PREFETCH_PROBE_AHEAD) {
+            crate::hash::table::prefetch_probe(ht, *b.hash.add(p));
+        }
+        for k in 0..n {
+            #[cfg(target_arch = "x86_64")]
+            {
+                if k + PREFETCH_PROBE_AHEAD < n {
+                    crate::hash::table::prefetch_probe(ht, *b.hash.add(k + PREFETCH_PROBE_AHEAD));
+                }
+                if k + PREFETCH_KEY_AHEAD < n {
+                    crate::hash::table::prefetch_wide_key(ht, *b.hash.add(k + PREFETCH_KEY_AHEAD));
+                }
+            }
+            let mut found = false;
+            let mut slot = ptr::null_mut();
+            let h = *b.hash.add(k);
+            let off = *b.off.add(k) as usize;
+            let len = *b.len.add(k);
+            let nulls = *b.nulls.add(k);
+            ht_probe_insert_with::<false, USE_SIMD>(
+                ht,
+                h,
+                InsertKey::Wide(b.buf.add(off), len, ptr::null(), 0, nulls),
+                true,
+                &mut found,
+                &mut slot,
+            )?;
+            *slots.add(k) = slot;
+        }
+        Ok(())
+    }
+}
 pub(crate) unsafe fn wide_batch_upsert(
     ht: *mut CSiftSaltedHT,
     wb: *const CSiftWideBatch,
@@ -517,33 +563,13 @@ pub(crate) unsafe fn wide_batch_upsert(
 ) -> Result<(), SiftError> {
     unsafe {
         reserve_batch(&mut *ht, u32::from(n))?;
-        let use_simd = sift_ht_use_simd.load(core::sync::atomic::Ordering::Relaxed);
         let b = &*wb;
-        for k in 0..usize::from(n) {
-            let mut found = false;
-            let mut slot = ptr::null_mut();
-            {
-                #[cfg(target_arch = "x86_64")]
-                if k + 8 < usize::from(n) {
-                    crate::hash::table::prefetch_probe(&*ht, *b.hash.add(k + 8));
-                }
-                let h = *b.hash.add(k);
-                let off = *b.off.add(k) as usize;
-                let len = *b.len.add(k);
-                let nulls = *b.nulls.add(k);
-                ht_probe_insert_with::<false>(
-                    &mut *ht,
-                    use_simd,
-                    h,
-                    InsertKey::Wide(b.buf.add(off), len, ptr::null(), 0, nulls),
-                    true,
-                    &mut found,
-                    &mut slot,
-                )
-            }?;
-            *slots.add(k) = slot;
+        let n_us = usize::from(n);
+        if sift_ht_use_simd.load(core::sync::atomic::Ordering::Relaxed) {
+            wide_batch_upsert_loop::<true>(&mut *ht, b, n_us, slots)
+        } else {
+            wide_batch_upsert_loop::<false>(&mut *ht, b, n_us, slots)
         }
-        Ok(())
     }
 }
 #[allow(clippy::too_many_arguments)]
