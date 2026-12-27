@@ -186,8 +186,16 @@ pub(crate) fn sift_f2pg_two_agg_force() -> bool {
     let a = unsafe { leaf::primitives::Catalog230::default().query() };
     a.flag1
 }
+#[inline(always)]
 pub(crate) fn sift_f2pg_two_rstat_inc(which: c_int, delta: u64) {
-    let _a = unsafe { leaf::primitives::Lengthof::new(which, delta).query() };
+    #[cfg(feature = "testing")]
+    {
+        let _a = unsafe { leaf::primitives::Lengthof::new(which, delta).query() };
+    }
+    #[cfg(not(feature = "testing"))]
+    {
+        let _ = (which, delta);
+    }
 }
 pub(crate) fn sift_f2pg_two_validation_visit() {
     let _a = unsafe { leaf::primitives::LeafAPhaseVisit::new(70).query() };

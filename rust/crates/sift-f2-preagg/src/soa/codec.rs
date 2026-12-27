@@ -118,9 +118,21 @@ fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
     let mask = (1 << WIDTH) - 1;
     for (chunk, block) in bytes.iter().zip(blocks.iter_mut()) {
         if WIDTH < 8 {
-            let mut word = [0; 8];
-            word[..WIDTH].copy_from_slice(chunk);
-            let packed = u64::from_le_bytes(word);
+            let packed = match WIDTH {
+                1 => u64::from(chunk[0]),
+                2 => u64::from(u16::from_le_bytes([chunk[0], chunk[1]])),
+                3 => u64::from(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], 0])),
+                4 => u64::from(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])),
+                5 => {
+                    u64::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], 0, 0, 0])
+                }
+                6 => u64::from_le_bytes([
+                    chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], 0, 0,
+                ]),
+                _ => u64::from_le_bytes([
+                    chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], 0,
+                ]),
+            };
             for (i, v) in block.iter_mut().enumerate() {
                 *v = base.wrapping_add((packed >> (i * WIDTH)) & mask);
             }

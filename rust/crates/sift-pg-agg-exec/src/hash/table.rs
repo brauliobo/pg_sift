@@ -541,9 +541,28 @@ pub(crate) unsafe fn ht_probe_insert(
             reserve(ht, 1)?;
         }
         let (salt, mask, ctrl, slots) = (hash_salt(hash), ht.mask, ht.ctrl, ht.slots);
+        #[cfg(target_arch = "x86_64")]
+        let use_simd = sift_ht_use_simd.load(Ordering::Relaxed);
         let (mut pos, mut step) = ((hash as u32) & mask, SIFT_HT_GROUP_WIDTH as u32);
         let at = loop {
-            let mut m = match16_fast(ctrl.add(pos as usize), salt);
+            let mut m = {
+                #[cfg(target_arch = "x86_64")]
+                if use_simd {
+                    use core::arch::x86_64::{
+                        __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
+                    };
+                    _mm_movemask_epi8(_mm_cmpeq_epi8(
+                        _mm_loadu_si128(ctrl.add(pos as usize).cast::<__m128i>()),
+                        _mm_set1_epi8(salt as i8),
+                    )) as u32
+                } else {
+                    sift_ht_match16_scalar(ctrl.add(pos as usize), salt)
+                }
+                #[cfg(not(target_arch = "x86_64"))]
+                {
+                    match16_fast(ctrl.add(pos as usize), salt)
+                }
+            };
             while m != 0 {
                 let s = slots.add((pos.wrapping_add(m.trailing_zeros()) & mask) as usize);
                 m &= m - 1;
@@ -566,7 +585,25 @@ pub(crate) unsafe fn ht_probe_insert(
                     return Ok(());
                 }
             }
-            let e = match16_fast(ctrl.add(pos as usize), 0);
+            let e = {
+                #[cfg(target_arch = "x86_64")]
+                if use_simd {
+                    use core::arch::x86_64::{
+                        __m128i, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8,
+                        _mm_setzero_si128,
+                    };
+                    _mm_movemask_epi8(_mm_cmpeq_epi8(
+                        _mm_loadu_si128(ctrl.add(pos as usize).cast::<__m128i>()),
+                        _mm_setzero_si128(),
+                    )) as u32
+                } else {
+                    sift_ht_match16_scalar(ctrl.add(pos as usize), 0)
+                }
+                #[cfg(not(target_arch = "x86_64"))]
+                {
+                    match16_fast(ctrl.add(pos as usize), 0)
+                }
+            };
             if e != 0 {
                 break pos.wrapping_add(e.trailing_zeros()) & mask;
             }
