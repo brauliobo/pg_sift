@@ -114,7 +114,7 @@ fn deep_mutator(n: u64, levels: &mut Vec<u64>, unsafe_flag: &mut bool) -> Result
         }
     }
     let kids = expr_kids(n, true)?;
-    let mut nkids = Vec::with_capacity(kids.len());
+    let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
         nkids.push(deep_mutator(k, levels, unsafe_flag)?);
     }
@@ -216,7 +216,7 @@ fn lp_mut(
         }
     }
     let kids = expr_kids(n, true)?;
-    let mut nkids = Vec::with_capacity(kids.len());
+    let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
         nkids.push(lp_mut(k, rti, mode, from, to, sub)?);
     }

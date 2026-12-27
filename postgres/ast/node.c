@@ -178,9 +178,31 @@ void sift_ap_scan_settings(ApScanSettings *out) {
 							NBuffers,
 							hash_mem_multiplier};
 }
-void sift_ap_set_without_agg(bool value) { sift_planning_without_sift_agg = value; }
-void sift_ap_set_explain_refusals(bool value) { sift_explain_refusals = value; }
-void sift_ap_set_hashjoin(bool value) { enable_hashjoin = value; }
+uint64 sift_ap_plan_gen = 0;
+static uint64 sift_ap_plan_seq = 0;
+
+void sift_ap_plan_cache_begin(void) {
+	sift_ap_plan_gen = ++sift_ap_plan_seq;
+	if (sift_ap_plan_gen == 0)
+		sift_ap_plan_gen = ++sift_ap_plan_seq;
+}
+void sift_ap_plan_cache_end(void) { sift_ap_plan_gen = 0; }
+
+void sift_ap_set_without_agg(bool value) {
+	sift_planning_without_sift_agg = value;
+	if (sift_ap_plan_gen != 0)
+		sift_ap_plan_cache_begin();
+}
+void sift_ap_set_explain_refusals(bool value) {
+	sift_explain_refusals = value;
+	if (sift_ap_plan_gen != 0)
+		sift_ap_plan_cache_begin();
+}
+void sift_ap_set_hashjoin(bool value) {
+	enable_hashjoin = value;
+	if (sift_ap_plan_gen != 0)
+		sift_ap_plan_cache_begin();
+}
 void sift_ap_count_specs(void) { SIFT_PLAN_COUNT(specs); }
 void sift_ap_count_legs(void) { SIFT_PLAN_COUNT(legs); }
 SiftStatus sift_ap_parent_members(const EquivalenceClass *ec, uint64 *out, SiftErrBuf *err) {
@@ -437,7 +459,12 @@ sift_ap_ast_volatile(Node *n, uint64 *out, SiftErrBuf *err)
 {
 	return sift_ast_volatile(n, out, err);
 }
-AP_PG_LEAF0_CALL(sift_ap_ast_mutable, contain_mutable_functions(n))
+extern SiftStatus sift_ast_mutable(Node *node, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ap_ast_mutable(Node *n, uint64 *out, SiftErrBuf *err)
+{
+	return sift_ast_mutable(n, out, err);
+}
 AP_PG_LEAF0_CALL(sift_ap_ast_subplans, contain_subplans(n))
 AP_PG_LEAF0_CALL(sift_ap_ast_agg, contain_agg_clause(n))
 SiftStatus sift_ap_ast_aggs_at_level(Node *n, int64 index, uint64 *out, SiftErrBuf *err)

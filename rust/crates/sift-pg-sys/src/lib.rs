@@ -145,7 +145,12 @@ pub fn pg_rewrite_tag_code(tag: usize) -> u64 {
 
 #[inline(always)]
 fn tag_code(codes: &[u8; 1024], tag: usize) -> u64 {
-    let code = codes.get(tag).copied().unwrap_or_default();
+    let code = if tag < 1024 {
+        // SAFETY: `tag < 1024 == codes.len()`.
+        unsafe { *codes.as_ptr().add(tag) }
+    } else {
+        0
+    };
     if code == 0 { 99 } else { u64::from(code) }
 }
 
@@ -177,8 +182,13 @@ pub fn pg_ap_field(id: u16) -> ApField {
 pub fn pg_ap_tags(tag: i32) -> [u8; 3] {
     // SAFETY: the host supplies one three-byte entry per tag up to ntags.
     let layout = unsafe { &sift_ap_layout };
-    let tags = unsafe { core::slice::from_raw_parts(layout.tags, layout.ntags) };
-    let [ast, plan, path] = tags.get(tag as usize).copied().unwrap_or_default();
+    let idx = tag as usize;
+    let [ast, plan, path] = if idx < layout.ntags {
+        // SAFETY: `idx < layout.ntags` and `layout.tags` is static immutable storage.
+        unsafe { *layout.tags.add(idx) }
+    } else {
+        [0, 0, 0]
+    };
     [if ast == 0 { layout.invalid } else { ast }, plan, path]
 }
 

@@ -6,7 +6,7 @@
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::ir::ptr_u;
 pub use crate::plan::cte::tree_walk::WalkCtrl;
-use crate::plan::cte::tree_walk::{deep_mutate, deep_walk};
+use crate::plan::cte::tree_walk::{WalkVisitor, deep_mutate, deep_walk, deep_walk_with};
 use crate::plan::host::client;
 use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
@@ -40,34 +40,29 @@ use crate::plan::host::client::read;
 
 #[derive(Debug)]
 pub struct TreeChildren {
-    local: [u64; 8],
-    wide: Vec<u64>,
-    count: usize,
+    items: sift_host::StackVec<u64, 16>,
     index: usize,
 }
 
 impl TreeChildren {
     pub fn remaining(&mut self) -> &mut [u64] {
-        let items = if self.wide.is_empty() {
-            &mut self.local[..]
-        } else {
-            &mut self.wide
-        };
-        &mut items[self.index..self.count]
+        &mut self.items[self.index..]
     }
 }
 
 impl Iterator for TreeChildren {
     type Item = u64;
 
+    #[inline]
     fn next(&mut self) -> Option<u64> {
-        let item = *self.remaining().first()?;
+        let item = *self.items.get(self.index)?;
         self.index += 1;
         Some(item)
     }
 
+    #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let len = self.count - self.index;
+        let len = self.items.len() - self.index;
         (len, Some(len))
     }
 }
@@ -82,25 +77,13 @@ pub(crate) fn tree_children(
 ) -> Result<TreeChildren, SiftError> {
     if node == 0 {
         return Ok(TreeChildren {
-            local: [0; 8],
-            wide: Vec::new(),
-            count: 0,
+            items: sift_host::StackVec::new(),
             index: 0,
         });
     }
-    let mut local = [0; 8];
-    let mut wide = Vec::new();
-    if !query {
-        if let Some(count) =
-            crate::plan::host::client::try_expr_children_fast(node, mutate, &mut local, &mut wide)
-        {
-            return Ok(TreeChildren {
-                local,
-                wide,
-                count,
-                index: 0,
-            });
-        }
+    let mut items = sift_host::StackVec::<u64, 16>::new();
+    if !query && crate::plan::host::client::try_expr_children_fast(node, mutate, &mut items) {
+        return Ok(TreeChildren { items, index: 0 });
     }
     let collect = |buf: &mut [u64]| {
         if !mutate {
@@ -120,17 +103,15 @@ pub(crate) fn tree_children(
         }
         .map(|n| n as usize)
     };
+    let mut local = [0u64; 16];
     let count = collect(&mut local)?;
-    if count > local.len() {
-        wide.resize(count, 0);
-        collect(&mut wide)?;
+    if count <= local.len() {
+        items.extend_from_slice(&local[..count]);
+    } else {
+        items.resize(count, 0);
+        collect(items.as_mut_slice())?;
     }
-    Ok(TreeChildren {
-        local,
-        wide,
-        count,
-        index: 0,
-    })
+    Ok(TreeChildren { items, index: 0 })
 }
 
 pub fn walk_children(
@@ -181,15 +162,6 @@ where
         }
     }
     Ok(false)
-}
-
-pub(crate) fn walk_tag_and_scopes(
-    node: u64,
-    flags: Option<i32>,
-    target: u64,
-    f: &mut impl FnMut(u64) -> Result<WalkCtrl, SiftError>,
-) -> Result<bool, SiftError> {
-    deep_walk(node, flags, target, true, f)
 }
 
 pub fn walk_expr<F>(node: u64, skip_const_list: bool, f: &mut F) -> Result<bool, SiftError>
@@ -296,15 +268,22 @@ where
 // Shared CTE AST walkers & mutators (replaces C helpers across 14 files)
 // =========================================================================
 
-pub fn planner_replaces(n: u64) -> Result<bool, SiftError> {
-    walk_expr(n, true, &mut |x| {
+struct PlannerReplacesVisitor;
+
+impl WalkVisitor for PlannerReplacesVisitor {
+    #[inline(always)]
+    fn visit(&mut self, x: u64) -> Result<WalkCtrl, SiftError> {
         let (_, k, _) = node_tags(x);
         Ok(if k == NK_PARAM || k == NK_SUBLINK {
             WalkCtrl::Stop
         } else {
             WalkCtrl::Recurse
         })
-    })
+    }
+}
+
+pub fn planner_replaces(n: u64) -> Result<bool, SiftError> {
+    deep_walk_with(n, None, 0, true, PlannerReplacesVisitor)
 }
 
 pub fn no_sql_func(n: u64) -> Result<bool, SiftError> {
@@ -412,7 +391,7 @@ pub fn cte_kept(te: u64, all: bool, used: u64) -> bool {
 struct ColRefsState {
     varno: u32,
     depth: i32,
-    qstack: Vec<u64>,
+    qstack: sift_host::StackVec<u64, 8>,
     all: bool,
     guaranteed: bool,
     folded_cache: u64,
@@ -499,7 +478,7 @@ fn col_refs_var(n: u64, st: &mut ColRefsState) -> Result<(), SiftError> {
                 }
                 let saved_depth = st.depth;
                 let saved_stack = core::mem::take(&mut st.qstack);
-                st.qstack = saved_stack[vlvl as usize..].to_vec();
+                st.qstack = sift_host::StackVec::from_slice(&saved_stack[vlvl as usize..]);
                 st.depth -= vlvl;
                 let target = if vatt == 0 {
                     javs
@@ -524,10 +503,12 @@ pub fn child_cols_read(
     folded_cache: u64,
     guaranteed: bool,
 ) -> Result<(u64, bool), SiftError> {
+    let mut qstack = sift_host::StackVec::new();
+    qstack.push(q);
     let mut st = ColRefsState {
         varno: rti,
         depth: 0,
-        qstack: vec![q],
+        qstack,
         all: false,
         guaranteed,
         folded_cache,

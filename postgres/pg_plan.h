@@ -57,6 +57,9 @@ typedef struct ApPlannerSettings
 	double setup_cost;
 } ApPlannerSettings;
 extern void sift_ap_planner_settings(ApPlannerSettings *out);
+extern uint64 sift_ap_plan_gen;
+extern void sift_ap_plan_cache_begin(void);
+extern void sift_ap_plan_cache_end(void);
 typedef struct ApExpressionLimits
 {
 	uint64 case_conds;

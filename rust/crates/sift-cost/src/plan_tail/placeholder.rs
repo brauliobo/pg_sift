@@ -33,7 +33,10 @@ fn bms_singleton<H: PlanTailHost>(h: &H, b: u64) -> Result<Option<u32>, H::Error
     }
 }
 
-fn ph_join_list<H: PlanTailHost>(h: &H, root: u64) -> Result<Vec<u64>, H::Error> {
+fn ph_join_list<H: PlanTailHost>(
+    h: &H,
+    root: u64,
+) -> Result<sift_host::StackVec<u64, 16>, H::Error> {
     let list = h.ext(
         PH_EXT_OP,
         root,

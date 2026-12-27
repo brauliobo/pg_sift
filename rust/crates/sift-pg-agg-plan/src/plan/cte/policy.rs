@@ -6,7 +6,7 @@ use crate::plan::cte::leaf::{
     FD_PSTMT_RTABLE, FD_SCAN_RELID, NK_VAR, PG_RTE_RELATION, fd_get, node_tags, p_list_free,
     p_list_len, p_list_nth, p_list_nth_oid,
 };
-use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk, walk_expr};
+use crate::plan::cte::tree::{PlanWalkAct, WalkCtrl, stmt_walk};
 use crate::plan::host::client;
 use crate::plan::host::client::read;
 use crate::plan::host::cte;
@@ -87,14 +87,25 @@ impl CtePolicyHost for PgCteHost {
         res
     }
     fn collect_expr_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let mut vars = Vec::new();
-        walk_expr(ptr_u(expr), false, &mut |n| {
-            if node_tags(n).1 == NK_VAR {
-                vars.push(pg_ptr(n));
-                return Ok(WalkCtrl::Skip);
+        struct CollectVars<'a>(&'a mut Vec<PgPtr>);
+        impl crate::plan::cte::tree_walk::WalkVisitor for CollectVars<'_> {
+            #[inline(always)]
+            fn visit(&mut self, n: u64) -> Result<WalkCtrl, SiftError> {
+                if node_tags(n).1 == NK_VAR {
+                    self.0.push(pg_ptr(n));
+                    return Ok(WalkCtrl::Skip);
+                }
+                Ok(WalkCtrl::Recurse)
             }
-            Ok(WalkCtrl::Recurse)
-        })?;
+        }
+        let mut vars = Vec::new();
+        crate::plan::cte::tree_walk::deep_walk_with(
+            ptr_u(expr),
+            None,
+            0,
+            false,
+            CollectVars(&mut vars),
+        )?;
         Ok(vars)
     }
 }

@@ -58,33 +58,43 @@ const TAG_NULLIFEXPR: i32 = 29;
 pub struct IleSafetyHost;
 
 impl TreeHost for IleSafetyHost {
+    #[inline]
     fn tag(&self, node: u64) -> Result<u64, SiftError> {
-        pg_op(9, node, 0, 0)
+        if node == 0 {
+            return Ok(0);
+        }
+        Ok(sift_pg_sys::pg_tag_code(
+            crate::plan::host::client::read::node_tag(node) as usize,
+        ))
     }
-    fn children(&self, node: u64) -> Result<Vec<u64>, SiftError> {
-        use crate::plan::host::client::{ptr_list_vec, read};
+    fn children(&self, node: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+        use crate::plan::host::client::{ptr_list_slice, read};
         let tag = read::node_tag(node) as i32;
         let layout = sift_pg_sys::pg_layout();
         if tag == layout.t_var || tag == layout.t_const || tag == layout.t_param {
-            return Ok(Vec::new());
+            return Ok(sift_host::StackVec::new());
         }
         if tag == layout.t_list {
-            let mut items = ptr_list_vec(node as *const _);
-            items.retain(|&item| item != 0);
+            let mut items = sift_host::StackVec::new();
+            for &item in ptr_list_slice(node as *const _) {
+                if item != 0 {
+                    items.push(item);
+                }
+            }
             return Ok(items);
         }
-        let mut local = [0u64; 8];
-        let mut wide = Vec::new();
-        if let Some(n) =
-            crate::plan::host::client::try_expr_children_fast(node, false, &mut local, &mut wide)
-        {
-            return Ok(if wide.is_empty() {
-                local[..n].to_vec()
-            } else {
-                wide
-            });
+        let mut out = sift_host::StackVec::new();
+        if let Ok(Some(_)) = crate::plan::host::client::try_visit_expr_children::<
+            core::convert::Infallible,
+        >(node, false, |val| {
+            out.push(val);
+            Ok(false)
+        }) {
+            return Ok(out);
         }
-        pg_children(node, 0, 0, true)
+        Ok(sift_host::StackVec::from_slice(&pg_children(
+            node, 0, 0, true,
+        )?))
     }
     fn any_child(
         &self,

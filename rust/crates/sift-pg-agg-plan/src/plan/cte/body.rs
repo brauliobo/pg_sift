@@ -62,9 +62,14 @@ impl CteBodyHost for PgCteHost {
     ) -> Result<(PgPtr, PgPtr), SiftError> {
         let body = client::fd_get(cte.raw.cast(), FD_CTE_QUERY);
         let resolved = resolve_values_rtes_rs(body, ptr_u(ancestors))?;
-        let chk_body = ptr_u(expressions::copy_node(pg_ptr(resolved))?);
-        let name = client::fd_get(cte.raw.cast(), FD_CTE_NAME);
-        crate::ile::jsonb::strip_srfs(chk_body, ptr_u(ancestors), ptr_u(owner), body, name)?;
+        let chk_body = if checks::jsonb_srf(resolved)? != 0 {
+            let c = ptr_u(expressions::copy_node(pg_ptr(resolved))?);
+            let name = client::fd_get(cte.raw.cast(), FD_CTE_NAME);
+            crate::ile::jsonb::strip_srfs(c, ptr_u(ancestors), ptr_u(owner), body, name)?;
+            c
+        } else {
+            resolved
+        };
         let rest = ptr_u(expressions::copy_node(pg_ptr(chk_body))?);
         strip_sublinks(rest, false)?;
         for &f in &[

@@ -194,6 +194,24 @@ pub(crate) mod read {
         var_nulling => pg_var_nulling;
         var_type => pg_var_type;
         var_typmod => pg_var_typmod;
+        saop_args => pg_saop_args;
+        coalesce_args => pg_coalesce_args;
+        phv_expr => pg_phv_expr;
+        grouping_args => pg_grouping_args;
+        cte_query => pg_cte_query;
+        winfunc_args => pg_winfunc_args;
+        winfunc_aggfilter => pg_winfunc_aggfilter;
+        case_arg => pg_case_arg;
+        case_args => pg_case_args;
+        case_defresult => pg_case_defresult;
+        casewhen_expr => pg_casewhen_expr;
+        casewhen_result => pg_casewhen_result;
+        coerceio_arg => pg_coerceio_arg;
+        fieldselect_arg => pg_fieldselect_arg;
+        rinfo_clause => pg_rinfo_clause;
+        collate_arg => pg_collate_arg;
+        row_args => pg_row_args;
+        rte_tablefunc => pg_rte_tablefunc;
     }
 }
 #[inline]
@@ -340,7 +358,6 @@ pub(crate) fn try_visit_expr_children<E>(
     if node == 0 {
         return Ok(Some(false));
     }
-    use crate::plan::host::fields::*;
     let np = node as *const c_void;
     let ast = node_tags(np, false).1;
     let stopped = match ast {
@@ -378,45 +395,29 @@ pub(crate) fn try_visit_expr_children<E>(
             emit_node(read::sublink_test(node), mutate, &mut visit)?
                 || emit_node(read::sublink_select(node), mutate, &mut visit)?
         }
-        14 | 18 | 22 | 46 | 51 => {
-            let fd = match ast {
-                14 => crate::plan::cte::leaf::FD_SCALAR_ARR_ARGS,
-                18 => FD_COALESCEEXPR_ARGS,
-                22 => FD_GROUPINGFUNC_ARGS,
-                46 => FD_ARRAYEXPR_ELEMENTS,
-                _ => FD_ROWEXPR_ARGS,
-            };
-            emit_list(fd_get(np, fd), mutate, &mut visit)?
-        }
-        21 | 33 | 36 | 50 => {
-            let fd = match ast {
-                21 => FD_PLACEHOLDERVAR_PHEXPR,
-                33 => FD_COERCEVIAIO_ARG,
-                36 => FD_FIELDSELECT_ARG,
-                _ => FD_COLLATEEXPR_ARG,
-            };
-            emit_node(fd_get(np, fd), mutate, &mut visit)?
-        }
-        25 | 42 if !mutate => {
-            let fd = if ast == 25 {
-                FD_COMMONTABLEEXPR_CTEQUERY
-            } else {
-                FD_RESTRICTINFO_CLAUSE
-            };
-            emit_node(fd_get(np, fd), false, &mut visit)?
-        }
+        14 => emit_list(read::saop_args(node), mutate, &mut visit)?,
+        18 => emit_list(read::coalesce_args(node), mutate, &mut visit)?,
+        22 => emit_list(read::grouping_args(node), mutate, &mut visit)?,
+        46 => emit_list(read::array_elements(node), mutate, &mut visit)?,
+        51 => emit_list(read::row_args(node), mutate, &mut visit)?,
+        21 => emit_node(read::phv_expr(node), mutate, &mut visit)?,
+        33 => emit_node(read::coerceio_arg(node), mutate, &mut visit)?,
+        36 => emit_node(read::fieldselect_arg(node), mutate, &mut visit)?,
+        50 => emit_node(read::collate_arg(node), mutate, &mut visit)?,
+        25 if !mutate => emit_node(read::cte_query(node), false, &mut visit)?,
+        42 if !mutate => emit_node(read::rinfo_clause(node), false, &mut visit)?,
         29 if !mutate => {
-            emit_list(fd_get(np, FD_WINDOWFUNC_ARGS), false, &mut visit)?
-                || emit_node(fd_get(np, FD_WINDOWFUNC_AGGFILTER), false, &mut visit)?
+            emit_list(read::winfunc_args(node), false, &mut visit)?
+                || emit_node(read::winfunc_aggfilter(node), false, &mut visit)?
         }
         30 => {
-            emit_node(fd_get(np, FD_CASEEXPR_ARG), mutate, &mut visit)?
-                || emit_list(fd_get(np, FD_CASEEXPR_ARGS), mutate, &mut visit)?
-                || emit_node(fd_get(np, FD_CASEEXPR_DEFRESULT), mutate, &mut visit)?
+            emit_node(read::case_arg(node), mutate, &mut visit)?
+                || emit_list(read::case_args(node), mutate, &mut visit)?
+                || emit_node(read::case_defresult(node), mutate, &mut visit)?
         }
         31 => {
-            emit_node(fd_get(np, FD_CASEWHEN_EXPR), mutate, &mut visit)?
-                || emit_node(fd_get(np, FD_CASEWHEN_RESULT), mutate, &mut visit)?
+            emit_node(read::casewhen_expr(node), mutate, &mut visit)?
+                || emit_node(read::casewhen_result(node), mutate, &mut visit)?
         }
         17 if !mutate => {
             emit_list(read::agg_directargs(node), false, &mut visit)?
@@ -433,27 +434,15 @@ pub(crate) fn try_visit_expr_children<E>(
 pub(crate) fn try_expr_children_fast(
     node: u64,
     mutate: bool,
-    local: &mut [u64; 8],
-    wide: &mut Vec<u64>,
-) -> Option<usize> {
-    let mut n = 0usize;
-    let Ok(Some(_)) = try_visit_expr_children::<core::convert::Infallible>(node, mutate, |val| {
-        if wide.is_empty() {
-            if n < local.len() {
-                local[n] = val;
-                n += 1;
-                return Ok(false);
-            }
-            wide.reserve(n + 4);
-            wide.extend_from_slice(local);
-        }
-        wide.push(val);
-        n += 1;
-        Ok(false)
-    }) else {
-        return None;
-    };
-    Some(n)
+    out: &mut sift_host::StackVec<u64, 16>,
+) -> bool {
+    matches!(
+        try_visit_expr_children::<core::convert::Infallible>(node, mutate, |val| {
+            out.push(val);
+            Ok(false)
+        }),
+        Ok(Some(_))
+    )
 }
 #[inline(always)]
 pub(crate) fn bitmap(p: *const sift_abi::PgBitmapset) -> Bitmap {

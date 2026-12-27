@@ -235,7 +235,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
     if !matching_base_rel(h, &arms)? {
         return Ok(0);
     }
-    let mut arm_quals: Vec<Vec<u64>> = Vec::with_capacity(arms.len());
+    let mut arm_quals: Vec<sift_host::StackVec<u64, 16>> = Vec::with_capacity(arms.len());
     for &aq in &arms {
         let jt = h.query_info(aq)?.jointree;
         let qn = h.read_from(jt)?[1];
@@ -350,7 +350,7 @@ fn rewrite_union_buckets<H: PlanTailHost>(h: &H, q: u64) -> Result<usize, H::Err
     if ncols == 0 {
         return Ok(0);
     }
-    let mut arm_tles: Vec<Vec<u64>> = Vec::with_capacity(arms.len());
+    let mut arm_tles: Vec<sift_host::StackVec<u64, 16>> = Vec::with_capacity(arms.len());
     for &aq in &arms {
         let tles = h.list_collect(h.query_info(aq)?.target_list)?;
         if tles.len() != ncols {

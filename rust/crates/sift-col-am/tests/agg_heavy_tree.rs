@@ -64,8 +64,8 @@ impl TreeHost for Tree {
     fn tag(&self, node: u64) -> Result<u64, SiftError> {
         Ok(self.node(node).tag)
     }
-    fn children(&self, node: u64) -> Result<Vec<u64>, SiftError> {
-        Ok(self.node(node).children.clone())
+    fn children(&self, node: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+        Ok(sift_host::StackVec::from_slice(&self.node(node).children))
     }
     fn query_children(&self, query: u64, _: QueryWalk) -> Result<Vec<u64>, SiftError> {
         Ok(self.node(query).children.clone())

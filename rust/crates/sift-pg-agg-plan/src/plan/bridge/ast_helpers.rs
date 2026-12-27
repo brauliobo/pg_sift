@@ -2,7 +2,7 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query, walk_tag_and_scopes};
+use crate::plan::cte::tree::WalkCtrl;
 use crate::plan::host::invoke;
 use core::ffi::{CStr, c_char, c_int, c_void};
 
@@ -189,15 +189,21 @@ pub fn plain_var_impl(mut n: u64) -> u64 {
 }
 
 pub fn has_outer_vars_impl(n: u64, allowed: i32) -> Result<bool, SiftError> {
-    fn walk(n: u64, depth: i32, query: bool) -> Result<bool, SiftError> {
-        let mut visit = |node| {
+    struct OuterVarsVisitor {
+        depth: i32,
+    }
+    impl crate::plan::cte::tree_walk::WalkVisitor for OuterVarsVisitor {
+        #[inline(always)]
+        fn visit(&mut self, node: u64) -> Result<WalkCtrl, SiftError> {
             let found = match tag_of(node) {
-                TAG_VAR => crate::plan::host::client::read::var_levelsup(node) as i32 > depth,
-                TAG_AGGREF => crate::plan::host::client::read::agg_levelsup(node) as i32 > depth,
-                TAG_GROUPING_FUNC => nodes::grouping_function(node)[1] as i32 > depth,
-                TAG_PHV => nodes::placeholder(node)[3] as i32 > depth,
+                TAG_VAR => crate::plan::host::client::read::var_levelsup(node) as i32 > self.depth,
+                TAG_AGGREF => {
+                    crate::plan::host::client::read::agg_levelsup(node) as i32 > self.depth
+                }
+                TAG_GROUPING_FUNC => nodes::grouping_function(node)[1] as i32 > self.depth,
+                TAG_PHV => nodes::placeholder(node)[3] as i32 > self.depth,
                 TAG_QUERY => {
-                    return Ok(if walk(node, depth + 1, true)? {
+                    return Ok(if walk(node, self.depth + 1, true)? {
                         WalkCtrl::Stop
                     } else {
                         WalkCtrl::Skip
@@ -210,12 +216,11 @@ pub fn has_outer_vars_impl(n: u64, allowed: i32) -> Result<bool, SiftError> {
             } else {
                 WalkCtrl::Recurse
             })
-        };
-        if query {
-            walk_query(n, QTW_IGNORE_JOINALIASES as u64, true, &mut visit)
-        } else {
-            walk_expr(n, true, &mut visit)
         }
+    }
+    fn walk(n: u64, depth: i32, query: bool) -> Result<bool, SiftError> {
+        let flags = query.then_some(QTW_IGNORE_JOINALIASES);
+        crate::plan::cte::tree_walk::deep_walk_with(n, flags, 0, true, OuterVarsVisitor { depth })
     }
     walk(n, allowed, tag_of(n) == TAG_QUERY)
 }
@@ -580,19 +585,32 @@ pub(super) fn collect_node_tag(
     query_flags: Option<i32>,
     out: &mut u64,
 ) -> Result<(), SiftError> {
-    let mut visit = |node| {
-        let tag = tag_of(node);
-        if tag == target {
-            *out = lappend(*out, node)?;
-            return Ok(WalkCtrl::Skip);
+    struct TagCollector<'a> {
+        target: u64,
+        out: &'a mut u64,
+    }
+    impl crate::plan::cte::tree_walk::WalkVisitor for TagCollector<'_> {
+        #[inline(always)]
+        fn visit(&mut self, node: u64) -> Result<WalkCtrl, SiftError> {
+            let tag = tag_of(node);
+            if tag == self.target {
+                *self.out = lappend(*self.out, node)?;
+                return Ok(WalkCtrl::Skip);
+            }
+            Ok(if tag == TAG_QUERY {
+                WalkCtrl::Skip
+            } else {
+                WalkCtrl::Recurse
+            })
         }
-        Ok(if tag == TAG_QUERY {
-            WalkCtrl::Skip
-        } else {
-            WalkCtrl::Recurse
-        })
-    };
-    walk_tag_and_scopes(n, query_flags, target, &mut visit)?;
+    }
+    crate::plan::cte::tree_walk::deep_walk_with(
+        n,
+        query_flags,
+        target,
+        true,
+        TagCollector { target, out },
+    )?;
     Ok(())
 }
 

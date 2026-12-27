@@ -34,7 +34,7 @@ use crate::plan::bridge::pg::tag_of;
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::p2u;
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
-use crate::plan::cte::tree::{WalkCtrl, walk_tag_and_scopes};
+use crate::plan::cte::tree::WalkCtrl;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
@@ -165,6 +165,20 @@ struct QueryLevel<'a> {
     depth: u64,
 }
 
+struct CteReadVisitor<'a> {
+    name: u64,
+    scope: &'a QueryLevel<'a>,
+    read: &'a mut u64,
+    all: &'a mut bool,
+}
+
+impl crate::plan::cte::tree_walk::WalkVisitor for CteReadVisitor<'_> {
+    #[inline(always)]
+    fn visit(&mut self, x: u64) -> Result<WalkCtrl, SiftError> {
+        cte_read_visit(x, self.name, self.scope, self.read, self.all)
+    }
+}
+
 fn cte_read_query(
     n: u64,
     name: u64,
@@ -173,9 +187,18 @@ fn cte_read_query(
     all: &mut bool,
 ) -> Result<(), SiftError> {
     let scope = QueryLevel::new(n, parent);
-    walk_tag_and_scopes(n, Some(QTW_IGNORE_JOINALIASES), TAG_VAR, &mut |x| {
-        cte_read_visit(x, name, &scope, read, all)
-    })?;
+    crate::plan::cte::tree_walk::deep_walk_with(
+        n,
+        Some(QTW_IGNORE_JOINALIASES),
+        TAG_VAR,
+        true,
+        CteReadVisitor {
+            name,
+            scope: &scope,
+            read,
+            all,
+        },
+    )?;
     Ok(())
 }
 
@@ -209,9 +232,18 @@ fn cte_read_visit(
             if !*all {
                 let jvars = read::rte_joinaliasvars(rte);
                 let target = list_nth(jvars, i32::from(vatt) - 1)?;
-                walk_tag_and_scopes(target, None, TAG_VAR, &mut |x| {
-                    cte_read_visit(x, name, scope, read, all)
-                })?;
+                crate::plan::cte::tree_walk::deep_walk_with(
+                    target,
+                    None,
+                    TAG_VAR,
+                    true,
+                    CteReadVisitor {
+                        name,
+                        scope,
+                        read,
+                        all,
+                    },
+                )?;
             }
         } else if rk == layout.rte_cte
             && read::rte_ctelevelsup(rte) == level.depth

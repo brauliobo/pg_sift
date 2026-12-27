@@ -35,9 +35,7 @@ pub fn scope_compile_member_rollup_rs(
     }
     let proc_gc = pi.group_clause;
     let mut member_ref = 0u32;
-    let mut period_stack = [0i32; 32];
-    let mut period_len = 0usize;
-    let mut period_heap: Vec<i32> = Vec::new();
+    let mut period_refs = sift_host::StackVec::<i32, 32>::new();
     for i in 0..list_len(proc_gc.cast()) {
         let sgc = list_nth(proc_gc.cast(), i);
         let si = query::tail::sgc_info(sgc);
@@ -53,18 +51,8 @@ pub fn scope_compile_member_rollup_rs(
             member_ref = si.sort_ref as u32;
         } else if chk.index != 0 {
             let r = si.sort_ref as i32;
-            if period_heap.is_empty() {
-                if !period_stack[..period_len].contains(&r) {
-                    if period_len < period_stack.len() {
-                        period_stack[period_len] = r;
-                        period_len += 1;
-                    } else {
-                        period_heap.extend_from_slice(&period_stack);
-                        period_heap.push(r);
-                    }
-                }
-            } else if !period_heap.contains(&r) {
-                period_heap.push(r);
+            if !period_refs.contains(&r) {
+                period_refs.push(r);
             }
         } else {
             return Ok(false);
@@ -73,46 +61,30 @@ pub fn scope_compile_member_rollup_rs(
     if member_ref == 0 {
         return Ok(false);
     }
-    let period_refs: &[i32] = if period_heap.is_empty() {
-        period_stack[..period_len].sort_unstable();
-        &period_stack[..period_len]
-    } else {
-        period_heap.sort_unstable();
-        &period_heap
-    };
+    period_refs.sort_unstable();
     let (mut has_member, mut has_total) = (false, false);
-    let mut refs_stack = [0i32; 32];
-    let mut refs_heap: Vec<i32> = Vec::new();
+    let mut refs = sift_host::StackVec::<i32, 32>::new();
     for i in 0..2 {
         let set = list_nth(gsets.cast(), i);
         let slen = list_len(set) as usize;
-        let refs_slice: &mut [i32] = if slen <= refs_stack.len() {
-            for (j, slot) in refs_stack[..slen].iter_mut().enumerate() {
-                *slot = list_nth_int(set.cast(), j as i32);
-            }
-            &mut refs_stack[..slen]
-        } else {
-            refs_heap.clear();
-            refs_heap.reserve(slen);
-            for j in 0..slen {
-                refs_heap.push(list_nth_int(set.cast(), j as i32));
-            }
-            &mut refs_heap
-        };
-        refs_slice.sort_unstable();
+        refs.clear();
+        for j in 0..slen {
+            refs.push(list_nth_int(set.cast(), j as i32));
+        }
+        refs.sort_unstable();
         let mut ulen = 0usize;
-        for k in 0..refs_slice.len() {
-            if ulen == 0 || refs_slice[k] != refs_slice[ulen - 1] {
-                refs_slice[ulen] = refs_slice[k];
+        for k in 0..refs.len() {
+            if ulen == 0 || refs[k] != refs[ulen - 1] {
+                refs[ulen] = refs[k];
                 ulen += 1;
             }
         }
-        let uniq = &mut refs_slice[..ulen];
-        if uniq == period_refs {
+        let uniq = &mut refs[..ulen];
+        if uniq == period_refs.as_slice() {
             has_total = true;
         } else if let Some(pos) = uniq.iter().position(|&r| r == member_ref as i32) {
             uniq.copy_within(pos + 1..ulen, pos);
-            if &uniq[..ulen - 1] == period_refs {
+            if &uniq[..ulen - 1] == period_refs.as_slice() {
                 has_member = true;
             }
         }

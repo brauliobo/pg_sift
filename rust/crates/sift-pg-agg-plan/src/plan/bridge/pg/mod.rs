@@ -389,8 +389,10 @@ pub fn query_replace_kids(q: u64, vals: &[u64], flags: i32) -> Result<u64, SiftE
         &[q, p2u(vals.as_ptr()), vals.len() as u64, 1, flags as u64],
     )?[0])
 }
-pub fn list_to_vec(l: u64) -> Result<Vec<u64>, SiftError> {
-    Ok(ap_host::ptr_list_vec(l as usize as *const sift_abi::PgList))
+pub fn list_to_vec(l: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+    Ok(sift_host::StackVec::from_slice(ap_host::ptr_list_slice(
+        l as usize as *const sift_abi::PgList,
+    )))
 }
 #[inline]
 pub fn make_case_when_node(

@@ -313,7 +313,7 @@ fn push_having_filter<H: PlanTailHost>(h: &H, q: u64) -> Result<bool, H::Error> 
     for &a in &aggs[1..] {
         let af = h.read_aggref(a)?[3];
         let cur = h.ands_implicit(af)?;
-        let mut next = Vec::with_capacity(shared.len());
+        let mut next = sift_host::StackVec::with_capacity(shared.len());
         for &e in &shared {
             if h.list_member(cur, e)? {
                 next.push(e);

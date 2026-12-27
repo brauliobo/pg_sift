@@ -16,7 +16,31 @@ fn bt_commute(s: i32) -> i32 {
         _ => 0,
     }
 }
+sift_pg_base::pg_backend_local! {
+    static IMAGE_KEY_CACHE: core::cell::RefCell<[(u32, u8); 64]> =
+        const { core::cell::RefCell::new([(0, 0); 64]) };
+}
 fn image_key_type(t: u32) -> Result<bool, SiftError> {
+    if t != 0 && t < 16384 {
+        let slot = (t as usize) & 63;
+        if let Some(ok) = IMAGE_KEY_CACHE.with_borrow(|tbl| {
+            let e = tbl[slot];
+            (e.0 == t && e.1 != 0).then_some(e.1 == 2)
+        }) {
+            return Ok(ok);
+        }
+        let info = jpg4(503, u64::from(t), 0, 0, &[])?;
+        let len = info[0] as i64 as i16;
+        let byval = info[1] != 0;
+        let coll = info[3] as u32;
+        let ok = if len <= 0 || byval || coll != 0 {
+            false
+        } else {
+            jpg(503, u64::from(t), 0, 3)? != 0
+        };
+        IMAGE_KEY_CACHE.with_borrow_mut(|tbl| tbl[slot] = (t, if ok { 2 } else { 1 }));
+        return Ok(ok);
+    }
     let info = jpg4(503, u64::from(t), 0, 0, &[])?;
     let len = info[0] as i64 as i16;
     let byval = info[1] != 0;

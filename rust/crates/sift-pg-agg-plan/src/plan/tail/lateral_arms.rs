@@ -43,7 +43,7 @@ fn mask_uncond_mut(n: u64, uncond: u64) -> Result<u64, SiftError> {
         return make_var(1, 1, expr_type_mod_coll(n)?.0, -1, 0, 0);
     }
     let kids = expr_kids(n, true)?;
-    let mut nkids = Vec::with_capacity(kids.len());
+    let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
         nkids.push(mask_uncond_mut(k, uncond)?);
     }

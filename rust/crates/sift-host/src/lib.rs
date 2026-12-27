@@ -14,6 +14,9 @@ use sift_alloc::{ArenaFull, BudgetClass, MemPressure};
 pub mod page_guard;
 pub mod shadow;
 pub mod sort;
+pub mod stack_vec;
+
+pub use stack_vec::StackVec;
 
 pub use page_guard::{
     AllocatedExtent, BlockNo, CommitProof, ExtentRange, ExtentReleaser, LeasedPage,

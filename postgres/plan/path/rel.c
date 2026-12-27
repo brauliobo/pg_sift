@@ -150,20 +150,26 @@ static bool plan_distinct_walker_cb(Node *n, void *ctx) { return sift_rs_plan_di
 static bool plan_fuse_deps_cb(PlanState *ps, void *ctx) { return sift_rs_plan_fuse_visit_deps_node(ps, ctx); }
 static void plan_fuse_reg_gone_cb(void *arg) { sift_rs_plan_fuse_reg_gone(((FuseRegSlot *) arg)->estate); }
 static void plan_jpar_guard_exit_cb(int code pg_attribute_unused(), Datum arg pg_attribute_unused()) { sift_rs_plan_jpar_guard_exit(); }
+extern void sift_ap_plan_cache_begin(void);
+extern void sift_ap_plan_cache_end(void);
 static PlannedStmt *agg_planner(SIFT_PLANNER_PARAMS) {
 	const bool	col_plan = sift_col_plan_begin();
 	const bool	probing = sift_cte_probe_once_open();
 	PlanHookCtx pctx = {SIFT_PLANNER_SAVE};
 	PlannedStmt *stmt;
 	PG_TRY(); {
-		if (col_plan)
+		if (col_plan) {
+			sift_ap_plan_cache_begin();
 			agg_refusals_begin();
+		}
 		stmt = (PlannedStmt *) sift_rs_plan_statement(parse, &pctx);
 		if (cte_runs_agg_scan(stmt))
 			sift_agg_rank_sorts(stmt);
 		if (col_plan)
 			agg_explain_planned(stmt);
 	} PG_FINALLY(); {
+		if (col_plan)
+			sift_ap_plan_cache_end();
 		sift_col_plan_end(col_plan);
 		sift_cte_probe_once_end(probing);
 	} PG_END_TRY();

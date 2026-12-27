@@ -635,8 +635,10 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     fn pg_list_member_ptr(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(crate::plan::host::client::contains_ptr(u2p(a), u2p(b)))
     }
-    fn list_collect(&self, list: u64) -> Result<Vec<u64>, Self::Error> {
-        Ok(crate::plan::host::client::ptr_list_vec(u2p(list)))
+    fn list_collect(&self, list: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
+        Ok(sift_host::StackVec::from_slice(
+            crate::plan::host::client::ptr_list_slice(u2p(list)),
+        ))
     }
     fn pg_list_nth(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(crate::plan::host::client::list_ptr(u2p(a), b as i64))

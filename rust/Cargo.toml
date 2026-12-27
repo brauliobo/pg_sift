@@ -280,12 +280,6 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.sift-pg-col]
 opt-level = "s"
-[profile.release.package.sift-pg-core]
-opt-level = "s"
-[profile.release.package.sift-cost]
-opt-level = "s"
-[profile.release.package.sift-col-am]
-opt-level = "s"
 [profile.release.package.sift-col-api]
 opt-level = "s"
 [profile.release.package.sift-f2-part]

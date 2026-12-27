@@ -1,3 +1,4 @@
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use std::sync::OnceLock;
@@ -29,7 +30,7 @@ pub(crate) fn immutable_tags() -> &'static ApImmutableTags {
     })
 }
 #[repr(C)]
-#[derive(Debug, Default)]
+#[derive(Copy, Clone, Debug)]
 pub(crate) struct ApPlannerSettings {
     pub(crate) current_context: *mut c_void,
     pub(crate) transaction_context: *mut c_void,
@@ -52,14 +53,34 @@ pub(crate) struct ApPlannerSettings {
 }
 unsafe extern "C" {
     fn sift_ap_planner_settings(out: *mut ApPlannerSettings);
+    static sift_ap_plan_gen: u64;
+    static CurrentMemoryContext: *mut c_void;
+}
+sift_pg_base::pg_backend_local! {
+    static PLAN_SETTINGS_CACHE: Cell<Option<(u64, ApPlannerSettings)>> = const { Cell::new(None) };
+    static PLAN_METHODS_CACHE: Cell<Option<ApPlanMethods>> = const { Cell::new(None) };
 }
 #[inline]
 pub(crate) fn planner_settings() -> ApPlannerSettings {
+    // SAFETY: `sift_ap_plan_gen` and `CurrentMemoryContext` are single-threaded PG backend globals.
+    let plan_gen = unsafe { sift_ap_plan_gen };
+    if plan_gen != 0 {
+        if let Some((cached_gen, mut cached)) = PLAN_SETTINGS_CACHE.with(Cell::get)
+            && cached_gen == plan_gen
+        {
+            cached.current_context = unsafe { CurrentMemoryContext };
+            return cached;
+        }
+    }
     let mut out = MaybeUninit::<ApPlannerSettings>::uninit();
-    unsafe {
+    let settings = unsafe {
         sift_ap_planner_settings(out.as_mut_ptr());
         out.assume_init()
+    };
+    if plan_gen != 0 {
+        PLAN_SETTINGS_CACHE.with(|c| c.set(Some((plan_gen, settings))));
     }
+    settings
 }
 #[repr(C)]
 #[derive(Debug, Default)]
@@ -102,7 +123,7 @@ pub(crate) fn plan_limits() -> ApPlanLimits {
     out
 }
 #[repr(C)]
-#[derive(Debug, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ApPlannerConstants {
     pub(crate) group_agg: u64,
     pub(crate) distinct: u64,
@@ -115,13 +136,17 @@ pub(crate) struct ApPlannerConstants {
 unsafe extern "C" {
     fn sift_ap_planner_constants(out: *mut ApPlannerConstants);
 }
+#[inline]
 pub(crate) fn planner_constants() -> ApPlannerConstants {
-    let mut out = ApPlannerConstants::default();
-    unsafe { sift_ap_planner_constants(&raw mut out) };
-    out
+    static CONSTANTS: OnceLock<ApPlannerConstants> = OnceLock::new();
+    *CONSTANTS.get_or_init(|| {
+        let mut out = ApPlannerConstants::default();
+        unsafe { sift_ap_planner_constants(&raw mut out) };
+        out
+    })
 }
 #[repr(C)]
-#[derive(Debug, Default)]
+#[derive(Copy, Clone, Debug)]
 pub(crate) struct ApPlanMethods {
     pub(crate) group: *mut c_void,
     pub(crate) scan: *mut c_void,
@@ -131,10 +156,18 @@ pub(crate) struct ApPlanMethods {
 unsafe extern "C" {
     fn sift_ap_plan_methods(out: *mut ApPlanMethods);
 }
+#[inline]
 pub(crate) fn plan_methods() -> ApPlanMethods {
-    let mut out = ApPlanMethods::default();
-    unsafe { sift_ap_plan_methods(&raw mut out) };
-    out
+    if let Some(m) = PLAN_METHODS_CACHE.with(Cell::get) {
+        return m;
+    }
+    let mut out = MaybeUninit::<ApPlanMethods>::uninit();
+    let m = unsafe {
+        sift_ap_plan_methods(out.as_mut_ptr());
+        out.assume_init()
+    };
+    PLAN_METHODS_CACHE.with(|c| c.set(Some(m)));
+    m
 }
 #[repr(C)]
 #[derive(Debug, Default)]

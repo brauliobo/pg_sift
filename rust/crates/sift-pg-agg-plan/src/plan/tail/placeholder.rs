@@ -38,7 +38,7 @@ fn to_arm_mut(n: u64, rti: u32, cols: u64) -> Result<u64, SiftError> {
         }
     }
     let kids = expr_kids(n, true)?;
-    let mut nkids = Vec::with_capacity(kids.len());
+    let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
         nkids.push(to_arm_mut(k, rti, cols)?);
     }
@@ -76,7 +76,7 @@ fn to_comb_mut(
         }
     }
     let kids = expr_kids(n, true)?;
-    let mut nkids = Vec::with_capacity(kids.len());
+    let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
         nkids.push(to_comb_mut(k, rti, keys, aggs, combs, ok)?);
     }

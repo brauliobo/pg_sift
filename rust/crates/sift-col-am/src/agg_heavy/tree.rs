@@ -38,7 +38,7 @@ pub struct RteSecurity {
 pub trait TreeHost {
     fn tag(&self, node: u64) -> Result<u64, SiftError>;
     /// The children of an expression; none for a list of constants.
-    fn children(&self, node: u64) -> Result<Vec<u64>, SiftError>;
+    fn children(&self, node: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError>;
     fn any_child(
         &self,
         node: u64,
@@ -60,7 +60,7 @@ pub trait TreeHost {
 }
 
 pub(crate) fn any_of(
-    nodes: Vec<u64>,
+    nodes: impl IntoIterator<Item = u64>,
     mut found: impl FnMut(u64) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     for node in nodes {

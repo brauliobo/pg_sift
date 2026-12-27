@@ -542,7 +542,7 @@ pub(crate) fn run_distinct_key_presence<H: PlanTailHost>(h: &H, q: u64) -> Resul
             )?[0];
             h.list_collect(sl)?
         } else {
-            Vec::new()
+            sift_host::StackVec::new()
         };
         if !has_gsets || (!sets.is_empty() && sets.len() < 256) {
             let gc = h.list_collect(qp1[0])?;

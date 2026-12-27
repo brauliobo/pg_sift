@@ -394,9 +394,10 @@ fn build_or_saop_from_vals(
     let ccoll = first[2] as u32;
     let ti = pg_try(81, &[u64::from(ctype)])?;
     let (typlen, typbyval, typalign) = (ti[0] as i64 as i32, ti[1] != 0, ti[2] as u8);
-    let mut elems: Vec<usize> = Vec::with_capacity(vals.len());
-    let mut nulls: Vec<bool> = Vec::with_capacity(vals.len());
+    let mut elems = sift_host::StackVec::<usize, 32>::with_capacity(vals.len());
+    let mut nulls = sift_host::StackVec::<bool, 32>::with_capacity(vals.len());
     let mut has_null = false;
+    let use_map = vals.len() > 16;
     let mut buckets: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
     for &vp in vals {
         let k = nodes::constant(vp);
@@ -408,30 +409,55 @@ fn build_or_saop_from_vals(
             }
             continue;
         }
-        let h = pg_try(93, &[k[3], u64::from(typbyval), typlen as i64 as u64])?[0] as u32;
-        let entry = buckets.entry(h).or_default();
         let mut dup = false;
-        for &idx in entry.iter() {
-            if pg_try(
-                87,
-                &[
-                    0,
-                    elems[idx] as u64,
-                    k[3],
-                    u64::from(typbyval),
-                    typlen as i64 as u64,
-                ],
-            )?[0]
-                != 0
-            {
-                dup = true;
-                break;
+        if !use_map {
+            for (idx, &el) in elems.iter().enumerate() {
+                if !nulls[idx]
+                    && pg_try(
+                        87,
+                        &[
+                            0,
+                            el as u64,
+                            k[3],
+                            u64::from(typbyval),
+                            typlen as i64 as u64,
+                        ],
+                    )?[0]
+                        != 0
+                {
+                    dup = true;
+                    break;
+                }
             }
-        }
-        if !dup {
-            entry.push(elems.len());
-            elems.push(k[3] as usize);
-            nulls.push(false);
+            if !dup {
+                elems.push(k[3] as usize);
+                nulls.push(false);
+            }
+        } else {
+            let h = pg_try(93, &[k[3], u64::from(typbyval), typlen as i64 as u64])?[0] as u32;
+            let entry = buckets.entry(h).or_default();
+            for &idx in entry.iter() {
+                if pg_try(
+                    87,
+                    &[
+                        0,
+                        elems[idx] as u64,
+                        k[3],
+                        u64::from(typbyval),
+                        typlen as i64 as u64,
+                    ],
+                )?[0]
+                    != 0
+                {
+                    dup = true;
+                    break;
+                }
+            }
+            if !dup {
+                entry.push(elems.len());
+                elems.push(k[3] as usize);
+                nulls.push(false);
+            }
         }
     }
     let arr = pg_try(
@@ -525,7 +551,8 @@ fn build_key_filter_rs(
     array_type: u32,
     key_consts: &[u64],
 ) -> Result<u64, SiftError> {
-    let mut uniq = Vec::with_capacity(key_consts.len());
+    let mut uniq = sift_host::StackVec::<u64, 32>::with_capacity(key_consts.len());
+    let use_map = key_consts.len() > 16;
     let mut buckets: std::collections::HashMap<u32, Vec<usize>> = std::collections::HashMap::new();
     for &cp in key_consts {
         let k = nodes::constant(cp);
@@ -534,19 +561,32 @@ fn build_key_filter_rs(
         }
         let bv = ((k[2] >> 33) & 1) != 0;
         let len = ((k[2] >> 40) & 0xFFFF) as u16 as i16 as i64 as u64;
-        let h = pg_try(87, &[1, k[3], u64::from(bv), len])?[0] as u32;
-        let ent = buckets.entry(h).or_default();
         let mut dup = false;
-        for &idx in ent.iter() {
-            let uk = nodes::constant(uniq[idx]);
-            if pg_try(87, &[2, uk[3], k[3], u64::from(bv), len])?[0] != 0 {
-                dup = true;
-                break;
+        if !use_map {
+            for &ucp in uniq.iter() {
+                let uk = nodes::constant(ucp);
+                if pg_try(87, &[2, uk[3], k[3], u64::from(bv), len])?[0] != 0 {
+                    dup = true;
+                    break;
+                }
             }
-        }
-        if !dup {
-            ent.push(uniq.len());
-            uniq.push(cp);
+            if !dup {
+                uniq.push(cp);
+            }
+        } else {
+            let h = pg_try(87, &[1, k[3], u64::from(bv), len])?[0] as u32;
+            let ent = buckets.entry(h).or_default();
+            for &idx in ent.iter() {
+                let uk = nodes::constant(uniq[idx]);
+                if pg_try(87, &[2, uk[3], k[3], u64::from(bv), len])?[0] != 0 {
+                    dup = true;
+                    break;
+                }
+            }
+            if !dup {
+                ent.push(uniq.len());
+                uniq.push(cp);
+            }
         }
     }
     if uniq.is_empty() {

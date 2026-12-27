@@ -537,7 +537,26 @@ pub fn get_negator(opno: u32) -> Result<u32, SiftError> {
     r.u32s[0] = opno;
     Ok(r.execute(6)?.u64s[0] as u32)
 }
+sift_pg_base::pg_backend_local! {
+    static TYPE_LAYOUT_CACHE: core::cell::RefCell<[(u32, i16, bool, i8); 64]> =
+        const { core::cell::RefCell::new([(0, 0, false, 0); 64]) };
+}
 pub fn get_typlenbyvalalign(oid: u32) -> Result<(i16, bool, i8), SiftError> {
+    if oid != 0 && oid < 16384 {
+        let slot = (oid as usize) & 63;
+        if let Some(hit) = TYPE_LAYOUT_CACHE.with_borrow(|tbl| {
+            let e = tbl[slot];
+            (e.0 == oid).then_some((e.1, e.2, e.3))
+        }) {
+            return Ok(hit);
+        }
+        let mut r = requests::TypeLayout::default();
+        r.u32s[0] = oid;
+        let out = r.execute()?;
+        let val = (out.i32s[0] as i16, out.i32s[1] != 0, out.i32s[2] as i8);
+        TYPE_LAYOUT_CACHE.with_borrow_mut(|tbl| tbl[slot] = (oid, val.0, val.1, val.2));
+        return Ok(val);
+    }
     let mut r = requests::TypeLayout::default();
     r.u32s[0] = oid;
     let out = r.execute()?;
