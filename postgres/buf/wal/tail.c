@@ -46,7 +46,7 @@ typedef struct ChkKeyShared {
 	SiftParCommon	 common;
 	pg_atomic_uint32 next;
 	uint32			 nunits;
-	uint8			 units[FLEXIBLE_ARRAY_MEMBER];
+	uint8			 units[FLEXIBLE_ARRAY_MEMBER] pg_attribute_aligned(MAXIMUM_ALIGNOF);
 } ChkKeyShared;
 typedef struct TailPrefArg {
 	Relation		   rel;
