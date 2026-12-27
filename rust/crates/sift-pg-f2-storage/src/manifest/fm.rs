@@ -18,7 +18,7 @@ use crate::manifest::col_delta::{CSiftColDeltaChain, CSiftColDeltaLast};
 use crate::manifest::col_delta_idx::SiftCdGroupCellFn;
 use crate::manifest::col_delta_overlay::{CSiftColDeltaCollector, CSiftColDeltaPartMap};
 use crate::manifest::core_ext_vis::{
-    CSiftVisF2Guard, sift_rs_extlist_decode_page, sift_rs_extlist_fill_page,
+    CSiftVisF2Guard, sift_rs_extlist_decode_page, sift_rs_extlist_fill_page, sift_rs_vis_f2_part,
 };
 use crate::manifest::core_f2::Cf2Alloc;
 use crate::manifest::core_f2::{
@@ -603,21 +603,10 @@ pub(crate) unsafe fn sift_r3_vis_f2_desc_try(
             Ok(v) => v,
             Err(er) => return write_err_buf(err, &er),
         };
+        if let Err(er) = sift_rs_vis_f2_part(g, (&raw const e).cast(), d) {
+            return write_err_buf(err, &er);
+        }
         let gr = &mut *g;
-        let st = sift_r3_vis_f2_part_try(
-            index,
-            (&raw const e).cast(),
-            d,
-            &mut gr.part_id,
-            gr.key_lo.as_mut_ptr(),
-            &mut gr.part_gen,
-            &mut gr.dv_gen,
-            &mut gr.dv_blk,
-            &mut gr.dv_len,
-            &mut gr.moved,
-            err,
-        );
-        sift_pg_base::try_status!(st);
         let mut tv = CSiftPartTailView::none(false);
         match part_tail_read_chain_inner(index, &e, scan_ver, dr.part_gen, &mut tv) {
             Ok(found) => {
