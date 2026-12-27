@@ -116,18 +116,19 @@ unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result
         let nrows = unsafe { (*src).nrows };
         let mut n = 0u32;
         let st2 = unsafe {
-            sift_rs_scope_fill_expand(
-                b.sfill,
-                s as c_int,
-                members,
-                nulls,
-                nrows,
-                &mut b.srow,
-                &mut b.skey,
-                &mut b.scap,
-                &mut n,
-                &mut eb,
-            )
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_scope_fill_expand(
+                    b.sfill,
+                    s as c_int,
+                    members,
+                    nulls,
+                    nrows,
+                    &mut b.srow,
+                    &mut b.skey,
+                    &mut b.scap,
+                    &mut n,
+                )
+            })
         };
         check_host_st(st2, &eb)?;
         let sb = &mut *b.scopes[s];
@@ -502,8 +503,11 @@ pub(super) unsafe fn colb_begin(
         b.nscope = b.r.nscope;
         b.metagen = true;
         let mut eb = SiftErrBuf::zeroed();
-        let st =
-            unsafe { sift_rs_scope_fill_begin(b.index, b.cxt, b.share, &mut b.sfill, &mut eb) };
+        let st = unsafe {
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_scope_fill_begin(b.index, b.cxt, b.share, &mut b.sfill)
+            })
+        };
         check_host_st(st, &eb)?;
         b.fill = unsafe { sift_scope_fill_hook(b.sfill, b.fill, b.r.nconn).cast() };
         for s in 0..b.nscope {

@@ -30,7 +30,6 @@ use crate::f2::storage::root::stor_pg::{
     SiftF2StorReq, sql_err, st_fast, st_op, st_op_res, stor_mcxt_create, stor_mcxt_delete,
     stor_rel_att, stor_rel_info,
 };
-use crate::guard::host_try;
 use crate::host::sift_rs_col_sketch_validate;
 use crate::host::{CR3KllTarget, sift_rs_approx_quantile};
 use crate::host::{CSiftF2KllSec, sift_f2_kll_load, sift_f2_kll_merge_col, sift_f2_kll_type_ok};
@@ -453,19 +452,21 @@ unsafe fn kll_parts_sketch(
         0u64
     };
     let old = unsafe { sift_r3_mcxt_current() };
-    let mut mem = unsafe { core::mem::zeroed::<CMemTracker>() };
-    host_try(|eb| unsafe {
-        sift_rs_r3_mem_init(
-            &mut mem,
-            c"kll sketch".as_ptr(),
-            old,
-            false,
-            SIFT_BUDGET_WORK_MEM,
-            1,
-            1,
-            eb,
-        )
-    })?;
+    let mut mem = sift_pg_base::guard::host_out(
+        unsafe { core::mem::zeroed::<CMemTracker>() },
+        |output, eb| unsafe {
+            sift_rs_r3_mem_init(
+                output,
+                c"kll sketch".as_ptr(),
+                old,
+                false,
+                SIFT_BUDGET_WORK_MEM,
+                1,
+                1,
+                eb,
+            )
+        },
+    )?;
     let read_cx = unsafe { stor_mcxt_create(old, c"sift kll read".as_ptr(), 0)? };
     unsafe { sift_r3_mcxt_switch(read_cx) };
     let run = (|| -> Result<bool, SiftError> {
@@ -508,15 +509,15 @@ unsafe fn kll_parts_sketch(
             if tv.l0_head != INVALID_BLOCK_NUMBER {
                 let f = unsafe { sift_f2_rel(idx) };
                 let spec_ptr = unsafe { f.cast::<u8>().add(136) };
-                let mut rb: *mut CRowBuf = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    sift_r3_rowbuf_new_named(
-                        spec_ptr.cast(),
-                        c"sift f2 rowbuf".as_ptr(),
-                        &mut rb,
-                        eb,
-                    )
-                })?;
+                let rb: *mut CRowBuf =
+                    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                        sift_r3_rowbuf_new_named(
+                            spec_ptr.cast(),
+                            c"sift f2 rowbuf".as_ptr(),
+                            output,
+                            eb,
+                        )
+                    })?;
                 unsafe {
                     sift_l0_slab_read(
                         idx,
@@ -613,16 +614,16 @@ unsafe fn kll_parts_sketch(
                 }
                 let mut merged_ok = false;
                 if d.col_delta_blk == INVALID_BLOCK_NUMBER && seen {
-                    let mut part_p: *mut c_void = ptr::null_mut();
-                    host_try(|eb| unsafe {
-                        sift_r3_part_open_desc(
-                            idx,
-                            d as *const _ as *const CPartDesc,
-                            e.part_id as u32,
-                            &mut part_p,
-                            eb,
-                        )
-                    })?;
+                    let part_p: *mut c_void =
+                        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                            sift_r3_part_open_desc(
+                                idx,
+                                d as *const _ as *const CPartDesc,
+                                e.part_id as u32,
+                                output,
+                                eb,
+                            )
+                        })?;
                     let mut mr = SiftF2StorReq::default()
                         .with_i32s([5, 3])
                         .ptrs((

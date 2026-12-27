@@ -447,18 +447,19 @@ pub(crate) unsafe fn postw_add_status(
 ) -> SiftStatus {
     // SAFETY: delegates to Rust posting writer.
     unsafe {
-        sift_rs_pw_add(
-            (*w).rs,
-            w.cast::<c_void>(),
-            &raw const POSTW_HOST_OPS,
-            keys,
-            tf,
-            dl,
-            n,
-            pos,
-            poslen,
-            eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_pw_add(
+                (*w).rs,
+                w.cast::<c_void>(),
+                &raw const POSTW_HOST_OPS,
+                keys,
+                tf,
+                dl,
+                n,
+                pos,
+                poslen,
+            )
+        })
     }
 }
 
@@ -478,17 +479,18 @@ pub(crate) unsafe fn postw_add_source_status(
     unsafe {
         (*w).pos_cb = read;
         (*w).pos_arg = arg;
-        let st = sift_rs_pw_add_source(
-            (*w).rs,
-            w.cast::<c_void>(),
-            &raw const POSTW_HOST_OPS,
-            key,
-            tf,
-            dl,
-            prefix,
-            len,
-            eb,
-        );
+        let st = sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_pw_add_source(
+                (*w).rs,
+                w.cast::<c_void>(),
+                &raw const POSTW_HOST_OPS,
+                key,
+                tf,
+                dl,
+                prefix,
+                len,
+            )
+        });
         (*w).pos_cb = None;
         (*w).pos_arg = ptr::null_mut();
         st
@@ -561,16 +563,17 @@ pub(crate) unsafe fn postw_end_term_mem_status(
 ) -> SiftStatus {
     // SAFETY: delegates to Rust posting writer.
     unsafe {
-        sift_rs_pw_end_term_mem(
-            (*w).rs,
-            w.cast::<c_void>(),
-            &raw const POSTW_HOST_OPS,
-            info,
-            Some(postw_mem_alloc_cb),
-            mcxt,
-            out_blob,
-            eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_pw_end_term_mem(
+                (*w).rs,
+                w.cast::<c_void>(),
+                &raw const POSTW_HOST_OPS,
+                info,
+                Some(postw_mem_alloc_cb),
+                mcxt,
+                out_blob,
+            )
+        })
     }
 }
 

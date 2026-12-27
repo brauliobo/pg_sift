@@ -179,10 +179,10 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
         }
         inner?;
         unsafe { sift_rowbuf_free(rows.cast()) };
-        let mut nr: *mut CRowBuf = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_r3_rowbuf_new_named(spec, c"sift f2 rowbuf".as_ptr(), &mut nr, eb)
-        })?;
+        let nr: *mut CRowBuf =
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_r3_rowbuf_new_named(spec, c"sift f2 rowbuf".as_ptr(), output, eb)
+            })?;
         *new_rows_out = nr.cast();
         sift_mem_release_os(budget as usize);
         Ok(())
@@ -227,10 +227,10 @@ pub unsafe fn sift_r3_pa_write_setup_try(
         unsafe { st_op_res(7, &mut pr)? };
         let mut remap: *mut c_void = ptr::null_mut();
         if s0.i32s[4] != 0 {
-            let mut opart: *mut c_void = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_r3_part_open_desc(base.rel, part_ptr.cast(), part_id, &mut opart, eb)
-            })?;
+            let opart: *mut c_void =
+                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_r3_part_open_desc(base.rel, part_ptr.cast(), part_id, output, eb)
+                })?;
             let mut rmr = SiftF2StorReq::default()
                 .with_i32s([2])
                 .ptrs((base.rel, base.store, opart));
@@ -442,8 +442,9 @@ unsafe fn proj_read_open_inner(
     part_id: u32,
 ) -> Result<*mut SiftProjRead, SiftError> {
     let read = scope_alloc(size_of::<SiftProjRead>(), true)?.cast::<SiftProjRead>();
-    let mut part: *mut c_void = ptr::null_mut();
-    host_try(|eb| unsafe { sift_r3_part_open_desc(rel, d, part_id, &mut part, eb) })?;
+    let part: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_r3_part_open_desc(rel, d, part_id, output, eb)
+    })?;
     let mut gr = SiftF2DuReq::default().with_i32s([12]).ptrs((rel, part));
     unsafe { du_op_res(1, &mut gr)? };
     let dir = gr.p[1].cast::<CGranuleDesc>();
@@ -455,9 +456,8 @@ unsafe fn proj_read_open_inner(
             grows[g] = unsafe { (*dir.add(g)).nrows };
         }
         let mut dv_typed = ptr::null_mut();
-        let mut slen: u32 = 0;
-        host_try(|eb| unsafe {
-            sift_r3_dv_read_stream(rel, d, grows.as_ptr(), &mut slen, &mut dv_typed, eb)
+        let _: u32 = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+            sift_r3_dv_read_stream(rel, d, grows.as_ptr(), output, &mut dv_typed, eb)
         })?;
         dv = dv_typed.cast();
     }
@@ -679,14 +679,10 @@ unsafe fn proj_add_window(
             let (col, rp, mp, np) = (k as c_int, rows.as_ptr(), m as u16, cn[k].as_mut_ptr());
             if kind == SIFT_CELL_INT {
                 ci[k].resize(m, 0);
-                host_try(|eb| unsafe {
-                    sift_rs_granule_point_ints(v, col, rp, mp, ci[k].as_mut_ptr(), np, eb)
-                })?;
+                unsafe { sift_rs_granule_point_ints(v, col, rp, mp, ci[k].as_mut_ptr(), np) }?;
             } else if kind == SIFT_CELL_F8 {
                 cf[k].resize(m, 0.0);
-                host_try(|eb| unsafe {
-                    sift_rs_granule_point_f8(v, col, rp, mp, cf[k].as_mut_ptr(), np, eb)
-                })?;
+                unsafe { sift_rs_granule_point_f8(v, col, rp, mp, cf[k].as_mut_ptr(), np) }?;
             } else {
                 let z = CStrCell {
                     p: ptr::null(),
@@ -694,9 +690,7 @@ unsafe fn proj_add_window(
                     isnull: true,
                 };
                 cs[k].resize(m, z);
-                host_try(|eb| unsafe {
-                    sift_rs_granule_point_strs(v, col, rp, mp, cs[k].as_mut_ptr(), eb)
-                })?;
+                unsafe { sift_rs_granule_point_strs(v, col, rp, mp, cs[k].as_mut_ptr()) }?;
             }
         }
         let mut cells = vec![unsafe { core::mem::zeroed::<CCell>() }; nc];

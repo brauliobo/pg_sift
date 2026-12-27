@@ -79,7 +79,7 @@ pub unsafe fn dml_complete_spec_try(
         )?;
     } else {
         if nf {
-            host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
+            unsafe { sift_r3_stage_flush(rel) }?;
             unsafe { sift_tbl_rowlock_staged_flushed(rel, t) };
         }
         if unsafe { sift_tbl_check_publication(rel) } {

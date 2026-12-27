@@ -7,7 +7,7 @@ use core::ptr;
 
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COLOP_CONTAINS;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::src::SiftVecC;
@@ -463,7 +463,7 @@ struct DictCountState {
 ///
 /// # Safety
 /// All pointers must be valid.
-pub(crate) unsafe extern "C" fn sift_rs_f1_ktab_begin(
+pub(crate) unsafe fn sift_rs_f1_ktab_begin(
     stats: *mut c_void,
     cx: *mut HostMemCtx,
     cube: *mut c_void,
@@ -475,33 +475,30 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_ktab_begin(
         *const SiftSrcUnitC,
     ) -> bool,
     out_sink: *mut *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        unsafe { *out_sink = cube };
-        if cube.is_null() || !has_seg_hist {
-            return Ok(());
-        }
-        let leaf = unsafe { sift_rs_f1_cube_seg_leaf(cube) };
-        if leaf < 0 {
-            return Ok(());
-        }
-        let state = KtabState {
-            sink: SiftF1UnitSinkC {
-                offer: Some(offer_tramp),
-                arg: ptr::null_mut(),
-            },
-            cube: unsafe { (*cube.cast::<SiftF1UnitSinkC>()).arg.cast::<CubeState>() },
-            stats,
-            leaf,
-            answered: Vec::new(),
-            read: Vec::new(),
-        };
-        let raw = register_box(cx, state)?;
-        unsafe { (*raw).sink.arg = raw.cast() };
-        unsafe { *out_sink = raw.cast() };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    unsafe { *out_sink = cube };
+    if cube.is_null() || !has_seg_hist {
+        return Ok(());
+    }
+    let leaf = unsafe { sift_rs_f1_cube_seg_leaf(cube) };
+    if leaf < 0 {
+        return Ok(());
+    }
+    let state = KtabState {
+        sink: SiftF1UnitSinkC {
+            offer: Some(offer_tramp),
+            arg: ptr::null_mut(),
+        },
+        cube: unsafe { (*cube.cast::<SiftF1UnitSinkC>()).arg.cast::<CubeState>() },
+        stats,
+        leaf,
+        answered: Vec::new(),
+        read: Vec::new(),
+    };
+    let raw = register_box(cx, state)?;
+    unsafe { (*raw).sink.arg = raw.cast() };
+    unsafe { *out_sink = raw.cast() };
+    Ok(())
 }
 
 /// Executes `ktab_offer` in Rust.

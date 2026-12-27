@@ -588,11 +588,10 @@ unsafe fn lookup_raw_remap_inner(
                 any_dep = true;
                 let mut attr_ptr: *const c_void = ptr::null();
                 if !fk_null {
-                    let mut ent_ok = false;
-                    crate::guard::host_try(|eb| {
+                    let ent_ok = sift_pg_base::guard::host_out(false, |output, eb| {
                         // SAFETY: wraps `sift_derived_cache_entity` in `SIFT_HOST_TRY`.
                         unsafe {
-                            sift_r3_raw_cache_entity_try(cache, fk, &mut attr_ptr, &mut ent_ok, eb)
+                            sift_r3_raw_cache_entity_try(cache, fk, &mut attr_ptr, output, eb)
                         }
                     })?;
                     if !ent_ok {
@@ -696,8 +695,7 @@ unsafe fn lookup_raw_remap_inner(
                         gkey.null_mask |= 1u16 << d;
                     } else {
                         let mut code = 0u32;
-                        let mut iok = false;
-                        crate::guard::host_try(|eb| {
+                        let iok = sift_pg_base::guard::host_out(false, |output, eb| {
                             // SAFETY: wraps `intern_fn` in `SIFT_HOST_TRY`.
                             unsafe {
                                 sift_r3_raw_intern_try(
@@ -708,7 +706,7 @@ unsafe fn lookup_raw_remap_inner(
                                     out_len[oi],
                                     out_hash[oi],
                                     &mut code,
-                                    &mut iok,
+                                    output,
                                     eb,
                                 )
                             }

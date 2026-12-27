@@ -117,8 +117,7 @@ pub unsafe fn sift_rs_maint_vacuum_merge(
     let mut deferred = false;
     loop {
         let mut busy = 0u64;
-        let mut r = SIFT_STEP_IDLE;
-        host_try(|eb| {
+        let r = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
             // SAFETY: runs one VACUUM merge step.
             unsafe {
                 sift_maint_host_merge_next_try(
@@ -128,7 +127,7 @@ pub unsafe fn sift_rs_maint_vacuum_merge(
                     SIFT_GOAL_VACUUM,
                     false,
                     &mut busy,
-                    &mut r,
+                    output,
                     eb,
                 )
             }

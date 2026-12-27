@@ -489,15 +489,16 @@ pub unsafe fn sift_f2d_granule_point_ints_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::granule::core::sift_rs_granule_point_ints(
-            v.cast(),
-            col,
-            rows,
-            n,
-            vals,
-            isnull,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::granule::core::sift_rs_granule_point_ints(
+                v.cast(),
+                col,
+                rows,
+                n,
+                vals,
+                isnull,
+            )
+        })
     }
 }
 
@@ -511,14 +512,15 @@ pub unsafe fn sift_f2d_granule_point_strs_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::granule::codes::sift_rs_granule_point_strs(
-            v.cast(),
-            col,
-            rows,
-            n,
-            cells.cast(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::granule::codes::sift_rs_granule_point_strs(
+                v.cast(),
+                col,
+                rows,
+                n,
+                cells.cast(),
+            )
+        })
     }
 }
 

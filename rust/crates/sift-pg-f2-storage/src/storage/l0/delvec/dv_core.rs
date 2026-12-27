@@ -413,11 +413,13 @@ pub(crate) fn dv_walk_begin_impl(
         unsafe { sift_dvd_check_stream(w.bytes, w.len, part_gen, dv_gen, &mut w.base_len) };
     if why.is_null() && w.base_len < w.len {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut hz = unsafe { core::mem::zeroed::<CDvHorizon>() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_dv_horizon_open_try(&mut hz, eb) }
-        })?;
+        let hz = sift_pg_base::guard::host_out(
+            unsafe { core::mem::zeroed::<CDvHorizon>() },
+            |output, eb| {
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                unsafe { sift_r3_dv_horizon_open_try(output, eb) }
+            },
+        )?;
         // SAFETY: `w.bytes` has at least `CDvHeaderData` bytes.
         let ngranules = unsafe { (*w.bytes.cast::<CDvHeaderData>()).ngranules };
         why = dvd_read_tail_impl(

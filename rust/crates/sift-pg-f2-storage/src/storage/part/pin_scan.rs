@@ -279,13 +279,10 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
             if (ent.flags & EXC_CLS_LOADED) == 0 {
                 let gdir = pr.gdir.cast_const();
                 let mut tm = 0u16;
-                let mut fl = 0u8;
-                crate::guard::host_try(|eb| {
+                let fl = sift_pg_base::guard::host_out(0u8, |output, eb| {
                     // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                     unsafe {
-                        sift_f2d_part_classify_exc_try(
-                            rel, part, gdir, g, col, &mut tm, &mut fl, eb,
-                        )
+                        sift_f2d_part_classify_exc_try(rel, part, gdir, g, col, &mut tm, output, eb)
                     }
                 })?;
                 *ent = ExcClassEntry {
@@ -662,10 +659,9 @@ pub unsafe fn sift_rs_f2_pin_point(
     if !unsafe { (*pin_p).point_read } {
         // SAFETY: `pin_p` is valid.
         let (part, cx) = unsafe { ((*pin_p).part.cast::<c_void>(), (*pin_p).cx) };
-        let mut p: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
+        let p: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe { sift_f2d_point_dir_open_try(rel, part, cx, &mut p, eb) }
+            unsafe { sift_f2d_point_dir_open_try(rel, part, cx, output, eb) }
         })?;
         // SAFETY: updates `pin` fields and notifies pin cache.
         unsafe {

@@ -268,8 +268,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
     status_from_err(err, || {
         let fb = unsafe { &mut *(rs_ptr.cast::<FbScanState>()) };
         let mut epq_active = false;
-        let mut slot = ptr::null_mut();
-        host_try(|eb| unsafe {
+        let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
             bm25a_cscan_exec_leaf_try(
                 node,
                 0,
@@ -277,7 +276,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
                 fb_next_trampoline,
                 fb_epq_trampoline,
                 &mut epq_active,
-                &mut slot,
+                output,
                 eb,
             )
         })?;

@@ -391,7 +391,9 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                     sift_rs_granule_open_part(rel, tmp_part, rec, data_len, gd_ptr.cast(), &mut v)
                 })
             } else {
-                sift_rs_granule_open(rec, data_len, gd_ptr.cast(), &mut v, eb)
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_granule_open(rec, data_len, gd_ptr.cast(), &mut v)
+                })
             }
         })?;
         let empty_str = CStrCell {

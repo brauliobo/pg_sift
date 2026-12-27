@@ -218,10 +218,7 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         };
         changed += i32::from(hit);
     }
-    let mut feb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_stage_flush` returns `SiftStatus`.
-    let fst = unsafe { sift_r3_stage_flush(rel.raw(), &mut feb) };
-    check_st(fst, &feb)?;
+    unsafe { sift_r3_stage_flush(rel.raw()) }?;
     let _ = size_of::<CStageDel>();
     Ok(SqlRet::i32(changed))
 }

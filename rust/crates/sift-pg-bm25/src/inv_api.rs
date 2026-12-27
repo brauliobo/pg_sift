@@ -284,7 +284,7 @@ pub unsafe fn sift_inv_f21(b: *mut CSiftInvBuf, f21: bool) {
 /// `b` must be valid.
 pub unsafe fn sift_inv_fields(b: *mut CSiftInvBuf, nfields: c_int) {
     // SAFETY: delegates to Rust inv driver.
-    unsafe { checked_call(|eb| sift_rs_ib_fields((*b).rs, nfields, eb)) };
+    unsafe { crate::query_api::checked_result(|| sift_rs_ib_fields((*b).rs, nfields)) };
 }
 
 /// Sets captured INCLUDE attribute layout on `b` (`sift_inv_attrs`).
@@ -294,7 +294,7 @@ pub unsafe fn sift_inv_fields(b: *mut CSiftInvBuf, nfields: c_int) {
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_attrs(b: *mut CSiftInvBuf, layout: u16) {
     // SAFETY: delegates to Rust inv driver.
-    unsafe { checked_call(|eb| sift_rs_ib_attrs((*b).rs, layout, eb)) };
+    unsafe { crate::query_api::checked_result(|| sift_rs_ib_attrs((*b).rs, layout)) };
 }
 
 /// Parks `b` (`sift_inv_park`).
@@ -458,23 +458,24 @@ unsafe fn inv_add_common(
     // SAFETY: delegates to Rust inv driver.
     let st = unsafe {
         let f21 = sift_rs_ib_stat((*b).rs, 6) != 0;
-        sift_rs_ib_add(
-            (*b).rs,
-            b.cast(),
-            &INV_HOST_OPS,
-            tid_to_key(tid),
-            terms,
-            nterms,
-            dl,
-            attrs,
-            nulls,
-            resolve_first,
-            pool_max(),
-            pg_inv_run_docs_limit(),
-            pg_dict_max(f21),
-            &mut full,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_ib_add(
+                (*b).rs,
+                b.cast(),
+                &INV_HOST_OPS,
+                tid_to_key(tid),
+                terms,
+                nterms,
+                dl,
+                attrs,
+                nulls,
+                resolve_first,
+                pool_max(),
+                pg_inv_run_docs_limit(),
+                pg_dict_max(f21),
+                &mut full,
+            )
+        })
     };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_r3(st, &eb) };
@@ -585,7 +586,9 @@ unsafe fn inv_write_tracked_inner(
                         sift_segw_track(sw, progress, arg);
                         (*b).sw = sw;
                         (*b).bt = bt;
-                        st4 = sift_rs_ib_write((*b).rs, b.cast(), &INV_HOST_OPS, eb);
+                        st4 = sift_pg_base::guard::run_ffi(eb, || {
+                            sift_rs_ib_write((*b).rs, b.cast(), &INV_HOST_OPS)
+                        });
                         (*b).sw = ptr::null_mut();
                         (*b).bt = ptr::null_mut();
                     }
@@ -665,7 +668,9 @@ unsafe fn spill_to_inner(
             st1
         } else {
             (*b).io = &mut io;
-            let st2 = sift_rs_ib_spill((*b).rs, b.cast(), &INV_HOST_OPS, &mut meta, eb);
+            let st2 = sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_ib_spill((*b).rs, b.cast(), &INV_HOST_OPS, &mut meta)
+            });
             (*b).io = ptr::null_mut();
             if st2 != SiftStatus::Ok {
                 st2

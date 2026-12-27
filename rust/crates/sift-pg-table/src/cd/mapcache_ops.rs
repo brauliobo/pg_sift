@@ -16,7 +16,6 @@ use crate::cd::mapcache::{
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC};
-use sift_pg_base::guard::host_try;
 
 fn watch_ahead(from: &CSiftColDeltaWatch, s: &CSiftColDeltaWatch) -> bool {
     from.npages > s.npages
@@ -106,9 +105,8 @@ fn advance_slot(
     let mut settled_through = base_st;
     let mut own = false;
     let mut stmt_map: *mut c_void = ptr::null_mut();
-    let mut advanced = false;
     // SAFETY: runs watch read and collector merge directly in Rust.
-    host_try(|eb| unsafe {
+    let advanced = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
         mc_build_slot_rs(
             rel,
             entry,
@@ -140,7 +138,7 @@ fn advance_slot(
             &mut settled_through,
             &mut own,
             &mut stmt_map,
-            &mut advanced,
+            output,
             eb,
         )
     })?;

@@ -495,11 +495,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
         crate::host::sift_rs_f2_gcache_get(rel, store, pg.0, granule, &mut gb)?;
         (*loc).gb = gb;
         let mut dg = core::ptr::null();
-        crate::guard::host_try(|eb| {
-            crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
-                rel, pg.0, granule, &mut dg, eb,
-            )
-        })?;
+        { crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel, pg.0, granule, &mut dg) }?;
         if !dg.is_null() {
             let mut dead = false;
             crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_row_deleted(
@@ -599,10 +595,12 @@ pub(super) unsafe fn sift_f2s3_loc_stage_flush_if_try(
         sift_r3_stage_flush, sift_r3_stage_holds_in,
     };
     let mut holds = false;
-    let st = unsafe { sift_r3_stage_holds_in(rel, tid, tid, &mut holds, err) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_r3_stage_holds_in(rel, tid, tid, &mut holds))
+    };
     *staged_out = holds;
     if st == SiftStatus::Ok && holds {
-        return unsafe { sift_r3_stage_flush(rel, err) };
+        return unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_stage_flush(rel)) };
     }
     st
 }

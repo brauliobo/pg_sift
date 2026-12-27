@@ -9,11 +9,10 @@ use crate::store::store::rel_name;
 use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::collections::HashSet;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 
 use crate::common::{invariant_err, limit_err};
-use crate::ffi_guard;
 use crate::store::types::CSiftSegEntry;
 
 #[cfg(feature = "testing")]
@@ -70,7 +69,7 @@ unsafe extern "C" {
 /// # Safety
 /// `segs` must be readable for `nsegs` elements when `nsegs > 0`; `err` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_f1_check_dir_result(
+pub unsafe fn sift_rs_f1_check_dir_result(
     index: *mut HostRel,
     before_magic: u32,
     before_hwm: u32,
@@ -84,55 +83,52 @@ pub unsafe extern "C" fn sift_rs_f1_check_dir_result(
     nsegs: i32,
     limit: i32,
     max_fmt: u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if after_magic != before_magic
-            || after_hwm != before_hwm
-            || after_fl_head != before_fl_head
-            || after_next_gen < before_next_gen
-        {
+) -> Result<(), sift_host::SiftError> {
+    if after_magic != before_magic
+        || after_hwm != before_hwm
+        || after_fl_head != before_fl_head
+        || after_next_gen < before_next_gen
+    {
+        return Err(invariant_err(
+            "sift: invalid directory update: allocation state changed",
+        ));
+    }
+    if nsegs > limit {
+        return Err(limit_err(
+            format!(
+                "sift index \"{}\" cannot hold more than {limit} segments",
+                rel_name(index)
+            ),
+            "",
+            "Run sift.merge() on the index.",
+        ));
+    }
+    // SAFETY: caller guarantees `segs` holds `nsegs` readable entries.
+    let slice = unsafe { opt_slice(segs, nsegs.max(0) as usize) };
+    let mut seen = HashSet::with_capacity(slice.len());
+    for s in slice {
+        if s.kind < SiftSegKind::Immutable as u8 || s.kind > SiftSegKind::ValRun as u8 {
             return Err(invariant_err(
-                "sift: invalid directory update: allocation state changed",
+                "sift: invalid directory update: invalid segment kind",
             ));
         }
-        if nsegs > limit {
-            return Err(limit_err(
-                format!(
-                    "sift index \"{}\" cannot hold more than {limit} segments",
-                    rel_name(index)
-                ),
-                "",
-                "Run sift.merge() on the index.",
+        if s.generation == 0 || s.generation >= after_next_gen {
+            return Err(invariant_err(
+                "sift: invalid directory update: segment generation was not reserved",
             ));
         }
-        // SAFETY: caller guarantees `segs` holds `nsegs` readable entries.
-        let slice = unsafe { opt_slice(segs, nsegs.max(0) as usize) };
-        let mut seen = HashSet::with_capacity(slice.len());
-        for s in slice {
-            if s.kind < SiftSegKind::Immutable as u8 || s.kind > SiftSegKind::ValRun as u8 {
-                return Err(invariant_err(
-                    "sift: invalid directory update: invalid segment kind",
-                ));
-            }
-            if s.generation == 0 || s.generation >= after_next_gen {
-                return Err(invariant_err(
-                    "sift: invalid directory update: segment generation was not reserved",
-                ));
-            }
-            if s.format > max_fmt {
-                return Err(invariant_err(
-                    "sift: invalid directory update: unknown segment format",
-                ));
-            }
-            if !seen.insert(s.generation) {
-                return Err(invariant_err(
-                    "sift: invalid directory update: duplicate segment generation",
-                ));
-            }
+        if s.format > max_fmt {
+            return Err(invariant_err(
+                "sift: invalid directory update: unknown segment format",
+            ));
         }
-        Ok(())
-    })
+        if !seen.insert(s.generation) {
+            return Err(invariant_err(
+                "sift: invalid directory update: duplicate segment generation",
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Computes `seg_minor` for a directory segment entry (`store.c`).

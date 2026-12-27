@@ -117,8 +117,9 @@ pub unsafe fn sift_r3_f2_build_par(
         if staged {
             crate::guard::host_try(|eb| sift_r3_f2_build_fuse_begin(leader, eb))?;
         }
-        let mut ldr: *mut CParLeader = ptr::null_mut();
-        crate::guard::host_try(|eb| sift_r3_par_enter_try(is_conc, &mut ldr, eb))?;
+        let ldr: *mut CParLeader = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_r3_par_enter_try(is_conc, output, eb)
+        })?;
         let mut sort = CSortCoordinateData {
             is_worker: true,
             _pad: [0; 3],
@@ -410,8 +411,10 @@ pub unsafe fn sift_r3_f2_build_worker(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     run_status(err, || unsafe {
         let cx = sift_r3_mcxt_current();
-        let mut w: CParWorker = core::mem::zeroed();
-        crate::guard::host_try(|eb| sift_r3_par_worker_begin_try(&mut w, toc, eb))?;
+        let mut w: CParWorker =
+            sift_pg_base::guard::host_out(core::mem::zeroed(), |output, eb| {
+                sift_r3_par_worker_begin_try(output, toc, eb)
+            })?;
         let sh_ptr = w.shared.cast::<CF2BuildShared>();
         let sh = &mut *sh_ptr;
         let ranged = sh.staged;
@@ -494,9 +497,8 @@ pub unsafe fn sift_r3_f2_build_worker(
             } else {
                 ptr::null_mut()
             };
-            let mut reltuples = 0.0f64;
-            crate::guard::host_try(|eb| {
-                sift_r3_f2_build_scan(bs, w.info, pscan, false, sort_arg, &mut reltuples, eb)
+            let reltuples = sift_pg_base::guard::host_out(0.0f64, |output, eb| {
+                sift_r3_f2_build_scan(bs, w.info, pscan, false, sort_arg, output, eb)
             })?;
             if ranged && worker_stage_ready(sh, bs, &mut phase)? {
                 sift_r3_par_barrier_finish(&mut phase);

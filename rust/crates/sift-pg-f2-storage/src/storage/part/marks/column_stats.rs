@@ -398,10 +398,9 @@ pub unsafe fn sift_rs_part_col_stats(
         return Ok(());
     }
     let mut blob: *mut c_void = ptr::null_mut();
-    let mut len = 0u64;
-    crate::guard::host_try(|eb| {
+    let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
         // SAFETY: reads `SEC_COL_STATS` under SIFT_HOST_TRY.
-        unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_COL_STATS, &mut len, &mut blob, eb) }
+        unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_COL_STATS, output, &mut blob, eb) }
     })?;
     // SAFETY: `SiftPart.hdr` is `CPartHeaderData` at offset 0.
     let hdr = unsafe { &*part.cast::<CPartHeaderData>() };

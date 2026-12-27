@@ -121,15 +121,14 @@ fn encode_and_open(
     let desc_val = unsafe { desc.assume_init() };
     let mut view = MaybeUninit::<CGranuleView>::zeroed();
     // SAFETY: opens granule view over `raw` (moved into `EncodedGranule` with stable heap address).
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_granule_open(
             raw.as_ptr().cast(),
             desc_val.data_len,
             &desc_val,
             view.as_mut_ptr(),
-            eb,
         )
-    })?;
+    }?;
     // SAFETY: `view` initialized by `sift_rs_granule_open`.
     Ok(EncodedGranule {
         raw,
@@ -232,9 +231,7 @@ fn framed_case_failures(
                 }
             }
             // SAFETY: decodes point string cells.
-            host_try(|eb| unsafe {
-                sift_rs_granule_point_strs(v, 0, rows.as_ptr(), m as u16, po.as_mut_ptr(), eb)
-            })?;
+            unsafe { sift_rs_granule_point_strs(v, 0, rows.as_ptr(), m as u16, po.as_mut_ptr()) }?;
             for j in 0..m {
                 if !cell_same(&po[j], &ws[rows[j] as usize]) {
                     failures += 1;
@@ -259,7 +256,7 @@ fn framed_case_failures(
             let mut po = vec![0.0f64; m];
             let mut pn = vec![false; m];
             // SAFETY: decodes point f8 cells.
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_granule_point_f8(
                     v,
                     0,
@@ -267,9 +264,8 @@ fn framed_case_failures(
                     m as u16,
                     po.as_mut_ptr(),
                     pn.as_mut_ptr(),
-                    eb,
                 )
-            })?;
+            }?;
             for j in 0..m {
                 let ri = rows[j] as usize;
                 if pn[j] != wn[ri] || (!pn[j] && po[j].to_bits() != wf[ri].to_bits()) {
@@ -484,20 +480,16 @@ fn point_case_failures(
                 Ok(fail)
             }
             failures += if kind == 1 {
-                let p = |so, sp| {
-                    host_try(|eb| unsafe {
-                        sift_rs_granule_point_f8(v, 0, rows.as_ptr(), k as u16, so, sp, eb)
-                    })
+                let p = |so, sp| unsafe {
+                    sift_rs_granule_point_f8(v, 0, rows.as_ptr(), k as u16, so, sp)
                 };
                 let f = |fo, fp| unsafe { sift_rs_granule_f8(v, 0, fo, fp) };
                 cmp_points::<f64>(&rows, n, &mut sn, &mut fn_arr, p, f, |a, b| {
                     a.to_bits() == b.to_bits()
                 })?
             } else {
-                let p = |so, sp| {
-                    host_try(|eb| unsafe {
-                        sift_rs_granule_point_ints(v, 0, rows.as_ptr(), k as u16, so, sp, eb)
-                    })
+                let p = |so, sp| unsafe {
+                    sift_rs_granule_point_ints(v, 0, rows.as_ptr(), k as u16, so, sp)
                 };
                 let f = |fo, fp| unsafe { sift_rs_granule_ints(v, 0, fo, fp) };
                 cmp_points::<i64>(&rows, n, &mut sn, &mut fn_arr, p, f, |a, b| a == b)?
@@ -511,9 +503,7 @@ fn point_case_failures(
             let mut so = vec![empty; k.max(1)];
             let mut fo = vec![empty; n];
             // SAFETY: decodes point and full str column.
-            host_try(|eb| unsafe {
-                sift_rs_granule_point_strs(v, 0, rows.as_ptr(), k as u16, so.as_mut_ptr(), eb)
-            })?;
+            unsafe { sift_rs_granule_point_strs(v, 0, rows.as_ptr(), k as u16, so.as_mut_ptr()) }?;
             unsafe { sift_rs_granule_strs_range(v, 0, 0, n as c_int, true, fo.as_mut_ptr()) }?;
             for j in 0..k {
                 if !cell_same(&so[j], &fo[rows[j] as usize]) {

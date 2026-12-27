@@ -350,21 +350,11 @@ pub unsafe fn sift_rs_cddir_xlog_append(
         };
         unsafe { sift_f2_pg_xlog_finish_try(&mut x) }?;
     } else {
-        let mut dummy_pid = 0u32;
-        crate::guard::host_try(|eb| {
+        sift_pg_base::guard::host_out(0u32, |output, eb| {
             // SAFETY: host callback performs CDDIR WAL insert inside `SIFT_HOST_TRY`.
             unsafe {
                 sift_r3_cdxl_cddir_append_try(
-                    rel,
-                    dbuf,
-                    tbuf,
-                    rec,
-                    newhdr,
-                    ents,
-                    cov,
-                    ncov,
-                    &mut dummy_pid,
-                    eb,
+                    rel, dbuf, tbuf, rec, newhdr, ents, cov, ncov, output, eb,
                 )
             }
         })?;

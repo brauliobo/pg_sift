@@ -279,17 +279,14 @@ pub unsafe extern "C" fn sift_rs_pipe_run_pure(
 /// PG main-thread pipeline run (`sift_agg_pipe_run`).
 ///
 /// # Safety
-/// `pipe`, `fact`, `bs`, and `err` satisfy C-ABI contracts.
-pub unsafe extern "C" fn sift_rs_pipe_run_pg(
+/// `pipe`, `fact`, `bs` satisfy C-ABI contracts.
+pub unsafe fn sift_rs_pipe_run_pg(
     pipe: *mut CSiftAggPipe,
     fact: *const c_void,
     bs: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut host = PipeBridge::new(pipe, true);
-        run_pipe(&mut host, fact as usize, bs as usize)
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut host = PipeBridge::new(pipe, true);
+    run_pipe(&mut host, fact as usize, bs as usize)
 }
 
 /// PG main-thread unmatched dimension run (`sift_agg_pipe_unmatched`).

@@ -11,7 +11,6 @@ use sift_col_am::dispatch::{
 
 use crate::common::SIFT_META_QUARANTINED;
 use crate::ffi_guard;
-use sift_pg_base::guard::host_try;
 
 static DEFAULT_CLASS_PRESENT: AtomicI8 = AtomicI8::new(-1);
 
@@ -148,10 +147,9 @@ pub unsafe fn sift_rs_col_route_ambuild(
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe { sift_r3_col_ops_check_build_try(ops, heap, index, eb) }
     })?;
-    let mut res: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let res: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_col_ambuild_run_try(ops, heap, index, info, &mut res, eb) }
+        unsafe { sift_r3_col_ambuild_run_try(ops, heap, index, info, output, eb) }
     })?;
     // SAFETY: caller provides writable `out_res`.
     unsafe { *out_res = res };
@@ -334,11 +332,11 @@ pub unsafe fn sift_rs_col_route_ambuildphasename(
     for ops in [&raw const sift_col_v2_ops, &raw const sift_col_f1_ops] {
         // SAFETY: `ops` points to a static `SiftColFormatOps` table.
         if phase >= unsafe { sift_r3_col_ops_first_build_phase(ops) } {
-            let mut name: *mut c_char = ptr::null_mut();
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe {
-                sift_r3_col_ops_buildphasename_try(ops, phase, &mut name, eb)
-            })?;
+            let name: *mut c_char =
+                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_r3_col_ops_buildphasename_try(ops, phase, output, eb)
+                })?;
             // SAFETY: caller provides writable `out`.
             unsafe { *out = name };
             return Ok(());
@@ -359,8 +357,7 @@ pub unsafe fn sift_rs_col_route_ambeginscan(
     norderbys: c_int,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut scan: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let scan: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe {
             sift_r3_col_ambeginscan_run_try(
@@ -368,7 +365,7 @@ pub unsafe fn sift_rs_col_route_ambeginscan(
                 nkeys,
                 norderbys,
                 SIFT_META_QUARANTINED,
-                &mut scan,
+                output,
                 eb,
             )
         }

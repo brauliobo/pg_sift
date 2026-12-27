@@ -207,9 +207,9 @@ pub unsafe fn sift_f2_inspect_free(rel: *mut sift_abi::HostRel) -> CSiftF2Free {
 }
 
 pub(crate) fn col_meta_read(rel: *mut sift_abi::HostRel) -> Result<SiftColMetaPageData, SiftError> {
-    let mut m = SiftColMetaPageData::default();
-    host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut m, eb) })?;
-    Ok(m)
+    sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
+        sift_f2_pg_col_meta_read_try(rel, output, eb)
+    })
 }
 
 pub(crate) fn inspect_partitions_with<F>(
@@ -322,8 +322,9 @@ pub unsafe extern "C" fn sift_f2_quarantine_info(
 ) -> bool {
     pg_call_res(index, || {
         let mut m = SiftColMetaPageData::default();
-        let mut ok = false;
-        host_try(|eb| unsafe { sift_f2i_pg_col_meta_read_now_try(index, &mut m, &mut ok, eb) })?;
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_f2i_pg_col_meta_read_now_try(index, &mut m, output, eb)
+        })?;
         if !ok {
             return Ok(false);
         }

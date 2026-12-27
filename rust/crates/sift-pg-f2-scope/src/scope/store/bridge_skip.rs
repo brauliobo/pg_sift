@@ -241,10 +241,9 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_pin(
             unsafe { sift_f2b_hook_bridge_register_cbs() };
         }
         let mut lock_rel = 0u64;
-        let mut subxid = 0u32;
-        crate::guard::host_try(|eb| {
+        let subxid = sift_pg_base::guard::host_out(0u32, |output, eb| {
             // SAFETY: touches xact and pins vacuum horizon inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_bridge_pin_rel(rel, &mut lock_rel, &mut subxid, eb) }
+            unsafe { sift_f2b_hook_bridge_pin_rel(rel, &mut lock_rel, output, eb) }
         })?;
         SKIP_LIST.with(|cell| {
             if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key) {

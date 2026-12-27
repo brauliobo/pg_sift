@@ -135,19 +135,20 @@ pub unsafe fn sift_runs_cuts(
                     ));
                 }
                 crate::try_status!(pg_spool_rewind(pool, &mut eb));
-                crate::try_status!(sift_rs_r3_runs_cuts(
-                    ios,
-                    nruns,
-                    min_bytes,
-                    target,
-                    offsets,
-                    (*plan).cuts,
-                    &mut ncuts,
-                    &mut samples,
-                    &mut comparisons,
-                    &mut live,
-                    &mut eb,
-                ));
+                crate::try_status!(sift_pg_base::guard::run_ffi(&mut eb, || {
+                    sift_rs_r3_runs_cuts(
+                        ios,
+                        nruns,
+                        min_bytes,
+                        target,
+                        offsets,
+                        (*plan).cuts,
+                        &mut ncuts,
+                        &mut samples,
+                        &mut comparisons,
+                        &mut live,
+                    )
+                }));
                 #[cfg(feature = "testing")]
                 let merge_peak = {
                     (*plan).samples = samples;
@@ -271,7 +272,9 @@ pub unsafe fn sift_runs_write_range(
                     &mut rd,
                     &mut eb,
                 ));
-                crate::try_status!(sift_rs_r3_runs_seek_range(rd, nruns, starts, lo, &mut eb));
+                crate::try_status!(sift_pg_base::guard::run_ffi(&mut eb, || {
+                    sift_rs_r3_runs_seek_range(rd, nruns, starts, lo)
+                }));
                 let mut mo = MaybeUninit::<CMergeOut>::zeroed().assume_init();
                 mo.sw = rw.cast();
                 mo.budget = budget;

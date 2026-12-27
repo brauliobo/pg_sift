@@ -149,10 +149,9 @@ pub unsafe fn sift_rs_maint_inputs(
     let mut total_bytes = 0u64;
     for (i, seg) in sl.iter().enumerate() {
         let mut ext_p: *const CSiftExtent = ptr::null();
-        let mut k: c_int = 0;
-        host_try(|eb| {
+        let k: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: reads immutable segment extents.
-            unsafe { sift_maint_host_imm_extents_try(index, seg, &mut ext_p, &mut k, eb) }
+            unsafe { sift_maint_host_imm_extents_try(index, seg, &mut ext_p, output, eb) }
         })?;
         // SAFETY: `ext_p` holds `k` extents.
         let exts = unsafe { opt_slice(ext_p, k.max(0) as usize) };
@@ -193,11 +192,10 @@ unsafe fn promote_sealed_inner(
     let mut n = 0;
     while n < limit {
         let mut busy = 0u64;
-        let mut res = SIFT_STEP_IDLE;
-        host_try(|eb| {
+        let res = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
             // SAFETY: invokes `ops->promote_next`.
             unsafe {
-                sift_maint_host_promote_next_try(ops, index, propagate, &mut busy, &mut res, eb)
+                sift_maint_host_promote_next_try(ops, index, propagate, &mut busy, output, eb)
             }
         })?;
         if res != SIFT_STEP_DONE {
@@ -227,12 +225,10 @@ pub struct DirSnapInfo {
 
 /// Reads F1 directory snapshot summary fields under `SIFT_HOST_TRY`.
 pub unsafe fn read_dir_snap_info(index: *mut sift_abi::HostRel) -> Result<DirSnapInfo, SiftError> {
-    let mut s = DirSnapInfo::default();
-    host_try(|eb| {
+    sift_pg_base::guard::host_out(DirSnapInfo::default(), |output, eb| {
         // SAFETY: reads directory snapshot summary from host.
-        unsafe { sift_maint_host_dir_snap_info_try(index, &mut s, eb) }
-    })?;
-    Ok(s)
+        unsafe { sift_maint_host_dir_snap_info_try(index, output, eb) }
+    })
 }
 
 unsafe fn with_step_lock_progress<R>(
@@ -283,10 +279,9 @@ unsafe fn make_room_locked_inner(
             return Ok(true);
         }
         let mut busy = 0u64;
-        let mut r = SIFT_STEP_IDLE;
-        host_try(|eb| {
+        let mut r = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
             // SAFETY: attempts promotion first.
-            unsafe { sift_maint_host_promote_next_try(ops, index, false, &mut busy, &mut r, eb) }
+            unsafe { sift_maint_host_promote_next_try(ops, index, false, &mut busy, output, eb) }
         })?;
         if r == SIFT_STEP_IDLE {
             host_try(|eb| {

@@ -291,18 +291,18 @@ fn p1_summary_begin_impl(
         if f.spec.preagg && !f.spec.preagg_decl.is_null() {
             sum.preagg_cap = SIFT_P1_PREAGG_SAMPLES.min(256usize.max(budget / 256)) as u32;
             sum.preagg_mem_cap = (32 * 1024usize).max((8 * 1024 * 1024usize).min(budget / 16));
-            let mut rb_out: *mut CRowBuf = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_rowbuf_new_named(
-                        &f.spec,
-                        c"sift p1 preagg sample".as_ptr(),
-                        &mut rb_out,
-                        eb,
-                    )
-                }
-            })?;
+            let rb_out: *mut CRowBuf =
+                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                    unsafe {
+                        sift_r3_rowbuf_new_named(
+                            &f.spec,
+                            c"sift p1 preagg sample".as_ptr(),
+                            output,
+                            eb,
+                        )
+                    }
+                })?;
             sum.preagg_rb = rb_out;
         }
         Ok(sum_ptr)

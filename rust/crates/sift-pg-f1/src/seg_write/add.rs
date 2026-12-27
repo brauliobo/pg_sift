@@ -122,12 +122,10 @@ pub(super) unsafe fn init_writer_sub_tracker(
     w: &ColSegWriter,
     name: &'static core::ffi::CStr,
 ) -> Result<SiftMemTrackerC, SiftError> {
-    let mut mt = SiftMemTrackerC::default();
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(SiftMemTrackerC::default(), |output, eb| {
         // SAFETY: initializes sub-tracker over `w.scxt`.
-        unsafe { sift_r3_mem_init_sub(&mut mt, name.as_ptr(), w.scxt, w.tracker.budget, eb) }
-    })?;
-    Ok(mt)
+        unsafe { sift_r3_mem_init_sub(output, name.as_ptr(), w.scxt, w.tracker.budget, eb) }
+    })
 }
 
 unsafe fn add_points(

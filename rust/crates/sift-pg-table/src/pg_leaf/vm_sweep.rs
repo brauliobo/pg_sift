@@ -545,8 +545,7 @@ pub unsafe fn vm_io_try(
         10 => {
             let mut vb = 0i32;
             let mut pg = ptr::null_mut::<u8>();
-            let mut ok = false;
-            host_try(|eb| unsafe {
+            let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
                 sift_f2_pg_vm_op_try(
                     rel,
                     7,
@@ -559,7 +558,7 @@ pub unsafe fn vm_io_try(
                     ptr::null(),
                     ptr::null(),
                     ptr::null_mut(),
-                    &mut ok,
+                    output,
                     eb,
                 )
             })?;
@@ -642,8 +641,7 @@ pub unsafe fn vm_io_try(
                 if (io.u0 & (1u32 << i)) == 0 {
                     continue;
                 }
-                let mut got = false;
-                host_try(|eb| unsafe {
+                let got = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
                     sift_f2_pg_vm_op_try(
                         rel,
                         8,
@@ -656,7 +654,7 @@ pub unsafe fn vm_io_try(
                         ptr::null(),
                         ptr::null(),
                         ptr::null_mut(),
-                        &mut got,
+                        output,
                         eb,
                     )
                 })?;

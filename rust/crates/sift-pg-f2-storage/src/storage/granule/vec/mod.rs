@@ -292,7 +292,7 @@ fn cursor_ints(
     let rs = unsafe { sift_cc_rs_handle(cur.cc) };
     let st = if k1 - k0 == cur.chunk.nnonnull {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rs_cc_decode(rs, out, &mut eb) }
+        unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_cc_decode(rs, out)) }
     } else {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
         unsafe { sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, out, &mut eb) }

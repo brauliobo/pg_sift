@@ -564,10 +564,9 @@ pub(crate) unsafe fn sift_rs_f1_tomb_each_next(
             })?;
         }
         let mut chunk: *const c_void = ptr::null();
-        let mut n = 0u32;
-        host_try(|eb| {
+        let n = host_out(0u32, |output, eb| {
             // SAFETY: reads next chunk from cursor.
-            unsafe { sift_f1lt_srun_cur_chunk_try(&mut it.cur, &mut n, &mut chunk, eb) }
+            unsafe { sift_f1lt_srun_cur_chunk_try(&mut it.cur, output, &mut chunk, eb) }
         })?;
         if !chunk.is_null() {
             // SAFETY: emits run chunk.

@@ -3,14 +3,12 @@
 
 use core::ffi::c_int;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_compact::compact_exec::{FilterRowOutcome, classify_filter_row};
 
 use crate::f2::storage::abi::base::{CDvXmaxEntry, CPendDelRec};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::xform_ops::pg_dup_array;
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 
 /// C-ABI mirror of `SiftCompactDeletes` (`adopt.h`, 16 bytes).
@@ -62,38 +60,35 @@ const _: () = assert!(core::mem::size_of::<CSiftCompactDeletes>() == 16);
 ///
 /// # Safety
 /// `to` and `r` must be non-null.
-pub(crate) unsafe extern "C" fn sift_rs_par_res_add(
+pub(crate) unsafe fn sift_rs_par_res_add(
     to: *mut CSiftCompactResult,
     r: *const CSiftCompactResult,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if to.is_null() || r.is_null() {
-            return Err(invalid_err("null par_res_add arg"));
-        }
-        // SAFETY: `to` and `r` non-null.
-        let (dst, src) = unsafe { (&mut *to, &*r) };
-        if dst.new_gen == 0 {
-            dst.new_gen = src.new_gen;
-        }
-        for (d, s) in [
-            (&mut dst.rows_in, src.rows_in),
-            (&mut dst.rows_out, src.rows_out),
-            (&mut dst.dead_dropped, src.dead_dropped),
-            (&mut dst.aborted_dropped, src.aborted_dropped),
-            (&mut dst.frozen, src.frozen),
-            (&mut dst.granules_copied, src.granules_copied),
-            (&mut dst.granules_written, src.granules_written),
-            (&mut dst.bytes_out, src.bytes_out),
-            (&mut dst.dict_cols_remapped, src.dict_cols_remapped),
-            (&mut dst.dict_codes_remapped, src.dict_codes_remapped),
-        ] {
-            *d += s;
-        }
-        dst.stripped = dst.stripped.max(src.stripped);
-        dst.writer_bytes = dst.writer_bytes.max(src.writer_bytes);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if to.is_null() || r.is_null() {
+        return Err(invalid_err("null par_res_add arg"));
+    }
+    // SAFETY: `to` and `r` non-null.
+    let (dst, src) = unsafe { (&mut *to, &*r) };
+    if dst.new_gen == 0 {
+        dst.new_gen = src.new_gen;
+    }
+    for (d, s) in [
+        (&mut dst.rows_in, src.rows_in),
+        (&mut dst.rows_out, src.rows_out),
+        (&mut dst.dead_dropped, src.dead_dropped),
+        (&mut dst.aborted_dropped, src.aborted_dropped),
+        (&mut dst.frozen, src.frozen),
+        (&mut dst.granules_copied, src.granules_copied),
+        (&mut dst.granules_written, src.granules_written),
+        (&mut dst.bytes_out, src.bytes_out),
+        (&mut dst.dict_cols_remapped, src.dict_cols_remapped),
+        (&mut dst.dict_codes_remapped, src.dict_codes_remapped),
+    ] {
+        *d += s;
+    }
+    dst.stripped = dst.stripped.max(src.stripped);
+    dst.writer_bytes = dst.writer_bytes.max(src.writer_bytes);
+    Ok(())
 }
 
 /* ---- 3. compact/compact.c ---- */

@@ -168,10 +168,9 @@ pub unsafe fn sift_rs_upgrade_table(
     upgraded_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::zeroed();
-    let mut rel: *mut HostRel = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let rel: *mut HostRel = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: opens target relation under AccessExclusiveLock with ACL_MAINTAIN.
-        unsafe { upg_open_try(relid, &mut rel, eb) }
+        unsafe { upg_open_try(relid, output, eb) }
     })?;
     let mut peek = CR3MetaPeek::default();
     unsafe { upg_peek_try(rel, &mut peek) }?;

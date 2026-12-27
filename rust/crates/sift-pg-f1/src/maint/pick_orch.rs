@@ -15,7 +15,6 @@ use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
 use crate::core::SiftCZoneC;
-use crate::guard::host_try;
 use crate::maint::pick::{
     KeySpanC, SbSpansC, sift_rs_maint_merge_settled, sift_rs_maint_share_superblock,
     sift_rs_maint_span_cover, sift_rs_maint_spans_apart,
@@ -128,7 +127,7 @@ pub(crate) unsafe fn sift_rs_maint_seg_key_range(
     let (mut lo, mut hi) = (i64::MAX, i64::MIN);
     for u in 0..nsb {
         let mut z: SiftCZoneC = unsafe { MaybeUninit::zeroed().assume_init() };
-        host_try(|eb| unsafe { sift_rs_cseg_zone(seg, leaf, u, &mut z, eb) })?;
+        unsafe { sift_rs_cseg_zone(seg, leaf, u, &mut z) }?;
         if z.nvals != 0 {
             lo = lo.min(z.min);
             hi = hi.max(z.max);
@@ -261,7 +260,7 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
         out_ev.units += u64::from(nsb);
         for u in 0..nsb {
             let mut z: SiftCZoneC = unsafe { MaybeUninit::zeroed().assume_init() };
-            host_try(|eb| unsafe { sift_rs_cseg_zone(seg, cut_leaf, u, &mut z, eb) })?;
+            unsafe { sift_rs_cseg_zone(seg, cut_leaf, u, &mut z) }?;
             if z.nvals != 0 {
                 sp.push(KeySpanC {
                     lo: z.min,

@@ -229,15 +229,16 @@ pub(crate) unsafe fn keyspool_add_status(
 ) -> SiftStatus {
     let st = unsafe {
         let mut ctx = KsCtx::spool_only((*ks).sp);
-        sift_rs_ks_add(
-            (&raw mut ctx).cast::<c_void>(),
-            &KS_OPS,
-            keys,
-            n,
-            &raw mut (*ks).last,
-            &raw mut (*ks).maxoff,
-            eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_ks_add(
+                (&raw mut ctx).cast::<c_void>(),
+                &KS_OPS,
+                keys,
+                n,
+                &raw mut (*ks).last,
+                &raw mut (*ks).maxoff,
+            )
+        })
     };
     if st == SiftStatus::Ok {
         unsafe { (*ks).n = (*ks).n.wrapping_add(n) };
@@ -252,13 +253,14 @@ pub(crate) unsafe fn keyspool_read_status(
 ) -> SiftStatus {
     let st = unsafe {
         let mut ctx = KsCtx::spool_only((*ks).sp);
-        sift_rs_ks_read_open(
-            (&raw mut ctx).cast::<c_void>(),
-            &KS_OPS,
-            (*ks).n,
-            &raw mut (*r).rs,
-            eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_ks_read_open(
+                (&raw mut ctx).cast::<c_void>(),
+                &KS_OPS,
+                (*ks).n,
+                &raw mut (*r).rs,
+            )
+        })
     };
     if st == SiftStatus::Ok {
         unsafe {
@@ -284,15 +286,16 @@ pub(crate) unsafe fn keyspool_group_status(
     let mut k = 0u32;
     crate::try_status!(unsafe {
         let mut ctx = KsCtx::spool_only((*r).sp);
-        sift_rs_ks_read_group(
-            rs,
-            (&raw mut ctx).cast::<c_void>(),
-            &KS_OPS,
-            keys,
-            SIFT_GRP_MAXTIDS as u32,
-            &mut k,
-            eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_ks_read_group(
+                rs,
+                (&raw mut ctx).cast::<c_void>(),
+                &KS_OPS,
+                keys,
+                SIFT_GRP_MAXTIDS as u32,
+                &mut k,
+            )
+        })
     });
     if k == 0 {
         unsafe {
@@ -320,17 +323,18 @@ pub(crate) unsafe fn keyspool_encode_list_status(
             tf_restarts,
             out_restarts,
         };
-        sift_rs_ks_encode_list(
-            (&raw mut ctx).cast::<c_void>(),
-            &KS_OPS,
-            (*ks).n,
-            (*ks).maxoff,
-            !sw.is_null(),
-            !tf_restarts.is_null(),
-            !out_restarts.is_null(),
-            len_out,
-            eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_ks_encode_list(
+                (&raw mut ctx).cast::<c_void>(),
+                &KS_OPS,
+                (*ks).n,
+                (*ks).maxoff,
+                !sw.is_null(),
+                !tf_restarts.is_null(),
+                !out_restarts.is_null(),
+                len_out,
+            )
+        })
     }
 }
 
@@ -429,17 +433,18 @@ pub(super) unsafe fn post_positions_rs(
     };
     // SAFETY: `cache`, `c`, `out`, and `err` are valid.
     unsafe {
-        sift_rs_pos_get(
-            cache,
-            c,
-            &POS_IO_OPS,
-            &view.meta,
-            view.inline_pos,
-            rank,
-            Some(posbuf_reserve_cb),
-            out.cast::<c_void>(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_pos_get(
+                cache,
+                c,
+                &POS_IO_OPS,
+                &view.meta,
+                view.inline_pos,
+                rank,
+                Some(posbuf_reserve_cb),
+                out.cast::<c_void>(),
+            )
+        })
     }
 }
 
@@ -501,7 +506,11 @@ pub unsafe extern "C" fn sift_post_pos_next(r: *mut CSiftPosReader, len: *mut u3
     let mut rec: *const u8 = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `r` and `len` are valid.
-    let st = unsafe { sift_rs_pr_next((*r).rs, (*r).c, &POS_IO_OPS, &mut rec, len, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_pr_next((*r).rs, (*r).c, &POS_IO_OPS, &mut rec, len)
+        })
+    };
     // SAFETY: zero live `Drop` locals.
     unsafe { raise_r3_if_err(st, &eb) };
     rec
@@ -519,8 +528,11 @@ pub(crate) unsafe fn sift_post_pos_record(
     let mut rec: *const u8 = ptr::null();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `r` and `len` are valid.
-    let st =
-        unsafe { sift_rs_pr_record((*r).rs, (*r).c, &POS_IO_OPS, rank, &mut rec, len, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_pr_record((*r).rs, (*r).c, &POS_IO_OPS, rank, &mut rec, len)
+        })
+    };
     // SAFETY: zero live `Drop` locals.
     unsafe { raise_r3_if_err(st, &eb) };
     rec
@@ -534,7 +546,11 @@ pub(crate) unsafe extern "C" fn sift_post_pos_ckpt_ok(r: *mut CSiftPosReader, ra
     let mut ok = false;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `r` is valid.
-    let st = unsafe { sift_rs_pr_ckpt_ok((*r).rs, (*r).c, &POS_IO_OPS, rank, &mut ok, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_pr_ckpt_ok((*r).rs, (*r).c, &POS_IO_OPS, rank, &mut ok)
+        })
+    };
     // SAFETY: zero live `Drop` locals.
     unsafe { raise_r3_if_err(st, &eb) };
     ok

@@ -231,15 +231,8 @@ pub(crate) unsafe fn quarantine_peek_inner(
     if p.blocks == 0 {
         return Ok(p);
     }
-    let mut dummy_lag = 0u64;
-    crate::guard::host_try(|eb| unsafe {
-        sift_f2_pg_horizon_try(
-            rel,
-            &mut p.horizon,
-            &mut p.vacuum_reading,
-            &mut dummy_lag,
-            eb,
-        )
+    sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
+        sift_f2_pg_horizon_try(rel, &mut p.horizon, &mut p.vacuum_reading, output, eb)
     })?;
     p.feedback_horizon = sift_f2_pg_feedback_horizon();
     p.standby_horizon = if sift_f2_pg_standby_streams() {

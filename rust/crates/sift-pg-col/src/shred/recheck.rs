@@ -5,7 +5,6 @@
 //! `errsave`, `format_type_be`, and `JsonbToCString` to tiny `SIFT_HOST_TRY`
 //! hooks.
 
-use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID};
@@ -93,10 +92,9 @@ unsafe fn save_error(
     let mut buf = Vec::with_capacity(msg.len() + 1);
     buf.extend_from_slice(msg.as_bytes());
     buf.push(0);
-    let mut edata: *mut c_void = ptr::null_mut();
     // SAFETY: `sift_r3_recheck_save_error` saves ErrorData in `rc.err_cx`.
-    host_try(|eb| unsafe {
-        sift_r3_recheck_save_error(rc.err_cx, code_tag, buf.as_ptr().cast(), &mut edata, eb)
+    let edata: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_r3_recheck_save_error(rc.err_cx, code_tag, buf.as_ptr().cast(), output, eb)
     })?;
     // SAFETY: `rc` is valid.
     unsafe { keep_error(rc, edata) };
@@ -114,11 +112,10 @@ unsafe fn convert(
     let mut ok = false;
     let mut ival = 0i64;
     let mut fval = 0.0f64;
-    let mut edata: *mut c_void = ptr::null_mut();
     // SAFETY: calls `InputFunctionCallSafe` in `rc.err_cx` and frees `text`.
-    host_try(|eb| unsafe {
+    let edata: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         sift_r3_recheck_input_call_safe(
-            rc.in_fns, col, ty, rc.err_cx, text, &mut ok, &mut ival, &mut fval, &mut edata, eb,
+            rc.in_fns, col, ty, rc.err_cx, text, &mut ok, &mut ival, &mut fval, output, eb,
         )
     })?;
     if !ok {
@@ -147,9 +144,10 @@ unsafe fn convert(
 }
 
 unsafe fn format_type_string(to: u32) -> Result<String, SiftError> {
-    let mut raw: *mut c_char = ptr::null_mut();
     // SAFETY: `sift_r3_recheck_format_type` wraps `format_type_be`.
-    host_try(|eb| unsafe { sift_r3_recheck_format_type(to, &mut raw, eb) })?;
+    let raw: *mut c_char = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_r3_recheck_format_type(to, output, eb)
+    })?;
     // SAFETY: `raw` is a NUL-terminated palloc'd string.
     let s = unsafe { CStr::from_ptr(raw).to_string_lossy().into_owned() };
     // SAFETY: `raw` was palloc'd by `format_type_be`.
@@ -190,9 +188,11 @@ unsafe fn cast_number(
     to: u32,
 ) -> Result<bool, SiftError> {
     if to == FLOAT4OID || to == FLOAT8OID {
-        let mut text: *mut c_char = ptr::null_mut();
         // SAFETY: formats `num` via `numeric_out`.
-        host_try(|eb| unsafe { sift_r3_numeric_out(num, &mut text, eb) })?;
+        let text: *mut c_char =
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_r3_numeric_out(num, output, eb)
+            })?;
         // SAFETY: `convert` consumes and frees `text`.
         return unsafe { convert(sh, rc, col, text) };
     }
@@ -249,9 +249,10 @@ unsafe fn recheck_leaf(
     if mode != SRC_TEXTIO || v.ty == JBV_NULL {
         return Ok(false);
     }
-    let mut text: *mut c_char = ptr::null_mut();
     // SAFETY: extracts text representation of `v`.
-    host_try(|eb| unsafe { sift_r3_recheck_value_text(v, &mut text, eb) })?;
+    let text: *mut c_char = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_r3_recheck_value_text(v, output, eb)
+    })?;
     if !is_textual(ty) {
         // SAFETY: `convert` consumes and frees `text`.
         return unsafe { convert(sh, rc, col, text) };
@@ -402,9 +403,11 @@ pub unsafe fn sift_rs_shred_recheck_create(
         ));
     }
     let mut err_cx: *mut HostMemCtx = ptr::null_mut();
-    let mut in_fns: *mut c_void = ptr::null_mut();
     // SAFETY: initializes `err_cx` and `FmgrInfo` array in `mcxt`.
-    host_try(|eb| unsafe { sift_r3_recheck_init_fmgr(mcxt, spec, &mut err_cx, &mut in_fns, eb) })?;
+    let in_fns: *mut c_void =
+        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_r3_recheck_init_fmgr(mcxt, spec, &mut err_cx, output, eb)
+        })?;
     // SAFETY: `rc_ptr` and `out` are valid writable pointers.
     unsafe {
         *rc_ptr = CSiftShredRecheck {

@@ -330,13 +330,12 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
     let (slot_ptr, slot_cx) = if let Some(pair) = existing {
         pair
     } else {
-        let mut cx: *mut HostMemCtx = ptr::null_mut();
-        crate::guard::host_try(|eb| {
+        let cx: *mut HostMemCtx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: creates PG cache context inside `SIFT_HOST_TRY`.
             unsafe {
                 sift_f2b_hook_cache_create_cx_in_current(
                     c"sift cache scope exclusions".as_ptr(),
-                    &mut cx,
+                    output,
                     eb,
                 )
             }

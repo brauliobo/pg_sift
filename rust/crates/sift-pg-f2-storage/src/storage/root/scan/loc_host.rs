@@ -22,7 +22,7 @@ use crate::f2::storage::root::scan::scan_prims::{
     sift_f2s3_loc_filter_key_marks_try, sift_f2s3_loc_pin_open_try, sift_f2s3_loc_pin_release,
     sift_f2s3_loc_visit_gran_try,
 };
-use crate::guard::{host_try, run_ffi};
+use crate::guard::run_ffi;
 
 use crate::f2::storage::abi::consts::SIFT_PARTENTRY_TAIL_BACKED;
 
@@ -52,9 +52,8 @@ pub(super) unsafe fn loc_slab_check_rs(
                 e.l0_slab_blk
             } else {
                 let mut recovery_out = false;
-                let mut ap = 0;
-                host_try(|eb| {
-                    f2e_loc_appends(rel, e.part_id as u32, &mut recovery_out, &mut ap, eb)
+                let ap = sift_pg_base::guard::host_out(0, |output, eb| {
+                    f2e_loc_appends(rel, e.part_id as u32, &mut recovery_out, output, eb)
                 })?;
                 let in_rec = recovery_out;
 
@@ -93,15 +92,8 @@ pub(super) unsafe fn loc_slab_check_rs(
             if need_bounds {
                 let mut spec = ptr::null_mut();
                 let mut snapshot_out = ptr::null_mut();
-                let mut recovery_out = false;
-                host_try(|eb| {
-                    f2e_slab_info(
-                        store.cast_mut(),
-                        &mut spec,
-                        &mut snapshot_out,
-                        &mut recovery_out,
-                        eb,
-                    )
+                sift_pg_base::guard::host_out(false, |output, eb| {
+                    f2e_slab_info(store.cast_mut(), &mut spec, &mut snapshot_out, output, eb)
                 })?;
 
                 let (mut tmin, mut tmax) = (0u64, 0u64);
@@ -206,9 +198,9 @@ pub(super) unsafe fn loc_cb_inner(
                     break;
                 }
                 r = nxt;
-                let dg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                let dg = sift_pg_base::guard::result_out(ptr::null(), |output| {
                     crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
-                        a.rel, pin_p, gran_id, output, eb,
+                        a.rel, pin_p, gran_id, output,
                     )
                 })?;
                 let mut dead = false;
@@ -280,8 +272,9 @@ pub(super) unsafe fn loc_point_rs(
         run_ffi(err, || {
             *loc = zeroed();
             let mut guarded = false;
-            let mut is_index = false;
-            host_try(|eb| f2e_loc_begin(rel, &mut guarded, &mut is_index, eb))?;
+            let is_index = sift_pg_base::guard::host_out(false, |output, eb| {
+                f2e_loc_begin(rel, &mut guarded, output, eb)
+            })?;
 
             let is_index = is_index;
             let gcache_get_fn = crate::host::sift_f2_gcache_get as *const c_void;
@@ -461,8 +454,7 @@ pub(super) unsafe fn loc_point_rs(
                         )?;
                     }
 
-                    let mut result_out = false;
-                    host_try(|eb| {
+                    let result_out = sift_pg_base::guard::host_out(false, |output, eb| {
                         f2e_loc_finish(
                             rel,
                             v.cast_mut().cast(),
@@ -475,7 +467,7 @@ pub(super) unsafe fn loc_point_rs(
                             att as i32,
                             found,
                             published,
-                            &mut result_out,
+                            output,
                             eb,
                         )
                     })?;

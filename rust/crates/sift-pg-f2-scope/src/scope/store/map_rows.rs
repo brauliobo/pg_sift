@@ -229,29 +229,29 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
             part: false,
             gcx_gen: 0,
         };
-        let mut part_dispatch: *const CMapDispatch = ptr::null();
-        crate::guard::host_try(|eb| {
-            // SAFETY: decodes group lengths + element keys/codes.
-            unsafe {
-                sift_f2b_hook_map_decode_group_prep(
-                    p,
-                    s.cast(),
-                    v.cast(),
-                    parent,
-                    key,
-                    &mut eoff,
-                    &mut ne,
-                    &mut has_codes,
-                    &mut is_part_dict,
-                    &mut code_arr,
-                    &mut key_null,
-                    &mut keys_arr,
-                    &mut gdict,
-                    &mut part_dispatch,
-                    eb,
-                )
-            }
-        })?;
+        let part_dispatch: *const CMapDispatch =
+            sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                // SAFETY: decodes group lengths + element keys/codes.
+                unsafe {
+                    sift_f2b_hook_map_decode_group_prep(
+                        p,
+                        s.cast(),
+                        v.cast(),
+                        parent,
+                        key,
+                        &mut eoff,
+                        &mut ne,
+                        &mut has_codes,
+                        &mut is_part_dict,
+                        &mut code_arr,
+                        &mut key_null,
+                        &mut keys_arr,
+                        &mut gdict,
+                        output,
+                        eb,
+                    )
+                }
+            })?;
         if ne == 0 {
             continue;
         }

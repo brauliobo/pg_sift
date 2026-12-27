@@ -321,190 +321,187 @@ pub extern "C" fn sift_point_dir_fits(
         && (out_len as u64).saturating_add(spent).saturating_add(cost) <= max_sec
 }
 
-pub unsafe extern "C" fn sift_rs_point_dir_build(
+pub unsafe fn sift_rs_point_dir_build(
     rows: *const c_void,
     gstart: *const c_int,
     ng: c_int,
     part_bytes: u64,
     out: *mut c_void,
     built_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `built_out` is writable.
-        unsafe { *built_out = false };
-        // SAFETY: `rows` points to a valid `SiftRows`.
-        let rr = unsafe { &*rows.cast::<CSiftRows>() };
-        let nrows = rr.nrows;
-        let ncols = rr.ncols as usize;
-        if nrows < (SIFT_POINT_MIN_ROWS as c_int)
-            || ng <= 0
-            || (ng as u64) > (1u64 << (32 - SIFT_POINT_ROW_BITS))
-        {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `built_out` is writable.
+    unsafe { *built_out = false };
+    // SAFETY: `rows` points to a valid `SiftRows`.
+    let rr = unsafe { &*rows.cast::<CSiftRows>() };
+    let nrows = rr.nrows;
+    let ncols = rr.ncols as usize;
+    if nrows < (SIFT_POINT_MIN_ROWS as c_int)
+        || ng <= 0
+        || (ng as u64) > (1u64 << (32 - SIFT_POINT_ROW_BITS))
+    {
+        return Ok(());
+    }
+    let cap = 4 * SIFT_POINT_MAX_COLS;
+    let mut keys: Vec<PointKey> = Vec::with_capacity(cap);
+    let mut weak: Vec<(usize, usize)> = Vec::new();
+    for c in 0..ncols {
+        // SAFETY: `c < ncols`.
+        if !unsafe { point_eligible(rr, c) } {
+            continue;
         }
-        let cap = 4 * SIFT_POINT_MAX_COLS;
-        let mut keys: Vec<PointKey> = Vec::with_capacity(cap);
-        let mut weak: Vec<(usize, usize)> = Vec::new();
-        for c in 0..ncols {
-            // SAFETY: `c < ncols`.
-            if !unsafe { point_eligible(rr, c) } {
+        let mut k = PointKey {
+            nleaves: 1,
+            leaf: [c, 0, 0, 0],
+            distinct: 0,
+        };
+        // SAFETY: `rows` is valid.
+        let (dist, seen) = unsafe { sample_distinct(rr, &k) };
+        k.distinct = dist;
+        if seen >= SIFT_POINT_SAMPLE / 2 && dist >= seen / 4 {
+            if keys.len() < cap {
+                keys.push(k);
+            }
+        } else if seen >= SIFT_POINT_SAMPLE / 2 && dist >= 2 {
+            weak.push((c, dist));
+        }
+    }
+    weak.sort_by_key(|b| core::cmp::Reverse(b.1));
+    weak.truncate(POINT_POOL);
+    // SAFETY: reads test-overridable limit.
+    let max_comp = unsafe { sift_f2d_limit_point_comp() }.max(0) as usize;
+    let mut taken: Vec<u32> = Vec::new();
+    for size in 2..=max_comp.min(SIFT_POINT_MAX_COMP) {
+        for mask in 1u32..(1u32 << weak.len()) {
+            if mask.count_ones() as usize != size {
                 continue;
             }
-            let mut k = PointKey {
-                nleaves: 1,
-                leaf: [c, 0, 0, 0],
-                distinct: 0,
-            };
+            let mut covered = false;
+            for &t in &taken {
+                if (t & mask) == t {
+                    covered = true;
+                    break;
+                }
+            }
+            if covered || keys.len() >= cap {
+                continue;
+            }
+            let mut k = PointKey::default();
+            for (i, &(col, _)) in weak.iter().enumerate() {
+                if (mask & (1u32 << i)) != 0 {
+                    k.leaf[k.nleaves] = col;
+                    k.nleaves += 1;
+                }
+            }
             // SAFETY: `rows` is valid.
             let (dist, seen) = unsafe { sample_distinct(rr, &k) };
             k.distinct = dist;
             if seen >= SIFT_POINT_SAMPLE / 2 && dist >= seen / 4 {
-                if keys.len() < cap {
-                    keys.push(k);
-                }
-            } else if seen >= SIFT_POINT_SAMPLE / 2 && dist >= 2 {
-                weak.push((c, dist));
+                keys.push(k);
+                taken.push(mask);
             }
         }
-        weak.sort_by_key(|b| core::cmp::Reverse(b.1));
-        weak.truncate(POINT_POOL);
-        // SAFETY: reads test-overridable limit.
-        let max_comp = unsafe { sift_f2d_limit_point_comp() }.max(0) as usize;
-        let mut taken: Vec<u32> = Vec::new();
-        for size in 2..=max_comp.min(SIFT_POINT_MAX_COMP) {
-            for mask in 1u32..(1u32 << weak.len()) {
-                if mask.count_ones() as usize != size {
-                    continue;
-                }
-                let mut covered = false;
-                for &t in &taken {
-                    if (t & mask) == t {
-                        covered = true;
-                        break;
-                    }
-                }
-                if covered || keys.len() >= cap {
-                    continue;
-                }
-                let mut k = PointKey::default();
-                for (i, &(col, _)) in weak.iter().enumerate() {
-                    if (mask & (1u32 << i)) != 0 {
-                        k.leaf[k.nleaves] = col;
-                        k.nleaves += 1;
-                    }
-                }
-                // SAFETY: `rows` is valid.
-                let (dist, seen) = unsafe { sample_distinct(rr, &k) };
-                k.distinct = dist;
-                if seen >= SIFT_POINT_SAMPLE / 2 && dist >= seen / 4 {
-                    keys.push(k);
-                    taken.push(mask);
-                }
-            }
-        }
-        keys.sort_by(|a, b| {
-            b.distinct
-                .cmp(&a.distinct)
-                .then_with(|| a.nleaves.cmp(&b.nleaves))
-        });
+    }
+    keys.sort_by(|a, b| {
+        b.distinct
+            .cmp(&a.distinct)
+            .then_with(|| a.nleaves.cmp(&b.nleaves))
+    });
 
-        // SAFETY: reads test-overridable limit.
-        let max_cols = unsafe { sift_f2d_limit_point_cols() }.max(0) as usize;
-        let mut kept = Vec::with_capacity(SIFT_POINT_MAX_COLS);
-        let mut nnz = Vec::with_capacity(SIFT_POINT_MAX_COLS);
-        let mut spent = core::mem::size_of::<CPointHdr>() as u64;
-        // SAFETY: reads `out->len`.
-        let init_len = unsafe { sift_f2d_strinfo_len(out) };
-        for k in &keys {
-            if kept.len() >= max_cols.min(SIFT_POINT_MAX_COLS) {
-                break;
-            }
-            // SAFETY: `rows` is valid.
-            let n = unsafe { key_nnz(rr, k) };
-            let cost = sift_point_col_bytes(n as u32);
-            if sift_point_dir_fits(spent, cost, part_bytes, init_len) {
-                nnz.push(n);
-                kept.push(*k);
-                spent += cost;
-            }
+    // SAFETY: reads test-overridable limit.
+    let max_cols = unsafe { sift_f2d_limit_point_cols() }.max(0) as usize;
+    let mut kept = Vec::with_capacity(SIFT_POINT_MAX_COLS);
+    let mut nnz = Vec::with_capacity(SIFT_POINT_MAX_COLS);
+    let mut spent = core::mem::size_of::<CPointHdr>() as u64;
+    // SAFETY: reads `out->len`.
+    let init_len = unsafe { sift_f2d_strinfo_len(out) };
+    for k in &keys {
+        if kept.len() >= max_cols.min(SIFT_POINT_MAX_COLS) {
+            break;
         }
-        if kept.is_empty() {
-            return Ok(());
+        // SAFETY: `rows` is valid.
+        let n = unsafe { key_nnz(rr, k) };
+        let cost = sift_point_col_bytes(n as u32);
+        if sift_point_dir_fits(spent, cost, part_bytes, init_len) {
+            nnz.push(n);
+            kept.push(*k);
+            spent += cost;
         }
-        let hdr = CPointHdr {
-            magic: SIFT_POINT_MAGIC,
-            version: SIFT_POINT_VERSION,
-            ncols: kept.len() as u16,
+    }
+    if kept.is_empty() {
+        return Ok(());
+    }
+    let hdr = CPointHdr {
+        magic: SIFT_POINT_MAGIC,
+        version: SIFT_POINT_VERSION,
+        ncols: kept.len() as u16,
+    };
+    // SAFETY: `hdr` is `#[repr(C)]` 8 bytes.
+    let hdr_bytes = unsafe {
+        slice::from_raw_parts(
+            ptr::from_ref(&hdr).cast::<u8>(),
+            core::mem::size_of::<CPointHdr>(),
+        )
+    };
+    append_bytes_strinfo(out, hdr_bytes)?;
+    let cols_bytes = kept.len() * core::mem::size_of::<CPointCol>();
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: reserves space for column descriptors under SIFT_HOST_TRY.
+    let st = unsafe { sift_f2d_strinfo_append_zeros_try(out, cols_bytes as c_int, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    // SAFETY: `gstart` holds `ng + 1` entries.
+    let gs = unsafe { slice::from_raw_parts(gstart, (ng as usize) + 1) };
+    let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];
+    for (idx, (k, &n)) in kept.iter().zip(nnz.iter()).enumerate() {
+        // SAFETY: `k.leaf[0] < ncols`.
+        let c0 = unsafe { col_in_at(rr, k.leaf[0]) };
+        cols[idx].key_kind = if k.nleaves > 1 {
+            SIFT_PK_COMPOSITE
+        } else if c0.kind == (SIFT_CELL_INT as i32) {
+            SIFT_PK_INT64
+        } else if c0.hint == SIFT_CHINT_UUID {
+            SIFT_PK_UUID16
+        } else {
+            SIFT_PK_TEXT
         };
-        // SAFETY: `hdr` is `#[repr(C)]` 8 bytes.
-        let hdr_bytes = unsafe {
-            slice::from_raw_parts(
-                ptr::from_ref(&hdr).cast::<u8>(),
-                core::mem::size_of::<CPointHdr>(),
-            )
-        };
-        append_bytes_strinfo(out, hdr_bytes)?;
-        let cols_bytes = kept.len() * core::mem::size_of::<CPointCol>();
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: reserves space for column descriptors under SIFT_HOST_TRY.
-        let st = unsafe { sift_f2d_strinfo_append_zeros_try(out, cols_bytes as c_int, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        // SAFETY: `gstart` holds `ng + 1` entries.
-        let gs = unsafe { slice::from_raw_parts(gstart, (ng as usize) + 1) };
-        let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];
-        for (idx, (k, &n)) in kept.iter().zip(nnz.iter()).enumerate() {
-            // SAFETY: `k.leaf[0] < ncols`.
-            let c0 = unsafe { col_in_at(rr, k.leaf[0]) };
-            cols[idx].key_kind = if k.nleaves > 1 {
-                SIFT_PK_COMPOSITE
-            } else if c0.kind == (SIFT_CELL_INT as i32) {
-                SIFT_PK_INT64
-            } else if c0.hint == SIFT_CHINT_UUID {
-                SIFT_PK_UUID16
+        cols[idx].nleaves = k.nleaves as u8;
+        for i in 0..SIFT_POINT_MAX_COMP {
+            cols[idx].leaves[i] = if i < k.nleaves {
+                k.leaf[i] as u16
             } else {
-                SIFT_PK_TEXT
+                SIFT_POINT_NO_LEAF
             };
-            cols[idx].nleaves = k.nleaves as u8;
-            for i in 0..SIFT_POINT_MAX_COMP {
-                cols[idx].leaves[i] = if i < k.nleaves {
-                    k.leaf[i] as u16
-                } else {
-                    SIFT_POINT_NO_LEAF
-                };
-            }
-            let mut raw_h = Vec::with_capacity(n);
-            let mut raw_r = Vec::with_capacity(n);
-            for g in 0..(ng as usize) {
-                for r in gs[g]..gs[g + 1] {
-                    // SAFETY: `r < nrows`.
-                    if let Some(h) = unsafe { row_hash(rr, k, r as usize) } {
-                        raw_h.push(h);
-                        raw_r.push(((g as u32) << SIFT_POINT_ROW_BITS) | ((r - gs[g]) as u32));
-                    }
+        }
+        let mut raw_h = Vec::with_capacity(n);
+        let mut raw_r = Vec::with_capacity(n);
+        for g in 0..(ng as usize) {
+            for r in gs[g]..gs[g + 1] {
+                // SAFETY: `r < nrows`.
+                if let Some(h) = unsafe { row_hash(rr, k, r as usize) } {
+                    raw_h.push(h);
+                    raw_r.push(((g as u32) << SIFT_POINT_ROW_BITS) | ((r - gs[g]) as u32));
                 }
             }
-            // SAFETY: writes bucket/entry arrays into `out` and fills `cols[idx]`.
-            unsafe {
-                sift_rs_point_col_put(
-                    raw_h.as_ptr(),
-                    raw_r.as_ptr(),
-                    raw_h.len() as u32,
-                    out,
-                    &mut cols[idx],
-                )
-            }?;
         }
-        // SAFETY: copies finalized `CPointCol` descriptors right after `CPointHdr`.
-        let base = unsafe { sift_f2d_strinfo_data(out).add((init_len as usize) + 8) };
-        // SAFETY: `cols_bytes` reserved above.
-        unsafe { ptr::copy_nonoverlapping(cols.as_ptr().cast::<u8>(), base, cols_bytes) };
-        // SAFETY: `built_out` is writable.
-        unsafe { *built_out = true };
-        Ok(())
-    })
+        // SAFETY: writes bucket/entry arrays into `out` and fills `cols[idx]`.
+        unsafe {
+            sift_rs_point_col_put(
+                raw_h.as_ptr(),
+                raw_r.as_ptr(),
+                raw_h.len() as u32,
+                out,
+                &mut cols[idx],
+            )
+        }?;
+    }
+    // SAFETY: copies finalized `CPointCol` descriptors right after `CPointHdr`.
+    let base = unsafe { sift_f2d_strinfo_data(out).add((init_len as usize) + 8) };
+    // SAFETY: `cols_bytes` reserved above.
+    unsafe { ptr::copy_nonoverlapping(cols.as_ptr().cast::<u8>(), base, cols_bytes) };
+    // SAFETY: `built_out` is writable.
+    unsafe { *built_out = true };
+    Ok(())
 }
 
 pub mod candidates;

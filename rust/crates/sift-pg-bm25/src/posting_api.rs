@@ -566,12 +566,12 @@ pub(super) unsafe fn cursor_from_cur(cur: *mut SiftCur) -> *mut CSiftPostingCurs
 /// `c` must be valid and streaming.
 pub unsafe fn sift_post_window_bound(c: *mut CSiftPostingCursor, i: u32) -> *const CGroupBounds {
     let mut out: *const CGroupBounds = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: delegates to Rust stream driver.
-    let st =
-        unsafe { sift_rs_ps_window_bound((*c).stream, c.cast(), &PS_OPS, i, &mut out, &mut eb) };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
+    unsafe {
+        crate::query_api::checked_result(|| {
+            sift_rs_ps_window_bound((*c).stream, c.cast(), &PS_OPS, i, &mut out)
+        })
+    };
     out
 }
 
@@ -601,16 +601,9 @@ pub(crate) unsafe fn sift_post_window_max_bound(c: *const CSiftPostingCursor, wi
             return -1;
         }
         let mut out: c_int = -1;
-        let mut eb = SiftErrBuf::zeroed();
-        let st = sift_rs_ps_window_max_bound(
-            (*c).stream,
-            c.cast_mut().cast(),
-            &PS_OPS,
-            win,
-            &mut out,
-            &mut eb,
-        );
-        check_r3(st, &eb);
+        crate::query_api::checked_result(|| {
+            sift_rs_ps_window_max_bound((*c).stream, c.cast_mut().cast(), &PS_OPS, win, &mut out)
+        });
         out
     }
 }
@@ -623,8 +616,8 @@ pub unsafe fn sift_post_window_seek(c: *mut CSiftPostingCursor, start: u32, gid:
     let mut out: u32 = 0;
     // SAFETY: delegates to Rust stream driver.
     unsafe {
-        checked_call(|eb| {
-            sift_rs_ps_window_seek((*c).stream, c.cast(), &PS_OPS, start, gid, &mut out, eb)
+        crate::query_api::checked_result(|| {
+            sift_rs_ps_window_seek((*c).stream, c.cast(), &PS_OPS, start, gid, &mut out)
         })
     };
     out
@@ -632,23 +625,14 @@ pub unsafe fn sift_post_window_seek(c: *mut CSiftPostingCursor, start: u32, gid:
 
 pub(super) unsafe extern "C" fn post_locate(cur: *mut SiftCur, start: u32, gid: u32) -> u32 {
     let mut out: u32 = 0;
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `cur` is embedded in `CSiftPostingCursor`.
-    let st = unsafe {
-        let c = cursor_from_cur(cur);
-        sift_rs_ps_locate(
-            (*c).stream,
-            cur,
-            c.cast(),
-            &PS_OPS,
-            start,
-            gid,
-            &mut out,
-            &mut eb,
-        )
+    unsafe {
+        crate::query_api::checked_result(|| {
+            let c = cursor_from_cur(cur);
+
+            sift_rs_ps_locate((*c).stream, cur, c.cast(), &PS_OPS, start, gid, &mut out)
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     out
 }
 
@@ -675,14 +659,14 @@ pub(super) unsafe extern "C" fn post_group_read(
     len: u32,
 ) -> *const u8 {
     let mut out: *const u8 = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `cur` is embedded in `CSiftPostingCursor`.
-    let st = unsafe {
-        let c = cursor_from_cur(cur);
-        sift_rs_ps_group_read((*c).stream, c.cast(), &PS_OPS, off, len, &mut out, &mut eb)
+    unsafe {
+        crate::query_api::checked_result(|| {
+            let c = cursor_from_cur(cur);
+
+            sift_rs_ps_group_read((*c).stream, c.cast(), &PS_OPS, off, len, &mut out)
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     out
 }
 
@@ -729,20 +713,21 @@ pub unsafe fn sift_post_open_stream(
         (*c).curbuf = cursor_buf_alloc(mcxt, info);
         (*c).posoff = (*info).post_off + (len as u64);
         let mut meta = SiftPostStreamOpenOut::default();
-        let ost = sift_rs_ps_open(
-            c.cast(),
-            &PS_OPS,
-            (*info).post_off,
-            len as u64,
-            (*info).codec_len,
-            (*info).df,
-            (*info).nnib,
-            (*info).pos_len,
-            (*info).flags,
-            &mut meta,
-            &mut (*c).stream,
-            &mut eb,
-        );
+        let ost = sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_ps_open(
+                c.cast(),
+                &PS_OPS,
+                (*info).post_off,
+                len as u64,
+                (*info).codec_len,
+                (*info).df,
+                (*info).nnib,
+                (*info).pos_len,
+                (*info).flags,
+                &mut meta,
+                &mut (*c).stream,
+            )
+        });
         check_r3(ost, &eb);
         rs_register_drop(mcxt, (*c).stream.cast(), ps_drop_void);
         (*c).ng = meta.ng;

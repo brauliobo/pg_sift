@@ -119,8 +119,7 @@ pub unsafe extern "C" fn sift_aminsert(
 
 /// # Safety
 /// `index`, `entry`, and `mcxt` must be valid PG pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wbuf_open(
+pub(crate) unsafe fn sift_wbuf_open(
     index: *mut sift_abi::HostRel,
     entry: *const SiftSegEntry,
     mcxt: *mut c_void,
@@ -136,8 +135,7 @@ pub unsafe extern "C" fn sift_wbuf_open(
 
 /// # Safety
 /// `r` must be a reader returned by `sift_wbuf_open` or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_wbuf_close(r: *mut RsPgWbufReader) {
+pub(crate) unsafe fn sift_wbuf_close(r: *mut RsPgWbufReader) {
     unsafe { wread::wbuf_close(r) };
 }
 

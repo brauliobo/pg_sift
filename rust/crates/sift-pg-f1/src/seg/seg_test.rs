@@ -17,38 +17,33 @@ use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 /* ---------- test.c (testing feature only) ---------- */
 
-/// FFI entrypoint for `sift_cseg_test_super_span`.
-///
 /// # Safety
-/// `seg`, `off`, `len`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_test_super_span(
+/// `seg`, `off`, `len`, `out` must be valid pointers.
+pub(crate) unsafe fn sift_rs_cseg_test_super_span(
     seg: *mut SiftColSegmentC,
     off: *mut u64,
     len: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: looks up superunit span via shared pagg span helper.
-        let Some((base_off, sec_len, _)) = (unsafe { super::sets::pagg_sub_span(seg, 0, 4, 4)? })
-        else {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
-        };
-        // SAFETY: `off`, `len`, `out` are valid.
-        unsafe {
-            *off = base_off;
-            *len = sec_len;
-            *out = true;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: looks up superunit span via shared pagg span helper.
+    let Some((base_off, sec_len, _)) = (unsafe { super::sets::pagg_sub_span(seg, 0, 4, 4)? })
+    else {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    };
+    // SAFETY: `off`, `len`, `out` are valid.
+    unsafe {
+        *off = base_off;
+        *len = sec_len;
+        *out = true;
+    }
+    Ok(())
 }
 
 #[derive(Copy, Clone)]
@@ -166,188 +161,167 @@ unsafe fn test_sets_like_span(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_test_run_span`.
-///
 /// # Safety
-/// `seg`, `off`, `len`, `used`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_test_run_span(
+/// `seg`, `off`, `len`, `used`, `out` must be valid pointers.
+pub(crate) unsafe fn sift_rs_cseg_test_run_span(
     seg: *mut SiftColSegmentC,
     off: *mut u64,
     len: *mut u64,
     used: *mut *mut u8,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: marks run spans in `used`.
-        unsafe { test_sets_like_span(seg, TestSpanKind::Runs, off, len, used, out) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: marks run spans in `used`.
+    unsafe { test_sets_like_span(seg, TestSpanKind::Runs, off, len, used, out) }
 }
 
-/// FFI entrypoint for `sift_cseg_test_set_span`.
-///
 /// # Safety
-/// `seg`, `off`, `len`, `used`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_test_set_span(
+/// `seg`, `off`, `len`, `used`, `out` must be valid pointers.
+pub(crate) unsafe fn sift_rs_cseg_test_set_span(
     seg: *mut SiftColSegmentC,
     off: *mut u64,
     len: *mut u64,
     used: *mut *mut u8,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: marks set spans in `used`.
-        unsafe { test_sets_like_span(seg, TestSpanKind::Sets, off, len, used, out) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: marks set spans in `used`.
+    unsafe { test_sets_like_span(seg, TestSpanKind::Sets, off, len, used, out) }
 }
 
-/// FFI entrypoint for `sift_cseg_test_ktab_span`.
-///
 /// # Safety
-/// `seg`, `off`, `len`, `used`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_test_ktab_span(
+/// `seg`, `off`, `len`, `used`, `out` must be valid pointers.
+pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
     seg: *mut SiftColSegmentC,
     off: *mut u64,
     len: *mut u64,
     used: *mut *mut u8,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut base_off = 0u64;
-        let mut sec_len = 0u64;
-        // SAFETY: calls Rust `seg_ktab_span_impl`.
-        if !unsafe { crate::seg::sets::seg_ktab_span_impl(seg, &mut base_off, &mut sec_len)? } {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    let mut base_off = 0u64;
+    let mut sec_len = 0u64;
+    // SAFETY: calls Rust `seg_ktab_span_impl`.
+    if !unsafe { crate::seg::sets::seg_ktab_span_impl(seg, &mut base_off, &mut sec_len)? } {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: allocates map in current context.
+    let map: *mut u8 = unsafe { host_alloc(ptr::null_mut(), sec_len as usize, 1, false) }.cast();
+    // SAFETY: fills map with 1.
+    unsafe { ptr::write_bytes(map, 1, sec_len as usize) };
+    let mut cx = ptr::null_mut();
+    // SAFETY: creates scratch context.
+    let cur = unsafe { sift_r3_mcxt_current() };
+    crate::guard::host_try(|eb| {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
+        unsafe { sift_r3_mcxt_create(cur, c"key table damage map".as_ptr(), true, &mut cx, eb) }
+    })?;
+    let res = (|| -> Result<(), SiftError> {
+        let mut buf = vec![0u8; sec_len as usize];
+        // SAFETY: reads key table section.
+        unsafe { seg_read_impl(seg, base_off, sec_len as usize, buf.as_mut_ptr()) }?;
+        let mut at = 0usize;
+        while at < (sec_len as usize) {
+            // SAFETY: zero-initialized `SiftCHistDimC` for `sift_ktab_decode`.
+            let mut d: SiftCHistDimC = unsafe { core::mem::zeroed() };
+            // SAFETY: decodes one key table.
+            let n = unsafe {
+                sift_ktab_decode(
+                    (*seg).schema,
+                    buf.as_ptr().add(at),
+                    ((sec_len as usize) - at) as u32,
+                    cx,
+                    &mut d as *mut SiftCHistDimC,
+                )
+            };
+            if n == 0 {
+                return Err(seg_corrupt(format!(
+                    "The key table at {at} of the section is malformed."
+                )));
+            }
+            // SAFETY: marks 16-byte ktab header.
+            unsafe { ptr::write_bytes(map.add(at), 2, 16) };
+            at += n as usize;
         }
-        // SAFETY: allocates map in current context.
-        let map: *mut u8 =
-            unsafe { host_alloc(ptr::null_mut(), sec_len as usize, 1, false) }.cast();
-        // SAFETY: fills map with 1.
-        unsafe { ptr::write_bytes(map, 1, sec_len as usize) };
-        let mut cx = ptr::null_mut();
-        // SAFETY: creates scratch context.
-        let cur = unsafe { sift_r3_mcxt_current() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
-            unsafe { sift_r3_mcxt_create(cur, c"key table damage map".as_ptr(), true, &mut cx, eb) }
-        })?;
-        let res = (|| -> Result<(), SiftError> {
-            let mut buf = vec![0u8; sec_len as usize];
-            // SAFETY: reads key table section.
-            unsafe { seg_read_impl(seg, base_off, sec_len as usize, buf.as_mut_ptr()) }?;
-            let mut at = 0usize;
-            while at < (sec_len as usize) {
-                // SAFETY: zero-initialized `SiftCHistDimC` for `sift_ktab_decode`.
-                let mut d: SiftCHistDimC = unsafe { core::mem::zeroed() };
-                // SAFETY: decodes one key table.
-                let n = unsafe {
-                    sift_ktab_decode(
-                        (*seg).schema,
-                        buf.as_ptr().add(at),
-                        ((sec_len as usize) - at) as u32,
-                        cx,
-                        &mut d as *mut SiftCHistDimC,
-                    )
+        Ok(())
+    })();
+    let mut eb2 = SiftErrBuf::zeroed();
+    // SAFETY: deletes scratch context.
+    let _ = unsafe { sift_r3_mcxt_delete(cx, &mut eb2) };
+    res?;
+    // SAFETY: writes outputs.
+    unsafe {
+        *off = base_off;
+        *len = sec_len;
+        *used = map;
+        *out = true;
+    }
+    Ok(())
+}
+
+/// # Safety
+/// `seg`, `off`, `len`, `used`, `out` must be valid pointers.
+pub(crate) unsafe fn sift_rs_cseg_test_point_span(
+    seg: *mut SiftColSegmentC,
+    off: *mut u64,
+    len: *mut u64,
+    used: *mut *mut u8,
+    out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    let mut pl = ptr::null();
+    // SAFETY: calls `seg_points_read`.
+    unsafe { sift_r3_seg_points_read(seg, &mut pl) }?;
+    if pl.is_null() {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: `seg` and `seg.priv_ptr` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
+    let sec = unsafe { seg_sec_ref(s, SIFT_SEC_DICT) };
+    // SAFETY: `s.priv_ptr` is valid and non-null per caller contract.
+    let dict_end = unsafe { (*s.priv_ptr).dict_end };
+    let base_off = sec.off + dict_end;
+    let sec_len = sec.len - dict_end;
+    let hat = if s.entry.format >= SIFT_COL_FORMAT_ROOT {
+        sec_len - 2 * 16
+    } else {
+        0
+    };
+    let mut hdr = [0u32; 4];
+    // SAFETY: reads 16-byte point directory header.
+    unsafe { seg_read_impl(seg, base_off + hat, 16, hdr.as_mut_ptr().cast()) }?;
+    // SAFETY: allocates map in current context.
+    let map: *mut u8 = unsafe { host_alloc(ptr::null_mut(), sec_len as usize, 1, true) }.cast();
+    let rec_off = if hat > 0 {
+        hat - u64::from(hdr[2] + hdr[3]) * SIFT_CPOINT_RECLEN
+    } else {
+        16
+    };
+    // SAFETY: marks header, records, footer, and tables.
+    unsafe {
+        ptr::write_bytes(map.add(hat as usize), 2, 16);
+        ptr::write_bytes(
+            map.add(rec_off as usize),
+            2,
+            (hdr[2] as usize) * (SIFT_CPOINT_RECLEN as usize),
+        );
+        ptr::write_bytes(map.add((sec_len as usize) - 16), 2, 16);
+        let ncols = (*s.schema).ncols as usize;
+        for p in sift_pg_base::guard::opt_slice(pl, ncols) {
+            if p.nslots > 0 {
+                let bytes = if p.packed {
+                    (p.words as usize) * 4
+                } else {
+                    (p.nslots as usize) * 8 + (p.words as usize) * 4
                 };
-                if n == 0 {
-                    return Err(seg_corrupt(format!(
-                        "The key table at {at} of the section is malformed."
-                    )));
-                }
-                // SAFETY: marks 16-byte ktab header.
-                unsafe { ptr::write_bytes(map.add(at), 2, 16) };
-                at += n as usize;
+                ptr::write_bytes(map.add((p.at - base_off) as usize), 1, bytes);
             }
-            Ok(())
-        })();
-        let mut eb2 = SiftErrBuf::zeroed();
-        // SAFETY: deletes scratch context.
-        let _ = unsafe { sift_r3_mcxt_delete(cx, &mut eb2) };
-        res?;
-        // SAFETY: writes outputs.
-        unsafe {
-            *off = base_off;
-            *len = sec_len;
-            *used = map;
-            *out = true;
         }
-        Ok(())
-    })
-}
-
-/// FFI entrypoint for `sift_cseg_test_point_span`.
-///
-/// # Safety
-/// `seg`, `off`, `len`, `used`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_test_point_span(
-    seg: *mut SiftColSegmentC,
-    off: *mut u64,
-    len: *mut u64,
-    used: *mut *mut u8,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut pl = ptr::null();
-        // SAFETY: calls `seg_points_read`.
-        unsafe { sift_r3_seg_points_read(seg, &mut pl) }?;
-        if pl.is_null() {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: `seg` and `seg.priv_ptr` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_sec_ref`.
-        let sec = unsafe { seg_sec_ref(s, SIFT_SEC_DICT) };
-        // SAFETY: `s.priv_ptr` is valid and non-null per caller contract.
-        let dict_end = unsafe { (*s.priv_ptr).dict_end };
-        let base_off = sec.off + dict_end;
-        let sec_len = sec.len - dict_end;
-        let hat = if s.entry.format >= SIFT_COL_FORMAT_ROOT {
-            sec_len - 2 * 16
-        } else {
-            0
-        };
-        let mut hdr = [0u32; 4];
-        // SAFETY: reads 16-byte point directory header.
-        unsafe { seg_read_impl(seg, base_off + hat, 16, hdr.as_mut_ptr().cast()) }?;
-        // SAFETY: allocates map in current context.
-        let map: *mut u8 = unsafe { host_alloc(ptr::null_mut(), sec_len as usize, 1, true) }.cast();
-        let rec_off = if hat > 0 {
-            hat - u64::from(hdr[2] + hdr[3]) * SIFT_CPOINT_RECLEN
-        } else {
-            16
-        };
-        // SAFETY: marks header, records, footer, and tables.
-        unsafe {
-            ptr::write_bytes(map.add(hat as usize), 2, 16);
-            ptr::write_bytes(
-                map.add(rec_off as usize),
-                2,
-                (hdr[2] as usize) * (SIFT_CPOINT_RECLEN as usize),
-            );
-            ptr::write_bytes(map.add((sec_len as usize) - 16), 2, 16);
-            let ncols = (*s.schema).ncols as usize;
-            for p in sift_pg_base::guard::opt_slice(pl, ncols) {
-                if p.nslots > 0 {
-                    let bytes = if p.packed {
-                        (p.words as usize) * 4
-                    } else {
-                        (p.nslots as usize) * 8 + (p.words as usize) * 4
-                    };
-                    ptr::write_bytes(map.add((p.at - base_off) as usize), 1, bytes);
-                }
-            }
-            *off = base_off;
-            *len = sec_len;
-            *used = map;
-            *out = true;
-        }
-        Ok(())
-    })
+        *off = base_off;
+        *len = sec_len;
+        *used = map;
+        *out = true;
+    }
+    Ok(())
 }

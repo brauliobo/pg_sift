@@ -468,7 +468,7 @@ pub unsafe fn dml_publish_staged_try(
         true
     };
     if !ok || x.has_exclusion {
-        host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
+        unsafe { sift_r3_stage_flush(rel) }?;
     }
     Ok(())
 }
@@ -714,7 +714,7 @@ pub unsafe fn dml_multi_insert_try(
         unsafe { crate::pg_leaf::dml::bi_bulk_insert_try(rel, s.cast(), sl, n, cid, fr) }?;
         let x = unsafe { &*tbl_extra(s.cast()) };
         if x.has_exclusion {
-            host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
+            unsafe { sift_r3_stage_flush(rel) }?;
         }
         if x.has_unique {
             if unsafe { sift_stage_rows(rel) } == 0 {
@@ -734,7 +734,7 @@ pub unsafe fn dml_multi_insert_try(
                     if !unsafe {
                         sift_tbl_rowlock_set_staged_range(rel, lo[i], hi[i], cur_x, cur_sub)
                     } {
-                        host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
+                        unsafe { sift_r3_stage_flush(rel) }?;
                         unsafe { sift_tbl_rowlock_staged_written(rel) };
                         break;
                     }

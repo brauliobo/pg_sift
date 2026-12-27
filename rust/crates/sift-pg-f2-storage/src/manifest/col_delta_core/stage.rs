@@ -2,7 +2,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
@@ -10,7 +10,6 @@ use sift_host::SiftError;
 use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaStage, CSiftStageColDelta, SIFT_CDENT_FLAG_SUBXID, hdr_tid,
 };
-use crate::ffi_guard;
 
 use super::super::{
     SIFT_FIB64, err_from_buf_u32, internal_err, sift_r3_current_mcxt, sift_r3_gen_mcxt_create_try,
@@ -459,64 +458,59 @@ pub unsafe fn sift_col_delta_stage_part_bytes(st: *const CSiftColDeltaStage, par
     if ent.used { ent.bytes } else { 0 }
 }
 
-/// FFI entrypoint for `sift_col_delta_stage_by_part`.
-///
 /// # Safety
 /// `st`, `nlive`, `out_ord` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_stage_by_part(
+pub unsafe fn sift_rs_col_delta_stage_by_part(
     st: *const CSiftColDeltaStage,
     pressure: bool,
     nlive: *mut c_int,
     out_ord: *mut *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let stage = unsafe { &*st };
-        let cap = (stage.n.max(1) as usize) * size_of::<c_int>();
-        let ord: *mut c_int =
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let stage = unsafe { &*st };
+    let cap = (stage.n.max(1) as usize) * size_of::<c_int>();
+    let ord: *mut c_int =
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { try_alloc(sift_r3_current_mcxt(), cap, false, false)?.cast() };
-        let mut live = 0usize;
-        let mut largest = 0u64;
-        for i in 0..stage.n {
-            // SAFETY: `i < stage.n`.
-            let it = unsafe { &*stage.items.add(i as usize) };
-            let bytes = if pressure {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_col_delta_stage_part_bytes(st, it.part_id) }
-            } else {
-                0
-            };
-            if it.rec.is_null() {
-                continue;
-            }
-            if bytes > largest {
-                live = 0;
-                largest = bytes;
-            }
-            if bytes == largest {
-                // SAFETY: `live < stage.n`.
-                unsafe { *ord.add(live) = i };
-                live += 1;
-            }
+    let mut live = 0usize;
+    let mut largest = 0u64;
+    for i in 0..stage.n {
+        // SAFETY: `i < stage.n`.
+        let it = unsafe { &*stage.items.add(i as usize) };
+        let bytes = if pressure {
+            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            unsafe { sift_col_delta_stage_part_bytes(st, it.part_id) }
+        } else {
+            0
+        };
+        if it.rec.is_null() {
+            continue;
         }
-        // SAFETY: `ord[0..live]` is initialized.
-        let ord_slice = unsafe { slice::from_raw_parts_mut(ord, live) };
-        ord_slice.sort_by(|&a, &b| {
-            // SAFETY: `a` and `b` are valid indices in `0..stage.n`.
-            let ia = unsafe { (*stage.items.add(a as usize)).part_id };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let ib = unsafe { (*stage.items.add(b as usize)).part_id };
-            ia.cmp(&ib).then_with(|| a.cmp(&b))
-        });
+        if bytes > largest {
+            live = 0;
+            largest = bytes;
+        }
+        if bytes == largest {
+            // SAFETY: `live < stage.n`.
+            unsafe { *ord.add(live) = i };
+            live += 1;
+        }
+    }
+    // SAFETY: `ord[0..live]` is initialized.
+    let ord_slice = unsafe { slice::from_raw_parts_mut(ord, live) };
+    ord_slice.sort_by(|&a, &b| {
+        // SAFETY: `a` and `b` are valid indices in `0..stage.n`.
+        let ia = unsafe { (*stage.items.add(a as usize)).part_id };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *nlive = live as c_int;
-            *out_ord = ord;
-        }
-        Ok(())
-    })
+        let ib = unsafe { (*stage.items.add(b as usize)).part_id };
+        ia.cmp(&ib).then_with(|| a.cmp(&b))
+    });
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *nlive = live as c_int;
+        *out_ord = ord;
+    }
+    Ok(())
 }
 
 /// # Safety

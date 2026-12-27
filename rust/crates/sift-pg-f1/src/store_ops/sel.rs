@@ -580,9 +580,10 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
     vec.ovf = ptr::null();
     if info.ovf && !buf.ovf.is_null() {
         // SAFETY: zero-init `SiftColVecC` before `sift_rs_col_read`.
-        let mut v: SiftColVecC = unsafe { core::mem::zeroed() };
         // SAFETY: `cu`, `v` are valid.
-        host_try(|eb| unsafe { sift_rs_col_read(cu, col, ptr::null(), &mut v, eb) })?;
+        let v: SiftColVecC = host_out(unsafe { core::mem::zeroed() }, |output, eb| unsafe {
+            sift_rs_col_read(cu, col, ptr::null(), output, eb)
+        })?;
         let nw = col_nwords(info.n as usize);
         // SAFETY: `v.ovf` and `buf.ovf` hold `nw` words.
         unsafe { ptr::copy_nonoverlapping(v.ovf, buf.ovf, nw) };

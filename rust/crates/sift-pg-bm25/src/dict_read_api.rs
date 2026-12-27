@@ -47,7 +47,7 @@ pub(crate) unsafe fn dict_open_status(
         let dict = &(*hdr).sections[SIFT_SEC_DICT];
         let idx = &(*hdr).sections[SIFT_SEC_DICTIDX];
         let stream_end = u64::from((*sr).npages) * (SIFT_PAGE_PAYLOAD as u64);
-        crate::try_status!(sift_rs_dr_open(
+        crate::try_status!(sift_pg_base::guard::run_ffi(eb, || sift_rs_dr_open(
             sr.cast(),
             &DR_OPS,
             dict.off,
@@ -59,9 +59,8 @@ pub(crate) unsafe fn dict_open_status(
             (*hdr).nterms,
             fmt64,
             stream_end,
-            &mut (*d).rs,
-            eb,
-        ));
+            &mut (*d).rs
+        )));
         rs_register_drop(mcxt, (*d).rs.cast(), dr_drop_void);
         *out = d;
     }
@@ -96,16 +95,9 @@ pub(crate) unsafe fn dict_lookup_status(
 ) -> SiftStatus {
     // SAFETY: delegates to Rust dict reader lookup.
     unsafe {
-        sift_rs_dr_lookup(
-            (*d).rs,
-            (*d).sr.cast(),
-            &DR_OPS,
-            term,
-            len,
-            info,
-            found_out,
-            eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_dr_lookup((*d).rs, (*d).sr.cast(), &DR_OPS, term, len, info, found_out)
+        })
     }
 }
 
@@ -124,15 +116,14 @@ pub(crate) unsafe fn dict_iter_open_status(
     };
     // SAFETY: opens Rust dict iter and registers drop callback.
     unsafe {
-        crate::try_status!(sift_rs_di_open(
+        crate::try_status!(sift_pg_base::guard::run_ffi(eb, || sift_rs_di_open(
             (*d).rs,
             (*d).sr.cast(),
             &DR_OPS,
             lo,
             lolen,
-            &mut (*it).rs,
-            eb,
-        ));
+            &mut (*it).rs
+        )));
         (*it).d = d;
         (*it).drop_handle = rs_register_drop_handle(mcxt, (*it).rs.cast(), di_drop_void);
         *out = it;
@@ -216,21 +207,22 @@ pub(crate) unsafe fn dict_iter_next_skipping_status(
     > = skip.map(|_| di_skip_wrap_cb as _);
     // SAFETY: advances Rust dict iterator.
     unsafe {
-        sift_rs_di_next(
-            (*it).rs,
-            (*(*it).d).rs,
-            (*(*it).d).sr.cast(),
-            &DR_OPS,
-            hi,
-            hilen,
-            skip_fn,
-            (&raw mut sw).cast(),
-            term,
-            len,
-            info,
-            has_out,
-            eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_di_next(
+                (*it).rs,
+                (*(*it).d).rs,
+                (*(*it).d).sr.cast(),
+                &DR_OPS,
+                hi,
+                hilen,
+                skip_fn,
+                (&raw mut sw).cast(),
+                term,
+                len,
+                info,
+                has_out,
+            )
+        })
     }
 }
 
@@ -382,7 +374,7 @@ pub(crate) unsafe fn sift_dict_samples(
     let mut sw = SampleWrap { cb: sample, arg };
     // SAFETY: delegates to Rust dict sampler.
     unsafe {
-        checked_call(|eb| {
+        crate::query_api::checked_result(|| {
             sift_rs_dr_samples(
                 (*d).rs,
                 (*d).sr.cast(),
@@ -390,7 +382,6 @@ pub(crate) unsafe fn sift_dict_samples(
                 max_samples,
                 Some(dr_sample_wrap_cb),
                 (&raw mut sw).cast(),
-                eb,
             )
         })
     };
@@ -429,16 +420,17 @@ pub(crate) unsafe fn matcher_create_status(
                 eb,
             ));
         }
-        let st2 = sift_rs_tm_new(
-            kind as c_int,
-            (*leaf).text,
-            (*leaf).textlen,
-            (*leaf).field,
-            raw_pfx,
-            raw_len,
-            &mut (*m).rs,
-            eb,
-        );
+        let st2 = sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_tm_new(
+                kind as c_int,
+                (*leaf).text,
+                (*leaf).textlen,
+                (*leaf).field,
+                raw_pfx,
+                raw_len,
+                &mut (*m).rs,
+            )
+        });
         if !owned_pfx.is_null() {
             pg_pfree(owned_pfx.cast());
         }

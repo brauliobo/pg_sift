@@ -44,33 +44,30 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode(
 pub unsafe fn sift_rs_cchunk_decode_u32(
     c: *const SiftCChunkC,
     dst: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if c.is_null() || dst.is_null() {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    if c.is_null() || dst.is_null() {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees valid `c`.
+    let cr = unsafe { &*c };
+    let n = cr.n as usize;
+    // SAFETY: caller guarantees `dst` has `n` writable u32s.
+    let out = unsafe { slice::from_raw_parts_mut(dst, n) };
+    if cr.enc == SIFT_COLENC_CC {
+        // SAFETY: `cr.payload` holds `cr.paylen` readable bytes.
+        let pl = unsafe { slice::from_raw_parts(cr.payload, cr.paylen as usize) };
+        let cc = CcChunk::open_rows(pl, false, cr.n, &CAbiHost)?;
+        cc.decode_u32(out)?;
+    } else {
+        let mut tmp = vec![0i64; n];
+        decode_chunk_i64_inner(cr, &mut tmp)?;
+        for (d, s) in out.iter_mut().zip(tmp.iter()) {
+            *d = *s as u32;
         }
-        // SAFETY: caller guarantees valid `c`.
-        let cr = unsafe { &*c };
-        let n = cr.n as usize;
-        // SAFETY: caller guarantees `dst` has `n` writable u32s.
-        let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-        if cr.enc == SIFT_COLENC_CC {
-            // SAFETY: `cr.payload` holds `cr.paylen` readable bytes.
-            let pl = unsafe { slice::from_raw_parts(cr.payload, cr.paylen as usize) };
-            let cc = CcChunk::open_rows(pl, false, cr.n, &CAbiHost)?;
-            cc.decode_u32(out)?;
-        } else {
-            let mut tmp = vec![0i64; n];
-            decode_chunk_i64_inner(cr, &mut tmp)?;
-            for (d, s) in out.iter_mut().zip(tmp.iter()) {
-                *d = *s as u32;
-            }
-        }
-        // SAFETY: `cr.nulls` is null or covers `cr.n` lanes of `out`.
-        unsafe { super::zero_null_lanes(cr.nulls, cr.n, out, 0u32) };
-        Ok(())
-    })
+    }
+    // SAFETY: `cr.nulls` is null or covers `cr.n` lanes of `out`.
+    unsafe { super::zero_null_lanes(cr.nulls, cr.n, out, 0u32) };
+    Ok(())
 }
 
 /// Rust backend for `sift_cchunk_decode_codes` (zero `longjmp` through Rust frames).
@@ -85,7 +82,9 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_codes(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards caller contract to `sift_rs_cchunk_decode_u32`.
-    crate::try_status!(unsafe { sift_rs_cchunk_decode_u32(c, dst, err) });
+    crate::try_status!(unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_rs_cchunk_decode_u32(c, dst))
+    });
     ffi_guard!(err, {
         if c.is_null() || dst.is_null() {
             return Ok(());

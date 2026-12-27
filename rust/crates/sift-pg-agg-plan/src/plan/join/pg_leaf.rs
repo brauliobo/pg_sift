@@ -109,18 +109,18 @@ pub struct CSiftAggFoundStats {
 pub use crate::abi::sift_types::CSiftAggKey;
 
 pub fn mcxt_create_small(parent: u64, name: &CStr) -> Result<u64, SiftError> {
-    let mut out: *mut c_void = ptr::null_mut();
-    host_try(|eb| {
-        // SAFETY: `sift_host_pg_mcxt_create_small` is `SIFT_HOST_TRY`-guarded.
-        unsafe {
-            sift_host_pg_mcxt_create_small(
-                p_u64(parent),
-                name.as_ptr(),
-                core::ptr::from_mut(&mut out).cast(),
-                eb,
-            )
-        }
-    })?;
+    let out: *mut c_void =
+        sift_pg_base::guard::host_out(ptr::null_mut::<c_void>(), |output, eb| {
+            // SAFETY: `sift_host_pg_mcxt_create_small` is `SIFT_HOST_TRY`-guarded.
+            unsafe {
+                sift_host_pg_mcxt_create_small(
+                    p_u64(parent),
+                    name.as_ptr(),
+                    core::ptr::from_mut(output).cast(),
+                    eb,
+                )
+            }
+        })?;
     Ok(u64_pm(out))
 }
 

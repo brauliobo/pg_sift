@@ -317,11 +317,7 @@ pub(crate) unsafe fn sift_r3_conn_wbuf_rows(
     let mut rows = 0u64;
     if is_wb {
         let mut pages = 0u64;
-        let mut eb2 = SiftErrBuf::zeroed();
-        check_host_st(
-            unsafe { sift_rs_cwbuf_summary(index, e.cast(), &mut rows, &mut pages, &mut eb2) },
-            &eb2,
-        )?;
+        unsafe { sift_rs_cwbuf_summary(index, e.cast(), &mut rows, &mut pages) }?;
     }
     *is_wbuf_out = is_wb;
     *rows_out = rows;
@@ -445,7 +441,9 @@ pub unsafe extern "C" fn sift_conn_enable(
 ) -> u64 {
     unsafe {
         pg_rs_call_out(index, 0u64, |out, eb| {
-            sift_rs_conn_enable(heap, index, read_after, tag_att, out, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_conn_enable(heap, index, read_after, tag_att, out)
+            })
         })
     }
 }

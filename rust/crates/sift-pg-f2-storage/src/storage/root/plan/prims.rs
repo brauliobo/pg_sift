@@ -36,8 +36,9 @@ pub(super) unsafe fn sift_f2s3_choices_rel_info_try(
                 only += 1;
             }
         }
-        let mut c = leaf::RootIndexSize::default();
-        crate::guard::host_try(|eb| leaf::f2r_index_size(rel, is_index, &mut c, eb))?;
+        let c = sift_pg_base::guard::host_out(leaf::RootIndexSize::default(), |output, eb| {
+            leaf::f2r_index_size(rel, is_index, output, eb)
+        })?;
         *ncols_out = c.ncols;
         *nblocks_out = c.blocks;
         *state_flags_out = m.state_flags;
@@ -116,8 +117,9 @@ pub(super) unsafe fn sift_f2s3_cluster_collect_try(
     ncols_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = leaf::RootIndexSize::default();
-        crate::guard::host_try(|eb| leaf::f2r_index_size(index, true, &mut c, eb))?;
+        let c = sift_pg_base::guard::host_out(leaf::RootIndexSize::default(), |output, eb| {
+            leaf::f2r_index_size(index, true, output, eb)
+        })?;
         *ncols_out = c.ncols;
         let _ = crate::f2::manifest::rt_inspect::inspect_partitions_with(
             index,
@@ -223,8 +225,10 @@ pub(super) unsafe fn sift_f2s3_connect_each_parent_try(
         })?;
         let n = lc.max(0) as usize;
         for i in 0..n {
-            let mut oc = leaf::RootOpenParent::default();
-            crate::guard::host_try(|eb| leaf::f2r_open_parent(tbls[i], idxs[i], &mut oc, eb))?;
+            let oc =
+                sift_pg_base::guard::host_out(leaf::RootOpenParent::default(), |output, eb| {
+                    leaf::f2r_open_parent(tbls[i], idxs[i], output, eb)
+                })?;
             let parent = oc.parent;
             let pindex = oc.idx;
             let track_on = oc.tracking;
@@ -342,8 +346,9 @@ pub(super) unsafe fn sift_f2s3_connect_build_journal_try(
     is_ric_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = leaf::RootJournalInfo::default();
-        crate::guard::host_try(|eb| leaf::f2r_journal_info(heap, index.cast(), &mut c, eb))?;
+        let c = sift_pg_base::guard::host_out(leaf::RootJournalInfo::default(), |output, eb| {
+            leaf::f2r_journal_info(heap, index.cast(), output, eb)
+        })?;
         let idx_oid = c.index_oid;
         let hoid = c.heap_oid;
         let track_on = c.tracking;

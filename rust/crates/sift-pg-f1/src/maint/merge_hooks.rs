@@ -52,7 +52,9 @@ pub(crate) unsafe fn maint_scope_fill_begin_rs(
     let mut conn = ptr::null_mut();
     crate::try_status!(unsafe { conn_fill_begin_rs(index, cx, rows, &mut conn, eb) });
     let mut sf = ptr::null_mut();
-    crate::try_status!(unsafe { sift_rs_scope_fill_begin(index, cx, rows, &mut sf, eb) });
+    crate::try_status!(unsafe {
+        sift_pg_base::guard::run_ffi(eb, || sift_rs_scope_fill_begin(index, cx, rows, &mut sf))
+    });
     unsafe { *sf_out = sf.cast() };
     if !sf.is_null() {
         let rc = crate::pg_value!(unsafe {
@@ -196,25 +198,26 @@ pub(super) unsafe fn view_open_rs(
         cut_leaf = unsafe { *rc.5.cast::<c_int>() };
     }
     let st = unsafe {
-        sift_rs_maint_view_open_segs(
-            index,
-            cx,
-            segs,
-            nsegs,
-            v,
-            units,
-            kc,
-            cut_leaf,
-            conn.cast(),
-            scope,
-            vo_spans_cb,
-            vo_conn_cb,
-            vo_scope_cb,
-            entries.cast(),
-            part.cast(),
-            nrec,
-            eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_maint_view_open_segs(
+                index,
+                cx,
+                segs,
+                nsegs,
+                v,
+                units,
+                kc,
+                cut_leaf,
+                conn.cast(),
+                scope,
+                vo_spans_cb,
+                vo_conn_cb,
+                vo_scope_cb,
+                entries.cast(),
+                part.cast(),
+                nrec,
+            )
+        })
     };
     if !conn.is_null() {
         let mut eb2 = SiftErrBuf::zeroed();

@@ -361,10 +361,9 @@ impl SiftColDeadRs {
     }
 
     fn flush(&mut self) -> Result<(), SiftError> {
-        let mut mt = SiftMemTrackerC::default();
-        crate::guard::host_try(|heb| {
+        let mut mt = host_out(SiftMemTrackerC::default(), |output, heb| {
             // SAFETY: `self.cxt` is valid.
-            unsafe { sift_r3_dv_mem_begin(&mut mt, self.cxt, heb) }
+            unsafe { sift_r3_dv_mem_begin(output, self.cxt, heb) }
         })?;
         if self.n == 0 {
             return Ok(());
@@ -409,8 +408,7 @@ pub unsafe fn sift_rs_col_dead_begin(
     let init = host_out(DvCutInitC::default(), |output, err| unsafe {
         sift_r3_dv_init(index, old_rel, output, err)
     })?;
-    let mut cxt: *mut HostMemCtx = ptr::null_mut();
-    crate::guard::host_try(|heb| {
+    let cxt: *mut HostMemCtx = host_out(ptr::null_mut(), |output, heb| {
         // SAFETY: creates PG MemoryContext for `col_dead_keys` tracking.
         unsafe {
             let cur = sift_pg_agg_exec::sift_host_current_mcxt();
@@ -418,7 +416,7 @@ pub unsafe fn sift_rs_col_dead_begin(
                 cur,
                 c"sift dead addresses".as_ptr(),
                 false,
-                &mut cxt,
+                output,
                 heb,
             )
         }
@@ -509,10 +507,9 @@ pub unsafe fn sift_rs_col_dead_add(d: *mut SiftColDeadRs, key: u64) -> Result<()
         st.flush()?;
     }
     if st.n == st.cap {
-        let mut mt = SiftMemTrackerC::default();
-        crate::guard::host_try(|heb| {
+        let mut mt = host_out(SiftMemTrackerC::default(), |output, heb| {
             // SAFETY: tracks `col_dead_keys` allocation in `st.cxt`.
-            unsafe { sift_r3_dv_mem_begin(&mut mt, st.cxt, heb) }
+            unsafe { sift_r3_dv_mem_begin(output, st.cxt, heb) }
         })?;
         let new_cap = (st.cap * 2).max(1024).min(st.flush_at);
         let bytes = new_cap * size_of::<u64>();

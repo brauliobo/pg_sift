@@ -184,8 +184,8 @@ pub unsafe extern "C" fn sift_chunk_strs(
     l: *mut u32,
 ) {
     unsafe {
-        gran_call(ptr::null_mut(), |eb| {
-            sift_r3_chunk_strs_own(c.cast(), k0, k1, p, l, ptr::null_mut(), eb)
+        gran_result(ptr::null_mut(), || {
+            sift_r3_chunk_strs_own(c.cast(), k0, k1, p, l, ptr::null_mut())
         })
     };
 }

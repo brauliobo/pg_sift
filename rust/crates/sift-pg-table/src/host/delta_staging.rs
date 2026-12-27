@@ -171,50 +171,38 @@ rs_unsafe fn sift_rs_col_delta_collect_page(
     granule: u32,
     ops: *const c_void,
     why: *mut *const c_char,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-c_unsafe fn sift_rs_col_delta_collect_page_by_gen(
+    out_ok: *mut bool) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_rs_col_delta_collect_page_by_gen(
     page: *const u8,
     from_used: u32,
     to_used: u32,
     ops: *const c_void,
     for_gen: *const c_void,
-    ctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-c_unsafe fn sift_rs_col_delta_collector_new(
-    out: *mut *mut CSiftColDeltaCollector,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-c_unsafe fn sift_rs_col_delta_page_cut(
+    ctx: *mut c_void) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_rs_col_delta_collector_new(
+    out: *mut *mut CSiftColDeltaCollector) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_rs_col_delta_page_cut(
     page: *const u8,
     from_used: u32,
     part_gen: u64,
     keep: *const c_void,
     ctx: *mut c_void,
-    out_cut: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    out_cut: *mut u32) -> Result<(), sift_host::SiftError>;
 c_unsafe fn sift_rs_col_delta_page_summary(
     page: *const u8,
     seen: *mut CSiftColDeltaBatch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_rs_col_delta_part_map_take(
+rs_unsafe fn sift_rs_col_delta_part_map_take(
     c: *mut CSiftColDeltaCollector,
     part_gen: u64,
     ngranules: u32,
-    out: *mut *mut CSiftColDeltaPartMap,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-c_unsafe fn sift_rs_col_delta_stage_by_part(
+    out: *mut *mut CSiftColDeltaPartMap) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_rs_col_delta_stage_by_part(
     st: *const CSiftColDeltaStage,
     pressure: bool,
     nlive: *mut c_int,
-    out_ord: *mut *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    out_ord: *mut *mut c_int) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_rs_col_delta_stage_release(st: *mut CSiftColDeltaStage,
     i: c_int) -> Result<(), sift_host::SiftError>;
 c_unsafe fn sift_source_begin(

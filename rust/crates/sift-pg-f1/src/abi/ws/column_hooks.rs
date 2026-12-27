@@ -104,7 +104,9 @@ pub unsafe fn cseg_zone_try(
 ) -> SiftStatus {
     // SAFETY: forwards caller-validated pointers directly to Rust segment zone.
     unsafe {
-        let st = crate::seg::zone_prune::sift_rs_cseg_zone(seg.cast(), col, u, z, err);
+        let st = sift_pg_base::guard::run_ffi(err, || {
+            crate::seg::zone_prune::sift_rs_cseg_zone(seg.cast(), col, u, z)
+        });
         crate::seg::hooks::seg_direct_status(seg, st)
     }
 }

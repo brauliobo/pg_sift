@@ -62,7 +62,7 @@ fn hyb_class_helper(
 /// # Safety
 /// All pointers match `hybrid.c` invariants; outputs writable.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_hyb_classify_granules(
+pub(crate) unsafe fn sift_rs_hyb_classify_granules(
     hx_opaque: *const c_void,
     rel: *mut HostRel,
     in_parts: *const CSiftHybridIn,
@@ -76,240 +76,237 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_classify_granules(
     items_out: *mut *mut CSiftHybClassItem,
     total_out: *mut u32,
     npass_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if spec.is_null() || items_out.is_null() || total_out.is_null() || npass_out.is_null() {
-            return Err(invalid_err("null classify_granules arg"));
+) -> Result<(), sift_host::SiftError> {
+    if spec.is_null() || items_out.is_null() || total_out.is_null() || npass_out.is_null() {
+        return Err(invalid_err("null classify_granules arg"));
+    }
+    let np = ngens.max(0) as usize;
+    // SAFETY: `spec` non-null; `in_parts` holds `np` entries.
+    let sp = unsafe { &*spec };
+    let nc = sp.ncols.max(0) as usize;
+    // SAFETY: `sp.kinds` holds `nc` entries; `in_parts` holds `np` entries.
+    let kinds = unsafe { opt_slice(sp.kinds, nc) };
+    // SAFETY: `in_parts` holds `np` entries.
+    let cins = unsafe { opt_slice(in_parts, np) };
+
+    let mut total = 0usize;
+    let mut codec_diff = vec![0u8; np * nc];
+    let mut any_cdiff = vec![false; np];
+
+    for (p, hin) in cins.iter().enumerate() {
+        total += hin.ngranules as usize;
+        if p as c_int == dom {
+            continue;
         }
-        let np = ngens.max(0) as usize;
-        // SAFETY: `spec` non-null; `in_parts` holds `np` entries.
-        let sp = unsafe { &*spec };
-        let nc = sp.ncols.max(0) as usize;
-        // SAFETY: `sp.kinds` holds `nc` entries; `in_parts` holds `np` entries.
-        let kinds = unsafe { opt_slice(sp.kinds, nc) };
-        // SAFETY: `in_parts` holds `np` entries.
-        let cins = unsafe { opt_slice(in_parts, np) };
-
-        let mut total = 0usize;
-        let mut codec_diff = vec![0u8; np * nc];
-        let mut any_cdiff = vec![false; np];
-
-        for (p, hin) in cins.iter().enumerate() {
-            total += hin.ngranules as usize;
-            if p as c_int == dom {
+        for c in 0..nc {
+            if kinds[c] != (SIFT_CELL_STR as i32) {
                 continue;
             }
-            for c in 0..nc {
-                if kinds[c] != (SIFT_CELL_STR as i32) {
-                    continue;
-                }
-                let (_, _, diff) = hyb_class_helper(
-                    hx_opaque,
-                    0,
-                    p as c_int,
-                    0,
-                    c as c_int,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )?;
-                if diff != 0 {
-                    codec_diff[p * nc + c] = diff;
-                    any_cdiff[p] = true;
-                }
+            let (_, _, diff) = hyb_class_helper(
+                hx_opaque,
+                0,
+                p as c_int,
+                0,
+                c as c_int,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )?;
+            if diff != 0 {
+                codec_diff[p * nc + c] = diff;
+                any_cdiff[p] = true;
             }
         }
+    }
 
-        let mut items: Vec<CSiftHybClassItem> = Vec::with_capacity(total.max(1));
-        let dom_level = cins[dom as usize].d.level;
+    let mut items: Vec<CSiftHybClassItem> = Vec::with_capacity(total.max(1));
+    let dom_level = cins[dom as usize].d.level;
 
-        for (p, hin) in cins.iter().enumerate() {
-            let (_, cubes_ok, _) = hyb_class_helper(
-                hx_opaque,
-                1,
-                p as c_int,
-                0,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )?;
-            // SAFETY: `hin.dir` holds `hin.ngranules` entries.
-            let dirs = unsafe { opt_slice(hin.dir, hin.ngranules as usize) };
-            let (gran_i, _, _) = hyb_class_helper(
-                hx_opaque,
-                5,
-                p as c_int,
-                0,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )?;
-            let gran_rows_cap = gran_i as u16;
+    for (p, hin) in cins.iter().enumerate() {
+        let (_, cubes_ok, _) = hyb_class_helper(
+            hx_opaque,
+            1,
+            p as c_int,
+            0,
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )?;
+        // SAFETY: `hin.dir` holds `hin.ngranules` entries.
+        let dirs = unsafe { opt_slice(hin.dir, hin.ngranules as usize) };
+        let (gran_i, _, _) = hyb_class_helper(
+            hx_opaque,
+            5,
+            p as c_int,
+            0,
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )?;
+        let gran_rows_cap = gran_i as u16;
 
-            for (g_idx, gd) in dirs.iter().enumerate() {
-                let g = g_idx as u32;
-                let row_dead = if hin.dead.all.is_null() {
-                    false
-                } else {
-                    // SAFETY: `g < hin.ngranules`.
-                    !(unsafe { *hin.dead.all.add(g_idx) }).is_null()
-                };
-                let xid_valid = gd.min_xid != 0;
-                let xst = if (gd.flags & SIFT_GDESC_ALL_FROZEN) == 0
-                    && (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0
-                    && !hc.is_null()
-                    && xid_valid
-                {
-                    // SAFETY: queries xid horizon cache.
-                    unsafe { sift_f2d_xid_horizon_status(hc, gd.min_xid as u32) }
-                } else {
-                    0
-                };
-                let xpass = hybrid_granule_xid_passable(
-                    u32::from(gd.flags),
-                    dom_level,
-                    !hc.is_null(),
-                    xid_valid,
-                    xst,
-                );
-                let folds_g = if has_fold {
-                    hyb_class_helper(
-                        hx_opaque,
-                        2,
-                        p as c_int,
-                        g,
-                        0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    )?
-                    .1
-                } else {
-                    false
-                };
-                let (ep, ep_ok, _) = hyb_class_helper(
+        for (g_idx, gd) in dirs.iter().enumerate() {
+            let g = g_idx as u32;
+            let row_dead = if hin.dead.all.is_null() {
+                false
+            } else {
+                // SAFETY: `g < hin.ngranules`.
+                !(unsafe { *hin.dead.all.add(g_idx) }).is_null()
+            };
+            let xid_valid = gd.min_xid != 0;
+            let xst = if (gd.flags & SIFT_GDESC_ALL_FROZEN) == 0
+                && (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0
+                && !hc.is_null()
+                && xid_valid
+            {
+                // SAFETY: queries xid horizon cache.
+                unsafe { sift_f2d_xid_horizon_status(hc, gd.min_xid as u32) }
+            } else {
+                0
+            };
+            let xpass = hybrid_granule_xid_passable(
+                u32::from(gd.flags),
+                dom_level,
+                !hc.is_null(),
+                xid_valid,
+                xst,
+            );
+            let folds_g = if has_fold {
+                hyb_class_helper(
                     hx_opaque,
-                    3,
+                    2,
                     p as c_int,
                     g,
                     0,
                     ptr::null_mut(),
                     ptr::null_mut(),
+                )?
+                .1
+            } else {
+                false
+            };
+            let (ep, ep_ok, _) = hyb_class_helper(
+                hx_opaque,
+                3,
+                p as c_int,
+                g,
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )?;
+            let mut rew = hin.force_rewrite
+                || !hin.km_ok
+                || !cubes_ok
+                || !xpass
+                || row_dead
+                || folds_g
+                || hin.tix.is_null()
+                || hin.tid_end.is_null()
+                || hin.zones.is_null()
+                || (has_tstride && hin.tstride_sec.is_null())
+                || !ep_ok;
+
+            if !rew && any_cdiff[p] {
+                rew = check_granule_codec_bad_inner(
+                    rel,
+                    hin.part,
+                    gd,
+                    &codec_diff[p * nc..(p + 1) * nc],
+                    nc,
                 )?;
-                let mut rew = hin.force_rewrite
-                    || !hin.km_ok
-                    || !cubes_ok
-                    || !xpass
-                    || row_dead
-                    || folds_g
-                    || hin.tix.is_null()
-                    || hin.tid_end.is_null()
-                    || hin.zones.is_null()
-                    || (has_tstride && hin.tstride_sec.is_null())
-                    || !ep_ok;
+            }
 
-                if !rew && any_cdiff[p] {
-                    rew = check_granule_codec_bad_inner(
-                        rel,
-                        hin.part,
-                        gd,
-                        &codec_diff[p * nc..(p + 1) * nc],
-                        nc,
-                    )?;
+            let mut lo = [0u8; 40];
+            let mut hi = [0u8; 40];
+            let kbu = usize::from(kb).min(40);
+            if hin.km_ok {
+                // Key marks are interleaved `[lo_g, hi_g]` at `base + g * kb * 2`.
+                let ng_in = hin.km.ngranules as usize;
+                let stride = kbu * if hin.km.has_hi { 2 } else { 1 };
+                // SAFETY: `hin.km.base` holds `ng_in * stride` bytes.
+                let km_bytes = unsafe { opt_slice(hin.km.base, ng_in.saturating_mul(stride)) };
+                let off = g_idx * stride;
+                lo[..kbu].copy_from_slice(&km_bytes[off..off + kbu]);
+                if hin.km.has_hi {
+                    hi[..kbu].copy_from_slice(&km_bytes[off + kbu..off + 2 * kbu]);
                 }
-
-                let mut lo = [0u8; 40];
-                let mut hi = [0u8; 40];
-                let kbu = usize::from(kb).min(40);
-                if hin.km_ok {
-                    // Key marks are interleaved `[lo_g, hi_g]` at `base + g * kb * 2`.
-                    let ng_in = hin.km.ngranules as usize;
-                    let stride = kbu * if hin.km.has_hi { 2 } else { 1 };
-                    // SAFETY: `hin.km.base` holds `ng_in * stride` bytes.
-                    let km_bytes = unsafe { opt_slice(hin.km.base, ng_in.saturating_mul(stride)) };
-                    let off = g_idx * stride;
-                    lo[..kbu].copy_from_slice(&km_bytes[off..off + kbu]);
-                    if hin.km.has_hi {
-                        hi[..kbu].copy_from_slice(&km_bytes[off + kbu..off + 2 * kbu]);
-                    }
-                } else {
-                    hyb_class_helper(
-                        hx_opaque,
-                        4,
-                        p as c_int,
-                        g,
-                        0,
-                        lo.as_mut_ptr(),
-                        hi.as_mut_ptr(),
-                    )?;
-                }
-                items.push(CSiftHybClassItem {
-                    p: p as u16,
-                    _pad0: 0,
+            } else {
+                hyb_class_helper(
+                    hx_opaque,
+                    4,
+                    p as c_int,
                     g,
-                    rewrite: rew,
-                    epoch_ok: ep_ok,
-                    small: gd.nrows < gran_rows_cap / 4,
-                    _pad1: 0,
-                    live_rows: 0,
-                    src_nrows: 0,
-                    rows_in_epoch: false,
-                    _pad2: [0; 3],
-                    epoch_id: ep,
-                    src_col_digests: ptr::null_mut(),
-                    lo,
-                    hi,
-                });
+                    0,
+                    lo.as_mut_ptr(),
+                    hi.as_mut_ptr(),
+                )?;
             }
+            items.push(CSiftHybClassItem {
+                p: p as u16,
+                _pad0: 0,
+                g,
+                rewrite: rew,
+                epoch_ok: ep_ok,
+                small: gd.nrows < gran_rows_cap / 4,
+                _pad1: 0,
+                live_rows: 0,
+                src_nrows: 0,
+                rows_in_epoch: false,
+                _pad2: [0; 3],
+                epoch_id: ep,
+                src_col_digests: ptr::null_mut(),
+                lo,
+                hi,
+            });
         }
+    }
 
-        if !items.is_empty() {
-            let sort_keys: Vec<([u8; 40], [u8; 40], u16, u32)> =
-                items.iter().map(|it| (it.lo, it.hi, it.p, it.g)).collect();
-            let order = sort_hyb_class_order(&sort_keys, kb);
-            items = order.into_iter().map(|idx| items[idx]).collect();
-            let mut hitems = Vec::with_capacity(items.len());
-            for it in &items {
-                hitems.push(HybClassItem {
-                    part_idx: it.p,
-                    granule: it.g,
-                    rewrite: it.rewrite,
-                    epoch_ok: it.epoch_ok,
-                    small: it.small,
-                    epoch_id: it.epoch_id,
-                    lo: it.lo,
-                    hi: it.hi,
-                    ..HybClassItem::default()
-                });
-            }
-            hyb_class_close(&mut hitems, usize::from(kb));
-            for (ci, hi) in items.iter_mut().zip(hitems.iter()) {
-                ci.rewrite = hi.rewrite;
-            }
+    if !items.is_empty() {
+        let sort_keys: Vec<([u8; 40], [u8; 40], u16, u32)> =
+            items.iter().map(|it| (it.lo, it.hi, it.p, it.g)).collect();
+        let order = sort_hyb_class_order(&sort_keys, kb);
+        items = order.into_iter().map(|idx| items[idx]).collect();
+        let mut hitems = Vec::with_capacity(items.len());
+        for it in &items {
+            hitems.push(HybClassItem {
+                part_idx: it.p,
+                granule: it.g,
+                rewrite: it.rewrite,
+                epoch_ok: it.epoch_ok,
+                small: it.small,
+                epoch_id: it.epoch_id,
+                lo: it.lo,
+                hi: it.hi,
+                ..HybClassItem::default()
+            });
         }
-        let n_pass = items.iter().filter(|it| !it.rewrite).count() as u32;
-        let alloc_n = items.len().max(1);
-        let bytes = alloc_n * core::mem::size_of::<CSiftHybClassItem>();
-        // SAFETY: allocates class item array in PG MemoryContext.
-        let dst = unsafe { pg_alloc(ptr::null_mut(), bytes, true) }.cast::<CSiftHybClassItem>();
-        if dst.is_null() {
-            return Err(oom_err());
+        hyb_class_close(&mut hitems, usize::from(kb));
+        for (ci, hi) in items.iter_mut().zip(hitems.iter()) {
+            ci.rewrite = hi.rewrite;
         }
-        unsafe { sift_pg_base::guard::write_slice(dst, items.as_ref()) };
-        // SAFETY: output pointers non-null.
-        unsafe {
-            *items_out = dst;
-            *total_out = total as u32;
-            *npass_out = n_pass;
-        }
-        Ok(())
-    })
+    }
+    let n_pass = items.iter().filter(|it| !it.rewrite).count() as u32;
+    let alloc_n = items.len().max(1);
+    let bytes = alloc_n * core::mem::size_of::<CSiftHybClassItem>();
+    // SAFETY: allocates class item array in PG MemoryContext.
+    let dst = unsafe { pg_alloc(ptr::null_mut(), bytes, true) }.cast::<CSiftHybClassItem>();
+    if dst.is_null() {
+        return Err(oom_err());
+    }
+    unsafe { sift_pg_base::guard::write_slice(dst, items.as_ref()) };
+    // SAFETY: output pointers non-null.
+    unsafe {
+        *items_out = dst;
+        *total_out = total as u32;
+        *npass_out = n_pass;
+    }
+    Ok(())
 }
 
 /// Scans `items[0..total]` marking pass epochs, `part_has_pass`, and `dom_has_pass` (`hybrid.c`).
 ///
 /// # Safety
 /// `items` holds `total`; `part_has_pass` holds `ngens`; `he` and `dom_has_pass_out` valid.
-pub(crate) unsafe extern "C" fn sift_rs_hyb_mark_pass_epochs(
+pub(crate) unsafe fn sift_rs_hyb_mark_pass_epochs(
     items: *const CSiftHybClassItem,
     total: u32,
     dom: c_int,
@@ -317,38 +314,32 @@ pub(crate) unsafe extern "C" fn sift_rs_hyb_mark_pass_epochs(
     part_has_pass: *mut bool,
     ngens: c_int,
     dom_has_pass_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if he.is_null() || dom_has_pass_out.is_null() {
-            return Err(invalid_err("null mark_pass_epochs arg"));
-        }
-        // SAFETY: `items` holds `total`; `part_has_pass` holds `ngens`.
-        let its = unsafe { opt_slice(items, total as usize) };
-        // SAFETY: `part_has_pass` holds `ngens` entries.
-        let php = unsafe { opt_slice_mut(part_has_pass, ngens.max(0) as usize) };
-        let mut dom_pass = false;
-        for it in its {
-            if !it.rewrite {
-                // SAFETY: ensures epoch bucket exists in `he`.
-                let eidx = unsafe {
-                    crate::f2::storage::compact::epoch::sift_hyb_epochs_ensure(
-                        he.cast(),
-                        it.epoch_id,
-                    )
-                } as usize;
-                // SAFETY: `eidx < (*he).nbuckets`.
-                unsafe { (*(*he).items.add(eidx)).has_pass = true };
-                php[usize::from(it.p)] = true;
-                if c_int::from(it.p) == dom {
-                    dom_pass = true;
-                }
+) -> Result<(), sift_host::SiftError> {
+    if he.is_null() || dom_has_pass_out.is_null() {
+        return Err(invalid_err("null mark_pass_epochs arg"));
+    }
+    // SAFETY: `items` holds `total`; `part_has_pass` holds `ngens`.
+    let its = unsafe { opt_slice(items, total as usize) };
+    // SAFETY: `part_has_pass` holds `ngens` entries.
+    let php = unsafe { opt_slice_mut(part_has_pass, ngens.max(0) as usize) };
+    let mut dom_pass = false;
+    for it in its {
+        if !it.rewrite {
+            // SAFETY: ensures epoch bucket exists in `he`.
+            let eidx = unsafe {
+                crate::f2::storage::compact::epoch::sift_hyb_epochs_ensure(he.cast(), it.epoch_id)
+            } as usize;
+            // SAFETY: `eidx < (*he).nbuckets`.
+            unsafe { (*(*he).items.add(eidx)).has_pass = true };
+            php[usize::from(it.p)] = true;
+            if c_int::from(it.p) == dom {
+                dom_pass = true;
             }
         }
-        // SAFETY: `dom_has_pass_out` non-null.
-        unsafe { *dom_has_pass_out = dom_pass };
-        Ok(())
-    })
+    }
+    // SAFETY: `dom_has_pass_out` non-null.
+    unsafe { *dom_has_pass_out = dom_pass };
+    Ok(())
 }
 
 /// Complete `sift_hybrid_remap_pass_granule` (`hybrid_dict.c`).

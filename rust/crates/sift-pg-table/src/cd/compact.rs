@@ -355,10 +355,9 @@ fn stream_records_impl(
         sift_pg_base::pg::check_interrupts()?;
         let mut recs: *mut u8 = ptr::null_mut();
         let mut offs: *mut u32 = ptr::null_mut();
-        let mut n: u32 = 0;
-        crate::guard::host_try(|eb| {
+        let n: u32 = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: host callback reads one page's records inside `SIFT_HOST_TRY`.
-            unsafe { cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, &mut n, eb) }
+            unsafe { cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, output, eb) }
         })?;
         for k in 0..n {
             // SAFETY: `k < n` and `offs[k]` points to valid record in `recs`.
@@ -415,10 +414,9 @@ fn stream_records_impl(
         sift_pg_base::pg::check_interrupts()?;
         let mut recs: *mut u8 = ptr::null_mut();
         let mut offs: *mut u32 = ptr::null_mut();
-        let mut n: u32 = 0;
-        crate::guard::host_try(|eb| {
+        let n: u32 = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: host callback reads one page's records inside `SIFT_HOST_TRY`.
-            unsafe { cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, &mut n, eb) }
+            unsafe { cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, output, eb) }
         })?;
         end_seq -= n;
         for k in (0..n).rev() {
@@ -611,10 +609,9 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
         sift_pg_base::pg::check_interrupts()?;
         let mut recs: *mut u8 = ptr::null_mut();
         let mut offs: *mut u32 = ptr::null_mut();
-        let mut n: u32 = 0;
-        crate::guard::host_try(|eb| {
+        let n: u32 = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: host callback reads one page's records inside `SIFT_HOST_TRY`.
-            unsafe { cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, &mut n, eb) }
+            unsafe { cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, output, eb) }
         })?;
         for k in 0..n {
             let f = fate_of(fates, seq);

@@ -465,12 +465,10 @@ pub(crate) unsafe fn shard_apply_impl(
                 return Err(err_from_buf(rc_rb, &eb));
             }
             let rec_pg = |blk: u32, ptype: u16, full: bool| -> Result<*mut c_char, SiftError> {
-                let mut pg: *mut c_char = ptr::null_mut();
-                crate::guard::host_try(|eb| {
+                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     // SAFETY: registers `blk` in the open WAL record.
-                    unsafe { sift_r3_l0h_io_rec_page_try(c.io, blk, ptype, full, &mut pg, eb) }
-                })?;
-                Ok(pg)
+                    unsafe { sift_r3_l0h_io_rec_page_try(c.io, blk, ptype, full, output, eb) }
+                })
             };
             let commit_dir = |dp: *mut c_char,
                               update: &mut dyn FnMut(&mut ShardDirFull)|
@@ -532,12 +530,10 @@ pub(crate) unsafe fn shard_apply_impl(
                 unsafe { sift_r3_l0h_io_rec_begin_try(c.io, eb) }
             })?;
             let rec_pg = |blk: u32, ptype: u16, full: bool| -> Result<*mut c_char, SiftError> {
-                let mut pg: *mut c_char = ptr::null_mut();
-                crate::guard::host_try(|eb| {
+                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     // SAFETY: registers `blk` in the open WAL record.
-                    unsafe { sift_r3_l0h_io_rec_page_try(c.io, blk, ptype, full, &mut pg, eb) }
-                })?;
-                Ok(pg)
+                    unsafe { sift_r3_l0h_io_rec_page_try(c.io, blk, ptype, full, output, eb) }
+                })
             };
             let np = rec_pg(nb, SIFT_PT_PEND_DEL, true)?;
             if old_blk != INVALID_BLOCK_NUMBER {

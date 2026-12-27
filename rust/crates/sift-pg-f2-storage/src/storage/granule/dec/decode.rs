@@ -292,10 +292,10 @@ pub(crate) fn chunk_fixed16_sel_impl(
                        lane_off: usize|
      -> Result<(), SiftError> {
         let lane = cc_blob_open_impl(body, body_len, c.nnonnull as u32, whole_out)?;
-        let res = crate::guard::host_try(|eb| {
+        let res = {
             // SAFETY: `lane` is valid.
-            unsafe { sift_rs_cc_decode_sel(sift_cc_rs_handle(lane), idx, cnt as u32, tmp, eb) }
-        });
+            unsafe { sift_rs_cc_decode_sel(sift_cc_rs_handle(lane), idx, cnt as u32, tmp) }
+        };
         // SAFETY: `lane` was opened by `cc_blob_open_impl`.
         unsafe { sift_cc_close(lane) };
         res?;
@@ -353,8 +353,11 @@ pub(crate) fn chunk_str_one_impl(
         let mut code: i64 = 0;
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `cc` is valid.
-        let st =
-            unsafe { sift_rs_cc_decode_sel(sift_cc_rs_handle(cc), &uk, 1, &mut code, &mut eb) };
+        let st = unsafe {
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_cc_decode_sel(sift_cc_rs_handle(cc), &uk, 1, &mut code)
+            })
+        };
         // SAFETY: `cc` was opened by `cc_blob_open_impl`.
         unsafe { sift_cc_close(cc) };
         if st != SiftStatus::Ok {

@@ -155,8 +155,9 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
     unsafe {
         *committed_out = false;
         let mut key_sig = 0;
-        let mut epoch = false;
-        host_try(|eb| sift_tail_relist_begin(rel, &mut epoch, &mut key_sig, eb))?;
+        let epoch = sift_pg_base::guard::host_out(false, |output, eb| {
+            sift_tail_relist_begin(rel, output, &mut key_sig, eb)
+        })?;
         let mut guard = RelistGuard {
             rel,
             batch: ptr::null_mut(),

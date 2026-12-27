@@ -89,7 +89,7 @@ pub unsafe extern "C" fn sift_stage_dead(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_stage_flush(rel: *mut sift_abi::HostRel) {
     // SAFETY: `pg_rs_call` drops Rust locals before any PG error raise.
-    unsafe { pg_rs_call(rel, |eb| sift_r3_stage_flush(rel, eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_r3_stage_flush(rel)) };
 }
 
 /// # Safety

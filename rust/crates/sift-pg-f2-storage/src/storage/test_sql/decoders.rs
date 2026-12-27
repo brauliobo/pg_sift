@@ -384,15 +384,16 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
             let mut len = [0u32; 4];
             // SAFETY: `sift_r3_chunk_strs_own` returns `SiftStatus`.
             let st = unsafe {
-                sift_r3_chunk_strs_own(
-                    &ck,
-                    0,
-                    2,
-                    p.as_mut_ptr(),
-                    len.as_mut_ptr(),
-                    ptr::null_mut(),
-                    &mut eb,
-                )
+                sift_pg_base::guard::run_ffi(&mut eb, || {
+                    sift_r3_chunk_strs_own(
+                        &ck,
+                        0,
+                        2,
+                        p.as_mut_ptr(),
+                        len.as_mut_ptr(),
+                        ptr::null_mut(),
+                    )
+                })
             };
             // SAFETY: always close chunk even on error.
             unsafe { sift_chunk_close(&mut ck) };

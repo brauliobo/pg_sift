@@ -75,8 +75,7 @@ pub unsafe fn sift_rs_f2b_map_strings(
     let mut existing: *const CMapDispatch = ptr::null();
     let mut n = 0i32;
     let mut entries: *const CSiftScopeMapMeasure = ptr::null();
-    let mut alloc: *mut CMapDispatch = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let alloc: *mut CMapDispatch = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: returns cached `map_strings` or allocates zeroed `MapDispatch`.
         unsafe {
             sift_f2b_hook_map_strings_get_or_init(
@@ -84,7 +83,7 @@ pub unsafe fn sift_rs_f2b_map_strings(
                 &mut existing,
                 &mut n,
                 &mut entries,
-                &mut alloc,
+                output,
                 eb,
             )
         }
@@ -306,19 +305,19 @@ pub unsafe fn sift_rs_f2b_granule_cells(
                 } else if is_flt {
                     c.f = fv[r];
                 } else {
-                    let mut copy: *const c_char = ptr::null();
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: copies string into `out_cx`.
-                        unsafe {
-                            sift_f2b_hook_copy_cstr_in(
-                                out_cx,
-                                sv[r].p.cast(),
-                                sv[r].len,
-                                &mut copy,
-                                eb,
-                            )
-                        }
-                    })?;
+                    let copy: *const c_char =
+                        sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                            // SAFETY: copies string into `out_cx`.
+                            unsafe {
+                                sift_f2b_hook_copy_cstr_in(
+                                    out_cx,
+                                    sv[r].p.cast(),
+                                    sv[r].len,
+                                    output,
+                                    eb,
+                                )
+                            }
+                        })?;
                     c.s = copy;
                     c.len = sv[r].len;
                 }

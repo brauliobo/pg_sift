@@ -161,7 +161,7 @@ pub unsafe fn lrow_stage_flush_try(
     rel: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_r3_stage_flush(rel, err) }
+    unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_stage_flush(rel)) }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_state_and_res_try(

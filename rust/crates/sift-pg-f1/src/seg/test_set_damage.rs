@@ -389,11 +389,21 @@ pub unsafe extern "C" fn sift_rs_test_seg_span(
     // SAFETY: forwards validated pointers to direct Rust span probe.
     unsafe {
         match which {
-            0 => sift_rs_cseg_test_super_span(seg, off, len, out, err),
-            1 => sift_rs_cseg_test_run_span(seg, off, len, used, out, err),
-            2 => sift_rs_cseg_test_set_span(seg, off, len, used, out, err),
-            3 => sift_rs_cseg_test_ktab_span(seg, off, len, used, out, err),
-            _ => sift_rs_cseg_test_point_span(seg, off, len, used, out, err),
+            0 => sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_cseg_test_super_span(seg, off, len, out)
+            }),
+            1 => sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_cseg_test_run_span(seg, off, len, used, out)
+            }),
+            2 => sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_cseg_test_set_span(seg, off, len, used, out)
+            }),
+            3 => sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_cseg_test_ktab_span(seg, off, len, used, out)
+            }),
+            _ => sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_cseg_test_point_span(seg, off, len, used, out)
+            }),
         }
     }
 }

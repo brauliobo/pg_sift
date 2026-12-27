@@ -6,7 +6,6 @@
 //! plan lifecycle live in Rust; PG pin/part/VM/col-delta/lazy-granule calls
 //! go through `SIFT_HOST_TRY`-guarded hooks.
 
-use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
@@ -717,10 +716,9 @@ pub unsafe fn sift_rs_gpu_f2_plan(
             }
         } else {
             let mut sp_ptr: *mut [u32; 2] = ptr::null_mut();
-            let mut nsp = 0;
             // SAFETY: computes granule spans from part marks/zones.
-            host_try(|eb| unsafe {
-                sift_r3_gpu_part_spans(q, pv.parts[pi].part, kp, plan_cx, &mut sp_ptr, &mut nsp, eb)
+            let nsp = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+                sift_r3_gpu_part_spans(q, pv.parts[pi].part, kp, plan_cx, &mut sp_ptr, output, eb)
             })?;
             if nsp > 0 && !sp_ptr.is_null() {
                 // SAFETY: `sp_ptr` holds `nsp` pairs.

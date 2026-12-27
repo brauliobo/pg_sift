@@ -69,9 +69,8 @@ unsafe fn check_eligible_att(
     require_notnull: bool,
 ) -> Result<(c_int, u32), SiftError> {
     let mut oid = 0u32;
-    let mut status = SIFT_JID_NONE;
-    crate::guard::host_try(|eb| unsafe {
-        sift_jrnl_eligible(heap, att, require_notnull, &mut oid, &mut status, eb)
+    let status = sift_pg_base::guard::host_out(SIFT_JID_NONE, |output, eb| unsafe {
+        sift_jrnl_eligible(heap, att, require_notnull, &mut oid, output, eb)
     })?;
     Ok((status, oid))
 }
@@ -111,8 +110,9 @@ pub unsafe fn resolve_identity(
     }
 
     let mut pk_oid = 0u32;
-    let mut pk_att = 0i16;
-    crate::guard::host_try(|eb| unsafe { sift_jrnl_primary(heap, &mut pk_oid, &mut pk_att, eb) })?;
+    let pk_att = sift_pg_base::guard::host_out(0i16, |output, eb| unsafe {
+        sift_jrnl_primary(heap, &mut pk_oid, output, eb)
+    })?;
     let mut pk_status = SIFT_JID_NONE;
     if pk_oid != 0 {
         let (pst, _) = unsafe { check_eligible_att(heap, pk_att, true)? };

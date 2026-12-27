@@ -258,10 +258,9 @@ pub unsafe fn sift_rs_tier_sweep_key(
             len: 0,
             etag: [0; 64],
         };
-        let mut st_tier = SIFT_TIER_OK;
-        crate::guard::host_try(|eb| {
+        let mut st_tier = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
             // SAFETY: wraps `be->ops->head` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err, &mut st_tier, eb) }
+            unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err, output, eb) }
         })?;
         if st_tier == SIFT_TIER_E_NOT_FOUND {
             return Ok(());
@@ -294,10 +293,9 @@ pub unsafe fn sift_rs_tier_sweep_key(
         if !is_disposable_artifact(ks) {
             return Ok(());
         }
-        let mut st_tier = SIFT_TIER_OK;
-        crate::guard::host_try(|eb| {
+        let st_tier = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
             // SAFETY: wraps `be->ops->del` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_be_del_try(be, key, tier_err, &mut st_tier, eb) }
+            unsafe { sift_r3_be_del_try(be, key, tier_err, output, eb) }
         })?;
         if st_tier == SIFT_TIER_OK {
             t.deleted += 1;
@@ -311,12 +309,10 @@ pub unsafe fn sift_rs_tier_sweep_key(
     }
     let obj_c = format!("{}\0", marker.obj_key);
     let del_key = |k_ptr: *const c_char| -> Result<c_int, sift_host::SiftError> {
-        let mut st_tier = SIFT_TIER_OK;
-        crate::guard::host_try(|eb| {
+        sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
             // SAFETY: wraps `be->ops->del` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_be_del_try(be, k_ptr, tier_err, &mut st_tier, eb) }
-        })?;
-        Ok(st_tier)
+            unsafe { sift_r3_be_del_try(be, k_ptr, tier_err, output, eb) }
+        })
     };
     // SAFETY: pure Rust lookup.
     let is_named = unsafe { sift_tier_named(scope, obj_c.as_ptr().cast(), refs, n) };
@@ -330,19 +326,9 @@ pub unsafe fn sift_rs_tier_sweep_key(
         len: 0,
         etag: [0; 64],
     };
-    let mut st_tier = SIFT_TIER_OK;
-    crate::guard::host_try(|eb| {
+    let st_tier = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
         // SAFETY: wraps `be->ops->head` in `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_be_head_try(
-                be,
-                obj_c.as_ptr().cast(),
-                &mut info,
-                tier_err,
-                &mut st_tier,
-                eb,
-            )
-        }
+        unsafe { sift_r3_be_head_try(be, obj_c.as_ptr().cast(), &mut info, tier_err, output, eb) }
     })?;
     if st_tier == SIFT_TIER_E_NOT_FOUND {
         let rc = del_key(key)?;

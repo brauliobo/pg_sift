@@ -750,8 +750,7 @@ pub unsafe extern "C" fn sift_agg_row_test_one(
         unsafe {
             let t = &mut *t_ptr.cast::<SiftAggRowTests>();
             let mut passed = false;
-            let mut late_idx: c_int = -1;
-            crate::guard::host_try(|eb| {
+            let late_idx: c_int = sift_pg_base::guard::host_out(-1, |output, eb| {
                 sift_rs_un_row_test_one(
                     t.rs_buf,
                     t.x,
@@ -769,7 +768,7 @@ pub unsafe extern "C" fn sift_agg_row_test_one(
                     eval_or_arm_cb,
                     eval_dim_cb,
                     &mut passed,
-                    &mut late_idx,
+                    output,
                     eb,
                 )
             })?;

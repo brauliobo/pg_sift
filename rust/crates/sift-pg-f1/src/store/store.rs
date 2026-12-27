@@ -450,7 +450,7 @@ pub(crate) unsafe fn sift_rs_f1_store_check_page(
 ///
 /// # Safety
 /// Called via `SIFT_RS_CALL` from `core_store_pg.c` after `sift_store_check_page`.
-pub unsafe extern "C" fn sift_rs_f1_check_meta_payload(
+pub unsafe fn sift_rs_f1_check_meta_payload(
     index: *mut HostRel,
     page: *const u8,
     used: u32,
@@ -458,42 +458,39 @@ pub unsafe extern "C" fn sift_rs_f1_check_meta_payload(
     meta_base_size: u32,
     meta_full_size: u32,
     max_minor: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `page` points to an 8 KiB PG page.
-        let pg = unsafe { slice::from_raw_parts(page, SIFT_BLCKSZ) };
-        let data = &pg[SIFT_PAGE_DATA_OFFSET..];
-        let magic = u32_at(data, 0);
-        let major = u16_at(data, 4);
-        let minor = u16_at(data, 6);
-        let hwm = u32_at(data, 52);
-        if used < meta_format_size || magic != SIFT_MAGIC {
-            return Err(store_corrupt(
-                index,
-                format!("Bad metapage (magic 0x{magic:08x}, {used} bytes)."),
-            ));
-        }
-        if major != SIFT_FORMAT_MAJOR || minor > max_minor {
-            let mut eb = SiftErrBuf::zeroed();
-            let st = sift_f1c_err_format_newer_try(index, major, minor, &mut eb);
-            return Err(err_from_buf(st, &eb));
-        }
-        if used < meta_base_size || used > meta_full_size {
-            return Err(store_corrupt(
-                index,
-                format!("Bad metapage (magic 0x{magic:08x}, {used} bytes)."),
-            ));
-        }
-        let first_data = SIFT_DIRECTORY_BLKNO + 1;
-        if hwm < first_data {
-            return Err(store_corrupt(
-                index,
-                format!("High-water mark {hwm} is below the first data block."),
-            ));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `page` points to an 8 KiB PG page.
+    let pg = unsafe { slice::from_raw_parts(page, SIFT_BLCKSZ) };
+    let data = &pg[SIFT_PAGE_DATA_OFFSET..];
+    let magic = u32_at(data, 0);
+    let major = u16_at(data, 4);
+    let minor = u16_at(data, 6);
+    let hwm = u32_at(data, 52);
+    if used < meta_format_size || magic != SIFT_MAGIC {
+        return Err(store_corrupt(
+            index,
+            format!("Bad metapage (magic 0x{magic:08x}, {used} bytes)."),
+        ));
+    }
+    if major != SIFT_FORMAT_MAJOR || minor > max_minor {
+        let mut eb = SiftErrBuf::zeroed();
+        let st = sift_f1c_err_format_newer_try(index, major, minor, &mut eb);
+        return Err(err_from_buf(st, &eb));
+    }
+    if used < meta_base_size || used > meta_full_size {
+        return Err(store_corrupt(
+            index,
+            format!("Bad metapage (magic 0x{magic:08x}, {used} bytes)."),
+        ));
+    }
+    let first_data = SIFT_DIRECTORY_BLKNO + 1;
+    if hwm < first_data {
+        return Err(store_corrupt(
+            index,
+            format!("High-water mark {hwm} is below the first data block."),
+        ));
+    }
+    Ok(())
 }
 
 /// Validates a directory page payload (`check_dir`).

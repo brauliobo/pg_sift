@@ -441,16 +441,16 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
             let mut cur = unsafe { *entry.cast::<sift_f2_manifest::SiftPartitionEntry>() };
             let mut cur_tv = unsafe { *tv_buf.cast::<CSiftPartTailView>() };
             if anchor != INVALID_BLOCK_NUMBER {
-                let mut pg: *const c_char = ptr::null();
-                host_try(|eb| unsafe {
-                    crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
-                        &h.io,
-                        anchor,
-                        SIFT_PT_L0_SLAB,
-                        &mut pg,
-                        eb,
-                    )
-                })?;
+                let pg: *const c_char =
+                    sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
+                        crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
+                            &h.io,
+                            anchor,
+                            SIFT_PT_L0_SLAB,
+                            output,
+                            eb,
+                        )
+                    })?;
                 let flags = unsafe { *pg.byte_add(24 + 4).cast::<u16>() };
                 unsafe {
                     crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdunlock(&h.io, anchor);
@@ -591,16 +591,16 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
         if tv.l0_head != INVALID_BLOCK_NUMBER {
             let mut h = CHrefIo::zeroed();
             unsafe { sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32) };
-            let mut pg: *const c_char = ptr::null();
-            host_try(|eb| unsafe {
-                crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
-                    &h.io,
-                    tv.l0_head,
-                    SIFT_PT_L0_SLAB,
-                    &mut pg,
-                    eb,
-                )
-            })?;
+            let pg: *const c_char =
+                sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
+                    crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdlock_try(
+                        &h.io,
+                        tv.l0_head,
+                        SIFT_PT_L0_SLAB,
+                        output,
+                        eb,
+                    )
+                })?;
             let is_d = unsafe { sift_l0_page_is_dir(pg) };
             let dflags = unsafe {
                 *pg.byte_add(24 + crate::f2::storage::l0::ops::SIZEOF_L0_SLAB_HDR as usize + 6)

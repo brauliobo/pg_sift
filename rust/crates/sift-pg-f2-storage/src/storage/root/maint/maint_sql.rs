@@ -222,16 +222,8 @@ pub(super) unsafe fn maint_leaves_emit_close_rs(
             for k in 0..(ncols.max(0) as usize) {
                 let mut scalar_out = false;
                 let mut path = ptr::null();
-                let mut type_name = ptr::null();
-                host_try(|eb| {
-                    f2e_leaf(
-                        index,
-                        k as i32,
-                        &mut scalar_out,
-                        &mut path,
-                        &mut type_name,
-                        eb,
-                    )
+                let type_name = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                    f2e_leaf(index, k as i32, &mut scalar_out, &mut path, output, eb)
                 })?;
                 let r = &*lc.add(k);
                 let kind = if scalar_out { c"scalar" } else { c"group" };
@@ -345,8 +337,7 @@ pub(super) unsafe fn insp_shrink_detail_rs(
             let mut standby_blocks = false;
             let mut blocker = ptr::null();
             let mut tail_out = ptr::null();
-            let mut policy_out = ptr::null();
-            host_try(|eb| {
+            let policy_out = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
                 f2e_shrink(
                     fcinfo,
                     rel,
@@ -359,7 +350,7 @@ pub(super) unsafe fn insp_shrink_detail_rs(
                     &mut standby_blocks,
                     &mut blocker,
                     &mut tail_out,
-                    &mut policy_out,
+                    output,
                     eb,
                 )
             })?;
@@ -418,8 +409,9 @@ pub(super) unsafe fn insp_granules_run_rs(
             let rsi = srf_init(fcinfo, 3)?;
             if is_proj && major == SIFT_FORMAT2_MAJOR {
                 let mut guarded = false;
-                let mut blocks = 0;
-                host_try(|eb| f2e_guard(rel, true, &mut guarded, &mut blocks, eb))?;
+                sift_pg_base::guard::host_out(0, |output, eb| {
+                    f2e_guard(rel, true, &mut guarded, output, eb)
+                })?;
 
                 let res = host_try(|eb| f2e_derived_parts(rel, emit_derived_granules, rsi, eb));
 
@@ -683,18 +675,11 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                 let g = open_f2(fcinfo, 0)?;
                 let mut enabled_out = false;
                 let mut active_out = false;
-                let mut sealed_out = false;
-                host_try(|eb| {
+                let sealed_out = sift_pg_base::guard::host_out(false, |output, eb| {
                     if fn_id == SIFT_SQL_REFRESH {
                         f2e_check_maintain(g.rel, eb)
                     } else {
-                        f2e_tracking(
-                            g.rel,
-                            &mut enabled_out,
-                            &mut active_out,
-                            &mut sealed_out,
-                            eb,
-                        )
+                        f2e_tracking(g.rel, &mut enabled_out, &mut active_out, output, eb)
                     }
                 })?;
                 *datum_out = if fn_id == SIFT_SQL_REFRESH {
@@ -758,8 +743,9 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                     Ok(true)
                 })?;
                 let mut ncols_out = 0;
-                let mut simd = ptr::null();
-                host_try(|eb| f2e_schema(g.rel, &mut ncols_out, &mut simd, eb))?;
+                let simd = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+                    f2e_schema(g.rel, &mut ncols_out, output, eb)
+                })?;
                 let fs = [
                     F2eField::i64(i64::from(g.nblocks)),
                     F2eField::i64(i64::from(m.high_water)),
@@ -827,8 +813,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                 let mut vacuumed = false;
                 let mut last_vacuum = 0;
                 let mut changes = 0;
-                let mut threshold = 0;
-                host_try(|eb| {
+                let threshold = sift_pg_base::guard::host_out(0, |output, eb| {
                     f2e_maint_status(
                         g.rel,
                         &mut heap_out,
@@ -837,7 +822,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                         &mut vacuumed,
                         &mut last_vacuum,
                         &mut changes,
-                        &mut threshold,
+                        output,
                         eb,
                     )
                 })?;
@@ -876,8 +861,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                 let mut running = false;
                 let mut skipped = false;
                 let mut detail = ptr::null();
-                let mut sqlstate = ptr::null();
-                host_try(|eb| {
+                let sqlstate = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
                     f2e_worker_state(
                         g.rel,
                         is_derived,
@@ -891,7 +875,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                         &mut running,
                         &mut skipped,
                         &mut detail,
-                        &mut sqlstate,
+                        output,
                         eb,
                     )
                 })?;
@@ -931,16 +915,8 @@ pub(super) unsafe fn maint_verify_rs(
         run_ffi(err, || {
             let mut errctx = [0u64; 25];
             let mut idx = ptr::null_mut();
-            let mut check_heap = false;
-            host_try(|eb| {
-                f2e_diagnostic_open(
-                    fcinfo,
-                    0,
-                    errctx.as_mut_ptr().cast(),
-                    &mut idx,
-                    &mut check_heap,
-                    eb,
-                )
+            let check_heap = sift_pg_base::guard::host_out(false, |output, eb| {
+                f2e_diagnostic_open(fcinfo, 0, errctx.as_mut_ptr().cast(), &mut idx, output, eb)
             })?;
             let res = host_try(|eb| f2e_verify(idx, check_heap, eb));
             f2e_close(idx, true, errctx.as_mut_ptr().cast());

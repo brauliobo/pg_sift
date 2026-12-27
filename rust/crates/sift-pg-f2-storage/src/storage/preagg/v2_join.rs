@@ -243,8 +243,7 @@ pub unsafe fn sift_rs_preagg_v2_copy_granule(
                             && (cd.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE
                                 || cd.dim_kind[d] == SIFT_PDIM_DICT32)
                         {
-                            let mut ok = false;
-                            crate::guard::host_try(|eb| {
+                            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
                                 // SAFETY: wraps `map_key` in `SIFT_HOST_TRY`.
                                 unsafe {
                                     sift_r3_preagg_copy_key_try(
@@ -252,7 +251,7 @@ pub unsafe fn sift_rs_preagg_v2_copy_granule(
                                         arg,
                                         c_int::from(cd.dim_leaf[d]),
                                         &mut grp.keys[d],
-                                        &mut ok,
+                                        output,
                                         eb,
                                     )
                                 }
@@ -430,12 +429,9 @@ pub unsafe fn sift_rs_preagg_v2_join(
     let res: Result<(), SiftError> = (|| {
         for (i, &p) in parts.iter().enumerate() {
             let mut slen = 0u64;
-            let mut sec_ptr: *mut u8 = ptr::null_mut();
-            crate::guard::host_try(|eb| {
+            let sec_ptr: *mut u8 = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 // SAFETY: wraps `sift_part_read_section` in `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_part_read_section_try(rel, p, SEC_PREAGG, &mut slen, &mut sec_ptr, eb)
-                }
+                unsafe { sift_r3_part_read_section_try(rel, p, SEC_PREAGG, &mut slen, output, eb) }
             })?;
             if sec_ptr.is_null() || slen < size_of::<SiftPreaggSecHdr>() as u64 {
                 if !sec_ptr.is_null() {

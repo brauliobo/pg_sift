@@ -457,7 +457,7 @@ pub unsafe fn sift_shrink_runs(
     let mut sc = ShrinkCtx { budget, home };
     // SAFETY: shrinks run count down to `target` via Rust shrink driver.
     unsafe {
-        checked_call(|eb| {
+        crate::query_api::checked_result(|| {
             sift_rs_r3_runs_shrink(
                 runs,
                 nruns,
@@ -465,7 +465,6 @@ pub unsafe fn sift_shrink_runs(
                 sift_merge_fanin(budget),
                 (&raw mut sc).cast(),
                 shrink_merge_cb,
-                eb,
             )
         })
     };

@@ -467,7 +467,9 @@ unsafe fn point_map_impl(
     let mut collector = ptr::null_mut();
     let mut ceb = SiftErrBuf::zeroed();
     // SAFETY: creates collector in current PG context.
-    let cst = unsafe { sift_rs_col_delta_collector_new(&mut collector, &mut ceb) };
+    let cst = unsafe {
+        sift_pg_base::guard::run_ffi(&mut ceb, || sift_rs_col_delta_collector_new(&mut collector))
+    };
     if cst != SiftStatus::Ok {
         return Err(err_from_buf(cst, &ceb));
     }
@@ -505,7 +507,9 @@ unsafe fn point_map_impl(
     let mut teb = SiftErrBuf::zeroed();
     // SAFETY: materializes part map from collector.
     let tst = unsafe {
-        sift_rs_col_delta_part_map_take(collector, part_gen, ngranules, &mut map, &mut teb)
+        sift_pg_base::guard::run_ffi(&mut teb, || {
+            sift_rs_col_delta_part_map_take(collector, part_gen, ngranules, &mut map)
+        })
     };
     // SAFETY: frees collector.
     unsafe { sift_col_delta_collector_free(collector) };

@@ -158,16 +158,12 @@ pub(crate) unsafe fn sift_rs_f1_alloc_page(
             let mut got = 0u32;
             let first = reuse_blocks(index, metabuf, 1, 1, &mut got)?;
             if first != INVALID_BLOCK_NUMBER {
-                let mut buf = INVALID_BUFFER;
-                crate::guard::host_try(|eb2| {
+                host_out(INVALID_BUFFER, |output, eb2| {
                     // SAFETY: initializes single reused page under SIFT_HOST_TRY.
                     unsafe {
-                        sift_f1c_init_new_pages_try(
-                            index, first, 1, ptype, generation, &mut buf, eb2,
-                        )
+                        sift_f1c_init_new_pages_try(index, first, 1, ptype, generation, output, eb2)
                     }
-                })?;
-                Ok(buf)
+                })
             } else {
                 let (_first, buf) = extend_rel(index, metabuf, 1, ptype, generation)?;
                 Ok(buf)

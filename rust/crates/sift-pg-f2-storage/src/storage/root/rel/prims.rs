@@ -19,8 +19,9 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
     keep_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = leaf::RootSealOpen::default();
-        crate::guard::host_try(|eb| leaf::f2r_seal_open(index_oid, &mut c, eb))?;
+        let c = sift_pg_base::guard::host_out(leaf::RootSealOpen::default(), |output, eb| {
+            leaf::f2r_seal_open(index_oid, output, eb)
+        })?;
         *has_top_xid_out = c.has_top_xid;
         *keep_out = c.keep;
         if !c.has_top_xid || c.heap.is_null() {
@@ -51,14 +52,13 @@ pub(super) unsafe fn sift_f2s3_meta_run_seal_one_try(
                 crate::f2::storage::root::dml::track_prims::journal_if_whole(heap, idx.cast())?;
             }
             let mut w = crate::f2::storage::root::dml::track::CTrackWitness::default();
-            let mut whole = false;
-            crate::guard::host_try(|eb| {
+            let whole = sift_pg_base::guard::host_out(false, |output, eb| {
                 crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_trigger_whole_try(
                     heap,
                     idx.cast(),
                     true,
                     &mut w,
-                    &mut whole,
+                    output,
                     eb,
                 )
             })?;
@@ -179,8 +179,10 @@ pub(super) unsafe fn sift_f2s3_relops_stored_meta_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let mut c = leaf::RootPhysicalIndex::default();
-            crate::guard::host_try(|eb| leaf::f2r_physical_index(index, &mut c, eb))?;
+            let c =
+                sift_pg_base::guard::host_out(leaf::RootPhysicalIndex::default(), |output, eb| {
+                    leaf::f2r_physical_index(index, output, eb)
+                })?;
             *has_out = c.physical;
             if c.physical {
                 let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(index)?;
@@ -667,13 +669,14 @@ pub(super) unsafe fn sift_f2s3_rel_holds_check_try(
 ) -> SiftStatus {
     unsafe {
         if entry.is_null() {
-            return crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(
-                rel,
-                0,
-                u64::MAX,
-                holds_out,
-                err,
-            );
+            return sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_holds_in(
+                    rel,
+                    0,
+                    u64::MAX,
+                    holds_out,
+                )
+            });
         }
         crate::guard::run_ffi(err, || {
             let e = &*entry.cast::<sift_f2_manifest::wire::SiftPartitionEntry>();

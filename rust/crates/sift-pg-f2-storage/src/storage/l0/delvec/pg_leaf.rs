@@ -514,8 +514,10 @@ unsafe fn dv_fold_prepare(
     let old = unsafe { sift_r3_mcxt_current() };
     unsafe { sift_r3_mcxt_switch(scratch) };
     let res = (|| -> Result<DvFold, SiftError> {
-        let mut part: *mut c_void = ptr::null_mut();
-        host_try(|eb| unsafe { sift_r3_part_open_desc(rel, d, part_id as u32, &mut part, eb) })?;
+        let part: *mut c_void =
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_r3_part_open_desc(rel, d, part_id as u32, output, eb)
+            })?;
         let mut gr = SiftF2DuReq::default().with_i32s([12]).ptrs((rel, part));
         unsafe { du_op_res(1, &mut gr)? };
         let dir = gr.p[1].cast::<CGranuleDesc>();
@@ -527,8 +529,10 @@ unsafe fn dv_fold_prepare(
         }
         let mut w = unsafe { core::mem::zeroed::<CDvWalk>() };
         unsafe { sift_r3_dv_walk_begin(&mut w, rel, d, grows) }?;
-        let mut hz = unsafe { core::mem::zeroed::<CDvHorizon>() };
-        host_try(|eb| unsafe { sift_r3_dv_horizon_open_try(&mut hz, eb) })?;
+        let hz = sift_pg_base::guard::host_out(
+            unsafe { core::mem::zeroed::<CDvHorizon>() },
+            |output, eb| unsafe { sift_r3_dv_horizon_open_try(output, eb) },
+        )?;
         let dv_gen = new_gen_inner(rel, 1)?;
         let mut builder: *mut CDvBuilder = sift_dvb_new(&hz.ops, ngranules, d.part_gen, dv_gen);
         let mut g = unsafe { core::mem::zeroed::<CDvGran>() };
@@ -600,19 +604,21 @@ pub unsafe fn sift_r3_dv_consolidate_try(
         let Some(parts) = read_parts_vec(rel, &entry, None, None, None, None)? else {
             return Ok(0);
         };
-        let mut mem_t = unsafe { core::mem::zeroed::<CMemTracker>() };
-        host_try(|eb| unsafe {
-            sift_rs_r3_mem_init(
-                &mut mem_t,
-                c"f2_dv_consolidate".as_ptr(),
-                sift_r3_mcxt_current(),
-                true,
-                SIFT_BUDGET_MAINT_MEM,
-                1,
-                1,
-                eb,
-            )
-        })?;
+        let mem_t = sift_pg_base::guard::host_out(
+            unsafe { core::mem::zeroed::<CMemTracker>() },
+            |output, eb| unsafe {
+                sift_rs_r3_mem_init(
+                    output,
+                    c"f2_dv_consolidate".as_ptr(),
+                    sift_r3_mcxt_current(),
+                    true,
+                    SIFT_BUDGET_MAINT_MEM,
+                    1,
+                    1,
+                    eb,
+                )
+            },
+        )?;
         let mut mem = DvMemGuard(mem_t);
         let scratch =
             unsafe { alloc_small_cx(mem.0.root_cx, c"sift deletion vector fold".as_ptr())? };

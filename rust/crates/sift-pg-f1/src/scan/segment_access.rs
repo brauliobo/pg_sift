@@ -483,7 +483,9 @@ pub unsafe fn cseg_live_rows_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::seg_core_exports::sift_rs_cseg_live_rows(seg.cast(), out, err),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::seg_core_exports::sift_rs_cseg_live_rows(seg.cast(), out)
+            }),
         )
     }
 }

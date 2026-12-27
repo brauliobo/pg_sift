@@ -229,68 +229,65 @@ pub unsafe fn sift_rs_granule_open(
     len: u32,
     desc: *const CGranuleDesc,
     out_view: *mut CGranuleView,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let hdr_base = core::mem::size_of::<CGranuleHeader>() as u32;
-        if rec.is_null() || len < hdr_base {
-            return Err(corrupt_err("A granule does not start with its header."));
-        }
-        // SAFETY: `len >= 16`.
-        let h = unsafe { &*rec.cast::<CGranuleHeader>() };
-        if h.magic != SIFT_GRANULE_MAGIC
+) -> Result<(), sift_host::SiftError> {
+    let hdr_base = core::mem::size_of::<CGranuleHeader>() as u32;
+    if rec.is_null() || len < hdr_base {
+        return Err(corrupt_err("A granule does not start with its header."));
+    }
+    // SAFETY: `len >= 16`.
+    let h = unsafe { &*rec.cast::<CGranuleHeader>() };
+    if h.magic != SIFT_GRANULE_MAGIC
             || h.nrows == 0
             || usize::from(h.nrows) > SIFT_GRANULE_ROWS
             || h.nchunks == 0
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             || (!desc.is_null() && h.nrows != unsafe { (*desc).nrows })
-        {
-            return Err(corrupt_err("A granule does not start with its header."));
-        }
-        let hdrlen = hdr_base + u32::from(h.nchunks) * (core::mem::size_of::<CChunkRef>() as u32);
-        if hdrlen > len {
+    {
+        return Err(corrupt_err("A granule does not start with its header."));
+    }
+    let hdrlen = hdr_base + u32::from(h.nchunks) * (core::mem::size_of::<CChunkRef>() as u32);
+    if hdrlen > len {
+        return Err(corrupt_err(
+            "The header or the chunk table of a granule does not match its checksum.",
+        ));
+    }
+    if !desc.is_null() {
+        // SAFETY: `hdrlen <= len`.
+        let got = crc32c(unsafe { slice::from_raw_parts(rec.cast::<u8>(), hdrlen as usize) });
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        if got != unsafe { (*desc).crc32c } {
             return Err(corrupt_err(
                 "The header or the chunk table of a granule does not match its checksum.",
             ));
         }
-        if !desc.is_null() {
-            // SAFETY: `hdrlen <= len`.
-            let got = crc32c(unsafe { slice::from_raw_parts(rec.cast::<u8>(), hdrlen as usize) });
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            if got != unsafe { (*desc).crc32c } {
-                return Err(corrupt_err(
-                    "The header or the chunk table of a granule does not match its checksum.",
-                ));
-            }
+    }
+    // SAFETY: `hdrlen <= len` covers `h.nchunks` chunk refs.
+    let chunks = unsafe { slice::from_raw_parts(chunks_ptr(h), usize::from(h.nchunks)) };
+    for (c, ch) in chunks.iter().enumerate() {
+        if !ch.off.is_multiple_of(8)
+            || u64::from(ch.off) + u64::from(ch.len) > u64::from(len)
+            || ch.off < hdrlen
+        {
+            return Err(corrupt_err(format!(
+                "Chunk {c} of a granule lies outside it."
+            )));
         }
-        // SAFETY: `hdrlen <= len` covers `h.nchunks` chunk refs.
-        let chunks = unsafe { slice::from_raw_parts(chunks_ptr(h), usize::from(h.nchunks)) };
-        for (c, ch) in chunks.iter().enumerate() {
-            if !ch.off.is_multiple_of(8)
-                || u64::from(ch.off) + u64::from(ch.len) > u64::from(len)
-                || ch.off < hdrlen
-            {
-                return Err(corrupt_err(format!(
-                    "Chunk {c} of a granule lies outside it."
-                )));
-            }
-        }
-        // SAFETY: `out_view` is writable.
-        unsafe {
-            *out_view = CGranuleView {
-                rec,
-                len,
-                _pad: 0,
-                hdr: h,
-                chunks: ptr::null(),
-                dicts: ptr::null(),
-                dict_rel: ptr::null_mut(),
-                dict_part: ptr::null(),
-                load_dict: None,
-            };
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: `out_view` is writable.
+    unsafe {
+        *out_view = CGranuleView {
+            rec,
+            len,
+            _pad: 0,
+            hdr: h,
+            chunks: ptr::null(),
+            dicts: ptr::null(),
+            dict_rel: ptr::null_mut(),
+            dict_part: ptr::null(),
+            load_dict: None,
+        };
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -304,10 +301,10 @@ pub unsafe fn sift_rs_granule_open_part(
     desc: *const CGranuleDesc,
     out_view: *mut CGranuleView,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::host_try(|eb| {
+    {
         // SAFETY: validates granule record and populates `out_view`.
-        unsafe { sift_rs_granule_open(rec, len, desc, out_view, eb) }
-    })?;
+        unsafe { sift_rs_granule_open(rec, len, desc, out_view) }
+    }?;
     // SAFETY: attaches lazy part dictionary loader to `out_view`.
     unsafe {
         (*out_view).dict_rel = rel.cast();
@@ -485,22 +482,19 @@ pub unsafe fn sift_rs_granule_point_ints(
     nrows: u16,
     out: *mut i64,
     isnull: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: decodes selected ints via shared helper.
-        unsafe {
-            point_decode_scalar(
-                v,
-                col,
-                rows,
-                nrows,
-                out,
-                isnull,
-                sift_f2d_gran_chunk_ints_sel_try,
-            )
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: decodes selected ints via shared helper.
+    unsafe {
+        point_decode_scalar(
+            v,
+            col,
+            rows,
+            nrows,
+            out,
+            isnull,
+            sift_f2d_gran_chunk_ints_sel_try,
+        )
+    }
 }
 
 /// # Safety
@@ -513,22 +507,19 @@ pub unsafe fn sift_rs_granule_point_f8(
     nrows: u16,
     out: *mut f64,
     isnull: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: decodes selected doubles via shared helper.
-        unsafe {
-            point_decode_scalar(
-                v,
-                col,
-                rows,
-                nrows,
-                out,
-                isnull,
-                sift_f2d_gran_chunk_f8_sel_try,
-            )
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: decodes selected doubles via shared helper.
+    unsafe {
+        point_decode_scalar(
+            v,
+            col,
+            rows,
+            nrows,
+            out,
+            isnull,
+            sift_f2d_gran_chunk_f8_sel_try,
+        )
+    }
 }
 
 /// # Safety

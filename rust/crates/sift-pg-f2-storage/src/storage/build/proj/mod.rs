@@ -178,13 +178,12 @@ fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
     } else {
         let (lo, hi, use_point) = c.state.begin_next_window();
         let mut rb = ptr::null_mut();
-        let mut one_n = 0;
-        crate::guard::host_try(|eb| {
+        let one_n = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: decodes progressive window `[lo, hi)` into `c.gcx`.
             unsafe {
                 sift_r3_proj_load_window_try(
                     c.gcx, c.io, c.spec, c.remap, c.want, lo, hi, c.state.gn, use_point, &mut rb,
-                    &mut one_n, eb,
+                    output, eb,
                 )
             }
         })?;
@@ -267,8 +266,7 @@ pub unsafe fn sift_rs_proj_cursor_seek(
     let mut spans_ptr: *mut [u32; 2] = ptr::null_mut();
     let mut nspans: c_int = 0;
     let mut ng: u32 = 0;
-    let mut found = false;
-    crate::guard::host_try(|eb| {
+    let found = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: reads key marks and computes granule spans via host hook.
         unsafe {
             sift_r3_proj_seek_try(
@@ -278,7 +276,7 @@ pub unsafe fn sift_rs_proj_cursor_seek(
                 &mut spans_ptr,
                 &mut nspans,
                 &mut ng,
-                &mut found,
+                output,
                 eb,
             )
         }

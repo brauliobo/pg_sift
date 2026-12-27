@@ -476,13 +476,12 @@ pub(crate) unsafe fn vet_pg_try(
             cnt.rows_vetted += n;
             let mut hf_ok = false;
             if hf {
-                let mut left = 0i32;
-                host_try(|eb| unsafe {
+                host_out(0i32, |output, eb| unsafe {
                     sift_rs_col_hf_filter_page(
                         src,
                         blk,
                         offmask.as_mut_ptr(),
-                        &mut left,
+                        output,
                         &mut hf_ok,
                         eb,
                     )

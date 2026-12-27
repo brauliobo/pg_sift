@@ -56,10 +56,9 @@ pub struct ScopeSpool {
 }
 
 fn new_file(mem: *mut c_void) -> Result<*mut HostBufFile, SiftError> {
-    let mut f: *mut HostBufFile = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let f: *mut HostBufFile = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: switches into `mem->root_cx` and creates temp `BufFile` inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_spool_new_file(mem, &mut f, eb) }
+        unsafe { sift_f2b_hook_spool_new_file(mem, output, eb) }
     })?;
     let _ = sift_host_buffile_create_temp;
     Ok(f)

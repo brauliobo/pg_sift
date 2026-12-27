@@ -156,8 +156,8 @@ unsafe fn pin_dv_granule_res(
     pin: *mut c_void,
     gid: u32,
 ) -> Result<*const crate::types::CDvGran, SiftError> {
-    sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
-        sift_r3_pin_dv_granule(rel, pin, gid, output, eb)
+    sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
+        sift_r3_pin_dv_granule(rel, pin, gid, output)
     })
 }
 

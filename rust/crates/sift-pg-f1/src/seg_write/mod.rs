@@ -411,8 +411,7 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
         count_rows(w, b);
         si_reset((&mut w.buf as *mut StringInfoDataC).cast());
     }
-    let mut start = 0usize;
-    crate::guard::host_try(|eb| {
+    let start = sift_pg_base::guard::host_out(0usize, |output, eb| {
         // SAFETY: encodes unit into `w.buf` and writes zones into `w.zones[nsb * ncols..]`.
         unsafe {
             sift_rs_cunit_encode(
@@ -424,7 +423,7 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
                 w.keyed && w.setting >= SIFT_COL_FORMAT_PRESENCE as u8,
                 w.pagg.absent.as_ptr(),
                 (&mut w.buf as *mut StringInfoDataC).cast(),
-                &mut start,
+                output,
                 w.zones.add((w.nsb as usize) * ncols),
                 eb,
             )

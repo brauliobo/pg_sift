@@ -116,24 +116,25 @@ pub(super) unsafe fn added_part_granule(
             if members.is_null() {
                 return SiftStatus::ErrOom;
             }
-            sift_rs_f2b_filter_added_granule(
-                r.member,
-                r.member_null,
-                r.excluded,
-                if ngone > 0 {
-                    live.as_ptr()
-                } else {
-                    ptr::null()
-                },
-                r.n,
-                only_keys,
-                Some(over_owns_any_cb),
-                p_ptr.cast(),
-                members,
-                rows.as_mut_ptr(),
-                &mut n,
-                eb,
-            )
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_f2b_filter_added_granule(
+                    r.member,
+                    r.member_null,
+                    r.excluded,
+                    if ngone > 0 {
+                        live.as_ptr()
+                    } else {
+                        ptr::null()
+                    },
+                    r.n,
+                    only_keys,
+                    Some(over_owns_any_cb),
+                    p_ptr.cast(),
+                    members,
+                    rows.as_mut_ptr(),
+                    &mut n,
+                )
+            })
         });
         let _ = sift_pg_mcxt_switch(old);
     }

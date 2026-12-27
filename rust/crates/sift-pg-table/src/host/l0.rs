@@ -134,13 +134,11 @@ rs_try fn sift_r3_pend_del_read_chain(
     released: *mut *mut u32,
     nreleased: *mut c_int,
     out: *mut *mut CPendDelRec);
-c_unsafe fn sift_r3_pin_dv_granule(
+rs_unsafe fn sift_r3_pin_dv_granule(
     rel: *mut HostRel,
     pin_p: *mut c_void,
     g: u32,
-    out: *mut *const CDvGran,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    out: *mut *const CDvGran) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_r3_pin_granule_tids(rel: *mut HostRel,
     pin_p: *mut c_void,
     g: u32,
@@ -200,28 +198,24 @@ c_try fn sift_r3_stage_delete_update(
     new_tid: u64,
     by: CStageBy);
 rs_unsafe fn sift_r3_stage_discard(rel: *mut HostRel) -> Result<(), sift_host::SiftError>;
-c_unsafe fn sift_r3_stage_find_insert(
+rs_unsafe fn sift_r3_stage_find_insert(
     rel: *mut HostRel,
     tid: u64,
     xmin: *mut u32,
     cmin: *mut u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-c_unsafe fn sift_r3_stage_flush(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
+    out: *mut bool) -> Result<(), sift_host::SiftError>;
+rs_unsafe fn sift_r3_stage_flush(rel: *mut HostRel) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_r3_stage_flush_host_pending(rel: *mut HostRel) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_r3_stage_flush_with_deletes(rel: *mut HostRel) -> Result<(), sift_host::SiftError>;
 c_try fn sift_r3_stage_get(
     rel: *mut HostRel,
     spec: *const c_void,
     out: *mut *mut c_void);
-c_unsafe fn sift_r3_stage_holds_in(
+rs_unsafe fn sift_r3_stage_holds_in(
     rel: *mut HostRel,
     lo: u64,
     hi: u64,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    out: *mut bool) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_r3_stage_note_uncommitted_layout(rel: *mut HostRel) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_r3_stage_rows_among(rel: *mut HostRel,
     tids: *const u64,

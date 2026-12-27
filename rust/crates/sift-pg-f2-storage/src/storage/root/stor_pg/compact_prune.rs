@@ -234,10 +234,12 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
             }
         }
         let _vg = VacG(rel.cast());
-        let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
-        host_try(|eb| unsafe {
-            crate::f2::manifest::pg_io::sift_f2_pg_col_meta_read_try(rel, &mut meta, eb)
-        })?;
+        let meta = sift_pg_base::guard::host_out(
+            sift_f2_manifest::wire::SiftColMetaPageData::default(),
+            |output, eb| unsafe {
+                crate::f2::manifest::pg_io::sift_f2_pg_col_meta_read_try(rel, output, eb)
+            },
+        )?;
         let (mut entries, _) = collect_range_inner(
             rel,
             meta.partdir_root_blk,
@@ -777,10 +779,10 @@ pub unsafe fn sift_f2d_tier_release_one_try(
         if (u32::from(d.ext_flags) & u32::from(SIFT_PART_EXT_REMOTE)) == 0
             && (d.flags & (SIFT_PART_FLAG_PACKED_SLOT as u16)) == 0
         {
-            let mut part: *mut c_void = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_r3_part_open_desc(rel, desc.cast(), part_id, &mut part, eb)
-            })?;
+            let part: *mut c_void =
+                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_r3_part_open_desc(rel, desc.cast(), part_id, output, eb)
+                })?;
             let mut nb: c_int = 0;
             let mut blocks: *mut CExtent = ptr::null_mut();
             unsafe { sift_r3_part_blocks(part, &mut nb, &mut blocks) }?;

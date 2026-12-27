@@ -307,8 +307,7 @@ fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftEr
     c.next_first = if nread == 2 { pair[1].first_member } else { 0 };
     c.bidx = bidx;
     let mut owned: *mut u8 = ptr::null_mut();
-    let mut view: *const u8 = ptr::null();
-    crate::guard::host_try(|eb| {
+    let view: *const u8 = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: guarded `sift_scope_bytes_view` inside `SIFT_HOST_TRY`.
         unsafe {
             sift_f2b_hook_bytes_view(
@@ -316,7 +315,7 @@ fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftEr
                 c.h.data_off + c.blk.data_off,
                 u64::from(c.blk.data_len),
                 &mut owned,
-                &mut view,
+                output,
                 eb,
             )
         }
@@ -519,10 +518,9 @@ pub(crate) unsafe fn sift_rs_f2b_pck2_cursor_open(
         unsafe { (*s).len }
     };
     if slen > 0 {
-        let mut ok = false;
-        crate::guard::host_try(|eb| {
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: `sift_f2b_hook_pck2_read_hdr` guards header read in `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_pck2_read_hdr(s, &mut cur.h, &mut ok, eb) }
+            unsafe { sift_f2b_hook_pck2_read_hdr(s, &mut cur.h, output, eb) }
         })?;
         cur.valid = ok && cur.h.nblocks > 0;
     }
@@ -853,12 +851,10 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
 }
 
 fn fetch_rmask_one(m: *const c_void, key: i64) -> Result<CSiftScopeReadMask, SiftError> {
-    let mut km = CSiftScopeReadMask::default();
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(CSiftScopeReadMask::default(), |output, eb| {
         // SAFETY: guarded `sift_scope_rmask_members` call inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_rmask_member_one(m, key, &mut km, eb) }
-    })?;
-    Ok(km)
+        unsafe { sift_f2b_hook_rmask_member_one(m, key, output, eb) }
+    })
 }
 
 /// Replaces `sift_scope_member_mask_multi` (`src/col/f2/scope/route_members.c`).

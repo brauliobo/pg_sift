@@ -183,7 +183,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
     #[cfg(feature = "host-pg")]
     sift_rs_granule_frame_f8: crate::f2::storage::granule::codes::sift_rs_granule_frame_f8,
     #[cfg(feature = "host-pg")]
-    sift_rs_granule_frame_ref: |v, col, row, ref_out, framed_out, err| {
+    sift_rs_granule_frame_ref: |v, col, row, ref_out, framed_out| {
         // SAFETY: the caller upholds the contract of the target.
         unsafe {
             crate::f2::storage::granule::codes::sift_rs_granule_frame_ref(
@@ -192,7 +192,6 @@ pub(super) static TABLE: StorageHost = StorageHost {
                 row,
                 ref_out.cast(),
                 framed_out,
-                err,
             )
         }
     },

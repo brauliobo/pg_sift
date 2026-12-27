@@ -372,15 +372,14 @@ pub(crate) unsafe fn spilled_range_inner(
 ) -> Result<(*const CSiftTomb, u32), SiftError> {
     t.nfound = 0;
     if t.spilled.nruns > 0 {
-        let mut found_p = t.found.cast::<c_void>();
-        host_try(|eb| {
+        let found_p = host_out(t.found.cast::<c_void>(), |output, eb| {
             // SAFETY: queries spilled sort runs.
             unsafe {
                 sift_f1lt_srun_range_try(
                     &t.spilled,
                     lo,
                     hi,
-                    &mut found_p,
+                    output,
                     &mut t.nfound,
                     &mut t.capfound,
                     eb,

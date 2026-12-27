@@ -480,7 +480,7 @@ pub unsafe fn tuple_satisfies_try(
     let mut v: CSiftTblVis = unsafe { zeroed() };
     let mut loc: CSiftF2Loc = unsafe { zeroed() };
     let mut wait = false;
-    host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
+    unsafe { sift_r3_stage_flush(rel) }?;
     host_try(|eb| unsafe { sift_f2_pg_ser_op_try(rel, snap, tid, 3, ptr::null_mut(), eb) })?;
     unsafe { sift_rs_tbl_f2_vis_begin((&mut v as *mut CSiftTblVis).cast(), rel, snap) };
     let ok = unsafe {

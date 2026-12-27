@@ -86,10 +86,9 @@ pub(crate) struct BufGuard(pub(crate) HostBuf);
 
 impl BufGuard {
     pub(crate) fn read_share(rel: *mut HostRel, blk: u32) -> Result<Self, SiftError> {
-        let mut buf = HostBuf::INVALID;
-        crate::guard::host_try(|eb| {
+        let buf = sift_pg_base::guard::host_out(HostBuf::INVALID, |output, eb| {
             // SAFETY: `sift_host_buf_read` pins and share-locks `blk` under `SIFT_HOST_TRY`.
-            unsafe { sift_host_buf_read(rel, blk, SIFT_BUF_LOCK_SHARE, &mut buf, eb) }
+            unsafe { sift_host_buf_read(rel, blk, SIFT_BUF_LOCK_SHARE, output, eb) }
         })?;
         Ok(Self(buf))
     }
@@ -126,8 +125,7 @@ pub(crate) fn read_slab_rows_into(
     spec: *const c_void,
     snap: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let mut is_href = false;
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: reads slab chain into `rb` via Rust `sift_r3_l0_slab_read_full`.
         unsafe {
             sift_r3_l0_slab_read_full(
@@ -141,12 +139,11 @@ pub(crate) fn read_slab_rows_into(
                 ptr::null(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                &mut is_href,
+                output,
                 eb,
             )
         }
-    })?;
-    Ok(is_href)
+    })
 }
 
 pub(crate) fn walk_slab_chain_checked(

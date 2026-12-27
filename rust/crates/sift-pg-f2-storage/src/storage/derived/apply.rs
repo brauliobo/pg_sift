@@ -148,15 +148,13 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                 }
             }
         }
-        let mut cur_pos: c_int = 0;
-        crate::guard::host_try(|eb| {
+        let mut cur_pos: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: wraps `sift_derived_lower` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_derived_lower_try(previous, sp.part_gen, &mut cur_pos, eb) }
+            unsafe { sift_r3_derived_lower_try(previous, sp.part_gen, output, eb) }
         })?;
         let mut kept = [0u8; SIZEOF_DERIVED_REC];
         loop {
-            let mut ok = false;
-            crate::guard::host_try(|eb| {
+            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: wraps `sift_derived_next_record` in `SIFT_HOST_TRY`.
                 unsafe {
                     sift_r3_derived_next_record_try(
@@ -164,7 +162,7 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                         sp.part_gen,
                         &mut cur_pos,
                         kept.as_mut_ptr(),
-                        &mut ok,
+                        output,
                         eb,
                     )
                 }

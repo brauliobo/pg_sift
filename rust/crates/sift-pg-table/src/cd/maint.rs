@@ -56,7 +56,9 @@ pub unsafe fn sift_rs_cdf_stage_by_part_blocks(
     let mut nlive: c_int = 0;
     // SAFETY: delegates directly to `stage`.
     host_call(|eb| unsafe {
-        sift_rs_col_delta_stage_by_part(cd, pressure, &mut nlive, &mut ord, eb)
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_col_delta_stage_by_part(cd, pressure, &mut nlive, &mut ord)
+        })
     })?;
     let mut pgs: *mut u32 = ptr::null_mut();
     let mut npages: c_int = 0;
@@ -338,9 +340,11 @@ unsafe fn collect_page_checked(
     let mut ok = false;
     // SAFETY: caller guarantees valid collector, page, and ops pointers.
     let st = unsafe {
-        crate::host::sift_rs_col_delta_collect_page(
-            col, pg, from, to, part_gen, ngranules, granule, ops, &mut why, &mut ok, eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            crate::host::sift_rs_col_delta_collect_page(
+                col, pg, from, to, part_gen, ngranules, granule, ops, &mut why, &mut ok,
+            )
+        })
     };
     if st != SiftStatus::Ok {
         return Err(host_err(st, eb));
@@ -388,27 +392,29 @@ pub unsafe fn sift_rs_mc_collect_page(
             if (*cut_pg_io).is_null() {
                 let mut cut = used;
                 host_call(|eb| {
-                    sift_rs_col_delta_page_cut(
-                        pg.cast::<u8>(),
-                        from,
-                        spg,
-                        sk_fn,
-                        sk_ctx,
-                        &mut cut,
-                        eb,
-                    )
+                    sift_pg_base::guard::run_ffi(eb, || {
+                        sift_rs_col_delta_page_cut(
+                            pg.cast::<u8>(),
+                            from,
+                            spg,
+                            sk_fn,
+                            sk_ctx,
+                            &mut cut,
+                        )
+                    })
                 })?;
                 if spg == 0 {
                     host_call(|eb| {
-                        sift_rs_col_delta_collect_page_by_gen(
-                            pg.cast::<u8>(),
-                            from,
-                            cut,
-                            ops,
-                            for_gen_fn,
-                            for_gen_ctx,
-                            eb,
-                        )
+                        sift_pg_base::guard::run_ffi(eb, || {
+                            sift_rs_col_delta_collect_page_by_gen(
+                                pg.cast::<u8>(),
+                                from,
+                                cut,
+                                ops,
+                                for_gen_fn,
+                                for_gen_ctx,
+                            )
+                        })
                     })?;
                 } else if !collect_page_checked(
                     c,

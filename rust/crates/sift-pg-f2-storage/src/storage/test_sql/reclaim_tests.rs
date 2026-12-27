@@ -113,9 +113,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
 
 pub fn sql_f2_stage_flush(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: `sift_r3_stage_flush` returns `SiftStatus`.
-    check_st(unsafe { sift_r3_stage_flush(rel.raw(), &mut eb) }, &eb)?;
+    unsafe { sift_r3_stage_flush(rel.raw()) }?;
     Ok(SqlRet::Void)
 }
 

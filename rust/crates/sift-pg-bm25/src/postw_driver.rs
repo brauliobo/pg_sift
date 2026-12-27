@@ -478,9 +478,9 @@ pub unsafe fn sift_rs_pw_set_opt(w: *mut RsPostw, which: c_int, val: u64) {
 /// Appends postings to `RsPostw` (`sift_postw_add`).
 ///
 /// # Safety
-/// All slices, `ops`, and `err` must be valid.
+/// All slices, `ops` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_pw_add(
+pub unsafe fn sift_rs_pw_add(
     w: *mut RsPostw,
     ctx: *mut c_void,
     ops: *const SiftPostwHostOps,
@@ -490,41 +490,38 @@ pub unsafe extern "C" fn sift_rs_pw_add(
     n: c_int,
     pos: *const u8,
     poslen: *const u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nu = n.max(0) as usize;
-        // SAFETY: caller provides valid slices.
-        let (d, ops_v, ks, tfs, dls) = unsafe {
-            (
-                &mut (*w).0,
-                *ops,
-                opt_slice(keys, nu),
-                opt_slice(tf, nu),
-                opt_slice(dl, nu),
-            )
-        };
-        let (pos_opt, pl_opt) = if !pos.is_null() && !poslen.is_null() {
-            // SAFETY: `poslen[..n]` is readable.
-            let pls = unsafe { opt_slice(poslen, nu) };
-            let total: usize = pls.iter().map(|&x| x as usize).sum();
-            // SAFETY: `pos` holds at least `sum(poslen)` bytes.
-            let ps = unsafe { opt_slice(pos, total) };
-            (Some(ps), Some(pls))
-        } else {
-            (None, None)
-        };
-        let mut host = PwHost { ctx, ops: ops_v };
-        d.add(&mut host, ks, tfs, dls, pos_opt, pl_opt)
-    })
+) -> Result<(), sift_host::SiftError> {
+    let nu = n.max(0) as usize;
+    // SAFETY: caller provides valid slices.
+    let (d, ops_v, ks, tfs, dls) = unsafe {
+        (
+            &mut (*w).0,
+            *ops,
+            opt_slice(keys, nu),
+            opt_slice(tf, nu),
+            opt_slice(dl, nu),
+        )
+    };
+    let (pos_opt, pl_opt) = if !pos.is_null() && !poslen.is_null() {
+        // SAFETY: `poslen[..n]` is readable.
+        let pls = unsafe { opt_slice(poslen, nu) };
+        let total: usize = pls.iter().map(|&x| x as usize).sum();
+        // SAFETY: `pos` holds at least `sum(poslen)` bytes.
+        let ps = unsafe { opt_slice(pos, total) };
+        (Some(ps), Some(pls))
+    } else {
+        (None, None)
+    };
+    let mut host = PwHost { ctx, ops: ops_v };
+    d.add(&mut host, ks, tfs, dls, pos_opt, pl_opt)
 }
 
 /// Appends a streaming-position posting to `RsPostw` (`sift_postw_add_source`).
 ///
 /// # Safety
-/// `w`, `ops`, `prefix[..len]`, and `err` must be valid.
+/// `w`, `ops`, `prefix[..len]` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_pw_add_source(
+pub unsafe fn sift_rs_pw_add_source(
     w: *mut RsPostw,
     ctx: *mut c_void,
     ops: *const SiftPostwHostOps,
@@ -533,14 +530,11 @@ pub unsafe extern "C" fn sift_rs_pw_add_source(
     dl: u16,
     prefix: *const u8,
     len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let (d, ops_v, pfx) = unsafe { (&mut (*w).0, *ops, opt_slice(prefix, len)) };
-        let mut host = PwHost { ctx, ops: ops_v };
-        d.add_source(&mut host, key, tf, dl, pfx)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let (d, ops_v, pfx) = unsafe { (&mut (*w).0, *ops, opt_slice(prefix, len)) };
+    let mut host = PwHost { ctx, ops: ops_v };
+    d.add_source(&mut host, key, tf, dl, pfx)
 }
 
 /// Emits the current term to stream/header (`sift_postw_end_term` / `sift_postw_emit_term`).
@@ -575,9 +569,9 @@ pub unsafe extern "C" fn sift_rs_pw_end_term(
 /// Encodes the current term in memory and copies the blob via `alloc_cb` (`sift_postw_end_term_mem`).
 ///
 /// # Safety
-/// `w`, `ops`, `info_out`, `alloc_cb`, `blob_out`, and `err` must be valid.
+/// `w`, `ops`, `info_out`, `alloc_cb`, `blob_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_pw_end_term_mem(
+pub unsafe fn sift_rs_pw_end_term_mem(
     w: *mut RsPostw,
     ctx: *mut c_void,
     ops: *const SiftPostwHostOps,
@@ -585,37 +579,34 @@ pub unsafe extern "C" fn sift_rs_pw_end_term_mem(
     alloc_cb: Option<unsafe extern "C" fn(*mut c_void, usize) -> *mut u8>,
     alloc_arg: *mut c_void,
     blob_out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `w` and `ops` are valid.
-        let (d, ops_v) = unsafe { (&mut (*w).0, *ops) };
-        let mut host = PwHost { ctx, ops: ops_v };
-        let (meta, has_blob) = d.end_term_mem_prep(&mut host)?;
-        let mut blob_ptr: *const u8 = ptr::null();
-        if has_blob {
-            let cb = alloc_cb.ok_or_else(|| SiftError::Invariant {
-                msg: "missing alloc_cb".to_owned(),
-            })?;
-            let len = meta.post_len as usize;
-            // SAFETY: `cb` allocates `len + SIFT_KERN_PAD` zero-padded bytes in caller `mcxt`.
-            let dst = unsafe { cb(alloc_arg, len) };
-            // SAFETY: `dst` has at least `len` writable bytes.
-            let dst_slice = unsafe { opt_slice_mut(dst, len) };
-            dst_slice.copy_from_slice(&d.out[..len]);
-            blob_ptr = dst;
-        }
-        let inl_pos = if !has_blob && (meta.flags & 0x08) != 0 {
-            d.inline_pos_buf.as_ptr()
-        } else {
-            ptr::null()
-        };
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *info_out = meta_to_c(&meta, inl_pos);
-            *blob_out = blob_ptr;
-        }
-        d.term_done(&mut host);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `w` and `ops` are valid.
+    let (d, ops_v) = unsafe { (&mut (*w).0, *ops) };
+    let mut host = PwHost { ctx, ops: ops_v };
+    let (meta, has_blob) = d.end_term_mem_prep(&mut host)?;
+    let mut blob_ptr: *const u8 = ptr::null();
+    if has_blob {
+        let cb = alloc_cb.ok_or_else(|| SiftError::Invariant {
+            msg: "missing alloc_cb".to_owned(),
+        })?;
+        let len = meta.post_len as usize;
+        // SAFETY: `cb` allocates `len + SIFT_KERN_PAD` zero-padded bytes in caller `mcxt`.
+        let dst = unsafe { cb(alloc_arg, len) };
+        // SAFETY: `dst` has at least `len` writable bytes.
+        let dst_slice = unsafe { opt_slice_mut(dst, len) };
+        dst_slice.copy_from_slice(&d.out[..len]);
+        blob_ptr = dst;
+    }
+    let inl_pos = if !has_blob && (meta.flags & 0x08) != 0 {
+        d.inline_pos_buf.as_ptr()
+    } else {
+        ptr::null()
+    };
+    // SAFETY: output pointers are writable.
+    unsafe {
+        *info_out = meta_to_c(&meta, inl_pos);
+        *blob_out = blob_ptr;
+    }
+    d.term_done(&mut host);
+    Ok(())
 }

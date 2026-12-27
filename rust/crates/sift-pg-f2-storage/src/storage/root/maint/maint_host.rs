@@ -92,8 +92,9 @@ pub(super) unsafe fn pack_commit_batch_rs(
             }
             crate::f2::manifest::mf_rt_owners::require_owners_inner(rel)?;
             let mut guard_ptr = ptr::null_mut();
-            let mut sl = false;
-            host_try(|eb| f2e_pack_begin(rel, fp, &mut guard_ptr, &mut sl, eb))?;
+            let sl = sift_pg_base::guard::host_out(false, |output, eb| {
+                f2e_pack_begin(rel, fp, &mut guard_ptr, output, eb)
+            })?;
 
             let mut lg = PackLocksGuard {
                 rel,

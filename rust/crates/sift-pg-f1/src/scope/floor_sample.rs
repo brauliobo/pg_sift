@@ -270,9 +270,10 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: *mut HostRel) -> Result<(),
         };
         if !has_entities(segs) {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_begin`.
-            let f: *mut SiftScopeFillHeadC = host_out(ptr::null_mut(), |output, err| unsafe {
-                sift_rs_scope_fill_begin(index, cx, 0, output, err)
-            })?;
+            let f: *mut SiftScopeFillHeadC =
+                sift_pg_base::guard::result_out(ptr::null_mut(), |output| unsafe {
+                    sift_rs_scope_fill_begin(index, cx, 0, output)
+                })?;
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_scope_fill_stamps`.
             unsafe { sift_scope_fill_stamps(f, &mut fs) };
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_end`.
@@ -352,10 +353,10 @@ pub unsafe fn sift_rs_scope_precheck(
     let res = (|| -> Result<(), SiftError> {
         let mut fill: *mut SiftScopeFillHeadC = ptr::null_mut();
         let sample_rows = (SCOPE_SAMPLE_RUNS as u64) * u64::from(SCOPE_SAMPLE_RUN_BLOCKS) * 200;
-        crate::guard::host_try(|eb| {
+        {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_begin`.
-            unsafe { sift_rs_scope_fill_begin(index, cx, sample_rows, &mut fill, eb) }
-        })?;
+            unsafe { sift_rs_scope_fill_begin(index, cx, sample_rows, &mut fill) }
+        }?;
         let mut snap: *mut c_void = ptr::null_mut();
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_sample_open`.
         let slot: *mut c_void = host_out(ptr::null_mut(), |output, err| unsafe {
@@ -408,7 +409,7 @@ pub unsafe fn sift_rs_scope_precheck(
                         continue;
                     }
                     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_scope_fill_expand`.
-                    let ent = host_out(0u32, |output, err| unsafe {
+                    let ent = sift_pg_base::guard::result_out(0u32, |output| unsafe {
                         sift_rs_scope_fill_expand(
                             fill,
                             s as c_int,
@@ -419,7 +420,6 @@ pub unsafe fn sift_rs_scope_precheck(
                             &mut key,
                             &mut rowcap,
                             output,
-                            err,
                         )
                     })?;
                     runs[n] = (nrows, ent);

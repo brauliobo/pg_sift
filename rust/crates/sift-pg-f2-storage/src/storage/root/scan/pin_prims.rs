@@ -84,8 +84,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
                 return Ok(());
             }
         }
-        let mut ready = false;
-        crate::guard::host_try(|eb| {
+        let ready = sift_pg_base::guard::host_out(false, |output, eb| {
             f2e_pin_predicates(
                 cx,
                 rel,
@@ -99,7 +98,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
                 ntpreds,
                 nexc,
                 last_same,
-                &mut ready,
+                output,
                 eb,
             )
         })?;
@@ -165,15 +164,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         (*slot).nrows = gd.nrows;
         (*slot).decided = decided;
         let mut dg = core::ptr::null();
-        crate::guard::host_try(|eb| {
-            crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
-                rel,
-                pin.cast(),
-                g,
-                &mut dg,
-                eb,
-            )
-        })?;
+        { crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel, pin.cast(), g, &mut dg) }?;
         let mut ndead = 0u16;
         if !dg.is_null() {
             crate::guard::host_try(|eb| {

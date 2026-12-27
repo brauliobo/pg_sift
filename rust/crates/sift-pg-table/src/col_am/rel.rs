@@ -181,17 +181,15 @@ pub unsafe fn sift_rs_col_build_rel(
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe { sift_r3_rel_present_layouts_try(index, layouts.as_mut_ptr()) };
         let mut r: *mut c_void = ptr::null_mut();
-        let mut r_hash = 0u32;
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_rel_build_with_try(index, mcxt, layouts[0], &mut r, &mut r_hash, eb)
+        let mut r_hash = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
+            sift_r3_rel_build_with_try(index, mcxt, layouts[0], &mut r, output, eb)
         })?;
         let mut stored = false;
         let mut hash = 0u32;
-        let mut flags = 0u32;
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_rel_stored_layout_try(index, r.cast(), &mut stored, &mut hash, &mut flags, eb)
+        let flags = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
+            sift_r3_rel_stored_layout_try(index, r.cast(), &mut stored, &mut hash, output, eb)
         })?;
         if stored && r_hash != hash && (layouts[0] != layouts[1] || layouts[0] != layouts[2]) {
             for i in 1..3 {
@@ -199,10 +197,9 @@ pub unsafe fn sift_rs_col_build_rel(
                     continue;
                 }
                 let mut o: *mut c_void = ptr::null_mut();
-                let mut o_hash = 0u32;
                 // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                host_try(|eb| unsafe {
-                    sift_r3_rel_build_with_try(index, mcxt, layouts[i], &mut o, &mut o_hash, eb)
+                let o_hash = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
+                    sift_r3_rel_build_with_try(index, mcxt, layouts[i], &mut o, output, eb)
                 })?;
                 if o_hash == hash {
                     r = o;
@@ -250,9 +247,10 @@ pub unsafe fn sift_rs_col_oid_format(
     serving: bool,
     out_major: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
-    let mut major = 0u16;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_r3_rel_oid_format_try(indexoid, serving, &mut major, eb) })?;
+    let major = sift_pg_base::guard::host_out(0u16, |output, eb| unsafe {
+        sift_r3_rel_oid_format_try(indexoid, serving, output, eb)
+    })?;
     // SAFETY: caller provides writable `out_major`.
     unsafe { *out_major = major };
     Ok(())
@@ -334,9 +332,11 @@ fn plan_memo_impl() -> Result<(*mut HostMemCtx, u64), sift_host::SiftError> {
     if !existing.is_null() {
         return Ok((existing, plan));
     }
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_r3_rel_create_plan_memo_try(&mut cx, eb) })?;
+    let cx: *mut HostMemCtx =
+        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_r3_rel_create_plan_memo_try(output, eb)
+        })?;
     PLAN_STATE.with(|cell| {
         cell.borrow_mut().plan_memo = cx;
     });
@@ -502,9 +502,11 @@ pub unsafe fn sift_rs_col_plan_rel(
     }
     if need_init || (need_reset && can_store) || can_store {
         let rcx = if need_init {
-            let mut new_cx: *mut HostMemCtx = ptr::null_mut();
             // SAFETY: allocates persistent cache memory context inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { sift_r3_rel_create_cache_memo_try(&mut new_cx, eb) })?;
+            let new_cx: *mut HostMemCtx =
+                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_r3_rel_create_cache_memo_try(output, eb)
+                })?;
             PLAN_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 st.rel_cache_cx = new_cx;
@@ -530,9 +532,11 @@ pub unsafe fn sift_rs_col_plan_rel(
         } else {
             PLAN_STATE.with(|cell| cell.borrow().rel_cache_cx)
         };
-        let mut rel: *mut c_void = ptr::null_mut();
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_rel_private_try(index, rcx, &mut rel, eb) })?;
+        let rel: *mut c_void =
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_r3_rel_private_try(index, rcx, output, eb)
+            })?;
         let (quar_after, quar_gen_after) = quarantine_state();
         PLAN_STATE.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -582,9 +586,10 @@ pub unsafe fn sift_rs_col_plan_rel(
         unsafe { *out_rel = rel };
         return Ok(());
     }
-    let mut rel: *mut c_void = ptr::null_mut();
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_r3_rel_private_try(index, cx, &mut rel, eb) })?;
+    let rel: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_r3_rel_private_try(index, cx, output, eb)
+    })?;
     PLAN_STATE.with(|cell| {
         let mut st = cell.borrow_mut();
         if st.plan_rels_epoch == plan {

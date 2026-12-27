@@ -10,7 +10,7 @@ use core::ptr;
 use sift_abi::pg::{INT2OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID};
 use sift_host::SiftError;
 
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::hooks::sift_sip_insert_hash;
 use crate::hooks::{
     sift_agg_sip_add_key, sift_agg_sip_finish, sift_agg_sip_start, sift_rs_agg_sip_wrap,
@@ -163,12 +163,10 @@ pub unsafe fn sift_agg_sip_wrap(
     stats: *mut CSiftSipStats,
 ) -> *mut CSiftAggSource {
     ile_pg_entry!(ptr::null_mut(), {
-        let mut out: *mut CSiftAggSource = ptr::null_mut();
-        host_try(|eb| {
+        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: caller provides valid pointers for `sift_rs_agg_sip_wrap`.
-            unsafe { sift_rs_agg_sip_wrap(cxt.cast(), inner, sip, key_slot, stats, &mut out, eb) }
-        })?;
-        Ok(out)
+            unsafe { sift_rs_agg_sip_wrap(cxt.cast(), inner, sip, key_slot, stats, output, eb) }
+        })
     })
 }
 
@@ -527,21 +525,13 @@ fn sip_run(st: &mut RsSipState, css: *mut c_void, estate: *mut c_void) -> Result
         )
     }
     .cast::<CSiftAggSource>();
-    let mut wrapped: *mut CSiftAggSource = ptr::null_mut();
-    host_try(|eb| {
-        // SAFETY: `st.cx`, `inner`, `st.sip`, `st.stats` are valid.
-        unsafe {
-            sift_rs_agg_sip_wrap(
-                st.cx.cast(),
-                inner,
-                st.sip,
-                slot,
-                &mut st.stats,
-                &mut wrapped,
-                eb,
-            )
-        }
-    })?;
+    let wrapped: *mut CSiftAggSource =
+        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            // SAFETY: `st.cx`, `inner`, `st.sip`, `st.stats` are valid.
+            unsafe {
+                sift_rs_agg_sip_wrap(st.cx.cast(), inner, st.sip, slot, &mut st.stats, output, eb)
+            }
+        })?;
     st.src = wrapped;
     Ok(())
 }

@@ -244,8 +244,7 @@ impl Prober {
         values: *const u64,
         isnull: *const bool,
     ) -> Result<Bm25aProbeRowOut, SiftError> {
-        let mut out = Bm25aProbeRowOut::default();
-        host_try(|eb| unsafe {
+        sift_pg_base::guard::host_out(Bm25aProbeRowOut::default(), |output, eb| unsafe {
             bm25a_unique_probe_row_try(
                 self.index,
                 self.info,
@@ -257,11 +256,10 @@ impl Prober {
                 off,
                 values,
                 isnull,
-                &mut out,
+                output,
                 eb,
             )
-        })?;
-        Ok(out)
+        })
     }
 }
 
@@ -652,8 +650,7 @@ impl UniqueBuilder {
                 }
                 check_interrupts()?;
                 if !same.is_empty() && k == cur_key {
-                    let mut fetched = false;
-                    host_try(|eb| unsafe {
+                    let fetched = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
                         bm25a_unique_fetch_row_values_try(
                             row.info,
                             row.estate,
@@ -663,7 +660,7 @@ impl UniqueBuilder {
                             off,
                             values.as_mut_ptr(),
                             isnull.as_mut_ptr(),
-                            &mut fetched,
+                            output,
                             eb,
                         )
                     })?;

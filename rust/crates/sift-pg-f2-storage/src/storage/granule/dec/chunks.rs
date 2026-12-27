@@ -319,12 +319,10 @@ pub(crate) fn cc_blob_open_impl(
     if let Some(w) = whole {
         *w = 8 + maxalign(len as usize) as u32;
     }
-    let mut cc: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: `p + 8` has `len` bytes verified by `blob_len`.
-        unsafe { sift_r3_cc_open_rows_try(p.cast::<u8>().add(8), len as usize, nvals, &mut cc, eb) }
-    })?;
-    Ok(cc)
+        unsafe { sift_r3_cc_open_rows_try(p.cast::<u8>().add(8), len as usize, nvals, output, eb) }
+    })
 }
 
 pub(crate) fn cc_blob_open_stack<'a>(
@@ -647,10 +645,9 @@ pub(crate) fn chunk_f8_sel_impl(
 }
 
 pub(super) fn part_dict(c: &CChunk, kind: c_int) -> Result<&'static CGranulePartDict, SiftError> {
-    let mut pd: *const CGranulePartDict = ptr::null();
-    crate::guard::host_try(|eb| {
+    let pd: *const CGranulePartDict = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: `sift_r3_granule_part_dict_try` wraps `sift_granule_part_dict` in `f2d_gran_run`.
-        unsafe { sift_r3_granule_part_dict_try(c.view, c.idx - 1, kind, &mut pd, eb) }
+        unsafe { sift_r3_granule_part_dict_try(c.view, c.idx - 1, kind, output, eb) }
     })?;
     if pd.is_null() {
         return Err(corrupt_err(format!(

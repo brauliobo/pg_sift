@@ -384,8 +384,9 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
                 .with_u32s([og.u32s[0], og.u32s[1]]);
             bl_fast(1, &mut lg);
         }
-        let mut nw: c_int = 0;
-        host_try(|eb| unsafe { sift_r3_f2_build_workers(heap, info, &mut nw, eb) })?;
+        let nw: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+            sift_r3_f2_build_workers(heap, info, output, eb)
+        })?;
         host_try(|eb| unsafe { sift_r3_bld_forget_file_try(index, eb) })?;
         let mut r =
             SiftF2BlReq::default()
@@ -478,8 +479,10 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
         let mut conc = false;
         let mut nw: c_int = 0;
         unsafe { sift_r3_bld_info_flags(info, &mut uniq, &mut conc, &mut nw) };
-        let mut bs: *mut c_void = ptr::null_mut();
-        host_try(|eb| unsafe { sift_r3_f2_build_begin(heap, index, nw + 1, &mut bs, eb) })?;
+        let bs: *mut c_void =
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_r3_f2_build_begin(heap, index, nw + 1, output, eb)
+            })?;
         let derived = unsafe { sift_derived_list_prepare(index) };
         let bp = CBuildPtr(bs.cast());
         unsafe { *bp.field(24) = derived };

@@ -131,8 +131,8 @@ unsafe fn verify_unit(
         })?;
         if !has_ch {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_zone`.
-            let z = host_out(SiftCZoneC::default(), |output, err| unsafe {
-                sift_rs_cseg_zone(seg, c as c_int, u, output, err)
+            let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| unsafe {
+                sift_rs_cseg_zone(seg, c as c_int, u, output)
             })?;
             if u64::from(z.nvals) != expected_n || u64::from(z.nnull) != expected_n {
                 return Err(seg_corrupt(format!(
@@ -195,10 +195,10 @@ unsafe fn verify_unit(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cchunk_zone`.
             unsafe { sift_rs_cchunk_zone(&ch, u32::from(def.store), &mut computed, eb) }
         })?;
-        crate::guard::host_try(|eb| {
+        {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_zone`.
-            unsafe { sift_rs_cseg_zone(seg, c as c_int, u, &mut stored, eb) }
-        })?;
+            unsafe { sift_rs_cseg_zone(seg, c as c_int, u, &mut stored) }
+        }?;
         if !zone_equal(def, &stored, &computed) {
             return Err(seg_corrupt(format!(
                 "The zone of leaf {c} in the unit of SB {} differs from its chunk.",

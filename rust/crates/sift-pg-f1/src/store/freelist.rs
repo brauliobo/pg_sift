@@ -101,12 +101,10 @@ fn take_free(
     idx: i32,
     n: u32,
 ) -> Result<u32, sift_host::SiftError> {
-    let mut start = INVALID_BLOCK_NUMBER;
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
         // SAFETY: takes `n` blocks from freelist page under SIFT_HOST_TRY.
-        unsafe { sift_f1c_take_free_try(index, blk, idx, n, &mut start, eb) }
-    })?;
-    Ok(start)
+        unsafe { sift_f1c_take_free_try(index, blk, idx, n, output, eb) }
+    })
 }
 
 pub(crate) fn extend_rel(
@@ -131,14 +129,9 @@ pub(crate) fn extend_rel(
         ));
     }
     let mut first = INVALID_BLOCK_NUMBER;
-    let mut buf = INVALID_BUFFER;
-    crate::guard::host_try(|eb| {
+    let buf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb| {
         // SAFETY: extends relation and logs full image of new last block under SIFT_HOST_TRY.
-        unsafe {
-            sift_f1c_extend_try(
-                index, metabuf, n, ptype, generation, &mut first, &mut buf, eb,
-            )
-        }
+        unsafe { sift_f1c_extend_try(index, metabuf, n, ptype, generation, &mut first, output, eb) }
     })?;
     Ok((first, buf))
 }
@@ -537,11 +530,10 @@ pub(crate) fn prepare_free_rs(
     plan.n = n as i32;
 
     if scan.room != INVALID_BLOCK_NUMBER {
-        let mut flbuf = INVALID_BUFFER;
-        crate::guard::host_try(|eb2| {
+        let flbuf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb2| {
             // SAFETY: locks target freelist page exclusively under SIFT_HOST_TRY.
             unsafe {
-                sift_f1c_read_locked_try(index, scan.room, BUFFER_LOCK_EXCLUSIVE, &mut flbuf, eb2)
+                sift_f1c_read_locked_try(index, scan.room, BUFFER_LOCK_EXCLUSIVE, output, eb2)
             }
         })?;
         plan.flbuf = flbuf;

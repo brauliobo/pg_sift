@@ -34,7 +34,6 @@ use crate::pg_leaf::lock::xid_fxid_at;
 use crate::pg_leaf::scan::sift_rs_test_last_scan_work;
 use crate::pg_leaf::{CSiftF2PgIo, c_op, d2_op, sift_f2_pg_vm_op_try};
 use crate::types::{CSiftF2Loc, CSiftPartitionEntry};
-use sift_pg_base::guard::host_try;
 use sift_pg_core::sys::common::CFullTransactionId;
 
 use crate::pg_leaf::SIFT_TBL_OFFMASK_WORDS;
@@ -511,10 +510,10 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
             let old_x = crate::pg_leaf::vm_oldest_xid(rel)?;
             let horizon = xid_fxid_at(unsafe { sift_r3_host_read_next_fxid() }, old_x as u32);
             let outer = unsafe { sift_r3_mcxt_current() };
-            let mut work: *mut c_void = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), &mut work, eb)
-            })?;
+            let work: *mut c_void =
+                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), output, eb)
+                })?;
             let meta = crate::pg_leaf::read_col_meta(rel)?;
             let (entries, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
                 (Vec::new(), 0)

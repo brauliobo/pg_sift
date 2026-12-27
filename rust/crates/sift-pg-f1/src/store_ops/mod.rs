@@ -1,7 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/store_ops.c` (metadata, schema, stats, open, close).
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
@@ -379,9 +378,10 @@ pub(crate) unsafe fn sift_rs_f1_schema(
             let typid = unsafe { att_typid_impl(lay, a)? };
             let mut typmod = -1i32;
             if !e.is_null() {
-                let mut dummy_base = 0u32;
                 // SAFETY: queries `exprTypmod` via `SIFT_HOST_TRY`.
-                host_try(|eb| unsafe { expr_type_try(e, &mut dummy_base, &mut typmod, eb) })?;
+                host_out(0u32, |output, eb| unsafe {
+                    expr_type_try(e, output, &mut typmod, eb)
+                })?;
             }
             let mut sa = SiftStoreAttC {
                 attno: a as i16,

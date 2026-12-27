@@ -221,9 +221,7 @@ rs_unsafe fn sift_rs_granule_frame_ref(
     col: c_int,
     row: u16,
     ref_out: *mut c_void,
-    framed_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+    framed_out: *mut bool) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_rs_granule_frame_str(
     v: *const CGranuleView,
     col: c_int,

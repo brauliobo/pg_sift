@@ -469,8 +469,9 @@ pub(crate) unsafe fn vfy_step_scope_impl(
     let mut prev = RowHashC::default();
     loop {
         let mut s = RowHashC::default();
-        let mut more = false;
-        host_try(|eb| unsafe { (cb.next_row)(cv, &mut s, &mut more, eb) })?;
+        let more = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            (cb.next_row)(cv, &mut s, output, eb)
+        })?;
         if !more {
             break;
         }

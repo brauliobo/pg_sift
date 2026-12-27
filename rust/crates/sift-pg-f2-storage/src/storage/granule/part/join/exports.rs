@@ -518,12 +518,9 @@ pub unsafe fn sift_r3_part_write_joined(
                 unsafe { sift_aux_charge((&raw mut aux).cast(), sec.len) };
             }
         }
-        let mut skip_ok = false;
-        crate::guard::host_try(|eb| {
+        let skip_ok = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: joins skip index across source parts.
-            unsafe {
-                sift_r3_gpw_skip_join_try(rel, src, n, &mut aux, &mut skipsec, &mut skip_ok, eb)
-            }
+            unsafe { sift_r3_gpw_skip_join_try(rel, src, n, &mut aux, &mut skipsec, output, eb) }
         })?;
         if skip_ok {
             // SAFETY: charges aux budget and adds skip index section.

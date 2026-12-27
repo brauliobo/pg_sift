@@ -737,9 +737,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
                 let (mut nrows, mut npages, mut live) = (0u64, 0u64, 0u64);
                 let mut next: c_int = 0;
                 let mut ext_p: *mut c_void = ptr::null_mut();
-                host_try(|eb| unsafe {
-                    sift_rs_cwbuf_summary(index, e, &mut nrows, &mut npages, eb)
-                })?;
+                unsafe { sift_rs_cwbuf_summary(index, e, &mut nrows, &mut npages) }?;
                 unsafe { sift_rs_cwbuf_pages(index, e, &mut next, &mut ext_p) }?;
                 let mut blocks: i64 = 0;
                 let ext = ext_p.cast::<CSiftExtent>();

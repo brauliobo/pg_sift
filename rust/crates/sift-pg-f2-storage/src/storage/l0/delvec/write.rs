@@ -593,8 +593,7 @@ fn dv_write_streams_body_impl(
                 unsafe { sift_r3_dv_fsm_alloc_meta(rel, output, eb) }
             })?;
             unsafe { sift_r3_dv_guard_track_blocks(g, &dir_blk, 1) }?;
-            let mut next = 0;
-            crate::guard::host_try(|eb| {
+            let next = sift_pg_base::guard::host_out(0, |output, eb| {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
                     sift_r3_dv_fsm_alloc_stream(
@@ -602,7 +601,7 @@ fn dv_write_streams_body_impl(
                         npages,
                         exts.as_mut_ptr(),
                         SIFT_DV_MAX_EXTENTS as c_int,
-                        &mut next,
+                        output,
                         eb,
                     )
                 }

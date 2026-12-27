@@ -238,8 +238,8 @@ pub(crate) unsafe fn filter_run_window_try(
         if unsafe { (*(*schema).cols.add(col as usize)).store } != SIFT_COLS_INT {
             return Ok(());
         }
-        let z = host_out(SiftCZoneC::default(), |output, err| unsafe {
-            sift_rs_cseg_zone(cur.seg.cast(), col, cur.u, output, err)
+        let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| unsafe {
+            sift_rs_cseg_zone(cur.seg.cast(), col, cur.u, output)
         })?;
         if (z.flags & SIFT_COLZ_INLINE) == 0
             && z.max > z.min
@@ -419,7 +419,7 @@ pub(crate) unsafe fn unit_group_pg_try(
                         detail: String::new(),
                     });
                 }
-                host_try(|eb| unsafe { sift_rs_cchunk_decode_u32(&ch, g.counts, eb) })?;
+                unsafe { sift_rs_cchunk_decode_u32(&ch, g.counts) }?;
                 g.nulls = ch.nulls;
                 g.ovf = ch.ovf;
                 unsafe {
@@ -574,8 +574,7 @@ pub(crate) unsafe fn load_memory_pg_try(
                 unsafe {
                     sift_col_mem_encodes += 1;
                 }
-                let mut start = 0usize;
-                host_try(|eb| unsafe {
+                let start = host_out(0usize, |output, eb| unsafe {
                     sift_rs_cunit_encode(
                         b,
                         ptr::null(),
@@ -585,7 +584,7 @@ pub(crate) unsafe fn load_memory_pg_try(
                         false,
                         ptr::null(),
                         (&raw mut buf).cast(),
-                        &mut start,
+                        output,
                         zones_raw.cast(),
                         eb,
                     )

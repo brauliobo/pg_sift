@@ -297,8 +297,7 @@ fn walk_open_part(
     let mut is_packed = false;
     let mut packed_blk = INVALID_BLOCK_NUMBER;
     let mut ext = ptr::null_mut();
-    let mut n = 0i32;
-    host_try(|eb| unsafe {
+    let n = sift_pg_base::guard::host_out(0i32, |output, eb| unsafe {
         sift_f2r_pg_walk_open_part_try(
             run.w.rel,
             run.w.open_cx,
@@ -310,7 +309,7 @@ fn walk_open_part(
             &mut is_packed,
             &mut packed_blk,
             &mut ext,
-            &mut n,
+            output,
             eb,
         )
     })?;

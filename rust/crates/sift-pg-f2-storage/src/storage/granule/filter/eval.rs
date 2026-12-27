@@ -280,10 +280,10 @@ fn dict_probe_bits(
     // SAFETY: updates thread-local cfilt kernel stats without longjmp.
     unsafe { crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, handled) };
     if !handled {
-        crate::guard::host_try(|eb| {
+        {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_rs_cc_filter_member_live(cc_rs, bits, dict_n, live, out, eb) }
-        })?;
+            unsafe { sift_rs_cc_filter_member_live(cc_rs, bits, dict_n, live, out) }
+        }?;
     }
     Ok(())
 }
@@ -303,19 +303,12 @@ fn dict_eval_matches(
         return Ok(SIFT_CFILT_ALL_TRUE);
     }
     if dc.is_contiguous {
-        crate::guard::host_try(|eb| {
+        {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
-                sift_rs_cc_filter_live(
-                    cc_rs,
-                    dc.min_match as i64,
-                    dc.max_match as i64,
-                    live,
-                    dense,
-                    eb,
-                )
+                sift_rs_cc_filter_live(cc_rs, dc.min_match as i64, dc.max_match as i64, live, dense)
             }
-        })?;
+        }?;
     } else {
         dict_probe_bits(cc_rs, dc.bits.cast_const(), dc.dict_n, live, dense)?;
     }

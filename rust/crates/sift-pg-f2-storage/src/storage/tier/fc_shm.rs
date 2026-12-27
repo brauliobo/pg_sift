@@ -6,7 +6,6 @@ use core::mem::size_of;
 use std::fs::{self, File};
 use std::os::unix::io::AsRawFd;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::cache::parse_hex_shard;
 use sift_f2_tier::fc_shm::{
     FC_DIR_CAP, FC_DIR_COUNT, FcDirState, FcLoc, FcSlotState, fc_dir_ready_op,
@@ -16,7 +15,6 @@ use sift_f2_tier::fc_shm::{
 };
 use sift_f2_tier::nvmeseg::parse_tmp_pid;
 
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use crate::f2::storage::abi::{ESRCH, LOCK_EX, LOCK_NB, flock};
@@ -226,7 +224,7 @@ pub(crate) unsafe fn sift_rs_fc_dir_op(
 /// # Safety
 /// Caller holds the shard `LWLock` exclusively; `slots` has `nslots` elements.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_fc_shm_pin_locked(
+pub(crate) unsafe fn sift_rs_fc_shm_pin_locked(
     slots: *mut CFcSlot,
     nslots: u32,
     clock: *mut u64,
@@ -236,38 +234,35 @@ pub(crate) unsafe extern "C" fn sift_rs_fc_shm_pin_locked(
     idx: u32,
     loc_out: *mut CFcLoc,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `slots` holds `nslots` writable entries under exclusive shard lock.
-        let cslots = unsafe { opt_slice_mut(slots, nslots as usize) };
-        let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
-        let (_, home) = fc_route(dir_hash, hi, lo, idx);
-        // SAFETY: `clock` is valid writable storage.
-        let mut clk = unsafe { *clock };
-        let res = fc_shard_pin_loc(&mut st, &mut clk, home, dir_hash, hi, lo, idx);
-        // SAFETY: write back updated slot states and clock under exclusive lock.
-        unsafe {
-            clock.write(clk);
-            for (dst, src) in cslots.iter_mut().zip(st.iter()) {
-                *dst = state_to_slot(src);
-            }
-            if let Some(loc) = res {
-                if !loc_out.is_null() {
-                    loc_out.write(CFcLoc {
-                        bytes: loc.bytes,
-                        seg_id: loc.seg_id,
-                        seg_off: loc.seg_off,
-                        payload_crc: loc.payload_crc,
-                    });
-                }
-                found_out.write(true);
-            } else {
-                found_out.write(false);
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `slots` holds `nslots` writable entries under exclusive shard lock.
+    let cslots = unsafe { opt_slice_mut(slots, nslots as usize) };
+    let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
+    let (_, home) = fc_route(dir_hash, hi, lo, idx);
+    // SAFETY: `clock` is valid writable storage.
+    let mut clk = unsafe { *clock };
+    let res = fc_shard_pin_loc(&mut st, &mut clk, home, dir_hash, hi, lo, idx);
+    // SAFETY: write back updated slot states and clock under exclusive lock.
+    unsafe {
+        clock.write(clk);
+        for (dst, src) in cslots.iter_mut().zip(st.iter()) {
+            *dst = state_to_slot(src);
         }
-        Ok(())
-    })
+        if let Some(loc) = res {
+            if !loc_out.is_null() {
+                loc_out.write(CFcLoc {
+                    bytes: loc.bytes,
+                    seg_id: loc.seg_id,
+                    seg_off: loc.seg_off,
+                    payload_crc: loc.payload_crc,
+                });
+            }
+            found_out.write(true);
+        } else {
+            found_out.write(false);
+        }
+    }
+    Ok(())
 }
 
 /// Unpins a chunk in a locked FileCache SHM shard (`sift_fc_shm_unpin`).
@@ -275,7 +270,7 @@ pub(crate) unsafe extern "C" fn sift_rs_fc_shm_pin_locked(
 /// # Safety
 /// Caller holds the shard `LWLock` exclusively; `slots` and `dirs` are valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_fc_shm_unpin_locked(
+pub(crate) unsafe fn sift_rs_fc_shm_unpin_locked(
     slots: *mut CFcSlot,
     nslots: u32,
     dirs: *const CFcDirEntry,
@@ -285,37 +280,34 @@ pub(crate) unsafe extern "C" fn sift_rs_fc_shm_unpin_locked(
     idx: u32,
     unlink_out: *mut CFcEvicted,
     do_unlink_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `slots` and `dirs` are valid slices under shard lock.
-        let (cslots, cdirs) = unsafe {
-            (
-                opt_slice_mut(slots, nslots as usize),
-                opt_slice(dirs, FC_DIR_COUNT),
-            )
-        };
-        let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
-        let (_, home) = fc_route(dir_hash, hi, lo, idx);
-        let ev = fc_shard_unpin(&mut st, home, dir_hash, hi, lo, idx);
-        // SAFETY: write back updated slots and outputs.
-        unsafe {
-            for (dst, src) in cslots.iter_mut().zip(st.iter()) {
-                *dst = state_to_slot(src);
-            }
-            if let Some(v) = ev {
-                if !unlink_out.is_null() {
-                    unlink_out.write(fill_evicted(
-                        cdirs, v.dir_id, v.hash_hi, v.hash_lo, v.idx, v.bytes, v.seg_id,
-                    ));
-                }
-                do_unlink_out.write(true);
-            } else {
-                do_unlink_out.write(false);
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `slots` and `dirs` are valid slices under shard lock.
+    let (cslots, cdirs) = unsafe {
+        (
+            opt_slice_mut(slots, nslots as usize),
+            opt_slice(dirs, FC_DIR_COUNT),
+        )
+    };
+    let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
+    let (_, home) = fc_route(dir_hash, hi, lo, idx);
+    let ev = fc_shard_unpin(&mut st, home, dir_hash, hi, lo, idx);
+    // SAFETY: write back updated slots and outputs.
+    unsafe {
+        for (dst, src) in cslots.iter_mut().zip(st.iter()) {
+            *dst = state_to_slot(src);
         }
-        Ok(())
-    })
+        if let Some(v) = ev {
+            if !unlink_out.is_null() {
+                unlink_out.write(fill_evicted(
+                    cdirs, v.dir_id, v.hash_hi, v.hash_lo, v.idx, v.bytes, v.seg_id,
+                ));
+            }
+            do_unlink_out.write(true);
+        } else {
+            do_unlink_out.write(false);
+        }
+    }
+    Ok(())
 }
 
 /// Inserts a chunk into a locked FileCache SHM shard with LRU eviction (`sift_fc_shm_insert_loc`).
@@ -323,7 +315,7 @@ pub(crate) unsafe extern "C" fn sift_rs_fc_shm_unpin_locked(
 /// # Safety
 /// Caller holds the shard `LWLock` exclusively; all pointers are valid per contract.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_fc_shm_insert_locked(
+pub(crate) unsafe fn sift_rs_fc_shm_insert_locked(
     slots: *mut CFcSlot,
     nslots: u32,
     dirs: *const CFcDirEntry,
@@ -341,63 +333,60 @@ pub(crate) unsafe extern "C" fn sift_rs_fc_shm_insert_locked(
     max_evicted: c_int,
     nev_out: *mut c_int,
     gen_delta_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `slots`, `dirs`, and `loc` are valid under exclusive shard lock.
-        let (cslots, cdirs, l) = unsafe {
-            (
-                opt_slice_mut(slots, nslots as usize),
-                opt_slice(dirs, FC_DIR_COUNT),
-                &*loc,
-            )
-        };
-        let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
-        let (_, home) = fc_route(dir_hash, hi, lo, idx);
-        // SAFETY: scalar state pointers are valid writable storage.
-        let (mut clk, mut te, mut tb) = unsafe { (*clock, *total_entries, *total_bytes) };
-        let max_ev = max_evicted.max(0) as usize;
-        let (evs, delta) = fc_shard_insert_loc(
-            &mut st,
-            &mut clk,
-            &mut te,
-            &mut tb,
-            home,
-            dir_hash,
-            dir_id,
-            hi,
-            lo,
-            idx,
-            FcLoc {
-                bytes: l.bytes,
-                seg_id: l.seg_id,
-                seg_off: l.seg_off,
-                payload_crc: l.payload_crc,
-            },
-            budget_bytes,
-            max_ev,
-        );
-        // SAFETY: write back updated shard state and evicted victims.
-        unsafe {
-            clock.write(clk);
-            total_entries.write(te);
-            total_bytes.write(tb);
-            for (dst, src) in cslots.iter_mut().zip(st.iter()) {
-                *dst = state_to_slot(src);
-            }
-            if !evicted_out.is_null() {
-                let dst_ev = opt_slice_mut(evicted_out, max_ev);
-                for (d, v) in dst_ev.iter_mut().zip(evs.iter()) {
-                    *d = fill_evicted(
-                        cdirs, v.dir_id, v.hash_hi, v.hash_lo, v.idx, v.bytes, v.seg_id,
-                    );
-                }
-            }
-            nev_out.write(evs.len() as c_int);
-            gen_delta_out.write(delta);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `slots`, `dirs`, and `loc` are valid under exclusive shard lock.
+    let (cslots, cdirs, l) = unsafe {
+        (
+            opt_slice_mut(slots, nslots as usize),
+            opt_slice(dirs, FC_DIR_COUNT),
+            &*loc,
+        )
+    };
+    let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
+    let (_, home) = fc_route(dir_hash, hi, lo, idx);
+    // SAFETY: scalar state pointers are valid writable storage.
+    let (mut clk, mut te, mut tb) = unsafe { (*clock, *total_entries, *total_bytes) };
+    let max_ev = max_evicted.max(0) as usize;
+    let (evs, delta) = fc_shard_insert_loc(
+        &mut st,
+        &mut clk,
+        &mut te,
+        &mut tb,
+        home,
+        dir_hash,
+        dir_id,
+        hi,
+        lo,
+        idx,
+        FcLoc {
+            bytes: l.bytes,
+            seg_id: l.seg_id,
+            seg_off: l.seg_off,
+            payload_crc: l.payload_crc,
+        },
+        budget_bytes,
+        max_ev,
+    );
+    // SAFETY: write back updated shard state and evicted victims.
+    unsafe {
+        clock.write(clk);
+        total_entries.write(te);
+        total_bytes.write(tb);
+        for (dst, src) in cslots.iter_mut().zip(st.iter()) {
+            *dst = state_to_slot(src);
         }
-        Ok(())
-    })
+        if !evicted_out.is_null() {
+            let dst_ev = opt_slice_mut(evicted_out, max_ev);
+            for (d, v) in dst_ev.iter_mut().zip(evs.iter()) {
+                *d = fill_evicted(
+                    cdirs, v.dir_id, v.hash_hi, v.hash_lo, v.idx, v.bytes, v.seg_id,
+                );
+            }
+        }
+        nev_out.write(evs.len() as c_int);
+        gen_delta_out.write(delta);
+    }
+    Ok(())
 }
 
 /// Removes one chunk from a locked FileCache SHM shard (`sift_fc_shm_remove`).
@@ -405,7 +394,7 @@ pub(crate) unsafe extern "C" fn sift_rs_fc_shm_insert_locked(
 /// # Safety
 /// Caller holds the shard `LWLock` exclusively.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_fc_shm_remove_locked(
+pub(crate) unsafe fn sift_rs_fc_shm_remove_locked(
     slots: *mut CFcSlot,
     nslots: u32,
     total_entries: *mut u32,
@@ -416,29 +405,26 @@ pub(crate) unsafe extern "C" fn sift_rs_fc_shm_remove_locked(
     idx: u32,
     unlink_now_out: *mut bool,
     gen_delta_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `slots` is valid under exclusive shard lock.
-        let cslots = unsafe { opt_slice_mut(slots, nslots as usize) };
-        let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
-        let (_, home) = fc_route(dir_hash, hi, lo, idx);
-        // SAFETY: counters are valid writable pointers.
-        let (mut te, mut tb) = unsafe { (*total_entries, *total_bytes) };
-        let (unlink_now, delta) =
-            fc_shard_remove(&mut st, &mut te, &mut tb, home, dir_hash, hi, lo, idx);
-        // SAFETY: write back updated shard state and outputs.
-        unsafe {
-            total_entries.write(te);
-            total_bytes.write(tb);
-            for (dst, src) in cslots.iter_mut().zip(st.iter()) {
-                *dst = state_to_slot(src);
-            }
-            unlink_now_out.write(unlink_now);
-            gen_delta_out.write(delta);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `slots` is valid under exclusive shard lock.
+    let cslots = unsafe { opt_slice_mut(slots, nslots as usize) };
+    let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
+    let (_, home) = fc_route(dir_hash, hi, lo, idx);
+    // SAFETY: counters are valid writable pointers.
+    let (mut te, mut tb) = unsafe { (*total_entries, *total_bytes) };
+    let (unlink_now, delta) =
+        fc_shard_remove(&mut st, &mut te, &mut tb, home, dir_hash, hi, lo, idx);
+    // SAFETY: write back updated shard state and outputs.
+    unsafe {
+        total_entries.write(te);
+        total_bytes.write(tb);
+        for (dst, src) in cslots.iter_mut().zip(st.iter()) {
+            *dst = state_to_slot(src);
         }
-        Ok(())
-    })
+        unlink_now_out.write(unlink_now);
+        gen_delta_out.write(delta);
+    }
+    Ok(())
 }
 
 /// Removes all slots belonging to `(dir_hash, seg_id)` from one locked shard.
@@ -446,7 +432,7 @@ pub(crate) unsafe extern "C" fn sift_rs_fc_shm_remove_locked(
 /// # Safety
 /// Caller holds the shard `LWLock` exclusively.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_fc_shm_remove_seg_locked(
+pub(crate) unsafe fn sift_rs_fc_shm_remove_seg_locked(
     slots: *mut CFcSlot,
     nslots: u32,
     total_entries: *mut u32,
@@ -454,26 +440,23 @@ pub(crate) unsafe extern "C" fn sift_rs_fc_shm_remove_seg_locked(
     dir_hash: u64,
     seg_id: u32,
     gen_delta_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `slots` is valid under exclusive shard lock.
-        let cslots = unsafe { opt_slice_mut(slots, nslots as usize) };
-        let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
-        // SAFETY: counters are valid writable pointers.
-        let (mut te, mut tb) = unsafe { (*total_entries, *total_bytes) };
-        let delta = fc_shard_remove_seg(&mut st, &mut te, &mut tb, dir_hash, seg_id);
-        // SAFETY: write back updated shard state and outputs.
-        unsafe {
-            total_entries.write(te);
-            total_bytes.write(tb);
-            for (dst, src) in cslots.iter_mut().zip(st.iter()) {
-                *dst = state_to_slot(src);
-            }
-            gen_delta_out.write(delta);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `slots` is valid under exclusive shard lock.
+    let cslots = unsafe { opt_slice_mut(slots, nslots as usize) };
+    let mut st: Vec<FcSlotState> = cslots.iter().map(slot_to_state).collect();
+    // SAFETY: counters are valid writable pointers.
+    let (mut te, mut tb) = unsafe { (*total_entries, *total_bytes) };
+    let delta = fc_shard_remove_seg(&mut st, &mut te, &mut tb, dir_hash, seg_id);
+    // SAFETY: write back updated shard state and outputs.
+    unsafe {
+        total_entries.write(te);
+        total_bytes.write(tb);
+        for (dst, src) in cslots.iter_mut().zip(st.iter()) {
+            *dst = state_to_slot(src);
         }
-        Ok(())
-    })
+        gen_delta_out.write(delta);
+    }
+    Ok(())
 }
 
 /// Sweeps dead `.tmp.<pid>` files across hex shard subdirectories (`sift_fc_sweep_dead_tmp_files`).

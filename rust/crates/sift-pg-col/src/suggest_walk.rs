@@ -78,14 +78,13 @@ fn walk_container(
                         ptr: ptr::null(),
                         len: 0,
                     };
-                    let mut vtok = WJB_DONE;
                     // SAFETY: fetches value paired with key.
-                    host_try(|eb| unsafe {
+                    let vtok = sift_pg_base::guard::host_out(WJB_DONE, |output, eb| unsafe {
                         sift_r3_jb_iter_next(
                             &mut it,
                             jbv.as_mut_ptr().cast(),
                             &mut vval,
-                            &mut vtok,
+                            output,
                             eb,
                         )
                     })?;

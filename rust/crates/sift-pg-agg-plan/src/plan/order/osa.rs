@@ -398,8 +398,10 @@ pub unsafe extern "C" fn agg_osa_hold(agen: *mut c_void, ga: *mut c_void) {
         let res: Result<(), SiftError> = (|| {
             let h = pg_alloc_cx(cx, size_of::<RsOsaHeld>(), align_of::<RsOsaHeld>(), true)?
                 .cast::<RsOsaHeld>();
-            let mut pairs: *mut HostBufFile = ptr::null_mut();
-            host_try(|eb| unsafe { sift_host_buffile_create_temp(false, &mut pairs, eb) })?;
+            let pairs: *mut HostBufFile =
+                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_host_buffile_create_temp(false, output, eb)
+                })?;
             let rs = osa_ship_new_inner(nsid);
             let own = own_in_cx(cx, rs, drop_osa_ship_cb)?;
             let tc = ca::Type {

@@ -334,8 +334,7 @@ pub(crate) fn try_f2_facets(
                     st: st_ptr,
                     rls: &mut rls,
                 };
-                let mut ntids = 0u64;
-                host_try(|eb| unsafe {
+                let ntids = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
                     facet_f2_chunk_run_rs(
                         heap,
                         index,
@@ -355,7 +354,7 @@ pub(crate) fn try_f2_facets(
                         st_ptr.cast::<c_void>(),
                         &mut (*st_ptr).br,
                         &mut (*st_ptr).rc,
-                        &mut ntids,
+                        output,
                         eb,
                     )
                 })?;

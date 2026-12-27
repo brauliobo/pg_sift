@@ -607,10 +607,9 @@ pub unsafe fn sift_rs_range_zone_read(
     out_ptr: *mut *const CRangeZone,
 ) -> Result<(), sift_host::SiftError> {
     let mut raw: *mut c_void = ptr::null_mut();
-    let mut len = 0u64;
-    crate::guard::host_try(|eb| {
+    let len = sift_pg_base::guard::host_out(0u64, |output, eb| {
         // SAFETY: SIFT_HOST_TRY-guarded `SEC_RANGE_ZONES` read.
-        unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_RANGE_ZONES, &mut len, &mut raw, eb) }
+        unsafe { sift_f2d_part_read_sec_try(rel, part, SEC_RANGE_ZONES, output, &mut raw, eb) }
     })?;
     let rz_sz = core::mem::size_of::<CRangeZone>() as u64;
     let n = if !raw.is_null() && len.is_multiple_of(rz_sz) {

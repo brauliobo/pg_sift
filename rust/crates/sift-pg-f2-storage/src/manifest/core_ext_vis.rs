@@ -132,8 +132,7 @@ pub unsafe fn sift_rs_extlist_write_guarded(
     guard: *mut c_void,
     out_head: *mut u32,
 ) -> Result<(), SiftError> {
-    let mut head = INVALID_BLOCK_NUMBER;
-    crate::guard::host_try(|eb| {
+    let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             sift_r3_extlist_chain_write_try(
@@ -144,7 +143,7 @@ pub unsafe fn sift_rs_extlist_write_guarded(
                 part_gen,
                 part_id,
                 ext,
-                &mut head,
+                output,
                 eb,
             )
         }
@@ -190,12 +189,11 @@ unsafe { try_alloc(cx, count * size_of::<u32>(), false, false)?.cast() };
         p
     };
     let mut got: c_int = 0;
-    let mut np: c_int = 0;
-    crate::guard::host_try(|eb| {
+    let np: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
             sift_r3_extlist_chain_read_try(
-                rel, head, part_gen, part_id, n, ext_buf, pages_buf, &mut got, &mut np, eb,
+                rel, head, part_gen, part_id, n, ext_buf, pages_buf, &mut got, output, eb,
             )
         }
     })?;
@@ -389,17 +387,10 @@ unsafe fn filter_run(
         }
         offmask[(off - 1) / 64] |= 1u64 << ((off - 1) % 64);
     }
-    let mut left_dummy: c_int = 0;
-    crate::guard::host_try(|eb| {
+    let _: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
         // SAFETY: calls Rust visibility page filter directly with validated `CSiftVis`.
         unsafe {
-            sift_rs_vis_filter_page(
-                v.cast::<CSiftVis>(),
-                blk,
-                offmask.as_mut_ptr(),
-                &mut left_dummy,
-                eb,
-            )
+            sift_rs_vis_filter_page(v.cast::<CSiftVis>(), blk, offmask.as_mut_ptr(), output, eb)
         }
     })?;
     for &(_, row) in cand {

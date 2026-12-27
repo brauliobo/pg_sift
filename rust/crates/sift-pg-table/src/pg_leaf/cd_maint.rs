@@ -76,7 +76,6 @@ use crate::types::{
 };
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
-use sift_pg_base::guard::host_try;
 use sift_pg_core::sys::common::CFullTransactionId;
 
 use crate::common::{SIFT_PAGE_HDR_SIZE, SIFT_XSTAT_COMMITTED};

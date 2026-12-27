@@ -1,7 +1,6 @@
 //! Direct C-ABI entrypoints for BM25 segment read plans, cuts, segment-direct merges,
 //! and segment-to-run streaming (split from `runs_api.rs`).
 
-use crate::query_api::checked_call;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -413,16 +412,17 @@ unsafe extern "C" fn dump_docs_cb(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: dumps docs batch into run IO.
     let st = unsafe {
-        sift_rs_r3_dump_docs(
-            &raw mut (*ds).io,
-            &raw mut (*ds).prev,
-            keys,
-            dl,
-            fdl,
-            (*ds).nf,
-            n,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_r3_dump_docs(
+                &raw mut (*ds).io,
+                &raw mut (*ds).prev,
+                keys,
+                dl,
+                fdl,
+                (*ds).nf,
+                n,
+            )
+        })
     };
     // SAFETY: zero live `Drop` locals.
     unsafe {
@@ -442,14 +442,9 @@ unsafe extern "C" fn dump_term_cb(
     // SAFETY: dumps term header into run IO.
     unsafe {
         let haspos = ((*info).flags & SIFT_TERM_POS) != 0;
-        let st = sift_rs_r3_dump_term(
-            &raw mut (*ds).io,
-            term,
-            len,
-            u64::from((*info).df),
-            haspos,
-            &mut eb,
-        );
+        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_r3_dump_term(&raw mut (*ds).io, term, len, u64::from((*info).df), haspos)
+        });
         check_r3(st, &eb);
         (*ds).prev = 0;
         runs_run_note_term(
@@ -473,7 +468,7 @@ unsafe extern "C" fn dump_postings_cb(
     let ds = arg.cast::<DumpState>();
     // SAFETY: dumps postings batch into run IO.
     unsafe {
-        checked_call(|eb| {
+        crate::query_api::checked_result(|| {
             sift_rs_r3_dump_postings(
                 &raw mut (*ds).io,
                 &raw mut (*ds).prev,
@@ -483,7 +478,6 @@ unsafe extern "C" fn dump_postings_cb(
                 pos,
                 poslen,
                 n,
-                eb,
             )
         })
     };

@@ -426,8 +426,10 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             Ok(())
         }
         24 => {
-            let mut bf: *mut HostBufFile = ptr::null_mut();
-            host_try(|eb| unsafe { sift_host_buffile_create_temp(false, &mut bf, eb) })?;
+            let bf: *mut HostBufFile =
+                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_host_buffile_create_temp(false, output, eb)
+                })?;
             io.p1 = bf.cast();
             Ok(())
         }

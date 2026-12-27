@@ -14,7 +14,6 @@ use sift_agg_vexpr::vexpr_plan::{
 use sift_host::SiftError;
 
 use crate::c_host::sift_host_limit_get;
-use crate::guard::host_try;
 use crate::pg::externs::sift_host_pg_mcxt_create_small;
 use sift_pg_agg_abi::core_vexpr::{CSiftVexprNode, SIFT_VEXPR_MAX_ARGS};
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
@@ -615,14 +614,13 @@ fn start_ctx(
 ) -> Result<ConvCtx, SiftError> {
     // SAFETY: zero-initializes `SiftAggVexpr` output buffer.
     unsafe { ptr::write_bytes(out.cast::<CSiftAggVexprFull>(), 0, 1) };
-    let mut cxt: *mut HostMemCtx = ptr::null_mut();
-    host_try(|eb| {
+    let cxt: *mut HostMemCtx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: creates small AllocSet child of `CurrentMemoryContext` under `SIFT_HOST_TRY`.
         unsafe {
             sift_host_pg_mcxt_create_small(
                 ptr::null_mut(),
                 c"sift agg vexpr nodes".as_ptr(),
-                &mut cxt,
+                output,
                 eb,
             )
         }

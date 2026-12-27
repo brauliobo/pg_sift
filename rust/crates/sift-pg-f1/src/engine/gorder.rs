@@ -284,8 +284,7 @@ impl CursorState {
                 })?;
             }
             let mut got_fetch = false;
-            let mut ok = false;
-            host_try(|eb| unsafe {
+            let ok = host_out(false, |output, eb| unsafe {
                 (cb.fetch_confirm)(
                     host,
                     &tid,
@@ -295,7 +294,7 @@ impl CursorState {
                     str_p,
                     slen,
                     &mut got_fetch,
-                    &mut ok,
+                    output,
                     eb,
                 )
             })?;
@@ -346,9 +345,8 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
     let grouped = unsafe { sift_ordm_group(m) };
     let mut has_quals = false;
     let mut uquals = false;
-    let mut nucol: c_int = sp.nucol;
-    host_try(|eb| unsafe {
-        (cb.prepare_quals)(host, grouped, &mut has_quals, &mut uquals, &mut nucol, eb)
+    let nucol: c_int = host_out(sp.nucol, |output, eb| unsafe {
+        (cb.prepare_quals)(host, grouped, &mut has_quals, &mut uquals, output, eb)
     })?;
 
     let mut cur = CursorState {
@@ -508,16 +506,15 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 }
             }
             if need_row && slot.is_null() {
-                let mut got_fetch = false;
-                host_try(|eb| unsafe {
-                    (cb.fetch_exact_slot)(host, &e.tid, &mut got_fetch, &mut slot, eb)
+                let got_fetch = host_out(false, |output, eb| unsafe {
+                    (cb.fetch_exact_slot)(host, &e.tid, output, &mut slot, eb)
                 })?;
                 if got_fetch {
                     cur.fetched += 1;
                 }
             }
             if need_row && has_quals {
-                let pass = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+                let pass = host_out(false, |output, eb| unsafe {
                     (cb.eval_cur_slot_qual)(host, slot, output, eb)
                 })?;
                 if !pass {
@@ -568,8 +565,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
             }
             if !row.exact {
                 let mut got_fetch = false;
-                let mut ok = false;
-                host_try(|eb| unsafe {
+                let ok = host_out(false, |output, eb| unsafe {
                     (cb.fetch_confirm)(
                         host,
                         &row.tid,
@@ -579,7 +575,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                         row.str_p,
                         row.slen,
                         &mut got_fetch,
-                        &mut ok,
+                        output,
                         eb,
                     )
                 })?;
@@ -590,7 +586,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                     continue;
                 }
                 if has_quals {
-                    let pass = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+                    let pass = host_out(false, |output, eb| unsafe {
                         (cb.eval_cur_slot_qual)(host, ptr::null_mut(), output, eb)
                     })?;
                     if !pass {

@@ -654,8 +654,9 @@ fn plan_tail_appends(rel: *mut sift_abi::HostRel, pv: &PlanView) -> u64 {
 }
 
 fn plan_manifest_matches_shm(rel: *mut sift_abi::HostRel, ver: u64) -> Result<bool, SiftError> {
-    let mut m = SiftColMetaPageData::default();
-    host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut m, eb) })?;
+    let m = sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
+        sift_f2_pg_col_meta_read_try(rel, output, eb)
+    })?;
     Ok(m.manifest_version == ver)
 }
 
@@ -878,8 +879,10 @@ pub unsafe extern "C" fn sift_part_tail_widen_l0_bounds(
         let add_b = unsafe { &*add };
         let fmt_minor =
             if view.tail_blk != INVALID_BLOCK_NUMBER && view.tail_ver < SIFT_PART_TAIL_VER {
-                let mut m = SiftColMetaPageData::default();
-                host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut m, eb) })?;
+                let m = sift_pg_base::guard::host_out(
+                    SiftColMetaPageData::default(),
+                    |output, eb| unsafe { sift_f2_pg_col_meta_read_try(rel, output, eb) },
+                )?;
                 m.common.format_minor
             } else {
                 SIFT_F2_FMT_2_3

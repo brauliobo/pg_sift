@@ -125,15 +125,16 @@ pub unsafe fn sift_r3_gpw_point_dir_build_try(
         Err(st) => return st,
     };
     let st = unsafe {
-        crate::host::f2_part::sift_rs_point_dir_build(
-            rows,
-            gstart,
-            ng,
-            gdata_len,
-            (&raw mut s).cast(),
-            ok,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::host::f2_part::sift_rs_point_dir_build(
+                rows,
+                gstart,
+                ng,
+                gdata_len,
+                (&raw mut s).cast(),
+                ok,
+            )
+        })
     };
     if st == SiftStatus::Ok {
         *data_out = s.data.cast();

@@ -447,10 +447,9 @@ fn split_lineage_clean_rec(
             sp.add(OFF_LSRC_NDEAD).cast::<u32>().read(),
         )
     };
-    let mut rec: *const u8 = ptr::null();
-    crate::guard::host_try(|eb| {
+    let rec: *const u8 = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: wraps `sift_derived_granule_record` in `SIFT_HOST_TRY`.
-        unsafe { sift_r3_derived_gran_rec_try(previous, src_gen, src_gran, &mut rec, eb) }
+        unsafe { sift_r3_derived_gran_rec_try(previous, src_gen, src_gran, output, eb) }
     })?;
     if rec.is_null() {
         return Ok(ptr::null());
@@ -521,11 +520,10 @@ fn split_lineage_part(
         return Ok(false);
     }
     let mut part: *const c_void = ptr::null();
-    let mut dir: *const CGranuleDesc = ptr::null();
-    crate::guard::host_try(|eb| {
+    let dir: *const CGranuleDesc = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: wraps `sift_part_open_desc` + `sift_part_granule_dir` in `SIFT_HOST_TRY`.
         unsafe {
-            sift_r3_derived_open_part_dir_try(base_rel, &desc, part_id, &mut part, &mut dir, eb)
+            sift_r3_derived_open_part_dir_try(base_rel, &desc, part_id, &mut part, output, eb)
         }
     })?;
     if part.is_null() {
@@ -783,12 +781,11 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
             && desc.ngranules <= u32::from(u16::MAX)
         {
             if dir.is_null() {
-                let mut part: *const c_void = ptr::null();
-                crate::guard::host_try(|eb| {
+                let _: *const c_void = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
                     // SAFETY: wraps `sift_part_open_desc` + `sift_part_granule_dir` in `SIFT_HOST_TRY`.
                     unsafe {
                         sift_r3_derived_open_part_dir_try(
-                            base_rel, &desc, part_id, &mut part, &mut dir, eb,
+                            base_rel, &desc, part_id, output, &mut dir, eb,
                         )
                     }
                 })?;
@@ -929,10 +926,9 @@ pub unsafe fn sift_rs_derived_split_add_part(
     };
     let mut prior_idx = -1;
     if has_old && !previous.is_null() {
-        let mut old_rec: *const u8 = ptr::null();
-        crate::guard::host_try(|eb| {
+        let old_rec: *const u8 = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
             // SAFETY: wraps `sift_derived_record` in `SIFT_HOST_TRY`.
-            unsafe { sift_r3_derived_rec_try(previous, part_gen, &mut old_rec, eb) }
+            unsafe { sift_r3_derived_rec_try(previous, part_gen, output, eb) }
         })?;
         if !old_rec.is_null() {
             // SAFETY: `old_rec` is valid `SiftDerivedRecord`.

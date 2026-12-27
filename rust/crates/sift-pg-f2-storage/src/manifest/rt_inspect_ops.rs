@@ -21,7 +21,7 @@ use super::mf_rt_aux::read_scopes_inner;
 use super::pg_io::{BUFFER_LOCK_EXCLUSIVE, PgBuf, PgXlog, pg_call_res, rel_nblocks};
 use super::rt_inspect::*;
 use crate::f2::manifest::fsm_quarantine::sift_rs_fsm_shrink_block;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 
 #[derive(Default)]
 struct F2Tally {
@@ -85,16 +85,8 @@ fn tally_one_partition(
     let mut pend_px: *mut c_void = ptr::null_mut();
     if tail.pd_head != INVALID_BLOCK_NUMBER {
         let mut raw_ptr: *mut u64 = ptr::null_mut();
-        let mut raw_n: c_int = 0;
-        host_try(|eb| unsafe {
-            sift_f2i_pg_pend_read_live_try(
-                rel,
-                e.part_id,
-                tail.pd_head,
-                &mut raw_ptr,
-                &mut raw_n,
-                eb,
-            )
+        let raw_n: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+            sift_f2i_pg_pend_read_live_try(rel, e.part_id, tail.pd_head, &mut raw_ptr, output, eb)
         })?;
         let raw_slice = if raw_ptr.is_null() || raw_n <= 0 {
             &[]
@@ -137,8 +129,7 @@ fn tally_one_partition(
             let mut nsec = 0i32;
             let mut stream_bytes = 0u64;
             let mut ngranules = 0u32;
-            let mut dirty = 0u32;
-            host_try(|eb| unsafe {
+            let dirty = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
                 sift_f2i_pg_part_open_inspect_try(
                     rel,
                     e.part_id as u32,
@@ -148,7 +139,7 @@ fn tally_one_partition(
                     &mut nsec,
                     &mut stream_bytes,
                     &mut ngranules,
-                    &mut dirty,
+                    output,
                     eb,
                 )
             })?;

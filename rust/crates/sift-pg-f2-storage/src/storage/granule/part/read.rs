@@ -212,10 +212,9 @@ pub(super) fn read_fsst_dict(
         ));
     }
     let mut fsst = ptr::null_mut();
-    let mut nsym = 0u32;
-    crate::guard::host_try(|eb| {
+    let nsym = sift_pg_base::guard::host_out(0u32, |output, eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { sift_r3_gp_fsst_read_table(dst, sec, e.len as u32, &mut fsst, &mut nsym, eb) }
+        unsafe { sift_r3_gp_fsst_read_table(dst, sec, e.len as u32, &mut fsst, output, eb) }
     })?;
     if fsst.is_null() {
         return Err(corrupt_err(

@@ -218,44 +218,41 @@ pub unsafe fn sift_r3_stage_del_stream(
     snap: *mut c_void,
     emit: unsafe extern "C" fn(*mut c_void, *mut u64, c_int),
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: records phase visit and sorts `dels` slice by `tid`.
-        let ndels = unsafe {
-            sift_r3_l0_phase_visit(2);
-            if st.is_null() || *st_ndels_mut(st) == 0 {
-                return Ok(());
-            }
-            let n = (*st_ndels_mut(st)).max(0) as usize;
-            let dels = raw_slice_mut(st_dels(st), n);
-            dels.sort_by_key(|d| d.tid);
-            *st_dels_disordered_mut(st) = true;
-            n
-        };
-        index_deletes(st);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: records phase visit and sorts `dels` slice by `tid`.
+    let ndels = unsafe {
+        sift_r3_l0_phase_visit(2);
+        if st.is_null() || *st_ndels_mut(st) == 0 {
+            return Ok(());
+        }
+        let n = (*st_ndels_mut(st)).max(0) as usize;
+        let dels = raw_slice_mut(st_dels(st), n);
+        dels.sort_by_key(|d| d.tid);
+        *st_dels_disordered_mut(st) = true;
+        n
+    };
+    index_deletes(st);
 
-        // SAFETY: `dels` slice holds `ndels` sorted records; emits visible deletes in batches.
-        let dels = unsafe { raw_slice(st_dels(st), ndels) };
-        let mut ids = [0u64; 128];
-        let mut n = 0usize;
-        for d in dels {
-            // SAFETY: checks MVCC delete visibility via host helper.
-            if !unsafe { sift_vis_deleted(d.xmax, d.cmax, snap) } {
-                continue;
-            }
-            if n == ids.len() {
-                // SAFETY: invokes host-guarded emit callback on `ids[..n]`.
-                unsafe { sift_r3_l0_call_del_emit_try(emit, arg, ids.as_mut_ptr(), n as c_int) }?;
-                n = 0;
-            }
-            ids[n] = d.tid;
-            n += 1;
+    // SAFETY: `dels` slice holds `ndels` sorted records; emits visible deletes in batches.
+    let dels = unsafe { raw_slice(st_dels(st), ndels) };
+    let mut ids = [0u64; 128];
+    let mut n = 0usize;
+    for d in dels {
+        // SAFETY: checks MVCC delete visibility via host helper.
+        if !unsafe { sift_vis_deleted(d.xmax, d.cmax, snap) } {
+            continue;
         }
-        if n > 0 {
-            // SAFETY: invokes host-guarded emit callback on remaining `ids[..n]`.
+        if n == ids.len() {
+            // SAFETY: invokes host-guarded emit callback on `ids[..n]`.
             unsafe { sift_r3_l0_call_del_emit_try(emit, arg, ids.as_mut_ptr(), n as c_int) }?;
+            n = 0;
         }
-        Ok(())
-    })
+        ids[n] = d.tid;
+        n += 1;
+    }
+    if n > 0 {
+        // SAFETY: invokes host-guarded emit callback on remaining `ids[..n]`.
+        unsafe { sift_r3_l0_call_del_emit_try(emit, arg, ids.as_mut_ptr(), n as c_int) }?;
+    }
+    Ok(())
 }

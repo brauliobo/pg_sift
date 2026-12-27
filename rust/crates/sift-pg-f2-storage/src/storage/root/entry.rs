@@ -514,10 +514,9 @@ unsafe fn collect_unsorted_pending_dead(
         return Ok(None);
     }
     let mut nrecs: c_int = 0;
-    let mut recs: *mut CPendDelRec = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let recs: *mut CPendDelRec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: reads live pending delete records under SIFT_HOST_TRY.
-        unsafe { sift_f2d_pend_del_read_live_try(rel, part_id, pd_head, &mut nrecs, &mut recs, eb) }
+        unsafe { sift_f2d_pend_del_read_live_try(rel, part_id, pd_head, &mut nrecs, output, eb) }
     })?;
     let mut xc = [0u64; 67];
     let xc_ptr = xc.as_mut_ptr().cast::<c_void>();
@@ -601,10 +600,9 @@ pub unsafe fn sift_rs_f2_pending_dead(
     n_out: &mut c_int,
     out_ptr: &mut *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    let mut head = INVALID_BLOCK_NUMBER;
-    crate::guard::host_try(|eb| {
+    let head = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
         // SAFETY: reads `pd_head` for partition entry `entry`.
-        unsafe { sift_f2d_part_pd_head_try(rel, entry, &mut head, eb) }
+        unsafe { sift_f2d_part_pd_head_try(rel, entry, output, eb) }
     })?;
     // SAFETY: `entry` points to a valid `SiftPartitionEntry`.
     let part_id = unsafe { (*entry.cast::<CSiftPartitionEntry>()).part_id };

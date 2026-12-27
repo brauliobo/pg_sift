@@ -91,7 +91,7 @@ pub unsafe fn sc_begin_try(
     d_op(13, &mut sh_io)?;
     let rs = unsafe { &mut *raw_rs };
     rs.snap = sh_io.p2;
-    host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
+    unsafe { sift_r3_stage_flush(rel) }?;
     unsafe { sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut rs.vis).cast(), rel, rs.snap) };
     unsafe {
         sift_rs_col_delta_scan_begin(

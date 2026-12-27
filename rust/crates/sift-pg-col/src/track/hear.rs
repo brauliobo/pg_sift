@@ -155,10 +155,9 @@ pub fn collect_hear_tables(heapoid: u32, row: bool) -> Result<Vec<u32>, SiftErro
         let cur = tables[idx];
         idx += 1;
         let mut raw: *mut u32 = ptr::null_mut();
-        let mut n = 0;
-        crate::guard::host_try(|eb| {
+        let n = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: reads direct inheritance parents of `cur` under `SIFT_HOST_TRY`.
-            unsafe { sift_r3_th_direct_parents(cur, &mut raw, &mut n, eb) }
+            unsafe { sift_r3_th_direct_parents(cur, &mut raw, output, eb) }
         })?;
         if n > 0 && !raw.is_null() {
             // SAFETY: `raw` holds `n` parent OIDs.
@@ -188,10 +187,9 @@ fn extract_ptr_vec<T>(
         return Ok(Vec::new());
     }
     let mut raw: *mut *mut T = ptr::null_mut();
-    let mut n = 0;
-    crate::guard::host_try(|eb| {
+    let n = sift_pg_base::guard::host_out(0, |output, eb| {
         // SAFETY: copies `List` element pointers into palloc'd array.
-        unsafe { fetch(list, &mut raw, &mut n, eb) }
+        unsafe { fetch(list, &mut raw, output, eb) }
     })?;
     if n > 0 && !raw.is_null() {
         // SAFETY: `raw` holds `n` pointers.
@@ -354,12 +352,10 @@ pub fn lock_briefly_impl(relid: u32, mode: c_int) -> Result<bool, SiftError> {
 }
 
 pub fn find_trigs_list(index: *mut HostRel, row: bool) -> Result<*mut c_void, SiftError> {
-    let mut list: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: scans `pg_depend` + `pg_trigger` under `SIFT_HOST_TRY`.
-        unsafe { sift_r3_th_find_trigs(index, row, &mut list, eb) }
-    })?;
-    Ok(list)
+        unsafe { sift_r3_th_find_trigs(index, row, output, eb) }
+    })
 }
 
 pub fn lock_all_other(heap: *mut HostRel, index: *mut HostRel) -> Result<bool, SiftError> {
@@ -644,11 +640,11 @@ pub unsafe extern "C" fn sift_rs_col_hear_plan(
                     }
                 }
                 if on == 0 {
-                    let mut w: *mut CHearWant = ptr::null_mut();
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: allocates `HearWant` in `CurrentMemoryContext`.
-                        unsafe { sift_r3_th_alloc_want(tbl, want, &mut w, eb) }
-                    })?;
+                    let w: *mut CHearWant =
+                        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                            // SAFETY: allocates `HearWant` in `CurrentMemoryContext`.
+                            unsafe { sift_r3_th_alloc_want(tbl, want, output, eb) }
+                        })?;
                     plan_list_append(&mut plan.make, w.cast(), false)?;
                 }
                 plan.bad |= on > 1;

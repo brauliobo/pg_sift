@@ -14,7 +14,6 @@ use sift_f2_scope_store::over_exec::{
 
 use super::caches::CSiftScopeSpan;
 use super::state::{alloc_copy_min1, opt_slice};
-use crate::ffi_guard;
 
 use crate::f2::scope::store::over_core::to_span_bounds as to_span;
 
@@ -321,47 +320,44 @@ pub(crate) unsafe fn sift_rs_f2b_filter_added_granule(
     members_out: *mut i64,
     rows_out: *mut u16,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nr = nrows as usize;
-        // SAFETY: slices cover `nr`.
-        let (ms, mn, ex, lv) = unsafe {
-            (
-                opt_slice(members, nr),
-                opt_slice(member_null, nr),
-                if excluded.is_null() {
-                    None
-                } else {
-                    Some(opt_slice(excluded, nr))
-                },
-                if live.is_null() {
-                    None
-                } else {
-                    Some(opt_slice(live, nr))
-                },
-            )
-        };
-        let (out_m, out_r) = filter_added_granule_members(ms, mn, ex, lv, filter_keys, |m| {
-            if let Some(cb) = owns_cb {
-                let mut ok = false;
-                let mut eb = SiftErrBuf::zeroed();
-                // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
-                let st = unsafe { cb(owns_arg, m, &mut ok, &mut eb) };
-                super::status_to_err(st, &eb)?;
-                Ok::<_, sift_host::SiftError>(ok)
+) -> Result<(), sift_host::SiftError> {
+    let nr = nrows as usize;
+    // SAFETY: slices cover `nr`.
+    let (ms, mn, ex, lv) = unsafe {
+        (
+            opt_slice(members, nr),
+            opt_slice(member_null, nr),
+            if excluded.is_null() {
+                None
             } else {
-                Ok(true)
-            }
-        })?;
-        // SAFETY: output buffers cover `nr >= out_m.len()`.
-        unsafe {
-            if !out_m.is_empty() {
-                sift_pg_base::guard::write_slice(members_out, out_m.as_ref());
-                sift_pg_base::guard::write_slice(rows_out, out_r.as_ref());
-            }
-            *n_out = out_m.len() as u32;
+                Some(opt_slice(excluded, nr))
+            },
+            if live.is_null() {
+                None
+            } else {
+                Some(opt_slice(live, nr))
+            },
+        )
+    };
+    let (out_m, out_r) = filter_added_granule_members(ms, mn, ex, lv, filter_keys, |m| {
+        if let Some(cb) = owns_cb {
+            let mut ok = false;
+            let mut eb = SiftErrBuf::zeroed();
+            // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
+            let st = unsafe { cb(owns_arg, m, &mut ok, &mut eb) };
+            super::status_to_err(st, &eb)?;
+            Ok::<_, sift_host::SiftError>(ok)
+        } else {
+            Ok(true)
         }
-        Ok(())
-    })
+    })?;
+    // SAFETY: output buffers cover `nr >= out_m.len()`.
+    unsafe {
+        if !out_m.is_empty() {
+            sift_pg_base::guard::write_slice(members_out, out_m.as_ref());
+            sift_pg_base::guard::write_slice(rows_out, out_r.as_ref());
+        }
+        *n_out = out_m.len() as u32;
+    }
+    Ok(())
 }

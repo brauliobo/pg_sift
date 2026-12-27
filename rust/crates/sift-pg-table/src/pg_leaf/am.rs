@@ -49,7 +49,6 @@ use crate::row::orch::{sift_row_state_at, sift_row_version_at};
 use crate::types::{CPendDelRec, CSiftPartitionEntry, CSiftSourcePage};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c_host::sift_host_free;
-use sift_pg_base::guard::host_try;
 use sift_pg_core::sys::shm::tbl_vac_runs::sift_rs_vac_key_cmp;
 
 const SIFT_TBL_PROGRESS_ROWS: i64 = 4096;
@@ -269,7 +268,7 @@ fn rw_same_xact(a: u32, b: u32) -> Result<bool, SiftError> {
 
 fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
     let rel = r.bulk.rel;
-    host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
+    unsafe { sift_r3_stage_flush(rel) }?;
     r.dead.sort_by(|a, b| a.key.cmp(&b.key));
     let mut hi = r.dead[r.dead.len() - 1].key;
     unsafe { sift_rs_f2_bound_key_inc(hi.as_mut_ptr()) };

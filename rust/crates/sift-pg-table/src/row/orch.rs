@@ -210,8 +210,7 @@ pub fn row_pack_read_block_rs(
         payload.resize(comp_len as usize, 0);
         read_sec_bytes(rel, part, se, payload_off, &mut payload)?;
     }
-    let mut out_blk: *mut SiftRowPackBlkC = ptr::null_mut();
-    host_try(|eb| {
+    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: decodes block payload into host-allocated `SiftRowPackBlkC`.
         unsafe {
             sift_rs_row_pack_decode_block(
@@ -226,12 +225,11 @@ pub fn row_pack_read_block_rs(
                 } else {
                     payload.as_ptr()
                 },
-                &mut out_blk,
+                output,
                 eb,
             )
         }
-    })?;
-    Ok(out_blk)
+    })
 }
 
 /// Direct C-ABI entrypoint `sift_row_pack_read_block`.
@@ -287,8 +285,10 @@ pub unsafe fn row_pack_check_rs(
             sift_pg_base::pg::check_interrupts()?;
             let bnrows = (*b).nrows;
             for r in 0..bnrows {
-                let mut row_p: *mut SiftRowPackRowC = ptr::null_mut();
-                host_try(|eb| sift_rs_row_pack_row(b, r, &mut row_p, eb))?;
+                let row_p: *mut SiftRowPackRowC =
+                    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                        sift_rs_row_pack_row(b, r, output, eb)
+                    })?;
                 sift_host_free(row_p.cast());
             }
             seen += u64::from(bnrows);

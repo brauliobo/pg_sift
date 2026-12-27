@@ -157,10 +157,9 @@ fn build_settled_deletes(
     for i in 0..recs.len() {
         let mut is_settled = false;
         if hit[i] && xid_is_normal(recs[i].xmax) {
-            let mut hst: c_int = 0;
             // SAFETY: checks horizon status of `recs[i].xmax`.
-            crate::guard::host_try(|eb| unsafe {
-                sift_r3_dv_horizon_status_try(&mut hc, recs[i].xmax, &mut hst, eb)
+            let hst: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+                sift_r3_dv_horizon_status_try(&mut hc, recs[i].xmax, output, eb)
             })?;
             is_settled = hst == SIFT_H_COMMITTED_OLD;
         }

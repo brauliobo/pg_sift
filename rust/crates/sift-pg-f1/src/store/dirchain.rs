@@ -158,10 +158,9 @@ fn read_chain_page(
     generation: u64,
     page: &mut [u8; SIFT_BLCKSZ],
 ) -> Result<(), SiftError> {
-    let mut buf = INVALID_BUFFER;
-    crate::guard::host_try(|eb| {
+    let buf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb| {
         // SAFETY: reads and share-locks `blk` under SIFT_HOST_TRY.
-        unsafe { sift_f1c_read_locked_try(index, blk, BUFFER_LOCK_SHARE, &mut buf, eb) }
+        unsafe { sift_f1c_read_locked_try(index, blk, BUFFER_LOCK_SHARE, output, eb) }
     })?;
     // SAFETY: copies 8 KiB page while share lock is held, then immediately releases lock.
     unsafe {

@@ -908,11 +908,11 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
                 while g1 < vfy.len() && vfy[g1].0 == g {
                     g1 += 1;
                 }
-                let mut gtids: *mut u64 = ptr::null_mut();
-                crate::guard::host_try(|eb| {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe { sift_r3_vac_part_read_tids_try(rel, part, dir, g, &mut gtids, eb) }
-                })?;
+                let gtids: *mut u64 =
+                    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                        unsafe { sift_r3_vac_part_read_tids_try(rel, part, dir, g, output, eb) }
+                    })?;
                 let mut rec_err: Option<SiftError> = None;
                 for j in g0..g1 {
                     if j > g0 && vfy[j].2 == vfy[j - 1].2 && vfy[j].1 == vfy[j - 1].1 {

@@ -84,8 +84,7 @@ impl CScanState {
         let mut _nh = false;
         let mut _ms = 0.0f32;
         let mut _pd = 0.0f64;
-        let mut stats = Bm25aScanStats::default();
-        host_try(|eb| unsafe {
+        sift_pg_base::guard::host_out(Bm25aScanStats::default(), |output, eb| unsafe {
             cscan_start_op_rs(
                 op,
                 self.pg_handles,
@@ -100,11 +99,10 @@ impl CScanState {
                 &mut _nh,
                 &mut _ms,
                 &mut _pd,
-                &mut stats,
+                output,
                 eb,
             )
-        })?;
-        Ok(stats)
+        })
     }
 
     pub(crate) fn reset_iter(&mut self) -> Result<(), SiftError> {
@@ -502,26 +500,26 @@ fn epq_next_impl(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
             let mut _nh = false;
             let mut _ms = 0.0f32;
             let mut _pd = 0.0f64;
-            let mut _st = Bm25aScanStats::default();
-            host_try(|eb| unsafe {
-                cscan_start_op_rs(
-                    1,
-                    ss.pg_handles,
-                    ss.info.mode,
-                    ss.k,
-                    ss.info.ties,
-                    ss.info.nkeys,
-                    false,
-                    None,
-                    ptr::null_mut(),
-                    &mut empty,
-                    &mut _nh,
-                    &mut _ms,
-                    &mut _pd,
-                    &mut _st,
-                    eb,
-                )
-            })?;
+            let _st =
+                sift_pg_base::guard::host_out(Bm25aScanStats::default(), |output, eb| unsafe {
+                    cscan_start_op_rs(
+                        1,
+                        ss.pg_handles,
+                        ss.info.mode,
+                        ss.k,
+                        ss.info.ties,
+                        ss.info.nkeys,
+                        false,
+                        None,
+                        ptr::null_mut(),
+                        &mut empty,
+                        &mut _nh,
+                        &mut _ms,
+                        &mut _pd,
+                        output,
+                        eb,
+                    )
+                })?;
             ss.empty = empty;
         }
     }
@@ -583,8 +581,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
         let mut cols = [Bm25aColDesc::default(); 256];
         let mut lim_vals = [0i64; 2];
         let mut lim_nulls = [false; 2];
-        let mut lim_n = 0;
-        host_try(|eb| unsafe {
+        let lim_n = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
             bm25a_cscan_begin_leaf_try(
                 node,
                 estate,
@@ -595,7 +592,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
                 256,
                 lim_vals.as_mut_ptr(),
                 lim_nulls.as_mut_ptr(),
-                &mut lim_n,
+                output,
                 eb,
             )
         })?;
@@ -652,8 +649,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_exec(
     status_from_err(err, || {
         let ss = unsafe { &mut *(rs_ptr.cast::<CScanState>()) };
         let mut epq_active = false;
-        let mut slot = ptr::null_mut();
-        host_try(|eb| unsafe {
+        let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
             bm25a_cscan_exec_leaf_try(
                 node,
                 ss.info.indexoid,
@@ -661,7 +657,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_exec(
                 scan_next_trampoline,
                 epq_next_trampoline,
                 &mut epq_active,
-                &mut slot,
+                output,
                 eb,
             )
         })?;

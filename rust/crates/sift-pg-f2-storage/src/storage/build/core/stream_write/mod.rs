@@ -286,9 +286,8 @@ pub(crate) unsafe fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), Sift
             }
 
             if (*w.agg_totals()).is_null() && g == 0 {
-                let mut ver = 0u16;
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_part_write_version_try(*w.rel(), 0, &mut ver, eb)
+                let ver = sift_pg_base::guard::host_out(0u16, |output, eb| {
+                    sift_r3_bs_part_write_version_try(*w.rel(), 0, output, eb)
                 })?;
                 if ver >= SIFT_PARTHDR_VERSION_2_3 {
                     let mut at = ptr::null_mut();

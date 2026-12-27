@@ -194,30 +194,27 @@ pub struct PgBuf {
 impl PgBuf {
     pub fn read(rel: *mut sift_abi::HostRel, blk: u32, lockmode: c_int) -> Result<Self, SiftError> {
         let mut buf = INVALID_BUFFER;
-        let mut page = ptr::null_mut();
-        host_try(|eb| {
+        let page = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
-            unsafe { sift_f2_pg_blk_read_try(rel, blk, lockmode, &mut buf, &mut page, eb) }
+            unsafe { sift_f2_pg_blk_read_try(rel, blk, lockmode, &mut buf, output, eb) }
         })?;
         Ok(Self { buf, page })
     }
 
     pub fn new_blk(rel: *mut sift_abi::HostRel, blk: u32) -> Result<Self, SiftError> {
         let mut buf = INVALID_BUFFER;
-        let mut page = ptr::null_mut();
-        host_try(|eb| {
+        let page = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
-            unsafe { sift_f2_pg_blk_new_try(rel, blk, &mut buf, &mut page, eb) }
+            unsafe { sift_f2_pg_blk_new_try(rel, blk, &mut buf, output, eb) }
         })?;
         Ok(Self { buf, page })
     }
 
     pub fn lock_meta(rel: *mut sift_abi::HostRel, lockmode: c_int) -> Result<Self, SiftError> {
         let mut buf = INVALID_BUFFER;
-        let mut page = ptr::null_mut();
-        host_try(|eb| {
+        let page = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
-            unsafe { sift_f2_pg_col_meta_lock_try(rel, lockmode, &mut buf, &mut page, eb) }
+            unsafe { sift_f2_pg_col_meta_lock_try(rel, lockmode, &mut buf, output, eb) }
         })?;
         Ok(Self { buf, page })
     }
@@ -268,12 +265,10 @@ impl PgXlog {
     }
 
     pub fn register_borrowed(&mut self, raw_buf: i32, flags: c_int) -> Result<*mut u8, SiftError> {
-        let mut page = ptr::null_mut();
-        host_try(|eb| {
+        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
-            unsafe { sift_f2_pg_xlog_register_try(&mut self.raw, raw_buf, flags, &mut page, eb) }
-        })?;
-        Ok(page)
+            unsafe { sift_f2_pg_xlog_register_try(&mut self.raw, raw_buf, flags, output, eb) }
+        })
     }
 
     pub fn finish(mut self) -> Result<(), SiftError> {

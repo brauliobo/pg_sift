@@ -607,29 +607,26 @@ pub unsafe fn sift_rs_cwbuf_pages(
 ///
 /// # Safety
 /// Caller must pass valid pointers.
-pub unsafe extern "C" fn sift_rs_cwbuf_summary(
+pub unsafe fn sift_rs_cwbuf_summary(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
     nrows: *mut u64,
     npages: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: flushes pending rows.
-        unsafe { wbuf_flush_for_read_impl(index)? };
-        // SAFETY: counts all rows in write buffer.
-        let nr = unsafe { wbuf_count_rows_impl(index, &*entry, false)? };
-        // SAFETY: reads header page count via `SIFT_HOST_TRY`.
-        let np: u64 = host_out(0, |output, err| unsafe {
-            lane_npages_try(index, entry, output, err)
-        })?;
-        // SAFETY: `nrows` and `npages` are valid.
-        unsafe {
-            *nrows = nr;
-            *npages = 1 + np;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: flushes pending rows.
+    unsafe { wbuf_flush_for_read_impl(index)? };
+    // SAFETY: counts all rows in write buffer.
+    let nr = unsafe { wbuf_count_rows_impl(index, &*entry, false)? };
+    // SAFETY: reads header page count via `SIFT_HOST_TRY`.
+    let np: u64 = host_out(0, |output, err| unsafe {
+        lane_npages_try(index, entry, output, err)
+    })?;
+    // SAFETY: `nrows` and `npages` are valid.
+    unsafe {
+        *nrows = nr;
+        *npages = 1 + np;
+    }
+    Ok(())
 }
 
 /// Callback invoked from `sift_lane_verify` via C trampoline to validate one page.

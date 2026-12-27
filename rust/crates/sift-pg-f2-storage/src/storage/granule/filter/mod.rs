@@ -646,10 +646,10 @@ fn cascade_set(
     let keys = scope_alloc_t::<i64>(nn as usize + COLUMN_PADDING_BYTES / 8, false)?;
     // SAFETY: stats hook never longjmps.
     unsafe { sift_r3_cfilt_stat_add(SIFT_CFSTAT_FULL_DECODED_ARRAYS, 1) };
-    let dec_res = crate::guard::host_try(|eb| {
+    let dec_res = {
         // SAFETY: `cc_rs` is valid and `keys` is sized for `nn + COLUMN_PADDING_BYTES / 8`.
-        unsafe { sift_rs_cc_decode(cc_rs, keys, eb) }
-    });
+        unsafe { sift_rs_cc_decode(cc_rs, keys) }
+    };
     if let Err(e) = dec_res {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { scope_free(keys.cast()) };

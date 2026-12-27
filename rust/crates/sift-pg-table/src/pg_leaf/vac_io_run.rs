@@ -93,7 +93,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 vr.vc.stats = iio.p2.cast();
             }
             host_try(|eb| unsafe { sift_f2_pg_horizon_vac_begin_try(vr.rel, eb) })?;
-            host_try(|eb| unsafe { sift_r3_stage_flush(vr.rel, eb) })?;
+            unsafe { sift_r3_stage_flush(vr.rel) }?;
             let m2 = crate::pg_leaf::read_col_meta(vr.rel)?;
             let (raw_e, _) = if m2.partdir_root_blk == INVALID_BLOCK_NUMBER {
                 (Vec::new(), 0)

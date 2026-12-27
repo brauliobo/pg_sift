@@ -513,8 +513,7 @@ unsafe fn mark_persisted_inner(index: *mut HostRel) -> Result<(), sift_host::Sif
     }
     let mut code: c_int = 0;
     let mut reason = [0u8; C_QUAR_REASON_LEN];
-    let mut has_info = false;
-    host_try(|eb| {
+    let has_info = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: reads metapage quarantine metadata.
         unsafe {
             sift_quar_host_meta_info_try(
@@ -522,7 +521,7 @@ unsafe fn mark_persisted_inner(index: *mut HostRel) -> Result<(), sift_host::Sif
                 &mut code,
                 reason.as_mut_ptr().cast(),
                 reason.len(),
-                &mut has_info,
+                output,
                 eb,
             )
         }
@@ -648,8 +647,7 @@ pub unsafe fn sift_rs_quar_orch_skip(
     if newly_created && slot_idx >= 0 {
         // SAFETY: `slot_idx < 8` points to a valid `sift_quar_local` entry.
         let ent = unsafe { &mut *local.add(slot_idx as usize) };
-        let mut has = false;
-        host_try(|eb| {
+        sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: populates error code and reason from metapage if present.
             unsafe {
                 sift_quar_host_meta_info_try(
@@ -657,7 +655,7 @@ pub unsafe fn sift_rs_quar_orch_skip(
                     &mut ent.sqlerrcode,
                     ent.reason.as_mut_ptr().cast(),
                     ent.reason.len(),
-                    &mut has,
+                    output,
                     eb,
                 )
             }

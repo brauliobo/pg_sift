@@ -168,16 +168,17 @@ unsafe fn phrase_match_rs(
     }
     // SAFETY: `c` and `ph` are valid.
     unsafe {
-        sift_rs_phrase_match_eval(
-            c.cast::<c_void>(),
-            (*ph).nterms,
-            (*ph).order,
-            (*ph).leaf,
-            (*ph).offs,
-            Some(pm_get_pos_rs),
-            ok_out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_phrase_match_eval(
+                c.cast::<c_void>(),
+                (*ph).nterms,
+                (*ph).order,
+                (*ph).leaf,
+                (*ph).offs,
+                Some(pm_get_pos_rs),
+                ok_out,
+            )
+        })
     }
 }
 
@@ -290,15 +291,16 @@ unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
             *(*ctx).wrank.add(leaf) = 0;
         }
         let mut pctx = PhrasePredCtx { ctx, ph };
-        sift_rs_phrase_filter_group(
-            g,
-            (*pc).c.buf,
-            Some(phrase_pred_rs),
-            (&raw mut pctx).cast::<c_void>(),
-            &raw mut (*pc).c.g,
-            &mut matched,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_phrase_filter_group(
+                g,
+                (*pc).c.buf,
+                Some(phrase_pred_rs),
+                (&raw mut pctx).cast::<c_void>(),
+                &raw mut (*pc).c.g,
+                &mut matched,
+            )
+        })
     };
     // SAFETY: zero live `Drop` locals.
     unsafe { raise_r3_if_err(st, &eb) };

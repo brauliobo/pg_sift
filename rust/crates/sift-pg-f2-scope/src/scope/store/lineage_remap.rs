@@ -178,8 +178,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
 ) -> Result<(), sift_host::SiftError> {
     let mut absorbed_buf = [0u64; 16]; // SiftScopeAbsorbed <= 128 bytes
     let mut max_gen = 0u64;
-    let mut nevents = 0u32;
-    crate::guard::host_try(|eb| {
+    let nevents = sift_pg_base::guard::host_out(0u32, |output, eb| {
         // SAFETY: reads absorbed section and event count.
         unsafe {
             sift_f2b_hook_lineage_plan_init(
@@ -187,7 +186,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
                 log.cast(),
                 absorbed_buf.as_mut_ptr() as *mut c_void,
                 &mut max_gen,
-                &mut nevents,
+                output,
                 eb,
             )
         }

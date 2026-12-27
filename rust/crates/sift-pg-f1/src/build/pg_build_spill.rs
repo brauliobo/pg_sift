@@ -456,21 +456,22 @@ pub(super) unsafe fn colb_spill_finish(b: &mut ColBuild) -> Result<(), SiftError
     let mut eb = SiftErrBuf::zeroed();
     let b_ptr: *mut c_void = ptr::from_mut(b).cast();
     let st = unsafe {
-        sift_rs_colb_spill_finish_drain(
-            s.g.n,
-            !s.plan.is_null(),
-            s.chunk,
-            s.file,
-            s.rows,
-            b.spill_run_rows,
-            rcx,
-            &mut row,
-            &raw mut b.batch,
-            colb_spill_run_cb,
-            colb_switch_mcxt_cb,
-            b_ptr,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_colb_spill_finish_drain(
+                s.g.n,
+                !s.plan.is_null(),
+                s.chunk,
+                s.file,
+                s.rows,
+                b.spill_run_rows,
+                rcx,
+                &mut row,
+                &raw mut b.batch,
+                colb_spill_run_cb,
+                colb_switch_mcxt_cb,
+                b_ptr,
+            )
+        })
     };
     if s.plan.is_null() && !s.scratch.data.is_null() {
         unsafe { pfree(s.scratch.data.cast()) };
@@ -563,18 +564,19 @@ pub(super) unsafe fn sample_cb_impl(
             };
             let st2 = if st1 == SiftStatus::Ok {
                 unsafe {
-                    sift_rs_scope_fill_expand(
-                        b.sfill,
-                        k.scope,
-                        &m,
-                        ptr::null(),
-                        1,
-                        &mut sm.row,
-                        &mut sm.key,
-                        &mut sm.rowcap,
-                        &mut n,
-                        &mut eb,
-                    )
+                    sift_pg_base::guard::run_ffi(&mut eb, || {
+                        sift_rs_scope_fill_expand(
+                            b.sfill,
+                            k.scope,
+                            &m,
+                            ptr::null(),
+                            1,
+                            &mut sm.row,
+                            &mut sm.key,
+                            &mut sm.rowcap,
+                            &mut n,
+                        )
+                    })
                 }
             } else {
                 st1

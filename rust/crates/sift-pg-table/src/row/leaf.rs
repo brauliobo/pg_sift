@@ -155,7 +155,9 @@ fn read_state_inner(
             let mut dvg = ptr::null();
             let mut eb = SiftErrBuf::zeroed();
             err_st(
-                sift_r3_pin_dv_granule(rel, pin.cast(), gb.granule_id(), &mut dvg, &mut eb),
+                sift_pg_base::guard::run_ffi(&mut eb, || {
+                    sift_r3_pin_dv_granule(rel, pin.cast(), gb.granule_id(), &mut dvg)
+                }),
                 &eb,
             )?;
             if !dvg.is_null() {
@@ -460,14 +462,15 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                     let (mut xn, mut cn, mut found) = (0u32, 0u32, false);
                     let mut eb = SiftErrBuf::zeroed();
                     err_st(
-                        sift_r3_stage_find_insert(
-                            io.p0.cast(),
-                            io.u64_0,
-                            &mut xn,
-                            &mut cn,
-                            &mut found,
-                            &mut eb,
-                        ),
+                        sift_pg_base::guard::run_ffi(&mut eb, || {
+                            sift_r3_stage_find_insert(
+                                io.p0.cast(),
+                                io.u64_0,
+                                &mut xn,
+                                &mut cn,
+                                &mut found,
+                            )
+                        }),
                         &eb,
                     )?;
                     ctx.state.found = found;
@@ -506,8 +509,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             io.u32_1 = w.seen.cid;
         }
         7 => {
-            let mut eb = SiftErrBuf::zeroed();
-            err_st(unsafe { sift_r3_stage_flush(io.p0.cast(), &mut eb) }, &eb)?;
+            unsafe { sift_r3_stage_flush(io.p0.cast()) }?;
         }
         8 => {
             io.b0 = unsafe { sift_vis_deleted(io.u32_0, io.u32_1, io.p0) };
@@ -587,7 +589,11 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             let mut held = false;
             let mut eb = SiftErrBuf::zeroed();
             err_st(
-                unsafe { sift_r3_stage_holds_in(io.p0.cast(), tid, tid, &mut held, &mut eb) },
+                unsafe {
+                    sift_pg_base::guard::run_ffi(&mut eb, || {
+                        sift_r3_stage_holds_in(io.p0.cast(), tid, tid, &mut held)
+                    })
+                },
                 &eb,
             )?;
             let mut xmax = 0u32;

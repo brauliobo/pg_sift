@@ -198,8 +198,10 @@ pub(crate) unsafe fn stor_mcxt_create(
     name: *const c_char,
     kind: i32,
 ) -> Result<*mut c_void, SiftError> {
-    let mut r = st_req(2, kind, parent, name.cast_mut().cast());
-    host_try(|eb| unsafe { sift_pg_f2_stor_op_mcxt(&mut r, eb) })?;
+    let r = sift_pg_base::guard::host_out(
+        st_req(2, kind, parent, name.cast_mut().cast()),
+        |output, eb| unsafe { sift_pg_f2_stor_op_mcxt(output, eb) },
+    )?;
     Ok(r.p[2])
 }
 

@@ -41,10 +41,9 @@ pub(crate) unsafe fn auto_point_impl(
     let rows = crate::common::host_out(0.0f64, |out, eb| unsafe {
         sift_r3_kc_heap_rows(heap, out, eb)
     })?;
-    let mut base = 0.0f64;
-    crate::guard::host_try(|eb| {
+    let mut base = host_out(0.0f64, |output, eb| {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_point_base_bytes`.
-        unsafe { sift_r3_kc_point_base_bytes(heap, index, &mut base, eb) }
+        unsafe { sift_r3_kc_point_base_bytes(heap, index, output, eb) }
     })?;
     let mut list = String::new();
     // SAFETY: `rel.schema` is valid and non-null per caller contract.
@@ -76,10 +75,9 @@ pub(crate) unsafe fn auto_point_impl(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_heap_attno`.
             let hatt = unsafe { sift_r3_kc_heap_attno(index, d) };
             let mut attlen = 0i16;
-            let mut rbits = 0.0f64;
-            crate::guard::host_try(|eb| {
+            let rbits = host_out(0.0f64, |output, eb| {
                 // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_int_range_bits`.
-                unsafe { sift_r3_kc_int_range_bits(heap, hatt, &mut attlen, &mut rbits, eb) }
+                unsafe { sift_r3_kc_int_range_bits(heap, hatt, &mut attlen, output, eb) }
             })?;
             let dir_bytes = point_dir_bytes(rows, rbits);
             let g_val = 100.0 * dir_bytes / base;
@@ -219,10 +217,9 @@ pub unsafe fn sift_rs_col_build_gap(
         unsafe { *out = 0 };
         return Ok(());
     }
-    let mut row = 0.0f64;
-    crate::guard::host_try(|eb| {
+    let mut row = host_out(0.0f64, |output, eb| {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_point_base_bytes`.
-        unsafe { sift_r3_kc_point_base_bytes(heap, index, &mut row, eb) }
+        unsafe { sift_r3_kc_point_base_bytes(heap, index, output, eb) }
     })?;
     let pt = unsafe {
         get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(

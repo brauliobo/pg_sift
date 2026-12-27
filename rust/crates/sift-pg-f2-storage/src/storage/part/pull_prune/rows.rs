@@ -120,8 +120,7 @@ unsafe fn prune_rows_zone(
             } {
                 return Ok(true);
             }
-            let mut res: c_int = 0;
-            crate::guard::host_try(|eb| {
+            let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
                 // SAFETY: runs compressed filter under SIFT_HOST_TRY.
                 unsafe {
                     sift_f2d_granule_filter_live_try(
@@ -129,7 +128,7 @@ unsafe fn prune_rows_zone(
                         cp_void.cast_const(),
                         kmask.as_ptr(),
                         tmp.as_mut_ptr(),
-                        &mut res,
+                        output,
                         eb,
                     )
                 }
@@ -251,8 +250,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             if !unsafe { *lg_loaded.add(ch as usize) } {
                 continue;
             }
-            let mut res: c_int = 0;
-            crate::guard::host_try(|eb| {
+            let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
                 // SAFETY: filters compressed chunk under SIFT_HOST_TRY.
                 unsafe {
                     sift_f2d_granule_filter_live_try(
@@ -260,7 +258,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
                         cf.add(k).cast::<c_void>(),
                         rows,
                         mask.as_mut_ptr(),
-                        &mut res,
+                        output,
                         eb,
                     )
                 }

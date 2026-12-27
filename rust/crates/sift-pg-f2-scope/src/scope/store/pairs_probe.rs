@@ -144,11 +144,11 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
         let mut shift0 = 0u32;
         let mut contig = true;
         for j in 0..np {
-            let mut e = CSiftScopePartMapEntry::default();
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads part map entry `j`.
-                unsafe { sift_f2b_hook_meta_part_at(m, j, &mut e, eb) }
-            })?;
+            let e =
+                sift_pg_base::guard::host_out(CSiftScopePartMapEntry::default(), |output, eb| {
+                    // SAFETY: reads part map entry `j`.
+                    unsafe { sift_f2b_hook_meta_part_at(m, j, output, eb) }
+                })?;
             let mut idx = 0u32;
             // SAFETY: looks up `e.part_gen` in `gm`.
             let found = e.part_gen != 0

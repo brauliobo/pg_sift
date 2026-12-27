@@ -355,43 +355,40 @@ pub unsafe fn sift_rs_conn_auto(heap: *mut HostRel, index: *mut HostRel) -> Resu
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe extern "C" fn sift_rs_conn_enable(
+pub unsafe fn sift_rs_conn_enable(
     heap: *mut HostRel,
     index: *mut HostRel,
     read_after: bool,
     tag_att: i16,
     out_lineage: *mut u64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(eb, {
-        let mut chk = pg_conn_cpg::CheckKey {
-            arg0: heap.cast(),
-            arg1: index.cast(),
-            number0: i64::from(tag_att),
-            ..Default::default()
-        };
-        unsafe { chk.execute() }?;
-        if chk.flag0 {
-            let mut cgen = SiftConnGenC::default();
-            let ok = sift_pg_base::guard::result_out(false, |output| unsafe {
-                sift_rs_conn_gen(index, &mut cgen, output)
-            })?;
-            if ok && chk.flag1 {
-                unsafe { *out_lineage = cgen.lineage };
-                return Ok(());
-            }
+) -> Result<(), sift_host::SiftError> {
+    let mut chk = pg_conn_cpg::CheckKey {
+        arg0: heap.cast(),
+        arg1: index.cast(),
+        number0: i64::from(tag_att),
+        ..Default::default()
+    };
+    unsafe { chk.execute() }?;
+    if chk.flag0 {
+        let mut cgen = SiftConnGenC::default();
+        let ok = sift_pg_base::guard::result_out(false, |output| unsafe {
+            sift_rs_conn_gen(index, &mut cgen, output)
+        })?;
+        if ok && chk.flag1 {
+            unsafe { *out_lineage = cgen.lineage };
+            return Ok(());
         }
-        let mut mk = pg_conn_cpg::CreateJournal {
-            arg0: heap.cast(),
-            arg1: index.cast(),
-            flag0: read_after,
-            number0: i64::from(tag_att),
-            ..Default::default()
-        };
-        unsafe { mk.execute() }?;
-        unsafe { *out_lineage = mk.value0 };
-        Ok(())
-    })
+    }
+    let mut mk = pg_conn_cpg::CreateJournal {
+        arg0: heap.cast(),
+        arg1: index.cast(),
+        flag0: read_after,
+        number0: i64::from(tag_att),
+        ..Default::default()
+    };
+    unsafe { mk.execute() }?;
+    unsafe { *out_lineage = mk.value0 };
+    Ok(())
 }
 
 fn with_conn_dir<F>(index: *mut HostRel, mut f: F) -> Result<(), SiftError>

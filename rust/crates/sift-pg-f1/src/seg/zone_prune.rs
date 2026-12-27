@@ -356,44 +356,39 @@ pub(crate) unsafe fn zone_arrays_impl(
     Ok(unsafe { *zslot })
 }
 
-/// FFI entrypoint for `sift_cseg_zone`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
+/// `seg`, `out` must be valid pointers.
 pub unsafe fn sift_rs_cseg_zone(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
     out: *mut SiftCZoneC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads zone arrays.
-        let z = unsafe { &*zone_arrays_impl(seg, col)? };
-        // SAFETY: `seg.schema` and `col` are valid.
-        let def = unsafe { &*(*(*seg).schema).cols.add(col as usize) };
-        let idx = u as usize;
-        // SAFETY: `idx < nsb` and `out` is valid.
-        unsafe {
-            let o = &mut *out;
-            *o = SiftCZoneC::default();
-            o.min = *z.min.add(idx);
-            o.max = *z.max.add(idx);
-            let sv = *z.sum.add(idx);
-            if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
-                o.sum_f = f64::from_bits(sv as u64);
-            } else {
-                o.sum_i = sv;
-            }
-            o.nnull = *z.nnull.add(idx);
-            o.nvals = *z.nvals.add(idx);
-            o.flags = *z.flags.add(idx);
-            if !z.set.is_null() {
-                o.set = *z.set.add(idx);
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: loads zone arrays.
+    let z = unsafe { &*zone_arrays_impl(seg, col)? };
+    // SAFETY: `seg.schema` and `col` are valid.
+    let def = unsafe { &*(*(*seg).schema).cols.add(col as usize) };
+    let idx = u as usize;
+    // SAFETY: `idx < nsb` and `out` is valid.
+    unsafe {
+        let o = &mut *out;
+        *o = SiftCZoneC::default();
+        o.min = *z.min.add(idx);
+        o.max = *z.max.add(idx);
+        let sv = *z.sum.add(idx);
+        if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
+            o.sum_f = f64::from_bits(sv as u64);
+        } else {
+            o.sum_i = sv;
         }
-        Ok(())
-    })
+        o.nnull = *z.nnull.add(idx);
+        o.nvals = *z.nvals.add(idx);
+        o.flags = *z.flags.add(idx);
+        if !z.set.is_null() {
+            o.set = *z.set.add(idx);
+        }
+    }
+    Ok(())
 }
 
 unsafe fn read_leaf_offset_table(

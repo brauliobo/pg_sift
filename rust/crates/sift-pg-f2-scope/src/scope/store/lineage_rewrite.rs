@@ -116,8 +116,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
     };
     let mut base_len = 0u64;
     let mut has_parts = false;
-    let mut hdr_size = 0u64;
-    crate::guard::host_try(|eb| {
+    let hdr_size = sift_pg_base::guard::host_out(0u64, |output, eb| {
         // SAFETY: reads and writes updated `SiftEntRouteHeader`.
         unsafe {
             sift_f2b_hook_ent_route_rewrite_hdr(
@@ -126,7 +125,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
                 new_max_gen,
                 &mut base_len,
                 &mut has_parts,
-                &mut hdr_size,
+                output,
                 eb,
             )
         }

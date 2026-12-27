@@ -223,8 +223,8 @@ unsafe extern "C" fn ft_pk_hit_cb(
             if !ins {
                 return Ok(());
             }
-            let dvg = sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
-                sift_r3_pin_dv_granule(f.vis.rel, pin_p.cast(), h.granule_id, output, eb)
+            let dvg = sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
+                sift_r3_pin_dv_granule(f.vis.rel, pin_p.cast(), h.granule_id, output)
             })?;
             if !dvg.is_null() {
                 return Ok(());
@@ -339,8 +339,8 @@ fn ft_attempt(
         -1
     };
     if row >= 0 {
-        let holds = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-            sift_r3_stage_holds_in(rel, tid, tid, output, eb)
+        let holds = sift_pg_base::guard::result_out(false, |output| unsafe {
+            sift_r3_stage_holds_in(rel, tid, tid, output)
         })?;
         if holds
             || !entry_current_inner(
@@ -569,7 +569,7 @@ pub unsafe fn ft_filter_page_try(
     lo: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let f = fetch_rs_mut(d);
-    host_try(|eb| unsafe { sift_r3_stage_flush(f.rel, eb) })?;
+    unsafe { sift_r3_stage_flush(f.rel) }?;
     ft_snap(f, s)?;
     if f.page_cx.is_null() {
         f.page_cx = crate::pg_leaf::alloc_mcxt(f.cx, c"sift f2 filter page")?;
@@ -657,11 +657,11 @@ pub unsafe fn ft_attempt_locked_try(
     ro: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let f = fetch_rs_mut(f_sh);
-    let holds = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_r3_stage_holds_in(f.rel, tid, tid, output, eb)
+    let holds = sift_pg_base::guard::result_out(false, |output| unsafe {
+        sift_r3_stage_holds_in(f.rel, tid, tid, output)
     })?;
     if holds {
-        host_try(|eb| unsafe { sift_r3_stage_flush(f.rel, eb) })?;
+        unsafe { sift_r3_stage_flush(f.rel) }?;
     }
     let mut lio = CSiftF2PgIo {
         p0: f.rel.cast(),

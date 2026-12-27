@@ -11,7 +11,6 @@ use sift_bm25::inv_driver::{InvDriver, InvHost};
 use sift_host::SiftError;
 
 use crate::SiftTermFreq;
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 use crate::{cb_call_term, cb_call_unit, cb_missing, cb_status_ok};
 
@@ -279,31 +278,22 @@ pub unsafe extern "C" fn sift_rs_ib_f21(
 /// Configures field count (`sift_inv_fields`).
 ///
 /// # Safety
-/// `b` and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_ib_fields(
+/// `b` must be valid.
+pub unsafe fn sift_rs_ib_fields(
     b: *mut RsInvBuf,
     nfields: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `b` is valid.
-        unsafe { (*b).0.set_fields(nfields) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `b` is valid.
+    unsafe { (*b).0.set_fields(nfields) }
 }
 
 /// Configures attribute layout (`sift_inv_attrs`).
 ///
 /// # Safety
-/// `b` and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_ib_attrs(
-    b: *mut RsInvBuf,
-    layout: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `b` is valid.
-        unsafe { (*b).0.set_attrs(layout) }
-    })
+/// `b` must be valid.
+pub unsafe fn sift_rs_ib_attrs(b: *mut RsInvBuf, layout: u16) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `b` is valid.
+    unsafe { (*b).0.set_attrs(layout) }
 }
 
 /// Parks / unparks / sets build limit on `RsInvBuf` (`which`: 0=park, 1=unpark, 2=set_build_limit).
@@ -426,7 +416,7 @@ pub unsafe extern "C" fn sift_rs_ib_admit(
 /// # Safety
 /// All pointers and slices must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_ib_add(
+pub unsafe fn sift_rs_ib_add(
     b: *mut RsInvBuf,
     ctx: *mut c_void,
     ops: *const SiftInvHostOps,
@@ -441,91 +431,81 @@ pub unsafe extern "C" fn sift_rs_ib_add(
     run_docs_limit: u32,
     dict_max: u64,
     full_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nu = nterms.max(0) as usize;
-        // SAFETY: caller provides valid pointers.
-        let (d, ops_v, tslice) =
-            unsafe { (&mut (*b).0, *ops, crate::guard::opt_slice_mut(terms, nu)) };
-        let na = d.nattrs();
-        // SAFETY: `attrs[..na]` is valid when `na > 0`.
-        let attr_s = unsafe { opt_slice(attrs, na) };
-        let (full, refs) = {
-            // SAFETY: `tslice` term/pos pointers remain valid for the duration of `add_attrs`.
-            let mut inputs = unsafe { build_inputs(tslice) };
-            if resolve_first {
-                d.resolve_only(&mut inputs);
-            }
-            let mut host = InvHostAdapter { ctx, ops: ops_v };
-            let full = d.add_attrs(
-                &mut host,
-                key,
-                &mut inputs,
-                dl,
-                attr_s,
-                nulls,
-                pool_max,
-                run_docs_limit,
-                dict_max,
-            )?;
-            let refs: Vec<u32> = inputs.iter().map(|inp| inp.r#ref).collect();
-            (full, refs)
-        };
-        for (t, r) in tslice.iter_mut().zip(refs) {
-            t.r#ref = r;
+) -> Result<(), sift_host::SiftError> {
+    let nu = nterms.max(0) as usize;
+    // SAFETY: caller provides valid pointers.
+    let (d, ops_v, tslice) = unsafe { (&mut (*b).0, *ops, crate::guard::opt_slice_mut(terms, nu)) };
+    let na = d.nattrs();
+    // SAFETY: `attrs[..na]` is valid when `na > 0`.
+    let attr_s = unsafe { opt_slice(attrs, na) };
+    let (full, refs) = {
+        // SAFETY: `tslice` term/pos pointers remain valid for the duration of `add_attrs`.
+        let mut inputs = unsafe { build_inputs(tslice) };
+        if resolve_first {
+            d.resolve_only(&mut inputs);
         }
-        // SAFETY: `full_out` is writable.
-        unsafe { *full_out = full };
-        Ok(())
-    })
+        let mut host = InvHostAdapter { ctx, ops: ops_v };
+        let full = d.add_attrs(
+            &mut host,
+            key,
+            &mut inputs,
+            dl,
+            attr_s,
+            nulls,
+            pool_max,
+            run_docs_limit,
+            dict_max,
+        )?;
+        let refs: Vec<u32> = inputs.iter().map(|inp| inp.r#ref).collect();
+        (full, refs)
+    };
+    for (t, r) in tslice.iter_mut().zip(refs) {
+        t.r#ref = r;
+    }
+    // SAFETY: `full_out` is writable.
+    unsafe { *full_out = full };
+    Ok(())
 }
 
 /// Writes `RsInvBuf` directly to a segment (`sift_inv_write_tracked`).
 ///
 /// # Safety
-/// `b`, `ops`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_ib_write(
+/// `b`, `ops` must be valid.
+pub unsafe fn sift_rs_ib_write(
     b: *mut RsInvBuf,
     ctx: *mut c_void,
     ops: *const SiftInvHostOps,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `b` and `ops` are valid.
-        let (d, ops_v) = unsafe { (&mut (*b).0, *ops) };
-        let mut host = InvHostAdapter { ctx, ops: ops_v };
-        d.write_segment(&mut host)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `b` and `ops` are valid.
+    let (d, ops_v) = unsafe { (&mut (*b).0, *ops) };
+    let mut host = InvHostAdapter { ctx, ops: ops_v };
+    d.write_segment(&mut host)
 }
 
 /// Spills `RsInvBuf` to a sorted run (`spill_to`).
 ///
 /// # Safety
-/// `b`, `ops`, `meta_out`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_ib_spill(
+/// `b`, `ops`, `meta_out` must be valid.
+pub unsafe fn sift_rs_ib_spill(
     b: *mut RsInvBuf,
     ctx: *mut c_void,
     ops: *const SiftInvHostOps,
     meta_out: *mut SiftSpillMetaC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `b` and `ops` are valid.
-        let (d, ops_v) = unsafe { (&mut (*b).0, *ops) };
-        let mut host = InvHostAdapter { ctx, ops: ops_v };
-        let m = d.spill_run(&mut host)?;
-        // SAFETY: `meta_out` is writable.
-        unsafe {
-            *meta_out = SiftSpillMetaC {
-                ndocs: m.ndocs,
-                sum_dl: m.sum_dl,
-                sum_fdl: m.sum_fdl,
-                maxdf: m.maxdf,
-                maxblob: m.maxblob,
-                dict_bytes: m.dict_bytes,
-            };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `b` and `ops` are valid.
+    let (d, ops_v) = unsafe { (&mut (*b).0, *ops) };
+    let mut host = InvHostAdapter { ctx, ops: ops_v };
+    let m = d.spill_run(&mut host)?;
+    // SAFETY: `meta_out` is writable.
+    unsafe {
+        *meta_out = SiftSpillMetaC {
+            ndocs: m.ndocs,
+            sum_dl: m.sum_dl,
+            sum_fdl: m.sum_fdl,
+            maxdf: m.maxdf,
+            maxblob: m.maxblob,
+            dict_bytes: m.dict_bytes,
+        };
+    }
+    Ok(())
 }

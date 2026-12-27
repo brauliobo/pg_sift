@@ -306,9 +306,7 @@ pub(crate) unsafe fn sift_rs_maint_wbuf_read_due(
             continue;
         }
         let (mut nr, mut np) = (0u64, 0u64);
-        host_try(|eb| unsafe {
-            sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np, eb)
-        })?;
+        unsafe { sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np) }?;
         if (nr as f64) >= least && paid >= MAINT_HALF * 18600.0 * (nr as f64) {
             due = true;
             break;

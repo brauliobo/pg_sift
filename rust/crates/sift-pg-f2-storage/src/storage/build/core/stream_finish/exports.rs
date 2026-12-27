@@ -495,9 +495,8 @@ pub unsafe fn sift_r3_part_stream_finish(
                 );
                 crate::guard::host_try(|eb| sift_r3_bs_part_write_try(*w.rel(), &pin, &mut d, eb))?;
             } else {
-                let mut hdr_ver = 0u16;
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_part_write_version_try(*w.rel(), fmt21_flags, &mut hdr_ver, eb)
+                let hdr_ver = sift_pg_base::guard::host_out(0u16, |output, eb| {
+                    sift_r3_bs_part_write_version_try(*w.rel(), fmt21_flags, output, eb)
                 })?;
                 crate::guard::host_try(|eb| {
                     sift_r3_bs_preagg_cell_counts_try(hdr_ver, secs.as_mut_ptr(), &mut nsec, eb)
@@ -609,9 +608,8 @@ pub unsafe fn sift_r3_part_stream_finish(
                     *w.extlist_blk() = extlist;
                     *w.extlist_n() = *w.nextents() - (ninline as c_int);
                 }
-                let mut hdr_blk = INVALID_BLOCK_NUMBER;
-                crate::guard::host_try(|eb| {
-                    sift_r3_bs_fsm_alloc_meta_page_try(*w.rel(), &mut hdr_blk, eb)
+                let hdr_blk = sift_pg_base::guard::host_out(INVALID_BLOCK_NUMBER, |output, eb| {
+                    sift_r3_bs_fsm_alloc_meta_page_try(*w.rel(), output, eb)
                 })?;
                 *w.hdr_blk() = hdr_blk;
                 sift_r3_bs_part_write_header_try(

@@ -226,11 +226,10 @@ pub unsafe fn sift_r3_part_granule_dir(
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
         let mut len = 0u64;
-        let mut dir = ptr::null_mut();
-        crate::guard::host_try(|eb| {
+        let dir = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
-                sift_r3_del_part_read_sec_try(rel, part, SEC_GRANULE_DIR, &mut len, &mut dir, eb)
+                sift_r3_del_part_read_sec_try(rel, part, SEC_GRANULE_DIR, &mut len, output, eb)
             }
         })?;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.

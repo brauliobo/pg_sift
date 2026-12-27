@@ -360,10 +360,9 @@ pub unsafe extern "C" fn sift_star_radix_stream_nulls(
             // SAFETY: `batch` and `sh` are valid.
             unsafe { sift_star_dim_init(&mut batch, sh) };
             loop {
-                let mut more = false;
-                crate::guard::host_try(|e2| {
+                let more = sift_pg_base::guard::host_out(false, |output, e2| {
                     // SAFETY: `rx`, `nulls`, `sh`, `row` are valid.
-                    unsafe { sift_rs_star_radix_get(rx, nulls, 0, sh, &mut row, &mut more, e2) }
+                    unsafe { sift_rs_star_radix_get(rx, nulls, 0, sh, &mut row, output, e2) }
                 })?;
                 // SAFETY: `batch` and `row` are valid.
                 if more && unsafe { sift_star_dim_add(&mut batch, &row) } {

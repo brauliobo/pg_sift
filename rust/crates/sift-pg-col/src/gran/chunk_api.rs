@@ -110,8 +110,8 @@ pub unsafe fn sift_chunk_strs_own(
     own: *mut c_void,
 ) {
     unsafe {
-        gran_call(ptr::null_mut(), |eb| {
-            sift_r3_chunk_strs_own(c.cast(), k0, k1, p, l, own.cast(), eb)
+        gran_result(ptr::null_mut(), || {
+            sift_r3_chunk_strs_own(c.cast(), k0, k1, p, l, own.cast())
         })
     }
 }
@@ -234,8 +234,8 @@ pub unsafe extern "C" fn sift_granule_point_strs(
     o: *mut c_void,
 ) {
     unsafe {
-        gran_call(ptr::null_mut(), |eb| {
-            sift_rs_granule_point_strs(v.cast(), c, r, nr, o.cast(), eb)
+        gran_result(ptr::null_mut(), || {
+            sift_rs_granule_point_strs(v.cast(), c, r, nr, o.cast())
         })
     }
 }
@@ -306,11 +306,7 @@ pub unsafe extern "C" fn sift_granule_open(
     d: *const c_void,
 ) -> CGranuleView {
     let init = unsafe { MaybeUninit::<CGranuleView>::zeroed().assume_init() };
-    unsafe {
-        gran_ret(rel, init, |go, eb| {
-            sift_rs_granule_open(rec, l, d.cast(), go, eb)
-        })
-    }
+    unsafe { gran_result_out(rel, init, |go| sift_rs_granule_open(rec, l, d.cast(), go)) }
 }
 
 #[unsafe(no_mangle)]
@@ -344,8 +340,8 @@ pub unsafe extern "C" fn sift_granule_point_ints(
     nl: *mut bool,
 ) {
     unsafe {
-        gran_call(ptr::null_mut(), |eb| {
-            sift_rs_granule_point_ints(v.cast(), c, r, nr, o, nl, eb)
+        gran_result(ptr::null_mut(), || {
+            sift_rs_granule_point_ints(v.cast(), c, r, nr, o, nl)
         })
     }
 }
@@ -360,8 +356,8 @@ pub unsafe extern "C" fn sift_granule_point_f8(
     nl: *mut bool,
 ) {
     unsafe {
-        gran_call(ptr::null_mut(), |eb| {
-            sift_rs_granule_point_f8(v.cast(), c, r, nr, o, nl, eb)
+        gran_result(ptr::null_mut(), || {
+            sift_rs_granule_point_f8(v.cast(), c, r, nr, o, nl)
         })
     }
 }

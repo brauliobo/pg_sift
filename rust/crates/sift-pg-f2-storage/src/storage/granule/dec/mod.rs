@@ -311,7 +311,8 @@ pub(crate) fn cc_blob_ints_impl(
         match scope_alloc_t::<i64>(cap, false) {
             Ok(all) => {
                 // SAFETY: `rs` is a valid opened `SiftCc` handle and `all` has `cap` slots.
-                let st2 = unsafe { sift_rs_cc_decode(rs, all, &mut eb) };
+                let st2 =
+                    unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_cc_decode(rs, all)) };
                 if st2 == SiftStatus::Ok && m > 0 {
                     // SAFETY: `out` has `m` writable `i64` slots.
                     unsafe { ptr::copy_nonoverlapping(all, out, m as usize) };

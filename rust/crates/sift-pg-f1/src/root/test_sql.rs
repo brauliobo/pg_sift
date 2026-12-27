@@ -130,9 +130,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
                         let (mut lo, mut hi) = (i64::MAX, i64::MIN);
                         for u in 0..sg.nsb {
                             let mut z: SiftCZoneC = unsafe { MaybeUninit::zeroed().assume_init() };
-                            host_try(|eb| unsafe {
-                                sift_rs_cseg_zone(seg, sg.cut[0], u, &mut z, eb)
-                            })?;
+                            unsafe { sift_rs_cseg_zone(seg, sg.cut[0], u, &mut z) }?;
                             if z.nvals == z.nnull {
                                 continue;
                             }

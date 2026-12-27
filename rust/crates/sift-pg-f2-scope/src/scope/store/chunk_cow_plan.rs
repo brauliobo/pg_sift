@@ -420,10 +420,9 @@ pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
 ) -> Result<(), sift_host::SiftError> {
     let mut dir: *const CScopeCowDir = ptr::null();
     let mut cx: *mut c_void = ptr::null_mut();
-    let mut prev: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let prev: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: opens root part + COW dir in scratch context inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, &mut prev, eb) }
+        unsafe { sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, output, eb) }
     })?;
     let need = if dir.is_null() {
         false
@@ -452,10 +451,9 @@ pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
 ) -> Result<(), sift_host::SiftError> {
     let mut dir: *const CScopeCowDir = ptr::null();
     let mut cx: *mut c_void = ptr::null_mut();
-    let mut prev: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let prev: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: opens root part + COW dir in scratch context inside `SIFT_HOST_TRY`.
-        unsafe { sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, &mut prev, eb) }
+        unsafe { sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, output, eb) }
     })?;
     let (dead, total) = if dir.is_null() {
         (0, 0)

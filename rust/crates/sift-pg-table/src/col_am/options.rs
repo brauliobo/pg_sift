@@ -84,12 +84,9 @@ fn return_walk_impl(
         }
         if !r.is_null() {
             let c_name = CString::new(name_str.as_bytes()).unwrap_or_default();
-            let mut status: c_int = 0;
-            crate::guard::host_try(|eb| {
+            let status: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
                 // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_opt_return_col_check_try(r, desc, c_name.as_ptr(), &mut status, eb)
-                }
+                unsafe { sift_r3_opt_return_col_check_try(r, desc, c_name.as_ptr(), output, eb) }
             })?;
             if status == 1 {
                 return Ok(Some(format!("\"{name_str}\" is not a column of the index")));
@@ -255,10 +252,9 @@ pub unsafe fn sift_rs_col_validate_opt(
     if validator_id == 23 && (val_str.is_empty() || val_str == "off") {
         return Ok(());
     }
-    let mut syn_err: *const c_char = ptr::null();
-    crate::guard::host_try(|eb| {
+    let syn_err: *const c_char = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_opt_check_syntax_try(validator_id, value, &mut syn_err, eb) }
+        unsafe { sift_r3_opt_check_syntax_try(validator_id, value, output, eb) }
     })?;
     check_opt_syntax_err(syn_err, opt_name, val_str)
 }
@@ -327,10 +323,9 @@ fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::S
         return Ok(Vec::new());
     }
     let mut pairs: *mut CDefPair = ptr::null_mut();
-    let mut n: c_int = 0;
-    crate::guard::host_try(|eb| {
+    let n: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_opt_untransform_try(datum, &mut pairs, &mut n, eb) }
+        unsafe { sift_r3_opt_untransform_try(datum, &mut pairs, output, eb) }
     })?;
     let mut out = Vec::new();
     if !pairs.is_null() && n > 0 {
@@ -349,10 +344,9 @@ fn untransform_pairs(datum: usize) -> Result<Vec<(String, String)>, sift_host::S
 
 fn warn_f2_deprecated_impl(index: *mut HostRel, before: usize) -> Result<(), sift_host::SiftError> {
     let mut stored: usize = 0;
-    let mut isnull = true;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
-        sift_r3_opt_rel_stored_relopts_try(index, &mut stored, &mut isnull, eb)
+    let isnull = sift_pg_base::guard::host_out(true, |output, eb| unsafe {
+        sift_r3_opt_rel_stored_relopts_try(index, &mut stored, output, eb)
     })?;
     if isnull {
         return Ok(());
@@ -416,10 +410,9 @@ pub unsafe fn sift_rs_col_amoptions(
     validate: bool,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut o: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let mut o: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_opt_build_reloptions_try(reloptions, validate, &mut o, eb) }
+        unsafe { sift_r3_opt_build_reloptions_try(reloptions, validate, output, eb) }
     })?;
     let mut compact_l0: c_int = -1;
     let mut dead_sf: f64 = -1.0;

@@ -151,7 +151,7 @@ pub(super) unsafe fn decode_chunk(
                 let count = nn.max(1) as usize;
                 let strings = pg_alloc_cur(count * size_of::<*const c_char>(), false)?.cast();
                 decoded.lengths = pg_alloc_cur(count * size_of::<u32>(), false)?.cast();
-                crate::guard::host_try(|eb| {
+                {
                     exports::sift_r3_chunk_strs_own(
                         ck,
                         0,
@@ -159,9 +159,8 @@ pub(super) unsafe fn decode_chunk(
                         strings,
                         decoded.lengths,
                         ptr::null_mut(),
-                        eb,
                     )
-                })?;
+                }?;
             }
             _ => {}
         }
@@ -222,25 +221,27 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
         ptr::write_bytes(kv_out, 0, 1);
         let kv = &mut *kv_out;
         if kind == SIFT_CELL_INT as i32 {
-            crate::f2::storage::granule::core::sift_rs_granule_point_ints(
-                v,
-                col,
-                &row,
-                1,
-                &mut kv.i,
-                &mut kv.isnull,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::storage::granule::core::sift_rs_granule_point_ints(
+                    v,
+                    col,
+                    &row,
+                    1,
+                    &mut kv.i,
+                    &mut kv.isnull,
+                )
+            })
         } else if kind == SIFT_CELL_F8 as i32 {
-            crate::f2::storage::granule::core::sift_rs_granule_point_f8(
-                v,
-                col,
-                &row,
-                1,
-                &mut kv.f,
-                &mut kv.isnull,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::storage::granule::core::sift_rs_granule_point_f8(
+                    v,
+                    col,
+                    &row,
+                    1,
+                    &mut kv.f,
+                    &mut kv.isnull,
+                )
+            })
         } else {
             let mut p: *const c_char = ptr::null();
             let mut valid = false;

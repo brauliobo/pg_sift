@@ -133,8 +133,7 @@ pub(super) unsafe fn sift_f2s3_maint_leaves_begin_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut idx = core::ptr::null_mut();
-        let mut blocks_out = 0;
-        crate::guard::host_try(|eb| f2e_open(fcinfo, 0, &mut idx, &mut blocks_out, eb))?;
+        sift_pg_base::guard::host_out(0, |output, eb| f2e_open(fcinfo, 0, &mut idx, output, eb))?;
 
         let mut result_out = core::ptr::null_mut();
         if let Err(e) = crate::guard::host_try(|eb| f2e_srf(fcinfo, 0, &mut result_out, eb)) {
@@ -142,8 +141,9 @@ pub(super) unsafe fn sift_f2s3_maint_leaves_begin_try(
             return Err(e);
         }
 
-        let mut simd = core::ptr::null();
-        crate::guard::host_try(|eb| f2e_schema(idx.cast(), ncols_out, &mut simd, eb))?;
+        sift_pg_base::guard::host_out(core::ptr::null(), |output, eb| {
+            f2e_schema(idx.cast(), ncols_out, output, eb)
+        })?;
         *index_out = idx.cast();
 
         Ok(())

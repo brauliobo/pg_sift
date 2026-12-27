@@ -546,22 +546,23 @@ pub unsafe fn sift_compact_hybrid_write(
             let (mut total_g, mut n_pass) = (0u32, 0u32);
             let mut eb = sift_abi::SiftErrBuf::default();
             let kb = (*hx_ptr).km_spec_key_bytes;
-            let st = sift_rs_hyb_classify_granules(
-                hx_ptr.cast(),
-                rel,
-                (*hx_ptr).in_parts,
-                ngens,
-                (*hx_ptr).dp.dominant,
-                spec,
-                hc,
-                kb,
-                (*hx_ptr).has_tstride,
-                !fold.is_null(),
-                &mut items,
-                &mut total_g,
-                &mut n_pass,
-                &mut eb,
-            );
+            let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_hyb_classify_granules(
+                    hx_ptr.cast(),
+                    rel,
+                    (*hx_ptr).in_parts,
+                    ngens,
+                    (*hx_ptr).dp.dominant,
+                    spec,
+                    hc,
+                    kb,
+                    (*hx_ptr).has_tstride,
+                    !fold.is_null(),
+                    &mut items,
+                    &mut total_g,
+                    &mut n_pass,
+                )
+            });
             if st != sift_abi::SiftStatus::Ok {
                 cleanup_hcx(None);
                 return Err(err_from_buf(st, &eb));
@@ -575,16 +576,17 @@ pub unsafe fn sift_compact_hybrid_write(
             let mut he: SiftHybEpochs = zeroed();
             sift_hyb_epochs_init(&mut he);
             let mut dom_has_pass = false;
-            let st = sift_rs_hyb_mark_pass_epochs(
-                items,
-                total_g,
-                (*hx_ptr).dp.dominant,
-                (&raw mut he).cast(),
-                part_has_pass,
-                ngens,
-                &mut dom_has_pass,
-                &mut eb,
-            );
+            let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_hyb_mark_pass_epochs(
+                    items,
+                    total_g,
+                    (*hx_ptr).dp.dominant,
+                    (&raw mut he).cast(),
+                    part_has_pass,
+                    ngens,
+                    &mut dom_has_pass,
+                )
+            });
             if st != sift_abi::SiftStatus::Ok {
                 cleanup_hcx(Some(&he));
                 return Err(err_from_buf(st, &eb));

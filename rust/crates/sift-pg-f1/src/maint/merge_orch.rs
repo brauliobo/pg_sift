@@ -26,7 +26,6 @@ use crate::col::pg_prim::{
 use crate::core::SiftColBatchC;
 use crate::core::batch::sift_cbatch_create;
 use crate::core::order_bound::sift_colk_unit_rows;
-use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::maint::merge::{sift_rs_col_view_key_overlap, sift_rs_col_view_overlays};
 use crate::maint::orch::sift_rs_maint_view_match_parts;
@@ -421,70 +420,62 @@ pub(crate) unsafe fn sift_rs_maint_view_open_segs(
     entries: *const SiftSegEntry,
     parts: *const SiftDirPartC,
     nrec: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let vr = unsafe { &mut *v };
-        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-            if e.kind != SIFT_SEG_IMMUTABLE {
-                continue;
-            }
-            let k = vr.n as usize;
-            unsafe { *vr.imm.add(k) = *e };
-            let sp = unsafe { cseg_open_impl(index, vr.imm.add(k), cx) }?;
-            unsafe { *vr.seg.add(k) = sp };
-            host_try(|eb| unsafe { spans_cb(sp, vr.span.add(k), eb) })?;
+) -> Result<(), sift_host::SiftError> {
+    let vr = unsafe { &mut *v };
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+        if e.kind != SIFT_SEG_IMMUTABLE {
+            continue;
+        }
+        let k = vr.n as usize;
+        unsafe { *vr.imm.add(k) = *e };
+        let sp = unsafe { cseg_open_impl(index, vr.imm.add(k), cx) }?;
+        unsafe { *vr.seg.add(k) = sp };
+        host_try(|eb| unsafe { spans_cb(sp, vr.span.add(k), eb) })?;
+        unsafe {
+            *units.add(k) = (*sp).nsb;
+            *vr.over.add(k) = !sift_rs_maint_is_partition(vr.imm.add(k));
+        }
+        let mut sc = false;
+        if !conn.is_null() {
+            host_try(|eb| unsafe { conn_stale_cb(conn, sp, &mut sc, eb) })?;
+        }
+        if sc {
+            vr.conn_stale = true;
+        }
+        let mut ss = false;
+        if !sc && !scope.is_null() {
+            host_try(|eb| unsafe { scope_stale_cb(scope, sp, &mut ss, eb) })?;
+        }
+        unsafe { *vr.stale.add(k) = sc || ss };
+        vr.n += 1;
+    }
+    unsafe { sift_rs_col_view_overlays(vr.imm, units, vr.span, vr.n, vr.over) };
+    if maint_part_kb.load(Ordering::Relaxed) > 0 && key_cut {
+        let mut bad_lin = 0u64;
+        if !unsafe { sift_rs_maint_view_match_parts(v, entries, parts, nrec, &mut bad_lin) } {
+            return Err(SiftError::CorruptIndex {
+                msg: format!("The lower bound of the partition {bad_lin} is no bound."),
+                detail: String::new(),
+            });
+        }
+        for i in 0..(vr.n as usize) {
             unsafe {
-                *units.add(k) = (*sp).nsb;
-                *vr.over.add(k) = !sift_rs_maint_is_partition(vr.imm.add(k));
-            }
-            let mut sc = false;
-            if !conn.is_null() {
-                host_try(|eb| unsafe { conn_stale_cb(conn, sp, &mut sc, eb) })?;
-            }
-            if sc {
-                vr.conn_stale = true;
-            }
-            let mut ss = false;
-            if !sc && !scope.is_null() {
-                host_try(|eb| unsafe { scope_stale_cb(scope, sp, &mut ss, eb) })?;
-            }
-            unsafe { *vr.stale.add(k) = sc || ss };
-            vr.n += 1;
+                sift_rs_maint_seg_key_range(*vr.seg.add(i), cut_leaf, vr.klo.add(i), vr.khi.add(i))
+            }?;
         }
-        unsafe { sift_rs_col_view_overlays(vr.imm, units, vr.span, vr.n, vr.over) };
-        if maint_part_kb.load(Ordering::Relaxed) > 0 && key_cut {
-            let mut bad_lin = 0u64;
-            if !unsafe { sift_rs_maint_view_match_parts(v, entries, parts, nrec, &mut bad_lin) } {
-                return Err(SiftError::CorruptIndex {
-                    msg: format!("The lower bound of the partition {bad_lin} is no bound."),
-                    detail: String::new(),
-                });
-            }
-            for i in 0..(vr.n as usize) {
-                unsafe {
-                    sift_rs_maint_seg_key_range(
-                        *vr.seg.add(i),
-                        cut_leaf,
-                        vr.klo.add(i),
-                        vr.khi.add(i),
-                    )
-                }?;
-            }
-            vr.nkover += unsafe {
-                sift_rs_col_view_key_overlap(
-                    vr.imm,
-                    vr.klo,
-                    vr.khi,
-                    vr.n,
-                    maint_after_build.load(Ordering::Relaxed),
-                    vr.over,
-                    vr.kover,
-                )
-            };
-        }
-        Ok(())
-    })
+        vr.nkover += unsafe {
+            sift_rs_col_view_key_overlap(
+                vr.imm,
+                vr.klo,
+                vr.khi,
+                vr.n,
+                maint_after_build.load(Ordering::Relaxed),
+                vr.over,
+                vr.kover,
+            )
+        };
+    }
+    Ok(())
 }
 
 /// Rust implementation of the input-segment opening + live/carry/exact tally loop in
@@ -811,7 +802,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                             };
                             let o2 = sift_cpg_mcxt_switch(slice_cx);
                             let mut nn = 0u32;
-                            let ex = host_try(|eb| {
+                            let ex = {
                                 sift_rs_scope_fill_expand(
                                     sf.cast(),
                                     s as c_int,
@@ -822,9 +813,8 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                                     &mut key_buf,
                                     &mut cap,
                                     &mut nn,
-                                    eb,
                                 )
-                            });
+                            };
                             sift_cpg_mcxt_switch(o2);
                             ex?;
                             let sorter = *sorters.add(s);

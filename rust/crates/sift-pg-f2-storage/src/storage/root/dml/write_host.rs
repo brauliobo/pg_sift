@@ -238,8 +238,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
         let mut batch_granules = 0;
         let mut sparse_out = false;
         let mut tids_out = ptr::null_mut();
-        let mut ntids = 0;
-        host_try(|eb| {
+        let ntids = sift_pg_base::guard::host_out(0, |output, eb| {
             f2e_vac_prepare(
                 rel,
                 heap,
@@ -255,7 +254,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 &mut batch_granules,
                 &mut sparse_out,
                 &mut tids_out,
-                &mut ntids,
+                output,
                 eb,
             )
         })?;
@@ -406,8 +405,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                             }
                         }
                         let rbg = RbDrop(rb);
-                        let mut ok_rd = false;
-                        host_try(|eb| {
+                        sift_pg_base::guard::host_out(false, |output, eb| {
                             crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full(
                                 rel,
                                 (*e).part_id,
@@ -419,7 +417,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                                 ptr::null(),
                                 ptr::null_mut(),
                                 ptr::null_mut(),
-                                &mut ok_rd,
+                                output,
                                 eb,
                             )
                         })?;
@@ -550,8 +548,7 @@ unsafe fn wr_offer_part_rs(
             if !rm.is_null() {
                 let mut part_out = ptr::null_mut();
                 let mut dir_out = ptr::null_mut();
-                let mut masks_out = ptr::null_mut();
-                host_try(|eb| {
+                let masks_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     f2e_vac_sparse(
                         rel,
                         e.cast_mut().cast(),
@@ -563,7 +560,7 @@ unsafe fn wr_offer_part_rs(
                         (dead as *mut WrDeadBuf).cast(),
                         &mut part_out,
                         &mut dir_out,
-                        &mut masks_out,
+                        output,
                         eb,
                     )
                 })?;
@@ -609,8 +606,7 @@ unsafe fn wr_offer_part_rs(
             masks = m_raw.cast();
         }
         let mut used_out = false;
-        let mut probes = 0;
-        host_try(|eb| {
+        let probes = sift_pg_base::guard::host_out(0, |output, eb| {
             f2e_vac_hash(
                 rel,
                 part.cast(),
@@ -628,7 +624,7 @@ unsafe fn wr_offer_part_rs(
                     && (*d).tid_max != 0
                     && !sift_part_section(part.cast(), SEC_TID_HASH).is_null(),
                 &mut used_out,
-                &mut probes,
+                output,
                 eb,
             )
         })?;
@@ -642,9 +638,8 @@ unsafe fn wr_offer_part_rs(
 
         let mut tix = ptr::null_mut();
         if !vm_all_dirty {
-            let mut tlen = 0u64;
-            host_try(|eb| {
-                sift_r3_part_read_section(rel, part.cast(), SEC_TID_INDEX, &mut tlen, &mut tix, eb)
+            sift_pg_base::guard::host_out(0u64, |output, eb| {
+                sift_r3_part_read_section(rel, part.cast(), SEC_TID_INDEX, output, &mut tix, eb)
             })?;
         }
         let ng = (*part).hdr.ngranules as usize;

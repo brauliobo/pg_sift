@@ -77,22 +77,22 @@ pub unsafe fn pth_option_val_try(
     prid: u32,
     ov: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let mut v: *const c_char = ptr::null();
-    host_try(|eb| unsafe {
-        sift_f2_pg_def_pth_op_try(
-            6,
-            ptr::null_mut(),
-            (take_paths_opt_cb as *const c_void).cast_mut(),
-            ptr::from_mut(&mut v).cast(),
-            prid as c_int,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            eb,
-        )
-    })?;
+    let v: *const c_char =
+        sift_pg_base::guard::host_out(ptr::null::<c_char>(), |output, eb| unsafe {
+            sift_f2_pg_def_pth_op_try(
+                6,
+                ptr::null_mut(),
+                (take_paths_opt_cb as *const c_void).cast_mut(),
+                ptr::from_mut(output).cast(),
+                prid as c_int,
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                eb,
+            )
+        })?;
     *ov = v;
     Ok(())
 }
@@ -104,22 +104,22 @@ pub unsafe fn pth_leaf_count_try(
     on: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let store = unsafe { &mut *store_p.cast::<CSiftF2Store>() };
-    let mut sh: *mut c_void = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_f2_pg_def_pth_op_try(
-            7,
-            rel,
-            store.cx.cast(),
-            paths.cast_mut().cast(),
-            1,
-            0,
-            ptr::from_mut(&mut sh).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            eb,
-        )
-    })?;
+    let sh: *mut c_void =
+        sift_pg_base::guard::host_out(ptr::null_mut::<c_void>(), |output, eb| unsafe {
+            sift_f2_pg_def_pth_op_try(
+                7,
+                rel,
+                store.cx.cast(),
+                paths.cast_mut().cast(),
+                1,
+                0,
+                ptr::from_mut(output).cast(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                eb,
+            )
+        })?;
     store.paths = sh;
     let mut n = 0;
     for a in 1..=store.natts {

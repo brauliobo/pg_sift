@@ -605,12 +605,9 @@ pub(crate) fn locate_ordered_impl(
     }
     let ng = part_ngranules_of(part);
     let mut len = 0u64;
-    let mut sec_ptr = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let sec_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_del_part_read_sec_try(rel, part, SEC_TID_INDEX, &mut len, &mut sec_ptr, eb)
-        }
+        unsafe { sift_r3_del_part_read_sec_try(rel, part, SEC_TID_INDEX, &mut len, output, eb) }
     })?;
     if sec_ptr.is_null() || len != (ng as u64) * (core::mem::size_of::<CTidIndexEntry>() as u64) {
         return Err(corrupt_err("The part has no usable TID index.".to_string()));

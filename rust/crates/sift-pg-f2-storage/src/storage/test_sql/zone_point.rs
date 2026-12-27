@@ -472,15 +472,16 @@ fn call_point_dir_build(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_point_dir_build` returns `SiftStatus`.
     let st = unsafe {
-        sift_rs_point_dir_build(
-            (&raw const *rows).cast(),
-            gstart.as_ptr(),
-            (gstart.len() - 1) as c_int,
-            part_bytes,
-            (&raw mut *out).cast(),
-            &mut built,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_point_dir_build(
+                (&raw const *rows).cast(),
+                gstart.as_ptr(),
+                (gstart.len() - 1) as c_int,
+                part_bytes,
+                (&raw mut *out).cast(),
+                &mut built,
+            )
+        })
     };
     check_st(st, &eb)?;
     Ok(built)

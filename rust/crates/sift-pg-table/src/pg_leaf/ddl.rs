@@ -36,7 +36,6 @@ use crate::pg_leaf::{CSiftF2PgIo, CSiftTblF2ExtraPrefix, c_op, tbl_extra};
 use crate::types::{CSiftF2Store, CSiftPartTailView, CSiftTtlPolicy};
 use sift_pg_base::abi::sift_types::CSiftCell;
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
-use sift_pg_base::guard::host_try;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 
 use sift_pg_base::abi::consts::{SIFT_FMT_EMPTY, SIFT_FORMAT_MAJOR};
@@ -528,7 +527,7 @@ pub unsafe fn ddl_build_col_map_try(
 }
 
 pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
-    host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
+    unsafe { sift_r3_stage_flush(rel) }?;
     let mut pk = crate::am::ops_upgrade::CR3MetaPeek::default();
     unsafe { upg_peek_try(rel, &mut pk) }?;
     if pk.status == SIFT_FMT_EMPTY as i32 {

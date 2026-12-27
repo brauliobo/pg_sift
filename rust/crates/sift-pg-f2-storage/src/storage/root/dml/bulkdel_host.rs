@@ -72,8 +72,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
         let mut report_progress = false;
         let mut custom = false;
         let mut track_on = false;
-        let mut origin = 0;
-        host_try(|eb| {
+        let origin = sift_pg_base::guard::host_out(0, |output, eb| {
             f2e_bulk_begin(
                 info,
                 &mut irel,
@@ -83,7 +82,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 &mut report_progress,
                 &mut custom,
                 &mut track_on,
-                &mut origin,
+                output,
                 eb,
             )
         })?;
@@ -106,9 +105,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             horizon_active: true,
             active: true,
         };
-        host_try(|eb| {
-            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush(irel.cast(), eb)
-        })?;
+        { crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush(irel.cast()) }?;
 
         let mut witness = 0u32;
         let mut own_trig = 0u32;
@@ -117,15 +114,14 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             let mut hearing = false;
             let mut valid_out = false;
             let mut trigger_out = 0;
-            let mut witness_out = 0;
-            host_try(|eb| {
+            let witness_out = sift_pg_base::guard::host_out(0, |output, eb| {
                 f2e_bulk_witness(
                     irel.cast(),
                     heaprel.cast(),
                     &mut hearing,
                     &mut valid_out,
                     &mut trigger_out,
-                    &mut witness_out,
+                    output,
                     eb,
                 )
             })?;
@@ -208,13 +204,17 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                     );
                 }
                 if seal && origin != 0 {
-                    let mut xc = CJrnlXactInfo::default();
-                    host_try(|eb| sift_f2s3_jrnl_xid_info_try(false, true, false, &mut xc, eb))?;
+                    let xc =
+                        sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
+                            sift_f2s3_jrnl_xid_info_try(false, true, false, output, eb)
+                        })?;
                     set_probed_inner(irel.cast(), witness, xc.top_xid)?;
                 }
                 if jrnl_on {
-                    let mut xc = CJrnlXactInfo::default();
-                    host_try(|eb| sift_f2s3_jrnl_xid_info_try(false, false, false, &mut xc, eb))?;
+                    let xc =
+                        sift_pg_base::guard::host_out(CJrnlXactInfo::default(), |output, eb| {
+                            sift_f2s3_jrnl_xid_info_try(false, false, false, output, eb)
+                        })?;
                     host_try(|eb| sift_f2s3_jrnl_raise_trim_try(irel.cast(), xc.next_xid, eb))?;
                 }
             }

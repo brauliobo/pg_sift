@@ -386,8 +386,9 @@ pub(super) unsafe fn trk_trigger_rust(
     unsafe {
         *datum_out = 0;
         run_ffi(err, || {
-            let mut h = leaf::RootTrigger::default();
-            crate::guard::host_try(|eb| leaf::f2r_trigger(fcinfo, &mut h, eb))?;
+            let h = sift_pg_base::guard::host_out(leaf::RootTrigger::default(), |output, eb| {
+                leaf::f2r_trigger(fcinfo, output, eb)
+            })?;
             if !h.is_row {
                 return Ok(());
             }
@@ -429,8 +430,10 @@ pub(super) unsafe fn trk_trigger_rust(
             let mut cur_cx = ptr::null_mut();
             let mut ctx_ptr: *mut TrackCtxRs = old_state.cast();
             if !ctx_ptr.is_null() && (*ctx_ptr).busy {
-                let mut rc = leaf::RootRecursiveTrack::default();
-                crate::guard::host_try(|eb| leaf::f2r_recursive_track(&mut rc, eb))?;
+                let rc = sift_pg_base::guard::host_out(
+                    leaf::RootRecursiveTrack::default(),
+                    |output, eb| leaf::f2r_recursive_track(output, eb),
+                )?;
                 cur_cx = rc.old;
                 let boxed = Box::new(TrackCtxRs {
                     cid: 0,
@@ -484,8 +487,10 @@ pub(super) unsafe fn trk_trigger_rust(
             let ctx = &mut *ctx_ptr;
 
             if ctx.generation == 0 {
-                let mut lc = leaf::RootLiveTarget::default();
-                crate::guard::host_try(|eb| leaf::f2r_live_target(entry_index, &mut lc, eb))?;
+                let lc = sift_pg_base::guard::host_out(
+                    leaf::RootLiveTarget::default(),
+                    |output, eb| leaf::f2r_live_target(entry_index, output, eb),
+                )?;
                 let live = lc.live;
                 if live {
                     let idx = lc.idx;
@@ -494,16 +499,17 @@ pub(super) unsafe fn trk_trigger_rust(
                     }
                     use crate::f2::storage::root::journal::host_ops::sift_jrnl_index_oids;
                     let mut oids = core::ptr::null_mut();
-                    let mut noids = 0;
-                    crate::guard::host_try(|eb| {
-                        sift_jrnl_index_oids(tg_rel.cast(), &mut oids, &mut noids, eb)
+                    let noids = sift_pg_base::guard::host_out(0, |output, eb| {
+                        sift_jrnl_index_oids(tg_rel.cast(), &mut oids, output, eb)
                     })?;
                     for &cand in sift_pg_base::guard::opt_slice(oids, noids) {
                         if cand == entry_index {
                             continue;
                         }
-                        let mut cc = leaf::RootCopyTarget::default();
-                        crate::guard::host_try(|eb| leaf::f2r_copy_target(cand, &mut cc, eb))?;
+                        let cc = sift_pg_base::guard::host_out(
+                            leaf::RootCopyTarget::default(),
+                            |output, eb| leaf::f2r_copy_target(cand, output, eb),
+                        )?;
                         let cr = cc.idx;
                         if cr.is_null() {
                             continue;
@@ -552,8 +558,10 @@ pub(super) unsafe fn trk_trigger_rust(
                         )?;
                     }
                 }
-                let mut tc = leaf::RootChainTid::default();
-                crate::guard::host_try(|eb| leaf::f2r_chain_tid(td, ctx.hot, &mut tc, eb))?;
+                let tc =
+                    sift_pg_base::guard::host_out(leaf::RootChainTid::default(), |output, eb| {
+                        leaf::f2r_chain_tid(td, ctx.hot, output, eb)
+                    })?;
                 if !tc.heap_only {
                     let tid_buf = [tc.hi, tc.lo, tc.offset];
                     if ctx.own.index != 0 {
@@ -592,8 +600,10 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                 #[cfg(feature = "testing")]
                 2 => {
                     // sift_test_f2_init_fork_hash_agrees
-                    let mut c = leaf::RootTestInitHash::default();
-                    crate::guard::host_try(|eb| leaf::f2r_test_init_hash(fcinfo, &mut c, eb))?;
+                    let c = sift_pg_base::guard::host_out(
+                        leaf::RootTestInitHash::default(),
+                        |output, eb| leaf::f2r_test_init_hash(fcinfo, output, eb),
+                    )?;
                     let idx = c.idx;
                     let init_hash = c.hash;
                     let m = read_meta_inner(idx.cast())?;
@@ -615,8 +625,10 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                 #[cfg(feature = "testing")]
                 4 | 5 => {
                     // sift_test_f2_track_seal_step / sift_test_f2_track_seal_step_at
-                    let mut c = leaf::RootTestSeal::default();
-                    crate::guard::host_try(|eb| leaf::f2r_test_seal(fcinfo, id == 5, &mut c, eb))?;
+                    let c = sift_pg_base::guard::host_out(
+                        leaf::RootTestSeal::default(),
+                        |output, eb| leaf::f2r_test_seal(fcinfo, id == 5, output, eb),
+                    )?;
                     if c.is_null {
                         *isnull = true;
                         return Ok(());
@@ -656,8 +668,10 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                 #[cfg(feature = "testing")]
                 6 => {
                     // sift_test_f2_track_xid
-                    let mut c = leaf::RootTestTrackXid::default();
-                    crate::guard::host_try(|eb| leaf::f2r_test_track_xid(fcinfo, &mut c, eb))?;
+                    let c = sift_pg_base::guard::host_out(
+                        leaf::RootTestTrackXid::default(),
+                        |output, eb| leaf::f2r_test_track_xid(fcinfo, output, eb),
+                    )?;
                     let idx = c.idx;
                     let heap = c.heap;
                     let snap = c.snap;

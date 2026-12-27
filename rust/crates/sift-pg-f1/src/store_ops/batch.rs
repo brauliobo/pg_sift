@@ -759,9 +759,8 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                 };
             }
             if !bridge.is_null() {
-                let mut kept: c_int = 0;
                 // SAFETY: calls `sift_rs_f1_src_bridge_narrow` directly in Rust.
-                host_try(|eb| unsafe {
+                let kept: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
                     let sc = (*sp).score_col;
                     let (sdst, sval) = if sc >= 0 {
                         (
@@ -779,7 +778,7 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                         (*sp).score.as_ptr(),
                         sdst,
                         sval,
-                        &mut kept,
+                        output,
                         eb,
                     )
                 })?;

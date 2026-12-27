@@ -141,12 +141,9 @@ pub unsafe fn sift_rs_f2b_added_keyset(
     }
     if can_member_prune {
         let mut nmembers = 0u32;
-        let mut member_ids: *const i64 = ptr::null();
-        crate::guard::host_try(|eb| {
+        let member_ids: *const i64 = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
             // SAFETY: resolves full pair map if applicable.
-            unsafe {
-                sift_f2b_hook_added_keyset_member_pm(p, mr, &mut nmembers, &mut member_ids, eb)
-            }
+            unsafe { sift_f2b_hook_added_keyset_member_pm(p, mr, &mut nmembers, output, eb) }
         })?;
         if member_ids.is_null() {
             return Ok(());

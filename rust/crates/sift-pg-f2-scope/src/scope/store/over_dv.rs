@@ -100,10 +100,9 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
         // SAFETY: `d < ndirty`.
         let g = unsafe { sift_f2b_hook_dv_gran_id(dv.cast(), d) };
         let mut rows_ptr: *const u16 = ptr::null();
-        let mut ng = 0u32;
-        crate::guard::host_try(|eb| {
+        let ng = sift_pg_base::guard::host_out(0u32, |output, eb| {
             // SAFETY: fetches gone row ordinals for granule `g`.
-            unsafe { sift_f2b_hook_granule_gone(p, s, g, &mut rows_ptr, &mut ng, eb) }
+            unsafe { sift_f2b_hook_granule_gone(p, s, g, &mut rows_ptr, output, eb) }
         })?;
         let row_slice = if rows_ptr.is_null() || ng == 0 {
             &[][..]
@@ -181,10 +180,9 @@ fn gone_open(p: *mut c_void) -> Result<(), sift_host::SiftError> {
             })?;
         }
         let mut g_arr: *mut u32 = ptr::null_mut();
-        let mut ng = 0u32;
-        crate::guard::host_try(|eb| {
+        let ng = sift_pg_base::guard::host_out(0u32, |output, eb| {
             // SAFETY: collects candidate dirty granules for slot `i`.
-            unsafe { sift_f2b_hook_gone_slot_granules(p, i, mask.cast(), &mut g_arr, &mut ng, eb) }
+            unsafe { sift_f2b_hook_gone_slot_granules(p, i, mask.cast(), &mut g_arr, output, eb) }
         })?;
         if ng == 0 {
             continue;
@@ -407,10 +405,9 @@ fn cache_covers_exclusions(
     }
     let mut nkeys = 0u32;
     let mut keys: *mut i64 = ptr::null_mut();
-    let mut ok_list = false;
-    crate::guard::host_try(|eb| {
+    let ok_list = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: collects target keys.
-        unsafe { sift_f2b_hook_gone_excl_keys(p.cast(), &mut nkeys, &mut keys, &mut ok_list, eb) }
+        unsafe { sift_f2b_hook_gone_excl_keys(p.cast(), &mut nkeys, &mut keys, output, eb) }
     })?;
     if !ok_list {
         // SAFETY: frees `keys`.

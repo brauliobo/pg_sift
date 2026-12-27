@@ -454,11 +454,10 @@ pub unsafe fn sift_rs_l0_encode_batches(
             }
             // SAFETY: encodes compact batch into Rust Vec then copies into PG StringInfo.
             let buf = unsafe { encode_compact_buf(rbr, from, to) };
-            let mut si: *mut c_void = ptr::null_mut();
-            crate::guard::host_try(|eb| {
+            let si: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 // SAFETY: allocates PG StringInfo under SIFT_HOST_TRY.
                 unsafe {
-                    sift_f2d_make_strinfo_bytes_try(buf.as_ptr(), buf.len() as c_int, &mut si, eb)
+                    sift_f2d_make_strinfo_bytes_try(buf.as_ptr(), buf.len() as c_int, output, eb)
                 }
             })?;
             // SAFETY: writes `recs[out_n]`.
@@ -471,8 +470,7 @@ pub unsafe fn sift_rs_l0_encode_batches(
         }
         let mut actual_to: c_int = to as c_int;
         let mut si: *mut c_void = ptr::null_mut();
-        let mut wide = false;
-        crate::guard::host_try(|eb| {
+        let wide = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: encodes granule batch under SIFT_HOST_TRY.
             unsafe {
                 sift_f2d_encode_granule_batch_try(
@@ -481,7 +479,7 @@ pub unsafe fn sift_rs_l0_encode_batches(
                     to as c_int,
                     &mut actual_to,
                     &mut si,
-                    &mut wide,
+                    output,
                     eb,
                 )
             }

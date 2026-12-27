@@ -391,8 +391,7 @@ pub(crate) fn be_get(
     dst: &mut [u8],
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    let mut rc: c_int = SIFT_TIER_OK;
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
         // SAFETY: trampoline runs `be->ops->get` inside `SIFT_HOST_TRY`.
         unsafe {
             sift_r3_be_get_try(
@@ -402,12 +401,11 @@ pub(crate) fn be_get(
                 dst.len() as u64,
                 dst.as_mut_ptr().cast::<c_void>(),
                 tier_err,
-                &mut rc,
+                output,
                 eb,
             )
         }
-    })?;
-    Ok(rc)
+    })
 }
 
 pub(crate) fn be_get_batch(
@@ -415,21 +413,12 @@ pub(crate) fn be_get_batch(
     gets: &[CTierRangeGet],
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    let mut rc: c_int = SIFT_TIER_OK;
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
         // SAFETY: trampoline runs `be->ops->get_batch` inside `SIFT_HOST_TRY`.
         unsafe {
-            sift_r3_be_get_batch_try(
-                be,
-                gets.as_ptr(),
-                gets.len() as c_int,
-                tier_err,
-                &mut rc,
-                eb,
-            )
+            sift_r3_be_get_batch_try(be, gets.as_ptr(), gets.len() as c_int, tier_err, output, eb)
         }
-    })?;
-    Ok(rc)
+    })
 }
 
 /// Removes all cached chunks overlapping `[off, off + len)` for `ref_p`.

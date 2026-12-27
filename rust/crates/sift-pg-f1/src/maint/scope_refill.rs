@@ -166,7 +166,7 @@ pub unsafe fn sift_rs_maint_scope_run_add(
             };
             let old = unsafe { sift_cpg_mcxt_switch(r.slice) };
             let mut n = 0u32;
-            let er = host_try(|e| unsafe {
+            let er = unsafe {
                 sift_rs_scope_fill_expand(
                     r.sf.cast(),
                     s as c_int,
@@ -177,9 +177,8 @@ pub unsafe fn sift_rs_maint_scope_run_add(
                     &mut r.key,
                     &mut r.cap,
                     &mut n,
-                    e,
                 )
-            });
+            };
             unsafe { sift_cpg_mcxt_switch(old) };
             er?;
             for i in 0..(n as usize) {
@@ -548,13 +547,12 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
         uc.execute()?;
         let mut all_snap = ptr::null_mut();
         let mut all_segs = ptr::null_mut();
-        let mut all_n: c_int = 0;
-        host_try(|eb| unsafe {
+        let all_n: c_int = host_out(0, |output, eb| unsafe {
             sift_cpg_dir_read(
                 index,
                 &mut all_snap,
                 &mut all_segs,
-                &mut all_n,
+                output,
                 ptr::null_mut(),
                 ptr::null_mut(),
                 eb,

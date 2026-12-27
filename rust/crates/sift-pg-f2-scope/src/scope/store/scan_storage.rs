@@ -95,11 +95,11 @@ pub(crate) unsafe fn sift_rs_f2b_storage_open(
     flags: u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut sref: *const CSiftManifestScopeRef = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: resolves scope ref.
-        unsafe { sift_f2b_hook_storage_ref_run(storage, ptr::null(), ord, &mut sref, eb) }
-    })?;
+    let sref: *const CSiftManifestScopeRef =
+        sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
+            // SAFETY: resolves scope ref.
+            unsafe { sift_f2b_hook_storage_ref_run(storage, ptr::null(), ord, output, eb) }
+        })?;
     if sref.is_null() {
         *ok_out = false;
         return Ok(());
@@ -148,10 +148,9 @@ pub(crate) unsafe fn sift_rs_f2b_expect_refs(
     out: &mut *mut CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
     let mut old: *mut CSiftManifestScopeRef = ptr::null_mut();
-    let mut n = 0i32;
-    crate::guard::host_try(|eb| {
+    let n = sift_pg_base::guard::host_out(0i32, |output, eb| {
         // SAFETY: reads current manifest scope refs.
-        unsafe { sift_f2b_hook_read_manifest_scopes(rel, &mut old, &mut n, eb) }
+        unsafe { sift_f2b_hook_read_manifest_scopes(rel, &mut old, output, eb) }
     })?;
     let alloc_n = nscope.max(1) as usize;
     let cur = host_palloc(alloc_n * size_of::<CSiftManifestScopeRef>(), true)?
@@ -282,10 +281,9 @@ fn readiness_memo_eval(
             return Ok(status);
         }
     }
-    let mut status = SIFT_SCOPE_READY;
-    crate::guard::host_try(|eb| {
+    let status = sift_pg_base::guard::host_out(SIFT_SCOPE_READY, |output, eb| {
         // SAFETY: evaluates readiness directly against PG catalog/manifest.
-        unsafe { sift_f2b_hook_readiness_eval_uncached(base, summary, snap, &mut status, eb) }
+        unsafe { sift_f2b_hook_readiness_eval_uncached(base, summary, snap, output, eb) }
     })?;
     if has_memo {
         READINESS_MEMO.with(|cell| {

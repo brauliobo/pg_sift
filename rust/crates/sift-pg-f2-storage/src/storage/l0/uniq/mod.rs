@@ -524,7 +524,11 @@ pub unsafe fn sift_r3_uniq_stage_flush_try(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_flush(index, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_flush(index)
+        })
+    }
 }
 
 /// Direct Rust call to `sift_stage_has_pending`.

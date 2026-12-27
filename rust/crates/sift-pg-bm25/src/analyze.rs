@@ -398,64 +398,58 @@ pub unsafe fn sift_analyzer_config_agrees(
 ///
 /// # Safety
 /// `names` must be null or a valid NUL-terminated C string; `err` must be writable or null.
-pub unsafe extern "C" fn sift_rs_analyze_validate_fields(
+pub unsafe fn sift_rs_analyze_validate_fields(
     names: *const c_char,
     max_fields: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `names` is null or a valid C string.
-        let bytes = unsafe { c_str_bytes(names) };
-        let name_str = String::from_utf8_lossy(bytes);
-        let _ = parse_and_validate_fields_max(&name_str, max_fields.max(0) as usize)?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees `names` is null or a valid C string.
+    let bytes = unsafe { c_str_bytes(names) };
+    let name_str = String::from_utf8_lossy(bytes);
+    let _ = parse_and_validate_fields_max(&name_str, max_fields.max(0) as usize)?;
+    Ok(())
 }
 
 /// Sets `prefix_len` and `fields` on `SiftAnalyzerConfig` and refreshes hash.
 ///
 /// # Safety
 /// `cfg` must be writable; `fields` must be null or a valid C string.
-pub unsafe extern "C" fn sift_rs_analyzer_config_set_synthetic(
+pub unsafe fn sift_rs_analyzer_config_set_synthetic(
     cfg: *mut SiftAnalyzerConfig,
     prefix_len: c_int,
     fields: *const c_char,
     max_fields: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `cfg`.
-        let c = unsafe { cfg.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_analyzer_config_set_synthetic: null config".to_owned(),
-        })?;
-        // SAFETY: caller guarantees `fields` is null or valid C string.
-        let bytes = unsafe { c_str_bytes(fields) };
-        c.prefix_len = prefix_len as u8;
-        write_c_array(&mut c.field_names, bytes);
-        let stored = c_array_bytes(&c.field_names);
-        let max_f = max_fields.max(0) as usize;
-        let mut n = 0usize;
-        if !stored.is_empty() {
-            for part in stored.split(|&b| b == b',') {
-                n += 1;
-                if part.is_empty() || n > max_f {
-                    let s = String::from_utf8_lossy(stored);
-                    return Err(SiftError::Limit {
-                        msg: format!(
-                            "sift fields \"{s}\" name an empty section or more than {max_f} sections"
-                        ),
-                        detail: String::new(),
-                        hint: format!(
-                            "Recreate the index with at most {max_f} field names and no empty one."
-                        ),
-                    });
-                }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `cfg`.
+    let c = unsafe { cfg.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
+        msg: "sift_analyzer_config_set_synthetic: null config".to_owned(),
+    })?;
+    // SAFETY: caller guarantees `fields` is null or valid C string.
+    let bytes = unsafe { c_str_bytes(fields) };
+    c.prefix_len = prefix_len as u8;
+    write_c_array(&mut c.field_names, bytes);
+    let stored = c_array_bytes(&c.field_names);
+    let max_f = max_fields.max(0) as usize;
+    let mut n = 0usize;
+    if !stored.is_empty() {
+        for part in stored.split(|&b| b == b',') {
+            n += 1;
+            if part.is_empty() || n > max_f {
+                let s = String::from_utf8_lossy(stored);
+                return Err(SiftError::Limit {
+                    msg: format!(
+                        "sift fields \"{s}\" name an empty section or more than {max_f} sections"
+                    ),
+                    detail: String::new(),
+                    hint: format!(
+                        "Recreate the index with at most {max_f} field names and no empty one."
+                    ),
+                });
             }
         }
-        c.nfields = n as u8;
-        refresh_c_config_hash(c);
-        Ok(())
-    })
+    }
+    c.nfields = n as u8;
+    refresh_c_config_hash(c);
+    Ok(())
 }
 
 // ============================================================================
@@ -721,63 +715,60 @@ pub unsafe extern "C" fn sift_analyze_begin(
 ///
 /// # Safety
 /// `a` and `out` must be valid; `text` must point to `len` readable bytes.
-pub unsafe extern "C" fn sift_rs_analyze_tokens(
+pub unsafe fn sift_rs_analyze_tokens(
     a: *mut RsAnalyzer,
     text: *const c_char,
     len: c_int,
     lim: *const SiftBm25Limits,
     out: *mut *mut SiftToken,
     out_ntok: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid pointers.
-        let an = unsafe { a.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_analyze_tokens: null analyzer".to_owned(),
-        })?;
-        // SAFETY: `lim` is null or valid.
-        let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
-        // SAFETY: caller guarantees `text` has `len` readable bytes.
-        let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
-        an.check_fold_len(len, &limits, false)?;
-        let toks = an.scan_tokens_checked(src)?;
-        an.buf.clear();
-        an.toks.clear();
-        let mut offs: Vec<(usize, u16, u32, u32, u32)> = Vec::with_capacity(toks.len());
-        for t in toks {
-            let boff = an.buf.len();
-            an.buf.extend_from_slice(&t.term);
-            offs.push((
-                boff,
-                t.term.len() as u16,
-                t.pos,
-                t.start as u32,
-                t.end as u32,
-            ));
-        }
-        let base = an.buf.as_ptr().cast::<c_char>();
-        an.toks.reserve(offs.len());
-        for (boff, tlen, tpos, start, end) in offs {
-            // SAFETY: `boff <= an.buf.len()` within `an.buf`.
-            let ptr = unsafe { base.add(boff) };
-            an.toks.push(SiftToken {
-                str: ptr,
-                len: tlen,
-                pos: tpos,
-                start,
-                end,
-            });
-        }
-        if !out.is_null() {
-            // SAFETY: caller guarantees `out` is writable.
-            unsafe { *out = an.toks.as_mut_ptr() };
-        }
-        if !out_ntok.is_null() {
-            // SAFETY: caller guarantees `out_ntok` is writable.
-            unsafe { *out_ntok = an.toks.len() as c_int };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid pointers.
+    let an = unsafe { a.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
+        msg: "sift_analyze_tokens: null analyzer".to_owned(),
+    })?;
+    // SAFETY: `lim` is null or valid.
+    let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
+    // SAFETY: caller guarantees `text` has `len` readable bytes.
+    let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
+    an.check_fold_len(len, &limits, false)?;
+    let toks = an.scan_tokens_checked(src)?;
+    an.buf.clear();
+    an.toks.clear();
+    let mut offs: Vec<(usize, u16, u32, u32, u32)> = Vec::with_capacity(toks.len());
+    for t in toks {
+        let boff = an.buf.len();
+        an.buf.extend_from_slice(&t.term);
+        offs.push((
+            boff,
+            t.term.len() as u16,
+            t.pos,
+            t.start as u32,
+            t.end as u32,
+        ));
+    }
+    let base = an.buf.as_ptr().cast::<c_char>();
+    an.toks.reserve(offs.len());
+    for (boff, tlen, tpos, start, end) in offs {
+        // SAFETY: `boff <= an.buf.len()` within `an.buf`.
+        let ptr = unsafe { base.add(boff) };
+        an.toks.push(SiftToken {
+            str: ptr,
+            len: tlen,
+            pos: tpos,
+            start,
+            end,
+        });
+    }
+    if !out.is_null() {
+        // SAFETY: caller guarantees `out` is writable.
+        unsafe { *out = an.toks.as_mut_ptr() };
+    }
+    if !out_ntok.is_null() {
+        // SAFETY: caller guarantees `out_ntok` is writable.
+        unsafe { *out_ntok = an.toks.len() as c_int };
+    }
+    Ok(())
 }
 
 /// Streaming next token (`sift_analyze_next` backend).
@@ -864,37 +855,34 @@ pub unsafe extern "C" fn sift_rs_analyze_next(
 ///
 /// # Safety
 /// `a`, `out`, and `out_len` must be valid pointers; `s` must hold `len` readable bytes.
-pub unsafe extern "C" fn sift_rs_analyze_fold(
+pub unsafe fn sift_rs_analyze_fold(
     a: *mut RsAnalyzer,
     s: *const c_char,
     len: c_int,
     lim: *const SiftBm25Limits,
     out: *mut *mut c_char,
     out_len: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `a`.
-        let an = unsafe { a.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_analyze_fold: null analyzer".to_owned(),
-        })?;
-        // SAFETY: `lim` is null or valid.
-        let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
-        an.check_fold_len(len, &limits, true)?;
-        // SAFETY: caller guarantees `s` has `len` readable bytes.
-        let src = unsafe { opt_slice(s.cast::<u8>(), len.max(0) as usize) };
-        let mut folded = an.inner.analyze_fold(src);
-        let flen = folded.len();
-        folded.push(0);
-        an.fold_buf = folded;
-        if !out.is_null() {
-            // SAFETY: caller guarantees `out` is writable.
-            unsafe { *out = an.fold_buf.as_mut_ptr().cast::<c_char>() };
-        }
-        if !out_len.is_null() {
-            // SAFETY: caller guarantees `out_len` is writable.
-            unsafe { *out_len = flen as c_int };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `a`.
+    let an = unsafe { a.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
+        msg: "sift_analyze_fold: null analyzer".to_owned(),
+    })?;
+    // SAFETY: `lim` is null or valid.
+    let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
+    an.check_fold_len(len, &limits, true)?;
+    // SAFETY: caller guarantees `s` has `len` readable bytes.
+    let src = unsafe { opt_slice(s.cast::<u8>(), len.max(0) as usize) };
+    let mut folded = an.inner.analyze_fold(src);
+    let flen = folded.len();
+    folded.push(0);
+    an.fold_buf = folded;
+    if !out.is_null() {
+        // SAFETY: caller guarantees `out` is writable.
+        unsafe { *out = an.fold_buf.as_mut_ptr().cast::<c_char>() };
+    }
+    if !out_len.is_null() {
+        // SAFETY: caller guarantees `out_len` is writable.
+        unsafe { *out_len = flen as c_int };
+    }
+    Ok(())
 }

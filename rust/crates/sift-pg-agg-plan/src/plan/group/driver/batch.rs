@@ -250,8 +250,7 @@ unsafe fn grouped_slice_inner(
         unsafe { grouped_slots_inner(g, set, n, keyvec)? }
     };
     if st.frozen {
-        let mut kept = 0u16;
-        host_try(|eb| {
+        let kept = sift_pg_base::guard::host_out(0u16, |output, eb| {
             // SAFETY: delegates directly to `sift_rs_group_rows_split`.
             unsafe {
                 sift_rs_group_rows_split(
@@ -261,7 +260,7 @@ unsafe fn grouped_slice_inner(
                     argvec.cast(),
                     hash,
                     n,
-                    &mut kept,
+                    output,
                     eb,
                 )
             }

@@ -29,8 +29,7 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
     let mut span = CSiftScopeSpan::default();
     let mut tn = 0u32;
     let mut t_time: *const i64 = ptr::null();
-    let mut t_null: *const u8 = ptr::null();
-    crate::guard::host_try(|eb| {
+    let t_null: *const u8 = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: decodes granule time column and returns `r->span`.
         unsafe {
             sift_f2b_hook_span_rows_decode_time(
@@ -41,7 +40,7 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
                 &mut span,
                 &mut tn,
                 &mut t_time,
-                &mut t_null,
+                output,
                 eb,
             )
         }

@@ -60,10 +60,9 @@ pub fn clean_orphans_impl(heapoid: u32) -> Result<bool, SiftError> {
     if unsafe { sift_r3_trk_recovery_in_progress() } {
         return Ok(true);
     }
-    let mut funcoid = INVALID_OID;
-    crate::guard::host_try(|eb| {
+    let funcoid = host_out(INVALID_OID, |output, eb| {
         // SAFETY: looks up track_changes trigger function OID.
-        unsafe { sift_r3_drop_track_func(true, &mut funcoid, eb) }
+        unsafe { sift_r3_drop_track_func(true, output, eb) }
     })?;
     if !oid_is_valid(funcoid) {
         return Ok(true);
@@ -436,9 +435,10 @@ pub unsafe extern "C" fn sift_rs_col_track_convert(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut n: c_int = 0;
         // SAFETY: runs superuser check and converts legacy trigger dependencies.
-        crate::guard::host_try(|heb| unsafe { sift_r3_drop_convert_impl(&mut n, heb) })?;
+        let n: c_int = host_out(0, |output, heb| unsafe {
+            sift_r3_drop_convert_impl(output, heb)
+        })?;
         // SAFETY: `out_n` is non-null.
         unsafe { *out_n = n };
         Ok(())

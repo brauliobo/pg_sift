@@ -118,10 +118,9 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
     max_val: u32,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut cc: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let cc: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: arena/host-safe `sift_cc_blob_open`.
-        unsafe { sift_f2d_gran_cc_blob_open_try(p, avail, nvals, &mut cc, eb) }
+        unsafe { sift_f2d_gran_cc_blob_open_try(p, avail, nvals, output, eb) }
     })?;
     let res = (|| -> Result<(), sift_host::SiftError> {
         if nvals > 0 {
@@ -495,126 +494,123 @@ pub unsafe fn sift_rs_granule_point_strs(
     rows: *const u16,
     nrows: u16,
     out: *mut CStrCell,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
-        // SAFETY: `c` is initialized.
-        let cr = unsafe { c.assume_init_mut() };
-        let nr = usize::from(nrows);
-        let mut k = Vec::with_capacity(nr);
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            let (mut word, mut rank) = (0, 0);
-            // SAFETY: `rows` and `out` hold `nr` entries.
-            for (j, &raw_row) in unsafe { slice::from_raw_parts(rows, nr) }
-                .iter()
-                .enumerate()
-            {
-                let row = c_int::from(raw_row);
-                // SAFETY: checks row validity and initializes `out[j]`.
-                let isnull = unsafe { !chunk_row_valid(cr, row) };
-                // SAFETY: `j < nr`.
+) -> Result<(), sift_host::SiftError> {
+    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
+    // SAFETY: `c` is initialized.
+    let cr = unsafe { c.assume_init_mut() };
+    let nr = usize::from(nrows);
+    let mut k = Vec::with_capacity(nr);
+    let res = (|| -> Result<(), sift_host::SiftError> {
+        let (mut word, mut rank) = (0, 0);
+        // SAFETY: `rows` and `out` hold `nr` entries.
+        for (j, &raw_row) in unsafe { slice::from_raw_parts(rows, nr) }
+            .iter()
+            .enumerate()
+        {
+            let row = c_int::from(raw_row);
+            // SAFETY: checks row validity and initializes `out[j]`.
+            let isnull = unsafe { !chunk_row_valid(cr, row) };
+            // SAFETY: `j < nr`.
+            unsafe {
+                *out.add(j) = CStrCell {
+                    p: ptr::null(),
+                    len: 0,
+                    isnull,
+                };
+            }
+            if !isnull {
+                // SAFETY: advances rank cursor.
+                let rk = unsafe { sift_chunk_rank_advance(cr, &mut word, &mut rank, row) };
+                k.push(rk as u32);
+            }
+        }
+        let m = k.len();
+        if m > 0 {
+            // SAFETY: checks framed flag on chunk.
+            let framed_str = cr.enc == SIFT_CENC_STR_BLOCK && unsafe { sift_chunk_framed(cr) };
+            let sparse = framed_str
+                || ((cr.enc == SIFT_CENC_STR_FSST || cr.enc == SIFT_CENC_FIXED16)
+                    && (m as u32) * 4 < k[m - 1] - k[0] + 1);
+            let base = if sparse { 0 } else { k[0] };
+            let span = if sparse {
+                m
+            } else {
+                (k[m - 1] - k[0] + 1) as usize
+            };
+            let mut p_arr: Vec<*const c_char> = vec![ptr::null(); span];
+            let mut l_arr: Vec<u32> = vec![0u32; span];
+            let mut seb = SiftErrBuf::zeroed();
+            let sst = if sparse && cr.enc == SIFT_CENC_STR_FSST {
+                // SAFETY: decodes selected FSST strings.
                 unsafe {
-                    *out.add(j) = CStrCell {
-                        p: ptr::null(),
-                        len: 0,
-                        isnull,
-                    };
+                    sift_rs_fsst_chunk_select(
+                        cr,
+                        k.as_ptr(),
+                        m as c_int,
+                        p_arr.as_mut_ptr(),
+                        l_arr.as_mut_ptr(),
+                        ptr::null_mut(),
+                        &mut seb,
+                    )
                 }
-                if !isnull {
-                    // SAFETY: advances rank cursor.
-                    let rk = unsafe { sift_chunk_rank_advance(cr, &mut word, &mut rank, row) };
-                    k.push(rk as u32);
+            } else if sparse && cr.enc == SIFT_CENC_STR_BLOCK {
+                // SAFETY: decodes selected framed strings.
+                unsafe {
+                    sift_rs_frames_strs_sel(
+                        cr,
+                        k.as_ptr(),
+                        m as c_int,
+                        p_arr.as_mut_ptr(),
+                        l_arr.as_mut_ptr(),
+                        &mut seb,
+                    )
+                }
+            } else if sparse {
+                // SAFETY: decodes selected fixed16 strings.
+                unsafe {
+                    sift_f2d_gran_chunk_fixed16_sel_try(
+                        cr,
+                        k.as_ptr(),
+                        m as c_int,
+                        p_arr.as_mut_ptr(),
+                        l_arr.as_mut_ptr(),
+                        &mut seb,
+                    )
+                }
+            } else {
+                // SAFETY: decodes contiguous string range `[k[0]..=k[m-1]]`.
+                unsafe {
+                    sift_f2d_gran_chunk_strs_try(
+                        cr,
+                        k[0] as c_int,
+                        (k[m - 1] + 1) as c_int,
+                        p_arr.as_mut_ptr(),
+                        l_arr.as_mut_ptr(),
+                        &mut seb,
+                    )
+                }
+            };
+            if sst != SiftStatus::Ok {
+                return Err(err_from_buf(sst, &seb));
+            }
+            let mut i = 0usize;
+            for j in 0..nr {
+                // SAFETY: `j < nr`.
+                let cell = unsafe { &mut *out.add(j) };
+                if !cell.isnull {
+                    let at = if sparse { i } else { (k[i] - base) as usize };
+                    cell.p = p_arr[at];
+                    cell.len = l_arr[at];
+                    i += 1;
                 }
             }
-            let m = k.len();
-            if m > 0 {
-                // SAFETY: checks framed flag on chunk.
-                let framed_str = cr.enc == SIFT_CENC_STR_BLOCK && unsafe { sift_chunk_framed(cr) };
-                let sparse = framed_str
-                    || ((cr.enc == SIFT_CENC_STR_FSST || cr.enc == SIFT_CENC_FIXED16)
-                        && (m as u32) * 4 < k[m - 1] - k[0] + 1);
-                let base = if sparse { 0 } else { k[0] };
-                let span = if sparse {
-                    m
-                } else {
-                    (k[m - 1] - k[0] + 1) as usize
-                };
-                let mut p_arr: Vec<*const c_char> = vec![ptr::null(); span];
-                let mut l_arr: Vec<u32> = vec![0u32; span];
-                let mut seb = SiftErrBuf::zeroed();
-                let sst = if sparse && cr.enc == SIFT_CENC_STR_FSST {
-                    // SAFETY: decodes selected FSST strings.
-                    unsafe {
-                        sift_rs_fsst_chunk_select(
-                            cr,
-                            k.as_ptr(),
-                            m as c_int,
-                            p_arr.as_mut_ptr(),
-                            l_arr.as_mut_ptr(),
-                            ptr::null_mut(),
-                            &mut seb,
-                        )
-                    }
-                } else if sparse && cr.enc == SIFT_CENC_STR_BLOCK {
-                    // SAFETY: decodes selected framed strings.
-                    unsafe {
-                        sift_rs_frames_strs_sel(
-                            cr,
-                            k.as_ptr(),
-                            m as c_int,
-                            p_arr.as_mut_ptr(),
-                            l_arr.as_mut_ptr(),
-                            &mut seb,
-                        )
-                    }
-                } else if sparse {
-                    // SAFETY: decodes selected fixed16 strings.
-                    unsafe {
-                        sift_f2d_gran_chunk_fixed16_sel_try(
-                            cr,
-                            k.as_ptr(),
-                            m as c_int,
-                            p_arr.as_mut_ptr(),
-                            l_arr.as_mut_ptr(),
-                            &mut seb,
-                        )
-                    }
-                } else {
-                    // SAFETY: decodes contiguous string range `[k[0]..=k[m-1]]`.
-                    unsafe {
-                        sift_f2d_gran_chunk_strs_try(
-                            cr,
-                            k[0] as c_int,
-                            (k[m - 1] + 1) as c_int,
-                            p_arr.as_mut_ptr(),
-                            l_arr.as_mut_ptr(),
-                            &mut seb,
-                        )
-                    }
-                };
-                if sst != SiftStatus::Ok {
-                    return Err(err_from_buf(sst, &seb));
-                }
-                let mut i = 0usize;
-                for j in 0..nr {
-                    // SAFETY: `j < nr`.
-                    let cell = unsafe { &mut *out.add(j) };
-                    if !cell.isnull {
-                        let at = if sparse { i } else { (k[i] - base) as usize };
-                        cell.p = p_arr[at];
-                        cell.len = l_arr[at];
-                        i += 1;
-                    }
-                }
-            }
-            Ok(())
-        })();
-        // SAFETY: releases chunk non-string resources.
-        unsafe { sift_chunk_release_strs(cr) };
-        res
-    })
+        }
+        Ok(())
+    })();
+    // SAFETY: releases chunk non-string resources.
+    unsafe { sift_chunk_release_strs(cr) };
+    res
 }
 
 /// # Safety
@@ -730,34 +726,31 @@ pub unsafe fn sift_rs_granule_frame_ref(
     row: u16,
     ref_out: *mut CFrameRef,
     framed_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
-        unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
-        // SAFETY: `c` is initialized.
-        let cr = unsafe { c.assume_init_mut() };
-        // SAFETY: checks framed flag and row validity.
-        let framed = unsafe { sift_chunk_framed(cr) && chunk_row_valid(cr, c_int::from(row)) };
-        if framed {
-            // SAFETY: computes rank of `row`.
-            let k = unsafe { sift_chunk_rank(cr, c_int::from(row)) } as u32;
-            // SAFETY: `ref_out` is writable.
-            unsafe {
-                *ref_out = CFrameRef {
-                    frame: k / GRANULE_FRAME_ROWS,
-                    row: (k % GRANULE_FRAME_ROWS) as u16,
-                    _pad: 0,
-                };
-            }
-        }
-        // SAFETY: releases chunk resources.
+) -> Result<(), sift_host::SiftError> {
+    let mut c = core::mem::MaybeUninit::<CChunk>::zeroed();
+    unsafe { sift_f2d_gran_chunk_open_try(v, col + 1, c.as_mut_ptr()) }?;
+    // SAFETY: `c` is initialized.
+    let cr = unsafe { c.assume_init_mut() };
+    // SAFETY: checks framed flag and row validity.
+    let framed = unsafe { sift_chunk_framed(cr) && chunk_row_valid(cr, c_int::from(row)) };
+    if framed {
+        // SAFETY: computes rank of `row`.
+        let k = unsafe { sift_chunk_rank(cr, c_int::from(row)) } as u32;
+        // SAFETY: `ref_out` is writable.
         unsafe {
-            sift_chunk_release_strs(cr);
-            *framed_out = framed;
+            *ref_out = CFrameRef {
+                frame: k / GRANULE_FRAME_ROWS,
+                row: (k % GRANULE_FRAME_ROWS) as u16,
+                _pad: 0,
+            };
         }
-        Ok(())
-    })
+    }
+    // SAFETY: releases chunk resources.
+    unsafe {
+        sift_chunk_release_strs(cr);
+        *framed_out = framed;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -777,7 +770,11 @@ pub unsafe fn sift_rs_granule_frame_str(
     let cr = unsafe { c.assume_init_mut() };
     let mut feb = SiftErrBuf::zeroed();
     // SAFETY: decodes string frame `frame`.
-    let fst = unsafe { sift_rs_frame_strs(cr, frame, off, bytes, n_out, &mut feb) };
+    let fst = unsafe {
+        sift_pg_base::guard::run_ffi(&mut feb, || {
+            sift_rs_frame_strs(cr, frame, off, bytes, n_out)
+        })
+    };
     // SAFETY: releases chunk resources.
     unsafe { sift_chunk_release_strs(cr) };
     if fst != SiftStatus::Ok {

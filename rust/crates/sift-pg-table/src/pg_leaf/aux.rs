@@ -289,17 +289,8 @@ pub unsafe fn upg_execute_try(rel: *mut HostRel) -> Result<(), sift_host::SiftEr
     let before = u64::from(sz0.a) * 8192;
     let oldest = crate::pg_leaf::vm_oldest_xid(rel)?;
     let t0 = unsafe { sift_r3_host_now_us() };
-    let mut rows_bits = oldest;
-    host_try(|eb| unsafe {
-        sift_f2_pg_upg_op_try(
-            7,
-            oid,
-            rel,
-            ptr::null(),
-            ptr::null_mut(),
-            &mut rows_bits,
-            eb,
-        )
+    let rows_bits = sift_pg_base::guard::host_out(oldest, |output, eb| unsafe {
+        sift_f2_pg_upg_op_try(7, oid, rel, ptr::null(), ptr::null_mut(), output, eb)
     })?;
     let rows = f64::from_bits(rows_bits);
     let mut ro = CSiftF2PgIo {
@@ -436,8 +427,7 @@ pub unsafe fn def_attach_scan_try(
                     SIFT_DEFAULT_STR
                 };
                 let mut cell: CSiftCell = unsafe { zeroed() };
-                let mut isnull = false;
-                host_try(|eb| unsafe {
+                let isnull = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
                     sift_f2_pg_def_pth_op_try(
                         3,
                         rel,
@@ -448,7 +438,7 @@ pub unsafe fn def_attach_scan_try(
                         ptr::from_mut(&mut cell).cast(),
                         ptr::null_mut(),
                         ptr::null_mut(),
-                        &mut isnull,
+                        output,
                         eb,
                     )
                 })?;
@@ -514,8 +504,9 @@ pub unsafe fn def_build_col_remap_try(
     cx: *mut c_void,
     out: *mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut m_raw: *mut c_void = ptr::null_mut();
-    host_try(|eb| unsafe { sift_rs_tbl_f2_build_col_map(store_p, rel, part, cx, &mut m_raw, eb) })?;
+    let m_raw: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_rs_tbl_f2_build_col_map(store_p, rel, part, cx, output, eb)
+    })?;
     if m_raw.is_null() {
         unsafe { *out = ptr::null() };
         return Ok(());

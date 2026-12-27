@@ -278,9 +278,8 @@ pub(crate) unsafe fn journal_if_whole(
     index: *mut HostRel,
 ) -> Result<(), SiftError> {
     let mut witness = CTrackWitness::default();
-    let mut whole = false;
-    crate::guard::host_try(|eb| unsafe {
-        sift_f2s3_trk_trigger_whole_try(heap, index, false, &mut witness, &mut whole, eb)
+    let whole = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_f2s3_trk_trigger_whole_try(heap, index, false, &mut witness, output, eb)
     })?;
     if whole {
         let _ = unsafe {
@@ -517,10 +516,18 @@ pub(super) unsafe fn sift_f2s3_trk_readiness_info_try(
                 info.state_flags = m.state_flags;
                 info.track_witness = m.track_witness;
                 info.track_xid = m.track_xid;
-                let mut c2 = leaf::RootReadiness::default();
-                crate::guard::host_try(|eb| {
-                    leaf::f2r_readiness(index, heap, snap, m.state_flags, m.track_xid, &mut c2, eb)
-                })?;
+                let c2 =
+                    sift_pg_base::guard::host_out(leaf::RootReadiness::default(), |output, eb| {
+                        leaf::f2r_readiness(
+                            index,
+                            heap,
+                            snap,
+                            m.state_flags,
+                            m.track_xid,
+                            output,
+                            eb,
+                        )
+                    })?;
                 info.indisvalid = c2.valid;
                 info.can_inline_try = c2.can_inline;
                 info.index_out = c2.index_out;
@@ -586,8 +593,9 @@ pub(super) unsafe fn sift_f2s3_trk_state_try(
     unsafe {
         crate::guard::run_ffi(err, || {
             let m = read_meta_inner(index)?;
-            let mut c = leaf::RootOpenHeap::default();
-            crate::guard::host_try(|eb| leaf::f2r_open_heap(index, &mut c, eb))?;
+            let c = sift_pg_base::guard::host_out(leaf::RootOpenHeap::default(), |output, eb| {
+                leaf::f2r_open_heap(index, output, eb)
+            })?;
             *heap_out = c.heap;
             *indisvalid_out = c.valid;
             *state_flags_out = m.state_flags;

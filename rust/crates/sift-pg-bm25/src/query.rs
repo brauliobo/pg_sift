@@ -382,164 +382,155 @@ impl AnalyzeHooks for FfiAnalyzeHooks<'_> {
 ///
 /// # Safety
 /// `src` must hold `len` readable bytes; `out_q` must be writable.
-pub unsafe extern "C" fn sift_rs_query_parse(
+pub unsafe fn sift_rs_query_parse(
     src: *const c_char,
     len: c_int,
     lim: *const SiftBm25Limits,
     utf8: bool,
     out_q: *mut *mut SiftQuery,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if out_q.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_query_parse: null output".to_owned(),
-            });
-        }
-        // SAFETY: `lim` is null or valid.
-        let qlim = unsafe { lim.as_ref() }
-            .copied()
-            .unwrap_or_default()
-            .to_query_limits();
-        // SAFETY: caller guarantees `src` holds `len` readable bytes.
-        let bytes = unsafe { opt_slice(src.cast::<u8>(), len.max(0) as usize) };
-        let q = parse_query_bytes_with_limits(bytes, 0, qlim, utf8)?;
-        let mut res = Vec::new();
-        // SAFETY: allocates C AST in `CurrentMemoryContext`.
-        let cq = unsafe { rust_query_to_c(&q, utf8, &mut res)? };
-        // SAFETY: `out_q` validated non-null above.
-        unsafe { *out_q = cq };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if out_q.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_query_parse: null output".to_owned(),
+        });
+    }
+    // SAFETY: `lim` is null or valid.
+    let qlim = unsafe { lim.as_ref() }
+        .copied()
+        .unwrap_or_default()
+        .to_query_limits();
+    // SAFETY: caller guarantees `src` holds `len` readable bytes.
+    let bytes = unsafe { opt_slice(src.cast::<u8>(), len.max(0) as usize) };
+    let q = parse_query_bytes_with_limits(bytes, 0, qlim, utf8)?;
+    let mut res = Vec::new();
+    // SAFETY: allocates C AST in `CurrentMemoryContext`.
+    let cq = unsafe { rust_query_to_c(&q, utf8, &mut res)? };
+    // SAFETY: `out_q` validated non-null above.
+    unsafe { *out_q = cq };
+    Ok(())
 }
 
 /// Parses the OR of `n` queries (`sift_query_parse_any` backend).
 ///
 /// # Safety
 /// `srcs` and `lens` must hold `n` valid items; `out_q` must be writable.
-pub unsafe extern "C" fn sift_rs_query_parse_any(
+pub unsafe fn sift_rs_query_parse_any(
     srcs: *const *const c_char,
     lens: *const c_int,
     n: c_int,
     lim: *const SiftBm25Limits,
     utf8: bool,
     out_q: *mut *mut SiftQuery,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if out_q.is_null() || srcs.is_null() || lens.is_null() || n <= 0 {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_query_parse_any: invalid arguments".to_owned(),
+) -> Result<(), sift_host::SiftError> {
+    if out_q.is_null() || srcs.is_null() || lens.is_null() || n <= 0 {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_query_parse_any: invalid arguments".to_owned(),
+        });
+    }
+    // SAFETY: `lim` is null or valid.
+    let qlim = unsafe { query_lim_from_ptr(lim) };
+    let nu = n as usize;
+    // SAFETY: caller guarantees `srcs` and `lens` hold `nu` items.
+    let src_slice = unsafe { slice::from_raw_parts(srcs, nu) };
+    // SAFETY: caller guarantees `lens` holds `nu` items.
+    let len_slice = unsafe { slice::from_raw_parts(lens, nu) };
+
+    let mut total_bytes: u64 = 0;
+    let mut total_leaves: usize = 0;
+    let mut kids: Vec<QNode> = Vec::new();
+    for i in 0..nu {
+        let l = len_slice[i].max(0) as usize;
+        total_bytes = total_bytes.saturating_add(l as u64);
+        if total_bytes > qlim.query_any_bytes as u64 {
+            return Err(SiftError::Limit {
+                msg: "sift query array is too long".to_owned(),
+                detail: format!(
+                    "The queries have {total_bytes} bytes, the maximum is {}.",
+                    qlim.query_any_bytes
+                ),
+                hint: "Search fewer terms or split the query.".to_owned(),
             });
         }
-        // SAFETY: `lim` is null or valid.
-        let qlim = unsafe { query_lim_from_ptr(lim) };
-        let nu = n as usize;
-        // SAFETY: caller guarantees `srcs` and `lens` hold `nu` items.
-        let src_slice = unsafe { slice::from_raw_parts(srcs, nu) };
-        // SAFETY: caller guarantees `lens` holds `nu` items.
-        let len_slice = unsafe { slice::from_raw_parts(lens, nu) };
-
-        let mut total_bytes: u64 = 0;
-        let mut total_leaves: usize = 0;
-        let mut kids: Vec<QNode> = Vec::new();
-        for i in 0..nu {
-            let l = len_slice[i].max(0) as usize;
-            total_bytes = total_bytes.saturating_add(l as u64);
-            if total_bytes > qlim.query_any_bytes as u64 {
-                return Err(SiftError::Limit {
-                    msg: "sift query array is too long".to_owned(),
-                    detail: format!(
-                        "The queries have {total_bytes} bytes, the maximum is {}.",
-                        qlim.query_any_bytes
-                    ),
-                    hint: "Search fewer terms or split the query.".to_owned(),
-                });
-            }
-            // SAFETY: caller guarantees `src_slice[i]` holds `l` readable bytes.
-            let bytes = unsafe { opt_slice(src_slice[i].cast::<u8>(), l) };
-            let q = parse_query_bytes_with_limits(bytes, total_leaves, qlim, utf8)?;
-            total_leaves = q.nleaves;
-            if q.root.kind == QKind::Or && q.root.boost == 1.0 {
-                let pf = q.root.fieldname;
-                for mut ch in q.root.children {
-                    if ch.fieldname.is_none() {
-                        ch.fieldname = pf.clone();
-                    }
-                    kids.push(ch);
+        // SAFETY: caller guarantees `src_slice[i]` holds `l` readable bytes.
+        let bytes = unsafe { opt_slice(src_slice[i].cast::<u8>(), l) };
+        let q = parse_query_bytes_with_limits(bytes, total_leaves, qlim, utf8)?;
+        total_leaves = q.nleaves;
+        if q.root.kind == QKind::Or && q.root.boost == 1.0 {
+            let pf = q.root.fieldname;
+            for mut ch in q.root.children {
+                if ch.fieldname.is_none() {
+                    ch.fieldname = pf.clone();
                 }
-            } else {
-                kids.push(q.root);
+                kids.push(ch);
             }
-        }
-        let root = if kids.len() == 1 {
-            kids.remove(0)
         } else {
-            let loc = kids.first().map_or(1, |k| k.loc);
-            let mut or = QNode::new(QKind::Or, loc);
-            or.children = kids;
-            or
-        };
-        let combined = Query {
-            root,
-            nleaves: total_leaves,
-            analyzed: false,
-            needs_recheck: false,
-        };
-        let mut res = Vec::new();
-        // SAFETY: allocates C AST in `CurrentMemoryContext`.
-        let cq = unsafe { rust_query_to_c(&combined, utf8, &mut res)? };
-        // SAFETY: `out_q` validated non-null above.
-        unsafe { *out_q = cq };
-        Ok(())
-    })
+            kids.push(q.root);
+        }
+    }
+    let root = if kids.len() == 1 {
+        kids.remove(0)
+    } else {
+        let loc = kids.first().map_or(1, |k| k.loc);
+        let mut or = QNode::new(QKind::Or, loc);
+        or.children = kids;
+        or
+    };
+    let combined = Query {
+        root,
+        nleaves: total_leaves,
+        analyzed: false,
+        needs_recheck: false,
+    };
+    let mut res = Vec::new();
+    // SAFETY: allocates C AST in `CurrentMemoryContext`.
+    let cq = unsafe { rust_query_to_c(&combined, utf8, &mut res)? };
+    // SAFETY: `out_q` validated non-null above.
+    unsafe { *out_q = cq };
+    Ok(())
 }
 
 /// Analyzes and normalizes a raw `SiftQuery` (`sift_query_analyze` backend).
 ///
 /// # Safety
 /// `raw`, `a`, and `out_q` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_query_analyze(
+pub unsafe fn sift_rs_query_analyze(
     raw: *const SiftQuery,
     a: *mut RsAnalyzer,
     lim: *const SiftBm25Limits,
     out_q: *mut *mut SiftQuery,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid pointers.
-        let (Some(raw_q), Some(an)) = (unsafe { raw.as_ref() }, unsafe { a.as_ref() }) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_query_analyze: null input".to_owned(),
-            });
-        };
-        if out_q.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_query_analyze: null output".to_owned(),
-            });
-        }
-        // SAFETY: `lim` is null or valid.
-        let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
-        let qlim = limits.to_query_limits();
-        let rust_raw = Query {
-            // SAFETY: `raw_q.root` is a valid C `SiftQNode` tree.
-            root: unsafe { c_node_to_rust(raw_q.root) },
-            nleaves: raw_q.nleaves.max(0) as usize,
-            analyzed: raw_q.analyzed,
-            needs_recheck: raw_q.needs_recheck,
-        };
-        let mut hooks = FfiAnalyzeHooks {
-            an,
-            lim: limits,
-            compiled_res: Vec::new(),
-        };
-        let analyzed = analyze_query_with_hooks(&rust_raw, &an.inner, &qlim, &mut hooks)?;
-        // SAFETY: allocates C AST in `CurrentMemoryContext`.
-        let cq = unsafe { rust_query_to_c(&analyzed, an.inner.utf8(), &mut hooks.compiled_res)? };
-        // SAFETY: `out_q` validated non-null above.
-        unsafe { *out_q = cq };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid pointers.
+    let (Some(raw_q), Some(an)) = (unsafe { raw.as_ref() }, unsafe { a.as_ref() }) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_query_analyze: null input".to_owned(),
+        });
+    };
+    if out_q.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_query_analyze: null output".to_owned(),
+        });
+    }
+    // SAFETY: `lim` is null or valid.
+    let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
+    let qlim = limits.to_query_limits();
+    let rust_raw = Query {
+        // SAFETY: `raw_q.root` is a valid C `SiftQNode` tree.
+        root: unsafe { c_node_to_rust(raw_q.root) },
+        nleaves: raw_q.nleaves.max(0) as usize,
+        analyzed: raw_q.analyzed,
+        needs_recheck: raw_q.needs_recheck,
+    };
+    let mut hooks = FfiAnalyzeHooks {
+        an,
+        lim: limits,
+        compiled_res: Vec::new(),
+    };
+    let analyzed = analyze_query_with_hooks(&rust_raw, &an.inner, &qlim, &mut hooks)?;
+    // SAFETY: allocates C AST in `CurrentMemoryContext`.
+    let cq = unsafe { rust_query_to_c(&analyzed, an.inner.utf8(), &mut hooks.compiled_res)? };
+    // SAFETY: `out_q` validated non-null above.
+    unsafe { *out_q = cq };
+    Ok(())
 }
 
 /// Applies per-field weights in-place to a raw `SiftQuery` (`sift_query_weigh` backend).
@@ -603,41 +594,38 @@ pub unsafe fn sift_rs_query_weigh(
 ///
 /// # Safety
 /// `q` and `out_str` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_query_deparse(
+pub unsafe fn sift_rs_query_deparse(
     q: *const SiftQuery,
     utf8: bool,
     out_str: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `q`.
-        let cq = unsafe { q.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_query_deparse: null query".to_owned(),
-        })?;
-        if out_str.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_query_deparse: null output".to_owned(),
-            });
-        }
-        let rust_q = Query {
-            // SAFETY: `cq.root` is a valid C `SiftQNode` tree.
-            root: unsafe { c_node_to_rust(cq.root) },
-            nleaves: cq.nleaves.max(0) as usize,
-            analyzed: cq.analyzed,
-            needs_recheck: cq.needs_recheck,
-        };
-        let bytes = deparse_query_with_fmt(&rust_q, utf8, |f| {
-            let mut buf: [c_char; 32] = [0; 32];
-            // SAFETY: `sift_bm25_host_float_shortest` writes a NUL-terminated string into `buf[32]`.
-            unsafe { sift_bm25_host_float_shortest(f, buf.as_mut_ptr()) };
-            // SAFETY: `buf` is NUL-terminated.
-            let b = unsafe { c_str_bytes(buf.as_ptr()) };
-            String::from_utf8_lossy(b).into_owned()
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `q`.
+    let cq = unsafe { q.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
+        msg: "sift_query_deparse: null query".to_owned(),
+    })?;
+    if out_str.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_query_deparse: null output".to_owned(),
         });
-        // SAFETY: duplicates into `CurrentMemoryContext`.
-        let ptr = unsafe { host_pnstrdup(&bytes)? };
-        // SAFETY: `out_str` validated non-null above.
-        unsafe { *out_str = ptr };
-        Ok(())
-    })
+    }
+    let rust_q = Query {
+        // SAFETY: `cq.root` is a valid C `SiftQNode` tree.
+        root: unsafe { c_node_to_rust(cq.root) },
+        nleaves: cq.nleaves.max(0) as usize,
+        analyzed: cq.analyzed,
+        needs_recheck: cq.needs_recheck,
+    };
+    let bytes = deparse_query_with_fmt(&rust_q, utf8, |f| {
+        let mut buf: [c_char; 32] = [0; 32];
+        // SAFETY: `sift_bm25_host_float_shortest` writes a NUL-terminated string into `buf[32]`.
+        unsafe { sift_bm25_host_float_shortest(f, buf.as_mut_ptr()) };
+        // SAFETY: `buf` is NUL-terminated.
+        let b = unsafe { c_str_bytes(buf.as_ptr()) };
+        String::from_utf8_lossy(b).into_owned()
+    });
+    // SAFETY: duplicates into `CurrentMemoryContext`.
+    let ptr = unsafe { host_pnstrdup(&bytes)? };
+    // SAFETY: `out_str` validated non-null above.
+    unsafe { *out_str = ptr };
+    Ok(())
 }

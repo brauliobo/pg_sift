@@ -237,13 +237,17 @@ unsafe fn seg_hist(
         } else {
             // SAFETY: reads unit dim cube blob.
             seg_try(seg, |eb| unsafe {
-                sift_rs_cseg_dim_cube(seg, u, dim, &mut len, &mut blob, eb)
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_cseg_dim_cube(seg, u, dim, &mut len, &mut blob)
+                })
             })?;
         }
     } else if list < 0 {
         // SAFETY: reads net cube blob.
         seg_try(seg, |eb| unsafe {
-            sift_rs_cseg_net_blob(seg, u, 0, &mut len, &mut blob, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_cseg_net_blob(seg, u, 0, &mut len, &mut blob)
+            })
         })?;
     } else {
         // SAFETY: reads net list rollup blob.
@@ -348,7 +352,7 @@ pub unsafe fn sift_rs_col_unit_agg(
     // SAFETY: checks net-dead path.
     if unsafe { sift_col_unit_net_dead(unit) } != 0 {
         seg_try(seg, |eb| unsafe {
-            sift_rs_cseg_net_agg(seg, col, u, a, out, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cseg_net_agg(seg, col, u, a, out))
         })?;
         return Ok(());
     }

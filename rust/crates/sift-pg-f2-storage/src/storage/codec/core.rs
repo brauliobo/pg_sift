@@ -253,18 +253,15 @@ pub unsafe fn sift_rs_cc_order(p: *const c_void) -> i32 {
 pub unsafe fn sift_rs_cc_decode(
     p: *const c_void,
     dst: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: validated by `handle_ref`.
-        let h = unsafe { handle_ref(p)? };
-        let n = h.chunk.nrows() as usize;
-        if n == 0 {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `dst` has at least `n` writable slots.
-        h.chunk.decode(unsafe { slice::from_raw_parts_mut(dst, n) })
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: validated by `handle_ref`.
+    let h = unsafe { handle_ref(p)? };
+    let n = h.chunk.nrows() as usize;
+    if n == 0 {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees `dst` has at least `n` writable slots.
+    h.chunk.decode(unsafe { slice::from_raw_parts_mut(dst, n) })
 }
 
 /// # Safety
@@ -388,20 +385,17 @@ pub unsafe fn sift_rs_cc_decode_sel(
     idx: *const u32,
     m: u32,
     dst: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: validated by `handle_ref`.
-        let h = unsafe { handle_ref(p)? };
-        if m == 0 {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `idx` and `dst` hold `m` entries.
-        let idxs = unsafe { slice::from_raw_parts(idx, m as usize) };
-        // SAFETY: caller guarantees `dst` holds `m` writable i64s.
-        let out = unsafe { slice::from_raw_parts_mut(dst, m as usize) };
-        h.chunk.decode_sel(idxs, out)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: validated by `handle_ref`.
+    let h = unsafe { handle_ref(p)? };
+    if m == 0 {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees `idx` and `dst` hold `m` entries.
+    let idxs = unsafe { slice::from_raw_parts(idx, m as usize) };
+    // SAFETY: caller guarantees `dst` holds `m` writable i64s.
+    let out = unsafe { slice::from_raw_parts_mut(dst, m as usize) };
+    h.chunk.decode_sel(idxs, out)
 }
 
 /// # Safety
@@ -478,12 +472,9 @@ pub unsafe fn sift_rs_cc_filter_live(
     hi: i64,
     live: *const u64,
     bits: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: forwarded to `cc_filter_live_direct`.
-        unsafe { cc_filter_live_direct(p, lo, hi, live, bits) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: forwarded to `cc_filter_live_direct`.
+    unsafe { cc_filter_live_direct(p, lo, hi, live, bits) }
 }
 
 /// # Safety
@@ -495,19 +486,16 @@ pub unsafe fn sift_rs_cc_filter_member_live(
     nmember: u32,
     live: *const u64,
     bits: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mem_w = bit_words(nmember);
-        // SAFETY: caller guarantees `member` holds `mem_w` readable elements when non-null.
-        let mem_s = unsafe { crate::guard::opt_slice(member, mem_w) };
-        // SAFETY: forwarded to `run_cc_filter_live`.
-        unsafe {
-            run_cc_filter_live(p, live, bits, |h, live_s, dst| {
-                h.chunk.filter_member_live(mem_s, nmember, live_s, dst)
-            })
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mem_w = bit_words(nmember);
+    // SAFETY: caller guarantees `member` holds `mem_w` readable elements when non-null.
+    let mem_s = unsafe { crate::guard::opt_slice(member, mem_w) };
+    // SAFETY: forwarded to `run_cc_filter_live`.
+    unsafe {
+        run_cc_filter_live(p, live, bits, |h, live_s, dst| {
+            h.chunk.filter_member_live(mem_s, nmember, live_s, dst)
+        })
+    }
 }
 
 /// # Safety

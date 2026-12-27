@@ -413,12 +413,9 @@ pub unsafe fn sift_rs_f2b_slot_pending(
         *out = bridge;
         return Ok(());
     }
-    let mut raw: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let raw: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: allocates in `GetMemoryChunkContext(p)`.
-        unsafe {
-            sift_f2b_hook_mcxt_alloc_of(p, size_of::<CSiftPendDelIndex>(), false, &mut raw, eb)
-        }
+        unsafe { sift_f2b_hook_mcxt_alloc_of(p, size_of::<CSiftPendDelIndex>(), false, output, eb) }
     })?;
     // SAFETY: copies and chains pending delete index.
     unsafe {

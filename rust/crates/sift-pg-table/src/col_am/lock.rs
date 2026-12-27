@@ -38,10 +38,9 @@ fn build_option<'a>(
     stmt: *const c_void,
     name: &core::ffi::CStr,
 ) -> Result<&'a str, sift_host::SiftError> {
-    let mut ptr: *const c_char = ptr::null();
-    crate::guard::host_try(|eb| {
+    let ptr: *const c_char = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_lock_build_option_try(stmt, name.as_ptr(), &mut ptr, eb) }
+        unsafe { sift_r3_lock_build_option_try(stmt, name.as_ptr(), output, eb) }
     })?;
     // SAFETY: `ptr` is valid for the duration of the PG memory context.
     Ok(unsafe { cstr_str(ptr) })
@@ -64,10 +63,9 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
     if !has_journal_ready {
         return Ok(());
     }
-    let mut child: u32 = INVALID_OID;
-    crate::guard::host_try(|eb| {
+    let child: u32 = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY` with NoLock (0).
-        unsafe { sift_r3_lock_child_relid_try(stmt, 0, &mut child, eb) }
+        unsafe { sift_r3_lock_child_relid_try(stmt, 0, output, eb) }
     })?;
     if child == INVALID_OID {
         return Ok(());
@@ -127,14 +125,13 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
 fn query_build_ops_info() -> Result<(bool, bool, *const c_void), sift_host::SiftError> {
     let mut has_journal_ready = false;
     let mut tracks_addresses = false;
-    let mut ops: *const c_void = ptr::null();
-    crate::guard::host_try(|eb| {
+    let ops: *const c_void = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe {
             sift_r3_lock_build_ops_info_try(
                 &mut has_journal_ready,
                 &mut tracks_addresses,
-                &mut ops,
+                output,
                 eb,
             )
         }
@@ -145,10 +142,9 @@ fn query_build_ops_info() -> Result<(bool, bool, *const c_void), sift_host::Sift
 fn lock_child(stmt: *mut c_void, child: u32, mode: c_int) -> Result<u32, sift_host::SiftError> {
     // SAFETY: lock probe does not throw.
     if child == INVALID_OID || !unsafe { sift_r3_lock_held_by_me(child, LOCKMODE_ROW_EXCLUSIVE) } {
-        let mut oid = INVALID_OID;
-        crate::guard::host_try(|eb| {
+        let oid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_lock_child_relid_try(stmt, mode, &mut oid, eb) }
+            unsafe { sift_r3_lock_child_relid_try(stmt, mode, output, eb) }
         })?;
         return Ok(oid);
     }
@@ -159,11 +155,11 @@ fn lock_child(stmt: *mut c_void, child: u32, mode: c_int) -> Result<u32, sift_ho
             unsafe { sift_r3_lock_conditional_oid_try(child, mode, output, eb) }
         })?;
         if !ok {
-            let mut rname: *mut c_char = ptr::null_mut();
-            crate::guard::host_try(|eb| {
-                // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_lock_rel_name_try(child, &mut rname, eb) }
-            })?;
+            let rname: *mut c_char =
+                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                    // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+                    unsafe { sift_r3_lock_rel_name_try(child, output, eb) }
+                })?;
             // SAFETY: `rname` is null or valid C string from `get_rel_name`.
             let name_str = unsafe { cstr_str(rname) }.to_owned();
             return Err(raise_pg_err(
@@ -178,10 +174,9 @@ fn lock_child(stmt: *mut c_void, child: u32, mode: c_int) -> Result<u32, sift_ho
 }
 
 fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let mut child = INVALID_OID;
-    crate::guard::host_try(|eb| {
+    let mut child = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY` with NoLock (0).
-        unsafe { sift_r3_lock_child_relid_try(stmt, 0, &mut child, eb) }
+        unsafe { sift_r3_lock_child_relid_try(stmt, 0, output, eb) }
     })?;
     let connect = build_option(stmt, c"connect")?;
     let scope = build_option(stmt, c"scope")?;
@@ -264,10 +259,9 @@ pub unsafe fn sift_rs_col_drain_writers(
 ) -> SiftStatus {
     ffi_guard!(err, {
         let mut items: *mut CVxidConflict = ptr::null_mut();
-        let mut count: c_int = 0;
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_lock_get_conflicts_try(relid, mode, &mut items, &mut count, eb)
+        let count: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+            sift_r3_lock_get_conflicts_try(relid, mode, &mut items, output, eb)
         })?;
         if count > 0 && !items.is_null() {
             // SAFETY: `items` holds `count` entries from host callback.

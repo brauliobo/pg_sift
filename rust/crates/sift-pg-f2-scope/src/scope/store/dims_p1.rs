@@ -286,10 +286,9 @@ pub(super) fn dim_vec_add_impl(
         v.items = if v.items.is_null() {
             host_palloc(bytes, false)? as *mut CSiftDimStrItem
         } else {
-            let mut np: *mut c_void = ptr::null_mut();
-            crate::guard::host_try(|eb| {
+            let np: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 // SAFETY: calls PG `repalloc`.
-                unsafe { sift_f2b_hook_dim_repalloc(v.items as *mut c_void, bytes, &mut np, eb) }
+                unsafe { sift_f2b_hook_dim_repalloc(v.items as *mut c_void, bytes, output, eb) }
             })?;
             np as *mut CSiftDimStrItem
         };

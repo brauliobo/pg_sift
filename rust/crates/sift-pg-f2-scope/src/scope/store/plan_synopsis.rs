@@ -468,8 +468,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
         *ok_out = false;
         return Ok(());
     }
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
+    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: `sift_f2b_hook_syn_fill_layout_apply` guards PG bitmapset/layout writes.
         unsafe {
             sift_f2b_hook_syn_fill_layout_apply(
@@ -484,7 +483,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
                 summary_gen,
                 topk,
                 rings,
-                &mut ok,
+                output,
                 eb,
             )
         }

@@ -42,10 +42,9 @@ pub unsafe fn sift_rs_pack_item(
     part_id: u32,
     out_item: &mut CPackItem,
 ) -> Result<(), sift_host::SiftError> {
-    let mut part_ptr: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let part_ptr: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: SIFT_HOST_TRY-guarded part open.
-        unsafe { sift_f2d_part_open_desc_try(rel, d, part_id, &mut part_ptr, eb) }
+        unsafe { sift_f2d_part_open_desc_try(rel, d, part_id, output, eb) }
     })?;
     // SAFETY: `d` and `part_ptr` are valid.
     let part_gen = unsafe { (*d).part_gen };

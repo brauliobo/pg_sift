@@ -623,17 +623,18 @@ pub(crate) fn jdir_validate_buf_rs(
     let dp = unsafe { *pjdir_page_ptr(info.page) };
     // SAFETY: calls Rust `sift_rs_f1_jdir_validate` directly.
     unsafe {
-        sift_rs_f1_jdir_validate(
-            rel,
-            blk,
-            info.used,
-            dp.head.flags,
-            dp.magic,
-            dp.version,
-            dp.head.nrecs,
-            crc_ok,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f1_jdir_validate(
+                rel,
+                blk,
+                info.used,
+                dp.head.flags,
+                dp.magic,
+                dp.version,
+                dp.head.nrecs,
+                crc_ok,
+            )
+        })
     }
 }
 

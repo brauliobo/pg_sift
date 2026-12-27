@@ -594,8 +594,10 @@ pub fn entry_current_inner(
     ver_out: *mut u64,
 ) -> Result<bool, SiftError> {
     if version != 0 {
-        let mut m = SiftColMetaPageData::default();
-        host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut m, eb) })?;
+        let m =
+            sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
+                sift_f2_pg_col_meta_read_try(rel, output, eb)
+            })?;
         if m.manifest_version == version {
             if !ver_out.is_null() {
                 unsafe { *ver_out = version };

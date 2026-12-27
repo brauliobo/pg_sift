@@ -322,8 +322,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                 budget_fits(b_ref, elements, min_bytes)
             };
             if ok {
-                let mut gran_ok = false;
-                crate::guard::host_try(|eb| {
+                let gran_ok = sift_pg_base::guard::host_out(false, |output, eb| {
                     // SAFETY: wraps `sift_preagg_v2_cube_granule` in `SIFT_HOST_TRY`.
                     unsafe {
                         sift_r3_preagg_v2_cube_granule_try(
@@ -340,7 +339,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                             &mut dist,
                             &mut ncells,
                             &mut cflags,
-                            &mut gran_ok,
+                            output,
                             eb,
                         )
                     }

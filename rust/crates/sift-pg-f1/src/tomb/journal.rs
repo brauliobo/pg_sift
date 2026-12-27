@@ -110,8 +110,8 @@ fn jpages_store(pg: &mut CSiftJournalPages, generation: u64, sum: CPairJournalPa
 /// Validates a pair-journal directory page header in safe Rust; raises `tomb_corrupt` on failure.
 ///
 /// # Safety
-/// `rel` and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_f1_jdir_validate(
+/// `rel` must be valid.
+pub unsafe fn sift_rs_f1_jdir_validate(
     rel: *mut HostRel,
     blk: u32,
     used: u32,
@@ -120,21 +120,18 @@ pub unsafe extern "C" fn sift_rs_f1_jdir_validate(
     version: u16,
     nrecs: u16,
     v2_crc_ok: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        match validate_pjdir_header(used, head_flags, magic, version, nrecs, v2_crc_ok) {
-            Ok(_) => Ok(()),
-            Err(PjdirError::Damaged) => Err(tomb_corrupt(
-                rel,
-                &format!("Pair journal directory page {blk} is damaged."),
-            )),
-            Err(PjdirError::BadChecksum) => Err(tomb_corrupt(
-                rel,
-                &format!("Pair journal directory page {blk} has a bad checksum."),
-            )),
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    match validate_pjdir_header(used, head_flags, magic, version, nrecs, v2_crc_ok) {
+        Ok(_) => Ok(()),
+        Err(PjdirError::Damaged) => Err(tomb_corrupt(
+            rel,
+            &format!("Pair journal directory page {blk} is damaged."),
+        )),
+        Err(PjdirError::BadChecksum) => Err(tomb_corrupt(
+            rel,
+            &format!("Pair journal directory page {blk} has a bad checksum."),
+        )),
+    }
 }
 
 /// # Safety
@@ -432,8 +429,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_iter_next(
         }
         return Ok(());
     }
-    let mut nextblk = INVALID_BLOCK_NUMBER;
-    host_try(|eb| {
+    let nextblk = host_out(INVALID_BLOCK_NUMBER, |output, eb| {
         // SAFETY: copies page `blk` (or head only if skipped) and reads `next`.
         unsafe {
             sift_f1lt_lane_iter_copy_try(
@@ -445,7 +441,7 @@ pub(crate) unsafe fn sift_rs_f1_lane_iter_next(
                 iter.skip,
                 iter.skip_arg,
                 &mut iter.skipped,
-                &mut nextblk,
+                output,
                 eb,
             )
         }

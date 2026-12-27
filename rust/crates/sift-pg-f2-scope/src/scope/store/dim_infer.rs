@@ -228,8 +228,7 @@ impl DimInferHost for HostInfer<'_> {
         out: &mut Vec<i64>,
     ) -> Result<bool, SiftError> {
         let (mut vals, mut nulls, mut n) = (ptr::null(), ptr::null(), 0);
-        let mut readable = false;
-        crate::guard::host_try(|eb| {
+        let readable = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: `reader` is live; outputs are writable.
             unsafe {
                 sift_f2b_dim_sample(
@@ -239,7 +238,7 @@ impl DimInferHost for HostInfer<'_> {
                     &mut vals,
                     &mut nulls,
                     &mut n,
-                    &mut readable,
+                    output,
                     eb,
                 )
             }

@@ -538,7 +538,11 @@ pub unsafe extern "C" fn sift_cc_encode(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode(c: *const c_void, dst: *mut i64) {
     // SAFETY: forwarded through `cc_call_rs`.
-    unsafe { cc_call_rs(c, |rs, eb| sift_rs_cc_decode(rs, dst, eb)) };
+    unsafe {
+        cc_call_rs(c, |rs, eb| {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode(rs, dst))
+        })
+    };
 }
 
 /// # Safety
@@ -583,7 +587,11 @@ pub unsafe extern "C" fn sift_cc_decode_sel(
     dst: *mut i64,
 ) {
     // SAFETY: forwarded through `cc_call_rs`.
-    unsafe { cc_call_rs(c, |rs, eb| sift_rs_cc_decode_sel(rs, idx, m, dst, eb)) };
+    unsafe {
+        cc_call_rs(c, |rs, eb| {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_sel(rs, idx, m, dst))
+        })
+    };
 }
 
 /// # Safety
@@ -618,7 +626,7 @@ pub unsafe fn sift_cc_filter_live(
     // SAFETY: forwarded through `cc_call_rs`.
     unsafe {
         cc_call_rs(c, |rs, eb| {
-            sift_rs_cc_filter_live(rs, lo, hi, live, bits, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_filter_live(rs, lo, hi, live, bits))
         })
     };
 }
@@ -643,14 +651,15 @@ pub unsafe extern "C" fn sift_cc_filter_member(
     // SAFETY: forwarded through `cc_call_rs`.
     unsafe {
         cc_call_rs(c, |rs, eb| {
-            sift_pg_f2_storage::storage::codec::core::sift_rs_cc_filter_member_live(
-                rs,
-                member,
-                nmember,
-                ptr::null(),
-                bits,
-                eb,
-            )
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_pg_f2_storage::storage::codec::core::sift_rs_cc_filter_member_live(
+                    rs,
+                    member,
+                    nmember,
+                    ptr::null(),
+                    bits,
+                )
+            })
         })
     };
 }

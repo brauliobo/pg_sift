@@ -119,9 +119,10 @@ impl DropSet {
 
     fn spill_page(&mut self) -> Result<(), sift_host::SiftError> {
         if self.file < 0 {
-            let mut fd = -1i32;
             // SAFETY: opens PG temp file under SIFT_HOST_TRY.
-            host_try(|eb| unsafe { sift_ks_drop_file_open_try(&mut fd, eb) })?;
+            let fd = host_out(-1i32, |output, eb| unsafe {
+                sift_ks_drop_file_open_try(output, eb)
+            })?;
             self.file = fd;
         }
         self.keys[..self.n].sort_unstable();
@@ -449,10 +450,9 @@ pub unsafe extern "C" fn sift_rs_ks_ensure_all(
             if prev == Some((n.relid, n.attno)) {
                 continue;
             }
-            let mut pending_store: u32 = INVALID_OID;
             // SAFETY: ensures keystore for `(n.heap, n.attno)` under SIFT_HOST_TRY.
-            host_try(|eb| unsafe {
-                sift_ks_ensure_one_try(n.heap, index, n.attno, &mut pending_store, eb)
+            let pending_store: u32 = host_out(INVALID_OID, |output, eb| unsafe {
+                sift_ks_ensure_one_try(n.heap, index, n.attno, output, eb)
             })?;
             if pending_store != INVALID_OID {
                 REL_STATE.with(|cell| {
@@ -469,7 +469,7 @@ pub unsafe extern "C" fn sift_rs_ks_ensure_all(
 /// Caller upholds the pointer contract of `sift_keystore_note_drop`.
 pub unsafe fn sift_rs_ks_note_drop(heapoid: u32) -> Result<(), sift_host::SiftError> {
     // SAFETY: gets current xid if inside subtransaction under SIFT_HOST_TRY.
-    let xid = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
+    let xid = host_out(0u32, |output, eb| unsafe {
         sift_ks_note_drop_xid_try(output, eb)
     })?;
     REL_STATE.with(|cell| {

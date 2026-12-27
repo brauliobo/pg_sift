@@ -555,12 +555,9 @@ pub unsafe fn sift_rs_part_agg_totals_join(
 
     for (i, &p) in parts.iter().enumerate() {
         let mut sec_ptr: *mut c_void = ptr::null_mut();
-        let mut sec_len = 0u64;
-        crate::guard::host_try(|eb| {
+        let sec_len = sift_pg_base::guard::host_out(0u64, |output, eb| {
             // SAFETY: SIFT_HOST_TRY-guarded section read.
-            unsafe {
-                sift_f2d_part_read_sec_try(rel, p, SEC_AGG_TOTALS, &mut sec_len, &mut sec_ptr, eb)
-            }
+            unsafe { sift_f2d_part_read_sec_try(rel, p, SEC_AGG_TOTALS, output, &mut sec_ptr, eb) }
         })?;
         // SAFETY: `p` points to a valid `SiftPart`.
         let ng = unsafe { (*p.cast::<CSiftPart>()).hdr.ngranules };

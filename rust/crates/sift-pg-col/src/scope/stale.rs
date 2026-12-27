@@ -55,16 +55,10 @@ pub unsafe fn sift_rs_scope_stale_begin(
     unsafe { *out_st = ptr::null_mut() };
     let mut oc_count: i64 = Default::default();
     let mut oc_heap: *mut c_void = Default::default();
-    let mut oc_snapshot: *mut c_void = Default::default();
-    crate::guard::host_try(|eb| unsafe {
-        super::host_b2::stale_open(
-            index.cast(),
-            &mut oc_count,
-            &mut oc_heap,
-            &mut oc_snapshot,
-            eb,
-        )
-    })?;
+    let oc_snapshot: *mut c_void =
+        sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+            super::host_b2::stale_open(index.cast(), &mut oc_count, &mut oc_heap, output, eb)
+        })?;
     let n = oc_count as usize;
     if n == 0 {
         return Ok(());
@@ -80,16 +74,16 @@ pub unsafe fn sift_rs_scope_stale_begin(
         if journals_open(index, i as c_int, ACCESS_SHARE_LOCK as i64, &mut j)? {
             let why = take_journals_loop(&j, snap, now.as_mut_ptr())?;
             vouches = why == SIFT_CONN_OK;
-            let mut rc0_rows: f64 = Default::default();
-            crate::guard::host_try(|eb| unsafe {
-                super::ffi::sift_sc_rows(j.rel[0].cast(), &mut rc0_rows, eb)
-            })?;
+            let rc0_rows: f64 =
+                sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                    super::ffi::sift_sc_rows(j.rel[0].cast(), output, eb)
+                })?;
             let mut rsum = rc0_rows;
             if j.n > 1 {
-                let mut rc2_rows: f64 = Default::default();
-                crate::guard::host_try(|eb| unsafe {
-                    super::ffi::sift_sc_rows(j.rel[2].cast(), &mut rc2_rows, eb)
-                })?;
+                let rc2_rows: f64 =
+                    sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                        super::ffi::sift_sc_rows(j.rel[2].cast(), output, eb)
+                    })?;
                 rsum += rc2_rows;
             }
             members = rsum.max(1.0);
@@ -126,8 +120,7 @@ fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError
     let mut dc_paid: u64 = Default::default();
     let mut dc_rows: u64 = Default::default();
     let mut dc_entries: u64 = Default::default();
-    let mut dc_columns: f64 = Default::default();
-    crate::guard::host_try(|eb| unsafe {
+    let dc_columns: f64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
         super::host_b2::dir_summary(
             st.index.cast(),
             st.entries.len() as i64,
@@ -135,7 +128,7 @@ fn compute_refresh_balance(st: &ScopeStaleState) -> Result<(u64, f64), SiftError
             &mut dc_paid,
             &mut dc_rows,
             &mut dc_entries,
-            &mut dc_columns,
+            output,
             &mut Default::default(),
             eb,
         )
@@ -175,20 +168,20 @@ pub unsafe fn sift_rs_scope_floor_stale(
 ) -> Result<(), SiftError> {
     let st = unsafe { &mut *st_p.cast::<ScopeStaleState>() };
     if st.floored == 0 {
-        let mut dc_stored: bool = Default::default();
-        crate::guard::host_try(|eb| unsafe {
-            super::host_b2::dir_summary(
-                st.index.cast(),
-                st.entries.len() as i64,
-                0,
-                &mut Default::default(),
-                &mut Default::default(),
-                &mut Default::default(),
-                &mut Default::default(),
-                &mut dc_stored,
-                eb,
-            )
-        })?;
+        let dc_stored: bool =
+            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                super::host_b2::dir_summary(
+                    st.index.cast(),
+                    st.entries.len() as i64,
+                    0,
+                    &mut Default::default(),
+                    &mut Default::default(),
+                    &mut Default::default(),
+                    &mut Default::default(),
+                    output,
+                    eb,
+                )
+            })?;
         let stored = dc_stored;
         let mut pct_c_percent: i64 = Default::default();
         unsafe { super::host_b2::scope_refresh_pct(&mut pct_c_percent) };

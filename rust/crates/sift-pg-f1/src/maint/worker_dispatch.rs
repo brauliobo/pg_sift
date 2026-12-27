@@ -130,7 +130,9 @@ pub(super) unsafe fn prepare_promotion(
     crate::try_status!(unsafe { sift_rs_cwbuf_flag_sealed(index, s.cast(), eb) });
     let mut bpages = 0u64;
     crate::try_status!(unsafe {
-        sift_rs_cwbuf_summary(index, s.cast(), &mut ps.records, &mut bpages, eb)
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_cwbuf_summary(index, s.cast(), &mut ps.records, &mut bpages)
+        })
     });
     let st = unsafe {
         sift_pg_base::guard::run_ffi(eb, || {

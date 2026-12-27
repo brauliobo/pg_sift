@@ -468,7 +468,9 @@ pub unsafe fn gc_f_key(
     let mut eb = SiftErrBuf::zeroed();
     let view = unsafe { gb.byte_add(112).cast() };
     let st = unsafe {
-        sift_rs_granule_frame_ref(view, ph, row, fref.as_mut_ptr().cast(), &mut ok, &mut eb)
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_granule_frame_ref(view, ph, row, fref.as_mut_ptr().cast(), &mut ok)
+        })
     };
     if st != SiftStatus::Ok || !ok {
         return false;

@@ -23,7 +23,6 @@ use crate::build::ranges::sift_rs_colb_range_of_key;
 use crate::core::SiftColBatchC;
 use crate::core::batch::{SiftColRowC, SiftColRowRefC};
 use crate::core::batch_copy::{sift_cbatch_row, sift_cbatch_row_free, sift_rs_cbatch_add_ver};
-use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::order::streams::sift_rs_colk_streams;
 #[cfg(feature = "testing")]
@@ -268,7 +267,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_rs_colb_spill_finish_drain(
+pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
     ng: c_int,
     has_plan: bool,
     chunks: *mut *mut c_void,
@@ -281,95 +280,92 @@ pub(crate) unsafe extern "C" fn sift_rs_colb_spill_finish_drain(
     flush_run_cb: unsafe extern "C" fn(ctx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus,
     switch_rcx_cb: unsafe extern "C" fn(rcx: *mut HostMemCtx) -> *mut HostMemCtx,
     ctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let n = ng.max(0) as usize;
+) -> Result<(), sift_host::SiftError> {
+    let n = ng.max(0) as usize;
+    for k in 0..n {
+        if has_plan {
+            let c = unsafe { *chunks.add(k) };
+            if !c.is_null() {
+                unsafe { sift_rs_chunkspool_seal(c) }?;
+            }
+        } else {
+            unsafe { sift_rs_rowfile_seal(*files.add(k)) }?;
+        }
+    }
+    #[cfg(feature = "testing")]
+    {
         for k in 0..n {
+            let b = if !has_plan {
+                unsafe { sift_rs_rowfile_bytes(*files.add(k)) }
+            } else {
+                let c = unsafe { *chunks.add(k) };
+                if c.is_null() {
+                    0
+                } else {
+                    unsafe { sift_rs_chunkspool_bytes(c) }
+                }
+            };
+            crate::build::sift_test_col_spill_bytes.fetch_add(b as c_int, Ordering::Relaxed);
+            crate::build::sift_test_col_spill_rows
+                .fetch_add(unsafe { *rows_cnt.add(k) } as c_int, Ordering::Relaxed);
+        }
+    }
+    let mut i = 0usize;
+    while i < n {
+        let mut rows = 0u64;
+        let mut j = i;
+        while j < n && (j == i || rows + unsafe { *rows_cnt.add(j) } <= target) {
+            rows += unsafe { *rows_cnt.add(j) };
+            j += 1;
+        }
+        for k in i..j {
             if has_plan {
                 let c = unsafe { *chunks.add(k) };
                 if !c.is_null() {
-                    unsafe { sift_rs_chunkspool_seal(c) }?;
-                }
-            } else {
-                unsafe { sift_rs_rowfile_seal(*files.add(k)) }?;
-            }
-        }
-        #[cfg(feature = "testing")]
-        {
-            for k in 0..n {
-                let b = if !has_plan {
-                    unsafe { sift_rs_rowfile_bytes(*files.add(k)) }
-                } else {
-                    let c = unsafe { *chunks.add(k) };
-                    if c.is_null() {
-                        0
-                    } else {
-                        unsafe { sift_rs_chunkspool_bytes(c) }
-                    }
-                };
-                crate::build::sift_test_col_spill_bytes.fetch_add(b as c_int, Ordering::Relaxed);
-                crate::build::sift_test_col_spill_rows
-                    .fetch_add(unsafe { *rows_cnt.add(k) } as c_int, Ordering::Relaxed);
-            }
-        }
-        let mut i = 0usize;
-        while i < n {
-            let mut rows = 0u64;
-            let mut j = i;
-            while j < n && (j == i || rows + unsafe { *rows_cnt.add(j) } <= target) {
-                rows += unsafe { *rows_cnt.add(j) };
-                j += 1;
-            }
-            for k in i..j {
-                if has_plan {
-                    let c = unsafe { *chunks.add(k) };
-                    if !c.is_null() {
-                        loop {
-                            let mut got = false;
-                            let b = unsafe { *batch_io };
-                            unsafe { sift_rs_chunkspool_read_into(c, b, &mut got) }?;
-                            if !got {
-                                break;
-                            }
-                            if u64::from(unsafe { (*(*batch_io)).nrows }) >= target {
-                                host_try(|eb| unsafe { flush_run_cb(ctx, eb) })?;
-                            }
+                    loop {
+                        let mut got = false;
+                        let b = unsafe { *batch_io };
+                        unsafe { sift_rs_chunkspool_read_into(c, b, &mut got) }?;
+                        if !got {
+                            break;
                         }
-                        unsafe { sift_rs_chunkspool_close(c) }?;
-                    }
-                } else {
-                    let f = unsafe { *files.add(k) };
-                    let rk = unsafe { *rows_cnt.add(k) };
-                    for _ in 0..rk {
-                        let old = unsafe { switch_rcx_cb(rcx) };
-                        let (mut xmin, mut cmin, mut more) = (0u32, 0u32, false);
-                        let st =
-                            unsafe { sift_rs_rowfile_get(f, row, &mut xmin, &mut cmin, &mut more) };
-                        let _ = unsafe { switch_rcx_cb(old) };
-                        st?;
-                        if !more {
-                            return Err(SiftError::Invariant {
-                                msg: "sift_col build: the file of a key range ends before its rows"
-                                    .into(),
-                            });
-                        }
-                        host_try(|eb| unsafe {
-                            sift_rs_cbatch_add_ver(*batch_io, row, INVALID_XID, 0, eb)
-                        })?;
-                        unsafe { host_mcxt_reset(rcx) }?;
                         if u64::from(unsafe { (*(*batch_io)).nrows }) >= target {
                             host_try(|eb| unsafe { flush_run_cb(ctx, eb) })?;
                         }
                     }
-                    unsafe { sift_rs_rowfile_close(f) }?;
+                    unsafe { sift_rs_chunkspool_close(c) }?;
                 }
+            } else {
+                let f = unsafe { *files.add(k) };
+                let rk = unsafe { *rows_cnt.add(k) };
+                for _ in 0..rk {
+                    let old = unsafe { switch_rcx_cb(rcx) };
+                    let (mut xmin, mut cmin, mut more) = (0u32, 0u32, false);
+                    let st =
+                        unsafe { sift_rs_rowfile_get(f, row, &mut xmin, &mut cmin, &mut more) };
+                    let _ = unsafe { switch_rcx_cb(old) };
+                    st?;
+                    if !more {
+                        return Err(SiftError::Invariant {
+                            msg: "sift_col build: the file of a key range ends before its rows"
+                                .into(),
+                        });
+                    }
+                    host_try(|eb| unsafe {
+                        sift_rs_cbatch_add_ver(*batch_io, row, INVALID_XID, 0, eb)
+                    })?;
+                    unsafe { host_mcxt_reset(rcx) }?;
+                    if u64::from(unsafe { (*(*batch_io)).nrows }) >= target {
+                        host_try(|eb| unsafe { flush_run_cb(ctx, eb) })?;
+                    }
+                }
+                unsafe { sift_rs_rowfile_close(f) }?;
             }
-            host_try(|eb| unsafe { flush_run_cb(ctx, eb) })?;
-            i = j;
         }
-        Ok(())
-    })
+        host_try(|eb| unsafe { flush_run_cb(ctx, eb) })?;
+        i = j;
+    }
+    Ok(())
 }
 
 /// Rust implementation of `colb_scope_say_rollup` segment rollup-bytes loop.
@@ -439,9 +435,9 @@ pub unsafe fn sift_rs_colb_old_check_segs(
             rows += e.ndocs;
         } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
             let (mut r, mut p) = (0u64, 0u64);
-            host_try(|eb| unsafe {
-                sift_rs_cwbuf_summary(view.cast(), e as *const _ as *const _, &mut r, &mut p, eb)
-            })?;
+            unsafe {
+                sift_rs_cwbuf_summary(view.cast(), e as *const _ as *const _, &mut r, &mut p)
+            }?;
             if r > 0 {
                 unsafe { *bufs_out.add(nbufs) = *e };
                 nbufs += 1;

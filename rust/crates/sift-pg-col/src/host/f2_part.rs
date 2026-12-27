@@ -35,9 +35,7 @@ host_group! { f2_part: F2PartHost {
         col: i32,
         rows: *const u16,
         nrows: u16,
-        out: *mut sift_pg_core::abi::CSiftStrCell,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        out: *mut sift_pg_core::abi::CSiftStrCell) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_granule_point_tag(
         v: *const crate::host::types::CGranuleView,
@@ -127,9 +125,7 @@ host_group! { f2_part: F2PartHost {
         rec: *const c_char,
         len: u32,
         desc: *const crate::host::types::CGranuleDesc,
-        out_view: *mut crate::host::types::CGranuleView,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        out_view: *mut crate::host::types::CGranuleView) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_granule_open_part(
         rel: *mut sift_abi::HostRel,
@@ -145,9 +141,7 @@ host_group! { f2_part: F2PartHost {
         rows: *const u16,
         nrows: u16,
         out: *mut f64,
-        isnull: *mut bool,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        isnull: *mut bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_granule_point_ints(
         v: *const crate::host::types::CGranuleView,
@@ -155,9 +149,7 @@ host_group! { f2_part: F2PartHost {
         rows: *const u16,
         nrows: u16,
         out: *mut i64,
-        isnull: *mut bool,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        isnull: *mut bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_granule_tids_head(
         v: *const crate::host::types::CGranuleView,
@@ -217,9 +209,7 @@ host_group! { f2_part: F2PartHost {
         k1: i32,
         p: *mut *const c_char,
         len: *mut u32,
-        own: *mut crate::host::types::CStrOwn,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        own: *mut crate::host::types::CStrOwn) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_r3_chunk_validity_len(
         rf: *const sift_pg_core::abi::SiftChunkRef,
@@ -620,13 +610,11 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_r3_pin_dv_granule(
+    raw sift_r3_pin_dv_granule(
         rel: *mut sift_abi::HostRel,
         pin_p: *mut c_void,
         g: u32,
-        out: *mut *const crate::host::types::CDvGran,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        out: *mut *const crate::host::types::CDvGran) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw_c sift_part_page_block(part: *const c_void, page: u64) -> u32;
     #[cfg(feature = "host-pg")]
@@ -669,15 +657,13 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_rs_point_dir_build(
+    raw sift_rs_point_dir_build(
         rows: *const c_void,
         gstart: *const i32,
         ng: i32,
         part_bytes: u64,
         out: *mut c_void,
-        built_out: *mut bool,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+        built_out: *mut bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw_c sift_vis_granule_class(
         d: *const crate::host::types::CPartDesc,

@@ -725,8 +725,8 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                             }
                             let gd = unsafe { &*pin.gdir.add(g as usize) };
                             let dvg =
-                                sift_pg_base::guard::host_out(ptr::null(), |output, eb| unsafe {
-                                    sift_r3_pin_dv_granule(vr.rel, pin_held, g, output, eb)
+                                sift_pg_base::guard::result_out(ptr::null(), |output| unsafe {
+                                    sift_r3_pin_dv_granule(vr.rel, pin_held, g, output)
                                 })?;
                             let frz = (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0;
                             let sgl = (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0;

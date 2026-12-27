@@ -16,7 +16,6 @@ use crate::common::{
     TABLE_ERR_UNDEFINED_OBJECT, cstr_str, raise_pg_err,
 };
 use crate::ffi_guard;
-use sift_pg_base::guard::host_try;
 
 pub use sift_abi::ffi::CSiftConnStamp;
 
@@ -89,10 +88,9 @@ pub unsafe fn sift_rs_jrnl_covers_rows(
     index: *mut HostRel,
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut info = CJrnlCoversInfo::default();
-    crate::guard::host_try(|eb| {
+    let info = sift_pg_base::guard::host_out(CJrnlCoversInfo::default(), |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_conn_jrnl_covers_info_try(heap, index, &mut info, eb) }
+        unsafe { sift_r3_conn_jrnl_covers_info_try(heap, index, output, eb) }
     })?;
     let fmt = if info.format_major == SIFT_FORMAT2_MAJOR_ID {
         FormatMajor::F2
@@ -126,10 +124,9 @@ pub unsafe fn sift_rs_jrnl_take(
     stamp: *mut CSiftConnStamp,
     out_why: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut why = SIFT_CONN_OK;
-    crate::guard::host_try(|eb| {
+    let why = sift_pg_base::guard::host_out(SIFT_CONN_OK, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_conn_jrnl_take_try(heap, index, snap, stamp.cast(), &mut why, eb) }
+        unsafe { sift_r3_conn_jrnl_take_try(heap, index, snap, stamp.cast(), output, eb) }
     })?;
     // SAFETY: caller provides writable `out_why`.
     unsafe { *out_why = why };
@@ -147,10 +144,9 @@ pub unsafe fn sift_rs_jrnl_vouches(
     snap: *mut c_void,
     out_why: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut why = SIFT_CONN_OK;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
-        sift_r3_conn_jrnl_vouches_try(heap, index, stamp.cast(), snap, &mut why, eb)
+    let why = sift_pg_base::guard::host_out(SIFT_CONN_OK, |output, eb| unsafe {
+        sift_r3_conn_jrnl_vouches_try(heap, index, stamp.cast(), snap, output, eb)
     })?;
     // SAFETY: caller provides writable `out_why`.
     unsafe { *out_why = why };
@@ -243,8 +239,7 @@ pub unsafe fn sift_rs_jrnl_changed(
     out_keys: *mut c_void,
     out_why: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut why = SIFT_CONN_OK;
-    crate::guard::host_try(|eb| {
+    let why = sift_pg_base::guard::host_out(SIFT_CONN_OK, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe {
             sift_r3_conn_jrnl_changed_try(
@@ -255,7 +250,7 @@ pub unsafe fn sift_rs_jrnl_changed(
                 cap,
                 heap_rows,
                 out_keys,
-                &mut why,
+                output,
                 eb,
             )
         }
@@ -296,10 +291,9 @@ fn serving_index_impl(
     want_major: u16,
 ) -> Result<u32, sift_host::SiftError> {
     let mut raw: *mut CServingCandInfo = ptr::null_mut();
-    let mut n: c_int = 0;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
-        sift_r3_conn_collect_serving_cands_try(parent, key, &mut raw, &mut n, eb)
+    let n: c_int = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+        sift_r3_conn_collect_serving_cands_try(parent, key, &mut raw, output, eb)
     })?;
     let mut cands: Vec<ParentIndexCandidate> = Vec::new();
     if !raw.is_null() && n > 0 {
@@ -383,19 +377,10 @@ fn serving_parent_impl(
     key_out: &mut i16,
     want_major: u16,
 ) -> Result<u32, sift_host::SiftError> {
-    let mut err_kind: c_int = 0;
-    crate::guard::host_try(|eb| {
+    let err_kind: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe {
-            sift_r3_conn_resolve_parent_rel_try(
-                heap,
-                index,
-                spec,
-                parent_out,
-                key_out,
-                &mut err_kind,
-                eb,
-            )
+            sift_r3_conn_resolve_parent_rel_try(heap, index, spec, parent_out, key_out, output, eb)
         }
     })?;
     // SAFETY: `spec` is non-null and valid.
@@ -531,10 +516,9 @@ pub unsafe fn sift_rs_conn_parents(
         unsafe { *out_n = 0 };
         return Ok(());
     }
-    let mut major = 0u16;
-    crate::guard::host_try(|eb| {
+    let major = sift_pg_base::guard::host_out(0u16, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_conn_format_major_try(index, &mut major, eb) }
+        unsafe { sift_r3_conn_format_major_try(index, output, eb) }
     })?;
     // SAFETY: `specs` is non-null and valid.
     let sp = unsafe { &*specs };
@@ -576,10 +560,9 @@ pub unsafe fn sift_rs_conn_route_serving(
     parent_out: *mut *mut c_void,
     out_oid: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut major = 0u16;
-    crate::guard::host_try(|eb| {
+    let major = sift_pg_base::guard::host_out(0u16, |output, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_conn_format_major_try(index, &mut major, eb) }
+        unsafe { sift_r3_conn_format_major_try(index, output, eb) }
     })?;
     let mut key: i16 = 0;
     let pidx = serving_parent_impl(heap, index, spec, parent_out, &mut key, major)?;
@@ -594,11 +577,11 @@ fn any_parent_check(
     want_major: u16,
     check_f1: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut specs: *mut CSiftConnSpecs = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_conn_specs_try(index, &mut specs, eb) }
-    })?;
+    let specs: *mut CSiftConnSpecs =
+        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+            unsafe { sift_r3_conn_specs_try(index, output, eb) }
+        })?;
     if specs.is_null() {
         return Ok(false);
     }
@@ -621,10 +604,9 @@ fn any_parent_check(
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
         unsafe { sift_r3_conn_table_close_nolock_try(parent.cast()) };
         if check_f1 {
-            let mut maj = 0u16;
-            crate::guard::host_try(|eb| {
+            let maj = sift_pg_base::guard::host_out(0u16, |output, eb| {
                 // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_conn_major_of_try(pidx, &mut maj, eb) }
+                unsafe { sift_r3_conn_major_of_try(pidx, output, eb) }
             })?;
             if maj == SIFT_FORMAT1_MAJOR {
                 return Ok(true);
@@ -681,10 +663,9 @@ pub unsafe fn sift_rs_conn_route_alter(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let mut major = 0u16;
-        crate::guard::host_try(|eb| {
+        let major = sift_pg_base::guard::host_out(0u16, |output, eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_format_major_try(index, &mut major, eb) }
+            unsafe { sift_r3_conn_format_major_try(index, output, eb) }
         })?;
         let _ = any_parent_check(heap, index, major, false)?;
         crate::guard::host_try(|eb| {

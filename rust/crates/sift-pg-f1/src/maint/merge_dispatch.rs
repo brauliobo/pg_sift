@@ -285,15 +285,13 @@ pub(super) fn begin_step() -> Result<BeginStepResult, SiftError> {
     Ok(result)
 }
 pub(super) fn redecide(index: *mut HostRel, busy: bool) -> Result<bool, SiftError> {
-    let mut result = bool::default();
-    host_try(|eb| {
+    sift_pg_base::guard::host_out(bool::default(), |output, eb| {
         if busy {
-            unsafe { sift_rs_col_redecide_busy(index, &mut result, eb) }
+            unsafe { sift_rs_col_redecide_busy(index, output, eb) }
         } else {
             unsafe { sift_rs_col_auto_redecide(index, eb) }
         }
-    })?;
-    Ok(result)
+    })
 }
 pub(super) fn auto_keys(index: *mut HostRel, segments: Ptr, count: i64) -> Result<bool, SiftError> {
     let mut result = bool::default();

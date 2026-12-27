@@ -453,10 +453,9 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
         })?;
         for _ in 0..r.total {
             crate::pg::check_interrupts()?;
-            let mut row = CSiftF2MemberRow::default();
-            crate::guard::host_try(|eb| {
+            let row = sift_pg_base::guard::host_out(CSiftF2MemberRow::default(), |output, eb| {
                 // SAFETY: guarded spool read inside `SIFT_HOST_TRY`.
-                unsafe { sift_f2b_hook_spool_read_row(r.rows, &mut row, eb) }
+                unsafe { sift_f2b_hook_spool_read_row(r.rows, output, eb) }
             })?;
             let d = sift_pg_base::guard::host_out(0usize, |output, eb| {
                 // SAFETY: guarded datum conversion inside `SIFT_HOST_TRY`.

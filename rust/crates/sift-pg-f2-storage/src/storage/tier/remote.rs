@@ -43,8 +43,7 @@ fn cache_read_staged(
     stage: &mut CTierReadStage,
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
-    let mut rc = SIFT_TIER_OK;
-    crate::guard::host_try(|eb| {
+    sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
         // SAFETY: wraps `sift_tier_cache_read_staged` in `SIFT_HOST_TRY`.
         unsafe {
             sift_r3_cache_read_staged_try(
@@ -57,12 +56,11 @@ fn cache_read_staged(
                 dst.cast(),
                 stage,
                 tier_err,
-                &mut rc,
+                output,
                 eb,
             )
         }
-    })?;
-    Ok(rc)
+    })
 }
 
 fn remote_load_v2(
@@ -535,8 +533,7 @@ pub(crate) fn remote_read_impl(
     }
     if !r.pf.is_null() {
         let mut handled = false;
-        let mut pst = SIFT_TIER_OK;
-        crate::guard::host_try(|eb| {
+        let pst = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
             // SAFETY: wraps `sift_tier_pf_read` in `SIFT_HOST_TRY`.
             unsafe {
                 sift_r3_pf_read_try(
@@ -546,7 +543,7 @@ pub(crate) fn remote_read_impl(
                     dst.cast(),
                     &mut handled,
                     tier_err,
-                    &mut pst,
+                    output,
                     eb,
                 )
             }

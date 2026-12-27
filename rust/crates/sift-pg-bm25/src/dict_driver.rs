@@ -207,9 +207,9 @@ pub unsafe extern "C" fn sift_rs_dw_drop(w: *mut RsDictWriter) {
 /// Adds one term to `RsDictWriter`.
 ///
 /// # Safety
-/// `w`, `ops`, `term[..len]`, `info`, and `err` must be valid.
+/// `w`, `ops`, `term[..len]`, `info` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_dw_add(
+pub unsafe fn sift_rs_dw_add(
     w: *mut RsDictWriter,
     ctx: *mut c_void,
     ops: *const SiftDictWriteOps,
@@ -218,39 +218,36 @@ pub unsafe extern "C" fn sift_rs_dw_add(
     info: *const SiftTermInfo,
     dict_max: u64,
     max_block_bytes: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let (wr, ops_v, inf, tbytes) = unsafe {
-            (
-                &mut (*w).0,
-                *ops,
-                &*info,
-                opt_slice(term.cast::<u8>(), len.max(0) as usize),
-            )
-        };
-        let meta = c_info_to_meta(inf);
-        // SAFETY: `inline_pos` is valid for `pos_len` bytes when inline+pos.
-        let inline_pos = unsafe { opt_slice(inf.inline_pos, inf.pos_len as usize) };
-        let mut host = WriteHostAdapter { ctx, ops: ops_v };
-        wr.add(
-            &mut host,
-            tbytes,
-            &meta,
-            inline_pos,
-            dict_max,
-            max_block_bytes,
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let (wr, ops_v, inf, tbytes) = unsafe {
+        (
+            &mut (*w).0,
+            *ops,
+            &*info,
+            opt_slice(term.cast::<u8>(), len.max(0) as usize),
         )
-    })
+    };
+    let meta = c_info_to_meta(inf);
+    // SAFETY: `inline_pos` is valid for `pos_len` bytes when inline+pos.
+    let inline_pos = unsafe { opt_slice(inf.inline_pos, inf.pos_len as usize) };
+    let mut host = WriteHostAdapter { ctx, ops: ops_v };
+    wr.add(
+        &mut host,
+        tbytes,
+        &meta,
+        inline_pos,
+        dict_max,
+        max_block_bytes,
+    )
 }
 
 /// Flushes any partial block and reports final section sizes and root slice.
 ///
 /// # Safety
-/// `w`, `ops`, output pointers, and `err` must be valid.
+/// `w`, `ops`, output pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_dw_finish(
+pub unsafe fn sift_rs_dw_finish(
     w: *mut RsDictWriter,
     ctx: *mut c_void,
     ops: *const SiftDictWriteOps,
@@ -261,24 +258,21 @@ pub unsafe extern "C" fn sift_rs_dw_finish(
     idx_len_out: *mut u64,
     root_ptr_out: *mut *const u64,
     root_n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let (wr, ops_v) = unsafe { (&mut (*w).0, *ops) };
-        let mut host = WriteHostAdapter { ctx, ops: ops_v };
-        wr.flush_block(&mut host, max_block_bytes)?;
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *nterms_out = wr.nterms;
-            *nslots_out = wr.nslots;
-            *dict_len_out = wr.dict_len;
-            *idx_len_out = wr.idx_bytes();
-            *root_ptr_out = wr.root.as_ptr();
-            *root_n_out = wr.root_count();
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let (wr, ops_v) = unsafe { (&mut (*w).0, *ops) };
+    let mut host = WriteHostAdapter { ctx, ops: ops_v };
+    wr.flush_block(&mut host, max_block_bytes)?;
+    // SAFETY: output pointers are writable.
+    unsafe {
+        *nterms_out = wr.nterms;
+        *nslots_out = wr.nslots;
+        *dict_len_out = wr.dict_len;
+        *idx_len_out = wr.idx_bytes();
+        *root_ptr_out = wr.root.as_ptr();
+        *root_n_out = wr.root_count();
+    }
+    Ok(())
 }
 
 /// Returns `nterms` of `RsDictWriter`.
@@ -295,9 +289,9 @@ pub unsafe extern "C" fn sift_rs_dw_nterms(w: *const RsDictWriter) -> u64 {
 /// Opens a `RsDictReader`, validating geometry and loading the root array and optional FST header.
 ///
 /// # Safety
-/// `ops`, `out`, and `err` must be valid.
+/// `ops`, `out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_dr_open(
+pub unsafe fn sift_rs_dr_open(
     ctx: *mut c_void,
     ops: *const SiftDictReadOps,
     dict_off: u64,
@@ -310,20 +304,16 @@ pub unsafe extern "C" fn sift_rs_dr_open(
     fmt64: bool,
     stream_end: u64,
     out: *mut *mut RsDictReader,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ops` is valid.
-        let ops_v = unsafe { *ops };
-        let mut host = ReadHostAdapter { ctx, ops: ops_v };
-        let dr = DictReaderState::open(
-            &mut host, dict_off, dict_len, idx_off, idx_len, root_off, nroot, nterms, fmt64,
-            stream_end,
-        )?;
-        // SAFETY: `out` is writable.
-        unsafe { *out = Box::into_raw(Box::new(RsDictReader(dr))) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ops` is valid.
+    let ops_v = unsafe { *ops };
+    let mut host = ReadHostAdapter { ctx, ops: ops_v };
+    let dr = DictReaderState::open(
+        &mut host, dict_off, dict_len, idx_off, idx_len, root_off, nroot, nterms, fmt64, stream_end,
+    )?;
+    // SAFETY: `out` is writable.
+    unsafe { *out = Box::into_raw(Box::new(RsDictReader(dr))) };
+    Ok(())
 }
 
 /// Drops a `RsDictReader`.
@@ -382,9 +372,9 @@ pub unsafe extern "C" fn sift_rs_dr_fst_meta(
 /// Performs an exact dictionary lookup.
 ///
 /// # Safety
-/// `d`, `ops`, `term[..len]`, `info`, `found_out`, and `err` must be valid.
+/// `d`, `ops`, `term[..len]`, `info`, `found_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_dr_lookup(
+pub unsafe fn sift_rs_dr_lookup(
     d: *mut RsDictReader,
     ctx: *mut c_void,
     ops: *const SiftDictReadOps,
@@ -392,39 +382,36 @@ pub unsafe extern "C" fn sift_rs_dr_lookup(
     len: c_int,
     info: *mut SiftTermInfo,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let (dr, ops_v, tbytes) = unsafe {
-            (
-                &mut (*d).0,
-                *ops,
-                opt_slice(term.cast::<u8>(), len.max(0) as usize),
-            )
-        };
-        let mut host = ReadHostAdapter { ctx, ops: ops_v };
-        let res = dr.lookup(&mut host, tbytes)?;
-        // SAFETY: `info` and `found_out` are writable.
-        unsafe {
-            match res {
-                Some(entry) => {
-                    *info = entry_to_c(&entry, &dr.blk_buf);
-                    *found_out = true;
-                }
-                None => *found_out = false,
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let (dr, ops_v, tbytes) = unsafe {
+        (
+            &mut (*d).0,
+            *ops,
+            opt_slice(term.cast::<u8>(), len.max(0) as usize),
+        )
+    };
+    let mut host = ReadHostAdapter { ctx, ops: ops_v };
+    let res = dr.lookup(&mut host, tbytes)?;
+    // SAFETY: `info` and `found_out` are writable.
+    unsafe {
+        match res {
+            Some(entry) => {
+                *info = entry_to_c(&entry, &dr.blk_buf);
+                *found_out = true;
             }
+            None => *found_out = false,
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Visits uniformly spaced dictionary samples.
 ///
 /// # Safety
-/// `d`, `ops`, `visit_try`, and `err` must be valid.
+/// `d`, `ops`, `visit_try` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_dr_samples(
+pub unsafe fn sift_rs_dr_samples(
     d: *mut RsDictReader,
     ctx: *mut c_void,
     ops: *const SiftDictReadOps,
@@ -440,33 +427,30 @@ pub unsafe extern "C" fn sift_rs_dr_samples(
         ) -> SiftStatus,
     >,
     visit_arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let (dr, ops_v) = unsafe { (&mut (*d).0, *ops) };
-        let cb = visit_try.ok_or_else(|| SiftError::Invariant {
-            msg: "missing sample callback".to_owned(),
-        })?;
-        let mut host = ReadHostAdapter { ctx, ops: ops_v };
-        dr.samples(&mut host, max_samples.max(1) as usize, |t, post, cnt| {
-            let mut eb = SiftErrBuf::default();
-            // SAFETY: `cb` wraps C sample visitor in `PG_TRY`.
-            let st = unsafe {
-                cb(
-                    visit_arg,
-                    t.as_ptr().cast::<c_char>(),
-                    t.len() as c_int,
-                    post,
-                    cnt,
-                    &mut eb,
-                )
-            };
-            if st != SiftStatus::Ok {
-                return Err(errbuf_to_sift(st, &eb));
-            }
-            Ok(())
-        })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let (dr, ops_v) = unsafe { (&mut (*d).0, *ops) };
+    let cb = visit_try.ok_or_else(|| SiftError::Invariant {
+        msg: "missing sample callback".to_owned(),
+    })?;
+    let mut host = ReadHostAdapter { ctx, ops: ops_v };
+    dr.samples(&mut host, max_samples.max(1) as usize, |t, post, cnt| {
+        let mut eb = SiftErrBuf::default();
+        // SAFETY: `cb` wraps C sample visitor in `PG_TRY`.
+        let st = unsafe {
+            cb(
+                visit_arg,
+                t.as_ptr().cast::<c_char>(),
+                t.len() as c_int,
+                post,
+                cnt,
+                &mut eb,
+            )
+        };
+        if st != SiftStatus::Ok {
+            return Err(errbuf_to_sift(st, &eb));
+        }
+        Ok(())
     })
 }
 
@@ -566,32 +550,29 @@ pub unsafe extern "C" fn sift_rs_dr_visit_block(
 /// Opens a `RsDictIter` positioned at `lo[..lolen]` (or start if `lo` is null).
 ///
 /// # Safety
-/// `d`, `ops`, `out`, and `err` must be valid.
+/// `d`, `ops`, `out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_di_open(
+pub unsafe fn sift_rs_di_open(
     d: *mut RsDictReader,
     ctx: *mut c_void,
     ops: *const SiftDictReadOps,
     lo: *const c_char,
     lolen: c_int,
     out: *mut *mut RsDictIter,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let (dr, ops_v) = unsafe { (&mut (*d).0, *ops) };
-        let lo_opt = if lo.is_null() {
-            None
-        } else {
-            // SAFETY: `lo` is readable for `lolen` bytes.
-            Some(unsafe { opt_slice(lo.cast::<u8>(), lolen.max(0) as usize) })
-        };
-        let mut host = ReadHostAdapter { ctx, ops: ops_v };
-        let iter = DictIterState::open(dr, &mut host, lo_opt)?;
-        // SAFETY: `out` is writable.
-        unsafe { *out = Box::into_raw(Box::new(RsDictIter(iter))) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let (dr, ops_v) = unsafe { (&mut (*d).0, *ops) };
+    let lo_opt = if lo.is_null() {
+        None
+    } else {
+        // SAFETY: `lo` is readable for `lolen` bytes.
+        Some(unsafe { opt_slice(lo.cast::<u8>(), lolen.max(0) as usize) })
+    };
+    let mut host = ReadHostAdapter { ctx, ops: ops_v };
+    let iter = DictIterState::open(dr, &mut host, lo_opt)?;
+    // SAFETY: `out` is writable.
+    unsafe { *out = Box::into_raw(Box::new(RsDictIter(iter))) };
+    Ok(())
 }
 
 /// Drops a `RsDictIter`.
@@ -610,7 +591,7 @@ pub unsafe extern "C" fn sift_rs_di_drop(it: *mut RsDictIter) {
 /// # Safety
 /// All non-null pointers must be valid per C-ABI contract.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_di_next(
+pub unsafe fn sift_rs_di_next(
     it: *mut RsDictIter,
     d: *mut RsDictReader,
     ctx: *mut c_void,
@@ -633,73 +614,70 @@ pub unsafe extern "C" fn sift_rs_di_next(
     len_out: *mut c_int,
     info_out: *mut SiftTermInfo,
     has_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let (itr, dr, ops_v) = unsafe { (&mut (*it).0, &mut (*d).0, *ops) };
-        let hi_opt = if hi.is_null() {
-            None
-        } else {
-            // SAFETY: `hi` is readable for `hilen` bytes.
-            Some(unsafe { opt_slice(hi.cast::<u8>(), hilen.max(0) as usize) })
-        };
-        let mut host = ReadHostAdapter { ctx, ops: ops_v };
-        let res = if let Some(scb) = skip_try {
-            itr.next_skipping(
-                dr,
-                &mut host,
-                hi_opt,
-                Some(|t: &[u8]| {
-                    let mut next_p: *const c_char = ptr::null();
-                    let mut next_len: c_int = 0;
-                    let mut did_skip = false;
-                    let mut eb = SiftErrBuf::default();
-                    // SAFETY: `scb` wraps C skip callback in `PG_TRY`.
-                    let st = unsafe {
-                        scb(
-                            skip_arg,
-                            t.as_ptr().cast::<c_char>(),
-                            t.len() as c_int,
-                            &mut next_p,
-                            &mut next_len,
-                            &mut did_skip,
-                            &mut eb,
-                        )
-                    };
-                    if st != SiftStatus::Ok {
-                        return Err(errbuf_to_sift(st, &eb));
-                    }
-                    if !did_skip {
-                        return Ok(None);
-                    }
-                    if next_len <= 0 || next_p.is_null() {
-                        return Ok(Some(Vec::new()));
-                    }
-                    // SAFETY: `next_p[..next_len]` is readable.
-                    let slice = unsafe { opt_slice(next_p.cast::<u8>(), next_len as usize) };
-                    Ok(Some(slice.to_vec()))
-                }),
-            )?
-        } else {
-            itr.next_skipping::<_, fn(&[u8]) -> Result<Option<Vec<u8>>, SiftError>>(
-                dr, &mut host, hi_opt, None,
-            )?
-        };
-        // SAFETY: output pointers are writable.
-        unsafe {
-            match res {
-                Some(entry) => {
-                    *info_out = entry_to_c(&entry, &itr.blk_buf);
-                    *term_out = itr.term_buf.as_ptr().cast::<c_char>();
-                    *len_out = itr.term_len as c_int;
-                    *has_out = true;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let (itr, dr, ops_v) = unsafe { (&mut (*it).0, &mut (*d).0, *ops) };
+    let hi_opt = if hi.is_null() {
+        None
+    } else {
+        // SAFETY: `hi` is readable for `hilen` bytes.
+        Some(unsafe { opt_slice(hi.cast::<u8>(), hilen.max(0) as usize) })
+    };
+    let mut host = ReadHostAdapter { ctx, ops: ops_v };
+    let res = if let Some(scb) = skip_try {
+        itr.next_skipping(
+            dr,
+            &mut host,
+            hi_opt,
+            Some(|t: &[u8]| {
+                let mut next_p: *const c_char = ptr::null();
+                let mut next_len: c_int = 0;
+                let mut did_skip = false;
+                let mut eb = SiftErrBuf::default();
+                // SAFETY: `scb` wraps C skip callback in `PG_TRY`.
+                let st = unsafe {
+                    scb(
+                        skip_arg,
+                        t.as_ptr().cast::<c_char>(),
+                        t.len() as c_int,
+                        &mut next_p,
+                        &mut next_len,
+                        &mut did_skip,
+                        &mut eb,
+                    )
+                };
+                if st != SiftStatus::Ok {
+                    return Err(errbuf_to_sift(st, &eb));
                 }
-                None => *has_out = false,
+                if !did_skip {
+                    return Ok(None);
+                }
+                if next_len <= 0 || next_p.is_null() {
+                    return Ok(Some(Vec::new()));
+                }
+                // SAFETY: `next_p[..next_len]` is readable.
+                let slice = unsafe { opt_slice(next_p.cast::<u8>(), next_len as usize) };
+                Ok(Some(slice.to_vec()))
+            }),
+        )?
+    } else {
+        itr.next_skipping::<_, fn(&[u8]) -> Result<Option<Vec<u8>>, SiftError>>(
+            dr, &mut host, hi_opt, None,
+        )?
+    };
+    // SAFETY: output pointers are writable.
+    unsafe {
+        match res {
+            Some(entry) => {
+                *info_out = entry_to_c(&entry, &itr.blk_buf);
+                *term_out = itr.term_buf.as_ptr().cast::<c_char>();
+                *len_out = itr.term_len as c_int;
+                *has_out = true;
             }
+            None => *has_out = false,
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /* ---- TermMatcher exports ---- */
@@ -707,9 +685,9 @@ pub unsafe extern "C" fn sift_rs_di_next(
 /// Creates a `RsTermMatcher`.
 ///
 /// # Safety
-/// `text[..textlen]`, `raw_pfx[..raw_pfx_len]`, `out`, and `err` must be valid.
+/// `text[..textlen]`, `raw_pfx[..raw_pfx_len]`, `out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_tm_new(
+pub unsafe fn sift_rs_tm_new(
     kind: c_int,
     text: *const c_char,
     textlen: c_int,
@@ -717,21 +695,18 @@ pub unsafe extern "C" fn sift_rs_tm_new(
     raw_pfx: *const c_char,
     raw_pfx_len: c_int,
     out: *mut *mut RsTermMatcher,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: input slices are readable when non-null.
-        let (t, pfx) = unsafe {
-            (
-                opt_slice(text.cast::<u8>(), textlen.max(0) as usize),
-                opt_slice(raw_pfx.cast::<u8>(), raw_pfx_len.max(0) as usize),
-            )
-        };
-        let tm = TermMatcherState::new(kind, t, field_num, pfx)?;
-        // SAFETY: `out` is writable.
-        unsafe { *out = Box::into_raw(Box::new(RsTermMatcher(tm))) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: input slices are readable when non-null.
+    let (t, pfx) = unsafe {
+        (
+            opt_slice(text.cast::<u8>(), textlen.max(0) as usize),
+            opt_slice(raw_pfx.cast::<u8>(), raw_pfx_len.max(0) as usize),
+        )
+    };
+    let tm = TermMatcherState::new(kind, t, field_num, pfx)?;
+    // SAFETY: `out` is writable.
+    unsafe { *out = Box::into_raw(Box::new(RsTermMatcher(tm))) };
+    Ok(())
 }
 
 /// Drops a `RsTermMatcher`.

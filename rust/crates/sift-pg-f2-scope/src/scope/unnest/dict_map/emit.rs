@@ -647,7 +647,11 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         unsafe { sift_rs_pipe_run_pure(u.pipe, u.em.out.cast(), (&raw mut u.obs).cast()) };
         SiftStatus::Ok
     } else {
-        unsafe { sift_rs_pipe_run_pg(u.pipe, u.em.out.cast(), (&raw mut u.obs).cast(), err) }
+        unsafe {
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_pipe_run_pg(u.pipe, u.em.out.cast(), (&raw mut u.obs).cast())
+            })
+        }
     };
     if pre_mask != 0 {
         unsafe { (*u.pipe).pre_mask = 0 };

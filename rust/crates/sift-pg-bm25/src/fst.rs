@@ -66,35 +66,32 @@ pub unsafe extern "C" fn sift_rs_fst_builder_set_hash(b: *mut RsFstBuilder, fn_p
 ///
 /// # Safety
 /// `b` must be valid; `term` must point to `len` readable bytes.
-pub unsafe extern "C" fn sift_rs_fst_builder_add(
+pub unsafe fn sift_rs_fst_builder_add(
     b: *mut RsFstBuilder,
     term: *const c_char,
     len: c_int,
     val: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `b` is a valid `RsFstBuilder`.
-        let builder = unsafe { b.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift fst: null builder".to_owned(),
-        })?;
-        if len < 1 || term.is_null() {
-            return Err(SiftError::Invariant {
-                msg: format!("sift fst: invalid term len {len}"),
-            });
-        }
-        // SAFETY: caller guarantees `term` points to `len` readable bytes.
-        let slice = unsafe { slice::from_raw_parts(term.cast::<u8>(), len as usize) };
-        if let Some(hf) = builder.hash_fn {
-            let wrapper = |canon: &[u8]| {
-                // SAFETY: caller-provided test hash callback is infallible.
-                unsafe { hf(canon.as_ptr(), canon.len()) }
-            };
-            builder.inner.add_with_hash(slice, val, Some(&wrapper))
-        } else {
-            builder.inner.add(slice, val)
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees `b` is a valid `RsFstBuilder`.
+    let builder = unsafe { b.as_mut() }.ok_or_else(|| SiftError::InvalidParam {
+        msg: "sift fst: null builder".to_owned(),
+    })?;
+    if len < 1 || term.is_null() {
+        return Err(SiftError::Invariant {
+            msg: format!("sift fst: invalid term len {len}"),
+        });
+    }
+    // SAFETY: caller guarantees `term` points to `len` readable bytes.
+    let slice = unsafe { slice::from_raw_parts(term.cast::<u8>(), len as usize) };
+    if let Some(hf) = builder.hash_fn {
+        let wrapper = |canon: &[u8]| {
+            // SAFETY: caller-provided test hash callback is infallible.
+            unsafe { hf(canon.as_ptr(), canon.len()) }
+        };
+        builder.inner.add_with_hash(slice, val, Some(&wrapper))
+    } else {
+        builder.inner.add(slice, val)
+    }
 }
 
 /// Returns buffered payload byte count waiting to be flushed to the C sink.

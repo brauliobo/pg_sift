@@ -205,9 +205,8 @@ unsafe fn part_sink_finish_part(es: &mut StagePartSink) -> Result<(), SiftError>
             return Ok(());
         }
         let mut ended: *const CPendDelRec = ptr::null();
-        let mut nended: c_int = 0;
-        crate::guard::host_try(|eb| {
-            sift_r3_part_stream_finish(sw, &mut ended, &mut nended, &mut es.desc, eb)
+        let nended: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
+            sift_r3_part_stream_finish(sw, &mut ended, output, &mut es.desc, eb)
         })?;
         es.unrecorded = true;
         crate::guard::host_try(|eb| {

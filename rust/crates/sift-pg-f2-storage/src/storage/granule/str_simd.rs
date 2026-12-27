@@ -566,19 +566,12 @@ fn framed_live(
             let mut offs: *mut u32 = ptr::null_mut();
             let mut bytes: *mut c_char = ptr::null_mut();
             let mut cnt: c_int = 0;
-            crate::guard::host_try(|eb| {
+            {
                 // SAFETY: `sift_rs_frame_strs` is a pure Rust FFI function.
                 unsafe {
-                    sift_rs_frame_strs(
-                        c,
-                        k / GRANULE_FRAME_ROWS,
-                        &mut offs,
-                        &mut bytes,
-                        &mut cnt,
-                        eb,
-                    )
+                    sift_rs_frame_strs(c, k / GRANULE_FRAME_ROWS, &mut offs, &mut bytes, &mut cnt)
                 }
-            })?;
+            }?;
             let src = StrSrc {
                 offs: offs.cast_const(),
                 bytes: bytes.cast::<u8>().cast_const(),

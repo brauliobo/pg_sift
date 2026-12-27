@@ -206,10 +206,9 @@ pub(crate) unsafe fn colsort_begin_impl(
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_si_init`.
         unsafe { sift_r3_si_init(cx, &mut buf) }?;
         // SAFETY: Zero-initialized representation is valid for this C-ABI struct.
-        let mut in_row: SiftColRowC = unsafe { core::mem::zeroed() };
-        crate::guard::host_try(|eb| {
+        let in_row: SiftColRowC = host_out(unsafe { core::mem::zeroed() }, |output, eb| {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_sort_row_init`.
-            unsafe { sift_r3_sort_row_init(cx, (*schema).ncols, &mut in_row, eb) }
+            unsafe { sift_r3_sort_row_init(cx, (*schema).ncols, output, eb) }
         })?;
         let mut leaves = [0; SIFT_COL_CUT_MAX];
         for (i, slot) in leaves.iter_mut().enumerate().take(nleaf as usize) {

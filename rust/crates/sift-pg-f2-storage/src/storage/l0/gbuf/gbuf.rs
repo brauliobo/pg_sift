@@ -217,19 +217,15 @@ fn cell_alone(
     c: &mut CF2Cell,
 ) -> Result<(), SiftError> {
     if kind == SIFT_CELL_INT as c_int {
-        crate::guard::host_try(|eb| {
+        {
             // SAFETY: decodes single int cell at `row`.
-            unsafe {
-                sift_rs_granule_point_ints(gb.view(), phys, &row, 1, &mut c.i, &mut c.isnull, eb)
-            }
-        })?;
+            unsafe { sift_rs_granule_point_ints(gb.view(), phys, &row, 1, &mut c.i, &mut c.isnull) }
+        }?;
     } else if kind == SIFT_CELL_F8 as c_int {
-        crate::guard::host_try(|eb| {
+        {
             // SAFETY: decodes single f8 cell at `row`.
-            unsafe {
-                sift_rs_granule_point_f8(gb.view(), phys, &row, 1, &mut c.f, &mut c.isnull, eb)
-            }
-        })?;
+            unsafe { sift_rs_granule_point_f8(gb.view(), phys, &row, 1, &mut c.f, &mut c.isnull) }
+        }?;
     } else {
         let mut present = false;
         let mut p: *const c_char = ptr::null();

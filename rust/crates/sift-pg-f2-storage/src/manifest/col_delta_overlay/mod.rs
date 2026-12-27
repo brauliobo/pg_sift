@@ -17,7 +17,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::AtomicPtr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
@@ -26,7 +26,6 @@ use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaPatch, CSiftColDeltaRecs, SIFT_CDCOL_IS_NULL, SIFT_CDENT_FLAG_BATCH,
     SIFT_CELL_STR, col_kind, hdr_tid,
 };
-use crate::ffi_guard;
 
 use super::col_delta_core::{CSiftColDeltaPageData, cd_part_bit, sift_col_delta_decode_col};
 use super::{
@@ -115,29 +114,24 @@ pub(super) fn page_part_gen_bloom(page: &[u8; BLCKSZ]) -> u64 {
     u64::from_ne_bytes(b)
 }
 
-/// FFI entrypoint for `sift_col_delta_collector_new`.
-///
 /// # Safety
 /// `out` must be writable; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_collector_new(
+pub unsafe fn sift_rs_col_delta_collector_new(
     out: *mut *mut CSiftColDeltaCollector,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: allocates zeroed collector in CurrentMemoryContext.
-        let p: *mut CSiftColDeltaCollector = unsafe {
-            try_alloc(
-                sift_r3_current_mcxt(),
-                size_of::<CSiftColDeltaCollector>(),
-                true,
-                false,
-            )?
-            .cast()
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: allocates zeroed collector in CurrentMemoryContext.
+    let p: *mut CSiftColDeltaCollector = unsafe {
+        try_alloc(
+            sift_r3_current_mcxt(),
+            size_of::<CSiftColDeltaCollector>(),
+            true,
+            false,
+        )?
+        .cast()
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = p };
+    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_col_delta_collector_free`.
@@ -394,47 +388,42 @@ pub(super) unsafe fn for_each_cd_record(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_col_delta_page_cut`.
-///
 /// # Safety
-/// `page`, `keep`, `out_cut` must be valid; `ctx` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_page_cut(
+/// `page`, `keep`, `out_cut` must be valid; `ctx` valid or null.
+pub unsafe fn sift_rs_col_delta_page_cut(
     page: *const u8,
     from_used: u32,
     part_gen: u64,
     keep: *const c_void,
     ctx: *mut c_void,
     out_cut: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides a readable `BLCKSZ` page.
-        let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
-        let used = page_get_used(buf);
-        if part_gen != 0 && (page_part_gen_bloom(buf) & cd_part_bit(part_gen)) == 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *out_cut = used };
-            return Ok(());
-        }
-        let mut cut = used;
-        // SAFETY: iterates validated records on `buf`.
-        unsafe {
-            for_each_cd_record(buf, from_used, used, |data, p, h| {
-                if part_gen == 0 || h.part_gen == part_gen {
-                    let mut ok = false;
-                    { sift_r3_cd_keep_try(keep, ctx, h.xmin, &mut ok) }?;
-                    if !ok {
-                        cut = p.offset_from(data) as u32;
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
-            })?;
-        }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides a readable `BLCKSZ` page.
+    let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
+    let used = page_get_used(buf);
+    if part_gen != 0 && (page_part_gen_bloom(buf) & cd_part_bit(part_gen)) == 0 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_cut = cut };
-        Ok(())
-    })
+        unsafe { *out_cut = used };
+        return Ok(());
+    }
+    let mut cut = used;
+    // SAFETY: iterates validated records on `buf`.
+    unsafe {
+        for_each_cd_record(buf, from_used, used, |data, p, h| {
+            if part_gen == 0 || h.part_gen == part_gen {
+                let mut ok = false;
+                { sift_r3_cd_keep_try(keep, ctx, h.xmin, &mut ok) }?;
+                if !ok {
+                    cut = p.offset_from(data) as u32;
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })?;
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_cut = cut };
+    Ok(())
 }
 
 pub(super) unsafe fn collect_page_inner(
@@ -479,8 +468,6 @@ pub(super) unsafe fn collect_page_inner(
     Ok(ok)
 }
 
-/// FFI entrypoint for `sift_col_delta_collect_page`.
-///
 /// # Safety
 /// All pointers must be valid; `err` valid or null.
 #[allow(clippy::too_many_arguments)]
@@ -495,88 +482,78 @@ pub unsafe fn sift_rs_col_delta_collect_page(
     ops: *const c_void,
     why: *mut *const c_char,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
-        let mut w: *const c_char = ptr::null();
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
+    let mut w: *const c_char = ptr::null();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let ok = unsafe {
+        collect_page_inner(
+            &mut *c, buf, from_used, to_used, part_gen, ngranules, granule, ops, &mut w,
+        )?
+    };
+    if !ok && !why.is_null() {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ok = unsafe {
-            collect_page_inner(
-                &mut *c, buf, from_used, to_used, part_gen, ngranules, granule, ops, &mut w,
-            )?
-        };
-        if !ok && !why.is_null() {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *why = w };
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out_ok = ok };
-        Ok(())
-    })
+        unsafe { *why = w };
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out_ok = ok };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_col_delta_collect_page_by_gen`.
-///
 /// # Safety
-/// `page`, `ops`, `for_gen` must be valid; `ctx` and `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_collect_page_by_gen(
+/// `page`, `ops`, `for_gen` must be valid; `ctx` valid or null.
+pub unsafe fn sift_rs_col_delta_collect_page_by_gen(
     page: *const u8,
     from_used: u32,
     to_used: u32,
     ops: *const c_void,
     for_gen: *const c_void,
     ctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid readable `BLCKSZ` page.
-        let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid readable `BLCKSZ` page.
+    let buf = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let data = unsafe { buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET) };
+    let mut p = if from_used > 0 {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let data = unsafe { buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET) };
-        let mut p = if from_used > 0 {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { data.add(from_used as usize) }
-        } else {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { data.add(size_of::<CSiftColDeltaPageData>()) }
-        };
+        unsafe { data.add(from_used as usize) }
+    } else {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let end = unsafe { data.add(to_used as usize) };
-        while p < end {
-            let mut h = SiftColDeltaEntryHdr::default();
+        unsafe { data.add(size_of::<CSiftColDeltaPageData>()) }
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let end = unsafe { data.add(to_used as usize) };
+    while p < end {
+        let mut h = SiftColDeltaEntryHdr::default();
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            ptr::copy_nonoverlapping(
+                p,
+                (&raw mut h).cast::<u8>(),
+                size_of::<SiftColDeltaEntryHdr>(),
+            );
+        }
+        let vis = sift_pg_base::guard::host_out(false, |output, eb| {
+            // SAFETY: `SIFT_HOST_TRY`-guarded visibility callback.
+            unsafe { sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, output, eb) }
+        })?;
+        if vis {
+            let mut col: *mut CSiftColDeltaCollector = ptr::null_mut();
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                ptr::copy_nonoverlapping(
-                    p,
-                    (&raw mut h).cast::<u8>(),
-                    size_of::<SiftColDeltaEntryHdr>(),
-                );
-            }
-            let vis = sift_pg_base::guard::host_out(false, |output, eb| {
-                // SAFETY: `SIFT_HOST_TRY`-guarded visibility callback.
-                unsafe { sift_r3_cd_ops_visible_try(ops, h.xmin, h.cid, output, eb) }
-            })?;
-            if vis {
-                let mut col: *mut CSiftColDeltaCollector = ptr::null_mut();
+            unsafe { sift_r3_cd_for_gen_try(for_gen, ctx, h.part_gen, h.granule_id, &mut col) }?;
+            if !col.is_null() {
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                let rec_end = unsafe { p.add(h.rec_bytes as usize) };
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 unsafe {
-                    sift_r3_cd_for_gen_try(for_gen, ctx, h.part_gen, h.granule_id, &mut col)
-                }?;
-                if !col.is_null() {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let rec_end = unsafe { p.add(h.rec_bytes as usize) };
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        (*col).cur_cut = record_cut(buf, rec_end);
-                        collect_entry(&mut *col, p, &h)?;
-                    }
+                    (*col).cur_cut = record_cut(buf, rec_end);
+                    collect_entry(&mut *col, p, &h)?;
                 }
             }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            p = unsafe { p.add(h.rec_bytes as usize) };
         }
-        Ok(())
-    })
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        p = unsafe { p.add(h.rec_bytes as usize) };
+    }
+    Ok(())
 }

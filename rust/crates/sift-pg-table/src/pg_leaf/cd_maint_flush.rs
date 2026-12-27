@@ -245,14 +245,13 @@ fn cdf_table_fallback(
                 ct = nx;
             }
             let mut loc: CSiftF2Loc = unsafe { zeroed() };
-            let mut found = false;
-            host_try(|eb| unsafe {
+            let found = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
                 sift_rs_f2_locate_cached_read(
                     rel,
                     store_p,
                     ct,
                     ptr::from_mut(&mut loc).cast(),
-                    &mut found,
+                    output,
                     eb,
                 )
             })?;

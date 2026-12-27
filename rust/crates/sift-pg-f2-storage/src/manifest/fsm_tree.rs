@@ -44,7 +44,6 @@ use super::pg_io::{
 use crate::f2::manifest::fsm_rehome_coalesce::CR3WindowSwap;
 use crate::f2::manifest::fsm_release_guard::CFsmExtVec;
 use crate::f2::manifest::{CSiftExtent, sift_r3_pfree};
-use crate::guard::host_try;
 
 #[inline]
 unsafe fn window_forget(root: *mut u8, cls: c_int) {
@@ -103,8 +102,10 @@ pub(crate) fn root_snapshot_copy(
 
 /// Reads `high_water` from Block 0 via cached meta read.
 pub(crate) fn read_meta_hw(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
-    let mut meta = SiftColMetaPageData::default();
-    host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
+    let meta =
+        sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
+            sift_f2_pg_col_meta_read_try(rel, output, eb)
+        })?;
     Ok(meta.high_water)
 }
 

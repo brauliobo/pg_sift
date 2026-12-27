@@ -297,15 +297,16 @@ pub unsafe fn sift_f2d_gran_chunk_strs_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::granule::dec::exports::sift_r3_chunk_strs_own(
-            c,
-            k0,
-            k1,
-            p,
-            len,
-            core::ptr::null_mut(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::granule::dec::exports::sift_r3_chunk_strs_own(
+                c,
+                k0,
+                k1,
+                p,
+                len,
+                core::ptr::null_mut(),
+            )
+        })
     }
 }
 

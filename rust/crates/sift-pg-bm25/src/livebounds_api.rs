@@ -580,15 +580,16 @@ unsafe extern "C" fn bound_term_cb(
         (*bs).gb = sift_post_bounds((*bs).pc, &raw mut (*bs).ngb);
         (*bs).cur = sift_post_cursor((*bs).pc);
         let mut eb = SiftErrBuf::zeroed();
-        let st = sift_rs_lb_term(
-            (*bs).sess,
-            arg,
-            &LB_OPS,
-            (*info).post_off,
-            (*info).df,
-            field,
-            &mut eb,
-        );
+        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_lb_term(
+                (*bs).sess,
+                arg,
+                &LB_OPS,
+                (*info).post_off,
+                (*info).df,
+                field,
+            )
+        });
         seg_sr_release(&raw mut (*(*bs).seg).sr);
         pg_mcxt_reset((*bs).termcx);
         check_r3(st, &eb);
@@ -674,17 +675,18 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
             zero: [0u16; SIFT_OFFMASK_WORDS * 64],
         };
         let mut ndirty: u32 = 0;
-        let st_col = sift_rs_lb_collect(
-            (&raw mut bs).cast(),
-            &LB_OPS,
-            bh.cap.min(SIFT_LIVE2_BOUNDS_MAX),
-            i64::from((*dm).nsb),
-            (*(*seg).hdr).sb_lo,
-            u64::from(h.nsb).div_ceil(8),
-            &mut bs.sess,
-            &mut ndirty,
-            &mut eb,
-        );
+        let st_col = sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_lb_collect(
+                (&raw mut bs).cast(),
+                &LB_OPS,
+                bh.cap.min(SIFT_LIVE2_BOUNDS_MAX),
+                i64::from((*dm).nsb),
+                (*(*seg).hdr).sb_lo,
+                u64::from(h.nsb).div_ceil(8),
+                &mut bs.sess,
+                &mut ndirty,
+            )
+        });
         if st_col != SiftStatus::Ok {
             pg_mcxt_delete(cx);
             check_r3(st_col, &eb);

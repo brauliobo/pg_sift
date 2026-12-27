@@ -7,10 +7,8 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_pg_base::pg::frame::pg_result;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::fc_shm::FC_DIR_COUNT;
 
-use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::tier::cache::CFcEvicted;
 use crate::f2::storage::tier::fc_shm::{
     CFcDirEntry, CFcSlot, sift_rs_fc_dir_op, sift_rs_fc_shm_insert_locked,
@@ -74,13 +72,13 @@ fn shard_idx(dh: u64, hi: u64, lo: u64, idx: u32) -> usize {
 
 unsafe fn run_shard_locked<F>(v: &CFcShmView, si: usize, f: F)
 where
-    F: FnOnce(&CFcShmView, usize, *mut u64, *mut SiftErrBuf) -> SiftStatus,
+    F: FnOnce(&CFcShmView, usize, *mut u64) -> Result<(), sift_host::SiftError>,
 {
     let mut delta = 0u64;
-    // SAFETY: acquires/releases shard `si` LWLock exclusively around `pg_rs_call`.
+    // SAFETY: acquires/releases shard `si` LWLock exclusively around `pg_result`.
     unsafe {
         sift_shm_host_lwlock_acq(v.shard_lock[si], true);
-        pg_rs_call(ptr::null_mut(), |eb| f(v, si, &mut delta, eb));
+        pg_result(ptr::null_mut(), || f(v, si, &mut delta));
         if delta > 0 {
             (*v.cache_gen).fetch_add(delta, Ordering::SeqCst);
         }
@@ -266,7 +264,7 @@ pub(crate) fn sift_fc_dir_next_seg_id(hash: u64) -> u32 {
 
 unsafe fn run_key_shard_bool<F>(dh: u64, hi: u64, lo: u64, idx: u32, default: bool, f: F) -> bool
 where
-    F: FnOnce(&CFcShmView, usize, *mut bool, *mut u64, *mut SiftErrBuf) -> SiftStatus,
+    F: FnOnce(&CFcShmView, usize, *mut bool, *mut u64) -> Result<(), sift_host::SiftError>,
 {
     let Some(v) = get_shm_view() else {
         return default;
@@ -274,7 +272,7 @@ where
     let si = shard_idx(dh, hi, lo, idx);
     let mut out = default;
     // SAFETY: locks shard `si` exclusively around `f`.
-    unsafe { run_shard_locked(&v, si, |v, si, delta, eb| f(v, si, &mut out, delta, eb)) };
+    unsafe { run_shard_locked(&v, si, |v, si, delta| f(v, si, &mut out, delta)) };
     out
 }
 
@@ -291,7 +289,7 @@ pub(crate) unsafe extern "C" fn sift_fc_shm_pin_loc(
 ) -> bool {
     // SAFETY: locks shard exclusively while pinning.
     unsafe {
-        run_key_shard_bool(dh, hi, lo, idx, false, |v, si, found, _, eb| {
+        run_key_shard_bool(dh, hi, lo, idx, false, |v, si, found, _| {
             sift_rs_fc_shm_pin_locked(
                 v.shard_slots[si],
                 FC_SLOTS_PER_SHARD,
@@ -302,7 +300,6 @@ pub(crate) unsafe extern "C" fn sift_fc_shm_pin_loc(
                 idx,
                 loc_out,
                 found,
-                eb,
             )
         })
     }
@@ -321,7 +318,7 @@ pub(crate) unsafe fn sift_fc_shm_unpin(
 ) -> bool {
     // SAFETY: locks shard exclusively while unpinning.
     unsafe {
-        run_key_shard_bool(dh, hi, lo, idx, false, |v, si, do_unlink, _, eb| {
+        run_key_shard_bool(dh, hi, lo, idx, false, |v, si, do_unlink, _| {
             sift_rs_fc_shm_unpin_locked(
                 v.shard_slots[si],
                 FC_SLOTS_PER_SHARD,
@@ -332,7 +329,6 @@ pub(crate) unsafe fn sift_fc_shm_unpin(
                 idx,
                 unlink_out,
                 do_unlink,
-                eb,
             )
         })
     }
@@ -373,7 +369,7 @@ pub(crate) unsafe extern "C" fn sift_fc_shm_insert_loc(
     let mut nev = 0;
     // SAFETY: locks shard `si` exclusively while inserting.
     unsafe {
-        run_shard_locked(&v, si, |v, si, delta, eb| {
+        run_shard_locked(&v, si, |v, si, delta| {
             sift_rs_fc_shm_insert_locked(
                 v.shard_slots[si],
                 FC_SLOTS_PER_SHARD,
@@ -392,7 +388,6 @@ pub(crate) unsafe extern "C" fn sift_fc_shm_insert_loc(
                 max_evicted,
                 &mut nev,
                 delta,
-                eb,
             )
         });
     }
@@ -408,7 +403,7 @@ pub(crate) extern "C" fn sift_fc_shm_remove(dh: u64, hi: u64, lo: u64, idx: u32)
     let mut unlink_now = true;
     // SAFETY: locks shard `si` exclusively while removing.
     unsafe {
-        run_shard_locked(&v, si, |v, si, delta, eb| {
+        run_shard_locked(&v, si, |v, si, delta| {
             sift_rs_fc_shm_remove_locked(
                 v.shard_slots[si],
                 FC_SLOTS_PER_SHARD,
@@ -420,7 +415,6 @@ pub(crate) extern "C" fn sift_fc_shm_remove(dh: u64, hi: u64, lo: u64, idx: u32)
                 idx,
                 &mut unlink_now,
                 delta,
-                eb,
             )
         });
     }
@@ -438,7 +432,7 @@ pub(crate) fn sift_fc_shm_remove_seg(dh: u64, seg_id: u32) {
     for si in 0..FC_SHARDS {
         // SAFETY: locks shard `si` exclusively while sweeping `seg_id`.
         unsafe {
-            run_shard_locked(&v, si, |v, si, delta, eb| {
+            run_shard_locked(&v, si, |v, si, delta| {
                 sift_rs_fc_shm_remove_seg_locked(
                     v.shard_slots[si],
                     FC_SLOTS_PER_SHARD,
@@ -447,7 +441,6 @@ pub(crate) fn sift_fc_shm_remove_seg(dh: u64, seg_id: u32) {
                     dh,
                     seg_id,
                     delta,
-                    eb,
                 )
             });
         }
@@ -459,7 +452,7 @@ pub(crate) fn sift_fc_shm_remove_seg(dh: u64, seg_id: u32) {
 /// # Safety
 /// `dir` must be a valid NUL-terminated string.
 pub(crate) unsafe fn sift_fc_sweep_dead_tmp_files(dir: *const c_char) {
-    // SAFETY: delegates to `sift_rs_fc_sweep_dead_tmp` via `pg_rs_call`.
+    // SAFETY: delegates to `sift_rs_fc_sweep_dead_tmp` via `pg_result`.
     unsafe {
         pg_result(ptr::null_mut(), || sift_rs_fc_sweep_dead_tmp(dir));
     }

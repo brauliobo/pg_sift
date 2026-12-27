@@ -168,8 +168,10 @@ pub(super) fn check_interrupts() -> Result<(), SiftError> {
 fn read_col_meta(
     rel: *mut HostRel,
 ) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, SiftError> {
-    let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
-    host_try(|eb| unsafe { crate::host::sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
+    let meta = sift_pg_base::guard::host_out(
+        sift_f2_manifest::wire::SiftColMetaPageData::default(),
+        |output, eb| unsafe { crate::host::sift_f2_pg_col_meta_read_try(rel, output, eb) },
+    )?;
     Ok(meta)
 }
 
@@ -186,22 +188,22 @@ pub fn alloc_mcxt(parent: *mut c_void, name: &core::ffi::CStr) -> Result<*mut c_
 
 pub fn def_att_info(rel: *mut HostRel, att: c_int) -> Result<(u64, *const c_char), SiftError> {
     let mut flags = 0u64;
-    let mut nm: *const c_char = core::ptr::null();
-    host_try(|eb| unsafe {
-        sift_f2_pg_def_pth_op_try(
-            2,
-            rel,
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            att,
-            0,
-            core::ptr::from_mut(&mut nm).cast(),
-            core::ptr::null_mut(),
-            &mut flags,
-            core::ptr::null_mut(),
-            eb,
-        )
-    })?;
+    let nm: *const c_char =
+        sift_pg_base::guard::host_out(core::ptr::null::<c_char>(), |output, eb| unsafe {
+            sift_f2_pg_def_pth_op_try(
+                2,
+                rel,
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                att,
+                0,
+                core::ptr::from_mut(output).cast(),
+                core::ptr::null_mut(),
+                &mut flags,
+                core::ptr::null_mut(),
+                eb,
+            )
+        })?;
     Ok((flags, nm))
 }
 
@@ -219,8 +221,7 @@ pub fn vm_call_u64_b(
     cp1: *const c_void,
 ) -> Result<(u64, bool), SiftError> {
     let mut out_u64 = 0u64;
-    let mut out_b = false;
-    host_try(|eb| unsafe {
+    let out_b = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
         sift_f2_pg_vm_op_try(
             rel,
             op,
@@ -233,7 +234,7 @@ pub fn vm_call_u64_b(
             cp0,
             cp1,
             &mut out_u64,
-            &mut out_b,
+            output,
             eb,
         )
     })?;

@@ -142,8 +142,8 @@ pub unsafe extern "C" fn sift_cwbuf_summary(
     npages: *mut u64,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_cwbuf_summary(index, entry, nrows, npages, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_rs_cwbuf_summary(index, entry, nrows, npages)
         })
     };
 }

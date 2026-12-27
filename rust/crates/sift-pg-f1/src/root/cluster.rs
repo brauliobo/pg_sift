@@ -1,7 +1,6 @@
 //! Format 1 zone clustering & key_cut advice (`src/col/f1/cluster.c` cutover).
 
 use crate::abi::pg_req::{RootArgument, RootCatalog, RootDescriptor, RootOpen, RootOptions};
-use crate::common::host_out;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -46,8 +45,8 @@ fn leaf_clustering_impl(
         let sbdir = unsafe { (*seg).sbdir };
         for u in 0..nsb {
             // SAFETY: `seg` is valid and `u < nsb`.
-            let z = host_out(SiftCZoneC::default(), |output, err| unsafe {
-                sift_rs_cseg_zone(seg, c, u, output, err)
+            let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| unsafe {
+                sift_rs_cseg_zone(seg, c, u, output)
             })?;
             if (z.flags & SIFT_COLZ_OVERFLOW) != 0 {
                 nbad += 1;

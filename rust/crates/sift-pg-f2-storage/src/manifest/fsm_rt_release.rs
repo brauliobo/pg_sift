@@ -63,7 +63,6 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_standby_streams, sift_f2_pg_top_fxid,
 };
 use crate::f2::storage::part::preferred::sift_part_discard_preferred;
-use crate::guard::host_try;
 
 const SIFT_FSM_PIN_MIN_BLOCKS: u64 = 32;
 
@@ -82,9 +81,9 @@ pub unsafe extern "C" fn sift_fsm_rehome_cut(
 ) -> u32 {
     pg_call_res(rel, || {
         unsafe { sift_f2_pg_phase_visit(11) };
-        let mut out = top;
-        host_try(|eb| unsafe { sift_rs_fsm_rehome_cut(rel, top, end, &mut out, eb) })?;
-        Ok(out)
+        sift_pg_base::guard::host_out(top, |output, eb| unsafe {
+            sift_rs_fsm_rehome_cut(rel, top, end, output, eb)
+        })
     })
 }
 
@@ -131,8 +130,9 @@ fn quarantine_backpressure_inner(
     };
     let mut h = 0u64;
     let mut vac = false;
-    let mut _stby_lag = 0u64;
-    host_try(|eb| unsafe { sift_f2_pg_horizon_try(rel, &mut h, &mut vac, &mut _stby_lag, eb) })?;
+    let _stby_lag = sift_pg_base::guard::host_out(0u64, |output, eb| unsafe {
+        sift_f2_pg_horizon_try(rel, &mut h, &mut vac, output, eb)
+    })?;
     let horizon_pinned = (h != 0 && h < target) || vac || sift_f2_pg_standby_streams();
     let nblocks = rel_nblocks(rel)?;
     sift_pg_base::guard::host_out(false, |output, eb| unsafe {

@@ -236,16 +236,17 @@ pub fn lock_meta_rs(
         buf_out,
         err,
         |p, used| unsafe {
-            sift_rs_f1_check_meta_payload(
-                index,
-                p,
-                used,
-                SIFT_META_FORMAT_SIZE as u32,
-                SIFT_META_BASE_SIZE as u32,
-                SIFT_META_SIZE as u32,
-                SIFT_FORMAT_MINOR,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_f1_check_meta_payload(
+                    index,
+                    p,
+                    used,
+                    SIFT_META_FORMAT_SIZE as u32,
+                    SIFT_META_BASE_SIZE as u32,
+                    SIFT_META_SIZE as u32,
+                    SIFT_FORMAT_MINOR,
+                )
+            })
         },
     )
 }

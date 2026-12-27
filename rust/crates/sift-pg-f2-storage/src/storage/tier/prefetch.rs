@@ -818,10 +818,9 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
     }
     // SAFETY: `pf_slot` is writable.
     if unsafe { *pf_slot }.is_null() {
-        let mut opened: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
+        let opened: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: opens host prefetch pipeline under `SIFT_HOST_TRY`.
-            unsafe { sift_r3_tier_host_pf_open_try(rel, remote, &mut opened, eb) }
+            unsafe { sift_r3_tier_host_pf_open_try(rel, remote, output, eb) }
         })?;
         // SAFETY: `pf_slot` is writable.
         unsafe { *pf_slot = opened.cast::<RustTierPrefetch>() };

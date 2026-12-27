@@ -397,8 +397,7 @@ pub(crate) fn pack_tail_and_patch(
                     )
                 } == Some(oct.monthmap.raw_off);
                 if same {
-                    let mut ok = false;
-                    crate::guard::host_try(|eb| {
+                    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
                         // SAFETY: guarded `mark_reused`.
                         unsafe {
                             sift_f2b_hook_write_mark_reused(
@@ -406,7 +405,7 @@ pub(crate) fn pack_tail_and_patch(
                                 oct.monthmap.blob_off,
                                 oct.monthmap.blob_len,
                                 SEC_SCOPE_COW_MM,
-                                &mut ok,
+                                output,
                                 eb,
                             )
                         }

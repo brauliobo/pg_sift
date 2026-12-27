@@ -451,9 +451,11 @@ pub unsafe fn sift_rs_col_zone_rows(
                     continue;
                 }
                 // SAFETY: zero-init `SiftCZoneC`.
-                let mut z: SiftCZoneC = unsafe { core::mem::zeroed() };
                 // SAFETY: queries zone via `SIFT_HOST_TRY`.
-                host_try(|eb| unsafe { cseg_zone_try(seg, tt.col, u, &mut z, eb) })?;
+                let z: SiftCZoneC = sift_pg_base::guard::host_out(
+                    unsafe { core::mem::zeroed() },
+                    |output, eb| unsafe { cseg_zone_try(seg, tt.col, u, output, eb) },
+                )?;
                 let mut hit = tt.nvals == 0;
                 for vi in 0..(tt.nvals.max(0) as usize) {
                     if tt.vals[vi] >= z.min && tt.vals[vi] <= z.max {
@@ -470,9 +472,11 @@ pub unsafe fn sift_rs_col_zone_rows(
                 continue;
             }
             // SAFETY: zero-init `SiftCZoneC`.
-            let mut z: SiftCZoneC = unsafe { core::mem::zeroed() };
             // SAFETY: queries sort-column zone via `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { cseg_zone_try(seg, col, u, &mut z, eb) })?;
+            let z: SiftCZoneC = sift_pg_base::guard::host_out(
+                unsafe { core::mem::zeroed() },
+                |output, eb| unsafe { cseg_zone_try(seg, col, u, output, eb) },
+            )?;
             // SAFETY: `u < nsb`.
             let urows = unsafe { (*sbdir.add(u as usize)).nrows };
             if z.nvals == 0 || !ranked {

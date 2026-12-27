@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
         if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {
             let seg = unsafe { cseg_open_impl(index, e, mcxt) }?;
             let mut live = 0u64;
-            let r = host_try(|eb| unsafe { sift_rs_cseg_live_rows(seg, &mut live, eb) });
+            let r = unsafe { sift_rs_cseg_live_rows(seg, &mut live) };
             let cl = unsafe { cseg_close_impl(seg) };
             r?;
             cl?;
@@ -97,9 +97,7 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
             out.dead_rows += (e.ndocs.saturating_sub(live)) as i64;
         } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
             let (mut nr, mut np) = (0u64, 0u64);
-            host_try(|eb| unsafe {
-                sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np, eb)
-            })?;
+            unsafe { sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np) }?;
             out.buffered_rows += nr as i64;
         }
     }
@@ -322,9 +320,7 @@ pub(crate) unsafe fn sift_rs_maint_buf_rows(
     for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
             let (mut nr, mut np) = (0u64, 0u64);
-            host_try(|eb| unsafe {
-                sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np, eb)
-            })?;
+            unsafe { sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np) }?;
             buf += nr;
         }
     }
@@ -387,9 +383,7 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
             nl[10] = e.format < SIFT_COL_FORMAT_M1;
         } else {
             let (mut nr, mut np) = (0u64, 0u64);
-            host_try(|eb| unsafe {
-                sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np, eb)
-            })?;
+            unsafe { sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np) }?;
             v[2] = nr as usize;
             v[3] = (np * (BLCKSZ as u64)) as usize;
             for k in [4, 5, 6, 7, 8, 9, 11] {

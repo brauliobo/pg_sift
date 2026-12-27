@@ -59,25 +59,20 @@ pub unsafe fn sift_rs_cseg_net_has(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_net_blob`.
-///
 /// # Safety
-/// `seg`, `len`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_net_blob(
+/// `seg`, `len`, `out` must be valid pointers.
+pub(crate) unsafe fn sift_rs_cseg_net_blob(
     seg: *mut SiftColSegmentC,
     u: u32,
     kind: c_int,
     len: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `len` are valid.
-        let p = unsafe { net_blob_impl(seg, u, kind, &mut *len)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` and `len` are valid.
+    let p = unsafe { net_blob_impl(seg, u, kind, &mut *len)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = p };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_net_rollup`.
@@ -118,25 +113,20 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_net_rollup(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_net_agg`.
-///
 /// # Safety
-/// `seg`, `a`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_net_agg(
+/// `seg`, `a`, `out` must be valid pointers.
+pub(crate) unsafe fn sift_rs_cseg_net_agg(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
     a: *mut SiftCAggC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `a` are valid.
-        let ok = unsafe { net_agg_impl(seg, col, u, a)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` and `a` are valid.
+    let ok = unsafe { net_agg_impl(seg, col, u, a)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = ok };
+    Ok(())
 }
 
 /// # Safety

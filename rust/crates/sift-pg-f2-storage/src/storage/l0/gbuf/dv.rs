@@ -391,62 +391,59 @@ pub unsafe extern "C" fn sift_f2_pin_dv_granule(
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null(), |out, eb| {
-            sift_r3_pin_dv_granule(p_0, p_1, p_2, out, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_r3_pin_dv_granule(p_0, p_1, p_2, out))
         })
     }
 }
 
-pub unsafe extern "C" fn sift_r3_pin_dv_granule(
+pub unsafe fn sift_r3_pin_dv_granule(
     rel: *mut HostRel,
     pin_p: *mut c_void,
     g: u32,
     out: *mut *const CDvGran,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let pin = CPinPtr(pin_p.cast());
-        let mut have_slen = false;
-        let mut cur_slen = 0u32;
-        // SAFETY: checks `dv_current`, `dv`, and optional coverage fast path.
-        let (is_cur, dv_is_null, fast_clean) = unsafe {
-            let cur = *pin.dv_current();
-            let nul = (*pin.dv()).is_null();
-            let clean = cur
-                && !nul
-                && *pin.dv_cov_valid()
-                && dv_cov_granule_clean(
-                    raw_slice(*pin.dv_cov_bits(), *pin.dv_cov_nwords() as usize),
-                    g,
-                );
-            (cur, nul, clean)
-        };
-        if !is_cur {
-            if pin_dv_cov_clean(rel, pin, g, &mut have_slen, &mut cur_slen)? {
-                // SAFETY: `out` is writable.
-                unsafe { *out = ptr::null() };
-                return Ok(());
-            }
-        } else if dv_is_null {
+) -> Result<(), sift_host::SiftError> {
+    let pin = CPinPtr(pin_p.cast());
+    let mut have_slen = false;
+    let mut cur_slen = 0u32;
+    // SAFETY: checks `dv_current`, `dv`, and optional coverage fast path.
+    let (is_cur, dv_is_null, fast_clean) = unsafe {
+        let cur = *pin.dv_current();
+        let nul = (*pin.dv()).is_null();
+        let clean = cur
+            && !nul
+            && *pin.dv_cov_valid()
+            && dv_cov_granule_clean(
+                raw_slice(*pin.dv_cov_bits(), *pin.dv_cov_nwords() as usize),
+                g,
+            );
+        (cur, nul, clean)
+    };
+    if !is_cur {
+        if pin_dv_cov_clean(rel, pin, g, &mut have_slen, &mut cur_slen)? {
             // SAFETY: `out` is writable.
             unsafe { *out = ptr::null() };
             return Ok(());
-        } else if fast_clean {
-            // SAFETY: records negative hit and writes null output.
-            unsafe {
-                sift_r3_gb_count_dv_v2_neg_hit();
-                *out = ptr::null();
-            }
-            return Ok(());
         }
-        let dv = pin_dv_ensure(rel, pin, have_slen, cur_slen)?;
-        // SAFETY: queries granule `g` from `dv` when non-null and writes `*out`.
+    } else if dv_is_null {
+        // SAFETY: `out` is writable.
+        unsafe { *out = ptr::null() };
+        return Ok(());
+    } else if fast_clean {
+        // SAFETY: records negative hit and writes null output.
         unsafe {
-            *out = if dv.is_null() {
-                ptr::null()
-            } else {
-                sift_dv_granule(dv, g)
-            };
+            sift_r3_gb_count_dv_v2_neg_hit();
+            *out = ptr::null();
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    let dv = pin_dv_ensure(rel, pin, have_slen, cur_slen)?;
+    // SAFETY: queries granule `g` from `dv` when non-null and writes `*out`.
+    unsafe {
+        *out = if dv.is_null() {
+            ptr::null()
+        } else {
+            sift_dv_granule(dv, g)
+        };
+    }
+    Ok(())
 }

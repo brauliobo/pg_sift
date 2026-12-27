@@ -497,8 +497,7 @@ pub unsafe fn sift_rs_part_publish_caps(
     let mut is_f2 = false;
     let mut fmt_minor = 0u16;
     let mut compat_flags = 0u64;
-    let mut f25_allowed = false;
-    crate::guard::host_try(|eb| {
+    let f25_allowed = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
         unsafe {
             sift_f2d_meta_read_f2(
@@ -506,7 +505,7 @@ pub unsafe fn sift_rs_part_publish_caps(
                 &mut is_f2,
                 &mut fmt_minor,
                 &mut compat_flags,
-                &mut f25_allowed,
+                output,
                 eb,
             )
         }

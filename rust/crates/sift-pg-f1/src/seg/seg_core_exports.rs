@@ -421,20 +421,15 @@ pub unsafe fn sift_rs_cseg_live(
     crate::ffi_guard!(err, { unsafe { cseg_live_impl(seg, u, bits) } })
 }
 
-/// FFI entrypoint for `sift_cseg_live_rows`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid.
+/// `seg`, `out` must be valid.
 pub unsafe fn sift_rs_cseg_live_rows(
     seg: *mut SiftColSegmentC,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: the caller supplies a live segment and writable output.
-        unsafe { *out = cseg_live_rows(seg)? };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: the caller supplies a live segment and writable output.
+    unsafe { *out = cseg_live_rows(seg)? };
+    Ok(())
 }
 
 pub(crate) unsafe fn cseg_live_rows(

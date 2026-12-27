@@ -566,7 +566,9 @@ pub unsafe extern "C" fn sift_rs_fold_idx_gran_build(
             let part_gen = idx.inner.part_gen(gen_idx as usize);
             let mut c: *mut CSiftColDeltaCollector = ptr::null_mut();
             let mut eb = SiftErrBuf::zeroed();
-            host_call(|eb| sift_rs_col_delta_collector_new(&mut c, eb))?;
+            host_call(|eb| {
+                sift_pg_base::guard::run_ffi(eb, || sift_rs_col_delta_collector_new(&mut c))
+            })?;
             let st2 = sift_rs_fold_idx_gran_collect(
                 x,
                 gen_idx,
@@ -587,7 +589,9 @@ pub unsafe extern "C" fn sift_rs_fold_idx_gran_build(
                 return Err(host_err(st2, &eb));
             }
             let mut win_map: *mut CSiftColDeltaPartMap = ptr::null_mut();
-            let st3 = sift_rs_col_delta_part_map_take(c, part_gen, win_hi, &mut win_map, &mut eb);
+            let st3 = sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_col_delta_part_map_take(c, part_gen, win_hi, &mut win_map)
+            });
             sift_col_delta_collector_free(c);
             if st3 != SiftStatus::Ok {
                 return Err(host_err(st3, &eb));

@@ -196,8 +196,7 @@ fn same_bytes(
         // SAFETY: wraps `src->read` in `SIFT_HOST_TRY`.
         unsafe { sift_r3_tier_src_read_try(src, off, n, want.as_mut_ptr().cast(), eb) }
     })?;
-    let mut rc = SIFT_TIER_OK;
-    crate::guard::host_try(|eb| {
+    let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
         // SAFETY: wraps `be->ops->get` in `SIFT_HOST_TRY`.
         unsafe {
             sift_r3_be_get_try(
@@ -207,7 +206,7 @@ fn same_bytes(
                 n,
                 got.as_mut_ptr().cast(),
                 tier_err,
-                &mut rc,
+                output,
                 eb,
             )
         }
@@ -383,10 +382,9 @@ fn head_tier_obj(
         len: 0,
         etag: [0; 64],
     };
-    let mut rc = SIFT_TIER_OK;
-    crate::guard::host_try(|eb| {
+    let rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
         // SAFETY: wraps `be->ops->head` in `SIFT_HOST_TRY`.
-        unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err, &mut rc, eb) }
+        unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err, output, eb) }
     })?;
     Ok((rc, info))
 }
@@ -508,8 +506,7 @@ pub unsafe fn sift_rs_tier_upload_opts(
         let hex = hex_encode(&sha);
         hex_buf[..64].copy_from_slice(hex.as_bytes());
     }
-    let mut rc = SIFT_TIER_OK;
-    crate::guard::host_try(|eb| {
+    let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
         // SAFETY: wraps `be->ops->{multipart,put}` in `SIFT_HOST_TRY`.
         unsafe {
             sift_r3_be_upload_try(
@@ -522,7 +519,7 @@ pub unsafe fn sift_rs_tier_upload_opts(
                 sha.as_mut_ptr(),
                 &mut info,
                 tier_err,
-                &mut rc,
+                output,
                 eb,
             )
         }
@@ -589,10 +586,9 @@ pub unsafe fn sift_rs_tier_check_object(
         len: 0,
         etag: [0; 64],
     };
-    let mut rc = SIFT_TIER_OK;
-    crate::guard::host_try(|eb| {
+    let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
         // SAFETY: wraps `be->ops->head` in `SIFT_HOST_TRY`.
-        unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err, &mut rc, eb) }
+        unsafe { sift_r3_be_head_try(be, key, &mut info, tier_err, output, eb) }
     })?;
     if rc != SIFT_TIER_OK {
         // SAFETY: `rc_out` is writable.

@@ -311,13 +311,13 @@ fn shared_codecs_deserialize_impl(
                 let raw = scope_alloc(rl as usize, false)?.cast::<u8>();
                 rd_bytes(&mut p, end, raw, rl as usize)?;
                 let mut cb: *mut c_void = ptr::null_mut();
-                let mut cdict: *mut c_void = ptr::null_mut();
-                crate::guard::host_try(|eb| {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        sift_r3_p1_cdict_in(cx, raw.cast(), rl as usize, &mut cb, &mut cdict, eb)
-                    }
-                })?;
+                let cdict: *mut c_void =
+                    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                        unsafe {
+                            sift_r3_p1_cdict_in(cx, raw.cast(), rl as usize, &mut cb, output, eb)
+                        }
+                    })?;
                 if !cdict.is_null() {
                     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                     unsafe {

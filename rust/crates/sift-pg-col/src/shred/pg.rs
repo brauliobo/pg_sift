@@ -4,7 +4,6 @@
 //! conversion, and native PostgreSQL array shredding in Rust; all PostgreSQL
 //! iterator/Numeric/Array API calls go through `SIFT_HOST_TRY`-guarded hooks.
 
-use crate::guard::host_try;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
@@ -160,10 +159,9 @@ unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), Sif
         // SAFETY: `sh` is valid.
         unsafe { shred_value_f64_impl(sh, f) }
     } else if ty == SIFT_SHRED_FLOAT8 {
-        let mut f = 0.0f64;
-        crate::guard::host_try(|eb| {
+        let f = sift_pg_base::guard::host_out(0.0f64, |output, eb| {
             // SAFETY: `sift_r3_numeric_float8` wraps `numeric_float8_no_overflow`.
-            unsafe { sift_r3_numeric_float8(num, &mut f, eb) }
+            unsafe { sift_r3_numeric_float8(num, output, eb) }
         })?;
         let mut i = 0i64;
         if !f.is_finite()
@@ -196,10 +194,9 @@ unsafe fn walk_number(sh: *mut CSiftShred, num: *const c_void) -> Result<(), Sif
 }
 
 unsafe fn walk_number_text(sh: *mut CSiftShred, num: *const c_void) -> Result<(), SiftError> {
-    let mut text: *mut c_char = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let text: *mut c_char = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: `sift_r3_numeric_out` wraps `numeric_out`.
-        unsafe { sift_r3_numeric_out(num, &mut text, eb) }
+        unsafe { sift_r3_numeric_out(num, output, eb) }
     })?;
     // SAFETY: `text` is a NUL-terminated palloc'd C string.
     let len = unsafe { CStr::from_ptr(text).to_bytes().len() as c_int };
@@ -228,8 +225,7 @@ unsafe fn lookup_members(
             ptr: ptr::null(),
             len: 0,
         };
-        let mut found = false;
-        crate::guard::host_try(|eb| {
+        let found = sift_pg_base::guard::host_out(false, |output, eb| {
             // SAFETY: `jbv_buf` has 64 bytes of aligned scratch for `JsonbValue`.
             unsafe {
                 sift_r3_jb_get_key(
@@ -238,7 +234,7 @@ unsafe fn lookup_members(
                     len,
                     jbv_buf.as_mut_ptr().cast(),
                     &mut val,
-                    &mut found,
+                    output,
                     eb,
                 )
             }
@@ -258,10 +254,9 @@ struct JbIterGuard(*mut c_void);
 
 impl JbIterGuard {
     fn open(c: *const c_void) -> Result<Self, SiftError> {
-        let mut it: *mut c_void = ptr::null_mut();
-        crate::guard::host_try(|eb| {
+        let it: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             // SAFETY: initializes `JsonbIterator` for container `c`.
-            unsafe { sift_r3_jb_iter_init(c, &mut it, eb) }
+            unsafe { sift_r3_jb_iter_init(c, output, eb) }
         })?;
         Ok(Self(it))
     }
@@ -271,12 +266,10 @@ impl JbIterGuard {
         buf: &mut [u64; JBV_SCRATCH_WORDS],
         val: &mut CR3JsonbVal,
     ) -> Result<c_int, SiftError> {
-        let mut tok = 0;
-        crate::guard::host_try(|eb| {
+        sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: advances `JsonbIterator` into caller scratch buffer.
-            unsafe { sift_r3_jb_iter_next(&mut self.0, buf.as_mut_ptr().cast(), val, &mut tok, eb) }
-        })?;
-        Ok(tok)
+            unsafe { sift_r3_jb_iter_next(&mut self.0, buf.as_mut_ptr().cast(), val, output, eb) }
+        })
     }
 
     fn disarm(&mut self) {
@@ -525,10 +518,9 @@ pub unsafe fn sift_rs_shred_array(
                     str_len: 0,
                     str_free_ptr: ptr::null_mut(),
                 };
-                let mut has_next = false;
                 // SAFETY: reads next array element via PG `array_iterate`.
-                host_try(|eb| unsafe {
-                    sift_r3_arr_iter_next(it, elem_oid, &mut elem, &mut has_next, eb)
+                let has_next = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+                    sift_r3_arr_iter_next(it, elem_oid, &mut elem, output, eb)
                 })?;
                 if !has_next {
                     break;
@@ -545,9 +537,11 @@ pub unsafe fn sift_rs_shred_array(
                             && (*(*(*sh).spec).cols.add(col as usize)).ty == SIFT_SHRED_ASTEXT
                     };
                     if is_astext {
-                        let mut text: *mut c_char = ptr::null_mut();
                         // SAFETY: formats `elem.ival` via `int8out`.
-                        host_try(|eb| unsafe { sift_r3_int8_out(elem.ival, &mut text, eb) })?;
+                        let text: *mut c_char =
+                            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                                sift_r3_int8_out(elem.ival, output, eb)
+                            })?;
                         // SAFETY: `text` is a NUL-terminated palloc'd string.
                         let len = unsafe { CStr::from_ptr(text).to_bytes().len() as c_int };
                         // SAFETY: shreds formatted number and frees `text`.

@@ -381,33 +381,30 @@ impl RsDoc {
 ///
 /// # Safety
 /// `a` and `out_doc` must be valid; `text` must hold `len` readable bytes.
-pub unsafe extern "C" fn sift_rs_doc_open(
+pub unsafe fn sift_rs_doc_open(
     a: *mut RsAnalyzer,
     text: *const c_char,
     len: c_int,
     lim: *const SiftBm25Limits,
     out_doc: *mut *mut RsDoc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `a`.
-        let an = unsafe { a.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
-            msg: "sift_doc_open: null analyzer".to_owned(),
-        })?;
-        if out_doc.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_doc_open: null output".to_owned(),
-            });
-        }
-        // SAFETY: `lim` is null or valid.
-        let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
-        // SAFETY: caller guarantees `text` holds `len` readable bytes.
-        let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
-        let doc = RsDoc::open(an, src, limits)?;
-        // SAFETY: `out_doc` validated non-null above.
-        unsafe { *out_doc = Box::into_raw(Box::new(doc)) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `a`.
+    let an = unsafe { a.as_ref() }.ok_or_else(|| SiftError::InvalidParam {
+        msg: "sift_doc_open: null analyzer".to_owned(),
+    })?;
+    if out_doc.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_doc_open: null output".to_owned(),
+        });
+    }
+    // SAFETY: `lim` is null or valid.
+    let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
+    // SAFETY: caller guarantees `text` holds `len` readable bytes.
+    let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
+    let doc = RsDoc::open(an, src, limits)?;
+    // SAFETY: `out_doc` validated non-null above.
+    unsafe { *out_doc = Box::into_raw(Box::new(doc)) };
+    Ok(())
 }
 
 /// Drops a `RsDoc` when its owning `CurrentMemoryContext` resets or deletes.
@@ -664,51 +661,48 @@ pub unsafe extern "C" fn sift_rs_doc_recheck(
 ///
 /// # Safety
 /// `q`, `a`, and `out_match` must be valid; `text` must hold `len` readable bytes.
-pub unsafe extern "C" fn sift_rs_query_match_doc(
+pub unsafe fn sift_rs_query_match_doc(
     q: *const SiftQuery,
     a: *mut RsAnalyzer,
     text: *const c_char,
     len: c_int,
     lim: *const SiftBm25Limits,
     out_match: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid `q` and `a`.
-        let (Some(cq), Some(an)) = (unsafe { q.as_ref() }, unsafe { a.as_ref() }) else {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_query_match_doc: null argument".to_owned(),
-            });
-        };
-        if cq.root.is_null() {
-            if !out_match.is_null() {
-                // SAFETY: caller guarantees `out_match` is writable.
-                unsafe { *out_match = false };
-            }
-            return Ok(());
-        }
-        // SAFETY: `cq.root` is valid.
-        let root = unsafe { &*cq.root };
-        if u32_to_qkind(root.kind) == QKind::Nothing {
-            if !out_match.is_null() {
-                // SAFETY: caller guarantees `out_match` is writable.
-                unsafe { *out_match = false };
-            }
-            return Ok(());
-        }
-        // SAFETY: `lim` is null or valid.
-        let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
-        // SAFETY: caller guarantees `text` holds `len` readable bytes.
-        let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
-        let mut doc = RsDoc::open(an, src, limits)?;
-        let m = doc.eval_node(
-            root,
-            (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES),
-        )?;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid `q` and `a`.
+    let (Some(cq), Some(an)) = (unsafe { q.as_ref() }, unsafe { a.as_ref() }) else {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_query_match_doc: null argument".to_owned(),
+        });
+    };
+    if cq.root.is_null() {
         if !out_match.is_null() {
             // SAFETY: caller guarantees `out_match` is writable.
-            unsafe { *out_match = m };
+            unsafe { *out_match = false };
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    // SAFETY: `cq.root` is valid.
+    let root = unsafe { &*cq.root };
+    if u32_to_qkind(root.kind) == QKind::Nothing {
+        if !out_match.is_null() {
+            // SAFETY: caller guarantees `out_match` is writable.
+            unsafe { *out_match = false };
+        }
+        return Ok(());
+    }
+    // SAFETY: `lim` is null or valid.
+    let limits = unsafe { lim.as_ref() }.copied().unwrap_or_default();
+    // SAFETY: caller guarantees `text` holds `len` readable bytes.
+    let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
+    let mut doc = RsDoc::open(an, src, limits)?;
+    let m = doc.eval_node(
+        root,
+        (limits.term_bytes.max(1) as usize).min(SIFT_MAX_TERM_BYTES),
+    )?;
+    if !out_match.is_null() {
+        // SAFETY: caller guarantees `out_match` is writable.
+        unsafe { *out_match = m };
+    }
+    Ok(())
 }

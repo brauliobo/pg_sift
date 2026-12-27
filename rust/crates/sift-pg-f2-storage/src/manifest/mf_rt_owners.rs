@@ -163,8 +163,10 @@ impl OwnerSpillHost for RsOwnerSpill {
 }
 
 pub(crate) fn require_owners_inner(rel: *mut HostRel) -> Result<(), SiftError> {
-    let mut meta = SiftColMetaPageData::default();
-    host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
+    let meta =
+        sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
+            sift_f2_pg_col_meta_read_try(rel, output, eb)
+        })?;
     if (meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) == 0 {
         let is_idx = unsafe { sift_f2_pg_rel_is_index(rel) };
         return Err(SiftError::Unsupported {

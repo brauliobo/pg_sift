@@ -10,7 +10,6 @@ use sift_host::SiftError;
 
 use crate::c_host::sift_host_check_interrupts;
 use crate::f2::manifest::col_delta_types::CSiftColDeltaPatch;
-use crate::ffi_guard;
 
 use super::super::col_delta_core::{
     CSiftColDeltaChain, CSiftColDeltaPageData, cd_att_bit, cd_part_bit, sift_col_delta_chain_free,
@@ -586,24 +585,19 @@ unsafe fn part_map_take_inner(
     Ok(m)
 }
 
-/// FFI entrypoint for `sift_col_delta_part_map_take`.
-///
 /// # Safety
 /// `c` and `out` must be valid; `err` valid or null.
-pub unsafe extern "C" fn sift_rs_col_delta_part_map_take(
+pub unsafe fn sift_rs_col_delta_part_map_take(
     c: *mut CSiftColDeltaCollector,
     part_gen: u64,
     ngranules: u32,
     out: *mut *mut CSiftColDeltaPartMap,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let m = unsafe { part_map_take_inner(&mut *c, part_gen, ngranules)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = m };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let m = unsafe { part_map_take_inner(&mut *c, part_gen, ngranules)? };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = m };
+    Ok(())
 }
 
 unsafe fn alloc_collector_in_current_cx() -> Result<*mut CSiftColDeltaCollector, SiftError> {

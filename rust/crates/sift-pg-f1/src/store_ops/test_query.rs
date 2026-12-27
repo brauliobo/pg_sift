@@ -313,7 +313,7 @@ fn select_unit(
 /// # Safety
 /// All pointers must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_test_col_tids(
+pub unsafe fn sift_rs_test_col_tids(
     rsi: *mut c_void,
     src: *mut c_void,
     top: *const SiftColPredC,
@@ -323,62 +323,59 @@ pub unsafe extern "C" fn sift_rs_test_col_tids(
     flags: c_int,
     sb_shift: u32,
     cbs: *const QueryTestCbs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cb = unsafe { &*cbs };
-        let chunk = if (flags >> 8) != 0 {
-            (flags >> 8) as u32
-        } else {
-            128
-        };
-        let mut n: u32 = 0;
-        let keys = unsafe { sift_col_point_tids(src, &mut n) };
-        let emit_keys = |ks: &[u64]| -> Result<(), SiftError> {
-            for &k in ks {
-                let blk = (k >> 16) as u32;
-                let off = (k & 0xffff) as u16;
-                qt_put_tid(rsi, blk, off, (blk >> sb_shift) as i32)?;
-            }
-            Ok(())
-        };
-        if n > 0 && !keys.is_null() {
-            emit_keys(unsafe { core::slice::from_raw_parts(keys, n as usize) })?;
-        }
-        if (flags & TEST_POINT_LAZY) != 0 {
-            let mut lazy = vec![0u64; chunk as usize];
-            loop {
-                let m: u32 = sift_pg_base::guard::result_out(0, |output| unsafe {
-                    sift_rs_col_point_next(src, lazy.as_mut_ptr(), chunk, output)
-                })?;
-                if m == 0 {
-                    break;
-                }
-                emit_keys(&lazy[..m as usize])?;
-            }
-        }
-        let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
-        while next_unit(src, &mut unit, cb)? {
-            let mut sel: SiftColSelC = unsafe { MaybeUninit::zeroed().assume_init() };
-            if !select_unit(&unit, top, ntop, grp, ngrp, flags, &mut sel)? {
-                continue;
-            }
-            let mut tids = vec![
-                CItemPointerData {
-                    bi_hi: 0,
-                    bi_lo: 0,
-                    ip_posid: 0
-                };
-                sel.count as usize
-            ];
-            host_try(|eb| unsafe { sift_rs_col_tids(&unit, &sel, tids.as_mut_ptr(), eb) })?;
-            for t in &tids {
-                let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
-                qt_put_tid(rsi, blk, t.ip_posid, unit.sb as i32)?;
-            }
+) -> Result<(), sift_host::SiftError> {
+    let cb = unsafe { &*cbs };
+    let chunk = if (flags >> 8) != 0 {
+        (flags >> 8) as u32
+    } else {
+        128
+    };
+    let mut n: u32 = 0;
+    let keys = unsafe { sift_col_point_tids(src, &mut n) };
+    let emit_keys = |ks: &[u64]| -> Result<(), SiftError> {
+        for &k in ks {
+            let blk = (k >> 16) as u32;
+            let off = (k & 0xffff) as u16;
+            qt_put_tid(rsi, blk, off, (blk >> sb_shift) as i32)?;
         }
         Ok(())
-    })
+    };
+    if n > 0 && !keys.is_null() {
+        emit_keys(unsafe { core::slice::from_raw_parts(keys, n as usize) })?;
+    }
+    if (flags & TEST_POINT_LAZY) != 0 {
+        let mut lazy = vec![0u64; chunk as usize];
+        loop {
+            let m: u32 = sift_pg_base::guard::result_out(0, |output| unsafe {
+                sift_rs_col_point_next(src, lazy.as_mut_ptr(), chunk, output)
+            })?;
+            if m == 0 {
+                break;
+            }
+            emit_keys(&lazy[..m as usize])?;
+        }
+    }
+    let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
+    while next_unit(src, &mut unit, cb)? {
+        let mut sel: SiftColSelC = unsafe { MaybeUninit::zeroed().assume_init() };
+        if !select_unit(&unit, top, ntop, grp, ngrp, flags, &mut sel)? {
+            continue;
+        }
+        let mut tids = vec![
+            CItemPointerData {
+                bi_hi: 0,
+                bi_lo: 0,
+                ip_posid: 0
+            };
+            sel.count as usize
+        ];
+        host_try(|eb| unsafe { sift_rs_col_tids(&unit, &sel, tids.as_mut_ptr(), eb) })?;
+        for t in &tids {
+            let blk = (u32::from(t.bi_hi) << 16) | u32::from(t.bi_lo);
+            qt_put_tid(rsi, blk, t.ip_posid, unit.sb as i32)?;
+        }
+    }
+    Ok(())
 }
 
 /// Rust implementation of `sift_test_col_zones`.
@@ -396,8 +393,10 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
         let cb = unsafe { &*cbs };
         let mut unit: SiftColUnitC = unsafe { MaybeUninit::zeroed().assume_init() };
         while next_unit(src, &mut unit, cb)? {
-            let mut z: SiftColZoneC = unsafe { MaybeUninit::zeroed().assume_init() };
-            host_try(|eb| unsafe { sift_rs_col_zone(&unit, leaf, &mut z, eb) })?;
+            let z: SiftColZoneC = host_out(
+                unsafe { MaybeUninit::zeroed().assume_init() },
+                |output, eb| unsafe { sift_rs_col_zone(&unit, leaf, output, eb) },
+            )?;
             let exact = host_out(false, |output, err| unsafe {
                 sift_rs_col_unit_allvisible(&unit, output, err)
             })?;
@@ -598,7 +597,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zone_flags(
             let mut flagged = false;
             for col in 0..ncols {
                 let mut z: SiftCZoneC = unsafe { MaybeUninit::zeroed().assume_init() };
-                host_try(|eb| unsafe { sift_rs_cseg_zone(seg, col, u, &mut z, eb) })?;
+                unsafe { sift_rs_cseg_zone(seg, col, u, &mut z) }?;
                 if (z.flags & SIFT_COLZ_JNULL) != 0 {
                     flagged = true;
                 }

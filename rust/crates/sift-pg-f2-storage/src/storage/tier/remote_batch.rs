@@ -53,8 +53,7 @@ fn verify_batch(
         };
     }
     let mut stage = CTierReadStage::default();
-    let mut rc = SIFT_TIER_OK;
-    crate::guard::host_try(|eb| {
+    let mut rc = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
         // SAFETY: wraps `sift_tier_cache_read_batch_staged` in `SIFT_HOST_TRY`.
         unsafe {
             sift_r3_cache_read_batch_staged_try(
@@ -66,7 +65,7 @@ fn verify_batch(
                 spans.len() as c_int,
                 &mut stage,
                 tier_err,
-                &mut rc,
+                output,
                 eb,
             )
         }
@@ -213,8 +212,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                 return Ok(());
             }
             let mut handled = false;
-            let mut pst = SIFT_TIER_OK;
-            crate::guard::host_try(|eb| {
+            let pst = sift_pg_base::guard::host_out(SIFT_TIER_OK, |output, eb| {
                 // SAFETY: wraps `sift_tier_pf_read` in `SIFT_HOST_TRY`.
                 unsafe {
                     sift_r3_pf_read_try(
@@ -224,7 +222,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                         dst_u8.add(q.dst_off as usize).cast(),
                         &mut handled,
                         tier_err,
-                        &mut pst,
+                        output,
                         eb,
                     )
                 }

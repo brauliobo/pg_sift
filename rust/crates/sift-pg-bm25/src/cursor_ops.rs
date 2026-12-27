@@ -755,106 +755,94 @@ pub unsafe extern "C" fn sift_rs_cur_seek_eq(
 /// Drives `sift_cur_peek_gid`.
 ///
 /// # Safety
-/// `ops`, `c`, `out_gid`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_cur_peek_gid(
+/// `ops`, `c`, `out_gid` must be valid.
+pub unsafe fn sift_rs_cur_peek_gid(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     target: u32,
     out_gid: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ops` is valid.
-        let ops_v = unsafe { *ops };
-        let mut host = FfiCurHost {
-            ops: ops_v,
-            tids_out: ptr::null_mut(),
-        };
-        let gid = peek_gid_lim(&mut host, c as usize, target, u32::MAX).map_err(SiftError::from)?;
-        // SAFETY: `out_gid` is writable.
-        unsafe { *out_gid = gid };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ops` is valid.
+    let ops_v = unsafe { *ops };
+    let mut host = FfiCurHost {
+        ops: ops_v,
+        tids_out: ptr::null_mut(),
+    };
+    let gid = peek_gid_lim(&mut host, c as usize, target, u32::MAX).map_err(SiftError::from)?;
+    // SAFETY: `out_gid` is writable.
+    unsafe { *out_gid = gid };
+    Ok(())
 }
 
 /// Drives `sift_cur_peek_pages`.
 ///
 /// # Safety
-/// `ops`, `c`, `pages_out[..4]`, `out_ok`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_cur_peek_pages(
+/// `ops`, `c`, `pages_out[..4]`, `out_ok` must be valid.
+pub unsafe fn sift_rs_cur_peek_pages(
     ops: *const SiftCurHostOps,
     c: *const SiftCur,
     pages_out: *mut u64,
     out_ok: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ops` is valid.
-        let ops_v = unsafe { *ops };
-        let mut host = FfiCurHost {
-            ops: ops_v,
-            tids_out: ptr::null_mut(),
-        };
-        let res = host.gr_peek_pages(c as usize).map_err(SiftError::from)?;
-        // SAFETY: `pages_out[..4]` and `out_ok` are writable.
-        unsafe {
-            match res {
-                Some(pages) => {
-                    ptr::copy_nonoverlapping(pages.as_ptr(), pages_out, 4);
-                    *out_ok = 1;
-                }
-                None => *out_ok = 0,
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ops` is valid.
+    let ops_v = unsafe { *ops };
+    let mut host = FfiCurHost {
+        ops: ops_v,
+        tids_out: ptr::null_mut(),
+    };
+    let res = host.gr_peek_pages(c as usize).map_err(SiftError::from)?;
+    // SAFETY: `pages_out[..4]` and `out_ok` are writable.
+    unsafe {
+        match res {
+            Some(pages) => {
+                ptr::copy_nonoverlapping(pages.as_ptr(), pages_out, 4);
+                *out_ok = 1;
             }
+            None => *out_ok = 0,
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Drives `sift_cur_count`.
 ///
 /// # Safety
-/// `ops`, `c`, `out_cnt`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_cur_count(
+/// `ops`, `c`, `out_cnt` must be valid.
+pub unsafe fn sift_rs_cur_count(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     out_cnt: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ops` is valid.
-        let ops_v = unsafe { *ops };
-        let mut host = FfiCurHost {
-            ops: ops_v,
-            tids_out: ptr::null_mut(),
-        };
-        let total = cur_count(&mut host, c as usize).map_err(SiftError::from)?;
-        // SAFETY: `out_cnt` is writable.
-        unsafe { *out_cnt = total };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ops` is valid.
+    let ops_v = unsafe { *ops };
+    let mut host = FfiCurHost {
+        ops: ops_v,
+        tids_out: ptr::null_mut(),
+    };
+    let total = cur_count(&mut host, c as usize).map_err(SiftError::from)?;
+    // SAFETY: `out_cnt` is writable.
+    unsafe { *out_cnt = total };
+    Ok(())
 }
 
 /// Drives `sift_tids`.
 ///
 /// # Safety
-/// `ops`, `c`, `out_tids`, `out_n`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_cur_tids(
+/// `ops`, `c`, `out_tids`, `out_n` must be valid.
+pub unsafe fn sift_rs_cur_tids(
     ops: *const SiftCurHostOps,
     c: *mut SiftCur,
     out_tids: *mut u64,
     out_n: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ops` is valid.
-        let ops_v = unsafe { *ops };
-        let mut host = FfiCurHost {
-            ops: ops_v,
-            tids_out: out_tids,
-        };
-        let n = cur_tids(&mut host, c as usize).map_err(SiftError::from)?;
-        // SAFETY: `out_n` is writable.
-        unsafe { *out_n = n };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ops` is valid.
+    let ops_v = unsafe { *ops };
+    let mut host = FfiCurHost {
+        ops: ops_v,
+        tids_out: out_tids,
+    };
+    let n = cur_tids(&mut host, c as usize).map_err(SiftError::from)?;
+    // SAFETY: `out_n` is writable.
+    unsafe { *out_n = n };
+    Ok(())
 }

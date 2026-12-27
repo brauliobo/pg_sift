@@ -201,22 +201,18 @@ pub(crate) unsafe fn sift_rs_frame_strs(
     off: *mut *mut u32,
     bytes: *mut *mut c_char,
     cnt_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c` is valid.
-        let (blob, blen, cnt) = unsafe { frame_str_blob(&*c, f)? };
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: decodes string block for frame `f`.
-        let st =
-            unsafe { sift_f2d_gran_cc_decode_strs_dict_try(blob, blen, cnt, off, bytes, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        // SAFETY: `cnt_out` is writable.
-        unsafe { *cnt_out = cnt };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `c` is valid.
+    let (blob, blen, cnt) = unsafe { frame_str_blob(&*c, f)? };
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: decodes string block for frame `f`.
+    let st = unsafe { sift_f2d_gran_cc_decode_strs_dict_try(blob, blen, cnt, off, bytes, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    // SAFETY: `cnt_out` is writable.
+    unsafe { *cnt_out = cnt };
+    Ok(())
 }
 
 /// # Safety
@@ -328,8 +324,11 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
             let mut fcnt: c_int = 0;
             let mut eb = SiftErrBuf::zeroed();
             // SAFETY: decodes string frame `frame`.
-            let st =
-                unsafe { sift_rs_frame_strs(c, frame, &mut off, &mut bytes, &mut fcnt, &mut eb) };
+            let st = unsafe {
+                sift_pg_base::guard::run_ffi(&mut eb, || {
+                    sift_rs_frame_strs(c, frame, &mut off, &mut bytes, &mut fcnt)
+                })
+            };
             if st != SiftStatus::Ok {
                 return Err(err_from_buf(st, &eb));
             }
@@ -717,12 +716,9 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
             } else {
                 cntu
             };
-            let mut cc: *mut c_void = ptr::null_mut();
-            crate::guard::host_try(|eb| {
+            let cc: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 // SAFETY: opens frame CC blob.
-                unsafe {
-                    sift_f2d_gran_cc_blob_open_try(p.cast::<c_char>(), len, cntu, &mut cc, eb)
-                }
+                unsafe { sift_f2d_gran_cc_blob_open_try(p.cast::<c_char>(), len, cntu, output, eb) }
             })?;
             let live_ptr = if live.is_null() {
                 ptr::null()

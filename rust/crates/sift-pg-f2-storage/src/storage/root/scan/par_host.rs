@@ -241,7 +241,7 @@ where
         cdview_len: size_of::<u64>() as u32,
     };
     if !in_rec && unsafe { sift_stage_has_pending(rel) } {
-        host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
+        unsafe { sift_r3_stage_flush(rel) }?;
     }
     let mut chunks = StagedChunks::new();
     host_try(|eb| unsafe {
@@ -464,6 +464,30 @@ struct ParPlanAcc {
     router: *const c_void,
 }
 
+impl PreparedScan {
+    unsafe fn prepare(scan: *mut c_void) -> Result<Self, SiftError> {
+        sift_pg_base::guard::host_out(Self::default(), |out, eb| unsafe {
+            f2e_parallel_prepare(scan, out, eb)
+        })
+    }
+
+    fn accumulator(&self, shared_si: *mut c_void, capacity: usize) -> ParPlanAcc {
+        ParPlanAcc {
+            refs: Vec::with_capacity(capacity),
+            stream: ptr::null_mut(),
+            shared_si,
+            last_cd_part_id: 0,
+            last_cd_off: 0,
+            heard_xmin: self.heard_xmin,
+            f: self.f,
+            scan_s: self.scan_s,
+            npreds: self.npreds,
+            union_keys: self.union_keys,
+            router: self.router,
+        }
+    }
+}
+
 impl ParPlanAcc {
     unsafe fn add(&mut self, r: &CSiftParPartRef) -> Result<(), SiftError> {
         if !self.stream.is_null() {
@@ -656,18 +680,12 @@ pub(super) unsafe fn par_plan_build_rs(
             cdview: ptr::null_mut(),
             cdview_bytes: 0,
         };
-        let mut prepared = PreparedScan::default();
-        host_try(|eb| f2e_parallel_prepare(scan, &mut prepared, eb))?;
+        let prepared = PreparedScan::prepare(scan)?;
         let PreparedScan {
             irel,
             snap,
             scan_s,
-            f,
-            router,
             possible,
-            union_keys,
-            npreds,
-            heard_xmin,
             recovery,
             ..
         } = prepared;
@@ -676,7 +694,7 @@ pub(super) unsafe fn par_plan_build_rs(
         }
 
         if !recovery && sift_stage_has_pending(irel.cast()) {
-            host_try(|eb| sift_r3_stage_flush(irel.cast(), eb))?;
+            sift_r3_stage_flush(irel.cast())?;
         }
         let mut ns: c_int = 0;
         let mut staged: *mut u64 = ptr::null_mut();
@@ -702,25 +720,14 @@ pub(super) unsafe fn par_plan_build_rs(
         }
         wr?;
 
-        let mut acc = ParPlanAcc {
-            refs: Vec::with_capacity(units.len().max(16)),
-            stream: ptr::null_mut(),
-            shared_si,
-            last_cd_part_id: 0,
-            last_cd_off: 0,
-            heard_xmin,
-            f,
-            scan_s,
-            npreds,
-            union_keys,
-            router,
-        };
+        let mut acc = prepared.accumulator(shared_si, units.len().max(16));
         for u in &units {
             acc.plan_unit(irel.cast(), &u.e, &u.tv, u.ver, u.d.as_ref())?;
         }
         let mut data_out = ptr::null_mut();
-        let mut words = 0;
-        host_try(|eb| f2e_parallel_finish(shared_si, &mut data_out, &mut words, eb))?;
+        let words = sift_pg_base::guard::host_out(0, |output, eb| {
+            f2e_parallel_finish(shared_si, &mut data_out, output, eb)
+        })?;
         out.staged_dead = data_out.cast();
         out.nstaged = words;
         if !acc.refs.is_empty() {
@@ -743,18 +750,12 @@ pub(super) unsafe fn par_plan_stream_rs(
     peak_out: *mut usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut prepared = PreparedScan::default();
-        host_try(|eb| f2e_parallel_prepare(scan, &mut prepared, eb))?;
+        let prepared = PreparedScan::prepare(scan)?;
         let PreparedScan {
             irel,
             snap,
             scan_s,
-            f,
-            router,
             possible,
-            union_keys,
-            npreds,
-            heard_xmin,
             keys,
             time,
             survey,
@@ -765,19 +766,7 @@ pub(super) unsafe fn par_plan_stream_rs(
             return Ok(());
         }
 
-        let mut acc = ParPlanAcc {
-            refs: Vec::new(),
-            stream: ptr::null_mut(),
-            shared_si: ptr::null_mut(),
-            last_cd_part_id: 0,
-            last_cd_off: 0,
-            heard_xmin,
-            f,
-            scan_s,
-            npreds,
-            union_keys,
-            router,
-        };
+        let mut acc = prepared.accumulator(ptr::null_mut(), 0);
         let min_bytes = super::par::sift_f2_plan_window();
         let peak = stream_parts_inner(
             irel.cast(),
@@ -812,8 +801,7 @@ pub(super) unsafe fn par_plan_stream_rs(
                 } else if survey {
                     return Ok(());
                 }
-                let mut wanted = false;
-                host_try(|eb| {
+                let wanted = sift_pg_base::guard::host_out(false, |output, eb| {
                     f2e_parallel_wanted(
                         irel.cast(),
                         scan_s,
@@ -822,7 +810,7 @@ pub(super) unsafe fn par_plan_stream_rs(
                         d.map_or(ptr::null_mut(), |desc| {
                             ptr::from_ref(desc).cast_mut().cast()
                         }),
-                        &mut wanted,
+                        output,
                         eb,
                     )
                 })?;

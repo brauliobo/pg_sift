@@ -619,33 +619,28 @@ pub(crate) unsafe fn sift_rs_cseg_rollup_bytes(
     Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_dim_cube`.
-///
 /// # Safety
-/// `seg`, `len`, `out`, and `err` must be valid pointers.
-pub(crate) unsafe extern "C" fn sift_rs_cseg_dim_cube(
+/// `seg`, `len`, `out` must be valid pointers.
+pub(crate) unsafe fn sift_rs_cseg_dim_cube(
     seg: *mut SiftColSegmentC,
     u: u32,
     dim: c_int,
     len: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg.schema` is valid.
-        let list = unsafe { (*(*(*seg).schema).cols.add(dim as usize)).parent };
-        // SAFETY: routes to cube or element rollup.
-        let p = if list < 0 {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_cube_impl`.
-            unsafe { cseg_cube_impl(seg, u, len)? }
-        } else {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_rollup_impl`.
-            unsafe { cseg_rollup_impl(seg, u, list.into(), len)? }
-        };
-        // SAFETY: `out` is valid.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg.schema` is valid.
+    let list = unsafe { (*(*(*seg).schema).cols.add(dim as usize)).parent };
+    // SAFETY: routes to cube or element rollup.
+    let p = if list < 0 {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_cube_impl`.
+        unsafe { cseg_cube_impl(seg, u, len)? }
+    } else {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_rollup_impl`.
+        unsafe { cseg_rollup_impl(seg, u, list.into(), len)? }
+    };
+    // SAFETY: `out` is valid.
+    unsafe { *out = p };
+    Ok(())
 }
 
 /// # Safety

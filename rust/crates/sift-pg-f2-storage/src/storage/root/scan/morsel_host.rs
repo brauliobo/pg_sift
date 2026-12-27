@@ -235,8 +235,7 @@ pub(super) unsafe fn par_morsel_run_rs(
             m.desc = r.desc;
             m.part_gen = r.desc.part_gen;
             m.part_id = r.part_id;
-            let mut opened_out = false;
-            crate::guard::host_try(|eb| {
+            let opened_out = sift_pg_base::guard::host_out(false, |output, eb| {
                 f2e_morsel_open(
                     scan,
                     (&raw mut m.desc).cast(),
@@ -248,7 +247,7 @@ pub(super) unsafe fn par_morsel_run_rs(
                     r.part_id as u32,
                     r.manifest_ver,
                     (&raw mut m.pin).cast(),
-                    &mut opened_out,
+                    output,
                     eb,
                 )
             })?;

@@ -276,17 +276,18 @@ pub(crate) unsafe fn dict_add_status(
 ) -> SiftStatus {
     // SAFETY: adds one term entry via Rust dict driver.
     unsafe {
-        sift_rs_dw_add(
-            (*w).rs,
-            w.cast(),
-            &DW_OPS,
-            term,
-            len,
-            info,
-            pg_dict_max((*w).fmt64),
-            dict_block_bytes_limit(),
-            eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_dw_add(
+                (*w).rs,
+                w.cast(),
+                &DW_OPS,
+                term,
+                len,
+                info,
+                pg_dict_max((*w).fmt64),
+                dict_block_bytes_limit(),
+            )
+        })
     }
 }
 
@@ -343,7 +344,7 @@ pub(crate) unsafe fn dict_writer_finish_status(
     let mut root_n: u32 = 0;
     // SAFETY: finishes dict writer and streams dict/dictidx/dictroot/FST to `w->sw`.
     unsafe {
-        crate::try_status!(sift_rs_dw_finish(
+        crate::try_status!(sift_pg_base::guard::run_ffi(eb, || sift_rs_dw_finish(
             (*w).rs,
             w.cast(),
             &DW_OPS,
@@ -353,9 +354,8 @@ pub(crate) unsafe fn dict_writer_finish_status(
             &mut dict_len,
             &mut idx_len,
             &mut root_ptr,
-            &mut root_n,
-            eb,
-        ));
+            &mut root_n
+        )));
         (*hdr).nterms = nterms;
         (*hdr).sections[SIFT_SEC_DICT].off = seg_sw_tell((*w).sw);
         (*hdr).sections[SIFT_SEC_DICT].len = dict_len;

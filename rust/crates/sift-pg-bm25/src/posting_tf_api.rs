@@ -56,21 +56,20 @@ pub unsafe fn sift_post_bmw128_ub(
     unsafe {
         if !(*c).stream.is_null() {
             let mut out: f32 = -1.0;
-            let mut eb = SiftErrBuf::zeroed();
-            let st = sift_rs_ps_bmw128_ub(
-                (*c).stream,
-                c.cast(),
-                &PS_OPS,
-                rank_lo,
-                rank_hi,
-                k1,
-                b,
-                avgdl,
-                w_scale,
-                &mut out,
-                &mut eb,
-            );
-            check_r3(st, &eb);
+            crate::query_api::checked_result(|| {
+                sift_rs_ps_bmw128_ub(
+                    (*c).stream,
+                    c.cast(),
+                    &PS_OPS,
+                    rank_lo,
+                    rank_hi,
+                    k1,
+                    b,
+                    avgdl,
+                    w_scale,
+                    &mut out,
+                )
+            });
             return out;
         }
         let mut blo: u32 = 0;
@@ -164,23 +163,22 @@ unsafe extern "C" fn c_ls_seek_try(
 
 unsafe extern "C" fn list_stream_seek(cur: *mut SiftCur, target: u32) -> *const SiftGrp {
     let mut g: *const SiftGrp = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `cur` is embedded in `CSiftPostingCursor`.
-    let st = unsafe {
-        let c = cursor_from_cur(cur);
-        sift_rs_ps_list_seek(
-            (*c).stream,
-            cur,
-            c.cast(),
-            &PS_OPS,
-            target,
-            Some(c_ls_seek_try),
-            &mut g,
-            &mut eb,
-        )
+    unsafe {
+        crate::query_api::checked_result(|| {
+            let c = cursor_from_cur(cur);
+
+            sift_rs_ps_list_seek(
+                (*c).stream,
+                cur,
+                c.cast(),
+                &PS_OPS,
+                target,
+                Some(c_ls_seek_try),
+                &mut g,
+            )
+        })
     };
-    // SAFETY: zero live `Drop` locals.
-    unsafe { check_r3(st, &eb) };
     g
 }
 
@@ -400,16 +398,9 @@ pub unsafe fn sift_post_group_all_tf1(c: *mut CSiftPostingCursor) -> bool {
         }
         if !(*c).stream.is_null() && !sift_rs_ps_is_list((*c).stream) {
             let mut out = false;
-            let mut eb = SiftErrBuf::zeroed();
-            let st = sift_rs_ps_group_all_tf1(
-                (*c).stream,
-                c.cast(),
-                &PS_OPS,
-                (*c).cur.u.gr.i,
-                &mut out,
-                &mut eb,
-            );
-            check_r3(st, &eb);
+            crate::query_api::checked_result(|| {
+                sift_rs_ps_group_all_tf1((*c).stream, c.cast(), &PS_OPS, (*c).cur.u.gr.i, &mut out)
+            });
             return out;
         }
         !(*c).gs.is_null()

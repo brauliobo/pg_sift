@@ -196,11 +196,11 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
     if b.n == b.cap {
         let cap = SIFT_LINEAGE_MAX_FOLDED.min(32u32.max(b.cap * 2));
         let bytes = (cap as usize) * size_of::<CSiftLineageFoldedRow>();
-        let mut new_rows: *mut CSiftLineageFoldedRow = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: allocates or repallocs in `b.cx` (or `CurrentMemoryContext`).
-            unsafe { sift_f2b_hook_fold_buf_grow(b.cx, b.rows, bytes, &mut new_rows, eb) }
-        })?;
+        let new_rows: *mut CSiftLineageFoldedRow =
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                // SAFETY: allocates or repallocs in `b.cx` (or `CurrentMemoryContext`).
+                unsafe { sift_f2b_hook_fold_buf_grow(b.cx, b.rows, bytes, output, eb) }
+            })?;
         b.rows = new_rows;
         b.cap = cap;
     }

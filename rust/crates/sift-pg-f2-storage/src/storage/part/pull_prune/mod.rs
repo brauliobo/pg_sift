@@ -221,13 +221,15 @@ pub unsafe fn sift_rs_f2_pull_prune_entry(
         }
         let index = prr.index;
         // SAFETY: `CSiftPartTailView` is a plain-old-data C struct valid when zeroed.
-        let mut tv: CSiftPartTailView = unsafe { core::mem::zeroed() };
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads part tail view under SIFT_HOST_TRY.
-            unsafe {
-                sift_f2d_part_tail_read_try(index, e, ptr::from_mut(&mut tv).cast::<u8>(), eb)
-            }
-        })?;
+        let tv: CSiftPartTailView = sift_pg_base::guard::host_out(
+            unsafe { core::mem::zeroed::<CSiftPartTailView>() },
+            |output, eb| {
+                // SAFETY: reads part tail view under SIFT_HOST_TRY.
+                unsafe {
+                    sift_f2d_part_tail_read_try(index, e, ptr::from_mut(output).cast::<u8>(), eb)
+                }
+            },
+        )?;
         let cd_flags = if tv.has_col_delta {
             tv.col_delta.flags
         } else {

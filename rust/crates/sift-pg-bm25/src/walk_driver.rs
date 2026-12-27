@@ -12,7 +12,6 @@ use sift_bm25::walk_driver::{
 use sift_bm25::walk_verify::BoundHeap;
 use sift_host::SiftError;
 
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::{cb_missing, cb_status_ok};
 use sift_pg_core::bm25_simd::SiftGrp;
@@ -435,9 +434,9 @@ impl FieldDlHost for FdlAdapter {
 /// Allocates a `RsBoundSession` and collects dirty superblocks.
 ///
 /// # Safety
-/// `ops`, `out`, `ndirty_out`, and `err` must be valid.
+/// `ops`, `out`, `ndirty_out` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_lb_collect(
+pub unsafe fn sift_rs_lb_collect(
     ctx: *mut c_void,
     ops: *const SiftLiveBoundsOps,
     max_cand: u32,
@@ -446,29 +445,26 @@ pub unsafe extern "C" fn sift_rs_lb_collect(
     total_dirty_bytes: u64,
     out: *mut *mut RsBoundSession,
     ndirty_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ops` is valid.
-        let ops_v = unsafe { *ops };
-        let mut host = LbAdapter {
-            ctx,
-            ops: ops_v,
-            cur_grp: core::ptr::null(),
-        };
-        let dirty = collect_dirty_sbs(&mut host, nsb_dm, sb_lo, total_dirty_bytes)?;
-        let nd = dirty.len() as u32;
-        let sess = RsBoundSession {
-            dirty,
-            heap: BoundHeap::new(max_cand as usize),
-        };
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *out = Box::into_raw(Box::new(sess));
-            *ndirty_out = nd;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ops` is valid.
+    let ops_v = unsafe { *ops };
+    let mut host = LbAdapter {
+        ctx,
+        ops: ops_v,
+        cur_grp: core::ptr::null(),
+    };
+    let dirty = collect_dirty_sbs(&mut host, nsb_dm, sb_lo, total_dirty_bytes)?;
+    let nd = dirty.len() as u32;
+    let sess = RsBoundSession {
+        dirty,
+        heap: BoundHeap::new(max_cand as usize),
+    };
+    // SAFETY: output pointers are writable.
+    unsafe {
+        *out = Box::into_raw(Box::new(sess));
+        *ndirty_out = nd;
+    }
+    Ok(())
 }
 
 /// Drops a `RsBoundSession`.
@@ -485,27 +481,24 @@ pub unsafe extern "C" fn sift_rs_lb_drop(s: *mut RsBoundSession) {
 /// Processes one term across all dirty superblocks (`bound_term_cb`).
 ///
 /// # Safety
-/// `s`, `ops`, and `err` must be valid.
+/// `s`, `ops` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_lb_term(
+pub unsafe fn sift_rs_lb_term(
     s: *mut RsBoundSession,
     ctx: *mut c_void,
     ops: *const SiftLiveBoundsOps,
     post_off: u64,
     df: u32,
     field: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `s` and `ops` are valid.
-        let (sess, ops_v) = unsafe { (&mut *s, *ops) };
-        let mut host = LbAdapter {
-            ctx,
-            ops: ops_v,
-            cur_grp: core::ptr::null(),
-        };
-        tighten_term_bounds(&mut host, &sess.dirty, post_off, df, field, &mut sess.heap)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `s` and `ops` are valid.
+    let (sess, ops_v) = unsafe { (&mut *s, *ops) };
+    let mut host = LbAdapter {
+        ctx,
+        ops: ops_v,
+        cur_grp: core::ptr::null(),
+    };
+    tighten_term_bounds(&mut host, &sess.dirty, post_off, df, field, &mut sess.heap)
 }
 
 /// Returns number of collected bound override entries.
@@ -541,30 +534,27 @@ pub unsafe extern "C" fn sift_rs_lb_drain(
 /// Computes dead field length sums (`dead_field_sums`).
 ///
 /// # Safety
-/// `ops`, `dead_out[..nf]`, and `err` must be valid.
-pub unsafe extern "C" fn sift_rs_fdl_dead_sums(
+/// `ops`, `dead_out[..nf]` must be valid.
+pub unsafe fn sift_rs_fdl_dead_sums(
     ctx: *mut c_void,
     ops: *const SiftFieldDlOps,
     nf: c_int,
     sb_lo: u32,
     sb_hi: u32,
     dead_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ops` and `dead_out[..nf]` are valid.
-        let (ops_v, dead) = unsafe { (*ops, opt_slice_mut(dead_out, nf.max(0) as usize)) };
-        let mut host = FdlAdapter { ctx, ops: ops_v };
-        compute_dead_field_sums(&mut host, nf.max(0) as usize, sb_lo, sb_hi, dead)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ops` and `dead_out[..nf]` are valid.
+    let (ops_v, dead) = unsafe { (*ops, opt_slice_mut(dead_out, nf.max(0) as usize)) };
+    let mut host = FdlAdapter { ctx, ops: ops_v };
+    compute_dead_field_sums(&mut host, nf.max(0) as usize, sb_lo, sb_hi, dead)
 }
 
 /// Verifies stored field lengths (`sift_seg_verify_fields`).
 ///
 /// # Safety
-/// `ops`, `want`, `stored`, `stored_nz`, and `err` must be valid.
+/// `ops`, `want`, `stored`, `stored_nz` must be valid.
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_rs_fdl_verify(
+pub unsafe fn sift_rs_fdl_verify(
     ctx: *mut c_void,
     ops: *const SiftFieldDlOps,
     nf: c_int,
@@ -574,20 +564,17 @@ pub unsafe extern "C" fn sift_rs_fdl_verify(
     want_len: usize,
     stored: *const u64,
     stored_nz: *const u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nfu = nf.max(0) as usize;
-        // SAFETY: caller provides valid slices and `ops`.
-        let (ops_v, ws, st, snz) = unsafe {
-            (
-                *ops,
-                opt_slice(want, want_len),
-                opt_slice(stored, nfu),
-                opt_slice(stored_nz, nfu),
-            )
-        };
-        let mut host = FdlAdapter { ctx, ops: ops_v };
-        verify_segment_fields(&mut host, nfu, sb_lo, sb_hi, ws, st, snz)
-    })
+) -> Result<(), sift_host::SiftError> {
+    let nfu = nf.max(0) as usize;
+    // SAFETY: caller provides valid slices and `ops`.
+    let (ops_v, ws, st, snz) = unsafe {
+        (
+            *ops,
+            opt_slice(want, want_len),
+            opt_slice(stored, nfu),
+            opt_slice(stored_nz, nfu),
+        )
+    };
+    let mut host = FdlAdapter { ctx, ops: ops_v };
+    verify_segment_fields(&mut host, nfu, sb_lo, sb_hi, ws, st, snz)
 }

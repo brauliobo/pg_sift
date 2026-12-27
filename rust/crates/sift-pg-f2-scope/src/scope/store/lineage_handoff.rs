@@ -145,8 +145,7 @@ unsafe fn build_event_inputs(
             let mut gms = Vec::with_capacity(raw_gms.len());
             for (idx, g) in raw_gms.iter().enumerate() {
                 if holds {
-                    let mut ok = false;
-                    crate::guard::host_try(|eb| {
+                    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
                         // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
                         unsafe {
                             map_holds_cb(
@@ -154,7 +153,7 @@ unsafe fn build_event_inputs(
                                 ev.gran_map.add(idx),
                                 absorbed,
                                 read_bloom,
-                                &mut ok,
+                                output,
                                 eb,
                             )
                         }
@@ -267,10 +266,9 @@ impl V3HandoffHost for PgV3Host {
     fn find_part_dir(&mut self, part_id: u64) -> Result<Option<(u64, V3PartDirEntry)>, SiftError> {
         let mut found = false;
         let mut pidx = 0u64;
-        let mut pdir = CScopePartitionV3::default();
-        crate::guard::host_try(|eb| {
+        let pdir = sift_pg_base::guard::host_out(CScopePartitionV3::default(), |output, eb| {
             // SAFETY: invokes SIFT_HOST_TRY-guarded C callback.
-            unsafe { (self.find_part_cb)(self.old, part_id, &mut found, &mut pidx, &mut pdir, eb) }
+            unsafe { (self.find_part_cb)(self.old, part_id, &mut found, &mut pidx, output, eb) }
         })?;
         if !found {
             return Ok(None);

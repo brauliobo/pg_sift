@@ -238,8 +238,7 @@ pub(super) unsafe fn slab_locate_rs(
             sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), output, eb)
         })?;
         let res = (|| {
-            let mut ok_rd = false;
-            host_try(|eb| {
+            sift_pg_base::guard::host_out(false, |output, eb| {
                 sift_r3_l0_slab_read_full(
                     rel,
                     (*e).part_id,
@@ -251,7 +250,7 @@ pub(super) unsafe fn slab_locate_rs(
                     ptr::null(),
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    &mut ok_rd,
+                    output,
                     eb,
                 )
             })?;
@@ -290,7 +289,7 @@ pub(super) unsafe fn slab_hydrated_rs(
     unsafe {
         run_ffi(err, || {
             if flush_stage && sift_stage_has_pending(rel) {
-                host_try(|eb| sift_r3_stage_flush(rel, eb))?;
+                sift_r3_stage_flush(rel)?;
             }
             let plan_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 f2e_slab_plan(rel, mcxt, match_fn.cast_mut(), arg, output, eb)

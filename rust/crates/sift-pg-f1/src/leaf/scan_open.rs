@@ -70,7 +70,9 @@ pub(crate) unsafe fn cchunk_decode_lane_try(
         SIFT_COLL_CODE => unsafe { sift_rs_cchunk_decode_codes(c, ndict, dst.cast(), err) },
         SIFT_COLL_I64 => unsafe { sift_rs_cchunk_decode(c, dst.cast(), err) },
         SIFT_COLL_F64 => unsafe { sift_rs_cchunk_decode_f8(c, dst.cast(), err) },
-        _ => unsafe { sift_rs_cchunk_decode_u32(c, dst.cast(), err) },
+        _ => unsafe {
+            sift_pg_base::guard::run_ffi(err, || sift_rs_cchunk_decode_u32(c, dst.cast()))
+        },
     }
 }
 

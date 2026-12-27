@@ -222,13 +222,9 @@ pub(super) fn encode_and_open_one(
     let mut view: CGranuleView = unsafe { zeroed() };
     let st2 = unsafe {
         // SAFETY: `sift_rs_granule_open` returns `SiftStatus`.
-        sift_rs_granule_open(
-            raw.as_ptr().cast(),
-            desc.data_len,
-            &desc,
-            &mut view,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_granule_open(raw.as_ptr().cast(), desc.data_len, &desc, &mut view)
+        })
     };
     check_st(st2, &eb)?;
     Ok((raw, desc, view))

@@ -291,8 +291,7 @@ pub(crate) unsafe fn hitspill_next_pair_st(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hitspill_begin(
+pub(crate) unsafe fn sift_hitspill_begin(
     mcxt: *mut c_void,
     work_mem_kb: c_int,
     ordered: bool,
@@ -304,22 +303,19 @@ pub unsafe extern "C" fn sift_hitspill_begin(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hitspill_put(s: *mut CSiftHitSpill, key: u64, root: u64, score: f32) {
+pub(crate) unsafe fn sift_hitspill_put(s: *mut CSiftHitSpill, key: u64, root: u64, score: f32) {
     unsafe { checked_call(|eb| hitspill_put_st(s, key, root, score, eb)) };
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hitspill_finish(s: *mut CSiftHitSpill) {
+pub(crate) unsafe fn sift_hitspill_finish(s: *mut CSiftHitSpill) {
     unsafe { checked_call(|eb| hitspill_finish_st(s, eb)) };
 }
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hitspill_next_pair(
+pub(crate) unsafe fn sift_hitspill_next_pair(
     s: *mut CSiftHitSpill,
     key: *mut u64,
     root: *mut u64,
@@ -332,8 +328,7 @@ pub unsafe extern "C" fn sift_hitspill_next_pair(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hitspill_next(
+pub(crate) unsafe fn sift_hitspill_next(
     s: *mut CSiftHitSpill,
     key: *mut u64,
     score: *mut f32,
@@ -344,8 +339,7 @@ pub unsafe extern "C" fn sift_hitspill_next(
 
 /// # Safety
 /// Caller must pass valid C-ABI pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_hitspill_end(s: *mut CSiftHitSpill) {
+pub(crate) unsafe fn sift_hitspill_end(s: *mut CSiftHitSpill) {
     // SAFETY: closes spool or tuplesort and frees `s`.
     unsafe {
         if !(*s).ordered.is_null() {

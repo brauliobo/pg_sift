@@ -89,6 +89,12 @@ pub(crate) unsafe fn checked_call(call: impl FnOnce(&mut SiftErrBuf) -> SiftStat
     unsafe { check_r3(status, &err) };
 }
 
+#[inline]
+pub(crate) unsafe fn checked_result(call: impl FnOnce() -> Result<(), sift_host::SiftError>) {
+    // SAFETY: checked_call provides the buffer and raises only after run_ffi returns.
+    unsafe { checked_call(|err| sift_pg_base::guard::run_ffi(err, call)) }
+}
+
 pub(crate) fn copy_c_field(dst: &mut [u8], len_out: &mut u32, s: &str) {
     let bytes = s.as_bytes();
     let n = bytes.len().min(dst.len().saturating_sub(1));
@@ -188,7 +194,11 @@ pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mu
     let mut q: *mut SiftQuery = ptr::null_mut();
     eb = SiftErrBuf::zeroed();
     // SAFETY: caller guarantees valid `src[..len]`.
-    let st = unsafe { sift_rs_query_parse(src, len, &lim, is_utf8(), &mut q, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_query_parse(src, len, &lim, is_utf8(), &mut q)
+        })
+    };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_bm25(st, &eb) };
     q
@@ -232,7 +242,11 @@ pub unsafe fn sift_query_parse_any(
     let mut q: *mut SiftQuery = ptr::null_mut();
     eb = SiftErrBuf::zeroed();
     // SAFETY: caller guarantees valid arrays.
-    let st = unsafe { sift_rs_query_parse_any(srcs, lens, n, &lim, is_utf8(), &mut q, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_query_parse_any(srcs, lens, n, &lim, is_utf8(), &mut q)
+        })
+    };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_bm25(st, &eb) };
     q
@@ -253,7 +267,9 @@ pub unsafe extern "C" fn sift_query_analyze(
     // SAFETY: prepares host snowball/ts stemmer before entering Rust.
     unsafe { sift_bm25_host_analyzer_ts_begin(a.cast::<c_void>()) };
     // SAFETY: `raw` and `a` are valid.
-    let st = unsafe { sift_rs_query_analyze(raw, a, &lim, &mut q, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_query_analyze(raw, a, &lim, &mut q))
+    };
     if st != SiftStatus::Ok {
         const PREFIX: &[u8] = b"sift query: unknown field ";
         if st == SiftStatus::ErrSyntax && (eb.msg_len as usize) >= PREFIX.len() {
@@ -306,7 +322,9 @@ pub unsafe extern "C" fn sift_query_deparse(q: *const SiftQuery) -> *mut c_char 
     let mut out: *mut c_char = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `q` is valid.
-    let st = unsafe { sift_rs_query_deparse(q, is_utf8(), &mut out, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_query_deparse(q, is_utf8(), &mut out))
+    };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_bm25(st, &eb) };
     out
@@ -355,7 +373,9 @@ pub unsafe fn sift_doc_open(a: *mut RsAnalyzer, text: *const c_char, len: c_int)
     // SAFETY: prepares host snowball/ts stemmer before entering Rust.
     unsafe { sift_bm25_host_analyzer_ts_begin(a.cast::<c_void>()) };
     // SAFETY: caller provides valid pointers.
-    let st = unsafe { sift_rs_doc_open(a, text, len, &lim, &mut d, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_doc_open(a, text, len, &lim, &mut d))
+    };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_bm25(st, &eb) };
     // SAFETY: registers `sift_rs_doc_drop` on `CurrentMemoryContext`.
@@ -435,7 +455,11 @@ pub unsafe extern "C" fn sift_query_match_doc(
     // SAFETY: prepares host snowball/ts stemmer before entering Rust.
     unsafe { sift_bm25_host_analyzer_ts_begin(a.cast::<c_void>()) };
     // SAFETY: caller provides valid pointers.
-    let st = unsafe { sift_rs_query_match_doc(q, a, text, len, &lim, &mut matched, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_query_match_doc(q, a, text, len, &lim, &mut matched)
+        })
+    };
     // SAFETY: zero live `Drop` locals.
     unsafe { check_bm25(st, &eb) };
     matched

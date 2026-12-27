@@ -436,13 +436,14 @@ unsafe fn open_l0_granule_batch(
 ) -> Result<(u32, u32, u32), SiftStatus> {
     let hdr = unsafe { &*b.cast::<CL0BatchKeyHeader>() };
     let st = unsafe {
-        crate::f2::storage::granule::core::sift_rs_granule_open(
-            b.add(SIFT_L0_BATCH_HDR_SIZE).cast(),
-            hdr.bytes.saturating_sub(SIFT_L0_BATCH_HDR_SIZE as u32),
-            ptr::null(),
-            v_out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::granule::core::sift_rs_granule_open(
+                b.add(SIFT_L0_BATCH_HDR_SIZE).cast(),
+                hdr.bytes.saturating_sub(SIFT_L0_BATCH_HDR_SIZE as u32),
+                ptr::null(),
+                v_out,
+            )
+        })
     };
     if st != SiftStatus::Ok {
         return Err(st);

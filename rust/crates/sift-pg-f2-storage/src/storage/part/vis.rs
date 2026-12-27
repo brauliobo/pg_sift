@@ -227,11 +227,11 @@ pub unsafe fn sift_rs_part_inserts_visible(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let mut dir_ptr: *mut CGranuleDesc = ptr::null_mut();
-        crate::guard::host_try(|eb| {
-            // SAFETY: SIFT_HOST_TRY-guarded granule dir read.
-            unsafe { sift_f2d_part_granule_dir_try(rel, part, &mut dir_ptr, eb) }
-        })?;
+        let dir_ptr: *mut CGranuleDesc =
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+                // SAFETY: SIFT_HOST_TRY-guarded granule dir read.
+                unsafe { sift_f2d_part_granule_dir_try(rel, part, output, eb) }
+            })?;
         // SAFETY: `part` points to a valid `SiftPart`.
         let ng = unsafe { (*part.cast::<CSiftPart>()).hdr.ngranules };
         let mut xc = [0u64; 67]; // 536 bytes == sizeof(SiftXidCache)
@@ -372,16 +372,15 @@ unsafe fn open_part_and_gdir(
     d: *const CPartDesc,
     part_id: u32,
 ) -> Result<(*mut c_void, *mut CGranuleDesc, u32), sift_host::SiftError> {
-    let mut part_ptr: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let part_ptr: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
         // SAFETY: opens part under `SIFT_HOST_TRY`.
-        unsafe { sift_f2d_part_open_desc_try(rel, d, part_id, &mut part_ptr, eb) }
+        unsafe { sift_f2d_part_open_desc_try(rel, d, part_id, output, eb) }
     })?;
-    let mut dir_ptr: *mut CGranuleDesc = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads granule directory under `SIFT_HOST_TRY`.
-        unsafe { sift_f2d_part_granule_dir_try(rel, part_ptr, &mut dir_ptr, eb) }
-    })?;
+    let dir_ptr: *mut CGranuleDesc =
+        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            // SAFETY: reads granule directory under `SIFT_HOST_TRY`.
+            unsafe { sift_f2d_part_granule_dir_try(rel, part_ptr, output, eb) }
+        })?;
     // SAFETY: `part_ptr` points to a valid `SiftPart`.
     let ng = unsafe { (*part_ptr.cast::<CSiftPart>()).hdr.ngranules };
     Ok((part_ptr, dir_ptr, ng))

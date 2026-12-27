@@ -281,14 +281,9 @@ fn fsst_each_dense(
         };
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let st = unsafe {
-            sift_rs_cc_filter_live(
-                lens_rs,
-                nd.elen as i64,
-                hi,
-                ptr::null(),
-                probe.as_mut_ptr(),
-                &mut eb,
-            )
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_cc_filter_live(lens_rs, nd.elen as i64, hi, ptr::null(), probe.as_mut_ptr())
+            })
         };
         if st != SiftStatus::Ok {
             if owned {
@@ -359,7 +354,7 @@ fn fsst_set_dense(
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     let lens_rs = unsafe { sift_cc_rs_handle(f.lens) };
     let res: Result<bool, SiftError> = (|| {
-        crate::guard::host_try(|eb| {
+        {
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             unsafe {
                 sift_rs_cc_filter_live(
@@ -368,10 +363,9 @@ fn fsst_set_dense(
                     fc.max_elen as i64,
                     ptr::null(),
                     probe.as_mut_ptr(),
-                    eb,
                 )
             }
-        })?;
+        }?;
         dense_and(probe.as_mut_ptr(), dense_live, nn);
         let mut any = false;
         if dense_result_live(probe.as_mut_ptr(), ptr::null(), nn, nn) != SIFT_CFILT_ALL_FALSE {
@@ -439,10 +433,9 @@ fn fsst_dense(
     let set = (p.op == (SIFT_COLOP_IN as i32) || p.op == (SIFT_COLOP_NOTIN as i32))
         && p.nvals > FSST_SET_MIN;
     let mut f = fsst_chunk_zeroed();
-    let mut ok = false;
-    crate::guard::host_try(|eb| {
+    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: `sift_rs_fsst_chunk_open` is pure Rust.
-        unsafe { sift_rs_fsst_chunk_open(c, &mut f, &mut ok, eb) }
+        unsafe { sift_rs_fsst_chunk_open(c, &mut f, output, eb) }
     })?;
     if !ok {
         return Err(corrupt_err(

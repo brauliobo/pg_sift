@@ -274,9 +274,10 @@ pub unsafe fn sift_rs_col_track_deaf(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let mut funcoid = INVALID_OID;
         // SAFETY: checks whether trigger function exists.
-        host_try(|eb| unsafe { sift_r3_th_track_function(true, &mut funcoid, eb) })?;
+        let funcoid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| unsafe {
+            sift_r3_th_track_function(true, output, eb)
+        })?;
         if funcoid == INVALID_OID {
             // SAFETY: `out` is writable; static C string literal.
             unsafe {
@@ -315,10 +316,9 @@ pub unsafe fn sift_rs_col_track_awaits_update(out: *mut bool) -> Result<(), Sift
         unsafe { *out = false };
         return Ok(());
     }
-    let mut funcoid = INVALID_OID;
-    crate::guard::host_try(|eb| {
+    let funcoid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
         // SAFETY: checks whether trigger function exists.
-        unsafe { sift_r3_th_track_function(true, &mut funcoid, eb) }
+        unsafe { sift_r3_th_track_function(true, output, eb) }
     })?;
     // SAFETY: `out` is writable.
     unsafe { *out = funcoid == INVALID_OID };
@@ -344,9 +344,10 @@ pub unsafe fn sift_rs_col_track_trigger_index(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        let mut idx = INVALID_OID;
         // SAFETY: scans NORMAL dependency edges first, then legacy AUTO.
-        host_try(|eb| unsafe { sift_r3_th_depend_index(trigger, false, &mut idx, eb) })?;
+        let mut idx = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| unsafe {
+            sift_r3_th_depend_index(trigger, false, output, eb)
+        })?;
         if idx == INVALID_OID {
             // SAFETY: scans legacy AUTO dependency edges.
             host_try(|eb| unsafe { sift_r3_th_depend_index(trigger, true, &mut idx, eb) })?;
@@ -372,8 +373,7 @@ pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError
             v.is_empty(),
         )
     });
-    let mut origin = INVALID_OID;
-    crate::guard::host_try(|eb| {
+    let origin = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| {
         // SAFETY: scans `pg_index` for locked source index and registers portal cleanup if `need_cb`.
         unsafe {
             sift_r3_th_ric_find_origin(
@@ -381,7 +381,7 @@ pub unsafe fn sift_rs_col_ric_record(copy: u32, am: u32) -> Result<(), SiftError
                 am,
                 seen.as_ptr(),
                 seen.len() as c_int,
-                &mut origin,
+                output,
                 need_cb,
                 eb,
             )
@@ -420,9 +420,10 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
         unsafe { sift_r3_th_repack_origin_oid(index, &mut rep) };
         rep
     };
-    let mut orig: *mut c_void = ptr::null_mut();
     // SAFETY: opens `origin` and checks `copies(heap, index, orig)`.
-    host_try(|eb| unsafe { sift_r3_th_open_copy_origin(heap, index, origin, &mut orig, eb) })?;
+    let orig: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_r3_th_open_copy_origin(heap, index, origin, output, eb)
+    })?;
     if orig.is_null() {
         // SAFETY: `ok_out` is writable.
         unsafe { *ok_out = false };
@@ -497,9 +498,11 @@ pub unsafe fn sift_rs_col_swap_origin(
             // SAFETY: parses pg_repack origin OID from index name.
             unsafe { sift_r3_th_repack_origin_oid(index, &mut origin) };
         }
-        let mut orig: *mut c_void = ptr::null_mut();
         // SAFETY: opens `origin` and checks `copies(heap, index, orig)`.
-        host_try(|eb| unsafe { sift_r3_th_open_copy_origin(heap, index, origin, &mut orig, eb) })?;
+        let orig: *mut c_void =
+            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+                sift_r3_th_open_copy_origin(heap, index, origin, output, eb)
+            })?;
         if orig.is_null() {
             // SAFETY: `out` is writable.
             unsafe { *out = INVALID_OID };

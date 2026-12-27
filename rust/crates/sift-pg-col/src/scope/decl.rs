@@ -97,14 +97,13 @@ fn recorded_btree(
     if cached != 0 {
         return Ok(cached);
     }
-    let mut fc_btree: u64 = Default::default();
-    crate::guard::host_try(|eb| unsafe {
+    let fc_btree: u64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
         super::host_a2::find_recorded_btree(
             rel.cast(),
             u64::from(index_oid),
             i64::from(member),
             i64::from(key),
-            &mut fc_btree,
+            output,
             eb,
         )
     })?;
@@ -113,16 +112,10 @@ fn recorded_btree(
         return Ok(0);
     }
     let mut mc_index_hash: u32 = Default::default();
-    let mut mc_btree_hash: u32 = Default::default();
-    crate::guard::host_try(|eb| unsafe {
-        super::ffi::sift_sc_memo_hashes(
-            index_oid,
-            btree,
-            &mut mc_index_hash,
-            &mut mc_btree_hash,
-            eb,
-        )
-    })?;
+    let mc_btree_hash: u32 =
+        sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+            super::ffi::sift_sc_memo_hashes(index_oid, btree, &mut mc_index_hash, output, eb)
+        })?;
     sift_rs_f2b_btree_memo_put(
         btree_memo_slot(),
         index_oid,
@@ -145,8 +138,7 @@ fn pair_index(
 ) -> Result<u32, SiftError> {
     let mut cc_candidates: *mut c_void = Default::default();
     let mut cc_count: u64 = Default::default();
-    let mut cc_named: bool = Default::default();
-    crate::guard::host_try(|eb| unsafe {
+    let cc_named: bool = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
         super::host_a2::pair_btree_cands(
             rel.cast(),
             spec.cast_mut(),
@@ -155,7 +147,7 @@ fn pair_index(
             i64::from(key),
             &mut cc_candidates,
             &mut cc_count,
-            &mut cc_named,
+            output,
             eb,
         )
     })?;
@@ -217,18 +209,18 @@ fn path_index(
         let mut tc_relation: *mut c_void = Default::default();
         let mut tc_a: i64 = Default::default();
         let mut tc_b: i64 = Default::default();
-        let mut tc_btree: u64 = Default::default();
-        crate::guard::host_try(|eb| unsafe {
-            super::host_a2::table_pairs_btree(
-                heap.cast(),
-                spec.cast_mut(),
-                &mut tc_relation,
-                &mut tc_a,
-                &mut tc_b,
-                &mut tc_btree,
-                eb,
-            )
-        })?;
+        let tc_btree: u64 =
+            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                super::host_a2::table_pairs_btree(
+                    heap.cast(),
+                    spec.cast_mut(),
+                    &mut tc_relation,
+                    &mut tc_a,
+                    &mut tc_b,
+                    output,
+                    eb,
+                )
+            })?;
         *rel_out = tc_relation;
         *a_out = tc_a as i16;
         *b_out = tc_b as i16;
@@ -304,18 +296,18 @@ pub unsafe fn sift_rs_scope_resolve(
 ) -> Result<(), SiftError> {
     let mut pc_count: i64 = Default::default();
     let mut pc_owner: u64 = Default::default();
-    let mut pc_columnar: bool = Default::default();
-    crate::guard::host_try(|eb| unsafe {
-        super::host_a3::resolve_precheck(
-            heap.cast(),
-            index,
-            sticky,
-            &mut pc_count,
-            &mut pc_owner,
-            &mut pc_columnar,
-            eb,
-        )
-    })?;
+    let pc_columnar: bool =
+        sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+            super::host_a3::resolve_precheck(
+                heap.cast(),
+                index,
+                sticky,
+                &mut pc_count,
+                &mut pc_owner,
+                output,
+                eb,
+            )
+        })?;
     let nscopes = pc_count as usize;
     let owner = pc_owner as u32;
     let is_col = pc_columnar;
@@ -545,17 +537,14 @@ pub unsafe fn sift_rs_scope_time_leaf(
 }
 
 pub(super) fn specs_count(index: *mut sift_abi::HostRel) -> Result<c_int, SiftError> {
-    let mut n = 0;
-    crate::guard::host_try(|eb| unsafe {
-        super::ffi::sift_sc_spec(index, -1, &mut n, &mut ptr::null_mut(), eb)
-    })?;
-    Ok(n)
+    sift_pg_base::guard::host_out(0, |output, eb| unsafe {
+        super::ffi::sift_sc_spec(index, -1, output, &mut ptr::null_mut(), eb)
+    })
 }
 
 fn spec_at(index: *mut sift_abi::HostRel, scope: i32) -> Result<(*mut c_void, bool), SiftError> {
-    let mut spec = ptr::null_mut();
-    crate::guard::host_try(|eb| unsafe {
-        super::ffi::sift_sc_spec(index, scope, &mut 0, &mut spec, eb)
+    let spec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        super::ffi::sift_sc_spec(index, scope, &mut 0, output, eb)
     })?;
     let joined = !spec.is_null() && unsafe { super::declaration::read_spec(spec, 0) }.has_joined;
     Ok((spec, joined))
@@ -570,16 +559,10 @@ pub unsafe fn sift_rs_scope_coded(index: *mut HostRel, out: &mut bool) -> Result
     let mut coded = false;
     for c in 0..n {
         let mut tc_key_text: bool = Default::default();
-        let mut tc_member_text: bool = Default::default();
-        crate::guard::host_try(|eb| unsafe {
-            super::host_a3::scope_text_columns(
-                index,
-                c as i64,
-                &mut tc_key_text,
-                &mut tc_member_text,
-                eb,
-            )
-        })?;
+        let tc_member_text: bool =
+            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                super::host_a3::scope_text_columns(index, c as i64, &mut tc_key_text, output, eb)
+            })?;
         if tc_key_text || tc_member_text {
             coded = true;
             break;
@@ -598,9 +581,8 @@ pub unsafe fn sift_rs_scope_stamp_key_of(
     ord: c_int,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    let mut c_stamp: bool = Default::default();
-    crate::guard::host_try(|eb| unsafe {
-        super::host_a3::stamp_key_of(index, i64::from(ord), &mut c_stamp, eb)
+    let c_stamp: bool = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+        super::host_a3::stamp_key_of(index, i64::from(ord), output, eb)
     })?;
     unsafe { *out = c_stamp };
     Ok(())
@@ -617,10 +599,10 @@ pub unsafe fn sift_rs_scope_stamp_key(
     let n = specs_count(index)?;
     let mut any = false;
     for ord in 0..n {
-        let mut c_stamp: bool = Default::default();
-        crate::guard::host_try(|eb| unsafe {
-            super::host_a3::stamp_key_of(index, i64::from(ord), &mut c_stamp, eb)
-        })?;
+        let c_stamp: bool =
+            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                super::host_a3::stamp_key_of(index, i64::from(ord), output, eb)
+            })?;
         if c_stamp {
             any = true;
             break;
@@ -670,17 +652,17 @@ pub unsafe fn sift_rs_scope_leaves(
         for c in 0..(nsp as usize) {
             let mut kc_has_cols: bool = Default::default();
             let mut kc_attrs: *mut c_void = Default::default();
-            let mut kc_count: u64 = Default::default();
-            crate::guard::host_try(|eb| unsafe {
-                super::host_a3::scope_kept_data(
-                    index,
-                    c as i64,
-                    &mut kc_has_cols,
-                    &mut kc_attrs,
-                    &mut kc_count,
-                    eb,
-                )
-            })?;
+            let kc_count: u64 =
+                sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                    super::host_a3::scope_kept_data(
+                        index,
+                        c as i64,
+                        &mut kc_has_cols,
+                        &mut kc_attrs,
+                        output,
+                        eb,
+                    )
+                })?;
             let row = unsafe {
                 core::slice::from_raw_parts_mut(kept_flat.add(c * SIFT_COL_MAX_COLS), cols.len())
             };
@@ -728,18 +710,18 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
     }
     if !mc_has_heap {
         let mut tc_relation: *mut c_void = Default::default();
-        let mut tc_btree: u64 = Default::default();
-        crate::guard::host_try(|eb| unsafe {
-            super::host_a2::table_pairs_btree(
-                index.cast(),
-                spec.cast_mut(),
-                &mut tc_relation,
-                &mut Default::default(),
-                &mut Default::default(),
-                &mut tc_btree,
-                eb,
-            )
-        })?;
+        let tc_btree: u64 =
+            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                super::host_a2::table_pairs_btree(
+                    index.cast(),
+                    spec.cast_mut(),
+                    &mut tc_relation,
+                    &mut Default::default(),
+                    &mut Default::default(),
+                    output,
+                    eb,
+                )
+            })?;
         if !tc_relation.is_null() {
             unsafe { sift_cpg_table_close(tc_relation.cast(), NO_LOCK) };
         }
@@ -748,14 +730,13 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
     }
     let mut pc_relation: *mut c_void = Default::default();
     let mut pc_member: i64 = Default::default();
-    let mut pc_key: i64 = Default::default();
-    crate::guard::host_try(|eb| unsafe {
+    let pc_key: i64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
         super::host_a3::pairs_multiset_index(
             index,
             spec.cast_mut(),
             &mut pc_relation,
             &mut pc_member,
-            &mut pc_key,
+            output,
             eb,
         )
     })?;
@@ -767,10 +748,10 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
     let bt = bt?;
     let mut uniq = false;
     if bt != 0 {
-        let mut uc_unique: bool = Default::default();
-        crate::guard::host_try(|eb| unsafe {
-            super::host_a3::btree_unique(u64::from(bt), &mut uc_unique, eb)
-        })?;
+        let uc_unique: bool =
+            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+                super::host_a3::btree_unique(u64::from(bt), output, eb)
+            })?;
         uniq = uc_unique;
     }
     unsafe { *out = bt == 0 || !uniq };

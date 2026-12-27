@@ -354,22 +354,23 @@ pub fn store_update_rs(
             }
         };
         let cst = unsafe {
-            sift_rs_f1_check_dir_result(
-                index,
-                b_magic,
-                b_hwm,
-                b_fl,
-                b_ng,
-                a_magic,
-                a_hwm,
-                a_fl,
-                a_ng,
-                edir_segs,
-                edir_nsegs,
-                SIFT_DIR_WIDE_MAX as c_int,
-                max_fmt,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_f1_check_dir_result(
+                    index,
+                    b_magic,
+                    b_hwm,
+                    b_fl,
+                    b_ng,
+                    a_magic,
+                    a_hwm,
+                    a_fl,
+                    a_ng,
+                    edir_segs,
+                    edir_nsegs,
+                    SIFT_DIR_WIDE_MAX as c_int,
+                    max_fmt,
+                )
+            })
         };
         if !cst.is_ok() {
             abort_pub(

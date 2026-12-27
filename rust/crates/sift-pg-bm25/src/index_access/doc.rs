@@ -418,9 +418,8 @@ pub(crate) fn doc_next_impl(c: *mut c_void) -> Result<bool, SiftError> {
     loop {
         let mut payload = ptr::null();
         let mut plen = 0usize;
-        let mut ok = false;
-        host_try(|eb| unsafe {
-            bm25a_doccursor_next_datum_try(c, &mut payload, &mut plen, &mut ok, eb)
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            bm25a_doccursor_next_datum_try(c, &mut payload, &mut plen, output, eb)
         })?;
         if !ok {
             return Ok(false);

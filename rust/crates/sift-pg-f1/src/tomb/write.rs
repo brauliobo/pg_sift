@@ -291,18 +291,9 @@ fn rewrite_dv_inner(
             continue;
         }
 
-        let mut total_kept = kept;
-        host_try(|eb| unsafe {
+        let total_kept = host_out(kept, |output, eb| unsafe {
             sift_f1tw_rewrite_drain_and_publish_try(
-                rel,
-                t,
-                &old2,
-                &fresh,
-                built,
-                nbuilt,
-                kept,
-                &mut total_kept,
-                eb,
+                rel, t, &old2, &fresh, built, nbuilt, kept, output, eb,
             )
         })?;
         return Ok(total_kept);

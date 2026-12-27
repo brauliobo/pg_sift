@@ -1,5 +1,6 @@
+use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
-use sift_pg_base::guard::{SiftStatus, host_out, host_try, result_out};
+use sift_pg_base::guard::{SiftStatus, host_out, host_try, result_out, run_ffi};
 
 #[test]
 fn nested_host_errors_preserve_outer_buffers() {
@@ -60,4 +61,38 @@ fn typed_output_preserves_rust_errors() {
             remaining: 2
         })
     ));
+}
+
+#[test]
+fn host_error_reaches_the_outer_frame_without_publishing_partial_output() {
+    let mut err = SiftErrBuf::zeroed();
+    let mut published = 0;
+    let call = || {
+        published = host_out(0, |out, eb| {
+            *out = 42;
+            eb.set(SiftStatus::ErrHostPropagate, "message", "detail", "hint");
+            eb.set_args(1234, 0);
+            SiftStatus::ErrHostPropagate
+        })?;
+        Ok(())
+    };
+    // SAFETY: err is a live writable buffer for the duration of the call.
+    let status = unsafe { run_ffi(&mut err, call) };
+    assert_eq!(status, SiftStatus::ErrHostPropagate);
+    assert_eq!(published, 0);
+    assert_eq!(err.arg0, 1234);
+    assert_eq!(err.msg_str(), "message");
+    assert_eq!(err.detail_str(), "detail");
+    assert_eq!(err.hint_str(), "hint");
+}
+
+#[test]
+fn outer_frame_catches_a_panic_in_a_rust_output_callback() {
+    let mut err = SiftErrBuf::zeroed();
+    let call = || result_out((), |_| panic!("callback panic"));
+    // SAFETY: err is a live writable buffer for the duration of the call.
+    let status = unsafe { run_ffi(&mut err, call) };
+    assert_eq!(status, SiftStatus::ErrPanic);
+    assert_eq!(err.status, status as u32);
+    assert!(!err.msg_str().is_empty());
 }

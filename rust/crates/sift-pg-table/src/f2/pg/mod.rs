@@ -12,9 +12,7 @@ macro_rules! pg_call {
     ($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $ffi:ident) => {
         #[inline]
         pub fn $name($($arg:$ty),*) -> Result<$ret,SiftError> {
-            let mut value = <$ret>::default();
-            crate::guard::host_try(|err| unsafe { $ffi($($arg,)* &mut value,err) })?;
-            Ok(value)
+            sift_pg_base::guard::host_out(<$ret>::default(), |output, err| unsafe { $ffi($($arg,)* output,err) })
         }
     };
     ($name:ident($($arg:ident: $ty:ty),*) -> $ret:ident { $($field:ident: $ft:ty),+ } => $ffi:ident) => {

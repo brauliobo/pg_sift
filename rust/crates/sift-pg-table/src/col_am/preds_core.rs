@@ -143,10 +143,9 @@ pub fn xtime_bound_impl(
             t / USECS_PER_DAY - i64::from(t % USECS_PER_DAY < 0)
         } else {
             let mut d_out = 0i32;
-            let mut valid_neighbors = false;
-            crate::guard::host_try(|eb| {
+            let valid_neighbors = sift_pg_base::guard::host_out(false, |output, eb| {
                 // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_pred_tz_to_date_try(d, &mut d_out, &mut valid_neighbors, eb) }
+                unsafe { sift_r3_pred_tz_to_date_try(d, &mut d_out, output, eb) }
             })?;
             if !valid_neighbors {
                 return Ok(2);
@@ -168,10 +167,9 @@ pub fn xtime_bound_impl(
             return Ok(2);
         }
         let mut tz = 0i64;
-        let mut ovf = 0;
-        crate::guard::host_try(|eb| {
+        let ovf = sift_pg_base::guard::host_out(0, |output, eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pred_ts_to_tz_try(d, &mut tz, &mut ovf, eb) }
+            unsafe { sift_r3_pred_ts_to_tz_try(d, &mut tz, output, eb) }
         })?;
         *v = tz;
         return Ok(if ovf == 0 { 1 } else { 2 });

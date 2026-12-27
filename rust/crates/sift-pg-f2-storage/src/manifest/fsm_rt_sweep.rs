@@ -319,8 +319,7 @@ fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
     };
     let mut slabs = CSiftFsmSlabDir::default();
     let mut why_ptr: *const c_char = ptr::null();
-    let mut ok = false;
-    host_try(|eb| {
+    let ok = sift_pg_base::guard::host_out(false, |output, eb| {
         // SAFETY: PG leaf hook walks blocks and populates outputs under `SIFT_HOST_TRY`.
         unsafe {
             sift_f2_pg_sweep_walk_try(
@@ -332,7 +331,7 @@ fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
                 pass.root.as_mut_ptr(),
                 &mut slabs,
                 &mut why_ptr,
-                &mut ok,
+                output,
                 eb,
             )
         }
@@ -505,8 +504,9 @@ pub(crate) fn sweep_orphans_inner(rel: *mut sift_abi::HostRel) -> Result<u64, Si
         return Ok(0);
     }
     let mut had_rel = false;
-    let mut got = false;
-    host_try(|e| unsafe { sift_f2_pg_sweep_lock_try(rel, &mut had_rel, &mut got, e) })?;
+    let got = sift_pg_base::guard::host_out(false, |output, e| unsafe {
+        sift_f2_pg_sweep_lock_try(rel, &mut had_rel, output, e)
+    })?;
     if !got {
         return Ok(0);
     }
@@ -522,8 +522,9 @@ pub(crate) fn sweep_orphans_inner(rel: *mut sift_abi::HostRel) -> Result<u64, Si
     let _lock_guard = SweepLockGuard { rel, had_rel };
     meta_pool_drain_inner(rel)?;
     let mut old_cx = ptr::null_mut();
-    let mut sweep_cx = ptr::null_mut();
-    host_try(|e| unsafe { sift_f2_pg_sweep_mcxt_enter_try(&mut old_cx, &mut sweep_cx, e) })?;
+    let sweep_cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, e| unsafe {
+        sift_f2_pg_sweep_mcxt_enter_try(&mut old_cx, output, e)
+    })?;
     struct SweepMcxtGuard {
         old: *mut c_void,
         cx: *mut c_void,

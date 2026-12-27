@@ -40,40 +40,30 @@ pub unsafe extern "C" fn sift_rs_cseg_super_fan(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_super_keyed`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_super_keyed(
+/// `seg`, `out` must be valid pointers.
+pub unsafe fn sift_rs_cseg_super_keyed(
     seg: *mut SiftColSegmentC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads superunit header.
-        let h = unsafe { super_header(seg)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = !h.is_null() && (*h).magic == SUPER_KMAGIC };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: loads superunit header.
+    let h = unsafe { super_header(seg)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = !h.is_null() && (*h).magic == SUPER_KMAGIC };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_super_count`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_super_count(
+/// `seg`, `out` must be valid pointers.
+pub unsafe fn sift_rs_cseg_super_count(
     seg: *mut SiftColSegmentC,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let n = unsafe { cseg_super_count_impl(seg)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = n };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid.
+    let n = unsafe { cseg_super_count_impl(seg)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = n };
+    Ok(())
 }
 
 /// # Safety
@@ -421,138 +411,108 @@ pub(crate) unsafe extern "C" fn sift_rs_cseg_super_extra(
     })
 }
 
-/// FFI entrypoint for `sift_cseg_super_rollup`.
-///
 /// # Safety
-/// `seg`, `len`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_super_rollup(
+/// `seg`, `len`, `out` must be valid pointers.
+pub unsafe fn sift_rs_cseg_super_rollup(
     seg: *mut SiftColSegmentC,
     k: u32,
     len: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `len` are valid.
-        let p = unsafe { super_blob(seg, k, SuperPart::Rollup, len)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` and `len` are valid.
+    let p = unsafe { super_blob(seg, k, SuperPart::Rollup, len)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = p };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_super_days`.
-///
 /// # Safety
-/// `seg`, `len`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_super_days(
+/// `seg`, `len`, `out` must be valid pointers.
+pub unsafe fn sift_rs_cseg_super_days(
     seg: *mut SiftColSegmentC,
     k: u32,
     len: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: reads cached sets part.
-        let b = unsafe { super_sets_part(seg, k, len)? };
-        // SAFETY: `len` and `out` are valid.
-        unsafe {
-            if b.is_null() {
-                *len = 0;
-                *out = ptr::null();
-            } else {
-                *len = ptr::read_unaligned(b.cast::<u64>()) as u32;
-                *out = b.add(8);
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: reads cached sets part.
+    let b = unsafe { super_sets_part(seg, k, len)? };
+    // SAFETY: `len` and `out` are valid.
+    unsafe {
+        if b.is_null() {
+            *len = 0;
+            *out = ptr::null();
+        } else {
+            *len = ptr::read_unaligned(b.cast::<u64>()) as u32;
+            *out = b.add(8);
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_super_sets`.
-///
 /// # Safety
-/// `seg`, `len`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_super_sets(
+/// `seg`, `len`, `out` must be valid pointers.
+pub unsafe fn sift_rs_cseg_super_sets(
     seg: *mut SiftColSegmentC,
     k: u32,
     len: *mut u32,
     out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: reads cached sets part.
-        let b = unsafe { super_sets_part(seg, k, len)? };
-        // SAFETY: `len` and `out` are valid.
-        unsafe {
-            if b.is_null() {
-                *out = ptr::null();
-            } else {
-                let days = align8_u64(ptr::read_unaligned(b.cast::<u64>()));
-                let skip = 8 + (days as usize);
-                *len -= skip as u32;
-                *out = b.add(skip);
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: reads cached sets part.
+    let b = unsafe { super_sets_part(seg, k, len)? };
+    // SAFETY: `len` and `out` are valid.
+    unsafe {
+        if b.is_null() {
+            *out = ptr::null();
+        } else {
+            let days = align8_u64(ptr::read_unaligned(b.cast::<u64>()));
+            let skip = 8 + (days as usize);
+            *len -= skip as u32;
+            *out = b.add(skip);
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_super_has_sets`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_super_has_sets(
+/// `seg`, `out` must be valid pointers.
+pub unsafe fn sift_rs_cseg_super_has_sets(
     seg: *mut SiftColSegmentC,
     k: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let has = unsafe { super_dset_mask_impl(seg, k)? } != 0;
-        // SAFETY: `out` is valid.
-        unsafe { *out = has };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid.
+    let has = unsafe { super_dset_mask_impl(seg, k)? } != 0;
+    // SAFETY: `out` is valid.
+    unsafe { *out = has };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_super_dset_mask`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_super_dset_mask(
+/// `seg`, `out` must be valid pointers.
+pub unsafe fn sift_rs_cseg_super_dset_mask(
     seg: *mut SiftColSegmentC,
     k: u32,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let mask = unsafe { super_dset_mask_impl(seg, k)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = mask };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid.
+    let mask = unsafe { super_dset_mask_impl(seg, k)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = mask };
+    Ok(())
 }
 
-/// FFI entrypoint for `sift_cseg_super_has_rollup`.
-///
 /// # Safety
-/// `seg`, `out`, and `err` must be valid pointers.
-pub unsafe extern "C" fn sift_rs_cseg_super_has_rollup(
+/// `seg`, `out` must be valid pointers.
+pub unsafe fn sift_rs_cseg_super_has_rollup(
     seg: *mut SiftColSegmentC,
     k: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let has = unsafe { super_has_rollup_impl(seg, k)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = has };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid.
+    let has = unsafe { super_has_rollup_impl(seg, k)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = has };
+    Ok(())
 }
 
 /// # Safety

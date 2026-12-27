@@ -550,8 +550,7 @@ pub unsafe extern "C" fn sift_un_emit_chunk(
                 row,
                 late,
             };
-            let mut cnt = 0u32;
-            crate::guard::host_try(|eb| {
+            sift_pg_base::guard::host_out(0u32, |output, eb| {
                 sift_rs_un_emit_chunk(
                     nel,
                     row,
@@ -563,11 +562,10 @@ pub unsafe extern "C" fn sift_un_emit_chunk(
                     (&raw mut ctx).cast(),
                     un_chunk_flush_cb,
                     un_chunk_late_cb,
-                    &mut cnt,
+                    output,
                     eb,
                 )
-            })?;
-            Ok(cnt)
+            })
         }
     })
 }
@@ -829,8 +827,7 @@ pub unsafe extern "C" fn sift_un_emit_chunk_batched(
                 row,
                 late,
             };
-            let mut cnt = 0u32;
-            crate::guard::host_try(|eb| {
+            sift_pg_base::guard::host_out(0u32, |output, eb| {
                 sift_rs_un_emit_chunk_batched(
                     (*buf).rs,
                     ev,
@@ -842,11 +839,10 @@ pub unsafe extern "C" fn sift_un_emit_chunk_batched(
                     pair_buf_flush_cb,
                     pair_buf_copy_cb,
                     pair_buf_late_cb,
-                    &mut cnt,
+                    output,
                     eb,
                 )
-            })?;
-            Ok(cnt)
+            })
         }
     })
 }
