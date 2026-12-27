@@ -30,8 +30,17 @@ UNREACHED(istr_split)
 UNREACHED(sift_cchunk_decode)
 UNREACHED(sift_cchunk_decode_sel)
 UNREACHED(sift_cchunk_strs)
-UNREACHED(sift_cdict_find)
-UNREACHED(sift_cdict_match)
+int64
+sift_cdict_find(SiftCDict *d, const char *s, uint32 len)
+{
+	pgshim_unreached("sift_cdict_find");
+}
+
+uint32
+sift_cdict_match(SiftCDict *d, SiftColOp op, const SiftColValue *c, int nvals, uint64 *lut)
+{
+	pgshim_unreached("sift_cdict_match");
+}
 UNREACHED(sift_cstr_matches)
 UNREACHED(sift_cstrs_contains)
 bool

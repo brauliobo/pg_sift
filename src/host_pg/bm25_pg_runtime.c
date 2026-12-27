@@ -303,6 +303,13 @@ bm25_exec_a(int32 op, Bm25HostCall *c)
 
 	if (op == 0)
 	{
+#if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
+		if (sub == 0)
+			c->p[0] = CurrentMemoryContext;
+		else if (sub == 1)
+			c->p[0] = MemoryContextSwitchTo((MemoryContext) c->p[0]);
+		else
+#endif
 		if (sub == 3)
 			MemoryContextReset((MemoryContext) c->p[0]);
 		else if (sub == 4)
