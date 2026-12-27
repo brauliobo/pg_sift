@@ -1,13 +1,13 @@
 //! Host bridge for col admin, AM router, locks, and connections.
 //!
-//! Wraps the flat `sift_cm_a_q` / `sift_cm_a_op` C leaves in
 //! `src/host_pg/col_misc_pg_access.c` and shared primitives in `col_pg_prim.c`.
 
+use crate::leaves::access;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use crate::admin::{CR3CacheRow, CR3ShmNote, CSiftIxScan};
-use crate::pg_prim::CpgCall;
+
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 pub use crate::am::connection_journal::{
@@ -87,21 +87,10 @@ pub unsafe fn sift_cpg_mcxt_current() -> *mut c_void {
 }
 
 unsafe extern "C" {
-    pub fn sift_cm_a_q(op: i32, c: *mut CpgCall);
-    pub fn sift_cm_a_op(op: i32, c: *mut CpgCall, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_col_options(index: *mut c_void) -> *const c_void;
 }
 
-#[inline]
-pub unsafe fn cm_q(op: i32, c: &mut CpgCall) {
-    unsafe { sift_cm_a_q(op, c) };
-}
-
-#[inline]
-pub unsafe fn cm_op(op: i32, c: &mut CpgCall, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_cm_a_op(op, c, err) }
-}
-
+#[repr(C)]
 pub(crate) struct RelationInfo {
     pub am: u32,
     pub heap_oid: u32,
@@ -121,30 +110,11 @@ pub(crate) struct RelationInfo {
     pub index_context: *mut sift_abi::HostMemCtx,
 }
 
-#[inline]
-pub(crate) unsafe fn cm_rel_info(rel: *mut c_void) -> RelationInfo {
-    let mut c = CpgCall::default().p(0, rel);
-    unsafe { cm_q(18, &mut c) };
-    RelationInfo {
-        am: c.u[0] as u32,
-        heap_oid: c.u[1] as u32,
-        is_col: c.u[0] == c.u[2],
-        file_number: c.u[3] as u32,
-        sift_am: c.u[4] as u32,
-        natts: c.i[0] as i16,
-        nkeys: c.i[1] as i16,
-        created_in_xact: c.i[2] != 0,
-        plain_heap: c.b[0],
-        valid: c.b[1],
-        ready_and_live: c.b[2],
-        partitioned: c.b[3],
-        desc: c.p[1],
-        keys: c.p[2].cast(),
-        cache: c.p[3],
-        index_context: c.p[5].cast(),
-    }
+unsafe extern "C" {
+    pub(crate) fn cm_rel_info(rel: *mut c_void) -> RelationInfo;
 }
 
+#[repr(C)]
 pub(crate) struct AttributeInfo {
     pub raw: *mut c_void,
     pub name: *const c_char,
@@ -156,31 +126,16 @@ pub(crate) struct AttributeInfo {
     pub not_null: bool,
 }
 
-#[inline]
-pub(crate) unsafe fn attribute_info(desc: *mut c_void, attno: i16) -> AttributeInfo {
-    let mut c = CpgCall::default().p(0, desc).i(0, i64::from(attno));
-    unsafe { cm_q(20, &mut c) };
-    AttributeInfo {
-        raw: c.p[1],
-        name: c.p[2].cast(),
-        type_oid: c.u[0] as u32,
-        collation: c.u[1] as u32,
-        len: c.i[1] as i16,
-        typmod: c.i[2] as i32,
-        by_value: c.b[0],
-        not_null: c.b[1],
-    }
+unsafe extern "C" {
+    pub(crate) fn attribute_info(desc: *mut c_void, attno: i16) -> AttributeInfo;
 }
 
 #[inline]
 pub unsafe fn cm_opt_str_raw(index: *mut c_void, field_id: i64) -> (*const c_char, i64) {
     let o = unsafe { sift_col_options(index) };
-    let mut c = CpgCall::default()
-        .p(0, o as *mut c_void)
-        .i(0, 0)
-        .i(1, field_id);
-    unsafe { cm_q(14, &mut c) };
-    (c.p[1].cast(), c.i[2])
+
+    let option_string = unsafe { access::sift_cm_option_string(o as *mut c_void, field_id) };
+    (option_string.value.cast(), option_string.offset)
 }
 
 #[inline]
@@ -200,21 +155,10 @@ pub unsafe fn cm_pstrdup(
 
 // ---- col_admin.rs host helpers ----
 
-pub unsafe fn sift_r3_require_stats_reader(
-    what: *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.p[0] = what as *mut c_void;
-    unsafe { cm_op(1, &mut c, err) }
-}
-
 pub unsafe fn sift_r3_cache_stats_init(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let mut rsi = ptr::null_mut();
     crate::try_status!(unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) });
-    let mut c = CpgCall::default();
-    c.p[0] = fcinfo;
-    unsafe { cm_op(2, &mut c, err) }
+    unsafe { access::sift_cm_cache_stats_init(fcinfo, err) }
 }
 
 pub unsafe fn sift_r3_cache_kind_next(
@@ -280,18 +224,11 @@ pub unsafe fn sift_r3_cache_stats_put(
     let nulls: [bool; 8] = [
         false, false, !r.counted, !r.counted, false, !r.sized, false, !r.standby,
     ];
-    let mut c = CpgCall::default();
-    c.p[0] = fcinfo;
-    unsafe { cm_q(23, &mut c) };
-    let rsi = c.p[1];
-    unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), err) }
-}
+    let c_i0: i64 = 0;
 
-pub unsafe fn sift_r3_shm_notes_copy(copy: *mut CR3ShmNote) -> c_int {
-    let mut c = CpgCall::default();
-    c.p[0] = copy.cast();
-    unsafe { cm_q(1, &mut c) };
-    c.i[0] as c_int
+    let call_info = unsafe { access::sift_cm_call_info(fcinfo, c_i0) };
+    let rsi = call_info.result_info;
+    unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), err) }
 }
 
 pub unsafe fn sift_r3_shm_put_row(
@@ -322,10 +259,10 @@ pub unsafe fn sift_r3_shm_put_row(
     if !reason.is_null() {
         crate::try_status!(unsafe { crate::pg_prim::cstr_to_text_z(reason, &mut vals[7], err) });
     }
-    let mut c = CpgCall::default();
-    c.p[0] = fcinfo;
-    unsafe { cm_q(23, &mut c) };
-    unsafe { sift_cpg_srf_put(c.p[1], vals.as_ptr(), nulls.as_ptr(), err) }
+    let c_i0: i64 = 0;
+
+    let call_info = unsafe { access::sift_cm_call_info(fcinfo, c_i0) };
+    unsafe { sift_cpg_srf_put(call_info.result_info, vals.as_ptr(), nulls.as_ptr(), err) }
 }
 
 pub unsafe fn sift_r3_proj_filter_served_pg(
@@ -361,34 +298,18 @@ pub unsafe fn sift_r3_proj_filter_served_pg(
         }
         return unsafe { sift_r3_raise_err_try(8, msg.as_ptr(), ptr::null(), ptr::null(), err) };
     }
-    let mut c = CpgCall::default()
-        .p(0, heap)
-        .p(1, idx)
-        .p(2, filter as *mut c_void);
-    let st = unsafe { cm_op(5, &mut c, err) };
+    let mut c_res: bool = false;
+    let st = unsafe {
+        access::sift_cm_proj_filter_served_pg(heap, idx, filter as *mut c_void, &mut c_res, err)
+    };
     unsafe {
         sift_cpg_rel_close(idx, ACCESS_SHARE_LOCK);
         sift_cpg_rel_close(heap, ACCESS_SHARE_LOCK);
     }
     if st == SiftStatus::Ok {
-        unsafe { *out = c.b[0] };
+        unsafe { *out = c_res };
     }
     st
-}
-
-pub unsafe fn sift_r3_proj_validate_stmt(
-    sql: *const c_char,
-    nleaves: c_int,
-    with: bool,
-    filtered: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .p(0, sql as *mut c_void)
-        .i(0, nleaves as i64)
-        .b(0, with)
-        .b(1, filtered);
-    unsafe { cm_op(6, &mut c, err) }
 }
 
 pub unsafe fn sift_r3_proj_quote_ident(
@@ -397,10 +318,13 @@ pub unsafe fn sift_r3_proj_quote_ident(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = ptr::null() };
-    let mut c = CpgCall::default().p(0, ident as *mut c_void).b(0, false);
-    let st = unsafe { cm_op(7, &mut c, err) };
+    let mut c_res: *mut c_void = ptr::null_mut();
+    let c_source: u64 = 0;
+    let st = unsafe {
+        access::sift_cm_proj_quote_ident(false, c_source, ident as *mut c_void, &mut c_res, err)
+    };
     if st == SiftStatus::Ok {
-        unsafe { *out = c.p[1].cast() };
+        unsafe { *out = c_res.cast() };
     }
     st
 }
@@ -411,10 +335,12 @@ pub unsafe fn sift_r3_proj_source_qualname(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = ptr::null_mut() };
-    let mut c = CpgCall::default().u(0, source as u64).b(0, true);
-    let st = unsafe { cm_op(7, &mut c, err) };
+    let c_p0: *mut c_void = ptr::null_mut();
+    let mut c_res: *mut c_void = ptr::null_mut();
+    let st =
+        unsafe { access::sift_cm_proj_quote_ident(true, source as u64, c_p0, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = c.p[1].cast() };
+        unsafe { *out = c_res.cast() };
     }
     st
 }
@@ -431,9 +357,11 @@ pub unsafe fn sift_r3_ix_att_pos_pg(
     let keys = info.keys;
     for i in 0..natts {
         if unsafe { *keys.add(i) } == att {
-            let mut c = CpgCall::default().p(0, ix).i(0, (i + 1) as i64);
-            crate::try_status!(unsafe { cm_op(9, &mut c, err) });
-            if c.b[0] {
+            let mut c_res: bool = false;
+            crate::try_status!(unsafe {
+                access::sift_cm_ix_att_pos_pg(ix, (i + 1) as i64, &mut c_res, err)
+            });
+            if c_res {
                 unsafe { *out = (i + 1) as c_int };
             }
             return SiftStatus::Ok;
@@ -442,141 +370,7 @@ pub unsafe fn sift_r3_ix_att_pos_pg(
     SiftStatus::Ok
 }
 
-pub unsafe fn sift_r3_ix_rel_can_ios(rel: *mut c_void, snap: *mut c_void) -> bool {
-    let mut c = CpgCall::default().p(0, rel).p(1, snap);
-    unsafe { cm_q(2, &mut c) };
-    c.b[0]
-}
-
-pub unsafe fn sift_r3_ixscan_open_and_rescan(
-    s: *mut CSiftIxScan,
-    keys: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 0).p(0, s.cast()).p(1, keys);
-    unsafe { cm_op(10, &mut c, err) }
-}
-
-pub unsafe fn sift_r3_ixscan_next_non_ios(
-    s: *mut CSiftIxScan,
-    slot_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *slot_out = ptr::null_mut() };
-    let mut c = CpgCall::default().i(0, 1).p(0, s.cast());
-    let st = unsafe { cm_op(10, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *slot_out = c.p[1] };
-    }
-    st
-}
-
-pub unsafe fn sift_r3_ixscan_next_tid(
-    s: *mut CSiftIxScan,
-    has_tid_out: *mut bool,
-    blk_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *has_tid_out = false;
-        *blk_out = u32::MAX;
-    }
-    let mut c = CpgCall::default().i(0, 2).p(0, s.cast());
-    let st = unsafe { cm_op(10, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *has_tid_out = c.b[0];
-            *blk_out = c.u[0] as u32;
-        }
-    }
-    st
-}
-
-pub unsafe fn sift_r3_ixscan_vm_all_visible(
-    s: *mut CSiftIxScan,
-    blk: u32,
-    vis_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *vis_out = false };
-    let mut c = CpgCall::default().i(0, 3).p(0, s.cast()).u(0, blk as u64);
-    let st = unsafe { cm_op(10, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *vis_out = c.b[0] };
-    }
-    st
-}
-
-pub unsafe fn sift_r3_ixscan_index_row(
-    s: *mut CSiftIxScan,
-    blk: u32,
-    slot_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *slot_out = ptr::null_mut() };
-    let mut c = CpgCall::default().i(0, 4).p(0, s.cast()).u(0, blk as u64);
-    let st = unsafe { cm_op(10, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *slot_out = c.p[1] };
-    }
-    st
-}
-
-pub unsafe fn sift_r3_ixscan_fetch_heap(
-    s: *mut CSiftIxScan,
-    found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *found_out = false };
-    let mut c = CpgCall::default().i(0, 5).p(0, s.cast());
-    let st = unsafe { cm_op(10, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *found_out = c.b[0] };
-    }
-    st
-}
-
-pub unsafe fn sift_r3_ixscan_slot_pair(
-    slot: *mut c_void,
-    att0: i16,
-    att1: i16,
-    a: *mut usize,
-    na: *mut bool,
-    b: *mut usize,
-    nb: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .i(0, 6)
-        .p(0, slot)
-        .i(1, att0 as i64)
-        .i(2, att1 as i64);
-    let st = unsafe { cm_op(10, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *a = c.u[0] as usize;
-            *na = c.b[0];
-            *b = c.u[1] as usize;
-            *nb = c.b[1];
-        }
-    }
-    st
-}
-
-pub unsafe fn sift_r3_ixscan_end_pg(s: *mut CSiftIxScan, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 7).p(0, s.cast());
-    unsafe { cm_op(10, &mut c, err) }
-}
-
 // ---- col_am_router.rs host helpers ----
-
-pub unsafe fn sift_r3_col_ops_flush_held_try(
-    ops: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 0).p(0, ops as *mut c_void);
-    unsafe { cm_op(11, &mut c, err) }
-}
 
 pub unsafe fn sift_r3_col_format1_only_try(
     index: *mut c_void,
@@ -591,57 +385,8 @@ pub unsafe fn sift_r3_col_format1_only_try(
     st
 }
 
-pub unsafe fn sift_r3_col_ops_check_build_try(
-    ops: *const c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .i(0, 2)
-        .p(0, ops as *mut c_void)
-        .p(1, heap)
-        .p(2, index);
-    unsafe { cm_op(11, &mut c, err) }
-}
-
 pub unsafe fn sift_r3_col_reset_test_workers() {
-    let mut c = CpgCall::default();
-    c.b[3] = true;
-    unsafe { cm_q(2, &mut c) };
-}
-
-pub unsafe fn sift_r3_col_ambuild_run_try(
-    ops: *const c_void,
-    heap: *mut c_void,
-    index: *mut c_void,
-    info: *mut c_void,
-    out_res: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .i(0, 3)
-        .p(0, ops as *mut c_void)
-        .p(1, heap)
-        .p(2, index)
-        .p(3, info);
-    let st = unsafe { cm_op(11, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_res = c.p[4] };
-    }
-    st
-}
-
-pub unsafe fn sift_r3_col_ambuildempty_run_try(
-    ops: *const c_void,
-    index: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .i(0, 4)
-        .p(0, ops as *mut c_void)
-        .p(1, index);
-    unsafe { cm_op(11, &mut c, err) }
+    unsafe { crate::am::relation_access::sift_cm_reset_workers() };
 }
 
 pub unsafe fn sift_r3_col_quarantine_skips_try(
@@ -654,4 +399,88 @@ pub unsafe fn sift_r3_col_quarantine_skips_try(
         *out_skip = crate::host::agg::sift_quarantine_skips(index, skip_kind as u32);
     }
     SiftStatus::Ok
+}
+
+unsafe extern "C" {
+    pub(crate) fn sift_cm_reset_workers();
+}
+
+unsafe extern "C" {
+    pub fn sift_r3_require_stats_reader(what: *const c_char, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_r3_proj_validate_stmt(
+        sql: *const c_char,
+        nleaves: c_int,
+        with: bool,
+        filtered: bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
+unsafe extern "C" {
+    pub fn sift_r3_shm_notes_copy(copy: *mut CR3ShmNote) -> c_int;
+    pub fn sift_r3_ix_rel_can_ios(rel: *mut c_void, snap: *mut c_void) -> bool;
+    pub fn sift_r3_ixscan_open_and_rescan(
+        s: *mut CSiftIxScan,
+        keys: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_ixscan_next_non_ios(
+        s: *mut CSiftIxScan,
+        slot_out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_ixscan_next_tid(
+        s: *mut CSiftIxScan,
+        has_tid_out: *mut bool,
+        blk_out: *mut u32,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_ixscan_vm_all_visible(
+        s: *mut CSiftIxScan,
+        blk: u32,
+        vis_out: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_ixscan_index_row(
+        s: *mut CSiftIxScan,
+        blk: u32,
+        slot_out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_ixscan_fetch_heap(
+        s: *mut CSiftIxScan,
+        found_out: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_ixscan_slot_pair(
+        slot: *mut c_void,
+        att0: i16,
+        att1: i16,
+        a: *mut usize,
+        na: *mut bool,
+        b: *mut usize,
+        nb: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_ixscan_end_pg(s: *mut CSiftIxScan, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_r3_col_ops_flush_held_try(ops: *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_r3_col_ops_check_build_try(
+        ops: *const c_void,
+        heap: *mut c_void,
+        index: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_col_ambuild_run_try(
+        ops: *const c_void,
+        heap: *mut c_void,
+        index: *mut c_void,
+        info: *mut c_void,
+        out_res: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_col_ambuildempty_run_try(
+        ops: *const c_void,
+        index: *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }

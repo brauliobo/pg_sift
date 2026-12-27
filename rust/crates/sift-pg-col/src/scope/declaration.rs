@@ -1,6 +1,7 @@
 //! Scope declaration Rust host dispatcher (`sift_cpg_sd_op`) and `sift_scope_relation`.
 
 use crate::am::relation_access::attribute_info;
+use crate::leaves::access;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -9,7 +10,7 @@ use std::ffi::CString;
 use std::format;
 
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, cm_op, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree,
+    ACCESS_SHARE_LOCK, NO_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree,
     sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_close, sift_cpg_table_open,
     sift_r3_proj_quote_ident, sift_r3_raise_err_try,
 };
@@ -435,9 +436,9 @@ pub unsafe fn scope_relation_rs(
     let fk = unsafe { sift_cpg_get_attnum(hoid, sv.fk) };
     let mut fk_ix = 0i16;
     if fk != 0 {
-        let mut ic = CpgCall::default().i(0, 4).p(0, index).i(1, fk as i64);
-        crate::try_status!(unsafe { cm_op(17, &mut ic, eb) });
-        fk_ix = ic.i[1] as i16;
+        let mut ic_res: i64 = fk as i64;
+        crate::try_status!(unsafe { access::sift_cm_index_column(index, &mut ic_res, eb) });
+        fk_ix = ic_res as i16;
     }
     if fk == 0 || fk_ix == 0 {
         return unsafe {
@@ -466,9 +467,9 @@ pub unsafe fn scope_relation_rs(
     }
     let named = unsafe { sift_cpg_get_attnum(hoid, sv.key_name) };
     if unsafe { sift_col_is_index(index) } && named != 0 {
-        let mut ic = CpgCall::default().i(0, 4).p(0, index).i(1, named as i64);
-        crate::try_status!(unsafe { cm_op(17, &mut ic, eb) });
-        if ic.i[1] != 0 {
+        let mut ic_res: i64 = named as i64;
+        crate::try_status!(unsafe { access::sift_cm_index_column(index, &mut ic_res, eb) });
+        if ic_res != 0 {
             return unsafe {
                 raise(
                     13,

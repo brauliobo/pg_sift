@@ -1,13 +1,14 @@
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, attribute_info, cm_op, cm_peek_format,
-    cm_rel_info, sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open,
-    sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_name, sift_cpg_rel_oid,
-    sift_cpg_table_close, sift_cpg_table_open,
+    ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, attribute_info, cm_peek_format, cm_rel_info,
+    sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current,
+    sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_close,
+    sift_cpg_table_open,
 };
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::sift_scope_word_type;
 use crate::host::f1::{sift_col_row_key_on, sift_conn_integer_type};
 use crate::ks_host::{ks_cat_act, ks_dep_scan};
+use crate::leaves::access;
 use crate::pg_prim::CpgCall;
 use crate::scope::declaration::{
     col_is_text, cstr_lossy, notice, raise, read_spec, sc_op, sift_scope_max_multiplicity,
@@ -214,9 +215,9 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
             SiftStatus::Ok
         }
         17 => {
-            let mut mc = CpgCall::default().i(0, 1).p(0, c.p[0]);
-            crate::try_status!(unsafe { cm_op(17, &mut mc, eb) });
-            if mc.u[0] as u16 != COL_FORMAT2_MAJOR {
+            let mut mc_res: u64 = 0;
+            crate::try_status!(unsafe { access::sift_cm_major(c.p[0], &mut mc_res, eb) });
+            if mc_res as u16 != COL_FORMAT2_MAJOR {
                 return unsafe {
                     raise(
                         2,
@@ -288,9 +289,9 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
             };
             let hoid = unsafe { cm_rel_info(idx) }.heap_oid;
             let hat = unsafe { sift_cpg_get_attnum(hoid, sv.fk) };
-            let mut ic = CpgCall::default().i(0, 4).p(0, idx).i(1, hat as i64);
-            crate::try_status!(unsafe { cm_op(17, &mut ic, eb) });
-            let fk = ic.i[1] as i16;
+            let mut ic_res: i64 = hat as i64;
+            crate::try_status!(unsafe { access::sift_cm_index_column(idx, &mut ic_res, eb) });
+            let fk = ic_res as i16;
             if fk == 0 {
                 let kn = unsafe { cstr_lossy(sv.key_name) };
                 let fks = unsafe { cstr_lossy(sv.fk) };
@@ -366,10 +367,10 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 let atts = arr_p.cast::<i16>();
                 let iinfo = unsafe { cm_rel_info(idx) };
                 let hat = unsafe { sift_cpg_get_attnum(iinfo.heap_oid, sv.fk) };
-                let mut ic = CpgCall::default().i(0, 4).p(0, idx).i(1, hat as i64);
-                crate::try_status!(unsafe { cm_op(17, &mut ic, eb) });
+                let mut ic_res: i64 = hat as i64;
+                crate::try_status!(unsafe { access::sift_cm_index_column(idx, &mut ic_res, eb) });
                 let mut natt = 0usize;
-                unsafe { *atts.add(natt) = ic.i[1] as i16 };
+                unsafe { *atts.add(natt) = ic_res as i16 };
                 natt += 1;
                 let natts = iinfo.natts as usize;
                 for i in 0..nc {

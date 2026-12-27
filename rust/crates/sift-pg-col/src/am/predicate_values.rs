@@ -1,17 +1,18 @@
 use crate::am::relation_access::attribute_info;
+use crate::leaves::access;
+use crate::leaves::values;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use crate::am::index_options::{CSiftColRel, SIFT_COL_PRESENT_ALL, SIFT_COL_PRESENT_NULLABLE};
 use crate::am::relation_access::{
-    cm_op, cm_q, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc,
-    sift_r3_raise_err_try,
+    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc, sift_r3_raise_err_try,
 };
 use crate::am::relation_schema::build_rel_with_inner;
 use crate::host::agg::{sift_rs_col_bpchar_pad_spaces, sift_rs_col_bpchar_trimmed_len};
 use crate::host::sys::sift_col_present_attrs;
 use crate::host::types::CScanKeyView;
-use crate::pg_prim::CpgCall;
+
 use sift_abi::pg::{
     BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
@@ -39,22 +40,27 @@ pub unsafe fn sift_r3_pred_key_value_try(
         FLOAT4OID => v.v.f = f32::from_bits(d as u32) as f64,
         FLOAT8OID => v.v.f = f64::from_bits(d as u64),
         TEXTOID | VARCHAROID | BYTEAOID => {
-            let mut c = CpgCall::default().i(0, 0).u(0, d as u64);
-            crate::try_status!(unsafe { cm_op(14, &mut c, err) });
-            v.v.s = c.p[0].cast();
-            v.len = c.i[1] as u32;
+            let mut c_i1: i64 = 0;
+            let mut c_p0: *mut c_void = ptr::null_mut();
+            crate::try_status!(unsafe {
+                access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err)
+            });
+            v.v.s = c_p0.cast();
+            v.len = c_i1 as u32;
         }
         BPCHAROID => {
-            let mut c = CpgCall::default().i(0, 0).u(0, d as u64);
-            crate::try_status!(unsafe { cm_op(14, &mut c, err) });
-            let mut s: *const c_char = c.p[0].cast();
-            let mut len = unsafe { sift_rs_col_bpchar_trimmed_len(s, c.i[1] as c_int) };
-            let mut mc = CpgCall::default()
-                .i(0, 1)
-                .p(0, s as *mut c_void)
-                .i(1, len as i64);
-            crate::try_status!(unsafe { cm_op(14, &mut mc, err) });
-            let pad = sift_rs_col_bpchar_pad_spaces(typmod, mc.i[2] as c_int);
+            let mut c_i1: i64 = 0;
+            let mut c_p0: *mut c_void = ptr::null_mut();
+            crate::try_status!(unsafe {
+                access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err)
+            });
+            let mut s: *const c_char = c_p0.cast();
+            let mut len = unsafe { sift_rs_col_bpchar_trimmed_len(s, c_i1 as c_int) };
+            let mut mc_res: i64 = 0;
+            crate::try_status!(unsafe {
+                access::sift_cm_text_length(s as *mut c_void, len as i64, &mut mc_res, err)
+            });
+            let pad = sift_rs_col_bpchar_pad_spaces(typmod, mc_res as c_int);
             if pad > 0 {
                 let mut buf = ptr::null_mut();
                 crate::try_status!(unsafe {
@@ -93,118 +99,17 @@ pub unsafe fn sift_r3_pred_key_value_try(
     SiftStatus::Ok
 }
 
-pub unsafe fn sift_r3_pred_date_midnight_try(
-    totype: u32,
-    day: i32,
-    out_ts: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .i(0, 12)
-        .i(1, if totype == TIMESTAMPOID { 0 } else { 1 })
-        .i(2, day as i64);
-    let st = unsafe { cm_op(14, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_ts = c.i[3] };
-    }
-    st
-}
-
-pub unsafe fn sift_r3_pred_tz_to_date_try(
-    d: usize,
-    out_day: *mut i32,
-    out_valid_neighbors: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 2).u(0, d as u64);
-    let st = unsafe { cm_op(14, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *out_day = c.i[1] as i32;
-            *out_valid_neighbors = c.b[0];
-        }
-    }
-    st
-}
-
-pub unsafe fn sift_r3_pred_ts_to_tz_try(
-    d: usize,
-    out_tz: *mut i64,
-    out_overflow: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 12).i(1, 2).i(2, d as i64);
-    let st = unsafe { cm_op(14, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *out_tz = c.i[3];
-            *out_overflow = c.i[4] as c_int;
-        }
-    }
-    st
-}
-
-pub unsafe fn sift_r3_pred_db_encoding_allows_like() -> bool {
-    let mut c = CpgCall::default();
-    unsafe { cm_q(2, &mut c) };
-    c.b[1]
-}
-
-pub unsafe fn sift_r3_pred_hash_bytes(data: *const u8, len: c_int) -> u32 {
-    let mut c = CpgCall::default()
-        .p(2, data as *mut c_void)
-        .i(2, len as i64);
-    unsafe { cm_q(2, &mut c) };
-    c.u[1] as u32
-}
-
-pub unsafe fn sift_r3_pred_coll_deterministic_try(
-    collid: u32,
-    out_det: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 3).u(0, collid as u64);
-    let st = unsafe { cm_op(14, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_det = c.b[0] };
-    }
-    st
-}
-
-pub unsafe fn sift_r3_pred_deconstruct_array_try(
-    arr_datum: usize,
-    out_elemtype: *mut u32,
-    out_elems: *mut *mut usize,
-    out_nulls: *mut *mut bool,
-    out_n: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 4).u(0, arr_datum as u64);
-    let st = unsafe { cm_op(14, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *out_elemtype = c.u[1] as u32;
-            *out_elems = c.p[0].cast();
-            *out_nulls = c.p[1].cast();
-            *out_n = c.i[1] as c_int;
-        }
-    }
-    st
-}
-
 pub unsafe fn sift_r3_pred_numeric_fits_try(
     scale: c_int,
     val: usize,
     out_fits: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .i(0, 0)
-        .i(1, scale as i64)
-        .u(0, val as u64);
-    let st = unsafe { crate::types_host::sift_cm_types_op_pub(2, &mut c, err) };
+    let mut c_res: bool = false;
+    let st =
+        unsafe { values::sift_cm_types_numeric_fits(val as u64, scale as i64, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_fits = c.b[0] };
+        unsafe { *out_fits = c_res };
     }
     st
 }
@@ -221,14 +126,18 @@ pub unsafe fn sift_r3_pred_numeric_key_try(
         unsafe { *out_key = key };
         return SiftStatus::Ok;
     }
-    let mut c = CpgCall::default()
-        .i(0, 3)
-        .i(1, scale as i64)
-        .i(2, round as i64)
-        .u(0, val as u64);
-    let st = unsafe { crate::types_host::sift_cm_types_op_pub(2, &mut c, err) };
+    let mut c_res: i64 = 0;
+    let st = unsafe {
+        values::sift_cm_types_numeric_key_slow(
+            val as u64,
+            scale as i64,
+            round as i64,
+            &mut c_res,
+            err,
+        )
+    };
     if st == SiftStatus::Ok {
-        unsafe { *out_key = c.i[3] };
+        unsafe { *out_key = c_res };
     }
     st
 }
@@ -277,48 +186,14 @@ pub unsafe fn sift_r3_pred_text_datum_bytes_try(
     out_len: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 0).u(0, d as u64);
-    let st = unsafe { cm_op(14, &mut c, err) };
+    let mut c_i1: i64 = 0;
+    let mut c_p0: *mut c_void = ptr::null_mut();
+    let st = unsafe { access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err) };
     if st == SiftStatus::Ok {
         unsafe {
-            *out_ptr = c.p[0].cast();
-            *out_len = c.i[1] as c_int;
+            *out_ptr = c_p0.cast();
+            *out_len = c_i1 as c_int;
         }
-    }
-    st
-}
-
-pub unsafe fn sift_r3_pred_extract_scankey_try(
-    keys: *const c_void,
-    idx: c_int,
-    idesc: *mut c_void,
-    out: *mut CScanKeyView,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .i(0, 7)
-        .p(0, keys as *mut c_void)
-        .i(1, idx as i64)
-        .p(1, idesc)
-        .p(2, out.cast());
-    unsafe { cm_op(14, &mut c, err) }
-}
-
-pub unsafe fn sift_r3_pred_handed_sel_try(
-    root: *mut c_void,
-    path: *const c_void,
-    infix: bool,
-    out_sel: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .i(0, 9)
-        .p(0, root)
-        .p(1, path as *mut c_void)
-        .b(0, infix);
-    let st = unsafe { cm_op(14, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out_sel = c.d[0] };
     }
     st
 }
@@ -331,17 +206,29 @@ pub unsafe fn sift_r3_pred_or_consts_try(
     out_var: *mut *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 8).p(0, q as *mut c_void);
-    crate::try_status!(unsafe { cm_op(14, &mut c, err) });
-    if c.p[2].is_null() {
+    let mut c_b0: bool = false;
+    let mut c_p2: *mut c_void = ptr::null_mut();
+    let mut c_u0: u64 = 0;
+    let mut c_u1: u64 = 0;
+    crate::try_status!(unsafe {
+        access::sift_cm_or_constant(
+            q as *mut c_void,
+            &mut c_p2,
+            &mut c_b0,
+            &mut c_u0,
+            &mut c_u1,
+            err,
+        )
+    });
+    if c_p2.is_null() {
         unsafe { *out_var = ptr::null() };
         return SiftStatus::Ok;
     }
     unsafe {
-        *opno = c.u[0] as u32;
-        *out_var = c.p[2];
+        *opno = c_u0 as u32;
+        *out_var = c_p2;
     }
-    if c.b[0] {
+    if c_b0 {
         let mut p = ptr::null_mut();
         crate::try_status!(unsafe {
             sift_cpg_palloc(
@@ -353,7 +240,7 @@ pub unsafe fn sift_r3_pred_or_consts_try(
             )
         });
         unsafe {
-            *p.cast::<usize>() = c.u[1] as usize;
+            *p.cast::<usize>() = c_u1 as usize;
             *vals = p.cast();
             *nvals = 1;
         }
@@ -365,7 +252,7 @@ pub unsafe fn sift_r3_pred_or_consts_try(
     let mut n = 0;
     crate::try_status!(unsafe {
         sift_r3_pred_deconstruct_array_try(
-            c.u[1] as usize,
+            c_u1 as usize,
             &mut elemtype,
             &mut el,
             &mut nl,
@@ -387,27 +274,6 @@ pub unsafe fn sift_r3_pred_or_consts_try(
     SiftStatus::Ok
 }
 
-pub unsafe fn sift_r3_pred_eq_info_try(
-    eq: *const c_void,
-    out_collid: *mut u32,
-    out_basetype: *mut u32,
-    out_typmod: *mut i32,
-    out_val: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 10).p(0, eq as *mut c_void);
-    let st = unsafe { cm_op(14, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *out_collid = c.u[0] as u32;
-            *out_basetype = c.u[1] as u32;
-            *out_typmod = c.i[1] as i32;
-            *out_val = c.u[2] as usize;
-        }
-    }
-    st
-}
-
 pub unsafe fn sift_r3_pred_key_leaf_try(
     func: unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int,
     arg: *const c_void,
@@ -417,16 +283,20 @@ pub unsafe fn sift_r3_pred_key_leaf_try(
     out_leaf: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .i(0, 6)
-        .p(0, func as *mut c_void)
-        .p(1, arg as *mut c_void)
-        .i(1, attno as i64)
-        .p(2, key as *mut c_void)
-        .i(2, len as i64);
-    let st = unsafe { cm_op(14, &mut c, err) };
+    let mut c_res: i64 = 0;
+    let st = unsafe {
+        access::sift_cm_compare_key(
+            func as *mut c_void,
+            arg as *mut c_void,
+            attno as i64,
+            key as *mut c_void,
+            len as i64,
+            &mut c_res,
+            err,
+        )
+    };
     if st == SiftStatus::Ok {
-        unsafe { *out_leaf = c.i[3] as c_int };
+        unsafe { *out_leaf = c_res as c_int };
     }
     st
 }
@@ -476,4 +346,71 @@ pub unsafe fn build_rel_with_rs(
     let res = unsafe { build_rel_with_inner(index, mcxt, present, err) };
     unsafe { sift_cpg_mcxt_switch(old) };
     res
+}
+
+unsafe extern "C" {
+    pub fn sift_r3_pred_coll_deterministic_try(
+        collid: u32,
+        out_det: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_pred_extract_scankey_try(
+        keys: *const c_void,
+        idx: c_int,
+        idesc: *mut c_void,
+        out: *mut CScanKeyView,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
+unsafe extern "C" {
+    pub fn sift_r3_pred_date_midnight_try(
+        totype: u32,
+        day: i32,
+        out_ts: *mut i64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
+unsafe extern "C" {
+    pub fn sift_r3_pred_ts_to_tz_try(
+        d: usize,
+        out_tz: *mut i64,
+        out_overflow: *mut c_int,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
+unsafe extern "C" {
+    pub fn sift_r3_pred_tz_to_date_try(
+        d: usize,
+        out_day: *mut i32,
+        out_valid_neighbors: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_pred_db_encoding_allows_like() -> bool;
+    pub fn sift_r3_pred_hash_bytes(data: *const u8, len: c_int) -> u32;
+    pub fn sift_r3_pred_deconstruct_array_try(
+        arr_datum: usize,
+        out_elemtype: *mut u32,
+        out_elems: *mut *mut usize,
+        out_nulls: *mut *mut bool,
+        out_n: *mut c_int,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_pred_handed_sel_try(
+        root: *mut c_void,
+        path: *const c_void,
+        infix: bool,
+        out_sel: *mut f64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_pred_eq_info_try(
+        eq: *const c_void,
+        out_collid: *mut u32,
+        out_basetype: *mut u32,
+        out_typmod: *mut i32,
+        out_val: *mut usize,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }

@@ -1,6 +1,9 @@
 //! Unified Rust dispatcher for `SIFT_TESTING` Format 1 SQL functions (scope,
 //! tomblog, connection, and write-buffer test SQL harnesses).
 
+use crate::leaves::pg_leaf;
+use crate::leaves::testing;
+
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -14,18 +17,14 @@ use crate::host::f1::{
     sift_rs_test_wbuf_special,
 };
 use crate::pg_prim::{
-    CpgCall, sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull,
-    sift_cpg_arg_oid, sift_cpg_mcxt_current, sift_cpg_palloc,
+    sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull, sift_cpg_arg_oid,
+    sift_cpg_mcxt_current, sift_cpg_palloc,
 };
 use crate::test::scope_sql_exec::{
     dispatch_scope_test, dispatch_tomb_conn_test, dispatch_wbuf_misc_test, dispatch_wbuf_prepare,
     lock_maint_for_wbuf_del, unlock_maint_after_wbuf_del,
 };
-use crate::test::store_sql::{
-    ACCESS_SHARE, ROW_EXCL, f1t_close_idx, f1t_dir_read, f1t_op, f1t_open_col,
-};
-
-pub(super) const OP_WBUF_TEST_ENV: i32 = 22;
+use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_dir_read, f1t_open_col};
 
 pub(super) fn dispatch_scope(
     id: i32,
@@ -36,9 +35,7 @@ pub(super) fn dispatch_scope(
         80..=99 => {
             if id == 91 || id == 96 {
                 let mut out = 0usize;
-                host_try(|eb| unsafe {
-                    sift_rs_test_scope_price_sql(fcinfo, id == 96, &mut out, eb)
-                })?;
+                unsafe { pg_leaf!(sift_rs_test_scope_price_sql, fcinfo, id == 96, &mut out) }?;
                 return Ok(out);
             }
             dispatch_scope_test(id - 80, fcinfo, isnull)
@@ -56,10 +53,9 @@ pub(super) fn dispatch_scope(
                 ACCESS_SHARE
             };
             let index = f1t_open_col(oid, lock, 0)?;
-            let mut ec = CpgCall::default();
-            ec.p[0] = index;
-            f1t_op(OP_WBUF_TEST_ENV, &mut ec)?;
-            let (schema, cbs, key_leaf) = (ec.p[1], ec.p[2], ec.i[0] as c_int);
+            let cbs = unsafe { super::misc_pg::sift_cm_wbuf_callbacks() };
+            let schema = super::misc_pg::wbuf_test_schema_ptr()?;
+            let key_leaf = unsafe { crate::host::f1::sift_cwbuf_key_leaf(index) };
             let mut out = 0usize;
             let work = (|| -> Result<(), SiftError> {
                 match id {
@@ -201,9 +197,9 @@ pub(super) fn dispatch_scope(
                     _ => {
                         lock_maint_for_wbuf_del(index)?;
                         let mut stats = ptr::null_mut();
-                        host_try(|eb| unsafe {
-                            sift_cpg_palloc(ptr::null_mut(), 128, true, &mut stats, eb)
-                        })?;
+                        unsafe {
+                            pg_leaf!(sift_cpg_palloc, ptr::null_mut(), 128, true, &mut stats)
+                        }?;
                         let (_snap, segs, nsegs, _) = f1t_dir_read(index)?;
                         let mut removed = 0i64;
                         let dr = host_try(|eb| unsafe {
@@ -227,15 +223,18 @@ pub(super) fn dispatch_scope(
             let work = match work {
                 Err(SiftError::CorruptIndex { msg, .. }) => {
                     let cmsg = std::ffi::CString::new(msg).unwrap_or_default();
-                    let mut ec = CpgCall::default();
-                    ec.p[0] = index;
-                    ec.p[1] = cmsg.as_ptr().cast_mut().cast();
-                    f1t_op(23, &mut ec)
+                    unsafe {
+                        pg_leaf!(
+                            testing::sift_cm_test_corrupt,
+                            index,
+                            cmsg.as_ptr().cast_mut().cast()
+                        )
+                    }
                 }
                 other => other,
             };
-            let cr = f1t_close_idx(index, lock);
-            work.and(cr)?;
+            unsafe { crate::pg_prim::sift_cpg_index_close(index, lock as c_int) };
+            work?;
             Ok(out)
         }
         129..=140 => dispatch_wbuf_misc_test(id - 129, fcinfo),

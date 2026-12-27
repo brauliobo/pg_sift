@@ -1,3 +1,4 @@
+use crate::leaves::access;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -7,7 +8,7 @@ use std::format;
 
 use crate::am::index_options::CSiftColRel;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED, cm_op,
+    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED,
     cm_peek_format, cm_rel_info, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_rel_name,
     sift_cpg_rel_oid, sift_cpg_table_close, sift_cpg_table_open, sift_r3_lock_conditional_oid_try,
     sift_r3_lock_rel_name_try, sift_r3_lock_unlock_oid_try, sift_r3_proj_quote_ident,
@@ -182,8 +183,8 @@ pub unsafe extern "C" fn sift_cpg_sj_op(
                 crate::try_status!(unsafe {
                     sift_rs_col_build_rel(idx, info.index_context, &mut rel_p, eb)
                 });
-                let mut q = CpgCall::default().p(0, idx).p(2, rel_p);
-                unsafe { crate::am::relation_access::cm_q(21, &mut q) };
+
+                unsafe { access::sift_cm_set_cache(idx, rel_p) };
             }
             let nscope = unsafe { (*(rel_p.cast::<CSiftColRel>())).nscope };
             c.i[0] = nscope as i64;
@@ -357,9 +358,12 @@ pub unsafe extern "C" fn sift_cpg_sm_op(
     let c = unsafe { &mut *c };
     match op {
         1 => {
-            let mut sc = CpgCall::default().i(0, 16).u(0, c.u[0]);
-            crate::try_status!(unsafe { cm_op(12, &mut sc, eb) });
-            c.b[0] = sc.b[0] && sc.b[3]; // indnatts==2 && indnkeyatts==2 && !unique && !pred && has relopts -> checked cleanly!
+            let mut flags = access::CmIndexFlags::default();
+
+            crate::try_status!(unsafe {
+                access::sift_cm_index_flags(c.u[0] as u32, 0, &mut flags, eb)
+            });
+            c.b[0] = flags.pair; // indnatts==2 && indnkeyatts==2 && !unique && !pred && has relopts -> checked cleanly!
             SiftStatus::Ok
         }
         2 => unsafe { sc_memo_op(0, 2, c, eb) },
@@ -401,12 +405,9 @@ pub unsafe extern "C" fn sift_cpg_sm_op(
             crate::try_status!(unsafe {
                 sift_rs_col_drain_writers(relid, SHARE_ROW_EXCLUSIVE_LOCK, eb)
             });
-            let mut lc = CpgCall::default()
-                .i(0, 5)
-                .i(2, 1)
-                .u(0, relid as u64)
-                .i(1, SHARE_ROW_EXCLUSIVE_LOCK as i64);
-            crate::try_status!(unsafe { cm_op(12, &mut lc, eb) });
+            crate::try_status!(unsafe {
+                access::sift_cm_lock_oid(relid as u64, SHARE_ROW_EXCLUSIVE_LOCK as i64, eb)
+            });
             #[cfg(feature = "testing")]
             {
                 let mut wc = CpgCall::default();
@@ -544,11 +545,12 @@ pub unsafe extern "C" fn sift_cpg_sm_op(
             st
         }
         12 => {
-            let mut lc = CpgCall::default().i(0, 7).p(0, c.p[0]);
-            let st = unsafe { cm_op(13, &mut lc, eb) };
+            let mut lc_i1: i64 = 0;
+            let mut lc_p1: *mut c_void = ptr::null_mut();
+            let st = unsafe { access::sift_cm_index_oids(c.p[0], &mut lc_p1, &mut lc_i1, eb) };
             on_ok(st, || {
-                c.p[1] = lc.p[1];
-                c.u[0] = lc.i[1] as u64;
+                c.p[1] = lc_p1;
+                c.u[0] = lc_i1 as u64;
             })
         }
         13 => {
@@ -565,13 +567,13 @@ pub unsafe extern "C" fn sift_cpg_sm_op(
                 }
                 && unsafe { *(info.keys) } == c.i[0] as i16;
             if ok {
-                let mut ic = CpgCall::default().i(0, 4).p(0, idx).i(1, c.i[1]);
-                let st = unsafe { cm_op(17, &mut ic, eb) };
+                let mut ic_res: i64 = c.i[1];
+                let st = unsafe { access::sift_cm_index_column(idx, &mut ic_res, eb) };
                 if st != SiftStatus::Ok {
                     unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
                     return st;
                 }
-                ok = ic.i[1] != 0;
+                ok = ic_res != 0;
             }
             let mut q = CpgCall::default();
             unsafe { sift_cm_ks_q_pub(8, &mut q) };

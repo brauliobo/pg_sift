@@ -1,3 +1,4 @@
+use crate::leaves::access;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -6,10 +7,10 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::host::f1::sift_rs_ks_intern;
 use crate::{
     am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
-    am::relation_access::cm_op, am::relation_access::sift_cpg_mcxt_current,
-    am::relation_access::sift_cpg_palloc, am::relation_access::sift_cpg_pfree,
-    am::relation_access::sift_cpg_rel_name, am::relation_access::sift_cpg_rel_oid,
-    am::relation_access::sift_cpg_table_close, am::relation_access::sift_cpg_table_open,
+    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_palloc,
+    am::relation_access::sift_cpg_pfree, am::relation_access::sift_cpg_rel_name,
+    am::relation_access::sift_cpg_rel_oid, am::relation_access::sift_cpg_table_close,
+    am::relation_access::sift_cpg_table_open,
 };
 use crate::{
     host::f1::sift_rs_ks_close, host::f1::sift_rs_ks_find_code, host::f1::sift_rs_ks_open_epoch,
@@ -155,15 +156,14 @@ pub unsafe fn sift_ks_drop_unused_for_heap_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *cleaned_out = false };
-    let mut oc = CpgCall::default()
-        .i(0, 15)
-        .u(0, heapoid as u64)
-        .i(1, ACCESS_SHARE_LOCK as i64);
-    let st = unsafe { cm_op(12, &mut oc, err) };
-    if st != SiftStatus::Ok || oc.p[1].is_null() {
+    let mut oc_res: *mut c_void = ptr::null_mut();
+    let st = unsafe {
+        access::sift_cm_try_open(heapoid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err)
+    };
+    if st != SiftStatus::Ok || oc_res.is_null() {
         return st;
     }
-    let heap = oc.p[1];
+    let heap = oc_res;
     let mut run_st = unsafe { ks_cat_act(4, heapoid, 0, 0, ptr::null(), err) };
     if run_st == SiftStatus::Ok {
         match unsafe { ks_heap_stores(heapoid, err) } {
@@ -320,15 +320,14 @@ pub unsafe fn sift_ks_follow_owner_try(heapoid: u32, err: *mut SiftErrBuf) -> Si
 }
 
 pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut oc = CpgCall::default()
-        .i(0, 15)
-        .u(0, heapoid as u64)
-        .i(1, ACCESS_SHARE_LOCK as i64);
-    let st = unsafe { cm_op(12, &mut oc, err) };
-    if st != SiftStatus::Ok || oc.p[1].is_null() {
+    let mut oc_res: *mut c_void = ptr::null_mut();
+    let st = unsafe {
+        access::sift_cm_try_open(heapoid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err)
+    };
+    if st != SiftStatus::Ok || oc_res.is_null() {
         return st;
     }
-    let heap = oc.p[1];
+    let heap = oc_res;
     let mut hq = CpgCall::default();
     hq.u[0] = heapoid as u64;
     unsafe { ks_q(11, &mut hq) };

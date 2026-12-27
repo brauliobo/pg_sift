@@ -1,11 +1,13 @@
 use crate::am::relation_access::attribute_info;
+use crate::leaves::access;
+use crate::leaves::granules;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use crate::am::index_options::{CSiftColIndexMeta, CSiftColRel};
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, cm_col_ops, cm_op, cm_q, cm_rel_info, sift_cpg_index_close,
-    sift_cpg_index_open, sift_cpg_mcxt_create, sift_r3_raise_err_try,
+    ACCESS_SHARE_LOCK, cm_col_ops, cm_rel_info, sift_cpg_index_close, sift_cpg_index_open,
+    sift_cpg_mcxt_create, sift_r3_raise_err_try,
 };
 use crate::host::table::{
     sift_rs_col_build_rel, sift_rs_col_eq_pred, sift_rs_col_handed_sel, sift_rs_col_key_preds,
@@ -16,7 +18,7 @@ use crate::host::table::{
     sift_rs_jrnl_unchanged, sift_rs_jrnl_vouches, sift_rs_scope_journal_read_stamp,
 };
 use crate::host::types::{CColKeys, CSiftConnParent, CSiftConnSpec, CSiftConnSpecs};
-use crate::pg_prim::CpgCall;
+
 use crate::scope::journal::SiftConnStampC;
 use crate::{pg_rs_call, pg_rs_call_out};
 use sift_abi::SiftStatus;
@@ -25,9 +27,8 @@ use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValue};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_am_oid() -> u32 {
-    let mut c = CpgCall::default();
-    unsafe { cm_q(24, &mut c) };
-    c.u[0] as u32
+    let c_res = unsafe { access::sift_cm_am_oid() };
+    c_res as u32
 }
 
 #[unsafe(no_mangle)]
@@ -40,19 +41,17 @@ pub unsafe extern "C" fn sift_col_is_index(idx: *mut c_void) -> bool {
 pub unsafe extern "C" fn sift_col_is_index_oid(oid: u32) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            let mut oc = CpgCall::default();
-            oc.i[0] = 10;
-            oc.u[0] = oid as u64;
-            oc.b[0] = false;
-            let st = cm_op(16, &mut oc, eb);
-            if st != SiftStatus::Ok || oc.p[1].is_null() {
+            let oc_oc: *mut c_void;
+            let mut oc_res: *mut c_void = ptr::null_mut();
+            let oc_child = oid as u64;
+            let st = access::sift_cm_get_relation(oc_child, &mut oc_res, eb);
+            if st != SiftStatus::Ok || oc_res.is_null() {
                 return st;
             }
-            let rinfo = cm_rel_info(oc.p[1]);
+            let rinfo = cm_rel_info(oc_res);
             *out = rinfo.am != rinfo.sift_am && rinfo.is_col;
-            oc.b[0] = true;
-            oc.p[0] = oc.p[1];
-            cm_op(16, &mut oc, eb)
+            oc_oc = oc_res;
+            access::sift_cm_close_relation(oc_oc, eb)
         })
     }
 }
@@ -68,10 +67,8 @@ pub unsafe extern "C" fn sift_col_rel(idx: *mut c_void) -> *mut c_void {
             sift_rs_col_build_rel(idx, info.index_context, out, eb)
         })
     };
-    let mut sc = CpgCall::default();
-    sc.p[0] = idx;
-    sc.p[2] = r;
-    unsafe { cm_q(21, &mut sc) };
+
+    unsafe { access::sift_cm_set_cache(idx, r) };
     r
 }
 
@@ -100,10 +97,9 @@ pub unsafe extern "C" fn sift_col_ops(idx: *mut c_void) -> *const c_void {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_format_major(idx: *mut c_void) -> u16 {
     let ops = unsafe { sift_col_ops(idx) };
-    let mut oq = CpgCall::default();
-    oq.p[0] = ops as *mut c_void;
-    unsafe { cm_q(4, &mut oq) };
-    oq.u[0] as u16
+
+    let format_flags = unsafe { access::sift_cm_format_flags(ops as *mut c_void) };
+    format_flags.major as u16
 }
 
 #[unsafe(no_mangle)]
@@ -141,10 +137,8 @@ pub unsafe extern "C" fn sift_col_index_stale(oid: u32) -> bool {
                         sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
                         return st;
                     }
-                    let mut sc = CpgCall::default();
-                    sc.p[0] = idx;
-                    sc.p[2] = rel;
-                    cm_q(21, &mut sc);
+
+                    access::sift_cm_set_cache(idx, rel);
                 }
                 *out = (*(rel.cast::<CSiftColRel>())).stale;
             }
@@ -161,14 +155,10 @@ pub unsafe extern "C" fn sift_col_rel_file_view(
 ) -> *mut c_void {
     unsafe {
         pg_rs_call_out(idx, ptr::null_mut(), |out, eb| {
-            let mut c = CpgCall::default();
-            c.i[0] = 9;
-            c.p[0] = idx;
-            c.p[1] = loc as *mut c_void;
-            c.b[0] = false;
-            let st = cm_op(16, &mut c, eb);
+            let mut c_res: *mut c_void = ptr::null_mut();
+            let st = access::sift_cm_file_view(idx, loc as *mut c_void, &mut c_res, eb);
             if st == SiftStatus::Ok {
-                *out = c.p[2];
+                *out = c_res;
             }
             st
         })
@@ -177,13 +167,7 @@ pub unsafe extern "C" fn sift_col_rel_file_view(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_rel_file_view_close(v: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            let mut c = CpgCall::default();
-            c.i[0] = 9;
-            c.p[0] = v;
-            c.b[0] = true;
-            cm_op(16, &mut c, eb)
-        });
+        pg_rs_call(ptr::null_mut(), |eb| access::sift_cm_free_view(v, eb));
     }
 }
 
@@ -191,10 +175,7 @@ pub unsafe extern "C" fn sift_col_rel_file_view_close(v: *mut c_void) {
 pub unsafe extern "C" fn sift_col_rel_rowcxt(r_ptr: *mut c_void) -> *mut c_void {
     let r = unsafe { &mut *(r_ptr.cast::<CSiftColRel>()) };
     if r.rowcxt.is_null() {
-        let mut q = CpgCall::default();
-        q.p[0] = r_ptr;
-        unsafe { crate::gran::host::sift_cm_gran_q(17, &mut q) };
-        let parent = q.p[1];
+        let parent = unsafe { granules::sift_cm_col_rel_rowcxt(r_ptr) };
         r.rowcxt = unsafe {
             pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
                 sift_cpg_mcxt_create(parent, c"sift cache col insert".as_ptr(), true, out, eb)
@@ -222,19 +203,16 @@ pub unsafe extern "C" fn sift_col_rel_private(idx: *mut c_void, cx: *mut c_void)
 pub unsafe extern "C" fn sift_col_peer_open(oid: u32) -> *mut c_void {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            let mut oc = CpgCall::default();
-            oc.i[0] = 10;
-            oc.u[0] = oid as u64;
-            oc.b[0] = false;
-            crate::try_status!(cm_op(16, &mut oc, eb));
-            if oc.p[1].is_null() {
+            let mut oc_res: *mut c_void = ptr::null_mut();
+            crate::try_status!(access::sift_cm_get_relation(oid as u64, &mut oc_res, eb));
+            if oc_res.is_null() {
                 let msg = std::ffi::CString::new(std::format!(
                     "sift: index {oid} of a locked table does not exist"
                 ))
                 .unwrap();
                 return sift_r3_raise_err_try(0, msg.as_ptr(), ptr::null(), ptr::null(), eb);
             }
-            *out = oc.p[1];
+            *out = oc_res;
             SiftStatus::Ok
         })
     }
@@ -242,13 +220,7 @@ pub unsafe extern "C" fn sift_col_peer_open(oid: u32) -> *mut c_void {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_peer_close(p: *mut c_void) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            let mut oc = CpgCall::default();
-            oc.i[0] = 10;
-            oc.p[0] = p;
-            oc.b[0] = true;
-            cm_op(16, &mut oc, eb)
-        });
+        pg_rs_call(ptr::null_mut(), |eb| access::sift_cm_close_relation(p, eb));
     }
 }
 
@@ -256,12 +228,10 @@ pub unsafe extern "C" fn sift_col_peer_close(p: *mut c_void) {
 pub unsafe extern "C" fn sift_col_index_defs(idx: *mut c_void) -> *const CSiftColIndexMeta {
     let r = unsafe { &mut *(sift_col_rel(idx).cast::<CSiftColRel>()) };
     let info = unsafe { cm_rel_info(idx) };
-    let mut pq = CpgCall::default();
-    pq.p[0] = idx;
-    pq.i[0] = -1;
-    unsafe { cm_q(21, &mut pq) };
+
+    let pq_b0 = unsafe { access::sift_cm_partial(idx) };
     r.meta.valid = info.valid && info.ready_and_live;
-    r.meta.partial = pq.b[0];
+    r.meta.partial = pq_b0;
     &r.meta
 }
 
@@ -288,15 +258,20 @@ pub unsafe extern "C" fn sift_col_att_expr(idx: *mut c_void, attno: c_int) -> *m
     unsafe {
         crate::pg_prim::sift_col_test_inval(idx);
     }
-    let mut c = CpgCall::default();
-    c.i[0] = 14;
+    let c_b0: bool;
+    let c_i1: i64;
+    let mut c_i2: i64 = 0;
+    let mut c_idx: *mut c_void = ptr::null_mut();
+    let mut c_res: *mut c_void = ptr::null_mut();
+    let mut c_aq: u64 = 0;
+    let mut c_u1: u64 = 0;
     if ha != 0 {
         let aq = unsafe { attribute_info(info.desc, attno as i16) };
-        c.b[0] = true;
-        c.i[1] = ha as i64;
-        c.u[0] = u64::from(aq.type_oid);
-        c.i[2] = i64::from(aq.typmod);
-        c.u[1] = u64::from(aq.collation);
+        c_b0 = true;
+        c_i1 = ha as i64;
+        c_aq = u64::from(aq.type_oid);
+        c_i2 = i64::from(aq.typmod);
+        c_u1 = u64::from(aq.collation);
     } else {
         let mut k = 0i64;
         for i in 0..(attno - 1) as usize {
@@ -304,15 +279,16 @@ pub unsafe extern "C" fn sift_col_att_expr(idx: *mut c_void, attno: c_int) -> *m
                 k += 1;
             }
         }
-        c.b[0] = false;
-        c.p[0] = idx;
-        c.i[1] = k;
+        c_b0 = false;
+        c_idx = idx;
+        c_i1 = k;
     }
     unsafe {
         pg_rs_call_out(idx, ptr::null_mut(), |out, eb| {
-            let st = cm_op(15, &mut c, eb);
+            let st =
+                access::sift_cm_attribute_expr(c_b0, c_i1, c_aq, c_i2, c_u1, c_idx, &mut c_res, eb);
             if st == SiftStatus::Ok {
-                *out = c.p[1];
+                *out = c_res;
             }
             st
         })
@@ -410,10 +386,8 @@ pub unsafe extern "C" fn scan_preds(
     k: *mut CColKeys,
     preds: *mut SiftColPred,
 ) -> bool {
-    let mut q = CpgCall::default();
-    q.p[0] = scan;
-    unsafe { cm_q(25, &mut q) };
-    unsafe { sift_col_key_preds(q.p[1], q.i[0] as c_int, k, preds) }
+    let scan_keys = unsafe { access::sift_cm_scan_keys(scan) };
+    unsafe { sift_col_key_preds(scan_keys.keys, scan_keys.count as c_int, k, preds) }
 }
 
 #[unsafe(no_mangle)]

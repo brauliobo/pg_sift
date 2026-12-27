@@ -1,4 +1,5 @@
 use crate::am::relation_access::attribute_info;
+use crate::leaves::access;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -8,9 +9,9 @@ use crate::am::index_options::{
 };
 use crate::am::predicate_values::{alloc_arr, build_rel_with_rs, sift_r3_rel_desc_attname};
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, cm_col_ops, cm_op, cm_opt_str_raw, cm_pstrdup, cm_q, cm_rel_info,
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree,
-    sift_cpg_rel_close, sift_cpg_rel_oid, sift_r3_raise_err_try,
+    ACCESS_SHARE_LOCK, cm_col_ops, cm_opt_str_raw, cm_pstrdup, cm_rel_info, sift_cpg_mcxt_create,
+    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_rel_close,
+    sift_cpg_rel_oid, sift_r3_raise_err_try,
 };
 use crate::host::agg::{
     sift_rs_col_att_arr_mode, sift_rs_col_eval_att_leaves, sift_rs_col_paths_unresolved,
@@ -26,7 +27,7 @@ use crate::host::table::{
     sift_rs_col_am_return_walk, sift_rs_col_option_error, sift_rs_cschema_create,
 };
 use crate::host::types::SiftColSchema;
-use crate::pg_prim::CpgCall;
+
 use crate::scope::decl::sift_rs_scope_leaves;
 use sift_abi::pg::{JSONBOID, NAMEOID};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -57,17 +58,15 @@ pub(super) unsafe fn build_rel_with_inner(
     let desc = info.desc;
     let natts = info.natts as c_int;
     let ops = unsafe { crate::common::col_ops_for_index(index, err) }?;
-    let mut oq = CpgCall::default();
-    oq.p[0] = ops as *mut c_void;
-    unsafe { cm_q(4, &mut oq) };
-    let infer_paths = oq.b[2];
 
-    let mut mlc = CpgCall::default().i(0, 16).p(0, ops as *mut c_void);
-    let st = unsafe { cm_op(11, &mut mlc, err) };
+    let format_flags = unsafe { access::sift_cm_format_flags(ops as *mut c_void) };
+    let infer_paths = format_flags.infer_paths;
+    let mut mlc_res: i64 = 0;
+    let st = unsafe { access::sift_cm_max_leaves(ops as *mut c_void, &mut mlc_res, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    let max_leaves = mlc.i[1] as c_int;
+    let max_leaves = mlc_res as c_int;
     let defs: *mut SiftColDef = unsafe { alloc_arr(mcxt, max_leaves as usize, true, err) }?;
 
     r.hdr_ops = ops;
@@ -81,7 +80,6 @@ pub(super) unsafe fn build_rel_with_inner(
     r.json = unsafe { alloc_arr(mcxt, slots, true, err) }?;
     r.name = unsafe { alloc_arr(mcxt, slots, true, err) }?;
     r.ret = unsafe { alloc_arr(mcxt, slots, true, err) }?;
-
     let (paths_raw_p, _) = unsafe { cm_opt_str_raw(index, 0) };
     let paths_raw = if paths_raw_p.is_null() {
         c"".as_ptr()
@@ -97,7 +95,6 @@ pub(super) unsafe fn build_rel_with_inner(
         return Err(st);
     }
     r.shred = shred_out.cast();
-
     let (_, arrlen_mode) = unsafe { cm_opt_str_raw(index, 27) };
     let mut n = 0i32;
     for a in 1..=natts {
@@ -161,8 +158,8 @@ pub(super) unsafe fn build_rel_with_inner(
                 sift_r3_raise_err_try(3, msg.as_ptr(), det.as_ptr(), hint.as_ptr(), err)
             });
         }
-        let mut bc = CpgCall::default().i(0, 11).u(0, atttypid as u64);
-        let st = unsafe { cm_op(14, &mut bc, err) };
+        let mut bc_res: u64 = 0;
+        let st = unsafe { access::sift_cm_base_type(atttypid as u64, &mut bc_res, err) };
         if st != SiftStatus::Ok {
             return Err(st);
         }
@@ -172,7 +169,7 @@ pub(super) unsafe fn build_rel_with_inner(
             *r.attlen.add(a as usize) = aq.len;
             *r.attbyval.add(a as usize) = aq.by_value;
             *r.json.add(a as usize) = isjson;
-            *r.name.add(a as usize) = bc.u[1] as u32 == NAMEOID;
+            *r.name.add(a as usize) = bc_res as u32 == NAMEOID;
             *r.nleaves.add(a as usize) = k;
         }
         for i in 0..k {
@@ -195,19 +192,22 @@ pub(super) unsafe fn build_rel_with_inner(
     }
 
     r.derived_first = n;
-    let mut dlc = CpgCall::default()
-        .i(0, 17)
-        .p(0, ops as *mut c_void)
-        .p(1, index)
-        .p(2, r_ptr.cast())
-        .p(3, defs.cast())
-        .i(1, n as i64)
-        .i(2, max_leaves as i64);
-    let st = unsafe { cm_op(11, &mut dlc, err) };
+    let mut dlc_res: i64 = max_leaves as i64;
+    let st = unsafe {
+        access::sift_cm_derived_leaves(
+            ops as *mut c_void,
+            index,
+            r_ptr.cast(),
+            defs.cast(),
+            n as i64,
+            &mut dlc_res,
+            err,
+        )
+    };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    n = dlc.i[2] as c_int;
+    n = dlc_res as c_int;
 
     r.scope_first = n;
     let mut n_after_scope = n;
@@ -228,7 +228,6 @@ pub(super) unsafe fn build_rel_with_inner(
         return Err(st);
     }
     n = n_after_scope;
-
     let (ret_opt_p, _) = unsafe { cm_opt_str_raw(index, 17) };
     let ret_opt = if ret_opt_p.is_null() {
         c"".as_ptr()
@@ -261,13 +260,11 @@ pub(super) unsafe fn build_rel_with_inner(
     if n == 0 {
         return Err(unsafe { raise_jsonb_needs_paths(sift_r3_rel_desc_attname(desc, 1), err) });
     }
-
     let schema = unsafe { sift_rs_cschema_create(mcxt.cast(), defs.cast::<ApiColDef>(), n, err) };
     if schema.is_null() {
         return Err(SiftStatus::from_u32(unsafe { (*err).status }));
     }
     r.schema = schema;
-
     let names: *mut *mut c_char = unsafe { alloc_arr(mcxt, n as usize, false, err) }?;
     for i in 0..n as usize {
         let d = unsafe { &*defs.add(i) };
@@ -278,19 +275,19 @@ pub(super) unsafe fn build_rel_with_inner(
         };
         unsafe { *names.add(i) = cm_pstrdup(src, err)? };
     }
-
-    let mut irc = CpgCall::default()
-        .i(0, 18)
-        .p(0, ops as *mut c_void)
-        .p(1, index)
-        .p(2, r_ptr.cast())
-        .p(3, defs.cast())
-        .p(4, names.cast());
-    let st = unsafe { cm_op(11, &mut irc, err) };
+    let st = unsafe {
+        access::sift_cm_init_relation(
+            ops as *mut c_void,
+            index,
+            r_ptr.cast(),
+            defs.cast(),
+            names.cast(),
+            err,
+        )
+    };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-
     if unsafe { sift_col_row_key_on(index) } {
         let (rk_p, _) = unsafe { cm_opt_str_raw(index, 21) };
         let rk = if rk_p.is_null() {
@@ -324,14 +321,13 @@ pub(super) unsafe fn build_rel_with_inner(
         }
         r.rowkey = true;
     }
-
     let (rk_p, _) = unsafe { cm_opt_str_raw(index, 21) };
     let rk = if rk_p.is_null() {
         c"auto".as_ptr()
     } else {
         rk_p
     };
-    let tctid = unsafe { sift_rs_col_track_ctid(oq.b[1], rk) };
+    let tctid = unsafe { sift_rs_col_track_ctid(format_flags.tracks_addresses, rk) };
     r.track = r.rowkey || tctid;
     r.meta = CSiftColIndexMeta {
         indexoid: unsafe { sift_cpg_rel_oid(index) },
@@ -392,19 +388,16 @@ pub unsafe fn sift_r3_rel_stored_layout_try(
         return SiftStatus::Ok;
     }
     let ops = unsafe { (*(rel.cast::<CSiftColRel>())).hdr_ops };
-    let mut c = CpgCall::default()
-        .i(0, 19)
-        .p(0, ops as *mut c_void)
-        .p(1, index);
-    let st = unsafe { cm_op(11, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *out_stored = c.b[0];
-            *out_hash = c.u[0] as u32;
-            *out_flags = c.u[1] as u32;
-        }
+    unsafe {
+        access::sift_cm_stored_layout(
+            ops as *mut c_void,
+            index,
+            out_stored,
+            out_hash,
+            out_flags,
+            err,
+        )
     }
-    st
 }
 
 pub unsafe fn sift_r3_rel_set_status_flags(rel: *mut c_void, stale: bool, out_flag: bool) {
@@ -444,11 +437,19 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
             return st;
         }
     };
-    let mut slc = CpgCall::default()
-        .i(0, 19)
-        .p(0, ops as *mut c_void)
-        .p(1, index);
-    let st = unsafe { cm_op(11, &mut slc, err) };
+    let mut slc_b0: bool = false;
+    let mut slc_u0: u32 = 0;
+    let mut slc_u1: u32 = 0;
+    let st = unsafe {
+        access::sift_cm_stored_layout(
+            ops as *mut c_void,
+            index,
+            &mut slc_b0,
+            &mut slc_u0,
+            &mut slc_u1,
+            err,
+        )
+    };
     if st != SiftStatus::Ok {
         unsafe {
             let mut deb = SiftErrBuf::default();
@@ -458,8 +459,8 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
     }
     let mut rekeyed = true;
     let mut run_st = SiftStatus::Ok;
-    if slc.b[0] {
-        let hash = slc.u[0] as u32;
+    if slc_b0 {
+        let hash = slc_u0;
         let layouts = [
             unsafe { sift_col_present_attrs(index, SIFT_COL_PRESENT_NULLABLE) },
             0u32,
@@ -486,21 +487,25 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
             let old = unsafe { sift_cpg_mcxt_switch(cx) };
             rekeyed = false;
             for s_ptr in sc {
-                let mut rc = CpgCall::default()
-                    .i(0, 20)
-                    .p(0, ops as *mut c_void)
-                    .p(1, index)
-                    .p(2, s_ptr.cast())
-                    .u(0, hash as u64)
-                    .i(1, attno as i64)
-                    .p(3, from as *mut c_void)
-                    .p(4, to as *mut c_void);
-                let st = unsafe { cm_op(11, &mut rc, err) };
+                let mut rc_res: bool = false;
+                let st = unsafe {
+                    access::sift_cm_rekey_layout(
+                        ops as *mut c_void,
+                        index,
+                        s_ptr.cast(),
+                        hash as u64,
+                        attno as i64,
+                        from as *mut c_void,
+                        to as *mut c_void,
+                        &mut rc_res,
+                        err,
+                    )
+                };
                 if st != SiftStatus::Ok {
                     run_st = st;
                     break;
                 }
-                if rc.b[0] {
+                if rc_res {
                     rekeyed = true;
                     break;
                 }
@@ -515,8 +520,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
     if run_st != SiftStatus::Ok {
         return run_st;
     }
-    let mut inv = CpgCall::default().i(0, 9).p(0, index);
-    let st = unsafe { cm_op(15, &mut inv, err) };
+    let st = unsafe { access::sift_cm_invalidate(index, err) };
     if st == SiftStatus::Ok {
         unsafe { *out_rekeyed = rekeyed };
     }
@@ -529,22 +533,22 @@ pub unsafe fn sift_r3_rel_oid_format_try(
     out_major: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut amc = CpgCall::default().i(0, 11).u(0, indexoid as u64);
-    crate::try_status!(unsafe { cm_op(17, &mut amc, err) });
+    let mut amc_b0: bool = false;
+    let mut amc_u1: u64 = 0;
+    crate::try_status!(unsafe {
+        access::sift_cm_derived_am(indexoid as u64, &mut amc_u1, &mut amc_b0, err)
+    });
     let col_am = unsafe { crate::am::tramps::sift_col_am_oid() };
     let mut maj = 0u16;
-    if amc.u[1] as u32 != col_am {
-        let mut fc = CpgCall::default();
-        fc.i[0] = 13;
-        crate::try_status!(unsafe { cm_op(15, &mut fc, err) });
+    if amc_u1 as u32 != col_am {
+        crate::try_status!(unsafe { access::sift_cm_foreign_probe(err) });
     } else {
-        let mut oc = CpgCall::default()
-            .i(0, 15)
-            .u(0, indexoid as u64)
-            .i(1, ACCESS_SHARE_LOCK as i64);
-        crate::try_status!(unsafe { cm_op(12, &mut oc, err) });
-        if !oc.p[1].is_null() {
-            let idx = oc.p[1];
+        let mut oc_res: *mut c_void = ptr::null_mut();
+        crate::try_status!(unsafe {
+            access::sift_cm_try_open(indexoid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err)
+        });
+        if !oc_res.is_null() {
+            let idx = oc_res;
             let info = unsafe { cm_rel_info(idx) };
             let skip = serving
                 && (info.partitioned
@@ -553,10 +557,9 @@ pub unsafe fn sift_r3_rel_oid_format_try(
             if !skip {
                 match unsafe { cm_col_ops(idx, err) } {
                     Ok(ops) => {
-                        let mut oq = CpgCall::default();
-                        oq.p[0] = ops as *mut c_void;
-                        unsafe { cm_q(4, &mut oq) };
-                        maj = oq.u[0] as u16;
+                        let format_flags =
+                            unsafe { access::sift_cm_format_flags(ops as *mut c_void) };
+                        maj = format_flags.major as u16;
                     }
                     Err(s) => {
                         unsafe { sift_cpg_rel_close(idx, ACCESS_SHARE_LOCK) };
@@ -575,10 +578,10 @@ pub unsafe fn sift_r3_rel_create_plan_memo_try(
     out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 10).b(0, false);
-    let st = unsafe { cm_op(15, &mut c, err) };
+    let mut c_res: *mut c_void = ptr::null_mut();
+    let st = unsafe { access::sift_cm_memo_context(false, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_cx = c.p[0].cast() };
+        unsafe { *out_cx = c_res.cast() };
     }
     st
 }
@@ -587,10 +590,10 @@ pub unsafe fn sift_r3_rel_create_cache_memo_try(
     out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 10).b(0, true);
-    let st = unsafe { cm_op(15, &mut c, err) };
+    let mut c_res: *mut c_void = ptr::null_mut();
+    let st = unsafe { access::sift_cm_memo_context(true, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out_cx = c.p[0].cast() };
+        unsafe { *out_cx = c_res.cast() };
     }
     st
 }
@@ -602,14 +605,15 @@ pub unsafe fn sift_r3_rel_cache_snap_state(
     xmax_out: *mut u32,
     xcnt_out: *mut u32,
 ) {
-    let mut c = CpgCall::default();
-    unsafe { cm_q(9, &mut c) };
+    let c_p0: *mut c_void = ptr::null_mut();
+
+    let c_snapshot = unsafe { access::sift_cm_snapshot(c_p0) };
     unsafe {
-        *inval_out = c.u[0];
-        *cid_out = c.u[1] as u32;
-        *xmin_out = c.u[2] as u32;
-        *xmax_out = c.u[3] as u32;
-        *xcnt_out = c.u[4] as u32;
+        *inval_out = c_snapshot.invalidation;
+        *cid_out = c_snapshot.command as u32;
+        *xmin_out = c_snapshot.xmin as u32;
+        *xmax_out = c_snapshot.xmax as u32;
+        *xcnt_out = c_snapshot.count as u32;
     }
 }
 

@@ -1,13 +1,13 @@
 //! Host bridge and C-caller trampolines for JSONB/array shredding
 //! (replaces `src/host_pg/col_shred_pg.c` and `sift_flip7_jsonb_*` / `sift_col_shred_*`).
 
+use crate::leaves::values;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::pg_prim::CpgCall;
 use crate::shred::abi::PayFn;
 use crate::shred::pg::CR3JsonbVal;
 
@@ -56,8 +56,6 @@ pub(super) const SIFT_SHRED_RECHECK_BYTES: u32 = 268_435_456;
 pub(super) const SIFT_COL_PRESENT_NONE: c_int = 1;
 
 unsafe extern "C" {
-    pub(super) fn sift_cm_shred_q(op: i32, c: *mut CpgCall);
-    pub(super) fn sift_cm_shred_op(op: i32, c: *mut CpgCall, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_shred_pay_jsonb(ev: *const c_void, len: *mut u32) -> *const c_char;
 }
 
@@ -118,16 +116,6 @@ std::thread_local! {
     static FAST_JB_BUSY: Cell<u32> = const { Cell::new(0) };
 }
 
-#[inline]
-pub(super) unsafe fn sh_q(op: i32, c: &mut CpgCall) {
-    unsafe { sift_cm_shred_q(op, c) };
-}
-
-#[inline]
-pub(super) unsafe fn sh_op(op: i32, c: &mut CpgCall, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_cm_shred_op(op, c, err) }
-}
-
 // ---- shred_abi.rs / shred_pg.rs / shred_recheck.rs host wrappers ----
 
 pub unsafe fn sift_r3_shred_ctx_create(
@@ -139,13 +127,11 @@ pub unsafe fn sift_r3_shred_ctx_create(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { *out = ptr::null_mut() };
-    let mut c = CpgCall::default()
-        .p(0, parent.cast())
-        .b(0, cached)
-        .b(1, small);
-    let st = unsafe { sh_op(1, &mut c, err) };
+    let mut c_res: *mut c_void = ptr::null_mut();
+    let st =
+        unsafe { values::sift_cm_shred_ctx_create(small, parent.cast(), cached, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = c.p[1].cast() };
+        unsafe { *out = c_res.cast() };
     }
     st
 }
@@ -164,12 +150,6 @@ pub unsafe fn sift_r3_memctx_reset(cx: *mut HostMemCtx) {
     }
 }
 
-pub unsafe fn sift_r3_shred_limit(which: c_int, def: u32) -> u32 {
-    let mut c = CpgCall::default().i(0, which as i64).u(0, def as u64);
-    unsafe { sh_q(2, &mut c) };
-    c.u[1] as u32
-}
-
 pub unsafe fn sift_r3_shred_call_pay_fn(
     pay_fn: PayFn,
     ev: *const c_void,
@@ -181,18 +161,16 @@ pub unsafe fn sift_r3_shred_call_pay_fn(
         *len_out = 0;
         *bytes_out = ptr::null();
     }
-    let mut c = CpgCall::default();
-    (c.p[0], c.p[1]) = (pay_fn as *mut c_void, ev.cast_mut());
-    let st = unsafe { sh_op(2, &mut c, err) };
+    let c_p0: *mut c_void;
+    let c_p1: *mut c_void;
+    let mut c_p2: *mut c_void = ptr::null_mut();
+    let mut c_u0: u64 = 0;
+    (c_p0, c_p1) = (pay_fn as *mut c_void, ev.cast_mut());
+    let st = unsafe { values::sift_cm_shred_call_pay_fn(c_p0, c_p1, &mut c_p2, &mut c_u0, err) };
     if st == SiftStatus::Ok {
-        unsafe { (*bytes_out, *len_out) = (c.p[2].cast(), c.u[0] as u32) };
+        unsafe { (*bytes_out, *len_out) = (c_p2.cast(), c_u0 as u32) };
     }
     st
-}
-
-pub unsafe fn sift_r3_check_stack_depth(err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default();
-    unsafe { sh_op(3, &mut c, err) }
 }
 
 #[inline]
@@ -408,15 +386,20 @@ pub unsafe fn sift_r3_jb_get_key(
             return SiftStatus::Ok;
         }
     }
-    let mut c = CpgCall::default()
-        .p(0, cont as *mut c_void)
-        .p(1, key as *mut c_void)
-        .i(0, len as i64)
-        .p(2, jbv_buf)
-        .p(3, out.cast());
-    let st = unsafe { sh_op(4, &mut c, err) };
+    let mut c_res: bool = false;
+    let st = unsafe {
+        values::sift_cm_jb_get_key(
+            cont as *mut c_void,
+            key as *mut c_void,
+            len as i64,
+            jbv_buf,
+            out.cast(),
+            &mut c_res,
+            err,
+        )
+    };
     if st == SiftStatus::Ok {
-        unsafe { *found_out = c.b[0] };
+        unsafe { *found_out = c_res };
     }
     st
 }
@@ -471,11 +454,10 @@ pub unsafe fn sift_r3_jb_iter_init(
             return SiftStatus::Ok;
         }
     }
-    let mut c = CpgCall::default();
-    c.p[0] = cont as *mut c_void;
-    let st = unsafe { sh_op(5, &mut c, err) };
+    let mut c_res: *mut c_void = ptr::null_mut();
+    let st = unsafe { values::sift_cm_jb_iter_init(cont as *mut c_void, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *it_out = c.p[1] };
+        unsafe { *it_out = c_res };
     }
     st
 }
@@ -588,13 +570,11 @@ pub unsafe fn sift_r3_jb_iter_next(
             }
         }
     }
-    let mut c = CpgCall::default()
-        .p(0, it_io.cast())
-        .p(1, jbv_buf)
-        .p(2, out.cast());
-    let st = unsafe { sh_op(6, &mut c, err) };
+    let mut c_res: i64 = 0;
+    let st =
+        unsafe { values::sift_cm_jb_iter_next(it_io.cast(), jbv_buf, out.cast(), &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *tok_out = c.i[0] as c_int };
+        unsafe { *tok_out = c_res as c_int };
     }
     st
 }
@@ -636,36 +616,28 @@ pub unsafe fn sift_r3_numeric_scale(
             return SiftStatus::Ok;
         }
     }
-    let mut c = CpgCall::default().i(0, 0).p(0, num as *mut c_void);
-    let st = unsafe { sh_op(7, &mut c, err) };
+    let mut c_res: i64 = 0;
+    let st = unsafe { values::sift_cm_numeric_scale(num as *mut c_void, &mut c_res, err) };
     if st == SiftStatus::Ok {
-        unsafe { *out = c.i[1] as c_int };
+        unsafe { *out = c_res as c_int };
     }
     st
 }
 
-pub unsafe fn sift_r3_numeric_float8(
-    num: *const c_void,
-    out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 1).p(0, num as *mut c_void);
-    let st = unsafe { sh_op(7, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.d[0] };
-    }
-    st
+unsafe extern "C" {
+    pub fn sift_r3_check_stack_depth(err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_r3_numeric_float8(
+        num: *const c_void,
+        out: *mut f64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_numeric_out(
+        num: *const c_void,
+        out: *mut *mut c_char,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
 }
 
-pub unsafe fn sift_r3_numeric_out(
-    num: *const c_void,
-    out: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default().i(0, 2).p(0, num as *mut c_void);
-    let st = unsafe { sh_op(7, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[1].cast() };
-    }
-    st
+unsafe extern "C" {
+    pub fn sift_r3_shred_limit(which: c_int, def: u32) -> u32;
 }

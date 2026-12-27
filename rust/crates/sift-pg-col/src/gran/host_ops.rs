@@ -1,5 +1,4 @@
-//! Flat Rust host-op wrappers for `src/host_pg/col_misc_gran_pg.c` (part read/write-stream ops).
-
+use crate::leaves::granules;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
@@ -7,7 +6,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 pub use crate::gran::write_stream::*;
 use crate::host::types::CZone;
-use crate::{gran::host::gran_op, gran::host::gran_q};
+
+use crate::pg_prim::sift_cpg_pfree;
 use crate::{
     host::f2_part::part_flags, host::f2_part::part_remote, host::types::part::SIFT_IOS_FULL_SEQ,
 };
@@ -15,7 +15,6 @@ use crate::{host::f2_part::sift_part_slice_ranges, host::f2_part::sift_r3_part_r
 use crate::{host::types::CAuxBudget, host::types::CCcPolicy, host::types::CColPromo};
 use crate::{host::types::CBlockReq, host::types::CCopySlice};
 use crate::{host::types::CColIn, host::types::CPartBuf};
-use crate::{pg_prim::CpgCall, pg_prim::sift_cpg_pfree};
 use sift_abi::ffi::CByteRange;
 use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
 use sift_host::SIFT_PAGE_PAYLOAD;
@@ -23,28 +22,14 @@ use sift_host::SIFT_PAGE_PAYLOAD;
 /* ---- granule_part_ffi::mod wrappers ---- */
 #[inline]
 pub unsafe fn sift_r3_gp_chunk_context(ptr: *const c_void) -> *mut c_void {
-    let mut c = CpgCall::default();
-    c.p[0] = ptr.cast_mut();
-    unsafe { gran_q(17, &mut c) };
-    c.p[1]
+    let c_res = unsafe { granules::sift_cm_col_rel_rowcxt(ptr.cast_mut()) };
+    c_res
 }
 #[inline]
 pub unsafe fn sift_r3_gp_phase_visit(which: c_int) {
-    let mut c = CpgCall::default();
-    c.i[0] = if which == 0 { 6 } else { 7 };
-    unsafe { gran_q(10, &mut c) };
+    unsafe { granules::sift_cm_gp_phase_visit(i64::from(which != 0)) };
 }
-#[inline]
-pub unsafe fn sift_r3_gp_count_gdir_load() {
-    let mut c = CpgCall::default();
-    c.i[0] = 11;
-    unsafe { gran_q(10, &mut c) };
-}
-#[inline]
-pub unsafe fn sift_r3_gp_cache_stats_dict(hit: bool) {
-    let mut c = CpgCall::default().i(0, 5).b(0, hit);
-    unsafe { gran_q(10, &mut c) };
-}
+
 #[inline]
 pub unsafe fn sift_r3_gp_fsst_read_table(
     cx: *mut c_void,
@@ -76,24 +61,7 @@ pub unsafe fn sift_r3_gp_fsst_read_table(
     }
     SiftStatus::Ok
 }
-#[inline]
-pub unsafe fn sift_r3_gp_zstd_create_ddict_try(
-    cx: *mut c_void,
-    bytes: *const c_char,
-    len: u64,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .p(0, cx)
-        .p(1, bytes.cast_mut().cast())
-        .u(0, len);
-    let st = unsafe { gran_op(51, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[2] };
-    }
-    st
-}
+
 #[inline]
 pub unsafe fn sift_r3_gp_visit_tids_cb_try(
     visit: unsafe extern "C" fn(*mut c_void, u32, *const u64, u16),
@@ -103,13 +71,16 @@ pub unsafe fn sift_r3_gp_visit_tids_cb_try(
     nrows: u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .p(0, visit as *mut c_void)
-        .p(1, arg)
-        .p(2, tids.cast_mut().cast())
-        .u(0, u64::from(g))
-        .u(1, u64::from(nrows));
-    unsafe { gran_op(52, &mut c, err) }
+    unsafe {
+        granules::sift_cm_gp_visit_tids_cb(
+            visit as *mut c_void,
+            arg,
+            u64::from(g),
+            tids.cast_mut().cast(),
+            u64::from(nrows),
+            err,
+        )
+    }
 }
 pub unsafe fn sift_r3_gp_visit_read_ranges_try(
     rel: *mut c_void,
@@ -173,76 +144,25 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
     if nreqs <= 1 {
         return unsafe { sift_r3_part_read_ranges(rel, part, ranges, n, dst_base, mode, eb) };
     }
-    let mut c = CpgCall::default()
-        .p(0, rel)
-        .p(1, part.cast_mut())
-        .p(2, reqs.as_mut_ptr().cast())
-        .p(3, slices.as_mut_ptr().cast())
-        .p(4, dst_base.cast())
-        .u(0, u64::from(nreqs));
-    unsafe { gran_op(53, &mut c, eb) }
+    unsafe {
+        granules::sift_cm_gp_visit_read_ranges(
+            rel,
+            part.cast_mut(),
+            reqs.as_mut_ptr().cast(),
+            u64::from(nreqs),
+            slices.as_mut_ptr().cast(),
+            dst_base.cast(),
+            eb,
+        )
+    }
 }
 
 /* ---- granule_part_ffi::write_abi::externs wrappers ---- */
-#[inline]
-pub unsafe fn sift_r3_gpw_f2_granule_rows() -> c_int {
-    let mut c = CpgCall::default();
-    c.i[0] = 0;
-    unsafe { gran_q(18, &mut c) };
-    c.i[1] as c_int
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_granule_tid_end(rec: *const c_char) -> u32 {
-    let mut c = CpgCall::default().i(0, 1).p(0, rec.cast_mut().cast());
-    unsafe { gran_q(18, &mut c) };
-    c.u[0] as u32
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_part_zones_time_bounds(
-    zones: *const CZone,
-    ng: c_int,
-    stride: c_int,
-    step: c_int,
-    time_cols: *const c_int,
-    tmin: *mut i64,
-    tmax: *mut i64,
-) -> u32 {
-    let mut c = CpgCall::default()
-        .i(0, 2)
-        .i(1, i64::from(ng))
-        .i(2, i64::from(stride))
-        .i(3, i64::from(step))
-        .p(0, zones.cast_mut().cast())
-        .p(1, time_cols.cast_mut().cast())
-        .p(2, tmin.cast())
-        .p(3, tmax.cast());
-    unsafe { gran_q(18, &mut c) };
-    c.u[0] as u32
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_aux_kll_explicit_k(aux: *const CAuxBudget, k: u16) -> u16 {
-    let mut c = CpgCall::default()
-        .i(0, 3)
-        .p(0, aux.cast_mut().cast())
-        .u(0, u64::from(k));
-    unsafe { gran_q(18, &mut c) };
-    c.u[1] as u16
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_tstride_check(pts: *const c_char, len: u64, ng: u32) -> *const c_char {
-    let mut c = CpgCall::default()
-        .i(0, 4)
-        .p(0, pts.cast_mut().cast())
-        .u(0, len)
-        .u(1, u64::from(ng));
-    unsafe { gran_q(18, &mut c) };
-    c.p[1].cast()
-}
+
 #[inline]
 pub unsafe fn sift_r3_gpw_xid_to_fxid(xid: u32) -> u64 {
-    let mut c = CpgCall::default().b(0, true).u(0, u64::from(xid));
-    unsafe { gran_q(8, &mut c) };
-    c.u[1]
+    let c_res = unsafe { granules::sift_cm_gran_xid_to_fxid(true, u64::from(xid)) };
+    c_res
 }
 #[inline]
 pub unsafe fn sift_r3_gpw_fsst_nsym(fsst: *const c_void) -> u32 {
@@ -250,26 +170,14 @@ pub unsafe fn sift_r3_gpw_fsst_nsym(fsst: *const c_void) -> u32 {
 }
 #[inline]
 pub unsafe fn sift_r3_gpw_phase_visit(which: c_int) {
-    let mut c = CpgCall::default();
-    c.i[0] = if which == 0 { 8 } else { 9 };
-    unsafe { gran_q(10, &mut c) };
+    unsafe { granules::sift_cm_gpw_phase_visit(i64::from(which != 0)) };
 }
-#[inline]
-pub unsafe fn sift_r3_gpw_indexed_table(rel: *mut c_void, ncol_ids: c_int) -> bool {
-    let mut c = CpgCall::default()
-        .i(0, 6)
-        .i(1, i64::from(ncol_ids))
-        .p(0, rel);
-    unsafe { gran_q(18, &mut c) };
-    c.b[0]
-}
+
 #[inline]
 pub unsafe fn sift_r3_gpw_join_fill_fn() -> unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_char)
 {
-    let mut c = CpgCall::default();
-    c.i[0] = 7;
-    unsafe { gran_q(18, &mut c) };
-    unsafe { *(&raw const c.p[0]).cast() }
+    let c_res = unsafe { granules::sift_cm_gpw_join_fill_fn() };
+    unsafe { *(&raw const c_res).cast() }
 }
 #[inline]
 pub unsafe fn sift_r3_gpw_buf_append_try(
@@ -278,17 +186,11 @@ pub unsafe fn sift_r3_gpw_buf_append_try(
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .p(0, b.cast())
-        .p(1, data.cast_mut())
-        .u(0, len);
-    unsafe { gran_op(8, &mut c, err) }
+    unsafe { granules::sift_cm_part_buf_append(b.cast(), data.cast_mut(), len, err) }
 }
 #[inline]
 pub unsafe fn sift_r3_gpw_buf_pad8_try(b: *mut CPartBuf, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.p[0] = b.cast();
-    unsafe { gran_op(7, &mut c, err) }
+    unsafe { granules::sift_cm_gran_part_buf_pad8(b.cast(), err) }
 }
 #[inline]
 pub unsafe fn sift_r3_gpw_buf_zero_try(
@@ -296,18 +198,9 @@ pub unsafe fn sift_r3_gpw_buf_zero_try(
     len: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default().p(0, b.cast()).u(0, len);
-    unsafe { gran_op(6, &mut c, err) }
+    unsafe { granules::sift_cm_gran_part_buf_zero(b.cast(), len, err) }
 }
-#[inline]
-pub unsafe fn sift_r3_gpw_buf_reserve_try(
-    b: *mut CPartBuf,
-    cap: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default().p(0, b.cast()).u(0, cap);
-    unsafe { gran_op(9, &mut c, err) }
-}
+
 #[inline]
 pub unsafe fn sift_r3_gpw_buf_reset(b: *mut CPartBuf) {
     if !b.is_null() {
@@ -340,13 +233,16 @@ pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
         Ok(s) => s,
         Err(st) => return st,
     };
-    let mut c = CpgCall::default()
-        .p(0, (&raw mut blob).cast())
-        .p(1, off.as_ptr().cast_mut().cast())
-        .p(2, bytes.as_ptr().cast_mut().cast())
-        .p(3, pol.cast_mut().cast())
-        .u(0, u64::from(cnt));
-    let st = unsafe { gran_op(54, &mut c, eb) };
+    let st = unsafe {
+        granules::sift_cm_gpw_put_str_dict_chunk(
+            (&raw mut blob).cast(),
+            off.as_ptr().cast_mut().cast(),
+            bytes.as_ptr().cast_mut().cast(),
+            u64::from(cnt),
+            pol.cast_mut().cast(),
+            eb,
+        )
+    };
     if st != SiftStatus::Ok {
         unsafe { sift_cpg_pfree(blob.data.cast()) };
         return st;
@@ -362,76 +258,7 @@ pub unsafe fn sift_r3_gpw_put_str_dict_chunk_try(
     unsafe { sift_cpg_pfree(blob.data.cast()) };
     st
 }
-#[inline]
-pub unsafe fn sift_r3_gpw_promo_infer_try(
-    col: *const CColIn,
-    nrows: c_int,
-    dict: *const c_void,
-    out: *mut CColPromo,
-    matched: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .p(0, col.cast_mut().cast())
-        .p(1, dict.cast_mut())
-        .p(2, out.cast())
-        .i(0, i64::from(nrows));
-    let st = unsafe { gran_op(60, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *matched = c.b[0] };
-    }
-    st
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_promo_zone_try(
-    promo: *const CColPromo,
-    col: *const CColIn,
-    cnt: c_int,
-    z: *mut CZone,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .p(0, promo.cast_mut().cast())
-        .p(1, col.cast_mut().cast())
-        .p(2, z.cast())
-        .i(0, i64::from(cnt));
-    unsafe { gran_op(61, &mut c, err) }
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_col_stats_begin_try(
-    nc: u16,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default();
-    c.u[0] = u64::from(nc);
-    let st = unsafe { gran_op(62, &mut c, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = c.p[0] };
-    }
-    st
-}
-#[inline]
-pub unsafe fn sift_r3_gpw_col_stats_granule_try(
-    cs: *mut c_void,
-    col_idx: c_int,
-    col: *const CColIn,
-    nv: c_int,
-    nnull: u32,
-    cref: *const c_void,
-    dict: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = CpgCall::default()
-        .p(0, cs)
-        .p(1, col.cast_mut().cast())
-        .p(2, cref.cast_mut())
-        .p(3, dict.cast_mut())
-        .i(0, i64::from(col_idx))
-        .i(1, i64::from(nv))
-        .u(0, u64::from(nnull));
-    unsafe { gran_op(63, &mut c, err) }
-}
+
 #[inline]
 pub unsafe fn sift_r3_gpw_col_stats_finish_try(
     cs: *mut c_void,
@@ -442,11 +269,82 @@ pub unsafe fn sift_r3_gpw_col_stats_finish_try(
     out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut c = CpgCall::default();
-    (c.p[0], c.p[1], c.i[0], c.i[1]) = (cs, dicts.cast_mut().cast(), i64::from(nc), i64::from(ng));
-    let st = unsafe { gran_op(64, &mut c, err) };
+    let c_i0: i64;
+    let c_i1: i64;
+    let c_p0: *mut c_void;
+    let c_p1: *mut c_void;
+    let mut c_p2: *mut c_void = ptr::null_mut();
+    let mut c_u0: u64 = 0;
+    (c_p0, c_p1, c_i0, c_i1) = (cs, dicts.cast_mut().cast(), i64::from(nc), i64::from(ng));
+    let st = unsafe {
+        granules::sift_cm_gpw_col_stats_finish(c_p0, c_i0, c_p1, c_i1, &mut c_p2, &mut c_u0, err)
+    };
     if st == SiftStatus::Ok {
-        unsafe { (*len_out, *out) = (c.u[0], c.p[2]) };
+        unsafe { (*len_out, *out) = (c_u0, c_p2) };
     }
     st
+}
+
+unsafe extern "C" {
+    pub fn sift_r3_gp_count_gdir_load();
+    pub fn sift_r3_gp_cache_stats_dict(hit: bool);
+    pub fn sift_r3_gp_zstd_create_ddict_try(
+        cx: *mut c_void,
+        bytes: *const c_char,
+        len: u64,
+        out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_gpw_buf_reserve_try(
+        b: *mut CPartBuf,
+        cap: u64,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_gpw_promo_infer_try(
+        col: *const CColIn,
+        nrows: c_int,
+        dict: *const c_void,
+        out: *mut CColPromo,
+        matched: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_gpw_promo_zone_try(
+        promo: *const CColPromo,
+        col: *const CColIn,
+        cnt: c_int,
+        z: *mut CZone,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_gpw_col_stats_begin_try(
+        nc: u16,
+        out: *mut *mut c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+    pub fn sift_r3_gpw_col_stats_granule_try(
+        cs: *mut c_void,
+        col_idx: c_int,
+        col: *const CColIn,
+        nv: c_int,
+        nnull: u32,
+        cref: *const c_void,
+        dict: *const c_void,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+
+unsafe extern "C" {
+    pub fn sift_r3_gpw_f2_granule_rows() -> c_int;
+    pub fn sift_r3_gpw_granule_tid_end(rec: *const c_char) -> u32;
+    pub fn sift_r3_gpw_part_zones_time_bounds(
+        zones: *const CZone,
+        ng: c_int,
+        stride: c_int,
+        step: c_int,
+        time_cols: *const c_int,
+        tmin: *mut i64,
+        tmax: *mut i64,
+    ) -> u32;
+    pub fn sift_r3_gpw_aux_kll_explicit_k(aux: *const CAuxBudget, k: u16) -> u16;
+    pub fn sift_r3_gpw_tstride_check(pts: *const c_char, len: u64, ng: u32) -> *const c_char;
+    pub fn sift_r3_gpw_indexed_table(rel: *mut c_void, ncol_ids: c_int) -> bool;
 }

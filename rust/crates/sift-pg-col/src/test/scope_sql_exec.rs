@@ -1,6 +1,7 @@
 //! Rust orchestration for `SIFT_TESTING` Format 1 scope, tomblog, connection, and
 //! write-buffer SQL tests (demolished from `col_f1_op_b_test.c`).
 
+use crate::test::scope_ops;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -23,7 +24,7 @@ use crate::host::sys::{sift_col_marks_paid, sift_cwbuf_decoded};
 use crate::host::types::agg::SiftSegEntry;
 use crate::host::types::{SiftConnGenC, SiftWbufSetStatsC};
 use crate::pg_prim::{
-    CpgCall, sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_i64_array,
+    sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_i64_array,
     sift_cpg_arg_oid, sift_cpg_arg_tid, sift_cpg_arg_xid, sift_cpg_cstr_to_text, sift_cpg_cur_cid,
     sift_cpg_cur_xid, sift_cpg_dir_read, sift_cpg_ereport_msg, sift_cpg_f8_datum,
     sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_lock_page, sift_cpg_mcxt_current,
@@ -39,7 +40,7 @@ use crate::scope::journal::{
 use crate::scope::stale::{
     sift_rs_scope_refresh_balance, sift_rs_scope_stale_begin, sift_rs_scope_stale_end,
 };
-use crate::test::scope_ops::f1t_b_leaf_rs;
+
 use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_cstr, f1t_open_col, f1t_text_datum};
 
 use crate::abi::consts::{ACCESS_SHARE_LOCK as ACCESS_SHARE_I, NO_LOCK};
@@ -122,10 +123,9 @@ pub(super) fn dispatch_scope_test(
 ) -> Result<usize, SiftError> {
     match w {
         0 => {
-            let mut c = CpgCall::default();
-            c.p[0] = fcinfo;
-            f1t_b_leaf_rs(1, &mut c)?;
-            Ok(c.u[0] as usize)
+            let mut c_res: u64 = 0;
+            scope_ops::sift_cm_scope_hash(fcinfo, &mut c_res)?;
+            Ok(c_res as usize)
         }
         1 => {
             let mut oid = 0u32;
@@ -182,22 +182,22 @@ pub(super) fn dispatch_scope_test(
             Ok(0)
         }
         2 => {
-            let mut c = CpgCall::default().p(0, fcinfo).b(0, unsafe {
+            scope_ops::sift_cm_scope_rows(fcinfo, unsafe {
                 sift_cpg_nargs(fcinfo) == 2 && sift_cpg_arg_bool(fcinfo, 1)
-            });
-            f1t_b_leaf_rs(2, &mut c)?;
+            })?;
             Ok(0)
         }
         3..=5 => {
-            let mut c = CpgCall::default().p(0, fcinfo).i(0, i64::from(w));
-            f1t_b_leaf_rs(3, &mut c)?;
-            Ok(c.u[0] as usize)
+            let mut c_res: u64 = 0;
+            scope_ops::sift_cm_scope_journals(i64::from(w), fcinfo, &mut c_res)?;
+            Ok(c_res as usize)
         }
         6 | 7 => {
-            let mut c = CpgCall::default().p(0, fcinfo).i(0, i64::from(w));
-            f1t_b_leaf_rs(4, &mut c)?;
-            *isnull = c.b[0];
-            Ok(c.u[0] as usize)
+            let mut c_b0: bool = false;
+            let mut c_u0: u64 = 0;
+            scope_ops::sift_cm_scope_evaluate(fcinfo, i64::from(w), &mut c_b0, &mut c_u0)?;
+            *isnull = c_b0;
+            Ok(c_u0 as usize)
         }
         8 => {
             let idx = f1t_open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 1)?;
@@ -278,9 +278,7 @@ pub(super) fn dispatch_scope_test(
                     Ok(out)
                 } else {
                     let nj = if why == SIFT_CONN_OK {
-                        let mut nc = CpgCall::default().p(0, idx).i(0, i64::from(ord));
-                        f1t_b_leaf_rs(6, &mut nc)?;
-                        nc.i[1] as c_int
+                        scope_ops::journal_count(idx, i64::from(ord))?
                     } else {
                         1
                     };
@@ -351,11 +349,11 @@ pub(super) fn dispatch_scope_test(
             cstr_ptr_datum(sift_conn_why_name(why))
         }
         15 => {
-            let mut c = CpgCall::default();
-            c.p[0] = fcinfo;
-            f1t_b_leaf_rs(7, &mut c)?;
-            let tag = if c.b[0] { "error" } else { "ok" };
-            let s = format!("{tag}, {} counted", c.i[0]);
+            let mut c_b0: bool = false;
+            let mut c_i0: i64 = 0;
+            scope_ops::sift_cm_scope_probe(fcinfo, &mut c_i0, &mut c_b0)?;
+            let tag = if c_b0 { "error" } else { "ok" };
+            let s = format!("{tag}, {} counted", c_i0);
             f1t_text_datum(&s)
         }
         17 => {
@@ -453,11 +451,11 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: *mut c_void) -> Result<usi
                 i64::from(ACCESS_EXCL_I),
                 0,
             )?;
-            let mut c = CpgCall::default().p(0, fcinfo).p(1, idx);
-            let r = f1t_b_leaf_rs(8, &mut c);
+            let mut c_res: bool = false;
+            let r = scope_ops::sift_cm_scope_validate(idx, fcinfo, &mut c_res);
             unsafe { sift_cpg_index_close(idx, ACCESS_EXCL_I) };
             r?;
-            Ok(usize::from(c.b[0]))
+            Ok(usize::from(c_res))
         }
         3 => {
             let idx = f1t_open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 0)?;
@@ -515,9 +513,9 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: *mut c_void) -> Result<usi
             Ok(0)
         }
         6 | 7 | 10 | 11 | 13 => {
-            let mut c = CpgCall::default().p(0, fcinfo).i(0, i64::from(w));
-            f1t_b_leaf_rs(9, &mut c)?;
-            Ok(c.u[0] as usize)
+            let mut c_res: u64 = 0;
+            scope_ops::sift_cm_scope_tomb(fcinfo, i64::from(w), &mut c_res)?;
+            Ok(c_res as usize)
         }
         8 => {
             let idx = f1t_open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 0)?;
@@ -562,9 +560,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: *mut c_void) -> Result<usi
             Ok(lin as usize)
         }
         15 => {
-            let mut c = CpgCall::default();
-            c.p[0] = fcinfo;
-            f1t_b_leaf_rs(10, &mut c)?;
+            scope_ops::sift_cm_scope_connect(fcinfo)?;
             Ok(0)
         }
         16 => {
@@ -698,9 +694,9 @@ pub(super) fn dispatch_wbuf_misc_test(k: i32, fcinfo: *mut c_void) -> Result<usi
             r
         }
         1 | 3 | 6 => {
-            let mut c = CpgCall::default().p(0, fcinfo).i(0, i64::from(k));
-            f1t_b_leaf_rs(11, &mut c)?;
-            Ok(c.u[0] as usize)
+            let mut c_res: u64 = 0;
+            scope_ops::sift_cm_scope_buffer(i64::from(k), fcinfo, &mut c_res)?;
+            Ok(c_res as usize)
         }
         2 => {
             let mut st = SiftWbufSetStatsC::default();
@@ -789,10 +785,9 @@ pub(super) fn dispatch_wbuf_misc_test(k: i32, fcinfo: *mut c_void) -> Result<usi
 
 /// Runs `sift_test_col_wbuf_prepare` (`id = 121`) via leaf op 12.
 pub(super) fn dispatch_wbuf_prepare(fcinfo: *mut c_void) -> Result<usize, SiftError> {
-    let mut c = CpgCall::default();
-    c.p[0] = fcinfo;
-    f1t_b_leaf_rs(12, &mut c)?;
-    Ok(c.u[0] as usize)
+    let mut c_res: u64 = 0;
+    scope_ops::sift_cm_scope_prepare(fcinfo, &mut c_res)?;
+    Ok(c_res as usize)
 }
 
 /// Acquires/releases maint lock around `sift_rs_test_wbuf_delete` (`id = 133`).
@@ -805,9 +800,7 @@ pub(super) fn unlock_maint_after_wbuf_del(
     removed: i64,
 ) -> Result<(), SiftError> {
     if removed > 0 {
-        let mut c = CpgCall::default();
-        c.p[0] = index;
-        f1t_b_leaf_rs(13, &mut c)?;
+        scope_ops::sift_cm_scope_unlock(index)?;
     }
     unsafe { sift_cpg_unlock_page(index, SIFT_MAINT_LOCK_BLKNO, EXCL_LOCK_I) };
     Ok(())

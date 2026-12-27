@@ -1,9 +1,10 @@
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_op, cm_q, cm_rel_info, sift_cpg_get_attnum,
+    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum,
     sift_cpg_index_close, sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_name, sift_cpg_rel_oid,
     sift_cpg_table_close, sift_cpg_table_open, sift_r3_lock_rel_name_try,
 };
 use crate::ks_host::ks_dep_scan;
+use crate::leaves::access;
 use crate::pg_prim::CpgCall;
 use crate::scope::declaration::{
     PairBtreeCand, check_same_type, check_select, cstr_lossy, notice, open_table_and_cols, raise,
@@ -164,16 +165,13 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 let mut bc = CpgCall::default().i(0, 3).p(0, idx);
                 (bc.i[1], bc.i[2]) = (c.i[1], c.i[2]);
                 let st = unsafe { sc_op(7, &mut bc, eb) };
-                let mut pq = CpgCall::default().p(0, idx).i(0, -1);
-                unsafe { cm_q(21, &mut pq) };
-                let mut uq = CpgCall::default().i(0, 16).u(0, ioid as u64);
-                let _ = unsafe { cm_op(12, &mut uq, eb) };
+
+                let pq_b0 = unsafe { access::sift_cm_partial(idx) };
                 let named = !sv.index_name.is_null()
                     && unsafe {
                         core::ffi::CStr::from_ptr(sift_cpg_rel_name(idx)).to_bytes()
                             == core::ffi::CStr::from_ptr(sv.index_name).to_bytes()
                     };
-                // Check indisunique from pg_index syscache? Actually read via op 12 w=16 or keep unique flag in bc!
                 let is_unique = bc.b[1];
                 unsafe { sift_cpg_index_close(idx, ACCESS_SHARE_LOCK) };
                 if st != SiftStatus::Ok {
@@ -185,7 +183,7 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                         oid: ioid,
                         ok: bc.b[0],
                         named,
-                        has_pred: pq.b[0],
+                        has_pred: pq_b0,
                         is_unique,
                     };
                 }
@@ -329,14 +327,13 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                     let qa = unsafe { attribute_info(rinfo.desc, a) };
                     let qb = unsafe { attribute_info(rinfo.desc, b) };
                     if qa.not_null && qb.not_null {
-                        let mut lc = CpgCall::default().i(0, 7).p(0, rel);
-                        let st = unsafe { cm_op(13, &mut lc, eb) };
-                        if st != SiftStatus::Ok {
-                            unsafe { sift_cpg_table_close(rel, NO_LOCK) };
-                            return st;
-                        }
-                        let n = lc.i[1] as usize;
-                        let oids = lc.p[1].cast::<u32>();
+                        let (oids, n) = match unsafe { crate::common::rel_index_oids(rel, eb) } {
+                            Ok(v) => v,
+                            Err(st) => {
+                                unsafe { sift_cpg_table_close(rel, NO_LOCK) };
+                                return st;
+                            }
+                        };
                         for i in 0..n {
                             let ioid = unsafe { *oids.add(i) };
                             let mut idx = ptr::null_mut();
@@ -356,11 +353,11 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                                 .i(1, a as i64)
                                 .i(2, b as i64);
                             let _ = unsafe { sc_op(7, &mut bc, eb) };
-                            let mut pq = CpgCall::default().p(0, idx).i(0, -1);
-                            unsafe { cm_q(21, &mut pq) };
+
+                            let pq_b0 = unsafe { access::sift_cm_partial(idx) };
                             let plain = bc.b[0]
                                 && bc.b[1]
-                                && !pq.b[0]
+                                && !pq_b0
                                 && (sv.index_name.is_null()
                                     || unsafe {
                                         core::ffi::CStr::from_ptr(sift_cpg_rel_name(idx)).to_bytes()

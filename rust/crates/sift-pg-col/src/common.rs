@@ -1,6 +1,8 @@
 //! Shared C-ABI structs, constants, `extern "C"` declarations, and PG helpers for `crate::col`.
 
 #[cfg(feature = "host-pg")]
+use crate::leaves::access;
+#[cfg(feature = "host-pg")]
 use core::ffi::{c_char, c_int, c_void};
 #[cfg(feature = "host-pg")]
 use core::ptr;
@@ -10,8 +12,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 use sift_host::SiftError;
 
-#[cfg(feature = "host-pg")]
-use crate::am::relation_access::cm_op;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 use crate::guard::host_try;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
@@ -99,7 +99,6 @@ pub unsafe fn palloc_array<T>(
     Ok(arr.cast::<T>())
 }
 
-/// Opens a relation via `cm_op(12, subop=15)` (`try_relation_open`).
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread; `err` must be valid.
@@ -110,19 +109,15 @@ pub unsafe fn try_open_rel_op(
     lockmode: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
-    let mut c = CpgCall::default()
-        .i(0, 15)
-        .u(0, u64::from(relid))
-        .i(1, i64::from(lockmode));
-    // SAFETY: delegates to PG leaf op 12/15.
-    let st = unsafe { cm_op(12, &mut c, err) };
+    let mut c_res: *mut c_void = ptr::null_mut();
+    let st =
+        unsafe { access::sift_cm_try_open(u64::from(relid), i64::from(lockmode), &mut c_res, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    Ok(c.p[1])
+    Ok(c_res)
 }
 
-/// Resolves a schema-qualified relation OID via `cm_op(12, subop=18)`.
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread; pointers must be valid C strings or null.
@@ -136,22 +131,24 @@ pub unsafe fn resolve_scope_rel(
     missing_ok: bool,
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
-    let mut oc = CpgCall::default()
-        .i(0, 18)
-        .u(0, u64::from(hoid))
-        .p(0, schema.cast_mut().cast())
-        .p(1, name.cast_mut().cast())
-        .i(1, i64::from(lockmode))
-        .b(0, missing_ok);
-    // SAFETY: delegates to PG leaf op 12/18.
-    let st = unsafe { cm_op(12, &mut oc, err) };
+    let mut oc_res: u64 = 0;
+    let st = unsafe {
+        access::sift_cm_relation_oid(
+            u64::from(hoid),
+            schema.cast_mut().cast(),
+            name.cast_mut().cast(),
+            i64::from(lockmode),
+            missing_ok,
+            &mut oc_res,
+            err,
+        )
+    };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    Ok(oc.u[1] as u32)
+    Ok(oc_res as u32)
 }
 
-/// Fetches the index OID array of a heap relation via `cm_op(13, subop=7)`.
 ///
 /// # Safety
 /// `rel` must be a valid open PostgreSQL `Relation`.
@@ -161,16 +158,15 @@ pub unsafe fn rel_index_oids(
     rel: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<(*mut u32, usize), SiftStatus> {
-    let mut lc = CpgCall::default().i(0, 7).p(0, rel);
-    // SAFETY: delegates to PG leaf op 13/7.
-    let st = unsafe { cm_op(13, &mut lc, err) };
+    let mut lc_i1: i64 = 0;
+    let mut lc_p1: *mut c_void = ptr::null_mut();
+    let st = unsafe { access::sift_cm_index_oids(rel, &mut lc_p1, &mut lc_i1, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    Ok((lc.p[1].cast::<u32>(), lc.i[1] as usize))
+    Ok((lc_p1.cast::<u32>(), lc_i1 as usize))
 }
 
-/// Looks up the column AM ops vtable for `index` by querying its format major via `cm_op(17, 1)`.
 ///
 /// # Safety
 /// `index` must be a valid open PostgreSQL index `Relation`.
@@ -180,15 +176,14 @@ pub unsafe fn col_ops_for_index(
     index: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> Result<*const c_void, SiftStatus> {
-    let mut c = CpgCall::default().i(0, 1).p(0, index);
-    // SAFETY: delegates to PG leaf op 17/1.
-    let st = unsafe { cm_op(17, &mut c, err) };
+    let mut c_res: u64 = 0;
+    let st = unsafe { access::sift_cm_major(index, &mut c_res, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }
     let mut ops = ptr::null();
     // SAFETY: resolves static ops table for format major.
-    let st = unsafe { crate::host::table::sift_rs_col_ops_of_major(c.u[0] as u16, &mut ops, err) };
+    let st = unsafe { crate::host::table::sift_rs_col_ops_of_major(c_res as u16, &mut ops, err) };
     if st != SiftStatus::Ok {
         return Err(st);
     }

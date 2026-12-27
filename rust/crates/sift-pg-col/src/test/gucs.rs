@@ -1,14 +1,13 @@
 //! Table-driven `SIFT_TESTING` GUC registration for `sift_col` (migrated from `col_f1_pg_test.c`).
 
+use crate::leaves::pg_leaf;
+use crate::leaves::testing;
 use core::ffi::{CStr, c_char, c_double, c_int};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-use crate::test::misc_pg::sift_cm_test_op;
-use crate::{pg_prim::CpgCall, pg_prim::cpg_call};
 
 #[unsafe(no_mangle)]
 pub static sift_cseg_dict_blocks: AtomicU64 = AtomicU64::new(0);
@@ -134,18 +133,16 @@ unsafe extern "C" {
     static mut sift_test_maint_crash: *mut c_char;
 }
 
-const OP_REG_BOOL_GUC: i32 = 100;
-const OP_REG_INT_GUC: i32 = 101;
-const OP_REG_REAL_GUC: i32 = 102;
-const OP_REG_STR_GUC: i32 = 103;
-
 fn reg_bool(name: &CStr, desc: &'static CStr, var: *mut bool, boot: bool) -> Result<(), SiftError> {
-    let mut c = CpgCall::default();
-    c.p[0] = name.as_ptr().cast_mut().cast();
-    c.p[1] = desc.as_ptr().cast_mut().cast();
-    c.p[2] = var.cast();
-    c.b[0] = boot;
-    cpg_call(sift_cm_test_op, OP_REG_BOOL_GUC, &mut c)
+    unsafe {
+        pg_leaf!(
+            testing::sift_cm_test_reg_bool,
+            name.as_ptr(),
+            desc.as_ptr(),
+            var,
+            boot
+        )
+    }
 }
 
 fn reg_int(
@@ -158,16 +155,19 @@ fn reg_int(
     unit_kb: bool,
     sighup: bool,
 ) -> Result<(), SiftError> {
-    let mut c = CpgCall::default();
-    c.p[0] = name.as_ptr().cast_mut().cast();
-    c.p[1] = desc.as_ptr().cast_mut().cast();
-    c.p[2] = var.cast();
-    c.i[0] = boot;
-    c.i[1] = min;
-    c.i[2] = max;
-    c.b[0] = unit_kb;
-    c.b[1] = sighup;
-    cpg_call(sift_cm_test_op, OP_REG_INT_GUC, &mut c)
+    unsafe {
+        pg_leaf!(
+            testing::sift_cm_test_reg_int,
+            name.as_ptr(),
+            desc.as_ptr(),
+            var,
+            boot,
+            min,
+            max,
+            sighup,
+            unit_kb
+        )
+    }
 }
 
 fn reg_real(
@@ -178,14 +178,17 @@ fn reg_real(
     min: f64,
     max: f64,
 ) -> Result<(), SiftError> {
-    let mut c = CpgCall::default();
-    c.p[0] = name.as_ptr().cast_mut().cast();
-    c.p[1] = desc.as_ptr().cast_mut().cast();
-    c.p[2] = var.cast();
-    c.d[0] = boot;
-    c.d[1] = min;
-    c.u[0] = max.to_bits();
-    cpg_call(sift_cm_test_op, OP_REG_REAL_GUC, &mut c)
+    unsafe {
+        pg_leaf!(
+            testing::sift_cm_test_reg_real,
+            name.as_ptr(),
+            desc.as_ptr(),
+            var,
+            boot,
+            min,
+            max
+        )
+    }
 }
 
 fn reg_str(
@@ -194,12 +197,15 @@ fn reg_str(
     var: *mut *mut c_char,
     show_id: i64,
 ) -> Result<(), SiftError> {
-    let mut c = CpgCall::default();
-    c.p[0] = name.as_ptr().cast_mut().cast();
-    c.p[1] = desc.as_ptr().cast_mut().cast();
-    c.p[2] = var.cast();
-    c.i[0] = show_id;
-    cpg_call(sift_cm_test_op, OP_REG_STR_GUC, &mut c)
+    unsafe {
+        pg_leaf!(
+            testing::sift_cm_test_reg_str,
+            name.as_ptr(),
+            desc.as_ptr(),
+            show_id,
+            var.cast()
+        )
+    }
 }
 
 fn register_bool_gucs() -> Result<(), SiftError> {
@@ -313,7 +319,6 @@ fn register_int_gucs() -> Result<(), SiftError> {
     Ok(())
 }
 
-/// Registers all `sift_col` `SIFT_TESTING` GUCs via `sift_cm_test_op`.
 ///
 /// # Safety
 /// Must be called during extension `_PG_init` on the PostgreSQL backend thread.

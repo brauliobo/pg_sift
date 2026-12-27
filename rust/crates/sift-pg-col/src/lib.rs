@@ -26,6 +26,8 @@ pub mod ks_catalog;
 #[cfg(feature = "host-pg")]
 pub mod ks_host;
 #[cfg(feature = "host-pg")]
+mod leaves;
+#[cfg(feature = "host-pg")]
 pub mod names_driver;
 #[cfg(feature = "host-pg")]
 pub mod names_host;

@@ -1,12 +1,13 @@
 //! C-caller trampolines for `col_scope_decl.c` and `col_scope_make.c`.
 
+use crate::leaves::access;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftStatus};
 
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FORMAT_MAJOR, cm_op, cm_peek_format, cm_rel_info,
+    ACCESS_SHARE_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FORMAT_MAJOR, cm_peek_format, cm_rel_info,
     sift_cpg_index_close, sift_cpg_rel_oid,
 };
 use crate::am::tramps::{sift_col_is_index, sift_col_options_row_key};
@@ -41,15 +42,13 @@ pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut c_void) -> u32 {
 pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
     unsafe {
         pg_rs_call_out(ptr::null_mut(), false, |out, eb| {
-            let mut oc = CpgCall::default();
-            oc.i[0] = 15;
-            oc.u[0] = oid as u64;
-            oc.i[1] = ACCESS_SHARE_LOCK as i64;
-            let st = cm_op(12, &mut oc, eb);
-            if st != SiftStatus::Ok || oc.p[1].is_null() {
+            let mut oc_res: *mut c_void = ptr::null_mut();
+            let st =
+                access::sift_cm_try_open(oid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, eb);
+            if st != SiftStatus::Ok || oc_res.is_null() {
                 return st;
             }
-            let idx = oc.p[1];
+            let idx = oc_res;
             let mut ctid = false;
             if sift_col_is_index(idx)
                 && core::ffi::CStr::from_ptr(sift_col_options_row_key(idx)).to_bytes() == b"ctid"

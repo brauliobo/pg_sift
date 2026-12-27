@@ -1,4 +1,6 @@
 use crate::am::relation_access::attribute_info;
+use crate::leaves::access;
+use crate::leaves::values;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -6,18 +8,16 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
 use crate::am::relation_access::{
-    cm_op, cm_rel_info, sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
+    cm_rel_info, sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
     sift_cpg_palloc, sift_cpg_srf_put,
 };
 use crate::host::types::{BisectSlotC, SiftCBisectC, SiftCBisectSlotsC, SiftLeafClust};
-use crate::pg_prim::{
-    CpgCall, sift_cpg_f8_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_mem_alloc_rec,
-};
+use crate::pg_prim::{sift_cpg_f8_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_mem_alloc_rec};
 use sift_col_am::dictcache::DictKey;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColSel, SiftColValue};
 
-use crate::types_host::{RETIRE_RING_CUR, SiftCLensC, ty_op_quiet, ty_q};
+use crate::types_host::{RETIRE_RING_CUR, SiftCLensC};
 use sift_abi::col::{
     SIFT_COLT_BOOL, SIFT_COLT_BYTEA, SIFT_COLT_DATE, SIFT_COLT_ENUM, SIFT_COLT_FLOAT4,
     SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_INTERVAL,
@@ -93,14 +93,12 @@ pub unsafe fn sift_flip7_types_values_to_datum(
         }
         SIFT_COLT_NUMERIC | SIFT_COLT_INTERVAL | SIFT_COLT_OTHER => {}
         _ => {
-            let mut bc = CpgCall::default();
-            bc.i[0] = 11;
-            bc.u[0] = typid as u64;
+            let mut bc_res: u64 = 0;
             let mut eb = SiftErrBuf::default();
-            let _ = unsafe { cm_op(14, &mut bc, &mut eb) };
+            let _ = unsafe { access::sift_cm_base_type(typid as u64, &mut bc_res, &mut eb) };
             let old = unsafe { sift_cpg_mcxt_switch(cx.cast()) };
             let mut res = 0usize;
-            if bc.u[1] as u32 != NAMEOID {
+            if bc_res as u32 != NAMEOID {
                 let _ =
                     unsafe { sift_cpg_cstr_to_text(val.v.s, val.len as c_int, &mut res, &mut eb) };
             } else {
@@ -117,15 +115,18 @@ pub unsafe fn sift_flip7_types_values_to_datum(
             return res;
         }
     }
-    let mut c = CpgCall::default();
-    c.p[0] = def as *mut c_void;
-    c.u[0] = typid as u64;
-    c.i[0] = typlen as i64;
-    c.b[0] = typbyval;
-    c.p[1] = v as *mut c_void;
-    c.p[2] = cx.cast();
-    if unsafe { ty_op_quiet(4, &mut c) } {
-        c.u[1] as usize
+    let mut c_res: u64 = 0;
+    if unsafe {
+        values::sift_cm_types_values_to_datum(
+            def as *mut c_void,
+            v as *mut c_void,
+            cx.cast(),
+            typlen as i64,
+            &mut c_res,
+            &mut SiftErrBuf::default(),
+        ) == SiftStatus::Ok
+    } {
+        c_res as usize
     } else {
         0
     }
@@ -140,33 +141,26 @@ pub unsafe fn sift_flip7_dc_register(
     bytes: unsafe extern "C" fn(*mut c_void) -> usize,
     relcache_cb: unsafe extern "C" fn(),
 ) -> *mut HostMemCtx {
-    let mut c = CpgCall::default();
-    c.p[0] = oldest as *mut c_void;
-    c.p[1] = evict_one as *mut c_void;
-    c.p[2] = evict_all as *mut c_void;
-    c.p[3] = bytes as *mut c_void;
-    c.p[4] = relcache_cb as *mut c_void;
-    if unsafe { ty_op_quiet(5, &mut c) } {
-        c.p[5].cast()
+    let mut c_res: *mut c_void = ptr::null_mut();
+    if unsafe {
+        values::sift_cm_dc_register(
+            oldest as *mut c_void,
+            evict_one as *mut c_void,
+            evict_all as *mut c_void,
+            bytes as *mut c_void,
+            relcache_cb as *mut c_void,
+            &mut c_res,
+            &mut SiftErrBuf::default(),
+        ) == SiftStatus::Ok
+    } {
+        c_res.cast()
     } else {
         ptr::null_mut()
     }
 }
 
-pub unsafe fn sift_flip7_dc_backend_cache_kb() -> c_int {
-    let mut c = CpgCall::default();
-    unsafe { ty_q(5, &mut c) };
-    c.i[0] as c_int
-}
-
 pub unsafe fn sift_flip7_dc_mem_allocated(cx: *mut HostMemCtx) -> usize {
     unsafe { sift_cpg_mcxt_mem_alloc_rec(cx.cast(), true) }
-}
-
-pub unsafe fn sift_flip7_dc_note_hit(hit: bool) {
-    let mut c = CpgCall::default();
-    c.b[0] = hit;
-    unsafe { ty_q(6, &mut c) };
 }
 
 pub unsafe fn sift_flip7_dc_pin_register(
@@ -174,114 +168,34 @@ pub unsafe fn sift_flip7_dc_pin_register(
     ent_id: u64,
     unpin_cb: unsafe extern "C" fn(u64),
 ) {
-    let mut c = CpgCall::default();
-    c.p[0] = mcxt.cast();
-    c.u[0] = ent_id;
-    c.p[1] = unpin_cb as *mut c_void;
-    let _ = unsafe { ty_op_quiet(6, &mut c) };
+    let _ = unsafe {
+        values::sift_cm_dc_pin_register(
+            mcxt.cast(),
+            ent_id,
+            unpin_cb as *mut c_void,
+            &mut SiftErrBuf::default(),
+        ) == SiftStatus::Ok
+    };
 }
 
 pub unsafe fn sift_flip7_dc_rel_exists(spc_oid: u32, rel_number: u32) -> bool {
-    let mut c = CpgCall::default();
-    c.u[0] = spc_oid as u64;
-    c.u[1] = rel_number as u64;
-    if unsafe { ty_op_quiet(7, &mut c) } {
-        c.b[0]
+    let mut c_res: bool = false;
+    if unsafe {
+        values::sift_cm_dc_rel_exists(
+            spc_oid as u64,
+            rel_number as u64,
+            &mut c_res,
+            &mut SiftErrBuf::default(),
+        ) == SiftStatus::Ok
+    } {
+        c_res
     } else {
         true
     }
 }
 
-pub unsafe fn sift_flip7_dc_index_loc(
-    index: *const c_void,
-    spc: *mut u32,
-    db: *mut u32,
-    rel: *mut u32,
-) {
-    let mut c = CpgCall::default();
-    c.p[0] = index as *mut c_void;
-    unsafe { ty_q(7, &mut c) };
-    unsafe {
-        *spc = c.u[0] as u32;
-        *db = c.u[1] as u32;
-        *rel = c.u[2] as u32;
-    }
-}
-
-pub unsafe fn sift_flip7_dc_entry_key(
-    index: *const c_void,
-    entry: *const c_void,
-    col: c_int,
-    unit: u32,
-    out: *mut DictKey,
-) {
-    let mut c = CpgCall::default();
-    c.p[0] = index as *mut c_void;
-    c.p[1] = entry as *mut c_void;
-    c.i[0] = col as i64;
-    c.u[0] = unit as u64;
-    c.p[2] = out.cast();
-    unsafe { ty_q(8, &mut c) };
-}
-
-pub unsafe fn sift_flip7_dc_seg_key(
-    seg: *const c_void,
-    col: c_int,
-    unit: u32,
-    out: *mut DictKey,
-    seg_mcxt_out: *mut *mut HostMemCtx,
-) {
-    let mut c = CpgCall::default();
-    c.p[0] = seg as *mut c_void;
-    c.i[0] = col as i64;
-    c.u[0] = unit as u64;
-    c.p[2] = out.cast();
-    unsafe { ty_q(9, &mut c) };
-    unsafe { *seg_mcxt_out = c.p[3].cast() };
-}
-
-pub unsafe fn sift_flip7_dc_head_matches(hd: *const c_void, h: *const c_void) -> bool {
-    let mut c = CpgCall::default();
-    c.p[0] = hd as *mut c_void;
-    c.p[1] = h as *mut c_void;
-    unsafe { ty_q(10, &mut c) };
-    c.b[0]
-}
-
 pub fn sift_flip7_dc_retire_ring_slot() -> u32 {
     RETIRE_RING_CUR.fetch_add(1, Ordering::Relaxed) & 31
-}
-
-pub unsafe fn sift_flip7_dc_snap_info(
-    snap: *const c_void,
-    version_out: *mut u32,
-    nsegs_out: *mut c_int,
-) {
-    let mut c = CpgCall::default();
-    c.p[0] = snap as *mut c_void;
-    unsafe { ty_q(11, &mut c) };
-    unsafe {
-        *version_out = c.u[0] as u32;
-        *nsegs_out = c.i[0] as c_int;
-    }
-}
-
-pub unsafe fn sift_flip7_dc_snap_gen(snap: *const c_void, idx: c_int) -> u64 {
-    let mut c = CpgCall::default();
-    c.p[0] = snap as *mut c_void;
-    c.i[0] = idx as i64;
-    unsafe { ty_q(12, &mut c) };
-    c.u[0]
-}
-
-pub unsafe fn sift_flip7_dc_dict_meta(d: *mut c_void, n_out: *mut u32, needs_built_cb: *mut bool) {
-    let mut c = CpgCall::default();
-    c.p[0] = d;
-    unsafe { ty_q(13, &mut c) };
-    unsafe {
-        *n_out = c.u[0] as u32;
-        *needs_built_cb = c.b[0];
-    }
 }
 
 pub unsafe fn sift_flip7_dc_dict_set_built(
@@ -289,11 +203,7 @@ pub unsafe fn sift_flip7_dc_dict_set_built(
     cb: unsafe extern "C" fn(*mut c_void, *mut c_void),
     arg: *mut c_void,
 ) {
-    let mut c = CpgCall::default();
-    c.p[0] = d;
-    c.p[1] = cb as *mut c_void;
-    c.p[2] = arg;
-    unsafe { ty_q(14, &mut c) };
+    unsafe { values::sift_cm_dc_dict_set_built(d, cb as *mut c_void, arg) };
 }
 
 unsafe fn dc_alloc_subcx(
@@ -459,11 +369,12 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
 }
 
 pub unsafe fn sift_flip7_shape_range_elem_oid(typid: u32) -> u32 {
-    let mut c = CpgCall::default();
-    c.i[0] = 0;
-    c.u[0] = typid as u64;
-    if unsafe { ty_op_quiet(9, &mut c) } {
-        c.u[1] as u32
+    let mut c_res: u64 = 0;
+    if unsafe {
+        values::sift_cm_shape_range_elem_oid(typid as u64, &mut c_res, &mut SiftErrBuf::default())
+            == SiftStatus::Ok
+    } {
+        c_res as u32
     } else {
         0
     }
@@ -480,18 +391,34 @@ pub unsafe fn sift_flip7_shape_range_deser(
     hi_inc: *mut bool,
     hi_val: *mut i64,
 ) -> bool {
-    let mut c = CpgCall::default();
-    c.i[0] = 1;
-    c.u[0] = d as u64;
-    if unsafe { ty_op_quiet(9, &mut c) } {
+    let mut c_b0: bool = false;
+    let mut c_b1: bool = false;
+    let mut c_b2: bool = false;
+    let mut c_b3: bool = false;
+    let mut c_i1: i64 = 0;
+    let mut c_i2: i64 = 0;
+    let mut c_i3: i64 = 0;
+    if unsafe {
+        values::sift_cm_shape_range_deser(
+            d as u64,
+            &mut c_b0,
+            &mut c_b1,
+            &mut c_b2,
+            &mut c_b3,
+            &mut c_i3,
+            &mut c_i1,
+            &mut c_i2,
+            &mut SiftErrBuf::default(),
+        ) == SiftStatus::Ok
+    } {
         unsafe {
-            *empty = c.b[0];
-            *lo_inf = c.b[1];
-            *lo_inc = c.b[2];
-            *hi_inf = c.b[3];
-            *hi_inc = c.i[3] != 0;
-            *lo_val = c.i[1];
-            *hi_val = c.i[2];
+            *empty = c_b0;
+            *lo_inf = c_b1;
+            *lo_inc = c_b2;
+            *hi_inf = c_b3;
+            *hi_inc = c_i3 != 0;
+            *lo_val = c_i1;
+            *hi_val = c_i2;
         }
         true
     } else {
@@ -510,43 +437,59 @@ pub unsafe fn sift_flip7_shape_inet_info(
         *bits = 0;
         *prefix = 0;
     }
-    let mut c = CpgCall::default();
-    c.i[0] = 2;
-    c.u[0] = d as u64;
-    if unsafe { ty_op_quiet(9, &mut c) } {
-        let a = c.u[1].to_ne_bytes();
-        let pref = if c.b[0] {
+    let mut c_b0: bool = false;
+    let mut c_i1: i64 = 0;
+    let mut c_u1: u64 = 0;
+    if unsafe {
+        values::sift_cm_shape_inet_info(
+            d as u64,
+            &mut c_b0,
+            &mut c_i1,
+            &mut c_u1,
+            &mut SiftErrBuf::default(),
+        ) == SiftStatus::Ok
+    } {
+        let a = c_u1.to_ne_bytes();
+        let pref = if c_b0 {
             u64::from(u32::from_be_bytes([a[0], a[1], a[2], a[3]]))
         } else {
             u64::from_be_bytes(a) >> 2
         };
         unsafe {
-            *is_v4 = c.b[0];
-            *bits = c.i[1] as c_int;
+            *is_v4 = c_b0;
+            *bits = c_i1 as c_int;
             *prefix = pref;
         }
     }
 }
 
 pub unsafe fn sift_flip7_shape_elem_key(typid: u32, operand: usize) -> i64 {
-    let mut c = CpgCall::default();
-    c.i[0] = 3;
-    c.u[0] = typid as u64;
-    c.u[1] = operand as u64;
-    if unsafe { ty_op_quiet(9, &mut c) } {
-        c.i[1]
+    let mut c_res: i64 = 0;
+    if unsafe {
+        values::sift_cm_shape_elem_key(
+            typid as u64,
+            operand as u64,
+            &mut c_res,
+            &mut SiftErrBuf::default(),
+        ) == SiftStatus::Ok
+    } {
+        c_res
     } else {
         0
     }
 }
 
 pub unsafe fn sift_flip7_shape_fmgr_init(op: c_int, mcxt: *mut HostMemCtx) -> *mut c_void {
-    let mut c = CpgCall::default();
-    c.i[0] = 4;
-    c.i[1] = op as i64;
-    c.p[0] = mcxt.cast();
-    if unsafe { ty_op_quiet(9, &mut c) } {
-        c.p[1]
+    let mut c_res: *mut c_void = ptr::null_mut();
+    if unsafe {
+        values::sift_cm_shape_fmgr_init(
+            mcxt.cast(),
+            op as i64,
+            &mut c_res,
+            &mut SiftErrBuf::default(),
+        ) == SiftStatus::Ok
+    } {
+        c_res
     } else {
         ptr::null_mut()
     }
@@ -564,22 +507,53 @@ pub unsafe fn sift_flip7_shape_decide(
     if unsafe { (*rows).count } == 0 {
         return;
     }
-    let mut c = CpgCall::default();
-    c.i[0] = 5;
-    c.p[0] = unit as *mut c_void;
-    c.i[1] = col as i64;
-    c.p[1] = fn_info;
-    c.u[0] = operand as u64;
-    c.b[0] = unary;
-    c.b[1] = negate;
-    c.p[2] = rows.cast();
-    let _ = unsafe { ty_op_quiet(9, &mut c) };
+    let _ = unsafe {
+        values::sift_cm_shape_decide(
+            rows.cast(),
+            unit as *mut c_void,
+            col as i64,
+            unary,
+            fn_info,
+            operand as u64,
+            negate,
+            &mut SiftErrBuf::default(),
+        ) == SiftStatus::Ok
+    };
 }
 
-pub unsafe fn sift_flip7_col_unit_def_shape(unit: *const c_void, col: c_int) -> c_int {
-    let mut c = CpgCall::default();
-    c.p[0] = unit as *mut c_void;
-    c.i[0] = col as i64;
-    unsafe { ty_q(15, &mut c) };
-    c.i[1] as c_int
+unsafe extern "C" {
+    pub fn sift_flip7_dc_note_hit(hit: bool);
+    pub fn sift_flip7_dc_entry_key(
+        index: *const c_void,
+        entry: *const c_void,
+        col: c_int,
+        unit: u32,
+        out: *mut DictKey,
+    );
+    pub fn sift_flip7_dc_seg_key(
+        seg: *const c_void,
+        col: c_int,
+        unit: u32,
+        out: *mut DictKey,
+        seg_mcxt_out: *mut *mut HostMemCtx,
+    );
+}
+
+unsafe extern "C" {
+    pub fn sift_flip7_dc_backend_cache_kb() -> c_int;
+    pub fn sift_flip7_dc_index_loc(
+        index: *const c_void,
+        spc: *mut u32,
+        db: *mut u32,
+        rel: *mut u32,
+    );
+    pub fn sift_flip7_dc_head_matches(hd: *const c_void, h: *const c_void) -> bool;
+    pub fn sift_flip7_dc_snap_info(
+        snap: *const c_void,
+        version_out: *mut u32,
+        nsegs_out: *mut c_int,
+    );
+    pub fn sift_flip7_dc_snap_gen(snap: *const c_void, idx: c_int) -> u64;
+    pub fn sift_flip7_dc_dict_meta(d: *mut c_void, n_out: *mut u32, needs_built_cb: *mut bool);
+    pub fn sift_flip7_col_unit_def_shape(unit: *const c_void, col: c_int) -> c_int;
 }

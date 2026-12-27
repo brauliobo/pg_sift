@@ -2,21 +2,23 @@
 //! Replaces C test loops/harnesses previously in `col_f1_op_test.c` and `col_f1_pg_test.c`.
 
 pub(super) use crate::host::sys::sift_shred_spec_parse;
+use crate::leaves::pg_leaf;
+use crate::leaves::testing;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use sift_abi::HostMemCtx;
 use sift_abi::col::{
     SIFT_COLD_SHAPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT,
     SIFT_COLS_STR, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT4, SIFT_COLT_INT8,
     SIFT_COLT_TEXT, SIFT_COLT_VARLENA,
 };
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-pub use crate::{test::store_ops::dispatch_extra_test, test::store_ops::f1t_op_rs};
+pub use crate::test::store_ops::dispatch_extra_test;
 
 use crate::guard::host_try;
 use crate::host::f1::sift_rs_col_read_lanes;
@@ -35,12 +37,12 @@ use crate::{
 use crate::{host::f1::sift_rs_col_read, host::f1::sift_rs_col_tids};
 use crate::{host::types::SiftColSelC, host::types::SiftColUnitC};
 use crate::{
-    pg_prim::CpgCall, pg_prim::cpg_call, pg_prim::sift_cpg_active_snap, pg_prim::sift_cpg_arg_cstr,
-    pg_prim::sift_cpg_arg_i32, pg_prim::sift_cpg_arg_oid, pg_prim::sift_cpg_col_open_index,
-    pg_prim::sift_cpg_cstr_to_text, pg_prim::sift_cpg_index_close, pg_prim::sift_cpg_mcxt_create,
-    pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_rel_indrelid, pg_prim::sift_cpg_result_row,
-    pg_prim::sift_cpg_srf_init, pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close,
-    pg_prim::sift_cpg_table_open, pg_prim::sift_cpg_tid_datum,
+    pg_prim::sift_cpg_active_snap, pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_arg_i32,
+    pg_prim::sift_cpg_arg_oid, pg_prim::sift_cpg_col_open_index, pg_prim::sift_cpg_cstr_to_text,
+    pg_prim::sift_cpg_index_close, pg_prim::sift_cpg_mcxt_create, pg_prim::sift_cpg_mcxt_current,
+    pg_prim::sift_cpg_rel_indrelid, pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_srf_init,
+    pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close, pg_prim::sift_cpg_table_open,
+    pg_prim::sift_cpg_tid_datum,
 };
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
@@ -126,7 +128,6 @@ pub(super) use crate::am::relation_access::ACCESS_SHARE_LOCK as ACCESS_SHARE;
 pub(super) const TEST_ROW_EXCL: c_int = crate::am::relation_access::ROW_EXCLUSIVE_LOCK as c_int;
 
 unsafe extern "C" {
-    pub(super) fn sift_cm_test_op(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> SiftStatus;
 
     pub(super) static mut sift_test_eq_sel_cnt: i64;
     pub(super) static mut sift_col_vet_offsets: i64;
@@ -250,26 +251,34 @@ pub(super) fn wbuf_test_schema_ptr() -> Result<*mut c_void, SiftError> {
         defs[i].col_type = col_type;
         defs[i].path = path.as_ptr();
     }
-    let mut c = CpgCall::default();
-    c.i[0] = 13;
-    c.i[1] = 10;
-    c.p[2] = defs.as_ptr().cast_mut().cast();
-    cpg_call(sift_cm_test_op, 32, &mut c)?;
-    WBUF_SCHEMA_CACHE.store(c.p[1] as usize, Ordering::Relaxed);
-    Ok(c.p[1])
+    let c_res = unsafe {
+        pg_leaf!(
+            [c_res],
+            testing::sift_cm_test_create_schema,
+            defs.as_ptr().cast_mut().cast(),
+            10
+        )
+    }?;
+    WBUF_SCHEMA_CACHE.store(c_res as usize, Ordering::Relaxed);
+    Ok(c_res)
 }
 
 pub(super) fn cstr_arg(fcinfo: *mut c_void, i: c_int) -> Result<*mut c_char, SiftError> {
     let mut p = ptr::null_mut();
-    host_try(|eb| unsafe { sift_cpg_arg_cstr(fcinfo, i, &mut p, eb) })?;
+    unsafe { pg_leaf!(sift_cpg_arg_cstr, fcinfo, i, &mut p) }?;
     Ok(p)
 }
 
 pub(super) fn text_datum_bytes(b: &[u8]) -> Result<usize, SiftError> {
     let mut d = 0usize;
-    host_try(|eb| unsafe {
-        sift_cpg_cstr_to_text(b.as_ptr().cast(), b.len() as c_int, &mut d, eb)
-    })?;
+    unsafe {
+        pg_leaf!(
+            sift_cpg_cstr_to_text,
+            b.as_ptr().cast(),
+            b.len() as c_int,
+            &mut d
+        )
+    }?;
     Ok(d)
 }
 
@@ -283,9 +292,15 @@ pub(super) fn res_row(
     nulls: &[bool],
 ) -> Result<usize, SiftError> {
     let mut out = 0usize;
-    host_try(|eb| unsafe {
-        sift_cpg_result_row(fcinfo, vals.as_ptr(), nulls.as_ptr(), &mut out, eb)
-    })?;
+    unsafe {
+        pg_leaf!(
+            sift_cpg_result_row,
+            fcinfo,
+            vals.as_ptr(),
+            nulls.as_ptr(),
+            &mut out
+        )
+    }?;
     Ok(out)
 }
 
@@ -341,15 +356,17 @@ pub(super) fn open_test_scan(
     SiftError,
 > {
     let mut idx = ptr::null_mut();
-    host_try(|eb| unsafe { sift_cpg_col_open_index(oid, ACCESS_SHARE, &mut idx, eb) })?;
+    unsafe { pg_leaf!(sift_cpg_col_open_index, oid, ACCESS_SHARE, &mut idx) }?;
     let hoid = unsafe { sift_cpg_rel_indrelid(idx) };
     let mut heap = ptr::null_mut();
-    host_try(|eb| unsafe { sift_cpg_table_open(hoid, ACCESS_SHARE, &mut heap, eb) })?;
-    let mut info = CpgCall::default();
-    info.p[0] = idx;
-    cpg_call(sift_cm_test_op, 6, &mut info)?;
-    let (schema, pagg, qtcbs, ncols, sb_shift) =
-        (info.p[1], info.p[2], info.p[3], info.i[0], info.u[0]);
+    unsafe { pg_leaf!(sift_cpg_table_open, hoid, ACCESS_SHARE, &mut heap) }?;
+    let (schema, pagg, qtcbs, ncols, sb_shift) = unsafe {
+        pg_leaf!(
+            [schema, pagg, qtcbs, ncols, sb_shift],
+            testing::sift_cm_test_scan_info,
+            idx
+        )
+    }?;
     let mcxt = unsafe { sift_cpg_mcxt_current() };
     let (mut top, mut ntop, mut grp, mut ngrp, mut gpreds) =
         (ptr::null_mut(), 0, ptr::null_mut(), 0, ptr::null_mut());
@@ -369,7 +386,7 @@ pub(super) fn open_test_scan(
         )
     })?;
     let mut snap = ptr::null_mut();
-    host_try(|eb| unsafe { sift_cpg_active_snap(&mut snap, eb) })?;
+    unsafe { pg_leaf!(sift_cpg_active_snap, &mut snap) }?;
     let oflags = (if (flags & 1) != 0 { 1u32 } else { 0 })
         | (if (flags & 8) != 0 { 2u32 } else { 0 })
         | (if (flags & 16) != 0 { 4u32 } else { 0 })
@@ -377,13 +394,17 @@ pub(super) fn open_test_scan(
     let mut keys_buf = [0u8; 256];
     let mut keys_ptr = ptr::null();
     if (flags & 64) != 0 {
-        let mut kc = CpgCall::default();
-        kc.p[0] = idx;
-        kc.p[1] = top.cast();
-        kc.p[2] = keys_buf.as_mut_ptr().cast();
-        kc.i[0] = i64::from(ntop);
-        cpg_call(sift_cm_test_op, 7, &mut kc)?;
-        if kc.b[0] {
+        let kc_res = unsafe {
+            pg_leaf!(
+                [kc_res],
+                testing::sift_cm_test_key_range,
+                idx,
+                top.cast(),
+                i64::from(ntop),
+                keys_buf.as_mut_ptr().cast()
+            )
+        }?;
+        if kc_res {
             keys_ptr = keys_buf.as_ptr().cast();
         }
     }
@@ -405,16 +426,19 @@ pub(super) fn open_test_scan(
         sift_rs_col_begin_zones(src, top.cast(), ntop, ptr::null(), 0, 0, u32::MAX, eb)
     })?;
     if (flags & 4) != 0 {
-        let mut wc = CpgCall::default();
-        wc.p[0] = idx;
-        wc.b[0] = true;
-        cpg_call(sift_cm_test_op, 6, &mut wc)?;
+        unsafe { pg_leaf!(testing::sift_cm_test_wait_scan) }?;
     }
     let mut unitcx = ptr::null_mut::<HostMemCtx>();
     if want_cx {
-        host_try(|eb| unsafe {
-            sift_cpg_mcxt_create(mcxt, c"sift test unitcx".as_ptr(), false, &mut unitcx, eb)
-        })?;
+        unsafe {
+            pg_leaf!(
+                sift_cpg_mcxt_create,
+                mcxt,
+                c"sift test unitcx".as_ptr(),
+                false,
+                &mut unitcx
+            )
+        }?;
     }
     let ts = Box::new(TestScanRs {
         index: idx,
@@ -430,7 +454,7 @@ pub(super) fn open_test_scan(
 }
 
 pub(super) fn close_test_scan(ts: Box<TestScanRs>) -> Result<(), SiftError> {
-    let r = host_try(|eb| unsafe { sift_rs_col_close(ts.src, eb) });
+    let r = unsafe { pg_leaf!(sift_rs_col_close, ts.src) };
     unsafe {
         sift_cpg_table_close(ts.heap, ACCESS_SHARE);
         sift_cpg_index_close(ts.index, ACCESS_SHARE);
@@ -440,7 +464,7 @@ pub(super) fn close_test_scan(ts: Box<TestScanRs>) -> Result<(), SiftError> {
 
 pub(super) fn next_unit(ts: &TestScanRs, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
     let mut more = false;
-    host_try(|eb| unsafe { sift_rs_col_next(ts.src, unit, &mut more, eb) })?;
+    unsafe { pg_leaf!(sift_rs_col_next, ts.src, unit, &mut more) }?;
     Ok(more)
 }
 
@@ -450,7 +474,7 @@ pub(super) fn select_unit(
     flags: c_int,
     sel: &mut SiftColSelC,
 ) -> Result<bool, SiftError> {
-    host_try(|eb| unsafe { sift_rs_col_sel_all(unit, sel, eb) })?;
+    unsafe { pg_leaf!(sift_rs_col_sel_all, unit, sel) }?;
     let (mut ok, mut used) = (false, false);
     host_try(|eb| unsafe {
         sift_rs_col_filter_points(unit, ts.top.cast(), ts.ntop, sel, &mut used, &mut ok, eb)
@@ -460,9 +484,15 @@ pub(super) fn select_unit(
     }
     for g in 0..ts.ngrp {
         let mut gok = false;
-        host_try(|eb| unsafe {
-            sift_rs_col_filter_group(unit, ts.grp.add(g as usize), sel, &mut gok, eb)
-        })?;
+        unsafe {
+            pg_leaf!(
+                sift_rs_col_filter_group,
+                unit,
+                ts.grp.add(g as usize),
+                sel,
+                &mut gok
+            )
+        }?;
         if !gok {
             return Ok(false);
         }
@@ -471,7 +501,7 @@ pub(super) fn select_unit(
         return Ok(true);
     }
     let mut vok = false;
-    host_try(|eb| unsafe { sift_rs_col_vet(unit, sel, &mut vok, eb) })?;
+    unsafe { pg_leaf!(sift_rs_col_vet, unit, sel, &mut vok) }?;
     Ok(vok)
 }
 
@@ -485,11 +515,12 @@ fn fmt_col_val(vec: &SiftColVecC, k: usize, out: &mut Vec<u8>) -> Result<(), Sif
     } else if vec.store == i32::from(SIFT_COLS_INT) {
         out.extend_from_slice(unsafe { *vec.i.add(k) }.to_string().as_bytes());
     } else if vec.store == i32::from(SIFT_COLS_F4) || vec.store == i32::from(SIFT_COLS_F8) {
-        let mut c = CpgCall::default();
-        c.i[0] = 10;
-        c.d[0] = unsafe { *vec.f.add(k) };
-        cpg_call(sift_cm_test_op, 32, &mut c)?;
-        out.extend_from_slice(unsafe { CStr::from_ptr(c.p[1].cast()) }.to_bytes());
+        let c_res = unsafe {
+            pg_leaf!([c_res], testing::sift_cm_test_float_output, {
+                *vec.f.add(k)
+            })
+        }?;
+        out.extend_from_slice(unsafe { CStr::from_ptr(c_res.cast()) }.to_bytes());
     } else {
         let code = unsafe { *vec.codes.add(k) } as usize;
         let d = unsafe { &*vec.dict };
@@ -519,7 +550,7 @@ pub(super) fn run_col_read_or_counters(
     };
     let mut rsi = ptr::null_mut();
     if !is_counters {
-        host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+        unsafe { pg_leaf!(sift_cpg_srf_init, fcinfo, &mut rsi) }?;
     }
     let (ts, _, _, _, _, _) = open_test_scan(oid, preds, flags, false)?;
     let mut unit = MaybeUninit::<SiftColUnitC>::zeroed();
@@ -545,14 +576,14 @@ pub(super) fn run_col_read_or_counters(
                 };
                 cnt.max(1)
             ];
-            host_try(|eb| unsafe { sift_rs_col_tids(uref, sref, tids.as_mut_ptr(), eb) })?;
+            unsafe { pg_leaf!(sift_rs_col_tids, uref, sref, tids.as_mut_ptr()) }?;
             let ncols = unsafe { sift_col_ncols(ts.src) };
             let mut vec = MaybeUninit::<SiftColVecC>::zeroed();
             for col in 0..ncols {
                 if col != leaf {
-                    host_try(|eb| unsafe {
-                        sift_rs_col_read(uref, col, sref, vec.as_mut_ptr().cast(), eb)
-                    })?;
+                    unsafe {
+                        pg_leaf!(sift_rs_col_read, uref, col, sref, vec.as_mut_ptr().cast())
+                    }?;
                 }
             }
             if cnt > 1 {
@@ -565,13 +596,9 @@ pub(super) fn run_col_read_or_counters(
                 let f0 = first[0] as usize;
                 bits[f0 >> 6] &= !(1u64 << (f0 & 63));
                 let _ = unsafe { crate::host::f1::sift_col_sel_count(&mut less) };
-                host_try(|eb| unsafe {
-                    sift_rs_col_read(uref, leaf, &less, vec.as_mut_ptr().cast(), eb)
-                })?;
+                unsafe { pg_leaf!(sift_rs_col_read, uref, leaf, &less, vec.as_mut_ptr().cast()) }?;
             }
-            host_try(|eb| unsafe {
-                sift_rs_col_read(uref, leaf, sref, vec.as_mut_ptr().cast(), eb)
-            })?;
+            unsafe { pg_leaf!(sift_rs_col_read, uref, leaf, sref, vec.as_mut_ptr().cast()) }?;
             let vref = unsafe { vec.assume_init_ref() };
             let def = unsafe { sift_col_def(ts.src, leaf) };
             let vlanes = {
@@ -587,9 +614,15 @@ pub(super) fn run_col_read_or_counters(
             };
             let mut lanes = [MaybeUninit::<SiftColVecC>::zeroed(); 4];
             if vlanes > 1 {
-                host_try(|eb| unsafe {
-                    sift_rs_col_read_lanes(uref, leaf, sref, lanes.as_mut_ptr().cast(), eb)
-                })?;
+                unsafe {
+                    pg_leaf!(
+                        sift_rs_col_read_lanes,
+                        uref,
+                        leaf,
+                        sref,
+                        lanes.as_mut_ptr().cast()
+                    )
+                }?;
             }
             for r in 0..cnt {
                 let mut buf = Vec::<u8>::new();
@@ -598,26 +631,40 @@ pub(super) fn run_col_read_or_counters(
                 if vlanes > 1 && !r_null {
                     let l0 = unsafe { lanes[0].assume_init_ref() };
                     let l1 = unsafe { lanes[1].assume_init_ref() };
-                    let mut c = CpgCall::default();
-                    c.i[0] = 11;
-                    c.p[1] = def.cast_mut().cast();
+                    let mut c_i1: i64 = 0;
+                    let c_i2: i64;
+                    let mut c_i3: i64 = 0;
+                    let mut c_p2: *mut c_void = ptr::null_mut();
+                    let mut c_res: *mut c_void = ptr::null_mut();
+                    let mut c_len0: u64 = 0;
                     if unsafe { (*def).store } == SIFT_COLS_STR {
                         let code = unsafe { *l0.codes.add(r) } as usize;
                         let d = unsafe { &*l0.dict };
                         let off0 = unsafe { *d.off.add(code) } as usize;
                         let len0 = unsafe { *d.off.add(code + 1) } as usize - off0;
-                        c.p[2] = unsafe { d.bytes.add(off0) }.cast_mut().cast();
-                        c.u[0] = len0 as u64;
-                        c.i[2] = unsafe { *l1.i.add(r) };
+                        c_p2 = unsafe { d.bytes.add(off0) }.cast_mut().cast();
+                        c_len0 = len0 as u64;
+                        c_i2 = unsafe { *l1.i.add(r) };
                     } else {
-                        c.i[1] = unsafe { *l0.i.add(r) };
-                        c.i[2] = unsafe { *l1.i.add(r) };
+                        c_i1 = unsafe { *l0.i.add(r) };
+                        c_i2 = unsafe { *l1.i.add(r) };
                         if vlanes > 2 {
-                            c.i[3] = unsafe { *lanes[2].assume_init_ref().i.add(r) };
+                            c_i3 = unsafe { *lanes[2].assume_init_ref().i.add(r) };
                         }
                     }
-                    cpg_call(sift_cm_test_op, 32, &mut c)?;
-                    buf.extend_from_slice(unsafe { CStr::from_ptr(c.p[3].cast()) }.to_bytes());
+                    unsafe {
+                        pg_leaf!(
+                            testing::sift_cm_test_value_output,
+                            def.cast_mut().cast(),
+                            c_i1,
+                            c_i2,
+                            c_i3,
+                            c_p2,
+                            c_len0,
+                            &mut c_res
+                        )
+                    }?;
+                    buf.extend_from_slice(unsafe { CStr::from_ptr(c_res.cast()) }.to_bytes());
                 } else if !vref.offsets.is_null() {
                     buf.push(b'{');
                     let s0 = unsafe { *vref.offsets.add(r) } as usize;
@@ -636,11 +683,9 @@ pub(super) fn run_col_read_or_counters(
                 }
                 let blk = (u32::from(tids[r].bi_hi) << 16) | u32::from(tids[r].bi_lo);
                 let mut td = 0usize;
-                host_try(|eb| unsafe { sift_cpg_tid_datum(blk, tids[r].ip_posid, &mut td, eb) })?;
+                unsafe { pg_leaf!(sift_cpg_tid_datum, blk, tids[r].ip_posid, &mut td) }?;
                 let txt = text_datum_bytes(&buf)?;
-                host_try(|eb| unsafe {
-                    sift_cpg_srf_put(rsi, [td, txt].as_ptr(), isnull.as_ptr(), eb)
-                })?;
+                unsafe { pg_leaf!(sift_cpg_srf_put, rsi, [td, txt].as_ptr(), isnull.as_ptr()) }?;
             }
         }
         if is_counters {
@@ -666,4 +711,22 @@ pub(super) fn run_col_read_or_counters(
     let out = res?;
     cr?;
     Ok(out)
+}
+
+unsafe extern "C" {
+    pub(super) fn sift_cm_wbuf_callbacks() -> *mut c_void;
+}
+
+pub(super) fn open_arg_relation(
+    fcinfo: *mut c_void,
+    lock: c_int,
+) -> Result<*mut c_void, SiftError> {
+    let oid = unsafe {
+        pg_leaf!(
+            [oid],
+            crate::pg_prim::sift_cpg_rel_must_exist,
+            crate::pg_prim::sift_cpg_arg_oid(fcinfo, 0)
+        )
+    }?;
+    unsafe { pg_leaf!([rel], crate::pg_prim::sift_cpg_rel_open, oid, lock) }
 }

@@ -1,5 +1,6 @@
 //! Scope journal & journal-make Rust host dispatchers (`sift_cpg_sj_op`, `sift_cpg_sm_op`).
 
+use crate::leaves::access;
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
@@ -7,7 +8,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use std::format;
 
 use crate::am::relation_access::{
-    NO_LOCK, cm_op, cm_rel_info, sift_cpg_get_attnum, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
+    NO_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
     sift_cpg_mcxt_switch, sift_cpg_rel_oid, sift_r3_proj_quote_ident,
 };
 use crate::pg_prim::{CpgCall, sift_cpg_get_attname, sift_host_pg_mcxt_delete};
@@ -181,14 +182,20 @@ unsafe fn journal_tagatt(
             if sv.schema.is_null() && fact == 0 {
                 continue;
             }
-            let mut rc2 = CpgCall::default();
-            rc2.i[0] = 18;
-            rc2.u[0] = fact as u64;
-            rc2.p[0] = sv.schema as *mut c_void;
-            rc2.p[1] = sv.name as *mut c_void;
-            rc2.i[1] = NO_LOCK as i64;
-            rc2.b[0] = true;
-            if unsafe { cm_op(12, &mut rc2, eb) } != SiftStatus::Ok || rc2.u[1] as u32 != hoid {
+            let mut rc2_res: u64 = 0;
+            if unsafe {
+                access::sift_cm_relation_oid(
+                    fact as u64,
+                    sv.schema as *mut c_void,
+                    sv.name as *mut c_void,
+                    NO_LOCK as i64,
+                    true,
+                    &mut rc2_res,
+                    eb,
+                )
+            } != SiftStatus::Ok
+                || rc2_res as u32 != hoid
+            {
                 continue;
             }
             let a = unsafe { sift_cpg_get_attnum(hoid, sv.a) };
@@ -200,11 +207,11 @@ unsafe fn journal_tagatt(
             if ik0 != want0 {
                 continue;
             }
-            let mut ic = CpgCall::default();
-            ic.i[0] = 4;
-            ic.p[0] = index;
-            ic.i[1] = want1 as i64;
-            if unsafe { cm_op(17, &mut ic, eb) } == SiftStatus::Ok && ic.i[1] != 0 {
+            let mut ic_res: i64;
+            ic_res = want1 as i64;
+            if unsafe { access::sift_cm_index_column(index, &mut ic_res, eb) } == SiftStatus::Ok
+                && ic_res != 0
+            {
                 att = want1;
                 break;
             }
