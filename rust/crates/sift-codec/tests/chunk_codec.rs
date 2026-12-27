@@ -791,3 +791,28 @@ fn all_gen_shapes_roundtrip_under_multiple_policies() {
     assert_eq!(err.status(), SiftStatus::ErrUnsupported);
     assert_eq!(no_zstd.compress_calls(), 0);
 }
+
+#[test]
+fn delta_byte_filters_across_mask_boundaries() {
+    let host = MemHost::new();
+    for b in 1..=4 {
+        for n in [2, 7, 8, 63, 64, 65, 127, 128, 129, 1025] {
+            let scale = 1i64 << (8 * (b - 1));
+            let vals: Vec<_> = (0..n).map(|i| ((i * 17) % 31 - 15) * scale).collect();
+            let mut blob = Vec::new();
+            build_raw_delta_byte_blob(&mut blob, &vals, -15 * scale, 15 * scale, -14 * scale, b);
+            let cc = CcChunk::open(&blob, true, &host).unwrap();
+            let mut decoded = vec![0; vals.len()];
+            cc.decode_u32(&mut decoded).unwrap();
+            assert_eq!(decoded, vals.iter().map(|&v| v as u32).collect::<Vec<_>>());
+            let mut bits = vec![u64::MAX; vals.len().div_ceil(64)];
+            cc.filter(-scale, 7 * scale, &mut bits).unwrap();
+            for (word, rows) in bits.iter().zip(vals.chunks(64)) {
+                let expected = rows.iter().enumerate().fold(0, |m, (i, v)| {
+                    m | (u64::from((-scale..=7 * scale).contains(v)) << i)
+                });
+                assert_eq!(*word, expected);
+            }
+        }
+    }
+}

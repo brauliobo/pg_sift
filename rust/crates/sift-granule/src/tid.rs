@@ -595,7 +595,11 @@ pub fn decode_tids_head<H: Host>(
     }
     let h = TidBlockHeader::from_bytes(body)?;
     let mut pos = TidBlockHeader::SIZE;
-    let mut scratch = vec![0i64; n];
+    let mut scratch = vec![0i64; w];
+    if h.mode == TID_MODE_LINEAR {
+        get_ints_head(body, pos, n as u32, w, &mut scratch, host)?;
+        return linear_tids(&scratch, h.param0, out);
+    }
     let mut blk = vec![0u32; n];
 
     match h.mode {
@@ -691,22 +695,6 @@ pub fn decode_tids_head<H: Host>(
                 blk[i] = dict[r];
             }
         }
-        TID_MODE_LINEAR => {
-            let stride = u64::from(h.param0) + 1;
-            let _ = get_ints_head(body, pos, n as u32, w, &mut scratch, host)?;
-            for i in 0..w {
-                if scratch[i] < 0 {
-                    return Err(corrupt("_tid linear slot negative"));
-                }
-                let slot = scratch[i] as u64;
-                let b = slot / stride;
-                if b > u64::from(u32::MAX) {
-                    return Err(corrupt("_tid linear block exceeds 32 bits"));
-                }
-                out[i] = (b << 16) | (slot % stride);
-            }
-            return Ok(());
-        }
         other => {
             return Err(corrupt(format!("_tid chunk has unknown mode {other}")));
         }
@@ -726,6 +714,27 @@ pub fn decode_tids_head<H: Host>(
                 .ok_or_else(|| corrupt("_tid guessed offset overflow"))?;
         }
         out[i] = (u64::from(blk[i]) << 16) | ((off as u64) & 0xFFFF);
+    }
+    Ok(())
+}
+
+fn linear_tids(slots: &[i64], max_offset: u16, out: &mut [u64]) -> Result<(), SiftError> {
+    let stride = u64::from(max_offset) + 1;
+    let limit = stride << 32;
+    let reciprocal = u128::from(u64::MAX / stride);
+    for (&slot, dst) in slots.iter().zip(out) {
+        if slot as u64 >= limit {
+            return Err(corrupt(if slot < 0 {
+                "_tid linear slot negative"
+            } else {
+                "_tid linear block exceeds 32 bits"
+            }));
+        }
+        let slot = slot as u64;
+        // For slot + 1 <= 2^48, rounding the reciprocal down loses at most 2^-16,
+        // at most one stride fraction. Exact multiples round into the preceding block.
+        let block = ((u128::from(slot + 1) * reciprocal) >> 64) as u64;
+        *dst = (block << 16) | (slot - block * stride);
     }
     Ok(())
 }

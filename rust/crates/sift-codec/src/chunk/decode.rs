@@ -67,38 +67,41 @@ fn forbyte_i64(s: &[u8], b: u8, n: usize, base: i64, dst: &mut [i64]) {
 fn dbyte_step<T>(words: &[u8], b: u8, tail: &mut [T], mut step: impl FnMut(u32) -> T) {
     match b {
         1 => {
-            for (d, &x) in tail.iter_mut().zip(words[1..].iter()) {
+            for (d, &x) in tail.iter_mut().zip(words.iter()) {
                 *d = step(u32::from(x));
             }
         }
         2 => {
-            for (d, c) in tail.iter_mut().zip(words[2..].chunks_exact(2)) {
+            for (d, c) in tail.iter_mut().zip(words.chunks_exact(2)) {
                 *d = step(u32::from(u16::from_le_bytes([c[0], c[1]])));
             }
         }
         3 => {
-            for (d, c) in tail.iter_mut().zip(words[3..].chunks_exact(3)) {
+            for (d, c) in tail.iter_mut().zip(words.chunks_exact(3)) {
                 *d = step(u32::from_le_bytes([c[0], c[1], c[2], 0]));
             }
         }
         _ => {
-            for (d, c) in tail.iter_mut().zip(words[4..].chunks_exact(4)) {
+            for (d, c) in tail.iter_mut().zip(words.chunks_exact(4)) {
                 *d = step(u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
             }
         }
     }
 }
 
-fn dbyte_prefix_u32(words: &[u8], b: u8, first: u32, add: u32, dst: &mut [u32]) {
-    let Some((head, tail)) = dst.split_first_mut() else {
-        return;
-    };
-    let mut run = first;
-    *head = first;
-    dbyte_step(words, b, tail, |x| {
-        run = run.wrapping_add(x).wrapping_add(add);
+#[inline]
+pub(super) fn dbyte_prefix_u32(
+    words: &[u8],
+    b: u8,
+    mut run: u32,
+    add: u32,
+    dst: &mut [u32],
+) -> u32 {
+    dbyte_step(words, b, dst, |x| {
+        run = run.wrapping_add(x.wrapping_add(add));
         run
     });
+    run
 }
 
 fn dbyte_prefix_i64(words: &[u8], b: u8, first: i64, add: i64, dst: &mut [i64]) {
@@ -108,7 +111,7 @@ fn dbyte_prefix_i64(words: &[u8], b: u8, first: i64, add: i64, dst: &mut [i64]) 
     let mut run = first as u64;
     let add_u = add as u64;
     *head = first;
-    dbyte_step(words, b, tail, |x| {
+    dbyte_step(&words[usize::from(b)..], b, tail, |x| {
         run = run.wrapping_add(u64::from(x)).wrapping_add(add_u);
         run as i64
     });
@@ -266,7 +269,15 @@ pub(crate) fn nd_u32(nd: &CcNode<'_>, sub: i64, dst: &mut [u32]) -> Result<(), S
             scale32(&mut dst[..n], off, nd.mind as u32);
         }
         CcTag::DeltaByte => {
-            dbyte_prefix_u32(nd.words_slice()?, nd.b, off, nd.mind as u32, &mut dst[..n]);
+            let words = nd.words_slice()?;
+            dst[0] = off;
+            dbyte_prefix_u32(
+                &words[usize::from(nd.b)..],
+                nd.b,
+                off,
+                nd.mind as u32,
+                &mut dst[1..n],
+            );
         }
         CcTag::Bss => {
             bss_decode_u32(nd, off, dst)?;

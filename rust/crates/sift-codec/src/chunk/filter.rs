@@ -10,7 +10,7 @@ use crate::kernels::{
 };
 use crate::{corrupt, read_i64_le};
 
-use super::decode::{cc_alp_key, cc_node_range, nd_i64, nd_u32};
+use super::decode::{cc_alp_key, cc_node_range, dbyte_prefix_u32, nd_i64, nd_u32};
 use super::{CcNode, CcTag, le_i64};
 
 #[inline]
@@ -287,6 +287,26 @@ fn filter_decoded(
             set_zeros(bits, nd.n);
             return Ok(());
         };
+        if nd.tag == CcTag::DeltaByte {
+            let width = usize::from(nd.b);
+            let words = &nd.words_slice()?[..n * width];
+            let mut run = nd.base.wrapping_sub(sub) as u32;
+            let mut buf = [0u32; 64];
+            buf[0] = run;
+            for (i, (block, bit)) in words.chunks(64 * width).zip(bits).enumerate() {
+                let skip = usize::from(i == 0);
+                let values = &mut buf[..block.len() / width];
+                run = dbyte_prefix_u32(
+                    &block[skip * width..],
+                    nd.b,
+                    run,
+                    nd.mind as u32,
+                    &mut values[skip..],
+                );
+                range_u32(values, l as u32, span as u32, core::slice::from_mut(bit));
+            }
+            return Ok(());
+        }
         let mut tmp = vec![0u32; n];
         nd_u32(nd, sub, &mut tmp)?;
         range_u32(&tmp, l as u32, span as u32, bits);

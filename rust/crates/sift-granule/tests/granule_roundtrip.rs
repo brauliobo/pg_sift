@@ -446,3 +446,49 @@ fn tid_all_five_modes_roundtrip() {
     }
     let _ = ENC_FRAMED;
 }
+
+#[test]
+fn linear_tid_boundaries() {
+    use sift_codec::{CcKind, CcPolicy, encode_chunk};
+    use sift_granule::{CENC_TID_BLOCK, TID_MODE_LINEAR, TidBlockHeader, tid::decode_tids_head};
+
+    let host = MemHost::new();
+    for max_offset in 0..=u16::MAX {
+        let stride = i64::from(max_offset) + 1;
+        let limit = stride << 32;
+        let slots = [
+            0,
+            stride - 1,
+            stride,
+            limit - stride,
+            limit - 2,
+            limit - 1,
+            limit,
+        ];
+        let header = TidBlockHeader {
+            mode: TID_MODE_LINEAR,
+            param0: max_offset,
+            ..Default::default()
+        };
+        let mut body = header.to_bytes().to_vec();
+        let mut blob = Vec::new();
+        encode_chunk(
+            &mut blob,
+            CcKind::Int,
+            &slots,
+            None,
+            &CcPolicy::none(),
+            &host,
+        )
+        .unwrap();
+        body.extend_from_slice(&(blob.len() as u64).to_le_bytes());
+        body.extend_from_slice(&blob);
+        body.resize(body.len().next_multiple_of(8), 0);
+        let mut out = [0; 7];
+        decode_tids_head(CENC_TID_BLOCK, &body, 7, 6, &mut out, &host).unwrap();
+        for (&tid, &slot) in out[..6].iter().zip(&slots) {
+            assert_eq!(tid, (((slot / stride) << 16) | (slot % stride)) as u64);
+        }
+        assert!(decode_tids_head(CENC_TID_BLOCK, &body, 7, 7, &mut out, &host).is_err());
+    }
+}

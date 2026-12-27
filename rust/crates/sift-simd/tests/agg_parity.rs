@@ -392,6 +392,21 @@ fn crc32c_exhaustive_lengths_alignment_and_incremental() {
     let mut s = 0xC3C3_2C2C_u64;
     let buf: Vec<u8> = (0..(4096 + 32)).map(|_| rng_u64(&mut s) as u8).collect();
 
+    for n in 0..=97 {
+        let seeds = [11, 22, 33];
+        let mut expected = seeds;
+        for (i, chunk) in buf[1..9 + n].chunks(8).enumerate() {
+            let mut word = [0; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            expected[i % 3] = crc32c_ref_bytewise(expected[i % 3], &word);
+        }
+        let first = sift_abi::bytes::u64_at(&buf, 1);
+        assert_eq!(
+            agg::crc32c_key_lanes(seeds, first, &buf[9..9 + n]),
+            expected
+        );
+    }
+
     // Exhaustive lengths 0..=4096 with varying unaligned start offsets 0..16
     for len in 0..=4096usize {
         let align = len & 15;

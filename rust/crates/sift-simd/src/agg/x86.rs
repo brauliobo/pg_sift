@@ -751,3 +751,10 @@ pub unsafe fn ht_next_occupied_avx512(ctrl: &[u8], mut pos: usize) -> usize {
     }
     ht_next_occupied_scalar(ctrl, pos)
 }
+
+#[target_feature(enable = "sse4.2")]
+pub(super) unsafe fn key_lanes_sse42(seeds: [u32; 3], first: u64, rest: &[u8]) -> [u32; 3] {
+    super::key_lanes(seeds, first, rest, |c, w| {
+        core::arch::x86_64::_mm_crc32_u64(u64::from(c), w) as u32
+    })
+}

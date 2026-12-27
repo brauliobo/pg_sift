@@ -72,8 +72,7 @@ impl RawKeysCore {
             return false;
         }
         if p.len() <= RAW_INLINE {
-            let inline = e.at.to_ne_bytes();
-            &inline[..p.len()] == p
+            e.at == sift_abi::bytes::word_at_le(p)
         } else {
             let start = e.at as usize;
             &self.bytes[start..start + p.len()] == p
@@ -100,6 +99,7 @@ impl RawKeysCore {
     }
 
     /// Looks up or inserts `p` using `hash64` and returns a mutable reference to its `u32` code.
+    #[inline]
     pub fn code_mut(
         &mut self,
         p: &[u8],
@@ -120,13 +120,15 @@ impl RawKeysCore {
             }
             at = (at + 1) & mask;
         }
+        self.insert(p, hash, at)
+    }
+
+    fn insert(&mut self, p: &[u8], hash: u32, at: usize) -> Result<&mut u32, RawKeysLimitError> {
         if self.ent.len() >= (u32::MAX as usize) - 1 {
             return Err(RawKeysLimitError);
         }
         let at_off = if p.len() <= RAW_INLINE {
-            let mut buf = [0u8; 8];
-            buf[..p.len()].copy_from_slice(p);
-            u64::from_ne_bytes(buf)
+            sift_abi::bytes::word_at_le(p)
         } else {
             let off = self.bytes.len() as u64;
             self.bytes.extend_from_slice(p);

@@ -45,3 +45,10 @@ pub unsafe fn ht_next_occupied_neon(ctrl: &[u8], mut pos: usize) -> usize {
     }
     ht_next_occupied_scalar(ctrl, pos)
 }
+
+#[target_feature(enable = "crc")]
+pub(super) unsafe fn key_lanes_neon(seeds: [u32; 3], first: u64, rest: &[u8]) -> [u32; 3] {
+    super::key_lanes(seeds, first, rest, |c, w| {
+        core::arch::aarch64::__crc32cd(c, w)
+    })
+}

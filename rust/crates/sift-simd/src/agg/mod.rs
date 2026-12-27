@@ -285,12 +285,12 @@ const fn gf2_matrix_square(mat: &[u32; 32]) -> [u32; 32] {
     out
 }
 
-/// Precomputed 4x256 byte lookup table shifting a CRC32C state by `CRC32C_STRIDE` zero bytes.
+/// Precomputed 4x256 byte lookup table shifting a CRC32C state by a fixed number of zero bytes.
 #[cfg(all(
     not(feature = "simd-none"),
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
-const CRC32C_SHIFT_256: [[u32; 256]; 4] = {
+const fn shift_table(bytes: usize) -> [[u32; 256]; 4] {
     let mut odd = [0u32; 32];
     odd[0] = 0x82F6_3B78;
     let mut row = 1u32;
@@ -311,7 +311,7 @@ const CRC32C_SHIFT_256: [[u32; 256]; 4] = {
         k += 1;
     }
     let mut base = even;
-    let mut rem = CRC32C_STRIDE;
+    let mut rem = bytes;
     while rem != 0 {
         if (rem & 1) != 0 {
             let mut next = [0u32; 32];
@@ -337,18 +337,19 @@ const CRC32C_SHIFT_256: [[u32; 256]; 4] = {
         g += 1;
     }
     tab
-};
+}
 
 #[cfg(all(
     not(feature = "simd-none"),
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[inline(always)]
-pub(super) fn crc32c_shift_256(crc: u32) -> u32 {
-    CRC32C_SHIFT_256[0][(crc & 0xFF) as usize]
-        ^ CRC32C_SHIFT_256[1][((crc >> 8) & 0xFF) as usize]
-        ^ CRC32C_SHIFT_256[2][((crc >> 16) & 0xFF) as usize]
-        ^ CRC32C_SHIFT_256[3][(crc >> 24) as usize]
+fn crc32c_shift<const BYTES: usize>(crc: u32) -> u32 {
+    let table = &const { shift_table(BYTES) };
+    table[0][(crc & 0xFF) as usize]
+        ^ table[1][((crc >> 8) & 0xFF) as usize]
+        ^ table[2][((crc >> 16) & 0xFF) as usize]
+        ^ table[3][(crc >> 24) as usize]
 }
 
 /// Hashes `L` rows at a time with `block`, gathering them through `sel` when given, and the rest one by one.
@@ -424,7 +425,9 @@ pub(super) fn crc32c_hw<S: Copy>(
                     p0 = p0.add(32);
                 }
             }
-            crc = crc32c_shift_256(crc32c_shift_256(narrow(c0)) ^ narrow(c1)) ^ narrow(c2);
+            crc = crc32c_shift::<{ 2 * CRC32C_STRIDE }>(narrow(c0))
+                ^ crc32c_shift::<CRC32C_STRIDE>(narrow(c1))
+                ^ narrow(c2);
             // SAFETY: `rem >= 3 * CRC32C_STRIDE`.
             p = unsafe { p.add(3 * CRC32C_STRIDE) };
             rem -= 3 * CRC32C_STRIDE;
@@ -736,6 +739,49 @@ pub fn hash_i64(h: &mut [u64], v: &[i64], sel: Option<&[u16]>, mix: bool) {
         x86 use_avx512 => hash_i64_avx512,
         x86 use_avx2 => hash_i64_avx2
     )
+}
+
+#[inline(always)]
+fn key_lanes(
+    [mut c0, mut c1, mut c2]: [u32; 3],
+    first: u64,
+    rest: &[u8],
+    step: impl Fn(u32, u64) -> u32,
+) -> [u32; 3] {
+    use sift_abi::bytes::{u64_at, word_at_le};
+    c0 = step(c0, first);
+    let (blocks, tail) = rest.as_chunks::<24>();
+    for block in blocks {
+        c1 = step(c1, u64_at(block, 0));
+        c2 = step(c2, u64_at(block, 8));
+        c0 = step(c0, u64_at(block, 16));
+    }
+    if !tail.is_empty() {
+        c1 = step(c1, word_at_le(tail));
+    }
+    if tail.len() > 8 {
+        c2 = step(c2, word_at_le(&tail[8..]));
+    }
+    if tail.len() > 16 {
+        c0 = step(c0, word_at_le(&tail[16..]));
+    }
+    [c0, c1, c2]
+}
+
+fn key_lanes_scalar(seeds: [u32; 3], first: u64, rest: &[u8]) -> [u32; 3] {
+    key_lanes(seeds, first, rest, crc32c_sw_u64)
+}
+
+/// Updates three interleaved key hash lanes, zero-padding the final partial word.
+#[inline]
+pub fn crc32c_key_lanes(seeds: [u32; 3], first: u64, rest: &[u8]) -> [u32; 3] {
+    #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
+    use neon::key_lanes_neon;
+    #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+    use x86::key_lanes_sse42;
+    dispatch!(key_lanes_scalar(seeds, first, rest),
+        x86 use_sse42 => key_lanes_sse42,
+        neon use_arm_crc32 => key_lanes_neon)
 }
 
 /// Incremental Castagnoli CRC32C update dispatched across SSE4.2, ARM CRC32, and software tables.

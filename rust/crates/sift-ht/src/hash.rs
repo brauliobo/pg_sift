@@ -5,9 +5,9 @@
 //! - Hash bits `48..54`: 7-bit SwissTable salt (`0x80 | ((h >> 48) & 0x7F)`)
 //! - Hash bits `56..63`: 8-bit radix partition (`h >> (64 - bits)`)
 
-use sift_abi::bytes::u64_at;
+use sift_abi::bytes::word_at_le;
 use sift_abi::hash::fmix64;
-use sift_simd::agg::{crc32c_update, hash1 as simd_hash1};
+use sift_simd::agg::{crc32c_key_lanes, hash1 as simd_hash1};
 
 const HASH_S0: u32 = 0x9E37_79B9;
 const HASH_S1: u32 = 0x85EB_CA6B;
@@ -76,43 +76,9 @@ pub const fn canon_f64_bits(v: f64) -> u64 {
     }
 }
 
-#[inline]
-fn word_at(bytes: &[u8]) -> u64 {
-    let mut buf = [0u8; 8];
-    let take = bytes.len().min(8);
-    buf[..take].copy_from_slice(&bytes[..take]);
-    u64::from_le_bytes(buf)
-}
-
-#[inline]
-fn crc32c_u64(crc: u32, w: u64) -> u32 {
-    crc32c_update(crc, &w.to_le_bytes())
-}
-
-#[inline]
-fn hash_core(w0: u64, mut rest: &[u8], total: u32) -> u64 {
-    let mut c0 = crc32c_u64(HASH_S0, w0);
-    let mut c1 = HASH_S1;
-    let mut c2 = HASH_S2;
-
-    while rest.len() >= 24 {
-        let a = u64_at(rest, 0);
-        let b = u64_at(rest, 8);
-        let c = u64_at(rest, 16);
-        c1 = crc32c_u64(c1, a);
-        c2 = crc32c_u64(c2, b);
-        c0 = crc32c_u64(c0, c);
-        rest = &rest[24..];
-    }
-    if !rest.is_empty() {
-        c1 = crc32c_u64(c1, word_at(rest));
-    }
-    if rest.len() > 8 {
-        c2 = crc32c_u64(c2, word_at(&rest[8..]));
-    }
-    if rest.len() > 16 {
-        c0 = crc32c_u64(c0, word_at(&rest[16..]));
-    }
+#[inline(always)]
+fn hash_core(w0: u64, rest: &[u8], total: u32) -> u64 {
+    let [c0, c1, c2] = crc32c_key_lanes([HASH_S0, HASH_S1, HASH_S2], w0, rest);
     let combined =
         (((c1 as u64) << 32) | (c0 as u64)) ^ (c2 as u64).wrapping_mul(FIB64) ^ (total as u64);
     hash1(combined)
@@ -124,7 +90,7 @@ fn hash_core(w0: u64, mut rest: &[u8], total: u32) -> u64 {
 #[inline]
 pub fn hash_bytes(bytes: &[u8]) -> u64 {
     let total = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
-    let w0 = word_at(bytes);
+    let w0 = word_at_le(bytes);
     let rest = if bytes.len() > 8 { &bytes[8..] } else { &[] };
     hash_core(w0, rest, total)
 }
@@ -136,7 +102,7 @@ pub fn hash_bytes(bytes: &[u8]) -> u64 {
 pub fn hash_lenpfx(bytes: &[u8]) -> u64 {
     let len = u32::try_from(bytes.len()).unwrap_or(u32::MAX);
     let prefix_len = bytes.len().min(4);
-    let w0 = (len as u64) | (word_at(&bytes[..prefix_len]) << 32);
+    let w0 = (len as u64) | (word_at_le(&bytes[..prefix_len]) << 32);
     let rest = if bytes.len() > 4 { &bytes[4..] } else { &[] };
     hash_core(w0, rest, len.saturating_add(4))
 }

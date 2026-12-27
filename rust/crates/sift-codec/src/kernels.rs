@@ -839,18 +839,20 @@ pub fn range_u32_bytes(src: &[u8], n: u32, lo: u64, span: u64, bits: &mut [u64])
 
 /// Unsigned range check on `&[u32]` slice.
 pub fn range_u32(src: &[u32], lo: u32, span: u32, bits: &mut [u64]) {
-    let n = src.len() as u32;
-    let nw = bit_words(n);
-    for (w, out) in bits.iter_mut().take(nw).enumerate() {
-        let start = w * 64;
-        let end = src.len().min(start + 64);
-        let mut m = 0u64;
-        for (bit, &v) in src[start..end].iter().enumerate() {
-            if v.wrapping_sub(lo) <= span {
-                m |= 1u64 << bit;
+    for (values, out) in src.chunks(64).zip(bits) {
+        let (groups, tail) = values.as_chunks::<8>();
+        let mut mask = 0u64;
+        for (i, group) in groups.iter().enumerate() {
+            let mut byte = 0u8;
+            for (bit, &v) in group.iter().enumerate() {
+                byte |= u8::from(v.wrapping_sub(lo) <= span) << bit;
             }
+            mask |= u64::from(byte) << (i * 8);
         }
-        *out = m;
+        for (bit, &v) in tail.iter().enumerate() {
+            mask |= u64::from(v.wrapping_sub(lo) <= span) << (groups.len() * 8 + bit);
+        }
+        *out = mask;
     }
 }
 
