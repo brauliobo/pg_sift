@@ -5,14 +5,12 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_table_f1::promote_gscan_engine::{
     F1AuxHost, F1DirSegMeta, F1GScanNav, F1GScanNavHost, SealedPageRecs, plan_bulk_copy_segments,
     plan_verify_segments, run_promote_sealed,
 };
 
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 #[repr(C)]
@@ -350,24 +348,21 @@ pub(crate) unsafe fn sift_rs_f1_gnav_step(
     mode: c_int, // 0=seek_end, 1=next, 2=prev
     rv_out: *mut c_void,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `nav` is a valid `F1GScanNav`.
-        let st = unsafe { &mut *nav.cast::<F1GScanNav>() };
-        let mut host = PgGScanNavHost { g, rv_out };
-        let found = match mode {
-            0 => {
-                st.seek_end(&mut host)?;
-                true
-            }
-            1 => st.step_next(&mut host)?,
-            _ => st.step_prev(&mut host)?,
-        };
-        if !found_out.is_null() {
-            // SAFETY: writable pointer.
-            unsafe { *found_out = found };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `nav` is a valid `F1GScanNav`.
+    let st = unsafe { &mut *nav.cast::<F1GScanNav>() };
+    let mut host = PgGScanNavHost { g, rv_out };
+    let found = match mode {
+        0 => {
+            st.seek_end(&mut host)?;
+            true
         }
-        Ok(())
-    })
+        1 => st.step_next(&mut host)?,
+        _ => st.step_prev(&mut host)?,
+    };
+    if !found_out.is_null() {
+        // SAFETY: writable pointer.
+        unsafe { *found_out = found };
+    }
+    Ok(())
 }

@@ -637,104 +637,101 @@ pub(crate) unsafe fn sift_rs_cseg_point_rows(
     rows_out: *mut *mut u32,
     nrows_out: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: resolves non-TID point leaf for `col`.
-        let Some(pl) = (unsafe { row_point_leaf(seg, col)? }) else {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
-            return Ok(());
-        };
-        // SAFETY: `seg` is valid and properly aligned per caller contract.
-        let s = unsafe { &*seg };
-        // SAFETY: `s.sbdir.add` is valid and properly aligned per caller contract.
-        let last = unsafe { &*s.sbdir.add((s.nsb - 1) as usize) };
-        let total = (last.rank_base + u64::from(last.nrows)) as u32;
-        let mut r: Vec<u32> = Vec::with_capacity(16);
-        let mut over = false;
-        for k in 0..(nkeys as usize) {
-            if over {
-                break;
-            }
-            // SAFETY: `keys.add` is valid and within bounds per caller contract.
-            let key = unsafe { *keys.add(k) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_probe`, `if`.
-            unsafe {
-                point_probe(seg, col, pl, key, |slot, _pos| {
-                    if over {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: resolves non-TID point leaf for `col`.
+    let Some(pl) = (unsafe { row_point_leaf(seg, col)? }) else {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = false };
+        return Ok(());
+    };
+    // SAFETY: `seg` is valid and properly aligned per caller contract.
+    let s = unsafe { &*seg };
+    // SAFETY: `s.sbdir.add` is valid and properly aligned per caller contract.
+    let last = unsafe { &*s.sbdir.add((s.nsb - 1) as usize) };
+    let total = (last.rank_base + u64::from(last.nrows)) as u32;
+    let mut r: Vec<u32> = Vec::with_capacity(16);
+    let mut over = false;
+    for k in 0..(nkeys as usize) {
+        if over {
+            break;
+        }
+        // SAFETY: `keys.add` is valid and within bounds per caller contract.
+        let key = unsafe { *keys.add(k) };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_probe`, `if`.
+        unsafe {
+            point_probe(seg, col, pl, key, |slot, _pos| {
+                if over {
+                    return Ok(());
+                }
+                let payload = slot as u32;
+                if payload == SIFT_CPOINT_DENSE as u32 {
+                    over = true;
+                    return Ok(());
+                }
+                let start = r.len();
+                if (payload & SIFT_CPOINT_LIST as u32) != 0 && pl.zrows {
+                    let mut cnt = 0u32;
+                    let room = SIFT_CPOINT_MAX_ROWS.saturating_sub(r.len() as u32);
+                    let code = seg_point_list_read_vec(
+                        seg,
+                        col,
+                        pl,
+                        payload & !SIFT_CPOINT_LIST as u32,
+                        u64::from(total - 1),
+                        room,
+                        &mut cnt,
+                        None,
+                    )?;
+                    let Some(code) = code else {
+                        over = true;
                         return Ok(());
-                    }
-                    let payload = slot as u32;
-                    if payload == SIFT_CPOINT_DENSE as u32 {
+                    };
+                    if r.len() + code.len() > (SIFT_CPOINT_MAX_ROWS as usize) {
                         over = true;
                         return Ok(());
                     }
-                    let start = r.len();
-                    if (payload & SIFT_CPOINT_LIST as u32) != 0 && pl.zrows {
-                        let mut cnt = 0u32;
-                        let room = SIFT_CPOINT_MAX_ROWS.saturating_sub(r.len() as u32);
-                        let code = seg_point_list_read_vec(
-                            seg,
-                            col,
-                            pl,
-                            payload & !SIFT_CPOINT_LIST as u32,
-                            u64::from(total - 1),
-                            room,
-                            &mut cnt,
-                            None,
-                        )?;
-                        let Some(code) = code else {
-                            over = true;
-                            return Ok(());
-                        };
-                        if r.len() + code.len() > (SIFT_CPOINT_MAX_ROWS as usize) {
-                            over = true;
-                            return Ok(());
-                        }
-                        for c in code {
-                            r.push(c as u32);
-                        }
-                    } else if (payload & SIFT_CPOINT_LIST as u32) != 0 {
-                        let off = payload & !SIFT_CPOINT_LIST as u32;
-                        let cnt = seg_point_list_count_impl(seg, col, pl, off)?;
-                        if r.len() + (cnt as usize) > (SIFT_CPOINT_MAX_ROWS as usize) {
-                            over = true;
-                            return Ok(());
-                        }
-                        r.resize(start + (cnt as usize), 0);
-                        let at = pl.at + u64::from(pl.nslots) * 8 + u64::from(off + 1) * 4;
-                        seg_read_impl(seg, at, (cnt as usize) * 4, r[start..].as_mut_ptr().cast())?;
-                    } else {
-                        if r.len() + 1 > (SIFT_CPOINT_MAX_ROWS as usize) {
-                            over = true;
-                            return Ok(());
-                        }
-                        r.push(payload);
+                    for c in code {
+                        r.push(c as u32);
                     }
-                    for &row in &r[start..] {
-                        if row >= total {
-                            return Err(seg_corrupt(format!(
-                                "The point directory of leaf {col} lists row {row} of {total}."
-                            )));
-                        }
+                } else if (payload & SIFT_CPOINT_LIST as u32) != 0 {
+                    let off = payload & !SIFT_CPOINT_LIST as u32;
+                    let cnt = seg_point_list_count_impl(seg, col, pl, off)?;
+                    if r.len() + (cnt as usize) > (SIFT_CPOINT_MAX_ROWS as usize) {
+                        over = true;
+                        return Ok(());
                     }
-                    Ok(())
-                })?
-            };
-        }
-        if over {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        r.sort_unstable();
-        r.dedup();
-        // SAFETY: copies sorted rows into host allocation and writes output pointers.
-        unsafe { copy_slice_to_host_out(&r, 4, rows_out, nrows_out, out) };
-        let _ = host_realloc;
-        Ok(())
-    })
+                    r.resize(start + (cnt as usize), 0);
+                    let at = pl.at + u64::from(pl.nslots) * 8 + u64::from(off + 1) * 4;
+                    seg_read_impl(seg, at, (cnt as usize) * 4, r[start..].as_mut_ptr().cast())?;
+                } else {
+                    if r.len() + 1 > (SIFT_CPOINT_MAX_ROWS as usize) {
+                        over = true;
+                        return Ok(());
+                    }
+                    r.push(payload);
+                }
+                for &row in &r[start..] {
+                    if row >= total {
+                        return Err(seg_corrupt(format!(
+                            "The point directory of leaf {col} lists row {row} of {total}."
+                        )));
+                    }
+                }
+                Ok(())
+            })?
+        };
+    }
+    if over {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    r.sort_unstable();
+    r.dedup();
+    // SAFETY: copies sorted rows into host allocation and writes output pointers.
+    unsafe { copy_slice_to_host_out(&r, 4, rows_out, nrows_out, out) };
+    let _ = host_realloc;
+    Ok(())
 }
 
 pub(super) unsafe fn copy_slice_to_host_out<T: Copy>(
@@ -918,25 +915,22 @@ pub(crate) unsafe fn sift_rs_cseg_point_tids(
     tids: *mut *mut u64,
     ntids: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_tids_impl`, `null_mut`.
-        let ok = unsafe {
-            point_tids_impl(
-                seg,
-                col,
-                keys,
-                nkeys,
-                keep,
-                SIFT_CPOINT_MAX_ROWS,
-                ptr::null_mut(),
-                tids,
-                ntids,
-            )?
-        };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_tids_impl`, `null_mut`.
+    let ok = unsafe {
+        point_tids_impl(
+            seg,
+            col,
+            keys,
+            nkeys,
+            keep,
+            SIFT_CPOINT_MAX_ROWS,
+            ptr::null_mut(),
+            tids,
+            ntids,
+        )?
+    };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = ok };
+    Ok(())
 }

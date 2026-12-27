@@ -4,10 +4,9 @@ use core::ffi::c_void;
 use core::ptr;
 use std::cell::RefCell;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 
 use super::host_palloc;
-use crate::ffi_guard;
 
 /// Exact C ABI layout of `SiftBridgeUnnamed` (328 bytes).
 #[repr(C)]
@@ -213,47 +212,44 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_pin(
     owner: *const c_void,
     cx: *mut c_void,
     rel: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        ensure_entry(owner, cx)?;
-        let key = owner as usize;
-        let already = SKIP_LIST.with(|cell| {
-            cell.borrow()
-                .iter()
-                .find(|e| e.owner == key)
-                .is_some_and(|e| e.pinned)
-        });
-        if already {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    ensure_entry(owner, cx)?;
+    let key = owner as usize;
+    let already = SKIP_LIST.with(|cell| {
+        cell.borrow()
+            .iter()
+            .find(|e| e.owner == key)
+            .is_some_and(|e| e.pinned)
+    });
+    if already {
+        return Ok(());
+    }
+    let need_reg = SKIP_CBS_REG.with(|reg| {
+        let mut r = reg.borrow_mut();
+        if !*r {
+            *r = true;
+            true
+        } else {
+            false
         }
-        let need_reg = SKIP_CBS_REG.with(|reg| {
-            let mut r = reg.borrow_mut();
-            if !*r {
-                *r = true;
-                true
-            } else {
-                false
-            }
-        });
-        if need_reg {
-            // SAFETY: registers PG xact/subxact callbacks once per backend with `RefCell` unborrowed.
-            unsafe { sift_f2b_hook_bridge_register_cbs() };
+    });
+    if need_reg {
+        // SAFETY: registers PG xact/subxact callbacks once per backend with `RefCell` unborrowed.
+        unsafe { sift_f2b_hook_bridge_register_cbs() };
+    }
+    let mut lock_rel = 0u64;
+    let subxid = sift_pg_base::guard::host_out(0u32, |output, eb| {
+        // SAFETY: touches xact and pins vacuum horizon inside `SIFT_HOST_TRY`.
+        unsafe { sift_f2b_hook_bridge_pin_rel(rel, &mut lock_rel, output, eb) }
+    })?;
+    SKIP_LIST.with(|cell| {
+        if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key) {
+            e.pin_lock_rel = lock_rel;
+            e.pin_subxid = subxid;
+            e.pinned = true;
         }
-        let mut lock_rel = 0u64;
-        let subxid = sift_pg_base::guard::host_out(0u32, |output, eb| {
-            // SAFETY: touches xact and pins vacuum horizon inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_bridge_pin_rel(rel, &mut lock_rel, output, eb) }
-        })?;
-        SKIP_LIST.with(|cell| {
-            if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key) {
-                e.pin_lock_rel = lock_rel;
-                e.pin_subxid = subxid;
-                e.pinned = true;
-            }
-        });
-        Ok(())
-    })
+    });
+    Ok(())
 }
 
 /// Replaces `sift_f2s_bridge_unpin` (`src/col/f2/scope/bridge_skip.c`).

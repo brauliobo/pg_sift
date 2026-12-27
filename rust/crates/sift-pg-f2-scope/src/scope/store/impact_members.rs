@@ -11,7 +11,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_CTREE_MAX_CHUNKS;
 
 use super::{MAX_ALLOC_SIZE, host_palloc};
-use crate::ffi_guard;
 
 /// Exact C ABI layout of `ScopeKeyRangeChunk` (80 bytes).
 #[repr(C)]
@@ -409,70 +408,67 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
     r_ptr: *mut CSiftF2MemberRead,
     member_type: u32,
     groups: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `r_ptr` is valid.
-        let r = unsafe { &mut *r_ptr };
-        if r.total == 0 {
-            return Ok(());
-        }
-        let weighted = !r.by_key && r.nkeys > 1;
-        let per_row = size_of::<usize>() + if weighted { size_of::<u32>() } else { 0 };
-        let bytes = (r.total as usize).saturating_mul(per_row);
-        if r.total <= r.limit {
-            crate::guard::host_try(|eb| {
-                // SAFETY: guarded spool write inside `SIFT_HOST_TRY`.
-                unsafe { sift_f2b_hook_spool_write_row(r.rows, &raw const r.last, eb) }
-            })?;
-        }
-        // SAFETY: pure memory budget check on `r.mem`.
-        let over_mem = unsafe { sift_f2b_hook_mem_would_exceed((&raw mut r.mem).cast(), bytes) };
-        if r.total > r.limit || bytes > MAX_ALLOC_SIZE || over_mem {
-            // SAFETY: clears `r.out[0..groups)` and stores total count in `r.out[0].n`.
-            unsafe {
-                ptr::write_bytes(r.out, 0, groups as usize);
-                (*r.out).n = r.total;
-            }
-            return Ok(());
-        }
-        for i in 0..(groups as usize) {
-            // SAFETY: `r.out[i]` is valid.
-            let m = unsafe { &mut *r.out.add(i) };
-            if m.n > 0 {
-                m.member = host_palloc((m.n as usize) * size_of::<usize>(), false)?.cast::<usize>();
-                if weighted {
-                    m.nkeys = host_palloc((m.n as usize) * size_of::<u32>(), false)?.cast::<u32>();
-                }
-                m.n = 0;
-            }
-        }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `r_ptr` is valid.
+    let r = unsafe { &mut *r_ptr };
+    if r.total == 0 {
+        return Ok(());
+    }
+    let weighted = !r.by_key && r.nkeys > 1;
+    let per_row = size_of::<usize>() + if weighted { size_of::<u32>() } else { 0 };
+    let bytes = (r.total as usize).saturating_mul(per_row);
+    if r.total <= r.limit {
         crate::guard::host_try(|eb| {
-            // SAFETY: guarded spool rewind inside `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_spool_rewind(r.rows, eb) }
+            // SAFETY: guarded spool write inside `SIFT_HOST_TRY`.
+            unsafe { sift_f2b_hook_spool_write_row(r.rows, &raw const r.last, eb) }
         })?;
-        for _ in 0..r.total {
-            crate::pg::check_interrupts()?;
-            let row = sift_pg_base::guard::host_out(CSiftF2MemberRow::default(), |output, eb| {
-                // SAFETY: guarded spool read inside `SIFT_HOST_TRY`.
-                unsafe { sift_f2b_hook_spool_read_row(r.rows, output, eb) }
-            })?;
-            let d = sift_pg_base::guard::host_out(0usize, |output, eb| {
-                // SAFETY: guarded datum conversion inside `SIFT_HOST_TRY`.
-                unsafe { sift_f2b_hook_scope_key_datum(member_type, r.map, row.id, output, eb) }
-            })?;
-            // SAFETY: `row.group < groups` and `m.n` is within allocated capacity.
-            unsafe {
-                let m = &mut *r.out.add(row.group as usize);
-                *m.member.add(m.n as usize) = d;
-                if weighted {
-                    *m.nkeys.add(m.n as usize) = row.weight;
-                }
-                m.n += 1;
-            }
+    }
+    // SAFETY: pure memory budget check on `r.mem`.
+    let over_mem = unsafe { sift_f2b_hook_mem_would_exceed((&raw mut r.mem).cast(), bytes) };
+    if r.total > r.limit || bytes > MAX_ALLOC_SIZE || over_mem {
+        // SAFETY: clears `r.out[0..groups)` and stores total count in `r.out[0].n`.
+        unsafe {
+            ptr::write_bytes(r.out, 0, groups as usize);
+            (*r.out).n = r.total;
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    for i in 0..(groups as usize) {
+        // SAFETY: `r.out[i]` is valid.
+        let m = unsafe { &mut *r.out.add(i) };
+        if m.n > 0 {
+            m.member = host_palloc((m.n as usize) * size_of::<usize>(), false)?.cast::<usize>();
+            if weighted {
+                m.nkeys = host_palloc((m.n as usize) * size_of::<u32>(), false)?.cast::<u32>();
+            }
+            m.n = 0;
+        }
+    }
+    crate::guard::host_try(|eb| {
+        // SAFETY: guarded spool rewind inside `SIFT_HOST_TRY`.
+        unsafe { sift_f2b_hook_spool_rewind(r.rows, eb) }
+    })?;
+    for _ in 0..r.total {
+        crate::pg::check_interrupts()?;
+        let row = sift_pg_base::guard::host_out(CSiftF2MemberRow::default(), |output, eb| {
+            // SAFETY: guarded spool read inside `SIFT_HOST_TRY`.
+            unsafe { sift_f2b_hook_spool_read_row(r.rows, output, eb) }
+        })?;
+        let d = sift_pg_base::guard::host_out(0usize, |output, eb| {
+            // SAFETY: guarded datum conversion inside `SIFT_HOST_TRY`.
+            unsafe { sift_f2b_hook_scope_key_datum(member_type, r.map, row.id, output, eb) }
+        })?;
+        // SAFETY: `row.group < groups` and `m.n` is within allocated capacity.
+        unsafe {
+            let m = &mut *r.out.add(row.group as usize);
+            *m.member.add(m.n as usize) = d;
+            if weighted {
+                *m.nkeys.add(m.n as usize) = row.weight;
+            }
+            m.n += 1;
+        }
+    }
+    Ok(())
 }
 
 /// Replaces `sift_f2s_key_members` (`src/col/f2/scope/members.c`).

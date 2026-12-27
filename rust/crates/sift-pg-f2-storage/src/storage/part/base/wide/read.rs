@@ -157,179 +157,176 @@ pub unsafe fn sift_r3_wide_open(
     rel: *mut sift_abi::HostRel,
     part: *const c_void,
     out: *mut *mut CWidePart,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let sec = unsafe { sift_part_section(part, SEC_WIDE_STREAMS) };
-        let msz = core::mem::size_of::<CWideMeta>() as u64;
-        if sec.is_null()
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let sec = unsafe { sift_part_section(part, SEC_WIDE_STREAMS) };
+    let msz = core::mem::size_of::<CWideMeta>() as u64;
+    if sec.is_null()
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             || unsafe { (*sec).len } != msz
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             || (unsafe { (*sec).flags } & SIFT_SEC_FLAG_INLINE) == 0
-        {
-            return Err(corrupt_err(
-                "Wide part is missing inline SEC_WIDE_STREAMS metadata.".to_string(),
-            ));
-        }
-        let mut m = CWideMeta::default();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            ptr::copy_nonoverlapping(
-                part_inline_payload(part)
-                    .add((*sec).off as usize)
-                    .cast::<u8>(),
-                (&mut m as *mut CWideMeta).cast::<u8>(),
-                msz as usize,
-            );
-        }
-        let mut check = m;
-        check.crc32c = 0;
-        if m.magic != SIFT_WIDE_META_MAGIC
+    {
+        return Err(corrupt_err(
+            "Wide part is missing inline SEC_WIDE_STREAMS metadata.".to_string(),
+        ));
+    }
+    let mut m = CWideMeta::default();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        ptr::copy_nonoverlapping(
+            part_inline_payload(part)
+                .add((*sec).off as usize)
+                .cast::<u8>(),
+            (&mut m as *mut CWideMeta).cast::<u8>(),
+            msz as usize,
+        );
+    }
+    let mut check = m;
+    check.crc32c = 0;
+    if m.magic != SIFT_WIDE_META_MAGIC
             || m.version < SIFT_WIDE_FORMAT_VER_1
             || m.version > SIFT_WIDE_FORMAT_VER
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             || unsafe { sift_r3_part_crc32c((&check as *const CWideMeta).cast(), msz as usize) }
                 != m.crc32c
-        {
-            return Err(corrupt_err(
-                "Wide part SEC_WIDE_STREAMS metadata is corrupted.".to_string(),
-            ));
-        }
-        let mut total_pages = 0u64;
-        let exts = part_extents(part);
-        for i in 0..part_total_extents(part) as usize {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            total_pages += unsafe { (*exts.add(i)).nblocks as u64 };
-        }
-        let ihsz = core::mem::size_of::<CWideIdxHdr>() as u64;
-        if total_pages * (SIFT_PAGE_PAYLOAD as u64) < m.phys_bytes
-            || m.idx_phys_len < ihsz
-            || m.idx_phys_off + m.idx_phys_len > m.phys_bytes
-        {
-            return Err(corrupt_err(format!(
-                "Wide part extents ({total_pages} pages) do not cover {} physical bytes.",
-                m.phys_bytes
-            )));
-        }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let cx = unsafe { sift_r3_mcxt_current() };
-        let wp = scope_alloc(core::mem::size_of::<CWidePart>(), true)?.cast::<CWidePart>();
-        let mut blob = vec![0u8; m.idx_phys_len as usize];
-        part_read_phys_bytes_impl(
-            rel,
-            part,
-            m.idx_phys_off,
-            m.idx_phys_len,
-            blob.as_mut_ptr().cast(),
-        )?;
-        let mut ih = CWideIdxHdr::default();
+    {
+        return Err(corrupt_err(
+            "Wide part SEC_WIDE_STREAMS metadata is corrupted.".to_string(),
+        ));
+    }
+    let mut total_pages = 0u64;
+    let exts = part_extents(part);
+    for i in 0..part_total_extents(part) as usize {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        total_pages += unsafe { (*exts.add(i)).nblocks as u64 };
+    }
+    let ihsz = core::mem::size_of::<CWideIdxHdr>() as u64;
+    if total_pages * (SIFT_PAGE_PAYLOAD as u64) < m.phys_bytes
+        || m.idx_phys_len < ihsz
+        || m.idx_phys_off + m.idx_phys_len > m.phys_bytes
+    {
+        return Err(corrupt_err(format!(
+            "Wide part extents ({total_pages} pages) do not cover {} physical bytes.",
+            m.phys_bytes
+        )));
+    }
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let cx = unsafe { sift_r3_mcxt_current() };
+    let wp = scope_alloc(core::mem::size_of::<CWidePart>(), true)?.cast::<CWidePart>();
+    let mut blob = vec![0u8; m.idx_phys_len as usize];
+    part_read_phys_bytes_impl(
+        rel,
+        part,
+        m.idx_phys_off,
+        m.idx_phys_len,
+        blob.as_mut_ptr().cast(),
+    )?;
+    let mut ih = CWideIdxHdr::default();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        ptr::copy_nonoverlapping(
+            blob.as_ptr(),
+            (&mut ih as *mut CWideIdxHdr).cast::<u8>(),
+            ihsz as usize,
+        )
+    };
+    if ih.magic != SIFT_WIDE_IDX_MAGIC
+        || ih.version != m.version
+        || ih.ngranules != m.ngranules
+        || ih.nstreams != m.nstreams
+    {
+        return Err(corrupt_err(
+            "Wide part footer index header is corrupted.".to_string(),
+        ));
+    }
+    let sz_sl = (ih.nstreams as usize + 1) * core::mem::size_of::<CWideStreamLoc>();
+    let sz_ng = (ih.n_nongran as usize) * core::mem::size_of::<CWideNonGranSeg>();
+    let sz_gr = (ih.ngranules as usize) * core::mem::size_of::<CWideGranIdx>();
+    let sz_ch = (ih.n_chunks as usize) * core::mem::size_of::<CWideChunkLoc>();
+    let sz_mk = (ih.n_marks as usize) * 24;
+    if (ihsz as usize) + sz_sl + sz_ng + sz_gr + sz_ch + sz_mk != m.idx_phys_len as usize {
+        return Err(corrupt_err(
+            "Wide part footer index length mismatch.".to_string(),
+        ));
+    }
+    let body = &blob[ihsz as usize..];
+    let crc = if ih.version >= SIFT_WIDE_FORMAT_VER {
+        let mut ih_check = ih;
+        ih_check.crc32c = 0;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
-            ptr::copy_nonoverlapping(
-                blob.as_ptr(),
-                (&mut ih as *mut CWideIdxHdr).cast::<u8>(),
+            sift_r3_part_crc32c_pair(
+                (&ih_check as *const CWideIdxHdr).cast(),
                 ihsz as usize,
+                body.as_ptr().cast(),
+                body.len(),
             )
+        }
+    } else {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_part_crc32c(body.as_ptr().cast(), body.len()) }
+    };
+    if crc != ih.crc32c {
+        return Err(corrupt_err(
+            "Wide part footer index checksum mismatch.".to_string(),
+        ));
+    }
+    let mut at = 0usize;
+    let streams = scope_alloc(sz_sl, false)?.cast::<CWideStreamLoc>();
+    // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
+    unsafe { ptr::copy_nonoverlapping(body.as_ptr().add(at), streams.cast::<u8>(), sz_sl) };
+    at += sz_sl;
+    let dirs = scope_alloc(
+        (ih.nstreams as usize + 1) * core::mem::size_of::<WideStreamDir>(),
+        true,
+    )?
+    .cast::<WideStreamDir>();
+    unsafe fn take_copy<T>(
+        body: &[u8],
+        at: &mut usize,
+        sz: usize,
+        cx: Option<*mut c_void>,
+    ) -> Result<*mut T, SiftError> {
+        if sz == 0 {
+            return Ok(ptr::null_mut());
+        }
+        let p = match cx {
+            Some(c) => alloc_in(c, sz, false)?,
+            None => scope_alloc(sz, false)?,
         };
-        if ih.magic != SIFT_WIDE_IDX_MAGIC
-            || ih.version != m.version
-            || ih.ngranules != m.ngranules
-            || ih.nstreams != m.nstreams
-        {
-            return Err(corrupt_err(
-                "Wide part footer index header is corrupted.".to_string(),
-            ));
-        }
-        let sz_sl = (ih.nstreams as usize + 1) * core::mem::size_of::<CWideStreamLoc>();
-        let sz_ng = (ih.n_nongran as usize) * core::mem::size_of::<CWideNonGranSeg>();
-        let sz_gr = (ih.ngranules as usize) * core::mem::size_of::<CWideGranIdx>();
-        let sz_ch = (ih.n_chunks as usize) * core::mem::size_of::<CWideChunkLoc>();
-        let sz_mk = (ih.n_marks as usize) * 24;
-        if (ihsz as usize) + sz_sl + sz_ng + sz_gr + sz_ch + sz_mk != m.idx_phys_len as usize {
-            return Err(corrupt_err(
-                "Wide part footer index length mismatch.".to_string(),
-            ));
-        }
-        let body = &blob[ihsz as usize..];
-        let crc = if ih.version >= SIFT_WIDE_FORMAT_VER {
-            let mut ih_check = ih;
-            ih_check.crc32c = 0;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_part_crc32c_pair(
-                    (&ih_check as *const CWideIdxHdr).cast(),
-                    ihsz as usize,
-                    body.as_ptr().cast(),
-                    body.len(),
-                )
-            }
-        } else {
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_r3_part_crc32c(body.as_ptr().cast(), body.len()) }
+        // SAFETY: `*at + sz <= body.len()` validated by caller.
+        unsafe { ptr::copy_nonoverlapping(body.as_ptr().add(*at), p.cast::<u8>(), sz) };
+        *at += sz;
+        Ok(p.cast::<T>())
+    }
+    // SAFETY: sizes sum to `body.len()` as validated above.
+    let nongran: *mut CWideNonGranSeg = unsafe { take_copy(body, &mut at, sz_ng, None)? };
+    // SAFETY: sizes sum to `body.len()` as validated above.
+    let granules: *mut CWideGranIdx = unsafe { take_copy(body, &mut at, sz_gr, None)? };
+    // SAFETY: sizes sum to `body.len()` as validated above.
+    let chunks: *mut CWideChunkLoc = unsafe { take_copy(body, &mut at, sz_ch, Some(cx))? };
+    // SAFETY: sizes sum to `body.len()` as validated above.
+    let marks: *mut u8 = unsafe { take_copy(body, &mut at, sz_mk, None)? };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *wp = CWidePart {
+            cx,
+            meta: m,
+            streams,
+            dirs,
+            nongran,
+            n_nongran: ih.n_nongran,
+            granules,
+            ngranules: ih.ngranules,
+            chunks,
+            n_chunks: ih.n_chunks,
+            marks,
+            n_marks: ih.n_marks,
         };
-        if crc != ih.crc32c {
-            return Err(corrupt_err(
-                "Wide part footer index checksum mismatch.".to_string(),
-            ));
-        }
-        let mut at = 0usize;
-        let streams = scope_alloc(sz_sl, false)?.cast::<CWideStreamLoc>();
-        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-        unsafe { ptr::copy_nonoverlapping(body.as_ptr().add(at), streams.cast::<u8>(), sz_sl) };
-        at += sz_sl;
-        let dirs = scope_alloc(
-            (ih.nstreams as usize + 1) * core::mem::size_of::<WideStreamDir>(),
-            true,
-        )?
-        .cast::<WideStreamDir>();
-        unsafe fn take_copy<T>(
-            body: &[u8],
-            at: &mut usize,
-            sz: usize,
-            cx: Option<*mut c_void>,
-        ) -> Result<*mut T, SiftError> {
-            if sz == 0 {
-                return Ok(ptr::null_mut());
-            }
-            let p = match cx {
-                Some(c) => alloc_in(c, sz, false)?,
-                None => scope_alloc(sz, false)?,
-            };
-            // SAFETY: `*at + sz <= body.len()` validated by caller.
-            unsafe { ptr::copy_nonoverlapping(body.as_ptr().add(*at), p.cast::<u8>(), sz) };
-            *at += sz;
-            Ok(p.cast::<T>())
-        }
-        // SAFETY: sizes sum to `body.len()` as validated above.
-        let nongran: *mut CWideNonGranSeg = unsafe { take_copy(body, &mut at, sz_ng, None)? };
-        // SAFETY: sizes sum to `body.len()` as validated above.
-        let granules: *mut CWideGranIdx = unsafe { take_copy(body, &mut at, sz_gr, None)? };
-        // SAFETY: sizes sum to `body.len()` as validated above.
-        let chunks: *mut CWideChunkLoc = unsafe { take_copy(body, &mut at, sz_ch, Some(cx))? };
-        // SAFETY: sizes sum to `body.len()` as validated above.
-        let marks: *mut u8 = unsafe { take_copy(body, &mut at, sz_mk, None)? };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *wp = CWidePart {
-                cx,
-                meta: m,
-                streams,
-                dirs,
-                nongran,
-                n_nongran: ih.n_nongran,
-                granules,
-                ngranules: ih.ngranules,
-                chunks,
-                n_chunks: ih.n_chunks,
-                marks,
-                n_marks: ih.n_marks,
-            };
-            *out = wp;
-        }
-        Ok(())
-    })
+        *out = wp;
+    }
+    Ok(())
 }
 
 /// # Safety

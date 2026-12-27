@@ -500,7 +500,11 @@ pub(crate) unsafe fn sift_f1s_lane_extents_try(
     let mut blks = ptr::null_mut();
     let hdr = unsafe { (*e).header_blk };
     crate::try_status!(unsafe { sift_rs_f1_lane_blocks(rel, e, &mut nb, &mut blks, err) });
-    unsafe { sift_rs_f1_blocks_to_extents(blks, nb, hdr, n_out, ext_out, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f1_blocks_to_extents(blks, nb, hdr, n_out, ext_out)
+        })
+    }
 }
 
 pub(crate) unsafe fn sift_f1s_dir_snap_chain_segs(

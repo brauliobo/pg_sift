@@ -9,7 +9,7 @@ use crate::abi::bm::{
     RUNS_IDENT, RUNS_ORD, SETS_BLOOM, SETS_EXACT, SETS_PRES, SIFT_COL_FORMAT_PRESENCE,
     SIFT_CPOINT_SEG_ROWS, SIFT_CPOINT_TID_MAXOFF, SIFT_CRUN_ORD, SIFT_CSET_EXACT,
     SIFT_CSET_FILTER_PCT, SIFT_CSET_LIMIT, SIFT_CSET_PRES_PCT, SIFT_CSET_RUNS, SIFT_HLL_MAX_BYTES,
-    SiftMemTrackerC, VU_FROZEN, VU_VEC, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
+    SiftMemTrackerC, VU_FROZEN, VU_VEC, sift_r3_mem_init_sub,
 };
 use crate::core::spool::sift_eset_init;
 use crate::core::ver::sift_cver_encode;
@@ -319,10 +319,7 @@ unsafe fn add_points(
             }
         }
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: checks spool budget.
-        unsafe { sift_r3_mem_assert_within(&mut mt, eb) }
-    })?;
+    unsafe { crate::leaf::segment_callbacks::mem_assert_within(&mut mt) }?;
     Ok(())
 }
 

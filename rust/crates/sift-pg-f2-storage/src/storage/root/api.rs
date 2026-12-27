@@ -147,15 +147,16 @@ pub unsafe fn sift_cf_cc_filter_live(
     let mut handled = false;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_rs_cf_cc_filter_live(
-            sift_cc_rs_handle(cc),
-            t,
-            live,
-            dense,
-            &mut tag,
-            &mut handled,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_cf_cc_filter_live(
+                sift_cc_rs_handle(cc),
+                t,
+                live,
+                dense,
+                &mut tag,
+                &mut handled,
+            )
+        })
     };
     if st != SiftStatus::Ok {
         unsafe { f2e_granule_raise(st, &eb) };

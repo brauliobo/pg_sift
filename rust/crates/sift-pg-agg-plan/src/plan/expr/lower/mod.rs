@@ -14,7 +14,7 @@ pub mod string_lowering;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_agg_vexpr::agg_root::agg_vec_type_decode;
 use sift_agg_vexpr::vexpr_plan::{
     SAGG_C_DATUM, SAGG_C_TEXT, SIFT_AGG_SCALE_DATUM, SVEC_DATUM, SVEC_STRVIEW, cmp_op_of,
@@ -23,7 +23,6 @@ use sift_agg_vexpr::vexpr_plan::{
 use sift_host::SiftError;
 use sift_vec::VEC_WORDS;
 
-use crate::ffi_guard;
 use crate::guard::{host_try, opt_slice, opt_slice_mut};
 use crate::hooks::sift_agg_inset_filter;
 use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
@@ -335,84 +334,81 @@ pub unsafe fn sift_rs_vexpr_input_add(
     typmod: i32,
     mode: u8,
     slot_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let slot = match mode {
-            0 => {
-                if let Some((vtype, prec, scale)) = agg_vec_type_decode(base_oid, typmod) {
-                    let cls = sift_agg_vexpr::vexpr_plan::agg_class_of(base_oid);
-                    input_add_inner(
-                        input,
-                        attno,
-                        CSiftAggInCol {
-                            typid: base_oid,
-                            r#type: vtype,
-                            prec: prec as u8,
-                            scale,
-                            ..CSiftAggInCol::default()
-                        },
-                        cls,
-                    )?
-                } else {
-                    -1
-                }
+) -> Result<(), sift_host::SiftError> {
+    let slot = match mode {
+        0 => {
+            if let Some((vtype, prec, scale)) = agg_vec_type_decode(base_oid, typmod) {
+                let cls = sift_agg_vexpr::vexpr_plan::agg_class_of(base_oid);
+                input_add_inner(
+                    input,
+                    attno,
+                    CSiftAggInCol {
+                        typid: base_oid,
+                        r#type: vtype,
+                        prec: prec as u8,
+                        scale,
+                        ..CSiftAggInCol::default()
+                    },
+                    cls,
+                )?
+            } else {
+                -1
             }
-            1 => {
-                if base_oid == PG_TEXTOID || base_oid == PG_VARCHAROID {
-                    input_add_inner(
-                        input,
-                        attno,
-                        CSiftAggInCol {
-                            typid: base_oid,
-                            r#type: SVEC_STRVIEW,
-                            ..CSiftAggInCol::default()
-                        },
-                        SAGG_C_TEXT,
-                    )?
-                } else {
-                    -1
-                }
-            }
-            _ => {
-                let mut s = -1;
-                if let Some((vtype, prec, scale, cls)) = plan_value_vec(base_oid, typmod) {
-                    s = input_add_inner(
-                        input,
-                        attno,
-                        CSiftAggInCol {
-                            typid: base_oid,
-                            r#type: vtype,
-                            prec: prec as u8,
-                            scale,
-                            ..CSiftAggInCol::default()
-                        },
-                        cls,
-                    )?;
-                }
-                if s >= 0 {
-                    s
-                } else {
-                    input_add_inner(
-                        input,
-                        attno,
-                        CSiftAggInCol {
-                            typid: base_oid,
-                            r#type: SVEC_DATUM,
-                            scale: SIFT_AGG_SCALE_DATUM,
-                            ..CSiftAggInCol::default()
-                        },
-                        SAGG_C_DATUM,
-                    )?
-                }
-            }
-        };
-        // SAFETY: `slot_out` is null-checked before writing.
-        if let Some(o) = unsafe { slot_out.as_mut() } {
-            *o = slot;
         }
-        Ok(())
-    })
+        1 => {
+            if base_oid == PG_TEXTOID || base_oid == PG_VARCHAROID {
+                input_add_inner(
+                    input,
+                    attno,
+                    CSiftAggInCol {
+                        typid: base_oid,
+                        r#type: SVEC_STRVIEW,
+                        ..CSiftAggInCol::default()
+                    },
+                    SAGG_C_TEXT,
+                )?
+            } else {
+                -1
+            }
+        }
+        _ => {
+            let mut s = -1;
+            if let Some((vtype, prec, scale, cls)) = plan_value_vec(base_oid, typmod) {
+                s = input_add_inner(
+                    input,
+                    attno,
+                    CSiftAggInCol {
+                        typid: base_oid,
+                        r#type: vtype,
+                        prec: prec as u8,
+                        scale,
+                        ..CSiftAggInCol::default()
+                    },
+                    cls,
+                )?;
+            }
+            if s >= 0 {
+                s
+            } else {
+                input_add_inner(
+                    input,
+                    attno,
+                    CSiftAggInCol {
+                        typid: base_oid,
+                        r#type: SVEC_DATUM,
+                        scale: SIFT_AGG_SCALE_DATUM,
+                        ..CSiftAggInCol::default()
+                    },
+                    SAGG_C_DATUM,
+                )?
+            }
+        }
+    };
+    // SAFETY: `slot_out` is null-checked before writing.
+    if let Some(o) = unsafe { slot_out.as_mut() } {
+        *o = slot;
+    }
+    Ok(())
 }
 
 /// Initializes/copies the active bitmap for `sift_agg_vexpr_filter`.
@@ -466,16 +462,13 @@ pub unsafe fn sift_rs_vexpr_compile(
     input: *mut CSiftAggInput,
     out: *mut c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let ok = conv::compile_single(keep, expr, relid, params, input, out)?;
-        // SAFETY: `ok_out` is null-checked before writing.
-        if let Some(o) = unsafe { ok_out.as_mut() } {
-            *o = ok;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let ok = conv::compile_single(keep, expr, relid, params, input, out)?;
+    // SAFETY: `ok_out` is null-checked before writing.
+    if let Some(o) = unsafe { ok_out.as_mut() } {
+        *o = ok;
+    }
+    Ok(())
 }
 
 /// Entrypoint for `sift_agg_vexpr_quals` (`src/agg/vexpr.c`).
@@ -492,16 +485,13 @@ pub unsafe fn sift_rs_vexpr_quals(
     input: *mut CSiftAggInput,
     out: *mut c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let ok = conv::compile_quals(keep, clauses, nclauses, relid, params, input, out)?;
-        // SAFETY: `ok_out` is null-checked before writing.
-        if let Some(o) = unsafe { ok_out.as_mut() } {
-            *o = ok;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let ok = conv::compile_quals(keep, clauses, nclauses, relid, params, input, out)?;
+    // SAFETY: `ok_out` is null-checked before writing.
+    if let Some(o) = unsafe { ok_out.as_mut() } {
+        *o = ok;
+    }
+    Ok(())
 }
 
 // ============================================================================
@@ -560,15 +550,16 @@ unsafe fn input_add_var_mode(inp: *mut CSiftAggInput, v: *const c_void, mode: u8
             if st != SiftStatus::Ok {
                 return st;
             }
-            sift_rs_vexpr_input_add(
-                inp,
-                io.i[0] as i16,
-                io.u[0] as u32,
-                io.i[1] as i32,
-                mode,
-                &mut slot,
-                eb,
-            )
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_vexpr_input_add(
+                    inp,
+                    io.i[0] as i16,
+                    io.u[0] as u32,
+                    io.i[1] as i32,
+                    mode,
+                    &mut slot,
+                )
+            })
         });
     }
     slot
@@ -630,7 +621,9 @@ pub unsafe extern "C" fn sift_agg_vexpr_compile(
     // SAFETY: runs inside `tgv_pg_rs_call` with zero live `Drop` locals.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_vexpr_compile(cxt, e, relid, params, inp, out, &mut ok, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_vexpr_compile(cxt, e, relid, params, inp, out, &mut ok)
+            })
         });
     }
     ok
@@ -659,17 +652,18 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
             if st != SiftStatus::Ok {
                 return st;
             }
-            sift_rs_vexpr_quals(
-                cxt,
-                clauses,
-                li.i[0] as c_int,
-                relid,
-                params,
-                inp,
-                out,
-                &mut ok,
-                eb,
-            )
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_vexpr_quals(
+                    cxt,
+                    clauses,
+                    li.i[0] as c_int,
+                    relid,
+                    params,
+                    inp,
+                    out,
+                    &mut ok,
+                )
+            })
         });
     }
     ok

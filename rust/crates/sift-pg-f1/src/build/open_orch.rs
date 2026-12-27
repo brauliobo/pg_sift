@@ -532,17 +532,11 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
         return Ok(());
     }
     let gn = g.n.max(0) as usize;
-    let mut pcx = ptr::null_mut();
+
     let mut ucx = ptr::null_mut();
     let mut xcx = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_cpg_mcxt_create(
-            cxt,
-            c"sift_col build open units".as_ptr(),
-            true,
-            &mut pcx,
-            eb,
-        )
+    let pcx = host_out(ptr::null_mut(), |pcx, eb| unsafe {
+        sift_cpg_mcxt_create(cxt, c"sift_col build open units".as_ptr(), true, pcx, eb)
     })?;
     host_try(|eb| unsafe {
         sift_cpg_mcxt_create(
@@ -573,16 +567,10 @@ pub(crate) unsafe fn sift_rs_colb_open_plan(
     unsafe { sift_cpg_mcxt_switch(old) };
     si_res?;
     let ncols = unsafe { (*sc).ncols.max(0) as usize };
-    let mut rval = ptr::null_mut();
+
     let mut relem = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_cpg_palloc(
-            cxt,
-            ncols * size_of::<SiftColValueC>(),
-            false,
-            &mut rval,
-            eb,
-        )
+    let rval = host_out(ptr::null_mut(), |rval, eb| unsafe {
+        sift_cpg_palloc(cxt, ncols * size_of::<SiftColValueC>(), false, rval, eb)
     })?;
     host_try(|eb| unsafe {
         sift_cpg_palloc(

@@ -131,16 +131,17 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
     };
     let mut comp = false;
     let pack_st = unsafe {
-        sift_rs_f2b_ctree_pack_impl(
-            &raw const raw,
-            (&raw mut pw).cast(),
-            if preb { ptr::null_mut() } else { old_ptr },
-            if preb { ptr::null() } else { cd },
-            SIFT_SCOPE_CHUNK_MAX_RAW,
-            preb,
-            &mut comp,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_ctree_pack_impl(
+                &raw const raw,
+                (&raw mut pw).cast(),
+                if preb { ptr::null_mut() } else { old_ptr },
+                if preb { ptr::null() } else { cd },
+                SIFT_SCOPE_CHUNK_MAX_RAW,
+                preb,
+                &mut comp,
+            )
+        })
     };
     if pack_st != SiftStatus::Ok {
         unsafe {
@@ -183,17 +184,18 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                 let mut cost = 0u64;
                 let mut dir: *mut CScopeCowDir = ptr::null_mut();
                 op_st = unsafe {
-                    sift_rs_f2b_cow_plan(
-                        rel.cast(),
-                        (&raw const pw).cast(),
-                        old_ptr.cast(),
-                        pk.spans,
-                        pk.nspans as i32,
-                        (&raw mut lw).cast(),
-                        &mut cost,
-                        &mut dir,
-                        err,
-                    )
+                    sift_pg_base::guard::run_ffi(err, || {
+                        sift_rs_f2b_cow_plan(
+                            rel.cast(),
+                            (&raw const pw).cast(),
+                            old_ptr.cast(),
+                            pk.spans,
+                            pk.nspans as i32,
+                            (&raw mut lw).cast(),
+                            &mut cost,
+                            &mut dir,
+                        )
+                    })
                 };
                 if op_st == SiftStatus::Ok {
                     let dir_n = unsafe { (*dir).n };
@@ -270,13 +272,14 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                         }
                         if op_st == SiftStatus::Ok {
                             op_st = unsafe {
-                                sift_rs_f2b_cow_write(
-                                    rel.cast(),
-                                    bld.cast(),
-                                    (&raw const pw).cast(),
-                                    dir,
-                                    err,
-                                )
+                                sift_pg_base::guard::run_ffi(err, || {
+                                    sift_rs_f2b_cow_write(
+                                        rel.cast(),
+                                        bld.cast(),
+                                        (&raw const pw).cast(),
+                                        dir,
+                                    )
+                                })
                             };
                         }
                         if op_st == SiftStatus::Ok {

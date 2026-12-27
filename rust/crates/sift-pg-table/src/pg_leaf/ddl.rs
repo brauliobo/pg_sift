@@ -25,7 +25,6 @@ use crate::f2::defaults_paths::{
 use crate::f2::engines::{
     CCurColSpec, sift_rs_f2_ddl_col_map_plan, sift_rs_f2_ddl_is_time, sift_rs_f2_ddl_type_compat,
 };
-use crate::ffi_guard;
 use crate::host::{
     collect_range_inner, part_tail_read_inner, sift_l0_slab_flush, sift_names_option_names_column,
     sift_part_spec_stamp, sift_preagg_decl_any, sift_preagg_decl_parse, sift_r3_part_read_section,
@@ -414,116 +413,113 @@ pub unsafe fn ddl_build_col_map_try(
     part: *const c_void,
     cx: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        unsafe { *out = ptr::null_mut() };
-        let mut slen = 0u64;
-        let mut sc: *mut c_void = ptr::null_mut();
-        unsafe { sift_r3_part_read_section(rel, part, SEC_SCHEMA, &mut slen, &mut sc) }?;
-        if sc.is_null() {
-            return Ok(());
-        }
-        let s = unsafe { &*s_p.cast::<CSiftF2Store>() };
-        let mut nids = 0i32;
-        let mut ids_raw: *const c_void = ptr::null();
-        let id_res =
-            unsafe { sift_rs_tbl_f2_schema_identities(sc.cast(), slen, &mut nids, &mut ids_raw) };
-        if let Err(e) = id_res {
-            unsafe { sift_host_free(sc) };
-            return Err(e);
-        }
-        if ids_raw.is_null() {
-            unsafe { sift_host_free(sc) };
-            return Ok(());
-        }
-        let ids = ids_raw.cast::<CSiftPartColIdentity>();
-        let h = ids_hash(ids, nids.max(0) as usize)?;
-        if h == s.schema_hash {
-            unsafe { sift_host_free(sc) };
-            return Ok(());
-        }
-        let ncols = s.ncols.max(0) as usize;
-        let mut cs = vec![crate::f2::engines::CCurColSpec::default(); ncols.max(1)];
-        let mut pe = vec![crate::f2::engines::CColMapEntry::default(); ncols.max(1)];
-        for c in 0..ncols {
-            let ip = leaf_is_path(s, c);
-            cs[c] = CCurColSpec {
-                attnum: unsafe { *s.leaf_attno.add(c) },
-                kind: unsafe { *s.kinds.add(c) } as u8,
-                hint: unsafe { *s.hints.add(c) },
-                scale: unsafe { *s.scales.add(c) },
-                is_path: ip,
-                path_flags: 0,
-                _pad: 0,
-                path_hash16: 0,
-                _pad2: 0,
-            };
-            if ip {
-                unsafe {
-                    sift_rs_tbl_f2_path_identity(
-                        s_p,
-                        c as c_int,
-                        &mut cs[c].path_flags,
-                        &mut cs[c].path_hash16,
-                    );
-                }
-            }
-        }
-        let m_raw = alloc_cx(cx, size_of::<CSiftF2ColMap>(), true)?;
-        let m = unsafe { &mut *m_raw.cast::<CSiftF2ColMap>() };
-        m.cur_ncols = s.ncols as u16;
-        m.phys_ncols = nids;
-        m.leaf_of_phys = alloc_cx(cx, (nids.max(1) as usize) * 2, false)?.cast();
-        m.phys_col = alloc_cx(cx, ncols.max(1) * 2, false)?.cast();
-        m.mode = alloc_cx(cx, ncols.max(1) * 4, false)?.cast();
-        m.old_scale = alloc_cx(cx, ncols.max(1), true)?.cast();
-        m.phys_kind = alloc_cx(cx, ncols.max(1), true)?.cast();
-        m.missing_val = alloc_cx(cx, ncols.max(1) * size_of::<usize>(), true)?.cast();
-        m.missing_null = alloc_cx(cx, ncols.max(1), true)?.cast();
-        m.missing_cell = alloc_cx(cx, ncols.max(1) * size_of::<CSiftCell>(), true)?.cast();
-        unsafe {
-            sift_rs_f2_ddl_col_map_plan(
-                ids.cast(),
-                nids,
-                cs.as_ptr(),
-                s.ncols,
-                pe.as_mut_ptr(),
-                m.leaf_of_phys,
-                &mut m.has_missing,
-            );
-        }
-        for c in 0..ncols {
+) -> Result<(), sift_host::SiftError> {
+    unsafe { *out = ptr::null_mut() };
+    let mut slen = 0u64;
+    let mut sc: *mut c_void = ptr::null_mut();
+    unsafe { sift_r3_part_read_section(rel, part, SEC_SCHEMA, &mut slen, &mut sc) }?;
+    if sc.is_null() {
+        return Ok(());
+    }
+    let s = unsafe { &*s_p.cast::<CSiftF2Store>() };
+    let mut nids = 0i32;
+    let mut ids_raw: *const c_void = ptr::null();
+    let id_res =
+        unsafe { sift_rs_tbl_f2_schema_identities(sc.cast(), slen, &mut nids, &mut ids_raw) };
+    if let Err(e) = id_res {
+        unsafe { sift_host_free(sc) };
+        return Err(e);
+    }
+    if ids_raw.is_null() {
+        unsafe { sift_host_free(sc) };
+        return Ok(());
+    }
+    let ids = ids_raw.cast::<CSiftPartColIdentity>();
+    let h = ids_hash(ids, nids.max(0) as usize)?;
+    if h == s.schema_hash {
+        unsafe { sift_host_free(sc) };
+        return Ok(());
+    }
+    let ncols = s.ncols.max(0) as usize;
+    let mut cs = vec![crate::f2::engines::CCurColSpec::default(); ncols.max(1)];
+    let mut pe = vec![crate::f2::engines::CColMapEntry::default(); ncols.max(1)];
+    for c in 0..ncols {
+        let ip = leaf_is_path(s, c);
+        cs[c] = CCurColSpec {
+            attnum: unsafe { *s.leaf_attno.add(c) },
+            kind: unsafe { *s.kinds.add(c) } as u8,
+            hint: unsafe { *s.hints.add(c) },
+            scale: unsafe { *s.scales.add(c) },
+            is_path: ip,
+            path_flags: 0,
+            _pad: 0,
+            path_hash16: 0,
+            _pad2: 0,
+        };
+        if ip {
             unsafe {
-                *m.phys_col.add(c) = pe[c].phys_col;
-                *m.mode.add(c) = pe[c].mode;
-                *m.phys_kind.add(c) = pe[c].phys_kind;
-                *m.old_scale.add(c) = pe[c].old_scale;
-            }
-            if pe[c].phys_col < 0 {
-                let mut mio = CSiftF2PgIo {
-                    p0: rel.cast(),
-                    p1: cx,
-                    p2: unsafe { m.missing_cell.add(c) }.cast(),
-                    cp0: s_p,
-                    a: unsafe { *s.leaf_attno.add(c) } as u32,
-                    b0: leaf_is_path(s, c),
-                    ..Default::default()
-                };
-                c_op(36, &mut mio)?;
-                unsafe {
-                    *m.missing_val.add(c) = mio.u0 as usize;
-                    *m.missing_null.add(c) = mio.b1;
-                    (*m.missing_cell.add(c)).isnull = mio.b1;
-                }
+                sift_rs_tbl_f2_path_identity(
+                    s_p,
+                    c as c_int,
+                    &mut cs[c].path_flags,
+                    &mut cs[c].path_hash16,
+                );
             }
         }
+    }
+    let m_raw = alloc_cx(cx, size_of::<CSiftF2ColMap>(), true)?;
+    let m = unsafe { &mut *m_raw.cast::<CSiftF2ColMap>() };
+    m.cur_ncols = s.ncols as u16;
+    m.phys_ncols = nids;
+    m.leaf_of_phys = alloc_cx(cx, (nids.max(1) as usize) * 2, false)?.cast();
+    m.phys_col = alloc_cx(cx, ncols.max(1) * 2, false)?.cast();
+    m.mode = alloc_cx(cx, ncols.max(1) * 4, false)?.cast();
+    m.old_scale = alloc_cx(cx, ncols.max(1), true)?.cast();
+    m.phys_kind = alloc_cx(cx, ncols.max(1), true)?.cast();
+    m.missing_val = alloc_cx(cx, ncols.max(1) * size_of::<usize>(), true)?.cast();
+    m.missing_null = alloc_cx(cx, ncols.max(1), true)?.cast();
+    m.missing_cell = alloc_cx(cx, ncols.max(1) * size_of::<CSiftCell>(), true)?.cast();
+    unsafe {
+        sift_rs_f2_ddl_col_map_plan(
+            ids.cast(),
+            nids,
+            cs.as_ptr(),
+            s.ncols,
+            pe.as_mut_ptr(),
+            m.leaf_of_phys,
+            &mut m.has_missing,
+        );
+    }
+    for c in 0..ncols {
         unsafe {
-            sift_host_free(sc);
-            *out = m_raw;
+            *m.phys_col.add(c) = pe[c].phys_col;
+            *m.mode.add(c) = pe[c].mode;
+            *m.phys_kind.add(c) = pe[c].phys_kind;
+            *m.old_scale.add(c) = pe[c].old_scale;
         }
-        Ok(())
-    })
+        if pe[c].phys_col < 0 {
+            let mut mio = CSiftF2PgIo {
+                p0: rel.cast(),
+                p1: cx,
+                p2: unsafe { m.missing_cell.add(c) }.cast(),
+                cp0: s_p,
+                a: unsafe { *s.leaf_attno.add(c) } as u32,
+                b0: leaf_is_path(s, c),
+                ..Default::default()
+            };
+            c_op(36, &mut mio)?;
+            unsafe {
+                *m.missing_val.add(c) = mio.u0 as usize;
+                *m.missing_null.add(c) = mio.b1;
+                (*m.missing_cell.add(c)).isnull = mio.b1;
+            }
+        }
+    }
+    unsafe {
+        sift_host_free(sc);
+        *out = m_raw;
+    }
+    Ok(())
 }
 
 pub unsafe fn ddl_flush_all_slabs_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {

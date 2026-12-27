@@ -367,7 +367,11 @@ pub(crate) unsafe fn sift_pg_key_members_run(
             return st7;
         }
     }
-    let st8 = unsafe { sift_rs_f2b_member_finish((&raw mut r).cast(), member_type, groups, err) };
+    let st8 = unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_member_finish((&raw mut r).cast(), member_type, groups)
+        })
+    };
     let mut ua_u1: u64 = 0;
     let _ = unsafe {
         super::pg_access::sift_f2s_pg_mem_used_fuse_par_merge_worker(

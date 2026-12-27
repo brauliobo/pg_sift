@@ -192,26 +192,28 @@ impl Prober {
         index: *mut sift_abi::HostRel,
         segcx: *mut c_void,
     ) -> Result<Self, SiftError> {
-        let (mut info, mut estate, mut slot, mut fetch, mut pred) = (
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
-        host_try(|eb| unsafe {
-            bm25a_unique_prober_open_try(
-                heap,
-                index,
-                !segcx.is_null(),
-                &mut info,
-                &mut estate,
-                &mut slot,
-                &mut fetch,
-                &mut pred,
-                eb,
-            )
-        })?;
+        let (info, estate, slot, fetch, pred) = sift_pg_base::guard::host_out(
+            (
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            ),
+            |(info, estate, slot, fetch, pred), eb| unsafe {
+                bm25a_unique_prober_open_try(
+                    heap,
+                    index,
+                    !segcx.is_null(),
+                    info,
+                    estate,
+                    slot,
+                    fetch,
+                    pred,
+                    eb,
+                )
+            },
+        )?;
         Ok(Self {
             index,
             heap,
@@ -343,16 +345,20 @@ fn scan_candidates(
                         .saturating_sub(unsafe { bm25a_mcxt_mem_allocated(cs.mcxt, false) });
                     (cs.seg, cs.mcxt, true)
                 } else if p.segs_valid && p.held < budget {
-                    let (mut s, mut mc) = (ptr::null_mut(), ptr::null_mut());
-                    host_try(|eb| unsafe {
-                        bm25a_unique_seg_open_try(p.index, &e, false, segcx, &mut s, &mut mc, eb)
-                    })?;
+                    let (s, mc) = sift_pg_base::guard::host_out(
+                        (ptr::null_mut(), ptr::null_mut()),
+                        |(s, mc), eb| unsafe {
+                            bm25a_unique_seg_open_try(p.index, &e, false, segcx, s, mc, eb)
+                        },
+                    )?;
                     (s, mc, true)
                 } else {
-                    let (mut s, mut mc) = (ptr::null_mut(), ptr::null_mut());
-                    host_try(|eb| unsafe {
-                        bm25a_unique_seg_open_try(p.index, &e, true, segcx, &mut s, &mut mc, eb)
-                    })?;
+                    let (s, mc) = sift_pg_base::guard::host_out(
+                        (ptr::null_mut(), ptr::null_mut()),
+                        |(s, mc), eb| unsafe {
+                            bm25a_unique_seg_open_try(p.index, &e, true, segcx, s, mc, eb)
+                        },
+                    )?;
                     (s, mc, false)
                 };
                 let scan_res = scan_seg_candidates(seg, &term, segcx, &mut found);
@@ -639,12 +645,12 @@ impl UniqueBuilder {
             let mut values = [0u64; INDEX_MAX_KEYS];
             let mut isnull = [false; INDEX_MAX_KEYS];
             loop {
-                let (mut k, mut blk, mut off, mut ok) = (0i64, 0u32, 0u16, false);
-                host_try(|eb| unsafe {
-                    bm25a_unique_tsort_next_try(
-                        self.sort, got, &mut k, &mut blk, &mut off, &mut ok, eb,
-                    )
-                })?;
+                let (k, blk, off, ok) = sift_pg_base::guard::host_out(
+                    (0i64, 0u32, 0u16, false),
+                    |(k, blk, off, ok), eb| unsafe {
+                        bm25a_unique_tsort_next_try(self.sort, got, k, blk, off, ok, eb)
+                    },
+                )?;
                 if !ok {
                     break;
                 }

@@ -93,10 +93,7 @@ pub(crate) unsafe fn segw_sw_pad8(sw: *mut c_void) -> Result<(), SiftError> {
     let pad = (align8_u64(pos) - pos) as usize;
     if pad > 0 {
         let zeros = [0u8; 8];
-        crate::guard::host_try(|eb| {
-            // SAFETY: writes `pad <= 7` zero bytes to `sw`.
-            unsafe { sift_r3_sw_write(sw, zeros.as_ptr().cast(), pad, eb) }
-        })?;
+        unsafe { sift_r3_sw_write(sw, zeros.as_ptr().cast(), pad) }?;
     }
     Ok(())
 }
@@ -453,10 +450,7 @@ unsafe fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), 
     }
     // SAFETY: writes encoded unit bytes to stream.
     let off = unsafe { sift_sw_tell(w.sw) };
-    crate::guard::host_try(|eb| {
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        unsafe { sift_r3_sw_write(w.sw, w.buf.data.byte_add(start).cast(), unit_len, eb) }
-    })?;
+    unsafe { sift_r3_sw_write(w.sw, w.buf.data.byte_add(start).cast(), unit_len) }?;
     // SAFETY: `w.nsb < w.capsb`.
     unsafe {
         *w.sbdir.add(w.nsb as usize) = SiftColSBRefC {

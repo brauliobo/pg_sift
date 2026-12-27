@@ -451,17 +451,9 @@ fn test_distinct_u64_du64g_tiered_and_rawkey_ffi() {
         let gids: Vec<u32> = (0..300).map(|i| i % 5).collect();
         let vs: Vec<u64> = (0..300u32).map(|i| u64::from(i / 2)).collect();
         let mut done = 0u32;
-        assert_eq!(
-            sift_rs_du64g_add_batch(
-                dg,
-                gids.as_ptr(),
-                vs.as_ptr(),
-                300,
-                &mut st,
-                &mut done,
-                &mut eb
-            ),
-            SiftStatus::Ok
+        assert!(
+            sift_rs_du64g_add_batch(dg, gids.as_ptr(), vs.as_ptr(), 300, &mut st, &mut done)
+                .is_ok()
         );
         assert_eq!(done, 300);
         assert!(sift_rs_du64g_add(dg, 0, 9999, &mut st));
@@ -579,7 +571,7 @@ fn test_topn_tournament_ffi() {
             sift_rs_tourn_create(&spec, 4096, &mut t2, &mut eb),
             SiftStatus::Ok
         );
-        assert_eq!(sift_rs_tourn_page_frontier(t1, 16, &mut eb), SiftStatus::Ok);
+        assert!(sift_rs_tourn_page_frontier(t1, 16).is_ok());
 
         let b = SiftTournBound {
             known: true,
@@ -589,21 +581,8 @@ fn test_topn_tournament_ffi() {
             max: 100,
         };
         let (mut acc, mut toks) = (false, 0u32);
-        assert_eq!(
-            sift_rs_tourn_push(
-                t1,
-                3,
-                0,
-                0,
-                0,
-                &b,
-                ptr::null(),
-                0,
-                &mut acc,
-                &mut toks,
-                &mut eb
-            ),
-            SiftStatus::Ok
+        assert!(
+            sift_rs_tourn_push(t1, 3, 0, 0, 0, &b, ptr::null(), 0, &mut acc, &mut toks).is_ok()
         );
         assert!(acc && toks > 0);
         let mut tok = SiftTopNSchedTok::default();
@@ -624,10 +603,7 @@ fn test_topn_tournament_ffi() {
                 ..SiftTopNWinRow::default()
             };
             let (mut a, mut th, mut wa) = (false, 0u64, false);
-            assert_eq!(
-                sift_rs_tourn_offer(t1, &row, &mut a, &mut th, &mut wa, &mut eb),
-                SiftStatus::Ok
-            );
+            assert!(sift_rs_tourn_offer(t1, &row, &mut a, &mut th, &mut wa).is_ok());
         }
         let mut th = 0u64;
         assert_eq!(
@@ -638,16 +614,16 @@ fn test_topn_tournament_ffi() {
         assert!(sift_rs_tourn_theta(t2, &mut k0, &mut n0));
         assert_eq!(k0, 30);
 
-        assert_eq!(sift_rs_tourn_finish(t2, &mut eb), SiftStatus::Ok);
+        assert!(sift_rs_tourn_finish(t2).is_ok());
         let mut out = Vec::new();
         let mut row = SiftTopNWinRow::default();
         let mut has = false;
-        while sift_rs_tourn_next(t2, &mut row, &mut has, &mut eb).is_ok() && has {
+        while sift_rs_tourn_next(t2, &mut row, &mut has).is_ok() && has {
             out.push(row.key[0]);
         }
         // Sorted keys: 10, 20, 30, 30 -> offset 1 yields 20, 30, 30 (with ties)
         assert_eq!(out, vec![20, 30, 30]);
-        assert_eq!(sift_rs_tourn_rewind(t2, 0, &mut eb), SiftStatus::Ok);
+        assert!(sift_rs_tourn_rewind(t2, 0).is_ok());
         assert!(!sift_rs_tourn_stats(t2).is_null());
         sift_rs_tourn_drop(t1.cast());
         sift_rs_tourn_drop(t2.cast());

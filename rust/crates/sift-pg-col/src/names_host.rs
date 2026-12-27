@@ -477,7 +477,7 @@ pub unsafe fn names_sql_dispatch(
     match id {
         40 => {
             unsafe { *isnull = true };
-            unsafe { sift_rs_col_names_before(fcinfo, eb) }
+            unsafe { sift_pg_base::guard::run_ffi(eb, || sift_rs_col_names_before(fcinfo)) }
         }
         41 => {
             unsafe { *out = sift_rs_names_is_following() as usize };

@@ -14,7 +14,6 @@ use sift_ht::fuse_safety::{
 };
 use sift_planner::fusion_safety::{fuse_sort_op_safe, jsonb_col_raising_read};
 
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 use crate::plan::abi::join::visit_spec_base_cols;
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec, CSiftAggXElem};
@@ -595,99 +594,96 @@ pub unsafe fn sift_rs_fuse_run(
     bool_out: *mut bool,
     bool2_out: *mut bool,
     u8_out: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if mode == 5 {
-            let ans = fuse_cursor_exec_check(
-                (arg0 & 1) != 0,
-                (arg0 & 2) != 0,
-                (arg0 & 4) != 0,
-                (arg0 & 8) != 0,
-                (arg0 & 16) != 0,
-                (arg0 & 32) != 0,
-                (arg0 & 64) != 0,
-            );
+) -> Result<(), sift_host::SiftError> {
+    if mode == 5 {
+        let ans = fuse_cursor_exec_check(
+            (arg0 & 1) != 0,
+            (arg0 & 2) != 0,
+            (arg0 & 4) != 0,
+            (arg0 & 8) != 0,
+            (arg0 & 16) != 0,
+            (arg0 & 32) != 0,
+            (arg0 & 64) != 0,
+        );
+        // SAFETY: `bool_out` is null or writable.
+        if let Some(o) = unsafe { bool_out.as_mut() } {
+            *o = ans;
+        }
+        return Ok(());
+    }
+    let Some(cb_fn) = cb else {
+        return Err(SiftError::prereq("null fuse host cb", ""));
+    };
+    let mut host = PgFuseHost {
+        cb: cb_fn,
+        ctx,
+        spec,
+        root,
+        fact_spec,
+    };
+    match mode {
+        0 => {
+            let (raises, skip_kids) = fuse_run_spec_may_raise(&mut host, arg0 as u8, b0)?;
+            // SAFETY: output pointers are null or writable.
+            if let Some(o) = unsafe { bool_out.as_mut() } {
+                *o = raises;
+            }
+            // SAFETY: output pointer is null or writable.
+            if let Some(o) = unsafe { bool2_out.as_mut() } {
+                *o = skip_kids;
+            }
+        }
+        1 => {
+            let raises = fuse_run_probe_spec_may_raise(&mut host, b0)?;
             // SAFETY: `bool_out` is null or writable.
             if let Some(o) = unsafe { bool_out.as_mut() } {
-                *o = ans;
+                *o = raises;
             }
-            return Ok(());
         }
-        let Some(cb_fn) = cb else {
-            return Err(SiftError::prereq("null fuse host cb", ""));
-        };
-        let mut host = PgFuseHost {
-            cb: cb_fn,
-            ctx,
-            spec,
-            root,
-            fact_spec,
-        };
-        match mode {
-            0 => {
-                let (raises, skip_kids) = fuse_run_spec_may_raise(&mut host, arg0 as u8, b0)?;
-                // SAFETY: output pointers are null or writable.
-                if let Some(o) = unsafe { bool_out.as_mut() } {
-                    *o = raises;
-                }
-                // SAFETY: output pointer is null or writable.
-                if let Some(o) = unsafe { bool2_out.as_mut() } {
-                    *o = skip_kids;
-                }
+        2 => {
+            let flags = fuse_run_plan_paths(&mut host)?;
+            // SAFETY: `u8_out` is null or writable.
+            if let Some(o) = unsafe { u8_out.as_mut() } {
+                *o = flags;
             }
-            1 => {
-                let raises = fuse_run_probe_spec_may_raise(&mut host, b0)?;
-                // SAFETY: `bool_out` is null or writable.
-                if let Some(o) = unsafe { bool_out.as_mut() } {
-                    *o = raises;
-                }
-            }
-            2 => {
-                let flags = fuse_run_plan_paths(&mut host)?;
-                // SAFETY: `u8_out` is null or writable.
-                if let Some(o) = unsafe { u8_out.as_mut() } {
-                    *o = flags;
-                }
-            }
-            3 => {
-                let (ok, mask) = fuse_run_arm_ok(&mut host, arg1)?;
-                // SAFETY: output pointers are null or writable.
-                if let Some(o) = unsafe { bool_out.as_mut() } {
-                    *o = ok;
-                }
-                // SAFETY: output pointer is null or writable.
-                if let Some(o) = unsafe { u8_out.as_mut() } {
-                    *o = mask;
-                }
-            }
-            4 => {
-                let ok = fuse_run_const_params(&mut host, b0, b1)?;
-                // SAFETY: `bool_out` is null or writable.
-                if let Some(o) = unsafe { bool_out.as_mut() } {
-                    *o = ok;
-                }
-            }
-            6 => {
-                let (ok, dr) = host.plan_ok(host.root)?;
-                // SAFETY: output pointers are null or writable.
-                if let Some(o) = unsafe { bool_out.as_mut() } {
-                    *o = ok;
-                }
-                // SAFETY: output pointer is null or writable.
-                if let Some(o) = unsafe { bool2_out.as_mut() } {
-                    *o = dr;
-                }
-            }
-            7 => {
-                let raises = host.group_order_raises()?;
-                // SAFETY: `bool_out` is null or writable.
-                if let Some(o) = unsafe { bool_out.as_mut() } {
-                    *o = raises;
-                }
-            }
-            _ => {}
         }
-        Ok(())
-    })
+        3 => {
+            let (ok, mask) = fuse_run_arm_ok(&mut host, arg1)?;
+            // SAFETY: output pointers are null or writable.
+            if let Some(o) = unsafe { bool_out.as_mut() } {
+                *o = ok;
+            }
+            // SAFETY: output pointer is null or writable.
+            if let Some(o) = unsafe { u8_out.as_mut() } {
+                *o = mask;
+            }
+        }
+        4 => {
+            let ok = fuse_run_const_params(&mut host, b0, b1)?;
+            // SAFETY: `bool_out` is null or writable.
+            if let Some(o) = unsafe { bool_out.as_mut() } {
+                *o = ok;
+            }
+        }
+        6 => {
+            let (ok, dr) = host.plan_ok(host.root)?;
+            // SAFETY: output pointers are null or writable.
+            if let Some(o) = unsafe { bool_out.as_mut() } {
+                *o = ok;
+            }
+            // SAFETY: output pointer is null or writable.
+            if let Some(o) = unsafe { bool2_out.as_mut() } {
+                *o = dr;
+            }
+        }
+        7 => {
+            let raises = host.group_order_raises()?;
+            // SAFETY: `bool_out` is null or writable.
+            if let Some(o) = unsafe { bool_out.as_mut() } {
+                *o = raises;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }

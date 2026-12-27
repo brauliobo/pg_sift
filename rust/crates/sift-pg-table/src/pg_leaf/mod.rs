@@ -505,6 +505,17 @@ pub unsafe fn sift_f2_pg_module_version() -> *const c_char {
     io.cp1.cast()
 }
 
+pub(super) unsafe fn serializable_check(
+    rel: *mut HostRel,
+    snapshot: *mut c_void,
+    arg: u64,
+    op: c_int,
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|err| unsafe {
+        sift_f2_pg_ser_op_try(rel, snapshot, arg, op, core::ptr::null_mut(), err)
+    })
+}
+
 pub unsafe fn sift_f2_pg_ser_op_try(
     rel: *mut HostRel,
     s: *mut c_void,

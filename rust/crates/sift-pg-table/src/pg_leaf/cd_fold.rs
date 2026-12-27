@@ -341,30 +341,27 @@ pub unsafe fn cd_fo_open_hook_try(
     pt: *const c_void,
     attnum: i16,
     leaf_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if is_pace {
-            host_try(|eb| unsafe { sift_f2_pg_vac_delay_point_try(eb) })?;
-            sift_f2_pace_pages(1);
-            unsafe { sift_r3_l0_pace_pay_try() }?;
-        } else if !pt.is_null() {
-            let mut g = FoGrpCtx {
-                folded_leaf: fl,
-                ncols,
-            };
-            unsafe {
-                sift_cdi_walk_group(
-                    pt.cast(),
-                    core::ptr::read(ptr::from_ref(&(cd_fo_grp_cb as *const c_void)).cast()),
-                    ptr::from_mut(&mut g).cast(),
-                )
-            };
-        } else {
-            unsafe { *leaf_out = cd_fo_leaf(store, attnum) };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if is_pace {
+        host_try(|eb| unsafe { sift_f2_pg_vac_delay_point_try(eb) })?;
+        sift_f2_pace_pages(1);
+        unsafe { sift_r3_l0_pace_pay_try() }?;
+    } else if !pt.is_null() {
+        let mut g = FoGrpCtx {
+            folded_leaf: fl,
+            ncols,
+        };
+        unsafe {
+            sift_cdi_walk_group(
+                pt.cast(),
+                core::ptr::read(ptr::from_ref(&(cd_fo_grp_cb as *const c_void)).cast()),
+                ptr::from_mut(&mut g).cast(),
+            )
+        };
+    } else {
+        unsafe { *leaf_out = cd_fo_leaf(store, attnum) };
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -290,64 +290,61 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
     nspans_out: &mut i32,
     total_pos_out: &mut u64,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `r` is a valid `ScopeChunkReader`.
-        let reader = unsafe { &*r };
-        let hdr = to_hdr_wire(&reader.hdr);
-        let nsp = reader.nspans as usize;
-        // SAFETY: `reader.spans` holds up to `SIFT_SCOPE_SECTIONS_CAP` entries; `reader.chunks` covers `nchunks`.
-        let (raw_spans, c_chunks) = unsafe {
-            (
-                opt_slice(reader.spans.as_ptr().cast::<u8>(), nsp * PLANE_SPAN_BYTES),
-                opt_slice(reader.chunks, usize::from(reader.hdr.nchunks)),
-            )
-        };
-        let chunks: Vec<CtreeChunkWire> = c_chunks.iter().map(to_chunk_wire).collect();
-        let Some(plan) = fast_flip_build_rewrite_prefix(
-            &hdr,
-            raw_spans,
-            reader.nspans as i32,
-            &chunks,
-            reader.cold_end,
-            reader.hot_hdr_start,
-            reader.route_start,
-            reader.tail_start,
-            reader.em_start,
-            reader.em_off,
-            reader.em_len,
-            reader.dict_start,
-            reader.dict_off,
-            reader.dict_len,
-            to_pr_wire(&reader.dset_stream),
-            to_pr_wire(&reader.lazy_groups),
-            to_pr_wire(&reader.opt_dir),
-            hlz4_len,
-            new_hot_hdr_crc,
-        ) else {
-            *ok_out = false;
-            return Ok(());
-        };
-        let pfx_ptr = alloc_copy_host(&plan.pfx)?;
-        // SAFETY: `spans_out` has room for `2 * nchunks + 5` entries; out pointers are writable.
-        unsafe {
-            let dst_sp = opt_slice_mut(spans_out, plan.spans.len());
-            for (d, s) in dst_sp.iter_mut().zip(plan.spans.iter()) {
-                *d = CF2bFlipSpan {
-                    dst: s.dst_off,
-                    src: s.old_off,
-                    len: s.len,
-                };
-            }
-            *pfx_out = pfx_ptr;
-            *pfx_len_out = plan.pfx.len() as u64;
-            *nspans_out = plan.spans.len() as i32;
-            *total_pos_out = plan.total_pos;
-            *ok_out = true;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `r` is a valid `ScopeChunkReader`.
+    let reader = unsafe { &*r };
+    let hdr = to_hdr_wire(&reader.hdr);
+    let nsp = reader.nspans as usize;
+    // SAFETY: `reader.spans` holds up to `SIFT_SCOPE_SECTIONS_CAP` entries; `reader.chunks` covers `nchunks`.
+    let (raw_spans, c_chunks) = unsafe {
+        (
+            opt_slice(reader.spans.as_ptr().cast::<u8>(), nsp * PLANE_SPAN_BYTES),
+            opt_slice(reader.chunks, usize::from(reader.hdr.nchunks)),
+        )
+    };
+    let chunks: Vec<CtreeChunkWire> = c_chunks.iter().map(to_chunk_wire).collect();
+    let Some(plan) = fast_flip_build_rewrite_prefix(
+        &hdr,
+        raw_spans,
+        reader.nspans as i32,
+        &chunks,
+        reader.cold_end,
+        reader.hot_hdr_start,
+        reader.route_start,
+        reader.tail_start,
+        reader.em_start,
+        reader.em_off,
+        reader.em_len,
+        reader.dict_start,
+        reader.dict_off,
+        reader.dict_len,
+        to_pr_wire(&reader.dset_stream),
+        to_pr_wire(&reader.lazy_groups),
+        to_pr_wire(&reader.opt_dir),
+        hlz4_len,
+        new_hot_hdr_crc,
+    ) else {
+        *ok_out = false;
+        return Ok(());
+    };
+    let pfx_ptr = alloc_copy_host(&plan.pfx)?;
+    // SAFETY: `spans_out` has room for `2 * nchunks + 5` entries; out pointers are writable.
+    unsafe {
+        let dst_sp = opt_slice_mut(spans_out, plan.spans.len());
+        for (d, s) in dst_sp.iter_mut().zip(plan.spans.iter()) {
+            *d = CF2bFlipSpan {
+                dst: s.dst_off,
+                src: s.old_off,
+                len: s.len,
+            };
         }
-        Ok(())
-    })
+        *pfx_out = pfx_ptr;
+        *pfx_len_out = plan.pfx.len() as u64;
+        *nspans_out = plan.spans.len() as i32;
+        *total_pos_out = plan.total_pos;
+        *ok_out = true;
+    }
+    Ok(())
 }
 
 /// Extracts flat `(partmap, owners)` arrays from `v3_part_dir` for mpost rewrite

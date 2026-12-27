@@ -7,11 +7,7 @@ use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
-    sift_host_buffile_seek, sift_host_buffile_write, sift_host_log,
-};
-use crate::guard::host_try;
+use crate::c_host::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_log};
 use crate::hooks::sift_cache_cx_bytes;
 use crate::hooks::{
     osa_mode_canonical_f8, osa_mode_count_run, osa_mode_countable, osa_mode_drop_inner,
@@ -365,13 +361,13 @@ pub unsafe extern "C" fn sift_ca_osa_hold_pair(
         let buf = sa.arg0.cast::<u8>();
         let len = sa.oid0;
         let write_res: Result<(), SiftError> = (|| {
-            host_try(|eb| unsafe {
-                sift_host_buffile_write(h.pairs, (&raw const count).cast::<u8>(), 8, eb)
-            })?;
-            host_try(|eb| unsafe {
-                sift_host_buffile_write(h.pairs, (&raw const len).cast::<u8>(), 4, eb)
-            })?;
-            host_try(|eb| unsafe { sift_host_buffile_write(h.pairs, buf, len as usize, eb) })
+            unsafe {
+                sift_pg_base::c_host::buffile_write(h.pairs, (&raw const count).cast::<u8>(), 8)
+            }?;
+            unsafe {
+                sift_pg_base::c_host::buffile_write(h.pairs, (&raw const len).cast::<u8>(), 4)
+            }?;
+            unsafe { sift_pg_base::c_host::buffile_write(h.pairs, buf, len as usize) }
         })();
         pg_free(buf.cast());
         write_res
@@ -450,7 +446,7 @@ pub unsafe extern "C" fn agg_osa_put(
             unsafe { (*out).v1 = 0 };
             return Ok(false);
         }
-        host_try(|eb| unsafe { sift_host_buffile_seek(h.pairs, file, off, 0, eb) })?;
+        unsafe { sift_pg_base::c_host::buffile_seek(h.pairs, file, off, 0) }?;
         let mut npairs = 0u32;
         let mut pa = ca::GroupUpdate::default();
         pa.oid0 = 15;
@@ -463,12 +459,12 @@ pub unsafe extern "C" fn agg_osa_put(
             sift_pg_base::pg::check_interrupts()?;
             let mut count = 0i64;
             let mut len = 0u32;
-            host_try(|eb| unsafe {
-                sift_host_buffile_read_exact(h.pairs, (&raw mut count).cast::<u8>(), 8, eb)
-            })?;
-            host_try(|eb| unsafe {
-                sift_host_buffile_read_exact(h.pairs, (&raw mut len).cast::<u8>(), 4, eb)
-            })?;
+            unsafe {
+                sift_pg_base::c_host::buffile_read_exact(h.pairs, (&raw mut count).cast::<u8>(), 8)
+            }?;
+            unsafe {
+                sift_pg_base::c_host::buffile_read_exact(h.pairs, (&raw mut len).cast::<u8>(), 4)
+            }?;
             for (ptr_v, sz) in [
                 ((&raw const count).cast::<c_void>(), 8u32),
                 ((&raw const len).cast::<c_void>(), 4u32),
@@ -481,9 +477,13 @@ pub unsafe extern "C" fn agg_osa_put(
             ra.arg0 = buf.cast();
             ra.value0 = u64::from(len);
             ra.execute()?;
-            host_try(|eb| unsafe {
-                sift_host_buffile_read_exact(h.pairs, ra.arg2.cast::<u8>(), len as usize, eb)
-            })?;
+            unsafe {
+                sift_pg_base::c_host::buffile_read_exact(
+                    h.pairs,
+                    ra.arg2.cast::<u8>(),
+                    len as usize,
+                )
+            }?;
             unsafe { (*buf).len += len as usize };
             npairs += 1;
             left -= 1;

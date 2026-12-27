@@ -467,13 +467,10 @@ pub unsafe fn sift_rs_col_hear_witness(
     trigs: *const c_void,
     event: c_int,
     out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let vec = extract_trigs(trigs)?;
-        *out = compute_witness(&vec, event);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let vec = extract_trigs(trigs)?;
+    *out = compute_witness(&vec, event);
+    Ok(())
 }
 
 /// # Safety
@@ -483,21 +480,18 @@ pub unsafe fn sift_rs_col_hear_all_ok(
     event: c_int,
     witness: &mut u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let vec = extract_trigs(trigs)?;
-        let mask = hear_event(event);
-        let mut ok = true;
-        for &tp in &vec {
-            // SAFETY: `tp` is a valid `CHearTrig`.
-            let t = unsafe { &*tp };
-            ok &= (t.events & mask) == 0 || t.ok;
-        }
-        *witness = compute_witness(&vec, event);
-        *ok_out = ok;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let vec = extract_trigs(trigs)?;
+    let mask = hear_event(event);
+    let mut ok = true;
+    for &tp in &vec {
+        // SAFETY: `tp` is a valid `CHearTrig`.
+        let t = unsafe { &*tp };
+        ok &= (t.events & mask) == 0 || t.ok;
+    }
+    *witness = compute_witness(&vec, event);
+    *ok_out = ok;
+    Ok(())
 }
 
 /// # Safety

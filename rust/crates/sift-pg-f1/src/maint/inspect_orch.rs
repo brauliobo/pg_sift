@@ -18,8 +18,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{sift_cpg_cstr_to_text, sift_cpg_srf_put};
-use crate::guard::host_try;
+use crate::col::pg_prim::sift_cpg_cstr_to_text;
 use crate::seg::SiftLiveAuditC;
 use crate::seg::dict_exports::sift_rs_cseg_dict;
 use crate::seg::maint_exports::sift_rs_cseg_reap_overflow;
@@ -54,13 +53,7 @@ fn cptr_datum(s: *const c_char) -> Result<usize, SiftError> {
     })
 }
 
-fn put_row<const N: usize>(
-    rsi: *mut c_void,
-    vals: [usize; N],
-    nulls: [bool; N],
-) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb) })
-}
+use crate::common::put_row;
 
 /// C-ABI mirror of `SiftIndexStats` (`src/core/ffi.h`).
 #[repr(C)]

@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
 use crate::f2::manifest::col_delta_types::{
@@ -13,7 +13,6 @@ use crate::f2::manifest::col_delta_types::{
     SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KEY_ABSENT, SIFT_CELL_F8, SIFT_CELL_INT, col_kind,
     pack_col_flags,
 };
-use crate::ffi_guard;
 
 use super::super::col_delta_overlay::{
     CSiftColDeltaGranMap, CSiftColDeltaPartMap, CSiftColDeltaPatchIter, sift_col_delta_patches_all,
@@ -240,10 +239,9 @@ pub unsafe fn sift_rs_cdi_remap_tids(
     gm: *const CSiftColDeltaGranMap,
     tids: *mut u64,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-    ffi_guard!(err, { unsafe { remap_tids_inner(gm, tids, n) } })
+    unsafe { remap_tids_inner(gm, tids, n) }
 }
 
 unsafe fn resize_elem_arr_inner(

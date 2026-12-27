@@ -286,20 +286,21 @@ impl WatchReadHost for PgWatchReadHost {
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: calls `sift_rs_cddir_read_dir_chain` directly.
         let st = unsafe {
-            sift_rs_cddir_read_dir_chain(
-                self.anchor,
-                self.reader,
-                0,
-                &mut dir_blks,
-                &mut ndir,
-                true,
-                &mut ents,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut why,
-                &mut eb,
-            )
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_cddir_read_dir_chain(
+                    self.anchor,
+                    self.reader,
+                    0,
+                    &mut dir_blks,
+                    &mut ndir,
+                    true,
+                    &mut ents,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &mut why,
+                )
+            })
         };
         if !dir_blks.is_null() {
             // SAFETY: `dir_blks` was allocated via `palloc`.

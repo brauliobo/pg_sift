@@ -282,7 +282,11 @@ pub unsafe fn sift_f2d_dv_release_try(
     d: *const c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2::storage::l0::delvec::sift_r3_dv_release(rel, d.cast(), err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::l0::delvec::sift_r3_dv_release(rel, d.cast())
+        })
+    }
 }
 #[inline]
 pub unsafe fn sift_f2d_mf_find_key_try(
@@ -564,11 +568,12 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel, err: *mut SiftErrBuf
         }
         let st = if (r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE) != 0 {
             unsafe {
-                crate::f2::storage::compact::xform_gc::sift_rs_xform_verify_full(
-                    rel,
-                    part.cast(),
-                    err,
-                )
+                sift_pg_base::guard::run_ffi(err, || {
+                    crate::f2::storage::compact::xform_gc::sift_rs_xform_verify_full(
+                        rel,
+                        part.cast(),
+                    )
+                })
             }
         } else {
             unsafe { crate::host::sift_rs_f2b_ctree_verify(rel, part, err) }

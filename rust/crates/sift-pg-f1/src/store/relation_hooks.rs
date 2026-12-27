@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_f1s_recycle_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = 0;
-    unsafe { sift_rs_f1_recycle(rel, &mut r, err) }
+    unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_f1_recycle(rel, &mut r)) }
 }
 
 pub(crate) fn sift_f1s_space_test_point(phase: i32) {

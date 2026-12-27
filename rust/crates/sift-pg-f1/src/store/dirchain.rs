@@ -14,7 +14,7 @@ use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f1_store::dir_substrate::wire::{
     SIFT_CHAIN_LEAF_CAP, SIFT_CHAIN_ROOT_CAP, SIFT_DIR_FLAT_MAX, SIFT_DIR_WIDE_MAX, SiftPageType,
 };
@@ -24,7 +24,6 @@ use crate::common::corrupt_index_err;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::common::pg_free;
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
-use crate::ffi_guard;
 use crate::store::dirchain_memo::{memo_find_clone, memo_find_ptrs, memo_keep};
 use crate::store::types::{CSiftChainRef, CSiftDirChain, CSiftDirInner, CSiftSegEntry};
 use sift_abi::format::SIFT_BOUND_BYTES;
@@ -750,15 +749,12 @@ pub unsafe fn sift_rs_f1_dirchain_read(
     segs_out: *mut *mut CSiftSegEntry,
     chain_out: *mut CSiftDirChain,
     n_out: *mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let r = chain_read_rs(index, root, version, keys)?;
-        let n = fill_c_chain_outputs(
-            root, room, &r.segs, r.nall, &r.inner, &r.leaf, &r.blocks, segs_out, chain_out,
-        )?;
-        // SAFETY: `n_out` is writable.
-        unsafe { *n_out = n };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let r = chain_read_rs(index, root, version, keys)?;
+    let n = fill_c_chain_outputs(
+        root, room, &r.segs, r.nall, &r.inner, &r.leaf, &r.blocks, segs_out, chain_out,
+    )?;
+    // SAFETY: `n_out` is writable.
+    unsafe { *n_out = n };
+    Ok(())
 }

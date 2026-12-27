@@ -15,9 +15,7 @@ use sift_col_am::range::SiftComp;
 use sift_host::SiftError;
 
 use crate::bm25::SiftSegEntry;
-use crate::col::pg_prim::{
-    sift_cpg_cstr_to_text, sift_cpg_int4_array_datum, sift_cpg_srf_put, sift_cpg_tid_datum,
-};
+use crate::col::pg_prim::{sift_cpg_cstr_to_text, sift_cpg_int4_array_datum, sift_cpg_tid_datum};
 use crate::core::SiftCZoneC;
 use crate::ffi_guard;
 use crate::guard::host_try;
@@ -44,13 +42,7 @@ fn cstr_datum(s: &str) -> Result<usize, SiftError> {
     })
 }
 
-fn put_row<const N: usize>(
-    rsi: *mut c_void,
-    vals: [usize; N],
-    nulls: [bool; N],
-) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb) })
-}
+use crate::common::put_row;
 
 fn with_open_seg<F>(
     index: *mut HostRel,
@@ -397,9 +389,10 @@ pub unsafe fn sift_rs_test_part_bounds(
         let mut below_next = true;
         for e in pk.first..(pk.first + pk.n) {
             with_open_seg(index, unsafe { segs.add(e as usize) }, mcxt, |seg| {
-                let mut ok1 = false;
                 let mut ok2 = false;
-                host_try(|eb| unsafe { rows_within(seg, &lo_v, ptr::null(), &mut ok1, eb) })?;
+                let ok1 = host_out(false, |ok1, eb| unsafe {
+                    rows_within(seg, &lo_v, ptr::null(), ok1, eb)
+                })?;
                 host_try(|eb| unsafe {
                     rows_within(
                         seg,

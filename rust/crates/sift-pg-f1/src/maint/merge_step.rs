@@ -48,11 +48,8 @@ pub unsafe fn sift_rs_col_merge_switch_idx(
     pn: c_int,
     lo0: *const SiftBound,
     known: *const [u8; SIFT_BOUND_BYTES],
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        merge_switch_impl(index, in_segs, n, out_segs, nout, start, pf, pn, lo0, known)
-    })
+) -> Result<(), sift_host::SiftError> {
+    merge_switch_impl(index, in_segs, n, out_segs, nout, start, pf, pn, lo0, known)
 }
 
 /// Rust driver for `maint_merge_next`.

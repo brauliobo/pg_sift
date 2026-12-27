@@ -210,13 +210,14 @@ unsafe fn tracked_part_visible(
         );
         let mut vis = false;
         if !has_err(err) && !part.is_null() {
-            sift_rs_part_inserts_visible(
-                par.base.cast(),
-                part.cast_const(),
-                (*par.vet).snap,
-                &mut vis,
-                err,
-            );
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_part_inserts_visible(
+                    par.base.cast(),
+                    part.cast_const(),
+                    (*par.vet).snap,
+                    &mut vis,
+                )
+            });
         }
         pg_mcxt_switch(old);
         !has_err(err) && vis
@@ -596,7 +597,9 @@ pub(crate) unsafe fn try_stored_inner(
         return_on_error!(err, false);
         let mut live_ins_vis = false;
         if !gran_vis && par.stored.live && (*par.vet).heard_xmin != 0 {
-            sift_rs_part_inserts_visible(or.rel, or.part, or.snap, &mut live_ins_vis, err);
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_part_inserts_visible(or.rel, or.part, or.snap, &mut live_ins_vis)
+            });
             return_on_error!(err, false);
         }
         let pre_why = stored_try_precheck_reason(

@@ -609,9 +609,8 @@ pub(crate) unsafe fn sift_rs_f1_dc_offer(
     let d = unsafe { &mut *arg.cast::<DictCountState>() };
     let (leaf, op, vptr, vlen) = (d.leaf, d.op, d.val.as_ptr(), d.val.len() as u32);
     let done = d.seg.offer(rd, src, unit, || {
-        let (mut rows, mut ok) = (0u64, false);
-        host_try(|heb| unsafe {
-            sift_cpg_f1rd_seg_count(rd, src, unit, leaf, op, vptr, vlen, &mut rows, &mut ok, heb)
+        let (rows, ok) = host_out((0u64, false), |(rows, ok), heb| unsafe {
+            sift_cpg_f1rd_seg_count(rd, src, unit, leaf, op, vptr, vlen, rows, ok, heb)
         })?;
         Ok(ok.then_some(rows))
     })?;

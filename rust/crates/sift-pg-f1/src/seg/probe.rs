@@ -5,7 +5,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 
 use crate::abi::bm::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_DIRTY, SIFT_SEG_KEYED};
@@ -228,14 +228,11 @@ pub(crate) unsafe fn sift_rs_probe_ok(
     g: *mut GOrdLeafC,
     col: c_int,
     out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `g` are valid.
-        let ok = unsafe { probe_ok_impl(seg, g, col)? };
-        *out = ok;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` and `g` are valid.
+    let ok = unsafe { probe_ok_impl(seg, g, col)? };
+    *out = ok;
+    Ok(())
 }
 
 /// FFI entrypoint for `probe_open`.
@@ -247,14 +244,11 @@ pub(crate) unsafe fn sift_rs_probe_open(
     g: *mut GOrdLeafC,
     col: c_int,
     out: &mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `g` are valid.
-        let h = unsafe { probe_open_impl(seg, g, col)? };
-        *out = h;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` and `g` are valid.
+    let h = unsafe { probe_open_impl(seg, g, col)? };
+    *out = h;
+    Ok(())
 }
 
 /// # Safety

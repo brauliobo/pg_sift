@@ -231,16 +231,17 @@ pub(super) unsafe fn sift_f2s3_loc_tid_dir_grans_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::part::tid::sift_rs_f2_tid_dir_granules(
-            rel,
-            pin.cast(),
-            tid,
-            build,
-            gids_out,
-            n_out,
-            ok_out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::tid::sift_rs_f2_tid_dir_granules(
+                rel,
+                pin.cast(),
+                tid,
+                build,
+                gids_out,
+                n_out,
+                ok_out,
+            )
+        })
     }
 }
 

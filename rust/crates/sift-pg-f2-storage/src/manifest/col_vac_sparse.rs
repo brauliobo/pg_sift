@@ -187,14 +187,15 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
         let p = &*part.cast::<crate::f2::storage::abi::structs::CSiftPart>();
         (*out_se_off, *out_se_flags, *out_inline_payload) =
             ((*se).off, u32::from((*se).flags), p.inline_payload.cast());
-        crate::f2::storage::part::tid::sift_rs_tid_hash_read_header(
-            rel,
-            part,
-            se,
-            nrows,
-            out_hdr.cast(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::tid::sift_rs_tid_hash_read_header(
+                rel,
+                part,
+                se,
+                nrows,
+                out_hdr.cast(),
+            )
+        })
     }
 }
 

@@ -153,89 +153,86 @@ pub unsafe fn sift_rs_cc_encode_strs(
     out_ptr: *mut *mut u8,
     out_len: *mut usize,
     out_cap: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if !used_dict_out.is_null() {
-            // SAFETY: caller guarantees `used_dict_out` is writable.
-            unsafe { *used_dict_out = false };
-        }
-        let policy = if pol.is_null() {
-            CcPolicy::auto()
-        } else {
-            // SAFETY: caller guarantees `pol` is valid.
-            CcPolicy::from(unsafe { *pol })
-        };
-        let offsets: Vec<u32> = if n == 0 {
-            vec![0u32]
-        } else {
-            // SAFETY: caller guarantees `off` holds `n + 1` u32s.
-            unsafe { slice::from_raw_parts(off, n as usize + 1) }.to_vec()
-        };
-        let base_off = offsets[0] as usize;
-        let end_off = offsets[n as usize] as usize;
-        let total = end_off.saturating_sub(base_off);
-        let byte_slice: &[u8] = {
-            // SAFETY: caller guarantees `bytes` is readable up to `off[n]`.
-            unsafe { crate::guard::opt_slice(bytes.cast::<u8>(), end_off) }
-        };
+) -> Result<(), sift_host::SiftError> {
+    if !used_dict_out.is_null() {
+        // SAFETY: caller guarantees `used_dict_out` is writable.
+        unsafe { *used_dict_out = false };
+    }
+    let policy = if pol.is_null() {
+        CcPolicy::auto()
+    } else {
+        // SAFETY: caller guarantees `pol` is valid.
+        CcPolicy::from(unsafe { *pol })
+    };
+    let offsets: Vec<u32> = if n == 0 {
+        vec![0u32]
+    } else {
+        // SAFETY: caller guarantees `off` holds `n + 1` u32s.
+        unsafe { slice::from_raw_parts(off, n as usize + 1) }.to_vec()
+    };
+    let base_off = offsets[0] as usize;
+    let end_off = offsets[n as usize] as usize;
+    let total = end_off.saturating_sub(base_off);
+    let byte_slice: &[u8] = {
+        // SAFETY: caller guarantees `bytes` is readable up to `off[n]`.
+        unsafe { crate::guard::opt_slice(bytes.cast::<u8>(), end_off) }
+    };
 
-        if !cdict.is_null() {
-            if total == 0 {
-                // SAFETY: caller guarantees `out_*` are writable.
-                unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
-                return Ok(());
-            }
-            let src = &byte_slice[base_off..end_off];
-            // SAFETY: `cdict` is a valid zstd cdict handle provided by caller.
-            let Some(zbuf) = (unsafe { colz_compress_zdict_buf(cdict, src) }) else {
-                // SAFETY: caller guarantees `out_*` are writable.
-                unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
-                return Ok(());
-            };
-            let zlen = zbuf.len();
-            // Encode the lengths node with `policy` via `sift-codec::encode_strs`
-            // on a zero-copy dummy payload, then splice in the zstd-dict body.
-            let mut out = Vec::new();
-            encode_strs(&mut out, &offsets, byte_slice, &policy, None, &CAbiHost)?;
-            let ll = read_u32_le(&out, 8)? as usize;
-            out.truncate(16 + ll);
-            out.extend_from_slice(&CC_ALG_ZSTD_DICT.to_le_bytes());
-            out.extend_from_slice(&(zlen as u32).to_le_bytes());
-            out.extend_from_slice(&zbuf);
-            pad8(&mut out);
-            if !used_dict_out.is_null() {
-                // SAFETY: caller guarantees `used_dict_out` is writable.
-                unsafe { *used_dict_out = true };
-            }
+    if !cdict.is_null() {
+        if total == 0 {
             // SAFETY: caller guarantees `out_*` are writable.
-            unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
+            unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
             return Ok(());
         }
-
+        let src = &byte_slice[base_off..end_off];
+        // SAFETY: `cdict` is a valid zstd cdict handle provided by caller.
+        let Some(zbuf) = (unsafe { colz_compress_zdict_buf(cdict, src) }) else {
+            // SAFETY: caller guarantees `out_*` are writable.
+            unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
+            return Ok(());
+        };
+        let zlen = zbuf.len();
+        // Encode the lengths node with `policy` via `sift-codec::encode_strs`
+        // on a zero-copy dummy payload, then splice in the zstd-dict body.
         let mut out = Vec::new();
-        let mut sc = CcScan::default();
-        let sc_opt = if scan.is_null() { None } else { Some(&mut sc) };
-        encode_strs(&mut out, &offsets, byte_slice, &policy, sc_opt, &CAbiHost)?;
-        if !scan.is_null() {
-            // SAFETY: caller guarantees `scan` is writable.
-            unsafe {
-                ptr::write(
-                    scan,
-                    CSiftCcScan {
-                        seen: sc.seen,
-                        lz4: sc.lz4,
-                        raw: sc.raw,
-                        z: sc.z,
-                        l: sc.l,
-                    },
-                );
-            }
+        encode_strs(&mut out, &offsets, byte_slice, &policy, None, &CAbiHost)?;
+        let ll = read_u32_le(&out, 8)? as usize;
+        out.truncate(16 + ll);
+        out.extend_from_slice(&CC_ALG_ZSTD_DICT.to_le_bytes());
+        out.extend_from_slice(&(zlen as u32).to_le_bytes());
+        out.extend_from_slice(&zbuf);
+        pad8(&mut out);
+        if !used_dict_out.is_null() {
+            // SAFETY: caller guarantees `used_dict_out` is writable.
+            unsafe { *used_dict_out = true };
         }
         // SAFETY: caller guarantees `out_*` are writable.
         unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
-        Ok(())
-    })
+        return Ok(());
+    }
+
+    let mut out = Vec::new();
+    let mut sc = CcScan::default();
+    let sc_opt = if scan.is_null() { None } else { Some(&mut sc) };
+    encode_strs(&mut out, &offsets, byte_slice, &policy, sc_opt, &CAbiHost)?;
+    if !scan.is_null() {
+        // SAFETY: caller guarantees `scan` is writable.
+        unsafe {
+            ptr::write(
+                scan,
+                CSiftCcScan {
+                    seen: sc.seen,
+                    lz4: sc.lz4,
+                    raw: sc.raw,
+                    z: sc.z,
+                    l: sc.l,
+                },
+            );
+        }
+    }
+    // SAFETY: caller guarantees `out_*` are writable.
+    unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
+    Ok(())
 }
 
 /// Validates a `0xC6` string list header and returns its raw byte length (`sift_cc_strs_bytes`).
@@ -247,21 +244,18 @@ pub unsafe fn sift_rs_cc_strs_bytes(
     len: usize,
     n: u32,
     total_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if blob.is_null() || ((blob as usize) & 7) != 0 {
-            return Err(corrupt_data("invalid column chunk: bad string list header"));
-        }
-        // SAFETY: caller guarantees `blob` holds `len` readable bytes.
-        let raw = unsafe { slice::from_raw_parts(blob, len) };
-        let total = strs_total_bytes(raw, n)?;
-        if u64::from(total) + 1 > PG_MAX_ALLOC_SIZE as u64 {
-            return Err(corrupt_data("invalid column chunk: bad string list sizes"));
-        }
-        *total_out = total;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if blob.is_null() || ((blob as usize) & 7) != 0 {
+        return Err(corrupt_data("invalid column chunk: bad string list header"));
+    }
+    // SAFETY: caller guarantees `blob` holds `len` readable bytes.
+    let raw = unsafe { slice::from_raw_parts(blob, len) };
+    let total = strs_total_bytes(raw, n)?;
+    if u64::from(total) + 1 > PG_MAX_ALLOC_SIZE as u64 {
+        return Err(corrupt_data("invalid column chunk: bad string list sizes"));
+    }
+    *total_out = total;
+    Ok(())
 }
 
 /// Decodes a `0xC6` string list (including zstd dictionary form) directly into
@@ -279,92 +273,84 @@ pub unsafe fn sift_rs_cc_decode_strs_into(
     off: *mut u32,
     bytes: *mut c_char,
     cap: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if blob.is_null() || ((blob as usize) & 7) != 0 || len < 24 || (len & 7) != 0 {
-            return Err(corrupt_data("invalid column chunk: bad string list header"));
-        }
-        // SAFETY: caller guarantees `blob` holds `len` readable bytes.
-        let raw = unsafe { slice::from_raw_parts(blob, len) };
-        if read_u32_le(raw, 0)? != CC_STRS_HDR_WORD {
-            return Err(corrupt_data("invalid column chunk: bad string list header"));
-        }
-        let declared_n = read_u32_le(raw, 4)?;
-        let ll = read_u32_le(raw, 8)? as usize;
-        let total = read_u32_le(raw, 12)?;
-        if declared_n != n
-            || n > CC_MAXROWS
-            || (ll & 7) != 0
-            || ll.checked_add(24).is_none_or(|x| x > len)
-            || u64::from(total) + 1 > PG_MAX_ALLOC_SIZE as u64
-        {
-            return Err(corrupt_data("invalid column chunk: bad string list sizes"));
-        }
-        if (total as usize) + 1 > cap {
-            return Err(corrupt_data(
-                "invalid column chunk: string list exceeds its output buffer",
-            ));
-        }
-        let pos = 16 + ll;
-        let form = read_u32_le(raw, pos)?;
-        let clen = read_u32_le(raw, pos + 4)? as usize;
-        let data_pos = pos + 8;
-        if data_pos.checked_add(rup8(clen)) != Some(len) {
-            return Err(corrupt_data(
-                "invalid column chunk: string list length does not match",
-            ));
-        }
+) -> Result<(), sift_host::SiftError> {
+    if blob.is_null() || ((blob as usize) & 7) != 0 || len < 24 || (len & 7) != 0 {
+        return Err(corrupt_data("invalid column chunk: bad string list header"));
+    }
+    // SAFETY: caller guarantees `blob` holds `len` readable bytes.
+    let raw = unsafe { slice::from_raw_parts(blob, len) };
+    if read_u32_le(raw, 0)? != CC_STRS_HDR_WORD {
+        return Err(corrupt_data("invalid column chunk: bad string list header"));
+    }
+    let declared_n = read_u32_le(raw, 4)?;
+    let ll = read_u32_le(raw, 8)? as usize;
+    let total = read_u32_le(raw, 12)?;
+    if declared_n != n
+        || n > CC_MAXROWS
+        || (ll & 7) != 0
+        || ll.checked_add(24).is_none_or(|x| x > len)
+        || u64::from(total) + 1 > PG_MAX_ALLOC_SIZE as u64
+    {
+        return Err(corrupt_data("invalid column chunk: bad string list sizes"));
+    }
+    if (total as usize) + 1 > cap {
+        return Err(corrupt_data(
+            "invalid column chunk: string list exceeds its output buffer",
+        ));
+    }
+    let pos = 16 + ll;
+    let form = read_u32_le(raw, pos)?;
+    let clen = read_u32_le(raw, pos + 4)? as usize;
+    let data_pos = pos + 8;
+    if data_pos.checked_add(rup8(clen)) != Some(len) {
+        return Err(corrupt_data(
+            "invalid column chunk: string list length does not match",
+        ));
+    }
 
-        let (dec_off, dec_bytes) = if form == CC_ALG_ZSTD_DICT {
-            if !colz_zstd_available() {
-                return Err(SiftError::unsupported(
-                    "string list uses zstd dictionary compression, which this build does not provide",
-                    CC_UPGRADE_HINT,
-                ));
-            }
-            let mut raw_bytes = vec![0u8; total as usize];
-            if total > 0 {
-                // SAFETY: `ddict` validated inside helper; slices are valid for `clen` and `total`.
-                let ok = unsafe {
-                    colz_decompress_zdict_buf(
-                        ddict,
-                        &raw[data_pos..data_pos + clen],
-                        &mut raw_bytes,
-                    )
-                };
-                if !ok {
-                    return Err(corrupt_data(
-                        "invalid column chunk: string bytes of a part dictionary are damaged or the part has none",
-                    ));
-                }
-            } else if ddict.is_null() {
+    let (dec_off, dec_bytes) = if form == CC_ALG_ZSTD_DICT {
+        if !colz_zstd_available() {
+            return Err(SiftError::unsupported(
+                "string list uses zstd dictionary compression, which this build does not provide",
+                CC_UPGRADE_HINT,
+            ));
+        }
+        let mut raw_bytes = vec![0u8; total as usize];
+        if total > 0 {
+            // SAFETY: `ddict` validated inside helper; slices are valid for `clen` and `total`.
+            let ok = unsafe {
+                colz_decompress_zdict_buf(ddict, &raw[data_pos..data_pos + clen], &mut raw_bytes)
+            };
+            if !ok {
                 return Err(corrupt_data(
                     "invalid column chunk: string bytes of a part dictionary are damaged or the part has none",
                 ));
             }
-            // Splice raw bytes back into a form=0 `0xC6` buffer so `sift-codec::decode_strs`
-            // validates the lengths node and offset sum identically.
-            let mut synthetic = Vec::with_capacity(data_pos + rup8(total as usize));
-            synthetic.extend_from_slice(&raw[..pos]);
-            synthetic.extend_from_slice(&0u32.to_le_bytes());
-            synthetic.extend_from_slice(&total.to_le_bytes());
-            synthetic.extend_from_slice(&raw_bytes);
-            pad8(&mut synthetic);
-            decode_strs(&synthetic, n, &CAbiHost)?
-        } else {
-            decode_strs(raw, n, &CAbiHost)?
-        };
+        } else if ddict.is_null() {
+            return Err(corrupt_data(
+                "invalid column chunk: string bytes of a part dictionary are damaged or the part has none",
+            ));
+        }
+        // Splice raw bytes back into a form=0 `0xC6` buffer so `sift-codec::decode_strs`
+        // validates the lengths node and offset sum identically.
+        let mut synthetic = Vec::with_capacity(data_pos + rup8(total as usize));
+        synthetic.extend_from_slice(&raw[..pos]);
+        synthetic.extend_from_slice(&0u32.to_le_bytes());
+        synthetic.extend_from_slice(&total.to_le_bytes());
+        synthetic.extend_from_slice(&raw_bytes);
+        pad8(&mut synthetic);
+        decode_strs(&synthetic, n, &CAbiHost)?
+    } else {
+        decode_strs(raw, n, &CAbiHost)?
+    };
 
-        // SAFETY: caller guarantees `off` has `n + 1` writable u32s.
-        unsafe { slice::from_raw_parts_mut(off, n as usize + 1) }.copy_from_slice(&dec_off);
-        // SAFETY: caller guarantees `bytes` has `>= total + 1` writable bytes.
-        let dst_bytes =
-            unsafe { slice::from_raw_parts_mut(bytes.cast::<u8>(), total as usize + 1) };
-        dst_bytes[..total as usize].copy_from_slice(&dec_bytes);
-        dst_bytes[total as usize] = 0;
-        Ok(())
-    })
+    // SAFETY: caller guarantees `off` has `n + 1` writable u32s.
+    unsafe { slice::from_raw_parts_mut(off, n as usize + 1) }.copy_from_slice(&dec_off);
+    // SAFETY: caller guarantees `bytes` has `>= total + 1` writable bytes.
+    let dst_bytes = unsafe { slice::from_raw_parts_mut(bytes.cast::<u8>(), total as usize + 1) };
+    dst_bytes[..total as usize].copy_from_slice(&dec_bytes);
+    dst_bytes[total as usize] = 0;
+    Ok(())
 }
 
 /// Encodes a `0xC7` bit vector blob.
@@ -378,26 +364,23 @@ pub unsafe fn sift_rs_cc_encode_bits(
     out_ptr: *mut *mut u8,
     out_len: *mut usize,
     out_cap: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nw = (nbits as usize).div_ceil(64);
-        let word_slice = {
-            // SAFETY: caller guarantees `words` holds `ceil(nbits/64)` readable u64s.
-            unsafe { crate::guard::opt_slice(words, nw) }
-        };
-        let policy = if pol.is_null() {
-            CcPolicy::auto()
-        } else {
-            // SAFETY: caller guarantees `pol` is valid.
-            CcPolicy::from(unsafe { *pol })
-        };
-        let mut out = Vec::new();
-        let _ = encode_bits(&mut out, word_slice, nbits, &policy, &CAbiHost)?;
-        // SAFETY: caller guarantees `out_*` are writable.
-        unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let nw = (nbits as usize).div_ceil(64);
+    let word_slice = {
+        // SAFETY: caller guarantees `words` holds `ceil(nbits/64)` readable u64s.
+        unsafe { crate::guard::opt_slice(words, nw) }
+    };
+    let policy = if pol.is_null() {
+        CcPolicy::auto()
+    } else {
+        // SAFETY: caller guarantees `pol` is valid.
+        CcPolicy::from(unsafe { *pol })
+    };
+    let mut out = Vec::new();
+    let _ = encode_bits(&mut out, word_slice, nbits, &policy, &CAbiHost)?;
+    // SAFETY: caller guarantees `out_*` are writable.
+    unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
+    Ok(())
 }
 
 /// Decodes a `0xC7` bit vector blob into `words[0..ceil(nbits/64))`.

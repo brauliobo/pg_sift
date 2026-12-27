@@ -24,7 +24,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM128, SIFT_CHINT_UUID, SIFT_CHINT_VIEW,
     SIFT_CHUNK_WIDE_STR_MIN, SIFT_DICT_PART_MAX, SIFT_ENC_FRAMED, SIFT_ENC_PART_DICT,
     SIFT_TIER_COLD_L2, col_in_xplen, sift_fsst_encode, sift_fsst_train, sift_r3_alloc_aligned,
-    sift_r3_fsst_put_table_try, sift_r3_part_buf_append, sift_r3_sb_char, tier_is_cold,
+    sift_r3_fsst_put_table_try, sift_r3_sb_char, tier_is_cold,
 };
 use crate::f2::storage::codec::blob::sift_rs_cc_encode_strs;
 use crate::f2::storage::common::{
@@ -84,19 +84,20 @@ fn cc_encode_strs_to_sb(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_rs_cc_encode_strs` is a pure Rust FFI function.
     let st = unsafe {
-        sift_rs_cc_encode_strs(
-            off,
-            bytes,
-            n,
-            pol,
-            ptr::null_mut(),
-            cdict,
-            &mut used_dict,
-            &mut ptr_out,
-            &mut len_out,
-            &mut cap_out,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_cc_encode_strs(
+                off,
+                bytes,
+                n,
+                pol,
+                ptr::null_mut(),
+                cdict,
+                &mut used_dict,
+                &mut ptr_out,
+                &mut len_out,
+                &mut cap_out,
+            )
+        })
     };
     // SAFETY: appends encoded string buffer and frees `ptr_out`.
     unsafe {

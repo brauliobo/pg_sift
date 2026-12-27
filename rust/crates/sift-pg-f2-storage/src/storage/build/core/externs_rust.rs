@@ -421,8 +421,11 @@ pub(crate) unsafe fn sift_r3_bs_kll_begin_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut b = ptr::null_mut();
-    let st =
-        unsafe { crate::host::sift_rs_f2_kll_begin(cx.cast(), cols.cast(), part_gen, &mut b, err) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::host::sift_rs_f2_kll_begin(cx.cast(), cols.cast(), part_gen, &mut b)
+        })
+    };
     *out = b.cast();
     st
 }

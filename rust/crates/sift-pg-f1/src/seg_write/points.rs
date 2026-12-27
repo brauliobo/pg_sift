@@ -13,13 +13,10 @@ use crate::abi::bm::{
     SIFT_CPOINT_MAGIC, SIFT_CPOINT_MODE_ORDER, SIFT_CPOINT_MODE_ROWS, SIFT_CPOINT_MODE_TIDS,
     SIFT_CPOINT_MODE_ZROWS, SIFT_CPOINT_PACKED, SIFT_CPOINT_PK_PAR, SIFT_CPOINT_RECLEN,
     SIFT_CPOINT_VERSION, SIFT_CPOINT_VERSION_ORD, SIFT_CPOINT_VERSION_ROWS, SiftSectionRefC,
-    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_mem_assert_within, sift_r3_si_init,
-    sift_r3_sw_write, sift_sw_tell,
+    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
-use crate::c_host::{
-    sift_host_buffile_close, sift_host_buffile_read_exact, sift_host_buffile_seek,
-};
-use crate::common::{check_host_st, corrupt_err};
+use crate::c_host::{sift_host_buffile_close, sift_host_buffile_seek};
+use crate::common::corrupt_err;
 use crate::core::f1_limit;
 use crate::core::spool::{
     SiftEntSetC, SiftEntSrcC, sift_eset_free, sift_eset_init, sift_esrc_close, sift_esrc_open,
@@ -114,10 +111,7 @@ pub(crate) unsafe fn segw_put8(w: &ColSegWriter, data: &[u8]) -> Result<u64, Sif
     unsafe { segw_sw_pad8(w.sw) }?;
     // SAFETY: `w.sw` is valid.
     let off = unsafe { sift_sw_tell(w.sw) };
-    crate::guard::host_try(|eb| {
-        // SAFETY: `w.sw` and `data` are valid.
-        unsafe { sift_r3_sw_write(w.sw, data.as_ptr().cast(), data.len(), eb) }
-    })?;
+    unsafe { sift_r3_sw_write(w.sw, data.as_ptr().cast(), data.len()) }?;
     Ok(off)
 }
 
@@ -573,10 +567,7 @@ pub(crate) unsafe fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftE
             }
             // SAFETY: `c < ncols`.
             w.anydual |= unsafe { (*w.pt.add(c)).ob[1].nch > 0 };
-            crate::guard::host_try(|eb| {
-                // SAFETY: asserts memory budget within `mt`.
-                unsafe { sift_r3_mem_assert_within(&mut mt, eb) }
-            })?;
+            unsafe { crate::leaf::segment_callbacks::mem_assert_within(&mut mt) }?;
         }
 
         // SAFETY: `c < ncols`.
@@ -663,10 +654,7 @@ pub(crate) unsafe fn segw_build_points(w: &mut ColSegWriter) -> Result<(), SiftE
 unsafe fn blob_write(sw: *mut c_void, b: &SiftBlobC) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::zeroed();
     if b.head.len > 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: `b.head.data` has `b.head.len` bytes.
-            unsafe { sift_r3_sw_write(sw, b.head.data.cast(), b.head.len as usize, eb) }
-        })?;
+        unsafe { sift_r3_sw_write(sw, b.head.data.cast(), b.head.len as usize) }?;
     }
     if !b.file.is_null() {
         // SAFETY: rewinds spool file.
@@ -678,22 +666,13 @@ unsafe fn blob_write(sw: *mut c_void, b: &SiftBlobC) -> Result<(), SiftError> {
         let mut left = b.flen;
         while left > 0 {
             let n = (left as usize).min(BLOB_COPY);
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads `n` bytes from `b.file`.
-                unsafe { sift_host_buffile_read_exact(b.file, buf.as_mut_ptr(), n, eb) }
-            })?;
-            crate::guard::host_try(|eb| {
-                // SAFETY: writes `n` bytes to `sw`.
-                unsafe { sift_r3_sw_write(sw, buf.as_ptr().cast(), n, eb) }
-            })?;
+            unsafe { sift_pg_base::c_host::buffile_read_exact(b.file, buf.as_mut_ptr(), n) }?;
+            unsafe { sift_r3_sw_write(sw, buf.as_ptr().cast(), n) }?;
             left -= n as u64;
         }
     }
     if b.tail.len > 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: `b.tail.data` has `b.tail.len` bytes.
-            unsafe { sift_r3_sw_write(sw, b.tail.data.cast(), b.tail.len as usize, eb) }
-        })?;
+        unsafe { sift_r3_sw_write(sw, b.tail.data.cast(), b.tail.len as usize) }?;
     }
     Ok(())
 }
@@ -818,14 +797,10 @@ pub(crate) unsafe fn segw_write_points(
             segw_write_mirrored(w, MirrorPrio::Points, &pars)?;
         }
     }
-    let mut eb = SiftErrBuf::zeroed();
     for a in unsafe { sift_pg_base::guard::opt_slice(w.pt, ncols) } {
         if a.nslots > 0 && a.tab.len > 0 {
             // SAFETY: `a.tab.data` has `a.tab.len` bytes.
-            let st =
-                // SAFETY: pointers and bounds validated by segment writer invariants.
-                unsafe { sift_r3_sw_write(w.sw, a.tab.data.cast(), a.tab.len as usize, &mut eb) };
-            check_host_st(st, &eb)?;
+            unsafe { sift_r3_sw_write(w.sw, a.tab.data.cast(), a.tab.len as usize) }?;
         }
     }
     for k in 0..(2 * ncols) {

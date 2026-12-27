@@ -15,7 +15,6 @@ use sift_f2_scope_store::sibling_preagg_exec::step_preagg_gran_record;
 
 use super::map_cells::CSiftStrCell;
 use super::state::opt_slice;
-use crate::ffi_guard;
 
 #[inline]
 pub(super) unsafe fn opt_some_slice<'a, T>(p: *const T, n: usize) -> Option<&'a [T]> {
@@ -74,112 +73,107 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
     cnt_nl: *mut u8,
     enum_meas: *const *mut i64,
     enum_nl: *const *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nr = nrows as usize;
-        let ne = nelem as usize;
-        let nen = (nenums as usize).min(LIST_ENUM_MAX);
-        // SAFETY: borrows all decoded granule arrays and output column slices.
-        unsafe {
-            let at_sl = if at.is_null() {
-                None
-            } else {
-                Some(slice::from_raw_parts(at, nr))
-            };
-            let vnull_sl = opt_slice(vnull, ne);
-            let vtags_sl = if vtags.is_null() {
-                None
-            } else {
-                Some(slice::from_raw_parts(vtags, ne))
-            };
-            let fvals_sl = if is_float { opt_slice(fvals, ne) } else { &[] };
-            let ivals_sl = if !is_float { opt_slice(ivals, ne) } else { &[] };
-            let el_sl = opt_slice(el, nel as usize);
-            let el_map = opt_slice(el_of_enum, nen);
-            let ev_ptrs = opt_slice(enum_vals, nen);
-            let ev_lens = opt_slice(enum_lens, nen);
-            let want_en = opt_slice(want_enum, nen);
-            let em_ptrs = opt_slice(enum_meas, nen);
-            let enl_ptrs = opt_slice(enum_nl, nen);
+) -> Result<(), sift_host::SiftError> {
+    let nr = nrows as usize;
+    let ne = nelem as usize;
+    let nen = (nenums as usize).min(LIST_ENUM_MAX);
+    // SAFETY: borrows all decoded granule arrays and output column slices.
+    unsafe {
+        let at_sl = if at.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(at, nr))
+        };
+        let vnull_sl = opt_slice(vnull, ne);
+        let vtags_sl = if vtags.is_null() {
+            None
+        } else {
+            Some(slice::from_raw_parts(vtags, ne))
+        };
+        let fvals_sl = if is_float { opt_slice(fvals, ne) } else { &[] };
+        let ivals_sl = if !is_float { opt_slice(ivals, ne) } else { &[] };
+        let el_sl = opt_slice(el, nel as usize);
+        let el_map = opt_slice(el_of_enum, nen);
+        let ev_ptrs = opt_slice(enum_vals, nen);
+        let ev_lens = opt_slice(enum_lens, nen);
+        let want_en = opt_slice(want_enum, nen);
+        let em_ptrs = opt_slice(enum_meas, nen);
+        let enl_ptrs = opt_slice(enum_nl, nen);
 
-            for i in 0..nr {
-                let row = at_sl.map_or(i, |a| usize::from(a[i]));
-                let parent_aside = !ptags.is_null() && *ptags.add(row) != 0;
-                let e0 = *eoff.add(row) as usize;
-                let e1 = *eoff.add(row + 1) as usize;
-                let folded = fold_list_row_range(
-                    e0,
-                    e1,
-                    parent_aside,
-                    vnull_sl,
-                    vtags_sl,
-                    is_float,
-                    fvals_sl,
-                    ivals_sl,
-                    |e| {
-                        el_sl.iter().any(|d| {
-                            d.phys < 0
-                                || (!d.tags.is_null()
-                                    && !sift_f2_scope_store::list_meas::path_tag_exact(
-                                        *d.tags.add(e),
-                                    ))
-                        })
-                    },
-                    nen,
-                    |j, e| {
-                        let k = el_map[j];
-                        if k < 0 {
-                            return false;
-                        }
-                        let d = &el_sl[k as usize];
-                        if d.is_code {
-                            !*d.cnull.add(e)
-                                && d.target_code[j] >= 0
-                                && *d.code.add(e) == d.target_code[j] as u32
-                        } else {
-                            let cell = &*d.cells.add(e);
-                            let len_j = ev_lens[j];
-                            !cell.isnull
-                                && cell.len == len_j
-                                && (len_j == 0
-                                    || opt_slice(cell.p.cast::<u8>(), len_j as usize)
-                                        == opt_slice(ev_ptrs[j].cast::<u8>(), len_j as usize))
-                        }
-                    },
-                );
-                if folded.aside {
-                    if want_avg {
-                        *avg_nl.add(i) = MEAS_ASIDE;
+        for i in 0..nr {
+            let row = at_sl.map_or(i, |a| usize::from(a[i]));
+            let parent_aside = !ptags.is_null() && *ptags.add(row) != 0;
+            let e0 = *eoff.add(row) as usize;
+            let e1 = *eoff.add(row + 1) as usize;
+            let folded = fold_list_row_range(
+                e0,
+                e1,
+                parent_aside,
+                vnull_sl,
+                vtags_sl,
+                is_float,
+                fvals_sl,
+                ivals_sl,
+                |e| {
+                    el_sl.iter().any(|d| {
+                        d.phys < 0
+                            || (!d.tags.is_null()
+                                && !sift_f2_scope_store::list_meas::path_tag_exact(*d.tags.add(e)))
+                    })
+                },
+                nen,
+                |j, e| {
+                    let k = el_map[j];
+                    if k < 0 {
+                        return false;
                     }
-                    if want_cnt {
-                        *cnt_nl.add(i) = MEAS_ASIDE;
+                    let d = &el_sl[k as usize];
+                    if d.is_code {
+                        !*d.cnull.add(e)
+                            && d.target_code[j] >= 0
+                            && *d.code.add(e) == d.target_code[j] as u32
+                    } else {
+                        let cell = &*d.cells.add(e);
+                        let len_j = ev_lens[j];
+                        !cell.isnull
+                            && cell.len == len_j
+                            && (len_j == 0
+                                || opt_slice(cell.p.cast::<u8>(), len_j as usize)
+                                    == opt_slice(ev_ptrs[j].cast::<u8>(), len_j as usize))
                     }
-                    for j in 0..nen {
-                        if want_en[j] {
-                            *enl_ptrs[j].add(i) = MEAS_ASIDE;
-                        }
+                },
+            );
+            if folded.aside {
+                if want_avg {
+                    *avg_nl.add(i) = MEAS_ASIDE;
+                }
+                if want_cnt {
+                    *cnt_nl.add(i) = MEAS_ASIDE;
+                }
+                for j in 0..nen {
+                    if want_en[j] {
+                        *enl_ptrs[j].add(i) = MEAS_ASIDE;
                     }
-                } else if folded.cnt > 0 {
-                    if want_avg {
-                        *avg_meas.add(i) = folded.avg_bits;
-                        *avg_nl.add(i) = 0;
-                    }
-                    if want_cnt {
-                        *cnt_meas.add(i) = folded.cnt as i64;
-                        *cnt_nl.add(i) = 0;
-                    }
-                    for j in 0..nen {
-                        if want_en[j] {
-                            *em_ptrs[j].add(i) = folded.ecnt[j] as i64;
-                            *enl_ptrs[j].add(i) = 0;
-                        }
+                }
+            } else if folded.cnt > 0 {
+                if want_avg {
+                    *avg_meas.add(i) = folded.avg_bits;
+                    *avg_nl.add(i) = 0;
+                }
+                if want_cnt {
+                    *cnt_meas.add(i) = folded.cnt as i64;
+                    *cnt_nl.add(i) = 0;
+                }
+                for j in 0..nen {
+                    if want_en[j] {
+                        *em_ptrs[j].add(i) = folded.ecnt[j] as i64;
+                        *enl_ptrs[j].add(i) = 0;
                     }
                 }
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Checks slab exactness for one list measure in safe Rust (`list_slab_exact`).

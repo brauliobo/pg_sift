@@ -622,7 +622,7 @@ pub unsafe fn ft_prepare_one_try(
         f.reset = false;
     }
     ft_snap(f, s)?;
-    host_try(|eb| unsafe { sift_f2_pg_ser_op_try(f.rel, s, tid, 3, ptr::null_mut(), eb) })?;
+    unsafe { crate::pg_leaf::serializable_check(f.rel, s, tid, 3) }?;
     c_op(
         28,
         &mut CSiftF2PgIo {

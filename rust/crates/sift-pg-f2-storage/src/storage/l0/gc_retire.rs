@@ -11,7 +11,6 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use crate::f2::storage::abi::base::{CRelFileLocator, INVALID_BLOCK_NUMBER};
 use crate::f2::storage::abi::structs::CSiftL0Flush;
 use crate::f2::storage::common::{corrupt_err, err_from_buf};
-use crate::ffi_guard;
 
 const SIFT_L0_GC_MAX_SHARDS: usize = 8;
 use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
@@ -198,11 +197,9 @@ pub unsafe extern "C" fn sift_l0_dir_totals(
     follow_draining: bool,
 ) -> CL0Totals {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(
-            ptr::null_mut(),
-            CL0Totals::default(),
-            |t, eb| sift_rs_l0_dir_totals(io, anchor, &dir, follow_draining, t, eb),
-        )
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), CL0Totals::default(), |t| {
+            sift_rs_l0_dir_totals(io, anchor, &dir, follow_draining, t)
+        })
     }
 }
 
@@ -212,73 +209,70 @@ pub unsafe fn sift_rs_l0_dir_totals(
     dir_in: *const CL0ShardDirData,
     follow_draining: bool,
     out: *mut CL0Totals,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `dir_in` is readable.
-        let mut dir = unsafe { *dir_in };
-        let mut totals = CL0Totals::default();
-        let mut dirs = 0u32;
-        loop {
-            totals.pages += 1;
-            let raw = (&raw const dir).cast::<u8>();
-            // SAFETY: `SiftL0ShardDirData`: `nshards` @4 (u16), `dir_flags` @6 (u16), `draining_slab_blk` @16 (u32), `slab_tail` @24 ([u32;8]), `slab_pages` @56 ([u16;8]), `pd_tail` @104 ([u32;8]), `pd_pages` @136 ([u16;8]).
-            let nshards = usize::from(unsafe { ptr::read_unaligned(raw.add(4).cast::<u16>()) });
-            // SAFETY: `dir_flags` @6.
-            let dir_flags = unsafe { ptr::read_unaligned(raw.add(6).cast::<u16>()) };
-            // SAFETY: `draining_slab_blk` @16.
-            let draining = unsafe { ptr::read_unaligned(raw.add(16).cast::<u32>()) };
-            for s in 0..nshards {
-                // SAFETY: `slab_tail[s]` @24+4s, `slab_pages[s]` @56+2s, `pd_tail[s]` @104+4s, `pd_pages[s]` @136+2s.
-                let stail = unsafe { ptr::read_unaligned(raw.add(24 + s * 4).cast::<u32>()) };
-                // SAFETY: `slab_pages[s]` @56+2s.
-                let spages =
-                    u32::from(unsafe { ptr::read_unaligned(raw.add(56 + s * 2).cast::<u16>()) });
-                // SAFETY: `pd_tail[s]` @104+4s.
-                let ptail = unsafe { ptr::read_unaligned(raw.add(104 + s * 4).cast::<u32>()) };
-                // SAFETY: `pd_pages[s]` @136+2s.
-                let mut pd_pages =
-                    u32::from(unsafe { ptr::read_unaligned(raw.add(136 + s * 2).cast::<u16>()) });
-                if (dir_flags & SIFT_L0_DIR_PD_PAGES) == 0 && pd_pages > SIFT_PEND_DEL_PAGES_MAX {
-                    let mut pages = 0u32;
-                    let mut blk = ptail;
-                    while blk != INVALID_BLOCK_NUMBER {
-                        pages += 1;
-                        if pages > u32::from(u16::MAX) {
-                            return Err(corrupt_err(format!(
-                                "sift: the L0 pending-delete chain through block {blk} loops back on itself"
-                            )));
-                        }
-                        let mut prev = INVALID_BLOCK_NUMBER;
-                        // SAFETY: reads `prev_blk` under SIFT_HOST_TRY.
-                        unsafe { sift_f2d_l0_pd_prev_try(io, blk, &mut prev) }?;
-                        blk = prev;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `dir_in` is readable.
+    let mut dir = unsafe { *dir_in };
+    let mut totals = CL0Totals::default();
+    let mut dirs = 0u32;
+    loop {
+        totals.pages += 1;
+        let raw = (&raw const dir).cast::<u8>();
+        // SAFETY: `SiftL0ShardDirData`: `nshards` @4 (u16), `dir_flags` @6 (u16), `draining_slab_blk` @16 (u32), `slab_tail` @24 ([u32;8]), `slab_pages` @56 ([u16;8]), `pd_tail` @104 ([u32;8]), `pd_pages` @136 ([u16;8]).
+        let nshards = usize::from(unsafe { ptr::read_unaligned(raw.add(4).cast::<u16>()) });
+        // SAFETY: `dir_flags` @6.
+        let dir_flags = unsafe { ptr::read_unaligned(raw.add(6).cast::<u16>()) };
+        // SAFETY: `draining_slab_blk` @16.
+        let draining = unsafe { ptr::read_unaligned(raw.add(16).cast::<u32>()) };
+        for s in 0..nshards {
+            // SAFETY: `slab_tail[s]` @24+4s, `slab_pages[s]` @56+2s, `pd_tail[s]` @104+4s, `pd_pages[s]` @136+2s.
+            let stail = unsafe { ptr::read_unaligned(raw.add(24 + s * 4).cast::<u32>()) };
+            // SAFETY: `slab_pages[s]` @56+2s.
+            let spages =
+                u32::from(unsafe { ptr::read_unaligned(raw.add(56 + s * 2).cast::<u16>()) });
+            // SAFETY: `pd_tail[s]` @104+4s.
+            let ptail = unsafe { ptr::read_unaligned(raw.add(104 + s * 4).cast::<u32>()) };
+            // SAFETY: `pd_pages[s]` @136+2s.
+            let mut pd_pages =
+                u32::from(unsafe { ptr::read_unaligned(raw.add(136 + s * 2).cast::<u16>()) });
+            if (dir_flags & SIFT_L0_DIR_PD_PAGES) == 0 && pd_pages > SIFT_PEND_DEL_PAGES_MAX {
+                let mut pages = 0u32;
+                let mut blk = ptail;
+                while blk != INVALID_BLOCK_NUMBER {
+                    pages += 1;
+                    if pages > u32::from(u16::MAX) {
+                        return Err(corrupt_err(format!(
+                            "sift: the L0 pending-delete chain through block {blk} loops back on itself"
+                        )));
                     }
-                    pd_pages = pages;
+                    let mut prev = INVALID_BLOCK_NUMBER;
+                    // SAFETY: reads `prev_blk` under SIFT_HOST_TRY.
+                    unsafe { sift_f2d_l0_pd_prev_try(io, blk, &mut prev) }?;
+                    blk = prev;
                 }
-                let mut crows = 0u64;
-                // SAFETY: reads `chain_rows` from slab tail under SIFT_HOST_TRY.
-                unsafe { sift_f2d_l0_slab_chain_rows_try(io, stail, &mut crows) }?;
-                totals.rows += crows;
-                totals.pages += spages + pd_pages;
-                totals.pd_pages += pd_pages;
+                pd_pages = pages;
             }
-            if !follow_draining || draining == INVALID_BLOCK_NUMBER {
-                break;
-            }
-            dirs += 1;
-            if dirs > u32::from(u16::MAX) {
-                return Err(corrupt_err(format!(
-                    "sift: the L0 directory chain through block {anchor} loops back on itself"
-                )));
-            }
-            // SAFETY: reads next draining directory under SIFT_HOST_TRY.
-            unsafe { sift_f2d_l0_dir_read_try(io, draining, (&raw mut dir).cast()) }?;
+            let mut crows = 0u64;
+            // SAFETY: reads `chain_rows` from slab tail under SIFT_HOST_TRY.
+            unsafe { sift_f2d_l0_slab_chain_rows_try(io, stail, &mut crows) }?;
+            totals.rows += crows;
+            totals.pages += spages + pd_pages;
+            totals.pd_pages += pd_pages;
         }
-        // SAFETY: `out` is writable.
-        unsafe { *out = totals };
-        Ok(())
-    })
+        if !follow_draining || draining == INVALID_BLOCK_NUMBER {
+            break;
+        }
+        dirs += 1;
+        if dirs > u32::from(u16::MAX) {
+            return Err(corrupt_err(format!(
+                "sift: the L0 directory chain through block {anchor} loops back on itself"
+            )));
+        }
+        // SAFETY: reads next draining directory under SIFT_HOST_TRY.
+        unsafe { sift_f2d_l0_dir_read_try(io, draining, (&raw mut dir).cast()) }?;
+    }
+    // SAFETY: `out` is writable.
+    unsafe { *out = totals };
+    Ok(())
 }
 
 /* ---- 3. uniq/bloom.c ---- */

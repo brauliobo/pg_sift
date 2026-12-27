@@ -94,15 +94,12 @@ pub unsafe fn sift_rs_wbuf_arena_put(
     len: usize,
     limit: usize,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let r = unsafe { wbuf_arena_put_impl(index, seg_gen, &*tid, xmin, vals, len, limit)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = r };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let r = unsafe { wbuf_arena_put_impl(index, seg_gen, &*tid, xmin, vals, len, limit)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = r };
+    Ok(())
 }
 
 /// C-ABI FFI entrypoint for `wbuf_arena_full`.

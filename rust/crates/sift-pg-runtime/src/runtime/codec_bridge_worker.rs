@@ -92,7 +92,11 @@ pub unsafe extern "C" fn sift_cc_decode_head_a(
     dst: *mut i64,
 ) -> bool {
     // SAFETY: forwarded through `cc_call_a`.
-    unsafe { cc_call_a(a, err, c, |rs, eb| sift_rs_cc_decode_head(rs, w, dst, eb)) }
+    unsafe {
+        cc_call_a(a, err, c, |rs, eb| {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_head(rs, w, dst))
+        })
+    }
 }
 
 /// # Safety
@@ -105,7 +109,11 @@ pub unsafe extern "C" fn sift_cc_decode_u32_a(
     dst: *mut u32,
 ) -> bool {
     // SAFETY: forwarded through `cc_call_a`.
-    unsafe { cc_call_a(a, err, c, |rs, eb| sift_rs_cc_decode_u32(rs, dst, eb)) }
+    unsafe {
+        cc_call_a(a, err, c, |rs, eb| {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_u32(rs, dst))
+        })
+    }
 }
 
 /// # Safety
@@ -118,7 +126,11 @@ pub unsafe extern "C" fn sift_cc_decode_f8_a(
     dst: *mut f64,
 ) -> bool {
     // SAFETY: forwarded through `cc_call_a`.
-    unsafe { cc_call_a(a, err, c, |rs, eb| sift_rs_cc_decode_f8(rs, dst, eb)) }
+    unsafe {
+        cc_call_a(a, err, c, |rs, eb| {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_f8(rs, dst))
+        })
+    }
 }
 
 /// # Safety
@@ -167,7 +179,7 @@ pub unsafe extern "C" fn sift_cc_decode_off32_a(
     // SAFETY: forwarded through `cc_call_a`.
     unsafe {
         cc_call_a(a, err, c, |rs, eb| {
-            sift_rs_cc_decode_off32(rs, dst, fits, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_off32(rs, dst, fits))
         })
     }
 }
@@ -230,7 +242,7 @@ pub unsafe extern "C" fn sift_cc_sum_a(
     // SAFETY: forwarded through `cc_call_a`.
     let ok = unsafe {
         cc_call_a(a, err, c, |rs, eb| {
-            sift_rs_cc_sum(rs, bits, &mut s, &mut cnt, eb)
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_sum(rs, bits, &mut s, &mut cnt))
         })
     };
     if ok {
@@ -268,7 +280,9 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
         ptr::write_bytes(err, 0, 1);
         let mut eb = SiftErrBuf::zeroed();
         let mut total = 0u32;
-        let st = sift_rs_cc_strs_bytes(blob, len, n, &mut total, &mut eb);
+        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_cc_strs_bytes(blob, len, n, &mut total)
+        });
         if !st.is_ok() {
             fill_worker_err(err, st, &eb);
             return false;
@@ -288,7 +302,9 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
         }
         let o = op.cast::<u32>();
         let b = bp.cast::<c_char>();
-        let st2 = sift_rs_cc_decode_strs_into(blob, len, n, ddict, o, b, bcap, &mut eb);
+        let st2 = sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_cc_decode_strs_into(blob, len, n, ddict, o, b, bcap)
+        });
         if !st2.is_ok() {
             fill_worker_err(err, st2, &eb);
             return false;

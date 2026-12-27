@@ -367,12 +367,9 @@ pub unsafe extern "C" fn sift_col_f1_tracking(fcinfo: *mut sift_abi::HostCallInf
                 return st;
             }
             let mut vals = [false; 4];
-            let st = crate::track::track::sift_rs_col_f1_tracking(
-                index.cast(),
-                heap,
-                vals.as_mut_ptr(),
-                eb,
-            );
+            let st = sift_pg_base::guard::run_ffi(eb, || {
+                crate::track::track::sift_rs_col_f1_tracking(index.cast(), heap, vals.as_mut_ptr())
+            });
             sift_cpg_table_close(heap, 0);
             sift_cpg_index_close(index.cast(), 0);
             if st != SiftStatus::Ok {

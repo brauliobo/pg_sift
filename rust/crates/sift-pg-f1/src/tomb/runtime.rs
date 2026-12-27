@@ -722,14 +722,12 @@ pub(crate) unsafe fn sift_rs_f1_tomb_hot_pred(
         }
         return Ok(());
     }
-    let mut older: *mut c_void = ptr::null_mut();
-    let (mut n, mut cap) = (0u32, 0u32);
-    host_try(|eb| {
-        // SAFETY: searches `hotspilled` runs.
-        unsafe {
-            sift_f1lt_srun_range_try(&log.hotspilled, key, key, &mut older, &mut n, &mut cap, eb)
-        }
-    })?;
+
+    let (older, n, _cap): (*mut c_void, _, _) =
+        host_out((ptr::null_mut(), 0u32, 0u32), |(older, n, cap), eb| {
+            // SAFETY: searches `hotspilled` runs.
+            unsafe { sift_f1lt_srun_range_try(&log.hotspilled, key, key, older, n, cap, eb) }
+        })?;
     if n > 0 && !older.is_null() {
         // SAFETY: `older` holds `n` `CHotLink` entries.
         let links = unsafe { opt_slice(older.cast::<CHotLink>(), n as usize) };

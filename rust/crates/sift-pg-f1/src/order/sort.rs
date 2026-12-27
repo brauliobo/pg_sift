@@ -182,14 +182,12 @@ pub(crate) unsafe fn colsort_begin_impl(
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
     let cur = unsafe { sift_r3_mcxt_current() };
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+
     let mut rcx: *mut HostMemCtx = ptr::null_mut();
     let mut pg_ts: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |cx, eb| {
         // SAFETY: creates child AllocSet under `cur`.
-        unsafe {
-            crate::abi::ws::allocset_create(cur, c"sift_col merge sort".as_ptr(), &mut cx, eb)
-        }
+        unsafe { crate::abi::ws::allocset_create(cur, c"sift_col merge sort".as_ptr(), cx, eb) }
     })?;
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_switch`.
     let old = unsafe { sift_r3_mcxt_switch(cx) };
@@ -322,9 +320,8 @@ unsafe fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
         (rg.files[idx], rg.rows[idx])
     };
     for _ in 0..nrows {
-        let mut more = false;
         let mut k = SortKeysC::default();
-        crate::guard::host_try(|eb| {
+        let more = host_out(false, |more, eb| {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_rowfile_get`.
             unsafe {
                 sift_r3_rowfile_get(
@@ -333,7 +330,7 @@ unsafe fn load_range(s: &mut SiftColSorterRust) -> Result<(), SiftError> {
                     &mut s.in_row,
                     &mut k.ver[0],
                     &mut k.ver[1],
-                    &mut more,
+                    more,
                     eb,
                 )
             }

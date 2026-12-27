@@ -149,22 +149,23 @@ unsafe fn run_fuse_entry(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_rs_fuse_run(
-            mode,
-            arg0,
-            arg1,
-            b0,
-            b1,
-            spec,
-            root,
-            fact_spec,
-            Some(fuse_cb_shim),
-            (cx as *const CFuseCtx).cast(),
-            bool_out,
-            bool2_out,
-            u8_out,
-            eb,
-        )
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_fuse_run(
+                mode,
+                arg0,
+                arg1,
+                b0,
+                b1,
+                spec,
+                root,
+                fact_spec,
+                Some(fuse_cb_shim),
+                (cx as *const CFuseCtx).cast(),
+                bool_out,
+                bool2_out,
+                u8_out,
+            )
+        })
     }
 }
 
@@ -459,22 +460,23 @@ pub unsafe extern "C" fn sift_agg_fuse_cursor_exec(estate: *const c_void, eflags
     // SAFETY: reads ActivePortal / eflags bitmask via PG leaf and checks via `fuse_cursor_exec_check`.
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_fuse_run(
-                5,
-                sift_gpu_pg_cursor(estate, eflags),
-                0,
-                false,
-                false,
-                ptr::null(),
-                ptr::null(),
-                ptr::null(),
-                None,
-                ptr::null(),
-                &mut ans,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                eb,
-            )
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_fuse_run(
+                    5,
+                    sift_gpu_pg_cursor(estate, eflags),
+                    0,
+                    false,
+                    false,
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null(),
+                    None,
+                    ptr::null(),
+                    &mut ans,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )
+            })
         });
     }
     ans

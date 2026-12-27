@@ -63,19 +63,12 @@ pub(super) fn f1t_open_col(oid: u32, lock: i64, am_check: i64) -> Result<*mut c_
 pub(super) fn f1t_dir_read(
     index: *mut HostRel,
 ) -> Result<(*mut c_void, *const c_void, c_int, u32), SiftError> {
-    let (mut snap, mut segs, mut count, mut version, mut meta) =
-        (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut());
-    host_try(|eb| unsafe {
-        crate::pg_prim::sift_cpg_dir_read(
-            index,
-            &mut snap,
-            &mut segs,
-            &mut count,
-            &mut version,
-            &mut meta,
-            eb,
-        )
-    })?;
+    let (snap, segs, count, version, _meta) = sift_pg_base::guard::host_out(
+        (ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut()),
+        |(snap, segs, count, version, meta), eb| unsafe {
+            crate::pg_prim::sift_cpg_dir_read(index, snap, segs, count, version, meta, eb)
+        },
+    )?;
     Ok((snap, segs.cast(), count, version as u32))
 }
 

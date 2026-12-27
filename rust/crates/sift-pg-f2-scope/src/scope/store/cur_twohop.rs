@@ -344,8 +344,8 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_coverage_walk(
         let mut old_gens = [0u64; 32];
         let mut old_rows = [0u64; 32];
         let mut new_gens = [0u64; 16];
-        let (mut nold, mut nnew) = (0u32, 0u32);
-        crate::guard::host_try(|eb| {
+
+        let (nold, nnew) = sift_pg_base::guard::host_out((0u32, 0u32), |(nold, nnew), eb| {
             // SAFETY: invokes SIFT_HOST_TRY-guarded C lookup callback.
             unsafe {
                 lookup_cb(
@@ -354,9 +354,9 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_coverage_walk(
                     &mut found,
                     old_gens.as_mut_ptr(),
                     old_rows.as_mut_ptr(),
-                    &mut nold,
+                    nold,
                     new_gens.as_mut_ptr(),
-                    &mut nnew,
+                    nnew,
                     eb,
                 )
             }

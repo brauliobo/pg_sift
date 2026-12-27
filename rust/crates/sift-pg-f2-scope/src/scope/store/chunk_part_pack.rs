@@ -22,7 +22,6 @@ use super::{
     SIFT_SEC_FOOTER_OFF64, host_palloc,
 };
 use crate::c_host::{sift_host_colz_available, sift_host_colz_bound, sift_host_zstd_compress};
-use crate::ffi_guard;
 use crate::host::sift_colz_compress;
 
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
@@ -44,7 +43,7 @@ pub struct CScopeOptSubEntry {
 }
 
 use super::pg_leaf::{
-    sift_f2b_hook_ctree_packed_read, sift_f2b_hook_ctree_reuse_meta, sift_f2b_hook_pool_refs,
+    sift_f2b_hook_ctree_reuse_meta, sift_f2b_hook_pool_refs,
     sift_pg_stringinfo_init_set as sift_f2b_hook_stringinfo_init_set,
 };
 pub(crate) use super::pg_leaf::{sift_f2b_hook_ctree_route_opt_info, sift_f2b_hook_write_mark};
@@ -170,48 +169,45 @@ pub(crate) unsafe fn sift_rs_f2b_lz4_pack(
     raw: *const u8,
     len: u64,
     out: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if len >= MAX_ALLOC_SIZE as u64 {
-            return Err(SiftError::Limit {
-                msg: "scope summary hot header exceeds size limit".to_owned(),
-                detail: String::new(),
-                hint: "Use fewer keys per member or cluster the scope.".to_owned(),
-            });
+) -> Result<(), sift_host::SiftError> {
+    if len >= MAX_ALLOC_SIZE as u64 {
+        return Err(SiftError::Limit {
+            msg: "scope summary hot header exceeds size limit".to_owned(),
+            detail: String::new(),
+            hint: "Use fewer keys per member or cluster the scope.".to_owned(),
+        });
+    }
+    let len_usize = len as usize;
+    // SAFETY: pure availability check.
+    let has_lz4 = len_usize > 0 && unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) };
+    let mut packed: Vec<u8> = Vec::new();
+    let mut clen = 0usize;
+    if has_lz4 {
+        // SAFETY: pure bound calculation.
+        let cap = unsafe { sift_host_colz_bound(SIFT_CC_ALG_LZ4, len_usize) };
+        if cap > 0 && cap <= MAX_ALLOC_SIZE {
+            packed.resize(cap, 0);
+            // SAFETY: `raw` has `len_usize` bytes and `packed` has `cap` bytes; matches `sift_scope_lz4_pack` HC level 9.
+            clen = unsafe {
+                sift_colz_compress(
+                    i32::from(SIFT_CC_ALG_LZ4),
+                    9,
+                    raw.cast(),
+                    len_usize,
+                    packed.as_mut_ptr().cast(),
+                    cap,
+                )
+            };
         }
-        let len_usize = len as usize;
-        // SAFETY: pure availability check.
-        let has_lz4 = len_usize > 0 && unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) };
-        let mut packed: Vec<u8> = Vec::new();
-        let mut clen = 0usize;
-        if has_lz4 {
-            // SAFETY: pure bound calculation.
-            let cap = unsafe { sift_host_colz_bound(SIFT_CC_ALG_LZ4, len_usize) };
-            if cap > 0 && cap <= MAX_ALLOC_SIZE {
-                packed.resize(cap, 0);
-                // SAFETY: `raw` has `len_usize` bytes and `packed` has `cap` bytes; matches `sift_scope_lz4_pack` HC level 9.
-                clen = unsafe {
-                    sift_colz_compress(
-                        i32::from(SIFT_CC_ALG_LZ4),
-                        9,
-                        raw.cast(),
-                        len_usize,
-                        packed.as_mut_ptr().cast(),
-                        cap,
-                    )
-                };
-            }
-        }
-        let (src_ptr, src_len) = if clen > 0 && clen < len_usize {
-            (packed.as_ptr(), clen as i32)
-        } else {
-            (raw, len_usize as i32)
-        };
-        crate::guard::host_try(|eb| {
-            // SAFETY: `sift_f2b_hook_stringinfo_init_set` guards PG StringInfo alloc in `SIFT_HOST_TRY`.
-            unsafe { sift_f2b_hook_stringinfo_init_set(out, src_ptr, src_len, eb) }
-        })
+    }
+    let (src_ptr, src_len) = if clen > 0 && clen < len_usize {
+        (packed.as_ptr(), clen as i32)
+    } else {
+        (raw, len_usize as i32)
+    };
+    crate::guard::host_try(|eb| {
+        // SAFETY: `sift_f2b_hook_stringinfo_init_set` guards PG StringInfo alloc in `SIFT_HOST_TRY`.
+        unsafe { sift_f2b_hook_stringinfo_init_set(out, src_ptr, src_len, eb) }
     })
 }
 
@@ -381,27 +377,25 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
     }
     let mut om = 0u32;
     let mut oc = 0u32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded packed read.
-        unsafe {
-            sift_f2b_hook_ctree_packed_read(old_ctree, old_blob_off, 4, (&raw mut om).cast(), eb)
-        }
-    })?;
+    unsafe {
+        crate::scope::store::pg_leaf::ctree_packed_read(
+            old_ctree,
+            old_blob_off,
+            4,
+            (&raw mut om).cast(),
+        )
+    }?;
     if om != SIFT_SCOPE_OPT_VAR_BIT {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded packed read.
-        unsafe {
-            sift_f2b_hook_ctree_packed_read(
-                old_ctree,
-                old_blob_off + old_blob_len - 4,
-                4,
-                (&raw mut oc).cast(),
-                eb,
-            )
-        }
-    })?;
+    unsafe {
+        crate::scope::store::pg_leaf::ctree_packed_read(
+            old_ctree,
+            old_blob_off + old_blob_len - 4,
+            4,
+            (&raw mut oc).cast(),
+        )
+    }?;
     let esz = size_of::<CScopeOptSubEntry>() as u64;
     if oc == 0 || u64::from(oc) * esz + 8 > old_blob_len {
         return Ok(());
@@ -409,18 +403,14 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
     let oidx = old_blob_off + old_blob_len - 4 - u64::from(oc) * esz;
     let ents = host_palloc((oc as usize) * size_of::<CScopeOptSubEntry>(), false)?
         .cast::<CScopeOptSubEntry>();
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded packed read into `ents`.
-        unsafe {
-            sift_f2b_hook_ctree_packed_read(
-                old_ctree,
-                oidx,
-                u64::from(oc) * esz,
-                ents.cast::<c_void>(),
-                eb,
-            )
-        }
-    })?;
+    unsafe {
+        crate::scope::store::pg_leaf::ctree_packed_read(
+            old_ctree,
+            oidx,
+            u64::from(oc) * esz,
+            ents.cast::<c_void>(),
+        )
+    }?;
     *old_cnt_out = oc;
     *ents_out = ents;
     Ok(())

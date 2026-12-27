@@ -134,8 +134,8 @@ pub unsafe fn sift_dv_read_stream(
 ) -> *mut CDv {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |dv, eb| {
-            sift_r3_dv_read_stream(rel, desc, granule_rows, stream_len, dv, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |dv| {
+            sift_r3_dv_read_stream(rel, desc, granule_rows, stream_len, dv)
         })
     }
 }

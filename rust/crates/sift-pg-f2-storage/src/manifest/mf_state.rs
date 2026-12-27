@@ -385,9 +385,7 @@ pub fn read_image_inner(
         let buf = PgBuf::read(rel, blk, BUFFER_LOCK_SHARE)?;
         unsafe { ptr::copy_nonoverlapping(buf.page, copy.as_mut_ptr(), BLCKSZ) };
     }
-    host_try(|eb| unsafe {
-        sift_f2_pg_page_expect_try(rel, copy.as_ptr(), blk, ptype, generation, part_id, eb)
-    })?;
+    unsafe { sift_f2_pg_page_expect_try(rel, copy.as_ptr(), blk, ptype, generation, part_id) }?;
     let got_magic = u32::from_ne_bytes([
         copy[SIFT_PAGE_DATA_OFFSET],
         copy[SIFT_PAGE_DATA_OFFSET + 1],

@@ -363,11 +363,19 @@ pub(super) unsafe fn track_step(
         });
         if !unsafe { crate::track::sift_col_track_on(index) } {
             let mut cl = false;
-            let _ = unsafe { sift_rs_col_track_clean_orphans(heapoid, &mut cl, eb) };
+            let _ = unsafe {
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_col_track_clean_orphans(heapoid, &mut cl)
+                })
+            };
             step = if cl { 0 } else { 2 };
         } else {
             let mut rable = false;
-            let _ = unsafe { sift_rs_col_track_rearmable(index, heap, &mut rable, eb) };
+            let _ = unsafe {
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_col_track_rearmable(index, heap, &mut rable)
+                })
+            };
             if rable {
                 let (_, lkc) = unsafe {
                     pg::raw::conditional_lock_relation_oid(
@@ -378,7 +386,11 @@ pub(super) unsafe fn track_step(
                 };
                 let mut armed = false;
                 if lkc != 0 {
-                    let _ = unsafe { sift_rs_col_track_rearm(index, heap, &mut armed, eb) };
+                    let _ = unsafe {
+                        sift_pg_base::guard::run_ffi(eb, || {
+                            sift_rs_col_track_rearm(index, heap, &mut armed)
+                        })
+                    };
                 }
                 let log_and_note = |msg: &'static core::ffi::CStr| {
                     let _ = unsafe { sift_cpg_log_maint(index, msg.as_ptr(), start, -1, -1, eb) };
@@ -395,7 +407,11 @@ pub(super) unsafe fn track_step(
                     unsafe { pg::raw::worker_ok(index.cast(), 3, start, eb) };
                 }
                 let mut cl = false;
-                let _ = unsafe { sift_rs_col_track_clean_orphans(heapoid, &mut cl, eb) };
+                let _ = unsafe {
+                    sift_pg_base::guard::run_ffi(eb, || {
+                        sift_rs_col_track_clean_orphans(heapoid, &mut cl)
+                    })
+                };
                 step = if cl { 0 } else { 2 };
             }
         }

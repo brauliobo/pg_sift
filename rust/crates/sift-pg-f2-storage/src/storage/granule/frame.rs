@@ -306,55 +306,52 @@ pub(crate) unsafe fn sift_rs_frames_strs_sel(
     n: c_int,
     p: *mut *const c_char,
     len: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cnt_n = n.max(0) as usize;
-        if cnt_n == 0 {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    let cnt_n = n.max(0) as usize;
+    if cnt_n == 0 {
+        return Ok(());
+    }
+    // SAFETY: `idx` holds `cnt_n` entries.
+    let islice = unsafe { slice::from_raw_parts(idx, cnt_n) };
+    let mut i = 0usize;
+    while i < cnt_n {
+        let frame = islice[i] / GRANULE_FRAME_ROWS;
+        let base = frame * GRANULE_FRAME_ROWS;
+        let mut off: *mut u32 = ptr::null_mut();
+        let mut bytes: *mut c_char = ptr::null_mut();
+        let mut fcnt: c_int = 0;
+        let mut eb = SiftErrBuf::zeroed();
+        // SAFETY: decodes string frame `frame`.
+        let st = unsafe {
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_frame_strs(c, frame, &mut off, &mut bytes, &mut fcnt)
+            })
+        };
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
-        // SAFETY: `idx` holds `cnt_n` entries.
-        let islice = unsafe { slice::from_raw_parts(idx, cnt_n) };
-        let mut i = 0usize;
-        while i < cnt_n {
-            let frame = islice[i] / GRANULE_FRAME_ROWS;
-            let base = frame * GRANULE_FRAME_ROWS;
-            let mut off: *mut u32 = ptr::null_mut();
-            let mut bytes: *mut c_char = ptr::null_mut();
-            let mut fcnt: c_int = 0;
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: decodes string frame `frame`.
-            let st = unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
-                    sift_rs_frame_strs(c, frame, &mut off, &mut bytes, &mut fcnt)
-                })
-            };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
-            let res = (|| -> Result<(), sift_host::SiftError> {
-                while i < cnt_n && islice[i] / GRANULE_FRAME_ROWS == frame {
-                    let k = islice[i] - base;
-                    if k >= fcnt as u32 {
-                        return Err(corrupt_err("sift: a string rank is past its frame"));
-                    }
-                    // SAFETY: `k < fcnt` and `off` has `fcnt + 1` entries.
-                    unsafe {
-                        let o0 = *off.add(k as usize);
-                        let o1 = *off.add((k as usize) + 1);
-                        *p.add(i) = bytes.add(o0 as usize);
-                        *len.add(i) = o1 - o0;
-                    }
-                    i += 1;
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            while i < cnt_n && islice[i] / GRANULE_FRAME_ROWS == frame {
+                let k = islice[i] - base;
+                if k >= fcnt as u32 {
+                    return Err(corrupt_err("sift: a string rank is past its frame"));
                 }
-                Ok(())
-            })();
-            // SAFETY: frees offset array (`bytes` stays alive for returned pointers).
-            unsafe { sift_f2d_scope_free(off.cast::<c_void>()) };
-            res?;
-        }
-        Ok(())
-    })
+                // SAFETY: `k < fcnt` and `off` has `fcnt + 1` entries.
+                unsafe {
+                    let o0 = *off.add(k as usize);
+                    let o1 = *off.add((k as usize) + 1);
+                    *p.add(i) = bytes.add(o0 as usize);
+                    *len.add(i) = o1 - o0;
+                }
+                i += 1;
+            }
+            Ok(())
+        })();
+        // SAFETY: frees offset array (`bytes` stays alive for returned pointers).
+        unsafe { sift_f2d_scope_free(off.cast::<c_void>()) };
+        res?;
+    }
+    Ok(())
 }
 
 /// # Safety

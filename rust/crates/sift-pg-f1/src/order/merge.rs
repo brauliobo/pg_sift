@@ -12,7 +12,6 @@ use sift_host::SiftError;
 
 use crate::abi::bm::{
     SiftMemTrackerC, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
-    sift_r3_mem_assert_within,
 };
 use crate::bm25::SiftSegEntry;
 use crate::core::SiftColBatchC;
@@ -231,10 +230,7 @@ impl MergeSrc {
             self.inputs_vec[idx].chunk = Some(cur);
             self.inputs_vec[idx].pos = 0;
             if !self.tracker.is_null() {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mem_assert_within`.
-                    unsafe { sift_r3_mem_assert_within(self.tracker, eb) }
-                })?;
+                unsafe { crate::leaf::segment_callbacks::mem_assert_within(self.tracker) }?;
             }
             if nr == 0 {
                 self.inputs_vec[idx].done = true;
@@ -673,13 +669,11 @@ pub(crate) unsafe fn colk_merge_rs(
         leaf,
         nleaf,
     };
-    let mut scratch: *mut HostMemCtx = ptr::null_mut();
+
     let mut eb = SiftErrBuf::zeroed();
-    crate::guard::host_try(|eb| {
+    let scratch: *mut HostMemCtx = host_out(ptr::null_mut(), |scratch, eb| {
         // SAFETY: creates child AllocSet under `cx`.
-        unsafe {
-            crate::abi::ws::allocset_create(cx, c"sift_col merge unit".as_ptr(), &mut scratch, eb)
-        }
+        unsafe { crate::abi::ws::allocset_create(cx, c"sift_col merge unit".as_ptr(), scratch, eb) }
     })?;
     let res = (|| -> Result<c_int, SiftError> {
         let n_usize = n as usize;

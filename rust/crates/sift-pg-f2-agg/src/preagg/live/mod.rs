@@ -514,7 +514,9 @@ pub(crate) unsafe fn live_open_view(
     unsafe {
         let (ncols, _) = part_hdr_dims((*o).part);
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
-        sift_rs_preagg_v2_subtract_cols(cd, reads.cast(), want, ncols as c_int, err);
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_preagg_v2_subtract_cols(cd, reads.cast(), want, ncols as c_int)
+        });
         return_on_error!(err);
         if !partial_inputs.is_null() {
             let mut c = -1;

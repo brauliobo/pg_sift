@@ -639,14 +639,15 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
                     st_m
                 } else {
                     let rname = cf2_rel_flags(rel.cast()).p2.cast::<c_char>();
-                    super::core_walk_meta::sift_rs_f2_check_meta_compat(
-                        rname,
-                        meta.common.compat_flags,
-                        meta.common.ro_compat_flags,
-                        arg1 as u64,
-                        false,
-                        err,
-                    )
+                    sift_pg_base::guard::run_ffi(err, || {
+                        super::core_walk_meta::sift_rs_f2_check_meta_compat(
+                            rname,
+                            meta.common.compat_flags,
+                            meta.common.ro_compat_flags,
+                            arg1 as u64,
+                            false,
+                        )
+                    })
                 }
             }
             1 => {

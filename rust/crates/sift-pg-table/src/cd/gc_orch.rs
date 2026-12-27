@@ -277,13 +277,14 @@ pub unsafe fn cdfo_gc_run_rs(
             },
             shrink_prefix: crate::cd::xlog::CSiftColDeltaAnchor::default(),
         };
-        sift_rs_cdfo_gc_run(
-            (&raw mut g).cast(),
-            gc_op_cb,
-            &mut (*out).gone,
-            &mut (*out).bytes_written,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_cdfo_gc_run(
+                (&raw mut g).cast(),
+                gc_op_cb,
+                &mut (*out).gone,
+                &mut (*out).bytes_written,
+            )
+        })
     }
 }
 

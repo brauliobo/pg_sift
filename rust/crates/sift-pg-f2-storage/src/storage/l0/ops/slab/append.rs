@@ -324,249 +324,243 @@ pub unsafe fn sift_r3_l0_slab_append(
     bounds: &CL0Bounds,
     committed: &mut bool,
     out: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut recs: *mut *const c_char = ptr::null_mut();
-        let mut lens: *mut u32 = ptr::null_mut();
-        let mut sbufs: *mut c_void = ptr::null_mut();
-        let mut nrecs: c_int = 0;
-        let mut ok = false;
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: encodes batches into PG `StringInfo` array under `SIFT_HOST_TRY`.
-        let st = unsafe {
-            sift_r3_l0c_encode_batches_try(
-                rows, &mut recs, &mut lens, &mut sbufs, &mut nrecs, &mut ok, &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        let _guard = EncodedBatchesGuard {
-            sbufs,
-            recs,
-            lens,
-            nrecs,
-        };
-        let mut res = SIFT_L0_NO_ROOM;
-        if ok {
-            // SAFETY: `lens` holds `nrecs` encoded batch lengths.
-            let len_slice = unsafe { crate::guard::opt_slice(lens, nrecs.max(0) as usize) };
-            let too_big = len_slice.iter().any(|&l| (l as usize) > SIFT_L0_SLAB_ROOM);
-            if !too_big {
-                let hot_ok = nrecs == 1 && (len_slice[0] as usize) <= SIFT_L0_GC_MAX_BYTES;
-                let mut entry_buf = [0u64; 32];
-                let mut tv_buf = [0u64; 40];
-                let mut chain = SlabChainInfo {
-                    tail: INVALID_BLOCK_NUMBER,
-                    pages: 0,
-                    rows: 0,
-                    sealed: false,
-                    reverse: true,
-                    live: false,
-                };
-                let mut ready = false;
-                while !ready {
-                    // SAFETY: checks PG query cancel/interrupts.
-                    let st_i = unsafe { sift_host_check_interrupts(&mut eb) };
-                    if st_i != SiftStatus::Ok {
-                        return Err(err_from_buf(st_i, &eb));
-                    }
-                    let hot = if hot_ok {
-                        let mut applied = 0u32;
-                        let mut h = SIFT_L0_NOT_HOT;
-                        // SAFETY: `recs` holds 1 valid `SiftL0BatchHeader *`.
-                        unsafe {
-                            sift_r3_l0_hot_batches(
-                                rel,
-                                part_id,
-                                key_lo,
-                                key_hi,
-                                recs.cast(),
-                                1,
-                                bounds,
-                                &mut applied,
-                                committed,
-                                &mut h,
-                            )
-                        }?;
-                        h
-                    } else {
-                        SIFT_L0_NOT_HOT
-                    };
-                    if let Some(mapped) = hot_result_to_append(hot) {
-                        res = mapped;
-                        ready = true;
-                        break;
-                    }
-                    let mut busy = false;
-                    // SAFETY: checks lock contention via Rust `sift_r3_l0_lock_busy`.
-                    unsafe { sift_r3_l0_lock_busy(rel, part_id, &mut busy) }?;
-                    let mut locked = false;
-                    // SAFETY: acquires partition range lock via Rust `sift_r3_l0_lock_range`.
+) -> Result<(), sift_host::SiftError> {
+    let mut recs: *mut *const c_char = ptr::null_mut();
+    let mut lens: *mut u32 = ptr::null_mut();
+    let mut sbufs: *mut c_void = ptr::null_mut();
+    let mut nrecs: c_int = 0;
+    let mut ok = false;
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: encodes batches into PG `StringInfo` array under `SIFT_HOST_TRY`.
+    let st = unsafe {
+        sift_r3_l0c_encode_batches_try(
+            rows, &mut recs, &mut lens, &mut sbufs, &mut nrecs, &mut ok, &mut eb,
+        )
+    };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    let _guard = EncodedBatchesGuard {
+        sbufs,
+        recs,
+        lens,
+        nrecs,
+    };
+    let mut res = SIFT_L0_NO_ROOM;
+    if ok {
+        // SAFETY: `lens` holds `nrecs` encoded batch lengths.
+        let len_slice = unsafe { crate::guard::opt_slice(lens, nrecs.max(0) as usize) };
+        let too_big = len_slice.iter().any(|&l| (l as usize) > SIFT_L0_SLAB_ROOM);
+        if !too_big {
+            let hot_ok = nrecs == 1 && (len_slice[0] as usize) <= SIFT_L0_GC_MAX_BYTES;
+            let mut entry_buf = [0u64; 32];
+            let mut tv_buf = [0u64; 40];
+            let mut chain = SlabChainInfo {
+                tail: INVALID_BLOCK_NUMBER,
+                pages: 0,
+                rows: 0,
+                sealed: false,
+                reverse: true,
+                live: false,
+            };
+            let mut ready = false;
+            while !ready {
+                // SAFETY: checks PG query cancel/interrupts.
+                let st_i = unsafe { sift_host_check_interrupts(&mut eb) };
+                if st_i != SiftStatus::Ok {
+                    return Err(err_from_buf(st_i, &eb));
+                }
+                let hot = if hot_ok {
+                    let mut applied = 0u32;
+                    let mut h = SIFT_L0_NOT_HOT;
+                    // SAFETY: `recs` holds 1 valid `SiftL0BatchHeader *`.
                     unsafe {
-                        sift_r3_l0_lock_range(
+                        sift_r3_l0_hot_batches(
                             rel,
                             part_id,
                             key_lo,
                             key_hi,
-                            entry_buf.as_mut_ptr().cast(),
-                            &mut locked,
+                            recs.cast(),
+                            1,
+                            bounds,
+                            &mut applied,
+                            committed,
+                            &mut h,
                         )
                     }?;
-                    if !locked {
-                        res = SIFT_L0_MOVED;
-                        ready = true;
-                        break;
-                    }
-                    if hot_ok {
-                        let mut rt: c_int = 0;
-                        // SAFETY: settles hot route under partition lock.
-                        let st_s = unsafe {
-                            sift_r3_l0_settle(
-                                rel,
-                                part_id,
-                                key_lo,
-                                entry_buf.as_ptr().cast(),
-                                false,
-                                busy,
-                                &mut rt,
-                                &mut eb,
-                            )
-                        };
-                        if st_s != SiftStatus::Ok {
-                            // SAFETY: releases partition lock before returning error.
-                            unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-                            return Err(err_from_buf(st_s, &eb));
-                        }
-                        if rt == SIFT_L0_HOT {
-                            // SAFETY: releases partition lock before retrying hot path.
-                            unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-                            continue;
-                        }
-                        if rt == SIFT_L0_REFUSED {
-                            // SAFETY: releases partition lock on refusal.
-                            unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-                            res = SIFT_L0_NO_ROOM;
-                            ready = true;
-                            break;
-                        }
-                    }
-                    let mut l0_head = INVALID_BLOCK_NUMBER;
-                    let mut tail_bounds = CL0Bounds::default();
-                    // SAFETY: reads partition tail under partition lock.
-                    let st_t = unsafe {
-                        sift_r3_l0_part_tail_read_try(
-                            rel,
-                            entry_buf.as_ptr().cast(),
-                            &mut l0_head,
-                            &mut tail_bounds,
-                            tv_buf.as_mut_ptr().cast(),
-                            &mut eb,
-                        )
-                    };
-                    if st_t != SiftStatus::Ok {
-                        // SAFETY: releases partition lock before returning error.
-                        unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-                        return Err(err_from_buf(st_t, &eb));
-                    }
-                    if l0_head != INVALID_BLOCK_NUMBER {
-                        let mut is_dir = false;
-                        // SAFETY: checks if head is a shard directory.
-                        let st_d = unsafe {
-                            sift_pg_base::guard::run_ffi(&mut eb, || {
-                                sift_r3_l0_slab_is_dir(rel, part_id, l0_head, &mut is_dir)
-                            })
-                        };
-                        if st_d != SiftStatus::Ok {
-                            // SAFETY: releases partition lock before returning error.
-                            unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-                            return Err(err_from_buf(st_d, &eb));
-                        }
-                        if is_dir {
-                            // SAFETY: releases partition lock when directory exists.
-                            unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-                            res = SIFT_L0_NO_ROOM;
-                            ready = true;
-                            break;
-                        }
-                    }
-                    let c = match chain_to_append_impl(rel, part_id, l0_head) {
-                        Ok(c) => c,
-                        Err(e) => {
-                            // SAFETY: releases partition lock on error.
-                            unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-                            return Err(e);
-                        }
-                    };
-                    let (mut mp, mut fr) = (0u32, 0u32);
-                    // SAFETY: computes effective slab limits.
-                    unsafe { sift_l0_slab_eff_limits(&mut mp, &mut fr) };
-                    if !c.live && slab_chain_has_room(c.sealed, c.pages, nrecs, mp) {
-                        chain = c;
-                        break;
-                    }
-                    // SAFETY: releases partition lock before flushing full chain.
-                    unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-                    if l0_head == INVALID_BLOCK_NUMBER {
-                        res = SIFT_L0_NO_ROOM;
-                        ready = true;
-                        break;
-                    }
-                    let mut flushed = false;
-                    // SAFETY: flushes full slab chain via Rust `sift_r3_l0_slab_flush_at`.
-                    unsafe {
-                        sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, l0_head, &mut flushed)
-                    }?;
+                    h
+                } else {
+                    SIFT_L0_NOT_HOT
+                };
+                if let Some(mapped) = hot_result_to_append(hot) {
+                    res = mapped;
+                    ready = true;
+                    break;
                 }
-                if !ready {
-                    let first = chain.tail == INVALID_BLOCK_NUMBER;
-                    // SAFETY: writes batches + commits tail under partition lock and `SIFT_HOST_TRY`.
-                    let st_w = unsafe {
-                        sift_r3_l0c_slab_commit_batches_try(
+                let mut busy = false;
+                // SAFETY: checks lock contention via Rust `sift_r3_l0_lock_busy`.
+                unsafe { sift_r3_l0_lock_busy(rel, part_id, &mut busy) }?;
+                let mut locked = false;
+                // SAFETY: acquires partition range lock via Rust `sift_r3_l0_lock_range`.
+                unsafe {
+                    sift_r3_l0_lock_range(
+                        rel,
+                        part_id,
+                        key_lo,
+                        key_hi,
+                        entry_buf.as_mut_ptr().cast(),
+                        &mut locked,
+                    )
+                }?;
+                if !locked {
+                    res = SIFT_L0_MOVED;
+                    ready = true;
+                    break;
+                }
+                if hot_ok {
+                    let mut rt: c_int = 0;
+                    // SAFETY: settles hot route under partition lock.
+                    let st_s = unsafe {
+                        sift_r3_l0_settle(
                             rel,
                             part_id,
                             key_lo,
                             entry_buf.as_ptr().cast(),
-                            tv_buf.as_mut_ptr().cast(),
-                            recs,
-                            lens,
-                            nrecs,
-                            bounds,
-                            &mut chain.tail,
-                            &mut chain.pages,
-                            &mut chain.rows,
-                            &mut chain.sealed,
-                            chain.reverse,
-                            committed,
+                            false,
+                            busy,
+                            &mut rt,
                             &mut eb,
                         )
                     };
-                    // SAFETY: releases partition lock unconditionally after commit/error.
-                    unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
-                    if st_w != SiftStatus::Ok {
-                        return Err(err_from_buf(st_w, &eb));
+                    if st_s != SiftStatus::Ok {
+                        // SAFETY: releases partition lock before returning error.
+                        unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
+                        return Err(err_from_buf(st_s, &eb));
                     }
-                    // SAFETY: queries `l0_slab_flush_rows` limit.
-                    let lim = unsafe {
-                        sift_host_limit_get(
-                            c"l0_slab_flush_rows".as_ptr(),
-                            i64::from(WIRE_FLUSH_ROWS),
-                        )
-                    } as u32;
-                    let wd = slab_watchdog_due(chain.rows, chain.pages, chain.sealed, lim);
-                    if first || wd {
-                        // SAFETY: requests async flush via Rust `sift_r3_l0_slab_request_flush_ex`.
-                        unsafe { sift_r3_l0_slab_request_flush_ex(rel, part_id, key_lo, wd) }?;
+                    if rt == SIFT_L0_HOT {
+                        // SAFETY: releases partition lock before retrying hot path.
+                        unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
+                        continue;
                     }
-                    res = SIFT_L0_APPENDED;
+                    if rt == SIFT_L0_REFUSED {
+                        // SAFETY: releases partition lock on refusal.
+                        unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
+                        res = SIFT_L0_NO_ROOM;
+                        ready = true;
+                        break;
+                    }
                 }
+                let mut l0_head = INVALID_BLOCK_NUMBER;
+                let mut tail_bounds = CL0Bounds::default();
+                // SAFETY: reads partition tail under partition lock.
+                let st_t = unsafe {
+                    sift_r3_l0_part_tail_read_try(
+                        rel,
+                        entry_buf.as_ptr().cast(),
+                        &mut l0_head,
+                        &mut tail_bounds,
+                        tv_buf.as_mut_ptr().cast(),
+                        &mut eb,
+                    )
+                };
+                if st_t != SiftStatus::Ok {
+                    // SAFETY: releases partition lock before returning error.
+                    unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
+                    return Err(err_from_buf(st_t, &eb));
+                }
+                if l0_head != INVALID_BLOCK_NUMBER {
+                    let mut is_dir = false;
+                    // SAFETY: checks if head is a shard directory.
+                    let st_d = unsafe {
+                        sift_pg_base::guard::run_ffi(&mut eb, || {
+                            sift_r3_l0_slab_is_dir(rel, part_id, l0_head, &mut is_dir)
+                        })
+                    };
+                    if st_d != SiftStatus::Ok {
+                        // SAFETY: releases partition lock before returning error.
+                        unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
+                        return Err(err_from_buf(st_d, &eb));
+                    }
+                    if is_dir {
+                        // SAFETY: releases partition lock when directory exists.
+                        unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
+                        res = SIFT_L0_NO_ROOM;
+                        ready = true;
+                        break;
+                    }
+                }
+                let c = match chain_to_append_impl(rel, part_id, l0_head) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        // SAFETY: releases partition lock on error.
+                        unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
+                        return Err(e);
+                    }
+                };
+                let (mut mp, mut fr) = (0u32, 0u32);
+                // SAFETY: computes effective slab limits.
+                unsafe { sift_l0_slab_eff_limits(&mut mp, &mut fr) };
+                if !c.live && slab_chain_has_room(c.sealed, c.pages, nrecs, mp) {
+                    chain = c;
+                    break;
+                }
+                // SAFETY: releases partition lock before flushing full chain.
+                unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
+                if l0_head == INVALID_BLOCK_NUMBER {
+                    res = SIFT_L0_NO_ROOM;
+                    ready = true;
+                    break;
+                }
+                let mut flushed = false;
+                // SAFETY: flushes full slab chain via Rust `sift_r3_l0_slab_flush_at`.
+                unsafe {
+                    sift_r3_l0_slab_flush_at(rel, part_id, key_lo, spec, l0_head, &mut flushed)
+                }?;
+            }
+            if !ready {
+                let first = chain.tail == INVALID_BLOCK_NUMBER;
+                // SAFETY: writes batches + commits tail under partition lock and `SIFT_HOST_TRY`.
+                let st_w = unsafe {
+                    sift_r3_l0c_slab_commit_batches_try(
+                        rel,
+                        part_id,
+                        key_lo,
+                        entry_buf.as_ptr().cast(),
+                        tv_buf.as_mut_ptr().cast(),
+                        recs,
+                        lens,
+                        nrecs,
+                        bounds,
+                        &mut chain.tail,
+                        &mut chain.pages,
+                        &mut chain.rows,
+                        &mut chain.sealed,
+                        chain.reverse,
+                        committed,
+                        &mut eb,
+                    )
+                };
+                // SAFETY: releases partition lock unconditionally after commit/error.
+                unsafe { sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE) };
+                if st_w != SiftStatus::Ok {
+                    return Err(err_from_buf(st_w, &eb));
+                }
+                // SAFETY: queries `l0_slab_flush_rows` limit.
+                let lim = unsafe {
+                    sift_host_limit_get(c"l0_slab_flush_rows".as_ptr(), i64::from(WIRE_FLUSH_ROWS))
+                } as u32;
+                let wd = slab_watchdog_due(chain.rows, chain.pages, chain.sealed, lim);
+                if first || wd {
+                    // SAFETY: requests async flush via Rust `sift_r3_l0_slab_request_flush_ex`.
+                    unsafe { sift_r3_l0_slab_request_flush_ex(rel, part_id, key_lo, wd) }?;
+                }
+                res = SIFT_L0_APPENDED;
             }
         }
-        // SAFETY: `out` is null-checked before writing.
-        unsafe { write_opt(out, res) };
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is null-checked before writing.
+    unsafe { write_opt(out, res) };
+    Ok(())
 }
 
 /// # Safety
@@ -583,16 +577,13 @@ pub unsafe fn sift_r3_l0_slab_append_deleting(
     ndel: c_int,
     committed: &mut bool,
     out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_l0c_slab_append_del_try(
-                rel, part_id, key_lo, key_hi, rows, bounds, dels, ndel, committed, out,
-            )
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        sift_r3_l0c_slab_append_del_try(
+            rel, part_id, key_lo, key_hi, rows, bounds, dels, ndel, committed, out,
+        )
+    }
 }
 
 /// # Safety

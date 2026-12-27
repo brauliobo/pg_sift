@@ -355,12 +355,13 @@ pub(crate) unsafe fn pg_scope_prepare_gone(
 ) -> SiftStatus {
     let sv = unsafe { scope_view(sc) };
     unsafe {
-        crate::f2::scope::store::over_dv::sift_rs_f2b_prepare_gone(
-            sv.parts,
-            to_f2b_span(span),
-            ok_out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::scope::store::over_dv::sift_rs_f2b_prepare_gone(
+                sv.parts,
+                to_f2b_span(span),
+                ok_out,
+            )
+        })
     }
 }
 

@@ -132,13 +132,9 @@ struct PreaggSpecInfo {
 
 unsafe fn sift_part_write(rel: *mut sift_abi::HostRel, part_in: *const CPartIn) -> SiftPartDesc {
     unsafe {
-        sift_pg_base::pg::frame::pg_rs_call_out(
-            rel,
-            core::mem::zeroed(),
-            |d: &mut SiftPartDesc, eb| {
-                crate::host::sift_r3_part_write(rel, part_in, (d as *mut SiftPartDesc).cast(), eb)
-            },
-        )
+        sift_pg_base::pg::frame::pg_result_out(rel, core::mem::zeroed(), |d: &mut SiftPartDesc| {
+            crate::host::sift_r3_part_write(rel, part_in, (d as *mut SiftPartDesc).cast())
+        })
     }
 }
 

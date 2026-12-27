@@ -306,20 +306,21 @@ pub unsafe extern "C" fn sift_cddir_chain_entries(
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
-            sift_rs_cddir_read_dir_chain(
-                a,
-                r,
-                0,
-                db,
-                nd,
-                true,
-                e,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                why,
-                eb,
-            )
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_cddir_read_dir_chain(
+                    a,
+                    r,
+                    0,
+                    db,
+                    nd,
+                    true,
+                    e,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    why,
+                )
+            })
         })
     }
 }
@@ -341,7 +342,9 @@ pub unsafe extern "C" fn sift_cddir_chain_entries_cov(
     // SAFETY: delegates via `rs_out`.
     unsafe {
         rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
-            sift_rs_cddir_read_dir_chain(a, r, 0, db, nd, true, e, c, nc, comp, why, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_cddir_read_dir_chain(a, r, 0, db, nd, true, e, c, nc, comp, why)
+            })
         })
     }
 }

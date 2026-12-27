@@ -555,8 +555,8 @@ pub unsafe fn sift_r3_dv_stream_untailed(
 ) -> SiftStatus {
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_r3_dv_stream_untailed_try(rel, dv_blk, len_out, ok_out, eb)
+        crate::guard::run_ffi(err, || {
+            sift_r3_dv_stream_untailed_try(rel, dv_blk, len_out, ok_out)
         })
     }
 }

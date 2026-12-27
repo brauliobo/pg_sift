@@ -428,13 +428,12 @@ pub unsafe fn sift_rs_scope_fill_begin(
     rows: u64,
     out: *mut *mut SiftScopeFillHeadC,
 ) -> Result<(), sift_host::SiftError> {
-    let mut snap: *mut c_void = ptr::null_mut();
-    let mut is_par = false;
     let mut eb = SiftErrBuf::zeroed();
-    crate::guard::host_try(|eb| {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_begin`.
-        unsafe { sift_r3_scope_snap_begin(&mut snap, &mut is_par, eb) }
-    })?;
+    let (snap, is_par): (*mut c_void, _) =
+        host_out((ptr::null_mut(), false), |(snap, is_par), eb| {
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_snap_begin`.
+            unsafe { sift_r3_scope_snap_begin(snap, is_par, eb) }
+        })?;
     let mut n: c_int = 0;
     let mut nsrc = [0; SIFT_SCOPE_MAX];
     let mut srcs = [ScopeSrcC::default(); SIFT_SCOPE_MAX * 3];
@@ -716,16 +715,13 @@ pub unsafe fn sift_rs_scope_fill_member(
     ty: u32,
     datum: usize,
     out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `f` is valid and non-null per caller contract.
-        let st = unsafe { &*(*f).state.cast::<ScopeFillState>() };
-        let kma = st.maps[scope as usize].kma;
-        crate::guard::host_try(|eb| {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_fill_member_pg`.
-            unsafe { sift_r3_scope_fill_member_pg(kma, ty, datum, out, eb) }
-        })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `f` is valid and non-null per caller contract.
+    let st = unsafe { &*(*f).state.cast::<ScopeFillState>() };
+    let kma = st.maps[scope as usize].kma;
+    crate::guard::host_try(|eb| {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_fill_member_pg`.
+        unsafe { sift_r3_scope_fill_member_pg(kma, ty, datum, out, eb) }
     })
 }
 

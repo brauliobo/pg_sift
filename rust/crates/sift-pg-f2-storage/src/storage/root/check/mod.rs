@@ -445,14 +445,15 @@ unsafe fn check_sections(
         let mut dv_out = ptr::null_mut();
         // SAFETY: `sift_r3_dv_read_stream` returns `SiftStatus` without longjmping.
         let st = unsafe {
-            sift_r3_dv_read_stream(
-                rel,
-                (d as *const CSiftPartDesc).cast(),
-                granule_rows,
-                &mut dv_len,
-                &mut dv_out,
-                &mut eb,
-            )
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_r3_dv_read_stream(
+                    rel,
+                    (d as *const CSiftPartDesc).cast(),
+                    granule_rows,
+                    &mut dv_len,
+                    &mut dv_out,
+                )
+            })
         };
         if st != SiftStatus::Ok {
             return Err(err_from_buf(st, &eb));

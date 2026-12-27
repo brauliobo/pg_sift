@@ -383,9 +383,10 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
         del?;
     }
     if !rel.is_empty() {
-        let mut p = ptr::null_mut();
         let sz = rel.len() * size_of::<SiftExtent>();
-        host_try(|eb| unsafe { sift_cpg_palloc(cx, sz, false, &mut p, eb) })?;
+        let p = host_out(ptr::null_mut(), |p, eb| unsafe {
+            sift_cpg_palloc(cx, sz, false, p, eb)
+        })?;
         unsafe { sift_pg_base::guard::write_slice(p.cast(), rel.as_ref()) };
         *rel_out = p.cast();
         *nrel_out = rel.len() as c_int;

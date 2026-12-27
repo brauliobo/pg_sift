@@ -325,16 +325,17 @@ pub unsafe fn cdc_page_recs_begin_try(
     };
     crate::try_status!(unsafe { crate::pg_leaf::sift_f2_pg_cd_op_try(3, &mut io, err) });
     unsafe {
-        sift_rs_cdc_page_recs_extract(
-            io.cp1.cast(),
-            idx,
-            s.skip,
-            io.b,
-            recs_out,
-            offs_out,
-            n_out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_cdc_page_recs_extract(
+                io.cp1.cast(),
+                idx,
+                s.skip,
+                io.b,
+                recs_out,
+                offs_out,
+                n_out,
+            )
+        })
     }
 }
 

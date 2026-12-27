@@ -13,10 +13,10 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{size_of, zeroed};
 use core::ptr;
 
+use sift_abi::HostRel;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::{BLCKSZ, FROZEN_XID};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::am::vm_recycle::sift_tbl_vm_recycle_drop_rel;
@@ -32,7 +32,6 @@ use crate::f2::vac_dml_scan::{
     sift_rs_f2_val_bmp_free, sift_rs_f2_val_bmp_mark, sift_rs_f2_val_bmp_new,
     sift_rs_f2_val_bmp_test,
 };
-use crate::ffi_guard;
 use crate::host::{
     collect_range_inner, sift_del_route, sift_del_route_finish, sift_f2_forget_file,
     sift_fsm_cache_discard_rel, sift_l0_lock_range, sift_mem_budget_bytes, sift_mem_maint_kb,

@@ -38,7 +38,6 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_sweep_mcxt_leave, sift_f2_pg_sweep_unlock, sift_f2_pg_sweep_walk_try,
     sift_f2_pg_swept_clean_op, sift_f2_pg_xact_touch,
 };
-use crate::guard::host_try;
 use sift_abi::ffi::CRelFileLocator;
 
 const SIFT_NBLK_KINDS: usize = 22;
@@ -209,12 +208,7 @@ pub(crate) unsafe extern "C" fn sift_fsm_sweep_due(rel: *mut sift_abi::HostRel) 
 
 fn lock_and_check_root(rel: *mut sift_abi::HostRel, lockmode: i32) -> Result<PgBuf, SiftError> {
     let buf = PgBuf::read(rel, SIFT_FSM_BLKNO, lockmode)?;
-    host_try(|eb| {
-        // SAFETY: validates FSM root page header/type under `SIFT_HOST_TRY`.
-        unsafe {
-            sift_f2_pg_page_expect_try(rel, buf.page, SIFT_FSM_BLKNO, SIFT_PT_FSM_META, 0, 0, eb)
-        }
-    })?;
+    unsafe { sift_f2_pg_page_expect_try(rel, buf.page, SIFT_FSM_BLKNO, SIFT_PT_FSM_META, 0, 0) }?;
     // SAFETY: `buf.page` is a valid BLCKSZ locked buffer page.
     let slice = unsafe { &*buf.page.cast::<[u8; BLCKSZ]>() };
     let _ = FsmRootPage::decode(slice)?;

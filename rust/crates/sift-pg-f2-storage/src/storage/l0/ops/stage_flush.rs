@@ -196,7 +196,9 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             copy
         };
         // SAFETY: sorts `v[..n]` in place via Rust `sift_rs_stage_sort_dels`.
-        let _ = unsafe { sift_rs_stage_sort_dels(v, ndels, ptr::null_mut()) };
+        let _ = unsafe {
+            sift_pg_base::guard::run_ffi(ptr::null_mut(), || sift_rs_stage_sort_dels(v, ndels))
+        };
         let mut top_xid = 0u32;
         // SAFETY: records phase visit and gets top xid if `at_end`.
         let rc_p = unsafe {
@@ -229,17 +231,18 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             let (mut from, mut to, mut nupd) = (i, i, 0);
             // SAFETY: finds delete run within `[r_lo, r_hi)`.
             let _ = unsafe {
-                sift_rs_stage_find_del_run(
-                    v,
-                    ndels,
-                    i,
-                    r_lo.as_ptr(),
-                    r_hi.as_ptr(),
-                    &mut from,
-                    &mut to,
-                    &mut nupd,
-                    ptr::null_mut(),
-                )
+                sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+                    sift_rs_stage_find_del_run(
+                        v,
+                        ndels,
+                        i,
+                        r_lo.as_ptr(),
+                        r_hi.as_ptr(),
+                        &mut from,
+                        &mut to,
+                        &mut nupd,
+                    )
+                })
             };
             let nr = to - from + nupd;
             if nr >= SIFT_BULK_DEL_MIN as c_int {
@@ -321,17 +324,11 @@ pub unsafe fn sift_r3_stage_flush_deletes(
             let (mut from2, mut to2, mut nupd2) = (i, i, 0);
             // SAFETY: recomputes run within locked entry bounds.
             let _ = unsafe {
-                sift_rs_stage_find_del_run(
-                    v,
-                    ndels,
-                    i,
-                    e_lo,
-                    e_hi,
-                    &mut from2,
-                    &mut to2,
-                    &mut nupd2,
-                    ptr::null_mut(),
-                )
+                sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+                    sift_rs_stage_find_del_run(
+                        v, ndels, i, e_lo, e_hi, &mut from2, &mut to2, &mut nupd2,
+                    )
+                })
             };
             let mut recs: *mut CPendDelRec = ptr::null_mut();
             let mut nrecs: c_int = 0;
@@ -423,19 +420,16 @@ pub unsafe fn sift_r3_stage_flush_rows(
 pub(super) unsafe fn sift_rs_stage_sort_dels(
     dels: *mut CStageDel,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let nu = n.max(0) as usize;
-        let s = unsafe { raw_slice_mut(dels, nu) };
-        let ordered = s
-            .windows(2)
-            .all(|w| (w[0]._head, w[0].tid) < (w[1]._head, w[1].tid));
-        if !ordered {
-            s.sort_unstable_by(|a, b| a._head.cmp(&b._head).then_with(|| a.tid.cmp(&b.tid)));
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let nu = n.max(0) as usize;
+    let s = unsafe { raw_slice_mut(dels, nu) };
+    let ordered = s
+        .windows(2)
+        .all(|w| (w[0]._head, w[0].tid) < (w[1]._head, w[1].tid));
+    if !ordered {
+        s.sort_unstable_by(|a, b| a._head.cmp(&b._head).then_with(|| a.tid.cmp(&b.tid)));
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -448,42 +442,39 @@ pub(super) unsafe fn sift_rs_stage_find_del_run(
     from_out: *mut c_int,
     to_out: *mut c_int,
     nupd_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let nu = n.max(0) as usize;
-        let (ds, klo_s, khi_s) = unsafe {
-            (
-                raw_slice(dels, nu),
-                raw_slice(key_lo, SIFT_BOUND_BYTES),
-                raw_slice(key_hi, SIFT_BOUND_BYTES),
-            )
-        };
-        let mut klo = [0u8; SIFT_BOUND_BYTES];
-        let mut khi = [0u8; SIFT_BOUND_BYTES];
-        klo.copy_from_slice(klo_s);
-        khi.copy_from_slice(khi_s);
-        let from = if from_hint < 0 {
-            stage_dels_lower_bound(ds.len(), &klo, |i| ds[i]._head)
-        } else {
-            (from_hint as usize).min(ds.len())
-        };
-        let (to, nupd) = stage_del_run_extent(ds.len(), from, &klo, &khi, |i| {
-            (ds[i]._head, ds[i].is_update)
-        });
-        unsafe {
-            if let Some(p) = from_out.as_mut() {
-                *p = from as c_int;
-            }
-            if let Some(p) = to_out.as_mut() {
-                *p = to as c_int;
-            }
-            if let Some(p) = nupd_out.as_mut() {
-                *p = nupd as c_int;
-            }
+) -> Result<(), sift_host::SiftError> {
+    let nu = n.max(0) as usize;
+    let (ds, klo_s, khi_s) = unsafe {
+        (
+            raw_slice(dels, nu),
+            raw_slice(key_lo, SIFT_BOUND_BYTES),
+            raw_slice(key_hi, SIFT_BOUND_BYTES),
+        )
+    };
+    let mut klo = [0u8; SIFT_BOUND_BYTES];
+    let mut khi = [0u8; SIFT_BOUND_BYTES];
+    klo.copy_from_slice(klo_s);
+    khi.copy_from_slice(khi_s);
+    let from = if from_hint < 0 {
+        stage_dels_lower_bound(ds.len(), &klo, |i| ds[i]._head)
+    } else {
+        (from_hint as usize).min(ds.len())
+    };
+    let (to, nupd) = stage_del_run_extent(ds.len(), from, &klo, &khi, |i| {
+        (ds[i]._head, ds[i].is_update)
+    });
+    unsafe {
+        if let Some(p) = from_out.as_mut() {
+            *p = from as c_int;
         }
-        Ok(())
-    })
+        if let Some(p) = to_out.as_mut() {
+            *p = to as c_int;
+        }
+        if let Some(p) = nupd_out.as_mut() {
+            *p = nupd as c_int;
+        }
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -590,7 +581,8 @@ pub(crate) unsafe fn sift_r3_sf_bulk_check_try(
         }
     };
     if written {
-        let rc = unsafe { sift_r3_stage_renew_part(st, victim, err) };
+        let rc =
+            unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_stage_renew_part(st, victim)) };
         if rc != SiftStatus::Ok {
             return rc;
         }

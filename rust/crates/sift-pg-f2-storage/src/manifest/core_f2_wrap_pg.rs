@@ -25,8 +25,6 @@ const SIFT_F2_LOAD_LOCK_BLKNO: u32 = 0xFFFF_F801;
 use crate::abi::consts::SIFT_F2_VACUUM_READ_LOCK_BLKNO;
 use crate::f2::manifest::common::EXCLUSIVE_LOCK;
 
-use crate::f2::manifest::core_f2_wrap_mf::res_to_status;
-
 /* ---- `pg_io` wrappers (`sift_f2_pg_*`) ---- */
 
 #[inline]
@@ -154,19 +152,18 @@ pub unsafe fn sift_f2_pg_xlog_register_try(
     buf: i32,
     flags: c_int,
     out_page: *mut *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2WalRegister; p0: x.cast(), i1: i64::from(flags), i0: i64::from(buf));
     unsafe {
         if !out_page.is_null() {
             *out_page = ptr::null_mut();
         }
-        let st = a.call(err);
-        if st == SiftStatus::Ok && !out_page.is_null() {
+        a.try_call()?;
+        if !out_page.is_null() {
             *out_page = a.p1.cast();
         }
-        st
     }
+    Ok(())
 }
 
 #[inline]
@@ -201,12 +198,8 @@ pub unsafe fn sift_f2_pg_page_expect_try(
     ptype: u16,
     generation: u64,
     part_id: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    res_to_status(
-        super::rt_io_meta::page_expect_snap_inner(rel, page, blk, ptype, generation, part_id, 0),
-        err,
-    )
+) -> Result<(), sift_host::SiftError> {
+    super::rt_io_meta::page_expect_snap_inner(rel, page, blk, ptype, generation, part_id, 0)
 }
 
 pub(crate) unsafe fn sift_f2_pg_newlog_write_try(

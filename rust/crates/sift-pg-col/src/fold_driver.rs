@@ -12,7 +12,6 @@ use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::ffi_guard;
 use crate::{
     host::sys::sift_rs_srcfold_any_gated, host::sys::sift_rs_srcfold_begin_batch,
     host::sys::sift_rs_srcfold_get_raise, host::sys::sift_rs_srcfold_load_vecs,
@@ -221,42 +220,39 @@ pub unsafe fn srcfold_open_driver(
 pub unsafe fn srcfold_drain_driver(
     f: *mut c_void,
     src: *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(eb, {
-        let fold_drain_info = unsafe { granules::sift_cm_fold_drain_info(f) };
-        if fold_drain_info.no_joins {
-            return Ok(());
-        }
-        let rs = fold_drain_info.state;
-        let mut rcol: c_int = 0;
-        let mut rtag = 0u64;
-        // SAFETY: `rs` is valid.
-        let has_raise = unsafe { sift_rs_srcfold_get_raise(rs, &mut rcol, &mut rtag) };
-        let mut cur = [0u64; 10];
-        let mut st = [0u64; 10];
-        let mut post_res: bool = false;
-        unsafe {
-            pg_leaf!(
-                granules::sift_cm_fold_counts,
-                f,
-                src,
-                has_raise,
-                i64::from(rcol),
-                rtag,
-                st.as_mut_ptr().cast(),
-                cur.as_mut_ptr().cast(),
-                &mut post_res
-            )
-        }?;
-        if post_res {
-            // SAFETY: merges 10 granule counters into `st`.
-            unsafe { sift_rs_srcfold_merge_gran(rs, st.as_mut_ptr(), cur.as_ptr()) };
+) -> Result<(), sift_host::SiftError> {
+    let fold_drain_info = unsafe { granules::sift_cm_fold_drain_info(f) };
+    if fold_drain_info.no_joins {
+        return Ok(());
+    }
+    let rs = fold_drain_info.state;
+    let mut rcol: c_int = 0;
+    let mut rtag = 0u64;
+    // SAFETY: `rs` is valid.
+    let has_raise = unsafe { sift_rs_srcfold_get_raise(rs, &mut rcol, &mut rtag) };
+    let mut cur = [0u64; 10];
+    let mut st = [0u64; 10];
+    let mut post_res: bool = false;
+    unsafe {
+        pg_leaf!(
+            granules::sift_cm_fold_counts,
+            f,
+            src,
+            has_raise,
+            i64::from(rcol),
+            rtag,
+            st.as_mut_ptr().cast(),
+            cur.as_mut_ptr().cast(),
+            &mut post_res
+        )
+    }?;
+    if post_res {
+        // SAFETY: merges 10 granule counters into `st`.
+        unsafe { sift_rs_srcfold_merge_gran(rs, st.as_mut_ptr(), cur.as_ptr()) };
 
-            unsafe { granules::sift_cm_fold_update_stats(f, st.as_ptr().cast_mut().cast()) };
-        }
-        Ok(())
-    })
+        unsafe { granules::sift_cm_fold_update_stats(f, st.as_ptr().cast_mut().cast()) };
+    }
+    Ok(())
 }
 
 pub unsafe fn srcfold_arms_driver(
@@ -319,7 +315,7 @@ pub unsafe extern "C" fn sift_srcfold_drain(f: *mut c_void, src: *mut c_void) {
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::try_status!(granules::sift_cm_fold_drain(f, src, eb));
-            srcfold_drain_driver(f, src, eb)
+            sift_pg_base::guard::run_ffi(eb, || srcfold_drain_driver(f, src))
         })
     }
 }

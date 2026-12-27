@@ -6,12 +6,11 @@ use core::ptr;
 
 use sift_pg_base::pg::frame::pg_rs_call;
 
-use super::chunk_tree_types::CScopeChunkReader;
 use super::cow_root::{
     CScopeChunkExtent, sift_rs_f2b_move_chunk, sift_rs_f2b_obj_append, sift_rs_f2b_obj_close,
     sift_rs_f2b_obj_init, sift_rs_f2b_obj_read, sift_rs_f2b_publish_borrowed_object,
-    sift_rs_f2b_reserve_publication, sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_extent_read,
-    sift_rs_f2b_scope_part_blocks, sift_rs_f2b_scope_root_read, sift_rs_f2b_write_object,
+    sift_rs_f2b_reserve_publication, sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_part_blocks,
+    sift_rs_f2b_scope_root_read, sift_rs_f2b_write_object,
 };
 use super::pack_open::CSiftManifestScopeRef;
 use super::pairs_probe::{
@@ -764,26 +763,6 @@ pub unsafe extern "C" fn sift_scope_extent_open(
         });
     }
     ret_val
-}
-
-/// Direct C-ABI entrypoint `sift_scope_extent_read`.
-///
-/// # Safety
-/// All pointer arguments must satisfy the C signature contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_scope_extent_read(
-    r: *mut c_void,
-    off: u64,
-    len: u64,
-    dst: *mut c_void,
-) {
-    // SAFETY: invokes `sift_rs_f2b_scope_extent_read` under `pg_rs_call`.
-    unsafe {
-        let rel = (*r.cast::<CScopeChunkReader>()).rel;
-        crate::pg_status(rel, |eb| {
-            sift_rs_f2b_scope_extent_read(r.cast(), off, len, dst, eb)
-        });
-    }
 }
 
 /// Direct C-ABI entrypoint `sift_f2_scope_move_chunk`.

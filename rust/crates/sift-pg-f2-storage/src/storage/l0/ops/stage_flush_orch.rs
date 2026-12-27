@@ -165,23 +165,28 @@ fn build_run_recs(dels: *const CStageDel, run: &DelRun, top_xid: u32) -> Vec<CPe
 }
 
 unsafe fn sort_dels(dels: *mut CStageDel, n: c_int) {
-    let _ = unsafe { super::stage_flush::sift_rs_stage_sort_dels(dels, n, ptr::null_mut()) };
+    let _ = unsafe {
+        sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+            super::stage_flush::sift_rs_stage_sort_dels(dels, n)
+        })
+    };
 }
 
 unsafe fn find_del_run(dels: *const CStageDel, n: c_int, p: &CStagePart) -> DelRun {
     let (mut from, mut to, mut nupd) = (0, 0, 0);
     let _ = unsafe {
-        super::stage_flush::sift_rs_stage_find_del_run(
-            dels,
-            n,
-            -1,
-            p.key_lo.as_ptr(),
-            p.key_hi.as_ptr(),
-            &mut from,
-            &mut to,
-            &mut nupd,
-            ptr::null_mut(),
-        )
+        sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+            super::stage_flush::sift_rs_stage_find_del_run(
+                dels,
+                n,
+                -1,
+                p.key_lo.as_ptr(),
+                p.key_hi.as_ptr(),
+                &mut from,
+                &mut to,
+                &mut nupd,
+            )
+        })
     };
     DelRun {
         from: from as usize,
@@ -465,35 +470,37 @@ unsafe fn flush_values_rust(
                 };
                 unsafe {
                     try_fused_append(rel, st, p, run.as_deref_mut(), &mut done, err, |fa, d| {
-                        sift_r3_l0_slab_append_deleting(
-                            rel,
-                            fa.part_id,
-                            fa.klo,
-                            fa.khi,
-                            p.rb,
-                            fa.b,
-                            fa.recs,
-                            fa.nrecs,
-                            &mut committed,
-                            d,
-                            err,
-                        )
+                        sift_pg_base::guard::run_ffi(err, || {
+                            sift_r3_l0_slab_append_deleting(
+                                rel,
+                                fa.part_id,
+                                fa.klo,
+                                fa.khi,
+                                p.rb,
+                                fa.b,
+                                fa.recs,
+                                fa.nrecs,
+                                &mut committed,
+                                d,
+                            )
+                        })
                     })?;
                 }
                 if done == SIFT_L0_NO_ROOM {
                     let rc = unsafe {
-                        sift_r3_l0_slab_append(
-                            rel,
-                            p.part_id,
-                            p.key_lo.as_ptr(),
-                            p.key_hi.as_ptr(),
-                            p.rb,
-                            spec,
-                            &b,
-                            &mut committed,
-                            &mut done,
-                            err,
-                        )
+                        sift_pg_base::guard::run_ffi(err, || {
+                            sift_r3_l0_slab_append(
+                                rel,
+                                p.part_id,
+                                p.key_lo.as_ptr(),
+                                p.key_hi.as_ptr(),
+                                p.rb,
+                                spec,
+                                &b,
+                                &mut committed,
+                                &mut done,
+                            )
+                        })
                     };
                     if rc != SiftStatus::Ok {
                         return Err(rc);
@@ -563,37 +570,39 @@ pub(super) unsafe fn flush_part_rust(
         let b: CL0Bounds = pr.l0_bounds;
         unsafe {
             try_fused_append(rel, st, pr, run.as_deref_mut(), &mut done, err, |fa, d| {
-                sift_r3_l0_href_append_deleting(
-                    rel,
-                    fa.part_id,
-                    fa.klo,
-                    fa.khi,
-                    refs.as_ptr(),
-                    n as u32,
-                    fa.b,
-                    fa.recs,
-                    fa.nrecs,
-                    d,
-                    err,
-                )
+                sift_pg_base::guard::run_ffi(err, || {
+                    sift_r3_l0_href_append_deleting(
+                        rel,
+                        fa.part_id,
+                        fa.klo,
+                        fa.khi,
+                        refs.as_ptr(),
+                        n as u32,
+                        fa.b,
+                        fa.recs,
+                        fa.nrecs,
+                        d,
+                    )
+                })
             })?;
         }
         if done == SIFT_L0_NO_ROOM {
             let flush_cold = unsafe { *st_bulk_rows_mut(st) } == 0;
             let rc = unsafe {
-                sift_r3_l0_href_append(
-                    rel,
-                    pr.part_id,
-                    pr.key_lo.as_ptr(),
-                    pr.key_hi.as_ptr(),
-                    refs.as_ptr(),
-                    n as u32,
-                    spec,
-                    &b,
-                    flush_cold,
-                    &mut done,
-                    err,
-                )
+                sift_pg_base::guard::run_ffi(err, || {
+                    sift_r3_l0_href_append(
+                        rel,
+                        pr.part_id,
+                        pr.key_lo.as_ptr(),
+                        pr.key_hi.as_ptr(),
+                        refs.as_ptr(),
+                        n as u32,
+                        spec,
+                        &b,
+                        flush_cold,
+                        &mut done,
+                    )
+                })
             };
             if rc != SiftStatus::Ok {
                 return Err(rc);
@@ -650,7 +659,11 @@ pub(super) unsafe fn flush_part_rust(
                     d2
                 };
                 if d2 == SIFT_L0_MOVED {
-                    let rc = unsafe { sift_r3_stage_forget_prefix(st, p, first, err) };
+                    let rc = unsafe {
+                        sift_pg_base::guard::run_ffi(err, || {
+                            sift_r3_stage_forget_prefix(st, p, first)
+                        })
+                    };
                     if rc != SiftStatus::Ok {
                         return Err(rc);
                     }
@@ -745,7 +758,7 @@ unsafe fn flush_parts_rust(
                 key_lo: unsafe { (*p).key_lo },
             });
         }
-        let rc = unsafe { sift_r3_stage_renew_part(st, p, err) };
+        let rc = unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_stage_renew_part(st, p)) };
         if rc != SiftStatus::Ok {
             return Err(rc);
         }
@@ -803,7 +816,11 @@ unsafe fn reroute_stage_parts(
                     return Err(rc);
                 }
                 unsafe { disarm_wide(from_raw, r, r + 1) };
-                let rc = unsafe { sift_r3_stage_row_added(st, p, *from.tid.add(r as usize), err) };
+                let rc = unsafe {
+                    sift_pg_base::guard::run_ffi(err, || {
+                        sift_r3_stage_row_added(st, p, *from.tid.add(r as usize))
+                    })
+                };
                 if rc != SiftStatus::Ok {
                     return Err(rc);
                 }
@@ -853,7 +870,7 @@ pub(super) unsafe fn write_stage_rust(
         if rc != SiftStatus::Ok {
             return Err(rc);
         }
-        let rc = unsafe { sift_r3_stage_cancel_staged(st, err) };
+        let rc = unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_stage_cancel_staged(st)) };
         if rc != SiftStatus::Ok {
             return Err(rc);
         }

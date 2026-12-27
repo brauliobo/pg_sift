@@ -553,14 +553,15 @@ pub(super) unsafe fn sample_cb_impl(
             let mut n = 0u32;
             let mut eb = SiftErrBuf::zeroed();
             let st1 = unsafe {
-                sift_rs_scope_fill_member(
-                    b.sfill,
-                    k.scope,
-                    k.typid,
-                    *values.add((k.att - 1) as usize),
-                    &mut m,
-                    &mut eb,
-                )
+                sift_pg_base::guard::run_ffi(&mut eb, || {
+                    sift_rs_scope_fill_member(
+                        b.sfill,
+                        k.scope,
+                        k.typid,
+                        *values.add((k.att - 1) as usize),
+                        &mut m,
+                    )
+                })
             };
             let st2 = if st1 == SiftStatus::Ok {
                 unsafe {

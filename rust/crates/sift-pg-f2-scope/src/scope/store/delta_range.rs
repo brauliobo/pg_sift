@@ -23,7 +23,6 @@ use super::over_dv::{
     sift_f2b_hook_scube_row_count, sift_rs_f2b_gone_span_cube,
 };
 use super::status_to_err;
-use crate::ffi_guard;
 
 use super::delta_rt::{
     sift_f2b_hook_delta_dset_cand_ids, sift_f2b_hook_delta_em_day_presence,
@@ -293,22 +292,22 @@ pub(crate) fn range_cube_impl(
         *served = false;
         return Ok(false);
     }
-    let mut found_root = false;
-    let mut key_ord = 0u32;
+
     let mut root_buf = [0u64; 16];
-    crate::guard::host_try(|eb| {
-        // SAFETY: finds L2 root for `key`.
-        unsafe {
-            sift_f2b_hook_delta_find_root_ord(
-                sc.cast(),
-                key,
-                &mut found_root,
-                &mut key_ord,
-                root_buf.as_mut_ptr().cast(),
-                eb,
-            )
-        }
-    })?;
+    let (found_root, key_ord) =
+        sift_pg_base::guard::host_out((false, 0u32), |(found_root, key_ord), eb| {
+            // SAFETY: finds L2 root for `key`.
+            unsafe {
+                sift_f2b_hook_delta_find_root_ord(
+                    sc.cast(),
+                    key,
+                    found_root,
+                    key_ord,
+                    root_buf.as_mut_ptr().cast(),
+                    eb,
+                )
+            }
+        })?;
     let (mut c_lo, mut c_hi) = (lo, hi);
     if !range_bounds(
         sc, key, qq, has_lo, hi_max, false, &mut c_lo, &mut c_hi, served,
@@ -524,13 +523,10 @@ pub unsafe fn sift_rs_f2b_scope_range_cube(
     out: *mut c_void,
     served: &mut bool,
     has_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut sv = false;
-        let has = range_cube_impl(sc, key, qv, ranged, has_lo, hi_max, lo, hi, out, &mut sv)?;
-        *served = sv;
-        *has_out = has;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut sv = false;
+    let has = range_cube_impl(sc, key, qv, ranged, has_lo, hi_max, lo, hi, out, &mut sv)?;
+    *served = sv;
+    *has_out = has;
+    Ok(())
 }

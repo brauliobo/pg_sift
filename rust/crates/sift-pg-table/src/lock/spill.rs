@@ -16,7 +16,6 @@ use sift_table_f2::lock::spill::{
     self, SIFT_SPILL_BATCH, SIFT_SPILL_MAX_RUNS, SIFT_SPILL_READ_BUF, TouchedSpillRec,
 };
 
-use crate::ffi_guard;
 use crate::host_helpers::host_limit;
 
 use crate::common::{CSiftTouched, host_call, host_err};
@@ -143,48 +142,45 @@ pub unsafe fn sift_rs_rowlock_spill_write_run(
     recs: *const CSiftTouched,
     n: u32,
     ops: *const CSpillHostOps,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if n == 0 || recs.is_null() || ops.is_null() || !sift_rowlock_spill_can_write() {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    if n == 0 || recs.is_null() || ops.is_null() || !sift_rowlock_spill_can_write() {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees `ops` is valid and `recs` has `n` readable elements.
+    let (host, raw_recs) = unsafe { (*ops, opt_slice(recs, n as usize)) };
+    let mut sorted: Vec<TouchedSpillRec> = raw_recs
+        .iter()
+        .copied()
+        .map(TouchedSpillRec::from)
+        .collect();
+    let uniq = spill::sort_dedup_spill_recs(&mut sorted);
+    let c_sorted: Vec<CSiftTouched> = sorted
+        .into_iter()
+        .take(uniq)
+        .map(crate::common::CSiftTouched::from)
+        .collect();
+    let mut bf: *mut c_void = core::ptr::null_mut();
+    // SAFETY: `create_and_write` wraps PG BufFile I/O in `SIFT_HOST_TRY`.
+    host_call(|eb| unsafe {
+        (host.create_and_write)(c_sorted.as_ptr(), c_sorted.len() as u32, &mut bf, eb)
+    })?;
+    let stored = SPILL.with(|cell| {
+        let mut st_ref = cell.borrow_mut();
+        if st_ref.runs.len() < SIFT_SPILL_MAX_RUNS {
+            st_ref.runs.push(SpillRun {
+                file: bf,
+                nrecs: c_sorted.len() as u32,
+            });
+            true
+        } else {
+            false
         }
-        // SAFETY: caller guarantees `ops` is valid and `recs` has `n` readable elements.
-        let (host, raw_recs) = unsafe { (*ops, opt_slice(recs, n as usize)) };
-        let mut sorted: Vec<TouchedSpillRec> = raw_recs
-            .iter()
-            .copied()
-            .map(TouchedSpillRec::from)
-            .collect();
-        let uniq = spill::sort_dedup_spill_recs(&mut sorted);
-        let c_sorted: Vec<CSiftTouched> = sorted
-            .into_iter()
-            .take(uniq)
-            .map(crate::common::CSiftTouched::from)
-            .collect();
-        let mut bf: *mut c_void = core::ptr::null_mut();
-        // SAFETY: `create_and_write` wraps PG BufFile I/O in `SIFT_HOST_TRY`.
-        host_call(|eb| unsafe {
-            (host.create_and_write)(c_sorted.as_ptr(), c_sorted.len() as u32, &mut bf, eb)
-        })?;
-        let stored = SPILL.with(|cell| {
-            let mut st_ref = cell.borrow_mut();
-            if st_ref.runs.len() < SIFT_SPILL_MAX_RUNS {
-                st_ref.runs.push(SpillRun {
-                    file: bf,
-                    nrecs: c_sorted.len() as u32,
-                });
-                true
-            } else {
-                false
-            }
-        });
-        if !stored && !bf.is_null() {
-            // SAFETY: closes unused BufFile handle.
-            unsafe { (host.close_file)(bf) };
-        }
-        Ok(())
-    })
+    });
+    if !stored && !bf.is_null() {
+        // SAFETY: closes unused BufFile handle.
+        unsafe { (host.close_file)(bf) };
+    }
+    Ok(())
 }
 
 struct SpillCursor {

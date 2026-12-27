@@ -671,19 +671,20 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     let mut drop_idx: *mut u32 = ptr::null_mut();
     let mut ndrop = 0u32;
     let st = unsafe {
-        sift_rs_f2b_cow_unretained_extents(
-            ex,
-            h.nextents,
-            kp,
-            nk,
-            oo,
-            h.owner_gen,
-            part_gen,
-            h.first_gen,
-            &mut drop_idx,
-            &mut ndrop,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_cow_unretained_extents(
+                ex,
+                h.nextents,
+                kp,
+                nk,
+                oo,
+                h.owner_gen,
+                part_gen,
+                h.first_gen,
+                &mut drop_idx,
+                &mut ndrop,
+            )
+        })
     };
     if st != SiftStatus::Ok {
         unsafe {

@@ -535,13 +535,14 @@ unsafe fn correct_cells(
         let cd = &(*pbr.pp).cube[pbr.cube as usize];
         let (ncols, _) = part_hdr_dims(or.part);
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
-        sift_rs_preagg_v2_subtract_cols(
-            ptr::from_ref(cd),
-            ptr::addr_of!(pbr.reads).cast(),
-            want,
-            ncols as c_int,
-            err,
-        );
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_preagg_v2_subtract_cols(
+                ptr::from_ref(cd),
+                ptr::addr_of!(pbr.reads).cast(),
+                want,
+                ncols as c_int,
+            )
+        });
         return_on_error!(err, false);
         if pbr.map_dim >= 0 {
             let sr = &*(*pa).spec;

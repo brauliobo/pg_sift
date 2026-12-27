@@ -350,6 +350,17 @@ pub(crate) unsafe fn sift_f2b_hook_write_at_or_si(
     SiftStatus::Ok
 }
 
+pub(crate) unsafe fn ctree_packed_read(
+    reader: *mut c_void,
+    off: u64,
+    len: u64,
+    dst: *mut c_void,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::host_try(|err| unsafe {
+        sift_f2b_hook_ctree_packed_read(reader, off, len, dst, err)
+    })
+}
+
 pub(crate) unsafe fn sift_f2b_hook_ctree_packed_read(
     r_ptr: *mut c_void,
     off: u64,

@@ -500,7 +500,11 @@ pub(crate) unsafe fn load_decode_payload(
         if defer {
             if payload_tids {
                 let mut reb = SiftErrBuf::zeroed();
-                let st = unsafe { sift_rs_cdi_remap_tids(gm.cast(), *tids_out, n, &mut reb) };
+                let st = unsafe {
+                    sift_pg_base::guard::run_ffi(&mut reb, || {
+                        sift_rs_cdi_remap_tids(gm.cast(), *tids_out, n)
+                    })
+                };
                 if st != SiftStatus::Ok {
                     return Err(err_from_buf(st, &reb));
                 }

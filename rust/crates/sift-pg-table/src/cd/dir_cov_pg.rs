@@ -21,7 +21,6 @@ use crate::common::{
     INVALID_BLOCK_NUMBER, SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER,
     SIFT_CDPG_LEAVES, pg_alloc_in,
 };
-use crate::ffi_guard;
 
 use crate::common::SIFT_PT_COL_DELTA_DIR;
 const SIFT_CDDIR_VER_V2: u16 = 2;
@@ -542,67 +541,57 @@ pub unsafe fn sift_rs_cddir_read_selected(
     reader: *const CSiftColDeltaPageReader,
     out: *mut CSiftColDeltaChain,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let count = keep.max(1) as usize;
-        let arena = pg_alloc_in(ptr::null_mut(), count * BLCKSZ, false)?.cast::<c_char>();
-        let blks = pg_alloc_in(ptr::null_mut(), count * size_of::<u32>(), false)?.cast::<u32>();
-        // SAFETY: `out` and `reader` are valid.
-        let (chain, rdr) = unsafe { (&mut *out, &*reader) };
-        chain.arena = arena.cast();
-        chain.blks = blks;
-        chain.nchain = n;
-        let mut why: *const c_char = ptr::null();
+) -> Result<(), sift_host::SiftError> {
+    let count = keep.max(1) as usize;
+    let arena = pg_alloc_in(ptr::null_mut(), count * BLCKSZ, false)?.cast::<c_char>();
+    let blks = pg_alloc_in(ptr::null_mut(), count * size_of::<u32>(), false)?.cast::<u32>();
+    // SAFETY: `out` and `reader` are valid.
+    let (chain, rdr) = unsafe { (&mut *out, &*reader) };
+    chain.arena = arena.cast();
+    chain.blks = blks;
+    chain.nchain = n;
+    let mut why: *const c_char = ptr::null();
 
-        for i in 0..n {
-            // SAFETY: `wanted` has `n` entries.
-            if unsafe { *wanted.add(i as usize) } == 0 {
-                continue;
-            }
-            sift_pg_base::pg::check_interrupts()?;
-            // SAFETY: `chain.npages < count`.
-            let dst = unsafe { chain.arena.add((chain.npages as usize) * BLCKSZ) };
-            // SAFETY: `ent` has `n` entries.
-            let e_cur = unsafe { &*ent.add(i as usize) };
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads data page inside `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_cdd_read_page_try(
-                        rdr.read,
-                        rdr.ctx,
-                        e_cur.blkno,
-                        dst.cast(),
-                        &mut why,
-                        eb,
-                    )
-                }
-            })?;
-            if why.is_null() {
-                // SAFETY: checks delta page.
-                why = unsafe { sift_col_delta_page_check(dst) };
-            }
-            if why.is_null() {
-                let prev = if i == 0 {
-                    INVALID_BLOCK_NUMBER
-                } else {
-                    // SAFETY: `i > 0`.
-                    unsafe { (*ent.add((i - 1) as usize)).blkno }
-                };
-                // SAFETY: checks chain link.
-                why = unsafe { sift_col_delta_check_link(dst, i + 1, prev) };
-            }
-            // SAFETY: `chain.npages < count`.
-            unsafe { *chain.blks.add(chain.npages as usize) = e_cur.blkno };
-            chain.npages += 1;
-            if !why.is_null() {
-                break;
-            }
+    for i in 0..n {
+        // SAFETY: `wanted` has `n` entries.
+        if unsafe { *wanted.add(i as usize) } == 0 {
+            continue;
         }
-        // SAFETY: caller provides writable `why_out`.
-        unsafe { *why_out = why };
-        Ok(())
-    })
+        sift_pg_base::pg::check_interrupts()?;
+        // SAFETY: `chain.npages < count`.
+        let dst = unsafe { chain.arena.add((chain.npages as usize) * BLCKSZ) };
+        // SAFETY: `ent` has `n` entries.
+        let e_cur = unsafe { &*ent.add(i as usize) };
+        crate::guard::host_try(|eb| {
+            // SAFETY: reads data page inside `SIFT_HOST_TRY`.
+            unsafe {
+                sift_r3_cdd_read_page_try(rdr.read, rdr.ctx, e_cur.blkno, dst.cast(), &mut why, eb)
+            }
+        })?;
+        if why.is_null() {
+            // SAFETY: checks delta page.
+            why = unsafe { sift_col_delta_page_check(dst) };
+        }
+        if why.is_null() {
+            let prev = if i == 0 {
+                INVALID_BLOCK_NUMBER
+            } else {
+                // SAFETY: `i > 0`.
+                unsafe { (*ent.add((i - 1) as usize)).blkno }
+            };
+            // SAFETY: checks chain link.
+            why = unsafe { sift_col_delta_check_link(dst, i + 1, prev) };
+        }
+        // SAFETY: `chain.npages < count`.
+        unsafe { *chain.blks.add(chain.npages as usize) = e_cur.blkno };
+        chain.npages += 1;
+        if !why.is_null() {
+            break;
+        }
+    }
+    // SAFETY: caller provides writable `why_out`.
+    unsafe { *why_out = why };
+    Ok(())
 }
 
 /// Entrypoint for `sift_cddir_read_entries`.
@@ -630,7 +619,11 @@ pub unsafe fn sift_rs_cddir_read_entries(
         }
     }
     // SAFETY: forwards to `sift_rs_cddir_read_selected`.
-    unsafe { sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out)
+        })
+    }
 }
 
 /// Entrypoint for `sift_cddir_read_entries_cov`.
@@ -694,7 +687,11 @@ pub unsafe fn sift_rs_cddir_read_entries_cov(
         return SiftStatus::Ok;
     }
     // SAFETY: reads selected pages.
-    unsafe { sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_cddir_read_selected(ent, n, wanted.as_ptr(), keep, reader, out, why_out)
+        })
+    }
 }
 
 /// Entrypoint for `sift_col_delta_chain_extents`.

@@ -103,7 +103,11 @@ pub(super) unsafe fn sift_pg_w5b_bridge_pin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let cx = unsafe { super::delta_rt::sift_pg_mcxt_of(p.cast()) };
-    unsafe { super::bridge_skip::sift_rs_f2b_bridge_pin(p.cast(), cx, (*p).rel, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            super::bridge_skip::sift_rs_f2b_bridge_pin(p.cast(), cx, (*p).rel)
+        })
+    }
 }
 
 #[inline]

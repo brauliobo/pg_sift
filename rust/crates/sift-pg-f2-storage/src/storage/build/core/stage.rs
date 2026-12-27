@@ -8,8 +8,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::c_host::{
-    sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
-    sift_host_buffile_write, sift_host_check_interrupts, sift_host_realloc,
+    sift_host_buffile_create_temp, sift_host_check_interrupts, sift_host_realloc,
     sift_host_stringinfo_reset,
 };
 use crate::f2::storage::abi::base::CPendDelRec;
@@ -183,26 +182,20 @@ unsafe fn write_to_spill(
         })?;
         sift_r3_stage_progress_spill(true);
         let wres = (|| -> Result<(), SiftError> {
-            crate::guard::host_try(|eb| sift_host_buffile_write(f.cast(), data, len, eb))?;
+            sift_pg_base::c_host::buffile_write(f.cast(), data, len)?;
             crate::guard::host_try(|eb| {
                 sift_r3_stage_buffile_tell(f, &mut head.disk.fileno, &mut head.disk.offset, eb)
             })?;
-            crate::guard::host_try(|eb| {
-                sift_host_buffile_write(
-                    f.cast(),
-                    (&prev as *const CStagePosition).cast(),
-                    core::mem::size_of::<CStagePosition>(),
-                    eb,
-                )
-            })?;
-            crate::guard::host_try(|eb| {
-                sift_host_buffile_write(
-                    f.cast(),
-                    (&s as *const CStageSlice).cast(),
-                    core::mem::size_of::<CStageSlice>(),
-                    eb,
-                )
-            })?;
+            sift_pg_base::c_host::buffile_write(
+                f.cast(),
+                (&prev as *const CStagePosition).cast(),
+                core::mem::size_of::<CStagePosition>(),
+            )?;
+            sift_pg_base::c_host::buffile_write(
+                f.cast(),
+                (&s as *const CStageSlice).cast(),
+                core::mem::size_of::<CStageSlice>(),
+            )?;
             Ok(())
         })();
         sift_r3_stage_progress_spill(false);
@@ -564,33 +557,24 @@ pub(crate) unsafe fn stage_next_impl(
                 it.file = *st.spill_buckets.add(bucket as usize);
             }
         }
-        crate::guard::host_try(|eb| {
-            sift_host_buffile_seek(
-                it.file.cast(),
-                it.head.disk.fileno,
-                it.head.disk.offset,
-                0,
-                eb,
-            )
-        })?;
+        sift_pg_base::c_host::buffile_seek(
+            it.file.cast(),
+            it.head.disk.fileno,
+            it.head.disk.offset,
+            0,
+        )?;
         let mut next_disk = CStagePosition::default();
-        crate::guard::host_try(|eb| {
-            sift_host_buffile_read_exact(
-                it.file.cast(),
-                (&mut next_disk as *mut CStagePosition).cast(),
-                core::mem::size_of::<CStagePosition>(),
-                eb,
-            )
-        })?;
+        sift_pg_base::c_host::buffile_read_exact(
+            it.file.cast(),
+            (&mut next_disk as *mut CStagePosition).cast(),
+            core::mem::size_of::<CStagePosition>(),
+        )?;
         it.head.disk = next_disk;
-        crate::guard::host_try(|eb| {
-            sift_host_buffile_read_exact(
-                it.file.cast(),
-                (&mut it.slice as *mut CStageSlice).cast(),
-                core::mem::size_of::<CStageSlice>(),
-                eb,
-            )
-        })?;
+        sift_pg_base::c_host::buffile_read_exact(
+            it.file.cast(),
+            (&mut it.slice as *mut CStageSlice).cast(),
+            core::mem::size_of::<CStageSlice>(),
+        )?;
         it.head.spilled -= 1;
         if it.head.spilled == 0 && st.parallel {
             sift_r3_st_buffile_close_slot(&mut it.file, false);

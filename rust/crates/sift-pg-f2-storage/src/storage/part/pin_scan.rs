@@ -413,12 +413,10 @@ unsafe fn classify_exc_lazy(
             unsafe { sift_f2d_part_granule_dir_try(rel, part, gdir, eb) }
         })?;
     }
-    let (mut tm, mut fl) = (0u16, 0u8);
-    crate::guard::host_try(|eb| {
+
+    let (tm, fl) = sift_pg_base::guard::host_out((0u16, 0u8), |(tm, fl), eb| {
         // SAFETY: classifies exception entry under `SIFT_HOST_TRY`.
-        unsafe {
-            sift_f2d_part_classify_exc_try(rel, part, *gdir, granule, col, &mut tm, &mut fl, eb)
-        }
+        unsafe { sift_f2d_part_classify_exc_try(rel, part, *gdir, granule, col, tm, fl, eb) }
     })?;
     Ok(ExcClassEntry {
         tag_mask: tm,
@@ -438,12 +436,10 @@ unsafe fn pin_read_optional_sec(
     if unsafe { sift_f2d_part_section(part.cast::<c_void>(), tag) }.is_null() {
         return Ok(None);
     }
-    let (mut buf, mut len) = (ptr::null_mut(), 0u64);
-    crate::guard::host_try(|eb| {
+
+    let (buf, len) = sift_pg_base::guard::host_out((ptr::null_mut(), 0u64), |(buf, len), eb| {
         // SAFETY: reads section `tag` under `SIFT_HOST_TRY`.
-        unsafe {
-            sift_f2d_part_read_sec_try(rel, part.cast::<c_void>(), tag, &mut len, &mut buf, eb)
-        }
+        unsafe { sift_f2d_part_read_sec_try(rel, part.cast::<c_void>(), tag, len, buf, eb) }
     })?;
     if buf.is_null() || len == 0 {
         return Ok(None);

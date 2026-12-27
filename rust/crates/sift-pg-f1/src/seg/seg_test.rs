@@ -208,12 +208,12 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
     let map: *mut u8 = unsafe { host_alloc(ptr::null_mut(), sec_len as usize, 1, false) }.cast();
     // SAFETY: fills map with 1.
     unsafe { ptr::write_bytes(map, 1, sec_len as usize) };
-    let mut cx = ptr::null_mut();
+
     // SAFETY: creates scratch context.
     let cur = unsafe { sift_r3_mcxt_current() };
-    crate::guard::host_try(|eb| {
+    let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
-        unsafe { sift_r3_mcxt_create(cur, c"key table damage map".as_ptr(), true, &mut cx, eb) }
+        unsafe { sift_r3_mcxt_create(cur, c"key table damage map".as_ptr(), true, cx, eb) }
     })?;
     let res = (|| -> Result<(), SiftError> {
         let mut buf = vec![0u8; sec_len as usize];

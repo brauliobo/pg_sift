@@ -283,20 +283,21 @@ pub unsafe fn sift_rs_cddir_chain_read_full(
     unsafe {
         *why_out = ptr::null();
         host_call(|eb| {
-            sift_rs_cddir_read_dir_chain(
-                anchor,
-                reader,
-                0,
-                &mut (*out).dir_blks,
-                &mut (*out).ndir,
-                true,
-                &mut ents,
-                &mut cov,
-                &mut ncov,
-                &mut comp,
-                &mut why,
-                eb,
-            )
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_cddir_read_dir_chain(
+                    anchor,
+                    reader,
+                    0,
+                    &mut (*out).dir_blks,
+                    &mut (*out).ndir,
+                    true,
+                    &mut ents,
+                    &mut cov,
+                    &mut ncov,
+                    &mut comp,
+                    &mut why,
+                )
+            })
         })?;
         if !why.is_null() {
             *why_out = why;

@@ -226,13 +226,14 @@ pub(crate) unsafe fn sift_rs_col_point_next(
         let mut got = 0u32;
         // SAFETY: pulls next batch of keys from point stream via `SIFT_HOST_TRY`.
         let st = unsafe {
-            crate::seg::points_stream::sift_rs_cseg_point_stream_next(
-                c.ps,
-                buf.as_mut_ptr(),
-                want,
-                &mut got,
-                &mut eb,
-            )
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::seg::points_stream::sift_rs_cseg_point_stream_next(
+                    c.ps,
+                    buf.as_mut_ptr(),
+                    want,
+                    &mut got,
+                )
+            })
         };
         if !st.is_ok() {
             // SAFETY: saves `pstream` before returning error.
@@ -262,12 +263,13 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                     let mut dirty = false;
                     // SAFETY: queries liveness via `SIFT_HOST_TRY`.
                     let st = unsafe {
-                        crate::seg::seg_core_exports::sift_rs_unit_dirty(
-                            seg.cast(),
-                            u,
-                            &mut dirty,
-                            &mut eb,
-                        )
+                        sift_pg_base::guard::run_ffi(&mut eb, || {
+                            crate::seg::seg_core_exports::sift_rs_unit_dirty(
+                                seg.cast(),
+                                u,
+                                &mut dirty,
+                            )
+                        })
                     };
                     if !st.is_ok() {
                         // SAFETY: saves `pstream`.

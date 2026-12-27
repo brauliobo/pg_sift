@@ -40,7 +40,11 @@ unsafe extern "C" fn touched_spill_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards to spill run writer using static PG `CSpillHostOps`.
-    unsafe { sift_rs_rowlock_spill_write_run(recs, n, spill_host_ops(), err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_rowlock_spill_write_run(recs, n, spill_host_ops())
+        })
+    }
 }
 
 /// Direct C-ABI entrypoint `sift_touched_add_by`.

@@ -253,10 +253,7 @@ impl PgXlog {
     pub fn register_owned(&mut self, buf: PgBuf, flags: c_int) -> Result<*mut u8, SiftError> {
         let raw_buf = buf.buf;
         let mut page = ptr::null_mut();
-        let res = host_try(|eb| {
-            // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
-            unsafe { sift_f2_pg_xlog_register_try(&mut self.raw, raw_buf, flags, &mut page, eb) }
-        });
+        let res = unsafe { sift_f2_pg_xlog_register_try(&mut self.raw, raw_buf, flags, &mut page) };
         if res.is_ok() {
             let _ = buf.into_raw();
         }
@@ -265,9 +262,9 @@ impl PgXlog {
     }
 
     pub fn register_borrowed(&mut self, raw_buf: i32, flags: c_int) -> Result<*mut u8, SiftError> {
-        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+        sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
             // SAFETY: PG leaf hook uses `SIFT_HOST_TRY`.
-            unsafe { sift_f2_pg_xlog_register_try(&mut self.raw, raw_buf, flags, output, eb) }
+            unsafe { sift_f2_pg_xlog_register_try(&mut self.raw, raw_buf, flags, output) }
         })
     }
 

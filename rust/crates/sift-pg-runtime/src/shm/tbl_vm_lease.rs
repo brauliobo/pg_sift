@@ -8,7 +8,6 @@ use std::collections::{HashMap, VecDeque};
 use sift_shm::RelFileLocator;
 
 use crate::crt::dispatch::sift_xact_touch;
-use crate::guard::host_try;
 use crate::shm::shm_tid::{
     SIFT_SHM_TID_LEASES, sift_shm_tid_lease_acquire, sift_shm_tid_lease_idle,
     sift_shm_tid_lease_release, sift_shm_tid_lease_set, sift_shm_tid_lease_wake,
@@ -348,7 +347,7 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
             if sift_pg_vml_is_temp_or_recovery(rel) {
                 return Ok(());
             }
-            host_try(|eb| sift_pg_vml_ensure_hooks_try(eb))?;
+            sift_pg_vml_ensure_hooks_try()?;
             loop {
                 let stale = VM_LEASES.with(|cell| {
                     let mut st = cell.borrow_mut();
@@ -497,9 +496,7 @@ pub unsafe fn sift_tbl_vm_fractions(
             let mut total = 0u64;
             let mut vis = 0u32;
             let mut frz = 0u32;
-            host_try(|eb| {
-                sift_pg_vml_meta_counts_try(rel, &mut active, &mut total, &mut vis, &mut frz, eb)
-            })?;
+            { sift_pg_vml_meta_counts_try(rel, &mut active, &mut total, &mut vis, &mut frz) }?;
             if active {
                 sift_rs_vm_fractions(nblocks, total, vis, frz, allvisible, allfrozen, allvisfrac);
             }

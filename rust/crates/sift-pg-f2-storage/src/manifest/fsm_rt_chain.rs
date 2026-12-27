@@ -36,7 +36,6 @@ use crate::f2::manifest::pg_io::{
     GENERIC_XLOG_FULL_IMAGE, PgBuf, SIFT_FSM_BLKNO, XLOG_PAGE_LIMIT, rel_nblocks,
     sift_f2_pg_buf_blkno, sift_f2_pg_xlog_register_try,
 };
-use crate::guard::host_try;
 
 const CHAIN_SLABS_OFF: usize = SIFT_PAGE_DATA_OFFSET + 16;
 const ROOT_SLABS_OFF: usize = SIFT_PAGE_DATA_OFFSET + SIFT_FSM_SLABS_OFF;
@@ -376,10 +375,7 @@ unsafe fn dir_writable(
         let old_slabs = unsafe { table_slabs_ptr(table_of(d, p)) };
         let mut new_page = ptr::null_mut();
         let raw_buf = buf.buf;
-        let res = host_try(|eb| {
-            // SAFETY: registers chain page buffer into `d.x` under `SIFT_HOST_TRY`.
-            unsafe { sift_f2_pg_xlog_register_try(d.x, raw_buf, 0, &mut new_page, eb) }
-        });
+        let res = unsafe { sift_f2_pg_xlog_register_try(d.x, raw_buf, 0, &mut new_page) };
         if res.is_ok() {
             let _ = buf.into_raw();
         }
@@ -532,9 +528,9 @@ pub(crate) unsafe fn dir_add_inner(
             let buf = PgBuf::new_blk(dir.rel, start)?;
             let mut page = ptr::null_mut();
             let raw_buf = buf.buf;
-            let res = host_try(|eb| unsafe {
-                sift_f2_pg_xlog_register_try(dir.x, raw_buf, GENERIC_XLOG_FULL_IMAGE, &mut page, eb)
-            });
+            let res = unsafe {
+                sift_f2_pg_xlog_register_try(dir.x, raw_buf, GENERIC_XLOG_FULL_IMAGE, &mut page)
+            };
             if res.is_ok() {
                 let _ = buf.into_raw();
             }
@@ -605,9 +601,8 @@ pub(crate) unsafe fn spill_root_slab_inner(
         let buf = PgBuf::new_blk(rel, new_blk)?;
         let mut page = ptr::null_mut();
         let raw_buf = buf.buf;
-        let r2 = host_try(|eb| unsafe {
-            sift_f2_pg_xlog_register_try(x, raw_buf, GENERIC_XLOG_FULL_IMAGE, &mut page, eb)
-        });
+        let r2 =
+            unsafe { sift_f2_pg_xlog_register_try(x, raw_buf, GENERIC_XLOG_FULL_IMAGE, &mut page) };
         if r2.is_ok() {
             let _ = buf.into_raw();
         }

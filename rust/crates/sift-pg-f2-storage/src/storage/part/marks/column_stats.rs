@@ -424,14 +424,10 @@ pub unsafe fn sift_rs_f2_marks_join(
     secs: *mut CCrcSecInput,
     nsec: *mut c_int,
     ext_flags: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let nu = n.max(0) as usize;
-        let read_all_blobs = |tag: u16| -> Result<
-            (Vec<*const c_void>, Vec<u64>, usize),
-            sift_host::SiftError,
-        > {
+) -> Result<(), sift_host::SiftError> {
+    let nu = n.max(0) as usize;
+    let read_all_blobs =
+        |tag: u16| -> Result<(Vec<*const c_void>, Vec<u64>, usize), sift_host::SiftError> {
             let mut blobs: Vec<*const c_void> = vec![ptr::null(); nu];
             let mut lens: Vec<u64> = vec![0; nu];
             let mut have = 0usize;
@@ -458,96 +454,86 @@ pub unsafe fn sift_rs_f2_marks_join(
             }
             Ok((blobs, lens, have))
         };
-        let (mblobs, mlens, mhave) = read_all_blobs(SEC_MERGEABLE_STATS)?;
-        if mhave == nu && nu > 0 {
-            let mut mlen = 0u64;
-            // SAFETY: merges mergeable stats blobs.
-            let mjoined =
-                unsafe { sift_mstats_merge(mblobs.as_ptr(), mlens.as_ptr(), n, &mut mlen) };
-            if !mjoined.is_null() {
-                // SAFETY: appends merged section.
-                unsafe {
-                    sift_f2d_part_add_section(
-                        secs,
-                        nsec,
-                        SEC_MERGEABLE_STATS,
-                        0,
-                        mjoined,
-                        mlen,
-                        false,
-                    );
-                }
+    let (mblobs, mlens, mhave) = read_all_blobs(SEC_MERGEABLE_STATS)?;
+    if mhave == nu && nu > 0 {
+        let mut mlen = 0u64;
+        // SAFETY: merges mergeable stats blobs.
+        let mjoined = unsafe { sift_mstats_merge(mblobs.as_ptr(), mlens.as_ptr(), n, &mut mlen) };
+        if !mjoined.is_null() {
+            // SAFETY: appends merged section.
+            unsafe {
+                sift_f2d_part_add_section(secs, nsec, SEC_MERGEABLE_STATS, 0, mjoined, mlen, false);
             }
         }
-        let specs = [
-            (SEC_KEY_MARKS, SIFT_PART_EXT_KEY_MARKS),
-            (SEC_COL_STATS, SIFT_PART_EXT_COL_STATS),
-            (SEC_TIME_DAYMASK, 0u8),
-        ];
-        for (tag, flag) in specs {
-            let (blobs, lens, have) = match read_all_blobs(tag) {
-                Ok(v) => v,
-                Err(e) => {
-                    for mb in &mblobs {
-                        if !mb.is_null() {
-                            // SAFETY: frees mblobs on error.
-                            unsafe { pg_free(mb.cast_mut()) };
-                        }
+    }
+    let specs = [
+        (SEC_KEY_MARKS, SIFT_PART_EXT_KEY_MARKS),
+        (SEC_COL_STATS, SIFT_PART_EXT_COL_STATS),
+        (SEC_TIME_DAYMASK, 0u8),
+    ];
+    for (tag, flag) in specs {
+        let (blobs, lens, have) = match read_all_blobs(tag) {
+            Ok(v) => v,
+            Err(e) => {
+                for mb in &mblobs {
+                    if !mb.is_null() {
+                        // SAFETY: frees mblobs on error.
+                        unsafe { pg_free(mb.cast_mut()) };
                     }
-                    return Err(e);
+                }
+                return Err(e);
+            }
+        };
+        if have == nu && nu > 0 {
+            let mut len = 0u64;
+            let (mbp, mlp) = if mhave == nu {
+                (mblobs.as_ptr(), mlens.as_ptr())
+            } else {
+                (ptr::null(), ptr::null())
+            };
+            // SAFETY: concatenates/merges section blobs.
+            let joined = unsafe {
+                match tag {
+                    SEC_KEY_MARKS => {
+                        sift_key_marks_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len)
+                    }
+                    SEC_COL_STATS => sift_col_stats_merge_with_mstats(
+                        blobs.as_ptr(),
+                        lens.as_ptr(),
+                        mbp,
+                        mlp,
+                        n,
+                        &mut len,
+                    ),
+                    SEC_TIME_DAYMASK => {
+                        sift_daymask_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len)
+                    }
+                    _ => unreachable!(),
                 }
             };
-            if have == nu && nu > 0 {
-                let mut len = 0u64;
-                let (mbp, mlp) = if mhave == nu {
-                    (mblobs.as_ptr(), mlens.as_ptr())
-                } else {
-                    (ptr::null(), ptr::null())
-                };
-                // SAFETY: concatenates/merges section blobs.
-                let joined = unsafe {
-                    match tag {
-                        SEC_KEY_MARKS => {
-                            sift_key_marks_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len)
-                        }
-                        SEC_COL_STATS => sift_col_stats_merge_with_mstats(
-                            blobs.as_ptr(),
-                            lens.as_ptr(),
-                            mbp,
-                            mlp,
-                            n,
-                            &mut len,
-                        ),
-                        SEC_TIME_DAYMASK => {
-                            sift_daymask_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len)
-                        }
-                        _ => unreachable!(),
-                    }
-                };
-                if !joined.is_null() {
-                    // SAFETY: adds joined section and sets ext flag.
-                    unsafe {
-                        sift_f2d_part_add_section(secs, nsec, tag, 0, joined, len, false);
-                        *ext_flags |= flag;
-                    }
-                }
-            }
-            for pb in blobs {
-                if !pb.is_null() {
-                    // SAFETY: frees temporary section blob.
-                    unsafe { pg_free(pb.cast_mut()) };
+            if !joined.is_null() {
+                // SAFETY: adds joined section and sets ext flag.
+                unsafe {
+                    sift_f2d_part_add_section(secs, nsec, tag, 0, joined, len, false);
+                    *ext_flags |= flag;
                 }
             }
         }
-        for mb in mblobs {
-            if !mb.is_null() {
-                // SAFETY: frees temporary mblob.
-                unsafe { pg_free(mb.cast_mut()) };
+        for pb in blobs {
+            if !pb.is_null() {
+                // SAFETY: frees temporary section blob.
+                unsafe { pg_free(pb.cast_mut()) };
             }
         }
-        let _ = pg_alloc;
-        Ok(())
-    })
+    }
+    for mb in mblobs {
+        if !mb.is_null() {
+            // SAFETY: frees temporary mblob.
+            unsafe { pg_free(mb.cast_mut()) };
+        }
+    }
+    let _ = pg_alloc;
+    Ok(())
 }
 
 /// # Safety

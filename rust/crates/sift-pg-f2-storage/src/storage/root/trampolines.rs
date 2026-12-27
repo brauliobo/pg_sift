@@ -145,8 +145,8 @@ pub unsafe extern "C" fn sift_part_inserts_visible(
 ) -> bool {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, false, |out, eb| {
-            sift_rs_part_inserts_visible(rel, part, snap, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |out| {
+            sift_rs_part_inserts_visible(rel, part, snap, out)
         })
     }
 }

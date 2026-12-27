@@ -334,10 +334,9 @@ fn shared_codecs_deserialize_impl(
             if (end as usize).saturating_sub(p as usize) < dsec_len {
                 return Err(invalid_err("sift: shared dictsec truncated"));
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe { sift_r3_part_buf_append(&mut sc.dictsec, p.cast(), dsec_len as u64, eb) }
-            })?;
+            unsafe {
+                sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, p.cast(), dsec_len as u64)
+            }?;
             sc.has_dictsec = true;
         }
         Ok(sc_ptr)
@@ -449,19 +448,20 @@ fn encode_str_dict_sec(
         let mut used_dict = false;
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let st = unsafe {
-            sift_rs_cc_encode_strs(
-                off.as_ptr(),
-                bytes.as_ptr().cast::<c_char>(),
-                cnt,
-                pol,
-                ptr::null_mut(),
-                ptr::null(),
-                &mut used_dict,
-                &mut ptr_out,
-                &mut len_out,
-                &mut cap_out,
-                &mut eb,
-            )
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_cc_encode_strs(
+                    off.as_ptr(),
+                    bytes.as_ptr().cast::<c_char>(),
+                    cnt,
+                    pol,
+                    ptr::null_mut(),
+                    ptr::null(),
+                    &mut used_dict,
+                    &mut ptr_out,
+                    &mut len_out,
+                    &mut cap_out,
+                )
+            })
         };
         if st != SiftStatus::Ok {
             if !ptr_out.is_null() {
@@ -472,10 +472,7 @@ fn encode_str_dict_sec(
         }
         let ch: [u32; 2] = [len_out as u32, cnt];
         let r: Result<(), SiftError> = (|| {
-            crate::guard::host_try(|eb| {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_part_buf_append(sec, ch.as_ptr().cast(), 8, eb) }
-            })?;
+            unsafe { sift_pg_col::gran::host::part_buf_append(sec, ch.as_ptr().cast(), 8) }?;
             let st2 =
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 unsafe { sift_r3_part_buf_append(sec, ptr_out.cast(), len_out as u64, &mut eb) };
@@ -525,10 +522,7 @@ pub(super) fn build_dictsec(
     cc_policy_tier_impl(&mut pol, tier, f.spec.compress_alg);
     let mut ent = vec![CDictsEntry::default(); nd];
     let hdr: [u32; 2] = [nd as u32, 0];
-    crate::guard::host_try(|eb| {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_part_buf_append(&mut sc.dictsec, hdr.as_ptr().cast(), 8, eb) }
-    })?;
+    unsafe { sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, hdr.as_ptr().cast(), 8) }?;
     crate::guard::host_try(|eb| {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe {
@@ -574,12 +568,13 @@ pub(super) fn build_dictsec(
                 len: rl as u64,
             };
             k += 1;
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_part_buf_append(&mut sc.dictsec, (*pc.raw.add(c)).cast(), rl as u64, eb)
-                }
-            })?;
+            unsafe {
+                sift_pg_col::gran::host::part_buf_append(
+                    &mut sc.dictsec,
+                    (*pc.raw.add(c)).cast(),
+                    rl as u64,
+                )
+            }?;
             crate::guard::host_try(|eb| {
                 // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
                 unsafe { sift_f2d_gran_part_buf_pad8(&mut sc.dictsec, eb) }

@@ -41,58 +41,55 @@ pub(crate) unsafe fn sift_rs_chunk_put_tids(
     out_ptr: &mut *mut u8,
     out_len: &mut usize,
     out_cap: &mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let tids = if n <= 0 || tid.is_null() {
-            &[]
-        } else {
-            // SAFETY: caller guarantees `tid` holds `n` readable u64s.
-            unsafe { slice::from_raw_parts(tid, n as usize) }
-        };
-        let mut r = if cref.is_null() {
-            ChunkRef::default()
-        } else {
-            // SAFETY: caller guarantees `cref` is readable/writable.
-            let c = unsafe { *cref };
-            ChunkRef {
-                off: c.off,
-                len: c.len,
-                enc: c.enc,
-                flags: c.flags,
-                nnonnull: c.nnonnull,
-            }
-        };
-        let opt = ChunkOpts {
-            tier: tier_from_c(tier),
-            alg: match alg {
-                1 => Some(CcAlg::Lz4),
-                2 => Some(CcAlg::Zstd),
-                _ => None,
-            },
-            dict: None,
-            fsst: None,
-            framed,
-            framed_large,
-        };
-        let mut buf = Vec::new();
-        encode_tids(&mut buf, tids, &mut r, &opt, &CAbiHost)?;
-        if !cref.is_null() {
-            // SAFETY: caller guarantees `cref` is writable.
-            unsafe {
-                *cref = CSiftChunkRef {
-                    off: r.off,
-                    len: r.len,
-                    enc: r.enc,
-                    flags: r.flags,
-                    nnonnull: r.nnonnull,
-                };
-            }
+) -> Result<(), sift_host::SiftError> {
+    let tids = if n <= 0 || tid.is_null() {
+        &[]
+    } else {
+        // SAFETY: caller guarantees `tid` holds `n` readable u64s.
+        unsafe { slice::from_raw_parts(tid, n as usize) }
+    };
+    let mut r = if cref.is_null() {
+        ChunkRef::default()
+    } else {
+        // SAFETY: caller guarantees `cref` is readable/writable.
+        let c = unsafe { *cref };
+        ChunkRef {
+            off: c.off,
+            len: c.len,
+            enc: c.enc,
+            flags: c.flags,
+            nnonnull: c.nnonnull,
         }
-        // SAFETY: caller guarantees `out_*` are writable.
-        unsafe { export_vec_buf(buf, out_ptr, out_len, out_cap) };
-        Ok(())
-    })
+    };
+    let opt = ChunkOpts {
+        tier: tier_from_c(tier),
+        alg: match alg {
+            1 => Some(CcAlg::Lz4),
+            2 => Some(CcAlg::Zstd),
+            _ => None,
+        },
+        dict: None,
+        fsst: None,
+        framed,
+        framed_large,
+    };
+    let mut buf = Vec::new();
+    encode_tids(&mut buf, tids, &mut r, &opt, &CAbiHost)?;
+    if !cref.is_null() {
+        // SAFETY: caller guarantees `cref` is writable.
+        unsafe {
+            *cref = CSiftChunkRef {
+                off: r.off,
+                len: r.len,
+                enc: r.enc,
+                flags: r.flags,
+                nnonnull: r.nnonnull,
+            };
+        }
+    }
+    // SAFETY: caller guarantees `out_*` are writable.
+    unsafe { export_vec_buf(buf, out_ptr, out_len, out_cap) };
+    Ok(())
 }
 
 /// Decodes the first `w` TIDs of a `SIFT_CENC_TID_BLOCK` chunk body (`sift_chunk_tids_head`).

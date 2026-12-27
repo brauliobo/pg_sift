@@ -5,8 +5,6 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::core::ctest::SiftCTestC;
 use crate::pagg::types::SiftCHistDimC;
 use crate::seg::sets::{
@@ -51,54 +49,51 @@ pub(crate) unsafe fn sift_rs_cseg_presence(
     u: u32,
     p: *mut SiftCPresenceC,
     out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut blen = 0u32;
-        // SAFETY: reads small-set blob.
-        let blob = unsafe { cseg_set_impl(seg, col, u, &mut blen)? };
-        if blob.is_null() {
-            *out = false;
-            return Ok(());
-        }
-        // SAFETY: zero-init `SiftCSetC` and open blob.
-        let mut cs: SiftCSetC = unsafe { core::mem::zeroed() };
-        // SAFETY: `sift_cset_open` is a Rust FFI helper.
-        if !unsafe { sift_cset_open(blob, blen, &mut cs) } {
-            return Err(seg_corrupt(format!(
-                "The small-set summary of leaf {col} in unit {u} is malformed."
-            )));
-        }
-        // SAFETY: zeroes `*p`.
-        let pr = unsafe { &mut *p };
-        *pr = SiftCPresenceC {
-            wbase: 0,
-            nwords: 0,
-            words: ptr::null(),
-            nkeys: 0,
-            _pad: 0,
-            keys: ptr::null_mut(),
-        };
-        if cs.kind == SIFT_CSET_PLIST_K || cs.kind == SIFT_CSET_RUNS_K {
-            pr.nkeys = cs.n;
-            // SAFETY: allocates key array in current context and extracts members.
-            pr.keys =
-                unsafe { host_alloc(ptr::null_mut(), (cs.n as usize).max(1) * 8, 8, false) }.cast();
-            // SAFETY: `pr.keys` has `cs.n` slots.
-            unsafe { sift_cset_members(&cs, pr.keys) };
-            *out = true;
-            return Ok(());
-        }
-        if cs.kind != SIFT_CSET_PRES_K {
-            *out = false;
-            return Ok(());
-        }
-        pr.wbase = cs.base / 64;
-        pr.nwords = cs.nbits / 64;
-        pr.words = cs.data;
+) -> Result<(), sift_host::SiftError> {
+    let mut blen = 0u32;
+    // SAFETY: reads small-set blob.
+    let blob = unsafe { cseg_set_impl(seg, col, u, &mut blen)? };
+    if blob.is_null() {
+        *out = false;
+        return Ok(());
+    }
+    // SAFETY: zero-init `SiftCSetC` and open blob.
+    let mut cs: SiftCSetC = unsafe { core::mem::zeroed() };
+    // SAFETY: `sift_cset_open` is a Rust FFI helper.
+    if !unsafe { sift_cset_open(blob, blen, &mut cs) } {
+        return Err(seg_corrupt(format!(
+            "The small-set summary of leaf {col} in unit {u} is malformed."
+        )));
+    }
+    // SAFETY: zeroes `*p`.
+    let pr = unsafe { &mut *p };
+    *pr = SiftCPresenceC {
+        wbase: 0,
+        nwords: 0,
+        words: ptr::null(),
+        nkeys: 0,
+        _pad: 0,
+        keys: ptr::null_mut(),
+    };
+    if cs.kind == SIFT_CSET_PLIST_K || cs.kind == SIFT_CSET_RUNS_K {
+        pr.nkeys = cs.n;
+        // SAFETY: allocates key array in current context and extracts members.
+        pr.keys =
+            unsafe { host_alloc(ptr::null_mut(), (cs.n as usize).max(1) * 8, 8, false) }.cast();
+        // SAFETY: `pr.keys` has `cs.n` slots.
+        unsafe { sift_cset_members(&cs, pr.keys) };
         *out = true;
-        Ok(())
-    })
+        return Ok(());
+    }
+    if cs.kind != SIFT_CSET_PRES_K {
+        *out = false;
+        return Ok(());
+    }
+    pr.wbase = cs.base / 64;
+    pr.nwords = cs.nbits / 64;
+    pr.words = cs.data;
+    *out = true;
+    Ok(())
 }
 
 /// # Safety
@@ -279,20 +274,17 @@ pub unsafe fn sift_rs_cseg_run_heads(
     at: u64,
     r: *const SiftCRunC,
     out: *mut SiftCHeadEntC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `r` is valid.
-        let rr = unsafe { &*r };
-        let mut nlo = 0u32;
-        let mut nhi = 0u32;
-        // SAFETY: `sift_crun_head_counts` is a Rust FFI helper.
-        unsafe { sift_crun_head_counts(rr.heads, rr.n, &mut nlo, &mut nhi) };
-        let off = at + crun_bytes(rr.kind, rr.n);
-        let len = ((nlo + nhi) as usize) * size_of::<SiftCHeadEntC>();
-        // SAFETY: reads head entries into `out`.
-        unsafe { seg_read_impl(seg, off, len, out.cast()) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `r` is valid.
+    let rr = unsafe { &*r };
+    let mut nlo = 0u32;
+    let mut nhi = 0u32;
+    // SAFETY: `sift_crun_head_counts` is a Rust FFI helper.
+    unsafe { sift_crun_head_counts(rr.heads, rr.n, &mut nlo, &mut nhi) };
+    let off = at + crun_bytes(rr.kind, rr.n);
+    let len = ((nlo + nhi) as usize) * size_of::<SiftCHeadEntC>();
+    // SAFETY: reads head entries into `out`.
+    unsafe { seg_read_impl(seg, off, len, out.cast()) }
 }
 
 /// # Safety
@@ -325,10 +317,7 @@ pub unsafe fn sift_rs_cseg_prune_sets(
     ulo: u32,
     uhi: u32,
     setcut: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `t` are valid.
-        unsafe { cseg_prune_sets_impl(seg, col, &*t, keep, ulo, uhi, setcut) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` and `t` are valid.
+    unsafe { cseg_prune_sets_impl(seg, col, &*t, keep, ulo, uhi, setcut) }
 }

@@ -400,19 +400,20 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     let mut cref = CSiftChunkRef::default();
     // SAFETY: direct Rust call to `sift_rs_chunk_put_tids`.
     let st = unsafe {
-        sift_rs_chunk_put_tids(
-            tids,
-            n,
-            o.tier,
-            o.alg,
-            o.framed,
-            o.framed_large,
-            &mut cref,
-            &mut ptr,
-            &mut len,
-            &mut cap,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_chunk_put_tids(
+                tids,
+                n,
+                o.tier,
+                o.alg,
+                o.framed,
+                o.framed_large,
+                &mut cref,
+                &mut ptr,
+                &mut len,
+                &mut cap,
+            )
+        })
     };
     if st != SiftStatus::Ok {
         return st;

@@ -704,9 +704,9 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
         1 => {
             let mut scope = ptr::null_mut();
             crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, 0, &mut scope, err) });
-            unsafe { sift_rs_cache_stats(fcinfo, scope, err) }
+            unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_cache_stats(fcinfo, scope)) }
         }
-        2 => unsafe { sift_rs_shared_memory(fcinfo, err) },
+        2 => unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_shared_memory(fcinfo)) },
         3 => {
             crate::try_status!(unsafe {
                 sift_r3_require_stats_reader(c"sift.shared_memory_pools()".as_ptr(), err)
@@ -723,13 +723,14 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
             crate::try_status!(unsafe { sift_cpg_arg_cstr(fcinfo, 1, &mut flt, err) });
             let mut res = false;
             let st = unsafe {
-                sift_rs_col_projection_filter_served(
-                    sift_cpg_arg_oid(fcinfo, 0),
-                    flt,
-                    sift_cpg_arg_oid(fcinfo, 2),
-                    &mut res,
-                    err,
-                )
+                sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_col_projection_filter_served(
+                        sift_cpg_arg_oid(fcinfo, 0),
+                        flt,
+                        sift_cpg_arg_oid(fcinfo, 2),
+                        &mut res,
+                    )
+                })
             };
             if st == SiftStatus::Ok {
                 unsafe { *out = res as usize };

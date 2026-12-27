@@ -374,12 +374,11 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_sink(
     span: CSiftScopeSpan,
     k: *mut CSiftF2sSink,
 ) -> Result<(), sift_host::SiftError> {
-    let mut nruns = 0u32;
-    let mut runs: *mut u32 = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: looks up runs owned by `scope_key`.
-        unsafe { sift_f2b_hook_key_runs(p, a, scope_key, &mut nruns, &mut runs, eb) }
-    })?;
+    let (nruns, runs): (_, *mut u32) =
+        sift_pg_base::guard::host_out((0u32, ptr::null_mut()), |(nruns, runs), eb| {
+            // SAFETY: looks up runs owned by `scope_key`.
+            unsafe { sift_f2b_hook_key_runs(p, a, scope_key, nruns, runs, eb) }
+        })?;
     let res = unsafe { crate::guard::opt_slice(runs, nruns as usize) }
         .iter()
         .try_for_each(|&run| {

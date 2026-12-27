@@ -91,7 +91,9 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
     let mut ok = false;
     let is_dj = unsafe { !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null() };
     let st = if is_dj {
-        unsafe { sift_rs_f2b_dj_open(rel, part, m, flags, &mut ok, err) }
+        unsafe {
+            sift_pg_base::guard::run_ffi(err, || sift_rs_f2b_dj_open(rel, part, m, flags, &mut ok))
+        }
     } else {
         unsafe { sift_rs_f2b_ctree_open(rel, part, m, flags, &mut ok, err) }
     };

@@ -818,7 +818,8 @@ pub unsafe extern "C" fn sift_cdi_map_remap_tids(
             let gm = sift_cdi_map_granule(map, g);
             if !gm.is_null() {
                 let mut reb = SiftErrBuf::zeroed();
-                let st = sift_rs_cdi_remap_tids(gm, tids, n, &mut reb);
+                let st =
+                    sift_pg_base::guard::run_ffi(&mut reb, || sift_rs_cdi_remap_tids(gm, tids, n));
                 if st != SiftStatus::Ok {
                     return Err(err_from_buf(st, &reb));
                 }
@@ -849,12 +850,9 @@ pub unsafe extern "C" fn sift_cdi_read_tids(
             }
             if gran_remaps(gm) {
                 let mut reb = SiftErrBuf::zeroed();
-                let rst = sift_rs_cdi_remap_tids(
-                    gm,
-                    tids,
-                    (*dir.add(g as usize)).nrows as c_int,
-                    &mut reb,
-                );
+                let rst = sift_pg_base::guard::run_ffi(&mut reb, || {
+                    sift_rs_cdi_remap_tids(gm, tids, (*dir.add(g as usize)).nrows as c_int)
+                });
                 if rst != SiftStatus::Ok {
                     return Err(err_from_buf(rst, &reb));
                 }

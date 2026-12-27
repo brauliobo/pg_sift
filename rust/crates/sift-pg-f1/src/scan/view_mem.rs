@@ -8,7 +8,7 @@ use core::sync::atomic::{AtomicI64, Ordering};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 
 use crate::abi::src::{SiftColSourceC, SiftDirSnapshotC};
@@ -20,7 +20,6 @@ use crate::common::pg_free;
 use crate::core::SiftColBatchC;
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
-use crate::ffi_guard;
 use crate::scan::source::scan_add_mem_impl;
 use crate::scan::unit::col_hf_deleted_impl;
 use crate::scan::{
@@ -281,11 +280,9 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
 ///
 /// # Safety
 /// `src` and `err` must be valid pointers.
-pub unsafe fn sift_rs_scan_load_wbuf(src: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `src` is valid.
-        unsafe { scan_load_wbuf_keys_impl(src, ptr::null()) }
-    })
+pub unsafe fn sift_rs_scan_load_wbuf(src: *mut c_void) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `src` is valid.
+    unsafe { scan_load_wbuf_keys_impl(src, ptr::null()) }
 }
 
 pub(crate) unsafe fn scan_load_mem_impl(
@@ -402,12 +399,9 @@ pub unsafe fn sift_rs_scan_load_mem(
     src: *mut c_void,
     preds: *const SiftColPredC,
     npreds: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe { scan_load_mem_impl(src, preds, npreds) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe { scan_load_mem_impl(src, preds, npreds) }
 }
 
 // ---- hfblocks.c ----

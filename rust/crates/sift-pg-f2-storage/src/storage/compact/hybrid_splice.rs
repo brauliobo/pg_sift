@@ -783,59 +783,55 @@ pub unsafe fn sift_rs_hyb_derived_list_assemble(
     pa_len: u64,
     sec_out: *mut CCrcSecInput,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if hdr.is_null() || sec_out.is_null() {
-            return Err(invalid_err("null derived_list_assemble arg"));
+) -> Result<(), sift_host::SiftError> {
+    if hdr.is_null() || sec_out.is_null() {
+        return Err(invalid_err("null derived_list_assemble arg"));
+    }
+    *ok_out = false;
+    let nd = usize::from(n_out).min(2);
+    // SAFETY: `derived_dicts` holds `nd` entries.
+    let dptrs = unsafe { opt_slice(derived_dicts, nd) };
+    let mut dict_wires: Vec<Vec<u8>> = Vec::with_capacity(nd);
+    for &dp in dptrs {
+        if dp.is_null() {
+            dict_wires.push(Vec::new());
+            continue;
         }
-        *ok_out = false;
-        let nd = usize::from(n_out).min(2);
-        // SAFETY: `derived_dicts` holds `nd` entries.
-        let dptrs = unsafe { opt_slice(derived_dicts, nd) };
-        let mut dict_wires: Vec<Vec<u8>> = Vec::with_capacity(nd);
-        for &dp in dptrs {
-            if dp.is_null() {
-                dict_wires.push(Vec::new());
-                continue;
-            }
-            // SAFETY: `dp` is non-null `CDictEnc`.
-            let enc = unsafe { &*dp };
-            let n = enc.n as usize;
-            // SAFETY: `enc.p` and `enc.len` hold `n` entries.
-            let (ps, ls) = unsafe { (opt_slice(enc.p, n), opt_slice(enc.len, n)) };
-            let mut strs = Vec::with_capacity(n);
-            for i in 0..n {
-                // SAFETY: `ps[i]` holds `ls[i]` bytes.
-                strs.push(unsafe { opt_slice(ps[i].cast::<u8>(), ls[i] as usize) });
-            }
-            let Some(wire) = serialize_derived_dict(&strs) else {
-                return Ok(());
-            };
-            dict_wires.push(wire);
+        // SAFETY: `dp` is non-null `CDictEnc`.
+        let enc = unsafe { &*dp };
+        let n = enc.n as usize;
+        // SAFETY: `enc.p` and `enc.len` hold `n` entries.
+        let (ps, ls) = unsafe { (opt_slice(enc.p, n), opt_slice(enc.len, n)) };
+        let mut strs = Vec::with_capacity(n);
+        for i in 0..n {
+            // SAFETY: `ps[i]` holds `ls[i]` bytes.
+            strs.push(unsafe { opt_slice(ps[i].cast::<u8>(), ls[i] as usize) });
         }
-        let where_sl = if where_str.is_null() {
-            None
-        } else {
-            // SAFETY: C string valid for call duration.
-            Some(unsafe { CStr::from_ptr(where_str) }.to_bytes())
-        };
-        // SAFETY: `pa` holds `pa_len` bytes.
-        let pa_sl = unsafe { opt_slice(pa.cast::<u8>(), pa_len as usize) };
-        let dw_refs: Vec<&[u8]> = dict_wires.iter().map(Vec::as_slice).collect();
-        // SAFETY: `hdr` non-null.
-        let Some(wire) = assemble_derived_list_wire(unsafe { *hdr }, where_sl, &dw_refs, pa_sl)
-        else {
+        let Some(wire) = serialize_derived_dict(&strs) else {
             return Ok(());
         };
-        // SAFETY: allocates copy in PG MemoryContext and fills `sec_out`.
-        unsafe {
-            (*sec_out).data = pg_dup_slice(&wire)?.cast();
-            (*sec_out).len = wire.len() as u64;
-            *ok_out = true;
-        }
-        Ok(())
-    })
+        dict_wires.push(wire);
+    }
+    let where_sl = if where_str.is_null() {
+        None
+    } else {
+        // SAFETY: C string valid for call duration.
+        Some(unsafe { CStr::from_ptr(where_str) }.to_bytes())
+    };
+    // SAFETY: `pa` holds `pa_len` bytes.
+    let pa_sl = unsafe { opt_slice(pa.cast::<u8>(), pa_len as usize) };
+    let dw_refs: Vec<&[u8]> = dict_wires.iter().map(Vec::as_slice).collect();
+    // SAFETY: `hdr` non-null.
+    let Some(wire) = assemble_derived_list_wire(unsafe { *hdr }, where_sl, &dw_refs, pa_sl) else {
+        return Ok(());
+    };
+    // SAFETY: allocates copy in PG MemoryContext and fills `sec_out`.
+    unsafe {
+        (*sec_out).data = pg_dup_slice(&wire)?.cast();
+        (*sec_out).len = wire.len() as u64;
+        *ok_out = true;
+    }
+    Ok(())
 }
 
 /// Direct C-ABI export replacing `sift_derived_list_assemble` in `hybrid_lookup.c`.
@@ -855,7 +851,7 @@ pub unsafe fn sift_derived_list_assemble(
     let n_out = u16::from_le_bytes([hdr._mid[102], hdr._mid[103]]);
     // SAFETY: `CSiftDerivedListHdr` is 168 bytes `#[repr(C)]`; calls `sift_rs_hyb_derived_list_assemble` via `pg_rs_call`.
     unsafe {
-        crate::f2::storage::common::pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             sift_rs_hyb_derived_list_assemble(
                 (&raw const hdr).cast::<[u8; 168]>(),
                 n_out,
@@ -865,7 +861,6 @@ pub unsafe fn sift_derived_list_assemble(
                 pa_len,
                 sec_out,
                 &mut ok,
-                eb,
             )
         });
     }

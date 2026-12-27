@@ -480,17 +480,18 @@ pub(crate) unsafe fn ref_fetch_try(
             if x.gone {
                 let mut put_out = 0;
                 let _ = unsafe {
-                    sift_rs_wbuf_arena_put(
-                        index,
-                        rr.entry.r#gen,
-                        &x.tid,
-                        x.xmin,
-                        ptr::null(),
-                        ARENA_GONE,
-                        usize::MAX,
-                        &mut put_out,
-                        err,
-                    )
+                    sift_pg_base::guard::run_ffi(err, || {
+                        sift_rs_wbuf_arena_put(
+                            index,
+                            rr.entry.r#gen,
+                            &x.tid,
+                            x.xmin,
+                            ptr::null(),
+                            ARENA_GONE,
+                            usize::MAX,
+                            &mut put_out,
+                        )
+                    })
                 };
             }
             continue;
@@ -510,17 +511,18 @@ pub(crate) unsafe fn ref_fetch_try(
         x.live = true;
         let mut put_out = 0;
         res = unsafe {
-            sift_rs_wbuf_arena_put(
-                index,
-                rr.entry.r#gen,
-                &x.tid,
-                x.xmin,
-                rr.refpay.data.add(x.off).cast(),
-                x.len,
-                usize::MAX,
-                &mut put_out,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_wbuf_arena_put(
+                    index,
+                    rr.entry.r#gen,
+                    &x.tid,
+                    x.xmin,
+                    rr.refpay.data.add(x.off).cast(),
+                    x.len,
+                    usize::MAX,
+                    &mut put_out,
+                )
+            })
         };
         if res != SiftStatus::Ok {
             break;

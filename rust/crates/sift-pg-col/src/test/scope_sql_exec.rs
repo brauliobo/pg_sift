@@ -98,13 +98,12 @@ fn open_heap_of(idx: *mut HostRel, lock: c_int) -> Result<*mut HostRel, SiftErro
 fn dir_read_all(
     rel: *mut HostRel,
 ) -> Result<(*mut c_void, *mut SiftSegEntry, c_int, u64, *mut c_void), SiftError> {
-    let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-        (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-    host_try(|eb| unsafe {
-        sift_cpg_dir_read(
-            rel, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
-        )
-    })?;
+    let (snap, segs, nsegs, ver, meta) = sift_pg_base::guard::host_out(
+        (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut()),
+        |(snap, segs, nsegs, ver, meta), eb| unsafe {
+            sift_cpg_dir_read(rel, snap, segs, nsegs, ver, meta, eb)
+        },
+    )?;
     Ok((snap, segs, nsegs, ver, meta))
 }
 
@@ -140,10 +139,11 @@ pub(super) fn dispatch_scope_test(
             let m = unsafe { sift_cpg_get_attnum(oid, f1t_cstr(fcinfo, 2)?) };
             let k = unsafe { sift_cpg_get_attnum(oid, f1t_cstr(fcinfo, 3)?) };
             let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
-            let (mut vals, mut nul, mut n) = (ptr::null_mut(), ptr::null_mut(), 0);
-            host_try(|eb| unsafe {
-                sift_cpg_arg_i64_array(fcinfo, 4, &mut vals, &mut nul, &mut n, eb)
-            })?;
+
+            let (vals, nul, n) = sift_pg_base::guard::host_out(
+                (ptr::null_mut(), ptr::null_mut(), 0),
+                |(vals, nul, n), eb| unsafe { sift_cpg_arg_i64_array(fcinfo, 4, vals, nul, n, eb) },
+            )?;
             let nu = n.max(0) as usize;
             let mut fk = vec![0i64; nu.max(1)];
             let mut nulls = vec![0u64; nu / 64 + 1];

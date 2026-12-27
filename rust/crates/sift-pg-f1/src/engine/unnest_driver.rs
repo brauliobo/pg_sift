@@ -404,9 +404,8 @@ pub unsafe fn sift_rs_f1_un_cnt_offer(
     let c = unsafe { &mut *arg.cast::<UnCountState>() };
     let pred_ptr = c.pred_ptr;
     let done = c.seg.offer(rd, src, unit, || {
-        let (mut rows, mut ok) = (0u64, false);
-        host_try(|heb| unsafe {
-            sift_cpg_f1rd_seg_elem_count(rd, src, unit, pred_ptr, &mut rows, &mut ok, heb)
+        let (rows, ok) = host_out((0u64, false), |(rows, ok), heb| unsafe {
+            sift_cpg_f1rd_seg_elem_count(rd, src, unit, pred_ptr, rows, ok, heb)
         })?;
         Ok(ok.then_some(rows))
     })?;

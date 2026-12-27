@@ -18,7 +18,6 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::f2::gpu_chunk::SIFT_CELL_F8;
-use crate::ffi_guard;
 use crate::host::types::CGranuleView;
 use crate::host::types::CPartDesc;
 use sift_pg_core::{c_host::sift_host_alloc, c_host::sift_host_free};
@@ -293,8 +292,8 @@ pub unsafe extern "C" fn sift_f2_kll_begin(
 ) -> *mut CSiftF2KllBuild {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
-            sift_rs_f2_kll_begin(cxt, cols, part_gen, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
+            sift_rs_f2_kll_begin(cxt, cols, part_gen, out)
         })
     }
 }
@@ -306,72 +305,69 @@ pub unsafe fn sift_rs_f2_kll_begin(
     cols: *const CSiftF2KllCols,
     part_gen: u64,
     out: *mut *mut CSiftF2KllBuild,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: allocates `SiftF2KllBuild` and `SiftKll` array in `cxt`.
-        let b_ptr = unsafe {
-            sift_host_alloc(
-                cxt,
-                ptr::null_mut(),
-                core::mem::size_of::<CSiftF2KllBuild>(),
-                8,
-                false,
-                &mut eb,
-            )
-        }
-        .cast::<CSiftF2KllBuild>();
-        if b_ptr.is_null() {
-            return Err(SiftError::from_err_buf(
-                SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
-        }
-        // SAFETY: caller guarantees valid `cols`.
-        let c = unsafe { &*cols };
-        let count = c.n.max(1) as usize;
-        // SAFETY: allocates `count` `SiftKll` structs in `cxt`.
-        let sk_ptr = unsafe {
-            sift_host_alloc(
-                cxt,
-                ptr::null_mut(),
-                count * core::mem::size_of::<SiftKll>(),
-                8,
-                false,
-                &mut eb,
-            )
-        }
-        .cast::<SiftKll>();
-        if sk_ptr.is_null() {
-            return Err(SiftError::from_err_buf(
-                SiftStatus::from_u32(eb.status),
-                &eb,
-            ));
-        }
-        // SAFETY: initializes `b_ptr` and seeds each sketch deterministically.
-        unsafe {
-            *b_ptr = CSiftF2KllBuild {
-                cxt,
-                n: c.n,
-                col: c.col.as_ptr(),
-                typid: c.typid.as_ptr(),
-                sk: sk_ptr,
-            };
-            for i in 0..c.n.max(0) as usize {
-                let seed = part_gen
-                    .wrapping_mul(1_000_003)
-                    .wrapping_add(u64::from(c.col[i]));
-                if !sift_kll_init_seeded(sk_ptr.add(i), c.k[i], seed, cxt) {
-                    return Err(SiftError::Invariant {
-                        msg: "sift: sketch parameter k out of range".to_owned(),
-                    });
-                }
+) -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: allocates `SiftF2KllBuild` and `SiftKll` array in `cxt`.
+    let b_ptr = unsafe {
+        sift_host_alloc(
+            cxt,
+            ptr::null_mut(),
+            core::mem::size_of::<CSiftF2KllBuild>(),
+            8,
+            false,
+            &mut eb,
+        )
+    }
+    .cast::<CSiftF2KllBuild>();
+    if b_ptr.is_null() {
+        return Err(SiftError::from_err_buf(
+            SiftStatus::from_u32(eb.status),
+            &eb,
+        ));
+    }
+    // SAFETY: caller guarantees valid `cols`.
+    let c = unsafe { &*cols };
+    let count = c.n.max(1) as usize;
+    // SAFETY: allocates `count` `SiftKll` structs in `cxt`.
+    let sk_ptr = unsafe {
+        sift_host_alloc(
+            cxt,
+            ptr::null_mut(),
+            count * core::mem::size_of::<SiftKll>(),
+            8,
+            false,
+            &mut eb,
+        )
+    }
+    .cast::<SiftKll>();
+    if sk_ptr.is_null() {
+        return Err(SiftError::from_err_buf(
+            SiftStatus::from_u32(eb.status),
+            &eb,
+        ));
+    }
+    // SAFETY: initializes `b_ptr` and seeds each sketch deterministically.
+    unsafe {
+        *b_ptr = CSiftF2KllBuild {
+            cxt,
+            n: c.n,
+            col: c.col.as_ptr(),
+            typid: c.typid.as_ptr(),
+            sk: sk_ptr,
+        };
+        for i in 0..c.n.max(0) as usize {
+            let seed = part_gen
+                .wrapping_mul(1_000_003)
+                .wrapping_add(u64::from(c.col[i]));
+            if !sift_kll_init_seeded(sk_ptr.add(i), c.k[i], seed, cxt) {
+                return Err(SiftError::Invariant {
+                    msg: "sift: sketch parameter k out of range".to_owned(),
+                });
             }
-            *out = b_ptr;
         }
-        Ok(())
-    })
+        *out = b_ptr;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -567,14 +563,15 @@ pub unsafe fn kll_load_impl(
     if !unsafe { sift_r3_kll_part_has_section(part) } {
         return Ok(false);
     }
-    let mut data: *mut u8 = ptr::null_mut();
-    let mut len = 0u64;
-    let mut part_gen = 0u64;
+
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: reads `SEC_KLL` section bytes from `part`.
-    host_try(|eb| unsafe {
-        sift_r3_kll_part_read_section(rel, part, &mut data, &mut len, &mut part_gen, eb)
-    })?;
+    let (data, len, part_gen): (*mut u8, _, _) = sift_pg_base::guard::host_out(
+        (ptr::null_mut(), 0u64, 0u64),
+        |(data, len, part_gen), eb| unsafe {
+            sift_r3_kll_part_read_section(rel, part, data, len, part_gen, eb)
+        },
+    )?;
     // SAFETY: `out` is writable; checks `SEC_KLL` integrity.
     unsafe {
         (*out).data = data;
@@ -651,71 +648,68 @@ pub unsafe fn sift_rs_f2_kll_merge_part(
     part: *const c_void,
     desc: *const CPartDesc,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut sec = CSiftF2KllSec {
-            data: ptr::null_mut(),
-            len: 0,
-        };
-        // SAFETY: `desc` is valid; `ndead` is the `u64` at byte offset 64 (`_rest[0..8]`).
-        let has_dead = unsafe {
-            let r = &(*desc)._rest;
-            u64::from_ne_bytes([r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]]) != 0
-        };
-        let loaded = if !has_dead {
-            // SAFETY: loads `SEC_KLL` if present.
-            unsafe { kll_load_impl(rel, part, &mut sec)? }
-        } else {
-            false
-        };
-        let mut ok = loaded;
-        // SAFETY: `b` is valid.
-        let br = unsafe { &*b };
-        let n = br.n.max(0) as usize;
+) -> Result<(), sift_host::SiftError> {
+    let mut sec = CSiftF2KllSec {
+        data: ptr::null_mut(),
+        len: 0,
+    };
+    // SAFETY: `desc` is valid; `ndead` is the `u64` at byte offset 64 (`_rest[0..8]`).
+    let has_dead = unsafe {
+        let r = &(*desc)._rest;
+        u64::from_ne_bytes([r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]]) != 0
+    };
+    let loaded = if !has_dead {
+        // SAFETY: loads `SEC_KLL` if present.
+        unsafe { kll_load_impl(rel, part, &mut sec)? }
+    } else {
+        false
+    };
+    let mut ok = loaded;
+    // SAFETY: `b` is valid.
+    let br = unsafe { &*b };
+    let n = br.n.max(0) as usize;
+    if ok {
+        // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
+        let cols = unsafe { slice::from_raw_parts(br.col, n) };
+        for &col in cols {
+            let mut blob: *const u8 = ptr::null();
+            let mut len = 0u32;
+            let mut cnt = 0u64;
+            // SAFETY: verifies every requested column exists before merging any.
+            if !unsafe {
+                sift_kll_sec_find(
+                    sec.data,
+                    sec.len,
+                    col,
+                    SIFT_KLL_WHOLE_PART,
+                    &mut blob,
+                    &mut len,
+                    &mut cnt,
+                )
+            } {
+                ok = false;
+                break;
+            }
+        }
         if ok {
-            // SAFETY: caller guarantees pointer is valid and aligned for the slice length.
-            let cols = unsafe { slice::from_raw_parts(br.col, n) };
-            for &col in cols {
-                let mut blob: *const u8 = ptr::null();
-                let mut len = 0u32;
-                let mut cnt = 0u64;
-                // SAFETY: verifies every requested column exists before merging any.
-                if !unsafe {
-                    sift_kll_sec_find(
-                        sec.data,
-                        sec.len,
-                        col,
-                        SIFT_KLL_WHOLE_PART,
-                        &mut blob,
-                        &mut len,
-                        &mut cnt,
-                    )
-                } {
-                    ok = false;
-                    break;
-                }
-            }
-            if ok {
-                for (i, &col) in cols.iter().enumerate() {
-                    // SAFETY: merges verified column sketch into `br.sk[i]`.
-                    if !unsafe { sift_f2_kll_merge_col(&sec, col, br.sk.add(i)) } {
-                        if !sec.data.is_null() {
-                            // SAFETY: frees loaded section before returning error.
-                            unsafe { sift_host_free(sec.data.cast()) };
-                        }
-                        return Err(SiftError::Invariant {
-                            msg: "sift: a quantile sketch checked is missing".to_owned(),
-                        });
+            for (i, &col) in cols.iter().enumerate() {
+                // SAFETY: merges verified column sketch into `br.sk[i]`.
+                if !unsafe { sift_f2_kll_merge_col(&sec, col, br.sk.add(i)) } {
+                    if !sec.data.is_null() {
+                        // SAFETY: frees loaded section before returning error.
+                        unsafe { sift_host_free(sec.data.cast()) };
                     }
+                    return Err(SiftError::Invariant {
+                        msg: "sift: a quantile sketch checked is missing".to_owned(),
+                    });
                 }
             }
         }
-        if loaded && !sec.data.is_null() {
-            // SAFETY: `sec.data` was allocated by `sift_part_read_section`.
-            unsafe { sift_host_free(sec.data.cast()) };
-        }
-        *ok_out = ok;
-        Ok(())
-    })
+    }
+    if loaded && !sec.data.is_null() {
+        // SAFETY: `sec.data` was allocated by `sift_part_read_section`.
+        unsafe { sift_host_free(sec.data.cast()) };
+    }
+    *ok_out = ok;
+    Ok(())
 }

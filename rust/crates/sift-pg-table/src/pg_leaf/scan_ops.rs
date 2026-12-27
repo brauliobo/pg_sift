@@ -102,7 +102,7 @@ pub unsafe fn sc_begin_try(
             ptr::from_mut(&mut rs.delta).cast(),
         )
     }?;
-    host_try(|eb| unsafe { sift_f2_pg_ser_op_try(rel, rs.snap, 0, 2, ptr::null_mut(), eb) })?;
+    unsafe { crate::pg_leaf::serializable_check(rel, rs.snap, 0, 2) }?;
     if (fl & SO_TYPE_ANALYZE) == 0 {
         let mut fg = CSiftF2PgIo {
             p1: ptr::from_mut(&mut rs.fg_t0).cast(),

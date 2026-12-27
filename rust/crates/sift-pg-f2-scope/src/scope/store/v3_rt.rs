@@ -174,26 +174,27 @@ pub(super) unsafe fn v3_scan(
     let (mut nb, mut nruns, mut dp, mut sp, mut dn) = (0u32, 0u32, 0u32, 0u32, 0u32);
     let (mut sr, mut snp) = (0u64, 0u64);
     crate::check_status(unsafe {
-        sift_rs_f2b_v3_scan_plan(
-            pd.as_ptr(),
-            npd as u32,
-            mi.as_ptr(),
-            mr_n as u32,
-            fp,
-            nfp,
-            (old.hdr.flags & SIFT_SMETA_L2_ONLY) != 0,
-            old.hdr.max_part_gen,
-            md,
-            &mut batches,
-            &mut nb,
-            &mut nruns,
-            &mut dp,
-            &mut sp,
-            &mut dn,
-            &mut sr,
-            &mut snp,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_v3_scan_plan(
+                pd.as_ptr(),
+                npd as u32,
+                mi.as_ptr(),
+                mr_n as u32,
+                fp,
+                nfp,
+                (old.hdr.flags & SIFT_SMETA_L2_ONLY) != 0,
+                old.hdr.max_part_gen,
+                md,
+                &mut batches,
+                &mut nb,
+                &mut nruns,
+                &mut dp,
+                &mut sp,
+                &mut dn,
+                &mut sr,
+                &mut snp,
+            )
+        })
     })?;
     let runs = if nruns > 0 {
         let bytes = (nruns as usize) * size_of::<CScopeGenerationRunV3>();

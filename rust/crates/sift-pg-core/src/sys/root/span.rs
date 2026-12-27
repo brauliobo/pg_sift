@@ -6,13 +6,9 @@ use core::ptr;
 
 /// Formats the corruption message for `sift_span_fail` into `out[0..cap]`.
 ///
-/// The C host trampoline calls this before invoking `SIFT_DAMAGE_DATA`, ensuring
-/// zero `longjmp` through Rust stack frames.
-///
 /// # Safety
 /// `what` must be null or a NUL-terminated C string; `out` must be writable for `cap` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_span_fail_msg(
+pub unsafe fn sift_rs_span_fail_msg(
     what: *const c_char,
     need: usize,
     have: usize,

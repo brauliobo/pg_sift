@@ -375,17 +375,18 @@ pub fn dir_read_rs(
         let mut chain: CSiftDirChain = unsafe { core::mem::zeroed() };
         let mut n = 0i32;
         let st = unsafe {
-            sift_rs_f1_dirchain_read(
-                index,
-                root,
-                u64::from(version),
-                0,
-                keys,
-                &mut segs,
-                &mut chain,
-                &mut n,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_f1_dirchain_read(
+                    index,
+                    root,
+                    u64::from(version),
+                    0,
+                    keys,
+                    &mut segs,
+                    &mut chain,
+                    &mut n,
+                )
+            })
         };
         if !st.is_ok() {
             unsafe {

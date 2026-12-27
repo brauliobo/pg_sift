@@ -62,7 +62,11 @@ pub(super) struct ProjBuildSpec {
 
 pub unsafe extern "C" fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
     let mut res: c_int = 0;
-    let _ = unsafe { sift_rs_proj_oid_orderable(typid, &mut res, ptr::null_mut()) };
+    let _ = unsafe {
+        sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+            sift_rs_proj_oid_orderable(typid, &mut res)
+        })
+    };
     if res < 0 {
         let mut r = SiftF2StorReq::default()
             .with_i32s([6, 0])
@@ -160,14 +164,15 @@ unsafe fn derived_proj_spec_inner(
         }
         let mut uniq = true;
         let _ = unsafe {
-            sift_rs_proj_leaves_unique(
-                kl.as_ptr(),
-                spec.nkeys,
-                spec.include.as_ptr(),
-                spec.ninclude,
-                &mut uniq,
-                ptr::null_mut(),
-            )
+            sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+                sift_rs_proj_leaves_unique(
+                    kl.as_ptr(),
+                    spec.nkeys,
+                    spec.include.as_ptr(),
+                    spec.ninclude,
+                    &mut uniq,
+                )
+            })
         };
         if !uniq {
             reason = Some("A projection cannot name a column more than once.".to_owned());
@@ -380,14 +385,9 @@ pub unsafe extern "C" fn sift_rs_proj_reuse_part_cb(
     };
     let mut ok = false;
     let _ = unsafe {
-        sift_rs_proj_part_reusable(
-            !old_ptr.is_null(),
-            source.patched,
-            settled,
-            sparse,
-            &mut ok,
-            ptr::null_mut(),
-        )
+        sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+            sift_rs_proj_part_reusable(!old_ptr.is_null(), source.patched, settled, sparse, &mut ok)
+        })
     };
     ok
 }
@@ -555,23 +555,24 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
         } {
             let pbs = unsafe { &*opaque.cast::<ProjBuildSpec>() };
             let _ = unsafe {
-                sift_rs_proj_merge_lineage_ok(
-                    true,
-                    prev.n,
-                    src.patched,
-                    false,
-                    src.part.ndead,
-                    src.part.col_delta_nblocks,
-                    (lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) != 0,
-                    lin.hdr.nsources,
-                    lin.hdr.out_nrows,
-                    src.part.nrows,
-                    (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0,
-                    pbs.att_bloom,
-                    lin.hdr.folded_att_bloom,
-                    &mut lin_ok,
-                    ptr::null_mut(),
-                )
+                sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+                    sift_rs_proj_merge_lineage_ok(
+                        true,
+                        prev.n,
+                        src.patched,
+                        false,
+                        src.part.ndead,
+                        src.part.col_delta_nblocks,
+                        (lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) != 0,
+                        lin.hdr.nsources,
+                        lin.hdr.out_nrows,
+                        src.part.nrows,
+                        (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0,
+                        pbs.att_bloom,
+                        lin.hdr.folded_att_bloom,
+                        &mut lin_ok,
+                    )
+                })
             };
         }
         if !lin_ok {

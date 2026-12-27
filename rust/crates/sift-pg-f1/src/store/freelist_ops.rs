@@ -115,33 +115,28 @@ pub unsafe fn sift_rs_f1_alloc_extent(
     generation: u64,
     bufs: *mut i32,
     first_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if nblocks == 0 || (!bufs.is_null() && nblocks > MAX_LOCKED_ALLOCATION_BLOCKS) {
-            return Err(invariant_err(format!(
-                "sift: cannot allocate {nblocks} locked blocks"
-            )));
+) -> Result<(), sift_host::SiftError> {
+    if nblocks == 0 || (!bufs.is_null() && nblocks > MAX_LOCKED_ALLOCATION_BLOCKS) {
+        return Err(invariant_err(format!(
+            "sift: cannot allocate {nblocks} locked blocks"
+        )));
+    }
+    let first = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
+        let mut got = 0u32;
+        let first = alloc_blocks_rs(index, metabuf, nblocks, nblocks, &mut got)?;
+        if !bufs.is_null() {
+            crate::guard::host_try(|eb2| {
+                // SAFETY: initializes and logs `nblocks` new pages under SIFT_HOST_TRY.
+                unsafe {
+                    sift_f1c_init_new_pages_try(index, first, nblocks, ptype, generation, bufs, eb2)
+                }
+            })?;
         }
-        let first = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
-            let mut got = 0u32;
-            let first = alloc_blocks_rs(index, metabuf, nblocks, nblocks, &mut got)?;
-            if !bufs.is_null() {
-                crate::guard::host_try(|eb2| {
-                    // SAFETY: initializes and logs `nblocks` new pages under SIFT_HOST_TRY.
-                    unsafe {
-                        sift_f1c_init_new_pages_try(
-                            index, first, nblocks, ptype, generation, bufs, eb2,
-                        )
-                    }
-                })?;
-            }
-            Ok(first)
-        })?;
-        // SAFETY: `first_out` is writable.
-        unsafe { *first_out = first };
-        Ok(())
-    })
+        Ok(first)
+    })?;
+    // SAFETY: `first_out` is writable.
+    unsafe { *first_out = first };
+    Ok(())
 }
 
 /// # Safety
@@ -184,15 +179,12 @@ pub(crate) unsafe fn sift_rs_f1_prepare_free(
     nrelease: i32,
     safexid: u64,
     plan: *mut CFreePlan,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `release` holds `nrelease as usize` readable elements when non-null.
-        let rel_slice = unsafe { crate::guard::opt_slice(release, nrelease as usize) };
-        // SAFETY: `plan` is valid and writable.
-        let p = unsafe { &mut *plan };
-        prepare_free_rs(index, metabuf, rel_slice, safexid, p)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees `release` holds `nrelease as usize` readable elements when non-null.
+    let rel_slice = unsafe { crate::guard::opt_slice(release, nrelease as usize) };
+    // SAFETY: `plan` is valid and writable.
+    let p = unsafe { &mut *plan };
+    prepare_free_rs(index, metabuf, rel_slice, safexid, p)
 }
 
 /// # Safety
@@ -200,24 +192,21 @@ pub(crate) unsafe fn sift_rs_f1_prepare_free(
 pub unsafe fn sift_rs_f1_recycle(
     index: *mut HostRel,
     cleared_out: *mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cleared = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
-            let mut c = read_chain_rs(index, metabuf, 0)?;
-            let raw = c.ext.len();
-            coalesce_exts(&mut c.ext);
-            if c.pages.is_empty() || (c.cleared == 0 && c.ext.len() == raw && c.pages.len() == 1) {
-                Ok(0)
-            } else {
-                let _ = rewrite_chain(index, metabuf, &mut c, false)?;
-                Ok(c.cleared)
-            }
-        })?;
-        // SAFETY: `cleared_out` is writable.
-        unsafe { *cleared_out = cleared };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let cleared = with_locked_meta(index, BUFFER_LOCK_EXCLUSIVE, |metabuf, _, _| {
+        let mut c = read_chain_rs(index, metabuf, 0)?;
+        let raw = c.ext.len();
+        coalesce_exts(&mut c.ext);
+        if c.pages.is_empty() || (c.cleared == 0 && c.ext.len() == raw && c.pages.len() == 1) {
+            Ok(0)
+        } else {
+            let _ = rewrite_chain(index, metabuf, &mut c, false)?;
+            Ok(c.cleared)
+        }
+    })?;
+    // SAFETY: `cleared_out` is writable.
+    unsafe { *cleared_out = cleared };
+    Ok(())
 }
 
 /// # Safety

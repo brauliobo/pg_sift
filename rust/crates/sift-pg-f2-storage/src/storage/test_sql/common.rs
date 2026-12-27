@@ -581,7 +581,11 @@ pub fn part_write_rs(rel: *mut HostRel, input: &CPartIn) -> Result<CSiftPartDesc
     let mut out: CSiftPartDesc = unsafe { zeroed() };
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: `sift_r3_part_write` returns `SiftStatus`.
-    let st = unsafe { sift_r3_part_write(rel, input, (&raw mut out).cast::<CPartDesc>(), &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_r3_part_write(rel, input, (&raw mut out).cast::<CPartDesc>())
+        })
+    };
     check_st(st, &eb)?;
     Ok(out)
 }
@@ -907,14 +911,15 @@ pub fn dv_read_stream_rs(
     // SAFETY: `sift_r3_dv_read_stream` returns `SiftStatus`.
     check_st(
         unsafe {
-            crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_read_stream(
-                rel,
-                (&raw const *d).cast::<CPartDesc>(),
-                rows.as_ptr(),
-                &mut slen,
-                &mut dv,
-                &mut eb,
-            )
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_read_stream(
+                    rel,
+                    (&raw const *d).cast::<CPartDesc>(),
+                    rows.as_ptr(),
+                    &mut slen,
+                    &mut dv,
+                )
+            })
         },
         &eb,
     )?;

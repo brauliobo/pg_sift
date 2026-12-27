@@ -213,25 +213,27 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             unsafe {
                 pg_rs_call(rel, |eb| {
                     if id == 2 {
-                        crate::seg::dict_search_exports::sift_rs_look_match(
-                            a.cast(),
-                            i0 as c_int,
-                            b.cast(),
-                            u0 as c_int,
-                            c.cast(),
-                            &mut o,
-                            eb,
-                        )
+                        sift_pg_base::guard::run_ffi(eb, || {
+                            crate::seg::dict_search_exports::sift_rs_look_match(
+                                a.cast(),
+                                i0 as c_int,
+                                b.cast(),
+                                u0 as c_int,
+                                c.cast(),
+                                &mut o,
+                            )
+                        })
                     } else {
-                        crate::seg::dict_search_exports::sift_rs_look_match_blocks(
-                            a.cast(),
-                            i0 as c_int,
-                            b.cast(),
-                            u0 as c_int,
-                            c.cast(),
-                            &mut o,
-                            eb,
-                        )
+                        sift_pg_base::guard::run_ffi(eb, || {
+                            crate::seg::dict_search_exports::sift_rs_look_match_blocks(
+                                a.cast(),
+                                i0 as c_int,
+                                b.cast(),
+                                u0 as c_int,
+                                c.cast(),
+                                &mut o,
+                            )
+                        })
                     }
                 });
             }
@@ -243,22 +245,24 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             unsafe {
                 pg_rs_call(rel, |eb| {
                     if id == 4 {
-                        crate::seg::dict_search_exports::sift_rs_look_str(
-                            a.cast(),
-                            u0 as u32,
-                            c.cast(),
-                            &mut o,
-                            eb,
-                        )
+                        sift_pg_base::guard::run_ffi(eb, || {
+                            crate::seg::dict_search_exports::sift_rs_look_str(
+                                a.cast(),
+                                u0 as u32,
+                                c.cast(),
+                                &mut o,
+                            )
+                        })
                     } else {
-                        crate::seg::dict_exports::sift_rs_lazy_get(
-                            a,
-                            u0 as u32,
-                            c.cast(),
-                            b.cast_mut().cast(),
-                            &mut o,
-                            eb,
-                        )
+                        sift_pg_base::guard::run_ffi(eb, || {
+                            crate::seg::dict_exports::sift_rs_lazy_get(
+                                a,
+                                u0 as u32,
+                                c.cast(),
+                                b.cast_mut().cast(),
+                                &mut o,
+                            )
+                        })
                     }
                 });
             }
@@ -270,24 +274,26 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                 seg_rs_call(a.cast(), |eb| {
                     if id == 6 {
                         let mut b_out = false;
-                        let s = crate::seg::probe::sift_rs_probe_ok(
-                            a.cast_mut().cast(),
-                            b.cast_mut().cast(),
-                            i0 as c_int,
-                            &mut b_out,
-                            eb,
-                        );
+                        let s = sift_pg_base::guard::run_ffi(eb, || {
+                            crate::seg::probe::sift_rs_probe_ok(
+                                a.cast_mut().cast(),
+                                b.cast_mut().cast(),
+                                i0 as c_int,
+                                &mut b_out,
+                            )
+                        });
                         o_u64 = u64::from(b_out);
                         s
                     } else {
                         let mut p_out: *mut c_void = ptr::null_mut();
-                        let s = crate::seg::probe::sift_rs_probe_open(
-                            a.cast_mut().cast(),
-                            b.cast_mut().cast(),
-                            i0 as c_int,
-                            &mut p_out,
-                            eb,
-                        );
+                        let s = sift_pg_base::guard::run_ffi(eb, || {
+                            crate::seg::probe::sift_rs_probe_open(
+                                a.cast_mut().cast(),
+                                b.cast_mut().cast(),
+                                i0 as c_int,
+                                &mut p_out,
+                            )
+                        });
                         o_u64 = p_out as usize as u64;
                         s
                     }
@@ -374,6 +380,12 @@ pub(crate) unsafe fn sift_r3_mem_pressure(t: *mut SiftMemTrackerC, exact: bool) 
     unsafe { crate::host::sift_mem_pressure(t.cast(), exact) }
 }
 
+pub(crate) unsafe fn mem_assert_within(
+    t: *mut SiftMemTrackerC,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::host_try(|err| unsafe { sift_r3_mem_assert_within(t, err) })
+}
+
 pub(crate) unsafe fn sift_r3_mem_assert_within(
     t: *mut SiftMemTrackerC,
     err: *mut SiftErrBuf,
@@ -397,10 +409,8 @@ pub(crate) unsafe fn sift_r3_sw_write(
     sw: *mut c_void,
     data: *const c_void,
     len: usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: direct Rust `sift_rs_r3_sw_write`.
-    unsafe { sift_rs_r3_sw_write(sw.cast(), data, len, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|err| unsafe { sift_rs_r3_sw_write(sw.cast(), data, len, err) })
 }
 
 pub(crate) unsafe fn sift_r3_sw_write_file(

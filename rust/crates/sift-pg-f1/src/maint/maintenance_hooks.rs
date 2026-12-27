@@ -22,7 +22,7 @@ use crate::keycols::report::sift_rs_col_pagg_rewrite;
 use crate::leaf::maintenance_callbacks::seg_set_xstamp_entry;
 use crate::leaf::segment_callbacks::{
     sift_r3_dir_segs, sift_r3_dir_segs_raw_ptr, sift_r3_sw_begin, sift_r3_sw_finish,
-    sift_r3_sw_write, sift_r3_wt_write_seghdr,
+    sift_r3_wt_write_seghdr,
 };
 use crate::maint::dv_net_orch::{
     sift_rs_dv_settle_free, sift_rs_dv_settle_new, sift_rs_net_split_extents,
@@ -410,7 +410,7 @@ pub(crate) unsafe fn col_net_write_rs(
     let mut sw = ptr::null_mut();
     crate::try_status!(unsafe { sift_r3_sw_begin(wt, (*entry).seg_gen, &mut sw, eb) });
     crate::try_status!(unsafe {
-        sift_r3_sw_write(sw, (*net).data.cast(), (*net).len as usize, eb)
+        crate::host::sift_rs_r3_sw_write(sw.cast(), (*net).data.cast(), (*net).len as usize, eb)
     });
     let (mut nadd, mut add) = (0, ptr::null_mut());
     crate::try_status!(unsafe { sift_r3_sw_finish(sw, &mut nadd, &mut add, eb) });
@@ -666,8 +666,11 @@ pub(super) unsafe fn rebaseline_step_rs(
                         return st;
                     }
                     let mut rable = false;
-                    let _ =
-                        unsafe { sift_rs_col_track_rearmable(index.cast(), heap, &mut rable, eb) };
+                    let _ = unsafe {
+                        sift_pg_base::guard::run_ffi(eb, || {
+                            sift_rs_col_track_rearmable(index.cast(), heap, &mut rable)
+                        })
+                    };
                     let mut done = false;
                     if rable {
                         let (_, lkc) = unsafe {
@@ -680,7 +683,9 @@ pub(super) unsafe fn rebaseline_step_rs(
                         if lkc != 0 {
                             let _ = unsafe { pg::raw::active_snapshot_set(false, eb) };
                             let _ = unsafe {
-                                sift_rs_col_track_rearm(index.cast(), heap, &mut rearmed, eb)
+                                sift_pg_base::guard::run_ffi(eb, || {
+                                    sift_rs_col_track_rearm(index.cast(), heap, &mut rearmed)
+                                })
                             };
                             done = rearmed;
                             let _ = unsafe { pg::raw::pop_active_snapshot(eb) }.0;

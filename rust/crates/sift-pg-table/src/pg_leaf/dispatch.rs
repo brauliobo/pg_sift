@@ -57,8 +57,7 @@ use crate::types::{
 };
 use sift_pg_base::abi::consts::MAX_BLOCK_NUMBER;
 use sift_pg_base::c_host::{
-    sift_host_alloc, sift_host_buffile_close, sift_host_buffile_create_temp,
-    sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_buffile_write, sift_host_free,
+    sift_host_alloc, sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_free,
     sift_host_hash_bytes, sift_host_hash_bytes_ext,
 };
 use sift_pg_base::guard::host_try;
@@ -438,15 +437,19 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             Ok(())
         }
         26 => {
-            host_try(|eb| unsafe { sift_host_buffile_seek(io.p1.cast(), 0, io.u0 as i64, 0, eb) })?;
+            unsafe { sift_pg_base::c_host::buffile_seek(io.p1.cast(), 0, io.u0 as i64, 0) }?;
             if io.b0 {
-                host_try(|eb| unsafe {
-                    sift_host_buffile_write(io.p1.cast(), io.cp0.cast(), io.u1 as usize, eb)
-                })
+                unsafe {
+                    sift_pg_base::c_host::buffile_write(io.p1.cast(), io.cp0.cast(), io.u1 as usize)
+                }
             } else {
-                host_try(|eb| unsafe {
-                    sift_host_buffile_read_exact(io.p1.cast(), io.p2.cast(), io.u1 as usize, eb)
-                })
+                unsafe {
+                    sift_pg_base::c_host::buffile_read_exact(
+                        io.p1.cast(),
+                        io.p2.cast(),
+                        io.u1 as usize,
+                    )
+                }
             }
         }
         27 => {

@@ -19,7 +19,6 @@ use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, C
 use crate::f2::storage::common::{corrupt_err, err_from_buf};
 use crate::f2::storage::compact::dict::CDictEnc;
 use crate::f2::storage::part::prune::{CF2KeySet, sift_f2_nan_passes};
-use crate::ffi_guard;
 
 use crate::abi::consts::SIFT_KEY_BYTES_MAX;
 use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;

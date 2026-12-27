@@ -140,20 +140,17 @@ pub(crate) unsafe fn sift_r3_cc_blob_open(
     nvals: u32,
     whole: *mut u32,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut w = 0u32;
-        let cc = cc_blob_open_impl(p, avail, nvals, Some(&mut w))?;
-        // SAFETY: `out` is valid; `whole` is optional.
-        unsafe {
-            if !whole.is_null() {
-                *whole = w;
-            }
-            *out = cc;
+) -> Result<(), sift_host::SiftError> {
+    let mut w = 0u32;
+    let cc = cc_blob_open_impl(p, avail, nvals, Some(&mut w))?;
+    // SAFETY: `out` is valid; `whole` is optional.
+    unsafe {
+        if !whole.is_null() {
+            *whole = w;
         }
-        Ok(())
-    })
+        *out = cc;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -188,12 +185,9 @@ pub(crate) unsafe fn sift_r3_chunk_ints_sel(
     idx: *const u32,
     m: c_int,
     out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid chunk, indices, and output buffer.
-        chunk_ints_sel_impl(unsafe { &*c }, idx, m, out)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid chunk, indices, and output buffer.
+    chunk_ints_sel_impl(unsafe { &*c }, idx, m, out)
 }
 
 /// # Safety
@@ -262,12 +256,9 @@ pub(crate) unsafe fn sift_r3_chunk_fixed16_sel(
     n: c_int,
     p: *mut *const c_char,
     len: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid chunk, indices, and output pointers.
-        chunk_fixed16_sel_impl(unsafe { &*c }, idx, n, p, len)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid chunk, indices, and output pointers.
+    chunk_fixed16_sel_impl(unsafe { &*c }, idx, n, p, len)
 }
 
 /// # Safety
@@ -277,12 +268,9 @@ pub(crate) unsafe fn sift_r3_chunk_str_one(
     k: c_int,
     p: *mut *const c_char,
     len: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid chunk and output pointers.
-        chunk_str_one_impl(unsafe { &*c }, k, p, len)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid chunk and output pointers.
+    chunk_str_one_impl(unsafe { &*c }, k, p, len)
 }
 
 // ---- Arena worker wrappers replacing `src/col/granule/dec_a.c` (zero setjmp/longjmp!) ----

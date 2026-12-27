@@ -455,52 +455,41 @@ pub unsafe fn sift_r3_dv_write(
     part_id: u32,
     desc: *mut CPartDesc,
     out_ext: &mut CExtent,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let mut hz = unsafe { core::mem::zeroed::<CDvHorizon>() };
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let st = unsafe { sift_r3_dv_horizon_open_try(&mut hz, &mut eb) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let (bytes, len32) = serialize_dv(unsafe { &*dv }, ptr::null(), &hz.ops)?;
+    let stream = CDvStream {
+        bytes,
+        len: len32,
+        _pad: 0,
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut hz = unsafe { core::mem::zeroed::<CDvHorizon>() };
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let st = unsafe { sift_r3_dv_horizon_open_try(&mut hz, &mut eb) };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let (bytes, len32) = serialize_dv(unsafe { &*dv }, ptr::null(), &hz.ops)?;
-        let stream = CDvStream {
-            bytes,
-            len: len32,
-            _pad: 0,
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            dv_gen: unsafe { (*dv).dv_gen },
+        dv_gen: unsafe { (*dv).dv_gen },
+    };
+    let mut dp = desc;
+    let mut eb2 = SiftErrBuf::zeroed();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let st2 = unsafe {
+        sift_r3_dv_write_streams_try(rel, part_id, &stream, &mut dp, 1, ptr::null_mut(), &mut eb2)
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { scope_free(bytes.cast()) };
+    if st2 != SiftStatus::Ok {
+        return Err(err_from_buf(st2, &eb2));
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *out_ext = CExtent {
+            start: *desc_u32_mut(desc, DESC_DV_BLK_OFF),
+            nblocks: *desc_u32_mut(desc, DESC_DV_NBLOCKS_OFF),
         };
-        let mut dp = desc;
-        let mut eb2 = SiftErrBuf::zeroed();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let st2 = unsafe {
-            sift_r3_dv_write_streams_try(
-                rel,
-                part_id,
-                &stream,
-                &mut dp,
-                1,
-                ptr::null_mut(),
-                &mut eb2,
-            )
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { scope_free(bytes.cast()) };
-        if st2 != SiftStatus::Ok {
-            return Err(err_from_buf(st2, &eb2));
-        }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *out_ext = CExtent {
-                start: *desc_u32_mut(desc, DESC_DV_BLK_OFF),
-                nblocks: *desc_u32_mut(desc, DESC_DV_NBLOCKS_OFF),
-            };
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }

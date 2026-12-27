@@ -262,7 +262,6 @@ struct ScopeChunkReader
 };
 
 extern void sift_scope_cow_key(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key);
-extern void sift_scope_cow_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst);
 
 static inline uint32
 sift_scope_extent_slot(uint64 off)
@@ -274,7 +273,6 @@ sift_scope_extent_slot(uint64 off)
 extern uint32 sift_scope_root_read(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec,
 								  ScopeChunkExtent **out, uint32 *count);
 extern SiftPart *sift_scope_extent_open(Relation rel, const ScopeChunkExtent *ext);
-extern void sift_scope_extent_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst);
 #endif
 
 #ifdef SIFT_TESTING
@@ -313,30 +311,6 @@ typedef struct SiftScopeChunkStats
 
 extern SiftScopeChunkStats sift_f2_scope_chunk_stats;
 #endif
-
-static inline void
-sift_scope_ctree_packed_read(ScopeChunkReader *r, uint64 off, uint64 len, void *dst)
-{
-#if defined(SIFT_TESTING) && !defined(PGSHIM_H)
-	if (len > 0)
-	{
-		const uint64 lo = (off & SIFT_SCOPE_EXTENT_BIT) ? (uint64) (uint32) off : off + r->root_prefix;
-
-		sift_f2_scope_chunk_stats.packed_read_blocks += (int64) ((lo + len - 1) / BLCKSZ - lo / BLCKSZ + 1);
-	}
-#endif
-#ifndef PGSHIM_H
-	if (off & SIFT_SCOPE_EXTENT_BIT)
-	{
-		sift_scope_extent_read(r, off, len, dst);
-		return;
-	}
-#endif
-	if (r->cow != NULL)
-		sift_scope_cow_read(r, off, len, dst);
-	else
-		sift_part_read_section_bytes(r->rel, r->part, r->sec, off + r->root_prefix, len, dst);
-}
 
 static inline ScopeHotSubKey
 sift_scope_sub_key(const ScopeChunkReader *r, uint64 off, uint64 len, uint32 stream, uint32 sub)

@@ -5,8 +5,6 @@ use crate::seg::seg_core::seg_read_impl;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::common::align8;
 use crate::seg::gorder_sub::{
     cseg_gorder_has_impl, cseg_gorder_str_impl, gorder_group_view, plain_get, plain_leaf,
@@ -37,16 +35,12 @@ pub unsafe fn sift_rs_cseg_gorder_collation(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let cid =
-            unsafe { seg_gord_leaf_impl(seg, col)? }.map_or(0, |g| unsafe { (*g).hdr.collid });
-        // SAFETY: `out` is valid.
-        unsafe { *out = cid };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid.
+    let cid = unsafe { seg_gord_leaf_impl(seg, col)? }.map_or(0, |g| unsafe { (*g).hdr.collid });
+    // SAFETY: `out` is valid.
+    unsafe { *out = cid };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_str`.
@@ -59,15 +53,12 @@ pub unsafe fn sift_rs_cseg_gorder_str(
     r: u32,
     len: *mut u32,
     out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `len` are valid.
-        let p = unsafe { cseg_gorder_str_impl(seg, col, r, &mut *len)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = p };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` and `len` are valid.
+    let p = unsafe { cseg_gorder_str_impl(seg, col, r, &mut *len)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = p };
+    Ok(())
 }
 
 /// # Safety
@@ -124,15 +115,12 @@ pub unsafe fn sift_rs_cseg_gorder_has(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let ok = unsafe { cseg_gorder_has_impl(seg, col)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid.
+    let ok = unsafe { cseg_gorder_has_impl(seg, col)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = ok };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_grouped_by`.
@@ -144,15 +132,12 @@ pub unsafe fn sift_rs_cseg_gorder_grouped_by(
     col: c_int,
     gcol: c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let ok = unsafe { gorder_group_view(seg, col, gcol)? } >= 0;
-        // SAFETY: `out` is valid.
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid.
+    let ok = unsafe { gorder_group_view(seg, col, gcol)? } >= 0;
+    // SAFETY: `out` is valid.
+    unsafe { *out = ok };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_tids_group`.
@@ -170,41 +155,38 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group(
     tids: *mut *mut u64,
     ntids: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: finds grouped slot.
-        let slot = unsafe { gorder_group_view(seg, col, gcol)? };
-        if slot < 0 {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: allocates `SiftCGOrdBufC` on heap (25 KB) to keep stack frame small.
-        let mut memo = Box::new(unsafe { core::mem::zeroed::<SiftCGOrdBufC>() });
-        memo.at = u32::MAX;
-        let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
-        // SAFETY: gets group entry range.
-        unsafe { sift_r3_cseg_gorder_range(seg, slot, group, &mut vs, &mut ve, &mut ns, &mut ne) }?;
-        let (mut a, mut b) = (0u32, 0u32);
-        if lo <= hi && vs < ve {
-            // SAFETY: seeks lower and upper bounds inside group run.
-            unsafe { sift_r3_seg_gord_seek(seg, slot, vs, ve, lo, false, &mut *memo, &mut a) }?;
-            // SAFETY: seeks upper bound.
-            unsafe { sift_r3_seg_gord_seek(seg, slot, a, ve, hi, true, &mut *memo, &mut b) }?;
-        }
-        if b - a > limit {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: reads addresses into sorted output array.
-        unsafe {
-            emit_sorted_tids((b - a) as usize, tids, ntids, out, |t, n| {
-                sift_r3_seg_gord_addrs(seg, slot, a, b, &mut *memo, t, n)
-            })
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: finds grouped slot.
+    let slot = unsafe { gorder_group_view(seg, col, gcol)? };
+    if slot < 0 {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: allocates `SiftCGOrdBufC` on heap (25 KB) to keep stack frame small.
+    let mut memo = Box::new(unsafe { core::mem::zeroed::<SiftCGOrdBufC>() });
+    memo.at = u32::MAX;
+    let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
+    // SAFETY: gets group entry range.
+    unsafe { sift_r3_cseg_gorder_range(seg, slot, group, &mut vs, &mut ve, &mut ns, &mut ne) }?;
+    let (mut a, mut b) = (0u32, 0u32);
+    if lo <= hi && vs < ve {
+        // SAFETY: seeks lower and upper bounds inside group run.
+        unsafe { sift_r3_seg_gord_seek(seg, slot, vs, ve, lo, false, &mut *memo, &mut a) }?;
+        // SAFETY: seeks upper bound.
+        unsafe { sift_r3_seg_gord_seek(seg, slot, a, ve, hi, true, &mut *memo, &mut b) }?;
+    }
+    if b - a > limit {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: reads addresses into sorted output array.
+    unsafe {
+        emit_sorted_tids((b - a) as usize, tids, ntids, out, |t, n| {
+            sift_r3_seg_gord_addrs(seg, slot, a, b, &mut *memo, t, n)
+        })
+    }
 }
 
 unsafe fn find_group_slot(
@@ -260,51 +242,44 @@ pub unsafe fn sift_rs_cseg_gorder_tids_groups(
     tids: *mut *mut u64,
     ntids: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: finds a leaf grouped by `gcol`.
-        let slot = unsafe { find_group_slot(seg, gcol)? };
-        if slot < 0 {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: finds a leaf grouped by `gcol`.
+    let slot = unsafe { find_group_slot(seg, gcol)? };
+    if slot < 0 {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    let mut total = 0u32;
+    for k in 0..(nset as usize) {
+        let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
+        // SAFETY: `k < nset`.
+        let gv = unsafe { *set.add(k) };
+        // SAFETY: queries group span.
+        unsafe { sift_r3_cseg_gorder_range(seg, slot, gv, &mut vs, &mut ve, &mut ns, &mut ne) }?;
+        total += (ve - vs) + (ne - ns);
+        if total > limit {
             // SAFETY: `out` is valid.
             unsafe { *out = false };
             return Ok(());
         }
-        let mut total = 0u32;
-        for k in 0..(nset as usize) {
-            let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
-            // SAFETY: `k < nset`.
-            let gv = unsafe { *set.add(k) };
-            // SAFETY: queries group span.
-            unsafe {
-                sift_r3_cseg_gorder_range(seg, slot, gv, &mut vs, &mut ve, &mut ns, &mut ne)
-            }?;
-            total += (ve - vs) + (ne - ns);
-            if total > limit {
-                // SAFETY: `out` is valid.
-                unsafe { *out = false };
-                return Ok(());
+    }
+    // SAFETY: allocates `SiftCGOrdBufC` on heap.
+    let mut memo = Box::new(unsafe { core::mem::zeroed::<SiftCGOrdBufC>() });
+    memo.at = u32::MAX;
+    // SAFETY: reads value and null addresses for all groups in `set`.
+    unsafe {
+        emit_sorted_tids(total as usize, tids, ntids, out, |t, n| {
+            for k in 0..(nset as usize) {
+                let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
+                let gv = *set.add(k);
+                { sift_r3_cseg_gorder_range(seg, slot, gv, &mut vs, &mut ve, &mut ns, &mut ne) }?;
+                sift_r3_seg_gord_addrs(seg, slot, vs, ve, &mut *memo, t, n)?;
+                sift_r3_seg_gord_addrs(seg, slot, ns, ne, &mut *memo, t, n)?;
             }
-        }
-        // SAFETY: allocates `SiftCGOrdBufC` on heap.
-        let mut memo = Box::new(unsafe { core::mem::zeroed::<SiftCGOrdBufC>() });
-        memo.at = u32::MAX;
-        // SAFETY: reads value and null addresses for all groups in `set`.
-        unsafe {
-            emit_sorted_tids(total as usize, tids, ntids, out, |t, n| {
-                for k in 0..(nset as usize) {
-                    let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
-                    let gv = *set.add(k);
-                    {
-                        sift_r3_cseg_gorder_range(seg, slot, gv, &mut vs, &mut ve, &mut ns, &mut ne)
-                    }?;
-                    sift_r3_seg_gord_addrs(seg, slot, vs, ve, &mut *memo, t, n)?;
-                    sift_r3_seg_gord_addrs(seg, slot, ns, ne, &mut *memo, t, n)?;
-                }
-                Ok(())
-            })
-        }
-    })
+            Ok(())
+        })
+    }
 }
 
 /// FFI entrypoint for `sift_cseg_gorder_tids_group_range`.
@@ -320,92 +295,76 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group_range(
     tids: *mut *mut u64,
     ntids: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: finds a leaf grouped by `gcol`.
-        let slot = unsafe { find_group_slot(seg, gcol)? };
-        if slot < 0 {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: reads group count.
-        let end = sift_pg_base::guard::result_out(0u32, |output| unsafe {
-            sift_r3_cseg_gorder_ngroups(seg, slot, output)
-        })?;
-        let mut a = 0u32;
-        let mut b = end;
-        while a < b {
-            let mid = a + (b - a) / 2;
-            let (mut gv, mut x1, mut x2, mut x3, mut x4) = (0i64, 0u32, 0u32, 0u32, 0u32);
-            // SAFETY: reads group value at `mid`.
-            unsafe {
-                cseg_gorder_group_at_impl(
-                    seg, slot, mid, &mut gv, &mut x1, &mut x2, &mut x3, &mut x4,
-                )
-            }?;
-            if gv < lo {
-                a = mid + 1;
-            } else {
-                b = mid;
-            }
-        }
-        let mut hi_b = end;
-        b = a;
-        while b < hi_b {
-            let mid = b + (hi_b - b) / 2;
-            let (mut gv, mut x1, mut x2, mut x3, mut x4) = (0i64, 0u32, 0u32, 0u32, 0u32);
-            // SAFETY: reads group value at `mid`.
-            unsafe {
-                cseg_gorder_group_at_impl(
-                    seg, slot, mid, &mut gv, &mut x1, &mut x2, &mut x3, &mut x4,
-                )
-            }?;
-            if gv <= hi {
-                b = mid + 1;
-            } else {
-                hi_b = mid;
-            }
-        }
-        let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
-        if a < b {
-            let (mut g, mut x, mut y) = (0i64, 0u32, 0u32);
-            // SAFETY: gets start of range from group `a`.
-            unsafe {
-                cseg_gorder_group_at_impl(seg, slot, a, &mut g, &mut vs, &mut x, &mut ns, &mut y)
-            }?;
-            // SAFETY: gets end of range from group `b - 1`.
-            unsafe {
-                cseg_gorder_group_at_impl(
-                    seg,
-                    slot,
-                    b - 1,
-                    &mut g,
-                    &mut x,
-                    &mut ve,
-                    &mut y,
-                    &mut ne,
-                )
-            }?;
-        }
-        let total = (ve - vs) + (ne - ns);
-        if total > limit {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: allocates `SiftCGOrdBufC` on heap.
-        let mut memo = Box::new(unsafe { core::mem::zeroed::<SiftCGOrdBufC>() });
-        memo.at = u32::MAX;
-        // SAFETY: reads value and null addresses into sorted output array.
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: finds a leaf grouped by `gcol`.
+    let slot = unsafe { find_group_slot(seg, gcol)? };
+    if slot < 0 {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: reads group count.
+    let end = sift_pg_base::guard::result_out(0u32, |output| unsafe {
+        sift_r3_cseg_gorder_ngroups(seg, slot, output)
+    })?;
+    let mut a = 0u32;
+    let mut b = end;
+    while a < b {
+        let mid = a + (b - a) / 2;
+        let (mut gv, mut x1, mut x2, mut x3, mut x4) = (0i64, 0u32, 0u32, 0u32, 0u32);
+        // SAFETY: reads group value at `mid`.
         unsafe {
-            emit_sorted_tids(total as usize, tids, ntids, out, |t, n| {
-                sift_r3_seg_gord_addrs(seg, slot, vs, ve, &mut *memo, t, n)?;
-                sift_r3_seg_gord_addrs(seg, slot, ns, ne, &mut *memo, t, n)
-            })
+            cseg_gorder_group_at_impl(seg, slot, mid, &mut gv, &mut x1, &mut x2, &mut x3, &mut x4)
+        }?;
+        if gv < lo {
+            a = mid + 1;
+        } else {
+            b = mid;
         }
-    })
+    }
+    let mut hi_b = end;
+    b = a;
+    while b < hi_b {
+        let mid = b + (hi_b - b) / 2;
+        let (mut gv, mut x1, mut x2, mut x3, mut x4) = (0i64, 0u32, 0u32, 0u32, 0u32);
+        // SAFETY: reads group value at `mid`.
+        unsafe {
+            cseg_gorder_group_at_impl(seg, slot, mid, &mut gv, &mut x1, &mut x2, &mut x3, &mut x4)
+        }?;
+        if gv <= hi {
+            b = mid + 1;
+        } else {
+            hi_b = mid;
+        }
+    }
+    let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
+    if a < b {
+        let (mut g, mut x, mut y) = (0i64, 0u32, 0u32);
+        // SAFETY: gets start of range from group `a`.
+        unsafe {
+            cseg_gorder_group_at_impl(seg, slot, a, &mut g, &mut vs, &mut x, &mut ns, &mut y)
+        }?;
+        // SAFETY: gets end of range from group `b - 1`.
+        unsafe {
+            cseg_gorder_group_at_impl(seg, slot, b - 1, &mut g, &mut x, &mut ve, &mut y, &mut ne)
+        }?;
+    }
+    let total = (ve - vs) + (ne - ns);
+    if total > limit {
+        // SAFETY: `out` is valid.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: allocates `SiftCGOrdBufC` on heap.
+    let mut memo = Box::new(unsafe { core::mem::zeroed::<SiftCGOrdBufC>() });
+    memo.at = u32::MAX;
+    // SAFETY: reads value and null addresses into sorted output array.
+    unsafe {
+        emit_sorted_tids(total as usize, tids, ntids, out, |t, n| {
+            sift_r3_seg_gord_addrs(seg, slot, vs, ve, &mut *memo, t, n)?;
+            sift_r3_seg_gord_addrs(seg, slot, ns, ne, &mut *memo, t, n)
+        })
+    }
 }
 
 /// # Safety

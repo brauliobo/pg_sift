@@ -224,48 +224,45 @@ pub(crate) unsafe fn sift_rs_f1_blocks_to_extents(
     header: u32,
     n_out: *mut i32,
     ext_out: *mut *mut CSiftExtent,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut v: Vec<u32> = Vec::with_capacity((nb.max(0) as usize) + 1);
-        if nb > 0 && !blks.is_null() {
-            // SAFETY: `blks` holds `nb` block numbers.
-            v.extend_from_slice(unsafe { slice::from_raw_parts(blks, nb as usize) });
+) -> Result<(), sift_host::SiftError> {
+    let mut v: Vec<u32> = Vec::with_capacity((nb.max(0) as usize) + 1);
+    if nb > 0 && !blks.is_null() {
+        // SAFETY: `blks` holds `nb` block numbers.
+        v.extend_from_slice(unsafe { slice::from_raw_parts(blks, nb as usize) });
+    }
+    v.push(header);
+    // SAFETY: frees caller's `blks` (matches C contract of `sift_blocks_to_extents`).
+    unsafe { pg_free(blks.cast::<c_void>()) };
+    v.sort_unstable();
+    let mut exts: Vec<CSiftExtent> = Vec::with_capacity(v.len());
+    for blk in v {
+        if let Some(last) = exts.last_mut()
+            && last.start + last.nblocks == blk
+        {
+            last.nblocks += 1;
+        } else {
+            exts.push(CSiftExtent {
+                start: blk,
+                nblocks: 1,
+            });
         }
-        v.push(header);
-        // SAFETY: frees caller's `blks` (matches C contract of `sift_blocks_to_extents`).
-        unsafe { pg_free(blks.cast::<c_void>()) };
-        v.sort_unstable();
-        let mut exts: Vec<CSiftExtent> = Vec::with_capacity(v.len());
-        for blk in v {
-            if let Some(last) = exts.last_mut()
-                && last.start + last.nblocks == blk
-            {
-                last.nblocks += 1;
-            } else {
-                exts.push(CSiftExtent {
-                    start: blk,
-                    nblocks: 1,
-                });
-            }
-        }
-        // SAFETY: allocates output array in CurrentMemoryContext.
-        let out_p = unsafe {
-            pg_alloc(
-                ptr::null_mut(),
-                exts.len().max(1) * size_of::<CSiftExtent>(),
-                false,
-            )
-        }?
-        .cast::<CSiftExtent>();
-        unsafe { sift_pg_base::guard::write_slice(out_p, exts.as_ref()) };
-        // SAFETY: output pointers are writable.
-        unsafe {
-            *n_out = exts.len() as i32;
-            *ext_out = out_p;
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: allocates output array in CurrentMemoryContext.
+    let out_p = unsafe {
+        pg_alloc(
+            ptr::null_mut(),
+            exts.len().max(1) * size_of::<CSiftExtent>(),
+            false,
+        )
+    }?
+    .cast::<CSiftExtent>();
+    unsafe { sift_pg_base::guard::write_slice(out_p, exts.as_ref()) };
+    // SAFETY: output pointers are writable.
+    unsafe {
+        *n_out = exts.len() as i32;
+        *ext_out = out_p;
+    }
+    Ok(())
 }
 
 fn lane_step(index: *mut HostRel, generation: u64, steps: &mut u32) -> Result<(), SiftError> {

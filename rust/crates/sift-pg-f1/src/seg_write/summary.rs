@@ -18,7 +18,7 @@ use crate::abi::bm::{
     sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_switch,
     sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
-use crate::common::{align8, check_host_st, zero_si};
+use crate::common::{align8, zero_si};
 use crate::core::{
     SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_OVERFLOW, SIFT_PAGEMASK_WORDS, SiftCZoneC,
     f1_limit,
@@ -151,15 +151,9 @@ unsafe fn write_dir_and_si(
         // SAFETY: aligns stream to 8 bytes.
         unsafe { segw_sw_pad8(sw)? };
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: writes directory bytes.
-        unsafe { sift_r3_sw_write(sw, dir.cast(), dir_bytes, eb) }
-    })?;
+    unsafe { sift_r3_sw_write(sw, dir.cast(), dir_bytes) }?;
     if write_empty_data || si.len > 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: writes StringInfo payload bytes.
-            unsafe { sift_r3_sw_write(sw, si.data.cast(), si.len as usize, eb) }
-        })?;
+        unsafe { sift_r3_sw_write(sw, si.data.cast(), si.len as usize) }?;
     }
     Ok(())
 }
@@ -437,22 +431,15 @@ unsafe fn write_blobs(
         let a = unsafe { &*acc.add(rec.leaf as usize) };
         // SAFETY: pads and writes offset directory and blobs.
         unsafe { segw_sw_pad8(w.sw) }?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            unsafe {
-                sift_r3_sw_write(
-                    w.sw,
-                    a.off.cast(),
-                    ((w.nsb as usize) + 1) * size_of::<u64>(),
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            sift_r3_sw_write(
+                w.sw,
+                a.off.cast(),
+                ((w.nsb as usize) + 1) * size_of::<u64>(),
+            )
+        }?;
         if a.blobs.len > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: pointers and bounds validated by segment writer invariants.
-                unsafe { sift_r3_sw_write(w.sw, a.blobs.data.cast(), a.blobs.len as usize, eb) }
-            })?;
+            unsafe { sift_r3_sw_write(w.sw, a.blobs.data.cast(), a.blobs.len as usize) }?;
         }
     }
     // SAFETY: final 8-byte alignment.
@@ -554,7 +541,6 @@ unsafe fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
 
     // SAFETY: writes PaggHeader mirrored.
     unsafe { segw_write_mirrored(w, MirrorPrio::Pagg, &hbuf) }?;
-    let mut eb = SiftErrBuf::zeroed();
     let lb_sz = lagg_block_size(nsb);
     let mut blk = vec![0u8; lb_sz];
     for (c, &loff) in lagg_offs.iter().enumerate().take(ncols) {
@@ -577,10 +563,7 @@ unsafe fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
             blk[qhi_off..qhi_off + 8].copy_from_slice(&a.sumsq.hi.to_ne_bytes());
             blk[fl_off..fl_off + 4].copy_from_slice(&a.flags.to_ne_bytes());
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: writes `blk` to `w.sw`.
-            unsafe { sift_r3_sw_write(w.sw, blk.as_ptr().cast(), lb_sz, eb) }
-        })?;
+        unsafe { sift_r3_sw_write(w.sw, blk.as_ptr().cast(), lb_sz) }?;
     }
 
     let dir_bytes = ((nsb as usize) + 1) * size_of::<u64>();
@@ -599,10 +582,7 @@ unsafe fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
     if has_super {
         // SAFETY: pads and writes superunit block.
         unsafe { segw_sw_pad8(w.sw) }?;
-        let st =
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            unsafe { sift_r3_sw_write(w.sw, super_buf.as_ptr().cast(), super_buf.len(), &mut eb) };
-        check_host_st(st, &eb)?;
+        unsafe { sift_r3_sw_write(w.sw, super_buf.as_ptr().cast(), super_buf.len()) }?;
     }
     if let Some(ref sl) = runs {
         // SAFETY: writes RUNS section.
@@ -623,10 +603,7 @@ unsafe fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
     if ver > 7 && w.ktab.len > 0 {
         // SAFETY: pads and writes key tables.
         unsafe { segw_sw_pad8(w.sw) }?;
-        let st =
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            unsafe { sift_r3_sw_write(w.sw, w.ktab.data.cast(), w.ktab.len as usize, &mut eb) };
-        check_host_st(st, &eb)?;
+        unsafe { sift_r3_sw_write(w.sw, w.ktab.data.cast(), w.ktab.len as usize) }?;
     }
     Ok(())
 }
@@ -800,34 +777,22 @@ pub(crate) unsafe fn segw_write_vers(w: &ColSegWriter) -> Result<(), SiftError> 
         max_xid: w.vmax,
         blob_bytes: w.vblob.len as u64,
     };
-    let mut eb = SiftErrBuf::zeroed();
-    crate::guard::host_try(|eb| {
-        // SAFETY: writes version header, unit directory, and vectors to `w.sw`.
-        unsafe {
-            sift_r3_sw_write(
-                w.sw,
-                (&h as *const VersHeaderC).cast(),
-                size_of::<VersHeaderC>(),
-                eb,
-            )
-        }
-    })?;
-    crate::guard::host_try(|eb| {
-        // SAFETY: pointers and bounds validated by segment writer invariants.
-        unsafe {
-            sift_r3_sw_write(
-                w.sw,
-                w.vunit.cast(),
-                (w.nsb as usize) * size_of::<VersUnitC>(),
-                eb,
-            )
-        }
-    })?;
+    unsafe {
+        sift_r3_sw_write(
+            w.sw,
+            (&h as *const VersHeaderC).cast(),
+            size_of::<VersHeaderC>(),
+        )
+    }?;
+    unsafe {
+        sift_r3_sw_write(
+            w.sw,
+            w.vunit.cast(),
+            (w.nsb as usize) * size_of::<VersUnitC>(),
+        )
+    }?;
     if w.vblob.len > 0 {
-        let st =
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            unsafe { sift_r3_sw_write(w.sw, w.vblob.data.cast(), w.vblob.len as usize, &mut eb) };
-        check_host_st(st, &eb)?;
+        unsafe { sift_r3_sw_write(w.sw, w.vblob.data.cast(), w.vblob.len as usize) }?;
     }
     // SAFETY: pads stream to 8 bytes.
     unsafe { segw_sw_pad8(w.sw) }

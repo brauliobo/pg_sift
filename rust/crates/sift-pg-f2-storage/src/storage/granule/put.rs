@@ -127,20 +127,17 @@ unsafe fn fill_desc(in_: &CGranuleIn, start: u64, len: u32, crc: u32, nulls: boo
 pub(crate) unsafe fn sift_rs_granule_has_wide_str(
     ir: &CGranuleIn,
     wide_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut bytes = (ir.nrows as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
-        for col in unsafe { sift_pg_base::guard::opt_slice(ir.cols, ir.ncols as usize) } {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            let n = unsafe { chunk_rows(ir, col)? };
-            // SAFETY: computes column payload size.
-            let pay = unsafe { sift_chunk_payload(col, n) };
-            bytes += pay + (n as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
-        }
-        *wide_out = bytes >= SIFT_CHUNK_WIDE_STR_MIN;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut bytes = (ir.nrows as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
+    for col in unsafe { sift_pg_base::guard::opt_slice(ir.cols, ir.ncols as usize) } {
+        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+        let n = unsafe { chunk_rows(ir, col)? };
+        // SAFETY: computes column payload size.
+        let pay = unsafe { sift_chunk_payload(col, n) };
+        bytes += pay + (n as u64) * VALUE_BYTES_MAX + CHUNK_BYTES_MAX;
+    }
+    *wide_out = bytes >= SIFT_CHUNK_WIDE_STR_MIN;
+    Ok(())
 }
 
 pub fn sift_rs_granule_chunk_off(
@@ -632,34 +629,31 @@ pub unsafe fn sift_rs_range_zone_join(
     rel: *mut HostRel,
     part: *const c_void,
     goff: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut n: c_int = 0;
-        let mut src: *const CRangeZone = ptr::null();
-        unsafe { sift_rs_range_zone_read(rel, part, &mut n, &mut src) }?;
-        if n <= 0 || src.is_null() {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    let mut n: c_int = 0;
+    let mut src: *const CRangeZone = ptr::null();
+    unsafe { sift_rs_range_zone_read(rel, part, &mut n, &mut src) }?;
+    if n <= 0 || src.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `src` holds `n` entries.
+    let rzs = unsafe { slice::from_raw_parts(src, n as usize) };
+    for &rz in rzs {
+        let mut shifted = rz;
+        shifted.granule += goff;
+        let mut aeb = SiftErrBuf::zeroed();
+        // SAFETY: appends shifted range zone.
+        let ast = unsafe {
+            sift_f2d_part_buf_append_try(
+                out,
+                (&raw const shifted).cast::<u8>(),
+                core::mem::size_of::<CRangeZone>() as u64,
+                &mut aeb,
+            )
+        };
+        if ast != SiftStatus::Ok {
+            return Err(err_from_buf(ast, &aeb));
         }
-        // SAFETY: `src` holds `n` entries.
-        let rzs = unsafe { slice::from_raw_parts(src, n as usize) };
-        for &rz in rzs {
-            let mut shifted = rz;
-            shifted.granule += goff;
-            let mut aeb = SiftErrBuf::zeroed();
-            // SAFETY: appends shifted range zone.
-            let ast = unsafe {
-                sift_f2d_part_buf_append_try(
-                    out,
-                    (&raw const shifted).cast::<u8>(),
-                    core::mem::size_of::<CRangeZone>() as u64,
-                    &mut aeb,
-                )
-            };
-            if ast != SiftStatus::Ok {
-                return Err(err_from_buf(ast, &aeb));
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }

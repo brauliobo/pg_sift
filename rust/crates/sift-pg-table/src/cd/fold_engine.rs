@@ -17,7 +17,6 @@ use crate::cd::compact::{
     sift_col_delta_pass_end,
 };
 use crate::cd::fold::CFoldDensity;
-use crate::ffi_guard;
 use crate::host::sift_col_delta_decode_col;
 use crate::host::sift_col_delta_recs_next;
 use crate::host_helpers::host_alloc;
@@ -74,9 +73,11 @@ unsafe fn walk_folded_trail_recs(
                 (ptr::null(), 0, 0, ptr::null());
             // SAFETY: reads trail page `i`.
             host_call(|eb| unsafe {
-                sift_rs_trail_read_page(
-                    trail, i, read_fn, read_ctx, &mut pg, &mut nrec, &mut fs, &mut why, eb,
-                )
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_trail_read_page(
+                        trail, i, read_fn, read_ctx, &mut pg, &mut nrec, &mut fs, &mut why,
+                    )
+                })
             })?;
             if !why.is_null() {
                 // SAFETY: `why_out` is writable.
@@ -431,13 +432,10 @@ pub unsafe fn sift_rs_cdfo_gc_run(
     op_fn: GcOpFn,
     gone_out: &mut bool,
     bytes_out: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut host = PgGcHost { ctx, op_fn };
-        let (gone, bytes) = run_gc_pass(&mut host)?;
-        *gone_out = gone;
-        *bytes_out = bytes;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut host = PgGcHost { ctx, op_fn };
+    let (gone, bytes) = run_gc_pass(&mut host)?;
+    *gone_out = gone;
+    *bytes_out = bytes;
+    Ok(())
 }

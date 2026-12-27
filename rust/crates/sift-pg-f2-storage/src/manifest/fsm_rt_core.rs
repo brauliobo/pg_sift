@@ -46,7 +46,6 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_buf_unlock_release, sift_f2_pg_note_block0_x, sift_f2_pg_page_expect_try,
     sift_f2_pg_phase_visit, sift_f2_pg_point_try, sift_f2_pg_xlog_register_try,
 };
-use crate::guard::host_try;
 
 const SIFT_ROCOMPAT_FSM_CHAIN: u64 = 1 << 6;
 const SIFT_B0_FSM: c_int = 1;
@@ -124,10 +123,7 @@ pub(crate) fn check_root_page(
     page: *const u8,
     blk: u32,
 ) -> Result<(), SiftError> {
-    host_try(|eb| {
-        // SAFETY: validates page header and type.
-        unsafe { sift_f2_pg_page_expect_try(rel, page, blk, SIFT_PT_FSM_META, 0, 0, eb) }
-    })?;
+    unsafe { sift_f2_pg_page_expect_try(rel, page, blk, SIFT_PT_FSM_META, 0, 0) }?;
     // SAFETY: validates FSM root payload and CRC.
     unsafe { sift_rs_fsm_check_root(page) }
 }
@@ -159,12 +155,7 @@ pub(crate) fn read_list_page_inner(
     mode: c_int,
 ) -> Result<PgBuf, SiftError> {
     let buf = PgBuf::read(rel, blk, mode)?;
-    host_try(|eb| {
-        // SAFETY: validates FSM list page header and type.
-        unsafe {
-            sift_f2_pg_page_expect_try(rel, buf.page.cast_const(), blk, SIFT_PT_FSM_PAGE, 0, 0, eb)
-        }
-    })?;
+    unsafe { sift_f2_pg_page_expect_try(rel, buf.page.cast_const(), blk, SIFT_PT_FSM_PAGE, 0, 0) }?;
     // SAFETY: validates FSM list page layout and checksum.
     if !unsafe { sift_fsm_list_page_ok(buf.page.cast_const(), size_class) } {
         return Err(SiftError::CorruptIndex {
@@ -198,9 +189,9 @@ pub(crate) unsafe fn set_high_water_inner(
     x: &mut CSiftXlog,
     high_water: u32,
 ) -> Result<(), SiftError> {
-    let p0 = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let p0 = sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
         // SAFETY: registers block 0 buffer in `x`.
-        unsafe { sift_f2_pg_xlog_register_try(x, c.buf0, 0, output, eb) }
+        unsafe { sift_f2_pg_xlog_register_try(x, c.buf0, 0, output) }
     })?;
     // SAFETY: updates `high_water` and seals metapage.
     unsafe {
@@ -217,9 +208,9 @@ pub(crate) unsafe fn set_chain_flag_inner(
     x: *mut CSiftXlog,
     on: bool,
 ) -> Result<(), SiftError> {
-    let p0 = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+    let p0 = sift_pg_base::guard::result_out(ptr::null_mut(), |output| {
         // SAFETY: registers block 0 buffer in `x`.
-        unsafe { sift_f2_pg_xlog_register_try(x, c.buf0, 0, output, eb) }
+        unsafe { sift_f2_pg_xlog_register_try(x, c.buf0, 0, output) }
     })?;
     // SAFETY: sets/clears `SIFT_ROCOMPAT_FSM_CHAIN` and seals metapage.
     unsafe {
@@ -276,7 +267,7 @@ pub(crate) unsafe fn pop_class_in_inner(
     let hbuf = read_list_page_inner(c.rel, head, cls as u16, BUFFER_LOCK_EXCLUSIVE)?;
     let mut hp = ptr::null_mut();
     let raw_hbuf = hbuf.buf;
-    let r = host_try(|eb| unsafe { sift_f2_pg_xlog_register_try(x, raw_hbuf, 0, &mut hp, eb) });
+    let r = unsafe { sift_f2_pg_xlog_register_try(x, raw_hbuf, 0, &mut hp) };
     if r.is_ok() {
         let _ = hbuf.into_raw();
     }

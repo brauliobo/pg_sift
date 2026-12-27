@@ -92,59 +92,56 @@ use crate::{
 pub unsafe fn sift_rs_cache_stats(
     fcinfo: *mut sift_abi::HostCallInfo,
     scope: *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees `scope` is a NUL-terminated C string.
-        let scope_s = unsafe { CStr::from_ptr(scope) }.to_string_lossy();
-        let all = scope_s == "all";
-        let shared = all || scope_s == "shared";
-        let backend = all || scope_s == "backend";
-        if !shared && !backend {
-            return Err(SiftError::InvalidParam {
-                msg: format!(
-                    "sift.cache_stats: scope must be 'all', 'shared' or 'backend', not \"{scope_s}\""
-                ),
-            });
-        }
-        if !all && shared {
-            // SAFETY: checks stats-reader privilege under `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe {
-                sift_r3_require_stats_reader(c"sift.cache_stats('shared')".as_ptr(), eb)
-            })?;
-        }
-        // SAFETY: initializes materialized SRF and checks tuple descriptor.
-        host_try(|eb| unsafe { sift_r3_cache_stats_init(fcinfo, eb) })?;
-        if backend {
-            let mut i = 0;
-            loop {
-                let mut row = CR3CacheRow {
-                    scope: c"backend".as_ptr(),
-                    name: ptr::null(),
-                    counted: false,
-                    hits: 0,
-                    misses: 0,
-                    evictions: 0,
-                    sized: false,
-                    bytes_used: 0,
-                    bytes_budget: 0,
-                    standby: false,
-                    standby_bypassed: 0,
-                };
-                let mut found = false;
-                // SAFETY: reads `i`-th registered backend cache kind.
-                unsafe { sift_r3_cache_kind_next(i, &mut row, &mut found) };
-                if !found {
-                    break;
-                }
-                row.scope = c"backend".as_ptr();
-                // SAFETY: inserts row into SRF tuplestore.
-                host_try(|eb| unsafe { sift_r3_cache_stats_put(fcinfo, &row, eb) })?;
-                i += 1;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees `scope` is a NUL-terminated C string.
+    let scope_s = unsafe { CStr::from_ptr(scope) }.to_string_lossy();
+    let all = scope_s == "all";
+    let shared = all || scope_s == "shared";
+    let backend = all || scope_s == "backend";
+    if !shared && !backend {
+        return Err(SiftError::InvalidParam {
+            msg: format!(
+                "sift.cache_stats: scope must be 'all', 'shared' or 'backend', not \"{scope_s}\""
+            ),
+        });
+    }
+    if !all && shared {
+        // SAFETY: checks stats-reader privilege under `SIFT_HOST_TRY`.
+        host_try(|eb| unsafe {
+            sift_r3_require_stats_reader(c"sift.cache_stats('shared')".as_ptr(), eb)
+        })?;
+    }
+    // SAFETY: initializes materialized SRF and checks tuple descriptor.
+    host_try(|eb| unsafe { sift_r3_cache_stats_init(fcinfo, eb) })?;
+    if backend {
+        let mut i = 0;
+        loop {
+            let mut row = CR3CacheRow {
+                scope: c"backend".as_ptr(),
+                name: ptr::null(),
+                counted: false,
+                hits: 0,
+                misses: 0,
+                evictions: 0,
+                sized: false,
+                bytes_used: 0,
+                bytes_budget: 0,
+                standby: false,
+                standby_bypassed: 0,
+            };
+            let mut found = false;
+            // SAFETY: reads `i`-th registered backend cache kind.
+            unsafe { sift_r3_cache_kind_next(i, &mut row, &mut found) };
+            if !found {
+                break;
             }
+            row.scope = c"backend".as_ptr();
+            // SAFETY: inserts row into SRF tuplestore.
+            host_try(|eb| unsafe { sift_r3_cache_stats_put(fcinfo, &row, eb) })?;
+            i += 1;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 // =========================================================================
@@ -186,66 +183,61 @@ fn cbytes_of(buf: &[u8]) -> &[u8] {
 /// `fcinfo` is PG's `FunctionCallInfo`.
 pub unsafe fn sift_rs_shared_memory(
     fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: checks stats-reader privilege and initializes materialized SRF.
-        host_try(|eb| unsafe {
-            sift_r3_require_stats_reader(c"sift.shared_memory()".as_ptr(), eb)
-        })?;
-        // SAFETY: initializes materialized SRF.
-        unsafe { crate::pg_prim::init_srf(fcinfo) }?;
-        let mut copy = [CR3ShmNote {
-            name: [0u8; SIFT_DSM_NAME_LEN],
-            reason: [0u8; NOTE_REASON_LEN],
-        }; NOTES_MAX];
-        // SAFETY: copies up to `NOTES_MAX` notes under DSM spinlock.
-        let ncopy = (unsafe { sift_r3_shm_notes_copy(copy.as_mut_ptr()) })
-            .clamp(0, NOTES_MAX as c_int) as usize;
-        let mut listed = [false; NOTES_MAX];
-        let mut table = [0u8; SIFT_DSM_NAME_LEN];
-        let mut size = 0u64;
-        let mut i = 0;
-        // SAFETY: `sift_dsm_list` writes a NUL-terminated table name into `table`.
-        while unsafe { crate::host::sys::sift_dsm_list(i, table.as_mut_ptr().cast(), &mut size) } {
-            i += 1;
-            let tbytes = cbytes_of(&table);
-            if tbytes.is_empty() || tbytes == b"sift_shm_notes_1" {
-                continue;
-            }
-            let dname = display_name(tbytes);
-            let mut reason: *const c_char = ptr::null();
-            for j in 0..ncopy {
-                if cbytes_of(&copy[j].name) == tbytes {
-                    reason = copy[j].reason.as_ptr().cast();
-                    listed[j] = true;
-                }
-            }
-            // SAFETY: emits DSM row to tuplestore.
-            host_try(|eb| unsafe {
-                sift_r3_shm_put_row(fcinfo, dname.as_ptr().cast(), true, size, true, reason, eb)
-            })?;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: checks stats-reader privilege and initializes materialized SRF.
+    host_try(|eb| unsafe { sift_r3_require_stats_reader(c"sift.shared_memory()".as_ptr(), eb) })?;
+    // SAFETY: initializes materialized SRF.
+    unsafe { crate::pg_prim::init_srf(fcinfo) }?;
+    let mut copy = [CR3ShmNote {
+        name: [0u8; SIFT_DSM_NAME_LEN],
+        reason: [0u8; NOTE_REASON_LEN],
+    }; NOTES_MAX];
+    // SAFETY: copies up to `NOTES_MAX` notes under DSM spinlock.
+    let ncopy = (unsafe { sift_r3_shm_notes_copy(copy.as_mut_ptr()) }).clamp(0, NOTES_MAX as c_int)
+        as usize;
+    let mut listed = [false; NOTES_MAX];
+    let mut table = [0u8; SIFT_DSM_NAME_LEN];
+    let mut size = 0u64;
+    let mut i = 0;
+    // SAFETY: `sift_dsm_list` writes a NUL-terminated table name into `table`.
+    while unsafe { crate::host::sys::sift_dsm_list(i, table.as_mut_ptr().cast(), &mut size) } {
+        i += 1;
+        let tbytes = cbytes_of(&table);
+        if tbytes.is_empty() || tbytes == b"sift_shm_notes_1" {
+            continue;
         }
+        let dname = display_name(tbytes);
+        let mut reason: *const c_char = ptr::null();
         for j in 0..ncopy {
-            if listed[j] {
-                continue;
+            if cbytes_of(&copy[j].name) == tbytes {
+                reason = copy[j].reason.as_ptr().cast();
+                listed[j] = true;
             }
-            let dname = display_name(cbytes_of(&copy[j].name));
-            // SAFETY: emits unshared-note row to tuplestore.
-            host_try(|eb| unsafe {
-                sift_r3_shm_put_row(
-                    fcinfo,
-                    dname.as_ptr().cast(),
-                    false,
-                    0,
-                    false,
-                    copy[j].reason.as_ptr().cast(),
-                    eb,
-                )
-            })?;
         }
-        Ok(())
-    })
+        // SAFETY: emits DSM row to tuplestore.
+        host_try(|eb| unsafe {
+            sift_r3_shm_put_row(fcinfo, dname.as_ptr().cast(), true, size, true, reason, eb)
+        })?;
+    }
+    for j in 0..ncopy {
+        if listed[j] {
+            continue;
+        }
+        let dname = display_name(cbytes_of(&copy[j].name));
+        // SAFETY: emits unshared-note row to tuplestore.
+        host_try(|eb| unsafe {
+            sift_r3_shm_put_row(
+                fcinfo,
+                dname.as_ptr().cast(),
+                false,
+                0,
+                false,
+                copy[j].reason.as_ptr().cast(),
+                eb,
+            )
+        })?;
+    }
+    Ok(())
 }
 
 // =========================================================================
@@ -259,16 +251,13 @@ pub unsafe fn sift_rs_col_projection_filter_served(
     filter: *const c_char,
     index_oid: u32,
     out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: runs PG relation/ACL/security-context/predicate proof under `SIFT_HOST_TRY`.
-        let served = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-            sift_r3_proj_filter_served_pg(heap_oid, filter, index_oid, output, eb)
-        })?;
-        *out = served;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: runs PG relation/ACL/security-context/predicate proof under `SIFT_HOST_TRY`.
+    let served = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_r3_proj_filter_served_pg(heap_oid, filter, index_oid, output, eb)
+    })?;
+    *out = served;
+    Ok(())
 }
 
 /// # Safety

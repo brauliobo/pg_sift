@@ -178,14 +178,13 @@ pub(crate) unsafe fn sift_rs_f1_hybrid_scan(
     sink: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
     let mut batch_cx: *mut HostMemCtx = ptr::null_mut();
-    host_try(|heb| unsafe {
+    let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |cx, heb| unsafe {
         sift_cpg_mcxt_create(
             ptr::null_mut(),
             c"sift f1 hybrid scan".as_ptr(),
             false,
-            &mut cx,
+            cx,
             heb,
         )
     })?;

@@ -15,7 +15,6 @@ use sift_f2_preagg::wire::{
     WireLayout,
 };
 
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::part_buf_append;
 use crate::shared::SiftPartBuf;
@@ -224,24 +223,20 @@ pub unsafe fn sift_rs_preagg_v2_subtract_cols(
     reads: *const SiftPreaggReadsC,
     want: *mut bool,
     ncols: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: pointers and slice are valid per caller contract.
-        let (c_cd, rd, w_sl) =
-            unsafe { (&*cd, &*reads, opt_slice_mut(want, ncols.max(0) as usize)) };
-        let r_cd = c_cd.to_rust();
-        let sr = SubtractReads {
-            meas: rd.meas,
-            minmax: rd.minmax,
-            float_sum: rd.float_sum,
-            dist: rd.dist,
-            per_fact: rd.per_fact,
-            sketches: rd.sketches,
-        };
-        mark_subtract_cols(&r_cd, &sr, w_sl);
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: pointers and slice are valid per caller contract.
+    let (c_cd, rd, w_sl) = unsafe { (&*cd, &*reads, opt_slice_mut(want, ncols.max(0) as usize)) };
+    let r_cd = c_cd.to_rust();
+    let sr = SubtractReads {
+        meas: rd.meas,
+        minmax: rd.minmax,
+        float_sum: rd.float_sum,
+        dist: rd.dist,
+        per_fact: rd.per_fact,
+        sketches: rd.sketches,
+    };
+    mark_subtract_cols(&r_cd, &sr, w_sl);
+    Ok(())
 }
 
 /// Executes full in-memory row subtraction on `cells[..ncells]` (`sift_preagg_v2_subtract`).

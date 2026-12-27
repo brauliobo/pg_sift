@@ -12,7 +12,6 @@ use sift_table_f2::col_delta::trail::{TrailHost, TrailState};
 use sift_table_f2::col_delta::watch_exec::WalkAnchor;
 
 use crate::cd::dir_cov_pg::CSiftColDeltaDirEntry as DirEntry;
-use crate::ffi_guard;
 use crate::host_helpers::host_alloc;
 
 use crate::cd::bridge::CSiftColDeltaAnchor;
@@ -153,36 +152,33 @@ pub unsafe fn sift_rs_trail_read_page(
     nrec_out: *mut u32,
     first_seq_out: *mut u32,
     why_out: &mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ptr` is valid; output pointers writable when non-null.
-        let Some(trail) = (unsafe { ptr.cast::<TrailState>().as_mut() }) else {
-            return Ok(());
-        };
-        let mut host = PgTrailHost { read_fn, read_ctx };
-        let i = idx.max(0) as usize;
-        match trail.read_page_at(&mut host, i)? {
-            Ok(nrec) => {
-                let meta = trail.meta_at(i);
-                // SAFETY: output pointers are writable when non-null.
-                unsafe {
-                    *why_out = ptr::null();
-                    *page_out = trail.page_buf.as_ptr().cast::<c_char>();
-                    if !nrec_out.is_null() {
-                        *nrec_out = nrec;
-                    }
-                    if !first_seq_out.is_null() {
-                        *first_seq_out = meta.first_seq;
-                    }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ptr` is valid; output pointers writable when non-null.
+    let Some(trail) = (unsafe { ptr.cast::<TrailState>().as_mut() }) else {
+        return Ok(());
+    };
+    let mut host = PgTrailHost { read_fn, read_ctx };
+    let i = idx.max(0) as usize;
+    match trail.read_page_at(&mut host, i)? {
+        Ok(nrec) => {
+            let meta = trail.meta_at(i);
+            // SAFETY: output pointers are writable when non-null.
+            unsafe {
+                *why_out = ptr::null();
+                *page_out = trail.page_buf.as_ptr().cast::<c_char>();
+                if !nrec_out.is_null() {
+                    *nrec_out = nrec;
+                }
+                if !first_seq_out.is_null() {
+                    *first_seq_out = meta.first_seq;
                 }
             }
-            Err(why) => {
-                *why_out = why.as_ptr();
-            }
         }
-        Ok(())
-    })
+        Err(why) => {
+            *why_out = why.as_ptr();
+        }
+    }
+    Ok(())
 }
 
 /// Returns summary metadata of `trail` (`npages`, `ndir`, `from`, `nrecords`, `head_gen`, `min_xid`, `prefix_held`).

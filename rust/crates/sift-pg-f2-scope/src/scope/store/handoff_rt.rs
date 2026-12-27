@@ -667,17 +667,18 @@ unsafe fn rewrite_l1_section(
         let sw_off = unsafe { (*sw.cast::<CScopeWrite>()).len } - sec_start;
         let mut is64 = false;
         status = unsafe {
-            sift_rs_f2b_handoff_patch_l1_node(
-                &raw mut nd,
-                merged.as_mut_ptr(),
-                merged.len() as u32,
-                slen,
-                orl,
-                sw_off,
-                &mut hi[k],
-                &mut is64,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_f2b_handoff_patch_l1_node(
+                    &raw mut nd,
+                    merged.as_mut_ptr(),
+                    merged.len() as u32,
+                    slen,
+                    orl,
+                    sw_off,
+                    &mut hi[k],
+                    &mut is64,
+                )
+            })
         };
         if status != SiftStatus::Ok {
             break;

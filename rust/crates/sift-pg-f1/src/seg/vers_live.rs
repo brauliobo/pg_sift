@@ -8,7 +8,7 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::abi::bm::{
@@ -647,37 +647,34 @@ pub unsafe fn sift_rs_cseg_dict_inplace(
     seg: *mut SiftColSegmentC,
     col: c_int,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg`, `seg.schema`, and `seg.priv_ptr` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-        let pv = unsafe { &*s.priv_ptr };
-        // SAFETY: `s.schema` is valid and non-null per caller contract.
-        if unsafe { (*(*s.schema).cols.add(col as usize)).store } != SIFT_COLS_STR {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: `pv.dict` covers `ncols`.
-        let dslot = unsafe { pv.dict.add(col as usize) };
-        // SAFETY: `dslot` is valid.
-        if unsafe { (*dslot).is_null() } {
-            // SAFETY: `sift_cseg_dict_peek` is a Rust FFI helper.
-            unsafe { *dslot = sift_cseg_dict_peek(seg.cast(), col).cast() };
-        }
-        let mut ans = false;
-        // SAFETY: `dslot` is valid.
-        if unsafe { (*dslot).is_null() } {
-            let mut look = ptr::null_mut();
-            // SAFETY: calls `seg_dict_look` under `SIFT_HOST_TRY`.
-            unsafe { sift_r3_seg_dict_look(seg, col, &mut look) }?;
-            // SAFETY: `look` is null or valid `DictLookC`.
-            ans = !look.is_null() && unsafe { (*look).blocked };
-        }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg`, `seg.schema`, and `seg.priv_ptr` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
+    let pv = unsafe { &*s.priv_ptr };
+    // SAFETY: `s.schema` is valid and non-null per caller contract.
+    if unsafe { (*(*s.schema).cols.add(col as usize)).store } != SIFT_COLS_STR {
         // SAFETY: `out` is valid.
-        unsafe { *out = ans };
-        Ok(())
-    })
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: `pv.dict` covers `ncols`.
+    let dslot = unsafe { pv.dict.add(col as usize) };
+    // SAFETY: `dslot` is valid.
+    if unsafe { (*dslot).is_null() } {
+        // SAFETY: `sift_cseg_dict_peek` is a Rust FFI helper.
+        unsafe { *dslot = sift_cseg_dict_peek(seg.cast(), col).cast() };
+    }
+    let mut ans = false;
+    // SAFETY: `dslot` is valid.
+    if unsafe { (*dslot).is_null() } {
+        let mut look = ptr::null_mut();
+        // SAFETY: calls `seg_dict_look` under `SIFT_HOST_TRY`.
+        unsafe { sift_r3_seg_dict_look(seg, col, &mut look) }?;
+        // SAFETY: `look` is null or valid `DictLookC`.
+        ans = !look.is_null() && unsafe { (*look).blocked };
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = ans };
+    Ok(())
 }

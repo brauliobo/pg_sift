@@ -24,7 +24,6 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_standby_conflicts, sift_f2_pg_standby_safe_horizon_try, sift_f2_pg_standby_streams,
     sift_f2_pg_xid_unassignable,
 };
-use crate::ffi_guard;
 
 use super::err_from_buf;
 use super::fsm_quarantine::{
@@ -116,23 +115,20 @@ pub unsafe fn sift_rs_fsm_tail_lock(
     rel: *mut HostRel,
     retry_worker: bool,
     out: &mut CSiftTailShrinkResult,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let fg = unsafe { sift_f2_pg_is_foreground() };
-        let attempts = if fg {
-            SIFT_TAIL_SHRINK_FOREGROUND_TRIES
-        } else if retry_worker {
-            SIFT_TAIL_SHRINK_BACKGROUND_TRIES
-        } else {
-            1
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let res = unsafe { try_lock_truncate_inner(rel, fg, attempts)? };
-        *out = res;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let fg = unsafe { sift_f2_pg_is_foreground() };
+    let attempts = if fg {
+        SIFT_TAIL_SHRINK_FOREGROUND_TRIES
+    } else if retry_worker {
+        SIFT_TAIL_SHRINK_BACKGROUND_TRIES
+    } else {
+        1
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let res = unsafe { try_lock_truncate_inner(rel, fg, attempts)? };
+    *out = res;
+    Ok(())
 }
 
 /// # Safety

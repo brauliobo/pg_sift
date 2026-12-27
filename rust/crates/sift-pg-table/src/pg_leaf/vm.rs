@@ -255,28 +255,26 @@ static VML_CACHE_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     ctx: ptr::null_mut(),
 });
 
-pub unsafe fn vml_ensure_hooks_try(err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut st = VML_STATE.get();
-        if !st.reg {
-            unsafe {
-                sift_shm_register_before_exit(vml_exit_tramp, 0);
-                sift_xact_callback(Some(vml_xact_tramp), ptr::null_mut());
-                sift_f2_invalidator_register(sift_tbl_vm_lease_inval_cb);
-                sift_cache_register(&VML_CACHE_KIND.0);
-            }
-            st.reg = true;
-            VML_STATE.set(st);
+pub unsafe fn vml_ensure_hooks_try() -> Result<(), sift_host::SiftError> {
+    let mut st = VML_STATE.get();
+    if !st.reg {
+        unsafe {
+            sift_shm_register_before_exit(vml_exit_tramp, 0);
+            sift_xact_callback(Some(vml_xact_tramp), ptr::null_mut());
+            sift_f2_invalidator_register(sift_tbl_vm_lease_inval_cb);
+            sift_cache_register(&VML_CACHE_KIND.0);
         }
-        if st.cx.is_null() {
-            let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-                sift_rs_r3_cache_create_context(c"sift cache vm leases".as_ptr(), output, eb)
-            })?;
-            st.cx = cx;
-            VML_STATE.set(st);
-        }
-        Ok(())
-    })
+        st.reg = true;
+        VML_STATE.set(st);
+    }
+    if st.cx.is_null() {
+        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_rs_r3_cache_create_context(c"sift cache vm leases".as_ptr(), output, eb)
+        })?;
+        st.cx = cx;
+        VML_STATE.set(st);
+    }
+    Ok(())
 }
 
 pub unsafe fn vml_rel_gone_try(
@@ -294,17 +292,14 @@ pub unsafe fn vml_meta_counts_try(
     tot: *mut u64,
     vis: *mut u32,
     frz: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let flags = crate::pg_leaf::rel_flags(rel);
-        let active = (flags & (1 << 5)) != 0;
-        unsafe { *act = active };
-        if active {
-            host_try(|eb| unsafe { sift_f2_pg_col_meta_shm_try(rel, tot, vis, frz, eb) })?;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let flags = crate::pg_leaf::rel_flags(rel);
+    let active = (flags & (1 << 5)) != 0;
+    unsafe { *act = active };
+    if active {
+        host_try(|eb| unsafe { sift_f2_pg_col_meta_shm_try(rel, tot, vis, frz, eb) })?;
+    }
+    Ok(())
 }
 
 /* ---- VM Recycle SHM helpers ---- */

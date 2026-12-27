@@ -654,7 +654,7 @@ pub(crate) fn release_mvcc_in_inner(
     }
     let mut page = ptr::null_mut();
     let raw_hbuf = hbuf.buf;
-    let r = host_try(|eb| unsafe { sift_f2_pg_xlog_register_try(x, raw_hbuf, 0, &mut page, eb) });
+    let r = unsafe { sift_f2_pg_xlog_register_try(x, raw_hbuf, 0, &mut page) };
     if r.is_ok() {
         let _ = hbuf.into_raw();
     }

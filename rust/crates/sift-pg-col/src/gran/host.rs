@@ -136,6 +136,14 @@ pub unsafe fn sift_f2d_gran_col_range_span(image: *const u64, lo: &mut i64, hi: 
 }
 
 #[inline]
+pub unsafe fn part_buf_append(
+    buf: *mut CPartBuf,
+    data: *const c_void,
+    len: u64,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::host_try(|err| unsafe { sift_r3_part_buf_append(buf, data, len, err) })
+}
+
 pub unsafe fn sift_r3_part_buf_append(
     b: *mut CPartBuf,
     data: *const c_void,

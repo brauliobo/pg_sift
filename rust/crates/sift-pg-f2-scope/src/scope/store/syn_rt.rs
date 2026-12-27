@@ -115,7 +115,7 @@ pub(crate) unsafe fn ctree_verify_part(
     // SAFETY: checks whether `part` has `SEC_SCOPE_DELTA_JOURNAL`.
     if unsafe { !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null() } {
         // SAFETY: direct Rust call to `sift_rs_f2b_dj_verify`.
-        return unsafe { sift_rs_f2b_dj_verify(rel, part, err) };
+        return unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_f2b_dj_verify(rel, part)) };
     }
     let part_gen = unsafe { (*part.cast::<PartHdrPrefix>()).part_gen };
     let mut m: SiftScopeMetaC = unsafe { core::mem::zeroed() };

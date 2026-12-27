@@ -233,7 +233,9 @@ pub(super) unsafe fn match_cube(
         map_bin_cuts: map_bin_cuts.as_ptr(),
     };
     let mut out: SiblingMatchOutFfi = unsafe { core::mem::zeroed() };
-    crate::check_status(unsafe { sift_rs_f2b_sibling_match_cube(&inp, &mut out, err) })?;
+    crate::check_status(unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_rs_f2b_sibling_match_cube(&inp, &mut out))
+    })?;
     if !out.matched {
         return Ok(false);
     }

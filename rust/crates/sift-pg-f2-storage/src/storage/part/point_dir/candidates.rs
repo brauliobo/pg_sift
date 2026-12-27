@@ -12,8 +12,8 @@ pub unsafe fn sift_point_dir_open(
 ) -> *mut CPointDir {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, core::ptr::null_mut(), |out, eb| {
-            sift_rs_point_dir_open(p_0, p_1, p_2, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(p_0, core::ptr::null_mut(), |out| {
+            sift_rs_point_dir_open(p_0, p_1, p_2, out)
         })
     }
 }
@@ -23,99 +23,95 @@ pub unsafe fn sift_rs_point_dir_open(
     part: *const c_void,
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut CPointDir,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out_ptr` is writable.
-        unsafe { *out_ptr = ptr::null_mut() };
-        // SAFETY: looks up `SEC_POINT`.
-        let se = unsafe { sift_f2d_part_section(part, SEC_POINT) };
-        if se.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `se` is readable.
-        let ser = unsafe { *se };
-        if ser.len < (core::mem::size_of::<CPointHdr>() as u64) {
-            return Err(corrupt_err(
-                "sift: a point directory is shorter than its header",
-            ));
-        }
-        const HEAD_MAX: usize = core::mem::size_of::<CPointHdr>()
-            + SIFT_POINT_MAX_COLS * core::mem::size_of::<CPointCol>();
-        let mut head = [0u8; HEAD_MAX];
-        let to_read = ser.len.min(HEAD_MAX as u64);
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: reads header prefix under SIFT_HOST_TRY.
-        let st = unsafe {
-            sift_f2d_part_read_sec_bytes_try(
-                rel,
-                part,
-                se,
-                0,
-                to_read,
-                head.as_mut_ptr().cast::<c_void>(),
-                &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, &eb));
-        }
-        // SAFETY: `head` holds at least 8 bytes.
-        let hdr = unsafe { ptr::read_unaligned(head.as_ptr().cast::<CPointHdr>()) };
-        if hdr.magic != SIFT_POINT_MAGIC {
-            return Err(corrupt_err(
-                "sift: a point directory has a header that is not one",
-            ));
-        }
-        if hdr.version != SIFT_POINT_VERSION {
-            return Ok(());
-        }
-        let ncols = usize::from(hdr.ncols);
-        if ncols == 0
-            || ncols > SIFT_POINT_MAX_COLS
-            || ser.len < (8 + ncols * core::mem::size_of::<CPointCol>()) as u64
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out_ptr` is writable.
+    unsafe { *out_ptr = ptr::null_mut() };
+    // SAFETY: looks up `SEC_POINT`.
+    let se = unsafe { sift_f2d_part_section(part, SEC_POINT) };
+    if se.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `se` is readable.
+    let ser = unsafe { *se };
+    if ser.len < (core::mem::size_of::<CPointHdr>() as u64) {
+        return Err(corrupt_err(
+            "sift: a point directory is shorter than its header",
+        ));
+    }
+    const HEAD_MAX: usize =
+        core::mem::size_of::<CPointHdr>() + SIFT_POINT_MAX_COLS * core::mem::size_of::<CPointCol>();
+    let mut head = [0u8; HEAD_MAX];
+    let to_read = ser.len.min(HEAD_MAX as u64);
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: reads header prefix under SIFT_HOST_TRY.
+    let st = unsafe {
+        sift_f2d_part_read_sec_bytes_try(
+            rel,
+            part,
+            se,
+            0,
+            to_read,
+            head.as_mut_ptr().cast::<c_void>(),
+            &mut eb,
+        )
+    };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    // SAFETY: `head` holds at least 8 bytes.
+    let hdr = unsafe { ptr::read_unaligned(head.as_ptr().cast::<CPointHdr>()) };
+    if hdr.magic != SIFT_POINT_MAGIC {
+        return Err(corrupt_err(
+            "sift: a point directory has a header that is not one",
+        ));
+    }
+    if hdr.version != SIFT_POINT_VERSION {
+        return Ok(());
+    }
+    let ncols = usize::from(hdr.ncols);
+    if ncols == 0
+        || ncols > SIFT_POINT_MAX_COLS
+        || ser.len < (8 + ncols * core::mem::size_of::<CPointCol>()) as u64
+    {
+        return Err(corrupt_err(
+            "sift: a point directory has a header that is not one",
+        ));
+    }
+    // SAFETY: allocates `SiftPointDir` in `cx`.
+    let pd = unsafe { pg_alloc(cx, core::mem::size_of::<CPointDir>(), true) }.cast::<CPointDir>();
+    if pd.is_null() {
+        return Err(oom_err());
+    }
+    // SAFETY: initializes `pd`.
+    let pdr = unsafe { &mut *pd };
+    pdr.sec = ser;
+    pdr.hdr = hdr;
+    // SAFETY: copies `ncols` `CPointCol` descriptors.
+    unsafe {
+        ptr::copy_nonoverlapping(
+            head.as_ptr().add(8),
+            pdr.cols.as_mut_ptr().cast::<u8>(),
+            ncols * core::mem::size_of::<CPointCol>(),
+        );
+    }
+    for c in &pdr.cols[..ncols] {
+        if c.nleaves == 0
+            || usize::from(c.nleaves) > SIFT_POINT_MAX_COMP
+            || c.log2_buckets < 1
+            || c.log2_buckets > 31
+            || u64::from(c.off_buckets) + ((1u64 << c.log2_buckets) + 1) * 4 > ser.len
+            || u64::from(c.off_entries) + u64::from(c.nentries) * 4 > ser.len
         {
+            // SAFETY: frees partially validated `pd`.
+            unsafe { pg_free(pd.cast::<c_void>()) };
             return Err(corrupt_err(
-                "sift: a point directory has a header that is not one",
+                "sift: a point directory has a column past its end",
             ));
         }
-        // SAFETY: allocates `SiftPointDir` in `cx`.
-        let pd =
-            unsafe { pg_alloc(cx, core::mem::size_of::<CPointDir>(), true) }.cast::<CPointDir>();
-        if pd.is_null() {
-            return Err(oom_err());
-        }
-        // SAFETY: initializes `pd`.
-        let pdr = unsafe { &mut *pd };
-        pdr.sec = ser;
-        pdr.hdr = hdr;
-        // SAFETY: copies `ncols` `CPointCol` descriptors.
-        unsafe {
-            ptr::copy_nonoverlapping(
-                head.as_ptr().add(8),
-                pdr.cols.as_mut_ptr().cast::<u8>(),
-                ncols * core::mem::size_of::<CPointCol>(),
-            );
-        }
-        for c in &pdr.cols[..ncols] {
-            if c.nleaves == 0
-                || usize::from(c.nleaves) > SIFT_POINT_MAX_COMP
-                || c.log2_buckets < 1
-                || c.log2_buckets > 31
-                || u64::from(c.off_buckets) + ((1u64 << c.log2_buckets) + 1) * 4 > ser.len
-                || u64::from(c.off_entries) + u64::from(c.nentries) * 4 > ser.len
-            {
-                // SAFETY: frees partially validated `pd`.
-                unsafe { pg_free(pd.cast::<c_void>()) };
-                return Err(corrupt_err(
-                    "sift: a point directory has a column past its end",
-                ));
-            }
-        }
-        // SAFETY: `out_ptr` is writable.
-        unsafe { *out_ptr = pd };
-        Ok(())
-    })
+    }
+    // SAFETY: `out_ptr` is writable.
+    unsafe { *out_ptr = pd };
+    Ok(())
 }
 
 unsafe fn leaf_pred(

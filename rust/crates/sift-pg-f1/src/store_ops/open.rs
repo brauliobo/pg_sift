@@ -508,11 +508,10 @@ pub(crate) unsafe fn f1_source_open_impl(
     // SAFETY: switches into `cx` and always restores `old`.
     let old = unsafe { sift_r3_mcxt_switch(cx) };
     let res = (|| -> Result<(), SiftError> {
-        let mut unit_cx: *mut HostMemCtx = ptr::null_mut();
         let mut batch_cx: *mut HostMemCtx = ptr::null_mut();
-        crate::guard::host_try(|eb| {
+        let unit_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |unit_cx, eb| {
             // SAFETY: creates unit and batch child contexts.
-            unsafe { allocset_create(cx, c"sift f1 source unit".as_ptr(), &mut unit_cx, eb) }
+            unsafe { allocset_create(cx, c"sift f1 source unit".as_ptr(), unit_cx, eb) }
         })?;
         crate::guard::host_try(|eb| {
             // SAFETY: C-ABI pointer/struct invariants upheld by caller and host bridge.

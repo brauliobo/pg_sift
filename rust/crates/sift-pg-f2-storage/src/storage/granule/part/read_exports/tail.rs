@@ -221,20 +221,16 @@ pub unsafe fn sift_r3_part_read_vers(
                 ));
             }
             let mut hbuf = [0; 16];
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_del_part_read_sec_bytes_try(
-                        rel,
-                        part,
-                        vs,
-                        0,
-                        16,
-                        hbuf.as_mut_ptr().cast(),
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                    rel,
+                    part,
+                    vs.cast(),
+                    0,
+                    16,
+                    hbuf.as_mut_ptr().cast(),
+                )
+            }?;
             let mut h = CVersV2Hdr::default();
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
             let verr = unsafe {
@@ -247,20 +243,16 @@ pub unsafe fn sift_r3_part_read_vers(
             }
             let pal_bytes = (h.palette_n as u64) * 8;
             let pal = alloc_in(a.cx, pal_bytes as usize, false, false)?.cast::<CRowVer>();
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_del_part_read_sec_bytes_try(
-                        rel,
-                        part,
-                        vs,
-                        16,
-                        pal_bytes,
-                        pal.cast(),
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                    rel,
+                    part,
+                    vs.cast(),
+                    16,
+                    pal_bytes,
+                    pal.cast(),
+                )
+            }?;
             a.vers_palette = pal;
             a.vers_palette_n = h.palette_n;
             a.vers_bit_width = h.bit_width;
@@ -282,20 +274,16 @@ pub unsafe fn sift_r3_part_read_vers(
                 )));
             }
             packed.resize((nbytes as usize).max(1), 0u8);
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_del_part_read_sec_bytes_try(
-                        rel,
-                        part,
-                        vs,
-                        a.vers_indices_off + byte_off,
-                        nbytes,
-                        packed.as_mut_ptr().cast(),
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                    rel,
+                    part,
+                    vs.cast(),
+                    a.vers_indices_off + byte_off,
+                    nbytes,
+                    packed.as_mut_ptr().cast(),
+                )
+            }?;
         }
         let pp = if packed.is_empty() {
             ptr::null()
@@ -328,20 +316,16 @@ pub unsafe fn sift_r3_part_read_vers(
         )));
     }
     let res = scope_alloc((nr as usize).max(1) * 8, false)?.cast::<CRowVer>();
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_del_part_read_sec_bytes_try(
-                rel,
-                part,
-                vs,
-                before * 8,
-                (nr as u64) * 8,
-                res.cast(),
-                eb,
-            )
-        }
-    })?;
+    unsafe {
+        crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+            rel,
+            part,
+            vs.cast(),
+            before * 8,
+            (nr as u64) * 8,
+            res.cast(),
+        )
+    }?;
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe { *out = res };
     Ok(())
@@ -379,20 +363,16 @@ pub unsafe fn sift_r3_part_read_tstride(
     let a = unsafe { &mut *part_aux(part)? };
     if a.tstride_off.is_null() {
         let mut h = CTStrideHeader::default();
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_del_part_read_sec_bytes_try(
-                    rel,
-                    part,
-                    sec,
-                    0,
-                    8,
-                    (&mut h as *mut CTStrideHeader).cast(),
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                rel,
+                part,
+                sec.cast(),
+                0,
+                8,
+                (&mut h as *mut CTStrideHeader).cast(),
+            )
+        }?;
         let off_len = (h.ngranules as usize + 1) * 4;
         let data = maxalign_u64(8 + off_len as u64);
         if h.ngranules != part_ngranules(part)
@@ -403,20 +383,16 @@ pub unsafe fn sift_r3_part_read_tstride(
             ));
         }
         let mut off = vec![0u32; h.ngranules as usize + 1];
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_del_part_read_sec_bytes_try(
-                    rel,
-                    part,
-                    sec,
-                    8,
-                    off_len as u64,
-                    off.as_mut_ptr().cast(),
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                rel,
+                part,
+                sec.cast(),
+                8,
+                off_len as u64,
+                off.as_mut_ptr().cast(),
+            )
+        }?;
         for i in 0..h.ngranules as usize {
             if off[i + 1] < off[i] || off[i + 1] > h.total_strides {
                 return Err(corrupt_err(format!(
@@ -464,20 +440,16 @@ pub unsafe fn sift_r3_part_read_tstride(
             unsafe { ptr::copy_nonoverlapping(a.tstride_vals.add(o0 as usize), res, cnt) };
         }
     } else if cnt > 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_del_part_read_sec_bytes_try(
-                    rel,
-                    part,
-                    sec,
-                    a.tstride_data + (o0 as u64) * 16,
-                    (cnt as u64) * 16,
-                    res.cast(),
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                rel,
+                part,
+                sec.cast(),
+                a.tstride_data + (o0 as u64) * 16,
+                (cnt as u64) * 16,
+                res.cast(),
+            )
+        }?;
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {

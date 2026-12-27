@@ -39,7 +39,6 @@ use crate::pg_leaf::{
 use crate::types::{
     CPendDelRec, CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartTailView, CSiftPartitionEntry, CSiftTblVis,
 };
-use sift_pg_base::guard::host_try;
 
 const SIFT_F2_GATE_POINT_DELETE: c_int = 37;
 const SIFT_F2_GATE_LOCATE_VISIBLE: c_int = 73;
@@ -136,9 +135,7 @@ unsafe fn chg_vis(v: *mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result<
         return Ok(true);
     }
     if vr.serializable && (unsafe { sift_f2_pg_xid_flags(xid) } & 1) == 0 {
-        host_try(|eb| unsafe {
-            sift_f2_pg_ser_op_try(vr.rel, vr.snap, u64::from(xid), 1, ptr::null_mut(), eb)
-        })?;
+        unsafe { crate::pg_leaf::serializable_check(vr.rel, vr.snap, u64::from(xid), 1) }?;
     }
     Ok(false)
 }

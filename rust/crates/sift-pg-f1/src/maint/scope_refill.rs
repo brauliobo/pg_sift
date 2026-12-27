@@ -325,13 +325,13 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
             sift_cpg_mrg_rel_info(index, cx, output, err)
         })?;
         let ucx = unsafe { create_context(cx, c"sift_col scope refill unit", false) }?;
-        let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-            (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-        host_try(|eb| unsafe {
-            sift_cpg_dir_read(
-                index, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
-            )
-        })?;
+
+        let (_snap, segs, nsegs, _ver, _meta) = host_out(
+            (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut()),
+            |(snap, segs, nsegs, ver, meta), eb| unsafe {
+                sift_cpg_dir_read(index, snap, segs, nsegs, ver, meta, eb)
+            },
+        )?;
         let mut ents = Vec::new();
         let mut scopes = Vec::new();
         let mut egen = Vec::new();

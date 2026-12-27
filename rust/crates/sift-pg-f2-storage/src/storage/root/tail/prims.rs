@@ -450,7 +450,9 @@ pub unsafe fn sift_f2s3_tail_fsm_action_try(
             }
             14 => {
                 let mut r = crate::f2::manifest::fsm_shrink::CSiftTailShrinkResult::default();
-                let s = fsm_shrink::sift_rs_fsm_tail_lock(rel, false, &mut r, err);
+                let s = sift_pg_base::guard::run_ffi(err, || {
+                    fsm_shrink::sift_rs_fsm_tail_lock(rel, false, &mut r)
+                });
                 if !out_lock.is_null() {
                     *out_lock = CTailLockRes {
                         lock_skipped: r.lock_skipped,

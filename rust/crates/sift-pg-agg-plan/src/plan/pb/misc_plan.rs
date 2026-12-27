@@ -373,18 +373,19 @@ pub(super) fn cte_window_subq_props_rs(
     let mut eb = sift_abi::SiftErrBuf::zeroed();
     // SAFETY: arguments forwarded from `sift_cte_window_subquery_props`.
     let st = unsafe {
-        sift_rs_cte_window_subquery_props(
-            query,
-            from,
-            state,
-            whole,
-            refs.cast(),
-            count,
-            filter,
-            project.cast(),
-            &raw mut matched,
-            &raw mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&raw mut eb, || {
+            sift_rs_cte_window_subquery_props(
+                query,
+                from,
+                state,
+                whole,
+                refs.cast(),
+                count,
+                filter,
+                project.cast(),
+                &raw mut matched,
+            )
+        })
     };
     if st != sift_abi::SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));

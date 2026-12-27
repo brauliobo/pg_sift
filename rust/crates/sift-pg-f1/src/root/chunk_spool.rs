@@ -126,12 +126,11 @@ fn create_spool_inner(
     plan: *mut SiftChunkPlanRs,
     counted: bool,
 ) -> Result<*mut SiftChunkSpoolRs, SiftError> {
-    let mut cxt = ptr::null_mut();
     let mut data = ptr::null_mut();
     let mut file = ptr::null_mut();
     // SAFETY: creates child PG `MemoryContext`s under `parent`.
-    host_try(|eb| unsafe {
-        sift_cpg_mcxt_create(parent, c"sift_col spool".as_ptr(), true, &mut cxt, eb)
+    let cxt = host_out(ptr::null_mut(), |cxt, eb| unsafe {
+        sift_cpg_mcxt_create(parent, c"sift_col spool".as_ptr(), true, cxt, eb)
     })?;
     // SAFETY: creates child PG `MemoryContext` under `cxt`.
     host_try(|eb| unsafe {

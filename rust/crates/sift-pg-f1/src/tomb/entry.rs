@@ -299,8 +299,8 @@ pub unsafe fn sift_blocks_to_extents(
     n: *mut c_int,
 ) -> *mut CSiftExtent {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |e, eb| {
-            sift_rs_f1_blocks_to_extents(blks, nb, header, n, e, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), ptr::null_mut(), |e| {
+            sift_rs_f1_blocks_to_extents(blks, nb, header, n, e)
         })
     }
 }
@@ -319,8 +319,8 @@ pub unsafe extern "C" fn sift_lane_extents(
         pg_rs_call(index, |eb| {
             sift_rs_f1_lane_blocks(index, entry, &mut nb, &mut blks, eb)
         });
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_f1_blocks_to_extents(blks, nb, hdr, n, &mut ext, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_f1_blocks_to_extents(blks, nb, hdr, n, &mut ext)
         });
     }
     ext

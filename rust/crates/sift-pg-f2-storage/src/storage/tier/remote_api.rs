@@ -316,8 +316,11 @@ pub(crate) unsafe fn curl_perform_batch_status(
 ) -> SiftStatus {
     let mut held: *mut c_void = ptr::null_mut();
     // SAFETY: runs batch transfer in Rust without PG longjmp.
-    let st =
-        unsafe { sift_rs_curl_perform_batch(c, requests, n, tier_err, &mut held, rc_out, err) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_curl_perform_batch(c, requests, n, tier_err, &mut held, rc_out)
+        })
+    };
     if st != SiftStatus::Ok {
         return st;
     }

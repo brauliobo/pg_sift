@@ -105,8 +105,8 @@ pub unsafe fn sift_rs_tbl_f2_build_col_map(
 ) -> SiftStatus {
     // SAFETY: builds `SiftF2ColMap` inside `SIFT_HOST_TRY`.
     unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_r3_ddl_build_col_map_try(store, rel, part, cx, out, eb)
+        crate::guard::run_ffi(err, || {
+            sift_r3_ddl_build_col_map_try(store, rel, part, cx, out)
         })
     }
 }

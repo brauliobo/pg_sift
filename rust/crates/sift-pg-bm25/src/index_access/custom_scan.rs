@@ -271,27 +271,28 @@ fn start_scan(ss: &mut CScanState) -> Result<(), SiftError> {
         let mut need_heap = ss.need_heap;
         let mut max_score = ss.max_score;
         let mut plan_docs = 0.0f64;
-        let mut _stats = Bm25aScanStats::default();
+
         let need_max = ss.need_max();
-        host_try(|eb| unsafe {
-            cscan_start_op_rs(
-                op,
-                ss.pg_handles,
-                ss.info.mode,
-                ss.k,
-                ss.info.ties,
-                ss.info.nkeys,
-                need_max,
-                Some(scan_verify_cb),
-                (ss as *mut CScanState).cast::<c_void>(),
-                &mut empty,
-                &mut need_heap,
-                &mut max_score,
-                &mut plan_docs,
-                &mut _stats,
-                eb,
-            )
-        })?;
+        let _stats =
+            sift_pg_base::guard::host_out(Bm25aScanStats::default(), |_stats, eb| unsafe {
+                cscan_start_op_rs(
+                    op,
+                    ss.pg_handles,
+                    ss.info.mode,
+                    ss.k,
+                    ss.info.ties,
+                    ss.info.nkeys,
+                    need_max,
+                    Some(scan_verify_cb),
+                    (ss as *mut CScanState).cast::<c_void>(),
+                    &mut empty,
+                    &mut need_heap,
+                    &mut max_score,
+                    &mut plan_docs,
+                    _stats,
+                    eb,
+                )
+            })?;
         ss.empty = empty;
         ss.need_heap = need_heap;
         ss.max_score = max_score;

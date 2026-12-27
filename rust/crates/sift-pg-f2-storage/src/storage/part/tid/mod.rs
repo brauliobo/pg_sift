@@ -24,7 +24,6 @@ use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart, CSiftRows};
 use crate::f2::storage::common::{
     corrupt_data_err, corrupt_err, err_from_buf, oom_err, unsupported_err,
 };
-use crate::ffi_guard;
 
 const GRANULE_BITS: u32 = 16;
 const GRANULE_MASK: u64 = (1u64 << GRANULE_BITS) - 1;
@@ -377,20 +376,16 @@ unsafe fn read_hdr_impl(
         return Err(corrupt_err("sift: a part lacks its address hash directory"));
     }
     let mut hdr = TidHashHdr::default();
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe {
-            sift_f2d_part_read_sec_bytes_try(
-                rel,
-                part,
-                se,
-                0,
-                core::mem::size_of::<TidHashHdr>() as u64,
-                (&raw mut hdr).cast::<c_void>(),
-                eb,
-            )
-        }
-    })?;
+    unsafe {
+        crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+            rel,
+            part,
+            se,
+            0,
+            core::mem::size_of::<TidHashHdr>() as u64,
+            (&raw mut hdr).cast::<c_void>(),
+        )
+    }?;
     if hdr.magic == SIFT_TID_HASH_MAGIC && hdr.version == 1 {
         return Err(unsupported_err(
             "sift: TID hash v1 is retired",
@@ -424,15 +419,12 @@ pub unsafe fn sift_rs_tid_hash_read_header(
     se: *const CSecDirEntry,
     nrows: u64,
     hdr_out: *mut TidHashHdr,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let hdr = unsafe { read_hdr_impl(rel, part, se, nrows)? };
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        unsafe { *hdr_out = hdr };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let hdr = unsafe { read_hdr_impl(rel, part, se, nrows)? };
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    unsafe { *hdr_out = hdr };
+    Ok(())
 }
 
 /// # Safety
@@ -458,20 +450,16 @@ pub unsafe fn sift_rs_tid_hash_check(
     let mut at = 0u64;
     while at < nb + 1 {
         let n = (CHECK_CHUNK as u64).min(nb + 1 - at);
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe {
-                sift_f2d_part_read_sec_bytes_try(
-                    rel,
-                    part,
-                    se,
-                    hdr_sz + at * 4,
-                    n * 4,
-                    starts.as_mut_ptr().cast::<c_void>(),
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                rel,
+                part,
+                se,
+                hdr_sz + at * 4,
+                n * 4,
+                starts.as_mut_ptr().cast::<c_void>(),
+            )
+        }?;
         for (i, &cur) in starts.iter().enumerate().take(n as usize) {
             if cur < prev || u64::from(cur) > nrows || (at + (i as u64) == 0 && cur != 0) {
                 return Err(corrupt_err(
@@ -498,20 +486,16 @@ pub unsafe fn sift_rs_tid_hash_check(
         if ist != SiftStatus::Ok {
             return Err(err_from_buf(ist, &ieb));
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-            unsafe {
-                sift_f2d_part_read_sec_bytes_try(
-                    rel,
-                    part,
-                    se,
-                    entries_at + at * slot_bytes,
-                    n * slot_bytes,
-                    raw_buf.as_mut_ptr().cast::<c_void>(),
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                rel,
+                part,
+                se,
+                entries_at + at * slot_bytes,
+                n * slot_bytes,
+                raw_buf.as_mut_ptr().cast::<c_void>(),
+            )
+        }?;
         for i in 0..(n as usize) {
             if hdr.version == SIFT_TID_HASH_VER_V3 {
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.

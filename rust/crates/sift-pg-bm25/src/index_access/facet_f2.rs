@@ -12,7 +12,7 @@ use sift_abi::{HostRel, SiftStatus};
 use sift_host::SiftError;
 
 use crate::SiftTermFreq;
-use crate::guard::{host_try, opt_slice};
+use crate::guard::opt_slice;
 use crate::index_access::facet::FacetRlsState;
 pub(crate) use crate::index_access::facet_reduce::{FacetBufferState, FacetReduceState};
 use crate::index_access::host_build::{
@@ -207,30 +207,23 @@ pub(crate) fn try_f2_facets(
         unsafe { bm25a_facet_stat_inc(STAT_F2_FALLBACKS, 1) };
         return Ok(false);
     }
-    let (mut ok, mut attno, mut leaf, mut col_idx, mut ops, mut tquals, mut fan) = (
-        false,
-        0i16,
-        -1,
-        ptr::null_mut(),
-        ptr::null(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    );
-    host_try(|eb| unsafe {
-        bm25a_facet_f2_find_store_try(
-            heap,
-            findex,
-            mcxt,
-            &mut ok,
-            &mut attno,
-            &mut leaf,
-            &mut col_idx,
-            &mut ops,
-            &mut tquals,
-            &mut fan,
-            eb,
-        )
-    })?;
+
+    let (ok, attno, leaf, col_idx, ops, tquals, fan) = sift_pg_base::guard::host_out(
+        (
+            false,
+            0i16,
+            -1,
+            ptr::null_mut(),
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        ),
+        |(ok, attno, leaf, col_idx, ops, tquals, fan), eb| unsafe {
+            bm25a_facet_f2_find_store_try(
+                heap, findex, mcxt, ok, attno, leaf, col_idx, ops, tquals, fan, eb,
+            )
+        },
+    )?;
     if !ok {
         unsafe { bm25a_facet_stat_inc(STAT_F2_FALLBACKS, 1) };
         return Ok(false);

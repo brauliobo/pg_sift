@@ -483,17 +483,18 @@ pub(super) fn run_dir_read_stale(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRes
     let mut chain: CSiftDirChain = unsafe { core::mem::zeroed() };
     let mut n = 0;
     let st = unsafe {
-        sift_rs_f1_dirchain_read(
-            idx.cast(),
-            root,
-            ver,
-            0,
-            ptr::null(),
-            &mut segs,
-            &mut chain,
-            &mut n,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f1_dirchain_read(
+                idx.cast(),
+                root,
+                ver,
+                0,
+                ptr::null(),
+                &mut segs,
+                &mut chain,
+                &mut n,
+            )
+        })
     };
     let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
     if st.is_ok() { Ok(()) } else { Err(st) }
@@ -678,17 +679,18 @@ pub(super) fn run_dir_prefix(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<
     let mut n = 0;
     if s.nchain > 0 {
         let st = unsafe {
-            sift_rs_f1_dirchain_read(
-                idx.cast(),
-                *s.chain,
-                u64::from(s.version),
-                0,
-                ptr::from_ref(&kr).cast(),
-                &mut segs,
-                &mut chain,
-                &mut n,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_f1_dirchain_read(
+                    idx.cast(),
+                    *s.chain,
+                    u64::from(s.version),
+                    0,
+                    ptr::from_ref(&kr).cast(),
+                    &mut segs,
+                    &mut chain,
+                    &mut n,
+                )
+            })
         };
         if !st.is_ok() {
             unsafe { sift_dir_free(snap) };

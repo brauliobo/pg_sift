@@ -284,50 +284,51 @@ unsafe fn decode_one_list(
         }
     }
     unsafe {
-        sift_rs_f2b_list_fold_granule(
-            r.n,
-            at,
-            eoff.as_ptr(),
-            n,
-            ptags,
-            vtags,
-            if n > 0 { vnull.as_ptr() } else { ptr::null() },
-            is_float,
-            if fvals.is_empty() {
-                ptr::null()
-            } else {
-                fvals.as_ptr()
-            },
-            if ivals.is_empty() {
-                ptr::null()
-            } else {
-                ivals.as_ptr()
-            },
-            el_ffi.as_ptr(),
-            nel.max(0) as u32,
-            el_of_enum.as_ptr(),
-            ev_ptrs.as_ptr(),
-            ev_lens.as_ptr(),
-            u32::from(m.nenums),
-            want_avg,
-            want_cnt,
-            want_en.as_ptr(),
-            if want_avg {
-                r.meas[usize::from(m.avg_slot)].cast()
-            } else {
-                ptr::null_mut()
-            },
-            avg_nl,
-            if want_cnt {
-                r.meas[usize::from(m.cnt_slot)].cast()
-            } else {
-                ptr::null_mut()
-            },
-            cnt_nl,
-            em_ptrs.as_mut_ptr(),
-            enum_nl.as_mut_ptr(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_list_fold_granule(
+                r.n,
+                at,
+                eoff.as_ptr(),
+                n,
+                ptags,
+                vtags,
+                if n > 0 { vnull.as_ptr() } else { ptr::null() },
+                is_float,
+                if fvals.is_empty() {
+                    ptr::null()
+                } else {
+                    fvals.as_ptr()
+                },
+                if ivals.is_empty() {
+                    ptr::null()
+                } else {
+                    ivals.as_ptr()
+                },
+                el_ffi.as_ptr(),
+                nel.max(0) as u32,
+                el_of_enum.as_ptr(),
+                ev_ptrs.as_ptr(),
+                ev_lens.as_ptr(),
+                u32::from(m.nenums),
+                want_avg,
+                want_cnt,
+                want_en.as_ptr(),
+                if want_avg {
+                    r.meas[usize::from(m.avg_slot)].cast()
+                } else {
+                    ptr::null_mut()
+                },
+                avg_nl,
+                if want_cnt {
+                    r.meas[usize::from(m.cnt_slot)].cast()
+                } else {
+                    ptr::null_mut()
+                },
+                cnt_nl,
+                em_ptrs.as_mut_ptr(),
+                enum_nl.as_mut_ptr(),
+            )
+        })
     }
 }
 

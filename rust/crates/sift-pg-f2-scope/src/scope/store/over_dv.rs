@@ -5,7 +5,7 @@
 use core::ffi::c_void;
 use core::{ptr, slice};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
 use sift_f2_scope_store::delta_plan::dv_match_prefix_granule;
 
@@ -17,7 +17,6 @@ use super::over_core::{
     CSiftF2sSink, sift_f2b_hook_scube_free, sift_rs_f2b_rowset_sink, span_empty, span_month,
     span_union,
 };
-use crate::ffi_guard;
 
 pub use crate::f2::consts::SIFT_GONE_NONE;
 
@@ -158,13 +157,13 @@ fn span_covers(outer: CSiftScopeSpan, inner: CSiftScopeSpan) -> bool {
 }
 
 fn gone_open(p: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let mut nparts = 0i32;
-    let mut max_rows = 0u64;
-    let mut mask: *const c_void = ptr::null();
-    crate::guard::host_try(|eb| {
-        // SAFETY: resets `gone_cx` and obtains read mask + row cap.
-        unsafe { sift_f2b_hook_gone_begin(p, &mut nparts, &mut max_rows, &mut mask, eb) }
-    })?;
+    let (nparts, max_rows, mask): (_, _, *const c_void) = sift_pg_base::guard::host_out(
+        (0i32, 0u64, ptr::null()),
+        |(nparts, max_rows, mask), eb| {
+            // SAFETY: resets `gone_cx` and obtains read mask + row cap.
+            unsafe { sift_f2b_hook_gone_begin(p, nparts, max_rows, mask, eb) }
+        },
+    )?;
     let mut grans: Vec<GoneGran> = Vec::new();
     let mut total = 0u32;
     let mut ok = true;
@@ -446,21 +445,18 @@ pub unsafe fn sift_rs_f2b_prepare_gone(
     p: *mut c_void,
     span: CSiftScopeSpan,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let gs = read_gone_state(p);
-        if !gs.any_dirty {
-            // SAFETY: writes output.
-            unsafe { *ok_out = true };
-            return Ok(());
-        }
-        gone_cover(p, span)?;
-        let after = read_gone_state(p);
+) -> Result<(), sift_host::SiftError> {
+    let gs = read_gone_state(p);
+    if !gs.any_dirty {
         // SAFETY: writes output.
-        unsafe { *ok_out = !after.gone_many };
-        Ok(())
-    })
+        unsafe { *ok_out = true };
+        return Ok(());
+    }
+    gone_cover(p, span)?;
+    let after = read_gone_state(p);
+    // SAFETY: writes output.
+    unsafe { *ok_out = !after.gone_many };
+    Ok(())
 }
 
 /// Replaces `sift_f2_scope_prepare_exclusions` (`src/col/f2/scope/over_dv.c`).
@@ -471,31 +467,28 @@ pub unsafe fn sift_rs_f2b_prepare_exclusions(
     sc: *mut c_void,
     span: CSiftScopeSpan,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: extracts `sc->entity.arg`.
-        let p = unsafe { sift_f2b_hook_sc_parts(sc.cast()) };
-        // SAFETY: updates `p->gone_span`.
-        unsafe { sift_f2b_hook_gone_set_span(p.cast(), span) };
-        let gs = read_gone_state(p);
-        if !gs.any_dirty {
-            // SAFETY: marks clean.
-            unsafe {
-                sift_f2b_hook_gone_mark_clean(p.cast());
-                *ok_out = true;
-            }
-            return Ok(());
-        }
-        if !gs.need_summary_excl || cache_covers_exclusions(p, span)? {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: extracts `sc->entity.arg`.
+    let p = unsafe { sift_f2b_hook_sc_parts(sc.cast()) };
+    // SAFETY: updates `p->gone_span`.
+    unsafe { sift_f2b_hook_gone_set_span(p.cast(), span) };
+    let gs = read_gone_state(p);
+    if !gs.any_dirty {
+        // SAFETY: marks clean.
+        unsafe {
+            sift_f2b_hook_gone_mark_clean(p.cast());
             *ok_out = true;
-            return Ok(());
         }
-        gone_cover(p, span)?;
-        let after = read_gone_state(p);
-        *ok_out = !after.gone_many;
-        Ok(())
-    })
+        return Ok(());
+    }
+    if !gs.need_summary_excl || cache_covers_exclusions(p, span)? {
+        *ok_out = true;
+        return Ok(());
+    }
+    gone_cover(p, span)?;
+    let after = read_gone_state(p);
+    *ok_out = !after.gone_many;
+    Ok(())
 }
 
 pub(crate) unsafe fn sift_rs_f2b_gone_sink(

@@ -562,25 +562,22 @@ pub(crate) unsafe fn sift_r3_part_encode_schema(
     ncol_ids: c_int,
     has_defaults: bool,
     defaults_stamp: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        part_encode_schema_impl(
-            out,
-            nc,
-            cols,
-            kinds,
-            sort_cols,
-            sort_flags,
-            nsort,
-            promos,
-            npromo,
-            col_ids,
-            ncol_ids,
-            has_defaults,
-            defaults_stamp,
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    part_encode_schema_impl(
+        out,
+        nc,
+        cols,
+        kinds,
+        sort_cols,
+        sort_flags,
+        nsort,
+        promos,
+        npromo,
+        col_ids,
+        ncol_ids,
+        has_defaults,
+        defaults_stamp,
+    )
 }
 
 /// # Safety

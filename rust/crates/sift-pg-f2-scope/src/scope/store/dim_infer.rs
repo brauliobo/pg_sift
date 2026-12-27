@@ -158,10 +158,9 @@ impl DimStrRows<HostStrVec> for HostRows {
     }
 
     fn add_stored(&mut self, code: u32, sink: &mut HostStrVec) -> Result<bool, SiftError> {
-        let (mut s, mut len) = (ptr::null(), 0);
-        crate::guard::host_try(|eb| {
+        let (s, len) = sift_pg_base::guard::host_out((ptr::null(), 0), |(s, len), eb| {
             // SAFETY: `reader` is live; outputs are writable.
-            unsafe { sift_f2b_dim_stored_str(self.reader.cast(), code, &mut s, &mut len, eb) }
+            unsafe { sift_f2b_dim_stored_str(self.reader.cast(), code, s, len, eb) }
         })?;
         // SAFETY: the host returns `len` readable bytes.
         sink.add(unsafe { opt_slice(s, len as usize) }, false)
@@ -173,10 +172,9 @@ impl DimStrRows<HostStrVec> for HostRows {
         allow_overflow: bool,
         sink: &mut HostStrVec,
     ) -> Result<bool, SiftError> {
-        let (mut cells, mut n) = (ptr::null(), 0);
-        crate::guard::host_try(|eb| {
+        let (cells, n) = sift_pg_base::guard::host_out((ptr::null(), 0), |(cells, n), eb| {
             // SAFETY: `reader` is live; outputs are writable.
-            unsafe { sift_f2b_dim_granule(self.reader.cast(), granule, &mut cells, &mut n, eb) }
+            unsafe { sift_f2b_dim_granule(self.reader.cast(), granule, cells, n, eb) }
         })?;
         // SAFETY: the host returns `n` cells that live until its next granule read.
         for cell in unsafe { opt_slice(cells, n as usize) } {

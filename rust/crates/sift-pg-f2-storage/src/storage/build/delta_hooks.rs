@@ -428,13 +428,14 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     {
         let cur_cx = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
         let st = unsafe {
-            crate::host::sift_rs_f2_kll_begin(
-                cur_cx.cast(),
-                spec.kll.cast(),
-                res.new_gen,
-                &mut kll,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::host::sift_rs_f2_kll_begin(
+                    cur_cx.cast(),
+                    spec.kll.cast(),
+                    res.new_gen,
+                    &mut kll,
+                )
+            })
         };
         if st != SiftStatus::Ok {
             return st;
@@ -442,7 +443,9 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         for i in 0..n_us {
             let mut ok = false;
             let st = unsafe {
-                crate::host::sift_rs_f2_kll_merge_part(kll, rel, src[i], at[i].cast(), &mut ok, err)
+                sift_pg_base::guard::run_ffi(err, || {
+                    crate::host::sift_rs_f2_kll_merge_part(kll, rel, src[i], at[i].cast(), &mut ok)
+                })
             };
             if st != SiftStatus::Ok || !ok {
                 unsafe { crate::host::sift_f2_kll_free(kll) };
@@ -458,22 +461,23 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
         (level + 1).min(SIFT_MAX_PART_LEVEL)
     };
     let st = unsafe {
-        crate::f2::storage::granule::part::sift_r3_part_write_joined(
-            rel,
-            part_id as u32,
-            res.new_gen,
-            out_level,
-            src.as_ptr(),
-            sorted.as_ptr().cast(),
-            n,
-            freeze,
-            spec.preagg_decl,
-            kll.cast(),
-            &mut ngranules,
-            &mut writer_bytes,
-            out_p.cast(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::granule::part::sift_r3_part_write_joined(
+                rel,
+                part_id as u32,
+                res.new_gen,
+                out_level,
+                src.as_ptr(),
+                sorted.as_ptr().cast(),
+                n,
+                freeze,
+                spec.preagg_decl,
+                kll.cast(),
+                &mut ngranules,
+                &mut writer_bytes,
+                out_p.cast(),
+            )
+        })
     };
     if st != SiftStatus::Ok {
         return st;
@@ -543,8 +547,11 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
     };
     if !dv.is_null() {
         let mut ext_ign = CExtent::default();
-        let st =
-            unsafe { sift_r3_dv_write(rel, dv, part_id as u32, out_p.cast(), &mut ext_ign, err) };
+        let st = unsafe {
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_r3_dv_write(rel, dv, part_id as u32, out_p.cast(), &mut ext_ign)
+            })
+        };
         if st != SiftStatus::Ok {
             return st;
         }

@@ -434,3 +434,30 @@ impl Host for CAbiHost {
         }
     }
 }
+
+pub unsafe fn buffile_write(
+    file: *mut HostBufFile,
+    data: *const u8,
+    len: usize,
+) -> Result<(), SiftError> {
+    crate::guard::host_try(|err| unsafe { sift_host_buffile_write(file, data, len, err) })
+}
+
+pub unsafe fn buffile_read_exact(
+    file: *mut HostBufFile,
+    dst: *mut u8,
+    len: usize,
+) -> Result<(), SiftError> {
+    crate::guard::host_try(|err| unsafe { sift_host_buffile_read_exact(file, dst, len, err) })
+}
+
+pub unsafe fn buffile_seek(
+    file: *mut HostBufFile,
+    fileno: i32,
+    offset: i64,
+    whence: i32,
+) -> Result<(), SiftError> {
+    crate::guard::host_try(|err| unsafe {
+        sift_host_buffile_seek(file, fileno, offset, whence, err)
+    })
+}

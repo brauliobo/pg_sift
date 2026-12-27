@@ -11,13 +11,11 @@ use core::ptr;
 use sift_abi::ffi::CByteRange;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 
-use crate::ffi_guard;
 use crate::host::f2_part::sift_r3_wide_prefetch_pages;
 use crate::host::types::CSiftPart;
-use crate::pg_rs_call_out;
 use crate::{abi::consts::SEC_GRANULES, host::types::SIFT_IOS_SELECTIVE};
 use crate::{host::agg::sift_pf_batch, host::agg::sift_pf_free, host::agg::sift_pf_plan};
 use crate::{
@@ -396,15 +394,12 @@ pub unsafe fn sift_rs_f2_prefetch_spans(
     spans: *const [u32; 2],
     nspans: c_int,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid pointers.
-        let n = unsafe { prefetch_spans_impl(rel, part, dir, spans, nspans)? };
-        // SAFETY: `out` is writable.
-        unsafe { *out = n };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid pointers.
+    let n = unsafe { prefetch_spans_impl(rel, part, dir, spans, nspans)? };
+    // SAFETY: `out` is writable.
+    unsafe { *out = n };
+    Ok(())
 }
 
 /// # Safety
@@ -419,15 +414,12 @@ pub unsafe fn sift_rs_f2_prefetch_cols(
     want: *const bool,
     want_tids: bool,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller guarantees valid pointers.
-        let n = unsafe { prefetch_cols_impl(rel, part, dir, spans, nspans, want, want_tids)? };
-        // SAFETY: `out` is writable.
-        unsafe { *out = n };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller guarantees valid pointers.
+    let n = unsafe { prefetch_cols_impl(rel, part, dir, spans, nspans, want, want_tids)? };
+    // SAFETY: `out` is writable.
+    unsafe { *out = n };
+    Ok(())
 }
 
 /// Direct C-ABI entrypoint replacing `sift_f2_prefetch_spans`.
@@ -443,8 +435,8 @@ pub unsafe extern "C" fn sift_f2_prefetch_spans(
 ) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, 0u64, |out, eb| {
-            sift_rs_f2_prefetch_spans(rel, part, dir, spans, nspans, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |out| {
+            sift_rs_f2_prefetch_spans(rel, part, dir, spans, nspans, out)
         })
     }
 }
@@ -465,8 +457,8 @@ pub unsafe extern "C" fn sift_f2_prefetch_cols(
 ) -> u64 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, 0u64, |out, eb| {
-            sift_rs_f2_prefetch_cols(rel, part, dir, spans, nspans, want, want_tids, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, 0u64, |out| {
+            sift_rs_f2_prefetch_cols(rel, part, dir, spans, nspans, want, want_tids, out)
         })
     }
 }

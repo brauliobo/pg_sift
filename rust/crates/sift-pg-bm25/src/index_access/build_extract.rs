@@ -496,10 +496,12 @@ impl DocSortState {
     }
 
     fn get_event(&mut self) -> Result<bool, SiftError> {
-        let (mut p, mut len, mut ok) = (ptr::null(), 0usize, false);
-        host_try(|eb| unsafe {
-            bm25a_extract_tsort_bytea_get_try(self.sort, &mut p, &mut len, &mut ok, eb)
-        })?;
+        let (p, len, ok) = sift_pg_base::guard::host_out(
+            (ptr::null(), 0usize, false),
+            |(p, len, ok), eb| unsafe {
+                bm25a_extract_tsort_bytea_get_try(self.sort, p, len, ok, eb)
+            },
+        )?;
         if !ok {
             self.event.len = 0;
             self.has_event = false;

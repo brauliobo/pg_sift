@@ -368,7 +368,11 @@ pub(crate) unsafe fn cseg_gorder_tids_try(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_cseg_gorder_tids(seg.cast(), col, false, lo, hi, limit, tids, n, out, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_cseg_gorder_tids(seg.cast(), col, false, lo, hi, limit, tids, n, out)
+        })
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -381,7 +385,11 @@ pub(crate) unsafe fn cseg_gorder_count_try(
     out: &mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_cseg_gorder_count(seg.cast(), col, is_str, false, lo, hi, out, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_cseg_gorder_count(seg.cast(), col, is_str, false, lo, hi, out)
+        })
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -587,21 +595,22 @@ pub(crate) unsafe fn cseg_gorder_strkeys_try(
 ) -> SiftStatus {
     let rr = unsafe { &*r };
     unsafe {
-        sift_rs_cseg_gorder_strkeys(
-            seg.cast(),
-            col,
-            rr.collid,
-            rr.slo,
-            rr.slolen,
-            rr.slo_excl,
-            rr.shi,
-            rr.shilen,
-            rr.shi_excl,
-            lo,
-            hi,
-            out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_cseg_gorder_strkeys(
+                seg.cast(),
+                col,
+                rr.collid,
+                rr.slo,
+                rr.slolen,
+                rr.slo_excl,
+                rr.shi,
+                rr.shilen,
+                rr.shi_excl,
+                lo,
+                hi,
+                out,
+            )
+        })
     }
 }
 
@@ -634,19 +643,20 @@ pub(crate) unsafe fn cseg_gorder_each_exact_try(
         n: 0,
     };
     let st = unsafe {
-        sift_rs_cseg_gorder_each(
-            seg.cast(),
-            col,
-            is_str,
-            false,
-            lo,
-            hi,
-            u32::MAX,
-            exact_tid_cb as *const c_void,
-            (&raw mut ctx).cast(),
-            ok_out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_cseg_gorder_each(
+                seg.cast(),
+                col,
+                is_str,
+                false,
+                lo,
+                hi,
+                u32::MAX,
+                exact_tid_cb as *const c_void,
+                (&raw mut ctx).cast(),
+                ok_out,
+            )
+        })
     };
     if st == SiftStatus::Ok {
         *n_out = ctx.n;

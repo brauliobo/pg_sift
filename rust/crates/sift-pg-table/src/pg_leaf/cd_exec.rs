@@ -350,17 +350,18 @@ pub unsafe fn cdp_visit_page_try(
         },
     );
     let st = unsafe {
-        sift_rs_cdp_visit_page(
-            pg,
-            rev,
-            t,
-            ops,
-            col.cast(),
-            cdp_vis_try_cb,
-            cdp_collect_try_cb,
-            &mut stats,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_cdp_visit_page(
+                pg,
+                rev,
+                t,
+                ops,
+                col.cast(),
+                cdp_vis_try_cb,
+                cdp_collect_try_cb,
+                &mut stats,
+            )
+        })
     };
     crate::pg_leaf::cd_visit_n(15, u64::from(stats.records));
     crate::pg_leaf::cd_visit_n(16, u64::from(stats.batches_skipped));

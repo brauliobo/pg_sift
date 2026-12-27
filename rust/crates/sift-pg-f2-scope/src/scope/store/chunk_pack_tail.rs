@@ -68,28 +68,29 @@ fn pack_aux_subs(
     };
     // SAFETY: direct Rust call to `sift_rs_f2b_pack_or_reuse_subs`.
     let st = unsafe {
-        super::pack_par_opt::sift_rs_f2b_pack_or_reuse_subs(
-            raw_obj,
-            start,
-            raw_len,
-            if spans.is_empty() {
-                ptr::null()
-            } else {
-                spans.as_ptr()
-            },
-            spans.len() as u32,
-            level,
-            out,
-            old_ctree,
-            oo,
-            ol,
-            os,
-            orl,
-            out_off,
-            &mut patch,
-            &mut plen,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            super::pack_par_opt::sift_rs_f2b_pack_or_reuse_subs(
+                raw_obj,
+                start,
+                raw_len,
+                if spans.is_empty() {
+                    ptr::null()
+                } else {
+                    spans.as_ptr()
+                },
+                spans.len() as u32,
+                level,
+                out,
+                old_ctree,
+                oo,
+                ol,
+                os,
+                orl,
+                out_off,
+                &mut patch,
+                &mut plen,
+            )
+        })
     };
     status_to_err(st, &eb)?;
     *out_len = plen;

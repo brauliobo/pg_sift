@@ -4,7 +4,6 @@
 
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::hooks_exec2::{
     AbsorbedCellRec, CowExtentRef, V3ManifestItem, V3PartDirItem, absorb_fresh_dead_rows,
     build_obj_from_meta_flat, classify_readiness_retired, cow_select_unretained_extents,
@@ -15,7 +14,6 @@ use sift_f2_scope_store::hooks_exec2::{
 
 use super::chunk_tree_types::CScopeChunkExtent;
 use super::state::alloc_copy_host;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 pub use crate::f2::scope::store::absorb::CSiftScopeAbsorbedCell;
@@ -156,28 +154,25 @@ pub(crate) unsafe fn sift_rs_f2b_diff_absorbed_cells(
     nnew: u32,
     moved_out: &mut *mut u64,
     nmoved_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: slices bounded by caller counts.
-        let (oc, nc) = unsafe {
-            (
-                opt_slice(old_cells, nold as usize),
-                opt_slice(new_cells, nnew as usize),
-            )
-        };
-        let ov: Vec<AbsorbedCellRec> = oc.iter().copied().map(c_to_abs_cell).collect();
-        let nv: Vec<AbsorbedCellRec> = nc.iter().copied().map(c_to_abs_cell).collect();
-        let mv = diff_absorbed_cells(&ov, &nv);
-        let ptr_out = if mv.is_empty() {
-            ptr::null_mut()
-        } else {
-            alloc_copy_host(&mv)?
-        };
-        *moved_out = ptr_out;
-        *nmoved_out = mv.len() as u32;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: slices bounded by caller counts.
+    let (oc, nc) = unsafe {
+        (
+            opt_slice(old_cells, nold as usize),
+            opt_slice(new_cells, nnew as usize),
+        )
+    };
+    let ov: Vec<AbsorbedCellRec> = oc.iter().copied().map(c_to_abs_cell).collect();
+    let nv: Vec<AbsorbedCellRec> = nc.iter().copied().map(c_to_abs_cell).collect();
+    let mv = diff_absorbed_cells(&ov, &nv);
+    let ptr_out = if mv.is_empty() {
+        ptr::null_mut()
+    } else {
+        alloc_copy_host(&mv)?
+    };
+    *moved_out = ptr_out;
+    *nmoved_out = mv.len() as u32;
+    Ok(())
 }
 
 /// Checks `f2b_plain_meas` in safe Rust.
@@ -234,29 +229,25 @@ pub(crate) unsafe fn sift_rs_f2b_cow_unretained_extents(
     first_gen: u64,
     idx_out: &mut *mut u32,
     nidx_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: slices bounded by caller counts.
-        let (ex, kp) = unsafe {
-            (
-                opt_slice(extents, nextents as usize),
-                opt_slice(keep, nkeep as usize),
-            )
-        };
-        let ev = ext_slice_to_refs(ex);
-        let kv = ext_slice_to_refs(kp);
-        let drop =
-            cow_select_unretained_extents(&ev, &kv, owned_only, owner_gen, part_gen, first_gen);
-        let ptr_out = if drop.is_empty() {
-            ptr::null_mut()
-        } else {
-            alloc_copy_host(&drop)?
-        };
-        *idx_out = ptr_out;
-        *nidx_out = drop.len() as u32;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: slices bounded by caller counts.
+    let (ex, kp) = unsafe {
+        (
+            opt_slice(extents, nextents as usize),
+            opt_slice(keep, nkeep as usize),
+        )
+    };
+    let ev = ext_slice_to_refs(ex);
+    let kv = ext_slice_to_refs(kp);
+    let drop = cow_select_unretained_extents(&ev, &kv, owned_only, owner_gen, part_gen, first_gen);
+    let ptr_out = if drop.is_empty() {
+        ptr::null_mut()
+    } else {
+        alloc_copy_host(&drop)?
+    };
+    *idx_out = ptr_out;
+    *nidx_out = drop.len() as u32;
+    Ok(())
 }
 
 /// Validates COW root header fields (`f2b_read_root`).
@@ -314,48 +305,45 @@ pub(crate) unsafe fn sift_rs_f2b_v3_scan_plan(
     dirty_nman_out: &mut u32,
     skipped_rows_out: &mut u64,
     skipped_nparts_out: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: slices bounded by caller counts.
-        let (pds, mrs, fp_sl) = unsafe {
-            (
-                converted::<_, V3PartDirItem>(pdirs, npd),
-                converted::<_, V3ManifestItem>(mr, nmr),
-                opt_slice(force_pids, nfp as usize),
-            )
-        };
-        let plan = plan_v3_partition_scan(&pds, &mrs, fp_sl, l2_only, max_part_gen);
-        let batches: Vec<V3ReadBatchC> = plan
-            .read_batches
-            .iter()
-            .map(|&(off, cnt)| V3ReadBatchC {
-                runs_off: off,
-                runs_cnt: cnt,
-                pad: 0,
-            })
-            .collect();
-        let bptr = if batches.is_empty() {
-            ptr::null_mut()
-        } else {
-            alloc_copy_host(&batches)?
-        };
-        // SAFETY: outputs writable and sized to `nmr`.
-        unsafe {
-            if nmr > 0 {
-                opt_slice_mut(mr_dirty_out, nmr as usize).copy_from_slice(&plan.mr_dirty);
-            }
-            *batches_out = bptr;
-            *nbatches_out = batches.len() as u32;
-            *total_runs_out = plan.total_runs;
-            *dirty_parts_out = plan.dirty_parts;
-            *skipped_parts_out = plan.skipped_parts;
-            *dirty_nman_out = plan.dirty_nman;
-            *skipped_rows_out = plan.skipped_rows;
-            *skipped_nparts_out = plan.skipped_nparts;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: slices bounded by caller counts.
+    let (pds, mrs, fp_sl) = unsafe {
+        (
+            converted::<_, V3PartDirItem>(pdirs, npd),
+            converted::<_, V3ManifestItem>(mr, nmr),
+            opt_slice(force_pids, nfp as usize),
+        )
+    };
+    let plan = plan_v3_partition_scan(&pds, &mrs, fp_sl, l2_only, max_part_gen);
+    let batches: Vec<V3ReadBatchC> = plan
+        .read_batches
+        .iter()
+        .map(|&(off, cnt)| V3ReadBatchC {
+            runs_off: off,
+            runs_cnt: cnt,
+            pad: 0,
+        })
+        .collect();
+    let bptr = if batches.is_empty() {
+        ptr::null_mut()
+    } else {
+        alloc_copy_host(&batches)?
+    };
+    // SAFETY: outputs writable and sized to `nmr`.
+    unsafe {
+        if nmr > 0 {
+            opt_slice_mut(mr_dirty_out, nmr as usize).copy_from_slice(&plan.mr_dirty);
         }
-        Ok(())
-    })
+        *batches_out = bptr;
+        *nbatches_out = batches.len() as u32;
+        *total_runs_out = plan.total_runs;
+        *dirty_parts_out = plan.dirty_parts;
+        *skipped_parts_out = plan.skipped_parts;
+        *dirty_nman_out = plan.dirty_nman;
+        *skipped_rows_out = plan.skipped_rows;
+        *skipped_nparts_out = plan.skipped_nparts;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

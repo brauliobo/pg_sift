@@ -197,157 +197,154 @@ pub(crate) unsafe fn sift_rs_cseg_point_stream_open(
     keys: *const i64,
     nkeys: c_int,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
-        let pl_arr = unsafe { seg_points_read_impl(seg)? };
-        if pl_arr.is_null() {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
-            unsafe { *out = ptr::null_mut() };
-            return Ok(());
-        }
-        // SAFETY: `pl_arr.add` is valid and properly aligned per caller contract.
-        let pl = unsafe { &*pl_arr.add(col as usize) };
-        if pl.nslots == 0 || !pl.tids {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
-            unsafe { *out = ptr::null_mut() };
-            return Ok(());
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
-        let mcxt = unsafe { sift_r3_mcxt_current() };
-        let s: *mut SiftPointStreamC =
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
+    let pl_arr = unsafe { seg_points_read_impl(seg)? };
+    if pl_arr.is_null() {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
+        unsafe { *out = ptr::null_mut() };
+        return Ok(());
+    }
+    // SAFETY: `pl_arr.add` is valid and properly aligned per caller contract.
+    let pl = unsafe { &*pl_arr.add(col as usize) };
+    if pl.nslots == 0 || !pl.tids {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
+        unsafe { *out = ptr::null_mut() };
+        return Ok(());
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
+    let mcxt = unsafe { sift_r3_mcxt_current() };
+    let s: *mut SiftPointStreamC =
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`.
             unsafe { host_alloc(mcxt, size_of::<SiftPointStreamC>(), 8, true) }.cast();
-        // SAFETY: `s` is valid and properly aligned per caller contract.
-        let sr = unsafe { &mut *s };
-        sr.mcxt = mcxt;
-        sr.seg = seg;
-        sr.col = col;
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        let last = unsafe { &*(*seg).sbdir.add(((*seg).nsb - 1) as usize) };
-        let seg_rows = last.rank_base + u64::from(last.nrows);
-        if nkeys >= SIFT_CPOINT_CHUNK_MIN as i32 && seg_rows <= SIFT_CPOINT_CHUNK_ROWS {
-            // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
-            unsafe {
-                let kbuf: *mut i64 = host_alloc(mcxt, (nkeys as usize) * 8, 8, false).cast();
-                ptr::copy_nonoverlapping(keys, kbuf, nkeys as usize);
-                sr.keys = kbuf;
-                sr.nkeys = nkeys;
-                sr.kchunk = SIFT_CPOINT_CHUNK_FIRST;
-                sr.seen =
-                    host_alloc(mcxt, (pl.nslots as usize).div_ceil(64).max(1) * 8, 8, true).cast();
-                *out = s.cast();
-            }
-            return Ok(());
+    // SAFETY: `s` is valid and properly aligned per caller contract.
+    let sr = unsafe { &mut *s };
+    sr.mcxt = mcxt;
+    sr.seg = seg;
+    sr.col = col;
+    // SAFETY: `seg` is valid and non-null per caller contract.
+    let last = unsafe { &*(*seg).sbdir.add(((*seg).nsb - 1) as usize) };
+    let seg_rows = last.rank_base + u64::from(last.nrows);
+    if nkeys >= SIFT_CPOINT_CHUNK_MIN as i32 && seg_rows <= SIFT_CPOINT_CHUNK_ROWS {
+        // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
+        unsafe {
+            let kbuf: *mut i64 = host_alloc(mcxt, (nkeys as usize) * 8, 8, false).cast();
+            ptr::copy_nonoverlapping(keys, kbuf, nkeys as usize);
+            sr.keys = kbuf;
+            sr.nkeys = nkeys;
+            sr.kchunk = SIFT_CPOINT_CHUNK_FIRST;
+            sr.seen =
+                host_alloc(mcxt, (pl.nslots as usize).div_ceil(64).max(1) * 8, 8, true).cast();
+            *out = s.cast();
         }
-        let mut slots: Vec<u64> = Vec::new();
-        let mut nlists = 0usize;
-        for k in 0..(nkeys as usize) {
-            if nlists > TCUR_MAX {
-                break;
-            }
-            // SAFETY: `keys.add` is valid and within bounds per caller contract.
-            let key = unsafe { *keys.add(k) };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_probe`, `if`.
-            unsafe {
-                point_probe(seg, col, pl, key, |slot, _pos| {
-                    if (tid_payload(slot) & 0xFFFF) == SIFT_CPOINT_TID_LIST {
-                        if nlists == TCUR_MAX {
-                            nlists += 1;
-                            return Ok(());
-                        }
-                        nlists += 1;
-                    }
-                    slots.push(slot);
-                    Ok(())
-                })?
-            };
-        }
+        return Ok(());
+    }
+    let mut slots: Vec<u64> = Vec::new();
+    let mut nlists = 0usize;
+    for k in 0..(nkeys as usize) {
         if nlists > TCUR_MAX {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
-            unsafe { *out = ptr::null_mut() };
-            return Ok(());
+            break;
         }
-        let mut ones: Vec<u64> = Vec::new();
-        let mut rows = 0u64;
-        for slot in slots {
-            let pay = tid_payload(slot);
-            if (pay & 0xFFFF) != SIFT_CPOINT_TID_LIST {
-                ones.push(pay);
-                rows += 1;
-                continue;
-            }
-            let off = (pay >> 16) as u32;
-            let base = pl.at + u64::from(pl.nslots) * 8 + u64::from(off) * 4;
-            if (pay >> 48) != 0 || off >= pl.words || pl.words - off < 2 {
-                return Err(seg_corrupt(format!(
-                    "The point directory of leaf {col} has a list at word {} of {}.",
-                    pay >> 16,
-                    pl.words
-                )));
-            }
-            let mut hdr = [0u32; 2];
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-            unsafe { seg_read_impl(seg, base, 8, hdr.as_mut_ptr().cast())? };
-            if hdr[0] < 2
-                || hdr[0] > pl.count
-                || hdr[1] < hdr[0]
-                || hdr[1] > 6 * hdr[0]
-                || u64::from(off) + 2 + u64::from(hdr[1].div_ceil(4)) > u64::from(pl.words)
-            {
-                return Err(seg_corrupt(format!(
-                    "The point directory of leaf {col} has a list of {} addresses in {} bytes at word {off} of {}.",
-                    hdr[0], hdr[1], pl.words
-                )));
-            }
-            // SAFETY: allocates `TidCur` in `mcxt`.
-            let t: *mut TidCur = unsafe { host_alloc(mcxt, size_of::<TidCur>(), 8, false) }.cast();
-            // SAFETY: `t` is valid and properly aligned per caller contract.
-            unsafe {
-                let tr = &mut *t;
-                tr.at = base + 8;
-                tr.unread = hdr[1];
-                tr.remaining = hdr[0];
-                tr.taken = 0;
-                tr.prev = 0;
-                tr.have = false;
-                tr.off = off;
-                tr.bpos = 0;
-                tr.blen = 0;
-                tr.chunk = 256;
-            }
-            sr.cur[sr.n] = t;
-            sr.n += 1;
-            rows += u64::from(hdr[0]);
+        // SAFETY: `keys.add` is valid and within bounds per caller contract.
+        let key = unsafe { *keys.add(k) };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `point_probe`, `if`.
+        unsafe {
+            point_probe(seg, col, pl, key, |slot, _pos| {
+                if (tid_payload(slot) & 0xFFFF) == SIFT_CPOINT_TID_LIST {
+                    if nlists == TCUR_MAX {
+                        nlists += 1;
+                        return Ok(());
+                    }
+                    nlists += 1;
+                }
+                slots.push(slot);
+                Ok(())
+            })?
+        };
+    }
+    if nlists > TCUR_MAX {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
+        unsafe { *out = ptr::null_mut() };
+        return Ok(());
+    }
+    let mut ones: Vec<u64> = Vec::new();
+    let mut rows = 0u64;
+    for slot in slots {
+        let pay = tid_payload(slot);
+        if (pay & 0xFFFF) != SIFT_CPOINT_TID_LIST {
+            ones.push(pay);
+            rows += 1;
+            continue;
         }
-        if rows > u64::from(SIFT_CPOINT_MAX_ROWS) {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
-            unsafe { *out = ptr::null_mut() };
-            return Ok(());
+        let off = (pay >> 16) as u32;
+        let base = pl.at + u64::from(pl.nslots) * 8 + u64::from(off) * 4;
+        if (pay >> 48) != 0 || off >= pl.words || pl.words - off < 2 {
+            return Err(seg_corrupt(format!(
+                "The point directory of leaf {col} has a list at word {} of {}.",
+                pay >> 16,
+                pl.words
+            )));
         }
-        if ones.len() > 1 {
-            ones.sort_unstable();
-            ones.dedup();
+        let mut hdr = [0u32; 2];
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
+        unsafe { seg_read_impl(seg, base, 8, hdr.as_mut_ptr().cast())? };
+        if hdr[0] < 2
+            || hdr[0] > pl.count
+            || hdr[1] < hdr[0]
+            || hdr[1] > 6 * hdr[0]
+            || u64::from(off) + 2 + u64::from(hdr[1].div_ceil(4)) > u64::from(pl.words)
+        {
+            return Err(seg_corrupt(format!(
+                "The point directory of leaf {col} has a list of {} addresses in {} bytes at word {off} of {}.",
+                hdr[0], hdr[1], pl.words
+            )));
         }
-        if !ones.is_empty() {
-            // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
-            unsafe {
-                let dst: *mut u64 = host_alloc(mcxt, ones.len() * 8, 8, false).cast();
-                sift_pg_base::guard::write_slice(dst, ones.as_ref());
-                sr.one = dst;
-                sr.none = ones.len() as u32;
-            }
+        // SAFETY: allocates `TidCur` in `mcxt`.
+        let t: *mut TidCur = unsafe { host_alloc(mcxt, size_of::<TidCur>(), 8, false) }.cast();
+        // SAFETY: `t` is valid and properly aligned per caller contract.
+        unsafe {
+            let tr = &mut *t;
+            tr.at = base + 8;
+            tr.unread = hdr[1];
+            tr.remaining = hdr[0];
+            tr.taken = 0;
+            tr.prev = 0;
+            tr.have = false;
+            tr.off = off;
+            tr.bpos = 0;
+            tr.blen = 0;
+            tr.chunk = 256;
         }
-        for i in 0..sr.n {
-            let cur_ptr = sr.cur[i];
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `tcur_advance`.
-            unsafe { tcur_advance(sr, &mut *cur_ptr)? };
+        sr.cur[sr.n] = t;
+        sr.n += 1;
+        rows += u64::from(hdr[0]);
+    }
+    if rows > u64::from(SIFT_CPOINT_MAX_ROWS) {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
+        unsafe { *out = ptr::null_mut() };
+        return Ok(());
+    }
+    if ones.len() > 1 {
+        ones.sort_unstable();
+        ones.dedup();
+    }
+    if !ones.is_empty() {
+        // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
+        unsafe {
+            let dst: *mut u64 = host_alloc(mcxt, ones.len() * 8, 8, false).cast();
+            sift_pg_base::guard::write_slice(dst, ones.as_ref());
+            sr.one = dst;
+            sr.none = ones.len() as u32;
         }
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = s.cast() };
-        Ok(())
-    })
+    }
+    for i in 0..sr.n {
+        let cur_ptr = sr.cur[i];
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `tcur_advance`.
+        unsafe { tcur_advance(sr, &mut *cur_ptr)? };
+    }
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = s.cast() };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_point_stream_open_places`.
@@ -360,46 +357,42 @@ pub unsafe fn sift_rs_cseg_point_stream_open_places(
     from: u32,
     to: u32,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
-        let pl_arr = unsafe { seg_points_read_impl(seg)? };
-        if pl_arr.is_null() {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
-            unsafe { *out = ptr::null_mut() };
-            return Ok(());
-        }
-        // SAFETY: `pl_arr.add` is valid and properly aligned per caller contract.
-        let pl = unsafe { &*pl_arr.add(col as usize) };
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        let last = unsafe { &*(*seg).sbdir.add(((*seg).nsb - 1) as usize) };
-        let seg_rows = last.rank_base + u64::from(last.nrows);
-        if pl.nslots == 0 || !pl.tids || seg_rows > SIFT_CPOINT_CHUNK_ROWS {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
-            unsafe { *out = ptr::null_mut() };
-            return Ok(());
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
-        let mcxt = unsafe { sift_r3_mcxt_current() };
-        let s: *mut SiftPointStreamC =
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_points_read_impl`.
+    let pl_arr = unsafe { seg_points_read_impl(seg)? };
+    if pl_arr.is_null() {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
+        unsafe { *out = ptr::null_mut() };
+        return Ok(());
+    }
+    // SAFETY: `pl_arr.add` is valid and properly aligned per caller contract.
+    let pl = unsafe { &*pl_arr.add(col as usize) };
+    // SAFETY: `seg` is valid and non-null per caller contract.
+    let last = unsafe { &*(*seg).sbdir.add(((*seg).nsb - 1) as usize) };
+    let seg_rows = last.rank_base + u64::from(last.nrows);
+    if pl.nslots == 0 || !pl.tids || seg_rows > SIFT_CPOINT_CHUNK_ROWS {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `null_mut`.
+        unsafe { *out = ptr::null_mut() };
+        return Ok(());
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_current`.
+    let mcxt = unsafe { sift_r3_mcxt_current() };
+    let s: *mut SiftPointStreamC =
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`.
             unsafe { host_alloc(mcxt, size_of::<SiftPointStreamC>(), 8, true) }.cast();
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`, `div_ceil`.
-        unsafe {
-            let sr = &mut *s;
-            sr.mcxt = mcxt;
-            sr.seg = seg;
-            sr.col = col;
-            sr.pfrom = from;
-            sr.nkeys = (to - from) as c_int;
-            sr.kchunk = SIFT_CPOINT_CHUNK_FIRST;
-            sr.seen =
-                host_alloc(mcxt, (pl.nslots as usize).div_ceil(64).max(1) * 8, 8, true).cast();
-            *out = s.cast();
-        }
-        Ok(())
-    })
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `host_alloc`, `div_ceil`.
+    unsafe {
+        let sr = &mut *s;
+        sr.mcxt = mcxt;
+        sr.seg = seg;
+        sr.col = col;
+        sr.pfrom = from;
+        sr.nkeys = (to - from) as c_int;
+        sr.kchunk = SIFT_CPOINT_CHUNK_FIRST;
+        sr.seen = host_alloc(mcxt, (pl.nslots as usize).div_ceil(64).max(1) * 8, 8, true).cast();
+        *out = s.cast();
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_dict_codes`.
@@ -412,21 +405,18 @@ pub unsafe fn sift_rs_cseg_dict_codes(
     from: u32,
     to: u32,
     keys: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
-        let l = unsafe { seg_dict_look_impl(seg, col)? };
-        let k = to - from;
-        let mut codes = vec![0u32; k as usize];
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_perm_read_impl`.
-        unsafe { cseg_dict_perm_read_impl(l, from, k, codes.as_mut_ptr())? };
-        for (i, &c) in codes.iter().enumerate() {
-            // SAFETY: `keys.add` is valid and within bounds per caller contract.
-            unsafe { *keys.add(i) = i64::from(c) };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
+    let l = unsafe { seg_dict_look_impl(seg, col)? };
+    let k = to - from;
+    let mut codes = vec![0u32; k as usize];
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_perm_read_impl`.
+    unsafe { cseg_dict_perm_read_impl(l, from, k, codes.as_mut_ptr())? };
+    for (i, &c) in codes.iter().enumerate() {
+        // SAFETY: `keys.add` is valid and within bounds per caller contract.
+        unsafe { *keys.add(i) = i64::from(c) };
+    }
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_point_stream_next`.
@@ -438,69 +428,66 @@ pub unsafe fn sift_rs_cseg_point_stream_next(
     out_buf: *mut u64,
     max: u32,
     out_n: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `stream.cast` is valid and properly aligned per caller contract.
-        let s = unsafe { &mut *stream.cast::<SiftPointStreamC>() };
-        let mut n = 0u32;
-        if s.nkeys > 0 {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `stream_chunk`.
-            while n < max && (s.pbuf < s.nbuf || unsafe { stream_chunk(s)? }) {
-                let take = (max - n).min(s.nbuf - s.pbuf);
-                // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
-                unsafe {
-                    ptr::copy_nonoverlapping(
-                        s.buf.add(s.pbuf as usize),
-                        out_buf.add(n as usize),
-                        take as usize,
-                    );
-                }
-                s.pbuf += take;
-                n += take;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `stream.cast` is valid and properly aligned per caller contract.
+    let s = unsafe { &mut *stream.cast::<SiftPointStreamC>() };
+    let mut n = 0u32;
+    if s.nkeys > 0 {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `stream_chunk`.
+        while n < max && (s.pbuf < s.nbuf || unsafe { stream_chunk(s)? }) {
+            let take = (max - n).min(s.nbuf - s.pbuf);
+            // SAFETY: Source and destination buffers are valid, non-overlapping, and sized for the copy.
+            unsafe {
+                ptr::copy_nonoverlapping(
+                    s.buf.add(s.pbuf as usize),
+                    out_buf.add(n as usize),
+                    take as usize,
+                );
             }
-            // SAFETY: `out_n` is valid and within bounds per caller contract.
-            unsafe { *out_n = n };
-            return Ok(());
-        }
-        while n < max {
-            let mut best: Option<usize> = None;
-            let mut head = if s.pone < s.none {
-                // SAFETY: `s.one.add` is valid and within bounds per caller contract.
-                unsafe { *s.one.add(s.pone as usize) }
-            } else {
-                u64::MAX
-            };
-            for i in 0..s.n {
-                // SAFETY: `s.cur` is valid and properly aligned per caller contract.
-                let cur = unsafe { &*s.cur[i] };
-                if cur.have && cur.head < head {
-                    best = Some(i);
-                    head = cur.head;
-                }
-            }
-            if best.is_none() && s.pone == s.none {
-                break;
-            }
-            if !s.any || head != s.last {
-                // SAFETY: `out_buf.add` is valid and within bounds per caller contract.
-                unsafe { *out_buf.add(n as usize) = head };
-                n += 1;
-            }
-            s.last = head;
-            s.any = true;
-            if let Some(bi) = best {
-                let cur_ptr = s.cur[bi];
-                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `tcur_advance`.
-                unsafe { tcur_advance(s, &mut *cur_ptr)? };
-            } else {
-                s.pone += 1;
-            }
+            s.pbuf += take;
+            n += take;
         }
         // SAFETY: `out_n` is valid and within bounds per caller contract.
         unsafe { *out_n = n };
-        Ok(())
-    })
+        return Ok(());
+    }
+    while n < max {
+        let mut best: Option<usize> = None;
+        let mut head = if s.pone < s.none {
+            // SAFETY: `s.one.add` is valid and within bounds per caller contract.
+            unsafe { *s.one.add(s.pone as usize) }
+        } else {
+            u64::MAX
+        };
+        for i in 0..s.n {
+            // SAFETY: `s.cur` is valid and properly aligned per caller contract.
+            let cur = unsafe { &*s.cur[i] };
+            if cur.have && cur.head < head {
+                best = Some(i);
+                head = cur.head;
+            }
+        }
+        if best.is_none() && s.pone == s.none {
+            break;
+        }
+        if !s.any || head != s.last {
+            // SAFETY: `out_buf.add` is valid and within bounds per caller contract.
+            unsafe { *out_buf.add(n as usize) = head };
+            n += 1;
+        }
+        s.last = head;
+        s.any = true;
+        if let Some(bi) = best {
+            let cur_ptr = s.cur[bi];
+            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `tcur_advance`.
+            unsafe { tcur_advance(s, &mut *cur_ptr)? };
+        } else {
+            s.pone += 1;
+        }
+    }
+    // SAFETY: `out_n` is valid and within bounds per caller contract.
+    unsafe { *out_n = n };
+    Ok(())
 }
 
 /// # Safety

@@ -289,9 +289,9 @@ pub(crate) fn cc_blob_ints_impl(
     out: *mut i64,
 ) -> Result<(), SiftError> {
     let len = blob_len(p, avail, "a codec blob")?;
-    let mut rs: *mut c_void = ptr::null_mut();
+
     let mut eb = SiftErrBuf::zeroed();
-    crate::guard::host_try(|eb| {
+    let rs: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |rs, eb| {
         // SAFETY: `p + 8` has `len` bytes verified by `blob_len`.
         unsafe {
             sift_rs_cc_open(
@@ -300,7 +300,7 @@ pub(crate) fn cc_blob_ints_impl(
                 false,
                 true,
                 nvals,
-                &mut rs,
+                rs,
                 eb,
             )
         }
@@ -329,7 +329,11 @@ pub(crate) fn cc_blob_ints_impl(
         }
     } else {
         // SAFETY: `rs` is valid and `out` has `m` slots.
-        let st2 = unsafe { sift_rs_cc_decode_range(rs, k0 as u32, m as u32, out, &mut eb) };
+        let st2 = unsafe {
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_cc_decode_range(rs, k0 as u32, m as u32, out)
+            })
+        };
         if st2 != SiftStatus::Ok {
             Err(err_from_buf(st2, &eb))
         } else {

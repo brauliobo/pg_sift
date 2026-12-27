@@ -235,31 +235,33 @@ unsafe fn arm_best_stored_candidate(
         let mut header: SiftDerivedLinkHeader = core::mem::zeroed();
         let mut cubes: CPreaggCubeStatsCache = core::mem::zeroed();
         let mut hit = false;
-        let _ = sift_rs_agg_preagg_cached_header(
-            drel.cast(),
-            meta.as_ptr().cast::<c_void>(),
-            if has_syn {
-                syn.as_ptr().cast::<c_void>()
-            } else {
-                ptr::null()
-            },
-            (&raw mut header).cast::<c_void>(),
-            &mut cubes,
-            &mut hit,
-            err,
-        );
+        let _ = sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_agg_preagg_cached_header(
+                drel.cast(),
+                meta.as_ptr().cast::<c_void>(),
+                if has_syn {
+                    syn.as_ptr().cast::<c_void>()
+                } else {
+                    ptr::null()
+                },
+                (&raw mut header).cast::<c_void>(),
+                &mut cubes,
+                &mut hit,
+            )
+        });
         let mut month_only = false;
         if !err_failed(err) && (compat_flags & TWO_F24_CUBE_FAMILY_META) != 0 {
             let mut fm: CSiftPreaggFamilyMeta = core::mem::zeroed();
             let mut has_fm = false;
-            let _ = sift_rs_agg_preagg_cached_family_meta(
-                drel.cast(),
-                meta.as_ptr().cast::<c_void>(),
-                false,
-                (&raw mut fm).cast::<c_void>(),
-                &mut has_fm,
-                err,
-            );
+            let _ = sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_agg_preagg_cached_family_meta(
+                    drel.cast(),
+                    meta.as_ptr().cast::<c_void>(),
+                    false,
+                    (&raw mut fm).cast::<c_void>(),
+                    &mut has_fm,
+                )
+            });
             if !err_failed(err) && has_fm {
                 let mut saw_m = false;
                 let mut has_d = false;

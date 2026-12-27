@@ -123,7 +123,9 @@ pub(crate) unsafe fn sift_r3_bs_part_write_version_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_write_version`.
-    unsafe { sift_r3_part_write_version(rel, fmt21_flags, out, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || sift_r3_part_write_version(rel, fmt21_flags, out))
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_granule_chunk_put_buf_try(
@@ -245,22 +247,23 @@ pub(crate) unsafe fn sift_r3_bs_part_encode_schema_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_encode_schema`.
     unsafe {
-        sift_r3_part_encode_schema(
-            schema,
-            nc,
-            core::ptr::null(),
-            kinds,
-            sort_cols,
-            sort_flags,
-            nsort,
-            promos,
-            npromo,
-            col_ids.cast(),
-            ncol_ids,
-            has_defaults,
-            defaults_stamp,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_r3_part_encode_schema(
+                schema,
+                nc,
+                core::ptr::null(),
+                kinds,
+                sort_cols,
+                sort_flags,
+                nsort,
+                promos,
+                npromo,
+                col_ids.cast(),
+                ncol_ids,
+                has_defaults,
+                defaults_stamp,
+            )
+        })
     }
 }
 #[inline]
@@ -282,7 +285,7 @@ pub(crate) unsafe fn sift_r3_bs_part_write_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_write`.
-    unsafe { sift_r3_part_write(rel, pin, out, err) }
+    unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_part_write(rel, pin, out)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_bs_part_prepare_sections_try(

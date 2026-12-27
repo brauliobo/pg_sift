@@ -263,19 +263,10 @@ pub unsafe fn sift_rs_colk_streams(
     cx: *mut HostMemCtx,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let mut probe_cx: *mut HostMemCtx = ptr::null_mut();
     let mut eb = SiftErrBuf::zeroed();
-    crate::guard::host_try(|eb| {
+    let probe_cx: *mut HostMemCtx = host_out(ptr::null_mut(), |probe_cx, eb| {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_mcxt_create`.
-        unsafe {
-            sift_r3_mcxt_create(
-                cx,
-                c"sift_col order probe".as_ptr(),
-                false,
-                &mut probe_cx,
-                eb,
-            )
-        }
+        unsafe { sift_r3_mcxt_create(cx, c"sift_col order probe".as_ptr(), false, probe_cx, eb) }
     })?;
     let leaf_sl = if nleaf == 0 {
         &[][..]

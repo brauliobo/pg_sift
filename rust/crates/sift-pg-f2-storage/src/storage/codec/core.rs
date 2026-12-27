@@ -107,42 +107,39 @@ pub unsafe fn sift_rs_cc_encode(
     out_ptr: *mut *mut u8,
     out_len: *mut usize,
     out_cap: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cc_kind = kind_from_c(kind)?;
-        let key_slice = if n == 0 {
-            &[]
-        } else if keys.is_null() {
-            return Err(SiftError::InvalidParam {
-                msg: "sift_cc_encode: null keys pointer".to_owned(),
-            });
-        } else {
-            // SAFETY: caller guarantees `keys` holds `n` readable i64s.
-            unsafe { slice::from_raw_parts(keys, n as usize) }
-        };
-        let null_slice = if nulls.is_null() || n == 0 {
-            None
-        } else {
-            // SAFETY: caller guarantees `nulls` holds `ceil(n/64)` readable u64s.
-            Some(unsafe { slice::from_raw_parts(nulls, bit_words(n)) })
-        };
-        let policy = if pol.is_null() {
-            CcPolicy::auto()
-        } else {
-            // SAFETY: caller guarantees `pol` is valid.
-            CcPolicy::from(unsafe { *pol })
-        };
-        let mut out = Vec::new();
-        let cc_info = encode_chunk(&mut out, cc_kind, key_slice, null_slice, &policy, &CAbiHost)?;
-        if !info.is_null() {
-            // SAFETY: caller guarantees `info` is writable.
-            unsafe { ptr::write(info, CSiftCcInfo::from(cc_info)) };
-        }
-        // SAFETY: caller guarantees `out_ptr`, `out_len`, `out_cap` are writable.
-        unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let cc_kind = kind_from_c(kind)?;
+    let key_slice = if n == 0 {
+        &[]
+    } else if keys.is_null() {
+        return Err(SiftError::InvalidParam {
+            msg: "sift_cc_encode: null keys pointer".to_owned(),
+        });
+    } else {
+        // SAFETY: caller guarantees `keys` holds `n` readable i64s.
+        unsafe { slice::from_raw_parts(keys, n as usize) }
+    };
+    let null_slice = if nulls.is_null() || n == 0 {
+        None
+    } else {
+        // SAFETY: caller guarantees `nulls` holds `ceil(n/64)` readable u64s.
+        Some(unsafe { slice::from_raw_parts(nulls, bit_words(n)) })
+    };
+    let policy = if pol.is_null() {
+        CcPolicy::auto()
+    } else {
+        // SAFETY: caller guarantees `pol` is valid.
+        CcPolicy::from(unsafe { *pol })
+    };
+    let mut out = Vec::new();
+    let cc_info = encode_chunk(&mut out, cc_kind, key_slice, null_slice, &policy, &CAbiHost)?;
+    if !info.is_null() {
+        // SAFETY: caller guarantees `info` is writable.
+        unsafe { ptr::write(info, CSiftCcInfo::from(cc_info)) };
+    }
+    // SAFETY: caller guarantees `out_ptr`, `out_len`, `out_cap` are writable.
+    unsafe { export_vec_buf(out, out_ptr, out_len, out_cap) };
+    Ok(())
 }
 
 /// Opens and validates a `0xC5` chunk blob into an opaque `RsCcHandle`.
@@ -270,19 +267,16 @@ pub unsafe fn sift_rs_cc_decode_head(
     p: *const c_void,
     w: u32,
     dst: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: validated by `handle_ref`.
-        let h = unsafe { handle_ref(p)? };
-        let count = w.min(h.chunk.nrows()) as usize;
-        if count == 0 {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `dst` has at least `count` writable slots.
-        h.chunk
-            .decode_head(w, unsafe { slice::from_raw_parts_mut(dst, count) })
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: validated by `handle_ref`.
+    let h = unsafe { handle_ref(p)? };
+    let count = w.min(h.chunk.nrows()) as usize;
+    if count == 0 {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees `dst` has at least `count` writable slots.
+    h.chunk
+        .decode_head(w, unsafe { slice::from_raw_parts_mut(dst, count) })
 }
 
 /// # Safety
@@ -290,19 +284,16 @@ pub unsafe fn sift_rs_cc_decode_head(
 pub unsafe fn sift_rs_cc_decode_u32(
     p: *const c_void,
     dst: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: validated by `handle_ref`.
-        let h = unsafe { handle_ref(p)? };
-        let n = h.chunk.nrows() as usize;
-        if n == 0 {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `dst` has at least `n` writable slots.
-        h.chunk
-            .decode_u32(unsafe { slice::from_raw_parts_mut(dst, n) })
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: validated by `handle_ref`.
+    let h = unsafe { handle_ref(p)? };
+    let n = h.chunk.nrows() as usize;
+    if n == 0 {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees `dst` has at least `n` writable slots.
+    h.chunk
+        .decode_u32(unsafe { slice::from_raw_parts_mut(dst, n) })
 }
 
 /// # Safety
@@ -310,19 +301,16 @@ pub unsafe fn sift_rs_cc_decode_u32(
 pub unsafe fn sift_rs_cc_decode_f8(
     p: *const c_void,
     dst: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: validated by `handle_ref`.
-        let h = unsafe { handle_ref(p)? };
-        let n = h.chunk.nrows() as usize;
-        if n == 0 {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `dst` has at least `n` writable slots.
-        h.chunk
-            .decode_f8(unsafe { slice::from_raw_parts_mut(dst, n) })
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: validated by `handle_ref`.
+    let h = unsafe { handle_ref(p)? };
+    let n = h.chunk.nrows() as usize;
+    if n == 0 {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees `dst` has at least `n` writable slots.
+    h.chunk
+        .decode_f8(unsafe { slice::from_raw_parts_mut(dst, n) })
 }
 
 /// # Safety
@@ -331,25 +319,22 @@ pub unsafe fn sift_rs_cc_decode_off32(
     p: *const c_void,
     dst: *mut u32,
     fits_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: validated by `handle_ref`.
-        let h = unsafe { handle_ref(p)? };
-        let n = h.chunk.nrows() as usize;
-        let fits = if n == 0 {
-            h.chunk.is_off32()
-        } else {
-            // SAFETY: caller guarantees `dst` has at least `n` writable slots.
-            let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-            h.chunk.decode_off32(out)?
-        };
-        if !fits_out.is_null() {
-            // SAFETY: caller guarantees `fits_out` is writable.
-            unsafe { *fits_out = fits };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: validated by `handle_ref`.
+    let h = unsafe { handle_ref(p)? };
+    let n = h.chunk.nrows() as usize;
+    let fits = if n == 0 {
+        h.chunk.is_off32()
+    } else {
+        // SAFETY: caller guarantees `dst` has at least `n` writable slots.
+        let out = unsafe { slice::from_raw_parts_mut(dst, n) };
+        h.chunk.decode_off32(out)?
+    };
+    if !fits_out.is_null() {
+        // SAFETY: caller guarantees `fits_out` is writable.
+        unsafe { *fits_out = fits };
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -359,23 +344,20 @@ pub unsafe fn sift_rs_cc_decode_range(
     start: u32,
     n: u32,
     dst: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: validated by `handle_ref`.
-        let h = unsafe { handle_ref(p)? };
-        if n == 0 {
-            if start > h.chunk.nrows() {
-                return Err(corrupt_data(
-                    "invalid column chunk: range of rows out of bounds",
-                ));
-            }
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: validated by `handle_ref`.
+    let h = unsafe { handle_ref(p)? };
+    if n == 0 {
+        if start > h.chunk.nrows() {
+            return Err(corrupt_data(
+                "invalid column chunk: range of rows out of bounds",
+            ));
         }
-        // SAFETY: caller guarantees `dst` holds `n` writable i64s.
-        h.chunk
-            .decode_range(start, unsafe { slice::from_raw_parts_mut(dst, n as usize) })
-    })
+        return Ok(());
+    }
+    // SAFETY: caller guarantees `dst` holds `n` writable i64s.
+    h.chunk
+        .decode_range(start, unsafe { slice::from_raw_parts_mut(dst, n as usize) })
 }
 
 /// # Safety
@@ -505,21 +487,18 @@ pub unsafe fn sift_rs_cc_sum(
     bits: *const u64,
     sum_out: &mut i64,
     count_out: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: validated by `handle_ref`.
-        let h = unsafe { handle_ref(p)? };
-        let n = h.chunk.nrows();
-        let bit_s = if bits.is_null() || n == 0 {
-            None
-        } else {
-            // SAFETY: caller guarantees `bits` holds `ceil(n/64)` readable u64s.
-            Some(unsafe { slice::from_raw_parts(bits, bit_words(n)) })
-        };
-        let (cnt, sum) = h.chunk.sum(bit_s)?;
-        *sum_out = sum;
-        *count_out = cnt;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: validated by `handle_ref`.
+    let h = unsafe { handle_ref(p)? };
+    let n = h.chunk.nrows();
+    let bit_s = if bits.is_null() || n == 0 {
+        None
+    } else {
+        // SAFETY: caller guarantees `bits` holds `ceil(n/64)` readable u64s.
+        Some(unsafe { slice::from_raw_parts(bits, bit_words(n)) })
+    };
+    let (cnt, sum) = h.chunk.sum(bit_s)?;
+    *sum_out = sum;
+    *count_out = cnt;
+    Ok(())
 }

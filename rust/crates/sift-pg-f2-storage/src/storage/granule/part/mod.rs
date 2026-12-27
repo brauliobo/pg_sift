@@ -215,7 +215,11 @@ pub(crate) unsafe fn sift_r3_gp_cc_strs_bytes_try(
 ) -> SiftStatus {
     let mut total = 0u32;
     // SAFETY: forwards directly to Rust `sift_rs_cc_strs_bytes`.
-    let st = unsafe { sift_rs_cc_strs_bytes(blob, blen as usize, nstr, &mut total, err) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_cc_strs_bytes(blob, blen as usize, nstr, &mut total)
+        })
+    };
     if st == SiftStatus::Ok {
         *out = total as usize;
     }
@@ -233,16 +237,17 @@ pub(crate) unsafe fn sift_r3_gp_cc_decode_strs_into_try(
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_cc_decode_strs_into`.
     unsafe {
-        sift_rs_cc_decode_strs_into(
-            blob,
-            blen as usize,
-            nstr,
-            core::ptr::null(),
-            off,
-            bytes,
-            cap,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_cc_decode_strs_into(
+                blob,
+                blen as usize,
+                nstr,
+                core::ptr::null(),
+                off,
+                bytes,
+                cap,
+            )
+        })
     }
 }
 #[inline]

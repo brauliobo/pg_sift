@@ -43,7 +43,6 @@ use crate::shared::CPreaggGran;
 use crate::shared::CSecInput;
 use crate::shared::SiftPartBuf;
 use crate::shared::SiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 
 use super::super::corr::{SiftContribPatchInputC, sift_rs_preagg_contrib_patch_sections};
 use super::super::delta::{
@@ -402,8 +401,8 @@ pub(crate) unsafe fn sift_preagg_v2_subtract_cols(
         if (cdr.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
             max_leaf = max_leaf.max(c_int::from(cdr.enum_leaf) + 1);
         }
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_preagg_v2_subtract_cols(cd, reads, want, max_leaf, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_preagg_v2_subtract_cols(cd, reads, want, max_leaf)
         });
     }
 }

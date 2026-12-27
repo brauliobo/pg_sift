@@ -385,41 +385,38 @@ pub unsafe fn sift_r3_stage_part_mark_dropped(
 pub unsafe fn sift_r3_stage_renew_part(
     st: *mut c_void,
     p_ptr: *mut CStagePart,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let p = unsafe { &mut *p_ptr };
-        let freed = rb_mem_bytes(p.rb);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_l0_rowbuf_free(p.rb);
-            sift_r3_l0_mem_release_os(freed);
-        }
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let old = unsafe { sift_r3_mcxt_switch(st_cx(st)) };
-        let rb = new_rowbuf(st);
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_mcxt_switch(old) };
-        p.rb = rb?;
-        p.tid_min = u64::MAX;
-        p.tid_max = 0;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            *st_ndropped_mut(st) -= p.ndropped;
-            sift_r3_l0_bms_free(p.dropped);
-        }
-        p.dropped = ptr::null_mut();
-        p.ndropped = 0;
-        p.sub_disordered = false;
-        p.l0_bounds = CL0Bounds::default();
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_stage_part_changed(st, p_ptr);
-            sift_stage_tid_invalidate(st);
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let p = unsafe { &mut *p_ptr };
+    let freed = rb_mem_bytes(p.rb);
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        sift_r3_l0_rowbuf_free(p.rb);
+        sift_r3_l0_mem_release_os(freed);
+    }
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let old = unsafe { sift_r3_mcxt_switch(st_cx(st)) };
+    let rb = new_rowbuf(st);
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_r3_mcxt_switch(old) };
+    p.rb = rb?;
+    p.tid_min = u64::MAX;
+    p.tid_max = 0;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        *st_ndropped_mut(st) -= p.ndropped;
+        sift_r3_l0_bms_free(p.dropped);
+    }
+    p.dropped = ptr::null_mut();
+    p.ndropped = 0;
+    p.sub_disordered = false;
+    p.l0_bounds = CL0Bounds::default();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        sift_stage_part_changed(st, p_ptr);
+        sift_stage_tid_invalidate(st);
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -428,103 +425,98 @@ pub unsafe fn sift_r3_stage_forget_prefix(
     st: *mut c_void,
     p_ptr: *mut CStagePart,
     mut n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        if n == 0 {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    if n == 0 {
+        return Ok(());
+    }
+    let _dummy = sift_pg_base::guard::host_out(0, |output, eb| {
+        // SAFETY: drops prefix rows matching callback under `SIFT_HOST_TRY`.
+        unsafe {
+            sift_r3_l0_rowbuf_drop_if_try(
+                (*p_ptr).rb,
+                prefix_row_cb,
+                (&raw mut n).cast(),
+                output,
+                eb,
+            )
         }
-        let _dummy = sift_pg_base::guard::host_out(0, |output, eb| {
-            // SAFETY: drops prefix rows matching callback under `SIFT_HOST_TRY`.
+    })?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe {
+        sift_stage_part_changed(st, p_ptr);
+        sift_stage_tid_invalidate(st);
+    }
+    Ok(())
+}
+
+/// # Safety
+/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
+pub unsafe fn sift_r3_stage_cancel_staged(st: *mut c_void) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let ndels = unsafe { *st_ndels_mut(st) } as usize;
+    if ndels == 0 {
+        return Ok(());
+    }
+    let dels = st_dels(st);
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let mut dead: Vec<u64> = (0..ndels).map(|i| unsafe { (*dels.add(i)).tid }).collect();
+    dead.sort_unstable();
+    let mut ctx = CancelCtx {
+        dead,
+        hit: vec![false; ndels],
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let nparts = unsafe { *st_nparts_mut(st) } as usize;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let parts = unsafe { *st_parts_slot(st) };
+    let mut cancelled: c_int = 0;
+    for i in 0..nparts {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let p = unsafe { parts.add(i) };
+        let drop_n = sift_pg_base::guard::host_out(0, |output, eb| {
+            // SAFETY: drops cancelled rows under `SIFT_HOST_TRY`.
             unsafe {
                 sift_r3_l0_rowbuf_drop_if_try(
-                    (*p_ptr).rb,
-                    prefix_row_cb,
-                    (&raw mut n).cast(),
+                    (*p).rb,
+                    cancel_row_cb,
+                    (&raw mut ctx).cast(),
                     output,
                     eb,
                 )
             }
         })?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_stage_part_changed(st, p_ptr);
-            sift_stage_tid_invalidate(st);
-        }
-        Ok(())
-    })
-}
-
-/// # Safety
-/// Caller must uphold C-ABI pointer, alignment, and lifetime invariants.
-pub unsafe fn sift_r3_stage_cancel_staged(st: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let ndels = unsafe { *st_ndels_mut(st) } as usize;
-        if ndels == 0 {
-            return Ok(());
-        }
-        let dels = st_dels(st);
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut dead: Vec<u64> = (0..ndels).map(|i| unsafe { (*dels.add(i)).tid }).collect();
-        dead.sort_unstable();
-        let mut ctx = CancelCtx {
-            dead,
-            hit: vec![false; ndels],
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let nparts = unsafe { *st_nparts_mut(st) } as usize;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let parts = unsafe { *st_parts_slot(st) };
-        let mut cancelled: c_int = 0;
-        for i in 0..nparts {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let p = unsafe { parts.add(i) };
-            let drop_n = sift_pg_base::guard::host_out(0, |output, eb| {
-                // SAFETY: drops cancelled rows under `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_l0_rowbuf_drop_if_try(
-                        (*p).rb,
-                        cancel_row_cb,
-                        (&raw mut ctx).cast(),
-                        output,
-                        eb,
-                    )
-                }
-            })?;
-            cancelled += drop_n;
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_stage_part_changed(st, p) };
-        }
-        if cancelled == 0 {
-            return Ok(());
-        }
+        cancelled += drop_n;
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_stage_tid_invalidate(st) };
-        let mut kept = 0usize;
-        for i in 0..ndels {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let mut d = unsafe { *dels.add(i) };
-            let at = ctx.dead.binary_search(&d.tid).ok();
-            if at.is_some_and(|idx| ctx.hit[idx]) {
-                continue;
-            }
-            if d.is_update {
-                let succ_hit = ctx
-                    .dead
-                    .binary_search(&d.succ_tid)
-                    .ok()
-                    .is_some_and(|idx| ctx.hit[idx]);
-                d.is_update = !succ_hit;
-            }
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *dels.add(kept) = d };
-            kept += 1;
+        unsafe { sift_stage_part_changed(st, p) };
+    }
+    if cancelled == 0 {
+        return Ok(());
+    }
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_stage_tid_invalidate(st) };
+    let mut kept = 0usize;
+    for i in 0..ndels {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        let mut d = unsafe { *dels.add(i) };
+        let at = ctx.dead.binary_search(&d.tid).ok();
+        if at.is_some_and(|idx| ctx.hit[idx]) {
+            continue;
+        }
+        if d.is_update {
+            let succ_hit = ctx
+                .dead
+                .binary_search(&d.succ_tid)
+                .ok()
+                .is_some_and(|idx| ctx.hit[idx]);
+            d.is_update = !succ_hit;
         }
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *st_ndels_mut(st) = kept as c_int };
-        Ok(())
-    })
+        unsafe { *dels.add(kept) = d };
+        kept += 1;
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *st_ndels_mut(st) = kept as c_int };
+    Ok(())
 }
 
 /// # Safety

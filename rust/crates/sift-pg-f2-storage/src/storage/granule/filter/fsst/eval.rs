@@ -369,23 +369,20 @@ pub(crate) unsafe fn sift_r3_granule_filter_ex(
     recheck_mask: *mut u64,
     has_recheck: *mut bool,
     res_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid pointers.
-        let res = granule_filter_ex_impl(
-            memo,
-            unsafe { &*v },
-            unsafe { &*cp },
-            live,
-            out_mask,
-            recheck_mask,
-            has_recheck,
-        )?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *res_out = res };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid pointers.
+    let res = granule_filter_ex_impl(
+        memo,
+        unsafe { &*v },
+        unsafe { &*cp },
+        live,
+        out_mask,
+        recheck_mask,
+        has_recheck,
+    )?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *res_out = res };
+    Ok(())
 }
 
 /// # Safety
@@ -402,17 +399,18 @@ pub unsafe fn sift_r3_granule_filter_compressed_live(
     let m = unsafe { sift_cfstr_memo_active() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        sift_r3_granule_filter_ex(
-            m,
-            v,
-            cp,
-            live,
-            out_mask,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            res_out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_r3_granule_filter_ex(
+                m,
+                v,
+                cp,
+                live,
+                out_mask,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                res_out,
+            )
+        })
     }
 }
 
@@ -432,17 +430,9 @@ pub unsafe fn sift_r3_granule_filter_compressed_live_ex(
     let m = unsafe { sift_cfstr_memo_active() };
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     unsafe {
-        sift_r3_granule_filter_ex(
-            m,
-            v,
-            cp,
-            live,
-            out_mask,
-            recheck_mask,
-            has_recheck,
-            res_out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_r3_granule_filter_ex(m, v, cp, live, out_mask, recheck_mask, has_recheck, res_out)
+        })
     }
 }
 
@@ -463,15 +453,16 @@ pub unsafe extern "C" fn sift_cf_cc_filter_a(
     unsafe {
         let mut tag = 0u8;
         let ok = run_in_arena(a, err, false, |eb| {
-            sift_rs_cf_cc_filter_live(
-                sift_cc_rs_handle(cc),
-                t.cast(),
-                ptr::null(),
-                dense,
-                &mut tag,
-                handled,
-                eb,
-            )
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_cf_cc_filter_live(
+                    sift_cc_rs_handle(cc),
+                    t.cast(),
+                    ptr::null(),
+                    dense,
+                    &mut tag,
+                    handled,
+                )
+            })
         });
         if ok {
             crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, *handled);
@@ -518,17 +509,18 @@ pub unsafe extern "C" fn sift_granule_filter_compressed_live_a(
     // SAFETY: delegates to pure Rust `sift_r3_granule_filter_ex` inside arena scope.
     unsafe {
         run_in_arena(a, err, false, |eb| {
-            sift_r3_granule_filter_ex(
-                memo,
-                v,
-                cp,
-                live,
-                out_mask,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                res,
-                eb,
-            )
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_r3_granule_filter_ex(
+                    memo,
+                    v,
+                    cp,
+                    live,
+                    out_mask,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    res,
+                )
+            })
         })
     }
 }

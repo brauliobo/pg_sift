@@ -526,7 +526,9 @@ pub unsafe extern "C" fn sift_cc_encode(
     unsafe {
         encode_and_append(out, true, |p, l, c, eb| {
             (
-                sift_rs_cc_encode(kind, keys, n, nulls, pol, info, p, l, c, eb),
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_cc_encode(kind, keys, n, nulls, pol, info, p, l, c)
+                }),
                 true,
             )
         });
@@ -550,7 +552,11 @@ pub unsafe extern "C" fn sift_cc_decode(c: *const c_void, dst: *mut i64) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_head(c: *const c_void, w: u32, dst: *mut i64) {
     // SAFETY: forwarded through `cc_call_rs`.
-    unsafe { cc_call_rs(c, |rs, eb| sift_rs_cc_decode_head(rs, w, dst, eb)) };
+    unsafe {
+        cc_call_rs(c, |rs, eb| {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_head(rs, w, dst))
+        })
+    };
 }
 
 /// # Safety
@@ -558,7 +564,11 @@ pub unsafe extern "C" fn sift_cc_decode_head(c: *const c_void, w: u32, dst: *mut
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_u32(c: *const c_void, dst: *mut u32) {
     // SAFETY: forwarded through `cc_call_rs`.
-    unsafe { cc_call_rs(c, |rs, eb| sift_rs_cc_decode_u32(rs, dst, eb)) };
+    unsafe {
+        cc_call_rs(c, |rs, eb| {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_u32(rs, dst))
+        })
+    };
 }
 
 /// # Safety
@@ -566,7 +576,11 @@ pub unsafe extern "C" fn sift_cc_decode_u32(c: *const c_void, dst: *mut u32) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_f8(c: *const c_void, dst: *mut f64) {
     // SAFETY: forwarded through `cc_call_rs`.
-    unsafe { cc_call_rs(c, |rs, eb| sift_rs_cc_decode_f8(rs, dst, eb)) };
+    unsafe {
+        cc_call_rs(c, |rs, eb| {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_f8(rs, dst))
+        })
+    };
 }
 
 /// # Safety
@@ -574,7 +588,11 @@ pub unsafe extern "C" fn sift_cc_decode_f8(c: *const c_void, dst: *mut f64) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_decode_range(c: *const c_void, start: u32, n: u32, dst: *mut i64) {
     // SAFETY: forwarded through `cc_call_rs`.
-    unsafe { cc_call_rs(c, |rs, eb| sift_rs_cc_decode_range(rs, start, n, dst, eb)) };
+    unsafe {
+        cc_call_rs(c, |rs, eb| {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_range(rs, start, n, dst))
+        })
+    };
 }
 
 /// # Safety
@@ -610,7 +628,11 @@ pub unsafe extern "C" fn sift_cc_get(c: *const c_void, row: u32) -> i64 {
 pub unsafe extern "C" fn sift_cc_decode_off32(c: *const c_void, dst: *mut u32) -> bool {
     let mut fits = false;
     // SAFETY: forwarded through `cc_call_rs`.
-    unsafe { cc_call_rs(c, |rs, eb| sift_rs_cc_decode_off32(rs, dst, &mut fits, eb)) };
+    unsafe {
+        cc_call_rs(c, |rs, eb| {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_decode_off32(rs, dst, &mut fits))
+        })
+    };
     fits
 }
 
@@ -671,7 +693,11 @@ pub unsafe extern "C" fn sift_cc_sum(c: *const c_void, bits: *const u64, sum: *m
     let mut cnt = 0u64;
     let mut s = 0i64;
     // SAFETY: forwarded through `cc_call_rs`.
-    unsafe { cc_call_rs(c, |rs, eb| sift_rs_cc_sum(rs, bits, &mut s, &mut cnt, eb)) };
+    unsafe {
+        cc_call_rs(c, |rs, eb| {
+            sift_pg_base::guard::run_ffi(eb, || sift_rs_cc_sum(rs, bits, &mut s, &mut cnt))
+        })
+    };
     if !sum.is_null() {
         // SAFETY: caller passes valid writable `sum`.
         unsafe { *sum = s };
@@ -693,19 +719,20 @@ pub unsafe extern "C" fn sift_cc_encode_strs(
     // SAFETY: encodes into temporary Rust buffer, appends to `out`, and frees buffer.
     unsafe {
         encode_and_append(out, true, |p, l, c, eb| {
-            let st = sift_rs_cc_encode_strs(
-                off,
-                bytes,
-                n,
-                pol,
-                scan,
-                ptr::null(),
-                ptr::null_mut(),
-                p,
-                l,
-                c,
-                eb,
-            );
+            let st = sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_cc_encode_strs(
+                    off,
+                    bytes,
+                    n,
+                    pol,
+                    scan,
+                    ptr::null(),
+                    ptr::null_mut(),
+                    p,
+                    l,
+                    c,
+                )
+            });
             (st, true)
         });
     }
@@ -726,19 +753,20 @@ pub unsafe extern "C" fn sift_cc_encode_strs_dict(
     unsafe {
         encode_and_append(out, true, |p, l, c, eb| {
             let mut used = false;
-            let st = sift_rs_cc_encode_strs(
-                off,
-                bytes,
-                n,
-                pol,
-                ptr::null_mut(),
-                cdict,
-                &mut used,
-                p,
-                l,
-                c,
-                eb,
-            );
+            let st = sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_cc_encode_strs(
+                    off,
+                    bytes,
+                    n,
+                    pol,
+                    ptr::null_mut(),
+                    cdict,
+                    &mut used,
+                    p,
+                    l,
+                    c,
+                )
+            });
             (st, used)
         })
     }
@@ -751,7 +779,9 @@ pub unsafe extern "C" fn sift_cc_strs_bytes(blob: *const u8, len: usize, n: u32)
     let mut total = 0u32;
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: validates string list header and returns total byte count.
-    let st = unsafe { sift_rs_cc_strs_bytes(blob, len, n, &mut total, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_cc_strs_bytes(blob, len, n, &mut total))
+    };
     if !st.is_ok() {
         // SAFETY: zero live `Drop` locals.
         unsafe { cc_raise(st, &eb) };
@@ -798,7 +828,11 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict(
     };
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: decodes string list into `(o, b)`.
-    let st = unsafe { sift_rs_cc_decode_strs_into(blob, len, n, ddict, o, b, bcap, &mut eb) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_cc_decode_strs_into(blob, len, n, ddict, o, b, bcap)
+        })
+    };
     if !st.is_ok() {
         // SAFETY: zero live `Drop` locals.
         unsafe { cc_raise(st, &eb) };
@@ -854,7 +888,9 @@ pub unsafe extern "C" fn sift_cc_decode_strs_into(
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: decodes into caller-owned buffers.
     let st = unsafe {
-        sift_rs_cc_decode_strs_into(blob, len, n, ptr::null(), off, bytes, capacity, &mut eb)
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_cc_decode_strs_into(blob, len, n, ptr::null(), off, bytes, capacity)
+        })
     };
     if !st.is_ok() {
         // SAFETY: zero live `Drop` locals.
@@ -874,7 +910,12 @@ pub unsafe extern "C" fn sift_cc_encode_bits(
     // SAFETY: encodes into temporary Rust buffer, appends to `out`, and frees buffer.
     unsafe {
         encode_and_append(out, true, |p, l, c, eb| {
-            (sift_rs_cc_encode_bits(words, nbits, pol, p, l, c, eb), true)
+            (
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_cc_encode_bits(words, nbits, pol, p, l, c)
+                }),
+                true,
+            )
         });
     }
 }

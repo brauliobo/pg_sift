@@ -14,9 +14,7 @@ use sift_host::SiftError;
 use crate::c_host::sift_host_realloc;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule::CStringInfoData;
-use crate::f2::storage::abi::granule_gp::{
-    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_part_buf_append,
-};
+use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::build::core::stream_write::stream_flush_granule_impl;
 use crate::f2::storage::build::core::{
     CStreamPtr, INVALID_BLOCK_NUMBER, SIFT_AUX_BUDGET_SIZE, SIFT_F2_FMT_2_4,
@@ -160,7 +158,7 @@ pub(crate) unsafe fn stream_write_bytes_impl(
         } else {
             SIFT_STREAM_STAGE_BYTES
         };
-        crate::guard::host_try(|eb| sift_r3_part_buf_append(w.stream_buf(), data.cast(), len, eb))?;
+        sift_pg_col::gran::host::part_buf_append(w.stream_buf(), data.cast(), len)?;
         *w.stream_off() += len;
         let sb = &mut *w.stream_buf();
         if !*w.streaming_started() && (sb.len as usize) >= target {

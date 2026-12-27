@@ -582,16 +582,15 @@ fn vm_vac_col_am_wal_and_utility() {
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: valid C strings and output buffers.
     unsafe {
-        assert_eq!(
+        assert!(
             sift_rs_key_order_parse(
                 c"a DESC NULLS LAST, b ASC".as_ptr(),
                 items.as_mut_ptr(),
                 &mut nitems,
                 true,
-                &mut syn_err,
-                &mut eb,
-            ),
-            SiftStatus::Ok
+                &mut syn_err
+            )
+            .is_ok()
         );
         assert!(syn_err.is_null());
         assert_eq!(nitems, 2);
@@ -610,10 +609,7 @@ fn vm_vac_col_am_wal_and_utility() {
         );
         let flags = [true, false];
         let ks = [200u16, 0u16];
-        assert_eq!(
-            sift_rs_col_sketch_validate(2, flags.as_ptr(), ks.as_ptr(), &mut eb),
-            SiftStatus::Ok
-        );
+        assert!(sift_rs_col_sketch_validate(2, flags.as_ptr(), ks.as_ptr()).is_ok());
     }
     assert!(sift_rs_col_sql_requires_maintain(8));
     assert!(!sift_rs_col_sql_requires_maintain(0));

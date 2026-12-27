@@ -4,7 +4,6 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_table_f1::scan_engine::{
     F1IndexDelItem, F1ScanEngine, run_build_chain, run_fetch_visible, run_get_latest_tid,
@@ -15,7 +14,6 @@ use super::scan::{
     CF1IndexDelItem, CF1ScanIo, OP_BUILD_CHAIN_EVAL, OP_BUILD_CHAIN_ROOT, OP_FETCH_VIS_STEP,
     OP_INDEX_DEL_CHECK, OP_LATEST_TID_STEP, PgF1ScanHost, call_io,
 };
-use crate::ffi_guard;
 use crate::guard::opt_slice_mut;
 
 /// # Safety
@@ -43,27 +41,24 @@ pub(crate) unsafe fn sift_rs_f1_scan_analyze_tup(
     liverows: *mut f64,
     deadrows: *mut f64,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `rs`, `liverows`, `deadrows`, `found_out` are valid pointers.
-        let (eng, lv, dd) = unsafe {
-            (
-                &mut *rs.cast::<F1ScanEngine>(),
-                &mut *liverows,
-                &mut *deadrows,
-            )
-        };
-        let mut host = PgF1ScanHost {
-            scan,
-            slot,
-            extra: ptr::null_mut(),
-        };
-        let found = eng.analyze_next_tuple(&mut host, lv, dd)?;
-        // SAFETY: caller provides writable `found_out`.
-        unsafe { *found_out = found };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `rs`, `liverows`, `deadrows`, `found_out` are valid pointers.
+    let (eng, lv, dd) = unsafe {
+        (
+            &mut *rs.cast::<F1ScanEngine>(),
+            &mut *liverows,
+            &mut *deadrows,
+        )
+    };
+    let mut host = PgF1ScanHost {
+        scan,
+        slot,
+        extra: ptr::null_mut(),
+    };
+    let found = eng.analyze_next_tuple(&mut host, lv, dd)?;
+    // SAFETY: caller provides writable `found_out`.
+    unsafe { *found_out = found };
+    Ok(())
 }
 
 /// # Safety

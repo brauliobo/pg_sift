@@ -20,14 +20,11 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 pub(super) use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::f2::manifest::col_delta_types::{
     CSiftCell, CSiftColDeltaCol, CSiftColDeltaPatch, SIFT_CDENT_FLAG_HAS_TIME0,
     SIFT_CDENT_FLAG_HAS_TIME1, SIFT_CDENT_FLAG_LEAF_ADDR, SIFT_CDENT_FLAG_SUBXID, SIFT_CELL_F8,
     SIFT_CELL_INT, SIFT_CELL_STR, SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR,
 };
-use crate::ffi_guard;
 
 use super::col_delta_overlay::CSiftColDeltaPatchIter;
 
@@ -528,46 +525,41 @@ pub unsafe fn sift_rs_cdi_walk_group(
     p: *const CSiftColDeltaPatch,
     fn_ptr: SiftCdGroupCellFn,
     ctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let patch = unsafe { &*p };
-        let mut cur = patch.val_bits as usize as *const u8;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let end = unsafe { cur.add(patch.vlen as usize) };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let patch = unsafe { &*p };
+    let mut cur = patch.val_bits as usize as *const u8;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let end = unsafe { cur.add(patch.vlen as usize) };
+    // SAFETY: `cur` and `end` bound the serialized group payload.
+    let Some(nleaves) = (unsafe { read_group_nleaves(&mut cur, end) }) else {
+        return Ok(());
+    };
+    for _ in 0..nleaves {
         // SAFETY: `cur` and `end` bound the serialized group payload.
-        let Some(nleaves) = (unsafe { read_group_nleaves(&mut cur, end) }) else {
+        let Some((leaf_idx, kind_b, is_elem, count)) =
+            (unsafe { read_group_leaf_hdr(&mut cur, end) })
+        else {
             return Ok(());
         };
-        for _ in 0..nleaves {
-            // SAFETY: `cur` and `end` bound the serialized group payload.
-            let Some((leaf_idx, kind_b, is_elem, count)) =
-                (unsafe { read_group_leaf_hdr(&mut cur, end) })
-            else {
-                return Ok(());
-            };
-            if is_elem && count == 0 {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_cdi_group_cb_try(fn_ptr, leaf_idx, kind_b, true, 0, 0, ptr::null(), ctx)
-                }?;
-                continue;
-            }
-            for j in 0..count {
-                let mut cell = CSiftCell::default();
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                if !unsafe { sift_cdi_decode_group_cell(&mut cur, end, kind_b, &mut cell) } {
-                    return Ok(());
-                }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_cdi_group_cb_try(
-                        fn_ptr, leaf_idx, kind_b, is_elem, j, count, &cell, ctx,
-                    )
-                }?;
-            }
+        if is_elem && count == 0 {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe {
+                sift_r3_cdi_group_cb_try(fn_ptr, leaf_idx, kind_b, true, 0, 0, ptr::null(), ctx)
+            }?;
+            continue;
         }
-        Ok(())
-    })
+        for j in 0..count {
+            let mut cell = CSiftCell::default();
+            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+            if !unsafe { sift_cdi_decode_group_cell(&mut cur, end, kind_b, &mut cell) } {
+                return Ok(());
+            }
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            unsafe {
+                sift_r3_cdi_group_cb_try(fn_ptr, leaf_idx, kind_b, is_elem, j, count, &cell, ctx)
+            }?;
+        }
+    }
+    Ok(())
 }

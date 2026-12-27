@@ -544,27 +544,29 @@ pub unsafe fn sift_rs_granule_point_strs(
             let sst = if sparse && cr.enc == SIFT_CENC_STR_FSST {
                 // SAFETY: decodes selected FSST strings.
                 unsafe {
-                    sift_rs_fsst_chunk_select(
-                        cr,
-                        k.as_ptr(),
-                        m as c_int,
-                        p_arr.as_mut_ptr(),
-                        l_arr.as_mut_ptr(),
-                        ptr::null_mut(),
-                        &mut seb,
-                    )
+                    sift_pg_base::guard::run_ffi(&mut seb, || {
+                        sift_rs_fsst_chunk_select(
+                            cr,
+                            k.as_ptr(),
+                            m as c_int,
+                            p_arr.as_mut_ptr(),
+                            l_arr.as_mut_ptr(),
+                            ptr::null_mut(),
+                        )
+                    })
                 }
             } else if sparse && cr.enc == SIFT_CENC_STR_BLOCK {
                 // SAFETY: decodes selected framed strings.
                 unsafe {
-                    sift_rs_frames_strs_sel(
-                        cr,
-                        k.as_ptr(),
-                        m as c_int,
-                        p_arr.as_mut_ptr(),
-                        l_arr.as_mut_ptr(),
-                        &mut seb,
-                    )
+                    sift_pg_base::guard::run_ffi(&mut seb, || {
+                        sift_rs_frames_strs_sel(
+                            cr,
+                            k.as_ptr(),
+                            m as c_int,
+                            p_arr.as_mut_ptr(),
+                            l_arr.as_mut_ptr(),
+                        )
+                    })
                 }
             } else if sparse {
                 // SAFETY: decodes selected fixed16 strings.

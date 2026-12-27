@@ -88,15 +88,12 @@ pub unsafe fn sift_rs_cseg_super_at(
     skip: u32,
     k: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `k` are valid.
-        let ok = unsafe { super_at_impl(seg, u, skip, k)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` and `k` are valid.
+    let ok = unsafe { super_at_impl(seg, u, skip, k)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = ok };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_super_of`.
@@ -109,31 +106,28 @@ pub unsafe fn sift_rs_cseg_super_of(
     n: u32,
     k: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads superunit header.
-        let h = unsafe { super_header(seg)? };
-        let mut found = false;
-        if !h.is_null() {
-            let mut skip = 0u32;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `super_at_impl`.
-            while unsafe { super_at_impl(seg, first, skip, k)? } {
-                let mut f = 0u32;
-                let mut m = 0u32;
-                // SAFETY: `k` was populated by `super_at_impl`.
-                unsafe { super_range_impl(seg, *k, &mut f, &mut m)? };
-                if m == n {
-                    found = true;
-                    break;
-                }
-                skip += 1;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: loads superunit header.
+    let h = unsafe { super_header(seg)? };
+    let mut found = false;
+    if !h.is_null() {
+        let mut skip = 0u32;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `super_at_impl`.
+        while unsafe { super_at_impl(seg, first, skip, k)? } {
+            let mut f = 0u32;
+            let mut m = 0u32;
+            // SAFETY: `k` was populated by `super_at_impl`.
+            unsafe { super_range_impl(seg, *k, &mut f, &mut m)? };
+            if m == n {
+                found = true;
+                break;
             }
+            skip += 1;
         }
-        // SAFETY: `out` is valid.
-        unsafe { *out = found };
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is valid.
+    unsafe { *out = found };
+    Ok(())
 }
 
 /// # Safety
@@ -157,23 +151,20 @@ pub unsafe fn sift_rs_cseg_unit_pagemask(
     u: u32,
     pm: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads superunit header.
-        let h = unsafe { super_header(seg)? };
-        // SAFETY: `seg` is valid.
-        if h.is_null() || u >= unsafe { (*seg).nsb } {
-            // SAFETY: `out` is valid.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: reads single unit pagemask.
-        unsafe { unit_pagemasks_impl(seg, u, 1, pm)? };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: loads superunit header.
+    let h = unsafe { super_header(seg)? };
+    // SAFETY: `seg` is valid.
+    if h.is_null() || u >= unsafe { (*seg).nsb } {
         // SAFETY: `out` is valid.
-        unsafe { *out = true };
-        Ok(())
-    })
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: reads single unit pagemask.
+    unsafe { unit_pagemasks_impl(seg, u, 1, pm)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = true };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_sb_spans`.
@@ -184,74 +175,70 @@ pub unsafe fn sift_rs_cseg_sb_spans(
     seg: *mut SiftColSegmentC,
     spans: *mut *const SiftCSbSpanC,
     out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` and `seg.priv_ptr` are valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
-        let pv = unsafe { &mut *s.priv_ptr };
-        if pv.spans.is_null() {
-            let nsb = s.nsb as usize;
-            let keyed = seg_keyed(s);
-            let mut r = Vec::with_capacity(nsb.max(1));
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `super_header`.
-            let has_super = !unsafe { super_header(seg)? }.is_null();
-            let sb_pages = SIFT_SB_PAGES as u32;
-            for u in 0..nsb {
-                if !keyed {
-                    // SAFETY: `u < nsb`.
-                    let id = unsafe { (*s.sbdir.add(u)).id };
-                    r.push(SiftCSbSpanC { lo: id, hi: id });
-                } else if has_super {
-                    let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
-                    // SAFETY: reads single unit pagemask.
-                    unsafe { unit_pagemasks_impl(seg, u as u32, 1, pm.as_mut_ptr())? };
-                    r.push(SiftCSbSpanC {
-                        lo: (pm[0] as u32) / sb_pages,
-                        hi: ((pm[0] >> 32) as u32) / sb_pages,
-                    });
-                } else {
-                    r.push(SiftCSbSpanC {
-                        lo: 0,
-                        hi: u32::MAX,
-                    });
-                }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` and `seg.priv_ptr` are valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `s.priv_ptr` is valid and properly aligned per caller contract.
+    let pv = unsafe { &mut *s.priv_ptr };
+    if pv.spans.is_null() {
+        let nsb = s.nsb as usize;
+        let keyed = seg_keyed(s);
+        let mut r = Vec::with_capacity(nsb.max(1));
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `super_header`.
+        let has_super = !unsafe { super_header(seg)? }.is_null();
+        let sb_pages = SIFT_SB_PAGES as u32;
+        for u in 0..nsb {
+            if !keyed {
+                // SAFETY: `u < nsb`.
+                let id = unsafe { (*s.sbdir.add(u)).id };
+                r.push(SiftCSbSpanC { lo: id, hi: id });
+            } else if has_super {
+                let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
+                // SAFETY: reads single unit pagemask.
+                unsafe { unit_pagemasks_impl(seg, u as u32, 1, pm.as_mut_ptr())? };
+                r.push(SiftCSbSpanC {
+                    lo: (pm[0] as u32) / sb_pages,
+                    hi: ((pm[0] >> 32) as u32) / sb_pages,
+                });
+            } else {
+                r.push(SiftCSbSpanC {
+                    lo: 0,
+                    hi: u32::MAX,
+                });
             }
-            if keyed {
-                r.sort_unstable_by_key(|x| x.lo);
-            }
-            let mut merged: Vec<SiftCSbSpanC> = Vec::with_capacity(r.len());
-            for sp in r {
-                if let Some(last) = merged.last_mut()
-                    && u64::from(sp.lo) <= u64::from(last.hi) + 1
-                {
-                    if sp.hi > last.hi {
-                        last.hi = sp.hi;
-                    }
-                } else {
-                    merged.push(sp);
-                }
-            }
-            let n = merged.len();
-            // SAFETY: allocates cached span array in `s.mcxt`.
-            let dst: *mut SiftCSbSpanC =
-                unsafe { host_alloc(s.mcxt, n.max(1) * size_of::<SiftCSbSpanC>(), 4, false) }
-                    .cast();
-            if n > 0 {
-                // SAFETY: `dst` has `n` writable slots.
-                unsafe { ptr::copy_nonoverlapping(merged.as_ptr(), dst, n) };
-            }
-            pv.spans = dst.cast();
-            pv.nspans = n as u32;
         }
-        // SAFETY: writes outputs.
-        unsafe {
-            *spans = pv.spans.cast();
-            *out = pv.nspans;
+        if keyed {
+            r.sort_unstable_by_key(|x| x.lo);
         }
-        Ok(())
-    })
+        let mut merged: Vec<SiftCSbSpanC> = Vec::with_capacity(r.len());
+        for sp in r {
+            if let Some(last) = merged.last_mut()
+                && u64::from(sp.lo) <= u64::from(last.hi) + 1
+            {
+                if sp.hi > last.hi {
+                    last.hi = sp.hi;
+                }
+            } else {
+                merged.push(sp);
+            }
+        }
+        let n = merged.len();
+        // SAFETY: allocates cached span array in `s.mcxt`.
+        let dst: *mut SiftCSbSpanC =
+            unsafe { host_alloc(s.mcxt, n.max(1) * size_of::<SiftCSbSpanC>(), 4, false) }.cast();
+        if n > 0 {
+            // SAFETY: `dst` has `n` writable slots.
+            unsafe { ptr::copy_nonoverlapping(merged.as_ptr(), dst, n) };
+        }
+        pv.spans = dst.cast();
+        pv.nspans = n as u32;
+    }
+    // SAFETY: writes outputs.
+    unsafe {
+        *spans = pv.spans.cast();
+        *out = pv.nspans;
+    }
+    Ok(())
 }
 
 /// # Safety

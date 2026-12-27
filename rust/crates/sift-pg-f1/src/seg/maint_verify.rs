@@ -189,11 +189,11 @@ unsafe fn verify_unit(
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_cchunk_decode`.
             unsafe { sift_r3_cchunk_decode(&ch, vals.as_mut_ptr(), eb) }
         })?;
-        let mut computed = SiftCZoneC::default();
+
         let mut stored = SiftCZoneC::default();
-        crate::guard::host_try(|eb| {
+        let computed = host_out(SiftCZoneC::default(), |computed, eb| {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cchunk_zone`.
-            unsafe { sift_rs_cchunk_zone(&ch, u32::from(def.store), &mut computed, eb) }
+            unsafe { sift_rs_cchunk_zone(&ch, u32::from(def.store), computed, eb) }
         })?;
         {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_zone`.
@@ -522,11 +522,10 @@ pub unsafe fn sift_rs_cseg_verify(
         crate::pg::error::check_interrupts()?;
     }
     for (c, &lc) in listed.iter().enumerate() {
-        let mut ndense = 0u32;
         let mut pcnt = 0u32;
-        crate::guard::host_try(|eb| {
+        let ndense = host_out(0u32, |ndense, eb| {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_ndense`.
-            unsafe { sift_rs_cseg_point_ndense(seg, c as c_int, &mut ndense, eb) }
+            unsafe { sift_rs_cseg_point_ndense(seg, c as c_int, ndense, eb) }
         })?;
         crate::guard::host_try(|eb| {
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_rs_cseg_point_count`.

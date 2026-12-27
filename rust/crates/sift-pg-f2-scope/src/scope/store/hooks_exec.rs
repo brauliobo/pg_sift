@@ -261,45 +261,42 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_patch_l1_node(
     at: u64,
     hi_out: &mut u32,
     is64_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `node` and `blk` are valid for their declared lengths.
-        let (nd, blk_sl) = unsafe { (&mut *node, opt_slice_mut(blk, blk_len as usize)) };
-        let mut sh = L1NodeShift {
-            flags: nd.flags,
-            nmonths: nd.nmonths,
-            ref_off: nd.ref_off,
-            ref_len: nd.ref_len,
-            bloom_off: nd.bloom_off,
-            bloom_len: nd.bloom_len,
-            all_cube_off: nd.all_cube_off,
-            all_cube_len: nd.all_cube_len,
-            month_dir_off: nd.month_dir_off,
-            day_off: nd.day_off,
-            day_len: nd.day_len,
-            excl_off: nd.excl_off,
-            excl_len: nd.excl_len,
-        };
-        let (hi, is64) = handoff_patch_l1_node(&mut sh, blk_sl, orig_slen, orig_ref_len, at)
-            .map_err(|what| {
-                SiftError::limit(
-                    format!("{what} offset out of range"),
-                    "Rebuild the scope summary.",
-                )
-            })?;
-        nd.flags = sh.flags;
-        nd.ref_off = sh.ref_off;
-        nd.ref_len = sh.ref_len;
-        nd.bloom_off = sh.bloom_off;
-        nd.all_cube_off = sh.all_cube_off;
-        nd.month_dir_off = sh.month_dir_off;
-        nd.day_off = sh.day_off;
-        nd.excl_off = sh.excl_off;
-        *hi_out = hi;
-        *is64_out = is64;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `node` and `blk` are valid for their declared lengths.
+    let (nd, blk_sl) = unsafe { (&mut *node, opt_slice_mut(blk, blk_len as usize)) };
+    let mut sh = L1NodeShift {
+        flags: nd.flags,
+        nmonths: nd.nmonths,
+        ref_off: nd.ref_off,
+        ref_len: nd.ref_len,
+        bloom_off: nd.bloom_off,
+        bloom_len: nd.bloom_len,
+        all_cube_off: nd.all_cube_off,
+        all_cube_len: nd.all_cube_len,
+        month_dir_off: nd.month_dir_off,
+        day_off: nd.day_off,
+        day_len: nd.day_len,
+        excl_off: nd.excl_off,
+        excl_len: nd.excl_len,
+    };
+    let (hi, is64) =
+        handoff_patch_l1_node(&mut sh, blk_sl, orig_slen, orig_ref_len, at).map_err(|what| {
+            SiftError::limit(
+                format!("{what} offset out of range"),
+                "Rebuild the scope summary.",
+            )
+        })?;
+    nd.flags = sh.flags;
+    nd.ref_off = sh.ref_off;
+    nd.ref_len = sh.ref_len;
+    nd.bloom_off = sh.bloom_off;
+    nd.all_cube_off = sh.all_cube_off;
+    nd.month_dir_off = sh.month_dir_off;
+    nd.day_off = sh.day_off;
+    nd.excl_off = sh.excl_off;
+    *hi_out = hi;
+    *is64_out = is64;
+    Ok(())
 }
 
 /// Remaps `global_granule_idx` in an array of `SiftScopeL0SliceEntry` (`f2b_pg_hooks10.c`).

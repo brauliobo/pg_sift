@@ -17,7 +17,6 @@ use crate::table::col::dict_ser::{sift_cdict_hash, sift_cdict_tsig_fill};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 
 /* ---------- FFI entrypoints ---------- */
 
@@ -30,15 +29,12 @@ pub unsafe fn sift_rs_look_str(
     code: u32,
     len: *mut u32,
     out: &mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let l = look as *mut DictLookC;
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_code_str_impl`.
-        let p = unsafe { look_code_str_impl(l, code, len, (*l).buf.as_mut_ptr())? };
-        *out = p;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let l = look as *mut DictLookC;
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_code_str_impl`.
+    let p = unsafe { look_code_str_impl(l, code, len, (*l).buf.as_mut_ptr())? };
+    *out = p;
+    Ok(())
 }
 
 /// # Safety
@@ -88,44 +84,41 @@ pub unsafe fn sift_rs_look_match(
     nvals: c_int,
     lut: *mut u64,
     out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let l = look as *mut DictLookC;
-        if colop_scans(op) {
-            let mut passed = 0u32;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_contains`.
-            let cnt = unsafe { look_contains(l, op, c, nvals, lut, &mut passed)? };
-            *out = cnt;
-            return Ok(());
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_cache`.
-        unsafe { look_cache(l) };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sorted_range`.
-        let (from, to) = unsafe { sorted_range(l, op, &*c)? };
-        // SAFETY: `l` is valid and properly aligned per caller contract.
-        let lr = unsafe { &*l };
-        let mut codes = [0u32; 1024];
-        let mut pos = from;
-        while pos < to {
-            let k = (to - pos).min(1024);
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_perm_read_impl`.
-            unsafe { cseg_dict_perm_read_impl(l, pos, k, codes.as_mut_ptr())? };
-            for &code in codes.iter().take(k as usize) {
-                if code >= lr.n {
-                    return Err(seg_corrupt(format!(
-                        "The order of the dictionary of leaf {} names code {code} of {}.",
-                        lr.col, lr.n
-                    )));
-                }
-                // SAFETY: `lut.add` is valid and within bounds per caller contract.
-                unsafe { *lut.add((code >> 6) as usize) |= 1u64 << (code & 63) };
+) -> Result<(), sift_host::SiftError> {
+    let l = look as *mut DictLookC;
+    if colop_scans(op) {
+        let mut passed = 0u32;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_contains`.
+        let cnt = unsafe { look_contains(l, op, c, nvals, lut, &mut passed)? };
+        *out = cnt;
+        return Ok(());
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_cache`.
+    unsafe { look_cache(l) };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sorted_range`.
+    let (from, to) = unsafe { sorted_range(l, op, &*c)? };
+    // SAFETY: `l` is valid and properly aligned per caller contract.
+    let lr = unsafe { &*l };
+    let mut codes = [0u32; 1024];
+    let mut pos = from;
+    while pos < to {
+        let k = (to - pos).min(1024);
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_perm_read_impl`.
+        unsafe { cseg_dict_perm_read_impl(l, pos, k, codes.as_mut_ptr())? };
+        for &code in codes.iter().take(k as usize) {
+            if code >= lr.n {
+                return Err(seg_corrupt(format!(
+                    "The order of the dictionary of leaf {} names code {code} of {}.",
+                    lr.col, lr.n
+                )));
             }
-            pos += k;
+            // SAFETY: `lut.add` is valid and within bounds per caller contract.
+            unsafe { *lut.add((code >> 6) as usize) |= 1u64 << (code & 63) };
         }
-        *out = to - from;
-        Ok(())
-    })
+        pos += k;
+    }
+    *out = to - from;
+    Ok(())
 }
 
 /// FFI entrypoint for `look_match_blocks` callback.
@@ -139,23 +132,20 @@ pub unsafe fn sift_rs_look_match_blocks(
     nvals: c_int,
     lut: *mut u64,
     out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let l = look as *mut DictLookC;
-        let cnt = if (op as u32) == SIFT_COLOP_CONTAINS || (op as u32) == SIFT_COLOP_ICONTAINS {
-            let mut passed = 0u32;
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_contains`.
-            unsafe { look_contains(l, op, c, nvals, lut, &mut passed)? }
-        } else {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
-            let d = unsafe { cseg_dict_impl((*l).seg, (*l).col)? };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_match`.
-            unsafe { sift_cdict_match(d, op, c, nvals, lut) }
-        };
-        *out = cnt;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let l = look as *mut DictLookC;
+    let cnt = if (op as u32) == SIFT_COLOP_CONTAINS || (op as u32) == SIFT_COLOP_ICONTAINS {
+        let mut passed = 0u32;
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_contains`.
+        unsafe { look_contains(l, op, c, nvals, lut, &mut passed)? }
+    } else {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
+        let d = unsafe { cseg_dict_impl((*l).seg, (*l).col)? };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_match`.
+        unsafe { sift_cdict_match(d, op, c, nvals, lut) }
+    };
+    *out = cnt;
+    Ok(())
 }
 
 /// # Safety
@@ -284,33 +274,30 @@ pub unsafe fn sift_rs_cseg_dict_places(
     from: *mut u32,
     to: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid and non-null per caller contract.
-        if unsafe { (*(*(*seg).schema).cols.add(col as usize)).store } != SIFT_COLS_STR {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
-        let l = unsafe { seg_dict_look_impl(seg, col)? };
-        // SAFETY: `l` is valid and non-null per caller contract.
-        if l.is_null() || !unsafe { (*l).searchable } {
-            // SAFETY: `out` is valid and within bounds per caller contract.
-            unsafe { *out = false };
-            return Ok(());
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `dict_places`.
-        let (f, t) = unsafe { dict_places(l, op, &*c)? };
-        // SAFETY: `from` is valid and within bounds per caller contract.
-        unsafe {
-            *from = f;
-            *to = t;
-            *out = true;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid and non-null per caller contract.
+    if unsafe { (*(*(*seg).schema).cols.add(col as usize)).store } != SIFT_COLS_STR {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_dict_look_impl`.
+    let l = unsafe { seg_dict_look_impl(seg, col)? };
+    // SAFETY: `l` is valid and non-null per caller contract.
+    if l.is_null() || !unsafe { (*l).searchable } {
+        // SAFETY: `out` is valid and within bounds per caller contract.
+        unsafe { *out = false };
+        return Ok(());
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `dict_places`.
+    let (f, t) = unsafe { dict_places(l, op, &*c)? };
+    // SAFETY: `from` is valid and within bounds per caller contract.
+    unsafe {
+        *from = f;
+        *to = t;
+        *out = true;
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -366,59 +353,56 @@ pub unsafe fn sift_rs_cseg_dict_search(
     col: c_int,
     op: c_int,
     out: *mut *mut SiftCDictC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: peeks cached dict or opens lazy lookup.
-        let l = match unsafe { super::dict_exports::dict_peek_or_look(seg, col)? } {
-            super::dict_exports::DictPeekResult::NotStr => {
-                // SAFETY: `out` is valid.
-                unsafe { *out = ptr::null_mut() };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: peeks cached dict or opens lazy lookup.
+    let l = match unsafe { super::dict_exports::dict_peek_or_look(seg, col)? } {
+        super::dict_exports::DictPeekResult::NotStr => {
+            // SAFETY: `out` is valid.
+            unsafe { *out = ptr::null_mut() };
+            return Ok(());
+        }
+        super::dict_exports::DictPeekResult::Cached(d) => {
+            // SAFETY: `out` is valid.
+            unsafe { *out = d };
+            return Ok(());
+        }
+        super::dict_exports::DictPeekResult::Look(l) => l,
+    };
+    if !l.is_null() {
+        // SAFETY: `l` is valid and properly aligned per caller contract.
+        let lr = unsafe { &mut *l };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cseg_dict_nokeep`.
+        let nokeep = unsafe { sift_cseg_dict_nokeep(seg.cast(), col) };
+        let can_in_place = lr.searchable
+            || lr.hash_at != 0
+            || (colop_scans(op) && lr.blocked && (lr.sig_at != 0 || nokeep));
+        if can_in_place {
+            let parse_cost = u64::from(lr.n) * DICT_PARSE_COST;
+            let under_cost = if lr.hash_at != 0 {
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cseg_dict_spent`.
+                let spent = unsafe { sift_cseg_dict_spent(seg.cast(), col, 0) };
+                spent < parse_cost
+            } else if !lr.bc.is_null() {
+                // SAFETY: `lr.bc` is valid and non-null per caller contract.
+                let spent = unsafe { (*lr.bc).spent };
+                spent < parse_cost
+            } else {
+                // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cseg_dict_asked`.
+                let asked = unsafe { sift_cseg_dict_asked(seg.cast(), col) };
+                asked <= DICT_PARSE_THRESHOLD
+            };
+            if under_cost || nokeep {
+                // SAFETY: `out` is valid and within bounds per caller contract.
+                unsafe { *out = &mut lr.stub };
                 return Ok(());
-            }
-            super::dict_exports::DictPeekResult::Cached(d) => {
-                // SAFETY: `out` is valid.
-                unsafe { *out = d };
-                return Ok(());
-            }
-            super::dict_exports::DictPeekResult::Look(l) => l,
-        };
-        if !l.is_null() {
-            // SAFETY: `l` is valid and properly aligned per caller contract.
-            let lr = unsafe { &mut *l };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cseg_dict_nokeep`.
-            let nokeep = unsafe { sift_cseg_dict_nokeep(seg.cast(), col) };
-            let can_in_place = lr.searchable
-                || lr.hash_at != 0
-                || (colop_scans(op) && lr.blocked && (lr.sig_at != 0 || nokeep));
-            if can_in_place {
-                let parse_cost = u64::from(lr.n) * DICT_PARSE_COST;
-                let under_cost = if lr.hash_at != 0 {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cseg_dict_spent`.
-                    let spent = unsafe { sift_cseg_dict_spent(seg.cast(), col, 0) };
-                    spent < parse_cost
-                } else if !lr.bc.is_null() {
-                    // SAFETY: `lr.bc` is valid and non-null per caller contract.
-                    let spent = unsafe { (*lr.bc).spent };
-                    spent < parse_cost
-                } else {
-                    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cseg_dict_asked`.
-                    let asked = unsafe { sift_cseg_dict_asked(seg.cast(), col) };
-                    asked <= DICT_PARSE_THRESHOLD
-                };
-                if under_cost || nokeep {
-                    // SAFETY: `out` is valid and within bounds per caller contract.
-                    unsafe { *out = &mut lr.stub };
-                    return Ok(());
-                }
             }
         }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
-        let d = unsafe { cseg_dict_impl(seg, col)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = d };
-        Ok(())
-    })
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
+    let d = unsafe { cseg_dict_impl(seg, col)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = d };
+    Ok(())
 }
 
 /// # Safety

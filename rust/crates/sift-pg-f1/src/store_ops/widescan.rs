@@ -9,7 +9,7 @@ use sift_abi::col::{
 };
 use sift_col_api::format::SIFT_COL_MAX_LANES;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_f1_col::wide_num::wide_zone_keeps;
 use sift_host::SiftError;
 
@@ -29,7 +29,6 @@ use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::SiftCZoneC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
-use crate::ffi_guard;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 
@@ -415,14 +414,11 @@ pub unsafe fn sift_rs_colw_filter(
     p: *const SiftColPredC,
     sel: *mut SiftColSelC,
     out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let r = unsafe { colw_filter_impl(unit, &*p, sel)? };
-        *out = r;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let r = unsafe { colw_filter_impl(unit, &*p, sel)? };
+    *out = r;
+    Ok(())
 }
 
 /// # Safety
@@ -472,12 +468,12 @@ unsafe fn colw_prune_impl(
     if (p.op as u32) == SIFT_COLOP_SHAPE {
         let mut alt = [ptr::null::<SiftColPredC>(); 2];
         let mut npred: [c_int; 2] = [0; 2];
-        let mut nalt: c_int = 0;
+
         // SAFETY: `p.vals[0].v` holds `const SiftColWTest*`.
         let wt = unsafe { (*p.vals).v as *const SiftColWTestC };
-        crate::guard::host_try(|eb| {
+        let nalt: c_int = host_out(0, |nalt, eb| {
             // SAFETY: `wt`, `alt`, `npred`, `nalt` are valid.
-            unsafe { colw_alts_try(wt, alt.as_mut_ptr(), npred.as_mut_ptr(), &mut nalt, eb) }
+            unsafe { colw_alts_try(wt, alt.as_mut_ptr(), npred.as_mut_ptr(), nalt, eb) }
         })?;
         let nwords = crate::abi::ws::col_nwords(nsb as usize);
         let mut any = vec![0u64; nwords.max(8)];

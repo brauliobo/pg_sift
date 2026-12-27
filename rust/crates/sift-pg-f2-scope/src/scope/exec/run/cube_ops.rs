@@ -325,15 +325,16 @@ pub unsafe fn scope_key_cube(
 ) -> Result<bool, SiftStatus> {
     let mut got = false;
     let st = unsafe {
-        crate::f2::scope::store::delta_serve::sift_rs_f2b_scope_key_cube(
-            sc,
-            key,
-            q,
-            out.cast(),
-            exact_out,
-            &mut got,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::scope::store::delta_serve::sift_rs_f2b_scope_key_cube(
+                sc,
+                key,
+                q,
+                out.cast(),
+                exact_out,
+                &mut got,
+            )
+        })
     };
     if st != SiftStatus::Ok {
         Err(st)
@@ -353,16 +354,17 @@ pub unsafe fn scope_window_cube(
 ) -> Result<bool, SiftStatus> {
     let mut got = false;
     let st = unsafe {
-        crate::f2::scope::store::delta_serve::sift_rs_f2b_scope_window_cube(
-            sc,
-            key,
-            q,
-            lo,
-            hi,
-            out.cast(),
-            &mut got,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::scope::store::delta_serve::sift_rs_f2b_scope_window_cube(
+                sc,
+                key,
+                q,
+                lo,
+                hi,
+                out.cast(),
+                &mut got,
+            )
+        })
     };
     if st != SiftStatus::Ok {
         Err(st)

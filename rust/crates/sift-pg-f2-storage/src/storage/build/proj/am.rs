@@ -18,7 +18,6 @@ use super::{
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
 use crate::f2::storage::l0::rowbuf::{CCell, FROZEN_TRANSACTION_ID};
-use crate::ffi_guard;
 
 const PROJ_PART_ID: u32 = 1;
 
@@ -368,10 +367,10 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
     }?;
     // SAFETY: `kinds_ptr` holds `ncols` column kinds.
     let kinds: Vec<c_int> = unsafe { raw_slice(kinds_ptr, ncols.max(0) as usize) }.to_vec();
-    let mut rows = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+
+    let mut rows = sift_pg_base::guard::host_out(ptr::null_mut(), |rows, eb| {
         // SAFETY: allocates output `SiftRowBuf`.
-        unsafe { sift_r3_pa_rowbuf_new_try(layout, &mut rows, eb) }
+        unsafe { sift_r3_pa_rowbuf_new_try(layout, rows, eb) }
     })?;
     let mut runs: Vec<SpilledRun> = Vec::new();
     let mut part_writer = ptr::null_mut();
@@ -607,18 +606,15 @@ pub(crate) unsafe fn sift_rs_proj_part_reusable(
     dv_settled: bool,
     sort_sparse: bool,
     out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `out` is null-checked by `write_opt`.
-        unsafe {
-            write_opt(
-                out,
-                proj_part_reusable(has_old, patched, dv_settled, sort_sparse),
-            )
-        };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `out` is null-checked by `write_opt`.
+    unsafe {
+        write_opt(
+            out,
+            proj_part_reusable(has_old, patched, dv_settled, sort_sparse),
+        )
+    };
+    Ok(())
 }
 
 /// # Safety
@@ -639,26 +635,23 @@ pub(crate) unsafe fn sift_rs_proj_merge_lineage_ok(
     proj_bloom: u64,
     folded_att_bloom: u64,
     out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let ok = proj_merge_lineage_ok(
-            has_prev,
-            prev_n,
-            patched,
-            has_dv,
-            ndead,
-            cd_nblocks,
-            whole_parts,
-            nsources,
-            out_nrows,
-            desc_nrows,
-            delta_folded,
-            proj_bloom,
-            folded_att_bloom,
-        );
-        // SAFETY: `out` is null-checked by `write_opt`.
-        unsafe { write_opt(out, ok) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let ok = proj_merge_lineage_ok(
+        has_prev,
+        prev_n,
+        patched,
+        has_dv,
+        ndead,
+        cd_nblocks,
+        whole_parts,
+        nsources,
+        out_nrows,
+        desc_nrows,
+        delta_folded,
+        proj_bloom,
+        folded_att_bloom,
+    );
+    // SAFETY: `out` is null-checked by `write_opt`.
+    unsafe { write_opt(out, ok) };
+    Ok(())
 }

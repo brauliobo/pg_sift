@@ -5,7 +5,7 @@
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_manifest::block_walk_ops::{
     WalkChainSpec, check_page_expect, default_known_compat, validate_meta_compat,
     validate_store_open_meta, walk_allocator_blocks, walk_check_and_decode_tail,
@@ -20,7 +20,6 @@ use sift_f2_wire::page::BLCKSZ;
 use sift_host::{Host, SiftError};
 
 use crate::c_host::CAbiHost;
-use crate::ffi_guard;
 use crate::guard::{opt_slice, opt_slice_mut};
 
 use super::fsm_tree::read_list_page_copy;
@@ -401,25 +400,22 @@ pub(crate) unsafe fn sift_rs_f2_check_meta_compat(
     ro_compat_flags: u64,
     known_compat: u64,
     for_write: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller passes a valid NUL-terminated C string when non-null.
-        let rname = unsafe {
-            if rel_name.is_null() {
-                ""
-            } else {
-                CStr::from_ptr(rel_name).to_str().unwrap_or("")
-            }
-        };
-        validate_meta_compat(
-            rname,
-            compat_flags,
-            ro_compat_flags,
-            known_compat,
-            for_write,
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes a valid NUL-terminated C string when non-null.
+    let rname = unsafe {
+        if rel_name.is_null() {
+            ""
+        } else {
+            CStr::from_ptr(rel_name).to_str().unwrap_or("")
+        }
+    };
+    validate_meta_compat(
+        rname,
+        compat_flags,
+        ro_compat_flags,
+        known_compat,
+        for_write,
+    )
 }
 
 /* ---- Progress and VM Xlog FFI (`progress.c`, `vm_xlog.c`) ---- */

@@ -293,8 +293,11 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
         ptr::null_mut()
     };
     let mut deaf_str: *const c_char = ptr::null();
-    let st =
-        unsafe { crate::track::swap::sift_rs_col_track_deaf(parent.cast(), &mut deaf_str, err) };
+    let st = unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::track::swap::sift_rs_col_track_deaf(parent.cast(), &mut deaf_str)
+        })
+    };
     if st != SiftStatus::Ok {
         if !oids.is_null() {
             unsafe { sift_cpg_pfree(oids.cast()) };

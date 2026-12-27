@@ -845,19 +845,20 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
     let slot_ptr = unsafe { p.s.add(slot_idx) };
     let old = unsafe { sift_pg_mcxt_switch(cx.cast()) };
     let st = unsafe {
-        sift_rs_f2b_granule_cells(
-            p_ptr,
-            slot_ptr.cast(),
-            g0.g,
-            pk.as_ptr(),
-            cnt,
-            as_rows,
-            leaves,
-            nl,
-            cells,
-            out_cx,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_granule_cells(
+                p_ptr,
+                slot_ptr.cast(),
+                g0.g,
+                pk.as_ptr(),
+                cnt,
+                as_rows,
+                leaves,
+                nl,
+                cells,
+                out_cx,
+            )
+        })
     };
     let _ = unsafe { sift_pg_mcxt_switch(old) };
     let st2 = unsafe { sift_host_pg_mcxt_reset(cx, err) };

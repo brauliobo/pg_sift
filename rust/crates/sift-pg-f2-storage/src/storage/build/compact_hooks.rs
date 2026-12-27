@@ -140,7 +140,8 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
         let id = g.granule_id as usize;
         unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(caller_cx) };
         let mut all = ptr::null_mut();
-        let st = unsafe { sift_r3_dv_gran_bits(&g, &mut all, err) };
+        let st =
+            unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_dv_gran_bits(&g, &mut all)) };
         if st != SiftStatus::Ok {
             unsafe {
                 crate::f2::storage::abi::granule_gp::sift_r3_mcxt_switch(walk.cx);
@@ -554,7 +555,11 @@ pub unsafe fn sift_f2d_compact_release_outputs_try(
         if st != SiftStatus::Ok {
             return st;
         }
-        let st = unsafe { sift_r3_dv_release(rel, (&d as *const CSiftPartDesc).cast(), err) };
+        let st = unsafe {
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_r3_dv_release(rel, (&d as *const CSiftPartDesc).cast())
+            })
+        };
         if st != SiftStatus::Ok {
             return st;
         }

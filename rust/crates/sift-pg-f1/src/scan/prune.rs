@@ -5,7 +5,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::src::SiftColSourceC;
@@ -17,7 +16,6 @@ use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::SiftCZoneC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::core::src_zone::SiftColPruneC;
-use crate::ffi_guard;
 use crate::scan::prune_point::{
     scan_prune_group_tids_impl, scan_prune_places_impl, scan_prune_point_impl,
     scan_prune_range_tids_impl, scan_prune_set_tids_impl, scan_window_empty,

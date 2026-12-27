@@ -744,28 +744,25 @@ pub unsafe fn gc_locate_checked_try(
     tid: u64,
     loc: *mut c_void,
     ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let found = unsafe {
-            locate_checked_packed_res(
-                rel,
-                s,
-                tid,
-                ptr::null(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                loc.cast::<CSiftF2Loc>(),
-                ptr::null_mut(),
-            )?
-        };
-        unsafe { *ok = found };
-        let _ = (
-            sift_host_free,
-            BLCKSZ,
-            SIFT_PAGE_OPAQUE_SIZE,
-            RefCell::new(()),
-        );
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let found = unsafe {
+        locate_checked_packed_res(
+            rel,
+            s,
+            tid,
+            ptr::null(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            loc.cast::<CSiftF2Loc>(),
+            ptr::null_mut(),
+        )?
+    };
+    unsafe { *ok = found };
+    let _ = (
+        sift_host_free,
+        BLCKSZ,
+        SIFT_PAGE_OPAQUE_SIZE,
+        RefCell::new(()),
+    );
+    Ok(())
 }

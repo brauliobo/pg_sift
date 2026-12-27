@@ -23,7 +23,7 @@ use crate::f2::storage::granule::dec::{
     sift_r3_chunk_nonnull_rows, sift_r3_chunk_validity_len, sift_r3_granule_nonnull_rows,
 };
 use crate::f2::storage::l0::del_ops::delete::{
-    sift_r3_del_part_read_sec_bytes_try, sift_r3_del_part_read_sec_try, sift_r3_del_part_section,
+    sift_r3_del_part_read_sec_try, sift_r3_del_part_section,
 };
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
@@ -147,20 +147,16 @@ pub unsafe fn sift_r3_part_dicts_verify(
                 }
             } else {
                 let mut bytes = vec![0u8; (e.len as usize).max(1)];
-                crate::guard::host_try(|eb2| {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    unsafe {
-                        sift_r3_del_part_read_sec_bytes_try(
-                            rel,
-                            part,
-                            sec,
-                            e.off,
-                            e.len,
-                            bytes.as_mut_ptr().cast(),
-                            eb2,
-                        )
-                    }
-                })?;
+                unsafe {
+                    crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                        rel,
+                        part,
+                        sec.cast(),
+                        e.off,
+                        e.len,
+                        bytes.as_mut_ptr().cast(),
+                    )
+                }?;
                 if kind == SIFT_DICT_KIND_FSST {
                     read_fsst_dict(cx, bytes.as_ptr(), e, &mut d)?;
                 } else if kind == SIFT_DICT_KIND_ZSTD {

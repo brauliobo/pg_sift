@@ -19,8 +19,7 @@ use sift_scope_plan::legs::{
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_f64, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_cstr_to_text,
-    sift_cpg_f8_datum, sift_cpg_get_attname, sift_cpg_srf_put, sift_cpg_tid_datum,
-    sift_cpg_tuple_form_datum,
+    sift_cpg_f8_datum, sift_cpg_get_attname, sift_cpg_tid_datum, sift_cpg_tuple_form_datum,
 };
 use crate::conn::sift_conn_why_name;
 use crate::core::SiftColBatchC;
@@ -47,13 +46,7 @@ fn cstr_ptr_datum(s: *const c_char) -> Result<usize, SiftError> {
     })
 }
 
-fn put_row<const N: usize>(
-    rsi: *mut c_void,
-    vals: [usize; N],
-    nulls: [bool; N],
-) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb) })
-}
+use crate::common::put_row;
 
 /// Emits `(ordinal, key)` rows for `sift_test_scope_expand`.
 ///

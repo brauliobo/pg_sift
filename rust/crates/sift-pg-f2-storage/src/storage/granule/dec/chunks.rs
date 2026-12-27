@@ -666,22 +666,22 @@ pub(super) fn block_strs(
     ddict: *const c_void,
 ) -> Result<(*mut u32, *mut c_char, u32), SiftError> {
     let len = blob_len(p, avail, "a list of strings")?;
-    let mut off: *mut u32 = ptr::null_mut();
-    let mut bytes: *mut c_char = ptr::null_mut();
-    crate::guard::host_try(|eb| {
-        // SAFETY: `p + 8` has `len` bytes verified by `blob_len`.
-        unsafe {
-            sift_r3_cc_decode_strs_dict_try(
-                p.cast::<u8>().add(8),
-                len as usize,
-                n,
-                ddict,
-                &mut off,
-                &mut bytes,
-                eb,
-            )
-        }
-    })?;
+
+    let (off, bytes): (*mut u32, *mut c_char) =
+        sift_pg_base::guard::host_out((ptr::null_mut(), ptr::null_mut()), |(off, bytes), eb| {
+            // SAFETY: `p + 8` has `len` bytes verified by `blob_len`.
+            unsafe {
+                sift_r3_cc_decode_strs_dict_try(
+                    p.cast::<u8>().add(8),
+                    len as usize,
+                    n,
+                    ddict,
+                    off,
+                    bytes,
+                    eb,
+                )
+            }
+        })?;
     Ok((off, bytes, 8 + maxalign(len as usize) as u32))
 }
 

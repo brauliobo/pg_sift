@@ -194,13 +194,14 @@ unsafe fn verify_key_cube(
     let dc = unsafe { copy_super_blob(seg, k, 3)? };
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `copy_super_blob`.
     let ds = unsafe { copy_super_blob(seg, k, 4)? };
-    let (mut has_rollup, mut has_sets, mut dset_mask) = (false, false, 0u32);
-    crate::guard::host_try(|eb| {
-        // SAFETY: reads group flags.
-        unsafe {
-            sift_r3_cseg_super_flags(seg, k, &mut has_rollup, &mut has_sets, &mut dset_mask, eb)
-        }
-    })?;
+
+    let (has_rollup, has_sets, dset_mask) = host_out(
+        (false, false, 0u32),
+        |(has_rollup, has_sets, dset_mask), eb| {
+            // SAFETY: reads group flags.
+            unsafe { sift_r3_cseg_super_flags(seg, k, has_rollup, has_sets, dset_mask, eb) }
+        },
+    )?;
     if has_rollup != !e.is_empty() {
         return Err(seg_corrupt(format!(
             "The rollup of the rows of key group {k} is flagged and absent, or present and not flagged."

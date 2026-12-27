@@ -405,26 +405,26 @@ fn walk_slab(
             c"a page reference lies past the end of the file".as_ptr(),
         );
     }
-    let mut is_dir = false;
-    let mut bad = false;
-    let mut wext = ptr::null_mut();
-    let mut wn = 0i32;
+
     let w_ptr = (w as *mut CSiftF2BlockWalk).cast::<c_void>();
-    host_try(|eb| unsafe {
-        sift_f2r_pg_walk_slab_try(
-            w.rel,
-            w.open_cx,
-            e.part_id,
-            l0_head,
-            w_ptr,
-            on_slab_page_cb,
-            &mut is_dir,
-            &mut bad,
-            &mut wext,
-            &mut wn,
-            eb,
-        )
-    })?;
+    let (is_dir, bad, wext, wn) = sift_pg_base::guard::host_out(
+        (false, false, ptr::null_mut(), 0i32),
+        |(is_dir, bad, wext, wn), eb| unsafe {
+            sift_f2r_pg_walk_slab_try(
+                w.rel,
+                w.open_cx,
+                e.part_id,
+                l0_head,
+                w_ptr,
+                on_slab_page_cb,
+                is_dir,
+                bad,
+                wext,
+                wn,
+                eb,
+            )
+        },
+    )?;
     if bad {
         unsafe { free_opt(wext) };
         return fail_walk(w, c"a page is not what its reference says".as_ptr());

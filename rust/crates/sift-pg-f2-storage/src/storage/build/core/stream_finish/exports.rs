@@ -205,10 +205,10 @@ pub unsafe fn sift_r3_part_stream_finish(
                 // SAFETY: `slot` is valid; finishes and clears optional builder handle.
                 unsafe {
                     if !(*slot).is_null() {
-                        let (mut slen, mut sdata) = (0u64, ptr::null_mut());
-                        crate::guard::host_try(|eb| {
-                            finish_fn(*slot, ng, &mut slen, &mut sdata, eb)
-                        })?;
+                        let (slen, sdata) = sift_pg_base::guard::host_out(
+                            (0u64, ptr::null_mut()),
+                            |(slen, sdata), eb| finish_fn(*slot, ng, slen, sdata, eb),
+                        )?;
                         *slot = ptr::null_mut();
                         if !sdata.is_null() {
                             append_section(secs, nsec, tag, 0, sdata, slen);

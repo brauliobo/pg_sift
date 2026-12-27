@@ -508,18 +508,19 @@ unsafe fn level_impl(
         }
         let mut pe_ok = false;
         crate::check_status(unsafe {
-            crate::f2::scope::store::over_dv::sift_rs_f2b_prepare_exclusions(
-                sc,
-                crate::f2::scope::store::caches::CSiftScopeSpan {
-                    all: true,
-                    hi_open: false,
-                    pad: [0; 6],
-                    lo: 0,
-                    hi: 0,
-                },
-                &mut pe_ok,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::scope::store::over_dv::sift_rs_f2b_prepare_exclusions(
+                    sc,
+                    crate::f2::scope::store::caches::CSiftScopeSpan {
+                        all: true,
+                        hi_open: false,
+                        pad: [0; 6],
+                        lo: 0,
+                        hi: 0,
+                    },
+                    &mut pe_ok,
+                )
+            })
         })?;
         if !pe_ok {
             return Ok(false);

@@ -288,7 +288,7 @@ pub unsafe extern "C" fn sift_dir_parts_read(
         }
         let mut chain: CSiftDirChain = core::mem::zeroed();
         let mut n = 0;
-        pg_rs_call(index, |eb| {
+        sift_pg_base::pg::frame::pg_result(index, || {
             sift_rs_f1_dirchain_read(
                 index,
                 *s.chain,
@@ -298,7 +298,6 @@ pub unsafe extern "C" fn sift_dir_parts_read(
                 segs,
                 &mut chain,
                 &mut n,
-                eb,
             )
         });
         sift_dirchain_parts(&chain, parts)

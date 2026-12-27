@@ -11,10 +11,7 @@ use core::ptr;
 
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact,
-    sift_host_buffile_seek, sift_host_buffile_write, sift_host_free,
-};
+use crate::c_host::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_free};
 
 use crate::consts::SIFT_SPILL_MIN_PARTS;
 const SIFT_SPILL_CHECK_EVERY: u32 = 1024;
@@ -69,7 +66,7 @@ pub(crate) fn temp_file() -> Result<*mut HostBufFile, sift_host::SiftError> {
 
 pub(crate) unsafe fn rewind_file(file: *mut HostBufFile) -> Result<(), sift_host::SiftError> {
     // SAFETY: The caller owns the open file.
-    crate::guard::host_try(|err| unsafe { sift_host_buffile_seek(file, 0, 0, SEEK_SET, err) })
+    unsafe { sift_pg_base::c_host::buffile_seek(file, 0, 0, SEEK_SET) }
 }
 
 pub(crate) unsafe fn write_bytes(
@@ -78,7 +75,7 @@ pub(crate) unsafe fn write_bytes(
     len: usize,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: The source spans len bytes and the file is open.
-    crate::guard::host_try(|err| unsafe { sift_host_buffile_write(file, bytes, len, err) })
+    unsafe { sift_pg_base::c_host::buffile_write(file, bytes, len) }
 }
 
 pub(crate) unsafe fn read_bytes(
@@ -87,7 +84,7 @@ pub(crate) unsafe fn read_bytes(
     len: usize,
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: The destination spans len writable bytes and the file is open.
-    crate::guard::host_try(|err| unsafe { sift_host_buffile_read_exact(file, bytes, len, err) })
+    unsafe { sift_pg_base::c_host::buffile_read_exact(file, bytes, len) }
 }
 
 impl RsSpillSet {

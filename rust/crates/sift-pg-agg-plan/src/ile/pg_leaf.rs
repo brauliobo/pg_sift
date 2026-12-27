@@ -6,7 +6,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::guard::{host_try, run_ffi};
+use crate::guard::run_ffi;
 use crate::hooks::{pg_children, pg_op};
 use crate::plan::cte::leaf::{p_list_nth_int, p_list_nth_oid};
 
@@ -86,11 +86,10 @@ where
         }
     }
 
-    let mut out: *mut c_void = ptr::null_mut();
     let f_ptr = (&raw mut f).cast::<c_void>();
-    host_try(|eb| {
+    let out: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
         // SAFETY: `sift_ile_tree_mutate` runs under `SIFT_HOST_TRY`; `f` stays live for the call.
-        unsafe { sift_ile_tree_mutate(node, is_query, flags, tramp::<F>, f_ptr, &mut out, eb) }
+        unsafe { sift_ile_tree_mutate(node, is_query, flags, tramp::<F>, f_ptr, out, eb) }
     })?;
     Ok(out)
 }

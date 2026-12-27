@@ -14,7 +14,7 @@ use crate::col::pg_prim::{
     sift_cpg_active_snap, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid,
     sift_cpg_col_open_index, sift_cpg_cstr_to_text, sift_cpg_ereport_msg, sift_cpg_f8_datum,
     sift_cpg_index_close, sift_cpg_mcxt_current, sift_cpg_rel_indrelid, sift_cpg_rel_name,
-    sift_cpg_srf_init, sift_cpg_srf_put, sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_srf_init, sift_cpg_table_close, sift_cpg_table_open,
 };
 use crate::guard::host_try;
 use crate::pagg::read::sift_cpagg_meas_slot;
@@ -57,13 +57,7 @@ pub struct PaggSqlCbs {
     ) -> SiftStatus,
 }
 
-fn put_row<const N: usize>(
-    rsi: *mut c_void,
-    vals: [usize; N],
-    nulls: [bool; N],
-) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb) })
-}
+use crate::common::put_row;
 
 fn next_unit(src: *mut c_void, unit: &mut SiftColUnitC) -> Result<bool, SiftError> {
     host_out(false, |output, err| unsafe {

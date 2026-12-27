@@ -170,18 +170,19 @@ pub(crate) fn cc_encode_to_sb(
     };
     // SAFETY: `sift_rs_cc_encode` is a pure Rust FFI function; `keys` has `n` values.
     let st = unsafe {
-        sift_rs_cc_encode(
-            kind,
-            keys,
-            n,
-            ptr::null(),
-            pol,
-            info_ptr,
-            &mut ptr_out,
-            &mut len_out,
-            &mut cap_out,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_cc_encode(
+                kind,
+                keys,
+                n,
+                ptr::null(),
+                pol,
+                info_ptr,
+                &mut ptr_out,
+                &mut len_out,
+                &mut cap_out,
+            )
+        })
     };
     // SAFETY: appends encoded buffer and frees `ptr_out`.
     unsafe { finish_cc_encode_buf(out, st, ptr_out, len_out, cap_out, &eb) }

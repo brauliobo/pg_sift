@@ -255,14 +255,15 @@ pub(crate) unsafe fn lane_extents_try(
     let mut ne = 0;
     let mut exts = ptr::null_mut();
     let st = unsafe {
-        crate::lane::lane::sift_rs_f1_blocks_to_extents(
-            blks,
-            nb,
-            (*entry.cast::<crate::store::types::CSiftSegEntry>()).header_blk,
-            &mut ne,
-            &mut exts,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::lane::lane::sift_rs_f1_blocks_to_extents(
+                blks,
+                nb,
+                (*entry.cast::<crate::store::types::CSiftSegEntry>()).header_blk,
+                &mut ne,
+                &mut exts,
+            )
+        })
     };
     // `sift_rs_f1_blocks_to_extents` frees `blks` internally (matches `sift_blocks_to_extents`).
     if st == SiftStatus::Ok {

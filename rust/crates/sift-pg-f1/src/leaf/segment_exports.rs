@@ -149,8 +149,8 @@ pub unsafe fn sift_scope_fill_member(
 ) -> i64 {
     // SAFETY: zero live Drops across `pg_rs_call`.
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0i64, |out, eb| {
-            crate::scope::fill::sift_rs_scope_fill_member(f, scope, ty, d, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), 0i64, |out| {
+            crate::scope::fill::sift_rs_scope_fill_member(f, scope, ty, d, out)
         })
     }
 }
@@ -399,7 +399,9 @@ pub unsafe extern "C" fn sift_cseg_dirty(seg: *mut SiftColSegmentC, u: u32) -> b
     // SAFETY: zero live Drops across `seg_rs_call_out`.
     unsafe {
         seg_rs_call_out(seg, false, |o, eb| {
-            crate::seg::seg_core_exports::sift_rs_unit_dirty(seg, u, o, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                crate::seg::seg_core_exports::sift_rs_unit_dirty(seg, u, o)
+            })
         })
     }
 }

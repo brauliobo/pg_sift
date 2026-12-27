@@ -115,14 +115,11 @@ pub unsafe fn sift_rs_scan_keep_cached(
     npreds: c_int,
     zones: *const SiftColPruneC,
     out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        let r = unsafe { scan_keep_cached_impl(src, preds, npreds, zones)? };
-        *out = r;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    let r = unsafe { scan_keep_cached_impl(src, preds, npreds, zones)? };
+    *out = r;
+    Ok(())
 }
 
 unsafe fn prune_points_once(
@@ -392,16 +389,13 @@ pub unsafe fn sift_rs_scan_prune_segment(
     sb_lo: u32,
     sb_hi: u32,
     cached: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides valid pointers.
-        unsafe {
-            scan_prune_segment_impl(
-                src, &mut *c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached,
-            )
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides valid pointers.
+    unsafe {
+        scan_prune_segment_impl(
+            src, &mut *c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached,
+        )
+    }
 }
 
 /// C-ABI FFI entrypoint for `sift_col_zone_rows`.

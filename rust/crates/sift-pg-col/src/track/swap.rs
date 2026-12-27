@@ -271,40 +271,37 @@ pub unsafe fn sift_rs_col_track_function(
 pub unsafe fn sift_rs_col_track_deaf(
     heap: *mut HostRel,
     out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: checks whether trigger function exists.
-        let funcoid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| unsafe {
-            sift_r3_th_track_function(true, output, eb)
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: checks whether trigger function exists.
+    let funcoid = sift_pg_base::guard::host_out(INVALID_OID, |output, eb| unsafe {
+        sift_r3_th_track_function(true, output, eb)
+    })?;
+    if funcoid == INVALID_OID {
+        // SAFETY: `out` is writable; static C string literal.
+        unsafe {
+            *out = c"the extension is not updated to the release that has sift.col_track_old_rows(): run ALTER EXTENSION pg_sift UPDATE".as_ptr();
+        }
+        return Ok(());
+    }
+    // SAFETY: reads OID of `heap`.
+    let heap_oid = unsafe { sift_r3_th_rel_oid(heap) };
+    let tables = collect_hear_tables(heap_oid, false)?;
+    for tbl in tables {
+        // SAFETY: checks `pg_subscription_rel` for `tbl`.
+        let sub = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+            sift_r3_th_subscribed(tbl, output, eb)
         })?;
-        if funcoid == INVALID_OID {
+        if sub {
             // SAFETY: `out` is writable; static C string literal.
             unsafe {
-                *out = c"the extension is not updated to the release that has sift.col_track_old_rows(): run ALTER EXTENSION pg_sift UPDATE".as_ptr();
+                *out = c"the table is the target of a logical replication subscription, or its parent is, and the apply worker fires no statement trigger".as_ptr();
             }
             return Ok(());
         }
-        // SAFETY: reads OID of `heap`.
-        let heap_oid = unsafe { sift_r3_th_rel_oid(heap) };
-        let tables = collect_hear_tables(heap_oid, false)?;
-        for tbl in tables {
-            // SAFETY: checks `pg_subscription_rel` for `tbl`.
-            let sub = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-                sift_r3_th_subscribed(tbl, output, eb)
-            })?;
-            if sub {
-                // SAFETY: `out` is writable; static C string literal.
-                unsafe {
-                    *out = c"the table is the target of a logical replication subscription, or its parent is, and the apply worker fires no statement trigger".as_ptr();
-                }
-                return Ok(());
-            }
-        }
-        // SAFETY: `out` is writable.
-        unsafe { *out = ptr::null() };
-        Ok(())
-    })
+    }
+    // SAFETY: `out` is writable.
+    unsafe { *out = ptr::null() };
+    Ok(())
 }
 
 /// # Safety

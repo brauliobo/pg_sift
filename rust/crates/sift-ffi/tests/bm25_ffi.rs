@@ -121,6 +121,29 @@ pub unsafe extern "C" fn sift_host_ts_stem(
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "C" fn sift_bm25_pg_free(ptr: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { sift_host_free(ptr) };
+    SiftStatus::Ok
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn sift_bm25_pg_regex(
+    _op: i64,
+    _len: *mut i64,
+    _input: *mut c_void,
+    _output: *mut *mut c_void,
+    _code: *mut i64,
+    _backref: *mut bool,
+    _message: *mut c_void,
+    _capacity: u64,
+    _matched: *mut bool,
+    _prefix_len: *mut i64,
+    _err: *mut SiftErrBuf,
+) -> SiftStatus {
+    SiftStatus::ErrUnsupported
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "C" fn sift_bm25_pg_float(
     value: f64,
     output: *mut c_void,
@@ -149,19 +172,21 @@ fn bm25_analyze_config_tokenize_doc_and_prefixes() {
 
     let mut eb = SiftErrBuf::zeroed();
     // SAFETY: valid C strings and config pointer.
-    let st = unsafe { sift_rs_analyze_validate_fields(c"title,body".as_ptr(), 14, &mut eb) };
-    assert_eq!(st, SiftStatus::Ok);
+    let st = unsafe { sift_rs_analyze_validate_fields(c"title,body".as_ptr(), 14) };
+    assert!(st.is_ok());
     // SAFETY: valid invalid field name.
-    let st_bad = unsafe { sift_rs_analyze_validate_fields(c"BadName".as_ptr(), 14, &mut eb) };
-    assert_eq!(st_bad, SiftStatus::ErrInvalidParam);
+    let st_bad = unsafe { sift_rs_analyze_validate_fields(c"BadName".as_ptr(), 14) };
+    assert!(matches!(
+        st_bad,
+        Err(sift_host::SiftError::InvalidParam { .. })
+    ));
 
     // SAFETY: valid pointers.
     unsafe {
         sift_analyzer_config_set_stemmer(&mut cfg, c"en".as_ptr());
         assert_eq!(sift_analyze_stemmer(c"english".as_ptr()), 1);
-        assert_eq!(
-            sift_rs_analyzer_config_set_synthetic(&mut cfg, 3, c"title,body".as_ptr(), 14, &mut eb),
-            SiftStatus::Ok
+        assert!(
+            sift_rs_analyzer_config_set_synthetic(&mut cfg, 3, c"title,body".as_ptr(), 14).is_ok()
         );
     }
     let mut cfg2 = cfg;
@@ -209,10 +234,9 @@ fn bm25_analyze_config_tokenize_doc_and_prefixes() {
             &lim,
             &mut toks,
             &mut ntok,
-            &mut eb,
         )
     };
-    assert_eq!(st, SiftStatus::Ok);
+    assert!(st.is_ok());
     assert_eq!(ntok, 4);
 
     let mut ts = MaybeUninit::<SiftTokenStream>::zeroed();
@@ -244,17 +268,16 @@ fn bm25_analyze_config_tokenize_doc_and_prefixes() {
     let mut fold_len: c_int = 0;
     // SAFETY: valid pointers.
     unsafe {
-        assert_eq!(
+        assert!(
             sift_rs_analyze_fold(
                 an,
                 "Café".as_ptr().cast::<c_char>(),
                 5,
                 &lim,
                 &mut fold_out,
-                &mut fold_len,
-                &mut eb
-            ),
-            SiftStatus::Ok
+                &mut fold_len
+            )
+            .is_ok()
         );
         assert_eq!(
             slice::from_raw_parts(fold_out.cast::<u8>(), fold_len as usize),
@@ -329,15 +352,9 @@ fn bm25_fst_streaming_build_lookup_and_scan() {
     unsafe {
         sift_rs_fst_builder_set_hash(b, Some(const_hash));
         for &(t, v) in items {
-            assert_eq!(
-                sift_rs_fst_builder_add(
-                    b,
-                    t.as_ptr().cast::<c_char>(),
-                    t.len() as c_int,
-                    v,
-                    &mut eb
-                ),
-                SiftStatus::Ok
+            assert!(
+                sift_rs_fst_builder_add(b, t.as_ptr().cast::<c_char>(), t.len() as c_int, v)
+                    .is_ok()
             );
         }
         assert!(sift_rs_fst_builder_bytes(b) > 24);
@@ -421,10 +438,7 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
     let an = unsafe {
         sift_analyzer_config_default(cfg.as_mut_ptr());
         let cfg = cfg.assume_init_mut();
-        assert_eq!(
-            sift_rs_analyzer_config_set_synthetic(cfg, 0, c"title,body".as_ptr(), 14, &mut eb),
-            SiftStatus::Ok
-        );
+        assert!(sift_rs_analyzer_config_set_synthetic(cfg, 0, c"title,body".as_ptr(), 14).is_ok());
         sift_rs_analyzer_create(cfg, true, ptr::null_mut())
     };
 
@@ -433,73 +447,63 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
     let mut analyzed: *mut SiftQuery = ptr::null_mut();
     // SAFETY: valid pointers and active allocator stubs.
     unsafe {
-        assert_eq!(
+        assert!(
             sift_rs_query_parse(
                 qtext.as_ptr().cast::<c_char>(),
                 qtext.len() as c_int,
                 &lim,
                 true,
-                &mut raw,
-                &mut eb
-            ),
-            SiftStatus::Ok
+                &mut raw
+            )
+            .is_ok()
         );
-        assert_eq!(
-            sift_rs_query_analyze(raw, an, &lim, &mut analyzed, &mut eb),
-            SiftStatus::Ok
-        );
+        assert!(sift_rs_query_analyze(raw, an, &lim, &mut analyzed).is_ok());
         assert!((*analyzed).analyzed && (*analyzed).needs_recheck);
 
         let mut dep: *mut c_char = ptr::null_mut();
-        assert_eq!(
-            sift_rs_query_deparse(analyzed, true, &mut dep, &mut eb),
-            SiftStatus::Ok
-        );
+        assert!(sift_rs_query_deparse(analyzed, true, &mut dep).is_ok());
         let dep_s = CStr::from_ptr(dep).to_str().unwrap();
         assert!(dep_s.contains("title:\"fast search\"^2"));
 
         let ok_doc = "Fast Search\x1Dengine";
         let bad_doc = "Fast Search\x1Dengine legacx";
         let mut matched = false;
-        assert_eq!(
+        assert!(
             sift_rs_query_match_doc(
                 analyzed,
                 an,
                 ok_doc.as_ptr().cast::<c_char>(),
                 ok_doc.len() as c_int,
                 &lim,
-                &mut matched,
-                &mut eb
-            ),
-            SiftStatus::Ok
+                &mut matched
+            )
+            .is_ok()
         );
         assert!(matched);
-        assert_eq!(
+        assert!(
             sift_rs_query_match_doc(
                 analyzed,
                 an,
                 bad_doc.as_ptr().cast::<c_char>(),
                 bad_doc.len() as c_int,
                 &lim,
-                &mut matched,
-                &mut eb
-            ),
-            SiftStatus::Ok
+                &mut matched
+            )
+            .is_ok()
         );
         assert!(!matched);
 
         // SiftDoc open/recheck/term_tf/field_dl/leaf_tf
         let mut doc_ptr = ptr::null_mut();
-        assert_eq!(
+        assert!(
             sift_rs_doc_open(
                 an,
                 ok_doc.as_ptr().cast::<c_char>(),
                 ok_doc.len() as c_int,
                 &lim,
-                &mut doc_ptr,
-                &mut eb
-            ),
-            SiftStatus::Ok
+                &mut doc_ptr
+            )
+            .is_ok()
         );
         assert_eq!(sift_doc_ntokens(doc_ptr), 3);
         assert_eq!(sift_doc_field_dl(doc_ptr, 1), 2);
@@ -527,17 +531,8 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
         let qs = [c"alpha".as_ptr(), c"beta".as_ptr()];
         let qlens: [c_int; 2] = [5, 4];
         let mut any_q: *mut SiftQuery = ptr::null_mut();
-        assert_eq!(
-            sift_rs_query_parse_any(
-                qs.as_ptr(),
-                qlens.as_ptr(),
-                2,
-                &lim,
-                true,
-                &mut any_q,
-                &mut eb
-            ),
-            SiftStatus::Ok
+        assert!(
+            sift_rs_query_parse_any(qs.as_ptr(), qlens.as_ptr(), 2, &lim, true, &mut any_q).is_ok()
         );
         let fnames = [c"title".as_ptr(), c"body".as_ptr()];
         let fweights = [3.0f64, 1.0f64];

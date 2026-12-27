@@ -631,9 +631,8 @@ pub fn newlog_page_inner(nl: &mut CSiftNewPageLog, blk: u32) -> Result<*mut u8, 
     let b = PgBuf::new_blk(nl.index, blk)?;
     let raw = b.buf;
     let mut p = ptr::null_mut();
-    let r = host_try(|eb| unsafe {
-        sift_f2_pg_xlog_register_try(&mut nl.x, raw, GENERIC_XLOG_FULL_IMAGE, &mut p, eb)
-    });
+    let r =
+        unsafe { sift_f2_pg_xlog_register_try(&mut nl.x, raw, GENERIC_XLOG_FULL_IMAGE, &mut p) };
     if r.is_ok() {
         let _ = b.into_raw();
     }
@@ -695,15 +694,14 @@ pub(crate) unsafe fn newlog_write_inner(
         let b = PgBuf::new_blk(guard.0.index, blk)?;
         let raw = b.buf;
         let mut p = ptr::null_mut();
-        let r = host_try(|eb| unsafe {
+        let r = unsafe {
             super::pg_io::sift_f2_pg_xlog_register_try(
                 &mut guard.0.x,
                 raw,
                 GENERIC_XLOG_FULL_IMAGE,
                 &mut p,
-                eb,
             )
-        });
+        };
         if r.is_ok() {
             let _ = b.into_raw();
         }

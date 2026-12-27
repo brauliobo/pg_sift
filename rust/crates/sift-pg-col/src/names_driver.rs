@@ -404,29 +404,26 @@ fn change_of(stmt: *mut c_void, relid: u32) -> Result<Option<SiftNameChange>, Si
 /// `fcinfo` and `eb` must be valid.
 pub unsafe fn sift_rs_col_names_before(
     fcinfo: *mut sift_abi::HostCallInfo,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(eb, {
-        let mut c_p1: *mut c_void = ptr::null_mut();
-        let mut c_p2: *mut c_void = ptr::null_mut();
-        let mut c_u0: u64 = 0;
-        unsafe {
-            pg_leaf!(
-                access::sift_cm_names_before_ddl,
-                fcinfo.cast(),
-                &mut c_u0,
-                &mut c_p1,
-                &mut c_p2
-            )
-        }?;
-        sift_rs_names_before_clear();
-        let relid = c_u0 as u32;
-        if relid != 0 {
-            // SAFETY: `c_p1` and `c_p2` are valid NUL-terminated strings from op 5.
-            unsafe { sift_rs_names_before_set(relid, c_p1.cast(), c_p2.cast()) };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut c_p1: *mut c_void = ptr::null_mut();
+    let mut c_p2: *mut c_void = ptr::null_mut();
+    let mut c_u0: u64 = 0;
+    unsafe {
+        pg_leaf!(
+            access::sift_cm_names_before_ddl,
+            fcinfo.cast(),
+            &mut c_u0,
+            &mut c_p1,
+            &mut c_p2
+        )
+    }?;
+    sift_rs_names_before_clear();
+    let relid = c_u0 as u32;
+    if relid != 0 {
+        // SAFETY: `c_p1` and `c_p2` are valid NUL-terminated strings from op 5.
+        unsafe { sift_rs_names_before_set(relid, c_p1.cast(), c_p2.cast()) };
+    }
+    Ok(())
 }
 
 /// Rust entrypoint for `follow_ddl` inside `sift_col_names_follow`.

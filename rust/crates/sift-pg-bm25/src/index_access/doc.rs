@@ -245,15 +245,15 @@ pub(crate) fn attr_array_set_impl(
         return Ok(0);
     }
     let u = sift_bm25::wbuf_pack::attr_sort_dedup(&mut vals);
-    let mut raw = ptr::null_mut();
+
     let cx = unsafe { bm25a_mcxt_current() };
-    host_try(|eb| unsafe {
+    let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |raw, eb| unsafe {
         bm25a_palloc_try(
             cx,
             vals.len() * core::mem::size_of::<i64>(),
             false,
             false,
-            &mut raw,
+            raw,
             eb,
         )
     })?;
@@ -432,10 +432,9 @@ pub(crate) fn doc_next_impl(c: *mut c_void) -> Result<bool, SiftError> {
             continue;
         }
         if head.nterms > maxterms {
-            let mut grown = ptr::null_mut();
             let bytes = (head.nterms as usize) * core::mem::size_of::<SiftTermFreq>();
-            host_try(|eb| unsafe {
-                bm25a_repalloc_try(terms.cast(), bytes, true, &mut grown, eb)
+            let grown = sift_pg_base::guard::host_out(ptr::null_mut(), |grown, eb| unsafe {
+                bm25a_repalloc_try(terms.cast(), bytes, true, grown, eb)
             })?;
             terms = grown.cast::<SiftTermFreq>();
             maxterms = head.nterms;

@@ -307,7 +307,9 @@ pub unsafe fn sift_f2d_point_dir_open_try(
 ) -> SiftStatus {
     let mut pd = ptr::null_mut();
     let st = unsafe {
-        crate::f2::storage::part::point_dir::sift_rs_point_dir_open(rel, part, cx, &mut pd, err)
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::point_dir::sift_rs_point_dir_open(rel, part, cx, &mut pd)
+        })
     };
     *out_ptr = pd.cast();
     st
@@ -342,9 +344,11 @@ pub unsafe fn sift_f2d_dv_read_try(
     let mut slen = 0u32;
     let mut dv = ptr::null_mut();
     let st = unsafe {
-        crate::f2::storage::l0::delvec::sift_r3_dv_read_stream(
-            rel, desc, grows, &mut slen, &mut dv, err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::l0::delvec::sift_r3_dv_read_stream(
+                rel, desc, grows, &mut slen, &mut dv,
+            )
+        })
     };
     *out_dv = dv;
     st

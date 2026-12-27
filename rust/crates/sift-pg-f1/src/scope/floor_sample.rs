@@ -317,12 +317,10 @@ pub unsafe fn sift_rs_scope_precheck(
     heap: *mut HostRel,
     index: *mut HostRel,
 ) -> Result<(), SiftError> {
-    let mut nscopes: c_int = 0;
-    let mut nblocks = 0u32;
     let mut eb = SiftErrBuf::zeroed();
-    crate::guard::host_try(|eb| {
+    let (nscopes, nblocks): (c_int, _) = host_out((0, 0u32), |(nscopes, nblocks), eb| {
         // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_scope_precheck_info`.
-        unsafe { sift_r3_scope_precheck_info(heap, index, &mut nscopes, &mut nblocks, eb) }
+        unsafe { sift_r3_scope_precheck_info(heap, index, nscopes, nblocks, eb) }
     })?;
     if nscopes == 0 {
         return Ok(());

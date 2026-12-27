@@ -706,8 +706,11 @@ pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         let mut dir: *mut CPointDir = ptr::null_mut();
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `sift_rs_point_dir_open` returns `SiftStatus`.
-        let st =
-            unsafe { sift_rs_point_dir_open(rel.raw(), part.cast(), cx.cast(), &mut dir, &mut eb) };
+        let st = unsafe {
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_point_dir_open(rel.raw(), part.cast(), cx.cast(), &mut dir)
+            })
+        };
         check_st(st, &eb)?;
         if !out.is_empty() {
             out.push_str(" | ");

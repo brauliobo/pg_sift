@@ -48,20 +48,20 @@ rs_unsafe fn sift_f2_pg_col_meta_read_try(
     out_meta: *mut sift_f2_manifest::wire::SiftColMetaPageData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-rs_try fn sift_f2_pg_page_expect_try(
+rs_unsafe fn sift_f2_pg_page_expect_try(
     rel: *mut HostRel,
     page: *const u8,
     blk: u32,
     ptype: u16,
     generation: u64,
-    part_id: u32);
+    part_id: u32) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_f2_pg_rel_needs_wal(rel: *mut HostRel) -> bool;
 rs_try fn sift_f2_pg_xlog_finish_try(x: *mut CSiftXlog);
-rs_try fn sift_f2_pg_xlog_register_try(
+rs_unsafe fn sift_f2_pg_xlog_register_try(
     x: *mut CSiftXlog,
     buf: i32,
     flags: c_int,
-    out_page: *mut *mut u8);
+    out_page: *mut *mut u8) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_f2_pg_xlog_start_try(rel: *mut HostRel,
     x: *mut CSiftXlog) -> Result<(), sift_host::SiftError>;
 c_unsafe fn sift_f2_vacuum_progress_begin(rel: *mut HostRel);

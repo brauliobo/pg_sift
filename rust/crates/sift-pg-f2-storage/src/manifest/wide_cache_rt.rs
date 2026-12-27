@@ -12,7 +12,6 @@ use sift_host::SiftError;
 
 use super::core_f2_leaf::{CurrentMemoryContext, pfree, sift_cf2_rt_wide_lru_op};
 use super::pg_io::pg_call_res;
-use crate::guard::host_try;
 use sift_abi::ffi::CRelFileLocator;
 
 use crate::f2::consts::SIFT_WIDE_BLOCK_SIZE;
@@ -99,7 +98,7 @@ unsafe fn load_slice(
     loader_arg: *mut c_void,
 ) -> Result<u32, SiftError> {
     let mut a = pg_leaf!(Cf2LoadBlock; p2: raw.cast(), p1: loader_arg, p0: loader.cast_mut());
-    host_try(|eb| unsafe { a.call(eb) })?;
+    unsafe { a.try_call() }?;
     let got = a.n0;
     wide_stat_add(5, 1);
     if got == 0 {
@@ -188,7 +187,7 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
             CurrentMemoryContext.cast()
         };
         aa.u0 = SIFT_WIDE_BLOCK_SIZE as u64;
-        host_try(|eb| aa.call(eb))?;
+        aa.try_call()?;
         let raw = aa.p1.cast::<u8>();
         let load_res = load_slice(key, slice_off, slice_len, dst, raw, loader, loader_arg);
         if try_cache {

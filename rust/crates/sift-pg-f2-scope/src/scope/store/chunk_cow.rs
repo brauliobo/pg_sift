@@ -182,23 +182,15 @@ unsafe fn cow_open_raw(
     root: *const c_void,
     data_sec: *const c_void,
 ) -> Result<CowOpenRaw, SiftError> {
-    let (mut g, mut blk, mut dlen, mut slen, mut p) = (0u64, 0u32, 0u64, 0u64, ptr::null_mut());
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded PG section lookup & read inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_f2b_hook_cow_open_raw(
-                rel,
-                root,
-                data_sec.cast(),
-                &mut g,
-                &mut blk,
-                &mut dlen,
-                &mut slen,
-                &mut p,
-                eb,
-            )
-        }
-    })?;
+    let (g, blk, dlen, slen, p) = sift_pg_base::guard::host_out(
+        (0u64, 0u32, 0u64, 0u64, ptr::null_mut()),
+        |(g, blk, dlen, slen, p), eb| {
+            // SAFETY: guarded PG section lookup & read inside `SIFT_HOST_TRY`.
+            unsafe {
+                sift_f2b_hook_cow_open_raw(rel, root, data_sec.cast(), g, blk, dlen, slen, p, eb)
+            }
+        },
+    )?;
     Ok(CowOpenRaw {
         root_gen: g,
         root_blk: blk,

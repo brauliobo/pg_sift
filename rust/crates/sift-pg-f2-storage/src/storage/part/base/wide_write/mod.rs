@@ -38,16 +38,15 @@ struct WideSpool {
 
 impl WideSpool {
     fn write_file(&self, bytes: &[u8]) -> Result<(c_int, i64), SiftError> {
-        let (mut fileno, mut off) = (0, 0i64);
-        crate::guard::host_try(|eb| {
+        let (fileno, off) = sift_pg_base::guard::host_out((0, 0i64), |(fileno, off), eb| {
             // SAFETY: writes `bytes` to `self.file` inside `SIFT_HOST_TRY`.
             unsafe {
                 sift_r3_pf_buffile_write_try(
                     self.file,
                     bytes.as_ptr().cast(),
                     bytes.len(),
-                    &mut fileno,
-                    &mut off,
+                    fileno,
+                    off,
                     eb,
                 )
             }

@@ -478,7 +478,9 @@ pub(crate) unsafe fn run_worker_body_rs(
                         };
                         if !rd {
                             let _ = unsafe {
-                                sift_rs_maint_wbuf_share_due_idx(idx.cast(), &mut sd, eb)
+                                sift_pg_base::guard::run_ffi(eb, || {
+                                    sift_rs_maint_wbuf_share_due_idx(idx.cast(), &mut sd)
+                                })
                             };
                         }
                         if rd || sd {

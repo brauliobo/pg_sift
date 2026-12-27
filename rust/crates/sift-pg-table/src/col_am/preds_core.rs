@@ -518,20 +518,13 @@ fn common_constants(
 pub(super) fn deconstruct_array_arg(
     arg: usize,
 ) -> Result<(u32, *mut usize, *mut bool, usize), sift_host::SiftError> {
-    let (mut elemtype, mut elems, mut nulls, mut n) = (0u32, ptr::null_mut(), ptr::null_mut(), 0);
-    crate::guard::host_try(|eb| {
-        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_pred_deconstruct_array_try(
-                arg,
-                &mut elemtype,
-                &mut elems,
-                &mut nulls,
-                &mut n,
-                eb,
-            )
-        }
-    })?;
+    let (elemtype, elems, nulls, n) = sift_pg_base::guard::host_out(
+        (0u32, ptr::null_mut(), ptr::null_mut(), 0),
+        |(elemtype, elems, nulls, n), eb| {
+            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+            unsafe { sift_r3_pred_deconstruct_array_try(arg, elemtype, elems, nulls, n, eb) }
+        },
+    )?;
     Ok((elemtype, elems, nulls, n.max(0) as usize))
 }
 
@@ -546,11 +539,11 @@ fn numeric_round_bounds(
     if !fits {
         return Ok(None);
     }
-    let mut down = 0i64;
+
     let mut up = 0i64;
-    crate::guard::host_try(|eb| {
+    let down = sift_pg_base::guard::host_out(0i64, |down, eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        unsafe { sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_DOWN, &mut down, eb) }
+        unsafe { sift_r3_pred_numeric_key_try(scale, datum, SIFT_COL_ROUND_DOWN, down, eb) }
     })?;
     crate::guard::host_try(|eb| {
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.

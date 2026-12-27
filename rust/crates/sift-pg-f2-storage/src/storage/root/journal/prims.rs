@@ -244,17 +244,14 @@ pub unsafe fn sift_f2s3_jrnl_lock_page_try(
                 BUFFER_LOCK_SHARE
             };
             let pbuf = PgBuf::read(index, blk, mode)?;
-            crate::guard::host_try(|eb| {
-                sift_f2_pg_page_expect_try(
-                    index,
-                    pbuf.page.cast_const(),
-                    blk,
-                    SiftPageType::KeyJrnl as u16,
-                    1,
-                    0,
-                    eb,
-                )
-            })?;
+            sift_f2_pg_page_expect_try(
+                index,
+                pbuf.page.cast_const(),
+                blk,
+                SiftPageType::KeyJrnl as u16,
+                1,
+                0,
+            )?;
             let page = &*pbuf.page.cast::<[u8; BLCKSZ]>();
             let pv = PageReader::open(page)?;
             let h = &*page[SIFT_PAGE_DATA_OFFSET..]

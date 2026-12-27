@@ -18,7 +18,7 @@ use crate::f2::manifest::mf_rt_read::find_key_ver_inner;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::pg_alloc_cur;
-use crate::guard::{host_try, run_ffi};
+use crate::guard::run_ffi;
 
 struct SourceGuard {
     cur: CSiftSourceCursor,
@@ -214,17 +214,14 @@ pub unsafe fn tail_dv_copy_rs(
                     let dst = imgs.as_mut_ptr().add(j * BLCKSZ);
                     ptr::copy_nonoverlapping(pb.page, dst, BLCKSZ);
                     drop(pb);
-                    host_try(|eb| {
-                        sift_f2_pg_page_expect_try(
-                            rel,
-                            dst,
-                            sblk,
-                            SiftPageType::Delvec as u16,
-                            dv_gen,
-                            SIFT_PART_ID_ANY,
-                            eb,
-                        )
-                    })?;
+                    sift_f2_pg_page_expect_try(
+                        rel,
+                        dst,
+                        sblk,
+                        SiftPageType::Delvec as u16,
+                        dv_gen,
+                        SIFT_PART_ID_ANY,
+                    )?;
                     if idx == 0 && n > 1 && j == 0 {
                         ptr::copy_nonoverlapping(
                             to.add(1).cast::<u8>(),

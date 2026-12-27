@@ -197,8 +197,8 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
     room: *mut u32,
 ) -> Result<bool, SiftError> {
     // SAFETY: checks whether unit `u` is dirty.
-    let dirty = host_out(false, |output, err| unsafe {
-        sift_r3_unit_dirty(seg, u, output, err)
+    let dirty = sift_pg_base::guard::result_out(false, |output| unsafe {
+        sift_r3_unit_dirty(seg, u, output)
     })?;
     if !dirty {
         return Ok(true);
@@ -365,13 +365,10 @@ pub unsafe fn sift_rs_cseg_unit_dead(
     ndead: *mut u32,
     room: *mut u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: all pointers are valid.
-        let ok = unsafe { cseg_unit_dead_impl(seg, u, mcxt, dead, ndead, room)? };
-        // SAFETY: `out` is valid.
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: all pointers are valid.
+    let ok = unsafe { cseg_unit_dead_impl(seg, u, mcxt, dead, ndead, room)? };
+    // SAFETY: `out` is valid.
+    unsafe { *out = ok };
+    Ok(())
 }

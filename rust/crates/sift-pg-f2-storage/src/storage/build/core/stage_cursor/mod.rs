@@ -15,10 +15,7 @@ use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::c_host::{
-    sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_realloc,
-    sift_host_stringinfo_reset,
-};
+use crate::c_host::{sift_host_buffile_seek, sift_host_realloc, sift_host_stringinfo_reset};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress, sift_r3_mcxt_current,
@@ -167,10 +164,7 @@ pub(crate) unsafe fn buffile_seek_checked(
     offset: i64,
     _err_msg: &str,
 ) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: seeks BufFile inside `SIFT_HOST_TRY`.
-        unsafe { sift_host_buffile_seek(file.cast(), fileno, offset, 0, eb) }
-    })?;
+    unsafe { sift_pg_base::c_host::buffile_seek(file.cast(), fileno, offset, 0) }?;
     Ok(())
 }
 
@@ -196,9 +190,7 @@ unsafe fn cursor_read_spill(
                 n -= take;
             } else if cur.io_buf.is_null() || n >= cur.io_cap as usize {
                 cursor_seek(cur)?;
-                crate::guard::host_try(|eb| {
-                    sift_host_buffile_read_exact(cur.spill_file.cast(), out, n, eb)
-                })?;
+                sift_pg_base::c_host::buffile_read_exact(cur.spill_file.cast(), out, n)?;
                 if !cur.owns_file {
                     crate::guard::host_try(|eb| {
                         sift_r3_stage_buffile_tell(

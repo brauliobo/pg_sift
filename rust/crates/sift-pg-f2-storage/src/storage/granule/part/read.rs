@@ -388,20 +388,16 @@ pub(super) fn part_dict_load_impl(
         let mut bytes = Vec::new();
         if kind != SIFT_DICT_KIND_STR {
             bytes.resize((e.len as usize).max(1), 0u8);
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    sift_r3_del_part_read_sec_bytes_try(
-                        rel,
-                        part,
-                        sec,
-                        e.off,
-                        e.len,
-                        bytes.as_mut_ptr().cast(),
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                    rel,
+                    part,
+                    sec.cast(),
+                    e.off,
+                    e.len,
+                    bytes.as_mut_ptr().cast(),
+                )
+            }?;
         }
         let mut decoded = *d;
         match kind {
@@ -539,20 +535,16 @@ pub(super) fn part_read_gdesc_impl(
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let mut d = unsafe { core::mem::zeroed::<CGranuleDesc>() };
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_del_part_read_sec_bytes_try(
-                rel,
-                part,
-                ds,
-                (g as u64) * 64,
-                64,
-                (&mut d as *mut CGranuleDesc).cast(),
-                eb,
-            )
-        }
-    })?;
+    unsafe {
+        crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+            rel,
+            part,
+            ds.cast(),
+            (g as u64) * 64,
+            64,
+            (&mut d as *mut CGranuleDesc).cast(),
+        )
+    }?;
     Ok(d)
 }
 

@@ -834,20 +834,21 @@ pub unsafe fn read_cube(
     let mut served = false;
     let mut has = false;
     let st = unsafe {
-        crate::f2::scope::store::delta_range::sift_rs_f2b_scope_range_cube(
-            sc,
-            key,
-            &q,
-            w.ranged,
-            w.has_lo,
-            w.hi_max,
-            w.lo,
-            w.hi,
-            out.cast(),
-            &mut served,
-            &mut has,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::scope::store::delta_range::sift_rs_f2b_scope_range_cube(
+                sc,
+                key,
+                &q,
+                w.ranged,
+                w.has_lo,
+                w.hi_max,
+                w.lo,
+                w.hi,
+                out.cast(),
+                &mut served,
+                &mut has,
+            )
+        })
     };
     if st != SiftStatus::Ok {
         return Err(st);

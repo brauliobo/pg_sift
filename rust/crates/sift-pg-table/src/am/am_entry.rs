@@ -50,8 +50,8 @@ pub unsafe fn sift_rs_tbl_f2_index_validate_scan(
 ) -> SiftStatus {
     // SAFETY: executes concurrent index validation scan inside `SIFT_HOST_TRY`.
     unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_r3_am_index_validate_try(tbl, idx.cast(), info, snap, state, eb)
+        crate::guard::run_ffi(err, || {
+            sift_r3_am_index_validate_try(tbl, idx.cast(), info, snap, state)
         })
     }
 }

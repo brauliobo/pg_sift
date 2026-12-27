@@ -208,20 +208,16 @@ pub unsafe fn sift_rs_skip_probe_kind(
             if mem.is_null() {
                 return Err(oom_err());
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe {
-                    sift_f2d_part_read_sec_bytes_try(
-                        rel,
-                        part,
-                        &rr.sec,
-                        u64::from(d.meta_off),
-                        bytes as u64,
-                        mem.cast::<c_void>(),
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                    rel,
+                    part,
+                    &rr.sec,
+                    u64::from(d.meta_off),
+                    bytes as u64,
+                    mem.cast::<c_void>(),
+                )
+            }?;
             m.off = mem.cast::<u32>();
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             m.flags = unsafe { mem.add(((ng as usize) + 1) * 4) };
@@ -275,20 +271,16 @@ pub unsafe fn sift_rs_skip_probe_kind(
                 }
                 rr.buf_cap = len;
             }
-            crate::guard::host_try(|peb| {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                unsafe {
-                    sift_f2d_part_read_sec_bytes_try(
-                        rel,
-                        part,
-                        &rr.sec,
-                        from,
-                        len,
-                        rr.buf.cast::<c_void>(),
-                        peb,
-                    )
-                }
-            })?;
+            unsafe {
+                crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                    rel,
+                    part,
+                    &rr.sec,
+                    from,
+                    len,
+                    rr.buf.cast::<c_void>(),
+                )
+            }?;
             rr.buf.cast_const()
         } else {
             let sp = &mut rr.span[eu % SKIP_SPAN_SLOTS];
@@ -310,20 +302,16 @@ pub unsafe fn sift_rs_skip_probe_kind(
                     }
                     end = next;
                 }
-                crate::guard::host_try(|seb| {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe {
-                        sift_f2d_part_read_sec_bytes_try(
-                            rel,
-                            part,
-                            &rr.sec,
-                            from,
-                            end - from,
-                            sp.bytes.cast::<c_void>(),
-                            seb,
-                        )
-                    }
-                })?;
+                unsafe {
+                    crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+                        rel,
+                        part,
+                        &rr.sec,
+                        from,
+                        end - from,
+                        sp.bytes.cast::<c_void>(),
+                    )
+                }?;
                 sp.from = from;
                 sp.to = end;
             }

@@ -707,7 +707,9 @@ pub unsafe extern "C" fn sift_rs_col_gorder_groups_open(
                 return Ok(ptr::null_mut());
             }
             if !src_field::<bool>(src, CS_OFF_MEM_LOADED) {
-                check_status(sift_rs_scan_load_wbuf(src, err))?;
+                check_status(sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_scan_load_wbuf(src)
+                }))?;
             }
             let mut memrows = freerows;
             let nmem: c_int = src_field(src, CS_OFF_NMEM);

@@ -198,9 +198,7 @@ pub unsafe fn dml_tuple_delete_try(
                     sift_f2_gbuf_unhold(loc.gb);
                     sift_tbl_vm_clear(rel, blk);
                 }
-                host_try(|eb| unsafe {
-                    sift_f2_pg_ser_op_try(rel, ptr::null_mut(), pk, 4, ptr::null_mut(), eb)
-                })?;
+                unsafe { crate::pg_leaf::serializable_check(rel, ptr::null_mut(), pk, 4) }?;
                 let mut ts = ptr::null_mut();
                 unsafe { sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts) }?;
                 let (cur_x, _, _) = cur_xid_sub(ptr::null_mut())?;
@@ -445,9 +443,7 @@ pub unsafe fn dml_tuple_update_try(
                     sift_f2_gbuf_unhold(loc.gb);
                     sift_tbl_vm_clear(rel, blk);
                 }
-                host_try(|eb| unsafe {
-                    sift_f2_pg_ser_op_try(rel, ptr::null_mut(), op, 4, ptr::null_mut(), eb)
-                })?;
+                unsafe { crate::pg_leaf::serializable_check(rel, ptr::null_mut(), op, 4) }?;
                 if patch.reason == SIFT_CD_OK {
                     unsafe {
                         sift_rs_col_delta_stage_plan(rel, ptr::from_ref(&patch).cast(), cid)

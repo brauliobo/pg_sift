@@ -614,12 +614,13 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                 for u in 0..nsb {
                     let mut dirty = false;
                     if *exact.add(u as usize) {
-                        check_status(crate::seg::seg_core_exports::sift_rs_unit_dirty(
-                            seg.cast(),
-                            u,
-                            &mut dirty,
-                            err,
-                        ))?;
+                        check_status(sift_pg_base::guard::run_ffi(err, || {
+                            crate::seg::seg_core_exports::sift_rs_unit_dirty(
+                                seg.cast(),
+                                u,
+                                &mut dirty,
+                            )
+                        }))?;
                     }
                     let ex = *exact.add(u as usize) && !dirty;
                     *exact.add(u as usize) = ex;

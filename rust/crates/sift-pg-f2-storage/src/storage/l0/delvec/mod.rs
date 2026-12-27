@@ -586,16 +586,13 @@ pub(crate) unsafe fn sift_r3_dv_stream_untailed_try(
     dv_blk: u32,
     len_out: *mut u32,
     untailed_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let bg = crate::f2::storage::l0::ops::slab::BufGuard::read_share(rel, dv_blk)?;
-        // SAFETY: `SiftDvHeaderData` sits at byte 24 of `bg.page()`.
-        unsafe {
-            let h = &*bg.page_ptr().add(24).cast::<CDvHeaderData>();
-            *untailed_out = (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0;
-            *len_out = h.stream_len;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let bg = crate::f2::storage::l0::ops::slab::BufGuard::read_share(rel, dv_blk)?;
+    // SAFETY: `SiftDvHeaderData` sits at byte 24 of `bg.page()`.
+    unsafe {
+        let h = &*bg.page_ptr().add(24).cast::<CDvHeaderData>();
+        *untailed_out = (h.flags & SIFT_DV_FLAG_DELTA_TAIL) == 0;
+        *len_out = h.stream_len;
+    }
+    Ok(())
 }

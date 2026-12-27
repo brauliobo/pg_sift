@@ -418,8 +418,8 @@ pub unsafe extern "C" fn sift_cdi_walk_group(
 ) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_cdi_walk_group(p, fn_ptr, ctx, eb)
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            sift_rs_cdi_walk_group(p, fn_ptr, ctx)
         })
     };
 }
@@ -436,9 +436,7 @@ pub unsafe extern "C" fn sift_cdi_remap_tids(
 ) {
     // SAFETY: delegates through `pg_rs_call`.
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_cdi_remap_tids(gm, tids, n, eb)
-        })
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || sift_rs_cdi_remap_tids(gm, tids, n))
     };
 }
 

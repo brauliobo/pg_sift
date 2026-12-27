@@ -304,15 +304,12 @@ pub unsafe fn sift_rs_pb_walk_step(
     ctx: *mut c_void,
     node: *mut c_void,
     stop_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ctx` is a live `PlannerWalkContext` on the stack of `pg_expr_walk`/`pg_query_walk`.
-        let w = unsafe { &mut *ctx.cast::<PlannerWalkContext<'_>>() };
-        let stop = (w.f)(node)?;
-        *stop_out = stop;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ctx` is a live `PlannerWalkContext` on the stack of `pg_expr_walk`/`pg_query_walk`.
+    let w = unsafe { &mut *ctx.cast::<PlannerWalkContext<'_>>() };
+    let stop = (w.f)(node)?;
+    *stop_out = stop;
+    Ok(())
 }
 
 /// Re-entrant mutator step invoked by `pb_mut_cb` in `plan_bridge_pg.c`.
@@ -323,14 +320,11 @@ pub unsafe fn sift_rs_pb_mut_step(
     ctx: *mut c_void,
     node: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ctx` is a live `MutCtx` on the stack of `pg_expr_mut`.
-        let m = unsafe { &mut *ctx.cast::<MutCtx<'_>>() };
-        let res = (m.f)(node)?;
-        // SAFETY: `out` is a valid stack pointer in `pb_mut_cb`.
-        unsafe { *out = res };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ctx` is a live `MutCtx` on the stack of `pg_expr_mut`.
+    let m = unsafe { &mut *ctx.cast::<MutCtx<'_>>() };
+    let res = (m.f)(node)?;
+    // SAFETY: `out` is a valid stack pointer in `pb_mut_cb`.
+    unsafe { *out = res };
+    Ok(())
 }

@@ -224,149 +224,16 @@ pub unsafe fn am_index_validate_try(
     ii: *mut c_void,
     sn: *mut c_void,
     st_in: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut setup = CSiftF2PgIo {
-            p0: tr,
-            p1: ii,
-            p2: ir,
-            ..Default::default()
-        };
-        c_op(17, &mut setup)?;
-        let (es, sl, pred, is_derived) = (setup.p3, setup.p4, setup.p2, setup.a != 0);
-        if is_derived {
-            let _ = c_op(
-                18,
-                &mut CSiftF2PgIo {
-                    p1: ii,
-                    p2: es,
-                    p3: sl,
-                    ..Default::default()
-                },
-            );
-            return Ok(());
-        }
-        let mut sc_io = CSiftF2PgIo {
-            p0: tr,
-            p1: sn,
-            a: 0,
-            ..Default::default()
-        };
-        c_op(12, &mut sc_io)?;
-        let sc = sc_io.p2;
-        let nb = crate::pg_leaf::page_smp::virtual_blocks(tr.cast())?;
-        let bd = ((sift_mem_maint_kb() as u64) * 1024 / 3).min(MAX_ALLOC_SIZE as u64) as usize;
-        let mut step = 1u64;
-        let bmp = unsafe { sift_rs_f2_val_bmp_new(nb, bd, &mut step) };
-        let res = (|| -> Result<(), SiftError> {
-            let mut ts = CSiftF2PgIo {
-                p1: st_in,
-                a: 0,
-                ..Default::default()
-            };
-            c_op(23, &mut ts)?;
-            let mut hi_v = ts.b0;
-            let mut iv = ts.u0;
-            let mut fr = 0u64;
-            let mut htups = 0u64;
-            let mut inserted = 0u64;
-            while fr < nb {
-                let f1 = if hi_v { iv >> 16 } else { nb };
-                let to = if f1 > fr { f1 } else { (fr + step).min(nb) };
-                let mut lo = CItemPointerData {
-                    bi_hi: (fr >> 16) as u16,
-                    bi_lo: fr as u16,
-                    ip_posid: 1,
-                };
-                let hi_b = to - 1;
-                let mut hi = CItemPointerData {
-                    bi_hi: (hi_b >> 16) as u16,
-                    bi_lo: hi_b as u16,
-                    ip_posid: SIFT_TBL_ROWS_PER_VBLOCK as u16,
-                };
-                if f1 == fr {
-                    unsafe { sift_rs_f2_val_bmp_clear(bmp) };
-                }
-                while hi_v && iv < (to << 16) {
-                    let mut dec = CSiftF2PgIo {
-                        p1: st_in,
-                        a: 1,
-                        u0: iv,
-                        ..Default::default()
-                    };
-                    c_op(23, &mut dec)?;
-                    let blk = (dec.u1 >> 16) as u32;
-                    let off = (dec.u1 & 0xFFFF) as u16;
-                    unsafe { sift_rs_f2_val_bmp_mark(bmp, blk, off, fr) };
-                    let mut nx = CSiftF2PgIo {
-                        p1: st_in,
-                        a: 0,
-                        ..Default::default()
-                    };
-                    c_op(23, &mut nx)?;
-                    hi_v = nx.b0;
-                    iv = nx.u0;
-                }
-                unsafe {
-                    crate::pg_leaf::scan::sc_validate_window_try(
-                        sc,
-                        ptr::from_mut(&mut lo).cast(),
-                        ptr::from_mut(&mut hi).cast(),
-                    )
-                }?;
-                while scan_next_slot(sc, sl)? {
-                    htups += 1;
-                    let tid = unsafe { sift_f2_pg_slot_tid(sl) };
-                    if f1 == fr
-                        && unsafe {
-                            sift_rs_f2_val_bmp_test(
-                                bmp,
-                                (tid >> 16) as u32,
-                                (tid & 0xFFFF) as u16,
-                                fr,
-                            )
-                        }
-                    {
-                        continue;
-                    }
-                    let mut ins_io = CSiftF2PgIo {
-                        p0: tr,
-                        p1: es,
-                        p2: pred,
-                        p3: ii,
-                        p4: sl,
-                        cp1: ir,
-                        a: 1,
-                        ..Default::default()
-                    };
-                    c_op(19, &mut ins_io)?;
-                    if ins_io.b0 {
-                        inserted += 1;
-                    }
-                }
-                fr = to;
-            }
-            c_op(
-                23,
-                &mut CSiftF2PgIo {
-                    p1: st_in,
-                    a: 2,
-                    u0: htups,
-                    u1: inserted,
-                    ..Default::default()
-                },
-            )?;
-            Ok(())
-        })();
-        unsafe { sift_rs_f2_val_bmp_free(bmp) };
-        let _ = c_op(
-            14,
-            &mut CSiftF2PgIo {
-                p1: sc,
-                ..Default::default()
-            },
-        );
+) -> Result<(), sift_host::SiftError> {
+    let mut setup = CSiftF2PgIo {
+        p0: tr,
+        p1: ii,
+        p2: ir,
+        ..Default::default()
+    };
+    c_op(17, &mut setup)?;
+    let (es, sl, pred, is_derived) = (setup.p3, setup.p4, setup.p2, setup.a != 0);
+    if is_derived {
         let _ = c_op(
             18,
             &mut CSiftF2PgIo {
@@ -376,8 +243,133 @@ pub unsafe fn am_index_validate_try(
                 ..Default::default()
             },
         );
-        res
-    })
+        return Ok(());
+    }
+    let mut sc_io = CSiftF2PgIo {
+        p0: tr,
+        p1: sn,
+        a: 0,
+        ..Default::default()
+    };
+    c_op(12, &mut sc_io)?;
+    let sc = sc_io.p2;
+    let nb = crate::pg_leaf::page_smp::virtual_blocks(tr.cast())?;
+    let bd = ((sift_mem_maint_kb() as u64) * 1024 / 3).min(MAX_ALLOC_SIZE as u64) as usize;
+    let mut step = 1u64;
+    let bmp = unsafe { sift_rs_f2_val_bmp_new(nb, bd, &mut step) };
+    let res = (|| -> Result<(), SiftError> {
+        let mut ts = CSiftF2PgIo {
+            p1: st_in,
+            a: 0,
+            ..Default::default()
+        };
+        c_op(23, &mut ts)?;
+        let mut hi_v = ts.b0;
+        let mut iv = ts.u0;
+        let mut fr = 0u64;
+        let mut htups = 0u64;
+        let mut inserted = 0u64;
+        while fr < nb {
+            let f1 = if hi_v { iv >> 16 } else { nb };
+            let to = if f1 > fr { f1 } else { (fr + step).min(nb) };
+            let mut lo = CItemPointerData {
+                bi_hi: (fr >> 16) as u16,
+                bi_lo: fr as u16,
+                ip_posid: 1,
+            };
+            let hi_b = to - 1;
+            let mut hi = CItemPointerData {
+                bi_hi: (hi_b >> 16) as u16,
+                bi_lo: hi_b as u16,
+                ip_posid: SIFT_TBL_ROWS_PER_VBLOCK as u16,
+            };
+            if f1 == fr {
+                unsafe { sift_rs_f2_val_bmp_clear(bmp) };
+            }
+            while hi_v && iv < (to << 16) {
+                let mut dec = CSiftF2PgIo {
+                    p1: st_in,
+                    a: 1,
+                    u0: iv,
+                    ..Default::default()
+                };
+                c_op(23, &mut dec)?;
+                let blk = (dec.u1 >> 16) as u32;
+                let off = (dec.u1 & 0xFFFF) as u16;
+                unsafe { sift_rs_f2_val_bmp_mark(bmp, blk, off, fr) };
+                let mut nx = CSiftF2PgIo {
+                    p1: st_in,
+                    a: 0,
+                    ..Default::default()
+                };
+                c_op(23, &mut nx)?;
+                hi_v = nx.b0;
+                iv = nx.u0;
+            }
+            unsafe {
+                crate::pg_leaf::scan::sc_validate_window_try(
+                    sc,
+                    ptr::from_mut(&mut lo).cast(),
+                    ptr::from_mut(&mut hi).cast(),
+                )
+            }?;
+            while scan_next_slot(sc, sl)? {
+                htups += 1;
+                let tid = unsafe { sift_f2_pg_slot_tid(sl) };
+                if f1 == fr
+                    && unsafe {
+                        sift_rs_f2_val_bmp_test(bmp, (tid >> 16) as u32, (tid & 0xFFFF) as u16, fr)
+                    }
+                {
+                    continue;
+                }
+                let mut ins_io = CSiftF2PgIo {
+                    p0: tr,
+                    p1: es,
+                    p2: pred,
+                    p3: ii,
+                    p4: sl,
+                    cp1: ir,
+                    a: 1,
+                    ..Default::default()
+                };
+                c_op(19, &mut ins_io)?;
+                if ins_io.b0 {
+                    inserted += 1;
+                }
+            }
+            fr = to;
+        }
+        c_op(
+            23,
+            &mut CSiftF2PgIo {
+                p1: st_in,
+                a: 2,
+                u0: htups,
+                u1: inserted,
+                ..Default::default()
+            },
+        )?;
+        Ok(())
+    })();
+    unsafe { sift_rs_f2_val_bmp_free(bmp) };
+    let _ = c_op(
+        14,
+        &mut CSiftF2PgIo {
+            p1: sc,
+            ..Default::default()
+        },
+    );
+    let _ = c_op(
+        18,
+        &mut CSiftF2PgIo {
+            p1: ii,
+            p2: es,
+            p3: sl,
+            ..Default::default()
+        },
+    );
+    res
 }
 
 /* ---- Vacuum runs merge & spool I/O ---- */

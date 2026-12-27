@@ -407,7 +407,11 @@ pub(crate) unsafe fn sift_r3_fold_clear(
                 break;
             }
             let mut rem = 0i64;
-            let st = unsafe { sift_rs_cseg_clear_keys(seg, f.keys, f.n, &mut rem, eb) };
+            let st = unsafe {
+                sift_pg_base::guard::run_ffi(eb, || {
+                    sift_rs_cseg_clear_keys(seg, f.keys, f.n, &mut rem)
+                })
+            };
             let mut eb2 = SiftErrBuf::zeroed();
             let _ = unsafe { sift_rs_cseg_close(seg, &mut eb2) };
             if st != SiftStatus::Ok {

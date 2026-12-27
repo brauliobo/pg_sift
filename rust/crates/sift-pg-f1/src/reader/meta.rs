@@ -1,7 +1,6 @@
 //! Live C-ABI cutover for `src/col/f1/reader_meta.c`.
 
 use crate::common::host_out;
-use crate::guard::host_try;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -559,20 +558,20 @@ unsafe fn fetch_col_index_meta(
         leaves: ptr::null(),
         scope_leaves: ptr::null(),
     };
-    let mut ncols: c_int = 0;
-    let mut cols: *const SiftColDef = ptr::null();
+
     let mut stats = SiftColIndexStatsC::default();
     // SAFETY: `index` is valid; `stats` is 80-byte aligned `SiftColIndexStatsC`.
-    host_try(|eb| unsafe {
-        col_index_meta_try(
-            index,
-            &mut memo,
-            &mut ncols,
-            &mut cols,
-            (&mut stats as *mut SiftColIndexStatsC).cast::<[u8; 80]>(),
-            eb,
-        )
-    })?;
+    let (ncols, cols): (c_int, *const SiftColDef) =
+        host_out((0, ptr::null()), |(ncols, cols), eb| unsafe {
+            col_index_meta_try(
+                index,
+                &mut memo,
+                ncols,
+                cols,
+                (&mut stats as *mut SiftColIndexStatsC).cast::<[u8; 80]>(),
+                eb,
+            )
+        })?;
     Ok((memo, ncols, cols, stats))
 }
 

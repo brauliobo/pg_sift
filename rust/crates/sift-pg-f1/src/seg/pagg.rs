@@ -238,13 +238,9 @@ pub(crate) unsafe fn seg_unit_blob_part(
             };
         }
         check_host_st(
-            sift_r3_seg_read(
-                seg,
-                at + u64::from(n + 1) * 8 + b0,
-                need,
-                (*buf).cast(),
-                &mut eb,
-            ),
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_r3_seg_read(seg, at + u64::from(n + 1) * 8 + b0, need, (*buf).cast())
+            }),
             &eb,
         )?;
         *len_out = need as u32;

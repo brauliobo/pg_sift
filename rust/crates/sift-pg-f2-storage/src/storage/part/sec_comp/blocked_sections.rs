@@ -348,16 +348,14 @@ pub unsafe fn sift_rs_part_decompress_prefix(
     stored: *const c_char,
     dst: *mut c_void,
     len: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let sr = unsafe { &*sec };
-        let ch_sz = core::mem::size_of::<SiftSecCompression>();
-        // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-        let hdr = unsafe { ptr::read_unaligned(stored.cast::<SiftSecCompression>()) };
-        check_comp_hdr(sr, &hdr)?;
-        if len > hdr.raw_len
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let sr = unsafe { &*sec };
+    let ch_sz = core::mem::size_of::<SiftSecCompression>();
+    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+    let hdr = unsafe { ptr::read_unaligned(stored.cast::<SiftSecCompression>()) };
+    check_comp_hdr(sr, &hdr)?;
+    if len > hdr.raw_len
             // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
             || !unsafe {
                 sift_f2d_colz_decompress_prefix(
@@ -368,14 +366,13 @@ pub unsafe fn sift_rs_part_decompress_prefix(
                     len as usize,
                 )
             }
-        {
-            return Err(corrupt_err(format!(
-                "Section 0x{:04x} could not be decompressed.",
-                sr.tag
-            )));
-        }
-        Ok(())
-    })
+    {
+        return Err(corrupt_err(format!(
+            "Section 0x{:04x} could not be decompressed.",
+            sr.tag
+        )));
+    }
+    Ok(())
 }
 
 /// # Safety

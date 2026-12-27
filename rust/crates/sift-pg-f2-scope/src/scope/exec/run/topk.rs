@@ -244,12 +244,9 @@ pub unsafe fn known_timed(
     }
     let mut added_nt = false;
     crate::check_status(unsafe {
-        crate::f2::scope::store::added_rows::sift_rs_f2b_added_null_time(
-            sc,
-            key,
-            &mut added_nt,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::scope::store::added_rows::sift_rs_f2b_added_null_time(sc, key, &mut added_nt)
+        })
     })?;
     if added_nt {
         return Ok(false);
@@ -279,12 +276,13 @@ unsafe fn time_never_null(
     if sv.nchanged == 0 && (unsafe { (*root).flags } & SIFT_L2_NULL_TIME_KNOWN) != 0 {
         let mut added_nt = false;
         crate::check_status(unsafe {
-            crate::f2::scope::store::added_rows::sift_rs_f2b_added_null_time(
-                sc,
-                key,
-                &mut added_nt,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::scope::store::added_rows::sift_rs_f2b_added_null_time(
+                    sc,
+                    key,
+                    &mut added_nt,
+                )
+            })
         })?;
         if (unsafe { (*root).flags } & SIFT_L2_HAS_NULL_TIME) != 0 || added_nt {
             return Ok(false);
@@ -401,15 +399,16 @@ unsafe fn topn_collect_key(
     if ring != 0 && edited {
         let mut arank = false;
         crate::check_status(unsafe {
-            crate::f2::scope::store::delta_serve::sift_rs_f2b_scope_added_rank(
-                sc,
-                key,
-                ring,
-                sp.limit,
-                ptr::null(),
-                &mut arank,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::scope::store::delta_serve::sift_rs_f2b_scope_added_rank(
+                    sc,
+                    key,
+                    ring,
+                    sp.limit,
+                    ptr::null(),
+                    &mut arank,
+                )
+            })
         })?;
         if arank {
             unsafe {
@@ -520,15 +519,16 @@ unsafe fn topn_collect_key(
         let mut m: Vec<CSiftF2ScopeCell> = vec![unsafe { core::mem::zeroed() }; flat.len()];
         let ml = sv.member_leaf;
         crate::check_status(unsafe {
-            crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
-                sc,
-                flat.as_ptr().cast(),
-                flat.len() as i32,
-                &ml,
-                1,
-                m.as_mut_ptr(),
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
+                    sc,
+                    flat.as_ptr().cast(),
+                    flat.len() as i32,
+                    &ml,
+                    1,
+                    m.as_mut_ptr(),
+                )
+            })
         })?;
         let mut ow = 0usize;
         for i in 0..flat.len() {
@@ -556,17 +556,18 @@ unsafe fn topn_collect_key(
         ptr::null_mut();
     let mut nadded = 0u32;
     crate::check_status(unsafe {
-        crate::f2::scope::store::added_rows::sift_rs_f2b_added_top_ring(
-            sc,
-            key,
-            ring,
-            sp.limit as u32,
-            lo,
-            hi,
-            &mut added_ptr,
-            &mut nadded,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::scope::store::added_rows::sift_rs_f2b_added_top_ring(
+                sc,
+                key,
+                ring,
+                sp.limit as u32,
+                lo,
+                hi,
+                &mut added_ptr,
+                &mut nadded,
+            )
+        })
     })?;
     if nadded == u32::MAX {
         unsafe {
@@ -583,15 +584,16 @@ unsafe fn topn_collect_key(
         ta.resize(added.len(), unsafe { core::mem::zeroed() });
         if !flat.is_empty() {
             let st = unsafe {
-                crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
-                    sc,
-                    flat.as_ptr().cast(),
-                    flat.len() as i32,
-                    &tie_leaf,
-                    1,
-                    tr.as_mut_ptr(),
-                    err,
-                )
+                sift_pg_base::guard::run_ffi(err, || {
+                    crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
+                        sc,
+                        flat.as_ptr().cast(),
+                        flat.len() as i32,
+                        &tie_leaf,
+                        1,
+                        tr.as_mut_ptr(),
+                    )
+                })
             };
             if st != SiftStatus::Ok {
                 unsafe { pg_pfree(added_ptr.cast()) };
@@ -600,15 +602,16 @@ unsafe fn topn_collect_key(
         }
         if !added.is_empty() {
             let st = unsafe {
-                crate::f2::scope::store::added_rows::sift_rs_f2b_added_cells(
-                    sc,
-                    added.as_ptr(),
-                    added.len() as i32,
-                    &tie_leaf,
-                    1,
-                    ta.as_mut_ptr(),
-                    err,
-                )
+                sift_pg_base::guard::run_ffi(err, || {
+                    crate::f2::scope::store::added_rows::sift_rs_f2b_added_cells(
+                        sc,
+                        added.as_ptr(),
+                        added.len() as i32,
+                        &tie_leaf,
+                        1,
+                        ta.as_mut_ptr(),
+                    )
+                })
             };
             if st != SiftStatus::Ok {
                 unsafe { pg_pfree(added_ptr.cast()) };
@@ -827,28 +830,30 @@ pub(super) unsafe fn topn_multi(
     let mut ca: Vec<CSiftF2ScopeCell> = vec![unsafe { core::mem::zeroed() }; aa.len() * nleaves];
     if !rr.is_empty() {
         crate::check_status(unsafe {
-            crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
-                sc,
-                rr.as_ptr().cast(),
-                rr.len() as i32,
-                leaves.as_ptr(),
-                nleaves as i32,
-                cr.as_mut_ptr(),
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
+                    sc,
+                    rr.as_ptr().cast(),
+                    rr.len() as i32,
+                    leaves.as_ptr(),
+                    nleaves as i32,
+                    cr.as_mut_ptr(),
+                )
+            })
         })?;
     }
     if !aa.is_empty() {
         crate::check_status(unsafe {
-            crate::f2::scope::store::added_rows::sift_rs_f2b_added_cells(
-                sc,
-                aa.as_ptr(),
-                aa.len() as i32,
-                leaves.as_ptr(),
-                nleaves as i32,
-                ca.as_mut_ptr(),
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::f2::scope::store::added_rows::sift_rs_f2b_added_cells(
+                    sc,
+                    aa.as_ptr(),
+                    aa.len() as i32,
+                    leaves.as_ptr(),
+                    nleaves as i32,
+                    ca.as_mut_ptr(),
+                )
+            })
         })?;
     }
     let mut out: Vec<CSiftF2ScopeCell> =

@@ -216,7 +216,9 @@ pub(crate) fn chunk_strs_own_impl(
                 let rs = unsafe { sift_cc_rs_handle(lane) };
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
                 let st = unsafe {
-                    sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, tmp, &mut eb)
+                    sift_pg_base::guard::run_ffi(&mut eb, || {
+                        sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, tmp)
+                    })
                 };
                 // SAFETY: `lane` was opened by `cc_blob_open_impl`.
                 unsafe { sift_cc_close(lane) };

@@ -18,14 +18,15 @@ pub unsafe fn cseg_point_stream_open_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::points_stream::sift_rs_cseg_point_stream_open(
-                seg.cast(),
-                col,
-                keys,
-                nkeys,
-                out,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::points_stream::sift_rs_cseg_point_stream_open(
+                    seg.cast(),
+                    col,
+                    keys,
+                    nkeys,
+                    out,
+                )
+            }),
         )
     }
 }
@@ -44,14 +45,15 @@ pub unsafe fn cseg_point_stream_open_places_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::points_stream::sift_rs_cseg_point_stream_open_places(
-                seg.cast(),
-                col,
-                from,
-                to,
-                out,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::points_stream::sift_rs_cseg_point_stream_open_places(
+                    seg.cast(),
+                    col,
+                    from,
+                    to,
+                    out,
+                )
+            }),
         )
     }
 }
@@ -73,17 +75,18 @@ pub unsafe fn cseg_point_tids_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::points::sift_rs_cseg_point_tids(
-                seg.cast(),
-                col,
-                keys,
-                nkeys,
-                keep,
-                tids,
-                n,
-                out,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::points::sift_rs_cseg_point_tids(
+                    seg.cast(),
+                    col,
+                    keys,
+                    nkeys,
+                    keep,
+                    tids,
+                    n,
+                    out,
+                )
+            }),
         )
     }
 }
@@ -104,16 +107,17 @@ pub unsafe fn cseg_point_rows_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::points::sift_rs_cseg_point_rows(
-                seg.cast(),
-                col,
-                keys,
-                nkeys,
-                rows,
-                nrows,
-                out,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::points::sift_rs_cseg_point_rows(
+                    seg.cast(),
+                    col,
+                    keys,
+                    nkeys,
+                    rows,
+                    nrows,
+                    out,
+                )
+            }),
         )
     }
 }
@@ -134,16 +138,17 @@ pub unsafe fn cseg_dict_places_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::dict_search_exports::sift_rs_cseg_dict_places(
-                seg.cast(),
-                col,
-                op,
-                val,
-                from,
-                to,
-                out,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::dict_search_exports::sift_rs_cseg_dict_places(
+                    seg.cast(),
+                    col,
+                    op,
+                    val,
+                    from,
+                    to,
+                    out,
+                )
+            }),
         )
     }
 }
@@ -162,14 +167,9 @@ pub unsafe fn cseg_dict_codes_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::points_stream::sift_rs_cseg_dict_codes(
-                seg.cast(),
-                col,
-                from,
-                to,
-                keys,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::points_stream::sift_rs_cseg_dict_codes(seg.cast(), col, from, to, keys)
+            }),
         )
     }
 }
@@ -191,17 +191,18 @@ pub unsafe fn cseg_gorder_tids_group_range_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_group_range(
-                seg.cast(),
-                col,
-                lo,
-                hi,
-                limit,
-                tids,
-                n,
-                out,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_group_range(
+                    seg.cast(),
+                    col,
+                    lo,
+                    hi,
+                    limit,
+                    tids,
+                    n,
+                    out,
+                )
+            }),
         )
     }
 }
@@ -225,19 +226,20 @@ pub unsafe fn cseg_gorder_tids_group_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_group(
-                seg.cast(),
-                col,
-                gcol,
-                group,
-                lo,
-                hi,
-                limit,
-                tids,
-                n,
-                out,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_group(
+                    seg.cast(),
+                    col,
+                    gcol,
+                    group,
+                    lo,
+                    hi,
+                    limit,
+                    tids,
+                    n,
+                    out,
+                )
+            }),
         )
     }
 }
@@ -259,17 +261,18 @@ pub unsafe fn cseg_gorder_tids_keys_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::gorder_scan::sift_rs_cseg_gorder_tids_keys(
-                seg.cast(),
-                col,
-                set,
-                nset,
-                limit,
-                tids,
-                n,
-                out,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::gorder_scan::sift_rs_cseg_gorder_tids_keys(
+                    seg.cast(),
+                    col,
+                    set,
+                    nset,
+                    limit,
+                    tids,
+                    n,
+                    out,
+                )
+            }),
         )
     }
 }
@@ -291,17 +294,18 @@ pub unsafe fn cseg_gorder_tids_groups_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_groups(
-                seg.cast(),
-                col,
-                set,
-                nset,
-                limit,
-                tids,
-                n,
-                out,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::gorder_exports::sift_rs_cseg_gorder_tids_groups(
+                    seg.cast(),
+                    col,
+                    set,
+                    nset,
+                    limit,
+                    tids,
+                    n,
+                    out,
+                )
+            }),
         )
     }
 }
@@ -323,17 +327,18 @@ pub unsafe fn cseg_prune_full_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::prune::sift_rs_cseg_prune(
-                seg.cast(),
-                col,
-                t,
-                keep,
-                ulo,
-                uhi,
-                setcut,
-                sets,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::prune::sift_rs_cseg_prune(
+                    seg.cast(),
+                    col,
+                    t,
+                    keep,
+                    ulo,
+                    uhi,
+                    setcut,
+                    sets,
+                )
+            }),
         )
     }
 }
@@ -354,16 +359,17 @@ pub unsafe fn cseg_prune_sets_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::sets_exports::sift_rs_cseg_prune_sets(
-                seg.cast(),
-                col,
-                t,
-                keep,
-                ulo,
-                uhi,
-                setcut,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::sets_exports::sift_rs_cseg_prune_sets(
+                    seg.cast(),
+                    col,
+                    t,
+                    keep,
+                    ulo,
+                    uhi,
+                    setcut,
+                )
+            }),
         )
     }
 }
@@ -416,13 +422,9 @@ pub unsafe fn cseg_dict_search_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::seg::dict_search_exports::sift_rs_cseg_dict_search(
-                seg.cast(),
-                col,
-                op,
-                out,
-                err,
-            ),
+            sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::dict_search_exports::sift_rs_cseg_dict_search(seg.cast(), col, op, out)
+            }),
         )
     }
 }

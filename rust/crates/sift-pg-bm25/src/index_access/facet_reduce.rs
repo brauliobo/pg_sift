@@ -243,13 +243,14 @@ impl FacetReduceState {
             Some(b) => (b.as_ptr(), b.len() as c_int),
             None => (ptr::null(), -1),
         };
-        let (mut ol, mut oc, mut ok) = (0, 0i64, false);
-        host_try(|eb| unsafe {
-            bm25a_facet_reduce_op_try(
-                op, rsinfo, partial, kb, lim, tp, tl, count, slot, out_buf, out_cap, &mut ol,
-                &mut oc, &mut ok, eb,
-            )
-        })?;
+
+        let (ol, oc, ok) =
+            sift_pg_base::guard::host_out((0, 0i64, false), |(ol, oc, ok), eb| unsafe {
+                bm25a_facet_reduce_op_try(
+                    op, rsinfo, partial, kb, lim, tp, tl, count, slot, out_buf, out_cap, ol, oc,
+                    ok, eb,
+                )
+            })?;
         Ok((ol, oc, ok))
     }
 

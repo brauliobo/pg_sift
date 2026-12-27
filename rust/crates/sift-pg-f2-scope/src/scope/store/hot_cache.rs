@@ -824,14 +824,14 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
         unsafe { *ok_out = false };
         return Ok(());
     }
-    let mut cx: *mut HostMemCtx = ptr::null_mut();
+
     let mut eb = SiftErrBuf::zeroed();
-    crate::guard::host_try(|eb| {
+    let cx: *mut HostMemCtx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
         // SAFETY: creates PG cache context inside `SIFT_HOST_TRY`.
         unsafe {
             sift_f2b_hook_cache_create_cx_in_current(
                 c"sift cache scope hot stream".as_ptr(),
-                &mut cx,
+                cx,
                 eb,
             )
         }

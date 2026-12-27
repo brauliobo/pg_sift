@@ -392,15 +392,16 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
             let mut nm = 0u32;
             Phase::MovedRows.visit();
             status = unsafe {
-                sift_rs_f2b_diff_absorbed_cells(
-                    wc.cast(),
-                    nw,
-                    pcv.as_ptr().cast(),
-                    pcv.len() as u32,
-                    &mut mv,
-                    &mut nm,
-                    err,
-                )
+                sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_f2b_diff_absorbed_cells(
+                        wc.cast(),
+                        nw,
+                        pcv.as_ptr().cast(),
+                        pcv.len() as u32,
+                        &mut mv,
+                        &mut nm,
+                    )
+                })
             };
             if status != SiftStatus::Ok {
                 break;

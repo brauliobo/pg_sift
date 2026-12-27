@@ -227,30 +227,27 @@ pub(crate) unsafe fn sift_rs_cseg_dict_lazy(
     col: c_int,
     want: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: checks whether uncached lazy dict lookup can satisfy `want` reads.
-        let l = match unsafe { dict_peek_or_look(seg, col)? } {
-            DictPeekResult::Look(l) if !l.is_null() => l,
-            _ => {
-                // SAFETY: `out` is valid.
-                unsafe { *out = false };
-                return Ok(());
-            }
-        };
-        // SAFETY: `l` is valid and properly aligned per caller contract.
-        let lr = unsafe { &mut *l };
-        if (u64::from(lr.reads) + u64::from(want)) * DICT_LAZY_RATIO >= u64::from(lr.n) {
-            // SAFETY: `out` is valid and within bounds per caller contract.
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: checks whether uncached lazy dict lookup can satisfy `want` reads.
+    let l = match unsafe { dict_peek_or_look(seg, col)? } {
+        DictPeekResult::Look(l) if !l.is_null() => l,
+        _ => {
+            // SAFETY: `out` is valid.
             unsafe { *out = false };
             return Ok(());
         }
-        lr.reads += want;
+    };
+    // SAFETY: `l` is valid and properly aligned per caller contract.
+    let lr = unsafe { &mut *l };
+    if (u64::from(lr.reads) + u64::from(want)) * DICT_LAZY_RATIO >= u64::from(lr.n) {
         // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = true };
-        Ok(())
-    })
+        unsafe { *out = false };
+        return Ok(());
+    }
+    lr.reads += want;
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = true };
+    Ok(())
 }
 
 /// FFI entrypoint for `lazy_get`.
@@ -263,23 +260,20 @@ pub unsafe fn sift_rs_lazy_get(
     len: *mut u32,
     buf: *mut c_char,
     out: &mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let l = gctx as *mut DictLookC;
-        // SAFETY: `l` is valid and properly aligned per caller contract.
-        let p = if !look_lazy_left(unsafe { &*l }) {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
-            let d = unsafe { cseg_dict_impl((*l).seg, (*l).col)? };
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_str`.
-            unsafe { sift_cdict_str(d, code, len) }
-        } else {
-            // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_code_str_impl`.
-            unsafe { look_code_str_impl(l, code, len, buf)? }
-        };
-        *out = p;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let l = gctx as *mut DictLookC;
+    // SAFETY: `l` is valid and properly aligned per caller contract.
+    let p = if !look_lazy_left(unsafe { &*l }) {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_dict_impl`.
+        let d = unsafe { cseg_dict_impl((*l).seg, (*l).col)? };
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_str`.
+        unsafe { sift_cdict_str(d, code, len) }
+    } else {
+        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_code_str_impl`.
+        unsafe { look_code_str_impl(l, code, len, buf)? }
+    };
+    *out = p;
+    Ok(())
 }
 
 /// # Safety
@@ -308,26 +302,23 @@ pub(crate) unsafe fn sift_rs_cseg_dict_view_lazy(
     col: c_int,
     view: *mut SiftColDictC,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: checks whether uncached lazy dict lookup has lazy reads left.
-        let l = match unsafe { dict_peek_or_look(seg, col)? } {
-            // SAFETY: `l` is non-null and valid.
-            DictPeekResult::Look(l) if !l.is_null() && look_lazy_left(unsafe { &*l }) => l,
-            _ => {
-                // SAFETY: `out` is valid.
-                unsafe { *out = false };
-                return Ok(());
-            }
-        };
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_set_lazy_view`.
-        unsafe {
-            sift_r3_set_lazy_view(l, view);
-            *out = true;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: checks whether uncached lazy dict lookup has lazy reads left.
+    let l = match unsafe { dict_peek_or_look(seg, col)? } {
+        // SAFETY: `l` is non-null and valid.
+        DictPeekResult::Look(l) if !l.is_null() && look_lazy_left(unsafe { &*l }) => l,
+        _ => {
+            // SAFETY: `out` is valid.
+            unsafe { *out = false };
+            return Ok(());
         }
-        Ok(())
-    })
+    };
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_set_lazy_view`.
+    unsafe {
+        sift_r3_set_lazy_view(l, view);
+        *out = true;
+    }
+    Ok(())
 }
 
 /// # Safety

@@ -13,7 +13,6 @@ use sift_quarantine::orch::{
     skip_wants_sync_persist,
 };
 
-use crate::ffi_guard;
 use crate::guard::host_try;
 use crate::hooks::{
     sift_rs_quar_ask_due, sift_rs_quar_cache_gen, sift_rs_quar_cache_has,
@@ -344,13 +343,13 @@ pub unsafe fn sift_rs_quar_orch_needs_mark(
             // SAFETY: checks needs_mark under shared LWLock.
             let needs = unsafe { with_shm_lock(q, false, |v| sift_rs_quar_needs_mark(v, &key)) };
             if needs {
-                let (mut st, mut flags, mut on_write) = (0u32, 0u32, false);
-                host_try(|eb| {
-                    // SAFETY: peeks metapage format flags.
-                    unsafe {
-                        sift_quar_host_peek_try(index, &mut st, &mut flags, &mut on_write, eb)
-                    }
-                })?;
+                let (_st, flags, _on_write) = sift_pg_base::guard::host_out(
+                    (0u32, 0u32, false),
+                    |(st, flags, on_write), eb| {
+                        // SAFETY: peeks metapage format flags.
+                        unsafe { sift_quar_host_peek_try(index, st, flags, on_write, eb) }
+                    },
+                )?;
                 res = (flags & SIFT_META_QUARANTINED) == 0;
             }
         }
@@ -553,12 +552,9 @@ unsafe fn mark_persisted_inner(index: *mut HostRel) -> Result<(), sift_host::Sif
 /// `index` and `err` must be valid.
 pub unsafe fn sift_rs_quar_orch_mark_persisted(
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: marks index persisted in QuarShm.
-        unsafe { mark_persisted_inner(index) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: marks index persisted in QuarShm.
+    unsafe { mark_persisted_inner(index) }
 }
 
 unsafe fn persist_before_write_inner(
@@ -585,11 +581,12 @@ unsafe fn persist_before_write_inner(
     ) {
         return Ok(false);
     }
-    let (mut status, mut flags, mut on_write) = (0u32, 0u32, false);
-    host_try(|eb| {
-        // SAFETY: peeks Block 0 format and quarantine_on_write capability.
-        unsafe { sift_quar_host_peek_try(index, &mut status, &mut flags, &mut on_write, eb) }
-    })?;
+
+    let (status, flags, on_write) =
+        sift_pg_base::guard::host_out((0u32, 0u32, false), |(status, flags, on_write), eb| {
+            // SAFETY: peeks Block 0 format and quarantine_on_write capability.
+            unsafe { sift_quar_host_peek_try(index, status, flags, on_write, eb) }
+        })?;
     match plan_persist_before_write(status, flags, on_write) {
         PersistWriteStep::AlreadyFlagged => {
             // SAFETY: updates shm persisted flag.

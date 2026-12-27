@@ -312,9 +312,11 @@ fn alloc_bulk_extent_inner(
     }
     unsafe { ctx_exclusive_inner(&mut cg.0)? };
     let hw = unsafe { sift_fsm_high_water(&mut cg.0) };
-    let mut eof = 0u32;
+
     let _ext_guard = ExtUnlock(rel.cast());
-    host_try(|eb| unsafe { sift_f2r_pg_ext_lock_zero_try(rel, hw, want_blocks, &mut eof, eb) })?;
+    let eof = sift_pg_base::guard::host_out(0u32, |eof, eb| unsafe {
+        sift_f2r_pg_ext_lock_zero_try(rel, hw, want_blocks, eof, eb)
+    })?;
     high_water_check_inner(eof, want_blocks)?;
     unsafe { sift_f2r_pg_test_bulk_extent_fail_try() }?;
     let mut x = PgXlog::start(rel, cg.0.buf0)?;
@@ -406,9 +408,9 @@ pub unsafe fn bulk_run_begin_inner(
         if rel_nblocks(rel)? >= end {
             continue;
         }
-        let (mut fs, mut fn_) = (0u32, 0u32);
-        host_try(|eb| unsafe {
-            sift_f2r_pg_smgr_extend_gap_and_run_try(rel, start, end, &mut fs, &mut fn_, eb)
+
+        let (fs, fn_) = sift_pg_base::guard::host_out((0u32, 0u32), |(fs, fn_), eb| unsafe {
+            sift_f2r_pg_smgr_extend_gap_and_run_try(rel, start, end, fs, fn_, eb)
         })?;
         if fn_ > 0 {
             fresh.push(CSiftExtent {
@@ -610,7 +612,7 @@ pub(crate) unsafe fn chain_read_inner(
             let buf = PgBuf::read(rel, blk, BUFFER_LOCK_SHARE)?;
             unsafe { ptr::copy_nonoverlapping(buf.page, img.as_mut_ptr(), BLCKSZ) };
         }
-        host_try(|eb| unsafe {
+        unsafe {
             sift_f2_pg_page_expect_try(
                 rel,
                 img.as_ptr(),
@@ -618,9 +620,8 @@ pub(crate) unsafe fn chain_read_inner(
                 spec.ptype,
                 spec.generation,
                 spec.part_id,
-                eb,
             )
-        })?;
+        }?;
         let got_magic = u32::from_ne_bytes([
             img[SIFT_PAGE_DATA_OFFSET],
             img[SIFT_PAGE_DATA_OFFSET + 1],

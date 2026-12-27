@@ -45,9 +45,8 @@ use crate::lock::tier1::{
 use crate::lock::tier1_xact::{sift_tbl_rowlock_subxact_cb, sift_tbl_rowlock_xact_callback};
 use crate::pg_leaf::slot_fetch::sift_f2_slot_note_epq_ack;
 use crate::pg_leaf::{
-    CSiftF2PgIo, d_op, d2_op, lock_op, sift_f2_pg_point, sift_f2_pg_ser_op_try,
-    sift_f2_pg_snap_info, sift_f2_pg_snap_set_dirty, sift_f2_pg_top_xact_cx, sift_f2_pg_vm_op_try,
-    sift_f2_pg_xid_flags,
+    CSiftF2PgIo, d_op, d2_op, lock_op, sift_f2_pg_point, sift_f2_pg_snap_info,
+    sift_f2_pg_snap_set_dirty, sift_f2_pg_top_xact_cx, sift_f2_pg_vm_op_try, sift_f2_pg_xid_flags,
 };
 use crate::row::orch::{
     row_delta_ack_inner, row_locked_result_inner, row_part_count_inner, row_state_at_inner,
@@ -57,7 +56,6 @@ use crate::types::{
     CEscModes, CFastBitmap, CFastLayoutView, CFastProc, CPartEscEntry, CSiftPartitionEntry,
 };
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free, sift_host_hash_bytes};
-use sift_pg_base::guard::host_try;
 
 use crate::common::{
     LW_EXCLUSIVE, LW_SHARED, SIFT_ASK_MAX, SIFT_ROWLOCK_BUCKETS, SIFT_ROWLOCK_PARTITIONS,

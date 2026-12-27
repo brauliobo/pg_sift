@@ -360,3 +360,14 @@ pub fn status_from_u32(v: u32) -> SiftStatus {
 
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::guard::host_out;
+
+#[cfg(feature = "host-pg")]
+pub(crate) fn put_row<const N: usize>(
+    rsi: *mut c_void,
+    vals: [usize; N],
+    nulls: [bool; N],
+) -> Result<(), SiftError> {
+    crate::guard::host_try(|eb| unsafe {
+        crate::col::pg_prim::sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb)
+    })
+}

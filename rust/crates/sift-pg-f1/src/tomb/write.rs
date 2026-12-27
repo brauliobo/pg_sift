@@ -261,9 +261,10 @@ fn rewrite_dv_inner(
             }
         }
         let mut nbuilt: c_int = 0;
-        let built: *mut CSiftExtent = host_out(ptr::null_mut(), |output, err| unsafe {
-            sift_rs_f1_blocks_to_extents(bl, nb2, old.header_blk, &mut nbuilt, output, err)
-        })?;
+        let built: *mut CSiftExtent =
+            sift_pg_base::guard::result_out(ptr::null_mut(), |output| unsafe {
+                sift_rs_f1_blocks_to_extents(bl, nb2, old.header_blk, &mut nbuilt, output)
+            })?;
         struct BuiltDrop(*mut CSiftExtent);
         impl Drop for BuiltDrop {
             fn drop(&mut self) {

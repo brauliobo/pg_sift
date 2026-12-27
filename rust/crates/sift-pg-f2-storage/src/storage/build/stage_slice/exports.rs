@@ -112,10 +112,7 @@ pub unsafe fn sift_r3_stage_measure_slice(
 }
 
 fn buffile_write_raw(out: *mut c_void, data: *const u8, len: usize) -> Result<(), SiftError> {
-    crate::guard::host_try(|eb| {
-        // SAFETY: `sift_host_buffile_write` wraps `BufFileWrite` in `SIFT_HOST_TRY`.
-        unsafe { crate::c_host::sift_host_buffile_write(out.cast(), data, len, eb) }
-    })
+    unsafe { sift_pg_base::c_host::buffile_write(out.cast(), data, len) }
 }
 
 /// # Safety

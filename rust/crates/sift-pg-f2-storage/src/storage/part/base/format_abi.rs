@@ -527,7 +527,7 @@ pub(crate) unsafe fn sift_r3_pf_wide_open_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_wide_open`.
-    unsafe { sift_r3_wide_open(rel, part, out.cast(), err) }
+    unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_wide_open(rel, part, out.cast())) }
 }
 
 /// Reads a full 8KB block into `dst` via canonical `host_pg/primitives.c`.

@@ -228,75 +228,72 @@ pub unsafe fn sift_rs_col_f1_refresh(
     is_done_fn: IsDoneFn,
     done_out: &mut i32,
     left_out: &mut i32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(eb, {
-        let mut op = crate::leaf::rollup_callbacks::OpenIndex {
-            arg0: (c"sift.col_refresh()".as_ptr().cast_mut()).cast(),
-            value0: u64::from(index_oid),
-            number0: i64::from(limit),
-            flag0: true,
-            ..Default::default()
-        };
-        op.execute()?;
-        let (index, hash, relid) = (op.arg1, op.value2 as u32, op.value3 as u32);
-        let mut snap_op = crate::leaf::rollup_callbacks::ReadSnapshot {
-            arg0: (index),
-            flag0: false,
-            refresh: false,
-            ..Default::default()
-        };
-        snap_op.execute()?;
-        let (snap, segs, nsegs, pagg, minor) = (
-            snap_op.arg1,
-            snap_op.arg2.cast::<SiftSegEntry>(),
-            snap_op.number0.max(0) as usize,
-            snap_op.arg4.cast::<SiftCPaggSpecC>(),
-            snap_op.number1 as c_int,
-        );
-        let mut gens = vec![0u64; nsegs.max(1)];
-        let mut n: c_int = 0;
-        let st_res = unsafe {
-            sift_rs_col_rollup_stale_segs(
-                index.cast(),
-                pagg,
-                segs,
-                nsegs as c_int,
-                minor,
-                hash,
-                is_done_fn,
-                gens.as_mut_ptr(),
-                &mut n,
-            )
-        };
-        let mut fr = crate::leaf::rollup_callbacks::FreeDirectory {
-            arg0: (snap),
-            ..Default::default()
-        };
-        let fr_res = fr.execute();
-        st_res?;
-        fr_res?;
-        let mut visited = 0i32;
-        let mut done = 0i32;
-        while visited < n && done < limit {
-            crate::leaf::rollup_callbacks::CheckInterrupts::default().execute()?;
-            let seg_gen = refresh_segment(index.cast(), gens[visited as usize])?;
-            if seg_gen != 0 {
-                remember_done(relid, seg_gen, hash)?;
-                done += 1;
-            }
-            visited += 1;
+) -> Result<(), sift_host::SiftError> {
+    let mut op = crate::leaf::rollup_callbacks::OpenIndex {
+        arg0: (c"sift.col_refresh()".as_ptr().cast_mut()).cast(),
+        value0: u64::from(index_oid),
+        number0: i64::from(limit),
+        flag0: true,
+        ..Default::default()
+    };
+    op.execute()?;
+    let (index, hash, relid) = (op.arg1, op.value2 as u32, op.value3 as u32);
+    let mut snap_op = crate::leaf::rollup_callbacks::ReadSnapshot {
+        arg0: (index),
+        flag0: false,
+        refresh: false,
+        ..Default::default()
+    };
+    snap_op.execute()?;
+    let (snap, segs, nsegs, pagg, minor) = (
+        snap_op.arg1,
+        snap_op.arg2.cast::<SiftSegEntry>(),
+        snap_op.number0.max(0) as usize,
+        snap_op.arg4.cast::<SiftCPaggSpecC>(),
+        snap_op.number1 as c_int,
+    );
+    let mut gens = vec![0u64; nsegs.max(1)];
+    let mut n: c_int = 0;
+    let st_res = unsafe {
+        sift_rs_col_rollup_stale_segs(
+            index.cast(),
+            pagg,
+            segs,
+            nsegs as c_int,
+            minor,
+            hash,
+            is_done_fn,
+            gens.as_mut_ptr(),
+            &mut n,
+        )
+    };
+    let mut fr = crate::leaf::rollup_callbacks::FreeDirectory {
+        arg0: (snap),
+        ..Default::default()
+    };
+    let fr_res = fr.execute();
+    st_res?;
+    fr_res?;
+    let mut visited = 0i32;
+    let mut done = 0i32;
+    while visited < n && done < limit {
+        crate::leaf::rollup_callbacks::CheckInterrupts::default().execute()?;
+        let seg_gen = refresh_segment(index.cast(), gens[visited as usize])?;
+        if seg_gen != 0 {
+            remember_done(relid, seg_gen, hash)?;
+            done += 1;
         }
-        let mut cl = crate::leaf::rollup_callbacks::CloseIndex {
-            arg0: (index),
-            flag0: true,
-            ..Default::default()
-        };
-        cl.execute()?;
-        *done_out = done;
-        *left_out = n - visited;
-        Ok(())
-    })
+        visited += 1;
+    }
+    let mut cl = crate::leaf::rollup_callbacks::CloseIndex {
+        arg0: (index),
+        flag0: true,
+        ..Default::default()
+    };
+    cl.execute()?;
+    *done_out = done;
+    *left_out = n - visited;
+    Ok(())
 }
 
 /// Entry point for `sift_col_caps`.

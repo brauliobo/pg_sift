@@ -368,7 +368,9 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
     gi.cols = gcols.as_ptr();
     let mut wide = false;
     let st = unsafe {
-        crate::f2::storage::granule::put::sift_rs_granule_has_wide_str(&gi, &mut wide, err)
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::granule::put::sift_rs_granule_has_wide_str(&gi, &mut wide)
+        })
     };
     if st != SiftStatus::Ok {
         return st;
@@ -731,9 +733,11 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
     }
     let mut ver = 0u16;
     let st = unsafe {
-        crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(
-            rel, 0, &mut ver, err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::part::base::format_exports::sift_r3_part_write_version(
+                rel, 0, &mut ver,
+            )
+        })
     };
     if st != SiftStatus::Ok || ver < SIFT_PARTHDR_VERSION_2_3 {
         return st;

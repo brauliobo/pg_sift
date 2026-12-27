@@ -45,7 +45,6 @@ use crate::f2::gcache::{
     sift_rs_gc_f_unkept_gone, sift_rs_gc_g_evict_one, sift_rs_gc_g_oldest,
     sift_rs_gc_invalidate_all,
 };
-use crate::ffi_guard;
 use crate::host::{
     locate_checked_packed_res, part_tail_read_captured_inner, part_tail_read_inner,
     partentry_disk_tail_blk, pg_mcxt_delete, sift_cache_adopt_in_raw, sift_cache_free,

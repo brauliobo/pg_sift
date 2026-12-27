@@ -295,7 +295,11 @@ fn cursor_ints(
         unsafe { sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_cc_decode(rs, out)) }
     } else {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, out, &mut eb) }
+        unsafe {
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, out)
+            })
+        }
     };
     if st != SiftStatus::Ok {
         return Err(err_from_buf(st, &eb));

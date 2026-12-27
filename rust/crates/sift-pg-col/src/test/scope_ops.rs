@@ -9,7 +9,6 @@ use core::ptr;
 
 use sift_host::SiftError;
 
-use crate::guard::host_try;
 use crate::host::agg::{sift_keymap_type, sift_member_hash};
 use crate::host::f1::{
     sift_col_unit_stored, sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_log,
@@ -359,13 +358,12 @@ fn run_tomb_ops(
     } else if w == 10 {
         let rel = super::misc_pg::open_arg_relation(fcinfo, ROW_EXCL)?;
         let r = (|| -> Result<usize, SiftError> {
-            let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-                (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-            host_try(|eb| unsafe {
-                sift_cpg_dir_read(
-                    rel, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, eb,
-                )
-            })?;
+            let (snap, _segs, _nsegs, _ver, _meta) = sift_pg_base::guard::host_out(
+                (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut()),
+                |(snap, segs, nsegs, ver, meta), eb| unsafe {
+                    sift_cpg_dir_read(rel, snap, segs, nsegs, ver, meta, eb)
+                },
+            )?;
             let e = unsafe { sift_cpg_tomb_find_seg(snap) };
             if e.is_null() {
                 let rname = unsafe { CStr::from_ptr(sift_cpg_rel_name(rel)) }.to_string_lossy();
@@ -667,19 +665,12 @@ pub(crate) fn sift_cm_scope_journals(
     } else {
         let idx = open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 1)?;
         let r = (|| -> Result<(), SiftError> {
-            let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-                (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-            host_try(|eb| unsafe {
-                sift_cpg_dir_read(
-                    idx.cast(),
-                    &mut snap,
-                    &mut segs,
-                    &mut nsegs,
-                    &mut ver,
-                    &mut meta,
-                    eb,
-                )
-            })?;
+            let (_snap, _segs, _nsegs, _ver, meta) = sift_pg_base::guard::host_out(
+                (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut()),
+                |(snap, segs, nsegs, ver, meta), eb| unsafe {
+                    sift_cpg_dir_read(idx.cast(), snap, segs, nsegs, ver, meta, eb)
+                },
+            )?;
             let (spc_i1, _, _) = scope_spec(idx, -1)?;
             let ns = spc_i1 as usize;
             if w == 3 {

@@ -66,10 +66,9 @@ pub unsafe fn sift_rs_colw_begin(
         let s = unsafe { &*schema };
         let ncols = s.ncols as usize;
 
-        let mut tracker = SiftMemTrackerC::default();
-        crate::guard::host_try(|eb| {
+        let mut tracker = host_out(SiftMemTrackerC::default(), |tracker, eb| {
             // SAFETY: initializes memory tracker over `mcxt`.
-            unsafe { sift_r3_mem_init_sub(&mut tracker, c"col_writer".as_ptr(), mcxt, budget, eb) }
+            unsafe { sift_r3_mem_init_sub(tracker, c"col_writer".as_ptr(), mcxt, budget, eb) }
         })?;
 
         let mut scxt = ptr::null_mut();

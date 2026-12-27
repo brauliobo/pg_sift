@@ -402,16 +402,13 @@ pub unsafe fn sift_rs_col_track_rearmable(
     index: *mut HostRel,
     heap: *mut HostRel,
     out_ok: &mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `index` and `heap` are valid.
-        let ok = host_out(false, |output, err| unsafe {
-            sift_r3_trk_rearmable(index, heap, output, err)
-        })?;
-        *out_ok = ok;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `index` and `heap` are valid.
+    let ok = host_out(false, |output, err| unsafe {
+        sift_r3_trk_rearmable(index, heap, output, err)
+    })?;
+    *out_ok = ok;
+    Ok(())
 }
 
 /// # Safety
@@ -420,33 +417,30 @@ pub unsafe fn sift_rs_col_track_rearm(
     index: *mut HostRel,
     heap: *mut HostRel,
     out_ok: &mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        *out_ok = false;
-        // SAFETY: recovery check.
-        if unsafe { sift_r3_trk_recovery_in_progress() } || !trackable_impl(heap, index)? {
-            return Ok(());
-        }
-        // SAFETY: `index` and `heap` are valid.
-        let rearmable = host_out(false, |output, err| unsafe {
-            sift_r3_trk_rearmable(index, heap, output, err)
-        })?;
-        if !rearmable {
-            return Ok(());
-        }
-        // SAFETY: applies HearPlan.
-        let ok = host_out(false, |output, err| unsafe {
-            sift_r3_trk_rearm_apply(index, heap, output, err)
-        })?;
-        if ok {
-            // SAFETY: `heap` is valid.
-            let heapoid = unsafe { sift_r3_trk_relid(heap) };
-            let _ = clean_orphans_impl(heapoid)?;
-        }
-        *out_ok = ok;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    *out_ok = false;
+    // SAFETY: recovery check.
+    if unsafe { sift_r3_trk_recovery_in_progress() } || !trackable_impl(heap, index)? {
+        return Ok(());
+    }
+    // SAFETY: `index` and `heap` are valid.
+    let rearmable = host_out(false, |output, err| unsafe {
+        sift_r3_trk_rearmable(index, heap, output, err)
+    })?;
+    if !rearmable {
+        return Ok(());
+    }
+    // SAFETY: applies HearPlan.
+    let ok = host_out(false, |output, err| unsafe {
+        sift_r3_trk_rearm_apply(index, heap, output, err)
+    })?;
+    if ok {
+        // SAFETY: `heap` is valid.
+        let heapoid = unsafe { sift_r3_trk_relid(heap) };
+        let _ = clean_orphans_impl(heapoid)?;
+    }
+    *out_ok = ok;
+    Ok(())
 }
 
 /// # Safety
@@ -711,28 +705,25 @@ pub unsafe fn sift_rs_col_f1_tracking(
     index: *mut HostRel,
     heap: *mut HostRel,
     out_vals: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        // SAFETY: `index` is valid.
-        let track_on = unsafe { sift_col_track_on(index) };
-        let mut log: *mut c_void = ptr::null_mut();
-        let mut chan = SiftTombChanC::default();
-        if track_on {
-            crate::guard::host_try(|heb| {
-                // SAFETY: `index` is valid.
-                unsafe { sift_r3_trk_log_get(index, true, &mut log, &mut chan, heb) }
-            })?;
-        }
-        let vouched = !log.is_null() && channel_vouched(heap, index, log, &chan)?;
-        let complete = !log.is_null() && (chan.flags & SIFT_TOMB_COMPLETE) != 0;
-        let ok = track_ok_log_impl(index, heap, ptr::null_mut(), log)?;
-        // SAFETY: `out_vals` points to `bool[4]`.
-        let out = unsafe { core::slice::from_raw_parts_mut(out_vals, 4) };
-        out[0] = track_on;
-        out[1] = vouched;
-        out[2] = complete;
-        out[3] = ok;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `index` is valid.
+    let track_on = unsafe { sift_col_track_on(index) };
+    let mut log: *mut c_void = ptr::null_mut();
+    let mut chan = SiftTombChanC::default();
+    if track_on {
+        crate::guard::host_try(|heb| {
+            // SAFETY: `index` is valid.
+            unsafe { sift_r3_trk_log_get(index, true, &mut log, &mut chan, heb) }
+        })?;
+    }
+    let vouched = !log.is_null() && channel_vouched(heap, index, log, &chan)?;
+    let complete = !log.is_null() && (chan.flags & SIFT_TOMB_COMPLETE) != 0;
+    let ok = track_ok_log_impl(index, heap, ptr::null_mut(), log)?;
+    // SAFETY: `out_vals` points to `bool[4]`.
+    let out = unsafe { core::slice::from_raw_parts_mut(out_vals, 4) };
+    out[0] = track_on;
+    out[1] = vouched;
+    out[2] = complete;
+    out[3] = ok;
+    Ok(())
 }

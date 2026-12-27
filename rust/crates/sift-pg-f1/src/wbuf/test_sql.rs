@@ -14,9 +14,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
 
-use crate::col::pg_prim::{
-    sift_cpg_check_interrupts, sift_cpg_cstr_to_text, sift_cpg_pfree, sift_cpg_srf_put,
-};
+use crate::col::pg_prim::{sift_cpg_check_interrupts, sift_cpg_cstr_to_text, sift_cpg_pfree};
 use crate::core::batch::SiftColRowC;
 use crate::core::batch_copy::sift_cbatch_row;
 use crate::core::{SIFT_COL_DICT_MAX_ENTRY, SiftColBatchC};
@@ -58,13 +56,7 @@ use sift_abi::ffi::CSiftExtent;
 
 pub use sift_pg_col::host::types::WbufTestCbs;
 
-fn wt_put<const N: usize>(
-    rsi: *mut c_void,
-    vals: [usize; N],
-    nulls: [bool; N],
-) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb) })
-}
+use crate::common::put_row;
 
 unsafe extern "C" {
     fn pg_prng_seed(state: *mut Prng, seed: u64);
@@ -500,7 +492,7 @@ pub unsafe fn sift_rs_test_wbuf_rows(
                     break;
                 }
                 let id = check_row(sc, seed, unsafe { row.assume_init_ref() }, true)?;
-                wt_put(
+                put_row(
                     rsinfo,
                     [e.r#gen as usize, id as usize, usize::from(deleted)],
                     [false; 3],
@@ -591,7 +583,7 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                 }
                 unsafe { sift_cbatch_row(b, x, row.as_mut_ptr()) };
                 let id = check_row(sc, seed, unsafe { row.assume_init_ref() }, false)?;
-                wt_put(
+                put_row(
                     rsinfo,
                     [e.r#gen as usize, sb as usize, id as usize],
                     [false; 3],
@@ -661,7 +653,7 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
                 let rr = unsafe { row.assume_init_ref() };
                 let id = check_row(sc, seed, rr, false)?;
                 let kv = unsafe { &*rr.val.add(key_leaf as usize) };
-                wt_put(
+                put_row(
                     rsinfo,
                     [
                         e.r#gen as usize,
@@ -716,7 +708,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
                         -1
                     };
                     let k_null = !keyed || (flags & SIFT_WBUFPAGE_KEYS) == 0;
-                    wt_put(
+                    put_row(
                         rsinfo,
                         [
                             e.r#gen as usize,
@@ -761,7 +753,7 @@ pub unsafe extern "C" fn sift_rs_test_wbuf_inspect(
                         err,
                     )
                 })?;
-                wt_put(
+                put_row(
                     rsinfo,
                     [
                         e.r#gen as usize,

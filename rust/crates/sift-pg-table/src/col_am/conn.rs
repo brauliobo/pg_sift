@@ -454,11 +454,10 @@ fn route_parent_impl(
     }
     let parent = *parent_out;
     fn fetch_rel_name_and_major(oid: u32) -> Result<(String, u16), sift_host::SiftError> {
-        let mut rname: *mut c_char = ptr::null_mut();
         let mut maj: u16 = 0;
-        crate::guard::host_try(|eb| {
+        let rname: *mut c_char = sift_pg_base::guard::host_out(ptr::null_mut(), |rname, eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_conn_rel_name_try(oid, &mut rname, eb) }
+            unsafe { sift_r3_conn_rel_name_try(oid, rname, eb) }
         })?;
         crate::guard::host_try(|eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.

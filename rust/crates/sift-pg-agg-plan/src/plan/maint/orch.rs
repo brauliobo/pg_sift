@@ -439,21 +439,20 @@ pub unsafe fn sift_rs_mops_merge_step(
             SIFT_JOB_MERGE,
             c"merge".as_ptr(),
             || {
-                let mut busy = 0u64;
-                let mut step = SIFT_STEP_IDLE;
-                host_try(|eb| {
-                    // SAFETY: runs one background merge step.
-                    sift_maint_host_merge_next_try(
-                        ops,
-                        index,
-                        false,
-                        SIFT_GOAL_BACKGROUND,
-                        false,
-                        &mut busy,
-                        &mut step,
-                        eb,
-                    )
-                })?;
+                let (_busy, step) =
+                    sift_pg_base::guard::host_out((0u64, SIFT_STEP_IDLE), |(busy, step), eb| {
+                        // SAFETY: runs one background merge step.
+                        sift_maint_host_merge_next_try(
+                            ops,
+                            index,
+                            false,
+                            SIFT_GOAL_BACKGROUND,
+                            false,
+                            busy,
+                            step,
+                            eb,
+                        )
+                    })?;
                 Ok(step)
             },
         )?

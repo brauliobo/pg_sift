@@ -424,10 +424,8 @@ pub unsafe extern "C" fn sift_col_merge_switch(
     known: *const [u8; 40],
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_col_merge_switch_idx(
-                index, in_segs, n, out, nout, start, pf, pn, lo0, known, eb,
-            )
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_rs_col_merge_switch_idx(index, in_segs, n, out, nout, start, pf, pn, lo0, known)
         });
     }
 }

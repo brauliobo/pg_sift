@@ -178,10 +178,10 @@ fn forced_fold_at(
     blocked_slab: &mut u32,
 ) -> Result<bool, SiftError> {
     *blocked_slab = INVALID_BLOCK_NUMBER;
-    let mut tv = CPartTailViewBuf([0; 264]);
-    crate::guard::host_try(|eb| {
+
+    let tv = sift_pg_base::guard::host_out(CPartTailViewBuf([0; 264]), |tv, eb| {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_del_part_tail_read_try(rel, e, &mut tv, eb) }
+        unsafe { sift_r3_del_part_tail_read_try(rel, e, tv, eb) }
     })?;
     let mut foldable = false;
     if tv.pd_head() != INVALID_BLOCK_NUMBER {
@@ -218,10 +218,10 @@ fn fills_last_page(
     if !find_entry(rel, part_id, key_lo, &mut e)? {
         return Ok(false);
     }
-    let mut tv = CPartTailViewBuf([0; 264]);
-    crate::guard::host_try(|eb| {
+
+    let tv = sift_pg_base::guard::host_out(CPartTailViewBuf([0; 264]), |tv, eb| {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_del_part_tail_read_try(rel, &e, &mut tv, eb) }
+        unsafe { sift_r3_del_part_tail_read_try(rel, &e, tv, eb) }
     })?;
     if tv.pd_head() == INVALID_BLOCK_NUMBER {
         return Ok(false);
@@ -323,10 +323,10 @@ fn route_finish_impl(
             }
         })?;
     }
-    let mut e = CPartitionEntryBuf([0; 192]);
-    crate::guard::host_try(|eb| {
+
+    let e = sift_pg_base::guard::host_out(CPartitionEntryBuf([0; 192]), |e, eb| {
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_r3_del_manifest_find_key_try(rel, cur_key.as_ptr(), &mut e, eb) }
+        unsafe { sift_r3_del_manifest_find_key_try(rel, cur_key.as_ptr(), e, eb) }
     })?;
     // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
     unsafe { sift_r3_del_maint_note_parts_try(rel, &e) }?;

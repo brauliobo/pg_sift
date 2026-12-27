@@ -13,7 +13,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColZoneC};
-use crate::col::pg_prim::{sift_cpg_srf_put, sift_cpg_tid_datum};
+use crate::col::pg_prim::sift_cpg_tid_datum;
 use crate::core::SiftCZoneC;
 use crate::core::ctest::SiftColPredC;
 use crate::ffi_guard;
@@ -42,19 +42,13 @@ use crate::consts::SIFT_COLZ_JNULL;
 
 pub use sift_pg_col::host::types::QueryTestCbs;
 
-fn qt_put<const N: usize>(
-    rsi: *mut c_void,
-    vals: [usize; N],
-    nulls: [bool; N],
-) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), eb) })
-}
+use crate::common::put_row;
 
 fn qt_put_tid(rsi: *mut c_void, blk: u32, off: u16, sb: i32) -> Result<(), SiftError> {
     let td = host_out(0usize, |output, err| unsafe {
         sift_cpg_tid_datum(blk, off, output, err)
     })?;
-    qt_put(rsi, [td, sb as u32 as usize], [false, false])
+    put_row(rsi, [td, sb as u32 as usize], [false, false])
 }
 
 fn parse_op_str(s: &str) -> Result<c_int, SiftError> {
@@ -400,7 +394,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zones(
             let exact = host_out(false, |output, err| unsafe {
                 sift_rs_col_unit_allvisible(&unit, output, err)
             })?;
-            qt_put(
+            put_row(
                 rsi,
                 [
                     unit.sb as usize,
@@ -472,7 +466,7 @@ pub unsafe fn sift_rs_test_col_types(
             .take(nwords)
             .map(|w| i64::from(w.count_ones()))
             .sum();
-        qt_put(
+        put_row(
             rsi,
             [
                 unit.sb as usize,

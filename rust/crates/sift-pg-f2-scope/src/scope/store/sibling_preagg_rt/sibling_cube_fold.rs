@@ -481,23 +481,24 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                             ok = false;
                             break;
                         }
-                        let rs = sift_rs_f2b_preagg_decode_gran(
-                            gran.cells.cast(),
-                            gran.ncells,
-                            &mut wire,
-                            dc_ptrs.as_ptr(),
-                            dc_lens.as_ptr(),
-                            if dmaps.key_to_slot.is_empty() {
-                                ptr::null()
-                            } else {
-                                dmaps.key_to_slot.as_ptr()
-                            },
-                            dmaps.key_to_slot.len() as u32,
-                            &mut dec_ok,
-                            &mut cells_p,
-                            &mut ncells,
-                            eb,
-                        );
+                        let rs = sift_pg_base::guard::run_ffi(eb, || {
+                            sift_rs_f2b_preagg_decode_gran(
+                                gran.cells.cast(),
+                                gran.ncells,
+                                &mut wire,
+                                dc_ptrs.as_ptr(),
+                                dc_lens.as_ptr(),
+                                if dmaps.key_to_slot.is_empty() {
+                                    ptr::null()
+                                } else {
+                                    dmaps.key_to_slot.as_ptr()
+                                },
+                                dmaps.key_to_slot.len() as u32,
+                                &mut dec_ok,
+                                &mut cells_p,
+                                &mut ncells,
+                            )
+                        });
                         if rs != SiftStatus::Ok {
                             err_st = rs;
                             break;

@@ -279,7 +279,7 @@ fn decoded_section(
     Ok(entry)
 }
 
-fn part_read_section_bytes_impl(
+pub(crate) unsafe fn part_read_section_bytes_impl(
     rel: *mut HostRel,
     part: *const c_void,
     sec: *const CSecDirEntry,
@@ -691,7 +691,7 @@ pub unsafe fn sift_r3_part_read_section_prefix(
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let s = unsafe { &*sec };
     if (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0 {
-        return part_read_section_bytes_impl(rel, part, sec, 0, len, dst);
+        return unsafe { part_read_section_bytes_impl(rel, part, sec, 0, len, dst) };
     }
     // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
     let decoded = unsafe { *part_decoded_slot(part) };
@@ -721,7 +721,7 @@ pub unsafe fn sift_r3_part_read_section_prefix(
         }
         return Ok(());
     }
-    part_read_section_bytes_impl(rel, part, sec, 0, len, dst)
+    unsafe { part_read_section_bytes_impl(rel, part, sec, 0, len, dst) }
 }
 
 /// # Safety
@@ -736,7 +736,7 @@ pub unsafe extern "C" fn sift_r3_part_read_section_bytes(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(err, {
-        part_read_section_bytes_impl(rel, part, sec, off, len, dst)
+        unsafe { part_read_section_bytes_impl(rel, part, sec, off, len, dst) }
     })
 }
 
@@ -757,7 +757,7 @@ pub unsafe fn sift_r3_part_read_section_kept(
     if kept.is_null() {
         return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
     }
-    if let Err(e) = part_read_section_bytes_impl(rel, part, sec, off, len, kept) {
+    if let Err(e) = unsafe { part_read_section_bytes_impl(rel, part, sec, off, len, kept) } {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         unsafe { scope_free(kept) };
         return Err(e);

@@ -721,8 +721,9 @@ pub unsafe extern "C" fn sift_col_f1_refresh(fcinfo: *mut sift_abi::HostCallInfo
                 sift_cpg_arg_i32(fcinfo, 1)
             };
             let (mut done, mut left) = (0, 0);
-            let st =
-                sift_rs_col_f1_refresh(oid, max_s, rollup_is_done_rs_cb, &mut done, &mut left, eb);
+            let st = sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_col_f1_refresh(oid, max_s, rollup_is_done_rs_cb, &mut done, &mut left)
+            });
             if st != SiftStatus::Ok {
                 return st;
             }

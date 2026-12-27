@@ -584,14 +584,15 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         let mut out_ptr: *mut u8 = ptr::null_mut();
         let (mut out_len, mut out_cap) = (0usize, 0usize);
         status = unsafe {
-            sift_rs_slc_builder_finish(
-                lcb,
-                &mut wrote,
-                &mut out_ptr,
-                &mut out_len,
-                &mut out_cap,
-                err,
-            )
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_slc_builder_finish(
+                    lcb,
+                    &mut wrote,
+                    &mut out_ptr,
+                    &mut out_len,
+                    &mut out_cap,
+                )
+            })
         };
         if status == SiftStatus::Ok && wrote {
             status = unsafe { sift_pg_stringinfo_init_set(buf, out_ptr, out_len as i32, err) };

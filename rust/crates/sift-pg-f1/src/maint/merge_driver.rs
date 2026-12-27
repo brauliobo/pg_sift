@@ -9,7 +9,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
@@ -653,22 +653,19 @@ pub unsafe fn sift_rs_maint_wbuf_read_due_idx(
 pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
     index: *mut HostRel,
     out_due: &mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let (snap, segs, nsegs, _) = dir_read(index, false)?;
-        let mut rows = 0u64;
-        for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
-            if e.kind == SIFT_SEG_IMMUTABLE {
-                rows += e.ndocs;
-            }
+) -> Result<(), sift_host::SiftError> {
+    let (snap, segs, nsegs, _) = dir_read(index, false)?;
+    let mut rows = 0u64;
+    for e in unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) } {
+        if e.kind == SIFT_SEG_IMMUTABLE {
+            rows += e.ndocs;
         }
-        let res = buf_share_due(index, segs, nsegs, rows);
-        dir_free(snap);
-        let due = res?;
-        *out_due = due;
-        Ok(())
-    })
+    }
+    let res = buf_share_due(index, segs, nsegs, rows);
+    dir_free(snap);
+    let due = res?;
+    *out_due = due;
+    Ok(())
 }
 
 /// Rust driver for `sift_col_mostly_dead`.
@@ -679,13 +676,10 @@ pub unsafe fn sift_rs_maint_mostly_dead_idx(
     index: *mut HostRel,
     e: *const SiftSegEntry,
     out_dead: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let env = read_env(index)?;
-        let mcxt = unsafe { sift_cpg_mcxt_current() };
-        unsafe { sift_rs_maint_mostly_dead(index, e, mcxt, env.dead_pct, out_dead) }
-    })
+) -> Result<(), sift_host::SiftError> {
+    let env = read_env(index)?;
+    let mcxt = unsafe { sift_cpg_mcxt_current() };
+    unsafe { sift_rs_maint_mostly_dead(index, e, mcxt, env.dead_pct, out_dead) }
 }
 
 /// Rust driver for `maint_rewrite_due`.

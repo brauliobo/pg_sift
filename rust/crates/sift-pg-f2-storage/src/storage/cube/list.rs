@@ -235,29 +235,26 @@ pub unsafe fn sift_rs_slc_builder_finish(
     out_ptr: &mut *mut u8,
     out_len: &mut usize,
     out_cap: &mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if !wrote_out.is_null() {
-            // SAFETY: caller guarantees `wrote_out` is writable.
-            unsafe { *wrote_out = false };
-        }
-        if b.is_null() {
-            // SAFETY: caller guarantees `out_*` are writable.
-            unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
-            return Ok(());
-        }
-        // SAFETY: caller passes a valid `RsListCubeBuilder`.
-        let Some(bld) = (unsafe { (*b.cast::<RsListCubeBuilder>()).inner.take() }) else {
-            // SAFETY: caller guarantees `out_*` are writable.
-            unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
-            return Ok(());
-        };
-        let buf = bld.finish(Some(&CAbiHost))?;
-        // SAFETY: caller guarantees `wrote_out` and `out_*` are writable.
-        unsafe { export_opt_cube(buf, wrote_out, out_ptr, out_len, out_cap) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    if !wrote_out.is_null() {
+        // SAFETY: caller guarantees `wrote_out` is writable.
+        unsafe { *wrote_out = false };
+    }
+    if b.is_null() {
+        // SAFETY: caller guarantees `out_*` are writable.
+        unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
+        return Ok(());
+    }
+    // SAFETY: caller passes a valid `RsListCubeBuilder`.
+    let Some(bld) = (unsafe { (*b.cast::<RsListCubeBuilder>()).inner.take() }) else {
+        // SAFETY: caller guarantees `out_*` are writable.
+        unsafe { export_vec_buf(Vec::new(), out_ptr, out_len, out_cap) };
+        return Ok(());
+    };
+    let buf = bld.finish(Some(&CAbiHost))?;
+    // SAFETY: caller guarantees `wrote_out` and `out_*` are writable.
+    unsafe { export_opt_cube(buf, wrote_out, out_ptr, out_len, out_cap) };
+    Ok(())
 }
 
 unsafe fn export_opt_cube(

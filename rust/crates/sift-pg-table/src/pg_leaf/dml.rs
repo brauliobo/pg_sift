@@ -59,7 +59,7 @@ use crate::lock::tier1::{
 };
 use crate::pg_leaf::{
     CSiftF2PgIo, CSiftTblTidPool, SIFT_TBL_ROWS_PER_VBLOCK, c_op, d_op, hold_gbuf_try,
-    sift_f2_pg_gate, sift_f2_pg_rel_info, sift_f2_pg_ser_op_try, sift_f2_pg_slot_tid, tbl_extra,
+    sift_f2_pg_gate, sift_f2_pg_rel_info, sift_f2_pg_slot_tid, tbl_extra,
 };
 use crate::types::{CSiftF2Loc, CSiftF2Store, CStageBy, sift_tbl_vm_idle_leases};
 use sift_pg_base::abi::sift_types::CSiftCell;

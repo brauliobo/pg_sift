@@ -280,14 +280,15 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                 }
             }
             let _ = unsafe {
-                sift_rs_proj_mark_read_columns(
-                    lay_leaves.as_ptr(),
-                    layout.nlay,
-                    (*base_spec).parent,
-                    s0.i32s[1],
-                    want,
-                    ptr::null_mut(),
-                )
+                sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+                    sift_rs_proj_mark_read_columns(
+                        lay_leaves.as_ptr(),
+                        layout.nlay,
+                        (*base_spec).parent,
+                        s0.i32s[1],
+                        want,
+                    )
+                })
             };
             unsafe { sift_proj_cursor_columns(cur, want) };
         }
@@ -456,8 +457,8 @@ unsafe fn proj_read_open_inner(
             grows[g] = unsafe { (*dir.add(g)).nrows };
         }
         let mut dv_typed = ptr::null_mut();
-        let _: u32 = sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-            sift_r3_dv_read_stream(rel, d, grows.as_ptr(), output, &mut dv_typed, eb)
+        let _: u32 = sift_pg_base::guard::result_out(0, |output| unsafe {
+            sift_r3_dv_read_stream(rel, d, grows.as_ptr(), output, &mut dv_typed)
         })?;
         dv = dv_typed.cast();
     }
@@ -800,17 +801,18 @@ pub unsafe fn sift_r3_proj_load_whole_try(
             unsafe { sift_rs_granule_ints(&io.view, col, iv.as_mut_ptr(), nv.as_mut_ptr()) }?;
             unsafe { sift_rs_granule_tags(&io.view, col, tv.as_mut_ptr(), &mut ntags) }?;
             unsafe {
-                let _ = sift_rs_proj_window_rows(
-                    iv.as_ptr(),
-                    nv.as_ptr(),
-                    tv.as_ptr(),
-                    len,
-                    key_lo,
-                    key_hi,
-                    &mut r0,
-                    &mut r1,
-                    ptr::null_mut(),
-                );
+                let _ = sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+                    sift_rs_proj_window_rows(
+                        iv.as_ptr(),
+                        nv.as_ptr(),
+                        tv.as_ptr(),
+                        len,
+                        key_lo,
+                        key_hi,
+                        &mut r0,
+                        &mut r1,
+                    )
+                });
             }
         }
         let rb = unsafe { rowbuf_new_in_cx(gcx, spec)? };

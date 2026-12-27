@@ -142,27 +142,15 @@ unsafe fn chunk_filter_impl(
                         if t2.kind == COL_TEST_RANGE {
                             m.lo = t.lo.max(t2.lo);
                             m.hi = t.hi.min(t2.hi);
-                            check_status(filter_run_window_try(
-                                cu,
-                                (*p).col,
-                                &m,
-                                &c,
-                                sel,
-                                &mut window,
-                                err,
-                            ))?;
+                            check_status(sift_pg_base::guard::run_ffi(err, || {
+                                filter_run_window_try(cu, (*p).col, &m, &c, sel, &mut window)
+                            }))?;
                             *merged = window;
                         }
                     } else if ((*p).op as u32) == SIFT_COLOP_EQ {
-                        check_status(filter_run_window_try(
-                            cu,
-                            (*p).col,
-                            &m,
-                            &c,
-                            sel,
-                            &mut window,
-                            err,
-                        ))?;
+                        check_status(sift_pg_base::guard::run_ffi(err, || {
+                            filter_run_window_try(cu, (*p).col, &m, &c, sel, &mut window)
+                        }))?;
                     }
                 }
                 if !window {
@@ -218,7 +206,9 @@ pub(crate) unsafe fn filter_impl(
             }
             if sift_colw_is_wide_pred(def, pi) {
                 let mut kept = false;
-                check_status(sift_rs_colw_filter(unit, pi, sel, &mut kept, err))?;
+                check_status(sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_colw_filter(unit, pi, sel, &mut kept)
+                }))?;
                 if !kept {
                     return Ok(false);
                 }

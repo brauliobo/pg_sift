@@ -15,8 +15,7 @@ use crate::abi::bm::{
     sift_r3_sw_write_file, sift_sw_tell,
 };
 use crate::c_host::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write,
-    sift_host_mem_budget_bytes,
+    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_mem_budget_bytes,
 };
 use crate::common::{check_host_st, zero_si};
 use crate::core::f1_limit;
@@ -172,21 +171,21 @@ impl DictSpool {
                 unsafe { sift_host_buffile_create_temp(false, &mut self.file, eb) }
             })?;
             if !self.mem.is_empty() {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: writes buffered bytes to temp file.
-                    unsafe {
-                        sift_host_buffile_write(self.file, self.mem.as_ptr(), self.mem.len(), eb)
-                    }
-                })?;
+                unsafe {
+                    sift_pg_base::c_host::buffile_write(
+                        self.file,
+                        self.mem.as_ptr(),
+                        self.mem.len(),
+                    )
+                }?;
                 self.mem.clear();
             }
         }
         if !self.file.is_null() {
             if !data.is_empty() {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: writes `data` to temp file.
-                    unsafe { sift_host_buffile_write(self.file, data.as_ptr(), data.len(), eb) }
-                })?;
+                unsafe {
+                    sift_pg_base::c_host::buffile_write(self.file, data.as_ptr(), data.len())
+                }?;
             }
         } else {
             self.mem.extend_from_slice(data);
@@ -207,10 +206,7 @@ impl DictSpool {
             check_host_st(st, &eb)?;
         } else if !self.mem.is_empty() {
             // SAFETY: writes buffered bytes to `sw`.
-            let st =
-                // SAFETY: pointers and bounds validated by segment writer invariants.
-                unsafe { sift_r3_sw_write(sw, self.mem.as_ptr().cast(), self.mem.len(), &mut eb) };
-            check_host_st(st, &eb)?;
+            unsafe { sift_r3_sw_write(sw, self.mem.as_ptr().cast(), self.mem.len()) }?;
         }
         Ok(())
     }
@@ -337,10 +333,7 @@ pub(crate) unsafe fn segw_write_dicts(
     unsafe { host_free(one.data.cast()) };
     loop_res?;
 
-    crate::guard::host_try(|eb| {
-        // SAFETY: writes dictionary offset directory and flushes spool to `w.sw`.
-        unsafe { sift_r3_sw_write(w.sw, offs.as_ptr().cast(), offs.len(), eb) }
-    })?;
+    unsafe { sift_r3_sw_write(w.sw, offs.as_ptr().cast(), offs.len()) }?;
     // SAFETY: flushes spool to `w.sw`.
     unsafe { spool.flush(w.sw) }?;
     // SAFETY: pads and writes point directories + global orders.

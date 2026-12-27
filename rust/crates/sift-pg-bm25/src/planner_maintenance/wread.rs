@@ -6,7 +6,7 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
 use sift_bm25::wbuf_read::{SIFT_WBUF_WIDE_WORDS, wbuf_collect_page_docs, wbuf_verify_page};
@@ -501,28 +501,22 @@ pub(crate) unsafe fn wbuf_open_st(
     filter: Option<SiftWbufPageFilter>,
     arg: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let r = wbuf_open(index, unsafe { &*entry }, mcxt, filter, arg)?;
-        unsafe { *out = r.cast() };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let r = wbuf_open(index, unsafe { &*entry }, mcxt, filter, arg)?;
+    unsafe { *out = r.cast() };
+    Ok(())
 }
 
 pub(crate) unsafe fn wbuf_next_st(
     r: *mut c_void,
     doc: *mut CSiftWbufDoc,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let got = wbuf_next(unsafe { &mut *r.cast::<RsPgWbufReader>() }, unsafe {
-            &mut *doc
-        })?;
-        unsafe { *out = got };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let got = wbuf_next(unsafe { &mut *r.cast::<RsPgWbufReader>() }, unsafe {
+        &mut *doc
+    })?;
+    unsafe { *out = got };
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -534,26 +528,23 @@ pub(crate) unsafe fn wbuf_finish_st(
     fsum: *mut u64,
     ndocs: *mut u64,
     sum_dl: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let rr = unsafe { &mut *r.cast::<RsPgWbufReader>() };
-        if note_walked {
-            wbuf_note_walked(rr)?;
+) -> Result<(), sift_host::SiftError> {
+    let rr = unsafe { &mut *r.cast::<RsPgWbufReader>() };
+    if note_walked {
+        wbuf_note_walked(rr)?;
+    }
+    if fields {
+        unsafe { wbuf_skipped_fields(rr, fdocs, fsum) };
+    }
+    let (nd, dl) = wbuf_totals(rr);
+    unsafe {
+        if !ndocs.is_null() {
+            *ndocs = nd;
         }
-        if fields {
-            unsafe { wbuf_skipped_fields(rr, fdocs, fsum) };
+        if !sum_dl.is_null() {
+            *sum_dl = dl;
         }
-        let (nd, dl) = wbuf_totals(rr);
-        unsafe {
-            if !ndocs.is_null() {
-                *ndocs = nd;
-            }
-            if !sum_dl.is_null() {
-                *sum_dl = dl;
-            }
-            wbuf_close(r.cast());
-        }
-        Ok(())
-    })
+        wbuf_close(r.cast());
+    }
+    Ok(())
 }

@@ -193,7 +193,7 @@ pub(crate) unsafe fn sift_r3_gpw_range_zone_join_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_range_zone_join`.
-    unsafe { sift_rs_range_zone_join(buf, rel, part, goff, err) }
+    unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_range_zone_join(buf, rel, part, goff)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_preagg_join_try(
@@ -219,7 +219,11 @@ pub(crate) unsafe fn sift_r3_gpw_marks_join_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_f2_marks_join`.
-    unsafe { sift_rs_f2_marks_join(rel, src, n, secs.cast(), nsec, ext_flags, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2_marks_join(rel, src, n, secs.cast(), nsec, ext_flags)
+        })
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_write_version_try(
@@ -228,7 +232,7 @@ pub(crate) unsafe fn sift_r3_gpw_write_version_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_write_version`.
-    unsafe { sift_r3_part_write_version(rel, 0, out, err) }
+    unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_part_write_version(rel, 0, out)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_granule_encode_buf_try(
@@ -277,7 +281,7 @@ pub(crate) unsafe fn sift_r3_gpw_part_write_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_r3_part_write`.
-    unsafe { sift_r3_part_write(rel, pin, out, err) }
+    unsafe { sift_pg_base::guard::run_ffi(err, || sift_r3_part_write(rel, pin, out)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gpw_part_in_memory_try(

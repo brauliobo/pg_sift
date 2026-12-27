@@ -381,15 +381,9 @@ pub(crate) unsafe fn sift_colp_build_impl(
     if gapn > 0 {
         check_host_st(
             unsafe {
-                sift_rs_f1_alloc_extent(
-                    index,
-                    gapn,
-                    SIFT_PT_FREE,
-                    0,
-                    ptr::null_mut(),
-                    &mut gap,
-                    &mut eb,
-                )
+                sift_pg_base::guard::run_ffi(&mut eb, || {
+                    sift_rs_f1_alloc_extent(index, gapn, SIFT_PT_FREE, 0, ptr::null_mut(), &mut gap)
+                })
             },
             &eb,
         )?;

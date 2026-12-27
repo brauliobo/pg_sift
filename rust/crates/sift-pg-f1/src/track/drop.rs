@@ -205,13 +205,10 @@ pub unsafe fn sift_rs_col_track_orphan_fired() -> Result<(), SiftError> {
 pub unsafe fn sift_rs_col_track_clean_orphans(
     heapoid: u32,
     out_clean: &mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let clean = clean_orphans_impl(heapoid)?;
-        *out_clean = clean;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let clean = clean_orphans_impl(heapoid)?;
+    *out_clean = clean;
+    Ok(())
 }
 
 /// # Safety

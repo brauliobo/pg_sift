@@ -576,6 +576,7 @@ dependencies = [
  "sift-f2-manifest",
  "sift-f2-part",
  "sift-f2-preagg",
+ "sift-host",
  "sift-pg-agg-abi",
  "sift-pg-agg-exec",
  "sift-pg-agg-plan",

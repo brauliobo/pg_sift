@@ -166,129 +166,125 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
     v: *const c_void,
     g: u32,
     rows: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `v` points to a valid `SiftGranuleView` whose `hdr` is non-null.
-        let vhdr = unsafe { (*v.cast::<CGranuleView>()).hdr };
-        // SAFETY: `vhdr` points to a valid `SiftGranuleHeader`.
-        let nrows = u32::from(unsafe { (*vhdr).nrows });
-        let nw = (nrows as usize).div_ceil(64);
-        // SAFETY: checks whether any row bit is set.
-        if unsafe { slice::from_raw_parts(rows, nw) }
-            .iter()
-            .all(|&w| w == 0)
-        {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `v` points to a valid `SiftGranuleView` whose `hdr` is non-null.
+    let vhdr = unsafe { (*v.cast::<CGranuleView>()).hdr };
+    // SAFETY: `vhdr` points to a valid `SiftGranuleHeader`.
+    let nrows = u32::from(unsafe { (*vhdr).nrows });
+    let nw = (nrows as usize).div_ceil(64);
+    // SAFETY: checks whether any row bit is set.
+    if unsafe { slice::from_raw_parts(rows, nw) }
+        .iter()
+        .all(|&w| w == 0)
+    {
+        return Ok(());
+    }
+    // SAFETY: `pr` and `lg` point to valid C structs.
+    let (prr, lgr) = unsafe {
+        (
+            &*pr.cast::<CSiftF2PullPrune>(),
+            &mut *lg.cast::<CSiftLazyGranule>(),
+        )
+    };
+    let cf = if !prr.part_cf.is_null() {
+        prr.part_cf.cast_const()
+    } else {
+        prr.cf.cast_const()
+    };
+    let npred = prr.npred;
+    let pred = prr.pred;
+    let cf_ok = prr.cf_ok;
+    let index = prr.index;
+    let lg_nchunks = lgr.nchunks;
+    let lg_loaded = lgr.loaded;
+    // SAFETY: flexible `SiftChunkRef chunks[]` starts immediately after `SiftGranuleHeader`.
+    let chunk_refs = unsafe { vhdr.add(1) }.cast::<CChunkRef>();
+
+    let mut ord: Vec<(usize, u32)> = Vec::with_capacity(npred.max(0) as usize);
+    for (k, pk) in unsafe { sift_pg_base::guard::opt_slice(pred, npred.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
+        let ch = pk.col + 1;
+        let exc = pr_has_exc(prr, g, pk.col, pk.op == (SIFT_COLOP_KEY_EXISTS as i32));
+        let mut pred_all = false;
+        let mut peb = SiftErrBuf::zeroed();
+        // SAFETY: checks whether predicate k is already satisfied on all rows.
+        let pst =
+            unsafe { sift_rs_f2_pull_prune_pred_all(pr, g, k as c_int, &mut pred_all, &mut peb) };
+        if pst != SiftStatus::Ok {
+            return Err(err_from_buf(pst, &peb));
         }
-        // SAFETY: `pr` and `lg` point to valid C structs.
-        let (prr, lgr) = unsafe {
-            (
-                &*pr.cast::<CSiftF2PullPrune>(),
-                &mut *lg.cast::<CSiftLazyGranule>(),
-            )
-        };
-        let cf = if !prr.part_cf.is_null() {
-            prr.part_cf.cast_const()
+        // SAFETY: `k < npred` and `ch < lg_nchunks` checked.
+        if !unsafe { *cf_ok.add(k) } || exc || (ch as u32) >= lg_nchunks || pred_all {
+            continue;
+        }
+        // SAFETY: `ch < lg_nchunks`.
+        let len = if unsafe { *lg_loaded.add(ch as usize) } {
+            0
         } else {
-            prr.cf.cast_const()
+            // SAFETY: `ch < lg_nchunks`, `chunk_refs` is 8-byte aligned after 16-byte header.
+            unsafe { ptr::read_unaligned(chunk_refs.add(ch as usize)).len }
         };
-        let npred = prr.npred;
-        let pred = prr.pred;
-        let cf_ok = prr.cf_ok;
-        let index = prr.index;
-        let lg_nchunks = lgr.nchunks;
-        let lg_loaded = lgr.loaded;
-        // SAFETY: flexible `SiftChunkRef chunks[]` starts immediately after `SiftGranuleHeader`.
-        let chunk_refs = unsafe { vhdr.add(1) }.cast::<CChunkRef>();
+        ord.push((k, len));
+    }
+    ord.sort_by_key(|&(_, len)| len);
 
-        let mut ord: Vec<(usize, u32)> = Vec::with_capacity(npred.max(0) as usize);
-        for (k, pk) in unsafe { sift_pg_base::guard::opt_slice(pred, npred.max(0) as usize) }
-            .iter()
-            .enumerate()
-        {
-            let ch = pk.col + 1;
-            let exc = pr_has_exc(prr, g, pk.col, pk.op == (SIFT_COLOP_KEY_EXISTS as i32));
-            let mut pred_all = false;
-            let mut peb = SiftErrBuf::zeroed();
-            // SAFETY: checks whether predicate k is already satisfied on all rows.
-            let pst = unsafe {
-                sift_rs_f2_pull_prune_pred_all(pr, g, k as c_int, &mut pred_all, &mut peb)
-            };
-            if pst != SiftStatus::Ok {
-                return Err(err_from_buf(pst, &peb));
-            }
-            // SAFETY: `k < npred` and `ch < lg_nchunks` checked.
-            if !unsafe { *cf_ok.add(k) } || exc || (ch as u32) >= lg_nchunks || pred_all {
-                continue;
-            }
-            // SAFETY: `ch < lg_nchunks`.
-            let len = if unsafe { *lg_loaded.add(ch as usize) } {
-                0
-            } else {
-                // SAFETY: `ch < lg_nchunks`, `chunk_refs` is 8-byte aligned after 16-byte header.
-                unsafe { ptr::read_unaligned(chunk_refs.add(ch as usize)).len }
-            };
-            ord.push((k, len));
-        }
-        ord.sort_by_key(|&(_, len)| len);
-
-        let mut mask = [0u64; SIFT_CFILT_WORDS + 2];
-        let mut alive = true;
-        for (k, _) in ord {
-            // SAFETY: `k < npred`.
-            let ch = unsafe { (*pred.add(k)).col } + 1;
-            // SAFETY: `ch < lg_nchunks`.
-            let is_loaded = unsafe { *lg_loaded.add(ch as usize) };
-            if !is_loaded {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: loads chunk under SIFT_HOST_TRY.
-                    unsafe { sift_f2d_lazy_granule_load_try(index, lg, &ch, 1, eb) }
-                })?;
-            }
-            // SAFETY: `ch < lg_nchunks`.
-            if !unsafe { *lg_loaded.add(ch as usize) } {
-                continue;
-            }
-            let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-                // SAFETY: filters compressed chunk under SIFT_HOST_TRY.
-                unsafe {
-                    sift_f2d_granule_filter_live_try(
-                        v,
-                        cf.add(k).cast::<c_void>(),
-                        rows,
-                        mask.as_mut_ptr(),
-                        output,
-                        eb,
-                    )
-                }
+    let mut mask = [0u64; SIFT_CFILT_WORDS + 2];
+    let mut alive = true;
+    for (k, _) in ord {
+        // SAFETY: `k < npred`.
+        let ch = unsafe { (*pred.add(k)).col } + 1;
+        // SAFETY: `ch < lg_nchunks`.
+        let is_loaded = unsafe { *lg_loaded.add(ch as usize) };
+        if !is_loaded {
+            crate::guard::host_try(|eb| {
+                // SAFETY: loads chunk under SIFT_HOST_TRY.
+                unsafe { sift_f2d_lazy_granule_load_try(index, lg, &ch, 1, eb) }
             })?;
-            if res == SIFT_CFILT_ALL_FALSE {
-                // SAFETY: zeroes `rows`.
-                unsafe { ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS) };
-                alive = false;
-                break;
+        }
+        // SAFETY: `ch < lg_nchunks`.
+        if !unsafe { *lg_loaded.add(ch as usize) } {
+            continue;
+        }
+        let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
+            // SAFETY: filters compressed chunk under SIFT_HOST_TRY.
+            unsafe {
+                sift_f2d_granule_filter_live_try(
+                    v,
+                    cf.add(k).cast::<c_void>(),
+                    rows,
+                    mask.as_mut_ptr(),
+                    output,
+                    eb,
+                )
             }
-            if res == SIFT_CFILT_BITS
+        })?;
+        if res == SIFT_CFILT_ALL_FALSE {
+            // SAFETY: zeroes `rows`.
+            unsafe { ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS) };
+            alive = false;
+            break;
+        }
+        if res == SIFT_CFILT_BITS
                 // SAFETY: intersects `rows` with `mask`.
                 && unsafe { sift_f2d_mask_and_gran(rows, rows, mask.as_ptr(), nrows as u16) } == 0
-            {
-                alive = false;
+        {
+            alive = false;
+            break;
+        }
+    }
+    if alive {
+        let nzt = prr.nzone_tests;
+        let zt = prr.zone_tests;
+        for z in 0..(nzt.max(0) as usize) {
+            // SAFETY: `z < nzt`.
+            if !unsafe { prune_rows_zone(prr, &*zt.add(z), lgr, v, g, rows, nrows)? } {
                 break;
             }
         }
-        if alive {
-            let nzt = prr.nzone_tests;
-            let zt = prr.zone_tests;
-            for z in 0..(nzt.max(0) as usize) {
-                // SAFETY: `z < nzt`.
-                if !unsafe { prune_rows_zone(prr, &*zt.add(z), lgr, v, g, rows, nrows)? } {
-                    break;
-                }
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -393,28 +389,25 @@ pub unsafe fn sift_rs_f2_pull_prune_all(
     pr: *const c_void,
     g: u32,
     all_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
-        let prr = unsafe { &*pr.cast::<CSiftF2PullPrune>() };
-        if prr.nzone_tests > 0 {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
+    let prr = unsafe { &*pr.cast::<CSiftF2PullPrune>() };
+    if prr.nzone_tests > 0 {
+        *all_out = false;
+        return Ok(());
+    }
+    for k in 0..prr.npred {
+        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
+            // SAFETY: checks predicate `k`.
+            unsafe { sift_rs_f2_pull_prune_pred_all(pr, g, k, output, eb) }
+        })?;
+        if !ok {
             *all_out = false;
             return Ok(());
         }
-        for k in 0..prr.npred {
-            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                // SAFETY: checks predicate `k`.
-                unsafe { sift_rs_f2_pull_prune_pred_all(pr, g, k, output, eb) }
-            })?;
-            if !ok {
-                *all_out = false;
-                return Ok(());
-            }
-        }
-        *all_out = true;
-        Ok(())
-    })
+    }
+    *all_out = true;
+    Ok(())
 }
 
 pub unsafe fn sift_rs_f2_pull_prune_elems(
@@ -423,39 +416,36 @@ pub unsafe fn sift_rs_f2_pull_prune_elems(
     g: u32,
     n_elems: u32,
     verdict_out: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
-        let prr = unsafe { &*pr.cast::<CSiftF2PullPrune>() };
-        // SAFETY: checks element zones.
-        if unsafe { super::open::zones_rule_out(prr, prr.npred, prr.nelem, g, n_elems)? } {
-            *verdict_out = SIFT_F2_ELEMS_NONE_ZONE;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `pr` points to a valid `SiftF2PullPrune`.
+    let prr = unsafe { &*pr.cast::<CSiftF2PullPrune>() };
+    // SAFETY: checks element zones.
+    if unsafe { super::open::zones_rule_out(prr, prr.npred, prr.nelem, g, n_elems)? } {
+        *verdict_out = SIFT_F2_ELEMS_NONE_ZONE;
+        return Ok(());
+    }
+    let elem = prr.elem;
+    let edn = prr.elem_dict_none;
+    // SAFETY: `v` points to a valid `SiftGranuleView` whose `hdr` is non-null.
+    let vhdr = unsafe { (*v.cast::<CGranuleView>()).hdr };
+    // SAFETY: flexible `SiftChunkRef chunks[]` follows `SiftGranuleHeader`.
+    let chunk_refs = unsafe { vhdr.add(1) }.cast::<CChunkRef>();
+    for k in 0..(prr.nelem.max(0) as usize) {
+        // SAFETY: `k < prr.nelem`.
+        let leaf = unsafe { (*elem.add(k)).col };
+        // SAFETY: `leaf + 1` indexes `chunk_refs`.
+        let cref = unsafe { ptr::read_unaligned(chunk_refs.add((leaf + 1) as usize)) };
+        // SAFETY: `k < prr.nelem`.
+        if unsafe { *edn.add(k) }
+            && (cref.enc & SIFT_ENC_PART_DICT) != 0
+            && (cref.flags & SIFT_CHUNK_HAS_OVERFLOW) == 0
+            && !pr_has_exc(prr, g, leaf, true)
+        {
+            *verdict_out = SIFT_F2_ELEMS_NONE_DICT as i32;
             return Ok(());
         }
-        let elem = prr.elem;
-        let edn = prr.elem_dict_none;
-        // SAFETY: `v` points to a valid `SiftGranuleView` whose `hdr` is non-null.
-        let vhdr = unsafe { (*v.cast::<CGranuleView>()).hdr };
-        // SAFETY: flexible `SiftChunkRef chunks[]` follows `SiftGranuleHeader`.
-        let chunk_refs = unsafe { vhdr.add(1) }.cast::<CChunkRef>();
-        for k in 0..(prr.nelem.max(0) as usize) {
-            // SAFETY: `k < prr.nelem`.
-            let leaf = unsafe { (*elem.add(k)).col };
-            // SAFETY: `leaf + 1` indexes `chunk_refs`.
-            let cref = unsafe { ptr::read_unaligned(chunk_refs.add((leaf + 1) as usize)) };
-            // SAFETY: `k < prr.nelem`.
-            if unsafe { *edn.add(k) }
-                && (cref.enc & SIFT_ENC_PART_DICT) != 0
-                && (cref.flags & SIFT_CHUNK_HAS_OVERFLOW) == 0
-                && !pr_has_exc(prr, g, leaf, true)
-            {
-                *verdict_out = SIFT_F2_ELEMS_NONE_DICT as i32;
-                return Ok(());
-            }
-        }
-        *verdict_out = SIFT_F2_ELEMS_MAYBE as i32;
-        let _ = pg_free;
-        Ok(())
-    })
+    }
+    *verdict_out = SIFT_F2_ELEMS_MAYBE as i32;
+    let _ = pg_free;
+    Ok(())
 }

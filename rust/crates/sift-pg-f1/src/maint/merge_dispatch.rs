@@ -12,9 +12,7 @@ use crate::col::pg_prim::{
 use crate::keycols::report::{sift_rs_col_auto_keys_merge, sift_rs_col_auto_keys_report};
 use crate::keycols::{sift_rs_col_auto_redecide, sift_rs_col_redecide_busy};
 
-use crate::leaf::segment_callbacks::{
-    sift_r3_dir_copy, sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
-};
+use crate::leaf::segment_callbacks::{sift_r3_dir_copy, sift_r3_dir_segs, sift_r3_mem_init_sub};
 use crate::maint::maintenance_hooks::maint_use_partitions_rs;
 use crate::order::streams::sift_rs_colk_recorded;
 use crate::seg::seg_core_exports::sift_rs_col_dir_read;
@@ -150,7 +148,7 @@ pub(super) fn rewrite_stats(
     Ok(result)
 }
 pub(super) fn assert_memory(tracker: Ptr) -> Result<(), SiftError> {
-    host_try(|eb| unsafe { sift_r3_mem_assert_within(tracker.cast(), eb) })
+    unsafe { crate::leaf::segment_callbacks::mem_assert_within(tracker.cast()) }
 }
 pub(super) fn segment_context() -> Result<Ptr, SiftError> {
     let mut result = ptr::null_mut();
@@ -287,7 +285,7 @@ pub(super) fn begin_step() -> Result<BeginStepResult, SiftError> {
 pub(super) fn redecide(index: *mut HostRel, busy: bool) -> Result<bool, SiftError> {
     sift_pg_base::guard::host_out(bool::default(), |output, eb| {
         if busy {
-            unsafe { sift_rs_col_redecide_busy(index, output, eb) }
+            unsafe { sift_pg_base::guard::run_ffi(eb, || sift_rs_col_redecide_busy(index, output)) }
         } else {
             unsafe { sift_rs_col_auto_redecide(index, eb) }
         }

@@ -475,8 +475,8 @@ pub unsafe extern "C" fn sift_col_hear_defer_swap(origin: u32, copy: *mut c_void
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_track_deaf(heap: *mut HostRel) -> *const c_char {
     unsafe {
-        pg_rs_call_out(heap, ptr::null(), |out, eb| {
-            sift_rs_col_track_deaf(heap, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(heap, ptr::null(), |out| {
+            sift_rs_col_track_deaf(heap, out)
         })
     }
 }

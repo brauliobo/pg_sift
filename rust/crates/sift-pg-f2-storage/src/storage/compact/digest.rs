@@ -217,10 +217,10 @@ pub unsafe fn sift_rs_col_lineage_write_allowed(
         unsafe { *ok_out = false };
         return Ok(());
     }
-    let mut minor = 0u16;
-    crate::guard::host_try(|eb| {
+
+    let minor = sift_pg_base::guard::host_out(0u16, |minor, eb| {
         // SAFETY: reads meta minor version under SIFT_HOST_TRY.
-        unsafe { sift_f2d_meta_resolve_minor_try(rel, &mut minor, eb) }
+        unsafe { sift_f2d_meta_resolve_minor_try(rel, minor, eb) }
     })?;
     // SAFETY: `ok_out` is writable.
     unsafe { *ok_out = minor >= SIFT_F2_FMT_2_4 };
@@ -257,10 +257,10 @@ pub unsafe fn sift_rs_col_digest_cols(
     if cols.is_null() || ncols <= 0 {
         return Ok(());
     }
-    let mut store: *const c_void = ptr::null();
-    crate::guard::host_try(|eb| {
+
+    let store: *const c_void = sift_pg_base::guard::host_out(ptr::null(), |store, eb| {
         // SAFETY: opens F2 store under SIFT_HOST_TRY.
-        unsafe { sift_f2d_store_open_try(rel, &mut store, eb) }
+        unsafe { sift_f2d_store_open_try(rel, store, eb) }
     })?;
     if store.is_null() {
         return Ok(());

@@ -176,8 +176,8 @@ pub unsafe extern "C" fn sift_part_write(
 ) -> crate::f2::storage::abi::base::CPartDesc {
     // SAFETY: `CPartDesc` is POD; `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        pg_rs_call_out(rel, core::mem::zeroed(), |d, eb| {
-            super::format_exports::sift_r3_part_write(rel, input, d, eb)
+        sift_pg_base::pg::frame::pg_result_out(rel, core::mem::zeroed(), |d| {
+            super::format_exports::sift_r3_part_write(rel, input, d)
         })
     }
 }

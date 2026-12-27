@@ -229,21 +229,22 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                         let no_hz = tc != 0;
                         let mut want_probe = false;
                         let st = unsafe {
-                            crate::conn::conn_driver::sift_rs_conn_fill_one(
-                                index.cast(),
-                                mcxt,
-                                rows,
-                                parent,
-                                pindex,
-                                snap,
-                                key,
-                                parent_rows,
-                                no_hz,
-                                &mut fc.stamp,
-                                &mut fc.keys,
-                                &mut want_probe,
-                                err,
-                            )
+                            sift_pg_base::guard::run_ffi(err, || {
+                                crate::conn::conn_driver::sift_rs_conn_fill_one(
+                                    index.cast(),
+                                    mcxt,
+                                    rows,
+                                    parent,
+                                    pindex,
+                                    snap,
+                                    key,
+                                    parent_rows,
+                                    no_hz,
+                                    &mut fc.stamp,
+                                    &mut fc.keys,
+                                    &mut want_probe,
+                                )
+                            })
                         };
                         if st != SiftStatus::Ok {
                             out_st = st;
@@ -356,20 +357,21 @@ pub(crate) unsafe fn conn_stale_rs(
     unsafe {
         let sr = &*s;
         let segr = &*seg;
-        crate::conn::conn_driver::sift_rs_conn_stale_check(
-            sr.n,
-            sr.heap.as_ptr(),
-            sr.index.as_ptr(),
-            sr.snap,
-            sr.vouches.as_ptr(),
-            sr.lineage.as_ptr(),
-            sr.horizon.as_ptr(),
-            sr.rows.as_ptr(),
-            segr.nconn,
-            segr.conn.as_ptr(),
-            out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::conn::conn_driver::sift_rs_conn_stale_check(
+                sr.n,
+                sr.heap.as_ptr(),
+                sr.index.as_ptr(),
+                sr.snap,
+                sr.vouches.as_ptr(),
+                sr.lineage.as_ptr(),
+                sr.horizon.as_ptr(),
+                sr.rows.as_ptr(),
+                segr.nconn,
+                segr.conn.as_ptr(),
+                out,
+            )
+        })
     }
 }
 

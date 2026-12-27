@@ -38,7 +38,6 @@ use crate::f2::manifest::pg_io::{
     PgXlog, XLOG_PAGE_LIMIT, pg_call_res, rel_nblocks, sift_f2_pg_buf_unlock_release,
     sift_f2_pg_now_us, sift_f2_pg_run_cb_try, sift_f2_pg_xlog_register_try,
 };
-use crate::guard::host_try;
 
 /* ---- List operations (formerly core/f2/fsm/lists.c) ---- */
 
@@ -67,9 +66,7 @@ pub(crate) unsafe fn push_class_in_inner(
             };
             if (nentries as usize) < SIFT_FSM_PAGE_CAP {
                 let raw_hbuf = hbuf.buf;
-                let res = host_try(|eb| unsafe {
-                    sift_f2_pg_xlog_register_try(x, raw_hbuf, 0, &mut page, eb)
-                });
+                let res = unsafe { sift_f2_pg_xlog_register_try(x, raw_hbuf, 0, &mut page) };
                 if res.is_ok() {
                     let _ = hbuf.into_raw();
                 }
@@ -95,9 +92,8 @@ pub(crate) unsafe fn push_class_in_inner(
         }
         let buf = PgBuf::new_blk(rel, blk)?;
         let raw_buf = buf.buf;
-        let r = host_try(|eb| unsafe {
-            sift_f2_pg_xlog_register_try(x, raw_buf, GENERIC_XLOG_FULL_IMAGE, &mut page, eb)
-        });
+        let r =
+            unsafe { sift_f2_pg_xlog_register_try(x, raw_buf, GENERIC_XLOG_FULL_IMAGE, &mut page) };
         if r.is_ok() {
             let _ = buf.into_raw();
         }
@@ -365,7 +361,7 @@ unsafe fn lock_and_register_chain_page(
     let buf = chain_read_buf_inner(rel, owner, BUFFER_LOCK_EXCLUSIVE)?;
     let mut out_p = ptr::null_mut();
     let raw_buf = buf.buf;
-    let r = host_try(|eb| unsafe { sift_f2_pg_xlog_register_try(x, raw_buf, 0, &mut out_p, eb) });
+    let r = unsafe { sift_f2_pg_xlog_register_try(x, raw_buf, 0, &mut out_p) };
     if r.is_ok() {
         let _ = buf.into_raw();
     }

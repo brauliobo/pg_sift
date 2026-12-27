@@ -559,66 +559,63 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
     mut uhi: u32,
     setcut: *mut u64,
     sets: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: loads zone arrays for leaf `col`.
-        let z = unsafe { &*zone_arrays_impl(seg, col)? };
-        // SAFETY: `seg` and `t` are valid.
-        let nsb = unsafe { (*seg).nsb };
-        // SAFETY: `t` is valid and properly aligned per caller contract.
-        let tr = unsafe { &*t };
-        uhi = uhi.min(nsb);
-        if ulo >= uhi {
-            return Ok(());
-        }
-        let lo = (ulo / 64) * 64;
-        let hi = nsb.min(uhi.div_ceil(64) * 64);
-        let w0 = (lo / 64) as usize;
-        let w1 = (hi as usize).div_ceil(64);
-        if !z.wmin.is_null() && (tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_SET) {
-            for w in w0..w1 {
-                // SAFETY: `w < nw` in `keep` and `z.wmin/wmax/wbad`.
-                unsafe {
-                    if *keep.add(w) != 0
-                        && ((*z.wbad.add(w / 64) >> (w % 64)) & 1) == 0
-                        && (*z.wmax.add(w) < tr.lo || *z.wmin.add(w) > tr.hi)
-                    {
-                        *keep.add(w) = 0;
-                    }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: loads zone arrays for leaf `col`.
+    let z = unsafe { &*zone_arrays_impl(seg, col)? };
+    // SAFETY: `seg` and `t` are valid.
+    let nsb = unsafe { (*seg).nsb };
+    // SAFETY: `t` is valid and properly aligned per caller contract.
+    let tr = unsafe { &*t };
+    uhi = uhi.min(nsb);
+    if ulo >= uhi {
+        return Ok(());
+    }
+    let lo = (ulo / 64) * 64;
+    let hi = nsb.min(uhi.div_ceil(64) * 64);
+    let w0 = (lo / 64) as usize;
+    let w1 = (hi as usize).div_ceil(64);
+    if !z.wmin.is_null() && (tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_SET) {
+        for w in w0..w1 {
+            // SAFETY: `w < nw` in `keep` and `z.wmin/wmax/wbad`.
+            unsafe {
+                if *keep.add(w) != 0
+                    && ((*z.wbad.add(w / 64) >> (w % 64)) & 1) == 0
+                    && (*z.wmax.add(w) < tr.lo || *z.wmin.add(w) > tr.hi)
+                {
+                    *keep.add(w) = 0;
                 }
             }
         }
-        let mut w = w0;
-        while w < w1 {
-            // SAFETY: `w < w1`.
-            if unsafe { *keep.add(w) } == 0 && tr.kind != COL_TEST_NONE {
-                w += 1;
-                continue;
-            }
-            let mut e = w + 1;
-            // SAFETY: `keep.add` is valid and within bounds per caller contract.
-            while e < w1 && (unsafe { *keep.add(e) } != 0 || tr.kind == COL_TEST_NONE) {
-                e += 1;
-            }
-            // SAFETY: prunes run `[w * 64, min(nsb, e * 64))`.
-            unsafe {
-                prune_words(
-                    seg,
-                    col,
-                    tr,
-                    keep,
-                    ulo,
-                    uhi,
-                    setcut,
-                    z,
-                    (w as u32) * 64,
-                    nsb.min((e as u32) * 64),
-                    sets,
-                )?;
-            }
-            w = e;
+    }
+    let mut w = w0;
+    while w < w1 {
+        // SAFETY: `w < w1`.
+        if unsafe { *keep.add(w) } == 0 && tr.kind != COL_TEST_NONE {
+            w += 1;
+            continue;
         }
-        Ok(())
-    })
+        let mut e = w + 1;
+        // SAFETY: `keep.add` is valid and within bounds per caller contract.
+        while e < w1 && (unsafe { *keep.add(e) } != 0 || tr.kind == COL_TEST_NONE) {
+            e += 1;
+        }
+        // SAFETY: prunes run `[w * 64, min(nsb, e * 64))`.
+        unsafe {
+            prune_words(
+                seg,
+                col,
+                tr,
+                keep,
+                ulo,
+                uhi,
+                setcut,
+                z,
+                (w as u32) * 64,
+                nsb.min((e as u32) * 64),
+                sets,
+            )?;
+        }
+        w = e;
+    }
+    Ok(())
 }

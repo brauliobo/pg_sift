@@ -15,8 +15,7 @@ use sift_host::SiftError;
 use super::{MAX_ALLOC_SIZE, host_pfree};
 use crate::c_host::{
     sift_host_alloc, sift_host_buffile_close, sift_host_buffile_create_temp,
-    sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_buffile_write,
-    sift_host_realloc,
+    sift_host_buffile_read_exact, sift_host_buffile_write, sift_host_realloc,
 };
 
 const FAN_IN: usize = 8;
@@ -68,10 +67,7 @@ fn seek_row(file: *mut HostBufFile, row: u64) -> Result<(), SiftError> {
     let byte_off = row * (size_of::<CSiftScopeMemberKey>() as u64);
     let fileno = (byte_off / (1u64 << 30)) as i32;
     let offset = (byte_off % (1u64 << 30)) as i64;
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded `BufFileSeek` inside `SIFT_HOST_TRY`.
-        unsafe { sift_host_buffile_seek(file, fileno, offset, 0, eb) }
-    })
+    unsafe { sift_pg_base::c_host::buffile_seek(file, fileno, offset, 0) }
 }
 
 fn rw_rows(

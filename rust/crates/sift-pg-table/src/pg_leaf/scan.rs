@@ -56,7 +56,7 @@ use crate::host::{
 };
 use crate::pg_leaf::{
     CSiftF2PgIo, SIFT_TBL_ROWS_PER_VBLOCK, c_op, d_op, hold_gbuf_try, hold_pin_try,
-    sift_f2_pg_ser_op_try, sift_f2_pg_slot_tid, sift_f2_pg_snap_info,
+    sift_f2_pg_slot_tid, sift_f2_pg_snap_info,
 };
 use crate::types::{
     CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView,
@@ -381,7 +381,7 @@ pub unsafe fn sc_set_snapshot_try(
         },
     )?;
     unsafe { sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut s.vis).cast(), s.rel, sn) };
-    host_try(|eb| unsafe { sift_f2_pg_ser_op_try(s.rel, sn, 0, 2, ptr::null_mut(), eb) })
+    unsafe { crate::pg_leaf::serializable_check(s.rel, sn, 0, 2) }
 }
 
 pub unsafe fn sc_validate_window_try(

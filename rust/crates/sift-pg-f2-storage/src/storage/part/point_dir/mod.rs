@@ -25,7 +25,6 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::{CSiftColIn, CSiftColSchema, CSiftRows};
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
-use crate::ffi_guard;
 
 const POINT_POOL: usize = 6;
 

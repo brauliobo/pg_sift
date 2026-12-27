@@ -442,12 +442,13 @@ unsafe fn fast_flip_write(
     cth.hot_hdr_crc = crc32c(&hraw);
     let mut hlz4: StringInfoDataC = unsafe { core::mem::zeroed() };
     crate::check_status(unsafe {
-        sift_rs_f2b_lz4_pack(
-            hraw.as_ptr(),
-            u64::from(r.hdr.hot_hdr_raw_len),
-            (&raw mut hlz4).cast(),
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_lz4_pack(
+                hraw.as_ptr(),
+                u64::from(r.hdr.hot_hdr_raw_len),
+                (&raw mut hlz4).cast(),
+            )
+        })
     })?;
     cth.hot_hdr_len = hlz4.len as u32;
     if r.nextents != 0 {
@@ -502,18 +503,19 @@ unsafe fn fast_flip_write(
     let mut nfl = 0i32;
     let mut plan_ok = false;
     let rs = unsafe {
-        sift_rs_f2b_fast_flip_build_plan(
-            old.chunk_reader.cast(),
-            hlz4.len as u32,
-            cth.hot_hdr_crc,
-            &mut pfx_data,
-            &mut mend,
-            spans.as_mut_ptr().cast(),
-            &mut nfl,
-            &mut pos,
-            &mut plan_ok,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_fast_flip_build_plan(
+                old.chunk_reader.cast(),
+                hlz4.len as u32,
+                cth.hot_hdr_crc,
+                &mut pfx_data,
+                &mut mend,
+                spans.as_mut_ptr().cast(),
+                &mut nfl,
+                &mut pos,
+                &mut plan_ok,
+            )
+        })
     };
     if rs != SiftStatus::Ok || !plan_ok {
         unsafe { sift_host_free(hlz4.data.cast()) };

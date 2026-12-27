@@ -7,7 +7,7 @@ use core::{ptr, slice};
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
-use crate::c_host::{sift_host_buffile_read_exact, sift_host_buffile_seek};
+use crate::c_host::sift_host_buffile_seek;
 use crate::ffi_guard;
 
 use crate::f2::scope::common::SIFT_SCOPEREF_ACTIVE;
@@ -72,10 +72,7 @@ pub(crate) unsafe fn sift_rs_f2b_scope_file_read(
 ) -> Result<(), sift_host::SiftError> {
     crate::guard::host_try(|eb| unsafe { sift_rs_f2b_scope_file_seek(file, off, eb) })?;
     if len > 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded read into `out` (`len` bytes).
-            unsafe { sift_host_buffile_read_exact(file.cast(), out, len as usize, eb) }
-        })?;
+        unsafe { sift_pg_base::c_host::buffile_read_exact(file.cast(), out, len as usize) }?;
     }
     Ok(())
 }

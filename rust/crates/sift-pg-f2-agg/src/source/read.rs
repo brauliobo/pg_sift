@@ -120,7 +120,9 @@ unsafe fn collect_gran_group_leaves(
             seen: seen.as_mut_ptr(),
         };
         let _ = unsafe {
-            sift_rs_cdi_walk_group(pt, grp_leaves_cb, ptr::from_mut(&mut ctx).cast(), err)
+            sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_cdi_walk_group(pt, grp_leaves_cb, ptr::from_mut(&mut ctx).cast())
+            })
         };
         return_on_error!(err);
     }

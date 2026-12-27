@@ -197,21 +197,21 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
     let mut ptruns: Vec<Vec<TrackRun>> = Vec::with_capacity(naff_u);
     let mut aff_orig_gens: HashSet<u64> = HashSet::new();
     for a in 0..naff {
-        let (mut rcnt, mut local_off) = (0u32, 0u32);
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads generation runs for affected partition `a`.
-            unsafe {
-                sift_f2b_hook_lineage_aff_read_runs(
-                    old.cast(),
-                    aff.cast(),
-                    a,
-                    runs,
-                    &mut rcnt,
-                    &mut local_off,
-                    eb,
-                )
-            }
-        })?;
+        let (rcnt, local_off) =
+            sift_pg_base::guard::host_out((0u32, 0u32), |(rcnt, local_off), eb| {
+                // SAFETY: reads generation runs for affected partition `a`.
+                unsafe {
+                    sift_f2b_hook_lineage_aff_read_runs(
+                        old.cast(),
+                        aff.cast(),
+                        a,
+                        runs,
+                        rcnt,
+                        local_off,
+                        eb,
+                    )
+                }
+            })?;
         let mut v = Vec::with_capacity(rcnt as usize);
         for r in 0..rcnt {
             // SAFETY: `local_off + r` is within `runs`.

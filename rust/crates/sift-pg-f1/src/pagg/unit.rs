@@ -400,7 +400,9 @@ pub unsafe fn col_unit_src_presence(
     // SAFETY: switches into `mcxt` while reading presence arrays, then restores context.
     let old = unsafe { sift_cpg_mcxt_switch(mcxt) };
     let res = seg_try(seg, |eb| unsafe {
-        sift_rs_cseg_presence(seg, col, u, cp.as_mut_ptr(), &mut has, eb)
+        sift_pg_base::guard::run_ffi(eb, || {
+            sift_rs_cseg_presence(seg, col, u, cp.as_mut_ptr(), &mut has)
+        })
     });
     // SAFETY: restores previous memory context.
     let _ = unsafe { sift_cpg_mcxt_switch(old) };

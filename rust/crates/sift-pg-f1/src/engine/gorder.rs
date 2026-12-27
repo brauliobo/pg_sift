@@ -268,9 +268,10 @@ impl CursorState {
     }
 
     fn skip(&mut self, host: *mut c_void, cb: &GWalkHostCbs, n: u64) -> Result<u64, SiftError> {
-        let mut exact = 0u32;
         let lim = n.min(u64::from(u32::MAX)) as u32;
-        host_try(|eb| unsafe { sift_rs_ordm_skip(self.m, lim, &mut exact, eb) })?;
+        let exact = host_out(0u32, |exact, eb| unsafe {
+            sift_rs_ordm_skip(self.m, lim, exact, eb)
+        })?;
         let mut np = 0u32;
         let pend = unsafe { sift_ordm_pending(self.m, &mut np) };
         let mut rows = 0u64;

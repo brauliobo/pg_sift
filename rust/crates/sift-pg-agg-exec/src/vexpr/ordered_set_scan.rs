@@ -23,7 +23,6 @@ use crate::group::summary::{
     sift_agg_group_budget, sift_agg_group_bytes, sift_agg_group_mode, sift_agg_group_spill_parts,
     sift_agg_group_spill_stats,
 };
-use crate::guard::host_try;
 use crate::host::sift_agg_explain_index;
 use crate::host::sift_agg_explain_parallel_strategy;
 use crate::host::sift_rs_build_batch_sel_mask;
@@ -55,9 +54,10 @@ unsafe extern "C" {
 pub fn osa_round_pair(array: bool) -> (bool, bool) {
     pg_run((false, false), || {
         let flags = osa_round_cached(array, |arr, frac, n, zeros, lo, hi| {
-            let mut out = 0.0;
             // SAFETY: The guarded sample writes one double into the caller's stack slot.
-            host_try(|err| unsafe { sift_osa_sample(arr, frac, n, zeros, lo, hi, &mut out, err) })?;
+            let out = sift_pg_base::guard::host_out(0.0, |out, err| unsafe {
+                sift_osa_sample(arr, frac, n, zeros, lo, hi, out, err)
+            })?;
             Ok(out)
         })?;
         Ok((flags.prop, flags.lerp))
@@ -66,9 +66,9 @@ pub fn osa_round_pair(array: bool) -> (bool, bool) {
 pub fn osa_accum_fused_val() -> bool {
     pg_run(false, || {
         osa_accum_fused_cached(|| {
-            let mut out = 0.0;
             // SAFETY: The guarded accumulator writes one double into the caller's stack slot.
-            host_try(|err| unsafe { sift_osa_accum(&mut out, err) })?;
+            let out =
+                sift_pg_base::guard::host_out(0.0, |out, err| unsafe { sift_osa_accum(out, err) })?;
             Ok(out)
         })
     })

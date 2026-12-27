@@ -1,6 +1,3 @@
-//! Thin `ffi_guard`-wrapped C-ABI shims for `src/col/f2/*.c` root state machines,
-//! backed by `#![forbid(unsafe_code)]` `sift_f2_agg::f2_root`.
-
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char};
 use core::ptr;
@@ -21,16 +18,6 @@ use sift_f2_manifest::wire::SiftManifestScopeRef;
 
 use crate::guard::opt_slice;
 
-#[inline]
-fn guarded_i32(f: impl FnOnce() -> i32) -> i32 {
-    let mut out = 0i32;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        out = f();
-        Ok(())
-    });
-    out
-}
-
 thread_local! {
     static PLAN_SNAP_MEMO: RefCell<PlanCycleMemo<usize>> = RefCell::new(PlanCycleMemo::new());
 }
@@ -43,16 +30,11 @@ pub fn sift_f2rs_plan_snap_memo_get(
     inval: u64,
     cid: u32,
 ) -> *const core::ffi::c_void {
-    let mut out = ptr::null();
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        out = PLAN_SNAP_MEMO.with(|m| {
-            m.borrow_mut()
-                .get(epoch, (spc_oid, db_oid, rel_number), inval, cid)
-                .map_or(ptr::null(), |addr| addr as *const core::ffi::c_void)
-        });
-        Ok(())
-    });
-    out
+    PLAN_SNAP_MEMO.with(|m| {
+        m.borrow_mut()
+            .get(epoch, (spc_oid, db_oid, rel_number), inval, cid)
+            .map_or(ptr::null(), |addr| addr as *const core::ffi::c_void)
+    })
 }
 
 pub fn sift_f2rs_plan_snap_memo_put(
@@ -64,17 +46,14 @@ pub fn sift_f2rs_plan_snap_memo_put(
     cid: u32,
     snap: *const core::ffi::c_void,
 ) {
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        PLAN_SNAP_MEMO.with(|m| {
-            m.borrow_mut().put(
-                epoch,
-                (spc_oid, db_oid, rel_number),
-                inval,
-                cid,
-                snap as usize,
-            );
-        });
-        Ok(())
+    PLAN_SNAP_MEMO.with(|m| {
+        m.borrow_mut().put(
+            epoch,
+            (spc_oid, db_oid, rel_number),
+            inval,
+            cid,
+            snap as usize,
+        );
     });
 }
 
@@ -178,19 +157,11 @@ impl From<&F2RsAutoCandSummaryC> for AutoCandSummary {
 // ---- cache.c / cache_views.c ----
 
 pub fn sift_f2rs_part_id_table_len(n: i32) -> u32 {
-    let mut out = 32u32;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        out = part_id_table_len(n.max(0) as usize) as u32;
-        Ok(())
-    });
-    out
+    part_id_table_len(n.max(0) as usize) as u32
 }
 
 pub fn sift_f2rs_build_part_id_table(part_ids: &[u64], ht: &mut [u32]) {
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        build_part_id_table(part_ids, ht);
-        Ok(())
-    });
+    build_part_id_table(part_ids, ht);
 }
 
 pub fn sift_f2rs_match_reused_partlists(
@@ -202,12 +173,9 @@ pub fn sift_f2rs_match_reused_partlists(
     match_out: &mut [i32],
     reused_out: &mut [bool],
 ) {
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        match_reused_partlists(
-            src_pids, src_gens, src_ht, new_pids, new_gens, match_out, reused_out,
-        );
-        Ok(())
-    });
+    match_reused_partlists(
+        src_pids, src_gens, src_ht, new_pids, new_gens, match_out, reused_out,
+    );
 }
 
 pub fn sift_f2rs_should_keep_card_view(
@@ -217,34 +185,30 @@ pub fn sift_f2rs_should_keep_card_view(
     live: &[F2RsPartKeyC],
     card_ver_out: &mut u64,
 ) -> bool {
-    let mut keep = false;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        let m = CardViewKeepMeta {
-            card_built: mc.card_built,
-            card_view_present: mc.card_view_present,
-            card_version: mc.card_version,
-            card_live_rows: mc.card_live_rows,
-            card_nparts: mc.card_nparts,
-            old_manifest_version: mc.old_manifest_version,
-            old_total_rows: mc.old_total_rows,
-            old_total_dead: mc.old_total_dead,
-            old_total_bytes: mc.old_total_bytes,
-            new_manifest_version: mc.new_manifest_version,
-            new_total_rows: mc.new_total_rows,
-            new_total_dead: mc.new_total_dead,
-            new_total_bytes: mc.new_total_bytes,
-            old_npartitions: mc.old_npartitions as usize,
-            new_npartitions: mc.new_npartitions as usize,
-            new_nparts: mc.new_nparts,
-        };
-        let sp: Vec<(u64, u32)> = sampled.iter().map(|k| (k.part_gen, k.header_blk)).collect();
-        let lp: Vec<(u64, u32)> = live.iter().map(|k| (k.part_gen, k.header_blk)).collect();
-        let (ok, new_ver) = should_keep_card_view(&m, reused, &sp, &lp);
-        keep = ok;
-        *card_ver_out = new_ver;
-        Ok(())
-    });
-    keep
+    let m = CardViewKeepMeta {
+        card_built: mc.card_built,
+        card_view_present: mc.card_view_present,
+        card_version: mc.card_version,
+        card_live_rows: mc.card_live_rows,
+        card_nparts: mc.card_nparts,
+        old_manifest_version: mc.old_manifest_version,
+        old_total_rows: mc.old_total_rows,
+        old_total_dead: mc.old_total_dead,
+        old_total_bytes: mc.old_total_bytes,
+        new_manifest_version: mc.new_manifest_version,
+        new_total_rows: mc.new_total_rows,
+        new_total_dead: mc.new_total_dead,
+        new_total_bytes: mc.new_total_bytes,
+        old_npartitions: mc.old_npartitions as usize,
+        new_npartitions: mc.new_npartitions as usize,
+        new_nparts: mc.new_nparts,
+    };
+    let sp: Vec<(u64, u32)> = sampled.iter().map(|k| (k.part_gen, k.header_blk)).collect();
+    let lp: Vec<(u64, u32)> = live.iter().map(|k| (k.part_gen, k.header_blk)).collect();
+    let (ok, new_ver) = should_keep_card_view(&m, reused, &sp, &lp);
+    *card_ver_out = new_ver;
+
+    ok
 }
 
 pub fn sift_f2rs_match_next_scope_maps(
@@ -255,17 +219,14 @@ pub fn sift_f2rs_match_next_scope_maps(
     new_gens: &[u64],
     out_old_idx: &mut [i32],
 ) {
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        match_next_scope_maps(
-            old_loaded,
-            old_ords,
-            old_gens,
-            new_ords,
-            new_gens,
-            out_old_idx,
-        );
-        Ok(())
-    });
+    match_next_scope_maps(
+        old_loaded,
+        old_ords,
+        old_gens,
+        new_ords,
+        new_gens,
+        out_old_idx,
+    );
 }
 
 pub fn sift_f2rs_fingerprint_plan_parts(
@@ -276,12 +237,9 @@ pub fn sift_f2rs_fingerprint_plan_parts(
     vis_fp_out: &mut u64,
     visited_out: &mut u64,
 ) {
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        let entries: Vec<_> = parts.iter().map(PlanPartFpEntry::from).collect();
-        (*parts_fp_out, *vis_fp_out, *visited_out) =
-            fingerprint_plan_parts(part_ids, nparts_per, &entries);
-        Ok(())
-    });
+    let entries: Vec<_> = parts.iter().map(PlanPartFpEntry::from).collect();
+    (*parts_fp_out, *vis_fp_out, *visited_out) =
+        fingerprint_plan_parts(part_ids, nparts_per, &entries);
 }
 
 /// # Safety
@@ -297,24 +255,19 @@ pub unsafe fn sift_f2rs_admit_directory_bytes(
     part_entry_sz: usize,
     part_desc_sz: usize,
 ) -> u64 {
-    let mut out = 0u64;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        let np = npartitions.max(0) as usize;
-        // SAFETY: `nparts_per` covers `np` entries.
-        let nper = unsafe { opt_slice(nparts_per, np) };
-        out = admit_directory_bytes(
-            np,
-            nscopes.max(0) as usize,
-            nper,
-            snap_sz,
-            scope_ref_sz,
-            part_list_sz,
-            part_entry_sz,
-            part_desc_sz,
-        );
-        Ok(())
-    });
-    out
+    let np = npartitions.max(0) as usize;
+    // SAFETY: `nparts_per` covers `np` entries.
+    let nper = unsafe { opt_slice(nparts_per, np) };
+    admit_directory_bytes(
+        np,
+        nscopes.max(0) as usize,
+        nper,
+        snap_sz,
+        scope_ref_sz,
+        part_list_sz,
+        part_entry_sz,
+        part_desc_sz,
+    )
 }
 
 /// # Safety
@@ -325,39 +278,32 @@ pub unsafe fn sift_f2rs_scope_ord_position(
     ord: i32,
     steps_out: &mut u64,
 ) -> i32 {
-    let mut pos = -1i32;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        // SAFETY: `scopes` covers `nscopes` entries.
-        let scopes = unsafe { opt_slice(scopes, nscopes.max(0) as usize) };
-        let (p, steps) = scope_ord_position(scopes, ord, |s| s.scope_ord);
-        pos = p;
-        *steps_out = steps;
-        Ok(())
-    });
-    pos
+    // SAFETY: `scopes` covers `nscopes` entries.
+    let scopes = unsafe { opt_slice(scopes, nscopes.max(0) as usize) };
+    let (p, steps) = scope_ord_position(scopes, ord, |s| s.scope_ord);
+    *steps_out = steps;
+
+    p
 }
 
 pub fn sift_f2rs_aggregate_plan_part_stats(
     entries: &[F2RsPlanPartStatInC],
     out: &mut F2RsPlanPartStatsOutC,
 ) {
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        let inp: Vec<PlanPartStatInput> = entries
-            .iter()
-            .map(|e| PlanPartStatInput {
-                nparts: e.nparts,
-                uncomp_raw: e.uncomp_raw,
-                has_tail: e.has_tail,
-            })
-            .collect();
-        let st = aggregate_plan_part_stats(&inp);
-        *out = F2RsPlanPartStatsOutC {
-            nparts: st.nparts,
-            uncompacted: st.uncompacted,
-            tails: st.tails,
-        };
-        Ok(())
-    });
+    let inp: Vec<PlanPartStatInput> = entries
+        .iter()
+        .map(|e| PlanPartStatInput {
+            nparts: e.nparts,
+            uncomp_raw: e.uncomp_raw,
+            has_tail: e.has_tail,
+        })
+        .collect();
+    let st = aggregate_plan_part_stats(&inp);
+    *out = F2RsPlanPartStatsOutC {
+        nparts: st.nparts,
+        uncompacted: st.uncompacted,
+        tails: st.tails,
+    };
 }
 
 // ---- pack.c ----
@@ -367,17 +313,10 @@ pub fn sift_f2rs_aggregate_plan_part_stats(
 /// # Safety
 /// `name` must be null or a valid NUL-terminated C string.
 pub unsafe fn sift_f2rs_ends_in_id(name: *const c_char) -> bool {
-    let mut ok = false;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        if !name.is_null() {
-            // SAFETY: caller passes a valid NUL-terminated C string.
-            if let Ok(s) = unsafe { CStr::from_ptr(name) }.to_str() {
-                ok = ends_in_id(s);
-            }
-        }
-        Ok(())
-    });
-    ok
+    !name.is_null()
+        && unsafe { CStr::from_ptr(name) }
+            .to_str()
+            .is_ok_and(ends_in_id)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -391,12 +330,9 @@ pub fn sift_f2rs_sample_range_blocks(
     start_out: &mut u32,
     len_out: &mut u32,
 ) {
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        let (st, ln) = sample_range_blocks(i, ranges, pages, page_budget, capacity, tuples);
-        *start_out = st;
-        *len_out = ln;
-        Ok(())
-    });
+    let (st, ln) = sample_range_blocks(i, ranges, pages, page_budget, capacity, tuples);
+    *start_out = st;
+    *len_out = ln;
 }
 
 pub fn sift_f2rs_auto_order_pick(
@@ -406,13 +342,10 @@ pub fn sift_f2rs_auto_order_pick(
     entity_out: &mut i32,
     time_out: &mut i32,
 ) {
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        let summaries: Vec<AutoCandSummary> = cands.iter().map(AutoCandSummary::from).collect();
-        let (ent, best_t) = pick_auto_order_summary(&summaries, rows, catalog_only);
-        *entity_out = ent;
-        *time_out = best_t;
-        Ok(())
-    });
+    let summaries: Vec<AutoCandSummary> = cands.iter().map(AutoCandSummary::from).collect();
+    let (ent, best_t) = pick_auto_order_summary(&summaries, rows, catalog_only);
+    *entity_out = ent;
+    *time_out = best_t;
 }
 
 pub fn sift_f2rs_encoding_label(enc: u16) -> *const c_char {
@@ -454,7 +387,7 @@ pub fn sift_f2rs_tier_of_level(level: u8) -> u32 {
 }
 
 pub fn sift_f2rs_top_k_encodings(counts: &[u64], enc_out: &mut [u16], cnt_out: &mut [u64]) -> i32 {
-    guarded_i32(|| top_k_encodings(counts, enc_out.len(), enc_out, cnt_out) as i32)
+    top_k_encodings(counts, enc_out.len(), enc_out, cnt_out) as i32
 }
 
 // ---- par.c / pin_win.c ----
@@ -486,26 +419,22 @@ pub unsafe fn sift_f2rs_pin_win_note_zone(
     zmin: *mut i64,
     zmax: *mut i64,
 ) -> bool {
-    let mut job_ok = false;
-    let _ = crate::ffi_guard!(ptr::null_mut(), {
-        if zones_ok.is_null() || zmin.is_null() || zmax.is_null() {
-            return Ok(());
-        }
-        // SAFETY: pointers checked non-null above.
-        unsafe {
-            let mut st = PinWinZoneState {
-                zones_ok: *zones_ok,
-                zmin: *zmin,
-                zmax: *zmax,
-            };
-            job_ok = st.note_zone(has_zone, min_v, max_v);
-            *zones_ok = st.zones_ok;
-            *zmin = st.zmin;
-            *zmax = st.zmax;
-        }
-        Ok(())
-    });
-    job_ok
+    if zones_ok.is_null() || zmin.is_null() || zmax.is_null() {
+        return false;
+    }
+    // SAFETY: pointers checked non-null above.
+    unsafe {
+        let mut st = PinWinZoneState {
+            zones_ok: *zones_ok,
+            zmin: *zmin,
+            zmax: *zmax,
+        };
+        let job_ok = st.note_zone(has_zone, min_v, max_v);
+        *zones_ok = st.zones_ok;
+        *zmin = st.zmin;
+        *zmax = st.zmax;
+        job_ok
+    }
 }
 
 pub fn sift_f2rs_pin_win_slab_cap(cur_cap: usize, need: usize) -> usize {

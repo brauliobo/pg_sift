@@ -653,9 +653,9 @@ pub(crate) unsafe fn sift_r3_scope_sample_run(
                 *(*nulls).add((n / 64) as usize) |= 1u64 << (n % 64);
             } else {
                 let mut m = 0i64;
-                let st = crate::scope::fill::sift_rs_scope_fill_member(
-                    fill, scope, typid, datum, &mut m, err,
-                );
+                let st = sift_pg_base::guard::run_ffi(err, || {
+                    crate::scope::fill::sift_rs_scope_fill_member(fill, scope, typid, datum, &mut m)
+                });
                 if st != SiftStatus::Ok {
                     out_st = st;
                     break;

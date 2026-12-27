@@ -225,8 +225,8 @@ unsafe fn emit_tids(
         let clean =
             if emit && unsafe { bit_test(keep, u) } && !(c.others && run_len > SIFT_CTID_FILTER) {
                 // SAFETY: queries liveness via `SIFT_HOST_TRY`.
-                let dirty = host_out(false, |output, err| unsafe {
-                    crate::seg::seg_core_exports::sift_rs_unit_dirty(seg.cast(), u, output, err)
+                let dirty = sift_pg_base::guard::result_out(false, |output| unsafe {
+                    crate::seg::seg_core_exports::sift_rs_unit_dirty(seg.cast(), u, output)
                 })?;
                 !dirty
             } else {

@@ -536,7 +536,6 @@ impl FacetSession {
                 }
             }
 
-            let mut total = 0i64;
             let mut page_fn = |blk: u32, mask: &[u64; SIFT_OFFMASK_WORDS]| {
                 if let Some(r) = rls.as_mut() {
                     r.queue_page(blk, mask)
@@ -553,7 +552,7 @@ impl FacetSession {
                 cb: &mut page_fn,
                 err: None,
             };
-            host_try(|eb| unsafe {
+            let mut total = sift_pg_base::guard::host_out(0i64, |total, eb| unsafe {
                 facet_eval_chunk_rs(
                     self.heap,
                     self.index,
@@ -562,7 +561,7 @@ impl FacetSession {
                     lo_sb,
                     page_trampoline,
                     (&raw mut pctx).cast::<c_void>(),
-                    &mut total,
+                    total,
                     eb,
                 )
             })?;

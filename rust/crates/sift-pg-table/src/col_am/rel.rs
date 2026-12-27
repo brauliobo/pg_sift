@@ -561,11 +561,12 @@ pub unsafe fn sift_rs_col_plan_rel(
 
     let (cx, plan) = plan_memo_impl()?;
     if cx.is_null() {
-        let mut rel: *mut c_void = ptr::null_mut();
         // SAFETY: reads `CurrentMemoryContext`.
         let cur = unsafe { sift_r3_rel_current_mcxt() };
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_rel_private_try(index, cur, &mut rel, eb) })?;
+        let rel: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |rel, eb| unsafe {
+            sift_r3_rel_private_try(index, cur, rel, eb)
+        })?;
         // SAFETY: caller provides writable `out_rel`.
         unsafe { *out_rel = rel.cast_const() };
         return Ok(());

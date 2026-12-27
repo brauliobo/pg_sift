@@ -205,11 +205,13 @@ pub(super) unsafe fn kc_col_stats(
     heap: *mut HostRel,
     hatt: i16,
 ) -> Result<Option<(f64, f64, i32)>, SiftError> {
-    let (mut nd, mut corr, mut width, mut ok) = (0.0f64, 0.0f64, 0i32, false);
-    crate::guard::host_try(|eb| {
-        // SAFETY: `heap` is valid.
-        unsafe { sift_r3_kc_col_stats(heap, hatt, &mut nd, &mut corr, &mut width, &mut ok, eb) }
-    })?;
+    let (nd, corr, width, ok) = host_out(
+        (0.0f64, 0.0f64, 0i32, false),
+        |(nd, corr, width, ok), eb| {
+            // SAFETY: `heap` is valid.
+            unsafe { sift_r3_kc_col_stats(heap, hatt, nd, corr, width, ok, eb) }
+        },
+    )?;
     Ok(ok.then_some((nd, corr, width)))
 }
 
@@ -517,21 +519,18 @@ pub unsafe fn sift_rs_col_auto_keys(
 pub unsafe fn sift_rs_col_redecide_busy(
     index: *mut HostRel,
     out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
+) -> Result<(), sift_host::SiftError> {
+    if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
             // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_catalog_write_ok`.
             || !unsafe { sift_catalog_write_ok() }
-        {
-            *out = false;
-            return Ok(());
-        }
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_try_lock_heap`.
-        let locked = unsafe { sift_r3_kc_try_lock_heap(index) }?;
-        *out = !locked;
-        Ok(())
-    })
+    {
+        *out = false;
+        return Ok(());
+    }
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_r3_kc_try_lock_heap`.
+    let locked = unsafe { sift_r3_kc_try_lock_heap(index) }?;
+    *out = !locked;
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_col_auto_redecide`.

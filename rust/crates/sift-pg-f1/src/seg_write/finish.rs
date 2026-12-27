@@ -99,10 +99,7 @@ pub(crate) unsafe fn segw_write_mirrored(
     let off = unsafe { sift_sw_tell(w.sw) };
     segw_mirror(w, prio, off, data);
     if !data.is_empty() {
-        crate::guard::host_try(|eb| {
-            // SAFETY: writes `data` to `w.sw`.
-            unsafe { sift_r3_sw_write(w.sw, data.as_ptr().cast(), data.len(), eb) }
-        })?;
+        unsafe { sift_r3_sw_write(w.sw, data.as_ptr().cast(), data.len()) }?;
     }
     Ok(())
 }
@@ -604,10 +601,7 @@ pub unsafe fn sift_rs_colw_finish(
     if !w.lst.is_null() && (w.lstlen as u64) * lst_div <= unsafe { sift_sw_tell(w.sw) } {
         // SAFETY: pads and writes leaf statistics block.
         unsafe { segw_sw_pad8(w.sw) }?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: pointers and bounds validated by segment writer invariants.
-            unsafe { sift_r3_sw_write(w.sw, w.lst.cast(), w.lstlen, eb) }
-        })?;
+        unsafe { sift_r3_sw_write(w.sw, w.lst.cast(), w.lstlen) }?;
     } else {
         w.lst = ptr::null_mut();
     }

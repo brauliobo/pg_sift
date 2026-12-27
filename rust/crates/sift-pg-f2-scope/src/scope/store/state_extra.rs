@@ -6,7 +6,6 @@ use core::ffi::{CStr, c_char};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::scope_journal::{
     PendingJournalState, is_managed_journal_comment, journal_worker_range_start,
@@ -21,7 +20,6 @@ use sift_f2_scope_store::sibling_preagg_match::{
 use super::host_palloc;
 use super::over_core::CSiftMeasMask;
 use super::state::opt_slice;
-use crate::ffi_guard;
 
 /* ---- 1. sibling_preagg.c FFI ---- */
 
@@ -82,66 +80,63 @@ pub struct SiblingMatchOutFfi {
 pub(crate) unsafe fn sift_rs_f2b_sibling_match_cube(
     inp: &SiblingMatchInFfi,
     out: &mut SiblingMatchOutFfi,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: borrows all slices described by `inp`.
-        let res = unsafe {
-            let r = &*inp;
-            let cd = PreaggCubeDescInput {
-                flags: r.cd_flags,
-                dim_leaf: opt_slice(r.cd_dim_leaf, usize::from(r.cd_ndims)),
-                dim_kind: opt_slice(r.cd_dim_kind, usize::from(r.cd_ndims)),
-                meas_leaf: opt_slice(r.cd_meas_leaf, usize::from(r.cd_nmeas)),
-                meas_kind: opt_slice(r.cd_meas_kind, usize::from(r.cd_nmeas)),
-                bin_meas: r.cd_bin_meas,
-                bin_cut: r.cd_bin_cut,
-            };
-            let hb = opt_slice(r.map_has_bins, r.nmap_checks as usize);
-            let bc = opt_slice(r.map_bin_cuts, r.nmap_checks as usize);
-            let map_checks: Vec<ScopeMapMeasCheck> = (0..r.nmap_checks as usize)
-                .map(|i| ScopeMapMeasCheck {
-                    has_bins: hb[i],
-                    bin_cut: bc[i],
-                })
-                .collect();
-            let target = ScopeMatchTarget {
-                member_leaf: r.member_leaf,
-                time_leaf: r.time_leaf,
-                time_is_date: r.time_is_date,
-                dim_leaves: opt_slice(r.dim_leaves, usize::from(r.scope_ndims)),
-                dim_kinds: opt_slice(r.dim_kinds, usize::from(r.scope_ndims)),
-                dim_is_date: opt_slice(r.dim_is_date, usize::from(r.scope_ndims)),
-                meas_leaves: opt_slice(r.meas_leaves, usize::from(r.scope_nmeas)),
-                float_meas: SiftMeasMask { w: r.float_meas.w },
-                has_maps: r.has_maps,
-                map_key_leaf: r.map_key_leaf,
-                map_val_leaf: r.map_val_leaf,
-                map_first_slot: r.map_first_slot,
-                map_slot_mask: SiftMeasMask {
-                    w: r.map_slot_mask.w,
-                },
-                map_checks: &map_checks,
-            };
-            match_sibling_preagg_cube(&cd, &target)
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: borrows all slices described by `inp`.
+    let res = unsafe {
+        let r = &*inp;
+        let cd = PreaggCubeDescInput {
+            flags: r.cd_flags,
+            dim_leaf: opt_slice(r.cd_dim_leaf, usize::from(r.cd_ndims)),
+            dim_kind: opt_slice(r.cd_dim_kind, usize::from(r.cd_ndims)),
+            meas_leaf: opt_slice(r.cd_meas_leaf, usize::from(r.cd_nmeas)),
+            meas_kind: opt_slice(r.cd_meas_kind, usize::from(r.cd_nmeas)),
+            bin_meas: r.cd_bin_meas,
+            bin_cut: r.cd_bin_cut,
         };
-        {
-            let o = &mut *out;
-            if let Some(m) = res {
-                o.matched = true;
-                o.member_dim = m.member_dim;
-                o.time_dim = m.time_dim;
-                o.key_dim = m.key_dim;
-                o.map_meas_idx = m.map_meas_idx;
-                o.dim_map[..m.dim_map.len()].copy_from_slice(&m.dim_map);
-                o.meas_map[..m.meas_map.len()].copy_from_slice(&m.meas_map);
-                o.meas_from_dim[..m.meas_from_dim.len()].copy_from_slice(&m.meas_from_dim);
-            } else {
-                o.matched = false;
-            }
+        let hb = opt_slice(r.map_has_bins, r.nmap_checks as usize);
+        let bc = opt_slice(r.map_bin_cuts, r.nmap_checks as usize);
+        let map_checks: Vec<ScopeMapMeasCheck> = (0..r.nmap_checks as usize)
+            .map(|i| ScopeMapMeasCheck {
+                has_bins: hb[i],
+                bin_cut: bc[i],
+            })
+            .collect();
+        let target = ScopeMatchTarget {
+            member_leaf: r.member_leaf,
+            time_leaf: r.time_leaf,
+            time_is_date: r.time_is_date,
+            dim_leaves: opt_slice(r.dim_leaves, usize::from(r.scope_ndims)),
+            dim_kinds: opt_slice(r.dim_kinds, usize::from(r.scope_ndims)),
+            dim_is_date: opt_slice(r.dim_is_date, usize::from(r.scope_ndims)),
+            meas_leaves: opt_slice(r.meas_leaves, usize::from(r.scope_nmeas)),
+            float_meas: SiftMeasMask { w: r.float_meas.w },
+            has_maps: r.has_maps,
+            map_key_leaf: r.map_key_leaf,
+            map_val_leaf: r.map_val_leaf,
+            map_first_slot: r.map_first_slot,
+            map_slot_mask: SiftMeasMask {
+                w: r.map_slot_mask.w,
+            },
+            map_checks: &map_checks,
+        };
+        match_sibling_preagg_cube(&cd, &target)
+    };
+    {
+        let o = &mut *out;
+        if let Some(m) = res {
+            o.matched = true;
+            o.member_dim = m.member_dim;
+            o.time_dim = m.time_dim;
+            o.key_dim = m.key_dim;
+            o.map_meas_idx = m.map_meas_idx;
+            o.dim_map[..m.dim_map.len()].copy_from_slice(&m.dim_map);
+            o.meas_map[..m.meas_map.len()].copy_from_slice(&m.meas_map);
+            o.meas_from_dim[..m.meas_from_dim.len()].copy_from_slice(&m.meas_from_dim);
+        } else {
+            o.matched = false;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Candidate comparator for `qsort` in `sibling_preagg.c`.

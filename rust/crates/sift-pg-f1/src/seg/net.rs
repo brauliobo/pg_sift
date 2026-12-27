@@ -204,8 +204,8 @@ pub(crate) unsafe fn live_dead_impl(
     live: *mut u64,
 ) -> Result<u32, SiftError> {
     // SAFETY: checks whether unit `u` is dirty.
-    let dirty = host_out(false, |output, err| unsafe {
-        sift_r3_unit_dirty(seg, u, output, err)
+    let dirty = sift_pg_base::guard::result_out(false, |output| unsafe {
+        sift_r3_unit_dirty(seg, u, output)
     })?;
     if !dirty {
         return Ok(0);
@@ -266,7 +266,9 @@ pub(crate) unsafe fn net_blob_impl(
         }
         let mut eb = SiftErrBuf::zeroed();
         let off = at + blob_off + nu.off + if k == 1 { u64::from(nu.len[0]) } else { 0 };
-        let st = sift_r3_seg_read(seg, off, *len_out as usize, wr.buf[k].cast(), &mut eb);
+        let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_r3_seg_read(seg, off, *len_out as usize, wr.buf[k].cast())
+        });
         check_host_st(st, &eb)?;
         Ok(wr.buf[k])
     }

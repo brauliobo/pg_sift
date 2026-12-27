@@ -54,20 +54,20 @@ impl FbScanState {
         keep: bool,
         score: f32,
     ) -> Result<(bool, *mut c_void), SiftError> {
-        let (mut ok, mut p) = (false, ptr::null_mut());
-        host_try(|eb| unsafe {
-            fb_scan_op_rs(
-                op,
-                self.pg_handles,
-                idx,
-                keep,
-                score,
-                self.max_score,
-                &mut ok,
-                &mut p,
-                eb,
-            )
-        })?;
+        let (ok, p) =
+            sift_pg_base::guard::host_out((false, ptr::null_mut()), |(ok, p), eb| unsafe {
+                fb_scan_op_rs(
+                    op,
+                    self.pg_handles,
+                    idx,
+                    keep,
+                    score,
+                    self.max_score,
+                    ok,
+                    p,
+                    eb,
+                )
+            })?;
         Ok((ok, p))
     }
 
@@ -329,18 +329,17 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_err(err, || {
-        let mut n = 0;
         let mut levels = vec![0u32; 256];
         let mut pseudo = vec![false; 256];
         let mut rscore = vec![false; 256];
-        host_try(|eb| unsafe {
+        let mut n = sift_pg_base::guard::host_out(0, |n, eb| unsafe {
             bm25a_fb_plan_leaf_try(
                 root,
                 rel,
                 best,
                 tlist,
                 clauses,
-                &mut n,
+                n,
                 levels.as_mut_ptr(),
                 pseudo.as_mut_ptr(),
                 rscore.as_mut_ptr(),
@@ -413,20 +412,14 @@ pub unsafe fn sift_fallback_publish(
     rel: *mut sift_abi::HostRelOptInfo,
 ) {
     pg_call(ptr::null_mut(), || {
-        let (mut seq_total, mut rel_tuples, mut rel_rows, mut cpu_op, mut cpu_tuple) =
-            (0.0, 0.0, 0.0, 0.0, 0.0);
-        host_try(|eb| unsafe {
-            bm25a_fb_publish_leaf_try(
-                root,
-                rel,
-                &mut seq_total,
-                &mut rel_tuples,
-                &mut rel_rows,
-                &mut cpu_op,
-                &mut cpu_tuple,
-                eb,
-            )
-        })?;
+        let (seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple) = sift_pg_base::guard::host_out(
+            (0.0, 0.0, 0.0, 0.0, 0.0),
+            |(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple), eb| unsafe {
+                bm25a_fb_publish_leaf_try(
+                    root, rel, seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple, eb,
+                )
+            },
+        )?;
         let (startup, total) = fb_path_costs(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple);
         unsafe { bm25a_fb_publish_finish_try(rel.cast(), startup, total) }
     });

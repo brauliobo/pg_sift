@@ -8,7 +8,7 @@ use std::ffi::CString;
 
 use sift_abi::col::{SIFT_COLD_FOUND, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_BOOL};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 
 use crate::abi::bm::SiftConnStampC;
@@ -22,7 +22,6 @@ use crate::conn::{
     SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnGenC, SiftConnSpecsC, sift_rs_conn_gen,
     sift_rs_conn_take,
 };
-use crate::ffi_guard;
 use crate::seg::SiftColSegmentC;
 use crate::seg::seg_core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::api::SiftColDef;
@@ -514,40 +513,37 @@ pub unsafe fn sift_rs_conn_fill_one(
     stamp_out: *mut SiftConnStampC,
     keys_out: &mut *mut c_void,
     probing_out: &mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(eb, {
-        let why: c_int = sift_pg_base::guard::result_out(0, |output| unsafe {
-            sift_rs_conn_take(
-                parent.cast(),
-                pindex.cast(),
-                snap,
-                stamp_out,
-                ptr::null_mut(),
-                output,
-            )
-        })?;
-        if why != SIFT_CONN_OK {
-            return Ok(());
-        }
-        if !no_horizon {
-            let mut hz = 0u32;
-            unsafe { sift_rs_conn_horizon(pindex.cast(), &mut hz) }?;
-            let mut sh = pg_conn_cpg::StampUpdate {
-                arg0: stamp_out.cast(),
-                value0: u64::from(hz),
-            };
-            unsafe { sh.execute() }?;
-        }
-        let mut ks: *mut c_void = ptr::null_mut();
-        if !sift_conn_probe_cheaper(rows, parent_rows) {
-            let lim = sift_fill_list_limit();
-            unsafe { sift_rs_conn_keyset_load(mcxt, parent, key_att, snap, lim, &mut ks) }?;
-        }
-        *keys_out = ks;
-        *probing_out = ks.is_null();
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let why: c_int = sift_pg_base::guard::result_out(0, |output| unsafe {
+        sift_rs_conn_take(
+            parent.cast(),
+            pindex.cast(),
+            snap,
+            stamp_out,
+            ptr::null_mut(),
+            output,
+        )
+    })?;
+    if why != SIFT_CONN_OK {
+        return Ok(());
+    }
+    if !no_horizon {
+        let mut hz = 0u32;
+        unsafe { sift_rs_conn_horizon(pindex.cast(), &mut hz) }?;
+        let mut sh = pg_conn_cpg::StampUpdate {
+            arg0: stamp_out.cast(),
+            value0: u64::from(hz),
+        };
+        unsafe { sh.execute() }?;
+    }
+    let mut ks: *mut c_void = ptr::null_mut();
+    if !sift_conn_probe_cheaper(rows, parent_rows) {
+        let lim = sift_fill_list_limit();
+        unsafe { sift_rs_conn_keyset_load(mcxt, parent, key_att, snap, lim, &mut ks) }?;
+    }
+    *keys_out = ks;
+    *probing_out = ks.is_null();
+    Ok(())
 }
 
 /// Rust helper for `sift_conn_stale` loop over all connections of a segment.
@@ -567,39 +563,36 @@ pub unsafe fn sift_rs_conn_stale_check(
     seg_nconn: c_int,
     seg_conn: *const SiftConnStampC,
     stale_out: *mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(eb, {
-        unsafe { *stale_out = false };
-        for i in 0..(n.max(0) as usize) {
-            if !unsafe { *vouches.add(i) } {
-                continue;
-            }
-            let st = if (i as c_int) < seg_nconn {
-                unsafe { *seg_conn.add(i) }
-            } else {
-                SiftConnStampC::default()
-            };
-            let mut one = false;
-            unsafe {
-                sift_rs_conn_stale_one(
-                    (*heaps.add(i)).cast(),
-                    *pindexes.add(i),
-                    snap,
-                    *lineages.add(i),
-                    *horizons.add(i),
-                    *rows.add(i),
-                    &st,
-                    &mut one,
-                )
-            }?;
-            if one {
-                unsafe { *stale_out = true };
-                return Ok(());
-            }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { *stale_out = false };
+    for i in 0..(n.max(0) as usize) {
+        if !unsafe { *vouches.add(i) } {
+            continue;
         }
-        Ok(())
-    })
+        let st = if (i as c_int) < seg_nconn {
+            unsafe { *seg_conn.add(i) }
+        } else {
+            SiftConnStampC::default()
+        };
+        let mut one = false;
+        unsafe {
+            sift_rs_conn_stale_one(
+                (*heaps.add(i)).cast(),
+                *pindexes.add(i),
+                snap,
+                *lineages.add(i),
+                *horizons.add(i),
+                *rows.add(i),
+                &st,
+                &mut one,
+            )
+        }?;
+        if one {
+            unsafe { *stale_out = true };
+            return Ok(());
+        }
+    }
+    Ok(())
 }
 
 /// Pure helper: apply `SIFT_CONN_STAMP_CLEAN` flag when lineage != 0 and no orphans.

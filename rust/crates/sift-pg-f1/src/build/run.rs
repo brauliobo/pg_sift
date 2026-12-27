@@ -4,7 +4,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 
 use crate::bm25::SiftSegEntry;
 use crate::build::{
@@ -29,13 +29,10 @@ pub unsafe fn sift_rs_col_ambuild(
     index: *mut HostRel,
     info: *mut c_void,
     out_res: &mut *mut c_void,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(eb, {
-        let res = crate::build::build_driver::ambuild_impl(heap, index, info)?;
-        *out_res = res;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let res = crate::build::build_driver::ambuild_impl(heap, index, info)?;
+    *out_res = res;
+    Ok(())
 }
 
 /// # Safety

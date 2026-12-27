@@ -400,9 +400,8 @@ pub unsafe fn sift_r3_stage_row_added(
     st: *mut c_void,
     p: *mut CStagePart,
     tid: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, { stage_row_added_impl(st, p, tid) })
+) -> Result<(), sift_host::SiftError> {
+    stage_row_added_impl(st, p, tid)
 }
 
 /// # Safety

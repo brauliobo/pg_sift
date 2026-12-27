@@ -165,14 +165,15 @@ pub unsafe fn sift_l0_dir_totals(
     let mut out = CL0Totals::default();
     let mut eb = SiftErrBuf::zeroed();
     let _ = unsafe {
-        crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
-            io.cast(),
-            anchor,
-            &dir as *const CL0ShardDirData,
-            follow_draining,
-            &mut out as *mut CL0Totals,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
+                io.cast(),
+                anchor,
+                &dir as *const CL0ShardDirData,
+                follow_draining,
+                &mut out as *mut CL0Totals,
+            )
+        })
     };
     out
 }
@@ -186,14 +187,15 @@ pub unsafe fn sift_r3_l0s_dir_totals_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
-            io.cast(),
-            anchor,
-            &dir as *const CL0ShardDirData,
-            follow_draining,
-            out,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
+                io.cast(),
+                anchor,
+                &dir as *const CL0ShardDirData,
+                follow_draining,
+                out,
+            )
+        })
     }
 }
 

@@ -172,8 +172,8 @@ pub unsafe fn sift_r3_part_write_header_page(
 pub unsafe fn sift_part_write_version(p_0: *mut sift_abi::HostRel, p_1: u32) -> u16 {
     // SAFETY: `pg_rs_call_out` drops Rust locals before any PG error raise.
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
-            sift_r3_part_write_version(p_0, p_1, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(p_0, 0, |out| {
+            sift_r3_part_write_version(p_0, p_1, out)
         })
     }
 }
@@ -182,13 +182,10 @@ pub unsafe fn sift_r3_part_write_version(
     rel: *mut sift_abi::HostRel,
     fmt21_flags: u32,
     out: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = part_write_version_impl(rel, fmt21_flags)? };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = part_write_version_impl(rel, fmt21_flags)? };
+    Ok(())
 }
 
 /// # Safety
@@ -242,294 +239,138 @@ pub unsafe fn sift_r3_part_write(
     rel: *mut sift_abi::HostRel,
     input: *const CPartIn,
     out: *mut CPartDesc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let mut pin = unsafe { *input };
-        let mut nsec = pin.nsections;
-        let cap = (nsec.max(1) as usize) + 3;
-        let mut secs = vec![CSecInput::default(); cap];
-        let mut dir = vec![CSecDirEntry::default(); cap];
-        if nsec > 0 {
-            // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
-            unsafe { ptr::copy_nonoverlapping(pin.sections, secs.as_mut_ptr(), nsec as usize) };
-        }
-        let mut fmt21_flags = pin.fmt21_flags;
-        let hdr_ver = part_write_version_impl(rel, fmt21_flags)?;
-        if dyn_part_build_sec_impl(rel, &pin, secs.as_mut_ptr(), &mut nsec, hdr_ver)? {
-            fmt21_flags |= SIFT_PART_F21_DYN_JSONB;
-        }
-        let mut eb = SiftErrBuf::zeroed();
-        if !fits_header_page(&secs[..nsec as usize]) {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            let rc = unsafe {
-                sift_r3_pf_preagg_cell_counts_try(hdr_ver, secs.as_mut_ptr(), &mut nsec, &mut eb)
-            };
-            if rc != SiftStatus::Ok {
-                return Err(err_from_buf(rc, &eb));
-            }
-        }
-        let mut req_compat = 0u64;
-        let mut compressed = ptr::null_mut();
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let mut pin = unsafe { *input };
+    let mut nsec = pin.nsections;
+    let cap = (nsec.max(1) as usize) + 3;
+    let mut secs = vec![CSecInput::default(); cap];
+    let mut dir = vec![CSecDirEntry::default(); cap];
+    if nsec > 0 {
+        // SAFETY: caller guarantees non-overlapping, valid, writable destination range.
+        unsafe { ptr::copy_nonoverlapping(pin.sections, secs.as_mut_ptr(), nsec as usize) };
+    }
+    let mut fmt21_flags = pin.fmt21_flags;
+    let hdr_ver = part_write_version_impl(rel, fmt21_flags)?;
+    if dyn_part_build_sec_impl(rel, &pin, secs.as_mut_ptr(), &mut nsec, hdr_ver)? {
+        fmt21_flags |= SIFT_PART_F21_DYN_JSONB;
+    }
+    let mut eb = SiftErrBuf::zeroed();
+    if !fits_header_page(&secs[..nsec as usize]) {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
         let rc = unsafe {
-            sift_r3_pf_prepare_sections_try(
-                secs.as_mut_ptr(),
-                nsec,
-                hdr_ver,
-                &mut fmt21_flags,
-                &mut req_compat,
-                &mut compressed,
-                &mut eb,
-            )
+            sift_r3_pf_preagg_cell_counts_try(hdr_ver, secs.as_mut_ptr(), &mut nsec, &mut eb)
         };
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
+    }
+    let mut req_compat = 0u64;
+    let mut compressed = ptr::null_mut();
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let rc = unsafe {
+        sift_r3_pf_prepare_sections_try(
+            secs.as_mut_ptr(),
+            nsec,
+            hdr_ver,
+            &mut fmt21_flags,
+            &mut req_compat,
+            &mut compressed,
+            &mut eb,
+        )
+    };
+    if rc != SiftStatus::Ok {
+        return Err(err_from_buf(rc, &eb));
+    }
 
-        let inline_stream = fits_header_page(&secs[..nsec as usize]);
-        if !inline_stream {
-            let resv = extent_reserve(&secs[..nsec as usize]);
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_part_inline_sections(secs.as_mut_ptr(), nsec, resv) };
-        }
-        let mut stream_bytes = 0u64;
-        let mut inline_bytes = 0u32;
-        for i in 0..nsec as usize {
-            secs[i].inline_in_header |= inline_stream;
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            unsafe { sift_part_secdir_init(&mut dir[i], &secs[i]) };
-            if secs[i].inline_in_header {
-                dir[i].off = inline_bytes as u64;
-                inline_bytes += maxalign_u64(secs[i].len) as u32;
-            } else {
-                stream_bytes = maxalign_u64(stream_bytes);
-                dir[i].off = stream_bytes;
-                stream_bytes += secs[i].len;
-            }
-        }
-        let mut fixed = core::mem::size_of::<CPartHeaderData>() as u32
-            + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
-        if (fixed + inline_bytes) as u64 > (SIFT_PAGE_PAYLOAD as u64) {
-            if !compressed.is_null() {
-                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                unsafe { sift_r3_rb_ctx_delete(compressed) };
-            }
-            return Err(limit_err(
-                format!(
-                    "sift: the inline sections and the section table of a part take {} bytes, a header page holds {}",
-                    fixed + inline_bytes,
-                    SIFT_PAGE_PAYLOAD
-                ),
-                "Write the larger sections as data extents, not inline.",
-            ));
-        }
-        let mut wide_mode = false;
-        let mut npages = 0u64;
-        let mut ninline = 0u32;
-        let mut admitted = true;
-        let mut ext: *mut CExtent = ptr::null_mut();
-        let mut next: c_int = 0;
-        let mut taken: c_int = 0;
-        let mut pre_extended = false;
-        let mut extlist = INVALID_BLOCK_NUMBER;
-        let mut hdr_blk = INVALID_BLOCK_NUMBER;
-        let mut wmeta = CWideMeta::default();
-        let chunk = if pin.max_extent_blocks > 0 {
-            pin.max_extent_blocks as u64
-        } else {
-            SIFT_FSM_MAX_EXTENT
-        };
-
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        if unsafe {
-            sift_wide_should_write(
-                rel.cast(),
-                &pin,
-                secs.as_ptr(),
-                nsec,
-                hdr_ver,
-                inline_stream,
-                stream_bytes,
-            )
-        } && (fixed as u64
-            + core::mem::size_of::<CSecDirEntry>() as u64
-            + inline_bytes as u64
-            + maxalign_u64(core::mem::size_of::<CWideMeta>() as u64))
-            <= (SIFT_PAGE_PAYLOAD as u64)
-        {
-            wide_mode = true;
-            fmt21_flags |= SIFT_PART_F21_WIDE;
-        } else {
-            npages = payload_pages(stream_bytes);
-            let max_inl = (((SIFT_PAGE_PAYLOAD as u64) - (fixed + inline_bytes) as u64)
-                / core::mem::size_of::<CExtent>() as u64) as u32;
-            ninline = max_inl.min(if pin.inline_extent_cap >= 0 {
-                pin.inline_extent_cap as u32
-            } else {
-                u32::MAX
-            });
-            admitted = part_admit_impl(rel, &mut pin, npages, ninline)?;
-            if !admitted {
-                if !compressed.is_null() {
-                    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-                    unsafe { sift_r3_rb_ctx_delete(compressed) };
-                }
-                // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
-                let mut d: CPartDesc = unsafe { core::mem::zeroed() };
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                unsafe {
-                    *pd_header_blk_mut(&mut d) = INVALID_BLOCK_NUMBER;
-                    *out = d
-                };
-                return Ok(());
-            }
-            ext = scope_alloc(
-                ((npages as usize) + 1) * core::mem::size_of::<CExtent>(),
-                false,
-            )?
-            .cast();
-        }
-
+    let inline_stream = fits_header_page(&secs[..nsec as usize]);
+    if !inline_stream {
+        let resv = extent_reserve(&secs[..nsec as usize]);
         // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        let cx = unsafe { sift_r3_mcxt_current() };
-        let write_res = (|| -> Result<(), SiftError> {
-            if wide_mode {
-                admitted = wide_write_impl(
-                    rel,
-                    &mut pin,
-                    secs.as_mut_ptr(),
-                    dir.as_mut_ptr(),
-                    &mut nsec,
-                    &mut inline_bytes,
-                    stream_bytes,
-                    chunk,
-                    &mut ext,
-                    &mut next,
-                    &mut taken,
-                    &mut extlist,
-                    &mut ninline,
-                    &mut wmeta,
-                )?;
-                fixed = core::mem::size_of::<CPartHeaderData>() as u32
-                    + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
-                if admitted {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let rc = unsafe {
-                        sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut(), &mut hdr_blk, &mut eb)
-                    };
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
-                    }
-                }
-            } else {
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let rc = unsafe {
-                    sift_r3_pf_part_alloc_try(
-                        rel,
-                        pin.bulk_tail,
-                        npages,
-                        chunk,
-                        ext,
-                        &mut next,
-                        &mut taken,
-                        &mut pre_extended,
-                        &mut eb,
-                    )
-                };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
-                ninline = ninline.min(next as u32);
-                if (ninline as c_int) < next {
-                    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                    let rc = unsafe {
-                        sift_r3_pf_extlist_write_try(
-                            rel,
-                            pin.part_gen,
-                            pin.part_id,
-                            ext.add(ninline as usize),
-                            next - ninline as c_int,
-                            ptr::null_mut(),
-                            &mut extlist,
-                            &mut eb,
-                        )
-                    };
-                    if rc != SiftStatus::Ok {
-                        return Err(err_from_buf(rc, &eb));
-                    }
-                }
-                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-                let rc = unsafe {
-                    sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut(), &mut hdr_blk, &mut eb)
-                };
-                if rc != SiftStatus::Ok {
-                    return Err(err_from_buf(rc, &eb));
-                }
-                if npages > 0 {
-                    write_stream_impl(
-                        rel,
-                        &pin,
-                        &secs[..nsec as usize],
-                        &mut dir[..nsec as usize],
-                        stream_bytes,
-                        ext,
-                        next,
-                        pre_extended,
-                    )?;
-                }
-            }
-            if admitted {
-                let mut actual = pin;
-                actual.fmt21_flags = fmt21_flags;
-                part_write_header_page_impl(
-                    rel,
-                    hdr_blk,
-                    hdr_ver,
-                    &actual,
-                    secs.as_ptr(),
-                    dir.as_mut_ptr(),
-                    nsec,
-                    stream_bytes,
-                    ext,
-                    ninline,
-                    next as u32,
-                    extlist,
-                    inline_bytes,
-                    inline_stream,
-                )?;
-            }
-            Ok(())
-        })();
-        if let Err(e) = write_res {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                sift_r3_mcxt_switch(cx);
-                let rel_ext = if !ext.is_null() {
-                    ext.add(taken as usize)
-                } else {
-                    ptr::null()
-                };
-                sift_r3_pf_abandon_quiet(
-                    rel,
-                    pin.part_gen,
-                    pin.part_id,
-                    rel_ext,
-                    next - taken,
-                    extlist,
-                    next - ninline as c_int,
-                    hdr_blk,
-                    taken > 0,
-                );
-            }
-            return Err(e);
+        unsafe { sift_part_inline_sections(secs.as_mut_ptr(), nsec, resv) };
+    }
+    let mut stream_bytes = 0u64;
+    let mut inline_bytes = 0u32;
+    for i in 0..nsec as usize {
+        secs[i].inline_in_header |= inline_stream;
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_part_secdir_init(&mut dir[i], &secs[i]) };
+        if secs[i].inline_in_header {
+            dir[i].off = inline_bytes as u64;
+            inline_bytes += maxalign_u64(secs[i].len) as u32;
+        } else {
+            stream_bytes = maxalign_u64(stream_bytes);
+            dir[i].off = stream_bytes;
+            stream_bytes += secs[i].len;
         }
+    }
+    let mut fixed = core::mem::size_of::<CPartHeaderData>() as u32
+        + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
+    if (fixed + inline_bytes) as u64 > (SIFT_PAGE_PAYLOAD as u64) {
         if !compressed.is_null() {
             // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
             unsafe { sift_r3_rb_ctx_delete(compressed) };
         }
+        return Err(limit_err(
+            format!(
+                "sift: the inline sections and the section table of a part take {} bytes, a header page holds {}",
+                fixed + inline_bytes,
+                SIFT_PAGE_PAYLOAD
+            ),
+            "Write the larger sections as data extents, not inline.",
+        ));
+    }
+    let mut wide_mode = false;
+    let mut npages = 0u64;
+    let mut ninline = 0u32;
+    let mut admitted = true;
+    let mut ext: *mut CExtent = ptr::null_mut();
+    let mut next: c_int = 0;
+    let mut taken: c_int = 0;
+    let mut pre_extended = false;
+    let mut extlist = INVALID_BLOCK_NUMBER;
+    let mut hdr_blk = INVALID_BLOCK_NUMBER;
+    let mut wmeta = CWideMeta::default();
+    let chunk = if pin.max_extent_blocks > 0 {
+        pin.max_extent_blocks as u64
+    } else {
+        SIFT_FSM_MAX_EXTENT
+    };
+
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    if unsafe {
+        sift_wide_should_write(
+            rel.cast(),
+            &pin,
+            secs.as_ptr(),
+            nsec,
+            hdr_ver,
+            inline_stream,
+            stream_bytes,
+        )
+    } && (fixed as u64
+        + core::mem::size_of::<CSecDirEntry>() as u64
+        + inline_bytes as u64
+        + maxalign_u64(core::mem::size_of::<CWideMeta>() as u64))
+        <= (SIFT_PAGE_PAYLOAD as u64)
+    {
+        wide_mode = true;
+        fmt21_flags |= SIFT_PART_F21_WIDE;
+    } else {
+        npages = payload_pages(stream_bytes);
+        let max_inl = (((SIFT_PAGE_PAYLOAD as u64) - (fixed + inline_bytes) as u64)
+            / core::mem::size_of::<CExtent>() as u64) as u32;
+        ninline = max_inl.min(if pin.inline_extent_cap >= 0 {
+            pin.inline_extent_cap as u32
+        } else {
+            u32::MAX
+        });
+        admitted = part_admit_impl(rel, &mut pin, npages, ninline)?;
         if !admitted {
+            if !compressed.is_null() {
+                // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+                unsafe { sift_r3_rb_ctx_delete(compressed) };
+            }
             // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
             let mut d: CPartDesc = unsafe { core::mem::zeroed() };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
@@ -539,44 +380,197 @@ pub unsafe fn sift_r3_part_write(
             };
             return Ok(());
         }
-        unsafe { sift_r3_pf_publish_caps_try(rel, hdr_ver, fmt21_flags, req_compat) }?;
+        ext = scope_alloc(
+            ((npages as usize) + 1) * core::mem::size_of::<CExtent>(),
+            false,
+        )?
+        .cast();
+    }
 
-        let nbytes = if inline_stream {
-            (fixed + inline_bytes) as u64
-        } else {
-            stream_bytes + inline_bytes as u64
-        };
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let result = unsafe {
-            sift_part_build_desc(
-                &pin,
-                hdr_blk,
-                nbytes,
-                hdr_ver,
-                fmt21_flags,
-                ptr::null(),
-                ptr::null(),
-                0,
-                false,
-            )
-        };
-        if !pin.write_out.is_null() {
-            let listed = (next as u32 - ninline) as u64;
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe {
-                *pin.write_out.cast::<CPartWriteOut>() = CPartWriteOut {
-                    total_extents: next as u32,
-                    extlist_pages: listed.div_ceil(SIFT_EXTLIST_CAP as u64) as u32,
-                    data_pages: if wide_mode {
-                        payload_pages(wmeta.phys_bytes)
-                    } else {
-                        npages
-                    },
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    let cx = unsafe { sift_r3_mcxt_current() };
+    let write_res = (|| -> Result<(), SiftError> {
+        if wide_mode {
+            admitted = wide_write_impl(
+                rel,
+                &mut pin,
+                secs.as_mut_ptr(),
+                dir.as_mut_ptr(),
+                &mut nsec,
+                &mut inline_bytes,
+                stream_bytes,
+                chunk,
+                &mut ext,
+                &mut next,
+                &mut taken,
+                &mut extlist,
+                &mut ninline,
+                &mut wmeta,
+            )?;
+            fixed = core::mem::size_of::<CPartHeaderData>() as u32
+                + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
+            if admitted {
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                let rc = unsafe {
+                    sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut(), &mut hdr_blk, &mut eb)
                 };
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+            }
+        } else {
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let rc = unsafe {
+                sift_r3_pf_part_alloc_try(
+                    rel,
+                    pin.bulk_tail,
+                    npages,
+                    chunk,
+                    ext,
+                    &mut next,
+                    &mut taken,
+                    &mut pre_extended,
+                    &mut eb,
+                )
+            };
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            ninline = ninline.min(next as u32);
+            if (ninline as c_int) < next {
+                // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+                let rc = unsafe {
+                    sift_r3_pf_extlist_write_try(
+                        rel,
+                        pin.part_gen,
+                        pin.part_id,
+                        ext.add(ninline as usize),
+                        next - ninline as c_int,
+                        ptr::null_mut(),
+                        &mut extlist,
+                        &mut eb,
+                    )
+                };
+                if rc != SiftStatus::Ok {
+                    return Err(err_from_buf(rc, &eb));
+                }
+            }
+            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+            let rc = unsafe {
+                sift_r3_pf_fsm_alloc_meta_try(rel, ptr::null_mut(), &mut hdr_blk, &mut eb)
+            };
+            if rc != SiftStatus::Ok {
+                return Err(err_from_buf(rc, &eb));
+            }
+            if npages > 0 {
+                write_stream_impl(
+                    rel,
+                    &pin,
+                    &secs[..nsec as usize],
+                    &mut dir[..nsec as usize],
+                    stream_bytes,
+                    ext,
+                    next,
+                    pre_extended,
+                )?;
             }
         }
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = result };
+        if admitted {
+            let mut actual = pin;
+            actual.fmt21_flags = fmt21_flags;
+            part_write_header_page_impl(
+                rel,
+                hdr_blk,
+                hdr_ver,
+                &actual,
+                secs.as_ptr(),
+                dir.as_mut_ptr(),
+                nsec,
+                stream_bytes,
+                ext,
+                ninline,
+                next as u32,
+                extlist,
+                inline_bytes,
+                inline_stream,
+            )?;
+        }
         Ok(())
-    })
+    })();
+    if let Err(e) = write_res {
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            sift_r3_mcxt_switch(cx);
+            let rel_ext = if !ext.is_null() {
+                ext.add(taken as usize)
+            } else {
+                ptr::null()
+            };
+            sift_r3_pf_abandon_quiet(
+                rel,
+                pin.part_gen,
+                pin.part_id,
+                rel_ext,
+                next - taken,
+                extlist,
+                next - ninline as c_int,
+                hdr_blk,
+                taken > 0,
+            );
+        }
+        return Err(e);
+    }
+    if !compressed.is_null() {
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_r3_rb_ctx_delete(compressed) };
+    }
+    if !admitted {
+        // SAFETY: C-ABI POD struct is valid when zero-initialized or initialized by FFI call.
+        let mut d: CPartDesc = unsafe { core::mem::zeroed() };
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            *pd_header_blk_mut(&mut d) = INVALID_BLOCK_NUMBER;
+            *out = d
+        };
+        return Ok(());
+    }
+    unsafe { sift_r3_pf_publish_caps_try(rel, hdr_ver, fmt21_flags, req_compat) }?;
+
+    let nbytes = if inline_stream {
+        (fixed + inline_bytes) as u64
+    } else {
+        stream_bytes + inline_bytes as u64
+    };
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let result = unsafe {
+        sift_part_build_desc(
+            &pin,
+            hdr_blk,
+            nbytes,
+            hdr_ver,
+            fmt21_flags,
+            ptr::null(),
+            ptr::null(),
+            0,
+            false,
+        )
+    };
+    if !pin.write_out.is_null() {
+        let listed = (next as u32 - ninline) as u64;
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe {
+            *pin.write_out.cast::<CPartWriteOut>() = CPartWriteOut {
+                total_extents: next as u32,
+                extlist_pages: listed.div_ceil(SIFT_EXTLIST_CAP as u64) as u32,
+                data_pages: if wide_mode {
+                    payload_pages(wmeta.phys_bytes)
+                } else {
+                    npages
+                },
+            };
+        }
+    }
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = result };
+    Ok(())
 }

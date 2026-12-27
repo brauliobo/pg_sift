@@ -303,7 +303,7 @@ pub unsafe fn filter_page_visit_try(
         err: None,
     };
     let lo = u64::from(vb) << 16;
-    host_try(|eb| unsafe { sift_f2_pg_ser_op_try(vr.rel, vr.snap, lo, 3, ptr::null_mut(), eb) })?;
+    unsafe { crate::pg_leaf::serializable_check(vr.rel, vr.snap, lo, 3) }?;
     let store = store_open_impl(vr.rel)?;
     unsafe {
         visit_granules_res(
@@ -481,7 +481,7 @@ pub unsafe fn tuple_satisfies_try(
     let mut loc: CSiftF2Loc = unsafe { zeroed() };
     let mut wait = false;
     unsafe { sift_r3_stage_flush(rel) }?;
-    host_try(|eb| unsafe { sift_f2_pg_ser_op_try(rel, snap, tid, 3, ptr::null_mut(), eb) })?;
+    unsafe { crate::pg_leaf::serializable_check(rel, snap, tid, 3) }?;
     unsafe { sift_rs_tbl_f2_vis_begin((&mut v as *mut CSiftTblVis).cast(), rel, snap) };
     let ok = unsafe {
         locate_visible_res(

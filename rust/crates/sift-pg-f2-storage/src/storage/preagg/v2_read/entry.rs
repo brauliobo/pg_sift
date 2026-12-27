@@ -7,11 +7,10 @@ use crate::f2::storage::preagg::types::SiftPreaggDistRef;
 use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, gran_wire_range, preagg_read_bytes,
 };
-use crate::ffi_guard;
 use crate::host::SiftPreaggGranNulls;
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_preagg::wire::{SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PDIST_PATCHED};
 
 /* ---- SIFT_RS_CALL Entrypoints ---- */
@@ -25,28 +24,25 @@ pub unsafe fn sift_rs_preagg_gran_nulls_read(
     g: u32,
     out: *mut SiftPreaggGranNulls,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `pp` is valid.
-        let p = unsafe { &*pp };
-        if (p.hdr.flags & SIFT_PAG_HAS_DIM_NULLS) == 0
-            || cube < 0
-            || cube >= c_int::from(p.hdr.ncubes)
-            || g >= p.hdr.ngranules
-        {
-            // SAFETY: `ok_out` is writable.
-            unsafe { ok_out.write(false) };
-            return Ok(());
-        }
-        let off = p.hdr.cubes_off
-            + u64::from(p.hdr.ncubes) * 152
-            + ((cube as u64) * u64::from(p.hdr.ngranules) + u64::from(g)) * 8;
-        preagg_read_bytes(rel, p, off, 8, out.cast())?;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `pp` is valid.
+    let p = unsafe { &*pp };
+    if (p.hdr.flags & SIFT_PAG_HAS_DIM_NULLS) == 0
+        || cube < 0
+        || cube >= c_int::from(p.hdr.ncubes)
+        || g >= p.hdr.ngranules
+    {
         // SAFETY: `ok_out` is writable.
-        unsafe { ok_out.write(true) };
-        Ok(())
-    })
+        unsafe { ok_out.write(false) };
+        return Ok(());
+    }
+    let off = p.hdr.cubes_off
+        + u64::from(p.hdr.ncubes) * 152
+        + ((cube as u64) * u64::from(p.hdr.ngranules) + u64::from(g)) * 8;
+    preagg_read_bytes(rel, p, off, 8, out.cast())?;
+    // SAFETY: `ok_out` is writable.
+    unsafe { ok_out.write(true) };
+    Ok(())
 }
 
 /// # Safety
@@ -60,17 +56,14 @@ pub unsafe fn sift_rs_preagg_gran_read(
     borrow: bool,
     spec: *const c_void,
     out: *mut CPreaggGran,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `pp` and `out` are valid per caller contract.
-        let (p, o) = unsafe { (&*pp, &mut *out) };
-        if cube > 0 && (p.cube[cube as usize].flags & SIFT_PCUBE_ROLLUP_ELIDED) != 0 {
-            gran_read_filled(rel, p, cube, g, borrow, spec, o)
-        } else {
-            gran_read_stored(rel, p, cube, g, borrow, spec, o)
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `pp` and `out` are valid per caller contract.
+    let (p, o) = unsafe { (&*pp, &mut *out) };
+    if cube > 0 && (p.cube[cube as usize].flags & SIFT_PCUBE_ROLLUP_ELIDED) != 0 {
+        gran_read_filled(rel, p, cube, g, borrow, spec, o)
+    } else {
+        gran_read_stored(rel, p, cube, g, borrow, spec, o)
+    }
 }
 
 /// # Safety
@@ -81,25 +74,22 @@ pub unsafe fn sift_rs_preagg_gran_wire_len(
     cube: c_int,
     g: u32,
     out_len: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `pp` is valid.
-        let p = unsafe { &*pp };
-        if g >= p.hdr.ngranules {
-            // SAFETY: `out_len` is writable.
-            unsafe { out_len.write(0) };
-            return Ok(());
-        }
-        let cd = &p.cube[cube as usize];
-        // SAFETY: `cube < p.hdr.ncubes`.
-        let r = unsafe { &mut *p.read.add(cube as usize) };
-        ensure_granule_dir_impl(rel, p, cd, r)?;
-        let (from, to) = gran_wire_range(cd, p.wire_layout, r.dir, g);
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `pp` is valid.
+    let p = unsafe { &*pp };
+    if g >= p.hdr.ngranules {
         // SAFETY: `out_len` is writable.
-        unsafe { out_len.write(to.saturating_sub(from)) };
-        Ok(())
-    })
+        unsafe { out_len.write(0) };
+        return Ok(());
+    }
+    let cd = &p.cube[cube as usize];
+    // SAFETY: `cube < p.hdr.ncubes`.
+    let r = unsafe { &mut *p.read.add(cube as usize) };
+    ensure_granule_dir_impl(rel, p, cd, r)?;
+    let (from, to) = gran_wire_range(cd, p.wire_layout, r.dir, g);
+    // SAFETY: `out_len` is writable.
+    unsafe { out_len.write(to.saturating_sub(from)) };
+    Ok(())
 }
 
 /// # Safety
@@ -109,26 +99,23 @@ pub unsafe fn sift_rs_preagg_cube_skipped_grans(
     pp: *const CPreaggPart,
     cube: c_int,
     out_cnt: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `pp` is valid.
-        let p = unsafe { &*pp };
-        let cd = &p.cube[cube as usize];
-        // SAFETY: `cube < p.hdr.ncubes`.
-        let r = unsafe { &mut *p.read.add(cube as usize) };
-        ensure_granule_dir_impl(rel, p, cd, r)?;
-        let mut skipped = 0u32;
-        for g in 0..(p.hdr.ngranules as usize) {
-            // SAFETY: `g + 1 <= p.hdr.ngranules`.
-            if unsafe { *r.dir.add(g + 1) == *r.dir.add(g) } {
-                skipped += 1;
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `pp` is valid.
+    let p = unsafe { &*pp };
+    let cd = &p.cube[cube as usize];
+    // SAFETY: `cube < p.hdr.ncubes`.
+    let r = unsafe { &mut *p.read.add(cube as usize) };
+    ensure_granule_dir_impl(rel, p, cd, r)?;
+    let mut skipped = 0u32;
+    for g in 0..(p.hdr.ngranules as usize) {
+        // SAFETY: `g + 1 <= p.hdr.ngranules`.
+        if unsafe { *r.dir.add(g + 1) == *r.dir.add(g) } {
+            skipped += 1;
         }
-        // SAFETY: `out_cnt` is writable.
-        unsafe { out_cnt.write(skipped) };
-        Ok(())
-    })
+    }
+    // SAFETY: `out_cnt` is writable.
+    unsafe { out_cnt.write(skipped) };
+    Ok(())
 }
 
 /// # Safety
@@ -139,15 +126,12 @@ pub unsafe fn sift_rs_preagg_dist_span_read(
     off: u64,
     len: u64,
     out_ptr: *mut *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `pp` is valid.
-        let ptr = dist_span_read_impl(rel, unsafe { &*pp }, off, len)?;
-        // SAFETY: `out_ptr` is writable.
-        unsafe { out_ptr.write(ptr) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `pp` is valid.
+    let ptr = dist_span_read_impl(rel, unsafe { &*pp }, off, len)?;
+    // SAFETY: `out_ptr` is writable.
+    unsafe { out_ptr.write(ptr) };
+    Ok(())
 }
 
 /// # Safety

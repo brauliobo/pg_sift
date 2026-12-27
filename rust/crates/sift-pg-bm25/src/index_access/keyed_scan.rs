@@ -65,24 +65,26 @@ fn keyed_op(
     tid: &mut u64,
     score: &mut f32,
 ) -> Result<(c_int, bool), SiftError> {
-    let (mut op_ptr, mut oi, mut ob) = (ptr::null_mut(), 0, false);
-    host_try(|eb| unsafe {
-        cscan_keyed_op_rs(
-            op,
-            pg_handles,
-            ptr::null_mut(),
-            pa,
-            pb,
-            tid,
-            score,
-            ptr::null(),
-            0,
-            &mut op_ptr,
-            &mut oi,
-            &mut ob,
-            eb,
-        )
-    })?;
+    let (_op_ptr, oi, ob) = sift_pg_base::guard::host_out(
+        (ptr::null_mut(), 0, false),
+        |(op_ptr, oi, ob), eb| unsafe {
+            cscan_keyed_op_rs(
+                op,
+                pg_handles,
+                ptr::null_mut(),
+                pa,
+                pb,
+                tid,
+                score,
+                ptr::null(),
+                0,
+                op_ptr,
+                oi,
+                ob,
+                eb,
+            )
+        },
+    )?;
     Ok((oi, ob))
 }
 
@@ -123,24 +125,26 @@ impl PgKeyedHost<'_> {
         mask: *const u64,
         held: usize,
     ) -> Result<(*mut c_void, c_int, bool), SiftError> {
-        let (mut out_ptr, mut out_int, mut out_bool) = (ptr::null_mut(), 0, false);
-        host_try(|eb| unsafe {
-            cscan_keyed_op_rs(
-                op,
-                self.ss.pg_handles,
-                self.round_cx,
-                a,
-                b,
-                tid,
-                score,
-                mask,
-                held,
-                &mut out_ptr,
-                &mut out_int,
-                &mut out_bool,
-                eb,
-            )
-        })?;
+        let (out_ptr, out_int, out_bool) = sift_pg_base::guard::host_out(
+            (ptr::null_mut(), 0, false),
+            |(out_ptr, out_int, out_bool), eb| unsafe {
+                cscan_keyed_op_rs(
+                    op,
+                    self.ss.pg_handles,
+                    self.round_cx,
+                    a,
+                    b,
+                    tid,
+                    score,
+                    mask,
+                    held,
+                    out_ptr,
+                    out_int,
+                    out_bool,
+                    eb,
+                )
+            },
+        )?;
         Ok((out_ptr, out_int, out_bool))
     }
     fn op_void(&mut self, op: c_int) -> Result<(), SiftError> {
@@ -345,24 +349,27 @@ pub(crate) fn keyed_search(ss: &mut CScanState) -> Result<(), SiftError> {
             eb,
         )
     })?;
-    let (mut tid, mut sc, mut round_cx, mut oi, mut ob) = (0u64, 0.0f32, ptr::null_mut(), 0, false);
-    host_try(|eb| unsafe {
-        cscan_keyed_op_rs(
-            OP_INIT_ROUND,
-            ss.pg_handles,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut tid,
-            &mut sc,
-            ptr::null(),
-            ss.keyed.kheld.max(0) as usize,
-            &mut round_cx,
-            &mut oi,
-            &mut ob,
-            eb,
-        )
-    })?;
+
+    let (_tid, _sc, round_cx, _oi, _ob) = sift_pg_base::guard::host_out(
+        (0u64, 0.0f32, ptr::null_mut(), 0, false),
+        |(tid, sc, round_cx, oi, ob), eb| unsafe {
+            cscan_keyed_op_rs(
+                OP_INIT_ROUND,
+                ss.pg_handles,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                tid,
+                sc,
+                ptr::null(),
+                ss.keyed.kheld.max(0) as usize,
+                round_cx,
+                oi,
+                ob,
+                eb,
+            )
+        },
+    )?;
     let kheld = ss.keyed.kheld.max(0) as usize;
     let (res, had_ties) = {
         let mut host = PgKeyedHost {

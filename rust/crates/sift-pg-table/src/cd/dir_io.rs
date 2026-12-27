@@ -410,156 +410,149 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
     ncov_out: *mut u32,
     cov_complete_out: *mut bool,
     why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `anchor_ptr` and `reader_ptr` are valid.
-        let (anchor, reader) = unsafe { (&*anchor_ptr, &*reader_ptr) };
-        let npages = c_int::from(anchor.npages);
-        let ent_ptr = if want_entries {
-            pg_alloc_in(
-                ptr::null_mut(),
-                (npages.max(1) as usize) * size_of::<CSiftColDeltaDirEntry>(),
-                false,
-            )?
-            .cast::<CSiftColDeltaDirEntry>()
-        } else {
-            ptr::null_mut()
-        };
-        let mut page = vec![0u8; BLCKSZ];
-        let mut dir_blks: Vec<u32> = Vec::new();
-        let mut cov_vec: Vec<CSiftCdCoverage> = Vec::new();
-        let mut complete = !cov_out.is_null();
-        let mut why: *const c_char = ptr::null();
-        let mut filled = npages;
-        let mut blk = anchor.delta_head_blkno;
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `anchor_ptr` and `reader_ptr` are valid.
+    let (anchor, reader) = unsafe { (&*anchor_ptr, &*reader_ptr) };
+    let npages = c_int::from(anchor.npages);
+    let ent_ptr = if want_entries {
+        pg_alloc_in(
+            ptr::null_mut(),
+            (npages.max(1) as usize) * size_of::<CSiftColDeltaDirEntry>(),
+            false,
+        )?
+        .cast::<CSiftColDeltaDirEntry>()
+    } else {
+        ptr::null_mut()
+    };
+    let mut page = vec![0u8; BLCKSZ];
+    let mut dir_blks: Vec<u32> = Vec::new();
+    let mut cov_vec: Vec<CSiftCdCoverage> = Vec::new();
+    let mut complete = !cov_out.is_null();
+    let mut why: *const c_char = ptr::null();
+    let mut filled = npages;
+    let mut blk = anchor.delta_head_blkno;
 
-        while filled > start && why.is_null() {
-            sift_pg_base::pg::check_interrupts()?;
-            if blk == INVALID_BLOCK_NUMBER {
-                why = ERR_SHORT.as_ptr();
-                break;
-            }
-            // SAFETY: reads directory page inside `SIFT_HOST_TRY`.
-            unsafe {
-                read_cdd_page_checked(reader.read_dir, reader.ctx, blk, &mut page, &mut why)?
-            };
-            let p_ptr = page.as_ptr().cast::<c_char>();
-            let mut lo = 0;
-            let mut hi = 0;
-            if why.is_null() {
-                // SAFETY: validates directory page span.
-                why = unsafe {
-                    sift_cddir_page_span(p_ptr, npages, dir_blks.is_empty(), &mut lo, &mut hi)
-                };
-            }
-            if why.is_null() && hi != filled {
-                why = ERR_SPAN.as_ptr();
-            }
-            if !why.is_null() {
-                break;
-            }
-            dir_blks.push(blk);
-            // SAFETY: gets data pointer of validated page.
-            let dp = unsafe { crate::cd::dir_cov_pg::cdd_page_data_ptr(p_ptr) };
-            if !ent_ptr.is_null() {
-                // SAFETY: copies `(hi - lo)` entries into `ent_ptr[lo..hi]`.
-                unsafe {
-                    let src_e = dp
-                        .add(size_of::<CSiftColDeltaDirHdr>())
-                        .cast::<CSiftColDeltaDirEntry>();
-                    ptr::copy_nonoverlapping(src_e, ent_ptr.add(lo as usize), (hi - lo) as usize);
-                }
-            }
-            // SAFETY: checks v2 coverage.
-            if complete && unsafe { sift_cddir_page_is_v2(p_ptr) } {
-                // SAFETY: reads validated v2 coverage trailer.
-                unsafe {
-                    let ch = &*sift_cddir_cov_page_hdr(p_ptr);
-                    let items = core::slice::from_raw_parts(
-                        sift_cddir_cov_page_items(p_ptr),
-                        ch.ncov as usize,
-                    );
-                    for item in items {
-                        if u32::from(item.page_ordinal) < u32::from(anchor.npages) {
-                            cov_vec.push(*item);
-                        }
-                    }
-                }
-            } else if !cov_out.is_null() {
-                complete = false;
-            }
-            filled = lo;
-            // SAFETY: reads `next_dir_blk` from validated header.
-            blk = unsafe { (*dp.cast::<CSiftColDeltaDirHdr>()).next_dir_blk };
+    while filled > start && why.is_null() {
+        sift_pg_base::pg::check_interrupts()?;
+        if blk == INVALID_BLOCK_NUMBER {
+            why = ERR_SHORT.as_ptr();
+            break;
         }
-        if why.is_null() && start == 0 && blk != INVALID_BLOCK_NUMBER {
-            why = ERR_LONG.as_ptr();
+        // SAFETY: reads directory page inside `SIFT_HOST_TRY`.
+        unsafe { read_cdd_page_checked(reader.read_dir, reader.ctx, blk, &mut page, &mut why)? };
+        let p_ptr = page.as_ptr().cast::<c_char>();
+        let mut lo = 0;
+        let mut hi = 0;
+        if why.is_null() {
+            // SAFETY: validates directory page span.
+            why = unsafe {
+                sift_cddir_page_span(p_ptr, npages, dir_blks.is_empty(), &mut lo, &mut hi)
+            };
+        }
+        if why.is_null() && hi != filled {
+            why = ERR_SPAN.as_ptr();
         }
         if !why.is_null() {
-            if !ent_ptr.is_null() {
-                // SAFETY: frees temporary PG allocation.
-                unsafe { crate::c_host::sift_host_free(ent_ptr.cast()) };
-            }
-            // SAFETY: sets null outputs on error.
+            break;
+        }
+        dir_blks.push(blk);
+        // SAFETY: gets data pointer of validated page.
+        let dp = unsafe { crate::cd::dir_cov_pg::cdd_page_data_ptr(p_ptr) };
+        if !ent_ptr.is_null() {
+            // SAFETY: copies `(hi - lo)` entries into `ent_ptr[lo..hi]`.
             unsafe {
-                *dir_blks_out = ptr::null_mut();
-                *ndir_out = 0;
-                if !cov_out.is_null() {
-                    *cov_out = ptr::null_mut();
-                    *ncov_out = 0;
-                    *cov_complete_out = false;
-                }
-                *why_out = why;
+                let src_e = dp
+                    .add(size_of::<CSiftColDeltaDirHdr>())
+                    .cast::<CSiftColDeltaDirEntry>();
+                ptr::copy_nonoverlapping(src_e, ent_ptr.add(lo as usize), (hi - lo) as usize);
             }
-            return Ok(());
         }
-        let blks_pg = if dir_blks.is_empty() {
-            ptr::null_mut()
-        } else {
-            let p = pg_alloc_in(ptr::null_mut(), dir_blks.len() * size_of::<u32>(), false)?
-                .cast::<u32>();
-            // SAFETY: copies collected block numbers into PG allocation.
-            unsafe { sift_pg_base::guard::write_slice(p, dir_blks.as_ref()) };
-            p
-        };
-        // SAFETY: writes outputs.
+        // SAFETY: checks v2 coverage.
+        if complete && unsafe { sift_cddir_page_is_v2(p_ptr) } {
+            // SAFETY: reads validated v2 coverage trailer.
+            unsafe {
+                let ch = &*sift_cddir_cov_page_hdr(p_ptr);
+                let items =
+                    core::slice::from_raw_parts(sift_cddir_cov_page_items(p_ptr), ch.ncov as usize);
+                for item in items {
+                    if u32::from(item.page_ordinal) < u32::from(anchor.npages) {
+                        cov_vec.push(*item);
+                    }
+                }
+            }
+        } else if !cov_out.is_null() {
+            complete = false;
+        }
+        filled = lo;
+        // SAFETY: reads `next_dir_blk` from validated header.
+        blk = unsafe { (*dp.cast::<CSiftColDeltaDirHdr>()).next_dir_blk };
+    }
+    if why.is_null() && start == 0 && blk != INVALID_BLOCK_NUMBER {
+        why = ERR_LONG.as_ptr();
+    }
+    if !why.is_null() {
+        if !ent_ptr.is_null() {
+            // SAFETY: frees temporary PG allocation.
+            unsafe { crate::c_host::sift_host_free(ent_ptr.cast()) };
+        }
+        // SAFETY: sets null outputs on error.
         unsafe {
-            *dir_blks_out = blks_pg;
-            *ndir_out = dir_blks.len() as c_int;
-            if want_entries && !entries_out.is_null() {
-                *entries_out = ent_ptr;
-            }
+            *dir_blks_out = ptr::null_mut();
+            *ndir_out = 0;
             if !cov_out.is_null() {
-                if complete {
-                    let nmerged = if cov_vec.is_empty() {
-                        0
-                    } else {
-                        sift_cddir_cov_sort_merge(cov_vec.as_mut_ptr(), cov_vec.len() as u32)
-                    };
-                    let cp = if nmerged > 0 {
-                        let p = pg_alloc_in(
-                            ptr::null_mut(),
-                            (nmerged as usize) * size_of::<CSiftCdCoverage>(),
-                            false,
-                        )?
-                        .cast::<CSiftCdCoverage>();
-                        ptr::copy_nonoverlapping(cov_vec.as_ptr(), p, nmerged as usize);
-                        p
-                    } else {
-                        ptr::null_mut()
-                    };
-                    *cov_out = cp;
-                    *ncov_out = nmerged;
-                    *cov_complete_out = true;
-                } else {
-                    *cov_out = ptr::null_mut();
-                    *ncov_out = 0;
-                    *cov_complete_out = false;
-                }
+                *cov_out = ptr::null_mut();
+                *ncov_out = 0;
+                *cov_complete_out = false;
             }
-            *why_out = ptr::null();
+            *why_out = why;
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    let blks_pg = if dir_blks.is_empty() {
+        ptr::null_mut()
+    } else {
+        let p =
+            pg_alloc_in(ptr::null_mut(), dir_blks.len() * size_of::<u32>(), false)?.cast::<u32>();
+        // SAFETY: copies collected block numbers into PG allocation.
+        unsafe { sift_pg_base::guard::write_slice(p, dir_blks.as_ref()) };
+        p
+    };
+    // SAFETY: writes outputs.
+    unsafe {
+        *dir_blks_out = blks_pg;
+        *ndir_out = dir_blks.len() as c_int;
+        if want_entries && !entries_out.is_null() {
+            *entries_out = ent_ptr;
+        }
+        if !cov_out.is_null() {
+            if complete {
+                let nmerged = if cov_vec.is_empty() {
+                    0
+                } else {
+                    sift_cddir_cov_sort_merge(cov_vec.as_mut_ptr(), cov_vec.len() as u32)
+                };
+                let cp = if nmerged > 0 {
+                    let p = pg_alloc_in(
+                        ptr::null_mut(),
+                        (nmerged as usize) * size_of::<CSiftCdCoverage>(),
+                        false,
+                    )?
+                    .cast::<CSiftCdCoverage>();
+                    ptr::copy_nonoverlapping(cov_vec.as_ptr(), p, nmerged as usize);
+                    p
+                } else {
+                    ptr::null_mut()
+                };
+                *cov_out = cp;
+                *ncov_out = nmerged;
+                *cov_complete_out = true;
+            } else {
+                *cov_out = ptr::null_mut();
+                *ncov_out = 0;
+                *cov_complete_out = false;
+            }
+        }
+        *why_out = ptr::null();
+    }
+    Ok(())
 }

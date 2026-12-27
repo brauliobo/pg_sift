@@ -87,7 +87,7 @@ pub unsafe fn sift_rs_scope_fill_expand(
     }
 
     let hops = m.hops;
-    let mut run_d: *mut c_void = ptr::null_mut();
+
     let mut run_v: *mut c_void = ptr::null_mut();
     let mut run_g: *mut c_void = ptr::null_mut();
     let Some(pd) = m.d.as_mut() else {
@@ -95,9 +95,9 @@ pub unsafe fn sift_rs_scope_fill_expand(
             msg: "scope direct probe missing".into(),
         });
     };
-    crate::guard::host_try(|eb| {
+    let run_d: *mut c_void = sift_pg_base::guard::host_out(ptr::null_mut(), |run_d, eb| {
         // SAFETY: `pd.probe` and `pd.km` are valid probe/key-map pointers.
-        unsafe { sift_r3_scope_probe_open_run(pd.probe, pd.km, &mut run_d, eb) }
+        unsafe { sift_r3_scope_probe_open_run(pd.probe, pd.km, run_d, eb) }
     })?;
     let (mut pv_opt, mut pg_opt) = if hops {
         let (Some(pv), Some(pg)) = (m.v.as_mut(), m.g.as_mut()) else {

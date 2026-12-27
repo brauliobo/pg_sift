@@ -24,9 +24,9 @@ use sift_pg_f2_scope::scope::exec::two_scope::{
 };
 use sift_pg_f2_scope::scope::unnest::core::{
     SiftTwoBinPredC, sift_f2_unnest_bin_mask, sift_rs_two_stream_trunc_unit_ok,
-    sift_rs_unnest_active_elem_range, sift_rs_unnest_drop_failed_mask,
-    sift_rs_unnest_find_map_dict, sift_rs_xtest_add_conj, sift_rs_xtest_drop,
-    sift_rs_xtest_item_begin, sift_rs_xtest_item_commit, sift_rs_xtest_nactive, sift_rs_xtest_new,
+    sift_rs_unnest_active_elem_range, sift_rs_unnest_find_map_dict, sift_rs_xtest_add_conj,
+    sift_rs_xtest_drop, sift_rs_xtest_item_begin, sift_rs_xtest_item_commit, sift_rs_xtest_nactive,
+    sift_rs_xtest_new,
 };
 use sift_pg_f2_scope::scope::unnest::two_stream_core::{
     sift_rs_two_stream_build_rollup_dag, sift_rs_two_stream_par_arm_cap,
@@ -263,17 +263,9 @@ fn ffi_unnest_core_and_two_stream() {
     let raised = [0u64];
     let mut bs = [0b11u64];
     let mut heap = [0u64];
-    // SAFETY: valid 1-word slices.
-    let act = unsafe {
-        sift_rs_unnest_drop_failed_mask(
-            held.as_mut_ptr(),
-            failed.as_ptr(),
-            raised.as_ptr(),
-            bs.as_mut_ptr(),
-            heap.as_mut_ptr(),
-            2,
-        )
-    };
+    let act = sift_f2_agg::unnest::exec::drop_failed_mask(
+        &mut held, &failed, &raised, &mut bs, &mut heap, 2,
+    );
     assert_eq!((act, bs[0]), (1, 0b01));
     // SAFETY: valid string pointer.
     assert!(unsafe { sift_rs_two_stream_trunc_unit_ok(b"week".as_ptr(), 4) });

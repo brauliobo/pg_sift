@@ -56,7 +56,6 @@ use crate::f2::manifest::pg_io::{
     sift_f2_pg_struct_epoch_bump_stat, sift_f2_pg_struct_epoch_floor,
     sift_f2_pg_struct_reuse_log_try, sift_f2_pg_xlog_register_try,
 };
-use crate::guard::host_try;
 
 use crate::f2::consts::SIFT_FSM_STRUCT_RECLAIM_MAX_PAGES;
 use crate::f2::manifest::common::SIFT_COMPAT_PACK_OWNERS;
@@ -121,7 +120,7 @@ pub(crate) unsafe fn xlog_root_inner(
     let buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
     let mut page = ptr::null_mut();
     let raw_buf = buf.buf;
-    let r = host_try(|eb| unsafe { sift_f2_pg_xlog_register_try(x, raw_buf, 0, &mut page, eb) });
+    let r = unsafe { sift_f2_pg_xlog_register_try(x, raw_buf, 0, &mut page) };
     if r.is_ok() {
         let _ = buf.into_raw();
     }
@@ -332,7 +331,7 @@ fn xlog_register_list_page(
     let buf = read_list_page_inner(rel, blk, cls, BUFFER_LOCK_EXCLUSIVE)?;
     let mut page = ptr::null_mut();
     let raw = buf.buf;
-    let r = host_try(|eb| unsafe { sift_f2_pg_xlog_register_try(x, raw, 0, &mut page, eb) });
+    let r = unsafe { sift_f2_pg_xlog_register_try(x, raw, 0, &mut page) };
     if r.is_ok() {
         let _ = buf.into_raw();
     }

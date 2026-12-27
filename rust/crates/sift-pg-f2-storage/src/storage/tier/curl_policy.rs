@@ -731,92 +731,79 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
     tier_err: *mut SiftTierErrC,
     held_out: *mut *mut c_void,
     rc_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: out pointers initialized safely.
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: out pointers initialized safely.
+    unsafe {
+        held_out.write(ptr::null_mut());
+        rc_out.write(SIFT_TIER_OK);
+    }
+    let count = n.max(0) as usize;
+    let owner = requests.cast::<c_void>();
+    let mut xfers: Vec<*mut c_void> = vec![ptr::null_mut(); count];
+    let mut st = SIFT_TIER_OK;
+    let mut inflight: c_int = 0;
+    let mut eb = SiftErrBuf::zeroed();
+    for (i, slot) in xfers.iter_mut().enumerate() {
+        // SAFETY: `requests.add(i)` is valid for `i < count`.
+        let req = unsafe { requests.add(i) };
+        // SAFETY: delegates to our own `sift_rs_curl_multi_submit`.
+        let s = unsafe {
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_curl_multi_submit(c, owner, req, i as *mut c_void, slot, tier_err, &mut st)
+            })
+        };
+        if s != SiftStatus::Ok || st != SIFT_TIER_OK {
+            break;
+        }
+    }
+    if st == SIFT_TIER_OK {
+        // SAFETY: delegates to `sift_rs_curl_multi_step`.
         unsafe {
-            held_out.write(ptr::null_mut());
-            rc_out.write(SIFT_TIER_OK);
+            let _ = sift_rs_curl_multi_step(c, owner, 0, &mut inflight, tier_err, &mut st, &mut eb);
         }
-        let count = n.max(0) as usize;
-        let owner = requests.cast::<c_void>();
-        let mut xfers: Vec<*mut c_void> = vec![ptr::null_mut(); count];
-        let mut st = SIFT_TIER_OK;
-        let mut inflight: c_int = 0;
-        let mut eb = SiftErrBuf::zeroed();
-        for (i, slot) in xfers.iter_mut().enumerate() {
-            // SAFETY: `requests.add(i)` is valid for `i < count`.
-            let req = unsafe { requests.add(i) };
-            // SAFETY: delegates to our own `sift_rs_curl_multi_submit`.
-            let s = unsafe {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
-                    sift_rs_curl_multi_submit(
-                        c,
-                        owner,
-                        req,
-                        i as *mut c_void,
-                        slot,
-                        tier_err,
-                        &mut st,
-                    )
-                })
-            };
-            if s != SiftStatus::Ok || st != SIFT_TIER_OK {
-                break;
-            }
+    }
+    let mut held: *mut c_void = ptr::null_mut();
+    // SAFETY: non-throwing interrupt check + pop/step loop.
+    while st == SIFT_TIER_OK && inflight > 0 && !unsafe { sift_curl_c_interrupt_pending() } {
+        // SAFETY: pops all completed transfers for this batch.
+        unsafe { drain_completed_xfers(c, owner, &mut xfers, &mut held, &mut eb) };
+        if !held.is_null() {
+            break;
         }
-        if st == SIFT_TIER_OK {
+        if inflight > 0 {
             // SAFETY: delegates to `sift_rs_curl_multi_step`.
             unsafe {
-                let _ =
-                    sift_rs_curl_multi_step(c, owner, 0, &mut inflight, tier_err, &mut st, &mut eb);
+                let _ = sift_rs_curl_multi_step(
+                    c,
+                    owner,
+                    100,
+                    &mut inflight,
+                    tier_err,
+                    &mut st,
+                    &mut eb,
+                );
             }
         }
-        let mut held: *mut c_void = ptr::null_mut();
-        // SAFETY: non-throwing interrupt check + pop/step loop.
-        while st == SIFT_TIER_OK && inflight > 0 && !unsafe { sift_curl_c_interrupt_pending() } {
-            // SAFETY: pops all completed transfers for this batch.
-            unsafe { drain_completed_xfers(c, owner, &mut xfers, &mut held, &mut eb) };
-            if !held.is_null() {
-                break;
-            }
-            if inflight > 0 {
-                // SAFETY: delegates to `sift_rs_curl_multi_step`.
-                unsafe {
-                    let _ = sift_rs_curl_multi_step(
-                        c,
-                        owner,
-                        100,
-                        &mut inflight,
-                        tier_err,
-                        &mut st,
-                        &mut eb,
-                    );
-                }
+    }
+    // SAFETY: final drain when uninterrupted.
+    if st == SIFT_TIER_OK && held.is_null() && !unsafe { sift_curl_c_interrupt_pending() } {
+        // SAFETY: pops any remaining completed transfers.
+        unsafe { drain_completed_xfers(c, owner, &mut xfers, &mut held, &mut eb) };
+    }
+    for xf in xfers {
+        if !xf.is_null() {
+            // SAFETY: cancels any remaining unpopped transfer.
+            unsafe {
+                let _ = sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_curl_multi_cancel(c, xf));
             }
         }
-        // SAFETY: final drain when uninterrupted.
-        if st == SIFT_TIER_OK && held.is_null() && !unsafe { sift_curl_c_interrupt_pending() } {
-            // SAFETY: pops any remaining completed transfers.
-            unsafe { drain_completed_xfers(c, owner, &mut xfers, &mut held, &mut eb) };
-        }
-        for xf in xfers {
-            if !xf.is_null() {
-                // SAFETY: cancels any remaining unpopped transfer.
-                unsafe {
-                    let _ =
-                        sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_curl_multi_cancel(c, xf));
-                }
-            }
-        }
-        // SAFETY: out pointers are writable.
-        unsafe {
-            held_out.write(held);
-            rc_out.write(st);
-        }
-        Ok(())
-    })
+    }
+    // SAFETY: out pointers are writable.
+    unsafe {
+        held_out.write(held);
+        rc_out.write(st);
+    }
+    Ok(())
 }
 
 /// Runs one synchronous libcurl attempt (`perform_once` in `curl.c`).

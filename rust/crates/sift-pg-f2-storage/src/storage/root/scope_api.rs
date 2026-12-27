@@ -81,19 +81,20 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
     let mut cap = 0usize;
     let mut eb = SiftErrBuf::zeroed();
     let st = unsafe {
-        sift_rs_chunk_put_tids(
-            tid,
-            n,
-            (*opt).tier,
-            (*opt).alg,
-            (*opt).framed,
-            (*opt).framed_large,
-            cref,
-            &mut ptr,
-            &mut len,
-            &mut cap,
-            &mut eb,
-        )
+        sift_pg_base::guard::run_ffi(&mut eb, || {
+            sift_rs_chunk_put_tids(
+                tid,
+                n,
+                (*opt).tier,
+                (*opt).alg,
+                (*opt).framed,
+                (*opt).framed_large,
+                cref,
+                &mut ptr,
+                &mut len,
+                &mut cap,
+            )
+        })
     };
     unsafe { finish_cc_buf(append_chunk, s, st, ptr, len, cap, true, &eb, true) };
 }

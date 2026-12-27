@@ -610,8 +610,11 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
                                 dir_size as usize,
                             );
                         }
-                        status =
-                            unsafe { sift_rs_f2b_cow_write(rel, build, ptr::null(), dir, err) };
+                        status = unsafe {
+                            sift_pg_base::guard::run_ffi(err, || {
+                                sift_rs_f2b_cow_write(rel, build, ptr::null(), dir)
+                            })
+                        };
                         let mut enc_ptr: *mut c_void = ptr::null_mut();
                         let mut enc_len = 0u64;
                         if status == SiftStatus::Ok {

@@ -138,29 +138,31 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
                 sift_errctx_push(errctx.as_mut_ptr().cast(), relid);
                 let pg = host_try(|eb| {
                     if lossy {
-                        sift_rs_f1_scan_bitmap_page(
-                            rs,
-                            scan,
-                            blk,
-                            ptr::null(),
-                            -1,
-                            true,
-                            bulk_rows,
-                            no_vis,
-                            eb,
-                        )
+                        sift_pg_base::guard::run_ffi(eb, || {
+                            sift_rs_f1_scan_bitmap_page(
+                                rs,
+                                scan,
+                                blk,
+                                ptr::null(),
+                                -1,
+                                true,
+                                bulk_rows,
+                                no_vis,
+                            )
+                        })
                     } else {
-                        sift_rs_f1_scan_bitmap_page(
-                            rs,
-                            scan,
-                            blk,
-                            offsets.as_ptr(),
-                            n,
-                            true,
-                            bulk_rows,
-                            no_vis,
-                            eb,
-                        )
+                        sift_pg_base::guard::run_ffi(eb, || {
+                            sift_rs_f1_scan_bitmap_page(
+                                rs,
+                                scan,
+                                blk,
+                                offsets.as_ptr(),
+                                n,
+                                true,
+                                bulk_rows,
+                                no_vis,
+                            )
+                        })
                     }
                 });
                 sift_errctx_pop(errctx.as_mut_ptr().cast());

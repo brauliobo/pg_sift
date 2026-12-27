@@ -87,8 +87,8 @@ pub unsafe fn sift_alloc_extent(
     bufs: *mut i32,
 ) -> u32 {
     unsafe {
-        pg_rs_call_out(index, INVALID_BLOCK_NUMBER, |b, eb| {
-            sift_rs_f1_alloc_extent(index, nblocks, ptype as u16, generation, bufs, b, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, INVALID_BLOCK_NUMBER, |b| {
+            sift_rs_f1_alloc_extent(index, nblocks, ptype as u16, generation, bufs, b)
         })
     }
 }
@@ -110,15 +110,15 @@ pub unsafe fn prepare_free(
     plan: *mut CFreePlan,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_f1_prepare_free(index, metabuf, release, nrelease, safexid, plan, eb)
+        sift_pg_base::pg::frame::pg_result(index, || {
+            sift_rs_f1_prepare_free(index, metabuf, release, nrelease, safexid, plan)
         })
     };
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_recycle(index: *mut HostRel) -> c_int {
-    unsafe { pg_rs_call_out(index, 0, |r, eb| sift_rs_f1_recycle(index, r, eb)) }
+    unsafe { sift_pg_base::pg::frame::pg_result_out(index, 0, |r| sift_rs_f1_recycle(index, r)) }
 }
 
 pub unsafe fn sift_store_tail_blocks(index: *mut HostRel) -> u32 {
@@ -189,8 +189,8 @@ pub unsafe extern "C" fn sift_dirchain_read(
     chain: *mut CSiftDirChain,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(index, 0, |n, eb| {
-            sift_rs_f1_dirchain_read(index, root, version, room, ptr::null(), segs, chain, n, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, 0, |n| {
+            sift_rs_f1_dirchain_read(index, root, version, room, ptr::null(), segs, chain, n)
         })
     }
 }
@@ -204,8 +204,8 @@ pub unsafe fn sift_dirchain_read_range(
     chain: *mut CSiftDirChain,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(index, 0, |n, eb| {
-            sift_rs_f1_dirchain_read(index, root, version, 0, keys, segs, chain, n, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, 0, |n| {
+            sift_rs_f1_dirchain_read(index, root, version, 0, keys, segs, chain, n)
         })
     }
 }

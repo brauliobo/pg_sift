@@ -278,10 +278,9 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
     assert_eq!(sift_star_int_width(23), 4);
     assert_eq!(sift_star_int_width(20), 8);
     let (mut plo, mut phi) = (0i64, 0i64);
-    // SAFETY: writable out pointers.
-    assert!(unsafe {
-        sift_rs_star_norm_period(false, false, 10, false, true, 12, &mut plo, &mut phi)
-    });
+    assert!(sift_rs_star_norm_period(
+        false, false, 10, false, true, 12, &mut plo, &mut phi
+    ));
     assert_eq!((plo, phi), (11, 12));
 
     // Join par DSM buffer append & replay

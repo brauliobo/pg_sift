@@ -112,32 +112,29 @@ pub unsafe extern "C" fn sift_rs_cchunk_decode_codes(
 pub unsafe fn sift_rs_cchunk_decode_f8(
     c: *const SiftCChunkC,
     dst: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if c.is_null() || dst.is_null() {
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    if c.is_null() || dst.is_null() {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees valid `c`.
+    let cr = unsafe { &*c };
+    let n = cr.n as usize;
+    // SAFETY: caller guarantees `dst` has `n` writable f64s.
+    let out = unsafe { slice::from_raw_parts_mut(dst, n) };
+    if cr.enc == SIFT_COLENC_CC {
+        // SAFETY: `cr.payload` holds `cr.paylen` readable bytes.
+        let pl = unsafe { slice::from_raw_parts(cr.payload, cr.paylen as usize) };
+        CcChunk::open_rows(pl, false, cr.n, &CAbiHost)?.decode_f8(out)?;
+        // SAFETY: `cr.nulls` is null or covers `cr.n` lanes of `out`.
+        unsafe { super::zero_null_lanes(cr.nulls, cr.n, out, 0.0) };
+    } else {
+        let mut tmp = vec![0i64; n];
+        decode_chunk_i64_inner(cr, &mut tmp)?;
+        for i in 0..n {
+            out[i] = f8_from_key(tmp[i]);
         }
-        // SAFETY: caller guarantees valid `c`.
-        let cr = unsafe { &*c };
-        let n = cr.n as usize;
-        // SAFETY: caller guarantees `dst` has `n` writable f64s.
-        let out = unsafe { slice::from_raw_parts_mut(dst, n) };
-        if cr.enc == SIFT_COLENC_CC {
-            // SAFETY: `cr.payload` holds `cr.paylen` readable bytes.
-            let pl = unsafe { slice::from_raw_parts(cr.payload, cr.paylen as usize) };
-            CcChunk::open_rows(pl, false, cr.n, &CAbiHost)?.decode_f8(out)?;
-            // SAFETY: `cr.nulls` is null or covers `cr.n` lanes of `out`.
-            unsafe { super::zero_null_lanes(cr.nulls, cr.n, out, 0.0) };
-        } else {
-            let mut tmp = vec![0i64; n];
-            decode_chunk_i64_inner(cr, &mut tmp)?;
-            for i in 0..n {
-                out[i] = f8_from_key(tmp[i]);
-            }
-        }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Rust backend for `sift_cchunk_decode_sel` (zero `longjmp` through Rust frames).

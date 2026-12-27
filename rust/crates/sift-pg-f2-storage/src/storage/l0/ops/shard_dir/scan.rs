@@ -533,15 +533,14 @@ pub unsafe fn sift_r3_l0_flush_seal(
         crate::guard::host_try(|eb| unsafe { sift_r3_l0h_io_rec_begin_try(fr.io, eb) })?;
         let end = (i + SIFT_L0_REC_PAGES).min(targets.len());
         for &(blk, is_pd) in &targets[i..end] {
-            let mut pg = ptr::null_mut();
             let ptype = if is_pd {
                 SIFT_PT_PEND_DEL
             } else {
                 SIFT_PT_L0_SLAB
             };
             // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            crate::guard::host_try(|eb| unsafe {
-                sift_r3_l0h_io_rec_page_try(fr.io, blk, ptype, false, &mut pg, eb)
+            let pg = sift_pg_base::guard::host_out(ptr::null_mut(), |pg, eb| unsafe {
+                sift_r3_l0h_io_rec_page_try(fr.io, blk, ptype, false, pg, eb)
             })?;
             if is_pd {
                 // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.

@@ -28,8 +28,7 @@ pub(crate) use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 
 pub(crate) use super::pg_leaf::sift_pg_colz_require as sift_f2b_hook_colz_require;
 use super::pg_leaf::{
-    sift_f2b_hook_ctree_packed_read, sift_f2b_hook_part_gen,
-    sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt,
+    sift_f2b_hook_part_gen, sift_pg_seg_corrupt as sift_f2b_hook_cow_seg_corrupt,
 };
 
 #[inline]
@@ -53,18 +52,14 @@ pub(crate) fn packed_read(
     if dst.is_empty() {
         return Ok(());
     }
-    crate::guard::host_try(|eb| {
-        // SAFETY: guarded `sift_scope_ctree_packed_read` inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_f2b_hook_ctree_packed_read(
-                (r as *mut CScopeChunkReader).cast(),
-                off,
-                dst.len() as u64,
-                dst.as_mut_ptr().cast(),
-                eb,
-            )
-        }
-    })
+    unsafe {
+        crate::scope::store::pg_leaf::ctree_packed_read(
+            (r as *mut CScopeChunkReader).cast(),
+            off,
+            dst.len() as u64,
+            dst.as_mut_ptr().cast(),
+        )
+    }
 }
 
 pub(crate) fn cx_alloc(cx: *mut c_void, bytes: usize) -> Result<*mut u8, SiftError> {

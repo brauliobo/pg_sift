@@ -28,7 +28,6 @@ use crate::f2::storage::meta::ux::{
     sift_f2_ux_build_extra, sift_f2_ux_choices, sift_f2_ux_chose, sift_f2_ux_log_due,
     sift_f2_ux_maintain_op, sift_f2_ux_table_vacuum_line, sift_f2_ux_vacuum_op,
 };
-use crate::guard::host_try;
 use crate::host::sift_mem_maint_kb;
 use crate::host::{
     sift_progress_begin, sift_progress_build_phase, sift_progress_build_rows, sift_progress_end,
@@ -111,7 +110,7 @@ fn pg_ereport(lvl: u32, msg: *const c_char, detail: *const c_char, hint: *const 
 pub unsafe extern "C" fn sift_f2_choices(index: *mut HostRel) -> SiftF2Choices {
     pg_call_res(index, || {
         let mut a = pg_leaf!(Cf2Options; p0: index.cast());
-        host_try(|eb| unsafe { a.call(eb) })?;
+        unsafe { a.try_call() }?;
         Ok(SiftF2Choices {
             key_order: a.b0,
             paths: a.b1,
@@ -198,7 +197,7 @@ pub unsafe extern "C" fn sift_f2_progress_scopes(heap: *mut HostRel, index: *mut
     if (unsafe { cf2_rel_flags(heap) }.n0 & 256) == 0 {
         pg_call_res(index, || {
             let mut a = pg_leaf!(Cf2ScopeCount; p0: index.cast());
-            host_try(|eb| unsafe { a.call(eb) })?;
+            unsafe { a.try_call() }?;
             let idx = [
                 PROGRESS_CREATEIDX_PARTITIONS_TOTAL,
                 PROGRESS_CREATEIDX_PARTITIONS_DONE,
@@ -215,7 +214,7 @@ pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut HostRel, index:
     if (unsafe { cf2_rel_flags(heap) }.n0 & 256) == 0 {
         pg_call_res(index, || {
             let mut a = pg_leaf!(Cf2ScopeCount; p0: index.cast());
-            host_try(|eb| unsafe { a.call(eb) })?;
+            unsafe { a.try_call() }?;
             unsafe {
                 pgstat_progress_update_param(PROGRESS_CREATEIDX_PARTITIONS_DONE, i64::from(a.n0))
             };
@@ -227,7 +226,7 @@ pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut HostRel, index:
 unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftError> {
     let mut c = SiftF2Census::default();
     let mut ma = pg_leaf!(Cf2Allocset; p0: c"sift f2 census".as_ptr().cast_mut().cast());
-    host_try(|eb| unsafe { ma.call(eb) })?;
+    unsafe { ma.try_call() }?;
     let old = ma.p1;
     let cx = ma.p2;
     let res = (|| -> Result<(), SiftError> {
@@ -251,7 +250,7 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
                         .cast_mut()
                         .cast();
                     pa.n0 = ent.part_id as u32;
-                    host_try(|eb| unsafe { pa.call(eb) })?;
+                    unsafe { pa.try_call() }?;
                     let ng = pa.n1;
                     c.granules += u64::from(ng);
                     if c.parts + (p as u64) < CENSUS_SAMPLE_PARTS && ng > 0 {
@@ -261,7 +260,7 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
                             p1: pa.p2,
                             p0: rel.cast(),
                         };
-                        host_try(|eb| unsafe { ta.call(eb) })?;
+                        unsafe { ta.try_call() }?;
                         c.codecs.constant += slots[0];
                         c.codecs.delta += slots[1];
                         c.codecs.packed += slots[2];
@@ -335,7 +334,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
         if client {
             let _ = sift_f2_ux_choices(chosen.as_mut_ptr(), chosen.len(), &choices);
             let mut qa = pg_leaf!(Cf2QualifiedName; p0: index.cast());
-            host_try(|eb| qa.call(eb))?;
+            qa.try_call()?;
             let qname = core::ffi::CStr::from_ptr(qa.p1.cast()).to_string_lossy();
             let detail = if chose {
                 let cs = core::ffi::CStr::from_ptr(chosen.as_ptr()).to_string_lossy();
@@ -412,7 +411,7 @@ unsafe fn index_facts(
     let pages = rel_nblocks(t.index)?;
     let mut meta = SiftColMetaPageData::default();
     let mut ma = pg_leaf!(Cf2MetaRead; p1: (&raw mut meta).cast(), p0: t.index.cast());
-    host_try(|eb| unsafe { ma.call(eb) })?;
+    unsafe { ma.try_call() }?;
     let high = meta.high_water;
     let irf = unsafe { cf2_rel_flags(t.index) };
     Ok(SiftF2IndexFacts {

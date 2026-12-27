@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_r3_trk_track_deaf(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: direct Rust `sift_rs_col_track_deaf`.
-    unsafe { sift_rs_col_track_deaf(heap, out_why, eb) }
+    unsafe { sift_pg_base::guard::run_ffi(eb, || sift_rs_col_track_deaf(heap, out_why)) }
 }
 
 pub(crate) unsafe fn sift_r3_trk_check_rowkey_valid(

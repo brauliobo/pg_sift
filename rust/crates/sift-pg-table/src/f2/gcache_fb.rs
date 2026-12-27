@@ -373,8 +373,8 @@ pub unsafe fn sift_rs_f2_locate_cached_read(
 ) -> SiftStatus {
     // SAFETY: invokes `sift_f2_locate_checked` inside `SIFT_HOST_TRY`.
     unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_r3_gc_locate_checked_try(rel, store, tid, loc, found_out, eb)
+        crate::guard::run_ffi(err, || {
+            sift_r3_gc_locate_checked_try(rel, store, tid, loc, found_out)
         })
     }
 }

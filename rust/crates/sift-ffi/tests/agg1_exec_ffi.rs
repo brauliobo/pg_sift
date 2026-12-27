@@ -112,8 +112,12 @@ fn datebin_and_numavg_pg_parity() {
     }
 
     let mut c_avg = CSiftNumAvg::default();
-    // SAFETY: valid output pointer.
-    assert!(unsafe { sift_numavg_exact(CSiftI128 { lo: 10, hi: 0 }, 3, 0, &mut c_avg) });
+    assert!(sift_numavg_exact(
+        CSiftI128 { lo: 10, hi: 0 },
+        3,
+        0,
+        &mut c_avg
+    ));
     assert!(c_avg.ok);
     assert_eq!(c_avg.scale, 16);
     assert_eq!(c_avg.mag[0], 33_333_333_333_333_333);

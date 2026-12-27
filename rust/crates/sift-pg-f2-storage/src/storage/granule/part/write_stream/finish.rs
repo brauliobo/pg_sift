@@ -236,11 +236,11 @@ pub(crate) fn part_rows_writer_finish_impl(
             }
         }
         if !w.pa.is_null() {
-            let (mut pa_len, mut pa_sec) = (0u64, ptr::null_mut());
-            crate::guard::host_try(|eb| {
-                // SAFETY: finishes preagg section.
-                unsafe { sift_r3_gpw_preagg_finish_try(w.pa, &mut pa_len, &mut pa_sec, eb) }
-            })?;
+            let (pa_len, pa_sec) =
+                sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(pa_len, pa_sec), eb| {
+                    // SAFETY: finishes preagg section.
+                    unsafe { sift_r3_gpw_preagg_finish_try(w.pa, pa_len, pa_sec, eb) }
+                })?;
             // SAFETY: appends preagg section descriptor.
             unsafe {
                 sift_part_add_section(
@@ -255,11 +255,11 @@ pub(crate) fn part_rows_writer_finish_impl(
             }
         }
         if !w.dl.is_null() {
-            let (mut dl_len, mut dl_sec) = (0u64, ptr::null_mut());
-            crate::guard::host_try(|eb| {
-                // SAFETY: finishes derived list section.
-                unsafe { sift_r3_gpw_derived_finish_try(w.dl, w.ng, &mut dl_len, &mut dl_sec, eb) }
-            })?;
+            let (dl_len, dl_sec) =
+                sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(dl_len, dl_sec), eb| {
+                    // SAFETY: finishes derived list section.
+                    unsafe { sift_r3_gpw_derived_finish_try(w.dl, w.ng, dl_len, dl_sec, eb) }
+                })?;
             // SAFETY: appends derived list section when non-null.
             unsafe {
                 add_nonnull_sec(
@@ -284,19 +284,19 @@ pub(crate) fn part_rows_writer_finish_impl(
             );
         }
         if !w.sum.agg_totals.is_null() {
-            let (mut alen, mut asec) = (0u64, ptr::null_mut());
-            crate::guard::host_try(|eb| {
-                // SAFETY: finishes agg totals section.
-                unsafe {
-                    sift_r3_gpw_agg_totals_finish_try(
-                        w.sum.agg_totals,
-                        w.ng as u32,
-                        &mut alen,
-                        &mut asec,
-                        eb,
-                    )
-                }
-            })?;
+            let (alen, asec) =
+                sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(alen, asec), eb| {
+                    // SAFETY: finishes agg totals section.
+                    unsafe {
+                        sift_r3_gpw_agg_totals_finish_try(
+                            w.sum.agg_totals,
+                            w.ng as u32,
+                            alen,
+                            asec,
+                            eb,
+                        )
+                    }
+                })?;
             // SAFETY: appends agg totals section when non-null.
             unsafe { add_nonnull_sec(secs.as_mut_ptr(), &mut nsec, SEC_AGG_TOTALS, asec, alen) };
         }

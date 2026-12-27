@@ -4,8 +4,6 @@
 use core::ffi::c_int;
 
 use crate::f2::storage::common::{opt_raw_slice, raw_slice, raw_slice_mut};
-use crate::ffi_guard;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::proj_algo::{
     proj_leaves_unique, proj_mark_read_columns, proj_oid_fixed_orderable, window_rows,
 };
@@ -35,24 +33,21 @@ pub(crate) unsafe fn sift_rs_proj_window_rows(
     key_hi: i64,
     r0_out: *mut c_int,
     r1_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let n = len.max(0) as usize;
-        // SAFETY: caller provides `n`-element slices for `iv`, `nv`, `tv`.
-        let (ivs, nvs, tvs) = unsafe { (raw_slice(iv, n), raw_slice(nv, n), raw_slice(tv, n)) };
-        let (r0, r1) = window_rows(ivs, nvs, tvs, key_lo, key_hi);
-        // SAFETY: `r0_out` and `r1_out` are checked for null before writing.
-        unsafe {
-            if let Some(p) = r0_out.as_mut() {
-                *p = r0;
-            }
-            if let Some(p) = r1_out.as_mut() {
-                *p = r1;
-            }
+) -> Result<(), sift_host::SiftError> {
+    let n = len.max(0) as usize;
+    // SAFETY: caller provides `n`-element slices for `iv`, `nv`, `tv`.
+    let (ivs, nvs, tvs) = unsafe { (raw_slice(iv, n), raw_slice(nv, n), raw_slice(tv, n)) };
+    let (r0, r1) = window_rows(ivs, nvs, tvs, key_lo, key_hi);
+    // SAFETY: `r0_out` and `r1_out` are checked for null before writing.
+    unsafe {
+        if let Some(p) = r0_out.as_mut() {
+            *p = r0;
         }
-        Ok(())
-    })
+        if let Some(p) = r1_out.as_mut() {
+            *p = r1;
+        }
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -63,20 +58,17 @@ pub(crate) unsafe fn sift_rs_proj_mark_read_columns(
     parent: *const i16,
     ncols: c_int,
     want: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let (nl, nc) = (nlay.max(0) as usize, ncols.max(0) as usize);
-        // SAFETY: caller provides valid arrays of `nl` and `nc` elements.
-        unsafe {
-            proj_mark_read_columns(
-                raw_slice(lay_leaves, nl),
-                opt_raw_slice(parent, nc),
-                raw_slice_mut(want, nc),
-            );
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let (nl, nc) = (nlay.max(0) as usize, ncols.max(0) as usize);
+    // SAFETY: caller provides valid arrays of `nl` and `nc` elements.
+    unsafe {
+        proj_mark_read_columns(
+            raw_slice(lay_leaves, nl),
+            opt_raw_slice(parent, nc),
+            raw_slice_mut(want, nc),
+        );
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -87,25 +79,22 @@ pub(crate) unsafe fn sift_rs_proj_leaves_unique(
     inc_leaves: *const i16,
     ninc: c_int,
     unique_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: caller provides `nkeys` and `ninc` elements.
-        let (ks, is) = unsafe {
-            (
-                raw_slice(key_leaves, nkeys.max(0) as usize),
-                raw_slice(inc_leaves, ninc.max(0) as usize),
-            )
-        };
-        let ok = proj_leaves_unique(ks, is);
-        // SAFETY: null-checked before writing.
-        unsafe {
-            if let Some(p) = unique_out.as_mut() {
-                *p = ok;
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller provides `nkeys` and `ninc` elements.
+    let (ks, is) = unsafe {
+        (
+            raw_slice(key_leaves, nkeys.max(0) as usize),
+            raw_slice(inc_leaves, ninc.max(0) as usize),
+        )
+    };
+    let ok = proj_leaves_unique(ks, is);
+    // SAFETY: null-checked before writing.
+    unsafe {
+        if let Some(p) = unique_out.as_mut() {
+            *p = ok;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -113,20 +102,17 @@ pub(crate) unsafe fn sift_rs_proj_leaves_unique(
 pub(crate) unsafe fn sift_rs_proj_oid_orderable(
     typid: u32,
     res_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let v = match proj_oid_fixed_orderable(typid) {
-            Some(true) => 1,
-            Some(false) => 0,
-            None => -1,
-        };
-        // SAFETY: null-checked before writing.
-        unsafe {
-            if let Some(p) = res_out.as_mut() {
-                *p = v;
-            }
+) -> Result<(), sift_host::SiftError> {
+    let v = match proj_oid_fixed_orderable(typid) {
+        Some(true) => 1,
+        Some(false) => 0,
+        None => -1,
+    };
+    // SAFETY: null-checked before writing.
+    unsafe {
+        if let Some(p) = res_out.as_mut() {
+            *p = v;
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }

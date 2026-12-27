@@ -20,7 +20,6 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::{corrupt_err, err_from_buf};
-use crate::ffi_guard;
 
 use crate::abi::consts::SNAPSHOT_MVCC;
 use crate::f2::storage::abi::consts::SNAPSHOT_ANY;
@@ -224,68 +223,65 @@ pub unsafe fn sift_rs_part_inserts_visible(
     part: *const c_void,
     snap: *const c_void,
     out_vis: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let dir_ptr: *mut CGranuleDesc =
-            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                // SAFETY: SIFT_HOST_TRY-guarded granule dir read.
-                unsafe { sift_f2d_part_granule_dir_try(rel, part, output, eb) }
-            })?;
-        // SAFETY: `part` points to a valid `SiftPart`.
-        let ng = unsafe { (*part.cast::<CSiftPart>()).hdr.ngranules };
-        let mut xc = [0u64; 67]; // 536 bytes == sizeof(SiftXidCache)
-        // SAFETY: initializes `SiftXidCache`.
-        unsafe { sift_f2d_xid_cache_init(xc.as_mut_ptr().cast::<c_void>(), snap) };
-        for g in 0..ng {
-            // SAFETY: `g < ng`.
-            let gd = unsafe { &*dir_ptr.add(g as usize) };
-            if (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0 {
-                continue;
-            }
-            if (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0 {
-                let xmin = gd.min_xid as u32;
-                // SAFETY: checks cached visibility.
-                if !unsafe {
-                    sift_vis_inserted_cached(xc.as_mut_ptr().cast::<c_void>(), xmin, gd.single_cmin)
-                } {
-                    // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                    unsafe { *out_vis = false };
-                    return Ok(());
-                }
-                continue;
-            }
-            let mut vers: *mut CRowVer = ptr::null_mut();
-            let mut veb = SiftErrBuf::zeroed();
-            // SAFETY: SIFT_HOST_TRY-guarded version read.
-            let vst =
-                unsafe { sift_f2d_part_read_vers_try(rel, part, dir_ptr, g, &mut vers, &mut veb) };
-            if vst != SiftStatus::Ok {
-                return Err(err_from_buf(vst, &veb));
-            }
-            let mut vis = true;
-            // SAFETY: `vers` covers the input range.
-            for &rv in unsafe { sift_pg_base::guard::opt_slice(vers, usize::from(gd.nrows)) } {
-                // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
-                if !unsafe {
-                    sift_vis_inserted_cached(xc.as_mut_ptr().cast::<c_void>(), rv.xmin, rv.cmin)
-                } {
-                    vis = false;
-                    break;
-                }
-            }
-            // SAFETY: `vers` was palloc'd.
-            unsafe { pg_free(vers.cast::<c_void>()) };
-            if !vis {
+) -> Result<(), sift_host::SiftError> {
+    let dir_ptr: *mut CGranuleDesc =
+        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            // SAFETY: SIFT_HOST_TRY-guarded granule dir read.
+            unsafe { sift_f2d_part_granule_dir_try(rel, part, output, eb) }
+        })?;
+    // SAFETY: `part` points to a valid `SiftPart`.
+    let ng = unsafe { (*part.cast::<CSiftPart>()).hdr.ngranules };
+    let mut xc = [0u64; 67]; // 536 bytes == sizeof(SiftXidCache)
+    // SAFETY: initializes `SiftXidCache`.
+    unsafe { sift_f2d_xid_cache_init(xc.as_mut_ptr().cast::<c_void>(), snap) };
+    for g in 0..ng {
+        // SAFETY: `g < ng`.
+        let gd = unsafe { &*dir_ptr.add(g as usize) };
+        if (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0 {
+            continue;
+        }
+        if (gd.flags & SIFT_GDESC_SINGLE_XACT) != 0 {
+            let xmin = gd.min_xid as u32;
+            // SAFETY: checks cached visibility.
+            if !unsafe {
+                sift_vis_inserted_cached(xc.as_mut_ptr().cast::<c_void>(), xmin, gd.single_cmin)
+            } {
                 // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
                 unsafe { *out_vis = false };
                 return Ok(());
             }
+            continue;
         }
-        // SAFETY: `out_vis` is writable.
-        unsafe { *out_vis = true };
-        Ok(())
-    })
+        let mut vers: *mut CRowVer = ptr::null_mut();
+        let mut veb = SiftErrBuf::zeroed();
+        // SAFETY: SIFT_HOST_TRY-guarded version read.
+        let vst =
+            unsafe { sift_f2d_part_read_vers_try(rel, part, dir_ptr, g, &mut vers, &mut veb) };
+        if vst != SiftStatus::Ok {
+            return Err(err_from_buf(vst, &veb));
+        }
+        let mut vis = true;
+        // SAFETY: `vers` covers the input range.
+        for &rv in unsafe { sift_pg_base::guard::opt_slice(vers, usize::from(gd.nrows)) } {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            if !unsafe {
+                sift_vis_inserted_cached(xc.as_mut_ptr().cast::<c_void>(), rv.xmin, rv.cmin)
+            } {
+                vis = false;
+                break;
+            }
+        }
+        // SAFETY: `vers` was palloc'd.
+        unsafe { pg_free(vers.cast::<c_void>()) };
+        if !vis {
+            // SAFETY: C-ABI pointers and invariants validated at FFI boundary.
+            unsafe { *out_vis = false };
+            return Ok(());
+        }
+    }
+    // SAFETY: `out_vis` is writable.
+    unsafe { *out_vis = true };
+    Ok(())
 }
 
 /// # Safety

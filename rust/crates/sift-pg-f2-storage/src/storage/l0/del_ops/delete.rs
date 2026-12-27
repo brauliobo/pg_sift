@@ -406,20 +406,16 @@ fn locate_via_tid_hash(
         return Ok(false);
     }
     let mut hdr = CTidHashHdr::default();
-    crate::guard::host_try(|eb| {
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe {
-            sift_r3_del_part_read_sec_bytes_try(
-                rel,
-                part,
-                se,
-                0,
-                hsz,
-                (&mut hdr as *mut CTidHashHdr).cast(),
-                eb,
-            )
-        }
-    })?;
+    unsafe {
+        crate::f2::storage::part::base::read::part_read_section_bytes_impl(
+            rel,
+            part,
+            se.cast(),
+            0,
+            hsz,
+            (&mut hdr as *mut CTidHashHdr).cast(),
+        )
+    }?;
     if hdr.magic != SIFT_TID_HASH_MAGIC
         || (hdr.nrows as u64) != nrows
         || hdr.log2_buckets == 0

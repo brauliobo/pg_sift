@@ -1,9 +1,7 @@
 //! Format 1 segment maintenance FFI entrypoints (`src/col/f1/seg/maint.c` part 1).
 
 use super::maint::*;
-use crate::abi::bm::{
-    SIFT_SEG_SCOPE, SiftMemTrackerC, sift_r3_mem_assert_within, sift_r3_mem_init_sub,
-};
+use crate::abi::bm::{SIFT_SEG_SCOPE, SiftMemTrackerC, sift_r3_mem_init_sub};
 use crate::core::batch::sift_cbatch_create;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys};
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLZ_OVERFLOW, SiftCUnitViewC, SiftColBatchC};
@@ -190,7 +188,7 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
                     ptr::null(),
                     ptr::null_mut(),
                 )?;
-                crate::guard::host_try(|eb| sift_r3_mem_assert_within(&mut mt, eb))?;
+                crate::leaf::segment_callbacks::mem_assert_within(&mut mt)?;
                 cseg_live_impl(seg, u, live.as_mut_ptr())?;
                 let br = &*b;
                 let mut j = 0u32;
@@ -397,28 +395,25 @@ pub unsafe fn sift_rs_cseg_clear_keys(
     keys: *const u64,
     n: u32,
     out: &mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let cap = (n.min(SIFT_COL_UNIT_MAX_ROWS) as usize).max(1);
-        let mut dead = vec![0u64; cap];
-        // SAFETY: `seg` is valid.
-        let s = unsafe { &*seg };
-        let mut removed = 0i64;
-        // SAFETY: walks units with live matching keys and clears matched rows.
-        unsafe {
-            walk_live_key_units(seg, keys, n, ptr::null(), |u, rows, _at| {
-                let r = &*s.sbdir.add(u as usize);
-                for (i, &row) in rows.iter().enumerate() {
-                    dead[i] = r.rank_base + u64::from(row);
-                }
-                mark_dead_and_check(seg, r, &dead[..rows.len()])?;
-                removed += rows.len() as i64;
-                Ok(())
-            })?;
-            cseg_close_impl(seg)?;
-            *out = removed;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let cap = (n.min(SIFT_COL_UNIT_MAX_ROWS) as usize).max(1);
+    let mut dead = vec![0u64; cap];
+    // SAFETY: `seg` is valid.
+    let s = unsafe { &*seg };
+    let mut removed = 0i64;
+    // SAFETY: walks units with live matching keys and clears matched rows.
+    unsafe {
+        walk_live_key_units(seg, keys, n, ptr::null(), |u, rows, _at| {
+            let r = &*s.sbdir.add(u as usize);
+            for (i, &row) in rows.iter().enumerate() {
+                dead[i] = r.rank_base + u64::from(row);
+            }
+            mark_dead_and_check(seg, r, &dead[..rows.len()])?;
+            removed += rows.len() as i64;
+            Ok(())
+        })?;
+        cseg_close_impl(seg)?;
+        *out = removed;
+    }
+    Ok(())
 }

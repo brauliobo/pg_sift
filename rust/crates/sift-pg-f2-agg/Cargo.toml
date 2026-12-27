@@ -13,6 +13,7 @@ test = false
 default = []
 host-pg = [
     "dep:sift-abi",
+    "dep:sift-host",
     "dep:sift-f2-agg",
     "dep:sift-f2-manifest",
     "dep:sift-f2-part",
@@ -95,6 +96,7 @@ have-zstd = [
 
 [dependencies]
 sift-abi = { workspace = true, optional = true }
+sift-host = { workspace = true, optional = true }
 sift-pg-sys = { workspace = true, optional = true }
 sift-pg-col = { workspace = true, optional = true }
 sift-pg-table = { workspace = true, optional = true }

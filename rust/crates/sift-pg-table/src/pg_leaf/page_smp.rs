@@ -39,9 +39,7 @@ use crate::host::{
 };
 use crate::pg_leaf::aux::scan_rel;
 use crate::pg_leaf::mvcc::{pending_index_head_res, vis_row_try};
-use crate::pg_leaf::{
-    CSiftF2PgIo, c_op, hold_pin_try, sift_f2_pg_gate, sift_f2_pg_point, sift_f2_pg_ser_op_try,
-};
+use crate::pg_leaf::{CSiftF2PgIo, c_op, hold_pin_try, sift_f2_pg_gate, sift_f2_pg_point};
 use crate::types::{
     CSiftF2GranuleBuf, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry, CSiftPlanSnapshot,
     CSiftRowBuf, CSiftTblVis,
@@ -583,7 +581,7 @@ pub unsafe fn pg_load_visit_try(
         err: None,
     };
     let lo = u64::from(vb) << 16;
-    host_try(|eb| unsafe { sift_f2_pg_ser_op_try(rel, vr.snap, lo, 3, ptr::null_mut(), eb) })?;
+    unsafe { crate::pg_leaf::serializable_check(rel, vr.snap, lo, 3) }?;
     unsafe {
         tid_scan_visit_res(
             &*ts.cast(),

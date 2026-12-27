@@ -44,10 +44,9 @@ pub unsafe fn sift_rs_seg_read(
     off: u64,
     len: usize,
     dst: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `seg_read_impl`.
-    crate::ffi_guard!(err, { unsafe { seg_read_impl(seg, off, len, dst.cast()) } })
+    unsafe { seg_read_impl(seg, off, len, dst.cast()) }
 }
 
 /// FFI entrypoint for `sift_cseg_open`.
@@ -291,11 +290,10 @@ pub unsafe fn sift_rs_col_dir_read_families(
     entity: *mut *mut c_void,
     scope: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let mut ent: *mut c_void = ptr::null_mut();
     let mut scp: *mut c_void = ptr::null_mut();
-    crate::guard::host_try(|eb| {
+    let ent: *mut c_void = host_out(ptr::null_mut(), |ent, eb| {
         // SAFETY: reads segments snapshot and copies for scope family.
-        unsafe { sift_r3_dir_read(index, 1, ptr::null(), &mut ent, eb) }
+        unsafe { sift_r3_dir_read(index, 1, ptr::null(), ent, eb) }
     })?;
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `sift_cdict_retire`.
     unsafe { sift_cdict_retire(index.cast(), ent) };
@@ -319,15 +317,12 @@ pub unsafe fn sift_rs_unit_dirty(
     seg: *mut SiftColSegmentC,
     u: u32,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: Caller guarantees valid pointers and ABI preconditions for `unit_dirty_impl`.
-        let d = unsafe { unit_dirty_impl(seg, u)? };
-        // SAFETY: `out` is valid and within bounds per caller contract.
-        unsafe { *out = d };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `unit_dirty_impl`.
+    let d = unsafe { unit_dirty_impl(seg, u)? };
+    // SAFETY: `out` is valid and within bounds per caller contract.
+    unsafe { *out = d };
+    Ok(())
 }
 
 /// FFI entrypoint for `sift_cseg_dirty_any`.
@@ -381,29 +376,26 @@ pub unsafe extern "C" fn sift_rs_cseg_dirty_any(
 pub unsafe fn sift_rs_cseg_dirty_units(
     seg: *mut SiftColSegmentC,
     bits: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: `seg` is valid.
-        let s = unsafe { &*seg };
-        // SAFETY: `s.hdr` is valid and non-null per caller contract.
-        let sb_lo = unsafe { (*s.hdr).sb_lo };
-        for u in 0..s.nsb {
-            // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
-            if unsafe { (*s.sbdir.add(u as usize)).id } < sb_lo {
-                return Err(seg_corrupt(format!(
-                    "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
-                    s.nsb,
-                    // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
-                    unsafe { (*s.sbdir.add(u as usize)).id }
-                )));
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `seg` is valid.
+    let s = unsafe { &*seg };
+    // SAFETY: `s.hdr` is valid and non-null per caller contract.
+    let sb_lo = unsafe { (*s.hdr).sb_lo };
+    for u in 0..s.nsb {
+        // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
+        if unsafe { (*s.sbdir.add(u as usize)).id } < sb_lo {
+            return Err(seg_corrupt(format!(
+                "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
+                s.nsb,
+                // SAFETY: `s.sbdir.add` is valid and within bounds per caller contract.
+                unsafe { (*s.sbdir.add(u as usize)).id }
+            )));
         }
-        let mut any = false;
-        // SAFETY: populates `bits` with dirty bitmap across LIVE pages.
-        crate::guard::host_try(|eb| unsafe {
-            sift_r3_live_dirty_scan(seg, 0, s.nsb, bits, &mut any, eb)
-        })
+    }
+    let mut any = false;
+    // SAFETY: populates `bits` with dirty bitmap across LIVE pages.
+    crate::guard::host_try(|eb| unsafe {
+        sift_r3_live_dirty_scan(seg, 0, s.nsb, bits, &mut any, eb)
     })
 }
 
@@ -415,10 +407,9 @@ pub unsafe fn sift_rs_cseg_live(
     seg: *mut SiftColSegmentC,
     u: u32,
     bits: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: Caller guarantees valid pointers and ABI preconditions for `cseg_live_impl`.
-    crate::ffi_guard!(err, { unsafe { cseg_live_impl(seg, u, bits) } })
+    unsafe { cseg_live_impl(seg, u, bits) }
 }
 
 /// # Safety

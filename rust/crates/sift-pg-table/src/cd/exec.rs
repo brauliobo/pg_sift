@@ -12,7 +12,6 @@ use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 use sift_table_f2::col_delta::page_ops;
 
-use crate::ffi_guard;
 use crate::host::sift_col_delta_collector_page;
 use crate::host::sift_col_delta_decode_col;
 use crate::host::{sift_col_delta_decode_move, sift_col_delta_recs_next};
@@ -52,38 +51,24 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
     recs_out: *mut *mut u8,
     offs_out: *mut *mut u32,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if page.is_null() {
-            return Err(SiftError::CorruptData {
-                msg: "null page in sift_rs_cdc_page_recs_extract".to_owned(),
-                detail: String::new(),
-            });
-        }
-        // SAFETY: `page` points to an 8192-byte column-delta page; outputs are writable.
-        unsafe {
-            let (_, mut it) = init_page_recs(page, false);
-            let mut rec_ptr: *const u8 = ptr::null();
-            let mut h = SiftColDeltaEntryHdr::default();
-            if idx == 0 {
-                for _ in 0..skip {
-                    if count == 0 {
-                        break;
-                    }
-                    count -= 1;
-                    if !sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
-                        return Err(SiftError::CorruptData {
-                            msg: "a column delta page has fewer records than its summary says"
-                                .to_owned(),
-                            detail: String::new(),
-                        });
-                    }
+) -> Result<(), sift_host::SiftError> {
+    if page.is_null() {
+        return Err(SiftError::CorruptData {
+            msg: "null page in sift_rs_cdc_page_recs_extract".to_owned(),
+            detail: String::new(),
+        });
+    }
+    // SAFETY: `page` points to an 8192-byte column-delta page; outputs are writable.
+    unsafe {
+        let (_, mut it) = init_page_recs(page, false);
+        let mut rec_ptr: *const u8 = ptr::null();
+        let mut h = SiftColDeltaEntryHdr::default();
+        if idx == 0 {
+            for _ in 0..skip {
+                if count == 0 {
+                    break;
                 }
-            }
-            let mut offs: Vec<u32> = Vec::with_capacity((count as usize).clamp(1, 256));
-            let mut recs: Vec<u8> = Vec::with_capacity(SIFT_RS_BLCKSZ);
-            while count > 0 && (it.left > 0 || it.p < it.end) {
+                count -= 1;
                 if !sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
                     return Err(SiftError::CorruptData {
                         msg: "a column delta page has fewer records than its summary says"
@@ -91,33 +76,43 @@ pub unsafe fn sift_rs_cdc_page_recs_extract(
                         detail: String::new(),
                     });
                 }
-                count -= 1;
-                offs.push(recs.len() as u32);
-                recs.extend_from_slice(opt_slice(rec_ptr, h.rec_bytes as usize));
             }
-            let n = offs.len() as u32;
-            let rbuf = host_alloc(ptr::null_mut(), recs.len().max(1), 8, false).cast::<u8>();
-            let obuf = host_alloc(
-                ptr::null_mut(),
-                offs.len().max(1) * size_of::<u32>(),
-                4,
-                false,
-            )
-            .cast::<u32>();
-            if rbuf.is_null() || obuf.is_null() {
-                return Err(SiftError::Oom {
-                    msg: "out of memory allocating column delta page record buffers".to_owned(),
-                    hint: String::new(),
+        }
+        let mut offs: Vec<u32> = Vec::with_capacity((count as usize).clamp(1, 256));
+        let mut recs: Vec<u8> = Vec::with_capacity(SIFT_RS_BLCKSZ);
+        while count > 0 && (it.left > 0 || it.p < it.end) {
+            if !sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
+                return Err(SiftError::CorruptData {
+                    msg: "a column delta page has fewer records than its summary says".to_owned(),
+                    detail: String::new(),
                 });
             }
-            sift_pg_base::guard::write_slice(rbuf, recs.as_ref());
-            sift_pg_base::guard::write_slice(obuf, offs.as_ref());
-            *recs_out = rbuf;
-            *offs_out = obuf;
-            *n_out = n;
+            count -= 1;
+            offs.push(recs.len() as u32);
+            recs.extend_from_slice(opt_slice(rec_ptr, h.rec_bytes as usize));
         }
-        Ok(())
-    })
+        let n = offs.len() as u32;
+        let rbuf = host_alloc(ptr::null_mut(), recs.len().max(1), 8, false).cast::<u8>();
+        let obuf = host_alloc(
+            ptr::null_mut(),
+            offs.len().max(1) * size_of::<u32>(),
+            4,
+            false,
+        )
+        .cast::<u32>();
+        if rbuf.is_null() || obuf.is_null() {
+            return Err(SiftError::Oom {
+                msg: "out of memory allocating column delta page record buffers".to_owned(),
+                hint: String::new(),
+            });
+        }
+        sift_pg_base::guard::write_slice(rbuf, recs.as_ref());
+        sift_pg_base::guard::write_slice(obuf, offs.as_ref());
+        *recs_out = rbuf;
+        *offs_out = obuf;
+        *n_out = n;
+    }
+    Ok(())
 }
 
 /// Decodes `ncols` column attribute numbers from an encoded record (`dir_pg.c`).
@@ -243,66 +238,63 @@ pub unsafe fn sift_rs_cdp_visit_page(
     vis_try: CdpVisTryFn,
     collect_try: CdpCollectTryFn,
     stats_out: &mut CVisitPageStats,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `pg` is an 8192-byte page; `t`, `stats_out`, and callbacks are valid per caller contract.
-        unsafe {
-            let (page_bytes, mut it) = init_page_recs(pg, col.is_null());
-            if !col.is_null() {
-                let chain_pages = u16::from_le_bytes([
-                    page_bytes[PAGE_DATA_OFF + 18],
-                    page_bytes[PAGE_DATA_OFF + 19],
-                ]);
-                sift_col_delta_collector_page(col, chain_pages);
-            }
-            let target = &mut *t;
-            let mut stats = CVisitPageStats::default();
-            let mut rec_ptr: *const u8 = ptr::null();
-            let mut h = SiftColDeltaEntryHdr::default();
-            while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
-                let mut mv = crate::types::CSiftColDeltaMove::default();
-                if rev {
-                    if !sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv)
-                        || mv.new_tid != target.tid
-                    {
-                        continue;
-                    }
-                } else {
-                    stats.records += 1;
-                    if h.part_gen != target.part_gen || h.granule_id != target.granule_id {
-                        it.left = 0;
-                        stats.batches_skipped += 1;
-                        continue;
-                    }
-                    stats.granule_records += 1;
-                    if h.row_ordinal != target.row_ordinal {
-                        continue;
-                    }
-                }
-                let mut visible = false;
-                host_call(|eb| vis_try(ops, h.xmin, h.cid, &mut visible, eb))?;
-                if !visible {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `pg` is an 8192-byte page; `t`, `stats_out`, and callbacks are valid per caller contract.
+    unsafe {
+        let (page_bytes, mut it) = init_page_recs(pg, col.is_null());
+        if !col.is_null() {
+            let chain_pages = u16::from_le_bytes([
+                page_bytes[PAGE_DATA_OFF + 18],
+                page_bytes[PAGE_DATA_OFF + 19],
+            ]);
+            sift_col_delta_collector_page(col, chain_pages);
+        }
+        let target = &mut *t;
+        let mut stats = CVisitPageStats::default();
+        let mut rec_ptr: *const u8 = ptr::null();
+        let mut h = SiftColDeltaEntryHdr::default();
+        while sift_col_delta_recs_next(&mut it, &mut rec_ptr, &mut h) {
+            let mut mv = crate::types::CSiftColDeltaMove::default();
+            if rev {
+                if !sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv)
+                    || mv.new_tid != target.tid
+                {
                     continue;
                 }
-                if rev {
-                    target.part_gen = mv.part_gen;
-                    target.granule_id = mv.granule_id;
-                    target.row_ordinal = mv.row_ordinal;
-                } else if !col.is_null() {
-                    host_call(|eb| collect_try(col, rec_ptr, &h, eb))?;
-                } else {
-                    target.tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) {
-                        mv.new_tid
-                    } else {
-                        0
-                    };
+            } else {
+                stats.records += 1;
+                if h.part_gen != target.part_gen || h.granule_id != target.granule_id {
+                    it.left = 0;
+                    stats.batches_skipped += 1;
+                    continue;
+                }
+                stats.granule_records += 1;
+                if h.row_ordinal != target.row_ordinal {
+                    continue;
                 }
             }
-            *stats_out = stats;
+            let mut visible = false;
+            host_call(|eb| vis_try(ops, h.xmin, h.cid, &mut visible, eb))?;
+            if !visible {
+                continue;
+            }
+            if rev {
+                target.part_gen = mv.part_gen;
+                target.granule_id = mv.granule_id;
+                target.row_ordinal = mv.row_ordinal;
+            } else if !col.is_null() {
+                host_call(|eb| collect_try(col, rec_ptr, &h, eb))?;
+            } else {
+                target.tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) {
+                    mv.new_tid
+                } else {
+                    0
+                };
+            }
         }
-        Ok(())
-    })
+        *stats_out = stats;
+    }
+    Ok(())
 }
 
 /// Decodes head-mask page header fields from an 8192-byte dir or data page (`exec_pg.c`).

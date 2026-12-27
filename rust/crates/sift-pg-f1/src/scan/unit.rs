@@ -705,12 +705,13 @@ pub(crate) unsafe fn unit_clean_impl(
             let _ = unit_allvisible_vm_impl(cu, err)?;
             jitter();
             let mut dirty = false;
-            check_status(crate::seg::seg_core_exports::sift_rs_unit_dirty(
-                (*cu).seg.cast(),
-                (*cu).u,
-                &mut dirty,
-                err,
-            ))?;
+            check_status(sift_pg_base::guard::run_ffi(err, || {
+                crate::seg::seg_core_exports::sift_rs_unit_dirty(
+                    (*cu).seg.cast(),
+                    (*cu).u,
+                    &mut dirty,
+                )
+            }))?;
             (*cu).clean = !dirty;
             (*cu).clean_ready = true;
         }

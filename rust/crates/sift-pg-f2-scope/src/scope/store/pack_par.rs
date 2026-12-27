@@ -22,8 +22,7 @@ pub(crate) use sift_abi::format::SIFT_CC_ALG_ZSTD;
 pub(crate) const SIFT_SCOPE_PACK_WINDOW_MAX: usize = 64 << 20;
 
 pub(crate) use super::pg_leaf::{
-    sift_f2b_hook_ctree_packed_read, sift_f2b_hook_log_pub_live,
-    sift_pg_pack_budget as sift_f2b_hook_pack_budget,
+    sift_f2b_hook_log_pub_live, sift_pg_pack_budget as sift_f2b_hook_pack_budget,
     sift_pg_pack_threads as sift_f2b_hook_pack_threads,
     sift_pg_par_pool_run as sift_f2b_hook_par_pool_run,
 };
@@ -287,18 +286,14 @@ pub(crate) fn emit_sub(
     }
     let mut write_src = src;
     if write_src.is_null() && !old_ctree.is_null() && take > 0 {
-        crate::guard::host_try(|eb| {
-            // SAFETY: guarded packed read into `fallback_buf`.
-            unsafe {
-                sift_f2b_hook_ctree_packed_read(
-                    old_ctree.cast(),
-                    old_off,
-                    u64::from(take),
-                    fallback_buf.cast(),
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            crate::scope::store::pg_leaf::ctree_packed_read(
+                old_ctree.cast(),
+                old_off,
+                u64::from(take),
+                fallback_buf.cast(),
+            )
+        }?;
         write_src = fallback_buf.cast_const();
     }
     if take > 0 {

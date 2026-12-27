@@ -19,23 +19,20 @@ pub unsafe fn sift_r3_dv_extents(
 pub unsafe fn sift_r3_dv_release(
     rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let mut exts = ptr::null_mut();
-        let n = dv_extents_impl(rel, d, &mut exts)?;
-        if n > 0 {
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-            let st = unsafe { sift_r3_dv_fsm_release_try(rel, exts, n, &mut eb) };
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { scope_free(exts.cast()) };
-            if st != SiftStatus::Ok {
-                return Err(err_from_buf(st, &eb));
-            }
+) -> Result<(), sift_host::SiftError> {
+    let mut exts = ptr::null_mut();
+    let n = dv_extents_impl(rel, d, &mut exts)?;
+    if n > 0 {
+        let mut eb = SiftErrBuf::zeroed();
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        let st = unsafe { sift_r3_dv_fsm_release_try(rel, exts, n, &mut eb) };
+        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+        unsafe { scope_free(exts.cast()) };
+        if st != SiftStatus::Ok {
+            return Err(err_from_buf(st, &eb));
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// # Safety
@@ -88,14 +85,11 @@ pub unsafe fn sift_r3_dv_read_stream(
     granule_rows: *const u16,
     stream_len: *mut u32,
     out: *mut *mut CDv,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        let dv = dv_read_stream_impl(rel, desc, granule_rows, stream_len)?;
-        // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        unsafe { *out = dv };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let dv = dv_read_stream_impl(rel, desc, granule_rows, stream_len)?;
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    unsafe { *out = dv };
+    Ok(())
 }
 
 /// # Safety
@@ -103,20 +97,17 @@ pub unsafe fn sift_r3_dv_read_stream(
 pub unsafe fn sift_r3_dv_gran_bits(
     g: &CDvGran,
     out: &mut *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
+    let g = &*g;
+    let words = (g.granule_rows as usize).div_ceil(64);
+    let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
+    for &r in unsafe { sift_pg_base::guard::opt_slice(g.rows, g.ndead as usize) } {
         // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-        let g = &*g;
-        let words = (g.granule_rows as usize).div_ceil(64);
-        let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
-        for &r in unsafe { sift_pg_base::guard::opt_slice(g.rows, g.ndead as usize) } {
-            // SAFETY: C-ABI pointer/offset access within caller-guaranteed bounds and lifetime.
-            unsafe { *bits.add((r >> 6) as usize) |= 1u64 << (r & 63) };
-        }
-        *out = bits;
-        Ok(())
-    })
+        unsafe { *bits.add((r >> 6) as usize) |= 1u64 << (r & 63) };
+    }
+    *out = bits;
+    Ok(())
 }
 
 /// # Safety

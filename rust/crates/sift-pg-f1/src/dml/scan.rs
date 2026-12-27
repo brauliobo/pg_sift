@@ -6,7 +6,6 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_table_f1::scan_engine::{
     F1AnalyzeRow, F1BlockRowEntry, F1RowVerMeta, F1ScanEngine, F1ScanHost, INVALID_BLOCK_NUMBER,
@@ -14,7 +13,6 @@ use sift_table_f1::scan_engine::{
 };
 
 pub use crate::dml::mvcc::CSiftTblRowVer;
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 pub use sift_abi::ffi::CItemPointerData;
 
@@ -794,24 +792,21 @@ pub(crate) unsafe fn sift_rs_f1_scan_bitmap_page(
     chain: bool,
     bulk_rows: u32,
     no_visible: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `rs` is a valid `F1ScanEngine`.
-        let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
-        let offs = if n < 0 {
-            None
-        } else {
-            // SAFETY: caller provides `n` readable `OffsetNumber`s.
-            Some(unsafe { opt_slice(offsets, n as usize) })
-        };
-        let mut host = PgF1ScanHost {
-            scan,
-            slot: ptr::null_mut(),
-            extra: ptr::null_mut(),
-        };
-        eng.bitmap_page(&mut host, vblock, offs, chain, bulk_rows, no_visible)
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `rs` is a valid `F1ScanEngine`.
+    let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
+    let offs = if n < 0 {
+        None
+    } else {
+        // SAFETY: caller provides `n` readable `OffsetNumber`s.
+        Some(unsafe { opt_slice(offsets, n as usize) })
+    };
+    let mut host = PgF1ScanHost {
+        scan,
+        slot: ptr::null_mut(),
+        extra: ptr::null_mut(),
+    };
+    eng.bitmap_page(&mut host, vblock, offs, chain, bulk_rows, no_visible)
 }
 
 /// # Safety
@@ -842,21 +837,18 @@ pub(crate) unsafe fn sift_rs_f1_scan_sample_blk(
     scan: *mut c_void,
     scanstate: *mut c_void,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `rs` is a valid `F1ScanEngine`.
-        let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
-        let mut host = PgF1ScanHost {
-            scan,
-            slot: ptr::null_mut(),
-            extra: scanstate,
-        };
-        let found = eng.sample_next_block(&mut host)?;
-        // SAFETY: caller provides writable `found_out`.
-        unsafe { *found_out = found };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `rs` is a valid `F1ScanEngine`.
+    let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
+    let mut host = PgF1ScanHost {
+        scan,
+        slot: ptr::null_mut(),
+        extra: scanstate,
+    };
+    let found = eng.sample_next_block(&mut host)?;
+    // SAFETY: caller provides writable `found_out`.
+    unsafe { *found_out = found };
+    Ok(())
 }
 
 /// # Safety
@@ -867,19 +859,16 @@ pub(crate) unsafe fn sift_rs_f1_scan_sample_tup(
     scanstate: *mut c_void,
     slot: *mut c_void,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `rs` is a valid `F1ScanEngine`.
-        let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
-        let mut host = PgF1ScanHost {
-            scan,
-            slot,
-            extra: scanstate,
-        };
-        let found = eng.sample_next_tuple(&mut host)?;
-        // SAFETY: caller provides writable `found_out`.
-        unsafe { *found_out = found };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `rs` is a valid `F1ScanEngine`.
+    let eng = unsafe { &mut *rs.cast::<F1ScanEngine>() };
+    let mut host = PgF1ScanHost {
+        scan,
+        slot,
+        extra: scanstate,
+    };
+    let found = eng.sample_next_tuple(&mut host)?;
+    // SAFETY: caller provides writable `found_out`.
+    unsafe { *found_out = found };
+    Ok(())
 }

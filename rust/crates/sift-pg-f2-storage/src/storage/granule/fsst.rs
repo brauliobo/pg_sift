@@ -475,75 +475,72 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
     out: *mut *const c_char,
     len: *mut u32,
     own: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cnt = n.max(0) as usize;
-        // SAFETY: `c` is valid.
-        let cr = unsafe { &*c };
-        let mut f = core::mem::MaybeUninit::<CFsstChunk>::zeroed();
-        // SAFETY: opens FSST chunk.
-        let fr = unsafe { open_fsst_chunk(c, &mut f)? };
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            let idx_slice = if cnt == 0 {
-                &[]
-            } else {
-                // SAFETY: `idx` holds `cnt` entries.
-                unsafe { slice::from_raw_parts(idx, cnt) }
-            };
-            let len_slice = if cnt == 0 {
-                &mut []
-            } else {
-                // SAFETY: `len` holds `cnt` writable entries.
-                unsafe { slice::from_raw_parts_mut(len, cnt) }
-            };
-            let mut start = vec![0u32; cnt];
-            // SAFETY: computes selected coded byte ranges.
-            unsafe { selected_offsets(fr, cr.nnonnull as u32, idx_slice, &mut start, len_slice)? };
-            let mut cap = 0u64;
-            for &l in len_slice.iter() {
-                cap += u64::from(l) * 8;
+) -> Result<(), sift_host::SiftError> {
+    let cnt = n.max(0) as usize;
+    // SAFETY: `c` is valid.
+    let cr = unsafe { &*c };
+    let mut f = core::mem::MaybeUninit::<CFsstChunk>::zeroed();
+    // SAFETY: opens FSST chunk.
+    let fr = unsafe { open_fsst_chunk(c, &mut f)? };
+    let res = (|| -> Result<(), sift_host::SiftError> {
+        let idx_slice = if cnt == 0 {
+            &[]
+        } else {
+            // SAFETY: `idx` holds `cnt` entries.
+            unsafe { slice::from_raw_parts(idx, cnt) }
+        };
+        let len_slice = if cnt == 0 {
+            &mut []
+        } else {
+            // SAFETY: `len` holds `cnt` writable entries.
+            unsafe { slice::from_raw_parts_mut(len, cnt) }
+        };
+        let mut start = vec![0u32; cnt];
+        // SAFETY: computes selected coded byte ranges.
+        unsafe { selected_offsets(fr, cr.nnonnull as u32, idx_slice, &mut start, len_slice)? };
+        let mut cap = 0u64;
+        for &l in len_slice.iter() {
+            cap += u64::from(l) * 8;
+        }
+        cap = cap.min(u64::from(fr.raw_bytes)) + SIFT_FSST_SLACK;
+        let mut aeb = SiftErrBuf::zeroed();
+        // SAFETY: allocates output byte slab in caller's scope (returned via `out`/`own`).
+        let bytes = unsafe { sift_f2d_scope_alloc(cap as usize, false, &mut aeb) }.cast::<u8>();
+        if bytes.is_null() {
+            return Err(oom_err());
+        }
+        let mut at = 0u64;
+        for i in 0..cnt {
+            let stored = [0u32, len_slice[i]];
+            let mut decoded = [0u32; 2];
+            // SAFETY: decodes single FSST string into `bytes + at`.
+            if !unsafe {
+                sift_fsst_decode_strs(
+                    fr.t,
+                    fr.coded.add(start[i] as usize),
+                    stored.as_ptr(),
+                    1,
+                    bytes.add(at as usize),
+                    cap - at,
+                    decoded.as_mut_ptr(),
+                )
+            } {
+                return Err(corrupt_err("sift: a coded string does not decode"));
             }
-            cap = cap.min(u64::from(fr.raw_bytes)) + SIFT_FSST_SLACK;
-            let mut aeb = SiftErrBuf::zeroed();
-            // SAFETY: allocates output byte slab in caller's scope (returned via `out`/`own`).
-            let bytes = unsafe { sift_f2d_scope_alloc(cap as usize, false, &mut aeb) }.cast::<u8>();
-            if bytes.is_null() {
-                return Err(oom_err());
-            }
-            let mut at = 0u64;
-            for i in 0..cnt {
-                let stored = [0u32, len_slice[i]];
-                let mut decoded = [0u32; 2];
-                // SAFETY: decodes single FSST string into `bytes + at`.
-                if !unsafe {
-                    sift_fsst_decode_strs(
-                        fr.t,
-                        fr.coded.add(start[i] as usize),
-                        stored.as_ptr(),
-                        1,
-                        bytes.add(at as usize),
-                        cap - at,
-                        decoded.as_mut_ptr(),
-                    )
-                } {
-                    return Err(corrupt_err("sift: a coded string does not decode"));
-                }
-                // SAFETY: writes `out[i]` and updates `len[i]`.
-                unsafe { *out.add(i) = bytes.add(at as usize).cast::<c_char>() };
-                len_slice[i] = decoded[1];
-                at += u64::from(decoded[1]);
-            }
-            if !own.is_null() {
-                // SAFETY: `own` is writable.
-                unsafe { *own = bytes.cast::<c_void>() };
-            }
-            Ok(())
-        })();
-        // SAFETY: closes FSST chunk.
-        unsafe { sift_fsst_chunk_close(fr) };
-        res
-    })
+            // SAFETY: writes `out[i]` and updates `len[i]`.
+            unsafe { *out.add(i) = bytes.add(at as usize).cast::<c_char>() };
+            len_slice[i] = decoded[1];
+            at += u64::from(decoded[1]);
+        }
+        if !own.is_null() {
+            // SAFETY: `own` is writable.
+            unsafe { *own = bytes.cast::<c_void>() };
+        }
+        Ok(())
+    })();
+    // SAFETY: closes FSST chunk.
+    unsafe { sift_fsst_chunk_close(fr) };
+    res
 }
 
 /// # Safety

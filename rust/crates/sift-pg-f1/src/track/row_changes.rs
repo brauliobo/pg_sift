@@ -94,10 +94,14 @@ pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32, eb: *mut SiftErrBuf) ->
                             } else {
                                 let (mut w0, mut w1, mut ok0, mut ok1) = (0u32, 0u32, false, false);
                                 let _ = unsafe {
-                                    sift_rs_col_hear_all_ok(trigs, 0, &mut w0, &mut ok0, eb)
+                                    sift_pg_base::guard::run_ffi(eb, || {
+                                        sift_rs_col_hear_all_ok(trigs, 0, &mut w0, &mut ok0)
+                                    })
                                 };
                                 let _ = unsafe {
-                                    sift_rs_col_hear_all_ok(trigs, 1, &mut w1, &mut ok1, eb)
+                                    sift_pg_base::guard::run_ffi(eb, || {
+                                        sift_rs_col_hear_all_ok(trigs, 1, &mut w1, &mut ok1)
+                                    })
                                 };
                                 let vouched = !log.is_null()
                                     && chan.flags == SIFT_TOMB_CURRENT
@@ -144,20 +148,22 @@ pub(crate) unsafe fn sift_r3_trk_rechain_rel(relid: u32, eb: *mut SiftErrBuf) ->
                                             };
                                             nch = chan;
                                             let _ = unsafe {
-                                                sift_rs_col_hear_witness(
-                                                    tr2,
-                                                    0,
-                                                    &mut nch.witness[0],
-                                                    eb,
-                                                )
+                                                sift_pg_base::guard::run_ffi(eb, || {
+                                                    sift_rs_col_hear_witness(
+                                                        tr2,
+                                                        0,
+                                                        &mut nch.witness[0],
+                                                    )
+                                                })
                                             };
                                             let _ = unsafe {
-                                                sift_rs_col_hear_witness(
-                                                    tr2,
-                                                    1,
-                                                    &mut nch.witness[1],
-                                                    eb,
-                                                )
+                                                sift_pg_base::guard::run_ffi(eb, || {
+                                                    sift_rs_col_hear_witness(
+                                                        tr2,
+                                                        1,
+                                                        &mut nch.witness[1],
+                                                    )
+                                                })
                                             };
                                         }
                                         let st =

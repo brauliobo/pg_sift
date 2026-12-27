@@ -120,7 +120,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         97 => {
             let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
             let mut n = 0;
-            let st = unsafe { sift_rs_f1_recycle(idx.cast(), &mut n, err) };
+            let st = unsafe {
+                sift_pg_base::guard::run_ffi(err, || sift_rs_f1_recycle(idx.cast(), &mut n))
+            };
             close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
             if st.is_ok() {
                 Ok(Some(n as u64))

@@ -233,8 +233,8 @@ pub unsafe fn wbuf_arena_put(
     limit: usize,
 ) -> c_int {
     unsafe {
-        pg_rs_call_out(index, 0, |o, eb| {
-            sift_rs_wbuf_arena_put(index, seg_gen, tid, xmin, vals, len, limit, o, eb)
+        sift_pg_base::pg::frame::pg_result_out(index, 0, |o| {
+            sift_rs_wbuf_arena_put(index, seg_gen, tid, xmin, vals, len, limit, o)
         })
     }
 }

@@ -291,14 +291,9 @@ pub unsafe extern "C" fn sift_rs_col_begin_zones(
                 }
             }
             let mut cached = false;
-            check_status(sift_rs_scan_keep_cached(
-                src,
-                preds,
-                npreds,
-                zones,
-                &mut cached,
-                err,
-            ))?;
+            check_status(sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_scan_keep_cached(src, preds, npreds, zones, &mut cached)
+            }))?;
             let has_bound = !src_field::<*const SiftF2BoundC>(src, CS_OFF_BOUND).is_null();
             *src_field_mut::<bool>(src, CS_OFF_BACK) = has_bound && best_at_end(src, err)?;
             *src_field_mut::<*mut u64>(src, CS_OFF_PTID) = ptr::null_mut();
@@ -311,9 +306,11 @@ pub unsafe extern "C" fn sift_rs_col_begin_zones(
             let ahead_kept: *mut u64 = src_field(src, CS_OFF_AHEAD_KEPT);
             for i in 0..nseg as usize {
                 let c = segs.add(i);
-                check_status(sift_rs_scan_prune_segment(
-                    src, c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached, err,
-                ))?;
+                check_status(sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_scan_prune_segment(
+                        src, c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached,
+                    )
+                }))?;
                 (*c).src = src;
                 if !ahead_kept.is_null() {
                     sr_ahead_attach((*c).seg, c);
@@ -322,7 +319,9 @@ pub unsafe extern "C" fn sift_rs_col_begin_zones(
             if src_field::<bool>(src, CS_OFF_PTID_UNSORTED) {
                 scan_ptid_merge_runs(src_field(src, CS_OFF_PTID), src_field(src, CS_OFF_NPTID));
             }
-            check_status(sift_rs_scan_load_mem(src, preds, npreds, err))?;
+            check_status(sift_pg_base::guard::run_ffi(err, || {
+                sift_rs_scan_load_mem(src, preds, npreds)
+            }))?;
             let nmem: c_int = src_field(src, CS_OFF_NMEM);
             let mem: *mut ColMemC = src_field(src, CS_OFF_MEM);
             let order = crate::common::palloc_typed::<*mut ColMemC>(nmem.max(1) as usize, err)?;
@@ -422,12 +421,13 @@ pub unsafe extern "C" fn sift_rs_col_next(
                 let next_k = cursor_next_kept(best, u);
                 check_status(load_stored_pg_try(cu, best, u, next_k, err))?;
                 let mut dirty = false;
-                check_status(crate::seg::seg_core_exports::sift_rs_unit_dirty(
-                    (*best).seg.cast(),
-                    u,
-                    &mut dirty,
-                    err,
-                ))?;
+                check_status(sift_pg_base::guard::run_ffi(err, || {
+                    crate::seg::seg_core_exports::sift_rs_unit_dirty(
+                        (*best).seg.cast(),
+                        u,
+                        &mut dirty,
+                    )
+                }))?;
                 if dirty {
                     (*src_cnt(src)).dirty_rows +=
                         (*seg_sbdir((*best).seg).add(u as usize)).nrows as u64;

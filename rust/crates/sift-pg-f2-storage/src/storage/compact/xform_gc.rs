@@ -35,7 +35,6 @@ use crate::f2::storage::compact::xform_root_cache::{
     CSiftManifestScopeRef, CSiftTransformDirEntry, CSiftTransformOutEntry, CSiftTransformRootView,
 };
 use crate::f2::storage::root::pg_prims::VacReadGuard;
-use crate::ffi_guard;
 use crate::guard::opt_slice;
 
 use crate::f2::consts::SEC_TRANSFORM_EVENT;
@@ -236,58 +235,54 @@ pub(crate) unsafe fn sift_rs_xform_part_blocks_full(
 pub(crate) unsafe fn sift_rs_xform_verify_full(
     rel: *mut HostRel,
     root_part: *const CSiftPart,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        unsafe { super::exec_core::xform_lineage_api::sift_xform_pg_visit(19) };
-        if root_part.is_null() {
-            return Ok(());
-        }
-        // SAFETY: checks for `SEC_TRANSFORM_EVENT`.
-        if unsafe { sift_f2d_part_section(root_part.cast(), SEC_TRANSFORM_EVENT) }.is_null() {
-            return Ok(());
-        }
-        let (raw, len) = read_sec_raw_try(rel, root_part.cast(), SEC_TRANSFORM_EVENT)?;
-        if raw.is_null() {
-            return Ok(());
-        }
-        // SAFETY: POD zero-init.
-        let mut rv: CSiftTransformRootView = unsafe { zeroed() };
-        // SAFETY: parses root bytes or frees `raw`.
-        if !unsafe { parse_raw_or_free(raw, len, &mut rv)? } {
-            return Ok(());
-        }
-        // SAFETY: `rv.dir` holds `rv.dir_hdr.ndir` entries.
-        let dir = unsafe { opt_slice(rv.dir, rv.dir_hdr.ndir as usize) };
-        let res = (|| -> Result<(), SiftError> {
-            for de in dir {
-                let mut ieb = SiftErrBuf::default();
-                // SAFETY: checks PG interrupts.
-                let st = unsafe { sift_host_check_interrupts(&mut ieb) };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ieb));
-                }
-                // SAFETY: POD zero-init.
-                let mut ev: CSiftTransformEventView = unsafe { zeroed() };
-                let mut ok = false;
-                // SAFETY: direct Rust call to `sift_rs_xform_read_event_full`.
-                let st = unsafe {
-                    sift_rs_xform_read_event_full(rel, de, true, &mut ev, &mut ok, &mut ieb)
-                };
-                if st != SiftStatus::Ok {
-                    return Err(err_from_buf(st, &ieb));
-                }
-                if ok {
-                    // SAFETY: frees event view.
-                    unsafe { sift_transform_event_free(&mut ev) };
-                }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { super::exec_core::xform_lineage_api::sift_xform_pg_visit(19) };
+    if root_part.is_null() {
+        return Ok(());
+    }
+    // SAFETY: checks for `SEC_TRANSFORM_EVENT`.
+    if unsafe { sift_f2d_part_section(root_part.cast(), SEC_TRANSFORM_EVENT) }.is_null() {
+        return Ok(());
+    }
+    let (raw, len) = read_sec_raw_try(rel, root_part.cast(), SEC_TRANSFORM_EVENT)?;
+    if raw.is_null() {
+        return Ok(());
+    }
+    // SAFETY: POD zero-init.
+    let mut rv: CSiftTransformRootView = unsafe { zeroed() };
+    // SAFETY: parses root bytes or frees `raw`.
+    if !unsafe { parse_raw_or_free(raw, len, &mut rv)? } {
+        return Ok(());
+    }
+    // SAFETY: `rv.dir` holds `rv.dir_hdr.ndir` entries.
+    let dir = unsafe { opt_slice(rv.dir, rv.dir_hdr.ndir as usize) };
+    let res = (|| -> Result<(), SiftError> {
+        for de in dir {
+            let mut ieb = SiftErrBuf::default();
+            // SAFETY: checks PG interrupts.
+            let st = unsafe { sift_host_check_interrupts(&mut ieb) };
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &ieb));
             }
-            Ok(())
-        })();
-        // SAFETY: frees root view unconditionally.
-        unsafe { sift_transform_root_free(&mut rv) };
-        res
-    })
+            // SAFETY: POD zero-init.
+            let mut ev: CSiftTransformEventView = unsafe { zeroed() };
+            let mut ok = false;
+            // SAFETY: direct Rust call to `sift_rs_xform_read_event_full`.
+            let st =
+                unsafe { sift_rs_xform_read_event_full(rel, de, true, &mut ev, &mut ok, &mut ieb) };
+            if st != SiftStatus::Ok {
+                return Err(err_from_buf(st, &ieb));
+            }
+            if ok {
+                // SAFETY: frees event view.
+                unsafe { sift_transform_event_free(&mut ev) };
+            }
+        }
+        Ok(())
+    })();
+    // SAFETY: frees root view unconditionally.
+    unsafe { sift_transform_root_free(&mut rv) };
+    res
 }
 
 /// Replaces `sift_transform_prune` + `collect_u64set_keys` (`transform_log_gc.c`).

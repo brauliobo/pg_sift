@@ -287,21 +287,23 @@ fn chunk_put_spliced_impl(
         for &entry in splices.iter().take(sp.n as usize) {
             let chunk_len = (entry.at - at) as u64;
             if chunk_len > 0 {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: `s.data + at` has `chunk_len` bytes.
-                    unsafe {
-                        sift_r3_part_buf_append(body, s.data.add(at as usize).cast(), chunk_len, eb)
-                    }
-                })?;
+                unsafe {
+                    sift_pg_col::gran::host::part_buf_append(
+                        body,
+                        s.data.add(at as usize).cast(),
+                        chunk_len,
+                    )
+                }?;
             }
             if !entry.p.is_null() {
                 if entry.len > 0 {
-                    crate::guard::host_try(|eb| {
-                        // SAFETY: `entry.p` has `entry.len` bytes.
-                        unsafe {
-                            sift_r3_part_buf_append(body, entry.p.cast(), entry.len as u64, eb)
-                        }
-                    })?;
+                    unsafe {
+                        sift_pg_col::gran::host::part_buf_append(
+                            body,
+                            entry.p.cast(),
+                            entry.len as u64,
+                        )
+                    }?;
                 }
             } else if entry.len > 0 {
                 crate::guard::host_try(|eb| {
@@ -313,10 +315,9 @@ fn chunk_put_spliced_impl(
         }
         let rem = (s.len as u32 - at) as u64;
         if rem > 0 {
-            crate::guard::host_try(|eb| {
-                // SAFETY: `s.data + at` has `rem` bytes.
-                unsafe { sift_r3_part_buf_append(body, s.data.add(at as usize).cast(), rem, eb) }
-            })?;
+            unsafe {
+                sift_pg_col::gran::host::part_buf_append(body, s.data.add(at as usize).cast(), rem)
+            }?;
         }
         Ok(())
     })();
@@ -409,18 +410,15 @@ pub(crate) unsafe fn sift_r3_chunk_put_spliced(
     n: c_int,
     rf: *mut CChunkRef,
     opt: *const CChunkOpts,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::ffi_guard!(err, {
-        // SAFETY: caller passes valid pointers.
-        chunk_put_spliced_impl(
-            unsafe { &mut *body },
-            unsafe { &*col },
-            n,
-            unsafe { &mut *rf },
-            unsafe { &*opt },
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes valid pointers.
+    chunk_put_spliced_impl(
+        unsafe { &mut *body },
+        unsafe { &*col },
+        n,
+        unsafe { &mut *rf },
+        unsafe { &*opt },
+    )
 }
 
 pub(crate) fn dict_find_impl(d: &CR3DictEnc, s: *const c_char, len: u32) -> u32 {

@@ -166,7 +166,9 @@ pub unsafe extern "C" fn sift_preagg_gran_exceeds_budget(
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
-            sift_rs_preagg_gran_exceeds_budget(rel, pp, cube, g, spec, &mut ex, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_preagg_gran_exceeds_budget(rel, pp, cube, g, spec, &mut ex)
+            })
         });
     }
     ex
@@ -254,7 +256,9 @@ pub unsafe extern "C" fn sift_preagg_gran_nulls_read(
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
-            sift_rs_preagg_gran_nulls_read(rel, pp, cube, g, out, &mut ok, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_preagg_gran_nulls_read(rel, pp, cube, g, out, &mut ok)
+            })
         });
     }
     ok
@@ -273,7 +277,9 @@ unsafe fn gran_read_impl(
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
-            sift_rs_preagg_gran_read(rel, pp, cube, g, borrow, spec, out, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_preagg_gran_read(rel, pp, cube, g, borrow, spec, out)
+            })
         });
     }
 }
@@ -360,7 +366,9 @@ pub unsafe extern "C" fn sift_preagg_gran_wire_len(
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
-            sift_rs_preagg_gran_wire_len(rel, pp, cube, g, &mut len, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_preagg_gran_wire_len(rel, pp, cube, g, &mut len)
+            })
         });
     }
     len
@@ -381,7 +389,9 @@ pub unsafe extern "C" fn sift_preagg_cube_skipped_grans(
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
-            sift_rs_preagg_cube_skipped_grans(rel, pp, cube, &mut cnt, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_preagg_cube_skipped_grans(rel, pp, cube, &mut cnt)
+            })
         });
     }
     cnt
@@ -403,7 +413,9 @@ pub unsafe extern "C" fn sift_preagg_dist_span_read(
     unsafe {
         let part = pp.as_ref().map_or(ptr::null(), |part| part.part);
         pg_rs_seg_call(rel, part, |eb| {
-            sift_rs_preagg_dist_span_read(rel, pp, off, len, &mut p, eb)
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_preagg_dist_span_read(rel, pp, off, len, &mut p)
+            })
         });
     }
     p

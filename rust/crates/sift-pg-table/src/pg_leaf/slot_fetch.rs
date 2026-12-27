@@ -53,9 +53,8 @@ use crate::host::{
 use crate::pg_leaf::mvcc::{locate_visible_res, pending_dead_try, vis_row_try};
 use crate::pg_leaf::{
     CSiftF2PackedTry, CSiftF2PgIo, FIRST_NORMAL_XID, SIFT_TBL_OFFMASK_WORDS, SIFT_XSTAT_COMMITTED,
-    SIFT_XSTAT_SELF, c_op, d_op, d2_op, hold_gbuf_try, sift_f2_pg_point, sift_f2_pg_ser_op_try,
-    sift_f2_pg_snap_info, sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags,
-    sift_f2_pg_xid_nonmvcc_sees,
+    SIFT_XSTAT_SELF, c_op, d_op, d2_op, hold_gbuf_try, sift_f2_pg_point, sift_f2_pg_snap_info,
+    sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags, sift_f2_pg_xid_nonmvcc_sees,
 };
 use crate::row::orch::{
     sift_row_dead_to_all, sift_row_pack_holds, sift_row_pack_row, sift_row_sysattr_read,
@@ -65,7 +64,6 @@ use crate::types::{
     CGranuleDesc, CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartitionEntry,
     CSiftTblVis, sift_host_mcxt_register_cb,
 };
-use sift_pg_base::guard::host_try;
 
 use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
 const SIFT_RPACK_EXTERNAL: c_int = 2;

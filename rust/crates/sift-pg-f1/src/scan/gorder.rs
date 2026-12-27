@@ -793,7 +793,9 @@ pub unsafe extern "C" fn sift_rs_col_gorder_open(
                 return Ok(-1);
             }
             if !src_field::<bool>(src, CS_OFF_MEM_LOADED) {
-                check_status(sift_rs_scan_load_wbuf(src, err))?;
+                check_status(sift_pg_base::guard::run_ffi(err, || {
+                    sift_rs_scan_load_wbuf(src)
+                }))?;
             }
             if nfree == 0 {
                 *src_field_mut::<c_int>(src, CS_OFF_NGB) = 0;

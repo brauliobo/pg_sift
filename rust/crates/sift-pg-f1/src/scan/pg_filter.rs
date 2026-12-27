@@ -221,135 +221,131 @@ pub(crate) unsafe fn filter_run_window_try(
     c: &SiftCChunkC,
     sel: *mut SiftColSelC,
     out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        *out = false;
-        let (cur, tr, cr) = unsafe { (&mut *cu, &*t, &*c) };
-        if cur.seg.is_null()
-            || tr.kind != COL_TEST_RANGE
-            || !cr.ovf.is_null()
-            || cr.n < 1024
-            || unsafe { sift_col_sel_count(sel) } < 64
-        {
-            return Ok(());
-        }
-        let schema = unsafe { *cs_ptr::<*const SiftColSchema>(cur.src, CS_OFF_SCHEMA) };
-        if unsafe { (*(*schema).cols.add(col as usize)).store } != SIFT_COLS_INT {
-            return Ok(());
-        }
-        let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| unsafe {
-            sift_rs_cseg_zone(cur.seg.cast(), col, cur.u, output)
+) -> Result<(), sift_host::SiftError> {
+    *out = false;
+    let (cur, tr, cr) = unsafe { (&mut *cu, &*t, &*c) };
+    if cur.seg.is_null()
+        || tr.kind != COL_TEST_RANGE
+        || !cr.ovf.is_null()
+        || cr.n < 1024
+        || unsafe { sift_col_sel_count(sel) } < 64
+    {
+        return Ok(());
+    }
+    let schema = unsafe { *cs_ptr::<*const SiftColSchema>(cur.src, CS_OFF_SCHEMA) };
+    if unsafe { (*(*schema).cols.add(col as usize)).store } != SIFT_COLS_INT {
+        return Ok(());
+    }
+    let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| unsafe {
+        sift_rs_cseg_zone(cur.seg.cast(), col, cur.u, output)
+    })?;
+    if (z.flags & SIFT_COLZ_INLINE) == 0
+        && z.max > z.min
+        && ((tr.hi.min(z.max) as f64) - (tr.lo.max(z.min) as f64)) * 4.0
+            > (z.max as f64) - (z.min as f64)
+    {
+        return Ok(());
+    }
+    if !cur.run.known || cur.run.col != col {
+        cur.run.col = col;
+        cur.run.known = true;
+        let found = sift_pg_base::guard::result_out(false, |output| unsafe {
+            sift_rs_cseg_run(
+                cur.seg.cast(),
+                col,
+                cur.u,
+                cur.run.r_raw.as_mut_ptr().cast(),
+                &mut cur.run.at,
+                output,
+            )
         })?;
-        if (z.flags & SIFT_COLZ_INLINE) == 0
-            && z.max > z.min
-            && ((tr.hi.min(z.max) as f64) - (tr.lo.max(z.min) as f64)) * 4.0
-                > (z.max as f64) - (z.min as f64)
-        {
-            return Ok(());
-        }
-        if !cur.run.known || cur.run.col != col {
-            cur.run.col = col;
-            cur.run.known = true;
-            let found = sift_pg_base::guard::result_out(false, |output| unsafe {
-                sift_rs_cseg_run(
-                    cur.seg.cast(),
-                    col,
-                    cur.u,
-                    cur.run.r_raw.as_mut_ptr().cast(),
-                    &mut cur.run.at,
-                    output,
-                )
-            })?;
-            cur.run.found = found;
-        }
-        if !cur.run.found {
-            return Ok(());
-        }
-        let rr = unsafe { &*cur.run.r_raw.as_ptr().cast::<SiftCRunC>() };
-        if rr.n != cr.n {
-            return Ok(());
-        }
-        let mut buf: Vec<u8> = Vec::new();
-        let ents = if rr.kind == SIFT_CRUN_ORD {
-            buf.resize((rr.nvals as usize) * usize::from(rr.width) + 1, 0);
-            unsafe {
-                sift_rs_cseg_run_bytes_read(
-                    cur.seg.cast(),
-                    cur.run.at,
-                    rr,
-                    0,
-                    rr.nvals,
-                    buf.as_mut_ptr(),
-                )
-            }?;
-            buf.as_ptr()
+        cur.run.found = found;
+    }
+    if !cur.run.found {
+        return Ok(());
+    }
+    let rr = unsafe { &*cur.run.r_raw.as_ptr().cast::<SiftCRunC>() };
+    if rr.n != cr.n {
+        return Ok(());
+    }
+    let mut buf: Vec<u8> = Vec::new();
+    let ents = if rr.kind == SIFT_CRUN_ORD {
+        buf.resize((rr.nvals as usize) * usize::from(rr.width) + 1, 0);
+        unsafe {
+            sift_rs_cseg_run_bytes_read(
+                cur.seg.cast(),
+                cur.run.at,
+                rr,
+                0,
+                rr.nvals,
+                buf.as_mut_ptr(),
+            )
+        }?;
+        buf.as_ptr()
+    } else {
+        ptr::null()
+    };
+    let mut cc = ptr::null_mut();
+    if cr.enc == SIFT_COLENC_CC {
+        host_try(|eb| unsafe {
+            sift_rs_cc_open(
+                cr.payload,
+                cr.paylen as usize,
+                false,
+                true,
+                cr.n,
+                &mut cc,
+                eb,
+            )
+        })?;
+    }
+    let rp = RunProbe {
+        c: cr,
+        cc,
+        ents,
+        width: u32::from(rr.width),
+        nvals: rr.nvals,
+    };
+    let step = (|| -> Result<bool, SiftError> {
+        let first = rp.bound(0, tr.lo, false)?;
+        let probe_end = first + cr.n / 8;
+        let last = if probe_end >= rp.nvals || rp.key(probe_end)? > tr.hi {
+            rp.bound(first, tr.hi, true)?
         } else {
-            ptr::null()
+            rp.nvals
         };
-        let mut cc = ptr::null_mut();
-        if cr.enc == SIFT_COLENC_CC {
-            host_try(|eb| unsafe {
-                sift_rs_cc_open(
-                    cr.payload,
-                    cr.paylen as usize,
-                    false,
-                    true,
-                    cr.n,
-                    &mut cc,
-                    eb,
-                )
-            })?;
-        }
-        let rp = RunProbe {
-            c: cr,
-            cc,
-            ents,
-            width: u32::from(rr.width),
-            nvals: rr.nvals,
-        };
-        let step = (|| -> Result<bool, SiftError> {
-            let first = rp.bound(0, tr.lo, false)?;
-            let probe_end = first + cr.n / 8;
-            let last = if probe_end >= rp.nvals || rp.key(probe_end)? > tr.hi {
-                rp.bound(first, tr.hi, true)?
+        if last - first <= cr.n / 8 {
+            let cnt = (last - first) as usize;
+            let mut ords = vec![0u32; cnt.max(1)];
+            let src_p = if buf.is_empty() {
+                ptr::null()
             } else {
-                rp.nvals
+                unsafe { buf.as_ptr().add((first as usize) * usize::from(rr.width)) }
             };
-            if last - first <= cr.n / 8 {
-                let cnt = (last - first) as usize;
-                let mut ords = vec![0u32; cnt.max(1)];
-                let src_p = if buf.is_empty() {
-                    ptr::null()
-                } else {
-                    unsafe { buf.as_ptr().add((first as usize) * usize::from(rr.width)) }
-                };
-                if !unsafe { sift_crun_entries(rr, src_p, first, last - first, ords.as_mut_ptr()) }
-                {
-                    return Err(SiftError::CorruptIndex {
-                        msg: "The sorted run entries are not rows of their unit.".into(),
-                        detail: String::new(),
-                    });
-                }
-                let nw = unsafe { (*sel).nwords } as usize;
-                let mut mask = vec![0u64; nw.max(1)];
-                for &ord in &ords[..cnt] {
-                    mask[(ord >> 6) as usize] |= 1u64 << (ord & 63);
-                }
-                for w in 0..nw {
-                    unsafe { *(*sel).bits.add(w) &= mask[w] };
-                }
-                unsafe { (*cs_ptr::<SiftColCountersC>(cur.src, CS_OFF_CNT)).run_windows += 1 };
-                return Ok(true);
+            if !unsafe { sift_crun_entries(rr, src_p, first, last - first, ords.as_mut_ptr()) } {
+                return Err(SiftError::CorruptIndex {
+                    msg: "The sorted run entries are not rows of their unit.".into(),
+                    detail: String::new(),
+                });
             }
-            Ok(false)
-        })();
-        if !cc.is_null() {
-            unsafe { sift_rs_cc_drop(cc) };
+            let nw = unsafe { (*sel).nwords } as usize;
+            let mut mask = vec![0u64; nw.max(1)];
+            for &ord in &ords[..cnt] {
+                mask[(ord >> 6) as usize] |= 1u64 << (ord & 63);
+            }
+            for w in 0..nw {
+                unsafe { *(*sel).bits.add(w) &= mask[w] };
+            }
+            unsafe { (*cs_ptr::<SiftColCountersC>(cur.src, CS_OFF_CNT)).run_windows += 1 };
+            return Ok(true);
         }
-        *out = step?;
-        Ok(())
-    })
+        Ok(false)
+    })();
+    if !cc.is_null() {
+        unsafe { sift_rs_cc_drop(cc) };
+    }
+    *out = step?;
+    Ok(())
 }
 
 ///

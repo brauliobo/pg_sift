@@ -408,7 +408,11 @@ pub(crate) unsafe fn sift_r3_part_decomp_prefix_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards directly to Rust `sift_rs_part_decompress_prefix`.
-    unsafe { sift_rs_part_decompress_prefix(sec, stored, dst, len, err) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_part_decompress_prefix(sec, stored, dst, len)
+        })
+    }
 }
 
 pub use crate::f2::storage::root::stor_pg::{
