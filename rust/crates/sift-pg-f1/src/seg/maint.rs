@@ -32,18 +32,6 @@ pub(crate) fn seg_has_vers(seg: &SiftColSegmentC) -> bool {
 pub(super) unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
     !bits.is_null() && unsafe { (*bits.add((i / 64) as usize) >> (i % 64)) & 1 } != 0
 }
-#[inline]
-pub(super) unsafe fn ensure_keyed_body(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    v: &mut SiftCUnitViewC,
-) -> Result<(), SiftError> {
-    if v.keyed && v.kbody_at != 0 && !v.kbody_here {
-        unsafe { cseg_unit_fill_impl(seg, u, v.kbody_at, v.kbody_end - v.kbody_at)? };
-        v.kbody_here = true;
-    }
-    Ok(())
-}
 pub(crate) unsafe fn decode_unit_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
@@ -95,7 +83,6 @@ pub(crate) unsafe fn decode_unit_impl(
         }
         sift_cbatch_reset(dst, r.id);
         (*dst).keyed = v.keyed;
-        ensure_keyed_body(seg, u, &mut v)?;
         let nw = crate::seg::net::col_nwords(r.nrows).max(8);
         let mut live = vec![0u64; nw];
         if !rows.is_null() {
@@ -231,7 +218,6 @@ pub(super) unsafe fn unit_live_rows(
         if lo == hi {
             return Ok(0);
         }
-        ensure_keyed_body(seg, u, &mut *v)?;
         let mut nr = 0u32;
         if !idx.is_null() && vr.keyed {
             sift_rs_cunit_find_addrs(v, idx.cast(), rows, at, &mut nr)?;

@@ -305,21 +305,6 @@ pub(crate) unsafe fn tomb_deleted_offsets_try(
         )
     }
 }
-pub(crate) unsafe fn cunit_find_rows_try(
-    v: &SiftCUnitViewC,
-    sb: u32,
-    tids: *const u64,
-    n: u32,
-    rows: *mut u32,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::try_status!(crate::leaf::segment_callbacks::ensure_keyed_body(v, err));
-        *out = crate::core::unit_read::sift_cunit_find_rows(v, sb, tids, n, rows);
-        SiftStatus::Ok
-    }
-}
 pub(crate) unsafe fn cseg_gorder_tids_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
@@ -540,10 +525,7 @@ pub(crate) unsafe fn cunit_keyed_load_try(
     v: *const SiftCUnitViewC,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::try_status!(crate::leaf::segment_callbacks::ensure_keyed_body(v, err));
-        sift_rs_cunit_keyed_load(v.cast_mut(), err)
-    }
+    unsafe { sift_rs_cunit_keyed_load(v.cast_mut(), err) }
 }
 pub(crate) unsafe fn cseg_gorder_strkeys_try(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,

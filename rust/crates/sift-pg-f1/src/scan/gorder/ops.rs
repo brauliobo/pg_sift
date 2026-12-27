@@ -697,9 +697,8 @@ unsafe fn unit_values(
         ))?;
         let rows = rp as *mut u32;
         let body = (|| -> Result<bool, SiftStatus> {
-            let mut found = 0u32;
             let sb = ((*keys >> 16) as u32) / sb_pages();
-            check_status(cunit_find_rows_try(&v, sb, keys, m, rows, &mut found, err))?;
+            let found = crate::core::unit_read::sift_cunit_find_rows(&v, sb, keys, m, rows);
             if found != m {
                 return Ok(false);
             }

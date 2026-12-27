@@ -289,11 +289,28 @@ pub(crate) fn keyed_decode(v: &mut SiftCUnitViewC, avail: u32) -> bool {
         true
     }
 }
+/// Reads the packed directory of a unit that was opened by its head.
+unsafe fn keyed_body(v: &mut SiftCUnitViewC) -> Result<(), SiftError> {
+    if v.kbody_at == 0 || v.kbody_here {
+        return Ok(());
+    }
+    #[cfg(feature = "host-pg")]
+    if !v.fill_seg.is_null() {
+        let (seg, len) = (v.fill_seg.cast(), v.kbody_end - v.kbody_at);
+        unsafe { crate::seg::core::cseg_unit_fill_impl(seg, v.fill_u, v.kbody_at, len)? };
+        v.kbody_here = true;
+        return Ok(());
+    }
+    Err(SiftError::invariant(
+        "sift_col: the directory of a key-cut unit is not read",
+    ))
+}
 pub(crate) unsafe fn keyed_load_inner(v: *mut SiftCUnitViewC) -> Result<(), SiftError> {
     let vr = unsafe { &mut *v };
     if !vr.keyed || !vr.blocks.is_null() {
         return Ok(());
     }
+    unsafe { keyed_body(vr)? };
     if !keyed_decode(vr, vr.len) {
         return Err(keyed_corrupt_err());
     }
@@ -427,6 +444,7 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_walk_begin(
             if v.is_null() || w.is_null() {
                 return Ok(());
             }
+            keyed_body(&mut *v.cast_mut())?;
             let vr = &*v;
             let np = vr.npages;
             let bw = [

@@ -548,25 +548,10 @@ pub unsafe fn sift_rs_col_unit_index(
         }
     }
 }
-pub unsafe fn sift_rs_col_unit_index_find(
-    ix: *const SiftColUnitIndexC,
-    sb: u32,
-    key: u64,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let (mut row, mut found) = (0u32, 0u32);
-        crate::try_status!(cunit_find_rows_try(
-            &(*ix).v,
-            sb,
-            &key,
-            1,
-            &mut row,
-            &mut found,
-            err
-        ));
-        *out = if found != 0 { row } else { u32::MAX };
-        SiftStatus::Ok
-    }
+/// The row of `key` in the indexed unit, `u32::MAX` when it holds none.
+pub unsafe fn sift_rs_col_unit_index_find(ix: *const SiftColUnitIndexC, sb: u32, key: u64) -> u32 {
+    let mut row = 0u32;
+    let found =
+        unsafe { crate::core::unit_read::sift_cunit_find_rows(&(*ix).v, sb, &key, 1, &mut row) };
+    if found != 0 { row } else { u32::MAX }
 }

@@ -4,11 +4,12 @@ use crate::common::host_out;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{err_from_buf, invariant_err};
 use crate::core::ctest::SiftColPredC;
+use crate::core::unit_read::sift_cunit_find_rows;
 use crate::scan::source::sift_col_sel_count;
 use crate::scan::{
     ColUnitC, SIFT_COLO_NOWBUF, SIFT_CUNIT_UNKNOWN, SIFT_CWBUF_LOOKUP_MAX, bit_set, bit_test,
-    cunit_find_rows_try, scope_columns_try, scope_groups_try, scope_key_pairs_try,
-    scope_members_try, sift_cpg_rel_nblocks,
+    scope_columns_try, scope_groups_try, scope_key_pairs_try, scope_members_try,
+    sift_cpg_rel_nblocks,
 };
 use crate::seg::SiftColSegmentC;
 use crate::table::col::api::SiftColDef;
@@ -288,17 +289,7 @@ pub(crate) unsafe fn sift_rs_col_point_narrow(
             }
         } else {
             let mut rows = vec![0u32; (cu.nptid as usize).max(1)];
-            let n = host_out(0u32, |output, err| {
-                cunit_find_rows_try(
-                    &cu.v,
-                    cu.sb,
-                    cu.ptid,
-                    cu.nptid,
-                    rows.as_mut_ptr(),
-                    output,
-                    err,
-                )
-            })?;
+            let n = sift_cunit_find_rows(&cu.v, cu.sb, cu.ptid, cu.nptid, rows.as_mut_ptr());
             for &row in rows.iter().take(n as usize) {
                 if row < sel_ref.n && bit_test(sel_ref.bits, row) {
                     bit_set(keep, row);

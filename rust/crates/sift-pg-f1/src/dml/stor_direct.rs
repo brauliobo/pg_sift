@@ -227,12 +227,8 @@ pub fn col_unit_index(unit: *mut c_void) -> Result<u64, SiftError> {
     }
 }
 pub fn col_unit_index_find(ix: *mut c_void, sb: u64, key: u64) -> Result<u64, SiftError> {
-    unsafe {
-        let out = host_out(u32::MAX, |output, eb| {
-            sift_rs_col_unit_index_find(ix.cast(), sb as u32, key, output, eb)
-        })?;
-        Ok(u64::from(out))
-    }
+    let row = unsafe { sift_rs_col_unit_index_find(ix.cast(), sb as u32, key) };
+    Ok(u64::from(row))
 }
 pub fn col_leaf_windowed(col: i64, unit: *mut c_void) -> Result<u64, SiftError> {
     unsafe {

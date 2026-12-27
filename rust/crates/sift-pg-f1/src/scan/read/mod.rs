@@ -15,8 +15,8 @@ use crate::scan::{
     alloc_zero_in_try, bit_set, bit_test, bits_to_flags, bits_to_idx, cchunk_decode_lane_try,
     cchunk_decode_try, ccodes_below_try, cdict_match_try, check_status, cseg_dict_get_try,
     cseg_dict_inplace, cseg_dict_lazy, cseg_dict_search_try, cseg_dict_view_lazy_try,
-    cunit_find_rows_try, cunit_keys_try, cunit_row_keys_try, filter_inline_text_pg_try, palloc_try,
-    pfree_try, read_fail_hook_try, set_ones, unit_group_pg_try,
+    cunit_keys_try, cunit_row_keys_try, filter_inline_text_pg_try, palloc_try, pfree_try,
+    read_fail_hook_try, set_ones, unit_group_pg_try,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};

@@ -150,10 +150,7 @@ pub(crate) unsafe fn cunit_keys_try(
     keys: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::try_status!(crate::leaf::segment_callbacks::ensure_keyed_body(v, err));
-        sift_rs_cunit_keys(v, sb, keys, err)
-    }
+    unsafe { sift_rs_cunit_keys(v, sb, keys, err) }
 }
 pub(crate) unsafe fn cunit_row_keys_try(
     v: &SiftCUnitViewC,
@@ -163,10 +160,7 @@ pub(crate) unsafe fn cunit_row_keys_try(
     keys: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::try_status!(crate::leaf::segment_callbacks::ensure_keyed_body(v, err));
-        sift_rs_cunit_row_keys(v, sb, ords, n, keys, err)
-    }
+    unsafe { sift_rs_cunit_row_keys(v, sb, ords, n, keys, err) }
 }
 pub(crate) unsafe fn cgord_str_order_try(
     a: *const c_char,

@@ -201,29 +201,6 @@ pub(crate) unsafe fn sift_r3_cseg_unit_view(
 ) -> SiftStatus {
     unsafe { crate::seg::core_exports::sift_rs_cseg_unit_view(seg, u, v, ok_out, err) }
 }
-#[inline]
-pub(crate) unsafe fn ensure_keyed_body(
-    v: *const SiftCUnitViewC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let vr = unsafe { &mut *v.cast_mut() };
-    if vr.keyed && vr.kbody_at != 0 && !vr.kbody_here {
-        if vr.fill_seg.is_null() {
-            return SiftStatus::ErrInvariant;
-        }
-        crate::try_status!(unsafe {
-            crate::seg::core_exports::sift_rs_cseg_unit_fill(
-                vr.fill_seg.cast(),
-                vr.fill_u,
-                vr.kbody_at,
-                vr.kbody_end - vr.kbody_at,
-                err,
-            )
-        });
-        vr.kbody_here = true;
-    }
-    SiftStatus::Ok
-}
 pub(crate) unsafe fn sift_r3_cunit_row_keys(
     v: &SiftCUnitViewC,
     sb: u32,
@@ -232,10 +209,7 @@ pub(crate) unsafe fn sift_r3_cunit_row_keys(
     out: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::try_status!(ensure_keyed_body(v, err));
-        sift_rs_cunit_row_keys(v, sb, ords, n, out, err)
-    }
+    unsafe { sift_rs_cunit_row_keys(v, sb, ords, n, out, err) }
 }
 pub(crate) unsafe fn sift_r3_probe_check_heap(
     index: *mut HostRel,
