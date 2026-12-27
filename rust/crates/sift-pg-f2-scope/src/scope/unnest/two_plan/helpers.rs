@@ -224,73 +224,136 @@ unsafe fn build_kvecs(
             let data = storage[k * VEC_LEN..][..VEC_LEN]
                 .as_mut_ptr()
                 .cast::<c_void>();
-            let mut codes_seen = [core::mem::MaybeUninit::<i64>::uninit(); 64];
-            let mut views = [core::mem::MaybeUninit::<CSiftStrView>::uninit(); 64];
-            if vt == SVEC_STRVIEW {
-                for slot in &mut codes_seen {
-                    slot.write(-1i64);
-                }
-            }
-            for r in 0..n {
-                let gi = gidx.map_or(r, |g| usize::from(g[r]));
-                let group = &groups[gi];
-                if ((group.key_valid >> k) & 1) == 0 {
-                    if av {
-                        kvalid[k][..n.div_ceil(64)].fill(u64::MAX);
-                        if n & 63 != 0 {
-                            kvalid[k][n >> 6] = (1u64 << (n & 63)) - 1;
-                        }
-                        av = false;
-                    }
-                    kvalid[k][r >> 6] &= !(1u64 << (r & 63));
-
-                    match vt {
-                        SVEC_I32 => data.cast::<i32>().add(r).write(0),
-                        SVEC_BOOL => data.cast::<u8>().add(r).write(0),
-                        SVEC_STRVIEW => data
-                            .cast::<CSiftStrView>()
-                            .add(r)
-                            .write(CSiftStrView::empty()),
-                        SVEC_DATUM => data.cast::<Datum>().add(r).write(0),
-                        _ => data.cast::<i64>().add(r).write(0),
-                    }
-
-                    continue;
-                }
-                let w = group.key[k];
-
-                match vt {
-                    SVEC_I32 => data.cast::<i32>().add(r).write(w as i32),
-                    SVEC_BOOL => data.cast::<u8>().add(r).write(u8::from(w != 0)),
-                    SVEC_STRVIEW => {
-                        let slot = w as usize & (codes_seen.len() - 1);
-                        let view = if w < 0 {
-                            p.lit_sv[(-w - 1) as usize]
-                        } else if codes_seen[slot].assume_init() == w {
-                            views[slot].assume_init()
+            let gp = groups.as_ptr();
+            let gidx_ptr = gidx.map_or(ptr::null(), |g| g.as_ptr());
+            #[inline(always)]
+            unsafe fn fill_kvec_col<T: Copy>(
+                gp: *const StreamOuterGroup,
+                gidx_ptr: *const u16,
+                n: usize,
+                k: usize,
+                kvalid: &mut [u64; VEC_WORDS],
+                av: &mut bool,
+                out: *mut T,
+                zero: T,
+                mut map_word: impl FnMut(i64) -> Result<T, SiftStatus>,
+            ) -> SiftStatus {
+                // SAFETY: caller guarantees `gp`, `gidx_ptr`, and `out` cover `n` rows.
+                unsafe {
+                    for r in 0..n {
+                        let gi = if gidx_ptr.is_null() {
+                            r
                         } else {
-                            let d = sift_agg_genkeys_datum(codes, c_int::from(src), w);
-                            let mut ptr = ptr::null();
-                            let mut len = 0u32;
-                            crate::try_status!(t_pg_detoast_str(d, &mut ptr, &mut len, err));
-                            let view = make_str_view(ptr.cast::<u8>(), len);
-                            codes_seen[slot].write(w);
-                            views[slot].write(view);
-                            view
+                            usize::from(*gidx_ptr.add(r))
                         };
-                        data.cast::<CSiftStrView>().add(r).write(view);
+                        let group = &*gp.add(gi);
+                        if ((group.key_valid >> k) & 1) == 0 {
+                            if *av {
+                                kvalid[..n.div_ceil(64)].fill(u64::MAX);
+                                if n & 63 != 0 {
+                                    kvalid[n >> 6] = (1u64 << (n & 63)) - 1;
+                                }
+                                *av = false;
+                            }
+                            kvalid[r >> 6] &= !(1u64 << (r & 63));
+                            out.add(r).write(zero);
+                        } else {
+                            match map_word(group.key[k]) {
+                                Ok(v) => out.add(r).write(v),
+                                Err(st) => return st,
+                            }
+                        }
                     }
-                    SVEC_DATUM => {
-                        let datum = if w < 0 {
+                }
+                SiftStatus::Ok
+            }
+            let st = match vt {
+                SVEC_I32 => fill_kvec_col(
+                    gp,
+                    gidx_ptr,
+                    n,
+                    k,
+                    &mut kvalid[k],
+                    &mut av,
+                    data.cast::<i32>(),
+                    0,
+                    |w| Ok(w as i32),
+                ),
+                SVEC_BOOL => fill_kvec_col(
+                    gp,
+                    gidx_ptr,
+                    n,
+                    k,
+                    &mut kvalid[k],
+                    &mut av,
+                    data.cast::<u8>(),
+                    0,
+                    |w| Ok(u8::from(w != 0)),
+                ),
+                SVEC_STRVIEW => {
+                    let mut codes_seen = [-1i64; 64];
+                    let mut views = [core::mem::MaybeUninit::<CSiftStrView>::uninit(); 64];
+                    fill_kvec_col(
+                        gp,
+                        gidx_ptr,
+                        n,
+                        k,
+                        &mut kvalid[k],
+                        &mut av,
+                        data.cast::<CSiftStrView>(),
+                        CSiftStrView::empty(),
+                        |w| {
+                            let slot = w as usize & 63;
+                            if w < 0 {
+                                Ok(p.lit_sv[(-w - 1) as usize])
+                            } else if codes_seen[slot] == w {
+                                Ok(views[slot].assume_init())
+                            } else {
+                                let d = sift_agg_genkeys_datum(codes, c_int::from(src), w);
+                                let mut ptr = ptr::null();
+                                let mut len = 0u32;
+                                let st = t_pg_detoast_str(d, &mut ptr, &mut len, err);
+                                if st != SiftStatus::Ok {
+                                    return Err(st);
+                                }
+                                let view = make_str_view(ptr.cast::<u8>(), len);
+                                codes_seen[slot] = w;
+                                views[slot].write(view);
+                                Ok(view)
+                            }
+                        },
+                    )
+                }
+                SVEC_DATUM => fill_kvec_col(
+                    gp,
+                    gidx_ptr,
+                    n,
+                    k,
+                    &mut kvalid[k],
+                    &mut av,
+                    data.cast::<Datum>(),
+                    0,
+                    |w| {
+                        Ok(if w < 0 {
                             p.lit_datum[(-w - 1) as usize]
                         } else {
                             sift_agg_genkeys_datum(codes, c_int::from(src), w)
-                        };
-                        data.cast::<Datum>().add(r).write(datum);
-                    }
-                    _ => data.cast::<i64>().add(r).write(w),
-                }
-            }
+                        })
+                    },
+                ),
+                _ => fill_kvec_col(
+                    gp,
+                    gidx_ptr,
+                    n,
+                    k,
+                    &mut kvalid[k],
+                    &mut av,
+                    data.cast::<i64>(),
+                    0,
+                    Ok,
+                ),
+            };
+            crate::try_status!(st);
             kvecs[k] = CSiftVec {
                 data,
                 valid: if av {

@@ -179,6 +179,11 @@ pub unsafe fn wide_batch_hash_sse42(
     hash: *mut u64,
     n: usize,
 ) {
+    use core::arch::x86_64::_mm_crc32_u64;
+    const HASH_S0: u64 = 0x9E37_79B9;
+    const HASH_S1: u64 = 0x85EB_CA6B;
+    const HASH_S2: u64 = 0xC2B2_AE35;
+    const FIB64: u64 = 0x9E37_79B9_7F4A_7C15;
     // SAFETY: caller guarantees pointer bounds and SSE4.2 support.
     unsafe {
         for k in 0..n {
@@ -186,19 +191,48 @@ pub unsafe fn wide_batch_hash_sse42(
             let total = *len.add(k);
             let l = total as usize;
             let p = buf.add(start);
-            let w0 = if l >= 8 {
-                u64::from_le(p.cast::<u64>().read_unaligned())
-            } else {
-                let mut tmp = [0u8; 8];
-                core::ptr::copy_nonoverlapping(p, tmp.as_mut_ptr(), l);
-                u64::from_le_bytes(tmp)
+            let h = match l {
+                8 => {
+                    let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
+                    let c0 = _mm_crc32_u64(HASH_S0, w0);
+                    super::hash1(
+                        ((HASH_S1 << 32) | (c0 & 0xFFFF_FFFF)) ^ HASH_S2.wrapping_mul(FIB64) ^ 8,
+                    )
+                }
+                16 => {
+                    let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
+                    let w1 = u64::from_le(p.add(8).cast::<u64>().read_unaligned());
+                    let c0 = _mm_crc32_u64(HASH_S0, w0);
+                    let c1 = _mm_crc32_u64(HASH_S1, w1);
+                    super::hash1(
+                        ((c1 << 32) | (c0 & 0xFFFF_FFFF)) ^ HASH_S2.wrapping_mul(FIB64) ^ 16,
+                    )
+                }
+                24 => {
+                    let w0 = u64::from_le(p.cast::<u64>().read_unaligned());
+                    let w1 = u64::from_le(p.add(8).cast::<u64>().read_unaligned());
+                    let w2 = u64::from_le(p.add(16).cast::<u64>().read_unaligned());
+                    let c0 = _mm_crc32_u64(HASH_S0, w0);
+                    let c1 = _mm_crc32_u64(HASH_S1, w1);
+                    let c2 = _mm_crc32_u64(HASH_S2, w2);
+                    super::hash1(((c1 << 32) | (c0 & 0xFFFF_FFFF)) ^ c2.wrapping_mul(FIB64) ^ 24)
+                }
+                _ => {
+                    let w0 = if l >= 8 {
+                        u64::from_le(p.cast::<u64>().read_unaligned())
+                    } else {
+                        let mut tmp = [0u8; 8];
+                        core::ptr::copy_nonoverlapping(p, tmp.as_mut_ptr(), l);
+                        u64::from_le_bytes(tmp)
+                    };
+                    let rest = if l > 8 {
+                        core::slice::from_raw_parts(p.add(8), l - 8)
+                    } else {
+                        &[]
+                    };
+                    agg_hash_core_sse42(w0, rest, total)
+                }
             };
-            let rest = if l > 8 {
-                core::slice::from_raw_parts(p.add(8), l - 8)
-            } else {
-                &[]
-            };
-            let h = agg_hash_core_sse42(w0, rest, total);
             *hash.add(k) = super::hash1(h ^ *nulls.add(k));
         }
     }

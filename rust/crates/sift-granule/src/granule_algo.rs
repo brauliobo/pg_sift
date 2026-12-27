@@ -294,19 +294,29 @@ pub fn array_layout_from_sparse_vals(
             lengths[base..base + count].fill(0);
             offsets[base + 1..base + count + 1].fill(acc);
         } else if word == u64::MAX {
-            for (j, &l) in vals[k..k + 64].iter().enumerate() {
-                let row = base + j;
+            let lens_blk = &mut lengths[base..base + 64];
+            let offs_blk = &mut offsets[base + 1..base + 65];
+            for (j, ((&l, len_slot), off_slot)) in vals[k..k + 64]
+                .iter()
+                .zip(lens_blk.iter_mut())
+                .zip(offs_blk.iter_mut())
+                .enumerate()
+            {
                 if l < 0 || l > i64::from(u32::MAX - acc) {
-                    return Err((row, l, acc));
+                    return Err((base + j, l, acc));
                 }
                 let lu = l as u32;
                 acc += lu;
-                lengths[row] = lu;
-                offsets[row + 1] = acc;
+                *len_slot = lu;
+                *off_slot = acc;
             }
             k += 64;
         } else {
-            for j in 0..count {
+            let lens_blk = &mut lengths[base..base + count];
+            let offs_blk = &mut offsets[base + 1..base + count + 1];
+            for (j, (len_slot, off_slot)) in
+                lens_blk.iter_mut().zip(offs_blk.iter_mut()).enumerate()
+            {
                 let lu = if ((word >> j) & 1) != 0 {
                     let l = vals[k];
                     k += 1;
@@ -318,8 +328,8 @@ pub fn array_layout_from_sparse_vals(
                     0
                 };
                 acc += lu;
-                lengths[base + j] = lu;
-                offsets[base + j + 1] = acc;
+                *len_slot = lu;
+                *off_slot = acc;
             }
         }
     }
