@@ -179,20 +179,7 @@ pub(super) static TABLE: StorageHost = StorageHost {
     sift_r3_part_read_section_bytes:
         crate::f2::storage::part::base::read::sift_r3_part_read_section_bytes,
     #[cfg(feature = "host-pg")]
-    sift_rs_granule_exc_payload_in: |v, col, row, er, len_out, pay_out, err| {
-        // SAFETY: the caller upholds the contract of the target.
-        unsafe {
-            crate::f2::storage::granule::core::ext::sift_rs_granule_exc_payload_in(
-                v,
-                col,
-                row,
-                er.cast(),
-                len_out,
-                pay_out,
-                err,
-            )
-        }
-    },
+    exc_payload_one: crate::f2::storage::granule::core::exc_payload_one,
     #[cfg(feature = "host-pg")]
     sift_rs_granule_frame_f8: crate::f2::storage::granule::codes::sift_rs_granule_frame_f8,
     #[cfg(feature = "host-pg")]

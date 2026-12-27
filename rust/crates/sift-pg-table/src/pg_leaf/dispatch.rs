@@ -21,7 +21,7 @@ mod d_ops;
 pub use cd_ops::*;
 pub use d_ops::*;
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::offset_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -38,14 +38,14 @@ use crate::common::INVALID_BLOCK_NUMBER;
 use crate::f2::api_slot_vac::sift_f2_slot_getattr_single;
 use crate::f2::slot_fetch::sift_rs_f2_slot_patch_datum;
 use crate::host::{
-    blk_new_inner, newlog_end_inner, newlog_page_inner, sift_col_delta_find_row,
+    blk_new_inner, exc_payload_one, newlog_end_inner, newlog_page_inner, sift_col_delta_find_row,
     sift_f2_def_map_key, sift_f2_pg_buf_unlock_release, sift_f2_pg_col_meta_lock_try,
     sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try, sift_mem_delete_release,
     sift_page_init_part, sift_page_seal, sift_page_sum_ok, sift_r3_mcxt_switch,
     sift_r3_rs_num64_datum, sift_r3_rs_num64_exc_datum_inner as sift_r3_rs_num64_exc_datum,
     sift_r3_rs_store_hydrate_inner, sift_r3_rs_store_scopes_inner,
-    sift_r3_stage_flush_with_deletes, sift_rs_granule_exc_payload_in, sift_stage_has_pending,
-    sift_xlog_catch_release, xlog_done_inner,
+    sift_r3_stage_flush_with_deletes, sift_stage_has_pending, sift_xlog_catch_release,
+    xlog_done_inner,
 };
 use crate::pg_leaf::lock::xid_fxid_at;
 use crate::pg_leaf::scan_prune::CSiftTblF2Parallel;

@@ -14,8 +14,6 @@ use sift_pg_f2_storage::storage::leaf_bridge::{
     pg_list_nth_int, pg_mcxt_switch,
 };
 
-const TUPLESORT_ALLOWBOUNDED: i32 = 1 << 3;
-
 pub(crate) unsafe fn sift_pg_ps_body(node: *mut c_void) -> *mut CProjSortBody {
     let a = unsafe { sift_pg_f2_storage::storage::leaf_bridge::qc(200, 8, 0, &[node]) };
     a.p[8].cast()
@@ -532,7 +530,7 @@ pub(crate) unsafe fn sift_pg_ps_exec_op(
             let old = unsafe { pg_mcxt_switch(br.cx.cast()) };
             let mut ts = F2AggLeafArgs::default()
                 .ws_arr([9])
-                .ss_arr([8, sp.norder, 0, TUPLESORT_ALLOWBOUNDED])
+                .ss_arr([8, sp.norder])
                 .ps([
                     td,
                     sp.heap_att.as_ptr().cast_mut().cast(),

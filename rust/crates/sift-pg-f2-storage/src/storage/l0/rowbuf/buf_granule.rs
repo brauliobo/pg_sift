@@ -10,9 +10,9 @@ use crate::f2::storage::abi::granule_gp::{
 };
 use crate::f2::storage::common::{err_from_buf, invalid_err};
 use crate::f2::storage::granule::core::{
-    sift_exc_reader_close, sift_rs_granule_chunk_len, sift_rs_granule_dict_codes,
-    sift_rs_granule_exc_payload_in, sift_rs_granule_f8, sift_rs_granule_ints,
-    sift_rs_granule_strs_range, sift_rs_granule_tags, sift_rs_granule_tids_head,
+    exc_payload_one, sift_rs_granule_chunk_len, sift_rs_granule_dict_codes, sift_rs_granule_f8,
+    sift_rs_granule_ints, sift_rs_granule_strs_range, sift_rs_granule_tags,
+    sift_rs_granule_tids_head,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -21,27 +21,6 @@ use sift_host::SiftError;
 use sift_pg_core::sys::root::range::{
     SiftBound, sift_bound_pack, sift_bound_set_tid, sift_bound_unpack,
 };
-
-fn exc_payload_one(
-    v: &CGranuleView,
-    col: c_int,
-    i: c_int,
-) -> Result<(*const c_char, u32), SiftError> {
-    // SAFETY: zero-initialized `SiftExcReader` (128 bytes).
-    let mut er: crate::f2::storage::abi::granule::CExcReader = unsafe { core::mem::zeroed() };
-    let mut len = 0u32;
-    let mut p: *const c_char = ptr::null();
-    let mut eb = SiftErrBuf::zeroed();
-    let st =
-        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-        unsafe { sift_rs_granule_exc_payload_in(v, col, i, &mut er, &mut len, &mut p, &mut eb) };
-    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
-    unsafe { sift_exc_reader_close(&mut er) };
-    if st != SiftStatus::Ok {
-        return Err(err_from_buf(st, &eb));
-    }
-    Ok((p, len))
-}
 
 struct DecodedCol {
     nv: Vec<bool>,

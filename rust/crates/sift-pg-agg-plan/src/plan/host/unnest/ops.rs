@@ -1,4 +1,5 @@
 use super::{p2u, u2p};
+use crate::abi::consts::ARRAY_SUBLINK;
 use crate::plan::host::client::{SiftApArgs, fd_get, fd_set, fd_set_batch, list_ptr};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
@@ -16,7 +17,7 @@ fn ast_make_or_set(op: u32, r: &mut SiftUnPgReq) -> Result<(), SiftError> {
                 fd_set_batch(
                     sl,
                     [
-                        (FD_SUBLINK_SUBLINKTYPE, 5), // ARRAY_SUBLINK
+                        (FD_SUBLINK_SUBLINKTYPE, u64::from(ARRAY_SUBLINK)),
                         (FD_SUBLINK_SUBSELECT, p2u(r.p[1])),
                         (FD_SUBLINK_LOCATION, i64::from(r.i32s[1]) as u64),
                     ],

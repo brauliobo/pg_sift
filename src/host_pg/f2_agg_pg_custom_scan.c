@@ -346,7 +346,7 @@ leaf_c_projsort_scope(uint32 op, F2AggLeafArgs *a)
 				sub == 5 ? (void) (a->b[0] = sift_agg_vet_fetch_tid((IndexFetchTableData *) a->p[0], (Snapshot) a->p[1], (TupleTableSlot *) a->p[2], a->u[0])) :
 				sub == 6 ? sift_agg_source_enter((Relation) a->p[0], a->b[0], (Snapshot) a->p[1]) :
 				sub == 7 ? sift_cscan_rescan((CustomScanState *) a->p[0]) :
-				sub == 8 ? (void) (a->p[0] = tuplesort_begin_heap((TupleDesc) a->p[0], a->s[1], (AttrNumber *) a->p[1], (Oid *) a->p[2], (Oid *) a->p[3], (bool *) a->p[4], a->s[2] > 0 ? a->s[2] : work_mem, NULL, a->s[3])) :
+				sub == 8 ? (void) (a->p[0] = tuplesort_begin_heap((TupleDesc) a->p[0], a->s[1], (AttrNumber *) a->p[1], (Oid *) a->p[2], (Oid *) a->p[3], (bool *) a->p[4], a->s[2] > 0 ? a->s[2] : work_mem, NULL, TUPLESORT_ALLOWBOUNDED)) :
 				sub == 9 ? tuplesort_set_bound((Tuplesortstate *) a->p[0], a->i[0]) :
 				sub == 10 ? tuplesort_puttupleslot((Tuplesortstate *) a->p[0], (TupleTableSlot *) a->p[1]) :
 				sub == 11 ? tuplesort_performsort((Tuplesortstate *) a->p[0]) :
@@ -355,7 +355,8 @@ leaf_c_projsort_scope(uint32 op, F2AggLeafArgs *a)
 				sub == 14 ? (void) (a->p[0] = table_slot_create((Relation) a->p[0], NULL)) :
 				sub == 15 ? (void) (a->p[0] = a->b[0] ? MakeSingleTupleTableSlot((TupleDesc) a->p[0], &TTSOpsMinimalTuple) : MakeSingleTupleTableSlot((TupleDesc) a->p[0], &TTSOpsVirtual)) :
 				sub == 16 ? ExecDropSingleTupleTableSlot((TupleTableSlot *) a->p[0]) :
-				sub == 17 ? (a->b[0] ? (void) (((TupleTableSlot *) a->p[0])->tts_tid = ((TupleTableSlot *) a->p[1])->tts_tid) : (void) 0, (void) (a->p[0] = ExecCopySlot((TupleTableSlot *) a->p[0], (TupleTableSlot *) a->p[1]))) :
+				sub == 17 ? (ExecCopySlot(a->p[0], a->p[1]),
+					a->b[0] ? (void) (((TupleTableSlot *) a->p[0])->tts_tid = ((TupleTableSlot *) a->p[1])->tts_tid) : (void) 0) :
 				sub == 18 ? (void) (a->b[0] = ((TupleTableSlot *) a->p[0])->tts_ops == ((TupleTableSlot *) a->p[1])->tts_ops) :
 				sub == 19 ? (void) (a->b[0] = ExecQual((ExprState *) a->p[0], (ExprContext *) a->p[1])) :
 				sub == 20 ? ResetExprContext((ExprContext *) a->p[0]) :

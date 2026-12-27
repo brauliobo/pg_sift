@@ -210,15 +210,11 @@ c_unsafe fn sift_r3_part_read_section_bytes(
     dst: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-rs_unsafe fn sift_rs_granule_exc_payload_in(
-    v: *const CGranuleView,
+rs_safe fn exc_payload_one(
+    v: &CGranuleView,
     col: c_int,
     row: c_int,
-    er: *mut c_void,
-    len_out: *mut u32,
-    pay_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+) -> Result<(*const c_char, u32), sift_host::SiftError>;
 rs_unsafe fn sift_rs_granule_frame_f8(
     v: *const CGranuleView,
     col: c_int,

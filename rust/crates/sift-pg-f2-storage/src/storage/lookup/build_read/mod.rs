@@ -66,7 +66,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 
-use sift_abi::col::SIFT_COLTAG_JNULL;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_derived::lookup::make_lookup_spec;
 use sift_f2_part::lookup::SIFT_DERIVED_LEAF_BASE;
@@ -223,11 +222,6 @@ pub unsafe fn sift_rs_lookup_bloom_union(
 #[inline]
 pub(super) fn dep_bytes(ng: u32) -> u64 {
     (u64::from(ng) + 7) / 8
-}
-
-#[inline]
-pub(super) fn key_row_present(isnull: bool, tag: u8) -> bool {
-    !isnull && tag != SIFT_COLTAG_JNULL
 }
 
 unsafe extern "C" fn build_dicts_reset_cb(arg: *mut c_void) {

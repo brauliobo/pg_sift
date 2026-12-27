@@ -5,6 +5,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_f2_derived::rdep::{SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP};
 use sift_f2_part::lookup_cache::{GranuleRefDeduper, derive_granule_tags_ok};
+use sift_f2_scope_store::dims_decode::key_row_present;
 
 use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::l0::rdep::{sift_rdep_add_composite, sift_rdep_add_i64};
@@ -15,7 +16,7 @@ use crate::host::{sift_gran_deps_add_fk, sift_gran_deps_add_map, sift_map_key_ha
 
 use super::{
     CDerivedLookupEntry, CLookupCacheMeta, DerivedStrHdr, LookupRefs,
-    MemoryContextRegisterResetCallback, PgMcxtCallback, SiftDerivedListBuild, key_row_present,
+    MemoryContextRegisterResetCallback, PgMcxtCallback, SiftDerivedListBuild,
     refs_deduper_reset_cb, sift_derived_cache_entity, sift_derived_cache_prefetch_entities,
     sift_derived_cache_probe,
 };

@@ -249,29 +249,16 @@ pub(super) fn all_reads() -> SiftPreaggReadsC {
 }
 
 #[inline]
-pub(super) fn pag_cell_size(cd: &SiftPreaggCubeDesc) -> usize {
-    let nb = if cd.bin_meas != 0 {
-        SIFT_PAG_NBINS + 1
-    } else {
-        1
-    };
-    let base = size_of::<SiftPreaggGroupHdr>()
-        + usize::from(cd.nmeasures) * size_of::<SiftPreaggMeasure>()
-        + usize::from(cd.ndistinct) * nb * size_of::<SiftPreaggDistRef>();
-    (base + 7) & !7
-}
-
-#[inline]
 unsafe fn pag_group(
     cd: &SiftPreaggCubeDesc,
     cells: *const c_void,
     c: u32,
 ) -> *const SiftPreaggGroupHdr {
-    // SAFETY: cell stride is `pag_cell_size(cd)`.
+    // SAFETY: cell stride is `cd.cell_size() as usize`.
     unsafe {
         cells
             .cast::<u8>()
-            .add((c as usize) * pag_cell_size(cd))
+            .add((c as usize) * cd.cell_size() as usize)
             .cast()
     }
 }
@@ -294,11 +281,10 @@ unsafe fn pag_dist_ref(
     } else {
         1
     };
-    // SAFETY: dist refs follow measures.
+    // SAFETY: the cube layout locates the distinct references.
     unsafe {
-        gh.add(1)
-            .cast::<SiftPreaggMeasure>()
-            .add(usize::from(cd.nmeasures))
+        gh.cast::<u8>()
+            .add(cd.refs_offset())
             .cast::<SiftPreaggDistRef>()
             .add(d * nb + b)
     }
@@ -905,7 +891,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             }
             let mut gran = MaybeUninit::<CPreaggGran>::zeroed().assume_init();
             sift_preagg_gran_read(rel, pp, k, g, &mut gran);
-            let csz = pag_cell_size(&(*pp).cube[k as usize]);
+            let csz = (*pp).cube[k as usize].cell_size() as usize;
             let cells_copy = host_alloc_bytes((gran.ncells.max(1) as usize) * csz, false);
             if gran.ncells > 0 {
                 ptr::copy_nonoverlapping(

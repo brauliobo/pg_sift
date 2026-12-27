@@ -279,8 +279,8 @@ static void flip_cb(void *arg) {
 	(void) (ctx->super_only ? (sift_cseg_verify_super(seg), 0) : (int) sift_cseg_verify(seg), (sift_test_seg_flip_at = UINT64_MAX), sift_cseg_close(seg));
 }
 static bool dyn_jsonb_eq_cb(const uint8 *orig, const uint8 *got, size_t got_len) {
-	Jsonb *gj = memcpy(palloc(got_len), got, got_len);
-	bool eq = DatumGetBool(DirectFunctionCall2(jsonb_eq, JsonbPGetDatum((const Jsonb *) orig), JsonbPGetDatum(gj)));
+	JsonbContainer *gj = memcpy(palloc(got_len), got, got_len);
+	bool eq = compareJsonbContainers((JsonbContainer *) orig, gj) == 0;
 	pfree(gj);
 	return eq;
 }
@@ -461,7 +461,7 @@ SiftStatus sift_cm_test_json_array(void *p0, void **out_p1, void **out_p2, void 
 	for (int i = 0; i < nelems; i++)
 	if (!nulls[i]) {
 	Jsonb *jb = DatumGetJsonbP(elems[i]);
-	(jbs[i] = (const uint8 *) jb), (jblens[i] = VARSIZE(jb));
+	(jbs[i] = (const uint8 *) &jb->root), (jblens[i] = VARSIZE_ANY_EXHDR(jb));
 	}
 	(*out_p1 = jbs), (*out_p2 = jblens), (*out_p3 = nulls), (*out_p4 = (void *) dyn_jsonb_eq_cb), (*out_p5 = fcinfo->resultinfo), (*out_i1 = nelems));
 }

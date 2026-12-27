@@ -38,7 +38,7 @@ pub fn pl_sc(st: u64) -> u64 {
         1 => 1,
         2 => 2,
         4 => 3, // EXPR_SUBLINK
-        5 => 4, // ARRAY_SUBLINK
+        n if n == u64::from(crate::abi::consts::ARRAY_SUBLINK) => 4,
         7 => 5, // CTE_SUBLINK
         _ => 9,
     }

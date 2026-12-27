@@ -72,7 +72,7 @@ use super::super::soa_read::sift_preagg_soa_gran_inspect;
 use super::abi::{CDv, CDvGran, CGranuleView, CPart};
 use super::delta_merge::sift_preagg_v2_subtract;
 use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
-use super::test_oracle::{all_reads, pag_cell_size, sift_rs_test_preagg_cube_diff};
+use super::test_oracle::{all_reads, sift_rs_test_preagg_cube_diff};
 
 use crate::f2::consts::{
     SIFT_DERIVED_CONTRIB_NODE, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_PAYLOAD_SLICE,
@@ -636,7 +636,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         for i in 0..((*dg).ndead as usize) {
             *dead.add(usize::from(*(*dg).rows.add(i))) = true;
         }
-        let csz = pag_cell_size(cd);
+        let csz = cd.cell_size() as usize;
         let mut cells: c_int = 0;
         let mut live: c_int = 0;
         for c in 0..(gran.ncells as usize) {

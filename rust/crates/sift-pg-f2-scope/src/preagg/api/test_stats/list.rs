@@ -3,7 +3,7 @@
 use super::*;
 
 use crate::f2::consts::{SEC_DERIVED_LIST, SIFT_DERIVED_LEAF_BASE};
-use crate::f2::preagg::common::{SIFT_PAG_NBINS, SIFT_PDIM_MONTH};
+use crate::f2::preagg::common::SIFT_PDIM_MONTH;
 const DLP_OFF_HDR: usize = 24;
 const DLP_OFF_PREAGG: usize = 272;
 const DLH_OFF_FK_LEAF: usize = 104;
@@ -51,15 +51,8 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
             {
                 continue;
             }
-            let csz = pag_cell_size(cd);
-            let bins_sz = if cd.bin_meas != 0 {
-                SIFT_PAG_NBINS * size_of::<u32>()
-            } else {
-                0
-            };
-            let fact_off = size_of::<SiftPreaggGroupHdr>()
-                + usize::from(cd.nmeasures) * size_of::<SiftPreaggMeasure>()
-                + bins_sz;
+            let csz = cd.cell_size() as usize;
+            let fact_off = cd.refs_offset() - cd.fact_size() as usize;
             let meas_base = fact_off + size_of::<u64>();
             let fact_bins_off =
                 meas_base + usize::from(cd.nmeasures) * size_of::<SiftPreaggMeasure>();

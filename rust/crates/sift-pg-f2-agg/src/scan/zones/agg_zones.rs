@@ -13,6 +13,7 @@ use sift_abi::col::{
 
 use super::CSiftColPrune;
 use crate::common::{err_failed, err_status, host_alloc_in};
+use crate::preagg::core::host::sift_host_current_mcxt;
 use crate::scan::batch::bound_preds_rust;
 use crate::scan::fill::pg_scan_host::{
     CF2ScanRelMeta, pg_list_len, pg_list_nth, sift_pg_scan_rel_meta, sift_pg_zones_eval_op,
@@ -229,7 +230,7 @@ unsafe fn net_ways(
                 vartype,
                 shop,
                 *vals.add(i) as usize,
-                ptr::null_mut(),
+                sift_host_current_mcxt().cast(),
                 t,
             );
             let mut alt: [*const SiftColPred; 2] = [ptr::null(); 2];

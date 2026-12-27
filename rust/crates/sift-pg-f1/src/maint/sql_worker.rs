@@ -111,7 +111,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut c_void) -> Result<usize,
             res?;
             let why = sc.p[0].cast::<c_char>();
             if why.is_null() {
-                let mut nc = CpgCall::default().p(0, fcinfo).i(0, 1);
+                let mut nc = CpgCall::default().p(0, fcinfo).i(1, 1);
                 mnt_op(MNT_OP_SQL_MAINTAIN, &mut nc)?;
                 Ok(0)
             } else {

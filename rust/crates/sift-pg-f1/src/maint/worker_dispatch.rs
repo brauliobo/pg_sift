@@ -549,7 +549,7 @@ pub(super) unsafe fn mnt_op_sql_worker(
             SiftStatus::Ok
         }
         26 => {
-            if cr.i[0] == 1 {
+            if cr.i[1] == 1 {
                 unsafe { pg::isnull(cr.p[0]) };
                 return SiftStatus::Ok;
             }

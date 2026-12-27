@@ -266,8 +266,10 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             Ok(())
         }
         23 if io.a == 1 => {
-            let view = unsafe { io.cp0.cast::<u8>().add(112).cast() };
-            let _ = unsafe { sift_granule_tags(view, io.b as c_int, io.p1.cast()) };
+            let view = unsafe { &(*io.cp0.cast::<crate::types::CSiftF2GranuleBuf>()).view };
+            let _ = unsafe {
+                sift_granule_tags(ptr::from_ref(view).cast(), io.b as c_int, io.p1.cast())
+            };
             Ok(())
         }
         23 if io.a == 4 => {
@@ -409,20 +411,8 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             Ok(())
         }
         3 if io.b == 3 => {
-            let view = unsafe { io.cp0.cast::<u8>().add(112).cast() };
-            let mut l = 0u32;
-            let mut pay: *const c_char = ptr::null();
-            host_try(|eb| unsafe {
-                sift_rs_granule_exc_payload_in(
-                    view,
-                    io.a as c_int,
-                    io.c as c_int,
-                    ptr::null_mut(),
-                    &mut l,
-                    &mut pay,
-                    eb,
-                )
-            })?;
+            let view = unsafe { &(*io.cp0.cast::<crate::types::CSiftF2GranuleBuf>()).view };
+            let (pay, l) = exc_payload_one(view, io.a as c_int, io.c as c_int)?;
             io.cp1 = pay.cast();
             io.u0 = u64::from(l);
             if io.b0 {

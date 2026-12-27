@@ -21,18 +21,7 @@ use crate::plan::node::{
 };
 
 unsafe extern "C" fn first_qcx_drop_cb(arg: *mut c_void) {
-    if let Some(mut st) = FIRST_STATES.with(|m| m.borrow_mut().remove(&(arg as usize))) {
-        // `st.cx` is a child of `es_query_cxt` and is already being destroyed by PG; only free Rust/C objects.
-        if !st.first.is_null() {
-            unsafe { sift_agg_first_free(st.first.cast()) };
-            st.first = ptr::null_mut();
-        }
-        if !st.sorted.is_null() {
-            unsafe { sift_bsort_end(st.sorted.cast()) };
-            st.sorted = ptr::null_mut();
-        }
-        st.cx = ptr::null_mut();
-    }
+    FIRST_STATES.with(|m| m.borrow_mut().remove(&(arg as usize)));
 }
 
 /* ---- CustomPath / CustomExec callbacks invoked from agg_exec_pg_core_a.c ---- */

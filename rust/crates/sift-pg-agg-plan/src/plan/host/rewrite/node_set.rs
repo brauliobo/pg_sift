@@ -133,7 +133,7 @@ pub fn node_set(op: u32, a: u64, b: u64, c: u64, d: u64) {
                     1 => 1,
                     2 => 2,
                     3 => 4,
-                    _ => 5,
+                    _ => u64::from(crate::abi::consts::ARRAY_SUBLINK),
                 },
             ),
             1 => set_pair(FD_SUBLINK_SUBSELECT, FD_SUBLINK_TESTEXPR),

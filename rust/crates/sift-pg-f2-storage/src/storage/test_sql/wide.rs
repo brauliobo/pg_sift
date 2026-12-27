@@ -16,6 +16,7 @@ use crate::f2::storage::abi::base::{
     SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_INLINE,
 };
 use crate::f2::storage::abi::structs::CSiftPart;
+use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
 use crate::f2::storage::codec::shred_dyn::{
     sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64,
     sift_rs_dyn_find_subcol, sift_rs_dyn_part_stats, sift_rs_dyn_reconstruct_jsonb,
@@ -163,7 +164,8 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
             check_st(dst, &deb)?;
             if !dp.is_null() {
                 // SAFETY: `dp` is a valid `SiftDynPart`; `sift_rs_dyn_*` are pure Rust.
-                let st_dyn = unsafe { sift_rs_dyn_part_stats(dp.cast()) };
+                let dp = unsafe { crate::f2::storage::root::api::handle_rs(dp) };
+                let st_dyn = unsafe { sift_rs_dyn_part_stats(dp) };
                 let sc = unsafe {
                     sift_rs_dyn_find_subcol(dp.cast(), key.as_ptr().cast(), key.len() as u32)
                 };
@@ -217,7 +219,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
                     };
                     if !out_ptr.is_null() {
                         // SAFETY: free reconstructed buffer.
-                        unsafe { crate::f2::storage::abi::base::pg_free(out_ptr.cast()) };
+                        unsafe { sift_rs_cc_buf_free(out_ptr, out_len, out_cap) };
                     }
                     check_st(rst, &reb)?;
                     if !found {

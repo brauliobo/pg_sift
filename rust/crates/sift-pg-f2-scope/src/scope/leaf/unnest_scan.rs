@@ -47,7 +47,6 @@ pub(crate) unsafe fn u_pg_heap_fetch_qual(
         crate::try_status!(unsafe { call_c(200, &mut cp, err) });
         let mut se = F2AggLeafArgs::ws(9, 21).ps([ur.econtext, cp.p[0]]);
         unsafe { call_c(200, &mut se, err) };
-        // Copy `tts_tid` (ItemPointerData, 6 bytes) — keep exact via `leaf_c` or `ExecCopySlot` already copies `tts_tid`!
         let mut rs = F2AggLeafArgs::ws(9, 20).ps([ur.econtext]);
         unsafe { call_c(200, &mut rs, err) };
     }

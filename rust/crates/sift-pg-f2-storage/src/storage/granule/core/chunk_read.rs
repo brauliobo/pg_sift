@@ -1,4 +1,5 @@
 use super::*;
+use sift_host::SiftError;
 
 /// # Safety
 /// Called via granule trampoline for `sift_granule_strs_range` (and `sift_granule_strs`).
@@ -302,6 +303,27 @@ pub unsafe fn sift_rs_exc_reader_open(
         }
         Ok(())
     })
+}
+
+pub fn exc_payload_one(
+    v: &CGranuleView,
+    col: c_int,
+    i: c_int,
+) -> Result<(*const c_char, u32), SiftError> {
+    // SAFETY: zero-initialized `SiftExcReader` (128 bytes).
+    let mut er: CExcReader = unsafe { core::mem::zeroed() };
+    let mut len = 0u32;
+    let mut p: *const c_char = ptr::null();
+    let mut eb = SiftErrBuf::zeroed();
+    let st =
+        // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+        unsafe { sift_rs_granule_exc_payload_in(v, col, i, &mut er, &mut len, &mut p, &mut eb) };
+    // SAFETY: FFI/host call with caller-validated C-ABI pointers and context.
+    unsafe { sift_exc_reader_close(&mut er) };
+    if st != SiftStatus::Ok {
+        return Err(err_from_buf(st, &eb));
+    }
+    Ok((p, len))
 }
 
 /// # Safety

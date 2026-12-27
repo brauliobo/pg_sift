@@ -617,7 +617,8 @@ pub(super) unsafe fn test_expr(u: &mut UnRun, k: usize) -> Result<(bool, bool), 
         .i(1, 2)
         .i(2, 4)
         .p(0, u.heap_test[k])
-        .p(1, u.econtext);
+        .p(1, u.econtext)
+        .p(2, u.heap_slot);
     unsafe { f1a2_try(2, &mut rev)? };
 
     Ok((!rev.b[0], !rev.b[0] && rev.u64s[0] != 0))
