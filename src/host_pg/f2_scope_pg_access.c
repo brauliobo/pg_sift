@@ -103,11 +103,6 @@ static bool w6a_exit_registered = false;
 static bool w6a_xact_registered = false;
 static bool w6b_par_exit_reg = false;
 
-extern bool sift_rs_f2b_am_covers(Relation index, const SiftDerivedBase *base);
-extern bool sift_rs_f2b_am_validate(Relation index, const SiftDerivedBase *base, bool creating);
-extern void sift_rs_f2b_am_prepare(Relation heap, Relation index, const IndexInfo *info);
-extern void sift_rs_f2b_am_prepare_concurrent(Relation heap, Relation index);
-extern bool sift_rs_f2b_am_refresh_needed(Relation base, Relation index, const SiftDerivedLedger *previous, bool for_refresh);
 extern SiftMaintStep sift_rs_f2b_am_build(Relation heap, Relation index, const SiftDerivedBase *base,
 										  const SiftDerivedLedger *previous, const SiftPlanSnapshot *plan,
 										  SiftDerivedBuild *build, const IndexInfo *info, uint64 cap);
@@ -454,6 +449,31 @@ uint64 sift_f2s_pg_debug1(void *p0) {
 elog(DEBUG1, "%s", (const char *) p0);
 #endif
 return 0;
+}
+extern uint64 sift_f2s_pg_debug2(void *p0);
+uint64 sift_f2s_pg_debug2(void *p0) {
+#ifdef SIFT_TESTING
+elog(DEBUG2, "%s", (const char *) p0);
+#endif
+return 0;
+}
+extern uint64 sift_f2s_pg_debug2_enabled(void);
+uint64 sift_f2s_pg_debug2_enabled(void) {
+#ifdef SIFT_TESTING
+return client_min_messages <= DEBUG2 ? 1 : 0;
+#else
+return 0;
+#endif
+}
+extern void sift_f2s_pg_usage_snap(int64 *out7);
+void sift_f2s_pg_usage_snap(int64 *out7) {
+	out7[0] = pgBufferUsage.shared_blks_hit;
+	out7[1] = pgBufferUsage.shared_blks_read;
+	out7[2] = pgBufferUsage.shared_blks_dirtied;
+	out7[3] = pgBufferUsage.shared_blks_written;
+	out7[4] = pgBufferUsage.temp_blks_read;
+	out7[5] = pgBufferUsage.temp_blks_written;
+	out7[6] = (int64) pgWalUsage.wal_bytes;
 }
 PG_READ(uint64 sift_f2s_pg_f24_ext_write_allowed_f24_ext_write_allowed(void), return (uint64) sift_f24_ext_write_allowed();)
 PG_READ(uint64 sift_f2s_pg_f25_write_allowed(void), return (uint64) (sift_f25_write_allowed() || sift_f24_ext_write_allowed());)

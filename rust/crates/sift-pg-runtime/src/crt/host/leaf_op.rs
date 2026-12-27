@@ -11,7 +11,11 @@ use super::set_pg_err;
 
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 
-pub(crate) unsafe fn rescan_one_body(relid: u32, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn rescan_one_body(
+    relid: u32,
+    is_derived: *mut bool,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
     let mut oa_ret: u64 = 0;
     let oa_u0: u64 = u64::from(relid);
     let oa_i1: i64 = i64::from(ACCESS_SHARE_LOCK);
@@ -37,9 +41,16 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, err: *mut SiftErrBuf) -> SiftSt
             return SiftStatus::Ok;
         }
         if super::pg_syms::sift_am_oid_is_derived(super::leaf_q_sql::sql_rel_am(rel) as u32) {
-            super::io_meta::sift_meta_restart_maintenance(rel.cast(), true);
+            if !is_derived.is_null() {
+                *is_derived = true;
+            }
+            let mut restart = false;
+            let st = pg::sift_crt_pg_derived_wants_restart(rel.cast(), &mut restart, err);
+            if st == SiftStatus::Ok && restart {
+                let _ = pg::sift_crt_pg_derived_request(rel.cast(), err);
+            }
             super::pg_syms::relation_close(rel.cast(), ACCESS_SHARE_LOCK);
-            return SiftStatus::Ok;
+            return st;
         }
         let mut peek = crate::crt::meta_peek::CMetaPeek::default();
 

@@ -72,9 +72,10 @@ pub(crate) unsafe extern "C" fn sift_crt_worker_connected(p0: *const c_char, p1:
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_crt_rescan_relation(
     relid: u32,
+    is_derived: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { super::leaf_op::rescan_one_body(relid, err) }
+    unsafe { super::leaf_op::rescan_one_body(relid, is_derived, err) }
 }
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sift_crt_status_candidate(

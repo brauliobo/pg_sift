@@ -75,7 +75,7 @@ rs_unsafe fn sift_f2_vac_stage_chunk(
     batch: *mut CSiftCompactBatch,
     source: *mut c_void,
     n: c_int,
-) -> u64;
+) -> Result<u64, sift_host::SiftError>;
 rs_unsafe fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool;
 rs_unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel);
 c_unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow) -> bool;

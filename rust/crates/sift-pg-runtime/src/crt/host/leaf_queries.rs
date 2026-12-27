@@ -67,8 +67,9 @@ struct CStructEpochs {
 #[repr(C, align(128))]
 struct CDsaCtrl {
     handle: u32,
-    lock: [u8; 16],
+    lock: [u8; 16], // LWLock
     pinned: bool,
+    _pad: [u8; 3],
     users: u32,
 }
 
@@ -282,34 +283,60 @@ fn dyn_ctrl_get() -> *mut CTidDynCtrl {
 pub(crate) unsafe fn tid_dyn_on_exit() {
     let area = DYN_AREA.with(Cell::get);
     let cx = DYN_CX.with(Cell::get);
-    if area.is_null() {
+    let c = DYN_CTRL.with(Cell::get);
+    if area.is_null() || c.is_null() {
         return;
     }
-    DYN_AREA.with(|c| c.set(ptr::null_mut()));
-    DYN_CX.with(|c| c.set(ptr::null_mut()));
-    // SAFETY: detaches DSA area, decrements user count under lock, and frees context.
+    // SAFETY: mirrors `dyn_leave` in `6.0:src/core/shm/tid_dyn.c`.
     unsafe {
-        let c = DYN_CTRL.with(Cell::get);
-        if !c.is_null() {
-            sift_shm_host_lwlock_acq((&raw mut (*c).dsa.lock).cast(), true);
+        sift_shm_host_lwlock_acq((&raw mut (*c).dsa.lock).cast(), true);
+        if (*c).dsa.users > 1 || (*c).dsa.pinned {
             (*c).dsa.users -= 1;
-            if (*c).dsa.users == 0 && !(*c).dsa.pinned {
-                for shard in &(*c).shard {
-                    let n = shard.nchunks.swap(0, Ordering::AcqRel);
-                    for chunk in &shard.chunk_dp[..n as usize] {
-                        chunk.store(0, Ordering::Release);
+            dsa_detach(area.cast());
+            DYN_AREA.with(|cell| cell.set(ptr::null_mut()));
+            if !cx.is_null() {
+                MemoryContextDelete(cx.cast());
+                DYN_CX.with(|cell| cell.set(ptr::null_mut()));
+            }
+            sift_shm_host_lwlock_rel((&raw mut (*c).dsa.lock).cast());
+            return;
+        }
+        sift_shm_host_lwlock_rel((&raw mut (*c).dsa.lock).cast());
+
+        for s in 0..SIFT_TID_DYN_SHARDS {
+            sift_shm_host_lwlock_acq((&raw mut (*c).shard[s].grow_lock).cast(), true);
+        }
+        sift_shm_host_lwlock_acq((&raw mut (*c).dsa.lock).cast(), true);
+        let mut cleared = false;
+        if (*c).dsa.users > 0 {
+            (*c).dsa.users -= 1;
+        }
+        if (*c).dsa.users == 0 && !(*c).dsa.pinned {
+            for s in 0..SIFT_TID_DYN_SHARDS {
+                let nc = (*c).shard[s].nchunks.load(Ordering::Relaxed) as usize;
+                for k in 0..nc.min(SIFT_TID_DYN_MAX_CHUNKS) {
+                    let dp = (*c).shard[s].chunk_dp[k].swap(0, Ordering::AcqRel);
+                    if dp != 0 {
+                        sift_pg_base::pg::externs::sift_shm_host_dsa_free(area.cast(), dp);
                     }
                 }
-                (*c).dsa.handle = 0;
-                sift_dsm_note_mapped_bytes(c"sift_shm_tid_dyn_1".as_ptr(), 0);
+                (*c).shard[s].nchunks.store(0, Ordering::Release);
             }
-            dsa_detach(area.cast());
-            sift_shm_host_lwlock_rel((&raw mut (*c).dsa.lock).cast());
-        } else {
-            dsa_detach(area.cast());
+            (*c).dsa.handle = 0;
+            cleared = true;
         }
+        dsa_detach(area.cast());
+        DYN_AREA.with(|cell| cell.set(ptr::null_mut()));
         if !cx.is_null() {
             MemoryContextDelete(cx.cast());
+            DYN_CX.with(|cell| cell.set(ptr::null_mut()));
+        }
+        sift_shm_host_lwlock_rel((&raw mut (*c).dsa.lock).cast());
+        for s in (0..SIFT_TID_DYN_SHARDS).rev() {
+            sift_shm_host_lwlock_rel((&raw mut (*c).shard[s].grow_lock).cast());
+        }
+        if cleared {
+            sift_dsm_note_mapped_bytes(c"sift_shm_tid_dyn_1".as_ptr(), 0);
         }
     }
 }

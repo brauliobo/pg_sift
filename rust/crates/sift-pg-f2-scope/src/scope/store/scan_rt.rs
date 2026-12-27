@@ -576,6 +576,14 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
         ));
         p.batch_mem = mem;
         p.build = b;
+        #[cfg(feature = "testing")]
+        super::pg_leaf::debug2_str(&format!(
+            "scope span claim {} {} {} {}",
+            unsafe { sift_pg_base::pg::externs::MyProcPid },
+            s.part_gen,
+            g - s.base,
+            s.end
+        ));
         p.sibling_preagg = sp;
         p.dim_plan = dims;
         p.excl_leaf = excl_leaf;

@@ -52,7 +52,7 @@ use crate::f2::consts::SIFT_DERIVED_MAGIC;
 const SIFT_DERIVED_HDR_SIZE: usize = 168;
 const SIFT_PREAGG_HDR_SIZE: usize = 32;
 
-const BLOCK_SCRATCH_SHRINK_THRESHOLD: usize = 1024 * 1024;
+const BLOCK_SCRATCH_SHRINK_THRESHOLD: usize = 64 * 1024;
 
 thread_local! {
     static BLOCK_COMP_SCRATCH: Cell<Vec<u8>> = const { Cell::new(Vec::new()) };

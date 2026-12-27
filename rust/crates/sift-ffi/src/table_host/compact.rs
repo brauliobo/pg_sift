@@ -12,7 +12,7 @@ pub(super) static TABLE: CompactHost = CompactHost {
         crate::f2::storage::compact::exec_core::batch_api::sift_compact_batch_end,
     #[cfg(feature = "host-pg")]
     sift_compact_batch_publish:
-        crate::f2::storage::compact::exec_core::batch_api::sift_compact_batch_publish,
+        crate::f2::storage::compact::exec_core::batch_api::sift_compact_batch_publish_try,
     #[cfg(feature = "host-pg")]
     sift_compact_plan_rewrites_cut:
         crate::f2::storage::compact::exec_core::plan_api::sift_compact_plan_rewrites_cut,

@@ -270,6 +270,61 @@ impl Drop for StageCleanupGuard {
     }
 }
 
+/// Fallible core of `sift_compact_batch_stage`.
+///
+/// # Safety
+/// Caller upholds PostgreSQL C-ABI invariants.
+pub unsafe fn sift_compact_batch_stage_try(
+    b: *mut CSiftCompactBatch,
+    source: *mut c_void,
+    n: c_int,
+) -> Result<u64, sift_host::SiftError> {
+    unsafe {
+        let rel = (*b).rel;
+        sift_f2c_compact_visit(33);
+        let id = (*(*b).entry).part_id;
+        let old = sift_f2d_current_mcxt();
+        let mut mem: CMemTracker = zeroed();
+        let mut res: CSiftCompactResult = zeroed();
+        let mem_ptr = &raw mut mem;
+        let (run_cx, run) = pg_try(move || {
+            let cx = sift_mem_allocset_exact_create(old, c"f2_compact".as_ptr());
+            sift_mem_init_sub(
+                mem_ptr,
+                c"f2_compact".as_ptr(),
+                cx,
+                true,
+                sift_maint_worker_budget_bytes(2, 1),
+            );
+            sift_f2d_mcxt_switch(cx);
+            let r = pg_alloc(ptr::null_mut(), size_of::<CSiftCompactChunk>(), true)
+                .cast::<CSiftCompactChunk>();
+            (cx, r)
+        })?;
+        let _ = run_cx;
+        let done = {
+            let _cleanup = StageCleanupGuard {
+                rel,
+                id,
+                old_cx: old,
+                run,
+                mem: mem_ptr,
+            };
+            let res_ptr = &raw mut res;
+            pg_try(move || {
+                let ok = sift_compact_batch_write(b, source, n, mem_ptr, run, res_ptr);
+                if ok {
+                    stage_outputs(b, run, &mut *res_ptr);
+                }
+                let _ = sift_mem_used(mem_ptr);
+                ok
+            })?
+        };
+        sift_f2c_compact_note(&res, false, done);
+        Ok(if done { res.bytes_out } else { 0 })
+    }
+}
+
 /// # Safety
 /// Caller upholds PostgreSQL C-ABI invariants for `sift_compact_batch_stage`.
 pub unsafe fn sift_compact_batch_stage(
@@ -280,58 +335,17 @@ pub unsafe fn sift_compact_batch_stage(
     // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         let rel = (*b).rel;
-        run_pg_call_out(rel, 0u64, || {
-            sift_f2c_compact_visit(33);
-            let id = (*(*b).entry).part_id;
-            let old = sift_f2d_current_mcxt();
-            let mut mem: CMemTracker = zeroed();
-            let mut res: CSiftCompactResult = zeroed();
-            let mem_ptr = &raw mut mem;
-            let (run_cx, run) = pg_try(move || {
-                let cx = sift_mem_allocset_exact_create(old, c"f2_compact".as_ptr());
-                sift_mem_init_sub(
-                    mem_ptr,
-                    c"f2_compact".as_ptr(),
-                    cx,
-                    true,
-                    sift_maint_worker_budget_bytes(2, 1),
-                );
-                sift_f2d_mcxt_switch(cx);
-                let r = pg_alloc(ptr::null_mut(), size_of::<CSiftCompactChunk>(), true)
-                    .cast::<CSiftCompactChunk>();
-                (cx, r)
-            })?;
-            let _ = run_cx;
-            let done = {
-                let _cleanup = StageCleanupGuard {
-                    rel,
-                    id,
-                    old_cx: old,
-                    run,
-                    mem: mem_ptr,
-                };
-                let res_ptr = &raw mut res;
-                pg_try(move || {
-                    let ok = sift_compact_batch_write(b, source, n, mem_ptr, run, res_ptr);
-                    if ok {
-                        stage_outputs(b, run, &mut *(res_ptr));
-                    }
-                    let _ = sift_mem_used(mem_ptr);
-                    ok
-                })?
-            };
-            sift_f2c_compact_note(&res, false, done);
-            Ok(if done { res.bytes_out } else { 0 })
-        })
+        run_pg_call_out(rel, 0u64, || sift_compact_batch_stage_try(b, source, n))
     }
 }
 
+/// Fallible core of `sift_compact_batch_publish`.
+///
 /// # Safety
 /// `b` must point to a valid `SiftCompactBatch`.
-pub unsafe fn sift_compact_batch_publish(
+pub unsafe fn sift_compact_batch_publish_try(
     b: *mut CSiftCompactBatch,
 ) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: zero live `Drop` locals in C-ABI frame.
     unsafe {
         let rel = (*b).rel;
         let br = &mut *b;
@@ -408,6 +422,19 @@ pub unsafe fn sift_compact_batch_publish(
         }
         pg_try_void(move || sift_derived_request_for_base(rel.cast()))?;
         Ok(true)
+    }
+}
+
+/// # Safety
+/// `b` must point to a valid `SiftCompactBatch`.
+pub unsafe fn sift_compact_batch_publish(
+    b: *mut CSiftCompactBatch,
+) -> Result<bool, sift_host::SiftError> {
+    // SAFETY: zero live `Drop` locals in C-ABI frame.
+    unsafe {
+        let rel = (*b).rel;
+        let _ = rel;
+        sift_compact_batch_publish_try(b)
     }
 }
 

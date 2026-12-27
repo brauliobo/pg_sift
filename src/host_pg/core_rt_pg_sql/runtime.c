@@ -161,3 +161,23 @@ CRT_BEGIN(SiftStatus sift_crt_pg_start_tx(SiftErrBuf *err))
 		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the rescan of the database fails (maint_rescan)")));
 #endif
 CRT_END
+
+CRT_BEGIN(SiftStatus sift_crt_pg_pace_enter(uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err))
+	Oid relid = (Oid) u0;
+	int rel_rate = -1;
+	int eff_rate;
+	(void) i1;
+	if (!sift_may_inspect_rel(relid))
+		*out_ret = 0;
+	else
+	{
+		Relation rel = try_relation_open(relid, AccessShareLock);
+		if (rel != NULL)
+		{
+			rel_rate = sift_maint_options(rel)->wal_rate;
+			relation_close(rel, AccessShareLock);
+		}
+		eff_rate = rel_rate < 0 ? sift_maintenance_wal_rate : rel_rate;
+		*out_ret = (eff_rate > 0 && sift_f2_pace_fg_enter(eff_rate, rel_rate > 0 ? relid : InvalidOid));
+	}
+CRT_END

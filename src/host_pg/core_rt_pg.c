@@ -125,7 +125,7 @@ extern void sift_crt_worker_connected(const char *, const char *);
 extern void sift_crt_census_stmt_begin(void);
 extern void sift_crt_census_stmt_abort(void);
 extern void sift_crt_census_stmt_end(const char *);
-extern SiftStatus sift_crt_rescan_relation(Oid, SiftErrBuf *);
+extern SiftStatus sift_crt_rescan_relation(Oid, bool *, SiftErrBuf *);
 extern SiftStatus sift_crt_status_candidate(void *, void *, bool *, SiftErrBuf *);
 extern bool sift_crt_reads_apply_meta(SiftMetaReads *, const void *, int, SiftMetaReads *);
 #define CRT_TRY SiftStatus status; SIFT_HOST_TRY(err, status) {
@@ -386,8 +386,9 @@ static void rescan_warn(ErrorData *e, Oid oid) {
     sift_subxact_warn_free(e, "sift maintenance rescan skipped %s after read failure", sift_rel_label(oid));
 }
 static void rescan_relation(void *arg) {
+    CrtSubtransaction *ctx = arg;
     SiftErrBuf err = {0};
-    SiftStatus status = sift_crt_rescan_relation(*(Oid *) arg, &err);
+    SiftStatus status = sift_crt_rescan_relation(*(Oid *) ctx->target, &ctx->result, &err);
     if (status != SIFT_STATUS_OK)
         sift_pg_raise_status(NULL, status, &err);
 }
@@ -412,33 +413,27 @@ static bool apply_reads(SiftMetaPageData *m, void *arg) {
     CrtReads *s = arg;
     return sift_crt_reads_apply_meta(m->reads, s->items, s->count, s->scans);
 }
-extern SiftStatus sift_crt_pg_alloc(MemoryContext p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err);
 SiftStatus sift_crt_pg_alloc(MemoryContext p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY *out_ret = (uint64) (uintptr_t) (MemoryContextAlloc(p0 ? p0 : CurrentMemoryContext, u0)); CRT_FINISH
 }
-extern SiftStatus sift_crt_pg_alloc_zero(MemoryContext p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err);
 SiftStatus sift_crt_pg_alloc_zero(MemoryContext p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY *out_ret = (uint64) (uintptr_t) (MemoryContextAllocZero(p0 ? p0 : CurrentMemoryContext, u0)); CRT_FINISH
 }
-extern SiftStatus sift_crt_pg_resize_huge(MemoryContext p0, void *p1, uint64 u0, uint64 *out_ret, SiftErrBuf *err);
 SiftStatus sift_crt_pg_resize_huge(MemoryContext p0, void *p1, uint64 u0, uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY *out_ret = (uint64) (uintptr_t) ((sift_pg_resize_huge(p0, p1, u0))); CRT_FINISH
 }
-extern SiftStatus sift_crt_pg_alloc_aligned(MemoryContext p0, uint64 u0, uint64 u1, uint64 u2, uint64 *out_ret, SiftErrBuf *err);
 SiftStatus sift_crt_pg_alloc_aligned(MemoryContext p0, uint64 u0, uint64 u1, uint64 u2, uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY *out_ret = (uint64) (uintptr_t) (MemoryContextAllocAligned(p0 ? p0 : CurrentMemoryContext, u0, u1, (int) u2)); CRT_FINISH
 }
-extern SiftStatus sift_crt_pg_resize(void *p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err);
 SiftStatus sift_crt_pg_resize(void *p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY *out_ret = (uint64) (uintptr_t) (repalloc(p0, u0)); CRT_FINISH
 }
 CRT_ACTION(SiftStatus sift_crt_pg_strdup(const char *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) ((void *) pstrdup(p0));)
-extern SiftStatus sift_crt_pg_alloc_owner(void *p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err);
 SiftStatus sift_crt_pg_alloc_owner(void *p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY *out_ret = (uint64) (uintptr_t) (MemoryContextAlloc(GetMemoryChunkContext(p0), u0)); CRT_FINISH
@@ -496,7 +491,6 @@ CRT_ACTION(SiftStatus sift_crt_pg_progress_open(uint64 u0, SiftPhaseInputs *inpu
            inputs->consumers = sift_bound_value(1);
            *out_ret = (uint64) (uintptr_t) relation_open(sift_rel_must_exist((Oid) u0), AccessShareLock);)
 CRT_ACTION(SiftStatus sift_crt_pg_end_scan_tx(SiftErrBuf *err), PopActiveSnapshot(), CommitTransactionCommand();)
-extern SiftStatus sift_crt_pg_alloc_local(uint64 *out_ret, SiftErrBuf *err);
 SiftStatus sift_crt_pg_alloc_local(uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY *out_ret = (uint64) (uintptr_t) palloc_aligned(SW_BATCH_PAGES * sizeof(PGIOAlignedBlock), PG_IO_ALIGN_SIZE, 0); CRT_FINISH
@@ -577,7 +571,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_walk_freelist(Relation p0, void *p1, void *p2, 
 	UnlockReleaseBuffer(mb);
 	*out_ret = hwm;
 CRT_END
-extern SiftStatus sift_crt_pg_read_page(Relation, void *, BlockNumber, uint64, int, uint32 *, SiftErrBuf *);
 SiftStatus sift_crt_pg_read_page(Relation index, void *dst, BlockNumber block, uint64 gen, int type, uint32 *used, SiftErrBuf *err)
 {
 	CRT_TRY
@@ -629,10 +622,15 @@ CRT_ACTION(SiftStatus sift_crt_pg_rescan(Relation p0, SiftErrBuf *err), sift_f2_
 CRT_ACTION(SiftStatus sift_crt_pg_derived_request(Relation p0, SiftErrBuf *err), sift_derived_request(p0);)
 CRT_ACTION(SiftStatus sift_crt_pg_request_worker(Relation p0, uint64 u0, SiftErrBuf *err), sift_maint_request_worker(p0, u0 ? SIFT_WK_COL_MAINT : SIFT_WK_BM25_MAINT);)
 CRT_BEGIN(SiftStatus sift_crt_pg_rescan_one(Oid oid, SiftErrBuf *err))
-	ErrorData *e = sift_run_in_subxact(rescan_relation, &oid, NULL, NULL, 0);
-	if (e)
-		rescan_warn(e, oid);
+	CrtSubtransaction ctx = {&oid, NULL, false};
+	ErrorData *e = sift_run_in_subxact(rescan_relation, &ctx, NULL, NULL, 0);
+	if (e) {
+		sift_subxact_warn_free(e, "sift maintenance rescan skipped %s after read failure", sift_rel_label(oid));
+		if (ctx.result)
+			(void) sift_maint_enqueue_here(&(SiftMaintReq){.db = MyDatabaseId, .rel = oid, .kind = SIFT_MK_DERIVED_REFRESH, .tier = SIFT_MAINT_TIER_DEFAULT});
+	}
 CRT_END
+CRT_ACTION(SiftStatus sift_crt_pg_derived_wants_restart(Relation index, bool *restart, SiftErrBuf *err), *restart = sift_derived_wants_restart(index);)
 CRT_BEGIN(SiftStatus sift_crt_pg_restart_derived(Relation index, bool *restart, SiftErrBuf *err))
 	CrtSubtransaction st = {index, NULL, false};
 	ErrorData *e = sift_run_in_subxact(check_restart, &st, NULL, NULL, 0);

@@ -314,7 +314,7 @@ pub(super) unsafe fn build_merge(
         pg::raw::merge_transaction(i64::from(workers), index.cast(), eb)
     });
     if mc != 0 || gapn > 0 {
-        crate::try_status!(unsafe { sift_cpg_maint_lock(index, true, eb) });
+        crate::try_status!(unsafe { sift_cpg_maint_lock(index, true, ptr::null_mut(), eb) });
         let _ = unsafe { pg::raw::recycle(index.cast(), eb) };
         let _ = unsafe { pg::raw::maint_orphan_sweep(index.cast(), eb) }.0;
         let _ = unsafe { pg::raw::col_options(index.cast(), eb) }.0;
@@ -602,7 +602,7 @@ crate::col::maintenance_request!(SqlRepairLock { flag0: bool, arg0: *mut c_void,
         });
         let oc = crate::pg_value!(unsafe { pg::raw::mops_open_maintain(cr.value0, eb) });
         let idx = oc;
-        let st = unsafe { sift_cpg_maint_lock(idx.cast(), true, eb) };
+        let st = unsafe { sift_cpg_maint_lock(idx.cast(), true, ptr::null_mut(), eb) };
         if st != SiftStatus::Ok {
             unsafe { sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK) };
             return st;
@@ -779,23 +779,29 @@ crate::col::maintenance_request!(
             if q.1 && unsafe { pg::recovery_in_progress() == 0 } {
                 if cut {
                     unsafe { pg::raw::mops_cut_free_end(idx, eb) };
-                } else if unsafe { sift_cpg_maint_lock(idx.cast(), false, eb) == SiftStatus::Ok } {
-                    let (_, swc) = unsafe { pg::raw::maint_orphan_sweep(idx, eb) };
-                    freed = swc as i64;
-                    let _ = unsafe { sift_cpg_maint_unlock(idx.cast(), eb) };
-                    if freed > 0 {
-                        let rname = unsafe { CStr::from_ptr(q.3.cast()) }.to_string_lossy();
-                        let msg = format!(
-                            "sift: returned {freed} blocks that no segment lists to index \"{rname}\""
-                        );
+                } else {
+                    let mut got = false;
+                    if unsafe {
+                        sift_cpg_maint_lock(idx.cast(), false, &mut got, eb) == SiftStatus::Ok
+                            && got
+                    } {
+                        let (_, swc) = unsafe { pg::raw::maint_orphan_sweep(idx, eb) };
+                        freed = swc as i64;
+                        let _ = unsafe { sift_cpg_maint_unlock(idx.cast(), eb) };
+                        if freed > 0 {
+                            let rname = unsafe { CStr::from_ptr(q.3.cast()) }.to_string_lossy();
+                            let msg = format!(
+                                "sift: returned {freed} blocks that no segment lists to index \"{rname}\""
+                            );
 
-                        let _ = unsafe {
-                            let m = CString::new(msg).unwrap_or_default();
+                            let _ = unsafe {
+                                let m = CString::new(msg).unwrap_or_default();
 
-                            // LOG
+                                // LOG
 
-                            pg::raw::report(15, 0, m.as_ptr().cast_mut().cast(), c"A rewrite or merge that was shut down or failed had written them.".as_ptr().cast_mut().cast(), core::ptr::null_mut(), eb).0
-                        };
+                                pg::raw::report(15, 0, m.as_ptr().cast_mut().cast(), c"A rewrite or merge that was shut down or failed had written them.".as_ptr().cast_mut().cast(), core::ptr::null_mut(), eb).0
+                            };
+                        }
                     }
                 }
             }

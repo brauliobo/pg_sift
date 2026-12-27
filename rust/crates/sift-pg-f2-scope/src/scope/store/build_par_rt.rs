@@ -356,8 +356,37 @@ pub(super) unsafe fn handoff_open(
     }
 }
 
-unsafe extern "C" fn release_build_memory(arg: *mut c_void) {
-    unsafe { sift_pg_w6b_mem_end(arg.cast()) };
+#[repr(C)]
+struct ParCleanupCb {
+    func: Option<unsafe extern "C" fn(*mut c_void)>,
+    arg: *mut c_void,
+    next: *mut c_void,
+    mem: *mut CMemTracker,
+    build: *mut crate::cube::abi::RustScopeBuild,
+    wc: *mut ParWorkerCleanup,
+    done: bool,
+}
+
+unsafe extern "C" fn par_cleanup_cb(arg: *mut c_void) {
+    let cb = unsafe { &mut *arg.cast::<ParCleanupCb>() };
+    if cb.done {
+        return;
+    }
+    cb.done = true;
+    unsafe {
+        if !cb.build.is_null() {
+            let b = cb.build;
+            cb.build = ptr::null_mut();
+            sift_scope_build_abort(b);
+        }
+        if !cb.wc.is_null() {
+            (*cb.wc).out = ptr::null_mut();
+            (*cb.wc).cx = ptr::null_mut();
+        }
+        if !cb.mem.is_null() {
+            sift_pg_w6b_mem_end(cb.mem);
+        }
+    }
 }
 
 pub(super) unsafe fn participate(
@@ -401,9 +430,25 @@ pub(super) unsafe fn participate(
     .cast::<CMemTracker>();
     unsafe {
         sift_pg_w6b_mem_init_sub(mem, c"scope_par_build".as_ptr(), cx, (*sh).spec.mem_budget);
-        pg_rs_call(storage.base.cast(), |eb| {
-            crate::host::sift_host_mcxt_register_cb(cx, release_build_memory, mem.cast(), eb)
-        });
+    };
+    let pcb = unsafe {
+        crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<ParCleanupCb>(), true)
+    }
+    .cast::<ParCleanupCb>();
+    unsafe {
+        (*pcb).func = Some(par_cleanup_cb);
+        (*pcb).arg = pcb.cast();
+        (*pcb).mem = mem;
+        (*pcb).wc = wc;
+        sift_pg_base::pg::externs::MemoryContextRegisterResetCallback(cx, pcb.cast());
+    }
+    #[cfg(feature = "testing")]
+    let usage_start = {
+        unsafe extern "C" {
+            static mut sift_test_granule_dir_loads: u64;
+        }
+        unsafe { sift_test_granule_dir_loads = 0 };
+        super::pg_leaf::usage_snap()
     };
     let mut store = ptr::null_mut();
     unsafe {
@@ -579,6 +624,7 @@ pub(super) unsafe fn participate(
         #[cfg(feature = "testing")]
         super::pg_leaf::reset_directory_loads();
         let b = unsafe { sift_scope_build_begin(&spec, &mut pm) };
+        unsafe { (*pcb).build = b };
         unsafe {
             sift_f2s_dims_seed(b, (&raw const dim_plan).cast());
             sift_f2s_scan(
@@ -608,6 +654,7 @@ pub(super) unsafe fn participate(
             #[cfg(feature = "testing")]
             {
                 let mut stats: super::stats_test::CScopeBuildStatsIn = core::mem::zeroed();
+                (*pcb).build = ptr::null_mut();
                 sift_scope_build_end(b, ptr::null_mut(), (&raw mut stats).cast());
                 super::pg_leaf::debug1_str(&format!(
                     "sift scope participant={who} pre_evict={} runs={} spills={}",
@@ -615,7 +662,10 @@ pub(super) unsafe fn participate(
                 ));
             }
             #[cfg(not(feature = "testing"))]
-            sift_scope_build_end(b, ptr::null_mut(), ptr::null_mut());
+            {
+                (*pcb).build = ptr::null_mut();
+                sift_scope_build_end(b, ptr::null_mut(), ptr::null_mut());
+            }
             if !lc_buf.data.is_null() {
                 sift_host_free(lc_buf.data);
             }
@@ -658,6 +708,37 @@ pub(super) unsafe fn participate(
             out_len.add(who as usize).cast::<u8>(),
             size_of::<CHandoffLen>(),
         );
+        #[cfg(feature = "testing")]
+        {
+            if (*sh).mode == MODE_BUILD {
+                super::pg_leaf::debug1_str(&format!(
+                    "scope handoff id={who} spill={}",
+                    finished.disk_len
+                ));
+            }
+            if super::pg_leaf::debug2_enabled() {
+                let pid = sift_pg_base::pg::externs::MyProcPid;
+                let end = super::pg_leaf::usage_snap();
+                let mode = if (*sh).mode == MODE_MAPS {
+                    "maps"
+                } else {
+                    "fold"
+                };
+                super::pg_leaf::debug2_str(&format!(
+                    "scope span usage {pid} {mode} {} {} {} {} {} {} {} {} {}",
+                    (*mem).peak_bytes,
+                    (*mem).budget,
+                    end[0] - usage_start[0],
+                    end[1] - usage_start[1],
+                    end[2] - usage_start[2],
+                    end[3] - usage_start[3],
+                    end[4] - usage_start[4],
+                    end[5] - usage_start[5],
+                    end[6] - usage_start[6],
+                ));
+            }
+        }
+        (*pcb).done = true;
         if !wc.is_null() {
             (*wc).out = ptr::null_mut();
             (*wc).cx = ptr::null_mut();
@@ -668,7 +749,6 @@ pub(super) unsafe fn participate(
             sift_host_pg_mcxt_delete(cx, e)
         });
     }
-    let _ = sift_scope_build_abort;
 }
 
 pub(super) unsafe fn open_merge_readers(

@@ -130,6 +130,11 @@ pub(super) unsafe fn inspect_open_target(
             err
         ));
         let verified = ma_ret as u32;
+        st_try!(inspect_acl_mask(
+            u64::from(verified),
+            u64::from(any_of),
+            err
+        ));
         let mut oa_ret: u64 = 0;
 
         st_try!(pg::sift_crt_pg_open_relation(

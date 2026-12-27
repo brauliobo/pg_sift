@@ -712,7 +712,6 @@ CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_derived_maintain(MaintainResult *p1, uint64 u0, SiftErrBuf *err), sift_derived_maintain((Oid) u0, p1);)
 CRT_ACTION(SiftStatus sift_crt_pg_derived_base(Relation p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = sift_derived_base_oid(p0, (Oid) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_derived_status(StatusRow *p0, Relation p1, Relation p2, Relation p3, SiftErrBuf *err), sift_derived_status(p0, p1, p2, p3);)
-CRT_ACTION(SiftStatus sift_crt_pg_pace_enter(uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = sift_f2_pace_fg_enter((int) i1, (Oid) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_pace_pay(SiftErrBuf *err), sift_f2_pace_pay();)
 CRT_ACTION(SiftStatus sift_crt_pg_unapplied(Relation p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (sift_tbl_ops_of_major((uint16) u0)->options_unapplied != NULL && sift_tbl_ops_of_major((uint16) u0)->options_unapplied(p0));)
 CRT_BEGIN(SiftStatus sift_crt_pg_backlog(void *p0, uint64 *out_ret, SiftErrBuf *err))

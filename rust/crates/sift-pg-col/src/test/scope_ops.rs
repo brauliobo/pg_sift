@@ -653,7 +653,7 @@ pub(crate) fn sift_cm_scope_journals(
             )
         }?;
         let r = (|| -> Result<(), SiftError> {
-            unsafe { pg_leaf!(sift_cpg_maint_lock, idx, true) }?;
+            unsafe { pg_leaf!(sift_cpg_maint_lock, idx, true, ptr::null_mut()) }?;
             let dr = unsafe { pg_leaf!(testing::sift_cm_test_clear_floor, idx.cast()) };
             let ur = unsafe { pg_leaf!(sift_cpg_maint_unlock, idx) };
             dr.and(ur)

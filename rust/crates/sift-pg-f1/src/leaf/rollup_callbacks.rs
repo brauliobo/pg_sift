@@ -370,7 +370,7 @@ crate::col::maintenance_request!(FinishRefresh { flag0: bool, number0: i64, arg0
 crate::col::maintenance_request!(ReadSnapshot { flag0: bool, number0: i64, number1: i64, arg0: *mut c_void, arg1: *mut c_void, arg2: *mut c_void, arg3: *mut c_void, arg4: *mut c_void, arg5: *mut c_void, refresh:bool } |cr, eb| {
     let index = cr.arg0.cast::<HostRel>();
     if cr.refresh {
-        let st = unsafe { sift_cpg_maint_lock(index, true, eb) };
+        let st = unsafe { sift_cpg_maint_lock(index, true, ptr::null_mut(), eb) };
         if st != SiftStatus::Ok {
             return st;
         }

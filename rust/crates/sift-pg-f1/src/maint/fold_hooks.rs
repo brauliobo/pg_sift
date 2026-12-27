@@ -212,7 +212,8 @@ pub(crate) unsafe fn sift_r3_fold_begin(
     if unsafe { pg::recovery_in_progress() != 0 } {
         return SiftStatus::Ok;
     }
-    if unsafe { sift_cpg_maint_lock(index, false, eb) != SiftStatus::Ok } {
+    let mut got = false;
+    if unsafe { sift_cpg_maint_lock(index, false, &mut got, eb) != SiftStatus::Ok || !got } {
         return SiftStatus::Ok;
     }
     let (st, lc) = unsafe { pg::raw::col_log_header(false, index.cast(), eb) };

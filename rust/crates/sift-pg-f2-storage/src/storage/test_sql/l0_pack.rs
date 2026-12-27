@@ -10,7 +10,7 @@ use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 
 use crate::f2::manifest::fsm_repack::sift_rs_fsm_walk_list;
-use crate::f2::storage::abi::base::{CExtent, pg_free};
+use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{
     CSiftF2Rel, CSiftF2Store, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry,
 };
@@ -72,7 +72,7 @@ struct CTxnStagePrefix {
 
 #[repr(C)]
 struct CPackExtVec {
-    v: *mut CExtent,
+    v: *mut sift_f2_fsm::wire::SiftFsmExtent,
     n: usize,
     cap: usize,
 }

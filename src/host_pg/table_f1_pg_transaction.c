@@ -427,8 +427,9 @@ sift_table_pg_alloc_context(MemoryContext in_parent, bool in_bool, MemoryContext
 
 	SIFT_HOST_TRY(err, status)
 	{
-		*out_value = (in_bool != 0 ? AllocSetContextCreate(in_parent, "sift_table f1", ALLOCSET_DEFAULT_SIZES)
-		                           : AllocSetContextCreate(in_parent, "sift_table f1", ALLOCSET_SMALL_SIZES));
+		MemoryContext parent = in_parent ? in_parent : CurrentMemoryContext;
+		*out_value = (in_bool != 0 ? AllocSetContextCreate(parent, "sift_table f1", ALLOCSET_DEFAULT_SIZES)
+		                           : AllocSetContextCreate(parent, "sift_table f1", ALLOCSET_SMALL_SIZES));
 	}
 	SIFT_HOST_CATCH();
 	return status;
@@ -444,7 +445,7 @@ sift_table_pg_window_context(MemoryContext in_parent, MemoryContext *out_value, 
 
 	SIFT_HOST_TRY(err, status)
 	{
-		*out_value = sift_mem_allocset_create(in_parent, "sift_table f1 window");
+		*out_value = sift_mem_allocset_create(in_parent ? in_parent : CurrentMemoryContext, "sift_table f1 window");
 	}
 	SIFT_HOST_CATCH();
 	return status;

@@ -231,8 +231,16 @@ char sift_cpg_rel_kind(Relation rel) {
 SiftStatus sift_cpg_rel_nblocks(Relation rel, BlockNumber *out, SiftErrBuf *err) {
 	CF_TRY(err, *out = RelationGetNumberOfBlocks(rel));
 }
-SiftStatus sift_cpg_maint_lock(Relation rel, bool excl, SiftErrBuf *err) {
-	CF_TRY(err, sift_maint_lock(rel, excl));
+SiftStatus sift_cpg_maint_lock(Relation rel, bool wait, bool *out, SiftErrBuf *err) {
+	SiftStatus st;
+	SIFT_HOST_TRY(err, st)
+	{
+		bool got = sift_maint_lock(rel, wait);
+		if (out)
+			*out = got;
+	}
+	SIFT_HOST_CATCH();
+	return st;
 }
 SiftStatus sift_cpg_maint_unlock(Relation rel, SiftErrBuf *err) {
 	CF_TRY(err, sift_maint_unlock(rel));

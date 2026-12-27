@@ -566,8 +566,9 @@ pub(crate) unsafe fn run_worker_body_rs(
                         pg::raw::worker_ok(idx, sift_abi::engine::JOB_MERGE.into(), began, eb)
                     };
                 } else {
-                    let st_lk = unsafe { sift_cpg_maint_lock(idx.cast(), false, eb) };
-                    if st_lk != SiftStatus::Ok {
+                    let mut got = false;
+                    let st_lk = unsafe { sift_cpg_maint_lock(idx.cast(), false, &mut got, eb) };
+                    if st_lk != SiftStatus::Ok || !got {
                         ws.res = 3;
                     } else {
                         let _ = unsafe { sift_cpg_maint_unlock(idx.cast(), eb) };

@@ -191,12 +191,6 @@ pub(crate) fn span(msg: &str) {
     debug2_str(&format!("scope span {msg}"));
 }
 
-#[cfg(feature = "testing")]
-pub(crate) fn debug2_str(msg: &str) {
-    let text = format!("{msg}\0");
-    unsafe { sift_pg_table::common::sift_tbl_f2_pg_log(13, text.as_ptr().cast()) };
-}
-
 pub fn debug1_str(msg: &str) {
     if cfg!(feature = "testing")
         && let Ok(c) = CString::new(msg)
@@ -204,6 +198,23 @@ pub fn debug1_str(msg: &str) {
         // SAFETY: `c` is a valid NUL-terminated string.
         unsafe { sift_pg_debug1(c.as_ptr()) };
     }
+}
+
+pub fn debug2_str(msg: &str) {
+    if cfg!(feature = "testing")
+        && let Ok(c) = CString::new(msg)
+    {
+        // SAFETY: `c` is a valid NUL-terminated string.
+        unsafe { super::pg_host::sift_pg_debug2(c.as_ptr()) };
+    }
+}
+
+pub fn debug2_enabled() -> bool {
+    cfg!(feature = "testing") && super::pg_host::sift_pg_debug2_enabled()
+}
+
+pub fn usage_snap() -> [i64; 7] {
+    super::pg_host::sift_pg_usage_snap()
 }
 
 /* ---- Pure-Rust replacements for SiftScopeSection / SiftScopeWrite / CScopeChunkReader / SiftScopeSpill ---- */

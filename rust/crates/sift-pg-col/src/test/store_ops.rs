@@ -402,7 +402,14 @@ pub(super) fn run_part_op(
                 super::scope_ops::open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ROW_EXCL, 0)?;
             let mut rec = false;
             let r = (|| -> Result<(), SiftError> {
-                unsafe { pg_leaf!(crate::pg_prim::sift_cpg_maint_lock, idx.cast(), true) }?;
+                unsafe {
+                    pg_leaf!(
+                        crate::pg_prim::sift_cpg_maint_lock,
+                        idx.cast(),
+                        true,
+                        ptr::null_mut()
+                    )
+                }?;
                 let ar = unsafe { sift_rs_col_adopt_partitions(idx.cast(), &mut rec) };
                 let ur = unsafe { pg_leaf!(crate::pg_prim::sift_cpg_maint_unlock, idx.cast()) };
                 ar.and(ur)

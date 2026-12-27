@@ -52,7 +52,7 @@ use crate::host::sift_mem_trim_os;
 use crate::host::sift_worker_paced;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 
-use super::batch_api::sift_compact_batch_stage;
+use super::batch_api::sift_compact_batch_stage_try;
 use super::compact_api::sift_partition_compact_opts;
 use super::pg_try::{
     CSiftCompactBatch, CSiftCompactGroup, SIFT_BLCKSZ, pg_try, pg_try_void, run_pg_call_out,
@@ -429,12 +429,12 @@ pub unsafe fn sift_f2_vac_stage_chunk(
     batch: *mut CSiftCompactBatch,
     source: *mut c_void,
     n: c_int,
-) -> u64 {
+) -> Result<u64, sift_host::SiftError> {
     // SAFETY: stages chunk and releases zstd/OS memory.
     unsafe {
-        let written = sift_compact_batch_stage(batch, source, n);
+        let written = sift_compact_batch_stage_try(batch, source, n)?;
         release_chunk();
-        written
+        Ok(written)
     }
 }
 

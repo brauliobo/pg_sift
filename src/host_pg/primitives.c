@@ -56,7 +56,7 @@ sift_host_pg_mcxt_create_small(MemoryContext parent, const char *name,
 	*out = NULL;
 	SIFT_HOST_TRY(err, st)
 	{
-		*out = AllocSetContextCreateInternal(parent, name, ALLOCSET_SMALL_SIZES);
+		*out = AllocSetContextCreateInternal(parent ? parent : CurrentMemoryContext, name, ALLOCSET_SMALL_SIZES);
 	}
 	SIFT_HOST_CATCH();
 	return st;

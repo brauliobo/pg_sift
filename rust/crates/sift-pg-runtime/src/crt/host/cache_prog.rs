@@ -584,17 +584,7 @@ pub unsafe extern "C" fn sift_cache_discard_all() {
     unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_rs_r3_cache_discard_all(eb)) };
 }
 
-static PG_CACHE_READY: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-
-#[inline]
-pub(crate) fn pg_cache_ready() -> bool {
-    use sift_pg_base::pg::externs::sift_in_vacuum;
-    // SAFETY: readiness establishes a live PostgreSQL backend.
-    PG_CACHE_READY.load(core::sync::atomic::Ordering::Acquire) && !unsafe { sift_in_vacuum() }
-}
-
 pub unsafe fn sift_cache_budget_define_gucs() {
-    PG_CACHE_READY.store(true, core::sync::atomic::Ordering::Release);
     // SAFETY: registers xact/reclaim callbacks and `sift.backend_cache_kb` GUC.
     unsafe { super::leaf_op_par::init_cache() };
 }

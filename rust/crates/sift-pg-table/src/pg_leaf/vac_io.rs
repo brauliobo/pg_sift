@@ -243,7 +243,7 @@ pub unsafe fn vac_io_try(
                     let bp: *mut CSiftCompactBatch = &mut **vs.b.as_mut().unwrap();
                     unsafe { sift_spool_rewind(vs.grp) };
                     if io.b > 0 && unsafe { sift_f2_vac_can_rewrite(io.a, io.i0) } {
-                        let w = unsafe { sift_f2_vac_stage_chunk(bp, vs.grp, io.i0) };
+                        let w = unsafe { sift_f2_vac_stage_chunk(bp, vs.grp, io.i0) }?;
                         io.b = io.b.saturating_sub(w);
                     } else {
                         for _ in 0..io.i0 {
@@ -283,9 +283,15 @@ pub unsafe fn vac_io_try(
                     }
                 }
                 9 => {
-                    unsafe { sift_r3_mcxt_switch(vs.old_cx) };
+                    unsafe {
+                        sift_r3_mcxt_switch(vs.old_cx);
+                        sift_pg_base::pg::externs::InterruptHoldoffCount += 1;
+                    }
                     let bp: *mut CSiftCompactBatch = &mut **vs.b.as_mut().unwrap();
-                    unsafe { sift_compact_batch_end(bp) };
+                    unsafe {
+                        sift_compact_batch_end(bp);
+                        sift_pg_base::pg::externs::InterruptHoldoffCount -= 1;
+                    }
                     if !unsafe { (*bp).committed } {
                         let mut found = false;
                         if unsafe { (*bp).changed } {

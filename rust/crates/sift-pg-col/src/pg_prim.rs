@@ -272,7 +272,12 @@ unsafe extern "C" {
         out: *mut u32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub fn sift_cpg_maint_lock(rel: *mut HostRel, excl: bool, err: *mut SiftErrBuf) -> SiftStatus;
+    pub fn sift_cpg_maint_lock(
+        rel: *mut HostRel,
+        wait: bool,
+        out: *mut bool,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
     pub fn sift_cpg_maint_unlock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_active_snap(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_cpg_xact_snap(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;

@@ -588,8 +588,8 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                     }
                     if status == SiftStatus::Ok && fs.merge_active {
                         debug1_str(&format!(
-                            "sift scope fused parallel merge: scope {}, participants={}, sources={}",
-                            fs.ord, h.nparticipants, srcs.nsrc
+                            "sift scope fused parallel merge: scope {}, participants={}, sources={}, items={}",
+                            fs.ord, h.nparticipants, srcs.nsrc, fs.merge_plan.nitems
                         ));
                     }
                 }

@@ -306,6 +306,17 @@ pub(crate) unsafe fn sift_pg_bms_add_member(
 pub(crate) unsafe fn sift_pg_debug1(msg: *const c_char) {
     let _ = unsafe { super::pg_reads::sift_f2s_pg_debug1(msg.cast_mut().cast()) };
 }
+pub(crate) unsafe fn sift_pg_debug2(msg: *const c_char) {
+    let _ = unsafe { super::pg_reads::sift_f2s_pg_debug2(msg.cast_mut().cast()) };
+}
+pub(crate) fn sift_pg_debug2_enabled() -> bool {
+    unsafe { super::pg_reads::sift_f2s_pg_debug2_enabled() != 0 }
+}
+pub(crate) fn sift_pg_usage_snap() -> [i64; 7] {
+    let mut out = [0i64; 7];
+    unsafe { super::pg_reads::sift_f2s_pg_usage_snap(out.as_mut_ptr()) };
+    out
+}
 pub(crate) unsafe fn sift_pg_f24_ext_write_allowed() -> bool {
     unsafe { super::pg_reads::sift_f2s_pg_f24_ext_write_allowed_f24_ext_write_allowed() != 0 }
 }
