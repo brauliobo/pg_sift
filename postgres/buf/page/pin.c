@@ -395,11 +395,11 @@ SiftStatus f2r_try_meta_lock(Relation rel, bool write, RootTryMetaLock *out, Sif
 	SiftStatus status;
 	SIFT_HOST_TRY(err, status) {
 		Buffer buf;
-		if (!write)
-			sift_standby_recycled_attach();
 		buf = ReadBuffer(rel, SIFT_METAPAGE_BLKNO);
 		out->locked = write ? ConditionalLockBuffer(buf) : sift_blk_share_now(buf);
 		if (out->locked) {
+			if (!write)
+				sift_standby_recycled_attach();
 			locked_buf = buf;
 			meta_validate(rel, BufferGetPage(buf), write);
 			out->buf = buf;

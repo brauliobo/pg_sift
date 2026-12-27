@@ -244,15 +244,11 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.sift-bm25]
 opt-level = "s"
-[profile.release.package.sift-f2-scope-store]
-opt-level = "s"
 [profile.release.package.sift-f2-derived]
 opt-level = "s"
 [profile.release.package.sift-f2-manifest]
 opt-level = "s"
 [profile.release.package.sift-f2-tier]
-opt-level = "s"
-[profile.release.package.sift-f2-compact]
 opt-level = "s"
 [profile.release.package.sift-f2-fsm]
 opt-level = "s"
@@ -276,11 +272,7 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.sift-f2-wire]
 opt-level = "s"
-[profile.release.package.sift-shred]
-opt-level = "s"
 [profile.release.package.sift-sketches]
-opt-level = "s"
-[profile.release.package.sift-f2-cube]
 opt-level = "s"
 [profile.release.package.sift-shm]
 opt-level = "s"

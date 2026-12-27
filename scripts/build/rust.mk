@@ -50,7 +50,7 @@ SIFT_RS_SRCS := $(SIFT_RUST_DIR)/Cargo.toml $(SIFT_RUST_DIR)/Cargo.lock $(wildca
 
 $(SIFT_RS_FLAGS_STAMP): FORCE
 	@mkdir -p $(@D)
-	@printf '%s\n%s\n' '$(strip $(SIFT_CARGO_FEATURES))' '$(SIFT_RUSTFLAGS) $(RUSTFLAGS)' > $@.new
+	@printf '%s\n%s\n%s\n%s\n' '$(strip $(SIFT_CARGO_FEATURES))' '$(SIFT_RUSTFLAGS) $(RUSTFLAGS)' '$(RUSTC_WORKSPACE_WRAPPER)' '$(RUSTC_SANCOV)' > $@.new
 	@cmp -s $@.new $@ || mv $@.new $@
 	@rm -f $@.new
 

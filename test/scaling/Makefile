@@ -3,6 +3,8 @@
 include ../common/rules.mk
 OUT     ?= /tmp/sift-scaling-c$(if $(SAN),-san)
 SIFT_TESTING := 1
+CARGO_TARGET_DIR := $(OUT)/cargo
+SIFT_RS_PREBUILT :=
 $(eval $(call sift_rs_harness,$(OUT),host-pg))
 $(eval $(call sift_host_pg_archive,$(OUT),$(OUT)/pg))
 # a build of one use, inside the scratch of a CI job: no incremental state

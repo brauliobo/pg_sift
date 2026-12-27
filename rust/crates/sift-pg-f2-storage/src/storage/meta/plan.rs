@@ -2,7 +2,7 @@ use crate::f2::manifest::core_io::sift_rs_f2_meta_seal;
 use crate::f2::storage::abi::base::{
     CRelFileLocator, SIFT_PAGE_PAYLOAD, pg_alloc, sift_f2d_rel_locator,
 };
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::HostRel;
@@ -96,6 +96,7 @@ impl MetaPlanCache {
     }
 }
 thread_local! {
+    static META_PLAN_DEPTH: Cell<c_int> = const { Cell::new(0) };
     static META_PLAN: RefCell<MetaPlanCache> = RefCell::new(MetaPlanCache::new());
 }
 use crate::f2::manifest::mf::rt_read::sift_struct_read_active;
@@ -224,7 +225,10 @@ unsafe fn with_meta_plan_slot(
     skip_struct_read: bool,
     f: impl FnOnce(&MetaPlanSlot) -> bool,
 ) -> bool {
-    if locator.is_null() || (skip_struct_read && sift_f2d_struct_read_active()) {
+    if locator.is_null()
+        || META_PLAN_DEPTH.with(Cell::get) <= 0
+        || (skip_struct_read && sift_f2d_struct_read_active())
+    {
         return false;
     }
     let loc = unsafe { *locator };
@@ -298,6 +302,7 @@ pub extern "C" fn sift_meta_plan_cache_begin_glob(glob: *const c_void) {
             }
         }
         cache.depth += 1;
+        META_PLAN_DEPTH.with(|d| d.set(cache.depth));
     });
 }
 pub extern "C" fn sift_meta_plan_cache_end_glob(keep_for_glob: bool) {
@@ -311,6 +316,7 @@ pub extern "C" fn sift_meta_plan_cache_end_glob(keep_for_glob: bool) {
                 cache.glob = 0;
             }
         }
+        META_PLAN_DEPTH.with(|d| d.set(cache.depth));
     });
 }
 pub extern "C" fn sift_meta_plan_cache_begin() {
