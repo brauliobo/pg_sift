@@ -1,7 +1,6 @@
 //! Rust orchestration for Format 1 DV settle/fold/rekey and net preagg sidecar maintenance
 //! (`maint/{dvfold,net}.c`).
 
-use crate::guard::host_try;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::seg_core::cseg_close_impl;
 use crate::seg::seg_core::cseg_live_impl;
