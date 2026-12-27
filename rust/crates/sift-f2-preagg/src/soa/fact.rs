@@ -660,7 +660,9 @@ pub(crate) fn unpack_fact_columns_flat(
     let fcnt: &[u64] = if alias_rows {
         rows
     } else {
-        fcnt_owned.resize(n, 0);
+        if fcnt_owned.len() < n {
+            fcnt_owned.resize(n, 0);
+        }
         if !get_sub_vec(&mut sp, n, false, &mut fcnt_owned[..n]) {
             scratch.fcnt = fcnt_owned;
             return Err(corrupt("invalid fact_count subvec"));

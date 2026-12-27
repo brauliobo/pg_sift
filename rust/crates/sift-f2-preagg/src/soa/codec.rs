@@ -253,6 +253,15 @@ pub(crate) fn get_bitmap_counted(sp: &mut Span<'_>, n: usize, flags: &mut [u8]) 
     }
     let nbytes = n.div_ceil(8);
     let src = sp.take(nbytes)?;
+    if n <= 64 {
+        let mut np = 0usize;
+        for (i, slot) in flags[..n].iter_mut().enumerate() {
+            let f = (src[i >> 3] >> (i & 7)) & 1;
+            *slot = f;
+            np += usize::from(f);
+        }
+        return Some(np);
+    }
     let n_vec = n & !63usize;
     let mut done = 0usize;
     let mut np = 0usize;

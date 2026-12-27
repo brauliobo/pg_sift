@@ -284,42 +284,57 @@ unsafe fn cells_merge_chunk(
             };
             let agg_off = *g_ref.off.add(j) as usize;
             let call = &*a;
-            enum FastMerge {
-                Count,
-                CountDistinct,
-                Acc(sift_agg_vexpr::group::AccOp, u8),
-                Fallback,
-            }
-            let fast = match call.kind {
-                SAGG_COUNT | SAGG_COUNT_STAR => FastMerge::Count,
-                SAGG_COUNT_DISTINCT => FastMerge::CountDistinct,
-                k if is_gen_kind(k) || is_ext_call(k, call.arg.typid) => FastMerge::Fallback,
-                k => FastMerge::Acc(
-                    classify_acc_op(k, call.arg.typid, call.arg.derive, agg_exact_float()),
-                    nan_mask(agg_nan_op_index(k, call.arg.typid)),
-                ),
+            let dst_for = |k: usize| -> *mut CAggAcc {
+                if plain_mode {
+                    plain.add(j)
+                } else {
+                    sift_r3_agg_set_ext(set, g_ref.slots[k])
+                        .add(agg_off)
+                        .cast::<CAggAcc>()
+                }
             };
-            for k in 0..(count as usize) {
-                let r = g_ref.sel[k] as usize;
-                if ((*take.add(r >> 6) >> (r & 63)) & 1) != 0 {
-                    let dst = if plain_mode {
-                        plain.add(j)
-                    } else {
-                        sift_r3_agg_set_ext(set, g_ref.slots[k])
-                            .add(agg_off)
-                            .cast::<CAggAcc>()
-                    };
-                    let src = acc.add(r * naggs + j);
-                    match fast {
-                        FastMerge::Count => {
+            match call.kind {
+                SAGG_COUNT | SAGG_COUNT_STAR => {
+                    for k in 0..(count as usize) {
+                        let r = g_ref.sel[k] as usize;
+                        if ((*take.add(r >> 6) >> (r & 63)) & 1) != 0 {
+                            let dst = dst_for(k);
+                            let src = acc.add(r * naggs + j);
                             (*dst).n += (*src).n;
                             (*dst).aux += (*src).aux;
                         }
-                        FastMerge::CountDistinct => {
+                    }
+                }
+                SAGG_COUNT_DISTINCT => {
+                    for k in 0..(count as usize) {
+                        let r = g_ref.sel[k] as usize;
+                        if ((*take.add(r >> 6) >> (r & 63)) & 1) != 0 {
+                            let dst = dst_for(k);
+                            let src = acc.add(r * naggs + j);
                             (*dst).v0 = (*dst).v0.wrapping_add((*src).v0);
                             (*dst).aux |= (*src).aux;
                         }
-                        FastMerge::Acc(op, nmask) => {
+                    }
+                }
+                k if is_gen_kind(k) || is_ext_call(k, call.arg.typid) => {
+                    for k in 0..(count as usize) {
+                        let r = g_ref.sel[k] as usize;
+                        if ((*take.add(r >> 6) >> (r & 63)) & 1) != 0 {
+                            let dst = dst_for(k);
+                            let src = acc.add(r * naggs + j);
+                            crate::try_status!(sift_r3_cells_merge_acc(g, a, dst, src, err));
+                        }
+                    }
+                }
+                kind => {
+                    let op =
+                        classify_acc_op(kind, call.arg.typid, call.arg.derive, agg_exact_float());
+                    let nmask = nan_mask(agg_nan_op_index(kind, call.arg.typid));
+                    for k in 0..(count as usize) {
+                        let r = g_ref.sel[k] as usize;
+                        if ((*take.add(r >> 6) >> (r & 63)) & 1) != 0 {
+                            let dst = dst_for(k);
+                            let src = acc.add(r * naggs + j);
                             let mut dv = Acc {
                                 n: (*dst).n,
                                 v0: (*dst).v0,
@@ -340,9 +355,6 @@ unsafe fn cells_merge_chunk(
                             } else {
                                 crate::try_status!(sift_r3_cells_merge_acc(g, a, dst, src, err));
                             }
-                        }
-                        FastMerge::Fallback => {
-                            crate::try_status!(sift_r3_cells_merge_acc(g, a, dst, src, err));
                         }
                     }
                 }
