@@ -218,9 +218,6 @@ sift_ca_join(bool *flag0, bool *flag1, bool *flag2, bool *flag3, bool *flag4, vo
 				   : IsA(p, WindowAgg) ? 2U
 				   : IsA(p, Sort)	   ? 3U
 				   : IsA(p, Memoize)   ? 4U
-				   : IsA(p, CustomScan) &&
-						 ((const CustomScan *)p)->methods == &sift_agg_scope_union_semi_probe_methods
-					   ? 5U
 									   : 0U,
 		 (*index0) = 0,
 		 (*index1) = (IsA(p, HashJoin) || IsA(p, MergeJoin) || IsA(p, NestLoop))

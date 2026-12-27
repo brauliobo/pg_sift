@@ -109,6 +109,113 @@ pub unsafe fn crc32c_update_sse42(crc: u32, data: &[u8]) -> u32 {
     unsafe { crc32c_update_sse42_long(crc, data) }
 }
 
+/// 3-lane CRC32C hash core using inline SSE4.2 `_mm_crc32_u64` instructions.
+///
+/// # Safety
+/// Caller must ensure SSE4.2 is supported on the current CPU.
+#[inline]
+#[target_feature(enable = "sse4.2")]
+pub unsafe fn agg_hash_core_sse42(w0: u64, mut r: &[u8], total: u32) -> u64 {
+    use core::arch::x86_64::_mm_crc32_u64;
+    const HASH_S0: u64 = 0x9E37_79B9;
+    const HASH_S1: u64 = 0x85EB_CA6B;
+    const HASH_S2: u64 = 0xC2B2_AE35;
+    #[inline(always)]
+    fn word_at(bytes: &[u8]) -> u64 {
+        let n = bytes.len();
+        if n >= 8 {
+            // SAFETY: `n >= 8` guarantees 8 readable bytes.
+            return u64::from_le(unsafe { bytes.as_ptr().cast::<u64>().read_unaligned() });
+        }
+        let mut buf = [0u8; 8];
+        buf[..n].copy_from_slice(bytes);
+        u64::from_le_bytes(buf)
+    }
+    let mut c0 = _mm_crc32_u64(HASH_S0, w0);
+    let mut c1 = HASH_S1;
+    let mut c2 = HASH_S2;
+    while r.len() >= 24 {
+        // SAFETY: `r.len() >= 24` guarantees three 8-byte words.
+        let p = r.as_ptr();
+        let (a, b, c) = unsafe {
+            (
+                u64::from_le(p.cast::<u64>().read_unaligned()),
+                u64::from_le(p.add(8).cast::<u64>().read_unaligned()),
+                u64::from_le(p.add(16).cast::<u64>().read_unaligned()),
+            )
+        };
+        c1 = _mm_crc32_u64(c1, a);
+        c2 = _mm_crc32_u64(c2, b);
+        c0 = _mm_crc32_u64(c0, c);
+        r = &r[24..];
+    }
+    if !r.is_empty() {
+        c1 = _mm_crc32_u64(c1, word_at(r));
+    }
+    if r.len() > 8 {
+        c2 = _mm_crc32_u64(c2, word_at(&r[8..]));
+    }
+    if r.len() > 16 {
+        c0 = _mm_crc32_u64(c0, word_at(&r[16..]));
+    }
+    let x = ((c1 << 32) | (c0 & 0xFFFF_FFFF))
+        ^ c2.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ u64::from(total);
+    let mut h = x ^ (x >> 30);
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^ (h >> 31)
+}
+
+/// Batched 3-lane CRC32C wide-key hashing using inline SSE4.2 `_mm_crc32_u64` instructions.
+///
+/// # Safety
+/// Caller must ensure SSE4.2 is supported and `off`, `len`, `nulls`, `hash` cover `n` elements
+/// with every `(off[k], len[k])` in bounds of `buf`.
+#[inline(never)]
+#[target_feature(enable = "sse4.2")]
+pub unsafe fn wide_batch_hash_sse42(
+    buf: *const u8,
+    off: *const u32,
+    len: *const u32,
+    nulls: *const u64,
+    hash: *mut u64,
+    n: usize,
+) {
+    #[inline(always)]
+    fn mix64(x: u64) -> u64 {
+        let mut h = x ^ (x >> 30);
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 27;
+        h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+        h ^ (h >> 31)
+    }
+    // SAFETY: caller guarantees pointer bounds and SSE4.2 support.
+    unsafe {
+        for k in 0..n {
+            let start = *off.add(k) as usize;
+            let total = *len.add(k);
+            let l = total as usize;
+            let p = buf.add(start);
+            let w0 = if l >= 8 {
+                u64::from_le(p.cast::<u64>().read_unaligned())
+            } else {
+                let mut tmp = [0u8; 8];
+                core::ptr::copy_nonoverlapping(p, tmp.as_mut_ptr(), l);
+                u64::from_le_bytes(tmp)
+            };
+            let rest = if l > 8 {
+                core::slice::from_raw_parts(p.add(8), l - 8)
+            } else {
+                &[]
+            };
+            let h = agg_hash_core_sse42(w0, rest, total);
+            *hash.add(k) = mix64(h ^ *nulls.add(k));
+        }
+    }
+}
+
 /// The `lt` and `eq` words of 64 rows compared `L` at a time.
 #[inline(always)]
 fn lt_eq_words<T, const L: usize>(

@@ -9,7 +9,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::comp_exec::STWO_AGG_BIN_COUNT;
 
 use crate::common::{err_failed, finish_out, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
-use crate::map::cohort_kmap::two_preagg_cell_passes;
+use crate::map::cohort_kmap::two_preagg_filter_cells;
 use crate::preagg::dist::{
     sift_agg_preagg_dist3_cells_ok, sift_agg_preagg_elem_cal_ok, sift_agg_preagg_elem_post_vis_ok,
     sift_agg_preagg_elem_verify_cells,
@@ -21,8 +21,7 @@ use crate::preagg::elem_month::{
 use crate::two::core::abi::{
     CTwoPreaggCtx, TWO_DERIVED_BATCH_CD, TWO_GDESC_HAS_PREAGG, TWO_MAX_AGGS, TWO_PAG_WIRE_SOA,
     TWO_PPASS_FULL, TWO_PPASS_NONE, TWO_PREAGG_DEAD_MAX, TWO_PREAGG_GRANULE, TWO_SEC_DERIVED_LIST,
-    dead_baked, gran_nulls_all_have, gran_nulls_none_have_mask, pag_group, reads_for_aggs,
-    stored_slot,
+    dead_baked, gran_nulls_all_have, gran_nulls_none_have_mask, reads_for_aggs, stored_slot,
 };
 use crate::two::core::comp::{
     two_preagg_entity_gran_ok, two_preagg_pair_gran_ok, two_preagg_pair_note_gran,
@@ -429,17 +428,15 @@ unsafe fn two_preagg_try_cube(
                                 .cast::<u32>();
                             }
                             if !err_failed(err) {
-                                let cdr = &*cd;
-                                for c in 0..gran.ncells {
-                                    let grp_p = pag_group(cdr, gran.cells, c);
-                                    let ok = (*grp_p).row_count != 0
-                                        && two_preagg_cell_passes(ctx, o, cd, grp_p);
-                                    *pass.add(c as usize) = ok;
-                                    if ok {
-                                        *sel.add(nsel as usize) = c;
-                                        nsel += 1;
-                                    }
-                                }
+                                nsel = two_preagg_filter_cells(
+                                    ctx,
+                                    o,
+                                    cd,
+                                    gran.cells,
+                                    gran.ncells,
+                                    pass,
+                                    sel,
+                                );
                             }
                         }
                         if !err_failed(err) {

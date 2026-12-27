@@ -320,7 +320,9 @@ unsafe fn probe_memo<const N: usize, const W: usize>(
             word: [[0; W]; N],
             nulls: 0,
         };
-        let mut memo = [None; PROBE_MEMO_SLOTS];
+        let mut used = [0u64; PROBE_MEMO_SLOTS / 64];
+        let mut memo =
+            [core::mem::MaybeUninit::<(ProbeMemoKey<N, W>, u32)>::uninit(); PROBE_MEMO_SLOTS];
         let mut cells = [ProbeCell::default(); N];
         let mut hits = 0u32;
 
@@ -340,14 +342,23 @@ unsafe fn probe_memo<const N: usize, const W: usize>(
                 }
             }
             let slot = (star_mix64(hash) as usize) & (PROBE_MEMO_SLOTS - 1);
-            let m = match &memo[slot] {
-                Some((cached, row)) if key.matches(cached) => *row,
-                _ => {
+            let widx = slot >> 6;
+            let bit = 1u64 << (slot & 63);
+            let m = if (used[widx] & bit) != 0 {
+                let (cached, row) = memo[slot].assume_init_ref();
+                if key.matches(cached) {
+                    *row
+                } else {
                     let row =
                         key_slot(d, p, r, &mut cells).map_or(0, |sl| slot_first(d, sl, &cells));
-                    memo[slot] = Some((key, row));
+                    memo[slot].write((key, row));
                     row
                 }
+            } else {
+                let row = key_slot(d, p, r, &mut cells).map_or(0, |sl| slot_first(d, sl, &cells));
+                memo[slot].write((key, row));
+                used[widx] |= bit;
+                row
             };
 
             *match_out.add(r as usize) = m;

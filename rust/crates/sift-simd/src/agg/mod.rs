@@ -12,10 +12,11 @@ mod x86;
 pub use neon::{crc32c_update_neon, ht_match16_neon, ht_next_occupied_neon};
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub use x86::{
-    cmp_f64_avx2, cmp_f64_avx512, cmp_i32_avx2, cmp_i32_avx512, cmp_i64_avx2, cmp_i64_avx512,
-    crc32c_update_sse42, hash_i64_avx2, hash_i64_avx512, ht_match16_avx2, ht_next_occupied_avx2,
-    ht_next_occupied_avx512, in_set_i64_avx2, in_set_i64_avx512, minmax_f64_avx2, minmax_i64_avx2,
-    minmax_i64_avx512, sum_f64_avx2, sum_f64_avx512, sum_i64_avx2, sum_i64_avx512,
+    agg_hash_core_sse42, cmp_f64_avx2, cmp_f64_avx512, cmp_i32_avx2, cmp_i32_avx512, cmp_i64_avx2,
+    cmp_i64_avx512, crc32c_update_sse42, hash_i64_avx2, hash_i64_avx512, ht_match16_avx2,
+    ht_next_occupied_avx2, ht_next_occupied_avx512, in_set_i64_avx2, in_set_i64_avx512,
+    minmax_f64_avx2, minmax_i64_avx2, minmax_i64_avx512, sum_f64_avx2, sum_f64_avx512,
+    sum_i64_avx2, sum_i64_avx512, wide_batch_hash_sse42,
 };
 
 /// Predicate comparison operator mirroring `SiftCmpOp` in `src/agg/vec.h`.
@@ -798,6 +799,40 @@ pub fn crc32c_update(crc: u32, data: &[u8]) -> u32 {
 #[inline]
 pub fn crc32c(data: &[u8]) -> u32 {
     !crc32c_update(!0u32, data)
+}
+
+#[inline(always)]
+pub fn agg_hash_core_hw(w0: u64, r: &[u8], total: u32) -> Option<u64> {
+    #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+    if crate::cpu::cpu_state().use_sse42() {
+        // SAFETY: `use_sse42()` verified SSE4.2 support.
+        return Some(unsafe { agg_hash_core_sse42(w0, r, total) });
+    }
+    let _ = (w0, r, total);
+    None
+}
+
+/// Hashes `n` wide keys in one SSE4.2 dispatch when supported; returns `false` on scalar fallback.
+///
+/// # Safety
+/// `off`, `len`, `nulls`, `hash` must cover `n` elements with `(off[k], len[k])` in bounds of `buf`.
+#[inline(always)]
+pub unsafe fn wide_batch_hash_hw(
+    buf: *const u8,
+    off: *const u32,
+    len: *const u32,
+    nulls: *const u64,
+    hash: *mut u64,
+    n: usize,
+) -> bool {
+    #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+    if crate::cpu::cpu_state().use_sse42() {
+        // SAFETY: `use_sse42()` verified SSE4.2 support and caller guarantees buffer bounds.
+        unsafe { wide_batch_hash_sse42(buf, off, len, nulls, hash, n) };
+        return true;
+    }
+    let _ = (buf, off, len, nulls, hash, n);
+    false
 }
 
 pub fn ht_match16(ctrl: &[u8; 16], byte: u8) -> u32 {

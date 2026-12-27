@@ -541,6 +541,6 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
 }
 
 mod rollup;
-pub(crate) use rollup::{two_preagg_cell_passes, two_preagg_pair_verify_null_sub};
+pub(crate) use rollup::{two_preagg_filter_cells, two_preagg_pair_verify_null_sub};
 
 // ---- Retained source.c FFI exports (still called by src/col/f2/agg/source.c) ----

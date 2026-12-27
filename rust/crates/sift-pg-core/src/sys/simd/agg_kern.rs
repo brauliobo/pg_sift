@@ -320,9 +320,13 @@ pub(crate) fn sv_eq(a: &SiftStrView, b: &SiftStrView) -> bool {
 
 #[inline(always)]
 fn word_at(bytes: &[u8]) -> u64 {
+    let n = bytes.len();
+    if n >= 8 {
+        // SAFETY: `n >= 8` guarantees 8 readable bytes.
+        return u64::from_le(unsafe { bytes.as_ptr().cast::<u64>().read_unaligned() });
+    }
     let mut buf = [0u8; 8];
-    let n = bytes.len().min(8);
-    buf[..n].copy_from_slice(&bytes[..n]);
+    buf[..n].copy_from_slice(bytes);
     u64::from_le_bytes(buf)
 }
 
@@ -337,6 +341,9 @@ pub fn agg_hash_bytes(bytes: &[u8]) -> u64 {
 
 #[inline(always)]
 pub fn agg_hash_core(w0: u64, mut r: &[u8], total: u32) -> u64 {
+    if let Some(h) = sift_simd::agg::agg_hash_core_hw(w0, r, total) {
+        return h;
+    }
     const HASH_S0: u32 = 0x9E37_79B9;
     const HASH_S1: u32 = 0x85EB_CA6B;
     const HASH_S2: u32 = 0xC2B2_AE35;

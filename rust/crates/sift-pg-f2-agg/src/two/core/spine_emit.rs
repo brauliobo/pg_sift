@@ -250,31 +250,29 @@ unsafe fn eval_two_jexpr(
     isnull: &mut bool,
     err: *mut SiftErrBuf,
 ) -> u64 {
-    let nin = ctx.sp.jexpr[jidx].nin.max(0) as usize;
+    let nin = (ctx.sp.jexpr[jidx].nin.max(0) as usize).min(TWO_MAX_COLS);
     let pg = ctx.sp.jexpr[jidx].pg;
-    let mut in_v = [CSiftVec {
-        data: ptr::null_mut(),
-        valid: ptr::null_mut(),
-        len: 0,
-        r#type: 0,
-        all_valid: false,
-        dense: true,
-        typbyval: false,
-        typlen: 0,
-        typid: 0,
-        ..unsafe { core::mem::zeroed() }
-    }; TWO_MAX_COLS];
-    let mut in_p = [ptr::null::<CSiftVec>(); TWO_MAX_COLS];
-    let mut valid = [[0u64; 1]; TWO_MAX_COLS];
-    let mut buf = [CTwoKeyValue::default(); TWO_MAX_COLS];
-    // SAFETY: `ctx.u->pipe` and `ctx.pb` are valid.
+    let mut in_v = [core::mem::MaybeUninit::<CSiftVec>::uninit(); TWO_MAX_COLS];
+    let mut in_p = [core::mem::MaybeUninit::<*const CSiftVec>::uninit(); TWO_MAX_COLS];
+    let mut valid = [core::mem::MaybeUninit::<[u64; 1]>::uninit(); TWO_MAX_COLS];
+    let mut buf = [core::mem::MaybeUninit::<CTwoKeyValue>::uninit(); TWO_MAX_COLS];
+    // SAFETY: `ctx.u->pipe` and `ctx.pb` are valid; only `0..nin` elements are accessed by `sift_f2pg_two_eval_expr`.
     unsafe {
         for c in 0..nin {
-            in_v[c].data = (&raw mut buf[c]).cast::<c_void>();
-            in_v[c].valid = valid[c].as_mut_ptr();
-            in_v[c].len = 1;
-            in_v[c].dense = true;
-            in_v[c].r#type = sift_agg_vec_type_of(ctx.sp.jexpr[jidx].in_typid[c]);
+            valid[c].write([0u64]);
+            buf[c].write(CTwoKeyValue::default());
+            let vp = in_v[c].write(CSiftVec {
+                data: buf[c].as_mut_ptr().cast::<c_void>(),
+                valid: valid[c].as_mut_ptr().cast::<u64>(),
+                len: 1,
+                r#type: sift_agg_vec_type_of(ctx.sp.jexpr[jidx].in_typid[c]),
+                all_valid: false,
+                dense: true,
+                typbyval: false,
+                typlen: 0,
+                typid: 0,
+                ..core::mem::zeroed()
+            });
             let dim = ctx.sp.jexpr[jidx].in_dim[c];
             let idx = ctx.sp.jexpr[jidx].in_idx[c];
             if dim < 0 {
@@ -286,20 +284,14 @@ unsafe fn eval_two_jexpr(
                     ctx.pb.jattr_dim[a],
                     ctx.pb.jattr_zleaf[a],
                     ctx.pb.jattr_zones[a],
-                    &raw mut in_v[c],
+                    vp,
                     0,
                 );
             } else {
                 let du = dim as usize;
-                sift_two_put_payload(
-                    (*(*ctx.u).pipe).dim[du],
-                    ctx.lookup_row[du],
-                    idx,
-                    &raw mut in_v[c],
-                    0,
-                );
+                sift_two_put_payload((*(*ctx.u).pipe).dim[du], ctx.lookup_row[du], idx, vp, 0);
             }
-            in_p[c] = &raw const in_v[c];
+            in_p[c].write(vp);
         }
         sift_f2pg_two_eval_expr(
             ctx,
@@ -307,7 +299,7 @@ unsafe fn eval_two_jexpr(
             0,
             ptr::null_mut(),
             pg,
-            in_p.as_ptr(),
+            in_p.as_ptr().cast::<*const CSiftVec>(),
             isnull,
             cx,
             put_vec,

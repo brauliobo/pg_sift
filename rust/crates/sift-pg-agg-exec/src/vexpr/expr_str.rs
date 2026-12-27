@@ -123,19 +123,20 @@ pub unsafe extern "C" fn sift_vx_strview(p: *const u8, len: u32) -> CSiftStrView
     }
     let l = len as usize;
     // SAFETY: caller guarantees `p` is valid for `l` readable bytes.
-    let bytes = unsafe { opt_slice(p, l) };
-    let pfx_len = l.min(4);
-    v.prefix[..pfx_len].copy_from_slice(&bytes[..pfx_len]);
-    if l <= STRVIEW_INLINE_MAX {
-        let mut tail = [0u8; 8];
-        if l > 4 {
-            tail[..(l - 4)].copy_from_slice(&bytes[4..l]);
+    unsafe {
+        let pfx_len = l.min(4);
+        ptr::copy_nonoverlapping(p, v.prefix.as_mut_ptr(), pfx_len);
+        if l <= STRVIEW_INLINE_MAX {
+            let mut tail = [0u8; 8];
+            if l > 4 {
+                ptr::copy_nonoverlapping(p.add(4), tail.as_mut_ptr(), l - 4);
+            }
+            v.u = CSiftStrViewTail { tail };
+        } else {
+            v.u = CSiftStrViewTail {
+                ptr: p.cast::<c_char>(),
+            };
         }
-        v.u = CSiftStrViewTail { tail };
-    } else {
-        v.u = CSiftStrViewTail {
-            ptr: p.cast::<c_char>(),
-        };
     }
     v
 }

@@ -205,7 +205,7 @@ impl StreamOuterBatchState {
         true
     }
 
-    fn group_index(&mut self, vals: &[i64; SIFT_AGG_MAX_KEYS], valid: u32) -> Option<usize> {
+    fn group_index(&mut self, vals: &[i64], valid: u32) -> Option<usize> {
         let nkeys = self.meta.outer_nkeys as usize;
         let naggs = self.meta.outer_naggs as usize;
         let hash = outer_key_hash_words(nkeys, vals, valid);
@@ -226,8 +226,10 @@ impl StreamOuterBatchState {
             at = (hash as usize) & mask;
         }
         let i = self.groups.len();
+        let mut key = [0i64; SIFT_AGG_MAX_KEYS];
+        key[..nkeys].copy_from_slice(&vals[..nkeys]);
         self.groups.push(StreamOuterGroup {
-            key: *vals,
+            key,
             key_valid: valid,
             hash,
             last: [0; STREAM_OUTER_AGGS],
@@ -308,9 +310,14 @@ impl StreamOuterBatchState {
                 self.spine_matched[sr >> 6] |= 1u64 << (sr & 63);
             }
 
+            let nkeys = self.meta.outer_nkeys as usize;
             let naggs = self.meta.outer_naggs as usize;
             let a = usize::from(arm_idx);
-            let mut okey = self.const_word[a];
+            let mut okey_buf = [core::mem::MaybeUninit::<i64>::uninit(); SIFT_AGG_MAX_KEYS];
+            for k in 0..nkeys {
+                okey_buf[k].write(self.const_word[a][k]);
+            }
+            let okey = core::slice::from_raw_parts_mut(okey_buf.as_mut_ptr().cast::<i64>(), nkeys);
             let mut ovalid = self.const_valid[a];
             let mut dynamic = self.dynamic_keys[a];
             while dynamic != 0 {
@@ -340,7 +347,7 @@ impl StreamOuterBatchState {
                 }
             }
 
-            let Some(mut group) = self.group_index(&okey, ovalid) else {
+            let Some(mut group) = self.group_index(okey, ovalid) else {
                 self.full = true;
                 return;
             };
@@ -374,7 +381,7 @@ impl StreamOuterBatchState {
                     self.full = true;
                     return;
                 }
-                let Some(ng) = self.group_index(&okey, ovalid) else {
+                let Some(ng) = self.group_index(okey, ovalid) else {
                     self.full = true;
                     return;
                 };

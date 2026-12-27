@@ -141,34 +141,27 @@ pub(super) unsafe extern "C" fn two_batch_gone(arg: *mut c_void) {
     }
 }
 
-fn fill_two_agg_descs(
-    ctx: &CTwoPreaggCtx,
-    pb: Option<&CTwoPartBind>,
-    out: &mut [TwoAggDesc; TWO_MAX_AGGS],
-) -> usize {
-    // SAFETY: `ctx.outer_spec`, `ctx.plan`, and optional `ctx.ext` are valid.
+#[inline(always)]
+unsafe fn two_agg_desc_at(ctx: &CTwoPreaggCtx, pb: Option<&CTwoPartBind>, j: usize) -> TwoAggDesc {
+    // SAFETY: `ctx.outer_spec`, `ctx.plan`, and optional `ctx.ext` are valid for `j`.
     unsafe {
-        let na = (*ctx.outer_spec).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
         let pl = &*ctx.plan;
-        for j in 0..na {
-            let am = &pl.agg[j];
-            let oa = &*(*ctx.outer_spec).agg.add(j);
-            out[j] = TwoAggDesc {
-                src: am.src as u8,
-                outer_kind: oa.kind,
-                arg_cls: agg_class(oa.arg.typid),
-                ecol: am.ecol,
-                meas: pb.map_or(-1, |p| p.meas[j]),
-                fclause: if ctx.ext.is_null() {
-                    0
-                } else {
-                    (*ctx.ext).agg_fclause[j]
-                },
-                bin_mask: pb.map_or(0, |p| p.bin_mask[j]),
-                rewrite_dist_id: ((pl.rewrite_dist_id >> (j as u32)) & 1) != 0,
-            };
+        let am = &pl.agg[j];
+        let oa = &*(*ctx.outer_spec).agg.add(j);
+        TwoAggDesc {
+            src: am.src as u8,
+            outer_kind: oa.kind,
+            arg_cls: agg_class(oa.arg.typid),
+            ecol: am.ecol,
+            meas: pb.map_or(-1, |p| p.meas[j]),
+            fclause: if ctx.ext.is_null() {
+                0
+            } else {
+                (*ctx.ext).agg_fclause[j]
+            },
+            bin_mask: pb.map_or(0, |p| p.bin_mask[j]),
+            rewrite_dist_id: ((pl.rewrite_dist_id >> (j as u32)) & 1) != 0,
         }
-        na
     }
 }
 
@@ -185,19 +178,9 @@ pub(crate) unsafe fn two_preagg_cell_accs(
     if cd.is_null() || grp.is_null() || out.is_null() {
         return false;
     }
-    let mut descs = [TwoAggDesc {
-        src: 0,
-        outer_kind: 0,
-        arg_cls: 0,
-        ecol: 0,
-        meas: -1,
-        fclause: 0,
-        bin_mask: 0,
-        rewrite_dist_id: false,
-    }; TWO_MAX_AGGS];
-    let na = fill_two_agg_descs(ctx, Some(pb), &mut descs);
     // SAFETY: `cd`, `grp`, `out`, `ctx.outer_spec` are valid.
     unsafe {
+        let na = (*ctx.outer_spec).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
         let cdr = &*cd;
         let grpr = &*grp;
         let fcnt = two_preagg_cell_fcnt(cdr, pb, grp);
@@ -209,7 +192,8 @@ pub(crate) unsafe fn two_preagg_cell_accs(
                 pag_measure(grp, m)
             }
         };
-        for (j, (desc, acc)) in descs[..na].iter().zip(outs.iter_mut()).enumerate() {
+        for (j, acc) in outs.iter_mut().enumerate() {
+            let desc = two_agg_desc_at(ctx, Some(pb), j);
             *acc = CAggAcc {
                 n: 0,
                 v0: 0,
@@ -290,7 +274,7 @@ pub(crate) unsafe fn two_preagg_cell_accs(
                 v1: acc.v1,
             };
             let zbit = j < 64 && ((zero_mask >> j) & 1) != 0;
-            finalize_two_cell_acc(desc, zbit, &mut ta);
+            finalize_two_cell_acc(&desc, zbit, &mut ta);
             acc.n = ta.n;
             acc.v0 = ta.v0;
             acc.v1 = ta.v1;
@@ -305,37 +289,31 @@ pub(crate) unsafe fn two_preagg_scale_accs(
     mult: u64,
     err: *mut SiftErrBuf,
 ) {
-    let mut descs = [TwoAggDesc {
-        src: 0,
-        outer_kind: 0,
-        arg_cls: 0,
-        ecol: 0,
-        meas: -1,
-        fclause: 0,
-        bin_mask: 0,
-        rewrite_dist_id: false,
-    }; TWO_MAX_AGGS];
-    let na = fill_two_agg_descs(ctx, None, &mut descs);
     // SAFETY: `acc` covers `na` entries.
     unsafe {
+        let na = (*ctx.outer_spec).naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
+        let mut descs = [core::mem::MaybeUninit::<TwoAggDesc>::uninit(); TWO_MAX_AGGS];
+        let mut tvec = [core::mem::MaybeUninit::<TwoAcc>::uninit(); TWO_MAX_AGGS];
         let exact_float = sift_f2pg_two_exact_float();
         let ac = core::slice::from_raw_parts_mut(acc, na);
-        let mut tvec = [TwoAcc { n: 0, v0: 0, v1: 0 }; TWO_MAX_AGGS];
         for j in 0..na {
-            tvec[j] = TwoAcc {
+            descs[j].write(two_agg_desc_at(ctx, None, j));
+            tvec[j].write(TwoAcc {
                 n: ac[j].n,
                 v0: ac[j].v0,
                 v1: ac[j].v1,
-            };
+            });
         }
-        if !scale_two_accs(&descs[..na], &mut tvec[..na], exact_float, mult) {
+        let descs_init = core::slice::from_raw_parts(descs.as_ptr().cast::<TwoAggDesc>(), na);
+        let tvec_init = core::slice::from_raw_parts_mut(tvec.as_mut_ptr().cast::<TwoAcc>(), na);
+        if !scale_two_accs(descs_init, tvec_init, exact_float, mult) {
             sift_f2pg_two_err_op(1, ptr::null(), err);
             return;
         }
         for j in 0..na {
-            ac[j].n = tvec[j].n;
-            ac[j].v0 = tvec[j].v0;
-            ac[j].v1 = tvec[j].v1;
+            ac[j].n = tvec_init[j].n;
+            ac[j].v0 = tvec_init[j].v0;
+            ac[j].v1 = tvec_init[j].v1;
         }
     }
 }

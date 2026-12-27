@@ -12,7 +12,7 @@ use sift_f2_agg::two_preagg::shared_coord::{
 };
 
 use crate::common::err_failed;
-use crate::map::cohort_kmap::two_preagg_cell_passes;
+use crate::map::cohort_kmap::two_preagg_filter_cells;
 use crate::preagg::elem::sift_agg_preagg_range_month_aligned;
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS,
@@ -85,20 +85,18 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
         let nc = gran.ncells as usize;
         let mut pass = vec![false; nc];
         let mut sel = vec![0u32; nc];
-        let mut nsel = 0usize;
-        let cdr = &*cd;
-        for c in 0..gran.ncells {
-            let grp_p = pag_group(cdr, gran.cells, c);
-            let ok = (*grp_p).row_count != 0 && two_preagg_cell_passes(ctx, o, cd, grp_p);
-            pass[c as usize] = ok;
-            if ok {
-                sel[nsel] = c;
-                nsel += 1;
-            }
-        }
+        let nsel = two_preagg_filter_cells(
+            ctx,
+            o,
+            cd,
+            gran.cells,
+            gran.ncells,
+            pass.as_mut_ptr(),
+            sel.as_mut_ptr(),
+        );
         let s = Box::into_raw(Box::new(TwoSharedSel {
             refs: 1,
-            nsel: nsel as u32,
+            nsel,
             pass,
             sel,
         }));

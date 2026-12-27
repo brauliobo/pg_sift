@@ -224,8 +224,13 @@ unsafe fn build_kvecs(
             let data = storage[k * VEC_LEN..][..VEC_LEN]
                 .as_mut_ptr()
                 .cast::<c_void>();
-            let mut codes_seen = [-1i64; 64];
-            let mut views = [CSiftStrView::empty(); 64];
+            let mut codes_seen = [core::mem::MaybeUninit::<i64>::uninit(); 64];
+            let mut views = [core::mem::MaybeUninit::<CSiftStrView>::uninit(); 64];
+            if vt == SVEC_STRVIEW {
+                for slot in &mut codes_seen {
+                    slot.write(-1i64);
+                }
+            }
             for r in 0..n {
                 let gi = gidx.map_or(r, |g| usize::from(g[r]));
                 let group = &groups[gi];
@@ -261,16 +266,16 @@ unsafe fn build_kvecs(
                         let slot = w as usize & (codes_seen.len() - 1);
                         let view = if w < 0 {
                             p.lit_sv[(-w - 1) as usize]
-                        } else if codes_seen[slot] == w {
-                            views[slot]
+                        } else if codes_seen[slot].assume_init() == w {
+                            views[slot].assume_init()
                         } else {
                             let d = sift_agg_genkeys_datum(codes, c_int::from(src), w);
                             let mut ptr = ptr::null();
                             let mut len = 0u32;
                             crate::try_status!(t_pg_detoast_str(d, &mut ptr, &mut len, err));
                             let view = make_str_view(ptr.cast::<u8>(), len);
-                            codes_seen[slot] = w;
-                            views[slot] = view;
+                            codes_seen[slot].write(w);
+                            views[slot].write(view);
                             view
                         };
                         data.cast::<CSiftStrView>().add(r).write(view);

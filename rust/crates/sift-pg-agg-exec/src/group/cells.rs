@@ -8,12 +8,18 @@ use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_agg_vexpr::group_ops::{
+    Acc, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, acc_combine, agg_nan_op_index,
+    classify_acc_op, is_ext_call, is_gen_kind,
+};
 use sift_vec::VEC_LEN;
 
 use crate::abi::agg::CAggAcc;
+use crate::abi::inline::agg_exact_float;
 use crate::abi::vec::CSiftBatchSel;
 use crate::abi::vec::CSiftSaltedHT;
 use crate::common::{agg_kind_distinct, alloc_pg_bytes, ht_bytes, set_err};
+use crate::host::nan_mask;
 use crate::shared::exec_abi_vec::CSiftVec;
 
 use crate::common::aggk;
@@ -277,6 +283,22 @@ unsafe fn cells_merge_chunk(
                 (*bs).mask.as_ptr()
             };
             let agg_off = *g_ref.off.add(j) as usize;
+            let call = &*a;
+            enum FastMerge {
+                Count,
+                CountDistinct,
+                Acc(sift_agg_vexpr::group_ops::AccOp, u8),
+                Fallback,
+            }
+            let fast = match call.kind {
+                SAGG_COUNT | SAGG_COUNT_STAR => FastMerge::Count,
+                SAGG_COUNT_DISTINCT => FastMerge::CountDistinct,
+                k if is_gen_kind(k) || is_ext_call(k, call.arg.typid) => FastMerge::Fallback,
+                k => FastMerge::Acc(
+                    classify_acc_op(k, call.arg.typid, call.arg.derive, agg_exact_float()),
+                    nan_mask(agg_nan_op_index(k, call.arg.typid)),
+                ),
+            };
             for k in 0..(count as usize) {
                 let r = g_ref.sel[k] as usize;
                 if ((*take.add(r >> 6) >> (r & 63)) & 1) != 0 {
@@ -287,13 +309,42 @@ unsafe fn cells_merge_chunk(
                             .add(agg_off)
                             .cast::<CAggAcc>()
                     };
-                    crate::try_status!(sift_r3_cells_merge_acc(
-                        g,
-                        a,
-                        dst,
-                        acc.add(r * naggs + j),
-                        err
-                    ));
+                    let src = acc.add(r * naggs + j);
+                    match fast {
+                        FastMerge::Count => {
+                            (*dst).n += (*src).n;
+                            (*dst).aux += (*src).aux;
+                        }
+                        FastMerge::CountDistinct => {
+                            (*dst).v0 = (*dst).v0.wrapping_add((*src).v0);
+                            (*dst).aux |= (*src).aux;
+                        }
+                        FastMerge::Acc(op, nmask) => {
+                            let mut dv = Acc {
+                                n: (*dst).n,
+                                v0: (*dst).v0,
+                                v1: (*dst).v1,
+                                aux: (*dst).aux,
+                            };
+                            let sv = Acc {
+                                n: (*src).n,
+                                v0: (*src).v0,
+                                v1: (*src).v1,
+                                aux: (*src).aux,
+                            };
+                            if acc_combine(op, nmask, &mut dv, &sv).is_ok() {
+                                (*dst).n = dv.n;
+                                (*dst).v0 = dv.v0;
+                                (*dst).v1 = dv.v1;
+                                (*dst).aux = dv.aux;
+                            } else {
+                                crate::try_status!(sift_r3_cells_merge_acc(g, a, dst, src, err));
+                            }
+                        }
+                        FastMerge::Fallback => {
+                            crate::try_status!(sift_r3_cells_merge_acc(g, a, dst, src, err));
+                        }
+                    }
                 }
             }
         }

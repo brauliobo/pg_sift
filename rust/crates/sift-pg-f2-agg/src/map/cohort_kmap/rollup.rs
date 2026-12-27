@@ -1,6 +1,6 @@
 //! Paired null-substitution rollup verification and cell predicate matching.
 
-use core::ffi::c_int;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_abi::SiftErrBuf;
@@ -13,7 +13,8 @@ use sift_f2_agg::two_preagg::par_reduce::month_in_plan;
 
 use crate::common::err_failed;
 use crate::preagg::core::CSiftPreaggReads;
-use crate::preagg::dist::{sift_agg_preagg_cell_month, sift_agg_preagg_elem_cell_passes};
+use crate::preagg::dist::sift_agg_preagg_cell_month;
+use crate::preagg::dist::verify::elem_cell_passes_inner;
 use crate::preagg::elem::{sift_agg_preagg_find_meas, sift_agg_preagg_mapped_masks_pass};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::elem_where::sift_agg_preagg_elem_where_passes;
@@ -360,15 +361,16 @@ pub(crate) unsafe fn two_preagg_pair_verify_null_sub(
     }
 }
 
-pub(crate) unsafe fn two_preagg_cell_passes(
+#[inline]
+unsafe fn two_preagg_cell_passes(
     ctx: &mut CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
+    npred: c_int,
 ) -> bool {
     // SAFETY: `ctx`, `o`, `cd`, `grp` are valid.
     unsafe {
-        sift_f2pg_two_rstat_inc(5, 1);
         let grpr = &*grp;
         if ctx.mplan.partial {
             let md = ctx.mplan.month_dim;
@@ -380,10 +382,10 @@ pub(crate) unsafe fn two_preagg_cell_passes(
                 return false;
             }
         }
-        if !sift_agg_preagg_elem_cell_passes(
+        if !elem_cell_passes_inner(
             o,
             (*ctx.u).ps.pred,
-            (*ctx.u).ps.npred,
+            npred,
             cd,
             ctx.pb.dict.as_ptr(),
             grp,
@@ -428,5 +430,61 @@ pub(crate) unsafe fn two_preagg_cell_passes(
                 ctx.eev,
                 ctx.eev_cols,
             )
+    }
+}
+
+/// Evaluates all cell predicates for a granule, writing `pass[0..ncells]` and `sel[0..nsel]`,
+/// and returns `nsel` (`two_preagg_filter_cells`).
+///
+/// # Safety
+/// `ctx`, `o`, `cd`, `cells`, `pass`, and `sel` must be valid for `ncells` entries.
+pub(crate) unsafe fn two_preagg_filter_cells(
+    ctx: &mut CTwoPreaggCtx,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    cells: *const c_void,
+    ncells: u32,
+    pass: *mut bool,
+    sel: *mut u32,
+) -> u32 {
+    // SAFETY: caller guarantees valid granule pointers and output buffers of length `ncells`.
+    unsafe {
+        let cdr = &*cd;
+        let ps = &(*ctx.u).ps;
+        let dims = if !o.is_null() && (*o).rows_pass {
+            &[]
+        } else {
+            opt_slice(ctx.pb.eb.pred_dim, ps.npred.max(0) as usize)
+        };
+        let mut checked = 0u64;
+        let mut nsel = 0u32;
+        if let Some(ranges) = crate::preagg::elem::CellRanges::bind(cdr, ps.pred, dims) {
+            for c in 0..ncells {
+                let grp_p = pag_group(cdr, cells, c);
+                let ok = if (*grp_p).row_count != 0 {
+                    checked += 1;
+                    ranges.passes(&*grp_p)
+                        && two_preagg_cell_passes(ctx, o, cd, grp_p, ranges.remaining)
+                } else {
+                    false
+                };
+                *pass.add(c as usize) = ok;
+                if ok {
+                    *sel.add(nsel as usize) = c;
+                    nsel += 1;
+                }
+            }
+        } else {
+            ptr::write_bytes(pass, 0, ncells as usize);
+            for c in 0..ncells {
+                if (*pag_group(cdr, cells, c)).row_count != 0 {
+                    checked += 1;
+                }
+            }
+        }
+        if checked > 0 {
+            sift_f2pg_two_rstat_inc(5, checked);
+        }
+        nsel
     }
 }

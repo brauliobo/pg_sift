@@ -580,7 +580,9 @@ pub fn decode_u64(codec: u8, data: &[u8], n: usize, is_signed: bool, out: &mut [
                 if run == 1 {
                     out[pos] = v;
                 } else {
-                    out[pos..pos + run].fill(v);
+                    for x in &mut out[pos..pos + run] {
+                        *x = v;
+                    }
                 }
                 pos += run;
             }

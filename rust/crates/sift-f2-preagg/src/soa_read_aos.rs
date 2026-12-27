@@ -224,28 +224,6 @@ pub(crate) fn read_five_bins_at(bv: &[u64], np: usize, p: usize) -> [u32; SIFT_P
     ]
 }
 
-#[inline(always)]
-fn write_five_bins_checked(
-    dst: &mut [u8],
-    mut vals: [u32; SIFT_PAG_NBINS],
-    elide_b: Option<usize>,
-    tot: u64,
-) -> bool {
-    if let Some(eb) = elide_b {
-        let sum = u64::from(vals[0])
-            + u64::from(vals[1])
-            + u64::from(vals[2])
-            + u64::from(vals[3])
-            + u64::from(vals[4]);
-        if sum > tot || tot - sum > u64::from(u32::MAX) {
-            return false;
-        }
-        vals[eb] = (tot - sum) as u32;
-    }
-    write_five_bins_le(dst, vals);
-    true
-}
-
 /// Decodes 4 (when `elide_b.is_some()`) or 5 bin sub-vectors into `bv` (`5 * np`) and writes
 /// all 5 `u32` bins per present cell in a single pass over `aos_blk` with hoisted bounds checks.
 #[allow(clippy::too_many_arguments)]
@@ -281,40 +259,78 @@ pub(crate) fn decode_five_bins_flat(
     let (b, rest) = rest.split_at(np);
     let (c, rest) = rest.split_at(np);
     let (d, e) = rest.split_at(np);
-    let mut bins = (0..np).map(|i| {
-        let (a, b, c, d) = (a[i] as u32, b[i] as u32, c[i] as u32, d[i] as u32);
-        match elide_b {
-            Some(0) => [0, a, b, c, d],
-            Some(1) => [a, 0, b, c, d],
-            Some(2) => [a, b, 0, c, d],
-            Some(3) => [a, b, c, 0, d],
-            Some(_) => [a, b, c, d, 0],
-            None => [a, b, c, d, e[i] as u32],
-        }
-    });
+    #[inline(always)]
+    fn write_one(
+        dst: &mut [u8],
+        a: u64,
+        b: u64,
+        c: u64,
+        d: u64,
+        e: u64,
+        elide_b: Option<usize>,
+        tot: u64,
+    ) -> bool {
+        let vals = match elide_b {
+            None => [a as u32, b as u32, c as u32, d as u32, e as u32],
+            Some(eb) => {
+                let sum = a.wrapping_add(b).wrapping_add(c).wrapping_add(d);
+                if sum > tot || tot - sum > u64::from(u32::MAX) {
+                    return false;
+                }
+                let m = (tot - sum) as u32;
+                let (a, b, c, d) = (a as u32, b as u32, c as u32, d as u32);
+                match eb {
+                    0 => [m, a, b, c, d],
+                    1 => [a, m, b, c, d],
+                    2 => [a, b, m, c, d],
+                    3 => [a, b, c, m, d],
+                    _ => [a, b, c, d, m],
+                }
+            }
+        };
+        write_five_bins_le(dst, vals);
+        true
+    }
     let cells = aos_blk.chunks_exact_mut(csize).zip(totals);
     if let Some(pres) = present
         && np < n
     {
+        let mut p = 0usize;
         for ((cell, &total), &flag) in cells.zip(&pres[..n]) {
             if flag != 0 {
-                let Some(vals) = bins.next() else {
+                if p >= np {
                     return false;
-                };
-                if !write_five_bins_checked(
+                }
+                let ev = if elide_b.is_none() { e[p] } else { 0 };
+                if !write_one(
                     &mut cell[bins_off..bins_off + 20],
-                    vals,
+                    a[p],
+                    b[p],
+                    c[p],
+                    d[p],
+                    ev,
                     elide_b,
                     total,
                 ) {
                     return false;
                 }
+                p += 1;
             }
         }
     } else {
         assert!(np == n);
-        for ((cell, &total), vals) in cells.zip(bins) {
-            if !write_five_bins_checked(&mut cell[bins_off..bins_off + 20], vals, elide_b, total) {
+        for (i, (cell, &total)) in cells.enumerate() {
+            let ev = if elide_b.is_none() { e[i] } else { 0 };
+            if !write_one(
+                &mut cell[bins_off..bins_off + 20],
+                a[i],
+                b[i],
+                c[i],
+                d[i],
+                ev,
+                elide_b,
+                total,
+            ) {
                 return false;
             }
         }
@@ -567,9 +583,15 @@ fn decode_block_aos(
     let entries = &entries[..nent];
     let mut verified = [false; SIFT_SOA_MAX_STREAMS];
 
-    scratch.rows.resize(n, 0);
-    scratch.flags.resize(n, 0);
-    scratch.tmp.resize(n, 0);
+    if scratch.rows.len() < n {
+        scratch.rows.resize(n, 0);
+    }
+    if scratch.flags.len() < n {
+        scratch.flags.resize(n, 0);
+    }
+    if scratch.tmp.len() < n {
+        scratch.tmp.resize(n, 0);
+    }
 
     compact_aos::decode_u64_stream_or_zero(
         entries,
@@ -902,30 +924,53 @@ where
         return Err(corrupt("aos buffer shorter than requested"));
     }
 
-    let mut scratch = DecodeScratch::with_capacity(max_blk_cells);
+    const MAX_RETAIN_SCRATCH_ELEMS: usize = 4096;
+    thread_local! {
+        static AOS_SCRATCH: std::cell::RefCell<DecodeScratch> =
+            std::cell::RefCell::new(DecodeScratch::with_capacity(0));
+    }
+    let mut scratch = AOS_SCRATCH.with(|cell| {
+        cell.try_borrow_mut()
+            .map(|mut s| core::mem::replace(&mut *s, DecodeScratch::with_capacity(0)))
+            .unwrap_or_else(|_| DecodeScratch::with_capacity(max_blk_cells))
+    });
     let mut out_pos = 0usize;
     let csize = layout.cell_size;
-    for (b, bm) in metas.iter().enumerate() {
-        if !keep[b] {
-            continue;
+    let res = (|| -> Result<(), SiftError> {
+        for (b, bm) in metas.iter().enumerate() {
+            if !keep[b] {
+                continue;
+            }
+            let n = bm.ncells as usize;
+            let b_start = bm.block_off as usize;
+            let b_end = b_start + bm.block_len as usize;
+            let dst_start = out_pos * csize;
+            let dst_end = dst_start + n * csize;
+            decode_block_aos(
+                cd,
+                &layout,
+                &payload[b_start..b_end],
+                n,
+                spec,
+                &mut aos_buf[dst_start..dst_end],
+                &mut scratch,
+                &mut stats,
+            )?;
+            out_pos += n;
         }
-        let n = bm.ncells as usize;
-        let b_start = bm.block_off as usize;
-        let b_end = b_start + bm.block_len as usize;
-        let dst_start = out_pos * csize;
-        let dst_end = dst_start + n * csize;
-        decode_block_aos(
-            cd,
-            &layout,
-            &payload[b_start..b_end],
-            n,
-            spec,
-            &mut aos_buf[dst_start..dst_end],
-            &mut scratch,
-            &mut stats,
-        )?;
-        out_pos += n;
+        Ok(())
+    })();
+    if scratch.rows.capacity() <= MAX_RETAIN_SCRATCH_ELEMS
+        && scratch.tmp.capacity() <= MAX_RETAIN_SCRATCH_ELEMS * 5
+        && scratch.bm.capacity() <= MAX_RETAIN_SCRATCH_ELEMS
+    {
+        AOS_SCRATCH.with(|cell| {
+            if let Ok(mut slot) = cell.try_borrow_mut() {
+                *slot = scratch;
+            }
+        });
     }
+    res?;
 
     Ok(SoaAosUnpackResult {
         ncells: kept_cells,

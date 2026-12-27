@@ -132,14 +132,6 @@ struct WideKeyMeta {
 }
 
 impl WideKeyMeta {
-    const EMPTY: Self = Self {
-        vtype: 0,
-        all_valid: true,
-        valid: ptr::null(),
-        data: ptr::null(),
-        dict: ptr::null(),
-    };
-
     #[inline(always)]
     fn from_vec(kv: &CSiftVec) -> Self {
         Self {
@@ -528,41 +520,64 @@ pub(crate) unsafe fn wide_batch_build(
         let mut at = 0usize;
         let n_usize = usize::from(n);
         let nk_usize = nk as usize;
-        let mut storage = [WideKeyMeta::EMPTY; SIFT_AGG_MAX_KEYS];
-        let metas = &mut storage[..nk_usize];
+        let mut storage = [core::mem::MaybeUninit::<WideKeyMeta>::uninit(); SIFT_AGG_MAX_KEYS];
         let mut all_fixed = true;
-        for (i, slot) in metas.iter_mut().enumerate() {
+        let mut all_valid = true;
+        for i in 0..nk_usize {
             let kv = &*(*keyvec.add(*kidx.add(i) as usize));
             if kv.r#type == SVEC_DICT32 || kv.r#type == SVEC_STRVIEW {
                 all_fixed = false;
             }
-            *slot = WideKeyMeta::from_vec(kv);
+            if !kv.all_valid {
+                all_valid = false;
+            }
+            storage[i].write(WideKeyMeta::from_vec(kv));
         }
-        let all_valid = metas.iter().all(|m| m.all_valid);
+        let metas = slice::from_raw_parts(storage.as_ptr().cast::<WideKeyMeta>(), nk_usize);
         let pre_need = n_usize.saturating_mul(nk_usize).saturating_mul(8);
         batch_room(b, pre_need)?;
-        let (off_ptr, len_ptr, nulls_ptr) = (b.off, b.len, b.nulls);
+        let (off_ptr, len_ptr, nulls_ptr, hash_ptr) = (b.off, b.len, b.nulls, b.hash);
         let (mut buf, mut cap) = (b.buf, b.cap);
-        for k in 0..n_usize {
-            let r = usize::from(*sel.add(k));
-            let start = at;
-            let mut nulls = 0u64;
-            for (i, m) in metas.iter().enumerate() {
-                if !all_valid && !m.is_valid(r) {
-                    nulls |= 1u64 << i;
-                } else if all_fixed {
+        if all_fixed && all_valid {
+            let row_bytes = nk_usize * 8;
+            for k in 0..n_usize {
+                let r = usize::from(*sel.add(k));
+                let start = at;
+                for m in metas {
                     ptr::write_unaligned(buf.add(at).cast::<i64>(), m.int_at(r));
                     at += 8;
-                } else {
-                    append_meta_key(b, &mut buf, &mut cap, &mut at, m, r)?;
                 }
+                *off_ptr.add(k) = start as u32;
+                *len_ptr.add(k) = row_bytes as u32;
+                *nulls_ptr.add(k) = 0;
             }
-            {
+        } else {
+            for k in 0..n_usize {
+                let r = usize::from(*sel.add(k));
+                let start = at;
+                let mut nulls = 0u64;
+                for (i, m) in metas.iter().enumerate() {
+                    if !all_valid && !m.is_valid(r) {
+                        nulls |= 1u64 << i;
+                    } else if all_fixed {
+                        ptr::write_unaligned(buf.add(at).cast::<i64>(), m.int_at(r));
+                        at += 8;
+                    } else {
+                        append_meta_key(b, &mut buf, &mut cap, &mut at, m, r)?;
+                    }
+                }
                 *off_ptr.add(k) = start as u32;
                 *len_ptr.add(k) = (at - start) as u32;
                 *nulls_ptr.add(k) = nulls;
-                let bytes = slice::from_raw_parts(buf.add(start), at - start);
-                *b.hash.add(k) = hash1(agg_hash_bytes(bytes) ^ nulls);
+            }
+        }
+        if !sift_simd::agg::wide_batch_hash_hw(buf, off_ptr, len_ptr, nulls_ptr, hash_ptr, n_usize)
+        {
+            for k in 0..n_usize {
+                let start = *off_ptr.add(k) as usize;
+                let len = *len_ptr.add(k) as usize;
+                let bytes = slice::from_raw_parts(buf.add(start), len);
+                *hash_ptr.add(k) = hash1(agg_hash_bytes(bytes) ^ *nulls_ptr.add(k));
             }
         }
         Ok(())
