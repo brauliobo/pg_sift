@@ -17,8 +17,6 @@
 
 #define BACKOFF_MAX_MS 3600000
 
-extern bool in_backoff(const SiftMetaPageData *meta);
-
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 int			sift_maintenance_naptime = 100;
 
