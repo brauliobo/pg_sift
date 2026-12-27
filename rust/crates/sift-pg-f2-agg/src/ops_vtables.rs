@@ -39,7 +39,7 @@ pub static sift_f2_order_ops: F2OrderOpsC = F2OrderOpsC {
         as *const c_void,
     scan_rows: crate::scan::fill::scan::morsel::sift_agg_scan_rows as *const c_void,
     rows_end: ptr::null(),
-    rows_serves: 1 | 2, // SIFT_ROWS_ALL | SIFT_ROWS_MORSELS
+    rows_serves: 0x0f | 0x10, // SIFT_ROWS_ALL | SIFT_ROWS_MORSELS
     walk_rows: ptr::null(),
     topn_open: crate::scan::batch::topn::sift_f2_agg_topn_open as *const c_void,
 };

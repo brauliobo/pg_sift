@@ -81,7 +81,7 @@ pub static f1_order_ops: F1OrderOpsC = F1OrderOpsC {
     lead_att: crate::engine::pg::topn::sift_rs_f1_ord_lead_att as *const c_void,
     scan_rows: crate::engine::pg::topn::sift_rs_f1_ord_scan_rows as *const c_void,
     rows_end: crate::engine::pg::topn::sift_rs_f1_ord_rows_end as *const c_void,
-    rows_serves: 1, // SIFT_ROWS_ALL
+    rows_serves: 0x0f, // SIFT_ROWS_ALL
     walk_rows: crate::engine::pg::topn::sift_rs_f1_ord_walk_rows as *const c_void,
     topn_open: crate::engine::pg::topn::sift_rs_f1_ord_topn_open as *const c_void,
 };

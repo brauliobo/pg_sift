@@ -363,7 +363,7 @@ pub fn aggregate_class(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
 pub fn result_type(a: u64, b: u64, c: u64) -> Result<[u64; 4], SiftError> {
     return Ok([
         if a != 0 {
-            u64::from(sift_agg_vexpr::datum::agg_result_vec_type(a as i32))
+            u64::from(crate::plan::node::datum::result_vec_type(a as u32)?)
         } else {
             0
         },

@@ -165,7 +165,8 @@ void
 sift_add_path(RelOptInfo *rel, Path *path)
 {
 #if PG_VERSION_NUM < 180000
-	if (path != NULL && path->total_cost >= disable_cost)
+	if (path != NULL && path->total_cost >= disable_cost &&
+		(rel->reloptkind == RELOPT_UPPER_REL || rel->reloptkind == RELOPT_OTHER_UPPER_REL))
 	{
 		double		ndis = floor(path->total_cost / disable_cost);
 		Cost		shift = ndis * disable_cost;

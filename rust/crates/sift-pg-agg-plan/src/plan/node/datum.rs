@@ -465,11 +465,13 @@ pub extern "C" fn sift_agg_vec_type_of(typid: u32) -> u32 {
 }
 
 /// Returns native result vector type for `typid` (`sift_agg_result_vec_type`).
+pub(crate) fn result_vec_type(typid: u32) -> Result<u32, SiftError> {
+    let b = base_type(typid)?;
+    Ok(agg_result_vec_type(agg_class(b)))
+}
+
 pub extern "C" fn sift_agg_result_vec_type(typid: u32) -> u32 {
-    rs_out(|| {
-        let b = base_type(typid)?;
-        Ok(agg_result_vec_type(agg_class(b)))
-    })
+    rs_out(|| result_vec_type(typid))
 }
 
 /// Writes PG expression result Datum `d` into native vector data array (`sift_agg_result_put`).

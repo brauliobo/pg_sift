@@ -653,6 +653,8 @@ ap_deep_walk_fast(Node *n, ApDeepWalk *w, int depth)
 		if (ctrl != AP_WALK_RECURSE)
 			return ctrl == AP_WALK_STOP;
 	}
+	if (tag == T_RangeTblEntry)
+		return false;
 	if (unlikely(depth > 64 || InterruptPending))
 		return ap_deep_walk_guarded(n, w);
 	switch (tag)
