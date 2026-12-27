@@ -249,9 +249,24 @@ unsafe fn probe_hashed<const N: usize>(
 }
 
 #[derive(Copy, Clone, PartialEq, Eq)]
-struct ProbeMemoKey<const N: usize> {
-    word: [[u64; 2]; N],
+struct ProbeMemoKey<const N: usize, const W: usize> {
+    word: [[u64; W]; N],
     nulls: u32,
+}
+
+impl<const N: usize, const W: usize> ProbeMemoKey<N, W> {
+    #[inline(always)]
+    fn matches(&self, other: &Self) -> bool {
+        if N == 2 {
+            self.nulls == other.nulls
+                && self.word[0][0] == other.word[0][0]
+                && self.word[1][0] == other.word[1][0]
+                && (W == 1
+                    || (self.word[0][1] == other.word[0][1] && self.word[1][1] == other.word[1][1]))
+        } else {
+            self == other
+        }
+    }
 }
 
 unsafe fn probe_memo_eligible(d: &CSiftStarDim, p: &CSiftStarProbe) -> bool {
@@ -274,14 +289,15 @@ unsafe fn probe_memo_eligible(d: &CSiftStarDim, p: &CSiftStarProbe) -> bool {
     codes > 0 && d.shape.nkeys > 1
 }
 
-unsafe fn probe_memo_key<const N: usize>(
+unsafe fn probe_memo_key<const N: usize, const W: usize>(
     d: &CSiftStarDim,
     p: &CSiftStarProbe,
     row: u32,
-    key: &mut ProbeMemoKey<N>,
+    key: &mut ProbeMemoKey<N, W>,
 ) -> bool {
     let idx = row as usize;
-    for k in 0..(d.shape.nkeys as usize) {
+    let count = if N == 2 { 2 } else { d.shape.nkeys as usize };
+    for k in 0..count {
         // SAFETY: `p.key[k]` is valid.
         let v = unsafe { &*p.key[k] };
         // SAFETY: `v.valid` covers `idx` when `!v.all_valid`.
@@ -292,9 +308,11 @@ unsafe fn probe_memo_key<const N: usize>(
             key.nulls |= 1u32 << k;
         } else {
             match v.r#type {
-                SVEC_STRVIEW => {
+                SVEC_STRVIEW if W == 2 => {
                     // SAFETY: `CSiftStrView` is 16 bytes = `[u64; 2]`.
-                    key.word[k] = unsafe { *v.data.cast::<[u64; 2]>().add(idx) };
+                    let [lo, hi] = unsafe { *v.data.cast::<[u64; 2]>().add(idx) };
+                    key.word[k][0] = lo;
+                    key.word[k][1] = hi;
                 }
                 SVEC_DICT32 | SVEC_I32 => {
                     // SAFETY: `v.data` holds `u32` lanes.
@@ -314,13 +332,13 @@ unsafe fn probe_memo_key<const N: usize>(
     true
 }
 
-unsafe fn probe_memo<const N: usize>(
+unsafe fn probe_memo<const N: usize, const W: usize>(
     d: &CSiftStarDim,
     p: &CSiftStarProbe,
     match_out: *mut u32,
 ) -> u32 {
     let empty = ProbeMemoKey {
-        word: [[0; 2]; N],
+        word: [[0; W]; N],
         nulls: 0,
     };
     let mut memo = [None; PROBE_MEMO_SLOTS];
@@ -335,17 +353,22 @@ unsafe fn probe_memo<const N: usize>(
             unsafe { *match_out.add(r as usize) = 0 };
             continue;
         }
-        let mut hash = u64::from(key.nulls);
-        for k in 0..(d.shape.nkeys as usize) {
-            hash = hash
-                .wrapping_mul(31)
-                .wrapping_add(key.word[k][0])
-                .wrapping_mul(0x9e37_79b9_7f4a_7c15)
-                .wrapping_add(key.word[k][1]);
-        }
+        let hash = if W == 1 {
+            key.word[0][0].wrapping_mul(31).wrapping_add(key.word[1][0]) ^ u64::from(key.nulls)
+        } else {
+            let mut hash = u64::from(key.nulls);
+            for word in &key.word[..d.shape.nkeys as usize] {
+                hash = hash
+                    .wrapping_mul(31)
+                    .wrapping_add(word[0])
+                    .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                    .wrapping_add(word[1]);
+            }
+            hash
+        };
         let slot = (star_mix64(hash) as usize) & (PROBE_MEMO_SLOTS - 1);
-        let m = match memo[slot] {
-            Some((cached, row)) if cached == key => row,
+        let m = match &memo[slot] {
+            Some((cached, row)) if key.matches(cached) => *row,
             _ => {
                 // SAFETY: memo-eligible lanes never allocate numeric wires. N covers all keys.
                 let row = unsafe {
@@ -517,9 +540,13 @@ pub unsafe fn sift_rs_star_probe(
             // SAFETY: `d`, `p`, and `match_out` are valid.
             unsafe {
                 if d.shape.nkeys == 2 {
-                    probe_memo::<2>(d, p, match_out)
+                    if (*p.key[0]).r#type != SVEC_STRVIEW && (*p.key[1]).r#type != SVEC_STRVIEW {
+                        probe_memo::<2, 1>(d, p, match_out)
+                    } else {
+                        probe_memo::<2, 2>(d, p, match_out)
+                    }
                 } else {
-                    probe_memo::<SIFT_STAR_MAX_KEYS>(d, p, match_out)
+                    probe_memo::<SIFT_STAR_MAX_KEYS, 2>(d, p, match_out)
                 }
             }
         } else {

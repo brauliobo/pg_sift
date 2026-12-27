@@ -954,32 +954,27 @@ pub unsafe fn sift_star_gather_str(
         let col = d.shape.nkeys as usize + pay;
         (d.col[col], d.len[col])
     };
-    let mut valid = 0u64;
-    for i in 0..n {
-        // SAFETY: row and output buffers cover n entries. Nonzero rows index the dimension.
-        unsafe {
-            let row = *dim_row.add(i);
-            *out.add(i) = if row != 0 && !star_pay_null(d, pay, row - 1) {
-                valid |= 1 << (i & 63);
-                let idx = (row - 1) as usize;
-                vstr_make(d.arena.add(*offsets.add(idx) as usize), *lengths.add(idx))
-            } else {
-                CSiftStrView::empty()
-            };
-            if i & 63 == 63 {
-                *valid_out.add(i >> 6) = valid;
-                valid = 0;
+    for base in (0..n).step_by(64) {
+        let mut valid = 0u64;
+        for i in base..n.min(base + 64) {
+            // SAFETY: row and output buffers cover n entries. Nonzero rows index the dimension.
+            unsafe {
+                let row = *dim_row.add(i);
+                *out.add(i) = if row != 0 && !star_pay_null(d, pay, row - 1) {
+                    valid |= 1 << (i - base);
+                    let idx = (row - 1) as usize;
+                    vstr_make(d.arena.add(*offsets.add(idx) as usize), *lengths.add(idx))
+                } else {
+                    CSiftStrView::empty()
+                };
             }
         }
+        // SAFETY: each group has one validity word.
+        unsafe { *valid_out.add(base >> 6) = valid };
     }
+    let used = n.div_ceil(64);
     // SAFETY: valid_out has SIFT_VEC_WORDS words and n fits one vector.
-    unsafe {
-        if n & 63 != 0 {
-            *valid_out.add(n >> 6) = valid;
-        }
-        let used = n.div_ceil(64);
-        ptr::write_bytes(valid_out.add(used), 0, SIFT_VEC_WORDS - used);
-    }
+    unsafe { ptr::write_bytes(valid_out.add(used), 0, SIFT_VEC_WORDS - used) };
 }
 
 /// Gathers pass-by-reference Datum payload column `pay` (`sift_star_gather_datum`).

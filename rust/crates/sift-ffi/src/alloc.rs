@@ -6,59 +6,37 @@
 //! the C host (`sift_host_mem_note_rust_delta`).
 
 use core::alloc::{GlobalAlloc, Layout};
-use core::cell::Cell;
 use core::sync::atomic::{AtomicIsize, Ordering};
 use std::alloc::System;
 
-const FLUSH_THRESHOLD: i64 = 64 * 1024;
+const FLUSH_THRESHOLD: usize = 64 * 1024;
 
-static RUST_LIVE_BYTES: AtomicIsize = AtomicIsize::new(0);
-
-thread_local! {
-    static TLS_DELTA: Cell<i64> = const { Cell::new(0) };
-    static IN_FLUSH: Cell<bool> = const { Cell::new(false) };
-}
+static LIVE: AtomicIsize = AtomicIsize::new(0);
+static REPORTED: AtomicIsize = AtomicIsize::new(0);
 
 unsafe extern "C" {
     fn sift_host_mem_note_rust_delta(delta_bytes: i64);
 }
 
-#[inline]
-fn flush_host_delta(delta: i64) {
-    // SAFETY: `sift_host_mem_note_rust_delta` is an infallible C host callback
-    // that never longjmps and only updates atomic/trim accounting.
-    unsafe {
-        sift_host_mem_note_rust_delta(delta);
-    }
-}
-
 #[cold]
 #[inline(never)]
-fn flush_delta_cold(cell: &Cell<i64>, next: i64) {
-    let reentered = IN_FLUSH.try_with(|flag| flag.replace(true)).unwrap_or(true);
-    if !reentered {
-        cell.set(0);
-        RUST_LIVE_BYTES.fetch_add(next as isize, Ordering::Relaxed);
-        flush_host_delta(next);
-        let _ = IN_FLUSH.try_with(|flag| flag.set(false));
-    } else {
-        cell.set(next);
+fn flush_delta(reported: isize, live: isize) {
+    if REPORTED
+        .compare_exchange(reported, live, Ordering::Relaxed, Ordering::Relaxed)
+        .is_ok()
+    {
+        // SAFETY: the host only records freed bytes and never longjmps.
+        unsafe { sift_host_mem_note_rust_delta(live.wrapping_sub(reported) as i64) };
     }
 }
 
 #[inline(always)]
 fn record_delta(delta: isize) {
-    if delta == 0 {
-        return;
+    let reported = REPORTED.load(Ordering::Relaxed);
+    let live = LIVE.fetch_add(delta, Ordering::Relaxed).wrapping_add(delta);
+    if live.wrapping_sub(reported).unsigned_abs() >= FLUSH_THRESHOLD {
+        flush_delta(reported, live);
     }
-    let _ = TLS_DELTA.try_with(|cell| {
-        let next = cell.get().wrapping_add(delta as i64);
-        if next.unsigned_abs() >= FLUSH_THRESHOLD as u64 {
-            flush_delta_cold(cell, next);
-        } else {
-            cell.set(next);
-        }
-    });
 }
 
 /// Global allocator installed in `libsift_rs.a`.
@@ -68,13 +46,12 @@ pub struct SiftSystemAlloc;
 impl SiftSystemAlloc {
     #[inline]
     pub fn live_bytes() -> isize {
-        let local = TLS_DELTA.try_with(Cell::get).unwrap_or(0) as isize;
-        RUST_LIVE_BYTES.load(Ordering::Relaxed).wrapping_add(local)
+        LIVE.load(Ordering::Relaxed)
     }
 }
 
 // SAFETY: delegates actual memory allocation/deallocation directly to
-// `std::alloc::System` and only updates lock-free / thread-local accounting.
+// `std::alloc::System` and only updates atomic accounting.
 unsafe impl GlobalAlloc for SiftSystemAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // SAFETY: forwarding preconditions of `GlobalAlloc::alloc` to `System`.

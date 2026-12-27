@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, unused_mut)]
 use super::*;
+use crate::plan::host::client::read;
 use crate::plan::host::inlines::{host_op, new_node, read_fields};
 use crate::plan::host::invoke;
 use crate::plan::host::operations;
@@ -19,39 +20,27 @@ pub fn range_table(a: u64, b: u64, c: u64, inp: &[u64]) -> Result<[u64; 4], Sift
                 }
             };
             if c == 0 {
-                read_fields!(
-                    rte,
-                    rk = FD_RANGETBLENTRY_RTEKIND,
-                    inh = FD_RANGETBLENTRY_INH,
-                    lat = FD_RANGETBLENTRY_LATERAL,
-                    sr = FD_RANGETBLENTRY_SELF_REFERENCE,
-                    sq = FD_RANGETBLENTRY_SECURITYQUALS,
-                    ts = FD_RANGETBLENTRY_TABLESAMPLE,
-                    rkd = FD_RANGETBLENTRY_RELKIND,
-                    rid = FD_RANGETBLENTRY_RELID
-                );
-                let clvl = fd_get(rte, FD_RANGETBLENTRY_CTELEVELSUP);
+                let r = p2u(rte);
                 out = [
-                    rk | (u64::from(inh != 0) << 8)
-                        | (u64::from(lat != 0) << 9)
-                        | (u64::from(sr != 0) << 10)
-                        | (u64::from(sq != 0) << 11)
-                        | (u64::from(ts != 0) << 12)
-                        | ((rkd & 0xFF) << 16),
-                    rid,
-                    clvl,
+                    read::rte_kind(r)
+                        | (u64::from(read::rte_inh(r) != 0) << 8)
+                        | (u64::from(read::rte_lateral(r) != 0) << 9)
+                        | (u64::from(read::rte_self_reference(r) != 0) << 10)
+                        | (u64::from(read::rte_security_quals(r) != 0) << 11)
+                        | (u64::from(read::rte_tablesample(r) != 0) << 12)
+                        | ((read::rte_relkind(r) & 0xFF) << 16),
+                    read::rte_relid(r),
+                    read::rte_ctelevelsup(r),
                     p2u(rte),
                 ];
             } else {
-                out = fd_batch(
-                    rte,
-                    [
-                        FD_RANGETBLENTRY_SUBQUERY,
-                        FD_RANGETBLENTRY_VALUES_LISTS,
-                        FD_RANGETBLENTRY_FUNCTIONS,
-                        FD_RANGETBLENTRY_CTENAME,
-                    ],
-                );
+                let r = p2u(rte);
+                out = [
+                    read::rte_subquery(r),
+                    read::rte_values_lists(r),
+                    read::rte_functions(r),
+                    read::rte_ctename(r),
+                ];
             }
         }
         2 => {

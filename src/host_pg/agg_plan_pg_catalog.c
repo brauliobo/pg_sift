@@ -236,20 +236,42 @@ AP_PG_CALL(sift_ap_join_support, (uint64 op, uint64 ty, ApJoinSupport *out, Sift
  *out = (ApJoinSupport) {(uint64) op_hashjoinable(op, ty) | ((uint64) op_mergejoinable(op, ty) << 1) | ((uint64) ok << 2), lhs, rhs})
 AP_PG_CALL(sift_ap_hash_operators, (uint64 op, ApHashOperators *out, SiftErrBuf *err),
 	Oid lhs = InvalidOid, rhs = InvalidOid; bool ok = get_compatible_hash_operators(op, &lhs, &rhs); *out = (ApHashOperators) {ok, lhs, rhs})
+static HeapTuple
+ap_proc_tuple(Oid oid)
+{
+	HeapTuple	t = SearchSysCache1(PROCOID, ObjectIdGetDatum(oid));
+
+	if (!HeapTupleIsValid(t))
+		elog(ERROR, "cache lookup failed for function %u", oid);
+	return t;
+}
+
 AP_PG_CALL(sift_ap_operator_info, (uint64 oid, ApOperatorInfo *out, SiftErrBuf *err),
 	*out = (ApOperatorInfo) {0};
 	if (oid) {
 		HeapTuple t = SearchSysCache1(OPEROID, ObjectIdGetDatum(oid));
 		Form_pg_operator o;
+		HeapTuple proc;
+		Form_pg_proc fn;
 		if (!HeapTupleIsValid(t))
 			elog(ERROR, "cache lookup failed for operator %u", (Oid) oid);
 		o = (Form_pg_operator) GETSTRUCT(t);
-		*out = (ApOperatorInfo) {pstrdup(NameStr(o->oprname)), o->oprcode, func_strict(o->oprcode), o->oprcom, o->oprnegate, o->oprrest, (uint8) func_volatile(o->oprcode)};
+		proc = ap_proc_tuple(o->oprcode);
+		fn = (Form_pg_proc) GETSTRUCT(proc);
+		*out = (ApOperatorInfo) {pstrdup(NameStr(o->oprname)), o->oprcode, fn->proisstrict, o->oprcom, o->oprnegate, o->oprrest, (uint8) fn->provolatile};
+		ReleaseSysCache(proc);
 		ReleaseSysCache(t);
 	})
 AP_PG_CALL(sift_ap_function_info, (uint64 oid, ApFunctionInfo *out, SiftErrBuf *err),
 	*out = (ApFunctionInfo) {0};
- if (oid) *out = (ApFunctionInfo) {get_func_name(oid), get_func_namespace(oid), get_func_rettype(oid), func_strict(oid), (uint8) func_volatile(oid), (uint8) func_parallel(oid)})
+	if (oid) {
+		HeapTuple proc = ap_proc_tuple(oid);
+		Form_pg_proc fn = (Form_pg_proc) GETSTRUCT(proc);
+
+		*out = (ApFunctionInfo) {pstrdup(NameStr(fn->proname)), fn->pronamespace, fn->prorettype,
+			fn->proisstrict, (uint8) fn->provolatile, (uint8) fn->proparallel};
+		ReleaseSysCache(proc);
+	})
 AP_PG_CALL(sift_ap_lookup_function, (uint64 ty, char *name, uint64 *out, SiftErrBuf *err),
 	Oid t = ty; *out = LookupFuncName(list_make2(makeString("pg_catalog"), makeString(name)), 1, &t, false))
 AP_PG_CALL(sift_ap_lookup_operator, (uint64 lhs, uint64 rhs, uint64 catalog, char *name, uint64 *out, SiftErrBuf *err),

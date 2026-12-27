@@ -47,6 +47,10 @@ pub fn scope_tag_code(n: *const c_void) -> u64 {
         return 0;
     }
     let (_, ast, plan, path, _) = node_tags(n, false);
+    scope_code(ast, plan, path)
+}
+
+fn scope_code(ast: u8, plan: u8, path: u8) -> u64 {
     match ast {
         6 | 7 => u64::from(ast - 5),
         9 | 10 => u64::from(ast - 6),
@@ -122,9 +126,13 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
     let mut out = [0u64; 4];
     match op {
         1 => {
-            let (_, _, _, _, stripped) = node_tags(u2p(a), b == 1);
+            let (_, ast, plan, path, stripped) = node_tags(u2p(a), b == 1);
             out[1] = p2u(stripped);
-            out[0] = scope_tag_code(stripped);
+            out[0] = if stripped.is_null() {
+                0
+            } else {
+                scope_code(ast, plan, path)
+            };
         }
         2 => {
             let l = u2p(a);
@@ -199,42 +207,33 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
             };
         }
         4 => {
-            if c == 0 {
-                out = fd_batch(
-                    u2p(a),
-                    [
-                        FD_VAR_VARNO,
-                        FD_VAR_VARATTNO,
-                        FD_VAR_VARLEVELSUP,
-                        FD_VAR_VARNULLINGRELS,
-                    ],
-                );
+            out = if c == 0 {
+                [
+                    read::var_no(a),
+                    read::var_attno(a),
+                    read::var_levelsup(a),
+                    read::var_nulling(a),
+                ]
             } else {
-                read_fields!(
-                    u2p(a),
-                    ty = FD_VAR_VARTYPE,
-                    tm = FD_VAR_VARTYPMOD,
-                    co = FD_VAR_VARCOLLID
-                );
-                out = [ty, tm, co, 0];
+                [
+                    read::var_type(a),
+                    read::var_typmod(a),
+                    read::var_collid(a),
+                    0,
+                ]
             }
         }
         5 => {
-            read_fields!(
-                u2p(a),
-                nl = FD_CONST_CONSTISNULL,
-                ty = FD_CONST_CONSTTYPE,
-                val = FD_CONST_CONSTVALUE,
-                bv = FD_CONST_CONSTBYVAL,
-                len = FD_CONST_CONSTLEN,
-                co = FD_CONST_CONSTCOLLID
-            );
             out = [
-                if c == 1 { co } else { u64::from(nl != 0) },
-                ty,
-                val,
-                u64::from(bv != 0) | ((len & 0xFFFF) << 16),
-            ];
+                if c == 1 {
+                    read::const_collid(a)
+                } else {
+                    read::const_isnull(a)
+                },
+                read::const_type(a),
+                read::const_value(a),
+                read::const_byval(a) | ((read::const_len(a) & 0xffff) << 16),
+            ]
         }
         6 => out[0] = scope_expr(a, b, c, &mut out)?,
         7 => scope_node(a, b, c, &mut out),
@@ -263,7 +262,7 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                         && read::query_set_operations(a) == 0
                         && read::query_cte_list(a) == 0
                         && jt != 0
-                        && fd_get(u2p(jt), FD_FROMEXPR_QUALS) == 0;
+                        && read::from_quals(jt) == 0;
                     [
                         u64::from(select) | (u64::from(vshape) << 1) | (u64::from(base) << 2),
                         read::query_rtable(a),
@@ -337,91 +336,76 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
         }
         10 => {
             let p = u2p(a);
-            if c >= 100 {
-                out[0] = inspect::simple_rel(p, i64::from(c - 100));
-            } else if c == 0 {
-                read_fields!(
-                    p,
-                    rid = FD_RELOPTINFO_RELID,
-                    bri = FD_RELOPTINFO_BASERESTRICTINFO,
-                    lrel = FD_RELOPTINFO_LATERAL_RELIDS,
-                    hej = FD_RELOPTINFO_HAS_ECLASS_JOINS
-                );
-                out = [rid, bri, lrel, u64::from(hej != 0)];
-            } else if c == 3 {
-                read_fields!(
-                    p,
-                    rok = FD_RELOPTINFO_RELOPTKIND,
-                    rk = FD_RELOPTINFO_RTEKIND,
-                    cp = FD_RELOPTINFO_CONSIDER_PARALLEL,
-                    ma = FD_RELOPTINFO_MAX_ATTR,
-                    rids = FD_RELOPTINFO_RELIDS,
-                    ji = FD_RELOPTINFO_JOININFO,
-                    ctp = FD_RELOPTINFO_CHEAPEST_TOTAL_PATH
-                );
-                out = [
-                    u64::from(rok == 0)
-                        | (if rk == 1 {
-                            2
-                        } else if rk == 0 {
-                            4
-                        } else {
-                            0
-                        })
-                        | (u64::from(cp != 0) << 3)
-                        | ((ma & 0xFFFF) << 16),
-                    rids,
-                    ji,
-                    ctp,
-                ];
-            } else if c == 4 {
-                out = fd_batch(
-                    p,
+            out = match c {
+                0 => [
+                    read::relopt_relid(a),
+                    read::relopt_baserestrictinfo(a),
+                    read::relopt_lateral_relids(a),
+                    read::relopt_eclass(a),
+                ],
+                3 => {
+                    let rok = read::relopt_reloptkind(a);
+                    let rk = read::relopt_rtekind(a);
                     [
-                        FD_RELOPTINFO_ROWS,
-                        FD_RELOPTINFO_PAGES,
-                        FD_RELOPTINFO_INDEXLIST,
-                        FD_RELOPTINFO_SUBROOT,
-                    ],
-                );
-            } else if c == 5 {
-                out = fd_batch(
-                    p,
-                    [
-                        FD_RELOPTINFO_RELTARGET,
-                        FD_RELOPTINFO_PATHLIST,
-                        FD_RELOPTINFO_NOTNULLATTNUMS,
-                        FD_RELOPTINFO_TUPLES,
-                    ],
-                );
-            } else if c == 9 {
-                out[0] = if b == 0 {
-                    let mut ap = SiftApArgs::default();
-                    host_op!(ap, unnest_plan, u = [12, 32], p = [p, ctx])?;
-                    ap.p[0]
-                } else {
-                    pg_leaf::planner_rte(p, b)?
-                } as u64;
-            } else if c == 1 {
-                let [ec, ji] = fd_batch(
-                    p,
-                    [FD_PLANNERINFO_EQ_CLASSES, FD_PLANNERINFO_JOIN_INFO_LIST],
-                );
-                out = [ec, ji, 0, 0];
-            } else if c == 2 {
-                let ji = u2p(fd_get(p, FD_PLANNERINFO_JOIN_INFO_LIST));
-                let n = list_length(ji);
-                let mut non_is = 0u64;
-                for idx in 0..n as i64 {
-                    let sj = u2p(list_ptr(ji, idx));
-                    let jt = fd_get(sj, FD_SPECIALJOININFO_JOINTYPE);
-                    if jt != 0 && jt != 4 {
-                        non_is = 1;
-                    }
+                        u64::from(rok == 0)
+                            | (if rk == 1 {
+                                2
+                            } else if rk == 0 {
+                                4
+                            } else {
+                                0
+                            })
+                            | (u64::from(read::relopt_parallel(a) != 0) << 3)
+                            | ((read::relopt_max_attr(a) & 0xFFFF) << 16),
+                        read::relopt_relids(a),
+                        read::relopt_joininfo(a),
+                        read::relopt_cheapest_total_path(a),
+                    ]
                 }
-                out = [n, non_is, 0, 0];
-            } else if c == 6 {
-                out = fd_batch(
+                4 => [
+                    read::relopt_rows(a),
+                    read::relopt_pages(a),
+                    read::relopt_indexlist(a),
+                    read::relopt_subroot(a),
+                ],
+                5 => [
+                    read::relopt_reltarget(a),
+                    read::relopt_pathlist(a),
+                    read::relopt_notnullattnums(a),
+                    read::relopt_tuples(a),
+                ],
+                100.. => [inspect::simple_rel(p, i64::from(c - 100)), 0, 0, 0],
+                9 => {
+                    let rte = if b == 0 {
+                        let mut ap = SiftApArgs::default();
+                        host_op!(ap, unnest_plan, u = [12, 32], p = [p, ctx])?;
+                        ap.p[0]
+                    } else {
+                        pg_leaf::planner_rte(p, b)?
+                    } as u64;
+                    [rte, 0, 0, 0]
+                }
+                1 => {
+                    let [ec, ji] = fd_batch(
+                        p,
+                        [FD_PLANNERINFO_EQ_CLASSES, FD_PLANNERINFO_JOIN_INFO_LIST],
+                    );
+                    [ec, ji, 0, 0]
+                }
+                2 => {
+                    let ji = u2p(fd_get(p, FD_PLANNERINFO_JOIN_INFO_LIST));
+                    let n = list_length(ji);
+                    let mut non_is = 0u64;
+                    for idx in 0..n as i64 {
+                        let sj = u2p(list_ptr(ji, idx));
+                        let jt = fd_get(sj, FD_SPECIALJOININFO_JOINTYPE);
+                        if jt != 0 && jt != 4 {
+                            non_is = 1;
+                        }
+                    }
+                    [n, non_is, 0, 0]
+                }
+                6 => fd_batch(
                     p,
                     [
                         FD_PLANNERINFO_PARSE,
@@ -429,33 +413,37 @@ pub fn pg_raw_ap(ctx: *mut c_void, op: u32, a: u64, b: u64, c: i32) -> Result<[u
                         FD_PLANNERINFO_PROCESSED_GROUPCLAUSE,
                         FD_PLANNERINFO_PARENT_ROOT,
                     ],
-                );
-            } else if c == 7 {
-                let u_ga = inspect::upper_target(p, 2);
-                let u_ord = inspect::upper_target(p, 6);
-                let [gpk, spk] = fd_batch(
-                    p,
-                    [FD_PLANNERINFO_GROUP_PATHKEYS, FD_PLANNERINFO_SORT_PATHKEYS],
-                );
-                out = [u_ga, u_ord, gpk, spk];
-            } else {
-                read_fields!(
-                    p,
-                    qsl = FD_PLANNERINFO_QUAL_SECURITY_LEVEL,
-                    glob = FD_PLANNERINFO_GLOB,
-                    sz = FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
-                    lt = FD_PLANNERINFO_LIMIT_TUPLES,
-                    rm = FD_PLANNERINFO_ROWMARKS,
-                    arl = FD_PLANNERINFO_APPEND_REL_LIST
-                );
-                let pmok = fd_get(u2p(glob), FD_PLANNERGLOBAL_PARALLELMODEOK);
-                out = [
-                    (qsl & 0xFFFF_FFFF) | (u64::from(pmok != 0) << 32) | ((sz & 0xFFFF_FFFF) << 33),
-                    lt,
-                    rm,
-                    arl,
-                ];
-            }
+                ),
+                7 => {
+                    let u_ga = inspect::upper_target(p, 2);
+                    let u_ord = inspect::upper_target(p, 6);
+                    let [gpk, spk] = fd_batch(
+                        p,
+                        [FD_PLANNERINFO_GROUP_PATHKEYS, FD_PLANNERINFO_SORT_PATHKEYS],
+                    );
+                    [u_ga, u_ord, gpk, spk]
+                }
+                _ => {
+                    read_fields!(
+                        p,
+                        qsl = FD_PLANNERINFO_QUAL_SECURITY_LEVEL,
+                        glob = FD_PLANNERINFO_GLOB,
+                        sz = FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
+                        lt = FD_PLANNERINFO_LIMIT_TUPLES,
+                        rm = FD_PLANNERINFO_ROWMARKS,
+                        arl = FD_PLANNERINFO_APPEND_REL_LIST
+                    );
+                    let pmok = fd_get(u2p(glob), FD_PLANNERGLOBAL_PARALLELMODEOK);
+                    [
+                        (qsl & 0xFFFF_FFFF)
+                            | (u64::from(pmok != 0) << 32)
+                            | ((sz & 0xFFFF_FFFF) << 33),
+                        lt,
+                        rm,
+                        arl,
+                    ]
+                }
+            };
         }
         11 => {
             let p = u2p(a);

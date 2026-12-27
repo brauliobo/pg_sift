@@ -127,19 +127,26 @@ struct ApLayout {
 
 unsafe extern "C" {
     static sift_ap_layout: ApLayout;
-    static sift_pg_tag_codes: *const u8;
-    static sift_pg_tag_count: usize;
+    static sift_pg_tag_codes: [u8; 1024];
+    static sift_pg_rewrite_codes: [u8; 1024];
 }
 
 #[inline(always)]
 pub fn pg_tag_code(tag: usize) -> u64 {
-    // SAFETY: Both symbols describe the same immutable, tag-indexed host array.
-    let codes = unsafe { core::slice::from_raw_parts(sift_pg_tag_codes, sift_pg_tag_count) };
-    codes
-        .get(tag)
-        .copied()
-        .filter(|&code| code != 0)
-        .map_or(99, u64::from)
+    // SAFETY: the host exports an immutable array with this extent.
+    unsafe { tag_code(&sift_pg_tag_codes, tag) }
+}
+
+#[inline(always)]
+pub fn pg_rewrite_tag_code(tag: usize) -> u64 {
+    // SAFETY: the host exports an immutable array with this extent.
+    unsafe { tag_code(&sift_pg_rewrite_codes, tag) }
+}
+
+#[inline(always)]
+fn tag_code(codes: &[u8; 1024], tag: usize) -> u64 {
+    let code = codes.get(tag).copied().unwrap_or_default();
+    if code == 0 { 99 } else { u64::from(code) }
 }
 
 #[inline(always)]

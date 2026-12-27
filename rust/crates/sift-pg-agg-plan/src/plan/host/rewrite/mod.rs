@@ -46,94 +46,10 @@ pub fn pl_sc(st: u64) -> u64 {
 
 #[inline]
 pub fn pl_tag_code(n: *const c_void) -> u64 {
-    let (_, ast, plan, path, _) = node_tags(n, false);
-    match ast {
-        0 | 1 => u64::from(ast),
-        23 => 2, // RangeTblEntry
-        2..=5 => u64::from(ast) + 1,
-        25 => 7,  // CommonTableExpr
-        19 => 8,  // TargetEntry
-        62 => 9,  // SortGroupClause
-        6 => 10,  // Var
-        7 => 11,  // Const
-        8 => 12,  // Param
-        16 => 13, // RelabelType
-        9 => 14,  // OpExpr
-        10 => 15, // FuncExpr
-        12 => 16, // BoolExpr
-        13 => 17, // BooleanTest
-        11 => 18, // NullTest
-        30 => 19, // CaseExpr
-        31 => 20, // CaseWhen
-        18 => 21, // CoalesceExpr
-        39 => 22, // NullIfExpr
-        38 => 23, // DistinctExpr
-        40 => 24, // RowCompareExpr
-        14 => 25, // ScalarArrayOpExpr
-        15 => 26, // SubLink
-        27 => 27, // SubPlan
-        17 => 28, // Aggref
-        29 => 29, // WindowFunc
-        63 => 30, // WindowClause
-        21 => 31, // PlaceHolderVar
-        20 => 32, // List
-        46 => 33, // ArrayExpr
-        50 => 34, // CollateExpr
-        22 => 35, // GroupingFunc
-        45 => 36, // JsonExpr
-        51 => 72, // RowExpr
-        44 => 73, // MinMaxExpr
-        33 => 74, // CoerceViaIO
-        28 => 75, // AlternativeSubPlan
-        _ => match plan {
-            20 => 37, // CustomScan
-            21 => 38, // Append
-            22 => 39, // MergeAppend
-            7 => 40,  // SubqueryScan
-            3 => 41,  // NestLoop
-            12 => 42, // Material
-            41 => 43, // Memoize
-            8 => 44,  // Result
-            5 => 45,  // Sort
-            42 => 46, // Unique
-            10 => 47, // Agg
-            4 => 48,  // Hash
-            30 => 49, // Limit
-            9 => 50,  // CteScan
-            17 => 81, // SeqScan
-            31 => 82, // SampleScan
-            18 => 83, // IndexScan
-            19 => 84, // IndexOnlyScan
-            25 => 85, // BitmapHeapScan
-            26 => 86, // TidScan
-            27 => 87, // TidRangeScan
-            16 => 88, // ForeignScan
-            _ => match path {
-                10 => 51, // CustomPath
-                22 => 52, // ProjectionPath
-                31 => 53, // WindowAggPath
-                8 => 54,  // SubqueryScanPath
-                24 => 55, // SortPath
-                25 => 56, // IncrementalSortPath
-                20 => 57, // GatherPath
-                21 => 58, // GatherMergePath
-                28 => 59, // AggPath
-                26 => 60, // GroupPath
-                29 => 61, // GroupingSetsPath
-                11 => 62, // NestPath
-                12 => 63, // MergePath
-                13 => 64, // HashPath
-                14 => 65, // AppendPath
-                15 => 66, // MergeAppendPath
-                17 => 67, // MaterialPath
-                18 => 68, // MemoizePath
-                19 => 69, // UniquePath
-                36 => 70, // LimitPath
-                34 => 71, // LockRowsPath
-                _ => 99,
-            },
-        },
+    if n.is_null() {
+        return 0;
     }
+    sift_pg_sys::pg_rewrite_tag_code(read::node_tag(n as u64) as usize)
 }
 
 pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
@@ -179,7 +95,8 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
             read::func_args(a),
         ],
         16 => {
-            let [bop, args] = fd_batch(p, [FD_BOOLEXPR_BOOLOP, FD_BOOLEXPR_ARGS]);
+            let bop = read::bool_op(a);
+            let args = read::bool_args(a);
             [
                 if bop == 0 {
                     0
@@ -193,21 +110,13 @@ pub fn node_get(op: u32, a: u64, b: u64) -> [u64; 4] {
                 0,
             ]
         }
-        17 => {
-            let [bt, arg] = fd_batch(p, [FD_BOOLEANTEST_BOOLTESTTYPE, FD_BOOLEANTEST_ARG]);
-            [bt, arg, 0, 0]
-        }
-        18 => {
-            let [nt, arg, ir] = fd_batch(
-                p,
-                [
-                    FD_NULLTEST_NULLTESTTYPE,
-                    FD_NULLTEST_ARG,
-                    FD_NULLTEST_ARGISROW,
-                ],
-            );
-            [u64::from(nt != 0), arg, ir, 0]
-        }
+        17 => [read::boolean_test(a), read::boolean_arg(a), 0, 0],
+        18 => [
+            u64::from(read::null_test(a) != 0),
+            read::null_arg(a),
+            read::null_row(a),
+            0,
+        ],
         19 => {
             let [st, te, ss, loc] = fd_batch(
                 p,

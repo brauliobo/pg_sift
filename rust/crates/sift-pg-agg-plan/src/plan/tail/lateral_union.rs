@@ -141,7 +141,7 @@ fn lp_walk(
         return Ok(false);
     }
     let _ = pg_try(96, &[])?;
-    if pg_try(55, &[n, 10, 0])?[0] != 0 {
+    if crate::plan::host::rewrite::throwing::is_const_list(n) {
         return Ok(false);
     }
     let t = tag_of(n);

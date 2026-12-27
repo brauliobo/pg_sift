@@ -51,7 +51,7 @@ fn col_use_walk(
     if n == 0 || !*ok {
         return Ok(false);
     }
-    if pg_try(55, &[n, 10, 0])?[0] != 0 {
+    if crate::plan::host::rewrite::throwing::is_const_list(n) {
         return Ok(false);
     }
     let t = tag_of(n);
@@ -127,7 +127,7 @@ fn replace_var_mut(
     if n == 0 {
         return Ok(0);
     }
-    if pg_try(55, &[n, 10, 0])?[0] != 0 {
+    if crate::plan::host::rewrite::throwing::is_const_list(n) {
         return Ok(n);
     }
     crate::plan::bridge::ast_helpers::mut_tree_with_depth(n, depth, &|nd, d| {
@@ -159,22 +159,34 @@ fn replace_var_mut(
     })
 }
 
-/// Adds to `read` the columns of the CTE `name` that the tree reads (`all` for a whole-row read).
-fn cte_read_walk(
+struct QueryLevel<'a> {
+    parent: Option<&'a QueryLevel<'a>>,
+    rtable: u64,
+    depth: u64,
+}
+
+fn cte_read_query(
     n: u64,
     name: u64,
-    qstack: &mut Vec<u64>,
+    parent: Option<&QueryLevel<'_>>,
     read: &mut u64,
     all: &mut bool,
 ) -> Result<(), SiftError> {
-    walk_expr(n, true, &mut |x| cte_read_visit(x, name, qstack, read, all))?;
+    let scope = QueryLevel {
+        parent,
+        rtable: read::query_rtable(n),
+        depth: parent.map_or(0, |p| p.depth + 1),
+    };
+    walk_query(n, QTW_IGNORE_JOINALIASES as u64, true, &mut |x| {
+        cte_read_visit(x, name, &scope, read, all)
+    })?;
     Ok(())
 }
 
 fn cte_read_visit(
     n: u64,
     name: u64,
-    qstack: &mut Vec<u64>,
+    scope: &QueryLevel<'_>,
     read: &mut u64,
     all: &mut bool,
 ) -> Result<WalkCtrl, SiftError> {
@@ -184,12 +196,17 @@ fn cte_read_visit(
     let layout = sift_pg_sys::pg_layout();
     let t = read::node_tag(n) as i32;
     if t == layout.t_var {
-        let (varno, vatt, lvl_i, vq) = var_at_qstack(n, qstack);
-        let lvl = lvl_i as usize;
-        if vq == 0 {
-            return Ok(WalkCtrl::Skip);
+        let varno = read::var_no(n) as u32;
+        let vatt = read::var_attno(n) as i16;
+        let lvl = read::var_levelsup(n);
+        let mut level = scope;
+        for _ in 0..lvl {
+            let Some(parent) = level.parent else {
+                return Ok(WalkCtrl::Skip);
+            };
+            level = parent;
         }
-        let rt = read::query_rtable(vq);
+        let rt = level.rtable;
         if varno < 1 || (varno as i32) > list_len(rt) {
             return Ok(WalkCtrl::Skip);
         }
@@ -200,10 +217,12 @@ fn cte_read_visit(
             if !*all {
                 let jvars = read::rte_joinaliasvars(rte);
                 let target = list_nth(jvars, i32::from(vatt) - 1)?;
-                cte_read_walk(target, name, qstack, read, all)?;
+                walk_expr(target, true, &mut |x| {
+                    cte_read_visit(x, name, scope, read, all)
+                })?;
             }
         } else if rk == layout.rte_cte
-            && read::rte_ctelevelsup(rte) as usize == qstack.len() - 1 - lvl
+            && read::rte_ctelevelsup(rte) == level.depth
             && cstr_eq(read::rte_ctename(rte), name)
         {
             *all |= vatt <= 0;
@@ -212,11 +231,7 @@ fn cte_read_visit(
         return Ok(WalkCtrl::Skip);
     }
     if t == layout.t_query {
-        qstack.push(n);
-        walk_query(n, QTW_IGNORE_JOINALIASES as u64, true, &mut |x| {
-            cte_read_visit(x, name, qstack, read, all)
-        })?;
-        qstack.pop();
+        cte_read_query(n, name, Some(scope), read, all)?;
         return Ok(WalkCtrl::Skip);
     }
     Ok(if t == layout.t_rangetblentry {
@@ -230,7 +245,7 @@ fn cte_rte_walk(n: u64, depth: &mut u32, pairs: &mut u64) -> Result<bool, SiftEr
     if n == 0 {
         return Ok(false);
     }
-    if pg_try(55, &[n, 10, 0])?[0] != 0 {
+    if crate::plan::host::rewrite::throwing::is_const_list(n) {
         return Ok(false);
     }
     let t = tag_of(n);
@@ -497,9 +512,8 @@ fn pk_ext_dispatch(
         }
         408 => {
             let name = node_get(30, b, 0)[0];
-            let mut qstack = Vec::new();
             let (mut read, mut all) = (0u64, false);
-            cte_read_walk(a, name, &mut qstack, &mut read, &mut all)?;
+            cte_read_query(a, name, None, &mut read, &mut all)?;
             out[0] = u64::from(all);
             out[1] = read;
         }

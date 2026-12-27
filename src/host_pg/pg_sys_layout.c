@@ -71,7 +71,8 @@ const SiftPgLayout sift_pg_layout = {
 #include "host_pg/pg_sys_layout.inc"
 };
 
-static const uint8 pg_tag_codes[] = {
+extern const uint8 sift_pg_tag_codes[1024];
+const uint8 sift_pg_tag_codes[1024] = {
 	[T_Var] = 1, [T_Const] = 2, [T_Param] = 3, [T_OpExpr] = 4,
 	[T_FuncExpr] = 5, [T_BoolExpr] = 6, [T_NullTest] = 7, [T_BooleanTest] = 8,
 	[T_ScalarArrayOpExpr] = 9, [T_CaseExpr] = 10, [T_CoalesceExpr] = 11, [T_Aggref] = 12,
@@ -96,15 +97,37 @@ static const uint8 pg_tag_codes[] = {
 	[T_Material] = 85, [T_Limit] = 86, [T_Hash] = 87, [T_Append] = 88,
 	[T_HashJoin] = 89, [T_MergeJoin] = 90, [T_NestLoop] = 91, [T_CaseWhen] = 92,
 };
-extern const uint8 *const sift_pg_tag_codes;
-extern const size_t sift_pg_tag_count;
-const uint8 *const sift_pg_tag_codes = pg_tag_codes;
-const size_t sift_pg_tag_count = lengthof(pg_tag_codes);
+
+extern const uint8 sift_pg_rewrite_codes[1024];
+const uint8 sift_pg_rewrite_codes[1024] = {
+	[T_Query] = 1, [T_RangeTblEntry] = 2, [T_RangeTblRef] = 3, [T_FromExpr] = 4,
+	[T_JoinExpr] = 5, [T_SetOperationStmt] = 6, [T_CommonTableExpr] = 7, [T_TargetEntry] = 8,
+	[T_SortGroupClause] = 9, [T_Var] = 10, [T_Const] = 11, [T_Param] = 12,
+	[T_RelabelType] = 13, [T_OpExpr] = 14, [T_FuncExpr] = 15, [T_BoolExpr] = 16,
+	[T_BooleanTest] = 17, [T_NullTest] = 18, [T_CaseExpr] = 19, [T_CaseWhen] = 20,
+	[T_CoalesceExpr] = 21, [T_NullIfExpr] = 22, [T_DistinctExpr] = 23, [T_RowCompareExpr] = 24,
+	[T_ScalarArrayOpExpr] = 25, [T_SubLink] = 26, [T_SubPlan] = 27, [T_Aggref] = 28,
+	[T_WindowFunc] = 29, [T_WindowClause] = 30, [T_PlaceHolderVar] = 31, [T_List] = 32,
+	[T_ArrayExpr] = 33, [T_CollateExpr] = 34, [T_GroupingFunc] = 35, [T_JsonExpr] = 36,
+	[T_CustomScan] = 37, [T_Append] = 38, [T_MergeAppend] = 39, [T_SubqueryScan] = 40,
+	[T_NestLoop] = 41, [T_Material] = 42, [T_Memoize] = 43, [T_Result] = 44,
+	[T_Sort] = 45, [T_Unique] = 46, [T_Agg] = 47, [T_Hash] = 48,
+	[T_Limit] = 49, [T_CteScan] = 50, [T_CustomPath] = 51, [T_ProjectionPath] = 52,
+	[T_WindowAggPath] = 53, [T_SubqueryScanPath] = 54, [T_SortPath] = 55, [T_IncrementalSortPath] = 56,
+	[T_GatherPath] = 57, [T_GatherMergePath] = 58, [T_AggPath] = 59, [T_GroupPath] = 60,
+	[T_GroupingSetsPath] = 61, [T_NestPath] = 62, [T_MergePath] = 63, [T_HashPath] = 64,
+	[T_AppendPath] = 65, [T_MergeAppendPath] = 66, [T_MaterialPath] = 67, [T_MemoizePath] = 68,
+	[T_UniquePath] = 69, [T_LimitPath] = 70, [T_LockRowsPath] = 71, [T_RowExpr] = 72,
+	[T_MinMaxExpr] = 73, [T_CoerceViaIO] = 74, [T_AlternativeSubPlan] = 75, [T_SeqScan] = 81,
+	[T_SampleScan] = 82, [T_IndexScan] = 83, [T_IndexOnlyScan] = 84, [T_BitmapHeapScan] = 85,
+	[T_TidScan] = 86, [T_TidRangeScan] = 87, [T_ForeignScan] = 88,
+};
+
 extern int sift_pg_node_tag_code(const Node *n);
 int sift_pg_node_tag_code(const Node *n) {
 	unsigned int tag;
 	if (n == NULL)
 		return 0;
 	tag = nodeTag(n);
-	return tag < lengthof(pg_tag_codes) && pg_tag_codes[tag] ? pg_tag_codes[tag] : 99;
+	return tag < lengthof(sift_pg_tag_codes) && sift_pg_tag_codes[tag] ? sift_pg_tag_codes[tag] : 99;
 }

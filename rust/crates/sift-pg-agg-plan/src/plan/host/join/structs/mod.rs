@@ -11,6 +11,7 @@ use super::{p2u, u2p};
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{
     SiftApArgs, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags,
+    read,
 };
 use crate::plan::host::fields::*;
 
@@ -74,34 +75,19 @@ pub fn expression_type(a: u64) -> Result<[u64; 4], SiftError> {
     Ok([ap.ty, ap.typmod as u64, ap.collation, 0])
 }
 pub fn variable(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    read_fields!(
-        p,
-        vno = FD_VAR_VARNO,
-        att = FD_VAR_VARATTNO,
-        ty = FD_VAR_VARTYPE,
-        lvl = FD_VAR_VARLEVELSUP,
-        tm = FD_VAR_VARTYPMOD,
-        co = FD_VAR_VARCOLLID,
-        nr = FD_VAR_VARNULLINGRELS
-    );
     Ok([
-        (vno & 0xFFFF_FFFF) | ((att & 0xFFFF_FFFF) << 32),
-        ty | (lvl << 32),
-        (tm & 0xFFFF_FFFF) | (co << 32),
-        u64::from(nr != 0),
+        read::var_no(a) | ((read::var_attno(a) & 0xffff_ffff) << 32),
+        read::var_type(a) | (read::var_levelsup(a) << 32),
+        (read::var_typmod(a) & 0xffff_ffff) | (read::var_collid(a) << 32),
+        u64::from(read::var_nulling(a) != 0),
     ])
 }
 pub fn constant(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    read_fields!(
-        p,
-        ty = FD_CONST_CONSTTYPE,
-        nl = FD_CONST_CONSTISNULL,
-        val = FD_CONST_CONSTVALUE
-    );
+    let ty = read::const_type(a);
+    let nl = read::const_isnull(a);
+    let val = read::const_value(a);
     Ok([
-        ty | (u64::from(nl != 0) << 32),
+        ty | (nl << 32),
         val,
         if nl != 0 {
             0
@@ -112,13 +98,9 @@ pub fn constant(a: u64) -> Result<[u64; 4], SiftError> {
     ])
 }
 pub fn operator(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    read_fields!(
-        p,
-        on = FD_OPEXPR_OPNO,
-        ic = FD_OPEXPR_INPUTCOLLID,
-        args = FD_OPEXPR_ARGS
-    );
+    let on = read::op_no(a);
+    let ic = read::op_inputcollid(a);
+    let args = read::op_args(a);
     let len = list_length(u2p(args));
     let a0 = if len >= 1 { list_ptr(u2p(args), 0) } else { 0 };
     let a1 = if len >= 2 { list_ptr(u2p(args), 1) } else { 0 };
@@ -447,35 +429,41 @@ pub fn planner_relation(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     Ok(out)
 }
 pub fn relation(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    let [rok, rk, lr, ctp, cp, rid, rids, bri] = fd_batch(p, REL_KIND_FIELDS);
-    let rt = fd_get(p, FD_RELOPTINFO_RELTARGET);
-    let rtex = fd_get(u2p(rt), FD_PATHTARGET_EXPRS);
-    let ctp_pi = fd_get(u2p(ctp), FD_PATH_PARAM_INFO);
-    let is_other = rok == 2 || rok == 3; // RELOPT_OTHER_MEMBER_REL / OTHER_JOINREL
+    let rok = read::relopt_reloptkind(a);
+    let ctp = read::relopt_cheapest_total_path(a);
     Ok([
-        rok | (rk << 8)
-            | (u64::from(lr != 0) << 16)
+        rok | (read::relopt_rtekind(a) << 8)
+            | (u64::from(read::relopt_lateral_relids(a) != 0) << 16)
             | (u64::from(ctp != 0) << 17)
-            | (u64::from(ctp_pi != 0) << 18)
-            | (u64::from(cp != 0) << 19)
-            | (u64::from(is_other) << 20)
-            | (rid << 32),
-        rids,
-        bri,
-        rtex,
+            | (u64::from(read::path_param(ctp) != 0) << 18)
+            | (read::relopt_parallel(a) << 19)
+            | (u64::from(matches!(rok, 2 | 3)) << 20)
+            | (read::relopt_relid(a) << 32),
+        read::relopt_relids(a),
+        read::relopt_baserestrictinfo(a),
+        read::target_exprs(read::relopt_reltarget(a)),
     ])
 }
 pub fn relation_size(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    let [rw, tp, rt, rok, tpr, rids] = fd_batch(p, JOIN_REL_SIZE_FIELDS);
-    let w = fd_get(u2p(rt), FD_PATHTARGET_WIDTH);
-    let is_other = rok == 2 || rok == 3;
-    Ok([rw, tp, w, if is_other { tpr } else { rids }])
+    let other = matches!(read::relopt_reloptkind(a), 2 | 3);
+    Ok([
+        read::relopt_rows(a),
+        read::relopt_tuples(a),
+        read::target_width(read::relopt_reltarget(a)),
+        if other {
+            read::relopt_top_parent_relids(a)
+        } else {
+            read::relopt_relids(a)
+        },
+    ])
 }
 pub fn relation_paths(a: u64) -> Result<[u64; 4], SiftError> {
-    let p = u2p(a);
-    Ok(fd_batch(p, JOIN_REL_PATHS_FIELDS))
+    Ok([
+        read::relopt_pathlist(a),
+        read::relopt_partial_paths(a),
+        read::relopt_cheapest_total_path(a),
+        read::relopt_joininfo(a),
+    ])
 }
 pub fn relation_subquery(a: u64) -> Result<[u64; 4], SiftError> {
     let p = u2p(a);
@@ -547,30 +535,6 @@ const REL_ARRAYS_FIELDS: [u16; 3] = [
     FD_PLANNERINFO_SIMPLE_REL_ARRAY,
     FD_PLANNERINFO_SIMPLE_RTE_ARRAY,
     FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE,
-];
-const REL_KIND_FIELDS: [u16; 8] = [
-    FD_RELOPTINFO_RELOPTKIND,
-    FD_RELOPTINFO_RTEKIND,
-    FD_RELOPTINFO_LATERAL_RELIDS,
-    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
-    FD_RELOPTINFO_CONSIDER_PARALLEL,
-    FD_RELOPTINFO_RELID,
-    FD_RELOPTINFO_RELIDS,
-    FD_RELOPTINFO_BASERESTRICTINFO,
-];
-const JOIN_REL_SIZE_FIELDS: [u16; 6] = [
-    FD_RELOPTINFO_ROWS,
-    FD_RELOPTINFO_TUPLES,
-    FD_RELOPTINFO_RELTARGET,
-    FD_RELOPTINFO_RELOPTKIND,
-    FD_RELOPTINFO_TOP_PARENT_RELIDS,
-    FD_RELOPTINFO_RELIDS,
-];
-const JOIN_REL_PATHS_FIELDS: [u16; 4] = [
-    FD_RELOPTINFO_PATHLIST,
-    FD_RELOPTINFO_PARTIAL_PATHLIST,
-    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
-    FD_RELOPTINFO_JOININFO,
 ];
 const REL_SUBQUERY_FIELDS: [u16; 4] = [
     FD_RELOPTINFO_SUBROOT,

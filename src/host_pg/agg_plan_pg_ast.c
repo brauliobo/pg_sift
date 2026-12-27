@@ -780,7 +780,11 @@ static bool ap_deep_walk_cb(Node *n, ApDeepWalk *w) {
 		return false;
 	CHECK_FOR_INTERRUPTS();
 	ctrl = w->visit(n, w->ctx);
-	return ctrl == AP_WALK_RECURSE ? expression_tree_walker(n, ap_deep_walk_cb, w) : ctrl == AP_WALK_STOP;
+	if (ctrl != AP_WALK_RECURSE)
+		return ctrl == AP_WALK_STOP;
+	if (IsA(n, Var) || IsA(n, Const) || IsA(n, Param))
+		return false;
+	return expression_tree_walker(n, ap_deep_walk_cb, w);
 }
 
 AP_PG_CALL(sift_ap_walk_expr_buffer, (Node *node, uint64 *buffer, size_t capacity, uint64 *out, SiftErrBuf *err),

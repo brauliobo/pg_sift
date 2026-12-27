@@ -13,7 +13,7 @@ use crate::hooks::sift_cache_used_in_xact;
 use crate::plan::cost::model::SiftRsPbCostParams;
 
 use crate::plan::host::client::{
-    arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags,
+    arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, read,
 };
 use crate::plan::host::fields::*;
 
@@ -351,29 +351,27 @@ pub struct RelInfo {
     pub tuple_cost: f64,
 }
 pub fn rel_info(p0: *mut c_void) -> RelInfo {
-    let [rids, rt, lr, pl, il, ctp, ps, rok] = fd_batch(p0, BRIDGE_REL_PATHS_FIELDS);
-    let [rid, cp, pgs, tsp, tups, rows, avf, bcs] = fd_batch(p0, BRIDGE_REL_STATS_FIELDS);
-    let bcp = fd_get(p0, FD_RELOPTINFO_BASERESTRICTCOST_PER_TUPLE);
-    let rtex = fd_get(u2p(rt), FD_PATHTARGET_EXPRS);
+    let a = p2u(p0);
+    let rt = read::relopt_reltarget(a);
     RelInfo {
-        relids: u2p(rids),
+        relids: u2p(read::relopt_relids(a)),
         target: u2p(rt),
-        lateral_relids: u2p(lr),
-        paths: u2p(pl),
-        indexes: u2p(il),
-        cheapest: u2p(ctp),
-        partitions: u2p(ps),
-        target_exprs: u2p(rtex),
-        kind: rok,
-        relid: rid,
-        parallel: cp,
-        pages: pgs,
-        tablespace: tsp,
-        tuples: f64::from_bits(tups),
-        rows: f64::from_bits(rows),
-        all_visible: f64::from_bits(avf),
-        startup_cost: f64::from_bits(bcs),
-        tuple_cost: f64::from_bits(bcp),
+        lateral_relids: u2p(read::relopt_lateral_relids(a)),
+        paths: u2p(read::relopt_pathlist(a)),
+        indexes: u2p(read::relopt_indexlist(a)),
+        cheapest: u2p(read::relopt_cheapest_total_path(a)),
+        partitions: u2p(read::relopt_scheme(a)),
+        target_exprs: u2p(read::target_exprs(rt)),
+        kind: read::relopt_reloptkind(a),
+        relid: read::relopt_relid(a),
+        parallel: read::relopt_parallel(a),
+        pages: read::relopt_pages(a),
+        tablespace: read::relopt_reltablespace(a),
+        tuples: f64::from_bits(read::relopt_tuples(a)),
+        rows: f64::from_bits(read::relopt_rows(a)),
+        all_visible: f64::from_bits(read::relopt_visible(a)),
+        startup_cost: f64::from_bits(read::relopt_startup(a)),
+        tuple_cost: f64::from_bits(read::relopt_per_tuple(a)),
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -594,26 +592,6 @@ const BRIDGE_QUERY_CLAUSES_FIELDS: [u16; 8] = [
     FD_QUERY_CTELIST,
     FD_QUERY_JOINTREE,
     FD_QUERY_SETOPERATIONS,
-];
-const BRIDGE_REL_PATHS_FIELDS: [u16; 8] = [
-    FD_RELOPTINFO_RELIDS,
-    FD_RELOPTINFO_RELTARGET,
-    FD_RELOPTINFO_LATERAL_RELIDS,
-    FD_RELOPTINFO_PATHLIST,
-    FD_RELOPTINFO_INDEXLIST,
-    FD_RELOPTINFO_CHEAPEST_TOTAL_PATH,
-    FD_RELOPTINFO_PART_SCHEME,
-    FD_RELOPTINFO_RELOPTKIND,
-];
-const BRIDGE_REL_STATS_FIELDS: [u16; 8] = [
-    FD_RELOPTINFO_RELID,
-    FD_RELOPTINFO_CONSIDER_PARALLEL,
-    FD_RELOPTINFO_PAGES,
-    FD_RELOPTINFO_RELTABLESPACE,
-    FD_RELOPTINFO_TUPLES,
-    FD_RELOPTINFO_ROWS,
-    FD_RELOPTINFO_ALLVISFRAC,
-    FD_RELOPTINFO_BASERESTRICTCOST_STARTUP,
 ];
 const RTE_SOURCES_FIELDS: [u16; 8] = [
     FD_RANGETBLENTRY_TABLESAMPLE,

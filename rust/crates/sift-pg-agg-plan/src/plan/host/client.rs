@@ -23,6 +23,25 @@ pub(crate) mod read {
         (@value $value:expr, cast_unsigned) => { u64::from($value.cast_unsigned()) };
     }
     fields! {
+        relopt_eclass => pg_relopt_eclass;
+        path_param => pg_path_param;
+        relopt_parallel => pg_relopt_parallel;
+        relopt_partial_paths => pg_relopt_partial_paths;
+        relopt_subroot => pg_relopt_subroot;
+        relopt_scheme => pg_relopt_scheme;
+        relopt_visible => pg_relopt_visible, to_bits;
+        relopt_startup => pg_relopt_startup, to_bits;
+        relopt_per_tuple => pg_relopt_per_tuple, to_bits;
+        target_exprs => pg_target_exprs;
+        target_width => pg_target_width;
+        from_quals => pg_from_quals;
+        bool_op => pg_bool_op;
+        bool_args => pg_bool_args;
+        boolean_test => pg_boolean_test;
+        boolean_arg => pg_boolean_arg;
+        null_test => pg_null_test;
+        null_arg => pg_null_arg;
+        null_row => pg_null_row;
         query_group_clause => pg_query_group_clause;
         query_grouping_sets => pg_query_grouping_sets;
         query_distinct_clause => pg_query_distinct_clause;

@@ -53,7 +53,8 @@ where
         Ok(get_query_rte(2, u2p(rte), part as u64))
     }
     fn walk_list(&self, a: u64, b: u64, d: i32) -> Result<u64, Self::Error> {
-        let skip = d != 2 && b != 0 && a != 0 && pg_try(55, &[a, 10, 0])?[0] != 0;
+        let skip =
+            d != 2 && b != 0 && a != 0 && crate::plan::host::rewrite::throwing::is_const_list(a);
         if skip {
             return Ok(0);
         }

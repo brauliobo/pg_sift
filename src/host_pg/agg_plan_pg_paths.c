@@ -207,8 +207,12 @@ AP_PG_CALL(sift_ap_join_rel, (void *root, void *relids, void **out, SiftErrBuf *
 	*out=(void *) find_join_rel((PlannerInfo *) root, (Relids) relids))
 AP_PG_CALL(sift_ap_upper_rel, (void *root, uint64 kind, void *relids, void **out, SiftErrBuf *err),
 	*out=(void *) fetch_upper_rel((PlannerInfo *) root, (UpperRelationKind) kind, (Relids) relids))
-AP_PG_CALL(sift_ap_planner_rte, (void *root, uint64 index, void **out, SiftErrBuf *err),
-	*out=(void *) planner_rt_fetch((Index) index, (PlannerInfo *) root))
+SiftStatus
+sift_ap_planner_rte(void *root, uint64 index, void **out, SiftErrBuf *err)
+{
+	*out = planner_rt_fetch((Index) index, (PlannerInfo *) root);
+	return SIFT_STATUS_OK;
+}
 AP_PG_CALL(sift_ap_placeholder_eval, (void *root, void *var, void **out, SiftErrBuf *err),
 	*out=(void *) find_placeholder_info((PlannerInfo *) root, (PlaceHolderVar *) var)->ph_eval_at)
 AP_PG_CALL(sift_ap_pathkeys_contained, (void *keys, void *other, uint64 *out, SiftErrBuf *err),

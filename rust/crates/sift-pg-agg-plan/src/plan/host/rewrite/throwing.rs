@@ -33,6 +33,19 @@ pub fn set_custom_path_init(p: *mut c_void, methods: u64, custom_paths: u64) {
     );
 }
 
+#[inline]
+pub(crate) fn is_const_list(n: u64) -> bool {
+    let layout = sift_pg_sys::pg_layout();
+    if ap_host::read::node_tag(n) as i32 != layout.t_arrayexpr
+        || ap_host::read::array_multidims(n) != 0
+    {
+        return false;
+    }
+    let elements = u2p(ap_host::read::array_elements(n));
+    (0..list_length(elements))
+        .all(|i| ap_host::read::node_tag(list_ptr(elements, i as i64)) as i32 == layout.t_const)
+}
+
 pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| args.get(i).copied().unwrap_or(0);
     let mut out = [0u64; 4];
@@ -131,18 +144,7 @@ pub fn pg_try(op: u32, args: &[u64]) -> Result<[u64; 4], SiftError> {
                 _ => pg_leaf::ast_jointree_relids(p0, 0, 0)? as usize as u64,
             };
         }
-        55 if g(1) >= 10 => {
-            let layout = sift_pg_sys::pg_layout();
-            let n = g(0);
-            if ap_host::read::node_tag(n) as i32 == layout.t_arrayexpr
-                && ap_host::read::array_multidims(n) == 0
-            {
-                let elements = u2p(ap_host::read::array_elements(n));
-                out[0] = u64::from((0..list_length(elements)).all(|i| {
-                    ap_host::read::node_tag(list_ptr(elements, i as i64)) as i32 == layout.t_const
-                }));
-            }
-        }
+        55 if g(1) >= 10 => out[0] = u64::from(is_const_list(g(0))),
         55 => {
             let node = u2p(g(0));
             out[0] = match g(1) {
