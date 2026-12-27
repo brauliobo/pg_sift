@@ -271,17 +271,7 @@ pub fn scope_node(a: u64, b: u64, c: i32, out: &mut [u64; 4]) {
         16 => {
             let [st, ss, te] = fd_batch(n, SUBLINK_FIELDS);
             let is_q = u64::from(ss != 0 && node_tags(u2p(ss), false).1 == 1);
-            *out = [
-                match st {
-                    0 => 0,
-                    2 => 2,
-                    5 => 5,
-                    _ => 99,
-                },
-                ss,
-                te,
-                is_q,
-            ];
+            *out = [st, ss, te, is_q];
         }
         17 => {
             read_fields!(

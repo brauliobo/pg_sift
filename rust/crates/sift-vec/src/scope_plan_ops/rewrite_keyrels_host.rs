@@ -1,6 +1,7 @@
 //! Safe-Rust planner and runtime engines for `src/agg/scope/rewrite.c`,
 //! `src/agg/scope/key_rels.c`, and `src/agg/scope/host.c`.
 
+use sift_abi::pg::ARRAY_SUBLINK;
 use std::collections::HashSet;
 
 use crate::cte_plan_ops::pg_host::PgAstHost;
@@ -240,8 +241,7 @@ pub fn run_scope_rewrite<H: PgAstHost>(h: &H, root_q: u64) -> Result<bool, H::Er
                     let a1 = h.slist_nth(sa[0], 1)?;
                     if h.stag(a1)? == ST_SUBLINK {
                         let slf = h.snode(a1, SN_SUBLINK)?;
-                        // ARRAY_SUBLINK == 5
-                        if slf[0] == 5
+                        if slf[0] == u64::from(ARRAY_SUBLINK)
                             && plain_subselect(h, slf[1])?
                             && h.ext0(RW_QUERY_READS_RELS, slf[1], rels_list, 0)?[0] != 0
                         {
@@ -636,8 +636,7 @@ pub fn run_scope_placed<H: PgAstHost>(h: &H, ps: u64) -> Result<i32, H::Error> {
             }
             st = find_sublink_type(h, h.slist_nth(subplans, j)?, id)?;
         }
-        // ARRAY_SUBLINK == 5
-        return Ok(if st == 5 { 2 } else { 3 });
+        return Ok(if st == ARRAY_SUBLINK as i32 { 2 } else { 3 });
     }
     Ok(0)
 }

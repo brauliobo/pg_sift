@@ -160,8 +160,16 @@ pub fn pb_list_append_int(list: *mut c_void, val: i32) -> Result<*mut c_void, Si
 }
 
 #[inline]
+pub fn pb_list_member_oid(list: *mut c_void, oid: u32) -> bool {
+    let mut a = SiftPbLeafArgs::default();
+    a.p[0] = list;
+    a.u[0] = u64::from(oid);
+    pb_q(PBQ_LIST_MEM_OID, &mut a) != 0
+}
+
+#[inline]
 pub fn pb_list_append_unique_oid(list: *mut c_void, oid: u32) -> Result<*mut c_void, SiftError> {
-    if pb_q_sub(PBQ_LIST_MEM_OID, list, u64::from(oid)).u[0] != 0 {
+    if pb_list_member_oid(list, oid) {
         return Ok(list);
     }
     pb_list_append_oid(list, oid)

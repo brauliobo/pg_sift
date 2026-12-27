@@ -268,7 +268,7 @@ c3_range_not_empty	both	-	single:f:cost
 c3_range_upper_inf_false	both	-	single:f:cost
 c3_range_lower_inc	both	-	single:f:cost
 c3_range_seen_upper_inc	both	-	single:f:cost
-c3_range_bounds_minmax	both	-	single:f:cost
+c3_range_bounds_minmax	split	Sift Aggregate	single:t	-	single:f:cost
 c3_range_upper_key	both	-	single:f:cost
 c3_range_lower_where	both	-	single:f:cost
 c3_range_not_lower_inc	both	-	single:f:cost

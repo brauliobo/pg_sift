@@ -1,5 +1,6 @@
 //! PostgreSQL server constants mirrored by the engine crates.
 
+pub const ARRAY_SUBLINK: u32 = 6;
 pub const BITOID: u32 = 1560;
 pub const MONEY_OID: u32 = 790;
 pub const NOT_EXPR: i64 = 2;

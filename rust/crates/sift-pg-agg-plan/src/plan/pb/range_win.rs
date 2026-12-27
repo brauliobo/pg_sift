@@ -4,8 +4,8 @@
 //! `sift_datebin_raise`, and `sift_numavg_datum`.
 
 use crate::plan::pb::leaf_helpers::{
-    pb_list_append_int, pb_list_append_oid, pb_list_append_unique_oid, pb_op1, pb_op2, pb_op3,
-    pb_q_sub, pb_q0, pb_q1,
+    pb_list_append_int, pb_list_append_oid, pb_list_append_unique_oid, pb_list_member_oid, pb_op1,
+    pb_op2, pb_op3, pb_q_sub, pb_q0, pb_q1,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -613,10 +613,7 @@ fn scope_rw_reads_walk(n: *mut c_void, rels: *mut c_void) -> Result<bool, SiftEr
     }
     if tag == TAG_RTE {
         let rti = pb_q1(PBQ_RTE_INFO, n);
-        let mut lm = SiftPbLeafArgs::default();
-        lm.p[0] = rels;
-        lm.u[0] = rti.u[3];
-        return Ok(rti.u[0] == RTE_RELATION && pb_q(super::PBQ_LIST_MEM_OID, &mut lm) != 0);
+        return Ok(rti.u[0] == RTE_RELATION && pb_list_member_oid(rels, rti.u[3] as u32));
     }
     pg_expr_walk(n, &mut |ch| scope_rw_reads_walk(ch, rels))
 }

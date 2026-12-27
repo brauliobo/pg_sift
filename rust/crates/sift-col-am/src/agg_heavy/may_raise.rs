@@ -19,12 +19,11 @@ const TAG_INT_LIST: u64 = 35;
 const TAG_OID_LIST: u64 = 36;
 const TAG_XID_LIST: u64 = 37;
 
-use sift_abi::pg::FIRST_NORMAL_OID;
+use sift_abi::pg::{ARRAY_SUBLINK, FIRST_NORMAL_OID};
 
 const PARAM_EXEC: u32 = 1;
 const EXPR_SUBLINK: u32 = 4;
 const MULTIEXPR_SUBLINK: u32 = 5;
-const ARRAY_SUBLINK: u32 = 6;
 const ROWCOMPARE_SUBLINK: u32 = 3;
 const ANY_SUBLINK: u32 = 2;
 const MAX_INLINE_DEPTH: usize = 8;

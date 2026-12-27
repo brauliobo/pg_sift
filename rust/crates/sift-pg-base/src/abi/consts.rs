@@ -10,8 +10,9 @@ pub use super::consts_shared::*;
 
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
 pub use sift_abi::pg::{
-    BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER, INVALID_OFFSET_NUMBER, INVALID_OID, INVALID_XID,
-    NAMEDATALEN, PG_MAX_ALLOC_SIZE, USECS_PER_DAY, USECS_PER_SEC, VARHDRSZ,
+    ARRAY_SUBLINK, BLCKSZ, INVALID_BLOCK_NUMBER, INVALID_BUFFER, INVALID_OFFSET_NUMBER,
+    INVALID_OID, INVALID_XID, NAMEDATALEN, PG_MAX_ALLOC_SIZE, USECS_PER_DAY, USECS_PER_SEC,
+    VARHDRSZ,
 };
 
 // ---- PostgreSQL `pull_var_clause` flags (`optimizer/optimizer.h`) ----
@@ -82,7 +83,6 @@ pub const RLS_ENABLED: c_int = 2;
 pub const UPPERREL_GROUP_AGG: c_int = 2;
 pub const SIFT_XI_KEEP: c_int = 1;
 
-pub const ARRAY_SUBLINK: u32 = 6;
 pub const AGGKIND_NORMAL: u64 = b'n' as u64;
 pub const BTORDER_PROC: u64 = 1;
 

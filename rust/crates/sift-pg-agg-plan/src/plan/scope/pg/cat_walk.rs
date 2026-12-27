@@ -89,7 +89,7 @@ pub unsafe extern "C" fn sublink_id_cb(
     if node_tags(n, false).1 == 27 {
         let [pid, slt] = fd_batch(n, [FD_SUBPLAN_PLAN_ID, FD_SUBPLAN_SUBLINKTYPE]);
         if pid as i32 == c.target_id {
-            c.found_type = if slt == 5 { 5 } else { slt as i32 };
+            c.found_type = slt as i32;
             return true;
         }
     }
