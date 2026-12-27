@@ -204,6 +204,7 @@ jobs:
           SANITIZERS: ${{ steps.scope.outputs.sanitizers == 'true' && inputs.only == '' }}
           HARDENED: ${{ steps.scope.outputs.hardened == 'true' && github.event_name != 'pull_request' && inputs.only == '' }}
           SQLITE: ${{ steps.scope.outputs.sqlite }}
+          MARIADB: ${{ steps.scope.outputs.mariadb }}
           REPLICATION: ${{ steps.scope.outputs.replication }}
         run: scripts/ci/build.sh --rust-matrix | tee -a "$GITHUB_OUTPUT"
 
@@ -243,7 +244,7 @@ jobs:
           restore-keys: ccache-lint-${{ runner.arch }}-
       - run: |
           export CCACHE_DIR="$HOME/.cache/ccache"
-          scripts/lint.sh --without-pg-includes
+          SIFT_PORTABLE_NO_LINK=1 scripts/lint.sh --without-pg-includes
           ccache -c >/dev/null || true
           ccache -s || true
         env:
@@ -327,10 +328,10 @@ jobs:
         env:
           PG_CONFIG: /usr/lib/postgresql/18/bin/pg_config
 
-  # Secondary PostgreSQL majors and architectures wait for pg18-build (not its success, so they still run when pg18-build is skipped or fails) so pg18-build and pg18 Format 2 shards get runner slots first; pg18-upgrade and pg19 reuse pg17/pg18 testing when present.
+  # Secondary PostgreSQL majors and architectures start as soon as their own Rust archive is ready (no waiting on pg18-build); pg18-upgrade and pg19 test shards still wait on pg17-build/pg18-build when needed.
   pg17-build:
     name: Build pg17-x86_64
-    needs: [changes, rust, pg18-build]
+    needs: [changes, rust]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg17_builds != '[]' }}
     uses: ./.github/workflows/ci-pg-build.yml
     with:
@@ -366,7 +367,7 @@ jobs:
 
   pg19-build:
     name: Build pg19-x86_64
-    needs: [changes, rust, pg18-build]
+    needs: [changes, rust]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg19_builds != '[]' }}
     uses: ./.github/workflows/ci-pg-build.yml
     with:
@@ -390,7 +391,7 @@ jobs:
 
   pg-arm-build:
     name: Build pg18-arm64
-    needs: [changes, rust-arm, pg18-build]
+    needs: [changes, rust-arm]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.pg_arm_builds != '[]' }}
     uses: ./.github/workflows/ci-pg-build.yml
     with:
@@ -413,7 +414,7 @@ jobs:
 
   cassert-build:
     name: Build PostgreSQL 18 assertions flavor
-    needs: [changes, rust, pg18-build]
+    needs: [changes, rust]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.cassert != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -564,7 +565,7 @@ jobs:
   # It has a job of its own so that no test shard waits for its build, and starts after `pg18-build`
   hardened:
     name: Hardened build (PostgreSQL 18)
-    needs: [changes, rust, pg18-build]
+    needs: [changes, rust]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.hardened == 'true' && github.event_name != 'pull_request' && inputs.only == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -634,7 +635,7 @@ jobs:
   # the sanitizer jobs (ci-san.yml): the unit tests under ASan+UBSan and ThreadSanitizer, and on a push or a dispatch the ASan+UBSan leak set, fuzz harnesses and differential fuzzers
   sanitizers:
     name: Sanitizers
-    needs: [changes, rust, pg18-build]
+    needs: [changes, rust]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.sanitizers == 'true' && inputs.only == '' }}
     uses: ./.github/workflows/ci-san.yml
     with:
@@ -645,7 +646,7 @@ jobs:
   # one container per node (primary, standby, subscriber): separate filesystems and installs of the extension
   replication:
     name: Replication in containers (PostgreSQL ${{ matrix.pg }})
-    needs: [changes, rust, pg18-build]
+    needs: [changes, rust]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.replication == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -685,7 +686,7 @@ jobs:
   # the SQLite extension (sqlite/): independent of PostgreSQL, built against the system SQLite development package
   sqlite:
     name: SQLite extension
-    needs: [changes, rust, pg18-build]
+    needs: [changes, rust]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.sqlite == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -736,7 +737,7 @@ jobs:
   # on a quiet machine), needs a PostgreSQL and the corpus and is run by hand before a release.
   mariadb:
     name: MariaDB extension (${{ matrix.series }})
-    needs: [changes, pg18-build]
+    needs: [changes, rust]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.mariadb == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -749,7 +750,7 @@ jobs:
 
       - uses: ./.github/actions/rust-lib
         with:
-          cache: embed
+          artifacts: embed
 
       - run: scripts/check/portable.sh
 
@@ -774,7 +775,7 @@ jobs:
   # It runs where scripts/ci/areas.tsv says (gh:musl: the build, src/core/ and packaging/docker/, so also a dispatch)
   musl:
     name: Alpine musl (no IFUNC)
-    needs: [changes, pg18-build]
+    needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.musl == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -828,7 +829,7 @@ jobs:
   # macOS arm64 (ci-macos.yml): the one place that is not Linux, where scripts/ci/areas.tsv says (gh:macos)
   macos:
     name: macOS
-    needs: [changes, pg18-build]
+    needs: changes
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.macos == 'true' }}
     uses: ./.github/workflows/ci-macos.yml
     with:

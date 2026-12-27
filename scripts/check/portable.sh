@@ -44,7 +44,7 @@ if command -v "${CC:-cc}" >/dev/null; then
 	# builds and fails only when SQLite loads it; the build of sqlite/ compiles every portable .c file against sqlite/host/host.h and links with --no-undefined (GNU ld: the other linkers
 	# refuse an undefined symbol by default). On Linux with make, compile once through make instead of compiling every file twice.
 	built_by_make=0
-	if [[ $(uname -s) == Linux ]] && command -v make >/dev/null; then
+	if [[ -z ${SIFT_PORTABLE_NO_LINK:-} && $(uname -s) == Linux ]] && command -v make >/dev/null; then
 		b=$(mktemp -d) && trap 'rm -rf "$b" "$cc_dir"' EXIT
 		make_cc=${CC:-cc}
 		if command -v ccache >/dev/null && [[ ${make_cc%% *} != ccache ]]; then

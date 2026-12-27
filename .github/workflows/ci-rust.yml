@@ -34,8 +34,35 @@ jobs:
         with:
           cache: ${{ matrix.flavor }}
 
+      - id: cargo-key
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        run: |
+          prefix="sift-cargo-${{ matrix.flavor }}-$RUNNER_OS-$RUNNER_ARCH-"
+          echo "prefix=$prefix" >>"$GITHUB_OUTPUT"
+          echo "key=$prefix$(rustc -vV | scripts/build/sha256.sh | cut -c1-12)-${{ hashFiles('rust/Cargo.lock', 'rust/crates/**/Cargo.toml', 'rust/crates/**/*.rs', 'scripts/build/rust.mk') }}" >>"$GITHUB_OUTPUT"
+
+      - id: cargo-cache
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@v5
+        with:
+          path: rust/target
+          key: ${{ steps.cargo-key.outputs.key }}
+          restore-keys: |
+            ${{ steps.cargo-key.outputs.prefix }}
+
       - name: Build libsift_rs.a
         run: scripts/ci/build.sh --rust ${{ matrix.flavor }}
+
+      - name: Trim final archive from Cargo target cache
+        if: ${{ steps.rust.outputs.cache-hit != 'true' }}
+        run: rm -f rust/target/*/libsift_rs.a rust/target/*/deps/libsift_rs*.a
+
+      - uses: ./.github/actions/cache-save
+        if: ${{ steps.rust.outputs.cache-hit != 'true' && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        with:
+          path: rust/target
+          key: ${{ steps.cargo-key.outputs.key }}
+          prefix: ${{ steps.cargo-key.outputs.prefix }}
 
       - uses: ./.github/actions/cache-save
         if: ${{ steps.rust.outputs.cache-hit != 'true' }}

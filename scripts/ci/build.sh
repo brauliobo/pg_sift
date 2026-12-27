@@ -70,7 +70,7 @@ rust_matrix() {
 	[[ ${BUILDS:-} != *'"release"'* && ${REPLICATION:-} != true ]] || x86+=(release)
 	[[ ${BUILDS:-} != *'"sb8"'* ]] || x86+=(sb8)
 	[[ ${HARDENED:-} != true ]] || x86+=(hardened)
-	[[ ${BUILDS//'[]'/} == '' && ${SQLITE:-} != true ]] || x86+=(embed)
+	[[ ${BUILDS//'[]'/} == '' && ${SQLITE:-} != true && ${MARIADB:-} != true ]] || x86+=(embed)
 	[[ ${SQLITE:-} != true ]] || x86+=(scalar)
 	[[ ${ARM_BUILDS:-[]} == '[]' ]] || arm+=(testing)
 	[[ ${ARM_BUILDS:-} != *'"release"'* ]] || arm+=(release)
