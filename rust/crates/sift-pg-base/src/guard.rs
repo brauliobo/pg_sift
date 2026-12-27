@@ -187,6 +187,16 @@ impl HostErrPool {
     }
 }
 
+#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
+// SAFETY: Production PostgreSQL host_try callbacks (SIFT_HOST_TRY -> PG C API) run strictly
+// on the single backend thread; `testing` builds (including multi-threaded `test/unit` TSan)
+// use `thread_local!` below.
+unsafe impl Sync for HostErrPool {}
+
+#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
+static HOST_ERR_POOL: HostErrPool = HostErrPool::new();
+
+#[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
 thread_local! {
     static HOST_ERR_POOL: HostErrPool = const { HostErrPool::new() };
 }
@@ -229,6 +239,9 @@ fn invoke_host(
 /// Reentrant callbacks borrow distinct error buffers until the outer call returns.
 #[inline]
 pub fn host_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
+    #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
+    return HOST_ERR_POOL.run(f);
+    #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
     HOST_ERR_POOL.with(|pool| pool.run(f))
 }
 
