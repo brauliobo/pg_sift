@@ -1,25 +1,10 @@
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
-
-use sift_f2_preagg::assemble::assemble_section;
 use sift_f2_preagg::delta_exec::{DeltaRowVals, SubtractReads, subtract_granule_cells};
-use sift_f2_preagg::distinct::{DistinctSet, decode_int_distinct};
-use sift_f2_preagg::path::{
-    ColDef, ColSchema, ColStore, ColType, MeasureFn, PreaggPathMeasure, PreaggPathSpec,
-    validate_paths,
-};
-use sift_f2_preagg::reader::{PartDict, PreaggPartReader};
-use sift_f2_preagg::soa::pack::SoaPackOptions;
-use sift_f2_preagg::spec::{
-    SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_DATEBIN_QUARTER, SIFT_DATEBIN_YEAR, date_month,
-    month_first_day, trunc_refines, trunc_value,
-};
 use sift_f2_preagg::wire::{
-    DimKind, MeasKind, PreaggCell, PreaggCubeDesc, PreaggSketchSpec, SIFT_PAG_HAS_PACKED_DIST,
-    SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST, SIFT_PCUBE_PER_FACT, SketchKind,
+    DimKind, MeasKind, PreaggCell, PreaggCubeDesc, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_LIST,
+    SIFT_PCUBE_PER_FACT,
 };
-use sift_sketches::{Hll, Kll};
 
 #[test]
 fn subtract_per_fact_overflowing_float_mean() {

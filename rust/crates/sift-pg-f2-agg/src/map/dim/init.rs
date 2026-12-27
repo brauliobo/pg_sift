@@ -427,7 +427,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                 );
                 return_on_error!(err, false);
                 if matched {
-                    let dslot = *(*u.em.pgslot.add(didx as usize)).add(0);
+                    let dslot = *(*u.em.pgslot.add(didx as usize));
                     if dslot < 0 || dslot >= u.ncols {
                         return false;
                     }

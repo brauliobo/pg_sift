@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                     } else {
                         let mut dirty = false;
                         let st = crate::guard::run_ffi(&mut eb, || {
-                            crate::seg::core_exports::sift_rs_unit_dirty(seg.cast(), u, &mut dirty)
+                            crate::seg::core_exports::sift_rs_unit_dirty(seg, u, &mut dirty)
                         });
                         if !st.is_ok() {
                             (*sp).pstream = pstream;

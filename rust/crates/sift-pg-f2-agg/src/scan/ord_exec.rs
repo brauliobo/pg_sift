@@ -1,181 +1,129 @@
+use super::layout::{OrderedCursor, OrderedScan, ScanState};
 use crate::common::{err_failed, host_alloc_in, host_realloc_ptr, sift_host_pg_mcxt_reset};
+use crate::consts::OFF_ORDROW_RET;
 use crate::leaf::pg::{
-    CF2Batch, CSiftPlanPartList, OFF_PLAN_MVER, OFF_PLAN_PARTITIONS, OFF_PLAN_PARTLISTS,
-    OFF_PLAN_TAILS, rd_off, sift_f2agg_mcxt_create, sift_f2as_pg_col_rel, sift_f2as_pg_f2_rel,
+    CF2Batch, CSiftPlanPartList, sift_f2agg_mcxt_create, sift_f2as_pg_col_rel, sift_f2as_pg_f2_rel,
     sift_f2as_pg_frontier_scan_span, sift_f2as_pg_ord_part_open, sift_f2as_pg_ord_qsort_rows,
     sift_f2as_pg_ord_scan_slab, sift_f2as_pg_ord_sink_fn, sift_f2as_pg_ord_slab_seek,
     sift_f2as_pg_ord_sort_slot_put, sift_f2as_pg_pending_head, sift_f2as_pg_phase,
     sift_f2as_pg_pin_open, sift_f2as_pg_pin_slot_detach, sift_f2as_pg_scan_count,
     sift_f2as_pg_scan_plan_get, sift_f2as_pg_scan_prepare_run, sift_f2as_pg_scan_sort_end_pg,
     sift_f2as_pg_slab_wanted, sift_f2as_pg_stage_plan_init, sift_f2as_pg_tuplesort_op,
-    sift_f2as_pg_view_datum_idx, sift_r3_pg_mcxt_switch, wr_off,
+    sift_f2as_pg_view_datum_idx, sift_r3_pg_mcxt_switch,
 };
+use crate::scan::layout::IndexScanPrefix;
 use crate::scan::ord_cursor::{COrdRow, ord_cur_granule, ord_cur_init};
 use crate::scan::rescan::{rescan_begin_impl, rescan_granule_impl, rescan_part_ok_impl};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
+use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::scan::{OrdWin, push_unique_leaf};
-use sift_pg_f2_storage::storage::abi::structs::{
-    CSiftColSchema, CSiftF2Rel, CSiftPartTailView, CSiftPartitionEntry,
-};
-use sift_pg_f2_storage::storage::part::prune::{
-    CF2TimeWin, sift_f2_entry_overlaps, sift_f2_part_meets_time, sift_f2_part_overlaps,
-};
-use sift_pg_f2_storage::storage::part::pull_prune::sift_f2_time_window_clean_flags;
-const OFF_SCAN_INDEX_REL: usize = 8;
-use crate::consts::{
-    OFF_C_CACHED, OFF_C_D, OFF_C_E, OFF_C_LOADED, OFF_C_NGRAN, OFF_C_NROWS, OFF_C_OS, OFF_C_PCX_PP,
-    OFF_C_PIN, OFF_C_PX, OFF_C_ROWS, OFF_C_SLAB_CURSOR, OFF_C_SLAB_FWD, OFF_C_SLAB_NROWS,
-    OFF_C_SLAB_POS, OFF_C_SLAB_SLOT_VALID, OFF_C_SLAB_SORT, OFF_C_SPAN_ENDS, OFF_C_SPANS,
-    OFF_C_WIN, OFF_COLREL_SCHEMA, OFF_ORDROW_RET, OFF_OS_ALL_LEAVES, OFF_OS_BYREF_LEAVES,
-    OFF_OS_CUR, OFF_OS_DESC, OFF_OS_ENDED, OFF_OS_FWD, OFF_OS_HEAP, OFF_OS_ITUP_OK, OFF_OS_LAST,
-    OFF_OS_MAT_CX, OFF_OS_MAT_VALID, OFF_OS_NALL_LEAVES, OFF_OS_NBYREF_LEAVES, OFF_OS_NCUR,
-    OFF_OS_NHEAP, OFF_OS_NKEY, OFF_OS_NULLS_FIRST, OFF_OS_PART, OFF_OS_PCX, OFF_OS_PHI,
-    OFF_OS_PLAN, OFF_OS_PLO, OFF_OS_REL, OFF_OS_RET_SLOT, OFF_OS_ROWCX, OFF_OS_S, OFF_OS_SCHEMA,
-    OFF_OS_STRIDE, OFF_OS_WINDOW_ROWS, OFF_S_CANDS, OFF_S_CX, OFF_S_ITUPDESC, OFF_S_NRET,
-    OFF_S_NROWCMP, OFF_S_NSINK_LEAVES, OFF_S_PART, OFF_S_PREPARED, OFF_S_RECHECK_ALL,
-    OFF_S_RET_ATT, OFF_S_RET_LEAF, OFF_S_ROWCMP, OFF_S_SINK, OFF_S_SINK_ARG, OFF_S_SINK_LEAVES,
-    OFF_S_SINK_MAYBE, OFF_S_SORT, OFF_S_SURVEY, OFF_SCAN_OPAQUE, OFF_SCAN_SNAP, ORD_CURSOR_SIZE,
-    ROW_BOUND_SIZE,
-};
-const OFF_S_KEYS: usize = 176;
-const OFF_S_TIME: usize = 2000;
-const OFF_S_POSSIBLE: usize = 2040;
-const OFF_S_COMPILED: usize = 3944;
-const OFF_S_ROWWIN_LO: usize = 5412;
-const OFF_S_ROWWIN_HI: usize = 5414;
-const OFF_S_ROWWIN_KEEP: usize = 5416;
-const OFF_S_ROWWIN_FWD: usize = 5418;
-const OFF_S_ROWWIN_END: usize = 5420;
-const OFF_OS_SNAP: usize = 16;
-const OFF_OS_F: usize = 32;
-const OFF_OS_STAGED_PX: usize = 48;
-const OFF_OS_RC: usize = 56;
-const OFF_OS_KEY_LEAF: usize = 68;
-const OFF_OS_LEAVES: usize = 88;
-const OFF_OS_NLEAVES: usize = 228;
-const OFF_OS_NRET_BYVAL: usize = 636;
-const ORD_STREAM_SIZE: usize = 952;
-const OFF_C_PIN_SLOT: usize = 16;
-const OFF_C_CANDS: usize = 264;
-const OFF_C_TV: usize = 296;
-const OFF_C_MANIFEST_VER: usize = 304;
-const OFF_C_L0_HEAD: usize = 312;
-const OFF_C_CAP: usize = 500;
-const OFF_C_SLAB_PUT: usize = 520;
-const OFF_C_SLAB_GET: usize = 528;
-const OFF_C_SLAB_SORTING: usize = 561;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::consts::{
     SIFT_F2_MAX_RANGES, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_LT,
 };
+use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
+use sift_pg_f2_storage::storage::part::prune::{
+    sift_f2_entry_overlaps, sift_f2_part_meets_time, sift_f2_part_overlaps,
+};
+use sift_pg_f2_storage::storage::part::pull_prune::sift_f2_time_window_clean_flags;
 #[inline]
-fn batch_rows(b: &CF2Batch) -> c_int {
-    let words = (b.n.max(0) as usize).div_ceil(64);
-    let mut tot = 0u32;
-    for w in 0..words {
-        let bits = unsafe { *b.live.add(w) | *b.maybe.add(w) };
-        tot += bits.count_ones();
-    }
-    tot as c_int
-}
-#[inline]
-unsafe fn leaf_add_arr(leaves: *mut c_int, nleaves: &mut c_int, leaf: c_int) {
+fn leaf_add_arr(leaves: &mut [c_int], nleaves: &mut c_int, leaf: c_int) {
     let mut n = *nleaves as usize;
-    let buf = unsafe { slice::from_raw_parts_mut(leaves, n + 1) };
-    push_unique_leaf(buf, &mut n, leaf);
+    push_unique_leaf(leaves, &mut n, leaf);
     *nleaves = n as c_int;
 }
 pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err: *mut SiftErrBuf) {
     unsafe {
         let c = arg;
-        let os = rd_off::<*mut c_void>(c, OFF_C_OS);
-        let (s, b) = (rd_off::<*mut c_void>(os, OFF_OS_S), &*b_ptr);
-        let (sort_ptr, slab_sorting) = (
-            rd_off::<*mut c_void>(s, OFF_S_SORT),
-            rd_off::<bool>(c, OFF_C_SLAB_SORTING),
-        );
+        let cursor = c.cast::<OrderedCursor>();
+        let os = (*cursor).os;
+        let ordered = os.cast::<OrderedScan>();
+        let (s, b) = ((*ordered).s, &*b_ptr);
+        let state = s.cast::<ScanState>();
+        let (sort_ptr, slab_sorting) = ((*state).sort, (*cursor).slab_sorting);
         let to_sort = !sort_ptr.is_null() || slab_sorting;
-        let cur_nrows = rd_off::<c_int>(c, OFF_C_NROWS);
+        let cur_nrows = (*cursor).nrows;
+        let words = (b.n.max(0) as usize).div_ceil(64);
+        let live = opt_slice(b.live, words);
+        let maybe = opt_slice(b.maybe, words);
+        let masks = live.iter().zip(maybe);
         let nlive = if to_sort {
             1
         } else {
-            cur_nrows + batch_rows(b)
+            cur_nrows
+                + masks
+                    .clone()
+                    .map(|(&a, &b)| (a | b).count_ones() as c_int)
+                    .sum::<c_int>()
         };
-        let cap = rd_off::<c_int>(c, OFF_C_CAP);
-        let stride = rd_off::<usize>(os, OFF_OS_STRIDE);
+        let cap = (*cursor).cap;
+        let stride = (*ordered).stride;
         if nlive > cap {
-            let old_rows = rd_off::<*mut c_void>(c, OFF_C_ROWS);
-            let pcx = rd_off::<*mut HostMemCtx>(os, OFF_OS_PCX);
+            let old_rows = (*cursor).rows.cast::<c_void>();
+            let pcx = (*ordered).pcx;
             let bytes = (nlive as usize) * stride;
             let new_rows = if old_rows.is_null() {
                 host_alloc_in(pcx, bytes, 8, false)
             } else {
                 host_realloc_ptr(old_rows, bytes)
             };
-            wr_off(c, OFF_C_ROWS, new_rows);
-            wr_off(c, OFF_C_CAP, nlive);
+            (*cursor).rows = new_rows.cast();
+            (*cursor).cap = nlive;
         }
-        let rows_base = rd_off::<*mut u8>(c, OFF_C_ROWS);
-        let recheck_all = rd_off::<bool>(s, OFF_S_RECHECK_ALL);
-        let nkey = (rd_off::<c_int>(os, OFF_OS_NKEY)).max(0) as usize;
-        let key_leaf = os.byte_add(OFF_OS_KEY_LEAF).cast::<c_int>();
-        let nrowcmp = (rd_off::<c_int>(s, OFF_S_NROWCMP)).max(0) as usize;
-        let nret = (rd_off::<c_int>(s, OFF_S_NRET)).max(0) as usize;
-        let (ret_leaf, ret_att, ret_slot, schema) = (
-            s.byte_add(OFF_S_RET_LEAF).cast::<c_int>(),
-            s.byte_add(OFF_S_RET_ATT).cast::<c_int>(),
-            os.byte_add(OFF_OS_RET_SLOT).cast::<c_int>(),
-            &*rd_off::<*const CSiftColSchema>(os, OFF_OS_SCHEMA),
-        );
-        let itupdesc = { rd_off::<*const c_void>(s, OFF_S_ITUPDESC) };
-        let words = (b.n.max(0) as usize).div_ceil(64);
-        for w in 0..words {
-            let mut bits = *b.live.add(w) | *b.maybe.add(w);
+        let rows_base = (*cursor).rows;
+        let recheck_all = (*state).recheck_all;
+        let nkey = (*ordered).nkey.max(0) as usize;
+        let nrowcmp = (*state).nrowcmp.max(0) as usize;
+        let nret = (*state).nret.max(0) as usize;
+        let schema = &*(*ordered).schema;
+        let itupdesc = (*state).itupdesc;
+        for (w, (&live_word, &maybe_word)) in masks.enumerate() {
+            let mut bits = live_word | maybe_word;
             while bits != 0 {
                 let bit = bits.trailing_zeros() as usize;
                 bits &= bits - 1;
                 let r = w * 64 + bit;
-                let idx = rd_off::<c_int>(c, OFF_C_NROWS);
-                wr_off(c, OFF_C_NROWS, idx + 1);
+                let idx = (*cursor).nrows;
+                (*cursor).nrows = idx + 1;
                 let o_ptr = rows_base.add((idx as usize) * stride);
-                let o = &mut *o_ptr.cast::<COrdRow>();
-                o.tid = *b.tid.add(r);
-                let mb = (*b.maybe.add(w) >> (r & 63)) & 1;
-                o.maybe = u8::from(mb != 0 || recheck_all);
-                o.row_idx = r as u32;
-                o.knull = 0;
-                o.retnull = 0;
+                let o = o_ptr.cast::<COrdRow>();
+                (*o).tid = *b.tid.add(r);
+                let mb = (maybe_word >> (r & 63)) & 1;
+                (*o).maybe = u8::from(mb != 0 || recheck_all);
+                (*o).row_idx = r as u32;
+                (*o).knull = 0;
+                (*o).retnull = 0;
                 for k in 0..nkey {
-                    let lf = (*key_leaf.add(k)) as usize;
+                    let lf = (*ordered).key_leaf[k] as usize;
                     let cv = &*b.views.add(lf);
                     let isnull = *cv.isnull.add(r);
-                    o.key[k] = if isnull { 0 } else { *cv.i.add(r) };
-                    o.knull |= u8::from(isnull) << k;
+                    (*o).key[k] = if isnull { 0 } else { *cv.i.add(r) };
+                    (*o).knull |= u8::from(isnull) << k;
                 }
                 let mut acc = true;
                 for j in 0..nrowcmp {
                     if !acc {
                         break;
                     }
-                    let rb = s.cast::<u8>().add(OFF_S_ROWCMP + j * ROW_BOUND_SIZE);
-                    let rb_op = rd_off::<u32>(rb, 0);
-                    let rb_n = (rd_off::<c_int>(rb, 4)).max(0) as usize;
+                    let rb = &raw const (*state).rowcmp[j];
+                    let rb_op = (*rb).op;
+                    let rb_n = (*rb).n.max(0) as usize;
                     let mut cmp = 0i32;
                     for k in 0..rb_n {
                         if cmp != 0 {
                             break;
                         }
-                        if ((o.knull >> k) & 1) != 0 {
+                        if (((*o).knull >> k) & 1) != 0 {
                             acc = false;
                             break;
                         }
-                        let rv = rd_off::<i64>(rb.add(8 + k * 40 + 8), 0);
-                        cmp = if o.key[k] < rv {
+                        let rv = (*rb).vals[k].i;
+                        cmp = if (*o).key[k] < rv {
                             -1
-                        } else if o.key[k] > rv {
+                        } else if (*o).key[k] > rv {
                             1
                         } else {
                             0
@@ -194,7 +142,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                     }
                 }
                 if !acc {
-                    wr_off(c, OFF_C_NROWS, idx);
+                    (*cursor).nrows = idx;
                     continue;
                 }
                 if !sort_ptr.is_null() {
@@ -208,7 +156,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                         r as c_int,
                         err,
                     );
-                    wr_off(c, OFF_C_NROWS, 0i32);
+                    (*cursor).nrows = 0i32;
                     return_on_error!(err);
                     continue;
                 }
@@ -222,20 +170,18 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                         r as c_int,
                         err,
                     );
-                    let sn = rd_off::<i64>(c, OFF_C_SLAB_NROWS);
-                    wr_off(c, OFF_C_SLAB_NROWS, sn + 1);
-                    wr_off(c, OFF_C_NROWS, 0i32);
+                    let sn = (*cursor).slab_nrows;
+                    (*cursor).slab_nrows = sn + 1;
+                    (*cursor).nrows = 0i32;
                     return_on_error!(err);
                     continue;
                 }
                 let ret_arr = o_ptr.add(OFF_ORDROW_RET).cast::<u64>();
-                for (j, &slot) in sift_pg_base::guard::opt_slice(ret_slot, nret)
-                    .iter()
-                    .enumerate()
-                {
+                for j in 0..nret {
+                    let slot = (*ordered).ret_slot[j];
                     if slot >= 0 {
-                        let lf = (*ret_leaf.add(j)) as usize;
-                        let att = *ret_att.add(j);
+                        let lf = ((*state).ret_leaf[j]) as usize;
+                        let att = (*state).ret_att[j];
                         let ok = sift_f2as_pg_view_datum_idx(
                             schema.cols.add(lf).cast(),
                             b.views.add(lf),
@@ -247,7 +193,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                         );
                         return_on_error!(err);
                         if !ok {
-                            o.retnull |= 1u32 << j;
+                            (*o).retnull |= 1u32 << j;
                         }
                     }
                 }
@@ -265,65 +211,48 @@ pub(crate) unsafe fn ord_cur_load_impl(
     fwd: bool,
     err: *mut SiftErrBuf,
 ) {
+    let cursor = c.cast::<OrderedCursor>();
+    let ordered = os.cast::<OrderedScan>();
     unsafe {
-        let s = rd_off::<*mut sift_abi::HostF2Scan>(os, OFF_OS_S);
-        let scx = rd_off::<*mut HostMemCtx>(s, OFF_S_CX);
+        let s = (*ordered).s.cast::<sift_abi::HostF2Scan>();
+        let state = s.cast::<ScanState>();
+        let scx = (*state).cx;
         let old = sift_r3_pg_mcxt_switch(scx);
-        wr_off(c, OFF_C_NROWS, 0i32);
-        wr_off(c, OFF_C_WIN, OrdWin { gi, lo, hi });
-        wr_off(c, OFF_C_LOADED, true);
-        wr_off(s, OFF_S_SINK_ARG, c);
-        wr_off(s, OFF_S_PART, rd_off::<*const c_void>(c, OFF_C_D));
+        (*cursor).nrows = 0i32;
+        (*cursor).win = OrdWin { gi, lo, hi };
+        (*cursor).loaded = true;
+        (*state).sink_arg = c;
+        (*state).part = (*cursor).d;
         let (pin, rel, f, schema) = (
-            rd_off::<*mut c_void>(c, OFF_C_PIN),
-            rd_off::<*mut c_void>(os, OFF_OS_REL),
-            rd_off::<*const CSiftF2Rel>(os, OFF_OS_F),
-            rd_off::<*const CSiftColSchema>(os, OFF_OS_SCHEMA),
+            (*cursor).pin.cast::<c_void>(),
+            (*ordered).rel,
+            (*ordered).f,
+            (*ordered).schema,
         );
-        let (snap, e, px) = (
-            rd_off::<*mut sift_abi::HostSnap>(os, OFF_OS_SNAP),
-            rd_off::<*const CSiftPartitionEntry>(c, OFF_C_E),
-            rd_off::<*const sift_abi::HostPendingIndex>(c, OFF_C_PX),
-        );
+        let (snap, e, px) = ((*ordered).snap, (*cursor).e, (*cursor).px);
         if pin.is_null() {
-            let (sort_ptr, itup_ok, tv) = (
-                rd_off::<*mut c_void>(s, OFF_S_SORT),
-                rd_off::<bool>(os, OFF_OS_ITUP_OK),
-                rd_off::<*const CSiftPartTailView>(c, OFF_C_TV),
-            );
-            let win_rows = (rd_off::<c_int>(os, OFF_OS_WINDOW_ROWS)) as u64;
-            let l0_head = rd_off::<u32>(c, OFF_C_L0_HEAD);
+            let (sort_ptr, itup_ok, tv) = ((*state).sort, (*ordered).itup_ok, (*cursor).tv);
+            let win_rows = ((*ordered).window_rows) as u64;
+            let l0_head = (*cursor).l0_head;
             let use_slab_sort =
                 sort_ptr.is_null() && (!itup_ok || (!tv.is_null() && (*tv).l0_rows > win_rows));
             if use_slab_sort {
-                wr_off(c, OFF_C_SLAB_SORTING, true);
-                wr_off(c, OFF_C_SLAB_FWD, fwd);
-                wr_off(c, OFF_C_SLAB_NROWS, 0i64);
-                wr_off(c, OFF_C_SLAB_POS, 0i64);
-                wr_off(c, OFF_C_SLAB_CURSOR, -1i64);
-                wr_off(c, OFF_C_SLAB_SLOT_VALID, false);
+                (*cursor).slab_sorting = true;
+                (*cursor).slab_fwd = fwd;
+                (*cursor).slab_nrows = 0i64;
+                (*cursor).slab_pos = 0i64;
+                (*cursor).slab_cursor = -1i64;
+                (*cursor).slab_slot_valid = false;
                 if !itup_ok {
-                    wr_off(
-                        s,
-                        OFF_S_SINK_LEAVES,
-                        os.byte_add(OFF_OS_ALL_LEAVES).cast::<c_int>(),
-                    );
-                    wr_off(
-                        s,
-                        OFF_S_NSINK_LEAVES,
-                        rd_off::<c_int>(os, OFF_OS_NALL_LEAVES),
-                    );
+                    (*state).sink_leaves = (&raw mut (*ordered).all_leaves).cast::<c_int>();
+                    (*state).nsink_leaves = (*ordered).nall_leaves;
                 }
                 sift_f2as_pg_ord_scan_slab(rel.cast(), s, f, schema, e, l0_head, px, snap, err);
-                wr_off(
-                    s,
-                    OFF_S_SINK_LEAVES,
-                    os.byte_add(OFF_OS_LEAVES).cast::<c_int>(),
-                );
-                wr_off(s, OFF_S_NSINK_LEAVES, rd_off::<c_int>(os, OFF_OS_NLEAVES));
-                wr_off(c, OFF_C_SLAB_SORTING, false);
+                (*state).sink_leaves = (&raw mut (*ordered).leaves).cast::<c_int>();
+                (*state).nsink_leaves = (*ordered).nleaves;
+                (*cursor).slab_sorting = false;
                 if !err_failed(err) {
-                    let ssort = rd_off::<*mut c_void>(c, OFF_C_SLAB_SORT);
+                    let ssort = (*cursor).slab_sort;
                     if !ssort.is_null() {
                         sift_f2as_pg_tuplesort_op(ssort, 0, err);
                     }
@@ -331,21 +260,21 @@ pub(crate) unsafe fn ord_cur_load_impl(
             } else {
                 sift_f2as_pg_ord_scan_slab(rel.cast(), s, f, schema, e, l0_head, px, snap, err);
                 if !err_failed(err) && sort_ptr.is_null() {
-                    let nr = rd_off::<c_int>(c, OFF_C_NROWS);
+                    let nr = (*cursor).nrows;
                     if nr > 1 {
-                        let rows = rd_off::<*mut c_void>(c, OFF_C_ROWS);
-                        let stride = rd_off::<usize>(os, OFF_OS_STRIDE);
+                        let rows = (*cursor).rows.cast::<c_void>();
+                        let stride = (*ordered).stride;
                         sift_f2as_pg_ord_qsort_rows(rows, nr as usize, stride, os);
                     }
                 }
             }
-        } else if rd_off::<bool>(c, OFF_C_CACHED) {
+        } else if (*cursor).cached {
             let (rc, tv, mver) = (
-                rd_off::<*mut crate::scan::rescan::SiftRescanScan>(os, OFF_OS_RC),
-                rd_off::<*const c_void>(c, OFF_C_TV),
-                rd_off::<u64>(c, OFF_C_MANIFEST_VER),
+                (*ordered).rc,
+                (*cursor).tv.cast::<c_void>(),
+                (*cursor).manifest_ver,
             );
-            let g = ord_cur_granule(c, gi);
+            let g = ord_cur_granule(&*cursor, gi);
             rescan_granule_impl(
                 rel.cast(),
                 s,
@@ -360,14 +289,14 @@ pub(crate) unsafe fn ord_cur_load_impl(
                 err,
             );
         } else {
-            let g = ord_cur_granule(c, gi);
-            let pp = c.byte_add(OFF_C_PCX_PP);
-            wr_off(s, OFF_S_CANDS, rd_off::<*const c_void>(c, OFF_C_CANDS));
-            wr_off(s, OFF_S_ROWWIN_LO, lo);
-            wr_off(s, OFF_S_ROWWIN_HI, hi);
-            wr_off(s, OFF_S_ROWWIN_KEEP, keep as u16);
-            wr_off(s, OFF_S_ROWWIN_FWD, fwd);
-            wr_off(s, OFF_S_ROWWIN_END, if fwd { hi } else { lo });
+            let g = ord_cur_granule(&*cursor, gi);
+            let pp = (&raw mut (*cursor).pcx_pp).cast::<c_void>();
+            (*state).cands = (*cursor).cands;
+            (*state).rowwin_lo = lo;
+            (*state).rowwin_hi = hi;
+            (*state).rowwin_keep = keep as u16;
+            (*state).rowwin_fwd = fwd;
+            (*state).rowwin_end = if fwd { hi } else { lo };
             sift_f2as_pg_frontier_scan_span(
                 rel.cast(),
                 s,
@@ -381,20 +310,20 @@ pub(crate) unsafe fn ord_cur_load_impl(
                 err,
             );
             if !err_failed(err) {
-                let end = rd_off::<u16>(s, OFF_S_ROWWIN_END);
-                let mut win = rd_off::<OrdWin>(c, OFF_C_WIN);
+                let end = (*state).rowwin_end;
+                let mut win = (*cursor).win;
                 if fwd {
                     win.hi = end;
                 } else {
                     win.lo = end;
                 }
-                wr_off(c, OFF_C_WIN, win);
-                wr_off(s, OFF_S_ROWWIN_LO, 0u16);
-                wr_off(s, OFF_S_ROWWIN_HI, 0u16);
-                wr_off(s, OFF_S_ROWWIN_KEEP, 0u16);
-                wr_off(s, OFF_S_ROWWIN_FWD, false);
-                wr_off(s, OFF_S_ROWWIN_END, 0u16);
-                wr_off(s, OFF_S_CANDS, ptr::null::<c_void>());
+                (*cursor).win = win;
+                (*state).rowwin_lo = 0u16;
+                (*state).rowwin_hi = 0u16;
+                (*state).rowwin_keep = 0u16;
+                (*state).rowwin_fwd = false;
+                (*state).rowwin_end = 0u16;
+                (*state).cands = ptr::null::<c_void>();
             }
         }
         sift_r3_pg_mcxt_switch(old);
@@ -402,16 +331,17 @@ pub(crate) unsafe fn ord_cur_load_impl(
 }
 pub(crate) unsafe fn ord_slab_restore_impl(c: *mut c_void, slab_cursor: i64, err: *mut SiftErrBuf) {
     unsafe {
-        let ssort = rd_off::<*mut c_void>(c, OFF_C_SLAB_SORT);
+        let cursor = c.cast::<OrderedCursor>();
+        let ssort = (*cursor).slab_sort;
         if slab_cursor >= 0 {
             sift_f2as_pg_tuplesort_op(ssort, 3, err);
             if !err_failed(err) {
-                wr_off(c, OFF_C_SLAB_CURSOR, slab_cursor);
+                (*cursor).slab_cursor = slab_cursor;
             }
         } else {
             sift_f2as_pg_tuplesort_op(ssort, 1, err);
             if !err_failed(err) {
-                wr_off(c, OFF_C_SLAB_CURSOR, -1i64);
+                (*cursor).slab_cursor = -1i64;
             }
         }
     }
@@ -423,8 +353,9 @@ pub(crate) unsafe fn ord_slab_seek_impl(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let cur = rd_off::<i64>(c, OFF_C_SLAB_CURSOR);
-        let valid = rd_off::<bool>(c, OFF_C_SLAB_SLOT_VALID);
+        let cursor = c.cast::<OrderedCursor>();
+        let cur = (*cursor).slab_cursor;
+        let valid = (*cursor).slab_slot_valid;
         if cur != want || !valid {
             sift_f2as_pg_ord_slab_seek(os, c, want, err);
         }
@@ -432,16 +363,19 @@ pub(crate) unsafe fn ord_slab_seek_impl(
 }
 pub(crate) unsafe fn ord_end_slabs_impl(os: *mut c_void, err: *mut SiftErrBuf) {
     unsafe {
-        let ncur = (rd_off::<c_int>(os, OFF_OS_NCUR)).max(0) as usize;
-        let base = rd_off::<*mut u8>(os, OFF_OS_CUR);
+        let ordered = os.cast::<OrderedScan>();
+        let ncur = (*ordered).ncur.max(0) as usize;
+        let base = (*ordered).cur;
         for i in 0..ncur {
-            let c = base.add(i * ORD_CURSOR_SIZE).cast::<c_void>();
-            let ssort = rd_off::<*mut c_void>(c, OFF_C_SLAB_SORT);
+            let cursor = base.add(i);
+            let ssort = (*cursor).slab_sort;
             if !ssort.is_null() {
-                let sput = rd_off::<*mut c_void>(c, OFF_C_SLAB_PUT);
-                let sget = rd_off::<*mut c_void>(c, OFF_C_SLAB_GET);
-                sift_f2as_pg_scan_sort_end_pg(ssort, sput, sget, err);
-                wr_off(c, OFF_C_SLAB_SORT, ptr::null_mut::<c_void>());
+                let sput = (*cursor).slab_put;
+                let sget = (*cursor).slab_get;
+                {
+                    sift_f2as_pg_scan_sort_end_pg(ssort, sput, sget, err);
+                    (*cursor).slab_sort = ptr::null_mut::<c_void>();
+                }
                 return_on_error!(err);
             }
         }
@@ -454,32 +388,34 @@ pub(crate) unsafe fn ord_part_cursors_impl(
     end: c_int,
     err: *mut SiftErrBuf,
 ) {
+    let ordered = os.cast::<OrderedScan>();
     unsafe {
         ord_end_slabs_impl(os, err);
         return_on_error!(err);
-        wr_off(os, OFF_OS_MAT_VALID, false);
-        let mat_cx = rd_off::<*mut HostMemCtx>(os, OFF_OS_MAT_CX);
+        (*ordered).mat_valid = false;
+        let mat_cx = (*ordered).mat_cx;
         if !mat_cx.is_null() {
             sift_host_pg_mcxt_reset(mat_cx, err);
             return_on_error!(err);
         }
-        let pcx = rd_off::<*mut HostMemCtx>(os, OFF_OS_PCX);
+        let pcx = (*ordered).pcx;
         sift_host_pg_mcxt_reset(pcx, err);
         return_on_error!(err);
-        wr_off(os, OFF_OS_NCUR, 0i32);
-        wr_off(os, OFF_OS_NHEAP, 0i32);
-        wr_off(os, OFF_OS_LAST, -1i32);
-        let s = rd_off::<*mut c_void>(os, OFF_OS_S);
-        let plan = { rd_off::<*const c_void>(os, OFF_OS_PLAN) };
+        (*ordered).ncur = 0i32;
+        (*ordered).nheap = 0i32;
+        (*ordered).last = -1i32;
+        let s = (*ordered).s;
+        let state = s.cast::<ScanState>();
+        let plan = (*ordered).plan;
         let iu = idx as usize;
         let (e, list) = (
-            rd_off::<*const CSiftPartitionEntry>(plan, OFF_PLAN_PARTITIONS).add(iu),
-            &*rd_off::<*const CSiftPlanPartList>(plan, OFF_PLAN_PARTLISTS).add(iu),
+            (*plan).partitions.add(iu),
+            &*(*plan).partlists.cast::<CSiftPlanPartList>().add(iu),
         );
         let (tv, mver, keys) = (
-            rd_off::<*const CSiftPartTailView>(plan, OFF_PLAN_TAILS).add(iu),
-            rd_off::<u64>(plan, OFF_PLAN_MVER),
-            s.byte_add(OFF_S_KEYS),
+            (*plan).tails.add(iu),
+            (*plan).manifest_version,
+            (&raw mut (*state).keys).cast::<c_void>(),
         );
         if !sift_f2_entry_overlaps(e.cast(), keys.cast()) {
             return;
@@ -489,29 +425,29 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         } else {
             0
         };
-        let time_ptr = s.byte_add(OFF_S_TIME).cast::<CF2TimeWin>();
+        let time_ptr = &raw mut (*state).time;
         let win = sift_f2_time_window_clean_flags(cd_flags, time_ptr);
         let in_window =
             sift_pg_f2_storage::storage::part::prune::sift_f2_entry_meets_time(e.cast(), &win);
         let old = sift_r3_pg_mcxt_switch(pcx);
         let (rel, snap, staged_px, rc) = (
-            rd_off::<*mut c_void>(os, OFF_OS_REL),
-            rd_off::<*mut sift_abi::HostSnap>(os, OFF_OS_SNAP),
-            rd_off::<*const c_void>(os, OFF_OS_STAGED_PX),
-            rd_off::<*mut c_void>(os, OFF_OS_RC),
+            (*ordered).rel,
+            (*ordered).snap,
+            (*ordered).staged_px,
+            (*ordered).rc,
         );
-        let win_rows = (rd_off::<c_int>(os, OFF_OS_WINDOW_ROWS)) as u64;
+        let win_rows = ((*ordered).window_rows) as u64;
         let cap = ((end - first + 1).max(1)) as usize;
-        let cur = host_alloc_in(pcx, cap * ORD_CURSOR_SIZE, 8, true);
+        let cur = host_alloc_in(pcx, cap * size_of::<OrderedCursor>(), 8, true);
         let heap = host_alloc_in(pcx, cap * size_of::<c_int>(), 4, false);
-        wr_off(os, OFF_OS_CUR, cur);
-        wr_off(os, OFF_OS_HEAP, heap);
+        (*ordered).cur = cur.cast();
+        (*ordered).heap = heap.cast();
         crate::leaf::pg::sift_f2as_pg_ord_reg_release(pcx, os, err);
         if err_failed(err) {
             sift_r3_pg_mcxt_switch(old);
             return;
         }
-        let survey = rd_off::<bool>(s, OFF_S_SURVEY);
+        let survey = (*state).survey;
         let want_slab =
             first == 0 && !survey && sift_f2as_pg_slab_wanted(rel.cast(), s, e, tv, err);
         if err_failed(err) {
@@ -531,17 +467,15 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 sift_r3_pg_mcxt_switch(old);
                 return;
             }
-            let cur_base = rd_off::<*mut u8>(os, OFF_OS_CUR);
+            let cur_base = (*ordered).cur;
             if want_slab {
-                let ncur = rd_off::<c_int>(os, OFF_OS_NCUR);
-                let c = cur_base
-                    .add((ncur as usize) * ORD_CURSOR_SIZE)
-                    .cast::<c_void>();
-                ord_cur_init(os, c, e.cast(), ptr::null(), px);
-                wr_off(c, OFF_C_TV, tv);
-                wr_off(c, OFF_C_MANIFEST_VER, mver);
-                wr_off(c, OFF_C_L0_HEAD, (*tv).l0_head);
-                wr_off(os, OFF_OS_NCUR, ncur + 1);
+                let ncur = (*ordered).ncur;
+                let cursor = cur_base.add(ncur as usize);
+                ord_cur_init(ordered, cursor, e, ptr::null(), px);
+                (*cursor).tv = tv;
+                (*cursor).manifest_ver = mver;
+                (*cursor).l0_head = (*tv).l0_head;
+                (*ordered).ncur = ncur + 1;
             }
             for p in first..end {
                 let d = list.parts.add(p as usize);
@@ -551,20 +485,18 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 {
                     continue;
                 }
-                let ncur = rd_off::<c_int>(os, OFF_OS_NCUR);
-                let c = cur_base
-                    .add((ncur as usize) * ORD_CURSOR_SIZE)
-                    .cast::<c_void>();
-                ord_cur_init(os, c, e.cast(), d.cast(), px);
-                wr_off(c, OFF_C_TV, tv);
-                wr_off(c, OFF_C_MANIFEST_VER, mver);
-                wr_off(os, OFF_OS_NCUR, ncur + 1);
+                let ncur = (*ordered).ncur;
+                let cursor = cur_base.add(ncur as usize);
+                ord_cur_init(ordered, cursor, e, d.cast(), px);
+                (*cursor).tv = tv;
+                (*cursor).manifest_ver = mver;
+                (*ordered).ncur = ncur + 1;
                 let pin =
                     sift_f2as_pg_pin_open(rel.cast(), d, (*e).part_id as u32, true, false, err);
                 if err_failed(err) || pin.is_null() {
                     break;
                 }
-                let nspans = sift_f2as_pg_ord_part_open(os, c, pin, d, pcx, err);
+                let nspans = sift_f2as_pg_ord_part_open(os, cursor.cast(), pin, d, pcx, err);
                 if err_failed(err) {
                     break;
                 }
@@ -575,22 +507,27 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 if err_failed(err) {
                     break;
                 }
-                wr_off(c, OFF_C_CACHED, cached);
+                (*cursor).cached = cached;
                 let mut ngran = 0u32;
                 let open_ok = nspans > 0
                     && (cached
                         || crate::leaf::pg::sift_f2as_pg_ord_part_slot_open(
-                            os, c, e, tv, mver, err,
+                            os,
+                            cursor.cast(),
+                            e,
+                            tv,
+                            mver,
+                            err,
                         ));
                 if err_failed(err) {
                     break;
                 }
                 if open_ok {
-                    let items = { rd_off::<*const [u32; 2]>(c, OFF_C_SPANS) };
+                    let items = (*cursor).spans.items;
                     let span_ends = if nspans > SIFT_F2_MAX_RANGES as i32 {
                         let se = host_alloc_in(pcx, (nspans as usize) * size_of::<u32>(), 4, false)
                             .cast::<u32>();
-                        wr_off(c, OFF_C_SPAN_ENDS, se);
+                        (*cursor).span_ends = se;
                         se
                     } else {
                         ptr::null_mut()
@@ -604,16 +541,16 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                             *span_ends.add(i) = ngran;
                         }
                     }
-                    wr_off(c, OFF_C_CANDS, rd_off::<*const c_void>(s, OFF_S_CANDS));
-                    wr_off(s, OFF_S_CANDS, ptr::null::<c_void>());
+                    (*cursor).cands = (*state).cands;
+                    (*state).cands = ptr::null::<c_void>();
                 }
-                wr_off(c, OFF_C_NGRAN, ngran);
+                (*cursor).ngran = ngran;
                 if ngran == 0 {
                     sift_f2as_pg_pin_slot_detach(
-                        c.byte_add(OFF_C_PIN_SLOT),
-                        rd_off::<*mut c_void>(c, OFF_C_PIN),
+                        (&raw mut (*cursor).pin_slot).cast::<c_void>(),
+                        (*cursor).pin.cast::<c_void>(),
                     );
-                    wr_off(os, OFF_OS_NCUR, ncur);
+                    (*ordered).ncur = ncur;
                 }
             }
         }
@@ -625,14 +562,17 @@ pub(crate) unsafe fn ord_begin_init_impl(
     fwd: bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
+    let index_scan = scan.cast::<IndexScanPrefix>();
     unsafe {
-        let s = rd_off::<*mut c_void>(scan, OFF_SCAN_OPAQUE);
-        let rel = rd_off::<*mut c_void>(scan, OFF_SCAN_INDEX_REL);
-        let scx = rd_off::<*mut HostMemCtx>(s, OFF_S_CX);
-        let os = host_alloc_in(scx, ORD_STREAM_SIZE, 8, true);
+        let s = (*index_scan).opaque;
+        let state = s.cast::<ScanState>();
+        let rel = (*index_scan).index_rel;
+        let scx = (*state).cx;
+        let os = host_alloc_in(scx, size_of::<OrderedScan>(), 8, true);
+        let ordered = os.cast::<OrderedScan>();
         let old = sift_r3_pg_mcxt_switch(scx);
         sift_f2as_pg_scan_count(scan, err);
-        if !err_failed(err) && !rd_off::<bool>(s, OFF_S_PREPARED) {
+        if !err_failed(err) && !(*state).prepared {
             sift_f2as_pg_scan_prepare_run(scan, s, err);
         }
         if err_failed(err) {
@@ -659,9 +599,13 @@ pub(crate) unsafe fn ord_begin_init_impl(
             sift_r3_pg_mcxt_switch(old);
             return ptr::null_mut();
         }
-        let schema = { rd_off::<*const CSiftColSchema>(cr, OFF_COLREL_SCHEMA) };
+        let schema = {
+            (*cr.cast::<crate::scan::batch::bridge::CSiftColRelPrefix>())
+                .schema
+                .cast::<CSiftColSchema>()
+        };
         let snap = {
-            let sn = rd_off::<*mut c_void>(scan, OFF_SCAN_SNAP);
+            let sn = (*index_scan).snapshot;
             if !sn.is_null() {
                 sn
             } else {
@@ -673,89 +617,71 @@ pub(crate) unsafe fn ord_begin_init_impl(
             return ptr::null_mut();
         }
         let nkey = (*f).nkey;
-        wr_off(os, OFF_OS_S, s);
-        wr_off(os, OFF_OS_REL, rel);
-        wr_off(os, OFF_OS_SNAP, snap);
-        wr_off(os, OFF_OS_F, f);
-        wr_off(os, OFF_OS_SCHEMA, schema);
-        wr_off(os, OFF_OS_FWD, fwd);
-        wr_off(os, OFF_OS_LAST, -1i32);
-        wr_off(os, OFF_OS_NKEY, nkey);
-        wr_off(os, OFF_OS_PCX, pcx);
-        wr_off(os, OFF_OS_ROWCX, rowcx);
-        let (leaves, nleaves, all_leaves, nall_leaves) = (
-            os.byte_add(OFF_OS_LEAVES).cast::<c_int>(),
-            os.byte_add(OFF_OS_NLEAVES).cast::<c_int>(),
-            os.byte_add(OFF_OS_ALL_LEAVES).cast::<c_int>(),
-            os.byte_add(OFF_OS_NALL_LEAVES).cast::<c_int>(),
-        );
-        let (byref_leaves, nbyref_leaves, kl_arr, desc_arr) = (
-            os.byte_add(OFF_OS_BYREF_LEAVES).cast::<c_int>(),
-            os.byte_add(OFF_OS_NBYREF_LEAVES).cast::<c_int>(),
-            os.byte_add(OFF_OS_KEY_LEAF).cast::<c_int>(),
-            os.byte_add(OFF_OS_DESC).cast::<bool>(),
-        );
-        let nf_arr = os.byte_add(OFF_OS_NULLS_FIRST).cast::<bool>();
+        (*ordered).s = s;
+        (*ordered).rel = rel;
+        (*ordered).snap = snap.cast();
+        (*ordered).f = f;
+        (*ordered).schema = schema;
+        (*ordered).fwd = fwd;
+        (*ordered).last = -1i32;
+        (*ordered).nkey = nkey;
+        (*ordered).pcx = pcx;
+        (*ordered).rowcx = rowcx;
         for k in 0..nkey.max(0) as usize {
             let kl = c_int::from((*f).key_cols[k]);
             let sf = u32::from((*f).spec.sort_flags[k]);
-            *kl_arr.add(k) = kl;
-            *desc_arr.add(k) = (sf & SIFT_KEY_DESC) != 0;
-            *nf_arr.add(k) = (sf & SIFT_KEY_NULLS_FIRST) != 0;
-            leaf_add_arr(leaves, &mut *(nleaves), kl);
-            leaf_add_arr(all_leaves, &mut *(nall_leaves), kl);
+            (*ordered).key_leaf[k] = kl;
+            (*ordered).desc[k] = (sf & SIFT_KEY_DESC) != 0;
+            (*ordered).nulls_first[k] = (sf & SIFT_KEY_NULLS_FIRST) != 0;
+            leaf_add_arr(&mut (*ordered).leaves, &mut (*ordered).nleaves, kl);
+            leaf_add_arr(&mut (*ordered).all_leaves, &mut (*ordered).nall_leaves, kl);
         }
-        let nret = (rd_off::<c_int>(s, OFF_S_NRET)).max(0) as usize;
-        let (itupdesc, ret_att, ret_leaf, ret_slot) = (
-            rd_off::<*const c_void>(s, OFF_S_ITUPDESC),
-            s.byte_add(OFF_S_RET_ATT).cast::<c_int>(),
-            s.byte_add(OFF_S_RET_LEAF).cast::<c_int>(),
-            os.byte_add(OFF_OS_RET_SLOT).cast::<c_int>(),
-        );
+        let nret = (*state).nret.max(0) as usize;
+        let itupdesc = (*state).itupdesc;
         let mut itup_ok = true;
         let mut nret_byval = 0i32;
-        for (j, &att) in sift_pg_base::guard::opt_slice(ret_att, nret)
-            .iter()
-            .enumerate()
-        {
-            let lf = *ret_leaf.add(j);
+        for j in 0..nret {
+            let att = (*state).ret_att[j];
+            let lf = (*state).ret_leaf[j];
             let byval = crate::leaf::pg::sift_f2as_pg_tupdesc_byval(itupdesc.cast(), att - 1);
-            leaf_add_arr(all_leaves, &mut *(nall_leaves), lf);
+            leaf_add_arr(&mut (*ordered).all_leaves, &mut (*ordered).nall_leaves, lf);
             if byval {
-                *ret_slot.add(j) = nret_byval;
-                leaf_add_arr(leaves, &mut *(nleaves), lf);
+                (*ordered).ret_slot[j] = nret_byval;
+                leaf_add_arr(&mut (*ordered).leaves, &mut (*ordered).nleaves, lf);
                 nret_byval += 1;
             } else {
-                *ret_slot.add(j) = -1;
-                leaf_add_arr(byref_leaves, &mut *(nbyref_leaves), lf);
+                (*ordered).ret_slot[j] = -1;
+                leaf_add_arr(
+                    &mut (*ordered).byref_leaves,
+                    &mut (*ordered).nbyref_leaves,
+                    lf,
+                );
                 itup_ok = false;
             }
         }
-        wr_off(os, OFF_OS_ITUP_OK, itup_ok);
-        wr_off(os, OFF_OS_NRET_BYVAL, nret_byval);
+        (*ordered).itup_ok = itup_ok;
+        (*ordered).nret_byval = nret_byval;
         if !itup_ok {
             let mcx = sift_f2agg_mcxt_create(scx, c"sift f2 ordered mat".as_ptr(), err);
             if err_failed(err) {
                 sift_r3_pg_mcxt_switch(old);
                 return ptr::null_mut();
             }
-            wr_off(os, OFF_OS_MAT_CX, mcx);
+            (*ordered).mat_cx = mcx;
         }
         let stride = OFF_ORDROW_RET + (nret_byval as usize) * size_of::<u64>();
-        wr_off(
-            scan,
-            sift_pg_table::leaf::dispatch::pg_off::get(
-                sift_pg_table::leaf::dispatch::pg_off::ISCAN_ITUPDESC,
-            ),
-            itupdesc,
-        );
-        wr_off(os, OFF_OS_STRIDE, stride);
-        wr_off(s, OFF_S_SINK, sift_f2as_pg_ord_sink_fn());
-        wr_off(s, OFF_S_SINK_LEAVES, leaves);
-        wr_off(s, OFF_S_NSINK_LEAVES, *nleaves);
-        wr_off(s, OFF_S_SINK_MAYBE, true);
-        if !(rd_off::<bool>(s, OFF_S_POSSIBLE)) {
-            wr_off(os, OFF_OS_ENDED, true);
+        scan.byte_add(sift_pg_table::leaf::dispatch::pg_off::get(
+            sift_pg_table::leaf::dispatch::pg_off::ISCAN_ITUPDESC,
+        ))
+        .cast::<*mut c_void>()
+        .write(itupdesc);
+        (*ordered).stride = stride;
+        (*state).sink = sift_f2as_pg_ord_sink_fn();
+        (*state).sink_leaves = (&raw const (*ordered).leaves).cast();
+        (*state).nsink_leaves = (*ordered).nleaves;
+        (*state).sink_maybe = true;
+        if !((*state).possible) {
+            (*ordered).ended = true;
         } else {
             let mut staged_px = ptr::null();
             sift_f2as_pg_stage_plan_init(
@@ -770,8 +696,8 @@ pub(crate) unsafe fn ord_begin_init_impl(
                 sift_r3_pg_mcxt_switch(old);
                 return ptr::null_mut();
             }
-            wr_off(os, OFF_OS_STAGED_PX, staged_px);
-            if !(rd_off::<bool>(s, OFF_S_COMPILED)) {
+            (*ordered).staged_px = staged_px;
+            if !((*state).compiled) {
                 crate::leaf::pg::sift_f2as_pg_compile_preds(s, schema, err);
                 if err_failed(err) {
                     sift_r3_pg_mcxt_switch(old);
@@ -790,11 +716,11 @@ pub(crate) unsafe fn ord_begin_init_impl(
                 sift_r3_pg_mcxt_switch(old);
                 return ptr::null_mut();
             }
-            wr_off(os, OFF_OS_RC, rc);
-            wr_off(os, OFF_OS_PLAN, plan);
-            wr_off(os, OFF_OS_PLO, plo);
-            wr_off(os, OFF_OS_PHI, phi);
-            wr_off(os, OFF_OS_PART, if fwd { plo - 1 } else { phi + 1 });
+            (*ordered).rc = rc;
+            (*ordered).plan = plan.cast();
+            (*ordered).plo = plo;
+            (*ordered).phi = phi;
+            (*ordered).part = if fwd { plo - 1 } else { phi + 1 };
         }
         sift_r3_pg_mcxt_switch(old);
         os

@@ -1,54 +1,13 @@
 #![forbid(unsafe_code)]
 
-use sift_f2_preagg::cd_stamp::{
-    CdDigest, SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_HAS_DELTA, SIFT_GSTATE_HAS_DV,
-    SIFT_PREAGG_CD_MAGIC, build_cd_state_entries, cd_folded_gran_matches, cd_folded_header_check,
-    decode_legacy_cd_sec, dicts_bytes_equal, sorted_u16_subset,
-};
 use sift_f2_preagg::contrib_tree::{
     ContribChild, ContribKeyBound, ContribNodeStrategy, SIFT_PSTREAM_MERGE_ONLY,
     contrib_children_hash, contrib_node_within_budget, decode_contrib_children,
     plan_contrib_level_buckets, plan_contrib_node_diff, prev_node_matches_bucket, record_mergeable,
     serialize_contrib_sec,
 };
-use sift_f2_preagg::fold::{
-    FoldCol, FoldCubeOpts, FoldDict, SIFT_CELL_F8, SIFT_CELL_INT, StreamFoldState, StreamFoldStep,
-    fold_cube_granule,
-};
 use sift_f2_preagg::image::{PreaggImageSet, dict_find_sorted, strip_pg_varlena};
-use sift_f2_preagg::merge_exec::{MergeGroupsState, pack_subtracted_cells};
-use sift_f2_preagg::merge_runs_exec::{
-    DerivedRecMeta, LineageGranMeta, LineageSrcMeta, MergeRunHost, MergeRunPlanOpts,
-    SIFT_CLNG_GRAN_EXACT, build_gran_runs,
-};
-use sift_f2_preagg::spec_parse::{
-    build_concat_lineage_gmap, build_dict_remap, build_grouping_set_cubes, build_per_fact_rollups,
-    compute_rem_want, find_missing_corr_dict_strings, parse_grouping_sets,
-    synopsis_may_carry_forward,
-};
-use sift_f2_preagg::wire::{
-    DimKind, MeasKind, PreaggCell, PreaggCubeDesc, PreaggDistRef, SIFT_PCUBE_PER_FACT,
-    SIFT_PREAGG_MAX_MEAS, WireLayout,
-};
-use sift_host::{MemHost, SiftError};
-
-fn simple_cube() -> PreaggCubeDesc {
-    let mut cd = PreaggCubeDesc {
-        ndims: 1,
-        nmeasures: 2,
-        ndistinct: 1,
-        max_groups_per_gran: 1024,
-        ..PreaggCubeDesc::default()
-    };
-    cd.dim_leaf[0] = 0;
-    cd.dim_kind[0] = DimKind::Int64 as u8;
-    cd.meas_leaf[0] = 1;
-    cd.meas_kind[0] = MeasKind::Int64 as u8;
-    cd.meas_leaf[1] = 2;
-    cd.meas_kind[1] = MeasKind::F8 as u8;
-    cd.dist_leaf[0] = 3;
-    cd
-}
+use sift_f2_preagg::wire::SIFT_PREAGG_MAX_MEAS;
 
 #[test]
 fn image_dict_intern_sort_and_varlena() {

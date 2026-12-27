@@ -59,14 +59,15 @@ const _: () = assert!(size_of::<CSiftParPartHdr>() == 16);
 const _: () = assert!(size_of::<CSiftParPartRef>() == 456);
 pub use sift_pg_agg_exec::abi::par::CSiftParPlan;
 #[repr(C)]
-struct CPlanStream {
+#[derive(Debug)]
+pub struct CPlanStream {
     emit: *const c_void,
     arg: *mut c_void,
     caller: *mut sift_abi::HostMemCtx,
     cx: *mut sift_abi::HostMemCtx,
     bytes: usize,
     peak: usize,
-    cd_view_off: u32,
+    pub cd_view_off: u32,
     cdview_len: u32,
 }
 const PAR_STREAM_FIXED: usize = size_of::<CPlanStream>()

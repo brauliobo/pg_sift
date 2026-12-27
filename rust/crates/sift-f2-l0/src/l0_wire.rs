@@ -43,6 +43,7 @@ pub(crate) const SIFT_L0_HREF_WIRE_SIZE: usize = 12;
 pub const SIFT_L0_HEAPREF_CAP: usize = SIFT_L0_SLAB_ROOM / SIFT_L0_HREF_WIRE_SIZE; // 676
 
 /// Wire 40-byte `SiftL0SlabPageData`.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct L0SlabPageHeader {
     pub magic: u32,
@@ -56,6 +57,20 @@ pub struct L0SlabPageHeader {
     pub min_xid: u64,
     pub max_xid: u64,
 }
+
+const _: () = {
+    assert!(size_of::<L0SlabPageHeader>() == SIFT_L0_SLAB_HDR_SIZE);
+    assert!(core::mem::offset_of!(L0SlabPageHeader, magic) == 0);
+    assert!(core::mem::offset_of!(L0SlabPageHeader, flags) == 4);
+    assert!(core::mem::offset_of!(L0SlabPageHeader, nbatches) == 6);
+    assert!(core::mem::offset_of!(L0SlabPageHeader, crc32c) == 8);
+    assert!(core::mem::offset_of!(L0SlabPageHeader, link_blk) == 12);
+    assert!(core::mem::offset_of!(L0SlabPageHeader, page_rows) == 16);
+    assert!(core::mem::offset_of!(L0SlabPageHeader, chain_pages) == 18);
+    assert!(core::mem::offset_of!(L0SlabPageHeader, chain_rows) == 20);
+    assert!(core::mem::offset_of!(L0SlabPageHeader, min_xid) == 24);
+    assert!(core::mem::offset_of!(L0SlabPageHeader, max_xid) == 32);
+};
 
 impl L0SlabPageHeader {
     pub fn encode(&self, dst: &mut [u8]) {

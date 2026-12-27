@@ -10,6 +10,7 @@ use super::{
 
 /// 48-byte preaggregate measure (`SiftPreaggMeasure`) preserving bit-exact
 /// integer 128-bit sums and IEEE-754 float bits/NaN/extrema counts.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct PreaggMeasure {
     pub count_nonnull: u64,

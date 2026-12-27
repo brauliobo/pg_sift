@@ -367,14 +367,7 @@ use crate::f2::storage::abi::consts::{SIFT_L0_SLAB_MAGIC, SIFT_TSTRIDE_ROWS};
 pub(super) const SIFT_PT_L0_SLAB_U32: u32 = 37;
 pub(super) const SIFT_PT_DATA_U32: u32 = 4;
 use crate::f2::consts::SIFT_IOS_SELECTIVE;
-#[repr(C)]
-struct CL0SlabHdr {
-    magic: u32,
-    flags: u16,
-    nbatches: u16,
-    crc32c: u32,
-    next_blk: u32,
-}
+use sift_f2_l0::l0_wire::L0SlabPageHeader;
 pub(super) unsafe extern "C" fn scan_part_match_cb(
     e: *const c_void,
     arg: *mut sift_abi::HostF2Scan,
@@ -511,16 +504,16 @@ fn dispatch_op39(a: &mut CScanOp) -> Result<(), SiftError> {
             let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(
                 pgp.cast_mut().cast(),
             );
-            let sl = &*data.cast::<CL0SlabHdr>();
-            a.b0 = sl.magic != SIFT_L0_SLAB_MAGIC
+            let sl = data.cast::<L0SlabPageHeader>();
+            a.b0 = (*sl).magic != SIFT_L0_SLAB_MAGIC
                 || !crate::f2::storage::l0::delvec_wire::sift_l0_slab_sum_ok(pgp.cast(), false);
-            a.g0 = sl.next_blk;
+            a.g0 = (*sl).link_blk;
             if !a.b0 {
                 let used = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_get_used(
                     pgp.cast(),
                 );
                 a.u0 = u64::from(used);
-                a.n = c_int::from(sl.nbatches);
+                a.n = c_int::from((*sl).nbatches);
                 ptr::copy_nonoverlapping(data.cast::<u8>(), a.p0.cast::<u8>(), used as usize);
             }
         })

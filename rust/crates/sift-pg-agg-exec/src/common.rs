@@ -10,8 +10,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 pub use crate::shared::externs::{
     sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_cpg_mcxt_switch as sift_r3_mcxt_switch,
 };
-use crate::shared::plan::bridge_ast::AstBridgeOp;
-use crate::shared::plan::bridge_ast::PgAstBridge;
+use crate::shared::plan::bridge_ast::{AstBridgeOp, PgAstBridge};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{
@@ -191,14 +190,7 @@ pub unsafe fn sift_dir_free(snap: *mut c_void) {
 pub unsafe fn aggk() -> &'static SiftAggKernels {
     unsafe { &*crate::vexpr::agg_kern::sift_aggk.load(core::sync::atomic::Ordering::Acquire) }
 }
-#[inline]
-pub unsafe fn opt_slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
-    if len == 0 || ptr.is_null() {
-        &[]
-    } else {
-        unsafe { core::slice::from_raw_parts(ptr, len) }
-    }
-}
+pub use sift_pg_base::guard::opt_slice;
 #[inline]
 pub fn make_strview(bytes: &[u8]) -> crate::abi::vec::CSiftStrView {
     let mut sv = crate::abi::vec::CSiftStrView::empty();
@@ -277,7 +269,6 @@ pub const fn int_width_of_oid(typid: u32) -> u8 {
         _ => 0,
     }
 }
-/// Mirrors `sift_f8_cmp` / `sift_f8_takes` (`src/core/cachebudget.h`).
 #[inline]
 pub fn f8_takes(x: f64, cur: f64, is_min: bool) -> bool {
     let an = x.is_nan();
@@ -308,20 +299,18 @@ pub unsafe fn vec_is_valid(v: &CSiftVec, r: usize) -> bool {
     }
 }
 #[inline]
-pub unsafe fn spec_fvec(spec: *const u8) -> i32 {
-    unsafe {
-        let sp = &*spec.cast::<CSiftAggSpec>();
-        let naggs = sp.naggs;
-        let mut at = 2 * naggs;
-        for i in 0..(naggs as usize) {
-            at += (*sp.agg.add(i)).nxcols;
-        }
-        at
-    }
+pub unsafe fn spec_calls(spec: &CSiftAggSpec) -> &[CSiftAggCall] {
+    unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }
 }
 #[inline]
-pub unsafe fn spec_nvec(spec: *const u8) -> i32 {
-    unsafe { spec_fvec(spec) + (*spec.cast::<CSiftAggSpec>()).nfcols }
+pub unsafe fn spec_fvec(spec: &CSiftAggSpec) -> i32 {
+    unsafe { spec_calls(spec) }
+        .iter()
+        .fold(2 * spec.naggs, |at, call| at + call.nxcols)
+}
+#[inline]
+pub unsafe fn spec_nvec(spec: &CSiftAggSpec) -> i32 {
+    unsafe { spec_fvec(spec) + spec.nfcols }
 }
 #[inline]
 pub unsafe fn budget_update(budget: *mut CSiftAggBudget, comp: usize, tracked: &mut u64, cur: u64) {
@@ -366,7 +355,6 @@ pub unsafe fn realloc_pg_bytes(
 ) -> *mut c_void {
     unsafe { crate::abi::vec::sift_host_realloc_huge(ptr, new_bytes.max(1), err) }
 }
-/// Mirrors inline `sift_ht_bytes` (`src/agg/planning.h`).
 #[inline]
 pub const fn ht_bytes(ht: &crate::abi::vec::CSiftSaltedHT) -> u64 {
     (ht.capacity as u64) * (core::mem::size_of::<crate::abi::vec::CSiftAggSlot64>() as u64 + 1)

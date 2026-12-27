@@ -654,7 +654,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 chunks[0].hot_len = compact.len() as u32;
                 if has_mark {
                     sift_f2b_hook_write_mark(
-                        out.cast(),
+                        out,
                         chunks[0].hot_off,
                         u64::from(chunks[0].hot_len),
                         SEC_SCOPE_COW_CHUNK,

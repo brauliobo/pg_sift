@@ -90,7 +90,11 @@ pub(crate) struct CF2AggCtx {
     pub plan: *const CSiftPlanSnapshot,
     pub snap: *mut sift_abi::HostSnap,
     pub staged_px: *const c_void,
-    pub _tail: [u8; 1264],
+    pub vet: sift_pg_agg_exec::scan::vet::CSiftAggVet,
+    pub stats: sift_pg_agg_exec::abi::spec::CSiftAggScanStats,
+    pub vm_untrusted: bool,
+    pub dirty_rows: u64,
+    pub xc: sift_pg_table::types::CXidCache,
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -103,10 +107,16 @@ pub struct CSiftColRelPrefix {
 /// C-ABI mirror of `F2AggPart` (`src/col/f2/agg/ffi.h`, 128 bytes).
 #[repr(C)]
 pub(crate) struct CF2AggPart {
-    pub _head: [u8; 88],
+    pub cx: *mut HostMemCtx,
+    pub e: *const CSiftPartitionEntry,
+    pub d: *const sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc,
+    pub pin: *mut sift_pg_f2_storage::storage::abi::structs::CSiftF2PartPin,
+    pub pin_slot: sift_pg_f2_storage::storage::store::op_dispatch::CSiftF2PinSlot,
+    pub pin_cb: sift_pg_f2_storage::storage::store::types_scan::CMemCtxCallback,
     pub part: *mut c_void,
     pub dir: *mut CSiftGranuleDesc,
-    pub _mid: [u8; 16],
+    pub px: *const sift_abi::HostPendingIndex,
+    pub cd: *mut sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPartMap,
     pub ngranules: u32,
     pub _tail: [u8; 4],
 }
@@ -129,6 +139,15 @@ const _: () = {
     assert!(offset_of!(F2ScanQuals, nbounds) == 40984);
     assert!(offset_of!(F2ScanQuals, ninsets) == 41248);
     assert!(size_of::<CF2AggCtx>() == 1336);
+    assert!(offset_of!(CF2AggCtx, vet) == 72);
+    assert!(offset_of!(CF2AggCtx, stats) == 152);
+    assert!(offset_of!(CF2AggCtx, vm_untrusted) == 784);
+    assert!(offset_of!(CF2AggCtx, dirty_rows) == 792);
+    assert!(offset_of!(CF2AggCtx, xc) == 800);
+    assert!(offset_of!(CF2AggPart, pin) == 24);
+    assert!(offset_of!(CF2AggPart, pin_slot) == 32);
+    assert!(offset_of!(CF2AggPart, pin_cb) == 64);
+    assert!(offset_of!(CF2AggPart, cd) == 112);
     assert!(offset_of!(CF2AggCtx, staged_px) == 64);
     assert!(size_of::<CF2AggPart>() == 128);
     assert!(offset_of!(CF2AggPart, part) == 88);

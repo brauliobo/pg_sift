@@ -423,9 +423,9 @@ pub(crate) unsafe fn f2s_pg_two_op(
                         unsafe { CreateStandaloneExprContext::new(true).with_status(err) };
                     (st, ctx.arg0)
                 }
-                2 => return unsafe { ExecDropSingleTupleTableSlot::new(a0.cast()).call(err) },
-                3 => return unsafe { FreeExprContext::new(a0.cast()).call(err) },
-                _ => return unsafe { ResetExprContext::new(a0.cast()).call(err) },
+                2 => return unsafe { ExecDropSingleTupleTableSlot::new(a0).call(err) },
+                3 => return unsafe { FreeExprContext::new(a0).call(err) },
+                _ => return unsafe { ResetExprContext::new(a0).call(err) },
             };
             if st == SiftStatus::Ok {
                 set_p(value);

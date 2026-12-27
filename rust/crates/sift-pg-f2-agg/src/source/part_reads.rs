@@ -1,25 +1,19 @@
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in};
-use crate::consts::{
-    OFF_CTX_F, OFF_CTX_INDEX, OFF_CTX_SCHEMA, OFF_CTX_SNAP, OFF_CTX_VET, OFF_PART_CD, OFF_PART_CX,
-    OFF_PART_D, OFF_PART_NGRANULES, OFF_PART_PIN, SIFT_VET_NONE,
-};
+use crate::consts::SIFT_VET_NONE;
 use crate::leaf::pg::{
-    CF2AggGran, cd_att_bit, key_row_present, rd_off, sift_f2as_pg_cdi_changes,
-    sift_f2as_pg_l0_slab_read, sift_f2as_pg_pin_aux, sift_f2as_pg_rowbuf_view,
-    sift_f2as_pg_vet_fetch, sift_f2as_pg_vet_mask,
+    CF2AggGran, cd_att_bit, key_row_present, sift_f2as_pg_cdi_changes, sift_f2as_pg_l0_slab_read,
+    sift_f2as_pg_pin_aux, sift_f2as_pg_rowbuf_view, sift_f2as_pg_vet_fetch, sift_f2as_pg_vet_mask,
 };
+use crate::scan::batch::bridge::{CF2AggCtx, CF2AggPart};
 use crate::source::pred::CColView;
 use crate::stats::colstat::sift_agg_vis_part_settled;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::scan::vet::{SIFT_VET_L0_SLAB, SIFT_VET_UNSETTLED};
-use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPartMap;
 use sift_pg_f2_storage::storage::abi::granule::CZone;
-use sift_pg_f2_storage::storage::abi::structs::{
-    CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftPartitionEntry,
-};
+use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartitionEntry};
 const SIFT_VET_COL_DELTA: c_int = 5;
 use crate::source::read::read_live_rows_impl;
 use sift_abi::format::SIFT_ZONE_NONE;
@@ -34,11 +28,13 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
     out: *mut CF2AggGran,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let ctx = c.cast::<CF2AggCtx>();
+
     unsafe {
-        let index = rd_off::<*mut c_void>(c, OFF_CTX_INDEX);
-        let snap = rd_off::<*mut c_void>(c, OFF_CTX_SNAP);
-        let f = { &*rd_off::<*const CSiftF2Rel>(c, OFF_CTX_F) };
-        let schema = { &*rd_off::<*const CSiftColSchema>(c, OFF_CTX_SCHEMA) };
+        let index = (*ctx).index.cast::<c_void>();
+        let snap = (*ctx).snap.cast::<c_void>();
+        let f = { &*(*ctx).f };
+        let schema = { &*(*ctx).schema.cast::<CSiftColSchema>() };
         let ncols = f.ncols.max(1) as usize;
         let mut want = vec![false; ncols];
         for i in 0..nleaves.max(0) as usize {
@@ -126,19 +122,21 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
     out: *mut *mut CZone,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let part_state = p.cast::<CF2AggPart>();
+
     unsafe {
-        let index = rd_off::<*mut c_void>(c, OFF_CTX_INDEX);
-        let pin = rd_off::<*mut CSiftF2PartPin>(p, OFF_PART_PIN);
+        let index = (*c.cast::<CF2AggCtx>()).index.cast::<c_void>();
+        let pin = (*part_state).pin;
         let pz = (sift_f2as_pg_pin_aux(index.cast(), pin, 3, leaf as u32, err)).cast::<CZone>();
         if err_failed(err) || pz.is_null() {
             return finish_out(out, err, ptr::null_mut());
         }
-        let cd = rd_off::<*mut CSiftColDeltaPartMap>(p, OFF_PART_CD);
+        let cd = (*part_state).cd;
         if cd.is_null() {
             return finish_out(out, err, pz.cast_mut());
         }
-        let pcx = rd_off::<*mut HostMemCtx>(p, OFF_PART_CX);
-        let ngran = rd_off::<u32>(p, OFF_PART_NGRANULES);
+        let pcx = (*part_state).cx;
+        let ngran = (*part_state).ngranules;
         let z =
             (host_alloc_in(pcx, (ngran as usize) * size_of::<CZone>(), 8, false)).cast::<CZone>();
         ptr::copy_nonoverlapping(pz, z, ngran as usize);
@@ -162,22 +160,23 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_vet(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let vet = c.byte_add(OFF_CTX_VET);
+        let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast::<c_void>();
         let r = sift_f2as_pg_vet_mask(vet, tid, n, why, mask, err);
         finish_out(out, err, r)
     }
 }
 pub(crate) unsafe fn f2agg_part_why(c: *mut c_void, p: *const c_void) -> c_int {
+    let part_state = p.cast::<CF2AggPart>();
     unsafe {
         if p.is_null() {
             return SIFT_VET_L0_SLAB as c_int;
         }
-        let d = { rd_off::<*const c_void>(p, OFF_PART_D) };
-        let vet = c.byte_add(OFF_CTX_VET);
+        let d = { (*part_state).d.cast::<c_void>() };
+        let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast::<c_void>();
         if sift_agg_vis_part_settled(vet, d) {
             return SIFT_VET_NONE;
         }
-        let cd = { rd_off::<*const c_void>(p, OFF_PART_CD) };
+        let cd = { (*part_state).cd.cast::<c_void>() };
         if !cd.is_null() {
             SIFT_VET_COL_DELTA
         } else {
@@ -196,7 +195,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_fetch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let vet = c.byte_add(OFF_CTX_VET);
+        let vet = (&raw mut (*c.cast::<CF2AggCtx>()).vet).cast::<c_void>();
         let ok = sift_f2as_pg_vet_fetch(vet, addr, attnos, n, values, isnull, err);
         finish_out(out, err, ok)
     }

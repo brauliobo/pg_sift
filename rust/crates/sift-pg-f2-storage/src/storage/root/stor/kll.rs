@@ -530,7 +530,7 @@ unsafe fn kll_parts_sketch(
                 }
                 rows_total += e.total_rows + chain;
                 dirty_total += e.total_dead + chain;
-                sift_mem_used((&raw mut mem).cast());
+                sift_mem_used((&raw mut mem));
                 sift_r3_mcxt_switch(read_cx);
                 reset_mcxt(partition_cx);
                 partitions.push((*e, tv));
@@ -639,10 +639,10 @@ unsafe fn kll_parts_sketch(
                         dirty_total += d.nrows;
                     }
                     too_dirty = !sift_kll_dirty_ok(rows_total, dirty_total, SIFT_F2_KLL_DIRTY_PPM);
-                    sift_mem_used((&raw mut mem).cast());
+                    sift_mem_used((&raw mut mem));
                     reset_mcxt(part_cx);
                 }
-                sift_mem_used((&raw mut mem).cast());
+                sift_mem_used((&raw mut mem));
                 sift_r3_mcxt_switch(read_cx);
                 reset_mcxt(partition_cx);
             }

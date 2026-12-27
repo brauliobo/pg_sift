@@ -303,7 +303,7 @@ pub(crate) unsafe fn par_arena_init(p0: *const c_void, p1: *const c_void, i0: i6
         let arenas = p0.cast_mut().cast::<CArena>();
         let slab = p1.cast_mut().cast::<u8>();
         let sz = core::slice::from_raw_parts(i0 as usize as *const usize, 3);
-        *arenas.add(0) = CArena {
+        *arenas = CArena {
             base: slab,
             cap: sz[0],
             used: 0,

@@ -28,7 +28,7 @@ pub unsafe fn sift_rs_pipe_bind_cells(
         }
         let spec = &*p.spec;
         let nkeys = spec.nkeys as usize;
-        let nvec = spec_nvec(p.spec.cast()) as usize;
+        let nvec = spec_nvec(spec) as usize;
         for i in 0..nkeys {
             let s = *p.key_slot.add(i) as usize;
             *p.keyvec.add(i) = *fact.add(s);

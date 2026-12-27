@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_f2b_granule_cells(
             .enumerate()
         {
             let kind = sift_pg_base::guard::host_out(0i32, |output, eb| {
-                sift_f2b_hook_leaf_store_kind(p.cast(), leaf, output, eb)
+                sift_f2b_hook_leaf_store_kind(p, leaf, output, eb)
             })?;
             let is_int = kind == i32::from(SIFT_COLS_INT);
             let is_flt = kind == i32::from(SIFT_COLS_F4) || kind == i32::from(SIFT_COLS_F8);

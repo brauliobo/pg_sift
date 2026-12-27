@@ -1,7 +1,6 @@
 //! Unit tests for safe pin cache, L0 slab/href/shard wire ops, delvec consolidation,
 //! and scan mask helpers migrated from C into `sift-f2-l0`.
 
-use sift_f2_l0::delvec_algo::dv_dirty_zone_bounds;
 use sift_f2_l0::gbuf_algo::{
     PIN_META_THRESHOLD, PinCacheKey, PinCacheTable, SINGLE_ROW_EXC_CHUNK_FLAGS,
     SINGLE_ROW_GRANULE_MAGIC, encode_single_row_granule_rec,
@@ -14,7 +13,6 @@ use sift_f2_l0::l0_wire::{
     slab_chain_has_room, slab_page_is_href, slab_page_lsn, slab_stamp_accumulate,
     slab_watchdog_due,
 };
-use sift_f2_l0::scan_algo::{apply_residual_verdicts, extract_mask_rows, filter_slab_live_rows};
 use sift_f2_wire::page::BLCKSZ;
 
 fn make_key(rel: u32, part_gen: u64, blk: u32) -> PinCacheKey {

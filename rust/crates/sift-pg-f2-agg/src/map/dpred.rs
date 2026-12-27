@@ -5,13 +5,14 @@ use crate::leaf::pg_context::{
 };
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, f2_cur_mcxt, f2_mcxt_create, f2_mcxt_switch, f2_op_err, f2_palloc_in,
-    f2_type_oid, ptr_off_mut, rd_off, sift_f2as_array_make, sift_f2as_attr_type,
-    sift_f2as_bool_not, sift_f2as_create_context, sift_f2as_eval_expr, sift_f2as_family_member,
-    sift_f2as_implied, sift_f2as_init_expr, sift_f2as_invariant, sift_f2as_make_const,
-    sift_f2as_make_var, sift_f2as_mutate, sift_f2as_null_test, sift_f2as_op_clause,
-    sift_f2as_relabel, sift_f2as_reset_context, sift_f2as_scalar_array, sift_f2as_set_param,
-    sift_f2as_text_datum, sift_f2as_type_cache, sift_f2as_type_layout, sift_f2as_type_oid, wr_off,
+    f2_type_oid, sift_f2as_array_make, sift_f2as_attr_type, sift_f2as_bool_not,
+    sift_f2as_create_context, sift_f2as_eval_expr, sift_f2as_family_member, sift_f2as_implied,
+    sift_f2as_init_expr, sift_f2as_invariant, sift_f2as_make_const, sift_f2as_make_var,
+    sift_f2as_mutate, sift_f2as_null_test, sift_f2as_op_clause, sift_f2as_relabel,
+    sift_f2as_reset_context, sift_f2as_scalar_array, sift_f2as_set_param, sift_f2as_text_datum,
+    sift_f2as_type_cache, sift_f2as_type_layout, sift_f2as_type_oid,
 };
+use crate::map::abi::{CMapAggExec, CMapPreagg, CMapPreaggStored};
 use crate::preagg::dist::bind::sift_agg_preagg_cell_month;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
@@ -30,7 +31,11 @@ use sift_abi::pg::{
     TIMESTAMPTZOID, VARCHAROID,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
+use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_plan::plan::consts::SSC_STR;
+use sift_pg_core::sys::root::col::abi::SiftColValue;
+use sift_pg_f2_storage::storage::abi::base::CColPred;
 use sift_pg_f2_storage::storage::abi::base::{CColDef, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
@@ -88,26 +93,27 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let dc = ptr_off_mut(m, 15_296);
-        let pb = ptr_off_mut(m, 12_464);
-        let u: *mut c_void = rd_off(m, 0);
-        let em = ptr_off_mut(u, 43_064);
-        let em_out: *const *mut c_void = rd_off(em, 144);
-        let em_out_data: *const *mut c_void = rd_off(em, 168);
-        let em_out_valid: *const *mut u64 = rd_off(em, 152);
-        let pp: *const u8 = rd_off(pb, 8);
-        let cube: c_int = rd_off(pb, 48);
+        let state = m.cast::<CMapPreagg>();
+        let dc = &raw mut (*state).dim_ctx;
+        let pb = &raw mut (*state).pb;
+        let u = (*state).u;
+        let em = &raw mut (*u).em;
+        let em_out = (*em).out;
+        let em_out_data = (*em).out_data;
+        let em_out_valid = (*em).out_valid;
+        let pp = (*pb).pp;
+        let cube = (*pb).cube;
         let cd = pp
             .add(40 + cube as usize * 152)
             .cast::<CSiftPreaggCubeDesc>();
-        let nattr: c_int = rd_off(dc, 2956);
+        let nattr: c_int = (*dc).nattr;
         let nword = (n >> 6) as usize;
         let nbit = 1u64 << (n & 63);
         for i in 0..nattr.max(0) as usize {
-            let req_idx: c_int = rd_off(dc, 2960 + i * 8);
-            let slot = (rd_off::<c_int>(dc, 2960 + i * 8 + 4)) as usize;
-            let d: c_int = rd_off(pb, 736 + req_idx as usize * 12);
-            let is_month: bool = rd_off(pb, 736 + req_idx as usize * 12 + 8);
+            let req_idx = (*dc).attr[i].req_idx as usize;
+            let slot = (*dc).attr[i].slot as usize;
+            let d = (*pb).db.req[req_idx].dim;
+            let is_month = (*pb).db.req[req_idx].is_month;
             if d >= 0 {
                 let grp_h = grp.cast::<CSiftPreaggGroupHdr>();
                 if (((*grp_h).dim_null_mask >> d) & 1) != 0 {
@@ -118,11 +124,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                     let mon = sift_agg_preagg_cell_month(cd, grp_h, d);
                     dr.i64s[0] = i64::from(month_first_day(mon));
                 } else {
-                    dr.p[1] = ptr_off_mut(
-                        pb,
-                        1584 + d as usize
-                            * core::mem::size_of::<crate::preagg::scope::CSiftKeyDict>(),
-                    );
+                    dr.p[1] = (&raw mut (*pb).dict[d as usize]).cast();
                     dr.i64s[0] = if (*cd).dim_kind[d as usize] == SIFT_PDIM_DATE_DAY {
                         i64::from(cell_day(&*cd, &*grp_h, d as usize))
                     } else {
@@ -133,8 +135,8 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                     return;
                 }
                 *(*em_out_valid.add(slot)).add(nword) |= nbit;
-            } else if !(rd_off::<bool>(m, 121_256 + req_idx as usize)) {
-                let cv: i64 = rd_off(m, 121_328 + req_idx as usize * 8);
+            } else if !((*state).req_const_null[req_idx]) {
+                let cv: i64 = (*state).req_const_val[req_idx];
                 {
                     let od = (*em_out_data.add(slot)).cast::<i64>();
                     *od.add(n as usize) = cv;
@@ -142,7 +144,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                 }
             }
         }
-        let mshifted: bool = rd_off(dc, 3480);
+        let mshifted: bool = (*dc).month_shifted;
         if mshifted {
             let mut mr = SiftF2AsPgReq::sub(13)
                 .ptrs((m, cd.cast_mut(), grp.cast_mut()))
@@ -152,26 +154,27 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
             }
             if mr.b[0] {
                 let d0 = mr.i32s[1];
-                let in_jexpr: bool = rd_off(dc, 3481);
+                let in_jexpr: bool = (*dc).month_in_jexpr;
                 if in_jexpr {
-                    let iv_pay: c_int = rd_off(dc, 3500);
+                    let iv_pay: c_int = (*dc).month_iv_pay;
                     let mut iv = [0u8; 16];
                     let ivn = if iv_pay >= 0 {
-                        let upipe: *const c_void = rd_off(u, 384);
-                        let rdim: c_int = rd_off(m, 288);
+                        let upipe = (*u).pipe;
+                        let rdim: c_int = (*state).range_dim;
                         let mut ir = SiftF2AsPgReq::sub(14)
                             .i(1, iv_pay)
-                            .u(0, rd_off(m, 596))
-                            .ptrs((
-                                rd_off::<*mut c_void>(upipe, 56 + rdim as usize * 8),
-                                iv.as_mut_ptr(),
-                            ));
+                            .u(0, (*state).period_row)
+                            .ptrs(((*upipe).dim[rdim as usize].cast_mut(), iv.as_mut_ptr()));
                         if f2_op_err(12, &mut ir, err) != SiftStatus::Ok {
                             return;
                         }
                         !ir.b[0]
                     } else {
-                        ptr::copy_nonoverlapping(dc.cast::<u8>().add(3504), iv.as_mut_ptr(), 16);
+                        ptr::copy_nonoverlapping(
+                            (&raw const (*dc).month_const_iv).cast(),
+                            iv.as_mut_ptr(),
+                            16,
+                        );
                         false
                     };
                     if !ivn {
@@ -188,13 +191,13 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                             let _ = sift_f2as_invariant(&mut er, err);
                             return;
                         }
-                        let sdata: *mut i64 = rd_off(dc, 3520);
-                        let svalid: *mut u64 = rd_off(dc, 3528);
+                        let sdata: *mut i64 = (*dc).shift_data;
+                        let svalid: *mut u64 = (*dc).shift_valid;
                         *sdata.add(n as usize) = i64::from(sr.i32s[2]);
                         *svalid.add(nword) |= nbit;
                     }
                 } else {
-                    let dslot = (rd_off::<c_int>(dc, 3496)) as usize;
+                    let dslot = ((*dc).month_date_slot) as usize;
                     {
                         let od = (*em_out_data.add(dslot)).cast::<i64>();
                         *od.add(n as usize) = i64::from(d0);
@@ -203,32 +206,32 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                 }
             }
         }
-        let upipe: *const c_void = rd_off(u, 384);
-        let ldim: c_int = rd_off(dc, 0);
-        let lused: u32 = rd_off(dc, 96);
+        let upipe = (*u).pipe;
+        let ldim: c_int = (*dc).ldim;
+        let lused: u32 = (*dc).ldim_pay_used;
         if ldim >= 0 && lused != 0 {
-            let dim: *const c_void = rd_off(upipe, 56 + ldim as usize * 8);
-            let lrow: u32 = rd_off(dc, 92);
+            let dim: *const c_void = (*upipe).dim[ldim as usize];
+            let lrow: u32 = (*dc).ldim_row;
             f2as_gather_pay(
                 dim,
                 lrow,
                 lused,
-                dc.cast::<u8>().add(104),
-                dc.cast::<u8>().add(1128).cast(),
+                (&raw const (*dc).lvec).cast(),
+                (&raw const (*dc).lvalid).cast(),
                 n,
             );
         }
-        let kdim: c_int = rd_off(dc, 1256);
-        let kused: u32 = rd_off(dc, 1276);
-        let krow: u32 = rd_off(dc, 1272);
+        let kdim: c_int = (*dc).kdim;
+        let kused: u32 = (*dc).kdim_pay_used;
+        let krow: u32 = (*dc).kdim_row;
         if kdim >= 0 && kused != 0 && krow != 0 && !crate::common::err_failed(err) {
-            let dim: *const c_void = rd_off(upipe, 56 + kdim as usize * 8);
+            let dim: *const c_void = (*upipe).dim[kdim as usize];
             f2as_gather_pay(
                 dim,
                 krow,
                 kused,
-                dc.cast::<u8>().add(1280),
-                dc.cast::<u8>().add(2304).cast(),
+                (&raw const (*dc).kvec).cast(),
+                (&raw const (*dc).kvalid).cast(),
                 n,
             );
         }
@@ -247,9 +250,9 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
     owned_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let exec: *const c_void = unsafe { rd_off(spec, 26_544) };
+    let exec: *const c_void = unsafe { (*spec.cast::<CSiftAggSpec>()).exec };
     let ps: *mut c_void = if !exec.is_null() {
-        unsafe { rd_off(exec, 0) }
+        unsafe { (*exec.cast::<CMapAggExec>()).ps }
     } else {
         ptr::null_mut()
     };
@@ -268,7 +271,7 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
             return ptr::null_mut();
         }
         unsafe {
-            wr_off(or.p[4], 16, btr.u32s[1]);
+            (*or.p[4].cast::<CSiftAggPgExpr>()).restype = btr.u32s[1];
             *owned_out = true;
         }
         return or.p[4];
@@ -301,7 +304,7 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
                 return ptr::null_mut();
             }
             unsafe {
-                wr_off(or.p[4], 16, btr.u32s[1]);
+                (*or.p[4].cast::<CSiftAggPgExpr>()).restype = btr.u32s[1];
                 *(*cache_slot).add(idx as usize) = or.p[4];
             }
             or.p[4]
@@ -313,23 +316,22 @@ pub unsafe fn sift_r3_pg_map_dim_open_pgexpr(
 }
 pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf) -> bool {
     unsafe {
-        let spec: *const c_void = rd_off(m, 16);
-        let u: *const c_void = rd_off(m, 0);
-        let x: *const c_void = rd_off(u, 16);
-        let dc = ptr_off_mut(m, 15_296);
-        let list_ext: *const c_void = rd_off(m, 64);
-        let resid: *const c_void = rd_off(x, 9648);
+        let state = m.cast::<CMapPreagg>();
+        let spec = (*state).spec;
+        let dc = &raw mut (*state).dim_ctx;
+        let list_ext = (*state).list_ext;
+        let resid = (*(*(*state).u).x).resid;
         if list_ext.is_null() && !resid.is_null() {
             let nr = sift_r3_pg_list_len(resid.cast());
-            let exec: *mut c_void = rd_off(spec, 26_544);
+            let exec: *mut c_void = (*spec).exec;
             let cache_slot = if !exec.is_null() {
-                ptr_off_mut(exec, 56)
+                (&raw mut (*exec.cast::<CMapAggExec>()).map_resid).cast::<c_void>()
             } else {
                 ptr::null_mut()
             };
             for ri in 0..nr {
                 let re = sift_r3_pg_list_nth(resid.cast(), ri);
-                let nres: c_int = rd_off(dc, 64_152);
+                let nres: c_int = (*dc).nresid;
                 if nres >= SIFT_AGG_MAX_KEYS as i32 {
                     return false;
                 }
@@ -346,20 +348,20 @@ pub unsafe fn sift_r3_pg_map_dim_init_resid(m: *mut c_void, err: *mut SiftErrBuf
                 if f2_op_err(12, &mut vr, err) != SiftStatus::Ok || !vr.b[0] {
                     return false;
                 }
-                let mr = ptr_off_mut(dc, 64_160 + nres as usize * 1304);
+                let mr = &raw mut (*dc).resid[nres as usize];
                 let mut or = SiftF2AsPgReq::sub(16)
                     .i(2, nr)
                     .i(3, ri)
-                    .ptrs((m, re, vars, ptr_off_mut(mr, 20), ptr_off_mut(mr, 276)))
-                    .p(6, ptr_off_mut(dc, 105_888))
+                    .ptrs((m, re, vars, &raw mut (*mr).src_kind, &raw mut (*mr).pay))
+                    .p(6, &raw mut (*dc).resid_uses_elem0)
                     .p(7, cache_slot);
                 if f2_op_err(12, &mut or, err) != SiftStatus::Ok || or.p[5].is_null() {
                     return false;
                 }
-                wr_off(mr, 8, or.p[5]);
-                wr_off(mr, 16, or.i32s[1]);
-                wr_off(mr, 0, or.b[0]);
-                wr_off(dc, 64_152, nres + 1);
+                (*mr).pg = or.p[5];
+                (*mr).nin = or.i32s[1];
+                (*mr).owned = or.b[0];
+                (*dc).nresid = nres + 1;
             }
         }
         true
@@ -373,13 +375,14 @@ unsafe fn f2as_pred_val_datum(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let isnull: bool = rd_off(v, 24);
-        let ovf: bool = rd_off(v, 25);
+        let v = v.cast::<SiftColValue>();
+        let isnull = (*v).isnull;
+        let ovf: bool = (*v).overflow;
         if isnull || ovf {
             return false;
         }
         if d.store == SIFT_COLS_INT {
-            let iv: i64 = rd_off(v, 0);
+            let iv = (*v).v.i;
             let val = match typ {
                 BOOLOID => u64::from(iv != 0),
                 INT2OID => u64::from(iv as u16),
@@ -391,19 +394,19 @@ unsafe fn f2as_pred_val_datum(
             return true;
         }
         if d.store == SIFT_COLS_F4 && typ == FLOAT4OID {
-            let fv: f64 = rd_off(v, 0);
+            let fv = (*v).v.f;
             *out = u64::from((fv as f32).to_bits());
             return true;
         }
         if d.store == SIFT_COLS_F8 && typ == FLOAT8OID {
-            let fv: f64 = rd_off(v, 0);
+            let fv = (*v).v.f;
             *out = fv.to_bits();
             return true;
         }
         if d.store == SIFT_COLS_STR && (typ == TEXTOID || typ == VARCHAROID) {
             let mut r = SiftF2AsPgReq::default()
-                .p(0, rd_off::<*mut c_void>(v, 0))
-                .i(1, (rd_off::<u32>(v, 8)) as c_int);
+                .p(0, (*v).v.s.cast_mut())
+                .i(1, ((*v).len) as c_int);
             if sift_f2as_text_datum(&mut r, err) != SiftStatus::Ok {
                 return false;
             }
@@ -421,7 +424,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
     npred: c_int,
     err: *mut SiftErrBuf,
 ) -> *mut sift_abi::PgBitmapset {
-    let sidx: *mut c_void = unsafe { rd_off(stored, 0) };
+    let sidx: *mut c_void = unsafe { (*stored.cast::<CMapPreaggStored>()).index.cast() };
     let mut srf = SiftF2AsPgReq::sub(3).p(0, sidx);
     let mut brf = SiftF2AsPgReq::sub(3).p(0, base);
     if unsafe { f2_op_err(2, &mut srf, err) } != SiftStatus::Ok
@@ -435,12 +438,10 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
     }
     let mut implied: *mut sift_abi::PgBitmapset = ptr::null_mut();
     const ST_TBL: [c_int; 6] = [3, 0, 1, 2, 5, 4];
-    for k in 0..npred.max(0) as usize {
-        let p = unsafe { pred.cast::<u8>().add(k * 32) };
-        let col: c_int = unsafe { rd_off(p, 0) };
-        let op: c_int = unsafe { rd_off(p, 4) };
-        let nvals: c_int = unsafe { rd_off(p, 8) };
-        let vals: *const CColValue = unsafe { rd_off(p, 16) };
+    let preds =
+        unsafe { sift_pg_base::guard::opt_slice(pred.cast::<CColPred>(), npred.max(0) as usize) };
+    for (k, p) in preds.iter().enumerate() {
+        let (col, op, nvals, vals) = (p.col, p.op, p.nvals, p.vals);
         let d = unsafe { &*(*schema.cast::<CSiftColSchema>()).cols.add(col as usize) };
         if d.parent >= 0
             || d.lane != 0
@@ -528,8 +529,8 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                             && typ == BOOLOID
                             && (op as u32 == SIFT_COL_CMP_EQ || op as u32 == SIFT_COL_CMP_NE)
                         {
-                            let wt = (unsafe { rd_off::<i64>(vals, 0) } != 0)
-                                == (op as u32 == SIFT_COL_CMP_EQ);
+                            let wt =
+                                (unsafe { (*vals).v_bits } != 0) == (op as u32 == SIFT_COL_CMP_EQ);
                             let clause = if wt {
                                 var
                             } else {
@@ -631,10 +632,10 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
             } else {
                 ptr::null_mut()
             };
-            wr_off(mask, 0, dict);
-            wr_off(mask, 8, n);
-            wr_off(mask, 12, false);
-            wr_off(mask, 16, bits);
+            (*mask).dict = dict;
+            (*mask).n = n;
+            (*mask).null_pass = false;
+            (*mask).bits = bits;
             let _ = f2_mcxt_switch(old);
             if crate::common::err_failed(eb) {
                 return crate::common::err_status(eb);
@@ -645,11 +646,11 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
             }
             let old = f2_mcxt_switch(sc);
             let mut mr = SiftF2AsPgReq::default()
-                .p(0, rd_off::<*mut c_void>(dp, 0))
-                .i(1, i32::from(rd_off::<i16>(dp, 8)))
-                .u(0, rd_off(dp, 12))
-                .i(2, rd_off(dp, 16))
-                .u(1, rd_off(dp, 20));
+                .p(0, dp.node.cast_mut())
+                .i(1, i32::from(dp.attno))
+                .u(0, dp.typid)
+                .i(2, dp.typmod)
+                .u(1, dp.collid);
             let _ = sift_f2as_mutate(&mut mr, eb);
             let mut ecr = SiftF2AsPgReq::default().u(0, mr.u32s[0]);
             let _ = sift_f2as_create_context(&mut ecr, eb);
@@ -659,7 +660,7 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
             let es = ir.p[1];
             let mut ev = SiftF2AsPgReq::default().b(1, false).p(0, es).p(1, ec);
             if sift_f2as_eval_expr(&mut ev, eb) == SiftStatus::Ok {
-                wr_off(mask, 12, !ev.b[0] && (ev.u64s[0] as u8) != 0);
+                (*mask).null_pass = !ev.b[0] && (ev.u64s[0] as u8) != 0;
             }
             for code in 0..n {
                 if crate::common::err_failed(eb) {

@@ -399,13 +399,8 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
             crate::guard::opt_slice(list_restarts, (nlist_restart as usize) * 24),
         );
         let restarts = decode_list_restarts(lr_raw, nlist_restart as usize);
-        let ptr_off = |p: *const u8| -> Option<usize> {
-            if p.is_null() || blob.is_null() {
-                None
-            } else {
-                Some(p.offset_from(blob) as usize)
-            }
-        };
+        let [l1_start, nib_start, esc_start] = [l1, nib, esc]
+            .map(|p| (!p.is_null() && !blob.is_null()).then(|| p.addr().wrapping_sub(blob.addr())));
         sift_bm25::posting::tf::post_check_mem(
             inf.df,
             inf.flags,
@@ -420,9 +415,9 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
             cks,
             wd,
             &restarts,
-            ptr_off(l1),
-            ptr_off(nib),
-            ptr_off(esc),
+            l1_start,
+            nib_start,
+            esc_start,
         )
     }
 }

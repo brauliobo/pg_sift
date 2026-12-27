@@ -680,7 +680,7 @@ pub(super) unsafe fn new_fold(
                 inp.data = mcxt_alloc_aligned(cx, VEC_LEN * cell_sz + VEC_PAD, VEC_ALIGN, true)?;
             }
             let nk = sp.nkeys.max(1) as usize;
-            let nv = spec_nvec(spec.cast()).max(1) as usize;
+            let nv = spec_nvec(sp).max(1) as usize;
             (*f).keyvec = mcxt_alloc0(cx, nk * size_of::<*mut c_void>())?.cast();
             (*f).argvec = mcxt_alloc0(cx, nv * size_of::<*mut c_void>())?.cast();
             for i in 0..(sp.nkeys.max(0) as usize) {

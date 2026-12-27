@@ -334,7 +334,8 @@ pub struct CMapUnEmit {
     pub out_valid: *mut *mut u64,
     pub _pad4: [u8; 8],
     pub out_data: *mut *mut c_void,
-    pub _pad5: [u8; 16],
+    pub outv: *mut CSiftVec,
+    pub _pad5: [u8; 8],
     pub eidx: *mut u32,
     pub _pad6: [u8; 16],
 }

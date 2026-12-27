@@ -699,7 +699,7 @@ pub(crate) unsafe fn ops_in_pend_del(p0: *const c_void) -> u64 {
 pub(crate) unsafe fn maint_ctx_push(p0: *const c_void, i0: i64) -> u64 {
     unsafe {
         let ec = p0.cast_mut().cast::<*mut c_void>();
-        *ec.add(0) = error_context_stack;
+        *ec = error_context_stack;
         *ec.add(1) = maint_errctx_cb as *mut c_void;
         *ec.add(2) = i0 as usize as *mut c_void;
         error_context_stack = p0.cast_mut();

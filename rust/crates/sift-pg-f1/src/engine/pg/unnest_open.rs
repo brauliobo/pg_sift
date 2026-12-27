@@ -14,16 +14,17 @@ use crate::engine::pg::unnest::{
     un_test_col_tramp, un_vec_type,
 };
 use crate::engine::unnest_driver::{UnCountBindInC, UnCubeBindInC};
-use crate::engine::{UnnestColumn, UnnestLayout};
 use crate::engine::{
-    sift_agg_col_is_flag, sift_agg_elem_fn_tests_only, sift_agg_ext_stream,
-    sift_agg_ext_stream_array, sift_agg_ext_stream_names, sift_agg_key_bin_ptr, sift_agg_spec_nvec,
-    sift_agg_vec_takes_nan, sift_agg_xdim_key_is_col,
+    UnnestColumn, UnnestLayout, sift_agg_col_is_flag, sift_agg_elem_fn_tests_only,
+    sift_agg_ext_stream, sift_agg_ext_stream_array, sift_agg_ext_stream_names,
+    sift_agg_key_bin_ptr, sift_agg_spec_nvec, sift_agg_vec_takes_nan, sift_agg_xdim_key_is_col,
 };
 use crate::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::execution_kernels::unnest_plan_ffi::{sift_agg_elem_int_bits, sift_agg_elem_read_type};
-use crate::host::{sift_agg_class, sift_agg_elem_null_cast_raises, sift_agg_star_joins_none};
-use crate::host::{sift_agg_elem_leaf_pred, sift_agg_ext_required_elems};
+use crate::host::{
+    sift_agg_class, sift_agg_elem_leaf_pred, sift_agg_elem_null_cast_raises,
+    sift_agg_ext_required_elems, sift_agg_star_joins_none,
+};
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
     cur_mcxt, list_len, list_nth_ptr, mcxt_delete, mcxt_switch, palloc_cur,
@@ -381,10 +382,10 @@ pub(crate) unsafe fn open_core(
                     palloc_cur(3 * size_of::<SiftColPruneC>(), true)?.cast::<SiftColPruneC>();
                 let z = palloc_cur(size_of::<SiftColPruneC>(), true)?.cast::<SiftColPruneC>();
                 {
-                    (*held.add(0)).col = x.elem.group_leaf;
-                    (*held.add(0)).op = SIFT_COL_CMP_LT as c_int;
-                    (*held.add(0)).nvals = 1;
-                    (*held.add(0)).vals = vals.add(n);
+                    (*held).col = x.elem.group_leaf;
+                    (*held).op = SIFT_COL_CMP_LT as c_int;
+                    (*held).nvals = 1;
+                    (*held).vals = vals.add(n);
                     (*held.add(1)).col = x.elem.group_leaf;
                     (*held.add(1)).op = SIFT_COL_CMP_ISNULL as c_int;
                     let make_prune = |any: bool,
@@ -401,8 +402,8 @@ pub(crate) unsafe fn open_core(
                         p.npreds = npreds;
                         p
                     };
-                    *kids.add(0) = make_prune(false, 0, ptr::null(), preds, n as c_int);
-                    *kids.add(1) = make_prune(false, 0, ptr::null(), held.add(0), 1);
+                    *kids = make_prune(false, 0, ptr::null(), preds, n as c_int);
+                    *kids.add(1) = make_prune(false, 0, ptr::null(), held, 1);
                     *kids.add(2) = make_prune(false, 0, ptr::null(), held.add(1), 1);
                     *z = make_prune(true, if calls { 3 } else { 2 }, kids, ptr::null(), 0);
                     u.elems = z;
@@ -600,7 +601,7 @@ pub(crate) unsafe fn open_source(
         };
         if rvq.b0 {
             u.r#in = probe;
-            vx = cand.cast();
+            vx = cand;
         }
     }
     scan.cube = u.cube;

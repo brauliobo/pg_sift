@@ -254,22 +254,6 @@ unsafe extern "C" {
 pub(crate) unsafe fn f2_op_err(op: u32, r: &mut SiftF2AsPgReq, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::leaf::pg_req::scan::invoke(op, r, err) }
 }
-pub(crate) use crate::leaf::pg::rd_off;
-#[inline]
-pub(crate) unsafe fn wr_off<T>(base: *mut impl Sized, off: usize, val: T) {
-    unsafe { ptr::write(base.byte_add(off).cast::<T>(), val) };
-}
-#[inline]
-pub(crate) unsafe fn ptr_off(
-    base: *const sift_pg_table::types::CSiftF2Store,
-    off: usize,
-) -> *const sift_pg_table::types::CSiftF2Store {
-    unsafe { base.byte_add(off) }
-}
-#[inline]
-pub(crate) unsafe fn ptr_off_mut(base: *mut c_void, off: usize) -> *mut c_void {
-    unsafe { base.byte_add(off) }
-}
 pub(crate) fn cbs_main() -> [*mut c_void; 12] {
     let mut r = SiftF2AsPgReq::default();
     let mut eb = SiftErrBuf::zeroed();

@@ -258,14 +258,14 @@ unsafe fn merge_contrib_parts(
             ncols,
             nderived: 0,
         };
-        (*sec.add(0)).data = sift_preagg_merge_parts(
+        (*sec).data = sift_preagg_merge_parts(
             parts.as_ptr(),
             nm,
             SIFT_PREAGG_PART as i32,
             &merge_dicts,
-            &raw mut (*sec.add(0)).len,
+            &raw mut (*sec).len,
         );
-        if (*sec.add(0)).data.is_null() {
+        if (*sec).data.is_null() {
             return false;
         }
         sift_stat_add(SIFT_STAT_GLOBAL_ROLLUP_INPUTS, i64::from(nm));

@@ -173,7 +173,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                     );
                 }
                 if origin != 0 && own_trig != 0 {
-                    sift_pg_col::track::swap::sift_rs_col_hear_defer_swap(origin, irel.cast())?;
+                    sift_pg_col::track::swap::sift_rs_col_hear_defer_swap(origin, irel)?;
                 }
                 let jrnl_on =
                     crate::f2::storage::root::journal::identity::peek_bound_att(irel.cast())? != 0;

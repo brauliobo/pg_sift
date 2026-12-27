@@ -607,7 +607,7 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
         if t.kind == COL_TEST_SET && (t.nset as u64) * todo > SET_PROBE_WORK {
             return Ok(());
         }
-        let z = &*zone_arrays_impl(seg, col)?;
+        let z = super::zone_prune::Zones::new(&*zone_arrays_impl(seg, col)?, (*seg).nsb as usize);
         let o = set_open(seg, col, &sl)?;
         let nsb = (*seg).nsb as usize;
         let mut memo: *mut u8 = ptr::null_mut();
@@ -633,11 +633,11 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
             let wi = (u as usize) / 64;
             let bit = 1u64 << (u % 64);
             let skip = (*keep.add(wi) & bit) == 0
-                || (*z.flags.add(u as usize) & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE)) != 0
-                || *z.nnull.add(u as usize) >= *z.nvals.add(u as usize)
+                || (z.flags[u as usize] & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE)) != 0
+                || z.nnull[u as usize] >= z.nvals[u as usize]
                 || (t.kind == COL_TEST_RANGE
-                    && ((*z.min.add(u as usize) >= t.lo && *z.min.add(u as usize) <= t.hi)
-                        || (*z.max.add(u as usize) >= t.lo && *z.max.add(u as usize) <= t.hi)));
+                    && ((z.min[u as usize] >= t.lo && z.min[u as usize] <= t.hi)
+                        || (z.max[u as usize] >= t.lo && z.max[u as usize] <= t.hi)));
             if skip {
                 continue;
             }

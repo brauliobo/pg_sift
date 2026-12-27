@@ -498,7 +498,7 @@ pub(crate) struct RteSafety {
 impl RteSafety {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let rz = crate::ile::call_raises::rte_raises_itself_impl(a.relation.cast())?
+        let rz = crate::ile::call_raises::rte_raises_itself_impl(a.relation)?
             || crate::ile::safety_pred::planned_dim_may_raise_impl(a.root.cast(), a.entry)?
             || (a.flags != 0
                 && if !a.quals.is_null() {

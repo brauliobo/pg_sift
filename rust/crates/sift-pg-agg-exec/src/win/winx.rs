@@ -2,7 +2,7 @@ use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128};
 use crate::c::sift_host_buffile_close;
 use crate::common::f8_takes;
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::spill::set::{read_bytes, rewind_file, temp_file, write_bytes};
+use crate::spill::set::{read_slice, rewind_file, temp_file, write_slice};
 use crate::win::datebin::{
     CSiftWinVarF64, CSiftWinVarInt, CSiftWinxBatch, CSiftWinxFunc, CSiftWinxSpec, CSiftWinxStats,
     CSiftWinxVal, SWX_AVG, SWX_COUNT, SWX_COUNT_STAR, SWX_FIRST_VALUE, SWX_LAG, SWX_LEAD, SWX_MIN,
@@ -562,10 +562,11 @@ impl RsWinx {
             self.pspill = temp_file()?;
         }
         let head = [tag, row_number];
-        unsafe { write_bytes(self.pspill, head.as_ptr().cast(), size_of::<[u64; 2]>())? };
-        let cbytes = self.ncells * size_of::<WinxCell>();
-        if cbytes > 0 {
-            unsafe { write_bytes(self.pspill, self.cells.as_ptr().cast(), cbytes)? };
+        unsafe {
+            write_slice(self.pspill, &head)?;
+            if self.ncells > 0 {
+                write_slice(self.pspill, &self.cells[..self.ncells])?;
+            }
         }
         self.nspilled += 1;
         if self.nspilled.is_multiple_of(1024) {
@@ -591,11 +592,11 @@ impl RsWinx {
         }
         while self.nspilled > 0 && self.st.rows < until {
             let mut head = [0u64; 2];
-            unsafe { read_bytes(self.pspill, head.as_mut_ptr().cast(), size_of::<[u64; 2]>())? };
-            let cbytes = self.ncells * size_of::<WinxCell>();
-            if cbytes > 0 {
-                let cells_ptr = self.cells.as_mut_ptr().cast();
-                unsafe { read_bytes(self.pspill, cells_ptr, cbytes)? };
+            unsafe {
+                read_slice(self.pspill, &mut head)?;
+                if self.ncells > 0 {
+                    read_slice(self.pspill, &mut self.cells[..self.ncells])?;
+                }
             }
             self.nspilled -= 1;
             self.emit_row(head[0], head[1], true, None)?;

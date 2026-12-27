@@ -1,10 +1,10 @@
 use crate::am::col_opts::sift_rs_key_order_parse;
 use crate::common::cstr_str;
-use crate::host::MemoryContextGetParent;
-use crate::host::{mcxt_delete, sift_key_from_tid, sift_key_to_tid};
-use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
-use crate::types::CF1IndexDelItem;
-use crate::types::{rd_at, wr_at};
+use crate::host::{
+    MemoryContextGetParent, mcxt_delete, sift_key_from_tid, sift_key_to_tid, sift_mem_end,
+    sift_mem_used, sift_rs_r3_mem_init,
+};
+use crate::types::{CF1IndexDelItem, rd_at, wr_at};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
@@ -504,9 +504,9 @@ pub fn put_root(
         let res = crate::f2::pg::clear_slot(put).and_then(|_| {
             let vals: *mut u64 = rd_at(put, pg_layout().slot_values);
             let isn: *mut bool = rd_at(put, pg_layout().slot_isnull);
-            *vals.add(0) = root;
+            *vals = root;
             *vals.add(1) = own;
-            *isn.add(0) = false;
+            *isn = false;
             *isn.add(1) = false;
             crate::f2::pg::store_virtual(put)?;
             crate::f2::pg::put_slot(sort, put, ptr::null_mut())

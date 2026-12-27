@@ -487,7 +487,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                 if st_loop != SiftStatus::Ok {
                     break;
                 }
-                let ng = (*(pt.cast::<CSiftPart>())).hdr.ngranules;
+                let ng = (*(pt)).hdr.ngranules;
                 if ng == 0 {
                     continue;
                 }

@@ -22,8 +22,9 @@ pub unsafe fn group_derive_init(g_raw: *mut c_void) {
             let spec = &*g.spec;
             (g, spec)
         };
-        let (nkeys, nderive) = (spec.nkeys as usize, spec.nderive as usize);
-        let nvec = spec_nvec(g.spec.cast());
+        let nkeys = spec.nkeys as usize;
+        let nderive = spec.nderive as usize;
+        let nvec = spec_nvec(spec);
         let mut open = [false; SIFT_AGG_MAX_DERIVE];
         for i in 0..nkeys {
             let d = (*spec.key.add(i)).derive;
@@ -94,10 +95,12 @@ unsafe fn eval_filters_inner(
         }
         let fmasks = g.fmasks;
         let clauses = g.clause.cast::<CSiftClause>();
-        let fvec = spec_fvec(g.spec.cast());
+        let fvec = spec_fvec(&*g.spec);
         let vecs = argvec.add(fvec as usize);
         let n_raw = u32::from((*bs).n_raw);
-        let (mut nf_out, mut active, mut bits) = (0i32, ptr::null(), ptr::null_mut());
+        let mut nf_out = 0i32;
+        let mut active = ptr::null();
+        let mut bits = ptr::null_mut();
         sift_fmasks_eval_begin(fmasks, bs, &mut nf_out, &mut active, &mut bits);
         for f in 0..(nf_out as usize) {
             let out = bits.add(f * VEC_WORDS);
@@ -216,7 +219,6 @@ pub unsafe fn group_filter_free(g_raw: *mut c_void) {
         g.fmasks = ptr::null_mut();
     }
 }
-/// C-ABI mirror of `SiftAggDerived` (`src/agg/expr/pg.h`).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftAggDerived {

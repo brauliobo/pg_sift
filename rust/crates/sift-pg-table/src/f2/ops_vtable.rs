@@ -31,7 +31,7 @@ unsafe impl Sync for F2TableFormatOpsC {}
 pub static sift_tbl_v2_ops: F2TableFormatOpsC = F2TableFormatOpsC {
     format_major: 2,
     name: c"v2".as_ptr(),
-    tam: (&raw const sift_tbl_v2_methods).cast(),
+    tam: (&raw const sift_tbl_v2_methods),
     stages_rows: true,
     fns: [
         crate::f2::api_slot_vac::sift_f2_slot_getattr_single as *const c_void,

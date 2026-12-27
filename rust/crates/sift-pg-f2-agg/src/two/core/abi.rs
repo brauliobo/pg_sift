@@ -538,7 +538,8 @@ pub struct CTwoUnRun {
     pub st: [CTwoUnStream; 4],
     pub _pad8: [u8; 2114],
     pub where_preds: bool,
-    pub _pad9: [u8; 2157],
+    pub where_empty: bool,
+    pub _pad9: [u8; 2156],
     pub eev: *mut c_void,
     pub _pad10: [u8; 28648],
     pub em_pgslot: *const *const c_int,
@@ -546,7 +547,8 @@ pub struct CTwoUnRun {
     pub pull: *mut c_void,
     pub _pad12: [u8; 8],
     pub ps: CTwoPullSpec,
-    pub _pad13: [u8; 5792],
+    pub pcol: *mut c_int,
+    pub _pad13: [u8; 5784],
 }
 #[repr(C, align(64))]
 #[derive(Copy, Clone)]

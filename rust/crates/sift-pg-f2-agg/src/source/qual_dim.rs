@@ -1,29 +1,15 @@
 use crate::common::{err_failed, err_status, finish_out};
+use crate::consts::{MJ_SRC_ATTR, MJ_SRC_KDIM, MJ_SRC_LDIM};
 use crate::leaf::pg::{
-    rd_off, sift_f2as_pg_agg_dyn_preds, sift_f2as_pg_map_dim_cell, sift_f2as_pg_pgexpr_eval,
-    sift_f2as_pg_scan_set_dyn_preds, wr_off,
+    sift_f2as_pg_agg_dyn_preds, sift_f2as_pg_map_dim_cell, sift_f2as_pg_pgexpr_eval,
+    sift_f2as_pg_scan_set_dyn_preds,
 };
+use crate::map::abi::CMapPreagg;
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{dyn_int_range, range_bound_limits};
 use sift_pg_agg_exec::CSiftVec;
-const OFF_MP_U: usize = 0;
-const OFF_MP_EV: usize = 3208;
-const OFF_MP_DIM_CTX: usize = 15296;
-const OFF_DC_LVEC: usize = 104;
-const OFF_DC_KVEC: usize = 1280;
-const OFF_DC_NRESID: usize = 64152;
-const OFF_DC_RESID: usize = 64160;
-const MAP_RESID_SIZE: usize = 1304; // 41728 / 32
-const OFF_MR_PG: usize = 8;
-const OFF_MR_NIN: usize = 16;
-const OFF_MR_SRC_KIND: usize = 20;
-const OFF_MR_PAY: usize = 276;
-const OFF_U_EM: usize = 40; // UnRun.em offset — verified below via probe or C leaf? Wait: pass em via pg_leaf!
-use crate::consts::{OFF_BS_ALL_ACT, OFF_BS_MASK, OFF_BS_NACT, OFF_BS_NRAW, OFF_EM_OUT};
-const OFF_PGX_VALS: usize = 6248;
-const OFF_PGX_ISNULL: usize = 22632;
-use crate::consts::{MJ_SRC_ATTR, MJ_SRC_KDIM, MJ_SRC_LDIM};
+use sift_pg_agg_exec::{abi::vec::CSiftBatchSel, shared::sys::crt_expr_eval::CSiftAggPgExpr};
 pub(crate) fn sift_r3_rs_range_bound_limits(
     v: i64,
     upper: bool,
@@ -101,60 +87,51 @@ pub(crate) unsafe fn sift_r3_rs_map_dim_eval_resid(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let dc = m.byte_add(OFF_MP_DIM_CTX);
-        let nresid: c_int = rd_off(dc, OFF_DC_NRESID);
-        let n_raw: u16 = rd_off(bs, OFF_BS_NRAW);
+        let state = m.cast::<CMapPreagg>();
+        let dc = &raw mut (*state).dim_ctx;
+        let batch = bs.cast::<CSiftBatchSel>();
+        let n_raw = (*batch).n_raw;
         let nw = (n_raw as usize).div_ceil(64);
-        let em_out: *const *const CSiftVec = crate::leaf::pg::sift_f2as_pg_map_em_out(m);
-        let lvec = dc.byte_add(OFF_DC_LVEC).cast::<CSiftVec>();
-        let kvec = dc.byte_add(OFF_DC_KVEC).cast::<CSiftVec>();
-        let ev0 = m.byte_add(OFF_MP_EV).cast::<CSiftVec>();
-        let resid_base = dc.cast::<u8>().add(OFF_DC_RESID);
-        let bs_mask = bs.byte_add(OFF_BS_MASK).cast::<u64>();
-        for j in 0..(nresid.max(0) as usize) {
-            if rd_off::<u16>(bs, OFF_BS_NACT) == 0 {
+        let em_out = crate::leaf::pg::sift_f2as_pg_map_em_out(m);
+        for j in 0..(*dc).nresid.max(0) as usize {
+            if (*batch).n_active == 0 {
                 break;
             }
-            let mr = resid_base.add(j * MAP_RESID_SIZE).cast::<c_void>();
-            let pg: *mut c_void = rd_off(mr, OFF_MR_PG);
-            let nin: c_int = rd_off(mr, OFF_MR_NIN);
-            let sk = mr.cast::<u8>().add(OFF_MR_SRC_KIND);
-            let pay = mr.byte_add(OFF_MR_PAY).cast::<c_int>();
+            let mr = &raw const (*dc).resid[j];
+            let pg = (*mr).pg;
             let mut inv = [core::ptr::null::<CSiftVec>(); 256];
-            for c in 0..(nin.max(0) as usize) {
-                let p = *pay.add(c) as usize;
-                inv[c] = match *sk.add(c) {
+            for (c, v) in inv.iter_mut().enumerate().take((*mr).nin.max(0) as usize) {
+                let p = (*mr).pay[c] as usize;
+                *v = match (*mr).src_kind[c] {
                     MJ_SRC_ATTR => *em_out.add(p),
-                    MJ_SRC_LDIM => lvec.add(p),
-                    MJ_SRC_KDIM => kvec.add(p),
-                    _ => ev0,
+                    MJ_SRC_LDIM => &raw const (*dc).lvec[p],
+                    MJ_SRC_KDIM => &raw const (*dc).kvec[p],
+                    _ => &raw const (*state).ev[0],
                 };
             }
             sift_f2as_pg_pgexpr_eval(pg, inv.as_ptr(), bs, err);
             if err_failed(err) {
                 break;
             }
-            let vals = pg.byte_add(OFF_PGX_VALS).cast::<usize>();
-            let isnull = pg.byte_add(OFF_PGX_ISNULL).cast::<bool>();
+            let expr = pg.cast::<CSiftAggPgExpr>();
             let mut active = 0u16;
             for w in 0..nw {
-                let mut keep = *bs_mask.add(w);
+                let mut keep = (*batch).mask[w];
                 let mut bits = keep;
                 while bits != 0 {
                     let bit = bits.trailing_zeros() as usize;
                     bits &= bits - 1;
                     let r = w * 64 + bit;
-                    if *isnull.add(r) || *vals.add(r) == 0 {
+                    if (*expr).isnull[r] || (*expr).vals[r] == 0 {
                         keep &= !(1u64 << bit);
                     }
                 }
-                *bs_mask.add(w) = keep;
+                (*batch).mask[w] = keep;
                 active += keep.count_ones() as u16;
             }
-            wr_off(bs, OFF_BS_NACT, active);
-            wr_off(bs, OFF_BS_ALL_ACT, active == n_raw);
+            (*batch).n_active = active;
+            (*batch).all_active = active == n_raw;
         }
-        let _ = (OFF_MP_U, OFF_U_EM, OFF_EM_OUT);
     }
     err_status(err)
 }

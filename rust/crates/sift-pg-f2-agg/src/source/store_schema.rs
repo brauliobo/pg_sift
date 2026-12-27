@@ -1,9 +1,8 @@
 use crate::common::{err_failed, finish_out};
 use crate::leaf::pg::{
-    rd_off, sift_f2as_pg_col_def_datum_ok, sift_f2as_pg_max_scale, sift_f2as_pg_store_from_oid,
+    sift_f2as_pg_col_def_datum_ok, sift_f2as_pg_max_scale, sift_f2as_pg_store_from_oid,
 };
 use core::ffi::{c_int, c_void};
-use core::slice;
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use sift_abi::col::{
     SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8,
@@ -12,26 +11,23 @@ use sift_abi::col::{
 use sift_abi::pg::{BPCHAROID, BYTEAOID, NUMERICOID, TEXTOID, UUIDOID, VARCHAROID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{attr_num64_scale, store_attr_leaves};
-use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
-use sift_pg_table::leaf::dispatch::pg_off;
-const OFF_ST_HOST: usize = 16;
-const OFF_ST_SCHEMA: usize = 136;
-const OFF_ST_NCOLS: usize = 180;
-const OFF_ST_NATTS: usize = 184;
-const OFF_ST_ATT_FIRST: usize = 192;
-const OFF_ST_LEAF_ATTNO: usize = 200;
-const OFF_ST_HEADERLESS: usize = 275;
-const OFF_ST_KEY_COLS: usize = 276;
-const OFF_ST_NKEY: usize = 292;
-const OFF_ST_SPEC_SORT_FLAGS: usize = 408 + 32; // spec.sort_flags
-const OFF_HOST_KIND: usize = 0;
 use sift_pg_base::abi::consts_shared::SIFT_F2_HOST_INDEX;
-const OFF_ATT_TYPID: usize = 68;
+use sift_pg_table::leaf::dispatch::pg_off;
+use sift_pg_table::types::{CColDef, CSiftF2Store};
+#[repr(C)]
+pub(crate) struct AttributePrefix {
+    relation: u32,
+    name: [u8; 64],
+    pub typid: u32,
+    pub len: i16,
+}
 pub unsafe extern "C" fn sift_f2_attr_num64(att: *const c_void, scale: *mut u8) -> bool {
     unsafe {
-        let typid: u32 = rd_off(att, OFF_ATT_TYPID);
-        let typmod: i32 = rd_off(att, pg_off::get(pg_off::ATT_TYPMOD));
+        let typid: u32 = (*att.cast::<AttributePrefix>()).typid;
+        let typmod: i32 = att
+            .byte_add(pg_off::get(pg_off::ATT_TYPMOD))
+            .cast::<i32>()
+            .read();
         let max_scale = sift_f2as_pg_max_scale();
         if let Some(s) = attr_num64_scale(typid == NUMERICOID, typmod, max_scale) {
             *scale = s;
@@ -42,76 +38,73 @@ pub unsafe extern "C" fn sift_f2_attr_num64(att: *const c_void, scale: *mut u8) 
     }
 }
 pub unsafe extern "C" fn sift_f2_store_attr_leaves(s: *const c_void, att: c_int) -> c_int {
-    unsafe {
-        let ncols = (rd_off::<c_int>(s, OFF_ST_NCOLS)).max(0) as usize;
-        let att_first: *const c_int = rd_off(s, OFF_ST_ATT_FIRST);
-        let leaf_attno: *const i16 = rd_off(s, OFF_ST_LEAF_ATTNO);
-        let first = *att_first.add(att as usize);
-        let la = if ncols == 0 || leaf_attno.is_null() {
-            &[]
-        } else {
-            slice::from_raw_parts(leaf_attno, ncols)
-        };
-        store_attr_leaves(first, la, att as i16) as c_int
-    }
+    unsafe { attr_leaves(&*s.cast::<CSiftF2Store>(), att) }
+}
+unsafe fn attr_leaves(store: &CSiftF2Store, att: c_int) -> c_int {
+    let first = unsafe { *store.att_first.add(att as usize) };
+    let leaves =
+        unsafe { sift_pg_base::guard::opt_slice(store.leaf_attno, store.ncols.max(0) as usize) };
+    store_attr_leaves(first, leaves, att as i16) as c_int
 }
 pub unsafe fn sift_f2_attr_lossless_str(store: *const c_void, att: *const c_void) -> bool {
     unsafe {
-        let headerless: bool = rd_off(store, OFF_ST_HEADERLESS);
+        let headerless: bool = (*store.cast::<CSiftF2Store>()).headerless;
         if !headerless {
             return false;
         }
-        let typid: u32 = rd_off(att, OFF_ATT_TYPID);
-        let typmod: i32 = rd_off(att, pg_off::get(pg_off::ATT_TYPMOD));
+        let typid: u32 = (*att.cast::<AttributePrefix>()).typid;
+        let typmod: i32 = {
+            att.byte_add(pg_off::get(pg_off::ATT_TYPMOD))
+                .cast::<i32>()
+                .read()
+        };
         let bare = matches!(typid, TEXTOID | VARCHAROID | BPCHAROID | BYTEAOID);
         typid == UUIDOID || (bare && (typid != BPCHAROID || typmod >= 0))
     }
 }
 #[inline]
-unsafe fn scalar_leaf(st: *const c_void, att: c_int) -> *const SiftColDef {
+unsafe fn first_column(store: &CSiftF2Store, att: c_int) -> &CColDef {
     unsafe {
-        let natts: c_int = rd_off(st, OFF_ST_NATTS);
-        if att < 1 || att > natts || { sift_f2_store_attr_leaves(st, att) } != 1 {
-            return core::ptr::null();
+        let leaf = *store.att_first.add(att as usize);
+        &*(*store.schema).cols.add(leaf as usize)
+    }
+}
+#[inline]
+unsafe fn scalar_leaf(st: &CSiftF2Store, att: c_int) -> Option<&CColDef> {
+    unsafe {
+        let natts: c_int = st.natts;
+        if att < 1 || att > natts || attr_leaves(st, att) != 1 {
+            return None;
         }
-        let schema: *const CSiftColSchema = rd_off(st, OFF_ST_SCHEMA);
-        let att_first: *const c_int = rd_off(st, OFF_ST_ATT_FIRST);
-        let lf = *att_first.add(att as usize);
-        let d_ptr = (*schema).cols.add(lf as usize).cast::<SiftColDef>();
-        let d = &*d_ptr;
+        let d = first_column(st, att);
         if d.lane != 0
             || d.kind != SIFT_COLK_SCALAR
             || (d.flags & (SIFT_COLD_LOSSY | SIFT_COLD_DERIVED)) != 0
             || (!d.path.is_null() && *d.path != 0)
         {
-            core::ptr::null()
+            None
         } else {
-            d_ptr
+            Some(d)
         }
     }
 }
 #[inline]
-unsafe fn datum_leaf(st: *const c_void, att: c_int) -> bool {
+unsafe fn datum_leaf(st: &CSiftF2Store, att: c_int) -> bool {
     unsafe {
-        let natts: c_int = rd_off(st, OFF_ST_NATTS);
+        let natts: c_int = st.natts;
         let n = if att < 1 || att > natts {
             0
         } else {
-            sift_f2_store_attr_leaves(st, att)
+            attr_leaves(st, att)
         };
         if n <= 0 {
             return false;
         }
-        let host: *const c_void = rd_off(st, OFF_ST_HOST);
-        let host_kind: u32 = rd_off(host, OFF_HOST_KIND);
+        let host_kind = (*st.host).host_kind as u32;
         if host_kind != SIFT_F2_HOST_INDEX as u32 {
             return true;
         }
-        let schema: *const CSiftColSchema = rd_off(st, OFF_ST_SCHEMA);
-        let att_first: *const c_int = rd_off(st, OFF_ST_ATT_FIRST);
-        let lf = *att_first.add(att as usize);
-        let d_ptr = (*schema).cols.add(lf as usize).cast::<SiftColDef>();
-        sift_f2as_pg_col_def_datum_ok(d_ptr, n)
+        sift_f2as_pg_col_def_datum_ok(first_column(st, att), n)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_ops_leaf_holds(
@@ -129,27 +122,22 @@ pub(crate) unsafe fn sift_r3_rs_ops_leaf_holds(
             if err_failed(err) || st.is_null() {
                 break 'body false;
             }
+            let st = &*st.cast::<CSiftF2Store>();
             let clsu = cls as u32;
             if clsu == SAGG_C_DATUM {
                 break 'body datum_leaf(st, att);
             }
-            let host: *const c_void = rd_off(st, OFF_ST_HOST);
-            let host_kind: u32 = rd_off(host, OFF_HOST_KIND);
+            let host_kind = (*st.host).host_kind as u32;
             if host_kind != SIFT_F2_HOST_INDEX as u32 && clsu == SAGG_C_TEXT {
                 if !datum_leaf(st, att) {
                     break 'body false;
                 }
-                let schema: *const CSiftColSchema = rd_off(st, OFF_ST_SCHEMA);
-                let att_first: *const c_int = rd_off(st, OFF_ST_ATT_FIRST);
-                let lf = *att_first.add(att as usize);
-                let d = &*(*schema).cols.add(lf as usize).cast::<SiftColDef>();
+                let d = first_column(st, att);
                 break 'body (d.flags & SIFT_COLD_LOSSY) == 0;
             }
-            let d_ptr = scalar_leaf(st, att);
-            if d_ptr.is_null() {
+            let Some(d) = scalar_leaf(st, att) else {
                 break 'body false;
-            }
-            let d = &*d_ptr;
+            };
             match clsu {
                 SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL => d.store == SIFT_COLS_INT,
                 SAGG_C_F64 => d.store == SIFT_COLS_F4 || d.store == SIFT_COLS_F8,
@@ -163,8 +151,7 @@ pub(crate) unsafe fn sift_r3_rs_ops_leaf_holds(
 pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
     relid: u32,
     is_table: bool,
-    atts: *const c_int,
-    n: c_int,
+    atts: &[c_int],
     out: &mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
@@ -175,20 +162,16 @@ pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
             if err_failed(err) || st.is_null() {
                 break 'body false;
             }
-            let nkey: c_int = rd_off(st, OFF_ST_NKEY);
-            if n > nkey || !trusted {
+            let st = &*st.cast::<CSiftF2Store>();
+            let nkey = st.nkey;
+            if atts.len() > nkey.max(0) as usize || !trusted {
                 break 'body false;
             }
-            let att_first: *const c_int = rd_off(st, OFF_ST_ATT_FIRST);
-            let key_cols = st.byte_add(OFF_ST_KEY_COLS).cast::<i16>();
-            let sort_flags = st.cast::<u8>().add(OFF_ST_SPEC_SORT_FLAGS);
-            for (i, &a) in (sift_pg_base::guard::opt_slice(atts, n.max(0) as usize))
-                .iter()
-                .enumerate()
-            {
-                if scalar_leaf(st, a).is_null()
-                    || { *att_first.add(a as usize) } != c_int::from(*key_cols.add(i))
-                    || { *sort_flags.add(i) } != 0
+            let att_first: *const c_int = st.att_first;
+            for (i, &a) in atts.iter().enumerate() {
+                if scalar_leaf(st, a).is_none()
+                    || *att_first.add(a as usize) != c_int::from(st.key_cols[i] as i16)
+                    || st.spec.sort_flags[i] != 0
                 {
                     break 'body false;
                 }

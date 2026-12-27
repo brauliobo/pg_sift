@@ -35,11 +35,11 @@ pub(super) use crate::f2::preagg::part::{
     part_buf_append as sift_part_buf_append, pg_memctx_switch as MemoryContextSwitchTo,
     preagg_patch_points as sift_preagg_patch_points, sift_host_stat_add as sift_stat_add,
 };
-use crate::host::sift_granule_part_dict;
-use crate::host::{host_alloc_bytes, sift_part_section};
+use crate::host::{host_alloc_bytes, sift_granule_part_dict, sift_part_section};
 use crate::preagg::derived::abi::SiftDerivedRecord;
-use crate::shared::SiftPreaggCubeDesc;
-use crate::shared::{CPartIn, CPreaggGran, CSecInput, SiftPartBuf, SiftPartDesc};
+use crate::shared::{
+    CPartIn, CPreaggGran, CSecInput, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
@@ -167,12 +167,19 @@ pub unsafe extern "C" fn sift_preagg_pfree_cb(ptr_val: *mut c_void) {
     }
 }
 /* ---- 1. Delta subtraction & repatch replacing col/f2/preagg/delta.c ---- */
+unsafe fn gather_rows<T: Copy>(rows: &[u32], src: *const T, len: usize, dst: *mut T) {
+    let values = unsafe { core::slice::from_raw_parts(src.cast::<MaybeUninit<T>>(), len) };
+    let output =
+        unsafe { core::slice::from_raw_parts_mut(dst.cast::<MaybeUninit<T>>(), rows.len()) };
+    for (slot, &row) in output.iter_mut().zip(rows) {
+        *slot = values[row as usize];
+    }
+}
 #[allow(clippy::too_many_arguments)]
 unsafe fn read_elem_col(
     v: *const sift_pg_col::host::types::CGranuleView,
     col: c_int,
-    r: *const u32,
-    n: u32,
+    rows: &[u32],
     kind: u32,
     iout: *mut i64,
     fout: *mut f64,
@@ -180,26 +187,19 @@ unsafe fn read_elem_col(
     sout: *mut SiftStrCellC,
 ) -> bool {
     unsafe {
-        let clen = if n > 0 {
-            sift_granule_chunk_len(v, col)
-        } else {
-            0
+        let Some(&last) = rows.last() else {
+            return true;
         };
-        if clen < 0 {
+        let clen = sift_granule_chunk_len(v, col);
+        if clen < 0 || rows.iter().any(|&row| row >= clen as u32) {
             return false;
         }
-        for i in 0..n {
-            if *r.add(i as usize) >= clen as u32 {
-                return false;
-            }
-        }
-        if n == 0 {
-            return true;
-        }
-        if n <= u32::from(u16::MAX) && *r.add((n - 1) as usize) <= u32::from(u16::MAX) {
-            let r16 = host_alloc_bytes((n as usize) * size_of::<u16>(), false).cast::<u16>();
-            for i in 0..n {
-                *r16.add(i as usize) = *r.add(i as usize) as u16;
+        let n = rows.len();
+        if n <= u16::MAX as usize && last <= u32::from(u16::MAX) {
+            let r16 = host_alloc_bytes(n * size_of::<u16>(), false).cast::<u16>();
+            let out = core::slice::from_raw_parts_mut(r16.cast::<MaybeUninit<u16>>(), n);
+            for (dst, &row) in out.iter_mut().zip(rows) {
+                dst.write(row as u16);
             }
             if kind == SIFT_CELL_INT {
                 sift_granule_point_ints(v, col, r16, n as u16, iout, isnull);
@@ -211,36 +211,27 @@ unsafe fn read_elem_col(
             sift_host_free(r16);
             return true;
         }
-        let cl = clen.max(1) as usize;
+        let cl = clen as usize;
         if kind == SIFT_CELL_STR {
             let all =
                 host_alloc_bytes(cl * size_of::<SiftStrCellC>(), false).cast::<SiftStrCellC>();
             sift_granule_strs(v, col, all);
-            for i in 0..n {
-                *sout.add(i as usize) = *all.add(*r.add(i as usize) as usize);
-            }
+            gather_rows(rows, all, cl, sout);
             sift_host_free(all);
         } else {
             let anull = host_alloc_bytes(cl, false).cast::<bool>();
             if kind == SIFT_CELL_INT {
                 let all = host_alloc_bytes(cl * size_of::<i64>(), false).cast::<i64>();
                 sift_granule_ints(v, col, all, anull);
-                for i in 0..n {
-                    let idx = *r.add(i as usize) as usize;
-                    *iout.add(i as usize) = *all.add(idx);
-                    *isnull.add(i as usize) = *anull.add(idx);
-                }
+                gather_rows(rows, all, cl, iout);
                 sift_host_free(all);
             } else {
                 let all = host_alloc_bytes(cl * size_of::<f64>(), false).cast::<f64>();
                 sift_granule_f8(v, col, all, anull);
-                for i in 0..n {
-                    let idx = *r.add(i as usize) as usize;
-                    *fout.add(i as usize) = *all.add(idx);
-                    *isnull.add(i as usize) = *anull.add(idx);
-                }
+                gather_rows(rows, all, cl, fout);
                 sift_host_free(all);
             }
+            gather_rows(rows, anull, cl, isnull);
             sift_host_free(anull);
         }
         true
@@ -268,7 +259,16 @@ unsafe fn read_col_points(
             return true;
         }
         if is_elem {
-            return read_elem_col(v, leaf, erows, nerows, kind, iout, fout, isnull, sout);
+            return read_elem_col(
+                v,
+                leaf,
+                core::slice::from_raw_parts(erows, nerows as usize),
+                kind,
+                iout,
+                fout,
+                isnull,
+                sout,
+            );
         }
         if kind == SIFT_CELL_INT {
             sift_granule_point_ints(v, leaf, rows, nrows, iout, isnull);
@@ -740,9 +740,9 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                 break 'cleanup;
             }
             MemoryContextSwitchTo(outer.cast());
-            *sec.add(0) = CSecInput::default();
-            (*sec.add(0)).tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
-            (*sec.add(0)).data = sift_preagg_v2_assemble(
+            *sec = CSecInput::default();
+            (*sec).tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
+            (*sec).data = sift_preagg_v2_assemble(
                 ncubes,
                 cd,
                 ptr::null(),
@@ -751,7 +751,7 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                 first_ptrs,
                 cells_buf,
                 &dist_buf,
-                &raw mut (*sec.add(0)).len,
+                &raw mut (*sec).len,
             );
             *nsections = 1;
             if !sift_part_section(
@@ -768,10 +768,12 @@ pub(crate) unsafe extern "C" fn sift_preagg_dv_subtract_section(
                     &mut dlen,
                 );
                 if !ddata.is_null() && dlen > 0 {
-                    *sec.add(1) = CSecInput::default();
-                    (*sec.add(1)).tag = sift_f2_wire::tags::SiftSectionTag::SecDicts as u16;
-                    (*sec.add(1)).data = ddata;
-                    (*sec.add(1)).len = dlen;
+                    *sec.add(1) = CSecInput {
+                        tag: sift_f2_wire::tags::SiftSectionTag::SecDicts as u16,
+                        data: ddata,
+                        len: dlen,
+                        ..CSecInput::default()
+                    };
                     *nsections = 2;
                 }
             }

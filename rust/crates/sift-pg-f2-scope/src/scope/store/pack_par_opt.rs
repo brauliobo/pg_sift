@@ -187,9 +187,9 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
         let new_idx_ptr = host_palloc(idx_bytes, true)?.cast::<CScopeSubChunk>();
         let new_idx = slice::from_raw_parts_mut(new_idx_ptr, nsub as usize);
         let (base_off, _, _, _) = super::scope_write_meta(out);
-        super::write_scope_data(out.cast(), (&raw const nsub).cast(), 4)?;
+        super::write_scope_data(out, (&raw const nsub).cast(), 4)?;
         let idx_off = base_off + 4;
-        super::write_scope_data(out.cast(), new_idx_ptr.cast(), idx_bytes as u64)?;
+        super::write_scope_data(out, new_idx_ptr.cast(), idx_bytes as u64)?;
         let cap = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, SIFT_SCOPE_CHUNK_BYTES)
             .max(SIFT_SCOPE_CHUNK_BYTES);
         let wsubs = pack_slots(nsub, cap, false);

@@ -228,7 +228,7 @@ pub(crate) unsafe fn filter_run_window_try(
             cur.run.known = true;
             let found = sift_pg_base::guard::result_out(false, |output| {
                 sift_rs_cseg_run(
-                    cur.seg.cast(),
+                    cur.seg,
                     col,
                     cur.u,
                     cur.run.r_raw.as_mut_ptr().cast(),

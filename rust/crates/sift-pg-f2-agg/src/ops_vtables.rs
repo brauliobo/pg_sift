@@ -77,7 +77,7 @@ pub static sift_f2_scope_ops: F2ScopeOpsC = F2ScopeOpsC([
     sift_pg_f2_scope::scope::store::scope_open_rt::scope_handle::sift_f2_scope_ring_eligible
         as *const c_void,
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_key_codes as *const c_void,
-    (&raw const sift_agg_scope_plan_methods).cast(),
+    (&raw const sift_agg_scope_plan_methods),
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_key_members as *const c_void,
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_upper_paths as *const c_void,
     sift_pg_f2_storage::storage::store::ops_scope::sift_rs_scope_topk_paths as *const c_void,
@@ -298,7 +298,7 @@ pub static sift_f2_jsonb_ops: F2JsonbOpsC = F2JsonbOpsC {
         sift_two_stream_specs as *const c_void,
         sift_pg_f2_scope::scope::exec::two_scope::exec_plan::sift_agg_two_scope_level
             as *const c_void,
-        (&raw const sift_f2_unnest_par_ops).cast(),
+        (&raw const sift_f2_unnest_par_ops),
     ],
 };
 
@@ -328,15 +328,15 @@ pub static sift_f2_store_ops: F2StoreOpsC = F2StoreOpsC {
         crate::proj::qual_store::sift_r3_rs_f2_card_leaf as *const c_void,
     ],
     ops: [
-        (&raw const sift_f2_delta_ops).cast(),
+        (&raw const sift_f2_delta_ops),
         (&raw const sift_f2_order_ops).cast(),
         (&raw const sift_f2_preagg_ops).cast(),
         (&raw const sift_f2_scope_ops).cast(),
-        (&raw const sift_f2_hybrid_ops).cast(),
-        (&raw const sift_f2_gpu_ops).cast(),
-        (&raw const sift_f2_zone_ops).cast(),
-        (&raw const sift_f2_dict_ops).cast(),
-        (&raw const sift_f2_par_ops).cast(),
+        (&raw const sift_f2_hybrid_ops),
+        (&raw const sift_f2_gpu_ops),
+        (&raw const sift_f2_zone_ops),
+        (&raw const sift_f2_dict_ops),
+        (&raw const sift_f2_par_ops),
         (&raw const sift_f2_jsonb_ops).cast(),
         ptr::null(), // conn
     ],

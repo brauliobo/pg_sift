@@ -14,7 +14,6 @@ use crate::scope::store::pg::phase_stats::{
     sift_pg_f2_delta_attnum, sift_pg_mcxt_switch, sift_pg_rowbuf_is_group, sift_pg_store_is_table,
 };
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
-use crate::scope::store::types::CSiftPart;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use crate::shared::{CColPred, CColView, CTidHashHdr};
 use core::ffi::{c_char, c_void};
@@ -373,7 +372,7 @@ pub(crate) unsafe fn sift_pg_granule_open_cols(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let ncols = ((*(part.cast::<CSiftPart>())).hdr.ncols) as usize;
+        let ncols = ((*(part)).hdr.ncols) as usize;
         let mut want = vec![false; ncols.max(1)];
         for j in 0..nleaves.max(0) as usize {
             let lf = (*leaves.add(j)) as usize;

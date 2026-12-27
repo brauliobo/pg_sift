@@ -37,16 +37,16 @@ use crate::f2::preagg::part::{
     preagg_part_cube_stats as sift_preagg_part_cube_stats,
     sift_f2d_f24_ext_write_allowed as sift_f24_cost_synopsis_write_allowed,
 };
-use crate::host::sift_part_read_section;
-use crate::host::{host_alloc_bytes, sift_horizon_read_unguard, sift_part_section};
-use crate::host::{sift_col_meta_tail_apply, sift_col_meta_tail_check_hdr, sift_stage_has_pending};
+use crate::host::{
+    host_alloc_bytes, sift_col_meta_tail_apply, sift_col_meta_tail_check_hdr,
+    sift_horizon_read_unguard, sift_part_read_section, sift_part_section, sift_stage_has_pending,
+};
 use crate::kll::sift_kll_merge_wire;
 use crate::preagg::api::am::sift_preagg_family_meta_read;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use crate::preagg::derived::demand::sift_derived_same_base;
 use crate::preagg::derived::v4_api::sift_derived_quarantine_guard;
-use crate::shared::CDerivedListHdr;
-use crate::shared::{CPreaggGran, CPreaggPart, SiftPartDesc};
+use crate::shared::{CDerivedListHdr, CPreaggGran, CPreaggPart, SiftPartDesc};
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, offset_of, size_of};
 use core::ptr;
@@ -57,14 +57,15 @@ const SYNOPSIS_SAMPLE_PARTS: usize = 4;
 use crate::f2::consts::SIFT_PAG_WIRE_SOA;
 const SIFT_PREAGG_SYNOPSIS_MAGIC: u32 = 1_346_589_529;
 const SIFT_PREAGG_SYNOPSIS_VERSION: u16 = 3;
-use crate::f2::consts::SIFT_PSYN_HAS_CUBE_STATS;
-use crate::f2::consts::{SIFT_F24_PLANNER_COST_SYNOPSIS, SIFT_PREAGG_GLOBAL};
+use crate::f2::consts::{
+    SIFT_F24_PLANNER_COST_SYNOPSIS, SIFT_PREAGG_GLOBAL, SIFT_PSYN_HAS_CUBE_STATS,
+};
 use crate::f2::preagg::api::am::sift_col_meta_read;
-use crate::f2::preagg::common::{MemoryContextDelete, sift_crc32c};
 use crate::f2::preagg::common::{
-    SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS,
-    SIFT_DERIVED_READY, SIFT_F21_PREAGG_GRANULE_DIR, SIFT_F21_PREAGG_GRANULE_RANGES,
-    SIFT_F23_DERIVED_DIR_V3, SIFT_F25_DERIVED_EPOCH_TREE,
+    MemoryContextDelete, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_ID,
+    SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_READY, SIFT_F21_PREAGG_GRANULE_DIR,
+    SIFT_F21_PREAGG_GRANULE_RANGES, SIFT_F23_DERIVED_DIR_V3, SIFT_F25_DERIVED_EPOCH_TREE,
+    sift_crc32c,
 };
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 pub(crate) use crate::host::sift_horizon_read_guard;
@@ -269,7 +270,7 @@ unsafe fn collect_sample_records(
                     &mut item,
                 );
                 if item.link.derived_gen != 0 && item.part.header_blk != INVALID_BLOCK_NUMBER {
-                    samples.add(0).write(item);
+                    samples.write(item);
                     *nsamples_out = 1;
                     *total_parts_out = lr.n as u32;
                     *is_global_out = item.link.src_gen == SIFT_DERIVED_GLOBAL_GEN;
@@ -283,7 +284,7 @@ unsafe fn collect_sample_records(
             && item.link.derived_gen != 0
             && item.part.header_blk != INVALID_BLOCK_NUMBER
         {
-            samples.add(0).write(item);
+            samples.write(item);
             *nsamples_out = 1;
             *total_parts_out = 1;
             *is_global_out = true;

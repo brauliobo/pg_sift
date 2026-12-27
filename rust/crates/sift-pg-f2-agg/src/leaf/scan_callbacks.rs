@@ -1,4 +1,3 @@
-use crate::leaf::pg_req::rd_off;
 use crate::scan::fetch_part::{
     sift_r3_rs_ambeginscan, sift_r3_rs_amendscan, sift_r3_rs_amgetbitmap, sift_r3_rs_amrescan,
     sift_r3_rs_pa_deferred_leaf_zone, sift_r3_rs_pa_deferred_load_elems,
@@ -10,6 +9,7 @@ use crate::scan::frontier::{
     sift_r3_rs_scan_survey, sift_r3_rs_walk_units_frontier,
 };
 use crate::scan::frontier_pin::sift_r3_rs_scan_pinned_frontier;
+use crate::scan::layout::IndexScanPrefix;
 use crate::scan::ord_stream::{
     sift_r3_rs_f2_ord_gettuple, sift_r3_rs_f2_ord_markpos, sift_r3_rs_f2_ord_restrpos,
     sift_r3_rs_f2_scan_sort_put,
@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sift_f2_zones_answer(
 }
 pub unsafe extern "C" fn sift_f2_ord_gettuple(scan: *mut sift_abi::HostF2Scan, dir: c_int) -> bool {
     unsafe {
-        let s: *mut c_void = rd_off(scan, 56);
+        let s: *mut c_void = (*scan.cast::<IndexScanPrefix>()).opaque;
         let mut r = false;
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_r3_rs_f2_ord_gettuple(scan, s, dir, &mut r, eb)
@@ -215,13 +215,13 @@ pub unsafe extern "C" fn sift_f2_ord_gettuple(scan: *mut sift_abi::HostF2Scan, d
 }
 pub unsafe extern "C" fn sift_f2_ord_markpos(scan: *mut c_void) {
     unsafe {
-        let s: *mut c_void = rd_off(scan, 56);
+        let s: *mut c_void = (*scan.cast::<IndexScanPrefix>()).opaque;
         pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_ord_markpos(s, eb));
     }
 }
 pub unsafe extern "C" fn sift_f2_ord_restrpos(scan: *mut sift_abi::HostF2Scan) {
     unsafe {
-        let s: *mut c_void = rd_off(scan, 56);
+        let s: *mut c_void = (*scan.cast::<IndexScanPrefix>()).opaque;
         pg_rs_call(ptr::null_mut(), |eb| {
             sift_r3_rs_f2_ord_restrpos(scan, s, eb)
         });
@@ -498,7 +498,8 @@ pub unsafe extern "C" fn sift_f2_ops_sorted_by(r: u32, t: bool, a: *const c_int,
     let mut res = false;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_ops_sorted_by(r, t, a, n, &mut res, eb)
+            let atts = sift_pg_base::guard::opt_slice(a, n.max(0) as usize);
+            sift_r3_rs_ops_sorted_by(r, t, atts, &mut res, eb)
         });
     }
     res

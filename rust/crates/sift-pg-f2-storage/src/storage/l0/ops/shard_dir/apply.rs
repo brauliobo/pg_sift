@@ -13,9 +13,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::{
-    SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP, SIFT_L0_SLAB_FLUSH_ROWS, raw_page_free,
-    shard_dir_flush_want, shard_pd_add_raw, shard_pd_format_raw, shard_slab_add_batch_raw,
-    shard_slab_format_raw,
+    L0SlabPageHeader, SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP, SIFT_L0_SLAB_FLUSH_ROWS,
+    raw_page_free, shard_dir_flush_want, shard_pd_add_raw, shard_pd_format_raw,
+    shard_slab_add_batch_raw, shard_slab_format_raw,
 };
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -407,15 +407,15 @@ pub(crate) unsafe fn shard_apply_impl(
                 let op = rec_pg(old_blk, SIFT_PT_L0_SLAB, false)?;
                 let dp = rec_pg(shm.dir_blk.load(Ordering::Relaxed), SIFT_PT_L0_SLAB, false)?;
                 let (old_cp, old_cr) = {
-                    let osl = sift_r3_pf_page_data(op).cast::<u8>();
-                    let cp = *osl.add(18).cast::<u16>();
-                    let cr = *osl.add(20).cast::<u32>();
+                    let osl = sift_r3_pf_page_data(op).cast::<L0SlabPageHeader>();
+                    let cp = (*osl).chain_pages;
+                    let cr = (*osl).chain_rows;
                     if ln.href {
                         sift_l0_href_seal(op);
                         sift_l0_href_format(np, old_blk, cp + 1, cr);
                     } else {
-                        let fp = osl.add(4).cast::<u16>();
-                        *fp = (*fp | SIFT_L0_SLAB_SEALED) & !SIFT_L0_SLAB_NOCRC_OPEN;
+                        (*osl).flags =
+                            ((*osl).flags | SIFT_L0_SLAB_SEALED) & !SIFT_L0_SLAB_NOCRC_OPEN;
                         sift_r3_pf_page_seal(op);
                         shard_slab_format_raw(
                             &mut *np.cast::<[u8; SIFT_RS_BLCKSZ]>(),

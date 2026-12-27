@@ -49,19 +49,25 @@ pub(crate) fn temp_file() -> Result<*mut HostBufFile, sift_host::SiftError> {
 pub(crate) unsafe fn rewind_file(file: *mut HostBufFile) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_base::c::buffile_seek(file, 0, 0, SEEK_SET) }
 }
-pub(crate) unsafe fn write_bytes(
+pub(crate) unsafe fn write_slice<T>(
     file: *mut HostBufFile,
-    bytes: *const u8,
-    len: usize,
+    values: &[T],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::c::buffile_write(file, bytes, len) }
+    unsafe {
+        sift_pg_base::c::buffile_write(file, values.as_ptr().cast(), core::mem::size_of_val(values))
+    }
 }
-pub(crate) unsafe fn read_bytes(
+pub(crate) unsafe fn read_slice<T>(
     file: *mut HostBufFile,
-    bytes: *mut u8,
-    len: usize,
+    values: &mut [T],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::c::buffile_read_exact(file, bytes, len) }
+    unsafe {
+        sift_pg_base::c::buffile_read_exact(
+            file,
+            values.as_mut_ptr().cast(),
+            core::mem::size_of_val(values),
+        )
+    }
 }
 unsafe extern "C" {
     fn sift_pg_spill_write(
@@ -311,13 +317,13 @@ pub(crate) unsafe fn spill_get(
         let mut n = u32::from(first >> 1);
         if n == SPILL_LONG {
             let mut lb = [0u8; 4];
-            read_bytes(bf, lb.as_mut_ptr(), 4)?;
+            read_slice(bf, &mut lb)?;
             n = u32::from_ne_bytes(lb);
         }
         let mut tag = 0u64;
         if (first & 1) != 0 {
             let mut tb = [0u8; 8];
-            read_bytes(bf, tb.as_mut_ptr(), 8)?;
+            read_slice(bf, &mut tb)?;
             tag = u64::from_ne_bytes(tb);
         }
         *tag_out = tag;
@@ -335,7 +341,7 @@ pub(crate) unsafe fn spill_get(
             *cap_io = ncap as u32;
         }
         if n > 0 {
-            read_bytes(bf, *buf_io, n as usize)?;
+            sift_pg_base::c::buffile_read_exact(bf, *buf_io, n as usize)?;
         }
         *len_out = n;
         *found_out = true;

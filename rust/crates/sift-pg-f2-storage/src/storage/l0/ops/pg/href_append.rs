@@ -28,6 +28,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 #[inline]
@@ -173,16 +174,18 @@ unsafe fn href_page_takes(
         if sift_l0_page_is_dir(pg) {
             return Ok(false);
         }
-        (host_result!(
-            crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
-                rel,
-                pg,
-                tail,
-                SIFT_PT_L0_SLAB,
-                0,
-                part_id as u32
+        {
+            host_result!(
+                crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
+                    rel,
+                    pg,
+                    tail,
+                    SIFT_PT_L0_SLAB,
+                    0,
+                    part_id as u32
+                )
             )
-        ))?;
+        }?;
         let (soft_rows, hard_rows, hard_pages) = href_eff_limits();
         let oltp = n < SIFT_L0_MICRO_MIN as u32;
         let row_lim = if oltp { hard_rows } else { soft_rows };
@@ -191,10 +194,10 @@ unsafe fn href_page_takes(
         } else {
             SIFT_L0_HEAPREF_MAX_PAGES
         };
-        let sl = pg.cast::<u8>().add(24);
-        let flags = *sl.add(4).cast::<u16>();
-        let chain_pages = u32::from(*sl.add(18).cast::<u16>());
-        let chain_rows = *sl.add(20).cast::<u32>();
+        let sl = pg.cast::<u8>().add(24).cast::<L0SlabPageHeader>();
+        let flags = (*sl).flags;
+        let chain_pages = u32::from((*sl).chain_pages);
+        let chain_rows = (*sl).chain_rows;
         if (flags & SIFT_L0_SLAB_HEAPREF) == 0 {
             return Ok(false);
         }
@@ -207,7 +210,7 @@ unsafe fn href_page_takes(
         {
             return Ok(false);
         }
-        Ok(!in_place || { sift_l0_href_room(pg) } >= n)
+        Ok(!in_place || sift_l0_href_room(pg) >= n)
     }
 }
 pub unsafe fn sift_r3_l0h_seal_if_full_try(
@@ -225,10 +228,10 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
                 .with_u32s([tail, part_id as u32, u32::from(SIFT_PT_L0_SLAB)])
                 .p(0, rel);
             bl_op_res(5, &mut br)?;
-            let sl = br.p[1].cast::<u8>().add(24);
-            let flags = *sl.add(4).cast::<u16>();
-            let cp = u32::from(*sl.add(18).cast::<u16>());
-            let cr = *sl.add(20).cast::<u32>();
+            let sl = br.p[1].cast::<u8>().add(24).cast::<L0SlabPageHeader>();
+            let flags = (*sl).flags;
+            let cp = u32::from((*sl).chain_pages);
+            let cr = (*sl).chain_rows;
             bl_unlock_rel_buf(br.i32s[4]);
             let full = cr >= hard_rows || cp >= hard_pages;
             let mut watchdog = full
@@ -250,8 +253,10 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
                     xr.i32s[2] = 1;
                     xr.i32s[3] = br.i32s[4];
                     xr.i32s[4] = 0;
-                    bl_op_res(5, &mut xr)?;
-                    sift_l0_href_seal(xr.p[2].cast());
+                    {
+                        bl_op_res(5, &mut xr)?;
+                        sift_l0_href_seal(xr.p[2].cast());
+                    }
                     xr.i32s[2] = 2;
                     bl_op_res(5, &mut xr)?;
                     watchdog = true;

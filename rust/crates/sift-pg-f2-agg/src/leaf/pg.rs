@@ -53,24 +53,6 @@ const _: () = {
     assert!(size_of::<CSiftTidIndexEntry>() == 24);
     assert!(size_of::<CSiftStoreScanOpts>() == 280);
 };
-pub const OFF_PLAN_MVER: usize = 16;
-pub const OFF_PLAN_NPARTITIONS: usize = 84;
-pub const OFF_PLAN_PARTITIONS: usize = 88;
-pub use crate::consts::OFF_PLAN_PARTLISTS;
-pub const OFF_PLAN_TAILS: usize = 104;
-pub const OFF_GV_HDR: usize = 16;
-pub const OFF_GHDR_NCHUNKS: usize = 6;
-pub const OFF_GHDR_CHUNKS: usize = 16;
-pub const CHUNK_REF_SIZE: usize = 16;
-pub const OFF_CREF_FLAGS: usize = 10;
-#[inline]
-pub unsafe fn rd_off<T: Copy>(base: *const impl Sized, off: usize) -> T {
-    unsafe { ptr::read(base.byte_add(off).cast::<T>()) }
-}
-#[inline]
-pub unsafe fn wr_off<T>(base: *mut impl Sized, off: usize, val: T) {
-    unsafe { ptr::write(base.byte_add(off).cast::<T>(), val) }
-}
 pub(crate) use sift_pg_f2_storage::manifest::col_delta::cd_att_bit;
 #[inline]
 pub unsafe fn cdi_gran_remaps(gm: *const CSiftColDeltaGranMap) -> bool {

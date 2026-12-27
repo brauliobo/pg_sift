@@ -10,6 +10,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -235,13 +236,13 @@ pub unsafe extern "C" fn sift_rs_l0_apply_page(
         let rec = &*rec_raw.cast::<CXlL0Append>();
         if rec.is_new != 0 {
             sift_r3_pf_page_init_part(page, SIFT_PT_L0_SLAB, rec.part_gen, rec.part_id);
-            let sl = sift_r3_pf_page_data(page).cast::<u8>();
-            *sl.cast::<u32>() = SIFT_L0_SLAB_MAGIC;
-            *sl.add(4).cast::<u16>() = rec.page_flags;
-            *sl.add(12).cast::<u32>() = rec.prev_blk;
-            *sl.add(18).cast::<u16>() = rec.chain_pages;
-            *sl.add(24).cast::<u64>() = 0;
-            *sl.add(32).cast::<u64>() = 0;
+            let sl = sift_r3_pf_page_data(page).cast::<L0SlabPageHeader>();
+            (*sl).magic = SIFT_L0_SLAB_MAGIC;
+            (*sl).flags = rec.page_flags;
+            (*sl).link_blk = rec.prev_blk;
+            (*sl).chain_pages = rec.chain_pages;
+            (*sl).min_xid = 0;
+            (*sl).max_xid = 0;
             sift_r3_pf_page_set_used(page, SIZEOF_L0_SLAB_HDR);
         }
         l0_write_batch_to_page(

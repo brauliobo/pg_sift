@@ -2,13 +2,6 @@
 
 use sift_f2_preagg::compact::{pack_granule, unpack_granule};
 use sift_f2_preagg::distinct::DistinctSet;
-use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_BLOCKS;
-use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_ROW;
-use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_SEEK_BLOCKS;
-use sift_f2_preagg::soa::pack::soa_gran_pack;
-use sift_f2_preagg::soa::prune::DimBound;
-use sift_f2_preagg::soa::prune::PreaggReadSpec;
-use sift_f2_preagg::soa_read::{soa_gran_unpack_projected, soa_gran_unpack_projected_into};
 use sift_f2_preagg::wire::cube::compact_gran_unpack_into;
 use sift_f2_preagg::wire::{
     DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggDistRef, PreaggElemEnum,

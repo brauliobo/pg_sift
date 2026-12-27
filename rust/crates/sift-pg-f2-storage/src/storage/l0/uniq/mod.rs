@@ -120,7 +120,6 @@ pub unsafe fn uniq_bloom_has(words: *const u64, nblocks: u32, tag: u32) -> bool 
     }
 }
 pub use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
-/// C-ABI mirror of `SiftUniqPartId` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CUniqPartId {
@@ -129,7 +128,6 @@ pub struct CUniqPartId {
     pub blk: u32,
     pub _pad: u32,
 }
-/// C-ABI mirror of `SiftUniqKey` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CUniqKey {
@@ -143,7 +141,6 @@ pub struct CUniqKey {
     pub added: c_int,
     pub _pad1: u32,
 }
-/// C-ABI mirror of `SiftUniqHit` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CUniqHit {
@@ -152,7 +149,6 @@ pub struct CUniqHit {
     pub external: bool,
     pub _pad: u8,
 }
-/// C-ABI mirror of `SiftUniqHits` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CUniqHits {
@@ -160,7 +156,6 @@ pub struct CUniqHits {
     pub _pad: u32,
     pub hit: *mut CUniqHit,
 }
-/// C-ABI mirror of `SiftShmUniqEntry` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CShmUniqEntry {
@@ -175,7 +170,6 @@ pub struct CShmUniqEntry {
     pub state: u16,
     pub next_slot: u32,
 }
-/// C-ABI mirror of `SiftUniqLookup` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CUniqLookup {
@@ -183,17 +177,14 @@ pub struct CUniqLookup {
     pub hits: CUniqHits,
 }
 pub use crate::f2::storage::build::granule_hooks::CUniqFilterHdr;
-/// C-ABI mirror of `SiftL0HeapRef` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CL0HeapRef {
     pub ctid: CItemPointerData,
-    pub _pad: u16,
+    pub flags: u16,
     pub xmin: u32,
 }
-/// C-ABI mirror of `SiftChainStamp` (32 bytes).
 pub use crate::f2::storage::l0::delvec::CChainStamp;
-/// C-ABI mirror of `SiftL0ShardDirData` (152 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CL0ShardDirData {
@@ -208,12 +199,9 @@ pub struct CL0ShardDirData {
     pub slab_rows: [u64; SIFT_L0_SHARD_ABS_MAX],
     pub _tail: [u8; 16],
 }
-/// C-ABI mirror of `SiftPlanPartList` (32 bytes).
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 pub use crate::f2::storage::col_delta::CF2KeyRange;
-/// C-ABI mirror of `SiftF2KeySet` (1816 bytes).
 pub use crate::f2::storage::part::prune::CF2KeySet;
-/// C-ABI mirror of `Conflict` returned from C `find_staged`/`scan_published`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CUniqConflict {
@@ -236,7 +224,11 @@ const _: () = assert!(core::mem::size_of::<CUniqHits>() == 16);
 const _: () = assert!(core::mem::size_of::<CShmUniqEntry>() == 64);
 const _: () = assert!(core::mem::size_of::<CUniqLookup>() == 24);
 const _: () = assert!(core::mem::size_of::<CUniqFilterHdr>() == 16);
-const _: () = assert!(core::mem::size_of::<CL0HeapRef>() == 12);
+const _: () = {
+    assert!(core::mem::size_of::<CL0HeapRef>() == 12);
+    assert!(core::mem::offset_of!(CL0HeapRef, flags) == 6);
+    assert!(core::mem::offset_of!(CL0HeapRef, xmin) == 8);
+};
 const _: () = assert!(core::mem::size_of::<CChainStamp>() == 32);
 const _: () = assert!(core::mem::size_of::<CL0ShardDirData>() == 152);
 const _: () = assert!(core::mem::size_of::<CPlanPartList>() == 32);

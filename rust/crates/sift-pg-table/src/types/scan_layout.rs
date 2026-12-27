@@ -121,7 +121,6 @@ impl core::fmt::Debug for crate::types::CKeySetExtra {
     }
 }
 pub type CTidHashMatchFn = unsafe extern "C" fn(arg: *mut c_void, granule: u32, row: u16);
-/// Mirror of `SiftPendDelIndex` (`src/col/f2/del/pend.h`, 64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPendDelIndex {
@@ -136,7 +135,6 @@ pub struct CSiftPendDelIndex {
     pub parent: *const CSiftPendDelIndex,
 }
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftPendDelIndex>() == 64);
-/// Mirror of `SiftPlanSnapshot` (608 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPlanSnapshot {
@@ -165,7 +163,6 @@ const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, partiti
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, partlists) == 96);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, tails) == 104);
 const _: () = assert!(core::mem::offset_of!(crate::types::CPlanSnapshot, slabs_in_memory) == 512);
-/// Mirror of `SiftPlanPartList` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CStorePlanPartList {
@@ -178,7 +175,6 @@ pub struct CStorePlanPartList {
 const _: () = assert!(core::mem::size_of::<crate::types::CStorePlanPartList>() == 32);
 const _: () = assert!(core::mem::offset_of!(crate::types::CStorePlanPartList, nparts) == 16);
 const _: () = assert!(core::mem::offset_of!(crate::types::CStorePlanPartList, parts) == 24);
-/// Mirror of `SiftDictPredCache` (48 bytes).
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDictPredCache {
@@ -188,7 +184,6 @@ pub struct CSiftDictPredCache {
     pub _pad1: [u8; 36],
 }
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftDictPredCache>() == 48);
-/// Mirror of `SiftDynPred` (56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDynPred {
@@ -206,7 +201,6 @@ pub struct CSiftDynPred {
     pub _pad1: [u8; 2],
 }
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftDynPred>() == 56);
-/// Mirror of `SiftF2Bound` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2Bound {
@@ -219,21 +213,36 @@ pub struct CSiftF2Bound {
     pub value: i64,
 }
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2Bound>() == 16);
-/// Mirror of `SiftF2GranCounts` (200 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftF2GranCounts {
     pub scanned: u64,
     pub pruned_zone: u64,
     pub pruned_bloom: u64,
     pub pruned_skip: u64,
-    pub _pad0: [u8; 128],
+    pub pruned_dict: u64,
+    pub pruned_search: u64,
+    pub pruned_tid: u64,
+    pub pruned_router: u64,
+    pub l0_slabs_read: u64,
+    pub bytes_compressed: u64,
+    pub bytes_decoded: u64,
+    pub cache_hits: [u64; 4],
+    pub cache_misses: [u64; 4],
+    pub bridge_rows: u64,
     pub point_rows: u64,
-    pub _pad1: [u8; 32],
+    pub aio_batches: u64,
+    pub aio_blocks: u64,
+    pub dirty_rows: u64,
+    pub sparse_decodes: u64,
 }
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2GranCounts>() == 200);
-const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranCounts, point_rows) == 160);
-/// Mirror of `SiftF2GranuleBuf` (416 bytes).
+const _: () = {
+    assert!(core::mem::offset_of!(CSiftF2GranCounts, pruned_tid) == 48);
+    assert!(core::mem::offset_of!(CSiftF2GranCounts, point_rows) == 160);
+    assert!(core::mem::offset_of!(CSiftF2GranCounts, aio_batches) == 168);
+    assert!(core::mem::offset_of!(CSiftF2GranCounts, aio_blocks) == 176);
+};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2GranuleBuf {
@@ -290,7 +299,6 @@ const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, col
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, patch) == 320);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, patch_arg) == 328);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftF2GranuleBuf, ext_holds) == 408);
-/// Mirror of `SiftStoreScanOpts` (280 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStoreScanOpts {
@@ -344,7 +352,6 @@ pub struct CSiftStoreScanOpts {
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftStoreScanOpts>() == 280);
 const _: () =
     assert!(core::mem::offset_of!(crate::types::CSiftStoreScanOpts, part_dict_sink) == 272);
-/// Mirror of `SiftTblVis` (584 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblVis {
@@ -366,7 +373,6 @@ const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, snap_xmin
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, serializable) == 560);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, pd_epoch) == 568);
 const _: () = assert!(core::mem::offset_of!(crate::types::CSiftTblVis, pd_cid) == 576);
-/// C-ABI mirror of `SiftTtlPolicy` (`src/col/f2/tier/ffi.h`, 16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTtlPolicy {

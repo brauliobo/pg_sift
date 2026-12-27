@@ -5,8 +5,7 @@ use crate::group::summary::{
     sift_agg_group_spill_stats,
 };
 use crate::host::{explain_group, explain_int, explain_text};
-use crate::shared::pg::CTgvIo;
-use crate::shared::pg::TwoHostOp;
+use crate::shared::pg::{CTgvIo, TwoHostOp};
 use crate::two::abi::{
     CTwoStateTail, SIFT_AGG_XELEM_COLS, TWO_DIM_ANTI, TWO_DIM_INNER, TWO_DIM_LEFT, TWO_DIM_SEMI,
     TWO_DIM_SPINE_LEFT, pg_bms_is_member, pg_exec_proc_node, pg_hash_next, pg_hash_probe_each,
@@ -781,7 +780,7 @@ pub unsafe fn two_pair_rollup_ok(
         let [metadata, ..] = mio.p;
         let meta_i = metadata.cast::<c_int>();
         let ok_meta = {
-            let p0_mrl = *meta_i.add(0);
+            let p0_mrl = *meta_i;
             let p1_mrl = *meta_i.add(1);
             let p0_dld = *meta_i.add(2);
             let p1_dld = *meta_i.add(3);

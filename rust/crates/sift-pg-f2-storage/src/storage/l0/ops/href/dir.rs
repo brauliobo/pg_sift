@@ -1,4 +1,5 @@
 use crate::storage::l0::ops::href::*;
+use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_pg_base::pg::frame::pg_result;
 pub(super) unsafe extern "C" fn dir_refs_cb(ctx: *mut c_void, refs: *const CL0HeapRef, n: u32) {
     let (r, sl) = unsafe {
@@ -84,12 +85,9 @@ pub(crate) fn href_chain_read_impl(
                 why = w.as_ptr();
             }
             if why.is_null() {
-                let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
-                let prows = (*sl.add(16).cast::<u16>()) as usize;
-                let (prev, rptr) = (
-                    *sl.add(12).cast::<u32>(),
-                    sl.add(SIZEOF_L0_SLAB_HDR as usize).cast::<CL0HeapRef>(),
-                );
+                let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
+                let prows = ((*sl).page_rows) as usize;
+                let (prev, rptr) = ((*sl).link_blk, sl.add(1).cast::<CL0HeapRef>());
                 let slice = core::slice::from_raw_parts(rptr, prows);
                 segs.push((cur, slice.to_vec()));
                 total += prows;

@@ -9,7 +9,6 @@ use crate::scope::store::pg::phase_stats::{
 };
 use crate::scope::store::pg::{host_try_copy, sift_f2s_phase_visit};
 use crate::scope::store::structs::{CScopeDv, CScopeDvGran};
-use crate::scope::store::types::CSiftPart;
 use crate::shared::{CSiftPartTailView, CSiftPartitionEntry, CXidHorizonCache};
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -167,7 +166,7 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
             &mut dir,
             err
         ));
-        let ng = ((*(part.cast::<CSiftPart>())).hdr.ngranules) as usize;
+        let ng = ((*(part)).hdr.ngranules) as usize;
         let mut grows = vec![0u16; ng.max(1)];
         for (g, slot) in grows.iter_mut().enumerate().take(ng) {
             *slot = (*dir.add(g)).nrows;

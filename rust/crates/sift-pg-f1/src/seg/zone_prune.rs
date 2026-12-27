@@ -77,36 +77,20 @@ fn kinds_exact_at(format: i32, def: &SiftColDef, nnull: u32, nvals: u32) -> bool
     }
     nnull == 0 && !((def.flags & SIFT_COLD_ASTEXT) != 0 && nvals > 0)
 }
-pub(crate) unsafe fn sample_zone(z: &ZoneArraysC, u: u32) -> (i64, i64) {
+pub(super) fn sample_zone(z: &Zones<'_>, u: u32) -> (i64, i64) {
     let idx = u as usize;
-    unsafe {
-        if (*z.flags.add(idx) & SIFT_COLZ_OVERFLOW) != 0 {
-            (i64::MIN, i64::MAX)
-        } else if *z.nnull.add(idx) >= *z.nvals.add(idx) {
-            (i64::MAX, i64::MIN)
-        } else {
-            (*z.min.add(idx), *z.max.add(idx))
-        }
+    if z.flags[idx] & SIFT_COLZ_OVERFLOW != 0 {
+        (i64::MIN, i64::MAX)
+    } else if z.nnull[idx] >= z.nvals[idx] {
+        (i64::MAX, i64::MIN)
+    } else {
+        (z.min[idx], z.max[idx])
     }
 }
-fn zone_stats(
-    def: &SiftColDef,
-    format: i32,
-    nsb: u32,
-    z: &ZoneArraysC,
-    acc: &mut SiftColLeafStatsC,
-) {
-    for u in 0..(nsb as usize) {
-        let (nnull, nvals, flags, mn, mx, sm) = unsafe {
-            (
-                *z.nnull.add(u),
-                *z.nvals.add(u),
-                *z.flags.add(u),
-                *z.min.add(u),
-                *z.max.add(u),
-                *z.sum.add(u),
-            )
-        };
+fn zone_stats(def: &SiftColDef, format: i32, z: &Zones<'_>, acc: &mut SiftColLeafStatsC) {
+    for (u, &flags) in z.flags.iter().enumerate() {
+        let (nnull, nvals) = (z.nnull[u], z.nvals[u]);
+        let (mn, mx) = (z.min[u], z.max[u]);
         let any = nnull < nvals;
         acc.nunits += 1.0;
         acc.nvals += f64::from(nvals);
@@ -135,7 +119,7 @@ fn zone_stats(
             acc.has_range = false;
         }
         if def.kind == SIFT_COLK_GROUP {
-            acc.sum += sm as f64;
+            acc.sum += z.sum[u] as f64;
         }
     }
 }
@@ -151,7 +135,8 @@ pub unsafe fn sift_lst_leaf(
     let mut a = SiftColLeafStatsC::default();
     unsafe {
         sift_col_leaf_stats_init(&mut a);
-        zone_stats(&*def, format, nsb, &*z, &mut a);
+        let zones = Zones::new(&*z, nsb as usize);
+        zone_stats(&*def, format, &zones, &mut a);
         let (zr, mut fl) = (&*z, 0u32);
         if a.has_range {
             fl |= LST_HAS_RANGE;
@@ -191,9 +176,38 @@ pub unsafe fn sift_lst_leaf(
             let ns = sift_lst_nsample(nsb);
             let st = lst_stride(nsb);
             for k in 0..ns {
-                let (l, h) = sample_zone(zr, k * st);
+                let (l, h) = sample_zone(&zones, k * st);
                 *lo.add(k as usize) = l;
                 *hi.add(k as usize) = h;
+            }
+        }
+    }
+}
+pub(super) struct Zones<'a> {
+    pub sum: &'a [i64],
+    pub min: &'a [i64],
+    pub max: &'a [i64],
+    pub nnull: &'a [u32],
+    pub nvals: &'a [u32],
+    pub flags: &'a [u32],
+    pub set: &'a [[u64; 4]],
+    pub any_inl: bool,
+    pub any_ovf: bool,
+}
+impl<'a> Zones<'a> {
+    pub(super) unsafe fn new(raw: &'a ZoneArraysC, len: usize) -> Self {
+        use sift_pg_base::guard::opt_slice;
+        unsafe {
+            Self {
+                sum: opt_slice(raw.sum, len),
+                min: opt_slice(raw.min, len),
+                max: opt_slice(raw.max, len),
+                nnull: opt_slice(raw.nnull, len),
+                nvals: opt_slice(raw.nvals, len),
+                flags: opt_slice(raw.flags, len),
+                set: opt_slice(raw.set, len),
+                any_inl: raw.any_inl,
+                any_ovf: raw.any_ovf,
             }
         }
     }
@@ -207,21 +221,23 @@ unsafe fn zone_words(cx: *mut HostMemCtx, z: &mut ZoneArraysC, nsb: u32) {
             let wb: *mut u64 = host_alloc(cx, nw.div_ceil(64) * size_of::<u64>(), 8, true).cast();
             (wm, wx, wb)
         };
+        let zones = Zones::new(z, nsb as usize);
+        let bad = core::slice::from_raw_parts_mut(wbad, nw.div_ceil(64));
         for w in 0..nw {
             let mut mn = i64::MAX;
             let mut mx = i64::MIN;
             let end = (nsb as usize).min((w + 1) * 64);
             for u in (w * 64)..end {
-                let zv_min = *z.min.add(u);
-                let zv_max = *z.max.add(u);
+                let zv_min = zones.min[u];
+                let zv_max = zones.max[u];
                 if zv_min < mn {
                     mn = zv_min;
                 }
                 if zv_max > mx {
                     mx = zv_max;
                 }
-                if (*z.flags.add(u) & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE)) != 0 {
-                    *wbad.add(w / 64) |= 1u64 << (w % 64);
+                if (zones.flags[u] & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE)) != 0 {
+                    bad[w / 64] |= 1u64 << (w % 64);
                 }
             }
             *wmin.add(w) = mn;
@@ -298,24 +314,25 @@ pub unsafe fn sift_rs_cseg_zone(
     out: *mut SiftCZoneC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let z = &*zone_arrays_impl(seg, col)?;
+        let raw = &*zone_arrays_impl(seg, col)?;
+        let z = Zones::new(raw, (*seg).nsb as usize);
         let def = &*(*(*seg).schema).cols.add(col as usize);
         let idx = u as usize;
         let o = &mut *out;
         *o = SiftCZoneC::default();
-        o.min = *z.min.add(idx);
-        o.max = *z.max.add(idx);
-        let sv = *z.sum.add(idx);
+        o.min = z.min[idx];
+        o.max = z.max[idx];
+        let sv = z.sum[idx];
         if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
             o.sum_f = f64::from_bits(sv as u64);
         } else {
             o.sum_i = sv;
         }
-        o.nnull = *z.nnull.add(idx);
-        o.nvals = *z.nvals.add(idx);
-        o.flags = *z.flags.add(idx);
-        if !z.set.is_null() {
-            o.set = *z.set.add(idx);
+        o.nnull = z.nnull[idx];
+        o.nvals = z.nvals[idx];
+        o.flags = z.flags[idx];
+        if !z.set.is_empty() {
+            o.set = z.set[idx];
         }
         Ok(())
     }
@@ -368,9 +385,8 @@ pub(crate) unsafe fn cseg_kinds_exact_impl(seg: *mut SiftColSegmentC) -> Result<
             if !col_def_has_kinds(def) {
                 continue;
             }
-            let z = &*zone_arrays_impl(seg, c as c_int)?;
-            for u in 0..(s.nsb as usize) {
-                let (nn, nv) = (*z.nnull.add(u), *z.nvals.add(u));
+            let z = Zones::new(&*zone_arrays_impl(seg, c as c_int)?, s.nsb as usize);
+            for (&nn, &nv) in z.nnull.iter().zip(z.nvals) {
                 if !kinds_exact_at(i32::from(s.entry.format), def, nn, nv) {
                     return Ok(false);
                 }
@@ -587,7 +603,12 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
             (l.flags & LST_ANY_INL) != 0
         } else {
             let z = &*zone_arrays_impl(seg, col)?;
-            zone_stats(def, i32::from(s.entry.format), s.nsb, z, acc);
+            zone_stats(
+                def,
+                i32::from(s.entry.format),
+                &Zones::new(z, s.nsb as usize),
+                acc,
+            );
             if z.any_ovf {
                 sample_overflow(seg, col, z, acc)?;
             }

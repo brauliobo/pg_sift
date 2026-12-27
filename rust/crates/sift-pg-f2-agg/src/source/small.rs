@@ -1,5 +1,18 @@
 use crate::common::{err_failed, err_status, finish_out, host_alloc_in};
-use crate::leaf::pg::{rd_off, wr_off};
+use sift_pg_f2_scope::preagg::pdl::abi::CPdlDerivedListHdr;
+use sift_pg_f2_storage::host::SiftDerivedListPart;
+#[repr(C)]
+struct SnapshotPrefix {
+    kind: i32,
+    xmin: u32,
+}
+fn locator([spc_oid, db_oid, rel_number]: [u32; 3]) -> CRelFileLocator {
+    CRelFileLocator {
+        spc_oid,
+        db_oid,
+        rel_number,
+    }
+}
 use crate::preagg::cost_hdr::CRelFileLocator;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
@@ -11,13 +24,6 @@ use sift_f2_agg::two_preagg::{
     find_slab_pull_mask, mvcc_from_xid, xid_precedes,
 };
 use sift_pg_agg_exec::CSiftVec;
-const TWO_PREAGG_CTX_SIZE: usize = 123360;
-const OFF_TWO_U: usize = 8;
-const OFF_UNRUN_PS: usize = 43320;
-const OFF_DLP_HDR: usize = 24;
-const OFF_DLP_WHERE: usize = 288;
-const OFF_DLP_MVCC_CACHED: usize = 402;
-const OFF_SNAP_XMIN: usize = 4;
 const PART_OPEN_COST: f64 = 1000.0;
 const SIFT_CACHED_OPEN_OPS: f64 = 7000.0;
 const TWO_MVCC_CACHE_MAX: usize = 64;
@@ -37,44 +43,36 @@ pub struct CTwoSlabArmMap {
 pub use sift_pg_f2_storage::host::CSiftF2ExtBatch;
 #[derive(Copy, Clone, Debug)]
 struct DlpMvccInfo {
-    flags: u16,
-    entity_relid: u32,
-    entity_jrnl_oid: u32,
-    entity_rel_loc: CRelFileLocator,
-    entity_jrnl_loc: CRelFileLocator,
-    entity_lineage: u64,
-    entity_stamp_xmin: u32,
-    entity_pk_attnum: i16,
-    entity_attr_attnum: i16,
-    lookup_relid: u32,
-    lookup_jrnl_oid: u32,
-    lookup_rel_loc: CRelFileLocator,
-    lookup_jrnl_loc: CRelFileLocator,
-    lookup_lineage: u64,
-    lookup_stamp_xmin: u32,
-    lk_attr_attnum: i16,
-    lk_key_attnum: [i16; 2],
-    out_attnum: [i16; 2],
-    n_out: u16,
+    hdr: CPdlDerivedListHdr,
     where_ptr: *const c_char,
     snap_xmin: u32,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
+struct CachedRelation {
+    relid: u32,
+    jrnl_oid: u32,
+    rel_loc: CRelFileLocator,
+    jrnl_loc: CRelFileLocator,
+    lineage: u64,
+}
+impl CachedRelation {
+    fn matches(&self, other: &Self, bypass_only: bool) -> bool {
+        self.relid == other.relid
+            && self.jrnl_oid == other.jrnl_oid
+            && rfl_eq(self.rel_loc, other.rel_loc)
+            && rfl_eq(self.jrnl_loc, other.jrnl_loc)
+            && (bypass_only || self.lineage == other.lineage)
+    }
+}
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
 struct CTwoMvccCacheEntry {
-    entity_relid: u32,
-    entity_jrnl_oid: u32,
-    entity_rel_loc: CRelFileLocator,
-    entity_jrnl_loc: CRelFileLocator,
-    entity_lineage: u64,
+    entity: CachedRelation,
     entity_from: u32,
     entity_pk_attnum: i16,
     entity_attr_attnum: i16,
-    lookup_relid: u32,
-    lookup_jrnl_oid: u32,
-    lookup_rel_loc: CRelFileLocator,
-    lookup_jrnl_loc: CRelFileLocator,
-    lookup_lineage: u64,
+    lookup: CachedRelation,
     lookup_from: u32,
     lk_attr_attnum: i16,
     lk_key_attnum: [i16; 2],
@@ -104,38 +102,22 @@ use crate::leaf::scan_api::{
 #[inline]
 unsafe fn read_two_ctx_pull_spec(ctxs: *const c_void, idx: c_int) -> CPullSpecHeader {
     unsafe {
-        let ctx = ctxs.cast::<u8>().add((idx as usize) * TWO_PREAGG_CTX_SIZE);
-        let u = { rd_off::<*const u8>(ctx, OFF_TWO_U) };
-        let ps = u.add(OFF_UNRUN_PS).cast::<CPullSpecHeader>();
+        let ctx = ctxs
+            .cast::<crate::two::core::abi::CTwoPreaggCtx>()
+            .add(idx as usize);
+        let ps = (&raw const (*(*ctx).u).ps).cast::<CPullSpecHeader>();
         *ps
     }
 }
 #[inline]
 unsafe fn read_dlp_mvcc_info(dlp: *const c_void, snap: *const sift_abi::HostSnap) -> DlpMvccInfo {
     unsafe {
-        let h = dlp.cast::<u8>().add(OFF_DLP_HDR).cast::<c_void>();
+        let part = dlp.cast::<SiftDerivedListPart>();
+        let h = (&raw const (*part).hdr).cast::<CPdlDerivedListHdr>();
         DlpMvccInfo {
-            flags: rd_off(h, 6),
-            entity_relid: rd_off(h, 8),
-            entity_jrnl_oid: rd_off(h, 12),
-            entity_rel_loc: rd_off(h, 16),
-            entity_jrnl_loc: rd_off(h, 28),
-            entity_lineage: rd_off(h, 40),
-            entity_stamp_xmin: rd_off(h, 48),
-            entity_pk_attnum: rd_off(h, 120),
-            entity_attr_attnum: rd_off(h, 122),
-            lookup_relid: rd_off(h, 56),
-            lookup_jrnl_oid: rd_off(h, 60),
-            lookup_rel_loc: rd_off(h, 64),
-            lookup_jrnl_loc: rd_off(h, 76),
-            lookup_lineage: rd_off(h, 88),
-            lookup_stamp_xmin: rd_off(h, 96),
-            lk_attr_attnum: rd_off(h, 124),
-            lk_key_attnum: rd_off(h, 126),
-            out_attnum: rd_off(h, 116),
-            n_out: rd_off(h, 110),
-            where_ptr: rd_off(dlp, OFF_DLP_WHERE),
-            snap_xmin: rd_off(snap, OFF_SNAP_XMIN),
+            hdr: h.read(),
+            where_ptr: (*part).where_str,
+            snap_xmin: (*snap.cast::<SnapshotPrefix>()).xmin,
         }
     }
 }
@@ -417,35 +399,25 @@ unsafe fn mvcc_entry_matches(
     info: &DlpMvccInfo,
     snap: *mut sift_abi::HostSnap,
 ) -> bool {
-    let bypass_only = (info.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
+    let bypass_only = (info.hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
     if e.snap != snap || e.bypass_only != bypass_only {
         return false;
     }
-    if e.entity_relid != info.entity_relid
-        || e.entity_jrnl_oid != info.entity_jrnl_oid
-        || !rfl_eq(e.entity_rel_loc, info.entity_rel_loc)
-        || !rfl_eq(e.entity_jrnl_loc, info.entity_jrnl_loc)
-        || e.entity_pk_attnum != info.entity_pk_attnum
-        || e.entity_attr_attnum != info.entity_attr_attnum
+    if !e.entity.matches(&info.entity(), bypass_only)
+        || e.entity_pk_attnum != info.hdr.entity_pk_attnum
+        || e.entity_attr_attnum != info.hdr.entity_attr_attnum
     {
         return false;
     }
-    if e.lookup_relid != info.lookup_relid
-        || e.lookup_jrnl_oid != info.lookup_jrnl_oid
-        || !rfl_eq(e.lookup_rel_loc, info.lookup_rel_loc)
-        || !rfl_eq(e.lookup_jrnl_loc, info.lookup_jrnl_loc)
-        || e.lk_attr_attnum != info.lk_attr_attnum
-        || u16::from(e.n_out) != info.n_out
-        || e.lk_key_attnum != info.lk_key_attnum
-        || e.out_attnum != info.out_attnum
+    if !e.lookup.matches(&info.lookup(), bypass_only)
+        || e.lk_attr_attnum != info.hdr.lk_attr_attnum
+        || u16::from(e.n_out) != info.hdr.n_out
+        || e.lk_key_attnum != info.hdr.lk_key_attnum
+        || e.out_attnum != info.hdr.out_attnum
     {
         return false;
     }
-    if !bypass_only
-        && (e.entity_lineage != info.entity_lineage || e.lookup_lineage != info.lookup_lineage)
-    {
-        return false;
-    }
+
     unsafe { cstr_opt_eq(e.where_ptr, info.where_ptr) }
 }
 pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
@@ -456,6 +428,8 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let list_part = dlp.cast::<SiftDerivedListPart>();
+
     unsafe {
         let _res: bool = 'body: {
             sift_f2as_pg_phase(5);
@@ -463,16 +437,16 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
                 break 'body false;
             }
             let info = read_dlp_mvcc_info(dlp, snap);
-            let bypass_only = (info.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
+            let bypass_only = (info.hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
             let entity_from = if bypass_only {
                 0
             } else {
-                mvcc_from_xid(info.snap_xmin, info.entity_stamp_xmin)
+                mvcc_from_xid(info.snap_xmin, info.hdr.entity_stamp.xmin)
             };
             let lookup_from = if bypass_only {
                 0
             } else {
-                mvcc_from_xid(info.snap_xmin, info.lookup_stamp_xmin)
+                mvcc_from_xid(info.snap_xmin, info.hdr.lookup_stamp.xmin)
             };
             let list = *cache;
             let len = sift_r3_pg_list_len(list.cast()).max(0) as usize;
@@ -496,7 +470,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
                     lookup_from,
                 ) {
                     MvccEntryVerdict::HitValid => {
-                        wr_off(dlp, OFF_DLP_MVCC_CACHED, true);
+                        (*list_part).mvcc_cached = true;
                         break 'body true;
                     }
                     MvccEntryVerdict::HitInvalid => break 'body false,
@@ -521,7 +495,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
                     }
                 }
                 sift_f2as_pg_dlp_unlock(dlp, err);
-                wr_off(dlp, OFF_DLP_MVCC_CACHED, true);
+                (*list_part).mvcc_cached = true;
                 break 'body !err_failed(err);
             }
             if len < TWO_MVCC_CACHE_MAX {
@@ -539,24 +513,16 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
                         ptr::null_mut()
                     };
                     *ent_ptr = CTwoMvccCacheEntry {
-                        entity_relid: info.entity_relid,
-                        entity_jrnl_oid: info.entity_jrnl_oid,
-                        entity_rel_loc: info.entity_rel_loc,
-                        entity_jrnl_loc: info.entity_jrnl_loc,
-                        entity_lineage: info.entity_lineage,
+                        entity: info.entity(),
                         entity_from,
-                        entity_pk_attnum: info.entity_pk_attnum,
-                        entity_attr_attnum: info.entity_attr_attnum,
-                        lookup_relid: info.lookup_relid,
-                        lookup_jrnl_oid: info.lookup_jrnl_oid,
-                        lookup_rel_loc: info.lookup_rel_loc,
-                        lookup_jrnl_loc: info.lookup_jrnl_loc,
-                        lookup_lineage: info.lookup_lineage,
+                        entity_pk_attnum: info.hdr.entity_pk_attnum,
+                        entity_attr_attnum: info.hdr.entity_attr_attnum,
+                        lookup: info.lookup(),
                         lookup_from,
-                        lk_attr_attnum: info.lk_attr_attnum,
-                        lk_key_attnum: info.lk_key_attnum,
-                        out_attnum: info.out_attnum,
-                        n_out: info.n_out as u8,
+                        lk_attr_attnum: info.hdr.lk_attr_attnum,
+                        lk_key_attnum: info.hdr.lk_key_attnum,
+                        out_attnum: info.hdr.out_attnum,
+                        n_out: info.hdr.n_out as u8,
                         bypass_only,
                         where_ptr: where_copy,
                         snap,
@@ -570,7 +536,7 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
                     )
                     .cast();
                     if !err_failed(err) && ok {
-                        wr_off(dlp, OFF_DLP_MVCC_CACHED, true);
+                        (*list_part).mvcc_cached = true;
                     }
                 }
             }
@@ -599,19 +565,19 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_close_mvcc_cache(
                 if !e.ok {
                     continue;
                 }
-                sift_r3_pg_unlock_rel_oid(e.lookup_jrnl_oid, err);
+                sift_r3_pg_unlock_rel_oid(e.lookup.jrnl_oid, err);
                 if err_failed(err) {
                     break 'body;
                 }
-                sift_r3_pg_unlock_rel_oid(e.lookup_relid, err);
+                sift_r3_pg_unlock_rel_oid(e.lookup.relid, err);
                 if err_failed(err) {
                     break 'body;
                 }
-                sift_r3_pg_unlock_rel_oid(e.entity_jrnl_oid, err);
+                sift_r3_pg_unlock_rel_oid(e.entity.jrnl_oid, err);
                 if err_failed(err) {
                     break 'body;
                 }
-                sift_r3_pg_unlock_rel_oid(e.entity_relid, err);
+                sift_r3_pg_unlock_rel_oid(e.entity.relid, err);
                 if err_failed(err) {
                     break 'body;
                 }
@@ -630,4 +596,26 @@ pub unsafe fn sift_r3_rs_preagg_probe_first_granule(
 ) -> SiftStatus {
     unsafe { sift_r3_pg_preagg_probe_first_granule(heap, base, snap, probe_fn, arg, err) };
     err_status(err)
+}
+
+impl DlpMvccInfo {
+    fn entity(&self) -> CachedRelation {
+        CachedRelation {
+            relid: self.hdr.entity_relid,
+            jrnl_oid: self.hdr.entity_jrnl_oid,
+            rel_loc: locator(self.hdr.entity_rel_loc),
+            jrnl_loc: locator(self.hdr.entity_jrnl_loc),
+            lineage: self.hdr.entity_stamp.lineage,
+        }
+    }
+
+    fn lookup(&self) -> CachedRelation {
+        CachedRelation {
+            relid: self.hdr.lookup_relid,
+            jrnl_oid: self.hdr.lookup_jrnl_oid,
+            rel_loc: locator(self.hdr.lookup_rel_loc),
+            jrnl_loc: locator(self.hdr.lookup_jrnl_loc),
+            lineage: self.hdr.lookup_stamp.lineage,
+        }
+    }
 }

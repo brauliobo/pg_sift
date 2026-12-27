@@ -14,8 +14,8 @@ use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE, SIFT_
 use sift_host::SiftError;
 /// Mirror of `SiftF2PinSlot` (`src/col/f2/part/ffi.h`, 32 bytes).
 #[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct CSiftF2PinSlot {
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftF2PinSlot {
     pub pin: *mut CSiftF2PartPin,
     pub slot: *mut *mut CSiftF2PartPin,
     pub node: CDlistNode,

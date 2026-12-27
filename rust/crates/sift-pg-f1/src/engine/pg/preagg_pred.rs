@@ -274,7 +274,7 @@ unsafe fn cal_pred_of(
         let ct = (palloc_cur(size_of::<SiftF1CalTestC>(), false)?).cast::<SiftF1CalTestC>();
         {
             *ct = SiftF1CalTestC {
-                x: rop.p3.cast(),
+                x: rop.p3,
                 typid,
                 cells,
             };

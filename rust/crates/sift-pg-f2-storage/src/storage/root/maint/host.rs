@@ -390,7 +390,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
                     }
                 }
                 let dlen = u64::from(gd.data_len);
-                *bytes.add(0) += dlen.saturating_sub(chs);
+                *bytes += dlen.saturating_sub(chs);
                 cov += dlen;
             }
             *covered_out = cov;

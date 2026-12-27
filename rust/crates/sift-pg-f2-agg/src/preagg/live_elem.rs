@@ -54,7 +54,7 @@ struct MatchGroupCtx {
     matched: bool,
 }
 use crate::leaf::index_access::{
-    sift_r3_pg_live_elem_enum_add, sift_r3_pg_live_elem_finish_facts,
+    LiveFacts, sift_r3_pg_live_elem_enum_add, sift_r3_pg_live_elem_finish_facts,
     sift_r3_pg_live_elem_is_group_replace, sift_r3_pg_live_elem_meas_add_f8,
     sift_r3_pg_live_elem_meas_add_i64, sift_r3_pg_live_elem_pag_cell_size,
     sift_r3_pg_live_elem_part_ncols, sift_r3_pg_live_elem_point_int,
@@ -354,7 +354,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                 }
                 false
             };
-            let mut rfa: Vec<(u32, [u64; 80])> = Vec::new();
+            let mut rfa: Vec<(u32, LiveFacts)> = Vec::new();
             let nelem = pctx.elem_count as usize;
             for e in 0..nelem {
                 let mut key = [0i64; SIFT_PREAGG_MAX_DIMS];
@@ -478,16 +478,14 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                     if let Some(pos) = rfa.iter().position(|(ci, _)| *ci == cell_idx) {
                         Some(pos)
                     } else {
-                        rfa.push((cell_idx, [0u64; 80]));
+                        rfa.push((cell_idx, LiveFacts::default()));
                         Some(rfa.len() - 1)
                     }
                 } else {
                     None
                 };
-                let facts_ptr = match fa_idx {
-                    Some(pos) => rfa[pos].1.as_mut_ptr().cast::<c_void>(),
-                    None => ptr::null_mut(),
-                };
+                let mut facts = fa_idx.map(|i| &mut rfa[i].1);
+
                 for m in 0..usize::from(cd.nmeasures) {
                     let leaf = cd.meas_leaf[m] as usize;
                     let lf = &pctx.leaves[leaf];
@@ -509,7 +507,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                             lf.f[e],
                             mk == SIFT_PMEAS_F4,
                             eslot,
-                            facts_ptr,
+                            facts.as_deref_mut(),
                         );
                     } else if mk == SIFT_PMEAS_INT64 || mk == SIFT_PMEAS_NUM64 {
                         if lf.kind != SIFT_CELL_INT {
@@ -535,7 +533,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                             mk == SIFT_PMEAS_NUM64,
                             scale,
                             eslot,
-                            facts_ptr,
+                            facts.as_deref_mut(),
                         );
                     } else {
                         return false;
@@ -548,7 +546,7 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                         .cells
                         .byte_add((*cell_idx as usize) * csize)
                         .cast::<CSiftPreaggGroupHdr>();
-                    sift_r3_pg_live_elem_finish_facts(cd_ptr, grp, facts.as_ptr().cast::<c_void>());
+                    sift_r3_pg_live_elem_finish_facts(cd_ptr, grp, facts);
                 }
             }
             let _ = (size_of::<CSiftPreaggGranPrefix>(), SIFT_PCUBE_ELEM_ENUM_NN);

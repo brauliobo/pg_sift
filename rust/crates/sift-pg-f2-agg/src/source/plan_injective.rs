@@ -1,9 +1,12 @@
 use crate::common::{err_failed, err_status, finish_out};
-use crate::consts::{OFF_BS_ALL_ACT, OFF_BS_MASK, OFF_BS_NACT, OFF_BS_NRAW, OFF_EM_OUT};
 use crate::leaf::pg::{
-    rd_off, sift_f2as_pg_agg_scan_plan_op, sift_f2as_pg_inj_elem_eval_batch,
+    sift_f2as_pg_agg_scan_plan_op, sift_f2as_pg_inj_elem_eval_batch,
     sift_f2as_pg_inj_pgexpr_inputs, sift_f2as_pg_inj_run_derive, sift_f2as_pg_mcxt_delete,
-    sift_f2as_pg_phase, sift_r3_pg_mcxt_create, sift_r3_pg_mcxt_switch, wr_off,
+    sift_f2as_pg_phase, sift_r3_pg_mcxt_create, sift_r3_pg_mcxt_switch,
+};
+use crate::map::abi::{CMapAggPipe, CMapUnEmit};
+use crate::preagg::ord::{
+    sift_r3_pg_preagg_cover_parts, sift_r3_pg_two_preagg_ctx_finish, sift_r3_pg_two_preagg_ctx_init,
 };
 use crate::scan::fetch_part::sift_f2_scan_set_scope_router;
 use crate::scan::fill::CAggScan;
@@ -11,39 +14,16 @@ use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::{InjKeyCell, InjKeySet, common_grouping_key_mask};
+use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_agg_exec::{
     CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32,
     SVEC_STRVIEW,
 };
+use sift_pg_agg_exec::{abi::spec::CSiftAggSpec, shared::exec_vexpr_expr_str::CSiftAggCol};
 use sift_pg_agg_plan::plan::consts::{SAGG_SRC_ELEM, SVD_PG_EXPR};
-use sift_vec::{VEC_LEN, VEC_WORDS};
-const OFF_SPEC_NKEYS: usize = 104;
-const OFF_SPEC_KEY: usize = 112;
-const OFF_SPEC_NSETS: usize = 136;
-const OFF_SPEC_SET_MASK: usize = 144;
-const OFF_SPEC_NDERIVE: usize = 6936;
-const OFF_SPEC_DERIVE: usize = 6944;
-const ACOL_SIZE: usize = 44;
-const OFF_ACOL_SRC: usize = 24;
-const OFF_ACOL_SLOT: usize = 32;
-const OFF_ACOL_DERIVE: usize = 36;
-const AGG_DERIVE_SIZE: usize = 296;
-const OFF_DRV_KIND: usize = 0;
-const OFF_DRV_SRC: usize = 4;
-const OFF_DRV_NCOND: usize = 56;
-const OFF_DRV_COND: usize = 60;
-use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
-use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
-const OFF_EM_OBS: usize = 32;
-const OFF_EM_NCOLS: usize = 40;
-const OFF_EM_OUT_VALID: usize = 152;
-const OFF_EM_OUT_DATA: usize = 168;
-const OFF_EM_OUTV: usize = 176;
-const OFF_PIPE_KEY_SLOT: usize = 2336;
-use crate::preagg::ord::{
-    sift_r3_pg_preagg_cover_parts, sift_r3_pg_two_preagg_ctx_finish, sift_r3_pg_two_preagg_ctx_init,
-};
 use sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_cols;
+use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
+use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 unsafe fn sift_agg_col_only_elem_slot0(
     spec: *const c_void,
@@ -107,14 +87,15 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_plan_stream(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let agg_scan = s.cast::<CAggScan>();
     unsafe {
         sift_f2as_pg_phase(0);
-        let scan: *mut c_void = (*s.cast::<CAggScan>()).scan;
+        let scan: *mut c_void = (*agg_scan).scan;
         if !scan.is_null() {
             prepare_index_plan(s.cast(), router);
             sift_f2as_pg_agg_scan_plan_op(1, s, ptr::null(), bytes, emit, arg, err);
-        } else if !(*s.cast::<CAggScan>()).unsatisfiable {
-            let store_scan: *mut c_void = (*s.cast::<CAggScan>()).store_scan;
+        } else if !(*agg_scan).unsatisfiable {
+            let store_scan: *mut c_void = (*agg_scan).store_scan;
             sift_f2as_pg_agg_scan_plan_op(2, store_scan, ptr::null(), bytes, emit, arg, err);
         }
     }
@@ -126,13 +107,14 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_stream(
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let agg_scan = s.cast::<CAggScan>();
     unsafe {
         sift_f2as_pg_phase(1);
-        let scan: *mut c_void = (*s.cast::<CAggScan>()).scan;
+        let scan: *mut c_void = (*agg_scan).scan;
         if !scan.is_null() {
             sift_f2as_pg_agg_scan_plan_op(3, s, ptr::null(), 0, lookup, arg, err);
         } else {
-            let store_scan: *mut c_void = (*s.cast::<CAggScan>()).store_scan;
+            let store_scan: *mut c_void = (*agg_scan).store_scan;
             sift_f2as_pg_agg_scan_plan_op(4, store_scan, ptr::null(), 0, lookup, arg, err);
         }
     }
@@ -157,13 +139,14 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_plan(
     out: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let agg_scan = s.cast::<CAggScan>();
     unsafe {
         sift_f2as_pg_phase(3);
-        let scan: *mut c_void = (*s.cast::<CAggScan>()).scan;
+        let scan: *mut c_void = (*agg_scan).scan;
         if !scan.is_null() {
             prepare_index_plan(s.cast(), router);
             sift_f2as_pg_agg_scan_plan_op(6, s, ptr::null(), 0, ptr::null(), out, err);
-        } else if (*s.cast::<CAggScan>()).unsatisfiable {
+        } else if (*agg_scan).unsatisfiable {
             sift_f2as_pg_agg_scan_plan_op(6, s, ptr::null(), 1, ptr::null(), out, err);
         } else {
             sift_f2as_pg_agg_scan_plan_op(6, s, ptr::null(), 2, ptr::null(), out, err);
@@ -177,9 +160,10 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_begin(
     nstaged: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let agg_scan = s.cast::<CAggScan>();
     unsafe {
         sift_f2as_pg_phase(4);
-        let scan: *mut c_void = (*s.cast::<CAggScan>()).scan;
+        let scan: *mut c_void = (*agg_scan).scan;
         if !scan.is_null() {
             sift_f2as_pg_agg_scan_plan_op(
                 3,
@@ -191,7 +175,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_morsel_begin(
                 err,
             );
         } else {
-            let store_scan: *mut c_void = (*s.cast::<CAggScan>()).store_scan;
+            let store_scan: *mut c_void = (*agg_scan).store_scan;
             sift_f2as_pg_agg_scan_plan_op(
                 7,
                 store_scan,
@@ -212,7 +196,7 @@ unsafe fn mark_slot0_derives(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let derive: c_int = rd_off(col, OFF_ACOL_DERIVE);
+        let derive: c_int = (*col.cast::<CSiftAggCol>()).derive;
         if derive == 0 {
             return;
         }
@@ -221,24 +205,30 @@ unsafe fn mark_slot0_derives(
             return;
         }
         need[k] = true;
-        let drv = spec.byte_add(OFF_SPEC_DERIVE + k * AGG_DERIVE_SIZE);
-        let kind: u32 = rd_off(drv, OFF_DRV_KIND);
+        let drv = &raw const (*spec.cast::<CSiftAggSpec>()).derive[k];
+        let kind: u32 = (*drv).kind;
         if kind != SVD_PG_EXPR {
-            let ncond: c_int = rd_off(drv, OFF_DRV_NCOND);
+            let ncond: c_int = (*drv).ncond;
             for i in 0..ncond {
-                let cond = drv.byte_add(OFF_DRV_COND + (i as usize) * ACOL_SIZE);
+                let cond = (&raw const (*drv).cond[i as usize]).cast();
                 mark_slot0_derives(spec, cond, need, err);
                 return_on_error!(err);
             }
-            let src = drv.byte_add(OFF_DRV_SRC);
+            let src = (&raw const (*drv).src).cast();
             mark_slot0_derives(spec, src, need, err);
         } else {
-            let mut buf = [0u8; 32 * ACOL_SIZE];
+            let mut buf: [CSiftAggCol; 32] = core::mem::zeroed();
             let mut nin = 0;
-            sift_f2as_pg_inj_pgexpr_inputs(spec, drv, buf.as_mut_ptr(), &mut nin, err);
+            sift_f2as_pg_inj_pgexpr_inputs(
+                spec,
+                drv.cast(),
+                buf.as_mut_ptr().cast(),
+                &mut nin,
+                err,
+            );
             return_on_error!(err);
             for i in 0..nin {
-                let cptr = buf.as_ptr().add((i as usize) * ACOL_SIZE).cast::<c_void>();
+                let cptr = buf.as_ptr().add(i as usize).cast::<c_void>();
                 mark_slot0_derives(spec, cptr, need, err);
                 return_on_error!(err);
             }
@@ -256,18 +246,20 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let agg_spec = spec.cast::<CSiftAggSpec>();
+
     unsafe {
         let _res: bool = 'body: {
-            let nsets: c_int = rd_off(spec, OFF_SPEC_NSETS);
+            let nsets: c_int = (*agg_spec).nsets;
             let common_mask = if nsets > 0 {
-                let masks_ptr: *const u32 = rd_off(spec, OFF_SPEC_SET_MASK);
+                let masks_ptr: *const u32 = (*agg_spec).set_mask;
                 let masks = slice::from_raw_parts(masks_ptr, nsets as usize);
                 common_grouping_key_mask(masks)
             } else {
                 !0u32
             };
-            let nkeys: c_int = rd_off(spec, OFF_SPEC_NKEYS);
-            let keys_base: *const u8 = rd_off(spec, OFF_SPEC_KEY);
+            let nkeys: c_int = (*agg_spec).nkeys;
+            let keys_base: *const CSiftAggCol = (*agg_spec).key;
             let mut kidx = [0usize; SIFT_AGG_MAX_KEYS];
             let mut nk = 0usize;
             let mut need_drv = [false; SIFT_AGG_MAX_DERIVE];
@@ -275,17 +267,17 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                 if nsets != 0 && ((common_mask >> i) & 1) == 0 {
                     continue;
                 }
-                let kptr = keys_base.add(i * ACOL_SIZE).cast::<c_void>();
-                let drv: c_int = rd_off(kptr, OFF_ACOL_DERIVE);
-                let src: u32 = rd_off(kptr, OFF_ACOL_SRC);
-                let slot: c_int = rd_off(kptr, OFF_ACOL_SLOT);
+                let kptr = keys_base.add(i);
+                let drv: c_int = (*kptr).derive;
+                let src: u32 = (*kptr).src;
+                let slot: c_int = (*kptr).slot;
                 if drv == 0 && src == SAGG_SRC_ELEM && slot == 0 {
                     break 'body true;
                 }
-                if sift_agg_col_only_elem_slot0(spec, kptr, false) {
+                if sift_agg_col_only_elem_slot0(spec, kptr.cast(), false) {
                     kidx[nk] = i;
                     nk += 1;
-                    mark_slot0_derives(spec, kptr, &mut need_drv, err);
+                    mark_slot0_derives(spec, kptr.cast(), &mut need_drv, err);
                     if err_failed(err) {
                         break 'body false;
                     }
@@ -312,14 +304,15 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
             };
             let mut row_cells: Vec<InjKeyCell> = Vec::with_capacity(nk);
             let (mut surv_seen, mut inj) = (0u32, true);
-            let slot0: usize = (rd_off::<c_int>(em, OFF_EM_NCOLS)) as usize;
-            let out_arr: *mut *mut CSiftVec = rd_off(em, OFF_EM_OUT);
-            let outv_arr: *mut CSiftVec = rd_off(em, OFF_EM_OUTV);
-            let out_data_arr: *mut *mut c_void = rd_off(em, OFF_EM_OUT_DATA);
-            let out_valid_arr: *mut *mut u64 = rd_off(em, OFF_EM_OUT_VALID);
-            let bs: *mut c_void = rd_off(em, OFF_EM_OBS);
-            let key_slot_arr: *const c_int = rd_off(pipe, OFF_PIPE_KEY_SLOT);
-            let nderive: c_int = rd_off(spec, OFF_SPEC_NDERIVE);
+            let emit = em.cast::<CMapUnEmit>();
+            let slot0: usize = (*emit).ncols as usize;
+            let out_arr: *mut *mut CSiftVec = (*emit).out;
+            let outv_arr: *mut CSiftVec = (*emit).outv;
+            let out_data_arr: *mut *mut c_void = (*emit).out_data;
+            let out_valid_arr: *mut *mut u64 = (*emit).out_valid;
+            let bs = (*emit).obs;
+            let key_slot_arr: *const c_int = (*pipe.cast::<CMapAggPipe>()).key_slot;
+            let nderive: c_int = (*agg_spec).nderive;
             let mut base = 0u32;
             while base < dict_n && inj {
                 let cnt = (VEC_LEN as u32).min(dict_n - base);
@@ -354,9 +347,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                 }
                 let nwords = (cnt as usize).div_ceil(64);
                 let mut nact = 0u32;
-                ptr::write_bytes(bs, 0, 4416);
-                wr_off(bs, OFF_BS_NRAW, cnt as u16);
-                let bs_mask = bs.cast::<u8>().add(OFF_BS_MASK).cast::<u64>();
+                ptr::write_bytes(bs, 0, 1);
+                (*bs).n_raw = cnt as u16;
+                let bs_mask = (*bs).mask.as_mut_ptr();
                 for (w, &kw) in sift_pg_base::guard::opt_slice(keep, nwords)
                     .iter()
                     .enumerate()
@@ -364,8 +357,8 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                     *bs_mask.add(w) = kw;
                     nact += kw.count_ones();
                 }
-                wr_off(bs, OFF_BS_NACT, nact as u16);
-                wr_off(bs, OFF_BS_ALL_ACT, nact == cnt);
+                (*bs).n_active = nact as u16;
+                (*bs).all_active = nact == cnt;
                 if nact == 0 {
                     base += VEC_LEN as u32;
                     continue;

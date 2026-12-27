@@ -89,7 +89,7 @@ pub fn fill_probe_view(lz: u64, dim_cx: u64, v: &mut CLazyProbeView) -> Result<(
             v.sh_ht = (&raw mut sh.ht).cast();
             v.sh_cap = &raw mut sh.cap;
             v.sh_used = &raw mut sh.used;
-            v.sh_arena = (&raw mut sh.arena).cast();
+            v.sh_arena = (&raw mut sh.arena);
             v.sh_arena_used = &raw mut sh.arena_used;
             v.sh_arena_cap = &raw mut sh.arena_cap;
             v.sh_budget = sh.budget;

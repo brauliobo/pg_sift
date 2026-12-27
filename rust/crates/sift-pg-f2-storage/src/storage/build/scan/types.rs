@@ -1,8 +1,9 @@
 pub(crate) use crate::f2::consts::SIFT_NULL_SPARSE_MAX_DIV;
 use crate::f2::manifest::col_delta_idx::CColView;
 use crate::f2::storage::abi::base::{CColPred, CVariantExcSummary};
-pub use crate::f2::storage::abi::consts::{SIFT_CFILT_WORDS, SIFT_COL_TID_IDX};
-pub use crate::f2::storage::abi::consts::{SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CFILT_WORDS, SIFT_COL_TID_IDX, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK,
+};
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartTailView,
     CSiftPartitionEntry,
@@ -88,7 +89,6 @@ pub(crate) const FLG_KEYS_IN_OR_MULTI: u32 = 1 << 21;
 pub(crate) const FLG_BOUND_ACTIVE: u32 = 1 << 22;
 pub(crate) const FLG_AF_SEEN_ANY: u32 = 1 << 23;
 pub(crate) const FLG_FRONTIER_READY: u32 = 1 << 24;
-/// C-ABI mirror of `SiftScanPgInfo` in `src/host_pg/f2_scan_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanPgInfo {
@@ -150,7 +150,6 @@ impl CScanPgInfo {
         (self.flags & bit) != 0
     }
 }
-/// C-ABI mirror of `SiftScanOp` in `src/host_pg/f2_scan_pg.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanOp {
@@ -193,7 +192,6 @@ impl Default for CScanOp {
         unsafe { zeroed() }
     }
 }
-/// C-ABI mirror of `PartPreds` (`src/col/f2/scan/int.h`, 160 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPartPreds {
@@ -215,9 +213,12 @@ pub struct CPartPreds {
     pub _pad1: [u8; 7],
     pub dm_lo: i64,
     pub dm_hi: i64,
-    pub _tail: [u8; 40],
+    pub sub_km: *const c_void,
+    pub sub_plan: *const c_void,
+    pub sub_time_use: bool,
+    pub sub_time_lo: i64,
+    pub sub_time_hi: i64,
 }
-/// C-ABI mirror of `SiftPointCands` (`src/col/f2/ffi.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPointCands {
@@ -227,7 +228,6 @@ pub struct CSiftPointCands {
     pub pred_idx: c_int,
     pub _tail: [u8; 8],
 }
-/// C-ABI mirror of `PartCx` (`src/col/f2/scan/int.h`, 216 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPartCx {
@@ -235,19 +235,14 @@ pub struct CPartCx {
     pub pp: CPartPreds,
     pub pc: CSiftPointCands,
 }
-/// C-ABI mirror of `SiftGranuleView` (64 bytes opaque).
 pub use crate::f2::storage::abi::granule::CGranuleView;
-pub use crate::f2::storage::part::pull_prune::abi::CSiftCfiltPred;
-/// C-ABI mirror of `SiftLazyGranule` (`src/col/f2/portable.h`, 104 bytes).
-pub use crate::f2::storage::part::pull_prune::abi::CSiftLazyGranule;
-/// C-ABI mirror of `SiftPinReplayGranule` (`src/col/f2/scan/int.h`, 16 bytes).
+pub use crate::f2::storage::part::pull_prune::abi::{CSiftCfiltPred, CSiftLazyGranule};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPinReplayGranule {
     pub granule: *const CSiftLazyGranule,
     pub decided: *const bool,
 }
-/// C-ABI mirror of `GranuleWindow` (`src/col/f2/scan/int.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CGranuleWindow {
@@ -257,9 +252,7 @@ pub struct CGranuleWindow {
     pub base: u32,
     pub end: u32,
 }
-/// C-ABI mirror of `SiftF2Spans` (`src/col/f2/f2.h`, 136 bytes).
 pub use crate::abi::sift_types::CSiftF2Spans;
-/// C-ABI mirror of `SiftF2Batch` (`src/col/f2/part/ffi.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanBatchView {
@@ -274,7 +267,6 @@ pub struct CScanBatchView {
     pub _tail: [u64; 4],
 }
 pub use crate::host::CSiftF2GranOffer;
-/// C-ABI mirror of `SiftConjunctInit` (`src/agg/vec.h`, 32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CConjunctInit {
@@ -285,7 +277,6 @@ pub struct CConjunctInit {
     pub cpu_ns_row: f64,
     pub io_bytes_row: f64,
 }
-/// C-ABI mirror of `F2Unit` (`src/col/f2/scan/int.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CF2Unit {
@@ -295,7 +286,6 @@ pub struct CF2Unit {
     pub tv: *const CSiftPartTailView,
     pub manifest_ver: u64,
 }
-/// C-ABI mirror of `SiftUniqHit` (12 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftUniqHit {
@@ -303,7 +293,6 @@ pub struct CSiftUniqHit {
     pub tid: [u8; 6],
     pub _pad: [u8; 2],
 }
-/// C-ABI mirror of `SiftUniqHits` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftUniqHits {
@@ -311,7 +300,6 @@ pub struct CSiftUniqHits {
     pub _pad: u32,
     pub hit: *const CSiftUniqHit,
 }
-/// C-ABI mirror of `SiftUniqLookup` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftUniqLookup {

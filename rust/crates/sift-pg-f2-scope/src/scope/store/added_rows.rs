@@ -323,7 +323,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
             ptr::null(),
         );
         sift_f2b_hook_added_top_ring_info(
-            p.cast(),
+            p,
             ring,
             &mut nrings,
             &mut val,

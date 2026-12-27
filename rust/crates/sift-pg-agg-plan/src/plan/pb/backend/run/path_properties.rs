@@ -476,7 +476,7 @@ pub fn rewrite_pass(pass: u64, query: *mut c_void) -> Result<bool, SiftError> {
     Ok(changed != 0)
 }
 pub(crate) fn outer_ref(node: *mut c_void) -> Result<bool, SiftError> {
-    crate::ile::safety_pred::outer_refs_node_impl(node.cast(), 0)
+    crate::ile::safety_pred::outer_refs_node_impl(node, 0)
 }
 pub(crate) fn planner_replaces(node: *mut c_void) -> Result<bool, SiftError> {
     Ok(invoke::call!(sift_cte_planner_replaces, bool_ptr_ptr, p2u(node), 0)? != 0)

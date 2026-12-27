@@ -1,9 +1,9 @@
 use crate::common::{bms_next_member, pfree};
 use crate::leaf::pg::{CF2Batch, CSiftLazyGranule, CSiftStoreScanOpts};
 use crate::leaf::pg_req::{
-    SiftF2AsPgReq, cbs_ext, cbs_main, f2_cur_mcxt, f2_mcxt_switch, f2_op_err, f2_op1, ptr_off_mut,
-    rd_off, sift_f2as_corrupt, sift_f2as_filter_action, sift_f2as_invariant, sift_f2as_invoke,
-    sift_f2as_raise_error, wr_off,
+    SiftF2AsPgReq, cbs_ext, cbs_main, f2_cur_mcxt, f2_mcxt_switch, f2_op_err, f2_op1,
+    sift_f2as_corrupt, sift_f2as_filter_action, sift_f2as_invariant, sift_f2as_invoke,
+    sift_f2as_raise_error,
 };
 pub use crate::leaf::scan_planning::*;
 pub use crate::leaf::scan_setup::*;
@@ -284,15 +284,14 @@ pub unsafe fn sift_f2as_pg_f2agg_pin_attach(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let mut r = SiftF2AsPgReq::sub(6).ptrs((pin, ptr_off_mut(p, 32), ptr_off_mut(p, 24)));
+        let part = p.cast::<crate::scan::batch::bridge::CF2AggPart>();
+        let mut r =
+            SiftF2AsPgReq::sub(6).ptrs((pin, &raw mut (*part).pin_slot, &raw mut (*part).pin));
         if f2_op_err(5, &mut r, err) != SiftStatus::Ok {
             return;
         }
-        let cb = ptr_off_mut(p, 64); // F2AggPart.pin_cb
-        let cbs = cbs_main();
-        wr_off(cb, 0, cbs[8]); // f2as_pin_slot_cb
-        wr_off(cb, 8, p);
-        wr_off(cb, 16, ptr::null_mut::<c_void>());
+        let cb = &raw mut (*part).pin_cb;
+        init_scan_callback(cb, cbs_main()[8], p);
         let mut mr = SiftF2AsPgReq::sub(7).ptrs((cx, cb));
         let _ = f2_op_err(0, &mut mr, err);
     }
@@ -619,14 +618,16 @@ pub unsafe fn sift_f2as_pg_prefetch_cols(
     }
 }
 pub unsafe fn sift_f2as_pg_call_gran_sink(
-    fn_ptr: Option<unsafe extern "C" fn(*mut c_void, *const c_void) -> bool>,
+    fn_ptr: *const c_void,
     arg: *mut c_void,
     offer: *const CSiftF2GranOffer,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let Some(f) = fn_ptr else { return false };
+    if fn_ptr.is_null() {
+        return false;
+    }
     let mut r = SiftF2AsPgReq::default()
-        .p(0, (f as *const ()).cast_mut())
+        .p(0, fn_ptr.cast_mut())
         .p(1, arg)
         .p(2, offer.cast_mut());
     unsafe { sift_f2as_filter_action(&mut r, err) == SiftStatus::Ok && r.b[0] }
@@ -652,41 +653,32 @@ pub unsafe fn sift_f2as_pg_cache_stats_push(st: *mut c_void) -> *mut c_void {
 pub unsafe fn sift_f2as_pg_cache_stats_pop(prev: *mut c_void) {
     unsafe { sift_active_cache_stats = prev };
 }
-pub unsafe fn sift_f2as_pg_par_ref_unpack(
-    ref_p: *const c_void,
-    e_out: *mut CSiftPartitionEntry,
-    tv_out: *mut CSiftPartTailView,
-) {
-    unsafe {
-        let mut e: CSiftPartitionEntry = core::mem::zeroed();
-        e.part_id = rd_off(ref_p, 328);
-        e.l0_slab_blk = rd_off(ref_p, 384);
-        e.pend_del_blk = rd_off(ref_p, 388);
-        let flags: u32 = rd_off(ref_p, 396);
-        e.flags = flags;
-        e.manifest_gen = rd_off(ref_p, 336);
-        e.manifest_blk = rd_off(ref_p, 400);
-        ptr::copy_nonoverlapping(
-            ref_p.cast::<u8>().add(412),
-            e.key_lo.as_mut_ptr(),
-            e.key_lo.len(),
-        );
-        *e_out = e;
-        let tail_backed = (flags & 256) != 0;
-        let has_col_delta = (flags & 32) != 0;
-        let mut tv: CSiftPartTailView = core::mem::zeroed();
-        tv.tail_blk = if tail_backed {
-            e.pend_del_blk
-        } else {
-            u32::MAX
-        };
-        tv.l0_head = rd_off(ref_p, 404);
-        tv.pd_head = rd_off(ref_p, 408);
-        tv.col_delta = rd_off(ref_p, 352);
-        tv.tail_backed = tail_backed;
-        tv.has_col_delta = has_col_delta;
-        *tv_out = tv;
-    }
+pub(crate) fn sift_f2as_pg_par_ref_unpack(
+    part: &crate::scan::fill::scan::CSiftParPartRef,
+) -> (CSiftPartitionEntry, CSiftPartTailView) {
+    use sift_pg_f2_storage::storage::abi::consts::{
+        SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED,
+    };
+    let mut entry: CSiftPartitionEntry = unsafe { core::mem::zeroed() };
+    entry.part_id = part.part_id;
+    entry.l0_slab_blk = part.l0_slab_blk;
+    entry.pend_del_blk = part.pend_del_blk;
+    entry.flags = part.entry_flags;
+    entry.manifest_gen = part.manifest_gen;
+    entry.manifest_blk = part.manifest_blk;
+    entry.key_lo = part.key_lo;
+    let mut tail: CSiftPartTailView = unsafe { core::mem::zeroed() };
+    tail.tail_backed = part.entry_flags & SIFT_PARTENTRY_TAIL_BACKED != 0;
+    tail.tail_blk = if tail.tail_backed {
+        part.pend_del_blk
+    } else {
+        u32::MAX
+    };
+    tail.l0_head = part.l0_head;
+    tail.pd_head = part.pd_head;
+    tail.col_delta = part.col_delta;
+    tail.has_col_delta = part.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA != 0;
+    (entry, tail)
 }
 pub unsafe fn sift_f2as_pg_store_scan_open(
     o: *const CSiftStoreScanOpts,
@@ -750,4 +742,16 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
 }
 pub unsafe fn sift_f2as_pg_path_key_leaves(store: *const CSiftF2Store) -> *const bool {
     unsafe { sift_f2_path_key_leaves(store) }
+}
+
+pub(super) unsafe fn init_scan_callback(
+    cb: *mut sift_pg_f2_storage::storage::store::types_scan::CMemCtxCallback,
+    func: *mut c_void,
+    arg: *mut c_void,
+) {
+    unsafe {
+        (&raw mut (*cb).func).cast::<*mut c_void>().write(func);
+        (*cb).arg = arg;
+        (*cb).next = ptr::null_mut();
+    }
 }

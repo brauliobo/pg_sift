@@ -1,10 +1,10 @@
 use crate::common::{err_failed, finish_out, host_alloc_in, sift_f2e_pg_pdel_idx_has};
 use crate::leaf::pg::{
-    CSiftLazyGranule, CSiftPlanPartList, CSiftTidIndexEntry, OFF_PLAN_PARTITIONS, cdi_gran_remaps,
-    pdel_may_hit, rd_off, sift_f2as_pg_array_layout_valid, sift_f2as_pg_cdi_changes,
-    sift_f2as_pg_cdi_remap_tids, sift_f2as_pg_dv_granule, sift_f2as_pg_dv_mask64,
-    sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read, sift_f2as_pg_l0_slab_read,
-    sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open, sift_r3_pg_mcxt_switch,
+    CSiftLazyGranule, CSiftPlanPartList, CSiftTidIndexEntry, cdi_gran_remaps, pdel_may_hit,
+    sift_f2as_pg_array_layout_valid, sift_f2as_pg_cdi_changes, sift_f2as_pg_cdi_remap_tids,
+    sift_f2as_pg_dv_granule, sift_f2as_pg_dv_mask64, sift_f2as_pg_f2_rel, sift_f2as_pg_gran_read,
+    sift_f2as_pg_l0_slab_read, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
+    sift_r3_pg_mcxt_switch,
 };
 use crate::sink::child::{pull_decode_groups_impl, pull_next_granule_impl, pull_read_slab_impl};
 use crate::sink::core::{pull_no_layout_impl, pull_reset_granule_impl, zero_layout};
@@ -534,7 +534,11 @@ unsafe fn pull_index_advance_impl(p: *mut c_void, err: *mut SiftErrBuf) -> bool 
             }
             let plan = { pull_field::<*const c_void>(p, OFF_PLAN) };
             let ent = (pull_field::<c_int>(p, OFF_ENT)) as usize;
-            let parts_arr = { rd_off::<*const CSiftPartitionEntry>(plan, OFF_PLAN_PARTITIONS) };
+            let parts_arr = {
+                (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>())
+                    .partitions
+                    .cast::<CSiftPartitionEntry>()
+            };
             let mut pruned_ent = false;
             let _ = crate::guard::run_ffi(err, || {
                 sift_rs_f2_pull_prune_entry(prune, parts_arr.add(ent).cast(), &mut pruned_ent)

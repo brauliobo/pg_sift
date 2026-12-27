@@ -513,7 +513,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
             .with(|c| c.replace(u64::MAX));
         let step = res?;
         unsafe {
-            *out3.add(0) = i64::from(step);
+            *out3 = i64::from(step);
             *out3.add(1) = (sift_test_manifest_full_reads - full) as i64;
             *out3.add(2) = vis as i64;
         }

@@ -7,14 +7,13 @@ use crate::dispatch::pos_text_slice;
 use crate::eval_abi::CSiftIndexState;
 use crate::host::{pg_mcxt_reset, pg_mcxt_switch};
 use crate::index_access::doc::sift_bm25_slot_doc;
-use crate::index_access::guarded_call;
-use crate::index_access::guarded_status;
 use crate::index_access::host::scan::bm25a_leaf_facet;
 use crate::index_access::host::system::{
     Bm25aCall, Bm25aIndexInfo, bm25a_check_interrupts_try, bm25a_ereport_try, bm25a_index_info,
     bm25a_rel_name,
 };
 use crate::index_access::ranges_exec::check_st;
+use crate::index_access::{guarded_call, guarded_status};
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BuildIndexInfo, CreateExecutorState,
     CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, FreeExecutorState, FreeTupleDesc,
@@ -178,7 +177,7 @@ pub(crate) unsafe fn facet_rls_spi_rs(
                 let blk = (v >> 16) as u32;
                 let off = (v & 0xFFFF) as u16;
                 let tp = ts.add(i * 3);
-                *tp.add(0) = (blk >> 16) as u16;
+                *tp = (blk >> 16) as u16;
                 *tp.add(1) = (blk & 0xFFFF) as u16;
                 *tp.add(2) = off;
                 *es.add(i) = tp as usize;

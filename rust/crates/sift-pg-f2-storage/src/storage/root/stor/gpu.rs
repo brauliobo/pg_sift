@@ -247,7 +247,7 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
             }
             let schema = &*s0.p[2].cast::<CSiftColSchema>();
             let poss = sift_f2_key_set(
-                rel.cast(),
+                rel,
                 ptr::addr_of!((*kp).f).cast(),
                 preds.as_ptr(),
                 preds.len() as c_int,
@@ -610,7 +610,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 if text {
                     let pd = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
                         sift_r3_part_dict_load(
-                            rel.cast(),
+                            rel,
                             part.cast(),
                             o.phys[c] as c_int,
                             SIFT_DICT_KIND_STR,
@@ -651,7 +651,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     let zbuf = stor_mcxt_alloc_zero(plan_cx, zbytes.max(1))?.cast::<CZone>();
                     o.zone[c] = zbuf;
                     host_result!(sift_r3_part_read_section_bytes(
-                        rel.cast(),
+                        rel,
                         part.cast(),
                         zs,
                         u64::from(o.phys[c]) * (zbytes as u64),
@@ -665,7 +665,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                         (ng.max(1) as usize) * size_of::<*mut u64>(),
                     )?
                     .cast::<*mut u64>();
-                    let tidx = sift_f2_pin_tidx(rel.cast(), pin);
+                    let tidx = sift_f2_pin_tidx(rel, pin);
                     let gdir = pp.gdir();
                     for g in 0..ng {
                         if !sift_f2d_pdel_idx_may_hit(w.cur_pdel, tidx.byte_add((g as usize) * 24))
@@ -673,7 +673,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                             continue;
                         }
                         let tids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                            sift_r3_part_read_tids(rel.cast(), part.cast(), gdir, g, output, eb)
+                            sift_r3_part_read_tids(rel, part.cast(), gdir, g, output, eb)
                         })?;
                         let mask =
                             stor_mcxt_alloc_zero(plan_cx, SIFT_DV_MASK_WORDS * 8)?.cast::<u64>();
@@ -748,7 +748,7 @@ pub unsafe fn sift_r3_gpu_part_spans(
             let kp = &*kp_p.cast::<KeyPrune>();
             let mut sp = [0u8; 136];
             let n = crate::f2::storage::part::prune::sift_f2_granule_spans(
-                rel.cast(),
+                rel,
                 part,
                 (&raw const kp.f).cast(),
                 (&raw const kp.ks),

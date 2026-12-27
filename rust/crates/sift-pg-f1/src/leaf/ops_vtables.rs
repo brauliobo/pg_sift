@@ -370,7 +370,7 @@ unsafe impl Sync for F1TableFormatOpsC {}
 pub static sift_tbl_f1_ops: F1TableFormatOpsC = F1TableFormatOpsC {
     format_major: 1,
     name: c"f1".as_ptr(),
-    tam: (&raw const sift_tbl_f1_methods).cast(),
+    tam: (&raw const sift_tbl_f1_methods),
     stages_rows: true,
     fns: [
         ptr::null(), // slot_getattr_single

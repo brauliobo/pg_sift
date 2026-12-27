@@ -5,23 +5,6 @@
 //! - Cube & range write plans, carried-slice flags, selected-row filtering
 //! - Safe `preagg` / `buckets` / cuts declaration parser & bucket validation.
 
-use sift_f2_preagg::decl::{
-    DeclLimits, decl_disabled, is_cube_declared, parse_buckets, parse_cuts, parse_decl,
-};
-use sift_f2_preagg::merge_plan::{
-    RangeMeta, SEC_DERIVED_LIST, SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_CLNG_GRAN_COL_LINEAGE,
-    SIFT_CLNG_GRAN_DV_EXCISED, SIFT_CLNG_GRAN_EXACT, SIFT_DERIVED_BASE_DICT_REF,
-    SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_LINKS,
-    SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_PART_PARTIALS,
-    SIFT_DERIVED_UNSETTLED_DV, SIFT_F2_FMT_2_4, SIFT_GSTATE_HAS_DV, SIFT_PREAGG_GRANULE,
-    compose_dict_remap, compute_carried_slice_flags, compute_write_cube_plan, dict_bsearch_bytes,
-    eval_merge_run_rewrite, filter_selected_rows, is_gran_dv_clean, kway_merge_dict_order,
-    plan_write_ranges, range_clean_in_plan, validate_col_lineage_granules,
-    validate_relink_runs_contiguous,
-};
-use sift_f2_preagg::path::{ColDef, ColSchema, ColStore, ColType, bucket_check};
-use sift_f2_preagg::wire::SIFT_PCUBE_ELEMENTS;
-
 #[test]
 fn delta_exec_newly_dead_and_corr_apply_synopsis() {
     use sift_f2_preagg::corr_apply::synopsis_cube_wire_size;

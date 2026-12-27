@@ -63,7 +63,7 @@ pub unsafe fn cseg_prune_try(
             crate::seg::prune::sift_rs_cseg_prune(
                 seg,
                 col,
-                t,
+                &*t,
                 keep,
                 from,
                 to,

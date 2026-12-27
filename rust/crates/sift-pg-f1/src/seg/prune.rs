@@ -15,7 +15,7 @@ use crate::seg::gorder::sub::{seg_gord_dirent_impl, seg_gord_leaf_impl};
 use crate::seg::pagg::cseg_cube_impl;
 use crate::seg::sets::cseg_prune_sets_impl;
 use crate::seg::zone_prune::{
-    cseg_kinds_exact_impl, cseg_leaf_stats_impl, lst_block, lst_sample, sample_zone,
+    Zones, cseg_kinds_exact_impl, cseg_leaf_stats_impl, lst_block, lst_sample, sample_zone,
     sift_col_leaf_stats_init, zone_arrays_impl,
 };
 use crate::seg::{
@@ -70,15 +70,16 @@ fn sample_offer(zs: &mut SiftColZonesC) -> bool {
             return false;
         }
         if zs.n == SIFT_COL_ZONE_SAMPLE {
-            for (c, &lo) in sift_pg_base::guard::opt_slice(zs.lo, zs.ncols as usize)
-                .iter()
-                .enumerate()
-            {
-                let hi = *zs.hi.add(c);
+            let ncols = zs.ncols as usize;
+            let lows = sift_pg_base::guard::opt_slice(zs.lo, ncols);
+            let highs = sift_pg_base::guard::opt_slice(zs.hi, ncols);
+            for (&lo, &hi) in lows.iter().zip(highs) {
                 if !lo.is_null() {
-                    for k in 0..((SIFT_COL_ZONE_SAMPLE as usize) / 2) {
-                        *lo.add(k) = *lo.add(2 * k);
-                        *hi.add(k) = *hi.add(2 * k);
+                    for ptr in [lo, hi] {
+                        let values = core::slice::from_raw_parts_mut(ptr, zs.n as usize);
+                        for k in 0..values.len() / 2 {
+                            values[k] = values[2 * k];
+                        }
                     }
                 }
             }
@@ -140,7 +141,7 @@ pub unsafe fn sift_rs_cseg_zone_sample(
             let dst = zsr.n as usize;
             for (c, &zp) in z.iter().enumerate().take(ncols) {
                 if !zp.is_null() {
-                    let (lo, hi) = sample_zone(&*zp, u);
+                    let (lo, hi) = sample_zone(&Zones::new(&*zp, s.nsb as usize), u);
                     *(*zsr.lo.add(c)).add(dst) = lo;
                     *(*zsr.hi.add(c)).add(dst) = hi;
                 }
@@ -290,9 +291,9 @@ fn set_meets_i64(set: &[i64], lo: i64, hi: i64) -> bool {
 unsafe fn prune_notnull_and_sets(
     seg: *mut SiftColSegmentC,
     col: c_int,
-    z: &ZoneArraysC,
+    z: &Zones<'_>,
     t: &SiftCTestC,
-    keep: *mut u64,
+    keep: &mut [u64],
     lo: u32,
     hi: u32,
     n: u32,
@@ -300,15 +301,28 @@ unsafe fn prune_notnull_and_sets(
     uhi: u32,
     sets: bool,
     setcut: *mut u64,
-    kw: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_r3_colk_zone_notnull(z.nnull.add(lo as usize), z.nvals.add(lo as usize), n, kw);
-        if t.fold_valid && !z.set.is_null() {
-            sift_r3_colk_zone_set(z.set.add(lo as usize), n, t.fold.as_ptr(), kw);
+        let kw = keep[lo as usize / 64..].as_mut_ptr();
+        sift_r3_colk_zone_notnull(
+            z.nnull[lo as usize..].as_ptr(),
+            z.nvals[lo as usize..].as_ptr(),
+            n,
+            kw,
+        );
+        if t.fold_valid && !z.set.is_empty() {
+            sift_r3_colk_zone_set(z.set[lo as usize..].as_ptr(), n, t.fold.as_ptr(), kw);
         }
         if sets {
-            cseg_prune_sets_impl(seg, col, t, keep, ulo.max(lo), uhi.min(hi), setcut)?;
+            cseg_prune_sets_impl(
+                seg,
+                col,
+                t,
+                keep.as_mut_ptr(),
+                ulo.max(lo),
+                uhi.min(hi),
+                setcut,
+            )?;
         }
         Ok(())
     }
@@ -318,11 +332,11 @@ unsafe fn prune_words(
     seg: *mut SiftColSegmentC,
     col: c_int,
     t: &SiftCTestC,
-    keep: *mut u64,
+    keep: &mut [u64],
     ulo: u32,
     uhi: u32,
     setcut: *mut u64,
-    z: &ZoneArraysC,
+    z: &Zones<'_>,
     lo: u32,
     hi: u32,
     sets: bool,
@@ -330,78 +344,70 @@ unsafe fn prune_words(
     unsafe {
         let n = hi - lo;
         let nw = (n as usize).div_ceil(64);
-        let kw = keep.add((lo as usize) / 64);
+        let start = lo as usize / 64;
         let mut tmp = vec![0u64; nw.div_ceil(8) * 8 + 8];
         let save = if z.any_ovf || z.any_inl {
-            Some(core::slice::from_raw_parts(kw, nw).to_vec())
+            Some(keep[start..start + nw].to_vec())
         } else {
             None
         };
         match t.kind {
             COL_TEST_NONE => {
-                ptr::write_bytes(kw, 0, nw);
+                keep[start..start + nw].fill(0);
             }
             COL_TEST_SET | COL_TEST_RANGE => {
                 sift_r3_colk_zone_range(
-                    z.min.add(lo as usize),
-                    z.max.add(lo as usize),
+                    z.min[lo as usize..].as_ptr(),
+                    z.max[lo as usize..].as_ptr(),
                     n,
                     t.lo,
                     t.hi,
                     tmp.as_mut_ptr(),
                 );
-                for (w, &tw) in tmp.iter().enumerate().take(nw) {
-                    *kw.add(w) &= tw;
+                for (word, &mask) in keep[start..start + nw].iter_mut().zip(&tmp) {
+                    *word &= mask;
                 }
                 if t.kind == COL_TEST_SET {
                     let set_slice = core::slice::from_raw_parts(t.set, t.nset as usize);
                     for u in lo..hi {
                         let wi = (u as usize) / 64;
                         let bit = 1u64 << (u % 64);
-                        if (*keep.add(wi) & bit) != 0
-                            && *z.nnull.add(u as usize) < *z.nvals.add(u as usize)
-                            && !set_meets_i64(
-                                set_slice,
-                                *z.min.add(u as usize),
-                                *z.max.add(u as usize),
-                            )
+                        if (keep[wi] & bit) != 0
+                            && z.nnull[u as usize] < z.nvals[u as usize]
+                            && !set_meets_i64(set_slice, z.min[u as usize], z.max[u as usize])
                         {
-                            *keep.add(wi) &= !bit;
+                            keep[wi] &= !bit;
                         }
                     }
                 }
-                prune_notnull_and_sets(
-                    seg, col, z, t, keep, lo, hi, n, ulo, uhi, sets, setcut, kw,
-                )?;
+                prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, n, ulo, uhi, sets, setcut)?;
             }
             COL_TEST_LUT => {
-                prune_notnull_and_sets(
-                    seg, col, z, t, keep, lo, hi, n, ulo, uhi, sets, setcut, kw,
-                )?;
+                prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, n, ulo, uhi, sets, setcut)?;
             }
             COL_TEST_NON_NULL | COL_TEST_NOT_NULL | COL_TEST_NOT_SET | COL_TEST_STRS => {
                 sift_r3_colk_zone_notnull(
-                    z.nnull.add(lo as usize),
-                    z.nvals.add(lo as usize),
+                    z.nnull[lo as usize..].as_ptr(),
+                    z.nvals[lo as usize..].as_ptr(),
                     n,
-                    kw,
+                    keep[start..].as_mut_ptr(),
                 );
             }
             COL_TEST_IS_NULL => {
                 for u in lo..hi {
-                    if *z.nnull.add(u as usize) == 0 {
-                        *keep.add((u as usize) / 64) &= !(1u64 << (u % 64));
+                    if z.nnull[u as usize] == 0 {
+                        keep[u as usize / 64] &= !(1u64 << (u % 64));
                     }
                 }
             }
             COL_TEST_NOT_RANGE => {
                 for u in lo..hi {
-                    let nn = *z.nnull.add(u as usize);
-                    let nv = *z.nvals.add(u as usize);
-                    if (nn < nv && *z.min.add(u as usize) >= t.lo && *z.max.add(u as usize) <= t.hi)
+                    let nn = z.nnull[u as usize];
+                    let nv = z.nvals[u as usize];
+                    if (nn < nv && z.min[u as usize] >= t.lo && z.max[u as usize] <= t.hi)
                         || nn == nv
                     {
-                        *keep.add((u as usize) / 64) &= !(1u64 << (u % 64));
+                        keep[u as usize / 64] &= !(1u64 << (u % 64));
                     }
                 }
             }
@@ -410,32 +416,32 @@ unsafe fn prune_words(
         if let Some(save) = save {
             if z.any_inl {
                 for u in lo..hi {
-                    let fl = *z.flags.add(u as usize);
+                    let fl = z.flags[u as usize];
                     if (fl & SIFT_COLZ_INLINE) != 0 {
                         let uz = SiftCZoneC {
-                            min: *z.min.add(u as usize),
-                            max: *z.max.add(u as usize),
-                            nnull: *z.nnull.add(u as usize),
-                            nvals: *z.nvals.add(u as usize),
+                            min: z.min[u as usize],
+                            max: z.max[u as usize],
+                            nnull: z.nnull[u as usize],
+                            nvals: z.nvals[u as usize],
                             flags: fl,
                             ..Default::default()
                         };
                         let wi = (u as usize) / 64;
                         let bit = 1u64 << (u % 64);
                         if sift_ctest_zone(t, &uz) {
-                            *keep.add(wi) |= save[((u - lo) as usize) / 64] & bit;
+                            keep[wi] |= save[((u - lo) as usize) / 64] & bit;
                         } else {
-                            *keep.add(wi) &= !bit;
+                            keep[wi] &= !bit;
                         }
                     }
                 }
             }
             if z.any_ovf {
                 for u in lo..hi {
-                    if ((*z.flags.add(u as usize)) & SIFT_COLZ_OVERFLOW) != 0 {
+                    if ((z.flags[u as usize]) & SIFT_COLZ_OVERFLOW) != 0 {
                         let wi = (u as usize) / 64;
                         let bit = 1u64 << (u % 64);
-                        *keep.add(wi) |= save[((u - lo) as usize) / 64] & bit;
+                        keep[wi] |= save[((u - lo) as usize) / 64] & bit;
                     }
                 }
             }
@@ -446,7 +452,7 @@ unsafe fn prune_words(
 pub(crate) unsafe fn sift_rs_cseg_prune(
     seg: *mut SiftColSegmentC,
     col: c_int,
-    t: *const SiftCTestC,
+    tr: &SiftCTestC,
     keep: *mut u64,
     ulo: u32,
     mut uhi: u32,
@@ -455,7 +461,7 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let z = &*zone_arrays_impl(seg, col)?;
-        let (nsb, tr) = ((*seg).nsb, &*t);
+        let nsb = (*seg).nsb;
         uhi = uhi.min(nsb);
         if ulo >= uhi {
             return Ok(());
@@ -464,24 +470,29 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
         let hi = nsb.min(uhi.div_ceil(64) * 64);
         let w0 = (lo / 64) as usize;
         let w1 = (hi as usize).div_ceil(64);
+        let keep = core::slice::from_raw_parts_mut(keep, w1);
         if !z.wmin.is_null() && (tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_SET) {
+            let wmin = core::slice::from_raw_parts(z.wmin, w1);
+            let wmax = core::slice::from_raw_parts(z.wmax, w1);
+            let wbad = core::slice::from_raw_parts(z.wbad, w1.div_ceil(64));
             for w in w0..w1 {
-                if *keep.add(w) != 0
-                    && ((*z.wbad.add(w / 64) >> (w % 64)) & 1) == 0
-                    && (*z.wmax.add(w) < tr.lo || *z.wmin.add(w) > tr.hi)
+                if keep[w] != 0
+                    && ((wbad[w / 64] >> (w % 64)) & 1) == 0
+                    && (wmax[w] < tr.lo || wmin[w] > tr.hi)
                 {
-                    *keep.add(w) = 0;
+                    keep[w] = 0;
                 }
             }
         }
+        let zones = Zones::new(z, nsb as usize);
         let mut w = w0;
         while w < w1 {
-            if *keep.add(w) == 0 && tr.kind != COL_TEST_NONE {
+            if keep[w] == 0 && tr.kind != COL_TEST_NONE {
                 w += 1;
                 continue;
             }
             let mut e = w + 1;
-            while e < w1 && (*keep.add(e) != 0 || tr.kind == COL_TEST_NONE) {
+            while e < w1 && (keep[e] != 0 || tr.kind == COL_TEST_NONE) {
                 e += 1;
             }
             prune_words(
@@ -492,7 +503,7 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
                 ulo,
                 uhi,
                 setcut,
-                z,
+                &zones,
                 (w as u32) * 64,
                 nsb.min((e as u32) * 64),
                 sets,

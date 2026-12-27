@@ -1,12 +1,4 @@
 use crate::common::{err_failed, err_status, finish_out};
-use crate::source::pred::CColView;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
-const OFF_H_HEAP: usize = 48;
-const OFF_SS_POSSIBLE: usize = 4444;
-use crate::leaf::pg::rd_off as rd;
 /// C-ABI mirror of `SiftStoreQuals` (`src/col/f2/scan/int.h`, 56 bytes).
 pub use crate::preagg::core::abi::CSiftStoreQuals;
 use crate::proj::host::{
@@ -14,6 +6,11 @@ use crate::proj::host::{
     sift_r3_pg_host_scan_rest_col, sift_r3_pg_host_scan_rest_table, sift_r3_pg_store_bind_quals,
     sift_r3_pg_store_compile_quals, sift_r3_pg_store_par_plan, sift_r3_pg_store_par_stream,
 };
+use crate::source::pred::CColView;
+use core::ffi::{c_int, c_void};
+use core::ptr;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT};
 pub(crate) unsafe fn sift_r3_rs_cell_of_view(v: *const CColView, r: c_int) -> CSiftCell {
     unsafe {
         let (view, idx) = (&*v, r as usize);
@@ -82,7 +79,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_host_scan_rest(
             if err_failed(err) {
                 break 'body false;
             }
-            let heap: *mut HostRel = rd(h, OFF_H_HEAP);
+            let heap: *mut HostRel = (*h.cast::<crate::preagg::core::abi::CSiftAggProjHost>()).heap;
             if !heap.is_null() {
                 sift_r3_pg_host_scan_rest_col(
                     h, plan, skip, nskip, leaves, nleaves, fn_cb, arg, err,
@@ -116,7 +113,9 @@ pub(crate) unsafe fn sift_r3_rs_f2_store_par_stream(
 ) -> SiftStatus {
     unsafe {
         let _res: usize = 'body: {
-            let possible: bool = rd(s, OFF_SS_POSSIBLE);
+            let possible: bool = (*s
+                .cast::<sift_pg_f2_storage::storage::store::types_scan::CSiftStoreScan>())
+            .possible;
             if !possible {
                 break 'body 0;
             }

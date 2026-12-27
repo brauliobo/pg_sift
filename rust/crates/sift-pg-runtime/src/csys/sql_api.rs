@@ -1,10 +1,7 @@
 pub use crate::abi::consts::{
-    ACCESS_SHARE_LOCK, SIFT_FMT_BAD, SIFT_FMT_EMPTY, SIFT_FMT_KNOWN, SIFT_FMT_OTHER,
-    SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_GONE,
-    SIFT_MSTEP_MORE,
-};
-pub use crate::abi::consts::{
-    MAX_BLOCK_NUMBER, SIFT_API_COL, SIFT_API_PROJ, SIFT_API_SCOPE, SIFT_API_TABLE,
+    ACCESS_SHARE_LOCK, MAX_BLOCK_NUMBER, SIFT_API_COL, SIFT_API_PROJ, SIFT_API_SCOPE,
+    SIFT_API_TABLE, SIFT_FMT_BAD, SIFT_FMT_EMPTY, SIFT_FMT_KNOWN, SIFT_FMT_OTHER, SIFT_MSTEP_BUSY,
+    SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_FAILED, SIFT_MSTEP_GONE, SIFT_MSTEP_MORE,
 };
 pub use crate::abi::consts_shared::{
     SIFT_API_BM25, SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MIN_READ, SIFT_SHRINK_OPEN,
@@ -53,7 +50,6 @@ static AM_NAMES: [&[u8]; 6] = [
 ];
 pub use crate::crt::meta_peek::CMetaPeek;
 pub use sift_pg_f2_storage::manifest::rt::inspect::CMaintainResult;
-/// Exact C-ABI mirror of `SiftApiRel` in `src/core/scan_types.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CApiRel {
@@ -257,11 +253,11 @@ pub(crate) unsafe fn sift_rs_index_format(
         };
         sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
         sift_pg_base::try_status!(st);
-        *values.add(0) = (major as i32) as usize;
+        *values = (major as i32) as usize;
         *values.add(1) = (minor as i32) as usize;
         *values.add(2) = if bm25 { lw as usize } else { 0 };
         *values.add(3) = if bm25 { 0 } else { reads_datum };
-        *nulls.add(0) = false;
+        *nulls = false;
         *nulls.add(1) = false;
         *nulls.add(2) = !bm25;
         *nulls.add(3) = bm25;

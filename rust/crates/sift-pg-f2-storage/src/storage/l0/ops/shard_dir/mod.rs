@@ -28,6 +28,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
 const SIFT_L0_SHARD_DIR_MAGIC: u32 = 0x4C30_5344;
 use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
@@ -37,7 +38,6 @@ const SIFT_L0_PAGE_DATA_OFFSET: usize = 24;
 use crate::f2::consts::SIFT_PEND_DEL_CAP;
 use crate::f2::storage::abi::consts::{SIFT_L0_BATCH_ROW_COMPACT, SIFT_PEND_DEL_SEALED};
 const CHAIN_PAGES_MAX: u32 = u16::MAX as u32 + 1;
-/// C-ABI mirror of `SiftL0PageIO` (80 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CL0PageIO {
@@ -52,7 +52,6 @@ pub struct CL0PageIO {
     pub read_lock: Option<unsafe extern "C" fn(*mut c_void, u32, u16) -> *const c_char>,
     pub read_unlock: Option<unsafe extern "C" fn(*mut c_void, u32)>,
 }
-/// C-ABI mirror of `SiftL0ScanVisitor` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CL0ScanVisitor {
@@ -79,7 +78,6 @@ impl Default for CL0ScanVisitor {
         }
     }
 }
-/// C-ABI mirror of `SiftL0ShardShm` (128 bytes).
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CL0ShardShm {
@@ -97,7 +95,6 @@ pub struct CL0ShardShm {
     pub active: AtomicU32,
     pub _pad1: [u32; 2],
 }
-/// C-ABI mirror of `SiftL0Flush` (56 bytes).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CL0Flush {
@@ -200,36 +197,35 @@ fn page_init_payload(pg: *mut c_char) {
 fn slab_format(pg: *mut c_char, prev: u32, chain_pages: u16, chain_rows: u32) {
     unsafe {
         page_init_payload(pg);
-        let sl = sift_r3_pf_page_data(pg).cast::<u8>();
+        let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
         *pg.byte_add(12).cast::<u16>() =
             (SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize) as u16;
-        *sl.cast::<u32>() = SIFT_L0_SLAB_MAGIC;
-        *sl.add(4).cast::<u16>() = SIFT_L0_SLAB_REV | SIFT_L0_SLAB_NOCRC_OPEN;
-        *sl.add(12).cast::<u32>() = prev;
-        *sl.add(18).cast::<u16>() = chain_pages;
-        *sl.add(20).cast::<u32>() = chain_rows;
-        *sl.add(24).cast::<u64>() = 0;
-        *sl.add(32).cast::<u64>() = 0;
+        (*sl).magic = SIFT_L0_SLAB_MAGIC;
+        (*sl).flags = SIFT_L0_SLAB_REV | SIFT_L0_SLAB_NOCRC_OPEN;
+        (*sl).link_blk = prev;
+        (*sl).chain_pages = chain_pages;
+        (*sl).chain_rows = chain_rows;
+        (*sl).min_xid = 0;
+        (*sl).max_xid = 0;
     }
 }
 fn slab_seal(pg: *mut c_char) {
     unsafe {
-        let sl = sift_r3_pf_page_data(pg).cast::<u8>();
-        let fp = sl.add(4).cast::<u16>();
-        *fp = (*fp | SIFT_L0_SLAB_SEALED) & !SIFT_L0_SLAB_NOCRC_OPEN;
+        let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
+        (*sl).flags = ((*sl).flags | SIFT_L0_SLAB_SEALED) & !SIFT_L0_SLAB_NOCRC_OPEN;
         sift_r3_pf_page_seal(pg);
     }
 }
 fn dir_format(pg: *mut c_char, d: &CL0ShardDirData, floor: u64) {
     unsafe {
         slab_format(pg, INVALID_BLOCK_NUMBER, 1, 0);
-        let sl = sift_r3_pf_page_data(pg).cast::<u8>();
-        *sl.add(4).cast::<u16>() = SIFT_L0_SLAB_SHARD_DIR;
-        *sl.add(24).cast::<u64>() = floor;
+        let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
+        (*sl).flags = SIFT_L0_SLAB_SHARD_DIR;
+        (*sl).min_xid = floor;
         *pg.byte_add(12).cast::<u16>() += core::mem::size_of::<CL0ShardDirData>() as u16;
         ptr::copy_nonoverlapping(
             core::ptr::from_ref(d).cast::<u8>(),
-            sl.add(SIZEOF_L0_SLAB_HDR as usize),
+            sl.add(1).cast::<u8>(),
             core::mem::size_of::<CL0ShardDirData>(),
         );
     }
@@ -335,11 +331,8 @@ fn dir_read_impl(io: *const CL0PageIO, blk: u32) -> Result<CL0ShardDirData, Sift
         if rc != SiftStatus::Ok {
             return Err(err_from_buf(rc, &eb));
         }
-        let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
-        let d = ptr::read_unaligned(
-            sl.add(SIZEOF_L0_SLAB_HDR as usize)
-                .cast::<CL0ShardDirData>(),
-        );
+        let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
+        let d = ptr::read_unaligned(sl.add(1).cast::<CL0ShardDirData>());
         sift_r3_l0h_io_rdunlock(io, blk);
         if (d.nshards as u32) > SIFT_L0_SHARD_ABS_MAX as u32 {
             return Err(corrupt_err(format!(
@@ -492,9 +485,9 @@ fn scan_slab_chain(
                 }
                 p
             };
-            let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
-            let (flags, prev) = (*sl.add(4).cast::<u16>(), *sl.add(12).cast::<u32>());
-            let prows = (*sl.add(16).cast::<u16>()) as u32;
+            let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
+            let (flags, prev) = ((*sl).flags, (*sl).link_blk);
+            let prows = ((*sl).page_rows) as u32;
             if v.page.is_some() {
                 let rc = sift_r3_l0s_visit_page_try(v, blk, pg, &mut eb);
                 if rc != SiftStatus::Ok {
@@ -512,7 +505,7 @@ fn scan_slab_chain(
                     ));
                 }
                 if v.refs.is_some() {
-                    let rptr = sl.add(SIZEOF_L0_SLAB_HDR as usize).cast::<CL0HeapRef>();
+                    let rptr = sl.add(1).cast::<CL0HeapRef>();
                     let rc = sift_r3_l0s_visit_refs_try(v, rptr, prows, &mut eb);
                     if rc != SiftStatus::Ok {
                         sift_r3_l0h_io_rdunlock(io, blk);

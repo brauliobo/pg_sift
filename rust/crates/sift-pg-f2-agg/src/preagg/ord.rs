@@ -1,14 +1,16 @@
 use crate::common::pfree;
 use crate::leaf::pg::CF2Batch;
+use crate::leaf::pg::CSiftStoreScanOpts;
 use crate::leaf::pg_req::{
-    SiftF2AsPgReq, cbs_main, f2_cur_mcxt, f2_mcxt_switch, f2_op_err, f2_palloc_in, rd_off,
+    SiftF2AsPgReq, cbs_main, f2_cur_mcxt, f2_mcxt_switch, f2_op_err, f2_palloc_in,
     sift_f2as_bare_datum, sift_f2as_invariant, sift_f2as_jsonb_datum, sift_f2as_key_numeric,
-    sift_f2as_numeric_exception, sift_f2as_values_datum, wr_off,
+    sift_f2as_numeric_exception, sift_f2as_values_datum,
 };
 use crate::leaf::trampolines::{
     sift_f2_scan_sink_maybe, sift_f2_scan_survey, sift_f2_store_bind_quals,
     sift_f2_store_compile_quals,
 };
+use crate::proj::host_store::CSiftStoreQuals;
 pub use crate::proj::ord::*;
 use crate::scan::bridge::{sift_f2_scan_set_ext_preds, sift_f2_scan_set_heap_decide};
 use crate::scan::fetch_part::sift_f2_scan_set_bridge;
@@ -16,7 +18,10 @@ use crate::source::pred::CColView;
 use crate::stats::colstat::{sift_agg_vis_init, sift_agg_vis_trusted};
 pub use crate::two::preagg::*;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
+use sift_pg_agg_abi::sys::hybrid_driver::CSiftHybridBatch;
+use sift_pg_agg_plan::plan::hybrid::state::CSiftHybridScan;
+use sift_pg_core::sys::root::col::abi::SiftColValue;
+
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{
@@ -24,7 +29,7 @@ use sift_abi::col::{
 };
 use sift_abi::pg::FLOAT4OID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_f2_storage::storage::abi::base::{CColDef, CColValue};
+use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 #[inline]
 fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
@@ -37,30 +42,25 @@ fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
     }
 }
 #[inline]
-fn f2as_leaf_val_rs(cv: &CColView, r: usize) -> CColValue {
-    let mut v = MaybeUninit::<CColValue>::zeroed();
-    let p = v.as_mut_ptr().cast::<c_void>();
+unsafe fn f2as_leaf_val_rs(cv: &CColView, r: usize) -> SiftColValue {
+    let mut v = SiftColValue::zeroed();
     unsafe {
-        let isnull = *cv.isnull.add(r);
-        let tag = if !cv.tag.is_null() {
-            *cv.tag.add(r)
-        } else {
-            0u8
-        };
-        wr_off(p, 24, isnull); // SiftColValue.isnull at offset 24
-        wr_off(p, 44, tag); // SiftColValue.tag at offset 44
-        if !isnull {
+        v.isnull = *cv.isnull.add(r);
+        if !cv.tag.is_null() {
+            v.tag = *cv.tag.add(r);
+        }
+        if !v.isnull {
             if cv.kind == SIFT_CELL_INT {
-                wr_off(p, 0, *cv.i.add(r));
+                v.v.i = *cv.i.add(r);
             } else if cv.kind == SIFT_CELL_F8 {
-                wr_off(p, 0, *cv.f.add(r));
+                v.v.f = *cv.f.add(r);
             } else {
-                wr_off(p, 0, *cv.s.add(r));
-                wr_off(p, 8, *cv.slen.add(r));
+                v.v.s = *cv.s.add(r);
+                v.len = *cv.slen.add(r);
             }
         }
-        v.assume_init()
     }
+    v
 }
 #[inline]
 fn f4_to_datum(v: f64) -> usize {
@@ -105,14 +105,15 @@ unsafe fn f2_index_datum_err(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let mut vals = [MaybeUninit::<CColValue>::zeroed(); 8];
-        let lanes = sift_col_def_value_lanes_rs(&*def);
-        let ru = r as usize;
-        for k in 0..lanes.min(8) {
-            vals[k].write(f2as_leaf_val_rs(&*head.add(k), ru));
+        let mut vals = [SiftColValue::zeroed(); 8];
+        let lanes = sift_col_def_value_lanes_rs(&*def).min(vals.len());
+        for (out, col) in vals
+            .iter_mut()
+            .zip(sift_pg_base::guard::opt_slice(head, lanes))
+        {
+            *out = f2as_leaf_val_rs(col, r as usize);
         }
-        let v0_null: bool = rd_off(vals[0].as_ptr(), 24);
-        if v0_null {
+        if vals[0].isnull {
             return f2_num_exc_datum_err(&*(def), head, r, cx, &mut *(d), err);
         }
         let mut req = SiftF2AsPgReq::default()
@@ -305,15 +306,14 @@ struct F2AsHybridArg {
 pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, b_p: *mut c_void) {
     unsafe {
         let (a, b) = (&mut *arg.cast::<F2AsHybridArg>(), &*b_p.cast::<CF2Batch>());
-        let mut hb = [0u8; 80]; // SiftHybridBatch == 80 bytes
-        let hbp = hb.as_mut_ptr().cast::<c_void>();
+        let mut hb: CSiftHybridBatch = core::mem::zeroed();
+        hb.tid = b.tid;
+        hb.live = b.live;
+        hb.n = b.n;
+        hb.cols = b.views.cast();
+        hb.exact_vis = a.table;
         if a.table {
-            wr_off(hbp, 0, b.tid);
-            wr_off(hbp, 8, b.live);
-            wr_off(hbp, 32, b.n);
-            wr_off(hbp, 44, true); // exact_vis
-            wr_off(hbp, 64, b.views);
-            (a.sink)(a.arg, hbp);
+            (a.sink)(a.arg, (&raw const hb).cast());
             return;
         }
         let words = ((b.n.max(0) as usize) + 63) / 64;
@@ -325,19 +325,18 @@ pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut c_void, b_p: *mut c_void) {
         }
         let mut vr = SiftF2AsPgReq::sub(8).ptrs((a.vis.as_mut_ptr(), b.part.cast_mut()));
         pg_rs_call(ptr::null_mut(), |e| f2_op_err(10, &mut vr, e));
-        for w in 0..words {
-            *any.add(w) = *b.live.add(w) | *b.maybe.add(w);
+        let live = sift_pg_base::guard::opt_slice(b.live, words);
+        let maybe = sift_pg_base::guard::opt_slice(b.maybe, words);
+        let out = core::slice::from_raw_parts_mut(any.cast::<core::mem::MaybeUninit<u64>>(), words);
+        for ((out, l), m) in out.iter_mut().zip(live).zip(maybe) {
+            out.write(l | m);
         }
-        wr_off(hbp, 0, b.tid);
-        wr_off(hbp, 8, any.cast_const());
-        wr_off(hbp, 24, b.maybe);
-        wr_off(hbp, 16, b.scores);
-        wr_off(hbp, 32, b.n);
-        wr_off(hbp, 44, false);
-        wr_off(hbp, 48, sift_agg_vis_trusted as *const () as *const c_void);
-        wr_off(hbp, 56, a.vis.as_mut_ptr().cast::<c_void>());
-        wr_off(hbp, 64, b.views);
-        (a.sink)(a.arg, hbp);
+        hb.live = any;
+        hb.maybe = b.maybe;
+        hb.score = b.scores;
+        hb.vm_trusted = Some(sift_agg_vis_trusted);
+        hb.vm_arg = a.vis.as_mut_ptr().cast();
+        (a.sink)(a.arg, (&raw const hb).cast());
         pfree(any.cast());
     }
 }
@@ -347,16 +346,17 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
     arg: *mut c_void,
 ) {
     unsafe {
-        let heap: *mut HostRel = rd_off(s, 0);
-        let index: *mut HostRel = rd_off(s, 8);
-        let snap: *mut sift_abi::HostSnap = rd_off(s, 16);
-        let keys: *mut c_void = rd_off(s, 24);
-        let nkeys: c_int = rd_off(s, 32);
-        let leaves: *const c_int = rd_off(s, 56);
-        let nleaves: c_int = rd_off(s, 64);
-        let bridge: *const c_void = rd_off(s, 72);
-        let g_seen: *mut u64 = rd_off(s, 80);
-        let g_skip: *mut u64 = rd_off(s, 88);
+        let scan = &*s.cast::<CSiftHybridScan>();
+        let heap = scan.heap;
+        let index: *mut HostRel = scan.index;
+        let snap: *mut sift_abi::HostSnap = scan.snap;
+        let keys: *mut c_void = scan.keys;
+        let nkeys: c_int = scan.nkeys;
+        let leaves: *const c_int = scan.leaves;
+        let nleaves: c_int = scan.nleaves;
+        let bridge: *const c_void = scan.bridge;
+        let g_seen: *mut u64 = scan.granules_seen;
+        let g_skip: *mut u64 = scan.granules_skipped;
         let sink_fn: unsafe extern "C" fn(*mut c_void, *const c_void) = *(&raw const sink).cast();
         let mut a = F2AsHybridArg {
             sink: sink_fn,
@@ -368,11 +368,11 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
         let cbs = cbs_main();
         let hybrid_cb = cbs[5]; // f2as_hybrid_sink_cb
         if a.table {
-            let q: *const c_void = rd_off(s, 112);
+            let q = scan.quals.cast::<CSiftStoreQuals>();
             let mut sr = SiftF2AsPgReq::sub(2).p(0, heap);
             pg_rs_call(ptr::null_mut(), |eb| f2_op_err(3, &mut sr, eb));
-            let store = sr.p[1];
-            let ncols: c_int = rd_off(store, 180);
+            let store = sr.p[1].cast::<sift_pg_table::types::CSiftF2Store>();
+            let ncols: c_int = (*store).ncols;
             let mut nan_leaves = ptr::null_mut();
             pg_rs_call(ptr::null_mut(), |eb| {
                 nan_leaves = f2_palloc_in(ptr::null_mut(), (ncols.max(1)) as usize, true, eb);
@@ -381,7 +381,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
             for i in 0..nleaves.max(0) as usize {
                 *nan_leaves.cast::<bool>().add(*leaves.add(i) as usize) = true;
             }
-            let recheck: bool = rd_off(q, 29);
+            let recheck: bool = (*q).recheck;
             if recheck {
                 let mut er = SiftF2AsPgReq::default();
                 er.p[0] = c"sift: hybrid scan of table with undecidable qual"
@@ -391,30 +391,30 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                 pg_rs_call(ptr::null_mut(), |eb| sift_f2as_invariant(&mut er, eb));
                 return;
             }
-            let possible: bool = rd_off(q, 28);
+            let possible: bool = (*q).possible;
             if possible {
-                let mut o = [0u8; 280]; // SiftStoreScanOpts
-                let op = o.as_mut_ptr().cast::<c_void>();
-                wr_off(op, 0, heap);
-                wr_off(op, 8, store);
-                wr_off(op, 16, snap);
-                wr_off(op, 32, rd_off::<*const c_void>(q, 16));
-                wr_off(op, 40, rd_off::<c_int>(q, 24));
-                wr_off(op, 48, leaves);
-                wr_off(op, 64, nleaves);
-                wr_off(op, 56, nan_leaves);
-                wr_off(op, 96, bridge);
-                wr_off(op, 112, g_seen);
-                wr_off(op, 120, g_skip);
+                let mut opts: CSiftStoreScanOpts = core::mem::zeroed();
+                opts.rel = heap;
+                opts.store = store;
+                opts.snap = snap;
+                opts.preds = (*q).preds.cast();
+                opts.npreds = (*q).npreds;
+                opts.leaves = leaves;
+                opts.nleaves = nleaves;
+                opts.nan_leaves = nan_leaves.cast();
+                opts.bridge = bridge.cast();
+                opts.bridge_seen = g_seen;
+                opts.bridge_skipped = g_skip;
+                let op = &raw mut opts;
                 let mut r = SiftF2AsPgReq::sub(7).ptrs((op, hybrid_cb, &raw mut a));
                 pg_rs_call(ptr::null_mut(), |eb| f2_op_err(9, &mut r, eb));
             }
             return;
         }
-        let ext_preds: *const c_void = rd_off(s, 40);
-        let n_ext_preds: c_int = rd_off(s, 48);
-        let parts_skipped: *mut u64 = rd_off(s, 96);
-        let heap_decide: bool = rd_off(s, 104);
+        let ext_preds: *const c_void = scan.ext_preds.cast();
+        let n_ext_preds: c_int = scan.n_ext_preds;
+        let parts_skipped: *mut u64 = scan.parts_skipped;
+        let heap_decide: bool = scan.heap_decide;
         {
             sift_agg_vis_init(a.vis.as_mut_ptr().cast(), f2_cur_mcxt());
             let mut mr = SiftF2AsPgReq::sub(11).b(0, false).p(0, index);
@@ -447,13 +447,14 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
 }
 pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const c_void) -> u64 {
     unsafe {
-        let heap: *mut HostRel = rd_off(s, 0);
-        let index: *mut HostRel = rd_off(s, 8);
-        let snap: *mut sift_abi::HostSnap = rd_off(s, 16);
-        let keys: *mut c_void = rd_off(s, 24);
-        let nkeys: c_int = rd_off(s, 32);
-        let ext_preds: *const c_void = rd_off(s, 40);
-        let n_ext_preds: c_int = rd_off(s, 48);
+        let scan = &*s.cast::<CSiftHybridScan>();
+        let heap = scan.heap;
+        let index: *mut HostRel = scan.index;
+        let snap: *mut sift_abi::HostSnap = scan.snap;
+        let keys: *mut c_void = scan.keys;
+        let nkeys: c_int = scan.nkeys;
+        let ext_preds: *const c_void = scan.ext_preds.cast();
+        let n_ext_preds: c_int = scan.n_ext_preds;
         {
             let mut br = SiftF2AsPgReq::sub(0).i(1, nkeys).ptrs((heap, index, snap));
             pg_rs_call(ptr::null_mut(), |eb| f2_op_err(9, &mut br, eb));

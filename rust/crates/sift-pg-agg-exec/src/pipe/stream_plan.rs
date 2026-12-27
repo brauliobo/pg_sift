@@ -2,13 +2,11 @@ use crate::abi::core_args::{SiftCoreBArgs, cb_sql_stream};
 use crate::abi::misc::sift_agg_forced;
 use crate::common::{pg_alloc_in, pg_list_len, pg_list_nth, pg_run_void};
 use crate::guard::opt_slice;
-use crate::host::sift_agg_source_usable;
-use crate::host::sift_shape_datebin;
 use crate::host::{
     agg_index_col, sift_agg_base_rel_ok, sift_agg_rel_card_view, sift_agg_rel_ordered,
-    sift_agg_rel_owned, sift_agg_rel_sorted_by,
+    sift_agg_rel_owned, sift_agg_rel_sorted_by, sift_agg_source_usable, sift_rs_stream_build_spec,
+    sift_rs_stream_upper_paths, sift_shape_datebin,
 };
-use crate::host::{sift_rs_stream_build_spec, sift_rs_stream_upper_paths};
 use crate::pipe::stream_exec::{CSiftAggStreamSpec, PRIV_AGGS, PRIV_INTS, PRIV_KEYS};
 use crate::shared::ile_keys_src::CSiftAggRelSource;
 use crate::shared::plan::bridge_ast::PgAstBridge;
@@ -295,7 +293,7 @@ pub unsafe fn stream_host_rs(op: u32, a: &mut CStreamArgs) -> Result<(), SiftErr
                     let sp = &mut *cx.spec;
                     let ptrs = a.ptr_a.cast::<*const c_void>();
                     (sp.nkeys, sp.nbins, sp.nvals, sp.naggs) = (a.i32_a, a.i32_b, a.i32_c, a.i32_d);
-                    copy_if(*ptrs.add(0), sp.key_slot, a.i32_a);
+                    copy_if(*ptrs, sp.key_slot, a.i32_a);
                     copy_if(*ptrs.add(1), sp.key_typid, a.i32_a);
                     copy_if(*ptrs.add(2), sp.bin, a.i32_b);
                     copy_if(*ptrs.add(3), sp.val, a.i32_c);

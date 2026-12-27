@@ -23,7 +23,6 @@ pub(crate) const SIFT_EL_FILTER_GATED_SKIPS: c_int = 3;
 pub(crate) use crate::consts::{
     AGG_DCAP_BLOCK, AGG_DCAP_COUNT, AGG_DCAP_DIST, AGG_DCAP_FILTER, AGG_DCAP_GROUP,
 };
-/// C-ABI mirror of `AggMember` (`src/col/f2/agg/scan_int.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggMember {
@@ -37,7 +36,6 @@ pub struct CAggMember {
     pub doc_att: i16,
     pub length: bool,
 }
-/// C-ABI mirror of `SiftAggDocCacheEntry` (`src/col/f2/agg/ffi.h`, 24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggDocCacheEntry {
@@ -46,7 +44,6 @@ pub struct CAggDocCacheEntry {
     pub isnull: bool,
     pub jb: *mut c_void,
 }
-/// C-ABI mirror of `AggMapLayout` (`src/col/f2/agg/scan_int.h`, 48 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggMapLayout {
@@ -54,7 +51,6 @@ pub struct CAggMapLayout {
     pub len_ptr: *const i64,
     pub lay: CSiftArrayLayout,
 }
-/// C-ABI mirror of `AggBin` (`src/col/f2/agg/scan_int.h`, 120 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggBin {
@@ -65,7 +61,6 @@ pub struct CAggBin {
     pub nulls: *mut u64,
     pub vec: CSiftVec,
 }
-/// C-ABI mirror of `AggCol` (`src/col/f2/agg/scan_int.h`, 760 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggCol {
@@ -106,7 +101,6 @@ pub struct CAggCol {
     pub fclause_reads: u64,
     pub non_filter_use: bool,
 }
-/// C-ABI mirror of `AggRaises` (`src/col/f2/agg/scan_int.h`, 9408 bytes).
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggRaises {
@@ -117,7 +111,6 @@ pub struct CAggRaises {
     pub rows: [u64; VEC_WORDS],
     pub r#where: [u64; VEC_WORDS],
 }
-/// C-ABI mirror of `SiftF2Batch` (`src/col/f2/part/ffi.h`, 88 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2ScanBatch {
@@ -135,7 +128,6 @@ pub struct F2ScanBatch {
         Option<unsafe extern "C" fn(*mut c_void, c_int, *mut SiftZone, *mut u32) -> bool>,
     pub load_ctx: *mut c_void,
 }
-/// C-ABI mirror of `SiftAggDerived` (`src/agg/expr/pg.h`, 2696 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggDerived {
@@ -148,7 +140,6 @@ pub struct CAggDerived {
     pub out_vec: CSiftVec,
     pub _pad_out: [u8; 520],
 }
-/// C-ABI mirror of `AggSliceFill` (`src/col/f2/agg/scan_int.h`, 56 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggSliceFill {
@@ -161,7 +152,6 @@ pub struct CAggSliceFill {
     pub n: c_int,
     pub cx: *mut HostMemCtx,
 }
-/// C-ABI mirror of `SiftAggScan` (`src/col/f2/agg/scan_int.h`, 6208 bytes).
 #[repr(C, align(64))]
 #[allow(missing_debug_implementations)]
 pub struct CAggScan {
@@ -226,7 +216,10 @@ pub struct CAggScan {
     pub unsatisfiable: bool,
     pub leaves: *mut c_int,
     pub nleaves: c_int,
-    pub _pad_fold: [u8; 32],
+    pub recheck: *const c_void,
+    pub recheck_arg: *mut c_void,
+    pub nstore: c_int,
+    pub fold_cols: *const c_void,
     pub gate_clause: *mut CSiftClause,
     pub has_gated_args: bool,
     pub fclause_provable: u64,
@@ -244,9 +237,14 @@ pub struct CAggScan {
     pub map_lay_cx: *mut HostMemCtx,
     pub par: *mut c_void,
     pub pin: *mut c_void,
-    pub grans: [u8; 200],
+    pub grans: sift_pg_table::types::CSiftF2GranCounts,
     pub grans0: u64,
     pub _pad_tail: [u8; 40],
+}
+impl CAggScan {
+    pub(crate) unsafe fn columns(&self) -> &[CAggCol] {
+        unsafe { sift_pg_base::guard::opt_slice(self.cols, self.ncols.max(0) as usize) }
+    }
 }
 const _: () = {
     assert!(size_of::<CAggMember>() == 56);
@@ -289,6 +287,10 @@ const _: () = {
     assert!(offset_of!(CAggScan, pipe) == 5264);
     assert!(offset_of!(CAggScan, tidvec) == 5288);
     assert!(offset_of!(CAggScan, shared_batch) == 5360);
+    assert!(offset_of!(CAggScan, recheck) == 5424);
+    assert!(offset_of!(CAggScan, recheck_arg) == 5432);
+    assert!(offset_of!(CAggScan, nstore) == 5440);
+    assert!(offset_of!(CAggScan, fold_cols) == 5448);
     assert!(offset_of!(CAggScan, gate_clause) == 5456);
     assert!(offset_of!(CAggScan, fclause_provable) == 5472);
     assert!(offset_of!(CAggScan, batch_filter_all_true) == 5480);
@@ -296,6 +298,7 @@ const _: () = {
     assert!(offset_of!(CAggScan, doc_cache) == 5504);
     assert!(offset_of!(CAggScan, doc_cache_has_tid) == 5528);
     assert!(offset_of!(CAggScan, map_lay) == 5552);
+    assert!(offset_of!(CAggScan, par) == 5944);
     assert!(offset_of!(CAggScan, grans) == 5960);
     assert!(offset_of!(CAggScan, grans0) == 6160);
 };

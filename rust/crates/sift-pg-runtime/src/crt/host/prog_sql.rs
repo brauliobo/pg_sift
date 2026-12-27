@@ -245,19 +245,19 @@ pub(crate) unsafe fn resource_identity_inner(
     identity: *mut usize,
     err: *mut SiftErrBuf,
 ) -> Result<*const CSiftPhase, SiftStatus> {
+    let res = &resources_slice()[id as usize];
+    let ph = &phases_slice()[res.phase as usize];
+    let ver = unsafe { pg::sift_crt_pg_bounds_version() as usize };
+    let dig = unsafe { (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>() };
     unsafe {
-        let res = &resources_slice()[id as usize];
-        let ph = &phases_slice()[res.phase as usize];
-        let ver = pg::sift_crt_pg_bounds_version() as usize;
-        let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut c_void).cast::<c_char>();
-        *schema.add(0) = ver;
+        *schema = ver;
         *schema.add(1) = datum_cstr(dig, err)?;
-        *identity.add(0) = datum_cstr(ph.id, err)?;
+        *identity = datum_cstr(ph.id, err)?;
         *identity.add(1) = datum_cstr(res.id, err)?;
         *identity.add(2) = datum_cstr(res.unit_name, err)?;
         *identity.add(3) = datum_cstr(res.kind_name, err)?;
-        Ok(ph as *const CSiftPhase)
     }
+    Ok(ph as *const CSiftPhase)
 }
 pub(crate) unsafe fn sift_crt_resource_bounds(
     fcinfo: *mut sift_abi::HostCallInfo,

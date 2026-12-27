@@ -6,9 +6,9 @@ use crate::consts::{
 use crate::leaf::pg_context::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, f2_attr_info, f2_ext1, f2_op_err, f2_op_strat, f2_palloc_in, f2_pstrdup,
-    f2_type_oid, rd_off, sift_f2as_comparable, sift_f2as_detoast, sift_f2as_eval_const,
+    f2_type_oid, sift_f2as_comparable, sift_f2as_detoast, sift_f2as_eval_const,
     sift_f2as_json_member, sift_f2as_member_col, sift_f2as_node_info, sift_f2as_string_value,
-    sift_f2as_type_oid, wr_off,
+    sift_f2as_type_oid,
 };
 use crate::source::qual_dim::sift_r3_rs_dyn_int_range;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -306,9 +306,11 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
     n_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> *const c_void {
+    let agg_spec = spec.cast::<sift_pg_agg_exec::abi::spec::CSiftAggSpec>();
+
     unsafe {
         *n_out = 0;
-        let vqual: *const c_void = rd_off(spec, 6888);
+        let vqual: *const c_void = (*agg_spec).vqual;
         if vqual.is_null() || host.is_null() {
             return ptr::null();
         }
@@ -335,7 +337,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
             return ptr::null();
         }
         let nq = sift_r3_pg_list_len(vqual.cast());
-        let prune_n: c_int = rd_off(spec, 6896);
+        let prune_n: c_int = (*agg_spec).vqual_prune_n;
         let out = f2_palloc_in(ptr::null_mut(), nq.max(1) as usize * 56, false, err).cast::<u8>();
         if crate::common::err_failed(err) {
             return ptr::null();
@@ -398,15 +400,17 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                                     ptr::copy_nonoverlapping(dr.p[0].cast::<u8>(), cp, sl as usize);
                                 }
                                 *cp.add(sl as usize) = 0;
-                                let dst = out.add(nout as usize * 56);
-                                ptr::write_bytes(dst, 0, 56);
-                                wr_off(dst, 0, attno);
-                                wr_off(dst, 8, kdup.p[1]);
-                                wr_off(dst, 16, CStr::from_ptr(key).to_bytes().len() as u32);
-                                wr_off(dst, 20, SIFT_DYNP_STR_EQ);
-                                wr_off(dst, 40, cp);
-                                wr_off(dst, 48, sl);
-                                wr_off(dst, 53, sift_agg_json_text_unambiguous(cp.cast()));
+                                let dst = out
+                                    .cast::<sift_pg_table::types::CSiftDynPred>()
+                                    .add(nout as usize);
+                                ptr::write_bytes(dst, 0, 1);
+                                (*dst).attno = attno;
+                                (*dst).key = kdup.p[1].cast();
+                                (*dst).klen = CStr::from_ptr(key).to_bytes().len() as u32;
+                                (*dst).kind = SIFT_DYNP_STR_EQ;
+                                (*dst).str = cp.cast();
+                                (*dst).slen = sl;
+                                (*dst).unambig_str = sift_agg_json_text_unambiguous(cp.cast());
                             }
                             nout += 1;
                             continue;
@@ -478,23 +482,21 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                     return ptr::null();
                 }
                 {
-                    let dst = out.add(nout as usize * 56);
-                    ptr::write_bytes(dst, 0, 56);
-                    wr_off(dst, 0, attno);
-                    wr_off(dst, 8, kdup.p[1]);
-                    wr_off(dst, 16, CStr::from_ptr(key).to_bytes().len() as u32);
-                    wr_off(dst, 52, guarded);
-                    wr_off(
-                        dst,
-                        20,
-                        if is_eq {
-                            SIFT_DYNP_I64_EQ
-                        } else {
-                            SIFT_DYNP_I64_RANGE
-                        },
-                    );
-                    wr_off(dst, 24, lo);
-                    wr_off(dst, 32, hi);
+                    let dst = out
+                        .cast::<sift_pg_table::types::CSiftDynPred>()
+                        .add(nout as usize);
+                    ptr::write_bytes(dst, 0, 1);
+                    (*dst).attno = attno;
+                    (*dst).key = kdup.p[1].cast();
+                    (*dst).klen = CStr::from_ptr(key).to_bytes().len() as u32;
+                    (*dst).guarded_num = guarded;
+                    (*dst).kind = if is_eq {
+                        SIFT_DYNP_I64_EQ
+                    } else {
+                        SIFT_DYNP_I64_RANGE
+                    };
+                    (*dst).lo = lo;
+                    (*dst).hi = hi;
                 }
                 nout += 1;
             }

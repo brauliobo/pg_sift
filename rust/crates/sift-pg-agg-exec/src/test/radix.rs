@@ -148,7 +148,7 @@ fn wide_hash(buf: &[u8; 24], nulls: u64) -> u64 {
 fn slot_cmsm_init(s: &mut CSiftAggSlot64) {
     unsafe {
         let p = s.agg_raw.as_mut_ptr().cast::<i64>();
-        *p.add(0) = 0;
+        *p = 0;
         *p.add(1) = 0;
         *p.add(2) = i64::MAX;
         *p.add(3) = i64::MIN;
@@ -158,7 +158,7 @@ fn slot_cmsm_init(s: &mut CSiftAggSlot64) {
 fn slot_cmsm_add(s: &mut CSiftAggSlot64, v: i64) {
     unsafe {
         let p = s.agg_raw.as_mut_ptr().cast::<i64>();
-        *p.add(0) = (*p.add(0)).wrapping_add(1);
+        *p = (*p).wrapping_add(1);
         *p.add(1) = (*p.add(1)).wrapping_add(v);
         if v < *p.add(2) {
             *p.add(2) = v;
@@ -185,7 +185,7 @@ unsafe extern "C" fn radix_shape_merge(
     unsafe {
         let dp = (*dst).agg_raw.as_mut_ptr().cast::<i64>();
         let sp = (*src).agg_raw.as_ptr().cast::<i64>();
-        *dp.add(0) = (*dp.add(0)).wrapping_add(*sp.add(0));
+        *dp = (*dp).wrapping_add(*sp);
         *dp.add(1) = (*dp.add(1)).wrapping_add(*sp.add(1));
         if *sp.add(2) < *dp.add(2) {
             *dp.add(2) = *sp.add(2);

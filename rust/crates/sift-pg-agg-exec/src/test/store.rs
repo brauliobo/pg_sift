@@ -289,7 +289,7 @@ pub fn run_store_rows(
                 let blk = (tag >> 16) as u32;
                 let off = (tag & 0xFFFF) as u16;
                 let tp = tid_p.cast::<u16>();
-                *tp.add(0) = (blk >> 16) as u16;
+                *tp = (blk >> 16) as u16;
                 *tp.add(1) = (blk & 0xFFFF) as u16;
                 *tp.add(2) = off;
                 let mut row_strs: Vec<Option<String>> = Vec::with_capacity(want.len());

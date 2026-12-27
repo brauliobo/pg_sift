@@ -1,5 +1,5 @@
 use crate::abi::spec::CSiftAggSpec;
-use crate::common::opt_slice;
+use crate::common::{opt_slice, spec_calls, spec_nvec};
 use crate::host::{sift_agg_pgexpr_item, sift_agg_vec_col};
 use crate::par::wordsink::SAGG_SRC_ATTR;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
@@ -19,15 +19,6 @@ unsafe fn sift_agg_pgexpr_sourceless(s: *const CSiftAggSpec, d: *const CSiftAggD
 }
 unsafe extern "C" {
     fn sift_pg_qual_var_count(indexqual: *mut c_void, vqual: *mut c_void) -> c_int;
-}
-#[inline]
-unsafe fn spec_nvec(s: &CSiftAggSpec) -> c_int {
-    let mut at = 2 * s.naggs;
-    let aggs = unsafe { opt_slice(s.agg, s.naggs.max(0) as usize) };
-    for a in aggs {
-        at += a.nxcols;
-    }
-    at + s.nfcols
 }
 fn push_batch_col(bc: &mut BatchColSet, s: &CSiftAggSpec, mut c: CSiftAggCol) {
     if c.src == SAGG_SRC_DIM {
@@ -138,7 +129,7 @@ pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
                 return false;
             }
         }
-        let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
+        let aggs = spec_calls(spec);
         for a in aggs {
             let arg_ok = open_scan_col_ok(
                 a.arg.attno,

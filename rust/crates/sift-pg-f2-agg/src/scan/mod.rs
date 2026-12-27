@@ -6,6 +6,7 @@ pub mod fetch_part;
 pub mod fill;
 pub mod frontier;
 pub mod frontier_pin;
+pub(crate) mod layout;
 pub mod ord_cursor;
 pub mod ord_emit;
 pub mod ord_exec;

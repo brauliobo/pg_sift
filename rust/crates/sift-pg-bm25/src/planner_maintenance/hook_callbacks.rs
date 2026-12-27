@@ -135,7 +135,7 @@ pub unsafe extern "C" fn bm25_heap_check_tramp_rs(
     crate::index_access::pg_call(ptr::null_mut(), || {
         pg_try(|| unsafe {
             let fields = state.cast::<*mut c_void>();
-            let keys = *fields.add(0);
+            let keys = *fields;
             let rowcx = *fields.add(1);
             let rs_ctx = *fields.add(2);
             crate::dispatch::pg_mcxt_reset(rowcx.cast());

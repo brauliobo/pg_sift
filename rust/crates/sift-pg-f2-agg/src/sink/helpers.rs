@@ -1,7 +1,4 @@
-use crate::leaf::pg::{
-    CSiftPlanPartList, OFF_PLAN_NPARTITIONS, cd_patch_iter_empty, cd_patch_next, key_row_present,
-    rd_off,
-};
+use crate::leaf::pg::{CSiftPlanPartList, cd_patch_iter_empty, cd_patch_next, key_row_present};
 use crate::sink::slice::{
     OFF_E, OFF_ENT, OFF_GM, OFF_GV, OFF_LIST, OFF_N, OFF_PI, OFF_PLAN, OFF_POISON,
     SIFT_CDCOL_GROUP_REPLACE, pull_field, pull_spec,
@@ -103,18 +100,21 @@ pub(crate) unsafe fn child_can_dict(p: *const c_void, leaf: c_int) -> bool {
         return false;
     }
     let gv = unsafe { p.byte_add(OFF_GV) };
-    let hdr = unsafe { rd_off::<*const c_void>(gv, crate::leaf::pg::OFF_GV_HDR) };
+    let hdr = unsafe { (*gv.cast::<sift_pg_col::host::types::CGranuleView>()).hdr };
     if hdr.is_null() {
         return false;
     }
-    let nchunks = unsafe { rd_off::<u16>(hdr, crate::leaf::pg::OFF_GHDR_NCHUNKS) };
+    let nchunks = unsafe { (*hdr).nchunks };
     if (leaf + 1) as u16 >= nchunks {
         return false;
     }
-    let flags_off = crate::leaf::pg::OFF_GHDR_CHUNKS
-        + ((leaf + 1) as usize) * crate::leaf::pg::CHUNK_REF_SIZE
-        + crate::leaf::pg::OFF_CREF_FLAGS;
-    let flags = unsafe { rd_off::<u16>(hdr, flags_off) };
+    let flags = unsafe {
+        (*hdr
+            .add(1)
+            .cast::<sift_pg_base::abi::sift_types::SiftChunkRef>()
+            .add((leaf + 1) as usize))
+        .flags
+    };
     if (flags & crate::leaf::pg::SIFT_CHUNK_HAS_OVERFLOW) != 0 {
         return false;
     }
@@ -147,7 +147,7 @@ pub(crate) unsafe fn advance_entry_check(p: *const c_void) -> bool {
     unsafe {
         let ent = pull_field::<c_int>(p, OFF_ENT);
         let plan = { pull_field::<*const c_void>(p, OFF_PLAN) };
-        let nparts = rd_off::<c_int>(plan, OFF_PLAN_NPARTITIONS);
+        let nparts = (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).npartitions;
         ent < nparts
     }
 }

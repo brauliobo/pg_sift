@@ -1,12 +1,14 @@
 use crate::leaf::pg::{CF2Batch, CSiftStoreScanOpts};
 use crate::leaf::pg_req::{
     SiftF2AsPgReq, cbs_main, cbs_main2, f2_cur_mcxt, f2_op_err, f2_rel_close, f2_rel_fields,
-    ptr_off_mut, rd_off, sift_f2as_consume, sift_f2as_filter_action, sift_f2as_recheck,
-    sift_f2as_slot_attr, sift_f2as_stat_add, wr_off,
+    sift_f2as_consume, sift_f2as_filter_action, sift_f2as_recheck, sift_f2as_slot_attr,
+    sift_f2as_stat_add,
 };
 use crate::preagg::filter::zone::sift_agg_filter_pred_zone_leaf;
 use crate::scan::fetch_part::sift_f2_scan_set_bound;
+use crate::scan::fill::CAggScan;
 use crate::scan::fill::scan::sift_f2_agg_rows_bound_leaf;
+use crate::scan::layout::{IndexScanPrefix, ScanState};
 use crate::scan::zones::CSiftColPrune;
 use crate::source::pred::CColView;
 use crate::stats::colstat::sift_agg_vis_ask_index;
@@ -16,6 +18,7 @@ use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::group_filter_derive::sift_agg_group_set_filter_all_true;
 use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
+use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseCohort;
 use sift_pg_f2_storage::storage::abi::base::{CColDef, CColPred};
 use sift_pg_f2_storage::storage::abi::structs::{
     CSiftColSchema, CSiftF2Rel, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartTailView,
@@ -42,7 +45,7 @@ unsafe fn sift_agg_par_window(par: *mut c_void) -> *mut c_void {
 /* ---- AggRead / AggTableArms / AggScanArms / Frontier / Prefetch leaves ---- */
 pub unsafe fn sift_f2as_pg_rel_open_pair(
     indexoid: u32,
-    idx_out: &mut *mut c_void,
+    idx_out: &mut *mut HostRel,
     heap_out: &mut *mut HostRel,
     err: *mut SiftErrBuf,
 ) {
@@ -51,9 +54,9 @@ pub unsafe fn sift_f2as_pg_rel_open_pair(
         if f2_op_err(2, &mut r, err) != SiftStatus::Ok {
             return;
         }
-        let idx = r.p[0];
+        let idx = r.p[0].cast();
         *idx_out = idx;
-        let (_, ir) = f2_rel_fields(idx.cast(), false, err);
+        let (_, ir) = f2_rel_fields(idx, false, err);
         let mut hr = SiftF2AsPgReq::sub(0).i(1, 1).i(2, 2).u(0, ir.u32s[1]);
         if f2_op_err(2, &mut hr, err) == SiftStatus::Ok {
             *heap_out = hr.p[0].cast();
@@ -86,7 +89,8 @@ pub unsafe fn sift_f2as_pg_vet_begin(
     unsafe {
         let mut r = SiftF2AsPgReq::sub(0).ptrs((vet, heap, snap, stats));
         if f2_op_err(10, &mut r, err) == SiftStatus::Ok && !fence_ctx.is_null() {
-            let idx: *mut HostRel = rd_off(fence_ctx, 8); // F2AggCtx.index
+            let idx: *mut HostRel =
+                (*fence_ctx.cast::<crate::scan::batch::bridge::CF2AggCtx>()).index; // F2AggCtx.index
             let cbs2 = cbs_main2();
             sift_agg_vis_ask_index(vet, idx);
             sift_agg_vet_fence(vet.cast(), *(&raw const cbs2[0]).cast(), fence_ctx);
@@ -129,7 +133,10 @@ pub unsafe fn sift_f2as_pg_vet_fetch(
         if f2_op_err(10, &mut r, err) != SiftStatus::Ok || !r.b[0] {
             return false;
         }
-        let slot: *mut sift_abi::HostSlot = rd_off(vet, 24); // SiftAggVet.slot
+        let slot: *mut sift_abi::HostSlot = (*vet
+            .cast::<sift_pg_agg_exec::scan::vet::CSiftAggVet>())
+        .slot
+        .cast(); // SiftAggVet.slot
         for i in 0..n.max(0) as usize {
             let mut sr = SiftF2AsPgReq::default()
                 .p(0, slot)
@@ -175,8 +182,8 @@ pub unsafe fn sift_f2as_pg_agg_scan_setup(
 }
 pub unsafe fn sift_f2as_pg_agg_scan_end(s: *mut c_void, star: *mut c_void, err: *mut SiftErrBuf) {
     unsafe {
-        let pipe: *mut c_void = rd_off(s, 5264);
-        let preagg: *mut c_void = rd_off(s, 240);
+        let scan = s.cast::<CAggScan>();
+        let (pipe, preagg) = ((*scan).pipe, (*scan).preagg);
         if !pipe.is_null() && !star.is_null() {
             let mut r = SiftF2AsPgReq::sub(14).ptrs((star, pipe));
             let _ = f2_op_err(11, &mut r, err);
@@ -243,34 +250,9 @@ pub unsafe fn sift_f2as_pg_agg_scan_set_bound(
     unsafe { sift_f2_scan_set_bound(scan, sl, b.cast()) };
 }
 pub unsafe fn sift_f2as_pg_agg_spec_distinct(spec: *const c_void) -> bool {
-    unsafe {
-        let naggs: c_int = rd_off(spec, 120);
-        let agg: *const c_void = rd_off(spec, 128);
-        if agg.is_null() {
-            return false;
-        }
-        for j in 0..naggs.max(0) as usize {
-            let kind: c_int = rd_off(agg, j * 424);
-            if kind == 6 {
-                return true;
-            }
-        }
-        false
-    }
-}
-pub unsafe fn sift_f2as_pg_agg_spec_fvec(spec: *const c_void) -> c_int {
-    unsafe {
-        let naggs: c_int = rd_off(spec, 120);
-        let agg: *const c_void = rd_off(spec, 128);
-        let mut at = 2 * naggs;
-        if !agg.is_null() {
-            for j in 0..naggs.max(0) as usize {
-                let nx: c_int = rd_off(agg, j * 424 + 92);
-                at += nx;
-            }
-        }
-        at
-    }
+    unsafe { sift_pg_agg_exec::common::spec_calls(&*spec.cast()) }
+        .iter()
+        .any(|call| call.kind == sift_abi::agg::SAGG_COUNT_DISTINCT)
 }
 pub unsafe fn sift_f2as_pg_agg_scope_router(
     spec: *const c_void,
@@ -299,10 +281,9 @@ pub unsafe fn sift_f2as_pg_agg_preagg_setup(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
-        let spec: *mut c_void = rd_off(s, 0);
-        let group: *mut c_void = rd_off(s, 8);
-        let stats: *mut c_void = rd_off(s, 48);
-        let router: *mut c_void = rd_off(s, 5368);
+        let scan = &*s.cast::<CAggScan>();
+        let spec = scan.spec.cast_mut();
+        let (group, stats, router) = (scan.group, scan.stats, scan.router.cast_mut());
         let mut r = SiftF2AsPgReq::sub(15).ptrs((spec, group, first.cast_mut(), stats));
         if f2_op_err(11, &mut r, err) != SiftStatus::Ok {
             return ptr::null_mut();
@@ -318,7 +299,7 @@ pub unsafe fn sift_f2as_pg_agg_preagg_setup(
                 return ptr::null_mut();
             }
         }
-        if cover && (star.is_null() || { sift_agg_preagg_star_ok(spec) }) {
+        if cover && (star.is_null() || sift_agg_preagg_star_ok(spec.cast())) {
             let mut cr = SiftF2AsPgReq::sub(19).i(1, npreds).i(2, *nskip_io).ptrs((
                 pa,
                 rel,
@@ -329,8 +310,10 @@ pub unsafe fn sift_f2as_pg_agg_preagg_setup(
                 skip_io,
             ));
             if f2_op_err(11, &mut cr, err) == SiftStatus::Ok {
-                *nskip_io = cr.i32s[2];
-                *plan_out = cr.p[7];
+                {
+                    *nskip_io = cr.i32s[2];
+                    *plan_out = cr.p[7];
+                }
             }
         }
         pa
@@ -345,22 +328,26 @@ pub unsafe fn sift_f2as_pg_agg_par_attach(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
+        let scan = s.cast::<CAggScan>();
+        let fields = &*scan;
         let mut r = SiftF2AsPgReq::sub(0).ptrs((
-            rd_off::<*mut c_void>(s, 0),
-            rd_off::<*mut c_void>(s, 8),
-            rd_off::<*mut c_void>(s, 16),
-            rd_off::<*mut c_void>(s, 48),
+            fields.spec.cast_mut(),
+            fields.group,
+            fields.rows,
+            fields.stats,
             first.cast_mut(),
             rel,
             snap,
         ));
         if f2_op_err(12, &mut r, err) == SiftStatus::Ok {
             let par = r.p[7];
-            wr_off(s, 5944, par);
+            (*scan).par = par;
             if !par.is_null() {
                 let cbs = cbs_main();
-                o.pinwin = sift_agg_par_window(par);
-                o.pinwin_done = cbs[9]; // f2as_table_par_done
+                {
+                    o.pinwin = sift_agg_par_window(par);
+                    o.pinwin_done = cbs[9]; // f2as_table_par_done
+                }
             }
         }
     }
@@ -405,8 +392,8 @@ pub unsafe fn sift_f2as_pg_agg_fold_batch_begin(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let vet = ptr_off_mut(s, 56);
-        sift_agg_vet_fence(vet.cast(), *(&raw const vt).cast(), va);
+        let vet = &raw mut (*s.cast::<CAggScan>()).vet;
+        sift_agg_vet_fence(vet, *(&raw const vt).cast(), va);
         let mut r = SiftF2AsPgReq::sub(5).p(0, s);
         let _ = f2_op_err(11, &mut r, err);
     }
@@ -475,16 +462,16 @@ pub unsafe fn sift_f2as_pg_agg_arms_batch_ctrl(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let group: *mut c_void = rd_off(s, 8);
-        let pipe: *mut c_void = rd_off(s, 5264);
-        let emit: *mut c_void = rd_off(s, 24);
+        let scan = s.cast::<CAggScan>();
+        let group = (*scan).group;
+        let grouped = !group.is_null() && (*scan).pipe.is_null() && (*scan).emit.is_none();
         if begin {
             let mut r = SiftF2AsPgReq::sub(5).ptrs((s, b.cast_mut()));
             if f2_op_err(11, &mut r, err) != SiftStatus::Ok {
                 return;
             }
-            if !group.is_null() && pipe.is_null() && emit.is_null() {
-                let mask: u64 = rd_off(s, 5480);
+            if grouped {
+                let mask = (*scan).batch_filter_all_true;
                 sift_agg_group_set_filter_all_true(group, mask);
             }
             if !vis_out.is_null() {
@@ -494,11 +481,13 @@ pub unsafe fn sift_f2as_pg_agg_arms_batch_ctrl(
                 }
             }
         } else {
-            if !group.is_null() && pipe.is_null() && emit.is_null() {
+            if grouped {
                 sift_agg_group_set_filter_all_true(group, 0);
             }
-            wr_off(s, 5480, 0u64);
-            wr_off(s, 5488, ptr::null_mut::<c_void>());
+            {
+                (*scan).batch_filter_all_true = 0;
+                (*scan).cur_batch = ptr::null();
+            }
         }
     }
 }
@@ -589,10 +578,13 @@ pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
     arms_ctx: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
+    let agg_scan = lead.cast::<CAggScan>();
+    let agg_fuse_cohort = cohort.cast::<CSiftAggFuseCohort>();
     unsafe {
-        let vet = ptr_off_mut(lead, 56);
-        let vis = ptr_off_mut(lead, 5088);
-        let stats: *mut c_void = rd_off(lead, 48);
+        let state = agg_scan;
+        let vet = (&raw mut (*state).vet).cast::<c_void>();
+        let vis = (&raw mut (*state).vis).cast::<c_void>();
+        let stats: *mut c_void = (*agg_scan).stats.cast();
         sift_f2as_pg_vet_begin(vet, heap, snap, stats, ptr::null_mut(), err);
         if crate::common::err_failed(err) {
             return;
@@ -610,11 +602,12 @@ pub unsafe fn sift_f2as_pg_agg_arms_scan_run(
         if f2_op_err(9, &mut rr, err) != SiftStatus::Ok {
             return;
         }
-        let same_keys: bool = rd_off(cohort, 4);
-        let uk_n: i32 = rd_off(cohort, 8);
+        let same_keys: bool = (*agg_fuse_cohort).same_keys;
+        let uk_n: i32 = (*agg_fuse_cohort).union_keys.n;
         if !same_keys && uk_n > 0 {
-            let opaque: *mut c_void = rd_off(scan, 56);
-            wr_off(opaque, 1992, ptr_off_mut(cohort, 8));
+            let opaque: *mut c_void = (*scan.cast::<IndexScanPrefix>()).opaque;
+            (*opaque.cast::<ScanState>()).union_keys =
+                (&raw const (*agg_fuse_cohort).union_keys).cast();
         }
         let cbs2 = cbs_main2();
         let cbs1 = cbs_main();
@@ -700,9 +693,10 @@ pub unsafe fn sift_f2as_pg_call_f2_sink(
     b: *const CF2Batch,
     err: *mut SiftErrBuf,
 ) {
+    let scan_state = s.cast::<ScanState>();
     unsafe {
-        let sink: *mut c_void = rd_off(s, 8);
-        let arg: *mut c_void = rd_off(s, 16);
+        let sink: *mut c_void = (*scan_state).sink.cast_mut();
+        let arg: *mut c_void = (*scan_state).sink_arg;
         let mut r = SiftF2AsPgReq::default()
             .p(0, sink)
             .p(1, arg)

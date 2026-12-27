@@ -129,7 +129,7 @@ pub(super) unsafe fn build_summary_parts(
                 let input = GetMemoryChunkSpace(scan.input.cast());
                 let leader = input + sift_pg_mcxt_allocated(sift_host_current_mcxt()) as usize;
                 let retained = input
-                    + GetMemoryChunkSpace(scan.stats.cast())
+                    + GetMemoryChunkSpace(scan.stats)
                     + sift_pg_mcxt_allocated(scan.cx) as usize;
                 debug1_str(&format!("scope summary samples={}", scan.samples));
                 debug1_str(&format!(

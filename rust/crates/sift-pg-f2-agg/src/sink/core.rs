@@ -19,8 +19,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::{HostMemCtx, HostRel};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::SIFT_CELL_INT;
 use sift_pg_agg_exec::{CSiftVec, SVEC_STRVIEW};
 use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
@@ -271,7 +270,7 @@ pub unsafe extern "C" fn sift_r3_rs_pull_unit(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pull_unit_impl(p, ref_p, first, n, err) };
+    unsafe { pull_unit_impl(p, &*ref_p.cast(), first, n, err) };
     err_status(err)
 }
 unsafe fn poison_granule(p: *mut c_void) {

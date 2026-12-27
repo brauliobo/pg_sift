@@ -9,7 +9,7 @@ use crate::scope::store::pg::part_manifest::{sift_pg_part_blocks, sift_pg_part_o
 use crate::scope::store::pg::{host_try_copy, sift_scope_am_pairs};
 use crate::scope::store::prebuilt_lineage::CSiftLineageLog;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use crate::scope::store::types::{CGenMap, CSiftPart};
+use crate::scope::store::types::CGenMap;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -377,7 +377,7 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
                     err,
                 )
             );
-            if !(*(part.cast::<CSiftPart>())).is_packed {
+            if !(*(part)).is_packed {
                 return sift_pg_part_blocks(part, nblocks_out, blocks_out, err);
             }
         }

@@ -498,7 +498,7 @@ pub(crate) unsafe fn flush_part_rust(
                         ip_posid: off,
                     },
                     xmin: *rb.xmin.add(r),
-                    _pad: 0,
+                    flags: 0,
                 });
             }
             let b: CL0Bounds = pr.l0_bounds;

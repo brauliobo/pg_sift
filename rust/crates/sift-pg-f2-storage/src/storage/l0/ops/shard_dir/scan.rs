@@ -1,4 +1,5 @@
 use super::*;
+use sift_f2_l0::l0_wire::L0SlabPageHeader;
 pub(crate) fn l0_scan_impl(
     io: *const CL0PageIO,
     anchor: u32,
@@ -6,7 +7,8 @@ pub(crate) fn l0_scan_impl(
     follow_draining: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (mut walked, mut blk) = (0u32, anchor);
+        let mut walked = 0u32;
+        let mut blk = anchor;
         let mut eb = SiftErrBuf::zeroed();
         while blk != INVALID_BLOCK_NUMBER {
             let mut pg = ptr::null();
@@ -26,11 +28,8 @@ pub(crate) fn l0_scan_impl(
                 }
                 return Ok(());
             }
-            let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
-            let d = ptr::read_unaligned(
-                sl.add(SIZEOF_L0_SLAB_HDR as usize)
-                    .cast::<CL0ShardDirData>(),
-            );
+            let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
+            let d = ptr::read_unaligned(sl.add(1).cast::<CL0ShardDirData>());
             if v.page.is_some() {
                 let rc = sift_r3_l0s_visit_page_try(v, blk, pg, &mut eb);
                 if rc != SiftStatus::Ok {
@@ -92,10 +91,8 @@ pub(crate) fn l0_scan_impl(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_l0_page_is_dir(pg: *const c_char) -> bool {
-    unsafe {
-        let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
-        (*sl.add(4).cast::<u16>() & SIFT_L0_SLAB_SHARD_DIR) != 0
-    }
+    let sl = unsafe { sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>() };
+    (unsafe { (*sl).flags } & SIFT_L0_SLAB_SHARD_DIR) != 0
 }
 pub unsafe fn sift_l0_shm_unload(shm: *mut CL0ShardShm) {
     fence(Ordering::SeqCst);
@@ -272,7 +269,10 @@ pub unsafe fn sift_r3_l0_dir_promote(
             return Err(err_from_buf(rc, &eb));
         }
         let mut d = CL0ShardDirData::default();
-        let (mut min_xid, mut href, mut blk, mut steps) = (floor, false, cold_tail, 0u32);
+        let mut min_xid = floor;
+        let mut href = false;
+        let mut blk = cold_tail;
+        let mut steps = 0u32;
         while blk != INVALID_BLOCK_NUMBER {
             if steps >= SIFT_L0_HEAPREF_HARD_PAGES {
                 return Err(corrupt_err(format!(
@@ -283,13 +283,13 @@ pub unsafe fn sift_r3_l0_dir_promote(
                 sift_r3_l0h_io_rdlock_try(io, blk, SIFT_PT_L0_SLAB, output, eb)
             })?;
             let (flags, prev, cpages, crows, smn) = {
-                let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
+                let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
                 (
-                    *sl.add(4).cast::<u16>(),
-                    *sl.add(12).cast::<u32>(),
-                    *sl.add(18).cast::<u16>(),
-                    *sl.add(20).cast::<u32>(),
-                    *sl.add(24).cast::<u64>(),
+                    (*sl).flags,
+                    (*sl).link_blk,
+                    (*sl).chain_pages,
+                    (*sl).chain_rows,
+                    (*sl).min_xid,
                 )
             };
             sift_r3_l0h_io_rdunlock(io, blk);

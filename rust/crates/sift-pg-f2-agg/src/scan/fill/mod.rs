@@ -672,7 +672,9 @@ pub(crate) unsafe fn fill_one_col_impl(
             let buf = ensure_col_buf(s, c, err);
             return_on_error!(err);
             cr.vec.data = buf;
-            let _ = sift_r3_rs_f2_agg_fill_datum(c.cast(), views, off, n, sr.batch_cx, mask, err);
+            let head = &*views.add(cr.leaf as usize);
+            let words = opt_slice(mask, nu.div_ceil(64));
+            let _ = sift_r3_rs_f2_agg_fill_datum(cr, head, off, n, sr.batch_cx, words, err);
         } else {
             let rows = if cr.jmember > 0 {
                 let buf = ensure_col_buf(s, c, err);
