@@ -1,9 +1,7 @@
 //! Shared thin PostgreSQL C-API leaf primitives (`src/host_pg/col_pg_prim.c` + `primitives.c`).
 
 use core::ffi::{c_char, c_int, c_void};
-pub use sift_pg_core::{
-    pg::externs::sift_host_pg_mcxt_delete, pg::externs::sift_host_pg_mcxt_reset,
-};
+pub use sift_pg_core::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
@@ -445,4 +443,10 @@ pub unsafe fn register_box_drop<T>(
         unsafe { drop(Box::from_raw(raw)) };
     }
     res.map(|()| slot)
+}
+
+pub(crate) unsafe fn init_srf(fcinfo: *mut c_void) -> Result<*mut c_void, sift_host::SiftError> {
+    let mut rsi = core::ptr::null_mut();
+    crate::guard::host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+    Ok(rsi)
 }

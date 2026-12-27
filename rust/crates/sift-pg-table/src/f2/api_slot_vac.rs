@@ -6,11 +6,11 @@ use core::ptr;
 
 use sift_abi::ffi::CItemPointerData;
 
-use crate::common::{rs_out, rs_void};
+use crate::common::rs_void;
 use crate::f2::api_dml_scan::item_ptr_bound_pack;
 use sift_pg_core::sys::common::CFullTransactionId;
 
-use crate::pg_leaf::slot_fetch::fetch_rel as sift_pg_tbl_fetch_rel;
+use crate::pg_leaf::slot_fetch::fetch_rel;
 
 /* ---- lazy TupleTableSlot ---- */
 
@@ -29,9 +29,9 @@ pub unsafe extern "C" fn sift_f2_slot_patch_datum(
 ) -> usize {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(ptr::null_mut(), 0usize, |out, eb| {
+        crate::common::tbl_pg_out(ptr::null_mut(), 0usize, |out| {
             crate::f2::slot_fetch::sift_rs_f2_slot_patch_datum(
-                store, att, kind, scale, patch, cx, out, eb,
+                store, att, kind, scale, patch, cx, out,
             )
         })
     }
@@ -49,8 +49,8 @@ pub unsafe extern "C" fn sift_f2_slot_getattr_single(
 ) -> usize {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(ptr::null_mut(), 0usize, |out, eb| {
-            crate::f2::slot_fetch::sift_rs_f2_slot_getattr_single(slot, attnum, isnull, out, eb)
+        crate::common::tbl_pg_out(ptr::null_mut(), 0usize, |out| {
+            crate::pg_leaf::slot_fetch::sl_getattr_single_try(slot, attnum, isnull, out)
         })
     }
 }
@@ -65,8 +65,8 @@ pub unsafe extern "C" fn sift_f2_slot_getattr_single(
 pub unsafe extern "C" fn sift_tbl_f2_index_fetch_begin_rs(rel: *mut c_void) -> *mut c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(rel, ptr::null_mut(), |out, eb| {
-            crate::f2::slot_fetch::sift_rs_tbl_f2_index_fetch_begin(rel, out, eb)
+        crate::common::tbl_pg_out(rel, ptr::null_mut(), |out| {
+            crate::pg_leaf::slot_fetch::ft_index_begin_try(rel, out)
         })
     }
 }
@@ -79,10 +79,8 @@ pub unsafe extern "C" fn sift_tbl_f2_index_fetch_begin_rs(rel: *mut c_void) -> *
 pub unsafe extern "C" fn sift_tbl_f2_index_fetch_reset(data: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        let rel = sift_pg_tbl_fetch_rel(data);
-        rs_void(rel, |eb| {
-            crate::f2::slot_fetch::sift_rs_tbl_f2_index_fetch_reset(data, eb)
-        })
+        let rel = fetch_rel(data);
+        crate::common::tbl_pg_void(rel, || crate::pg_leaf::slot_fetch::ft_index_reset_try(data))
     }
 }
 
@@ -94,10 +92,8 @@ pub unsafe extern "C" fn sift_tbl_f2_index_fetch_reset(data: *mut c_void) {
 pub unsafe extern "C" fn sift_tbl_f2_index_fetch_end(data: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        let rel = sift_pg_tbl_fetch_rel(data);
-        rs_void(rel, |eb| {
-            crate::f2::slot_fetch::sift_rs_tbl_f2_index_fetch_end(data, eb)
-        })
+        let rel = fetch_rel(data);
+        crate::common::tbl_pg_void(rel, || crate::pg_leaf::slot_fetch::ft_index_end_try(data))
     }
 }
 
@@ -114,11 +110,9 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_filter_page(
 ) -> c_int {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        let rel = sift_pg_tbl_fetch_rel(data);
-        rs_out(rel, 0, |out, eb| {
-            crate::f2::slot_fetch::sift_rs_tbl_f2_fetch_filter_page(
-                data, snap, vblock, offmask, out, eb,
-            )
+        let rel = fetch_rel(data);
+        crate::common::tbl_pg_out(rel, 0, |out| {
+            crate::pg_leaf::slot_fetch::ft_filter_page_try(data, snap, vblock, offmask, out)
         })
     }
 }
@@ -138,11 +132,11 @@ pub unsafe extern "C" fn sift_tbl_f2_index_fetch_tuple(
 ) -> bool {
     // SAFETY: packs TID and invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        let rel = sift_pg_tbl_fetch_rel(scan);
+        let rel = fetch_rel(scan);
         let packed = item_ptr_bound_pack(*tid);
-        rs_out(rel, false, |out, eb| {
+        crate::common::tbl_pg_out(rel, false, |out| {
             crate::f2::slot_fetch::sift_rs_tbl_f2_index_fetch_tuple(
-                scan, packed, snap, slot, call_again, all_dead, out, eb,
+                scan, packed, snap, slot, call_again, all_dead, out,
             )
         })
     }
@@ -159,10 +153,10 @@ pub unsafe extern "C" fn sift_tbl_f2_fetch_order(
 ) -> u64 {
     // SAFETY: packs TID and invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        let rel = sift_pg_tbl_fetch_rel(scan);
+        let rel = fetch_rel(scan);
         let packed = item_ptr_bound_pack(*tid);
-        rs_out(rel, 0u64, |out, eb| {
-            crate::f2::slot_fetch::sift_rs_tbl_f2_fetch_order(scan, packed, out, eb)
+        crate::common::tbl_pg_out(rel, 0u64, |out| {
+            crate::pg_leaf::slot_fetch::ft_fetch_order_try(scan, packed, out)
         })
     }
 }
@@ -179,8 +173,8 @@ pub unsafe fn sift_tbl_f2_store_locked_row(
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(rel, false, |out, eb| {
-            crate::f2::slot_fetch::sift_rs_tbl_f2_store_locked_row(rel, store, loc, slot, out, eb)
+        crate::common::tbl_pg_out(rel, false, |out| {
+            crate::f2::slot_fetch::sift_rs_tbl_f2_store_locked_row(rel, store, loc, slot, out)
         })
     }
 }
@@ -230,8 +224,8 @@ pub unsafe extern "C" fn sift_tbl_f2_vacuum_dead_tids(
 ) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_void(ptr::null_mut(), |eb| {
-            crate::f2::vacuum::sift_rs_tbl_f2_vacuum_dead_tids(vc, tids, ntids, eb)
+        crate::common::tbl_pg_void(ptr::null_mut(), || {
+            crate::pg_leaf::vac::vac_dead_tids_try(vc, tids, ntids)
         })
     }
 }
@@ -286,8 +280,8 @@ pub unsafe extern "C" fn sift_vac_stage_run_c(
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(rel, false, |out, eb| {
-            crate::f2::vacuum::sift_rs_vac_stage_run(ctx, left, plan, deferred, out, eb)
+        crate::common::tbl_pg_out(rel, false, |out| {
+            crate::f2::vacuum::sift_rs_vac_stage_run(ctx, left, plan, deferred, out)
         })
     }
 }
@@ -304,8 +298,8 @@ pub unsafe extern "C" fn sift_vac_settle_run_c(
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(rel, false, |out, eb| {
-            crate::f2::vacuum::sift_rs_vac_settle_run(ctx, keep_dead, left, out, eb)
+        crate::common::tbl_pg_out(rel, false, |out| {
+            crate::f2::vacuum::sift_rs_vac_settle_run(ctx, keep_dead, left, out)
         })
     }
 }
@@ -316,11 +310,7 @@ pub unsafe extern "C" fn sift_vac_settle_run_c(
 /// `rel` and `ctx` must be valid pointers.
 pub unsafe extern "C" fn sift_tbl_f2_vacuum_run_c(rel: *mut c_void, ctx: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_void(rel, |eb| {
-            crate::f2::vacuum::sift_rs_tbl_f2_vacuum_run(ctx, eb)
-        })
-    }
+    unsafe { crate::common::tbl_pg_void(rel, || crate::f2::vacuum::sift_rs_tbl_f2_vacuum_run(ctx)) }
 }
 
 /// Direct C-ABI runner for `sift_vac_runs_finish`.
@@ -339,9 +329,9 @@ pub unsafe fn sift_vac_runs_finish_rs(
 ) -> *mut c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(ptr::null_mut(), ptr::null_mut(), |out, eb| {
+        crate::common::tbl_pg_out(ptr::null_mut(), ptr::null_mut(), |out| {
             crate::f2::vac_dml_scan::sift_rs_f2_vac_runs_finish(
-                pool, file0, file1, runs_n, by_key, mixed, item_size, out, eb,
+                pool, file0, file1, runs_n, by_key, mixed, item_size, out,
             )
         })
     }

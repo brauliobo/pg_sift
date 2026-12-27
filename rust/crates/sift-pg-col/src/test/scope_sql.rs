@@ -7,28 +7,22 @@ use core::ptr;
 use sift_host::SiftError;
 
 use crate::guard::host_try;
-use crate::host::f1::sift_cwbuf_key_reads_reset;
-use crate::host::f1::sift_rs_test_scope_price_sql;
-use crate::{
-    host::f1::sift_rs_test_wbuf_append, host::f1::sift_rs_test_wbuf_batches,
-    host::f1::sift_rs_test_wbuf_delete, host::f1::sift_rs_test_wbuf_inspect,
-    host::f1::sift_rs_test_wbuf_keyed, host::f1::sift_rs_test_wbuf_rows,
-    host::f1::sift_rs_test_wbuf_set_small, host::f1::sift_rs_test_wbuf_special,
+use crate::host::f1::{
+    sift_cwbuf_key_reads_reset, sift_rs_test_scope_price_sql, sift_rs_test_wbuf_append,
+    sift_rs_test_wbuf_batches, sift_rs_test_wbuf_delete, sift_rs_test_wbuf_inspect,
+    sift_rs_test_wbuf_keyed, sift_rs_test_wbuf_rows, sift_rs_test_wbuf_set_small,
+    sift_rs_test_wbuf_special,
 };
-use crate::{
-    pg_prim::CpgCall, pg_prim::sift_cpg_arg_bool, pg_prim::sift_cpg_arg_i32,
-    pg_prim::sift_cpg_arg_i64, pg_prim::sift_cpg_arg_isnull, pg_prim::sift_cpg_arg_oid,
-    pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_palloc, pg_prim::sift_cpg_srf_init,
+use crate::pg_prim::{
+    CpgCall, sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull,
+    sift_cpg_arg_oid, sift_cpg_mcxt_current, sift_cpg_palloc,
 };
-use crate::{
-    test::scope_sql_exec::dispatch_scope_test, test::scope_sql_exec::dispatch_tomb_conn_test,
-    test::scope_sql_exec::dispatch_wbuf_misc_test, test::scope_sql_exec::dispatch_wbuf_prepare,
-    test::scope_sql_exec::lock_maint_for_wbuf_del,
-    test::scope_sql_exec::unlock_maint_after_wbuf_del,
+use crate::test::scope_sql_exec::{
+    dispatch_scope_test, dispatch_tomb_conn_test, dispatch_wbuf_misc_test, dispatch_wbuf_prepare,
+    lock_maint_for_wbuf_del, unlock_maint_after_wbuf_del,
 };
-use crate::{
-    test::store_sql::ACCESS_SHARE, test::store_sql::ROW_EXCL, test::store_sql::f1t_close_idx,
-    test::store_sql::f1t_dir_read, test::store_sql::f1t_op, test::store_sql::f1t_open_col,
+use crate::test::store_sql::{
+    ACCESS_SHARE, ROW_EXCL, f1t_close_idx, f1t_dir_read, f1t_op, f1t_open_col,
 };
 
 pub(super) const OP_WBUF_TEST_ENV: i32 = 22;
@@ -122,8 +116,7 @@ pub(super) fn dispatch_scope(
                         })
                     }
                     125..=128 | 136 => {
-                        let mut rsi = ptr::null_mut();
-                        host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+                        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
                         if id == 127 && unsafe { sift_cpg_arg_bool(fcinfo, 4) } {
                             sift_cwbuf_key_reads_reset();
                         }

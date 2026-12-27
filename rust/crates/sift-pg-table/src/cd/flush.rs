@@ -7,8 +7,7 @@ use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-use crate::common::R3_ERR_SERIALIZATION;
-use crate::common::{cstr_str, err_from_buf, raise_pg_err};
+use crate::common::{R3_ERR_SERIALIZATION, cstr_str, err_from_buf, raise_pg_err};
 use crate::ffi_guard;
 use sift_pg_base::c_host::sift_host_check_interrupts;
 
@@ -18,11 +17,8 @@ static REENCODES: AtomicU64 = AtomicU64::new(0);
 static PARTLIST_READS: AtomicU64 = AtomicU64::new(0);
 
 use crate::pg_leaf::cd_maint::{
-    cd_is_serializable as sift_pg_cd_is_serializable,
-    cdf_compact_stage_try as sift_r3_cdf_compact_stage_try,
-    cdf_conflict_in_try as sift_r3_cdf_conflict_in_try,
-    cdf_flush_part_try as sift_r3_cdf_flush_part_try, cdf_item_part_id as sift_r3_cdf_item_part_id,
-    cdf_stage_event_try as sift_r3_cdf_stage_event_try,
+    cd_is_serializable, cdf_compact_stage_try, cdf_conflict_in_try,
+    cdf_flush_part_try as sift_r3_cdf_flush_part_try, cdf_item_part_id, cdf_stage_event_try,
 };
 
 /// Returns and resets `sift_col_delta_reencodes` testing counter.
@@ -51,7 +47,7 @@ unsafe fn regroup_stage_blocks(
             crate::cd::maint::sift_rs_cdf_stage_by_part_blocks(
                 cd.cast(),
                 pressure,
-                sift_pg_cd_is_serializable(),
+                cd_is_serializable(),
                 ord,
                 nlive,
                 pages,
@@ -93,11 +89,11 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
                 unsafe { sift_host_check_interrupts(eb) }
             })?;
             // SAFETY: reads `part_id` of `ord[lo]`.
-            let part_id = unsafe { sift_r3_cdf_item_part_id(cd, ord, lo) };
+            let part_id = unsafe { cdf_item_part_id(cd, ord, lo) };
             let mut hi = lo;
             while hi < nlive {
                 // SAFETY: reads `part_id` of `ord[hi]`.
-                if unsafe { sift_r3_cdf_item_part_id(cd, ord, hi) } != part_id {
+                if unsafe { cdf_item_part_id(cd, ord, hi) } != part_id {
                     break;
                 }
                 hi += 1;
@@ -144,10 +140,7 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
                     None,
                 ));
             }
-            crate::guard::host_try(|eb| {
-                // SAFETY: records SSI conflict on affected pages inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_cdf_conflict_in_try(rel, pages, npages, eb) }
-            })?;
+            unsafe { cdf_conflict_in_try(rel, pages, npages) }?;
             // SAFETY: frees old `ord` before re-grouping.
             unsafe { crate::c_host::sift_host_free(ord.cast()) };
             ord = ptr::null_mut();
@@ -157,14 +150,8 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
             };
             lo = 0;
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: compacts stage and records SSI conflict inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_cdf_compact_stage_try(cd, pressure, eb) }
-        })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: records SSI conflict on final pages inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_cdf_conflict_in_try(rel, pages, npages, eb) }
-        })?;
+        unsafe { cdf_compact_stage_try(cd, pressure) }?;
+        unsafe { cdf_conflict_in_try(rel, pages, npages) }?;
         Ok(())
     })
 }
@@ -182,9 +169,5 @@ pub unsafe extern "C" fn sift_rs_col_delta_stage_event(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: dispatches stage event inside `SIFT_HOST_TRY`.
-    unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_r3_cdf_stage_event_try(rel, st_ptr, ev, sub, parent, eb)
-        })
-    }
+    unsafe { crate::guard::run_ffi(err, || cdf_stage_event_try(rel, st_ptr, ev, sub, parent)) }
 }

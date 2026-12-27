@@ -8,7 +8,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 pub use sift_pg_core::sys::shm::tbl_vac_runs::CStrayRange;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_table_am::vac_order::SIFT_VAC_BOUND_BYTES;
 use sift_table_am::vac_runs_engine::{
@@ -17,9 +16,7 @@ use sift_table_am::vac_runs_engine::{
     vac_runs_finish_engine,
 };
 
-use crate::ffi_guard;
-use sift_pg_base::guard::host_try;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::{host_try, opt_slice, opt_slice_mut};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -314,23 +311,20 @@ pub unsafe fn sift_rs_f2_vac_runs_finish(
     mixed: bool,
     item_size: usize,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut host = PgVacSpoolHost { pool };
-        let stream = VacRunStream {
-            file: [file0 as usize, file1 as usize],
-            runs: runs_n,
-            by_key,
-            last: VacSortKey::default(),
-        };
-        let sp = vac_runs_finish_engine(&mut host, stream, mixed, item_size)?;
-        if !out.is_null() {
-            // SAFETY: caller provides writable `out`.
-            unsafe { *out = sp as *mut c_void };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut host = PgVacSpoolHost { pool };
+    let stream = VacRunStream {
+        file: [file0 as usize, file1 as usize],
+        runs: runs_n,
+        by_key,
+        last: VacSortKey::default(),
+    };
+    let sp = vac_runs_finish_engine(&mut host, stream, mixed, item_size)?;
+    if !out.is_null() {
+        // SAFETY: caller provides writable `out`.
+        unsafe { *out = sp as *mut c_void };
+    }
+    Ok(())
 }
 
 /// Increments a 40-byte big-endian bound key in place (`rw_write_dels` in `dml_pg.c`).

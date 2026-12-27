@@ -1,45 +1,34 @@
 //! C-caller trampolines, AM callbacks, reloption validators, and option accessors
 //! replacing `col_admin.c`, `col_am_ext.c`, `col_am_meta.c`, and `col_am_pg.c`.
 
+use crate::am::relation_access::attribute_info;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use crate::host::table::sift_rs_col_drain_writers;
-use crate::host::table::sift_rs_col_key_cut_strip;
-use crate::pg_prim::CpgCall;
-use crate::{
-    admin::CSiftIxScan, admin::sift_rs_ix_att_pos, admin::sift_rs_ixscan_init,
-    admin::sift_rs_ixscan_next, admin::sift_rs_ixscan_next_slot, admin::sift_rs_ixscan_rescan,
+use crate::admin::{
+    CSiftIxScan, sift_rs_ix_att_pos, sift_rs_ixscan_init, sift_rs_ixscan_next,
+    sift_rs_ixscan_next_slot, sift_rs_ixscan_rescan,
 };
-use crate::{
-    am::relation_access::cm_opt_str_raw, am::relation_access::cm_q,
-    am::relation_access::cm_rel_info,
+use crate::am::relation_access::{cm_opt_str_raw, cm_rel_info};
+use crate::host::agg::{
+    sift_rs_col_is_scope_journal, sift_rs_col_key_cut_auto, sift_rs_col_key_order_auto,
+    sift_rs_col_key_order_auto_pending, sift_rs_col_paths_unresolved,
 };
-use crate::{
-    host::agg::sift_rs_col_is_scope_journal, host::agg::sift_rs_col_key_cut_auto,
-    host::agg::sift_rs_col_key_order_auto, host::agg::sift_rs_col_key_order_auto_pending,
-    host::agg::sift_rs_col_paths_unresolved,
-};
-use crate::{
-    host::table::sift_rs_col_amoptions, host::table::sift_rs_col_option_error,
-    host::table::sift_rs_col_validate_opt, host::table::sift_rs_col_warn_f2_build_relopts,
-    host::table::sift_rs_col_warn_f2_deprecated_relopts,
-};
-use crate::{
-    host::table::sift_rs_col_flush_held, host::table::sift_rs_col_ops_of_major,
-    host::table::sift_rs_col_route_ambeginscan, host::table::sift_rs_col_route_ambuild,
-    host::table::sift_rs_col_route_ambuildempty, host::table::sift_rs_col_route_ambuildphasename,
-    host::table::sift_rs_col_route_ambulkdelete, host::table::sift_rs_col_route_amcanreturn,
-    host::table::sift_rs_col_route_amcostestimate, host::table::sift_rs_col_route_aminsert,
-    host::table::sift_rs_col_route_amvacuumcleanup,
+use crate::host::table::{
+    sift_rs_col_amoptions, sift_rs_col_drain_writers, sift_rs_col_flush_held,
+    sift_rs_col_key_cut_strip, sift_rs_col_ops_of_major, sift_rs_col_option_error,
+    sift_rs_col_route_ambeginscan, sift_rs_col_route_ambuild, sift_rs_col_route_ambuildempty,
+    sift_rs_col_route_ambuildphasename, sift_rs_col_route_ambulkdelete,
+    sift_rs_col_route_amcanreturn, sift_rs_col_route_amcostestimate, sift_rs_col_route_aminsert,
+    sift_rs_col_route_amvacuumcleanup, sift_rs_col_validate_opt, sift_rs_col_warn_f2_build_relopts,
+    sift_rs_col_warn_f2_deprecated_relopts,
 };
 use crate::{pg_rs_call, pg_rs_call_out};
 use sift_abi::pg::JSONBOID;
 
-pub use crate::{am::connection_api::col_track_entry_try, am::connection_api::sift_col_track_ctid};
-pub use crate::{
-    am::index_api::sift_col_am_oid, am::index_api::sift_col_is_index,
-    am::index_api::sift_col_is_index_oid, am::index_api::sift_col_rekey,
+pub use crate::am::connection_api::{col_track_entry_try, sift_col_track_ctid};
+pub use crate::am::index_api::{
+    sift_col_am_oid, sift_col_is_index, sift_col_is_index_oid, sift_col_rekey,
 };
 
 pub(super) use crate::am::index_options::SIFT_KLL_COLUMNS_PER_PART;
@@ -359,12 +348,9 @@ pub unsafe extern "C" fn sift_col_paths_redecide(index: *mut c_void) -> bool {
         return false;
     }
     let info = unsafe { cm_rel_info(index) };
-    for i in 1..=info.i[0] {
-        let mut aq = CpgCall::default();
-        aq.p[0] = info.p[1];
-        aq.i[0] = i;
-        unsafe { cm_q(20, &mut aq) };
-        if aq.u[0] as u32 == JSONBOID {
+    for i in 1..=info.natts {
+        let aq = unsafe { attribute_info(info.desc, i) };
+        if aq.type_oid == JSONBOID {
             return true;
         }
     }

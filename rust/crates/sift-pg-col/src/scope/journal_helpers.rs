@@ -13,11 +13,11 @@ use crate::am::relation_access::{
 use crate::pg_prim::{CpgCall, sift_cpg_get_attname, sift_host_pg_mcxt_delete};
 use crate::scope::declaration::{read_spec, sc_op};
 
-pub use crate::{scope::host_b2::sift_cpg_sj_op, scope::host_b2::sift_cpg_sm_op};
+pub use crate::scope::host_b2::{sift_cpg_sj_op, sift_cpg_sm_op};
 
 pub(super) use crate::abi::consts::SIFT_SEG_SCOPE;
 pub(super) use crate::scope::declaration::NOTICE_ELEVEL;
-pub(super) use crate::{track::hear::ACCESS_EXCLUSIVE_LOCK, track::hear::SHARE_ROW_EXCLUSIVE_LOCK};
+pub(super) use crate::track::hear::{ACCESS_EXCLUSIVE_LOCK, SHARE_ROW_EXCLUSIVE_LOCK};
 
 pub(super) unsafe fn sc_memo_op(
     which: i64,
@@ -165,7 +165,7 @@ unsafe fn journal_tagatt(
     let fact = sc.u[1] as u32;
     let hoid = unsafe { sift_cpg_rel_oid(heap) };
     let iinfo = unsafe { cm_rel_info(index) };
-    let ik0 = unsafe { *(iinfo.p[2].cast::<i16>()) };
+    let ik0 = unsafe { *(iinfo.keys) };
     for i in 0..n {
         let s_ptr = unsafe { *specs.add(i) };
         let sv0 = match unsafe { read_spec(s_ptr, 0, eb) } {

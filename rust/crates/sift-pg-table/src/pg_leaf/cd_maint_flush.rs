@@ -12,22 +12,35 @@ pub unsafe fn cdf_conflict_in_try(
     rel: *mut c_void,
     p: *const u32,
     n: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        unsafe { sift_stage_conflict_in(rel, p.cast_mut(), n) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_stage_conflict_in(rel, p.cast_mut(), n) };
+    Ok(())
 }
 
 pub unsafe fn cdf_compact_stage_try(
     cd_p: *mut c_void,
     pr: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let cd = unsafe { &*cd_p.cast::<CSiftColDeltaStage>() };
-        let before = if !cd.records.is_null() {
+) -> Result<(), sift_host::SiftError> {
+    let cd = unsafe { &*cd_p.cast::<CSiftColDeltaStage>() };
+    let before = if !cd.records.is_null() {
+        let mut mio = CSiftF2PgIo {
+            a: 4,
+            p1: cd.records.cast(),
+            ..Default::default()
+        };
+        let _ = cd_op(8, &mut mio);
+        mio.u0 as usize
+    } else {
+        0
+    };
+    if !pr && cd.bytes != 0 {
+        return Err(SiftError::invariant(
+            "a full column delta flush left staged records",
+        ));
+    }
+    unsafe { sift_col_delta_stage_compact(cd_p.cast()) };
+    if before > 0 {
+        let after = if !cd.records.is_null() {
             let mut mio = CSiftF2PgIo {
                 a: 4,
                 p1: cd.records.cast(),
@@ -38,31 +51,12 @@ pub unsafe fn cdf_compact_stage_try(
         } else {
             0
         };
-        if !pr && cd.bytes != 0 {
-            return Err(SiftError::invariant(
-                "a full column delta flush left staged records",
-            ));
+        if before > after {
+            sift_mem_release_os(before - after);
         }
-        unsafe { sift_col_delta_stage_compact(cd_p.cast()) };
-        if before > 0 {
-            let after = if !cd.records.is_null() {
-                let mut mio = CSiftF2PgIo {
-                    a: 4,
-                    p1: cd.records.cast(),
-                    ..Default::default()
-                };
-                let _ = cd_op(8, &mut mio);
-                mio.u0 as usize
-            } else {
-                0
-            };
-            if before > after {
-                sift_mem_release_os(before - after);
-            }
-        }
-        sift_mem_trim_if_free(256 * 1024);
-        Ok(())
-    })
+    }
+    sift_mem_trim_if_free(256 * 1024);
+    Ok(())
 }
 
 fn cdf_relocate_stale(
@@ -76,23 +70,14 @@ fn cdf_relocate_stale(
     parts: &[CSiftPartDesc],
     mgen: u64,
 ) -> Result<c_int, SiftError> {
-    let mut rfl = 0u8;
-    unsafe {
-        sift_f2_pg_rel_info(
-            rel,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut rfl,
-        )
-    };
+    let rfl = crate::pg_leaf::rel_flags(rel);
     let is_idx = (rfl & (1 << 4)) != 0;
     let live = unsafe { sift_col_delta_sorted_gens(parts.as_ptr().cast(), parts.len() as c_int) };
     let mut moved = 0i32;
     let cd = unsafe { &mut *cd_p };
     let run = (|| -> Result<c_int, SiftError> {
         for k in lo..hi {
-            host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
+            crate::pg_leaf::check_interrupts()?;
             let oi = unsafe { *ord.add(k as usize) };
             let it = unsafe { &mut *cd.items.add(oi as usize) };
             let mut h: CSiftColDeltaEntryHdr = unsafe { core::ptr::read(it.rec.cast()) };
@@ -173,16 +158,7 @@ fn cdf_append_locked(
             i64::from(SIFT_COL_DELTA_MAX_PAGES),
         )
     } as u32;
-    let mut rfl = 0u8;
-    unsafe {
-        sift_f2_pg_rel_info(
-            rel,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut rfl,
-        )
-    };
+    let rfl = crate::pg_leaf::rel_flags(rel);
     if (rfl & (1 << 4)) != 0 {
         let pc = cd_index_max_pages(e.total_bytes, maxp);
         if pc < maxp {
@@ -259,7 +235,7 @@ fn cdf_table_fallback(
             if it.rec.is_null() {
                 continue;
             }
-            host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
+            crate::pg_leaf::check_interrupts()?;
             let h: CSiftColDeltaEntryHdr = unsafe { core::ptr::read(it.rec.cast()) };
             let mut by: CStageBy = unsafe { zeroed() };
             by.xid = h.xmin;

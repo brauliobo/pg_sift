@@ -22,19 +22,17 @@ use sift_shm::RelFileLocator;
 use sift_table_f2::lock::tier1::{RowLockEntry, RowLockKey};
 
 use crate::cd::epq::sift_epq_ack_scope_id;
-use crate::common::SIFT_PD_TID_MASK;
-use crate::common::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
+use crate::common::{
+    CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk, SIFT_PD_TID_MASK,
+};
 use crate::f2::slot_fetch::sift_rs_tbl_f2_tuple_fetch_row_version;
 use crate::ffi_guard;
-use crate::host::sift_cache_charge;
-use crate::host::sift_f2_pg_check_interrupts_try;
-use crate::host::sift_r3_stage_flush;
-use crate::host::sift_r3_stage_rows_among;
-use crate::host::{sift_dsm_why, sift_rs_dsm_find_build, sift_rs_dsm_try};
 use crate::host::{
-    sift_esc_buckets, sift_esc_entries, sift_fast_intent_bytes, sift_fast_intent_init,
+    sift_cache_charge, sift_dsm_why, sift_esc_buckets, sift_esc_entries,
+    sift_f2_pg_check_interrupts_try, sift_fast_intent_bytes, sift_fast_intent_init,
+    sift_r3_stage_flush, sift_r3_stage_rows_among, sift_rs_dsm_find_build, sift_rs_dsm_try,
+    sift_subxact_callback, sift_xact_callback,
 };
-use crate::host::{sift_subxact_callback, sift_xact_callback};
 use crate::lock::api::sift_tbl_rowlock_probe_staged;
 use crate::lock::esc::{sift_esc_prepared_locks_possible, sift_esc_stripe_of};
 use crate::lock::mxid::{sift_rs_lock_2pc_mode, sift_rs_mx_status_of};
@@ -47,16 +45,17 @@ use crate::lock::tier1::{
 use crate::lock::tier1_xact::{sift_tbl_rowlock_subxact_cb, sift_tbl_rowlock_xact_callback};
 use crate::pg_leaf::slot_fetch::sift_f2_slot_note_epq_ack;
 use crate::pg_leaf::{
-    CSiftF2PgIo, d_op, d2_op, lock_op, sift_f2_pg_point, sift_f2_pg_rel_info,
-    sift_f2_pg_ser_op_try, sift_f2_pg_snap_info, sift_f2_pg_snap_set_dirty, sift_f2_pg_top_xact_cx,
-    sift_f2_pg_vm_op_try, sift_f2_pg_xid_flags,
+    CSiftF2PgIo, d_op, d2_op, lock_op, sift_f2_pg_point, sift_f2_pg_ser_op_try,
+    sift_f2_pg_snap_info, sift_f2_pg_snap_set_dirty, sift_f2_pg_top_xact_cx, sift_f2_pg_vm_op_try,
+    sift_f2_pg_xid_flags,
 };
 use crate::row::orch::{
     row_delta_ack_inner, row_locked_result_inner, row_part_count_inner, row_state_at_inner,
     sift_row_state_result,
 };
-use crate::types::CSiftPartitionEntry;
-use crate::types::{CEscModes, CFastBitmap, CFastLayoutView, CFastProc, CPartEscEntry};
+use crate::types::{
+    CEscModes, CFastBitmap, CFastLayoutView, CFastProc, CPartEscEntry, CSiftPartitionEntry,
+};
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free, sift_host_hash_bytes};
 use sift_pg_base::guard::host_try;
 
@@ -71,9 +70,10 @@ use sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES;
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_FAST_SHARDS;
 
-use crate::host::dsm_host_code_id as sift_dsm_host_code_id;
-use crate::host::{sift_r3_host_horizon_removable, sift_r3_host_rel_lock_id};
-use crate::host::{sift_shm_host_lwlock_try, sift_shm_host_mcxt_delete};
+use crate::host::{
+    dsm_host_code_id as sift_dsm_host_code_id, sift_r3_host_horizon_removable,
+    sift_r3_host_rel_lock_id, sift_shm_host_lwlock_try, sift_shm_host_mcxt_delete,
+};
 
 #[repr(C)]
 struct CTmFailureData {
@@ -461,22 +461,19 @@ pub unsafe fn lock_2pc_acquire_try(
     tid: u64,
     lockmode: c_int,
     first: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        lock_op(
-            9,
-            &mut CSiftF2PgIo {
-                a: 0,
-                b: dbid,
-                c: relid,
-                u0: tid,
-                i0: i64::from(lockmode),
-                b0: first,
-                ..Default::default()
-            },
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    lock_op(
+        9,
+        &mut CSiftF2PgIo {
+            a: 0,
+            b: dbid,
+            c: relid,
+            u0: tid,
+            i0: i64::from(lockmode),
+            b0: first,
+            ..Default::default()
+        },
+    )
 }
 
 pub unsafe fn lock_2pc_present(dbid: u32, relid: u32) -> bool {
@@ -571,79 +568,75 @@ pub unsafe fn mx_free(s: *mut CSiftMxMembers) {
     *m = unsafe { core::mem::zeroed() };
 }
 
-pub unsafe fn mx_read_try(m_p: *mut CSiftMxMembers, mx: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        unsafe { mx_free(m_p) };
-        let m = unsafe { &mut *m_p };
-        m.mx = mx;
-        let mut io = CSiftF2PgIo {
-            a: 0,
-            b: mx,
-            p1: ptr::from_mut(&mut m.members).cast(),
-            ..Default::default()
+pub unsafe fn mx_read_try(m_p: *mut CSiftMxMembers, mx: u32) -> Result<(), sift_host::SiftError> {
+    unsafe { mx_free(m_p) };
+    let m = unsafe { &mut *m_p };
+    m.mx = mx;
+    let mut io = CSiftF2PgIo {
+        a: 0,
+        b: mx,
+        p1: ptr::from_mut(&mut m.members).cast(),
+        ..Default::default()
+    };
+    lock_op(10, &mut io)?;
+    m.n = io.i0 as c_int;
+    if m.n > 0 {
+        let mut eb = SiftErrBuf::zeroed();
+        let raw = unsafe {
+            sift_host_alloc(
+                ptr::null_mut(),
+                ptr::null_mut(),
+                m.n as usize,
+                1,
+                false,
+                &mut eb,
+            )
         };
-        lock_op(10, &mut io)?;
-        m.n = io.i0 as c_int;
-        if m.n > 0 {
-            let mut eb = SiftErrBuf::zeroed();
-            let raw = unsafe {
-                sift_host_alloc(
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    m.n as usize,
-                    1,
-                    false,
-                    &mut eb,
-                )
-            };
-            if raw.is_null() {
-                return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-            }
-            m.running = raw.cast();
-            for i in 0..m.n as usize {
-                let xid = unsafe { *m.members.cast::<u32>().add(i * 2) };
-                unsafe { *m.running.add(i) = (sift_f2_pg_xid_flags(xid) & 2) != 0 };
-            }
+        if raw.is_null() {
+            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
-        Ok(())
-    })
+        m.running = raw.cast();
+        for i in 0..m.n as usize {
+            let xid = unsafe { *m.members.cast::<u32>().add(i * 2) };
+            unsafe { *m.running.add(i) = (sift_f2_pg_xid_flags(xid) & 2) != 0 };
+        }
+    }
+    Ok(())
 }
 
-pub unsafe fn ask_answer_try(a: *mut CSiftXidAsk, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
-        let ask = unsafe { &mut *a };
-        if ask.n + ask.nq > SIFT_ASK_MAX as i32 {
-            ask.n = 0;
-        }
-        for i in 0..ask.nq.max(0) as usize {
-            let x = ask.q[i];
-            let fl = unsafe { sift_f2_pg_xid_flags(x) };
-            let st = if (fl & 2) != 0 {
-                1u8
-            } else if (fl & 4) != 0 {
-                2u8
-            } else {
-                3u8
-            };
-            let idx = ask.n as usize;
-            ask.xid[idx] = x;
-            ask.state[idx] = st;
-            ask.n += 1;
-        }
-        if ask.gone_q != 0 {
-            let mut rem = false;
-            host_try(|eb| unsafe {
-                sift_r3_host_horizon_removable(ask.rel, ask.gone_q, &mut rem, eb)
-            })?;
-            ask.gone = rem;
-            ask.gone_fxid = ask.gone_q;
-        }
-        ask.nq = 0;
-        ask.gone_q = 0;
-        ask.rounds += 1;
-        Ok(())
-    })
+pub unsafe fn ask_answer_try(a: *mut CSiftXidAsk) -> Result<(), sift_host::SiftError> {
+    crate::pg_leaf::check_interrupts()?;
+    let ask = unsafe { &mut *a };
+    if ask.n + ask.nq > SIFT_ASK_MAX as i32 {
+        ask.n = 0;
+    }
+    for i in 0..ask.nq.max(0) as usize {
+        let x = ask.q[i];
+        let fl = unsafe { sift_f2_pg_xid_flags(x) };
+        let st = if (fl & 2) != 0 {
+            1u8
+        } else if (fl & 4) != 0 {
+            2u8
+        } else {
+            3u8
+        };
+        let idx = ask.n as usize;
+        ask.xid[idx] = x;
+        ask.state[idx] = st;
+        ask.n += 1;
+    }
+    if ask.gone_q != 0 {
+        let mut rem = false;
+        host_try(|eb| unsafe {
+            sift_r3_host_horizon_removable(ask.rel, ask.gone_q, &mut rem, eb)
+        })?;
+        ask.gone = rem;
+        ask.gone_fxid = ask.gone_q;
+    }
+    ask.nq = 0;
+    ask.gone_q = 0;
+    ask.rounds += 1;
+    Ok(())
 }
 
 pub unsafe fn hold_do_try(
@@ -653,13 +646,13 @@ pub unsafe fn hold_do_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
+        crate::pg_leaf::check_interrupts()?;
         let o = unsafe { &mut *o_p };
         if o.answer {
-            host_try(|eb| unsafe { ask_answer_try(&mut o.ask, eb) })?;
+            unsafe { ask_answer_try(&mut o.ask) }?;
         }
         if o.read != 0 {
-            host_try(|eb| unsafe { mx_read_try(&mut o.seen, o.read, eb) })?;
+            unsafe { mx_read_try(&mut o.seen, o.read) }?;
         }
         if o.grow && o.grow_lock.is_null() {
             unsafe { sift_shm_host_lwlock_acq(grow, true) };

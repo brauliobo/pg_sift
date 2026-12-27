@@ -111,7 +111,7 @@ fn prepare_connect_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
         let slice = unsafe { core::slice::from_raw_parts(raw_keys, nkeys as usize) };
         pairs.extend(slice.iter().map(|k| (k.table, k.att)));
         // SAFETY: frees host-allocated buffer.
-        unsafe { sift_r3_lock_pfree(raw_keys.cast()) };
+        unsafe { sift_cpg_pfree(raw_keys.cast()) };
     }
     pairs.sort_by_key(|&(table, _)| table);
     for (table, att) in pairs {
@@ -293,7 +293,7 @@ pub unsafe fn sift_rs_col_drain_writers(
                 detail.push_str(&format!(", and {} more", slice.len() - shown));
             }
             // SAFETY: frees host-allocated array.
-            unsafe { sift_r3_lock_pfree(items.cast()) };
+            unsafe { sift_cpg_pfree(items.cast()) };
             let c_detail = CString::new(detail).unwrap_or_default();
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
             host_try(|eb| unsafe {
@@ -301,7 +301,7 @@ pub unsafe fn sift_rs_col_drain_writers(
             })?;
         } else if !items.is_null() {
             // SAFETY: frees host-allocated array.
-            unsafe { sift_r3_lock_pfree(items.cast()) };
+            unsafe { sift_cpg_pfree(items.cast()) };
         }
         crate::guard::host_try(|eb| {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
@@ -338,4 +338,4 @@ pub unsafe fn sift_rs_col_build_lock(fcinfo: *mut c_void, err: *mut SiftErrBuf) 
     })
 }
 
-use crate::types::sift_cpg_pfree as sift_r3_lock_pfree;
+use crate::types::sift_cpg_pfree;

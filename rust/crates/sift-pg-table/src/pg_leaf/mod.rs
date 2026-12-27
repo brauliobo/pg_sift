@@ -161,24 +161,27 @@ impl Default for CSiftF2PgIo {
     }
 }
 
+pub(super) fn check_interrupts() -> Result<(), SiftError> {
+    host_try(|eb| unsafe { crate::host::sift_f2_pg_check_interrupts_try(eb) })
+}
+
+fn read_col_meta(
+    rel: *mut c_void,
+) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, SiftError> {
+    let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
+    host_try(|eb| unsafe { crate::host::sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
+    Ok(meta)
+}
+
 pub fn alloc_mcxt(parent: *mut c_void, name: &core::ffi::CStr) -> Result<*mut c_void, SiftError> {
-    let mut cx: *mut c_void = core::ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_f2_pg_gc_op_try(
-            11,
-            core::ptr::null_mut(),
-            parent,
-            name.as_ptr().cast_mut().cast(),
-            0,
-            0,
-            core::ptr::from_mut(&mut cx).cast(),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            eb,
-        )
-    })?;
-    Ok(cx)
+    let mut io = CSiftF2PgIo {
+        a: 11,
+        p1: parent,
+        p2: name.as_ptr().cast_mut().cast(),
+        ..Default::default()
+    };
+    dispatch::pg_call(129, &mut io)?;
+    Ok(io.p3)
 }
 
 pub fn def_att_info(rel: *mut c_void, att: c_int) -> Result<(u64, *const c_char), SiftError> {
@@ -316,41 +319,40 @@ pub unsafe fn cd_cb_bool_try(
     st
 }
 
-#[inline]
-pub fn c_op(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    dispatch::c_op_dispatch(op, io)
-}
+pub use dispatch::c_op_dispatch as c_op;
 
-#[inline]
-pub fn d_op(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    dispatch::d_op_dispatch(op, io)
-}
+pub use dispatch::d_op_dispatch as d_op;
 
-#[inline]
-pub fn d2_op(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    dispatch::d2_op_dispatch(op, io)
-}
+pub use dispatch::d2_op_dispatch as d2_op;
 
 pub fn lock_op(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     host_try(|eb| unsafe { sift_f2_pg_lock_op_try(op, io, eb) })
 }
 
-pub fn cd_op(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    dispatch::cd_op_dispatch(op, io)
+pub use dispatch::cd_op_dispatch as cd_op;
+
+fn hold_resource(kind: u32, resource: *mut c_void) -> Result<*mut c_void, SiftError> {
+    let mut io = CSiftF2PgIo {
+        a: kind,
+        p1: resource,
+        ..Default::default()
+    };
+    dispatch::pg_call(125, &mut io)?;
+    Ok(io.p2)
+}
+
+fn hold_gbuf_ref(gb: *mut c_void) -> Result<*mut c_void, SiftError> {
+    hold_resource(2, gb)
 }
 
 #[inline]
 pub fn hold_gbuf_try(gb: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut out = core::ptr::null_mut();
-    host_try(|eb| unsafe { sift_f2_pg_hold_res_try(0, gb, &mut out, eb) })?;
-    Ok(out)
+    hold_resource(0, gb)
 }
 
 #[inline]
 pub fn hold_pin_try(pin: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut out = core::ptr::null_mut();
-    host_try(|eb| unsafe { sift_f2_pg_hold_res_try(1, pin, &mut out, eb) })?;
-    Ok(out)
+    hold_resource(1, pin)
 }
 
 #[repr(C)]
@@ -526,24 +528,6 @@ pub unsafe fn sift_f2_pg_ser_op_try(
     st
 }
 
-pub unsafe fn sift_f2_pg_hold_res_try(
-    kind: c_int,
-    ptr_arg: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CSiftF2PgIo {
-        a: kind as u32,
-        p1: ptr_arg,
-        ..Default::default()
-    };
-    let st = unsafe { sift_f2_pg_c_op_try(125, &mut io, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = io.p2 };
-    }
-    st
-}
-
 pub unsafe fn sift_f2_pg_sys_rel_gone_try(
     relid: u32,
     rnum: u32,
@@ -603,35 +587,6 @@ pub unsafe fn sift_f2_pg_pd_lock_page_try(
     let st = unsafe { sift_f2_pg_c_op_try(128, &mut io, err) };
     if st == SiftStatus::Ok {
         unsafe { *buf_out = io.i0 as i32 };
-    }
-    st
-}
-
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_f2_pg_gc_op_try(
-    op: c_int,
-    rel: *mut c_void,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    u0: u32,
-    _u1: u32,
-    out0: *mut c_void,
-    _out1: *mut c_void,
-    _out_u64: *mut u64,
-    _out_b: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut io = CSiftF2PgIo {
-        p0: rel,
-        p1: p0,
-        p2: p1,
-        a: op as u32,
-        b: u0,
-        ..Default::default()
-    };
-    let st = unsafe { sift_f2_pg_c_op_try(129, &mut io, err) };
-    if st == SiftStatus::Ok && !out0.is_null() {
-        unsafe { *out0.cast::<*mut c_void>() = io.p3 };
     }
     st
 }

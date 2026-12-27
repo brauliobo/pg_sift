@@ -34,64 +34,61 @@ pub unsafe fn vis_deletes_try(
     pdel: *const c_void,
     sel: *mut u64,
     out: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
-        let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
-        let stype = unsafe { snap_type_of(vr.snap) };
-        let fast = stype == SNAPSHOT_MVCC && !vr.serializable;
-        let dirty = stype == SNAPSHOT_DIRTY;
-        let ds = if dirty {
-            unsafe { dsave(vr.snap) }
+) -> Result<(), sift_host::SiftError> {
+    let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
+    let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
+    let stype = unsafe { snap_type_of(vr.snap) };
+    let fast = stype == SNAPSHOT_MVCC && !vr.serializable;
+    let dirty = stype == SNAPSHOT_DIRTY;
+    let ds = if dirty {
+        unsafe { dsave(vr.snap) }
+    } else {
+        DirtySnap::default()
+    };
+    let res = (|| -> Result<u16, SiftError> {
+        let dvg = if g.pin.is_null() {
+            ptr::null()
         } else {
-            DirtySnap::default()
+            unsafe { pin_dv_granule_res(vr.rel, g.pin.cast(), g.granule_id)? }
         };
-        let res = (|| -> Result<u16, SiftError> {
-            let dvg = if g.pin.is_null() {
-                ptr::null()
-            } else {
-                unsafe { pin_dv_granule_res(vr.rel, g.pin.cast(), g.granule_id)? }
-            };
-            if !dvg.is_null() && fast {
-                let mut del = [0u64; SIFT_DV_MASK_WORDS];
-                if unsafe { sift_dv_mask64(dvg, vr.snap, del.as_mut_ptr()) } > 0 {
-                    for w in 0..SIFT_DV_MASK_WORDS {
-                        unsafe { *sel.add(w) &= !del[w] };
-                    }
+        if !dvg.is_null() && fast {
+            let mut del = [0u64; SIFT_DV_MASK_WORDS];
+            if unsafe { sift_dv_mask64(dvg, vr.snap, del.as_mut_ptr()) } > 0 {
+                for w in 0..SIFT_DV_MASK_WORDS {
+                    unsafe { *sel.add(w) &= !del[w] };
                 }
-            } else if !dvg.is_null() {
+            }
+        } else if !dvg.is_null() {
+            for r in 0..usize::from(g.nrows) {
+                if (unsafe { *sel.add(r / 64) } & (1u64 << (r % 64))) != 0
+                    && unsafe { dv_dead_res(vr, dvg, r as u16)? }
+                {
+                    unsafe { *sel.add(r / 64) &= !(1u64 << (r % 64)) };
+                }
+            }
+        }
+        let px = pdel.cast::<CSiftPendDelIndex>();
+        if !px.is_null() && !g.pin.is_null() {
+            let tidx = unsafe { pin_tidx_res(vr.rel, g.pin.cast())? };
+            let ti = unsafe { &*tidx.add(g.granule_id as usize) };
+            if pdel_idx_may_hit_granule(unsafe { &*px }, ti) {
+                let tids = unsafe { gbuf_tids_res(gb.cast())? };
                 for r in 0..usize::from(g.nrows) {
                     if (unsafe { *sel.add(r / 64) } & (1u64 << (r % 64))) != 0
-                        && unsafe { dv_dead_res(vr, dvg, r as u16)? }
+                        && unsafe { pdel_idx_has(px, *tids.add(r)) }
                     {
                         unsafe { *sel.add(r / 64) &= !(1u64 << (r % 64)) };
                     }
                 }
             }
-            let px = pdel.cast::<CSiftPendDelIndex>();
-            if !px.is_null() && !g.pin.is_null() {
-                let tidx = unsafe { pin_tidx_res(vr.rel, g.pin.cast())? };
-                let ti = unsafe { &*tidx.add(g.granule_id as usize) };
-                if pdel_idx_may_hit_granule(unsafe { &*px }, ti) {
-                    let tids = unsafe { gbuf_tids_res(gb.cast())? };
-                    for r in 0..usize::from(g.nrows) {
-                        if (unsafe { *sel.add(r / 64) } & (1u64 << (r % 64))) != 0
-                            && unsafe { pdel_idx_has(px, *tids.add(r)) }
-                        {
-                            unsafe { *sel.add(r / 64) &= !(1u64 << (r % 64)) };
-                        }
-                    }
-                }
-            }
-            Ok(cnt_sel(sel))
-        })();
-        if dirty {
-            unsafe { drest(vr.snap, ds) };
         }
-        unsafe { *out = res? };
-        Ok(())
-    })
+        Ok(cnt_sel(sel))
+    })();
+    if dirty {
+        unsafe { drest(vr.snap, ds) };
+    }
+    unsafe { *out = res? };
+    Ok(())
 }
 
 struct HorizonGuard {
@@ -115,50 +112,47 @@ pub unsafe fn vis_dirty_point_try(
     mut mver: u64,
     retry_out: *mut bool,
     vis_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
-        let tids = unsafe { gbuf_tids_res(gb.cast())? };
-        let tid = unsafe { *tids.add(usize::from(row)) };
-        unsafe {
-            *retry_out = false;
-            *vis_out = false;
-        }
-        if !unsafe { dirty_ins_res(vr, gb.cast(), row, entry.cast(), tid)? } {
-            return Ok(());
-        }
-        if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
-            unsafe { *retry_out = true };
-            return Ok(());
-        }
-        let mut guarded = false;
-        host_try(|eb| unsafe { sift_rs_r3_horizon_read_guard(vr.rel, &mut guarded, eb) })?;
-        let dead = {
-            let _hg = HorizonGuard {
-                rel: vr.rel,
-                guarded,
-            };
-            if guarded {
-                if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
-                    unsafe { *retry_out = true };
-                    false
-                } else {
-                    unsafe { dirty_dead_res(vr, gb.cast(), row, entry.cast(), 0, tid)? }
-                }
+) -> Result<(), sift_host::SiftError> {
+    let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
+    let tids = unsafe { gbuf_tids_res(gb.cast())? };
+    let tid = unsafe { *tids.add(usize::from(row)) };
+    unsafe {
+        *retry_out = false;
+        *vis_out = false;
+    }
+    if !unsafe { dirty_ins_res(vr, gb.cast(), row, entry.cast(), tid)? } {
+        return Ok(());
+    }
+    if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
+        unsafe { *retry_out = true };
+        return Ok(());
+    }
+    let mut guarded = false;
+    host_try(|eb| unsafe { sift_rs_r3_horizon_read_guard(vr.rel, &mut guarded, eb) })?;
+    let dead = {
+        let _hg = HorizonGuard {
+            rel: vr.rel,
+            guarded,
+        };
+        if guarded {
+            if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
+                unsafe { *retry_out = true };
+                false
             } else {
                 unsafe { dirty_dead_res(vr, gb.cast(), row, entry.cast(), 0, tid)? }
             }
-        };
-        if !unsafe { *retry_out } && !dead {
-            if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
-                unsafe { *retry_out = true };
-            } else {
-                unsafe { *vis_out = true };
-            }
+        } else {
+            unsafe { dirty_dead_res(vr, gb.cast(), row, entry.cast(), 0, tid)? }
         }
-        Ok(())
-    })
+    };
+    if !unsafe { *retry_out } && !dead {
+        if !entry_current_inner(vr.rel, entry.cast(), mver, &mut mver)? {
+            unsafe { *retry_out = true };
+        } else {
+            unsafe { *vis_out = true };
+        }
+    }
+    Ok(())
 }
 
 pub unsafe fn gbuf_tid_at(gb: *mut c_void, row: u16) -> u64 {
@@ -197,26 +191,23 @@ pub unsafe fn pdel_build_in_try(
     cx: *mut c_void,
     idx_out: *mut *mut c_void,
     bytes_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let vr = unsafe { &*vis.cast::<CSiftTblVis>() };
-        let old = unsafe { sift_r3_mcxt_switch(cx) };
-        let res = unsafe { pending_index_head_res(vr.rel, part_id, pd_head, vr.snap) };
-        unsafe { sift_r3_mcxt_switch(old) };
-        let ix = res?;
-        let bytes = if ix.is_null() {
-            64
-        } else {
-            let mask = unsafe { (*ix.cast::<CSiftPendDelIndex>()).mask } as usize;
-            64 + size_of::<CSiftPendDelIndex>() + (mask + 1) * size_of::<u64>()
-        };
-        unsafe {
-            *idx_out = ix;
-            *bytes_out = bytes;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let vr = unsafe { &*vis.cast::<CSiftTblVis>() };
+    let old = unsafe { sift_r3_mcxt_switch(cx) };
+    let res = unsafe { pending_index_head_res(vr.rel, part_id, pd_head, vr.snap) };
+    unsafe { sift_r3_mcxt_switch(old) };
+    let ix = res?;
+    let bytes = if ix.is_null() {
+        64
+    } else {
+        let mask = unsafe { (*ix.cast::<CSiftPendDelIndex>()).mask } as usize;
+        64 + size_of::<CSiftPendDelIndex>() + (mask + 1) * size_of::<u64>()
+    };
+    unsafe {
+        *idx_out = ix;
+        *bytes_out = bytes;
+    }
+    Ok(())
 }
 
 struct PageFiltCtx {
@@ -238,7 +229,7 @@ unsafe extern "C" fn filt_gran_cb(
     let f = unsafe { &mut *arg.cast::<PageFiltCtx>() };
     let res = (|| -> Result<(), SiftError> {
         let mut ix: *const c_void = ptr::null();
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_mv_page_pdel_get(
                 f.pdel,
                 (*e).part_id,
@@ -246,9 +237,8 @@ unsafe extern "C" fn filt_gran_cb(
                 f.vis.cast(),
                 f.cx,
                 &mut ix,
-                eb,
             )
-        })?;
+        }?;
         let vr = unsafe { &*f.vis };
         let g = unsafe { &*gb };
         if unsafe { snap_type_of(vr.snap) } == SNAPSHOT_MVCC
@@ -474,15 +464,11 @@ pub unsafe fn locate_visible_try(
     waiting: *mut bool,
     packed: *mut c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let ok = unsafe {
-            locate_visible_res(rel, store, tid, vis, hold_gb, loc, mver, waiting, packed)?
-        };
-        unsafe { *ok_out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let ok =
+        unsafe { locate_visible_res(rel, store, tid, vis, hold_gb, loc, mver, waiting, packed)? };
+    unsafe { *ok_out = ok };
+    Ok(())
 }
 
 pub unsafe fn tuple_satisfies_try(
@@ -490,34 +476,31 @@ pub unsafe fn tuple_satisfies_try(
     slot: *mut c_void,
     snap: *mut c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut store = store_open_impl(rel)?.cast::<c_void>();
-        let tid = unsafe { sift_f2_pg_slot_tid(slot) };
-        let mut v: CSiftTblVis = unsafe { zeroed() };
-        let mut loc: CSiftF2Loc = unsafe { zeroed() };
-        let mut wait = false;
-        host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
-        host_try(|eb| unsafe { sift_f2_pg_ser_op_try(rel, snap, tid, 3, ptr::null_mut(), eb) })?;
-        unsafe { sift_rs_tbl_f2_vis_begin((&mut v as *mut CSiftTblVis).cast(), rel, snap) };
-        let ok = unsafe {
-            locate_visible_res(
-                rel,
-                &mut store,
-                tid,
-                (&mut v as *mut CSiftTblVis).cast(),
-                false,
-                (&mut loc as *mut CSiftF2Loc).cast(),
-                ptr::null_mut(),
-                &mut wait,
-                ptr::null_mut(),
-            )?
-        };
-        if ok && !wait {
-            unsafe { sift_f2_gbuf_unref(loc.gb) };
-        }
-        unsafe { *ok_out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut store = store_open_impl(rel)?.cast::<c_void>();
+    let tid = unsafe { sift_f2_pg_slot_tid(slot) };
+    let mut v: CSiftTblVis = unsafe { zeroed() };
+    let mut loc: CSiftF2Loc = unsafe { zeroed() };
+    let mut wait = false;
+    host_try(|eb| unsafe { sift_r3_stage_flush(rel, eb) })?;
+    host_try(|eb| unsafe { sift_f2_pg_ser_op_try(rel, snap, tid, 3, ptr::null_mut(), eb) })?;
+    unsafe { sift_rs_tbl_f2_vis_begin((&mut v as *mut CSiftTblVis).cast(), rel, snap) };
+    let ok = unsafe {
+        locate_visible_res(
+            rel,
+            &mut store,
+            tid,
+            (&mut v as *mut CSiftTblVis).cast(),
+            false,
+            (&mut loc as *mut CSiftF2Loc).cast(),
+            ptr::null_mut(),
+            &mut wait,
+            ptr::null_mut(),
+        )?
+    };
+    if ok && !wait {
+        unsafe { sift_f2_gbuf_unref(loc.gb) };
+    }
+    unsafe { *ok_out = ok };
+    Ok(())
 }

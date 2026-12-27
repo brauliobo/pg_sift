@@ -1,7 +1,6 @@
 //! Direct Rust replacement for `src/host_pg/table_f2_scan_prune_pg.c`.
 
-use crate::common::CSiftF2ColMap as CSiftF2ColMapPrefix;
-use crate::common::CSiftF2Spans;
+use crate::common::{CSiftF2ColMap as CSiftF2ColMapPrefix, CSiftF2Spans};
 use crate::host::sift_f2_pin_unhold;
 use core::ffi::{c_int, c_void};
 use core::mem::{size_of, zeroed};
@@ -11,7 +10,7 @@ use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::{SiftColMetaPageData, SiftPartitionEntry};
+use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 
 use crate::cd::dir_cov_pg::CSiftColDeltaDirEntry;
@@ -19,40 +18,22 @@ use crate::common::INVALID_BLOCK_NUMBER;
 use crate::f2::scan_prune::CScanRoot;
 use crate::f2::vac_dml_scan::{sift_rs_f2_sel_popcount, sift_rs_f2_tags_has_wide};
 use crate::ffi_guard;
-use crate::host::part_tail_read_captured_inner;
-use crate::host::pg_mcxt_reset;
-use crate::host::sift_f2_exc_blocks_pred;
-use crate::host::sift_f2_pg_col_meta_read_try;
-use crate::host::sift_f2_spec_key_sig;
-use crate::host::sift_f2_store_zones_exclude;
-use crate::host::sift_l0_slab_flush;
-use crate::host::sift_r3_gbuf_decode;
-use crate::host::sift_r3_pin_open;
-use crate::host::sift_source_begin;
 use crate::host::{
-    read_dir_buf, sift_manifest_walk_close, sift_manifest_walk_open, sift_manifest_walk_partitions,
+    part_tail_read_captured_inner, pg_mcxt_reset, read_dir_buf, sift_f2_exc_blocks_pred,
+    sift_f2_granule_spans, sift_f2_l0_bounds_wanted, sift_f2_part_overlaps, sift_f2_pin_exc,
+    sift_f2_pin_zones, sift_f2_pred_refuse, sift_f2_spec_key_sig, sift_f2_store_zones_exclude,
+    sift_f2_undecided, sift_l0_slab_flush, sift_manifest_walk_close, sift_manifest_walk_open,
+    sift_manifest_walk_partitions, sift_r3_gbuf_decode, sift_r3_mcxt_current, sift_r3_mcxt_switch,
+    sift_r3_pin_open, sift_skip_open, sift_skip_probe, sift_skip_query, sift_source_begin,
 };
-use crate::host::{sift_f2_granule_spans, sift_f2_l0_bounds_wanted, sift_f2_part_overlaps};
-use crate::host::{
-    sift_f2_pin_exc, sift_f2_pin_zones, sift_skip_open, sift_skip_probe, sift_skip_query,
-};
-use crate::host::{sift_f2_pred_refuse, sift_f2_undecided};
-use crate::host::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::pg_leaf::scan::{CScanPartRef, CScanWindow, CSiftScanWork, CUnitCursor};
-use crate::pg_leaf::{
-    CSiftF2PgIo, d_op, hold_pin_try, sift_f2_pg_gate, sift_f2_pg_gc_op_try, sift_f2_pg_pr_init_hook,
-};
-use crate::types::CSiftPlanSnapshot;
-use crate::types::CSiftZone;
-use crate::types::sift_host_mcxt_register_cb;
-use crate::types::{CColView, CSiftPredSet};
-use crate::types::{CF2KeySet, CF2TimeWin};
-use crate::types::{CSiftColDeltaGranMap, CSiftDictPredCache, CSiftF2GranuleBuf};
+use crate::pg_leaf::{CSiftF2PgIo, d_op, hold_pin_try, sift_f2_pg_gate, sift_f2_pg_pr_init_hook};
 use crate::types::{
+    CColView, CF2KeySet, CF2TimeWin, CSiftColDeltaGranMap, CSiftDictPredCache, CSiftF2GranuleBuf,
     CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartTailView, CSiftPartitionEntry,
+    CSiftPlanSnapshot, CSiftPredSet, CSiftZone, sift_host_mcxt_register_cb,
 };
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftGranuleDict as CSiftGranuleDict};
 use sift_pg_base::guard::host_try;
 
 use crate::common::SIFT_PAGE_HDR_SIZE;
@@ -196,57 +177,54 @@ pub unsafe fn pr_spans_try(
     d_raw: *const c_void,
     sp_raw: *mut c_void,
     o: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let d = unsafe { &*d_raw.cast::<CSiftPartDesc>() };
-        let e = unsafe { &*e_raw.cast::<CSiftPartitionEntry>() };
-        let pr = !p_raw.is_null() && pr_kp(unsafe { &*p_raw.cast::<PruneStateRs>() }, hc, d);
-        let mut ng = d.ngranules;
-        let mut ns = -1i32;
-        if pr || ng == 0 {
-            let mut pin_raw = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_r3_pin_open(
+) -> Result<(), sift_host::SiftError> {
+    let d = unsafe { &*d_raw.cast::<CSiftPartDesc>() };
+    let e = unsafe { &*e_raw.cast::<CSiftPartitionEntry>() };
+    let pr = !p_raw.is_null() && pr_kp(unsafe { &*p_raw.cast::<PruneStateRs>() }, hc, d);
+    let mut ng = d.ngranules;
+    let mut ns = -1i32;
+    if pr || ng == 0 {
+        let mut pin_raw = ptr::null_mut();
+        host_try(|eb| unsafe {
+            sift_r3_pin_open(
+                rel,
+                st,
+                d_raw.cast(),
+                e.part_id as u32,
+                false,
+                &mut pin_raw,
+                eb,
+            )
+        })?;
+        let held = hold_pin_try(pin_raw)?;
+        let pin = unsafe { &*held.cast::<CSiftF2PartPin>() };
+        if pr && pin.col_map.is_null() {
+            let p = unsafe { &*p_raw.cast::<PruneStateRs>() };
+            let cur = unsafe { sift_r3_mcxt_current() };
+            ns = unsafe {
+                sift_f2_granule_spans(
                     rel,
-                    st,
-                    d_raw.cast(),
-                    e.part_id as u32,
-                    false,
-                    &mut pin_raw,
-                    eb,
+                    pin.part.cast(),
+                    ptr::from_ref(&p.f).cast(),
+                    ptr::from_ref(&p.keys).cast(),
+                    ptr::from_ref(&p.plan).cast(),
+                    sp_raw.cast(),
+                    cur.cast(),
                 )
-            })?;
-            let held = hold_pin_try(pin_raw)?;
-            let pin = unsafe { &*held.cast::<CSiftF2PartPin>() };
-            if pr && pin.col_map.is_null() {
-                let p = unsafe { &*p_raw.cast::<PruneStateRs>() };
-                let cur = unsafe { sift_r3_mcxt_current() };
-                ns = unsafe {
-                    sift_f2_granule_spans(
-                        rel,
-                        pin.part.cast(),
-                        ptr::from_ref(&p.f).cast(),
-                        ptr::from_ref(&p.keys).cast(),
-                        ptr::from_ref(&p.plan).cast(),
-                        sp_raw.cast(),
-                        cur.cast(),
-                    )
-                };
-            }
-            ng = unsafe { (*pin.part).hdr.ngranules };
-            unsafe { sift_f2_pin_unhold(held) };
+            };
         }
-        if ns >= 0 {
-            unsafe { *o = ns };
-        } else {
-            let sp = unsafe { &mut *sp_raw.cast::<CSiftF2Spans>() };
-            sp.items = sp.local.as_mut_ptr();
-            sp.local[0] = [0, ng];
-            unsafe { *o = c_int::from(ng > 0) };
-        }
-        Ok(())
-    })
+        ng = unsafe { (*pin.part).hdr.ngranules };
+        unsafe { sift_f2_pin_unhold(held) };
+    }
+    if ns >= 0 {
+        unsafe { *o = ns };
+    } else {
+        let sp = unsafe { &mut *sp_raw.cast::<CSiftF2Spans>() };
+        sp.items = sp.local.as_mut_ptr();
+        sp.local[0] = [0, ng];
+        unsafe { *o = c_int::from(ng > 0) };
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -258,164 +236,145 @@ pub unsafe fn pr_granule_try(
     g: u32,
     gm_raw: *const c_void,
     o: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let pm = unsafe { &mut *p_raw.cast_mut().cast::<PruneStateRs>() };
-        if !gm_raw.is_null()
-            && (unsafe { (*gm_raw.cast::<CSiftColDeltaGranMap>()).attnum_bloom } & pm.attnum_bloom)
-                != 0
-        {
-            unsafe { *o = false };
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    let pm = unsafe { &mut *p_raw.cast_mut().cast::<PruneStateRs>() };
+    if !gm_raw.is_null()
+        && (unsafe { (*gm_raw.cast::<CSiftColDeltaGranMap>()).attnum_bloom } & pm.attnum_bloom) != 0
+    {
+        unsafe { *o = false };
+        return Ok(());
+    }
+    if unsafe {
+        sift_f2_store_zones_exclude(
+            rel,
+            st_raw.cast(),
+            pin_raw.cast(),
+            pm.preds.cast(),
+            pm.npreds,
+            g,
+            pm.psets.cast(),
+        )
+    } {
+        unsafe { *o = true };
+        return Ok(());
+    }
+    let st = unsafe { &*st_raw.cast::<CSiftF2Store>() };
+    let pin = unsafe { &*pin_raw.cast::<CSiftF2PartPin>() };
+    let map = pin.col_map.cast::<CSiftF2ColMapPrefix>();
+    let np = pm.npreds.max(0) as usize;
+    if pm.part_cached != pin.part.cast() {
+        if pm.part_cxt.is_null() {
+            let cur = unsafe { sift_r3_mcxt_current() };
+            pm.part_cxt = crate::pg_leaf::alloc_mcxt(cur, c"sift_tbl_f2_prune_part")?;
+        } else {
+            unsafe { pg_mcxt_reset(pm.part_cxt) };
         }
-        if unsafe {
-            sift_f2_store_zones_exclude(
-                rel,
-                st_raw.cast(),
-                pin_raw.cast(),
-                pm.preds.cast(),
-                pm.npreds,
-                g,
-                pm.psets.cast(),
-            )
-        } {
-            unsafe { *o = true };
-            return Ok(());
-        }
-        let st = unsafe { &*st_raw.cast::<CSiftF2Store>() };
-        let pin = unsafe { &*pin_raw.cast::<CSiftF2PartPin>() };
-        let map = pin.col_map.cast::<CSiftF2ColMapPrefix>();
-        let np = pm.npreds.max(0) as usize;
-        if pm.part_cached != pin.part.cast() {
-            if pm.part_cxt.is_null() {
-                let cur = unsafe { sift_r3_mcxt_current() };
-                host_try(|eb| unsafe {
-                    sift_f2_pg_gc_op_try(
-                        11,
-                        ptr::null_mut(),
-                        cur,
-                        c"sift_tbl_f2_prune_part".as_ptr().cast_mut().cast(),
-                        0,
-                        0,
-                        ptr::from_mut(&mut pm.part_cxt).cast(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        eb,
-                    )
-                })?;
-            } else {
-                unsafe { pg_mcxt_reset(pm.part_cxt) };
-            }
-            let old = unsafe { sift_r3_mcxt_switch(pm.part_cxt) };
-            pm.part_cached = pin.part.cast();
-            pm.part_dict = vec![ptr::null_mut(); np];
-            pm.part_sq = vec![ptr::null_mut(); np];
-            pm.part_miss = vec![false; np];
-            pm.part_skip = unsafe { sift_skip_open(rel, pin.part.cast()).cast() };
-            for k in 0..np {
-                let pr_ptr = unsafe { pm.preds.cast::<u8>().add(k * 32) };
-                let pr = unsafe { &*pr_ptr.cast::<CSiftColPredPrefix>() };
-                let lf = pr.col as usize;
-                let ph = cmap_direct(map, lf);
-                let df = unsafe { (*st.schema).cols.add(lf) };
-                if ph < 0
-                    || unsafe { *st.kinds.add(lf) } != SIFT_CELL_STR as i32
-                    || pr.op >= 100
-                    || unsafe { sift_f2_undecided(df.cast(), pr_ptr.cast()) }
-                {
-                    continue;
-                }
-                let mut dio = CSiftF2PgIo {
-                    p0: rel,
-                    cp0: pin.part.cast(),
-                    a: 2,
-                    b: ph as u32,
-                    ..Default::default()
-                };
-                let _ = d_op(23, &mut dio);
-                if !dio.p1.is_null() {
-                    let mut pio = CSiftF2PgIo {
-                        cp0: pr_ptr.cast(),
-                        cp1: dio.p1,
-                        a: 3,
-                        ..Default::default()
-                    };
-                    let _ = d_op(23, &mut pio);
-                    let dc = pio.p2.cast::<CSiftDictPredCache>();
-                    pm.part_dict[k] = dc;
-                    pm.part_miss[k] =
-                        !dc.is_null() && unsafe { (*dc).n_matches + (*dc).n_maybe == 0 };
-                }
-                if !pm.part_skip.is_null() {
-                    let pset_k = unsafe { pm.psets.cast::<CSiftPredSet>().add(k) };
-                    pm.part_sq[k] = unsafe {
-                        sift_skip_query(
-                            pm.part_skip.cast(),
-                            df.cast(),
-                            pr_ptr.cast(),
-                            pm.part_dict[k].cast(),
-                            pset_k.cast(),
-                        )
-                        .cast()
-                    };
-                }
-            }
-            unsafe { sift_r3_mcxt_switch(old) };
-        }
-        let mut nexc = 0i32;
-        let exc = unsafe { sift_f2_pin_exc(rel, pin_raw.cast(), &mut nexc) };
-        let mut ex = false;
+        let old = unsafe { sift_r3_mcxt_switch(pm.part_cxt) };
+        pm.part_cached = pin.part.cast();
+        pm.part_dict = vec![ptr::null_mut(); np];
+        pm.part_sq = vec![ptr::null_mut(); np];
+        pm.part_miss = vec![false; np];
+        pm.part_skip = unsafe { sift_skip_open(rel, pin.part.cast()).cast() };
         for k in 0..np {
-            if ex {
-                break;
-            }
             let pr_ptr = unsafe { pm.preds.cast::<u8>().add(k * 32) };
             let pr = unsafe { &*pr_ptr.cast::<CSiftColPredPrefix>() };
             let lf = pr.col as usize;
             let ph = cmap_direct(map, lf);
-            if ph < 0 {
+            let df = unsafe { (*st.schema).cols.add(lf) };
+            if ph < 0
+                || unsafe { *st.kinds.add(lf) } != SIFT_CELL_STR as i32
+                || pr.op >= 100
+                || unsafe { sift_f2_undecided(df.cast(), pr_ptr.cast()) }
+            {
                 continue;
             }
-            if pm.part_miss[k]
-                && !unsafe {
-                    sift_f2_exc_blocks_pred(
-                        rel,
-                        pin_raw.cast(),
-                        pin.part.cast(),
-                        (*st.schema).cols.add(lf).cast(),
-                        pr_ptr.cast(),
-                        exc,
-                        nexc,
-                        g,
-                        ph,
-                    )
-                }
-            {
-                ex = true;
-            } else if !pm.part_sq[k].is_null() {
-                let z = unsafe { sift_f2_pin_zones(rel, pin_raw.cast(), ph) };
-                let no_nulls =
-                    !z.is_null() && unsafe { (*z.cast::<CSiftZone>().add(g as usize)).nnull == 0 };
-                if unsafe {
-                    sift_skip_probe(
-                        rel,
-                        pin.part.cast(),
+            let mut dio = CSiftF2PgIo {
+                p0: rel,
+                cp0: pin.part.cast(),
+                a: 2,
+                b: ph as u32,
+                ..Default::default()
+            };
+            let _ = d_op(23, &mut dio);
+            if !dio.p1.is_null() {
+                let mut pio = CSiftF2PgIo {
+                    cp0: pr_ptr.cast(),
+                    cp1: dio.p1,
+                    a: 3,
+                    ..Default::default()
+                };
+                let _ = d_op(23, &mut pio);
+                let dc = pio.p2.cast::<CSiftDictPredCache>();
+                pm.part_dict[k] = dc;
+                pm.part_miss[k] = !dc.is_null() && unsafe { (*dc).n_matches + (*dc).n_maybe == 0 };
+            }
+            if !pm.part_skip.is_null() {
+                let pset_k = unsafe { pm.psets.cast::<CSiftPredSet>().add(k) };
+                pm.part_sq[k] = unsafe {
+                    sift_skip_query(
                         pm.part_skip.cast(),
-                        pm.part_sq[k].cast(),
-                        g,
-                        no_nulls,
+                        df.cast(),
+                        pr_ptr.cast(),
+                        pm.part_dict[k].cast(),
+                        pset_k.cast(),
                     )
-                } == SIFT_SKIP_PRUNE
-                {
-                    ex = true;
-                }
+                    .cast()
+                };
             }
         }
-        unsafe { *o = ex };
-        Ok(())
-    })
+        unsafe { sift_r3_mcxt_switch(old) };
+    }
+    let mut nexc = 0i32;
+    let exc = unsafe { sift_f2_pin_exc(rel, pin_raw.cast(), &mut nexc) };
+    let mut ex = false;
+    for k in 0..np {
+        if ex {
+            break;
+        }
+        let pr_ptr = unsafe { pm.preds.cast::<u8>().add(k * 32) };
+        let pr = unsafe { &*pr_ptr.cast::<CSiftColPredPrefix>() };
+        let lf = pr.col as usize;
+        let ph = cmap_direct(map, lf);
+        if ph < 0 {
+            continue;
+        }
+        if pm.part_miss[k]
+            && !unsafe {
+                sift_f2_exc_blocks_pred(
+                    rel,
+                    pin_raw.cast(),
+                    pin.part.cast(),
+                    (*st.schema).cols.add(lf).cast(),
+                    pr_ptr.cast(),
+                    exc,
+                    nexc,
+                    g,
+                    ph,
+                )
+            }
+        {
+            ex = true;
+        } else if !pm.part_sq[k].is_null() {
+            let z = unsafe { sift_f2_pin_zones(rel, pin_raw.cast(), ph) };
+            let no_nulls =
+                !z.is_null() && unsafe { (*z.cast::<CSiftZone>().add(g as usize)).nnull == 0 };
+            if unsafe {
+                sift_skip_probe(
+                    rel,
+                    pin.part.cast(),
+                    pm.part_skip.cast(),
+                    pm.part_sq[k].cast(),
+                    g,
+                    no_nulls,
+                )
+            } == SIFT_SKIP_PRUNE
+            {
+                ex = true;
+            }
+        }
+    }
+    unsafe { *o = ex };
+    Ok(())
 }
 
 pub unsafe fn pr_rows_try(
@@ -625,22 +584,19 @@ pub unsafe fn sp_freeze_required_try(
     rel: *mut c_void,
     st: *mut c_void,
     o: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let guard = crate::types::StructReadGuard::begin(rel)?;
-        let rd = guard.as_ref();
-        let fr = rd.meta != 0;
-        if !fr {
-            let mut w = unsafe { sift_manifest_walk_open(rd) };
-            unsafe {
-                sift_manifest_walk_partitions(&mut w, sp_flush_slab_cb as *const c_void, st);
-                sift_manifest_walk_close(&mut w);
-            }
+) -> Result<(), sift_host::SiftError> {
+    let guard = crate::types::StructReadGuard::begin(rel)?;
+    let rd = guard.as_ref();
+    let fr = rd.meta != 0;
+    if !fr {
+        let mut w = unsafe { sift_manifest_walk_open(rd) };
+        unsafe {
+            sift_manifest_walk_partitions(&mut w, sp_flush_slab_cb as *const c_void, st);
+            sift_manifest_walk_close(&mut w);
         }
-        unsafe { *o = fr };
-        Ok(())
-    })
+    }
+    unsafe { *o = fr };
+    Ok(())
 }
 
 pub unsafe fn sp_freeze_parts(par_raw: *mut c_void, view_raw: *const c_void, mut end: usize) {
@@ -683,21 +639,17 @@ pub unsafe fn sp_freeze_parts(par_raw: *mut c_void, view_raw: *const c_void, mut
 pub unsafe fn sp_read_root_try(
     rel: *mut c_void,
     o: *mut CScanRoot,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut m = SiftColMetaPageData::default();
-        host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut m, eb) })?;
-        unsafe {
-            sift_f2_pg_gate(SIFT_F2_GATE_SCAN_VIEW);
-            *o = CScanRoot {
-                block: m.partdir_root_blk,
-                level: m.partdir_level as u16,
-                version: m.manifest_version,
-            };
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let m = crate::pg_leaf::read_col_meta(rel)?;
+    unsafe {
+        sift_f2_pg_gate(SIFT_F2_GATE_SCAN_VIEW);
+        *o = CScanRoot {
+            block: m.partdir_root_blk,
+            level: m.partdir_level as u16,
+            version: m.manifest_version,
+        };
+    }
+    Ok(())
 }
 
 pub unsafe fn sp_reinit(p_raw: *mut c_void) {
@@ -744,42 +696,39 @@ pub unsafe fn sp_next_partition_try(
     c_raw: *mut c_void,
     w_raw: *mut c_void,
     o: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let c = unsafe { &mut *c_raw.cast::<CUnitCursor>() };
-        let w = unsafe { &mut *w_raw.cast::<CSiftScanWork>() };
-        if !c.started {
-            sp_rd_dir(rel, c, rt.block, usize::from(rt.level), w)?;
-            c.started = true;
-        }
-        let mut lv = 0usize;
-        while lv <= usize::from(rt.level) && c.next[lv] == c.count[lv] {
-            lv += 1;
-        }
-        if lv > usize::from(rt.level) {
-            unsafe { *o = false };
-            return Ok(());
-        }
-        while lv > 0 {
-            let b = c.children[lv - 1][c.next[lv] as usize];
-            c.next[lv] += 1;
-            lv -= 1;
-            sp_rd_dir(rel, c, b, lv, w)?;
-        }
-        let e = c.entries[c.next[0] as usize];
-        c.next[0] += 1;
-        part_tail_read_captured_inner(
-            rel,
-            unsafe { &*ptr::from_ref(&e).cast::<SiftPartitionEntry>() },
-            rt.version,
-            unsafe { &mut *ptr::from_mut(&mut c.tail).cast() },
-        )?;
-        unsafe { sift_source_begin(&mut c.source, ptr::from_ref(&e).cast()) };
-        c.open = true;
-        unsafe { *o = true };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let c = unsafe { &mut *c_raw.cast::<CUnitCursor>() };
+    let w = unsafe { &mut *w_raw.cast::<CSiftScanWork>() };
+    if !c.started {
+        sp_rd_dir(rel, c, rt.block, usize::from(rt.level), w)?;
+        c.started = true;
+    }
+    let mut lv = 0usize;
+    while lv <= usize::from(rt.level) && c.next[lv] == c.count[lv] {
+        lv += 1;
+    }
+    if lv > usize::from(rt.level) {
+        unsafe { *o = false };
+        return Ok(());
+    }
+    while lv > 0 {
+        let b = c.children[lv - 1][c.next[lv] as usize];
+        c.next[lv] += 1;
+        lv -= 1;
+        sp_rd_dir(rel, c, b, lv, w)?;
+    }
+    let e = c.entries[c.next[0] as usize];
+    c.next[0] += 1;
+    part_tail_read_captured_inner(
+        rel,
+        unsafe { &*ptr::from_ref(&e).cast::<SiftPartitionEntry>() },
+        rt.version,
+        unsafe { &mut *ptr::from_mut(&mut c.tail).cast() },
+    )?;
+    unsafe { sift_source_begin(&mut c.source, ptr::from_ref(&e).cast()) };
+    c.open = true;
+    unsafe { *o = true };
+    Ok(())
 }
 
 #[derive(Copy, Clone)]

@@ -17,7 +17,6 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::{BLCKSZ, FROZEN_XID};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 
 use crate::am::vm_recycle::sift_tbl_vm_recycle_drop_rel;
@@ -26,44 +25,28 @@ use crate::cd::foreign::sift_col_delta_foreign_forget;
 use crate::common::{INVALID_BLOCK_NUMBER, SNAPSHOT_ANY};
 use crate::f2::api_cache::sift_f2_gcache_forget;
 use crate::f2::api_slot_vac::sift_vac_runs_finish_rs;
-use crate::f2::ddl::sift_rs_tbl_f2_adopt_layout;
 use crate::f2::defaults_paths::sift_rs_tbl_f2_check_ncols;
-use crate::f2::dml::{sift_rs_tbl_f2_bulk_add, sift_rs_tbl_f2_bulk_begin, sift_rs_tbl_f2_bulk_end};
-use crate::f2::page_sample::sift_rs_tbl_f2_nvblocks;
-use crate::f2::scan::{
-    sift_rs_tbl_f2_scan_set_snapshot, sift_rs_tbl_f2_scan_set_tidrange,
-    sift_rs_tbl_f2_validate_window,
-};
+
 use crate::f2::vac_dml_scan::{
     CStrayRange, CVacItemMeta, CVacSpoolIo, sift_rs_f2_bound_key_inc, sift_rs_f2_val_bmp_clear,
     sift_rs_f2_val_bmp_free, sift_rs_f2_val_bmp_mark, sift_rs_f2_val_bmp_new,
     sift_rs_f2_val_bmp_test,
 };
 use crate::ffi_guard;
-use crate::host::collect_range_inner;
-use crate::host::sift_f2_forget_file;
-use crate::host::sift_f2_pg_check_interrupts_try;
-use crate::host::sift_f2_pg_col_meta_read_try;
-use crate::host::sift_fsm_cache_discard_rel;
-use crate::host::sift_l0_lock_range;
-use crate::host::sift_part_lock_release;
-use crate::host::sift_shm_manifest_invalidate;
-use crate::host::sift_xact_touch;
-use crate::host::sift_xact_track_file;
-use crate::host::store_open_impl;
-use crate::host::{sift_del_route, sift_del_route_finish};
-use crate::host::{sift_mem_budget_bytes, sift_mem_maint_kb};
-use crate::host::{sift_r3_stage_discard, sift_r3_stage_flush, sift_r3_stage_flush_with_deletes};
-use crate::host::{sift_tbl_vm_fractions, sift_tbl_vm_lease_release};
+use crate::host::{
+    collect_range_inner, sift_del_route, sift_del_route_finish, sift_f2_forget_file,
+    sift_fsm_cache_discard_rel, sift_l0_lock_range, sift_mem_budget_bytes, sift_mem_maint_kb,
+    sift_part_lock_release, sift_r3_stage_discard, sift_r3_stage_flush,
+    sift_r3_stage_flush_with_deletes, sift_shm_manifest_invalidate, sift_tbl_vm_fractions,
+    sift_tbl_vm_lease_release, sift_xact_touch, sift_xact_track_file, store_open_impl,
+};
 use crate::lock::tier1::sift_tbl_rowlock_drop_rel;
 use crate::pg_leaf::{
     CSiftF2PgIo, FIRST_NORMAL_XID, SIFT_TBL_ROWS_PER_VBLOCK, c_op, sift_f2_pg_point,
     sift_f2_pg_slot_tid, sift_f2_pg_xid_flags,
 };
 use crate::row::orch::{sift_row_state_at, sift_row_version_at};
-use crate::types::CPendDelRec;
-use crate::types::CSiftPartitionEntry;
-use crate::types::CSiftSourcePage;
+use crate::types::{CPendDelRec, CSiftPartitionEntry, CSiftSourcePage};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c_host::sift_host_free;
 use sift_pg_base::guard::host_try;
@@ -72,8 +55,7 @@ use sift_pg_core::sys::shm::tbl_vac_runs::sift_rs_vac_key_cmp;
 const SIFT_TBL_PROGRESS_ROWS: i64 = 4096;
 use crate::common::SIFT_PART_CHANGE;
 use crate::types::RELPERSISTENCE_TEMP;
-use sift_pg_base::abi::consts::EXCLUSIVE_LOCK as PG_EXCLUSIVE_LOCK;
-use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
+use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK as PG_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
 use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
 const SIFT_COMPACT_STRAY_BYTES: u64 = 16384;
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
@@ -123,106 +105,98 @@ pub unsafe fn am_set_new_filelocator_try(
     pers: c_char,
     fx: *mut u32,
     mm: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let natts = unsafe { crate::pg_leaf::aux::def_natts(rel) };
-        let mut live = 0;
-        for a in 1..=natts {
-            let mut io = CSiftF2PgIo {
-                p0: rel,
-                a: a as u32,
-                ..Default::default()
-            };
-            c_op(32, &mut io)?;
-            if (io.u0 & (1 << 4)) == 0 {
-                live += 1;
-            }
-        }
-        host_try(|eb| unsafe { sift_rs_tbl_f2_check_ncols(rel, live, eb) })?;
-        let _ = unsafe { check_publication_res(rel)? };
-        sift_xact_touch();
+) -> Result<(), sift_host::SiftError> {
+    let natts = unsafe { crate::pg_leaf::aux::def_natts(rel) };
+    let mut live = 0;
+    for a in 1..=natts {
         let mut io = CSiftF2PgIo {
+            p0: rel,
+            a: a as u32,
+            ..Default::default()
+        };
+        c_op(32, &mut io)?;
+        if (io.u0 & (1 << 4)) == 0 {
+            live += 1;
+        }
+    }
+    unsafe { sift_rs_tbl_f2_check_ncols(rel, live) }?;
+    let _ = unsafe { check_publication_res(rel)? };
+    sift_xact_touch();
+    let mut io = CSiftF2PgIo {
+        cp0: nl,
+        a: pers as u8 as u32,
+        ..Default::default()
+    };
+    c_op(1, &mut io)?;
+    unsafe {
+        *fx = io.a;
+        *mm = io.b;
+    }
+    host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
+    host_try(|eb| unsafe { sift_r3_stage_discard(rel, eb) })?;
+    unsafe { sift_fsm_cache_discard_rel(rel) };
+    let sloc = crate::pg_leaf::rel_locator(rel);
+    unsafe { sift_shm_manifest_invalidate(&sloc) };
+    unsafe { sift_xact_track_file(nl.cast()) };
+    if pers != RELPERSISTENCE_TEMP as c_char {
+        let mut init_io = CSiftF2PgIo {
             cp0: nl,
             a: pers as u8 as u32,
             ..Default::default()
         };
-        c_op(1, &mut io)?;
-        unsafe {
-            *fx = io.a;
-            *mm = io.b;
-        }
-        host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
-        host_try(|eb| unsafe { sift_r3_stage_discard(rel, eb) })?;
-        unsafe { sift_fsm_cache_discard_rel(rel) };
-        let sloc = crate::pg_leaf::rel_locator(rel);
-        unsafe { sift_shm_manifest_invalidate(&sloc) };
-        unsafe { sift_xact_track_file(nl.cast()) };
-        if pers != RELPERSISTENCE_TEMP as c_char {
-            let mut init_io = CSiftF2PgIo {
-                cp0: nl,
-                a: pers as u8 as u32,
-                ..Default::default()
-            };
-            c_op(2, &mut init_io)?;
-        }
-        Ok(())
-    })
+        c_op(2, &mut init_io)?;
+    }
+    Ok(())
 }
 
-pub unsafe fn am_truncate_try(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        unsafe { forget_file(rel) };
-        let sloc = crate::pg_leaf::rel_locator(rel);
-        unsafe { sift_tbl_rowlock_drop_rel(&sloc) };
-        c_op(
-            3,
-            &mut CSiftF2PgIo {
-                p0: rel,
-                ..Default::default()
-            },
-        )?;
-        c_op(
-            2,
-            &mut CSiftF2PgIo {
-                p0: rel,
-                ..Default::default()
-            },
-        )?;
-        let store = store_open_impl(rel)?;
-        unsafe {
-            sift_tbl_f2_tid_reset(store.cast());
-            sift_tbl_vm_lease_release(rel);
-        }
-        c_op(
-            4,
-            &mut CSiftF2PgIo {
-                p0: rel,
-                ..Default::default()
-            },
-        )?;
-        Ok(())
-    })
+pub unsafe fn am_truncate_try(rel: *mut c_void) -> Result<(), sift_host::SiftError> {
+    unsafe { forget_file(rel) };
+    let sloc = crate::pg_leaf::rel_locator(rel);
+    unsafe { sift_tbl_rowlock_drop_rel(&sloc) };
+    c_op(
+        3,
+        &mut CSiftF2PgIo {
+            p0: rel,
+            ..Default::default()
+        },
+    )?;
+    c_op(
+        2,
+        &mut CSiftF2PgIo {
+            p0: rel,
+            ..Default::default()
+        },
+    )?;
+    let store = store_open_impl(rel)?;
+    unsafe {
+        sift_tbl_f2_tid_reset(store.cast());
+        sift_tbl_vm_lease_release(rel);
+    }
+    c_op(
+        4,
+        &mut CSiftF2PgIo {
+            p0: rel,
+            ..Default::default()
+        },
+    )?;
+    Ok(())
 }
 
 pub unsafe fn am_copy_data_try(
     rel: *mut c_void,
     nl: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
-        unsafe { forget_file(rel) };
-        c_op(
-            5,
-            &mut CSiftF2PgIo {
-                p0: rel,
-                cp0: nl,
-                ..Default::default()
-            },
-        )?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
+    unsafe { forget_file(rel) };
+    c_op(
+        5,
+        &mut CSiftF2PgIo {
+            p0: rel,
+            cp0: nl,
+            ..Default::default()
+        },
+    )?;
+    Ok(())
 }
 
 pub unsafe fn am_estimate_size_try(
@@ -231,33 +205,29 @@ pub unsafe fn am_estimate_size_try(
     pg: *mut u32,
     tp: *mut f64,
     av: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let (mut u1, mut u2) = (0u32, 0u32);
-        unsafe { sift_tbl_vm_fractions(rel, 0, &mut u1, &mut u2, av) };
-        let mut io = CSiftF2PgIo {
-            p0: rel,
-            p1: aw.cast(),
-            ..Default::default()
-        };
-        c_op(6, &mut io)?;
-        let nblks = io.a;
-        let mut rows = 0u64;
-        if nblks > 0 {
-            let mut m = SiftColMetaPageData::default();
-            host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut m, eb) })?;
-            rows = m.total_rows.saturating_sub(m.total_dead);
-            if m.total_rows == 0 && io.i0 > 0 {
-                rows = io.i0 as u64;
-            }
+) -> Result<(), sift_host::SiftError> {
+    let (mut u1, mut u2) = (0u32, 0u32);
+    unsafe { sift_tbl_vm_fractions(rel, 0, &mut u1, &mut u2, av) };
+    let mut io = CSiftF2PgIo {
+        p0: rel,
+        p1: aw.cast(),
+        ..Default::default()
+    };
+    c_op(6, &mut io)?;
+    let nblks = io.a;
+    let mut rows = 0u64;
+    if nblks > 0 {
+        let m = crate::pg_leaf::read_col_meta(rel)?;
+        rows = m.total_rows.saturating_sub(m.total_dead);
+        if m.total_rows == 0 && io.i0 > 0 {
+            rows = io.i0 as u64;
         }
-        unsafe {
-            *tp = rows as f64;
-            *pg = if rows == 0 { 0 } else { nblks.max(1) };
-        }
-        Ok(())
-    })
+    }
+    unsafe {
+        *tp = rows as f64;
+        *pg = if rows == 0 { 0 } else { nblks.max(1) };
+    }
+    Ok(())
 }
 
 fn xid_precedes(a: u32, b: u32) -> Result<bool, SiftError> {
@@ -303,8 +273,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
     r.dead.sort_by(|a, b| a.key.cmp(&b.key));
     let mut hi = r.dead[r.dead.len() - 1].key;
     unsafe { sift_rs_f2_bound_key_inc(hi.as_mut_ptr()) };
-    let mut meta = SiftColMetaPageData::default();
-    host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
+    let meta = crate::pg_leaf::read_col_meta(rel)?;
     let (mr, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
         (Vec::new(), 0)
     } else {
@@ -321,7 +290,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
     let mut i = 0;
     let mut m = 0;
     while i < r.dead.len() {
-        host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
+        crate::pg_leaf::check_interrupts()?;
         while m + 1 < mr.len() && mr[m + 1].key_lo <= r.dead[i].key {
             m += 1;
         }
@@ -382,17 +351,16 @@ fn rw_put_ver(
     let is_cur_ins = (unsafe { sift_f2_pg_xid_flags(ins_xmin) } & 1) != 0;
     let xmin_arg = if fr { FROZEN_XID } else { ins_xmin };
     let cmin_arg = if fr || !is_cur_ins { 0 } else { ins_cmin };
-    host_try(|eb| unsafe {
-        sift_rs_tbl_f2_bulk_add(
+    unsafe {
+        crate::pg_leaf::dml::dml_bulk_add_try(
             ptr::from_mut(&mut r.bulk).cast(),
             sl,
             xmin_arg,
             cmin_arg,
             ptr::from_mut(&mut tid).cast(),
             key.as_mut_ptr(),
-            eb,
         )
-    })?;
+    }?;
     if xmax == 0 {
         r.live += 1.0;
         return Ok(());
@@ -424,7 +392,7 @@ pub(super) fn scan_next_slot(sc: *mut c_void, sl: *mut c_void) -> Result<bool, S
     if !nxt.b0 {
         return Ok(false);
     }
-    host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
+    crate::pg_leaf::check_interrupts()?;
     Ok(true)
 }
 
@@ -448,8 +416,8 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
     };
     let s_nt = store_open_impl(nt)?;
     let s_ot = store_open_impl(ot)?;
-    host_try(|eb| unsafe { sift_rs_tbl_f2_adopt_layout(nt, s_nt.cast(), s_ot.cast(), eb) })?;
-    host_try(|eb| unsafe { sift_rs_tbl_f2_bulk_begin(ptr::from_mut(&mut r.bulk).cast(), nt, eb) })?;
+    unsafe { crate::pg_leaf::ddl::ddl_adopt_layout_try(nt, s_nt.cast(), s_ot.cast()) }?;
+    unsafe { crate::pg_leaf::dml::dml_bulk_begin_try(ptr::from_mut(&mut r.bulk).cast(), nt) }?;
     let mut sl_io = CSiftF2PgIo {
         p0: ot,
         ..Default::default()
@@ -589,6 +557,6 @@ fn rw_run(ot: *mut c_void, nt: *mut c_void, ox: u32, v2: bool) -> Result<Rewrite
     if !r.dead.is_empty() {
         rw_write_dels(&mut r)?;
     }
-    host_try(|eb| unsafe { sift_rs_tbl_f2_bulk_end(ptr::from_mut(&mut r.bulk).cast(), eb) })?;
+    unsafe { crate::pg_leaf::dml::dml_bulk_end_try(ptr::from_mut(&mut r.bulk).cast()) }?;
     Ok(r)
 }

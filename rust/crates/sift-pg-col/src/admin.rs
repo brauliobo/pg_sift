@@ -79,8 +79,8 @@ use crate::{
     am::relation_access::sift_r3_proj_quote_ident,
     am::relation_access::sift_r3_proj_source_qualname,
     am::relation_access::sift_r3_proj_validate_stmt,
-    am::relation_access::sift_r3_require_stats_reader, am::relation_access::sift_r3_shm_init_srf,
-    am::relation_access::sift_r3_shm_notes_copy, am::relation_access::sift_r3_shm_put_row,
+    am::relation_access::sift_r3_require_stats_reader, am::relation_access::sift_r3_shm_notes_copy,
+    am::relation_access::sift_r3_shm_put_row,
 };
 
 // =========================================================================
@@ -191,7 +191,7 @@ pub unsafe fn sift_rs_shared_memory(fcinfo: *mut c_void, err: *mut SiftErrBuf) -
             sift_r3_require_stats_reader(c"sift.shared_memory()".as_ptr(), eb)
         })?;
         // SAFETY: initializes materialized SRF.
-        host_try(|eb| unsafe { sift_r3_shm_init_srf(fcinfo, eb) })?;
+        unsafe { crate::pg_prim::init_srf(fcinfo) }?;
         let mut copy = [CR3ShmNote {
             name: [0u8; SIFT_DSM_NAME_LEN],
             reason: [0u8; NOTE_REASON_LEN],

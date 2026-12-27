@@ -25,7 +25,6 @@ pub use sift_pg_base::pg::externs::{
     GetCurrentSubTransactionId, GetCurrentTransactionId, TransactionIdIsCurrentTransactionId,
 };
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{
     RowLockEntry, RowLockKey, SIFT_ROWLOCK_COL_DELTA, SIFT_ROWLOCK_COMMITTED_UPD,
@@ -395,15 +394,9 @@ pub fn provide_outside(rows: *mut c_void, o: &mut Outside) -> Result<(), sift_ho
         unsafe { sift_mx_free(&mut o.seen) };
         o.swept = o.wants_mx;
         o.wants_mx = 0;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_t1_mx_read_try(&mut o.seen, o.swept, eb) }
-        })?;
+        unsafe { sift_r3_t1_mx_read_try(&mut o.seen, o.swept) }?;
     } else if o.wants_answers {
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_t1_ask_answer_try(o.ask, eb) }
-        })?;
+        unsafe { sift_r3_t1_ask_answer_try(o.ask) }?;
     } else if o.wants_horizon {
         // SAFETY: reads oldest non-removable fxid.
         o.horizon = sift_r3_t1_oldest_needed();
@@ -481,10 +474,7 @@ fn retire_overflow(k: &RowLockKey, mx: u32) {
         running: ptr::null_mut(),
         n: 0,
     };
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: reads MultiXactId members outside stripe locks.
-    let st = unsafe { sift_r3_t1_mx_read_try(&mut members, mx, &mut eb) };
-    if st == SiftStatus::Ok {
+    if unsafe { sift_r3_t1_mx_read_try(&mut members, mx) }.is_ok() {
         // SAFETY: checks whether any other holder is still live.
         if !unsafe { sift_mx_live(&members, true) } {
             // SAFETY: clears dead overflow_mxid under stripe lock.

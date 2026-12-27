@@ -1,28 +1,24 @@
+use crate::am::relation_access::attribute_info;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
+use crate::am::index_options::{CSiftColRel, SIFT_COL_PRESENT_ALL, SIFT_COL_PRESENT_NULLABLE};
+use crate::am::relation_access::{
+    cm_op, cm_q, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_palloc,
+    sift_r3_raise_err_try,
+};
 use crate::am::relation_schema::build_rel_with_inner;
+use crate::host::agg::{sift_rs_col_bpchar_pad_spaces, sift_rs_col_bpchar_trimmed_len};
 use crate::host::sys::sift_col_present_attrs;
 use crate::host::types::CScanKeyView;
 use crate::pg_prim::CpgCall;
-use crate::{
-    am::index_options::CSiftColRel, am::index_options::SIFT_COL_PRESENT_ALL,
-    am::index_options::SIFT_COL_PRESENT_NULLABLE,
-};
-use crate::{
-    am::relation_access::cm_op, am::relation_access::cm_q,
-    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_mcxt_switch,
-    am::relation_access::sift_cpg_palloc, am::relation_access::sift_r3_raise_err_try,
-};
-use crate::{host::agg::sift_rs_col_bpchar_pad_spaces, host::agg::sift_rs_col_bpchar_trimmed_len};
 use sift_abi::pg::{
     BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_core::{
-    abi::SiftColDef, sys::root::col::abi::SiftColValue, sys::root::col::abi::SiftColWTest,
-};
+use sift_pg_core::abi::SiftColDef;
+use sift_pg_core::sys::root::col::abi::{SiftColValue, SiftColWTest};
 
 // ---- col_am_preds.rs + col_am_preds_core.rs host helpers ----
 
@@ -438,9 +434,8 @@ pub unsafe fn sift_r3_pred_key_leaf_try(
 // ---- col_am_rel.rs host helpers (including build_rel_with_rs) ----
 
 pub unsafe fn sift_r3_rel_desc_attname(desc: *mut c_void, attno: c_int) -> *const c_char {
-    let mut aq = CpgCall::default().p(0, desc).i(0, attno as i64);
-    unsafe { cm_q(20, &mut aq) };
-    aq.p[2].cast()
+    let aq = unsafe { attribute_info(desc, attno as i16) };
+    aq.name
 }
 
 pub unsafe fn sift_r3_rel_present_layouts_try(

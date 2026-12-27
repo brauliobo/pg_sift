@@ -5,42 +5,33 @@ use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftStatus};
 
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FORMAT_MAJOR, cm_op, cm_peek_format, cm_rel_info,
+    sift_cpg_index_close, sift_cpg_rel_oid,
+};
+use crate::am::tramps::{sift_col_is_index, sift_col_options_row_key};
 use crate::pg_prim::CpgCall;
-use crate::scope::journal::SiftConnKeysC;
-use crate::scope::journal::SiftConnStampC;
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::SIFT_CONN_NO_JOURNAL,
-    am::relation_access::SIFT_FORMAT_MAJOR, am::relation_access::cm_op,
-    am::relation_access::cm_peek_format, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_index_close, am::relation_access::sift_cpg_rel_oid,
+use crate::scope::decl::{
+    SiftScopeLegC, sift_rs_scope_legs_find, sift_rs_scope_path_index, sift_rs_scope_resolve,
+    sift_rs_scope_stamp_key, sift_rs_scope_stamp_key_of,
 };
-use crate::{am::tramps::sift_col_is_index, am::tramps::sift_col_options_row_key};
+use crate::scope::journal::{
+    SiftConnKeysC, SiftConnStampC, sift_rs_scope_changed, sift_rs_scope_has_journal,
+    sift_rs_scope_start, sift_rs_scope_take, sift_rs_scope_vouch,
+};
+use crate::scope::make::{sift_rs_scope_journal_drop_unused, sift_rs_scope_journals_validate};
+use crate::scope::stale::{
+    sift_rs_scope_floor_stale, sift_rs_scope_stale_begin, sift_rs_scope_stale_end,
+};
 use crate::{pg_rs_call, pg_rs_call_out};
-use crate::{
-    scope::decl::SiftScopeLegC, scope::decl::sift_rs_scope_legs_find,
-    scope::decl::sift_rs_scope_path_index, scope::decl::sift_rs_scope_resolve,
-    scope::decl::sift_rs_scope_stamp_key, scope::decl::sift_rs_scope_stamp_key_of,
-};
-use crate::{
-    scope::journal::sift_rs_scope_changed, scope::journal::sift_rs_scope_has_journal,
-    scope::journal::sift_rs_scope_start, scope::journal::sift_rs_scope_take,
-    scope::journal::sift_rs_scope_vouch,
-};
-use crate::{
-    scope::make::sift_rs_scope_journal_drop_unused, scope::make::sift_rs_scope_journals_validate,
-};
-use crate::{
-    scope::stale::sift_rs_scope_floor_stale, scope::stale::sift_rs_scope_stale_begin,
-    scope::stale::sift_rs_scope_stale_end,
-};
 
 use crate::abi::consts::SIFT_SEG_SCOPE;
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut c_void) -> u32 {
     let info = unsafe { cm_rel_info(owner) };
-    if info.u[1] != 0 {
-        info.u[1] as u32
+    if info.heap_oid != 0 {
+        info.heap_oid
     } else {
         unsafe { sift_cpg_rel_oid(owner) }
     }
@@ -360,8 +351,8 @@ pub unsafe fn scope_users_vec(
             return Err(st);
         }
         let uinfo = unsafe { cm_rel_info(user) };
-        let ok =
-            unsafe { sift_col_is_index(user) } || (uinfo.u[0] == scope_am && uinfo.u[1] != idx_rel);
+        let ok = unsafe { sift_col_is_index(user) }
+            || (u64::from(uinfo.am) == scope_am && u64::from(uinfo.heap_oid) != idx_rel);
         if ok {
             let mut spc = CpgCall::default();
             spc.p[0] = user;

@@ -3,15 +3,12 @@
 use core::ffi::{c_char, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
-
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaChain};
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{
     SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER, SIFT_CDLA_INDEXED_DIR,
 };
-use crate::ffi_guard;
 
 use crate::common::SIFT_CDPG_CHAIN_MASK;
 #[allow(unused_imports)]
@@ -64,44 +61,41 @@ pub unsafe fn sift_rs_col_delta_head_mask(
     d: *mut c_void,
     tv: *const c_void,
     mask_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut info = CHeadMaskInfo::default();
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads head block / tail view mask inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_cdi_head_mask_read_try(d, tv, &mut info, eb) }
-        })?;
-        let mask = if info.has_tv_mask {
-            info.tv_mask
-        } else if info.has_tv_entries || !info.sum_ok {
-            u32::MAX
-        } else if info.is_dir {
-            if info.used >= 48
-                && info.magic == SIFT_CDDIR_MAGIC
-                && info.version == SIFT_CDDIR_VER
-                && info.count >= info.anchor_npages
-                && info.flags == SIFT_CDDIR_CHAIN_MASK
-            {
-                info.chain_mask
-            } else {
-                u32::MAX
-            }
-        } else if info.used >= 64
-            && info.magic == SIFT_COL_DELTA_MAGIC
-            && info.version == SIFT_COL_DELTA_VERSION
-            && info.count == info.anchor_npages
-            && (info.flags & SIFT_CDPG_CHAIN_MASK) != 0
-            && (info.flags & !SIFT_CDPG_KNOWN) == 0
+) -> Result<(), sift_host::SiftError> {
+    let mut info = CHeadMaskInfo::default();
+    crate::guard::host_try(|eb| {
+        // SAFETY: reads head block / tail view mask inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_cdi_head_mask_read_try(d, tv, &mut info, eb) }
+    })?;
+    let mask = if info.has_tv_mask {
+        info.tv_mask
+    } else if info.has_tv_entries || !info.sum_ok {
+        u32::MAX
+    } else if info.is_dir {
+        if info.used >= 48
+            && info.magic == SIFT_CDDIR_MAGIC
+            && info.version == SIFT_CDDIR_VER
+            && info.count >= info.anchor_npages
+            && info.flags == SIFT_CDDIR_CHAIN_MASK
         {
             info.chain_mask
         } else {
             u32::MAX
-        };
-        // SAFETY: caller provides writable `mask_out`.
-        unsafe { *mask_out = mask };
-        Ok(())
-    })
+        }
+    } else if info.used >= 64
+        && info.magic == SIFT_COL_DELTA_MAGIC
+        && info.version == SIFT_COL_DELTA_VERSION
+        && info.count == info.anchor_npages
+        && (info.flags & SIFT_CDPG_CHAIN_MASK) != 0
+        && (info.flags & !SIFT_CDPG_KNOWN) == 0
+    {
+        info.chain_mask
+    } else {
+        u32::MAX
+    };
+    // SAFETY: caller provides writable `mask_out`.
+    unsafe { *mask_out = mask };
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_read_captured_chain`.
@@ -116,17 +110,12 @@ pub unsafe fn sift_rs_col_delta_read_captured_chain(
     prune: *const CSiftColDeltaPrune,
     chain: *mut CSiftColDeltaChain,
     loaded_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_cdi_read_captured_try(rel, entry, tv, smv, prune, chain, loaded_out, eb)
-            }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_cdi_read_captured_try(rel, entry, tv, smv, prune, chain, loaded_out, eb) }
+    })?;
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_load_chain`.
@@ -139,17 +128,12 @@ pub unsafe fn sift_rs_col_delta_load_chain(
     smv: u64,
     chain: *mut CSiftColDeltaChain,
     loaded_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_cdi_load_pruned_try(rel, entry, smv, ptr::null(), chain, loaded_out, eb)
-            }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_cdi_load_pruned_try(rel, entry, smv, ptr::null(), chain, loaded_out, eb) }
+    })?;
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_load_map_pruned`.
@@ -167,19 +151,16 @@ pub unsafe fn sift_rs_col_delta_load_map_pruned(
     smv: u64,
     settled: *mut bool,
     map_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_cdi_load_map_pruned_try(
-                    rel, entry, tv, prune, ngranules, vis, smv, settled, map_out, eb,
-                )
-            }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe {
+            sift_r3_cdi_load_map_pruned_try(
+                rel, entry, tv, prune, ngranules, vis, smv, settled, map_out, eb,
+            )
+        }
+    })?;
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_part_att_bloom`.
@@ -196,19 +177,14 @@ pub unsafe fn sift_rs_col_delta_part_att_bloom(
     ver: u64,
     inputs: u64,
     bloom_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_cdi_part_att_bloom_try(
-                    rel, entry, tv, part, vis, ver, inputs, bloom_out, eb,
-                )
-            }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe {
+            sift_r3_cdi_part_att_bloom_try(rel, entry, tv, part, vis, ver, inputs, bloom_out, eb)
+        }
+    })?;
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_plan`.
@@ -222,15 +198,12 @@ pub unsafe fn sift_rs_col_delta_plan(
     old: *mut c_void,
     new: *mut c_void,
     plan: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_cdi_plan_try(rel, store, loc, old, new, plan, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_cdi_plan_try(rel, store, loc, old, new, plan, eb) }
+    })?;
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_stage_plan`.
@@ -241,15 +214,12 @@ pub unsafe fn sift_rs_col_delta_stage_plan(
     rel: *mut c_void,
     plan: *const c_void,
     cid: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_cdi_stage_plan_try(rel, plan, cid, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_cdi_stage_plan_try(rel, plan, cid, eb) }
+    })?;
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_fresh_entry`.
@@ -261,13 +231,10 @@ pub unsafe fn sift_rs_col_delta_fresh_entry(
     part_id: u64,
     key_lo: *const u8,
     out_entry: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_cdi_fresh_entry_try(rel, part_id, key_lo, out_entry, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_cdi_fresh_entry_try(rel, part_id, key_lo, out_entry, eb) }
+    })?;
+    Ok(())
 }

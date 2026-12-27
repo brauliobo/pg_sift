@@ -16,7 +16,7 @@ use crate::common::{R3_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
 use crate::f2::cache_util::{sift_rs_f2_vm_clear_pages, sift_rs_f2_vm_clear_stripes};
 use crate::f2::dml::sift_tbl_tid_written;
 use crate::host::sift_shm_tid_vm_changes;
-use sift_pg_base::guard::{host_try, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 
 const SIFT_VM_LOCK_SLOTS: u32 = 32;
 
@@ -41,12 +41,9 @@ pub struct CSiftVmOrphanSeen {
 }
 
 use crate::pg_leaf::vm::{
-    vm_store_try as sift_pg_vm_store_try, vmc_can_clear_try as sift_pg_vmc_can_clear_try,
-    vmc_clear_one_try as sift_pg_vmc_clear_one_try, vmc_clear_page_cb as sift_pg_vmc_clear_page_cb,
-    vmc_clear_ranges_begin_try as sift_pg_vmc_clear_ranges_begin_try,
-    vmc_clear_ranges_end as sift_pg_vmc_clear_ranges_end,
-    vmc_lock_stripe_try as sift_pg_vmc_lock_stripe_try, vmo_ensure as sift_pg_vmo_ensure,
-    vmo_my_db as sift_pg_vmo_my_db, vmo_relid as sift_pg_vmo_relid, vmo_visit as sift_pg_vmo_visit,
+    vm_store_try, vmc_can_clear_try, vmc_clear_one_try, vmc_clear_page_cb,
+    vmc_clear_ranges_begin_try, vmc_clear_ranges_end, vmc_lock_stripe_try, vmo_ensure, vmo_my_db,
+    vmo_relid, vmo_visit,
 };
 use sift_pg_base::pg::externs::sift_pg_tbl_rel_name;
 
@@ -196,7 +193,7 @@ pub extern "C" fn sift_rs_vm_counts_stored(
 fn vm_can_clear(rel: *mut c_void) -> Result<bool, SiftError> {
     let mut status = 0;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_pg_vmc_can_clear_try(rel, &mut status, eb) })?;
+    unsafe { vmc_can_clear_try(rel, &mut status) }?;
     if status == 2 {
         // SAFETY: reads relation name.
         let name = unsafe { cstr_str(sift_pg_tbl_rel_name(rel)) };
@@ -214,9 +211,7 @@ fn vm_lock_writer(rel: *mut c_void, stripe: u32) -> Result<(), SiftError> {
     let mut loc = RelFileLocator::default();
     let mut newly_locked = false;
     // SAFETY: acquires ShareLock on VM stripe page inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
-        sift_pg_vmc_lock_stripe_try(rel, stripe, &mut loc, &mut newly_locked, eb)
-    })?;
+    unsafe { vmc_lock_stripe_try(rel, stripe, &mut loc, &mut newly_locked) }?;
     if newly_locked {
         // SAFETY: bumps VM change counter in SHM.
         let _ = unsafe { sift_shm_tid_vm_changes(&loc, stripe, true) };
@@ -259,13 +254,13 @@ pub unsafe fn sift_tbl_vm_clear(rel: *mut c_void, vblock: u32) {
             }
             let mut xid = 0u64;
             let mut loc = RelFileLocator::default();
-            host_try(|eb| sift_pg_vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 0, eb))?;
+            vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 0)?;
             let stripe = (vblock >> 11) & (SIFT_VM_LOCK_SLOTS - 1);
             vm_lock_writer(rel, stripe)?;
             if sift_rs_vm_clear_batch_hit(&loc, xid, vblock) {
                 return Ok(());
             }
-            host_try(|eb| sift_pg_vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 1, eb))?;
+            vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 1)?;
             sift_rs_vm_clear_batch_mark(vblock);
             Ok(())
         });
@@ -294,9 +289,9 @@ pub unsafe fn sift_tbl_vm_clear_ranges(rel: *mut c_void, ranges: *mut CSiftVmCle
                 }
             }
             let mut ctx = ptr::null_mut();
-            host_try(|eb| sift_pg_vmc_clear_ranges_begin_try(rel, &mut ctx, eb))?;
-            sift_rs_f2_vm_clear_pages(ranges.cast(), merged, Some(sift_pg_vmc_clear_page_cb), ctx);
-            sift_pg_vmc_clear_ranges_end(ctx);
+            vmc_clear_ranges_begin_try(rel, &mut ctx)?;
+            sift_rs_f2_vm_clear_pages(ranges.cast(), merged, Some(vmc_clear_page_cb), ctx);
+            vmc_clear_ranges_end(ctx);
             Ok(())
         });
     }
@@ -329,8 +324,8 @@ unsafe extern "C" fn orphan_clear_cb(val: *mut c_void, arg: *mut c_void) {
 pub fn sift_tbl_vm_orphan_ensure(relid: u32) {
     // SAFETY: reads `MyDatabaseId` and ensures SHM dhash entry.
     unsafe {
-        let db = sift_pg_vmo_my_db();
-        let _ = sift_pg_vmo_ensure(db, relid, vm_orphan_hash(db, relid));
+        let db = vmo_my_db();
+        let _ = vmo_ensure(db, relid, vm_orphan_hash(db, relid));
     }
 }
 
@@ -338,10 +333,10 @@ pub fn sift_tbl_vm_orphan_ensure(relid: u32) {
 pub fn sift_tbl_vm_orphan_note(relid: u32) {
     // SAFETY: reads `MyDatabaseId`, ensures entry, and increments counter.
     unsafe {
-        let db = sift_pg_vmo_my_db();
+        let db = vmo_my_db();
         let h = vm_orphan_hash(db, relid);
-        if sift_pg_vmo_ensure(db, relid, h) {
-            let _ = sift_pg_vmo_visit(db, relid, h, false, orphan_add_cb, ptr::null_mut());
+        if vmo_ensure(db, relid, h) {
+            let _ = vmo_visit(db, relid, h, false, orphan_add_cb, ptr::null_mut());
         }
     }
 }
@@ -350,8 +345,8 @@ pub fn sift_tbl_vm_orphan_note(relid: u32) {
 pub fn sift_tbl_vm_orphan_note_ensured(relid: u32) {
     // SAFETY: visits already-attached SHM dhash without allocating.
     unsafe {
-        let db = sift_pg_vmo_my_db();
-        let _ = sift_pg_vmo_visit(
+        let db = vmo_my_db();
+        let _ = vmo_visit(
             db,
             relid,
             vm_orphan_hash(db, relid),
@@ -378,11 +373,11 @@ pub unsafe fn sift_tbl_vm_orphan_read(rel: *mut c_void) -> CSiftVmOrphanSeen {
     let mut seen = CSiftVmOrphanSeen::default();
     // SAFETY: reads orphan count for `(MyDatabaseId, RelationGetRelid(rel))`.
     unsafe {
-        let db = sift_pg_vmo_my_db();
-        let relid = sift_pg_vmo_relid(rel);
+        let db = vmo_my_db();
+        let relid = vmo_relid(rel);
         let h = vm_orphan_hash(db, relid);
-        if sift_pg_vmo_ensure(db, relid, h) {
-            let _ = sift_pg_vmo_visit(db, relid, h, false, orphan_read_cb, (&raw mut seen).cast());
+        if vmo_ensure(db, relid, h) {
+            let _ = vmo_visit(db, relid, h, false, orphan_read_cb, (&raw mut seen).cast());
         }
     }
     seen
@@ -402,9 +397,9 @@ pub unsafe fn sift_tbl_vm_orphan_clear(rel: *mut c_void, seen: CSiftVmOrphanSeen
     };
     // SAFETY: clears orphan counter under SHM dhash visit lock.
     unsafe {
-        let db = sift_pg_vmo_my_db();
-        let relid = sift_pg_vmo_relid(rel);
-        let _ = sift_pg_vmo_visit(
+        let db = vmo_my_db();
+        let relid = vmo_relid(rel);
+        let _ = vmo_visit(
             db,
             relid,
             vm_orphan_hash(db, relid),
@@ -425,20 +420,17 @@ pub unsafe fn sift_vm_mark_orphans(rel: *mut c_void) {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_void(rel, || {
-            host_try(|eb| {
-                sift_pg_vm_store_try(
-                    rel,
-                    false,
-                    false,
-                    0,
-                    0,
-                    0,
-                    SIFT_META_FLAG_VM_ORPHANS,
-                    0,
-                    sift_rs_vm_counts_stored,
-                    eb,
-                )
-            })
+            vm_store_try(
+                rel,
+                false,
+                false,
+                0,
+                0,
+                0,
+                SIFT_META_FLAG_VM_ORPHANS,
+                0,
+                sift_rs_vm_counts_stored,
+            )
         });
     }
 }
@@ -450,7 +442,7 @@ pub unsafe fn sift_vm_mark_orphans(rel: *mut c_void) {
 pub unsafe fn sift_tbl_vm_note_orphans(rel: *mut c_void) {
     // SAFETY: notes orphan in SHM and marks metapage flag.
     unsafe {
-        sift_tbl_vm_orphan_note(sift_pg_vmo_relid(rel));
+        sift_tbl_vm_orphan_note(vmo_relid(rel));
         sift_vm_mark_orphans(rel);
     }
 }

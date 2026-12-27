@@ -1,7 +1,7 @@
 //! Live C-ABI cutover for `src/table/f2/scan_prune.c` and
 //! `src/table/f2/scan_parallel.c`.
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -16,12 +16,8 @@ pub struct CScanRoot {
 }
 
 use crate::pg_leaf::scan_prune::{
-    pr_granule_try as sift_r3_pr_granule_try, pr_init_hook as sift_r3_pr_init_hook,
-    pr_part as sift_r3_pr_part, pr_rows_try as sift_r3_pr_rows_try, pr_slab as sift_r3_pr_slab,
-    pr_spans_try as sift_r3_pr_spans_try, sp_freeze_parts as sift_r3_sp_freeze_parts,
-    sp_freeze_required_try as sift_r3_sp_freeze_required_try,
-    sp_next_partition_try as sift_r3_sp_next_partition_try,
-    sp_read_root_try as sift_r3_sp_read_root_try, sp_reinit as sift_r3_sp_reinit,
+    pr_granule_try, pr_init_hook, pr_part, pr_rows_try as sift_r3_pr_rows_try, pr_slab,
+    sp_freeze_parts, sp_reinit,
 };
 
 /// Entrypoint for `sift_tbl_f2_prune_part`.
@@ -37,7 +33,7 @@ pub unsafe fn sift_rs_tbl_f2_prune_part(
         return false;
     }
     // SAFETY: checks key-pruning eligibility and part overlap.
-    unsafe { sift_r3_pr_part(p, has_col_delta, d) }
+    unsafe { pr_part(p, has_col_delta, d) }
 }
 
 /// Entrypoint for `sift_tbl_f2_prune_slab`.
@@ -49,32 +45,7 @@ pub unsafe fn sift_rs_tbl_f2_prune_slab(p: *const c_void, tv: *const c_void) -> 
         return false;
     }
     // SAFETY: checks L0 slab bounds against key set and time window.
-    unsafe { sift_r3_pr_slab(p, tv) }
-}
-
-/// Entrypoint for `sift_tbl_f2_prune_spans`.
-///
-/// # Safety
-/// All pointers must be valid.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_tbl_f2_prune_spans(
-    p: *const c_void,
-    rel: *mut c_void,
-    store: *mut c_void,
-    entry: *const c_void,
-    has_col_delta: bool,
-    d: *const c_void,
-    spans: *mut c_void,
-    out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: computes granule spans inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pr_spans_try(p, rel, store, entry, has_col_delta, d, spans, out, eb) }
-        })?;
-        Ok(())
-    })
+    unsafe { pr_slab(p, tv) }
 }
 
 /// Entrypoint for `sift_tbl_f2_prune_granule`.
@@ -92,10 +63,7 @@ pub unsafe fn sift_rs_tbl_f2_prune_granule(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: evaluates zone/dict/skip pruning inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pr_granule_try(p, rel, store, pin, g, gm, out, eb) }
-        })?;
+        unsafe { pr_granule_try(p, rel, store, pin, g, gm, out) }?;
         Ok(())
     })
 }
@@ -109,40 +77,18 @@ pub unsafe fn sift_rs_tbl_f2_prune_rows(
     gb: *mut c_void,
     sel: *mut u64,
     out: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: evaluates pre-slot row predicates inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pr_rows_try(p, gb, sel, out, eb) }
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    crate::guard::host_try(|eb| {
+        // SAFETY: evaluates pre-slot row predicates inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_pr_rows_try(p, gb, sel, out, eb) }
+    })?;
+    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_f2_prune_init`.
 pub fn sift_rs_tbl_f2_prune_init() {
     // SAFETY: installs ExecutorStart hook once at `_PG_init`.
-    unsafe { sift_r3_pr_init_hook() };
-}
-
-/// Entrypoint for `sift_scan_freeze_required`.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_scan_freeze_required(
-    rel: *mut c_void,
-    store: *mut c_void,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: checks structural read and flushes L0 slabs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_sp_freeze_required_try(rel, store, out, eb) }
-        })?;
-        Ok(())
-    })
+    unsafe { pr_init_hook() };
 }
 
 /// Entrypoint for `sift_scan_freeze_parts`.
@@ -151,25 +97,7 @@ pub unsafe fn sift_rs_scan_freeze_required(
 /// `par` and `view` must be valid.
 pub unsafe fn sift_rs_scan_freeze_parts(par: *mut c_void, view: *const c_void, end: usize) {
     // SAFETY: copies frozen partition references and CDDIR entries into DSM.
-    unsafe { sift_r3_sp_freeze_parts(par, view, end) };
-}
-
-/// Entrypoint for `sift_tbl_f2_read_root`.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_tbl_f2_read_root(
-    rel: *mut c_void,
-    out: *mut CScanRoot,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads partdir root from metapage inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_sp_read_root_try(rel, out, eb) }
-        })?;
-        Ok(())
-    })
+    unsafe { sp_freeze_parts(par, view, end) };
 }
 
 /// Entrypoint for `sift_tbl_f2_parallelscan_reinitialize`.
@@ -178,26 +106,5 @@ pub unsafe fn sift_rs_tbl_f2_read_root(
 /// `pscan` must be valid.
 pub unsafe fn sift_rs_tbl_f2_parallelscan_reinitialize(pscan: *mut c_void) {
     // SAFETY: resets parallel scan cursor/window state.
-    unsafe { sift_r3_sp_reinit(pscan) };
-}
-
-/// Entrypoint for `sift_scan_next_partition`.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_scan_next_partition(
-    rel: *mut c_void,
-    root: CScanRoot,
-    cursor: *mut c_void,
-    work: *mut c_void,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: advances directory cursor to next partition inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_sp_next_partition_try(rel, root, cursor, work, out, eb) }
-        })?;
-        Ok(())
-    })
+    unsafe { sp_reinit(pscan) };
 }

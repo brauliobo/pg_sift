@@ -1,8 +1,7 @@
 //! Live C-ABI cutover for `src/table/f2/col_delta/mapcache.c`.
 
 pub use crate::common::sift_col_delta_part_map_unref;
-pub(super) use crate::common::sift_f2_inval_hits;
-pub(super) use crate::common::{sift_pg_xid_follows, sift_pg_xid_precedes};
+pub(super) use crate::common::{sift_f2_inval_hits, sift_pg_xid_follows, sift_pg_xid_precedes};
 pub use crate::host::sift_cache_room;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -315,8 +314,7 @@ pub(super) use crate::pg_leaf::cd_maint::{
     mc_cache_commit as sift_r3_mc_cache_commit, mc_map_ref as sift_r3_mc_map_ref,
     mc_map_ref_checked as sift_r3_mc_map_ref_checked,
     mc_register_hooks as sift_r3_mc_register_hooks, mc_req_info_try as sift_r3_mc_req_info_try,
-    mc_tail_info_try as sift_r3_mc_tail_info_try, mc_xid_in_snap as sift_r3_mc_xid_in_snap,
-    mc_xid_settled_status as sift_r3_mc_xid_settled_status,
+    mc_tail_info_try as sift_r3_mc_tail_info_try, mc_xid_in_snap, mc_xid_settled_status,
 };
 
 #[inline]
@@ -372,7 +370,7 @@ pub(super) fn slot_settled_for(s: &MapSlot, info: &CMapCacheReqInfo, vis: *mut c
     }
     for &xid in &w.recent {
         // SAFETY: checks `XidInMVCCSnapshot(xid, vis->snap)`.
-        if unsafe { sift_r3_mc_xid_in_snap(xid, vis) } {
+        if unsafe { mc_xid_in_snap(xid, vis) } {
             return false;
         }
     }
@@ -426,7 +424,7 @@ pub(super) unsafe extern "C" fn settled_keep_cb(ctx: *mut c_void, xmin: u32) -> 
         let mut aborted = false;
         // SAFETY: queries transaction status via PG/xid_cache.
         unsafe {
-            sift_r3_mc_xid_settled_status(
+            mc_xid_settled_status(
                 s.vis,
                 xmin,
                 &mut is_cur,

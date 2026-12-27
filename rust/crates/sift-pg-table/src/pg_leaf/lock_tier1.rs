@@ -139,27 +139,23 @@ pub fn lrow_isolation_xact_snap() -> bool {
     let _ = lock_op(8, &mut io);
     io.b0
 }
-pub unsafe fn lrow_cur_xid_try(out: *mut u32, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut io = CSiftF2PgIo {
-            a: 0,
-            ..Default::default()
-        };
-        lock_op(8, &mut io)?;
-        unsafe { *out = io.u0 as u32 };
-        Ok(())
-    })
+pub unsafe fn lrow_cur_xid_try(out: *mut u32) -> Result<(), sift_host::SiftError> {
+    let mut io = CSiftF2PgIo {
+        a: 0,
+        ..Default::default()
+    };
+    lock_op(8, &mut io)?;
+    unsafe { *out = io.u0 as u32 };
+    Ok(())
 }
-pub unsafe fn lrow_latest_snap_try(out: *mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut io = CSiftF2PgIo {
-            a: 5,
-            ..Default::default()
-        };
-        lock_op(8, &mut io)?;
-        unsafe { *out = io.p1 };
-        Ok(())
-    })
+pub unsafe fn lrow_latest_snap_try(out: *mut *mut c_void) -> Result<(), sift_host::SiftError> {
+    let mut io = CSiftF2PgIo {
+        a: 5,
+        ..Default::default()
+    };
+    lock_op(8, &mut io)?;
+    unsafe { *out = io.p1 };
+    Ok(())
 }
 pub unsafe fn lrow_stage_flush_try(rel: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_r3_stage_flush(rel, err) }
@@ -173,28 +169,22 @@ pub unsafe fn lrow_state_and_res_try(
     tmfd: *mut c_void,
     part_id: *mut u64,
     res: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let rs = unsafe { row_state_at_inner(rel, tid, initial)? };
-        unsafe {
-            *part_id = rs.part_id;
-            *res = sift_row_state_result(&rs, cid, tmfd, tid);
-            sift_f2_pg_point(c"sift-lock-row-read".as_ptr());
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let rs = unsafe { row_state_at_inner(rel, tid, initial)? };
+    unsafe {
+        *part_id = rs.part_id;
+        *res = sift_row_state_result(&rs, cid, tmfd, tid);
+        sift_f2_pg_point(c"sift-lock-row-read".as_ptr());
+    }
+    Ok(())
 }
 pub unsafe fn lrow_part_count_try(
     rel: *mut c_void,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let n = unsafe { row_part_count_inner(rel)? };
-        unsafe { *out = n };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let n = unsafe { row_part_count_inner(rel)? };
+    unsafe { *out = n };
+    Ok(())
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_2pc_probe_try(
@@ -205,17 +195,14 @@ pub unsafe fn lrow_2pc_probe_try(
     mode: c_int,
     tmfd: *mut c_void,
     res: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let r = if unsafe { sift_esc_prepared_locks_possible(rel) } {
-            unsafe { lock_2pc_probe(dbid, relid, tid, mode, tmfd)? }
-        } else {
-            TM_OK
-        };
-        unsafe { *res = r };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let r = if unsafe { sift_esc_prepared_locks_possible(rel) } {
+        unsafe { lock_2pc_probe(dbid, relid, tid, mode, tmfd)? }
+    } else {
+        TM_OK
+    };
+    unsafe { *res = r };
+    Ok(())
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_locked_result_try(
@@ -227,85 +214,74 @@ pub unsafe fn lrow_locked_result_try(
     tmfd: *mut c_void,
     locked: *mut c_void,
     res: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let r =
-            unsafe { row_locked_result_inner(rel, tid, cid, raised, delta_snap, tmfd, locked)? };
-        unsafe { *res = r };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let r = unsafe { row_locked_result_inner(rel, tid, cid, raised, delta_snap, tmfd, locked)? };
+    unsafe { *res = r };
+    Ok(())
 }
 pub unsafe fn lrow_drop_overflow_try(
     rel: *mut c_void,
     tid: u64,
     keep_mode: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let loc = unsafe { t1_rel_loc(rel) };
-        let k = RowLockKey {
-            locator: loc,
-            pad: 0,
-            tid: tid & SIFT_PD_TID_MASK,
-        };
-        let mut si = unsafe { t1_stripe_of(&k) };
-        let grow = unsafe { t1_grow_lock(sift_tbl_rowlock_map(), si) };
-        let mut members: CSiftMxMembers = unsafe { core::mem::zeroed() };
-        unsafe { sift_shm_host_lwlock_acq(grow, true) };
-        let run = (|| -> Result<(), SiftError> {
-            let mut mx = 0u32;
-            let e = unsafe {
-                sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &mut si, ptr::null_mut())
+) -> Result<(), sift_host::SiftError> {
+    let loc = unsafe { t1_rel_loc(rel) };
+    let k = RowLockKey {
+        locator: loc,
+        pad: 0,
+        tid: tid & SIFT_PD_TID_MASK,
+    };
+    let mut si = unsafe { t1_stripe_of(&k) };
+    let grow = unsafe { t1_grow_lock(sift_tbl_rowlock_map(), si) };
+    let mut members: CSiftMxMembers = unsafe { core::mem::zeroed() };
+    unsafe { sift_shm_host_lwlock_acq(grow, true) };
+    let run = (|| -> Result<(), SiftError> {
+        let mut mx = 0u32;
+        let e =
+            unsafe { sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &mut si, ptr::null_mut()) };
+        if !e.is_null() {
+            mx = unsafe { (*e).overflow_mxid };
+            sift_tbl_rowlock_unlock(si);
+        }
+        if mx != 0 {
+            unsafe { mx_read_try(&mut members, mx) }?;
+        }
+        let mut cur = 0u32;
+        unsafe { lrow_cur_xid_try(&mut cur) }?;
+        let lowered = unsafe { sift_mx_lowered(&members, cur, keep_mode) };
+        if lowered != mx {
+            let e2 = unsafe {
+                sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, ptr::null_mut())
             };
-            if !e.is_null() {
-                mx = unsafe { (*e).overflow_mxid };
+            if !e2.is_null() {
+                if unsafe { (*e2).overflow_mxid } == mx {
+                    unsafe { (*e2).overflow_mxid = lowered };
+                }
                 sift_tbl_rowlock_unlock(si);
             }
-            if mx != 0 {
-                host_try(|eb| unsafe { mx_read_try(&mut members, mx, eb) })?;
-            }
-            let mut cur = 0u32;
-            host_try(|eb| unsafe { lrow_cur_xid_try(&mut cur, eb) })?;
-            let lowered = unsafe { sift_mx_lowered(&members, cur, keep_mode) };
-            if lowered != mx {
-                let e2 = unsafe {
-                    sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, ptr::null_mut())
-                };
-                if !e2.is_null() {
-                    if unsafe { (*e2).overflow_mxid } == mx {
-                        unsafe { (*e2).overflow_mxid = lowered };
-                    }
-                    sift_tbl_rowlock_unlock(si);
-                }
-            }
-            Ok(())
-        })();
-        unsafe {
-            mx_free(&mut members);
-            sift_shm_host_lwlock_rel(grow);
         }
-        run
-    })
+        Ok(())
+    })();
+    unsafe {
+        mx_free(&mut members);
+        sift_shm_host_lwlock_rel(grow);
+    }
+    run
 }
 pub unsafe fn lrow_xact_wait_try(
     xmax: u32,
     rel: *mut c_void,
     wf: CItemPointer,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        lock_op(
-            11,
-            &mut CSiftF2PgIo {
-                a: xmax,
-                p0: rel,
-                u0: citem_to_tid(wf),
-                b0: true,
-                ..Default::default()
-            },
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    lock_op(
+        11,
+        &mut CSiftF2PgIo {
+            a: xmax,
+            p0: rel,
+            u0: citem_to_tid(wf),
+            b0: true,
+            ..Default::default()
+        },
+    )
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn lrow_fetch_and_ack_try(
@@ -316,46 +292,41 @@ pub unsafe fn lrow_fetch_and_ack_try(
     cid: u32,
     at_latest: bool,
     flags: u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let pk = citem_to_tid(cur);
-        let mut snap_any = CSiftF2PgIo {
-            a: 4,
-            ..Default::default()
-        };
-        d2_op(7, &mut snap_any)?;
-        let mut found = false;
-        host_try(|eb| unsafe {
-            sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, snap_any.p1, slot, &mut found, eb)
-        })?;
-        if !found {
-            return Err(SiftError::invariant("a locked row of table is gone"));
-        }
-        host_try(|eb| unsafe { sift_f2_pg_ser_op_try(rel, snap, pk, 3, ptr::null_mut(), eb) })?;
-        if at_latest
-            && (flags & TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS) == 0
-            && unsafe { row_delta_ack_inner(rel, pk, cid)? }
-            && sift_epq_ack_scope_id() == 0
-        {
-            let loc = unsafe { t1_rel_loc(rel) };
-            unsafe { sift_f2_slot_note_epq_ack(slot, ptr::from_ref(&loc).cast(), pk, cid) };
-        }
-        let mut info = CSiftF2PgIo {
+) -> Result<(), sift_host::SiftError> {
+    let pk = citem_to_tid(cur);
+    let mut snap_any = CSiftF2PgIo {
+        a: 4,
+        ..Default::default()
+    };
+    d2_op(7, &mut snap_any)?;
+    let mut found = false;
+    unsafe { sift_rs_tbl_f2_tuple_fetch_row_version(rel, pk, snap_any.p1, slot, &mut found) }?;
+    if !found {
+        return Err(SiftError::invariant("a locked row of table is gone"));
+    }
+    host_try(|eb| unsafe { sift_f2_pg_ser_op_try(rel, snap, pk, 3, ptr::null_mut(), eb) })?;
+    if at_latest
+        && (flags & TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS) == 0
+        && unsafe { row_delta_ack_inner(rel, pk, cid)? }
+        && sift_epq_ack_scope_id() == 0
+    {
+        let loc = unsafe { t1_rel_loc(rel) };
+        unsafe { sift_f2_slot_note_epq_ack(slot, ptr::from_ref(&loc).cast(), pk, cid) };
+    }
+    let mut info = CSiftF2PgIo {
+        p1: slot,
+        ..Default::default()
+    };
+    d2_op(1, &mut info)?;
+    d_op(
+        2,
+        &mut CSiftF2PgIo {
             p1: slot,
+            u0: pk,
+            a: info.c,
             ..Default::default()
-        };
-        d2_op(1, &mut info)?;
-        d_op(
-            2,
-            &mut CSiftF2PgIo {
-                p1: slot,
-                u0: pk,
-                a: info.c,
-                ..Default::default()
-            },
-        )
-    })
+        },
+    )
 }
 
 /* ---- Overflow stripe helpers (direct Rust struct/atomic access) ---- */
@@ -498,16 +469,7 @@ pub unsafe fn t1_grow_lock(t: *mut c_void, si: c_int) -> *mut c_void {
     }
 }
 pub unsafe fn t1_rel_loc(rel: *mut c_void) -> RelFileLocator {
-    let mut loc = sift_abi::ffi::CRelFileLocator::default();
-    unsafe {
-        sift_f2_pg_rel_info(
-            rel,
-            &mut loc,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )
-    };
+    let loc = crate::pg_leaf::file_locator(rel);
     RelFileLocator {
         spc_oid: loc.spc_oid,
         db_oid: loc.db_oid,
@@ -681,16 +643,7 @@ pub unsafe fn esc_prepared_epoch_inc(s: *mut c_void) {
     };
 }
 pub unsafe fn esc_rel_ids(rel: *mut c_void, loc: *mut RelFileLocator, db: *mut u32, rid: *mut u32) {
-    let mut cloc = sift_abi::ffi::CRelFileLocator::default();
-    unsafe {
-        sift_f2_pg_rel_info(
-            rel,
-            &mut cloc,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )
-    };
+    let cloc = crate::pg_leaf::file_locator(rel);
     let lr = unsafe { sift_r3_host_rel_lock_id(rel) };
     unsafe {
         *loc = RelFileLocator {

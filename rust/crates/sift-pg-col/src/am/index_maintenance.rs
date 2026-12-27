@@ -1,20 +1,15 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use crate::host::table::sift_rs_col_ops_for_build;
-use crate::host::types::SiftConnSpecsC;
-use crate::pg_prim::CpgCall;
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
-    am::relation_access::ROW_EXCLUSIVE_LOCK, am::relation_access::SHARE_LOCK,
-    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_get_attnum, am::relation_access::sift_cpg_index_close,
-    am::relation_access::sift_cpg_index_open, am::relation_access::sift_cpg_mcxt_current,
-    am::relation_access::sift_cpg_palloc, am::relation_access::sift_cpg_pfree,
-    am::relation_access::sift_cpg_rel_close,
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, NO_LOCK, ROW_EXCLUSIVE_LOCK, SHARE_LOCK, cm_op, cm_q, cm_rel_info,
+    sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current,
+    sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close,
 };
-use crate::{host::f1::sift_conn_parse, host::f1::sift_conn_specs_free};
-use crate::{host::types::CParentKey, host::types::CVxidConflict};
+use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
+use crate::host::table::sift_rs_col_ops_for_build;
+use crate::host::types::{CParentKey, CVxidConflict, SiftConnSpecsC};
+use crate::pg_prim::CpgCall;
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 #[allow(clippy::too_many_arguments)]
@@ -481,7 +476,7 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(
         Err(st) => return st,
     };
     let pinfo = unsafe { cm_rel_info(parent) };
-    if pinfo.b[0] {
+    if pinfo.plain_heap {
         let mut op_q = CpgCall::default();
         op_q.p[0] = ops as *mut c_void;
         unsafe { cm_q(4, &mut op_q) };

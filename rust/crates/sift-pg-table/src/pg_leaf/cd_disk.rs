@@ -50,56 +50,37 @@ use crate::cd::watch::CSiftColDeltaWatchRead;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_PARTENTRY_HAS_COL_DELTA};
 use crate::ffi_guard;
-use crate::host::partentry_disk_tail_blk;
-use crate::host::sift_f2d_read_next_fxid;
-use crate::host::sift_fsm_alloc;
-use crate::host::sift_fsm_alloc_meta_page;
-use crate::host::sift_fsm_meta_has_spare;
-use crate::host::sift_fsm_note_orphans;
-use crate::host::sift_fsm_release_quiet;
-use crate::host::sift_mem_budget_bytes;
-use crate::host::sift_part_lock_mode_held;
-use crate::host::sift_standby_recycled;
-use crate::host::sift_xid_horizon_status;
 use crate::host::{
-    part_tail_read_inner, sift_part_tail_page_check, sift_part_tail_read_chain,
-    sift_part_tail_read_current,
-};
-use crate::host::{
-    sift_col_delta_batch_add, sift_col_delta_batch_split, sift_col_delta_chain_read_pruned,
-};
-use crate::host::{
-    sift_col_delta_batch_free, sift_col_delta_chain_free, sift_col_delta_page_append,
-    sift_col_delta_page_init,
-};
-use crate::host::{sift_col_delta_decode_move, sift_col_delta_run_feed, sift_col_delta_run_init};
-use crate::host::{
+    part_tail_read_inner, partentry_disk_tail_blk, sift_col_delta_batch_add,
+    sift_col_delta_batch_free, sift_col_delta_batch_split, sift_col_delta_chain_free,
+    sift_col_delta_chain_read_pruned, sift_col_delta_decode_move, sift_col_delta_page_append,
+    sift_col_delta_page_init, sift_col_delta_run_feed, sift_col_delta_run_init,
     sift_f2_pg_blk_read_try, sift_f2_pg_buf_unlock_release, sift_f2_pg_page_expect_try,
+    sift_f2d_read_next_fxid, sift_fsm_alloc, sift_fsm_alloc_meta_page, sift_fsm_meta_has_spare,
+    sift_fsm_note_orphans, sift_fsm_release_quiet, sift_manifest_read_col_delta,
+    sift_mem_budget_bytes, sift_part_lock_mode_held, sift_part_tail_commit_heads,
+    sift_part_tail_page_check, sift_part_tail_read_chain, sift_part_tail_read_current,
+    sift_standby_recycled, sift_xid_horizon_status,
 };
-use crate::host::{sift_manifest_read_col_delta, sift_part_tail_commit_heads};
 use crate::pg_leaf::cd_exec::sift_col_delta_disk_reader;
 use crate::pg_leaf::{CSiftF2PgIo, cd_op, sift_f2_pg_rel_info};
-use crate::types::CRowBuf;
-use crate::types::CSiftPlanSnapshot;
-use crate::types::CXidHorizonCache;
-use crate::types::SIFT_PARTENTRY_TAIL_BACKED;
-use crate::types::{CSiftColDeltaMove, CSiftColDeltaRun};
-use crate::types::{CSiftPartTailView, CSiftPartitionEntry};
+use crate::types::{
+    CRowBuf, CSiftColDeltaMove, CSiftColDeltaRun, CSiftPartTailView, CSiftPartitionEntry,
+    CSiftPlanSnapshot, CXidHorizonCache, SIFT_PARTENTRY_TAIL_BACKED,
+};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::host_try;
-use sift_pg_base::pg::externs::sift_manifest_new_gen;
-use sift_pg_base::pg::externs::sift_pg_raise_status;
+use sift_pg_base::pg::externs::{sift_manifest_new_gen, sift_pg_raise_status};
 use sift_pg_core::sys::common::CFullTransactionId;
 
 use crate::common::{
     SIFT_CDDIR_CHAIN_MASK, SIFT_CDPG_CHAIN_MASK, SIFT_COL_DELTA_PAGE_ROOM, SIFT_PAGE_HDR_SIZE,
     SIFT_PART_CHANGE, SIFT_PT_COL_DELTA, SIFT_PT_COL_DELTA_DIR,
 };
-use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
 use sift_pg_base::abi::consts::{
     BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, EXCLUSIVE_LOCK, MAX_ALLOC_SIZE, SHARE_LOCK,
-    SIFT_BUDGET_MAINT_MEM,
+    SIFT_BUDGET_MAINT_MEM, SIFT_CDCOL_IS_NULL,
 };
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_CDCOL_HAS_TAG;
@@ -412,12 +393,9 @@ pub unsafe fn cdc_batch_add_try(
     b: *mut CSiftColDeltaBatch,
     next: u64,
     rec: *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        unsafe { sift_col_delta_batch_add(b.cast(), next, rec) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_col_delta_batch_add(b.cast(), next, rec) };
+    Ok(())
 }
 
 pub unsafe fn cdc_emit_try(
@@ -540,49 +518,46 @@ pub unsafe fn cdxl_part_gen_at(parts: *const c_void, idx: c_int) -> u64 {
 pub unsafe fn cdxl_check_try(
     rel: *mut c_void,
     entry: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
-        let flagged = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
-        let mut chain: CSiftColDeltaChain = unsafe { zeroed() };
-        if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
-            let mut tv: CSiftPartTailView = unsafe { zeroed() };
-            part_tail_read_inner(
+) -> Result<(), sift_host::SiftError> {
+    let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
+    let flagged = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
+    let mut chain: CSiftColDeltaChain = unsafe { zeroed() };
+    if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
+        let mut tv: CSiftPartTailView = unsafe { zeroed() };
+        part_tail_read_inner(
+            rel,
+            unsafe { &*entry.cast::<SiftPartitionEntry>() },
+            unsafe { &mut *ptr::from_mut(&mut tv).cast() },
+        )?;
+        if flagged != tv.has_col_delta {
+            return Err(cd_corrupt_err(
                 rel,
-                unsafe { &*entry.cast::<SiftPartitionEntry>() },
-                unsafe { &mut *ptr::from_mut(&mut tv).cast() },
-            )?;
-            if flagged != tv.has_col_delta {
-                return Err(cd_corrupt_err(
-                    rel,
-                    &format!(
-                        "Partition {} and its tail block disagree on SIFT_PARTENTRY_HAS_COL_DELTA.",
-                        e.part_id
-                    ),
-                ));
-            }
-            if tv.has_col_delta && unsafe { sift_col_delta_load_chain(rel, entry, 0, &mut chain) } {
-                unsafe { sift_col_delta_chain_free(ptr::from_mut(&mut chain).cast()) };
-            }
-        } else {
-            let raw_a = unsafe { sift_manifest_read_col_delta(rel, entry.cast()) };
-            let a: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&raw_a).cast()) };
-            if flagged != cd_anchor_has_chain(&a) {
-                return Err(cd_corrupt_err(
-                    rel,
-                    &format!(
-                        "Partition {} and its anchor disagree on column delta chain.",
-                        e.part_id
-                    ),
-                ));
-            }
-            if unsafe { sift_col_delta_load_chain(rel, entry, 0, &mut chain) } {
-                unsafe { sift_col_delta_chain_free(ptr::from_mut(&mut chain).cast()) };
-            }
+                &format!(
+                    "Partition {} and its tail block disagree on SIFT_PARTENTRY_HAS_COL_DELTA.",
+                    e.part_id
+                ),
+            ));
         }
-        Ok(())
-    })
+        if tv.has_col_delta && unsafe { sift_col_delta_load_chain(rel, entry, 0, &mut chain) } {
+            unsafe { sift_col_delta_chain_free(ptr::from_mut(&mut chain).cast()) };
+        }
+    } else {
+        let raw_a = unsafe { sift_manifest_read_col_delta(rel, entry.cast()) };
+        let a: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&raw_a).cast()) };
+        if flagged != cd_anchor_has_chain(&a) {
+            return Err(cd_corrupt_err(
+                rel,
+                &format!(
+                    "Partition {} and its anchor disagree on column delta chain.",
+                    e.part_id
+                ),
+            ));
+        }
+        if unsafe { sift_col_delta_load_chain(rel, entry, 0, &mut chain) } {
+            unsafe { sift_col_delta_chain_free(ptr::from_mut(&mut chain).cast()) };
+        }
+    }
+    Ok(())
 }
 
 /* ---- Horizon / ViewTail / Safe CDDIR / LoadChainView ---- */

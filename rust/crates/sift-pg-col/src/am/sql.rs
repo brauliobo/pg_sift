@@ -3,38 +3,29 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
+use crate::admin::{
+    sift_rs_cache_stats, sift_rs_col_projection_filter_served, sift_rs_col_projection_index_sql,
+    sift_rs_shared_memory,
+};
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FMT_KNOWN,
+    SIFT_FORMAT_MAJOR, cm_in_service_major, cm_op, cm_peek_format, cm_q, cm_rel_info,
+    sift_cpg_arg_bool, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid,
+    sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_mcxt_current, sift_cpg_palloc,
+    sift_cpg_rel_close, sift_cpg_rel_kind, sift_cpg_rel_name, sift_cpg_result_row,
+    sift_cpg_srf_init, sift_cpg_srf_put, sift_cpg_table_close, sift_cpg_table_open,
+    sift_r3_conn_specs_try, sift_r3_lock_conditional_oid_try, sift_r3_lock_unlock_oid_try,
+    sift_r3_raise_err_try, sift_r3_require_stats_reader,
+};
 use crate::am::tramps::col_track_entry_try;
 use crate::host::agg::sift_rs_col_sql_resolve_major;
 use crate::host::f1::sift_conn_why_name;
-use crate::host::table::sift_rs_col_build_lock;
-use crate::host::table::sift_rs_col_oid_format;
-use crate::host::table::sift_rs_col_ops_of_major;
-use crate::host::table::sift_rs_col_sql_requires_maintain;
+use crate::host::table::{
+    sift_rs_col_build_lock, sift_rs_col_oid_format, sift_rs_col_ops_of_major,
+    sift_rs_col_sql_requires_maintain, sift_rs_conn_serving_index,
+};
+use crate::host::types::CSiftConnSpecs;
 use crate::pg_prim::CpgCall;
-use crate::{
-    admin::sift_rs_cache_stats, admin::sift_rs_col_projection_filter_served,
-    admin::sift_rs_col_projection_index_sql, admin::sift_rs_shared_memory,
-};
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::COL_FORMAT2_MAJOR,
-    am::relation_access::NO_LOCK, am::relation_access::SIFT_CONN_NO_JOURNAL,
-    am::relation_access::SIFT_FMT_KNOWN, am::relation_access::SIFT_FORMAT_MAJOR,
-    am::relation_access::cm_in_service_major, am::relation_access::cm_op,
-    am::relation_access::cm_peek_format, am::relation_access::cm_q,
-    am::relation_access::cm_rel_info, am::relation_access::sift_cpg_arg_bool,
-    am::relation_access::sift_cpg_arg_cstr, am::relation_access::sift_cpg_arg_isnull,
-    am::relation_access::sift_cpg_arg_oid, am::relation_access::sift_cpg_get_attnum,
-    am::relation_access::sift_cpg_index_close, am::relation_access::sift_cpg_mcxt_current,
-    am::relation_access::sift_cpg_palloc, am::relation_access::sift_cpg_rel_close,
-    am::relation_access::sift_cpg_rel_kind, am::relation_access::sift_cpg_rel_name,
-    am::relation_access::sift_cpg_result_row, am::relation_access::sift_cpg_srf_init,
-    am::relation_access::sift_cpg_srf_put, am::relation_access::sift_cpg_table_close,
-    am::relation_access::sift_cpg_table_open, am::relation_access::sift_r3_conn_specs_try,
-    am::relation_access::sift_r3_lock_conditional_oid_try,
-    am::relation_access::sift_r3_lock_unlock_oid_try, am::relation_access::sift_r3_raise_err_try,
-    am::relation_access::sift_r3_require_stats_reader,
-};
-use crate::{host::table::sift_rs_conn_serving_index, host::types::CSiftConnSpecs};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 const COL_SQL_SPACE: c_int = 0;
@@ -320,7 +311,7 @@ unsafe fn sql_conn_state(fcinfo: *mut c_void, out: *mut usize, err: *mut SiftErr
         Ok(v) => v,
         Err(st) => return st,
     };
-    let hoid = unsafe { cm_rel_info(idx) }.u[1] as u32;
+    let hoid = unsafe { cm_rel_info(idx) }.heap_oid;
     let mut heap = ptr::null_mut();
     let st = unsafe { sift_cpg_table_open(hoid, ACCESS_SHARE_LOCK, &mut heap, err) };
     if st != SiftStatus::Ok {
@@ -405,7 +396,7 @@ unsafe fn sql_conn_list(fcinfo: *mut c_void, out: *mut usize, err: *mut SiftErrB
         unsafe { sift_cpg_index_close(idx, NO_LOCK) };
         return st;
     }
-    let hoid = unsafe { cm_rel_info(idx) }.u[1] as u32;
+    let hoid = unsafe { cm_rel_info(idx) }.heap_oid;
     let mut run_st = SiftStatus::Ok;
     if !sp.is_null() {
         let n = unsafe { (*sp).n } as usize;
@@ -449,7 +440,7 @@ unsafe fn sql_conn_list(fcinfo: *mut c_void, out: *mut usize, err: *mut SiftErrB
                 }
                 if !oc.p[1].is_null() {
                     let parent = oc.p[1];
-                    if unsafe { cm_rel_info(parent) }.b[0] {
+                    if unsafe { cm_rel_info(parent) }.plain_heap {
                         let key = unsafe { sift_cpg_get_attnum(poid, (*s).parent_key) };
                         if key != 0 {
                             run_st = unsafe {

@@ -20,21 +20,14 @@ use crate::f2::cache_util::sift_rs_f2_dense_vblock_mark;
 use crate::f2::chain_cache::sift_rs_pend_del_log;
 use crate::f2::mvcc::{sift_rs_mv_page_pdel_get, sift_rs_tbl_f2_vis_begin};
 use crate::ffi_guard;
-use crate::host::entry_current_inner;
-use crate::host::sift_dv_find;
-use crate::host::sift_dv_mask64;
-use crate::host::sift_r3_mcxt_switch;
-use crate::host::sift_r3_pin_dv_granule;
-use crate::host::sift_stage_find_delete;
-use crate::host::store_open_impl;
-use crate::host::{locate_checked_packed_res, visit_granules_res};
-use crate::host::{sift_f2_gbuf_unref, sift_r3_gbuf_tids, sift_r3_pin_tidx};
-use crate::host::{sift_horizon_read_unguard, sift_rs_r3_horizon_read_guard};
-use crate::host::{sift_r3_pdel_idx_build, sift_r3_pend_del_read_chain};
-use crate::host::{sift_r3_stage_flush, sift_stage_peek};
-use crate::host::{sift_vis_part_inserts_settled, sift_vis_snap_xmin};
-use crate::host::{sift_xid_cache_init, sift_xid_cache_status};
-use crate::host::{st_dels, st_ndels_mut};
+use crate::host::{
+    entry_current_inner, locate_checked_packed_res, sift_dv_find, sift_dv_mask64,
+    sift_f2_gbuf_unref, sift_horizon_read_unguard, sift_r3_gbuf_tids, sift_r3_mcxt_switch,
+    sift_r3_pdel_idx_build, sift_r3_pend_del_read_chain, sift_r3_pin_dv_granule, sift_r3_pin_tidx,
+    sift_r3_stage_flush, sift_rs_r3_horizon_read_guard, sift_stage_find_delete, sift_stage_peek,
+    sift_vis_part_inserts_settled, sift_vis_snap_xmin, sift_xid_cache_init, sift_xid_cache_status,
+    st_dels, st_ndels_mut, store_open_impl, visit_granules_res,
+};
 use crate::lock::api::sift_tbl_rowlock_dirty_probe;
 use crate::pg_leaf::{
     CSiftF2PackedTry, CSiftPendDelIndex, FIRST_NORMAL_XID, SIFT_PD_TID_SUCC,
@@ -44,10 +37,9 @@ use crate::pg_leaf::{
     sift_f2_pg_snap_info, sift_f2_pg_snap_set_dirty, sift_f2_pg_xid_flags,
     sift_f2_pg_xid_nonmvcc_sees,
 };
-use crate::types::CPendDelRec;
-use crate::types::CSiftF2Loc;
-use crate::types::{CSiftF2GranuleBuf, CSiftTblVis};
-use crate::types::{CSiftPartTailView, CSiftPartitionEntry};
+use crate::types::{
+    CPendDelRec, CSiftF2GranuleBuf, CSiftF2Loc, CSiftPartTailView, CSiftPartitionEntry, CSiftTblVis,
+};
 use sift_pg_base::guard::host_try;
 
 const SIFT_F2_GATE_POINT_DELETE: c_int = 37;
@@ -470,13 +462,10 @@ pub unsafe fn pending_dead_try(
     ver: u64,
     tid: u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let d = unsafe { pend_dead_res(v.cast(), entry.cast(), ver, tid)? };
-        unsafe { *out = d };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let d = unsafe { pend_dead_res(v.cast(), entry.cast(), ver, tid)? };
+    unsafe { *out = d };
+    Ok(())
 }
 
 pub unsafe fn vis_row_try(
@@ -486,13 +475,10 @@ pub unsafe fn vis_row_try(
     pdel: *const c_void,
     entry: *const c_void,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let ok = unsafe { row_vis_res(v.cast(), gb.cast(), row, pdel.cast(), entry.cast(), 0)? };
-        unsafe { *out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let ok = unsafe { row_vis_res(v.cast(), gb.cast(), row, pdel.cast(), entry.cast(), 0)? };
+    unsafe { *out = ok };
+    Ok(())
 }
 
 pub unsafe fn vis_inserts_try(
@@ -500,55 +486,52 @@ pub unsafe fn vis_inserts_try(
     gb: *mut c_void,
     sel: *mut u64,
     out: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
-        let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
-        let dirty = unsafe { snap_type_of(vr.snap) } == SNAPSHOT_DIRTY;
-        let ds = if dirty {
-            unsafe { dsave(vr.snap) }
+) -> Result<(), sift_host::SiftError> {
+    let vr = unsafe { &mut *v.cast::<CSiftTblVis>() };
+    let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
+    let dirty = unsafe { snap_type_of(vr.snap) } == SNAPSHOT_DIRTY;
+    let ds = if dirty {
+        unsafe { dsave(vr.snap) }
+    } else {
+        DirtySnap::default()
+    };
+    let nrows = g.nrows as usize;
+    let full = nrows / 64;
+    let rem = nrows & 63;
+    for w in 0..SIFT_DV_MASK_WORDS {
+        let word = if w < full {
+            u64::MAX
+        } else if w == full && rem > 0 {
+            (1u64 << rem) - 1
         } else {
-            DirtySnap::default()
+            0
         };
-        let nrows = g.nrows as usize;
-        let full = nrows / 64;
-        let rem = nrows & 63;
-        for w in 0..SIFT_DV_MASK_WORDS {
-            let word = if w < full {
-                u64::MAX
-            } else if w == full && rem > 0 {
-                (1u64 << rem) - 1
-            } else {
-                0
-            };
-            unsafe { *sel.add(w) = word };
-        }
-        if unsafe { ins_all_vis(vr, g) } {
-            unsafe { *out = g.nrows };
-            return Ok(());
-        }
-        let res = (|| -> Result<u16, SiftError> {
-            if g.is_single_xact {
-                if !unsafe { chg_vis(vr, g.single_xmin, g.single_cmin, true)? } {
-                    for w in 0..SIFT_DV_MASK_WORDS {
-                        unsafe { *sel.add(w) = 0 };
-                    }
-                }
-            } else {
-                for r in 0..nrows {
-                    let rv = unsafe { *g.vers.add(r) };
-                    if !unsafe { chg_vis(vr, rv.xmin, rv.cmin, true)? } {
-                        unsafe { *sel.add(r / 64) &= !(1u64 << (r % 64)) };
-                    }
+        unsafe { *sel.add(w) = word };
+    }
+    if unsafe { ins_all_vis(vr, g) } {
+        unsafe { *out = g.nrows };
+        return Ok(());
+    }
+    let res = (|| -> Result<u16, SiftError> {
+        if g.is_single_xact {
+            if !unsafe { chg_vis(vr, g.single_xmin, g.single_cmin, true)? } {
+                for w in 0..SIFT_DV_MASK_WORDS {
+                    unsafe { *sel.add(w) = 0 };
                 }
             }
-            Ok(cnt_sel(sel))
-        })();
-        if dirty {
-            unsafe { drest(vr.snap, ds) };
+        } else {
+            for r in 0..nrows {
+                let rv = unsafe { *g.vers.add(r) };
+                if !unsafe { chg_vis(vr, rv.xmin, rv.cmin, true)? } {
+                    unsafe { *sel.add(r / 64) &= !(1u64 << (r % 64)) };
+                }
+            }
         }
-        unsafe { *out = res? };
-        Ok(())
-    })
+        Ok(cnt_sel(sel))
+    })();
+    if dirty {
+        unsafe { drest(vr.snap, ds) };
+    }
+    unsafe { *out = res? };
+    Ok(())
 }

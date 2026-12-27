@@ -363,47 +363,44 @@ pub unsafe fn sift_rs_rowlock_spill_merge_batches(
     arg: *mut c_void,
     ops: *const CSpillHostOps,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
-        if runs.is_empty() {
-            if !ok_out.is_null() {
-                // SAFETY: caller guarantees `ok_out` is writable.
-                unsafe { *ok_out = true };
-            }
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `ops` is valid and `loc` is null or readable.
-        let (host, filter_loc) = unsafe { (*ops, loc.as_ref().copied()) };
-        let (mut cursors, mut ok) = init_cursors(&runs, &host, aborting)?;
-        let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
-        let mut prev = None;
-        while ok {
-            match next_merged_key(&mut cursors, &host, aborting, &mut prev)? {
-                Some((false, _)) => ok = false,
-                Some((true, rec)) => {
-                    if spill::spill_rec_matches(&rec, filter_loc, part_id, subxid) {
-                        if batch.len() >= SIFT_SPILL_BATCH {
-                            ok = dispatch_batch(&host, fn_ptr, arg, &mut batch, aborting)?;
-                        }
-                        if ok {
-                            batch.push(crate::common::CSiftTouched::from(rec));
-                        }
-                    }
-                }
-                None => break,
-            }
-        }
-        if ok {
-            ok = dispatch_batch(&host, fn_ptr, arg, &mut batch, aborting)?;
-        }
+) -> Result<(), sift_host::SiftError> {
+    let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
+    if runs.is_empty() {
         if !ok_out.is_null() {
             // SAFETY: caller guarantees `ok_out` is writable.
-            unsafe { *ok_out = ok };
+            unsafe { *ok_out = true };
         }
-        Ok(())
-    })
+        return Ok(());
+    }
+    // SAFETY: caller guarantees `ops` is valid and `loc` is null or readable.
+    let (host, filter_loc) = unsafe { (*ops, loc.as_ref().copied()) };
+    let (mut cursors, mut ok) = init_cursors(&runs, &host, aborting)?;
+    let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
+    let mut prev = None;
+    while ok {
+        match next_merged_key(&mut cursors, &host, aborting, &mut prev)? {
+            Some((false, _)) => ok = false,
+            Some((true, rec)) => {
+                if spill::spill_rec_matches(&rec, filter_loc, part_id, subxid) {
+                    if batch.len() >= SIFT_SPILL_BATCH {
+                        ok = dispatch_batch(&host, fn_ptr, arg, &mut batch, aborting)?;
+                    }
+                    if ok {
+                        batch.push(crate::common::CSiftTouched::from(rec));
+                    }
+                }
+            }
+            None => break,
+        }
+    }
+    if ok {
+        ok = dispatch_batch(&host, fn_ptr, arg, &mut batch, aborting)?;
+    }
+    if !ok_out.is_null() {
+        // SAFETY: caller guarantees `ok_out` is writable.
+        unsafe { *ok_out = ok };
+    }
+    Ok(())
 }
 
 /// K-way merges runs, dispatching matching records to `fn_ptr` and compacting
@@ -418,69 +415,66 @@ pub unsafe fn sift_rs_rowlock_spill_consume_batches(
     fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
     arg: *mut c_void,
     ops: *const CSpillHostOps,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
-        if runs.is_empty() {
-            return Ok(());
-        }
-        // SAFETY: caller guarantees `ops` is valid and `loc` is null or readable.
-        let (host, filter_loc) = unsafe { (*ops, loc.as_ref().copied()) };
-        let mut keep_bf: *mut c_void = core::ptr::null_mut();
-        let mut keep_nrecs = 0u32;
+) -> Result<(), sift_host::SiftError> {
+    let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
+    if runs.is_empty() {
+        return Ok(());
+    }
+    // SAFETY: caller guarantees `ops` is valid and `loc` is null or readable.
+    let (host, filter_loc) = unsafe { (*ops, loc.as_ref().copied()) };
+    let mut keep_bf: *mut c_void = core::ptr::null_mut();
+    let mut keep_nrecs = 0u32;
 
-        let res: Result<(), SiftError> = (|| {
-            let (mut cursors, _) = init_cursors(&runs, &host, false)?;
-            let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
-            let mut keep_buf = Vec::with_capacity(SIFT_SPILL_READ_BUF);
-            let mut prev = None;
-            while let Some((_, rec)) = next_merged_key(&mut cursors, &host, false, &mut prev)? {
-                if spill::spill_rec_matches(&rec, filter_loc, part_id, subxid) {
-                    if batch.len() >= SIFT_SPILL_BATCH {
-                        let _ = dispatch_batch(&host, fn_ptr, arg, &mut batch, false)?;
-                    }
-                    batch.push(crate::common::CSiftTouched::from(rec));
-                } else {
-                    keep_buf.push(crate::common::CSiftTouched::from(rec));
-                    if keep_buf.len() >= SIFT_SPILL_READ_BUF {
-                        append_keep(&host, &mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
-                    }
+    let res: Result<(), SiftError> = (|| {
+        let (mut cursors, _) = init_cursors(&runs, &host, false)?;
+        let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
+        let mut keep_buf = Vec::with_capacity(SIFT_SPILL_READ_BUF);
+        let mut prev = None;
+        while let Some((_, rec)) = next_merged_key(&mut cursors, &host, false, &mut prev)? {
+            if spill::spill_rec_matches(&rec, filter_loc, part_id, subxid) {
+                if batch.len() >= SIFT_SPILL_BATCH {
+                    let _ = dispatch_batch(&host, fn_ptr, arg, &mut batch, false)?;
+                }
+                batch.push(crate::common::CSiftTouched::from(rec));
+            } else {
+                keep_buf.push(crate::common::CSiftTouched::from(rec));
+                if keep_buf.len() >= SIFT_SPILL_READ_BUF {
+                    append_keep(&host, &mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
                 }
             }
-            let _ = dispatch_batch(&host, fn_ptr, arg, &mut batch, false)?;
-            append_keep(&host, &mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
-            Ok(())
-        })();
-
-        if let Err(e) = res {
-            if !keep_bf.is_null() {
-                // SAFETY: closes partially written keep file on error.
-                unsafe { (host.close_file)(keep_bf) };
-            }
-            return Err(e);
         }
-        if keep_nrecs == 0 {
-            // SAFETY: `ops` is valid.
-            unsafe { sift_rs_rowlock_spill_reset(ops) };
-        } else {
-            for r in &runs {
-                if !r.file.is_null() {
-                    // SAFETY: closes superseded spill run file.
-                    unsafe { (host.close_file)(r.file) };
-                }
-            }
-            SPILL.with(|cell| {
-                let mut st_ref = cell.borrow_mut();
-                st_ref.runs.clear();
-                st_ref.runs.push(SpillRun {
-                    file: keep_bf,
-                    nrecs: keep_nrecs,
-                });
-            });
-        }
+        let _ = dispatch_batch(&host, fn_ptr, arg, &mut batch, false)?;
+        append_keep(&host, &mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
         Ok(())
-    })
+    })();
+
+    if let Err(e) = res {
+        if !keep_bf.is_null() {
+            // SAFETY: closes partially written keep file on error.
+            unsafe { (host.close_file)(keep_bf) };
+        }
+        return Err(e);
+    }
+    if keep_nrecs == 0 {
+        // SAFETY: `ops` is valid.
+        unsafe { sift_rs_rowlock_spill_reset(ops) };
+    } else {
+        for r in &runs {
+            if !r.file.is_null() {
+                // SAFETY: closes superseded spill run file.
+                unsafe { (host.close_file)(r.file) };
+            }
+        }
+        SPILL.with(|cell| {
+            let mut st_ref = cell.borrow_mut();
+            st_ref.runs.clear();
+            st_ref.runs.push(SpillRun {
+                file: keep_bf,
+                nrecs: keep_nrecs,
+            });
+        });
+    }
+    Ok(())
 }
 
 /// Closes all open spill runs and releases the spill resource owner/context.

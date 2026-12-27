@@ -1,45 +1,36 @@
+use crate::am::relation_access::attribute_info;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
+use crate::am::index_options::{
+    CSiftColIndexMeta, CSiftColIndexStats, CSiftColRel, SIFT_COL_MAX_LANES, SIFT_COL_PRESENT_ALL,
+    SIFT_COL_PRESENT_NULLABLE, sift_col_building,
+};
+use crate::am::predicate_values::{alloc_arr, build_rel_with_rs, sift_r3_rel_desc_attname};
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, cm_col_ops, cm_op, cm_opt_str_raw, cm_pstrdup, cm_q, cm_rel_info,
+    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree,
+    sift_cpg_rel_close, sift_cpg_rel_oid, sift_r3_raise_err_try,
+};
+use crate::host::agg::{
+    sift_rs_col_att_arr_mode, sift_rs_col_eval_att_leaves, sift_rs_col_paths_unresolved,
+    sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid,
+};
 use crate::host::f1::sift_col_row_key_on;
-use crate::host::sys::sift_col_att_leaves;
+use crate::host::sys::{
+    sift_col_att_leaves, sift_col_present_attrs, sift_col_shred_drop_present,
+    sift_col_shred_keeps_image, sift_col_shred_leaf, sift_col_shred_nleaves,
+    sift_col_shred_set_base,
+};
+use crate::host::table::{
+    sift_rs_col_am_return_walk, sift_rs_col_option_error, sift_rs_cschema_create,
+};
+use crate::host::types::SiftColSchema;
 use crate::pg_prim::CpgCall;
 use crate::scope::decl::sift_rs_scope_leaves;
-use crate::{
-    am::index_options::CSiftColIndexMeta, am::index_options::CSiftColIndexStats,
-    am::index_options::CSiftColRel, am::index_options::SIFT_COL_MAX_LANES,
-    am::index_options::SIFT_COL_PRESENT_ALL, am::index_options::SIFT_COL_PRESENT_NULLABLE,
-    am::index_options::sift_col_building,
-};
-use crate::{
-    am::predicate_values::alloc_arr, am::predicate_values::build_rel_with_rs,
-    am::predicate_values::sift_r3_rel_desc_attname,
-};
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::cm_col_ops,
-    am::relation_access::cm_op, am::relation_access::cm_opt_str_raw,
-    am::relation_access::cm_pstrdup, am::relation_access::cm_q, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_mcxt_create, am::relation_access::sift_cpg_mcxt_current,
-    am::relation_access::sift_cpg_mcxt_switch, am::relation_access::sift_cpg_pfree,
-    am::relation_access::sift_cpg_rel_close, am::relation_access::sift_cpg_rel_oid,
-    am::relation_access::sift_r3_raise_err_try,
-};
-use crate::{
-    host::agg::sift_rs_col_att_arr_mode, host::agg::sift_rs_col_eval_att_leaves,
-    host::agg::sift_rs_col_paths_unresolved, host::agg::sift_rs_col_rekey_matches_any,
-    host::agg::sift_rs_col_track_ctid,
-};
-use crate::{
-    host::sys::sift_col_present_attrs, host::sys::sift_col_shred_drop_present,
-    host::sys::sift_col_shred_keeps_image, host::sys::sift_col_shred_leaf,
-    host::sys::sift_col_shred_nleaves, host::sys::sift_col_shred_set_base,
-};
-use crate::{host::table::sift_rs_col_am_return_walk, host::table::sift_rs_col_option_error};
-use crate::{host::table::sift_rs_cschema_create, host::types::SiftColSchema};
 use sift_abi::pg::{JSONBOID, NAMEOID};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_core::abi::SiftColDef;
-use sift_pg_core::abi::SiftColDef as ApiColDef;
+use sift_pg_core::abi::{SiftColDef, SiftColDef as ApiColDef};
 
 unsafe fn raise_jsonb_needs_paths(att_name: *const c_char, err: *mut SiftErrBuf) -> SiftStatus {
     let nm = unsafe { core::ffi::CStr::from_ptr(att_name) }.to_string_lossy();
@@ -63,8 +54,8 @@ pub(super) unsafe fn build_rel_with_inner(
     let r_ptr: *mut CSiftColRel = unsafe { alloc_arr(mcxt, 1, true, err) }?;
     let r = unsafe { &mut *r_ptr };
     let info = unsafe { cm_rel_info(index) };
-    let desc = info.p[1];
-    let natts = info.i[0] as c_int;
+    let desc = info.desc;
+    let natts = info.natts as c_int;
     let ops = unsafe { crate::common::col_ops_for_index(index, err) }?;
     let mut oq = CpgCall::default();
     oq.p[0] = ops as *mut c_void;
@@ -81,7 +72,7 @@ pub(super) unsafe fn build_rel_with_inner(
 
     r.hdr_ops = ops;
     r.natts = natts;
-    r.nkeyatts = info.i[1] as c_int;
+    r.nkeyatts = info.nkeys as c_int;
     let slots = (natts + 1) as usize;
     r.attlen = unsafe { alloc_arr(mcxt, slots, false, err) }?;
     r.attbyval = unsafe { alloc_arr(mcxt, slots, false, err) }?;
@@ -110,11 +101,10 @@ pub(super) unsafe fn build_rel_with_inner(
     let (_, arrlen_mode) = unsafe { cm_opt_str_raw(index, 27) };
     let mut n = 0i32;
     for a in 1..=natts {
-        let mut aq = CpgCall::default().p(0, desc).i(0, a as i64);
-        unsafe { cm_q(20, &mut aq) };
-        let att_ptr = aq.p[1];
-        let att_name: *const c_char = aq.p[2].cast();
-        let atttypid = aq.u[0] as u32;
+        let aq = unsafe { attribute_info(desc, a as i16) };
+        let att_ptr = aq.raw;
+        let att_name: *const c_char = aq.name;
+        let atttypid = aq.type_oid;
         let isjson = atttypid == JSONBOID;
         let kshred = if !r.shred.is_null() {
             unsafe { sift_col_shred_nleaves(r.shred.cast(), a) }
@@ -179,8 +169,8 @@ pub(super) unsafe fn build_rel_with_inner(
         r.paths_pending |= pending;
         unsafe {
             *r.first.add(a as usize) = n;
-            *r.attlen.add(a as usize) = aq.i[1] as i16;
-            *r.attbyval.add(a as usize) = aq.b[0];
+            *r.attlen.add(a as usize) = aq.len;
+            *r.attbyval.add(a as usize) = aq.by_value;
             *r.json.add(a as usize) = isjson;
             *r.name.add(a as usize) = bc.u[1] as u32 == NAMEOID;
             *r.nleaves.add(a as usize) = k;
@@ -255,7 +245,7 @@ pub(super) unsafe fn build_rel_with_inner(
             sift_rs_col_option_error(c"return_columns".as_ptr(), ret_opt, rerr, err)
         });
     }
-    let indkeys = info.p[2].cast::<i16>();
+    let indkeys = info.keys;
     for a in 1..=natts {
         if unsafe { *r.ret.add(a as usize) && *indkeys.add((a - 1) as usize) == 0 } {
             let nm = unsafe { core::ffi::CStr::from_ptr(sift_r3_rel_desc_attname(desc, a)) }
@@ -345,7 +335,7 @@ pub(super) unsafe fn build_rel_with_inner(
     r.track = r.rowkey || tctid;
     r.meta = CSiftColIndexMeta {
         indexoid: unsafe { sift_cpg_rel_oid(index) },
-        heapoid: info.u[1] as u32,
+        heapoid: info.heap_oid,
         valid: false,
         partial: false,
         natts,
@@ -557,8 +547,8 @@ pub unsafe fn sift_r3_rel_oid_format_try(
             let idx = oc.p[1];
             let info = unsafe { cm_rel_info(idx) };
             let skip = serving
-                && (info.b[3]
-                    || !info.b[1]
+                && (info.partitioned
+                    || !info.valid
                     || unsafe { crate::host::agg::sift_index_quarantined(idx) });
             if !skip {
                 match unsafe { cm_col_ops(idx, err) } {

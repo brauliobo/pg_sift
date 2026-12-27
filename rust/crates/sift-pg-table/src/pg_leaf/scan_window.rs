@@ -51,7 +51,7 @@ pub(super) fn sc_cap_root(s: &mut ScanStateRs) -> Result<(), SiftError> {
     };
     d_op(22, &mut eio)?;
     if eio.b0 {
-        host_try(|eb| unsafe { sift_rs_tbl_f2_read_root(s.rel, &mut s.root, eb) })?;
+        unsafe { crate::pg_leaf::scan_prune::sp_read_root_try(s.rel, &mut s.root) }?;
     } else {
         let v = unsafe {
             view_matching_res(s.rel, s.store.cast(), ptr::null(), ptr::null_mut(), s.cx)?
@@ -93,16 +93,15 @@ fn sc_next_src(
     loop {
         if !c.open {
             let mut got = false;
-            host_try(|eb| unsafe {
-                sift_rs_scan_next_partition(
+            unsafe {
+                crate::pg_leaf::scan_prune::sp_next_partition_try(
                     s.rel,
                     s.root,
                     ptr::from_mut(c).cast(),
                     ptr::from_mut(work).cast(),
                     &mut got,
-                    eb,
                 )
-            })?;
+            }?;
             if !got {
                 return Ok(None);
             }
@@ -247,7 +246,7 @@ fn sc_list_units(
         w.n = 0;
         w.prefix[0] = base;
         while !c.done && (w.nparts as usize) < 16 && (w.n as usize) < 64 {
-            host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
+            crate::pg_leaf::check_interrupts()?;
             if c.granule == 0 && c.span == 0 {
                 match sc_cur_take(s, c, work)? {
                     Some(p) => part = p,
@@ -271,8 +270,8 @@ fn sc_list_units(
             }
             let mut sp: CSiftF2Spans = unsafe { zeroed() };
             let mut n = 0;
-            host_try(|eb| unsafe {
-                sift_rs_tbl_f2_prune_spans(
+            unsafe {
+                crate::pg_leaf::scan_prune::pr_spans_try(
                     s.prune,
                     s.rel,
                     s.store.cast(),
@@ -281,9 +280,8 @@ fn sc_list_units(
                     ptr::from_ref(&part.desc).cast(),
                     ptr::from_mut(&mut sp).cast(),
                     &mut n,
-                    eb,
                 )
-            })?;
+            }?;
             if n > 0 {
                 w.parts[w.nparts as usize] = part;
                 w.nparts += 1;
@@ -418,16 +416,15 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
     }
     if !s.prune.is_null() {
         let mut gm: *const c_void = ptr::null();
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_col_delta_scan_granule(
                 s.delta.cast(),
                 ptr::from_ref(&p.entry).cast(),
                 s.pin.cast(),
                 g,
                 &mut gm,
-                eb,
             )
-        })?;
+        }?;
         let mut ex = false;
         host_try(|eb| unsafe {
             sift_rs_tbl_f2_prune_granule(
@@ -487,54 +484,38 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
     } else {
         held.cast()
     };
-    host_try(|eb| unsafe {
-        sift_rs_col_delta_scan_attach(
-            s.delta.cast(),
-            ptr::from_ref(&p.entry).cast(),
-            s.gb.cast(),
-            eb,
-        )
-    })?;
+    unsafe {
+        sift_rs_col_delta_scan_attach(s.delta.cast(), ptr::from_ref(&p.entry).cast(), s.gb.cast())
+    }?;
     if !s.pdel_valid || s.pdel_part != p.entry.part_id {
-        unsafe { sift_pdel_idx_free(s.pdel.cast()) };
-        s.pdel = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_rs_tbl_f2_pending_index_head(
-                s.rel,
-                p.entry.part_id,
-                p.tail.pd_head,
-                s.snap,
-                &mut s.pdel,
-                eb,
-            )
-        })?;
-        if !s.alive_snap.is_null() {
-            unsafe { sift_pdel_idx_free(s.alive_pdel.cast()) };
-            s.alive_pdel = ptr::null_mut();
-            host_try(|eb| unsafe {
-                sift_rs_tbl_f2_pending_index_head(
+        let refresh = |index: &mut *mut c_void, snap| -> Result<(), SiftError> {
+            unsafe { sift_pdel_idx_free(core::mem::replace(index, ptr::null_mut()).cast()) };
+            *index = unsafe {
+                crate::pg_leaf::mvcc::pending_index_head_res(
                     s.rel,
                     p.entry.part_id,
                     p.tail.pd_head,
-                    s.alive_snap,
-                    &mut s.alive_pdel,
-                    eb,
+                    snap,
                 )
-            })?;
+            }?;
+            Ok(())
+        };
+        refresh(&mut s.pdel, s.snap)?;
+        if !s.alive_snap.is_null() {
+            refresh(&mut s.alive_pdel, s.alive_snap)?;
         }
         s.pdel_part = p.entry.part_id;
         s.pdel_valid = true;
     }
     let mut ins = 0u16;
-    host_try(|eb| unsafe {
-        sift_rs_tbl_f2_vis_inserts(
+    unsafe {
+        crate::pg_leaf::mvcc::vis_inserts_try(
             ptr::from_mut(&mut s.vis).cast(),
             s.gb.cast(),
             s.sel.as_mut_ptr(),
             &mut ins,
-            eb,
         )
-    })?;
+    }?;
     let nrows = unsafe { (*s.gb).nrows };
     s.deleted = if (s.flags & SO_TYPE_ANALYZE) != 0 && ins < nrows {
         unsafe { sift_rs_tbl_f2_vis_failed_inserts(s.gb.cast(), s.sel.as_ptr()) }
@@ -544,24 +525,29 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
     let mut n = 0u16;
     if ins > 0 {
         let vis_p = ptr::from_mut(&mut s.vis).cast();
-        host_try(|eb| unsafe {
-            sift_rs_tbl_f2_vis_deletes(vis_p, s.gb.cast(), s.pdel, s.sel.as_mut_ptr(), &mut n, eb)
-        })?;
+        unsafe {
+            crate::pg_leaf::mvcc::vis_deletes_try(
+                vis_p,
+                s.gb.cast(),
+                s.pdel,
+                s.sel.as_mut_ptr(),
+                &mut n,
+            )
+        }?;
     }
     s.deleted += ins - n;
     if !s.alive_snap.is_null() {
         let mut _an = 0u16;
         let av_p = ptr::from_mut(&mut s.alive_vis).cast();
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_tbl_f2_vis_granule(
                 av_p,
                 s.gb.cast(),
                 s.alive_pdel,
                 s.alive.as_mut_ptr(),
                 &mut _an,
-                eb,
             )
-        })?;
+        }?;
     }
     if n > 0 && s.has_range {
         let mut tids: *const u64 = ptr::null();
@@ -574,9 +560,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         }
     }
     if n > 0 && !s.prune.is_null() {
-        host_try(|eb| unsafe {
-            sift_rs_tbl_f2_prune_rows(s.prune, s.gb.cast(), s.sel.as_mut_ptr(), &mut n, eb)
-        })?;
+        unsafe { sift_rs_tbl_f2_prune_rows(s.prune, s.gb.cast(), s.sel.as_mut_ptr(), &mut n) }?;
     }
     if n == 0 {
         sc_drop_gb(s);

@@ -177,7 +177,7 @@ impl Default for CVmIo {
     }
 }
 
-use crate::pg_leaf::vm::{vm_ctx_end as sift_r3_vm_ctx_end, vm_io_try as sift_r3_vm_io_try};
+use crate::pg_leaf::vm::{vm_ctx_end, vm_io_try as sift_r3_vm_io_try};
 
 unsafe extern "C" fn tid_emit_trampoline(ctx: *mut c_void, tid: u64) {
     // SAFETY: `ctx` points to active `&mut &mut dyn FnMut(u64)`.
@@ -261,7 +261,7 @@ impl Drop for PgVmHost {
     fn drop(&mut self) {
         if !self.ctx.is_null() {
             // SAFETY: deletes temporary PG plan `MemoryContext` owned by `self`.
-            unsafe { sift_r3_vm_ctx_end(self.ctx) };
+            unsafe { vm_ctx_end(self.ctx) };
             self.ctx = ptr::null_mut();
         }
     }

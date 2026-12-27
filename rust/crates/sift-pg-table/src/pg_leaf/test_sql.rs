@@ -1,8 +1,7 @@
 //! Rust implementations for `SIFT_TESTING` Format-2 table SQL test functions.
 //! Keeps `table_f2_pg_vacuum.c` down to thin 3-line `PG_FUNCTION_INFO_V1` shims.
 
-use crate::host::sift_f2_step_budget;
-use crate::host::sift_f2_store_par_stream;
+use crate::host::{sift_f2_step_budget, sift_f2_store_par_stream};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
@@ -11,7 +10,6 @@ use sift_pg_base::pg::externs::{sift_r3_host_mcxt_allocated, sift_r3_host_read_n
 
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftColMetaPageData;
 
 use crate::cd::fold::sift_rs_col_delta_gc;
 use crate::cd::gc_orch::sift_tbl_cd_test_classify_entry;
@@ -24,27 +22,18 @@ use crate::f2::api_slot_vac::{
 };
 use crate::f2::vm::{CVmOrphanSeen, sift_tbl_vm_vacuum_opts};
 use crate::ffi_guard;
-use crate::host::collect_range_inner;
-use crate::host::locate_checked_packed_res;
-use crate::host::sift_f2_gbuf_unref;
-use crate::host::sift_f2_pg_col_meta_read_try;
-use crate::host::sift_f2s3_chk_mcxt_create_try;
-use crate::host::sift_rs_shm_tid_lease_floor;
-use crate::host::sift_stage_find_delete;
-use crate::host::store_open_impl;
-use crate::host::{pg_mcxt_delete, pg_mcxt_reset};
-use crate::host::{sift_f2_par_plan_stream, sift_f2_scan_morsel, sift_f2_scan_morsel_begin};
 use crate::host::{
+    collect_range_inner, locate_checked_packed_res, pg_mcxt_delete, pg_mcxt_reset,
+    sift_f2_gbuf_unref, sift_f2_par_plan_stream, sift_f2_scan_morsel, sift_f2_scan_morsel_begin,
     sift_f2_store_morsel_stream, sift_f2_store_scan_close, sift_f2_store_scan_morsel,
-    sift_f2_store_scan_open,
+    sift_f2_store_scan_open, sift_f2s3_chk_mcxt_create_try, sift_r3_mcxt_current,
+    sift_r3_mcxt_switch, sift_rs_shm_tid_lease_floor, sift_stage_find_delete, store_open_impl,
 };
-use crate::host::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::pg_leaf::dml::sift_tbl_f2_tid_reset;
 use crate::pg_leaf::lock::xid_fxid_at;
 use crate::pg_leaf::scan::sift_rs_test_last_scan_work;
-use crate::pg_leaf::{CSiftF2PgIo, c_op, d2_op, sift_f2_pg_rel_info, sift_f2_pg_vm_op_try};
-use crate::types::CSiftF2Loc;
-use crate::types::CSiftPartitionEntry;
+use crate::pg_leaf::{CSiftF2PgIo, c_op, d2_op, sift_f2_pg_vm_op_try};
+use crate::types::{CSiftF2Loc, CSiftPartitionEntry};
 use sift_pg_base::guard::host_try;
 use sift_pg_core::sys::common::CFullTransactionId;
 
@@ -217,16 +206,7 @@ pub unsafe extern "C" fn sift_rs_test_vm_lease_floor(
 ) -> SiftStatus {
     ffi_guard!(err, {
         let rel = test_open_rel(oid, 1, false)?;
-        let mut cloc = sift_abi::ffi::CRelFileLocator::default();
-        unsafe {
-            sift_f2_pg_rel_info(
-                rel,
-                &mut cloc,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
-        };
+        let cloc = crate::pg_leaf::file_locator(rel);
         let sloc = sift_shm::RelFileLocator {
             spc_oid: cloc.spc_oid,
             db_oid: cloc.db_oid,
@@ -537,8 +517,7 @@ pub unsafe extern "C" fn sift_rs_test_delta_maintenance(
             host_try(|eb| unsafe {
                 sift_f2s3_chk_mcxt_create_try(c"sift delta partition".as_ptr(), &mut work, eb)
             })?;
-            let mut meta = SiftColMetaPageData::default();
-            host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
+            let meta = crate::pg_leaf::read_col_meta(rel)?;
             let (entries, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
                 (Vec::new(), 0)
             } else {

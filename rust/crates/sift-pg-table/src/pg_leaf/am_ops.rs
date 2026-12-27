@@ -6,13 +6,10 @@ pub unsafe fn am_rewrite_rows_try(
     n: *mut c_void,
     ox: u32,
     out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let r = rw_run(o, n, ox, false)?;
-        unsafe { *out = r.live + r.recently_dead };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let r = rw_run(o, n, ox, false)?;
+    unsafe { *out = r.live + r.recently_dead };
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -25,25 +22,22 @@ pub unsafe fn am_copy_for_cluster_try(
     nt: *mut f64,
     tv: *mut f64,
     td: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut info = CSiftF2PgIo {
-            p0: o,
-            ..Default::default()
-        };
-        c_op(9, &mut info)?;
-        let r = rw_run(o, n, ox, info.c == SIFT_FORMAT2_MAJOR as u32)?;
-        c_op(9, &mut info)?;
-        unsafe {
-            *xc = ox;
-            *mc = info.b;
-            *nt = r.live + r.recently_dead;
-            *tv = r.vacuumed;
-            *td = r.recently_dead;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut info = CSiftF2PgIo {
+        p0: o,
+        ..Default::default()
+    };
+    c_op(9, &mut info)?;
+    let r = rw_run(o, n, ox, info.c == SIFT_FORMAT2_MAJOR as u32)?;
+    c_op(9, &mut info)?;
+    unsafe {
+        *xc = ox;
+        *mc = info.b;
+        *nt = r.live + r.recently_dead;
+        *tv = r.vacuumed;
+        *td = r.recently_dead;
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -59,128 +53,98 @@ pub unsafe fn am_index_build_try(
     cs: *mut c_void,
     mut sc: *mut c_void,
     out: *mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut setup = CSiftF2PgIo {
-            p0: tr,
-            p1: ii,
-            p2: ir,
-            ..Default::default()
-        };
-        c_op(17, &mut setup)?;
-        let (es, sl, pred, conc, ja, report_ok) = (
-            setup.p3,
-            setup.p4,
-            setup.p2,
-            setup.b0,
-            !setup.b0 && setup.b1,
-            setup.b2,
-        );
-        let own = sc.is_null();
-        let mut reg_snap = ptr::null_mut();
-        let mut owned_any = ptr::null_mut();
-        let mut rt = 0i64;
-        let mut rep = 0i64;
-        let mut saw_cd = false;
-        let res = (|| -> Result<(), SiftError> {
-            if own {
-                if conc {
-                    let mut rs = CSiftF2PgIo::default();
-                    c_op(20, &mut rs)?;
-                    reg_snap = rs.p1;
-                }
-                unsafe { sift_f2_pg_point(c"sift-tbl-index-build-snapshot".as_ptr()) };
-                let mut sc_io = CSiftF2PgIo {
-                    p0: tr,
-                    p1: reg_snap,
-                    a: if conc { 0 } else { 2 },
-                    b0: true,
-                    b1: allow_sync,
-                    ..Default::default()
-                };
-                c_op(12, &mut sc_io)?;
-                sc = sc_io.p2;
-                owned_any = sc_io.p3;
-                if sb != 0 || nb != INVALID_BLOCK_NUMBER {
-                    let lo_u64 = (u64::from(sb) << 16) | 1;
-                    let hi_b = if nb == INVALID_BLOCK_NUMBER {
-                        INVALID_BLOCK_NUMBER - 1
-                    } else {
-                        sb + nb - 1
-                    };
-                    let hi_u64 = (u64::from(hi_b) << 16) | 0xFFFF;
-                    host_try(|eb| unsafe {
-                        sift_rs_tbl_f2_scan_set_tidrange(sc, lo_u64, hi_u64, eb)
-                    })?;
-                }
-            } else {
-                let mut si = CSiftF2PgIo {
-                    p1: sc,
-                    ..Default::default()
-                };
-                c_op(45, &mut si)?;
-                if si.a as c_int == SNAPSHOT_ANY {
-                    let mut sc_io = CSiftF2PgIo {
-                        p0: tr,
-                        a: 2,
-                        ..Default::default()
-                    };
-                    c_op(12, &mut sc_io)?;
-                    owned_any = sc_io.p3;
-                    let _ = c_op(
-                        14,
-                        &mut CSiftF2PgIo {
-                            p1: sc_io.p2,
-                            ..Default::default()
-                        },
-                    );
-                    host_try(|eb| unsafe { sift_rs_tbl_f2_scan_set_snapshot(sc, owned_any, eb) })?;
-                }
+) -> Result<(), sift_host::SiftError> {
+    let mut setup = CSiftF2PgIo {
+        p0: tr,
+        p1: ii,
+        p2: ir,
+        ..Default::default()
+    };
+    c_op(17, &mut setup)?;
+    let (es, sl, pred, conc, ja, report_ok) = (
+        setup.p3,
+        setup.p4,
+        setup.p2,
+        setup.b0,
+        !setup.b0 && setup.b1,
+        setup.b2,
+    );
+    let own = sc.is_null();
+    let mut reg_snap = ptr::null_mut();
+    let mut owned_any = ptr::null_mut();
+    let mut rt = 0i64;
+    let mut rep = 0i64;
+    let mut saw_cd = false;
+    let res = (|| -> Result<(), SiftError> {
+        if own {
+            if conc {
+                let mut rs = CSiftF2PgIo::default();
+                c_op(20, &mut rs)?;
+                reg_snap = rs.p1;
             }
-            if ja {
-                let mut ss_io = CSiftF2PgIo {
-                    a: 5,
-                    ..Default::default()
+            unsafe { sift_f2_pg_point(c"sift-tbl-index-build-snapshot".as_ptr()) };
+            let mut sc_io = CSiftF2PgIo {
+                p0: tr,
+                p1: reg_snap,
+                a: if conc { 0 } else { 2 },
+                b0: true,
+                b1: allow_sync,
+                ..Default::default()
+            };
+            c_op(12, &mut sc_io)?;
+            sc = sc_io.p2;
+            owned_any = sc_io.p3;
+            if sb != 0 || nb != INVALID_BLOCK_NUMBER {
+                let lo_u64 = (u64::from(sb) << 16) | 1;
+                let hi_b = if nb == INVALID_BLOCK_NUMBER {
+                    INVALID_BLOCK_NUMBER - 1
+                } else {
+                    sb + nb - 1
                 };
-                crate::pg_leaf::d2_op(7, &mut ss_io)?;
-                unsafe { sift_tbl_f2_scan_judge_alive(sc, ss_io.p1) };
+                let hi_u64 = (u64::from(hi_b) << 16) | 0xFFFF;
+                unsafe { crate::pg_leaf::scan::sc_set_tidrange_try(sc, lo_u64, hi_u64) }?;
             }
+        } else {
             let mut si = CSiftF2PgIo {
                 p1: sc,
                 ..Default::default()
             };
             c_op(45, &mut si)?;
-            let pr = (progress || si.b0) && report_ok;
-            while scan_next_slot(sc, sl)? {
-                rt += 1;
-                if pr && rt - rep == SIFT_TBL_PROGRESS_ROWS {
-                    c_op(
-                        22,
-                        &mut CSiftF2PgIo {
-                            i0: rt - rep,
-                            ..Default::default()
-                        },
-                    )?;
-                    rep = rt;
-                }
-                let alive = !ja || unsafe { sift_tbl_f2_scan_row_alive(sc) };
-                let mut ins_io = CSiftF2PgIo {
+            if si.a as c_int == SNAPSHOT_ANY {
+                let mut sc_io = CSiftF2PgIo {
                     p0: tr,
-                    p1: es,
-                    p2: pred,
-                    p3: ii,
-                    p4: sl,
-                    cp0: cb_p,
-                    cp1: ir,
-                    u0: cs as usize as u64,
-                    a: 0,
-                    b1: alive,
+                    a: 2,
                     ..Default::default()
                 };
-                c_op(19, &mut ins_io)?;
+                c_op(12, &mut sc_io)?;
+                owned_any = sc_io.p3;
+                let _ = c_op(
+                    14,
+                    &mut CSiftF2PgIo {
+                        p1: sc_io.p2,
+                        ..Default::default()
+                    },
+                );
+                unsafe { crate::pg_leaf::scan::sc_set_snapshot_try(sc, owned_any) }?;
             }
-            if pr && rt > rep {
+        }
+        if ja {
+            let mut ss_io = CSiftF2PgIo {
+                a: 5,
+                ..Default::default()
+            };
+            crate::pg_leaf::d2_op(7, &mut ss_io)?;
+            unsafe { sift_tbl_f2_scan_judge_alive(sc, ss_io.p1) };
+        }
+        let mut si = CSiftF2PgIo {
+            p1: sc,
+            ..Default::default()
+        };
+        c_op(45, &mut si)?;
+        let pr = (progress || si.b0) && report_ok;
+        while scan_next_slot(sc, sl)? {
+            rt += 1;
+            if pr && rt - rep == SIFT_TBL_PROGRESS_ROWS {
                 c_op(
                     22,
                     &mut CSiftF2PgIo {
@@ -188,45 +152,70 @@ pub unsafe fn am_index_build_try(
                         ..Default::default()
                     },
                 )?;
+                rep = rt;
             }
-            saw_cd = !conc && unsafe { sift_tbl_f2_scan_saw_col_delta(sc) };
-            Ok(())
-        })();
-        if !sc.is_null() {
-            let _ = c_op(
-                14,
+            let alive = !ja || unsafe { sift_tbl_f2_scan_row_alive(sc) };
+            let mut ins_io = CSiftF2PgIo {
+                p0: tr,
+                p1: es,
+                p2: pred,
+                p3: ii,
+                p4: sl,
+                cp0: cb_p,
+                cp1: ir,
+                u0: cs as usize as u64,
+                a: 0,
+                b1: alive,
+                ..Default::default()
+            };
+            c_op(19, &mut ins_io)?;
+        }
+        if pr && rt > rep {
+            c_op(
+                22,
                 &mut CSiftF2PgIo {
-                    p1: sc,
+                    i0: rt - rep,
                     ..Default::default()
                 },
-            );
+            )?;
         }
-        if !reg_snap.is_null() {
-            let _ = c_op(
-                21,
-                &mut CSiftF2PgIo {
-                    p1: reg_snap,
-                    ..Default::default()
-                },
-            );
-        }
-        if !owned_any.is_null() {
-            unsafe { sift_host_free(owned_any) };
-        }
+        saw_cd = !conc && unsafe { sift_tbl_f2_scan_saw_col_delta(sc) };
+        Ok(())
+    })();
+    if !sc.is_null() {
         let _ = c_op(
-            18,
+            14,
             &mut CSiftF2PgIo {
-                p1: ii,
-                p2: es,
-                p3: sl,
-                b0: saw_cd,
+                p1: sc,
                 ..Default::default()
             },
         );
-        res?;
-        unsafe { *out = rt as f64 };
-        Ok(())
-    })
+    }
+    if !reg_snap.is_null() {
+        let _ = c_op(
+            21,
+            &mut CSiftF2PgIo {
+                p1: reg_snap,
+                ..Default::default()
+            },
+        );
+    }
+    if !owned_any.is_null() {
+        unsafe { sift_host_free(owned_any) };
+    }
+    let _ = c_op(
+        18,
+        &mut CSiftF2PgIo {
+            p1: ii,
+            p2: es,
+            p3: sl,
+            b0: saw_cd,
+            ..Default::default()
+        },
+    );
+    res?;
+    unsafe { *out = rt as f64 };
+    Ok(())
 }
 
 pub unsafe fn am_index_validate_try(
@@ -266,8 +255,7 @@ pub unsafe fn am_index_validate_try(
         };
         c_op(12, &mut sc_io)?;
         let sc = sc_io.p2;
-        let mut nb = 0u64;
-        host_try(|eb| unsafe { sift_rs_tbl_f2_nvblocks(tr, &mut nb, eb) })?;
+        let nb = crate::pg_leaf::page_smp::virtual_blocks(tr)?;
         let bd = ((sift_mem_maint_kb() as u64) * 1024 / 3).min(MAX_ALLOC_SIZE as u64) as usize;
         let mut step = 1u64;
         let bmp = unsafe { sift_rs_f2_val_bmp_new(nb, bd, &mut step) };
@@ -320,14 +308,13 @@ pub unsafe fn am_index_validate_try(
                     hi_v = nx.b0;
                     iv = nx.u0;
                 }
-                host_try(|eb| unsafe {
-                    sift_rs_tbl_f2_validate_window(
+                unsafe {
+                    crate::pg_leaf::scan::sc_validate_window_try(
                         sc,
                         ptr::from_mut(&mut lo).cast(),
                         ptr::from_mut(&mut hi).cast(),
-                        eb,
                     )
-                })?;
+                }?;
                 while scan_next_slot(sc, sl)? {
                     htups += 1;
                     let tid = unsafe { sift_f2_pg_slot_tid(sl) };
@@ -544,7 +531,7 @@ pub unsafe fn vac_spool_io_try(
                     sift_spool_write(io.p0, ptr::from_ref(&io.b).cast(), 8);
                 }
             }
-            8 => host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?,
+            8 => crate::pg_leaf::check_interrupts()?,
             9..=11 => c_op(
                 27,
                 &mut CSiftF2PgIo {

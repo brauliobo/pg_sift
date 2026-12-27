@@ -1,22 +1,15 @@
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_op, cm_q, cm_rel_info, sift_cpg_get_attnum,
+    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_name, sift_cpg_rel_oid,
+    sift_cpg_table_close, sift_cpg_table_open, sift_r3_lock_rel_name_try,
+};
 use crate::ks_host::ks_dep_scan;
 use crate::pg_prim::CpgCall;
+use crate::scope::declaration::{
+    PairBtreeCand, check_same_type, check_select, cstr_lossy, notice, open_table_and_cols, raise,
+    read_spec, sc_op, scope_relation_rs,
+};
 use crate::scope::tramps::sift_scope_fact_oid;
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
-    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_get_attnum, am::relation_access::sift_cpg_index_close,
-    am::relation_access::sift_cpg_index_open, am::relation_access::sift_cpg_pfree,
-    am::relation_access::sift_cpg_rel_name, am::relation_access::sift_cpg_rel_oid,
-    am::relation_access::sift_cpg_table_close, am::relation_access::sift_cpg_table_open,
-    am::relation_access::sift_r3_lock_rel_name_try,
-};
-use crate::{
-    scope::declaration::PairBtreeCand, scope::declaration::check_same_type,
-    scope::declaration::check_select, scope::declaration::cstr_lossy, scope::declaration::notice,
-    scope::declaration::open_table_and_cols, scope::declaration::raise,
-    scope::declaration::read_spec, scope::declaration::sc_op,
-    scope::declaration::scope_relation_rs,
-};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -29,7 +22,7 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
         1 => {
             let idx = c.p[0];
             let info = unsafe { cm_rel_info(idx) };
-            c.b[0] = info.u[1] != 0;
+            c.b[0] = info.heap_oid != 0;
             c.u[0] = unsafe { sift_scope_fact_oid(idx) } as u64;
             if c.i[0] == -2 {
                 let sv = match unsafe { read_spec(c.p[2], 0, eb) } {
@@ -332,17 +325,10 @@ pub(super) unsafe fn sd_op_lo(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 a = unsafe { sift_cpg_get_attnum(roid, sv.a) };
                 b = unsafe { sift_cpg_get_attnum(roid, sv.b) };
                 let rinfo = unsafe { cm_rel_info(rel) };
-                if rinfo.b[0] && a > 0 && b > 0 && a != b {
-                    let (mut qa, mut qb) = (CpgCall::default(), CpgCall::default());
-                    qa.p[0] = rinfo.p[1];
-                    qa.i[0] = a as i64;
-                    qb.p[0] = rinfo.p[1];
-                    qb.i[0] = b as i64;
-                    unsafe {
-                        cm_q(20, &mut qa);
-                        cm_q(20, &mut qb);
-                    }
-                    if qa.b[1] && qb.b[1] {
+                if rinfo.plain_heap && a > 0 && b > 0 && a != b {
+                    let qa = unsafe { attribute_info(rinfo.desc, a) };
+                    let qb = unsafe { attribute_info(rinfo.desc, b) };
+                    if qa.not_null && qb.not_null {
                         let mut lc = CpgCall::default().i(0, 7).p(0, rel);
                         let st = unsafe { cm_op(13, &mut lc, eb) };
                         if st != SiftStatus::Ok {

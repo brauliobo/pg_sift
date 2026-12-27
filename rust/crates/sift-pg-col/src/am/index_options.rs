@@ -1,41 +1,26 @@
 //! Host bridge for col AM options, predicates, and relation schema building.
 
+use crate::am::relation_access::attribute_info;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use crate::host::f1::sift_col_returns_str;
-use crate::host::f1::sift_conn_parse;
-use crate::host::f2_store::sift_epoch_parse;
-use crate::host::f2_store::sift_rs_shred_spec_parse;
-use crate::host::sys::sift_col_shred_strip_image_marks;
-use crate::host::sys::sift_col_type_of_oid;
-use crate::host::table::sift_cgord_layout_parse;
-use crate::host::table::sift_cpoint_syntax;
-use crate::host::table::sift_crun_syntax;
-use crate::host::table::sift_cset_keys_syntax;
-use crate::host::types::CDefPair;
-use crate::host::types::CReloptDesc;
-use crate::host::types::SiftColSchema;
+use crate::am::relation_access::{
+    cm_op, cm_q, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_r3_raise_err_try,
+};
+use crate::host::f1::{
+    sift_col_returns_str, sift_conn_parse, sift_cpagg_auto_list, sift_cpagg_calendar_syntax,
+    sift_cpagg_leaf_list, sift_cpagg_rollup_syntax, sift_cpagg_rows_syntax, sift_cpagg_syntax,
+};
+use crate::host::f2::{sift_preagg_buckets_parse, sift_preagg_decl_parse};
+use crate::host::f2_store::{sift_epoch_parse, sift_rs_shred_spec_parse};
+use crate::host::sys::{sift_col_shred_strip_image_marks, sift_col_type_of_oid};
+use crate::host::table::{
+    sift_cgord_layout_parse, sift_cpoint_syntax, sift_crun_syntax, sift_cset_keys_syntax,
+    sift_rs_col_sketch_validate, sift_rs_key_order_parse, sift_skip_index_syntax,
+};
+use crate::host::types::{CDefPair, CReloptDesc, CSiftKeyOrderItem, SiftColSchema, SiftPreaggDecl};
 use crate::pg_prim::CpgCall;
 use crate::track::swap::sift_rs_col_swap_origin;
-use crate::{
-    am::relation_access::cm_op, am::relation_access::cm_q,
-    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_palloc,
-    am::relation_access::sift_cpg_pfree, am::relation_access::sift_r3_raise_err_try,
-};
-use crate::{host::f1::sift_cpagg_auto_list, host::f1::sift_cpagg_leaf_list};
-use crate::{
-    host::f1::sift_cpagg_calendar_syntax, host::f1::sift_cpagg_rollup_syntax,
-    host::f1::sift_cpagg_rows_syntax, host::f1::sift_cpagg_syntax,
-};
-use crate::{
-    host::f2::sift_preagg_buckets_parse, host::f2::sift_preagg_decl_parse,
-    host::types::SiftPreaggDecl,
-};
-use crate::{
-    host::table::sift_rs_col_sketch_validate, host::table::sift_rs_key_order_parse,
-    host::table::sift_skip_index_syntax, host::types::CSiftKeyOrderItem,
-};
 use sift_abi::col::SIFT_COLT_OTHER;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::abi::SiftColDef;
@@ -43,39 +28,22 @@ use sift_pg_core::codec_policy::sift_cc_policy_validate_list;
 use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
 use sift_pg_core::kll_wire::sift_kll_spec_parse;
 
-pub use crate::{
-    am::predicate_values::sift_r3_pred_coll_deterministic_try,
-    am::predicate_values::sift_r3_pred_date_midnight_try,
-    am::predicate_values::sift_r3_pred_db_encoding_allows_like,
-    am::predicate_values::sift_r3_pred_deconstruct_array_try,
-    am::predicate_values::sift_r3_pred_eq_info_try,
-    am::predicate_values::sift_r3_pred_extract_scankey_try,
-    am::predicate_values::sift_r3_pred_handed_sel_try,
-    am::predicate_values::sift_r3_pred_hash_bytes, am::predicate_values::sift_r3_pred_key_leaf_try,
-    am::predicate_values::sift_r3_pred_key_value_try,
-    am::predicate_values::sift_r3_pred_numeric_fits_try,
-    am::predicate_values::sift_r3_pred_numeric_key_try,
-    am::predicate_values::sift_r3_pred_or_consts_try,
-    am::predicate_values::sift_r3_pred_shape_test_try,
-    am::predicate_values::sift_r3_pred_text_datum_bytes_try,
-    am::predicate_values::sift_r3_pred_ts_to_tz_try,
-    am::predicate_values::sift_r3_pred_tz_to_date_try,
-    am::predicate_values::sift_r3_rel_desc_attname,
-    am::predicate_values::sift_r3_rel_present_layouts_try,
+pub use crate::am::predicate_values::{
+    sift_r3_pred_coll_deterministic_try, sift_r3_pred_date_midnight_try,
+    sift_r3_pred_db_encoding_allows_like, sift_r3_pred_deconstruct_array_try,
+    sift_r3_pred_eq_info_try, sift_r3_pred_extract_scankey_try, sift_r3_pred_handed_sel_try,
+    sift_r3_pred_hash_bytes, sift_r3_pred_key_leaf_try, sift_r3_pred_key_value_try,
+    sift_r3_pred_numeric_fits_try, sift_r3_pred_numeric_key_try, sift_r3_pred_or_consts_try,
+    sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try, sift_r3_pred_ts_to_tz_try,
+    sift_r3_pred_tz_to_date_try, sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try,
 };
-pub use crate::{
-    am::relation_schema::sift_r3_rel_build_with_try,
-    am::relation_schema::sift_r3_rel_cache_snap_state,
-    am::relation_schema::sift_r3_rel_create_cache_memo_try,
-    am::relation_schema::sift_r3_rel_create_plan_memo_try,
-    am::relation_schema::sift_r3_rel_oid_format_try, am::relation_schema::sift_r3_rel_private_try,
-    am::relation_schema::sift_r3_rel_rekey_run_try,
-    am::relation_schema::sift_r3_rel_set_status_flags,
-    am::relation_schema::sift_r3_rel_stored_layout_try,
+pub use crate::am::relation_schema::{
+    sift_r3_rel_build_with_try, sift_r3_rel_cache_snap_state, sift_r3_rel_create_cache_memo_try,
+    sift_r3_rel_create_plan_memo_try, sift_r3_rel_oid_format_try, sift_r3_rel_private_try,
+    sift_r3_rel_rekey_run_try, sift_r3_rel_set_status_flags, sift_r3_rel_stored_layout_try,
 };
 
-pub(super) use crate::abi::consts::SIFT_COL_MAX_LANES;
-pub(super) use crate::abi::consts::SIFT_SCOPE_MAX;
+pub(super) use crate::abi::consts::{SIFT_COL_MAX_LANES, SIFT_SCOPE_MAX};
 pub(super) use crate::scope::decl::SIFT_COL_MAX_COLS;
 
 pub(super) const SIFT_KLL_COLUMNS_PER_PART: usize = 256;
@@ -345,10 +313,9 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
     let rel = unsafe { &mut *(r.cast::<CSiftColRel>()) };
     let mut a = 0i32;
     for i in 1..=rel.natts {
-        let mut aq = CpgCall::default().p(0, desc).i(0, i as i64);
-        unsafe { cm_q(20, &mut aq) };
+        let aq = unsafe { attribute_info(desc, i as i16) };
         if unsafe {
-            core::ffi::CStr::from_ptr(aq.p[2].cast()).to_bytes()
+            core::ffi::CStr::from_ptr(aq.name).to_bytes()
                 == core::ffi::CStr::from_ptr(name).to_bytes()
         } {
             a = i;
@@ -369,9 +336,8 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
         return SiftStatus::Ok;
     }
     if nleaves == 1 && !is_json {
-        let mut aq = CpgCall::default().p(0, desc).i(0, a as i64);
-        unsafe { cm_q(20, &mut aq) };
-        let mut bc = CpgCall::default().i(0, 11).u(0, aq.u[0]);
+        let aq = unsafe { attribute_info(desc, a as i16) };
+        let mut bc = CpgCall::default().i(0, 11).u(0, u64::from(aq.type_oid));
         crate::try_status!(unsafe { cm_op(14, &mut bc, err) });
         if sift_col_type_of_oid(bc.u[1] as u32) == SIFT_COLT_OTHER {
             unsafe {

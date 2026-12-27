@@ -4,7 +4,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use std::collections::{HashMap, HashSet};
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_shm::RelFileLocator;
 
 use crate::cd::maint_orch::mc_build_slot_rs;
@@ -17,7 +16,6 @@ use crate::cd::mapcache::{
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC};
-use crate::ffi_guard;
 use sift_pg_base::guard::host_try;
 
 fn watch_ahead(from: &CSiftColDeltaWatch, s: &CSiftColDeltaWatch) -> bool {
@@ -231,253 +229,282 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
     map_out: *mut *mut c_void,
     settled_out: *mut bool,
     hit_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut info = CMapCacheReqInfo {
-            loc: RelFileLocator::default(),
-            relhash: 0,
-            part_id: 0,
-            entry_flags: 0,
-            manifest_blk: 0,
-            manifest_gen: 0,
-            disk_tail_blk: 0,
-            appends: 0,
-            recovery: false,
-            snap_type: 0,
-            serializable: false,
-            snap_xmin: 0,
-            snap_xmax: 0,
-            suboverflowed: false,
-            xcnt: 0,
-            subxcnt: 0,
-            xip: ptr::null(),
-            subxip: ptr::null(),
-            cache_limit: 0,
-            scan_bytes: 0,
-        };
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads request metadata inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_mc_req_info_try(rel, entry, vis, &mut info, eb) }
+) -> Result<(), sift_host::SiftError> {
+    let mut info = CMapCacheReqInfo {
+        loc: RelFileLocator::default(),
+        relhash: 0,
+        part_id: 0,
+        entry_flags: 0,
+        manifest_blk: 0,
+        manifest_gen: 0,
+        disk_tail_blk: 0,
+        appends: 0,
+        recovery: false,
+        snap_type: 0,
+        serializable: false,
+        snap_xmin: 0,
+        snap_xmax: 0,
+        suboverflowed: false,
+        xcnt: 0,
+        subxcnt: 0,
+        xip: ptr::null(),
+        subxip: ptr::null(),
+        cache_limit: 0,
+        scan_bytes: 0,
+    };
+    crate::guard::host_try(|eb| {
+        // SAFETY: reads request metadata inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_mc_req_info_try(rel, entry, vis, &mut info, eb) }
+    })?;
+    let snap_ok = !info.serializable
+        && (info.snap_type == SNAPSHOT_MVCC
+            || info.snap_type == SNAPSHOT_ANY
+            || info.snap_type == SNAPSHOT_DIRTY);
+    if (view_tail.is_null() && (info.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
+        || info.recovery
+        || !snap_ok
+    {
+        // SAFETY: caller provides writable `hit_out`.
+        unsafe { *hit_out = false };
+        return Ok(());
+    }
+
+    let want = if attnum_bloom == 0 {
+        ALL_ATTRS
+    } else {
+        attnum_bloom
+    };
+    let mvcc = info.snap_type == SNAPSHOT_MVCC;
+    let shared_cap = info.cache_limit / 2;
+    let mut tail_info = crate::cd::mapcache::CMapTailInfo::default();
+    let mut have_tail = false;
+    if !view_tail.is_null() {
+        // SAFETY: extracts tail view info.
+        host_try(|eb| unsafe {
+            sift_r3_mc_tail_info_try(rel, entry, view_tail, &mut tail_info, eb)
         })?;
-        let snap_ok = !info.serializable
-            && (info.snap_type == SNAPSHOT_MVCC
-                || info.snap_type == SNAPSHOT_ANY
-                || info.snap_type == SNAPSHOT_DIRTY);
-        if (view_tail.is_null() && (info.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
-            || info.recovery
-            || !snap_ok
+        have_tail = true;
+    }
+    let shared = scope == PG_UINT32_MAX
+        && mvcc
+        && (!have_tail || usize::from(tail_info.anchor.npages) * BLCKSZ <= shared_cap);
+    let mut key = MapKey {
+        part_id: info.part_id,
+        part_gen: if shared { 0 } else { part_gen },
+        loc: info.loc,
+        granule: scope,
+        mvcc,
+    };
+
+    let fast_hit = MC.with(|c| {
+        let mut st = c.borrow_mut();
+        let s = st.slots.get(&key)?;
+        if (have_tail || key.mvcc)
+            && slot_hit(
+                s,
+                entry,
+                &info,
+                if have_tail { Some(&tail_info) } else { None },
+            )
+            && (want & s.skipped_bloom) == 0
+            && slot_settled_for(s, &info, vis)
         {
-            // SAFETY: caller provides writable `hit_out`.
-            unsafe { *hit_out = false };
-            return Ok(());
+            let mut pm_ref: *mut c_void = ptr::null_mut();
+            // SAFETY: checks `ngranules` and takes map ref.
+            if !unsafe { sift_r3_mc_map_ref_checked(s.get_map(part_gen), ngranules, &mut pm_ref) } {
+                return Some(None);
+            }
+            if let Some(sm) = st.slots.get_mut(&key) {
+                sm.widen(want);
+            }
+            st.touch(&key);
+            return Some(Some(pm_ref));
         }
+        None
+    });
+    if let Some(res) = fast_hit {
+        // SAFETY: caller provides writable outputs.
+        unsafe {
+            match res {
+                Some(pm) => {
+                    *map_out = pm;
+                    *settled_out = true;
+                    *hit_out = true;
+                }
+                None => *hit_out = false,
+            }
+        }
+        return Ok(());
+    }
 
-        let want = if attnum_bloom == 0 {
-            ALL_ATTRS
+    if !have_tail {
+        crate::guard::host_try(|eb| {
+            // SAFETY: reads part tail inside `SIFT_HOST_TRY`.
+            unsafe { sift_r3_mc_tail_info_try(rel, entry, ptr::null(), &mut tail_info, eb) }
+        })?;
+    }
+    if !tail_info.has_col_delta || !tail_info.anchor_ok {
+        // SAFETY: caller provides writable `hit_out`.
+        unsafe { *hit_out = false };
+        return Ok(());
+    }
+
+    let need_init = MC.with(|c| !core::mem::replace(&mut c.borrow_mut().initialized, true));
+    if need_init {
+        // SAFETY: registers PG cache/inval/xact callbacks once.
+        unsafe { sift_r3_mc_register_hooks() };
+    }
+
+    if shared && usize::from(tail_info.anchor.npages) * BLCKSZ > shared_cap {
+        MC.with(|c| c.borrow_mut().drop_slot(&key));
+        key.part_gen = part_gen;
+    }
+
+    let mut need_open = false;
+    let settled_ok = MC.with(|c| {
+        let mut st = c.borrow_mut();
+        if let Some(s) = st.slots.get(&key)
+            && (s.watch.npages > c_int::from(tail_info.anchor.npages)
+                || s.tail_blk != tail_info.tail_blk)
+        {
+            st.drop_slot(&key);
+        }
+        if let Some(s) = st.slots.get_mut(&key) {
+            if !slot_settled_for(s, &info, vis) {
+                return false;
+            }
+            s.widen(want);
         } else {
-            attnum_bloom
-        };
-        let mvcc = info.snap_type == SNAPSHOT_MVCC;
-        let shared_cap = info.cache_limit / 2;
-        let mut tail_info = crate::cd::mapcache::CMapTailInfo::default();
-        let mut have_tail = false;
-        if !view_tail.is_null() {
-            // SAFETY: extracts tail view info.
-            host_try(|eb| unsafe {
-                sift_r3_mc_tail_info_try(rel, entry, view_tail, &mut tail_info, eb)
-            })?;
-            have_tail = true;
+            need_open = true;
         }
-        let shared = scope == PG_UINT32_MAX
-            && mvcc
-            && (!have_tail || usize::from(tail_info.anchor.npages) * BLCKSZ <= shared_cap);
-        let mut key = MapKey {
-            part_id: info.part_id,
-            part_gen: if shared { 0 } else { part_gen },
-            loc: info.loc,
-            granule: scope,
-            mvcc,
-        };
-
-        let fast_hit = MC.with(|c| {
-            let mut st = c.borrow_mut();
-            let s = st.slots.get(&key)?;
-            if (have_tail || key.mvcc)
-                && slot_hit(
-                    s,
-                    entry,
-                    &info,
-                    if have_tail { Some(&tail_info) } else { None },
-                )
-                && (want & s.skipped_bloom) == 0
-                && slot_settled_for(s, &info, vis)
-            {
-                let mut pm_ref: *mut c_void = ptr::null_mut();
-                // SAFETY: checks `ngranules` and takes map ref.
-                if !unsafe {
-                    sift_r3_mc_map_ref_checked(s.get_map(part_gen), ngranules, &mut pm_ref)
-                } {
-                    return Some(None);
-                }
-                if let Some(sm) = st.slots.get_mut(&key) {
-                    sm.widen(want);
-                }
-                st.touch(&key);
-                return Some(Some(pm_ref));
-            }
-            None
-        });
-        if let Some(res) = fast_hit {
-            // SAFETY: caller provides writable outputs.
-            unsafe {
-                match res {
-                    Some(pm) => {
-                        *map_out = pm;
-                        *settled_out = true;
-                        *hit_out = true;
-                    }
-                    None => *hit_out = false,
-                }
-            }
-            return Ok(());
+        true
+    });
+    if !settled_ok {
+        // SAFETY: caller provides writable `hit_out`.
+        unsafe { *hit_out = false };
+        return Ok(());
+    }
+    if need_open {
+        if !key.mvcc && key.granule != PG_UINT32_MAX {
+            MC.with(|c| c.borrow_mut().cap_evict(None, true, shared_cap / 16));
         }
-
-        if !have_tail {
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads part tail inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_mc_tail_info_try(rel, entry, ptr::null(), &mut tail_info, eb) }
-            })?;
-        }
-        if !tail_info.has_col_delta || !tail_info.anchor_ok {
-            // SAFETY: caller provides writable `hit_out`.
-            unsafe { *hit_out = false };
-            return Ok(());
-        }
-
-        let need_init = MC.with(|c| !core::mem::replace(&mut c.borrow_mut().initialized, true));
-        if need_init {
-            // SAFETY: registers PG cache/inval/xact callbacks once.
-            unsafe { sift_r3_mc_register_hooks() };
-        }
-
-        if shared && usize::from(tail_info.anchor.npages) * BLCKSZ > shared_cap {
-            MC.with(|c| c.borrow_mut().drop_slot(&key));
-            key.part_gen = part_gen;
-        }
-
-        let mut need_open = false;
-        let settled_ok = MC.with(|c| {
-            let mut st = c.borrow_mut();
-            if let Some(s) = st.slots.get(&key)
-                && (s.watch.npages > c_int::from(tail_info.anchor.npages)
-                    || s.tail_blk != tail_info.tail_blk)
-            {
-                st.drop_slot(&key);
-            }
-            if let Some(s) = st.slots.get_mut(&key) {
-                if !slot_settled_for(s, &info, vis) {
-                    return false;
-                }
-                s.widen(want);
-            } else {
-                need_open = true;
-            }
-            true
-        });
-        if !settled_ok {
-            // SAFETY: caller provides writable `hit_out`.
-            unsafe { *hit_out = false };
-            return Ok(());
-        }
-        if need_open {
-            if !key.mvcc && key.granule != PG_UINT32_MAX {
-                MC.with(|c| c.borrow_mut().cap_evict(None, true, shared_cap / 16));
-            }
-            // SAFETY: reserves cache room.
-            let _ = unsafe { sift_cache_room(512 * 1024) };
-            MC.with(|c| {
-                let mut st = c.borrow_mut();
-                st.slots
-                    .insert(key, new_empty_slot(key, info.relhash, want));
-                st.lru.push_back(key);
-            });
-        }
-
-        let other_key = MapKey {
-            mvcc: !key.mvcc,
-            ..key
-        };
+        // SAFETY: reserves cache room.
+        let _ = unsafe { sift_cache_room(512 * 1024) };
         MC.with(|c| {
             let mut st = c.borrow_mut();
-            let from_opt = st.slots.get(&other_key).cloned();
-            let Some(from) = from_opt else { return };
-            let Some(s) = st.slots.get_mut(&key) else {
-                return;
-            };
-            if (from.own && s.key.mvcc)
-                || ((s.built_bloom | want) & !from.built_bloom) != 0
-                || (want & from.skipped_bloom) != 0
-                || !watch_ahead(&from.watch, &s.watch)
-                || from.watch.npages > c_int::from(tail_info.anchor.npages)
-                || !slot_settled_for(&from, &info, vis)
-            {
-                return;
-            }
-            s.clear_maps();
-            if s.key.part_gen != 0 {
-                // SAFETY: takes additional ref on shared map.
-                let r = unsafe { sift_r3_mc_map_ref(from.map) };
-                s.set_map(s.key.part_gen, r, from.map_bytes);
-            } else {
-                for (&pg, &(m, mb)) in &from.part_maps {
-                    if !m.is_null() {
-                        // SAFETY: takes additional ref on shared map.
-                        let r = unsafe { sift_r3_mc_map_ref(m) };
-                        s.set_map(pg, r, mb);
-                    }
+            st.slots
+                .insert(key, new_empty_slot(key, info.relhash, want));
+            st.lru.push_back(key);
+        });
+    }
+
+    let other_key = MapKey {
+        mvcc: !key.mvcc,
+        ..key
+    };
+    MC.with(|c| {
+        let mut st = c.borrow_mut();
+        let from_opt = st.slots.get(&other_key).cloned();
+        let Some(from) = from_opt else { return };
+        let Some(s) = st.slots.get_mut(&key) else {
+            return;
+        };
+        if (from.own && s.key.mvcc)
+            || ((s.built_bloom | want) & !from.built_bloom) != 0
+            || (want & from.skipped_bloom) != 0
+            || !watch_ahead(&from.watch, &s.watch)
+            || from.watch.npages > c_int::from(tail_info.anchor.npages)
+            || !slot_settled_for(&from, &info, vis)
+        {
+            return;
+        }
+        s.clear_maps();
+        if s.key.part_gen != 0 {
+            // SAFETY: takes additional ref on shared map.
+            let r = unsafe { sift_r3_mc_map_ref(from.map) };
+            s.set_map(s.key.part_gen, r, from.map_bytes);
+        } else {
+            for (&pg, &(m, mb)) in &from.part_maps {
+                if !m.is_null() {
+                    // SAFETY: takes additional ref on shared map.
+                    let r = unsafe { sift_r3_mc_map_ref(m) };
+                    s.set_map(pg, r, mb);
                 }
             }
-            s.watch = from.watch;
-            s.built_bloom = from.built_bloom;
-            s.skipped_bloom = from.skipped_bloom;
-            s.writers.clear();
-            s.writers.settled_through = from.writers.settled_through;
-            if from.writers.max_recent != 0 {
-                advance_max(&mut s.writers.settled_through, from.writers.max_recent);
-            }
-            s.own = from.own;
-            s.cut = from.cut;
-            s.appends = from.appends;
-            s.counted = from.counted;
-        });
+        }
+        s.watch = from.watch;
+        s.built_bloom = from.built_bloom;
+        s.skipped_bloom = from.skipped_bloom;
+        s.writers.clear();
+        s.writers.settled_through = from.writers.settled_through;
+        if from.writers.max_recent != 0 {
+            advance_max(&mut s.writers.settled_through, from.writers.max_recent);
+        }
+        s.own = from.own;
+        s.cut = from.cut;
+        s.appends = from.appends;
+        s.counted = from.counted;
+    });
 
-        let hit_now = MC.with(|c| {
+    let hit_now = MC.with(|c| {
+        let st = c.borrow();
+        st.slots
+            .get(&key)
+            .is_some_and(|s| slot_hit(s, entry, &info, Some(&tail_info)))
+    });
+    let mut result_map: *mut c_void = ptr::null_mut();
+    let mut advanced = true;
+    if hit_now {
+        let ok = MC.with(|c| {
             let st = c.borrow();
-            st.slots
-                .get(&key)
-                .is_some_and(|s| slot_hit(s, entry, &info, Some(&tail_info)))
+            st.slots.get(&key).is_some_and(|s| {
+                // SAFETY: checks `ngranules` and takes ref.
+                unsafe {
+                    sift_r3_mc_map_ref_checked(s.get_map(part_gen), ngranules, &mut result_map)
+                }
+            })
         });
-        let mut result_map: *mut c_void = ptr::null_mut();
-        let mut advanced = true;
-        if hit_now {
-            let ok = MC.with(|c| {
+        if !ok {
+            // SAFETY: caller provides writable `hit_out`.
+            unsafe { *hit_out = false };
+            return Ok(());
+        }
+    } else {
+        MC.with(|c| c.borrow_mut().touch(&key));
+        let (ok1, m1) = advance_slot(
+            rel,
+            entry,
+            view_tail,
+            ver,
+            vis,
+            &info,
+            &tail_info.anchor,
+            key,
+            part_gen,
+            ngranules,
+            granule,
+        )?;
+        advanced = ok1;
+        result_map = m1;
+        let retry_want = if !advanced {
+            MC.with(|c| {
                 let st = c.borrow();
-                st.slots.get(&key).is_some_and(|s| {
-                    // SAFETY: checks `ngranules` and takes ref.
-                    unsafe {
-                        sift_r3_mc_map_ref_checked(s.get_map(part_gen), ngranules, &mut result_map)
-                    }
-                })
-            });
-            if !ok {
-                // SAFETY: caller provides writable `hit_out`.
-                unsafe { *hit_out = false };
-                return Ok(());
-            }
+                st.slots
+                    .get(&key)
+                    .filter(|s| s.watch.npages > 0)
+                    .map(|s| s.built_bloom)
+            })
         } else {
-            MC.with(|c| c.borrow_mut().touch(&key));
-            let (ok1, m1) = advance_slot(
+            None
+        };
+        if let Some(rw) = retry_want {
+            MC.with(|c| {
+                let mut st = c.borrow_mut();
+                st.drop_slot(&key);
+                st.slots.insert(key, new_empty_slot(key, info.relhash, rw));
+                st.lru.push_back(key);
+            });
+            let (ok2, m2) = advance_slot(
                 rel,
                 entry,
                 view_tail,
@@ -490,75 +517,41 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
                 ngranules,
                 granule,
             )?;
-            advanced = ok1;
-            result_map = m1;
-            let retry_want = if !advanced {
-                MC.with(|c| {
-                    let st = c.borrow();
-                    st.slots
-                        .get(&key)
-                        .filter(|s| s.watch.npages > 0)
-                        .map(|s| s.built_bloom)
-                })
-            } else {
-                None
-            };
-            if let Some(rw) = retry_want {
-                MC.with(|c| {
-                    let mut st = c.borrow_mut();
-                    st.drop_slot(&key);
-                    st.slots.insert(key, new_empty_slot(key, info.relhash, rw));
-                    st.lru.push_back(key);
-                });
-                let (ok2, m2) = advance_slot(
-                    rel,
-                    entry,
-                    view_tail,
-                    ver,
-                    vis,
-                    &info,
-                    &tail_info.anchor,
-                    key,
-                    part_gen,
-                    ngranules,
-                    granule,
-                )?;
-                advanced = ok2;
-                result_map = m2;
-            }
+            advanced = ok2;
+            result_map = m2;
         }
-        if !advanced {
-            MC.with(|c| c.borrow_mut().drop_slot(&key));
-            // SAFETY: caller provides writable `hit_out`.
-            unsafe { *hit_out = false };
-            return Ok(());
+    }
+    if !advanced {
+        MC.with(|c| c.borrow_mut().drop_slot(&key));
+        // SAFETY: caller provides writable `hit_out`.
+        unsafe { *hit_out = false };
+        return Ok(());
+    }
+    let (is_cut, is_pt, s_bytes) = MC.with(|c| {
+        let mut st = c.borrow_mut();
+        if !hit_now && let Some(s) = st.slots.get_mut(&key) {
+            s.appends = info.appends;
+            s.tail_blk = tail_info.tail_blk;
+            s.tail_seq = tail_info.tail_seq;
+            s.counted = true;
         }
-        let (is_cut, is_pt, s_bytes) = MC.with(|c| {
-            let mut st = c.borrow_mut();
-            if !hit_now && let Some(s) = st.slots.get_mut(&key) {
-                s.appends = info.appends;
-                s.tail_blk = tail_info.tail_blk;
-                s.tail_seq = tail_info.tail_seq;
-                s.counted = true;
-            }
-            st.touch(&key);
-            let s = &st.slots[&key];
-            (s.cut, s.is_point(), s.map_bytes())
-        });
-        if is_pt {
-            MC.with(|c| c.borrow_mut().cap_evict(Some(&key), true, shared_cap / 16));
-        }
-        MC.with(|c| c.borrow_mut().cap_evict(Some(&key), false, shared_cap));
-        // SAFETY: commits cache budget accounting.
-        if s_bytes > shared_cap || !sift_r3_mc_cache_commit() {
-            MC.with(|c| c.borrow_mut().drop_slot(&key));
-        }
-        // SAFETY: caller provides writable outputs.
-        unsafe {
-            *map_out = result_map;
-            *settled_out = !is_cut;
-            *hit_out = true;
-        }
-        Ok(())
-    })
+        st.touch(&key);
+        let s = &st.slots[&key];
+        (s.cut, s.is_point(), s.map_bytes())
+    });
+    if is_pt {
+        MC.with(|c| c.borrow_mut().cap_evict(Some(&key), true, shared_cap / 16));
+    }
+    MC.with(|c| c.borrow_mut().cap_evict(Some(&key), false, shared_cap));
+    // SAFETY: commits cache budget accounting.
+    if s_bytes > shared_cap || !sift_r3_mc_cache_commit() {
+        MC.with(|c| c.borrow_mut().drop_slot(&key));
+    }
+    // SAFETY: caller provides writable outputs.
+    unsafe {
+        *map_out = result_map;
+        *settled_out = !is_cut;
+        *hit_out = true;
+    }
+    Ok(())
 }

@@ -7,12 +7,11 @@ use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::RowLockEntry;
 
-use crate::common::CSiftMxMembers;
 use crate::common::{
-    LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, R3_ERR_SERIALIZATION, SIFT_PD_TID_MASK, TM_BEING_MODIFIED,
-    TM_DELETED, TM_OK, TM_SELF_MODIFIED, TM_UPDATED, tbl_pg_val, tbl_pg_void,
+    CSiftMxMembers, LOCK_WAIT_BLOCK, LOCK_WAIT_SKIP, R3_ERR_LOCK_NOT_AVAILABLE,
+    R3_ERR_SERIALIZATION, SIFT_PD_TID_MASK, TM_BEING_MODIFIED, TM_DELETED, TM_OK, TM_SELF_MODIFIED,
+    TM_UPDATED, cstr_str, raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
-use crate::common::{R3_ERR_LOCK_NOT_AVAILABLE, cstr_str, raise_pg_err};
 use crate::lock::esc_ops::{esc_before_row_lock_impl, esc_promote_impl, sift_esc_should_escalate};
 use crate::lock::tier1::{
     sift_rowlock_release_new, sift_rowlock_release_tier1, sift_tbl_rowlock_lower,
@@ -81,23 +80,12 @@ impl CItemPointer {
 }
 
 use crate::pg_leaf::lock::{
-    esc_rel_ids as sift_r3_esc_rel_ids, lrow_2pc_probe_try as sift_r3_lrow_2pc_probe_try,
-    lrow_ctid_moved_parts as sift_r3_lrow_ctid_moved_parts,
-    lrow_cur_xid_try as sift_r3_lrow_cur_xid_try,
-    lrow_drop_overflow_try as sift_r3_lrow_drop_overflow_try,
-    lrow_fetch_and_ack_try as sift_r3_lrow_fetch_and_ack_try,
-    lrow_isolation_xact_snap as sift_r3_lrow_isolation_xact_snap,
-    lrow_latest_snap_try as sift_r3_lrow_latest_snap_try,
-    lrow_locked_result_try as sift_r3_lrow_locked_result_try,
-    lrow_part_count_try as sift_r3_lrow_part_count_try,
-    lrow_stage_flush_try as sift_r3_lrow_stage_flush_try,
-    lrow_state_and_res_try as sift_r3_lrow_state_and_res_try,
-    lrow_tmfd_ctid as sift_r3_lrow_tmfd_ctid, lrow_tmfd_set_ctid as sift_r3_lrow_tmfd_set_ctid,
-    lrow_tmfd_set_mod as sift_r3_lrow_tmfd_set_mod,
-    lrow_tmfd_set_traversed as sift_r3_lrow_tmfd_set_traversed,
-    lrow_tmfd_set_upd_del as sift_r3_lrow_tmfd_set_upd_del,
-    lrow_tmfd_xmax as sift_r3_lrow_tmfd_xmax, lrow_tmfd_zero as sift_r3_lrow_tmfd_zero,
-    lrow_xact_wait_try as sift_r3_lrow_xact_wait_try,
+    esc_rel_ids as sift_r3_esc_rel_ids, lrow_2pc_probe_try, lrow_ctid_moved_parts,
+    lrow_cur_xid_try, lrow_drop_overflow_try, lrow_fetch_and_ack_try, lrow_isolation_xact_snap,
+    lrow_latest_snap_try, lrow_locked_result_try, lrow_part_count_try, lrow_stage_flush_try,
+    lrow_state_and_res_try, lrow_tmfd_ctid, lrow_tmfd_set_ctid, lrow_tmfd_set_mod,
+    lrow_tmfd_set_traversed, lrow_tmfd_set_upd_del, lrow_tmfd_xmax, lrow_tmfd_zero,
+    lrow_xact_wait_try,
 };
 
 // Keep unused imports / constants referenced cleanly
@@ -117,10 +105,10 @@ fn tier1_result(lr: &CSiftRowLockResult, tid: u64, tmfd: *mut c_void) -> c_int {
             tid
         };
         // SAFETY: updates `tmfd->ctid` and `tmfd->xmax`.
-        unsafe { sift_r3_lrow_tmfd_set_upd_del(tmfd, t, lr.xid) };
+        unsafe { lrow_tmfd_set_upd_del(tmfd, t, lr.xid) };
     } else if lr.result == TM_BEING_MODIFIED || lr.result == TM_SELF_MODIFIED {
         // SAFETY: updates `tmfd->xmax` and `tmfd->cmax`.
-        unsafe { sift_r3_lrow_tmfd_set_mod(tmfd, lr.xid, lr.cid) };
+        unsafe { lrow_tmfd_set_mod(tmfd, lr.xid, lr.cid) };
     }
     lr.result
 }
@@ -153,7 +141,7 @@ fn lock_entry_or_partition(
     }
     let mut nparts = 0u32;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_r3_lrow_part_count_try(rel, &mut nparts, eb) })?;
+    unsafe { lrow_part_count_try(rel, &mut nparts) }?;
     let mut escalated = false;
     // SAFETY: promotes escalation directly in Rust.
     let res = unsafe {
@@ -180,7 +168,7 @@ fn lock_entry_or_partition(
         return Ok(tier1_result(&lr, tid, tmfd));
     }
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_r3_lrow_part_count_try(rel, &mut nparts, eb) })?;
+    unsafe { lrow_part_count_try(rel, &mut nparts) }?;
     // SAFETY: promotes escalation directly in Rust.
     unsafe {
         esc_promote_impl(
@@ -216,8 +204,8 @@ fn lock_held(
     unsafe { sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid) };
     let mut res = TM_OK;
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe {
-        sift_r3_lrow_2pc_probe_try(
+    unsafe {
+        lrow_2pc_probe_try(
             rel,
             dbid,
             relid,
@@ -225,9 +213,8 @@ fn lock_held(
             mode,
             tmfd,
             &mut res,
-            eb,
         )
-    })?;
+    }?;
     let mut covered = false;
     if res == TM_OK {
         // SAFETY: checks escalation coverage directly in Rust.
@@ -259,7 +246,7 @@ fn drop_holder(
 ) -> Result<(), sift_host::SiftError> {
     let keep = if took.added { -1 } else { took.prev_mode };
     // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-    host_try(|eb| unsafe { sift_r3_lrow_drop_overflow_try(rel, tid, keep, eb) })?;
+    unsafe { lrow_drop_overflow_try(rel, tid, keep) }?;
     if took.added {
         // SAFETY: releases newly added tier-1 lock directly in Rust.
         unsafe { sift_rowlock_release_new(rel, tid, part_id) };
@@ -291,7 +278,7 @@ fn lock_row_impl(
         ptr::null_mut()
     };
     // SAFETY: zeroes `TM_FailureData`.
-    unsafe { sift_r3_lrow_tmfd_zero(tmfd) };
+    unsafe { lrow_tmfd_zero(tmfd) };
     *waited = false;
 
     loop {
@@ -300,9 +287,7 @@ fn lock_row_impl(
         let mut part_id = 0u64;
         let mut res = TM_OK;
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_lrow_state_and_res_try(rel, tid, initial, cid, tmfd, &mut part_id, &mut res, eb)
-        })?;
+        unsafe { lrow_state_and_res_try(rel, tid, initial, cid, tmfd, &mut part_id, &mut res) }?;
         initial = ptr::null();
         let mut reread = false;
         let mut took = CSiftRowLockResult {
@@ -328,11 +313,9 @@ fn lock_row_impl(
         let raised = took.added || mode > took.prev_mode;
         if res == TM_OK && (raised || !delta_snap.is_null() || !locked.is_null()) {
             // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe {
-                sift_r3_lrow_locked_result_try(
-                    rel, tid, cid, raised, delta_snap, tmfd, locked, &mut res, eb,
-                )
-            })?;
+            unsafe {
+                lrow_locked_result_try(rel, tid, cid, raised, delta_snap, tmfd, locked, &mut res)
+            }?;
         }
         if res != TM_OK && raised {
             drop_holder(rel, tid, part_id, &took)?;
@@ -342,9 +325,9 @@ fn lock_row_impl(
         }
         *waited = true;
         // SAFETY: reads `tmfd->xmax`.
-        let xmax = unsafe { sift_r3_lrow_tmfd_xmax(tmfd) };
+        let xmax = unsafe { lrow_tmfd_xmax(tmfd) };
         // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_lrow_xact_wait_try(xmax, rel, waiting_for, eb) })?;
+        unsafe { lrow_xact_wait_try(xmax, rel, waiting_for) }?;
     }
 }
 
@@ -372,7 +355,7 @@ pub unsafe fn sift_tbl_f2_lock_for_modify(
                 snap
             } else {
                 let mut latest: *mut c_void = ptr::null_mut();
-                host_try(|eb| sift_r3_lrow_latest_snap_try(&mut latest, eb))?;
+                lrow_latest_snap_try(&mut latest)?;
                 latest
             };
             let mut w = false;
@@ -418,7 +401,7 @@ pub unsafe fn sift_tbl_f2_record_delete(rel: *mut c_void, tid: u64, cid: u32, ch
     unsafe {
         tbl_pg_void(rel, || {
             let mut xid = 0u32;
-            host_try(|eb| sift_r3_lrow_cur_xid_try(&mut xid, eb))?;
+            lrow_cur_xid_try(&mut xid)?;
             tbl_rowlock_mark_updated_impl(rel, tid, 0, xid, cid, true, changing_part)
         });
     }
@@ -444,7 +427,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
         tbl_pg_val(rel, || {
-            host_try(|eb| sift_r3_lrow_stage_flush_try(rel, eb))?;
+            host_try(|eb| lrow_stage_flush_try(rel, eb))?;
             let mut cur = *tid;
             let mut traversed = false;
             let mut at_latest = false;
@@ -464,7 +447,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
                     &mut waited,
                     ptr::null_mut(),
                 )?;
-                sift_r3_lrow_tmfd_set_traversed(tmfd, traversed);
+                lrow_tmfd_set_traversed(tmfd, traversed);
                 if res == TM_BEING_MODIFIED && wait_policy == LOCK_WAIT_SKIP {
                     return Ok(TM_WOULD_BLOCK);
                 }
@@ -477,8 +460,8 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
                         None,
                     ));
                 }
-                let tmfd_ctid = sift_r3_lrow_tmfd_ctid(tmfd);
-                let iso_xact = sift_r3_lrow_isolation_xact_snap();
+                let tmfd_ctid = lrow_tmfd_ctid(tmfd);
+                let iso_xact = lrow_isolation_xact_snap();
                 if res == TM_UPDATED
                     && ((flags & TUPLE_LOCK_FLAG_FIND_LAST_VERSION) != 0
                         || (!iso_xact && tmfd_ctid.eq_ip(cur)))
@@ -491,7 +474,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
                             None,
                         ));
                     }
-                    if sift_r3_lrow_ctid_moved_parts(tmfd_ctid) {
+                    if lrow_ctid_moved_parts(tmfd_ctid) {
                         return Err(raise_pg_err(
                             R3_ERR_SERIALIZATION,
                             "tuple to be locked was already moved to another partition due to concurrent update",
@@ -506,12 +489,8 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
                 }
                 if res == TM_OK {
                     let _ = TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS;
-                    host_try(|eb| {
-                        sift_r3_lrow_fetch_and_ack_try(
-                            rel, cur, snapshot, slot, cid, at_latest, flags, eb,
-                        )
-                    })?;
-                    sift_r3_lrow_tmfd_set_ctid(tmfd, cur);
+                    lrow_fetch_and_ack_try(rel, cur, snapshot, slot, cid, at_latest, flags)?;
+                    lrow_tmfd_set_ctid(tmfd, cur);
                     *tid = cur;
                 }
                 return Ok(res);

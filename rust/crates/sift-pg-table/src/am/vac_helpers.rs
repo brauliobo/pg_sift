@@ -13,7 +13,6 @@ use crate::f2::cache_util::{
     sift_rs_f2_orphan_batch_free, sift_rs_f2_orphan_batch_new, sift_rs_f2_orphan_batch_take,
 };
 use sift_abi::ffi::CItemPointerData;
-use sift_pg_base::guard::host_try;
 
 #[repr(C)]
 #[derive(Debug)]
@@ -23,10 +22,7 @@ pub struct CSiftVacOrphanBatch {
     pub deferred: bool,
 }
 
-use crate::pg_leaf::vm::{
-    maint_step_info as sift_pg_maint_step_info,
-    vm_fold_col_deltas_try as sift_pg_vm_fold_col_deltas_try,
-};
+use crate::pg_leaf::vm::{maint_step_info, vm_fold_col_deltas_try};
 use sift_pg_base::pg::externs::sift_pg_tbl_rel_name;
 
 /// Computes the budgeted dead-TID limit for a maintenance vacuum step.
@@ -73,7 +69,7 @@ pub fn sift_tbl_vacuum_tid_limit(cap: u64, nindexes: c_int) -> u64 {
     let mut spent = false;
     let mut bytes = 0u64;
     // SAFETY: reads backend maintenance step state.
-    unsafe { sift_pg_maint_step_info(cap, &mut active, &mut spent, &mut bytes) };
+    unsafe { maint_step_info(cap, &mut active, &mut spent, &mut bytes) };
     tbl_vacuum_tid_limit(active, spent, bytes, cap, nindexes)
 }
 
@@ -135,7 +131,7 @@ pub unsafe fn fold_col_deltas_res(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut err_kind = 0;
-        host_try(|eb| sift_pg_vm_fold_col_deltas_try(rel, &mut err_kind, eb))?;
+        vm_fold_col_deltas_try(rel, &mut err_kind)?;
         if err_kind != 0 {
             let op = cstr_str(operation);
             let name = cstr_str(sift_pg_tbl_rel_name(rel));

@@ -3,7 +3,7 @@ use super::*;
 pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     match op {
         1 => {
-            host_try(|eb| unsafe { sift_f2_pg_c_op_try(101, io, eb) })?;
+            pg_call(101, io)?;
             let s = io.p1.cast::<u8>();
             unsafe {
                 io.p2 = *s.add(pg_layout().slot_values).cast::<*mut c_void>();
@@ -30,7 +30,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             io.a = xio.u0 as u32;
             io.b = unsafe { sift_r3_host_current_subxid() };
             if !io.p0.is_null() {
-                host_try(|eb| unsafe { sift_f2_pg_c_op_try(103, io, eb) })?;
+                pg_call(103, io)?;
             }
             Ok(())
         }
@@ -48,7 +48,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 u1: io.u1,
                 ..Default::default()
             };
-            host_try(|eb| unsafe { sift_f2_pg_c_op_try(105, &mut sub, eb) })?;
+            pg_call(105, &mut sub)?;
             if let Some(e) = ctx.err {
                 return Err(e);
             }
@@ -102,7 +102,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 a: io.a,
                 ..Default::default()
             };
-            host_try(|eb2| unsafe { sift_f2_pg_c_op_try(113, &mut sub, eb2) })?;
+            pg_call(113, &mut sub)?;
             let sn = sub.p2;
             let p = raw.cast::<u8>();
             unsafe {
@@ -152,7 +152,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             let par = unsafe { &mut *io.p1.cast::<CSiftTblF2Parallel>() };
             par.nfrozen = 0;
             par.work = Default::default();
-            host_try(|eb| unsafe { sift_f2_pg_c_op_try(115, io, eb) })
+            pg_call(115, io)
         }
         15 if io.a == 1 => {
             let lk = unsafe {
@@ -201,7 +201,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                 a: 0,
                 ..Default::default()
             };
-            host_try(|eb| unsafe { sift_f2_pg_c_op_try(118, &mut chk, eb) })?;
+            pg_call(118, &mut chk)?;
             if !chk.b0 {
                 return Ok(());
             }
@@ -221,7 +221,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                         b: a as u32,
                         ..Default::default()
                     };
-                    host_try(|eb| unsafe { sift_f2_pg_c_op_try(118, &mut mio, eb) })?;
+                    pg_call(118, &mut mio)?;
                     if mio.b0 {
                         let mut isn = false;
                         let _ = unsafe { sift_f2_slot_getattr_single(io.p1, a, &mut isn) };
@@ -231,7 +231,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
                             b: a as u32,
                             ..Default::default()
                         };
-                        host_try(|eb| unsafe { sift_f2_pg_c_op_try(118, &mut gio, eb) })?;
+                        pg_call(118, &mut gio)?;
                     }
                 }
             }
@@ -274,7 +274,7 @@ pub fn d_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             io.b = unsafe { sift_r3_pg_pred_nleaves(io.cp0, io.cp1) } as u32;
             Ok(())
         }
-        _ => host_try(|eb| unsafe { sift_f2_pg_c_op_try(100 + op, io, eb) }),
+        _ => pg_call(100 + op, io),
     }
 }
 
@@ -376,7 +376,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     b: 9,
                     ..Default::default()
                 };
-                host_try(|eb| unsafe { sift_f2_pg_c_op_try(203, &mut a_io, eb) })?;
+                pg_call(203, &mut a_io)?;
                 a_io.p1
             };
             if s.headerless {
@@ -388,7 +388,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     b: 2,
                     ..Default::default()
                 };
-                host_try(|eb| unsafe { sift_f2_pg_c_op_try(203, &mut b_io, eb) })?;
+                pg_call(203, &mut b_io)?;
                 if b_io.b0 {
                     io.u0 = b_io.u0;
                     return Ok(());
@@ -433,7 +433,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             Ok(())
         }
         5 => {
-            host_try(|eb| unsafe { sift_f2_pg_c_op_try(205, io, eb) })?;
+            pg_call(205, io)?;
             io.b = unsafe { sift_r3_host_current_subxid() };
             io.b0 = unsafe { sift_r3_host_has_own_xid() };
             Ok(())
@@ -523,7 +523,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 p4: io.p4,
                 ..Default::default()
             };
-            host_try(|eb| unsafe { sift_f2_pg_c_op_try(210, &mut ts_io, eb) })?;
+            pg_call(210, &mut ts_io)?;
             let ts = ts_io.p1;
             let n = io.a as c_int;
             let idxs = io.p1.cast::<*mut c_void>();
@@ -545,27 +545,24 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                         cp1: io.cp1,
                         ..Default::default()
                     };
-                    host_try(|eb| unsafe { sift_f2_pg_c_op_try(210, &mut sub, eb) })?;
+                    pg_call(210, &mut sub)?;
                     sift_f2_vacuum_progress_indexes(n, (i + 1) as c_int);
                 }
                 Ok(())
             })();
-            let _ = host_try(|eb| unsafe {
-                sift_f2_pg_c_op_try(
-                    210,
-                    &mut CSiftF2PgIo {
-                        a: 2,
-                        p1: ts,
-                        ..Default::default()
-                    },
-                    eb,
-                )
-            });
+            let _ = pg_call(
+                210,
+                &mut CSiftF2PgIo {
+                    a: 2,
+                    p1: ts,
+                    ..Default::default()
+                },
+            );
             res
         }
         11 => {
             if !io.cp0.is_null() {
-                host_try(|eb| unsafe { sift_f2_pg_c_op_try(211, io, eb) })?;
+                pg_call(211, io)?;
             }
             if unsafe { sift_r3_host_maint_is_autovacuum() } {
                 io.u0 |= 1u64 << 2;
@@ -592,7 +589,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     u0: io.u0,
                     ..Default::default()
                 };
-                host_try(|eb| unsafe { sift_f2_pg_c_op_try(214, &mut sub, eb) })?;
+                pg_call(214, &mut sub)?;
                 sift_f2_vacuum_progress_indexes(n, (i + 1) as c_int);
             }
             Ok(())
@@ -647,7 +644,7 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 ));
                 Ok(())
             }
-            _ => host_try(|eb| unsafe { sift_f2_pg_c_op_try(200 + op, io, eb) }),
+            _ => pg_call(200 + op, io),
         },
         19 if io.a != 0 => {
             unsafe {
@@ -659,6 +656,6 @@ pub fn d2_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
             };
             Ok(())
         }
-        _ => host_try(|eb| unsafe { sift_f2_pg_c_op_try(200 + op, io, eb) }),
+        _ => pg_call(200 + op, io),
     }
 }

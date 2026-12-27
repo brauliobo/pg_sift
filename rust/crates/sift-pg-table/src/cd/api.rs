@@ -27,18 +27,15 @@ use crate::cd::disk::sift_rs_cddir_cov_page_init_payload;
 use crate::cd::maint::sift_rs_cddir_chain_read_full;
 use crate::cd::xlog::{
     CSiftColDeltaAnchor, CSiftXlCddirAppend, CSiftXlCddirNewHdr, sift_rs_cddir_xlog_append,
-    sift_rs_cddir_xlog_append_redo, sift_rs_col_delta_append_redo, sift_rs_col_delta_check,
-    sift_rs_col_delta_sorted_gens, sift_rs_col_delta_xlog_append,
+    sift_rs_cddir_xlog_append_redo, sift_rs_col_delta_append_redo, sift_rs_col_delta_sorted_gens,
+    sift_rs_col_delta_xlog_append,
 };
-use crate::common::{rs_out, rs_void};
+use crate::common::rs_out;
 use sift_pg_core::sys::common::CFullTransactionId;
 
 use crate::pg_leaf::cd_fold::{
-    cd_cddir_cov_append_prep as sift_pg_cd_cddir_cov_append_prep,
-    cd_cov_format_page_gen as sift_pg_cd_cov_format_page_gen,
-    cd_invariant_fail as sift_pg_cd_invariant_fail, cd_page_init_seal as sift_pg_cd_page_init_seal,
-    cd_par_cdview_attach_set as sift_pg_cd_par_cdview_attach_set,
-    cd_par_cdview_read as sift_pg_cd_par_cdview_read,
+    cd_cddir_cov_append_prep, cd_cov_format_page_gen, cd_invariant_fail, cd_page_init_seal,
+    cd_par_cdview_attach_set, cd_par_cdview_read,
 };
 
 /* =========================================================================
@@ -60,9 +57,9 @@ pub unsafe fn sift_col_delta_compact_stream(
 ) {
     // SAFETY: delegates via `rs_void` to `sift_rs_col_delta_compact_stream`.
     unsafe {
-        rs_void(ptr::null_mut(), |eb| {
+        crate::common::tbl_pg_void(ptr::null_mut(), || {
             sift_rs_col_delta_compact_stream(
-                src, gens, ngens, live, nlive, hz, fold_limit, false, plan, eb,
+                src, gens, ngens, live, nlive, hz, fold_limit, false, plan,
             )
         });
     }
@@ -79,7 +76,7 @@ pub unsafe fn sift_col_delta_freeze_plan(
 ) {
     // SAFETY: delegates via `rs_void` to `sift_rs_col_delta_compact_stream`.
     unsafe {
-        rs_void(ptr::null_mut(), |eb| {
+        crate::common::tbl_pg_void(ptr::null_mut(), || {
             sift_rs_col_delta_compact_stream(
                 src,
                 ptr::null(),
@@ -90,7 +87,6 @@ pub unsafe fn sift_col_delta_freeze_plan(
                 u32::MAX,
                 true,
                 plan,
-                eb,
             )
         });
     }
@@ -107,8 +103,8 @@ pub unsafe fn sift_col_delta_carry_feed(
 ) {
     // SAFETY: delegates via `rs_void` to `sift_rs_col_delta_carry_feed`.
     unsafe {
-        rs_void(ptr::null_mut(), |eb| {
-            sift_rs_col_delta_carry_feed(c, p, s, next.value, rm, eb)
+        crate::common::tbl_pg_void(ptr::null_mut(), || {
+            sift_rs_col_delta_carry_feed(c, p, s, next.value, rm)
         });
     }
 }
@@ -117,7 +113,7 @@ pub unsafe fn sift_col_delta_carry_feed(
 /// `c` must be valid.
 pub unsafe fn sift_col_delta_carry_end(c: *mut SiftColDeltaCarryRs) {
     // SAFETY: delegates via `rs_void` to `sift_rs_col_delta_carry_end`.
-    unsafe { rs_void(ptr::null_mut(), |eb| sift_rs_col_delta_carry_end(c, eb)) };
+    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_carry_end(c)) };
 }
 
 /// # Safety
@@ -148,7 +144,7 @@ pub unsafe extern "C" fn sift_col_delta_xlog_append(
     bt: *const CSiftColDeltaBatch,
 ) {
     // SAFETY: delegates via `rs_void`.
-    unsafe { rs_void(r, |eb| sift_rs_col_delta_xlog_append(r, b, db, bt, eb)) };
+    unsafe { crate::common::tbl_pg_void(r, || sift_rs_col_delta_xlog_append(r, b, db, bt)) };
 }
 
 /// # Safety
@@ -156,7 +152,7 @@ pub unsafe extern "C" fn sift_col_delta_xlog_append(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_append_redo(r: *mut c_void) {
     // SAFETY: delegates via `rs_void`.
-    unsafe { rs_void(ptr::null_mut(), |eb| sift_rs_col_delta_append_redo(r, eb)) };
+    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_append_redo(r)) };
 }
 
 /// # Safety
@@ -174,8 +170,8 @@ pub unsafe fn sift_cddir_xlog_append(
 ) {
     // SAFETY: delegates via `rs_void`.
     unsafe {
-        rs_void(r, |eb| {
-            sift_rs_cddir_xlog_append(r, db, tb, rec, nh, e, c, nc, eb)
+        crate::common::tbl_pg_void(r, || {
+            sift_rs_cddir_xlog_append(r, db, tb, rec, nh, e, c, nc)
         })
     };
 }
@@ -185,7 +181,7 @@ pub unsafe fn sift_cddir_xlog_append(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cddir_xlog_append_redo(r: *mut c_void) {
     // SAFETY: delegates via `rs_void`.
-    unsafe { rs_void(ptr::null_mut(), |eb| sift_rs_cddir_xlog_append_redo(r, eb)) };
+    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_cddir_xlog_append_redo(r)) };
 }
 
 /// # Safety
@@ -193,8 +189,8 @@ pub unsafe extern "C" fn sift_cddir_xlog_append_redo(r: *mut c_void) {
 pub unsafe fn sift_col_delta_sorted_gens(p: *const c_void, n: c_int) -> *mut u64 {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        rs_out(ptr::null_mut(), ptr::null_mut(), |o, eb| {
-            sift_rs_col_delta_sorted_gens(p, n, o, eb)
+        crate::common::tbl_pg_out(ptr::null_mut(), ptr::null_mut(), |o| {
+            sift_rs_col_delta_sorted_gens(p, n, o)
         })
     }
 }
@@ -204,7 +200,7 @@ pub unsafe fn sift_col_delta_sorted_gens(p: *const c_void, n: c_int) -> *mut u64
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_check(r: *mut c_void, e: *const c_void) {
     // SAFETY: delegates via `rs_void`.
-    unsafe { rs_void(r, |eb| sift_rs_col_delta_check(r, e, eb)) };
+    unsafe { crate::common::tbl_pg_void(r, || crate::pg_leaf::cd_disk::cdxl_check_try(r, e)) };
 }
 
 /// # Safety
@@ -273,8 +269,8 @@ pub unsafe extern "C" fn sift_col_delta_chain_extents(
 ) -> *mut CSiftExtent {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        rs_out(ptr::null_mut(), ptr::null_mut(), |o, eb| {
-            sift_rs_col_delta_chain_extents(c, n, o, eb)
+        crate::common::tbl_pg_out(ptr::null_mut(), ptr::null_mut(), |o| {
+            sift_rs_col_delta_chain_extents(c, n, o)
         })
     }
 }
@@ -334,7 +330,7 @@ pub unsafe extern "C" fn sift_cddir_cov_promote_entries(
 ) -> *const c_char {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
+        crate::common::tbl_pg_out(ptr::null_mut(), ptr::null(), |why| {
             sift_rs_cddir_cov_promote_entries(
                 h,
                 n,
@@ -345,7 +341,6 @@ pub unsafe extern "C" fn sift_cddir_cov_promote_entries(
                 lo.cast::<u64>(),
                 hi.cast::<u64>(),
                 why,
-                eb,
             )
         })
     }
@@ -418,8 +413,8 @@ pub unsafe extern "C" fn sift_cddir_chain_walk(
 ) -> *const c_char {
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        rs_out(ptr::null_mut(), ptr::null(), |why, eb| {
-            sift_rs_cddir_chain_walk(a, r, s, db, nd, v, arg, why, eb)
+        crate::common::tbl_pg_out(ptr::null_mut(), ptr::null(), |why| {
+            sift_rs_cddir_chain_walk(a, r, s, db, nd, v, arg, why)
         })
     }
 }
@@ -453,8 +448,8 @@ pub unsafe fn sift_col_delta_disk_append_in_place(
     let rel = unsafe { *(d.cast::<*mut c_void>()) };
     // SAFETY: delegates via `rs_out`.
     unsafe {
-        rs_out(rel, false, |ok, eb| {
-            sift_rs_col_delta_disk_append_in_place(d, a, b, next.value, ok, eb)
+        crate::common::tbl_pg_out(rel, false, |ok| {
+            sift_rs_col_delta_disk_append_in_place(d, a, b, next.value, ok)
         })
     }
 }
@@ -470,9 +465,9 @@ pub unsafe fn sift_cddir_cov_page_init(
 ) {
     // SAFETY: initializes page header, CDDIR v2 payload, and seals page.
     unsafe {
-        sift_pg_cd_page_init_seal(page, gen_id, pid, false);
+        cd_page_init_seal(page, gen_id, pid, false);
         sift_rs_cddir_cov_page_init_payload(page, next, pb, pid);
-        sift_pg_cd_page_init_seal(page, 0, 0, true);
+        cd_page_init_seal(page, 0, 0, true);
     }
 }
 
@@ -492,11 +487,11 @@ pub unsafe fn sift_cddir_cov_page_append(
     // SAFETY: validates room/upgrade, appends v2 entries/cov, and seals page.
     unsafe {
         let _ = sift_cddir_cov_page_room;
-        sift_pg_cd_cddir_cov_append_prep(page, ents, n, ncov, ep);
+        cd_cddir_cov_append_prep(page, ents, n, ncov, ep);
         if !sift_rs_cddir_cov_page_append(page, ents, n, cov, ncov, lo.value, hi.value) {
-            sift_pg_cd_invariant_fail(c"CDDIR v2 append overflowed page".as_ptr());
+            cd_invariant_fail(c"CDDIR v2 append overflowed page".as_ptr());
         }
-        sift_pg_cd_page_init_seal(page, 0, 0, true);
+        cd_page_init_seal(page, 0, 0, true);
     }
 }
 
@@ -524,9 +519,9 @@ pub unsafe extern "C" fn sift_cddir_cov_page_widen_last(
             return;
         }
         if !sift_rs_cddir_cov_page_widen_last(p, (*b).bytes, (*b).nbytes) {
-            sift_pg_cd_invariant_fail(c"CDDIR v2 widen_last overflowed page".as_ptr());
+            cd_invariant_fail(c"CDDIR v2 widen_last overflowed page".as_ptr());
         }
-        sift_pg_cd_page_init_seal(p, 0, 0, true);
+        cd_page_init_seal(p, 0, 0, true);
     }
 }
 
@@ -544,7 +539,7 @@ pub unsafe extern "C" fn sift_par_cdview_append(s: *mut c_void, tv: *const c_voi
     let mut comp = false;
     // SAFETY: reads CDDIR view fields from `tv`.
     unsafe {
-        sift_pg_cd_par_cdview_read(tv, &mut e, &mut ne, &mut c, &mut nc, &mut comp);
+        cd_par_cdview_read(tv, &mut e, &mut ne, &mut c, &mut nc, &mut comp);
         if ne <= 0 || e.is_null() {
             return 0;
         }
@@ -569,9 +564,9 @@ pub unsafe fn sift_par_cdview_attach(base: *const c_void, off: u32, tv: *mut c_v
         if !sift_rs_par_cdview_decode(
             base, off, &mut e, &mut ne, &mut c, &mut nc, &mut comp, &mut mg,
         ) {
-            sift_pg_cd_invariant_fail(c"parallel CDDIR view has invalid magic".as_ptr());
+            cd_invariant_fail(c"parallel CDDIR view has invalid magic".as_ptr());
         }
-        sift_pg_cd_par_cdview_attach_set(tv, e, ne, c, nc, comp);
+        cd_par_cdview_attach_set(tv, e, ne, c, nc, comp);
     }
 }
 
@@ -595,7 +590,5 @@ pub unsafe extern "C" fn sift_cddir_cov_format_page_gen(
     hi: CFullTransactionId,
 ) {
     // SAFETY: delegates to flat WAL page formatter primitive.
-    unsafe {
-        sift_pg_cd_cov_format_page_gen(rel, blk, gen_id, pid, next, pb, pfx, f, nf, c, nc, lo, hi)
-    };
+    unsafe { cd_cov_format_page_gen(rel, blk, gen_id, pid, next, pb, pfx, f, nf, c, nc, lo, hi) };
 }

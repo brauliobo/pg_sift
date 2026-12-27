@@ -32,50 +32,36 @@ use crate::common::{
 };
 use crate::f2::engines::{sift_rs_f2_analyze_blk_range, sift_rs_f2_scan_next_sel};
 use crate::f2::mvcc::{
-    sift_rs_tbl_f2_pending_index_head, sift_rs_tbl_f2_vis_begin, sift_rs_tbl_f2_vis_deletes,
-    sift_rs_tbl_f2_vis_failed_inserts, sift_rs_tbl_f2_vis_granule, sift_rs_tbl_f2_vis_inserts,
+    sift_rs_tbl_f2_vis_begin, sift_rs_tbl_f2_vis_failed_inserts, sift_rs_tbl_f2_vis_granule,
     sift_rs_tbl_f2_vis_scan_dirty_row,
 };
-use crate::f2::page_sample::{
-    sift_rs_tbl_f2_nvblocks, sift_rs_tbl_f2_page_end, sift_rs_tbl_f2_page_open,
-};
+use crate::f2::page_sample::{sift_rs_tbl_f2_page_end, sift_rs_tbl_f2_page_open};
 use crate::f2::scan_prune::{
-    CScanRoot, sift_rs_scan_freeze_parts, sift_rs_scan_freeze_required,
-    sift_rs_scan_next_partition, sift_rs_tbl_f2_parallelscan_reinitialize,
+    CScanRoot, sift_rs_scan_freeze_parts, sift_rs_tbl_f2_parallelscan_reinitialize,
     sift_rs_tbl_f2_prune_granule, sift_rs_tbl_f2_prune_part, sift_rs_tbl_f2_prune_rows,
-    sift_rs_tbl_f2_prune_slab, sift_rs_tbl_f2_prune_spans, sift_rs_tbl_f2_read_root,
+    sift_rs_tbl_f2_prune_slab,
 };
-use crate::f2::slot_fetch::{sift_rs_f2_slot_store, sift_rs_tbl_f2_flush_host_pending};
+use crate::f2::slot_fetch::sift_rs_f2_slot_store;
 use crate::f2::vac_dml_scan::{
     sift_rs_f2_par_img_clear, sift_rs_f2_par_img_push, sift_rs_f2_par_img_subxact,
     sift_rs_f2_par_img_take,
 };
-use crate::ffi_guard;
-use crate::host::sift_f2_gbuf_load_maint;
-use crate::host::sift_f2_pg_check_interrupts_try;
-use crate::host::sift_f2s3_chk_mcxt_create_try;
-use crate::host::sift_pdel_idx_free;
-use crate::host::sift_r3_mcxt_switch;
-use crate::host::sift_r3_pin_open;
-use crate::host::sift_tier_pf_close;
-use crate::host::sift_tier_pf_table_step;
-use crate::host::store_open_impl;
-use crate::host::{pg_mcxt_delete, pg_mcxt_reset};
-use crate::host::{sift_f2_gbuf_unref, sift_r3_gbuf_tids};
-use crate::host::{sift_f2_parallel_view, sift_f2_slab_desc_read, view_matching_res};
-use crate::host::{sift_r3_stage_flush, sift_r3_stage_flush_with_deletes};
-use crate::host::{sift_source_close, sift_source_next};
-use crate::host::{sift_subxact_callback, sift_xact_callback, sift_xact_touch};
+use crate::host::{
+    pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_load_maint, sift_f2_gbuf_unref,
+    sift_f2_parallel_view, sift_f2_slab_desc_read, sift_f2s3_chk_mcxt_create_try,
+    sift_pdel_idx_free, sift_r3_gbuf_tids, sift_r3_mcxt_switch, sift_r3_pin_open,
+    sift_r3_stage_flush, sift_r3_stage_flush_with_deletes, sift_source_close, sift_source_next,
+    sift_subxact_callback, sift_tier_pf_close, sift_tier_pf_table_step, sift_xact_callback,
+    sift_xact_touch, store_open_impl, view_matching_res,
+};
 use crate::pg_leaf::{
     CSiftF2PgIo, SIFT_TBL_ROWS_PER_VBLOCK, c_op, d_op, hold_gbuf_try, hold_pin_try,
-    sift_f2_pg_rel_info, sift_f2_pg_ser_op_try, sift_f2_pg_slot_tid, sift_f2_pg_snap_info,
+    sift_f2_pg_ser_op_try, sift_f2_pg_slot_tid, sift_f2_pg_snap_info,
 };
-use crate::types::CGranuleDesc;
-use crate::types::CSiftF2Loc;
-use crate::types::CSiftPlanSnapshot;
-use crate::types::{CSiftF2GranuleBuf, CSiftTblVis};
-use crate::types::{CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry};
-use crate::types::{CSiftSourceCursor, CSiftSourcePage};
+use crate::types::{
+    CGranuleDesc, CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView,
+    CSiftPartitionEntry, CSiftPlanSnapshot, CSiftSourceCursor, CSiftSourcePage, CSiftTblVis,
+};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::host_try;
@@ -272,280 +258,219 @@ unsafe extern "C" fn sc_par_sub(e: c_int, sub: u32, par: u32, _a: *mut c_void) {
     }
 }
 
-pub unsafe fn sc_par_estimate_try(
-    rel: *mut c_void,
-    o: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
-        let mut cx_io = CSiftF2PgIo {
-            p2: unsafe { crate::pg_leaf::sift_f2_pg_top_xact_cx() },
-            cp0: c"sift table parallel scan units".as_ptr().cast(),
+pub unsafe fn sc_par_estimate_try(rel: *mut c_void) -> Result<usize, SiftError> {
+    host_try(|eb| unsafe { sift_r3_stage_flush_with_deletes(rel, eb) })?;
+    let mut cx_io = CSiftF2PgIo {
+        p2: unsafe { crate::pg_leaf::sift_f2_pg_top_xact_cx() },
+        cp0: c"sift table parallel scan units".as_ptr().cast(),
+        ..Default::default()
+    };
+    d_op(19, &mut cx_io)?;
+    let cx = cx_io.p1;
+    let old = unsafe { sift_r3_mcxt_switch(cx) };
+    let res = (|| -> Result<Box<ParImage>, SiftError> {
+        let store = store_open_impl(rel)?;
+        let rid = crate::pg_leaf::rel_id(rel);
+        let cur_sub = unsafe { sift_r3_host_current_subxid() };
+        let mut base_io = CSiftF2PgIo {
+            a: 3,
             ..Default::default()
         };
-        d_op(19, &mut cx_io)?;
-        let cx = cx_io.p1;
-        let old = unsafe { sift_r3_mcxt_switch(cx) };
-        let res = (|| -> Result<Box<ParImage>, SiftError> {
-            let store = store_open_impl(rel)?;
-            let mut rid = 0u32;
-            unsafe {
-                sift_f2_pg_rel_info(
-                    rel,
-                    ptr::null_mut(),
-                    &mut rid,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )
-            };
-            let cur_sub = unsafe { sift_r3_host_current_subxid() };
-            let mut base_io = CSiftF2PgIo {
-                a: 3,
-                ..Default::default()
-            };
-            d_op(15, &mut base_io)?;
-            let mut bytes = base_io.u0 as usize;
-            let mut view = ptr::null();
-            let mut fr = false;
-            host_try(|eb| unsafe { sift_rs_scan_freeze_required(rel, store.cast(), &mut fr, eb) })?;
-            if fr {
-                view = unsafe { sift_f2_parallel_view(rel, store.cast(), cx) };
-                let v = unsafe { &*view };
-                for i in 0..v.npartitions.max(0) as usize {
-                    let np = unsafe { (*v.partlists.add(i)).nparts }.max(0) as usize;
-                    let ncd = unsafe { (*v.tails.cast::<CSiftPartTailView>().add(i)).ncd_entries }
-                        as usize;
-                    bytes = bytes
-                        .saturating_add(np.saturating_mul(size_of::<CScanPartRef>()))
-                        .saturating_add(ncd.saturating_mul(size_of::<CSiftColDeltaDirEntry>()));
-                }
+        d_op(15, &mut base_io)?;
+        let mut bytes = base_io.u0 as usize;
+        let mut view = ptr::null();
+        let mut fr = false;
+        unsafe { crate::pg_leaf::scan_prune::sp_freeze_required_try(rel, store.cast(), &mut fr) }?;
+        if fr {
+            view = unsafe { sift_f2_parallel_view(rel, store.cast(), cx) };
+            let v = unsafe { &*view };
+            for i in 0..v.npartitions.max(0) as usize {
+                let np = unsafe { (*v.partlists.add(i)).nparts }.max(0) as usize;
+                let ncd =
+                    unsafe { (*v.tails.cast::<CSiftPartTailView>().add(i)).ncd_entries } as usize;
+                bytes = bytes
+                    .saturating_add(np.saturating_mul(size_of::<CScanPartRef>()))
+                    .saturating_add(ncd.saturating_mul(size_of::<CSiftColDeltaDirEntry>()));
             }
-            Ok(Box::new(ParImage {
-                relid: rid,
-                subid: cur_sub,
-                view,
-                cx,
-                bytes,
-            }))
-        })();
-        unsafe { sift_r3_mcxt_switch(old) };
-        let im = match res {
-            Ok(v) => v,
-            Err(e) => {
-                unsafe { pg_mcxt_delete(cx) };
-                return Err(e);
-            }
-        };
-        let bytes = im.bytes;
-        let rid = im.relid;
-        let subid = im.subid;
-        let top = unsafe { crate::pg_leaf::sift_f2_pg_top_xact_cx() };
-        let old2 = unsafe { sift_r3_mcxt_switch(top) };
-        sift_xact_touch();
-        if !SC_PAR_HOOKED.get() {
-            {
-                sift_xact_callback(Some(sc_par_xend), ptr::null_mut());
-                sift_subxact_callback(Some(sc_par_sub), ptr::null_mut());
-            }
-            SC_PAR_HOOKED.set(true);
         }
-        unsafe {
-            sift_rs_f2_par_img_push(rid, subid, Box::into_raw(im).cast());
-            sift_r3_mcxt_switch(old2);
-            *o = bytes;
+        Ok(Box::new(ParImage {
+            relid: rid,
+            subid: cur_sub,
+            view,
+            cx,
+            bytes,
+        }))
+    })();
+    unsafe { sift_r3_mcxt_switch(old) };
+    let im = match res {
+        Ok(v) => v,
+        Err(e) => {
+            unsafe { pg_mcxt_delete(cx) };
+            return Err(e);
         }
-        Ok(())
-    })
+    };
+    let bytes = im.bytes;
+    let rid = im.relid;
+    let subid = im.subid;
+    let top = unsafe { crate::pg_leaf::sift_f2_pg_top_xact_cx() };
+    let old2 = unsafe { sift_r3_mcxt_switch(top) };
+    sift_xact_touch();
+    if !SC_PAR_HOOKED.get() {
+        {
+            sift_xact_callback(Some(sc_par_xend), ptr::null_mut());
+            sift_subxact_callback(Some(sc_par_sub), ptr::null_mut());
+        }
+        SC_PAR_HOOKED.set(true);
+    }
+    unsafe {
+        sift_rs_f2_par_img_push(rid, subid, Box::into_raw(im).cast());
+        sift_r3_mcxt_switch(old2);
+    }
+    Ok(bytes)
 }
 
-pub unsafe fn sc_par_init_try(
-    rel: *mut c_void,
-    pscan: *mut c_void,
-    o: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut rid = 0u32;
-        unsafe {
-            sift_f2_pg_rel_info(
-                rel,
-                ptr::null_mut(),
-                &mut rid,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
-        };
-        let raw = sift_rs_f2_par_img_take(rid);
-        let im = unsafe { Box::from_raw(raw.cast::<ParImage>()) };
-        d_op(
-            15,
+pub unsafe fn sc_par_init_try(rel: *mut c_void, pscan: *mut c_void) -> Result<usize, SiftError> {
+    let rid = crate::pg_leaf::rel_id(rel);
+    let raw = sift_rs_f2_par_img_take(rid);
+    let im = unsafe { Box::from_raw(raw.cast::<ParImage>()) };
+    d_op(
+        15,
+        &mut CSiftF2PgIo {
+            p0: rel,
+            p1: pscan,
+            a: 0,
+            ..Default::default()
+        },
+    )?;
+    if !im.view.is_null() {
+        unsafe { sift_rs_scan_freeze_parts(pscan, im.view.cast(), im.bytes) };
+    } else {
+        let cur = unsafe { crate::host::sift_r3_mcxt_current() };
+        let _ = d_op(
+            22,
             &mut CSiftF2PgIo {
                 p0: rel,
-                p1: pscan,
-                a: 0,
+                p1: cur,
                 ..Default::default()
             },
         )?;
-        if !im.view.is_null() {
-            unsafe { sift_rs_scan_freeze_parts(pscan, im.view.cast(), im.bytes) };
-        } else {
-            let cur = unsafe { crate::host::sift_r3_mcxt_current() };
-            let _ = d_op(
-                22,
-                &mut CSiftF2PgIo {
-                    p0: rel,
-                    p1: cur,
-                    ..Default::default()
-                },
-            )?;
-            let mut root = crate::f2::scan_prune::CScanRoot::default();
-            host_try(|eb| unsafe { sift_rs_tbl_f2_read_root(rel, &mut root, eb) })?;
-            let par =
-                unsafe { &mut *pscan.cast::<crate::pg_leaf::scan_prune::CSiftTblF2Parallel>() };
-            par.root = root;
-        }
-        unsafe {
-            sift_rs_tbl_f2_parallelscan_reinitialize(pscan);
-            *o = im.bytes;
-            pg_mcxt_delete(im.cx);
-        }
-        Ok(())
-    })
+        let mut root = crate::f2::scan_prune::CScanRoot::default();
+        unsafe { crate::pg_leaf::scan_prune::sp_read_root_try(rel, &mut root) }?;
+        let par = unsafe { &mut *pscan.cast::<crate::pg_leaf::scan_prune::CSiftTblF2Parallel>() };
+        par.root = root;
+    }
+    unsafe {
+        sift_rs_tbl_f2_parallelscan_reinitialize(pscan);
+        pg_mcxt_delete(im.cx);
+    }
+    Ok(im.bytes)
 }
 
 pub unsafe fn sc_set_snapshot_try(
     sc: *mut c_void,
     sn: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let s = unsafe { scan_rs_mut(sc) };
-        s.snap = sn;
-        d_op(
-            14,
-            &mut CSiftF2PgIo {
-                p1: sc,
-                p2: sn,
-                a: 1,
-                ..Default::default()
-            },
-        )?;
-        unsafe { sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut s.vis).cast(), s.rel, sn) };
-        host_try(|eb| unsafe { sift_f2_pg_ser_op_try(s.rel, sn, 0, 2, ptr::null_mut(), eb) })
-    })
+) -> Result<(), sift_host::SiftError> {
+    let s = unsafe { scan_rs_mut(sc) };
+    s.snap = sn;
+    d_op(
+        14,
+        &mut CSiftF2PgIo {
+            p1: sc,
+            p2: sn,
+            a: 1,
+            ..Default::default()
+        },
+    )?;
+    unsafe { sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut s.vis).cast(), s.rel, sn) };
+    host_try(|eb| unsafe { sift_f2_pg_ser_op_try(s.rel, sn, 0, 2, ptr::null_mut(), eb) })
 }
 
 pub unsafe fn sc_validate_window_try(
     sc: *mut c_void,
     lo_p: *mut c_void,
     hi_p: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let lo = unsafe { *lo_p.cast::<CItemPointerData>() };
-        let hi = unsafe { *hi_p.cast::<CItemPointerData>() };
-        let mn = ((u64::from(lo.bi_hi) << 16 | u64::from(lo.bi_lo)) << 16) | u64::from(lo.ip_posid);
-        let mx = ((u64::from(hi.bi_hi) << 16 | u64::from(hi.bi_lo)) << 16) | u64::from(hi.ip_posid);
-        host_try(|eb| unsafe { sc_set_tidrange_try(sc, mn, mx, eb) })?;
-        let s = unsafe { scan_rs_mut(sc) };
-        if s.validate_parts.is_none() {
-            if s.view.is_null() {
-                s.view = unsafe {
-                    view_matching_res(s.rel, s.store.cast(), ptr::null(), ptr::null_mut(), s.cx)?
-                };
-            }
-            let v = unsafe { &*s.view };
-            let mut parts = Vec::new();
-            for p in 0..v.npartitions.max(0) as usize {
-                let pl = unsafe { &*v.partlists.add(p) };
-                for i in 0..pl.nparts.max(0) as usize {
-                    parts.push(ValidatePart {
-                        desc: unsafe { pl.parts.add(i) },
-                        partition: p,
-                    });
-                }
-            }
-            parts.sort_by_key(|vp| {
-                let d = unsafe { &*vp.desc };
-                if d.tid_max != 0 { d.tid_min } else { 0 }
-            });
-            s.validate_parts = Some(ValidateParts {
-                parts,
-                begin: 0,
-                end: 0,
-                next: 0,
-            });
+) -> Result<(), sift_host::SiftError> {
+    let lo = unsafe { *lo_p.cast::<CItemPointerData>() };
+    let hi = unsafe { *hi_p.cast::<CItemPointerData>() };
+    let mn = ((u64::from(lo.bi_hi) << 16 | u64::from(lo.bi_lo)) << 16) | u64::from(lo.ip_posid);
+    let mx = ((u64::from(hi.bi_hi) << 16 | u64::from(hi.bi_lo)) << 16) | u64::from(hi.ip_posid);
+    unsafe { sc_set_tidrange_try(sc, mn, mx) }?;
+    let s = unsafe { scan_rs_mut(sc) };
+    if s.validate_parts.is_none() {
+        if s.view.is_null() {
+            s.view = unsafe {
+                view_matching_res(s.rel, s.store.cast(), ptr::null(), ptr::null_mut(), s.cx)?
+            };
         }
-        let vp = s.validate_parts.as_mut().unwrap();
-        let mut keep = vp.end;
-        let mut i = vp.end;
-        while i > vp.begin {
-            i -= 1;
-            let p = vp.parts[i];
-            if !part_tid_excludes(unsafe { &*p.desc }, s.mintid, s.maxtid) {
-                keep -= 1;
-                vp.parts[keep] = p;
+        let v = unsafe { &*s.view };
+        let mut parts = Vec::new();
+        for p in 0..v.npartitions.max(0) as usize {
+            let pl = unsafe { &*v.partlists.add(p) };
+            for i in 0..pl.nparts.max(0) as usize {
+                parts.push(ValidatePart {
+                    desc: unsafe { pl.parts.add(i) },
+                    partition: p,
+                });
             }
         }
-        vp.begin = keep;
-        vp.next = keep;
-        while vp.end < vp.parts.len() {
-            let d = unsafe { &*vp.parts[vp.end].desc };
-            let k = if d.tid_max != 0 { d.tid_min } else { 0 };
-            if k > s.maxtid {
-                break;
-            }
-            vp.end += 1;
+        parts.sort_by_key(|vp| {
+            let d = unsafe { &*vp.desc };
+            if d.tid_max != 0 { d.tid_min } else { 0 }
+        });
+        s.validate_parts = Some(ValidateParts {
+            parts,
+            begin: 0,
+            end: 0,
+            next: 0,
+        });
+    }
+    let vp = s.validate_parts.as_mut().unwrap();
+    let mut keep = vp.end;
+    let mut i = vp.end;
+    while i > vp.begin {
+        i -= 1;
+        let p = vp.parts[i];
+        if !part_tid_excludes(unsafe { &*p.desc }, s.mintid, s.maxtid) {
+            keep -= 1;
+            vp.parts[keep] = p;
         }
-        Ok(())
-    })
+    }
+    vp.begin = keep;
+    vp.next = keep;
+    while vp.end < vp.parts.len() {
+        let d = unsafe { &*vp.parts[vp.end].desc };
+        let k = if d.tid_max != 0 { d.tid_min } else { 0 };
+        if k > s.maxtid {
+            break;
+        }
+        vp.end += 1;
+    }
+    Ok(())
 }
 
-pub unsafe fn sc_page_try(
-    sc: *mut c_void,
-    cr: bool,
-    o: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let s = unsafe { scan_rs_mut(sc) };
-        if s.page.is_null() && cr {
-            host_try(|eb| unsafe {
-                sift_rs_tbl_f2_page_open(
-                    sc,
-                    s.store.cast(),
-                    ptr::from_mut(&mut s.vis).cast(),
-                    s.delta,
-                    s.cx,
-                    s.rowcx,
-                    &mut s.page,
-                    eb,
-                )
-            })?;
-        }
-        unsafe { *o = s.page };
-        Ok(())
-    })
-}
-
-pub unsafe fn sc_tid_valid_try(
-    sc: *mut c_void,
-    b: u32,
-    off: u16,
-    o: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let rel = unsafe { crate::pg_leaf::aux::scan_rel(sc) };
-        let mut nb = 0u64;
-        host_try(|eb| unsafe { sift_rs_tbl_f2_nvblocks(rel, &mut nb, eb) })?;
-        let clamped = nb.min(u64::from(INVALID_BLOCK_NUMBER));
+pub unsafe fn sc_page_try(sc: *mut c_void, cr: bool) -> Result<*mut c_void, SiftError> {
+    let s = unsafe { scan_rs_mut(sc) };
+    if s.page.is_null() && cr {
         unsafe {
-            *o = u64::from(b) < clamped && off >= 1 && u32::from(off) <= SIFT_TBL_ROWS_PER_VBLOCK
-        };
-        Ok(())
-    })
+            sift_rs_tbl_f2_page_open(
+                sc,
+                s.store.cast(),
+                ptr::from_mut(&mut s.vis).cast(),
+                s.delta,
+                s.cx,
+                s.rowcx,
+                &mut s.page,
+            )
+        }?;
+    }
+    Ok(s.page)
+}
+
+pub unsafe fn sc_tid_valid_try(sc: *mut c_void, b: u32, off: u16) -> Result<bool, SiftError> {
+    let rel = unsafe { crate::pg_leaf::aux::scan_rel(sc) };
+    let nb = crate::pg_leaf::page_smp::virtual_blocks(rel)?;
+    let clamped = nb.min(u64::from(INVALID_BLOCK_NUMBER));
+    Ok(u64::from(b) < clamped && off >= 1 && u32::from(off) <= SIFT_TBL_ROWS_PER_VBLOCK)
 }
 
 pub unsafe fn sift_tbl_f2_scan_judge_alive(sc: *mut c_void, snap: *mut c_void) {

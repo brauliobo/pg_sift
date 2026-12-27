@@ -32,8 +32,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             vr.vc.rel = vr.rel;
             vr.vc.strategy = vr.bs;
             vr.vc.rs_batch = sift_rs_f2_vac_batch_new();
-            let mut meta = SiftColMetaPageData::default();
-            host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(vr.rel, &mut meta, eb) })?;
+            let meta = crate::pg_leaf::read_col_meta(vr.rel)?;
             let mut tio = CSiftF2PgIo::default();
             d_op(17, &mut tio)?;
             vr.t0 = tio.i0;
@@ -95,8 +94,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             }
             host_try(|eb| unsafe { sift_f2_pg_horizon_vac_begin_try(vr.rel, eb) })?;
             host_try(|eb| unsafe { sift_r3_stage_flush(vr.rel, eb) })?;
-            let mut m2 = SiftColMetaPageData::default();
-            host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(vr.rel, &mut m2, eb) })?;
+            let m2 = crate::pg_leaf::read_col_meta(vr.rel)?;
             let (raw_e, _) = if m2.partdir_root_blk == INVALID_BLOCK_NUMBER {
                 (Vec::new(), 0)
             } else {
@@ -208,7 +206,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
             let oc = unsafe { sift_r3_mcxt_switch(vr.pcx) };
             let cand = vr.entries[io.i0 as usize];
             let res = (|| -> Result<u64, SiftError> {
-                host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
+                crate::pg_leaf::check_interrupts()?;
                 if let Some(e) = crate::pg_leaf::find_manifest_entry_res(
                     vr.rel,
                     cand.part_id,
@@ -324,8 +322,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                     ptr::null_mut(),
                 )
             };
-            let mut mt0 = SiftColMetaPageData::default();
-            host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(vr.rel, &mut mt0, eb) })?;
+            let mt0 = crate::pg_leaf::read_col_meta(vr.rel)?;
             let dc = !vr.em || tot_dead > 0 || asw || mt0.manifest_version != vr.mbef;
             if !vr.ski && vr.vc.nindexes > 0 {
                 d2_op(
@@ -365,8 +362,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 },
             )?;
             if dc {
-                let mut m_meta = SiftColMetaPageData::default();
-                host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(vr.rel, &mut m_meta, eb) })?;
+                let m_meta = crate::pg_leaf::read_col_meta(vr.rel)?;
                 let (m2, _) = if m_meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
                     (Vec::new(), 0)
                 } else {
@@ -381,7 +377,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 };
                 let mut lo = vr.old_fx;
                 for e in &m2 {
-                    host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
+                    crate::pg_leaf::check_interrupts()?;
                     lo = vc_part_old(
                         vr.rel,
                         unsafe { &*ptr::from_ref(e).cast::<CSiftPartitionEntry>() },
@@ -397,8 +393,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                         ..Default::default()
                     },
                 )?;
-                let mut mt = SiftColMetaPageData::default();
-                host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(vr.rel, &mut mt, eb) })?;
+                let mt = crate::pg_leaf::read_col_meta(vr.rel)?;
                 let mut nb_io = CSiftF2PgIo {
                     p0: vr.rel,
                     ..Default::default()
@@ -464,8 +459,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 let _ = unsafe { sift_fsm_tail_shrink(vr.rel, false) };
             }
             io.b0 = !vr.ski && !io.b0 && !sift_maint_step_spent(sift_f2_step_budget());
-            let mut meta = SiftColMetaPageData::default();
-            host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(vr.rel, &mut meta, eb) })?;
+            let meta = crate::pg_leaf::read_col_meta(vr.rel)?;
             let (mut td, mut nb) = (0u64, 0i32);
             unsafe {
                 sift_rs_f2_vac_batch_stats(vr.vc.rs_batch, ptr::null_mut(), &mut td, &mut nb)
@@ -537,47 +531,43 @@ pub unsafe fn vac_dead_tids_try(
     vcp: *mut c_void,
     tids: *const u64,
     nt: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let vc = unsafe { &mut *vcp.cast::<VacCtx>() };
-        let mut mx = vc_max_t(vc.nindexes);
-        let mut i = 0u32;
-        while i < nt {
-            if mx == 0 {
-                let _ = sift_maint_step_can_write_est(
-                    sift_f2_step_budget(),
-                    tbl_vacuum_tid_cost(vc.nindexes),
-                    false,
-                );
+) -> Result<(), sift_host::SiftError> {
+    let vc = unsafe { &mut *vcp.cast::<VacCtx>() };
+    let mut mx = vc_max_t(vc.nindexes);
+    let mut i = 0u32;
+    while i < nt {
+        if mx == 0 {
+            let _ = sift_maint_step_can_write_est(
+                sift_f2_step_budget(),
+                tbl_vacuum_tid_cost(vc.nindexes),
+                false,
+            );
+            break;
+        }
+        i += unsafe { sift_rs_f2_vac_batch_push(vc.rs_batch, tids.add(i as usize), nt - i, mx) };
+        if i < nt {
+            if !vc_flush(vc, ptr::null())? {
                 break;
             }
-            i +=
-                unsafe { sift_rs_f2_vac_batch_push(vc.rs_batch, tids.add(i as usize), nt - i, mx) };
-            if i < nt {
-                if !vc_flush(vc, ptr::null())? {
-                    break;
-                }
-                mx = vc_max_t(vc.nindexes);
-            }
+            mx = vc_max_t(vc.nindexes);
         }
-        let (mut ntids, mut tot, mut batches) = (0u32, 0u64, 0i32);
-        unsafe { sift_rs_f2_vac_batch_stats(vc.rs_batch, &mut ntids, &mut tot, &mut batches) };
-        if mx > 0 {
-            d2_op(
-                18,
-                &mut CSiftF2PgIo {
-                    a: 4,
-                    b: batches as u32,
-                    u0: tot + u64::from(ntids),
-                    u1: u64::from(ntids) * 8,
-                    u2: vc_max_b(),
-                    ..Default::default()
-                },
-            )?;
-        }
-        Ok(())
-    })
+    }
+    let (mut ntids, mut tot, mut batches) = (0u32, 0u64, 0i32);
+    unsafe { sift_rs_f2_vac_batch_stats(vc.rs_batch, &mut ntids, &mut tot, &mut batches) };
+    if mx > 0 {
+        d2_op(
+            18,
+            &mut CSiftF2PgIo {
+                a: 4,
+                b: batches as u32,
+                u0: tot + u64::from(ntids),
+                u1: u64::from(ntids) * 8,
+                u2: vc_max_b(),
+                ..Default::default()
+            },
+        )?;
+    }
+    Ok(())
 }
 
 struct ChunkRunCtx {
@@ -601,7 +591,7 @@ unsafe extern "C" fn vc_chunk_run_cb(
     if *rl == 0 || sift_maint_step_spent(sift_f2_step_budget()) {
         return false;
     }
-    if let Err(e) = host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) }) {
+    if let Err(e) = crate::pg_leaf::check_interrupts() {
         c.err = Some(e);
         return false;
     }

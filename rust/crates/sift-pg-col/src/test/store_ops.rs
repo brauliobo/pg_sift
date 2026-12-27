@@ -6,46 +6,33 @@ use sift_host::SiftError;
 
 use crate::gran::host::gran_q;
 use crate::guard::host_try;
-use crate::host::f1::sift_col_unit_stored;
-use crate::host::f1::sift_colk_cut_near;
-use crate::host::f1::sift_cwbuf_key_leaf;
-use crate::host::f1::sift_rs_col_adopt_partitions;
-use crate::host::types::SIFT_CFSTAT_COUNT;
-use crate::host::types::SiftColUnitC;
+use crate::host::f1::{
+    col_leaf_fold_check_impl, col_pre_stats_impl, sift_col_unit_stored, sift_colk_cut_near,
+    sift_cwbuf_key_leaf, sift_rs_col_adopt_partitions, sift_rs_cseg_close, sift_rs_cseg_open,
+};
 use crate::host::types::agg::SiftSegEntry;
+use crate::host::types::{SIFT_CFSTAT_COUNT, SiftColUnitC};
+use crate::pg_prim::{
+    CpgCall, cpg_call, sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_isnull,
+    sift_cpg_arg_oid, sift_cpg_dir_read, sift_cpg_f8_datum, sift_cpg_fn_extra, sift_cpg_fn_mcxt,
+    sift_cpg_index_close, sift_cpg_int8_array_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
+    sift_cpg_mcxt_switch, sift_cpg_rel_close, sift_cpg_rel_must_exist, sift_cpg_rel_nblocks,
+    sift_cpg_rel_open, sift_cpg_result_row, sift_cpg_set_fn_extra, sift_cpg_srf_put,
+    sift_host_pg_mcxt_delete,
+};
+use crate::shred::exports::{sift_rs_shred_create, sift_shred_free};
 use crate::shred::pg::sift_rs_shred_jsonb;
-use crate::{host::f1::col_leaf_fold_check_impl, host::f1::col_pre_stats_impl};
-use crate::{host::f1::sift_rs_cseg_close, host::f1::sift_rs_cseg_open};
-use crate::{
-    pg_prim::CpgCall, pg_prim::cpg_call, pg_prim::sift_cpg_arg_bool, pg_prim::sift_cpg_arg_i32,
-    pg_prim::sift_cpg_arg_i64, pg_prim::sift_cpg_arg_isnull, pg_prim::sift_cpg_arg_oid,
-    pg_prim::sift_cpg_dir_read, pg_prim::sift_cpg_f8_datum, pg_prim::sift_cpg_fn_extra,
-    pg_prim::sift_cpg_fn_mcxt, pg_prim::sift_cpg_index_close, pg_prim::sift_cpg_int8_array_datum,
-    pg_prim::sift_cpg_mcxt_create, pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_mcxt_switch,
-    pg_prim::sift_cpg_rel_close, pg_prim::sift_cpg_rel_must_exist, pg_prim::sift_cpg_rel_nblocks,
-    pg_prim::sift_cpg_rel_open, pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_set_fn_extra,
-    pg_prim::sift_cpg_srf_init, pg_prim::sift_cpg_srf_put, pg_prim::sift_host_pg_mcxt_delete,
+use crate::test::misc_pg::{
+    ACCESS_SHARE, CdictCacheStatsC, ColPreStatsC, CountCacheRs, DirPartC, ParticipantC,
+    SIFT_SB_PAGES, StreamDictStatsC, TEST_ROW_EXCL as ROW_EXCL, TestScanRs, close_test_scan,
+    cstr_arg, next_unit, open_test_scan, read_counter, res_row, run_col_read_or_counters,
+    sift_cdict_cache_stats, sift_cm_test_op, sift_col_pre_folds, sift_shred_spec_parse,
+    sift_stream_dict_stats, sift_test_cut_sort_cut, sift_test_cut_sort_disk_kb,
+    sift_test_cut_sort_rows, sift_test_seg_flip_at, sift_test_seg_flip_mask, text_datum_cstr,
+    wbuf_test_schema_ptr,
 };
-use crate::{shred::exports::sift_rs_shred_create, shred::exports::sift_shred_free};
-use crate::{
-    test::misc_pg::ACCESS_SHARE, test::misc_pg::CdictCacheStatsC, test::misc_pg::ColPreStatsC,
-    test::misc_pg::CountCacheRs, test::misc_pg::DirPartC, test::misc_pg::ParticipantC,
-    test::misc_pg::SIFT_SB_PAGES, test::misc_pg::StreamDictStatsC,
-    test::misc_pg::TEST_ROW_EXCL as ROW_EXCL, test::misc_pg::TestScanRs,
-    test::misc_pg::close_test_scan, test::misc_pg::cstr_arg, test::misc_pg::next_unit,
-    test::misc_pg::open_test_scan, test::misc_pg::read_counter, test::misc_pg::res_row,
-    test::misc_pg::run_col_read_or_counters, test::misc_pg::sift_cdict_cache_stats,
-    test::misc_pg::sift_cm_test_op, test::misc_pg::sift_col_pre_folds,
-    test::misc_pg::sift_shred_spec_parse, test::misc_pg::sift_stream_dict_stats,
-    test::misc_pg::sift_test_cut_sort_cut, test::misc_pg::sift_test_cut_sort_disk_kb,
-    test::misc_pg::sift_test_cut_sort_rows, test::misc_pg::sift_test_seg_flip_at,
-    test::misc_pg::sift_test_seg_flip_mask, test::misc_pg::text_datum_cstr,
-    test::misc_pg::wbuf_test_schema_ptr,
-};
-use crate::{
-    test::shred::sift_rs_test_dyn_jsonb_roundtrip, test::shred::sift_rs_test_shred_count_vals,
-};
-use sift_pg_core::{sys::runtime::cpu_api::sift_cpu, sys::runtime::cpu_api::sift_simd_level_name};
+use crate::test::shred::{sift_rs_test_dyn_jsonb_roundtrip, sift_rs_test_shred_count_vals};
+use sift_pg_core::sys::runtime::cpu_api::{sift_cpu, sift_simd_level_name};
 
 pub(super) fn run_store_alloc_cache(
     sub: i64,
@@ -54,8 +41,7 @@ pub(super) fn run_store_alloc_cache(
 ) -> Result<usize, SiftError> {
     match sub {
         0 => {
-            let mut rsi = ptr::null_mut();
-            host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+            let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
             let mut c = CpgCall::default()
                 .u(0, u64::from(unsafe { sift_cpg_arg_oid(fcinfo, 0) }))
                 .b(0, unsafe { sift_cpg_arg_bool(fcinfo, 1) })
@@ -231,8 +217,7 @@ pub(super) fn run_store_alloc_cache(
             })?;
             let mut rel = ptr::null_mut();
             host_try(|eb| unsafe { sift_cpg_rel_open(oid, ACCESS_SHARE, &mut rel, eb) })?;
-            let mut rsi = ptr::null_mut();
-            host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+            let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
             let mut c = CpgCall::default().i(0, 6).p(1, rel);
             let r = (|| -> Result<(), SiftError> {
                 cpg_call(sift_cm_test_op, 32, &mut c)?;
@@ -632,8 +617,7 @@ pub fn f1t_op_rs(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
         17 => {
             let fcinfo = c.p[0];
             if c.i[0] == 0 {
-                let mut rsi = ptr::null_mut();
-                host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+                let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
                 let mut oc = CpgCall::default()
                     .u(0, u64::from(unsafe { sift_cpg_arg_oid(fcinfo, 0) }))
                     .i(0, i64::from(ACCESS_SHARE));
@@ -725,8 +709,7 @@ pub fn dispatch_extra_test(
 ) -> Result<usize, SiftError> {
     match id {
         141 => {
-            let mut rsi = ptr::null_mut();
-            host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+            let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
             let workers = unsafe { sift_cpg_arg_i32(fcinfo, 5) };
             let sum_att = if unsafe { sift_cpg_arg_isnull(fcinfo, 2) } {
                 0

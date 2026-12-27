@@ -82,7 +82,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_min_xid(
 ) -> SiftStatus {
     ffi_guard!(err, {
         // SAFETY: reads trail min_xid directly in Rust.
-        host_try(|eb| unsafe { cdfo_min_xid_rs(rel, entry, out, eb) })?;
+        unsafe { cdfo_min_xid_rs(rel, entry, out) }?;
         Ok(())
     })
 }
@@ -108,11 +108,11 @@ pub unsafe extern "C" fn sift_rs_col_delta_fold_gens(
         let mut rank: *mut CFoldDensity = core::ptr::null_mut();
         let mut nrank: c_int = 0;
         // SAFETY: collects per-part fold densities directly in Rust.
-        host_try(|eb| unsafe {
+        unsafe {
             cdfo_fold_gens_collect_rs(
-                rel, entry, parts, nparts, horizon, fold_short, &mut rank, &mut nrank, eb,
+                rel, entry, parts, nparts, horizon, fold_short, &mut rank, &mut nrank,
             )
-        })?;
+        }?;
         let mut cur_n = ngens;
         if !rank.is_null() && nrank > 0 {
             // SAFETY: sorts `rank[0..nrank)` by patch density.

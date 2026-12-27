@@ -37,11 +37,7 @@ host_group! { table: TableHost {
         err: *mut SiftErrBuf
     ) -> *mut crate::host::types::SiftColSchema;
     raw_c sift_cdict_create(mcxt: *mut HostMemCtx) -> *mut crate::host::types::SiftCDictC;
-    raw_c sift_cdict_find(
-        d: *mut crate::host::types::SiftCDictC,
-        s: *const c_char,
-        len: u32
-    ) -> i64;
+    raw_c sift_cdict_find(d: *mut crate::host::types::SiftCDictC, s: *const c_char, len: u32) -> i64;
     raw_c sift_rs_cdict_intern(
         d: *mut crate::host::types::SiftCDictC,
         s: *const c_char,

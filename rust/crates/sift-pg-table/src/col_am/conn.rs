@@ -374,7 +374,7 @@ fn serving_index_impl(
             });
         }
         // SAFETY: frees host-allocated buffer.
-        unsafe { sift_r3_conn_pfree(raw.cast()) };
+        unsafe { sift_cpg_pfree(raw.cast()) };
     }
     let want = if want_major == 0 {
         None
@@ -576,7 +576,7 @@ pub unsafe extern "C" fn sift_rs_conn_parents(
             let mut parent: *mut c_void = ptr::null_mut();
             let pidx = route_parent_impl(heap, index, *spec_ptr, &mut parent, major)?;
             // SAFETY: `parent` is a valid open PG `Relation`.
-            let table_oid = unsafe { sift_r3_conn_rel_oid(parent) };
+            let table_oid = unsafe { sift_cpg_rel_oid(parent) };
             crate::guard::host_try(|eb| {
                 // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
                 unsafe { sift_r3_conn_table_close_nolock_try(parent, eb) }
@@ -739,6 +739,4 @@ pub unsafe fn sift_rs_conn_route_alter(
     })
 }
 
-use crate::types::{
-    sift_cpg_pfree as sift_r3_conn_pfree, sift_cpg_rel_oid as sift_r3_conn_rel_oid,
-};
+use crate::types::{sift_cpg_pfree, sift_cpg_rel_oid};

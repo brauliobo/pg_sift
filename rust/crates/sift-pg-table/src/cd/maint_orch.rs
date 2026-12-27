@@ -52,11 +52,8 @@ struct McNews {
 }
 
 use crate::pg_leaf::cd_maint::{
-    cd_collector_new as sift_pg_cd_collector_new, cd_mc_map_with_try as sift_pg_cd_mc_map_with_try,
-    cd_mc_vis_init as sift_pg_cd_mc_vis_init, cd_mc_watch_read_try as sift_pg_cd_mc_watch_read_try,
-    cd_mem_release_os as sift_pg_cd_mem_release_os, cd_mem_trim as sift_pg_cd_mem_trim,
-    cd_page_chain_pages as sift_pg_cd_page_chain_pages, cd_pm_info as sift_pg_cd_pm_info,
-    cd_vt_entries as sift_pg_cd_vt_entries,
+    cd_collector_new, cd_mc_map_with_try, cd_mc_vis_init, cd_mc_watch_read_try, cd_mem_release_os,
+    cd_mem_trim, cd_page_chain_pages, cd_pm_info, cd_vt_entries,
 };
 
 unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut c_void {
@@ -65,7 +62,7 @@ unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut 
         let n = &mut *ctx.cast::<McNews>();
         let mut col = sift_rs_mc_gens_find(n.gens, pg, gid);
         if col.is_null() {
-            col = sift_pg_cd_collector_new();
+            col = cd_collector_new();
             sift_rs_mc_gens_insert(n.gens, pg, col, gid);
         }
         col
@@ -120,8 +117,8 @@ unsafe fn collector_free_release(c: *mut c_void) {
         let n = sift_col_delta_collected(c.cast::<CSiftColDeltaCollector>());
         sift_col_delta_collector_free(c.cast::<CSiftColDeltaCollector>());
         if n >= 2048 {
-            sift_pg_cd_mem_release_os((n as usize) * 32);
-            sift_pg_cd_mem_trim(256 * 1024);
+            cd_mem_release_os((n as usize) * 32);
+            cd_mem_trim(256 * 1024);
         }
     }
 }
@@ -161,10 +158,10 @@ pub unsafe fn mc_build_slot_rs(
     oadv: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let _ = (sift_col_delta_watch_read, sift_pg_cd_vt_entries);
+    let _ = (sift_col_delta_watch_read, cd_vt_entries);
     ffi_guard!(err, {
         // SAFETY: trims free pages before allocating collector/part-map buffers.
-        sift_pg_cd_mem_trim(256 * 1024);
+        cd_mem_trim(256 * 1024);
         let mc_gens = if spg == 0 {
             sift_rs_mc_gens_new()
         } else {
@@ -184,11 +181,11 @@ pub unsafe fn mc_build_slot_rs(
         // SAFETY: allocates collectors in current PG context.
         let (c_col, tail_col) = (
             if spg != 0 {
-                sift_pg_cd_collector_new()
+                cd_collector_new()
             } else {
                 ptr::null_mut()
             },
-            sift_pg_cd_collector_new(),
+            cd_collector_new(),
         );
         let mut n = McNews {
             vis,
@@ -212,7 +209,7 @@ pub unsafe fn mc_build_slot_rs(
         };
         // SAFETY: initializes `SiftColDeltaOps` callbacks pointing to `n` and `vis`.
         unsafe {
-            sift_pg_cd_mc_vis_init(
+            cd_mc_vis_init(
                 n.ops.as_mut_ptr().cast(),
                 n.tail_ops.as_mut_ptr().cast(),
                 (&raw mut n).cast(),
@@ -234,25 +231,21 @@ pub unsafe fn mc_build_slot_rs(
         let mut r =
             unsafe { core::mem::MaybeUninit::<CSiftColDeltaWatchRead>::zeroed().assume_init() };
         let mut adv = false;
-        host_try(|eb| {
-            // SAFETY: reads watch pages inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_pg_cd_mc_watch_read_try(
-                    rel,
-                    e,
-                    vt,
-                    ver,
-                    a,
-                    w,
-                    &pr,
-                    mc_collect_cb,
-                    (&raw mut n).cast(),
-                    &mut r,
-                    &mut adv,
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            cd_mc_watch_read_try(
+                rel,
+                e,
+                vt,
+                ver,
+                a,
+                w,
+                &pr,
+                mc_collect_cb,
+                (&raw mut n).cast(),
+                &mut r,
+                &mut adv,
+            )
+        }?;
         // SAFETY: initializes caller output pointers.
         unsafe {
             *og = ptr::null_mut();
@@ -286,7 +279,7 @@ pub unsafe fn mc_build_slot_rs(
             // SAFETY: updates watch cover or watch set and releases watch read buffer.
             unsafe {
                 if has_cut {
-                    let cp = sift_pg_cd_page_chain_pages(n.cut_pg);
+                    let cp = cd_page_chain_pages(n.cut_pg);
                     sift_col_delta_watch_cover(w.cast(), &r, cp, n.cut_blk, n.cut_pg, n.cut_used);
                     sift_host_free(n.cut_pg.cast());
                     n.cut_pg = ptr::null_mut();
@@ -302,9 +295,7 @@ pub unsafe fn mc_build_slot_rs(
                 let mut m = ptr::null_mut();
                 let st = host_try(|eb| {
                     // SAFETY: merges collector into part map inside `SIFT_HOST_TRY`.
-                    unsafe {
-                        sift_pg_cd_mc_map_with_try(bmap, !bmap.is_null(), n.c, spg, ng, &mut m, eb)
-                    }
+                    unsafe { cd_mc_map_with_try(bmap, !bmap.is_null(), n.c, spg, ng, &mut m, eb) }
                 });
                 match st {
                     Ok(()) => {
@@ -325,7 +316,7 @@ pub unsafe fn mc_build_slot_rs(
                             let mut m_ng = 0u32;
                             let mut m_bytes = 0usize;
                             if !m.is_null() {
-                                sift_pg_cd_pm_info(m, &mut m_ng, &mut m_bytes);
+                                cd_pm_info(m, &mut m_ng, &mut m_bytes);
                             }
                             *arr = CMapGenResult {
                                 part_gen: spg,
@@ -371,22 +362,14 @@ pub unsafe fn mc_build_slot_rs(
                     let mut ob_bytes = 0usize;
                     if !ob.is_null() {
                         // SAFETY: reads `ngranules` of existing part map.
-                        unsafe { sift_pg_cd_pm_info(ob, &mut ob_ng, &mut ob_bytes) };
+                        unsafe { cd_pm_info(ob, &mut ob_ng, &mut ob_bytes) };
                     }
                     let gng = ob_ng.max(g_mgs[i] + 1);
                     let mut m = ptr::null_mut();
                     let st = host_try(|eb| {
                         // SAFETY: merges collector into part map inside `SIFT_HOST_TRY`.
                         unsafe {
-                            sift_pg_cd_mc_map_with_try(
-                                ob,
-                                !ob.is_null(),
-                                g_cols[i],
-                                pg_i,
-                                gng,
-                                &mut m,
-                                eb,
-                            )
+                            cd_mc_map_with_try(ob, !ob.is_null(), g_cols[i], pg_i, gng, &mut m, eb)
                         }
                     });
                     if let Err(err_v) = st {
@@ -400,7 +383,7 @@ pub unsafe fn mc_build_slot_rs(
                         let mut m_ng = 0u32;
                         let mut m_bytes = 0usize;
                         if !m.is_null() {
-                            sift_pg_cd_pm_info(m, &mut m_ng, &mut m_bytes);
+                            cd_pm_info(m, &mut m_ng, &mut m_bytes);
                         }
                         *arr.add(i) = CMapGenResult {
                             part_gen: pg_i,
@@ -418,7 +401,7 @@ pub unsafe fn mc_build_slot_rs(
                 let mut rb_bytes = 0usize;
                 if !req_base.is_null() {
                     // SAFETY: reads `ngranules` of `req_base`.
-                    unsafe { sift_pg_cd_pm_info(req_base, &mut rb_ng, &mut rb_bytes) };
+                    unsafe { cd_pm_info(req_base, &mut rb_ng, &mut rb_bytes) };
                 }
                 if !req_base.is_null() && rb_ng > ng {
                     adv = false;
@@ -445,9 +428,7 @@ pub unsafe fn mc_build_slot_rs(
                                 sm = sift_r3_mc_map_ref(req_base);
                                 SiftStatus::Ok
                             } else {
-                                sift_pg_cd_mc_map_with_try(
-                                    req_base, false, n.tail, rpg, ng, &mut sm, eb,
-                                )
+                                cd_mc_map_with_try(req_base, false, n.tail, rpg, ng, &mut sm, eb)
                             }
                         }
                     });

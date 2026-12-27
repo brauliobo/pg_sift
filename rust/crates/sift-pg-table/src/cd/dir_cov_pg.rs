@@ -17,9 +17,9 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaChain};
 pub use crate::col_delta_abi::CSiftCdCoverage;
-use crate::common::pg_alloc_in;
 use crate::common::{
-    INVALID_BLOCK_NUMBER, SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER, SIFT_CDPG_LEAVES,
+    INVALID_BLOCK_NUMBER, SIFT_CDDIR_CHAIN_MASK, SIFT_CDDIR_MAGIC, SIFT_CDDIR_VER,
+    SIFT_CDPG_LEAVES, pg_alloc_in,
 };
 use crate::ffi_guard;
 use sift_pg_base::c_host::sift_host_check_interrupts;
@@ -710,46 +710,43 @@ pub unsafe fn sift_rs_col_delta_chain_extents(
     c_ptr: *const CSiftColDeltaChain,
     n_out: *mut c_int,
     ext_out: *mut *mut CSiftExtent,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c_ptr` is valid.
-        let c = unsafe { &*c_ptr };
-        let total = (c.npages + c.ndir).max(0) as usize;
-        let x = pg_alloc_in(
-            ptr::null_mut(),
-            total.max(1) * size_of::<CSiftExtent>(),
-            false,
-        )?
-        .cast::<CSiftExtent>();
-        for i in 0..(c.npages.max(0) as usize) {
-            // SAFETY: `c.blks` has `npages` entries.
-            let blk = unsafe { *c.blks.add(i) };
-            // SAFETY: `i < total`.
-            unsafe {
-                *x.add(i) = CSiftExtent {
-                    start: blk,
-                    nblocks: 1,
-                }
-            };
-        }
-        let base = c.npages.max(0) as usize;
-        for i in 0..(c.ndir.max(0) as usize) {
-            // SAFETY: `c.dir_blks` has `ndir` entries.
-            let blk = unsafe { *c.dir_blks.add(i) };
-            // SAFETY: `base + i < total`.
-            unsafe {
-                *x.add(base + i) = CSiftExtent {
-                    start: blk,
-                    nblocks: 1,
-                }
-            };
-        }
-        // SAFETY: caller provides writable `n_out` and `ext_out`.
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `c_ptr` is valid.
+    let c = unsafe { &*c_ptr };
+    let total = (c.npages + c.ndir).max(0) as usize;
+    let x = pg_alloc_in(
+        ptr::null_mut(),
+        total.max(1) * size_of::<CSiftExtent>(),
+        false,
+    )?
+    .cast::<CSiftExtent>();
+    for i in 0..(c.npages.max(0) as usize) {
+        // SAFETY: `c.blks` has `npages` entries.
+        let blk = unsafe { *c.blks.add(i) };
+        // SAFETY: `i < total`.
         unsafe {
-            *n_out = total as c_int;
-            *ext_out = x;
-        }
-        Ok(())
-    })
+            *x.add(i) = CSiftExtent {
+                start: blk,
+                nblocks: 1,
+            }
+        };
+    }
+    let base = c.npages.max(0) as usize;
+    for i in 0..(c.ndir.max(0) as usize) {
+        // SAFETY: `c.dir_blks` has `ndir` entries.
+        let blk = unsafe { *c.dir_blks.add(i) };
+        // SAFETY: `base + i < total`.
+        unsafe {
+            *x.add(base + i) = CSiftExtent {
+                start: blk,
+                nblocks: 1,
+            }
+        };
+    }
+    // SAFETY: caller provides writable `n_out` and `ext_out`.
+    unsafe {
+        *n_out = total as c_int;
+        *ext_out = x;
+    }
+    Ok(())
 }

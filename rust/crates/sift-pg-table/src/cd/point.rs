@@ -117,13 +117,9 @@ pub struct CPointTailView {
 }
 
 use crate::pg_leaf::cd_exec::{
-    cdp_inc_v2_neg as sift_r3_cdp_inc_v2_neg,
-    cdp_load_dir_entries_try as sift_r3_cdp_load_dir_entries_try,
-    cdp_note_build_run as sift_r3_cdp_note_build_run, cdp_note_matches as sift_r3_cdp_note_matches,
-    cdp_read_data_try as sift_r3_cdp_read_data_try,
-    cdp_read_dir_head_try as sift_r3_cdp_read_dir_head_try, cdp_rel_loc as sift_r3_cdp_rel_loc,
-    cdp_tv_info as sift_r3_cdp_tv_info, cdp_visit_page_try as sift_r3_cdp_visit_page_try,
-    cdp_work_mem_kb as sift_r3_cdp_work_mem_kb,
+    cdp_inc_v2_neg, cdp_load_dir_entries_try, cdp_note_build_run, cdp_note_matches,
+    cdp_read_data_try, cdp_read_dir_head_try, cdp_rel_loc, cdp_tv_info,
+    cdp_visit_page_try as sift_r3_cdp_visit_page_try, cdp_work_mem_kb,
 };
 
 #[inline]
@@ -172,23 +168,19 @@ fn read_data(
     let mut page_gen = 0u64;
     let mut prev = INVALID_BLOCK_NUMBER;
     let mut left = 0u32;
-    crate::guard::host_try(|eb| {
-        // SAFETY: host callback reads and validates delta data page inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_cdp_read_data_try(
-                rel,
-                part_id,
-                ver,
-                blk,
-                depth,
-                page.as_mut_ptr().cast::<c_char>(),
-                &mut page_gen,
-                &mut prev,
-                &mut left,
-                eb,
-            )
-        }
-    })?;
+    unsafe {
+        cdp_read_data_try(
+            rel,
+            part_id,
+            ver,
+            blk,
+            depth,
+            page.as_mut_ptr().cast::<c_char>(),
+            &mut page_gen,
+            &mut prev,
+            &mut left,
+        )
+    }?;
     Ok(PointCursor {
         page_gen,
         blk,
@@ -207,10 +199,10 @@ fn build_run(
     page: &mut [u8],
 ) -> Result<PointRun, sift_host::SiftError> {
     // SAFETY: records phase visit counter without longjmp.
-    sift_r3_cdp_note_build_run();
+    cdp_note_build_run();
     let stop = cur.left & cur.left.saturating_sub(1);
     // SAFETY: reads PG `work_mem`.
-    let wm_bytes = sift_r3_cdp_work_mem_kb().saturating_mul(1024);
+    let wm_bytes = cdp_work_mem_kb().saturating_mul(1024);
     let limit = (wm_bytes / 4).min(1024 * 1024);
     let max_items = limit.saturating_sub(64) / core::mem::size_of::<Posting>();
     let mut items: Vec<Posting> = Vec::with_capacity(256);
@@ -333,7 +325,7 @@ fn match_run(
     page: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: records phase visit counter without longjmp.
-    sift_r3_cdp_note_matches();
+    cdp_note_matches();
     let mut lo = run.items.partition_point(|p| p.hash < q_hash);
     let mut last_blk = INVALID_BLOCK_NUMBER;
     while lo < run.items.len() && run.items[lo].hash == q_hash {
@@ -384,7 +376,7 @@ pub unsafe fn sift_rs_col_delta_index_pages(
             return Ok(());
         }
         // SAFETY: reads relation locator.
-        let loc = unsafe { sift_r3_cdp_rel_loc(rel) };
+        let loc = unsafe { cdp_rel_loc(rel) };
         let mut page = vec![0u8; BLCKSZ];
         let mut cur = read_data(rel, part_id, 0, head, 0, &mut page)?;
         let stop = (cur.left as c_int - added).max(0) as u32;
@@ -419,19 +411,13 @@ pub unsafe fn sift_rs_col_delta_data_head(
     ver: u64,
     tv: *const c_void,
     blk_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        crate::guard::host_try(|eb| {
-            // SAFETY: reads newest data block from tail view / directory head inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_cdp_read_dir_head_try(rel, part_id, ver, tv, blk_out, eb) }
-        })?;
-        let _ = (
-            sift_cddir_page_span as *const () as usize,
-            core::mem::size_of::<CSiftColDeltaPageReader>(),
-        );
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    unsafe { cdp_read_dir_head_try(rel, part_id, ver, tv, blk_out) }?;
+    let _ = (
+        sift_cddir_page_span as *const () as usize,
+        core::mem::size_of::<CSiftColDeltaPageReader>(),
+    );
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_point`.
@@ -447,239 +433,229 @@ pub unsafe fn sift_rs_col_delta_point(
     target_ptr: *mut CSiftColDeltaTarget,
     ops: *const c_void,
     collector: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut tvi = CPointTailView {
-            anchor: crate::cd::xlog::CSiftColDeltaAnchor::default(),
-            cd_entries: ptr::null(),
-            cd_cov: ptr::null(),
-            ncd_cov: 0,
-            cd_cov_complete: false,
-        };
-        // SAFETY: extracts tail view fields.
-        unsafe { sift_r3_cdp_tv_info(tv, &mut tvi) };
-        // SAFETY: `target_ptr` is valid non-null pointer.
-        let target = unsafe { *target_ptr };
-        let reverse = target.part_gen == 0;
-        // SAFETY: reads backend cache limit.
-        let indexed = tvi.anchor.npages > SIFT_CDDIR_FLAT_PAGES && sift_cache_limit_bytes() > 0;
-        let mut head_blk = INVALID_BLOCK_NUMBER;
+) -> Result<(), sift_host::SiftError> {
+    let mut tvi = CPointTailView {
+        anchor: crate::cd::xlog::CSiftColDeltaAnchor::default(),
+        cd_entries: ptr::null(),
+        cd_cov: ptr::null(),
+        ncd_cov: 0,
+        cd_cov_complete: false,
+    };
+    // SAFETY: extracts tail view fields.
+    unsafe { cdp_tv_info(tv, &mut tvi) };
+    // SAFETY: `target_ptr` is valid non-null pointer.
+    let target = unsafe { *target_ptr };
+    let reverse = target.part_gen == 0;
+    // SAFETY: reads backend cache limit.
+    let indexed = tvi.anchor.npages > SIFT_CDDIR_FLAT_PAGES && sift_cache_limit_bytes() > 0;
+    let mut head_blk = INVALID_BLOCK_NUMBER;
 
-        if !reverse
-            && tvi.anchor.npages > 0
-            && (!tvi.cd_entries.is_null() || (tvi.anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0)
-        {
-            let mut ent = tvi.cd_entries;
-            let mut cov = tvi.cd_cov;
-            let mut ncov = tvi.ncd_cov;
-            let mut cov_complete = tvi.cd_cov_complete;
-            let mut owned_ent: *mut CSiftColDeltaDirEntry = ptr::null_mut();
-            let mut owned_cov: *mut CSiftCdCoverage = ptr::null_mut();
-            let nent = c_int::from(tvi.anchor.npages);
-            let mut handled = false;
+    if !reverse
+        && tvi.anchor.npages > 0
+        && (!tvi.cd_entries.is_null() || (tvi.anchor.flags & SIFT_CDLA_INDEXED_DIR) != 0)
+    {
+        let mut ent = tvi.cd_entries;
+        let mut cov = tvi.cd_cov;
+        let mut ncov = tvi.ncd_cov;
+        let mut cov_complete = tvi.cd_cov_complete;
+        let mut owned_ent: *mut CSiftColDeltaDirEntry = ptr::null_mut();
+        let mut owned_cov: *mut CSiftCdCoverage = ptr::null_mut();
+        let nent = c_int::from(tvi.anchor.npages);
+        let mut handled = false;
 
-            if ent.is_null() {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: loads directory entries and coverage inside `SIFT_HOST_TRY`.
-                    unsafe {
-                        sift_r3_cdp_load_dir_entries_try(
-                            rel,
-                            part_id,
-                            ver,
-                            &tvi.anchor,
-                            &mut owned_ent,
-                            &mut owned_cov,
-                            &mut ncov,
-                            &mut cov_complete,
-                            eb,
-                        )
-                    }
-                })?;
-                ent = owned_ent.cast_const();
-                cov = owned_cov.cast_const();
-            }
-            struct OwnedGuard(*mut CSiftColDeltaDirEntry, *mut CSiftCdCoverage);
-            impl Drop for OwnedGuard {
-                fn drop(&mut self) {
-                    // SAFETY: frees temporary PG allocations.
-                    unsafe {
-                        crate::c_host::sift_host_free(self.0.cast());
-                        crate::c_host::sift_host_free(self.1.cast());
-                    }
-                }
-            }
-            let _og = OwnedGuard(owned_ent, owned_cov);
-
-            // SAFETY: `nent >= 1` and `ent` has `nent` entries.
-            head_blk = unsafe { (*ent.add((nent - 1) as usize)).blkno };
-            if cov_complete {
-                // SAFETY: tests sparse coverage bit for `(part_gen, granule_id)`.
-                if !unsafe {
-                    sift_cddir_cov_granule_dirty(cov, ncov, target.part_gen, target.granule_id)
-                } {
-                    // SAFETY: increments test counter.
-                    sift_r3_cdp_inc_v2_neg();
-                    handled = true;
-                } else {
-                    let prune = CSiftColDeltaPrune {
-                        part_gen: target.part_gen,
-                        by_granule: true,
-                        granule_lo: target.granule_id,
-                        granule_hi: target.granule_id,
-                        attnum_bloom: if !collector.is_null() { 0 } else { 1 },
-                    };
-                    let mut wanted = vec![0u8; nent as usize];
-                    // SAFETY: marks wanted pages from coverage.
-                    unsafe {
-                        let _ = sift_cddir_cov_mark_pages(
-                            cov,
-                            ncov,
-                            target.part_gen,
-                            true,
-                            target.granule_id,
-                            target.granule_id,
-                            wanted.as_mut_ptr(),
-                            nent,
-                        );
-                    }
-                    let mut keep = 0;
-                    for (i, w) in wanted.iter_mut().enumerate() {
-                        // SAFETY: `ent` has `nent` entries.
-                        if *w != 0 && unsafe { sift_cddir_entry_wanted(ent.add(i), &prune) } {
-                            keep += 1;
-                        } else {
-                            *w = 0;
-                        }
-                    }
-                    if keep == 0 {
-                        // SAFETY: increments test counter.
-                        sift_r3_cdp_inc_v2_neg();
-                        handled = true;
-                    } else if !indexed || keep <= c_int::from(SIFT_CDDIR_FLAT_PAGES) {
-                        let mut page = vec![0u8; BLCKSZ];
-                        for i in (0..nent).rev() {
-                            // SAFETY: `target_ptr` is valid.
-                            if answered(reverse, collector, unsafe { &*target_ptr }) {
-                                break;
-                            }
-                            if wanted[i as usize] == 0 {
-                                continue;
-                            }
-                            crate::guard::host_try(|eb| {
-                                // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-                                unsafe { sift_host_check_interrupts(eb) }
-                            })?;
-                            // SAFETY: `ent` has `nent` entries.
-                            let blk = unsafe { (*ent.add(i as usize)).blkno };
-                            let _ = read_data(rel, part_id, ver, blk, (i + 1) as u32, &mut page)?;
-                            crate::guard::host_try(|eb| {
-                                // SAFETY: visits page inside `SIFT_HOST_TRY`.
-                                unsafe {
-                                    sift_r3_cdp_visit_page_try(
-                                        page.as_ptr().cast::<c_char>(),
-                                        reverse,
-                                        target_ptr,
-                                        ops,
-                                        collector,
-                                        eb,
-                                    )
-                                }
-                            })?;
-                        }
-                        handled = true;
-                    }
-                }
-            }
-            if handled {
-                return Ok(());
-            }
-        }
-
-        let q_hash = if reverse {
-            tid_hash(target.tid)
-        } else {
-            row_hash(target.part_gen, target.granule_id, target.row_ordinal)
-        };
-        if head_blk == INVALID_BLOCK_NUMBER {
-            crate::guard::host_try(|eb| {
-                // SAFETY: reads data head block inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_cdp_read_dir_head_try(rel, part_id, ver, tv, &mut head_blk, eb) }
-            })?;
-        }
-        // SAFETY: reads relation locator.
-        let loc = unsafe { sift_r3_cdp_rel_loc(rel) };
-        let mut page = vec![0u8; BLCKSZ];
-        let mut cur = read_data(
-            rel,
-            part_id,
-            ver,
-            head_blk,
-            u32::from(tvi.anchor.npages),
-            &mut page,
-        )?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: visits head page inside `SIFT_HOST_TRY`.
+        if ent.is_null() {
             unsafe {
-                sift_r3_cdp_visit_page_try(
-                    page.as_ptr().cast::<c_char>(),
-                    reverse,
-                    target_ptr,
-                    ops,
-                    collector,
-                    eb,
+                cdp_load_dir_entries_try(
+                    rel,
+                    part_id,
+                    ver,
+                    &tvi.anchor,
+                    &mut owned_ent,
+                    &mut owned_cov,
+                    &mut ncov,
+                    &mut cov_complete,
                 )
-            }
-        })?;
-        while cur.left != 0 {
-            // SAFETY: `target_ptr` is valid.
-            if answered(reverse, collector, unsafe { &*target_ptr }) {
-                break;
-            }
-            let next = if indexed {
-                let key = RunKey {
-                    loc,
-                    page_gen: cur.page_gen,
-                    blk: cur.blk,
-                    left: cur.left,
-                };
-                let cached = RUN_CACHE.with(|c| c.borrow_mut().get(&key).cloned());
-                let run = match cached {
-                    Some(r) => r,
-                    None => build_run(rel, loc, part_id, ver, cur, key, &mut page)?,
-                };
-                let n = run.next;
-                match_run(
-                    rel, part_id, ver, &run, q_hash, reverse, target_ptr, ops, collector, &mut page,
-                )?;
-                n
-            } else {
-                cur
-            };
-            if next.left == cur.left {
-                crate::guard::host_try(|eb| {
-                    // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-                    unsafe { sift_host_check_interrupts(eb) }
-                })?;
-                let n2 = read_data(rel, part_id, ver, cur.prev, cur.left, &mut page)?;
-                crate::guard::host_try(|eb| {
-                    // SAFETY: visits page inside `SIFT_HOST_TRY`.
-                    unsafe {
-                        sift_r3_cdp_visit_page_try(
-                            page.as_ptr().cast::<c_char>(),
-                            reverse,
-                            target_ptr,
-                            ops,
-                            collector,
-                            eb,
-                        )
-                    }
-                })?;
-                cur = n2;
-            } else {
-                cur = next;
+            }?;
+            ent = owned_ent.cast_const();
+            cov = owned_cov.cast_const();
+        }
+        struct OwnedGuard(*mut CSiftColDeltaDirEntry, *mut CSiftCdCoverage);
+        impl Drop for OwnedGuard {
+            fn drop(&mut self) {
+                // SAFETY: frees temporary PG allocations.
+                unsafe {
+                    crate::c_host::sift_host_free(self.0.cast());
+                    crate::c_host::sift_host_free(self.1.cast());
+                }
             }
         }
-        Ok(())
-    })
+        let _og = OwnedGuard(owned_ent, owned_cov);
+
+        // SAFETY: `nent >= 1` and `ent` has `nent` entries.
+        head_blk = unsafe { (*ent.add((nent - 1) as usize)).blkno };
+        if cov_complete {
+            // SAFETY: tests sparse coverage bit for `(part_gen, granule_id)`.
+            if !unsafe {
+                sift_cddir_cov_granule_dirty(cov, ncov, target.part_gen, target.granule_id)
+            } {
+                // SAFETY: increments test counter.
+                cdp_inc_v2_neg();
+                handled = true;
+            } else {
+                let prune = CSiftColDeltaPrune {
+                    part_gen: target.part_gen,
+                    by_granule: true,
+                    granule_lo: target.granule_id,
+                    granule_hi: target.granule_id,
+                    attnum_bloom: if !collector.is_null() { 0 } else { 1 },
+                };
+                let mut wanted = vec![0u8; nent as usize];
+                // SAFETY: marks wanted pages from coverage.
+                unsafe {
+                    let _ = sift_cddir_cov_mark_pages(
+                        cov,
+                        ncov,
+                        target.part_gen,
+                        true,
+                        target.granule_id,
+                        target.granule_id,
+                        wanted.as_mut_ptr(),
+                        nent,
+                    );
+                }
+                let mut keep = 0;
+                for (i, w) in wanted.iter_mut().enumerate() {
+                    // SAFETY: `ent` has `nent` entries.
+                    if *w != 0 && unsafe { sift_cddir_entry_wanted(ent.add(i), &prune) } {
+                        keep += 1;
+                    } else {
+                        *w = 0;
+                    }
+                }
+                if keep == 0 {
+                    // SAFETY: increments test counter.
+                    cdp_inc_v2_neg();
+                    handled = true;
+                } else if !indexed || keep <= c_int::from(SIFT_CDDIR_FLAT_PAGES) {
+                    let mut page = vec![0u8; BLCKSZ];
+                    for i in (0..nent).rev() {
+                        // SAFETY: `target_ptr` is valid.
+                        if answered(reverse, collector, unsafe { &*target_ptr }) {
+                            break;
+                        }
+                        if wanted[i as usize] == 0 {
+                            continue;
+                        }
+                        crate::guard::host_try(|eb| {
+                            // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
+                            unsafe { sift_host_check_interrupts(eb) }
+                        })?;
+                        // SAFETY: `ent` has `nent` entries.
+                        let blk = unsafe { (*ent.add(i as usize)).blkno };
+                        let _ = read_data(rel, part_id, ver, blk, (i + 1) as u32, &mut page)?;
+                        crate::guard::host_try(|eb| {
+                            // SAFETY: visits page inside `SIFT_HOST_TRY`.
+                            unsafe {
+                                sift_r3_cdp_visit_page_try(
+                                    page.as_ptr().cast::<c_char>(),
+                                    reverse,
+                                    target_ptr,
+                                    ops,
+                                    collector,
+                                    eb,
+                                )
+                            }
+                        })?;
+                    }
+                    handled = true;
+                }
+            }
+        }
+        if handled {
+            return Ok(());
+        }
+    }
+
+    let q_hash = if reverse {
+        tid_hash(target.tid)
+    } else {
+        row_hash(target.part_gen, target.granule_id, target.row_ordinal)
+    };
+    if head_blk == INVALID_BLOCK_NUMBER {
+        unsafe { cdp_read_dir_head_try(rel, part_id, ver, tv, &mut head_blk) }?;
+    }
+    // SAFETY: reads relation locator.
+    let loc = unsafe { cdp_rel_loc(rel) };
+    let mut page = vec![0u8; BLCKSZ];
+    let mut cur = read_data(
+        rel,
+        part_id,
+        ver,
+        head_blk,
+        u32::from(tvi.anchor.npages),
+        &mut page,
+    )?;
+    crate::guard::host_try(|eb| {
+        // SAFETY: visits head page inside `SIFT_HOST_TRY`.
+        unsafe {
+            sift_r3_cdp_visit_page_try(
+                page.as_ptr().cast::<c_char>(),
+                reverse,
+                target_ptr,
+                ops,
+                collector,
+                eb,
+            )
+        }
+    })?;
+    while cur.left != 0 {
+        // SAFETY: `target_ptr` is valid.
+        if answered(reverse, collector, unsafe { &*target_ptr }) {
+            break;
+        }
+        let next = if indexed {
+            let key = RunKey {
+                loc,
+                page_gen: cur.page_gen,
+                blk: cur.blk,
+                left: cur.left,
+            };
+            let cached = RUN_CACHE.with(|c| c.borrow_mut().get(&key).cloned());
+            let run = match cached {
+                Some(r) => r,
+                None => build_run(rel, loc, part_id, ver, cur, key, &mut page)?,
+            };
+            let n = run.next;
+            match_run(
+                rel, part_id, ver, &run, q_hash, reverse, target_ptr, ops, collector, &mut page,
+            )?;
+            n
+        } else {
+            cur
+        };
+        if next.left == cur.left {
+            crate::guard::host_try(|eb| {
+                // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
+                unsafe { sift_host_check_interrupts(eb) }
+            })?;
+            let n2 = read_data(rel, part_id, ver, cur.prev, cur.left, &mut page)?;
+            crate::guard::host_try(|eb| {
+                // SAFETY: visits page inside `SIFT_HOST_TRY`.
+                unsafe {
+                    sift_r3_cdp_visit_page_try(
+                        page.as_ptr().cast::<c_char>(),
+                        reverse,
+                        target_ptr,
+                        ops,
+                        collector,
+                        eb,
+                    )
+                }
+            })?;
+            cur = n2;
+        } else {
+            cur = next;
+        }
+    }
+    Ok(())
 }

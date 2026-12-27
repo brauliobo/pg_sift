@@ -35,16 +35,7 @@ pub unsafe fn cd_part_unlock(rel: *mut c_void, pid: u64, kind: c_int, excl: bool
 }
 
 pub unsafe fn cd_rel_is_index(rel: *mut c_void) -> bool {
-    let mut rfl = 0u8;
-    unsafe {
-        sift_f2_pg_rel_info(
-            rel,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut rfl,
-        )
-    };
+    let rfl = crate::pg_leaf::rel_flags(rel);
     (rfl & (1 << 4)) != 0
 }
 

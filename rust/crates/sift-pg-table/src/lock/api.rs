@@ -9,9 +9,8 @@ use sift_shm::RelFileLocator;
 use sift_table_f2::lock::{RowLockEntry, RowLockKey};
 
 use crate::common::{
-    CSiftHoldOutside, CSiftMxMembers, CSiftRowLockPeek, CSiftTouched, CSiftXidAsk,
+    CSiftHoldOutside, CSiftMxMembers, CSiftRowLockPeek, CSiftTouched, CSiftXidAsk, rs_out,
 };
-use crate::common::{rs_out, rs_void};
 use crate::lock::mxid::{
     sift_rs_ask_running, sift_rs_hold_add, sift_rs_hold_ask, sift_rs_hold_conflict,
     sift_rs_hold_drop_ended, sift_rs_hold_held_mode, sift_rs_hold_overflow_live,
@@ -25,13 +24,11 @@ use crate::lock::spill::{
 use crate::lock::touched::sift_rs_touched_add_by;
 
 use crate::pg_leaf::lock::{
-    fi_xid_in_progress as sift_fi_host_xid_in_progress,
-    lock_2pc_acquire_try as sift_pg_lock_2pc_acquire_try,
-    lock_dirty_snap_apply as sift_pg_lock_dirty_snap_apply,
-    lock_stage_rows_among_try as sift_pg_lock_stage_rows_among_try, mx_free as sift_mx_free,
-    mx_read_try as sift_r3_t1_mx_read_try, spill_host_ops as sift_pg_spill_host_ops,
-    t1_rel_loc as sift_r3_t1_rel_loc, t1_spec_range_key as sift_r3_t1_spec_range_key,
-    t1_stripe_empty as sift_r3_t1_stripe_empty, t1_stripe_of as sift_r3_t1_stripe_of,
+    fi_xid_in_progress as sift_fi_host_xid_in_progress, lock_2pc_acquire_try,
+    lock_dirty_snap_apply, lock_stage_rows_among_try, mx_free as sift_mx_free,
+    mx_read_try as sift_r3_t1_mx_read_try, spill_host_ops, t1_rel_loc as sift_r3_t1_rel_loc,
+    t1_spec_range_key as sift_r3_t1_spec_range_key, t1_stripe_empty as sift_r3_t1_stripe_empty,
+    t1_stripe_of as sift_r3_t1_stripe_of,
 };
 
 use crate::lock::tier1_settle::{GetCurrentTransactionId, sift_pg_mxid_precedes};
@@ -42,7 +39,7 @@ unsafe extern "C" fn touched_spill_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: forwards to spill run writer using static PG `CSpillHostOps`.
-    unsafe { sift_rs_rowlock_spill_write_run(recs, n, sift_pg_spill_host_ops(), err) }
+    unsafe { sift_rs_rowlock_spill_write_run(recs, n, spill_host_ops(), err) }
 }
 
 /// Direct C-ABI entrypoint `sift_touched_add_by`.
@@ -97,7 +94,7 @@ pub unsafe fn sift_rowlock_spill_merge_batches(
 ) -> bool {
     // SAFETY: invokes fallible Rust spill merge inside `SiftFfiFrame`.
     unsafe {
-        rs_out(ptr::null_mut(), true, |ok, eb| {
+        crate::common::tbl_pg_out(ptr::null_mut(), true, |ok| {
             sift_rs_rowlock_spill_merge_batches(
                 loc,
                 part_id,
@@ -105,9 +102,8 @@ pub unsafe fn sift_rowlock_spill_merge_batches(
                 aborting,
                 fn_ptr,
                 arg,
-                sift_pg_spill_host_ops(),
+                spill_host_ops(),
                 ok,
-                eb,
             )
         })
     }
@@ -126,15 +122,14 @@ pub unsafe fn sift_rowlock_spill_consume_batches(
 ) {
     // SAFETY: invokes fallible Rust spill consume inside `SiftFfiFrame`.
     unsafe {
-        rs_void(ptr::null_mut(), |eb| {
+        crate::common::tbl_pg_void(ptr::null_mut(), || {
             sift_rs_rowlock_spill_consume_batches(
                 loc,
                 part_id,
                 subxid,
                 fn_ptr,
                 arg,
-                sift_pg_spill_host_ops(),
-                eb,
+                spill_host_ops(),
             )
         });
     }
@@ -144,7 +139,7 @@ pub unsafe fn sift_rowlock_spill_consume_batches(
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_rowlock_spill_reset() {
     // SAFETY: resets spill state via static PG `CSpillHostOps`.
-    unsafe { sift_rs_rowlock_spill_reset(sift_pg_spill_host_ops()) };
+    unsafe { sift_rs_rowlock_spill_reset(spill_host_ops()) };
 }
 
 /// Direct C-ABI entrypoint `sift_mx_live`.
@@ -361,13 +356,13 @@ pub unsafe fn sift_tbl_rowlock_dirty_probe(
             sift_tbl_rowlock_unlock(si);
         }
         let mut part_id = SIFT_ESC_PART_ALL;
-        sift_pg_lock_dirty_snap_apply(snap, tok, 0, entry, &mut part_id, false);
+        lock_dirty_snap_apply(snap, tok, 0, entry, &mut part_id, false);
         if updater == 0 {
             let loc = sift_r3_t1_rel_loc(rel);
             updater = sift_esc_find_conflicting_xid(&loc, part_id, 0);
         }
         let apply = xid_is_normal(updater) && !TransactionIdIsCurrentTransactionId(updater);
-        sift_pg_lock_dirty_snap_apply(snap, tok, updater, entry, &mut part_id, apply);
+        lock_dirty_snap_apply(snap, tok, updater, entry, &mut part_id, apply);
     }
 }
 
@@ -392,13 +387,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut c_void) {
             let table = sift_tbl_rowlock_map();
             let mut held = vec![false; n];
             host_try(|eb| {
-                sift_pg_lock_stage_rows_among_try(
-                    rel,
-                    tids.as_ptr(),
-                    n as c_int,
-                    held.as_mut_ptr(),
-                    eb,
-                )
+                lock_stage_rows_among_try(rel, tids.as_ptr(), n as c_int, held.as_mut_ptr(), eb)
             })?;
             let mut buckets: [Vec<u64>; SIFT_ROWLOCK_PARTITIONS] =
                 core::array::from_fn(|_| Vec::new());
@@ -577,7 +566,7 @@ pub unsafe fn sift_tbl_rowlock_vacuum_mxid(rel: *mut c_void, oldest_mxact: u32) 
                         members: ptr::null_mut(),
                         running: ptr::null_mut(),
                     };
-                    let r = host_try(|eb| sift_r3_t1_mx_read_try(&mut members, mx, eb));
+                    let r = sift_r3_t1_mx_read_try(&mut members, mx);
                     if r.is_ok() {
                         if !sift_mx_live(&members, false) {
                             sift_tbl_rowlock_clear_overflow(&key, mx);
@@ -620,7 +609,7 @@ pub unsafe fn sift_lock_2pc_prepare_row(t: *const CSiftTouched) {
                     members: ptr::null_mut(),
                     running: ptr::null_mut(),
                 };
-                let r = host_try(|eb| sift_r3_t1_mx_read_try(&mut members, overflow, eb));
+                let r = sift_r3_t1_mx_read_try(&mut members, overflow);
                 if r.is_ok() {
                     mode = mode.max(sift_mx_held_mode(&members));
                 }
@@ -629,16 +618,7 @@ pub unsafe fn sift_lock_2pc_prepare_row(t: *const CSiftTouched) {
             }
             let (mut dbid, mut relid, mut first) = (0u32, 0u32, false);
             if mode >= 0 && sift_esc_prepared_ids(&k.locator, &mut dbid, &mut relid, &mut first) {
-                host_try(|eb| {
-                    sift_pg_lock_2pc_acquire_try(
-                        dbid,
-                        relid,
-                        k.tid,
-                        sift_rs_lock_2pc_mode(mode),
-                        first,
-                        eb,
-                    )
-                })?;
+                lock_2pc_acquire_try(dbid, relid, k.tid, sift_rs_lock_2pc_mode(mode), first)?;
             }
             Ok(())
         });

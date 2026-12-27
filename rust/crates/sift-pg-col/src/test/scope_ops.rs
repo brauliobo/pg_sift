@@ -8,48 +8,32 @@ use core::ptr;
 use sift_host::SiftError;
 
 use crate::guard::host_try;
-use crate::host::agg::sift_keymap_type;
-use crate::host::agg::sift_member_hash;
-use crate::host::f1::sift_col_unit_stored;
-use crate::host::f1::sift_rs_col_log;
-use crate::host::f1::sift_rs_cseg_unit_view;
-use crate::host::types::SiftColSchema;
-use crate::host::types::SiftColSegmentC;
-use crate::host::types::SiftColUnitC;
-use crate::host::types::SiftTombC;
-use crate::{
-    host::f1::sift_rs_col_begin_zones, host::f1::sift_rs_col_close, host::f1::sift_rs_col_next,
-    host::f1::sift_rs_col_open,
+use crate::host::agg::{sift_keymap_type, sift_member_hash};
+use crate::host::f1::{
+    sift_col_unit_stored, sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_log,
+    sift_rs_col_next, sift_rs_col_open, sift_rs_cseg_unit_view, sift_rs_test_i64_contains,
+    sift_rs_test_page_tombs, sift_rs_test_scope_floor_emit, sift_rs_test_sort_tombs_by_seq,
 };
-use crate::{
-    host::f1::sift_rs_test_i64_contains, host::f1::sift_rs_test_scope_floor_emit,
-    scope::journal::SiftConnStampC,
+use crate::host::types::{SiftColSchema, SiftColSegmentC, SiftColUnitC, SiftTombC};
+use crate::pg_prim::{
+    CpgCall, cpg_call, sift_cpg_active_snap, sift_cpg_arg_bool, sift_cpg_arg_cstr,
+    sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_i64_array, sift_cpg_arg_isnull,
+    sift_cpg_arg_oid, sift_cpg_arg_type, sift_cpg_arg_xid, sift_cpg_col_open_index,
+    sift_cpg_dir_read, sift_cpg_fn_extra, sift_cpg_fn_mcxt, sift_cpg_index_close,
+    sift_cpg_lock_page, sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_current,
+    sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_indrelid,
+    sift_cpg_rel_must_exist, sift_cpg_rel_name, sift_cpg_rel_open, sift_cpg_result_row,
+    sift_cpg_set_fn_extra, sift_cpg_srf_put, sift_cpg_table_close, sift_cpg_table_open,
+    sift_cpg_tid_datum, sift_cpg_tomb_find_seg, sift_cpg_unlock_page,
 };
-use crate::{host::f1::sift_rs_test_page_tombs, host::f1::sift_rs_test_sort_tombs_by_seq};
-use crate::{
-    pg_prim::CpgCall, pg_prim::cpg_call, pg_prim::sift_cpg_active_snap, pg_prim::sift_cpg_arg_bool,
-    pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_arg_i32, pg_prim::sift_cpg_arg_i64,
-    pg_prim::sift_cpg_arg_i64_array, pg_prim::sift_cpg_arg_isnull, pg_prim::sift_cpg_arg_oid,
-    pg_prim::sift_cpg_arg_type, pg_prim::sift_cpg_arg_xid, pg_prim::sift_cpg_col_open_index,
-    pg_prim::sift_cpg_dir_read, pg_prim::sift_cpg_fn_extra, pg_prim::sift_cpg_fn_mcxt,
-    pg_prim::sift_cpg_index_close, pg_prim::sift_cpg_lock_page, pg_prim::sift_cpg_maint_lock,
-    pg_prim::sift_cpg_maint_unlock, pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_mcxt_switch,
-    pg_prim::sift_cpg_pfree, pg_prim::sift_cpg_rel_close, pg_prim::sift_cpg_rel_indrelid,
-    pg_prim::sift_cpg_rel_must_exist, pg_prim::sift_cpg_rel_name, pg_prim::sift_cpg_rel_open,
-    pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_set_fn_extra, pg_prim::sift_cpg_srf_init,
-    pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close, pg_prim::sift_cpg_table_open,
-    pg_prim::sift_cpg_tid_datum, pg_prim::sift_cpg_tomb_find_seg, pg_prim::sift_cpg_unlock_page,
-};
-use crate::{test::misc_pg::sift_cm_test_op, test::misc_pg::wbuf_test_schema_ptr};
+use crate::scope::journal::SiftConnStampC;
+use crate::test::misc_pg::{sift_cm_test_op, wbuf_test_schema_ptr};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 
 use crate::abi::consts::SHARE_UPDATE_EXCLUSIVE_LOCK as SHARE_UPDATE_EXCL;
+use crate::am::relation_access::{ACCESS_SHARE_LOCK as ACCESS_SHARE, NO_LOCK, SHARE_LOCK};
 use crate::host::types::SIFT_TOMB_DELETE;
 use crate::test::misc_pg::TEST_ROW_EXCL as ROW_EXCL;
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK as ACCESS_SHARE, am::relation_access::NO_LOCK,
-    am::relation_access::SHARE_LOCK,
-};
 
 const EXCL_LOCK: c_int = 7;
 const SIFT_TOMB_CAP: usize = 254;
@@ -205,8 +189,7 @@ fn in_scope_eval_rs(fcinfo: *mut c_void, keys: &[i64]) -> Result<usize, SiftErro
 
 fn run_tomb_ops(fcinfo: *mut c_void, w: i64, c: &mut CpgCall) -> Result<(), SiftError> {
     if w == 6 || w == 7 {
-        let mut rsi = ptr::null_mut();
-        host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
         let idx = open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 0)?;
         let r = (|| -> Result<(), SiftError> {
             let mut log = ptr::null_mut();
@@ -440,8 +423,7 @@ fn run_tomb_ops(fcinfo: *mut c_void, w: i64, c: &mut CpgCall) -> Result<(), Sift
         c.u[0] = r? as u64;
         Ok(())
     } else {
-        let mut rsi = ptr::null_mut();
-        host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
         let idx = open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 0)?;
         let hoid = unsafe { sift_cpg_rel_indrelid(idx) };
         let mut heap = ptr::null_mut();
@@ -581,8 +563,7 @@ pub(super) fn f1t_b_leaf_rs(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
             Ok(())
         }
         2 => {
-            let mut rsi = ptr::null_mut();
-            host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+            let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
             let idx = open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 1)?;
             let mut sc = CpgCall::default().i(0, 1).p(1, idx).p(2, rsi).b(0, c.b[0]);
             let r = cpg_call(sift_cm_test_op, 37, &mut sc);
@@ -638,8 +619,7 @@ pub(super) fn f1t_b_leaf_rs(op: i32, c: &mut CpgCall) -> Result<(), SiftError> {
                         }
                         c.u[0] = u64::from(filled);
                     } else {
-                        let mut rsi = ptr::null_mut();
-                        host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+                        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
                         let mut floors = [[SiftConnStampC::default(); 3]; 8];
                         let mut nj = [0i32; 8];
                         for s in 0..ns.min(8) {

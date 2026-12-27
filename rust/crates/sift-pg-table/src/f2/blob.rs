@@ -4,12 +4,11 @@ use crate::common::sift_crc32c;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
-use std::ffi::CString;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 pub use crate::cd::dir_cov_pg::CSiftExtent;
-use crate::common::{cstr_str, err_from_buf};
+use crate::common::cstr_str;
 use crate::ffi_guard;
 use sift_pg_base::guard::host_try;
 
@@ -32,24 +31,12 @@ pub struct CSiftTblBlobRefHdr {
 
 const _: () = assert!(core::mem::size_of::<CSiftTblBlobRefHdr>() == 32);
 
-use crate::pg_leaf::aux::{
-    aux_damage_other_try as sift_r3_aux_damage_other_try,
-    blob_decompress_datum_try as sift_r3_blob_decompress_datum_try,
-    blob_ext_vec_add_try as sift_r3_blob_ext_vec_add_try,
-    blob_read_extents_try as sift_r3_blob_read_extents_try,
-};
+use crate::pg_leaf::aux::{blob_decompress_datum_try, blob_ext_vec_add_try, blob_read_extents_try};
 use crate::pg_leaf::page_smp::{
-    blob_reclaim_visit_try as sift_r3_blob_reclaim_visit_try,
-    blob_spill_rows_try as sift_r3_blob_spill_rows_try,
+    blob_reclaim_visit_try, blob_spill_rows_try as sift_r3_blob_spill_rows_try,
 };
 
-fn damage_other(msg: &str) -> sift_host::SiftError {
-    let cmsg = CString::new(msg).unwrap_or_default();
-    let mut eb = SiftErrBuf::zeroed();
-    // SAFETY: invokes `SIFT_DAMAGE_OTHER_DATA` inside `SIFT_HOST_TRY`.
-    let st = unsafe { sift_r3_aux_damage_other_try(cmsg.as_ptr(), &mut eb) };
-    err_from_buf(st, &eb)
-}
+use crate::pg_leaf::aux::damage_other;
 
 fn ref_is_inline(h: &CSiftTblBlobRefHdr) -> bool {
     (h.flags & SIFT_BLOB_FLAG_INLINE) != 0
@@ -133,13 +120,10 @@ fn decode_checked_ref(
 pub unsafe fn sift_rs_tbl_blob_spill_rows(
     rel: *mut c_void,
     rb: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: runs blob spill with PG_TRY cleanup inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_blob_spill_rows_try(rel, rb, eb) })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: runs blob spill with PG_TRY cleanup inside `SIFT_HOST_TRY`.
+    host_try(|eb| unsafe { sift_r3_blob_spill_rows_try(rel, rb, eb) })?;
+    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_blob_read`.
@@ -162,8 +146,8 @@ pub unsafe fn sift_rs_tbl_blob_read(
             let mut buf = vec![0u8; hdr.stored_len as usize];
             let mut done = 0u64;
             // SAFETY: reads blob extents into `buf` inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe {
-                sift_r3_blob_read_extents_try(
+            unsafe {
+                blob_read_extents_try(
                     rel,
                     hdr.page_gen,
                     exts.as_ptr(),
@@ -171,9 +155,8 @@ pub unsafe fn sift_rs_tbl_blob_read(
                     hdr.stored_len,
                     buf.as_mut_ptr(),
                     &mut done,
-                    eb,
                 )
-            })?;
+            }?;
             if done != u64::from(hdr.stored_len) {
                 // SAFETY: returns valid relation name.
                 let rname = unsafe { cstr_str(sift_r3_host_rel_name(rel)) };
@@ -193,8 +176,8 @@ pub unsafe fn sift_rs_tbl_blob_read(
             )));
         }
         // SAFETY: allocates raw datum in `dst_cx` and decompresses if LZ4 inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_blob_decompress_datum_try(
+        unsafe {
+            blob_decompress_datum_try(
                 rel,
                 stored.as_ptr(),
                 hdr.stored_len,
@@ -202,9 +185,8 @@ pub unsafe fn sift_rs_tbl_blob_read(
                 (hdr.flags & SIFT_BLOB_FLAG_LZ4) != 0,
                 dst_cx,
                 datum_out,
-                eb,
             )
-        })?;
+        }?;
         Ok(())
     })
 }
@@ -224,7 +206,7 @@ pub unsafe fn sift_rs_tbl_blob_release_ref(
         let (_hdr, exts, _inline) = decode_checked_ref(rel, ref_bytes, ref_len)?;
         for ext in &exts {
             // SAFETY: appends extent to `SiftExtVec` inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe { sift_r3_blob_ext_vec_add_try(release, ext, eb) })?;
+            unsafe { blob_ext_vec_add_try(release, ext) }?;
         }
         Ok(())
     })
@@ -239,13 +221,8 @@ pub unsafe fn sift_rs_tbl_blob_reclaim(
     view: *const c_void,
     dropped_mask: *const u64,
     release: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: visits wide cells and releases dropped blob refs inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_blob_reclaim_visit_try(rel, view, dropped_mask, release, eb)
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: visits wide cells and releases dropped blob refs inside `SIFT_HOST_TRY`.
+    host_try(|eb| unsafe { blob_reclaim_visit_try(rel, view, dropped_mask, release, eb) })?;
+    Ok(())
 }

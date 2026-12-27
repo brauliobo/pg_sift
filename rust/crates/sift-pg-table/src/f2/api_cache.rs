@@ -7,11 +7,10 @@ use core::ptr;
 
 use sift_shm::RelFileLocator;
 
-use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{rs_out, rs_void};
 use crate::f2::gcache::CStrCell;
 
-use crate::pg_leaf::mvcc::vis_rel as sift_pg_tbl_vis_rel;
+use crate::pg_leaf::mvcc::vis_rel;
 
 /* ---- MVCC visibility ---- */
 
@@ -51,8 +50,8 @@ pub unsafe extern "C" fn sift_tbl_f2_pending_index_head(
 ) -> *mut c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(rel, ptr::null_mut(), |out, eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_pending_index_head(rel, part_id, pd_head, snap, out, eb)
+        crate::common::tbl_pg_ptr(rel, || {
+            crate::pg_leaf::mvcc::pending_index_head_res(rel, part_id, pd_head, snap)
         })
     }
 }
@@ -69,7 +68,7 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_row(
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        let rel = sift_pg_tbl_vis_rel(v);
+        let rel = vis_rel(v);
         rs_out(rel, false, |out, eb| {
             crate::f2::mvcc::sift_rs_tbl_f2_vis_row(v, gb, row, pdel, out, eb)
         })
@@ -88,9 +87,9 @@ pub unsafe extern "C" fn sift_tbl_f2_vis_granule(
 ) -> u16 {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        let rel = sift_pg_tbl_vis_rel(v);
-        rs_out(rel, 0u16, |out, eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_vis_granule(v, gb, pdel, sel, out, eb)
+        let rel = vis_rel(v);
+        crate::common::tbl_pg_out(rel, 0u16, |out| {
+            crate::f2::mvcc::sift_rs_tbl_f2_vis_granule(v, gb, pdel, sel, out)
         })
     }
 }
@@ -120,31 +119,13 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_satisfies_snapshot(
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(rel, false, |out, eb| {
-            crate::f2::mvcc::sift_rs_tbl_f2_tuple_satisfies_snapshot(rel, slot, snap, out, eb)
+        crate::common::tbl_pg_out(rel, false, |out| {
+            crate::pg_leaf::mvcc::tuple_satisfies_try(rel, slot, snap, out)
         })
     }
 }
 
 /* ---- chain cache ---- */
-
-/// Direct C-ABI entrypoint `sift_col_delta_log_fits`.
-///
-/// # Safety
-/// `rel`, `entry`, and `anchor` must be valid pointers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_col_delta_log_fits(
-    rel: *mut c_void,
-    entry: *const c_void,
-    anchor: *const CSiftColDeltaAnchor,
-) -> bool {
-    // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
-    unsafe {
-        rs_out(rel, false, |out, eb| {
-            crate::f2::chain_cache::sift_rs_col_delta_log_fits(rel, entry, anchor, out, eb)
-        })
-    }
-}
 
 /// Direct C-ABI entrypoint `sift_col_delta_log`.
 ///
@@ -158,8 +139,8 @@ pub unsafe extern "C" fn sift_col_delta_log(
 ) -> *const c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(rel, ptr::null(), |out, eb| {
-            crate::f2::chain_cache::sift_rs_col_delta_log(rel, entry, tv, appends, out, eb)
+        crate::common::tbl_pg_out(rel, ptr::null(), |out| {
+            crate::f2::chain_cache::sift_rs_col_delta_log(rel, entry, tv, appends, out)
         })
     }
 }
@@ -212,10 +193,8 @@ pub unsafe fn sift_f2_gcache_cell_str(
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(rel, false, |out, eb| {
-            crate::f2::gcache_fb::sift_rs_f2_gcache_cell_str(
-                rel, gb, phys, row, keep, cell, out, eb,
-            )
+        crate::common::tbl_pg_out(rel, false, |out| {
+            crate::f2::gcache_fb::sift_rs_f2_gcache_cell_str(rel, gb, phys, row, keep, cell, out)
         })
     }
 }
@@ -234,8 +213,8 @@ pub unsafe fn sift_f2_gcache_cell_f8(
 ) -> bool {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(rel, false, |out, eb| {
-            crate::f2::gcache_fb::sift_rs_f2_gcache_cell_f8(rel, gb, phys, row, keep, val, out, eb)
+        crate::common::tbl_pg_out(rel, false, |out| {
+            crate::f2::gcache_fb::sift_rs_f2_gcache_cell_f8(rel, gb, phys, row, keep, val, out)
         })
     }
 }
@@ -251,8 +230,8 @@ pub unsafe fn sift_f2_gcache_row_pack_block(
 ) -> *const c_void {
     // SAFETY: invokes fallible Rust logic inside `SiftFfiFrame`.
     unsafe {
-        rs_out(rel, ptr::null(), |out, eb| {
-            crate::f2::gcache_fb::sift_rs_f2_gcache_row_pack_block(rel, pin, blk, out, eb)
+        crate::common::tbl_pg_out(rel, ptr::null(), |out| {
+            crate::f2::gcache_fb::sift_rs_f2_gcache_row_pack_block(rel, pin, blk, out)
         })
     }
 }

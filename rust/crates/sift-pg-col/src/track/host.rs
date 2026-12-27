@@ -6,32 +6,25 @@ use core::ptr;
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FMT_KNOWN, cm_col_ops, cm_peek_format, cm_q,
+    sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_rel_close, sift_cpg_rel_name,
+    sift_cpg_table_open, sift_r3_lock_conditional_oid_try, sift_r3_lock_rel_name_try,
+    sift_r3_raise_err_try,
+};
 use crate::pg_prim::CpgCall;
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
-    am::relation_access::SIFT_FMT_KNOWN, am::relation_access::cm_col_ops,
-    am::relation_access::cm_peek_format, am::relation_access::cm_q,
-    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_palloc,
-    am::relation_access::sift_cpg_rel_close, am::relation_access::sift_cpg_rel_name,
-    am::relation_access::sift_cpg_table_open,
-    am::relation_access::sift_r3_lock_conditional_oid_try,
-    am::relation_access::sift_r3_lock_rel_name_try, am::relation_access::sift_r3_raise_err_try,
+use crate::track::hear::{
+    CHear, CHearPlan, CHearTrig, CHearWant, CSiftSwapOrigin, sift_rs_col_hear_create,
+    sift_rs_col_hear_drop_all, sift_rs_col_hear_find, sift_rs_col_hear_lock_briefly,
+    sift_rs_col_hear_plan, sift_rs_col_hear_read, sift_rs_col_open_heap_briefly,
+};
+use crate::track::swap::{
+    sift_rs_col_hear_apply, sift_rs_col_hear_defer_swap, sift_rs_col_hear_may_make,
+    sift_rs_col_hear_remove, sift_rs_col_ric_record, sift_rs_col_swap_origin,
+    sift_rs_col_swap_origin_evidence, sift_rs_col_track_awaits_update, sift_rs_col_track_deaf,
+    sift_rs_col_track_trigger_index,
 };
 use crate::{pg_rs_call, pg_rs_call_out};
-use crate::{
-    track::hear::CHear, track::hear::CHearPlan, track::hear::CHearTrig, track::hear::CHearWant,
-    track::hear::CSiftSwapOrigin, track::hear::sift_rs_col_hear_create,
-    track::hear::sift_rs_col_hear_drop_all, track::hear::sift_rs_col_hear_find,
-    track::hear::sift_rs_col_hear_lock_briefly, track::hear::sift_rs_col_hear_plan,
-    track::hear::sift_rs_col_hear_read, track::hear::sift_rs_col_open_heap_briefly,
-};
-use crate::{
-    track::swap::sift_rs_col_hear_apply, track::swap::sift_rs_col_hear_defer_swap,
-    track::swap::sift_rs_col_hear_may_make, track::swap::sift_rs_col_hear_remove,
-    track::swap::sift_rs_col_ric_record, track::swap::sift_rs_col_swap_origin,
-    track::swap::sift_rs_col_swap_origin_evidence, track::swap::sift_rs_col_track_awaits_update,
-    track::swap::sift_rs_col_track_deaf, track::swap::sift_rs_col_track_trigger_index,
-};
 
 unsafe extern "C" {
     fn sift_cm_th_q(op: i32, c: *mut CpgCall);
@@ -305,7 +298,7 @@ pub unsafe fn sift_r3_th_may_make_heap_check(
     lq.u[0] = u64::from(hoid);
     lq.i[1] = 6; // ShareRowExclusiveLock
     unsafe { cm_q(2, &mut lq) };
-    if concurrent || iinfo.i[2] != 0 || lq.b[2] {
+    if concurrent || iinfo.created_in_xact || lq.b[2] {
         unsafe { *ok_out = true };
         return SiftStatus::Ok;
     }

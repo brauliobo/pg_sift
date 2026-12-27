@@ -1,26 +1,19 @@
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, attribute_info, cm_op, cm_peek_format,
+    cm_rel_info, sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open,
+    sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_name, sift_cpg_rel_oid,
+    sift_cpg_table_close, sift_cpg_table_open,
+};
 use crate::am::tramps::sift_col_is_index;
 use crate::host::agg::sift_scope_word_type;
-use crate::host::f1::sift_col_row_key_on;
-use crate::host::f1::sift_conn_integer_type;
+use crate::host::f1::{sift_col_row_key_on, sift_conn_integer_type};
+use crate::ks_host::{ks_cat_act, ks_dep_scan};
 use crate::pg_prim::CpgCall;
+use crate::scope::declaration::{
+    col_is_text, cstr_lossy, notice, raise, read_spec, sc_op, sift_scope_max_multiplicity,
+};
 use crate::scope::tramps::sift_scope_is_journal;
 use crate::track::swap::sift_rs_col_swap_origin;
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::COL_FORMAT2_MAJOR,
-    am::relation_access::NO_LOCK, am::relation_access::cm_op, am::relation_access::cm_peek_format,
-    am::relation_access::cm_q, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_get_attnum, am::relation_access::sift_cpg_index_close,
-    am::relation_access::sift_cpg_index_open, am::relation_access::sift_cpg_mcxt_current,
-    am::relation_access::sift_cpg_palloc, am::relation_access::sift_cpg_pfree,
-    am::relation_access::sift_cpg_rel_name, am::relation_access::sift_cpg_rel_oid,
-    am::relation_access::sift_cpg_table_close, am::relation_access::sift_cpg_table_open,
-};
-use crate::{ks_host::ks_cat_act, ks_host::ks_dep_scan};
-use crate::{
-    scope::declaration::col_is_text, scope::declaration::cstr_lossy, scope::declaration::notice,
-    scope::declaration::raise, scope::declaration::read_spec, scope::declaration::sc_op,
-    scope::declaration::sift_scope_max_multiplicity,
-};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
@@ -50,7 +43,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 let iinfo = unsafe { cm_rel_info(idx) };
                 let hinfo = unsafe { cm_rel_info(heap) };
                 let is_col = unsafe { sift_col_is_index(idx) };
-                if iinfo.u[0] != sac.u[1] && (!is_col || !hinfo.b[0]) {
+                if u64::from(iinfo.am) != sac.u[1] && (!is_col || !hinfo.plain_heap) {
                     return unsafe {
                         raise(
                             2,
@@ -136,7 +129,8 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 let _ = unsafe { sc_op(7, &mut gc, eb) };
                 if is_col_e
                     && (!unsafe { sift_scope_is_journal(edge) }
-                        || (rinfo.u[0] == sac.u[1] && gc.u[1] == rinfo.u[1]))
+                        || (u64::from(rinfo.am) == sac.u[1]
+                            && gc.u[1] == u64::from(rinfo.heap_oid)))
                 {
                     if unsafe { sift_col_is_index(rel) } {
                         let mut ei = ptr::null_mut();
@@ -257,7 +251,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                     Ok(v) => v,
                     Err(s) => return s,
                 };
-                let hoid = unsafe { cm_rel_info(idx) }.u[1] as u32;
+                let hoid = unsafe { cm_rel_info(idx) }.heap_oid;
                 let roid = match unsafe {
                     crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true, eb)
                 } {
@@ -272,11 +266,8 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                         if unsafe { sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, &mut rel, eb) }
                             == SiftStatus::Ok
                         {
-                            let mut aq = CpgCall::default()
-                                .p(0, unsafe { cm_rel_info(rel) }.p[1])
-                                .i(0, att as i64);
-                            unsafe { cm_q(20, &mut aq) };
-                            ty = aq.u[0] as u32;
+                            let aq = unsafe { attribute_info(cm_rel_info(rel).desc, att) };
+                            ty = aq.type_oid;
                             unsafe { sift_cpg_table_close(rel, ACCESS_SHARE_LOCK) };
                         }
                     }
@@ -295,7 +286,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 Ok(v) => v,
                 Err(s) => return s,
             };
-            let hoid = unsafe { cm_rel_info(idx) }.u[1] as u32;
+            let hoid = unsafe { cm_rel_info(idx) }.heap_oid;
             let hat = unsafe { sift_cpg_get_attnum(hoid, sv.fk) };
             let mut ic = CpgCall::default().i(0, 4).p(0, idx).i(1, hat as i64);
             crate::try_status!(unsafe { cm_op(17, &mut ic, eb) });
@@ -374,20 +365,19 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 }
                 let atts = arr_p.cast::<i16>();
                 let iinfo = unsafe { cm_rel_info(idx) };
-                let hat = unsafe { sift_cpg_get_attnum(iinfo.u[1] as u32, sv.fk) };
+                let hat = unsafe { sift_cpg_get_attnum(iinfo.heap_oid, sv.fk) };
                 let mut ic = CpgCall::default().i(0, 4).p(0, idx).i(1, hat as i64);
                 crate::try_status!(unsafe { cm_op(17, &mut ic, eb) });
                 let mut natt = 0usize;
                 unsafe { *atts.add(natt) = ic.i[1] as i16 };
                 natt += 1;
-                let natts = iinfo.i[0] as usize;
+                let natts = iinfo.natts as usize;
                 for i in 0..nc {
                     let nm = unsafe { *names.add(i) };
                     for a in 1..=natts {
-                        let mut aq = CpgCall::default().p(0, iinfo.p[1]).i(0, a as i64);
-                        unsafe { cm_q(20, &mut aq) };
+                        let aq = unsafe { attribute_info(iinfo.desc, a as i16) };
                         if unsafe {
-                            core::ffi::CStr::from_ptr(aq.p[2].cast()).to_bytes()
+                            core::ffi::CStr::from_ptr(aq.name).to_bytes()
                                 == core::ffi::CStr::from_ptr(nm).to_bytes()
                         } {
                             unsafe { *atts.add(natt) = a as i16 };
@@ -409,7 +399,7 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 Ok(v) => v,
                 Err(s) => return s,
             };
-            let hoid = unsafe { cm_rel_info(c.p[0]) }.u[1] as u32;
+            let hoid = unsafe { cm_rel_info(c.p[0]) }.heap_oid;
             let roid = match unsafe {
                 crate::common::resolve_scope_rel(
                     hoid,
@@ -431,43 +421,6 @@ pub(super) unsafe fn sd_op_hi(op: i32, c: *mut CpgCall, eb: *mut SiftErrBuf) -> 
                 c.i[1] = unsafe { sift_cpg_get_attnum(roid, sv.b) } as i64;
             }
             st
-        }
-        23 => {
-            let mut pc = CpgCall::default();
-            pc.u[0] = c.u[0];
-            let st = unsafe { sc_op(6, &mut pc, eb) };
-            if st == SiftStatus::Ok {
-                c.p[0] = pc.p[2];
-            }
-            st
-        }
-        24 => {
-            if c.b[0] {
-                let mut rel = ptr::null_mut();
-                let st =
-                    unsafe { sift_cpg_table_open(c.u[0] as u32, ACCESS_SHARE_LOCK, &mut rel, eb) };
-                if st == SiftStatus::Ok {
-                    c.p[0] = rel;
-                }
-                st
-            } else {
-                unsafe { sift_cpg_table_close(c.p[0], NO_LOCK) };
-                SiftStatus::Ok
-            }
-        }
-        25 => {
-            let d = unsafe { &*(c.p[0].cast::<SiftColDef>().add(c.i[0] as usize)) };
-            c.i[1] = d.parent as i64;
-            c.i[2] = d.lane as i64;
-            c.u[0] = d.flags as u64;
-            c.i[3] = d.col_type as i64;
-            c.i[4] = d.attno as i64;
-            SiftStatus::Ok
-        }
-        26 => {
-            let mut sc = CpgCall::default();
-            sc.i[0] = 6;
-            unsafe { sc_op(7, &mut sc, eb) }
         }
         27 => {
             let sv = match unsafe { read_spec(c.p[0], c.i[0], eb) } {

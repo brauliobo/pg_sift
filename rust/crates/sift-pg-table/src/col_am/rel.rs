@@ -449,7 +449,7 @@ pub unsafe fn sift_rs_col_plan_rel(
     ffi_guard!(err, {
         // SAFETY: reads `RelationGetRelid(index)` and backend cache state (non-throwing).
         let (oid, inval, cid) = unsafe {
-            let oid = sift_r3_rel_get_oid(index);
+            let oid = sift_cpg_rel_oid(index);
             let mut inval = 0u64;
             let mut cid = 0u32;
             let mut dummy = 0u32;
@@ -615,9 +615,7 @@ pub unsafe fn sift_rs_col_plan_rel(
     })
 }
 
-use crate::types::{
-    sift_cpg_mcxt_current as sift_r3_rel_current_mcxt, sift_cpg_rel_oid as sift_r3_rel_get_oid,
-};
+use crate::types::{sift_cpg_mcxt_current as sift_r3_rel_current_mcxt, sift_cpg_rel_oid};
 use sift_pg_base::pg::externs::{
     sift_host_pg_mcxt_delete as sift_r3_rel_delete_mcxt_try,
     sift_host_pg_mcxt_reset as sift_r3_rel_reset_mcxt_try,

@@ -35,11 +35,7 @@ host_group! { f1: F1Host {
     #[cfg(feature = "host-pg")]
     raw_c sift_conn_keys_free(k: *mut crate::scope::journal::SiftConnKeysC);
     #[cfg(feature = "host-pg")]
-    raw_c sift_conn_tags_add(
-        t: *mut crate::host::types::SiftConnTagsC,
-        keys: *const i64,
-        nkeys: u32
-    );
+    raw_c sift_conn_tags_add(t: *mut crate::host::types::SiftConnTagsC, keys: *const i64, nkeys: u32);
     #[cfg(feature = "host-pg")]
     safe_c sift_conn_why_name(why: i32) -> *const c_char;
     #[cfg(feature = "host-pg")]

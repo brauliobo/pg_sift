@@ -2,9 +2,10 @@
 //! backed by `#![forbid(unsafe_code)]` `sift_table_am::chain_cache`.
 
 use crate::common::sift_f2_inval_hits;
-use crate::host::sift_cache_delete_context;
 pub use crate::host::{sift_cache_commit, sift_cache_room};
-use crate::host::{sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact};
+use crate::host::{
+    sift_cache_delete_context, sift_cache_limit_bytes, sift_cache_tick, sift_cache_used_in_xact,
+};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
@@ -60,14 +61,9 @@ thread_local! {
 }
 
 use crate::pg_leaf::cache::{
-    cc_adopt_cached as sift_r3_cc_adopt_cached, cc_adopt_uncached as sift_r3_cc_adopt_uncached,
-    cc_cd_create_try as sift_r3_cc_cd_create_try,
-    cc_cd_fits_read_try as sift_r3_cc_cd_fits_read_try,
-    cc_cd_follow_try as sift_r3_cc_cd_follow_try,
-    cc_cd_watch_matches as sift_r3_cc_cd_watch_matches, cc_init_host as sift_r3_cc_init_host,
-    cc_pd_load_try as sift_r3_cc_pd_load_try, cc_pd_set_probe_rel as sift_r3_cc_pd_set_probe_rel,
-    cc_read_pd_head_try as sift_r3_cc_read_pd_head_try, cc_rel_info as sift_r3_cc_rel_info,
-    cc_stamp_read_try as sift_r3_cc_stamp_read_try, cc_tv_info as sift_r3_cc_tv_info,
+    cc_adopt_cached, cc_adopt_uncached, cc_cd_create_try, cc_cd_fits_read_try, cc_cd_follow_try,
+    cc_cd_watch_matches, cc_init_host, cc_pd_load_try, cc_pd_set_probe_rel, cc_read_pd_head_try,
+    cc_rel_info, cc_stamp_read_try, cc_tv_info,
 };
 
 #[inline]
@@ -85,7 +81,7 @@ fn install_uncached(is_cd: bool, slot: HostSlot) -> *const c_void {
     delete_slot_cx(prev);
     let log_ptr = slot.log;
     // SAFETY: adopts `slot.cx` into `TopTransactionContext` with reset callback.
-    unsafe { sift_r3_cc_adopt_uncached(slot.cx, is_cd) };
+    unsafe { cc_adopt_uncached(slot.cx, is_cd) };
     let old = CC.with(|c| c.borrow_mut().replace_uncached(is_cd, slot));
     delete_slot_cx(old);
     log_ptr
@@ -148,7 +144,7 @@ unsafe fn read_cc_rel_info(rel: *mut c_void, entry: *const c_void) -> CcRelInfo 
     };
     // SAFETY: reads relation & partition entry metadata.
     unsafe {
-        sift_r3_cc_rel_info(
+        cc_rel_info(
             rel,
             entry,
             &mut raw_loc,
@@ -222,10 +218,7 @@ pub unsafe fn sift_rs_pend_del_log(
                 h
             } else {
                 let mut h = CHAIN_INVALID_BLOCK;
-                host_try(|eb| {
-                    // SAFETY: reads part tail for `pd_head` inside `SIFT_HOST_TRY`.
-                    unsafe { sift_r3_cc_read_pd_head_try(rel, entry, captured_version, &mut h, eb) }
-                })?;
+                unsafe { cc_read_pd_head_try(rel, entry, captured_version, &mut h) }?;
                 if !info.recovery {
                     CC.with(|c| {
                         c.borrow_mut().pd_memo_store(PdHeadMemo {
@@ -259,7 +252,7 @@ pub unsafe fn sift_rs_pend_del_log(
         if let Some((is_uncached, found)) = find_ready_chain_slot(&key, false, Some(info.mgen)) {
             if found.is_probe {
                 // SAFETY: updates probe relation pointer for this backend lookup.
-                unsafe { sift_r3_cc_pd_set_probe_rel(found.log, rel) };
+                unsafe { cc_pd_set_probe_rel(found.log, rel) };
             }
             if epoch != 0 && found.checked_epoch == epoch {
                 if !is_uncached {
@@ -270,10 +263,7 @@ pub unsafe fn sift_rs_pend_del_log(
                 return Ok(());
             }
             let mut now_stamp = CPageStamp::default();
-            host_try(|eb| {
-                // SAFETY: reads page stamp inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_cc_stamp_read_try(rel, found.stamp.blk, &mut now_stamp, eb) }
-            })?;
+            unsafe { cc_stamp_read_try(rel, found.stamp.blk, &mut now_stamp) }?;
             if ChainPageStamp::from(now_stamp) == found.stamp {
                 if is_uncached {
                     CC.with(|c| {
@@ -309,22 +299,18 @@ pub unsafe fn sift_rs_pend_del_log(
         let mut stamp = CPageStamp::default();
         let mut is_probe = false;
         let mut stable = false;
-        host_try(|eb| {
-            // SAFETY: loads pending delete log or probe in fresh context inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_cc_pd_load_try(
-                    rel,
-                    entry,
-                    pd_head,
-                    &mut cx,
-                    &mut log_ptr,
-                    &mut stamp,
-                    &mut is_probe,
-                    &mut stable,
-                    eb,
-                )
-            }
-        })?;
+        unsafe {
+            cc_pd_load_try(
+                rel,
+                entry,
+                pd_head,
+                &mut cx,
+                &mut log_ptr,
+                &mut stamp,
+                &mut is_probe,
+                &mut stable,
+            )
+        }?;
         let slot = HostSlot {
             key,
             cx,
@@ -359,65 +345,57 @@ pub unsafe fn sift_rs_col_delta_log_fits(
     entry: *const c_void,
     anchor: *const CSiftColDeltaAnchor,
     fits_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `anchor` is non-null.
-        let (a, budget) = (unsafe { *anchor }, (sift_cache_limit_bytes() as u64) / 4);
-        let fits = match eval_chain_fits_fast(a.npages, a.flags, budget) {
-            ChainFitsFast::TooLarge => false,
-            ChainFitsFast::Fits => true,
-            ChainFitsFast::NeedRowCount => {
-                // SAFETY: reads relation/entry metadata.
-                let info = unsafe { read_cc_rel_info(rel, entry) };
-                let hit = if !info.recovery {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `anchor` is non-null.
+    let (a, budget) = (unsafe { *anchor }, (sift_cache_limit_bytes() as u64) / 4);
+    let fits = match eval_chain_fits_fast(a.npages, a.flags, budget) {
+        ChainFitsFast::TooLarge => false,
+        ChainFitsFast::Fits => true,
+        ChainFitsFast::NeedRowCount => {
+            // SAFETY: reads relation/entry metadata.
+            let info = unsafe { read_cc_rel_info(rel, entry) };
+            let hit = if !info.recovery {
+                CC.with(|c| {
+                    c.borrow().fits_memo_lookup(
+                        info.loc,
+                        info.part_id,
+                        a.delta_head_blkno,
+                        u32::from(a.npages),
+                        info.appends,
+                        budget,
+                    )
+                })
+            } else {
+                None
+            };
+            if let Some(f) = hit {
+                f
+            } else {
+                let mut rows = 0u64;
+                let mut ok = false;
+                unsafe { cc_cd_fits_read_try(rel, entry, anchor, &mut rows, &mut ok) }?;
+                let res = ok && eval_chain_fits_rows(a.npages, rows, budget);
+                if ok && !info.recovery {
                     CC.with(|c| {
-                        c.borrow().fits_memo_lookup(
-                            info.loc,
-                            info.part_id,
-                            a.delta_head_blkno,
-                            u32::from(a.npages),
-                            info.appends,
+                        c.borrow_mut().fits_memo_store(FitsMemo {
+                            loc: info.loc,
+                            part_id: info.part_id,
+                            head_blk: a.delta_head_blkno,
+                            npages: u32::from(a.npages),
+                            appends: info.appends,
                             budget,
-                        )
-                    })
-                } else {
-                    None
-                };
-                if let Some(f) = hit {
-                    f
-                } else {
-                    let mut rows = 0u64;
-                    let mut ok = false;
-                    host_try(|eb| {
-                        // SAFETY: counts chain rows inside `SIFT_HOST_TRY`.
-                        unsafe {
-                            sift_r3_cc_cd_fits_read_try(rel, entry, anchor, &mut rows, &mut ok, eb)
-                        }
-                    })?;
-                    let res = ok && eval_chain_fits_rows(a.npages, rows, budget);
-                    if ok && !info.recovery {
-                        CC.with(|c| {
-                            c.borrow_mut().fits_memo_store(FitsMemo {
-                                loc: info.loc,
-                                part_id: info.part_id,
-                                head_blk: a.delta_head_blkno,
-                                npages: u32::from(a.npages),
-                                appends: info.appends,
-                                budget,
-                                fits: res,
-                                valid: true,
-                            });
+                            fits: res,
+                            valid: true,
                         });
-                    }
-                    res
+                    });
                 }
+                res
             }
-        };
-        // SAFETY: caller provides writable `fits_out`.
-        unsafe { *fits_out = fits };
-        Ok(())
-    })
+        }
+    };
+    // SAFETY: caller provides writable `fits_out`.
+    unsafe { *fits_out = fits };
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_log`.
@@ -430,129 +408,124 @@ pub unsafe fn sift_rs_col_delta_log(
     tv: *const c_void,
     appends: u64,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads relation/entry metadata and `tv->tail_seq`.
-        let (info, tail_seq) = unsafe {
-            let mut ts = 0u64;
-            let info = read_cc_rel_info(rel, entry);
-            sift_r3_cc_tv_info(tv, &mut ts);
-            (info, ts)
-        };
-        let key = ChainKey {
-            part_id: info.part_id,
-            loc: info.loc,
-            head: CHAIN_INVALID_BLOCK,
-        };
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: reads relation/entry metadata and `tv->tail_seq`.
+    let (info, tail_seq) = unsafe {
+        let mut ts = 0u64;
+        let info = read_cc_rel_info(rel, entry);
+        cc_tv_info(tv, &mut ts);
+        (info, ts)
+    };
+    let key = ChainKey {
+        part_id: info.part_id,
+        loc: info.loc,
+        head: CHAIN_INVALID_BLOCK,
+    };
 
-        if let Some((is_uncached, found)) = find_ready_chain_slot(&key, true, None) {
-            if found.tail_seq == tail_seq
+    if let Some((is_uncached, found)) = find_ready_chain_slot(&key, true, None) {
+        if found.tail_seq == tail_seq
                 && found.appends == appends
                 && !info.recovery
                 // SAFETY: checks watch match against entry and `tv->col_delta`.
-                && unsafe { sift_r3_cc_cd_watch_matches(found.log, entry, tv) }
-            {
-                if !is_uncached {
-                    touch_key(&key);
+                && unsafe { cc_cd_watch_matches(found.log, entry, tv) }
+        {
+            if !is_uncached {
+                touch_key(&key);
+            }
+            // SAFETY: caller provides writable `out`.
+            unsafe { *out = found.log };
+            return Ok(());
+        }
+        if is_uncached {
+            CC.with(|c| {
+                if let Some(u) = &mut c.borrow_mut().uncached_cd {
+                    u.ready = false;
                 }
+            });
+        } else {
+            CC.with(|c| {
+                if let Some(s) = c.borrow_mut().get_mut(&key) {
+                    s.ready = false;
+                }
+            });
+            touch_key(&key);
+        }
+        let mut extended = false;
+        host_try(|eb| {
+            // SAFETY: attempts incremental watch follow in `found.cx` inside `SIFT_HOST_TRY`.
+            unsafe { cc_cd_follow_try(rel, entry, tv, found.cx, found.log, &mut extended, eb) }
+        })?;
+        if extended {
+            if is_uncached {
+                CC.with(|c| {
+                    if let Some(u) = &mut c.borrow_mut().uncached_cd {
+                        u.ready = true;
+                        u.appends = appends;
+                        u.tail_seq = tail_seq;
+                    }
+                });
                 // SAFETY: caller provides writable `out`.
                 unsafe { *out = found.log };
                 return Ok(());
             }
-            if is_uncached {
-                CC.with(|c| {
-                    if let Some(u) = &mut c.borrow_mut().uncached_cd {
-                        u.ready = false;
-                    }
-                });
-            } else {
-                CC.with(|c| {
-                    if let Some(s) = c.borrow_mut().get_mut(&key) {
-                        s.ready = false;
-                    }
-                });
-                touch_key(&key);
-            }
-            let mut extended = false;
-            host_try(|eb| {
-                // SAFETY: attempts incremental watch follow in `found.cx` inside `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_cc_cd_follow_try(rel, entry, tv, found.cx, found.log, &mut extended, eb)
-                }
-            })?;
-            if extended {
-                if is_uncached {
-                    CC.with(|c| {
-                        if let Some(u) = &mut c.borrow_mut().uncached_cd {
-                            u.ready = true;
-                            u.appends = appends;
-                            u.tail_seq = tail_seq;
-                        }
-                    });
-                    // SAFETY: caller provides writable `out`.
-                    unsafe { *out = found.log };
-                    return Ok(());
-                }
-                CC.with(|c| {
-                    if let Some(s) = c.borrow_mut().get_mut(&key) {
-                        s.ready = true;
-                        s.appends = appends;
-                        s.tail_seq = tail_seq;
-                    }
-                });
-                touch_key(&key);
-                // SAFETY: commits cache budget with `CC` unborrowed.
-                let committed = sift_cache_limit_bytes() > 0 && unsafe { sift_cache_commit() };
-                let ret_ptr: *const c_void = if committed {
-                    found.log
-                } else if let Some(removed) = CC.with(|c| c.borrow_mut().remove_slot(&key)) {
-                    install_uncached(true, removed)
-                } else {
-                    found.log
-                };
-                // SAFETY: caller provides writable `out`.
-                unsafe { *out = ret_ptr };
-                return Ok(());
-            }
-            let dropped = CC.with(|c| {
-                let mut st = c.borrow_mut();
-                if is_uncached {
-                    st.take_uncached(true)
-                } else {
-                    st.remove_slot(&key)
+            CC.with(|c| {
+                if let Some(s) = c.borrow_mut().get_mut(&key) {
+                    s.ready = true;
+                    s.appends = appends;
+                    s.tail_seq = tail_seq;
                 }
             });
-            delete_slot_cx(dropped);
+            touch_key(&key);
+            // SAFETY: commits cache budget with `CC` unborrowed.
+            let committed = sift_cache_limit_bytes() > 0 && unsafe { sift_cache_commit() };
+            let ret_ptr: *const c_void = if committed {
+                found.log
+            } else if let Some(removed) = CC.with(|c| c.borrow_mut().remove_slot(&key)) {
+                install_uncached(true, removed)
+            } else {
+                found.log
+            };
+            // SAFETY: caller provides writable `out`.
+            unsafe { *out = ret_ptr };
+            return Ok(());
         }
+        let dropped = CC.with(|c| {
+            let mut st = c.borrow_mut();
+            if is_uncached {
+                st.take_uncached(true)
+            } else {
+                st.remove_slot(&key)
+            }
+        });
+        delete_slot_cx(dropped);
+    }
 
-        let prev_u = CC.with(|c| c.borrow_mut().take_uncached(true));
-        delete_slot_cx(prev_u);
-        let mut cx: *mut c_void = ptr::null_mut();
-        let mut log_ptr: *mut c_void = ptr::null_mut();
-        host_try(|eb| {
-            // SAFETY: creates fresh column delta log and reads chain inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_cc_cd_create_try(rel, entry, tv, &mut cx, &mut log_ptr, eb) }
-        })?;
-        let slot = HostSlot {
-            key,
-            cx,
-            log: log_ptr,
-            is_probe: false,
-            ready: true,
-            relhash: info.relhash,
-            manifest_gen: info.mgen,
-            tail_seq,
-            stamp: ChainPageStamp::default(),
-            appends,
-            checked_epoch: 0,
-            tick: 0,
-        };
-        let ret_ptr = cc_commit_or_uncached(true, slot);
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = ret_ptr };
-        Ok(())
-    })
+    let prev_u = CC.with(|c| c.borrow_mut().take_uncached(true));
+    delete_slot_cx(prev_u);
+    let mut cx: *mut c_void = ptr::null_mut();
+    let mut log_ptr: *mut c_void = ptr::null_mut();
+    host_try(|eb| {
+        // SAFETY: creates fresh column delta log and reads chain inside `SIFT_HOST_TRY`.
+        unsafe { cc_cd_create_try(rel, entry, tv, &mut cx, &mut log_ptr, eb) }
+    })?;
+    let slot = HostSlot {
+        key,
+        cx,
+        log: log_ptr,
+        is_probe: false,
+        ready: true,
+        relhash: info.relhash,
+        manifest_gen: info.mgen,
+        tail_seq,
+        stamp: ChainPageStamp::default(),
+        appends,
+        checked_epoch: 0,
+        tick: 0,
+    };
+    let ret_ptr = cc_commit_or_uncached(true, slot);
+    // SAFETY: caller provides writable `out`.
+    unsafe { *out = ret_ptr };
+    Ok(())
 }
 
 /// Inserts `s` into `CC` and commits cache budget with `CC` unborrowed so eviction
@@ -569,9 +542,9 @@ fn cc_commit_or_uncached(is_cd: bool, mut s: HostSlot) -> *const c_void {
         // SAFETY: initializes host hooks once, adopts context, and reads cache tick.
         s.tick = unsafe {
             if need_init {
-                sift_r3_cc_init_host();
+                cc_init_host();
             }
-            sift_r3_cc_adopt_cached(s.cx);
+            cc_adopt_cached(s.cx);
             sift_cache_tick()
         };
         let key = s.key;

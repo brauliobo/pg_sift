@@ -2,8 +2,7 @@
 
 use crate::common::CSiftVacItem;
 use crate::f2::engines::CVacPartInput;
-use crate::host::sift_f2_pin_unhold;
-use crate::host::sift_f2s_lineage_has_consumers;
+use crate::host::{sift_f2_pin_unhold, sift_f2s_lineage_has_consumers};
 use sift_pg_col::gran::chunk_api::sift_part_read_vers;
 use sift_pg_core::sys::runtime::spool::{
     CSiftSpoolPool, sift_spool_close, sift_spool_len, sift_spool_pool, sift_spool_read,
@@ -23,7 +22,7 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_UNFROZEN};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::{SiftColMetaPageData, SiftPartitionEntry};
+use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
 
@@ -53,77 +52,43 @@ use crate::f2::vm::{
     sift_tbl_vm_vacuum_opts,
 };
 use crate::ffi_guard;
-use crate::host::part_tail_read_inner;
-use crate::host::sift_compact_plan_rewrites_cut;
-use crate::host::sift_del_bulk;
-use crate::host::sift_dv_settle_due;
-use crate::host::sift_f2_store_cut;
-use crate::host::sift_f2_tail_relocate_ex;
-use crate::host::sift_f2_tier_maintain;
-use crate::host::sift_f2_vac_settle_or_seal_parts;
-use crate::host::sift_f2d_read_next_fxid;
-use crate::host::sift_f2s3_chk_mcxt_create_try;
-use crate::host::sift_horizon_vacuum_read_end;
-use crate::host::sift_l0_slab_rows;
-use crate::host::sift_lease_gen_cursor;
-use crate::host::sift_maint_standby_streams;
-use crate::host::sift_maint_window;
-use crate::host::sift_manifest_batch_put;
-use crate::host::sift_part_lock_release;
-use crate::host::sift_part_try_seal;
-use crate::host::sift_r3_dv_refresh_desc;
-use crate::host::sift_r3_pin_dv_granule;
-use crate::host::sift_r3_pin_granule_tids;
-use crate::host::sift_r3_stage_flush;
-use crate::host::sift_tbl_vm_fractions;
-use crate::host::sift_worker_paced;
-use crate::host::store_open_impl;
-use crate::host::{collect_range_inner, find_key_ver_inner};
-use crate::host::{pg_mcxt_delete, pg_mcxt_reset};
-use crate::host::{read_parts_vec, sift_source_begin, sift_source_close, sift_source_next};
 use crate::host::{
-    sift_col_meta_note_ok, sift_f2_compact_policy, sift_f2_scope_refresh, sift_f2_step_budget,
-    sift_f2s_bridge_prune, sift_maint_step_active, sift_maint_step_spent,
-    sift_pacer_note_lock_yield, sift_standby_safe_horizon,
+    collect_range_inner, find_key_ver_inner, part_tail_read_inner, pg_mcxt_delete, pg_mcxt_reset,
+    read_parts_vec, sift_col_meta_note_ok, sift_compact_batch_begin, sift_compact_batch_end,
+    sift_compact_batch_publish, sift_compact_plan_rewrites_cut, sift_del_bulk, sift_dv_consolidate,
+    sift_dv_settle_due, sift_dv_settle_part, sift_f2_compact_policy, sift_f2_pace_reset,
+    sift_f2_pg_blk_read_try, sift_f2_pg_buf_unlock_release, sift_f2_pg_page_expect_try,
+    sift_f2_pin_cache_off, sift_f2_scope_refresh, sift_f2_step_budget, sift_f2_store_cut,
+    sift_f2_tail_relocate_ex, sift_f2_tier_maintain, sift_f2_vac_can_rewrite,
+    sift_f2_vac_compact_group, sift_f2_vac_output_budget, sift_f2_vac_settle_or_seal_parts,
+    sift_f2_vac_stage_chunk, sift_f2d_read_next_fxid, sift_f2s_bridge_needed,
+    sift_f2s_bridge_prune, sift_f2s3_chk_mcxt_create_try, sift_fsm_reclaim,
+    sift_fsm_reclaim_exclusive, sift_fsm_stats_fast, sift_fsm_tail_shrink,
+    sift_horizon_vacuum_read_end, sift_l0_dir_pages, sift_l0_slab_flush, sift_l0_slab_is_dir,
+    sift_l0_slab_rows, sift_lease_gen_cursor, sift_maint_rel_vacuum_begin,
+    sift_maint_rel_vacuum_end, sift_maint_standby_streams, sift_maint_step_active,
+    sift_maint_step_begin, sift_maint_step_can_write_est, sift_maint_step_end,
+    sift_maint_step_spent, sift_maint_window, sift_manifest_batch_expect, sift_manifest_batch_put,
+    sift_manifest_batch_retire, sift_mem_budget_bytes, sift_mem_trim_os,
+    sift_pacer_note_lock_yield, sift_part_lock_acquire, sift_part_lock_release, sift_part_try_seal,
+    sift_r3_del_manifest_find_entry_try, sift_r3_dv_refresh_desc, sift_r3_l0_pace_pay_try,
+    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_pin_dv_granule, sift_r3_pin_granule_tids,
+    sift_r3_pin_open, sift_r3_stage_flush, sift_source_begin, sift_source_close, sift_source_next,
+    sift_standby_safe_horizon, sift_tbl_vm_fractions, sift_vacuum_rewrite_budget,
+    sift_vacuum_say_deferred, sift_worker_paced, sift_xid_horizon_init, sift_xid_horizon_status,
+    store_open_impl,
 };
-use crate::host::{sift_compact_batch_begin, sift_compact_batch_end, sift_compact_batch_publish};
-use crate::host::{sift_dv_consolidate, sift_dv_settle_part};
-use crate::host::{
-    sift_f2_pace_reset, sift_f2_vac_can_rewrite, sift_f2_vac_compact_group,
-    sift_f2_vac_output_budget, sift_f2_vac_stage_chunk, sift_f2s_bridge_needed,
-    sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end, sift_maint_step_begin,
-    sift_maint_step_can_write_est, sift_maint_step_end, sift_part_lock_acquire,
-    sift_vacuum_rewrite_budget, sift_vacuum_say_deferred,
-};
-use crate::host::{
-    sift_f2_pg_blk_read_try, sift_f2_pg_buf_unlock_release, sift_f2_pg_col_meta_read_try,
-    sift_f2_pg_page_expect_try,
-};
-use crate::host::{
-    sift_f2_pg_check_interrupts_try, sift_r3_del_manifest_find_entry_try, sift_r3_l0_pace_pay_try,
-};
-use crate::host::{sift_f2_pin_cache_off, sift_r3_pin_open};
-use crate::host::{sift_fsm_reclaim, sift_fsm_reclaim_exclusive};
-use crate::host::{sift_fsm_stats_fast, sift_fsm_tail_shrink};
-use crate::host::{sift_l0_dir_pages, sift_l0_slab_flush, sift_l0_slab_is_dir};
-use crate::host::{sift_manifest_batch_expect, sift_manifest_batch_retire};
-use crate::host::{sift_mem_budget_bytes, sift_mem_trim_os};
-use crate::host::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::host::{sift_xid_horizon_init, sift_xid_horizon_status};
 use crate::lock::api::sift_tbl_rowlock_vacuum_mxid;
 use crate::lock::tier1::sift_tbl_rowlock_clear_lockers;
 use crate::pg_leaf::am::{CSiftVacRuns, sift_vac_runs_add, sift_vac_runs_finish};
 use crate::pg_leaf::{
     CSiftF2PgIo, c_op, d_op, d2_op, hold_pin_try, sift_f2_pg_rel_info, sift_f2_pg_xid_flags,
 };
-use crate::types::CGranuleDesc;
-use crate::types::CSiftCompactBatch;
-use crate::types::CSiftCompactGroup;
-use crate::types::CSiftMaintWindow;
-use crate::types::CXidHorizonCache;
-use crate::types::{CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry};
-use crate::types::{CSiftSourceCursor, CSiftSourcePage};
-use crate::types::{sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try};
+use crate::types::{
+    CGranuleDesc, CSiftCompactBatch, CSiftCompactGroup, CSiftF2PartPin, CSiftF2Store,
+    CSiftMaintWindow, CSiftPartTailView, CSiftPartitionEntry, CSiftSourceCursor, CSiftSourcePage,
+    CXidHorizonCache, sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try,
+};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::host_try;
 use sift_pg_col::compress::sift_colz_thread_fini;
@@ -132,8 +97,7 @@ use sift_pg_core::sys::common::CFullTransactionId;
 const SIFT_VAC_L0_FLUSH_ROWS: u64 = 2048;
 const VAC_PROGRESS_STEPS: i32 = 1024;
 use crate::common::SIFT_PART_COMPACT;
-use sift_pg_base::abi::consts::EXCLUSIVE_LOCK as PG_EXCLUSIVE_LOCK;
-use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
+use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK as PG_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_PT_L0_SLAB;
 #[allow(unused_imports)]
@@ -596,7 +560,7 @@ fn vc_cmp_planned(
         if !unsafe { sift_f2_vac_can_rewrite(g.output_bytes, g.n) } {
             break;
         }
-        host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
+        crate::pg_leaf::check_interrupts()?;
         let w = vc_cmp_grp(r, s, &e, g.gens, g.n, g.join, g.keep_level, kd, ox);
         *rl = rl.saturating_sub(w);
     }
@@ -868,14 +832,13 @@ fn vc_collect_part(vr: &mut VacRunCtx, idx: usize) -> Result<(), SiftError> {
                                 }
                             }
                             if nn > 0 {
-                                host_try(|eb| unsafe {
+                                unsafe {
                                     vac_dead_tids_try(
                                         ptr::from_mut(&mut vr.vc).cast(),
                                         ts.as_ptr(),
                                         nn,
-                                        eb,
                                     )
-                                })?;
+                                }?;
                             }
                             let done_st = (vr.vc.parts_done * VAC_PROGRESS_STEPS
                                 + ((VAC_PROGRESS_STEPS as u64 * u64::from(g + 1)

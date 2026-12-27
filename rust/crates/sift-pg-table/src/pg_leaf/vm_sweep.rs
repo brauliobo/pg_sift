@@ -14,98 +14,95 @@ pub unsafe fn vm_cd_newest_try(
     e: *const c_void,
     out_nw: *mut u64,
     out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let ent = unsafe { &*e.cast::<CSiftPartitionEntry>() };
-        unsafe { *out_nw = 0 };
-        if (ent.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
-            unsafe { *out_ok = true };
-            return Ok(());
-        }
-        let a_raw = read_col_delta_inner(rel, unsafe { &*e.cast::<SiftPartitionEntry>() })?;
-        let a: CSiftColDeltaAnchor = unsafe {
-            core::ptr::read((&a_raw as *const sift_f2_manifest::wire::SiftColDeltaAnchor).cast())
-        };
-        if !anchor_sane(&a) {
-            unsafe { *out_ok = false };
-            return Ok(());
-        }
-        if a.delta_head_blkno == INVALID_BLOCK_NUMBER {
-            unsafe { *out_ok = true };
-            return Ok(());
-        }
-        let mut d = CdDiskReader {
-            rel,
-            part_id: ent.part_id as u32,
-            snap_manifest_ver: 0,
-            head_mask: ptr::null_mut(),
-        };
-        let r = unsafe { sift_col_delta_disk_reader(&mut d) };
-        let mut hi = a.max_xid;
-        let mut page = vec![0u8; BLCKSZ];
-        let mut blk = a.delta_head_blkno;
-        let mut ok = true;
-        if (a.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
-            let _guard = StructReadGuard::begin(rel)?;
-            if (ent.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
-                let mut tv: CSiftPartTailView = unsafe { zeroed() };
-                let ok_tv = part_tail_read_chain_inner(
-                    rel,
-                    unsafe { &*e.cast::<SiftPartitionEntry>() },
-                    0,
-                    0,
-                    unsafe { &mut *ptr::from_mut(&mut tv).cast() },
-                )?;
-                let tv_cd: CSiftColDeltaAnchor =
-                    unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
-                if !ok_tv || !tv.has_col_delta || tv_cd.delta_head_blkno != a.delta_head_blkno {
-                    ok = false;
-                }
-            }
-            let mut seen = 0u32;
-            while ok && blk != INVALID_BLOCK_NUMBER {
-                let rd = unsafe { (r.read_dir)(r.ctx, blk, page.as_mut_ptr().cast()) };
-                let chk = unsafe { sift_cddir_page_check(page.as_ptr().cast()) };
-                if seen >= u32::from(a.npages) || !rd.is_null() || !chk.is_null() {
-                    ok = false;
-                    break;
-                }
-                let dh = unsafe {
-                    &*page
-                        .as_ptr()
-                        .add(SIFT_PAGE_HEADER_SIZE)
-                        .cast::<CSiftColDeltaDirHdr>()
-                };
-                hi = hi.max(dh.max_xid);
-                blk = dh.next_dir_blk;
-                seen += 1;
-            }
-        } else {
-            for _ in 0..a.npages {
-                if blk == INVALID_BLOCK_NUMBER
-                    || !unsafe { (r.read)(r.ctx, blk, page.as_mut_ptr().cast()) }.is_null()
-                    || !unsafe { sift_col_delta_page_check(page.as_ptr().cast()) }.is_null()
-                {
-                    ok = false;
-                    break;
-                }
-                let ph = unsafe {
-                    &*page
-                        .as_ptr()
-                        .add(SIFT_PAGE_HEADER_SIZE)
-                        .cast::<CSiftColDeltaPageData>()
-                };
-                hi = hi.max(ph.max_xid);
-                blk = ph.prev_blk;
+) -> Result<(), sift_host::SiftError> {
+    let ent = unsafe { &*e.cast::<CSiftPartitionEntry>() };
+    unsafe { *out_nw = 0 };
+    if (ent.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
+        unsafe { *out_ok = true };
+        return Ok(());
+    }
+    let a_raw = read_col_delta_inner(rel, unsafe { &*e.cast::<SiftPartitionEntry>() })?;
+    let a: CSiftColDeltaAnchor = unsafe {
+        core::ptr::read((&a_raw as *const sift_f2_manifest::wire::SiftColDeltaAnchor).cast())
+    };
+    if !anchor_sane(&a) {
+        unsafe { *out_ok = false };
+        return Ok(());
+    }
+    if a.delta_head_blkno == INVALID_BLOCK_NUMBER {
+        unsafe { *out_ok = true };
+        return Ok(());
+    }
+    let mut d = CdDiskReader {
+        rel,
+        part_id: ent.part_id as u32,
+        snap_manifest_ver: 0,
+        head_mask: ptr::null_mut(),
+    };
+    let r = unsafe { sift_col_delta_disk_reader(&mut d) };
+    let mut hi = a.max_xid;
+    let mut page = vec![0u8; BLCKSZ];
+    let mut blk = a.delta_head_blkno;
+    let mut ok = true;
+    if (a.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
+        let _guard = StructReadGuard::begin(rel)?;
+        if (ent.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
+            let mut tv: CSiftPartTailView = unsafe { zeroed() };
+            let ok_tv = part_tail_read_chain_inner(
+                rel,
+                unsafe { &*e.cast::<SiftPartitionEntry>() },
+                0,
+                0,
+                unsafe { &mut *ptr::from_mut(&mut tv).cast() },
+            )?;
+            let tv_cd: CSiftColDeltaAnchor =
+                unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
+            if !ok_tv || !tv.has_col_delta || tv_cd.delta_head_blkno != a.delta_head_blkno {
+                ok = false;
             }
         }
-        if ok {
-            unsafe { *out_nw = hi };
+        let mut seen = 0u32;
+        while ok && blk != INVALID_BLOCK_NUMBER {
+            let rd = unsafe { (r.read_dir)(r.ctx, blk, page.as_mut_ptr().cast()) };
+            let chk = unsafe { sift_cddir_page_check(page.as_ptr().cast()) };
+            if seen >= u32::from(a.npages) || !rd.is_null() || !chk.is_null() {
+                ok = false;
+                break;
+            }
+            let dh = unsafe {
+                &*page
+                    .as_ptr()
+                    .add(SIFT_PAGE_HEADER_SIZE)
+                    .cast::<CSiftColDeltaDirHdr>()
+            };
+            hi = hi.max(dh.max_xid);
+            blk = dh.next_dir_blk;
+            seen += 1;
         }
-        unsafe { *out_ok = ok };
-        Ok(())
-    })
+    } else {
+        for _ in 0..a.npages {
+            if blk == INVALID_BLOCK_NUMBER
+                || !unsafe { (r.read)(r.ctx, blk, page.as_mut_ptr().cast()) }.is_null()
+                || !unsafe { sift_col_delta_page_check(page.as_ptr().cast()) }.is_null()
+            {
+                ok = false;
+                break;
+            }
+            let ph = unsafe {
+                &*page
+                    .as_ptr()
+                    .add(SIFT_PAGE_HEADER_SIZE)
+                    .cast::<CSiftColDeltaPageData>()
+            };
+            hi = hi.max(ph.max_xid);
+            blk = ph.prev_blk;
+        }
+    }
+    if ok {
+        unsafe { *out_nw = hi };
+    }
+    unsafe { *out_ok = ok };
+    Ok(())
 }
 
 pub unsafe fn maint_step_info(cap: u64, act: *mut bool, sp: *mut bool, bytes: *mut u64) {
@@ -119,114 +116,109 @@ pub unsafe fn maint_step_info(cap: u64, act: *mut bool, sp: *mut bool, bytes: *m
 pub unsafe fn vm_fold_col_deltas_try(
     rel: *mut c_void,
     out_err: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let (oldest_xid, _) = crate::pg_leaf::vm_call_u64_b(
+) -> Result<(), sift_host::SiftError> {
+    let (oldest_xid, _) = crate::pg_leaf::vm_call_u64_b(
+        rel,
+        14,
+        0,
+        0,
+        0,
+        0,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null(),
+        ptr::null(),
+    )?;
+    let nx = unsafe { sift_f2d_read_next_fxid() };
+    let horizon = unsafe { sift_r3_vac_cutoff_allowable(nx, oldest_xid as u32) };
+    unsafe { *out_err = 0 };
+    unsafe { crate::pg_leaf::ddl::ddl_flush_all_slabs_try(rel) }?;
+    let meta = crate::pg_leaf::read_col_meta(rel)?;
+    let (entries, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
+        (Vec::new(), 0)
+    } else {
+        collect_range_inner(
             rel,
-            14,
-            0,
-            0,
-            0,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null(),
-            ptr::null(),
-        )?;
-        let nx = unsafe { sift_f2d_read_next_fxid() };
-        let horizon = unsafe { sift_r3_vac_cutoff_allowable(nx, oldest_xid as u32) };
-        unsafe { *out_err = 0 };
-        host_try(|eb| unsafe { sift_rs_tbl_f2_flush_all_slabs(rel, eb) })?;
-        let mut meta = SiftColMetaPageData::default();
-        host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut meta, eb) })?;
-        let (entries, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
-            (Vec::new(), 0)
-        } else {
-            collect_range_inner(
+            meta.partdir_root_blk,
+            meta.partdir_level as u16,
+            None,
+            None,
+            false,
+        )?
+    };
+    for e in &entries {
+        crate::pg_leaf::check_interrupts()?;
+        if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
+            continue;
+        }
+        let ep = (e as *const SiftPartitionEntry).cast::<CSiftPartitionEntry>();
+        let parts = read_parts_vec(rel, e, None, None, None, None)?.unwrap_or_default();
+        let np = parts.len() as c_int;
+        let mut gens = vec![0u64; parts.len().max(1)];
+        let mut ngens: c_int = 0;
+        unsafe { crate::pg_leaf::cd_fold::cd_phase_visit(2) };
+        host_try(|eb| unsafe {
+            sift_rs_col_delta_fold_gens(
                 rel,
-                meta.partdir_root_blk,
-                meta.partdir_level as u16,
-                None,
-                None,
-                false,
-            )?
-        };
-        for e in &entries {
-            host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
-            if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
-                continue;
-            }
-            let ep = (e as *const SiftPartitionEntry).cast::<CSiftPartitionEntry>();
-            let parts = read_parts_vec(rel, e, None, None, None, None)?.unwrap_or_default();
-            let np = parts.len() as c_int;
-            let mut gens = vec![0u64; parts.len().max(1)];
-            let mut ngens: c_int = 0;
-            unsafe { crate::pg_leaf::cd_fold::cd_phase_visit(2) };
+                ep.cast(),
+                parts.as_ptr().cast(),
+                np,
+                horizon,
+                true,
+                gens.as_mut_ptr(),
+                0,
+                &mut ngens,
+                eb,
+            )
+        })?;
+        if ngens > 0 {
+            let store = store_open_impl(rel)?;
+            let mut left = u64::MAX;
             host_try(|eb| unsafe {
-                sift_rs_col_delta_fold_gens(
+                sift_r3_vac_compact_chunks_try(
                     rel,
+                    store.cast(),
                     ep.cast(),
                     parts.as_ptr().cast(),
                     np,
+                    gens.as_ptr(),
+                    ngens,
+                    false,
                     horizon,
-                    true,
-                    gens.as_mut_ptr(),
-                    0,
-                    &mut ngens,
+                    &mut left,
                     eb,
                 )
             })?;
-            if ngens > 0 {
-                let store = store_open_impl(rel)?;
-                let mut left = u64::MAX;
-                host_try(|eb| unsafe {
-                    sift_r3_vac_compact_chunks_try(
-                        rel,
-                        store.cast(),
-                        ep.cast(),
-                        parts.as_ptr().cast(),
-                        np,
-                        gens.as_ptr(),
-                        ngens,
-                        false,
-                        horizon,
-                        &mut left,
-                        eb,
-                    )
-                })?;
-            }
-            let mut gc_out: CSiftColDeltaGc = unsafe { zeroed() };
-            host_try(|eb| unsafe {
-                sift_rs_col_delta_gc(rel, e.part_id, e.key_lo.as_ptr(), horizon, &mut gc_out, eb)
-            })?;
-            let remote = parts
-                .iter()
-                .any(|p| (p.ext_flags & SIFT_PART_EXT_REMOTE) != 0);
-            let mut fresh: CSiftPartitionEntry = unsafe { zeroed() };
-            host_try(|eb| unsafe {
-                sift_rs_col_delta_fresh_entry(
-                    rel,
-                    e.part_id,
-                    e.key_lo.as_ptr(),
-                    (&mut fresh as *mut CSiftPartitionEntry).cast(),
-                    eb,
-                )
-            })?;
-            let mut tv: CSiftPartTailView = unsafe { zeroed() };
-            part_tail_read_inner(
-                rel,
-                unsafe { &*(&fresh as *const CSiftPartitionEntry).cast::<SiftPartitionEntry>() },
-                unsafe { &mut *ptr::from_mut(&mut tv).cast() },
-            )?;
-            if tv.has_col_delta {
-                unsafe { *out_err = if remote { 2 } else { 1 } };
-                break;
-            }
-            host_try(|eb| unsafe { sift_r3_l0_pace_pay_try(eb) })?;
         }
-        Ok(())
-    })
+        let mut gc_out: CSiftColDeltaGc = unsafe { zeroed() };
+        host_try(|eb| unsafe {
+            sift_rs_col_delta_gc(rel, e.part_id, e.key_lo.as_ptr(), horizon, &mut gc_out, eb)
+        })?;
+        let remote = parts
+            .iter()
+            .any(|p| (p.ext_flags & SIFT_PART_EXT_REMOTE) != 0);
+        let mut fresh: CSiftPartitionEntry = unsafe { zeroed() };
+        unsafe {
+            sift_rs_col_delta_fresh_entry(
+                rel,
+                e.part_id,
+                e.key_lo.as_ptr(),
+                (&mut fresh as *mut CSiftPartitionEntry).cast(),
+            )
+        }?;
+        let mut tv: CSiftPartTailView = unsafe { zeroed() };
+        part_tail_read_inner(
+            rel,
+            unsafe { &*(&fresh as *const CSiftPartitionEntry).cast::<SiftPartitionEntry>() },
+            unsafe { &mut *ptr::from_mut(&mut tv).cast() },
+        )?;
+        if tv.has_col_delta {
+            unsafe { *out_err = if remote { 2 } else { 1 } };
+            break;
+        }
+        host_try(|eb| unsafe { sift_r3_l0_pace_pay_try(eb) })?;
+    }
+    Ok(())
 }
 
 /* ---- VM Sweep Host Context & IO (replaces sift_r3_vm_io_try) ---- */
@@ -278,16 +270,7 @@ pub unsafe fn vm_io_try(
                 c.cur_pd.clear();
             }
             3 => {
-                let mut flags = 0u8;
-                unsafe {
-                    sift_f2_pg_rel_info(
-                        rel,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        &mut flags,
-                    )
-                };
+                let flags = crate::pg_leaf::rel_flags(rel);
                 io.b0 = unsafe { sift_tbl_vm_active(rel) };
                 io.b1 = (flags & ((1 << 0) | (1 << 1))) != 0;
                 io.b2 = (flags & (1 << 2)) != 0;
@@ -296,18 +279,8 @@ pub unsafe fn vm_io_try(
             }
             4 => {
                 let out = unsafe { &mut *io.p0.cast::<CVmMetaSnap>() };
-                let mut m = SiftColMetaPageData::default();
-                host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut m, eb) })?;
-                let mut cloc = CRelFileLocator::default();
-                unsafe {
-                    sift_f2_pg_rel_info(
-                        rel,
-                        &mut cloc,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    )
-                };
+                let m = crate::pg_leaf::read_col_meta(rel)?;
+                let cloc = crate::pg_leaf::file_locator(rel);
                 let sloc = to_shm_loc(cloc);
                 out.next_vblock = m.next_vblock;
                 out.ro_compat_flags = m.common.ro_compat_flags;
@@ -319,23 +292,14 @@ pub unsafe fn vm_io_try(
                 }
             }
             5 => {
-                let mut cloc = CRelFileLocator::default();
-                unsafe {
-                    sift_f2_pg_rel_info(
-                        rel,
-                        &mut cloc,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    )
-                };
+                let cloc = crate::pg_leaf::file_locator(rel);
                 let sloc = to_shm_loc(cloc);
                 match io.i0 {
                     1 => {
                         let _ = unsafe { sift_ttl_rearm_rocompat(rel) };
                     }
                     2 => io.b = unsafe { sift_tbl_vm_recycle_gen(rel) },
-                    3 => host_try(|eb| unsafe {
+                    3 => unsafe {
                         vm_store_try(
                             rel,
                             false,
@@ -346,9 +310,8 @@ pub unsafe fn vm_io_try(
                             1u32 << 4,
                             0,
                             sift_rs_vm_counts_stored,
-                            eb,
                         )
-                    })?,
+                    }?,
                     4 => unsafe { sift_tbl_vm_recycle_drain_runs(rel) },
                     5 => {
                         let mut fl = 0u64;
@@ -388,8 +351,7 @@ pub unsafe fn vm_io_try(
                 if c.store.is_null() {
                     c.store = store_open_impl(c.rel)?;
                 }
-                let mut meta = SiftColMetaPageData::default();
-                host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(c.rel, &mut meta, eb) })?;
+                let meta = crate::pg_leaf::read_col_meta(c.rel)?;
                 c.entries.clear();
                 if meta.partdir_root_blk != INVALID_BLOCK_NUMBER {
                     let (raw, _) = collect_range_inner(
@@ -467,9 +429,9 @@ pub unsafe fn vm_io_try(
                     let mut nw = 0u64;
                     let mut cd_ok = false;
                     out.has_col_delta = tv.has_col_delta;
-                    host_try(|eb| unsafe {
-                        vm_cd_newest_try(c.rel, ptr::from_ref(&cur).cast(), &mut nw, &mut cd_ok, eb)
-                    })?;
+                    unsafe {
+                        vm_cd_newest_try(c.rel, ptr::from_ref(&cur).cast(), &mut nw, &mut cd_ok)
+                    }?;
                     out.col_delta_ok = cd_ok;
                     out.col_delta_newest = nw;
                     out.part_desc_bytes = size_of::<CSiftPartDesc>() * parts.len();
@@ -701,16 +663,7 @@ pub unsafe fn vm_io_try(
             }
             12 => {
                 let changes = io.cp0.cast::<u64>();
-                let mut cloc = CRelFileLocator::default();
-                unsafe {
-                    sift_f2_pg_rel_info(
-                        rel,
-                        &mut cloc,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    )
-                };
+                let cloc = crate::pg_leaf::file_locator(rel);
                 let sloc = to_shm_loc(cloc);
                 let mut lkd = 0u32;
                 for i in 0..SIFT_VM_LOCK_SLOTS as u32 {
@@ -862,7 +815,7 @@ pub unsafe fn vm_io_try(
                     io.u0 = packed as u32;
                     io.u1 = (packed >> 32) as u32;
                 }
-                3 => host_try(|eb| unsafe {
+                3 => unsafe {
                     vm_store_try(
                         rel,
                         io.b0,
@@ -873,9 +826,8 @@ pub unsafe fn vm_io_try(
                         io.u2,
                         io.u3,
                         sift_rs_vm_counts_stored,
-                        eb,
                     )
-                })?,
+                }?,
                 _ => {}
             },
             16 => {

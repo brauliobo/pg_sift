@@ -10,8 +10,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
 use crate::cd::xlog::CSiftColDeltaAnchor;
-use crate::common::err_from_buf;
-use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_MVCC};
+use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_MVCC, err_from_buf};
 use crate::ffi_guard;
 use sift_pg_base::guard::host_try;
 
@@ -101,15 +100,11 @@ pub struct SiftColDeltaScanRs {
 }
 
 use crate::pg_leaf::cd_exec::{
-    cdp_inc_v2_neg as sift_r3_cds_inc_v2_neg,
-    cds_alloc_holders_try as sift_r3_cds_alloc_holders_try,
-    cds_attach_gb_try as sift_r3_cds_attach_gb_try,
-    cds_entry_pin_info as sift_r3_cds_entry_pin_info,
-    cds_gate_scan_view as sift_r3_cds_gate_scan_view, cds_gb_pin_gran as sift_r3_cds_gb_pin_gran,
-    cds_gran_changes as sift_r3_cds_gran_changes, cds_load_map_try as sift_r3_cds_load_map_try,
+    cdp_inc_v2_neg, cds_alloc_holders_try, cds_attach_gb_try, cds_entry_pin_info,
+    cds_gate_scan_view, cds_gb_pin_gran, cds_gran_changes, cds_load_map_try,
     cds_map_key_now_try as sift_r3_cds_map_key_now_try,
-    cds_point_read_try as sift_r3_cds_point_read_try, cds_set_par_tail as sift_r3_cds_set_par_tail,
-    cds_view_tail as sift_r3_cds_view_tail, cds_vis_info as sift_r3_cds_vis_info,
+    cds_point_read_try as sift_r3_cds_point_read_try, cds_set_par_tail, cds_view_tail,
+    cds_vis_info,
 };
 
 const _: () = {
@@ -152,44 +147,39 @@ pub unsafe fn sift_rs_col_delta_scan_begin(
     cx: *mut c_void,
     point_lookup: bool,
     out: *mut *mut SiftColDeltaScanRs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let ds_box = Box::new(SiftColDeltaScanRs {
-            rel,
-            vis,
-            cx,
-            view: ptr::null(),
-            par_view_holder: ptr::null_mut(),
-            point_tail_holder: ptr::null_mut(),
-            point_lookup,
-            attnum_bloom: 0,
-            cur_key: None,
-            parts: HashMap::new(),
-            lru: VecDeque::new(),
-            bytes: 0,
-        });
-        let raw = Box::into_raw(ds_box);
-        let mut par_h: *mut c_void = ptr::null_mut();
-        let mut pt_h: *mut c_void = ptr::null_mut();
-        let mut eb = SiftErrBuf::zeroed();
-        // SAFETY: allocates PG-side scratch structs in `cx` and registers `sift_rs_col_delta_scan_release`.
-        let st = unsafe {
-            sift_r3_cds_alloc_holders_try(cx, raw.cast(), &mut par_h, &mut pt_h, &mut eb)
-        };
-        if st != SiftStatus::Ok {
-            // SAFETY: frees `raw` on failure before callback registered.
-            drop(unsafe { Box::from_raw(raw) });
-            return Err(err_from_buf(st, &eb));
-        }
-        // SAFETY: `raw` is freshly allocated and non-null.
-        unsafe {
-            (*raw).par_view_holder = par_h;
-            (*raw).point_tail_holder = pt_h;
-            *out = raw;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let ds_box = Box::new(SiftColDeltaScanRs {
+        rel,
+        vis,
+        cx,
+        view: ptr::null(),
+        par_view_holder: ptr::null_mut(),
+        point_tail_holder: ptr::null_mut(),
+        point_lookup,
+        attnum_bloom: 0,
+        cur_key: None,
+        parts: HashMap::new(),
+        lru: VecDeque::new(),
+        bytes: 0,
+    });
+    let raw = Box::into_raw(ds_box);
+    let mut par_h: *mut c_void = ptr::null_mut();
+    let mut pt_h: *mut c_void = ptr::null_mut();
+    let mut eb = SiftErrBuf::zeroed();
+    // SAFETY: allocates PG-side scratch structs in `cx` and registers `sift_rs_col_delta_scan_release`.
+    let st = unsafe { cds_alloc_holders_try(cx, raw.cast(), &mut par_h, &mut pt_h, &mut eb) };
+    if st != SiftStatus::Ok {
+        // SAFETY: frees `raw` on failure before callback registered.
+        drop(unsafe { Box::from_raw(raw) });
+        return Err(err_from_buf(st, &eb));
+    }
+    // SAFETY: `raw` is freshly allocated and non-null.
+    unsafe {
+        (*raw).par_view_holder = par_h;
+        (*raw).point_tail_holder = pt_h;
+        *out = raw;
+    }
+    Ok(())
 }
 
 /// Resets validity of cached scan parts.
@@ -222,7 +212,7 @@ pub unsafe extern "C" fn sift_col_delta_scan_set_view(
         if s.view != view {
             s.view = view;
             // SAFETY: triggers test gate if configured.
-            sift_r3_cds_gate_scan_view();
+            cds_gate_scan_view();
         }
     }
     view
@@ -244,7 +234,7 @@ pub unsafe fn sift_col_delta_scan_set_tail(
     // SAFETY: copies entry/tv into `par_view_holder` and returns pointer to `SiftPlanSnapshot`.
     unsafe {
         let s = &mut *ds;
-        s.view = sift_r3_cds_set_par_tail(s.par_view_holder, e, tv, manifest_ver);
+        s.view = cds_set_par_tail(s.par_view_holder, e, tv, manifest_ver);
     }
 }
 
@@ -258,7 +248,7 @@ pub unsafe fn sift_col_delta_scan_set_attnums(ds: *mut SiftColDeltaScanRs, attnu
     let mut snap_type = 0;
     let mut serializable = false;
     // SAFETY: reads visibility flags.
-    unsafe { sift_r3_cds_vis_info(s.vis, &mut snap_type, &mut serializable) };
+    unsafe { cds_vis_info(s.vis, &mut snap_type, &mut serializable) };
     s.attnum_bloom = if serializable { 0 } else { attnum_bloom | 1 };
     let parts = core::mem::take(&mut s.parts);
     let _ = core::mem::take(&mut s.lru);
@@ -298,7 +288,7 @@ fn scan_granule_impl(
     let mut snap_type = 0;
     let mut serializable = false;
     // SAFETY: reads visibility flags.
-    unsafe { sift_r3_cds_vis_info(s.vis, &mut snap_type, &mut serializable) };
+    unsafe { cds_vis_info(s.vis, &mut snap_type, &mut serializable) };
     let mutable_snap = s.point_lookup && snap_type != SNAPSHOT_MVCC;
 
     let mut part_id = 0u64;
@@ -309,7 +299,7 @@ fn scan_granule_impl(
     let mut tv_cov_clean = false;
     // SAFETY: reads entry/pin/tv fields.
     unsafe {
-        sift_r3_cds_entry_pin_info(
+        cds_entry_pin_info(
             entry,
             pin,
             tv,
@@ -333,7 +323,7 @@ fn scan_granule_impl(
     }
     if tv_cov_clean {
         // SAFETY: increments v2 negative hit counter.
-        sift_r3_cds_inc_v2_neg();
+        cdp_inc_v2_neg();
         s.cur_key = None;
         return Ok(ptr::null());
     }
@@ -399,8 +389,8 @@ fn scan_granule_impl(
             let mut settled = false;
             let mut from_cache = false;
             // SAFETY: loads map via mapcache or pruned chain read inside `SIFT_HOST_TRY`.
-            host_try(|eb| unsafe {
-                sift_r3_cds_load_map_try(
+            unsafe {
+                cds_load_map_try(
                     s.rel,
                     s.cx,
                     s.vis,
@@ -417,9 +407,8 @@ fn scan_granule_impl(
                     &mut mbytes,
                     &mut settled,
                     &mut from_cache,
-                    eb,
                 )
-            })?;
+            }?;
             if from_cache && settled && !point {
                 now.one_granule = false;
                 now.granule = 0;
@@ -468,7 +457,7 @@ fn scan_granule_impl(
     s.cur_key = Some(id);
     let pm = s.parts[&id].map;
     // SAFETY: returns granule map pointer (or null).
-    Ok(unsafe { sift_r3_cds_gran_changes(pm, granule_id) })
+    Ok(unsafe { cds_gran_changes(pm, granule_id) })
 }
 
 /// Entrypoint for `sift_col_delta_scan_granule` (and helper for `scan_point`).
@@ -505,19 +494,16 @@ pub unsafe fn sift_rs_col_delta_scan_granule(
     pin: *const c_void,
     granule_id: u32,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ds` is valid.
-        let s = unsafe { &mut *ds };
-        let mut ver = 0u64;
-        // SAFETY: looks up tail view from `s.view`.
-        let tv = unsafe { sift_r3_cds_view_tail(s.view, entry, &mut ver) };
-        let gm = scan_granule_impl(s, entry, pin, granule_id, tv, ver)?;
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = gm };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ds` is valid.
+    let s = unsafe { &mut *ds };
+    let mut ver = 0u64;
+    // SAFETY: looks up tail view from `s.view`.
+    let tv = unsafe { cds_view_tail(s.view, entry, &mut ver) };
+    let gm = scan_granule_impl(s, entry, pin, granule_id, tv, ver)?;
+    // SAFETY: caller provides writable `out`.
+    unsafe { *out = gm };
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_scan_point`.
@@ -531,29 +517,26 @@ pub unsafe fn sift_rs_col_delta_scan_point(
     manifest_ver: u64,
     map_out: *mut *const c_void,
     current_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ds` is valid.
-        let s = unsafe { &mut *ds };
-        s.cur_key = None;
-        // SAFETY: executes point tail read under `SiftStructRead` inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe {
-            sift_r3_cds_point_read_try(
-                s.rel,
-                s.vis,
-                s.point_tail_holder,
-                entry,
-                gb,
-                manifest_ver,
-                ds.cast(),
-                map_out,
-                current_out,
-                eb,
-            )
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ds` is valid.
+    let s = unsafe { &mut *ds };
+    s.cur_key = None;
+    // SAFETY: executes point tail read under `SiftStructRead` inside `SIFT_HOST_TRY`.
+    host_try(|eb| unsafe {
+        sift_r3_cds_point_read_try(
+            s.rel,
+            s.vis,
+            s.point_tail_holder,
+            entry,
+            gb,
+            manifest_ver,
+            ds.cast(),
+            map_out,
+            current_out,
+            eb,
+        )
+    })?;
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_scan_attach`.
@@ -564,29 +547,26 @@ pub unsafe fn sift_rs_col_delta_scan_attach(
     ds: *mut SiftColDeltaScanRs,
     entry: *const c_void,
     gb: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `ds` is valid.
-        let s = unsafe { &mut *ds };
-        let mut pin: *const c_void = ptr::null();
-        let mut gran = 0u32;
-        // SAFETY: reads `gb->pin` and `gb->granule_id`.
-        unsafe { sift_r3_cds_gb_pin_gran(gb, &mut pin, &mut gran) };
-        let mut ver = 0u64;
-        // SAFETY: looks up tail view.
-        let tv = unsafe { sift_r3_cds_view_tail(s.view, entry, &mut ver) };
-        let gm = scan_granule_impl(s, entry, pin, gran, tv, ver)?;
-        if gm.is_null() {
-            return Ok(());
-        }
-        // SAFETY: `s.cur_key` was just set by `scan_granule_impl`.
-        let pm = s
-            .cur_key
-            .and_then(|k| s.parts.get(&k))
-            .map_or(ptr::null_mut(), |sp| sp.map);
-        // SAFETY: holds part map in `gb->cx` and sets patch callback inside `SIFT_HOST_TRY`.
-        host_try(|eb| unsafe { sift_r3_cds_attach_gb_try(gb, pm, gm, eb) })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `ds` is valid.
+    let s = unsafe { &mut *ds };
+    let mut pin: *const c_void = ptr::null();
+    let mut gran = 0u32;
+    // SAFETY: reads `gb->pin` and `gb->granule_id`.
+    unsafe { cds_gb_pin_gran(gb, &mut pin, &mut gran) };
+    let mut ver = 0u64;
+    // SAFETY: looks up tail view.
+    let tv = unsafe { cds_view_tail(s.view, entry, &mut ver) };
+    let gm = scan_granule_impl(s, entry, pin, gran, tv, ver)?;
+    if gm.is_null() {
+        return Ok(());
+    }
+    // SAFETY: `s.cur_key` was just set by `scan_granule_impl`.
+    let pm = s
+        .cur_key
+        .and_then(|k| s.parts.get(&k))
+        .map_or(ptr::null_mut(), |sp| sp.map);
+    // SAFETY: holds part map in `gb->cx` and sets patch callback inside `SIFT_HOST_TRY`.
+    unsafe { cds_attach_gb_try(gb, pm, gm) }?;
+    Ok(())
 }

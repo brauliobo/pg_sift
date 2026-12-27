@@ -1,39 +1,27 @@
+use crate::am::relation_access::attribute_info;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use crate::host::types::CColKeys;
+use crate::am::index_options::{CSiftColIndexMeta, CSiftColRel};
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, cm_col_ops, cm_op, cm_q, cm_rel_info, sift_cpg_index_close,
+    sift_cpg_index_open, sift_cpg_mcxt_create, sift_r3_raise_err_try,
+};
+use crate::host::table::{
+    sift_rs_col_build_rel, sift_rs_col_eq_pred, sift_rs_col_handed_sel, sift_rs_col_key_preds,
+    sift_rs_col_key_value, sift_rs_col_oid_format, sift_rs_col_or_consts,
+    sift_rs_col_plan_cache_memo, sift_rs_col_plan_end, sift_rs_col_plan_rel, sift_rs_col_rekey,
+    sift_rs_conn_parents, sift_rs_conn_route_serving, sift_rs_jrnl_changed,
+    sift_rs_jrnl_covers_rows, sift_rs_jrnl_inserted_rows, sift_rs_jrnl_on, sift_rs_jrnl_take,
+    sift_rs_jrnl_unchanged, sift_rs_jrnl_vouches, sift_rs_scope_journal_read_stamp,
+};
+use crate::host::types::{CColKeys, CSiftConnParent, CSiftConnSpec, CSiftConnSpecs};
 use crate::pg_prim::CpgCall;
 use crate::scope::journal::SiftConnStampC;
-use crate::{am::index_options::CSiftColIndexMeta, am::index_options::CSiftColRel};
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::cm_col_ops,
-    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_index_close, am::relation_access::sift_cpg_index_open,
-    am::relation_access::sift_cpg_mcxt_create, am::relation_access::sift_r3_raise_err_try,
-};
-use crate::{
-    host::table::sift_rs_col_build_rel, host::table::sift_rs_col_oid_format,
-    host::table::sift_rs_col_plan_cache_memo, host::table::sift_rs_col_plan_end,
-    host::table::sift_rs_col_plan_rel, host::table::sift_rs_col_rekey,
-};
-use crate::{
-    host::table::sift_rs_col_eq_pred, host::table::sift_rs_col_handed_sel,
-    host::table::sift_rs_col_key_preds, host::table::sift_rs_col_key_value,
-    host::table::sift_rs_col_or_consts,
-};
-use crate::{
-    host::table::sift_rs_conn_parents, host::table::sift_rs_conn_route_serving,
-    host::table::sift_rs_jrnl_changed, host::table::sift_rs_jrnl_covers_rows,
-    host::table::sift_rs_jrnl_inserted_rows, host::table::sift_rs_jrnl_on,
-    host::table::sift_rs_jrnl_take, host::table::sift_rs_jrnl_unchanged,
-    host::table::sift_rs_jrnl_vouches, host::table::sift_rs_scope_journal_read_stamp,
-    host::types::CSiftConnParent, host::types::CSiftConnSpec, host::types::CSiftConnSpecs,
-};
 use crate::{pg_rs_call, pg_rs_call_out};
 use sift_abi::SiftStatus;
-use sift_pg_core::{
-    abi::SiftColDef, sys::root::col::abi::SiftColPred, sys::root::col::abi::SiftColValue,
-};
+use sift_pg_core::abi::SiftColDef;
+use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValue};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_am_oid() -> u32 {
@@ -45,7 +33,7 @@ pub unsafe extern "C" fn sift_col_am_oid() -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_is_index(idx: *mut c_void) -> bool {
     let info = unsafe { cm_rel_info(idx) };
-    info.u[0] as u32 == info.u[2] as u32
+    info.is_col
 }
 
 #[unsafe(no_mangle)]
@@ -61,7 +49,7 @@ pub unsafe extern "C" fn sift_col_is_index_oid(oid: u32) -> bool {
                 return st;
             }
             let rinfo = cm_rel_info(oc.p[1]);
-            *out = rinfo.u[0] != rinfo.u[4] && rinfo.u[0] == rinfo.u[2];
+            *out = rinfo.am != rinfo.sift_am && rinfo.is_col;
             oc.b[0] = true;
             oc.p[0] = oc.p[1];
             cm_op(16, &mut oc, eb)
@@ -72,12 +60,12 @@ pub unsafe extern "C" fn sift_col_is_index_oid(oid: u32) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_rel(idx: *mut c_void) -> *mut c_void {
     let info = unsafe { cm_rel_info(idx) };
-    if !info.p[3].is_null() {
-        return info.p[3];
+    if !info.cache.is_null() {
+        return info.cache;
     }
     let r = unsafe {
         pg_rs_call_out(idx, ptr::null_mut(), |out, eb| {
-            sift_rs_col_build_rel(idx, info.p[5].cast(), out, eb)
+            sift_rs_col_build_rel(idx, info.index_context, out, eb)
         })
     };
     let mut sc = CpgCall::default();
@@ -89,14 +77,14 @@ pub unsafe extern "C" fn sift_col_rel(idx: *mut c_void) -> *mut c_void {
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_rel_built(idx: *mut c_void) -> *const c_void {
-    unsafe { cm_rel_info(idx) }.p[3]
+    unsafe { cm_rel_info(idx) }.cache
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_ops(idx: *mut c_void) -> *const c_void {
     let info = unsafe { cm_rel_info(idx) };
-    if !info.p[3].is_null() {
-        return unsafe { *(info.p[3].cast::<*const c_void>()) };
+    if !info.cache.is_null() {
+        return unsafe { *(info.cache.cast::<*const c_void>()) };
     }
     unsafe {
         pg_rs_call_out(idx, ptr::null(), |out, eb| match cm_col_ops(idx, eb) {
@@ -146,9 +134,9 @@ pub unsafe extern "C" fn sift_col_index_stale(oid: u32) -> bool {
             crate::try_status!(sift_cpg_index_open(oid, ACCESS_SHARE_LOCK, &mut idx, eb));
             if sift_col_is_index(idx) {
                 let info = cm_rel_info(idx);
-                let mut rel = info.p[3];
+                let mut rel = info.cache;
                 if rel.is_null() {
-                    let st = sift_rs_col_build_rel(idx, info.p[5].cast(), &mut rel, eb);
+                    let st = sift_rs_col_build_rel(idx, info.index_context, &mut rel, eb);
                     if st != SiftStatus::Ok {
                         sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
                         return st;
@@ -272,7 +260,7 @@ pub unsafe extern "C" fn sift_col_index_defs(idx: *mut c_void) -> *const CSiftCo
     pq.p[0] = idx;
     pq.i[0] = -1;
     unsafe { cm_q(21, &mut pq) };
-    r.meta.valid = info.b[1] && info.b[2];
+    r.meta.valid = info.valid && info.ready_and_live;
     r.meta.partial = pq.b[0];
     &r.meta
 }
@@ -287,17 +275,14 @@ pub unsafe extern "C" fn sift_col_leaf_name(
         return d.path;
     }
     let info = unsafe { cm_rel_info(idx) };
-    let mut aq = CpgCall::default();
-    aq.p[0] = info.p[1];
-    aq.i[0] = d.attno as i64;
-    unsafe { cm_q(20, &mut aq) };
-    aq.p[2].cast()
+    let aq = unsafe { attribute_info(info.desc, d.attno) };
+    aq.name
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_att_expr(idx: *mut c_void, attno: c_int) -> *mut c_void {
     let info = unsafe { cm_rel_info(idx) };
-    let indkeys = info.p[2].cast::<i16>();
+    let indkeys = info.keys;
     let ha = unsafe { *indkeys.add((attno - 1) as usize) };
     #[cfg(feature = "testing")]
     unsafe {
@@ -306,15 +291,12 @@ pub unsafe extern "C" fn sift_col_att_expr(idx: *mut c_void, attno: c_int) -> *m
     let mut c = CpgCall::default();
     c.i[0] = 14;
     if ha != 0 {
-        let mut aq = CpgCall::default();
-        aq.p[0] = info.p[1];
-        aq.i[0] = attno as i64;
-        unsafe { cm_q(20, &mut aq) };
+        let aq = unsafe { attribute_info(info.desc, attno as i16) };
         c.b[0] = true;
         c.i[1] = ha as i64;
-        c.u[0] = aq.u[0];
-        c.i[2] = aq.i[2];
-        c.u[1] = aq.u[1];
+        c.u[0] = u64::from(aq.type_oid);
+        c.i[2] = i64::from(aq.typmod);
+        c.u[1] = u64::from(aq.collation);
     } else {
         let mut k = 0i64;
         for i in 0..(attno - 1) as usize {

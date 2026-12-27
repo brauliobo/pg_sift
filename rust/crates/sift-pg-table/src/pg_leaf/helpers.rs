@@ -11,19 +11,15 @@ use sift_shm::RelFileLocator;
 use crate::common::INVALID_BLOCK_NUMBER;
 use crate::f2::dml::sift_rs_tbl_f2_tid_next;
 use crate::f2::gcache_fb::sift_rs_f2_locate_cached_read;
-use crate::host::sift_r3_del_manifest_find_entry_try;
-use crate::host::{sift_rs_dsm_find_build, sift_rs_dsm_try};
-use crate::types::CSiftF2Loc;
-use crate::types::CSiftPartitionEntry;
-use crate::types::sift_host_mcxt_register_cb;
+use crate::host::{sift_r3_del_manifest_find_entry_try, sift_rs_dsm_find_build, sift_rs_dsm_try};
+use crate::types::{CSiftF2Loc, CSiftPartitionEntry, sift_host_mcxt_register_cb};
 use sift_pg_base::c_host::sift_host_alloc;
 use sift_pg_base::guard::host_try;
 
 use crate::host::dsm_host_code_id as sift_dsm_host_code_id;
 
 use super::{
-    CSiftF2PgIo, cd_op, d_op, sift_f2_pg_gc_op_try, sift_f2_pg_rel_info, sift_f2_pg_ser_op_try,
-    sift_f2_pg_vm_op_try,
+    CSiftF2PgIo, cd_op, d_op, sift_f2_pg_rel_info, sift_f2_pg_ser_op_try, sift_f2_pg_vm_op_try,
 };
 
 #[repr(C)]
@@ -34,7 +30,7 @@ pub struct CItemPtr {
     pub ip_posid: u16,
 }
 
-pub fn rel_locator(rel: *mut c_void) -> RelFileLocator {
+pub(crate) fn file_locator(rel: *mut c_void) -> CRelFileLocator {
     let mut loc = CRelFileLocator::default();
     unsafe {
         sift_f2_pg_rel_info(
@@ -45,6 +41,11 @@ pub fn rel_locator(rel: *mut c_void) -> RelFileLocator {
             ptr::null_mut(),
         );
     }
+    loc
+}
+
+pub fn rel_locator(rel: *mut c_void) -> RelFileLocator {
+    let loc = file_locator(rel);
     RelFileLocator {
         spc_oid: loc.spc_oid,
         db_oid: loc.db_oid,
@@ -66,7 +67,7 @@ pub fn rel_id(rel: *mut c_void) -> u32 {
     rid
 }
 
-pub fn rel_is_index(rel: *mut c_void) -> bool {
+pub(crate) fn rel_flags(rel: *mut c_void) -> u8 {
     let mut flags = 0u8;
     unsafe {
         sift_f2_pg_rel_info(
@@ -77,7 +78,11 @@ pub fn rel_is_index(rel: *mut c_void) -> bool {
             &mut flags,
         );
     }
-    (flags & (1 << 4)) != 0
+    flags
+}
+
+pub fn rel_is_index(rel: *mut c_void) -> bool {
+    (rel_flags(rel) & (1 << 4)) != 0
 }
 
 pub fn register_mcxt_drop_box<T>(
@@ -94,26 +99,6 @@ pub fn register_mcxt_drop_box<T>(
         return Err(crate::guard::err_from_buf(st, &ceb));
     }
     Ok(raw)
-}
-
-pub fn alloc_mcxt_small(parent: *mut c_void, name: &CStr) -> Result<*mut c_void, SiftError> {
-    let mut out: *mut c_void = ptr::null_mut();
-    host_try(|eb| unsafe {
-        sift_f2_pg_gc_op_try(
-            11,
-            ptr::null_mut(),
-            parent,
-            name.as_ptr().cast_mut().cast(),
-            0,
-            0,
-            ptr::from_mut(&mut out).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            eb,
-        )
-    })?;
-    Ok(out)
 }
 
 pub fn copy_bytes_in_cx(
@@ -176,7 +161,7 @@ pub fn tid_next_packed(
     store_p: *mut c_void,
 ) -> Result<(u64, CItemPtr), SiftError> {
     let mut nip = CItemPtr::default();
-    host_try(|eb| unsafe {
+    unsafe {
         sift_rs_tbl_f2_tid_next(
             rel,
             rid,
@@ -185,9 +170,8 @@ pub fn tid_next_packed(
             vm_rmgr,
             store_p,
             ptr::from_mut(&mut nip).cast(),
-            eb,
         )
-    })?;
+    }?;
     let pk = ((u64::from(nip.bi_hi) << 16 | u64::from(nip.bi_lo)) << 16) | u64::from(nip.ip_posid);
     Ok((pk, nip))
 }

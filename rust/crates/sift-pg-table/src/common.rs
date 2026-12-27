@@ -790,3 +790,13 @@ pub use sift_pg_base::pg::externs::sift_f2_invalidator_register;
 #[cfg(feature = "host-pg")]
 #[allow(unused_imports)]
 pub use sift_pg_base::pg::externs::sift_pg_xid_precedes;
+
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn tbl_pg_out<T>(
+    rel: *mut c_void,
+    mut out: T,
+    f: impl FnOnce(&mut T) -> Result<(), SiftError>,
+) -> T {
+    unsafe { tbl_pg_void(rel, || f(&mut out)) };
+    out
+}

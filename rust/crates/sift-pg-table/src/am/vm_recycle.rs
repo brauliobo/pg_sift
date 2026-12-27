@@ -15,8 +15,7 @@ pub use sift_table_f2::vm::state::VmClearRange as CSiftVmClearRange;
 
 use crate::am::vm_clear_orphan::sift_tbl_vm_clear_ranges;
 use crate::common::INVALID_BLOCK_NUMBER;
-use crate::host::sift_rs_shm_tid_lease_floor;
-use crate::host::sift_tbl_vm_active;
+use crate::host::{sift_rs_shm_tid_lease_floor, sift_tbl_vm_active};
 use sift_pg_base::guard::opt_slice;
 
 thread_local! {
@@ -24,11 +23,8 @@ thread_local! {
 }
 
 use crate::pg_leaf::vm::{
-    vmr_attach as sift_pg_vmr_attach, vmr_delete as sift_pg_vmr_delete,
-    vmr_delete_db as sift_pg_vmr_delete_db, vmr_lookup_copy as sift_pg_vmr_lookup_copy,
-    vmr_mutate as sift_pg_vmr_mutate, vmr_register_exit as sift_pg_vmr_register_exit,
-    vmr_register_invalidators as sift_pg_vmr_register_invalidators,
-    vmr_rel_loc_temp as sift_pg_vmr_rel_loc_temp,
+    vmr_attach, vmr_delete, vmr_delete_db, vmr_lookup_copy, vmr_mutate, vmr_register_exit,
+    vmr_register_invalidators, vmr_rel_loc_temp,
 };
 
 /* ---- Plain Rust helpers (also used by `tests/flip4_table_f2_ffi.rs`) ---- */
@@ -230,12 +226,12 @@ pub unsafe fn sift_tbl_vm_recycle_pop(
     }
     let mut loc = RelFileLocator::default();
     // SAFETY: reads locator and temp flag.
-    let is_temp = unsafe { sift_pg_vmr_rel_loc_temp(rel, &mut loc) };
-    if want == 0 || is_temp || !unsafe { sift_pg_vmr_attach(false) } {
+    let is_temp = unsafe { vmr_rel_loc_temp(rel, &mut loc) };
+    if want == 0 || is_temp || !unsafe { vmr_attach(false) } {
         return INVALID_BLOCK_NUMBER;
     }
     // SAFETY: ensures exit callback is registered once.
-    unsafe { sift_pg_vmr_register_exit() };
+    unsafe { vmr_register_exit() };
     let mut arg = PopArg {
         want,
         min_want: min_want.max(1),
@@ -246,7 +242,7 @@ pub unsafe fn sift_tbl_vm_recycle_pop(
     let h = vm_recycle_hash64(loc);
     // SAFETY: mutates recycle pool under SHM dhash shard lock.
     unsafe {
-        let _ = sift_pg_vmr_mutate(&loc, h, false, pop_mutate_cb, (&raw mut arg).cast());
+        let _ = vmr_mutate(&loc, h, false, pop_mutate_cb, (&raw mut arg).cast());
     }
     if arg.out != INVALID_BLOCK_NUMBER && arg.take > 0 {
         ACTIVE_RESV.with(|c| c.borrow_mut().set(loc, arg.token));
@@ -272,11 +268,11 @@ pub unsafe fn sift_tbl_vm_recycle_confirm(loc: *const RelFileLocator, mut resv_t
     // SAFETY: `loc` is valid; clears active resv and confirms in SHM.
     unsafe {
         sift_rs_vm_resv_clear(loc, resv_token);
-        if !sift_pg_vmr_attach(false) {
+        if !vmr_attach(false) {
             return;
         }
         let h = vm_recycle_hash64(*loc);
-        let _ = sift_pg_vmr_mutate(
+        let _ = vmr_mutate(
             loc,
             h,
             false,
@@ -294,11 +290,11 @@ pub unsafe fn sift_tbl_vm_recycle_gen(rel: *mut c_void) -> u64 {
     let mut loc = RelFileLocator::default();
     // SAFETY: reads locator and SHM snapshot.
     unsafe {
-        if sift_pg_vmr_rel_loc_temp(rel, &mut loc) || !sift_pg_vmr_attach(false) {
+        if vmr_rel_loc_temp(rel, &mut loc) || !vmr_attach(false) {
             return 0;
         }
         let mut snap = core::mem::MaybeUninit::<CSiftVblkRelPool>::zeroed();
-        if !sift_pg_vmr_lookup_copy(&loc, vm_recycle_hash64(loc), snap.as_mut_ptr()) {
+        if !vmr_lookup_copy(&loc, vm_recycle_hash64(loc), snap.as_mut_ptr()) {
             return 0;
         }
         snap.assume_init().pop_gen
@@ -313,10 +309,10 @@ pub unsafe fn sift_tbl_vm_recycle_drain_runs(rel: *mut c_void) {
     let mut loc = RelFileLocator::default();
     // SAFETY: drains runs under SHM dhash shard lock.
     unsafe {
-        if sift_pg_vmr_rel_loc_temp(rel, &mut loc) || !sift_pg_vmr_attach(false) {
+        if vmr_rel_loc_temp(rel, &mut loc) || !vmr_attach(false) {
             return;
         }
-        let _ = sift_pg_vmr_mutate(
+        let _ = vmr_mutate(
             &loc,
             vm_recycle_hash64(loc),
             false,
@@ -334,11 +330,11 @@ pub unsafe fn sift_tbl_vm_recycle_resv_floor(rel: *mut c_void, floor: *mut u64) 
     let mut loc = RelFileLocator::default();
     // SAFETY: reads snapshot and clamps floor.
     unsafe {
-        if sift_pg_vmr_rel_loc_temp(rel, &mut loc) || !sift_pg_vmr_attach(false) {
+        if vmr_rel_loc_temp(rel, &mut loc) || !vmr_attach(false) {
             return;
         }
         let mut snap = core::mem::MaybeUninit::<CSiftVblkRelPool>::zeroed();
-        if sift_pg_vmr_lookup_copy(&loc, vm_recycle_hash64(loc), snap.as_mut_ptr()) {
+        if vmr_lookup_copy(&loc, vm_recycle_hash64(loc), snap.as_mut_ptr()) {
             let s = snap.assume_init();
             sift_rs_vm_recycle_resv_floor_snap(&s, floor);
         }
@@ -356,8 +352,8 @@ pub unsafe extern "C" fn sift_tbl_vm_recycle_drop_rel(loc: *const RelFileLocator
     // SAFETY: clears active resv and removes SHM dhash entry.
     unsafe {
         sift_rs_vm_resv_clear(loc, 0);
-        if sift_pg_vmr_attach(false) {
-            sift_pg_vmr_delete(loc, vm_recycle_hash64(*loc));
+        if vmr_attach(false) {
+            vmr_delete(loc, vm_recycle_hash64(*loc));
         }
     }
 }
@@ -367,8 +363,8 @@ pub extern "C" fn sift_tbl_vm_recycle_drop_db(db: u32) {
     sift_rs_vm_resv_clear_db(db);
     // SAFETY: removes all entries for `db` from SHM dhash.
     unsafe {
-        if sift_pg_vmr_attach(false) {
-            sift_pg_vmr_delete_db(db);
+        if vmr_attach(false) {
+            vmr_delete_db(db);
         }
     }
 }
@@ -377,10 +373,7 @@ pub extern "C" fn sift_tbl_vm_recycle_drop_db(db: u32) {
 pub fn sift_tbl_vm_recycle_init() {
     // SAFETY: registers manifest invalidator callbacks.
     unsafe {
-        sift_pg_vmr_register_invalidators(
-            sift_tbl_vm_recycle_drop_rel,
-            sift_tbl_vm_recycle_drop_db,
-        );
+        vmr_register_invalidators(sift_tbl_vm_recycle_drop_rel, sift_tbl_vm_recycle_drop_db);
     }
 }
 
@@ -398,7 +391,7 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
     let mut loc = RelFileLocator::default();
     // SAFETY: checks relation temp flag, lease floor, and SHM pool snapshot.
     unsafe {
-        if limit == 0 || sift_pg_vmr_rel_loc_temp(rel, &mut loc) {
+        if limit == 0 || vmr_rel_loc_temp(rel, &mut loc) {
             return;
         }
         let mut now_floor = limit;
@@ -410,8 +403,8 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
             return;
         }
         let mut snap = core::mem::MaybeUninit::<CSiftVblkRelPool>::zeroed();
-        let has_snap = sift_pg_vmr_attach(false)
-            && sift_pg_vmr_lookup_copy(&loc, vm_recycle_hash64(loc), snap.as_mut_ptr());
+        let has_snap =
+            vmr_attach(false) && vmr_lookup_copy(&loc, vm_recycle_hash64(loc), snap.as_mut_ptr());
         let snap_val = if has_snap {
             let s = snap.assume_init();
             if s.nresv > 0 {
@@ -433,7 +426,7 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
             if sift_tbl_vm_active(rel) {
                 sift_tbl_vm_clear_ranges(rel, batch.as_mut_ptr(), batch.len() as c_int);
             }
-            if !sift_pg_vmr_attach(true) {
+            if !vmr_attach(true) {
                 return;
             }
             let mut arg = PushBatchArg {
@@ -441,7 +434,7 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
                 gaps: batch.as_ptr(),
                 ngaps: batch.len() as c_int,
             };
-            let _ = sift_pg_vmr_mutate(
+            let _ = vmr_mutate(
                 &loc,
                 vm_recycle_hash64(loc),
                 true,

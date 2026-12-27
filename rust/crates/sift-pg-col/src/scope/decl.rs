@@ -11,18 +11,16 @@ use sift_abi::col::{
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
+use crate::host::f2::{
+    sift_rs_f2b_btree_memo_get, sift_rs_f2b_btree_memo_put, sift_rs_f2b_find_dup_hop,
+    sift_rs_f2b_select_pair_btree,
+};
+use crate::host::types::CPairBtreeCand;
+use crate::pg_prim::{CpgCall, cpg_call, sift_cpg_pfree, sift_cpg_rel_oid};
 use crate::scope::journal::sift_rs_scope_start;
-use crate::{
-    host::f2::sift_rs_f2b_btree_memo_get, host::f2::sift_rs_f2b_btree_memo_put,
-    host::f2::sift_rs_f2b_find_dup_hop, host::f2::sift_rs_f2b_select_pair_btree,
-    host::types::CPairBtreeCand,
-};
-use crate::{
-    pg_prim::CpgCall, pg_prim::cpg_call, pg_prim::sift_cpg_pfree, pg_prim::sift_cpg_rel_oid,
-};
-use crate::{
-    scope::make::sift_rs_scope_hop_journal, scope::make::sift_rs_scope_journal_drop_unused,
-    scope::make::sift_rs_scope_journal_index, scope::make::sift_rs_scope_journal_make,
+use crate::scope::make::{
+    sift_rs_scope_hop_journal, sift_rs_scope_journal_drop_unused, sift_rs_scope_journal_index,
+    sift_rs_scope_journal_make,
 };
 
 const BTREE_MEMO_N: u32 = 8;
@@ -50,7 +48,31 @@ pub struct SiftScopeLegC {
     pub via_pred: *mut c_void,
 }
 
-use crate::scope::declaration::sift_cpg_sd_op;
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, NO_LOCK, sift_cpg_table_close, sift_cpg_table_open,
+};
+use crate::scope::declaration::{sift_cm_scope_op, sift_cpg_sd_op};
+use sift_pg_core::abi::SiftColDef;
+
+fn leg_predicate(btree: u32) -> Result<*mut c_void, SiftError> {
+    let mut args = CpgCall::default().u(0, u64::from(btree));
+    cpg_call(sift_cm_scope_op, 6, &mut args)?;
+    Ok(args.p[2])
+}
+
+fn time_leaf(defs: &[SiftColDef]) -> c_int {
+    defs.iter()
+        .position(|d| {
+            d.parent < 0
+                && d.lane == 0
+                && d.flags & SIFT_COLD_DERIVED == 0
+                && matches!(
+                    d.col_type,
+                    SIFT_COLT_DATE | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ
+                )
+        })
+        .map_or(-1, |id| id as c_int)
+}
 
 const OP_SPECS_META: i32 = 1;
 const OP_CHECK_SCOPE_REL: i32 = 2;
@@ -74,10 +96,6 @@ const OP_STAMP_KEY_OF: i32 = 19;
 const OP_INIT_SCOPE_LEAF: i32 = 20;
 const OP_SCOPE_KEPT_DATA: i32 = 21;
 const OP_PAIRS_MULTISET_INDEX: i32 = 22;
-const OP_LEG_PRED: i32 = 23;
-const OP_TABLE_OPEN_CLOSE: i32 = 24;
-const OP_DEF_INFO: i32 = 25;
-const OP_INDEX_PLAN_COUNT: i32 = 26;
 const OP_CHECK_DUP_HOP_ERR: i32 = 27;
 const OP_CHECK_MAX_COLS_ERR: i32 = 28;
 const OP_BTREE_UNIQUE: i32 = 29;
@@ -100,8 +118,7 @@ fn recorded_btree(
     member: i16,
     key: i16,
 ) -> Result<u32, SiftError> {
-    let mut pc = CpgCall::default();
-    cpg_call(sift_cpg_sd_op, OP_INDEX_PLAN_COUNT, &mut pc)?;
+    cpg_call(sift_cm_scope_op, 7, &mut CpgCall::default().i(0, 6))?;
     let rel_oid = unsafe { sift_cpg_rel_oid(rel) };
     let cached = sift_rs_f2b_btree_memo_get(index_oid, rel_oid, member, key);
     if cached != 0 {
@@ -473,10 +490,7 @@ pub unsafe fn sift_rs_scope_resolve(
             Ok(())
         })();
         for r in opened {
-            let mut tc = CpgCall::default();
-            tc.p[0] = r;
-            tc.b[0] = false;
-            let _ = cpg_call(sift_cpg_sd_op, OP_TABLE_OPEN_CLOSE, &mut tc);
+            unsafe { sift_cpg_table_close(r, NO_LOCK) };
         }
         work_res?;
         let mut sc = CpgCall::default();
@@ -531,28 +545,8 @@ pub unsafe fn sift_rs_scope_time_leaf(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     crate::ffi_guard!(eb, {
-        let mut found = -1;
-        for id in 0..n {
-            let mut c = CpgCall::default();
-            c.p[0] = defs.cast_mut();
-            c.i[0] = i64::from(id);
-            cpg_call(sift_cpg_sd_op, OP_DEF_INFO, &mut c)?;
-            let parent = c.i[1] as c_int;
-            let lane = c.i[2] as c_int;
-            let flags = c.u[0] as u16;
-            let ty = c.i[3] as u8;
-            if parent < 0
-                && lane == 0
-                && (flags & SIFT_COLD_DERIVED) == 0
-                && (ty == SIFT_COLT_DATE
-                    || ty == SIFT_COLT_TIMESTAMP
-                    || ty == SIFT_COLT_TIMESTAMPTZ)
-            {
-                found = id;
-                break;
-            }
-        }
-        unsafe { *out = found };
+        let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n.max(0) as usize) };
+        unsafe { *out = time_leaf(cols) };
         Ok(())
     })
 }
@@ -677,20 +671,18 @@ pub unsafe fn sift_rs_scope_leaves(
             n += 1;
         }
         unsafe { *nscope_out = nsp };
-        let mut time = -1;
-        crate::guard::host_try(|heb| unsafe {
-            sift_rs_scope_time_leaf(defs, first, &mut time, heb)
-        })?;
+        let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n as usize) };
+        let time = time_leaf(&cols[..first as usize]);
         for c in 0..(nsp as usize) {
             let mut kc = CpgCall::default();
             kc.p[0] = index;
             kc.i[0] = c as i64;
             cpg_call(sift_cpg_sd_op, OP_SCOPE_KEPT_DATA, &mut kc)?;
-            let row = unsafe { kept_flat.add(c * SIFT_COL_MAX_COLS) };
+            let row = unsafe {
+                core::slice::from_raw_parts_mut(kept_flat.add(c * SIFT_COL_MAX_COLS), cols.len())
+            };
             if !kc.b[0] {
-                for id in 0..(n as usize) {
-                    unsafe { *row.add(id) = true };
-                }
+                row.fill(true);
             } else {
                 let natt = kc.u[0] as usize;
                 let att_ptr = kc.p[1].cast::<i16>();
@@ -702,19 +694,12 @@ pub unsafe fn sift_rs_scope_leaves(
                     unsafe { sift_cpg_pfree(att_ptr.cast()) };
                 }
                 let own = unsafe { *leaf.add(c) };
-                for id in 0..n {
-                    let mut dc = CpgCall::default();
-                    dc.p[0] = defs;
-                    dc.i[0] = i64::from(id);
-                    cpg_call(sift_cpg_sd_op, OP_DEF_INFO, &mut dc)?;
-                    let flags = dc.u[0] as u16;
-                    let attno = dc.i[4] as i16;
-                    let keep = if (flags & SIFT_COLD_SCOPE) != 0 {
-                        id == own
+                for (id, (keep, col)) in row.iter_mut().zip(cols).enumerate() {
+                    *keep = if col.flags & SIFT_COLD_SCOPE != 0 {
+                        id as c_int == own
                     } else {
-                        id == time || atts.contains(&attno)
+                        id as c_int == time || atts.contains(&col.attno)
                     };
-                    unsafe { *row.add(id as usize) = keep };
                 }
             }
         }
@@ -749,10 +734,7 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
             tc.p[1] = spec.cast_mut();
             cpg_call(sift_cpg_sd_op, OP_TABLE_PAIRS_BTREE, &mut tc)?;
             if !tc.p[2].is_null() {
-                let mut cc = CpgCall::default();
-                cc.p[0] = tc.p[2];
-                cc.b[0] = false;
-                cpg_call(sift_cpg_sd_op, OP_TABLE_OPEN_CLOSE, &mut cc)?;
+                unsafe { sift_cpg_table_close(tc.p[2], NO_LOCK) };
             }
             unsafe { *out = tc.u[0] == 0 };
             return Ok(());
@@ -765,12 +747,8 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
         let a = pc.i[0] as i16;
         let b = pc.i[1] as i16;
         let bt = recorded_btree(unsafe { sift_cpg_rel_oid(index) }, rel, a, b);
-        let mut cc = CpgCall::default();
-        cc.p[0] = rel;
-        cc.b[0] = false;
-        let cr = cpg_call(sift_cpg_sd_op, OP_TABLE_OPEN_CLOSE, &mut cc);
+        unsafe { sift_cpg_table_close(rel, NO_LOCK) };
         let bt = bt?;
-        cr?;
         let mut uniq = false;
         if bt != 0 {
             let mut uc = CpgCall::default();
@@ -803,17 +781,10 @@ pub unsafe fn sift_rs_scope_legs_find(
         let joined = mc.b[1];
         let spec = mc.p[1];
         let fact_oid = mc.u[0] as u32;
-        let mut oc = CpgCall::default();
-        oc.u[0] = u64::from(fact_oid);
-        oc.b[0] = true;
-        cpg_call(sift_cpg_sd_op, OP_TABLE_OPEN_CLOSE, &mut oc)?;
-        let heap = oc.p[0];
-        let close_rel = |r: *mut c_void| -> Result<(), SiftError> {
-            let mut cc = CpgCall::default();
-            cc.p[0] = r;
-            cc.b[0] = false;
-            cpg_call(sift_cpg_sd_op, OP_TABLE_OPEN_CLOSE, &mut cc)
-        };
+        let mut heap = ptr::null_mut();
+        crate::guard::host_try(|err| unsafe {
+            sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, &mut heap, err)
+        })?;
         let work = (|| -> Result<c_int, SiftError> {
             if !is_idx && joined {
                 return Ok(0);
@@ -826,12 +797,9 @@ pub unsafe fn sift_rs_scope_legs_find(
                 return Ok(0);
             }
             l0.rel = unsafe { sift_cpg_rel_oid(rel) };
-            let mut pc0 = CpgCall::default();
-            pc0.u[0] = u64::from(bt0);
-            cpg_call(sift_cpg_sd_op, OP_LEG_PRED, &mut pc0)?;
-            l0.pred = pc0.p[0];
+            l0.pred = leg_predicate(bt0)?;
             l0.via_rel = 0;
-            close_rel(rel)?;
+            unsafe { sift_cpg_table_close(rel, NO_LOCK) };
             if !joined {
                 return Ok(1);
             }
@@ -841,10 +809,7 @@ pub unsafe fn sift_rs_scope_legs_find(
             let bt1 = path_index(heap, index, spec, 1, &mut rel1, &mut l1.member, &mut l1.key)?;
             l1.btree = bt1;
             l1.rel = unsafe { sift_cpg_rel_oid(rel1) };
-            let mut pc1 = CpgCall::default();
-            pc1.u[0] = u64::from(bt1);
-            cpg_call(sift_cpg_sd_op, OP_LEG_PRED, &mut pc1)?;
-            l1.pred = pc1.p[0];
+            l1.pred = leg_predicate(bt1)?;
             let bt2 = path_index(
                 heap,
                 index,
@@ -856,17 +821,13 @@ pub unsafe fn sift_rs_scope_legs_find(
             )?;
             l1.via_btree = bt2;
             l1.via_rel = unsafe { sift_cpg_rel_oid(via) };
-            let mut pc2 = CpgCall::default();
-            pc2.u[0] = u64::from(bt2);
-            cpg_call(sift_cpg_sd_op, OP_LEG_PRED, &mut pc2)?;
-            l1.via_pred = pc2.p[0];
-            close_rel(rel1)?;
-            close_rel(via)?;
+            l1.via_pred = leg_predicate(bt2)?;
+            unsafe { sift_cpg_table_close(rel1, NO_LOCK) };
+            unsafe { sift_cpg_table_close(via, NO_LOCK) };
             Ok(2)
         })();
-        let cr = close_rel(heap);
+        unsafe { sift_cpg_table_close(heap, NO_LOCK) };
         let n = work?;
-        cr?;
         unsafe { *out_n = n };
         Ok(())
     })

@@ -160,61 +160,57 @@ pub unsafe fn cds_load_map_try(
     mb: *mut usize,
     set: *mut bool,
     fc: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut loaded: *mut c_void = ptr::null_mut();
-        let mut settled = false;
-        let hit = unsafe {
-            sift_col_delta_mapcache_get(
-                rel,
-                e,
-                tv,
-                ver,
-                pg,
-                ng,
-                if whole { u32::MAX } else { g },
-                if point { g } else { u32::MAX },
-                vis,
-                bloom,
-                &mut loaded,
-                &mut settled,
-            )
+) -> Result<(), sift_host::SiftError> {
+    let mut loaded: *mut c_void = ptr::null_mut();
+    let mut settled = false;
+    let hit = unsafe {
+        sift_col_delta_mapcache_get(
+            rel,
+            e,
+            tv,
+            ver,
+            pg,
+            ng,
+            if whole { u32::MAX } else { g },
+            if point { g } else { u32::MAX },
+            vis,
+            bloom,
+            &mut loaded,
+            &mut settled,
+        )
+    };
+    if hit {
+        unsafe { *fc = true };
+    } else {
+        let pr = CSiftColDeltaPrune {
+            part_gen: pg,
+            by_granule: !whole,
+            granule_lo: g,
+            granule_hi: g,
+            attnum_bloom: bloom,
         };
-        if hit {
-            unsafe { *fc = true };
-        } else {
-            let pr = CSiftColDeltaPrune {
-                part_gen: pg,
-                by_granule: !whole,
-                granule_lo: g,
-                granule_hi: g,
-                attnum_bloom: bloom,
-            };
-            let mcx = unsafe { sift_col_delta_part_map_context(cx.cast()) };
-            let old = unsafe { sift_r3_mcxt_switch(mcx.cast()) };
-            loaded = unsafe {
-                sift_col_delta_load_map_pruned(rel, e, tv, &pr, ng, vis, ver, &mut settled)
-            };
-            unsafe { sift_r3_mcxt_switch(old) };
-            loaded = unsafe { sift_col_delta_part_map_share(mcx, loaded.cast()) }.cast();
-            unsafe { *fc = false };
-        }
-        let bytes = if !loaded.is_null() {
-            let mut n_g = 0u32;
-            let mut nb = 0usize;
-            unsafe { crate::pg_leaf::cd_maint::cd_pm_info(loaded, &mut n_g, &mut nb) };
-            nb
-        } else {
-            0
-        };
-        unsafe {
-            *mo = loaded;
-            *mb = bytes;
-            *set = settled;
-        }
-        Ok(())
-    })
+        let mcx = unsafe { sift_col_delta_part_map_context(cx.cast()) };
+        let old = unsafe { sift_r3_mcxt_switch(mcx.cast()) };
+        loaded =
+            unsafe { sift_col_delta_load_map_pruned(rel, e, tv, &pr, ng, vis, ver, &mut settled) };
+        unsafe { sift_r3_mcxt_switch(old) };
+        loaded = unsafe { sift_col_delta_part_map_share(mcx, loaded.cast()) }.cast();
+        unsafe { *fc = false };
+    }
+    let bytes = if !loaded.is_null() {
+        let mut n_g = 0u32;
+        let mut nb = 0usize;
+        unsafe { crate::pg_leaf::cd_maint::cd_pm_info(loaded, &mut n_g, &mut nb) };
+        nb
+    } else {
+        0
+    };
+    unsafe {
+        *mo = loaded;
+        *mb = bytes;
+        *set = settled;
+    }
+    Ok(())
 }
 
 pub unsafe fn cds_gran_changes(m: *mut c_void, g: u32) -> *const c_void {
@@ -297,16 +293,13 @@ pub unsafe fn cds_attach_gb_try(
     gb_p: *mut c_void,
     pm: *mut c_void,
     gm: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let gb = unsafe { &mut *gb_p.cast::<CSiftF2GranuleBuf>() };
-        let gb_cx = unsafe { *gb_p.cast::<u8>().add(16).cast::<*mut HostMemCtx>() };
-        unsafe { sift_col_delta_part_map_hold_in(gb_cx, pm.cast()) };
-        gb.patch_arg = gm.cast_mut();
-        gb.patch = patch_decoded_rs as *mut c_void;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let gb = unsafe { &mut *gb_p.cast::<CSiftF2GranuleBuf>() };
+    let gb_cx = unsafe { *gb_p.cast::<u8>().add(16).cast::<*mut HostMemCtx>() };
+    unsafe { sift_col_delta_part_map_hold_in(gb_cx, pm.cast()) };
+    gb.patch_arg = gm.cast_mut();
+    gb.patch = patch_decoded_rs as *mut c_void;
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -354,16 +347,7 @@ pub unsafe fn cds_point_read_try(
         } else {
             false
         };
-        let mut loc = CRelFileLocator::default();
-        unsafe {
-            sift_f2_pg_rel_info(
-                rel,
-                &mut loc,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
-        };
+        let loc = crate::pg_leaf::file_locator(rel);
         let app = if cacheable {
             unsafe { sift_part_appends(&loc, now.part_id as u32) }
         } else {
@@ -479,15 +463,12 @@ pub unsafe fn sift_col_delta_writers_of(
             }
             if tv.has_col_delta {
                 let mut fits = false;
-                host_try(|eb| {
-                    sift_rs_col_delta_log_fits(
-                        rel,
-                        ptr::from_ref(&e).cast(),
-                        ptr::from_ref(&tv.col_delta).cast(),
-                        &mut fits,
-                        eb,
-                    )
-                })?;
+                sift_rs_col_delta_log_fits(
+                    rel,
+                    ptr::from_ref(&e).cast(),
+                    ptr::from_ref(&tv.col_delta).cast(),
+                    &mut fits,
+                )?;
                 if !fits {
                     sift_f2_pg_gate(SIFT_F2_GATE_CD_WRITERS);
                     w = sift_col_delta_foreign_writers(
@@ -500,16 +481,13 @@ pub unsafe fn sift_col_delta_writers_of(
                     );
                 } else {
                     let mut lg: *const c_void = ptr::null();
-                    host_try(|eb| {
-                        sift_rs_col_delta_log(
-                            rel,
-                            ptr::from_ref(&e).cast(),
-                            ptr::from_ref(&tv).cast(),
-                            app,
-                            &mut lg,
-                            eb,
-                        )
-                    })?;
+                    sift_rs_col_delta_log(
+                        rel,
+                        ptr::from_ref(&e).cast(),
+                        ptr::from_ref(&tv).cast(),
+                        app,
+                        &mut lg,
+                    )?;
                     let mut i = sift_col_delta_log_newest(lg, t.tid);
                     while i >= 0 {
                         let h = &*sift_col_delta_log_hdr(lg, i);

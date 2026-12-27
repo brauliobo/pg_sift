@@ -3,7 +3,7 @@ use super::*;
 pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     match op {
         1 => {
-            host_try(|eb| unsafe { sift_f2_pg_c_op_try(231, io, eb) })?;
+            pg_call(231, io)?;
             io.u0 = unsafe { sift_r3_host_guc_work_mem() } as u64;
             io.b = unsafe { sift_r3_host_current_subxid() };
             io.i1 =
@@ -55,9 +55,9 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 b: 8,
                 ..Default::default()
             };
-            host_try(|eb| unsafe { sift_f2_pg_c_op_try(203, &mut a_io, eb) })?;
+            pg_call(203, &mut a_io)?;
             let mut out = 0usize;
-            host_try(|eb| unsafe {
+            unsafe {
                 sift_rs_f2_slot_patch_datum(
                     io.cp0,
                     a_io.p1,
@@ -66,9 +66,8 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                     io.p2,
                     io.p3,
                     &mut out,
-                    eb,
                 )
-            })?;
+            }?;
             io.u0 = out as u64;
             Ok(())
         }
@@ -80,7 +79,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 b: io.a,
                 ..Default::default()
             };
-            host_try(|eb| unsafe { sift_f2_pg_c_op_try(33, &mut bio, eb) })?;
+            pg_call(33, &mut bio)?;
             let mut s = bio.p1;
             if io.b0 {
                 for oid in rel_index_oids(io.p0)? {
@@ -92,7 +91,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                         b: oid,
                         ..Default::default()
                     };
-                    host_try(|eb| unsafe { sift_f2_pg_c_op_try(33, &mut sio, eb) })?;
+                    pg_call(33, &mut sio)?;
                     s = sio.p1;
                 }
             }
@@ -119,7 +118,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 p3: vs_io.p1,
                 ..Default::default()
             };
-            host_try(|eb| unsafe { sift_f2_pg_c_op_try(236, &mut sub, eb) })?;
+            pg_call(236, &mut sub)?;
             let mut vi = CSiftF2PgIo {
                 p1: vs_io.p1,
                 ..Default::default()
@@ -192,7 +191,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 p1: io.p1,
                 ..Default::default()
             };
-            host_try(|eb| unsafe { sift_f2_pg_c_op_try(236, &mut info, eb) })?;
+            pg_call(236, &mut info)?;
             let idxs = info.p2.cast::<*mut c_void>();
             for i in 0..info.b as usize {
                 let idx = unsafe { *idxs.add(i) };
@@ -208,21 +207,16 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 p1: io.p1,
                 ..Default::default()
             };
-            host_try(|eb| unsafe { sift_f2_pg_c_op_try(236, &mut sub, eb) })?;
-            let _ = c_op_dispatch(
-                11,
-                &mut CSiftF2PgIo {
-                    p1: sub.p2,
-                    ..Default::default()
-                },
-            );
-            let _ = c_op_dispatch(
-                11,
-                &mut CSiftF2PgIo {
-                    p1: sub.p3,
-                    ..Default::default()
-                },
-            );
+            pg_call(236, &mut sub)?;
+            for p1 in [sub.p2, sub.p3] {
+                let _ = c_op_dispatch(
+                    11,
+                    &mut CSiftF2PgIo {
+                        p1,
+                        ..Default::default()
+                    },
+                );
+            }
             unsafe { sift_host_free(io.p1) };
             Ok(())
         }
@@ -369,7 +363,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 }
                 Ok(())
             }
-            _ => host_try(|eb| unsafe { sift_f2_pg_c_op_try(230 + op, io, eb) }),
+            _ => pg_call(230 + op, io),
         },
         8 => match io.a {
             0 => {
@@ -387,7 +381,7 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 io.p3 = sio.p3;
                 Ok(())
             }
-            1 | 2 => host_try(|eb| unsafe { sift_f2_pg_c_op_try(220, io, eb) }),
+            1 | 2 => pg_call(220, io),
             4 => {
                 io.u0 = unsafe { sift_r3_host_mcxt_allocated(io.p1, true) } as u64;
                 Ok(())
@@ -404,8 +398,8 @@ pub fn cd_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> 
                 io.u0 = unsafe { sift_host_hash_bytes_ext(io.cp0.cast(), io.b as usize, 0) };
                 Ok(())
             }
-            _ => host_try(|eb| unsafe { sift_f2_pg_c_op_try(230 + op, io, eb) }),
+            _ => pg_call(230 + op, io),
         },
-        _ => host_try(|eb| unsafe { sift_f2_pg_c_op_try(230 + op, io, eb) }),
+        _ => pg_call(230 + op, io),
     }
 }

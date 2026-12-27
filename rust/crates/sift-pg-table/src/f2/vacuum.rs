@@ -16,7 +16,6 @@ use sift_table_am::f2_vac_orch::{
 };
 
 use crate::common::err_from_buf;
-use crate::ffi_guard;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 const SIFT_VAC_ROW_BYTES: u64 = 64;
@@ -76,11 +75,8 @@ pub struct CVacSettlePart {
 }
 
 use crate::pg_leaf::vac::{
-    vac_compact_chunks_try as sift_r3_vac_compact_chunks_try,
-    vac_compact_dead_due as sift_r3_vac_compact_dead_due,
-    vac_cutoff_allowable as sift_r3_vac_cutoff_allowable,
-    vac_dead_tids_try as sift_r3_vac_dead_tids_try, vac_io_try as sift_r3_vac_io_try,
-    vac_part_info as sift_r3_vac_part_info,
+    vac_compact_chunks_try as sift_r3_vac_compact_chunks_try, vac_compact_dead_due,
+    vac_cutoff_allowable as sift_r3_vac_cutoff_allowable, vac_io_try, vac_part_info,
 };
 
 struct VacPartInfo {
@@ -105,7 +101,7 @@ unsafe fn read_vac_part_info(d: *const c_void) -> VacPartInfo {
     };
     // SAFETY: reads fields of `SiftPartDesc`.
     unsafe {
-        sift_r3_vac_part_info(
+        vac_part_info(
             d,
             &mut info.level,
             &mut info.flags,
@@ -127,8 +123,8 @@ impl PgVacHost {
     fn io(&mut self, op: c_int, io: &mut CVacIo) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::zeroed();
         // SAFETY: `ctx` is valid for the duration of the FFI call;
-        // `sift_r3_vac_io_try` catches all PostgreSQL errors via `SIFT_HOST_TRY`.
-        let st = unsafe { sift_r3_vac_io_try(self.ctx, op, io, &mut eb) };
+        // `vac_io_try` catches all PostgreSQL errors via `SIFT_HOST_TRY`.
+        let st = unsafe { vac_io_try(self.ctx, op, io, &mut eb) };
         if st == SiftStatus::Ok {
             Ok(())
         } else {
@@ -499,8 +495,7 @@ pub unsafe fn sift_rs_vac_needs_compaction(
     }
     // SAFETY: pure threshold check.
     info.level == 0
-        || (!keep_dead
-            && unsafe { sift_r3_vac_compact_dead_due(info.ndead, info.nrows, dead_scale) })
+        || (!keep_dead && unsafe { vac_compact_dead_due(info.ndead, info.nrows, dead_scale) })
         || ((info.flags & SIFT_PART_FLAG_UNFROZEN) != 0 && info.min_xid < target)
 }
 
@@ -537,26 +532,23 @@ pub unsafe fn sift_rs_vac_stage_run(
     plan: *mut bool,
     deferred: *mut bool,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut host = PgVacHost { ctx };
-        // SAFETY: caller guarantees valid non-null out pointers.
-        let mut l = unsafe { *left };
-        // SAFETY: caller guarantees valid non-null out pointers.
-        let mut p = unsafe { *plan };
-        // SAFETY: caller guarantees valid non-null out pointers.
-        let mut d = unsafe { *deferred };
-        let res = run_vac_stage(&mut host, &mut l, &mut p, &mut d)?;
-        // SAFETY: caller guarantees valid non-null out pointers.
-        unsafe {
-            *left = l;
-            *plan = p;
-            *deferred = d;
-            *out = res;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut host = PgVacHost { ctx };
+    // SAFETY: caller guarantees valid non-null out pointers.
+    let mut l = unsafe { *left };
+    // SAFETY: caller guarantees valid non-null out pointers.
+    let mut p = unsafe { *plan };
+    // SAFETY: caller guarantees valid non-null out pointers.
+    let mut d = unsafe { *deferred };
+    let res = run_vac_stage(&mut host, &mut l, &mut p, &mut d)?;
+    // SAFETY: caller guarantees valid non-null out pointers.
+    unsafe {
+        *left = l;
+        *plan = p;
+        *deferred = d;
+        *out = res;
+    }
+    Ok(())
 }
 
 /// Entrypoint for `sift_vac_settle` orchestration.
@@ -568,31 +560,26 @@ pub unsafe fn sift_rs_vac_settle_run(
     keep_dead: bool,
     left: *mut u64,
     out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut host = PgVacHost { ctx };
-        // SAFETY: caller guarantees valid non-null pointers.
-        let mut l = unsafe { *left };
-        let def = run_vac_settle(&mut host, keep_dead, &mut l)?;
-        // SAFETY: caller guarantees valid non-null pointers.
-        unsafe {
-            *left = l;
-            *out = def;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut host = PgVacHost { ctx };
+    // SAFETY: caller guarantees valid non-null pointers.
+    let mut l = unsafe { *left };
+    let def = run_vac_settle(&mut host, keep_dead, &mut l)?;
+    // SAFETY: caller guarantees valid non-null pointers.
+    unsafe {
+        *left = l;
+        *out = def;
+    }
+    Ok(())
 }
 
 /// Entrypoint for full F2 VACUUM orchestration.
 ///
 /// # Safety
 /// All pointers must be valid.
-pub unsafe fn sift_rs_tbl_f2_vacuum_run(ctx: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut host = PgVacHost { ctx };
-        run_vac_full(&mut host)
-    })
+pub unsafe fn sift_rs_tbl_f2_vacuum_run(ctx: *mut c_void) -> Result<(), sift_host::SiftError> {
+    let mut host = PgVacHost { ctx };
+    run_vac_full(&mut host)
 }
 
 /// Pure helper: selects dead row indices inside one granule.
@@ -694,20 +681,6 @@ pub extern "C" fn sift_rs_f2_vac_should_flush_l0(
         slab_rows,
         flush_rows_thresh,
     )
-}
-
-/// Entrypoint for `sift_tbl_f2_vacuum_dead_tids`.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_tbl_f2_vacuum_dead_tids(
-    vc: *mut c_void,
-    tids: *const u64,
-    ntids: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: batches dead TIDs and invokes `index_bulk_delete` inside `SIFT_HOST_TRY`.
-    unsafe { crate::guard::run_host_try(err, |eb| sift_r3_vac_dead_tids_try(vc, tids, ntids, eb)) }
 }
 
 /// Entrypoint for `sift_vac_compact_chunks`.

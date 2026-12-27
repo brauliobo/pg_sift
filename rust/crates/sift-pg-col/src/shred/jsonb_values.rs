@@ -1,43 +1,35 @@
+use crate::am::relation_access::attribute_info;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
+use crate::am::relation_access::{
+    cm_pstrdup, cm_rel_info, sift_cpg_mcxt_switch, sift_cpg_palloc, sift_r3_raise_err_try,
+};
+use crate::host::f2_store::sift_rs_shred_spec_parse;
+use crate::host::sys::{
+    sift_rs_col_shred_add_present, sift_rs_col_shred_create_for, sift_rs_col_shred_index_paths,
+    sift_rs_col_shred_row_rc,
+};
+use crate::host::types::{
+    CSiftShredSpec, SiftColShredAdapter, SlotData, SpecColInfo, SpecGroupInfo,
+};
 use crate::pg_prim::CpgCall;
-use crate::{
-    am::relation_access::cm_pstrdup, am::relation_access::cm_q, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_mcxt_switch, am::relation_access::sift_cpg_palloc,
-    am::relation_access::sift_r3_raise_err_try,
+use crate::shred::abi::{CSiftShred, CSiftShredLimits};
+use crate::shred::exports::{
+    sift_rs_shred_begin, sift_rs_shred_bool, sift_rs_shred_create, sift_rs_shred_enter,
+    sift_rs_shred_finish, sift_rs_shred_key, sift_rs_shred_null, sift_rs_shred_number,
+    sift_rs_shred_string, sift_shred_in_row, sift_shred_leave, sift_shred_pay,
 };
-use crate::{host::f2_store::sift_rs_shred_spec_parse, host::types::CSiftShredSpec};
-use crate::{
-    host::sys::sift_rs_col_shred_add_present, host::sys::sift_rs_col_shred_create_for,
-    host::sys::sift_rs_col_shred_index_paths, host::sys::sift_rs_col_shred_row_rc,
-    host::types::SiftColShredAdapter, host::types::SlotData, host::types::SpecColInfo,
-    host::types::SpecGroupInfo,
-};
+use crate::shred::pg::{CR3ArrElem, CR3JsonbVal, sift_rs_shred_array, sift_rs_shred_value_rc};
+use crate::shred::recheck::{CSiftShredRecheck, sift_shred_recheck_begin};
 use crate::{pg_rs_call, pg_rs_call_out};
-use crate::{shred::abi::CSiftShred, shred::abi::CSiftShredLimits};
-use crate::{
-    shred::exports::sift_rs_shred_begin, shred::exports::sift_rs_shred_bool,
-    shred::exports::sift_rs_shred_create, shred::exports::sift_rs_shred_enter,
-    shred::exports::sift_rs_shred_finish, shred::exports::sift_rs_shred_key,
-    shred::exports::sift_rs_shred_null, shred::exports::sift_rs_shred_number,
-    shred::exports::sift_rs_shred_string, shred::exports::sift_shred_in_row,
-    shred::exports::sift_shred_leave, shred::exports::sift_shred_pay,
-};
-use crate::{
-    shred::pg::CR3ArrElem, shred::pg::CR3JsonbVal, shred::pg::sift_rs_shred_array,
-    shred::pg::sift_rs_shred_value_rc,
-};
-use crate::{shred::recheck::CSiftShredRecheck, shred::recheck::sift_shred_recheck_begin};
 
-use crate::{
-    shred::host::SIFT_COL_PRESENT_NONE, shred::host::SIFT_COL_PRESENT_NULLABLE,
-    shred::host::SIFT_SHRED_MAP, shred::host::SIFT_SHRED_NO_KEY,
-    shred::host::SIFT_SHRED_RECHECK_BYTES, shred::host::SIFT_SHRED_RECHECK_ELEMS,
-    shred::host::SIFT_SHRED_SKIP, shred::host::SIFT_SHRED_STOP, shred::host::sh_op,
-    shred::host::sh_q, shred::host::sift_shred_pay_jsonb,
+use crate::shred::host::{
+    SIFT_COL_PRESENT_NONE, SIFT_COL_PRESENT_NULLABLE, SIFT_SHRED_MAP, SIFT_SHRED_NO_KEY,
+    SIFT_SHRED_RECHECK_BYTES, SIFT_SHRED_RECHECK_ELEMS, SIFT_SHRED_SKIP, SIFT_SHRED_STOP, sh_op,
+    sh_q, sift_shred_pay_jsonb,
 };
 use sift_abi::pg::JSONBOID;
 
@@ -213,11 +205,8 @@ pub unsafe fn sift_flip7_jsonb_desc_attr_info(
     is_jsonb: *mut bool,
     is_array: *mut bool,
 ) -> *const c_char {
-    let mut aq = CpgCall::default()
-        .p(0, desc as *mut c_void)
-        .i(0, attno as i64);
-    unsafe { cm_q(20, &mut aq) };
-    let typid = aq.u[0] as u32;
+    let aq = unsafe { attribute_info(desc as *mut c_void, attno as i16) };
+    let typid = aq.type_oid;
     let mut qc = CpgCall::default();
     qc.u[0] = typid as u64;
     unsafe { sh_q(10, &mut qc) };
@@ -225,7 +214,7 @@ pub unsafe fn sift_flip7_jsonb_desc_attr_info(
         *is_jsonb = typid == JSONBOID;
         *is_array = qc.b[0];
     }
-    aq.p[2].cast()
+    aq.name
 }
 
 pub unsafe fn sift_flip7_jsonb_spec_parse(
@@ -277,8 +266,8 @@ pub unsafe fn sift_flip7_jsonb_index_desc(
     natts_out: *mut c_int,
 ) -> *const c_void {
     let info = unsafe { cm_rel_info(index as *mut c_void) };
-    unsafe { *natts_out = info.i[0] as c_int };
-    info.p[1]
+    unsafe { *natts_out = info.natts as c_int };
+    info.desc
 }
 
 pub unsafe fn sift_flip7_jsonb_present_mask(
@@ -290,19 +279,20 @@ pub unsafe fn sift_flip7_jsonb_present_mask(
         return 0;
     }
     let info = unsafe { cm_rel_info(index as *mut c_void) };
-    let natts = (info.i[0] as usize).min(31);
-    let indkeys = info.p[2].cast::<i16>();
+    let natts = (info.natts as usize).min(31);
+    let indkeys = info.keys;
     let mut mask = 0u32;
     for i in 0..natts {
-        let mut aq = CpgCall::default().p(0, info.p[1]).i(0, (i + 1) as i64);
-        unsafe { cm_q(20, &mut aq) };
-        if aq.u[0] as u32 != 3802 {
+        let aq = unsafe { attribute_info(info.desc, (i + 1) as i16) };
+        if aq.type_oid != 3802 {
             continue;
         }
         let col = unsafe { *indkeys.add(i) };
         let mut nl = true;
         if which == 1 && col != 0 {
-            let mut qc = CpgCall::default().u(0, info.u[1]).i(0, i64::from(col));
+            let mut qc = CpgCall::default()
+                .u(0, u64::from(info.heap_oid))
+                .i(0, i64::from(col));
             unsafe { sh_q(11, &mut qc) };
             nl = qc.b[0];
         }

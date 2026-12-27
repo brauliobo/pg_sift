@@ -15,7 +15,6 @@ use crate::f2::gcache::{
     sift_r3_gc_f_inflate_try, sift_r3_gc_f_init, sift_r3_gc_f_install_unkept_try, sift_r3_gc_f_key,
     sift_r3_gc_g_refcnt, sift_r3_gc_locate_checked_try, to_bkey, to_fkey, to_loc,
 };
-use crate::ffi_guard;
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
 use sift_pg_base::c_host::sift_host_free;
 use sift_pg_base::guard::host_try;
@@ -235,29 +234,26 @@ pub unsafe fn sift_rs_f2_gcache_cell_str(
     keep: *mut c_void,
     cell_out: *mut CStrCell,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if let Some((within, off, bytes, _f8)) =
-            frame_of_rs(rel, gb, phys, SIFT_CELL_STR as i32, row, keep)?
-        {
-            // SAFETY: `off` has at least `within + 2` entries and `bytes` covers `off[within+1]`.
-            unsafe {
-                let start = *off.add(usize::from(within));
-                let end = *off.add(usize::from(within) + 1);
-                *cell_out = CStrCell {
-                    p: bytes.add(start as usize),
-                    len: end - start,
-                    isnull: false,
-                };
-                *ok_out = true;
-            }
-        } else {
-            // SAFETY: caller provides writable `ok_out`.
-            unsafe { *ok_out = false };
+) -> Result<(), sift_host::SiftError> {
+    if let Some((within, off, bytes, _f8)) =
+        frame_of_rs(rel, gb, phys, SIFT_CELL_STR as i32, row, keep)?
+    {
+        // SAFETY: `off` has at least `within + 2` entries and `bytes` covers `off[within+1]`.
+        unsafe {
+            let start = *off.add(usize::from(within));
+            let end = *off.add(usize::from(within) + 1);
+            *cell_out = CStrCell {
+                p: bytes.add(start as usize),
+                len: end - start,
+                isnull: false,
+            };
+            *ok_out = true;
         }
-        Ok(())
-    })
+    } else {
+        // SAFETY: caller provides writable `ok_out`.
+        unsafe { *ok_out = false };
+    }
+    Ok(())
 }
 
 /// Entrypoint for `sift_f2_gcache_cell_f8`.
@@ -272,23 +268,20 @@ pub unsafe fn sift_rs_f2_gcache_cell_f8(
     keep: *mut c_void,
     val_out: *mut f64,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        if let Some((within, _off, _bytes, f8)) =
-            frame_of_rs(rel, gb, phys, SIFT_CELL_F8 as i32, row, keep)?
-        {
-            // SAFETY: `f8` has `SIFT_FRAME_ROWS` doubles.
-            unsafe {
-                *val_out = *f8.add(usize::from(within));
-                *ok_out = true;
-            }
-        } else {
-            // SAFETY: caller provides writable `ok_out`.
-            unsafe { *ok_out = false };
+) -> Result<(), sift_host::SiftError> {
+    if let Some((within, _off, _bytes, f8)) =
+        frame_of_rs(rel, gb, phys, SIFT_CELL_F8 as i32, row, keep)?
+    {
+        // SAFETY: `f8` has `SIFT_FRAME_ROWS` doubles.
+        unsafe {
+            *val_out = *f8.add(usize::from(within));
+            *ok_out = true;
         }
-        Ok(())
-    })
+    } else {
+        // SAFETY: caller provides writable `ok_out`.
+        unsafe { *ok_out = false };
+    }
+    Ok(())
 }
 
 /// Entrypoint for `sift_f2_gcache_row_pack_block`.
@@ -300,69 +293,66 @@ pub unsafe fn sift_rs_f2_gcache_row_pack_block(
     pin: *mut c_void,
     blk: u32,
     out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut uncached = false;
-        let mut relhash = 0u32;
-        let mut raw_key = crate::f2::gcache::BKey::default();
-        // SAFETY: constructs row-pack block cache key and reads cache limit.
-        let limit = unsafe {
-            sift_r3_gc_b_key(rel, pin, blk, &mut uncached, &mut relhash, &mut raw_key);
-            sift_cache_limit_bytes()
-        };
-        if limit == 0 || uncached {
-            host_try(|eb| {
-                // SAFETY: reads block into unkept context inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_gc_b_read_unkept_try(rel, pin, blk, out, eb) }
-            })?;
-            return Ok(());
-        }
-        let key = to_bkey(raw_key);
-        let need_init = GC.with(|c| !core::mem::replace(&mut c.borrow_mut().b_inited, true));
-        // SAFETY: initializes `bcache_cx` once and reads cache tick.
-        let tick = unsafe {
-            if need_init {
-                sift_r3_gc_b_init();
-            }
-            sift_cache_tick()
-        };
-        if let Some(b) = GC.with(|c| c.borrow_mut().b_touch_get(&key, tick)) {
-            // SAFETY: caller provides writable `out`.
-            unsafe { *out = b };
-            return Ok(());
-        }
-        let mut block: *mut c_void = ptr::null_mut();
+) -> Result<(), sift_host::SiftError> {
+    let mut uncached = false;
+    let mut relhash = 0u32;
+    let mut raw_key = crate::f2::gcache::BKey::default();
+    // SAFETY: constructs row-pack block cache key and reads cache limit.
+    let limit = unsafe {
+        sift_r3_gc_b_key(rel, pin, blk, &mut uncached, &mut relhash, &mut raw_key);
+        sift_cache_limit_bytes()
+    };
+    if limit == 0 || uncached {
         host_try(|eb| {
-            // SAFETY: reads row-pack block into `bcache_cx` inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_gc_b_read_cached_try(rel, pin, blk, &mut block, eb) }
+            // SAFETY: reads block into unkept context inside `SIFT_HOST_TRY`.
+            unsafe { sift_r3_gc_b_read_unkept_try(rel, pin, blk, out, eb) }
         })?;
-        let now_tick = sift_cache_tick();
-        let displaced = GC.with(|c| {
-            c.borrow_mut().b_insert(
-                key,
-                HostBSlot {
-                    relhash,
-                    tick: now_tick,
-                    block,
-                },
-            )
-        });
-        drop_b_slot(displaced);
-        // SAFETY: commits cache budget.
-        if !unsafe { sift_cache_commit() } {
-            let removed = GC.with(|c| c.borrow_mut().b_remove(&key));
-            drop_b_slot(removed);
-            host_try(|eb| {
-                // SAFETY: falls back to unkept block read inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_gc_b_read_unkept_try(rel, pin, blk, out, eb) }
-            })?;
-            return Ok(());
+        return Ok(());
+    }
+    let key = to_bkey(raw_key);
+    let need_init = GC.with(|c| !core::mem::replace(&mut c.borrow_mut().b_inited, true));
+    // SAFETY: initializes `bcache_cx` once and reads cache tick.
+    let tick = unsafe {
+        if need_init {
+            sift_r3_gc_b_init();
         }
+        sift_cache_tick()
+    };
+    if let Some(b) = GC.with(|c| c.borrow_mut().b_touch_get(&key, tick)) {
         // SAFETY: caller provides writable `out`.
-        unsafe { *out = block };
-        Ok(())
-    })
+        unsafe { *out = b };
+        return Ok(());
+    }
+    let mut block: *mut c_void = ptr::null_mut();
+    host_try(|eb| {
+        // SAFETY: reads row-pack block into `bcache_cx` inside `SIFT_HOST_TRY`.
+        unsafe { sift_r3_gc_b_read_cached_try(rel, pin, blk, &mut block, eb) }
+    })?;
+    let now_tick = sift_cache_tick();
+    let displaced = GC.with(|c| {
+        c.borrow_mut().b_insert(
+            key,
+            HostBSlot {
+                relhash,
+                tick: now_tick,
+                block,
+            },
+        )
+    });
+    drop_b_slot(displaced);
+    // SAFETY: commits cache budget.
+    if !unsafe { sift_cache_commit() } {
+        let removed = GC.with(|c| c.borrow_mut().b_remove(&key));
+        drop_b_slot(removed);
+        host_try(|eb| {
+            // SAFETY: falls back to unkept block read inside `SIFT_HOST_TRY`.
+            unsafe { sift_r3_gc_b_read_unkept_try(rel, pin, blk, out, eb) }
+        })?;
+        return Ok(());
+    }
+    // SAFETY: caller provides writable `out`.
+    unsafe { *out = block };
+    Ok(())
 }
 
 /// Entrypoint for `sift_f2_gcache_forget`.

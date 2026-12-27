@@ -1,5 +1,6 @@
 //! Scope declaration Rust host dispatcher (`sift_cpg_sd_op`) and `sift_scope_relation`.
 
+use crate::am::relation_access::attribute_info;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 
@@ -7,21 +8,16 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use std::ffi::CString;
 use std::format;
 
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, NO_LOCK, cm_op, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree,
+    sift_cpg_rel_name, sift_cpg_rel_oid, sift_cpg_table_close, sift_cpg_table_open,
+    sift_r3_proj_quote_ident, sift_r3_raise_err_try,
+};
 use crate::am::tramps::sift_col_is_index;
+use crate::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
 use crate::host::f1::sift_conn_integer_type;
+use crate::pg_prim::{CpgCall, sift_cpg_ereport_msg, sift_cpg_get_attname};
 use crate::pg_rs_call;
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
-    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_get_attnum, am::relation_access::sift_cpg_pfree,
-    am::relation_access::sift_cpg_rel_name, am::relation_access::sift_cpg_rel_oid,
-    am::relation_access::sift_cpg_table_close, am::relation_access::sift_cpg_table_open,
-    am::relation_access::sift_r3_proj_quote_ident, am::relation_access::sift_r3_raise_err_try,
-};
-use crate::{
-    host::agg::sift_keymap_same_kind, host::agg::sift_keymap_type, host::agg::sift_scope_word_type,
-};
-use crate::{pg_prim::CpgCall, pg_prim::sift_cpg_ereport_msg, pg_prim::sift_cpg_get_attname};
 
 pub const NOTICE_ELEVEL: c_int = 18;
 
@@ -228,9 +224,8 @@ pub(super) unsafe fn relation_column(
         });
     }
     let rinfo = unsafe { cm_rel_info(rel) };
-    let mut aq = CpgCall::default().p(0, rinfo.p[1]).i(0, att as i64);
-    unsafe { cm_q(20, &mut aq) };
-    if !aq.b[1] && !sv.has_joined {
+    let aq = unsafe { attribute_info(rinfo.desc, att) };
+    if !aq.not_null && !sv.has_joined {
         return Err(unsafe {
             raise(
                 2,
@@ -273,7 +268,7 @@ pub(super) unsafe fn open_table_and_cols(
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    if !unsafe { cm_rel_info(rel) }.b[0] {
+    if !unsafe { cm_rel_info(rel) }.plain_heap {
         return Err(unsafe {
             raise(
                 2,
@@ -504,7 +499,7 @@ pub unsafe fn scope_relation_rs(
         let ncols = lc.i[1] as usize;
         let names = lc.p[1].cast::<*const c_char>();
         let iinfo = unsafe { cm_rel_info(index) };
-        let natts = iinfo.i[0] as usize;
+        let natts = iinfo.natts as usize;
         let mut seen = std::vec![false; natts.max(1)];
         let mut seen_key = false;
         for i in 0..ncols {
@@ -531,10 +526,9 @@ pub unsafe fn scope_relation_rs(
             }
             let mut found: isize = -1;
             for a in 1..=natts {
-                let mut aq = CpgCall::default().p(0, iinfo.p[1]).i(0, a as i64);
-                unsafe { cm_q(20, &mut aq) };
+                let aq = unsafe { attribute_info(iinfo.desc, a as i16) };
                 if unsafe {
-                    core::ffi::CStr::from_ptr(aq.p[2].cast()).to_bytes()
+                    core::ffi::CStr::from_ptr(aq.name).to_bytes()
                         == core::ffi::CStr::from_ptr(nm).to_bytes()
                 } {
                     found = (a - 1) as isize;
@@ -622,7 +616,7 @@ pub(super) unsafe fn col_is_text(
     eb: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let sv = unsafe { read_spec(spec, 0, eb) }?;
-    let hoid = unsafe { cm_rel_info(index) }.u[1] as u32;
+    let hoid = unsafe { cm_rel_info(index) }.heap_oid;
     let roid =
         unsafe { crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true, eb) }?;
     if roid == 0 {
@@ -637,12 +631,9 @@ pub(super) unsafe fn col_is_text(
     if st != SiftStatus::Ok {
         return Err(st);
     }
-    let mut aq = CpgCall::default()
-        .p(0, unsafe { cm_rel_info(rel) }.p[1])
-        .i(0, att as i64);
-    unsafe { cm_q(20, &mut aq) };
+    let aq = unsafe { attribute_info(cm_rel_info(rel).desc, att) };
     unsafe { sift_cpg_table_close(rel, ACCESS_SHARE_LOCK) };
-    Ok(sift_keymap_type(aq.u[0] as u32))
+    Ok(sift_keymap_type(aq.type_oid))
 }
 
 pub unsafe extern "C" fn sift_cpg_sd_op(

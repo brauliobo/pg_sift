@@ -18,7 +18,6 @@ pub mod leaf;
 pub mod leaf_fast;
 pub mod mvcc;
 pub mod page_sample;
-pub mod scan;
 pub mod scan_prune;
 pub mod slot_fetch;
 pub mod tuple_ops;

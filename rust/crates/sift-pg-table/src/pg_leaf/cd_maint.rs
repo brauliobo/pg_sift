@@ -2,8 +2,7 @@
 //! mapcache host hooks, flush/relocate/fallback, and delta writer ops).
 
 use crate::common::{SyncCacheKind, sift_f2_invalidator_register};
-use crate::host::sift_f2_gbuf_unhold;
-use crate::host::{sift_horizon, sift_part_appends};
+use crate::host::{sift_f2_gbuf_unhold, sift_horizon, sift_part_appends};
 #[path = "cd_maint_flush.rs"]
 mod flush;
 pub use flush::*;
@@ -41,46 +40,24 @@ use crate::f2::api_slot_vac::sift_tbl_f2_store_locked_row;
 use crate::f2::gcache_fb::sift_rs_f2_locate_cached_read;
 use crate::f2::mvcc::sift_rs_tbl_f2_delta_visible;
 use crate::ffi_guard;
-use crate::host::locate_checked_packed_res;
-use crate::host::part_tail_read_inner;
-use crate::host::partentry_disk_tail_blk;
-use crate::host::sift_cache_commit;
-use crate::host::sift_cdi_fallback;
-use crate::host::sift_cdi_locate_published;
-use crate::host::sift_col_delta_batch_free;
-use crate::host::sift_col_delta_collected;
-use crate::host::sift_col_delta_decode_col;
-use crate::host::sift_col_delta_stage_coalesce;
-use crate::host::sift_f2_gbuf_unref;
-use crate::host::sift_f2_maint_request_tier;
-use crate::host::sift_f2d_read_next_fxid;
-use crate::host::sift_fsm_note_orphans;
-use crate::host::sift_part_lock_release;
-use crate::host::sift_r3_row_key;
-use crate::host::sift_r3_stage_delete_update;
-use crate::host::sift_stage_delete_sub;
-use crate::host::sift_xid_cache_status;
-use crate::host::{pg_mcxt_delete, pg_mcxt_reset};
-use crate::host::{read_parts_vec, sift_manifest_read_col_delta};
-use crate::host::{sift_cache_limit_bytes, sift_cache_register, sift_cache_scan_bytes};
 use crate::host::{
-    sift_col_delta_chain_append, sift_col_delta_collector_new, sift_col_delta_part_map_context,
-    sift_col_delta_part_map_merge, sift_col_delta_part_map_share, sift_col_delta_stage_add,
-    sift_col_delta_stage_book, sift_col_delta_stage_compact, sift_col_delta_stage_drop_sub,
-    sift_col_delta_stage_release,
-};
-use crate::host::{
+    locate_checked_packed_res, part_tail_read_inner, partentry_disk_tail_blk, pg_mcxt_delete,
+    pg_mcxt_reset, read_parts_vec, sift_cache_commit, sift_cache_limit_bytes, sift_cache_register,
+    sift_cache_scan_bytes, sift_cdi_fallback, sift_cdi_locate_published, sift_col_delta_batch_free,
+    sift_col_delta_chain_append, sift_col_delta_collected, sift_col_delta_collector_new,
+    sift_col_delta_decode_col, sift_col_delta_part_map_context, sift_col_delta_part_map_merge,
+    sift_col_delta_part_map_share, sift_col_delta_stage_add, sift_col_delta_stage_book,
+    sift_col_delta_stage_coalesce, sift_col_delta_stage_compact, sift_col_delta_stage_drop_sub,
     sift_col_delta_stage_free, sift_col_delta_stage_holds_in, sift_col_delta_stage_normalize_top,
-    sift_col_delta_stage_promote_sub,
+    sift_col_delta_stage_promote_sub, sift_col_delta_stage_release, sift_f2_fold_due,
+    sift_f2_gbuf_unref, sift_f2_maint_request_tier, sift_f2_store_pack_row,
+    sift_f2d_read_next_fxid, sift_fsm_note_orphans, sift_manifest_read_col_delta,
+    sift_mem_release_os, sift_mem_trim_if_free, sift_part_lock_acquire, sift_part_lock_release,
+    sift_r3_del_manifest_find_entry_try, sift_r3_mcxt_current, sift_r3_mcxt_switch,
+    sift_r3_row_key, sift_r3_stage_delete_update, sift_r3_stage_get, sift_stage_conflict_in,
+    sift_stage_delete_sub, sift_stage_has_pending, sift_stage_host_dropped, sift_stage_host_staged,
+    sift_subxact_callback, sift_xact_callback, sift_xid_cache_status, store_open_impl,
 };
-use crate::host::{sift_f2_fold_due, sift_part_lock_acquire};
-use crate::host::{sift_f2_pg_check_interrupts_try, sift_r3_del_manifest_find_entry_try};
-use crate::host::{sift_f2_store_pack_row, store_open_impl};
-use crate::host::{sift_mem_release_os, sift_mem_trim_if_free};
-use crate::host::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::host::{sift_r3_stage_get, sift_stage_has_pending, sift_stage_host_dropped};
-use crate::host::{sift_stage_conflict_in, sift_stage_host_staged};
-use crate::host::{sift_subxact_callback, sift_xact_callback};
 use crate::lock::row::sift_tbl_f2_record_update;
 use crate::pg_leaf::cd_disk::{
     CSiftColDeltaPatch, DiskChainRs, cd_anchor_has_chain, cd_anchor_sane, cd_disk_release_and_free,
@@ -93,15 +70,11 @@ use crate::pg_leaf::{
     sift_f2_pg_snap_info, sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags,
 };
 use crate::row::orch::row_state_at_inner;
-use crate::types::CCacheKind;
-use crate::types::CSiftF2Loc;
-use crate::types::CStageBy;
-use crate::types::StructReadGuard;
-use crate::types::{CSiftColDeltaStage, CSiftStageColDelta};
-use crate::types::{CSiftF2GranuleBuf, CSiftTblVis};
-use crate::types::{CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry};
-use sift_pg_base::abi::sift_types::CSiftCell;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use crate::types::{
+    CCacheKind, CSiftColDeltaStage, CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2Store, CSiftPartTailView,
+    CSiftPartitionEntry, CSiftStageColDelta, CSiftTblVis, CStageBy, StructReadGuard,
+};
+use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::host_try;
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -113,9 +86,10 @@ const SIFT_COL_DELTA_FOLD_MAX_PAGES: u16 = 16;
 const SIFT_F2_GATE_COL_DELTA: c_int = 14;
 const SIFT_F2_GATE_COL_DELTA_RUN: c_int = 16;
 use crate::common::{SIFT_CDCOL_KIND_MASK, SIFT_PART_CHANGE};
-use sift_pg_base::abi::consts::SIFT_MK_COMPACT_PART;
-use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDCOL_IS_NULL};
-use sift_pg_base::abi::consts::{SIFT_TIER_P1, SIFT_TIER_P2};
+use sift_pg_base::abi::consts::{
+    EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDCOL_IS_NULL, SIFT_MK_COMPACT_PART, SIFT_TIER_P1,
+    SIFT_TIER_P2,
+};
 #[allow(unused_imports)]
 use sift_pg_base::abi::consts_shared::SIFT_MK_COMPACT_L2;
 #[allow(unused_imports)]
@@ -427,35 +401,19 @@ pub unsafe fn cd_mc_watch_read_try(
     arg: *mut c_void,
     r: *mut CSiftColDeltaWatchRead,
     out_adv: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let use_direct = !vt.is_null()
-            && (ver == 0 || !unsafe { (*vt.cast::<CSiftPartTailView>()).cd_entries }.is_null());
-        let adv = if use_direct {
-            let ents = unsafe { (*vt.cast::<CSiftPartTailView>()).cd_entries };
-            unsafe {
-                sift_col_delta_watch_read(
-                    rel,
-                    e,
-                    a,
-                    ents.cast(),
-                    ver,
-                    w,
-                    pr,
-                    v as *mut c_void,
-                    arg,
-                    r,
-                )
-            }
-        } else {
-            unsafe {
-                sift_col_delta_watch_read_safe(rel, e.cast(), a, w, pr, v as *mut c_void, arg, r)
-            }
-        };
-        unsafe { *out_adv = adv };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let use_direct = !vt.is_null()
+        && (ver == 0 || !unsafe { (*vt.cast::<CSiftPartTailView>()).cd_entries }.is_null());
+    let adv = if use_direct {
+        let ents = unsafe { (*vt.cast::<CSiftPartTailView>()).cd_entries };
+        unsafe {
+            sift_col_delta_watch_read(rel, e, a, ents.cast(), ver, w, pr, v as *mut c_void, arg, r)
+        }
+    } else {
+        unsafe { sift_col_delta_watch_read_safe(rel, e.cast(), a, w, pr, v as *mut c_void, arg, r) }
+    };
+    unsafe { *out_adv = adv };
+    Ok(())
 }
 
 pub unsafe fn cd_page_chain_pages(pg: *const c_char) -> c_int {
@@ -671,16 +629,13 @@ pub unsafe fn cdf_stage_event_try(
     ev: c_int,
     sub: u32,
     par: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        match ev {
-            0 | 1 | 2 => unsafe { cdf_flush_rs(rel, st, ev == 0, ev == 2) },
-            3 | 4 => unsafe { cdf_subxact_rs(st, sub, par, ev == 4) },
-            5 => unsafe { cdf_finish_rs(st) },
-            _ => Ok(()),
-        }
-    })
+) -> Result<(), sift_host::SiftError> {
+    match ev {
+        0 | 1 | 2 => unsafe { cdf_flush_rs(rel, st, ev == 0, ev == 2) },
+        3 | 4 => unsafe { cdf_subxact_rs(st, sub, par, ev == 4) },
+        5 => unsafe { cdf_finish_rs(st) },
+        _ => Ok(()),
+    }
 }
 
 /* ---- C-ABI trampolines for `sift_delta_writer` ops table ---- */

@@ -3,42 +3,34 @@ use core::ptr;
 
 use crate::am::index_api::sift_col_is_index;
 use crate::am::index_options::CSiftColRel;
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FORMAT_MAJOR, cm_col_ops, cm_op, cm_q, cm_rel_info,
+    sift_cpg_index_close, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_palloc,
+    sift_cpg_pfree, sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_table_close,
+    sift_r3_raise_err_try,
+};
+use crate::am::sql::{conn_fill_none_try, sql_resolve_major};
+use crate::am::tramps::{
+    CChainRootsPrefix, SIFT_KLL_COLUMNS_PER_PART, sift_col_options_compression,
+};
 use crate::host::agg::sift_rs_col_chain_root_hit;
 use crate::host::f1::sift_col_row_key_check;
-use crate::host::table::sift_rs_col_build_rel;
-use crate::host::table::sift_rs_col_ops_of_major;
-use crate::host::table::sift_rs_col_option_error;
-use crate::host::table::sift_rs_col_sketch_validate;
+use crate::host::table::{
+    sift_rs_col_build_rel, sift_rs_col_ops_of_major, sift_rs_col_option_error,
+    sift_rs_col_sketch_validate, sift_rs_conn_route_alter, sift_rs_conn_route_check_parents,
+};
 use crate::pg_prim::CpgCall;
 use crate::scope::decl::sift_rs_scope_alter;
 use crate::scope::make::sift_rs_scope_journal_alter;
 use crate::track::hear::sift_rs_col_open_heap_briefly;
 use crate::track::swap::sift_rs_col_track_trigger_index;
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
-    am::relation_access::SIFT_FORMAT_MAJOR, am::relation_access::cm_col_ops,
-    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_index_close, am::relation_access::sift_cpg_mcxt_create,
-    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_palloc,
-    am::relation_access::sift_cpg_pfree, am::relation_access::sift_cpg_rel_nblocks,
-    am::relation_access::sift_cpg_rel_oid, am::relation_access::sift_cpg_table_close,
-    am::relation_access::sift_r3_raise_err_try,
-};
-use crate::{am::sql::conn_fill_none_try, am::sql::sql_resolve_major};
-use crate::{
-    am::tramps::CChainRootsPrefix, am::tramps::SIFT_KLL_COLUMNS_PER_PART,
-    am::tramps::sift_col_options_compression,
-};
-use crate::{host::table::sift_rs_conn_route_alter, host::table::sift_rs_conn_route_check_parents};
 use crate::{pg_rs_call, pg_rs_call_out};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_core::codec_policy::{SiftCcPolicy, sift_cc_policy_for_columns};
 use sift_pg_core::kll::SiftKllSpecCol as CSiftKllSpecCol;
 use sift_pg_core::kll_wire::sift_kll_spec_parse;
-use sift_pg_core::{codec_policy::SiftCcPolicy, codec_policy::sift_cc_policy_for_columns};
-use sift_pg_core::{
-    sys::shm::col_am_rest::CColTrackEntry, sys::shm::col_am_rest::sift_rs_col_track_get,
-};
+use sift_pg_core::sys::shm::col_am_rest::{CColTrackEntry, sift_rs_col_track_get};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_conn_route_check_parents(h: *mut c_void, idx: *mut c_void, m: u16) {
@@ -240,9 +232,14 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut c_void) {
                 return st;
             }
             let info = cm_rel_info(index);
-            let mut rel = info.p[3];
+            let mut rel = info.cache;
             if rel.is_null() {
-                crate::try_status!(sift_rs_col_build_rel(index, info.p[5].cast(), &mut rel, eb));
+                crate::try_status!(sift_rs_col_build_rel(
+                    index,
+                    info.index_context,
+                    &mut rel,
+                    eb
+                ));
                 let mut sc = CpgCall::default();
                 sc.p[0] = index;
                 sc.p[2] = rel;
@@ -440,7 +437,7 @@ pub unsafe extern "C" fn sift_chain_root(
     unsafe { cm_q(9, &mut sq) };
     let cid = sq.u[1] as u32;
     let hoid = unsafe { sift_cpg_rel_oid(heap) };
-    let hrelnum = unsafe { cm_rel_info(heap) }.u[3] as u32;
+    let hrelnum = unsafe { cm_rel_info(heap) }.file_number;
     let m = unsafe { &mut *memo };
     if !sift_rs_col_chain_root_hit(
         m.roots_read,

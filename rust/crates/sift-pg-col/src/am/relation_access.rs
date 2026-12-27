@@ -6,82 +6,52 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
+use crate::admin::{CR3CacheRow, CR3ShmNote, CSiftIxScan};
 use crate::pg_prim::CpgCall;
-use crate::{admin::CR3CacheRow, admin::CR3ShmNote, admin::CSiftIxScan};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
-pub use crate::{
-    am::connection_journal::cm_col_ops, am::connection_journal::cm_in_service_major,
-    am::connection_journal::sift_r3_conn_collect_serving_cands_try,
-    am::connection_journal::sift_r3_conn_format_major_try,
-    am::connection_journal::sift_r3_conn_journal_alter_try,
-    am::connection_journal::sift_r3_conn_jrnl_changed_try,
-    am::connection_journal::sift_r3_conn_jrnl_covers_info_try,
-    am::connection_journal::sift_r3_conn_jrnl_inserted_rows_try,
-    am::connection_journal::sift_r3_conn_jrnl_on_try,
-    am::connection_journal::sift_r3_conn_jrnl_take_try,
-    am::connection_journal::sift_r3_conn_jrnl_unchanged_try,
-    am::connection_journal::sift_r3_conn_jrnl_vouches_try,
-    am::connection_journal::sift_r3_conn_major_of_try,
-    am::connection_journal::sift_r3_conn_rel_is_f1_index_try,
-    am::connection_journal::sift_r3_conn_rel_name_try,
-    am::connection_journal::sift_r3_conn_resolve_parent_rel_try,
-    am::connection_journal::sift_r3_conn_route_format1_precheck_try,
-    am::connection_journal::sift_r3_conn_snap_xmin, am::connection_journal::sift_r3_conn_specs_try,
-    am::connection_journal::sift_r3_conn_table_close_nolock_try,
+pub use crate::am::connection_journal::{
+    cm_col_ops, cm_in_service_major, sift_r3_conn_collect_serving_cands_try,
+    sift_r3_conn_format_major_try, sift_r3_conn_journal_alter_try, sift_r3_conn_jrnl_changed_try,
+    sift_r3_conn_jrnl_covers_info_try, sift_r3_conn_jrnl_inserted_rows_try,
+    sift_r3_conn_jrnl_on_try, sift_r3_conn_jrnl_take_try, sift_r3_conn_jrnl_unchanged_try,
+    sift_r3_conn_jrnl_vouches_try, sift_r3_conn_major_of_try, sift_r3_conn_rel_is_f1_index_try,
+    sift_r3_conn_rel_name_try, sift_r3_conn_resolve_parent_rel_try,
+    sift_r3_conn_route_format1_precheck_try, sift_r3_conn_snap_xmin, sift_r3_conn_specs_try,
+    sift_r3_conn_table_close_nolock_try,
 };
-pub use crate::{
-    am::index_maintenance::cm_peek_format, am::index_maintenance::sift_r3_col_ambeginscan_run_try,
-    am::index_maintenance::sift_r3_col_ambulkdelete_run_try,
-    am::index_maintenance::sift_r3_col_amcanreturn_run_try,
-    am::index_maintenance::sift_r3_col_amcostestimate_run_try,
-    am::index_maintenance::sift_r3_col_aminsert_run_try,
-    am::index_maintenance::sift_r3_col_amvacuumcleanup_run_try,
-    am::index_maintenance::sift_r3_col_default_opclass_present_try,
-    am::index_maintenance::sift_r3_col_ops_buildphasename_try,
-    am::index_maintenance::sift_r3_col_ops_first_build_phase,
-    am::index_maintenance::sift_r3_col_vacuum_stats_try,
-    am::index_maintenance::sift_r3_lock_build_ops_info_try,
-    am::index_maintenance::sift_r3_lock_build_option_try,
-    am::index_maintenance::sift_r3_lock_child_relid_try,
-    am::index_maintenance::sift_r3_lock_collect_auto_parents_try,
-    am::index_maintenance::sift_r3_lock_collect_named_parents_try,
-    am::index_maintenance::sift_r3_lock_conditional_oid_try,
-    am::index_maintenance::sift_r3_lock_db_has_extension_try,
-    am::index_maintenance::sift_r3_lock_evtrig_parsetree,
-    am::index_maintenance::sift_r3_lock_get_conflicts_try,
-    am::index_maintenance::sift_r3_lock_held_by_me,
-    am::index_maintenance::sift_r3_lock_is_plain_heap_am_try,
-    am::index_maintenance::sift_r3_lock_is_plain_heap_try,
-    am::index_maintenance::sift_r3_lock_log_waiting_try,
-    am::index_maintenance::sift_r3_lock_ordinary_col_index,
-    am::index_maintenance::sift_r3_lock_prelock_parent_try,
-    am::index_maintenance::sift_r3_lock_rel_name_try,
-    am::index_maintenance::sift_r3_lock_stmt_idxname,
-    am::index_maintenance::sift_r3_lock_unlock_oid_try,
-    am::index_maintenance::sift_r3_lock_wait_for_lockers_try,
+pub use crate::am::index_maintenance::{
+    cm_peek_format, sift_r3_col_ambeginscan_run_try, sift_r3_col_ambulkdelete_run_try,
+    sift_r3_col_amcanreturn_run_try, sift_r3_col_amcostestimate_run_try,
+    sift_r3_col_aminsert_run_try, sift_r3_col_amvacuumcleanup_run_try,
+    sift_r3_col_default_opclass_present_try, sift_r3_col_ops_buildphasename_try,
+    sift_r3_col_ops_first_build_phase, sift_r3_col_vacuum_stats_try,
+    sift_r3_lock_build_ops_info_try, sift_r3_lock_build_option_try, sift_r3_lock_child_relid_try,
+    sift_r3_lock_collect_auto_parents_try, sift_r3_lock_collect_named_parents_try,
+    sift_r3_lock_conditional_oid_try, sift_r3_lock_db_has_extension_try,
+    sift_r3_lock_evtrig_parsetree, sift_r3_lock_get_conflicts_try, sift_r3_lock_held_by_me,
+    sift_r3_lock_is_plain_heap_am_try, sift_r3_lock_is_plain_heap_try,
+    sift_r3_lock_log_waiting_try, sift_r3_lock_ordinary_col_index, sift_r3_lock_prelock_parent_try,
+    sift_r3_lock_rel_name_try, sift_r3_lock_stmt_idxname, sift_r3_lock_unlock_oid_try,
+    sift_r3_lock_wait_for_lockers_try,
 };
 
-pub use crate::abi::consts::SHARE_LOCK;
-pub use crate::abi::consts::SIFT_FMT_KNOWN;
-pub use crate::abi::consts::SIFT_META_QUARANTINED;
-pub use crate::{abi::consts::ACCESS_SHARE_LOCK, abi::consts::NO_LOCK};
-pub use crate::{abi::consts::SIFT_CONN_NO_JOURNAL, abi::consts::SIFT_CONN_OK};
-pub use crate::{
-    host::types::EXCLUSIVE_LOCK, host::types::ROW_EXCLUSIVE_LOCK, host::types::SIFT_FORMAT_MAJOR,
+pub use crate::abi::consts::{
+    ACCESS_SHARE_LOCK, NO_LOCK, SHARE_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK, SIFT_FMT_KNOWN,
+    SIFT_META_QUARANTINED,
 };
+pub use crate::host::types::{EXCLUSIVE_LOCK, ROW_EXCLUSIVE_LOCK, SIFT_FORMAT_MAJOR};
 
 pub const COL_FORMAT2_MAJOR: u16 = 2;
 
 pub use crate::host::table::sift_r3_raise_err_try;
-pub use crate::{
-    pg_prim::sift_cpg_arg_bool, pg_prim::sift_cpg_arg_cstr, pg_prim::sift_cpg_arg_isnull,
-    pg_prim::sift_cpg_arg_oid, pg_prim::sift_cpg_cstr_to_text, pg_prim::sift_cpg_get_attnum,
-    pg_prim::sift_cpg_index_close, pg_prim::sift_cpg_index_open, pg_prim::sift_cpg_pfree,
-    pg_prim::sift_cpg_rel_close, pg_prim::sift_cpg_rel_kind, pg_prim::sift_cpg_rel_must_exist,
-    pg_prim::sift_cpg_rel_name, pg_prim::sift_cpg_rel_nblocks, pg_prim::sift_cpg_rel_oid,
-    pg_prim::sift_cpg_rel_open, pg_prim::sift_cpg_result_row, pg_prim::sift_cpg_srf_init,
-    pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close, pg_prim::sift_cpg_table_open,
+pub use crate::pg_prim::{
+    sift_cpg_arg_bool, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid,
+    sift_cpg_cstr_to_text, sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open,
+    sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_kind, sift_cpg_rel_must_exist,
+    sift_cpg_rel_name, sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_rel_open,
+    sift_cpg_result_row, sift_cpg_srf_init, sift_cpg_srf_put, sift_cpg_table_close,
+    sift_cpg_table_open,
 };
 
 #[inline]
@@ -132,12 +102,74 @@ pub unsafe fn cm_op(op: i32, c: &mut CpgCall, err: *mut SiftErrBuf) -> SiftStatu
     unsafe { sift_cm_a_op(op, c, err) }
 }
 
+pub(crate) struct RelationInfo {
+    pub am: u32,
+    pub heap_oid: u32,
+    pub is_col: bool,
+    pub file_number: u32,
+    pub sift_am: u32,
+    pub natts: i16,
+    pub nkeys: i16,
+    pub created_in_xact: bool,
+    pub plain_heap: bool,
+    pub valid: bool,
+    pub ready_and_live: bool,
+    pub partitioned: bool,
+    pub desc: *mut c_void,
+    pub keys: *const i16,
+    pub cache: *mut c_void,
+    pub index_context: *mut sift_abi::HostMemCtx,
+}
+
 #[inline]
-pub unsafe fn cm_rel_info(rel: *mut c_void) -> CpgCall {
-    let mut c = CpgCall::default();
-    c.p[0] = rel;
+pub(crate) unsafe fn cm_rel_info(rel: *mut c_void) -> RelationInfo {
+    let mut c = CpgCall::default().p(0, rel);
     unsafe { cm_q(18, &mut c) };
-    c
+    RelationInfo {
+        am: c.u[0] as u32,
+        heap_oid: c.u[1] as u32,
+        is_col: c.u[0] == c.u[2],
+        file_number: c.u[3] as u32,
+        sift_am: c.u[4] as u32,
+        natts: c.i[0] as i16,
+        nkeys: c.i[1] as i16,
+        created_in_xact: c.i[2] != 0,
+        plain_heap: c.b[0],
+        valid: c.b[1],
+        ready_and_live: c.b[2],
+        partitioned: c.b[3],
+        desc: c.p[1],
+        keys: c.p[2].cast(),
+        cache: c.p[3],
+        index_context: c.p[5].cast(),
+    }
+}
+
+pub(crate) struct AttributeInfo {
+    pub raw: *mut c_void,
+    pub name: *const c_char,
+    pub type_oid: u32,
+    pub collation: u32,
+    pub len: i16,
+    pub typmod: i32,
+    pub by_value: bool,
+    pub not_null: bool,
+}
+
+#[inline]
+pub(crate) unsafe fn attribute_info(desc: *mut c_void, attno: i16) -> AttributeInfo {
+    let mut c = CpgCall::default().p(0, desc).i(0, i64::from(attno));
+    unsafe { cm_q(20, &mut c) };
+    AttributeInfo {
+        raw: c.p[1],
+        name: c.p[2].cast(),
+        type_oid: c.u[0] as u32,
+        collation: c.u[1] as u32,
+        len: c.i[1] as i16,
+        typmod: c.i[2] as i32,
+        by_value: c.b[0],
+        not_null: c.b[1],
+    }
 }
 
 #[inline]
@@ -255,11 +287,6 @@ pub unsafe fn sift_r3_cache_stats_put(
     unsafe { sift_cpg_srf_put(rsi, vals.as_ptr(), nulls.as_ptr(), err) }
 }
 
-pub unsafe fn sift_r3_shm_init_srf(fcinfo: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut rsi = ptr::null_mut();
-    unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) }
-}
-
 pub unsafe fn sift_r3_shm_notes_copy(copy: *mut CR3ShmNote) -> c_int {
     let mut c = CpgCall::default();
     c.p[0] = copy.cast();
@@ -321,10 +348,7 @@ pub unsafe fn sift_r3_proj_filter_served_pg(
     }
     let info = unsafe { cm_rel_info(idx) };
     let rkind = unsafe { sift_cpg_rel_kind(idx) } as u8;
-    if rkind != b'i'
-        || info.u[0] as u32 != info.u[2] as u32
-        || info.u[1] as u32 != unsafe { sift_cpg_rel_oid(heap) }
-    {
+    if rkind != b'i' || !info.is_col || info.heap_oid != unsafe { sift_cpg_rel_oid(heap) } {
         let iname = unsafe { core::ffi::CStr::from_ptr(sift_cpg_rel_name(idx)) }.to_string_lossy();
         let hname = unsafe { core::ffi::CStr::from_ptr(sift_cpg_rel_name(heap)) }.to_string_lossy();
         let msg = std::ffi::CString::new(std::format!(
@@ -403,8 +427,8 @@ pub unsafe fn sift_r3_ix_att_pos_pg(
 ) -> SiftStatus {
     unsafe { *out = 0 };
     let info = unsafe { cm_rel_info(ix) };
-    let natts = info.i[0] as usize;
-    let keys = info.p[2].cast::<i16>();
+    let natts = info.natts as usize;
+    let keys = info.keys;
     for i in 0..natts {
         if unsafe { *keys.add(i) } == att {
             let mut c = CpgCall::default().p(0, ix).i(0, (i + 1) as i64);
@@ -559,7 +583,7 @@ pub unsafe fn sift_r3_col_format1_only_try(
     out_only: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let hoid = unsafe { cm_rel_info(index) }.u[1] as u32;
+    let hoid = unsafe { cm_rel_info(index) }.heap_oid;
     let mut heap = ptr::null_mut();
     crate::try_status!(unsafe { sift_cpg_table_open(hoid, ACCESS_SHARE_LOCK, &mut heap, err) });
     let st = unsafe { crate::host::table::sift_rs_conn_route_format1(heap, index, out_only, err) };

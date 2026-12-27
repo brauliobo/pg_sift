@@ -1,30 +1,19 @@
+use crate::am::relation_access::attribute_info;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
+use crate::am::index_maintenance::{cm_peek_format, sift_r3_lock_rel_name_try};
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, COL_FORMAT2_MAJOR, NO_LOCK, SIFT_CONN_OK, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR,
+    SIFT_META_QUARANTINED, cm_op, cm_opt_str_raw, cm_pstrdup, cm_q, cm_rel_info,
+    sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_create,
+    sift_cpg_mcxt_current, sift_cpg_mcxt_switch, sift_cpg_pfree, sift_cpg_rel_kind,
+    sift_cpg_rel_oid, sift_cpg_table_close, sift_cpg_table_open,
+};
 use crate::host::table::sift_rs_col_ops_of_major;
+use crate::host::types::{CJrnlCoversInfo, CServingCandInfo, CSiftConnSpec, CSiftConnSpecs};
 use crate::pg_prim::CpgCall;
 use crate::scope::journal::SiftConnStampC;
-use crate::{
-    am::index_maintenance::cm_peek_format, am::index_maintenance::sift_r3_lock_rel_name_try,
-};
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::COL_FORMAT2_MAJOR,
-    am::relation_access::NO_LOCK, am::relation_access::SIFT_CONN_OK,
-    am::relation_access::SIFT_FMT_KNOWN, am::relation_access::SIFT_FORMAT_MAJOR,
-    am::relation_access::SIFT_META_QUARANTINED, am::relation_access::cm_op,
-    am::relation_access::cm_opt_str_raw, am::relation_access::cm_pstrdup,
-    am::relation_access::cm_q, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_get_attnum, am::relation_access::sift_cpg_index_close,
-    am::relation_access::sift_cpg_index_open, am::relation_access::sift_cpg_mcxt_create,
-    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_mcxt_switch,
-    am::relation_access::sift_cpg_pfree, am::relation_access::sift_cpg_rel_kind,
-    am::relation_access::sift_cpg_rel_oid, am::relation_access::sift_cpg_table_close,
-    am::relation_access::sift_cpg_table_open,
-};
-use crate::{
-    host::types::CJrnlCoversInfo, host::types::CServingCandInfo, host::types::CSiftConnSpec,
-    host::types::CSiftConnSpecs,
-};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 pub unsafe fn cm_in_service_major(
@@ -32,7 +21,7 @@ pub unsafe fn cm_in_service_major(
     err: *mut SiftErrBuf,
 ) -> Result<u16, SiftStatus> {
     let info = unsafe { cm_rel_info(idx) };
-    if info.u[0] as u32 != info.u[2] as u32 {
+    if !info.is_col {
         return Ok(0);
     }
     if unsafe { crate::host::agg::sift_index_quarantined(idx) } {
@@ -53,8 +42,8 @@ pub unsafe fn cm_col_ops(
     err: *mut SiftErrBuf,
 ) -> Result<*const c_void, SiftStatus> {
     let info = unsafe { cm_rel_info(idx) };
-    if !info.p[3].is_null() {
-        return Ok(unsafe { *(info.p[3].cast::<*const c_void>()) });
+    if !info.cache.is_null() {
+        return Ok(unsafe { *(info.cache.cast::<*const c_void>()) });
     }
     unsafe { crate::common::col_ops_for_index(idx, err) }
 }
@@ -80,9 +69,9 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
 ) -> SiftStatus {
     unsafe { ptr::write_bytes(out, 0, 1) };
     let info = unsafe { cm_rel_info(index) };
-    let is_col = info.u[0] as u32 == info.u[2] as u32;
-    let ready = info.b[2];
-    let valid = info.b[1];
+    let is_col = info.is_col;
+    let ready = info.ready_and_live;
+    let valid = info.valid;
     unsafe {
         (*out).index_ready = ready;
         (*out).indisvalid = valid;
@@ -134,9 +123,8 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(
         }));
         if key > 0 {
             let hinfo = unsafe { cm_rel_info(heap) };
-            let mut aq = CpgCall::default().p(0, hinfo.p[1]).i(0, key as i64);
-            unsafe { cm_q(20, &mut aq) };
-            if aq.b[1] {
+            let aq = unsafe { attribute_info(hinfo.desc, key) };
+            if aq.not_null {
                 let mut vc = CpgCall::default()
                     .i(0, 5)
                     .u(0, unsafe { sift_cpg_rel_oid(heap) } as u64)
@@ -386,9 +374,9 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
         let info = unsafe { cm_rel_info(idx) };
         let cand = unsafe { &mut *cands.add(i) };
         cand.index_oid = ioid;
-        cand.is_sift_col = info.u[0] as u32 == info.u[2] as u32;
-        cand.is_ready = info.b[2];
-        cand.is_valid = info.b[1];
+        cand.is_sift_col = info.is_col;
+        cand.is_ready = info.ready_and_live;
+        cand.is_valid = info.valid;
         cand.parent_track_deaf = deaf;
         let mut loop_st = SiftStatus::Ok;
         if cand.is_sift_col && cand.is_ready && cand.is_valid {
@@ -405,13 +393,12 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
             }
             if loop_st == SiftStatus::Ok {
                 if !auto_or_off {
-                    let nkey = info.i[1] as usize;
-                    let indkeys = info.p[2].cast::<i16>();
+                    let nkey = info.nkeys as usize;
+                    let indkeys = info.keys;
                     for k in 0..nkey {
-                        let mut aq = CpgCall::default().p(0, info.p[1]).i(0, (k + 1) as i64);
-                        unsafe { cm_q(20, &mut aq) };
+                        let aq = unsafe { attribute_info(info.desc, (k + 1) as i16) };
                         if unsafe {
-                            core::ffi::CStr::from_ptr(aq.p[2].cast()).to_bytes()
+                            core::ffi::CStr::from_ptr(aq.name).to_bytes()
                                 == core::ffi::CStr::from_ptr(rk).to_bytes()
                         } {
                             cand.tracks_key = unsafe { *indkeys.add(k) } == key;
@@ -523,9 +510,8 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
     }
     let fk_int = if fk_ok {
         let hinfo = unsafe { cm_rel_info(heap) };
-        let mut aq = CpgCall::default().p(0, hinfo.p[1]).i(0, fk as i64);
-        unsafe { cm_q(20, &mut aq) };
-        crate::host::f1::sift_conn_integer_type(aq.u[0] as u32)
+        let aq = unsafe { attribute_info(hinfo.desc, fk) };
+        crate::host::f1::sift_conn_integer_type(aq.type_oid)
     } else {
         false
     };
@@ -537,7 +523,7 @@ pub unsafe fn sift_r3_conn_resolve_parent_rel_try(
             sift_cpg_table_open(poid, ACCESS_SHARE_LOCK, &mut parent, err)
         });
         unsafe { *parent_out = parent };
-        let plain = unsafe { cm_rel_info(parent) }.b[0];
+        let plain = unsafe { cm_rel_info(parent) }.plain_heap;
         let mut key_ok = false;
         if plain {
             let k = unsafe { sift_cpg_get_attnum(poid, (*spec).parent_key) };
@@ -653,7 +639,7 @@ pub unsafe fn sift_r3_conn_route_format1_precheck_try(
             }
             if !oc.p[1].is_null() {
                 let rinfo = unsafe { cm_rel_info(oc.p[1]) };
-                is_col = rinfo.u[0] != rinfo.u[4] && rinfo.u[0] == rinfo.u[2];
+                is_col = rinfo.am != rinfo.sift_am && rinfo.is_col;
                 oc.b[0] = true;
                 oc.p[0] = oc.p[1];
                 let _ = unsafe { cm_op(16, &mut oc, err) };

@@ -14,21 +14,16 @@ use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::host::sift_col_delta_batch_free;
 use sift_pg_core::sys::common::CFullTransactionId;
 
-use crate::pg_leaf::cd_disk::cd_disk_release_and_free as sift_pg_cd_disk_release_and_free;
+use crate::pg_leaf::cd_disk::cd_disk_release_and_free;
 use crate::pg_leaf::cd_exec::{
-    cd_chain_out_alloc as sift_pg_cd_chain_out_alloc,
-    cd_chain_out_append_page as sift_pg_cd_chain_out_append_page,
-    cd_chain_out_disk_ptr as sift_pg_cd_chain_out_disk_ptr, cd_chain_out_drop,
-    cd_chain_out_prep_feed as sift_pg_cd_chain_out_prep_feed,
-    cd_chain_out_take_carry as sift_pg_cd_chain_out_take_carry,
-    cd_latest_of_into as sift_pg_cd_latest_of_into,
-    cd_modify_verdict_into as sift_pg_cd_modify_verdict_into,
+    cd_chain_out_alloc, cd_chain_out_append_page, cd_chain_out_disk_ptr, cd_chain_out_drop,
+    cd_chain_out_prep_feed, cd_chain_out_take_carry, cd_latest_of_into, cd_modify_verdict_into,
 };
 
 unsafe extern "C" fn chain_out_page_cb(ctx: *mut c_void, p: *mut CSiftColDeltaBatch) {
     // SAFETY: appends batch page via disk writer and frees batch.
     unsafe {
-        sift_pg_cd_chain_out_append_page(ctx, p);
+        cd_chain_out_append_page(ctx, p);
         sift_col_delta_batch_free(p.cast());
     }
 }
@@ -45,7 +40,7 @@ pub unsafe fn sift_col_delta_chain_out_begin(
     let mut carry_slot = ptr::null_mut();
     // SAFETY: allocates `SiftColDeltaChainOut` in PG context and attaches Rust carry.
     unsafe {
-        let o = sift_pg_cd_chain_out_alloc(r, e, a, chain_out_page_cb, &mut carry_slot);
+        let o = cd_chain_out_alloc(r, e, a, chain_out_page_cb, &mut carry_slot);
         *carry_slot = sift_col_delta_carry_begin(chain_out_page_cb, o).cast();
         o
     }
@@ -64,8 +59,7 @@ pub unsafe fn sift_col_delta_chain_out_feed(
 ) {
     // SAFETY: reserves page generations and feeds carry.
     unsafe {
-        let carry =
-            sift_pg_cd_chain_out_prep_feed(o, (*s).npages, next).cast::<SiftColDeltaCarryRs>();
+        let carry = cd_chain_out_prep_feed(o, (*s).npages, next).cast::<SiftColDeltaCarryRs>();
         sift_col_delta_carry_feed(carry, p, s, next, rm);
     }
 }
@@ -77,7 +71,7 @@ pub unsafe fn sift_col_delta_chain_out_feed(
 pub unsafe fn sift_col_delta_chain_out_seal(o: *mut c_void) {
     // SAFETY: takes carry pointer and seals carry.
     unsafe {
-        let carry = sift_pg_cd_chain_out_take_carry(o).cast::<SiftColDeltaCarryRs>();
+        let carry = cd_chain_out_take_carry(o).cast::<SiftColDeltaCarryRs>();
         if !carry.is_null() {
             sift_col_delta_carry_end(carry);
         }
@@ -91,7 +85,7 @@ pub unsafe fn sift_col_delta_chain_out_seal(o: *mut c_void) {
 pub unsafe fn sift_col_delta_chain_out_free(o: *mut c_void) {
     // SAFETY: frees unsealed carry if present and frees `o`.
     unsafe {
-        let carry = sift_pg_cd_chain_out_take_carry(o).cast::<SiftColDeltaCarryRs>();
+        let carry = cd_chain_out_take_carry(o).cast::<SiftColDeltaCarryRs>();
         if !carry.is_null() {
             sift_col_delta_carry_free(carry);
         }
@@ -105,7 +99,7 @@ pub unsafe fn sift_col_delta_chain_out_free(o: *mut c_void) {
 /// `o` must be valid.
 pub unsafe fn sift_col_delta_chain_out_disk(o: *mut c_void) -> *mut c_void {
     // SAFETY: returns `&o->d`.
-    unsafe { sift_pg_cd_chain_out_disk_ptr(o) }
+    unsafe { cd_chain_out_disk_ptr(o) }
 }
 
 /// Direct C-ABI entrypoint `sift_col_delta_disk_abort`.
@@ -115,7 +109,7 @@ pub unsafe fn sift_col_delta_chain_out_disk(o: *mut c_void) -> *mut c_void {
 pub unsafe fn sift_col_delta_disk_abort(d: *mut c_void) {
     if !d.is_null() {
         // SAFETY: releases uncommitted allocated blocks quietly and frees tracked arrays.
-        unsafe { sift_pg_cd_disk_release_and_free(d, true) };
+        unsafe { cd_disk_release_and_free(d, true) };
     }
 }
 
@@ -126,7 +120,7 @@ pub unsafe fn sift_col_delta_disk_abort(d: *mut c_void) {
 pub unsafe fn sift_col_delta_disk_finish(d: *mut c_void) {
     if !d.is_null() {
         // SAFETY: releases replaced blocks quietly and frees tracked arrays.
-        unsafe { sift_pg_cd_disk_release_and_free(d, false) };
+        unsafe { cd_disk_release_and_free(d, false) };
     }
 }
 
@@ -145,7 +139,7 @@ pub unsafe fn sift_col_delta_latest_of(
         cid: 0,
     };
     // SAFETY: reads latest column-delta writer for `(r, l, t)`.
-    unsafe { sift_pg_cd_latest_of_into(r, l, t, &mut last) };
+    unsafe { cd_latest_of_into(r, l, t, &mut last) };
     last
 }
 
@@ -164,6 +158,6 @@ pub unsafe fn sift_tbl_cd_modify_verdict_into(
     // SAFETY: reads latest writer and judges modify verdict.
     unsafe {
         let last = sift_col_delta_latest_of(r, l, t);
-        sift_pg_cd_modify_verdict_into(r, l, t, c, s, &last, out);
+        cd_modify_verdict_into(r, l, t, c, s, &last, out);
     }
 }

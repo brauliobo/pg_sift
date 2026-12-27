@@ -9,53 +9,40 @@ use std::ffi::CString;
 use std::format;
 use std::vec::Vec;
 
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, NO_LOCK, cm_op, cm_q, cm_rel_info, sift_cpg_arg_cstr, sift_cpg_arg_isnull,
+    sift_cpg_arg_oid, sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_mcxt_current,
+    sift_cpg_rel_kind, sift_cpg_rel_must_exist, sift_cpg_rel_name, sift_cpg_table_close,
+    sift_cpg_table_open, sift_r3_proj_quote_ident, sift_r3_proj_source_qualname,
+    sift_r3_raise_err_try,
+};
+use crate::am::tramps::{sift_col_am_oid, sift_col_rekey};
+use crate::host::agg::{
+    sift_rs_scope_parse, sift_rs_scope_parsed_col, sift_rs_scope_parsed_drop,
+    sift_rs_scope_parsed_get, sift_rs_scope_parsed_len,
+};
+use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
 use crate::host::f2_store::sift_rs_shred_spec_parse;
+use crate::host::sys::{
+    sift_names_list_option, sift_rs_names_before_clear, sift_rs_names_is_following,
+    sift_rs_names_rewrite_option_for_am, sift_rs_names_set_following, sift_rs_names_splice_expr,
+};
+use crate::host::types::SiftNameChange;
+use crate::host::types::agg::{SiftRsScopeRelView, SiftRsScopeSpecView};
+use crate::ks_host::{ks_cat_act, sift_keystore_follow_names};
+use crate::names_driver::{sift_rs_col_names_before, sift_rs_col_names_follow_ddl};
+use crate::pg_prim::{
+    CpgCall, sift_cpg_arg_i32, sift_cpg_check_interrupts, sift_cpg_ereport_msg,
+    sift_cpg_mcxt_create, sift_cpg_mcxt_switch,
+};
 use crate::pg_rs_call_out;
 use crate::suggest_walk::sift_rs_suggest_walk_doc;
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
-    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_arg_cstr, am::relation_access::sift_cpg_arg_isnull,
-    am::relation_access::sift_cpg_arg_oid, am::relation_access::sift_cpg_get_attnum,
-    am::relation_access::sift_cpg_index_close, am::relation_access::sift_cpg_mcxt_current,
-    am::relation_access::sift_cpg_rel_kind, am::relation_access::sift_cpg_rel_must_exist,
-    am::relation_access::sift_cpg_rel_name, am::relation_access::sift_cpg_table_close,
-    am::relation_access::sift_cpg_table_open, am::relation_access::sift_r3_proj_quote_ident,
-    am::relation_access::sift_r3_proj_source_qualname, am::relation_access::sift_r3_raise_err_try,
+use sift_pg_core::sys::crt::col_names_orch::{
+    CConnItem, CListLookupItem, CScopeItem, CScopeRel, sift_rs_names_rewrite_connect,
+    sift_rs_names_rewrite_list_lookup, sift_rs_names_rewrite_pairs, sift_rs_names_rewrite_scope,
 };
-use crate::{am::tramps::sift_col_am_oid, am::tramps::sift_col_rekey};
-use crate::{
-    host::agg::sift_rs_scope_parse, host::agg::sift_rs_scope_parsed_col,
-    host::agg::sift_rs_scope_parsed_drop, host::agg::sift_rs_scope_parsed_get,
-    host::agg::sift_rs_scope_parsed_len, host::types::agg::SiftRsScopeRelView,
-    host::types::agg::SiftRsScopeSpecView,
-};
-use crate::{host::f1::sift_conn_parse, host::f1::sift_conn_specs_free};
-use crate::{
-    host::sys::sift_names_list_option, host::sys::sift_rs_names_rewrite_option_for_am,
-    host::types::SiftNameChange,
-};
-use crate::{
-    host::sys::sift_rs_names_before_clear, host::sys::sift_rs_names_is_following,
-    host::sys::sift_rs_names_set_following, host::sys::sift_rs_names_splice_expr,
-};
-use crate::{ks_host::ks_cat_act, ks_host::sift_keystore_follow_names};
-use crate::{names_driver::sift_rs_col_names_before, names_driver::sift_rs_col_names_follow_ddl};
-use crate::{
-    pg_prim::CpgCall, pg_prim::sift_cpg_arg_i32, pg_prim::sift_cpg_check_interrupts,
-    pg_prim::sift_cpg_ereport_msg, pg_prim::sift_cpg_mcxt_create, pg_prim::sift_cpg_mcxt_switch,
-};
-use sift_pg_core::{
-    sys::crt::col_names_orch::CConnItem, sys::crt::col_names_orch::CListLookupItem,
-    sys::crt::col_names_orch::CScopeItem, sys::crt::col_names_orch::CScopeRel,
-    sys::crt::col_names_orch::sift_rs_names_rewrite_connect,
-    sys::crt::col_names_orch::sift_rs_names_rewrite_list_lookup,
-    sys::crt::col_names_orch::sift_rs_names_rewrite_pairs,
-    sys::crt::col_names_orch::sift_rs_names_rewrite_scope,
-};
-use sift_pg_core::{
-    sys::root::col::suggest::sift_rs_suggest_docs, sys::root::col::suggest::sift_rs_suggest_emit,
-    sys::root::col::suggest::sift_rs_suggest_free, sys::root::col::suggest::sift_rs_suggest_new,
+use sift_pg_core::sys::root::col::suggest::{
+    sift_rs_suggest_docs, sift_rs_suggest_emit, sift_rs_suggest_free, sift_rs_suggest_new,
 };
 
 use crate::scope::declaration::NOTICE_ELEVEL;
@@ -332,8 +319,8 @@ pub unsafe fn sift_flip7_names_renamed_options_walk(
 ) -> *mut c_void {
     let mut eb = SiftErrBuf::default();
     let info = unsafe { cm_rel_info(index) };
-    let host = info.u[1] as u32;
-    let mut ac = CpgCall::default().i(0, 2).u(0, info.u[0]);
+    let host = info.heap_oid;
+    let mut ac = CpgCall::default().i(0, 2).u(0, u64::from(info.am));
     if unsafe { nm_op(1, &mut ac, &mut eb) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
@@ -434,7 +421,7 @@ pub unsafe extern "C" fn sift_cpg_names_op(
                 let st = unsafe { cm_op(17, &mut amc, eb) };
                 if st == SiftStatus::Ok {
                     c.b[0] = amc.b[0];
-                    c.u[0] = info.u[1];
+                    c.u[0] = u64::from(info.heap_oid);
                 }
                 st
             }

@@ -178,16 +178,7 @@ unsafe extern "C" fn disk_new_page_cb(
     let rel = d.rel;
     let e = unsafe { &*d.entry };
     let pid = e.part_id as u32;
-    let mut flags = 0u8;
-    unsafe {
-        sift_f2_pg_rel_info(
-            rel,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut flags,
-        )
-    };
+    let flags = crate::pg_leaf::rel_flags(rel);
     let is_idx = (flags & (1 << 4)) != 0;
     unsafe {
         crate::common::tbl_pg_val(rel, || {
@@ -324,29 +315,23 @@ pub unsafe fn cdio_append_in_place_try(
     next: u64,
     whole: bool,
     ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let d = unsafe { &mut *d_p.cast::<DiskChainRs>() };
-        let res = append_in_place_rs(d, h, dh, b, next, whole)?;
-        unsafe { *ok = res };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let d = unsafe { &mut *d_p.cast::<DiskChainRs>() };
+    let res = append_in_place_rs(d, h, dh, b, next, whole)?;
+    unsafe { *ok = res };
+    Ok(())
 }
 
 pub unsafe fn cdio_dir_newest_data_try(
     d_p: *mut c_void,
     dh: u32,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let d = unsafe { &*d_p.cast::<DiskChainRs>() };
-        let pid = unsafe { (*d.entry).part_id as u32 };
-        let blk = cddir_newest_data_rs(d.rel, pid, dh)?;
-        unsafe { *out = blk };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let d = unsafe { &*d_p.cast::<DiskChainRs>() };
+    let pid = unsafe { (*d.entry).part_id as u32 };
+    let blk = cddir_newest_data_rs(d.rel, pid, dh)?;
+    unsafe { *out = blk };
+    Ok(())
 }
 
 pub unsafe fn sift_col_delta_disk_writer(d_p: *mut c_void) -> CSiftColDeltaWriter {

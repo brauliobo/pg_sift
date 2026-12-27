@@ -23,24 +23,21 @@ use crate::cd::fold_engine::{
     CGcOpArg, CPartDensityIn, sift_rs_cdfo_fold_gens_collect, sift_rs_cdfo_gc_run,
 };
 use crate::cd::fold_orch::{
-    FoldState, fo_carry_plan, sift_pg_cd_fo_commit_edit, sift_pg_cd_fo_hz_reinit,
-    sift_pg_cd_fo_prepare_check, sift_pg_cd_holdoff, sift_tbl_cd_fo_finish,
-};
-use crate::cd::fold_orch::{
-    Trail, dummy_hz, sift_pg_cd_corrupt_why, sift_pg_cd_entry_part_id, sift_pg_cd_fill_density_in,
-    sift_pg_cd_fold_due, sift_pg_cd_gc_commit_empty, sift_pg_cd_gc_replace_segment,
-    sift_pg_cd_hc_new_on_stack, sift_pg_cd_manifest_read_cd, sift_pg_cd_manifest_read_parts,
-    sift_pg_cd_part_lock, sift_pg_cd_part_unlock, sift_pg_cd_read_next_fxid,
-    sift_pg_cd_rel_is_index, sift_pg_cd_xlog_pages_written, trail_free, trail_open,
+    FoldState, Trail, dummy_hz, fo_carry_plan, sift_pg_cd_corrupt_why, sift_pg_cd_entry_part_id,
+    sift_pg_cd_fill_density_in, sift_pg_cd_fo_commit_edit, sift_pg_cd_fo_hz_reinit,
+    sift_pg_cd_fo_prepare_check, sift_pg_cd_fold_due, sift_pg_cd_gc_commit_empty,
+    sift_pg_cd_gc_replace_segment, sift_pg_cd_hc_new_on_stack, sift_pg_cd_holdoff,
+    sift_pg_cd_manifest_read_cd, sift_pg_cd_manifest_read_parts, sift_pg_cd_part_lock,
+    sift_pg_cd_part_unlock, sift_pg_cd_read_next_fxid, sift_pg_cd_rel_is_index,
+    sift_pg_cd_xlog_pages_written, sift_tbl_cd_fo_finish, trail_free, trail_open,
     trail_open_anchor, trail_page_cb, trail_read_blk_cb,
 };
 #[cfg(feature = "testing")]
 use crate::cd::fold_orch::{sift_pg_cd_test_classify_bytes, trail_page_at_cb};
 use crate::cd::orch::{sift_col_delta_chain_out_begin, sift_col_delta_chain_out_seal};
-use crate::cd::trail::sift_rs_trail_page_meta;
 use crate::cd::trail::{
     sift_rs_trail_copy_dir_blks, sift_rs_trail_dir_blk_at, sift_rs_trail_extents,
-    sift_rs_trail_info, sift_rs_trail_set_from,
+    sift_rs_trail_info, sift_rs_trail_page_meta, sift_rs_trail_set_from,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::ffi_guard;
@@ -303,30 +300,27 @@ pub unsafe fn cdfo_min_xid_rs(
     rel: *mut c_void,
     entry: *const c_void,
     out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: opens trail and reads min_xid.
-        unsafe {
-            let mut t = crate::cd::fold_orch::Trail::default();
-            if !trail_open(&mut t, rel, entry, None) {
-                *out = 0;
-            } else {
-                sift_rs_trail_info(
-                    t.rs,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    out,
-                    ptr::null_mut(),
-                );
-                trail_free(&mut t);
-            }
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: opens trail and reads min_xid.
+    unsafe {
+        let mut t = crate::cd::fold_orch::Trail::default();
+        if !trail_open(&mut t, rel, entry, None) {
+            *out = 0;
+        } else {
+            sift_rs_trail_info(
+                t.rs,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                out,
+                ptr::null_mut(),
+            );
+            trail_free(&mut t);
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 pub unsafe fn cdfo_fold_gens_collect_rs(
@@ -338,60 +332,57 @@ pub unsafe fn cdfo_fold_gens_collect_rs(
     fs: bool,
     orank: *mut *mut CFoldDensity,
     onr: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: reads anchor, checks fold due, opens trail, and collects densities.
-        unsafe {
-            let mut a = crate::cd::xlog::CSiftColDeltaAnchor::default();
-            sift_pg_cd_manifest_read_cd(rel, entry, &mut a);
-            *orank = ptr::null_mut();
-            *onr = 0;
-            let mut t = crate::cd::fold_orch::Trail::default();
-            let pid = sift_pg_cd_entry_part_id(entry);
-            if (fs || sift_pg_cd_fold_due(rel, &a, entry))
-                && trail_open_anchor(&mut t, rel, pid, a, None)
-            {
-                let mut pin = vec![
-                    CPartDensityIn {
-                        part_gen: 0,
-                        nbytes: 0,
-                        is_remote: false,
-                    };
-                    np.max(1) as usize
-                ];
-                sift_pg_cd_fill_density_in(parts, np, pin.as_mut_ptr());
-                let mut hc = ptr::null_mut();
-                let mut hz = CSiftColDeltaHorizon {
-                    ctx: ptr::null_mut(),
-                    status: dummy_hz,
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: reads anchor, checks fold due, opens trail, and collects densities.
+    unsafe {
+        let mut a = crate::cd::xlog::CSiftColDeltaAnchor::default();
+        sift_pg_cd_manifest_read_cd(rel, entry, &mut a);
+        *orank = ptr::null_mut();
+        *onr = 0;
+        let mut t = crate::cd::fold_orch::Trail::default();
+        let pid = sift_pg_cd_entry_part_id(entry);
+        if (fs || sift_pg_cd_fold_due(rel, &a, entry))
+            && trail_open_anchor(&mut t, rel, pid, a, None)
+        {
+            let mut pin = vec![
+                CPartDensityIn {
+                    part_gen: 0,
+                    nbytes: 0,
+                    is_remote: false,
                 };
-                sift_pg_cd_hc_new_on_stack(hz_u64, &mut hc, &mut hz);
-                let mut why = ptr::null();
-                let mut rank_eng: *mut CFoldDensity = ptr::null_mut();
-                host_try(|eb| {
-                    sift_rs_cdfo_fold_gens_collect(
-                        t.rs,
-                        pin.as_ptr(),
-                        np,
-                        (&raw const hz).cast(),
-                        trail_read_blk_cb,
-                        (&raw mut t).cast(),
-                        &mut rank_eng,
-                        onr,
-                        &mut why,
-                        eb,
-                    )
-                })?;
-                *orank = rank_eng.cast();
-                trail_free(&mut t);
-                if !why.is_null() {
-                    sift_pg_cd_corrupt_why(rel, why, pid);
-                }
+                np.max(1) as usize
+            ];
+            sift_pg_cd_fill_density_in(parts, np, pin.as_mut_ptr());
+            let mut hc = ptr::null_mut();
+            let mut hz = CSiftColDeltaHorizon {
+                ctx: ptr::null_mut(),
+                status: dummy_hz,
+            };
+            sift_pg_cd_hc_new_on_stack(hz_u64, &mut hc, &mut hz);
+            let mut why = ptr::null();
+            let mut rank_eng: *mut CFoldDensity = ptr::null_mut();
+            host_try(|eb| {
+                sift_rs_cdfo_fold_gens_collect(
+                    t.rs,
+                    pin.as_ptr(),
+                    np,
+                    (&raw const hz).cast(),
+                    trail_read_blk_cb,
+                    (&raw mut t).cast(),
+                    &mut rank_eng,
+                    onr,
+                    &mut why,
+                    eb,
+                )
+            })?;
+            *orank = rank_eng.cast();
+            trail_free(&mut t);
+            if !why.is_null() {
+                sift_pg_cd_corrupt_why(rel, why, pid);
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /// Test helper for `sift_test_delta_maintenance` classification mode (replaces `fold_test.h`).

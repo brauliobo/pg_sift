@@ -11,7 +11,6 @@ use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 
 use crate::cd::dir_cov_pg::CSiftExtent;
@@ -30,35 +29,24 @@ use crate::f2::page_sample::{
 };
 use crate::f2::slot_fetch::sift_rs_f2_slot_store;
 use crate::ffi_guard;
-use crate::host::new_gen_inner;
-use crate::host::sift_col_delta_part_map_hold_in;
-use crate::host::sift_f2_pg_check_interrupts_try;
-use crate::host::sift_f2_pg_col_meta_read_try;
-use crate::host::sift_f2_tid_scan_view;
-use crate::host::sift_f2s3_chk_mcxt_create_try;
-use crate::host::sift_fsm_alloc_stream;
-use crate::host::sift_fsm_release_quiet;
-use crate::host::sift_page_init_part;
-use crate::host::sift_pdel_idx_free;
-use crate::host::sift_r3_pin_open;
 use crate::host::{
-    sift_bulk_abort, sift_bulk_begin, sift_bulk_end, sift_bulk_extend, sift_bulk_page,
-    sift_bulk_run_abort, sift_bulk_run_begin, sift_bulk_run_end, sift_bulk_run_fresh,
-    sift_bulk_run_page, sift_bulk_run_write,
+    new_gen_inner, sift_bulk_abort, sift_bulk_begin, sift_bulk_end, sift_bulk_extend,
+    sift_bulk_page, sift_bulk_run_abort, sift_bulk_run_begin, sift_bulk_run_end,
+    sift_bulk_run_fresh, sift_bulk_run_page, sift_bulk_run_write, sift_col_delta_part_map_hold_in,
+    sift_f2_tid_scan_view, sift_f2s3_chk_mcxt_create_try, sift_fsm_alloc_stream,
+    sift_fsm_release_quiet, sift_page_init_part, sift_pdel_idx_free, sift_r3_gbuf_tids,
+    sift_r3_mcxt_current, sift_r3_mcxt_switch, sift_r3_pin_granule_tids, sift_r3_pin_open,
+    sift_r3_pin_tidx, tid_scan_open_res, tid_scan_visit_res,
 };
-use crate::host::{sift_r3_gbuf_tids, sift_r3_pin_granule_tids, sift_r3_pin_tidx};
-use crate::host::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
-use crate::host::{tid_scan_open_res, tid_scan_visit_res};
 use crate::pg_leaf::aux::scan_rel;
 use crate::pg_leaf::mvcc::{pending_index_head_res, vis_row_try};
 use crate::pg_leaf::{
-    CSiftF2PgIo, c_op, hold_pin_try, sift_f2_pg_gate, sift_f2_pg_hold_res_try, sift_f2_pg_point,
-    sift_f2_pg_ser_op_try,
+    CSiftF2PgIo, c_op, hold_pin_try, sift_f2_pg_gate, sift_f2_pg_point, sift_f2_pg_ser_op_try,
 };
-use crate::types::CGranuleDesc;
-use crate::types::CSiftPlanSnapshot;
-use crate::types::{CSiftF2GranuleBuf, CSiftTblVis};
-use crate::types::{CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry, CSiftRowBuf};
+use crate::types::{
+    CGranuleDesc, CSiftF2GranuleBuf, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry,
+    CSiftPlanSnapshot, CSiftRowBuf, CSiftTblVis,
+};
 use sift_pg_base::c_host::{sift_host_alloc, sift_host_free};
 use sift_pg_base::guard::host_try;
 use sift_pg_col::compress::{sift_colz_available, sift_colz_bound, sift_colz_compress};
@@ -455,34 +443,31 @@ pub unsafe fn pg_open_state_try(
     oo: *mut *mut c_void,
     tso: *mut *mut c_void,
     pcx: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let rel = unsafe { scan_rel(scan) };
-        let old = unsafe { sift_r3_mcxt_switch(par) };
-        let mut ow = ptr::null_mut();
-        let res = (|| -> Result<(*mut c_void, *mut c_void), SiftError> {
-            host_try(|eb| unsafe {
-                sift_f2s3_chk_mcxt_create_try(c"sift f2 tid scan".as_ptr(), &mut ow, eb)
-            })?;
-            let ts = unsafe { tid_scan_open_res(rel, st, ow)? };
-            let cx = crate::pg_leaf::alloc_mcxt(ow, c"sift f2 page patches")?;
-            unsafe {
-                sift_col_delta_scan_set_view(d.cast(), sift_f2_tid_scan_view(ts.cast()));
-                sift_f2_pg_gate(SIFT_F2_GATE_BITMAP_VIEW);
-            }
-            Ok((ts.cast(), cx))
-        })();
-        unsafe { sift_r3_mcxt_switch(old) };
-        let (ts, cx) = res?;
+) -> Result<(), sift_host::SiftError> {
+    let rel = unsafe { scan_rel(scan) };
+    let old = unsafe { sift_r3_mcxt_switch(par) };
+    let mut ow = ptr::null_mut();
+    let res = (|| -> Result<(*mut c_void, *mut c_void), SiftError> {
+        host_try(|eb| unsafe {
+            sift_f2s3_chk_mcxt_create_try(c"sift f2 tid scan".as_ptr(), &mut ow, eb)
+        })?;
+        let ts = unsafe { tid_scan_open_res(rel, st, ow)? };
+        let cx = crate::pg_leaf::alloc_mcxt(ow, c"sift f2 page patches")?;
         unsafe {
-            *ro = rel;
-            *oo = ow;
-            *tso = ts;
-            *pcx = cx;
+            sift_col_delta_scan_set_view(d.cast(), sift_f2_tid_scan_view(ts.cast()));
+            sift_f2_pg_gate(SIFT_F2_GATE_BITMAP_VIEW);
         }
-        Ok(())
-    })
+        Ok((ts.cast(), cx))
+    })();
+    unsafe { sift_r3_mcxt_switch(old) };
+    let (ts, cx) = res?;
+    unsafe {
+        *ro = rel;
+        *oo = ow;
+        *tso = ts;
+        *pcx = cx;
+    }
+    Ok(())
 }
 
 struct PageLoadCtx {
@@ -512,16 +497,15 @@ unsafe extern "C" fn pg_visit_cb(
         host_try(|eb| unsafe { sift_r3_gbuf_tids(gb.cast(), &mut tids, eb) })?;
         let g = unsafe { &*gb };
         let mut gm: *const c_void = ptr::null();
-        host_try(|eb| unsafe {
+        unsafe {
             sift_rs_col_delta_scan_granule(
                 pl.delta.cast(),
                 e.cast(),
                 g.pin.cast(),
                 g.granule_id,
                 &mut gm,
-                eb,
             )
-        })?;
+        }?;
         let pm = unsafe { sift_col_delta_scan_part_map(pl.delta.cast()) };
         let pid = unsafe { (*e).part_id };
         if unsafe { *pl.pdel_part } != pid {
@@ -559,7 +543,7 @@ unsafe extern "C" fn pg_visit_cb(
         };
         for i in 0..nh.max(0) as usize {
             let mut ok = false;
-            host_try(|eb| unsafe {
+            unsafe {
                 vis_row_try(
                     pl.vis.cast(),
                     gb.cast(),
@@ -567,12 +551,10 @@ unsafe extern "C" fn pg_visit_cb(
                     *pl.pdel,
                     ptr::null(),
                     &mut ok,
-                    eb,
                 )
-            })?;
+            }?;
             if ok {
-                let mut held = ptr::null_mut();
-                host_try(|eb| unsafe { sift_f2_pg_hold_res_try(2, gb.cast(), &mut held, eb) })?;
+                let held = crate::pg_leaf::hold_gbuf_ref(gb.cast())?;
                 unsafe { sift_rs_pg_push_row(pl.pg, offs[i], rows[i], held, pm, gm) };
             }
         }
@@ -646,15 +628,10 @@ pub unsafe fn pg_emit_try(
     pm: *mut c_void,
     gm: *const c_void,
     rcx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        unsafe { crate::host::pg_mcxt_reset(rcx) };
-        host_try(|eb| unsafe {
-            sift_rs_f2_slot_store(slot, rel, st, gb, row, pm, gm, rcx, ptr::null_mut(), eb)
-        })?;
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::host::pg_mcxt_reset(rcx) };
+    unsafe { sift_rs_f2_slot_store(slot, rel, st, gb, row, pm, gm, rcx, ptr::null_mut()) }?;
+    Ok(())
 }
 
 pub unsafe fn pg_clear_slot(slot: *mut c_void) {
@@ -667,13 +644,8 @@ pub unsafe fn pg_clear_slot(slot: *mut c_void) {
     );
 }
 
-pub unsafe fn pg_nvblocks_try(rel: *mut c_void, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut m = SiftColMetaPageData::default();
-        host_try(|eb| unsafe { sift_f2_pg_col_meta_read_try(rel, &mut m, eb) })?;
-        unsafe { *out = m.next_vblock };
-        Ok(())
-    })
+pub(crate) fn virtual_blocks(rel: *mut c_void) -> Result<u64, SiftError> {
+    Ok(crate::pg_leaf::read_col_meta(rel)?.next_vblock)
 }
 
 pub unsafe fn smp_collect_parts_try(
@@ -682,65 +654,62 @@ pub unsafe fn smp_collect_parts_try(
     so: *mut *mut c_void,
     po: *mut *mut CSamplePartInfo,
     np: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut ow = ptr::null_mut();
-        let mut v_ptr: *const c_void = ptr::null();
-        host_try(|eb| unsafe { sift_rs_tbl_f2_scan_page_view(scan, &mut ow, &mut v_ptr, eb) })?;
-        let v = unsafe { &*v_ptr.cast::<CSiftPlanSnapshot>() };
-        let mut tot = 0usize;
-        for i in 0..v.npartitions.max(0) as usize {
-            tot += unsafe { (*v.partlists.add(i)).nparts }.max(0) as usize;
-        }
-        let arr = if tot > 0 {
-            let cur = unsafe { sift_r3_mcxt_current() };
-            let mut eb = SiftErrBuf::zeroed();
-            let p = unsafe {
-                sift_host_alloc(
-                    cur.cast(),
-                    ptr::null_mut(),
-                    tot * size_of::<CSamplePartInfo>(),
-                    8,
-                    false,
-                    &mut eb,
-                )
-            };
-            if p.is_null() {
-                return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-            }
-            let mut at = 0usize;
-            for i in 0..v.npartitions.max(0) as usize {
-                let pl = unsafe { &*v.partlists.add(i) };
-                let pid = unsafe { (*v.partitions.add(i)).part_id as u32 };
-                for j in 0..pl.nparts.max(0) as usize {
-                    let d = unsafe { &*pl.parts.add(j) };
-                    unsafe {
-                        *p.cast::<CSamplePartInfo>().add(at) = CSamplePartInfo {
-                            part_id: pid,
-                            part_ptr: ptr::from_ref(d).cast(),
-                            nrows: d.nrows,
-                            tid_min: d.tid_min,
-                            tid_max: d.tid_max,
-                        };
-                    }
-                    at += 1;
-                }
-            }
-            p.cast()
-        } else {
-            ptr::null_mut()
+) -> Result<(), sift_host::SiftError> {
+    let mut ow = ptr::null_mut();
+    let mut v_ptr: *const c_void = ptr::null();
+    unsafe { sift_rs_tbl_f2_scan_page_view(scan, &mut ow, &mut v_ptr) }?;
+    let v = unsafe { &*v_ptr.cast::<CSiftPlanSnapshot>() };
+    let mut tot = 0usize;
+    for i in 0..v.npartitions.max(0) as usize {
+        tot += unsafe { (*v.partlists.add(i)).nparts }.max(0) as usize;
+    }
+    let arr = if tot > 0 {
+        let cur = unsafe { sift_r3_mcxt_current() };
+        let mut eb = SiftErrBuf::zeroed();
+        let p = unsafe {
+            sift_host_alloc(
+                cur.cast(),
+                ptr::null_mut(),
+                tot * size_of::<CSamplePartInfo>(),
+                8,
+                false,
+                &mut eb,
+            )
         };
-        let mut st_ptr = ptr::null_mut();
-        host_try(|eb| unsafe { sift_rs_tbl_f2_scan_page_store(scan, &mut st_ptr, eb) })?;
-        unsafe {
-            *ro = scan_rel(scan);
-            *so = st_ptr;
-            *po = arr;
-            *np = tot as c_int;
+        if p.is_null() {
+            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
-        Ok(())
-    })
+        let mut at = 0usize;
+        for i in 0..v.npartitions.max(0) as usize {
+            let pl = unsafe { &*v.partlists.add(i) };
+            let pid = unsafe { (*v.partitions.add(i)).part_id as u32 };
+            for j in 0..pl.nparts.max(0) as usize {
+                let d = unsafe { &*pl.parts.add(j) };
+                unsafe {
+                    *p.cast::<CSamplePartInfo>().add(at) = CSamplePartInfo {
+                        part_id: pid,
+                        part_ptr: ptr::from_ref(d).cast(),
+                        nrows: d.nrows,
+                        tid_min: d.tid_min,
+                        tid_max: d.tid_max,
+                    };
+                }
+                at += 1;
+            }
+        }
+        p.cast()
+    } else {
+        ptr::null_mut()
+    };
+    let mut st_ptr = ptr::null_mut();
+    unsafe { sift_rs_tbl_f2_scan_page_store(scan, &mut st_ptr) }?;
+    unsafe {
+        *ro = scan_rel(scan);
+        *so = st_ptr;
+        *po = arr;
+        *np = tot as c_int;
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -753,73 +722,68 @@ pub unsafe fn smp_sparse_part_try(
     fhi: u32,
     ctx: *mut c_void,
     push_fn: unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut pin_raw = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_r3_pin_open(rel, store, d.cast(), pid, true, &mut pin_raw, eb)
-        })?;
-        let pin_held = hold_pin_try(pin_raw)?;
-        let res = (|| -> Result<(), SiftError> {
-            let mut tidx_raw: *const c_void = ptr::null();
-            host_try(|eb| unsafe { sift_r3_pin_tidx(rel, pin_held, &mut tidx_raw, eb) })?;
-            if tidx_raw.is_null() {
-                let _ = unsafe { push_fn(ctx, flo, fhi) };
-                return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    let mut pin_raw = ptr::null_mut();
+    host_try(|eb| unsafe { sift_r3_pin_open(rel, store, d.cast(), pid, true, &mut pin_raw, eb) })?;
+    let pin_held = hold_pin_try(pin_raw)?;
+    let res = (|| -> Result<(), SiftError> {
+        let mut tidx_raw: *const c_void = ptr::null();
+        host_try(|eb| unsafe { sift_r3_pin_tidx(rel, pin_held, &mut tidx_raw, eb) })?;
+        if tidx_raw.is_null() {
+            let _ = unsafe { push_fn(ctx, flo, fhi) };
+            return Ok(());
+        }
+        let tidx = tidx_raw.cast::<CSiftTidIndexEntry>();
+        let pin = unsafe { &*pin_held.cast::<CSiftF2PartPin>() };
+        let ng = unsafe { (*pin.part).hdr.ngranules };
+        let gdir = pin.gdir.cast::<CGranuleDesc>();
+        let mut tids = Vec::new();
+        for g in 0..ng {
+            crate::pg_leaf::check_interrupts()?;
+            let nr = u32::from(unsafe { (*gdir.add(g as usize)).nrows });
+            if nr == 0 {
+                continue;
             }
-            let tidx = tidx_raw.cast::<CSiftTidIndexEntry>();
-            let pin = unsafe { &*pin_held.cast::<CSiftF2PartPin>() };
-            let ng = unsafe { (*pin.part).hdr.ngranules };
-            let gdir = pin.gdir.cast::<CGranuleDesc>();
-            let mut tids = Vec::new();
-            for g in 0..ng {
-                host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
-                let nr = u32::from(unsafe { (*gdir.add(g as usize)).nrows });
-                if nr == 0 {
+            let ti = unsafe { &*tidx.add(g as usize) };
+            let glo = ti.tid_min >> 16;
+            let ghi = (ti.tid_max >> 16).min(u64::from(INVALID_BLOCK_NUMBER - 2));
+            if glo >= u64::from(INVALID_BLOCK_NUMBER - 1) {
+                continue;
+            }
+            if sift_rs_f2_sample_granule_dense(glo, ghi, nr) {
+                if unsafe { push_fn(ctx, glo as u32, ghi as u32) } {
+                    let _ = unsafe { push_fn(ctx, flo, fhi) };
+                    break;
+                }
+                continue;
+            }
+            if tids.is_empty() {
+                tids.resize(SIFT_GRANULE_ROWS, 0u64);
+            }
+            host_try(|eb| unsafe {
+                sift_r3_pin_granule_tids(rel, pin_held, g, tids.as_mut_ptr(), eb)
+            })?;
+            let mut full = false;
+            for &t in tids.iter().take(nr as usize) {
+                let blk = t >> 16;
+                if blk >= u64::from(INVALID_BLOCK_NUMBER - 1) {
                     continue;
                 }
-                let ti = unsafe { &*tidx.add(g as usize) };
-                let glo = ti.tid_min >> 16;
-                let ghi = (ti.tid_max >> 16).min(u64::from(INVALID_BLOCK_NUMBER - 2));
-                if glo >= u64::from(INVALID_BLOCK_NUMBER - 1) {
-                    continue;
-                }
-                if sift_rs_f2_sample_granule_dense(glo, ghi, nr) {
-                    if unsafe { push_fn(ctx, glo as u32, ghi as u32) } {
-                        let _ = unsafe { push_fn(ctx, flo, fhi) };
-                        break;
-                    }
-                    continue;
-                }
-                if tids.is_empty() {
-                    tids.resize(SIFT_GRANULE_ROWS, 0u64);
-                }
-                host_try(|eb| unsafe {
-                    sift_r3_pin_granule_tids(rel, pin_held, g, tids.as_mut_ptr(), eb)
-                })?;
-                let mut full = false;
-                for &t in tids.iter().take(nr as usize) {
-                    let blk = t >> 16;
-                    if blk >= u64::from(INVALID_BLOCK_NUMBER - 1) {
-                        continue;
-                    }
-                    if unsafe { push_fn(ctx, blk as u32, blk as u32) } {
-                        let _ = unsafe { push_fn(ctx, glo as u32, ghi as u32) };
-                        full = true;
-                        break;
-                    }
-                }
-                if full {
+                if unsafe { push_fn(ctx, blk as u32, blk as u32) } {
+                    let _ = unsafe { push_fn(ctx, glo as u32, ghi as u32) };
+                    full = true;
                     break;
                 }
             }
-            Ok(())
-        })();
-        unsafe { sift_f2_pin_unhold(pin_held) };
-        let _ = sift_host_free;
-        res
-    })
+            if full {
+                break;
+            }
+        }
+        Ok(())
+    })();
+    unsafe { sift_f2_pin_unhold(pin_held) };
+    let _ = sift_host_free;
+    res
 }
 
 pub unsafe fn smp_next_block_try(
@@ -827,22 +791,19 @@ pub unsafe fn smp_next_block_try(
     nb: u32,
     hcb: *mut bool,
     po: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut io = CSiftF2PgIo {
-            p1: ss,
-            a: nb,
-            b0: true,
-            ..Default::default()
-        };
-        c_op(29, &mut io)?;
-        unsafe {
-            *hcb = io.b1;
-            *po = io.a;
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut io = CSiftF2PgIo {
+        p1: ss,
+        a: nb,
+        b0: true,
+        ..Default::default()
+    };
+    c_op(29, &mut io)?;
+    unsafe {
+        *hcb = io.b1;
+        *po = io.a;
+    }
+    Ok(())
 }
 
 pub unsafe fn smp_next_tuple_try(
@@ -850,20 +811,17 @@ pub unsafe fn smp_next_tuple_try(
     blk: u32,
     mx: u16,
     oo: *mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut io = CSiftF2PgIo {
-            p1: ss,
-            a: blk,
-            b: u32::from(mx),
-            b0: false,
-            ..Default::default()
-        };
-        c_op(29, &mut io)?;
-        unsafe { *oo = io.a as u16 };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut io = CSiftF2PgIo {
+        p1: ss,
+        a: blk,
+        b: u32::from(mx),
+        b0: false,
+        ..Default::default()
+    };
+    c_op(29, &mut io)?;
+    unsafe { *oo = io.a as u16 };
+    Ok(())
 }
 
 pub unsafe fn smp_bitmap_next_try(
@@ -873,41 +831,34 @@ pub unsafe fn smp_bitmap_next_try(
     lp: *mut u64,
     ep: *mut u64,
     found: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        unsafe { *found = false };
-        let mut offs = [0u16; 291];
-        loop {
-            let mut emitted = false;
-            host_try(|eb| unsafe { sift_rs_tbl_f2_scan_page_emit(scan, slot, &mut emitted, eb) })?;
-            if emitted {
-                unsafe { *found = true };
-                break;
-            }
-            let mut io = CSiftF2PgIo {
-                p1: scan,
-                p2: offs.as_mut_ptr().cast(),
-                ..Default::default()
-            };
-            c_op(30, &mut io)?;
-            if !io.b0 {
-                break;
-            }
-            host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
-            if io.b1 {
-                host_try(|eb| unsafe {
-                    sift_rs_tbl_f2_scan_page_load(scan, io.a, ptr::null(), -1, eb)
-                })?;
-                unsafe { *lp += 1 };
-            } else {
-                host_try(|eb| unsafe {
-                    sift_rs_tbl_f2_scan_page_load(scan, io.a, offs.as_ptr(), io.b as c_int, eb)
-                })?;
-                unsafe { *ep += 1 };
-            }
-            unsafe { *rc = io.b2 };
+) -> Result<(), sift_host::SiftError> {
+    unsafe { *found = false };
+    let mut offs = [0u16; 291];
+    loop {
+        let mut emitted = false;
+        unsafe { sift_rs_tbl_f2_scan_page_emit(scan, slot, &mut emitted) }?;
+        if emitted {
+            unsafe { *found = true };
+            break;
         }
-        Ok(())
-    })
+        let mut io = CSiftF2PgIo {
+            p1: scan,
+            p2: offs.as_mut_ptr().cast(),
+            ..Default::default()
+        };
+        c_op(30, &mut io)?;
+        if !io.b0 {
+            break;
+        }
+        crate::pg_leaf::check_interrupts()?;
+        if io.b1 {
+            unsafe { sift_rs_tbl_f2_scan_page_load(scan, io.a, ptr::null(), -1) }?;
+            unsafe { *lp += 1 };
+        } else {
+            unsafe { sift_rs_tbl_f2_scan_page_load(scan, io.a, offs.as_ptr(), io.b as c_int) }?;
+            unsafe { *ep += 1 };
+        }
+        unsafe { *rc = io.b2 };
+    }
+    Ok(())
 }

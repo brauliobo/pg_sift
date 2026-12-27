@@ -1,29 +1,23 @@
+use crate::am::relation_access::attribute_info;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::host::types::SiftLeafClust;
-use crate::{
-    am::relation_access::cm_op, am::relation_access::cm_q, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_cstr_to_text, am::relation_access::sift_cpg_mcxt_current,
-    am::relation_access::sift_cpg_mcxt_switch, am::relation_access::sift_cpg_palloc,
-    am::relation_access::sift_cpg_srf_put,
+use crate::am::relation_access::{
+    cm_op, cm_rel_info, sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_mcxt_switch,
+    sift_cpg_palloc, sift_cpg_srf_put,
 };
-use crate::{host::types::BisectSlotC, host::types::SiftCBisectC, host::types::SiftCBisectSlotsC};
-use crate::{
-    pg_prim::CpgCall, pg_prim::sift_cpg_f8_datum, pg_prim::sift_cpg_mcxt_create,
-    pg_prim::sift_cpg_mcxt_mem_alloc_rec,
+use crate::host::types::{BisectSlotC, SiftCBisectC, SiftCBisectSlotsC, SiftLeafClust};
+use crate::pg_prim::{
+    CpgCall, sift_cpg_f8_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_mem_alloc_rec,
 };
 use sift_col_am::dictcache::DictKey;
-use sift_pg_core::{
-    abi::SiftColDef, sys::root::col::abi::SiftColSel, sys::root::col::abi::SiftColValue,
-};
+use sift_pg_core::abi::SiftColDef;
+use sift_pg_core::sys::root::col::abi::{SiftColSel, SiftColValue};
 
-use crate::{
-    types_host::RETIRE_RING_CUR, types_host::SiftCLensC, types_host::ty_op_quiet, types_host::ty_q,
-};
+use crate::types_host::{RETIRE_RING_CUR, SiftCLensC, ty_op_quiet, ty_q};
 use sift_abi::col::{
     SIFT_COLT_BOOL, SIFT_COLT_BYTEA, SIFT_COLT_DATE, SIFT_COLT_ENUM, SIFT_COLT_FLOAT4,
     SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_INTERVAL,
@@ -424,11 +418,8 @@ pub unsafe fn sift_flip7_col_emit_cluster_row(
         d.path
     } else {
         let info = unsafe { cm_rel_info(index) };
-        let mut aq = CpgCall::default();
-        aq.p[0] = info.p[1];
-        aq.i[0] = d.attno as i64;
-        unsafe { cm_q(20, &mut aq) };
-        aq.p[2].cast()
+        let aq = unsafe { attribute_info(info.desc, d.attno) };
+        aq.name
     };
     v[0] = col_idx as usize;
     if unsafe { crate::pg_prim::cstr_to_text_z(nm, &mut v[1], &mut eb) } != SiftStatus::Ok {

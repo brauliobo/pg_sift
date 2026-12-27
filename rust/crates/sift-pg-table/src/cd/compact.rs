@@ -8,7 +8,6 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use sift_abi::{SiftErrBuf, SiftStatus};
 
 use crate::common::err_from_buf;
-use crate::ffi_guard;
 use sift_pg_base::c_host::sift_host_check_interrupts;
 
 use crate::common::SIFT_H_ABORTED;
@@ -180,14 +179,9 @@ impl SeenPatchesRs {
 }
 
 use crate::pg_leaf::cd_disk::{
-    cdc_batch_add_try as sift_r3_cdc_batch_add_try, cdc_chain_page as sift_r3_cdc_chain_page,
-    cdc_decode_col_attnums as sift_r3_cdc_decode_col_attnums,
-    cdc_decode_move_tid as sift_r3_cdc_decode_move_tid, cdc_emit_try as sift_r3_cdc_emit_try,
-    cdc_fate_free as sift_r3_cdc_fate_free,
-    cdc_page_recs_begin_try as sift_r3_cdc_page_recs_begin_try,
-    cdc_page_room as sift_r3_cdc_page_room, cdc_run_feed as sift_r3_cdc_run_feed,
-    cdc_run_free as sift_r3_cdc_run_free, cdc_run_new as sift_r3_cdc_run_new,
-    cdc_seen_cap as sift_r3_cdc_seen_cap, cdc_want_add as sift_r3_cdc_want_add,
+    cdc_batch_add_try, cdc_decode_col_attnums, cdc_decode_move_tid, cdc_emit_try, cdc_fate_free,
+    cdc_page_recs_begin_try, cdc_page_room, cdc_run_feed, cdc_run_free, cdc_run_new, cdc_seen_cap,
+    cdc_want_add,
 };
 
 #[inline]
@@ -370,7 +364,7 @@ fn stream_records_impl(
         let mut n: u32 = 0;
         crate::guard::host_try(|eb| {
             // SAFETY: host callback reads one page's records inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, &mut n, eb) }
+            unsafe { cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, &mut n, eb) }
         })?;
         for k in 0..n {
             // SAFETY: `k < n` and `offs[k]` points to valid record in `recs`.
@@ -418,7 +412,7 @@ fn stream_records_impl(
 
     // Walk backward to drop overwritten settled patches and collect `want` TIDs
     // SAFETY: reads maintenance budget cap.
-    let seen_cap = sift_r3_cdc_seen_cap() as usize;
+    let seen_cap = cdc_seen_cap() as usize;
     let mut seen = SeenPatchesRs::new(seen_cap);
     let mut end_seq = seq;
     let mut attnums = [0i16; 64];
@@ -433,7 +427,7 @@ fn stream_records_impl(
         let mut n: u32 = 0;
         crate::guard::host_try(|eb| {
             // SAFETY: host callback reads one page's records inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, &mut n, eb) }
+            unsafe { cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, &mut n, eb) }
         })?;
         end_seq -= n;
         for k in (0..n).rev() {
@@ -450,9 +444,7 @@ fn stream_records_impl(
             {
                 let nc = usize::from(h.ncols).min(attnums.len());
                 // SAFETY: decodes `ncols` attribute numbers from checked record.
-                unsafe {
-                    sift_r3_cdc_decode_col_attnums(rec, h.rec_bytes, h.ncols, attnums.as_mut_ptr())
-                };
+                unsafe { cdc_decode_col_attnums(rec, h.rec_bytes, h.ncols, attnums.as_mut_ptr()) };
                 let mut overwritten = true;
                 for &attnum in &attnums[..nc] {
                     overwritten &= seen.insert_was_seen(SeenPatchKey {
@@ -472,7 +464,7 @@ fn stream_records_impl(
             }
             if (f & FATE_MASK) == FATE_MOVES {
                 // SAFETY: records `h.tid()` into `plan->want` (`FoldStore`).
-                unsafe { sift_r3_cdc_want_add(plan, h.tid()) };
+                unsafe { cdc_want_add(plan, h.tid()) };
             }
         }
         // SAFETY: frees temporary buffers.
@@ -501,69 +493,19 @@ pub unsafe fn sift_rs_col_delta_compact_stream(
     fold_limit: u32,
     freeze: bool,
     plan: *mut CSiftColDeltaCompactPlan,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `src` and `plan` are valid non-null pointers.
-        stream_records_impl(
-            unsafe { &*src },
-            gens,
-            ngens,
-            live,
-            nlive,
-            hz,
-            fold_limit,
-            freeze,
-            unsafe { &mut *plan },
-        )
-    })
-}
-
-unsafe extern "C" fn chain_page_cb(ctx: *mut c_void, i: c_int, count: *mut u32) -> *const c_char {
-    // SAFETY: caller provides writable `count`.
-    unsafe { *count = u32::MAX };
-    // SAFETY: `ctx` is `*const CSiftColDeltaChain`.
-    unsafe { sift_r3_cdc_chain_page(ctx.cast(), i) }
-}
-
-/// Entrypoint for `sift_col_delta_compact_plan`.
-///
-/// # Safety
-/// All pointers must be valid.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_col_delta_compact_plan(
-    chain: *const CSiftColDeltaChain,
-    gens: *const u64,
-    ngens: c_int,
-    live: *const u64,
-    nlive: c_int,
-    hz: *const CSiftColDeltaHorizon,
-    fold_limit: u32,
-    plan: *mut CSiftColDeltaCompactPlan,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `chain` is valid non-null pointer.
-        let npages = unsafe { (*chain).npages };
-        let src = CSiftColDeltaPageSource {
-            ctx: chain.cast_mut().cast(),
-            npages,
-            page: chain_page_cb,
-            skip: 0,
-        };
-        // SAFETY: `plan` is valid non-null pointer.
-        stream_records_impl(
-            &src,
-            gens,
-            ngens,
-            live,
-            nlive,
-            hz,
-            fold_limit,
-            false,
-            unsafe { &mut *plan },
-        )
-    })
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `src` and `plan` are valid non-null pointers.
+    stream_records_impl(
+        unsafe { &*src },
+        gens,
+        ngens,
+        live,
+        nlive,
+        hz,
+        fold_limit,
+        freeze,
+        unsafe { &mut *plan },
+    )
 }
 
 /// Frees a `SiftColDeltaCompactPlan`.
@@ -582,7 +524,7 @@ pub unsafe fn sift_col_delta_compact_plan_free(plan: *mut CSiftColDeltaCompactPl
         p.fate = ptr::null_mut();
     }
     // SAFETY: frees `plan->want` (`FoldStore`).
-    unsafe { sift_r3_cdc_fate_free(plan) };
+    unsafe { cdc_fate_free(plan) };
     // SAFETY: zeroes struct.
     unsafe { ptr::write_bytes(plan, 0, 1) };
 }
@@ -596,7 +538,7 @@ pub unsafe fn sift_col_delta_carry_begin(
     emit_ctx: *mut c_void,
 ) -> *mut SiftColDeltaCarryRs {
     // SAFETY: allocates run encoder struct in C.
-    let run_opaque = unsafe { sift_r3_cdc_run_new() };
+    let run_opaque = unsafe { cdc_run_new() };
     Box::into_raw(Box::new(SiftColDeltaCarryRs {
         mm: HashMap::new(),
         page: crate::types::CSiftColDeltaBatch::default(),
@@ -620,7 +562,7 @@ pub unsafe fn sift_col_delta_carry_free(c: *mut SiftColDeltaCarryRs) {
     // SAFETY: frees batch bytes and run encoder.
     unsafe {
         sift_col_delta_batch_free((&raw mut b.page).cast());
-        sift_r3_cdc_run_free(b.run_opaque);
+        cdc_run_free(b.run_opaque);
     }
 }
 
@@ -630,7 +572,7 @@ fn carry_put(
     recs: &[u8],
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: returns exact `SIFT_COL_DELTA_PAGE_ROOM`.
-    let room = sift_r3_cdc_page_room();
+    let room = cdc_page_room();
     let _ = SIFT_COL_DELTA_PAGE_ROOM;
     let mut off = 0usize;
     while off < recs.len() {
@@ -640,14 +582,11 @@ fn carry_put(
         if c.page.nentries > 0 && c.page.nbytes + u32::from(h.rec_bytes) > room {
             crate::guard::host_try(|eb| {
                 // SAFETY: emits full batch inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_cdc_emit_try(c.emit, c.emit_ctx, &mut c.page, eb) }
+                unsafe { cdc_emit_try(c.emit, c.emit_ctx, &mut c.page, eb) }
             })?;
             c.page = crate::types::CSiftColDeltaBatch::default();
         }
-        crate::guard::host_try(|eb| {
-            // SAFETY: appends record into batch inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_cdc_batch_add_try(&mut c.page, next, recs.as_ptr().add(off), eb) }
-        })?;
+        unsafe { cdc_batch_add_try(&mut c.page, next, recs.as_ptr().add(off)) }?;
         off += usize::from(h.rec_bytes);
     }
     Ok(())
@@ -663,106 +602,102 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
     src_ptr: *const CSiftColDeltaPageSource,
     next: u64,
     remap: *const CSiftColDeltaRemap,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c_ptr`, `plan_ptr`, and `src_ptr` are valid non-null pointers.
-        let (c, plan, src) = unsafe { (&mut *c_ptr, &*plan_ptr, &*src_ptr) };
-        let fates: &[u8] = if plan.fate.is_null() {
-            &[]
-        } else {
-            // SAFETY: `plan.fate` is `Box<Vec<u8>>`.
-            unsafe { &*plan.fate.cast::<Vec<u8>>() }.as_slice()
-        };
-        c.next = next;
-        let mut seq = 0usize;
-        let mut buf = [0u8; SIFT_COL_DELTA_MAX_REC_BYTES];
-        let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `c_ptr`, `plan_ptr`, and `src_ptr` are valid non-null pointers.
+    let (c, plan, src) = unsafe { (&mut *c_ptr, &*plan_ptr, &*src_ptr) };
+    let fates: &[u8] = if plan.fate.is_null() {
+        &[]
+    } else {
+        // SAFETY: `plan.fate` is `Box<Vec<u8>>`.
+        unsafe { &*plan.fate.cast::<Vec<u8>>() }.as_slice()
+    };
+    c.next = next;
+    let mut seq = 0usize;
+    let mut buf = [0u8; SIFT_COL_DELTA_MAX_REC_BYTES];
+    let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
 
-        for i in 0..src.npages {
-            crate::guard::host_try(|eb| {
-                // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
-            let mut recs: *mut u8 = ptr::null_mut();
-            let mut offs: *mut u32 = ptr::null_mut();
-            let mut n: u32 = 0;
-            crate::guard::host_try(|eb| {
-                // SAFETY: host callback reads one page's records inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, &mut n, eb) }
-            })?;
-            for k in 0..n {
-                let f = fate_of(fates, seq);
-                seq += 1;
-                if (f & FATE_MASK) == FATE_GONE {
+    for i in 0..src.npages {
+        crate::guard::host_try(|eb| {
+            // SAFETY: checks interrupts inside `SIFT_HOST_TRY`.
+            unsafe { sift_host_check_interrupts(eb) }
+        })?;
+        let mut recs: *mut u8 = ptr::null_mut();
+        let mut offs: *mut u32 = ptr::null_mut();
+        let mut n: u32 = 0;
+        crate::guard::host_try(|eb| {
+            // SAFETY: host callback reads one page's records inside `SIFT_HOST_TRY`.
+            unsafe { cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, &mut n, eb) }
+        })?;
+        for k in 0..n {
+            let f = fate_of(fates, seq);
+            seq += 1;
+            if (f & FATE_MASK) == FATE_GONE {
+                continue;
+            }
+            // SAFETY: `k < n` and `offs[k]` points to valid record.
+            let rec = unsafe { recs.add(*offs.add(k as usize) as usize) };
+            // SAFETY: record starts with `CSiftColDeltaEntryHdr`.
+            let mut h = unsafe { ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>()) };
+            let rlen = usize::from(h.rec_bytes);
+            // SAFETY: `rlen <= SIFT_COL_DELTA_MAX_REC_BYTES`.
+            unsafe { ptr::copy_nonoverlapping(rec, buf.as_mut_ptr(), rlen) };
+            if (f & FATE_FREEZE) != 0 {
+                h.xmin = FROZEN_TRANSACTION_ID;
+                h.cid = FIRST_COMMAND_ID;
+                h.flags &= !SIFT_CDENT_FLAG_SUBXID;
+                // SAFETY: writes updated header into `buf`.
+                unsafe {
+                    ptr::write_unaligned(buf.as_mut_ptr().cast::<CSiftColDeltaEntryHdr>(), h)
+                };
+            }
+            if (f & FATE_MASK) == FATE_MOVES {
+                let tid = h.tid();
+                // SAFETY: decodes move target if present.
+                let new_tid = unsafe { cdc_decode_move_tid(buf.as_ptr(), &h) };
+                let mut located = false;
+                if !remap.is_null() {
+                    // SAFETY: calls remap locator callback.
+                    let rm = unsafe { &*remap };
+                    // SAFETY: calls non-throwing `locate`.
+                    located = unsafe {
+                        (rm.locate)(
+                            rm.ctx,
+                            tid,
+                            &mut h.part_gen,
+                            &mut h.granule_id,
+                            &mut h.row_ordinal,
+                        )
+                    };
+                }
+                if !located && let Some(&(pg, gr, rw)) = c.mm.get(&tid) {
+                    h.part_gen = pg;
+                    h.granule_id = gr;
+                    h.row_ordinal = rw;
+                    located = true;
+                }
+                if !located {
                     continue;
                 }
-                // SAFETY: `k < n` and `offs[k]` points to valid record.
-                let rec = unsafe { recs.add(*offs.add(k as usize) as usize) };
-                // SAFETY: record starts with `CSiftColDeltaEntryHdr`.
-                let mut h = unsafe { ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>()) };
-                let rlen = usize::from(h.rec_bytes);
-                // SAFETY: `rlen <= SIFT_COL_DELTA_MAX_REC_BYTES`.
-                unsafe { ptr::copy_nonoverlapping(rec, buf.as_mut_ptr(), rlen) };
-                if (f & FATE_FREEZE) != 0 {
-                    h.xmin = FROZEN_TRANSACTION_ID;
-                    h.cid = FIRST_COMMAND_ID;
-                    h.flags &= !SIFT_CDENT_FLAG_SUBXID;
-                    // SAFETY: writes updated header into `buf`.
-                    unsafe {
-                        ptr::write_unaligned(buf.as_mut_ptr().cast::<CSiftColDeltaEntryHdr>(), h)
-                    };
+                if new_tid != 0 {
+                    c.mm.insert(new_tid, (h.part_gen, h.granule_id, h.row_ordinal));
                 }
-                if (f & FATE_MASK) == FATE_MOVES {
-                    let tid = h.tid();
-                    // SAFETY: decodes move target if present.
-                    let new_tid = unsafe { sift_r3_cdc_decode_move_tid(buf.as_ptr(), &h) };
-                    let mut located = false;
-                    if !remap.is_null() {
-                        // SAFETY: calls remap locator callback.
-                        let rm = unsafe { &*remap };
-                        // SAFETY: calls non-throwing `locate`.
-                        located = unsafe {
-                            (rm.locate)(
-                                rm.ctx,
-                                tid,
-                                &mut h.part_gen,
-                                &mut h.granule_id,
-                                &mut h.row_ordinal,
-                            )
-                        };
-                    }
-                    if !located && let Some(&(pg, gr, rw)) = c.mm.get(&tid) {
-                        h.part_gen = pg;
-                        h.granule_id = gr;
-                        h.row_ordinal = rw;
-                        located = true;
-                    }
-                    if !located {
-                        continue;
-                    }
-                    if new_tid != 0 {
-                        c.mm.insert(new_tid, (h.part_gen, h.granule_id, h.row_ordinal));
-                    }
-                    // SAFETY: writes updated header into `buf`.
-                    unsafe {
-                        ptr::write_unaligned(buf.as_mut_ptr().cast::<CSiftColDeltaEntryHdr>(), h)
-                    };
-                }
-                // SAFETY: feeds record into run encoder.
-                let produced =
-                    unsafe { sift_r3_cdc_run_feed(c.run_opaque, buf.as_ptr(), out.as_mut_ptr()) }
-                        as usize;
-                carry_put(c, next, &out[..produced])?;
+                // SAFETY: writes updated header into `buf`.
+                unsafe {
+                    ptr::write_unaligned(buf.as_mut_ptr().cast::<CSiftColDeltaEntryHdr>(), h)
+                };
             }
-            // SAFETY: frees temporary buffers.
-            unsafe {
-                crate::c_host::sift_host_free(recs.cast());
-                crate::c_host::sift_host_free(offs.cast());
-            }
+            // SAFETY: feeds record into run encoder.
+            let produced =
+                unsafe { cdc_run_feed(c.run_opaque, buf.as_ptr(), out.as_mut_ptr()) } as usize;
+            carry_put(c, next, &out[..produced])?;
         }
-        Ok(())
-    })
+        // SAFETY: frees temporary buffers.
+        unsafe {
+            crate::c_host::sift_host_free(recs.cast());
+            crate::c_host::sift_host_free(offs.cast());
+        }
+    }
+    Ok(())
 }
 
 /// Entrypoint for `sift_col_delta_carry_end`.
@@ -771,34 +706,30 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
 /// `c_ptr` must have been returned by `sift_col_delta_carry_begin`.
 pub unsafe fn sift_rs_col_delta_carry_end(
     c_ptr: *mut SiftColDeltaCarryRs,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        // SAFETY: `c_ptr` is valid.
-        let c = unsafe { &mut *c_ptr };
-        let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
-        // SAFETY: flushes run encoder.
-        let produced =
-            unsafe { sift_r3_cdc_run_feed(c.run_opaque, ptr::null(), out.as_mut_ptr()) } as usize;
-        let next = c.next;
-        let res = carry_put(c, next, &out[..produced]);
-        if let Err(e) = res {
+) -> Result<(), sift_host::SiftError> {
+    // SAFETY: `c_ptr` is valid.
+    let c = unsafe { &mut *c_ptr };
+    let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
+    // SAFETY: flushes run encoder.
+    let produced = unsafe { cdc_run_feed(c.run_opaque, ptr::null(), out.as_mut_ptr()) } as usize;
+    let next = c.next;
+    let res = carry_put(c, next, &out[..produced]);
+    if let Err(e) = res {
+        // SAFETY: frees carry state on error.
+        unsafe { sift_col_delta_carry_free(c_ptr) };
+        return Err(e);
+    }
+    if c.page.nentries > 0 {
+        let mut eb = SiftErrBuf::zeroed();
+        // SAFETY: emits final batch inside `SIFT_HOST_TRY`.
+        let st = unsafe { cdc_emit_try(c.emit, c.emit_ctx, &mut c.page, &mut eb) };
+        if st != SiftStatus::Ok {
             // SAFETY: frees carry state on error.
             unsafe { sift_col_delta_carry_free(c_ptr) };
-            return Err(e);
+            return Err(err_from_buf(st, &eb));
         }
-        if c.page.nentries > 0 {
-            let mut eb = SiftErrBuf::zeroed();
-            // SAFETY: emits final batch inside `SIFT_HOST_TRY`.
-            let st = unsafe { sift_r3_cdc_emit_try(c.emit, c.emit_ctx, &mut c.page, &mut eb) };
-            if st != SiftStatus::Ok {
-                // SAFETY: frees carry state on error.
-                unsafe { sift_col_delta_carry_free(c_ptr) };
-                return Err(err_from_buf(st, &eb));
-            }
-        }
-        // SAFETY: frees carry state.
-        unsafe { sift_col_delta_carry_free(c_ptr) };
-        Ok(())
-    })
+    }
+    // SAFETY: frees carry state.
+    unsafe { sift_col_delta_carry_free(c_ptr) };
+    Ok(())
 }

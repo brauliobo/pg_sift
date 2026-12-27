@@ -52,26 +52,15 @@ use crate::common::{
 use crate::f2::chain_cache::{sift_rs_col_delta_log, sift_rs_col_delta_log_fits};
 use crate::f2::mvcc::{sift_rs_tbl_f2_delta_visible, sift_rs_tbl_f2_vis_begin};
 use crate::ffi_guard;
-use crate::host::partentry_disk_tail_blk;
-use crate::host::sift_col_delta_encode;
-use crate::host::sift_col_delta_page_check;
-use crate::host::sift_manifest_read_col_delta;
-use crate::host::sift_r3_del_manifest_find_entry_try;
-use crate::host::sift_r3_mcxt_switch;
-use crate::host::sift_r3_stage_get;
-use crate::host::sift_standby_recycled;
-use crate::host::store_open_impl;
 use crate::host::{
-    part_tail_read_captured_inner, part_tail_read_inner, sift_f2_cddir_handle_error,
-    sift_part_tail_read_chain_at,
-};
-use crate::host::{
+    part_tail_read_captured_inner, part_tail_read_inner, partentry_disk_tail_blk,
     sift_col_delta_apply_cells, sift_col_delta_build_part_map, sift_col_delta_chain_append,
-    sift_col_delta_collect_record, sift_col_delta_judge, sift_col_delta_part_map_context,
-    sift_col_delta_part_map_hold_in, sift_col_delta_part_map_share,
-};
-use crate::host::{
-    sift_f2_pg_blk_read_try, sift_f2_pg_buf_unlock_release, sift_f2_pg_col_meta_read_try,
+    sift_col_delta_collect_record, sift_col_delta_encode, sift_col_delta_judge,
+    sift_col_delta_page_check, sift_col_delta_part_map_context, sift_col_delta_part_map_hold_in,
+    sift_col_delta_part_map_share, sift_f2_cddir_handle_error, sift_f2_pg_blk_read_try,
+    sift_f2_pg_buf_unlock_release, sift_f2_pg_col_meta_read_try, sift_manifest_read_col_delta,
+    sift_part_tail_read_chain_at, sift_r3_del_manifest_find_entry_try, sift_r3_mcxt_switch,
+    sift_r3_stage_get, sift_standby_recycled, store_open_impl,
 };
 use crate::pg_leaf::cache::{
     sift_col_delta_log_hdr, sift_col_delta_log_newest, sift_col_delta_log_prev,
@@ -87,15 +76,12 @@ use crate::pg_leaf::{
     CSiftF2PgIo, cd_op, d_op, sift_f2_pg_gate, sift_f2_pg_rel_info, sift_f2_pg_snap_info,
     sift_f2_pg_xid_flags, tbl_extra,
 };
-use crate::types::CSiftF2Loc;
-use crate::types::CSiftPlanSnapshot;
-use crate::types::SIFT_PARTENTRY_TAIL_BACKED;
-use crate::types::StructReadGuard;
-use crate::types::sift_host_mcxt_register_cb;
-use crate::types::{CSiftF2GranuleBuf, CSiftTblVis};
-use crate::types::{CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry};
-use sift_pg_base::abi::sift_types::CSiftCell;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use crate::types::{
+    CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView,
+    CSiftPartitionEntry, CSiftPlanSnapshot, CSiftTblVis, SIFT_PARTENTRY_TAIL_BACKED,
+    StructReadGuard, sift_host_mcxt_register_cb,
+};
+use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c_host::sift_host_alloc;
 use sift_pg_base::guard::host_try;
 use sift_pg_base::pg::externs::sift_manifest_new_gen;
@@ -278,44 +264,40 @@ pub unsafe fn cdp_read_data_try(
     gen_out: *mut u64,
     prev_out: *mut u32,
     left_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut d = CSiftColDeltaDiskReader {
+) -> Result<(), sift_host::SiftError> {
+    let mut d = CSiftColDeltaDiskReader {
+        rel,
+        part_id: pid,
+        snap_manifest_ver: ver,
+        head_mask: ptr::null_mut(),
+    };
+    cdi_read_typed_rs(&mut d, SIFT_PT_COL_DELTA, blk, pg, true)?;
+    let why = unsafe { sift_col_delta_page_check(pg.cast()) };
+    if !why.is_null() {
+        let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
+        return Err(cd_corrupt_err(rel, &format!("{ws} (block {blk}).")));
+    }
+    let h_prev = unsafe { *pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 12).cast::<u32>() };
+    let h_cp = unsafe { *pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 18).cast::<u16>() };
+    if (depth != 0 && u32::from(h_cp) != depth) || ((h_cp == 1) != (h_prev == INVALID_BLOCK_NUMBER))
+    {
+        return Err(cd_corrupt_err(
             rel,
-            part_id: pid,
-            snap_manifest_ver: ver,
-            head_mask: ptr::null_mut(),
-        };
-        cdi_read_typed_rs(&mut d, SIFT_PT_COL_DELTA, blk, pg, true)?;
-        let why = unsafe { sift_col_delta_page_check(pg.cast()) };
-        if !why.is_null() {
-            let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
-            return Err(cd_corrupt_err(rel, &format!("{ws} (block {blk}).")));
-        }
-        let h_prev = unsafe { *pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 12).cast::<u32>() };
-        let h_cp = unsafe { *pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 18).cast::<u16>() };
-        if (depth != 0 && u32::from(h_cp) != depth)
-            || ((h_cp == 1) != (h_prev == INVALID_BLOCK_NUMBER))
-        {
-            return Err(cd_corrupt_err(
-                rel,
-                &format!("Invalid column delta link at block {blk}."),
-            ));
-        }
-        let mut oio = CSiftF2PgIo {
-            a: 13,
-            cp0: pg.cast(),
-            ..Default::default()
-        };
-        cd_op(7, &mut oio)?;
-        unsafe {
-            *gen_out = oio.u0;
-            *prev_out = h_prev;
-            *left_out = u32::from(h_cp - 1);
-        }
-        Ok(())
-    })
+            &format!("Invalid column delta link at block {blk}."),
+        ));
+    }
+    let mut oio = CSiftF2PgIo {
+        a: 13,
+        cp0: pg.cast(),
+        ..Default::default()
+    };
+    cd_op(7, &mut oio)?;
+    unsafe {
+        *gen_out = oio.u0;
+        *prev_out = h_prev;
+        *left_out = u32::from(h_cp - 1);
+    }
+    Ok(())
 }
 
 unsafe extern "C" fn cdp_vis_try_cb(
@@ -394,60 +376,56 @@ pub unsafe fn cdp_read_dir_head_try(
     ver: u64,
     tv_p: *const c_void,
     out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let tv = unsafe { &*tv_p.cast::<CSiftPartTailView>() };
-        let a: CSiftColDeltaAnchor =
-            unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
-        if (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
-            unsafe { *out = a.delta_head_blkno };
-        } else if !tv.cd_entries.is_null() {
-            unsafe {
-                *out = (*tv
-                    .cd_entries
-                    .cast::<CSiftColDeltaDirEntry>()
-                    .add((a.npages - 1) as usize))
-                .blkno
-            };
-        } else {
-            let mut disk = CSiftColDeltaDiskReader {
-                rel,
-                part_id: pid,
-                snap_manifest_ver: ver,
-                head_mask: ptr::null_mut(),
-            };
-            let mut pg = [0u8; 8192];
-            cdi_read_typed_rs(
-                &mut disk,
-                SIFT_PT_COL_DELTA_DIR,
-                a.delta_head_blkno,
-                pg.as_mut_ptr().cast(),
-                false,
-            )?;
-            let (mut lo, mut hi) = (0i32, 0i32);
-            let why = unsafe {
-                sift_cddir_page_span(
-                    pg.as_ptr().cast(),
-                    c_int::from(a.npages),
-                    true,
-                    &mut lo,
-                    &mut hi,
-                )
-            };
-            if !why.is_null() {
-                let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
-                return Err(cd_corrupt_err(rel, &format!("{ws} (partition {pid}).")));
-            }
-            let ents = unsafe {
-                pg.as_ptr()
-                    .add(SIFT_PAGE_HDR_SIZE + 48)
-                    .cast::<CSiftColDeltaDirEntry>()
-            };
-            unsafe { *out = (*ents.add((hi - lo - 1) as usize)).blkno };
+) -> Result<(), sift_host::SiftError> {
+    let tv = unsafe { &*tv_p.cast::<CSiftPartTailView>() };
+    let a: CSiftColDeltaAnchor = unsafe { core::ptr::read(ptr::from_ref(&tv.col_delta).cast()) };
+    if (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
+        unsafe { *out = a.delta_head_blkno };
+    } else if !tv.cd_entries.is_null() {
+        unsafe {
+            *out = (*tv
+                .cd_entries
+                .cast::<CSiftColDeltaDirEntry>()
+                .add((a.npages - 1) as usize))
+            .blkno
+        };
+    } else {
+        let mut disk = CSiftColDeltaDiskReader {
+            rel,
+            part_id: pid,
+            snap_manifest_ver: ver,
+            head_mask: ptr::null_mut(),
+        };
+        let mut pg = [0u8; 8192];
+        cdi_read_typed_rs(
+            &mut disk,
+            SIFT_PT_COL_DELTA_DIR,
+            a.delta_head_blkno,
+            pg.as_mut_ptr().cast(),
+            false,
+        )?;
+        let (mut lo, mut hi) = (0i32, 0i32);
+        let why = unsafe {
+            sift_cddir_page_span(
+                pg.as_ptr().cast(),
+                c_int::from(a.npages),
+                true,
+                &mut lo,
+                &mut hi,
+            )
+        };
+        if !why.is_null() {
+            let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
+            return Err(cd_corrupt_err(rel, &format!("{ws} (partition {pid}).")));
         }
-        Ok(())
-    })
+        let ents = unsafe {
+            pg.as_ptr()
+                .add(SIFT_PAGE_HDR_SIZE + 48)
+                .cast::<CSiftColDeltaDirEntry>()
+        };
+        unsafe { *out = (*ents.add((hi - lo - 1) as usize)).blkno };
+    }
+    Ok(())
 }
 
 pub unsafe fn cdp_tv_info(tv_p: *const c_void, out: *mut CPointTailView) {
@@ -473,21 +451,18 @@ pub unsafe fn cdp_load_dir_entries_try(
     c: *mut *mut CSiftCdCoverage,
     nc: *mut u32,
     comp: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut d = CSiftColDeltaDiskReader {
-            rel,
-            part_id: pid,
-            snap_manifest_ver: ver,
-            head_mask: ptr::null_mut(),
-        };
-        let r = unsafe { sift_col_delta_disk_reader(&mut d) };
-        let (mut db, mut nd) = (ptr::null_mut(), 0i32);
-        let why = unsafe { sift_cddir_chain_entries_cov(a, &r, e, c, nc, comp, &mut db, &mut nd) };
-        unsafe { sift_f2_cddir_handle_error(rel, a.cast(), pid, ver, db, why) };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let mut d = CSiftColDeltaDiskReader {
+        rel,
+        part_id: pid,
+        snap_manifest_ver: ver,
+        head_mask: ptr::null_mut(),
+    };
+    let r = unsafe { sift_col_delta_disk_reader(&mut d) };
+    let (mut db, mut nd) = (ptr::null_mut(), 0i32);
+    let why = unsafe { sift_cddir_chain_entries_cov(a, &r, e, c, nc, comp, &mut db, &mut nd) };
+    unsafe { sift_f2_cddir_handle_error(rel, a.cast(), pid, ver, db, why) };
+    Ok(())
 }
 
 /* ---- 2. Scan cache / attach (`cd_scan.rs`) ---- */

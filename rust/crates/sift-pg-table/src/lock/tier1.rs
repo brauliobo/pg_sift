@@ -10,9 +10,9 @@ use sift_table_f2::lock::{
     SIFT_ROWLOCK_DELETED, SIFT_ROWLOCK_STAGED_INSERT, SIFT_ROWLOCK_UPDATE_CHAIN,
 };
 
-use crate::common::{CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk};
 use crate::common::{
-    TM_BEING_MODIFIED, TM_DELETED, TM_OK, TM_SELF_MODIFIED, TM_UPDATED, tbl_pg_val, tbl_pg_void,
+    CSiftHoldOutside, CSiftMxMembers, CSiftTouched, CSiftXidAsk, TM_BEING_MODIFIED, TM_DELETED,
+    TM_OK, TM_SELF_MODIFIED, TM_UPDATED, tbl_pg_val, tbl_pg_void,
 };
 use crate::lock::ovf::{
     sift_rowlock_chunks_release, sift_rowlock_find, sift_rowlock_find_tagged,
@@ -348,10 +348,7 @@ fn held_entry(
             // SAFETY: checks interrupts and reads overflow mxid outside stripe lock.
             unsafe { sift_host_check_interrupts(eb) }
         })?;
-        crate::guard::host_try(|eb| {
-            // SAFETY: host callback runs inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_t1_mx_read_try(g.0, unread, eb) }
-        })?;
+        unsafe { sift_r3_t1_mx_read_try(g.0, unread) }?;
     }
 }
 

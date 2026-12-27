@@ -140,7 +140,7 @@ pub unsafe fn vac_io_try(
                     let klen = unsafe { sift_spool_len(vs.keep) };
                     let mut at = 0u64;
                     while at < klen {
-                        host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
+                        crate::pg_leaf::check_interrupts()?;
                         let mut d: CSiftPartDesc = unsafe { zeroed() };
                         unsafe {
                             sift_spool_read(
@@ -218,7 +218,7 @@ pub unsafe fn vac_io_try(
                 }
                 5 => {
                     if vs.ord_at < vs.ord_len {
-                        host_try(|eb| unsafe { sift_f2_pg_check_interrupts_try(eb) })?;
+                        crate::pg_leaf::check_interrupts()?;
                         unsafe {
                             sift_spool_read(
                                 vs.ord,

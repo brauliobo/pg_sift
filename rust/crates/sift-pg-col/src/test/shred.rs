@@ -9,39 +9,32 @@ use sift_host::SiftError;
 
 use crate::ffi_guard;
 use crate::guard::host_try;
+use crate::host::f2_store::sift_rs_shred_spec_parse;
 use crate::host::table::sift_cdict_str;
+use crate::host::types::{CSiftShredColDef, CSiftShredSpec};
+use crate::pg_prim::{
+    sift_cpg_cstr_to_text, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_srf_init,
+    sift_cpg_srf_put,
+};
+use crate::shred::abi::{
+    CSiftShred, CSiftShredLimits, CSiftShredVal, SIFT_SHRED_ASTEXT, SIFT_SHRED_BOOL,
+    SIFT_SHRED_FLOAT4, SIFT_SHRED_FLOAT8, SIFT_SHRED_MAP, SIFT_SHRED_NO_KEY, SIFT_SHRED_SKIP,
+    SIFT_SHRED_TEXT, SIFT_SHRED_VALUE, is_textual,
+};
+use crate::shred::exports::{
+    sift_rs_shred_begin, sift_rs_shred_create, sift_rs_shred_enter, sift_rs_shred_finish,
+    sift_rs_shred_key, sift_shred_expand_parents, sift_shred_free, sift_shred_in_row,
+    sift_shred_leave, sift_shred_pay,
+};
 use crate::shred::host::sift_shred_pay_jsonb;
 use crate::shred::kern::sift_shred_init;
-use crate::{
-    host::f2_store::sift_rs_shred_spec_parse, host::types::CSiftShredColDef,
-    host::types::CSiftShredSpec,
-};
-use crate::{
-    pg_prim::sift_cpg_cstr_to_text, pg_prim::sift_cpg_mcxt_current, pg_prim::sift_cpg_palloc,
-    pg_prim::sift_cpg_srf_init, pg_prim::sift_cpg_srf_put,
-};
-use crate::{
-    shred::abi::CSiftShred, shred::abi::CSiftShredLimits, shred::abi::CSiftShredVal,
-    shred::abi::SIFT_SHRED_ASTEXT, shred::abi::SIFT_SHRED_BOOL, shred::abi::SIFT_SHRED_FLOAT4,
-    shred::abi::SIFT_SHRED_FLOAT8, shred::abi::SIFT_SHRED_MAP, shred::abi::SIFT_SHRED_NO_KEY,
-    shred::abi::SIFT_SHRED_SKIP, shred::abi::SIFT_SHRED_TEXT, shred::abi::SIFT_SHRED_VALUE,
-    shred::abi::is_textual,
-};
-use crate::{
-    shred::exports::sift_rs_shred_begin, shred::exports::sift_rs_shred_create,
-    shred::exports::sift_rs_shred_enter, shred::exports::sift_rs_shred_finish,
-    shred::exports::sift_rs_shred_key, shred::exports::sift_shred_expand_parents,
-    shred::exports::sift_shred_free, shred::exports::sift_shred_in_row,
-    shred::exports::sift_shred_leave, shred::exports::sift_shred_pay,
-};
-use crate::{shred::pg::sift_rs_shred_jsonb, shred::pg::sift_rs_shred_value_rc};
-use crate::{
-    shred::recheck::CSiftShredRecheck, shred::recheck::sift_rs_shred_recheck_create,
-    shred::recheck::sift_shred_recheck_begin,
+use crate::shred::pg::{sift_rs_shred_jsonb, sift_rs_shred_value_rc};
+use crate::shred::recheck::{
+    CSiftShredRecheck, sift_rs_shred_recheck_create, sift_shred_recheck_begin,
 };
 
 const STATE_NAMES: [&str; 4] = ["absent", "null", "value", "overflow"];
-use crate::{common::SRC_JSONCAST, common::SRC_TEXTIO};
+use crate::common::{SRC_JSONCAST, SRC_TEXTIO};
 
 unsafe extern "C" {
     fn sift_cpg_shred_kern_run(
@@ -301,9 +294,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_payloads(
         // SAFETY: creates shredder.
         host_try(|eb| unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh, eb) })?;
         let res = (|| -> Result<(), SiftError> {
-            let mut rsi = ptr::null_mut();
-            // SAFETY: initializes SRF and runs row-level shred with payload callback.
-            host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+            let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
             unsafe { (*sh).pay_fn = Some(sift_shred_pay_jsonb) };
             host_try(|eb| unsafe { sift_rs_shred_begin(sh, eb) })?;
             let mut entered = false;
@@ -382,8 +373,7 @@ pub unsafe extern "C" fn sift_rs_test_shred_recheck(
             let ncols = unsafe { (*spec).ncols as usize };
             // SAFETY: sets mode byte for every column.
             unsafe { ptr::write_bytes((*rc).col, mode_byte, ncols) };
-            let mut rsi = ptr::null_mut();
-            host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+            let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
             unsafe { sift_shred_recheck_begin(rc) };
             host_try(|eb| unsafe { sift_rs_shred_begin(sh, eb) })?;
             host_try(|eb| unsafe { sift_rs_shred_value_rc(sh, jb, rc, eb) })?;
@@ -444,8 +434,7 @@ where
     let mut sh = ptr::null_mut();
     host_try(|eb| unsafe { sift_rs_shred_create(spec, ptr::null(), false, &mut sh, eb) })?;
     let res = (|| -> Result<(), SiftError> {
-        let mut rsi = ptr::null_mut();
-        host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+        let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
         f(spec, sh, rsi)
     })();
     // SAFETY: frees shredder.
@@ -688,19 +677,15 @@ pub unsafe extern "C" fn sift_rs_test_dyn_jsonb_roundtrip(
     jsonb_eq_cb: unsafe extern "C" fn(orig: *const u8, got: *const u8, got_len: usize) -> bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    use crate::host::f2_store::sift_rs_cc_buf_free;
-    use crate::{
-        host::f2_store::sift_dyn_skip_may_match_i64, host::f2_store::sift_dyn_skip_may_match_str,
-        host::f2_store::sift_dyn_zone_may_match_i64,
-        host::f2_store::sift_rs_dyn_builder_add_jsonb_bytes,
-        host::f2_store::sift_rs_dyn_builder_begin_row, host::f2_store::sift_rs_dyn_builder_create,
-        host::f2_store::sift_rs_dyn_builder_drop, host::f2_store::sift_rs_dyn_builder_end_row,
-        host::f2_store::sift_rs_dyn_builder_finish, host::f2_store::sift_rs_dyn_deserialize,
-        host::f2_store::sift_rs_dyn_find_subcol, host::f2_store::sift_rs_dyn_part_drop,
-        host::f2_store::sift_rs_dyn_part_stats, host::f2_store::sift_rs_dyn_reconstruct_jsonb,
-        host::f2_store::sift_rs_dyn_serialize, host::f2_store::sift_rs_dyn_subcol_zone,
-        host::types::CSiftDynConfig,
+    use crate::host::f2_store::{
+        sift_dyn_skip_may_match_i64, sift_dyn_skip_may_match_str, sift_dyn_zone_may_match_i64,
+        sift_rs_cc_buf_free, sift_rs_dyn_builder_add_jsonb_bytes, sift_rs_dyn_builder_begin_row,
+        sift_rs_dyn_builder_create, sift_rs_dyn_builder_drop, sift_rs_dyn_builder_end_row,
+        sift_rs_dyn_builder_finish, sift_rs_dyn_deserialize, sift_rs_dyn_find_subcol,
+        sift_rs_dyn_part_drop, sift_rs_dyn_part_stats, sift_rs_dyn_reconstruct_jsonb,
+        sift_rs_dyn_serialize, sift_rs_dyn_subcol_zone,
     };
+    use crate::host::types::CSiftDynConfig;
 
     ffi_guard!(err, {
         let cfg = CSiftDynConfig {

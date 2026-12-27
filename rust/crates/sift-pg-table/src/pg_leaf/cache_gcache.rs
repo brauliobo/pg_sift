@@ -132,71 +132,66 @@ pub unsafe fn cc_cd_fits_read_try(
     a_p: *const CSiftColDeltaAnchor,
     rows_out: *mut u64,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
-        let a = unsafe { &*a_p };
-        unsafe {
-            *ok_out = false;
-            *rows_out = 0;
+) -> Result<(), sift_host::SiftError> {
+    let e = unsafe { &*entry.cast::<CSiftPartitionEntry>() };
+    let a = unsafe { &*a_p };
+    unsafe {
+        *ok_out = false;
+        *rows_out = 0;
+    }
+    if (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
+        let mut d = CSiftColDeltaDiskReader {
+            rel,
+            part_id: e.part_id as u32,
+            snap_manifest_ver: 0,
+            head_mask: ptr::null_mut(),
+        };
+        let r = unsafe { sift_col_delta_disk_reader(&mut d) };
+        let mut rows = 0u64;
+        let mut why: *const c_char = ptr::null();
+        host_try(|eb| unsafe {
+            sift_rs_walk_reverse_run(
+                a_p.cast(),
+                ptr::from_ref(&r).cast(),
+                sift_pg_cd_walk_rev_read_try,
+                sift_pg_cd_walk_rev_visit_try,
+                cc_cnt_rows_cb as *mut c_void,
+                ptr::from_mut(&mut rows).cast(),
+                &mut why,
+                eb,
+            )
+        })?;
+        if why.is_null() {
+            unsafe {
+                *rows_out = rows;
+                *ok_out = true;
+            }
         }
-        if (a.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
-            let mut d = CSiftColDeltaDiskReader {
-                rel,
-                part_id: e.part_id as u32,
-                snap_manifest_ver: 0,
-                head_mask: ptr::null_mut(),
-            };
-            let r = unsafe { sift_col_delta_disk_reader(&mut d) };
+    } else {
+        let mut ent: *mut CSiftColDeltaDirEntry = ptr::null_mut();
+        let mut db: *mut u32 = ptr::null_mut();
+        let mut nd: c_int = 0;
+        let why = unsafe {
+            sift_col_delta_safe_cddir_entries(rel, e.part_id, 0, a_p, &mut ent, &mut db, &mut nd)
+        };
+        if why.is_null() {
             let mut rows = 0u64;
-            let mut why: *const c_char = ptr::null();
-            host_try(|eb| unsafe {
-                sift_rs_walk_reverse_run(
-                    a_p.cast(),
-                    ptr::from_ref(&r).cast(),
-                    sift_pg_cd_walk_rev_read_try,
-                    sift_pg_cd_walk_rev_visit_try,
-                    cc_cnt_rows_cb as *mut c_void,
-                    ptr::from_mut(&mut rows).cast(),
-                    &mut why,
-                    eb,
-                )
-            })?;
-            if why.is_null() {
-                unsafe {
-                    *rows_out = rows;
-                    *ok_out = true;
-                }
+            for i in 0..usize::from(a.npages) {
+                rows += u64::from(unsafe { (*ent.add(i)).nrecs });
             }
-        } else {
-            let mut ent: *mut CSiftColDeltaDirEntry = ptr::null_mut();
-            let mut db: *mut u32 = ptr::null_mut();
-            let mut nd: c_int = 0;
-            let why = unsafe {
-                sift_col_delta_safe_cddir_entries(
-                    rel, e.part_id, 0, a_p, &mut ent, &mut db, &mut nd,
-                )
-            };
-            if why.is_null() {
-                let mut rows = 0u64;
-                for i in 0..usize::from(a.npages) {
-                    rows += u64::from(unsafe { (*ent.add(i)).nrecs });
-                }
-                if !ent.is_null() {
-                    unsafe { crate::host::pg_free(ent.cast()) };
-                }
-                if !db.is_null() {
-                    unsafe { crate::host::pg_free(db.cast()) };
-                }
-                unsafe {
-                    *rows_out = rows;
-                    *ok_out = true;
-                }
+            if !ent.is_null() {
+                unsafe { crate::host::pg_free(ent.cast()) };
+            }
+            if !db.is_null() {
+                unsafe { crate::host::pg_free(db.cast()) };
+            }
+            unsafe {
+                *rows_out = rows;
+                *ok_out = true;
             }
         }
-        Ok(())
-    })
+    }
+    Ok(())
 }
 
 /* ---- GCache (Granule / Frame / Row-Pack) host hooks ---- */
@@ -382,95 +377,74 @@ pub unsafe fn gc_g_load_lazy_try(
     s: *mut c_void,
     p: *mut c_void,
     g: u32,
-    go: *mut *mut c_void,
-    bo: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut gb: *mut c_void = ptr::null_mut();
-        host_try(|eb| unsafe {
-            sift_f2_pg_gc_op_try(
-                3,
-                rel,
-                s,
-                p,
-                g,
-                0,
-                ptr::from_mut(&mut gb).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                eb,
-            )
-        })?;
-        unsafe {
-            *go = gb;
-            *bo = gc_g_bytes(gb);
-        }
-        Ok(())
-    })
+) -> Result<(*mut c_void, usize), SiftError> {
+    let mut io = CSiftF2PgIo {
+        a: 3,
+        p0: rel,
+        p1: s,
+        p2: p,
+        b: g,
+        ..Default::default()
+    };
+    crate::pg_leaf::dispatch::pg_call(129, &mut io)?;
+    Ok((io.p3, unsafe { gc_g_bytes(io.p3) }))
 }
 
-pub unsafe fn gc_g_track_uncached_try(gb: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    ffi_guard!(err, {
-        let gcx = unsafe { *gb.cast::<u8>().add(16).cast::<*mut c_void>() };
-        unsafe {
-            sift_cache_adopt_in_raw(gcx, sift_f2_pg_top_xact_cx());
-            sift_f2_gbuf_track_xact(gb);
-        }
-        Ok(())
-    })
+pub unsafe fn gc_g_track_uncached_try(gb: *mut c_void) -> Result<(), sift_host::SiftError> {
+    let gcx = unsafe { *gb.cast::<u8>().add(16).cast::<*mut c_void>() };
+    unsafe {
+        sift_cache_adopt_in_raw(gcx, sift_f2_pg_top_xact_cx());
+        sift_f2_gbuf_track_xact(gb);
+    }
+    Ok(())
 }
 
 pub unsafe fn gc_g_adopt_and_attach_try(
     k: *const GKey,
     gb: *mut c_void,
     eo: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let gcx = CACHE_CX.get().gc_g_cx;
-        let mut eb = SiftErrBuf::zeroed();
-        let raw = unsafe {
-            sift_host_alloc(
-                gcx.cast(),
-                ptr::null_mut(),
-                size_of::<CF2GcEntry>(),
-                8,
-                true,
-                &mut eb,
-            )
+) -> Result<(), sift_host::SiftError> {
+    let gcx = CACHE_CX.get().gc_g_cx;
+    let mut eb = SiftErrBuf::zeroed();
+    let raw = unsafe {
+        sift_host_alloc(
+            gcx.cast(),
+            ptr::null_mut(),
+            size_of::<CF2GcEntry>(),
+            8,
+            true,
+            &mut eb,
+        )
+    };
+    if raw.is_null() {
+        return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+    }
+    let e = unsafe { &mut *raw.cast::<CF2GcEntry>() };
+    e.key = unsafe { *k };
+    let buf_cx = unsafe { *gb.cast::<u8>().add(16).cast::<*mut c_void>() };
+    unsafe {
+        sift_cache_adopt_in_raw(buf_cx, gcx);
+        sift_f2_gbuf_untrack_xact(gb);
+        *gb.cast::<u8>().add(364).cast::<bool>() = true;
+        let _ = sift_f2_gbuf_ref(gb);
+        e.hold = CSiftLruHold {
+            queue: F2_GC_EVICTION.0.get(),
+            node: CDlistNode {
+                prev: ptr::null_mut(),
+                next: ptr::null_mut(),
+            },
+            tick: 0,
+            refs: 1,
+            _pad: 0,
         };
-        if raw.is_null() {
-            return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
-        }
-        let e = unsafe { &mut *raw.cast::<CF2GcEntry>() };
-        e.key = unsafe { *k };
-        let buf_cx = unsafe { *gb.cast::<u8>().add(16).cast::<*mut c_void>() };
-        unsafe {
-            sift_cache_adopt_in_raw(buf_cx, gcx);
-            sift_f2_gbuf_untrack_xact(gb);
-            *gb.cast::<u8>().add(364).cast::<bool>() = true;
-            let _ = sift_f2_gbuf_ref(gb);
-            e.hold = CSiftLruHold {
-                queue: F2_GC_EVICTION.0.get(),
-                node: CDlistNode {
-                    prev: ptr::null_mut(),
-                    next: ptr::null_mut(),
-                },
-                tick: 0,
-                refs: 1,
-                _pad: 0,
-            };
-            *gb.cast::<*mut CSiftLruHold>() = &raw mut e.hold;
-            dlist_push_tail(
-                &raw mut (*F2_GC_EVICTION.0.get()).held,
-                &raw mut e.hold.node,
-            );
-            *eo = raw;
-        }
-        Ok(())
-    })
+        *gb.cast::<*mut CSiftLruHold>() = &raw mut e.hold;
+        dlist_push_tail(
+            &raw mut (*F2_GC_EVICTION.0.get()).held,
+            &raw mut e.hold.node,
+        );
+        *eo = raw;
+    }
+    Ok(())
 }
 
 pub unsafe fn gc_g_set_idle_cb(e: *mut c_void, gb: *mut c_void) {

@@ -30,22 +30,14 @@ use crate::host::sift_col_delta_gran_map;
 
 use crate::pg_leaf::cd_exec::sift_col_delta_disk_reader;
 use crate::pg_leaf::cd_fold::{
-    cd_corrupt_chain as sift_pg_cd_corrupt_chain,
-    cd_entry_watch_fields as sift_pg_cd_entry_watch_fields,
-    cd_epq_arm_xact as sift_pg_cd_epq_arm_xact,
-    cd_fold_collect_rec_try as sift_pg_cd_fold_collect_rec_try,
-    cd_fold_idx_alloc_cx as sift_pg_cd_fold_idx_alloc_cx,
-    cd_fold_page_read_try as sift_pg_cd_fold_page_read_try,
-    cd_foreign_emit_one as sift_pg_cd_foreign_emit_one, cd_foreign_env as sift_pg_cd_foreign_env,
-    cd_foreign_finish_commit as sift_pg_cd_foreign_finish_commit,
-    cd_foreign_visit_hooks as sift_pg_cd_foreign_visit_hooks,
-    cd_mcxt_reset as sift_pg_cd_mcxt_reset, cd_mcxt_switch as sift_pg_cd_mcxt_switch,
-    cd_own as sift_pg_cd_own, cd_phase_visit as sift_pg_cd_phase_visit,
-    cd_rel_loc as sift_pg_cd_rel_loc, cd_snap_mvcc_cid as sift_pg_cd_snap_mvcc_cid,
-    cd_walk_rev_read_try as sift_pg_cd_walk_rev_read_try,
+    cd_corrupt_chain, cd_entry_watch_fields, cd_epq_arm_xact, cd_fold_collect_rec_try,
+    cd_fold_idx_alloc_cx, cd_fold_page_read_try, cd_foreign_emit_one, cd_foreign_env,
+    cd_foreign_finish_commit, cd_foreign_visit_hooks, cd_mcxt_reset, cd_mcxt_switch,
+    cd_own as sift_pg_cd_own, cd_phase_visit as sift_pg_cd_phase_visit, cd_rel_loc,
+    cd_snap_mvcc_cid, cd_walk_rev_read_try as sift_pg_cd_walk_rev_read_try,
     cd_walk_rev_visit_try as sift_pg_cd_walk_rev_visit_try,
     cd_watch_read_page_try as sift_pg_cd_watch_read_page_try,
-    cd_watch_visit_try as sift_pg_cd_watch_visit_try, cd_xid_precedes as sift_pg_cd_xid_precedes,
+    cd_watch_visit_try as sift_pg_cd_watch_visit_try, cd_xid_precedes,
 };
 
 /* =========================================================================
@@ -62,7 +54,7 @@ pub unsafe fn sift_epq_ack_record(
 ) {
     // SAFETY: ensures TopTransactionContext reset callback is armed and records ACK.
     unsafe {
-        sift_pg_cd_epq_arm_xact();
+        cd_epq_arm_xact();
         let _ = sift_rs_epq_ack_record(loc, tid, cid, seen);
     }
 }
@@ -73,8 +65,8 @@ pub unsafe fn sift_epq_ack_on_mvcc_fetch(rel: *mut c_void, snap: *mut c_void, ti
     let mut cid = 0u32;
     // SAFETY: checks MVCC snapshot and drops unscoped ACK.
     unsafe {
-        if !snap.is_null() && sift_pg_cd_snap_mvcc_cid(snap, &mut cid) {
-            let loc = sift_pg_cd_rel_loc(rel);
+        if !snap.is_null() && cd_snap_mvcc_cid(snap, &mut cid) {
+            let loc = cd_rel_loc(rel);
             sift_epq_ack_drop_unscoped(&loc, tid, cid);
         }
     }
@@ -93,7 +85,7 @@ pub unsafe fn sift_col_delta_watch_matches(
     let mut tblk = 0u32;
     // SAFETY: reads entry fields and anchor npages.
     unsafe {
-        sift_pg_cd_entry_watch_fields(entry, &mut pid, &mut mblk, &mut mgen, &mut tblk);
+        cd_entry_watch_fields(entry, &mut pid, &mut mblk, &mut mgen, &mut tblk);
         sift_rs_col_delta_watch_matches_fields(
             w.cast(),
             mblk,
@@ -126,7 +118,7 @@ pub unsafe fn sift_col_delta_watch_read(
     let mut tblk = 0u32;
     // SAFETY: builds disk reader and runs watch_read via `rs_out`.
     unsafe {
-        sift_pg_cd_entry_watch_fields(entry, &mut pid, &mut mblk, &mut mgen, &mut tblk);
+        cd_entry_watch_fields(entry, &mut pid, &mut mblk, &mut mgen, &mut tblk);
         let mut d = CSiftColDeltaDiskReader {
             rel,
             part_id: pid as u32,
@@ -201,7 +193,7 @@ pub unsafe fn sift_col_delta_fold_idx_new(
 ) -> *mut SiftRsFoldIdx {
     // SAFETY: allocates window memory context and registers Rust handle ownership.
     unsafe {
-        let wcx = sift_pg_cd_fold_idx_alloc_cx();
+        let wcx = cd_fold_idx_alloc_cx();
         let x = sift_rs_fold_idx_new(gens, ngens, npages, wcx);
         sift_pg_cd_own(x.cast(), sift_rs_fold_idx_drop);
         x
@@ -226,7 +218,7 @@ pub unsafe fn sift_col_delta_fold_idx_reset(x: *mut SiftRsFoldIdx) {
             &mut wcx,
         );
         if !wcx.is_null() {
-            sift_pg_cd_mcxt_reset(wcx);
+            cd_mcxt_reset(wcx);
         }
         sift_rs_fold_idx_win_set(x, false, 0, 0, 0, false, ptr::null_mut());
     }
@@ -273,7 +265,7 @@ pub unsafe fn sift_col_delta_fold_idx_gran(
             ptr::null_mut(),
             &mut wcx,
         );
-        let old = sift_pg_cd_mcxt_switch(wcx);
+        let old = cd_mcxt_switch(wcx);
         let gm = rs_out(ptr::null_mut(), ptr::null(), |out, eb| {
             sift_rs_fold_idx_gran_build(
                 x,
@@ -283,15 +275,15 @@ pub unsafe fn sift_col_delta_fold_idx_gran(
                 npages,
                 nrecords,
                 tid_remap_only,
-                sift_pg_cd_fold_page_read_try,
+                cd_fold_page_read_try,
                 page_fn,
                 page_ctx,
-                sift_pg_cd_fold_collect_rec_try,
+                cd_fold_collect_rec_try,
                 out,
                 eb,
             )
         });
-        let _ = sift_pg_cd_mcxt_switch(old);
+        let _ = cd_mcxt_switch(old);
         gm.cast()
     }
 }
@@ -383,7 +375,7 @@ unsafe extern "C" fn foreign_visit_page_cb(
         let mut primary = false;
         let mut tx_xmin = 0u32;
         let mut tick = 0u64;
-        sift_pg_cd_foreign_env(
+        cd_foreign_env(
             ptr::null_mut(),
             &mut loc,
             &mut primary,
@@ -396,9 +388,9 @@ unsafe extern "C" fn foreign_visit_page_cb(
             vc.part_gen,
             vc.granule,
             tx_xmin,
-            sift_pg_cd_xid_precedes,
+            cd_xid_precedes,
         );
-        sift_pg_cd_foreign_visit_hooks(page, from_used, vc.part_gen, vc.granule);
+        cd_foreign_visit_hooks(page, from_used, vc.part_gen, vc.granule);
     }
     true
 }
@@ -413,7 +405,7 @@ unsafe extern "C" fn foreign_emit_writer_cb(ctx: *mut c_void, h: *const ForeignE
     // SAFETY: `ctx` points to stack `ForeignWriterEmit`.
     unsafe {
         let e = &*ctx.cast::<ForeignWriterEmit>();
-        sift_pg_cd_foreign_emit_one(e.t, e.ops, e.w, h)
+        cd_foreign_emit_one(e.t, e.ops, e.w, h)
     }
 }
 
@@ -443,8 +435,8 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
     let mut sorted = 0;
     // SAFETY: drives foreign column-delta watch/follow/scan directly in Rust.
     unsafe {
-        sift_pg_cd_foreign_env(rel, &mut loc, &mut primary, &mut tx_xmin, &mut tick);
-        sift_pg_cd_entry_watch_fields(entry, &mut part_id, &mut mblk, &mut mgen, &mut tblk);
+        cd_foreign_env(rel, &mut loc, &mut primary, &mut tx_xmin, &mut tick);
+        cd_entry_watch_fields(entry, &mut part_id, &mut mblk, &mut mgen, &mut tblk);
         let tr = &*t;
         sift_rs_foreign_prepare(
             &loc,
@@ -455,7 +447,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
             primary,
             appends,
             tick,
-            sift_pg_cd_xid_precedes,
+            cd_xid_precedes,
             (&raw mut watch).cast(),
             &mut need_meta,
             &mut sorted,
@@ -504,13 +496,13 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
                         &mut r,
                     )
                 {
-                    sift_pg_cd_corrupt_chain(rel, part_id);
+                    cd_corrupt_chain(rel, part_id);
                 }
             }
             sift_col_delta_watch_set(&mut watch, anchor, &r);
             sift_col_delta_watch_release(&mut r);
         }
-        sift_pg_cd_foreign_finish_commit(changed, &mut tick);
+        cd_foreign_finish_commit(changed, &mut tick);
         sift_rs_foreign_finish(
             changed,
             sorted,

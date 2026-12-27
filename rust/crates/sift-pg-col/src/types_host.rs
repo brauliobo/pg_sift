@@ -1,25 +1,24 @@
 //! Host bridge for col types, dictcache, shape, and clustering (replaces `col_types.c`).
 
+use crate::am::relation_access::attribute_info;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU32;
 
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-use crate::host::sys::sift_col_numeric_key_exact;
+use crate::am::relation_access::{cm_op, sift_cpg_mcxt_current, sift_cpg_palloc};
+use crate::host::f1::{
+    sift_col_decimal_to_w128, sift_col_numimg_from_text, sift_col_numimg_to_text,
+    sift_col_w128_to_decimal,
+};
+use crate::host::sys::{sift_col_numeric_key_exact, sift_cseg_dict_peek, sift_rs_cseg_dict_keep};
+use crate::host::types::SiftW128C;
+use crate::pg_prim::{CpgCall, sift_cpg_mcxt_create, sift_cpg_pfree};
 use crate::pg_rs_call_out;
-use crate::{
-    am::relation_access::cm_op, am::relation_access::cm_q,
-    am::relation_access::sift_cpg_mcxt_current, am::relation_access::sift_cpg_palloc,
-};
-use crate::{
-    host::f1::sift_col_decimal_to_w128, host::f1::sift_col_numimg_from_text,
-    host::f1::sift_col_numimg_to_text, host::f1::sift_col_w128_to_decimal, host::types::SiftW128C,
-};
-use crate::{host::sys::sift_cseg_dict_peek, host::sys::sift_rs_cseg_dict_keep};
-use crate::{pg_prim::CpgCall, pg_prim::sift_cpg_mcxt_create, pg_prim::sift_cpg_pfree};
 use sift_col_am::dictcache::DictKey;
-use sift_pg_core::{abi::SiftColDef, sys::root::col::abi::SiftColValue};
+use sift_pg_core::abi::SiftColDef;
+use sift_pg_core::sys::root::col::abi::SiftColValue;
 
 use sift_abi::col::{
     SIFT_COLT_BYTEA, SIFT_COLT_FLOAT4, SIFT_COLT_INTERVAL, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8,
@@ -27,21 +26,17 @@ use sift_abi::col::{
 };
 use sift_abi::pg::USECS_PER_DAY as USECS_PER_DAY_I64;
 
-pub use crate::{
-    datum_cache::sift_flip7_col_emit_cluster_row, datum_cache::sift_flip7_col_unit_def_shape,
-    datum_cache::sift_flip7_dc_alloc_bisect, datum_cache::sift_flip7_dc_alloc_bisect_slots,
-    datum_cache::sift_flip7_dc_alloc_lens, datum_cache::sift_flip7_dc_backend_cache_kb,
-    datum_cache::sift_flip7_dc_dict_meta, datum_cache::sift_flip7_dc_dict_set_built,
-    datum_cache::sift_flip7_dc_entry_key, datum_cache::sift_flip7_dc_head_matches,
-    datum_cache::sift_flip7_dc_index_loc, datum_cache::sift_flip7_dc_mem_allocated,
-    datum_cache::sift_flip7_dc_note_hit, datum_cache::sift_flip7_dc_pin_register,
-    datum_cache::sift_flip7_dc_register, datum_cache::sift_flip7_dc_rel_exists,
-    datum_cache::sift_flip7_dc_retire_ring_slot, datum_cache::sift_flip7_dc_seg_key,
-    datum_cache::sift_flip7_dc_snap_gen, datum_cache::sift_flip7_dc_snap_info,
-    datum_cache::sift_flip7_shape_decide, datum_cache::sift_flip7_shape_elem_key,
-    datum_cache::sift_flip7_shape_fmgr_init, datum_cache::sift_flip7_shape_inet_info,
-    datum_cache::sift_flip7_shape_range_deser, datum_cache::sift_flip7_shape_range_elem_oid,
-    datum_cache::sift_flip7_types_values_to_datum,
+pub use crate::datum_cache::{
+    sift_flip7_col_emit_cluster_row, sift_flip7_col_unit_def_shape, sift_flip7_dc_alloc_bisect,
+    sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens, sift_flip7_dc_backend_cache_kb,
+    sift_flip7_dc_dict_meta, sift_flip7_dc_dict_set_built, sift_flip7_dc_entry_key,
+    sift_flip7_dc_head_matches, sift_flip7_dc_index_loc, sift_flip7_dc_mem_allocated,
+    sift_flip7_dc_note_hit, sift_flip7_dc_pin_register, sift_flip7_dc_register,
+    sift_flip7_dc_rel_exists, sift_flip7_dc_retire_ring_slot, sift_flip7_dc_seg_key,
+    sift_flip7_dc_snap_gen, sift_flip7_dc_snap_info, sift_flip7_shape_decide,
+    sift_flip7_shape_elem_key, sift_flip7_shape_fmgr_init, sift_flip7_shape_inet_info,
+    sift_flip7_shape_range_deser, sift_flip7_shape_range_elem_oid,
+    sift_flip7_types_values_to_datum,
 };
 
 pub(super) static RETIRE_RING_CUR: AtomicU32 = AtomicU32::new(0);
@@ -81,24 +76,18 @@ pub unsafe fn sift_flip7_types_classify_extra(typid: u32) -> u8 {
 }
 
 pub unsafe fn sift_flip7_types_desc_att_base_oid(desc: *const c_void, attno: c_int) -> u32 {
-    let mut aq = CpgCall::default();
-    aq.p[0] = desc as *mut c_void;
-    aq.i[0] = attno as i64;
-    unsafe { cm_q(20, &mut aq) };
+    let aq = unsafe { attribute_info(desc as *mut c_void, attno as i16) };
     let mut bc = CpgCall::default();
     bc.i[0] = 11;
-    bc.u[0] = aq.u[0];
+    bc.u[0] = u64::from(aq.type_oid);
     let mut eb = SiftErrBuf::default();
     let _ = unsafe { cm_op(14, &mut bc, &mut eb) };
     bc.u[1] as u32
 }
 
 pub unsafe fn sift_flip7_types_desc_att_name(desc: *const c_void, attno: c_int) -> *const c_char {
-    let mut aq = CpgCall::default();
-    aq.p[0] = desc as *mut c_void;
-    aq.i[0] = attno as i64;
-    unsafe { cm_q(20, &mut aq) };
-    aq.p[2].cast()
+    let aq = unsafe { attribute_info(desc as *mut c_void, attno as i16) };
+    aq.name
 }
 
 pub unsafe fn sift_flip7_types_format_type(typid: u32) -> *mut c_char {

@@ -2,9 +2,8 @@
 //! backed by `#![forbid(unsafe_code)]` `sift_table_am::gcache`.
 
 use crate::common::sift_f2_inval_hits;
-use crate::host::sift_f2_gbuf_ref;
 pub use crate::host::{sift_cache_commit, sift_cache_free, sift_cache_room};
-use crate::host::{sift_cache_limit_bytes, sift_cache_scan_bytes};
+use crate::host::{sift_cache_limit_bytes, sift_cache_scan_bytes, sift_f2_gbuf_ref};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -18,7 +17,6 @@ use sift_table_am::gcache::{
 };
 
 use crate::ffi_guard;
-use sift_pg_base::guard::host_try;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
@@ -118,19 +116,15 @@ thread_local! {
 }
 
 pub(super) use crate::pg_leaf::cache::{
-    gc_b_drop_unkept as sift_r3_gc_b_drop_unkept, gc_b_init as sift_r3_gc_b_init,
-    gc_b_key as sift_r3_gc_b_key, gc_b_read_cached_try as sift_r3_gc_b_read_cached_try,
+    gc_b_drop_unkept, gc_b_init as sift_r3_gc_b_init, gc_b_key as sift_r3_gc_b_key,
+    gc_b_read_cached_try as sift_r3_gc_b_read_cached_try,
     gc_b_read_unkept_try as sift_r3_gc_b_read_unkept_try,
-    gc_f_copy_keep_try as sift_r3_gc_f_copy_keep_try, gc_f_drop_unkept as sift_r3_gc_f_drop_unkept,
-    gc_f_free_bufs as sift_r3_gc_f_free_bufs, gc_f_inflate_try as sift_r3_gc_f_inflate_try,
-    gc_f_init as sift_r3_gc_f_init, gc_f_install_unkept_try as sift_r3_gc_f_install_unkept_try,
-    gc_f_key as sift_r3_gc_f_key, gc_g_adopt_and_attach_try as sift_r3_gc_g_adopt_and_attach_try,
-    gc_g_bytes as sift_r3_gc_g_bytes, gc_g_drop_entry as sift_r3_gc_g_drop_entry,
-    gc_g_init as sift_r3_gc_g_init, gc_g_key as sift_r3_gc_g_key,
-    gc_g_load_lazy_try as sift_r3_gc_g_load_lazy_try, gc_g_oldest_tick as sift_r3_gc_g_oldest_tick,
-    gc_g_refcnt as sift_r3_gc_g_refcnt, gc_g_release_hold as sift_r3_gc_g_release_hold,
-    gc_g_set_idle_cb as sift_r3_gc_g_set_idle_cb,
-    gc_g_track_uncached_try as sift_r3_gc_g_track_uncached_try, gc_g_victim as sift_r3_gc_g_victim,
+    gc_f_copy_keep_try as sift_r3_gc_f_copy_keep_try, gc_f_drop_unkept, gc_f_free_bufs,
+    gc_f_inflate_try as sift_r3_gc_f_inflate_try, gc_f_init as sift_r3_gc_f_init,
+    gc_f_install_unkept_try as sift_r3_gc_f_install_unkept_try, gc_f_key as sift_r3_gc_f_key,
+    gc_g_adopt_and_attach_try, gc_g_bytes, gc_g_drop_entry, gc_g_init, gc_g_key,
+    gc_g_load_lazy_try, gc_g_oldest_tick, gc_g_refcnt as sift_r3_gc_g_refcnt, gc_g_release_hold,
+    gc_g_set_idle_cb, gc_g_track_uncached_try, gc_g_victim,
     gc_locate_checked_try as sift_r3_gc_locate_checked_try,
 };
 
@@ -138,7 +132,7 @@ pub(super) use crate::pg_leaf::cache::{
 pub(super) fn drop_g_slot(slot: Option<HostGSlot>) {
     if let Some(s) = slot {
         // SAFETY: detaches C LRU hold & unrefs `gb`.
-        unsafe { sift_r3_gc_g_drop_entry(s.c_entry, s.gb) };
+        unsafe { gc_g_drop_entry(s.c_entry, s.gb) };
     }
 }
 
@@ -146,7 +140,7 @@ pub(super) fn drop_g_slot(slot: Option<HostGSlot>) {
 pub(super) fn drop_f_slot(slot: Option<HostFSlot>) {
     if let Some(s) = slot {
         // SAFETY: frees cache-allocated frame arrays.
-        unsafe { sift_r3_gc_f_free_bufs(s.off, s.bytes_buf, s.f8) };
+        unsafe { gc_f_free_bufs(s.off, s.bytes_buf, s.f8) };
     }
 }
 
@@ -169,7 +163,7 @@ fn g_evict_to(limit: usize, extra: usize, keep: Option<&GranuleCacheKey>) {
         }
         let mut raw_vkey = GKey::default();
         // SAFETY: queries oldest idle granule from C `SiftPinLru`.
-        if !unsafe { sift_r3_gc_g_victim(&mut raw_vkey) } {
+        if !unsafe { gc_g_victim(&mut raw_vkey) } {
             break;
         }
         let vkey = to_gkey(raw_vkey);
@@ -194,9 +188,9 @@ pub unsafe fn sift_rs_gc_granule_idle(key_ptr: *const GKey, idle: bool) {
     };
     // SAFETY: reads current allocated bytes, releases hold if idle, and reads budget limits.
     let (now, lim) = unsafe {
-        let now = sift_r3_gc_g_bytes(gb);
+        let now = gc_g_bytes(gb);
         if idle {
-            sift_r3_gc_g_release_hold(c_entry);
+            gc_g_release_hold(c_entry);
         }
         let lim = (sift_cache_limit_bytes() / 2).min(sift_cache_scan_bytes());
         (now, lim)
@@ -214,7 +208,7 @@ pub unsafe fn sift_rs_gc_granule_idle(key_ptr: *const GKey, idle: bool) {
 /// Cache callbacks for gcache/fcache/bcache.
 pub extern "C" fn sift_rs_gc_g_oldest(_ctx: *mut c_void) -> u64 {
     // SAFETY: reads oldest idle granule tick from C `SiftPinLru`.
-    unsafe { sift_r3_gc_g_oldest_tick() }
+    unsafe { gc_g_oldest_tick() }
 }
 
 /// Evicts one idle granule.
@@ -225,7 +219,7 @@ pub extern "C" fn sift_rs_gc_g_evict_one(_ctx: *mut c_void) -> bool {
         };
         let mut raw_vkey = GKey::default();
         // SAFETY: queries oldest idle granule key.
-        if !unsafe { sift_r3_gc_g_victim(&mut raw_vkey) } {
+        if !unsafe { gc_g_victim(&mut raw_vkey) } {
             return None;
         }
         st.g_remove(&to_gkey(raw_vkey))
@@ -255,7 +249,7 @@ pub extern "C" fn sift_rs_gc_f_evict_all(_ctx: *mut c_void) {
         drop_f_slot(Some(s));
     }
     // SAFETY: drops PG unkept frame context.
-    unsafe { sift_r3_gc_f_drop_unkept() };
+    unsafe { gc_f_drop_unkept() };
 }
 
 /// Clears unkept frame state when its PG context resets.
@@ -283,7 +277,7 @@ pub extern "C" fn sift_rs_gc_b_evict_all(_ctx: *mut c_void) {
         drop_b_slot(Some(s));
     }
     // SAFETY: drops PG unkept block context.
-    unsafe { sift_r3_gc_b_drop_unkept() };
+    unsafe { gc_b_drop_unkept() };
 }
 
 /// Relcache invalidation across gcache, fcache, and bcache.
@@ -326,7 +320,7 @@ pub unsafe fn sift_rs_f2_gcache_has(
     let mut raw_key = GKey::default();
     // SAFETY: extracts key from relation, store, and pin.
     unsafe {
-        sift_r3_gc_g_key(
+        gc_g_key(
             rel,
             store,
             pin,
@@ -366,11 +360,11 @@ pub unsafe fn sift_rs_f2_gcache_get(
         // SAFETY: initializes host hooks once, reads budget limits, and builds granule key.
         let (cache_limit, limit) = unsafe {
             if need_init {
-                sift_r3_gc_g_init();
+                gc_g_init();
             }
             let cl = sift_cache_limit_bytes();
             let lim = (cl / 2).min(sift_cache_scan_bytes());
-            sift_r3_gc_g_key(
+            gc_g_key(
                 rel,
                 store,
                 pin,
@@ -405,12 +399,7 @@ pub unsafe fn sift_rs_f2_gcache_get(
             }
         }
 
-        let mut gb: *mut c_void = ptr::null_mut();
-        let mut entry_bytes: usize = 0;
-        host_try(|eb| {
-            // SAFETY: loads lazy granule inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_gc_g_load_lazy_try(rel, store, pin, g, &mut gb, &mut entry_bytes, eb) }
-        })?;
+        let (gb, entry_bytes) = unsafe { gc_g_load_lazy_try(rel, store, pin, g) }?;
 
         g_evict_to(limit, entry_bytes, None);
         let local_room = cache_limit != 0
@@ -420,20 +409,14 @@ pub unsafe fn sift_rs_f2_gcache_get(
         let can_cache = local_room && unsafe { sift_cache_room(entry_bytes) };
 
         if !can_cache {
-            host_try(|eb| {
-                // SAFETY: adopts into `TopTransactionContext` and tracks xact inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_gc_g_track_uncached_try(gb, eb) }
-            })?;
+            unsafe { gc_g_track_uncached_try(gb) }?;
             // SAFETY: caller provides writable `gb_out`.
             unsafe { *gb_out = gb };
             return Ok(());
         }
 
         let mut c_entry: *mut c_void = ptr::null_mut();
-        host_try(|eb| {
-            // SAFETY: adopts into `gcache_cx`, allocates C hold entry, and attaches to `gb`.
-            unsafe { sift_r3_gc_g_adopt_and_attach_try(&raw_key, gb, &mut c_entry, eb) }
-        })?;
+        unsafe { gc_g_adopt_and_attach_try(&raw_key, gb, &mut c_entry) }?;
 
         let displaced = GC.with(|c| {
             c.borrow_mut().g_insert(
@@ -453,14 +436,11 @@ pub unsafe fn sift_rs_f2_gcache_get(
         let committed = unsafe { sift_cache_commit() };
         if committed {
             // SAFETY: enables `on_idle` callback on `gb`.
-            unsafe { sift_r3_gc_g_set_idle_cb(c_entry, gb) };
+            unsafe { gc_g_set_idle_cb(c_entry, gb) };
         } else {
             let removed = GC.with(|c| c.borrow_mut().g_remove(&key));
             drop_g_slot(removed);
-            host_try(|eb| {
-                // SAFETY: falls back to transaction-tracked uncached granule.
-                unsafe { sift_r3_gc_g_track_uncached_try(gb, eb) }
-            })?;
+            unsafe { gc_g_track_uncached_try(gb) }?;
         }
         // SAFETY: caller provides writable `gb_out`.
         unsafe { *gb_out = gb };

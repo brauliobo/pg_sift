@@ -9,63 +9,40 @@ use sift_host::SiftError;
 use sift_scope_plan::legs::scope_preagg_kept;
 
 use crate::guard::host_try;
-use crate::host::f1::sift_cwbuf_last_set;
-use crate::host::f1::sift_rs_cwbuf_seal;
-use crate::host::f1::sift_rs_cwbuf_summary;
-use crate::host::f1::sift_rs_maint_wbuf_read_due_idx;
-use crate::host::f1::sift_rs_scope_fill_expand;
-use crate::host::types::SiftWbufSetStatsC;
+use crate::host::f1::{
+    sift_conn_keys_free, sift_conn_why_name, sift_cwbuf_last_set, sift_rs_col_fold_due,
+    sift_rs_col_fold_marks, sift_rs_col_log, sift_rs_col_log_cache_stats, sift_rs_col_log_create,
+    sift_rs_conn_changed, sift_rs_conn_enable, sift_rs_conn_gen, sift_rs_conn_inserted_rows,
+    sift_rs_conn_take, sift_rs_cwbuf_arena_gc, sift_rs_cwbuf_seal, sift_rs_cwbuf_summary,
+    sift_rs_maint_wbuf_read_due_idx, sift_rs_scope_fill_begin_rel, sift_rs_scope_fill_end,
+    sift_rs_scope_fill_expand, sift_rs_test_changed_emit, sift_rs_test_scope_expand_emit,
+    sift_rs_test_scope_legs_emit, sift_rs_test_scope_stamps_emit, sift_rs_test_take_or_gen_tuple,
+    sift_rs_wbuf_arena_test_slots,
+};
+use crate::host::sys::{sift_col_marks_paid, sift_cwbuf_decoded};
 use crate::host::types::agg::SiftSegEntry;
-use crate::scope::decl::sift_rs_scope_legs_find;
+use crate::host::types::{SiftConnGenC, SiftWbufSetStatsC};
+use crate::pg_prim::{
+    CpgCall, sift_cpg_arg_bool, sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_i64_array,
+    sift_cpg_arg_oid, sift_cpg_arg_tid, sift_cpg_arg_xid, sift_cpg_cstr_to_text, sift_cpg_cur_cid,
+    sift_cpg_cur_xid, sift_cpg_dir_read, sift_cpg_ereport_msg, sift_cpg_f8_datum,
+    sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_lock_page, sift_cpg_mcxt_current,
+    sift_cpg_nargs, sift_cpg_rel_close, sift_cpg_rel_indrelid, sift_cpg_rel_must_exist,
+    sift_cpg_rel_name, sift_cpg_result_row, sift_cpg_srf_init, sift_cpg_srf_put,
+    sift_cpg_table_close, sift_cpg_table_open, sift_cpg_tomb_append, sift_cpg_tomb_find_seg,
+    sift_cpg_unlock_page, sift_cpg_xact_snap, sift_cpg_xid_state,
+};
+use crate::scope::decl::{SiftScopeLegC, sift_rs_scope_legs_find};
+use crate::scope::journal::{
+    SiftConnKeysC, SiftConnStampC, sift_rs_scope_changed, sift_rs_scope_take, sift_rs_scope_vouch,
+};
+use crate::scope::stale::{
+    sift_rs_scope_refresh_balance, sift_rs_scope_stale_begin, sift_rs_scope_stale_end,
+};
 use crate::test::scope_ops::f1t_b_leaf_rs;
-use crate::{
-    host::f1::sift_conn_keys_free, host::f1::sift_conn_why_name, host::f1::sift_rs_conn_changed,
-    host::f1::sift_rs_conn_gen, host::f1::sift_rs_conn_take, host::types::SiftConnGenC,
-    scope::journal::SiftConnKeysC,
-};
-use crate::{host::f1::sift_rs_col_fold_due, host::f1::sift_rs_col_fold_marks};
-use crate::{
-    host::f1::sift_rs_col_log, host::f1::sift_rs_col_log_cache_stats,
-    host::f1::sift_rs_col_log_create,
-};
-use crate::{host::f1::sift_rs_conn_enable, host::f1::sift_rs_conn_inserted_rows};
-use crate::{host::f1::sift_rs_cwbuf_arena_gc, host::f1::sift_rs_wbuf_arena_test_slots};
-use crate::{host::f1::sift_rs_scope_fill_begin_rel, host::f1::sift_rs_scope_fill_end};
-use crate::{
-    host::f1::sift_rs_test_changed_emit, host::f1::sift_rs_test_scope_expand_emit,
-    host::f1::sift_rs_test_scope_legs_emit, host::f1::sift_rs_test_scope_stamps_emit,
-    host::f1::sift_rs_test_take_or_gen_tuple, scope::decl::SiftScopeLegC,
-    scope::journal::SiftConnStampC,
-};
-use crate::{host::sys::sift_col_marks_paid, host::sys::sift_cwbuf_decoded};
-use crate::{
-    pg_prim::CpgCall, pg_prim::sift_cpg_arg_bool, pg_prim::sift_cpg_arg_i32,
-    pg_prim::sift_cpg_arg_i64, pg_prim::sift_cpg_arg_i64_array, pg_prim::sift_cpg_arg_oid,
-    pg_prim::sift_cpg_arg_tid, pg_prim::sift_cpg_arg_xid, pg_prim::sift_cpg_cstr_to_text,
-    pg_prim::sift_cpg_cur_cid, pg_prim::sift_cpg_cur_xid, pg_prim::sift_cpg_dir_read,
-    pg_prim::sift_cpg_ereport_msg, pg_prim::sift_cpg_f8_datum, pg_prim::sift_cpg_get_attnum,
-    pg_prim::sift_cpg_index_close, pg_prim::sift_cpg_lock_page, pg_prim::sift_cpg_mcxt_current,
-    pg_prim::sift_cpg_nargs, pg_prim::sift_cpg_rel_close, pg_prim::sift_cpg_rel_indrelid,
-    pg_prim::sift_cpg_rel_must_exist, pg_prim::sift_cpg_rel_name, pg_prim::sift_cpg_result_row,
-    pg_prim::sift_cpg_srf_init, pg_prim::sift_cpg_srf_put, pg_prim::sift_cpg_table_close,
-    pg_prim::sift_cpg_table_open, pg_prim::sift_cpg_tomb_append, pg_prim::sift_cpg_tomb_find_seg,
-    pg_prim::sift_cpg_unlock_page, pg_prim::sift_cpg_xact_snap, pg_prim::sift_cpg_xid_state,
-};
-use crate::{
-    scope::journal::sift_rs_scope_changed, scope::journal::sift_rs_scope_take,
-    scope::journal::sift_rs_scope_vouch,
-};
-use crate::{
-    scope::stale::sift_rs_scope_refresh_balance, scope::stale::sift_rs_scope_stale_begin,
-    scope::stale::sift_rs_scope_stale_end,
-};
-use crate::{
-    test::store_sql::ACCESS_SHARE, test::store_sql::ROW_EXCL, test::store_sql::f1t_cstr,
-    test::store_sql::f1t_open_col, test::store_sql::f1t_text_datum,
-};
+use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_cstr, f1t_open_col, f1t_text_datum};
 
-use crate::abi::consts::ACCESS_SHARE_LOCK as ACCESS_SHARE_I;
-use crate::abi::consts::NO_LOCK;
+use crate::abi::consts::{ACCESS_SHARE_LOCK as ACCESS_SHARE_I, NO_LOCK};
 const ROW_EXCL_I: c_int = 3;
 const SHARE_UPDATE_EXCL_I: c_int = 4;
 const SHARE_LOCK_I: c_int = 5;
@@ -73,10 +50,9 @@ const EXCL_LOCK_I: c_int = 7;
 const ACCESS_EXCL_I: c_int = 8;
 #[allow(unused_imports)]
 use crate::abi::consts::PG_ERROR;
-use crate::abi::consts::SIFT_CONN_OK;
-use crate::abi::consts::SIFT_MAINT_LOCK_BLKNO;
 #[allow(unused_imports)]
 use crate::abi::consts::SIFT_SEG_WBUF_OPEN;
+use crate::abi::consts::{SIFT_CONN_OK, SIFT_MAINT_LOCK_BLKNO};
 use crate::common::SIFT_SCOPE_JOURNALS;
 use crate::host::types::SIFT_TOMB_DELETE;
 
@@ -160,8 +136,7 @@ pub(super) fn dispatch_scope_test(
             host_try(|eb| unsafe { sift_cpg_table_open(oid, ACCESS_SHARE_I, &mut rel, eb) })?;
             let m = unsafe { sift_cpg_get_attnum(oid, f1t_cstr(fcinfo, 2)?) };
             let k = unsafe { sift_cpg_get_attnum(oid, f1t_cstr(fcinfo, 3)?) };
-            let mut rsi = ptr::null_mut();
-            host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+            let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
             let (mut vals, mut nul, mut n) = (ptr::null_mut(), ptr::null_mut(), 0);
             host_try(|eb| unsafe {
                 sift_cpg_arg_i64_array(fcinfo, 4, &mut vals, &mut nul, &mut n, eb)
@@ -226,8 +201,7 @@ pub(super) fn dispatch_scope_test(
         }
         8 => {
             let idx = f1t_open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ACCESS_SHARE, 1)?;
-            let mut rsi = ptr::null_mut();
-            host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+            let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
             let mut legs = [SiftScopeLegC {
                 rel: 0,
                 member: 0,
@@ -310,8 +284,7 @@ pub(super) fn dispatch_scope_test(
                     } else {
                         1
                     };
-                    let mut rsi = ptr::null_mut();
-                    host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+                    let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
                     host_try(|eb| unsafe {
                         sift_rs_test_scope_stamps_emit(rsi, why, nj, st.as_ptr(), eb)
                     })?;
@@ -632,8 +605,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: *mut c_void) -> Result<usi
             let heap = open_heap_of(idx, ACCESS_SHARE_I)?;
             let mut keys = SiftConnKeysC::default();
             let r = (|| -> Result<(), SiftError> {
-                let mut rsi = ptr::null_mut();
-                host_try(|eb| unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, eb) })?;
+                let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
                 let mut snap = ptr::null_mut();
                 host_try(|eb| unsafe { sift_cpg_xact_snap(&mut snap, eb) })?;
                 let st = SiftConnStampC {

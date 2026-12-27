@@ -4,13 +4,11 @@
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_table_am::page_sample::{
     PageRowBuffer, SAMPLE_INVALID_BLOCK, SAMPLE_INVALID_OFFSET, SAMPLE_MAX_BLOCK,
     SampleSpanCollector, SampleSpanMap, part_needs_sparse_refine,
 };
 
-use crate::ffi_guard;
 use crate::host::{sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset};
 use sift_pg_base::c_host::{sift_host_check_interrupts, sift_host_free};
 use sift_pg_base::guard::host_try;
@@ -70,14 +68,8 @@ use crate::host::sift_f2_tid_scan_view;
 
 use crate::host::sift_f2_gbuf_unhold;
 use crate::pg_leaf::page_smp::{
-    pg_clear_slot as sift_r3_pg_clear_slot, pg_emit_try as sift_r3_pg_emit_try,
-    pg_load_visit_try as sift_r3_pg_load_visit_try, pg_nvblocks_try as sift_r3_pg_nvblocks_try,
-    pg_open_state_try as sift_r3_pg_open_state_try,
-    smp_bitmap_next_try as sift_r3_smp_bitmap_next_try,
-    smp_collect_parts_try as sift_r3_smp_collect_parts_try,
-    smp_next_block_try as sift_r3_smp_next_block_try,
-    smp_next_tuple_try as sift_r3_smp_next_tuple_try,
-    smp_sparse_part_try as sift_r3_smp_sparse_part_try,
+    pg_clear_slot, pg_emit_try, pg_load_visit_try, pg_open_state_try, smp_collect_parts_try,
+    smp_next_block_try, smp_next_tuple_try, smp_sparse_part_try, virtual_blocks,
 };
 
 /* =========================================================================
@@ -129,47 +121,40 @@ pub unsafe fn sift_rs_tbl_f2_page_open(
     parent: *mut c_void,
     rowcx: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut rel: *mut c_void = ptr::null_mut();
-        let mut owner: *mut c_void = ptr::null_mut();
-        let mut tid_scan: *mut c_void = ptr::null_mut();
-        let mut patch_cx: *mut c_void = ptr::null_mut();
-        host_try(|eb| {
-            // SAFETY: creates PG contexts and opens tid scan inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_pg_open_state_try(
-                    scan,
-                    store,
-                    delta,
-                    parent,
-                    &mut rel,
-                    &mut owner,
-                    &mut tid_scan,
-                    &mut patch_cx,
-                    eb,
-                )
-            }
-        })?;
-        let pg = Box::new(SiftTblF2PageRs {
-            rows: PageRowBuffer::new(),
-            rel,
+) -> Result<(), sift_host::SiftError> {
+    let mut rel: *mut c_void = ptr::null_mut();
+    let mut owner: *mut c_void = ptr::null_mut();
+    let mut tid_scan: *mut c_void = ptr::null_mut();
+    let mut patch_cx: *mut c_void = ptr::null_mut();
+    unsafe {
+        pg_open_state_try(
+            scan,
             store,
-            vis,
             delta,
-            tid_scan,
-            owner,
-            rowcx,
-            patch_cx,
-            pdel: ptr::null_mut(),
-            pdel_part: 0,
-            sample: None,
-        });
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = Box::into_raw(pg).cast() };
-        Ok(())
-    })
+            parent,
+            &mut rel,
+            &mut owner,
+            &mut tid_scan,
+            &mut patch_cx,
+        )
+    }?;
+    let pg = Box::new(SiftTblF2PageRs {
+        rows: PageRowBuffer::new(),
+        rel,
+        store,
+        vis,
+        delta,
+        tid_scan,
+        owner,
+        rowcx,
+        patch_cx,
+        pdel: ptr::null_mut(),
+        pdel_part: 0,
+        sample: None,
+    });
+    // SAFETY: caller provides writable `out`.
+    unsafe { *out = Box::into_raw(pg).cast() };
+    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_f2_page_end`.
@@ -200,7 +185,7 @@ fn page_load_impl(
     host_try(|eb| {
         // SAFETY: runs predicate lock and TID scan visitor inside `SIFT_HOST_TRY`.
         unsafe {
-            sift_r3_pg_load_visit_try(
+            pg_load_visit_try(
                 pg_ptr,
                 pg.rel,
                 pg.vis,
@@ -226,74 +211,28 @@ fn page_emit_impl(
     slot: *mut c_void,
 ) -> Result<bool, sift_host::SiftError> {
     // SAFETY: clears PG tuple slot.
-    unsafe { sift_r3_pg_clear_slot(slot) };
+    unsafe { pg_clear_slot(slot) };
     let Some(pg) = pg else {
         return Ok(false);
     };
     let Some(&ent) = pg.rows.peek() else {
         return Ok(false);
     };
-    host_try(|eb| {
-        // SAFETY: resets `rowcx` and stores tuple into `slot` inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_pg_emit_try(
-                slot, pg.rel, pg.store, ent.gb, ent.row, ent.pm, ent.gm, pg.rowcx, eb,
-            )
-        }
-    })?;
+    unsafe {
+        pg_emit_try(
+            slot, pg.rel, pg.store, ent.gb, ent.row, ent.pm, ent.gm, pg.rowcx,
+        )
+    }?;
     pg.rows.advance();
     Ok(true)
-}
-
-/// Entrypoint for `sift_tbl_f2_nvblocks`.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_tbl_f2_nvblocks(
-    rel: *mut c_void,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: reads `meta.next_vblock` inside `SIFT_HOST_TRY`.
-    unsafe { crate::guard::run_host_try(err, |eb| sift_r3_pg_nvblocks_try(rel, out, eb)) }
-}
-
-/// Entrypoint for `sift_tbl_f2_nvblocks_clamped`.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_tbl_f2_nvblocks_clamped(
-    rel: *mut c_void,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let mut n = 0u64;
-        host_try(|eb| {
-            // SAFETY: reads `meta.next_vblock` inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pg_nvblocks_try(rel, &mut n, eb) }
-        })?;
-        // SAFETY: caller provides writable `out`.
-        unsafe { *out = n.min(u64::from(SAMPLE_MAX_BLOCK)) as u32 };
-        Ok(())
-    })
 }
 
 fn get_scan_page<'a>(
     scan: *mut c_void,
     create: bool,
 ) -> Result<Option<&'a mut SiftTblF2PageRs>, sift_host::SiftError> {
-    let mut ptr_pg: *mut c_void = ptr::null_mut();
-    host_try(|eb| {
-        // SAFETY: calls `sift_rs_tbl_f2_scan_page` directly in Rust.
-        unsafe { crate::f2::scan::sift_rs_tbl_f2_scan_page(scan, create, &mut ptr_pg, eb) }
-    })?;
-    if ptr_pg.is_null() {
-        Ok(None)
-    } else {
-        // SAFETY: `ptr_pg` was allocated by `sift_rs_tbl_f2_page_open`.
-        Ok(Some(unsafe { &mut *ptr_pg.cast::<SiftTblF2PageRs>() }))
-    }
+    let page = unsafe { crate::pg_leaf::scan::sc_page_try(scan, create) }?;
+    Ok(unsafe { page.cast::<SiftTblF2PageRs>().as_mut() })
 }
 
 fn get_scan_page_or_create<'a>(
@@ -312,17 +251,14 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_view(
     scan: *mut c_void,
     owner_out: *mut *mut c_void,
     view_out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let pg = get_scan_page_or_create(scan)?;
-        // SAFETY: returns snapshot view of `tid_scan` and writes outputs.
-        unsafe {
-            *owner_out = pg.owner;
-            *view_out = sift_f2_tid_scan_view(pg.tid_scan);
-        }
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let pg = get_scan_page_or_create(scan)?;
+    // SAFETY: returns snapshot view of `tid_scan` and writes outputs.
+    unsafe {
+        *owner_out = pg.owner;
+        *view_out = sift_f2_tid_scan_view(pg.tid_scan);
+    }
+    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_f2_scan_page_store`.
@@ -332,14 +268,11 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_view(
 pub unsafe fn sift_rs_tbl_f2_scan_page_store(
     scan: *mut c_void,
     store_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let pg = get_scan_page_or_create(scan)?;
-        // SAFETY: caller provides writable `store_out`.
-        unsafe { *store_out = pg.store };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let pg = get_scan_page_or_create(scan)?;
+    // SAFETY: caller provides writable `store_out`.
+    unsafe { *store_out = pg.store };
+    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_f2_scan_page_load`.
@@ -351,12 +284,9 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_load(
     vblock: u32,
     offsets: *const u16,
     noffsets: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let pg = get_scan_page_or_create(scan)?;
-        page_load_impl(pg, vblock, offsets, noffsets)
-    })
+) -> Result<(), sift_host::SiftError> {
+    let pg = get_scan_page_or_create(scan)?;
+    page_load_impl(pg, vblock, offsets, noffsets)
 }
 
 /// Entrypoint for `sift_tbl_f2_scan_page_emit`.
@@ -367,15 +297,12 @@ pub unsafe fn sift_rs_tbl_f2_scan_page_emit(
     scan: *mut c_void,
     slot: *mut c_void,
     emitted_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let pg = get_scan_page(scan, false)?;
-        let ok = page_emit_impl(pg, slot)?;
-        // SAFETY: caller provides writable `emitted_out`.
-        unsafe { *emitted_out = ok };
-        Ok(())
-    })
+) -> Result<(), sift_host::SiftError> {
+    let pg = get_scan_page(scan, false)?;
+    let ok = page_emit_impl(pg, slot)?;
+    // SAFETY: caller provides writable `emitted_out`.
+    unsafe { *emitted_out = ok };
+    Ok(())
 }
 
 /* =========================================================================
@@ -398,19 +325,7 @@ fn sample_init_rs(
     let mut store: *mut c_void = ptr::null_mut();
     let mut parts_ptr: *mut CSamplePartInfo = ptr::null_mut();
     let mut nparts: c_int = 0;
-    host_try(|eb| {
-        // SAFETY: collects part descriptors from scan snapshot inside `SIFT_HOST_TRY`.
-        unsafe {
-            sift_r3_smp_collect_parts_try(
-                scan,
-                &mut rel,
-                &mut store,
-                &mut parts_ptr,
-                &mut nparts,
-                eb,
-            )
-        }
-    })?;
+    unsafe { smp_collect_parts_try(scan, &mut rel, &mut store, &mut parts_ptr, &mut nparts) }?;
     let parts = if !parts_ptr.is_null() {
         // SAFETY: `parts_ptr` holds `nparts` items and is freed immediately after copying.
         unsafe {
@@ -438,32 +353,24 @@ fn sample_init_rs(
             continue;
         }
         if part_needs_sparse_refine(lo, hi, d.nrows, col.items.len()) {
-            host_try(|eb| {
-                // SAFETY: refines sparse part via granule tid index inside `SIFT_HOST_TRY`.
-                unsafe {
-                    sift_r3_smp_sparse_part_try(
-                        rel,
-                        store,
-                        d.part_id,
-                        d.part_ptr,
-                        lo as u32,
-                        hi as u32,
-                        (&raw mut col).cast(),
-                        sample_span_push_cb,
-                        eb,
-                    )
-                }
-            })?;
+            unsafe {
+                smp_sparse_part_try(
+                    rel,
+                    store,
+                    d.part_id,
+                    d.part_ptr,
+                    lo as u32,
+                    hi as u32,
+                    (&raw mut col).cast(),
+                    sample_span_push_cb,
+                )
+            }?;
         } else {
             col.push(lo as u32, hi as u32);
         }
     }
     if loose {
-        let mut nb = 0u64;
-        host_try(|eb| {
-            // SAFETY: reads `next_vblock` inside `SIFT_HOST_TRY`.
-            unsafe { sift_r3_pg_nvblocks_try(rel, &mut nb, eb) }
-        })?;
+        let nb = virtual_blocks(rel)?;
         let clamped = nb.min(u64::from(SAMPLE_MAX_BLOCK)) as u32;
         col.items.clear();
         if clamped > 0 {
@@ -482,57 +389,49 @@ pub unsafe fn sift_rs_tbl_f2_scan_sample_next_block(
     scan: *mut c_void,
     scanstate: *mut c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let pg = get_scan_page_or_create(scan)?;
-        let sm = match pg.sample.as_mut() {
-            Some(sm) => sm,
-            None => {
-                let mut sm = Box::new(SiftTblF2SampleRs::default());
-                sample_init_rs(scan, &mut sm)?;
-                pg.sample.insert(sm)
-            }
-        };
-        if sm.map.nblocks == 0 {
-            sm.blk = SAMPLE_INVALID_BLOCK;
-            // SAFETY: caller provides writable `ok_out`.
-            unsafe { *ok_out = false };
-            return Ok(());
+) -> Result<(), sift_host::SiftError> {
+    let pg = get_scan_page_or_create(scan)?;
+    let sm = match pg.sample.as_mut() {
+        Some(sm) => sm,
+        None => {
+            let mut sm = Box::new(SiftTblF2SampleRs::default());
+            sample_init_rs(scan, &mut sm)?;
+            pg.sample.insert(sm)
         }
-        let mut has_cb = false;
-        let mut pos = SAMPLE_INVALID_BLOCK;
-        host_try(|eb| {
-            // SAFETY: invokes `tsm->NextSampleBlock` if present inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_smp_next_block_try(scanstate, sm.map.nblocks, &mut has_cb, &mut pos, eb)
-            }
-        })?;
-        if !has_cb {
-            if sm.pos < sm.map.nblocks {
-                pos = sm.pos;
-                sm.pos += 1;
-            } else {
-                pos = SAMPLE_INVALID_BLOCK;
-            }
-        }
-        if pos == SAMPLE_INVALID_BLOCK || pos >= sm.map.nblocks {
-            sm.blk = SAMPLE_INVALID_BLOCK;
-            // SAFETY: caller provides writable `ok_out`.
-            unsafe { *ok_out = false };
-            return Ok(());
-        }
-        let blk = sm.map.vblock_at(pos);
-        sm.blk = blk;
-        page_load_impl(pg, blk, ptr::null(), -1)?;
-        let max_off = pg.rows.max_offset(|r| r.off);
-        if let Some(sm) = pg.sample.as_mut() {
-            sm.max = max_off;
-        }
+    };
+    if sm.map.nblocks == 0 {
+        sm.blk = SAMPLE_INVALID_BLOCK;
         // SAFETY: caller provides writable `ok_out`.
-        unsafe { *ok_out = true };
-        Ok(())
-    })
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    let mut has_cb = false;
+    let mut pos = SAMPLE_INVALID_BLOCK;
+    unsafe { smp_next_block_try(scanstate, sm.map.nblocks, &mut has_cb, &mut pos) }?;
+    if !has_cb {
+        if sm.pos < sm.map.nblocks {
+            pos = sm.pos;
+            sm.pos += 1;
+        } else {
+            pos = SAMPLE_INVALID_BLOCK;
+        }
+    }
+    if pos == SAMPLE_INVALID_BLOCK || pos >= sm.map.nblocks {
+        sm.blk = SAMPLE_INVALID_BLOCK;
+        // SAFETY: caller provides writable `ok_out`.
+        unsafe { *ok_out = false };
+        return Ok(());
+    }
+    let blk = sm.map.vblock_at(pos);
+    sm.blk = blk;
+    page_load_impl(pg, blk, ptr::null(), -1)?;
+    let max_off = pg.rows.max_offset(|r| r.off);
+    if let Some(sm) = pg.sample.as_mut() {
+        sm.max = max_off;
+    }
+    // SAFETY: caller provides writable `ok_out`.
+    unsafe { *ok_out = true };
+    Ok(())
 }
 
 /// Entrypoint for `sift_tbl_f2_scan_sample_next_tuple`.
@@ -544,69 +443,31 @@ pub unsafe fn sift_rs_tbl_f2_scan_sample_next_tuple(
     scanstate: *mut c_void,
     slot: *mut c_void,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
-        let pg = get_scan_page_or_create(scan)?;
-        let Some(sm) = pg.sample.as_ref() else {
-            return Err(sift_host::SiftError::InvalidParam {
-                msg: "sample state not initialized".to_owned(),
-            });
-        };
-        let (blk, max_off) = (sm.blk, sm.max);
-        loop {
-            let mut off = SAMPLE_INVALID_OFFSET;
-            host_try(|eb| {
-                // SAFETY: invokes `tsm->NextSampleTuple` inside `SIFT_HOST_TRY`.
-                unsafe { sift_r3_smp_next_tuple_try(scanstate, blk, max_off, &mut off, eb) }
-            })?;
-            if off == SAMPLE_INVALID_OFFSET {
-                // SAFETY: caller provides writable `ok_out`.
-                unsafe { *ok_out = false };
-                return Ok(());
-            }
-            host_try(|eb| {
-                // SAFETY: checks for PG query cancellation inside `SIFT_HOST_TRY`.
-                unsafe { sift_host_check_interrupts(eb) }
-            })?;
-            if pg.rows.seek_offset(off, |r| r.off) {
-                let emitted = page_emit_impl(Some(pg), slot)?;
-                // SAFETY: caller provides writable `ok_out`.
-                unsafe { *ok_out = emitted };
-                return Ok(());
-            }
+) -> Result<(), sift_host::SiftError> {
+    let pg = get_scan_page_or_create(scan)?;
+    let Some(sm) = pg.sample.as_ref() else {
+        return Err(sift_host::SiftError::InvalidParam {
+            msg: "sample state not initialized".to_owned(),
+        });
+    };
+    let (blk, max_off) = (sm.blk, sm.max);
+    loop {
+        let mut off = SAMPLE_INVALID_OFFSET;
+        unsafe { smp_next_tuple_try(scanstate, blk, max_off, &mut off) }?;
+        if off == SAMPLE_INVALID_OFFSET {
+            // SAFETY: caller provides writable `ok_out`.
+            unsafe { *ok_out = false };
+            return Ok(());
         }
-    })
-}
-
-/// Entrypoint for `sift_tbl_f2_scan_bitmap_next_tuple`.
-///
-/// # Safety
-/// All pointers must be valid.
-pub unsafe fn sift_rs_tbl_f2_scan_bitmap_next_tuple(
-    scan: *mut c_void,
-    slot: *mut c_void,
-    recheck: *mut bool,
-    lossy_pages: *mut u64,
-    exact_pages: *mut u64,
-    found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    ffi_guard!(err, {
         host_try(|eb| {
-            // SAFETY: iterates TBM and delegates page loads/emits inside `SIFT_HOST_TRY`.
-            unsafe {
-                sift_r3_smp_bitmap_next_try(
-                    scan,
-                    slot,
-                    recheck,
-                    lossy_pages,
-                    exact_pages,
-                    found_out,
-                    eb,
-                )
-            }
+            // SAFETY: checks for PG query cancellation inside `SIFT_HOST_TRY`.
+            unsafe { sift_host_check_interrupts(eb) }
         })?;
-        Ok(())
-    })
+        if pg.rows.seek_offset(off, |r| r.off) {
+            let emitted = page_emit_impl(Some(pg), slot)?;
+            // SAFETY: caller provides writable `ok_out`.
+            unsafe { *ok_out = emitted };
+            return Ok(());
+        }
+    }
 }

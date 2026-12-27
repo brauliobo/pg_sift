@@ -125,11 +125,7 @@ host_group! { f2_store: F2StoreHost {
         secs: *mut crate::host::types::SiftSecInputC,
         nsec: *mut i32
     );
-    raw_c sift_mstats_set_ndv_exact(
-        b: *mut crate::host::types::SiftMStatsBuilder,
-        c: i32,
-        ndv: u32
-    );
+    raw_c sift_mstats_set_ndv_exact(b: *mut crate::host::types::SiftMStatsBuilder, c: i32, ndv: u32);
     #[cfg(feature = "host-pg")]
     raw resolve_identity(
         heap: *mut c_void,
@@ -224,10 +220,7 @@ host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw sift_r3_gpu_plan_walk_end(walk_p: *mut c_void);
     #[cfg(feature = "host-pg")]
-    raw sift_r3_gpu_query_view(
-        q_raw: *const c_void,
-        out: *mut crate::f2::gpu_plan::CR3GpuQueryView
-    );
+    raw sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut crate::f2::gpu_plan::CR3GpuQueryView);
     #[cfg(feature = "host-pg")]
     raw sift_r3_gpu_release_pin(slot_ptr: *mut c_void);
     #[cfg(feature = "host-pg")]
@@ -238,11 +231,7 @@ host_group! { f2_store: F2StoreHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_kll_damage_data(
-        rel: *mut c_void,
-        part_gen: u64,
-        err: *mut SiftErrBuf
-    ) -> SiftStatus;
+    raw sift_r3_kll_damage_data(rel: *mut c_void, part_gen: u64, err: *mut SiftErrBuf) -> SiftStatus;
     #[cfg(feature = "host-pg")]
     raw sift_r3_kll_parse_sketch_cols(
         sketches: *const c_char,

@@ -720,10 +720,7 @@ host_group! { f2_part: F2PartHost {
     #[cfg(feature = "host-pg")]
     raw_c sift_part_page_block(part: *const c_void, page: u64) -> u32;
     #[cfg(feature = "host-pg")]
-    raw_c sift_part_section(
-        part: *const c_void,
-        tag: u16
-    ) -> *const crate::host::types::CSecDirEntry;
+    raw_c sift_part_section(part: *const c_void, tag: u16) -> *const crate::host::types::CSecDirEntry;
     #[cfg(feature = "host-pg")]
     raw_c sift_part_slice_ranges(
         part: *const c_void,
@@ -752,10 +749,7 @@ host_group! { f2_part: F2PartHost {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw_c sift_r3_wide_prefetch_pages(
-        rel: *mut c_void,
-        part: *const c_void,
-        spans: *const [u32; 2],
+    raw_c sift_r3_wide_prefetch_pages(rel: *mut c_void, part: *const c_void, spans: *const [u32; 2],
         nspans: i32,
         want: *const bool,
         want_tids: bool,

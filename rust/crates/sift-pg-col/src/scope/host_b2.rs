@@ -6,41 +6,27 @@ use std::ffi::CString;
 use std::format;
 
 use crate::am::index_options::CSiftColRel;
-use crate::host::table::sift_rs_col_build_rel;
-use crate::host::table::sift_rs_col_drain_writers;
+use crate::am::relation_access::{
+    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED, cm_op,
+    cm_peek_format, cm_rel_info, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_rel_name,
+    sift_cpg_rel_oid, sift_cpg_table_close, sift_cpg_table_open, sift_r3_lock_conditional_oid_try,
+    sift_r3_lock_rel_name_try, sift_r3_lock_unlock_oid_try, sift_r3_proj_quote_ident,
+    sift_r3_raise_err_try,
+};
+use crate::am::tramps::{sift_col_is_index, sift_col_options_row_key};
+use crate::host::f1::{sift_conn_keys_free, sift_conn_tags_add};
+use crate::host::table::{sift_rs_col_build_rel, sift_rs_col_drain_writers};
+use crate::host::types::SiftConnTagsC;
+use crate::ks_host::{ks_cat_act, sift_cm_ks_q_pub};
+use crate::pg_prim::{CpgCall, sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_ereport_msg};
 use crate::scope::decl::sift_rs_scope_path_index;
+use crate::scope::declaration::{read_spec, sc_op};
 use crate::scope::make::sift_rs_scope_hop_journal;
 use crate::scope::tramps::sift_scope_fact_oid;
-use crate::{
-    am::relation_access::ACCESS_SHARE_LOCK, am::relation_access::NO_LOCK,
-    am::relation_access::SIFT_FMT_KNOWN, am::relation_access::SIFT_FORMAT_MAJOR,
-    am::relation_access::SIFT_META_QUARANTINED, am::relation_access::cm_op,
-    am::relation_access::cm_peek_format, am::relation_access::cm_rel_info,
-    am::relation_access::sift_cpg_index_close, am::relation_access::sift_cpg_index_open,
-    am::relation_access::sift_cpg_rel_name, am::relation_access::sift_cpg_rel_oid,
-    am::relation_access::sift_cpg_table_close, am::relation_access::sift_cpg_table_open,
-    am::relation_access::sift_r3_lock_conditional_oid_try,
-    am::relation_access::sift_r3_lock_rel_name_try,
-    am::relation_access::sift_r3_lock_unlock_oid_try,
-    am::relation_access::sift_r3_proj_quote_ident, am::relation_access::sift_r3_raise_err_try,
-};
-use crate::{am::tramps::sift_col_is_index, am::tramps::sift_col_options_row_key};
-use crate::{
-    host::f1::sift_conn_keys_free, host::f1::sift_conn_tags_add, host::types::SiftConnTagsC,
-};
-use crate::{ks_host::ks_cat_act, ks_host::sift_cm_ks_q_pub};
-use crate::{
-    pg_prim::CpgCall, pg_prim::sift_cpg_dir_free, pg_prim::sift_cpg_dir_read,
-    pg_prim::sift_cpg_ereport_msg,
-};
-use crate::{scope::declaration::read_spec, scope::declaration::sc_op};
 
-use crate::{
-    scope::journal_helpers::ACCESS_EXCLUSIVE_LOCK, scope::journal_helpers::NOTICE_ELEVEL,
-    scope::journal_helpers::SHARE_ROW_EXCLUSIVE_LOCK, scope::journal_helpers::SIFT_SEG_SCOPE,
-    scope::journal_helpers::cstr_lossy, scope::journal_helpers::jstmt_str,
-    scope::journal_helpers::resolve_tagatt_rs, scope::journal_helpers::sc_attnames2,
-    scope::journal_helpers::sc_fwd_8, scope::journal_helpers::sc_memo_op,
+use crate::scope::journal_helpers::{
+    ACCESS_EXCLUSIVE_LOCK, NOTICE_ELEVEL, SHARE_ROW_EXCLUSIVE_LOCK, SIFT_SEG_SCOPE, cstr_lossy,
+    jstmt_str, resolve_tagatt_rs, sc_attnames2, sc_fwd_8, sc_memo_op,
 };
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 
@@ -191,10 +177,10 @@ pub unsafe extern "C" fn sift_cpg_sj_op(
                 return SiftStatus::Ok;
             }
             let info = unsafe { cm_rel_info(idx) };
-            let mut rel_p = info.p[3];
+            let mut rel_p = info.cache;
             if rel_p.is_null() {
                 crate::try_status!(unsafe {
-                    sift_rs_col_build_rel(idx, info.p[5].cast(), &mut rel_p, eb)
+                    sift_rs_col_build_rel(idx, info.index_context, &mut rel_p, eb)
                 });
                 let mut q = CpgCall::default().p(0, idx).p(2, rel_p);
                 unsafe { crate::am::relation_access::cm_q(21, &mut q) };
@@ -206,7 +192,7 @@ pub unsafe extern "C" fn sift_cpg_sj_op(
             }
             let mut heap = ptr::null_mut();
             let st =
-                unsafe { sift_cpg_table_open(info.u[1] as u32, ACCESS_SHARE_LOCK, &mut heap, eb) };
+                unsafe { sift_cpg_table_open(info.heap_oid, ACCESS_SHARE_LOCK, &mut heap, eb) };
             if st != SiftStatus::Ok {
                 return st;
             }
@@ -572,12 +558,12 @@ pub unsafe extern "C" fn sift_cpg_sm_op(
             });
             let info = unsafe { cm_rel_info(idx) };
             let mut ok = unsafe { sift_col_is_index(idx) }
-                && info.b[2]
-                && (info.b[1] || c.b[0])
+                && info.ready_and_live
+                && (info.valid || c.b[0])
                 && unsafe {
                     core::ffi::CStr::from_ptr(sift_col_options_row_key(idx)).to_bytes() == b"ctid"
                 }
-                && unsafe { *(info.p[2].cast::<i16>()) } == c.i[0] as i16;
+                && unsafe { *(info.keys) } == c.i[0] as i16;
             if ok {
                 let mut ic = CpgCall::default().i(0, 4).p(0, idx).i(1, c.i[1]);
                 let st = unsafe { cm_op(17, &mut ic, eb) };
