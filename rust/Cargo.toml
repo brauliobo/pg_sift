@@ -274,6 +274,20 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.sift-keystore]
 opt-level = "s"
+[profile.release.package.sift-f2-wire]
+opt-level = "s"
+[profile.release.package.sift-shred]
+opt-level = "s"
+[profile.release.package.sift-sketches]
+opt-level = "s"
+[profile.release.package.sift-f2-cube]
+opt-level = "s"
+[profile.release.package.sift-shm]
+opt-level = "s"
+[profile.release.package.sift-pg-col]
+opt-level = "s"
+[profile.release.package.sift-granule]
+opt-level = "s"
 
 # Hardened profile (SIFT_HARDEN=1: overflow checks + line tables)
 [profile.sift-harden]

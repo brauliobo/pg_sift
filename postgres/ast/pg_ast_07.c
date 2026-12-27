@@ -474,15 +474,92 @@ NODE_CALL(sift_ast_arithmetic(Oid id, uint64 *out, SiftErrBuf *err),
     arithmetic_name(id))
 NODE_CALL(sift_ast_strict(Oid id, uint64 *out, SiftErrBuf *err),
     op_strict(id))
-NODE_CALL(sift_ast_mergeable(Oid id, Oid other, uint64 *out, SiftErrBuf *err),
-    op_mergejoinable(id, other))
+typedef struct AstMergeCache
+{
+	Oid			op;
+	Oid			other;
+	uint8		val;
+} AstMergeCache;
+static AstMergeCache ast_merge_cache[256];
+
+extern SiftStatus sift_ast_mergeable(Oid id, Oid other, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ast_mergeable(Oid id, Oid other, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus	st;
+
+	if (id != InvalidOid && id < FirstNormalObjectId && other < FirstNormalObjectId)
+	{
+		AstMergeCache *c = &ast_merge_cache[(id ^ (other * 31u)) & 255];
+
+		if (c->op == id && c->other == other)
+		{
+			*out = c->val;
+			return SIFT_STATUS_OK;
+		}
+		SIFT_HOST_TRY(err, st)
+		{
+			bool		m = op_mergejoinable(id, other);
+
+			c->op = id;
+			c->other = other;
+			c->val = (uint8) m;
+			*out = m;
+		}
+		SIFT_HOST_CATCH();
+		return st;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = op_mergejoinable(id, other);
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 NODE_CALL(sift_ast_typlen(Oid id, uint64 *out, SiftErrBuf *err),
     (uint64) (int64) get_typlen(id))
 NODE_CALL(sift_ast_array_type(Oid id, uint64 *out, SiftErrBuf *err),
     get_array_type(id))
-NODE_CALL(sift_ast_type_flags(Oid id, uint64 *out, SiftErrBuf *err),
-    ((uint64) type_is_array(id) |
-    ((uint64) type_is_rowtype(id) << 1)))
+typedef struct AstTypeFlagCache
+{
+	Oid			oid;
+	uint8		flags;
+} AstTypeFlagCache;
+static AstTypeFlagCache ast_type_flag_cache[256];
+
+extern SiftStatus sift_ast_type_flags(Oid id, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ast_type_flags(Oid id, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus	st;
+
+	if (id != InvalidOid && id < FirstNormalObjectId)
+	{
+		AstTypeFlagCache *c = &ast_type_flag_cache[id & 255];
+
+		if (c->oid == id)
+		{
+			*out = c->flags;
+			return SIFT_STATUS_OK;
+		}
+		SIFT_HOST_TRY(err, st)
+		{
+			uint8		fl = (uint8) ((type_is_array(id) ? 1 : 0) | (type_is_rowtype(id) ? 2 : 0));
+
+			c->oid = id;
+			c->flags = fl;
+			*out = fl;
+		}
+		SIFT_HOST_CATCH();
+		return st;
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		*out = ((uint64) type_is_array(id) | ((uint64) type_is_rowtype(id) << 1));
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 NODE_CALL(sift_ast_byte_equal(Oid id, uint64 *out, SiftErrBuf *err),
     sift_text_bytes_equal(id))
 NODE_CALL(sift_ast_image_equal(Oid id, Oid other, uint64 *out, SiftErrBuf *err),

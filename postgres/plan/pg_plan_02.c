@@ -238,22 +238,80 @@ bool ok = get_compatible_hash_operators(op, &lhs, &rhs); *out = (ApHashOperators
 	return t;
 }
 
-AP_PG_CALL(sift_ap_operator_info, (uint64 oid, ApOperatorInfo *out, SiftErrBuf *err),
-	*out = (ApOperatorInfo) {0};
-	if (oid) {
-		HeapTuple t = SearchSysCache1(OPEROID, ObjectIdGetDatum(oid));
+typedef struct ApOpCache
+{
+	Oid			oid;
+	char		name[NAMEDATALEN];
+	uint64		function;
+	uint64		strict;
+	uint64		comm;
+	uint64		neg;
+	uint64		rest;
+	uint64		vol;
+} ApOpCache;
+static ApOpCache ap_op_cache[256];
+
+SiftStatus
+sift_ap_operator_info(uint64 oid, ApOperatorInfo *out, SiftErrBuf *err)
+{
+	SiftStatus	st;
+	Oid			op = (Oid) oid;
+
+	if (op == InvalidOid)
+	{
+		*out = (ApOperatorInfo) {0};
+		return SIFT_STATUS_OK;
+	}
+	if (op < FirstNormalObjectId)
+	{
+		ApOpCache  *c = &ap_op_cache[op & 255];
+
+		if (c->oid == op)
+		{
+			size_t		len = strlen(c->name) + 1;
+			char	   *nm = (char *) sift_host_alloc((HostMemCtx *) CurrentMemoryContext, NULL, len, 0, false, err);
+
+			if (likely(nm != NULL))
+			{
+				memcpy(nm, c->name, len);
+				*out = (ApOperatorInfo) {nm, c->function, c->strict, c->comm, c->neg, c->rest, c->vol};
+				return SIFT_STATUS_OK;
+			}
+		}
+	}
+	SIFT_HOST_TRY(err, st)
+	{
+		HeapTuple	t = SearchSysCache1(OPEROID, ObjectIdGetDatum(oid));
 		Form_pg_operator o;
-		HeapTuple proc;
+		HeapTuple	proc;
 		Form_pg_proc fn;
+
+		*out = (ApOperatorInfo) {0};
 		if (!HeapTupleIsValid(t))
-			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("cache lookup failed for operator %u", (Oid) oid)));
+			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("cache lookup failed for operator %u", op)));
 		o = (Form_pg_operator) GETSTRUCT(t);
 		proc = ap_proc_tuple(o->oprcode);
 		fn = (Form_pg_proc) GETSTRUCT(proc);
 		*out = (ApOperatorInfo) {pstrdup(NameStr(o->oprname)), o->oprcode, fn->proisstrict, o->oprcom, o->oprnegate, o->oprrest, (uint8) fn->provolatile};
+		if (op < FirstNormalObjectId)
+		{
+			ApOpCache  *c = &ap_op_cache[op & 255];
+
+			strlcpy(c->name, NameStr(o->oprname), sizeof(c->name));
+			c->function = o->oprcode;
+			c->strict = fn->proisstrict;
+			c->comm = o->oprcom;
+			c->neg = o->oprnegate;
+			c->rest = o->oprrest;
+			c->vol = (uint8) fn->provolatile;
+			c->oid = op;
+		}
 		ReleaseSysCache(proc);
 		ReleaseSysCache(t);
-	})
+	}
+	SIFT_HOST_CATCH();
+	return st;
+}
 AP_PG_CALL(sift_ap_function_info, (uint64 oid, ApFunctionInfo *out, SiftErrBuf *err),
 	*out = (ApFunctionInfo) {0};
 	if (oid) {

@@ -218,6 +218,11 @@ sift_ap_lookup_procedure(uint64 oid, ApProcedure *out, SiftErrBuf *err)
 	SiftStatus	st;
 	Oid			fn = (Oid) oid;
 
+	if (fn == InvalidOid && sift_catalog_state != SIFT_CATALOG_UNKNOWN)
+	{
+		*out = (ApProcedure){0, 0, 0, sift_catalog()->json_build_object_func};
+		return SIFT_STATUS_OK;
+	}
 	if (fn != InvalidOid && fn < FirstNormalObjectId)
 	{
 		ApProcCache *c = &ap_proc_cache[fn & 255];
@@ -637,6 +642,99 @@ sift_ile_type_info(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 				  : arg0 == 5 ? type_is_array_domain(oid)
 				  : arg0 == 6 ? get_typsubscript(oid, &a)
 				  : getBaseType(oid));
+	}
+	SIFT_HOST_CATCH();
+	return status;
+}
+
+typedef struct IleOpCache
+{
+	Oid			oid;
+	uint8		kind;
+	uint64		v0;
+	uint64		v1;
+	uint64		v2;
+} IleOpCache;
+static IleOpCache ile_op_cache[256];
+
+static inline uint64
+fast_p2(uint64 *o, uint64 a, uint64 b)
+{
+	o[0] = a;
+	o[1] = b;
+	return a;
+}
+
+static inline uint64
+fast_p3(uint64 *o, uint64 a, uint64 b, uint64 c)
+{
+	o[0] = a;
+	o[1] = b;
+	o[2] = c;
+	return a;
+}
+
+extern SiftStatus sift_ile_operators(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 *out, SiftErrBuf *err);
+SiftStatus
+sift_ile_operators(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 *out, SiftErrBuf *err)
+{
+	SiftStatus	status;
+	Oid			op = (Oid) arg1;
+
+	if (arg0 <= 2 && op != InvalidOid && op < FirstNormalObjectId)
+	{
+		IleOpCache *c = &ile_op_cache[(op ^ ((uint32) arg0 * 73u)) & 255];
+
+		if (c->oid == op && c->kind == (uint8) arg0)
+		{
+			out[0] = arg0 == 0 ? fast_p3(out, c->v0, c->v1, c->v2) : fast_p2(out, c->v0, c->v1);
+			return SIFT_STATUS_OK;
+		}
+		SIFT_HOST_TRY(err, status)
+		{
+			Oid			a = InvalidOid;
+			Oid			b = InvalidOid;
+			uint64		rv = 0;
+
+			if (arg0 == 0)
+			{
+				rv = get_op_hash_functions(op, &a, &b);
+				c->v0 = rv;
+				c->v1 = a;
+				c->v2 = b;
+				out[0] = fast_p3(out, rv, a, b);
+			}
+			else if (arg0 == 1)
+			{
+				rv = get_compatible_hash_operators(op, NULL, &b);
+				c->v0 = rv;
+				c->v1 = b;
+				out[0] = fast_p2(out, rv, b);
+			}
+			else
+			{
+				op_input_types(op, &a, &b);
+				c->v0 = a;
+				c->v1 = b;
+				out[0] = fast_p2(out, a, b);
+			}
+			c->kind = (uint8) arg0;
+			c->oid = op;
+		}
+		SIFT_HOST_CATCH();
+		return status;
+	}
+	SIFT_HOST_TRY(err, status)
+	{
+		Oid			a = InvalidOid;
+		Oid			b = InvalidOid;
+		uint64		rv = 0;
+
+		out[0] = (arg0 == 0 ? ((rv = get_op_hash_functions(op, &a, &b)), fast_p3(out, rv, a, b))
+				  : arg0 == 1 ? ((rv = get_compatible_hash_operators(op, NULL, &b)), fast_p2(out, rv, b))
+				  : arg0 == 2 ? (op_input_types(op, &a, &b), fast_p2(out, a, b))
+				  : arg0 == 3 ? (uint64) (uintptr_t) get_mergejoin_opfamilies(op)
+							  : get_opfamily_proc(op, (Oid) arg2, (Oid) arg3, (int16) arg4));
 	}
 	SIFT_HOST_CATCH();
 	return status;

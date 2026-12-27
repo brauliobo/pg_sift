@@ -408,51 +408,41 @@ sift_pg_f2agg_relation_get_descr(void **p_0, void **p_1, void **p_2, void **p_3,
 								 int32 *s_1, int32 *s_2, bool *b_0, bool *b_1, bool *b_2, bool *b_3, bool *b_4,
 								 double *f_0, SiftErrBuf *err)
 {
-	SIFT_LEAF_TRY(Relation r = (Relation) (*p_0); ({
-					  void *result_p0 = r;
-					  void *result_p1 = RelationGetDescr(r);
-					  void *result_p2 = RelationGetRelationName(r);
-					  void *result_p3 = r->rd_index ? r->rd_index->indkey.values : NULL;
-					  uint64 result_u0 = (*b_0) ? (uint64) RelationGetNumberOfBlocks(r) : 0;
-					  uint32 result_w0 = RelationGetRelid(r);
-					  uint32 result_w1 = r->rd_rel->relam;
-					  uint32 result_w2 = r->rd_index ? r->rd_index->indrelid : InvalidOid;
-					  uint32 result_w3 = r->rd_locator.spcOid;
-					  uint32 result_w4 = r->rd_locator.dbOid;
-					  uint32 result_w5 = r->rd_locator.relNumber;
-					  int32 result_s0 = RelationGetNumberOfAttributes(r);
-					  int32 result_s1 = (int32) r->rd_rel->relkind;
-					  int32 result_s2 =
-						  r->rd_index ? IndexRelationGetNumberOfKeyAttributes(r) : RelationGetNumberOfAttributes(r);
-					  double result_f0 = (double) r->rd_rel->reltuples;
-					  bool result_b0 = (*b_0);
-					  bool result_b1 = r->rd_index != NULL;
-					  bool result_b2 = r->rd_index && r->rd_index->indisvalid;
-					  bool result_b3 = r->rd_index && r->rd_index->indisready;
-					  bool result_b4 = RelationUsesLocalBuffers(r);
-					  (*b_0) = result_b0;
-					  (*b_1) = result_b1;
-					  (*b_2) = result_b2;
-					  (*b_3) = result_b3;
-					  (*b_4) = result_b4;
-					  (*f_0) = result_f0;
-					  (*p_0) = result_p0;
-					  (*p_1) = result_p1;
-					  (*p_2) = result_p2;
-					  (*p_3) = result_p3;
-					  (*s_0) = result_s0;
-					  (*s_1) = result_s1;
-					  (*s_2) = result_s2;
-					  (*u_0) = result_u0;
-					  (*w_0) = result_w0;
-					  (*w_1) = result_w1;
-					  (*w_2) = result_w2;
-					  (*w_3) = result_w3;
-					  (*w_4) = result_w4;
-					  (*w_5) = result_w5;
-					  (void) 0;
-				  });
-	); }
+	Relation	r = (Relation) (*p_0);
+	uint64		nblocks = 0;
+
+	if (*b_0)
+	{
+		SiftStatus	st;
+
+		SIFT_HOST_TRY(err, st)
+		{
+			nblocks = (uint64) RelationGetNumberOfBlocks(r);
+		}
+		SIFT_HOST_CATCH();
+		if (st != SIFT_STATUS_OK)
+			return st;
+	}
+	*p_1 = RelationGetDescr(r);
+	*p_2 = RelationGetRelationName(r);
+	*p_3 = r->rd_index ? r->rd_index->indkey.values : NULL;
+	*u_0 = nblocks;
+	*w_0 = RelationGetRelid(r);
+	*w_1 = r->rd_rel->relam;
+	*w_2 = r->rd_index ? r->rd_index->indrelid : InvalidOid;
+	*w_3 = r->rd_locator.spcOid;
+	*w_4 = r->rd_locator.dbOid;
+	*w_5 = r->rd_locator.relNumber;
+	*s_0 = RelationGetNumberOfAttributes(r);
+	*s_1 = (int32) r->rd_rel->relkind;
+	*s_2 = r->rd_index ? IndexRelationGetNumberOfKeyAttributes(r) : RelationGetNumberOfAttributes(r);
+	*f_0 = (double) r->rd_rel->reltuples;
+	*b_1 = r->rd_index != NULL;
+	*b_2 = r->rd_index && r->rd_index->indisvalid;
+	*b_3 = r->rd_index && r->rd_index->indisready;
+	*b_4 = RelationUsesLocalBuffers(r);
+	return SIFT_STATUS_OK;
+}
 SiftStatus sift_pg_f2agg_catalog(void **p_0, void **p_1, void **p_2, bool *b_0, bool *b_1, bool *b_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Relation	r = (Relation) (*p_0);
 		{

@@ -110,7 +110,7 @@ postgres/buf/pg_buf_07.c	sql	sift_drop_parts_before sift_set_tier_policy sift_se
 postgres/buf/pg_buf_07.c	write	sift_f2c_par_write_wide sift_tier_pg_op_try
 postgres/buf/pg_buf_08.c	allocate	sift_f2agg_context_huge sift_f2agg_resize sift_f2agg_resize_zero
 postgres/buf/pg_buf_08.c	allocate*3	sift_f2agg_context_alloc
-postgres/buf/pg_buf_08.c	loop	leaf_a_phase_visit leaf_a_strip_relabel sift_pg_f2agg_relation_get_descr
+postgres/buf/pg_buf_08.c	loop	leaf_a_phase_visit leaf_a_strip_relabel
 postgres/buf/pg_buf_09.c	callback	pdl_aminsert
 postgres/buf/pg_buf_10.c	callback	pg_map_peak_cb pg_pred_free
 postgres/buf/pg_buf_11.c	callback	st_same_shard

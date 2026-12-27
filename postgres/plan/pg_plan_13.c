@@ -193,15 +193,7 @@ sift_ile_record_types(uint64 arg0, Oid *arg1, uint64 arg2, uint64 *out, SiftErrB
 		out[0] = ((uint64)n);
 	); }
 
-SiftStatus sift_ile_operators(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Oid a = InvalidOid, b = InvalidOid;
-		uint64 rv = 0;
-		out[0] = ((arg0 == 0   ? ((rv = get_op_hash_functions((Oid)arg1, &a, &b)), p3(out, rv, a, b))
-				   : arg0 == 1 ? ((rv = get_compatible_hash_operators((Oid)arg1, NULL, &b)), p2(out, rv, b))
-				   : arg0 == 2 ? (op_input_types((Oid)arg1, &a, &b), p2(out, a, b))
-				   : arg0 == 3 ? U(get_mergejoin_opfamilies((Oid)arg1))
-							   : get_opfamily_proc((Oid)arg1, (Oid)arg2, (Oid)arg3, (int16)arg4)));
-	); }
+/* `sift_ile_operators` lives in `postgres/ast/fast.c`. */
 
 SiftStatus sift_ile_populated(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		HeapTuple t = SearchSysCache1(arg0 == 0	  ? RELOID
