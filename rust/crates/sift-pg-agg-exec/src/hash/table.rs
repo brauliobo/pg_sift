@@ -452,8 +452,9 @@ unsafe fn sse2_first_group_mask(ctrl: *const u8, pos: u32, hash: u64) -> u32 {
     }
 }
 #[inline(always)]
-pub(crate) unsafe fn ht_probe_insert(
+pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool>(
     ht: &mut CSiftSaltedHT,
+    use_simd: bool,
     hash: u64,
     k: InsertKey,
     lazy: bool,
@@ -461,12 +462,12 @@ pub(crate) unsafe fn ht_probe_insert(
     out: *mut *mut CSiftAggSlot64,
 ) -> Result<(), SiftError> {
     unsafe {
-        if !lazy && ht.count >= ht.grow_at {
+        if CHECK_GROW && !lazy && ht.count >= ht.grow_at {
             reserve(ht, 1)?;
         }
         let (salt, mask, ctrl, slots) = (hash_salt(hash), ht.mask, ht.ctrl, ht.slots);
-        #[cfg(target_arch = "x86_64")]
-        let use_simd = sift_ht_use_simd.load(Ordering::Relaxed);
+        #[cfg(not(target_arch = "x86_64"))]
+        let _ = use_simd;
         let (mut pos, mut step) = ((hash as u32) & mask, SIFT_HT_GROUP_WIDTH as u32);
         let at = loop {
             let mut m = {
@@ -539,6 +540,19 @@ pub(crate) unsafe fn ht_probe_insert(
         *found = false;
         Ok(())
     }
+}
+
+#[inline(always)]
+pub(crate) unsafe fn ht_probe_insert(
+    ht: &mut CSiftSaltedHT,
+    hash: u64,
+    k: InsertKey,
+    lazy: bool,
+    found: *mut bool,
+    out: *mut *mut CSiftAggSlot64,
+) -> Result<(), SiftError> {
+    let use_simd = sift_ht_use_simd.load(Ordering::Relaxed);
+    unsafe { ht_probe_insert_with::<true>(ht, use_simd, hash, k, lazy, found, out) }
 }
 pub(crate) unsafe fn init(
     ht: *mut CSiftSaltedHT,

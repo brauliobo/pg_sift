@@ -6,7 +6,10 @@ use crate::c::sift_host_free;
 use crate::common::{vec_int_at, vec_is_valid};
 use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS};
 use crate::group::cmp::CSiftPackSpec;
-use crate::hash::table::{InsertKey, copy_key, ht_probe_insert, reserve_batch, upsert_lenpfx_lazy};
+use crate::hash::table::{
+    InsertKey, copy_key, ht_probe_insert, ht_probe_insert_with, reserve_batch, sift_ht_use_simd,
+    upsert_lenpfx_lazy,
+};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::agg_kern::sift_aggk_hash_str_batch;
 use core::ffi::c_int;
@@ -515,6 +518,7 @@ pub(crate) unsafe fn wide_batch_upsert(
 ) -> Result<(), SiftError> {
     unsafe {
         reserve_batch(&mut *ht, u32::from(n))?;
+        let use_simd = sift_ht_use_simd.load(core::sync::atomic::Ordering::Relaxed);
         let b = &*wb;
         for k in 0..usize::from(n) {
             let mut found = false;
@@ -528,8 +532,9 @@ pub(crate) unsafe fn wide_batch_upsert(
                 let off = *b.off.add(k) as usize;
                 let len = *b.len.add(k);
                 let nulls = *b.nulls.add(k);
-                ht_probe_insert(
+                ht_probe_insert_with::<false>(
                     &mut *ht,
+                    use_simd,
                     h,
                     InsertKey::Wide(b.buf.add(off), len, ptr::null(), 0, nulls),
                     true,

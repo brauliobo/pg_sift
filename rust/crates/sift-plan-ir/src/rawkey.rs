@@ -66,19 +66,6 @@ impl RawKeysCore {
         (h ^ (h >> 32)) as u32
     }
 
-    #[inline]
-    fn entry_matches(&self, e: &RawEntry, p: &[u8]) -> bool {
-        if e.len as usize != p.len() {
-            return false;
-        }
-        if p.len() <= RAW_INLINE {
-            e.at == sift_abi::bytes::word_at_le(p)
-        } else {
-            let start = e.at as usize;
-            &self.bytes[start..start + p.len()] == p
-        }
-    }
-
     fn grow_table(&mut self) -> Result<(), RawKeysLimitError> {
         let old = self.tab.len();
         if old > (u32::MAX as usize) / 2 {
@@ -107,6 +94,12 @@ impl RawKeysCore {
     ) -> Result<&mut u32, RawKeysLimitError> {
         let hash = Self::fold_hash(hash64(p));
         let mask = self.tab.len() - 1;
+        let plen = p.len();
+        let inl = if plen <= RAW_INLINE {
+            sift_abi::bytes::word_at_le(p)
+        } else {
+            0
+        };
         let mut at = (hash as usize) & mask;
         loop {
             let slot = self.tab[at];
@@ -115,7 +108,15 @@ impl RawKeysCore {
             }
             let idx = (slot - 1) as usize;
             let e = &self.ent[idx];
-            if e.hash == hash && self.entry_matches(e, p) {
+            if e.hash == hash
+                && e.len as usize == plen
+                && if plen <= RAW_INLINE {
+                    e.at == inl
+                } else {
+                    let start = e.at as usize;
+                    &self.bytes[start..start + plen] == p
+                }
+            {
                 return Ok(&mut self.ent[idx].code);
             }
             at = (at + 1) & mask;

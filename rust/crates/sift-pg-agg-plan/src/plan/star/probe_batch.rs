@@ -74,6 +74,7 @@ unsafe fn range_hits(d: &CSiftStarDim, x: i64, out: *mut u32, cap: u32) -> u32 {
         stab(d, 1, 0, d.rng_size - 1, lo - 1, x, out, cap, 0)
     }
 }
+#[inline(always)]
 fn range_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32, cur: &mut CSiftStarCursor) -> u32 {
     unsafe {
         let mut c = ProbeCell::default();
@@ -87,6 +88,7 @@ fn range_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32, cur: &mut CSiftStar
         if cur.nhit > 0 { *cur.hit + 1 } else { 0 }
     }
 }
+#[inline(always)]
 unsafe fn first_match(
     d: &CSiftStarDim,
     p: &CSiftStarProbe,
@@ -105,6 +107,7 @@ unsafe fn first_match(
         }
     }
 }
+#[inline(always)]
 fn next_match(d: &CSiftStarDim, chain: u32, cur: &mut CSiftStarCursor) -> u32 {
     unsafe {
         if star_period(d.shape.mode) {
