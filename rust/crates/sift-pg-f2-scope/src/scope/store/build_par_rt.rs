@@ -602,6 +602,21 @@ pub(super) unsafe fn participate(
                 sift_host_free(lc_buf.data.cast());
             }
             let _ = sift_pg_w6b_mem_used(mem);
+            #[cfg(feature = "testing")]
+            {
+                unsafe extern "C" {
+                    static sift_test_granule_dir_loads: u64;
+                }
+                let pid = sift_pg_base::pg::externs::MyProcPid;
+                let granules = qend - qfirst;
+                super::pg_leaf::debug1_str(&format!(
+                    "id={who} pid={pid} sift scope build: participant granules = {granules}, \
+                     directory loads = {}, peak bytes = {}, budget = {}",
+                    sift_test_granule_dir_loads,
+                    (*mem).peak_bytes,
+                    (*mem).budget,
+                ));
+            }
         }
     }
     let finished = unsafe { sift_handoff_finish(out.cast()) };

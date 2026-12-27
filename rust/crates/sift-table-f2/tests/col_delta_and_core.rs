@@ -293,6 +293,19 @@ fn epq_watch_fold_idx_and_foreign_algorithms() {
 }
 
 #[test]
+fn pinned_index_delta_chain_uses_one_eighth_of_partition_pages() {
+    let page = SIFT_RS_BLCKSZ as u64;
+    for (pages, limit, expected) in [
+        (0, 512, 32),
+        (1151, 512, 143),
+        (1152, 512, 144),
+        (4096, 64, 64),
+    ] {
+        assert_eq!(chain_ops::index_max_pages(pages * page, limit), expected);
+    }
+}
+
+#[test]
 fn chain_ops_trail_placement_and_trackers() {
     let upd = chain_ops::cddir_apply_tail_anchor(
         SIFT_CDLA_TID_ONLY,

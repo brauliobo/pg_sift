@@ -197,7 +197,6 @@ sift_f1a3_op(uint32 op, SiftF1APgReq *r, SiftErrBuf *err)
 			r->i32[2] = rel->rd_index ? rel->rd_index->indnatts : RelationGetNumberOfAttributes(rel);
 			r->i32[3] = rel->rd_index ? IndexRelationGetNumberOfKeyAttributes(rel) : 0;
 			r->p[1] = (void *) RelationGetRelationName(rel);
-			r->p[2] = (void *) sift_namespace_name(r->u32[2]);
 			r->p[3] = rel->rd_index ? rel->rd_index->indkey.values : NULL;
 			r->p[4] = rel->rd_opfamily;
 			r->p[5] = rel->rd_indcollation;

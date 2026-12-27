@@ -639,12 +639,8 @@ pub unsafe extern "C" fn sift_rs_f1_scp_count(rel: *mut c_void) -> c_int {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_f1_scp_layout(
-    rel: *mut c_void,
-    ord: c_int,
-    out: *mut c_int,
-) -> bool {
-    let mut ok = false;
+pub unsafe extern "C" fn sift_rs_f1_scp_member_col(rel: *mut c_void, ord: c_int) -> c_int {
+    let mut col = 0;
     unsafe {
         pg_rs_call(ptr::null_mut(), |eb| {
             crate::ffi_guard!(eb, {
@@ -657,7 +653,6 @@ pub unsafe extern "C" fn sift_rs_f1_scp_layout(
                     .p(0, fk_nm.cast_mut().cast());
                 call3(2, &mut ran)?;
                 let fk = ran.i32s[2] as i16;
-                let mut col = 0;
                 for i in 0..rm.natts as usize {
                     if *rm.indkey.add(i) == fk {
                         let mut rtd = SiftF1APgReq::sub((i + 1) as i32).p(0, rel);
@@ -670,13 +665,11 @@ pub unsafe extern "C" fn sift_rs_f1_scp_layout(
                         break;
                     }
                 }
-                *out = col;
-                ok = col > 0;
                 Ok(())
             })
         });
     }
-    ok
+    col
 }
 
 #[unsafe(no_mangle)]

@@ -486,7 +486,7 @@ pub(crate) fn mf_publish_inner(
         unsafe { ptr::write_volatile(ch.committed, true) };
     }
     created.commit_staged();
-    unsafe { sift_mf_pg_test_postwal_fault() };
+    unsafe { sift_mf_pg_test_postwal_fault() }?;
     Ok(true)
 }
 

@@ -612,7 +612,7 @@ pub(crate) unsafe fn part_tail_commit_heads_inner(
         if !e.committed.is_null() {
             unsafe { ptr::write_volatile(e.committed, true) };
         }
-        unsafe { super::mf_io::sift_mf_pg_test_postwal_fault() };
+        unsafe { super::mf_io::sift_mf_pg_test_postwal_fault() }?;
         return Ok(());
     }
     let _ = super::mf_rt_write::manifest_commit_inner(rel, e)?;

@@ -31,12 +31,12 @@ use crate::f2::storage::test_sql::host::{
 };
 use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
 
-use crate::abi::consts::SEC_SCHEMA;
+use crate::abi::consts::{SEC_SCHEMA, SIFT_CDLA_INDEXED_DIR};
+use crate::f2::manifest::common::CSiftPartTailView;
 const SEC_LEAF_STATS: u16 = SiftSectionTag::SecLeafStats as u16;
 const F2T_AM_COL: i64 = 2;
 const F2T_META_FLAG_UNKEYED: u64 = 1 << 0;
 const F2T_SCOPEREF_ACTIVE: u8 = 1;
-const F2T_CDLA_INDEXED_DIR: u16 = 1 << 0;
 use crate::f2::storage::abi::consts::{F2T_TIER_HOT_L0, F2T_TIER_WARM_L1};
 
 #[repr(C)]
@@ -79,18 +79,6 @@ pub struct CScopeRef {
     pub pad: u8,
     pub header_blk: u32,
     pub meta_gen: u64,
-}
-
-#[repr(C)]
-struct CPlanTailCdView {
-    _head: [u8; 48],
-    cd_delta_head: u32,
-    cd_npages: u32,
-    cd_flags: u16,
-    _mid: [u8; 102],
-    cd_entries: *const c_void,
-    ncd_entries: c_int,
-    _tail: [u8; 32],
 }
 
 unsafe extern "C" {
@@ -198,12 +186,13 @@ pub fn sql_scan_owns_cddir(fcinfo: *mut c_void) -> Result<SqlRet, SiftError> {
     let mut complete = true;
     for i in 0..plan.npartitions as usize {
         // SAFETY: `plan.tails` has `npartitions` entries.
-        let tail = unsafe { &*plan.tails.cast::<CPlanTailCdView>().add(i) };
-        if (tail.cd_flags & F2T_CDLA_INDEXED_DIR) == 0 {
+        let tail = unsafe { &*plan.tails.cast::<CSiftPartTailView>().add(i) };
+        if (tail.col_delta.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
             continue;
         }
         indexed = true;
-        complete &= !tail.cd_entries.is_null() && tail.ncd_entries as u32 == tail.cd_npages;
+        complete &=
+            !tail.cd_entries.is_null() && tail.ncd_entries == i32::from(tail.col_delta.npages);
     }
     Ok(SqlRet::bool(indexed && complete))
 }

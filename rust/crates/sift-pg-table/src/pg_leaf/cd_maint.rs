@@ -103,12 +103,7 @@ struct McNewsPrefix {
     settled_through: u32,
 }
 
-#[inline]
-fn cd_index_max_pages(part_bytes: u64, limit: u32) -> u32 {
-    let share = part_bytes / (8192 * 16);
-    let cap = (2 * u64::from(SIFT_COL_DELTA_FOLD_MAX_PAGES)).max(share);
-    cap.min(u64::from(limit)) as u32
-}
+use sift_table_f2::col_delta::chain_ops::index_max_pages;
 
 static MC_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
     name: c"table_f2_col_delta_map_cache".as_ptr(),

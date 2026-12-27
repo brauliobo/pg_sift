@@ -469,12 +469,7 @@ pub unsafe extern "C" fn sift_cdi_flush_remapped_delete(
     });
 }
 
-#[inline]
-fn index_max_pages(total_bytes: u64, base_max: u32) -> u32 {
-    let soft = (total_bytes / 8192).max(1) / 4;
-    let soft = soft.clamp(16, base_max as u64) as u32;
-    soft.min(base_max)
-}
+use sift_table_f2::col_delta::chain_ops::index_max_pages;
 
 unsafe fn stage_update_impl(
     queued: bool,

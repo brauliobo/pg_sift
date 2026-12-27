@@ -415,7 +415,7 @@ void sift_pg_f1_path_info(void *ptr, void **out_ptr2, void **out_ptr3, void **ou
 	*out_num = (int32) ip->indexscandir;
 	*out_value = path->total_cost;
 }
-void sift_pg_f1_index_info(void *ptr, bool flag3, bool flag4, void **out_ptr2, void **out_ptr3, void **out_ptr4, void **out_ptr5, void **out_ptr6, void **out_ptr7, void **out_ptr8, uint32 *out_value, uint32 *out_value2, int32 *out_num, int32 *out_num2, double *out_value3, bool *out_flag, bool *out_flag2) {
+void sift_pg_f1_index_info(void *ptr, bool flag3, bool flag4, void **out_ptr2, void **out_ptr3, void **out_ptr4, int **out_ptr5, void **out_ptr6, void **out_ptr7, void **out_ptr8, uint32 *out_value, uint32 *out_value2, int32 *out_num, int32 *out_num2, double *out_value3, bool *out_flag, bool *out_flag2) {
 	IndexOptInfo *ii = ptr;
 	*out_ptr2 = ii->rel;
 	*out_ptr3 = ii->indextlist;

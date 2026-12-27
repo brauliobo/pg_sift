@@ -137,11 +137,17 @@ pub(crate) unsafe fn row_key_unique_impl(heap: *mut c_void, att: i16) -> Result<
     unsafe { unique_on_impl(heap, att, false, &mut pk) }
 }
 
+fn repack_namespace(oid: u32) -> Result<bool, SiftError> {
+    let name = unsafe { crate::conn::pg_conn_ops::namespace_name(oid)? };
+    let repack = cstr_bytes(name.cast()) == b"repack";
+    unsafe { crate::root::pg_callbacks::pfree(name) };
+    Ok(repack)
+}
+
 fn repack_copy_impl(heap: *mut c_void) -> Result<bool, SiftError> {
     let meta = unsafe { rel_meta_info(heap)? };
     let name = cstr_bytes(meta.name);
-    let nspname = cstr_bytes(meta.nspname);
-    if nspname == b"repack" && name.starts_with(b"table_") {
+    if name.starts_with(b"table_") && repack_namespace(meta.nsp)? {
         return Ok(true);
     }
     if let Some(rest) = name.strip_prefix(b"tmp_")
@@ -408,9 +414,8 @@ pub(crate) unsafe fn sift_rs_col_repack_origin(
         } else {
             b"table_"
         };
-        let nspname = cstr_bytes(meta.nspname);
         let name = cstr_bytes(meta.name);
-        let oid = if nspname == b"repack" {
+        let oid = if name.starts_with(prefix) && repack_namespace(meta.nsp)? {
             name.strip_prefix(prefix)
                 .and_then(parse_u32_decimal)
                 .unwrap_or(INVALID_OID)

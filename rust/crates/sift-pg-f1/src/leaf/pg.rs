@@ -82,7 +82,7 @@ pub(crate) type IndexInfo = (
     *mut c_void,
     *mut c_void,
     *mut c_void,
-    *mut c_void,
+    *mut i32,
     *mut c_void,
     *mut c_void,
     *mut c_void,
@@ -822,7 +822,7 @@ queries! {
     att_align_nominal = sift_pg_f1_att_align_nominal(desc: *mut c_void, att_idx: i32, align_off: u64) -> (out_value: u32, out_num: i32, out_flag: bool, out_value2: u64);
     sk_argument = sift_pg_f1_sk_argument(scan: *mut c_void, num: i32) -> (out_num2: i32, out_num3: i32, out_num4: i32, out_value: u64);
     path_info = sift_pg_f1_path_info(ptr: *mut c_void) -> (out_ptr2: *mut c_void, out_ptr3: *mut c_void, out_ptr4: *mut c_void, out_ptr5: *mut c_void, out_ptr6: *mut c_void, out_ptr7: *mut c_void, out_flag: bool, out_flag2: bool, out_num: i32, out_value: f64);
-    index_info = sift_pg_f1_index_info(ptr: *mut c_void, flag3: bool, flag4: bool) -> (out_ptr2: *mut c_void, out_ptr3: *mut c_void, out_ptr4: *mut c_void, out_ptr5: *mut c_void, out_ptr6: *mut c_void, out_ptr7: *mut c_void, out_ptr8: *mut c_void, out_value: u32, out_value2: u32, out_num: i32, out_num2: i32, out_value3: f64, out_flag: bool, out_flag2: bool);
+    index_info = sift_pg_f1_index_info(ptr: *mut c_void, flag3: bool, flag4: bool) -> (out_ptr2: *mut c_void, out_ptr3: *mut c_void, out_ptr4: *mut c_void, out_ptr5: *mut i32, out_ptr6: *mut c_void, out_ptr7: *mut c_void, out_ptr8: *mut c_void, out_value: u32, out_value2: u32, out_num: i32, out_num2: i32, out_value3: f64, out_flag: bool, out_flag2: bool);
     scan_relation_info = sift_pg_f1_scan_relation_info(ptr: *mut c_void, flag: bool, list: *mut c_void) -> (out_ptr2: *mut c_void, out_ptr3: *mut c_void, out_ptr4: *mut c_void, out_ptr5: *mut c_void, out_ptr6: *mut c_void, out_ptr7: *mut c_void, out_value: u32, out_num: i32, out_value2: f64, out_value3: f64, out_value4: f64);
     query_info = sift_pg_f1_query_info(ptr: *mut c_void) -> (out_ptr2: *mut c_void, out_ptr3: *mut c_void, out_ptr4: *mut c_void, out_ptr5: *mut c_void, out_ptr6: *mut c_void, out_ptr7: *mut c_void, out_ptr8: *mut c_void, out_flag: bool, out_flag2: bool, out_flag3: bool, out_flag4: bool, out_flag5: bool);
     indexquals = sift_pg_f1_indexquals(ic: *mut c_void) -> (out_num: i32, out_ptr: *mut c_void);

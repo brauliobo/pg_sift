@@ -373,13 +373,12 @@ pub(crate) unsafe fn sift_mf_pg_test_fault_try(which: c_int) -> Result<(), SiftE
     unsafe { cf2_op_res(56, &mut a) }
 }
 #[inline]
-pub(crate) unsafe fn sift_mf_pg_test_postwal_fault() {
-    let mut a = SiftCoreF2PgArgs::default().with_n([0]);
-    unsafe { cf2_q(12, &mut a) };
+pub(crate) unsafe fn sift_mf_pg_test_postwal_fault() -> Result<(), SiftError> {
+    unsafe { sift_mf_pg_test_fault_try(4) }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_log_scope_guarded(guarded: bool) {
-    let mut a = SiftCoreF2PgArgs::default().with_n([1]).with_b([guarded]);
+    let mut a = SiftCoreF2PgArgs::default().with_b([guarded]);
     unsafe { cf2_q(12, &mut a) };
 }
 #[inline]

@@ -398,9 +398,7 @@ pub(crate) unsafe fn sift_f2_fold_due_raw(
                 || (npages >= SIFT_COL_DELTA_FOLD_MIN_PAGES
                     && u64::from(npages) * SIFT_BLCKSZ * 64 >= bytes);
         }
-        let share = bytes / (SIFT_BLCKSZ * 8);
-        let cap = (2 * u64::from(SIFT_COL_DELTA_FOLD_MAX_PAGES)).max(share);
-        let idx_max = cap.min(u64::from(max_pages)) as u32;
+        let idx_max = sift_table_f2::col_delta::chain_ops::index_max_pages(bytes, max_pages);
         let ceiling = SIFT_CDDIR_SOFT_FOLD_PAGES.min(max_pages).min(idx_max);
         pg_rs_call_out(rel, false, |due, eb| {
             sift_rs_vac_index_fold_due(

@@ -160,7 +160,7 @@ fn cdf_append_locked(
     } as u32;
     let rfl = crate::pg_leaf::rel_flags(rel);
     if (rfl & (1 << 4)) != 0 {
-        let pc = cd_index_max_pages(e.total_bytes, maxp);
+        let pc = index_max_pages(e.total_bytes, maxp);
         if pc < maxp {
             let mut xio = CSiftF2PgIo {
                 a: 2,

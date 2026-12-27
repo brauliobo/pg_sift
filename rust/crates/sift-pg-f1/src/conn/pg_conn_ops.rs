@@ -905,7 +905,7 @@ impl SiftDependScanC {
     }
 }
 
-pub(super) unsafe fn namespace_name(oid: u32) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn namespace_name(oid: u32) -> Result<*mut c_void, SiftError> {
     let mut rnm = SiftF1APgReq::sub(0).i(1, 3).i(2, 5).u(0, oid).b(0, true);
     unsafe { f1a2_try(1, &mut rnm)? };
     Ok(rnm.p[1])

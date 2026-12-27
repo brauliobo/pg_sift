@@ -384,7 +384,9 @@ cf2_op_hi(uint32 op, SiftCoreF2PgArgs *a)
 	{
 #ifdef SIFT_TESTING
 		static const char *const toks[] = {"manifest_reserve", "manifest_held", "bulk_extent", "chain_write"};
-		if (a->n[0] < lengthof(toks) && sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, toks[a->n[0]]) != NULL)
+		if (a->n[0] == 4)
+			sift_shm_manifest_test_postwal_fault();
+		else if (a->n[0] < lengthof(toks) && sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, toks[a->n[0]]) != NULL)
 			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: injected fault (%s)", toks[a->n[0]]))); /* check-errors: allow */
 #endif
 	}
@@ -836,9 +838,7 @@ sift_core_f2_pg_query(uint32 op, SiftCoreF2PgArgs *a)
 	else if (op == 12)
 	{
 #ifdef SIFT_TESTING
-		if (a->n[0] == 0)
-			sift_shm_manifest_test_postwal_fault();
-		else if (sift_test_phase_gate)
+		if (sift_test_phase_gate)
 			elog(DEBUG1, "sift scope directory: guarded=%d", a->b[0]);
 #endif
 	}

@@ -537,7 +537,7 @@ pub unsafe fn sift_rs_col_amcostestimate(
                 continue;
             }
             cols[c] = true;
-            let fast_range = q.strategy >= BT_LESS && q.strategy <= BT_GREATER;
+            let fast_range = q.is_op && (BT_LESS..=BT_GREATER).contains(&q.strategy);
             if !fast_range && !q.is_nulltest && !(q.is_sao && narrowed[c]) {
                 slow[c] = true;
             }

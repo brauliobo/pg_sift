@@ -12,6 +12,14 @@ use sift_host::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_OFFS
 
 pub const SIFT_CDDIR_FLAT_PAGES: u32 = 4;
 pub const SIFT_COL_DELTA_FOLD_MAX_PAGES: u64 = 16;
+
+pub fn index_max_pages(part_bytes: u64, limit: u32) -> u32 {
+    let share = part_bytes / (SIFT_RS_BLCKSZ as u64 * 8);
+    share
+        .max(2 * SIFT_COL_DELTA_FOLD_MAX_PAGES)
+        .min(u64::from(limit)) as u32
+}
+
 pub const SIFT_CDPG_SEALED: u16 = 1 << 0;
 pub const SIFT_CDPG_LEAVES: u16 = 1 << 3;
 pub const SIFT_CDD_FLAG_TID_ONLY: u16 = 1 << 0;

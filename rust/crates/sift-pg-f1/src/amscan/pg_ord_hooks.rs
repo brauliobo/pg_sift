@@ -36,8 +36,8 @@ use crate::abi::pg_req::{
 };
 use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 
-unsafe fn column_not_null(relid: u32, attno: i16) -> Result<bool, SiftError> {
-    let mut r = SiftF1APgReq::sub(i32::from(attno)).u(0, relid).b(3, true);
+unsafe fn column_not_null(relid: u32, attno: i32) -> Result<bool, SiftError> {
+    let mut r = SiftF1APgReq::sub(attno).u(0, relid).b(3, true);
     // SAFETY: probes PG `ATTNUM` syscache via `f1_pg_root_hooks.c` op 3.
     unsafe { call3(3, &mut r)? };
     Ok(r.b[1] && r.b[2])
@@ -115,7 +115,7 @@ unsafe fn add_pair_paths(
     if ii_r.9 < 2 {
         return Ok(());
     }
-    let keys = ii_r.3.cast::<i16>();
+    let keys = ii_r.3;
     let canret = ii_r.5.cast::<bool>();
     // SAFETY: `nkeycolumns >= 2`.
     let (k0, k1, cr1) = unsafe { (*keys, *keys.add(1), *canret.add(1)) };
@@ -131,8 +131,8 @@ unsafe fn add_pair_paths(
     }
     let kvtype = kvi.1;
     let mut used = unsafe { pg::bms_copy(used_in) }?;
-    used = unsafe { pg::bms_del_member(used, i32::from(k0) - FIRST_LOW_INVALID_ATTNO) }?;
-    used = unsafe { pg::bms_del_member(used, i32::from(k1) - FIRST_LOW_INVALID_ATTNO) }?;
+    used = unsafe { pg::bms_del_member(used, k0 - FIRST_LOW_INVALID_ATTNO) }?;
+    used = unsafe { pg::bms_del_member(used, k1 - FIRST_LOW_INVALID_ATTNO) }?;
     if !unsafe { pg::bms_is_empty(used) } {
         return Ok(());
     }
@@ -224,7 +224,7 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(
         for i in 0..nidx {
             let ii = unsafe { list_nth_ptr(rrel.2, i) };
             let rii = unsafe { pg::index_info(ii, false, false) };
-            let keys = rii.3.cast::<i16>();
+            let keys = rii.3;
             let canret = rii.5.cast::<bool>();
             let k0 = unsafe { *keys };
             if rii.8 != env.col_am_oid
@@ -254,7 +254,7 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(
             }
             let rem = {
                 let cp = unsafe { pg::bms_copy(used) }?;
-                unsafe { pg::bms_del_member(cp, i32::from(k0) - FIRST_LOW_INVALID_ATTNO) }?
+                unsafe { pg::bms_del_member(cp, k0 - FIRST_LOW_INVALID_ATTNO) }?
             };
             if !unsafe { pg::bms_is_empty(rem) } {
                 unsafe {
@@ -389,14 +389,14 @@ unsafe fn index_holds_columns_read(
     used = unsafe { pull_varattnos(used, root_r.3, relid)? };
     used = unsafe { pull_varattnos(used, root_r.4, relid)? };
     let ncols = ii_r.10 as usize;
-    let keys = ii_r.3.cast::<i16>();
+    let keys = ii_r.3;
     let mut x = -1;
     loop {
         x = unsafe { bms_next(used, x) };
         if x < 0 {
             break;
         }
-        let attno = (x + FIRST_LOW_INVALID_ATTNO) as i16;
+        let attno = x + FIRST_LOW_INVALID_ATTNO;
         let mut held = false;
         for i in 0..ncols {
             if unsafe { *keys.add(i) } == attno {
@@ -475,9 +475,9 @@ unsafe fn point_lookup_qual(
         return Ok(false);
     }
     let nk = ii_r.9 as usize;
-    let ikeys = ii_r.3.cast::<i16>();
+    let ikeys = ii_r.3;
     for i in 0..nk {
-        if unsafe { *ikeys.add(i) } == varattno {
+        if unsafe { *ikeys.add(i) } == i32::from(varattno) {
             if !unsafe { sift_col_list_has(tid_cols, colname) }
                 && !unsafe { sift_col_list_has(ord_cols, colname) }
             {

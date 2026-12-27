@@ -154,7 +154,15 @@ extern void sift_rs_f1_hyb_fold_batch_entry(struct SiftAggScan *f, const uint64 
 extern void sift_rs_f1_hyb_fold_end_entry(struct SiftAggScan *f);
 extern bool sift_rs_f1_scp_readable(Relation rel);
 extern int	sift_rs_f1_scp_count(Relation rel);
-extern bool sift_rs_f1_scp_layout(Relation rel, int ord, SiftScopeLayout *out);
+extern int sift_rs_f1_scp_member_col(Relation rel, int ord);
+
+static bool
+f1_scope_layout(Relation rel, int ord, SiftScopeLayout *out)
+{
+	*out = (SiftScopeLayout) {.member_col = sift_rs_f1_scp_member_col(rel, ord)};
+	return out->member_col > 0;
+}
+
 extern bool sift_rs_f1_scp_key_codes(Oid kt, Oid t);
 extern void sift_rs_f1_scp_key_members_entry(Relation h, Relation rel, int ord, Snapshot sn, Oid kt, const Datum *ks, int nk, Oid mt, const ScanKeyData *q, int nq, MemoryContext cx, bool bk, SiftScopeMembers *out, const struct SiftScopeRouter **rt);
 extern bool sift_rs_f1_pa_keeps_cubes(Oid relid, bool is_t);
@@ -191,7 +199,7 @@ const SiftHybridOps f1_hybrid_ops = {
 	.fold_batch_scored = sift_rs_f1_hyb_fold_batch_entry, .fold_end = sift_rs_f1_hyb_fold_end_entry
 };
 const SiftScopeOps sift_f1_scope_ops = {
-	.readable = sift_rs_f1_scp_readable, .nscopes = sift_rs_f1_scp_count, .layout = sift_rs_f1_scp_layout,
+	.readable = sift_rs_f1_scp_readable, .nscopes = sift_rs_f1_scp_count, .layout = f1_scope_layout,
 	.key_codes = sift_rs_f1_scp_key_codes, .key_members = sift_rs_f1_scp_key_members_entry, .upper_paths = f1a2_scope_upper_paths
 };
 const SiftPreaggOps f1_preagg_ops = {.keeps_cubes = sift_rs_f1_pa_keeps_cubes, .answered = sift_rs_f1_pa_answered, .stored_share = sift_rs_f1_pa_stored_share};

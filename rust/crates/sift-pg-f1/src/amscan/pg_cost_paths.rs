@@ -354,13 +354,13 @@ unsafe fn ios_var_columns(
         used = unsafe { pull_varattnos(used, rri.0, relid)? };
     }
     let nk = ii_r.9;
-    let keys = ii_r.3.cast::<i16>();
+    let keys = ii_r.3;
     let colls = ii_r.4.cast::<u32>();
     let mut n = 0;
     for col in 0..nk as usize {
         // SAFETY: `col < nk`.
         let (coll, k) = unsafe { (*colls.add(col), *keys.add(col)) };
-        if coll != 0 && unsafe { pg::bms_is_member(i32::from(k) - FIRST_LOW_INVALID_ATTNO, used) } {
+        if coll != 0 && unsafe { pg::bms_is_member(k - FIRST_LOW_INVALID_ATTNO, used) } {
             n += 1;
         }
     }

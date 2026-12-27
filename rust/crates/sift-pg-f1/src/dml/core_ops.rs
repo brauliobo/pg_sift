@@ -692,13 +692,12 @@ fn lock_buf_page_meta(
     Ok((buf, res))
 }
 
-pub(super) fn extend_wbuf_rs(
+fn open_wbuf_tail(
     rel: *mut c_void,
     act_gen: u64,
     hdr_blk: u32,
-    flags: u16,
     want_vblock: bool,
-) -> Result<(u32, u32), SiftError> {
+) -> Result<Option<u32>, SiftError> {
     let (hb, page_res) = lock_buf_page_meta(rel, hdr_blk, BUFFER_LOCK_SHARE)?;
     let open_res = (|| -> Result<Option<u32>, SiftError> {
         let (hp, meta) = page_res?;
@@ -715,13 +714,28 @@ pub(super) fn extend_wbuf_rs(
         Ok(Some(wh.tail as u32))
     })();
     unsafe { UnlockReleaseBuffer(hb) };
-    let Some(tail) = open_res? else {
+    open_res
+}
+
+pub(super) fn extend_wbuf_rs(
+    rel: *mut c_void,
+    act_gen: u64,
+    hdr_blk: u32,
+    flags: u16,
+    want_vblock: bool,
+) -> Result<(u32, u32), SiftError> {
+    let Some(tail) = open_wbuf_tail(rel, act_gen, hdr_blk, want_vblock)? else {
         return Ok((INVALID_BLOCK_NUMBER, 0));
     };
     let lock_res = crate::table::f2::pg::lane_tail(rel, tail, act_gen)?;
     let cur = lock_res.buffer;
     if cur == 0 {
         return Ok((INVALID_BLOCK_NUMBER, 0));
+    }
+    let open = open_wbuf_tail(rel, act_gen, hdr_blk, want_vblock);
+    if !matches!(open, Ok(Some(_))) {
+        unsafe { UnlockReleaseBuffer(cur) };
+        return open.map(|_| (INVALID_BLOCK_NUMBER, 0));
     }
     let lane = lock_res.lane as i64;
     let mut lk = WbLink {
